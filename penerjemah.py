@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.11-h"
+VERSI = "2026.12.11-i"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -2586,6 +2586,10 @@ class Kolam:
                             "last_used": 0.0,
                             "busy": 0,
                         })
+        if MODE_TERBAIK and self.kombinasi:      # terjemahkan ulang dengan model terbaik: hanya 2 model teratas tiap penyedia
+            atas = [c for c in self.kombinasi if c["prio"] % 1000 < 2]
+            if atas:
+                self.kombinasi = atas
         if not self.kombinasi:
             raise RuntimeError("Belum ada API key. Isi lewat menu Pengaturan (5).")
         print(f"Siap: {len(SET['gemini_keys'])} key Gemini, {len(SET['groq_keys'])} key Groq, "
@@ -2729,8 +2733,73 @@ class Kolam:
 
 
 KOLAM = None
+MODE_TERBAIK = False                # True selama 'terjemahkan ulang dengan model terbaik'
 PEMAKAIAN = {"req": Counter(), "token": Counter(), "gagal": Counter()}   # per penyedia, direset tiap Terjemahkan
 _kunci_pakai = threading.Lock()
+
+
+# ---- pemakaian HARIAN per key (tersimpan; ditampilkan di Pengaturan aplikasi). Key tidak disimpan, hanya sidiknya.
+_HARIAN = {"data": None, "t": 0.0, "kotor": False}
+
+
+def hari_kuota():
+    """Tanggal 'hari kuota': kuota harian Gemini/Groq direset tengah malam waktu Pasifik (UTC-8, ±15.00 WIB)."""
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() - 8 * 3600))
+
+
+def sidik_key(key):
+    import hashlib
+    return hashlib.sha1(str(key).encode("utf-8")).hexdigest()[:12]
+
+
+def _file_harian():
+    return os.path.join(KERJA, "pemakaian_harian.json")
+
+
+def baca_pakai_harian():
+    d = _HARIAN["data"]
+    if d is None or d.get("tanggal") != hari_kuota():
+        try:
+            d = baca_json_berkas(_file_harian()) if os.path.exists(_file_harian()) else {}
+        except Exception:
+            d = {}
+        if d.get("tanggal") != hari_kuota():
+            d = {"tanggal": hari_kuota(), "key": {}}
+        _HARIAN["data"] = d
+    return d
+
+
+def simpan_pakai_harian(paksa=False):
+    with _kunci_pakai:
+        if not _HARIAN["kotor"] or (not paksa and time.time() - _HARIAN["t"] < 5):
+            return
+        _HARIAN["kotor"], _HARIAN["t"] = False, time.time()
+        teks = json.dumps(_HARIAN["data"], ensure_ascii=False)
+    try:
+        tmp = _file_harian() + ".sementara"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(teks)
+        os.replace(tmp, _file_harian())
+    except OSError:
+        pass
+
+
+def _catat_harian(c, **ubah):
+    if not c.get("key"):
+        return
+    with _kunci_pakai:
+        d = baca_pakai_harian()
+        k = d["key"].setdefault(sidik_key(c["key"]), {"prov": c.get("prov", ""), "req": 0, "token": 0, "gagal": 0})
+        for nama, v in ubah.items():
+            if nama in ("req", "token", "gagal"):
+                k[nama] = k.get(nama, 0) + int(v or 0)
+            elif nama == "habis_model":
+                k[nama] = sorted(set(k.get(nama) or []) | {v})
+            else:
+                k[nama] = v
+        k["terakhir"] = time.strftime("%H:%M")
+        _HARIAN["kotor"] = True
+    simpan_pakai_harian()
 
 
 def catat_pakai(c, token=None, ok=True):
@@ -2741,6 +2810,7 @@ def catat_pakai(c, token=None, ok=True):
             PEMAKAIAN["token"][nama] += int(token)
         if not ok:
             PEMAKAIAN["gagal"][nama] += 1
+    _catat_harian(c, req=1, token=token or 0, gagal=0 if ok else 1)
 
 
 def ringkas_pakai():
@@ -3094,10 +3164,12 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 if kode == "402" or "limit: 0" in low or any(x in low for x in ("perday", "per day", "daily", "credit", "balance")):
                     UI.info(f"  [Kuota habis] {c['id']} dinonaktifkan untuk sesi ini; pindah ke model/AI berikutnya.")
                     KOLAM.matikan(c)
+                    _catat_harian(c, habis=time.strftime("%H:%M"), habis_model=c.get("model", ""))
                 elif kebesaran(low):
                     return None, None, "BLOK"          # batch kebesaran untuk model ini: pemanggil membelahnya
                 else:                                   # limit per menit: naikkan fase jeda KOMBINASI INI saja
                     n = KOLAM.kena_limit(c)
+                    _catat_harian(c, limit_t=int(time.time()))
                     fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
                     w = tunggu_dari(low) or max(4.0, c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)])
                     if n >= 6:                          # limit berturut-turut: istirahatkan lebih lama
@@ -3111,6 +3183,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             elif kode in ("401", "403") or "api key" in low or "api_key" in low or "leaked" in low:
                 UI.info(f"  [Key ditolak] {c['label']} ({kode}): {isi[:90]}")
                 KOLAM.matikan_key(c)
+                _catat_harian(c, ditolak=time.strftime("%H:%M"))
             elif kode == "413":
                 return None, None, "BLOK"
             elif kode in ("400", "404"):
@@ -3365,7 +3438,8 @@ ATURAN_NAMA = {
     "bebas": "- Nama tokoh ditulis Latin/Romaji sesuai glosarium, jangan diartikan.",
 }
 
-HINT_MUTU = {"jepang": "masih ada huruf Jepang; tulis 100% bahasa Indonesia",
+HINT_MUTU = {"halus": "perhalus agar lebih natural & tepat konteks",
+             "jepang": "masih ada huruf Jepang; tulis 100% bahasa Indonesia",
              "pendek": "terlalu pendek / ada bagian hilang; terjemahkan lengkap",
              "panjang": "terlalu panjang; buat lebih ringkas",
              "terpotong": "akhir kalimat terpotong; selesaikan kalimatnya",
@@ -3382,6 +3456,21 @@ def kunci_kembar(e):
     return (p + "\x00" + o) if p else o
 
 
+RIWAYAT_MAKS = 5
+
+
+def catat_riwayat(e, lama, sumber=""):
+    """Simpan terjemahan sebelumnya di e["riwayat"] (terbaru di depan, maks 5) agar bisa dikembalikan per kalimat."""
+    lama = (lama or "").strip("\n")
+    r = [x for x in (e.get("riwayat") or []) if isinstance(x, dict) and x.get("t") not in (lama, e.get("translation"))]
+    if lama.strip() and lama != e.get("translation") and lama != e.get("original"):
+        r.insert(0, {"t": lama, "s": sumber or "", "w": time.strftime("%Y-%m-%d %H:%M")})
+    if r:
+        e["riwayat"] = r[:RIWAYAT_MAKS]
+    else:
+        e.pop("riwayat", None)
+
+
 def _lepas_meta(e):
     for k in ("sumber", "pilih_ai", "disesuaikan", "opsi_arti", "ui_kembali"):
         e.pop(k, None)
@@ -3394,6 +3483,7 @@ def terjemah(pr, paksa=None, alasan=None):
     try:
         _terjemah(pr, paksa, alasan, lama)
     finally:
+        simpan_pakai_harian(paksa=True)
         if lama and ada_teks(pr):
             data = muat_teks(pr)
             es = data["entries"]
@@ -3413,6 +3503,7 @@ def terjemah(pr, paksa=None, alasan=None):
 
 def _terjemah(pr, paksa, alasan, lama):
     global KOLAM
+    lama_s = {}                    # sumber terjemahan lama (untuk riwayat per kalimat)
     if not ada_teks(pr):
         print("Hasil ekstrak (folder teks/) belum ada. Jalankan menu 1 (Ekstrak) dulu.")
         return
@@ -3509,6 +3600,7 @@ def _terjemah(pr, paksa, alasan, lama):
             if i not in paksa:
                 continue
             lama[i] = e["translation"]
+            lama_s[i] = e.get("sumber") or ("manual" if e.get("nilai") else "")
             e["translation"] = ""
             _lepas_meta(e)
             diulang += 1
@@ -3686,10 +3778,15 @@ def _terjemah(pr, paksa, alasan, lama):
                                [entries[i].get("pembicara") for i in ids])
             if tk:
                 t += "TOKOH DI BATCH INI (asli -> penulisan | gender | gaya bicara; patuhi):\n" + "\n".join(tk) + "\n\n"
-        if alasan and any(i in alasan for i in ids):
+        halus = [i for i in ids if alasan and alasan.get(i) == ["halus"]]
+        if halus:
+            t += ("PERHALUS: baris ini sudah pernah diterjemahkan. Terjemahkan ulang dengan lebih natural, tepat konteks, dan konsisten; "
+                  "perbaiki yang salah arti. Terjemahan lama (acuan, boleh diubah):\n" +
+                  "\n".join(f"{i}: " + re.sub(r"\s+", " ", lama[i]).strip()[:160] for i in halus if lama.get(i)) + "\n\n")
+        if alasan and any(i in alasan and i not in halus for i in ids):
             t += ("TERJEMAHAN SEBELUMNYA BERMASALAH, perbaiki (ID: masalah):\n" +
                   "\n".join(f"{i}: " + "; ".join(HINT_MUTU.get(k.split(":")[0], k) for k in alasan[i])
-                            for i in ids if i in alasan) + "\n\n")
+                            for i in ids if i in alasan and i not in halus) + "\n\n")
         if any(entries[i].get("kind") in KIND_TINJAU_AI for i in ids):
             t += ("CATATAN: sebagian baris berasal dari komentar, kode skrip, atau parameter plugin. Terjemahkan HANYA kata yang tampil ke pemain; "
                   "jangan ubah nama fungsi/variabel, angka, tanda kurung, titik koma, atau tanda kutip.\n\n")
@@ -3780,6 +3877,8 @@ def _terjemah(pr, paksa, alasan, lama):
                     _lepas_meta(x)
                     if k == i:
                         x["translation"], x["sumber"] = jadi, "ai"
+                        if lama.get(k):
+                            catat_riwayat(x, lama[k], lama_s.get(k))
                         if i in opsi:
                             x["opsi_arti"] = [{"h": h, "t": a["t"], "ket": baris.split("[", 1)[-1].rstrip("]")}
                                               for h, a, baris in zip("ABCD", opsi[i], teks_opsi(opsi[i], pola))]
@@ -3788,6 +3887,8 @@ def _terjemah(pr, paksa, alasan, lama):
                     else:
                         tl_k, ubah = sesuaikan_akhir(jadi, x["original"], entries[i]["original"])
                         x["translation"], x["sumber"] = tl_k, "kembar"
+                        if lama.get(k):
+                            catat_riwayat(x, lama[k], lama_s.get(k))
                         if ubah:
                             x["disesuaikan"] = True
                     if lain and not x.get("bukan_lain"):
@@ -7929,6 +8030,58 @@ def istilah_tulis(pr, items):
     return len(manual) + len(auto)
 
 
+def _nama_mirip(a, b):
+    """Nama game yang kemungkinan satu seri: awalan sama (>= 5 huruf) atau sangat mirip."""
+    import difflib
+    a, b = re.sub(r"[\W_]+", "", a.lower()), re.sub(r"[\W_]+", "", b.lower())
+    if not a or not b:
+        return False
+    n = len(os.path.commonprefix([a, b]))
+    return n >= min(5, len(a), len(b)) or difflib.SequenceMatcher(None, a, b).ratio() >= 0.7
+
+
+def istilah_game_lain(pr):
+    """Game lain yang punya daftar istilah (untuk dipakai bersama satu seri). Yang namanya mirip didahulukan."""
+    out = []
+    if not os.path.isdir(KERJA):
+        return out
+    for d in sorted(os.listdir(KERJA)):
+        f = os.path.join(KERJA, d, "istilah.txt")
+        if os.path.realpath(os.path.join(KERJA, d)) == os.path.realpath(pr.kerja) or not os.path.isfile(f):
+            continue
+        q = Proyek.__new__(Proyek)
+        q.kerja = os.path.join(KERJA, d)
+        it = [x for x in istilah_daftar(q) if x["tl"]]
+        if it:
+            out.append({"nama": d, "jumlah": len(it), "mirip": _nama_mirip(d, pr.nama)})
+    out.sort(key=lambda x: (not x["mirip"], -x["jumlah"]))
+    return out
+
+
+def istilah_ambil(pr, nama_lain):
+    """Tambahkan istilah yang sudah terisi dari game lain; istilah yang sudah ada di game ini tidak ditimpa. -> jumlah"""
+    if os.sep in nama_lain or "/" in nama_lain or nama_lain.startswith("."):
+        raise ValueError("Nama game tidak sah.")
+    q = Proyek.__new__(Proyek)
+    q.kerja = os.path.join(KERJA, nama_lain)
+    if not os.path.isfile(file_istilah(q)):
+        raise ValueError("Daftar istilah game itu tidak ditemukan.")
+    sekarang = istilah_daftar(pr)
+    ada = {x["asli"].lower() for x in sekarang}
+    baru = [{"asli": x["asli"], "tl": x["tl"], "auto": False} for x in istilah_daftar(q)
+            if x["tl"] and x["asli"].lower() not in ada]
+    # baris yang di game ini masih kosong ikut diisi dari game lain
+    isi = {x["asli"].lower(): x["tl"] for x in istilah_daftar(q) if x["tl"]}
+    n_isi = 0
+    for x in sekarang:
+        if not x["tl"] and isi.get(x["asli"].lower()):
+            x["tl"] = isi[x["asli"].lower()]
+            n_isi += 1
+    if baru or n_isi:
+        istilah_tulis(pr, sekarang + baru)
+    return len(baru) + n_isi
+
+
 JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu di aplikasi)
     "kode": ("Kode game berbeda", "Baris ini DILEWATI saat dimasukkan ke game (teks asli tetap dipakai). "
              "Samakan kode seperti \\C[2], \\N[1], [r] atau {nama} dengan teks asli."),
@@ -7960,8 +8113,8 @@ def mutu_kelompok(pr, maks=300):
         g["jumlah"] += 1
         if len(g["item"]) < maks:
             rel = asal.get(e.get("id")) or bagian_untuk(e, data.get("engine") or pr.engine, data.get("nama_peta") or {})[0]
-            g["item"].append({"no": i, "id": e.get("id", ""), "rel": rel, "asli": e["original"][:400],
-                              "tl": e["translation"][:400], "cat": cat})
+            g["item"].append({"no": i, "id": e.get("id", ""), "rel": rel, "asli": e["original"][:2000],
+                              "tl": e["translation"][:2000], "cat": cat, "pembicara": e.get("pembicara") or ""})
 
     bermasalah = set()
     for i, e in enumerate(es):
@@ -7986,6 +8139,239 @@ def mutu_kelompok(pr, maks=300):
     urut = list(JUDUL_MUTU)
     return {"kelompok": sorted(kel.values(), key=lambda g: urut.index(g["kode"])), "bermasalah": len(bermasalah),
             "jumlah": len(es), "istilah": len(ist)}
+
+
+# ==========================================================
+# EKSPOR / IMPOR PEKERJAAN & PATCH TERJEMAHAN
+# ==========================================================
+def _zip_aman(z, prefix, tujuan):
+    """Urai entri berawalan 'prefix' ke folder tujuan, menolak nama berbahaya (../). -> daftar path tujuan."""
+    akar = os.path.realpath(tujuan)
+    out = []
+    for info in z.infolist():
+        if info.is_dir() or not info.filename.startswith(prefix):
+            continue
+        rel = info.filename[len(prefix):]
+        t = os.path.realpath(os.path.join(tujuan, rel))
+        if not rel or not t.startswith(akar + os.sep):
+            continue
+        out.append((info, t))
+    return out
+
+
+def ekspor_pekerjaan(pr):
+    """ZIP kecil berisi hasil terjemahan (teks/, istilah, ringkasan, glosarium) untuk dipindah ke HP lain/dibagikan.
+    File game TIDAK ikut. -> (path_zip, jumlah_file)"""
+    if not os.path.isdir(pr.dir_teks):
+        raise RuntimeError("Belum ada hasil terjemahan untuk diekspor. Jalankan Ambil teks dulu.")
+    d = os.path.join(ROOT, "_ekspor")
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, f"{aman_nama(pr.nama)}_terjemahan_{time.strftime('%Y%m%d-%H%M')}.zip")
+    tmp, n = out + ".sementara", 0
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("oct_pekerjaan.json", json.dumps({"jenis": "pekerjaan", "nama": pr.nama, "engine": getattr(pr, "engine", ""),
+                                                     "versi": VERSI, "waktu": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False))
+        for r, ds, fs in os.walk(pr.kerja):
+            rr = os.path.relpath(r, pr.kerja)
+            if rr == ".":
+                ds[:] = [x for x in ds if x == "teks"]
+            for f in fs:
+                if f.endswith((".sementara", ".tmp")) or (rr == "." and (not f.lower().endswith((".txt", ".json")) or f == "_dibuat.json")):
+                    continue
+                full = os.path.join(r, f)
+                z.write(full, "kerja/" + os.path.relpath(full, pr.kerja).replace(os.sep, "/"))
+                n += 1
+    os.replace(tmp, out)
+    return out, n
+
+
+def baca_meta_zip(path):
+    """-> meta (dict) bila ZIP ini hasil ekspor pekerjaan / patch One Click Translate, selain itu None."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            for nm in ("oct_pekerjaan.json", "oct_patch.json"):
+                if nm in z.namelist():
+                    m = json.loads(z.read(nm).decode("utf-8"))
+                    m["jenis"] = "pekerjaan" if nm == "oct_pekerjaan.json" else "patch"
+                    return m
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return None
+    return None
+
+
+def _cek_engine(pr, meta):
+    e = meta.get("engine") or ""
+    if e and getattr(pr, "engine", "") and e != pr.engine:
+        raise RuntimeError(f"Berkas ini untuk game {NAMA_MESIN.get(e, e)}, sedangkan game tujuan {NAMA_MESIN.get(pr.engine, pr.engine)}.")
+
+
+def impor_pekerjaan(pr, path):
+    """Pasang hasil ekspor pekerjaan ke game ini. Teks lama disimpan di teks_sebelum_impor/. -> jumlah file"""
+    meta = baca_meta_zip(path)
+    if not meta or meta["jenis"] != "pekerjaan":
+        raise RuntimeError("Ini bukan berkas ekspor pekerjaan One Click Translate.")
+    _cek_engine(pr, meta)
+    with zipfile.ZipFile(path) as z:
+        isi = _zip_aman(z, "kerja/", pr.kerja)
+        if not isi:
+            raise RuntimeError("Berkas ekspor kosong.")
+        if os.path.isdir(pr.dir_teks):
+            cad = os.path.join(pr.kerja, "teks_sebelum_impor")
+            shutil.rmtree(cad, ignore_errors=True)
+            os.replace(pr.dir_teks, cad)
+        for info, t in isi:
+            os.makedirs(os.path.dirname(t), exist_ok=True)
+            with z.open(info) as src, open(t + ".sementara", "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+            os.replace(t + ".sementara", t)
+    return len(isi)
+
+
+def file_diubah(pr):
+    """File game yang berbeda dari aslinya (hasil Inject) + file baru yang dibuat penerjemah. -> [rel]"""
+    import filecmp
+    out = []
+    if os.path.isdir(pr.asli):
+        for r, _, fs in os.walk(pr.asli):
+            for f in fs:
+                if f.endswith(".sementara"):
+                    continue
+                rel = os.path.relpath(os.path.join(r, f), pr.asli)
+                if rel.split(os.sep)[0] == "_paket":
+                    continue
+                cur = os.path.join(pr.folder, rel)
+                if os.path.isfile(cur) and not filecmp.cmp(cur, os.path.join(r, f), shallow=False):
+                    out.append(rel)
+    for p in pr.daftar_dibuat():
+        if os.path.isfile(p):
+            out.append(os.path.relpath(p, pr.folder))
+    return sorted(set(out))
+
+
+def buat_patch(pr):
+    """ZIP berisi HANYA file game yang diubah terjemahan. Pemilik game asli tinggal memasangnya. -> path"""
+    files = file_diubah(pr)
+    if not files:
+        raise RuntimeError("Belum ada file game yang diubah. Jalankan langkah 3 (Masukkan ke game) dulu.")
+    d = os.path.join(ROOT, "_ekspor")
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, f"{aman_nama(pr.nama)}_patch_indonesia_{time.strftime('%Y%m%d-%H%M')}.zip")
+    tmp = out + ".sementara"
+    total = sum(os.path.getsize(os.path.join(pr.folder, f)) for f in files)
+    print(f"Membuat patch: {len(files)} file ({fmt_ukuran(total)})...")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("oct_patch.json", json.dumps({"jenis": "patch", "nama": pr.nama, "engine": getattr(pr, "engine", ""),
+                                                 "versi": VERSI, "waktu": time.strftime("%Y-%m-%d %H:%M"),
+                                                 "file": [f.replace(os.sep, "/") for f in files]}, ensure_ascii=False, indent=1))
+        z.writestr("BACA_SAYA.txt",
+                   f"Patch terjemahan Bahasa Indonesia untuk: {pr.nama}\n"
+                   f"Dibuat dengan One Click Translate ({time.strftime('%Y-%m-%d')}).\n\n"
+                   "Cara memasang:\n"
+                   "- Dengan aplikasi One Click Translate: tambahkan dulu game aslinya, lalu Game > Lanjutan > "
+                   "Impor pekerjaan / pasang patch, pilih berkas ini. File asli dicadangkan otomatis.\n"
+                   "- Manual: salin isi folder 'game' ke folder game asli (timpa file lama). Cadangkan dulu file aslinya.\n")
+        for i, f in enumerate(files, 1):
+            z.write(os.path.join(pr.folder, f), "game/" + f.replace(os.sep, "/"))
+            if i % 20 == 0:
+                print(f"  {i}/{len(files)} file")
+    os.replace(tmp, out)
+    print(f"Patch selesai: {os.path.basename(out)} ({fmt_ukuran(os.path.getsize(out))})")
+    return out
+
+
+def pasang_patch(pr, path):
+    """Pasang patch ke game ini; file yang ditimpa dicadangkan ke _asli/ (bisa dipulihkan). -> jumlah file"""
+    meta = baca_meta_zip(path)
+    if not meta or meta["jenis"] != "patch":
+        raise RuntimeError("Ini bukan berkas patch One Click Translate.")
+    _cek_engine(pr, meta)
+    with zipfile.ZipFile(path) as z:
+        isi = _zip_aman(z, "game/", pr.folder)
+        if not isi:
+            raise RuntimeError("Patch kosong.")
+        print(f"Memasang patch '{meta.get('nama', '')}' ({len(isi)} file) ke {pr.nama}...")
+        for n, (info, t) in enumerate(isi, 1):
+            if os.path.exists(t):
+                pr.cadangkan(t)
+            else:
+                pr.catat_baru(t)
+            os.makedirs(os.path.dirname(t), exist_ok=True)
+            with z.open(info) as src, open(t + ".sementara", "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+            os.replace(t + ".sementara", t)
+            if n % 20 == 0:
+                print(f"  {n}/{len(isi)} file")
+    print(f"Patch terpasang: {len(isi)} file. File asli aman di {pr.asli} (ruang Pulihkan untuk membatalkan).")
+    return len(isi)
+
+
+def ulang_terbaik(pr, rels):
+    """Terjemahkan ulang file bagian terpilih dengan model terbaik + konteks lebih banyak; terjemahan lama jadi acuan.
+    Kalau gagal, terjemahan lama tetap dipakai; yang lama masuk riwayat per kalimat."""
+    global MODE_TERBAIK, KOLAM
+    data = muat_entries(pr)
+    if not data:
+        print("Hasil ekstrak (folder teks/) belum ada. Jalankan Ambil teks dulu.")
+        return 0
+    rels, asal = set(rels or []), getattr(pr, "_asal", {}) or {}
+    ids = {i for i, e in enumerate(data["entries"]) if asal.get(e.get("id")) in rels and e["original"].strip()
+           and not e.get("dilewati") and not e.get("lain") and not (e.get("dirujuk") and e.get("boleh") is not True)}
+    if not ids:
+        print("Tidak ada kalimat di bagian yang dipilih.")
+        return 0
+    print(f"{len(ids)} kalimat di {len(rels)} bagian diterjemahkan ulang dengan model terbaik (konteks lebih panjang).")
+    lama_k = SET.get("jumlah_konteks", 3)
+    MODE_TERBAIK, KOLAM = True, None
+    SET["jumlah_konteks"] = max(6, int(lama_k or 0))
+    try:
+        terjemah(pr, paksa=ids, alasan={i: ["halus"] for i in ids})
+    finally:
+        MODE_TERBAIK, KOLAM = False, None
+        SET["jumlah_konteks"] = lama_k
+    return len(ids)
+
+
+def hitung_kode_beda(pr):
+    """Jumlah baris yang kodenya berbeda dari asli (akan DILEWATI saat Inject)."""
+    data = muat_entries(pr)
+    if not data:
+        return 0
+    pola = pola_engine(pr)
+    return sum(1 for e in data["entries"] if e["original"].strip() and e["translation"].strip()
+               and e["translation"] != e["original"] and not tag_sama(e["original"], e["translation"], pola))
+
+
+def ubah_terjemahan(pr, rel, eid, tl):
+    """Ubah terjemahan SATU kalimat langsung di file bagiannya (edit cepat dari aplikasi). Terjemahan lama masuk riwayat.
+    -> {"kode_ok": bool, "berubah": bool}"""
+    f = os.path.realpath(os.path.join(pr.dir_teks, rel))
+    if not f.startswith(os.path.realpath(pr.dir_teks) + os.sep) or not os.path.exists(f):
+        raise ValueError("File bagian tidak ditemukan. Buka ulang daftar.")
+    d = baca_json(f)
+    es = [e for g in d["grup"] for e in g.get("entries") or []] if isinstance(d.get("grup"), list) else d.get("entries") or []
+    e = next((x for x in es if (x.get("id") or f"{x.get('file')}|{x.get('path')}") == eid), None)
+    if e is None:
+        raise ValueError("Kalimat ini sudah tidak ada di file bagiannya (mungkin baru diterjemahkan ulang). Buka ulang daftar.")
+    tl = str(tl).replace("\r\n", "\n")
+    lama = e.get("translation", "")
+    pola = pola_engine(pr)
+    kode_ok = not tl.strip() or tl == e["original"] or tag_sama(e["original"], tl, pola)
+    if tl == lama:
+        return {"kode_ok": kode_ok, "berubah": False}
+    sumber_lama = e.get("sumber") or ""
+    if lama and lama != e["original"] and not e.get("tl_ai"):
+        e["tl_ai"] = lama
+    e["translation"] = tl
+    catat_riwayat(e, lama, sumber_lama)
+    for k in ("disesuaikan", "ui_kembali", "pilih_ai"):
+        e.pop(k, None)
+    e["sumber"] = "manual"
+    d["selesai"] = sum(1 for x in es if (x.get("translation") or "").strip())
+    tmp = f + ".sementara"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(d, ensure_ascii=False, indent=1))
+    os.replace(tmp, f)
+    return {"kode_ok": kode_ok, "berubah": True}
 
 
 def ulang_bermasalah(pr, pilih=None):

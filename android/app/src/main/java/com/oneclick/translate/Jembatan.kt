@@ -28,7 +28,12 @@ class Jembatan(private val a: MainActivity) {
     @JavascriptInterface
     fun panggil(nama: String, argsJson: String): String = try {
         if (a.siap != "ok") JSONObject().put("ok", false).put("galat", "Python belum siap").toString()
-        else Python.getInstance().getModule("app_api").callAttr("panggil", nama, argsJson).toString()
+        else Python.getInstance().getModule("app_api").callAttr("panggil", nama, argsJson).toString().also { r ->
+            if (nama == "mulai" && r.startsWith("{\"ok\": true")) {     // proses panjang dimulai: jaga di latar belakang
+                mintaIzinNotif()
+                Layanan.mulai(a)
+            }
+        }
     } catch (e: Throwable) {
         JSONObject().put("ok", false).put("galat", e.toString()).toString()
     }
@@ -161,6 +166,31 @@ class Jembatan(private val a: MainActivity) {
 
     @JavascriptInterface
     fun versiAndroid(): Int = Build.VERSION.SDK_INT
+
+    /** Android 13+: izin notifikasi diminta sekali, saat proses pertama dimulai. */
+    private fun mintaIzinNotif() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val pref = a.getSharedPreferences("oct", android.content.Context.MODE_PRIVATE)
+        if (pref.getBoolean("tanya_notif", false)) return
+        pref.edit().putBoolean("tanya_notif", true).apply()
+        a.runOnUiThread { a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 8) }
+    }
+
+    @JavascriptInterface
+    fun notifAktif(): Boolean = Build.VERSION.SDK_INT < 33 ||
+        a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** Buka pengaturan notifikasi aplikasi (bila izin pernah ditolak). */
+    @JavascriptInterface
+    fun aturNotif() {
+        a.runOnUiThread {
+            try {
+                a.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, a.packageName))
+            } catch (_: Exception) { }
+        }
+    }
 
     /** Salin teks (mis. alamat folder) ke papan klip. */
     @JavascriptInterface

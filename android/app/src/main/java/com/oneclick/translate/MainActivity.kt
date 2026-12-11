@@ -54,6 +54,17 @@ class MainActivity : ComponentActivity() {
         siapkanPython()
     }
 
+    override fun onStart() {
+        super.onStart()
+        Aplikasi.terlihat = true
+        androidx.core.app.NotificationManagerCompat.from(this).cancel(Layanan.ID_SELESAI)
+    }
+
+    override fun onStop() {
+        Aplikasi.terlihat = false
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         if (::web.isInitialized) jalankanJs("window.onAktif && window.onAktif()")

@@ -517,6 +517,23 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - Game dari APK: **📦 Buat APK hasil terjemahan**, lalu **Pasang** atau **Bagikan**. Hapus dulu game asli bila Android menolak karena tanda tangannya berbeda.
 - **🗜 Kecilkan ukuran game** memakai ffmpeg dan pngquant bawaan aplikasi.
 
+**Proses di latar belakang**
+- Pekerjaan panjang (terjemah, inject, kompres, patch, dll.) berjalan sebagai layanan latar depan Android. Aplikasi boleh ditutup atau layar dimatikan; proses tetap jalan.
+- Notifikasi menampilkan nama pekerjaan, **persen kemajuan** dan baris terakhir log, plus tombol **Hentikan** (berhenti dengan aman).
+- Bila program menunggu jawaban, notifikasi berbunyi "Menunggu jawabanmu". Saat selesai muncul notifikasi **Selesai / Dihentikan / Ada masalah** (hanya bila aplikasi tidak sedang dibuka).
+- Android 13+: izin notifikasi diminta sekali saat pekerjaan pertama. Bila ditolak, Pengaturan menampilkan tombol **Aktifkan notifikasi**.
+
+**Fitur tambahan (1.0.6)**
+- **Status kuota per key** (Pengaturan AI): permintaan & token hari ini, gagal, kuota habis (jam dan model), key ditolak, kena batas per menit. Hari kuota dihitung ulang ±15.00 WIB (tengah malam waktu Pasifik). Data: `_kerja/pemakaian_harian.json` (key disimpan sebagai sidik, bukan teks asli).
+- **Cek kode sebelum Inject**: menekan langkah **3** memeriksa dulu baris yang kodenya berbeda dari asli (baris itu akan dilewati). Bila ada, aplikasi menawarkan membuka **Cek mutu** di kelompok kode.
+- **Edit langsung di Cek mutu**: ketuk kalimat → lembar berisi teks asli dan kotak terjemahan → **Simpan**. Kode diperiksa saat menyimpan; tombol **Buka di editor** tetap ada.
+- **Riwayat per kalimat**: setiap kali terjemahan diganti (oleh AI saat terjemah ulang, editor, atau edit cepat), versi lama disimpan di `riwayat` entri (maks. 5). Di editor: tombol **🕘 Riwayat (n)** → **Pakai** untuk mengembalikan.
+- **Pratinjau kotak dialog** (editor, tombol **🖼 Pratinjau dialog**): meniru lebar kotak, pembungkusan baris, warna `\C[n]` dan nama `\N[n]`. Memberi peringatan bila kalimat jadi lebih dari satu kotak (4 baris RPG Maker).
+- **Terjemahkan ulang dengan model terbaik** (ruang Terjemah): pilih bagian, kalimatnya diperhalus memakai model AI prioritas teratas saja dengan konteks lebih banyak. Terjemahan lama dikirim sebagai acuan.
+- **Ekspor pekerjaan** (ruang Lanjut → Bagikan & pindahkan): ZIP berisi `teks/`, istilah, ringkasan cerita dan kamus lokal game, untuk dipindah ke HP/PC lain atau dibagikan. **Impor** (＋ Tambah game → pilih ZIP itu) memasangnya ke game yang sama (engine harus sama). `teks/` lama dicadangkan ke `teks_sebelum_impor/`.
+- **Buat patch terjemahan**: ZIP kecil berisi hanya file game yang diubah oleh Inject + `BACA_SAYA.txt`. Orang lain yang punya game yang sama cukup memilih ZIP itu di **＋ Tambah game** lalu memilih game tujuannya. File asli dicadangkan dulu ke `_asli/`, jadi menu Pulihkan tetap berlaku.
+- **Istilah antar game satu seri** (ruang Istilah): game lain yang namanya mirip ditampilkan; **Ambil istilahnya** menyalin istilah yang belum ada (dan mengisi arti yang masih kosong) tanpa menimpa istilah game ini.
+
 **Belum didukung di aplikasi**
 - RPG Maker XP/VX/VX Ace (`.rxdata/.rvdata/.rvdata2`) butuh Ruby. Kerjakan di PC atau Termux.
 - Bundle Unity WebGL berkompresi Brotli. Bundle LZ4 biasa didukung.
@@ -532,6 +549,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - `app/src/main/python/app_api.py`: jembatan tampilan dan `penerjemah.py`. Pekerjaan panjang berjalan di thread, pertanyaan `input()` diteruskan ke tampilan.
 - `app/src/main/python/UnityPy`, `tpk_ar`: versi murni Python. `_cadangan/` berisi pengganti lz4/brotli.
 - `app/src/main/java/.../Penanda.kt`: membuat kunci dan menandatangani APK (apksig + BouncyCastle).
+- `app/src/main/java/.../Layanan.kt`: layanan latar depan (WakeLock + WifiLock) yang memantau `app_api.ringkas_proses()` tiap detik dan memperbarui notifikasi.
 - `alat/pngkecil.c`: satu program yang bertindak sebagai `pngquant` (libimagequant) dan `optipng` (lodepng, lossless).
 - `alat/bangun_alat.sh`: skrip bangun NDK. Coba lokal dengan `bash bangun_alat.sh host keluaran/`.
 
@@ -541,6 +559,11 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **2026.12.11-i** (aplikasi 1.0.6)
+  - Aplikasi: proses berjalan di **latar belakang** dengan notifikasi persen kemajuan dan tombol Hentikan.
+  - Aplikasi: status kuota per key, cek kode sebelum Inject, edit langsung di Cek mutu, ekspor/impor pekerjaan, patch terjemahan, terjemah ulang dengan model terbaik, istilah antar game satu seri.
+  - Editor: pratinjau kotak dialog dan riwayat per kalimat.
+  - Kode: `catat_riwayat()`, `ubah_terjemahan()`, `hitung_kode_beda()`, `ulang_terbaik()`, `ekspor_pekerjaan()`/`impor_pekerjaan()`, `buat_patch()`/`pasang_patch()`, `istilah_game_lain()`/`istilah_ambil()`, `baca_pakai_harian()`. `pemakaian_harian.json` mencatat pemakaian per key per hari.
 - **2026.12.11-h** (aplikasi 1.0.5)
   - Aplikasi: ruang **Istilah wajib** (lihat, tambah, ubah, hapus istilah; usulan otomatis/AI; lihat & ubah ringkasan cerita) dan ruang **Cek mutu** (masalah per kelompok; ketuk kalimat untuk membuka editor tepat di baris itu; terjemahkan ulang per kelompok).
   - Aplikasi: saat menu/pertanyaan muncul lagi, hasil langkah sebelumnya tetap terlihat di kotak **Hasil terakhir**.

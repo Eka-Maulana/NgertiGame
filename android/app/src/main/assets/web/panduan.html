@@ -94,6 +94,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
   section{break-inside:auto;page-break-after:always;border:0;padding:0}
   section:last-of-type,.sampul{page-break-after:auto}
   .hp,.alur,.kotak,.fit,table,.dua,ol.lk>li{break-inside:avoid}
+  h2,h3{break-after:avoid;page-break-after:avoid}
   details{break-inside:avoid}details>summary:before{content:""}
   .isi a{color:#000}
 }
@@ -124,6 +125,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <a href="#s9"><span>9</span>Kuota AI: kenapa kadang terjeda?</a>
     <a href="#s10"><span>10</span>Masalah umum &amp; solusinya</a>
     <a href="#s11"><span>11</span>Kamus kata-kata sulit</a>
+    <a href="#s12"><span>12</span>Pindah HP &amp; berbagi terjemahan</a>
   </div>
 </section>
 
@@ -209,7 +211,24 @@ details p{margin:8px 0 0 18px;font-size:15px}
     </div>
   </div>
   <div class="kotak ac"><b>Boleh dihentikan kapan saja</b>Tekan <b>Hentikan</b>: hasil yang sudah selesai tetap tersimpan. Aplikasi butuh beberapa detik untuk berhenti dengan aman. Jalankan lagi nanti, dan terjemahan berlanjut dari posisi terakhir; kalimat yang sudah selesai tidak dikirim ulang (hemat kuota).</div>
-  <div class="kotak am"><b>Biarkan aplikasi tetap terbuka</b>Layar dijaga tetap menyala selama proses. Jika aplikasi ditutup paksa, cukup jalankan lagi.</div>
+  <h3>Boleh ditinggal: proses jalan di latar belakang</h3>
+  <div class="dua">
+    <div>
+      <p>Setelah proses dimulai, kamu boleh pindah ke aplikasi lain atau mematikan layar. Kemajuannya tampil di <b>notifikasi</b>:</p>
+      <ul>
+        <li>Persentase dan kegiatan terakhir, diperbarui tiap detik.</li>
+        <li>Tombol <b>Hentikan</b> untuk berhenti dengan aman.</li>
+        <li>"Menunggu jawabanmu" berarti ada pertanyaan: ketuk notifikasinya.</li>
+        <li>Saat selesai muncul notifikasi <b>Selesai ✓</b>.</li>
+      </ul>
+    </div>
+    <div class="hp">
+      <div class="kr" style="display:block"><small>One Click Translate · sekarang</small><b>Terjemahkan otomatis · GameKu</b>
+        <small>62% · Menerjemahkan bagian 12/20</small><div class="pb"><i></i></div>
+        <span class="tb r">■ Hentikan</span></div>
+    </div>
+  </div>
+  <div class="kotak am"><b>Notifikasi tidak muncul?</b>Android 13 ke atas menanyakan izin notifikasi saat proses pertama. Bila terlanjur ditolak, buka <b>Pengaturan</b> di aplikasi lalu tekan <b>Aktifkan notifikasi</b>. Proses tetap jalan walau notifikasi mati. Jika aplikasi ditutup paksa, cukup jalankan lagi: terjemahan berlanjut.</div>
   <h3>Kalau aplikasi bertanya</h3>
   <p>Kadang muncul lembar pertanyaan dari bawah layar (misalnya "Analisis cerita dulu?"). Pilih salah satu tombol; pilihan bertanda <b>(bawaan)</b> adalah yang disarankan. Hasil langkah sebelumnya ditampilkan di kotak <b>Hasil terakhir</b> di atas pilihan.</p>
 </section>
@@ -261,7 +280,11 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <div class="vs x"><b>✗ Salah</b>\N[1]「Selamat pagi!」 <span class="mut">(\C[2] hilang)</span></div>
     <div class="vs v"><b>✓ Benar</b>\N[1]\C[2]「Selamat pagi!」</div>
   </div>
-  <p class="kecil mut">Kalau kodenya berbeda, baris itu <b>dilewati</b> saat dimasukkan ke game (teks asli tetap dipakai), jadi game tidak rusak. Daftar baris seperti ini ada di <b>Cek mutu</b>.</p>
+  <p class="kecil mut">Kalau kodenya berbeda, baris itu <b>dilewati</b> saat dimasukkan ke game (teks asli tetap dipakai), jadi game tidak rusak. Daftar baris seperti ini ada di <b>Cek mutu</b>. Saat menekan langkah <b>3</b>, aplikasi memberi tahu bila masih ada baris seperti ini dan menawarkan untuk membukanya.</p>
+  <h3>Pratinjau kotak dialog</h3>
+  <p>Tekan <b>🖼 Pratinjau dialog</b> untuk melihat kira-kira bagaimana kalimat tampil di kotak dialog game: baris dibungkus, warna ikut kode <code>\C[n]</code>. Bila muncul peringatan <b>"jadi 2 kotak"</b>, kalimat terlalu panjang; coba persingkat.</p>
+  <h3>Riwayat: kembali ke versi lama</h3>
+  <p>Setiap kali terjemahan diganti, versi lamanya disimpan (sampai 5). Tekan <b>🕘 Riwayat</b> lalu <b>Pakai</b> pada versi yang ingin dikembalikan, kemudian <b>Simpan</b>.</p>
 </section>
 
 <section id="s7">
@@ -301,10 +324,15 @@ details p{margin:8px 0 0 18px;font-size:15px}
   </table>
   <div class="alur">
     <div class="s m"><span class="e">🔎</span><b>Buka kelompok</b><small>ketuk judulnya</small></div><div class="p">→</div>
-    <div class="s a"><span class="e">👆</span><b>Ketuk kalimat</b><small>editor terbuka tepat di kalimat itu</small></div><div class="p">→</div>
+    <div class="s a"><span class="e">👆</span><b>Ketuk kalimat</b><small>lembar edit cepat terbuka</small></div><div class="p">→</div>
     <div class="s o"><span class="e">✅</span><b>Betulkan &amp; Simpan</b><small>lalu langkah 3</small></div>
   </div>
   <div class="kotak ac"><b>Perbaikan cepat dengan AI</b>Tombol <b>Terjemahkan ulang … dengan AI</b> hanya mengirim kalimat bermasalah ke AI (hemat kuota). Kalau gagal, terjemahan lama tetap dipakai.</div>
+  <p class="kecil mut">Lembar edit cepat langsung memeriksa kodenya saat menyimpan. Butuh alat lengkap? Tekan <b>Buka di editor</b>.</p>
+  <h3>Perhalus dengan model terbaik</h3>
+  <p>Di ruang <b>Terjemahan</b>, tombol <b>Terjemahkan ulang dengan model terbaik</b> mengirim ulang bagian yang kamu pilih (misalnya cerita utama) ke model AI terbaik saja, dengan konteks lebih panjang. Terjemahan lama dipakai sebagai acuan, jadi hasilnya biasanya lebih halus. Lebih lambat dan lebih boros kuota, jadi pilih bagian yang penting saja.</p>
+  <h3>Game satu seri</h3>
+  <p>Bila ada game lain di folder kerja yang namanya mirip (misalnya <i>GameKu 2</i>), ruang <b>Istilah wajib</b> menawarkan <b>Ambil istilahnya</b>. Nama tokoh dan tempat jadi sama di semua seri. Istilah yang sudah ada tidak ditimpa.</p>
 </section>
 
 <section id="s8">
@@ -342,6 +370,8 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <li>Bila muncul "kuota harian habis", tunggu sampai besok atau tambah key lain.</li>
   </ul>
   <p class="kecil mut">Di akhir proses, kotak ringkasan menampilkan baris <b>Pemakaian AI</b> (jumlah permintaan per penyedia).</p>
+  <h3>Cek sisa kuota tiap key</h3>
+  <p>Buka <b>Pengaturan AI</b>. Di bawah setiap key tampil pemakaian hari ini: jumlah permintaan dan token, serta tanda <span style="color:var(--am)">kuota habis</span> atau <span style="color:var(--wr)">key ditolak</span>. Kuota harian kembali sekitar pukul <b>15.00 WIB</b>.</p>
 </section>
 
 <section id="s10">
@@ -371,6 +401,24 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <tr><td>Cadangan / titik pulih</td><td>Salinan file asli agar bisa dikembalikan.</td></tr>
     <tr><td>Folder kerja</td><td>Folder tempat semua data aplikasi: <code>_kerja</code> (hasil terjemahan), <code>_asli</code> (cadangan), <code>_apk_hasil</code>, <code>_android</code>.</td></tr>
   </table>
+</section>
+
+<section id="s12">
+  <h2><span class="no">12</span>Pindah HP &amp; berbagi terjemahan</h2>
+  <p>Semua ada di ruang <b>Lanjut</b>, bagian <b>Bagikan &amp; pindahkan</b>.</p>
+  <table>
+    <tr><th>Tombol</th><th>Untuk apa</th></tr>
+    <tr><td>Ekspor pekerjaan terjemahan (ZIP)</td><td>Menyimpan seluruh hasil terjemahan (teks, istilah, ringkasan cerita) dalam satu ZIP kecil. Pakai untuk pindah HP atau melanjutkan di PC.</td></tr>
+    <tr><td>Buat patch terjemahan</td><td>ZIP berisi hanya file game yang sudah diterjemahkan. Teman yang punya game yang sama cukup memasang patch ini, tanpa menerjemahkan ulang.</td></tr>
+    <tr><td>Impor pekerjaan / pasang patch</td><td>Memasang ZIP ekspor atau patch. Bisa juga lewat <b>＋ Tambah game</b>.</td></tr>
+  </table>
+  <div class="alur">
+    <div class="s a"><span class="e">📥</span><b>Pilih ZIP</b><small>ekspor atau patch</small></div><div class="p">→</div>
+    <div class="s m"><span class="e">🎮</span><b>Pilih game tujuan</b><small>engine harus sama</small></div><div class="p">→</div>
+    <div class="s o"><span class="e">✅</span><b>Terpasang</b><small>cadangan dibuat otomatis</small></div>
+  </div>
+  <div class="kotak ac"><b>Aman</b>Sebelum memasang, file lama dicadangkan dulu. Patch bisa dibatalkan lewat <b>Pulihkan</b>; hasil impor lama tersimpan di folder <code>teks_sebelum_impor</code>.</div>
+  <div class="kotak am"><b>Patch hanya untuk game yang sama persis</b>Versi game yang berbeda bisa punya isi file yang berbeda. Bila ragu, bagikan <b>ekspor pekerjaan</b> lalu jalankan langkah 3 di HP tujuan.</div>
   <p class="kaki">One Click Translate · Panduan pemula</p>
 </section>
 

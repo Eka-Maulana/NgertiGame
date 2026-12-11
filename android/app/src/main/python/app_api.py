@@ -125,8 +125,24 @@ _JENIS_KEY = {"gemini": "gemini_keys", "groq": "groq_keys"}
 
 def pengaturan_ai():
     S = P.SET
+    try:
+        harian = P.baca_pakai_harian().get("key", {})
+    except Exception:
+        harian = {}
+    sekarang = time.time()
+
+    def pakai(k):
+        h = harian.get(P.sidik_key(k))
+        if not h:
+            return None
+        lim = h.get("limit_t") or 0
+        return {"req": h.get("req", 0), "token": h.get("token", 0), "gagal": h.get("gagal", 0),
+                "habis": h.get("habis"), "habis_model": h.get("habis_model") or [], "ditolak": h.get("ditolak"),
+                "limit_baru": bool(lim and sekarang - lim < 600), "terakhir": h.get("terakhir")}
     return {"gemini": [P.samarkan(k) for k in S.get("gemini_keys", [])],
             "groq": [P.samarkan(k) for k in S.get("groq_keys", [])],
+            "pakai": {"gemini": [pakai(k) for k in S.get("gemini_keys", [])],
+                      "groq": [pakai(k) for k in S.get("groq_keys", [])]},
             "utama": S.get("penyedia_utama", "gemini"),
             "lain": len(S.get("penyedia_lain", []))}
 
@@ -539,6 +555,12 @@ def impor(path):
         os.replace(p, tujuan)
         return {"jenis": "apk", "path": tujuan, "pesan": f"{nama} siap dipilih di daftar APK."}
     if low.endswith(".zip"):
+        meta = P.baca_meta_zip(p)
+        if meta:                                      # hasil ekspor pekerjaan / patch: dipasang ke game yang dipilih
+            sama = [g["folder"] for g in daftar().get("games", []) if g.get("nama") == meta.get("nama")] if meta.get("nama") else []
+            return {"jenis": meta["jenis"], "path": p, "meta": meta, "cocok": sama,
+                    "pesan": ("Berkas pekerjaan terjemahan" if meta["jenis"] == "pekerjaan" else "Patch terjemahan")
+                    + (f" untuk {meta.get('nama')}" if meta.get("nama") else "") + ". Pilih game tujuannya."}
         stem = P.aman_nama(os.path.splitext(nama)[0])
         tujuan = os.path.join(_ROOT, stem)
         n = 1
@@ -595,6 +617,8 @@ class _Kerja:
         self.menu = None               # menu terakhir yang belum diikuti teks lain
         self.progres = None            # kartu progres (terjemahan dll.)
         self.status = ""
+        self.judul = ""                # judul proses (untuk notifikasi)
+        self.baris_akhir = ""          # baris keluaran terakhir (untuk notifikasi)
         self.sejak = []                # keluaran sejak jawaban terakhir (ditampilkan di atas menu/pertanyaan)
 
 
@@ -610,6 +634,9 @@ class _Tulis(io.TextIOBase):
             with K.kunci:
                 K.keluaran.append(str(s))
                 K.sejak.append(str(s))
+                akhir = [b.strip() for b in str(s).splitlines() if b.strip() and not b.strip().startswith("■")]
+                if akhir:
+                    K.baris_akhir = akhir[-1][:120]
                 if len(K.sejak) > 400:
                     K.sejak = K.sejak[-200:]
                 if str(s).strip():
@@ -685,6 +712,10 @@ def _jalankan(fn, *args):
         print(f"\n[ERROR] {e.__class__.__name__}: {e}")
         print("".join(traceback.format_exc().splitlines(True)[-6:]))
     finally:
+        try:
+            P.simpan_pakai_harian(paksa=True)
+        except Exception:
+            pass
         sys.stdout, sys.stderr, builtins.input = lama_out, lama_err, lama_in
         with K.kunci:
             K.selesai = True
@@ -716,18 +747,30 @@ def _tugas(jenis, arg):
         pr = _pr(folder)
         P.istilah_opsi(pr, p, pilih=pilih)
         return {}
+    if jenis == "ulang_terbaik":
+        folder, rels = arg
+        P.ulang_terbaik(_pr(folder), rels)
+        return {}
+    if jenis == "patch_buat":
+        path = P.buat_patch(_pr(arg))
+        return {"berkas": path}
+    if jenis == "patch_pasang":
+        folder, path = arg
+        P.pasang_patch(_pr(folder), _dalam_root(path))
+        return {"folder": folder, "buka": folder}
     if jenis == "panduan":
         P.tampil_panduan()
         return {}
     raise ValueError(f"Pekerjaan tidak dikenal: {jenis}")
 
 
-def mulai(jenis, arg=None):
+def mulai(jenis, arg=None, judul=""):
     if not K.selesai:
         raise RuntimeError("Masih ada proses yang berjalan.")
     with K.kunci:
         K.keluaran, K.tanya, K.jawaban, K.hasil, K.galat, K.batal = [], None, None, None, None, False
         K.menu, K.progres, K.status, K.sejak = None, None, "", []
+        K.judul, K.baris_akhir = str(judul or ""), ""
         K.selesai = False
     P.BERHENTI = threading.Event()       # baru tiap proses: sisa pekerja proses lama tidak ikut terhenti/terlepas
     P.KOLAM = None                       # key / penyedia utama yang baru diubah langsung terpakai
@@ -743,6 +786,30 @@ def ambil():
         return {"teks": teks, "tanya": K.tanya, "selesai": K.selesai, "progres": K.progres, "status": K.status,
                 "hasil": K.hasil if K.selesai else None,
                 "galat": K.galat if K.selesai else None}
+
+
+def _mnt(d):
+    d = int(d or 0)
+    return f"{d // 60} mnt" if d >= 90 else f"{d} dtk"
+
+
+def ringkas_proses():
+    """Ringkasan TANPA mengambil keluaran (untuk notifikasi di latar belakang)."""
+    with K.kunci:
+        pg, st = K.progres, K.status
+        r = {"judul": K.judul, "selesai": K.selesai, "tanya": K.tanya is not None, "berhenti": bool(K.batal),
+             "galat": K.galat if K.selesai else None, "persen": None, "teks": ""}
+        if pg:
+            r["persen"] = int(pg.get("persen") or 0)
+            t = f"{pg.get('teks', 0)}/{pg.get('total', 0)} teks"
+            if pg.get("sisa") is not None:
+                t += f" · sisa ±{_mnt(pg['sisa'])}"
+            r["teks"] = (pg.get("judul") or "") + (": " if pg.get("judul") else "") + t
+        if st:
+            r["teks"] = (r["teks"] + " · " if r["teks"] else "") + st
+        if not r["teks"]:
+            r["teks"] = K.baris_akhir
+    return r
 
 
 def jawab(teks):
@@ -780,7 +847,11 @@ def istilah_data(folder):
     cerita, tokoh = P.baca_ringkasan(pr)
     return {"item": P.istilah_daftar(pr), "file": P.file_istilah(pr), "ringkasan": f_r,
             "ada_ringkasan": os.path.exists(f_r), "cerita": cerita, "tokoh": len(tokoh),
-            "diekstrak": bool(P.ada_teks(pr))}
+            "diekstrak": bool(P.ada_teks(pr)), "lain": P.istilah_game_lain(pr)}
+
+
+def istilah_ambil(folder, nama_lain):
+    return {"jumlah": P.istilah_ambil(_pr_data(folder), nama_lain)}
 
 
 def istilah_simpan(folder, item):
@@ -800,13 +871,34 @@ def mutu_data(folder):
     return h
 
 
+def cek_inject(folder):
+    pr = _pr_data(folder)
+    with contextlib.redirect_stdout(io.StringIO()):
+        return {"kode": P.hitung_kode_beda(pr) if P.ada_teks(pr) else 0}
+
+
+def ekspor_pekerjaan(folder):
+    path, n = P.ekspor_pekerjaan(_pr_data(folder))
+    return {"path": path, "nama": os.path.basename(path), "jumlah": n, "ukuran": P.fmt_ukuran(os.path.getsize(path))}
+
+
+def pasang_pekerjaan(path, folder):
+    n = P.impor_pekerjaan(_pr_data(folder), _dalam_root(path))
+    return {"jumlah": n}
+
+
+def ubah_entri(folder, rel, eid, tl):
+    return P.ubah_terjemahan(_pr_data(folder), rel, eid, tl)
+
+
 # ---------------------------------------------------------------- pintu masuk dari Kotlin
 _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
-          "istilah_simpan": istilah_simpan, "mutu_data": mutu_data, "mulai": mulai, "ambil": ambil, "jawab": jawab, "batal": batal}
+          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "cek_inject": cek_inject,
+          "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
 def panggil(nama, args_json="[]"):

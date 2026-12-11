@@ -5,6 +5,11 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 
 class Aplikasi : Application() {
+    companion object {
+        /** true selama layar aplikasi terlihat (notifikasi "selesai" hanya dikirim bila tidak). */
+        @Volatile var terlihat = false
+    }
+
     override fun onCreate() {
         super.onCreate()
         if (!Python.isStarted()) Python.start(AndroidPlatform(this))
