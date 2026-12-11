@@ -384,6 +384,19 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 
 Pengaturan tersimpan di `_kerja/pengaturan.json`.
 
+**Pengatur laju AI** (diubah langsung di `pengaturan.json`):
+
+| Kunci | Bawaan | Keterangan |
+|---|---|---|
+| `penyedia_utama` | gemini | Selalu dipakai lebih dulu. Penyedia lain hanya dipakai bila yang utama kena limit lama / habis. |
+| `tunggu_utama` | 10 | Detik menunggu penyedia utama yang hanya sedang menjaga jarak, sebelum pindah ke penyedia lain. |
+| `paralel_model` | 2 | Request bersamaan per key+model. Jarak antar awal request tetap dijaga. |
+| `pekerja` | 0 | 0 = otomatis: 3 per key (maks 16). |
+
+Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerja/laju_ai.json` (boleh dihapus untuk mulai dari awal). Untuk Groq, sisa kuota per menit dibaca dari server, jadi program menunggu sebelum kena limit.
+
+**Hemat kuota saat Perbaikan.** Baris yang gagal cek diulang bersama, bukan per baris: kelompok dicoba 2 kali, lalu 1 kali lagi di penyedia lain, lalu diakhiri. Hasil terakhir dipakai, atau teks asli bila kodenya rusak, dan dicatat di `periksa.txt`. Kelompok hanya dibelah bila masalahnya di batch: ditolak, terlalu besar, atau banyak baris hilang dari balasan. Request 1–3 baris membawa ringkasan cerita yang dipersingkat. Sebab gagal cek ditampilkan sebelum Perbaikan, dan ringkasan akhir menampilkan **Pemakaian AI** (request per penyedia dan perkiraan token).
+
 ---
 
 ## 10. Mengatasi masalah
@@ -527,6 +540,12 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **2026.12.11-g**
+  - Pengatur AI: penyedia utama selalu didahulukan, request bersamaan per model, laju dipelajari (`laju_ai.json`), header batas Groq dibaca.
+  - Perbaikan hemat kuota: tidak lagi dipecah per baris (uji: 73 request menjadi 7), konteks dipersingkat untuk request kecil.
+  - Sebab gagal cek dan laporan Pemakaian AI ditampilkan.
+  - Hentikan/Ctrl+C langsung menghentikan pekerja AI; mode otomatis tidak lanjut ke Inject setelah dihentikan.
+  - File selalu ditutup setelah dibaca (tidak ada lagi ResourceWarning).
 - **2026.12.11-f**
   - Engine baru: **Godot** (3 dan 4) dan **Unity** (lewat UnityPy).
   - Terjemahan langsung dari **APK/APKS/XAPK** dengan halaman cek, bongkar, dan Kemas APK (zipalign + tanda tangan, OBB, APK pecahan).

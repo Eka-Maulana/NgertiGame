@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.11-f"
+VERSI = "2026.12.11-g"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -62,6 +62,7 @@ DEFAULT = {
     "fase_jeda": [0, 1.5, 3, 6, 12, 25], # jeda tambahan PER key+model; naik tiap kena limit, turun cepat bila lancar
     "jeda_min": 0.3,              # jarak minimum antar awal request (semua pekerja)
     "paralel_model": 2,           # request bersamaan per key+model (jarak antar awal request tetap dijaga)
+    "tunggu_utama": 10,           # detik; penyedia utama sibuk/menjaga jarak sebentar -> ditunggu, bukan pindah ke penyedia lain
     "jeda_dasar_lain": 2.0,  # jarak minimum antar awal request (semua pekerja)
     "maks_tunggu": 1200,          # detik menunggu bila semua kombinasi cooldown, lalu berhenti (progres aman)
     "simpan_tiap": 15,            # detik; simpan hasil (folder teks/) berkala (bukan tiap batch) agar tidak lambat di HP
@@ -2608,6 +2609,13 @@ class Kolam:
                 c for c in ada
                 if c["busy"] < par and self.cooldown.get(c["id"], 0) <= sekarang and c["next"] <= sekarang
             ]
+            utama = min(c["prio"] // 1000 for c in ada)
+            if siap and min(c["prio"] // 1000 for c in siap) > utama:
+                # penyedia utama hanya sedang menjaga jarak / sibuk sebentar: tunggu, jangan tumpah ke penyedia lain
+                t_utama = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+                              for c in ada if c["prio"] // 1000 == utama) - sekarang
+                if t_utama <= float(SET.get("tunggu_utama", 10)):
+                    return None, max(0.2, t_utama)
             if siap:
                 # Penyedia utama dulu; di dalamnya beberapa model teratas bergiliran agar beban terbagi rata
                 min_prio = min(c["prio"] for c in siap)
@@ -2686,6 +2694,36 @@ class Kolam:
 
 
 KOLAM = None
+PEMAKAIAN = {"req": Counter(), "token": Counter(), "gagal": Counter()}   # per penyedia, direset tiap Terjemahkan
+_kunci_pakai = threading.Lock()
+
+
+def catat_pakai(c, token=None, ok=True):
+    nama = {"gemini": "Gemini", "groq": "Groq"}.get(c.get("prov"), str(c.get("prov", "lain")).replace("oa:", ""))
+    with _kunci_pakai:
+        PEMAKAIAN["req"][nama] += 1
+        if token:
+            PEMAKAIAN["token"][nama] += int(token)
+        if not ok:
+            PEMAKAIAN["gagal"][nama] += 1
+
+
+def ringkas_pakai():
+    """'85 request (Gemini 70, Groq 15), ~60 rb token, 9 ditolak/limit' atau ''"""
+    with _kunci_pakai:
+        req, tok, gg = PEMAKAIAN["req"], PEMAKAIAN["token"], PEMAKAIAN["gagal"]
+        n = sum(req.values())
+        if not n:
+            return ""
+        t = f"{n} request (" + ", ".join(f"{k} {v}" for k, v in req.most_common()) + ")"
+        tt = sum(tok.values())
+        if tt:
+            t += f", ~{fmt_angka(tt)} token"
+        if sum(gg.values()):
+            t += f", {sum(gg.values())} gagal/kena limit"
+        return t
+
+
 FILE_LAJU = os.path.join(KERJA, "laju_ai.json")
 BERHENTI = threading.Event()      # diset saat pengguna menekan Hentikan: semua pekerja AI berhenti menunggu
 
@@ -2862,10 +2900,13 @@ def _kirim_mentah(c, prompt, sistem, suhu, js=False):
             r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
                            headers={"x-goog-api-key": c["key"]}, timeout=120)
         except Exception as e:
+            catat_pakai(c, ok=False)
             return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
         if r.status_code != 200:
+            catat_pakai(c, ok=False)
             return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
         j = r.json()
+        catat_pakai(c, (j.get("usageMetadata") or {}).get("totalTokenCount"))
         if j.get("promptFeedback", {}).get("blockReason"):
             return None, "BLOK"
         cands = j.get("candidates") or []
@@ -2891,7 +2932,13 @@ def _kirim_mentah(c, prompt, sistem, suhu, js=False):
         r = _http.post((c.get("base") or BASE_GROQ) + "/chat/completions", json=payload,
                        headers={"Authorization": f"Bearer {c['key']}"}, timeout=120)
     except Exception as e:
+        catat_pakai(c, ok=False)
         return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
+    try:
+        catat_pakai(c, ((r.json().get("usage") or {}).get("total_tokens") if r.status_code == 200 else None),
+                    ok=r.status_code == 200)
+    except ValueError:
+        catat_pakai(c, ok=False)
     if KOLAM is not None and "id" in c:
         try:
             KOLAM.batas_header(c, r.headers, ((r.json().get("usage") or {}).get("total_tokens") if r.status_code == 200 else None))
@@ -3353,6 +3400,8 @@ def _terjemah(pr, paksa, alasan, lama):
         ringkas.append(f"{'Nilai menular':<14}: {n_sebar} baris di file lain ikut dinilai"
                        + (f" | {len(konflik_nilai)} kalimat nilainya bertentangan (lihat periksa.txt)" if konflik_nilai else ""))
     BERHENTI.clear()
+    for v in PEMAKAIAN.values():
+        v.clear()
     if not os.environ.get("PENERJEMAH_TES"):
         KOLAM = Kolam()
         KOLAM.bangun()
@@ -3534,10 +3583,15 @@ def _terjemah(pr, paksa, alasan, lama):
     )
     kunci_data = threading.Lock()
 
-    def sistem_kini():
+    def sistem_kini(ids=None):
+        """ids kecil (perbaikan 1-3 baris): ringkasan cerita/glosarium dipangkas; istilah & tokoh yang relevan
+        tetap dikirim lewat prompt per batch, jadi kalimat pendek tidak lagi membawa konteks penuh."""
         judul = "RINGKASAN CERITA (detail tokoh dikirim per batch bila muncul):" if pakai_ring else "GLOSARIUM:"
+        isi = konteks["t"]
+        if ids is not None and len(ids) <= 3 and len(isi) > 300:
+            isi = isi[:300].rsplit("\n", 1)[0] + "\n(dipersingkat)"
         return (sistem.replace("@@ATURAN_NAMA@@", ATURAN_NAMA.get(SET.get("aturan_nama", "romaji"), ATURAN_NAMA["romaji"]))
-                .replace("@@KONTEKS@@", f"{judul}\n{konteks['t']}"))
+                .replace("@@KONTEKS@@", f"{judul}\n{isi}"))
 
     def br_asli(ids):
         return {i: topeng_dari(i)[0].count("\n") for i in ids}
@@ -3705,10 +3759,33 @@ def _terjemah(pr, paksa, alasan, lama):
             simpan_ringan()
         UI.info(f"  [Dilewati] #{i} {alasan}; " + ("terjemahan lama dipertahankan." if lama.get(i) else "teks asli dipakai."))
 
-    def kerjakan(ids, hindari=None):
-        sisa, label = list(ids), "-"
+    def bermasalah(i):
+        return i in gagal_token or i in gagal_sama or i in gagal_jp or i in gagal_ing
+
+    def akhiri(i, label):
+        """Baris yang tetap gagal setelah semua percobaan kelompok: TIDAK diulang per baris (boros kuota)."""
+        if i in gagal_jp and i in kandidat_jp:
+            with kunci_data:
+                for k in kelompok[kk(i)]:
+                    entries[k]["translation"] = kandidat_jp[i]
+                    entries[k]["sumber"] = "ai" if k == i else "kembar"
+                simpan_ringan()
+            UI.info(f"  [Sisa Jepang] #{i} masih ada huruf Jepang setelah dicoba ulang; hasil AI dipakai, cek periksa.txt")
+            return True
+        salin_asli(i, "kode game rusak di balasan AI" if i in gagal_token else
+                   "AI hanya menyalin teks asli (belum diterjemahkan, akan diulang di menu 2 berikutnya)" if i in gagal_sama
+                   else "hasil AI masih bahasa Inggris" if i in gagal_ing
+                   else "ditolak semua model / tak ada balasan")
+        return False
+
+    def kerjakan(ids, hindari=None, coba_lain=True):
+        """Kelompok dicoba 2x. Sisa yang gagal karena ISI (kode rusak / huruf Jepang / menyalin asli / Inggris)
+        dicoba 1x lagi BERSAMA di penyedia lain, lalu diakhiri, tanpa dipecah per baris.
+        Dibelah dua hanya bila masalahnya di BATCH: ditolak/kebesaran, atau banyak baris tak ada di balasan."""
+        sisa, label, st = list(ids), "-", "OK"
         for _ in range(2):
-            teks, label, st = panggil_ai(prompt_untuk(sisa), sistem_kini(), baris=len(sisa), hindari=hindari, tandai_potong=True)
+            teks, label, st = panggil_ai(prompt_untuk(sisa), sistem_kini(sisa), baris=len(sisa), hindari=hindari,
+                                         tandai_potong=True)
             if st == "OK":
                 pil = {}
                 hasil = parse_balasan(teks, set(sisa), br_asli(sisa), pil)
@@ -3722,32 +3799,17 @@ def _terjemah(pr, paksa, alasan, lama):
             break
         if not sisa:
             return len(ids), 0, label
-        if len(sisa) > 1:
-            if all(i in gagal_token or i in gagal_sama or i in gagal_jp or i in gagal_ing for i in sisa):
-                # kode rusak bukan salah batch: langsung per baris (tanpa membelah bertahap)
-                hs = [kerjakan([i], hindari) for i in sisa]
-                gagal = sum(h[1] for h in hs)
-                return len(ids) - gagal, gagal, hs[-1][2]
+        hilang = [i for i in sisa if not bermasalah(i)]           # tidak ada di balasan (terpotong / dilewati AI)
+        if len(sisa) > 1 and (st != "OK" or len(hilang) >= max(3, len(sisa) // 2)):
             tengah = len(sisa) // 2
-            a = kerjakan(sisa[:tengah], hindari)
-            b = kerjakan(sisa[tengah:], hindari)
-            return len(ids) - (a[1] + b[1]) - 0, a[1] + b[1], b[2]
-        # satu baris bermasalah
-        if hindari is None and SET["groq_keys"]:
-            return kerjakan(sisa, {"gemini"})
-        if sisa[0] in gagal_jp and sisa[0] in kandidat_jp:
-            with kunci_data:
-                for k in kelompok[kk(sisa[0])]:
-                    entries[k]["translation"] = kandidat_jp[sisa[0]]
-                    entries[k]["sumber"] = "ai" if k == sisa[0] else "kembar"
-                simpan_ringan()
-            UI.info(f"  [Sisa Jepang] #{sisa[0]} masih ada huruf Jepang setelah dicoba ulang; hasil AI dipakai, cek periksa.txt")
-            return 1, 0, label
-        salin_asli(sisa[0], "kode game rusak di balasan AI" if sisa[0] in gagal_token else
-                   "AI hanya menyalin teks asli (belum diterjemahkan, akan diulang di menu 2 berikutnya)" if sisa[0] in gagal_sama
-                   else "hasil AI masih bahasa Inggris" if sisa[0] in gagal_ing
-                   else "ditolak semua model / tak ada balasan")
-        return 0, 1, label
+            a = kerjakan(sisa[:tengah], hindari, coba_lain)
+            b = kerjakan(sisa[tengah:], hindari, coba_lain)
+            return len(ids) - (a[1] + b[1]), a[1] + b[1], b[2]
+        if coba_lain and hindari is None and SET["groq_keys"] and SET["gemini_keys"]:
+            a = kerjakan(sisa, {"gemini"}, coba_lain=False)       # sekali lagi, bersama, di penyedia lain
+            return len(ids) - a[1], a[1], a[2]
+        gagal = sum(0 if akhiri(i, label) else 1 for i in sisa)
+        return len(ids) - gagal, gagal, label
 
     def buat_batch(daftar=None):
         b, huruf = [], 0
@@ -3907,7 +3969,11 @@ def _terjemah(pr, paksa, alasan, lama):
     sisa1 = jalankan("Menerjemahkan", batches, satu_kali)
     if sisa1 and not stat["henti"] and not stat["habis"]:
         sisa1 = sorted(set(sisa1))
+        sebab = Counter("masih ada huruf Jepang" if i in gagal_jp else "kode game rusak" if i in gagal_token
+                        else "AI menyalin teks asli" if i in gagal_sama else "jawaban bahasa Inggris" if i in gagal_ing
+                        else "tidak ada di balasan AI" for i in sisa1)
         print(f"Perbaikan: {len(sisa1)} baris belum lolos cek; diulang bersama (hemat request)...")
+        print("  Sebab: " + " · ".join(f"{n} {k}" for k, n in sebab.most_common()))
         jalankan("Perbaikan", list(buat_batch(sisa1)), sampai_tuntas)
     dihentikan = stat["henti"]
     gagal_batch = stat["gagal"]
@@ -3923,6 +3989,8 @@ def _terjemah(pr, paksa, alasan, lama):
              f"{'Diterjemahkan':<14}: {tot['ok']} teks" + (f"  |  terlewat: {tot['miss']}" if tot["miss"] else "")]
     if tot["model"]:
         akhir.append(f"{'Model':<14}: " + ", ".join(f"{m} ({n})" for m, n in tot["model"].most_common(3)))
+    if ringkas_pakai():
+        akhir.append(f"{'Pemakaian AI':<14}: {ringkas_pakai()}")
     if stat["habis"]:
         akhir.append("AI habis/tak bisa dipakai: progres aman. Tunggu reset kuota atau tambah key, lalu jalankan lagi.")
     if gagal_batch:

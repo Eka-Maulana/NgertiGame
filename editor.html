@@ -198,6 +198,33 @@ nav .pos{font-size:14px;color:var(--mut)}
 .it{border-radius:12px;box-shadow:var(--bay)}
 body.app{--bg:#eef2ff;--pn:#fff;--tx:#121a36;--mut:#5c6790;--ln:#d6def6;--ac:#2f6bea;--ac2:#e2ebff}
 @media (prefers-color-scheme:dark){body.app{--bg:#0a1029;--pn:#141d45;--tx:#e9edff;--mut:#97a3d4;--ln:#26346f;--ac:#5b9bff;--ac2:rgba(91,155,255,.15)}}
+/* ===== layar HP: satu halaman yang digulir (bukan panel tinggi tetap yang memotong teks) ===== */
+@media (max-width:700px){
+ html,body{height:auto}
+ body{display:block;height:auto;min-height:100dvh;overflow-x:hidden}
+ header{position:sticky;top:0;padding:6px 10px;padding-top:max(6px,env(safe-area-inset-top));gap:6px}
+ header .jdl{display:flex;align-items:baseline;gap:8px;min-width:0}
+ header h1{font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
+ header .sub{flex:1 1 auto;min-width:0}
+ header .tb{flex-basis:100%}
+ header .tb .btn{min-height:44px;font-size:16px;padding:2px 4px;border-radius:10px}
+ header .tb .btn span{font-size:11px}
+ #inf{font-size:12.5px;padding:6px 12px;line-height:1.4}
+ .strip{padding:6px 12px}
+ .strip .pt{font-size:12.5px}
+ .bar{padding:6px 12px;gap:6px}
+ .bar input[type=search]{padding:7px 10px;font-size:15px}
+ main.on{display:block;padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+ .pane{display:block;padding:10px 12px}
+ .pane+.pane{padding-top:4px}
+ #ori{overflow:visible;font-size:17px;line-height:1.55;padding:10px 12px;min-height:0}
+ #tl{display:block;min-height:110px;font-size:17px;line-height:1.55;padding:10px 12px;field-sizing:content;overflow:hidden}
+ #dif{max-height:none}
+ .lbl{margin-bottom:6px}
+ nav{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+ nav .btn{min-height:44px}
+ #hint{padding:14px 12px 30px}
+}
 .dafF tr[data-k]{cursor:pointer}.dafF tr[data-k]:active{background:var(--ac2)}
 .dafF td{padding:12px 10px}
 </style>
@@ -842,7 +869,7 @@ function muat(teks,n){
   Array.prototype.forEach.call($("flt").options,function(o){var f=o.getAttribute("data-f");if(f){o.hidden=!punya(f);o.disabled=!punya(f)}});
   $("flt").value="all";
   var info="";
-  if(fmt==="bagian") info='<b>'+esc(j.bagian||n)+'</b> · '+esc(j.keterangan||"")+(j.lokasi?'<br>📁 Setelah disimpan, taruh file menimpa: <code>'+esc(j.lokasi)+'</code>':'');
+  if(fmt==="bagian") info='<b>'+esc(j.bagian||n)+'</b> · '+esc(j.keterangan||"")+(j.lokasi&&!(window.OCT&&window.OCT.panggil)?'<br>📁 Setelah disimpan, taruh file menimpa: <code>'+esc(j.lokasi)+'</code>':'');
   else if(punya("setujui")) info='<b>Perlu tinjau</b> · komentar, script & plugin. Hanya baris yang disetujui yang diterjemahkan dan disuntik.';
   else info='<b>translate.json (format lama)</b> · Program versi baru mengubahnya otomatis ke folder <code>teks/</code> saat dijalankan; sebaiknya edit file di folder itu.';
   $("inf").innerHTML=info;$("inf").style.display="block";$("idx").style.display="none";
@@ -1051,6 +1078,11 @@ function daftarFile(){
     jalurAktif=f.path;muat(isi,f.rel);window.scrollTo(0,0);
   }});
 }
+(function(){var t=$("tl");if(window.CSS&&CSS.supports&&CSS.supports("field-sizing","content")) return;
+  function tumbuh(){if(window.innerWidth>700){t.style.height="";return}t.style.height="auto";t.style.height=Math.max(110,t.scrollHeight+4)+"px"}
+  t.addEventListener("input",tumbuh);var d=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value");
+  Object.defineProperty(t,"value",{get:function(){return d.get.call(t)},set:function(v){d.set.call(t,v);requestAnimationFrame(tumbuh)}});
+  window.addEventListener("resize",tumbuh)})();
 var APP=!!(window.OCT&&window.OCT.panggil),Q=new URLSearchParams(location.search),DIR=Q.get("teks")||"",NAMA=Q.get("nama")||"",jalurAktif="";
 if(APP&&DIR){
   document.body.className+=" app";
