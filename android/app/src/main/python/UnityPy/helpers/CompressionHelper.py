@@ -3,7 +3,10 @@ import lzma
 import struct
 from typing import Callable, Dict, Tuple, Union
 
-import brotli
+try:
+    import brotli
+except ImportError:          # One Click Translate (Android): versi cadangan, hanya untuk UnityPy
+    import _brotli_cadangan as brotli  # JANGAN dipasang sebagai "brotli" global: urllib3 lalu minta respons br
 import lz4.block
 
 from ..enums.BundleFile import CompressionFlags

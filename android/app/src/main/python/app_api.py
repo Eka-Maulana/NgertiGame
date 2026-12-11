@@ -24,9 +24,11 @@ _DIR_PY = os.path.dirname(os.path.abspath(__file__))
 
 # ---------------------------------------------------------------- persiapan
 def _pasang_cadangan():
-    """Paket C yang mungkin tidak ada di Android diganti versi murni Python (lz4, brotli)."""
+    """Paket C yang mungkin tidak ada di Android diganti versi murni Python (lz4).
+    brotli TIDAK dipasang global (lihat _brotli_cadangan.py): bila urllib3 melihat modul "brotli",
+    ia meminta respons terkompresi br dari server (mis. Groq/Cloudflare) yang tidak bisa dibuka cadangan."""
     cad = os.path.join(_DIR_PY, "_cadangan")
-    for nama in ("lz4.block", "brotli"):
+    for nama in ("lz4.block",):
         try:
             __import__(nama)
         except Exception:

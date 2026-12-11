@@ -2543,7 +2543,7 @@ class Kolam:
             elif r.status_code in (400, 403):
                 print(f"  [Peringatan] Key Gemini ditolak (HTTP {r.status_code}): {r.text[:80]}")
         except Exception as e:
-            print(f"  [Info] Gagal cek model Gemini ({e.__class__.__name__}), memakai daftar bawaan.")
+            print(f"  [Info] Gagal cek model Gemini ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
         return pilihan
 
     def _model_groq(self, key):
@@ -2557,7 +2557,7 @@ class Kolam:
                 if urut:
                     return urut
         except Exception as e:
-            print(f"  [Info] Gagal cek model Groq ({e.__class__.__name__}), memakai daftar bawaan.")
+            print(f"  [Info] Gagal cek model Groq ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
         return pilihan
 
     def pilih(self, hindari):
@@ -2778,7 +2778,7 @@ def _kirim_mentah(c, prompt, sistem, suhu, js=False):
             r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
                            headers={"x-goog-api-key": c["key"]}, timeout=120)
         except Exception as e:
-            return None, f"ERR:{e.__class__.__name__}"
+            return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
         if r.status_code != 200:
             return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
         j = r.json()
@@ -2807,7 +2807,7 @@ def _kirim_mentah(c, prompt, sistem, suhu, js=False):
         r = _http.post((c.get("base") or BASE_GROQ) + "/chat/completions", json=payload,
                        headers={"Authorization": f"Bearer {c['key']}"}, timeout=120)
     except Exception as e:
-        return None, f"ERR:{e.__class__.__name__}"
+        return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
     if r.status_code != 200:
         return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
     pil = r.json().get("choices") or []
