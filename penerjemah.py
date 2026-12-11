@@ -437,7 +437,9 @@ class Proyek:
         dest = self._dest(path)
         if not os.path.exists(dest) and os.path.exists(path):
             os.makedirs(os.path.dirname(dest), exist_ok=True)
-            shutil.copy2(path, dest)
+            sementara = dest + ".sementara"          # dibatalkan di tengah jalan: cadangan setengah jadi tidak dianggap asli
+            shutil.copy2(path, sementara)
+            os.replace(sementara, dest)
         return dest if os.path.exists(dest) else path
 
     def catat_baru(self, path):
@@ -745,6 +747,23 @@ def cek_root(d):
     return None
 
 
+def cari_root_paket(isi, maks=3):
+    """Game di dalam kemasan bisa terbungkus satu-dua folder lagi (mis. paket/NamaGame/data/scenario)."""
+    r = cek_root(isi)
+    if r:
+        return r
+    for akar, ds, _ in os.walk(isi):
+        if akar[len(isi):].count(os.sep) >= maks:
+            ds[:] = []
+            continue
+        ds[:] = sorted(x for x in ds if not x.startswith(".") and x.lower() not in ("node_modules", "locales"))
+        for x in ds:
+            r = cek_root(os.path.join(akar, x))
+            if r:
+                return r
+    return None
+
+
 def cari_arsip_rgss(d):
     for n in ARSIP_RGSS:
         p = ci(d, n)
@@ -830,15 +849,31 @@ def siapkan_game(folder):
             print(f"  Arsip asli dipindah jadi {os.path.basename(path)}.dibongkar (salinan juga ada di _asli).")
         else:
             isi = os.path.join(pr.kerja, "paket")
+            tanda = isi + ".lengkap"             # dibuat hanya bila pembongkaran selesai utuh (di luar folder paket)
+            if os.path.isdir(isi) and not os.path.exists(tanda) and not cari_root_paket(isi):
+                print("Hasil bongkar kemasan sebelumnya tidak lengkap (mungkin dihentikan di tengah jalan). Dibongkar ulang...")
+                shutil.rmtree(isi, ignore_errors=True)
             if not os.path.isdir(isi):
-                print(f"Membuka kemasan {os.path.basename(path)} ...")
+                print(f"Membuka kemasan {os.path.basename(path)} ... (jangan dihentikan sampai selesai)")
                 pr.cadangkan(path)
-                os.makedirs(isi, exist_ok=True)
-                (buka_zip if tipe == "zip" else buka_asar)(path, isi)
+                sementara = isi + ".sementara"
+                shutil.rmtree(sementara, ignore_errors=True)
+                os.makedirs(sementara, exist_ok=True)
+                (buka_zip if tipe == "zip" else buka_asar)(path, sementara)
+                os.replace(sementara, isi)
+                with open(tanda, "w", encoding="utf-8") as f:
+                    f.write(os.path.basename(path))
             pr.kemasan = (path, tipe, isi)
-            d = cek_root(isi)
+            d = cari_root_paket(isi)
             if not d:
-                raise RuntimeError("Isi kemasan tidak dikenali sebagai game RPG Maker / Tyrano.")
+                try:
+                    atas = sorted(x for x in os.listdir(isi) if not x.startswith("."))
+                except OSError:
+                    atas = []
+                raise RuntimeError(
+                    f"Isi kemasan {os.path.basename(path)} tidak dikenali sebagai game yang didukung. Isinya: "
+                    + (", ".join(atas[:8]) + (", ..." if len(atas) > 8 else "") if atas else "(kosong)")
+                    + f". Bila tadi pembongkaran dihentikan, hapus folder {isi} lalu coba lagi.")
             d = {"engine": d[0], "varian": d[1], "root": d[2]}
         d2 = cek_root(folder) if tipe == "rgss" else None
         if d2:

@@ -200,17 +200,22 @@ _KUNCI_TAMBAHAN = "folder_game_aplikasi"      # folder game di luar folder kerja
 
 
 def _cari_game_dalam(folder, maks=4):
-    """Folder game bisa berada beberapa tingkat di bawah (mis. hasil ekstrak ZIP: Game/Game/www)."""
+    """SEMUA game di bawah sebuah folder (mis. hasil ekstrak ZIP: Game/Game/www, atau folder kumpulan
+    beberapa game). Folder yang sudah dikenali sebagai game tidak ditelusuri lebih dalam."""
+    hasil = []
     for r, ds, _ in os.walk(folder):
         if r[len(folder):].count(os.sep) >= maks:
             ds[:] = []
             continue
-        ds[:] = sorted(x for x in ds if not x.startswith((".", "_")))
-        for x in ds:
+        lanjut = []
+        for x in sorted(x for x in ds if not x.startswith((".", "_"))):
             p = os.path.join(r, x)
             if P.deteksi_game(p):
-                return p
-    return None
+                hasil.append(p)
+            else:
+                lanjut.append(x)
+        ds[:] = lanjut
+    return hasil
 
 
 def _info_game(folder, d, catatan=""):
@@ -246,8 +251,9 @@ def daftar():
             continue
         dalam = _cari_game_dalam(p)
         if dalam:
-            games.append(_info_game(dalam, P.deteksi_game(dalam), "ditemukan di " + os.path.relpath(dalam, _ROOT)))
-            sudah.add(kunci(dalam))
+            for q in dalam:
+                games.append(_info_game(q, P.deteksi_game(q), "ditemukan di " + os.path.relpath(q, _ROOT)))
+                sudah.add(kunci(q))
             continue
         try:
             isi = [x for x in os.listdir(p) if not x.startswith(".")]
@@ -302,7 +308,7 @@ def pakai_folder(path):
         if not dalam:
             raise ValueError("Di folder ini tidak ditemukan game yang dikenali (RPG Maker, TyranoScript, Ren'Py, "
                              "KiriKiri, Godot, Unity). Pilih folder yang berisi file game-nya.")
-        path = dalam
+        path = dalam[0]
     if os.path.dirname(path) != os.path.realpath(_ROOT):
         daf = P.SET.setdefault(_KUNCI_TAMBAHAN, [])
         if path not in daf:
@@ -649,6 +655,14 @@ def _jalankan(fn, *args):
         print("\n(dibatalkan)")
     except SystemExit as e:
         K.galat = str(e) or "berhenti"
+    except RuntimeError as e:                 # masalah yang sudah dijelaskan program: cukup pesannya
+        K.galat = str(e)
+        print(f"\n[ERROR] {e}")
+        try:                                  # rincian teknis tetap dicatat untuk pelacakan
+            with open(os.path.join(P.KERJA, "error_aplikasi.log"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("--- %Y-%m-%d %H:%M:%S\n") + traceback.format_exc() + "\n")
+        except OSError:
+            pass
     except Exception as e:
         K.galat = f"{e.__class__.__name__}: {e}"
         print(f"\n[ERROR] {e.__class__.__name__}: {e}")

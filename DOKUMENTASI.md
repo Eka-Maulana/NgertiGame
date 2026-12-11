@@ -546,6 +546,8 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
   - Sebab gagal cek dan laporan Pemakaian AI ditampilkan.
   - Hentikan/Ctrl+C langsung menghentikan pekerja AI; mode otomatis tidak lanjut ke Inject setelah dihentikan.
   - File selalu ditutup setelah dibaca (tidak ada lagi ResourceWarning).
+  - Kemasan (`app.asar` / `package.nw`) yang pembongkarannya terputus dibongkar ulang otomatis; game yang terbungkus subfolder di dalam kemasan ikut dikenali. Cadangan file asli ditulis utuh atau tidak sama sekali.
+  - Aplikasi: semua game di dalam satu folder kumpulan tampil, dan daftar dipindai ulang saat tab Game/Beranda dibuka.
 - **2026.12.11-f**
   - Engine baru: **Godot** (3 dan 4) dan **Unity** (lewat UnityPy).
   - Terjemahan langsung dari **APK/APKS/XAPK** dengan halaman cek, bongkar, dan Kemas APK (zipalign + tanda tangan, OBB, APK pecahan).
