@@ -85,7 +85,7 @@ jobs:
 
       - name: Nomor versi
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; v="${v#.}"; else v="1.0.${GITHUB_RUN_NUMBER}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; v="${v#.}"; else v="$(tr -d ' \r\n' < android/VERSI)-uji.${GITHUB_RUN_NUMBER}"; fi   # build branch: versi dasar + nomor uji, tidak tertukar dengan rilis
           echo "VERSI_APLIKASI=$v" >> "$GITHUB_ENV"
 
       - name: Bangun APK

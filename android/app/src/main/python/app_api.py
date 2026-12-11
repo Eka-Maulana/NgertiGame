@@ -5,6 +5,7 @@ Pekerjaan panjang (ekstrak, terjemah, inject, ...) berjalan di thread sendiri: k
 dan setiap pertanyaan (input()) diteruskan ke tampilan lalu menunggu jawaban.
 """
 import builtins
+import contextlib
 import ctypes
 import io
 import json
@@ -79,6 +80,7 @@ def _pasang_tampilan():
             data["bagian"].append({"judul": hj or "", "isi": [
                 {"k": str(it[0]), "t": str(it[1]), "gaya": it[2] if len(it) > 2 else "",
                  "ket": it[3] if len(it) > 3 else ""} for it in items]})
+        data["hasil"] = _hasil_sejak()
         print(f"\n■ {judul}")
         K.menu = data                     # setelah print: print membersihkan K.menu
 
@@ -593,6 +595,7 @@ class _Kerja:
         self.menu = None               # menu terakhir yang belum diikuti teks lain
         self.progres = None            # kartu progres (terjemahan dll.)
         self.status = ""
+        self.sejak = []                # keluaran sejak jawaban terakhir (ditampilkan di atas menu/pertanyaan)
 
 
 K = _Kerja()
@@ -606,6 +609,9 @@ class _Tulis(io.TextIOBase):
         if s:
             with K.kunci:
                 K.keluaran.append(str(s))
+                K.sejak.append(str(s))
+                if len(K.sejak) > 400:
+                    K.sejak = K.sejak[-200:]
                 if str(s).strip():
                     K.menu = None
         return len(s)
@@ -621,16 +627,25 @@ class _Tulis(io.TextIOBase):
         return "utf-8"
 
 
+def _hasil_sejak():
+    """Keluaran program sejak jawaban terakhir (tanpa judul menu), agar hasil aksi tetap terlihat saat menu muncul lagi."""
+    with K.kunci:
+        t = "".join(K.sejak)
+    t = "\n".join(b for b in t.splitlines() if b.strip() and not b.startswith("■ ")).strip()
+    return t[-3000:]
+
+
 def _input(prompt=""):
     if threading.current_thread() is not K.thread:
         return ""
     menu, K.menu = K.menu, None
+    hasil = menu.get("hasil", "") if menu else _hasil_sejak()
     if prompt:
         sys.stdout.write(str(prompt))
     rahasia = bool(re.search(r"api key|token|sandi|password", str(prompt), re.I))
     with K.kunci:
         K.no_tanya += 1
-        K.tanya = {"teks": str(prompt), "id": K.no_tanya, "menu": menu, "rahasia": rahasia}
+        K.tanya = {"teks": str(prompt), "id": K.no_tanya, "menu": menu, "rahasia": rahasia, "hasil": hasil}
         K.ada_jawaban.clear()
     while not K.ada_jawaban.wait(0.2):
         if K.batal:
@@ -639,6 +654,8 @@ def _input(prompt=""):
         j = K.jawaban or ""
         K.tanya = None
     sys.stdout.write(("•" * min(len(j), 12) if rahasia and j else j) + "\n")   # key tidak ditampilkan di layar
+    with K.kunci:
+        K.sejak = []
     return j
 
 
@@ -693,6 +710,12 @@ def _tugas(jenis, arg):
     if jenis == "cek_ai":
         P.cek_ai()
         return {}
+    if jenis == "istilah":                # satu aksi di ruang Istilah / Cek mutu, lalu kembali ke ruangnya
+        folder, p = arg[0], str(arg[1])
+        pilih = arg[2] if len(arg) > 2 else None
+        pr = _pr(folder)
+        P.istilah_opsi(pr, p, pilih=pilih)
+        return {}
     if jenis == "panduan":
         P.tampil_panduan()
         return {}
@@ -704,7 +727,7 @@ def mulai(jenis, arg=None):
         raise RuntimeError("Masih ada proses yang berjalan.")
     with K.kunci:
         K.keluaran, K.tanya, K.jawaban, K.hasil, K.galat, K.batal = [], None, None, None, None, False
-        K.menu, K.progres, K.status = None, None, ""
+        K.menu, K.progres, K.status, K.sejak = None, None, "", []
         K.selesai = False
     P.BERHENTI = threading.Event()       # baru tiap proses: sisa pekerja proses lama tidak ikut terhenti/terlepas
     P.KOLAM = None                       # key / penyedia utama yang baru diubah langsung terpakai
@@ -740,12 +763,50 @@ def batal():
     return True
 
 
+# ---------------------------------------------------------------- istilah wajib, ringkasan cerita & cek mutu
+def _pr_data(folder):
+    """Proyek tanpa membongkar/menyiapkan apa pun (cukup untuk membaca/menulis file kerja)."""
+    d = P.deteksi_game(folder)
+    if not d:
+        raise ValueError("Game tidak dikenali lagi (folder dipindah atau dihapus?).")
+    pr = P.Proyek(folder)
+    pr.engine, pr.varian, pr.root = d["engine"], d.get("varian"), d.get("root")
+    return pr
+
+
+def istilah_data(folder):
+    pr = _pr_data(folder)
+    f_r = P.file_ringkas(pr)
+    cerita, tokoh = P.baca_ringkasan(pr)
+    return {"item": P.istilah_daftar(pr), "file": P.file_istilah(pr), "ringkasan": f_r,
+            "ada_ringkasan": os.path.exists(f_r), "cerita": cerita, "tokoh": len(tokoh),
+            "diekstrak": bool(P.ada_teks(pr))}
+
+
+def istilah_simpan(folder, item):
+    pr = _pr_data(folder)
+    return {"jumlah": P.istilah_tulis(pr, item or [])}
+
+
+def mutu_data(folder):
+    pr = _pr_data(folder)
+    if not P.ada_teks(pr):
+        raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    with contextlib.redirect_stdout(io.StringIO()):
+        h = P.mutu_kelompok(pr)
+    if not h:
+        raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    h["teks"] = pr.dir_teks
+    return h
+
+
 # ---------------------------------------------------------------- pintu masuk dari Kotlin
 _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
-          "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "mulai": mulai, "ambil": ambil, "jawab": jawab, "batal": batal}
+          "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
+          "istilah_simpan": istilah_simpan, "mutu_data": mutu_data, "mulai": mulai, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
 def panggil(nama, args_json="[]"):

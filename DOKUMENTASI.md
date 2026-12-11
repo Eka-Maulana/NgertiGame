@@ -512,6 +512,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 **Memakai**
 - **＋ Tambah game**: pilih APK (game Android) atau ZIP berisi folder game PC. Folder game juga bisa disalin langsung ke folder kerja.
 - Ketuk game, lalu tekan **⚡ Kerjakan semua otomatis**. Pertanyaan muncul sebagai tombol.
+- **Periksa & perbaiki** berisi **Cek mutu** (daftar kalimat bermasalah per kelompok; ketuk untuk membetulkan) dan **Istilah wajib** (nama/istilah yang harus selalu sama).
 - **✎ Periksa & perbaiki terjemahan** membuka editor di dalam aplikasi. File dibuka dari daftar, dan **💾 Simpan** langsung menyimpan ke HP. Setelah itu tekan langkah **3**.
 - Game dari APK: **📦 Buat APK hasil terjemahan**, lalu **Pasang** atau **Bagikan**. Hapus dulu game asli bila Android menolak karena tanda tangannya berbeda.
 - **🗜 Kecilkan ukuran game** memakai ffmpeg dan pngquant bawaan aplikasi.
@@ -527,7 +528,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - Repo privat mendapat 2000 menit Actions gratis per bulan. Build pertama ±30–40 menit (ffmpeg), berikutnya ±5–8 menit.
 
 **Struktur kode** (`android/`)
-- `app/src/main/assets/web/index.html`: tampilan aplikasi. `editor.html` disalin dari akar repo saat build.
+- `app/src/main/assets/web/index.html`: tampilan aplikasi. `panduan.html`: panduan pemula bergambar (sumber PDF di `docs/`; buat ulang dengan mencetak halaman ini ke PDF ukuran A4). `editor.html` disalin dari akar repo saat build.
 - `app/src/main/python/app_api.py`: jembatan tampilan dan `penerjemah.py`. Pekerjaan panjang berjalan di thread, pertanyaan `input()` diteruskan ke tampilan.
 - `app/src/main/python/UnityPy`, `tpk_ar`: versi murni Python. `_cadangan/` berisi pengganti lz4/brotli.
 - `app/src/main/java/.../Penanda.kt`: membuat kunci dan menandatangani APK (apksig + BouncyCastle).
@@ -540,6 +541,12 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **2026.12.11-h** (aplikasi 1.0.5)
+  - Aplikasi: ruang **Istilah wajib** (lihat, tambah, ubah, hapus istilah; usulan otomatis/AI; lihat & ubah ringkasan cerita) dan ruang **Cek mutu** (masalah per kelompok; ketuk kalimat untuk membuka editor tepat di baris itu; terjemahkan ulang per kelompok).
+  - Aplikasi: saat menu/pertanyaan muncul lagi, hasil langkah sebelumnya tetap terlihat di kotak **Hasil terakhir**.
+  - Prompt AI: aturan gaya bahasa Indonesia (makna bukan kata per kata, kata ganti konsisten per tokoh, nada tidak diperhalus, istilah menu lazim). Analisis cerita mencatat sebutan antar tokoh.
+  - **Panduan pemula bergambar** di aplikasi (Pengaturan → Panduan untuk pemula) dan versi PDF: `docs/Panduan_Pemula_One_Click_Translate.pdf`.
+  - Kode: `istilah_opsi()` (satu aksi menu 10), `istilah_daftar()`/`istilah_tulis()`, `mutu_kelompok()`, `ulang_bermasalah()`.
 - **2026.12.11-g**
   - Pengatur AI: penyedia utama selalu didahulukan, request bersamaan per model, laju dipelajari (`laju_ai.json`), header batas Groq dibaca.
   - Perbaikan hemat kuota: tidak lagi dipecah per baris (uji: 73 request menjadi 7), konteks dipersingkat untuk request kecil.

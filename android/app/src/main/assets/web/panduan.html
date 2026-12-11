@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Panduan Pemula – One Click Translate</title>
+<style>
+:root{--bg:#f4f6fb;--pn:#fff;--tx:#18202f;--mut:#5d6779;--ln:#dfe4ee;--ac:#2f6bea;--ac2:#e2ebff;--ok:#1f9d63;--ok2:#ddf6ea;--wr:#d23c3c;--wr2:#fde6e6;--am:#a86a00;--am2:#fff3d6;--un:#7b4ddb;--un2:#efe7ff;--rad:18px}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1020;--pn:#141b30;--tx:#e8ecf6;--mut:#9aa5bd;--ln:#263052;--ac:#5b9bff;--ac2:rgba(91,155,255,.15);--ok:#5fd39a;--ok2:rgba(95,211,154,.14);--wr:#ff8080;--wr2:rgba(255,128,128,.13);--am:#ffc566;--am2:rgba(255,197,102,.13);--un:#b393ff;--un2:rgba(179,147,255,.14)}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.atas{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--bg);border-bottom:1px solid var(--ln)}
+.atas b{flex:1;font-size:18px}
+.btn{border:1px solid var(--ln);background:var(--pn);color:var(--tx);border-radius:14px;padding:9px 14px;font:600 15px system-ui,sans-serif;cursor:pointer}
+main{max-width:760px;margin:0 auto;padding:14px 16px 60px}
+h1{font-size:26px;line-height:1.25;margin:10px 0 6px}
+h2{font-size:21px;line-height:1.3;margin:0 0 10px;display:flex;gap:10px;align-items:center}
+h2 .no{flex:none;width:34px;height:34px;border-radius:11px;background:var(--ac);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:17px}
+h3{font-size:17px;margin:18px 0 6px}
+p{margin:0 0 10px}
+.mut{color:var(--mut)}.kecil{font-size:14px}
+section{background:var(--pn);border:1px solid var(--ln);border-radius:var(--rad);padding:18px 16px;margin:0 0 16px}
+.sampul{text-align:center;padding:26px 16px}
+.sampul img{width:92px;height:92px;border-radius:24px;background:#000;display:block;margin:0 auto 12px}
+.isi a{display:flex;gap:10px;padding:9px 4px;border-top:1px solid var(--ln);color:var(--tx);text-decoration:none}
+.isi a:first-child{border-top:0}.isi a span{color:var(--ac);font-weight:800;min-width:24px}
+.kotak{border-radius:14px;padding:12px 14px;margin:10px 0;font-size:15px}
+.kotak.ok{background:var(--ok2)}.kotak.am{background:var(--am2)}.kotak.wr{background:var(--wr2)}.kotak.ac{background:var(--ac2)}
+.kotak b:first-child{display:block;margin-bottom:2px}
+/* alur */
+.alur{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:12px 0}
+.alur .s{flex:1 1 120px;border:2px solid var(--ln);border-radius:14px;padding:10px;text-align:center;background:var(--bg)}
+.alur .s .e{font-size:28px;line-height:1.2;display:block}
+.alur .s b{display:block;font-size:15px}.alur .s small{color:var(--mut);font-size:12.5px;line-height:1.35;display:block}
+.alur .p{align-self:center;color:var(--mut);font-weight:800;font-size:20px}
+.alur .s.a{border-color:var(--ac)}.alur .s.o{border-color:var(--ok)}.alur .s.u{border-color:var(--un)}.alur .s.m{border-color:var(--am)}
+/* langkah */
+ol.lk{list-style:none;padding:0;margin:8px 0;counter-reset:l}
+ol.lk>li{counter-increment:l;position:relative;padding:2px 0 12px 44px}
+ol.lk>li:before{content:counter(l);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:var(--ac);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:15px}
+ol.lk>li:after{content:"";position:absolute;left:14px;top:32px;bottom:2px;width:2px;background:var(--ln)}
+ol.lk>li:last-child:after{display:none}
+/* tiruan layar HP */
+.hp{max-width:300px;margin:14px auto;border:8px solid #1d2233;border-radius:30px;background:var(--bg);padding:12px 10px 14px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:13px;line-height:1.4}
+.hp .jd{font-weight:800;font-size:15px;margin:0 0 8px}
+.hp .kr{background:var(--pn);border:1px solid var(--ln);border-radius:12px;padding:9px;margin:0 0 7px;display:flex;gap:8px;align-items:center}
+.hp .kr.ut{border-color:var(--ac);background:var(--ac2)}
+.hp .bl{flex:none;width:26px;height:26px;border-radius:50%;background:var(--ac);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:12px}
+.hp .kr b{display:block;font-size:13px}.hp .kr small{color:var(--mut);font-size:11px;display:block}
+.hp .ub{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.hp .ub div{background:var(--pn);border:1px solid var(--ln);border-radius:11px;padding:8px;font-size:11.5px}
+.hp .ub div b{display:block;font-size:12.5px}
+.hp .nav{display:flex;justify-content:space-around;border-top:1px solid var(--ln);margin:8px -10px -14px;padding:7px 0;font-size:11px;color:var(--mut)}
+.hp .nav .on{color:var(--ac);font-weight:800}
+.hp .pb{height:7px;border-radius:4px;background:var(--ln);overflow:hidden;margin:5px 0}.hp .pb i{display:block;height:100%;width:62%;background:var(--ac)}
+.hp .ed{background:var(--pn);border:1px solid var(--ln);border-radius:11px;padding:8px;margin:0 0 6px}
+.hp .ed small{color:var(--mut);display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.hp .tb{display:inline-block;border:1px solid var(--ln);border-radius:9px;padding:4px 8px;margin:2px 2px 0 0;font-size:11px;background:var(--pn)}
+.hp .tb.p{background:var(--ac);border-color:var(--ac);color:#fff}
+.hp .tb.r{color:var(--wr);border-color:var(--wr)}
+.tanda{position:relative}
+.tanda:after{content:attr(data-t);position:absolute;right:-6px;top:-8px;background:var(--wr);color:#fff;font-weight:800;font-size:11px;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.ket-tanda{font-size:14px;margin:0 0 6px;padding-left:28px;position:relative}
+.ket-tanda:before{content:attr(data-t);position:absolute;left:0;top:1px;background:var(--wr);color:#fff;font-weight:800;font-size:11px;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+/* kartu fitur */
+.fit{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--ln)}
+.fit:first-of-type{border-top:0}
+.fit .ik{flex:none;width:44px;height:44px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:22px;background:var(--ac2)}
+.fit .ik.o{background:var(--ok2)}.fit .ik.u{background:var(--un2)}.fit .ik.m{background:var(--am2)}.fit .ik.w{background:var(--wr2)}
+.fit>div>b:first-child{display:block;font-size:16px}
+.fit .ka{font-size:13px;color:var(--mut);margin-top:3px}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:8px 0}
+th,td{text-align:left;vertical-align:top;padding:8px 6px;border-top:1px solid var(--ln)}
+th{font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;border-top:0}
+code{font:13.5px ui-monospace,monospace;background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:1px 5px}
+.dua{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:520px){.dua{grid-template-columns:1fr}}
+.vs{border-radius:14px;padding:10px 12px;font-size:14.5px}
+.vs.x{background:var(--wr2)}.vs.v{background:var(--ok2)}
+.vs b{display:block;font-size:13px;margin-bottom:3px}
+details{border-top:1px solid var(--ln);padding:10px 0}
+details:first-of-type{border-top:0}
+summary{font-weight:700;cursor:pointer;list-style:none;display:flex;gap:8px}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"▸";color:var(--ac)}details[open] summary:before{content:"▾"}
+details p{margin:8px 0 0 18px;font-size:15px}
+.kaki{text-align:center;color:var(--mut);font-size:13px;margin-top:20px}
+@media print{
+  @page{size:A4;margin:14mm 12mm}
+  body{background:#fff;font-size:12pt}
+  .atas{display:none}
+  main{max-width:none;padding:0}
+  section{break-inside:auto;page-break-after:always;border:0;padding:0}
+  section:last-of-type,.sampul{page-break-after:auto}
+  .hp,.alur,.kotak,.fit,table,.dua,ol.lk>li{break-inside:avoid}
+  details{break-inside:avoid}details>summary:before{content:""}
+  .isi a{color:#000}
+}
+</style>
+</head>
+<body>
+<div class="atas"><button class="btn" id="kembali">← Kembali</button><b>Panduan pemula</b></div>
+<main>
+
+<section class="sampul">
+  <img src="logo.png" alt="">
+  <h1>Panduan Pemula<br>One Click Translate</h1>
+  <p class="mut">Menerjemahkan game ke Bahasa Indonesia langsung dari HP. Tanpa perlu paham pemrograman.</p>
+  <div class="kotak ac" style="text-align:left"><b>Ringkasnya</b>Isi API key → tambah game → tekan <b>Terjemahkan otomatis</b> → main. Langkah lainnya hanya untuk merapikan hasil.</div>
+</section>
+
+<section>
+  <h2>Daftar isi</h2>
+  <div class="isi">
+    <a href="#s1"><span>1</span>Cara kerja aplikasi</a>
+    <a href="#s2"><span>2</span>Persiapan pertama (izin &amp; API key)</a>
+    <a href="#s3"><span>3</span>Menambahkan game</a>
+    <a href="#s4"><span>4</span>Menerjemahkan dengan satu klik</a>
+    <a href="#s5"><span>5</span>Mengenal 6 ruang kerja</a>
+    <a href="#s6"><span>6</span>Membetulkan terjemahan di editor</a>
+    <a href="#s7"><span>7</span>Istilah wajib &amp; Cek mutu</a>
+    <a href="#s8"><span>8</span>Membuat APK &amp; mengecilkan ukuran</a>
+    <a href="#s9"><span>9</span>Kuota AI: kenapa kadang terjeda?</a>
+    <a href="#s10"><span>10</span>Masalah umum &amp; solusinya</a>
+    <a href="#s11"><span>11</span>Kamus kata-kata sulit</a>
+  </div>
+</section>
+
+<section id="s1">
+  <h2><span class="no">1</span>Cara kerja aplikasi</h2>
+  <p>Game menyimpan semua kalimatnya di dalam file. Aplikasi ini mengambil kalimat-kalimat itu, meminta AI menerjemahkannya, lalu menaruh hasilnya kembali ke game.</p>
+  <div class="alur">
+    <div class="s"><span class="e">🎮</span><b>Game asli</b><small>bahasa Jepang / Inggris</small></div><div class="p">→</div>
+    <div class="s a"><span class="e">📄</span><b>1. Ambil teks</b><small>kalimat dikumpulkan; game belum diubah</small></div><div class="p">→</div>
+    <div class="s u"><span class="e">🤖</span><b>2. Terjemahkan</b><small>AI menerjemahkan ke Bahasa Indonesia</small></div><div class="p">→</div>
+    <div class="s o"><span class="e">💉</span><b>3. Masukkan</b><small>hasil ditulis ke game (file asli dicadangkan)</small></div>
+  </div>
+  <div class="kotak ok"><b>Aman untuk dicoba</b>Sebelum game diubah, file aslinya selalu disalin ke folder cadangan. Kalau hasilnya tidak cocok, tekan <b>Pulihkan</b> dan game kembali seperti semula.</div>
+  <h3>Game yang didukung</h3>
+  <table>
+    <tr><th>Jenis game (engine)</th><th>Contoh ciri</th></tr>
+    <tr><td>RPG Maker MV / MZ</td><td>folder <code>www/data</code> atau <code>data</code> berisi <code>Map001.json</code></td></tr>
+    <tr><td>RPG Maker XP / VX / VX Ace</td><td>file <code>.rxdata</code>, <code>.rvdata</code>, <code>.rvdata2</code></td></tr>
+    <tr><td>TyranoScript</td><td>folder <code>data/scenario</code> atau file <code>app.asar</code> / <code>package.nw</code></td></tr>
+    <tr><td>Ren'Py</td><td>folder <code>game</code> berisi file <code>.rpy</code></td></tr>
+    <tr><td>KiriKiri / KAG</td><td>file <code>.ks</code> / <code>.xp3</code></td></tr>
+    <tr><td>Godot &amp; Unity</td><td>file <code>.pck</code> atau folder <code>*_Data</code></td></tr>
+  </table>
+  <p class="kecil mut">Kamu tidak perlu menebak: aplikasi mengenali jenis game secara otomatis. Game dalam bentuk <b>APK</b> juga bisa.</p>
+</section>
+
+<section id="s2">
+  <h2><span class="no">2</span>Persiapan pertama</h2>
+  <h3>a. Beri izin akses file</h3>
+  <p>Saat pertama dibuka, aplikasi meminta izin. Tekan <b>Beri izin</b>, aktifkan <b>"Izinkan akses untuk mengelola semua file"</b>, lalu tekan tombol kembali di HP.</p>
+  <h3>b. Isi API key (gratis)</h3>
+  <p><b>API key</b> itu seperti <b>kata sandi</b> agar aplikasi boleh memakai AI penerjemah. Mendapatkannya gratis dan hanya sekali.</p>
+  <div class="dua">
+    <div>
+      <ol class="lk">
+        <li>Buka tab <b>Pengaturan</b>.</li>
+        <li>Tekan <b>Dapatkan key Gemini gratis ↗</b>. Masuk dengan akun Google.</li>
+        <li>Di halaman Google AI Studio tekan <b>Create API key</b>, lalu salin key-nya. Bentuknya diawali <code>AQ.</code> atau <code>AIza</code>.</li>
+        <li>Kembali ke aplikasi, tempel di kotak Gemini, tekan <b>Simpan</b>.</li>
+        <li>Tekan <b>Cek apakah key berfungsi</b>. Bila muncul tanda OK, selesai.</li>
+      </ol>
+    </div>
+    <div class="hp">
+      <div class="jd">Pengaturan</div>
+      <div class="kr" style="display:block"><b>Google Gemini</b><small>disarankan</small>
+        <div class="tanda" data-t="4" style="margin-top:6px;border:1px solid var(--ln);border-radius:9px;padding:6px;color:var(--mut);font-size:11px">Tempel key Gemini (AQ.… / AIza…)</div>
+        <span class="tb p">Simpan</span> <span class="tb tanda" data-t="2">Dapatkan key gratis ↗</span></div>
+      <div class="kr" style="display:block"><b>Groq</b><small>cadangan (boleh dikosongkan)</small></div>
+      <div class="kr tanda" data-t="5"><b>Cek apakah key berfungsi</b></div>
+      <div class="nav"><span>Beranda</span><span>Game</span><span>Alat</span><span class="on">Pengaturan</span></div>
+    </div>
+  </div>
+  <div class="kotak am"><b>Jaga kerahasiaan key</b>Jangan bagikan key ke orang lain. Kalau tersebar, hapus key itu di AI Studio dan buat yang baru.</div>
+  <div class="kotak ac"><b>Mau lebih lancar?</b>Tambahkan juga key <b>Groq</b> (daftar dengan email di console.groq.com). Bila kuota Gemini habis, aplikasi otomatis pindah ke Groq. Satu key sudah cukup untuk mulai.</div>
+</section>
+
+<section id="s3">
+  <h2><span class="no">3</span>Menambahkan game</h2>
+  <p>Buka tab <b>Game</b>. Ada tiga cara:</p>
+  <div class="fit"><div class="ik">📦</div><div><b>Tambah dari APK / ZIP</b>Pilih file game Android (.apk) atau ZIP berisi folder game. Aplikasi membongkar dan menyiapkannya sendiri.</div></div>
+  <div class="fit"><div class="ik o">📁</div><div><b>Pilih folder game</b>Untuk game yang sudah berupa folder di HP (misalnya game PC untuk JoiPlay). Masuk ke folder game-nya (bertanda <b>game</b>), lalu tekan <b>Pakai game ini</b>.</div></div>
+  <div class="fit"><div class="ik u">🗂️</div><div><b>Tambah banyak game sekaligus</b>Pilih satu folder yang berisi beberapa folder game, lalu tekan <b>Tambahkan semua game di folder ini</b>.</div></div>
+  <div class="kotak ok"><b>Tips</b>Setelah game ditambahkan, ketuk kartunya untuk membuka halaman game. Semua fitur untuk game itu ada di sana.</div>
+</section>
+
+<section id="s4">
+  <h2><span class="no">4</span>Menerjemahkan dengan satu klik</h2>
+  <div class="dua">
+    <div>
+      <ol class="lk">
+        <li>Buka halaman game (ketuk kartunya).</li>
+        <li>Tekan tombol biru <b>Terjemahkan otomatis</b>.</li>
+        <li>Tunggu. Kartu progres menampilkan persentase, jumlah kalimat, dan perkiraan sisa waktu.</li>
+        <li>Muncul <b>Selesai ✓</b>: game sudah berbahasa Indonesia. Untuk game dari APK, APK baru juga langsung dibuat.</li>
+      </ol>
+    </div>
+    <div class="hp">
+      <div class="jd">GameKu</div>
+      <div class="kr ut tanda" data-t="2"><span class="bl">⚡</span><span><b>Terjemahkan otomatis</b><small>ambil teks → terjemahkan → masukkan</small></span></div>
+      <div class="kr" style="display:block"><b>Menerjemahkan dengan AI</b>
+        <div class="pb"><i></i></div><small>62% · 620/1000 teks · sisa ±4 menit</small></div>
+      <div style="display:flex;gap:6px"><span class="tb r tanda" data-t="!" style="flex:1;text-align:center">Hentikan</span></div>
+    </div>
+  </div>
+  <div class="kotak ac"><b>Boleh dihentikan kapan saja</b>Tekan <b>Hentikan</b>: hasil yang sudah selesai tetap tersimpan. Aplikasi butuh beberapa detik untuk berhenti dengan aman. Jalankan lagi nanti, dan terjemahan berlanjut dari posisi terakhir; kalimat yang sudah selesai tidak dikirim ulang (hemat kuota).</div>
+  <div class="kotak am"><b>Biarkan aplikasi tetap terbuka</b>Layar dijaga tetap menyala selama proses. Jika aplikasi ditutup paksa, cukup jalankan lagi.</div>
+  <h3>Kalau aplikasi bertanya</h3>
+  <p>Kadang muncul lembar pertanyaan dari bawah layar (misalnya "Analisis cerita dulu?"). Pilih salah satu tombol; pilihan bertanda <b>(bawaan)</b> adalah yang disarankan. Hasil langkah sebelumnya ditampilkan di kotak <b>Hasil terakhir</b> di atas pilihan.</p>
+</section>
+
+<section id="s5">
+  <h2><span class="no">5</span>Mengenal 6 ruang kerja</h2>
+  <p>Di halaman game ada kotak-kotak <b>Ruang kerja</b>. Ini fungsinya masing-masing:</p>
+  <div class="hp">
+    <div class="ub">
+      <div><b>🌐 Terjemahan</b>Ambil teks → AI → masukkan</div>
+      <div><b>✏️ Periksa &amp; perbaiki</b>Editor, istilah, kamus</div>
+      <div><b>🤖 Buat APK</b>APK hasil, pasang, bagikan</div>
+      <div><b>🗜️ Kecilkan ukuran</b>Gambar, audio, video</div>
+      <div><b>↩️ Pulihkan</b>Batalkan perubahan</div>
+      <div><b>📋 Lanjutan</b>Laporan &amp; alat lain</div>
+    </div>
+  </div>
+  <table>
+    <tr><th>Ruang</th><th>Kapan dipakai</th></tr>
+    <tr><td><b>Terjemahan</b></td><td>Menjalankan langkah 1, 2, 3 satu per satu, misalnya untuk memperbaiki dulu sebelum dimasukkan ke game. Juga menampilkan kemajuan.</td></tr>
+    <tr><td><b>Periksa &amp; perbaiki</b></td><td>Membaca dan membetulkan hasil AI (editor), mengatur istilah wajib, cek mutu, dan kamus.</td></tr>
+    <tr><td><b>Buat APK</b></td><td>Hanya untuk game dari APK: membuat APK baru yang sudah diterjemahkan, lalu memasang atau membagikannya.</td></tr>
+    <tr><td><b>Kecilkan ukuran</b></td><td>Game terlalu besar atau berat di HP. Gambar/audio/video dikompres; tidak ada file yang dihapus.</td></tr>
+    <tr><td><b>Pulihkan</b></td><td>Hasil tidak cocok atau game error: kembalikan ke titik sebelumnya atau ke file asli.</td></tr>
+    <tr><td><b>Lanjutan</b></td><td>Laporan lengkap, menerjemahkan gambar yang berisi tulisan, mencari kalimat yang terlewat (RPG Maker lama).</td></tr>
+  </table>
+</section>
+
+<section id="s6">
+  <h2><span class="no">6</span>Membetulkan terjemahan di editor</h2>
+  <p>AI kadang salah menangkap konteks. Di editor kamu bisa membetulkannya sendiri.</p>
+  <div class="dua">
+    <div class="hp">
+      <div class="jd">Dialog – Map001</div>
+      <div class="ed tanda" data-t="1"><small>Teks asli</small>\N[1]「おはよう、先輩！」</div>
+      <div class="ed tanda" data-t="2" style="border-color:var(--ac)"><small>Terjemahan</small>\N[1]「Selamat pagi, Senpai!」</div>
+      <span class="tb">◀ Sebelumnya</span><span class="tb">Berikutnya ▶</span> <span class="tb p tanda" data-t="3">💾 Simpan</span>
+    </div>
+    <div>
+      <p class="ket-tanda" data-t="1">Teks asli dari game. Hanya untuk dibaca.</p>
+      <p class="ket-tanda" data-t="2">Hasil terjemahan. Ketuk lalu ketik untuk membetulkan.</p>
+      <p class="ket-tanda" data-t="3">Simpan perubahan ke HP.</p>
+      <div class="kotak am"><b>Penting</b>Setelah menyimpan, jalankan <b>3 Masukkan ke game</b> di ruang Terjemahan supaya perubahan ikut masuk ke game.</div>
+    </div>
+  </div>
+  <h3>Jangan ubah kode game</h3>
+  <p>Tulisan seperti <code>\N[1]</code>, <code>\C[2]</code>, <code>\V[5]</code>, <code>[r]</code>, <code>{nama}</code> adalah <b>kode</b>: perintah untuk game (nama tokoh, warna, angka). Salin persis, jangan diterjemahkan atau dihapus.</p>
+  <div class="dua">
+    <div class="vs x"><b>✗ Salah</b>\N[1]「Selamat pagi!」 <span class="mut">(\C[2] hilang)</span></div>
+    <div class="vs v"><b>✓ Benar</b>\N[1]\C[2]「Selamat pagi!」</div>
+  </div>
+  <p class="kecil mut">Kalau kodenya berbeda, baris itu <b>dilewati</b> saat dimasukkan ke game (teks asli tetap dipakai), jadi game tidak rusak. Daftar baris seperti ini ada di <b>Cek mutu</b>.</p>
+</section>
+
+<section id="s7">
+  <h2><span class="no">7</span>Istilah wajib &amp; Cek mutu</h2>
+  <p>Buka <b>Periksa &amp; perbaiki</b>. Ada dua alat untuk membuat terjemahan rapi dan konsisten.</p>
+  <h3>Istilah wajib</h3>
+  <p>Daftar nama atau istilah yang <b>harus selalu diterjemahkan sama</b>. Tanpa daftar ini, AI bisa menulis nama tokoh berbeda-beda (Yuuki, Yuki, Yūki).</p>
+  <div class="dua">
+    <div class="hp">
+      <div class="jd">Istilah wajib</div>
+      <span class="tb p">+ Tambah istilah</span><span class="tb">Cari usulan otomatis</span>
+      <div class="kr" style="margin-top:7px"><span><b>勇者</b><small>→ Pahlawan</small></span></div>
+      <div class="kr"><span><b>アリス</b><small style="font-style:italic">tetap seperti aslinya</small></span></div>
+      <div class="kr"><span><b>回復薬</b><small style="color:var(--am)">belum diisi — ketuk untuk mengisi</small></span></div>
+    </div>
+    <div>
+      <ol class="lk">
+        <li>Tekan <b>Cari usulan otomatis</b>: nama tokoh, item, dan skill dari game dimasukkan ke daftar.</li>
+        <li>Ketuk istilah yang berwarna kuning untuk mengisi terjemahannya. Atau pakai <b>Cari usulan + isi dengan AI</b>.</li>
+        <li>Centang <b>Biarkan persis seperti aslinya</b> untuk nama yang tidak boleh diubah.</li>
+        <li>Ketuk istilah untuk mengubah atau <b>Hapus</b>.</li>
+      </ol>
+    </div>
+  </div>
+  <p><b>Ringkasan cerita &amp; tokoh</b> (di bawah daftar istilah) dibuat AI di awal: inti cerita, hubungan tokoh, dan cara bicara tiap tokoh (aku-kamu atau saya-Anda). AI membacanya saat menerjemahkan supaya gaya bicara tokoh konsisten. Kamu bisa membacanya dan mengubahnya.</p>
+  <h3>Cek mutu</h3>
+  <p>Aplikasi memeriksa semua kalimat dan mengelompokkan yang mencurigakan:</p>
+  <table>
+    <tr><th>Kelompok</th><th>Artinya</th></tr>
+    <tr><td>Kode game berbeda</td><td>Kode seperti \C[2] tidak sama. Baris ini dilewati saat dimasukkan ke game. <b>Betulkan sendiri</b> di editor.</td></tr>
+    <tr><td>Istilah wajib tidak dipakai</td><td>Nama/istilah ditulis berbeda dari daftar.</td></tr>
+    <tr><td>Masih ada huruf Jepang</td><td>Sebagian kalimat belum diterjemahkan.</td></tr>
+    <tr><td>Belum diterjemahkan</td><td>Hasil masih sama persis dengan aslinya.</td></tr>
+    <tr><td>Masih bahasa Inggris</td><td>AI menjawab dalam bahasa Inggris.</td></tr>
+    <tr><td>Terlalu pendek / terpotong</td><td>Mungkin ada bagian yang hilang.</td></tr>
+    <tr><td>Terlalu panjang</td><td>Bisa tidak muat di kotak dialog. Sering tidak masalah.</td></tr>
+  </table>
+  <div class="alur">
+    <div class="s m"><span class="e">🔎</span><b>Buka kelompok</b><small>ketuk judulnya</small></div><div class="p">→</div>
+    <div class="s a"><span class="e">👆</span><b>Ketuk kalimat</b><small>editor terbuka tepat di kalimat itu</small></div><div class="p">→</div>
+    <div class="s o"><span class="e">✅</span><b>Betulkan &amp; Simpan</b><small>lalu langkah 3</small></div>
+  </div>
+  <div class="kotak ac"><b>Perbaikan cepat dengan AI</b>Tombol <b>Terjemahkan ulang … dengan AI</b> hanya mengirim kalimat bermasalah ke AI (hemat kuota). Kalau gagal, terjemahan lama tetap dipakai.</div>
+</section>
+
+<section id="s8">
+  <h2><span class="no">8</span>Membuat APK &amp; mengecilkan ukuran</h2>
+  <h3>Buat APK (game dari APK)</h3>
+  <ol class="lk">
+    <li>Pastikan langkah 3 (Masukkan ke game) sudah dijalankan. Mode otomatis melakukannya sendiri.</li>
+    <li>Buka ruang <b>Buat APK</b>, tekan <b>Buat APK sekarang</b>.</li>
+    <li>Di bagian <b>APK hasil</b>, tekan <b>Pasang</b> atau <b>Bagikan</b>.</li>
+  </ol>
+  <div class="kotak am"><b>Pemasangan ditolak?</b>Hapus dulu game versi asli dari HP. Tanda tangan APK hasil berbeda dengan aslinya, jadi Android tidak mau menimpanya. Simpan dulu data save game bila perlu.</div>
+  <h3>Kecilkan ukuran</h3>
+  <table>
+    <tr><th>Tingkat</th><th>Hasil</th></tr>
+    <tr><td>Ringan</td><td>Hanya gambar PNG; tampilan tidak berubah.</td></tr>
+    <tr><td>Sedang</td><td>Kualitas 85%. Pilihan yang seimbang.</td></tr>
+    <tr><td>Kuat</td><td>Kualitas 75%. Paling kecil.</td></tr>
+  </table>
+  <p class="kecil mut">Hasilnya disimpan terpisah; game asli tidak diubah.</p>
+</section>
+
+<section id="s9">
+  <h2><span class="no">9</span>Kuota AI: kenapa kadang terjeda?</h2>
+  <p>Key gratis punya batas: jumlah permintaan <b>per menit</b> dan <b>per hari</b>. Saat batas per menit tercapai, aplikasi menunggu sebentar atau memakai model lain. Itu normal, bukan error.</p>
+  <div class="alur">
+    <div class="s a"><span class="e">✨</span><b>Model utama</b><small>dipakai lebih dulu</small></div><div class="p">→</div>
+    <div class="s m"><span class="e">⏳</span><b>Kena batas</b><small>"sedang dibatasi ~20 dtk"</small></div><div class="p">→</div>
+    <div class="s u"><span class="e">🔁</span><b>Model / penyedia lain</b><small>otomatis</small></div>
+  </div>
+  <h3>Tips hemat kuota</h3>
+  <ul>
+    <li>Isi key <b>Gemini dan Groq</b>; lebih banyak key = lebih cepat.</li>
+    <li>Jangan menghapus terjemahan lalu mengulang dari awal. Lanjutkan saja; yang sudah selesai tidak dikirim ulang.</li>
+    <li>Kalimat yang sama persis hanya diterjemahkan sekali (kamus).</li>
+    <li>Bila muncul "kuota harian habis", tunggu sampai besok atau tambah key lain.</li>
+  </ul>
+  <p class="kecil mut">Di akhir proses, kotak ringkasan menampilkan baris <b>Pemakaian AI</b> (jumlah permintaan per penyedia).</p>
+</section>
+
+<section id="s10">
+  <h2><span class="no">10</span>Masalah umum &amp; solusinya</h2>
+  <details open><summary>Tombol Hentikan sudah ditekan tapi belum keluar</summary><p>Aplikasi sedang menyimpan hasil dengan aman (tulisan "Menghentikan…"). Tunggu beberapa detik sampai muncul "Dihentikan".</p></details>
+  <details open><summary>"Semua model kosong" / key ditolak</summary><p>Buka Pengaturan → <b>Cek apakah key berfungsi</b>. Bila key ditolak, buat key baru. Bila kuota habis, tunggu atau tambah key lain.</p></details>
+  <details open><summary>Game hilang dari daftar / masih ada padahal sudah dipindah</summary><p>Buka tab Game lagi; daftar diperbarui otomatis. Game yang foldernya dipindah perlu ditambahkan lagi dari lokasi barunya.</p></details>
+  <details open><summary>Game Tyrano (app.asar) error setelah dibatalkan di tengah</summary><p>Jalankan lagi saja. Aplikasi mendeteksi bongkaran yang belum selesai dan membongkar ulang secara otomatis.</p></details>
+  <details open><summary>Ada teks yang masih bahasa asli di dalam game</summary><p>Buka <b>Cek mutu</b> untuk baris yang belum diterjemahkan. Untuk RPG Maker XP/VX/Ace, coba <b>Lanjutan → Cari kalimat yang terlewat</b>. Tulisan yang berupa gambar: <b>Lanjutan → Gambar berisi tulisan</b>.</p></details>
+  <details open><summary>Game error setelah diterjemahkan</summary><p>Buka <b>Pulihkan</b> dan kembalikan ke titik sebelumnya. Lalu periksa kelompok <b>Kode game berbeda</b> di Cek mutu.</p></details>
+  <details open><summary>APK tidak mau dipasang</summary><p>Hapus game versi asli dulu (tanda tangan berbeda), lalu pasang lagi.</p></details>
+</section>
+
+<section id="s11">
+  <h2><span class="no">11</span>Kamus kata-kata sulit</h2>
+  <table>
+    <tr><th>Kata</th><th>Arti sederhana</th></tr>
+    <tr><td>API key</td><td>Kata sandi untuk memakai layanan AI. Gratis.</td></tr>
+    <tr><td>Engine</td><td>"Mesin" pembuat game (RPG Maker, Ren'Py, dll.). Menentukan cara teks disimpan.</td></tr>
+    <tr><td>Ekstrak / Ambil teks</td><td>Mengumpulkan semua kalimat dari file game.</td></tr>
+    <tr><td>Inject / Masukkan</td><td>Menulis terjemahan kembali ke file game.</td></tr>
+    <tr><td>Kuota</td><td>Batas jumlah pemakaian AI per menit/hari.</td></tr>
+    <tr><td>Model</td><td>"Otak" AI yang dipakai (mis. Gemini Flash). Aplikasi memilih sendiri.</td></tr>
+    <tr><td>Batch</td><td>Sekelompok kalimat yang dikirim ke AI sekaligus.</td></tr>
+    <tr><td>Kode game</td><td>Tulisan seperti <code>\N[1]</code> yang harus disalin persis.</td></tr>
+    <tr><td>Kamus</td><td>Catatan terjemahan yang sudah ada, dipakai ulang supaya hemat dan konsisten.</td></tr>
+    <tr><td>Cadangan / titik pulih</td><td>Salinan file asli agar bisa dikembalikan.</td></tr>
+    <tr><td>Folder kerja</td><td>Folder tempat semua data aplikasi: <code>_kerja</code> (hasil terjemahan), <code>_asli</code> (cadangan), <code>_apk_hasil</code>, <code>_android</code>.</td></tr>
+  </table>
+  <p class="kaki">One Click Translate · Panduan pemula</p>
+</section>
+
+</main>
+<script>
+(function(){
+  function kembali(){if(history.length>1) history.back(); else location.href="index.html"}
+  document.getElementById("kembali").onclick=kembali;
+  window.tombolKembali=function(){kembali();return true};
+  document.querySelectorAll('.isi a').forEach(function(a){a.onclick=function(ev){ev.preventDefault();
+    var t=document.querySelector(a.getAttribute("href"));if(t) window.scrollTo({top:t.getBoundingClientRect().top+window.scrollY-64,behavior:"smooth"})}});
+})();
+</script>
+</body>
+</html>

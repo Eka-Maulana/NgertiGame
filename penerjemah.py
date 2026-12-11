@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.11-g"
+VERSI = "2026.12.11-h"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -3597,7 +3597,7 @@ def _terjemah(pr, paksa, alasan, lama):
 
     mesin = NAMA_MESIN.get(pr.engine, "game")
     sistem = (
-        f"Penerjemah game ({mesin}) dari bahasa {bahasa} ke bahasa Indonesia kasual.\n"
+        f"Penerjemah game ({mesin}) dari bahasa {bahasa} ke bahasa Indonesia yang natural (gaya percakapan, ejaan rapi).\n"
         "@@KONTEKS@@\n\n"
         "ATURAN:\n"
         "- Input per baris 'ID|teks'. Balas HANYA 'ID|terjemahan', satu baris per ID, tanpa penjelasan/markdown.\n"
@@ -3605,6 +3605,14 @@ def _terjemah(pr, paksa, alasan, lama):
         "- {1} {2} dst = kode game. Salin PERSIS, jumlahnya harus sama, jangan diterjemahkan; urutannya boleh "
         "menyesuaikan tata bahasa Indonesia.\n"
         "- Terjemahkan per kalimat utuh sesuai konteks; bahasa Indonesia natural, luwes, sesuai watak tokoh.\n"
+        "- Alihkan makna & nuansa, bukan kata per kata: susunan kalimat Indonesia yang wajar (hindari pasif berlebihan dan "
+        "'adalah'/'dari'/'yang' bertumpuk). Partikel akhir (よ/ね/な/ぞ/わ, dsb.) cukup jadi nuansa (kok, sih, ya, dong, lho, deh) secukupnya.\n"
+        "- Kata ganti konsisten sesuai tokoh & hubungannya: aku-kamu (akrab/sebaya), saya-Anda (sopan: orang asing, pelanggan, atasan); "
+        "gue-lo hanya untuk tokoh yang memang gaul/kasar. Sapaan hormat/keluarga: Kakak, Ayah, Ibu, Tuan, Nona, dll.\n"
+        "- Pertahankan nada, emosi, dan tingkat sopan/kasar aslinya: jangan disensor, diperhalus, diringkas, atau ditambah. "
+        "Gagap & suara (a-aku, ugh, hmph) serta tanda … ! ? ikut dipertahankan.\n"
+        "- Menu & sistem: istilah game Indonesia yang lazim & singkat (Mulai, Lanjutkan, Simpan, Muat, Pengaturan, Keluar); "
+        "singkatan seperti HP/MP/EXP/ATK dibiarkan.\n"
         "@@ATURAN_NAMA@@\n"
         "- Seluruh hasil harus bahasa Indonesia; jangan menyisakan hiragana/katakana/kanji. Rintihan/onomatope ditulis huruf Latin (ah, ngh, haa), tanpa huruf kecil っ/ッ.\n"
         "- Balas HANYA terjemahannya. Jangan ulangi teks asli dan jangan pakai tanda panah atau pemisah lain.\n"
@@ -7869,6 +7877,147 @@ def file_istilah(pr):
     return os.path.join(pr.kerja, "istilah.txt")
 
 
+KEPALA_ISTILAH = ("# ISTILAH WAJIB. Satu baris: asli = terjemahan\n"
+                  "# Hanya istilah yang muncul di batch yang dikirim ke AI (hemat token), dan dicek ulang setelah terjemah.\n"
+                  "# Baris yang terjemahannya masih kosong diabaikan. Hapus baris yang tidak perlu.\n")
+
+
+def istilah_daftar(pr):
+    """Semua baris istilah.txt (termasuk yang terjemahannya masih kosong) -> [{"asli", "tl", "auto"}].
+    auto=True: baris di blok otomatis hasil analisis cerita (nama tokoh)."""
+    f = file_istilah(pr)
+    out, auto = [], False
+    if not os.path.exists(f):
+        return out
+    for b in _baca(f, encoding="utf-8-sig").splitlines():
+        s = b.strip()
+        if s == _AWAL.strip():
+            auto = True
+            continue
+        if s == _AKHIR.strip():
+            auto = False
+            continue
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        a, t = s.split("=", 1)
+        if a.strip():
+            out.append({"asli": a.strip(), "tl": t.strip(), "auto": auto})
+    return out
+
+
+def istilah_tulis(pr, items):
+    """Tulis ulang istilah.txt dari daftar [{"asli", "tl", "auto"}]. Komentar di luar blok otomatis dipertahankan."""
+    f = file_istilah(pr)
+    lama = _baca(f, encoding="utf-8-sig") if os.path.exists(f) else ""
+    lama = re.sub(re.escape(_AWAL) + r".*?" + re.escape(_AKHIR) + r"\n?", "", lama, flags=re.S)
+    kepala = [b for b in lama.splitlines() if b.strip().startswith("#")] or KEPALA_ISTILAH.rstrip("\n").split("\n")
+    manual, auto, ada = [], [], set()
+    for it in items:
+        a = re.sub(r"\s+", " ", str(it.get("asli", ""))).strip()
+        t = re.sub(r"\s+", " ", str(it.get("tl", ""))).strip()
+        if not a or "=" in a or a.lower() in ada:
+            continue
+        ada.add(a.lower())
+        (auto if it.get("auto") else manual).append(f"{a} = {t}")
+    teks = "\n".join(kepala) + "\n\n" + "".join(x + "\n" for x in manual)
+    if auto:
+        teks += "\n" + _AWAL + "\n" + "\n".join(auto) + "\n" + _AKHIR + "\n"
+    tmp = f + ".sementara"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(teks)
+    os.replace(tmp, f)
+    return len(manual) + len(auto)
+
+
+JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu di aplikasi)
+    "kode": ("Kode game berbeda", "Baris ini DILEWATI saat dimasukkan ke game (teks asli tetap dipakai). "
+             "Samakan kode seperti \\C[2], \\N[1], [r] atau {nama} dengan teks asli."),
+    "istilah": ("Istilah wajib tidak dipakai", "Terjemahan memakai kata lain untuk nama/istilah yang sudah kamu tetapkan."),
+    "jepang": ("Masih ada huruf Jepang", "Sebagian kalimat belum diterjemahkan."),
+    "sama": ("Belum diterjemahkan", "Terjemahan masih sama persis dengan teks asli."),
+    "inggris": ("Masih bahasa Inggris", "AI menjawab dalam bahasa Inggris, bukan Indonesia."),
+    "pendek": ("Terlalu pendek", "Mungkin ada bagian kalimat yang hilang."),
+    "terpotong": ("Akhir kalimat terpotong", "Kalimat asli selesai dengan tanda baca, terjemahannya berhenti di tengah."),
+    "sisa_ai": ("Sisa format AI", "Ada tulisan tambahan dari AI seperti <br>, nomor 'ID|' atau 'Berikut terjemahan'."),
+    "panjang": ("Terlalu panjang", "Bisa tidak muat di kotak dialog. Sering tidak apa-apa; cek sekilas saja."),
+    "ui": ("Teks menu terlalu lebar", "Kata di menu/tombol lebih lebar dari kotaknya. Isi versi yang lebih pendek."),
+}
+
+
+def mutu_kelompok(pr, maks=300):
+    """Hasil cek mutu per kategori untuk ditampilkan (ruang Cek mutu di aplikasi). Juga memperbarui periksa.txt."""
+    data = muat_entries(pr)
+    if not data:
+        return None
+    es = data["entries"]
+    pola, ist = pola_engine(pr), baca_istilah(pr)
+    tandai_lain(es, pola)
+    asal = getattr(pr, "_asal", {}) or {}
+    kel = {}
+
+    def tambah(k, i, e, cat=""):
+        g = kel.setdefault(k, {"kode": k, "judul": JUDUL_MUTU[k][0], "ket": JUDUL_MUTU[k][1], "jumlah": 0, "item": []})
+        g["jumlah"] += 1
+        if len(g["item"]) < maks:
+            rel = asal.get(e.get("id")) or bagian_untuk(e, data.get("engine") or pr.engine, data.get("nama_peta") or {})[0]
+            g["item"].append({"no": i, "id": e.get("id", ""), "rel": rel, "asli": e["original"][:400],
+                              "tl": e["translation"][:400], "cat": cat})
+
+    bermasalah = set()
+    for i, e in enumerate(es):
+        o, t = e["original"], e["translation"]
+        if o.strip() and t.strip() and t != o and not tag_sama(o, t, pola):
+            tambah("kode", i, e)
+            bermasalah.add(i)
+        for k in cek_mutu(e, ist, pola):
+            if k.startswith("istilah:"):
+                a = k[8:]
+                tambah("istilah", i, e, f"{a} → {next((x for y, x in ist if y == a), '?')}")
+            else:
+                tambah(k, i, e)
+            bermasalah.add(i)
+        b = e.get("batas_ui")
+        if b and t.strip() and t != o and panjang_terlihat(t) > b:
+            tambah("ui", i, e, f"lebar {panjang_terlihat(t)}, muat {b}")
+    try:
+        tulis_periksa(pr, es, pola)
+    except OSError:
+        pass
+    urut = list(JUDUL_MUTU)
+    return {"kelompok": sorted(kel.values(), key=lambda g: urut.index(g["kode"])), "bermasalah": len(bermasalah),
+            "jumlah": len(es), "istilah": len(ist)}
+
+
+def ulang_bermasalah(pr, pilih=None):
+    """Terjemahkan ulang HANYA baris bermasalah. pilih: kumpulan kode mutu (None = tanyakan)."""
+    data = muat_entries(pr)
+    es = data["entries"]
+    hasil = ringkas_mutu(es, baca_istilah(pr), pola_engine(pr))
+    per = Counter(k.split(":")[0] for v in hasil.values() for k in v)
+    if not per:
+        print("Tidak ada baris bermasalah. Tidak ada yang perlu diulang.")
+        return 0
+    if pilih is None:
+        kode_list = [k for k, _ in per.most_common()]
+        print("Baris bermasalah menurut pemeriksaan mutu:")
+        for n, k in enumerate(kode_list, 1):
+            print(f"  {n}. {LABEL_MUTU.get(k, 'istilah tidak dipakai')}: {per[k]}")
+        bawaan = ",".join(str(n) for n, k in enumerate(kode_list, 1) if k != "panjang")
+        v = tanya("Nomor yang diulang, pisah koma (0 = batal)", bawaan or "0").replace(" ", "")
+        if v in ("0", ""):
+            return 0
+        pilih = {kode_list[int(x) - 1] for x in v.split(",") if x.isdigit() and 1 <= int(x) <= len(kode_list)}
+    pilih = set(pilih)
+    ids = {i: [k for k in ks if k.split(":")[0] in pilih] for i, ks in hasil.items()}
+    ids = {i: ks for i, ks in ids.items() if ks}
+    if not ids:
+        print("Tidak ada baris terpilih.")
+        return 0
+    print(f"{len(ids)} baris akan diterjemahkan ulang; baris lain tidak disentuh. Kalau gagal, terjemahan lama tetap dipakai.")
+    terjemah(pr, paksa=set(ids), alasan=ids)
+    return len(ids)
+
+
 def baca_istilah(pr):
     """istilah.txt: satu baris 'asli = terjemahan'. Baris berawalan # diabaikan. Istilah panjang diperiksa lebih dulu."""
     hasil = []
@@ -8071,9 +8220,7 @@ def usulkan_istilah(pr, entries, pola, pakai_ai=False):
                     kandidat[ids[n]] = tl
                     isi_ai += 1
     if not lama:
-        lama = ("# ISTILAH WAJIB. Satu baris: asli = terjemahan\n"
-                "# Hanya istilah yang muncul di batch yang dikirim ke AI (hemat token), dan dicek ulang setelah terjemah.\n"
-                "# Baris yang terjemahannya masih kosong diabaikan. Hapus baris yang tidak perlu.\n\n")
+        lama = KEPALA_ISTILAH + "\n"
     with open(p, "w", encoding="utf-8") as f:
         f.write(lama.rstrip("\n") + "\n" + "".join(f"{o} = {t}\n" for o, t in kandidat.items()))
     return len(kandidat), isi_ai
@@ -8120,13 +8267,47 @@ def tulis_periksa(pr, entries, pola):
     return len(kode), len(mutu)
 
 
-def aksi_istilah(pr):
-    data = muat_entries(pr)
+def istilah_opsi(pr, p, data=None, pilih=None):
+    """Satu pilihan menu Istilah & mutu (dipakai menu terminal dan tombol di aplikasi)."""
+    data = data or muat_entries(pr)
     if not data:
         print("Hasil ekstrak (folder teks/) belum ada. Jalankan Ekstrak dulu.")
         return
     es = data["entries"]
     pola = pola_engine(pr)
+    if p == "4":
+        n = bersihkan_gema(es, pola)
+        if n:
+            simpan_teks(pr, data)
+        print(f"{n} entri dibersihkan." + (" Buka ulang file bagian di editor." if n else ""))
+    elif p == "6":
+        siapkan_kolam()
+        if os.path.exists(file_ringkas(pr)) and not tanya("ringkasan.txt sudah ada (cadangan .bak dibuat). Analisis ulang? (y/n)", "n").lower().startswith("y"):
+            return
+        analisis_awal(pr, es, bahasa_efektif(es), "tanya")
+    elif p == "5":
+        ulang_bermasalah(pr, pilih)
+    elif p in ("1", "2"):
+        n, ai = usulkan_istilah(pr, es, pola, pakai_ai=(p == "2"))
+        print(f"{n} usulan baru ditambahkan" + (f" ({ai} diisi AI)" if p == "2" else "") +
+              (f". Isi/periksa terjemahannya di daftar istilah (atau di {file_istilah(pr)})." if n else
+               ". Semua nama/item/skill sudah ada di daftar."))
+    elif p == "3":
+        ist = baca_istilah(pr)
+        hasil = ringkas_mutu(es, ist, pola)
+        per = Counter(k.split(":")[0] for v in hasil.values() for k in v)
+        kode, mutu = tulis_periksa(pr, es, pola)
+        print(f"Kode berbeda: {kode} entri | Peringatan mutu: {mutu} pada {len(hasil)} entri")
+        for k, v in per.most_common():
+            print(f"  - {LABEL_MUTU.get(k, 'istilah tidak dipakai')}: {v}")
+        if kode or mutu:
+            print(f"Rincian: {pr.file_periksa}")
+
+
+def aksi_istilah(pr):
+    if not muat_entries(pr):
+        print("Hasil ekstrak (folder teks/) belum ada. Jalankan Ekstrak dulu.")
+        return
     while True:
         ist = baca_istilah(pr)
         print()
@@ -8141,53 +8322,7 @@ def aksi_istilah(pr):
         p = tanya("Pilih", "0")
         if p == "0":
             return
-        if p == "4":
-            n = bersihkan_gema(es, pola_engine(pr))
-            if n:
-                simpan_teks(pr, data)
-            print(f"{n} entri dibersihkan." + (" Buka ulang file bagian di editor." if n else ""))
-        elif p == "6":
-            siapkan_kolam()
-            if os.path.exists(file_ringkas(pr)) and not tanya("ringkasan.txt sudah ada (cadangan .bak dibuat). Analisis ulang? (y/n)", "n").lower().startswith("y"):
-                continue
-            analisis_awal(pr, es, bahasa_efektif(es), "tanya")
-        elif p == "5":
-            hasil = ringkas_mutu(es, ist, pola)
-            per = Counter(k.split(":")[0] for v in hasil.values() for k in v)
-            if not per:
-                print("Tidak ada baris bermasalah. Tidak ada yang perlu diulang.")
-                continue
-            kode_list = [k for k, _ in per.most_common()]
-            print("Baris bermasalah menurut pemeriksaan mutu:")
-            for n, k in enumerate(kode_list, 1):
-                print(f"  {n}. {LABEL_MUTU.get(k, 'istilah tidak dipakai')}: {per[k]}")
-            bawaan = ",".join(str(n) for n, k in enumerate(kode_list, 1) if k != "panjang")
-            v = tanya("Nomor yang diulang, pisah koma (0 = batal)", bawaan or "0").replace(" ", "")
-            if v in ("0", ""):
-                continue
-            pilih = {kode_list[int(x) - 1] for x in v.split(",") if x.isdigit() and 1 <= int(x) <= len(kode_list)}
-            ids = {i: [k for k in ks if k.split(":")[0] in pilih] for i, ks in hasil.items()}
-            ids = {i: ks for i, ks in ids.items() if ks}
-            if not ids:
-                print("Tidak ada baris terpilih.")
-                continue
-            print(f"{len(ids)} baris akan diterjemahkan ulang; baris lain tidak disentuh. Kalau gagal, terjemahan lama tetap dipakai.")
-            terjemah(pr, paksa=set(ids), alasan=ids)
-            data = muat_entries(pr)
-            es = data["entries"]
-        elif p in ("1", "2"):
-            n, ai = usulkan_istilah(pr, es, pola, pakai_ai=(p == "2"))
-            print(f"{n} usulan baru ditambahkan" + (f" ({ai} diisi AI)" if p == "2" else "") +
-                  f". Edit di editor.html (tombol Istilah) atau langsung di {file_istilah(pr)}.")
-        elif p == "3":
-            hasil = ringkas_mutu(es, ist, pola)
-            per = Counter(k.split(":")[0] for v in hasil.values() for k in v)
-            kode, mutu = tulis_periksa(pr, es, pola)
-            print(f"Kode berbeda: {kode} entri | Peringatan mutu: {mutu} pada {len(hasil)} entri")
-            for k, v in per.most_common():
-                print(f"  - {LABEL_MUTU.get(k, 'istilah tidak dipakai')}: {v}")
-            if kode or mutu:
-                print(f"Rincian: {pr.file_periksa}")
+        istilah_opsi(pr, p)
 
 
 # ==========================================================
@@ -8965,7 +9100,8 @@ def analisis_awal(pr, entries, bahasa, mode="tanya"):
         return False
     prompt = (f"Dari cuplikan naskah game berbahasa {bahasa} ini, buat berkas analisis PADAT dengan format PERSIS:\n"
               "CERITA: 3-5 kalimat ringkasan cerita dan nuansanya (bahasa Indonesia)\n"
-              "HUBUNGAN: 1-3 baris hubungan antar tokoh dan istilah khusus yang berulang beserta padanan Indonesianya\n"
+              "HUBUNGAN: 1-4 baris hubungan antar tokoh (siapa memanggil siapa dengan sebutan apa: Kakak, Tuan, -senpai) "
+              "dan istilah khusus yang berulang beserta padanan Indonesianya\n"
               "TOKOH:\n"
               "nama asli -> penulisan Latin (Romaji Hepburn tanpa makron, JANGAN diartikan: 桜 -> Sakura) | gender | panggilan & gaya bicara (aku-kamu / gue-lo / formal; sifat singkat)\n"
               "(satu baris per tokoh bernama, maks 25. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
@@ -9748,8 +9884,9 @@ def muat_teks(pr):
             return None
         return _migrasi_translate_json(pr)
     meta = baca_json(pr.file_indeks)
-    semua, sumber = {}, {}
+    semua, sumber, asal = {}, {}, {}
     pr._cache_teks = {}
+    pr._asal = asal
     for r, _, fs in os.walk(pr.dir_teks):
         for f in fs:
             full = os.path.join(r, f)
@@ -9768,7 +9905,7 @@ def muat_teks(pr):
                 k = e.get("id") or f"{e.get('file')}|{e.get('path')}"
                 e["id"] = k
                 if k not in semua or mt > sumber[k]:      # salinan ganda: file yang paling baru disunting menang
-                    semua[k], sumber[k] = e, mt
+                    semua[k], sumber[k], asal[k] = e, mt, rel
     entries = sorted(semua.values(), key=lambda e: e.get("no", 0))
     data = {k: v for k, v in meta.items() if k not in ("bagian", "versi_program")}
     data["entries"] = entries

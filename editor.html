@@ -1105,6 +1105,13 @@ if(APP&&DIR){
   try{var adaIst=oct("baca",[fIst]);if(!$("istTxt").value){$("istTxt").value=adaIst;istilah=parseIstilah(adaIst)}}catch(e){}
   $("istSimpan").onclick=function(){try{oct("tulis",[fIst,$("istTxt").value]);alert("Istilah tersimpan. AI akan memakainya saat menerjemahkan.")}catch(e){alert("Gagal menyimpan: "+e.message)}};
   daftarFile();
+  var BUKA=Q.get("buka"),IDB=Q.get("id");     // dari ruang Cek mutu: langsung ke kalimat yang diketuk
+  if(BUKA){
+    var ff=null;try{ff=oct("daftar_teks",[DIR]).file.filter(function(f){return f.rel===BUKA})[0]}catch(e){}
+    if(ff){try{jalurAktif=ff.path;muat(oct("baca",[ff.path]),ff.rel);
+      var ix=-1;if(data) data.entries.forEach(function(e,j){if(ix<0&&e.id===IDB) ix=j});
+      if(ix>=0) lompat(ix);}catch(e){alert(e.message)}}
+  }
 }
 })();
 </script>
