@@ -486,7 +486,46 @@ Pengaturan tersimpan di `_kerja/pengaturan.json`.
 
 ---
 
-## 15. Riwayat versi
+## 15. Aplikasi Android: One Click Translate
+
+Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python + `penerjemah.py`, tampilan sentuh, editor terjemahan, alat kompres (ffmpeg, pengganti pngquant/optipng), dan penanda tangan APK.
+
+**Memasang**: unduh `OneClickTranslate-x.y.z.apk` dari tab **Actions** (artefak build terbaru) atau **Releases** di GitHub, lalu pasang. Butuh Android 8.0 atau lebih baru (ARM 64-bit atau 32-bit).
+
+**Pertama kali dibuka**
+1. Beri izin **kelola semua file**. Game disimpan di folder kerja `/storage/emulated/0/OneClickTranslate` (bisa diganti).
+2. Buka **🔑 Pengaturan AI** dan tempel API key (Gemini/Groq, gratis).
+
+**Memakai**
+- **＋ Tambah game**: pilih APK (game Android) atau ZIP berisi folder game PC. Folder game juga bisa disalin langsung ke folder kerja.
+- Ketuk game, lalu tekan **⚡ Kerjakan semua otomatis**. Pertanyaan muncul sebagai tombol.
+- **✎ Periksa & perbaiki terjemahan** membuka editor di dalam aplikasi. File dibuka dari daftar, dan **💾 Simpan** langsung menyimpan ke HP. Setelah itu tekan langkah **3**.
+- Game dari APK: **📦 Buat APK hasil terjemahan**, lalu **Pasang** atau **Bagikan**. Hapus dulu game asli bila Android menolak karena tanda tangannya berbeda.
+- **🗜 Kecilkan ukuran game** memakai ffmpeg dan pngquant bawaan aplikasi.
+
+**Belum didukung di aplikasi**
+- RPG Maker XP/VX/VX Ace (`.rxdata/.rvdata/.rvdata2`) butuh Ruby. Kerjakan di PC atau Termux.
+- Bundle Unity WebGL berkompresi Brotli. Bundle LZ4 biasa didukung.
+
+**Membangun APK sendiri**: setiap push ke GitHub menjalankan workflow `.github/workflows/build.yml`.
+- Langkah 1 membangun ffmpeg (libvorbis, lame, opus, libvpx, libtheora, x264) dan `pngkecil` untuk dua ABI dengan Android NDK. Hasilnya disimpan di cache, jadi hanya dibangun ulang bila `android/alat/` berubah.
+- Langkah 2 membangun APK dengan Gradle + Chaquopy (Python 3.11).
+- Tag `v1.2.3` sekaligus membuat Release.
+- Repo privat mendapat 2000 menit Actions gratis per bulan. Build pertama ±30–40 menit (ffmpeg), berikutnya ±5–8 menit.
+
+**Struktur kode** (`android/`)
+- `app/src/main/assets/web/index.html`: tampilan aplikasi. `editor.html` disalin dari akar repo saat build.
+- `app/src/main/python/app_api.py`: jembatan tampilan dan `penerjemah.py`. Pekerjaan panjang berjalan di thread, pertanyaan `input()` diteruskan ke tampilan.
+- `app/src/main/python/UnityPy`, `tpk_ar`: versi murni Python. `_cadangan/` berisi pengganti lz4/brotli.
+- `app/src/main/java/.../Penanda.kt`: membuat kunci dan menandatangani APK (apksig + BouncyCastle).
+- `alat/pngkecil.c`: satu program yang bertindak sebagai `pngquant` (libimagequant) dan `optipng` (lodepng, lossless).
+- `alat/bangun_alat.sh`: skrip bangun NDK. Coba lokal dengan `bash bangun_alat.sh host keluaran/`.
+
+**Lisensi komponen**: ffmpeg dengan x264 berlisensi GPL, begitu pula libimagequant (GPLv3). Jika APK dibagikan ke orang lain, sertakan kode sumbernya (repo ini).
+
+---
+
+## 16. Riwayat versi
 
 - **2026.12.11-f**
   - Engine baru: **Godot** (3 dan 4) dan **Unity** (lewat UnityPy).
@@ -495,6 +534,7 @@ Pengaturan tersimpan di `_kerja/pengaturan.json`.
   - **Batas lebar teks menu/nama** RPG Maker: kepanjangan = kembali ke asli.
   - **Nilai menular**: di editor lewat daftar kalimat kembar saat menilai; di file lain lewat menu 2.
   - Editor: indikator lebar UI, filter UI, aturan kode Godot/Unity.
+  - **Aplikasi Android One Click Translate** (bagian 15). `penerjemah.py` sekarang bisa dipakai sebagai modul: `PENERJEMAH_ROOT`, `PENANDA`, `jalankan_pilihan()`. Editor punya mode aplikasi: daftar file, simpan langsung ke HP, dan istilah.txt.
   - Tampilan ramah pemula: editor dengan layar sambutan, tombol berlabel, bilah kemajuan, filter berkelompok, dan tombol **❓ Bantuan** (arti warna dan istilah). Menu terminal memakai bahasa sehari-hari dengan keterangan singkat, plus menu **E** dan **?**.
 - **2026.12.11-e**
   - Kamus global diisi saat Inject (bukan saat menerjemahkan), mencatat kontribusi per game, dan ditarik kembali saat dibatalkan.

@@ -196,6 +196,8 @@ nav .pos{font-size:14px;color:var(--mut)}
 #idx{max-width:760px;margin:0 auto;width:100%}
 #idx table{background:var(--pn);border-radius:var(--rad);overflow:hidden}
 .it{border-radius:12px;box-shadow:var(--bay)}
+.dafF tr[data-k]{cursor:pointer}.dafF tr[data-k]:active{background:var(--ac2)}
+.dafF td{padding:12px 10px}
 </style>
 </head>
 <body>
@@ -1004,11 +1006,15 @@ $("istSimpan").onclick=function(){
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000);
 };
 $("lst").onclick=function(ev){var t=ev.target;while(t&&t!==this&&!t.getAttribute("data-i"))t=t.parentNode;if(t&&t.getAttribute&&t.getAttribute("data-i"))lompat(parseInt(t.getAttribute("data-i"),10))};
+function teksSimpan(){
+  if(fmt==="bagian"){asal.jumlah=data.entries.length;asal.selesai=data.entries.filter(function(e){return (e.translation||"").trim()}).length}
+  return JSON.stringify(asal,null,fmt==="bagian"?1:2);
+}
 $("bSimpan").onclick=function(){
   if(!data) return;
   if(jmlMasalah&&!confirm(jmlMasalah+" entri kodenya berbeda dari asli dan akan DILEWATI saat Inject.\nTetap simpan sekarang?")) return;
-  if(fmt==="bagian"){asal.jumlah=data.entries.length;asal.selesai=data.entries.filter(function(e){return (e.translation||"").trim()}).length}
-  var blob=new Blob([JSON.stringify(asal,null,fmt==="bagian"?1:2)],{type:"application/json"});
+  if(APP&&jalurAktif){simpanKeHP();return}
+  var blob=new Blob([teksSimpan()],{type:"application/json"});
   var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=nama.replace(/\s*\(\d+\)(?=\.json$)/,"");
   document.body.appendChild(a);a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000);
@@ -1020,6 +1026,52 @@ document.addEventListener("keydown",function(ev){
   if((ev.ctrlKey||ev.metaKey)&&ev.key==="s"){ev.preventDefault();if(!$("bSimpan").disabled)$("bSimpan").click()}
 });
 window.addEventListener("beforeunload",function(e){if(kotor){e.preventDefault();e.returnValue=""}});
+// ---- mode aplikasi One Click Translate: file dibaca & disimpan langsung di HP ----
+function oct(n,a){var r=JSON.parse(OCT.panggil(n,JSON.stringify(a||[])));if(!r.ok) throw new Error(r.galat);return r.hasil}
+function simpanKeHP(){
+  try{oct("tulis",[jalurAktif,teksSimpan()])}catch(e){alert("Gagal menyimpan: "+e.message);return}
+  try{localStorage.removeItem(kunciDraf)}catch(e){}
+  kotor=false;$("bSimpan").disabled=true;
+  $("sv").textContent="✓ tersimpan "+new Date().toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})+" · masukkan ke game dengan langkah 3";
+}
+function daftarFile(){
+  if(kotor&&!confirm("Ada perubahan yang belum disimpan. Tetap kembali ke daftar file?")) return;
+  var d;try{d=oct("daftar_teks",[DIR])}catch(e){alert(e.message);return}
+  var h='<p><b>Pilih bagian yang mau diperiksa</b> · angka = baris yang sudah diterjemahkan / semua baris.</p><table class="dafF">';
+  d.file.forEach(function(f,i){h+='<tr data-k="'+i+'"><td><b>'+esc(f.judul||f.rel.replace(/\.json$/,""))+'</b><br><span class="sv">'+esc(f.rel)+'</span></td><td class="n">'+(f.jumlah!=null?(f.selesai||0)+' / '+f.jumlah:'')+'</td></tr>'});
+  if(!d.file.length) h+='<tr><td>Belum ada file teks. Jalankan langkah 1 (Ambil teks) dulu.</td></tr>';
+  $("idx").innerHTML=h+'</table>';$("idx").style.display="block";$("hint").style.display="none";
+  $("main").className="";$("bar").style.display="none";$("nav").style.display="none";$("strip").style.display="none";$("inf").style.display="none";$("bRing").style.display="none";
+  $("jud").textContent=NAMA||"Teks game";$("sub").textContent=d.file.length+" bagian · ketuk untuk membuka";data=null;jalurAktif="";kotor=false;$("bSimpan").disabled=true;
+  Array.prototype.forEach.call($("idx").querySelectorAll("tr[data-k]"),function(tr){tr.onclick=function(){
+    var f=d.file[+tr.getAttribute("data-k")];
+    try{var isi=oct("baca",[f.path])}catch(e){alert(e.message);return}
+    jalurAktif=f.path;muat(isi,f.rel);window.scrollTo(0,0);
+  }});
+}
+var APP=!!(window.OCT&&window.OCT.panggil),Q=new URLSearchParams(location.search),DIR=Q.get("teks")||"",NAMA=Q.get("nama")||"",jalurAktif="";
+if(APP&&DIR){
+  document.body.className+=" app";
+  var bK=document.createElement("button");bK.className="btn";bK.id="bKembali";bK.innerHTML="←<span> Kembali</span>";
+  $("bBuka").parentNode.insertBefore(bK,$("bBuka"));
+  $("bBuka").innerHTML="📑<span> Daftar file</span>";$("bBuka").title="Daftar semua bagian teks game ini";
+  $("bSimpan").title="Simpan ke HP";
+  $("bBuka").onclick=daftarFile;$("bBuka2").onclick=daftarFile;
+  function keluar(){if(kotor&&!confirm("Ada perubahan yang belum disimpan. Keluar tanpa menyimpan?")) return;kotor=false;history.back()}
+  bK.onclick=keluar;
+  window.tombolKembali=function(){
+    if($("bantu").className.indexOf("on")>=0){$("bantu").className="modal";return true}
+    if($("ov").className.indexOf("on")>=0){$("ovTutup").click();return true}
+    if(data){daftarFile();return true}
+    keluar();return true;
+  };
+  BANTU=BANTU.replace(/<h3>Langkah<\/h3><ol>[\s\S]*?<\/ol>/,'<h3>Langkah</h3><ol><li>Tekan <b>📑 Daftar file</b>, pilih bagian (mis. percakapan atau nama barang).</li><li>Baca teks asli di atas, perbaiki terjemahan di bawah. Pindah dengan <b>Berikutnya ▶</b>.</li><li>Tekan <b>💾 Simpan</b>: langsung tersimpan di HP.</li><li>Kembali, lalu tekan <b>3 Masukkan ke game</b> agar perubahan masuk ke game.</li></ol>').replace("Dilakukan di program penerjemah (menu 3), bukan di editor.","Dilakukan dengan tombol langkah 3 di halaman game, bukan di editor.").replace(" sebagai draf di peramban ini"," sebagai draf sampai kamu menyimpan");
+  $("istBuka").style.display="none";$("istSimpan").textContent="💾 Simpan istilah (dipakai AI)";
+  var fIst=DIR.replace(/[\/\\]teks[\/\\]?$/,"")+"/istilah.txt";
+  try{var adaIst=oct("baca",[fIst]);if(!$("istTxt").value){$("istTxt").value=adaIst;istilah=parseIstilah(adaIst)}}catch(e){}
+  $("istSimpan").onclick=function(){try{oct("tulis",[fIst,$("istTxt").value]);alert("Istilah tersimpan. AI akan memakainya saat menerjemahkan.")}catch(e){alert("Gagal menyimpan: "+e.message)}};
+  daftarFile();
+}
 })();
 </script>
 </body>

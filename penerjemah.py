@@ -25,7 +25,7 @@ except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
 VERSI = "2026.12.11-f"
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
 FILE_SET = os.path.join(ROOT, "pengaturan.json")
@@ -6470,7 +6470,12 @@ def apk_bongkar(path, tujuan):
     return n
 
 
+PENANDA = None   # aplikasi Android: objek Java dengan buatKunci(ks, pass, alias, dname) & tandatangani(apk, ks, pass, alias)
+
+
 def alat_tanda_tangan():
+    if PENANDA is not None:
+        return {"apksigner": "(aplikasi)", "keytool": "(aplikasi)"}
     return {"apksigner": shutil.which("apksigner"), "keytool": shutil.which("keytool")}
 
 
@@ -6483,6 +6488,13 @@ def _kunci_apk():
     if not alat["keytool"]:
         return None
     os.makedirs(DIR_KUNCI, exist_ok=True)
+    if PENANDA is not None:
+        err = str(PENANDA.buatKunci(ks, KUNCI_PASS, "penerjemah", "CN=Penerjemah Game, O=Pribadi, C=ID") or "")
+        if err or not os.path.exists(ks):
+            print("  [!] Gagal membuat kunci:", err[:200])
+            return None
+        print(f"  Kunci tanda tangan dibuat: {ks} (simpan baik-baik; dipakai untuk semua update).")
+        return ks
     r = subprocess.run([alat["keytool"], "-genkeypair", "-keystore", ks, "-alias", "penerjemah", "-keyalg", "RSA",
                         "-keysize", "2048", "-validity", "10000", "-storepass", KUNCI_PASS, "-keypass", KUNCI_PASS,
                         "-dname", "CN=Penerjemah Game, O=Pribadi, C=ID"], capture_output=True, text=True)
@@ -6660,6 +6672,12 @@ def aksi_kemas_apk(pr):
         print("      Pasang: pkg install apksigner openjdk-17   lalu jalankan menu Kemas APK lagi.")
     else:
         for p in hasil_apk:
+            if PENANDA is not None:
+                err = str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah") or "")
+                if err:
+                    print(f"  [!] Gagal menandatangani {os.path.basename(p)}: {err[:300]}")
+                    return False
+                continue
             r = subprocess.run([alat["apksigner"], "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}",
                                 "--key-pass", f"pass:{KUNCI_PASS}", "--ks-key-alias", "penerjemah", p],
                                capture_output=True, text=True)
@@ -10885,6 +10903,57 @@ def tampil_panduan_editor(pr):
     tanya("Tekan Enter untuk kembali", "")
 
 
+def jalankan_pilihan(pr, p):
+    """Jalankan satu pilihan menu game. -> 'ganti' / 'keluar' / None. Dipakai menu teks & aplikasi Android."""
+    p = p.strip().upper()
+    if p == "1":
+        aksi_ekstrak(pr)
+    elif p == "2":
+        terjemah(pr)
+    elif p == "3":
+        menu_inject(pr)
+        if dari_apk(pr) and tanya("Kemas APK sekarang? (y/n)", "n").lower().startswith("y"):
+            aksi_kemas_apk(pr)
+    elif p == "K" and dari_apk(pr):
+        aksi_kemas_apk(pr)
+    elif p == "15":
+        aksi_kompres(pr)
+    elif p in ("?", "H"):
+        tampil_panduan(pr)
+    elif p == "E":
+        tampil_panduan_editor(pr)
+    elif p == "A":
+        jalankan_semua(pr)
+    elif p == "4":
+        menu_pulihkan(pr)
+    elif p == "5":
+        menu_pengaturan()
+    elif p == "6":
+        aksi_status(pr)
+    elif p == "7":
+        aksi_reset(pr)
+    elif p == "8":
+        return "ganti"
+    elif p == "9":
+        aksi_kamus(pr)
+    elif p == "10":
+        aksi_istilah(pr)
+    elif p == "11":
+        cek_ai()
+    elif p == "12":
+        aksi_tinjau(pr)
+    elif p == "13":
+        aksi_gambar(pr)
+    elif p == "14":
+        if pr.engine == "RGSS":
+            rgss_cakupan(pr)
+        else:
+            print("Cek cakupan saat ini khusus RPG Maker XP/VX/VX Ace.")
+    elif p == "0":
+        return "keluar"
+    return None
+
+
 def jalankan_menu(pr):
     while True:
         st, sorot = status_game(pr)
@@ -10914,51 +10983,9 @@ def jalankan_menu(pr):
         ], status=st, sorot=sorot, kaki="Ketik nomor/huruf lalu Enter. Langkah yang disarankan ditandai ▶.")
         p = tanya("Pilih", "6").upper()
         try:
-            if p == "1":
-                aksi_ekstrak(pr)
-            elif p == "2":
-                terjemah(pr)
-            elif p == "3":
-                menu_inject(pr)
-                if dari_apk(pr) and tanya("Kemas APK sekarang? (y/n)", "n").lower().startswith("y"):
-                    aksi_kemas_apk(pr)
-            elif p == "K" and dari_apk(pr):
-                aksi_kemas_apk(pr)
-            elif p == "15":
-                aksi_kompres(pr)
-            elif p in ("?", "H"):
-                tampil_panduan(pr)
-            elif p == "E":
-                tampil_panduan_editor(pr)
-            elif p == "A":
-                jalankan_semua(pr)
-            elif p == "4":
-                menu_pulihkan(pr)
-            elif p == "5":
-                menu_pengaturan()
-            elif p == "6":
-                aksi_status(pr)
-            elif p == "7":
-                aksi_reset(pr)
-            elif p == "8":
-                return "ganti"
-            elif p == "9":
-                aksi_kamus(pr)
-            elif p == "10":
-                aksi_istilah(pr)
-            elif p == "11":
-                cek_ai()
-            elif p == "12":
-                aksi_tinjau(pr)
-            elif p == "13":
-                aksi_gambar(pr)
-            elif p == "14":
-                if pr.engine == "RGSS":
-                    rgss_cakupan(pr)
-                else:
-                    print("Cek cakupan saat ini khusus RPG Maker XP/VX/VX Ace.")
-            elif p == "0":
-                return "keluar"
+            h = jalankan_pilihan(pr, p)
+            if h:
+                return h
         except KeyboardInterrupt:
             print("\n(dibatalkan)")
         except Exception as e:

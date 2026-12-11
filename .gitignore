@@ -6,3 +6,9 @@ _android/
 _kunci/
 __pycache__/
 *.pyc
+android/alat/_hasil/
+android/app/src/main/jniLibs/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

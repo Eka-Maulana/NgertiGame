@@ -1,0 +1,112 @@
+name: Bangun APK One Click Translate
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bangun-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  alat:
+    name: Alat kompres (${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache hasil bangun
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: android/alat/_hasil/${{ matrix.abi }}
+          key: alat-v1-${{ matrix.abi }}-${{ hashFiles('android/alat/bangun_alat.sh', 'android/alat/pngkecil.c') }}
+
+      - name: Pasang alat bangun
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq autoconf automake libtool pkg-config nasm cmake autotools-dev
+
+      - name: Bangun ffmpeg + pngkecil
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+          KERJA: ${{ runner.temp }}/kerja
+        run: bash android/alat/bangun_alat.sh ${{ matrix.abi }} android/alat/_hasil/${{ matrix.abi }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alat-${{ matrix.abi }}
+          path: android/alat/_hasil/${{ matrix.abi }}
+          retention-days: 3
+
+  apk:
+    name: APK
+    needs: alat
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: alat-*
+          path: alat
+
+      - name: Taruh alat di jniLibs
+        run: |
+          for abi in arm64-v8a armeabi-v7a; do
+            mkdir -p android/app/src/main/jniLibs/$abi
+            cp alat/alat-$abi/*.so android/app/src/main/jniLibs/$abi/
+          done
+          ls -lR android/app/src/main/jniLibs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.11"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Nomor versi
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="1.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "VERSI_APLIKASI=$v" >> "$GITHUB_ENV"
+
+      - name: Bangun APK
+        env:
+          PYTHON_BUILD: ${{ steps.py.outputs.python-path }}
+        run: gradle -p android assembleRelease --stacktrace
+
+      - name: Beri nama APK
+        run: |
+          mkdir -p hasil
+          cp android/app/build/outputs/apk/release/*.apk "hasil/OneClickTranslate-${VERSI_APLIKASI}.apk"
+          ls -l hasil
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OneClickTranslate-${{ env.VERSI_APLIKASI }}
+          path: hasil/*.apk
+
+      - name: Rilis (tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: hasil/*.apk
+          generate_release_notes: true
