@@ -85,7 +85,7 @@ jobs:
 
       - name: Nomor versi
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="1.0.${GITHUB_RUN_NUMBER}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; v="${v#.}"; else v="1.0.${GITHUB_RUN_NUMBER}"; fi
           echo "VERSI_APLIKASI=$v" >> "$GITHUB_ENV"
 
       - name: Bangun APK
