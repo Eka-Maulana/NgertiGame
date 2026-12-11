@@ -42,7 +42,7 @@ DEFAULT = {
     "konfirmasi_mulai": True,     # tampilkan perkiraan pemakaian + tawaran uji 30 baris sebelum menerjemahkan
     "pakai_kamus": True,          # pakai ulang terjemahan yang sama persis (hemat AI)
     "kamus_global": True,         # bagikan teks pendek (menu/istilah) antar game
-    "pekerja": 0,                 # request paralel; 0 = otomatis (2 per API key, maks 12)
+    "pekerja": 0,                 # request paralel; 0 = otomatis (3 per API key, maks 16)
     "maks_karakter_batch": 6500,
     "maks_baris_batch": 75,
     "jumlah_konteks": 3,
@@ -59,8 +59,9 @@ DEFAULT = {
     "aturan_nama": "romaji",  # nama diri tidak diartikan; nama Jepang ditulis Romaji (alfabet Latin umum): romaji | bebas
     "gambar_ukuran": "pad",  # gambar pengganti beda ukuran dari asli: pad (rasio tetap, bingkai transparan) | crop | resize/paksa (bisa melar) | otomatis (hanya bila rasio sama) | mati
     "penyedia_lain": [],          # penyedia kompatibel OpenAI: [{"nama":"openrouter","base":"https://openrouter.ai/api/v1","keys":["..."],"models":["..."]}]
-     "fase_jeda": [0, 1.5, 3, 6, 12, 25], # jeda antar request PER key+model; naik tiap kena limit, turun bila lancar
-    "jeda_min": 0.3,            
+    "fase_jeda": [0, 1.5, 3, 6, 12, 25], # jeda tambahan PER key+model; naik tiap kena limit, turun cepat bila lancar
+    "jeda_min": 0.3,              # jarak minimum antar awal request (semua pekerja)
+    "paralel_model": 2,           # request bersamaan per key+model (jarak antar awal request tetap dijaga)
     "jeda_dasar_lain": 2.0,  # jarak minimum antar awal request (semua pekerja)
     "maks_tunggu": 1200,          # detik menunggu bila semua kombinasi cooldown, lalu berhenti (progres aman)
     "simpan_tiap": 15,            # detik; simpan hasil (folder teks/) berkala (bukan tiap batch) agar tidak lambat di HP
@@ -117,6 +118,17 @@ def simpan_pengaturan():
 # ==========================================================
 # UTILITAS
 # ==========================================================
+def _baca(*a, **k):
+    """Baca isi file lalu langsung tutup (hindari ResourceWarning: unclosed file)."""
+    with open(*a, **k) as f:
+        return f.read()
+
+
+def baca_json_berkas(*a, **k):
+    with open(*a, **k) as f:
+        return json.load(f)
+
+
 def simpan_json(path, data, rapat=False, ringan=False):
     """Atomik. ringan=True: tanpa fsync (untuk simpan berkala yang sering; lebih cepat di penyimpanan HP)."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -1025,7 +1037,7 @@ def _peringatan_sekali(kunci, pesan):
 
 def baca_ks(path):
     """-> (daftar baris, meta=(encoding, bom), gaya baris baru). Mendukung UTF-8, UTF-16 dan Shift-JIS."""
-    raw = open(path, "rb").read()
+    raw = _baca(path, "rb")
     enc, bom = deteksi_enc(raw)
     teks = raw[len(bom):].decode(enc, errors="replace")
     ada_crlf = "\r\n" in teks
@@ -1289,7 +1301,7 @@ def tyrano_inject(pr, entries, lap):
         os.makedirs(os.path.dirname(tujuan), exist_ok=True)
         tulis_ks(tujuan, hasil, meta, nl)
         n_file += 1
-        if open(tujuan, "rb").read() != open(sumber, "rb").read():
+        if _baca(tujuan, "rb") != _baca(sumber, "rb"):
             n_ubah += 1
     print(f"  Folder tujuan : {pr.root}")
     print(f"  Diperiksa ulang: {n_ubah} dari {n_file} file .ks benar-benar berbeda dari aslinya.")
@@ -1605,7 +1617,7 @@ def layak_js(s, bahasa):
 
 
 def plugins_js_baca(path):
-    src = open(path, encoding="utf-8-sig").read()
+    src = _baca(path, encoding="utf-8-sig")
     a, b = src.find("["), src.rfind("]")
     return src[:a], json.loads(src[a:b + 1]), src[b + 1:]
 
@@ -1661,7 +1673,7 @@ def mv_js_ekstrak(pr, bahasa, tinjau=None):
                 continue
             p = os.path.join(folder, f)
             try:
-                src = open(pr.cadangkan(p), encoding="utf-8-sig").read()
+                src = _baca(pr.cadangkan(p), encoding="utf-8-sig")
             except Exception:
                 continue
             for k, (a, b, q) in enumerate(js_literals(src)):
@@ -1715,7 +1727,7 @@ def mv_js_inject(pr, daftar, lap):
             with open(tujuan, "w", encoding="utf-8") as f:
                 f.write(awal + "[\n" + isi + "\n]" + akhir)
         else:
-            src = open(sumber, encoding="utf-8-sig").read()
+            src = _baca(sumber, encoding="utf-8-sig")
             lit = js_literals(src)
             peta = {int(e["path"][1:]): (e, tl) for e, tl in lst}
             potong, pos = [], 0
@@ -2462,7 +2474,7 @@ def jeda_dasar_model(prov, model):
     if prov == "gemini":
         if "gemma" in m:
             return 2.2   # ~27 RPM (batas gratis biasanya 30 RPM)
-        if "lite" in m:
+        if "lite" in m or "2.0-flash" in m:
             return 4.2   # ~14 RPM (batas gratis umumnya 15 RPM)
         if "flash" in m:
             return 6.2   # ~9-10 RPM (batas gratis umumnya 10 RPM)
@@ -2483,6 +2495,16 @@ class Kolam:
         self.mati = set()
         self.putar = 0
         self.key_mati = set()
+        self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
+        self._simpan_laju_t = 0.0
+
+    def _simpan_laju(self, paksa=False):
+        if paksa or time.time() - self._simpan_laju_t > 30:
+            self._simpan_laju_t = time.time()
+            try:
+                simpan_json(FILE_LAJU, self.laju)
+            except OSError:
+                pass
 
     def bangun(self):
         gem, grq = [], []
@@ -2497,7 +2519,7 @@ class Kolam:
             nm = re.sub(r"\W", "", p.get("nama", "lain")) or "lain"
             urut.append((f"oa:{nm}", [(f"{nm}{n}", k, list(p.get("models", [])), p.get("base", "").rstrip("/"))
                                       for n, k in enumerate(p.get("keys", []), 1)]))
-        for prov, daftar in urut:
+        for rank, (prov, daftar) in enumerate(urut):
             if not daftar:
                 continue
             semua_model = []
@@ -2506,6 +2528,8 @@ class Kolam:
                     if m not in semua_model:
                         semua_model.append(m)
             for idx_m, m in enumerate(semua_model):
+                bawaan = jeda_dasar_model(prov, m)
+                belajar = self.laju.get(f"{prov}:{m}")
                 for label, key, ms, base in daftar:
                     if m in ms:
                         self.kombinasi.append({
@@ -2515,8 +2539,11 @@ class Kolam:
                             "label": label,
                             "model": m,
                             "base": base,
-                            "prio": idx_m,
-                            "jeda_dasar": jeda_dasar_model(prov, m),
+                            "prio": rank * 1000 + idx_m,      # penyedia utama SELALU didahulukan
+                            "jeda_dasar": max(bawaan * 0.7, min(60.0, float(belajar))) if belajar else bawaan,
+                            "jeda_bawah": bawaan * 0.7,
+                            "awal": [],                      # waktu awal request (60 dtk terakhir)
+                            "limit_t": 0.0,
                             "fase": 0,
                             "lancar": 0,
                             "next": 0.0,
@@ -2527,6 +2554,12 @@ class Kolam:
             raise RuntimeError("Belum ada API key. Isi lewat menu Pengaturan (5).")
         print(f"Siap: {len(SET['gemini_keys'])} key Gemini, {len(SET['groq_keys'])} key Groq, "
               f"{len(SET.get('penyedia_lain', []))} penyedia lain, {len(self.kombinasi)} kombinasi model.")
+        utama = next((pv for pv, d in urut if d), None)
+        if utama:
+            nama = {"gemini": "Gemini", "groq": "Groq"}.get(utama, utama)
+            print(f"AI utama: {nama} (penyedia lain hanya dipakai bila {nama} sedang penuh/habis).")
+        if SET["penyedia_utama"] == "gemini" and not gem and grq:
+            print("  [Info] Penyedia utama Gemini, tapi belum ada key Gemini: memakai Groq.")
 
     def _model_gemini(self, key):
         pilihan = list(SET["model_gemini"])
@@ -2570,42 +2603,74 @@ class Kolam:
                    and c["prov"] not in hindari]
             if not ada:
                 return None, None
+            par = max(1, int(SET.get("paralel_model", 2) or 1))
             siap = [
                 c for c in ada
-                if c["busy"] == 0 and self.cooldown.get(c["id"], 0) <= sekarang and c["next"] <= sekarang
+                if c["busy"] < par and self.cooldown.get(c["id"], 0) <= sekarang and c["next"] <= sekarang
             ]
             if siap:
-                # Kelompokkan prioritas teratas (mis. 4 peringkat model teratas) agar beban terbagi rata
+                # Penyedia utama dulu; di dalamnya beberapa model teratas bergiliran agar beban terbagi rata
                 min_prio = min(c["prio"] for c in siap)
                 kandidat = [c for c in siap if c["prio"] <= min_prio + 3]
-                c = min(kandidat, key=lambda x: (x["fase"], x["last_used"]))
-                c["busy"] = 1
+                c = min(kandidat, key=lambda x: (x["fase"], x["busy"], x["last_used"]))
+                c["busy"] += 1
                 c["last_used"] = sekarang
+                c["awal"] = [t for t in c["awal"] if t > sekarang - 60] + [sekarang]
                 jeda = c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)]
-                c["next"] = sekarang + jeda
+                c["next"] = max(c["next"], sekarang + jeda)
                 return c, None
-            tunggu = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] else 0)) for c in ada) - sekarang
+            tunggu = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+                         for c in ada) - sekarang
             return None, max(0.2, tunggu)
 
     def lepas(self, c):
         with _kunci:
-            c["busy"] = 0
+            c["busy"] = max(0, c["busy"] - 1)
 
     def sukses(self, c):
+        """Lancar: fase turun cepat; lama tanpa limit: jeda dasar ikut dipersingkat sedikit demi sedikit."""
         with _kunci:
             c["lim_n"] = 0
+            c["err_n"] = 0
             c["lancar"] += 1
-            if c["lancar"] >= 3 and c["fase"] > 0:      # 3x lancar berturut-turut: percepat lagi
+            sejak = time.time() - c["limit_t"]
+            if c["fase"] > 0 and (c["lancar"] >= 2 or sejak > 30):
                 c["fase"] -= 1
                 c["lancar"] = 0
+            elif c["fase"] == 0 and c["lancar"] >= 4 and sejak > 60 and c["jeda_dasar"] > c["jeda_bawah"]:
+                c["jeda_dasar"] = max(c["jeda_bawah"], c["jeda_dasar"] * 0.92)
+                c["lancar"] = 0
+                self.laju[f"{c['prov']}:{c['model']}"] = round(c["jeda_dasar"], 2)
+                self._simpan_laju()
 
     def kena_limit(self, c):
-        """Limit per menit: naikkan fase penambah jeda untuk kombinasi INI saja."""
+        """Limit per menit: naikkan fase untuk kombinasi INI saja, dan pelajari laju sebenarnya
+        dari jumlah request yang lolos dalam 60 detik terakhir (diingat untuk sesi berikutnya)."""
         with _kunci:
+            sekarang = time.time()
             c["lancar"] = 0
             c["lim_n"] = c.get("lim_n", 0) + 1
+            c["limit_t"] = sekarang
             c["fase"] = min(c["fase"] + 1, len(SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])) - 1)
+            lolos = len([t for t in c["awal"] if t > sekarang - 60]) - 1
+            target = 60.0 / lolos if lolos >= 2 else c["jeda_dasar"] * 1.25
+            c["jeda_dasar"] = min(60.0, max(c["jeda_dasar"] * 1.1, target))
+            self.laju[f"{c['prov']}:{c['model']}"] = round(c["jeda_dasar"], 2)
+            self._simpan_laju(paksa=True)
             return c["lim_n"]
+
+    def batas_header(self, c, h, token=None):
+        """Header batas dari server (Groq/OpenAI): tunggu SEBELUM kena 429, bukan sesudahnya."""
+        with _kunci:
+            if token:
+                c["tok"] = max(int(token), int(c.get("tok", 0) * 0.7))
+            sekarang = time.time()
+            sisa_tok, sisa_req = _angka_f(h.get("x-ratelimit-remaining-tokens")), _angka_f(h.get("x-ratelimit-remaining-requests"))
+            if sisa_tok is not None and c.get("tok") and sisa_tok < c["tok"] * 1.2:
+                c["next"] = max(c["next"], sekarang + min(60.0, _durasi(h.get("x-ratelimit-reset-tokens")) + 0.3))
+            if sisa_req is not None and sisa_req <= 0:
+                self.cooldown[c["id"]] = max(self.cooldown.get(c["id"], 0),
+                                             sekarang + max(5.0, _durasi(h.get("x-ratelimit-reset-requests"))))
 
     def dingin(self, c, detik):
         with _kunci:
@@ -2621,6 +2686,25 @@ class Kolam:
 
 
 KOLAM = None
+FILE_LAJU = os.path.join(KERJA, "laju_ai.json")
+BERHENTI = threading.Event()      # diset saat pengguna menekan Hentikan: semua pekerja AI berhenti menunggu
+
+
+def _angka_f(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _durasi(v):
+    """'1m2.5s' / '350ms' / '7.66s' / '2h3m' -> detik."""
+    if not v:
+        return 0.0
+    t = 0.0
+    for n, sat in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)?", str(v)):
+        t += float(n) * {"ms": 0.001, "h": 3600, "m": 60, "s": 1, "": 1}[sat]
+    return t
 
 
 class Jeda:
@@ -2808,6 +2892,11 @@ def _kirim_mentah(c, prompt, sistem, suhu, js=False):
                        headers={"Authorization": f"Bearer {c['key']}"}, timeout=120)
     except Exception as e:
         return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
+    if KOLAM is not None and "id" in c:
+        try:
+            KOLAM.batas_header(c, r.headers, ((r.json().get("usage") or {}).get("total_tokens") if r.status_code == 200 else None))
+        except ValueError:
+            pass
     if r.status_code != 200:
         return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
     pil = r.json().get("choices") or []
@@ -2844,7 +2933,7 @@ def _tes_palsu(prompt, sistem=None):
 
 
 def jumlah_pekerja():
-    """Pekerja paralel. 0 = otomatis: 2 per API key (min 2, maks 12). Kolam tetap menahan laju per key+model,
+    """Pekerja paralel. 0 = otomatis: 3 per API key (min 3, maks 16). Kolam tetap menahan laju per key+model,
     jadi pekerja tambahan hanya menunggu giliran, tidak membuat kena limit."""
     try:
         n = int(SET.get("pekerja", 0) or 0)
@@ -2854,12 +2943,13 @@ def jumlah_pekerja():
         return n
     if KOLAM is None or not KOLAM.kombinasi:
         return 3
-    return max(2, min(12, 2 * len({c["key"] for c in KOLAM.kombinasi})))
+    return max(3, min(16, 3 * len({c["key"] for c in KOLAM.kombinasi})))
 
 
 def siapkan_kolam():
     """Pastikan kolam key/model AI sudah dibangun (dipakai menu di luar 'Terjemahkan')."""
     global KOLAM
+    BERHENTI.clear()
     if KOLAM is None and not os.environ.get("PENERJEMAH_TES"):
         KOLAM = Kolam()
         KOLAM.bangun()
@@ -2875,7 +2965,10 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         return t, "TES", "OK"
     hindari = set(hindari or ())
     blok, percobaan, mulai_tunggu = False, 0, None
+    henti = BERHENTI
     while percobaan < 40:
+        if henti.is_set():
+            raise KeyboardInterrupt
         c, tunggu = KOLAM.pilih(hindari)
         if c is None and tunggu is None:
             return None, None, ("BLOK" if blok else "HABIS")
@@ -2883,7 +2976,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             mulai_tunggu = mulai_tunggu or time.time()
             if time.time() - mulai_tunggu > SET.get("maks_tunggu", 1200):
                 return None, None, ("BLOK" if blok else "HABIS")
-            time.sleep(min(tunggu, 3))
+            henti.wait(min(tunggu, 2))
             continue
         mulai_tunggu = None
         percobaan += 1
@@ -2910,7 +3003,8 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         if st == "KOSONG":
             KOLAM.dingin(c, 5)
         elif st.startswith("ERR:"):
-            KOLAM.dingin(c, 8)
+            c["err_n"] = c.get("err_n", 0) + 1
+            KOLAM.dingin(c, min(60, 5 * c["err_n"]))
         else:
             kode, isi = st[5:8], st[9:]
             low = isi.lower()
@@ -2925,12 +3019,13 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
                     w = tunggu_dari(low) or max(4.0, c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)])
                     if n >= 6:                          # limit berturut-turut: istirahatkan lebih lama
-                        w = max(w, 120)
+                        w = max(w, 90)
                     KOLAM.dingin(c, w)
                     if n in (1, 6):
                         UI.info(f"  [Limit/menit] {c['id']} istirahat ~{int(w)} dtk; pekerja memakai model lain.")
             elif kode in ("500", "502", "503", "504"):
-                KOLAM.dingin(c, 15)
+                c["err_n"] = c.get("err_n", 0) + 1
+                KOLAM.dingin(c, min(90, 8 * c["err_n"]))
             elif kode in ("401", "403") or "api key" in low or "api_key" in low or "leaked" in low:
                 UI.info(f"  [Key ditolak] {c['label']} ({kode}): {isi[:90]}")
                 KOLAM.matikan_key(c)
@@ -3087,7 +3182,7 @@ def deteksi_bahasa(entries):
 
 def buat_glosarium(pr, entries, bahasa):
     if os.path.exists(pr.file_glos):
-        return open(pr.file_glos, encoding="utf-8").read().strip()
+        return _baca(pr.file_glos, encoding="utf-8").strip()
     print("Membuat glosarium (sekali saja, boleh Anda edit setelahnya)...")
     sampel = []
     for i, e in enumerate(entries):
@@ -3257,6 +3352,7 @@ def _terjemah(pr, paksa, alasan, lama):
     if n_sebar or konflik_nilai:
         ringkas.append(f"{'Nilai menular':<14}: {n_sebar} baris di file lain ikut dinilai"
                        + (f" | {len(konflik_nilai)} kalimat nilainya bertentangan (lihat periksa.txt)" if konflik_nilai else ""))
+    BERHENTI.clear()
     if not os.environ.get("PENERJEMAH_TES"):
         KOLAM = Kolam()
         KOLAM.bangun()
@@ -3797,9 +3893,10 @@ def _terjemah(pr, paksa, alasan, lama):
                     prog.gambar()
         except KeyboardInterrupt:
             stat["henti"] = True
+            BERHENTI.set()                              # pekerja yang sedang menunggu AI ikut berhenti
             pool.shutdown(wait=False, cancel_futures=True)
         else:
-            pool.shutdown()
+            pool.shutdown(wait=not stat["habis"], cancel_futures=stat["habis"])
         prog.selesai()
         tot["ok"] += prog.st
         tot["miss"] += prog.terlewat
@@ -4064,7 +4161,7 @@ class _UnpickleRenpy(pickle.Unpickler):
 
 
 def rpyc_muat(path):
-    raw = open(path, "rb").read()
+    raw = _baca(path, "rb")
     if raw[:10] == b"RENPY RPC2":
         pos, slot_data = 10, {}
         while True:
@@ -4223,7 +4320,7 @@ def renpy_ekstrak(pr):
                 hasil = []
                 rpyc_kumpulkan(stmts, nama, hasil, set())
             else:
-                hasil = rpy_ekstrak_teks(open(path, encoding="utf-8-sig", errors="replace").read(), nama)
+                hasil = rpy_ekstrak_teks(_baca(path, encoding="utf-8-sig", errors="replace"), nama)
         except Exception as e:
             print(f"[SKIP] {rel}: {e.__class__.__name__}: {str(e)[:80]}")
             gagal += 1
@@ -4417,7 +4514,7 @@ def kiri_inject(pr, entries, lap):
         tulis_ks(tujuan, hasil, meta, nl)
         if baru:
             pr.catat_baru(tujuan)
-        ditulis[rel] = open(tujuan, "rb").read()
+        ditulis[rel] = _baca(tujuan, "rb")
     patch = os.path.join(pr.root, "patch.xp3")
     if ditulis and SET["buat_patch_xp3"]:
         if os.path.exists(patch) and os.path.abspath(patch) not in {os.path.abspath(p) for p in pr.daftar_dibuat()}:
@@ -7741,7 +7838,7 @@ def istilah_dari_db(pr, entries):
     f = file_istilah(pr)
     ada = set()
     if os.path.exists(f):
-        for b in open(f, encoding="utf-8").read().splitlines():
+        for b in _baca(f, encoding="utf-8").splitlines():
             if "=" in b and not b.lstrip().startswith("#"):
                 ada.add(b.split("=", 1)[0].strip())
     baru = [f"{o} = {next(iter(ts))}" for o, ts in pasang.items() if len(ts) == 1 and o not in ada]
@@ -8655,7 +8752,7 @@ def baca_ringkasan(pr):
     if not os.path.exists(f):
         return "", []
     cerita, tokoh, di_tokoh = [], [], False
-    for b in open(f, encoding="utf-8-sig").read().splitlines():
+    for b in _baca(f, encoding="utf-8-sig").splitlines():
         if re.match(r"^\s*TOKOH\s*:?\s*$", b, re.I):
             di_tokoh = True
             continue
@@ -8700,7 +8797,7 @@ _AWAL, _AKHIR = "# >>> otomatis dari analisis cerita (boleh diedit; baris di lua
 def tulis_istilah_tokoh(pr, tokoh):
     """Nama tokoh -> istilah wajib (terkunci). Menggantikan blok otomatis lama; istilah manual lain tidak disentuh."""
     f = file_istilah(pr)
-    teks = open(f, encoding="utf-8-sig").read() if os.path.exists(f) else ""
+    teks = _baca(f, encoding="utf-8-sig") if os.path.exists(f) else ""
     teks = re.sub(re.escape(_AWAL) + r".*?" + re.escape(_AKHIR) + r"\n?", "", teks, flags=re.S)
     manual = {b.split("=", 1)[0].strip() for b in teks.splitlines() if "=" in b and not b.lstrip().startswith("#")}
     baris = [f"{a} = {a if l == '=' else l}" for a, l, _ in tokoh if a not in manual and len(a) >= 2 and "\n" not in a]
@@ -8812,7 +8909,7 @@ def revisi_analisis(pr, entries, ids, bahasa):
     pilih = ids if len(ids) <= 40 else [ids[k * len(ids) // 40] for k in range(40)]
     contoh = "\n".join(f"{entries[i]['original'].replace(chr(10), ' ')[:90]} => {entries[i]['translation'].replace(chr(10), ' ')[:90]}"
                        for i in pilih if entries[i].get("translation"))
-    cur = open(file_ringkas(pr), encoding="utf-8-sig").read()
+    cur = _baca(file_ringkas(pr), encoding="utf-8-sig")
     prompt = ("Berikut analisis cerita/tokoh awal sebuah game, lalu cuplikan terjemahan yang sudah jadi (asli => terjemahan).\n"
               "Perbarui analisisnya: tambahkan tokoh bernama yang BARU muncul, koreksi gender / panggilan / gaya bicara bila cuplikan "
               "menunjukkan hal berbeda, dan perbarui CERITA/HUBUNGAN. Jangan hapus tokoh yang ada. "
@@ -8902,7 +8999,7 @@ def _cari_font_mv(pr, sistem):
     if not nama:
         css = ci(fonts, "gamefont.css")
         if css:
-            m = re.search(r"url\(\s*[\"']?([^\"')]+)", open(css, encoding="utf-8", errors="ignore").read())
+            m = re.search(r"url\(\s*[\"']?([^\"')]+)", _baca(css, encoding="utf-8", errors="ignore"))
             nama = m.group(1) if m else None
     if nama:
         f = ci(fonts, os.path.basename(nama))
@@ -8926,7 +9023,7 @@ def _skrip_rgss(pr):
     if not sc:
         return out
     import zlib
-    raw = open(sc, "rb").read()
+    raw = _baca(sc, "rb")
     teks = []
     for m in re.finditer(rb"\x78[\x01\x5e\x9c\xda]", raw):
         try:
@@ -8953,7 +9050,7 @@ def deteksi_kotak(pr):
             sj = ci(data, "System.json") if data else None
             if sj:
                 try:
-                    sistem = json.load(open(sj, encoding="utf-8-sig"))
+                    sistem = baca_json_berkas(sj, encoding="utf-8-sig")
                 except Exception:
                     sistem = {}
             adv = sistem.get("advanced") or {}
@@ -9348,7 +9445,7 @@ def rgss_tinjau_scripts(pr, maks=300):
         return out
     import zlib
     try:
-        raw = open(pr.cadangkan(sc), "rb").read()
+        raw = _baca(pr.cadangkan(sc), "rb")
     except Exception:
         return out
     idx = -1
@@ -9557,7 +9654,7 @@ def muat_teks(pr):
             if not f.endswith(".json") or rel in ("00_indeks.json", REL_TINJAU):
                 continue
             try:
-                teks = open(full, encoding="utf-8-sig").read()
+                teks = _baca(full, encoding="utf-8-sig")
                 es = _baca_bagian(full)
             except Exception as ex:
                 print(f"[Peringatan] {rel} tidak terbaca ({ex}); dilewati. Perbaiki atau hapus file itu.")
@@ -9671,7 +9768,7 @@ def _korpus_mv(pr):
                                            if ci(js, "plugins") and x.lower().endswith(".js")]:
             if f and os.path.isfile(f):
                 try:
-                    out.append((pr.rel(f), open(pr.cadangkan(f), encoding="utf-8", errors="ignore").read()))
+                    out.append((pr.rel(f), _baca(pr.cadangkan(f), encoding="utf-8", errors="ignore")))
                 except OSError:
                     pass
     data_dir = ci(root, "data")
@@ -10536,7 +10633,7 @@ def aksi_status(pr):
                 dst = os.path.join(pr.folder, rel)
                 if not os.path.exists(dst):
                     hilang += 1
-                elif os.path.getsize(src) == os.path.getsize(dst) and open(src, "rb").read() == open(dst, "rb").read():
+                elif os.path.getsize(src) == os.path.getsize(dst) and _baca(src, "rb") == _baca(dst, "rb"):
                     sama += 1
                 else:
                     beda += 1
@@ -10861,6 +10958,9 @@ def jalankan_semua(pr, tanya_kemas=True):
         return
     UI.tahap(2, n, "Terjemahkan")
     terjemah(pr)
+    if BERHENTI.is_set():                       # dihentikan pengguna: jangan lanjut Inject setengah jadi
+        print("\nDihentikan sebelum Inject. Progres terjemahan tersimpan; jalankan lagi untuk melanjutkan.")
+        return
     UI.tahap(3, n, "Inject")
     aksi_inject(pr)
     if apk:

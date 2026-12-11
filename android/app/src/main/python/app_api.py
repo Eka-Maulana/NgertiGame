@@ -15,7 +15,10 @@ import sys
 import threading
 import time
 import traceback
+import warnings
 import zipfile
+
+warnings.simplefilter("ignore", ResourceWarning)   # peringatan teknis Python, bukan untuk pengguna
 
 P = None                  # modul penerjemah (diimpor di siapkan)
 _ROOT = ""
@@ -81,11 +84,37 @@ def _pasang_tampilan():
 
     def kotak(judul, baris):
         print(f"\n■ {judul}")
-        for b in baris:
-            print(f"  {b}")
+        for b in baris:                   # rata kolom "Label      : isi" tak berguna di huruf proporsional
+            print("  " + re.sub(r"^(\S[^:]*?)\s+:\s*", r"\1: ", str(b).strip()))
 
     P.UI.menu = menu
     P.UI.kotak = kotak
+
+    # Bar progres: dikirim sebagai data (kartu progres di layar), tidak dicetak baris demi baris
+    def gambar(self, paksa=False):
+        e = self.eta()
+        K.progres = {"judul": self.judul, "persen": self.persen, "teks": self.st + self.terlewat, "total": self.tt,
+                     "batch": self.sb, "total_batch": self.tb, "lewat": self.terlewat,
+                     "waktu": int(time.time() - self.mulai_t), "sisa": int(e) if e is not None else None}
+
+    def selesai(self):
+        gambar(self)
+        print(f"{self.judul}: {self.persen}% ({self.st + self.terlewat}/{self.tt} teks)")
+        P.UI.bar = None
+        K.progres = None
+
+    P.Progres.gambar = gambar
+    P.Progres.selesai = selesai
+    info_asli = P.UI.info
+
+    def info(pesan):
+        m = re.search(r"\[Limit/menit\]\s*(\S+?):(\S+) istirahat ~(\d+)", str(pesan))
+        if m:                                   # tidak membanjiri layar: jadi status singkat di kartu progres
+            K.status = f"{m.group(2).split('/')[-1]} sedang dibatasi ~{m.group(3)} dtk, model lain dipakai"
+            return
+        info_asli(pesan)
+
+    P.UI.info = info
 
 
 # ---------------------------------------------------------------- pengaturan AI (layar sendiri di aplikasi)
@@ -106,8 +135,9 @@ def tambah_key(jenis, key):
         raise ValueError("Jenis tidak dikenal.")
     if len(key) < 20:
         raise ValueError("Itu bukan API key (terlalu pendek). Salin seluruh key dari situs penyedia lalu tempel.")
-    awal = {"gemini": "AIza", "groq": "gsk_"}[jenis]
-    peringatan = "" if key.startswith(awal) else f"Catatan: key {jenis} biasanya diawali '{awal}'. Pastikan tidak tertukar."
+    awal = {"gemini": ("AIza", "AQ."), "groq": ("gsk_",)}[jenis]      # Gemini: AQ. = format baru AI Studio (2026)
+    peringatan = "" if key.startswith(awal) else (f"Catatan: key {jenis} biasanya diawali {' atau '.join(awal)}. "
+                                                   "Pastikan tidak tertukar.")
     daftar = P.SET.setdefault(_JENIS_KEY[jenis], [])
     if key in daftar:
         raise ValueError("Key ini sudah tersimpan.")
@@ -398,7 +428,7 @@ def _cari_gambar_sampul(pr):
 def _buka_gambar(path, pr):
     from PIL import Image
     low = path.lower()
-    data = open(path, "rb").read()
+    data = P._baca(path, "rb")
     if low.endswith((".rpgmvp", ".png_")):
         kunci = P._kunci_mv(pr)
         if not kunci:
@@ -555,6 +585,8 @@ class _Kerja:
         self.batal = False
         self.no_tanya = 0
         self.menu = None               # menu terakhir yang belum diikuti teks lain
+        self.progres = None            # kartu progres (terjemahan dll.)
+        self.status = ""
 
 
 K = _Kerja()
@@ -610,6 +642,8 @@ def _jalankan(fn, *args):
     builtins.input = _input
     try:
         K.hasil = fn(*args)
+        if K.batal:
+            K.galat = "dibatalkan"
     except KeyboardInterrupt:
         K.galat = "dibatalkan"
         print("\n(dibatalkan)")
@@ -656,8 +690,10 @@ def mulai(jenis, arg=None):
         raise RuntimeError("Masih ada proses yang berjalan.")
     with K.kunci:
         K.keluaran, K.tanya, K.jawaban, K.hasil, K.galat, K.batal = [], None, None, None, None, False
-        K.menu = None
+        K.menu, K.progres, K.status = None, None, ""
         K.selesai = False
+    P.BERHENTI = threading.Event()       # baru tiap proses: sisa pekerja proses lama tidak ikut terhenti/terlepas
+    P.KOLAM = None                       # key / penyedia utama yang baru diubah langsung terpakai
     K.thread = threading.Thread(target=_jalankan, args=(_tugas, jenis, arg), daemon=True, name="kerja")
     K.thread.start()
     return True
@@ -667,7 +703,8 @@ def ambil():
     with K.kunci:
         teks = "".join(K.keluaran)
         K.keluaran = []
-        return {"teks": teks, "tanya": K.tanya, "selesai": K.selesai, "hasil": K.hasil if K.selesai else None,
+        return {"teks": teks, "tanya": K.tanya, "selesai": K.selesai, "progres": K.progres, "status": K.status,
+                "hasil": K.hasil if K.selesai else None,
                 "galat": K.galat if K.selesai else None}
 
 
@@ -682,6 +719,7 @@ def batal():
     if K.selesai or not K.thread:
         return False
     K.batal = True
+    P.BERHENTI.set()                     # pekerja AI yang sedang menunggu giliran langsung berhenti
     tid = K.thread.ident
     if tid:
         ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid), ctypes.py_object(KeyboardInterrupt))

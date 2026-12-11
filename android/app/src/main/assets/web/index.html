@@ -115,8 +115,16 @@ nav#nav button.on .bg{background:var(--ac2)}
 .hasil:first-child{border-top:0}
 .hasil .t{flex:1;min-width:150px;font-size:14px;overflow-wrap:anywhere}
 /* proses */
-#konsol{font:13px/1.4 ui-monospace,"Roboto Mono","DejaVu Sans Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#070c22;color:#d6e0ff;border:1px solid var(--ln);border-radius:var(--rad);padding:12px;min-height:55vh;margin:0 0 12px}
-#konsol .kj{display:block;color:#8fc0ff;font-weight:700;margin-top:6px}
+#konsol{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--pn);color:var(--tx);border:1px solid var(--ln);border-radius:var(--rad);padding:12px 14px;min-height:40vh;margin:0 0 12px}
+#konsol .kj{display:block;color:var(--ac);font-weight:700;font-size:15px;margin-top:8px}
+#konsol .tg{color:var(--mut);font-size:12.5px}
+#konsol .er{color:var(--wr);font-weight:600}
+#pBawah{flex-wrap:wrap}#pKartu{display:none;flex:1 1 100%;margin:0 0 8px;padding:12px 14px}
+#pKartu .atas{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#pKartu .besar{font-size:28px;font-weight:800;color:var(--ac);line-height:1}
+#pKartu .pb{height:10px;border-radius:5px;margin:10px 0 8px}
+#pKartu .pb i{transition:width .4s}
+#pStatus{display:none;margin-top:8px;font-size:13px;color:var(--am);background:var(--am2);border-radius:10px;padding:6px 10px}
 #ukurW{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden}
 #ukur{position:absolute;visibility:hidden;font:13px/1.4 ui-monospace,"Roboto Mono","DejaVu Sans Mono",monospace;white-space:pre}
 .bawah{position:fixed;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--ln);display:flex;gap:8px;z-index:10}
@@ -227,7 +235,7 @@ nav#nav button.on .bg{background:var(--ac2)}
     <div class="kartu">
       <b>Google Gemini</b> <span class="chip">disarankan</span>
       <div id="dafGemini"></div>
-      <div class="field"><input id="inGemini" type="password" placeholder="Tempel key Gemini (AIza…)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanGemini">Simpan</button></div>
+      <div class="field"><input id="inGemini" type="password" placeholder="Tempel key Gemini (AQ.… / AIza…)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanGemini">Simpan</button></div>
       <button class="btn lebar" id="ambilGemini">Dapatkan key Gemini gratis ↗</button>
     </div>
     <div class="kartu">
@@ -269,8 +277,17 @@ nav#nav button.on .bg{background:var(--ac2)}
 <!-- ============ PROSES ============ -->
 <section class="layar" id="sProses">
   <header><div class="jdl"><h1 id="pJudul">Sedang bekerja…</h1><div class="sub" id="pSub">Biarkan aplikasi tetap terbuka.</div></div></header>
-  <div class="isi"><div id="konsol"></div></div>
-  <div class="bawah">
+  <div class="isi">
+    <div id="konsol"></div>
+  </div>
+  <div class="bawah" id="pBawah">
+    <div class="kartu" id="pKartu">
+      <div class="atas"><b id="pkJudul"></b><span class="besar" id="pkPersen">0%</span></div>
+      <div class="pb"><i id="pkBar" style="width:0"></i></div>
+      <div class="mut kecil" id="pkAngka"></div>
+      <div class="mut kecil" id="pkWaktu"></div>
+      <div id="pStatus"></div>
+    </div>
     <button class="btn bahaya" id="pBatal">■ Hentikan</button>
     <button class="btn p" id="pJawab" style="display:none">Jawab pertanyaan</button>
     <button class="btn p" id="pSelesai" style="display:none">✓ Selesai</button>
@@ -720,7 +737,22 @@ function pakaiFolder(p){
 }
 
 // ---------------- PROSES (konsol + pertanyaan) ----------------
-let garis=[""],jalan=false,tanyaNow=null,tanyaId=0,timer=null;
+let garis=[""],jalan=false,tanyaNow=null,tanyaId=0,timer=null,statusLama="",statusT=0;
+const SEMBUNYI=/ResourceWarning|tracemalloc|Ctrl\+C untuk berhenti|^\s*warnings\.warn|^\/data\/.*\.py:\d+: \w*Warning/;
+function mmss(d){if(d==null) return "--:--";d=Math.max(0,Math.round(d));const j=Math.floor(d/3600),m=Math.floor(d%3600/60),s=d%60;return (j?j+":"+String(m).padStart(2,"0"):m)+":"+String(s).padStart(2,"0")}
+function kartuProgres(r){
+  const p=r.progres,kt=$("pKartu");
+  if(!p){if(kt.style.display!=="none"){kt.style.display="none";ruangBawah()}return}
+  kt.style.display="block";
+  $("pkJudul").textContent=p.judul;$("pkPersen").textContent=p.persen+"%";$("pkBar").style.width=p.persen+"%";
+  $("pkAngka").textContent=p.teks+" / "+p.total+" teks · bagian "+p.batch+" / "+p.total_batch+(p.lewat?" · "+p.lewat+" dilewati":"");
+  $("pkWaktu").textContent="Berjalan "+mmss(p.waktu)+(p.persen<100?" · perkiraan sisa "+mmss(p.sisa):"");
+  if(r.status&&r.status!==statusLama){statusLama=r.status;statusT=Date.now()}
+  const st=$("pStatus"),baru=statusLama&&Date.now()-statusT<45000&&p.persen<100;
+  st.style.display=baru?"block":"none";if(baru) st.textContent="⏳ "+statusLama;
+  ruangBawah();
+}
+function ruangBawah(){document.querySelector("#sProses .isi").style.paddingBottom=($("pBawah").offsetHeight+16)+"px"}
 function bersih(t){return t.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,"")}
 function tambahTeks(t){
   t=bersih(t);
@@ -732,14 +764,18 @@ function tambahTeks(t){
   }
   if(garis.length>4000) garis=garis.slice(-3000);
   const k=$("konsol"),bawah=window.innerHeight+window.scrollY>=document.body.scrollHeight-80;
-  k.innerHTML=garis.map(x=>{x=x==="\u0000"?"":x;return /^■ /.test(x)?'<span class="kj">'+esc(x.slice(2))+'</span>':esc(x)}).join("\n");
+  k.innerHTML=garis.filter(x=>!SEMBUNYI.test(x)).map(x=>{x=x==="\u0000"?"":x;
+    if(/^■ /.test(x)) return '<span class="kj">'+esc(x.slice(2))+'</span>';
+    if(/^\s*\[(Batch gagal|ERROR|galat|Key ditolak|Kuota habis)/i.test(x)) return '<span class="er">'+esc(x.trim())+'</span>';
+    if(/^\s*(\[|rincian:)/.test(x)) return '<span class="tg">'+esc(x.trim())+'</span>';
+    return esc(x)}).join("\n").replace(/\n{3,}/g,"\n\n");
   if(bawah) window.scrollTo(0,document.body.scrollHeight);
 }
 function jalankan(jenis,arg,judul){
   try{oct("mulai",[jenis,arg])}catch(e){pesan(e.message);return}
-  garis=[""];$("konsol").textContent="";jalan=true;tanyaNow=null;tanyaId=0;
+  garis=[""];$("konsol").textContent="";jalan=true;statusLama="";$("pKartu").style.display="none";tanyaNow=null;tanyaId=0;
   $("pJudul").textContent=judul||"Sedang bekerja…";$("pSub").textContent="Biarkan aplikasi tetap terbuka.";
-  $("pBatal").style.display="";$("pSelesai").style.display="none";$("pJawab").style.display="none";
+  $("pBatal").style.display="";$("pBatal").disabled=false;$("pSelesai").style.display="none";$("pJawab").style.display="none";
   tutupLembar();tutupFolder();
   if(OCT.layarNyala) OCT.layarNyala(true);
   dorong("sProses");
@@ -749,6 +785,7 @@ function tarik(){
   let r;
   try{r=oct("ambil")}catch(e){tambahTeks("\n[galat] "+e.message+"\n");r={selesai:true,teks:""}}
   if(r.teks) tambahTeks(r.teks);
+  kartuProgres(r);
   if(r.tanya&&r.tanya.id!==tanyaId){tanyaId=r.tanya.id;tanyaNow=r.tanya;bukaTanya(r.tanya)}
   if(!r.tanya&&tanyaNow){tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
   if(r.selesai){selesai(r);return}
@@ -772,7 +809,8 @@ $("pSelesai").onclick=()=>{
   if(h&&h.folder&&layarAktif()!=="sGame"&&layarAktif()!=="sRuang"){S.tab="tGame";S.tumpuk=[];bukaGame(h.folder);return}
   const id=layarAktif();tampil(id);render(id);
 };
-$("pBatal").onclick=()=>{if(!confirm("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan.")) return;try{oct("batal")}catch(e){}};
+$("pBatal").onclick=()=>{if(!confirm("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan.")) return;try{oct("batal")}catch(e){}
+  $("pJudul").textContent="Menghentikan…";$("pSub").textContent="Menyimpan hasil dengan aman, tunggu sebentar.";$("pBatal").disabled=true};
 $("pJawab").onclick=()=>{if(tanyaNow) bukaTanya(tanyaNow)};
 
 function pilihanInline(prompt){
