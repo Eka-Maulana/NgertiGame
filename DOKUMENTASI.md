@@ -1,0 +1,514 @@
+# Penerjemah Game Terpadu — Dokumentasi
+
+Versi program: **2026.12.11-f**
+Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**.
+Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
+Penyedia AI: Gemini, Groq, dan penyedia lain yang kompatibel dengan OpenAI (OpenRouter, dan sejenisnya).
+
+---
+
+## 1. Pemasangan (Termux / Linux / Windows)
+
+```bash
+pkg install python ruby      # ruby hanya perlu untuk RPG Maker XP/VX/VX Ace
+pip install requests
+pip install UnityPy          # hanya untuk game Unity
+pkg install apksigner openjdk-17    # hanya untuk membuat APK hasil (menu K)
+pkg install ffmpeg pngquant optipng # hanya untuk Kompres untuk Android (menu 15)
+mkdir ~/penerjemah && cd ~/penerjemah
+# taruh penerjemah.py dan editor.html di sini, lalu salin FOLDER GAME ke folder yang sama
+python penerjemah.py
+```
+
+Susunan folder:
+
+```
+penerjemah/
+├── penerjemah.py
+├── editor.html
+├── NamaGame/              ← folder game (boleh lebih dari satu)
+├── game.apk               ← berkas APK/APKS/XAPK (dicek dulu saat dipilih)
+├── game_apk/              ← hasil bongkar APK (dibuat otomatis, berisi apk_info.json)
+├── _apk_hasil/            ← APK hasil terjemahan (+ folder OBB bila ada)
+├── _kunci/                ← kunci tanda tangan APK (satu untuk semua game, JANGAN dihapus)
+├── _android/NamaGame/     ← salinan game yang medianya sudah dikompres
+├── _asli/NamaGame/        ← salinan file asli (dibuat otomatis sebelum file diubah)
+├── _kerja/kamus_global.json ← kamus antar game (diisi saat Inject, lihat bagian 7)
+└── _kerja/NamaGame/       ← semua hasil kerja untuk game itu
+    ├── teks/              ← HASIL EKSTRAK per bagian (lihat bagian 3)
+    ├── teks.bak/          ← cadangan teks/ sebelum Ekstrak ulang
+    ├── riwayat/           ← titik pulih setiap Inject (lihat bagian 5)
+    ├── status_inject.json ← bagian mana yang sedang aktif di game
+    ├── istilah.txt        ← istilah wajib (asli = terjemahan)
+    └── gambar/            ← gambar pengganti (opsional)
+```
+
+Pemakaian lewat baris perintah (tanpa menu):
+
+```bash
+python penerjemah.py --game NamaGame --aksi ekstrak|terjemah|inject|semua|pulihkan|status|kemas
+python penerjemah.py --game game.apk --aksi cek_apk    # halaman cek APK saja
+python penerjemah.py --game game.apk --aksi semua      # cek → bongkar → ekstrak → terjemah → inject → kemas
+python penerjemah.py --tes ...   # mode uji tanpa internet (terjemahan palsu "(TL) ...")
+```
+
+---
+
+## 2. Menu utama
+
+| Menu | Fungsi |
+|---|---|
+| **1** Ekstrak | Mengambil kalimat dari game ke `_kerja/NamaGame/teks/`. Terjemahan lama selalu **dipertahankan**. |
+| **2** Terjemahkan | Mengirim kalimat yang belum diterjemahkan ke AI. Bisa dihentikan kapan saja; progres tersimpan. |
+| **3** Inject | Memasukkan terjemahan ke game: **semua bagian** atau **hanya bagian yang dipilih** (lihat bagian 5). |
+| **A** | Jalankan 1 → 2 → 3 sekaligus (game dari APK: ditambah Kemas APK). |
+| **4** Pulihkan | Batalkan inject terakhir, kembali ke titik riwayat, lepas satu bagian, pulihkan satu file, atau kembalikan semua ke asli. |
+| 5 | Pengaturan (API key, mode database, format balasan AI, dan lainnya). |
+| 6 | Status dan cek hasil. |
+| 7 | Kosongkan terjemahan (mulai ulang). |
+| 9 | Kamus: kirim hasil game ini ke kamus global, hapus kontribusi game ini, impor kamus TL_text.py. |
+| 10 | Istilah wajib dan periksa mutu. |
+| 11 | Cek AI: key, model, sisa kuota. |
+| 12 | Tinjau teks berisiko (komentar, script, plugin). |
+| 13 | Gambar pengganti. |
+| 14 | Cek cakupan ekstraksi (RPG Maker XP/VX/VX Ace): kalimat yang belum terambil. |
+| **K** | Kemas APK (hanya game dari APK): bangun APK baru + tanda tangan. Lihat bagian 13. |
+| **E** | Cara memperbaiki terjemahan dengan editor.html (langkah demi langkah). |
+| **?** | Panduan singkat untuk pemula (3 langkah dan arti istilah). |
+| **15** | Kompres untuk Android: kecilkan gambar/audio/video tanpa menghapus file. Lihat bagian 14. |
+
+Daftar **Pilih game** menampilkan folder game dan berkas APK yang belum dibongkar. Memilih APK membuka **halaman cek** dulu (bagian 13).
+
+---
+
+## 3. Hasil ekstrak: folder `teks/` (dipecah per bagian)
+
+Mulai versi ini, hasil ekstrak **tidak lagi** berupa satu `translate.json` besar. Hasilnya dipecah menjadi file-file kecil bernama bahasa Indonesia, sehingga jelas isi dan kegunaan setiap file.
+
+### RPG Maker MV / MZ / XP / VX / VX Ace
+
+```
+teks/
+├── 00_indeks.json                 ← daftar semua bagian + jumlah selesai (jangan diedit)
+├── dialog/
+│   ├── Map001_Desa_Awal.json      ← dialog per peta (nama peta ikut ditulis)
+│   ├── Map002_Hutan.json
+│   ├── Event_Umum.json            ← Common Events
+│   └── Battle_Troops.json         ← dialog saat battle
+├── pilihan.json                   ← pilihan jawaban (Ya/Tidak, dan seterusnya)
+├── nama_tokoh.json                ← nama pembicara, Ubah Nama/Julukan/Profil
+├── menu_sistem.json               ← istilah menu, perintah, parameter, pesan battle, judul game
+├── database/
+│   ├── aktor.json  kelas.json  skill.json  item.json
+│   ├── senjata.json  armor.json  musuh.json  status.json
+├── data_tambahan.json             ← file data custom (Quests.rvdata2, dan sejenisnya)
+├── plugin_js.json                 ← teks plugin .js yang aman (MV/MZ)
+├── bahasa_lain.json               ← baris yang BUKAN bahasa sumber (dibiarkan apa adanya)
+├── dilewati.json                  ← hanya kode, angka, atau simbol ("---", "1F", data biner)
+└── perlu_tinjau/
+    ├── database_dirujuk.json      ← nama/istilah yang DIPAKAI script/plugin (ditahan)
+    └── skrip_dan_komentar.json    ← komentar, script, plugin command (dulu tinjau.json)
+```
+
+### Tyrano / KiriKiri / Ren'Py
+
+```
+teks/
+├── dialog/<nama_file_skenario>.json
+├── nama_tokoh.json
+├── tombol_dan_teks_layar.json     ← glink / ptext / mtext / dialog (Tyrano)
+├── pilihan.json                   ← menu pilihan (Ren'Py)
+├── bahasa_lain.json  dilewati.json  lainnya.json
+```
+
+### Godot / Unity
+
+```
+teks/
+├── tabel_terjemahan/<nama>.json   ← tabel terjemahan bawaan game (Godot .translation, Unity CSV/I2/StringTable)
+├── tampilan_ui.json               ← teks tombol/label di scene (Godot) atau komponen teks (Unity TMP)
+├── dialog/<file>.json             ← file dialog JSON/CSV/teks, I2, Unity Localization
+├── pilihan.json  nama_tokoh.json
+```
+
+### Isi satu file bagian
+
+Di dalam setiap file, kalimat dikelompokkan lagi per **grup**: per event dan halaman (RPG Maker), per label `*nama` (Tyrano/KiriKiri), atau per kategori (Elemen, Tipe senjata, Perintah menu, dan seterusnya).
+
+```json
+{
+ "bagian": "Dialog - Map001 Desa Awal",
+ "jenis": "dialog",
+ "fitur": ["grup", "pembicara", "bungkus", "wajah"],
+ "keterangan": "Percakapan. Kolom 'pembicara' boleh dikoreksi ...",
+ "lokasi": "_kerja/NamaGame/teks/dialog/Map001_Desa_Awal.json",
+ "jumlah": 13, "selesai": 13,
+ "grup": [
+  {"judul": "Event 1 'Kepala Desa' • halaman 1",
+   "entries": [
+    {"original": "こんにちは", "translation": "Halo", "pembicara": "アリス", ...}
+   ]}
+ ]
+}
+```
+
+- `fitur` menentukan menu apa yang muncul di editor.
+- Program membaca **semua** file di `teks/`. Bila satu kalimat ada di dua file (misalnya file lama belum dihapus), yang dipakai adalah file yang **paling baru diubah**.
+- Bila sebuah tanda berubah (misalnya kamu menyetujui nama yang dirujuk, atau menandai "bukan bahasa lain"), kalimat itu **pindah otomatis** ke bagian yang benar saat program menyimpan berikutnya.
+
+### Migrasi dari versi lama
+
+Game yang sudah diekstrak atau diterjemahkan dengan versi lama **tidak mulai dari nol**:
+
+1. Saat dibuka, `translate.json` lama otomatis diubah ke folder `teks/`. Semua terjemahan, tanda bahasa lain, dan pembicara tetap ada. File lama diganti namanya menjadi `translate.json.lama`.
+2. `tinjau.json` lama otomatis dipindah ke `teks/perlu_tinjau/skrip_dan_komentar.json`.
+3. **Disarankan menjalankan Ekstrak (menu 1) sekali lagi.** Tujuannya agar fitur baru aktif: nama peta, grup per event, pembicara, pemindaian rujukan database, dan penanda "dilewati". Terjemahan lama tetap dipertahankan (dicocokkan per file + lokasi + teks asli).
+4. Pengaturan lama `db_mode: lewati/nama` otomatis menjadi `aman`.
+
+---
+
+## 4. Keamanan database RPG Maker (`db_mode`)
+
+Masalah lama: menerjemahkan nama armor, elemen, tipe equip, atau istilah sistem bisa membuat **tombol menu hilang, item tidak bisa dipakai**, dan sejenisnya. Penyebabnya, script atau plugin mencari data **lewat namanya** (misalnya `<Equip Slot: 盾>` atau `$dataItems.find(i => i.name === '鍵')`).
+
+Pengaturan 17 menyediakan tiga mode:
+
+| Mode | Perilaku |
+|---|---|
+| **aman** (bawaan, disarankan) | Dialog, deskripsi, dan pesan diterjemahkan. **Nama dan istilah** dicari dulu di `plugins.js`, `js/plugins/*.js`, `Scripts.rvdata2`, semua notetag (`note`), komentar event, dan script event. Yang ditemukan **ditahan** di `perlu_tinjau/database_dirujuk.json`. |
+| dialog | Hanya teks event. Database dan System tidak disentuh sama sekali. |
+| semua | Semua nama ikut diterjemahkan (cara lama, berisiko). |
+
+Pengaman tambahan yang selalu aktif:
+
+- **Nama 1 huruf** (炎, 剣, G) selalu ditahan, karena terlalu mudah cocok di mana saja.
+- **Nama kembar**: bila dua nama asli yang berbeda dalam satu kategori diterjemahkan sama (misalnya ポーション dan エーテル keduanya menjadi "Ramuan"), keduanya **tidak disuntik**. Penyebabnya, script bisa salah mengambil data.
+- Nama dan istilah dijaga tetap **satu baris**; spasi di tepi dipertahankan; terjemahan kosong ditolak.
+- **Verifikasi setelah Inject**: setiap file data yang berubah dibaca ulang. Bila strukturnya (selain teks) berbeda dari asli atau file tidak bisa dibaca, file itu **dikembalikan ke asli secara otomatis**, dan program menampilkan `[VERIFIKASI GAGAL]`. Untuk RGSS (.rvdata2/.rvdata/.rxdata), pemeriksaan ini memakai Ruby.
+
+Cara menyetujui nama yang ditahan: buka `perlu_tinjau/database_dirujuk.json` di editor. Lihat **"Ditemukan di"**, lalu centang **Setujui** hanya bila kamu yakin nama itu tidak dipakai sebagai pengenal. Simpan, lalu jalankan menu 2 dan menu 3.
+
+---
+
+## 5. Inject per bagian dan riwayat pemulihan
+
+### Menu 3: Inject
+
+```
+1. Inject SEMUA bagian
+2. Pilih bagian yang di-inject (bagian lain kembali ke asli) — untuk mencoba dulu
+3. Tambah bagian ke yang aktif
+4. Lepas bagian dari yang aktif
+5. Inject ulang dengan pilihan sekarang (mis. setelah mengedit terjemahan)
+```
+
+Cara memilih bagian:
+
+- nomor: `1,3,5-7`
+- awal nama file: `dialog` (semua dialog), `database/item`, `menu`
+- `semua`
+
+Contoh alur aman:
+
+1. Pilih `dialog`, Inject, lalu mainkan game sebentar.
+2. Bila aman, **Tambah** `database/item`, lalu coba pakai item di game.
+3. Tambah `menu_sistem`, lalu cek apakah semua tombol menu masih ada.
+4. Bila ada yang rusak, gunakan menu 4 → **Lepas bagian** atau **Batalkan inject terakhir**.
+
+Setiap Inject selalu **dibangun ulang dari file asli + bagian aktif**, jadi hasilnya bersih: bagian yang dilepas benar-benar kembali seperti asli. Bagian `perlu_tinjau/skrip_dan_komentar.json` (hanya baris yang disetujui) dan `gambar` juga bisa dipilih atau dilepas.
+
+### Menu 4: Pulihkan
+
+```
+1. Batalkan inject terakhir (kembali ke titik sebelumnya)
+2. Pilih titik pulih dari riwayat
+3. Lepas bagian tertentu (inject ulang tanpa bagian itu)
+4. Kembalikan file game tertentu ke asli
+5. Kembalikan SEMUA ke asli
+```
+
+- Setiap Inject membuat **titik pulih** di `_kerja/NamaGame/riwayat/<tanggal-jam>/`. Isinya hanya file yang berubah, plus `manifest.json` (waktu, bagian aktif, daftar file).
+- Jumlah titik yang disimpan diatur di Pengaturan 27 (bawaan 5). Bila hasil inject lebih dari 100 MB (misalnya `app.asar` atau `package.nw`), hanya 2 titik terakhir yang disimpan, agar memori HP tidak habis.
+- Hasil terjemahan (`teks/`) **tidak pernah terhapus** oleh menu Pulihkan.
+
+Ini berlaku untuk **semua engine**: RPG Maker, Tyrano (termasuk app.asar/package.nw yang dibungkus ulang), Ren'Py (file `tl_indonesia*.rpy/json`), dan KiriKiri (patch.xp3).
+
+---
+
+## 6. Editor (`editor.html`)
+
+Buka `editor.html` di browser HP atau PC. Editor ini tidak perlu internet.
+
+1. **Buka** salah satu file di `_kerja/NamaGame/teks/`. Membuka `00_indeks.json` menampilkan daftar semua bagian beserta progresnya. `translate.json` lama juga masih bisa dibuka.
+2. Di bawah judul tertera nama bagian, keterangan, dan **lokasi simpan**.
+3. Edit terjemahan, lalu tekan **Simpan**. File dengan nama yang sama akan terunduh; salin menimpa file lama di lokasi yang tertera.
+
+### Menu yang menyesuaikan jenis file
+
+| File | Fitur tambahan |
+|---|---|
+| `dialog/*` | Pilihan **grup** (per event/halaman), chip **🗣 pembicara** (ketuk untuk mengoreksi; bisa sekaligus untuk semua baris di grup itu), chip **berfoto wajah**, info panjang baris, filter **Tanpa pembicara**. |
+| `database/*`, `menu_sistem.json`, `nama_tokoh.json` | **Cek panjang** (peringatan bila nama jauh lebih panjang dari asli) dan **cek kembar** (nama berbeda diterjemahkan sama, sehingga tidak akan disuntik). |
+| `bahasa_lain.json` | Tombol **Bukan bahasa lain: terjemahkan**. Baris itu kembali ke bagian asalnya dan diterjemahkan di menu 2. Tanda ini dipertahankan saat Ekstrak ulang. |
+| `perlu_tinjau/*` | Centang **Setujui**, keterangan jenis/saran, daftar **Ditemukan di** (lokasi rujukan), filter Belum/Sudah disetujui. |
+
+Fitur yang ada di semua file:
+
+- penanda **Aman** atau **Akan dilewati**, beserta kode game yang hilang atau berlebih;
+- **Lihat perubahan**;
+- **Ringkasan** (Berubah / Bermasalah / Perhatian / Istilah);
+- draf otomatis di browser.
+
+Perbaikan pemeriksaan:
+
+- `<br>` sisa AI kini terdeteksi **huruf besar maupun kecil** (`<br>`, `<BR>`, `<br/>`).
+- Istilah dicocokkan **per kata utuh** (istilah "Ken" tidak lagi cocok dengan kata "Kenji"). Istilah Jepang 1 huruf dilewati karena muncul di mana-mana.
+
+Koreksi **pembicara** dari editor (`pembicara_manual`) selalu menang atas tebakan program, juga setelah Ekstrak ulang.
+
+### Penilaian kamus dan kalimat kembar (semua file)
+
+- **Chip sumber** di setiap baris: 🤖 AI / 📘 kamus / 🌐 kamus global / ⧉ kembar / ✎ manual. Ditambah tanda **"tanda baca disesuaikan"** dan **"AI memilih arti A"** / **"AI menerjemahkan baru"** bila berlaku.
+- **Empat tombol nilai** di bawah terjemahan. Ketuk tombol yang sama sekali lagi untuk kembali ke "belum dinilai".
+
+  | Tombol | Arti |
+  |---|---|
+  | ✓ **Benar** | terjemahan sudah benar |
+  | ✎ **Netral** | sedikit kurang benar, jadi kamu sunting |
+  | ◆ **Khusus** | hanya cocok untuk game/konteks ini |
+  | = **Setara** | sama dengan teks asli (terjemahan otomatis diisi teks asli) |
+
+- Baris yang sudah dinilai **tidak pernah diubah otomatis** oleh program.
+- Menyunting baris yang berasal dari kamus, kembar, atau pilihan arti **otomatis memilih Netral**. Bisa kamu ganti ke Khusus. Menyunting hasil AI biasa membuat sumbernya menjadi **manual**.
+- **Arti tersimpan**: bila AI memilih dari beberapa arti, semua pilihan ditampilkan bersama konteksnya. Tombol **Pakai ini** mengganti terjemahan dengan arti itu dan menilainya **Benar**. Arti pilihan AI sebelumnya dicatat sebagai "tidak cocok di konteks ini".
+- **Daftar kalimat kembar** (di file yang sama, kalimat asli setara: beda kapital/spasi/titik-titik/tanda baca akhir saja):
+  - Muncul otomatis setelah kamu menekan **Benar / Netral / Khusus / Setara**, dan lewat tombol **Terapkan ke N kalimat kembar…** setelah menyunting.
+  - Terjemahan sama → hanya nilainya yang disalin (ditulis "nilai saja").
+  - Terjemahan beda → terjemahan (tanda baca akhir disesuaikan) **dan** nilainya disalin.
+  - **Setara** → terjemahan kembaran diisi teks aslinya sendiri.
+  - Pembicara berbeda atau baris yang nilainya sudah lain tetap ditampilkan, tapi **tidak dicentang**.
+  - Menghapus nilai (ketuk tombol yang sama) tidak disebar. Tombol **Lewati** menutup daftar.
+- **Kembaran di file lain** diurus program pada menu 2: suntingan menyebar ke baris yang masih berasal dari kamus/kembar, dan nilai menyebar ke baris berterjemahan sama (bagian 12).
+- **Filter**: Dari kamus/kembar (belum dinilai), AI memilih arti tersimpan, Tanda baca disesuaikan, Belum dinilai, Dinilai: Khusus, Dinilai: Setara, **UI kepanjangan**, **UI dikembalikan ke asli**.
+- **Teks menu/nama (RPG Maker)**: indikator **Lebar x/y** (merah bila lewat batas) dan label **Dikembalikan ke asli** berisi terjemahan AI. Lihat bagian 12.
+- **Aturan kode** otomatis mengikuti engine file bagian (termasuk Godot dan Unity); bisa dipilih manual di daftar *Aturan kode*.
+- **✓ Semua tampil: Benar**: menilai sekaligus semua baris yang tampil dan belum dinilai, dengan konfirmasi dulu. Contoh pemakaian: filter "Dari kamus/kembar", periksa sekilas, lalu tandai semua.
+
+---
+
+## 7. Kamus lokal dan global
+
+### Alur
+
+| | Kamus **lokal** (game ini) | Kamus **global** (`_kerja/kamus_global.json`) |
+|---|---|---|
+| Diisi kapan | Dibangun otomatis dari folder `teks/` game itu, sehingga selalu mengikuti suntingan dan penilaianmu | **Saat Inject**, hanya dari baris yang benar-benar tersuntik aman (bagian aktif, lolos cek kode, file lolos verifikasi; bukan bahasa lain, baris dilewati, nama ditahan, atau nama kembar) |
+| Dipakai langsung tanpa AI | Ya, bila kalimatnya **setara** dan hanya punya **1 arti** | Hanya **kata sangat pendek** (≤ 4 huruf Jepang atau 1 kata Latin, mis. はい / いいえ / Yes), dengan syarat sudah dikonfirmasi/disunting atau muncul sama di **≥ 2 game** |
+| Selain itu | Jadi pilihan untuk AI | Jadi pilihan/referensi untuk AI, yang memilih sesuai konteks |
+
+- **Batalkan inject / lepas bagian / pulihkan** (menu 4): kontribusi game itu di kamus global **ikut ditarik**, sehingga isi global selalu sama dengan yang sedang tersuntik.
+- Menu 9 berisi **Kirim hasil game ini ke kamus global sekarang** (tanpa inject) dan **Hapus kontribusi game ini**.
+- Kamus global **versi lama** diubah otomatis. Isian manual tetap manual. Hasil AI lama diberi status **"lama"**: hanya jadi referensi sampai dikonfirmasi lewat inject. Cadangannya disimpan di `kamus_global.json.v1.bak`.
+
+### Pencocokan bertingkat
+
+**Tingkat 1 — Setara (boleh dipakai langsung).** Perbedaan berikut dianggap sama:
+- huruf besar/kecil;
+- huruf lebar penuh/setengah (`ＡＢＣ１` = `ABC1`);
+- spasi;
+- gaya titik-titik (`...` = `…` = `……` = `・・・`);
+- pengulangan `!!` / `?!`;
+- tanda kutip dan kurung (`「」` `『』` `""`);
+- tanda baca di **akhir** kalimat.
+
+Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ `200G`), dan kode game (`\C[2]` ≠ `\C[3]`). Saat dipakai, tanda baca akhir terjemahan **disesuaikan otomatis**. Contoh: kamus berisi `はい。 => Ya.`, maka `はい……` diterjemahkan menjadi `Ya...`.
+
+**Tingkat 2 — Mirip (hanya referensi untuk AI).** Kemiripan ≥ batas (Pengaturan 28, bawaan 85%), dihitung tanpa tanda baca. Contoh: `It's... Feel good.` dan `it feels good.` mirip 91%. Kalimat seperti ini dikirim ke AI di blok "KALIMAT MIRIP" (maks. 20 per batch). Tidak dipakai langsung, karena `It's good` dan `It's not good` juga mirip.
+
+### Satu kalimat, beberapa arti
+
+- Kalimat yang sama bisa menyimpan hingga **4 arti** (terjemahan berbeda), masing-masing dengan konteksnya: 1 kalimat sebelumnya, pembicara, jenis, dan asal game.
+- Bila ada **≥ 2 arti**, baris itu **selalu dikirim ke AI** beserta pilihannya (kata sangat pendek pun begitu). AI menjawab dengan huruf pilihan, atau `baru` bila tidak ada yang cocok. Jawaban `baru` menjadi arti baru.
+- Arti baru muncul dari:
+  - penilaian **Khusus**: disimpan di lokal saja;
+  - AI yang memberi terjemahan berbeda untuk kalimat yang sama;
+  - AI yang memilih `baru`.
+- **Netral** menggantikan versi yang kamu poles, bukan menambah arti baru. Di kamus global, penggantian ini tidak berlaku bila versi lama sudah dikonfirmasi di ≥ 2 game; suntinganmu disimpan sebagai arti tambahan.
+- Arti yang **2×** dinilai tidak cocok (Khusus, atau pilihannya diganti di editor) tidak dipakai langsung lagi, hanya ditawarkan sebagai pilihan.
+- **Kalimat kembar dalam satu game** (setara tingkat 1) diterjemahkan sekali saja, lalu tanda baca akhirnya disesuaikan per baris. Pengecualiannya kalimat yang punya beberapa arti: setiap baris dinilai AI dengan konteksnya sendiri.
+
+### Efek penilaian di editor
+
+| Nilai | Masuk kamus sebagai | Efek ke isi kamus sumbernya |
+|---|---|---|
+| (belum dinilai) | otomatis | – |
+| ✓ Benar | terkonfirmasi (setara manual) | +1 konfirmasi |
+| ✎ Netral | manual, **menggantikan** versi yang kamu poles | versi lama tidak ditawarkan lagi |
+| ◆ Khusus | arti baru berkonteks, **lokal saja** | +1 tidak cocok konteks |
+| = Setara | pasangan asli = asli (tidak diulang di menu 2, tanpa peringatan "sama") | – |
+
+---
+
+## 8. Peningkatan penerjemahan
+
+- **Format balasan JSON** (Pengaturan 26, bawaan `otomatis`). AI diminta membalas dalam bentuk JSON terstruktur. Gemini memakai skema `[{id, t}]`; penyedia kompatibel OpenAI memakai `json_object`. Hasilnya tidak ada lagi baris tanpa ID atau komentar AI yang ikut masuk. Balasan JSON yang terpotong tetap dipulihkan dari bagian yang sudah lengkap. Model yang menolak JSON (atau Gemma) otomatis kembali ke format `ID|teks`. Pilih `baris` untuk cara lama.
+- **Pembicara**: dikenali dari nama di dialog (MZ), `#nama` (Tyrano), `\N[n]`, `【】`, `Nama「`, `Nama:`. Pembicara dipakai AI untuk menjaga gaya bicara per tokoh.
+- **Konteks dua arah**: AI melihat beberapa kalimat sebelumnya beserta terjemahannya, dan 2 kalimat sesudahnya dari file yang sama.
+- **Kamus** bertingkat dan berkonteks (lihat bagian 7). Pembicara ikut diperhitungkan: kalimat yang sama dari tokoh berbeda tidak dipakai langsung, kecuali seruan pendek (≤ 6 huruf).
+- **Istilah wajib** dikirim hanya bila muncul di batch, dengan pencocokan per kata utuh.
+- **Baris "dilewati"** (hanya kode, angka, atau simbol) tidak dikirim ke AI.
+- **Teks bergulir (scroll text)** RPG Maker dibungkus ulang mengikuti lebar layar.
+- **Balasan terpotong** (batas token): baris terakhir yang setengah jadi dibuang lalu diulang, sehingga tidak masuk ke game.
+- **Pekerja otomatis**: 2 per API key (min 2, maks 12).
+- Model Gemini 3+ memakai `thinkingLevel` rendah; bila ditolak, pengaturannya dilonggarkan otomatis.
+
+---
+
+## 9. Pengaturan penting
+
+| No | Pengaturan | Bawaan | Keterangan |
+|---|---|---|---|
+| 4 | Pekerja paralel | 0 (otomatis) | Isi 1–2 bila sering terkena limit. |
+| 5 / 10 | Bahasa sumber / hanya bahasa sumber | otomatis / tidak | Bila "ya", bahasa lain dibiarkan dan masuk `bahasa_lain.json`. |
+| 17 | Database & System RPG Maker | aman | Lihat bagian 4. Jalankan Ekstrak ulang setelah mengubahnya. |
+| 25 | Ekstrak teks berisiko | ya | Komentar, script, dan plugin masuk `perlu_tinjau/skrip_dan_komentar.json`. |
+| 26 | Format balasan AI | otomatis | `otomatis` (JSON) / `baris`. |
+| 28 | Batas kalimat mirip | 85% | 70–98%. Makin tinggi, makin sedikit referensi "kalimat mirip" yang dikirim ke AI. |
+| 12 / 13 | Pakai kamus / kamus global | ya / ya | Kamus global diisi saat Inject. |
+| 27 | Jumlah titik pulih | 5 | 1–20. |
+| 7 / 8 | Bungkus baris / maks baris per kotak | otomatis / 4 | Khusus RPG Maker. |
+| 14 | File data yang dilewati | (kosong) | Boleh pola, misalnya `map*`. |
+| 29 | Batas lebar teks menu/nama | ya | RPG Maker. Terjemahan yang kepanjangan dikembalikan ke asli (bagian 12). |
+| 30 | Toleransi lebar UI | 130% | 100–250% dari lebar teks asli. |
+| 31 | Tingkat kompres bawaan | sedang | ringan / sedang (85%) / kuat (75%). |
+
+Pengaturan tersimpan di `_kerja/pengaturan.json`.
+
+---
+
+## 10. Mengatasi masalah
+
+| Gejala | Solusi |
+|---|---|
+| Setelah inject, tombol menu hilang atau item tidak bisa dipakai | Menu 4 → **Lepas bagian** `menu_sistem` atau `database/...`. Pastikan `db_mode` = `aman`, lalu Ekstrak ulang. Periksa `perlu_tinjau/database_dirujuk.json`. |
+| Ada `[VERIFIKASI GAGAL]` saat inject | File itu sudah dikembalikan ke asli secara otomatis, jadi game tetap aman. Biasanya penyebabnya file data custom; tambahkan ke Pengaturan 14 bila terus terjadi. |
+| Kalimat Inggris masuk "bahasa lain" | Buka `bahasa_lain.json` di editor, lalu tekan **Bukan bahasa lain**. |
+| `<br>` muncul di terjemahan | Otomatis dirapikan saat simpan dan inject; editor menandainya di **Perhatian**. |
+| Kalimat VX Ace tidak terekstrak semua | Menu 14 (cek cakupan) membuat `cakupan.txt` berisi teks yang belum terambil. Aktifkan Pengaturan 19 untuk Comment/Script. |
+| Pembicara salah | Koreksi di editor (chip 🗣). Koreksi ini dipertahankan saat Ekstrak ulang. |
+| Ingin membatalkan semua | Menu 4 → 5. Terjemahan di `teks/` tetap aman. |
+| `Verifikasi RGSS tidak berjalan` | Ruby bermasalah: cek `ruby -v`, pasang ulang dengan `pkg install ruby`. |
+| Model sering gagal format | Pengaturan 26 → `baris`, atau coba model lain (menu 11). |
+| Hasil kamus salah konteks | Di editor, nilai baris itu **Khusus** (lalu sunting), atau kosongkan dan nilai Khusus agar AI menerjemahkan ulang dengan konteks. |
+| Suntinganku belum menyebar ke baris lain | Di file yang sama: tombol **Terapkan ke kalimat kembar**. Di file lain: jalankan menu 2 (hanya baris yang berasal dari kamus/kembar yang diganti). |
+| Menu tampil teks Jepang lagi setelah menu 2 | Terjemahannya terlalu lebar untuk kotak menu, jadi dikembalikan ke asli. Filter **UI dikembalikan ke asli** di editor, isi versi pendek, atau naikkan Pengaturan 30. |
+| APK hasil tidak bisa dipasang | Pasang `apksigner openjdk-17`, lalu menu K lagi. Pemasangan pertama: uninstall game asli dulu (tanda tangan berbeda). `.apks` dipasang dengan SAI. |
+| Godot: teks belum berubah di game | Pilih bahasa yang diterjemahkan (pesan saat Ekstrak, biasanya English) di pengaturan game. Teks yang ditulis langsung di skrip `.gd` memang tidak ikut. |
+| Unity: "UnityPy belum terpasang" | `pip install UnityPy`. Game IL2CPP tetap bisa selama teksnya ada di aset (TextAsset/I2/Localization). |
+| Kamus global berisi hasil buruk dari satu game | Menu 9 → **Hapus kontribusi game ini**, perbaiki di editor, lalu Inject lagi. |
+
+---
+
+## 11. Godot
+
+- **Dikenali**: folder berisi `.pck` (atau `.exe`/biner dengan pck tertanam), atau folder proyek Godot yang belum dikemas. Godot 3 dan Godot 4 (format pck v1, v2, v3).
+- **Yang diterjemahkan**:
+  - Tabel terjemahan bawaan (`.translation`, termasuk versi teroptimasi). Program menimpa **satu bahasa yang sudah ada** (bawaan: English, atau sesuai Pengaturan 5). Di dalam game, pilih bahasa itu; isinya menjadi bahasa Indonesia.
+  - Teks di scene dan resource (`text`, `tooltip_text`, `placeholder_text`, `dialog_text`, `title`, dan sejenisnya), baik `.tscn/.tres` maupun `.scn/.res` biner.
+  - File dialog: JSON, CSV, `.dtl` (Dialogic), `.dialogue` (Dialogue Manager), dan file teks.
+  - Teks scene yang ternyata kunci tabel (mis. `MENU_START`) tidak diterjemahkan dua kali; isinya diterjemahkan lewat tabel.
+- **Tidak ikut**: teks yang ditulis langsung di skrip `.gd/.gdc`, dan pck terenkripsi atau resource terkompresi (RSCC).
+- **Inject**: pck dibangun ulang dari salinan asli di `_asli/`. Pulihkan (menu 4) mengembalikan pck asli.
+
+---
+
+## 12. Batas lebar teks menu dan penyebaran nilai
+
+### Batas lebar UI (RPG Maker)
+
+- Berlaku hanya untuk teks yang kotaknya sempit: istilah System (perintah, istilah dasar, parameter, tipe, elemen, mata uang) dan nama item/skill/senjata/armor/aktor. **Dialog dan deskripsi tidak dibatasi.**
+- Lebar dihitung per kolom: huruf Jepang/Cina/Korea = 2, huruf Latin = 1, kode kontrol = 0.
+- Batas = lebar asli × toleransi (Pengaturan 30, bawaan 130%), dengan batas minimum: perintah 8, nama aktor 10, nama item/skill 14.
+- Batasnya dikirim ke AI di prompt. Bila hasilnya tetap lebih lebar, baris itu **dikembalikan ke teks asli**; terjemahan AI disimpan (`tl_ai`) dan baris ditandai `ui_kembali`.
+- Baris yang kamu sunting sendiri atau sudah dinilai **tidak pernah dikembalikan**; hanya diberi peringatan di `periksa.txt`.
+- Baris yang dikembalikan tidak masuk kamus dan tidak diterjemahkan ulang otomatis. Semua dicatat di `periksa.txt`.
+
+### Nilai menular ke file lain (menu 2)
+
+- Saat menu 2 dijalankan, baris di **file lain** yang kalimat aslinya setara **dan** terjemahannya persis sama ikut mendapat nilai dari baris yang sudah kamu nilai, selama baris itu belum dinilai.
+- Bila sumbernya bernilai berbeda-beda (mis. Benar di satu file, Netral di file lain), nilai **tidak disebar** dan dicatat di `periksa.txt`.
+- Jumlahnya tampil di ringkasan menu 2 (*Nilai menular*).
+
+---
+
+## 13. Unity dan APK
+
+### Unity
+
+- **Butuh**: `pip install UnityPy`.
+- **Dikenali**: folder `<Nama>_Data` (PC) atau `assets/bin/Data` (Android). Mono dan IL2CPP.
+- **Yang diterjemahkan**:
+  - TextAsset berisi JSON, CSV (kolom bahasa sumber), atau teks/skrip dialog.
+  - I2 Localization (kolom bahasa sumber ditimpa).
+  - Unity Localization (StringTable bahasa sumber).
+  - Komponen bertypetree seperti TextMeshPro (`m_text`) dan field teks lain.
+- Aset `.split0/.split1/...` digabung lalu dipecah lagi dengan ukuran yang sama. Bundle (`.bundle`, Addressables) diproses; pemeriksaan CRC di catalog dimatikan otomatis bila bundle berubah.
+- **Tidak ikut**: teks di dalam kode (DLL/IL2CPP).
+
+### APK (semua engine yang didukung)
+
+1. **Halaman cek** (saat APK dipilih): engine, status **BISA / KEMUNGKINAN BISA / TIDAK BISA**, dan alasannya. APK yang tidak bisa tidak diproses.
+2. **Bongkar**: isi `assets/` (dan OBB) ke folder `<nama>_apk/`. Awalan `x-` Ren'Py Android dilepas otomatis.
+3. Ekstrak → Terjemahkan → Inject seperti biasa. Setelah bongkar, program menawarkan **Jalankan semua**; di tahap akhir ada pertanyaan *Cek hasil di editor dulu sebelum dikemas?*.
+4. **Kemas APK (menu K)**: APK asli disalin, hanya file yang berubah diganti, lalu dirapikan (zipalign) dan ditandatangani.
+   - Hasil: `_apk_hasil/<nama>_id.apk`. APK pecahan (`.apks`/`.xapk`) menjadi `<nama>_id.apks` (pasang dengan **SAI**). OBB masuk folder `_apk_hasil/<nama>_obb/Android/obb/...`.
+   - Satu kunci tanda tangan untuk semua game (`_kunci/`). Pemasangan pertama: **uninstall game asli dulu**; update terjemahan berikutnya bisa dipasang di atasnya.
+   - Tanpa `apksigner`, APK tetap dibuat tetapi belum bisa dipasang.
+
+---
+
+## 14. Kompres untuk Android (menu 15)
+
+- **Tidak ada file yang dihapus.** Hanya gambar PNG, audio (ogg/m4a/mp3/opus), dan video (webm/mp4/ogv) yang dikecilkan.
+- Kualitas turun paling banyak 25%. Bila hasilnya tidak lebih kecil, file asli dipakai.
+
+  | Tingkat | Isi |
+  |---|---|
+  | ringan | PNG saja, tanpa mengubah tampilan (lossless) |
+  | sedang | PNG kualitas ≥85, audio/video bitrate 85% (bawaan) |
+  | kuat | PNG kualitas ≥75, audio/video bitrate 75% |
+
+- Aset terenkripsi RPG Maker MV/MZ dibuka lalu dikunci lagi dengan kunci yang sama.
+- **Game biasa**: hasil ke `_android/<game>/` (asli aman, bisa sekalian `.zip`), atau timpa di folder game setelah konfirmasi.
+- **Game dari APK**: hasil dipakai setiap Kemas APK. Untuk kembali ke media asli: menu 15 → 0.
+- Hasil kompres disimpan di cache, jadi menjalankan ulang hanya memproses file yang berubah.
+- Godot/Unity: hanya media lepas; isi `.pck` atau aset Unity tidak dikompres.
+
+---
+
+## 15. Riwayat versi
+
+- **2026.12.11-f**
+  - Engine baru: **Godot** (3 dan 4) dan **Unity** (lewat UnityPy).
+  - Terjemahan langsung dari **APK/APKS/XAPK** dengan halaman cek, bongkar, dan Kemas APK (zipalign + tanda tangan, OBB, APK pecahan).
+  - **Kompres untuk Android** tanpa menghapus file.
+  - **Batas lebar teks menu/nama** RPG Maker: kepanjangan = kembali ke asli.
+  - **Nilai menular**: di editor lewat daftar kalimat kembar saat menilai; di file lain lewat menu 2.
+  - Editor: indikator lebar UI, filter UI, aturan kode Godot/Unity.
+  - Tampilan ramah pemula: editor dengan layar sambutan, tombol berlabel, bilah kemajuan, filter berkelompok, dan tombol **❓ Bantuan** (arti warna dan istilah). Menu terminal memakai bahasa sehari-hari dengan keterangan singkat, plus menu **E** dan **?**.
+- **2026.12.11-e**
+  - Kamus global diisi saat Inject (bukan saat menerjemahkan), mencatat kontribusi per game, dan ditarik kembali saat dibatalkan.
+  - Pencocokan bertingkat (setara/mirip) dengan penyesuaian tanda baca akhir.
+  - Beberapa arti per kalimat, dipilih AI sesuai konteks.
+  - Penilaian Benar/Netral/Khusus/Setara.
+  - Editor: chip sumber, panel arti tersimpan, terapkan ke kalimat kembar, filter baru, dan "Semua tampil: Benar".
+- **2026.12.11-d**
+  - Hasil ekstrak dipecah per bagian (`teks/`) dan diberi grup per event/label.
+  - Inject per bagian, riwayat titik pulih, dan verifikasi setelah inject.
+  - Mode database `aman` dengan pemindaian rujukan script/plugin/notetag, cek nama kembar, dan aturan nama satu baris.
+  - Penanda "dilewati" dan pembungkusan teks bergulir.
+  - Balasan AI berformat JSON.
+  - Pencocokan istilah per kata utuh (istilah Jepang 1 huruf dilewati); kamus pembicara dengan cadangan untuk seruan pendek.
+  - Editor baru yang menyesuaikan jenis file.
+- **2026.12.11-c**: balasan terpotong, pekerja otomatis, `thinkingLevel`, pengenalan pembicara, konteks dua arah, kamus per pembicara.
+- **2026.12.11-b**: perbaikan `<br>`, perbaikan deteksi "bahasa lain" (kalimat Inggris berawalan kode), ekstraksi VX Ace lebih lengkap (profil 325, file data custom), dan menu 14 cek cakupan.

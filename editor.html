@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Editor Terjemahan</title>
+<style>
+:root{--bg:#f6f5f1;--pn:#fff;--tx:#1d1d1b;--mut:#6b6a63;--ln:#dcdad2;--ac:#1f6f5c;--ac2:#e8f2ee;--wr:#b3361f;--wr2:#fbeae6;--ok:#2d7a3e}
+@media (prefers-color-scheme:dark){:root{--bg:#121413;--pn:#1c1f1d;--tx:#ecebe6;--mut:#9a998f;--ln:#2e322f;--ac:#5cc4a6;--ac2:#1d2f29;--wr:#ff8f78;--wr2:#3a1f1a;--ok:#7bd48b}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;height:100dvh}
+header{display:flex;gap:8px;align-items:center;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));border-bottom:1px solid var(--ln);background:var(--pn)}
+header h1{font-size:15px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button,select,input,textarea{font:inherit;color:inherit}
+.btn{border:1px solid var(--ln);background:var(--pn);border-radius:10px;padding:8px 12px;min-height:40px;cursor:pointer}
+.btn.p{background:var(--ac);border-color:var(--ac);color:#fff}
+@media (prefers-color-scheme:dark){.btn.p{color:#07201a}}
+.btn:disabled{opacity:.4}
+.bar{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--ln);background:var(--pn);flex-wrap:wrap;align-items:center}
+.bar input[type=search]{flex:1;min-width:120px;border:1px solid var(--ln);border-radius:10px;padding:8px 10px;background:var(--bg)}
+.bar select{border:1px solid var(--ln);border-radius:10px;padding:8px;background:var(--bg)}
+main{flex:1;display:none;flex-direction:column;min-height:0}
+main.on{display:flex}
+.pane{flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 12px}
+.pane+.pane{border-top:2px solid var(--ac)}
+.lbl{font-size:12px;color:var(--mut);display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.chip{background:var(--ac2);color:var(--ac);border-radius:999px;padding:1px 9px;font-size:12px}
+.chip.w{background:var(--wr2);color:var(--wr)}
+#ori{flex:1;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:10px;font-size:17px;user-select:text}
+#tl{color:var(--tx);caret-color:var(--ac);flex:1;resize:none;width:100%;background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:10px;font-size:17px;line-height:1.5}
+#tl:focus{outline:2px solid var(--ac);border-color:transparent}
+.cod{color:var(--ac);font-weight:600}
+nav{display:flex;gap:8px;padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--ln);background:var(--pn);align-items:center}
+nav .pos{flex:1;text-align:center;font-size:14px}
+nav .pos input{width:70px;text-align:center;border:1px solid var(--ln);border-radius:8px;padding:4px;background:var(--bg)}
+#hint{padding:28px 18px;color:var(--mut)}
+#hint b{color:var(--tx)}
+.warn{font-size:13px;color:var(--wr);margin-top:6px}
+.sv{font-size:12px;color:var(--mut)}
+
+.ban{display:flex;gap:8px;align-items:flex-start;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:14px;line-height:1.4}
+.ban b{display:block}
+.ban.ok{background:var(--ac2);color:var(--ac)}
+.ban.er{background:var(--wr2);color:var(--wr)}
+.ban.nt{background:var(--bg);color:var(--mut);border:1px solid var(--ln)}
+.ban .ic{font-size:18px;line-height:1.2}
+.cod.ok{color:var(--ok)}
+.cod.mis{color:var(--wr);background:var(--wr2);border-radius:4px;padding:0 3px;text-decoration:underline wavy}
+.det{font-size:13px;margin-top:4px}
+.det code{background:var(--wr2);color:var(--wr);border-radius:4px;padding:0 4px;font-size:13px}
+.det code.l{background:var(--ac2);color:var(--ac)}
+#dif{display:none;margin-top:8px;border:1px solid var(--ln);border-radius:10px;padding:8px 10px;background:var(--pn);max-height:28vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:15px}
+#dif.on{display:block}
+#dif .h{font-size:12px;color:var(--mut);margin:6px 0 2px}
+ins{background:#cdeed9;color:#0d4a22;text-decoration:none;border-radius:3px}
+del{background:#f8d3cb;color:#7a1d0e;border-radius:3px}
+@media (prefers-color-scheme:dark){ins{background:#1d4a30;color:#b5f0c8}del{background:#5a251b;color:#ffc9bd}}
+.cnt{font-size:12px;color:var(--mut);white-space:nowrap}
+.cnt b.e{color:var(--wr)}
+#ov{display:none;position:fixed;inset:0;background:var(--bg);z-index:9;flex-direction:column}
+#ov.on{display:flex}
+#ov .tabs{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--ln);background:var(--pn);align-items:center}
+#ov .tabs .btn.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+#lst{flex:1;overflow:auto;padding:8px 12px}
+.it{border:1px solid var(--ln);background:var(--pn);border-radius:10px;padding:8px 10px;margin-bottom:8px;cursor:pointer}
+.it .n{font-size:12px;color:var(--mut)}
+.it .o{font-size:14px;white-space:pre-wrap;word-break:break-word;margin:2px 0;max-height:4.5em;overflow:hidden}
+.it .t{font-size:14px;white-space:pre-wrap;word-break:break-word;max-height:4.5em;overflow:hidden}
+.it .m{font-size:12px;color:var(--wr);margin-top:3px}
+select#eng{border:1px solid var(--ln);border-radius:10px;padding:6px;background:var(--bg);max-width:100%}
+
+header{flex-wrap:wrap}
+header h1{flex:1 1 100%;font-size:14px}
+header .btn{flex:1;padding:6px 8px;min-height:38px}
+.strip{display:flex;justify-content:space-between;padding:4px 12px;font-size:12px;color:var(--mut);background:var(--pn);border-bottom:1px solid var(--ln)}
+.bar{gap:6px;padding:6px 12px}
+.bar input[type=search]{flex:1 1 100%}
+.bar select,select#eng{flex:1;min-width:0;font-size:14px;padding:6px}
+.pane{overflow:auto}
+.pane:first-child{flex:.75}
+.pane+.pane{flex:1.25}
+#tl{flex:1 0 96px;min-height:96px}
+#ori{flex:1 0 60px}
+#dif{max-height:22vh}
+.det{overflow-wrap:anywhere}
+
+:root{--am:#8a5a00;--am2:#fff1cf}
+@media (prefers-color-scheme:dark){:root{--am:#ffcf70;--am2:#3b2f12}}
+.pe{background:var(--am2);color:var(--am);border-radius:8px;padding:5px 8px;margin-top:6px;font-size:13px;line-height:1.4}
+.pe b{display:block;margin-bottom:1px}
+.tc{display:inline-block;border:1px solid var(--ln);border-radius:999px;padding:3px 10px;margin:3px 5px 0 0;font-size:13px;cursor:pointer;background:var(--pn)}
+.tc.y{border-color:var(--ok);color:var(--ok)}
+.tc.n{border-color:var(--am);color:var(--am);background:var(--am2)}
+#ov .tabs{flex-wrap:wrap}
+#ov .tabs .btn{padding:6px 10px;min-height:36px;font-size:14px}
+#istBox{display:none;flex:1;flex-direction:column;padding:10px 12px;gap:8px;min-height:0}
+#istBox.on{display:flex}
+#istTxt{flex:1;min-height:120px;resize:none;width:100%;background:var(--pn);color:var(--tx);border:1px solid var(--ln);border-radius:10px;padding:10px;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace}
+#istBox .r{display:flex;gap:8px}
+#istBox .r .btn{flex:1}
+#inf{display:none;padding:6px 12px;font-size:12px;color:var(--mut);background:var(--pn);border-bottom:1px solid var(--ln);line-height:1.45}
+#inf b{color:var(--tx)}
+#inf code{font-size:11px;background:var(--bg);border:1px solid var(--ln);border-radius:5px;padding:0 4px;word-break:break-all}
+.chip.btnc{cursor:pointer;border:1px dashed var(--ac)}
+.chip.am{background:var(--am2);color:var(--am)}
+.ext{margin-top:8px;border:1px solid var(--ln);border-radius:10px;padding:8px 10px;background:var(--pn);font-size:14px;line-height:1.45}
+.ext .r{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.ext .sv{display:block}
+.ext ul{margin:4px 0 0 18px;padding:0}
+.sw{display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:600}
+.sw input{width:20px;height:20px;accent-color:var(--ac)}
+.nilai{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.nilai .btn{min-height:34px;padding:3px 10px;font-size:14px}
+.nilai .btn.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.nilai .btn.on.k{background:var(--am);border-color:var(--am)}
+.ops{border:1px solid var(--ln);border-radius:8px;padding:6px 8px;margin-top:6px}
+.ops .o1{display:flex;gap:8px;align-items:flex-start;margin-top:4px}
+.ops .o1 .btn{min-height:30px;padding:2px 8px;font-size:13px;flex:none}
+.kb label{display:flex;gap:6px;align-items:flex-start;font-size:13px;margin-top:3px}
+#idx{padding:10px 12px}
+#idx table{border-collapse:collapse;width:100%;font-size:14px}
+#idx td{border-bottom:1px solid var(--ln);padding:5px 4px;vertical-align:top}
+#idx td.n{text-align:right;white-space:nowrap;color:var(--mut)}
+
+/* ===== tampilan ramah (v-g) ===== */
+:root{--rad:14px;--bay:0 1px 2px rgba(0,0,0,.06),0 2px 8px rgba(0,0,0,.05)}
+body{font-size:16px}
+header{position:sticky;top:0;z-index:5;gap:10px;padding:10px 14px;box-shadow:var(--bay)}
+header .jdl{flex:1 1 220px;min-width:0}
+header h1{font-size:16px;font-weight:700;flex:none}
+header .sub{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .tb{display:flex;gap:6px;flex:1 1 300px}
+header .tb .btn{flex:1;white-space:nowrap}
+.btn{border-radius:12px;transition:transform .05s,background .15s}
+.btn:active{transform:scale(.97)}
+.btn:hover:not(:disabled){border-color:var(--ac)}
+.btn.kecil{min-height:34px;padding:4px 10px;font-size:14px}
+.btn.besar{font-size:18px;padding:14px 22px;min-height:54px;border-radius:16px;margin-top:6px}
+.strip{flex-direction:column;gap:4px;padding:8px 14px}
+.strip .prog{width:100%}
+.strip .pt{display:flex;justify-content:space-between;font-size:13px;color:var(--tx);margin-bottom:3px}
+.strip .pb{height:8px;border-radius:99px;background:var(--ln);overflow:hidden}
+.strip .pb i{display:block;height:100%;width:0;background:var(--ok);border-radius:99px;transition:width .3s}
+.strip .cr{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cnt b{font-weight:700}
+#inf{font-size:13px;padding:8px 14px}
+.bar{padding:8px 14px}
+.bar .lanjut{display:none;flex:1 1 100%;gap:6px;flex-wrap:wrap}
+.bar .lanjut.on{display:flex}
+.bar .lanjut .btn,.bar .lanjut select{flex:1 1 200px}
+.pane{padding:12px 14px}
+.pane+.pane{border-top:none}
+main.on{gap:0}
+.lbl{font-size:13px;margin-bottom:8px}
+.lbl .judul{font-size:14px;color:var(--tx)}
+#ori,#tl{border-radius:var(--rad);box-shadow:var(--bay);font-size:18px;line-height:1.6;padding:12px 14px}
+#tl{border:2px solid var(--ln)}
+#tl:focus{outline:none;border-color:var(--ac)}
+.leg{font-size:12px;color:var(--mut);margin-top:6px}
+.ban{border-radius:12px;padding:10px 12px;font-size:15px}
+.ext{border-radius:var(--rad);box-shadow:var(--bay)}
+.nilai .btn{min-height:40px;padding:4px 12px;font-size:15px}
+.nhelp{font-size:12px;color:var(--mut);margin-top:4px}
+nav{gap:8px;padding:10px 14px;box-shadow:0 -2px 8px rgba(0,0,0,.05)}
+nav .btn{min-height:46px;padding:6px 14px}
+nav .pos{font-size:14px;color:var(--mut)}
+@media (max-width:520px){
+ header .tb .btn,nav .btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:18px;line-height:1.1;padding:4px 6px}
+ header .tb .btn span,nav .btn span{display:block;font-size:11px;font-weight:600}
+ header .jdl{flex-basis:100%}
+ nav .pos{font-size:13px;white-space:nowrap}
+ nav .pos .bk{display:none}
+ nav .pos input{width:56px}
+ .lbl .judul{flex-basis:100%}
+}
+#hint{flex:1;overflow:auto;padding:18px 14px 30px;color:var(--tx);max-width:760px;margin:0 auto;width:100%}
+#hint .hero{text-align:center;background:var(--pn);border:1px solid var(--ln);border-radius:20px;padding:24px 18px;box-shadow:var(--bay)}
+#hint .hero .ikon{font-size:44px;line-height:1}
+#hint .hero h2{margin:8px 0 4px;font-size:22px}
+#hint .hero p{color:var(--mut);margin:0 0 10px}
+#hint .langkah{display:grid;gap:10px;margin-top:14px}
+#hint .kartu{display:flex;gap:12px;background:var(--pn);border:1px solid var(--ln);border-radius:var(--rad);padding:12px 14px;box-shadow:var(--bay)}
+#hint .kartu .no{flex:none;width:32px;height:32px;border-radius:50%;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+#hint .kartu p{margin:2px 0 0;color:var(--mut);font-size:14px}
+#hint .aman{font-size:14px;color:var(--mut);background:var(--ac2);border-radius:12px;padding:10px 12px;margin-top:14px}
+#hint code,.mbody code{font-size:13px;background:var(--bg);border:1px solid var(--ln);border-radius:5px;padding:0 4px;word-break:break-all}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;align-items:center;justify-content:center;padding:12px}
+.modal.on{display:flex}
+.mbox{background:var(--pn);border-radius:18px;max-width:680px;width:100%;max-height:92dvh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.mhead{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--ln)}
+.mbody{overflow:auto;padding:6px 16px 16px;font-size:15px;line-height:1.55}
+.mbody h3{font-size:15px;margin:14px 0 4px}
+.mbody dl{margin:0}.mbody dt{font-weight:700;margin-top:8px}.mbody dd{margin:2px 0 0 0;color:var(--mut)}
+.mbody .wr{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin-right:4px}
+#idx{max-width:760px;margin:0 auto;width:100%}
+#idx table{background:var(--pn);border-radius:var(--rad);overflow:hidden}
+.it{border-radius:12px;box-shadow:var(--bay)}
+</style>
+</head>
+<body>
+<header>
+  <div class="jdl"><h1 id="jud">Editor Terjemahan Game</h1><div class="sub" id="sub">Periksa &amp; perbaiki hasil terjemahan dengan nyaman</div></div>
+  <div class="tb">
+    <button class="btn" id="bBuka" title="Buka file hasil ekstrak (.json)">📂<span> Buka file</span></button>
+    <button class="btn" id="bRing" style="display:none" title="Daftar yang berubah, bermasalah, dan istilah">📋<span> Ringkasan</span></button>
+    <button class="btn" id="bBantu" title="Panduan &amp; arti istilah">❓<span> Bantuan</span></button>
+    <button class="btn p" id="bSimpan" disabled title="Unduh file yang sudah diperbaiki">💾<span> Simpan</span></button>
+  </div>
+  <input type="file" id="f" accept=".json,application/json" hidden>
+</header>
+<div id="inf"></div>
+<div class="strip" id="strip" style="display:none">
+  <div class="prog"><div class="pt"><span id="pTeks">Terjemahan selesai</span><span id="pPer"></span></div><div class="pb"><i id="pIsi"></i></div></div>
+  <div class="cr"><span class="cnt" id="cnt"></span><span class="sv" id="sv"></span></div>
+</div>
+<div id="ov">
+  <div class="tabs"><button class="btn on" id="tabB">✎ Berubah</button><button class="btn" id="tabM">✗ Harus diperbaiki</button><button class="btn" id="tabP">👀 Perlu dicek</button><button class="btn" id="tabI">📖 Istilah</button><span style="flex:1"></span><button class="btn" id="ovTutup">✕ Tutup</button></div>
+  <div id="lst"></div>
+  <div id="istBox">
+    <div class="sv">Tulis satu istilah per baris: <b>asli = terjemahan</b> (baris berawalan # diabaikan). Editor akan menandai baris yang memuat istilah itu. Agar ikut dipakai AI, simpan sebagai <b>istilah.txt</b> lalu taruh di folder <code>_kerja/NamaGame/</code>.</div>
+    <textarea id="istTxt" spellcheck="false" placeholder="勇者 = Pahlawan&#10;アリス = Alice"></textarea>
+    <div class="r"><button class="btn" id="istBuka">📂 Buka istilah.txt</button><button class="btn p" id="istSimpan">💾 Simpan istilah.txt</button></div>
+    <input type="file" id="fi" accept=".txt,text/plain" hidden>
+  </div>
+</div>
+<div id="bantu" class="modal"><div class="mbox">
+  <div class="mhead"><b>❓ Bantuan</b><button class="btn" id="bantuTutup">✕ Tutup</button></div>
+  <div class="mbody" id="bantuIsi"></div>
+</div></div>
+<div id="hint">
+  <div class="hero">
+    <div class="ikon">🌐</div>
+    <h2>Selamat datang!</h2>
+    <p>Di sini kamu bisa membaca hasil terjemahan game, memperbaiki kalimat yang kurang pas, lalu menyimpannya. Tidak perlu paham kode.</p>
+    <button class="btn p besar" id="bBuka2">📂 Pilih file untuk dibuka</button>
+  </div>
+  <div class="langkah">
+    <div class="kartu"><span class="no">1</span><div><b>Buka file</b><p>Pilih file dari folder <code>_kerja/NamaGame/teks/</code>. Contoh: <code>dialog/Map001_Desa.json</code> (percakapan) atau <code>database/item.json</code> (nama barang). Buka <code>00_indeks.json</code> untuk melihat daftar semua file.</p></div></div>
+    <div class="kartu"><span class="no">2</span><div><b>Baca &amp; perbaiki</b><p>Atas: <b>teks asli</b> dari game. Bawah: <b>terjemahan</b>, ketik langsung untuk memperbaiki. Pindah baris dengan tombol <b>Berikutnya ▶</b>. Kotak hijau ✓ berarti aman.</p></div></div>
+    <div class="kartu"><span class="no">3</span><div><b>Simpan</b><p>Tekan <b>💾 Simpan</b>. File terunduh dengan nama yang sama; pindahkan menimpa file lama (lokasinya ditulis di bawah judul). Lalu di program penerjemah pilih <b>menu 3 (Inject)</b>.</p></div></div>
+  </div>
+  <p class="aman">💡 Perubahanmu disimpan otomatis sebagai draf di peramban ini, jadi tidak hilang walau halaman tertutup. Butuh penjelasan? Tekan <b>❓ Bantuan</b>.</p>
+</div>
+<div id="idx" style="display:none"></div>
+<div class="bar" id="bar" style="display:none">
+  <input type="search" id="q" placeholder="🔍 Cari kata di teks asli, terjemahan, atau nama tokoh">
+  <select id="grp" style="display:none" title="Tampilkan per adegan / kategori"></select>
+  <select id="flt" title="Pilih baris mana yang ditampilkan">
+    <option value="all">Tampilkan: semua baris</option>
+    <optgroup label="Kemajuan">
+      <option value="kosong">Belum diterjemahkan</option>
+      <option value="isi">Sudah diterjemahkan</option>
+      <option value="sama">Masih sama dengan asli</option>
+      <option value="edit">Yang sudah kuubah</option>
+    </optgroup>
+    <optgroup label="Perlu perhatian">
+      <option value="kode">✗ Harus diperbaiki (kode game beda)</option>
+      <option value="mutu">👀 Perlu dicek (mungkin kurang pas)</option>
+      <option value="ui_panjang">Teks menu kepanjangan</option>
+      <option value="ui_kembali">Teks menu dikembalikan ke asli</option>
+      <option value="tanpa_pembicara" data-f="pembicara">Tanpa nama pembicara</option>
+    </optgroup>
+    <optgroup label="Persetujuan">
+      <option value="belum_setuju" data-f="setujui">Belum disetujui</option>
+      <option value="setuju" data-f="setujui">Sudah disetujui</option>
+    </optgroup>
+    <optgroup label="Kamus &amp; penilaian">
+      <option value="belum_nilai">Belum dinilai</option>
+      <option value="dari_kamus">Diambil dari kamus (belum dinilai)</option>
+      <option value="pilihan_ai">AI memilih dari arti tersimpan</option>
+      <option value="disesuaikan">Tanda baca disesuaikan otomatis</option>
+      <option value="n_khusus">Dinilai: Khusus</option>
+      <option value="n_setara">Dinilai: Setara</option>
+    </optgroup>
+  </select>
+  <button class="btn kecil" id="bLanjut" title="Tombol tambahan">⚙ Lainnya</button>
+  <div class="lanjut" id="lanjut">
+    <button class="btn" id="bBenarSemua" title="Tandai semua baris yang tampil (yang belum dinilai) sebagai Benar">✓ Tandai semua yang tampil: Benar</button>
+    <select id="eng" title="Cara mengenali kode game (biasanya biarkan otomatis)">
+      <option value="auto">Kode game: kenali otomatis</option>
+      <option value="rpgm">Kode game: RPG Maker</option>
+      <option value="tyrano">Kode game: Tyrano / KiriKiri</option>
+      <option value="renpy">Kode game: Ren'Py</option>
+      <option value="godot">Kode game: Godot</option>
+      <option value="unity">Kode game: Unity</option>
+    </select>
+  </div>
+</div>
+<main id="main">
+  <section class="pane">
+    <div class="lbl"><b class="judul">📜 Teks asli dari game</b><span id="meta"></span></div>
+    <div id="ori"></div>
+    <div class="leg" id="leg"><span class="cod">Teks berwarna</span> = kode game (warna, nama, jeda, dll). Salin persis ke terjemahan, jangan diterjemahkan.</div>
+  </section>
+  <section class="pane">
+    <div class="lbl"><b class="judul">✍️ Terjemahan</b><span id="st"></span>
+      <span style="flex:1"></span>
+      <button class="btn kecil" id="bSalin" title="Isi kolom dengan teks asli (untuk menyalin kodenya)">⧉ Salin asli</button>
+      <button class="btn kecil" id="bKos" title="Hapus isi kolom terjemahan">⌫ Kosongkan</button>
+    </div>
+    <textarea id="tl" spellcheck="false" placeholder="Ketik terjemahan di sini…"></textarea>
+    <div id="ban"></div>
+    <div class="det" id="det"></div>
+    <div id="ext"></div>
+    <div id="mut"></div>
+    <div id="istc"></div>
+    <div style="margin-top:8px"><button class="btn kecil" id="bDif" title="Bandingkan dengan terjemahan sebelum kamu ubah">🔍 Lihat perubahan</button></div>
+    <div id="dif"></div>
+  </section>
+</main>
+<nav id="nav" style="display:none">
+  <button class="btn" id="bPrev" title="Baris sebelumnya (Alt+←)">◀<span> Sebelumnya</span></button>
+  <button class="btn" id="bMas" title="Lompat ke baris berikutnya yang harus diperbaiki / perlu dicek">⚠<span> Masalah</span></button>
+  <div class="pos"><span class="bk">Baris </span><input id="no" type="number" min="1" inputmode="numeric"> dari <span id="tot"></span></div>
+  <button class="btn p" id="bNext" title="Baris berikutnya (Alt+→)"><span>Berikutnya </span>▶</button>
+</nav>
+<script>
+(function(){
+"use strict";
+var $=function(i){return document.getElementById(i)};
+var data=null,nama="translate.json",daftar=[],pos=0,awal=[],edit={},kotor=false,kunciDraf="",stat=[],jmlMasalah=0,mut=[],jmlMutu=0,istilah=[];
+// format file: "bagian" (teks/*.json per bagian, berisi grup), "datar" (translate.json lama / perlu_tinjau/skrip_dan_komentar.json)
+var asal=null,fmt="datar",fitur={},grupOf=[],awalMeta=[],ubahMeta={},kembar={};
+var KUNCI_META=["pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali"];
+var NILAI={benar:["✓ Benar","terjemahan sudah benar"],netral:["✎ Netral","sedikit kurang benar, kamu sunting"],khusus:["◆ Khusus","hanya untuk game/konteks ini"],setara:["= Setara","sama dengan teks asli"]};
+var SUMBER={ai:"🤖 dari AI",kamus_lokal:"📘 dari kamus game ini",kamus_global:"🌐 dari kamus semua game",kembar:"⧉ disalin dari kalimat kembar",manual:"✎ diketik manual"};
+var JENIS={dialog:"💬 Percakapan",pilihan:"🔀 Pilihan",database:"🎒 Data game",sistem:"⚙ Menu sistem",menu:"⚙ Menu",nama:"👤 Nama",ui:"🖥 Tampilan layar",tabel:"🗂 Tabel bahasa",tombol:"🖥 Tombol/teks layar",lainnya:"📄 Lainnya"};
+var kembarBuka=-1,kembarLepas={},kembarNilai=null;
+function punya(f){return !!fitur[f]}
+function metaDari(e){var o={};KUNCI_META.forEach(function(k){if(e[k]!==undefined)o[k]=e[k]});return JSON.stringify(o)}
+function diubah(i){return !!(edit[i]||ubahMeta[i])}
+// pola kode game: sama persis dengan yang dipakai penerjemah.py
+var POLA={
+ rpgm:/\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|%\d+|<[A-Za-z\/][^<>\n]{0,40}>/g,
+ tyrano:/\[(?:[^\[\]\n"']|"[^"\n]*"|'[^'\n]*'|\[[^\[\]\n]*\])*\]|%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*/g,
+ renpy:/\{[^{}\n]*\}|\[[^\[\]\n]*\]|%\([A-Za-z_]\w*\)[sdif]/g,
+ godot:/\[\/?[A-Za-z_][^\[\]\n]{0,80}\]|\{\{?[^{}\n]{0,60}\}?\}|%[-+ 0-9.]*[sdifcxXo]|%%|\$\w+/g,
+ unity:/<\/?[A-Za-z][^<>\n]{0,60}>|\{[^{}\n]{0,40}\}|%[-+ 0-9.]*[sdif]|\[[^\[\]\n]{0,40}\]|\\[nrt]/g
+};
+var ENG_POLA={GODOT:"godot",UNITY:"unity",TYRANO:"tyrano",KIRIKIRI:"tyrano",RENPY:"renpy",MV:"rpgm",MZ:"rpgm",RGSS:"rpgm"};
+function jenis(e){
+  var o=$("eng").value;if(o!=="auto") return o;
+  if(asal&&asal.engine&&ENG_POLA[asal.engine]) return ENG_POLA[asal.engine];
+  var f=String(e.file||"").toLowerCase();
+  if(/\.ks$/.test(f)) return "tyrano";
+  if(/\.(rpy|rpyc|rpa)$/.test(f)||/\.rpy/.test(f)) return "renpy";
+  return "rpgm";
+}
+function kodeDari(s,e){return s.match(POLA[jenis(e)])||[]}
+function hitung(a){var m={};a.forEach(function(x){m[x]=(m[x]||0)+1});return m}
+var JPR=/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]/;
+var HURUF=/[A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]/;
+var PUNK="。！？!?.」』）)…♪";
+var RE_BR=/<\s*\/?\s*br\s*\/?\s*>/i;
+// cermin RE_BERISIKO di penerjemah.py: nama/istilah yang bisa dipakai script sebagai pengenal
+var RE_BERISIKO=/(^\/?\d+\/@?name$)|elements|skill_?types|weapon_?types|armor_?types|equip_?types|etypes|terms\/@?(basic|commands|params)|@words|currency/i;
+function berisiko(e){return (e.kind==="database"||e.kind==="sistem")&&RE_BERISIKO.test(e.path||"")}
+var cacheIst={};
+// cermin istilah_cocok(): istilah Latin per kata utuh, istilah Jepang 1 huruf dilewati
+function istilahCocok(a,teks){
+  a=String(a||"").trim();if(!a||(len(a)===1&&JPR.test(a))) return false;
+  var r=cacheIst[a];
+  if(!r){var q=a.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    r=cacheIst[a]=/[A-Za-z0-9]/.test(a)?new RegExp("(^|[^A-Za-z0-9])"+q+"(?![A-Za-z0-9])","i"):new RegExp(q,"i")}
+  return r.test(teks);
+}
+var LABEL={kembar:"terjemahan SAMA dengan nama lain di kategori ini padahal aslinya berbeda: TIDAK akan disuntik (script bisa salah ambil)",panjang_nama:"nama/istilah ini jauh lebih panjang dari asli: mungkin tidak muat di menu/jendela",jepang:"masih ada aksara Jepang di terjemahan",pendek:"terjemahan terlalu pendek dibanding asli (mungkin terpotong / ada yang hilang)",panjang:"terjemahan terlalu panjang dibanding asli (mungkin kotak dialog tak muat)",terpotong:"akhir kalimat mungkin terpotong",sama:"masih sama dengan asli (belum diterjemahkan?)",sisa_ai:"ada sisa format/komentar AI (<br>/<BR>, nomor 'ID|', 'Berikut terjemahan', {n})"};
+function len(s){return Array.from(s).length}
+var RE_LEBAR=/[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
+function lebarUI(s,e){var n=0;Array.from(s.replace(new RegExp(POLA.rpgm.source,"g"),"")).forEach(function(c){n+=RE_LEBAR.test(c)||c.codePointAt(0)>0x1ffff?2:1});return n}
+function uiPanjang(e){return !!(e.batas_ui&&(e.translation||"").trim()&&e.translation!==e.original&&lebarUI(e.translation,e)>e.batas_ui)}
+function terlihat(s,e){return s.replace(new RegExp(POLA[jenis(e)].source,"g"),"").replace(/\s+/g,"")}
+function parseIstilah(txt){
+  var h=[];txt.split(/\r?\n/).forEach(function(b){
+    b=b.trim();if(!b||b.charAt(0)==="#"||b.indexOf("=")<0) return;
+    var k=b.indexOf("="),a=b.slice(0,k).trim(),t=b.slice(k+1).trim();
+    if(a&&t) h.push([a,t]);
+  });
+  h.sort(function(x,y){return len(y[0])-len(x[0])});return h;
+}
+// peringatan mutu: cermin dari cek_mutu() di penerjemah.py (tidak memblokir Inject)
+function perluUlang(e){
+  if(e.lain) return false;
+  if(["dialog","pilihan","database","sistem"].indexOf(e.kind)<0) return false;
+  var vo=e.original.replace(new RegExp(POLA[jenis(e)].source,"g"),"");
+  if(JPR.test(vo)) return true;
+  return (vo.match(/[A-Za-z]{2,}/g)||[]).length>=2&&(vo.match(/[A-Za-z]/g)||[]).length>=8;
+}
+function mutuDari(i){
+  var e=data.entries[i],o=e.original,t=e.translation||"";
+  if(o.trim()&&t.trim()&&t.trim()===o.trim()&&perluUlang(e)&&e.kamus!=="setara") return ["sama"];
+  if(!o.trim()||!t.trim()||t===o||!HURUF.test(o)) return [];
+  var f=[],vo=terlihat(o,e),vt=terlihat(t,e),lo_=len(vo),lt_=len(vt);
+  if(JPR.test(vt)) f.push("jepang");
+  if(JPR.test(vo)){
+    if(lo_>=8&&lt_<0.5*lo_) f.push("pendek"); else if(lt_>6*lo_) f.push("panjang");
+  }else if(lo_>=20){
+    if(lt_<0.35*lo_) f.push("pendek"); else if(lt_>3.5*lo_) f.push("panjang");
+  }
+  if(lo_>=15&&lt_){
+    var ak=Array.from(vo).pop(),tk=Array.from(vt).pop();
+    if(PUNK.indexOf(ak)>=0&&(/[\p{L}\p{N}]/u.test(tk)||tk===",")) f.push("terpotong");
+  }
+  if((RE_BR.test(t)&&!RE_BR.test(o))||/^\s*\d+\s*\|/m.test(t)||/^\s*(berikut|terjemahan\s*:|translation\s*:|here is)/i.test(t)||(/\{\d+\}/.test(t)&&!/\{\d+\}/.test(o))) f.push("sisa_ai");
+  if(punya("batas_panjang")&&!/\n/.test(o)){
+    var batas=JPR.test(vo)?Math.max(12,lo_*4):Math.max(16,Math.ceil(lo_*1.6));
+    if(lt_>batas&&f.indexOf("panjang")<0) f.push("panjang_nama");
+  }
+  var id=e.id||(e.file+"|"+e.path);
+  if(kembar[id]) f.push("kembar");
+  var lt=t.toLowerCase(),n=0;
+  for(var k=0;k<istilah.length&&n<3;k++){
+    var x=istilah[k];
+    if(istilahCocok(x[0],o)&&x[1].trim()&&!istilahCocok(x[1],t)&&lt.indexOf(x[1].toLowerCase())<0){f.push("istilah:"+x[0]);n++}
+  }
+  return f;
+}
+function labelMutu(k,e){
+  if(k==="kembar"){var b=kembarInfo(e);return LABEL.kembar+(b?" ("+b+")":"")}
+  if(k.indexOf("istilah:")===0){var a=k.slice(8),tr="?";istilah.forEach(function(x){if(x[0]===a)tr=x[1]});return "istilah '"+a+"' tidak dipakai (seharusnya '"+tr+"')"}
+  return LABEL[k]||k;
+}
+function ambil(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function taruh(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+// analisis satu entri: apa yang akan terjadi saat Inject
+function cek(i){
+  var e=data.entries[i],t=e.translation||"";
+  if(!t.trim()) return {s:"kosong",hilang:[],lebih:[]};
+  if(t===e.original) return {s:"sama",hilang:[],lebih:[]};
+  var co=hitung(kodeDari(e.original,e)),ct=hitung(kodeDari(t,e)),h=[],l=[],k;
+  for(k in co){var d=co[k]-(ct[k]||0);for(var n=0;n<d;n++) h.push(k)}
+  for(k in ct){var d2=ct[k]-(co[k]||0);for(var n2=0;n2<d2;n2++) l.push(k)}
+  return {s:(h.length||l.length)?"error":"aman",hilang:h,lebih:l};
+}
+// cermin cek_kembar_db(): per kategori (file + path tanpa angka), terjemahan sama untuk asli berbeda
+function hitungKembar(){
+  kembar={};if(!punya("cek_kembar")) return;
+  var g={};
+  data.entries.forEach(function(e){
+    if(!berisiko(e)) return;var t=(e.translation||"").trim();
+    if(!t||t===e.original.trim()) return;
+    var kat=e.file+"|"+String(e.path).replace(/\d+/g,"#"),k2=t.toLowerCase();
+    g[kat]=g[kat]||{};(g[kat][k2]=g[kat][k2]||[]).push(e);
+  });
+  for(var kat in g) for(var t in g[kat]){
+    var es=g[kat][t],asl={};es.forEach(function(x){asl[x.original.trim()]=1});
+    var ks=Object.keys(asl);if(ks.length>1) es.forEach(function(x){kembar[x.id||(x.file+"|"+x.path)]=ks.join(" / ")});
+  }
+}
+// ---- cermin kunci_setara() & sesuaikan_akhir() di penerjemah.py ----
+var POLA_SEMUA=new RegExp([POLA.rpgm.source,POLA.tyrano.source,POLA.renpy.source].map(function(s){return "(?:"+s+")"}).join("|"),"g");
+var TANDA=".。…‥・~〜～!！?？,、♪",TUTUP="」』）)\"”’'】〉》";
+function escRe(s){return s.replace(/[.*+?^${}()|[\]\\\-]/g,"\\$&")}
+var RE_EKOR=new RegExp("^([\\s\\S]*?)(["+escRe(TANDA)+"\\s]*)(["+escRe(TUTUP)+"\\s]*)$");
+function potongKode(s){var out=[],i=0,m,re=new RegExp(POLA_SEMUA.source,"g");
+  while((m=re.exec(s))!==null){if(m[0]===""){re.lastIndex++;continue}if(m.index>i)out.push([0,s.slice(i,m.index)]);out.push([1,m[0]]);i=m.index+m[0].length}
+  if(i<s.length)out.push([0,s.slice(i)]);return out}
+function seragam(t){
+  t=t.normalize("NFKC").replace(/[’‘]/g,"'").replace(/。/g,".").replace(/、/g,",").replace(/〜/g,"~");
+  t=t.replace(/・{2,}|\.{2,}|‥+/g,"…").replace(/…+/g,"…").replace(/[「」『』“”"〈〉《》【】()]/g,"");
+  t=t.replace(/[!?]{2,}/g,function(m){return Array.from(new Set(m.split(""))).sort().join("")}).replace(/~+/g,"~");
+  return t.replace(/\s+/g,"").toLowerCase();
+}
+function nadaDari(t){t=t.normalize("NFKC");return (t.indexOf("!")>=0?"!":"")+(t.indexOf("?")>=0?"?":"")}
+function kunciSetara(s){
+  var b=potongKode(String(s||"").trim()),ekor=[],nada="";
+  while(b.length&&b[b.length-1][0]) ekor.unshift(b.pop());
+  if(b.length){var m=RE_EKOR.exec(b[b.length-1][1]);nada=nadaDari(m[2]);b[b.length-1]=[0,m[1]]}
+  return nada+"\x02"+b.concat(ekor).map(function(x){return x[0]?"\x01"+x[1]+"\x01":seragam(x[1])}).join("");
+}
+function pisahEkor(s){
+  var b=potongKode(s),sisa="";
+  while(b.length&&(b[b.length-1][0]||!b[b.length-1][1].trim())) sisa=b.pop()[1]+sisa;
+  if(!b.length) return ["","",sisa];
+  var m=RE_EKOR.exec(b[b.length-1][1]);
+  return [b.slice(0,-1).map(function(x){return x[1]}).join("")+m[1],m[2],m[3]+sisa];
+}
+function tandaLatin(t){return t.normalize("NFKC").replace(/。/g,".").replace(/、/g,",").replace(/〜/g,"~").replace(/・/g,".").replace(/\s+/g,"").replace(/\.{2,}/g,"...").replace(/!{2,}/g,"!").replace(/\?{2,}/g,"?")}
+function sesuaikanAkhir(tl,baru,sumber){
+  var tb=tandaLatin(pisahEkor(baru)[1]),ts=tandaLatin(pisahEkor(sumber)[1]);
+  if(tb===ts) return [tl,false];
+  var p=pisahEkor(tl);if(!p[0].trim()||nadaDari(p[1])!==nadaDari(tb)) return [tl,false];
+  var n=p[0].replace(/\s+$/,"")+tb+p[2];return [n,n!==tl];
+}
+// baris lain di file ini yang kalimat aslinya SETARA (tingkat 1). v = nilai yang ikut disalin (null = hanya terjemahan)
+function targetKembar(i,j,v){
+  var e=data.entries[i],x=data.entries[j];
+  if(v==="setara") return [x.original,false];
+  return sesuaikanAkhir(e.translation||"",x.original,e.original);
+}
+function kembaranDari(i,v){
+  var e=data.entries[i],k=kunciSetara(e.original),out=[];
+  if(v===undefined) v=e.kamus||null;
+  if(v!=="setara"&&!(e.translation||"").trim()) return out;
+  for(var j=0;j<data.entries.length;j++){
+    if(j===i) continue;var x=data.entries[j];
+    if(x.dilewati||x.lain||(x.dirujuk&&x.boleh!==true)) continue;
+    if(kunciSetara(x.original)!==k) continue;
+    var sama=(x.translation||"")===targetKembar(i,j,v)[0];
+    if(sama&&(!v||x.kamus===v)) continue;            // sudah sama persis: tidak perlu
+    if(!v&&(x.kamus||x.pilih_ai)) continue;          // salin terjemahan saja: jangan timpa baris yang sudah dinilai
+    out.push(j);
+  }
+  return out;
+}
+function kembarInfo(e){return e?kembar[e.id||(e.file+"|"+e.path)]:""}
+function hitungSemua(){
+  hitungKembar();
+  stat=[];jmlMasalah=0;mut=[];jmlMutu=0;
+  for(var i=0;i<data.entries.length;i++){stat[i]=cek(i);if(stat[i].s==="error") jmlMasalah++;mut[i]=mutuDari(i);if(mut[i].length) jmlMutu++}
+}
+function perbarui(i){
+  if(punya("cek_kembar")&&berisiko(data.entries[i])){hitungSemua();hitungan();return}
+  var lama=stat[i]&&stat[i].s==="error";stat[i]=cek(i);var baru=stat[i].s==="error";
+  if(lama&&!baru) jmlMasalah--; else if(!lama&&baru) jmlMasalah++;
+  var m0=mut[i]&&mut[i].length>0;mut[i]=mutuDari(i);var m1=mut[i].length>0;
+  if(m0&&!m1) jmlMutu--; else if(!m0&&m1) jmlMutu++;
+  hitungan();
+}
+function hitungan(){
+  var b=0,isi=0,n=data.entries.length;
+  for(var i=0;i<n;i++){if(diubah(i)) b++;var e=data.entries[i];if((e.translation||"").trim()&&e.translation!==e.original) isi++}
+  var pr=n?Math.round(100*isi/n):0;
+  $("pPer").textContent=isi+" dari "+n+" baris ("+pr+"%)";$("pIsi").style.width=pr+"%";
+  $("cnt").innerHTML="✎ kuubah <b>"+b+"</b> · <span title='Kode game beda: baris ini belum bisa dimasukkan ke game'>✗ harus diperbaiki <b class='"+(jmlMasalah?"e":"")+"'>"+jmlMasalah+"</b></span> · <span title='Mungkin kurang pas, tetap dimasukkan ke game'>👀 perlu dicek <b>"+jmlMutu+"</b></span>";
+}
+function lolos(i){
+  var e=data.entries[i],f=$("flt").value,q=$("q").value.trim().toLowerCase(),t=(e.translation||"");
+  if(f==="kosong"&&t.trim()) return false;
+  if(f==="isi"&&!t.trim()) return false;
+  if(f==="sama"&&stat[i].s!=="sama") return false;
+  if(f==="kode"&&stat[i].s!=="error") return false;
+  if(f==="edit"&&!diubah(i)) return false;
+  if(f==="belum_setuju"&&e.boleh===true) return false;
+  if(f==="setuju"&&e.boleh!==true) return false;
+  if(f==="tanpa_pembicara"&&(e.pembicara||"").trim()) return false;
+  if(f==="dari_kamus"&&!(["kamus_lokal","kamus_global","kembar"].indexOf(e.sumber)>=0&&!e.kamus)) return false;
+  if(f==="pilihan_ai"&&!e.pilih_ai) return false;
+  if(f==="disesuaikan"&&!e.disesuaikan) return false;
+  if(f==="belum_nilai"&&(e.kamus||!t.trim())) return false;
+  if(f==="n_khusus"&&e.kamus!=="khusus") return false;
+  if(f==="n_setara"&&e.kamus!=="setara") return false;
+  if(f==="ui_panjang"&&!uiPanjang(e)) return false;
+  if(f==="ui_kembali"&&!e.ui_kembali) return false;
+  var g=$("grp").value;if(g&&grupOf[i]!==g) return false;
+  if(f==="mutu"&&!(mut[i]&&mut[i].length)) return false;
+  if(q&&(e.original.toLowerCase().indexOf(q)<0&&t.toLowerCase().indexOf(q)<0&&String(e.pembicara||"").toLowerCase().indexOf(q)<0)) return false;
+  return true;
+}
+function susun(pertahankan){
+  daftar=[];
+  for(var i=0;i<data.entries.length;i++) if(lolos(i)) daftar.push(i);
+  if(pertahankan!==undefined){var k=daftar.indexOf(pertahankan);pos=k>=0?k:Math.min(pos,Math.max(0,daftar.length-1))}
+  else pos=Math.min(pos,Math.max(0,daftar.length-1));
+  tampil();
+}
+// teks asli: kode hijau bila ada di terjemahan, merah bergelombang bila HILANG
+function tampilAsli(e,st){
+  var sisa=hitung(st.hilang);
+  var pr=(e.translation||"").trim()&&e.translation!==e.original;
+  var out="",idx=0,re=new RegExp(POLA[jenis(e)].source,"g"),m,sumber=e.original;
+  while((m=re.exec(sumber))!==null){
+    if(m[0]==="") {re.lastIndex++;continue}
+    out+=esc(sumber.slice(idx,m.index));
+    var hilang=pr&&sisa[m[0]]>0;
+    if(hilang) sisa[m[0]]--;
+    out+='<span class="cod '+(hilang?"mis":"ok")+'">'+esc(m[0])+'</span>';
+    idx=m.index+m[0].length;
+  }
+  return out+esc(sumber.slice(idx));
+}
+function tampil(){
+  $("tot").textContent=daftar.length;
+  $("dif").className="";$("bDif").textContent="Lihat perubahan";
+  if(!daftar.length){
+    $("ori").textContent="Tidak ada baris yang cocok. Ganti pilihan \"Tampilkan\" atau kosongkan kotak pencarian.";$("tl").value="";$("tl").disabled=true;
+    $("meta").innerHTML="";$("st").innerHTML="";$("ban").innerHTML="";$("det").innerHTML="";$("no").value="";return;
+  }
+  $("tl").disabled=false;
+  var i=daftar[pos],e=data.entries[i];
+  $("no").value=pos+1;
+  $("tl").value=e.translation||"";
+  $("ori").scrollTop=0;
+  var m='<span class="chip">#'+(e.no!==undefined?e.no:i)+'</span>';
+  if(e.file) m+=' <span class="chip" title="File asal di game">📄 '+esc(String(e.file).split("::")[0].split("/").pop())+'</span>';
+  if(e.kind) m+=' <span class="chip" title="Jenis teks">'+esc(JENIS[e.kind]||e.kind)+'</span>';
+  if(grupOf[i]&&!$("grp").value) m+=' <span class="chip">'+esc(grupOf[i])+'</span>';
+  if(punya("pembicara")) m+=' <span class="chip btnc" id="cPem" title="Ketuk untuk mengoreksi pembicara">🗣 '+(e.pembicara?esc(e.pembicara):"siapa yang bicara? (ketuk)")+(e.pembicara_manual?" ✎":"")+'</span>';
+  else if(e.pembicara) m+=' <span class="chip">'+esc(e.pembicara)+'</span>';
+  if(punya("wajah")&&e.wajah) m+=' <span class="chip am" title="Dialog berfoto wajah: area teks lebih sempit, baris dibungkus lebih pendek">berfoto wajah</span>';
+  if(e.lain) m+=' <span class="chip am">bahasa lain</span>';
+  if(e.dilewati) m+=' <span class="chip am">dilewati</span>';
+  if(e.sumber&&SUMBER[e.sumber]) m+=' <span class="chip">'+SUMBER[e.sumber]+'</span>';
+  if(e.pilih_ai) m+=' <span class="chip am">'+(e.pilih_ai==="baru"?"AI menerjemahkan baru":"AI memilih arti "+esc(e.pilih_ai))+'</span>';
+  if(e.disesuaikan) m+=' <span class="chip am">tanda baca disesuaikan</span>';
+  if(e.kamus&&NILAI[e.kamus]) m+=' <span class="chip'+(e.kamus==="khusus"?" am":"")+'">'+NILAI[e.kamus][0]+'</span>';
+  $("meta").innerHTML=m;
+  status(i);
+}
+function status(i){
+  var e=data.entries[i],st=stat[i],b="",d="";
+  $("ori").innerHTML=tampilAsli(e,st);
+  $("leg").style.display=kodeDari(e.original,e).length?"":"none";
+  var s="";
+  if(edit[i]) s='<span class="chip">✎ sudah kuubah</span>';
+  $("st").innerHTML=s;
+  if(st.s==="error"){
+    b='<div class="ban er"><span class="ic">✗</span><div><b>Perlu diperbaiki: kode game tidak sama dengan teks asli</b>Selama belum diperbaiki, baris ini tidak dimasukkan ke game (teks asli yang tampil). Lihat kode yang kurang/berlebih di bawah.</div></div>';
+    if(st.hilang.length) d+='Kode yang <b>kurang</b> (salin ke terjemahan): '+st.hilang.map(function(x){return "<code>"+esc(x)+"</code>"}).join(" ")+"<br>";
+    if(st.lebih.length) d+='Kode yang <b>berlebih / berubah</b> (hapus atau betulkan): '+st.lebih.map(function(x){return "<code>"+esc(x)+"</code>"}).join(" ");
+  }else if(st.s==="aman"){
+    b='<div class="ban ok"><span class="ic">✓</span><div><b>Aman</b>Kode game sudah sama dengan asli. Terjemahan ini akan dimasukkan ke game.</div></div>';
+  }else if(st.s==="sama"&&e.kamus==="setara"){
+    b='<div class="ban ok"><span class="ic">=</span><div><b>Setara: sengaja dibiarkan sama dengan asli</b>Tidak akan diterjemahkan ulang oleh AI.</div></div>';
+  }else if(st.s==="sama"){
+    b='<div class="ban nt"><span class="ic">=</span><div><b>Masih sama dengan teks asli</b>Kalau ini memang kalimat, ketik terjemahannya. Kalau memang tidak perlu diterjemahkan (nama, angka, dll), tekan <b>= Setara</b> di bawah.</div></div>';
+  }else{
+    b='<div class="ban nt"><span class="ic">○</span><div><b>Belum diterjemahkan</b>Ketik terjemahannya, atau biarkan kosong agar diterjemahkan AI (menu 2 di program penerjemah).</div></div>';
+  }
+  if(e.dirujuk&&e.boleh!==true){
+    b='<div class="ban er"><span class="ic">⏸</span><div><b>Ditahan demi keamanan game</b>Nama ini dipakai oleh bagian dalam game. Kalau diganti, ada fitur game yang bisa rusak (menu hilang, barang tak bisa dipakai). Setujui hanya bila yakin aman.</div></div>';
+  }else if(fmt==="datar"&&e.boleh!==undefined&&e.boleh!==true&&punya("setujui")){
+    b='<div class="ban nt"><span class="ic">⏸</span><div><b>Belum disetujui</b>Baris ini tidak diterjemahkan/disuntik sebelum kamu setujui.</div></div>';
+  }else if(st.s==="aman"&&kembarInfo(e)){
+    b='<div class="ban er"><span class="ic">✗</span><div><b>Terjemahannya sama dengan nama lain</b>Game bisa tertukar karena nama lain di kategori ini juga diterjemahkan sama ('+esc(kembarInfo(e))+'). Bedakan terjemahannya. Selama sama, baris ini tidak dimasukkan ke game.</div></div>';
+  }else if(e.lain&&st.s!=="error"){
+    b='<div class="ban nt"><span class="ic">🌐</span><div><b>Bahasa lain</b>Teks ini bukan bahasa utama game, jadi dibiarkan seperti aslinya. Bila keliru, tekan <b>Bukan bahasa lain</b> di bawah.</div></div>';
+  }
+  $("ban").innerHTML=b;$("det").innerHTML=d;
+  $("ext").innerHTML=panelExtra(i);
+  var mm=mut[i]||[];
+  $("mut").innerHTML=mm.length?'<div class="pe"><b>👀 Sebaiknya dicek (tetap dimasukkan ke game)</b>'+mm.map(function(k){return "• "+esc(labelMutu(k,e))}).join("<br>")+"</div>":"";
+  var tc="",lt=(e.translation||"").toLowerCase();
+  istilah.forEach(function(x,k){
+    if(istilahCocok(x[0],e.original)){var ada=istilahCocok(x[1],e.translation||"")||lt.indexOf(x[1].toLowerCase())>=0;
+      tc+='<span class="tc '+(ada?"y":"n")+'" data-k="'+k+'">'+esc(x[0])+" → "+esc(x[1])+(ada?" ✓":" ✗ ketuk: sisipkan di kursor")+"</span>"}
+  });
+  $("istc").innerHTML=tc?'<div class="det" style="margin-top:6px"><span class="sv">Istilah di baris ini:</span><br>'+tc+"</div>":"";
+  if($("dif").className==="on") tampilDif(i);
+}
+// panel tambahan sesuai jenis file (fitur dari file bagian)
+function panelUI(i){
+  var e=data.entries[i];if(!e.batas_ui) return "";
+  var t=e.translation||"",w=lebarUI(t,e),h="";
+  h+='<span class="sv">Teks UI (kotak sempit) · Lebar <b style="color:'+(w>e.batas_ui?'var(--wr)':'inherit')+'">'+w+'/'+e.batas_ui+'</b>'+(w>e.batas_ui?' · <b style="color:var(--wr)">kepanjangan: bisa terpotong di menu</b>':'')+' (huruf Jepang = 2)</span>';
+  if(e.ui_kembali){
+    h+='<div class="r"><span class="tc n">Dikembalikan ke asli</span><span class="sv">Terjemahan AI terlalu lebar: <b>'+esc(e.tl_ai||"")+'</b> ('+lebarUI(e.tl_ai||"",e)+'/'+e.batas_ui+'). Isi sendiri versi yang lebih pendek bila mau.</span>';
+    if(e.tl_ai) h+='<button class="btn" id="xPakaiAI">Pakai terjemahan AI</button>';
+    h+='</div>';
+  }
+  return h;
+}
+function panelKamus(i){
+  var e=data.entries[i],h=panelUI(i);
+  if(!e.original.trim()||e.dilewati||(e.dirujuk&&e.boleh!==true)) return "";
+  h+='<span class="sv"><b>Beri nilai</b> (membantu kamus agar terjemahan berikutnya lebih baik)'+(e.kamus?': <b>'+NILAI[e.kamus][1]+'</b>':'')+'</span><div class="nilai">';
+  for(var k in NILAI) h+='<button class="btn'+(e.kamus===k?" on"+(k==="khusus"?" k":""):"")+'" data-nilai="'+k+'" title="'+NILAI[k][1]+'">'+NILAI[k][0]+'</button>';
+  h+='</div><div class="nhelp">✓ Benar = sudah tepat · ✎ Netral = kamu perbaiki sedikit · ◆ Khusus = hanya cocok di game ini · = Setara = memang sama dengan asli. Ketuk lagi untuk membatalkan.</div>';
+  if(e.opsi_arti&&e.opsi_arti.length){
+    h+='<div class="ops"><span class="sv"><b>Arti tersimpan</b> untuk kalimat ini (AI '+(e.pilih_ai==="baru"?"menerjemahkan baru":e.pilih_ai?"memilih "+esc(e.pilih_ai):"tidak menyebut pilihannya")+'):</span>';
+    e.opsi_arti.forEach(function(o,k){
+      h+='<div class="o1"><button class="btn" data-opsi="'+k+'">Pakai ini</button><div><b>'+esc(o.h)+')</b> '+esc(o.t)+'<br><span class="sv">'+esc(o.ket||"")+'</span></div></div>';
+    });
+    h+='</div>';
+  }
+  var vk=kembarBuka===i?kembarNilai:(e.kamus||null);
+  var kb=(kembarBuka===i||(edit[i]&&(e.translation||"").trim()))?kembaranDari(i,vk):[];
+  if(kb.length){
+    if(kembarBuka!==i) h+='<div class="r"><button class="btn" id="xKembar">Terapkan ke '+kb.length+' kalimat kembar…</button></div>';
+    else{
+      h+='<div class="ops kb"><span class="sv">Kalimat kembar di file ini (beda kapital/spasi/titik-titik/tanda baca akhir saja)'+(vk?': ikut dinilai <b>'+NILAI[vk][0]+'</b>':'')+'. Pembicara berbeda atau nilai yang sudah lain tidak dicentang otomatis.</span>';
+      kb.forEach(function(j){
+        var x=data.entries[j],r=targetKembar(i,j,vk)[0],sama=(x.translation||"")===r;
+        if(kembarLepas[j]===undefined) kembarLepas[j]=(x.pembicara||"")!==(e.pembicara||"")||!!(x.kamus&&x.kamus!==vk)||(!!x.pilih_ai&&!sama);
+        h+='<label><input type="checkbox" data-kb="'+j+'"'+(kembarLepas[j]?"":" checked")+'><span>#'+(x.no!==undefined?x.no:j)+' '+esc(grupOf[j]||"")+(x.pembicara?' · 🗣 '+esc(x.pembicara):"")+(x.kamus?' · dinilai '+NILAI[x.kamus][0]:"")+'<br>'+esc(x.original)+' → <b>'+esc(r)+'</b>'+(sama?' <span class="sv">(terjemahan sama, nilai saja)</span>':(x.translation?' <span class="sv">(sebelumnya: '+esc(x.translation)+')</span>':''))+'</span></label>';
+      });
+      h+='<div class="r"><button class="btn p" id="xKembarOk">Terapkan</button><button class="btn" id="xKembarBatal">Lewati</button></div></div>';
+    }
+  }
+  return h;
+}
+function panelExtra(i){
+  var e=data.entries[i],h=panelKamus(i);
+  if(punya("setujui")&&(e.boleh!==undefined||e.dirujuk||e.alasan)){
+    h+='<label class="sw"><input type="checkbox" id="xSetuju"'+(e.boleh===true?" checked":"")+'> Setujui: terjemahkan &amp; suntik baris ini</label>';
+    if(e.alasan) h+='<span class="sv">Jenis: <b>'+esc(e.alasan)+'</b>'+(e.saran?' · saran: '+esc(e.saran):'')+'</span>';
+    if(e.catatan) h+='<span class="sv">'+esc(e.catatan)+'</span>';
+    if(e.dirujuk&&e.dirujuk.length) h+='<span class="sv">Ditemukan di:</span><ul>'+e.dirujuk.map(function(x){return "<li>"+esc(x)+"</li>"}).join("")+'</ul>';
+    if(e.boleh===true&&!(e.translation||"").trim()) h+='<span class="sv">Sudah disetujui. Isi terjemahannya di sini, atau jalankan menu 2 agar AI menerjemahkannya.</span>';
+  }
+  if(punya("kembalikan_ke_bagian")||e.lain||e.bukan_lain){
+    if(e.lain) h+='<div class="r"><button class="btn" id="xBukanLain">Bukan bahasa lain: terjemahkan</button><span class="sv">Baris akan kembali ke bagian asalnya dan diterjemahkan di menu 2.</span></div>';
+    else if(e.bukan_lain) h+='<div class="r"><span class="sv">Ditandai <b>bukan bahasa lain</b>: akan diterjemahkan.</span><button class="btn" id="xLain">Batalkan</button></div>';
+  }
+  if(punya("batas_panjang")||punya("bungkus")){
+    var t=e.translation||"",vo=e.original.split("\n"),vt=t.split("\n");
+    var mo=Math.max.apply(null,vo.map(function(s){return len(terlihat(s,e))})),mt=t?Math.max.apply(null,vt.map(function(s){return len(terlihat(s,e))})):0;
+    h+='<span class="sv">Panjang terlihat: terjemahan <b>'+mt+'</b> huruf/baris, '+vt.length+' baris · asli '+mo+' huruf/baris, '+vo.length+' baris'+(punya("bungkus")?' · baris dialog dibungkus otomatis saat Inject':'')+'</span>';
+  }
+  if(punya("cek_kembar")&&kembarInfo(e)) h+='<span class="sv" style="color:var(--wr)">Kembar dengan: '+esc(kembarInfo(e))+'</span>';
+  return h?'<div class="ext">'+h+'</div>':"";
+}
+function ubahMetaEntri(i,fn){
+  var e=data.entries[i];fn(e);
+  if(metaDari(e)!==awalMeta[i]) ubahMeta[i]=1; else delete ubahMeta[i];
+  perbarui(i);tandai();simpanDraf();
+  if(e.translation!==$("tl").value) $("tl").value=e.translation||"";
+  if(e.translation!==awal[i]) edit[i]=1; else delete edit[i];
+  tampil();
+}
+// penilaian kamus: benar | netral | khusus | setara (ketuk lagi = belum dinilai)
+function setNilai(i,v){
+  ubahMetaEntri(i,function(e){
+    if(e.kamus===v){delete e.kamus;if(v==="setara"&&e.translation===e.original&&awal[i]!==e.original) e.translation=awal[i];return}
+    if(v==="setara"){if(awal[i]&&awal[i]!==e.original) e.tl_ai=awal[i];e.translation=e.original}
+    e.kamus=v;
+  });
+  var e=data.entries[i];
+  if(e.kamus===v&&kembaranDari(i,v).length){kembarBuka=i;kembarNilai=v;kembarLepas={};status(i)}
+  else if(kembarBuka===i){kembarBuka=-1;status(i)}
+}
+$("ext").onclick=function(ev){
+  if(!daftar.length) return;var i=daftar[pos],t=ev.target,id=t.id;
+  if(t.getAttribute&&t.getAttribute("data-nilai")){setNilai(i,t.getAttribute("data-nilai"));return}
+  if(t.getAttribute&&t.getAttribute("data-opsi")!==null&&t.getAttribute("data-opsi")!==undefined&&t.hasAttribute("data-opsi")){
+    var o=data.entries[i].opsi_arti[parseInt(t.getAttribute("data-opsi"),10)];
+    ubahMetaEntri(i,function(e){if(awal[i]) e.tl_ai=awal[i];e.translation=o.t;e.kamus="benar";e.sumber="manual"});return}
+  if(id==="xPakaiAI"){var ai=data.entries[i].tl_ai||"";$("tl").value=ai;$("tl").oninput();return}
+  if(id==="xKembar"){kembarBuka=i;kembarNilai=data.entries[i].kamus||null;kembarLepas={};status(i);return}
+  if(id==="xKembarBatal"){kembarBuka=-1;status(i);return}
+  if(id==="xKembarOk"){
+    var e=data.entries[i],n=0;
+    var v=kembarNilai;
+    kembaranDari(i,v).forEach(function(j){
+      if(kembarLepas[j]) return;var x=data.entries[j],r=targetKembar(i,j,v);
+      if(x.translation!==r[0]){
+        if(awal[j]&&awal[j]!==r[0]&&awal[j]!==x.original) x.tl_ai=awal[j];
+        x.translation=r[0];x.sumber=v==="setara"?"manual":"kembar";if(r[1]) x.disesuaikan=true; else delete x.disesuaikan;
+        delete x.ui_kembali;
+      }
+      if(v) x.kamus=v; else if(e.kamus) x.kamus=e.kamus;
+      if(x.translation!==awal[j]) edit[j]=1; else delete edit[j];
+      if(metaDari(x)!==awalMeta[j]) ubahMeta[j]=1; else delete ubahMeta[j];
+      n++;
+    });
+    kembarBuka=-1;hitungSemua();hitungan();tandai();simpanDraf();status(i);
+    $("sv").textContent=n+" kalimat kembar diperbarui · belum disimpan";return}
+  if(id==="xBukanLain") ubahMetaEntri(i,function(e){delete e.lain;e.bukan_lain=true;if((e.translation||"")===e.original) e.translation=""});
+  else if(id==="xLain") ubahMetaEntri(i,function(e){delete e.bukan_lain;e.lain=true;if(!(e.translation||"").trim()) e.translation=e.original});
+};
+$("ext").onchange=function(ev){
+  if(ev.target.hasAttribute&&ev.target.hasAttribute("data-kb")){kembarLepas[parseInt(ev.target.getAttribute("data-kb"),10)]=!ev.target.checked;return}
+  if(!daftar.length||ev.target.id!=="xSetuju") return;var on=ev.target.checked;
+  ubahMetaEntri(daftar[pos],function(e){e.boleh=on?true:null});
+};
+$("meta").onclick=function(ev){
+  var t=ev.target;while(t&&t!==this&&t.id!=="cPem") t=t.parentNode;
+  if(!t||t.id!=="cPem"||!daftar.length) return;
+  var i=daftar[pos],e=data.entries[i];
+  var v=prompt("Nama pembicara untuk baris ini (kosongkan bila narasi).\nKoreksi ini dipakai AI untuk gaya bicara dan dipertahankan saat Ekstrak ulang.",e.pembicara||"");
+  if(v===null) return;v=v.trim();
+  var sama=[];if(v!==(e.pembicara||"")&&grupOf[i]){for(var k=0;k<data.entries.length;k++) if(k!==i&&grupOf[k]===grupOf[i]&&(data.entries[k].pembicara||"")===(e.pembicara||"")&&e.pembicara) sama.push(k)}
+  ubahMetaEntri(i,function(x){x.pembicara=v;x.pembicara_manual=true});
+  if(sama.length&&confirm("Ganti juga "+sama.length+" baris lain di grup ini yang pembicaranya sama?")){
+    sama.forEach(function(k){var x=data.entries[k];x.pembicara=v;x.pembicara_manual=true;if(metaDari(x)!==awalMeta[k]) ubahMeta[k]=1});
+    simpanDraf();hitungan();tampil();
+  }
+};
+// diff per kata antara terjemahan saat file dibuka dan sekarang
+function tok(s){return s.split(/(\s+)/).filter(function(x){return x!==""})}
+function diff(a,b){
+  var A=tok(a),B=tok(b);
+  if(A.length*B.length>160000) return [[0,a],[1,b]];
+  var n=A.length,m=B.length,L=[],i,j;
+  for(i=0;i<=n;i++){L[i]=new Array(m+1).fill(0)}
+  for(i=n-1;i>=0;i--)for(j=m-1;j>=0;j--)L[i][j]=A[i]===B[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  var out=[];i=0;j=0;
+  while(i<n&&j<m){
+    if(A[i]===B[j]){out.push([2,A[i]]);i++;j++}
+    else if(L[i+1][j]>=L[i][j+1]){out.push([0,A[i]]);i++}
+    else{out.push([1,B[j]]);j++}
+  }
+  while(i<n){out.push([0,A[i++]])}
+  while(j<m){out.push([1,B[j++]])}
+  return out;
+}
+function tampilDif(i){
+  var e=data.entries[i],a=awal[i]||"",b=e.translation||"",h="";
+  if(a===b){$("dif").innerHTML='<div class="h">Belum ada perubahan pada entri ini sejak file dibuka.</div>';return}
+  h+='<div class="h">Sebelum → sesudah (<del>dihapus</del> / <ins>ditambah</ins>)</div>';
+  diff(a,b).forEach(function(p){
+    var t=esc(p[1]);h+=p[0]===0?"<del>"+t+"</del>":p[0]===1?"<ins>"+t+"</ins>":t;
+  });
+  $("dif").innerHTML=h;
+}
+function tandai(){kotor=true;$("bSimpan").disabled=false;$("sv").textContent="● ada perubahan belum disimpan"}
+function simpanDraf(){
+  if(!kunciDraf) return;
+  var d={};
+  for(var k=0;k<data.entries.length;k++){
+    if(!diubah(k)) continue;var e=data.entries[k],o={t:e.translation};
+    if(ubahMeta[k]){o.m={};KUNCI_META.forEach(function(x){o.m[x]=e[x]===undefined?null:e[x]})}
+    d[k]=o;
+  }
+  taruh(kunciDraf,JSON.stringify(d));
+}
+function tampilIndeks(j,n){
+  var h='<p><b>'+esc(n)+'</b>: daftar bagian hasil ekstrak (versi program '+esc(j.versi_program||"?")+'). Buka file bagiannya untuk mengedit.</p><table>';
+  (j.bagian||[]).forEach(function(b){h+='<tr><td><code>'+esc(b.file)+'</code><br><span class="sv">'+esc(b.judul||"")+'</span></td><td class="n">'+(b.selesai||0)+' / '+(b.jumlah||0)+'</td></tr>'});
+  $("idx").innerHTML=h+'</table>';$("idx").style.display="block";$("hint").style.display="none";
+  $("main").className="";$("bar").style.display="none";$("nav").style.display="none";$("strip").style.display="none";$("inf").style.display="none";$("bRing").style.display="none";
+  $("jud").textContent=n;$("sub").textContent="Daftar semua file hasil ekstrak";data=null;
+}
+function muat(teks,n){
+  var j;
+  try{j=JSON.parse(teks.replace(/^\ufeff/,""))}catch(e){alert("File bukan JSON yang valid:\n"+e.message);return}
+  if(j&&Array.isArray(j.bagian)&&!j.grup&&!j.entries){tampilIndeks(j,n);return}
+  var es=[];grupOf=[];fitur={};
+  if(j&&Array.isArray(j.grup)){
+    fmt="bagian";
+    j.grup.forEach(function(g){(g.entries||[]).forEach(function(e){es.push(e);grupOf.push(g.judul||"")})});
+    (j.fitur||[]).forEach(function(f){fitur[f]=1});
+  }else if(j&&Array.isArray(j.entries)){
+    fmt="datar";es=j.entries;
+    es.forEach(function(e){grupOf.push(e.grup||"")});
+    var tinjau=es.some(function(e){return "alasan" in e||"boleh" in e});
+    (tinjau?["grup","setujui","alasan"]:["grup","pembicara","kembalikan_ke_bagian"]).forEach(function(f){fitur[f]=1});
+  }else{alert("Ini bukan file hasil ekstrak penerjemah (tidak ada 'grup' atau 'entries').");return}
+  es.forEach(function(e){if(typeof e.translation!=="string") e.translation=e.translation||""});
+  asal=j;data={entries:es};nama=n||"translate.json";edit={};ubahMeta={};kotor=false;
+  awal=es.map(function(e){return e.translation||""});awalMeta=es.map(metaDari);
+  // pilihan grup
+  var gs=[],hit={};grupOf.forEach(function(g){if(!g) return;if(!hit[g]){hit[g]=0;gs.push(g)}hit[g]++});
+  var go='<option value="">Semua grup ('+gs.length+')</option>'+gs.map(function(g){return '<option value="'+esc(g).replace(/"/g,"&quot;")+'">'+esc(g)+' ('+hit[g]+')</option>'}).join("");
+  $("grp").innerHTML=go;$("grp").style.display=gs.length>1?"":"none";
+  Array.prototype.forEach.call($("flt").options,function(o){var f=o.getAttribute("data-f");if(f){o.hidden=!punya(f);o.disabled=!punya(f)}});
+  $("flt").value="all";
+  var info="";
+  if(fmt==="bagian") info='<b>'+esc(j.bagian||n)+'</b> · '+esc(j.keterangan||"")+(j.lokasi?'<br>📁 Setelah disimpan, taruh file menimpa: <code>'+esc(j.lokasi)+'</code>':'');
+  else if(punya("setujui")) info='<b>Perlu tinjau</b> · komentar, script & plugin. Hanya baris yang disetujui yang diterjemahkan dan disuntik.';
+  else info='<b>translate.json (format lama)</b> · Program versi baru mengubahnya otomatis ke folder <code>teks/</code> saat dijalankan; sebaiknya edit file di folder itu.';
+  $("inf").innerHTML=info;$("inf").style.display="block";$("idx").style.display="none";
+  kunciDraf="draf2:"+(j.lokasi||nama)+":"+es.length;
+  var d=ambil(kunciDraf);
+  if(d){try{
+    var o=JSON.parse(d),c=0;
+    for(var k in o){var e=es[k];if(!e) continue;var v=o[k];
+      if(typeof v==="string") v={t:v};
+      e.translation=v.t;if(v.t!==awal[k]) edit[k]=1;
+      if(v.m){KUNCI_META.forEach(function(x){if(v.m[x]===null) delete e[x]; else e[x]=v.m[x]});if(metaDari(e)!==awalMeta[k]) ubahMeta[k]=1}
+      c++}
+    if(c) kotor=true;
+  }catch(e){}}
+  var di=ambil("istilah");
+  if(di!==null&&!$("istTxt").value){$("istTxt").value=di;istilah=parseIstilah(di)}
+  hitungSemua();hitungan();
+  $("jud").textContent=nama.replace(/\.json$/i,"");$("sub").textContent=es.length+" baris"+(j.engine?" · game "+j.engine:"");
+  $("hint").style.display="none";$("bar").style.display="flex";$("strip").style.display="flex";$("nav").style.display="flex";$("bRing").style.display="";$("main").className="on";
+  $("bSimpan").disabled=!kotor;$("sv").textContent=kotor?"draf dipulihkan":"";
+  pos=0;susun();
+}
+$("bBuka").onclick=function(){$("f").click()};
+$("bBuka2").onclick=function(){$("f").click()};
+$("bLanjut").onclick=function(){var l=$("lanjut");l.className=l.className.indexOf("on")>=0?"lanjut":"lanjut on"};
+var BANTU='<h3>Cara kerja singkat</h3><p>Program penerjemah mengambil teks dari game (<b>Ekstrak</b>), menerjemahkannya dengan AI, lalu memasukkannya kembali ke game (<b>Inject</b>). Editor ini dipakai di tengahnya: untuk membaca dan memperbaiki terjemahan sebelum dimasukkan ke game.</p>'+
+ '<h3>Langkah</h3><ol><li>Tekan <b>📂 Buka file</b>, pilih file di <code>_kerja/NamaGame/teks/</code>.</li><li>Baca teks asli di atas, perbaiki terjemahan di bawah. Pindah dengan <b>Berikutnya ▶</b>.</li><li>Tekan <b>💾 Simpan</b>, pindahkan file yang terunduh menimpa file lama.</li><li>Di program penerjemah, pilih <b>menu 3 (Inject)</b> agar perubahan masuk ke game.</li></ol>'+
+ '<h3>Arti warna</h3><p><span class="wr" style="background:var(--ok)"></span><b>Hijau ✓ Aman</b>: siap masuk game.<br><span class="wr" style="background:var(--wr)"></span><b>Merah ✗</b>: harus diperbaiki dulu (kode game beda).<br><span class="wr" style="background:var(--am)"></span><b>Kuning 👀</b>: sebaiknya dicek, tapi tetap masuk game.<br><span class="wr" style="background:var(--ln)"></span><b>Abu-abu</b>: belum diterjemahkan / sama dengan asli.</p>'+
+ '<h3>Kata-kata yang sering muncul</h3><dl>'+
+ '<dt>Kode game</dt><dd>Potongan khusus di teks, misalnya <code>\\C[2]</code>, <code>\\N[1]</code>, <code>[r]</code>, <code>{b}</code>, <code>%s</code>. Gunanya mengatur warna, menampilkan nama, jeda, dsb. Ditampilkan berwarna di teks asli. <b>Salin persis</b>, jangan diterjemahkan atau dihapus.</dd>'+
+ '<dt>Inject</dt><dd>Memasukkan terjemahan ke file game. Dilakukan di program penerjemah (menu 3), bukan di editor.</dd>'+
+ '<dt>Kamus</dt><dd>Catatan terjemahan yang sudah ada, dipakai ulang agar kalimat yang sama diterjemahkan sama. Nilai (Benar/Netral/Khusus/Setara) membantu kamus.</dd>'+
+ '<dt>Kalimat kembar</dt><dd>Kalimat lain yang aslinya sama (hanya beda tanda baca/spasi). Saat kamu memberi nilai atau memperbaiki, editor menawarkan untuk menerapkannya juga ke kalimat kembar.</dd>'+
+ '<dt>Pembicara</dt><dd>Tokoh yang mengucapkan kalimat. Ketuk chip 🗣 untuk membetulkan; dipakai AI untuk menyesuaikan gaya bicara.</dd>'+
+ '<dt>Teks menu kepanjangan</dt><dd>Kotak menu di game sempit. Bila terjemahan terlalu panjang, program memakai teks asli. Tulis versi yang lebih pendek bila mau.</dd>'+
+ '<dt>Ditahan / Setujui</dt><dd>Nama yang dipakai bagian dalam game tidak diterjemahkan, kecuali kamu setujui.</dd></dl>'+
+ '<h3>Tips</h3><ul><li>Pilih <b>Tampilkan: ✗ Harus diperbaiki</b> untuk melihat baris yang perlu dibetulkan saja.</li><li>Tombol <b>⚠ Masalah</b> melompat ke masalah berikutnya.</li><li>Tombol <b>📋 Ringkasan</b> berisi daftar semua yang kamu ubah.</li><li>Pintasan: Alt+← / Alt+→ pindah baris, Ctrl+S simpan.</li><li>Perubahan disimpan otomatis sebagai draf di peramban ini.</li></ul>';
+$("bBantu").onclick=function(){$("bantuIsi").innerHTML=BANTU;$("bantu").className="modal on"};
+$("bantuTutup").onclick=function(){$("bantu").className="modal"};
+$("bantu").onclick=function(ev){if(ev.target===this) this.className="modal"};
+$("f").onchange=function(){
+  var f=this.files[0];if(!f) return;
+  if(kotor&&!confirm("Ada perubahan yang belum disimpan. Tetap buka file lain?")){this.value="";return}
+  var r=new FileReader();r.onload=function(){muat(r.result,f.name)};r.readAsText(f,"utf-8");this.value="";
+};
+$("tl").oninput=function(){
+  if(!daftar.length) return;
+  var i=daftar[pos],e=data.entries[i];
+  e.translation=this.value;
+  if(this.value!==awal[i]){
+    edit[i]=1;
+    {
+      // versi yang sedang diperbaiki = terjemahan saat file dibuka (dipakai program untuk Netral/Khusus)
+      if(awal[i]&&awal[i]!==e.original) e.tl_ai=awal[i];
+      var dariKamus=["kamus_lokal","kamus_global","kembar"].indexOf(e.sumber)>=0||!!e.pilih_ai;
+      if(dariKamus&&!e.kamus) e.kamus="netral";       // menyunting hasil kamus/pilihan arti = Netral (bisa diganti Khusus)
+      if(e.kamus==="setara"&&this.value!==e.original) delete e.kamus;
+      e.sumber="manual";delete e.disesuaikan;delete e.ui_kembali;
+    }
+  }else{
+    delete edit[i];
+    var a0=JSON.parse(awalMeta[i]);KUNCI_META.forEach(function(k){if(a0[k]===undefined) delete e[k]; else e[k]=a0[k]});
+  }
+  if(metaDari(e)!==awalMeta[i]) ubahMeta[i]=1; else delete ubahMeta[i];
+  perbarui(i);tandai();simpanDraf();status(i);
+};
+function pindah(d){
+  if(!daftar.length) return;
+  var n=pos+d;if(n<0||n>=daftar.length) return;
+  pos=n;tampil();
+}
+$("bPrev").onclick=function(){pindah(-1)};
+$("bNext").onclick=function(){pindah(1)};
+$("no").onchange=function(){var n=parseInt(this.value,10);if(n>=1&&n<=daftar.length){pos=n-1}tampil()};
+$("flt").onchange=function(){pos=0;susun()};
+$("grp").onchange=function(){pos=0;susun()};
+$("bBenarSemua").onclick=function(){
+  if(!data) return;
+  var c=daftar.filter(function(i){var e=data.entries[i];return !e.kamus&&(e.translation||"").trim()&&e.translation!==e.original&&!e.dilewati&&!e.lain});
+  if(!c.length){alert("Tidak ada baris belum dinilai (yang sudah diterjemahkan) di daftar yang tampil.");return}
+  if(!confirm("Tandai "+c.length+" baris yang tampil sebagai ✓ Benar?\nBaris yang sudah dinilai tidak diubah.")) return;
+  c.forEach(function(i){var e=data.entries[i];e.kamus="benar";if(metaDari(e)!==awalMeta[i]) ubahMeta[i]=1});
+  hitungan();tandai();simpanDraf();tampil();
+};
+$("eng").onchange=function(){hitungSemua();hitungan();susun(daftar[pos])};
+var tq;$("q").oninput=function(){clearTimeout(tq);tq=setTimeout(function(){pos=0;susun()},250)};
+$("bSalin").onclick=function(){if(!daftar.length) return;var i=daftar[pos];$("tl").value=data.entries[i].original;$("tl").oninput()};
+$("bKos").onclick=function(){if(!daftar.length) return;$("tl").value="";$("tl").oninput();$("tl").focus()};
+$("bDif").onclick=function(){
+  if(!daftar.length) return;
+  var on=$("dif").className!=="on";
+  $("dif").className=on?"on":"";$("bDif").textContent=on?"Sembunyikan perubahan":"Lihat perubahan";
+  if(on){tampilDif(daftar[pos]);$("dif").scrollIntoView({block:"nearest"})}
+};
+// loncat ke entri bermasalah berikutnya (dari seluruh daftar, filter dibersihkan bila perlu)
+function lompat(i){
+  $("flt").value="all";$("q").value="";susun(i);
+  pos=daftar.indexOf(i);if(pos<0)pos=0;tampil();$("ov").className="";
+}
+$("bMas").onclick=function(){
+  if(!data) return;
+  var cur=daftar.length?daftar[pos]:-1,n=data.entries.length;
+  for(var k=1;k<=n;k++){var i=(cur+k)%n;if(stat[i].s==="error"){lompat(i);return}}
+  alert("Tidak ada entri bermasalah. Semua kode game aman.");
+};
+var tabAktif="b";
+$("istc").onclick=function(ev){
+  var t=ev.target;if(!t.getAttribute||t.getAttribute("data-k")===null) return;
+  var x=istilah[parseInt(t.getAttribute("data-k"),10)],ta=$("tl");if(!x||ta.disabled) return;
+  ta.focus();ta.setRangeText(x[1],ta.selectionStart,ta.selectionEnd,"end");ta.oninput();
+};
+function jmlUbah(){var c=0;for(var i=0;i<data.entries.length;i++) if(diubah(i)) c++;return c}
+function isiRingkasan(){
+  var h="",c=0,keys=[];
+  $("lst").style.display=tabAktif==="i"?"none":"";$("istBox").className=tabAktif==="i"?"on":"";
+  if(tabAktif==="i"){
+    $("tabB").textContent="Berubah ("+jmlUbah()+")";$("tabM").textContent="Bermasalah ("+jmlMasalah+")";$("tabP").textContent="Perhatian ("+jmlMutu+")";
+    ["b","m","p","i"].forEach(function(k){$("tab"+k.toUpperCase()).className="btn"+(tabAktif===k?" on":"")});return;
+  }
+  if(tabAktif==="b"){for(var i3=0;i3<data.entries.length;i3++) if(diubah(i3)) keys.push(i3)}
+  else if(tabAktif==="p"){for(var i2=0;i2<data.entries.length;i2++) if(mut[i2]&&mut[i2].length) keys.push(i2)}
+  else{for(var i=0;i<data.entries.length;i++) if(stat[i].s==="error") keys.push(i)}
+  if(!keys.length) h='<p class="sv">'+(tabAktif==="b"?"Belum ada entri yang kamu ubah.":tabAktif==="p"?"Tidak ada peringatan mutu.":"Tidak ada entri bermasalah. Semua aman.")+'</p>';
+  keys.slice(0,300).forEach(function(i){
+    var e=data.entries[i],st=stat[i];
+    h+='<div class="it" data-i="'+i+'"><div class="n">#'+(e.no!==undefined?e.no:i)+' · '+esc(grupOf[i]||e.file||"")+(e.pembicara?' · 🗣 '+esc(e.pembicara):"")+(ubahMeta[i]?' · <b>info diubah</b>':"")+(stat[i].s==="error"?' · <b style="color:var(--wr)">akan dilewati</b>':"")+'</div>';
+    h+='<div class="o">'+esc(e.original)+'</div>';
+    if(tabAktif==="b"){
+      var b=awal[i]||"";
+      h+='<div class="t">'+(b?'<del>'+esc(b)+'</del><br>':'')+'<ins>'+esc(e.translation||"")+'</ins></div>';
+    }else{
+      h+='<div class="t">'+esc(e.translation||"")+'</div>';
+    }
+    if(tabAktif==="p"&&mut[i]&&mut[i].length) h+='<div class="m" style="color:var(--am)">'+mut[i].map(function(k){return esc(labelMutu(k,e))}).join(" · ")+'</div>';
+    if(st.hilang.length||st.lebih.length) h+='<div class="m">'+(st.hilang.length?'hilang: '+st.hilang.map(esc).join(" "):"")+(st.hilang.length&&st.lebih.length?" · ":"")+(st.lebih.length?'berlebih: '+st.lebih.map(esc).join(" "):"")+'</div>';
+    h+="</div>";
+  });
+  if(keys.length>300) h+='<p class="sv">Menampilkan 300 pertama dari '+keys.length+'.</p>';
+  $("lst").innerHTML=h;
+  $("tabB").textContent="Berubah ("+jmlUbah()+")";
+  $("tabM").textContent="Bermasalah ("+jmlMasalah+")";$("tabP").textContent="Perhatian ("+jmlMutu+")";
+  ["b","m","p","i"].forEach(function(k){$("tab"+k.toUpperCase()).className="btn"+(tabAktif===k?" on":"")});
+}
+$("bRing").onclick=function(){isiRingkasan();$("ov").className="on"};
+$("ovTutup").onclick=function(){$("ov").className=""};
+$("tabB").onclick=function(){tabAktif="b";isiRingkasan()};
+$("tabM").onclick=function(){tabAktif="m";isiRingkasan()};
+$("tabP").onclick=function(){tabAktif="p";isiRingkasan()};
+$("tabI").onclick=function(){tabAktif="i";isiRingkasan()};
+// ---- istilah ----
+var tIst;
+function istilahBerubah(){
+  istilah=parseIstilah($("istTxt").value);
+  try{localStorage.setItem("istilah",$("istTxt").value)}catch(e){}
+  if(data){hitungSemua();hitungan();if(daftar.length) status(daftar[pos])}
+}
+$("istTxt").oninput=function(){clearTimeout(tIst);tIst=setTimeout(istilahBerubah,300)};
+$("istBuka").onclick=function(){$("fi").click()};
+$("fi").onchange=function(){var f=this.files[0];if(!f) return;var r=new FileReader();r.onload=function(){$("istTxt").value=r.result.replace(/^\uFEFF/,"");istilahBerubah()};r.readAsText(f,"utf-8");this.value=""};
+$("istSimpan").onclick=function(){
+  var blob=new Blob([$("istTxt").value],{type:"text/plain"});var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);a.download="istilah.txt";document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000);
+};
+$("lst").onclick=function(ev){var t=ev.target;while(t&&t!==this&&!t.getAttribute("data-i"))t=t.parentNode;if(t&&t.getAttribute&&t.getAttribute("data-i"))lompat(parseInt(t.getAttribute("data-i"),10))};
+$("bSimpan").onclick=function(){
+  if(!data) return;
+  if(jmlMasalah&&!confirm(jmlMasalah+" entri kodenya berbeda dari asli dan akan DILEWATI saat Inject.\nTetap simpan sekarang?")) return;
+  if(fmt==="bagian"){asal.jumlah=data.entries.length;asal.selesai=data.entries.filter(function(e){return (e.translation||"").trim()}).length}
+  var blob=new Blob([JSON.stringify(asal,null,fmt==="bagian"?1:2)],{type:"application/json"});
+  var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=nama.replace(/\s*\(\d+\)(?=\.json$)/,"");
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000);
+  kotor=false;$("bSimpan").disabled=true;$("sv").textContent=(asal.lokasi?"taruh di "+asal.lokasi+" · ":"")+"tersimpan "+new Date().toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"});
+};
+document.addEventListener("keydown",function(ev){
+  if(ev.altKey&&ev.key==="ArrowRight"){ev.preventDefault();pindah(1)}
+  if(ev.altKey&&ev.key==="ArrowLeft"){ev.preventDefault();pindah(-1)}
+  if((ev.ctrlKey||ev.metaKey)&&ev.key==="s"){ev.preventDefault();if(!$("bSimpan").disabled)$("bSimpan").click()}
+});
+window.addEventListener("beforeunload",function(e){if(kotor){e.preventDefault();e.returnValue=""}});
+})();
+</script>
+</body>
+</html>
