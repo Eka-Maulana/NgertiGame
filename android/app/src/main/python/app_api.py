@@ -9,6 +9,7 @@ import ctypes
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -55,11 +56,79 @@ def siapkan(root, dir_bin="", penanda=None):
         P = importlib.reload(P)
     if penanda is not None:
         P.PENANDA = penanda
+    _pasang_tampilan()
     os.makedirs(P.KERJA, exist_ok=True)
     P.muat_pengaturan()
     if not os.path.exists(P.FILE_SET):
         P.simpan_pengaturan()
     return {"versi": P.VERSI, "root": _ROOT}
+
+
+def _pasang_tampilan():
+    """Di aplikasi, menu berkotak tidak dicetak sebagai teks: datanya dikirim ke tampilan (jadi tombol),
+    dan kotak info dicetak polos tanpa garis (tidak rusak di layar sempit)."""
+    def menu(judul, bagian, status=None, sorot=None, kaki=None):
+        data = {"judul": str(judul), "status": [str(x) for x in (status or [])], "sorot": sorot,
+                "kaki": str(kaki or ""), "bagian": []}
+        for hj, items in bagian:
+            data["bagian"].append({"judul": hj or "", "isi": [
+                {"k": str(it[0]), "t": str(it[1]), "gaya": it[2] if len(it) > 2 else "",
+                 "ket": it[3] if len(it) > 3 else ""} for it in items]})
+        print(f"\n■ {judul}")
+        K.menu = data                     # setelah print: print membersihkan K.menu
+
+    def kotak(judul, baris):
+        print(f"\n■ {judul}")
+        for b in baris:
+            print(f"  {b}")
+
+    P.UI.menu = menu
+    P.UI.kotak = kotak
+
+
+# ---------------------------------------------------------------- pengaturan AI (layar sendiri di aplikasi)
+_JENIS_KEY = {"gemini": "gemini_keys", "groq": "groq_keys"}
+
+
+def pengaturan_ai():
+    S = P.SET
+    return {"gemini": [P.samarkan(k) for k in S.get("gemini_keys", [])],
+            "groq": [P.samarkan(k) for k in S.get("groq_keys", [])],
+            "utama": S.get("penyedia_utama", "gemini"),
+            "lain": len(S.get("penyedia_lain", []))}
+
+
+def tambah_key(jenis, key):
+    key = "".join(str(key).split())
+    if jenis not in _JENIS_KEY:
+        raise ValueError("Jenis tidak dikenal.")
+    if len(key) < 20:
+        raise ValueError("Itu bukan API key (terlalu pendek). Salin seluruh key dari situs penyedia lalu tempel.")
+    awal = {"gemini": "AIza", "groq": "gsk_"}[jenis]
+    peringatan = "" if key.startswith(awal) else f"Catatan: key {jenis} biasanya diawali '{awal}'. Pastikan tidak tertukar."
+    daftar = P.SET.setdefault(_JENIS_KEY[jenis], [])
+    if key in daftar:
+        raise ValueError("Key ini sudah tersimpan.")
+    daftar.append(key)
+    P.simpan_pengaturan()
+    return {"pesan": "API key tersimpan.", "peringatan": peringatan, **pengaturan_ai()}
+
+
+def hapus_key(jenis, nomor):
+    daftar = P.SET.get(_JENIS_KEY.get(jenis, ""), [])
+    if not 0 <= int(nomor) < len(daftar):
+        raise ValueError("Key tidak ditemukan.")
+    del daftar[int(nomor)]
+    P.simpan_pengaturan()
+    return pengaturan_ai()
+
+
+def atur_penyedia(nama):
+    if nama not in _JENIS_KEY:
+        raise ValueError("Penyedia tidak dikenal.")
+    P.SET["penyedia_utama"] = nama
+    P.simpan_pengaturan()
+    return pengaturan_ai()
 
 
 # ---------------------------------------------------------------- panggilan cepat (sinkron)
@@ -95,25 +164,144 @@ def _persen(pr):
     return baris, sorot, persen
 
 
+_KUNCI_TAMBAHAN = "folder_game_aplikasi"      # folder game di luar folder kerja yang dipilih pengguna
+
+
+def _cari_game_dalam(folder, maks=4):
+    """Folder game bisa berada beberapa tingkat di bawah (mis. hasil ekstrak ZIP: Game/Game/www)."""
+    for r, ds, _ in os.walk(folder):
+        if r[len(folder):].count(os.sep) >= maks:
+            ds[:] = []
+            continue
+        ds[:] = sorted(x for x in ds if not x.startswith((".", "_")))
+        for x in ds:
+            p = os.path.join(r, x)
+            if P.deteksi_game(p):
+                return p
+    return None
+
+
+def _info_game(folder, d, catatan=""):
+    g = {"nama": os.path.basename(folder), "folder": folder, "engine": d["engine"], "varian": d.get("varian") or "",
+         "mesin": P.NAMA_MESIN.get(d["engine"], d["engine"] if d["engine"] != "?" else "dalam kemasan"),
+         "apk": os.path.isfile(os.path.join(folder, P.APK_INFO)), "persen": None, "diekstrak": False,
+         "catatan": catatan, "tambahan": False}
+    try:
+        pr = P.Proyek(folder)
+        pr.engine, pr.varian, pr.root = d["engine"], d.get("varian"), d.get("root")
+        if P.ada_teks(pr):
+            g["diekstrak"] = True
+            g["persen"] = _persen(pr)[2]
+    except Exception:
+        pass
+    return g
+
+
 def daftar():
-    games = []
-    for nama, folder, d in P.daftar_game():
-        g = {"nama": nama, "folder": folder, "engine": d["engine"], "varian": d.get("varian") or "",
-             "mesin": P.NAMA_MESIN.get(d["engine"], d["engine"] if d["engine"] != "?" else "dalam kemasan"),
-             "apk": os.path.isfile(os.path.join(folder, P.APK_INFO)), "persen": None, "diekstrak": False}
+    games, lain, sudah = [], [], set()
+
+    def kunci(p):
+        return os.path.normcase(os.path.realpath(p))
+
+    for nama in sorted(os.listdir(_ROOT)):
+        p = os.path.join(_ROOT, nama)
+        if not os.path.isdir(p) or nama.startswith((".", "_")) or nama == "__pycache__":
+            continue
+        d = P.deteksi_game(p)
+        if d:
+            games.append(_info_game(p, d))
+            sudah.add(kunci(p))
+            continue
+        dalam = _cari_game_dalam(p)
+        if dalam:
+            games.append(_info_game(dalam, P.deteksi_game(dalam), "ditemukan di " + os.path.relpath(dalam, _ROOT)))
+            sudah.add(kunci(dalam))
+            continue
         try:
-            pr = P.Proyek(folder)
-            pr.engine, pr.varian, pr.root = d["engine"], d.get("varian"), d.get("root")
-            if P.ada_teks(pr):
-                g["diekstrak"] = True
-                g["persen"] = _persen(pr)[2]
-        except Exception:
-            pass
-        games.append(g)
-    sudah = {os.path.normcase(os.path.abspath(g["folder"])) for g in games}
+            isi = [x for x in os.listdir(p) if not x.startswith(".")]
+        except OSError:
+            isi = []
+        lain.append({"nama": nama, "path": p, "alasan": "folder kosong" if not isi else
+                     "engine game tidak dikenali (" + ", ".join(sorted(isi)[:4]) + (", ..." if len(isi) > 4 else "") + ")"})
+    for p in list(P.SET.get(_KUNCI_TAMBAHAN, [])):
+        if kunci(p) in sudah or not os.path.isdir(p):
+            continue
+        d = P.deteksi_game(p)
+        if d:
+            g = _info_game(p, d, "di " + p)
+            g["tambahan"] = True
+            games.append(g)
+            sudah.add(kunci(p))
     apks = [{"nama": os.path.basename(a), "path": a, "ukuran": P.fmt_ukuran(os.path.getsize(a))}
-            for a in P.daftar_apk() if os.path.normcase(os.path.abspath(P.folder_untuk_apk(a))) not in sudah]
-    return {"games": games, "apks": apks, "root": _ROOT}
+            for a in P.daftar_apk() if kunci(P.folder_untuk_apk(a)) not in sudah]
+    return {"games": games, "lain": lain, "apks": apks, "root": _ROOT}
+
+
+def jelajah(path=""):
+    """Isi sebuah folder untuk pemilih folder: subfolder + tanda game."""
+    awal = "/storage/emulated/0"
+    path = os.path.realpath(path) if path and os.path.isdir(path) else _ROOT
+    try:
+        nama = sorted(x for x in os.listdir(path) if not x.startswith(".") and os.path.isdir(os.path.join(path, x)))
+    except OSError as e:
+        raise ValueError(f"Folder tidak bisa dibuka: {e}")
+    folder = []
+    for x in nama[:400]:
+        p = os.path.join(path, x)
+        try:
+            d = P.deteksi_game(p)
+        except Exception:
+            d = None
+        folder.append({"nama": x, "path": p,
+                       "game": (P.NAMA_MESIN.get(d["engine"], d["engine"]) if d else "")})
+    induk = os.path.dirname(path)
+    if not path.startswith(awal) or path == awal:
+        induk = awal if path != awal and os.path.isdir(awal) else ""
+    d = P.deteksi_game(path)
+    return {"path": path, "induk": induk, "folder": folder, "root": _ROOT,
+            "game": P.NAMA_MESIN.get(d["engine"], d["engine"]) if d else ""}
+
+
+def pakai_folder(path):
+    """Tambahkan folder game pilihan pengguna ke daftar (boleh di luar folder kerja)."""
+    path = os.path.realpath(path)
+    if not P.deteksi_game(path):
+        dalam = _cari_game_dalam(path)
+        if not dalam:
+            raise ValueError("Di folder ini tidak ditemukan game yang dikenali (RPG Maker, TyranoScript, Ren'Py, "
+                             "KiriKiri, Godot, Unity). Pilih folder yang berisi file game-nya.")
+        path = dalam
+    if os.path.dirname(path) != os.path.realpath(_ROOT):
+        daf = P.SET.setdefault(_KUNCI_TAMBAHAN, [])
+        if path not in daf:
+            daf.append(path)
+            P.simpan_pengaturan()
+    return {"folder": path, "nama": os.path.basename(path)}
+
+
+def pakai_folder_induk(path):
+    """Tambah massal: setiap subfolder yang berisi game ikut ditambahkan."""
+    path = os.path.realpath(path)
+    tambah = []
+    for x in sorted(os.listdir(path)):
+        p = os.path.join(path, x)
+        if x.startswith((".", "_")) or not os.path.isdir(p):
+            continue
+        try:
+            tambah.append(pakai_folder(p)["nama"])
+        except ValueError:
+            pass
+    if not tambah:
+        raise ValueError("Tidak ada subfolder berisi game yang dikenali di folder ini.")
+    return {"jumlah": len(tambah), "nama": tambah}
+
+
+def lupakan_folder(path):
+    daf = P.SET.get(_KUNCI_TAMBAHAN, [])
+    if path in daf:
+        daf.remove(path)
+        P.simpan_pengaturan()
+    return True
 
 
 def status(folder):
@@ -137,7 +325,122 @@ def status(folder):
     return {"nama": pr.nama, "folder": folder, "engine": pr.engine, "varian": pr.varian or "",
             "mesin": P.NAMA_MESIN.get(pr.engine, pr.engine), "apk": P.dari_apk(pr), "baris": baris,
             "sorot": sorot, "persen": persen, "diekstrak": bool(P.ada_teks(pr)), "teks": pr.dir_teks,
-            "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa)}
+            "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
+            "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr)}
+
+
+def _ukuran_folder(path, batas=20000):
+    total, n = 0, 0
+    for r, _, fs in os.walk(path):
+        for f in fs:
+            n += 1
+            if n > batas:
+                return total
+            try:
+                total += os.path.getsize(os.path.join(r, f))
+            except OSError:
+                pass
+    return total
+
+
+def _folder_info(pr):
+    """Folder yang dipakai game ini, untuk ditampilkan ke pengguna."""
+    out = [{"nama": "Folder game", "path": pr.folder, "ket": "File game yang dimainkan (diubah saat Inject)."}]
+    if os.path.isdir(pr.kerja):
+        out.append({"nama": "Folder terjemahan", "path": pr.kerja, "ket": "Teks hasil ekstrak, terjemahan, laporan."})
+    if os.path.isdir(pr.asli):
+        out.append({"nama": "Cadangan file asli", "path": pr.asli, "ket": "Salinan sebelum diubah (dipakai Pulihkan)."})
+    and_dir = os.path.join(P.DIR_ANDROID, pr.nama)
+    if os.path.isdir(and_dir):
+        out.append({"nama": "Hasil kecilkan ukuran", "path": and_dir, "ket": "Salinan game yang sudah dikecilkan."})
+    return out
+
+
+def _hasil_kompres(pr):
+    out = []
+    for p in (os.path.join(P.DIR_ANDROID, pr.nama), os.path.join(P.DIR_ANDROID, pr.nama + ".zip")):
+        if os.path.exists(p):
+            uk = os.path.getsize(p) if os.path.isfile(p) else _ukuran_folder(p)
+            out.append({"nama": os.path.basename(p) + ("" if os.path.isfile(p) else "/"), "path": p,
+                        "ukuran": P.fmt_ukuran(uk), "berkas": os.path.isfile(p),
+                        "waktu": time.strftime("%d-%m %H:%M", time.localtime(os.path.getmtime(p)))})
+    return out
+
+
+# ---------------------------------------------------------------- sampul game
+_NAMA_SAMPUL = ("icon", "cover", "title", "titles1", "banner", "splash", "ic_launcher", "logo", "window_icon", "thumb")
+
+
+def _cari_gambar_sampul(pr):
+    root = getattr(pr, "root", None) or pr.folder
+    calon = []
+    # RPG Maker MV/MZ: layar judul paling mewakili
+    for sub in ("img/titles1", "www/img/titles1"):
+        d = os.path.join(root, sub)
+        if os.path.isdir(d):
+            calon += sorted(os.path.join(d, f) for f in os.listdir(d)
+                            if f.lower().endswith((".png", ".rpgmvp", ".png_", ".jpg")))
+    for r, ds, fs in os.walk(pr.folder):
+        if r[len(pr.folder):].count(os.sep) >= 5:
+            ds[:] = []
+            continue
+        ds[:] = [x for x in ds if not x.startswith(".")]
+        for f in fs:
+            low = f.lower()
+            if low.endswith((".png", ".jpg", ".jpeg", ".webp", ".rpgmvp", ".png_")) and \
+                    any(k in low for k in _NAMA_SAMPUL):
+                calon.append(os.path.join(r, f))
+    return calon
+
+
+def _buka_gambar(path, pr):
+    from PIL import Image
+    low = path.lower()
+    data = open(path, "rb").read()
+    if low.endswith((".rpgmvp", ".png_")):
+        kunci = P._kunci_mv(pr)
+        if not kunci:
+            return None
+        data = P.mv_buka_aset(data, kunci)
+    im = Image.open(io.BytesIO(data))
+    im.load()
+    return im
+
+
+def sampul(folder):
+    """Gambar sampul game (data URL JPEG kecil) atau "" bila tidak ada. Disimpan di folder terjemahan."""
+    import base64
+    d = P.deteksi_game(folder)
+    if not d:
+        return ""
+    pr = P.Proyek(folder)
+    pr.engine, pr.varian, pr.root = d["engine"], d.get("varian"), d.get("root")
+    cache = os.path.join(pr.kerja, "sampul.jpg")
+    if not os.path.exists(cache):
+        if os.path.exists(cache + ".kosong"):
+            return ""
+        terbaik = None
+        for p in _cari_gambar_sampul(pr)[:40]:
+            try:
+                im = _buka_gambar(p, pr)
+            except Exception:
+                continue
+            if im is None or min(im.size) < 32:
+                continue
+            nilai = im.size[0] * im.size[1] * (4 if "title" in p.lower() else 1)
+            if terbaik is None or nilai > terbaik[0]:
+                terbaik = (nilai, im)
+        if terbaik is None:
+            open(cache + ".kosong", "w").close()
+            return ""
+        from PIL import Image
+        im = terbaik[1].convert("RGBA")
+        latar = Image.new("RGB", im.size, (20, 28, 60))
+        latar.paste(im, mask=im.split()[3])
+        latar.thumbnail((360, 360))
+        latar.save(cache, "JPEG", quality=82)
+    with open(cache, "rb") as f:
+        return "data:image/jpeg;base64," + base64.b64encode(f.read()).decode()
 
 
 def daftar_teks(dir_teks):
@@ -249,6 +552,7 @@ class _Kerja:
         self.galat = None
         self.batal = False
         self.no_tanya = 0
+        self.menu = None               # menu terakhir yang belum diikuti teks lain
 
 
 K = _Kerja()
@@ -262,6 +566,8 @@ class _Tulis(io.TextIOBase):
         if s:
             with K.kunci:
                 K.keluaran.append(str(s))
+                if str(s).strip():
+                    K.menu = None
         return len(s)
 
     def flush(self):
@@ -278,11 +584,13 @@ class _Tulis(io.TextIOBase):
 def _input(prompt=""):
     if threading.current_thread() is not K.thread:
         return ""
+    menu, K.menu = K.menu, None
     if prompt:
         sys.stdout.write(str(prompt))
+    rahasia = bool(re.search(r"api key|token|sandi|password", str(prompt), re.I))
     with K.kunci:
         K.no_tanya += 1
-        K.tanya = {"teks": str(prompt), "id": K.no_tanya}
+        K.tanya = {"teks": str(prompt), "id": K.no_tanya, "menu": menu, "rahasia": rahasia}
         K.ada_jawaban.clear()
     while not K.ada_jawaban.wait(0.2):
         if K.batal:
@@ -290,7 +598,7 @@ def _input(prompt=""):
     with K.kunci:
         j = K.jawaban or ""
         K.tanya = None
-    sys.stdout.write(j + "\n")
+    sys.stdout.write(("•" * min(len(j), 12) if rahasia and j else j) + "\n")   # key tidak ditampilkan di layar
     return j
 
 
@@ -346,6 +654,7 @@ def mulai(jenis, arg=None):
         raise RuntimeError("Masih ada proses yang berjalan.")
     with K.kunci:
         K.keluaran, K.tanya, K.jawaban, K.hasil, K.galat, K.batal = [], None, None, None, None, False
+        K.menu = None
         K.selesai = False
     K.thread = threading.Thread(target=_jalankan, args=(_tugas, jenis, arg), daemon=True, name="kerja")
     K.thread.start()
@@ -379,7 +688,10 @@ def batal():
 
 # ---------------------------------------------------------------- pintu masuk dari Kotlin
 _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
-          "impor": impor, "atur_lebar": atur_lebar, "mulai": mulai, "ambil": ambil, "jawab": jawab, "batal": batal}
+          "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
+          "hapus_key": hapus_key, "atur_penyedia": atur_penyedia,
+          "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
+          "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "mulai": mulai, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
 def panggil(nama, args_json="[]"):

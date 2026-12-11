@@ -99,6 +99,11 @@ def muat_pengaturan():
         if [str(x).lower() for x in SET.get("rgss_lewati", [])] == ["system"]:
             SET["rgss_lewati"] = []
         simpan_json(FILE_SET, SET)
+    for jenis in ("gemini_keys", "groq_keys"):                 # buang isian yang jelas bukan key (mis. "1")
+        bersih = [k for k in SET.get(jenis, []) if isinstance(k, str) and len(k.strip()) >= 20]
+        if len(bersih) != len(SET.get(jenis, [])):
+            SET[jenis] = bersih
+            simpan_json(FILE_SET, SET)
     if not SET["gemini_keys"]:
         SET["gemini_keys"] = [v for k, v in sorted(os.environ.items()) if k.startswith("GEMINI_API_KEY") and v.strip()]
     if not SET["groq_keys"]:
@@ -10634,9 +10639,12 @@ def menu_pengaturan():
         if p == "0":
             break
         if p in ("1", "2"):
-            k = tanya("Tempel API key (kosong = batal)")
-            if k:
-                SET["gemini_keys" if p == "1" else "groq_keys"].append(k.strip())
+            k = "".join(tanya("Tempel API key (kosong = batal)").split())
+            if k and len(k) < 20:
+                print("Itu bukan API key (terlalu pendek). Salin seluruh key dari situs penyedia lalu tempel.")
+            elif k:
+                SET["gemini_keys" if p == "1" else "groq_keys"].append(k)
+                print("API key tersimpan.")
         elif p == "3":
             semua = [("gemini_keys", i, k) for i, k in enumerate(SET["gemini_keys"])] + \
                     [("groq_keys", i, k) for i, k in enumerate(SET["groq_keys"])]

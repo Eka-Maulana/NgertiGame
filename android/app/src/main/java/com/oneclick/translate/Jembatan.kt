@@ -162,6 +162,15 @@ class Jembatan(private val a: MainActivity) {
     @JavascriptInterface
     fun versiAndroid(): Int = Build.VERSION.SDK_INT
 
+    /** Salin teks (mis. alamat folder) ke papan klip. */
+    @JavascriptInterface
+    fun salin(teks: String) {
+        a.runOnUiThread {
+            val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("One Click Translate", teks))
+        }
+    }
+
     /** Layar tetap menyala selama proses panjang berjalan. */
     @JavascriptInterface
     fun layarNyala(nyala: Boolean) {

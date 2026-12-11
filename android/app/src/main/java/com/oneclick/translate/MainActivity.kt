@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 web.evaluateJavascript("(window.tombolKembali && window.tombolKembali()) ? 1 : 0",
-                    ValueCallback { v -> if (v != "1") finish() })
+                    ValueCallback { v -> if (v == "0") finish() })   // hanya keluar bila halaman bilang boleh
             }
         })
         siapkanPython()
