@@ -14,7 +14,7 @@
         android:name=".Aplikasi"
         android:label="@string/nama_aplikasi"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Tema"
         android:requestLegacyExternalStorage="true"
         android:extractNativeLibs="true"

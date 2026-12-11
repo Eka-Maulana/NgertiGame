@@ -156,6 +156,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 .fol:active{background:var(--ac2)}
 .fol .t{flex:1;min-width:0;overflow-wrap:anywhere}
 .tengah{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:86vh;padding:24px}
+.logo.app{background:#000;overflow:hidden;padding:0}.logo.app img{width:100%;height:100%;display:block}
 .logo{width:88px;height:88px;border-radius:24px;background:linear-gradient(135deg,#3f86ff,#2a55d8);color:#fff;font-size:38px;font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:16px;box-shadow:0 8px 24px rgba(47,107,234,.35)}
 .putar{width:28px;height:28px;border:3px solid var(--ln);border-top-color:var(--ac);border-radius:50%;animation:p 1s linear infinite;margin:16px auto}
 @keyframes p{to{transform:rotate(360deg)}}
@@ -173,7 +174,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 
 <!-- ============ MEMUAT / IZIN ============ -->
 <section class="layar on" id="lMuat"><div class="tengah">
-  <div class="logo">Aa</div>
+  <div class="logo app"><img src="logo.png" alt=""></div>
   <h2 style="margin:0">One Click Translate</h2>
   <p class="mut" id="muatTeks">Menyiapkan penerjemah…</p>
   <div class="putar" id="muatPutar"></div>
@@ -190,7 +191,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 
 <!-- ============ TAB: BERANDA ============ -->
 <section class="layar" id="tBeranda">
-  <header><div class="logo" style="width:40px;height:40px;border-radius:12px;font-size:17px;margin:0 6px 0 0;box-shadow:none">Aa</div>
+  <header><div class="logo app" style="width:40px;height:40px;border-radius:12px;margin:0 6px 0 0;box-shadow:none"><img src="logo.png" alt=""></div>
     <div class="jdl"><h1>One Click Translate</h1><div class="sub">Terjemahkan game ke Bahasa Indonesia</div></div></header>
   <div class="isi">
     <div class="cari"><span id="ikCari"></span><input id="bCari" placeholder="Cari fitur atau game… (mis. apk, editor, kompres)" autocomplete="off"></div>
