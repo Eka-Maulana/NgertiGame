@@ -647,6 +647,9 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **Aplikasi 1.1.0**
+  - Tampilan responsif untuk tablet: isi dibatasi lebarnya dan di tengah, tab Alat dan ubin berkolom, dan di tablet mendatar navigasi pindah ke menu samping kiri. Rilis pertama yang bisa dipasang lewat **Pengaturan › Pembaruan aplikasi** dari versi 1.0.9.
+
 - **2026.12.12-i** (aplikasi 1.0.9)
   - Aplikasi: **pembaruan dari dalam aplikasi** (cek rilis GitHub, spanduk versi baru, unduh & pasang), **Bersihkan ruang**, **Hemat baterai**, APK terpisah per ABI (`-arm64` / `-arm32`), tanpa ffprobe, buka aplikasi dan daftar game lebih cepat. Lihat bagian 15.
   - `requests` dimuat saat pertama dipakai; durasi/bitrate media bisa dibaca tanpa ffprobe; pengaturan `hemat_daya`.
