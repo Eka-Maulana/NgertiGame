@@ -13,7 +13,7 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya.
 ![AI](https://img.shields.io/badge/AI-Gemini%20·%20Groq%20·%20OpenRouter-ffad3b)
 ![Biaya](https://img.shields.io/badge/biaya-gratis-ff6f7d)
 
-[**⬇ Unduh APK**](https://github.com/Eka-Maulana/One-Click-Translate-/releases/latest) · [Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md)
+[**⬇ Unduh APK**](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest) · [Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md)
 
 <br>
 
@@ -91,7 +91,8 @@ Cukup **satu key** untuk mulai. Kalau kuota satu penyedia habis, aplikasi otomat
 
 ### 📱 Aplikasi Android (disarankan)
 
-1. Unduh `OneClickTranslate-x.y.z.apk` dari halaman [**Releases**](https://github.com/Eka-Maulana/One-Click-Translate-/releases/latest), lalu pasang. Butuh Android 8.0 atau lebih baru (ARM 64-bit atau 32-bit).
+1. Unduh `OneClickTranslate-x.y.z.apk` dari halaman [**Releases**](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest), lalu pasang. Butuh Android 8.0 atau lebih baru (ARM 64-bit atau 32-bit).
+   > **Pindah dari versi 1.0.8 atau lebih lama?** Mulai versi 1.0.8b aplikasi memakai kunci tanda tangan baru, jadi tidak bisa dipasang di atas versi lama. Hapus dulu aplikasi lamanya (game, terjemahan, dan API key di folder `OneClickTranslate` tidak ikut terhapus; bila folder kerja pernah kamu ganti, pilih lagi foldernya), lalu pasang versi baru. Pembaruan berikutnya bisa dipasang di atasnya seperti biasa.
 2. Buka aplikasi dan izinkan **akses semua file**. Game disimpan di folder `OneClickTranslate` di memori HP.
 3. Buka **Pengaturan**, lalu tempel API key (lihat tabel di atas).
 4. Buka tab **Game**, tekan **＋**, lalu pilih APK, ZIP, atau folder game.

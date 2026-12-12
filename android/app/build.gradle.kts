@@ -43,23 +43,27 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
+    // Kunci tanda tangan rilis TIDAK disimpan di repo: CI mengambilnya dari GitHub Secrets
+    // (KUNCI_BASE64 = isi .p12 dalam base64, KUNCI_PASS = kata sandinya), lalu mengisi KUNCI_FILE.
+    // Tanpa KUNCI_FILE (bangun di komputer sendiri) APK ditandatangani kunci debug bawaan Android.
+    val kunciFile = System.getenv("KUNCI_FILE")?.takeIf { it.isNotBlank() && file(it).exists() }
     signingConfigs {
-        create("rilis") {
-            // Kunci tetap (di repo) agar APK versi baru bisa memperbarui versi lama tanpa uninstall.
-            // Bisa diganti lewat secret GitHub: KUNCI_BASE64 / KUNCI_PASS.
-            val dariSecret = System.getenv("KUNCI_FILE")
-            storeFile = file(dariSecret ?: "kunci/oneclick.p12")
-            storePassword = System.getenv("KUNCI_PASS") ?: "oneclicktranslate"
-            keyAlias = System.getenv("KUNCI_ALIAS") ?: "oneclick"
-            keyPassword = System.getenv("KUNCI_PASS") ?: "oneclicktranslate"
-            storeType = "pkcs12"
+        if (kunciFile != null) {
+            create("rilis") {
+                storeFile = file(kunciFile)
+                storePassword = System.getenv("KUNCI_PASS")
+                keyAlias = System.getenv("KUNCI_ALIAS")?.takeIf { it.isNotBlank() } ?: "oneclick"
+                keyPassword = System.getenv("KUNCI_PASS")
+                storeType = "pkcs12"
+            }
         }
     }
     buildTypes {
-        getByName("debug") { signingConfig = signingConfigs.getByName("rilis") }
+        val tanda = signingConfigs.findByName("rilis") ?: signingConfigs.getByName("debug")
+        getByName("debug") { signingConfig = tanda }
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("rilis")
+            signingConfig = tanda
         }
     }
     compileOptions {

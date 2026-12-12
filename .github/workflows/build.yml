@@ -88,9 +88,21 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; v="${v#.}"; else v="$(tr -d ' \r\n' < android/VERSI)-uji.${GITHUB_RUN_NUMBER}"; fi   # build branch: versi dasar + nomor uji, tidak tertukar dengan rilis
           echo "VERSI_APLIKASI=$v" >> "$GITHUB_ENV"
 
+      - name: Siapkan kunci tanda tangan
+        env:
+          KUNCI_BASE64: ${{ secrets.KUNCI_BASE64 }}
+        run: |
+          if [ -z "$KUNCI_BASE64" ]; then
+            echo "::error::Secret KUNCI_BASE64 belum diisi (Settings > Secrets and variables > Actions). APK tidak dibangun agar tidak tertanda tangan kunci lain."
+            exit 1
+          fi
+          printf '%s' "$KUNCI_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/kunci.p12"
+          echo "KUNCI_FILE=$RUNNER_TEMP/kunci.p12" >> "$GITHUB_ENV"
+
       - name: Bangun APK
         env:
           PYTHON_BUILD: ${{ steps.py.outputs.python-path }}
+          KUNCI_PASS: ${{ secrets.KUNCI_PASS }}
         run: gradle -p android assembleRelease --stacktrace
 
       - name: Beri nama APK
