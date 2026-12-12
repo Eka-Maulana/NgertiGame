@@ -161,4 +161,5 @@ APK dibangun otomatis oleh GitHub Actions setiap ada perubahan. Rilis dibuat dar
 ## Catatan
 
 - Gunakan untuk game yang kamu miliki secara sah. Hormati hak cipta pembuat game sebelum membagikan hasil terjemahan; patch terjemahan lebih aman dibagikan daripada game utuh.
+- **Lisensi**: [GNU GPL v3.0](LICENSE). Kamu boleh memakai, mengubah, dan membagikan program ini (termasuk APK-nya), asalkan kode sumbernya ikut dibagikan dengan lisensi yang sama.
 - Komponen pihak ketiga: ffmpeg, x264, dan libimagequant (GPL), huruf Plus Jakarta Sans (SIL Open Font License), dan ikon Material (Apache 2.0).
