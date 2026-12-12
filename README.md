@@ -115,6 +115,8 @@ Cukup **satu key** untuk mulai. Kalau kuota satu penyedia habis, aplikasi otomat
    - `OneClickTranslate-x.y.z-arm64.apk`: untuk hampir semua HP (ARM 64-bit). Pilih ini bila ragu.
    - `OneClickTranslate-x.y.z-arm32.apk`: hanya untuk HP lama 32-bit (bila yang arm64 menolak dipasang).
    - Setelah terpasang, versi baru bisa diunduh dan dipasang langsung dari aplikasi (**Pengaturan › Pembaruan aplikasi**); file yang cocok untuk HP-mu dipilih otomatis.
+   > **Muncul "Pemindaian aplikasi disarankan" dari Google Play Protect?** Tekan **Pindai aplikasi**, tunggu beberapa detik, lalu pemasangan berlanjut. Ini normal untuk aplikasi yang dipasang dari luar Play Store, dan bisa muncul lagi di setiap versi baru. Jangan pilih *Jangan instal apk*.
+   >
    > **Pindah dari versi 1.0.8 atau lebih lama?** Mulai versi 1.0.8b aplikasi memakai kunci tanda tangan baru, jadi tidak bisa dipasang di atas versi lama. Hapus dulu aplikasi lamanya (game, terjemahan, dan API key di folder `OneClickTranslate` tidak ikut terhapus; bila folder kerja pernah kamu ganti, pilih lagi foldernya), lalu pasang versi baru. Pembaruan berikutnya bisa dipasang di atasnya seperti biasa.
 2. Buka aplikasi dan izinkan **akses semua file**. Game disimpan di folder `OneClickTranslate` di memori HP.
 3. Buka **Pengaturan**, lalu tempel API key (lihat tabel di atas).
@@ -152,6 +154,12 @@ Tergantung jumlah teks dan kuota AI. Game RPG kecil biasanya beberapa menit, sed
 <summary><b>Bagaimana kalau hasilnya merusak game?</b></summary>
 
 File asli selalu dicadangkan sebelum diubah, dan setiap file diperiksa ulang setelah terjemahan dimasukkan. File yang gagal diperiksa otomatis dikembalikan ke asli. Kamu juga bisa membatalkan semuanya lewat ruang **Pulihkan**.
+</details>
+
+<details>
+<summary><b>Play Protect meminta memindai aplikasi. Apakah berbahaya?</b></summary>
+
+Tidak. Google Play Protect meminta pemindaian untuk setiap APK dari luar Play Store yang belum pernah dilihatnya, dan setiap versi baru dianggap file baru. Tekan **Pindai aplikasi**; setelah pemindaian selesai, aplikasi terpasang seperti biasa. Kode sumber aplikasi ini terbuka di repo ini, dan APK di halaman Releases dibangun otomatis oleh GitHub Actions dari kode tersebut.
 </details>
 
 <details>
