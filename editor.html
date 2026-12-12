@@ -354,6 +354,14 @@ body.app{--bg:#eef2ff;--pn:#fff;--tx:#121a36;--mut:#5c6790;--ln:#d6def6;--ac:#2f
       <option value="circus">Kode game: Circus</option>
       <option value="silky">Kode game: Silky's/AI6WIN</option>
       <option value="qlie">Kode game: QLIE</option>
+      <option value="majiro">Kode game: Majiro</option>
+      <option value="softpal">Kode game: Softpal</option>
+      <option value="age">Kode game: AGE/Eushully</option>
+      <option value="escude">Kode game: Escu:de</option>
+      <option value="itufuru">Kode game: Itufuru</option>
+      <option value="entis">Kode game: EntisGLS</option>
+      <option value="nexas">Kode game: NeXAS</option>
+      <option value="hexen">Kode game: HexenHaus</option>
     </select>
   </div>
 </div>
@@ -421,11 +429,20 @@ var POLA={
  fvp:/\\[nrt]|%[A-Za-z]/g,
  circus:/\\[A-Za-z]/g,
  silky:/\[[^\[\]\n]*\]/g,
- qlie:/\[[^\[\]\n]*\]|\\[A-Za-z]/g
+ qlie:/\[[^\[\]\n]*\]|\\[A-Za-z]/g,
+ majiro:/\[[^\[\]\/\n]+\/[^\[\]\/\n]+\]/g,
+ softpal:/<[^<>\n]{1,30}>/g,
+ age:/\[[^\[\]\/\n]+\/[^\[\]\/\n]+\]/g,
+ escude:/<[^<>\n]{1,20}>/g,
+ itufuru:/\\[A-Za-z]/g,
+ entis:/\\[A-Za-z]|<[^<>\n]{1,20}>/g,
+ nexas:/@v[A-Za-z0-9_]*\d|@[A-Za-z]/g,
+ hexen:/\\[A-Za-z]/g
 };
 var ENG_POLA={GODOT:"godot",UNITY:"unity",TYRANO:"tyrano",KIRIKIRI:"tyrano",RENPY:"renpy",MV:"rpgm",MZ:"rpgm",RGSS:"rpgm",
  NSCRIPTER:"nscripter",ARTEMIS:"artemis",BGI:"bgi",WILLPLUS:"willplus",SIGLUS:"siglus",
- CATSYSTEM2:"catsystem",YURIS:"yuris",FVP:"fvp",CIRCUS:"circus",SILKY:"silky",QLIE:"qlie"};
+ CATSYSTEM2:"catsystem",YURIS:"yuris",FVP:"fvp",CIRCUS:"circus",SILKY:"silky",QLIE:"qlie",
+ MAJIRO:"majiro",SOFTPAL:"softpal",AGE:"age",ESCUDE:"escude",ITUFURU:"itufuru",ENTIS:"entis",NEXAS:"nexas",HEXENHAUS:"hexen"};
 function jenis(e){
   var o=$("eng").value;if(o!=="auto") return o;
   if(asal&&asal.engine&&ENG_POLA[asal.engine]) return ENG_POLA[asal.engine];

@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.12-c"
+VERSI = "2026.12.12-d"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -837,7 +837,7 @@ def siapkan_game(folder):
     d = deteksi_game(folder)
     if not d:
         raise RuntimeError("Engine game tidak dikenali (bukan RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / "
-                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE).")
+                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus).")
     pr.bayangan = d.get("bayangan")     # kemasan (app.asar / package.nw) yang berdampingan dengan folder hasil bongkaran
     pr.kemasan = None
     pr.hasil_bukaan = None
@@ -8905,7 +8905,7 @@ def ql_baca_entri(sk, e, raw):
 
 
 # ----- naskah .s
-_QL_PERINTAH = tuple("^\\@*;#%$&<{}")
+_QL_PERINTAH = tuple("^\\@*;#%$&<{}％")
 
 
 def _ql_enc(d):
@@ -8913,6 +8913,8 @@ def _ql_enc(d):
         return "utf-8-sig"
     if d[:2] == b"\xff\xfe":
         return "utf-16"
+    if b"\0" in d:
+        return "utf-16-le"                  # naskah QLIE Unicode tanpa BOM
     return "cp932"
 
 
@@ -8934,6 +8936,11 @@ def ql_urai(teks):
                 pos += len(opsi) + 1
             continue
         if s.startswith(_QL_PERINTAH) or not JP.search(s):
+            continue
+        m = re.match(r"([A-Za-z0-9_]+),([^,]+),(.+)$", s)          # suara,nama,pesan
+        if m:
+            out.append((f"N{i}", m.group(2), "N", (i, awal + m.start(2), awal + m.end(2))))
+            out.append((f"L{i}", m.group(3), "M", (i, awal + m.start(3), awal + m.end(3))))
             continue
         m = re.match(r"【([^【】]+)】", s)
         if m:
@@ -9018,7 +9025,7 @@ def ql_ekstrak(pr):
                 if v not in nama_ada:
                     nama_ada[v] = entri("nama tokoh", f"nama:{v}", v, "nama")
                 continue
-            e = entri(rel, k, v, "pilihan" if j == "P" else "dialog")
+            e = entri(rel, k, v.replace("[n]", "\n"), "pilihan" if j == "P" else "dialog")
             if j == "M" and nm_aktif:
                 e["pembicara"] = nm_aktif
             if j == "M":
@@ -9074,7 +9081,7 @@ def ql_inject(pr, entries, lap):
                 baru = terjemahan_valid(e, KODE_QLIE, lap) if e else None
                 if baru is not None:
                     lap.dipakai += 1
-                    baru = baru.replace("\r", "").replace("\n", "\\n" if "\\n" in v else " ")
+                    baru = baru.replace("\r", "").replace("\n", "[n]")
                     if j == "P":
                         baru = baru.replace(",", "，")
             if baru is not None and baru != v:
@@ -9126,6 +9133,2315 @@ def ql_inject(pr, entries, lap):
     return n
 
 
+# ---------------------------------------------------------- Majiro (.mjo lepas atau di dalam scenario.arc)
+# .mjo: "MajiroObjV1.000"/"MajiroObjX1.000" (X = bytecode di-XOR tabel CRC-32 sebagai 1024 byte),
+# u32 main, u32 jumlah baris, u32 jumlah fungsi, (u32 hash, u32 offset) x n, u32 ukuran bytecode, bytecode.
+# Instruksi: opcode u16 + operand menurut tabel encoding (riset format majiro-py, MIT). Teks = opcode 0x840,
+# string = 0x801; lompatan relatif akhir instruksi (j), switch relatif akhir tiap kasus. Teks ditulis ulang,
+# semua lompatan, switch, tabel fungsi dan main dihitung ulang.
+# Arsip "MajiroArcV1/2/3.000": dibangun ulang (urutan, hash & nama tetap; offset/ukuran baru).
+KODE_MAJIRO = re.compile(r"\[[^\[\]/\n]+/[^\[\]/\n]+\]")
+
+
+def _mj_tabel_crc():
+    out = bytearray()
+    for n in range(256):
+        c = n
+        for _ in range(8):
+            c = (c >> 1) ^ 0xEDB88320 if c & 1 else c >> 1
+        out += struct.pack("<I", c)
+    return bytes(out)
+
+
+_MJ_KUNCI = _mj_tabel_crc()
+_MJ_ENC = {0x800: "i", 0x801: "s", 0x802: "fho", 0x803: "r", 0x80F: "h0a", 0x810: "h0a", 0x829: "t", 0x82B: "",
+           0x82F: "", 0x834: "ha", 0x835: "ha", 0x836: "t", 0x837: "fho", 0x83A: "l", 0x83E: "", 0x83F: "",
+           0x840: "s", 0x841: "", 0x842: "s", 0x844: "", 0x846: "", 0x850: "c"}
+for _o in (0x82C, 0x82D, 0x82E, 0x830, 0x831, 0x832, 0x833, 0x838, 0x839, 0x83B, 0x83C, 0x83D, 0x843, 0x845, 0x847):
+    _MJ_ENC[_o] = "j"
+_MJ_UK = {"i": 4, "r": 4, "f": 2, "h": 4, "o": 2, "0": 4, "a": 2, "j": 4, "l": 2}
+
+
+def mj_xor(b):
+    k = _MJ_KUNCI
+    return bytes(x ^ k[i & 0x3FF] for i, x in enumerate(b))
+
+
+def mj_baca(d):
+    """-> dict(sig, main, baris, fungsi[(hash, off)], kode, ins[(off, op, ukuran, info)]) atau None."""
+    if len(d) < 32 or d[:15] not in (b"MajiroObjV1.000", b"MajiroObjX1.000"):
+        return None
+    main, baris, nf = struct.unpack_from("<III", d, 16)
+    p = 28
+    fungsi = [struct.unpack_from("<II", d, p + i * 8) for i in range(nf)]
+    p += nf * 8
+    uk = _u32(d, p)
+    kode = d[p + 4:p + 4 + uk]
+    if len(kode) != uk:
+        return None
+    if d[:15] == b"MajiroObjX1.000":
+        kode = mj_xor(kode)
+    ins, i = [], 0
+    while i < uk:
+        op = struct.unpack_from("<H", kode, i)[0]
+        if 0x100 <= op <= 0x1A9:
+            enc = ""
+        elif 0x1B0 <= op <= 0x327:
+            enc = "fho"
+        elif op in _MJ_ENC:
+            enc = _MJ_ENC[op]
+        else:
+            raise ValueError(f"opcode Majiro tak dikenal 0x{op:x} di 0x{i:x}")
+        q = i + 2
+        info = {}
+        for c in enc:
+            if c in ("s", "t"):
+                n = struct.unpack_from("<H", kode, q)[0]
+                if c == "s":
+                    info["s"] = (q + 2, n)
+                q += 2 + n
+            elif c == "c":
+                n = struct.unpack_from("<H", kode, q)[0]
+                info["c"] = [struct.unpack_from("<i", kode, q + 2 + k * 4)[0] for k in range(n)]
+                q += 2 + 4 * n
+            else:
+                if c == "j":
+                    info["j"] = (q, struct.unpack_from("<i", kode, q)[0])
+                elif c == "h":
+                    info["h"] = _u32(kode, q)
+                elif c == "a":
+                    info["a"] = struct.unpack_from("<H", kode, q)[0]
+                q += _MJ_UK[c]
+        ins.append((i, op, q - i, info))
+        i = q
+    if i != uk:
+        raise ValueError("bytecode Majiro terpotong")
+    return {"sig": d[:16], "main": main, "baris": baris, "fungsi": fungsi, "kode": kode, "ins": ins,
+            "_op": {o: op for o, op, _u, _i in ins}}
+
+
+_MJ_RUBY = 0x3198FD01
+_MJ_PILIH = {0x0A7A489C: "s1", 0x57F252DB: "s2", 0x4B22CC66: "menu", (-0x18D260AE) & 0xFFFFFFFF: "1",
+             (-0x105BC443) & 0xFFFFFFFF: "1"}
+
+
+def _mj_str(m, info):
+    a, n = info["s"]
+    return m["kode"][a:a + n].rstrip(b"\0").decode("cp932", "replace")
+
+
+def mj_teks(m):
+    """-> [(off_awal, [offset instruksi grup], jenis, teks)]; jenis T = pesan (gabungan text/ctrl n/ruby),
+    P = pilihan (ldstr argumen syscall pilihan / kotak pesan)."""
+    ins = m["ins"]
+    out, i, n = [], 0, len(ins)
+    ldstr = []
+
+    def ruby_di(k):
+        return (k + 2 < n and ins[k][1] == 0x801 and ins[k + 1][1] == 0x801 and ins[k + 2][1] == 0x810
+                and ins[k + 2][3].get("h") == _MJ_RUBY)
+
+    while i < n:
+        off, op, _uk, info = ins[i]
+        if op == 0x840 or ruby_di(i):
+            grp, teks, j = [], "", i
+            while j < n:
+                o2, op2, _u2, in2 = ins[j]
+                if op2 == 0x840:
+                    teks += _mj_str(m, in2)
+                elif op2 in (0x841, 0x83A):
+                    pass
+                elif op2 == 0x842 and _mj_str(m, in2) == "n":
+                    teks += "\n"
+                elif ruby_di(j):
+                    teks += f"[{_mj_str(m, ins[j][3])}/{_mj_str(m, ins[j + 1][3])}]"
+                    grp += [ins[j][0], ins[j + 1][0]]
+                    j += 2
+                    o2 = ins[j][0]
+                else:
+                    break
+                grp.append(o2)
+                j += 1
+            while grp and ins_op(m, grp[-1]) == 0x83A:     # penanda baris di ujung grup tetap dipakai
+                grp.pop()
+            if teks.strip():
+                out.append((grp[0], grp, "T", teks.strip("\n")))
+            ldstr = []
+            i = j if j > i else i + 1
+            continue
+        if op == 0x801:
+            ldstr.append((off, _mj_str(m, info)))
+        elif op in (0x80F, 0x810, 0x834, 0x835) and info.get("h") in _MJ_PILIH:
+            jenis, na = _MJ_PILIH[info["h"]], info.get("a", 0)
+            if jenis == "s1":
+                pil = ldstr[len(ldstr) - na:] if na <= len(ldstr) else []
+            elif jenis == "s2":
+                pil = ldstr[max(0, len(ldstr) - na):len(ldstr) - 2] if na >= 2 and na <= len(ldstr) else []
+            elif jenis == "menu":
+                pil = ldstr[len(ldstr) - na // 2:] if na // 2 <= len(ldstr) else []
+            else:
+                pil = ldstr[-1:]
+            for o, t in pil:
+                if JP.search(t):
+                    out.append((o, [o], "P", t))
+            ldstr = []
+        elif op != 0x800:
+            ldstr = []
+        i += 1
+    return out
+
+
+def ins_op(m, off):
+    return m["_op"].get(off)
+
+
+def _mj_ins(op, *args):
+    b = struct.pack("<H", op)
+    for a in args:
+        if isinstance(a, str):
+            s = teks_sjis_aman(a).encode("cp932", "replace") + b"\0"
+            b += struct.pack("<H", len(s)) + s
+        else:
+            b += a
+    return b
+
+
+def mj_rakit_pesan(teks):
+    """Teks (baris dipisah \\n, ruby [dasar/baca]) -> rangkaian instruksi text/proc/ctrl n/ruby."""
+    out = b""
+    baris = teks.split("\n")
+    for k, ln in enumerate(baris):
+        pos = 0
+        for r in re.finditer(r"\[([^\[\]/]+)/([^\[\]/]+)\]", ln):
+            if pos < r.start():
+                out += _mj_ins(0x840, ln[pos:r.start()]) + _mj_ins(0x841)
+            out += _mj_ins(0x801, r.group(1)) + _mj_ins(0x801, r.group(2))
+            out += _mj_ins(0x810, struct.pack("<III", _MJ_RUBY, 0, 0)[:8] + struct.pack("<H", 2))
+            pos = r.end()
+        if pos < len(ln):
+            out += _mj_ins(0x840, ln[pos:]) + _mj_ins(0x841)
+        if k < len(baris) - 1:
+            out += _mj_ins(0x842, "n")
+    return out
+
+
+def mj_tulis(m, ganti):
+    """ganti: {off_awal: (daftar_offset_grup, bytes_instruksi_baru)} -> file .mjo baru."""
+    kode = m["kode"]
+    hapus = {}
+    for o0, (grp, b) in ganti.items():
+        for o in grp:
+            hapus[o] = o0
+    baru = bytearray()
+    peta = {}
+    baris_hilang = 0
+    for off, op, uk, info in m["ins"]:
+        peta[off] = len(baru)
+        if off in ganti:
+            baru += ganti[off][1]
+        elif off in hapus:
+            if op == 0x83A:
+                baris_hilang += 1
+        else:
+            baru += kode[off:off + uk]
+    peta[len(kode)] = len(baru)
+    # lompatan / switch: hanya instruksi yang disalin apa adanya (operand di posisi sama)
+    for off, op, uk, info in m["ins"]:
+        if off in hapus:
+            continue
+        no = peta[off]
+        akhir_baru = no + uk
+        if "j" in info:
+            tujuan = peta.get(off + uk + info["j"][1])
+            if tujuan is None:
+                raise ValueError(f"lompatan Majiro ke tengah instruksi (0x{off:x})")
+            struct.pack_into("<i", baru, akhir_baru - 4, tujuan - akhir_baru)
+        if "c" in info:
+            for k, rel in enumerate(info["c"]):
+                tujuan = peta.get(off + 8 + 4 * k + rel)
+                if tujuan is None:
+                    raise ValueError(f"switch Majiro ke tengah instruksi (0x{off:x})")
+                struct.pack_into("<i", baru, no + 4 + 4 * k, tujuan - (no + 8 + 4 * k))
+    fungsi = [(h, peta[o]) for h, o in m["fungsi"]]
+    kode2 = bytes(baru)
+    if m["sig"].startswith(b"MajiroObjX"):
+        kode2 = mj_xor(kode2)
+    out = bytearray(m["sig"]) + struct.pack("<III", peta[m["main"]], max(0, m["baris"] - baris_hilang), len(fungsi))
+    for h, o in fungsi:
+        out += struct.pack("<II", h, o)
+    return bytes(out + struct.pack("<I", len(kode2)) + kode2)
+
+
+def mj_arc_indeks(path):
+    """-> (versi, [(nama_bytes, hash_bytes, offset, ukuran)], ukuran_kepala) atau None."""
+    try:
+        with open(path, "rb") as h:
+            k = h.read(0x1C)
+            if len(k) < 0x1C or not k.startswith(b"MajiroArcV") or k[11:15] != b".000":
+                return None
+            ver = k[10] - 0x30
+            if ver not in (1, 2, 3):
+                return None
+            n, o_nama, o_data = struct.unpack_from("<III", k, 16)
+            es = 4 * (ver + 1)
+            ts = (n + (1 if ver == 1 else 0)) * es
+            if not 0 < n < 500000 or 0x1C + ts != o_nama or o_data < o_nama:
+                return None
+            tb = h.read(ts)
+            nm = h.read(o_data - o_nama)
+    except OSError:
+        return None
+    hs = 4 if ver < 3 else 8
+    out, p = [], 0
+    for i in range(n):
+        z = nm.find(b"\0", p)
+        if z < 0:
+            return None
+        off = _u32(tb, i * es + hs)
+        uk = (_u32(tb, (i + 1) * es + hs) - off) if ver == 1 else _u32(tb, i * es + hs + 4)
+        out.append((nm[p:z], tb[i * es:i * es + hs], off, uk))
+        p = z + 1
+    return ver, out, nm
+
+
+def mj_arc_tulis(src, dst, ver, ent, nm_blok, baru):
+    """Bangun ulang arsip Majiro: baru = {nama_bytes: data}."""
+    n = len(ent)
+    es = 4 * (ver + 1)
+    ts = (n + (1 if ver == 1 else 0)) * es
+    o_nama = 0x1C + ts
+    o_data = o_nama + len(nm_blok)
+    tb = bytearray(ts)
+    with open(src, "rb") as h, open(dst, "wb") as o:
+        o.write(b"MajiroArcV%d.000\0" % ver + struct.pack("<III", n, o_nama, o_data))
+        o.write(bytes(ts) + nm_blok)
+        pos = o_data
+        for i, (nm, hs, off, uk) in enumerate(ent):
+            if nm in baru:
+                d = baru[nm]
+            else:
+                h.seek(off)
+                d = h.read(uk)
+            o.write(d)
+            tb[i * es:i * es + len(hs)] = hs
+            struct.pack_into("<I", tb, i * es + len(hs), pos)
+            if ver > 1:
+                struct.pack_into("<I", tb, i * es + len(hs) + 4, len(d))
+            pos += len(d)
+        if ver == 1:
+            struct.pack_into("<I", tb, n * es + 4, pos)
+        o.seek(0x1C)
+        o.write(tb)
+
+
+def mj_cek(d, isi):
+    for f in isi:
+        fl = f.lower()
+        p = os.path.join(d, f)
+        if fl.endswith(".arc") and mj_arc_indeks(p):
+            r = mj_arc_indeks(p)
+            if any(e[0].lower().endswith(b".mjo") for e in r[1]):
+                return True
+        if fl.endswith(".mjo"):
+            try:
+                with open(p, "rb") as h:
+                    if h.read(9) == b"MajiroObj":
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def mj_sumber(pr):
+    """-> [(rel, path, path_bersih, nama_entri(None=lepas), data_mjo)]"""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    out = []
+    for f in sorted(os.listdir(pr.root)):
+        p = os.path.join(pr.root, f)
+        if os.path.abspath(p) in dibuat or not os.path.isfile(p):
+            continue
+        fl = f.lower()
+        try:
+            if fl.endswith(".mjo"):
+                src = pr.cadangkan(p)
+                out.append((f, p, src, None, _baca(src, "rb")))
+            elif fl.endswith(".arc"):
+                r = mj_arc_indeks(p)
+                if not r or not any(e[0].lower().endswith(b".mjo") for e in r[1]):
+                    continue
+                src = pr.cadangkan(p)
+                _v, ent, _nb = mj_arc_indeks(src)
+                with open(src, "rb") as h:
+                    for nm, _hs, off, uk in ent:
+                        if nm.lower().endswith(b".mjo"):
+                            h.seek(off)
+                            out.append((f"{f}/{nm.decode('cp932', 'replace')}", p, src, nm, h.read(uk)))
+        except Exception as ex:
+            print(f"[SKIP] {f}: {ex.__class__.__name__}: {str(ex)[:120]}")
+    return out
+
+
+def _mj_pisah_nama(t):
+    m = re.match(r"【([^【】\n]{1,30})】(.*)$", t, re.S) or re.match(r"([^「」『』\n【】]{1,24})([「『].*)$", t, re.S)
+    return (m.group(1), m.group(2)) if m else (None, t)
+
+
+def mj_ekstrak(pr):
+    entries, nama_ada = [], {}
+    for rel, _p, _s, _n, d in mj_sumber(pr):
+        try:
+            m = mj_baca(d)
+        except ValueError as ex:
+            print(f"[SKIP] {rel}: {ex}")
+            continue
+        if not m:
+            continue
+        for off, _grp, j, t in mj_teks(m):
+            nm, isi = _mj_pisah_nama(t) if j == "T" else (None, t)
+            if nm and nm not in nama_ada:
+                nama_ada[nm] = entri("nama tokoh", f"nama:{nm}", nm, "nama")
+            if not isi.strip():
+                continue
+            e = entri(rel, f"{j}{off:x}", isi, "dialog" if j == "T" else "pilihan")
+            if nm:
+                e["pembicara"] = nm
+            e["grup"] = rel
+            entries.append(e)
+    return entries + list(nama_ada.values())
+
+
+def mj_inject(pr, entries, lap):
+    tl_nama, per_file = {}, {}
+    for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_MAJIRO, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+        else:
+            per_file.setdefault(e["file"], {})[e["path"]] = e
+    per_arc, n = {}, 0
+    for rel, p, src, nm_e, d in mj_sumber(pr):
+        daftar = per_file.get(rel, {})
+        if not daftar and not tl_nama:
+            continue
+        try:
+            m = mj_baca(d)
+        except ValueError:
+            continue
+        if not m:
+            continue
+        ganti = {}
+        for off, grp, j, t in mj_teks(m):
+            nm, isi = _mj_pisah_nama(t) if j == "T" else (None, t)
+            e = daftar.get(f"{j}{off:x}")
+            baru = terjemahan_valid(e, KODE_MAJIRO, lap) if e else None
+            if baru is not None:
+                lap.dipakai += 1
+            if baru is None and not (nm and nm in tl_nama):
+                continue
+            isi2 = (isi if baru is None else baru).replace("\r", "")
+            if j == "P":
+                ganti[off] = (grp, _mj_ins(0x801, isi2.replace("\n", " ")))
+                continue
+            if nm:
+                nm2 = tl_nama.get(nm, nm)
+                isi2 = (f"【{nm2}】" if t.startswith("【") else nm2) + isi2
+            if isi2 != t:
+                ganti[off] = (grp, mj_rakit_pesan(isi2))
+        if not ganti:
+            continue
+        try:
+            data = mj_tulis(m, ganti)
+        except ValueError as ex:
+            print(f"[SKIP] {rel}: {ex}")
+            continue
+        if nm_e is None:
+            tulis_atomik(p, data)
+            n += 1
+        else:
+            per_arc.setdefault((p, src), {})[nm_e] = data
+    for (p, src), baru in per_arc.items():
+        ver, ent, nb = mj_arc_indeks(src)
+        tmp = p + ".sementara"
+        mj_arc_tulis(src, tmp, ver, ent, nb, baru)
+        os.replace(tmp, p)
+        n += len(baru)
+        print(f"  {os.path.basename(p)}: {len(baru)} skrip diperbarui (arsip dibangun ulang; asli aman di _asli/).")
+    return n
+
+# ---------------------------------------------------------- Softpal / PAL (SCRIPT.SRC + TEXT.DAT [+ POINT.DAT])
+# SCRIPT.SRC "Sv20": instruksi u32 (0x0001xxxx) + operand u32 (tipe di 4 bit atas: 0 literal, 4 variabel,
+# 8 argumen). Teks dirujuk lewat literal = alamat entri di TEXT.DAT ("$TEXT_LIST__", u32 jumlah, lalu
+# u32 nomor + string NUL; isi sejak 0x10 dienkripsi: XOR 0x084DF873^0xFF987DEE + putar byte pertama).
+# Pesan/nama/pilihan dikenali dengan melacak push ke stack sampai instruksi teks / syscall pilihan
+# (riset format msg-tool & GARbro). Inject: string asli tetap di tempatnya; terjemahan DITAMBAHKAN di ujung
+# TEXT.DAT dan hanya operand yang dilacak yang dialihkan -> skrip lain yang memakai string sama aman.
+# Berkas lepas di folder game atau di dalam arsip .pac (klasik tanpa tanda / "PAC " Amuse Craft).
+KODE_SOFTPAL = re.compile(r"<[^<>\n]{1,30}>")
+_SP_X = 0x084DF873 ^ 0xFF987DEE
+_SP_OP2 = set(range(1, 9)) | {0x0A} | set(range(0x0C, 0x14)) | {0x17, 0x1A, 0x1B, 0x1C}
+_SP_OP1 = {0x09, 0x0B, 0x14, 0x1D, 0x1E, 0x1F, 0x20, 0x21}
+_SP_PESAN = {0x88, 0x95, 0x96, 0x97, 0x98, 0x99}
+_SP_PESAN_SYS = {0x20002, 0x2000F, 0x20010, 0x20011, 0x20012, 0x20013}
+
+
+def _sp_rol(b, n):
+    n &= 7
+    return ((b << n) | (b >> (8 - n))) & 0xFF
+
+
+def sp_dek(d, mulai=0x10):
+    """Dekripsi blok sejak `mulai` (u32 per u32)."""
+    b = bytearray(d)
+    geser = 4
+    for p in range(mulai, len(b) - 3, 4):
+        b[p] = _sp_rol(b[p], geser)
+        geser = (geser + 1) % 8
+        struct.pack_into("<I", b, p, _u32(b, p) ^ _SP_X)
+    return bytes(b)
+
+
+def sp_enk(d, mulai=0x10):
+    b = bytearray(d)
+    geser = 4
+    for p in range(mulai, len(b) - 3, 4):
+        struct.pack_into("<I", b, p, _u32(b, p) ^ _SP_X)
+        b[p] = _sp_rol(b[p], 8 - geser)
+        geser = (geser + 1) % 8
+    return bytes(b)
+
+
+def sp_teks_buka(d):
+    """TEXT.DAT -> (polos, terenkripsi?, {alamat: (nomor, bytes)})."""
+    if len(d) < 0x10 or not d[1:12] == b"TEXT_LIST__":
+        return None
+    enk = len(d) >= 0x14 and _u32(d, 0x10) != 0
+    polos = sp_dek(d) if enk else d
+    ent, p = {}, 0x10
+    while p + 4 <= len(polos):
+        z = polos.find(b"\0", p + 4)
+        if z < 0:
+            break
+        ent[p] = (_u32(polos, p), polos[p + 4:z])
+        p = z + 1
+    return polos, enk, ent
+
+
+def sp_titik(d):
+    """POINT.DAT -> daftar offset label (urutan nomor label 1..n)."""
+    if not d or d[:16] not in (b"$POINT_LIST_****", b"_POINT_LIST_****"):
+        return []
+    enk = d[0] == 0x24 and len(d) >= 20 and _u32(d, 16) & 0xFF000000
+    b = sp_dek(d, 16) if enk else d
+    v = [_u32(b, p) + 0xC for p in range(16, len(b) - 3, 4)]
+    v.reverse()
+    return v
+
+
+def sp_urai(src):
+    if src[:4] != b"Sv20":
+        return None
+    ins, p = [], 0xC
+    while p + 4 <= len(src):
+        w = _u32(src, p)
+        if w >> 16 != 1:
+            raise ValueError(f"instruksi Softpal rusak di 0x{p:x}")
+        op = w & 0xFFFF
+        n = 2 if op in _SP_OP2 else 1 if op in _SP_OP1 else 0
+        opr = [(p + 4 + 4 * k, _u32(src, p + 4 + 4 * k)) for k in range(n)]
+        ins.append((p, op, opr))
+        p += 4 + 4 * n
+    return ins
+
+
+def _sp_lit(o):
+    return o[1] >> 28 == 0
+
+
+def sp_lacak(src, label):
+    """-> [(offset_operand, jenis)] jenis N=nama, M=pesan, P=pilihan; urutan skrip."""
+    ins = sp_urai(src)
+    if ins is None:
+        return []
+
+    def pesan(i):
+        op, opr = i[1], i[2]
+        return op in _SP_PESAN or (op == 0x17 and opr and opr[0][1] in _SP_PESAN_SYS)
+
+    # lintasan 1: fungsi buatan game yang meneruskan argumen ke instruksi pesan / pilihan
+    f_pesan, f_pilih = {}, {}
+    cur, st, var, pil = None, [], {}, []
+    for i in ins:
+        op, opr = i[1], i[2]
+        if pesan(i):
+            if cur and len(st) >= 4:
+                nm, ms = st[-2], st[-3]
+                if nm[1] >> 28 == 8 and ms[1] >> 28 == 8:
+                    f_pesan[cur[0]] = (cur[1], (nm[1] & 0xFFFFFFF) - 1, (ms[1] & 0xFFFFFFF) - 1)
+                    cur = None
+            st = []
+        elif op == 0x17 and opr[0][1] == 0x60002:
+            if st and st[-1][1] >> 28 == 8:
+                pil.append((st[-1][1] & 0xFFFFFFF) - 1)
+            st = []
+            if pil and cur:
+                f_pilih[cur[0]] = (cur[1], list(pil))
+        elif op == 0x20:
+            cur, st, var, pil = (i[0], opr[0][1] & 0xFFFFFFF), [], {}, []
+        elif op == 0x18:
+            cur, st, var, pil = None, [], {}, []
+        elif op == 0x01:
+            if opr[0][1] >> 28 == 4:
+                r = opr[1]
+                if r[1] >> 28 == 4:
+                    r = var.get(r[1], r)
+                var[opr[0][1]] = r
+        elif op == 0x1F:
+            x = opr[0]
+            st.append(var.get(x[1], x) if x[1] >> 28 == 4 else x)
+        else:
+            st = []
+    # lintasan 2: kumpulkan operand string
+    out, st, var = [], [], {}
+    for i in ins:
+        op, opr = i[1], i[2]
+        if pesan(i):
+            if len(st) >= 4 and _sp_lit(st[-2]) and _sp_lit(st[-3]):
+                out += [(st[-2][0], "N"), (st[-3][0], "M")]
+            st = []
+        elif op == 0x01:
+            if opr[0][1] >> 28 == 4:
+                r = opr[1]
+                if r[1] >> 28 == 4:
+                    r = var.get(r[1], r)
+                var[opr[0][1]] = r
+        elif op == 0x1F:
+            x = opr[0]
+            st.append(var.get(x[1], x) if x[1] >> 28 == 4 else x)
+        elif op == 0x0B:
+            t = opr[0]
+            if _sp_lit(t) and 0 < (t[1] & 0xFFFFFFF) <= len(label):
+                tuj = label[(t[1] & 0xFFFFFFF) - 1]
+                if tuj in f_pilih:
+                    n, idx = f_pilih[tuj]
+                    if len(st) >= n:
+                        args = st[len(st) - n:]
+                        out += [(args[k][0], "P") for k in idx if _sp_lit(args[k])]
+                elif tuj in f_pesan:
+                    n, ki, km = f_pesan[tuj]
+                    if len(st) >= n:
+                        args = st[len(st) - n:]
+                        if _sp_lit(args[ki]) and _sp_lit(args[km]):
+                            out += [(args[ki][0], "N"), (args[km][0], "M")]
+            st = []
+        elif op == 0x17 and opr[0][1] == 0x60002 or op == 0x3A:
+            if st and _sp_lit(st[-1]):
+                out.append((st[-1][0], "P"))
+            st = []
+        elif op == 0x17 and opr[0][1] == 0x20014:
+            if len(st) >= 3 and _sp_lit(st[-2]) and _sp_lit(st[-3]):
+                out += [(st[-2][0], "N"), (st[-3][0], "M")]
+            st = []
+        else:
+            st = []
+    return out
+
+
+def _sp_dec(b):
+    return b.decode("cp932", "replace").replace("<br>", "\n")
+
+
+def sp_pac_indeks(path):
+    """-> [(nama, offset, ukuran, posisi_field_ukuran)] atau None."""
+    try:
+        uk_f = os.path.getsize(path)
+        with open(path, "rb") as h:
+            k = h.read(12)
+            amuse = k[:4] == b"PAC "
+            n = _u32(k, 8 if amuse else 0)
+            if not 0 < n < 500000:
+                return None
+            for io_, nl in (((0x804, 0x20),) if amuse else ((0x3FE, 0x20), (0x3FE, 0x10))):
+                es = nl + 8
+                if io_ + n * es > uk_f:
+                    continue
+                h.seek(io_)
+                idx = h.read(n * es)
+                if _u32(idx, nl + 4) != io_ + n * es:
+                    continue
+                out = []
+                for i in range(n):
+                    o = i * es
+                    nm = idx[o:o + nl].split(b"\0")[0].decode("cp932", "replace")
+                    s, off = struct.unpack_from("<II", idx, o + nl)
+                    if off + s > uk_f or not nm:
+                        out = None
+                        break
+                    out.append((nm, off, s, io_ + o + nl))
+                if out:
+                    return out
+    except (OSError, struct.error):
+        pass
+    return None
+
+
+def sp_cek(d, isi):
+    low = {f.lower(): f for f in isi}
+    if "script.src" in low and "text.dat" in low:
+        return True
+    for f in isi:
+        if f.lower().endswith(".pac"):
+            ent = sp_pac_indeks(os.path.join(d, f))
+            if ent and {"script.src", "text.dat"} <= {e[0].lower() for e in ent}:
+                return True
+    return False
+
+
+def sp_sumber(pr):
+    """-> list sumber: dict(rel, wadah(None=lepas)/path pac, src_pac, file{nama: (path|None, data)})."""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    out = []
+    low = {f.lower(): f for f in os.listdir(pr.root)}
+    if "script.src" in low and "text.dat" in low:
+        fl = {}
+        for k in ("script.src", "text.dat", "point.dat"):
+            if k in low:
+                p = os.path.join(pr.root, low[k])
+                fl[k] = (p, _baca(pr.cadangkan(p), "rb"))
+        out.append({"rel": "SCRIPT.SRC", "pac": None, "file": fl})
+    for f in sorted(os.listdir(pr.root)):
+        p = os.path.join(pr.root, f)
+        if not f.lower().endswith(".pac") or os.path.abspath(p) in dibuat:
+            continue
+        ent = sp_pac_indeks(p)
+        if not ent or not {"script.src", "text.dat"} <= {e[0].lower() for e in ent}:
+            continue
+        src = pr.cadangkan(p)
+        fl = {}
+        with open(src, "rb") as h:
+            for nm, off, s, pos in sp_pac_indeks(src):
+                if nm.lower() in ("script.src", "text.dat", "point.dat"):
+                    h.seek(off)
+                    fl[nm.lower()] = (pos, h.read(s))
+        out.append({"rel": f"{f}/SCRIPT.SRC", "pac": p, "src": src, "file": fl})
+    return out
+
+
+def _sp_siapkan(s):
+    src = s["file"]["script.src"][1]
+    tx = sp_teks_buka(s["file"]["text.dat"][1])
+    if not tx:
+        raise ValueError("TEXT.DAT tidak dikenali")
+    label = sp_titik(s["file"].get("point.dat", (None, b""))[1])
+    return src, tx, sp_lacak(src, label)
+
+
+def sp_ekstrak(pr):
+    entries, nama_ada = [], {}
+    for s in sp_sumber(pr):
+        try:
+            src, (_pl, _e, ent), lok = _sp_siapkan(s)
+        except Exception as ex:
+            print(f"[SKIP] {s['rel']}: {ex}")
+            continue
+        nm_aktif = None
+        for off, j in lok:
+            a = _u32(src, off)
+            if a not in ent:
+                continue
+            t = _sp_dec(ent[a][1])
+            if j == "N":
+                nm_aktif = t.strip() or None
+                if nm_aktif and nm_aktif not in nama_ada:
+                    nama_ada[nm_aktif] = entri("nama tokoh", f"nama:{nm_aktif}", nm_aktif, "nama")
+                continue
+            if not t.strip():
+                continue
+            e = entri(s["rel"], f"{j}{off:x}", t, "pilihan" if j == "P" else "dialog")
+            if j == "M" and nm_aktif:
+                e["pembicara"] = nm_aktif
+            nm_aktif = None
+            e["grup"] = s["rel"]
+            entries.append(e)
+    return entries + list(nama_ada.values())
+
+
+def sp_inject(pr, entries, lap):
+    tl_nama, per_file = {}, {}
+    for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_SOFTPAL, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+        else:
+            per_file.setdefault(e["file"], {})[e["path"]] = e
+    n = 0
+    for s in sp_sumber(pr):
+        daftar = per_file.get(s["rel"], {})
+        if not daftar and not tl_nama:
+            continue
+        try:
+            src, (polos, enk, ent), lok = _sp_siapkan(s)
+        except Exception:
+            continue
+        src2 = bytearray(src)
+        tambah = bytearray()
+        nomor = _u32(polos, 12)
+        cache = {}
+        for off, j in lok:
+            a = _u32(src, off)
+            if a not in ent:
+                continue
+            t = _sp_dec(ent[a][1])
+            if j == "N":
+                baru = tl_nama.get(t.strip())
+            else:
+                e = daftar.get(f"{j}{off:x}")
+                baru = terjemahan_valid(e, KODE_SOFTPAL, lap) if e else None
+                if baru is not None:
+                    lap.dipakai += 1
+            if baru is None or baru == t:
+                continue
+            if baru not in cache:
+                cache[baru] = len(polos) + len(tambah)
+                tambah += struct.pack("<I", nomor) + teks_sjis_aman(baru.replace("\n", "<br>")).encode("cp932", "replace") + b"\0"
+                nomor += 1
+            struct.pack_into("<I", src2, off, (_u32(src, off) & 0xF0000000) | cache[baru])
+        if not cache:
+            continue
+        tx = bytearray(polos + tambah)
+        struct.pack_into("<I", tx, 12, nomor)
+        tx = sp_enk(bytes(tx)) if enk else bytes(tx)
+        baru_f = {"script.src": bytes(src2), "text.dat": tx}
+        if s["pac"] is None:
+            for k, d in baru_f.items():
+                tulis_atomik(s["file"][k][0], d)
+        else:
+            tmp = s["pac"] + ".sementara"
+            shutil.copyfile(s["src"], tmp)
+            with open(tmp, "r+b") as o:
+                for k, d in baru_f.items():
+                    o.seek(0, 2)
+                    pos = o.tell()
+                    o.write(d)
+                    o.seek(s["file"][k][0])
+                    o.write(struct.pack("<II", len(d), pos))
+            os.replace(tmp, s["pac"])
+        n += 1
+        print(f"  {s['rel']}: {len(cache)} string baru ditambahkan ke TEXT.DAT (asli aman di _asli/).")
+    return n
+
+# ---------------------------------------------------------- AGE / Eushully (SYS4 .BIN di dalam .ALF)
+# Skrip "SYS4": kepala 0x3C byte (3 tabel alamat: jumlah + alamat), instruksi u32 + operand (tipe u32, nilai u32).
+# Alamat = (offset - 0x3C) / 4. String: operand tipe 2 -> kolam string di ujung kode (byte XOR 0xFF, NUL,
+# rata 4 byte). Pesan = rangkaian Print(0, str) / PrintNewline / PrintFurigana -> satu kalimat; nama langsung =
+# Print(2, str); nama tokoh global di CHINIT.BIN (MovString). Tabel jumlah operand & operand alamat mengikuti
+# riset VNTranslationTools (MIT, (c) arcusmaximus). Inject: grup pesan dirakit ulang, kolam string dibangun ulang,
+# semua alamat (lompatan, panggilan, tabel alamat, array) dihitung ulang. Arsip .ALF: data baru ditambahkan di ujung,
+# indeks SYS4INI/SYS5INI.BIN diperbarui (LZSS literal).
+KODE_AGE = re.compile(r"\[[^\[\]/\n]+/[^\[\]/\n]+\]")
+_AGE_TABEL = (
+    "1:0 2:0 3:1 4:2 5:0 6:2 7:1 8:1 9:0 a:2 b:11 c:0 d:4 e:12 f:1 10:4 11:9 12:1 13:4 14:0 15:5 16:2 17:2 1e:8 "
+    "1f:12 20:6 21:2 22:2 23:2 24:2 25:3 26:4 27:4 28:4 2a:4 2b:5 2c:5 2d:12 2e:5 2f:4 30:5 31:4 32:10 33:6 34:12 "
+    "35:11 36:3 37:11 38:12 50:3 51:3 52:3 53:3 54:3 55:2 56:3 57:3 58:3 59:3 5a:3 5b:3 5c:3 5d:3 5e:3 5f:3 60:2 "
+    "61:3 62:3 63:2 64:2 65:2 66:3 67:3 68:3 69:3 6a:3 6b:3 6c:2 6d:0 6e:2 6f:1 70:5 71:1 72:1 73:10 74:1 75:1 76:1 "
+    "77:1 78:1 79:3 7a:3 7b:2 7c:0 7d:2 7e:1 7f:1 80:1 81:1 82:5 83:3 84:1 85:0 86:1 87:0 88:1 89:4 8a:6 8b:1 8c:1 "
+    "8d:2 8e:1 8f:1 90:7 91:1 92:2 93:0 94:0 95:2 96:0 97:5 a0:3 a1:0 a2:2 a3:2 aa:2 ab:2 ac:9 ad:0 ae:0 af:0 b0:1 "
+    "b1:1 b2:2 b3:0 b4:2 b5:1 b6:1 b7:1 b8:0 b9:1 ba:1 bb:1 bc:1 bd:1 be:1 bf:1 c0:1 c1:0 c2:2 c3:1 c4:1 c5:2 c6:2 "
+    "c7:2 c8:1 c9:0 ca:0 cb:1 cc:2 cd:0 ce:3 cf:0 d0:1 d1:0 d2:1 d3:0 d4:4 d5:1 d6:6 d7:1 d8:2 d9:0 da:6 fa:0 fb:2 "
+    "fc:0 fd:2 fe:1 ff:0 100:0 101:0 102:3 103:1 104:0 105:1 106:1 107:2 108:1 109:2 10a:2 10b:2 10c:2 10d:1 10e:2 "
+    "10f:1 12c:5 12d:7 12e:8 12f:4 130:1 131:1 132:1 133:2 134:3 135:2 136:2 137:1 138:2 139:3 13a:6 13b:7 13c:1 "
+    "13d:3 13e:2 13f:3 140:4 141:1 142:1 143:0 144:2 145:1 146:1 147:6 148:1 149:1 14a:7 14b:1 14c:2 14d:6 190:2 "
+    "191:2 192:2 193:3 194:3 195:3 196:3 197:1 198:3 199:0 19a:1 19b:0 19c:0 19d:2 19e:2 19f:2 1a0:9 1a1:2 1a2:1 "
+    "1a3:1 1a4:2 1a5:1 1a6:2 1a7:1 1a8:0 1a9:1 1aa:1 1ab:2 1ac:3 1ad:0 1ae:3 1af:3 1b0:3 1b1:1 1b2:1 1b3:0 1b4:0 "
+    "1b5:1 1b6:1 1b7:1 1b8:2 1b9:2 1ba:2 1bb:1 1bc:0 1bd:1 1be:2 1bf:0 1c0:1 1c1:3 1c2:2 1c3:2 1c4:1 1c5:4 1c6:2 "
+    "1c7:1 1c8:2 1c9:3 1ca:1 1cb:1 1cc:1 1cd:2 1ce:1 1cf:1 1d0:3 1d1:5 1d2:2 1d3:5 1d4:4 1d5:0 1d6:2 1d7:2 1d8:3 "
+    "1d9:2 1f4:0 1f5:0 1f6:0 1f7:2 1f8:4 1f9:3 1fa:1 1fb:8 1fc:1 1fd:4 1fe:5 1ff:4 200:1 201:1 202:5 203:4 204:4 "
+    "205:6 206:7 207:8 208:3 209:5 20a:1 20b:7 20c:0 20d:1 20e:0 20f:3 210:1 211:1 212:2 213:3 214:2 215:2 216:2 "
+    "217:4 218:4 219:4 21a:4 21b:1 21c:0 21d:2 21e:6 21f:7 220:6 221:4 222:2 223:8 224:0 225:2 226:5 227:6 228:5 "
+    "229:5 22a:3 22b:4 22c:3 22d:5 22e:6 22f:5 230:1 231:4 232:4 233:5 234:5 235:5 236:4 237:2 238:1 239:6 23a:2 "
+    "23b:7 23c:0 23d:0 23e:2 23f:2 240:4 241:5 242:2 243:0 244:0 245:2 246:2 247:1 248:1 249:3 24a:3 24d:12 24e:1 "
+    "24f:10 250:10 251:12 252:1 253:2 254:5 256:5 257:5 258:2 259:0 25a:1 25b:1 25c:8 25d:3 25e:5 25f:4 260:4 261:1 "
+    "2bc:11 2bd:1 2be:1 2bf:3 2c0:3 2c1:1 2c2:6 2c3:2 2c4:0 2c5:2 2c6:2 2c7:4 2c8:4 2c9:3 2cc:1 2cd:1 2ce:1 2cf:1 "
+    "2d0:3 2d1:3 2d2:3 2d3:3 2d5:2 2d7:2 2d8:3 2d9:2 2da:8 2db:1 2dc:1 2dd:2 2de:2 2df:3 2e0:3 2e1:3 2e2:3 2e3:3 "
+    "2e4:3 2e5:1 2e6:2 2e7:2 2e8:1 2e9:1 2ea:1 2eb:1 2ec:2 2ee:1 2ef:11 2f0:9 2f1:7 2f2:6 2f3:6 2f4:3 2f5:4 2f6:1 "
+    "2f7:1 2f8:2 2f9:7 2fa:1 2fb:1 2fc:5 2fd:6 2fe:1 2ff:2 300:3 301:1 302:2 303:3 304:0 305:0 306:1 307:1 308:1 "
+    "30a:2 320:10 321:3 322:4 323:5 324:0 325:2 326:4 327:1 328:3 329:2 32a:1 32b:0 32c:6 32d:2 32e:11 32f:1 330:2 "
+    "332:4 334:1 335:4 337:4 33b:4 33d:3 33e:5 33f:3 340:1 341:2 342:1 344:2 345:3 349:4 34d:6 34e:4 352:3 "
+)
+_AGE_N = {int(a, 16): int(b) for a, b in (x.split(":") for x in "".join(_AGE_TABEL).split())}
+_AGE_ALAMAT = {0x64: (1,), 0x7B: (0, 1), 0x8C: (0,), 0x8D: (1,), 0x8F: (0,), 0x90: (4, 5, 6), 0x92: (1,), 0x95: (1,),
+               0xA0: (1, 2), 0xA2: (1,), 0xA3: (1,), 0xCC: (1,), 0xCE: (1, 2), 0xD4: (2,), 0xD5: (0,), 0xD6: (4,),
+               0xFB: (1,), 0x102: (2,)}
+_AGE_GANTI = {b"\xf0\x40": b"\x81\x63", b"\xf0\x41": b"\x81\x5c", b"\xf0\x42": b"\x81\x5c", b"\xf0\x43": b"\x81\x5c"}
+
+
+def _age_off(a):
+    return 0x3C + 4 * a
+
+
+def age_baca(d):
+    """-> dict(ins[(off, op, [(tipe, nilai, pos_nilai)])], kolam=(awal, akhir), tabel[(pos_jumlah, off, n)]) atau None."""
+    if len(d) < 0x3C or d[:4] != b"SYS4" or _u32(d, 0x20) != 0x1C:
+        return None
+    tabel = []
+    for k in range(3):
+        n, a = struct.unpack_from("<Ii", d, 0x24 + 8 * k)
+        tabel.append((0x24 + 8 * k, _age_off(a) if a >= 0 else -1, n))
+    batas = tabel[0][1] if tabel[0][1] > 0 else len(d)
+    ins, p, s_min, arr = [], 0x3C, batas, []
+    while p < min(batas, s_min):
+        op = _u32(d, p)
+        if op not in _AGE_N:
+            raise ValueError(f"opcode AGE tak dikenal 0x{op:x} di 0x{p:x}")
+        n = _AGE_N[op]
+        opr = [(_u32(d, p + 4 + 8 * k), struct.unpack_from("<i", d, p + 8 + 8 * k)[0], p + 8 + 8 * k) for k in range(n)]
+        for k, (t, v, _q) in enumerate(opr):
+            if t == 2 and v >= 0:
+                s_min = min(s_min, _age_off(v))
+            elif op == 0x64 and k == 1 and v >= 0:
+                arr.append(_age_off(v))
+        ins.append((p, op, opr))
+        p += 4 + 8 * n
+    akhir = min([batas] + [a for a in arr if a >= s_min])
+    return {"d": d, "ins": ins, "kolam": (p, akhir), "tabel": tabel}
+
+
+def age_str(d, a):
+    o = _age_off(a)
+    z = o
+    while z < len(d) and d[z] != 0xFF:
+        z += 1
+    b = bytes(c ^ 0xFF for c in d[o:z])
+    for k, v in _AGE_GANTI.items():
+        b = b.replace(k, v)
+    return b.decode("cp932", "replace")
+
+
+def _age_cocok(o, t, v):
+    return o[0] == t and o[1] == v
+
+
+def age_teks(m):
+    """-> [(kunci, jenis, teks, [indeks instruksi])]; jenis M=pesan, N=nama langsung, C=nama CHINIT, L=lainnya."""
+    d, ins = m["d"], m["ins"]
+    out, i = [], 0
+    while i < len(ins):
+        off, op, opr = ins[i]
+        if (op == 0x6E and opr and _age_cocok(opr[0], 0, 0)) or op in (0x6F, 0x196):
+            j, teks = i, ""
+            while j < len(ins):
+                _o, op2, o2 = ins[j]
+                if op2 == 0x6E and o2 and _age_cocok(o2[0], 0, 0) and o2[1][0] == 2:
+                    teks += age_str(d, o2[1][1])
+                elif op2 == 0x6F:
+                    teks += "\n"
+                elif op2 == 0x196 and len(o2) >= 3 and o2[1][0] == 2 and o2[2][0] == 2:
+                    teks += f"[{age_str(d, o2[1][1])}/{age_str(d, o2[2][1])}]"
+                else:
+                    break
+                j += 1
+            if j == i:
+                j = i + 1
+            if teks.strip("\n"):
+                out.append((f"M{off:x}", "M", teks, list(range(i, j))))
+            i = j
+            continue
+        if op == 0x6E and len(opr) >= 2 and _age_cocok(opr[0], 0, 2) and opr[1][0] == 2:
+            out.append((f"N{off:x}", "N", age_str(d, opr[1][1]), [i]))
+        elif op == 0x192 and len(opr) >= 2 and opr[0][0] == 5 and opr[1][0] == 2:
+            out.append((f"C{off:x}", "C", age_str(d, opr[1][1]), [i]))
+        else:
+            for k, (t, v, _q) in enumerate(opr):
+                if t == 2 and v >= 0:
+                    s = age_str(d, v)
+                    if JP.search(s) and not re.search(r"[\\/:.]|_[A-Za-z0-9]", s):
+                        out.append((f"L{off:x}:{k}", "L", s, [i]))
+        i += 1
+    return out
+
+
+def _age_rakit(op, opr):
+    return struct.pack("<I", op) + b"".join(struct.pack("<Ii", t, v) for t, v in opr)
+
+
+def age_tulis(m, ganti):
+    """ganti: {kunci: teks_baru} (kunci dari age_teks) -> skrip baru."""
+    d, ins = m["d"], m["ins"]
+    kolam0, kolam1 = m["kolam"]
+    teks = {k: (j, t, idx) for k, j, t, idx in age_teks(m)}
+    pengganti, hapus = {}, set()
+    for k, baru in ganti.items():
+        if k not in teks:
+            continue
+        j, _t, idx = teks[k]
+        if j == "M":
+            seq = []
+            for b, ln in enumerate(baru.split("\n")):
+                if b:
+                    seq.append((0x6F, [(0, 0)]))
+                pos = 0
+                for r in re.finditer(r"\[([^\[\]/]+)/([^\[\]/]+)\]", ln):
+                    if pos < r.start():
+                        seq.append((0x6E, [(0, 0), (2, ln[pos:r.start()])]))
+                    seq.append((0x196, [(0, 0), (2, r.group(1)), (2, r.group(2))]))
+                    pos = r.end()
+                if pos < len(ln):
+                    seq.append((0x6E, [(0, 0), (2, ln[pos:])]))
+            pengganti[idx[0]] = seq
+            hapus.update(idx[1:])
+        else:
+            i0 = idx[0]
+            _o, op, opr = ins[i0]
+            cur = pengganti.get(i0) or [(op, [(t, age_str(d, v) if t == 2 and v >= 0 else v) for t, v, _q in opr])]
+            kk = int(k.split(":")[1]) if j == "L" else 1
+            cur[0][1][kk] = (2, baru)
+            pengganti[i0] = cur
+    # rakit kode baru
+    out = bytearray(d[:0x3C])
+    peta, str_pos, alamat_pos = {}, [], []
+    for i, (off, op, opr) in enumerate(ins):
+        peta[off] = len(out)
+        if i in hapus:
+            continue
+        if i in pengganti:
+            for op2, o2 in pengganti[i]:
+                p0 = len(out)
+                out += struct.pack("<I", op2)
+                for k, (t, v) in enumerate(o2):
+                    out += struct.pack("<I", t)
+                    if t == 2:
+                        str_pos.append((len(out), v if isinstance(v, str) else age_str(d, v)))
+                        out += b"\0\0\0\0"
+                    else:
+                        out += struct.pack("<i", v)
+                        if k in _AGE_ALAMAT.get(op2, ()) and v >= 0:
+                            alamat_pos.append((len(out) - 4, v))
+            continue
+        out += d[off:off + 4 + 8 * len(opr)]
+        for k, (t, v, q) in enumerate(opr):
+            pos = peta[off] + (q - off)
+            if t == 2 and v >= 0:
+                str_pos.append((pos, age_str(d, v)))
+            elif (k in _AGE_ALAMAT.get(op, ()) or (op == 0x64 and k == 1)) and v >= 0:
+                alamat_pos.append((pos, v))
+    peta[kolam0] = len(out)
+    # kolam string baru
+    kolam_baru, rel = bytearray(), {}
+    for pos, s in str_pos:
+        if s not in rel:
+            b = teks_sjis_aman(s).encode("cp932", "replace") + b"\0"
+            b += b"\0" * (-len(b) % 4)
+            rel[s] = len(kolam_baru) // 4
+            kolam_baru += bytes(c ^ 0xFF for c in b)
+    dasar = (len(out) - 0x3C) // 4
+    for pos, s in str_pos:
+        struct.pack_into("<i", out, pos, dasar + rel[s])
+    out += kolam_baru
+    geser = len(out) - kolam1
+    ekor0 = len(out)
+    out += d[kolam1:]
+
+    def pindah(a):
+        o = _age_off(a)
+        if o >= kolam1:
+            return (o + geser - 0x3C) // 4
+        if o in peta:
+            return (peta[o] - 0x3C) // 4
+        raise ValueError(f"alamat AGE ke tengah instruksi/kolam (0x{o:x})")
+    for pos, v in alamat_pos:
+        struct.pack_into("<i", out, pos, pindah(v))
+    for pj, o, n in m["tabel"]:
+        a = struct.unpack_from("<i", d, pj + 4)[0]
+        if a >= 0:
+            struct.pack_into("<i", out, pj + 4, pindah(a))
+        if o >= kolam1:
+            for k in range(n):
+                q = o + 4 * k
+                v = struct.unpack_from("<i", d, q)[0]
+                if v >= 0:
+                    struct.pack_into("<i", out, q + geser, pindah(v))
+    return bytes(out)
+
+
+# ----- arsip ALF + indeks SYS4INI.BIN / SYS5INI.BIN
+def _age_lzss(d, off, n):
+    out = bytearray()
+    fr = bytearray(0x1000)
+    fp = 0xFEE
+    i, akhir = off, min(len(d), off + n)
+    while i < akhir:
+        c = d[i]
+        i += 1
+        for b in range(8):
+            if i >= akhir:
+                break
+            if c >> b & 1:
+                v = d[i]
+                i += 1
+                out.append(v)
+                fr[fp & 0xFFF] = v
+                fp += 1
+            else:
+                if i + 2 > akhir:
+                    break
+                lo, hi = d[i], d[i + 1]
+                i += 2
+                o, ln = lo | (hi & 0xF0) << 4, (hi & 0xF) + 3
+                for k in range(ln):
+                    v = fr[(o + k) & 0xFFF]
+                    out.append(v)
+                    fr[fp & 0xFFF] = v
+                    fp += 1
+    return bytes(out)
+
+
+def _age_lzss_literal(d):
+    out = bytearray()
+    for i in range(0, len(d), 8):
+        blk = d[i:i + 8]
+        out.append((1 << len(blk)) - 1)
+        out += blk
+    return bytes(out)
+
+
+def age_indeks(path):
+    """-> (kepala_off, isi_indeks, arsip[], rekaman[(nama, id_arsip, off, ukuran, pos_rekaman)]) atau None."""
+    try:
+        d = _baca(path, "rb")
+    except OSError:
+        return None
+    t = d[1:4]
+    if d[:1] != b"S" or t not in (b"4IC", b"5IC", b"3IC", b"4AC", b"5AC"):
+        return None
+    ho = 0x114 if t in (b"4AC", b"5AC") else 0x134
+    if len(d) < ho + 4:
+        return None
+    idx = _age_lzss(d, ho + 4, _u32(d, ho))
+    try:
+        na = _u32(idx, 0)
+        arsip = [idx[4 + i * 0x100:4 + (i + 1) * 0x100].split(b"\0")[0].decode("cp932", "replace") for i in range(na)]
+        p = 4 + na * 0x100
+        fc = _u32(idx, p)
+        p += 4
+        rek = []
+        for i in range(fc):
+            r = p + i * 0x50
+            nm = idx[r:r + 0x40].split(b"\0")[0].decode("cp932", "replace")
+            aid, _no, off, uk = struct.unpack_from("<iiII", idx, r + 0x40)
+            rek.append((nm, aid, off, uk, r))
+    except (struct.error, IndexError):
+        return None
+    return ho, d, idx, arsip, rek
+
+
+def age_cek(d, isi):
+    low = {f.lower() for f in isi}
+    if ({"sys4ini.bin", "sys5ini.bin"} & low) and any(f.endswith(".alf") for f in low):
+        return True
+    for f in isi:
+        if f.lower().endswith(".bin") and f.lower() not in ("sys4ini.bin", "sys5ini.bin"):
+            try:
+                with open(os.path.join(d, f), "rb") as h:
+                    if h.read(4) == b"SYS4":
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def age_sumber(pr):
+    """-> [(rel, jenis('lepas'|'alf'), path, path_bersih, nama, data)] + info indeks."""
+    out = []
+    low = {f.lower(): f for f in os.listdir(pr.root)}
+    for f in sorted(os.listdir(pr.root)):
+        p = os.path.join(pr.root, f)
+        if f.lower().endswith(".bin") and f.lower() not in ("sys4ini.bin", "sys5ini.bin") and os.path.isfile(p):
+            with open(p, "rb") as h:
+                if h.read(4) != b"SYS4":
+                    continue
+            src = pr.cadangkan(p)
+            out.append((f, "lepas", p, src, f, _baca(src, "rb")))
+    nm_idx = low.get("sys5ini.bin") or low.get("sys4ini.bin")
+    if nm_idx:
+        pi = os.path.join(pr.root, nm_idx)
+        r = age_indeks(pr.cadangkan(pi))
+        if r:
+            _ho, _d, _idx, arsip, rek = r
+            buka = {}
+            for nm, aid, off, uk, _r in rek:
+                if nm == "@" or not nm.lower().endswith(".bin") or not 0 <= aid < len(arsip):
+                    continue
+                an = low.get(arsip[aid].lower())
+                if not an:
+                    continue
+                pa = os.path.join(pr.root, an)
+                if pa not in buka:
+                    buka[pa] = pr.cadangkan(pa)
+                with open(buka[pa], "rb") as h:
+                    h.seek(off)
+                    b = h.read(uk)
+                if b[:4] == b"SYS4":
+                    out.append((f"{an}/{nm}", "alf", pa, buka[pa], nm, b))
+    return out
+
+
+def age_ekstrak(pr):
+    entries, nama_ada = [], {}
+    for rel, _j, _p, _s, _n, d in age_sumber(pr):
+        try:
+            m = age_baca(d)
+        except ValueError as ex:
+            print(f"[SKIP] {rel}: {ex}")
+            continue
+        if not m:
+            continue
+        nm_aktif = None
+        chinit = rel.lower().endswith("chinit.bin")
+        for k, j, t, _idx in age_teks(m):
+            if j == "C" and not chinit:
+                j = "L"
+            if j in ("N", "C"):
+                nm_aktif = t.strip() or None
+                if nm_aktif and nm_aktif not in nama_ada and JP.search(nm_aktif):
+                    nama_ada[nm_aktif] = entri("nama tokoh", f"nama:{nm_aktif}", nm_aktif, "nama")
+                continue
+            if not t.strip() or not JP.search(t):
+                continue
+            e = entri(rel, k, t.strip("\n"), "dialog" if j == "M" else "lainnya")
+            if j == "M" and nm_aktif:
+                e["pembicara"] = nm_aktif
+            nm_aktif = None
+            e["grup"] = rel
+            entries.append(e)
+    return entries + list(nama_ada.values())
+
+
+def age_inject(pr, entries, lap):
+    tl_nama, per_file = {}, {}
+    for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_AGE, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+        else:
+            per_file.setdefault(e["file"], {})[e["path"]] = e
+    per_alf, n = {}, 0
+    for rel, jenis, p, src, nm, d in age_sumber(pr):
+        daftar = per_file.get(rel, {})
+        if not daftar and not tl_nama:
+            continue
+        try:
+            m = age_baca(d)
+        except ValueError:
+            continue
+        if not m:
+            continue
+        ganti = {}
+        chinit = rel.lower().endswith("chinit.bin")
+        for k, j, t, _idx in age_teks(m):
+            if j == "C" and not chinit:
+                j = "L"
+            if j in ("N", "C"):
+                baru = tl_nama.get(t.strip())
+            else:
+                e = daftar.get(k)
+                baru = terjemahan_valid(e, KODE_AGE, lap) if e else None
+                if baru is not None:
+                    lap.dipakai += 1
+                    baru = baru.replace("\r", "")
+            if baru is not None and baru != t:
+                ganti[k] = baru
+        if not ganti:
+            continue
+        try:
+            data = age_tulis(m, ganti)
+        except ValueError as ex:
+            print(f"[SKIP] {rel}: {ex}")
+            continue
+        if jenis == "lepas":
+            tulis_atomik(p, data)
+            n += 1
+        else:
+            per_alf.setdefault((p, src), {})[nm] = data
+    if per_alf:
+        low = {f.lower(): f for f in os.listdir(pr.root)}
+        pi = os.path.join(pr.root, low.get("sys5ini.bin") or low.get("sys4ini.bin"))
+        ho, dk, idx, arsip, rek = age_indeks(pr.cadangkan(pi))
+        idx = bytearray(idx)
+        for (p, src), baru in per_alf.items():
+            aid = [i for i, a in enumerate(arsip) if a.lower() == os.path.basename(p).lower()]
+            tmp = p + ".sementara"
+            shutil.copyfile(src, tmp)
+            with open(tmp, "r+b") as o:
+                for nm, a, _off, _uk, r in rek:
+                    if a in aid and nm in baru:
+                        o.seek(0, 2)
+                        pos = o.tell()
+                        o.write(baru[nm])
+                        struct.pack_into("<II", idx, r + 0x48, pos, len(baru[nm]))
+            os.replace(tmp, p)
+            n += len(baru)
+            print(f"  {os.path.basename(p)}: {len(baru)} skrip diperbarui (asli aman di _asli/).")
+        pk = _age_lzss_literal(bytes(idx))
+        tulis_atomik(pi, dk[:ho] + struct.pack("<I", len(pk)) + pk)
+        print(f"  {os.path.basename(pi)}: indeks diperbarui.")
+    return n
+
+# ---------------------------------------------------------- Escu:de (ESCR1_00 di dalam *.bin "ESC-ARC2")
+# Skrip: "ESCR1_00", u32 n, u32 offset[n], u32 ukuran VM, VM, u32 ?, n string NUL. Kode merujuk string lewat
+# NOMOR -> panjang bebas. Byte 0xA0.. dipakai game sebagai glif (　。「」、…をぁ…ん゛゜). "<r>" = baris baru.
+# Arsip: indeks u32 di-XOR aliran kunci; isi "acp" = LZW (9..24 bit, MSB). Inject: data baru (LZW literal)
+# ditambahkan di ujung arsip, entri indeks dienkripsi ulang dengan aliran kunci yang sama.
+KODE_ESCUDE = re.compile(r"<[^<>\n]{1,20}>")
+_ESC_KANA = "！？　。「」、…をぁぃぅぇぉゃゅょっーあいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん゛゜"
+_ESC_MAJU = {0xA0 + i - 2: _ESC_KANA[i] for i in range(2, len(_ESC_KANA))}
+_ESC_BALIK = {v: k for k, v in _ESC_MAJU.items()}
+
+
+def esc_dek(b):
+    out, i = [], 0
+    while i < len(b):
+        v = b[i]
+        if (0x81 <= v <= 0x9F or 0xE0 <= v <= 0xFC) and i + 1 < len(b):
+            out.append(b[i:i + 2].decode("cp932", "replace"))
+            i += 2
+        else:
+            out.append(_ESC_MAJU.get(v) or b[i:i + 1].decode("cp932", "replace"))
+            i += 1
+    return "".join(out).replace("<r>", "\n")
+
+
+def esc_enk(s):
+    s = teks_sjis_aman(s.replace("\r\n", "\n").replace("\n", "<r>"))
+    return b"".join(bytes([_ESC_BALIK[c]]) if c in _ESC_BALIK else c.encode("cp932", "replace") for c in s)
+
+
+def esc_urai(d):
+    if d[:8] != b"ESCR1_00":
+        return None
+    n = _u32(d, 8)
+    p = 12 + 4 * n
+    vm = _u32(d, p)
+    p += 4
+    kepala = d[p:p + vm + 4]
+    p += vm + 4
+    st = []
+    for _ in range(n):
+        z = d.index(b"\0", p)
+        st.append(d[p:z])
+        p = z + 1
+    return kepala, st
+
+
+def esc_tulis(kepala, st):
+    out = bytearray(b"ESCR1_00" + struct.pack("<I", len(st)))
+    o = 0
+    for s in st:
+        out += struct.pack("<I", o)
+        o += len(s) + 1
+    out += struct.pack("<I", len(kepala) - 4) + kepala
+    for s in st:
+        out += s + b"\0"
+    return bytes(out)
+
+
+def _esc_layak(s):
+    return bool(JP.search(s)) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
+
+
+class _EscKunci:
+    def __init__(self, k):
+        self.k = k & 0xFFFFFFFF
+
+    def lanjut(self):
+        k = self.k ^ 0x65AC9365
+        k ^= ((((k >> 1) ^ k) >> 3) ^ ((((k << 1) & 0xFFFFFFFF) ^ k) << 3)) & 0xFFFFFFFF
+        self.k = k & 0xFFFFFFFF
+        return self.k
+
+
+def esc_arc_indeks(path):
+    """-> [(nama, off, ukuran, pos_off_di_indeks, kunci_off, kunci_ukuran)] atau None."""
+    try:
+        with open(path, "rb") as h:
+            k = h.read(0x14)
+            if k[:8] != b"ESC-ARC2":
+                return None
+            ks = _EscKunci(_u32(k, 8))
+            n = _u32(k, 0xC) ^ ks.lanjut()
+            if not 0 < n < 500000:
+                return None
+            ks.lanjut()
+            h.seek(0x14)
+            tb = h.read(12 * n)
+            dasar = 0x14 + 12 * n
+            h.seek(dasar)
+            nb = h.read(1 << 20)
+            out = []
+            for i in range(n):
+                no = _u32(tb, 12 * i) ^ ks.lanjut()
+                k_off = ks.lanjut()
+                off = _u32(tb, 12 * i + 4) ^ k_off
+                k_uk = ks.lanjut()
+                uk = _u32(tb, 12 * i + 8) ^ k_uk
+                if no >= len(nb):
+                    return None
+                nm = nb[no:nb.index(b"\0", no)].decode("cp932", "replace").replace("\\", "/")
+                out.append((nm, off, uk, 0x14 + 12 * i + 4, k_off, k_uk))
+            return out
+    except (OSError, ValueError, struct.error):
+        return None
+
+
+def esc_lzw_buka(d):
+    if d[:3] != b"acp":
+        return d
+    uk = int.from_bytes(d[4:8], "big")
+    out = bytearray()
+    bit = 64
+    kamus = []
+    lebar = 9
+    total = len(d) * 8
+
+    def ambil(n):
+        nonlocal bit
+        if bit + n > total:
+            raise ValueError("data LZW habis")
+        v = 0
+        for _ in range(n):
+            v = v << 1 | (d[bit >> 3] >> (7 - (bit & 7)) & 1)
+            bit += 1
+        return v
+    while len(out) < uk:
+        t = ambil(lebar)
+        if t == 0x100:
+            break
+        if t == 0x101:
+            lebar += 1
+            continue
+        if t == 0x102:
+            lebar, kamus = 9, []
+            continue
+        kamus.append(len(out))
+        if t < 0x100:
+            out.append(t)
+        else:
+            t -= 0x103
+            if t < 0 or t + 1 >= len(kamus):
+                raise ValueError("token LZW rusak")
+            s = kamus[t]
+            n = min(uk - len(out), kamus[t + 1] - s + 1)
+            for k in range(n):
+                out.append(out[s + k])
+    return bytes(out)
+
+
+def esc_lzw_literal(d):
+    bits, nb, out = 0, 0, bytearray()
+
+    def taruh(v):
+        nonlocal bits, nb
+        bits = (bits << 9) | v
+        nb += 9
+        while nb >= 8:
+            out.append((bits >> (nb - 8)) & 0xFF)
+            nb -= 8
+        bits &= (1 << nb) - 1
+    for i, c in enumerate(d):
+        if i and i % 0x4000 == 0:
+            taruh(0x102)
+        taruh(c)
+    taruh(0x100)
+    if nb:
+        out.append((bits << (8 - nb)) & 0xFF)
+    return b"acp\0" + len(d).to_bytes(4, "big") + bytes(out)
+
+
+def esc_cek(d, isi):
+    for f in isi:
+        if f.lower().endswith(".bin"):
+            ent = esc_arc_indeks(os.path.join(d, f))
+            if ent and any(e[0].lower().endswith(".bin") for e in ent):
+                return True
+    return False
+
+
+def esc_sumber(pr):
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    out = []
+    for f in sorted(os.listdir(pr.root)):
+        p = os.path.join(pr.root, f)
+        if not f.lower().endswith(".bin") or os.path.abspath(p) in dibuat:
+            continue
+        if not esc_arc_indeks(p):
+            continue
+        src = pr.cadangkan(p)
+        with open(src, "rb") as h:
+            for nm, off, uk, *_ in esc_arc_indeks(src):
+                h.seek(off)
+                try:
+                    b = esc_lzw_buka(h.read(uk))
+                except ValueError:
+                    continue
+                if b[:8] == b"ESCR1_00":
+                    out.append((f"{f}/{nm}", p, src, nm, b))
+    return out
+
+
+def esc_ekstrak(pr):
+    entries = []
+    for rel, _p, _s, _n, d in esc_sumber(pr):
+        r = esc_urai(d)
+        if not r:
+            continue
+        for i, b in enumerate(r[1]):
+            t = esc_dek(b)
+            if _esc_layak(t):
+                e = entri(rel, f"S{i}", t, "dialog")
+                e["grup"] = rel
+                entries.append(e)
+    return entries
+
+
+def esc_inject(pr, entries, lap):
+    per_file = {}
+    for e in entries:
+        per_file.setdefault(e["file"], {})[e["path"]] = e
+    per_arc = {}
+    for rel, p, src, nm, d in esc_sumber(pr):
+        daftar = per_file.get(rel)
+        if not daftar:
+            continue
+        kepala, st = esc_urai(d)
+        ubah = 0
+        for i, b in enumerate(st):
+            e = daftar.get(f"S{i}")
+            baru = terjemahan_valid(e, KODE_ESCUDE, lap) if e else None
+            if baru is not None:
+                lap.dipakai += 1
+                if baru != esc_dek(b):
+                    st[i] = esc_enk(baru)
+                    ubah += 1
+        if ubah:
+            per_arc.setdefault((p, src), {})[nm] = esc_lzw_literal(esc_tulis(kepala, st))
+    for (p, src), baru in per_arc.items():
+        tmp = p + ".sementara"
+        shutil.copyfile(src, tmp)
+        with open(tmp, "r+b") as o:
+            for nm, _off, _uk, pos, k_off, k_uk in esc_arc_indeks(src):
+                if nm in baru:
+                    o.seek(0, 2)
+                    at = o.tell()
+                    o.write(baru[nm])
+                    o.seek(pos)
+                    o.write(struct.pack("<II", at ^ k_off, len(baru[nm]) ^ k_uk))
+        os.replace(tmp, p)
+        print(f"  {os.path.basename(p)}: {len(baru)} skrip diperbarui (asli aman di _asli/).")
+    return sum(len(b) for b in per_arc.values())
+
+
+# ---------------------------------------------------------- Yaneurao Itufuru (.scd "SCR\0")
+# Arsip: kepala 0x10, indeks 16 byte/entri (nama[12] + offset relatif), seluruh isi setelah kepala XOR 0xA5;
+# ukuran = selisih offset -> arsip dibangun ulang. Skrip tanpa kepala: instruksi u16; teks = 0x02 (diakhiri
+# "\n") dan 0x1E, diikuti u16 panjang + string NUL. Hanya panjang string yang ditulis ulang.
+KODE_ITUFURU = re.compile(r"\\[A-Za-z]")
+
+
+def itu_indeks(path):
+    try:
+        uk_f = os.path.getsize(path)
+        with open(path, "rb") as h:
+            k = h.read(0x10)
+            if k[:4] != b"SCR\0":
+                return None
+            n, pertama = _u32(k, 4), _u32(k, 8)
+            if not 0 < n < 500000 or pertama < 0x10 + 16 * n or pertama > uk_f:
+                return None
+            idx = bytes(c ^ 0xA5 for c in h.read(16 * n))
+    except OSError:
+        return None
+    nm = [idx[16 * i:16 * i + 12].split(b"\0")[0].decode("cp932", "replace") for i in range(n)]
+    of = [_u32(idx, 16 * i + 12) for i in range(n)]
+    out = []
+    for i in range(n):
+        nx = of[i + 1] if i + 1 < n else uk_f - pertama
+        if nx < of[i]:
+            return None
+        out.append((nm[i], pertama + of[i], nx - of[i], idx[16 * i:16 * i + 12]))
+    return k, out
+
+
+def itu_pindai(d):
+    """-> [(op, pos_panjang, panjang)] untuk instruksi teks 0x02 / 0x1E."""
+    out, pos = [], 0
+    while pos + 1 < len(d):
+        op = d[pos] | d[pos + 1] << 8
+        pos += 2
+        if op in (0x02, 0x1E, 0x01, 0x13, 0x27) and pos + 2 <= len(d):
+            lp = pos
+            ln = d[pos] | d[pos + 1] << 8
+            z = d.find(b"\0", pos + 2)
+            if z < 0 or z - (pos + 2) + 1 != ln or ln < 3 or (op == 0x02 and d[z - 1] != 0x0A):
+                pos = lp
+                continue
+            pos = z + 1
+            if op in (0x02, 0x1E):
+                out.append((op, lp, ln))
+    return out
+
+
+def itu_cek(d, isi):
+    return any(f.lower().endswith(".scd") and itu_indeks(os.path.join(d, f)) for f in isi)
+
+
+def itu_sumber(pr):
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    out = []
+    for f in sorted(os.listdir(pr.root)):
+        p = os.path.join(pr.root, f)
+        if not f.lower().endswith(".scd") or os.path.abspath(p) in dibuat or not itu_indeks(p):
+            continue
+        src = pr.cadangkan(p)
+        _k, ent = itu_indeks(src)
+        with open(src, "rb") as h:
+            for nm, off, uk, _raw in ent:
+                h.seek(off)
+                b = bytes(c ^ 0xA5 for c in h.read(uk))
+                if itu_pindai(b):
+                    out.append((f"{f}/{nm}", p, src, nm, b))
+    return out
+
+
+def itu_ekstrak(pr):
+    entries = []
+    for rel, _p, _s, _n, d in itu_sumber(pr):
+        for op, lp, ln in itu_pindai(d):
+            t = d[lp + 2:lp + 1 + ln].decode("cp932", "replace")
+            if t.strip() and JP.search(t):
+                e = entri(rel, f"S{lp:x}", t.rstrip("\n"), "dialog")
+                e["grup"] = rel
+                entries.append(e)
+    return entries
+
+
+def itu_inject(pr, entries, lap):
+    per_file = {}
+    for e in entries:
+        per_file.setdefault(e["file"], {})[e["path"]] = e
+    per_arc = {}
+    for rel, p, src, nm, d in itu_sumber(pr):
+        daftar = per_file.get(rel)
+        if not daftar:
+            continue
+        out, lama, ubah = bytearray(), 0, 0
+        for op, lp, ln in itu_pindai(d):
+            e = daftar.get(f"S{lp:x}")
+            baru = terjemahan_valid(e, KODE_ITUFURU, lap) if e else None
+            if baru is None:
+                continue
+            lap.dipakai += 1
+            if op == 0x02:
+                baru = baru.rstrip("\n") + "\n"
+            b = teks_sjis_aman(baru).encode("cp932", "replace")
+            if len(b) + 1 > 0xFFFF or b == d[lp + 2:lp + 1 + ln]:
+                continue
+            out += d[lama:lp] + struct.pack("<H", len(b) + 1) + b + b"\0"
+            lama = lp + 2 + ln
+            ubah += 1
+        if ubah:
+            out += d[lama:]
+            per_arc.setdefault((p, src), {})[nm] = bytes(out)
+    for (p, src), baru in per_arc.items():
+        k, ent = itu_indeks(src)
+        n = len(ent)
+        pertama = _u32(k, 8)
+        idx, data, o = bytearray(), bytearray(), 0
+        with open(src, "rb") as h:
+            for nm, off, uk, raw in ent:
+                if nm in baru:
+                    b = bytes(c ^ 0xA5 for c in baru[nm])
+                else:
+                    h.seek(off)
+                    b = h.read(uk)
+                idx += raw + struct.pack("<I", o)
+                data += b
+                o += len(b)
+            h.seek(0x10 + 16 * n)
+            sela = h.read(pertama - 0x10 - 16 * n)
+        tulis_atomik(p, k + bytes(c ^ 0xA5 for c in idx) + sela + data)
+        print(f"  {os.path.basename(p)}: {len(baru)} skrip diperbarui (asli aman di _asli/).")
+    return sum(len(b) for b in per_arc.values())
+
+
+# ---------------------------------------------------------- EntisGLS / Cotopha (.csx lepas)
+# "Entis\x1a" + "Cotopha Image file"; rekaman [id 8 byte][u64 panjang][isi]. String tampilan ada di seksi
+# "conststr" (u32 n; tiap entri u32 panjang + UTF-16LE + u32 jumlah rujukan + rujukan). Kode memakai NOMOR
+# string -> panjang bebas; hanya seksi conststr yang ditulis ulang.
+KODE_ENTIS = re.compile(r"\\[A-Za-z]|<[^<>\n]{1,20}>")
+
+
+def csx_rekaman(d):
+    if d[:5] != b"Entis" or d[5] != 0x1A or d[0x10:0x22] != b"Cotopha Image file":
+        return None
+    out, p = [], 0x40
+    while p + 16 <= len(d):
+        if d[p:p + 8] == b"\0" * 8:
+            break
+        ln = struct.unpack_from("<Q", d, p + 8)[0]
+        if p + 16 + ln > len(d):
+            return None
+        out.append((d[p:p + 8].rstrip(b"\0 ").decode("latin-1"), p, p + 16, ln))
+        p += 16 + ln
+    return out
+
+
+def csx_string(d, r):
+    _id, _p, b, ln = r
+    n = _u32(d, b)
+    q, st = b + 4, []
+    for _ in range(n):
+        k = _u32(d, q)
+        s = d[q + 4:q + 4 + 2 * k].decode("utf-16-le", "replace")
+        q += 4 + 2 * k
+        rc = _u32(d, q)
+        st.append([s, d[q:q + 4 + 4 * rc]])
+        q += 4 + 4 * rc
+    return st
+
+
+def _csx_layak(s):
+    return bool(JP.search(s)) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
+
+
+def csx_cek(d, isi):
+    for f in isi:
+        if f.lower().endswith(".csx"):
+            try:
+                with open(os.path.join(d, f), "rb") as h:
+                    if h.read(6) == b"Entis\x1a":
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def csx_sumber(pr):
+    out = []
+    for root, dirs, files in os.walk(pr.root):
+        if os.path.relpath(root, pr.root).count(os.sep) >= 2 or "_asli" in root or "_kerja" in root:
+            dirs[:] = []
+            continue
+        for f in sorted(files):
+            if f.lower().endswith(".csx"):
+                p = os.path.join(root, f)
+                src = pr.cadangkan(p)
+                d = _baca(src, "rb")
+                rk = csx_rekaman(d)
+                if rk and any(r[0] == "conststr" for r in rk):
+                    out.append((os.path.relpath(p, pr.root).replace(os.sep, "/"), p, d, rk))
+    return out
+
+
+def csx_ekstrak(pr):
+    entries = []
+    for rel, _p, d, rk in csx_sumber(pr):
+        r = next(r for r in rk if r[0] == "conststr")
+        for i, (s, _ref) in enumerate(csx_string(d, r)):
+            if _csx_layak(s):
+                e = entri(rel, f"S{i}", s, "dialog")
+                e["grup"] = rel
+                entries.append(e)
+    return entries
+
+
+def csx_inject(pr, entries, lap):
+    per_file = {}
+    for e in entries:
+        per_file.setdefault(e["file"], {})[e["path"]] = e
+    n = 0
+    for rel, p, d, rk in csx_sumber(pr):
+        daftar = per_file.get(rel)
+        if not daftar:
+            continue
+        r = next(r for r in rk if r[0] == "conststr")
+        st, ubah = csx_string(d, r), 0
+        for i, it in enumerate(st):
+            e = daftar.get(f"S{i}")
+            baru = terjemahan_valid(e, KODE_ENTIS, lap) if e else None
+            if baru is not None:
+                lap.dipakai += 1
+                if baru != it[0]:
+                    it[0] = baru
+                    ubah += 1
+        if not ubah:
+            continue
+        isi = bytearray(struct.pack("<I", len(st)))
+        for s, ref in st:
+            b = s.encode("utf-16-le")
+            isi += struct.pack("<I", len(b) // 2) + b + ref
+        _id, pos, b0, ln = r
+        tulis_atomik(p, d[:pos + 8] + struct.pack("<Q", len(isi)) + isi + d[b0 + ln:])
+        n += 1
+    return n
+
+
+# ---------------------------------------------------------- NeXAS (Script.pac / .bin)
+# Skrip: [kepala "VER" opsional], u32 n_init + 8n, u32 n_kode + kode (u32 op, u32 arg), u32 n_string, string
+# (u32 panjang termasuk NUL + byte), ekor. Kode memakai NOMOR string -> panjang bebas. Pembicara: pola
+# (0, nama) (5, 1) (0, pesan). Arsip "PAC\0": n, jenis kompresi (0 polos, 1 LZSS, 2 Huffman, 3 zlib,
+# 4 zlib-atau-polos); indeks polos di 0xC atau Huffman di ujung arsip (byte dibalik ~).
+KODE_NEXAS = re.compile(r"@v[A-Za-z0-9_]*\d|@[A-Za-z]")
+
+
+def nx_urai(d):
+    p = 0
+    if d[:3] == b"VER":
+        p = 9
+        p += 4 + 4 * _u32(d, p)
+    elif len(d) > 8 and d[0] == 9 and d[4:7] == b"VER":
+        p = 13
+        p += 4 + 4 * _u32(d, p)
+    ni = _u32(d, p)
+    if ni > len(d) // 8:
+        return None
+    p += 4 + 8 * ni
+    nk = _u32(d, p)
+    if nk > len(d) // 8:
+        return None
+    p += 4
+    kode = [struct.unpack_from("<II", d, p + 8 * i) for i in range(nk)]
+    p += 8 * nk
+    kepala = d[:p]
+    ns = _u32(d, p)
+    p += 4
+    if ns > len(d):
+        return None
+    st = []
+    for _ in range(ns):
+        ln = _u32(d, p)
+        if ln == 0 or p + 4 + ln > len(d):
+            return None
+        st.append(d[p + 4:p + 3 + ln])
+        p += 4 + ln
+    return kepala, kode, st, d[p:]
+
+
+def nx_enc(st):
+    try:
+        for b in st:
+            b.decode("utf-8")
+        if any(max(b, default=0) >= 0x80 for b in st):
+            return "utf-8"
+    except UnicodeDecodeError:
+        pass
+    return "cp932"
+
+
+def _nx_aset(s):
+    c = s.strip()
+    if not c or not JP.search(c):
+        return True
+    return bool(re.search(r"\.(png|ogg|opus|wav|jpg|bmp|bin|dat|csv|txt|spm|fnt|ttf|ttc)$", c, re.I))
+
+
+def nx_teks(kode, st, enc):
+    """-> ([(i, teks)], {i_pesan: i_nama})"""
+    pembicara = {}
+    for i in range(len(kode) - 2):
+        if kode[i + 1] == (5, 1) and kode[i][0] == 0 and kode[i + 2][0] == 0:
+            a, b = kode[i][1], kode[i + 2][1]
+            if a < len(st) and b < len(st):
+                nm = st[a].decode(enc, "replace").strip()
+                if nm and len(nm) <= 20 and not nm.startswith("@") and JP.search(nm):
+                    pembicara[b] = a
+    nama_idx = set(pembicara.values())
+    out = []
+    for i, b in enumerate(st):
+        s = b.decode(enc, "replace")
+        if i in nama_idx and i not in pembicara or _nx_aset(s):
+            continue
+        out.append((i, s))
+    return out, pembicara
+
+
+def _nx_huff_buka(src, n):
+    bit = [0]
+
+    def b1():
+        i = bit[0]
+        bit[0] += 1
+        return src[i >> 3] >> (7 - (i & 7)) & 1
+
+    def bn(k):
+        v = 0
+        for _ in range(k):
+            v = v << 1 | b1()
+        return v
+    kiri, kanan, tok = {}, {}, [256]
+
+    def pohon():
+        if b1():
+            v = tok[0]
+            tok[0] += 1
+            kiri[v] = pohon()
+            kanan[v] = pohon()
+            return v
+        return bn(8)
+    akar = pohon()
+    out = bytearray()
+    while len(out) < n:
+        s = akar
+        while s >= 256:
+            s = kanan[s] if b1() else kiri[s]
+        out.append(s)
+    return bytes(out)
+
+
+def _nx_huff_kemas(d):
+    import heapq
+    frek = Counter(d) or Counter({0: 1})
+    hp = [(c, i, ("d", s)) for i, (s, c) in enumerate(frek.items())]
+    if len(hp) == 1:
+        hp.append((0, len(hp), ("d", (hp[0][2][1] + 1) & 0xFF)))
+    heapq.heapify(hp)
+    k = len(hp)
+    while len(hp) > 1:
+        a, b = heapq.heappop(hp), heapq.heappop(hp)
+        heapq.heappush(hp, (a[0] + b[0], k, ("n", a[2], b[2])))
+        k += 1
+    kode, bits = {}, []
+
+    def tulis(nd, pref):
+        if nd[0] == "d":
+            bits.append("0" + format(nd[1], "08b"))
+            kode[nd[1]] = pref or "0"
+        else:
+            bits.append("1")
+            tulis(nd[1], pref + "0")
+            tulis(nd[2], pref + "1")
+    tulis(hp[0][2], "")
+    s = "".join(bits) + "".join(kode[c] for c in d)
+    s += "0" * (-len(s) % 8)
+    return int(s, 2).to_bytes(len(s) // 8, "big") if s else b""
+
+
+def nx_pac_indeks(path):
+    """-> (jenis, posisi('polos', nama_len)|('huff', awal_indeks), [(nama, off, asli, simpan)])"""
+    try:
+        uk_f = os.path.getsize(path)
+        with open(path, "rb") as h:
+            k = h.read(12)
+            if k[:3] != b"PAC" or k[3] not in (0, 0x4B):
+                return None
+            n, jenis = _u32(k, 4), _u32(k, 8)
+            if not 0 < n < 2000000 or jenis not in (0, 1, 2, 3, 4):
+                return None
+            for nl in (0x20, 0x40):
+                es = nl + 12
+                if 12 + n * es <= uk_f:
+                    h.seek(12)
+                    idx = h.read(n * es)
+                    ok, out = True, []
+                    for i in range(n):
+                        nm = idx[i * es:i * es + nl].split(b"\0")[0]
+                        off, asli, simpan = struct.unpack_from("<III", idx, i * es + nl)
+                        if not nm.strip() or off + simpan > uk_f:
+                            ok = False
+                            break
+                        out.append((nm.decode("cp932", "replace"), off, asli, simpan))
+                    if ok and out and min(e[1] for e in out) >= 12 + n * es:
+                        return jenis, ("polos", nl), out
+            h.seek(uk_f - 4)
+            isz = _u32(h.read(4), 0)
+            if isz >= uk_f or isz > n * 0x4C * 2:
+                return None
+            h.seek(uk_f - 4 - isz)
+            idx = _nx_huff_buka(bytes(c ^ 0xFF for c in h.read(isz)), n * 0x4C)
+            out = []
+            for i in range(n):
+                nm = idx[i * 0x4C:i * 0x4C + 0x40].split(b"\0")[0]
+                off, asli, simpan = struct.unpack_from("<III", idx, i * 0x4C + 0x40)
+                if not nm.strip() or off + simpan > uk_f:
+                    return None
+                out.append((nm.decode("cp932", "replace"), off, asli, simpan))
+            return jenis, ("huff", uk_f - 4 - isz), out
+    except (OSError, struct.error, IndexError, KeyError):
+        return None
+
+
+def _nx_buka(jenis, b, asli):
+    if jenis == 0 or (jenis == 4 and len(b) == asli):
+        return b
+    if jenis == 1:
+        return _age_lzss(b, 0, len(b))[:asli]
+    if jenis == 2:
+        return _nx_huff_buka(b, asli)
+    return zlib.decompress(b)
+
+
+def _nx_kemas(jenis, b):
+    if jenis in (0, 4):
+        return b
+    if jenis == 1:
+        return _age_lzss_literal(b)
+    if jenis == 2:
+        return _nx_huff_kemas(b)
+    return zlib.compress(b, 9)
+
+
+def nx_cek(d, isi):
+    for f in isi:
+        if f.lower().endswith(".pac"):
+            r = nx_pac_indeks(os.path.join(d, f))
+            if r and any(e[0].lower().endswith(".bin") for e in r[2]):
+                return True
+    return False
+
+
+def nx_sumber(pr):
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    out = []
+    for f in sorted(os.listdir(pr.root)):
+        p = os.path.join(pr.root, f)
+        if not f.lower().endswith(".pac") or os.path.abspath(p) in dibuat:
+            continue
+        r = nx_pac_indeks(p)
+        if not r or not any(e[0].lower().endswith(".bin") for e in r[2]):
+            continue
+        src = pr.cadangkan(p)
+        jenis, _pos, ent = nx_pac_indeks(src)
+        with open(src, "rb") as h:
+            for nm, off, asli, simpan in ent:
+                if not nm.lower().endswith(".bin"):
+                    continue
+                h.seek(off)
+                try:
+                    b = _nx_buka(jenis, h.read(simpan), asli)
+                    u = nx_urai(b)
+                except Exception:
+                    continue
+                if u and u[2]:
+                    out.append((f"{f}/{nm}", p, src, nm, u))
+    return out
+
+
+def nx_ekstrak(pr):
+    entries, nama_ada = [], {}
+    for rel, _p, _s, _n, (_k, kode, st, _e) in nx_sumber(pr):
+        enc = nx_enc(st)
+        daftar, pemb = nx_teks(kode, st, enc)
+        for i, s in daftar:
+            e = entri(rel, f"S{i}", s, "dialog")
+            if i in pemb:
+                nm = st[pemb[i]].decode(enc, "replace").strip()
+                e["pembicara"] = nm
+                if nm not in nama_ada:
+                    nama_ada[nm] = entri("nama tokoh", f"nama:{nm}", nm, "nama")
+            e["grup"] = rel
+            entries.append(e)
+    return entries + list(nama_ada.values())
+
+
+def nx_inject(pr, entries, lap):
+    tl_nama, per_file = {}, {}
+    for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_NEXAS, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+        else:
+            per_file.setdefault(e["file"], {})[e["path"]] = e
+    per_arc = {}
+    for rel, p, src, nm, (kepala, kode, st, ekor) in nx_sumber(pr):
+        daftar = per_file.get(rel, {})
+        enc = nx_enc(st)
+        st2, ubah = list(st), 0
+        daftar_t, pemb = nx_teks(kode, st, enc)
+        for i, s in daftar_t:
+            e = daftar.get(f"S{i}")
+            baru = terjemahan_valid(e, KODE_NEXAS, lap) if e else None
+            if baru is not None:
+                lap.dipakai += 1
+                if baru != s:
+                    st2[i] = (teks_sjis_aman(baru) if enc == "cp932" else baru).encode(enc, "replace")
+                    ubah += 1
+        for i_nama in set(pemb.values()):
+            nm_t = st[i_nama].decode(enc, "replace").strip()
+            if nm_t in tl_nama:
+                st2[i_nama] = (teks_sjis_aman(tl_nama[nm_t]) if enc == "cp932" else tl_nama[nm_t]).encode(enc, "replace")
+                ubah += 1
+        if ubah:
+            b = bytearray(kepala + struct.pack("<I", len(st2)))
+            for s in st2:
+                b += struct.pack("<I", len(s) + 1) + s + b"\0"
+            per_arc.setdefault((p, src), {})[nm] = bytes(b + ekor)
+    for (p, src), baru in per_arc.items():
+        jenis, (bentuk, x), ent = nx_pac_indeks(src)
+        tmp = p + ".sementara"
+        rek = []
+        with open(src, "rb") as h, open(tmp, "wb") as o:
+            batas = x if bentuk == "huff" else os.path.getsize(src)
+            sisa = batas
+            while sisa:
+                blk = h.read(min(sisa, 1 << 20))
+                if not blk:
+                    break
+                o.write(blk)
+                sisa -= len(blk)
+            for nm, off, asli, simpan in ent:
+                if nm in baru:
+                    b = _nx_kemas(jenis, baru[nm])
+                    at = o.tell()
+                    o.write(b)
+                    rek.append((nm, at, len(baru[nm]), len(b)))
+                else:
+                    rek.append((nm, off, asli, simpan))
+            if bentuk == "huff":
+                idx = b"".join(n.encode("cp932", "replace").ljust(0x40, b"\0")[:0x40] + struct.pack("<III", a, b_, c)
+                               for n, a, b_, c in rek)
+                hz = bytes(c ^ 0xFF for c in _nx_huff_kemas(idx))
+                o.write(hz + struct.pack("<I", len(hz)))
+        if bentuk == "polos":
+            with open(tmp, "r+b") as o:
+                for i, (nm, a, b_, c) in enumerate(rek):
+                    o.seek(12 + i * (x + 12) + x)
+                    o.write(struct.pack("<III", a, b_, c))
+        os.replace(tmp, p)
+        print(f"  {os.path.basename(p)}: {len(baru)} skrip diperbarui (asli aman di _asli/).")
+    return sum(len(b) for b in per_arc.values())
+
+
+# ---------------------------------------------------------- HexenHaus (NORI .bin, lepas atau di data.arc "ARCC")
+# Skrip "NORI": seluruh isi XOR 0x53; teks dicari setelah "_beginrp" (+16) per unit 2 byte, dipisah byte 0.
+# Panjang teks TETAP (tidak ada tabel alamat yang diketahui) -> terjemahan diisi spasi atau dipotong di batas
+# kata bila lebih panjang. ARCC: data mentah, skrip ditimpa di tempat (ukuran sama).
+KODE_HEXEN = re.compile(r"\\[A-Za-z]")
+
+
+def hx_pindai(d):
+    """d = isi NORI yang sudah di-XOR 0x53. -> [(pos, panjang, teks)]. Pemisah = unit 2 byte yang berisi 0x53
+    (byte 0 sebelum XOR); bila di byte pertama, 2 byte terakhir dibuang kecuali tanda tutup 」。』."""
+    a = d.find(b"_beginrp")
+    if a < 0:
+        return []
+    pos = a + 16
+    out, s, mulai = [], bytearray(), pos
+
+    def simpan():
+        if len(s) > 2:
+            try:
+                out.append((mulai, len(s), bytes(s).decode("cp932")))
+            except UnicodeDecodeError:
+                pass
+
+    def buang_ekor():
+        if len(s) > 2:
+            try:
+                c = bytes(s[-2:]).decode("cp932")
+            except UnicodeDecodeError:
+                c = ""
+            if c not in ("」", "。", "』"):
+                del s[-2:]
+    while pos + 1 < len(d):
+        p0, p1 = d[pos], d[pos + 1]
+        pos += 2
+        if p0 == 0x53:
+            buang_ekor()
+            simpan()
+            mulai, s = pos, bytearray()
+        elif p1 == 0x53:
+            simpan()
+            mulai, s = pos, bytearray()
+        else:
+            s += bytes((p0, p1))
+    if len(s) > 2:
+        del s[-2:]
+        simpan()
+    return out
+
+
+def hx_arcc(path):
+    """-> [(nama, off_data, ukuran)] atau None."""
+    try:
+        d = _baca(path, "rb")
+    except OSError:
+        return None
+    if d[:4] != b"ARCC" or len(d) < 0x40:
+        return None
+    try:
+        n = _u32(d, 0x14)
+        p = 0x2A
+        if d[p:p + 4] != b"NAME":
+            return None
+        addr = struct.unpack_from("<Q", d, p + 4)[0]
+        p += 0x0E
+        p += 4 + 8 * n
+        p += 4 + 8 * n
+        if d[p:p + 4] != b"CINF":
+            return None
+        p += 4
+        nama = []
+        for _ in range(n):
+            p += 6
+            nl = struct.unpack_from("<H", d, p)[0]
+            nama.append(bytes(c ^ 0x69 for c in d[p + 4:p + 4 + nl]).decode("cp932", "replace").replace("\\", "/"))
+            p += 6 + nl
+        if d[addr:addr + 4] != b"ADDR":
+            return None
+        addr += 4
+        out = []
+        for i in range(n):
+            off = struct.unpack_from("<Q", d, addr + 2)[0]
+            addr += 12
+            if d[off:off + 4] == b"FILE":
+                out.append((nama[i], off + 0x22, _u32(d, off + 0x18)))
+        return out
+    except (struct.error, IndexError):
+        return None
+
+
+def hx_cek(d, isi):
+    for f in isi:
+        p = os.path.join(d, f)
+        if f.lower().endswith(".bin"):
+            try:
+                with open(p, "rb") as h:
+                    if h.read(4) == b"NORI":
+                        return True
+            except OSError:
+                pass
+        if f.lower().endswith(".arc"):
+            ent = hx_arcc(p)
+            if ent:
+                with open(p, "rb") as h:
+                    for _n, off, uk in ent:
+                        h.seek(off)
+                        if h.read(4) == b"NORI":
+                            return True
+    return False
+
+
+def hx_sumber(pr):
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    out = []
+    for f in sorted(os.listdir(pr.root)):
+        p = os.path.join(pr.root, f)
+        if os.path.abspath(p) in dibuat or not os.path.isfile(p):
+            continue
+        if f.lower().endswith(".bin"):
+            with open(p, "rb") as h:
+                if h.read(4) == b"NORI":
+                    src = pr.cadangkan(p)
+                    out.append((f, p, src, None, bytes(c ^ 0x53 for c in _baca(src, "rb"))))
+        elif f.lower().endswith(".arc") and hx_arcc(p):
+            src = pr.cadangkan(p)
+            with open(src, "rb") as h:
+                for nm, off, uk in hx_arcc(src):
+                    h.seek(off)
+                    b = h.read(uk)
+                    if b[:4] == b"NORI":
+                        out.append((f"{f}/{nm}", p, src, off, bytes(c ^ 0x53 for c in b)))
+    return out
+
+
+def _hx_pisah(t):
+    i = t.find("「")
+    return (t[:i], t[i:]) if 0 < i <= 24 else (None, t)
+
+
+def hx_ekstrak(pr):
+    entries, nama_ada = [], {}
+    for rel, _p, _s, _o, d in hx_sumber(pr):
+        for pos, ln, t in hx_pindai(d):
+            if not JP.search(t):
+                continue
+            nm, isi = _hx_pisah(t)
+            if nm and nm not in nama_ada:
+                nama_ada[nm] = entri("nama tokoh", f"nama:{nm}", nm, "nama")
+            e = entri(rel, f"S{pos:x}", isi, "dialog")
+            e["maks_byte"] = ln - (len(nm.encode("cp932", "replace")) if nm else 0)
+            if nm:
+                e["pembicara"] = nm
+            e["grup"] = rel
+            entries.append(e)
+    return entries + list(nama_ada.values())
+
+
+def _hx_muat(teks, n):
+    b = teks_sjis_aman(teks).encode("cp932", "replace")
+    if len(b) > n:
+        b = b[:n]
+        while b:
+            try:
+                b.decode("cp932")
+                break
+            except UnicodeDecodeError:
+                b = b[:-1]
+        sp = b.rfind(b" ")
+        if sp > n * 0.6:
+            b = b[:sp]
+    return b + b" " * (n - len(b)), len(teks_sjis_aman(teks).encode("cp932", "replace")) > n
+
+
+def hx_inject(pr, entries, lap):
+    tl_nama, per_file = {}, {}
+    for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_HEXEN, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+        else:
+            per_file.setdefault(e["file"], {})[e["path"]] = e
+    n, potong = 0, 0
+    per_arc = {}
+    for rel, p, src, off, d in hx_sumber(pr):
+        daftar = per_file.get(rel, {})
+        d2, ubah = bytearray(d), 0
+        for pos, ln, t in hx_pindai(d):
+            nm, isi = _hx_pisah(t)
+            e = daftar.get(f"S{pos:x}")
+            baru = terjemahan_valid(e, KODE_HEXEN, lap) if e else None
+            if baru is not None:
+                lap.dipakai += 1
+            if baru is None and not (nm and nm in tl_nama):
+                continue
+            gabung = (tl_nama.get(nm, nm) if nm else "") + (isi if baru is None else baru.replace("\n", " "))
+            if gabung == t:
+                continue
+            b, kepanjangan = _hx_muat(gabung, ln)
+            potong += kepanjangan
+            d2[pos:pos + ln] = b
+            ubah += 1
+        if not ubah:
+            continue
+        enk = bytes(c ^ 0x53 for c in d2)
+        if off is None:
+            tulis_atomik(p, enk)
+            n += 1
+        else:
+            per_arc.setdefault((p, src), []).append((off, enk))
+    for (p, src), daftar in per_arc.items():
+        tmp = p + ".sementara"
+        shutil.copyfile(src, tmp)
+        with open(tmp, "r+b") as o:
+            for off, b in daftar:
+                o.seek(off)
+                o.write(b)
+        os.replace(tmp, p)
+        n += len(daftar)
+        print(f"  {os.path.basename(p)}: {len(daftar)} skrip diperbarui di tempat (asli aman di _asli/).")
+    if potong:
+        print(f"  [!] HexenHaus: {potong} kalimat lebih panjang dari ruang aslinya dan dipotong. "
+              f"Persingkat terjemahan di editor bila perlu.")
+    return n
+
+
 # ---------------------------------------------------------- registri
 VN_ENGINE = {
     "NSCRIPTER": {"nama": "NScripter/ONScripter", "cek": ns_cek, "ekstrak": ns_ekstrak, "inject": ns_inject, "pola": KODE_NSCRIPTER},
@@ -9139,6 +11455,14 @@ VN_ENGINE = {
     "CIRCUS": {"nama": "Circus/Adv32", "cek": circus_cek, "ekstrak": circus_ekstrak, "inject": circus_inject, "pola": KODE_CIRCUS},
     "SILKY": {"nama": "Silky's/AI6WIN", "cek": silky_cek, "ekstrak": silky_ekstrak, "inject": silky_inject, "pola": KODE_SILKY},
     "QLIE": {"nama": "QLIE", "cek": ql_cek, "ekstrak": ql_ekstrak, "inject": ql_inject, "pola": KODE_QLIE},
+    "MAJIRO": {"nama": "Majiro", "cek": mj_cek, "ekstrak": mj_ekstrak, "inject": mj_inject, "pola": KODE_MAJIRO},
+    "SOFTPAL": {"nama": "Softpal/Unison", "cek": sp_cek, "ekstrak": sp_ekstrak, "inject": sp_inject, "pola": KODE_SOFTPAL},
+    "AGE": {"nama": "AGE/Eushully", "cek": age_cek, "ekstrak": age_ekstrak, "inject": age_inject, "pola": KODE_AGE},
+    "ESCUDE": {"nama": "Escu:de", "cek": esc_cek, "ekstrak": esc_ekstrak, "inject": esc_inject, "pola": KODE_ESCUDE},
+    "ITUFURU": {"nama": "Itufuru", "cek": itu_cek, "ekstrak": itu_ekstrak, "inject": itu_inject, "pola": KODE_ITUFURU},
+    "ENTIS": {"nama": "EntisGLS/Cotopha", "cek": csx_cek, "ekstrak": csx_ekstrak, "inject": csx_inject, "pola": KODE_ENTIS},
+    "NEXAS": {"nama": "NeXAS", "cek": nx_cek, "ekstrak": nx_ekstrak, "inject": nx_inject, "pola": KODE_NEXAS},
+    "HEXENHAUS": {"nama": "HexenHaus", "cek": hx_cek, "ekstrak": hx_ekstrak, "inject": hx_inject, "pola": KODE_HEXEN},
 }
 
 
@@ -15968,7 +18292,7 @@ def pilih_game():
     apks = [a for a in daftar_apk() if os.path.normcase(os.path.abspath(folder_untuk_apk(a))) not in sudah]
     if not ada and not apks:
         print(f"\nTidak ada folder game atau berkas APK di {ROOT}")
-        print("Pindahkan folder game (RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE) atau berkas")
+        print("Pindahkan folder game (RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus) atau berkas")
         print(".apk / .apks / .xapk ke folder ini lalu jalankan lagi.")
         return None
     items, grup = [], []
@@ -16027,7 +18351,9 @@ NAMA_MESIN = {"TYRANO": "TyranoScript", "MV": "RPG Maker MV", "MZ": "RPG Maker M
               "RENPY": "Ren'Py", "KIRIKIRI": "KiriKiri/KAG", "GODOT": "Godot", "UNITY": "Unity",
               "NSCRIPTER": "NScripter/ONScripter", "ARTEMIS": "Artemis", "BGI": "BGI/Ethornell", "WILLPLUS": "WillPlus/AdvHD", "SIGLUS": "SiglusEngine",
               "CATSYSTEM2": "CatSystem2", "YURIS": "Yu-Ris", "FVP": "FVP/Favorite", "CIRCUS": "Circus/Adv32",
-              "SILKY": "Silky's/AI6WIN", "QLIE": "QLIE"}
+              "SILKY": "Silky's/AI6WIN", "QLIE": "QLIE",
+              "MAJIRO": "Majiro", "SOFTPAL": "Softpal/Unison", "AGE": "AGE/Eushully", "ESCUDE": "Escu:de",
+              "ITUFURU": "Itufuru", "ENTIS": "EntisGLS/Cotopha", "NEXAS": "NeXAS", "HEXENHAUS": "HexenHaus"}
 
 
 def tampil_panduan(pr=None):

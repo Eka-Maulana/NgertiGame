@@ -131,7 +131,7 @@ teks/
 ├── pilihan.json  nama_tokoh.json
 ```
 
-### Visual novel: NScripter / Artemis / BGI / WillPlus / Siglus / KiriKiri .scn / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE
+### Visual novel: NScripter / Artemis / BGI / WillPlus / Siglus / KiriKiri .scn / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus
 
 ```
 teks/
@@ -155,6 +155,14 @@ teks/
 | Circus (Adv32) | `.mes` lepas (`Advdata/MES`) atau di `Script.pck` | Byte teks −0x20; huruf latin otomatis ditulis sebagai huruf lebar (full-width) agar terbaca mesin; tabel offset diperbarui |
 | Silky's / AI6WIN | `MES.ARC` (`.mes`, varian Plus & AI6WIN) | Pesan ditulis ulang, ruby `[漢字]` dijaga sebagai kode, alamat LE/BE dihitung ulang |
 | QLIE | `GameData/*.pack` (FilePackVer 1.0–3.1) → `.s` | Enkripsi v1/v2/v3.0/v3.1 + kompresi 1PC dibuka; `key.fkey`/`pack_keyfile` dan kunci exe (TFORM1) dicari otomatis, atau taruh kunci game 256 byte di `qlie_kunci.bin`; skrip baru dienkripsi ulang dengan metode yang sama dan ditaruh di pack |
+| Majiro | `.mjo` lepas atau di `*.arc` (MajiroArcV1/2/3) | Teks (text/proc/ctrl n/ruby) dirakit ulang; semua lompatan, switch, alamat fungsi dan `main` dihitung ulang; `.mjo` terenkripsi (ObjX) dienkripsi lagi; arsip dibangun ulang |
+| Softpal / Unison | `SCRIPT.SRC` + `TEXT.DAT` (+ `POINT.DAT`) lepas atau di `*.pac` | Teks baru **ditambahkan** ke `TEXT.DAT` (enkripsi dipertahankan) dan operand pesan/nama/pilihan dialihkan; fungsi pesan buatan game ikut dilacak |
+| AGE / Eushully | `SYS4INI.BIN`/`SYS5INI.BIN` + `*.ALF`, atau `.bin` SYS4 lepas | Print/PrintNewline/furigana dirakit ulang, kolam string dibangun ulang, semua alamat lompatan + tabel dihitung ulang; skrip baru ditaruh di ujung ALF, indeks ditulis ulang |
+| Escu:de | `*.bin` arsip `ESC-ARC2` → `ESCR1_00` (LZW "acp") | Tabel string ditulis ulang (kode merujuk nomor string); glif 0xA0.. dan `<r>` dijaga; data baru di ujung arsip, indeks dienkripsi lagi dengan aliran kunci yang sama |
+| Itufuru | `*.scd` (`SCR`, XOR 0xA5) | Hanya panjang string teks (op 0x02/0x1E) yang ditulis ulang; arsip dibangun ulang |
+| EntisGLS / Cotopha | `.csx` lepas | Seksi `conststr` (UTF-16) ditulis ulang; seksi lain disalin apa adanya |
+| NeXAS | `*.pac` (`PAC`, polos/LZSS/Huffman/zlib; indeks polos atau Huffman di ujung) → `.bin` | Tabel string ditulis ulang (kode merujuk nomor); pola nama `(0,nama)(5,1)(0,pesan)` jadi entri nama; skrip dikompres ulang dengan metode yang sama dan ditaruh di ujung arsip |
+| HexenHaus | `.bin` NORI lepas atau di `data.arc` (ARCC) | **Panjang tetap**: terjemahan diisi spasi bila lebih pendek, dipotong di batas kata bila lebih panjang (ada peringatan); ditimpa di tempat |
 
 Catatan:
 - Teks Jepang berkode Shift-JIS (NScripter, BGI, WillPlus): huruf yang tidak ada di Shift-JIS (mis. `é`) diganti padanan ASCII-nya.
@@ -162,6 +170,8 @@ Catatan:
 - Circus dan QLIE: nama tokoh `【…】` / opcode nama dijadikan entri nama (cukup diterjemahkan sekali); pilihan `^select,…` diambil per opsi (koma dalam terjemahan diganti `，`).
 - Batasan tahap 2: Yu-Ris versi YSTB sangat lama (< 2.0) dilewati; arsip Silky yang terkompresi belum didukung; format `.mes` Circus mengikuti keluarga game Adv32 umum; QLIE v3.0 yang kuncinya khusus per game butuh `qlie_kunci.bin` bila tidak ada di exe.
 - Referensi format: dokumentasi format GARbro (MIT, © morkt) untuk arsip `.pfs`/`.arc`/DSC, KIF CatSystem2, YPF, `.pack` QLIE; riset format SiglusSceneScriptUtility (MIT) untuk tabel XOR Siglus. Kode program ditulis sendiri.
+- Batasan tahap 3: EntisGLS hanya `.csx` lepas (arsip NOA terenkripsi belum); Escu:de memperlakukan setiap string berhuruf Jepang sebagai teks (daftar nama tokoh di file terpisah belum dibaca); AGE mengenali nama lewat Print nama langsung dan `CHINIT.BIN`; HexenHaus panjang tetap; Majiro `ctrl d` (sisipan variabel) dibiarkan; **ShiinaRio (WARC) belum didukung** (enkripsi per game, belum ada spesifikasi skrip yang bisa diandalkan).
+- Referensi format tahap 3: VNTranslationTools (MIT, © arcusmaximus) untuk Majiro/Softpal/AGE, majiro-py (MIT), GARbro (MIT) untuk arsip Majiro/ALF/ESC-ARC2/PAC NeXAS/ARCC; untuk Escu:de/Itufuru/NeXAS/HexenHaus hanya fakta format yang dipelajari. Kode program ditulis sendiri.
 
 ### Isi satu file bagian
 
@@ -594,6 +604,11 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **2026.12.12-d**
+  - Engine baru (tahap 3): **Majiro, Softpal/Unison, AGE (Eushully), Escu:de, Itufuru, EntisGLS/Cotopha, NeXAS, HexenHaus**.
+  - QLIE: naskah Unicode tanpa BOM, perintah `％`, baris suara `id,nama,pesan` (nama + pesan diambil), `[n]` jadi baris baru.
+  - Editor: pola kode untuk kedelapan engine baru.
+  - Kode: `mj_*`, `sp_*`, `age_*`, `esc_*`, `itu_*`, `csx_*`, `nx_*`, `hx_*`.
 - **2026.12.12-c**
   - Engine baru (tahap 2): **CatSystem2, Yu-Ris, FVP/Favorite, Circus (Adv32), Silky's/AI6WIN, QLIE**. Alur sama: ekstrak → terjemah → inject dari salinan asli.
   - CatSystem2: Blowfish + Mersenne Twister ditulis sendiri; password dibaca dari resource exe.
