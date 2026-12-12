@@ -1,6 +1,23 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
+<script>/* tampilan: mode, warna aksen, ukuran huruf (sama di index.html, panduan.html, editor.html) */
+(function(){var d=document.documentElement,t={},m=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)");
+try{t=JSON.parse(localStorage.getItem("oct_tampil")||"{}")||{}}catch(e){}
+var A={hijau:["#12806a","#dcf3ec","#4fd1a5","rgba(79,209,165,.15)"],ungu:["#6d45e0","#ece6ff","#a98bff","rgba(169,139,255,.16)"],
+oranye:["#c2570c","#ffeadb","#ffa45c","rgba(255,164,92,.15)"],pink:["#cc2f7d","#fde4f0","#ff7eb6","rgba(255,126,182,.15)"],merah:["#c7352b","#fde5e3","#ff8a7a","rgba(255,138,122,.15)"]};
+var H={kecil:90,besar:115,sangat:130};
+function pasang(){var g=t.mode==="gelap"||(t.mode!=="terang"&&!!(m&&m.matches)),a=A[t.aksen],s=document.getElementById("tampilCss");
+if(g) d.setAttribute("data-gelap",""); else d.removeAttribute("data-gelap"); d.style.colorScheme=g?"dark":"light";
+if(a){if(!s){s=document.createElement("style");s.id="tampilCss";(document.head||d).appendChild(s)}
+var i=" !important;";s.textContent=":root,body{--ac:"+(g?a[2]:a[0])+i+"--ac2:"+(g?a[3]:a[1])+i+"--acg1:"+(g?a[2]:a[0])+i+"--acg2:"+(g?a[2]:a[0])+i+"--hias1:"+(g?a[3]:a[1])+i+"}"}
+else if(s) s.textContent="";
+try{if(window.OCT&&OCT.tampilan) OCT.tampilan(g,H[t.huruf]||100)}catch(e){}}
+pasang();if(m){if(m.addEventListener) m.addEventListener("change",pasang); else if(m.addListener) m.addListener(pasang)}
+window.addEventListener("storage",function(e){if(e.key==="oct_tampil"){try{t=JSON.parse(e.newValue||"{}")||{}}catch(x){}pasang()}});
+window.tampilNow=function(){return t};
+window.aturTampil=function(b){for(var k in b) t[k]=b[k];try{localStorage.setItem("oct_tampil",JSON.stringify(t))}catch(e){}pasang()};})();
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>One Click Translate</title>
@@ -11,12 +28,12 @@
   --bay:0 1px 2px rgba(20,40,120,.06),0 4px 14px rgba(20,40,120,.06);--rad:16px;
   --hias1:rgba(47,107,234,.10);--hias2:rgba(120,90,255,.08);
 }
-@media (prefers-color-scheme:dark){:root{
+:root[data-gelap]{
   --bg:#0a1029;--bg2:#0e1636;--pn:#141d45;--pn2:#18224f;--ln:#26346f;--tx:#e9edff;--mut:#97a3d4;
   --ac:#5b9bff;--ac2:rgba(91,155,255,.15);--actx:#06122e;--ok:#5fd39a;--ok2:rgba(95,211,154,.14);--wr:#ff8080;--wr2:rgba(255,128,128,.13);--am:#ffc566;--am2:rgba(255,197,102,.13);
   --bay:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);
   --hias1:rgba(91,155,255,.13);--hias2:rgba(150,110,255,.10);
-}}
+}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{overflow-x:hidden;max-width:100%}
 html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -63,7 +80,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 .u:active{border-color:var(--ac)}
 .u b{font-size:15px;line-height:1.25}
 .u .d{font-size:12.5px;color:var(--mut);font-weight:400;line-height:1.3}
-.ikon{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#3f86ff,#2a55d8);color:#fff;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:0 3px 10px rgba(47,107,234,.3)}
+.ikon{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,var(--acg1,#3f86ff),var(--acg2,#2a55d8));color:#fff;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:0 3px 10px rgba(47,107,234,.3)}
 .ikon.hj{background:linear-gradient(135deg,#29c08a,#168a62);box-shadow:0 3px 10px rgba(30,160,110,.3)}
 .ikon.or{background:linear-gradient(135deg,#ffad3b,#e07b12);box-shadow:0 3px 10px rgba(224,123,18,.3)}
 .ikon.un{background:linear-gradient(135deg,#9b7bff,#6a48e8);box-shadow:0 3px 10px rgba(106,72,232,.3)}
@@ -100,6 +117,13 @@ nav#nav button.on .bg{background:var(--ac2)}
 #tny{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px}#tny.on{display:flex}
 #tny .kt{background:var(--pn);color:var(--tx);border-radius:18px;padding:16px 16px 12px;max-width:420px;width:100%;max-height:80vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.35);font-size:14.5px;line-height:1.5}
 #tny h3{margin:0 0 6px;font-size:16px}#tny ul{margin:6px 0;padding-left:20px}#tny li{margin:3px 0}#tny .btn{margin-top:10px}
+#setTampil>b{display:block;margin:12px 0 6px}#setTampil>b:first-child{margin-top:0}
+.pilih{display:flex;gap:6px;flex-wrap:wrap}
+.pilih button{flex:1 1 auto;min-height:40px;padding:6px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--pn2);color:var(--tx);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.pilih button.on{background:var(--ac);border-color:var(--ac);color:var(--actx)}
+.pilih.warna button{flex:none;width:42px;height:42px;min-height:0;padding:0;border-radius:50%;background:var(--w);border:3px solid var(--pn);box-shadow:0 0 0 1px var(--ln)}
+.pilih.warna button.on{background:var(--w);border-color:var(--pn);box-shadow:0 0 0 3px var(--w)}
+.pilih.warna button.on::after{content:"✓";color:#fff;font-weight:800;font-size:17px}
 .chip{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--ac2);color:var(--ac);margin:2px 4px 2px 0}
 .chip.am{background:var(--am2);color:var(--am)}.chip.ok{background:var(--ok2);color:var(--ok)}
 .status{font-size:13.5px;margin:8px 0 0;padding:0;list-style:none;color:var(--mut)}
@@ -178,7 +202,7 @@ textarea.isian{min-height:40vh;resize:vertical;font:14px/1.5 ui-monospace,monosp
 .fol .t{flex:1;min-width:0;overflow-wrap:anywhere}
 .tengah{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:86vh;padding:24px}
 .logo.app{background:#000;overflow:hidden;padding:0}.logo.app img{width:100%;height:100%;display:block}
-.logo{width:88px;height:88px;border-radius:24px;background:linear-gradient(135deg,#3f86ff,#2a55d8);color:#fff;font-size:38px;font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:16px;box-shadow:0 8px 24px rgba(47,107,234,.35)}
+.logo{width:88px;height:88px;border-radius:24px;background:linear-gradient(135deg,var(--acg1,#3f86ff),var(--acg2,#2a55d8));color:#fff;font-size:38px;font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:16px;box-shadow:0 8px 24px rgba(47,107,234,.35)}
 .putar{width:28px;height:28px;border:3px solid var(--ln);border-top-color:var(--ac);border-radius:50%;animation:p 1s linear infinite;margin:16px auto}
 @keyframes p{to{transform:rotate(360deg)}}
 .cek{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--ln)}
@@ -273,6 +297,16 @@ textarea.isian{min-height:40vh;resize:vertical;font:14px/1.5 ui-monospace,monosp
       <button class="btn lebar" id="setCek" style="margin-top:10px">Cek apakah key berfungsi</button>
       <div class="mut kecil" style="margin-top:8px">Angka "hari ini" di bawah tiap key direset sekitar pukul 15.00 WIB (tengah malam waktu Amerika), sama seperti kuota gratis Gemini/Groq.<span class="tny" data-tny="kuota" role="button" aria-label="Apa ini?">?</span></div>
       <div id="setNotif"></div>
+    </div>
+    <div class="judulb"><span>Tampilan</span></div>
+    <div class="kartu" id="setTampil">
+      <b>Mode</b>
+      <div class="pilih" data-k="mode"><button data-v="">Ikuti HP</button><button data-v="terang">Terang</button><button data-v="gelap">Gelap</button></div>
+      <b>Warna aksen</b>
+      <div class="pilih warna" data-k="aksen"><button data-v="" style="--w:#2f6bea" aria-label="Biru" title="Biru"></button><button data-v="hijau" style="--w:#12806a" aria-label="Hijau" title="Hijau"></button><button data-v="ungu" style="--w:#6d45e0" aria-label="Ungu" title="Ungu"></button><button data-v="oranye" style="--w:#c2570c" aria-label="Oranye" title="Oranye"></button><button data-v="pink" style="--w:#cc2f7d" aria-label="Merah muda" title="Merah muda"></button><button data-v="merah" style="--w:#c7352b" aria-label="Merah" title="Merah"></button></div>
+      <b>Ukuran huruf</b>
+      <div class="pilih" data-k="huruf"><button data-v="kecil">Kecil</button><button data-v="">Normal</button><button data-v="besar">Besar</button><button data-v="sangat">Sangat besar</button></div>
+      <div class="mut kecil" style="margin-top:10px">Berlaku juga di editor dan panduan. Disimpan di HP ini.</div>
     </div>
     <div class="judulb"><span>Folder</span></div>
     <div class="kartu">
@@ -940,6 +974,11 @@ const TNY={
   impor:["Impor / pasang patch","Pilih ZIP hasil <b>Ekspor pekerjaan</b> atau <b>Buat patch</b>, lalu pilih game tujuannya (engine harus sama).<ul><li>Ekspor: teks lama dicadangkan ke <code>teks_sebelum_impor</code>, lalu jalankan langkah 3.</li><li>Patch: file asli dicadangkan dulu, bisa dibatalkan di <b>Pulihkan</b>.</li></ul>"],
   seri:["Istilah dari game lain","Untuk game satu seri (mis. <i>GameKu</i> dan <i>GameKu 2</i>): menyalin istilah wajib dari game lain supaya nama tokoh, tempat, dan jurus sama di semua seri.<ul><li>Istilah yang sudah ada di game ini <b>tidak ditimpa</b>.</li><li>Arti yang masih kosong ikut diisi.</li><li>\"mirip\" = nama game-nya mirip.</li></ul>"]
 };
+function rTampil(){const t=window.tampilNow?tampilNow():{};document.querySelectorAll("#setTampil .pilih").forEach(g=>{const v=t[g.getAttribute("data-k")]||"";
+  g.querySelectorAll("button").forEach(b=>{b.classList.toggle("on",b.getAttribute("data-v")===v);b.setAttribute("aria-pressed",b.getAttribute("data-v")===v)})})}
+document.querySelectorAll("#setTampil .pilih").forEach(g=>g.addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b||!window.aturTampil) return;
+  aturTampil({[g.getAttribute("data-k")]:b.getAttribute("data-v")});rTampil()}));
+rTampil();
 function tny(k){return TNY[k]?'<span class="tny" data-tny="'+k+'" role="button" aria-label="Apa ini?">?</span>':""}
 function bukaTny(k){const t=TNY[k];if(!t) return;let el=$("tny");if(!el){el=document.createElement("div");el.id="tny";document.body.appendChild(el);el.onclick=ev=>{if(ev.target===el||ev.target.closest("[data-tutup]")) el.classList.remove("on")}}
   el.innerHTML='<div class="kt"><h3>'+t[0]+'</h3>'+t[1]+'<button class="btn lebar" data-tutup>Mengerti</button></div>';el.classList.add("on")}

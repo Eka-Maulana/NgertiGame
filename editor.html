@@ -1,12 +1,29 @@
 <!doctype html>
 <html lang="id">
 <head>
+<script>/* tampilan: mode, warna aksen, ukuran huruf (sama di index.html, panduan.html, editor.html) */
+(function(){var d=document.documentElement,t={},m=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)");
+try{t=JSON.parse(localStorage.getItem("oct_tampil")||"{}")||{}}catch(e){}
+var A={hijau:["#12806a","#dcf3ec","#4fd1a5","rgba(79,209,165,.15)"],ungu:["#6d45e0","#ece6ff","#a98bff","rgba(169,139,255,.16)"],
+oranye:["#c2570c","#ffeadb","#ffa45c","rgba(255,164,92,.15)"],pink:["#cc2f7d","#fde4f0","#ff7eb6","rgba(255,126,182,.15)"],merah:["#c7352b","#fde5e3","#ff8a7a","rgba(255,138,122,.15)"]};
+var H={kecil:90,besar:115,sangat:130};
+function pasang(){var g=t.mode==="gelap"||(t.mode!=="terang"&&!!(m&&m.matches)),a=A[t.aksen],s=document.getElementById("tampilCss");
+if(g) d.setAttribute("data-gelap",""); else d.removeAttribute("data-gelap"); d.style.colorScheme=g?"dark":"light";
+if(a){if(!s){s=document.createElement("style");s.id="tampilCss";(document.head||d).appendChild(s)}
+var i=" !important;";s.textContent=":root,body{--ac:"+(g?a[2]:a[0])+i+"--ac2:"+(g?a[3]:a[1])+i+"--acg1:"+(g?a[2]:a[0])+i+"--acg2:"+(g?a[2]:a[0])+i+"--hias1:"+(g?a[3]:a[1])+i+"}"}
+else if(s) s.textContent="";
+try{if(window.OCT&&OCT.tampilan) OCT.tampilan(g,H[t.huruf]||100)}catch(e){}}
+pasang();if(m){if(m.addEventListener) m.addEventListener("change",pasang); else if(m.addListener) m.addListener(pasang)}
+window.addEventListener("storage",function(e){if(e.key==="oct_tampil"){try{t=JSON.parse(e.newValue||"{}")||{}}catch(x){}pasang()}});
+window.tampilNow=function(){return t};
+window.aturTampil=function(b){for(var k in b) t[k]=b[k];try{localStorage.setItem("oct_tampil",JSON.stringify(t))}catch(e){}pasang()};})();
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Editor Terjemahan</title>
 <style>
 :root{--bg:#f6f5f1;--pn:#fff;--tx:#1d1d1b;--mut:#6b6a63;--ln:#dcdad2;--ac:#1f6f5c;--ac2:#e8f2ee;--wr:#b3361f;--wr2:#fbeae6;--ok:#2d7a3e}
-@media (prefers-color-scheme:dark){:root{--bg:#121413;--pn:#1c1f1d;--tx:#ecebe6;--mut:#9a998f;--ln:#2e322f;--ac:#5cc4a6;--ac2:#1d2f29;--wr:#ff8f78;--wr2:#3a1f1a;--ok:#7bd48b}}
+:root[data-gelap]{--bg:#121413;--pn:#1c1f1d;--tx:#ecebe6;--mut:#9a998f;--ln:#2e322f;--ac:#5cc4a6;--ac2:#1d2f29;--wr:#ff8f78;--wr2:#3a1f1a;--ok:#7bd48b}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;height:100dvh}
@@ -15,7 +32,7 @@ header h1{font-size:15px;margin:0;white-space:nowrap;overflow:hidden;text-overfl
 button,select,input,textarea{font:inherit;color:inherit}
 .btn{border:1px solid var(--ln);background:var(--pn);border-radius:10px;padding:8px 12px;min-height:40px;cursor:pointer}
 .btn.p{background:var(--ac);border-color:var(--ac);color:#fff}
-@media (prefers-color-scheme:dark){.btn.p{color:#07201a}}
+:root[data-gelap] .btn.p{color:#07201a}
 .btn:disabled{opacity:.4}
 .bar{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--ln);background:var(--pn);flex-wrap:wrap;align-items:center}
 .bar input[type=search]{flex:1;min-width:120px;border:1px solid var(--ln);border-radius:10px;padding:8px 10px;background:var(--bg)}
@@ -65,7 +82,7 @@ nav .pos input{width:70px;text-align:center;border:1px solid var(--ln);border-ra
 #dif .h{font-size:12px;color:var(--mut);margin:6px 0 2px}
 ins{background:#cdeed9;color:#0d4a22;text-decoration:none;border-radius:3px}
 del{background:#f8d3cb;color:#7a1d0e;border-radius:3px}
-@media (prefers-color-scheme:dark){ins{background:#1d4a30;color:#b5f0c8}del{background:#5a251b;color:#ffc9bd}}
+:root[data-gelap] ins{background:#1d4a30;color:#b5f0c8}:root[data-gelap] del{background:#5a251b;color:#ffc9bd}
 .cnt{font-size:12px;color:var(--mut);white-space:nowrap}
 .cnt b.e{color:var(--wr)}
 #ov{display:none;position:fixed;inset:0;background:var(--bg);z-index:9;flex-direction:column}
@@ -96,7 +113,7 @@ header .btn{flex:1;padding:6px 8px;min-height:38px}
 .det{overflow-wrap:anywhere}
 
 :root{--am:#8a5a00;--am2:#fff1cf}
-@media (prefers-color-scheme:dark){:root{--am:#ffcf70;--am2:#3b2f12}}
+:root[data-gelap]{--am:#ffcf70;--am2:#3b2f12}
 .pe{background:var(--am2);color:var(--am);border-radius:8px;padding:5px 8px;margin-top:6px;font-size:13px;line-height:1.4}
 .pe b{display:block;margin-bottom:1px}
 .tc{display:inline-block;border:1px solid var(--ln);border-radius:999px;padding:3px 10px;margin:3px 5px 0 0;font-size:13px;cursor:pointer;background:var(--pn)}
@@ -208,7 +225,7 @@ nav .pos{font-size:14px;color:var(--mut)}
 #idx table{background:var(--pn);border-radius:var(--rad);overflow:hidden}
 .it{border-radius:12px;box-shadow:var(--bay)}
 body.app{--bg:#eef2ff;--pn:#fff;--tx:#121a36;--mut:#5c6790;--ln:#d6def6;--ac:#2f6bea;--ac2:#e2ebff}
-@media (prefers-color-scheme:dark){body.app{--bg:#0a1029;--pn:#141d45;--tx:#e9edff;--mut:#97a3d4;--ln:#26346f;--ac:#5b9bff;--ac2:rgba(91,155,255,.15)}}
+:root[data-gelap] body.app{--bg:#0a1029;--pn:#141d45;--tx:#e9edff;--mut:#97a3d4;--ln:#26346f;--ac:#5b9bff;--ac2:rgba(91,155,255,.15)}
 /* ===== layar HP: satu halaman yang digulir (bukan panel tinggi tetap yang memotong teks) ===== */
 @media (max-width:700px){
  html,body{height:auto}

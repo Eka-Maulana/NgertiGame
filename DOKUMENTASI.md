@@ -525,6 +525,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 **Fitur tambahan (1.0.6)**
 - Tombol **(?)** di samping fitur baru (aplikasi dan editor) membuka penjelasan singkat fungsinya, tanpa perlu membuka panduan.
+- **Tampilan** (Pengaturan → Tampilan): mode **Ikuti HP / Terang / Gelap**, **warna aksen** (biru, hijau, ungu, oranye, merah muda, merah) dan **ukuran huruf** (Kecil 90%, Normal, Besar 115%, Sangat besar 130%; memakai `textZoom` WebView). Berlaku di aplikasi, editor dan panduan; disimpan di `localStorage` (`oct_tampil`). Bilah status/navigasi Android ikut gelap/terang.
 - **Status kuota per key** (Pengaturan AI): permintaan & token hari ini, gagal, kuota habis (jam dan model), key ditolak, kena batas per menit. Hari kuota dihitung ulang ±15.00 WIB (tengah malam waktu Pasifik). Data: `_kerja/pemakaian_harian.json` (key disimpan sebagai sidik, bukan teks asli).
 - **Cek kode sebelum Inject**: menekan langkah **3** memeriksa dulu baris yang kodenya berbeda dari asli (baris itu akan dilewati). Bila ada, aplikasi menawarkan membuka **Cek mutu** di kelompok kode.
 - **Edit langsung di Cek mutu**: ketuk kalimat → lembar berisi teks asli dan kotak terjemahan → **Simpan**. Kode diperiksa saat menyimpan; tombol **Buka di editor** tetap ada.
@@ -550,6 +551,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - `app/src/main/python/app_api.py`: jembatan tampilan dan `penerjemah.py`. Pekerjaan panjang berjalan di thread, pertanyaan `input()` diteruskan ke tampilan.
 - `app/src/main/python/UnityPy`, `tpk_ar`: versi murni Python. `_cadangan/` berisi pengganti lz4/brotli.
 - `app/src/main/java/.../Penanda.kt`: membuat kunci dan menandatangani APK (apksig + BouncyCastle).
+- Mode gelap di halaman web memakai atribut `data-gelap` pada `<html>` (bukan `@media` langsung) supaya bisa dipaksa dari Pengaturan; skrip kecil di `<head>` ketiga halaman memasangnya dan memanggil `OCT.tampilan(gelap, persenHuruf)`.
 - `app/src/main/java/.../Layanan.kt`: layanan latar depan (WakeLock + WifiLock) yang memantau `app_api.ringkas_proses()` tiap detik dan memperbarui notifikasi.
 - `alat/pngkecil.c`: satu program yang bertindak sebagai `pngquant` (libimagequant) dan `optipng` (lodepng, lossless).
 - `alat/bangun_alat.sh`: skrip bangun NDK. Coba lokal dengan `bash bangun_alat.sh host keluaran/`.
@@ -565,6 +567,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
   - Aplikasi: status kuota per key, cek kode sebelum Inject, edit langsung di Cek mutu, ekspor/impor pekerjaan, patch terjemahan, terjemah ulang dengan model terbaik, istilah antar game satu seri.
   - Editor: pratinjau kotak dialog dan riwayat per kalimat.
   - Tombol **(?)** penjelasan singkat di samping fitur baru.
+  - Pengaturan **Tampilan**: mode terang/gelap, warna aksen, ukuran huruf.
   - Kode: `catat_riwayat()`, `ubah_terjemahan()`, `hitung_kode_beda()`, `ulang_terbaik()`, `ekspor_pekerjaan()`/`impor_pekerjaan()`, `buat_patch()`/`pasang_patch()`, `istilah_game_lain()`/`istilah_ambil()`, `baca_pakai_harian()`. `pemakaian_harian.json` mencatat pemakaian per key per hari.
 - **2026.12.11-h** (aplikasi 1.0.5)
   - Aplikasi: ruang **Istilah wajib** (lihat, tambah, ubah, hapus istilah; usulan otomatis/AI; lihat & ubah ringkasan cerita) dan ruang **Cek mutu** (masalah per kelompok; ketuk kalimat untuk membuka editor tepat di baris itu; terjemahkan ulang per kelompok).

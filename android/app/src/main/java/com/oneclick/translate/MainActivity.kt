@@ -2,6 +2,11 @@ package com.oneclick.translate
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.view.View
+import android.view.WindowInsetsController
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -110,6 +115,25 @@ class MainActivity : ComponentActivity() {
                 "Gagal menyiapkan Python: $e"
             }
             jalankanJs("window.onSiap && window.onSiap()")
+        }
+    }
+
+    /** Ukuran huruf WebView + warna/ikon bilah status & navigasi sesuai mode yang dipilih di Pengaturan > Tampilan. */
+    @Suppress("DEPRECATION")
+    fun aturTampilan(gelap: Boolean, huruf: Int) {
+        if (!::web.isInitialized) return
+        if (web.settings.textZoom != huruf) web.settings.textZoom = huruf
+        val warna = if (gelap) Color.parseColor("#0A1029") else Color.parseColor("#EEF2FF")
+        window.statusBarColor = warna
+        window.navigationBarColor = warna
+        window.setBackgroundDrawable(ColorDrawable(warna))
+        if (Build.VERSION.SDK_INT >= 30) {
+            val terang = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (gelap) 0 else terang, terang)
+        } else {
+            val f = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            val v = window.decorView
+            v.systemUiVisibility = if (gelap) v.systemUiVisibility and f.inv() else v.systemUiVisibility or f
         }
     }
 

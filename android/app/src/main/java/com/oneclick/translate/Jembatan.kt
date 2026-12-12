@@ -167,6 +167,12 @@ class Jembatan(private val a: MainActivity) {
     @JavascriptInterface
     fun versiAndroid(): Int = Build.VERSION.SDK_INT
 
+    /** Pengaturan Tampilan dari halaman: mode gelap/terang (warna bilah status) dan ukuran huruf (persen). */
+    @JavascriptInterface
+    fun tampilan(gelap: Boolean, huruf: Int) {
+        a.runOnUiThread { a.aturTampilan(gelap, huruf.coerceIn(70, 160)) }
+    }
+
     /** Android 13+: izin notifikasi diminta sekali, saat proses pertama dimulai. */
     private fun mintaIzinNotif() {
         if (Build.VERSION.SDK_INT < 33) return
