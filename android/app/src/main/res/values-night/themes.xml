@@ -6,5 +6,5 @@
         <item name="android:navigationBarColor">@color/latar</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
-    <color name="latar">#121413</color>
+    <color name="latar">#0A1029</color>
 </resources>

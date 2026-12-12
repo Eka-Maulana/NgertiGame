@@ -2,6 +2,7 @@ package com.oneclick.translate
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -10,6 +11,7 @@ import android.view.WindowInsetsController
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.SystemClock
 import android.system.Os
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -18,6 +20,7 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.chaquo.python.Python
 import java.io.File
 import kotlin.concurrent.thread
@@ -29,14 +32,25 @@ class MainActivity : ComponentActivity() {
     /** Status persiapan Python: "" = belum, "ok", atau pesan galat. */
     @Volatile var siap: String = ""
 
+    /** Halaman web sudah selesai dimuat (layar pembuka ditutup). */
+    @Volatile private var halamanSiap = false
+
+    /** Tombol kembali: dinonaktifkan oleh halaman bila tidak ada yang bisa ditutup (animasi kembali prediktif Android). */
+    private lateinit var kembali: OnBackPressedCallback
+
     val pilihBerkas = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         jembatan.berkasDipilih(uri)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        val pembuka = installSplashScreen()
         super.onCreate(savedInstanceState)
+        val mulai = SystemClock.uptimeMillis()
+        pembuka.setKeepOnScreenCondition { !halamanSiap && SystemClock.uptimeMillis() - mulai < 1500 }
         web = WebView(this)
+        val malam = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        web.setBackgroundColor(Color.parseColor(if (malam) "#0A1029" else "#EEF2FF"))
         setContentView(web)
         jembatan = Jembatan(this)
         web.settings.apply {
@@ -46,16 +60,21 @@ class MainActivity : ComponentActivity() {
             textZoom = 100
         }
         web.webChromeClient = WebChromeClient()
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                halamanSiap = true
+            }
+        }
         web.addJavascriptInterface(jembatan, "OCT")
         web.loadUrl("file:///android_asset/web/index.html")
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+        kembali = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 web.evaluateJavascript("(window.tombolKembali && window.tombolKembali()) ? 1 : 0",
                     ValueCallback { v -> if (v == "0") finish() })   // hanya keluar bila halaman bilang boleh
             }
-        })
+        }
+        onBackPressedDispatcher.addCallback(this, kembali)
         siapkanPython()
     }
 
@@ -127,6 +146,7 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = warna
         window.navigationBarColor = warna
         window.setBackgroundDrawable(ColorDrawable(warna))
+        web.setBackgroundColor(warna)
         if (Build.VERSION.SDK_INT >= 30) {
             val terang = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             window.insetsController?.setSystemBarsAppearance(if (gelap) 0 else terang, terang)
@@ -135,6 +155,11 @@ class MainActivity : ComponentActivity() {
             val v = window.decorView
             v.systemUiVisibility = if (gelap) v.systemUiVisibility and f.inv() else v.systemUiVisibility or f
         }
+    }
+
+    /** Dipanggil halaman: true = tombol kembali ditangani halaman, false = biarkan Android (keluar dengan animasi). */
+    fun aturKembali(bisa: Boolean) {
+        if (::kembali.isInitialized && kembali.isEnabled != bisa) kembali.isEnabled = bisa
     }
 
     fun jalankanJs(js: String) {

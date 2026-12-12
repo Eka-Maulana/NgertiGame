@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.12-d"
+VERSI = "2026.12.12-e"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -36,7 +36,9 @@ FILE_SET = os.path.join(ROOT, "pengaturan.json")
 DEFAULT = {
     "gemini_keys": [],            # boleh banyak (akun berbeda = kuota terpisah)
     "groq_keys": [],
-    "penyedia_utama": "gemini",   # "gemini" atau "groq"
+    "openrouter_keys": [],
+    "penyedia_utama": "gemini",   # "gemini" | "groq" | "openrouter"
+    "openrouter_gratis": True,    # OpenRouter: hanya model gratis (akhiran :free)
     "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol"
     "saring_bahasa": False,       # True = hanya terjemahkan bahasa_sumber; teks bahasa lain dibiarkan apa adanya
     "konfirmasi_mulai": True,     # tampilkan perkiraan pemakaian + tawaran uji 30 baris sebelum menerjemahkan
@@ -81,6 +83,11 @@ DEFAULT = {
     "model_groq": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3-32b", "openai/gpt-oss-20b",
                    "meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct",
                    "llama-3.1-8b-instant"],
+    # OpenRouter: urutan pilihan; daftar model gratis yang aktif diambil otomatis dari openrouter.ai/api/v1/models
+    "model_openrouter": ["deepseek/deepseek-chat-v3.1:free", "deepseek/deepseek-chat-v3-0324:free",
+                         "qwen/qwen3-235b-a22b:free", "openai/gpt-oss-120b:free",
+                         "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free",
+                         "mistralai/mistral-small-3.2-24b-instruct:free", "openai/gpt-oss-20b:free"],
 }
 SET = {}
 
@@ -101,7 +108,7 @@ def muat_pengaturan():
         if [str(x).lower() for x in SET.get("rgss_lewati", [])] == ["system"]:
             SET["rgss_lewati"] = []
         simpan_json(FILE_SET, SET)
-    for jenis in ("gemini_keys", "groq_keys"):                 # buang isian yang jelas bukan key (mis. "1")
+    for jenis in ("gemini_keys", "groq_keys", "openrouter_keys"):   # buang isian yang jelas bukan key (mis. "1")
         bersih = [k for k in SET.get(jenis, []) if isinstance(k, str) and len(k.strip()) >= 20]
         if len(bersih) != len(SET.get(jenis, [])):
             SET[jenis] = bersih
@@ -110,6 +117,8 @@ def muat_pengaturan():
         SET["gemini_keys"] = [v for k, v in sorted(os.environ.items()) if k.startswith("GEMINI_API_KEY") and v.strip()]
     if not SET["groq_keys"]:
         SET["groq_keys"] = [v for k, v in sorted(os.environ.items()) if k.startswith("GROQ_API_KEY") and v.strip()]
+    if not SET.get("openrouter_keys"):
+        SET["openrouter_keys"] = [v for k, v in sorted(os.environ.items()) if k.startswith("OPENROUTER_API_KEY") and v.strip()]
 
 
 def simpan_pengaturan():
@@ -2498,6 +2507,14 @@ SAFETY = [{"category": c, "threshold": "BLOCK_NONE"} for c in
            "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")]
 BASE_GEMINI = "https://generativelanguage.googleapis.com/v1beta"
 BASE_GROQ = "https://api.groq.com/openai/v1"
+BASE_OPENROUTER = "https://openrouter.ai/api/v1"
+# penyedia bawaan: kunci pengaturan, awalan label key, nama tampilan
+PENYEDIA = {"gemini": ("gemini_keys", "G", "Gemini"), "groq": ("groq_keys", "Q", "Groq"),
+            "openrouter": ("openrouter_keys", "R", "OpenRouter")}
+# urutan kesukaan model gratis OpenRouter (kualitas terjemahan JP/EN -> ID); sisanya diurutkan menurut konteks
+_OR_SUKA = ("deepseek-chat", "deepseek-v3", "qwen3-235b", "gpt-oss-120b", "llama-3.3-70b", "llama-4-maverick",
+            "gemma-3-27b", "mistral-small", "qwen3-32b", "gpt-oss-20b", "gemma", "llama", "qwen", "mistral")
+_OR_HINDARI = ("vision", "-vl", "coder", "math", "embed", "guard", "audio", "image", "tts", "ocr", "r1-distill")
 BERBAYAR = ("argon", "carbon", "neon", "pro-preview", "image", "veo", "lyria", "tts", "audio", "live",
             "omni", "embedding", "robotics", "decision", "whisper", "guard", "orpheus", "vision", "aqa")
 POLA_TOLAK = ("i cannot fulfill", "i can't fulfill", "i cannot translate", "i can't translate", "i am unable to",
@@ -2519,6 +2536,8 @@ def jeda_dasar_model(prov, model):
         if "flash" in m:
             return 6.2   # ~9-10 RPM (batas gratis umumnya 10 RPM)
         return 12.0      # model Pro / eksperimental (~5 RPM)
+    if prov == "openrouter":
+        return 3.2       # model gratis: 20 request/menit per akun
     if prov == "groq":
         if "8b" in m or "scout" in m:
             return 2.1   # ~28-30 RPM
@@ -2547,14 +2566,18 @@ class Kolam:
                 pass
 
     def bangun(self):
-        gem, grq = [], []
+        gem, grq, orr = [], [], []
         for n, k in enumerate(SET["gemini_keys"], 1):
             gem.append((f"G{n}", k, self._model_gemini(k), None))
         for n, k in enumerate(SET["groq_keys"], 1):
             grq.append((f"Q{n}", k, self._model_groq(k), BASE_GROQ))
-        urut = [("gemini", gem), ("groq", grq)]
-        if SET["penyedia_utama"] == "groq":
-            urut.reverse()
+        if SET.get("openrouter_keys"):
+            m_or = self._model_openrouter()
+            for n, k in enumerate(SET["openrouter_keys"], 1):
+                orr.append((f"R{n}", k, m_or, BASE_OPENROUTER))
+        urut = [("gemini", gem), ("groq", grq), ("openrouter", orr)]
+        utama_set = SET.get("penyedia_utama", "gemini")
+        urut.sort(key=lambda x: x[0] != utama_set)          # penyedia utama di depan, sisanya urutan tetap
         for p in SET.get("penyedia_lain", []):           # penyedia kompatibel OpenAI (OpenRouter, Cerebras, Mistral, dst.)
             nm = re.sub(r"\W", "", p.get("nama", "lain")) or "lain"
             urut.append((f"oa:{nm}", [(f"{nm}{n}", k, list(p.get("models", [])), p.get("base", "").rstrip("/"))
@@ -2597,13 +2620,15 @@ class Kolam:
         if not self.kombinasi:
             raise RuntimeError("Belum ada API key. Isi lewat menu Pengaturan (5).")
         print(f"Siap: {len(SET['gemini_keys'])} key Gemini, {len(SET['groq_keys'])} key Groq, "
+              f"{len(SET.get('openrouter_keys', []))} key OpenRouter, "
               f"{len(SET.get('penyedia_lain', []))} penyedia lain, {len(self.kombinasi)} kombinasi model.")
         utama = next((pv for pv, d in urut if d), None)
         if utama:
-            nama = {"gemini": "Gemini", "groq": "Groq"}.get(utama, utama)
+            nama = PENYEDIA.get(utama, (0, 0, utama))[2]
             print(f"AI utama: {nama} (penyedia lain hanya dipakai bila {nama} sedang penuh/habis).")
-        if SET["penyedia_utama"] == "gemini" and not gem and grq:
-            print("  [Info] Penyedia utama Gemini, tapi belum ada key Gemini: memakai Groq.")
+        if utama and utama != utama_set and utama_set in PENYEDIA:
+            print(f"  [Info] Penyedia utama {PENYEDIA[utama_set][2]}, tapi belum ada key-nya: memakai "
+                  f"{PENYEDIA.get(utama, (0, 0, utama))[2]}.")
 
     def _model_gemini(self, key):
         pilihan = list(SET["model_gemini"])
@@ -2635,6 +2660,36 @@ class Kolam:
                     return urut
         except Exception as e:
             print(f"  [Info] Gagal cek model Groq ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
+        return pilihan
+
+    def _model_openrouter(self):
+        """Model OpenRouter: daftar publik (tanpa key). Mode gratis -> hanya id berakhiran ':free'."""
+        pilihan = list(SET.get("model_openrouter") or [])
+        gratis = SET.get("openrouter_gratis", True)
+        try:
+            r = _http.get(f"{BASE_OPENROUTER}/models", timeout=20)
+            if r.status_code == 200:
+                data = r.json().get("data", [])
+                aktif = {}
+                for m in data:
+                    mid = m.get("id") or ""
+                    if not mid or (gratis and not mid.endswith(":free")):
+                        continue
+                    io = (m.get("architecture") or {}).get("output_modalities") or ["text"]
+                    if "text" not in io or any(h in mid.lower() for h in _OR_HINDARI):
+                        continue
+                    aktif[mid] = int(m.get("context_length") or 0)
+                urut = [m for m in pilihan if m in aktif]
+
+                def skor(mid):
+                    low = mid.lower()
+                    i = next((k for k, s_ in enumerate(_OR_SUKA) if s_ in low), len(_OR_SUKA))
+                    return (i, -aktif[mid])
+                urut += sorted((m for m in aktif if m not in urut and aktif[m] >= 16000), key=skor)
+                if urut:
+                    return urut[:12]
+        except Exception as e:
+            print(f"  [Info] Gagal cek model OpenRouter ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
         return pilihan
 
     def pilih(self, hindari):
@@ -2807,7 +2862,7 @@ def _catat_harian(c, **ubah):
 
 
 def catat_pakai(c, token=None, ok=True):
-    nama = {"gemini": "Gemini", "groq": "Groq"}.get(c.get("prov"), str(c.get("prov", "lain")).replace("oa:", ""))
+    nama = PENYEDIA[c["prov"]][2] if c.get("prov") in PENYEDIA else str(c.get("prov", "lain")).replace("oa:", "")
     with _kunci_pakai:
         PEMAKAIAN["req"][nama] += 1
         if token:
@@ -3038,8 +3093,10 @@ def _kirim_mentah(c, prompt, sistem, suhu, js=False):
         elif "gpt-oss" in c["model"].lower():
             payload["reasoning_effort"] = "low"
     try:
-        r = _http.post((c.get("base") or BASE_GROQ) + "/chat/completions", json=payload,
-                       headers={"Authorization": f"Bearer {c['key']}"}, timeout=120)
+        hd = {"Authorization": f"Bearer {c['key']}"}
+        if c.get("prov") == "openrouter":
+            hd.update({"HTTP-Referer": "https://github.com/Eka-Maulana/One-Click-Translate-", "X-Title": "One Click Translate"})
+        r = _http.post((c.get("base") or BASE_GROQ) + "/chat/completions", json=payload, headers=hd, timeout=120)
     except Exception as e:
         catat_pakai(c, ok=False)
         return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
@@ -3165,9 +3222,13 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             kode, isi = st[5:8], st[9:]
             low = isi.lower()
             if kode in ("429", "402"):
-                if kode == "402" or "limit: 0" in low or any(x in low for x in ("perday", "per day", "daily", "credit", "balance")):
+                if kode == "402" or "limit: 0" in low or any(x in low for x in ("perday", "per day", "per-day", "daily", "credit", "balance")):
                     UI.info(f"  [Kuota habis] {c['id']} dinonaktifkan untuk sesi ini; pindah ke model/AI berikutnya.")
                     KOLAM.matikan(c)
+                    if c.get("prov") == "openrouter" and "free-models-per-day" in low:   # kuota gratis harian per akun
+                        for c2 in KOLAM.kombinasi:
+                            if c2["key"] == c["key"] and c2["model"].endswith(":free"):
+                                KOLAM.matikan(c2)
                     _catat_harian(c, habis=time.strftime("%H:%M"), habis_model=c.get("model", ""))
                 elif kebesaran(low):
                     return None, None, "BLOK"          # batch kebesaran untuk model ini: pemanggil membelahnya
@@ -3955,8 +4016,10 @@ def _terjemah(pr, paksa, alasan, lama):
             a = kerjakan(sisa[:tengah], hindari, coba_lain)
             b = kerjakan(sisa[tengah:], hindari, coba_lain)
             return len(ids) - (a[1] + b[1]), a[1] + b[1], b[2]
-        if coba_lain and hindari is None and SET["groq_keys"] and SET["gemini_keys"]:
-            a = kerjakan(sisa, {"gemini"}, coba_lain=False)       # sekali lagi, bersama, di penyedia lain
+        ada_p = [p_ for p_, (kk, _, _) in PENYEDIA.items() if SET.get(kk)]
+        if coba_lain and hindari is None and len(ada_p) >= 2:
+            utama_p = SET.get("penyedia_utama") if SET.get("penyedia_utama") in ada_p else ada_p[0]
+            a = kerjakan(sisa, {utama_p}, coba_lain=False)       # sekali lagi, bersama, di penyedia lain
             return len(ids) - a[1], a[1], a[2]
         gagal = sum(0 if akhiri(i, label) else 1 for i in sisa)
         return len(ids) - gagal, gagal, label
@@ -15268,6 +15331,12 @@ def cek_mutu(e, istilah, pola):
             f.append("pendek")
         elif len(vt) > 3.5 * len(vo):
             f.append("panjang")
+    if e.get("maks_byte") and "panjang" not in f:          # engine panjang tetap (HexenHaus): kelebihan akan dipotong
+        try:
+            if len(teks_sjis_aman(t.replace("\n", " ")).encode("cp932", "replace")) > int(e["maks_byte"]):
+                f.append("panjang")
+        except (TypeError, ValueError):
+            pass
     if len(vo) >= 15 and vt and vo[-1] in PUNK_AKHIR and (vt[-1].isalnum() or vt[-1] == ","):
         f.append("terpotong")
     if ((re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", t) and not re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", o))
@@ -15679,7 +15748,7 @@ def _klasifikasi(st):
     kode, isi = st[5:8], st[9:]
     low = isi.lower()
     if kode == "429":
-        if "perday" in low.replace(" ", "").replace("_", "") or "daily" in low or "per day" in low:
+        if "perday" in low.replace(" ", "").replace("_", "").replace("-", "") or "daily" in low or "per day" in low:
             return "HARIAN", "kuota HARIAN habis (tunggu reset, kira-kira tengah malam waktu Pasifik)"
         m = re.search(r"retry(?:delay)?\D{0,12}(\d+(?:\.\d+)?)\s*s", low)
         return "LIMIT", "kena batas per menit/sementara" + (f", coba lagi ~{int(float(m.group(1)))} dtk" if m else "")
@@ -15698,7 +15767,7 @@ def cek_ai():
     if os.environ.get("PENERJEMAH_TES"):
         print("Mode uji (--tes): tidak ada permintaan sungguhan.")
         return
-    if not SET["gemini_keys"] and not SET["groq_keys"]:
+    if not any(SET.get(kk) for kk, _, _ in PENYEDIA.values()):
         print("Belum ada API key. Isi dulu di Pengaturan (5).")
         return
     k = Kolam()
@@ -15727,7 +15796,11 @@ def cek_ai():
         daftar = per_key[label]
         ok = [m for m, kd, _ in daftar if kd == "OK"]
         total_ok += len(ok)
-        kunci = SET["gemini_keys" if label.startswith("G") else "groq_keys"][int(label[1:]) - 1]
+        kk = next((v[0] for v in PENYEDIA.values() if v[1] == label[:1]), None)
+        try:
+            kunci = SET[kk][int(label[1:]) - 1]
+        except (KeyError, ValueError, IndexError, TypeError):
+            kunci = ""
         print(f"\n[{label}] key {samarkan(kunci)}: {len(ok)} dari {len(daftar)} model bisa dipakai")
         for m, kd, ket in daftar:
             print(f"   {'✓' if kd == 'OK' else '✗'} {m}: {ket}")
@@ -18072,6 +18145,7 @@ def menu_pengaturan():
             ("API & penyedia", [
                 ("1", f"Tambah API key Gemini (tersimpan: {len(SET['gemini_keys'])})"),
                 ("2", f"Tambah API key Groq (tersimpan: {len(SET['groq_keys'])})"),
+                ("40", f"Tambah API key OpenRouter (tersimpan: {len(SET.get('openrouter_keys', []))}) - model gratis :free"),
                 ("3", "Lihat / hapus API key"),
                 ("6", f"Penyedia utama: {SET['penyedia_utama']}"),
                 ("15", "Cek AI (key, model, sisa kuota)")]),
@@ -18109,18 +18183,19 @@ def menu_pengaturan():
         p = tanya("Pilih", "0")
         if p == "0":
             break
-        if p in ("1", "2"):
+        if p in ("1", "2", "40"):
             k = "".join(tanya("Tempel API key (kosong = batal)").split())
             if k and len(k) < 20:
                 print("Itu bukan API key (terlalu pendek). Salin seluruh key dari situs penyedia lalu tempel.")
             elif k:
-                SET["gemini_keys" if p == "1" else "groq_keys"].append(k)
+                SET.setdefault({"1": "gemini_keys", "2": "groq_keys"}.get(p, "openrouter_keys"), []).append(k)
                 print("API key tersimpan.")
         elif p == "3":
             semua = [("gemini_keys", i, k) for i, k in enumerate(SET["gemini_keys"])] + \
-                    [("groq_keys", i, k) for i, k in enumerate(SET["groq_keys"])]
+                    [("groq_keys", i, k) for i, k in enumerate(SET["groq_keys"])] + \
+                    [("openrouter_keys", i, k) for i, k in enumerate(SET.get("openrouter_keys", []))]
             for n, (jenis, i, k) in enumerate(semua, 1):
-                print(f"  {n}. {jenis[:-5]:7s} {samarkan(k)}")
+                print(f"  {n}. {jenis[:-5]:10s} {samarkan(k)}")
             h = tanya("Nomor yang dihapus (kosong = batal)")
             if h.isdigit() and 1 <= int(h) <= len(semua):
                 jenis, i, _ = semua[int(h) - 1]
@@ -18206,7 +18281,8 @@ def menu_pengaturan():
             else:
                 SET["rgss_lewati"] = [x.strip() for x in v.replace(".rvdata2", "").split(",") if x.strip()]
         elif p == "6":
-            SET["penyedia_utama"] = "groq" if tanya("gemini / groq", SET["penyedia_utama"]).lower() == "groq" else "gemini"
+            v = tanya("gemini / groq / openrouter", SET["penyedia_utama"]).strip().lower()
+            SET["penyedia_utama"] = v if v in PENYEDIA else "gemini"
         elif p == "7":
             print("Angka = jumlah huruf Latin yang muat dalam SATU baris kotak teks (hitung dari screenshot game, lalu kurangi 2-3 untuk aman).")
             v = tanya("otomatis / mati / angka (mis. 56)", "otomatis").strip().lower()

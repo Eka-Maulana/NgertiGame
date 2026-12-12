@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.widget.Toast
@@ -206,6 +207,31 @@ class Jembatan(private val a: MainActivity) {
             cm.setPrimaryClip(android.content.ClipData.newPlainText("One Click Translate", teks))
         }
     }
+
+    /** Getar halus: "tik" (pindah tab, tarik), "ok" (proses selesai), "gagal" (proses gagal). Mengikuti setelan getar HP. */
+    @JavascriptInterface
+    fun getar(jenis: String) {
+        a.runOnUiThread {
+            val k = when (jenis) {
+                "ok" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
+                "gagal" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+                else -> HapticFeedbackConstants.CLOCK_TICK
+            }
+            try { a.web.performHapticFeedback(k) } catch (_: Exception) { }
+        }
+    }
+
+    /** Halaman memberi tahu apakah tombol kembali masih punya sesuatu untuk ditutup. */
+    @JavascriptInterface
+    fun aturKembali(bisa: Boolean) {
+        a.runOnUiThread { a.aturKembali(bisa) }
+    }
+
+    /** true bila animasi dimatikan di Opsi pengembang / Aksesibilitas ("Hapus animasi"). */
+    @JavascriptInterface
+    fun kurangiAnimasi(): Boolean = try {
+        Settings.Global.getFloat(a.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    } catch (_: Exception) { false }
 
     /** Layar tetap menyala selama proses panjang berjalan. */
     @JavascriptInterface

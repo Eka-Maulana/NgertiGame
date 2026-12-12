@@ -100,6 +100,7 @@ afterEvaluate {
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.android.tools.build:apksig:8.7.3")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.79")

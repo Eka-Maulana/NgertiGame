@@ -120,7 +120,7 @@ def _pasang_tampilan():
 
 
 # ---------------------------------------------------------------- pengaturan AI (layar sendiri di aplikasi)
-_JENIS_KEY = {"gemini": "gemini_keys", "groq": "groq_keys"}
+_JENIS_KEY = {"gemini": "gemini_keys", "groq": "groq_keys", "openrouter": "openrouter_keys"}
 
 
 def pengaturan_ai():
@@ -140,10 +140,10 @@ def pengaturan_ai():
         return {"req": h.get("req", 0), "token": h.get("token", 0), "gagal": h.get("gagal", 0),
                 "habis": h.get("habis"), "habis_model": h.get("habis_model") or [], "ditolak": h.get("ditolak"),
                 "limit_baru": bool(lim and sekarang - lim < 600), "terakhir": h.get("terakhir")}
-    return {"gemini": [P.samarkan(k) for k in S.get("gemini_keys", [])],
-            "groq": [P.samarkan(k) for k in S.get("groq_keys", [])],
-            "pakai": {"gemini": [pakai(k) for k in S.get("gemini_keys", [])],
-                      "groq": [pakai(k) for k in S.get("groq_keys", [])]},
+    out = {j: [P.samarkan(k) for k in S.get(kk, [])] for j, kk in _JENIS_KEY.items()}
+    out["pakai"] = {j: [pakai(k) for k in S.get(kk, [])] for j, kk in _JENIS_KEY.items()}
+    return {**out,
+            "or_gratis": bool(S.get("openrouter_gratis", True)),
             "utama": S.get("penyedia_utama", "gemini"),
             "lain": len(S.get("penyedia_lain", []))}
 
@@ -154,7 +154,7 @@ def tambah_key(jenis, key):
         raise ValueError("Jenis tidak dikenal.")
     if len(key) < 20:
         raise ValueError("Itu bukan API key (terlalu pendek). Salin seluruh key dari situs penyedia lalu tempel.")
-    awal = {"gemini": ("AIza", "AQ."), "groq": ("gsk_",)}[jenis]      # Gemini: AQ. = format baru AI Studio (2026)
+    awal = {"gemini": ("AIza", "AQ."), "groq": ("gsk_",), "openrouter": ("sk-or-",)}[jenis]      # Gemini: AQ. = format baru AI Studio (2026)
     peringatan = "" if key.startswith(awal) else (f"Catatan: key {jenis} biasanya diawali {' atau '.join(awal)}. "
                                                    "Pastikan tidak tertukar.")
     daftar = P.SET.setdefault(_JENIS_KEY[jenis], [])
@@ -170,6 +170,12 @@ def hapus_key(jenis, nomor):
     if not 0 <= int(nomor) < len(daftar):
         raise ValueError("Key tidak ditemukan.")
     del daftar[int(nomor)]
+    P.simpan_pengaturan()
+    return pengaturan_ai()
+
+
+def atur_or_gratis(nyala):
+    P.SET["openrouter_gratis"] = bool(nyala)
     P.simpan_pengaturan()
     return pengaturan_ai()
 
@@ -199,7 +205,8 @@ def info():
     except Exception:
         unity = False
     return {"versi": P.VERSI, "root": _ROOT, "alat": alat, "unity": unity, "ruby": bool(shutil.which("ruby")),
-            "ada_key": bool(P.SET.get("gemini_keys") or P.SET.get("groq_keys") or P.SET.get("penyedia_lain"))}
+            "ada_key": bool(P.SET.get("gemini_keys") or P.SET.get("groq_keys") or P.SET.get("openrouter_keys")
+                           or P.SET.get("penyedia_lain"))}
 
 
 def _persen(pr):
@@ -899,7 +906,7 @@ def ubah_entri(folder, rel, eid, tl):
 # ---------------------------------------------------------------- pintu masuk dari Kotlin
 _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
-          "hapus_key": hapus_key, "atur_penyedia": atur_penyedia,
+          "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
           "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "cek_inject": cek_inject,

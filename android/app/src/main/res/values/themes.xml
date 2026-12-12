@@ -6,6 +6,13 @@
         <item name="android:navigationBarColor">@color/latar</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
-    <color name="latar">#F6F5F1</color>
+    <!-- layar pembuka (Android 12+ memakai SplashScreen sistem; versi lama ditiru oleh androidx) -->
+    <style name="TemaPembuka" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/latar</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_depan</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/ikon_latar</item>
+        <item name="postSplashScreenTheme">@style/Tema</item>
+    </style>
+    <color name="latar">#EEF2FF</color>
     <color name="ikon_latar">#000000</color>
 </resources>

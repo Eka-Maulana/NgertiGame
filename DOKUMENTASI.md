@@ -3,7 +3,7 @@
 Versi program: **2026.12.11-f**
 Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**.
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
-Penyedia AI: Gemini, Groq, dan penyedia lain yang kompatibel dengan OpenAI (OpenRouter, dan sejenisnya).
+Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
 
 ---
 
@@ -430,10 +430,15 @@ Pengaturan tersimpan di `_kerja/pengaturan.json`.
 
 | Kunci | Bawaan | Keterangan |
 |---|---|---|
-| `penyedia_utama` | gemini | Selalu dipakai lebih dulu. Penyedia lain hanya dipakai bila yang utama kena limit lama / habis. |
+| `penyedia_utama` | gemini | `gemini` / `groq` / `openrouter`. Selalu dipakai lebih dulu. Penyedia lain hanya dipakai bila yang utama kena limit lama / habis. |
 | `tunggu_utama` | 10 | Detik menunggu penyedia utama yang hanya sedang menjaga jarak, sebelum pindah ke penyedia lain. |
 | `paralel_model` | 2 | Request bersamaan per key+model. Jarak antar awal request tetap dijaga. |
 | `pekerja` | 0 | 0 = otomatis: 3 per key (maks 16). |
+
+| `openrouter_gratis` | true | OpenRouter: hanya model gratis (akhiran `:free`). Matikan bila akun punya saldo dan ingin model berbayar. |
+| `model_openrouter` | (daftar) | Model OpenRouter yang didahulukan. |
+
+**OpenRouter.** Satu key (`sk-or-…`, dari openrouter.ai/settings/keys) membuka puluhan model: DeepSeek, Qwen, Llama, Gemma, GPT-OSS, Mistral. Daftar model gratis diambil langsung dari server OpenRouter setiap kali pengatur AI dibangun: hanya model teks dengan konteks minimal 16 ribu token, diurutkan dari `model_openrouter`, lalu model yang terbukti bagus untuk terjemahan, lalu konteks terpanjang (maksimal 12 model). Bila daftar gagal diambil, daftar bawaan dipakai. Tanpa saldo, model gratis dibatasi sekitar 20 request/menit dan 50 request/hari per akun (1000/hari bila akun pernah diisi saldo minimal $10). Saat batas harian gratis habis, semua model `:free` untuk key itu dihentikan sampai besok dan penyedia lain dipakai. Key bisa ditambah lewat menu pengaturan **40**, Pengaturan di aplikasi, atau variabel lingkungan `OPENROUTER_API_KEY`.
 
 Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerja/laju_ai.json` (boleh dihapus untuk mulai dari awal). Untuk Groq, sisa kuota per menit dibaca dari server, jadi program menunggu sebelum kena limit.
 
@@ -549,7 +554,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 **Pertama kali dibuka**
 1. Beri izin **kelola semua file**. Game disimpan di folder kerja `/storage/emulated/0/OneClickTranslate` (bisa diganti).
-2. Buka **🔑 Pengaturan AI** dan tempel API key (Gemini/Groq, gratis).
+2. Buka **🔑 Pengaturan AI** dan tempel API key (Gemini, Groq, atau OpenRouter; semuanya gratis).
 
 **Memakai**
 - **＋ Tambah game**: pilih APK (game Android) atau ZIP berisi folder game PC. Folder game juga bisa disalin langsung ke folder kerja.
@@ -603,6 +608,12 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 ---
 
 ## 16. Riwayat versi
+
+- **2026.12.12-e** (aplikasi v1.0.7)
+  - **OpenRouter** sebagai penyedia AI bawaan (lihat bagian 9): kolam key `R1…`, daftar model gratis dinamis, batas harian `:free` dikenali, header `HTTP-Referer`/`X-Title`. Bisa dijadikan penyedia utama. Dipakai untuk semua engine, termasuk RPG Maker.
+  - Cek mutu: kalimat HexenHaus yang melebihi ruang byte aslinya ditandai "panjang". Editor menampilkan penghitung byte Shift-JIS dan peringatan bila akan terpotong.
+  - Aplikasi: tampilan baru yang lebih halus: huruf Plus Jakarta Sans, transisi layar, lembar bawah yang bisa diseret untuk menutup, penanda tab bergeser, efek riak + getar halus, kerangka loading, progres beranimasi, header menyusut saat digulir, layar pembuka Android 12+, kembali prediktif, dan mengikuti setelan "kurangi animasi".
+  - Aplikasi: saringan game (status & engine), tarik untuk memuat ulang, panduan singkat saat pertama dibuka, tampilan kosong yang ramah, kartu galat dengan saran + **Salin detail** + **Coba lagi**, dan ringkasan setelah Inject dengan tombol **Buka di editor** / **Cek mutu**.
 
 - **2026.12.12-d**
   - Engine baru (tahap 3): **Majiro, Softpal/Unison, AGE (Eushully), Escu:de, Itufuru, EntisGLS/Cotopha, NeXAS, HexenHaus**.

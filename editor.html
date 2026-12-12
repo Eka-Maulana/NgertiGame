@@ -255,6 +255,20 @@ body.app{--bg:#eef2ff;--pn:#fff;--tx:#121a36;--mut:#5c6790;--ln:#d6def6;--ac:#2f
 }
 .dafF tr[data-k]{cursor:pointer}.dafF tr[data-k]:active{background:var(--ac2)}
 .dafF td{padding:12px 10px}
+/* v1.0.7: ruang byte (engine berpanjang tetap), huruf & gerak halus */
+@font-face{font-family:"Jakarta";src:url(font/jakarta.woff2) format("woff2");font-weight:200 800;font-display:swap}
+body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.ruangb{margin:8px 0 0;padding:10px 12px;border-radius:12px;background:var(--ac2);font-size:13px;transition:background-color .25s}
+.ruangb .atas{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ruangb .atas span{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.ruangb .bar{height:6px;border-radius:3px;background:var(--ln);overflow:hidden;margin:7px 0 6px}
+.ruangb .bar i{display:block;height:100%;background:var(--ac);border-radius:3px;transition:width .25s ease,background-color .25s}
+.ruangb .ket{color:var(--mut);font-size:12px;line-height:1.4}
+.ruangb.lebih{background:var(--wr2);color:var(--wr)}
+.ruangb.lebih .bar i{background:var(--wr)}
+.ruangb.lebih .ket{color:var(--wr)}
+.btn{transition:transform .15s ease,background-color .2s,border-color .2s}.btn:active{transform:scale(.97)}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
@@ -378,6 +392,7 @@ body.app{--bg:#eef2ff;--pn:#fff;--tx:#121a36;--mut:#5c6790;--ln:#d6def6;--ac:#2f
       <button class="btn kecil" id="bKos" title="Hapus isi kolom terjemahan">⌫ Kosongkan</button>
     </div>
     <textarea id="tl" spellcheck="false" placeholder="Ketik terjemahan di sini…"></textarea>
+    <div id="bytm"></div>
     <div id="ban"></div>
     <div class="det" id="det"></div>
     <div id="ext"></div>
@@ -705,8 +720,17 @@ function tampil(){
   var nr=(e.riwayat||[]).length;$("bRiw").style.display=nr?"":"none";$("bRiwQ").style.display=nr?"":"none";$("bRiw").textContent="🕘 Riwayat ("+nr+")";$("riw").className="";
   pratinjau();
 }
+/** Engine berpanjang tetap (HexenHaus): ruang byte Shift-JIS; kelebihan dipotong saat Inject. */
+function bytSjis(t){var n=0;t=String(t||"").replace(/\n/g," ");for(var k=0;k<t.length;k++){var c=t.charCodeAt(k);n+=(c<0x80||(c>=0xFF61&&c<=0xFF9F))?1:2}return n}
+function ruangByte(e){
+  var el=$("bytm");if(!el) return;
+  if(!e||!e.maks_byte){el.innerHTML="";return}
+  var n=bytSjis(e.translation),m=+e.maks_byte,lebih=n>m,p=Math.min(100,Math.round(n/m*100));
+  el.innerHTML='<div class="ruangb'+(lebih?' lebih':'')+'"><div class="atas"><b>'+(lebih?'⚠ Terlalu panjang: akan dipotong di game':'Ruang teks di game')+'</b><span>'+n+' / '+m+' byte</span></div>'+
+    '<div class="bar"><i style="width:'+p+'%"></i></div><div class="ket">Engine ini memakai panjang tetap. Huruf Latin = 1 byte, huruf Jepang/simbol = 2 byte.'+(lebih?' Persingkat '+(n-m)+' byte lagi.':'')+'</div></div>';
+}
 function status(i){
-  var e=data.entries[i],st=stat[i],b="",d="";
+  var e=data.entries[i],st=stat[i],b="",d="";ruangByte(e);
   $("ori").innerHTML=tampilAsli(e,st);
   $("leg").style.display=kodeDari(e.original,e).length?"":"none";
   var s="";
@@ -998,7 +1022,7 @@ $("f").onchange=function(){
 $("tl").oninput=function(){
   if(!daftar.length) return;
   var i=daftar[pos],e=data.entries[i];
-  e.translation=this.value;
+  e.translation=this.value;ruangByte(e);
   if(this.value!==awal[i]){
     edit[i]=1;
     {
