@@ -96,6 +96,10 @@ nav#nav button.on .bg{background:var(--ac2)}
 .hero .cv{width:96px;height:96px;border-radius:16px;overflow:hidden;flex:none;background:linear-gradient(135deg,var(--ac2),var(--pn2));display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;color:var(--ac)}
 .hero .cv img{width:100%;height:100%;object-fit:cover}
 .hero .t{flex:1;min-width:0}
+.tny{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;border:1.5px solid currentColor;color:var(--ac);font-size:12px;font-weight:800;line-height:1;margin:0 0 0 6px;vertical-align:1px;cursor:pointer;flex:none;opacity:.85;-webkit-tap-highlight-color:transparent}
+#tny{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px}#tny.on{display:flex}
+#tny .kt{background:var(--pn);color:var(--tx);border-radius:18px;padding:16px 16px 12px;max-width:420px;width:100%;max-height:80vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.35);font-size:14.5px;line-height:1.5}
+#tny h3{margin:0 0 6px;font-size:16px}#tny ul{margin:6px 0;padding-left:20px}#tny li{margin:3px 0}#tny .btn{margin-top:10px}
 .chip{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--ac2);color:var(--ac);margin:2px 4px 2px 0}
 .chip.am{background:var(--am2);color:var(--am)}.chip.ok{background:var(--ok2);color:var(--ok)}
 .status{font-size:13.5px;margin:8px 0 0;padding:0;list-style:none;color:var(--mut)}
@@ -267,7 +271,7 @@ textarea.isian{min-height:40vh;resize:vertical;font:14px/1.5 ui-monospace,monosp
       <div class="field"><select id="pilUtama"><option value="gemini">Google Gemini</option><option value="groq">Groq</option></select></div>
       <div class="mut kecil">Dipakai lebih dulu. Bila kuotanya habis, penyedia lain dipakai otomatis.</div>
       <button class="btn lebar" id="setCek" style="margin-top:10px">Cek apakah key berfungsi</button>
-      <div class="mut kecil" style="margin-top:8px">Angka "hari ini" di bawah tiap key direset sekitar pukul 15.00 WIB (tengah malam waktu Amerika), sama seperti kuota gratis Gemini/Groq.</div>
+      <div class="mut kecil" style="margin-top:8px">Angka "hari ini" di bawah tiap key direset sekitar pukul 15.00 WIB (tengah malam waktu Amerika), sama seperti kuota gratis Gemini/Groq.<span class="tny" data-tny="kuota" role="button" aria-label="Apa ini?">?</span></div>
       <div id="setNotif"></div>
     </div>
     <div class="judulb"><span>Folder</span></div>
@@ -296,7 +300,7 @@ textarea.isian{min-height:40vh;resize:vertical;font:14px/1.5 ui-monospace,monosp
 
 <!-- ============ PROSES ============ -->
 <section class="layar" id="sProses">
-  <header><div class="jdl"><h1 id="pJudul">Sedang bekerja…</h1><div class="sub" id="pSub">Boleh ditinggal: proses tetap jalan di latar belakang.</div></div></header>
+  <header><div class="jdl"><h1 id="pJudul">Sedang bekerja…</h1><div class="sub"><span id="pSub">Boleh ditinggal: proses tetap jalan di latar belakang.</span><span class="tny" data-tny="latar" role="button" aria-label="Apa ini?">?</span></div></div></header>
   <div class="isi">
     <div id="konsol"></div>
   </div>
@@ -681,9 +685,9 @@ function rRuang(){
     h+='<div class="judulb"><span>Atau satu per satu</span></div>';
     h+=lk("1","1","Ambil teks dari game","Membaca semua kalimat. Aman, game belum diubah.",s.diekstrak?"sudah":"");
     h+=lk("2","2","Terjemahkan dengan AI","Bisa dihentikan kapan saja; jalankan lagi untuk melanjutkan.",s.persen===100?"sudah":"");
-    h+=lk("3","3","Masukkan ke game (Inject)","File asli dicadangkan dulu; bisa dibatalkan di ruang Pulihkan.");
+    h+=lk("3","3","Masukkan ke game (Inject)"+tny("inject"),"File asli dicadangkan dulu; bisa dibatalkan di ruang Pulihkan.");
     h+='<div class="pesan ok">Sebelum langkah 3, kamu bisa membaca dan membetulkan terjemahan di ruang <b>Periksa &amp; perbaiki</b>.</div>';
-    if(s.diekstrak) h+='<div class="judulb"><span>Tingkatkan mutu</span></div><button class="langkah" id="rTerbaik"><span class="no">'+ik("bintang")+'</span><span><b>Terjemahkan ulang bagian tertentu (model terbaik)</b><span class="d">Pilih bagian penting (mis. menu atau dialog utama). AI terkuat menerjemahkan ulang dengan konteks lebih panjang, memakai terjemahan lama sebagai acuan.</span></span></button>';
+    if(s.diekstrak) h+='<div class="judulb"><span>Tingkatkan mutu</span></div><button class="langkah" id="rTerbaik"><span class="no">'+ik("bintang")+'</span><span><b>Terjemahkan ulang bagian tertentu (model terbaik)'+tny("terbaik")+'</b><span class="d">Pilih bagian penting (mis. menu atau dialog utama). AI terkuat menerjemahkan ulang dengan konteks lebih panjang, memakai terjemahan lama sebagai acuan.</span></span></button>';
   } else if(r==="periksa"){
     h+=s.diekstrak?'<button class="langkah utama" id="rEditor"><span class="no">'+ik("edit")+'</span><span><b>Buka editor terjemahan</b><span class="d">Teks asli di atas, terjemahan di bawah. Ketik untuk membetulkan, lalu Simpan.</span></span></button>'
       :'<div class="pesan am">Teks belum diambil. Jalankan <b>Ambil teks</b> atau <b>Terjemahkan otomatis</b> dulu.</div>';
@@ -724,9 +728,9 @@ function rRuang(){
     h+=lk("13",ik("gambar"),"Gambar berisi tulisan","Pindai gambar yang memuat tulisan dan ganti dengan versi terjemahan.");
     if(/^rgss/i.test(s.engine)||/xp|vx/i.test(s.varian)) h+=lk("14",ik("cari"),"Cari kalimat yang terlewat","Khusus RPG Maker XP/VX/Ace.");
     h+='<div class="judulb"><span>Bagikan &amp; pindahkan</span></div>';
-    h+='<button class="langkah" id="rEkspor"><span class="no">'+ik("arsip")+'</span><span><b>Ekspor pekerjaan terjemahan (ZIP)</b><span class="d">Hasil terjemahan, istilah, dan ringkasan dalam satu file kecil. Untuk pindah HP atau melanjutkan di perangkat lain. File game tidak ikut.</span></span></button>';
-    h+='<button class="langkah" id="rPatch"><span class="no">'+ik("bagi")+'</span><span><b>Buat patch terjemahan</b><span class="d">Hanya file game yang diubah (jauh lebih kecil dari game utuh). Teman yang punya game aslinya tinggal memasangnya.</span></span></button>';
-    h+='<button class="langkah" id="rImpor"><span class="no">'+ik("pasang")+'</span><span><b>Impor pekerjaan / pasang patch</b><span class="d">Pilih berkas ZIP hasil ekspor atau patch dari One Click Translate.</span></span></button>';
+    h+='<button class="langkah" id="rEkspor"><span class="no">'+ik("arsip")+'</span><span><b>Ekspor pekerjaan terjemahan (ZIP)'+tny("ekspor")+'</b><span class="d">Hasil terjemahan, istilah, dan ringkasan dalam satu file kecil. Untuk pindah HP atau melanjutkan di perangkat lain. File game tidak ikut.</span></span></button>';
+    h+='<button class="langkah" id="rPatch"><span class="no">'+ik("bagi")+'</span><span><b>Buat patch terjemahan'+tny("patch")+'</b><span class="d">Hanya file game yang diubah (jauh lebih kecil dari game utuh). Teman yang punya game aslinya tinggal memasangnya.</span></span></button>';
+    h+='<button class="langkah" id="rImpor"><span class="no">'+ik("pasang")+'</span><span><b>Impor pekerjaan / pasang patch'+tny("impor")+'</b><span class="d">Pilih berkas ZIP hasil ekspor atau patch dari One Click Translate.</span></span></button>';
     if(S.games.find(x=>x.folder===s.folder&&x.tambahan)) h+='<button class="btn lebar bahaya" id="rLupa">Hapus game ini dari daftar (folder tidak dihapus)</button>';
   }
   $("rIsi").innerHTML=h;
@@ -767,7 +771,7 @@ function rIstilah(s){
     (d.diekstrak?'<button class="btn" id="iUsul">Cari usulan otomatis</button>':'')+'</div>';
   if(d.diekstrak) h+='<button class="btn lebar" id="iUsulAI" style="margin-bottom:12px">'+ik("kilat",18)+'Cari usulan + isi terjemahannya dengan AI</button>';
   const lain=d.lain||[],mirip=lain.filter(x=>x.mirip);
-  if(mirip.length&&it.filter(x=>x.tl).length<5) h+='<div class="pesan ok"><b>Satu seri?</b> Game <b>'+esc(mirip[0].nama)+'</b> sudah punya '+mirip[0].jumlah+' istilah. Pakai juga di sini agar nama tokoh &amp; istilah sama antar game.<br><button class="btn" data-ambil="'+esc(mirip[0].nama)+'" style="margin-top:8px">Ambil istilahnya</button></div>';
+  if(mirip.length&&it.filter(x=>x.tl).length<5) h+='<div class="pesan ok"><b>Satu seri?</b>'+tny("seri")+' Game <b>'+esc(mirip[0].nama)+'</b> sudah punya '+mirip[0].jumlah+' istilah. Pakai juga di sini agar nama tokoh &amp; istilah sama antar game.<br><button class="btn" data-ambil="'+esc(mirip[0].nama)+'" style="margin-top:8px">Ambil istilahnya</button></div>';
   h+='<div class="judulb"><span>Daftar istilah ('+it.length+')</span></div>';
   if(kosong) h+='<div class="pesan am">'+kosong+' istilah belum diisi terjemahannya (warna kuning). Yang kosong tidak dipakai sampai kamu isi.</div>';
   if(it.length>8) h+='<div class="field"><input id="iCari" placeholder="Cari istilah…" value="'+esc(S.cariIst||"")+'"></div>';
@@ -775,7 +779,7 @@ function rIstilah(s){
   h+='<div class="kartu" id="iDaf">'+(tampil.length?tampil.map(([x,i])=>'<div class="ist" data-i="'+i+'"><div class="t"><div class="a">'+esc(x.asli)+(x.auto?' <span class="chip">tokoh</span>':'')+'</div>'+
     (x.tl==="="?'<div class="b tetap">tetap seperti aslinya</div>':x.tl?'<div class="b">→ '+esc(x.tl)+'</div>':'<div class="b blm">belum diisi — ketuk untuk mengisi</div>')+'</div>'+ik("edit",18)+'</div>').join("")
     :'<div class="mut">'+(it.length?'Tidak ada yang cocok.':'Belum ada istilah. Tekan <b>Cari usulan otomatis</b> atau <b>+ Tambah istilah</b>.')+'</div>')+'</div>';
-  if(lain.length) h+='<div class="judulb"><span>Ambil dari game lain</span></div><div class="kartu">'+lain.map(x=>'<div class="ist"><div class="t"><div class="a">'+esc(x.nama)+(x.mirip?' <span class="chip ok">mirip</span>':'')+'</div><div class="b mut">'+x.jumlah+' istilah terisi</div></div><button class="btn" data-ambil="'+esc(x.nama)+'">Ambil</button></div>').join("")+
+  if(lain.length) h+='<div class="judulb"><span>Ambil dari game lain'+tny("seri")+'</span></div><div class="kartu">'+lain.map(x=>'<div class="ist"><div class="t"><div class="a">'+esc(x.nama)+(x.mirip?' <span class="chip ok">mirip</span>':'')+'</div><div class="b mut">'+x.jumlah+' istilah terisi</div></div><button class="btn" data-ambil="'+esc(x.nama)+'">Ambil</button></div>').join("")+
     '<div class="mut kecil" style="margin-top:6px">Hanya istilah yang belum ada yang ditambahkan; istilah milik game ini tidak ditimpa.</div></div>';
   h+='<div class="judulb"><span>Ringkasan cerita &amp; tokoh</span></div><div class="kartu">'+
     (d.ada_ringkasan?'<div class="kecil" style="white-space:pre-wrap">'+esc(d.cerita.length>360?d.cerita.slice(0,360)+"…":d.cerita||"(ringkasan kosong)")+'</div><div class="mut kecil" style="margin-top:6px">'+d.tokoh+' tokoh tercatat. AI membaca ringkasan ini agar gaya bicara & kata ganti tiap tokoh tepat.</div>'
@@ -828,7 +832,7 @@ function rIstilah(s){
 function rMutu(s){
   let d;try{d=oct("mutu_data",[s.folder])}catch(e){pesan(e.message);mundur();return true}
   const ulang=k=>!["kode","ui"].includes(k);
-  let h=d.bermasalah?'<div class="pesan am"><b>'+d.bermasalah+'</b> dari '+d.jumlah+' kalimat perlu dicek. Buka kelompok di bawah, lalu <b>ketuk kalimat</b> untuk membetulkannya di editor.</div>'
+  let h=d.bermasalah?'<div class="pesan am"><b>'+d.bermasalah+'</b> dari '+d.jumlah+' kalimat perlu dicek. Buka kelompok di bawah, lalu <b>ketuk kalimat</b> untuk membetulkannya langsung.'+tny("cepat")+'</div>'
     :'<div class="pesan ok"><b>Semua baik ✓</b> Tidak ada masalah yang terdeteksi pada '+d.jumlah+' kalimat.</div>';
   if(!d.istilah) h+='<div class="mut kecil" style="margin:-4px 2px 12px">Tips: isi <b>Istilah wajib</b> agar nama tokoh juga ikut dicek.</div>';
   d.kelompok.forEach((g,gi)=>{
@@ -901,7 +905,7 @@ function rSet(){
   const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);
   $("pilUtama").value=a.utama;
   $("setRoot").textContent=S.root||OCT.root();
-  $("setNotif").innerHTML=(OCT.notifAktif&&!OCT.notifAktif())?'<div class="pesan am" style="margin:10px 0 0">Notifikasi mati: kemajuan proses di latar belakang tidak terlihat. <button class="btn" id="setNotifB" style="margin-top:8px">Aktifkan notifikasi</button></div>':"";
+  $("setNotif").innerHTML=(OCT.notifAktif&&!OCT.notifAktif())?'<div class="pesan am" style="margin:10px 0 0">Notifikasi mati: kemajuan proses di latar belakang tidak terlihat.'+tny("notif")+' <button class="btn" id="setNotifB" style="margin-top:8px">Aktifkan notifikasi</button></div>':"";
   if($("setNotifB")) $("setNotifB").onclick=()=>OCT.aturNotif();
   $("setTentang").innerHTML="One Click Translate "+esc(OCT.versi?OCT.versi():"")+" · penerjemah "+esc(S.info?S.info.versi:"")+"<br>ffmpeg, x264 &amp; libimagequant berlisensi GPL. Kode sumber: repo GitHub aplikasi ini.";
 }
@@ -924,6 +928,22 @@ $("setSalinRoot").onclick=()=>{if(OCT.salin) OCT.salin(S.root);pesan("Alamat fol
 
 // ---------------- lembar umum ----------------
 function bukaTirai(){$("tirai").classList.add("on")}
+const TNY={
+  latar:["Proses di latar belakang","Kamu boleh menutup aplikasi atau mematikan layar; prosesnya tetap jalan.<ul><li>Kemajuan (persen) tampil di <b>notifikasi</b>.</li><li>Tombol <b>Hentikan</b> di notifikasi menghentikan dengan aman; hasil yang sudah jadi tetap tersimpan.</li><li>\"Menunggu jawabanmu\" = ada pertanyaan, ketuk notifikasinya.</li></ul>"],
+  notif:["Notifikasi","Notifikasi dipakai untuk menampilkan persen kemajuan saat aplikasi ditinggal, dan kabar saat proses selesai. Bila dimatikan, proses <b>tetap jalan</b>, hanya kemajuannya tidak terlihat dari luar aplikasi."],
+  kuota:["Pemakaian & kuota per key","Di bawah tiap key tampil pemakaian <b>hari ini</b>:<ul><li><b>permintaan</b> dan <b>token</b> yang sudah dipakai, serta jumlah yang <b>gagal/limit</b>;</li><li><b>lancar</b>: tidak ada masalah;</li><li><b>sempat dibatasi per menit</b>: normal, aplikasi menunggu sebentar atau memakai model lain;</li><li><b>kuota harian habis</b>: key/model itu sudah mencapai batas hari ini, aplikasi memakai key/model lain;</li><li><b>key ditolak</b>: key salah atau dicabut, ganti dengan key baru.</li></ul>Kuota harian kembali sekitar pukul <b>15.00 WIB</b>."],
+  inject:["Masukkan ke game","Menulis terjemahan ke file game. File asli dicadangkan dulu, jadi bisa dibatalkan di ruang <b>Pulihkan</b>.<br><br>Sebelum mulai, aplikasi mengecek kalimat yang <b>kodenya berbeda</b> dari asli (mis. <code>\\C[2]</code> hilang). Kalimat seperti itu dilewati (teks asli dipakai) supaya game tidak rusak; aplikasi akan menawarkan membetulkannya dulu di Cek mutu."],
+  cepat:["Membetulkan langsung","Ketuk sebuah kalimat: muncul lembar berisi teks asli dan terjemahannya. Ubah terjemahannya lalu tekan <b>Simpan</b>; kodenya langsung dicek.<ul><li>Versi lama disimpan di <b>riwayat</b> (bisa dikembalikan di editor).</li><li>Butuh alat lengkap? Tekan <b>Buka di editor</b>.</li><li>Setelah selesai, jalankan langkah <b>3</b> agar perubahan masuk ke game.</li></ul>"],
+  terbaik:["Model terbaik","Pilih bagian yang penting (mis. menu atau cerita utama). Kalimatnya diterjemahkan ulang <b>hanya</b> dengan model AI terkuat, dengan konteks lebih panjang, dan terjemahan lama dipakai sebagai acuan.<ul><li>Hasil biasanya lebih halus dan alami.</li><li>Lebih lambat dan memakai kuota lebih banyak, jadi pilih seperlunya.</li><li>Terjemahan lama masuk riwayat, bisa dikembalikan.</li></ul>"],
+  ekspor:["Ekspor pekerjaan","Menyimpan semua hasil kerja game ini (teks terjemahan, istilah, ringkasan cerita, kamus game) dalam <b>satu ZIP kecil</b>. File game tidak ikut.<ul><li>Untuk pindah HP, melanjutkan di PC, atau cadangan.</li><li>Di perangkat tujuan: <b>＋ Tambah game</b> atau <b>Impor</b>, pilih ZIP-nya, pilih game yang sama.</li></ul>"],
+  patch:["Patch terjemahan","ZIP berisi <b>hanya file game yang sudah diterjemahkan</b>, jauh lebih kecil dari game utuh.<ul><li>Teman yang punya game yang sama tinggal memasangnya, tanpa menerjemahkan ulang.</li><li>Jalankan langkah 3 dulu agar patch berisi terjemahan terbaru.</li><li>Hanya cocok untuk versi game yang sama persis.</li></ul>"],
+  impor:["Impor / pasang patch","Pilih ZIP hasil <b>Ekspor pekerjaan</b> atau <b>Buat patch</b>, lalu pilih game tujuannya (engine harus sama).<ul><li>Ekspor: teks lama dicadangkan ke <code>teks_sebelum_impor</code>, lalu jalankan langkah 3.</li><li>Patch: file asli dicadangkan dulu, bisa dibatalkan di <b>Pulihkan</b>.</li></ul>"],
+  seri:["Istilah dari game lain","Untuk game satu seri (mis. <i>GameKu</i> dan <i>GameKu 2</i>): menyalin istilah wajib dari game lain supaya nama tokoh, tempat, dan jurus sama di semua seri.<ul><li>Istilah yang sudah ada di game ini <b>tidak ditimpa</b>.</li><li>Arti yang masih kosong ikut diisi.</li><li>\"mirip\" = nama game-nya mirip.</li></ul>"]
+};
+function tny(k){return TNY[k]?'<span class="tny" data-tny="'+k+'" role="button" aria-label="Apa ini?">?</span>':""}
+function bukaTny(k){const t=TNY[k];if(!t) return;let el=$("tny");if(!el){el=document.createElement("div");el.id="tny";document.body.appendChild(el);el.onclick=ev=>{if(ev.target===el||ev.target.closest("[data-tutup]")) el.classList.remove("on")}}
+  el.innerHTML='<div class="kt"><h3>'+t[0]+'</h3>'+t[1]+'<button class="btn lebar" data-tutup>Mengerti</button></div>';el.classList.add("on")}
+document.addEventListener("click",ev=>{const t=ev.target.closest&&ev.target.closest("[data-tny]");if(!t) return;ev.preventDefault();ev.stopPropagation();bukaTny(t.getAttribute("data-tny"))},true);
 function lembar(judul,html,pasang){$("lJudul").textContent=judul;$("lIsi").innerHTML=html;if(pasang) pasang($("lIsi"));$("lembar").classList.add("on");bukaTirai()}
 function tutupLembar(){$("lembar").classList.remove("on");if(!$("mFolder").classList.contains("on")&&!$("sheet").classList.contains("on")) $("tirai").classList.remove("on")}
 $("lTutup").onclick=tutupLembar;
@@ -1101,6 +1121,7 @@ function jawabKembali(){
 
 // ---------------- tombol kembali Android ----------------
 window.tombolKembali=function(){
+  if($("tny")&&$("tny").classList.contains("on")){$("tny").classList.remove("on");return true}
   if($("sheet").classList.contains("on")||(layarAktif()==="sProses"&&tanyaNow)){jawabKembali();return true}
   if($("mFolder").classList.contains("on")){tutupFolder();return true}
   if($("lembar").classList.contains("on")){tutupLembar();return true}

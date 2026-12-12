@@ -146,6 +146,7 @@ header .tb .btn{flex:1;white-space:nowrap}
 .btn:active{transform:scale(.97)}
 .btn:hover:not(:disabled){border-color:var(--ac)}
 .btn.kecil{min-height:34px;padding:4px 10px;font-size:14px}
+.tny{min-width:34px;min-height:34px;padding:0;border-radius:50%;font-weight:800}
 .btn.besar{font-size:18px;padding:14px 22px;min-height:54px;border-radius:16px;margin-top:6px}
 .strip{flex-direction:column;gap:4px;padding:8px 14px}
 .strip .prog{width:100%}
@@ -347,8 +348,8 @@ body.app{--bg:#eef2ff;--pn:#fff;--tx:#121a36;--mut:#5c6790;--ln:#d6def6;--ac:#2f
     <div id="mut"></div>
     <div id="istc"></div>
     <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn kecil" id="bDif" title="Bandingkan dengan terjemahan sebelum kamu ubah">🔍 Lihat perubahan</button>
-      <button class="btn kecil" id="bPv" title="Perkiraan tampilan terjemahan di kotak dialog game">🖼 Pratinjau dialog</button>
-      <button class="btn kecil" id="bRiw" title="Terjemahan sebelumnya untuk kalimat ini" style="display:none">🕘 Riwayat</button></div>
+      <button class="btn kecil" id="bPv" title="Perkiraan tampilan terjemahan di kotak dialog game">🖼 Pratinjau dialog</button><button class="btn kecil tny" data-tny="pv" title="Apa ini?">?</button>
+      <button class="btn kecil" id="bRiw" title="Terjemahan sebelumnya untuk kalimat ini" style="display:none">🕘 Riwayat</button><button class="btn kecil tny" id="bRiwQ" data-tny="riw" title="Apa ini?" style="display:none">?</button></div>
     <div id="dif"></div>
     <div id="pv"></div>
     <div id="riw"></div>
@@ -643,7 +644,7 @@ function tampil(){
   if(e.kamus&&NILAI[e.kamus]) m+=' <span class="chip'+(e.kamus==="khusus"?" am":"")+'">'+NILAI[e.kamus][0]+'</span>';
   $("meta").innerHTML=m;
   status(i);
-  var nr=(e.riwayat||[]).length;$("bRiw").style.display=nr?"":"none";$("bRiw").textContent="🕘 Riwayat ("+nr+")";$("riw").className="";
+  var nr=(e.riwayat||[]).length;$("bRiw").style.display=nr?"":"none";$("bRiwQ").style.display=nr?"":"none";$("bRiw").textContent="🕘 Riwayat ("+nr+")";$("riw").className="";
   pratinjau();
 }
 function status(i){
@@ -924,6 +925,11 @@ var BANTU='<h3>Cara kerja singkat</h3><p>Program penerjemah mengambil teks dari 
  '<dt>Ditahan / Setujui</dt><dd>Nama yang dipakai bagian dalam game tidak diterjemahkan, kecuali kamu setujui.</dd></dl>'+
  '<h3>Tips</h3><ul><li>Pilih <b>Tampilkan: ✗ Harus diperbaiki</b> untuk melihat baris yang perlu dibetulkan saja.</li><li>Tombol <b>⚠ Masalah</b> melompat ke masalah berikutnya.</li><li>Tombol <b>📋 Ringkasan</b> berisi daftar semua yang kamu ubah.</li><li>Pintasan: Alt+← / Alt+→ pindah baris, Ctrl+S simpan.</li><li>Perubahan disimpan otomatis sebagai draf di peramban ini.</li></ul>';
 $("bBantu").onclick=function(){$("bantuIsi").innerHTML=BANTU;$("bantu").className="modal on"};
+var TNY={
+  pv:'<h3>🖼 Pratinjau dialog</h3><p>Perkiraan tampilan terjemahan di kotak dialog game: baris dibungkus sesuai lebar kotak, warna mengikuti kode <code>\\C[n]</code>, dan <code>\\N[n]</code> ditampilkan sebagai nama.</p><ul><li>Peringatan <b>"jadi 2 kotak"</b> (atau lebih) berarti kalimat terlalu panjang untuk satu kotak; coba persingkat.</li><li>Ini perkiraan; ukuran huruf asli game bisa sedikit berbeda.</li><li>Tekan lagi tombolnya untuk menyembunyikan.</li></ul>',
+  riw:'<h3>🕘 Riwayat</h3><p>Setiap kali terjemahan kalimat ini diganti (oleh AI saat terjemah ulang, oleh kamu di editor, atau lewat Cek mutu), versi lamanya disimpan. Paling banyak 5 versi terakhir.</p><ul><li>Tekan <b>Pakai</b> untuk mengembalikan versi itu ke kotak terjemahan.</li><li>Lalu tekan <b>💾 Simpan</b>, dan jalankan langkah 3 agar masuk ke game.</li></ul>'
+};
+Array.prototype.forEach.call(document.querySelectorAll("[data-tny]"),function(b){b.onclick=function(){$("bantuIsi").innerHTML=TNY[b.getAttribute("data-tny")];$("bantu").className="modal on"}});
 $("bantuTutup").onclick=function(){$("bantu").className="modal"};
 $("bantu").onclick=function(ev){if(ev.target===this) this.className="modal"};
 $("f").onchange=function(){

@@ -524,6 +524,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - Android 13+: izin notifikasi diminta sekali saat pekerjaan pertama. Bila ditolak, Pengaturan menampilkan tombol **Aktifkan notifikasi**.
 
 **Fitur tambahan (1.0.6)**
+- Tombol **(?)** di samping fitur baru (aplikasi dan editor) membuka penjelasan singkat fungsinya, tanpa perlu membuka panduan.
 - **Status kuota per key** (Pengaturan AI): permintaan & token hari ini, gagal, kuota habis (jam dan model), key ditolak, kena batas per menit. Hari kuota dihitung ulang ±15.00 WIB (tengah malam waktu Pasifik). Data: `_kerja/pemakaian_harian.json` (key disimpan sebagai sidik, bukan teks asli).
 - **Cek kode sebelum Inject**: menekan langkah **3** memeriksa dulu baris yang kodenya berbeda dari asli (baris itu akan dilewati). Bila ada, aplikasi menawarkan membuka **Cek mutu** di kelompok kode.
 - **Edit langsung di Cek mutu**: ketuk kalimat → lembar berisi teks asli dan kotak terjemahan → **Simpan**. Kode diperiksa saat menyimpan; tombol **Buka di editor** tetap ada.
@@ -563,6 +564,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
   - Aplikasi: proses berjalan di **latar belakang** dengan notifikasi persen kemajuan dan tombol Hentikan.
   - Aplikasi: status kuota per key, cek kode sebelum Inject, edit langsung di Cek mutu, ekspor/impor pekerjaan, patch terjemahan, terjemah ulang dengan model terbaik, istilah antar game satu seri.
   - Editor: pratinjau kotak dialog dan riwayat per kalimat.
+  - Tombol **(?)** penjelasan singkat di samping fitur baru.
   - Kode: `catat_riwayat()`, `ubah_terjemahan()`, `hitung_kode_beda()`, `ulang_terbaik()`, `ekspor_pekerjaan()`/`impor_pekerjaan()`, `buat_patch()`/`pasang_patch()`, `istilah_game_lain()`/`istilah_ambil()`, `baca_pakai_harian()`. `pemakaian_harian.json` mencatat pemakaian per key per hari.
 - **2026.12.11-h** (aplikasi 1.0.5)
   - Aplikasi: ruang **Istilah wajib** (lihat, tambah, ubah, hapus istilah; usulan otomatis/AI; lihat & ubah ringkasan cerita) dan ruang **Cek mutu** (masalah per kelompok; ketuk kalimat untuk membuka editor tepat di baris itu; terjemahkan ulang per kelompok).
