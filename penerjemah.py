@@ -15615,14 +15615,69 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
 }
 
 
+_MEMO_MUTU = {}          # folder kerja -> (tanda istilah/pola, {kunci entri: (kode_beda, [peringatan])})
+
+
+def _kunci_mutu(e):
+    return (e["original"], e["translation"], e.get("kind"), e.get("lain"), e.get("kamus"), e.get("ui_kembali"),
+            e.get("file", "")[-3:].lower(), e.get("maks_byte"))
+
+
+def hasil_mutu_entri(pr, es, pola, ist):
+    """[(kode_beda, [peringatan])] per entri. Hasil per kalimat diingat, jadi membuka Cek mutu lagi setelah
+    membetulkan satu kalimat hanya memeriksa ulang kalimat yang berubah (game besar: puluhan ribu kalimat)."""
+    tanda = (tuple(ist), pola.pattern, bahasa_efektif(es))
+    lama = _MEMO_MUTU.get(pr.kerja)
+    memo = lama[1] if lama and lama[0] == tanda else {}
+    baru, out = {}, []
+    for e in es:
+        k = _kunci_mutu(e)
+        h = memo.get(k) or baru.get(k)
+        if h is None:
+            o, t = e["original"], e["translation"]
+            h = (bool(o.strip() and t.strip() and t != o and not tag_sama(o, t, pola)), cek_mutu(e, ist, pola))
+        baru[k] = h
+        out.append(h)
+    _MEMO_MUTU[pr.kerja] = (tanda, baru)
+    return out
+
+
+_PERIKSA_ANTRE, _PERIKSA_KUNCI = {}, threading.Lock()
+
+
+def _periksa_latar(pr, es, pola, hasil, ist):
+    """Tulis periksa.txt di thread (game besar: beberapa detik). Bila masih menulis, permintaan baru menunggu
+    giliran dan hanya yang terakhir yang dikerjakan."""
+    with _PERIKSA_KUNCI:
+        jalan = pr.kerja in _PERIKSA_ANTRE
+        _PERIKSA_ANTRE[pr.kerja] = (pr, es, pola, hasil, ist)
+    if jalan:
+        return
+
+    def kerja():
+        while True:
+            with _PERIKSA_KUNCI:
+                arg = _PERIKSA_ANTRE.get(pr.kerja)
+                _PERIKSA_ANTRE[pr.kerja] = None
+                if arg is None:
+                    del _PERIKSA_ANTRE[pr.kerja]
+                    return
+            try:
+                tulis_periksa(arg[0], arg[1], arg[2], hasil=arg[3], istilah=arg[4])
+            except Exception:
+                pass
+    threading.Thread(target=kerja, daemon=True, name="periksa").start()
+
+
 def mutu_kelompok(pr, maks=300):
-    """Hasil cek mutu per kategori untuk ditampilkan (ruang Cek mutu di aplikasi). Juga memperbarui periksa.txt."""
+    """Hasil cek mutu per kategori untuk ditampilkan (ruang Cek mutu di aplikasi). periksa.txt diperbarui di latar."""
     data = muat_entries(pr)
     if not data:
         return None
     es = data["entries"]
     pola, ist = pola_engine(pr), baca_istilah(pr)
     tandai_lain(es, pola)
+    hasil = hasil_mutu_entri(pr, es, pola, ist)
     asal = getattr(pr, "_asal", {}) or {}
     kel = {}
 
@@ -15637,10 +15692,11 @@ def mutu_kelompok(pr, maks=300):
     bermasalah = set()
     for i, e in enumerate(es):
         o, t = e["original"], e["translation"]
-        if o.strip() and t.strip() and t != o and not tag_sama(o, t, pola):
+        beda, ks = hasil[i]
+        if beda:
             tambah("kode", i, e)
             bermasalah.add(i)
-        for k in cek_mutu(e, ist, pola):
+        for k in ks:
             if k.startswith("istilah:"):
                 a = k[8:]
                 tambah("istilah", i, e, f"{a} → {next((x for y, x in ist if y == a), '?')}")
@@ -15650,10 +15706,7 @@ def mutu_kelompok(pr, maks=300):
         b = e.get("batas_ui")
         if b and t.strip() and t != o and panjang_terlihat(t) > b:
             tambah("ui", i, e, f"lebar {panjang_terlihat(t)}, muat {b}")
-    try:
-        tulis_periksa(pr, es, pola)
-    except OSError:
-        pass
+    _periksa_latar(pr, es, pola, hasil, ist)
     urut = list(JUDUL_MUTU)
     return {"kelompok": sorted(kel.values(), key=lambda g: urut.index(g["kode"])), "bermasalah": len(bermasalah),
             "jumlah": len(es), "istilah": len(ist)}
@@ -16136,16 +16189,22 @@ def usulkan_istilah(pr, entries, pola, pakai_ai=False):
     return len(kandidat), isi_ai
 
 
-def tulis_periksa(pr, entries, pola):
-    """periksa.txt: (1) kode berbeda -> DILEWATI saat Inject, (2) peringatan mutu -> tidak memblokir. Mengembalikan (jml_kode, jml_mutu)."""
-    istilah = baca_istilah(pr)
-    tandai_lain(entries, pola)
+_KUNCI_PERIKSA = threading.Lock()
+
+
+def tulis_periksa(pr, entries, pola, hasil=None, istilah=None):
+    """periksa.txt: (1) kode berbeda -> DILEWATI saat Inject, (2) peringatan mutu -> tidak memblokir. Mengembalikan (jml_kode, jml_mutu).
+    hasil: [(kode_beda, [peringatan])] per entri yang sudah dihitung (dari hasil_mutu_entri), agar tidak dihitung dua kali."""
+    if istilah is None:
+        istilah = baca_istilah(pr)
+    if hasil is None:
+        tandai_lain(entries, pola)
     kode, mutu, ui = [], [], []
     for i, e in enumerate(entries):
         o, t = e["original"], e["translation"]
-        if o.strip() and t.strip() and t != o and not tag_sama(o, t, pola):
+        if (hasil[i][0] if hasil is not None else (o.strip() and t.strip() and t != o and not tag_sama(o, t, pola))):
             kode.append(f"#{i} [{e['file']} {e['path']}]\n  ASLI : {o!r}\n  TERJ.: {t!r}")
-        for k in cek_mutu(e, istilah, pola):
+        for k in (hasil[i][1] if hasil is not None else cek_mutu(e, istilah, pola)):
             mutu.append(f"#{i} [{e['file']} {e['path']}] {label_mutu(k, istilah)}\n  ASLI : {o!r}\n  TERJ.: {t!r}")
         b = e.get("batas_ui")
         if b and e.get("ui_kembali"):
@@ -16155,8 +16214,14 @@ def tulis_periksa(pr, entries, pola):
             ui.append(f"#{i} [{e['file']} {e['path']}] KEPANJANGAN (lebar {panjang_terlihat(t)}/{b}, suntingan/nilai kamu: "
                       f"tetap disuntik)\n  ASLI : {o!r}\n  TERJ.: {t!r}")
     _, konflik = sebar_nilai(entries, ubah=False)
+    with _KUNCI_PERIKSA:
+        return _tulis_periksa_file(pr, kode, mutu, ui, konflik)
+
+
+def _tulis_periksa_file(pr, kode, mutu, ui, konflik):
     if kode or mutu or ui or konflik:
-        with open(pr.file_periksa, "w", encoding="utf-8") as f:
+        tmp = pr.file_periksa + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             if kode:
                 f.write("== KODE BERBEDA: baris ini DILEWATI saat Inject (teks asli tetap dipakai) ==\n"
                         "Perbaiki 'translation'-nya di file bagian (folder teks/) lalu jalankan Inject lagi.\n\n" + "\n".join(kode) + "\n\n")
@@ -16172,6 +16237,7 @@ def tulis_periksa(pr, entries, pola):
                 for o, t, nv in konflik:
                     f.write(f"  ASLI : {o!r}\n  TERJ.: {t!r}\n  NILAI: " +
                             "; ".join(f"{k} di {', '.join(v[:3])}{' ...' if len(v) > 3 else ''}" for k, v in nv.items()) + "\n")
+        os.replace(tmp, pr.file_periksa)
     elif os.path.exists(pr.file_periksa):
         os.remove(pr.file_periksa)
     return len(kode), len(mutu)

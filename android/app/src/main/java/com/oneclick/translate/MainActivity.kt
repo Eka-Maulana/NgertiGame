@@ -13,7 +13,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.SystemClock
 import android.system.Os
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
+import android.widget.Toast
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -48,25 +51,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val mulai = SystemClock.uptimeMillis()
         pembuka.setKeepOnScreenCondition { !halamanSiap && SystemClock.uptimeMillis() - mulai < 1500 }
-        web = WebView(this)
-        val malam = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        web.setBackgroundColor(Color.parseColor(if (malam) "#0A1029" else "#EEF2FF"))
-        setContentView(web)
         jembatan = Jembatan(this)
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = true
-            textZoom = 100
-        }
-        web.webChromeClient = WebChromeClient()
-        web.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                halamanSiap = true
-            }
-        }
-        web.addJavascriptInterface(jembatan, "OCT")
-        web.loadUrl("file:///android_asset/web/index.html")
+        buatWeb()
 
         kembali = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -76,6 +62,39 @@ class MainActivity : ComponentActivity() {
         }
         onBackPressedDispatcher.addCallback(this, kembali)
         siapkanPython()
+    }
+
+    /** WebView baru berisi halaman aplikasi. Dipanggil saat dibuka, dan lagi bila proses tampilan WebView mati
+     *  (mis. kehabisan memori): tanpa ini layar menjadi kosong. Python & proses yang berjalan tidak ikut diulang. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buatWeb() {
+        val zoom = if (::web.isInitialized) web.settings.textZoom else 100
+        web = WebView(this)
+        val malam = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        web.setBackgroundColor(Color.parseColor(if (malam) "#0A1029" else "#EEF2FF"))
+        setContentView(web)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = true
+            textZoom = zoom
+        }
+        web.webChromeClient = WebChromeClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                halamanSiap = true
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                (view?.parent as? ViewGroup)?.removeView(view)
+                view?.destroy()
+                Toast.makeText(this@MainActivity, "Tampilan dimuat ulang (memori HP penuh).", Toast.LENGTH_LONG).show()
+                buatWeb()
+                return true
+            }
+        }
+        web.addJavascriptInterface(jembatan, "OCT")
+        web.loadUrl("file:///android_asset/web/index.html")
     }
 
     override fun onStart() {

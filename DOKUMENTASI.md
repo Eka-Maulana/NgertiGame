@@ -647,6 +647,10 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **Aplikasi 1.1.1**
+  - Perbaikan: Cek mutu pada game besar (puluhan ribu kalimat) tidak lagi membuat aplikasi macet atau layar kosong. Pemeriksaan berjalan di latar dengan tanda "Memeriksa…", hasil per kalimat diingat (membuka lagi setelah membetulkan jauh lebih cepat), daftar dibatasi 80 kalimat per kelompok, dan `periksa.txt` ditulis di latar. Pemeriksaan kode sebelum Inject juga di latar.
+  - Bila tampilan WebView mati karena memori HP penuh, aplikasi otomatis memuat ulang tampilan tanpa menghentikan proses yang berjalan.
+
 - **Aplikasi 1.1.0**
   - Tampilan responsif untuk tablet: isi dibatasi lebarnya dan di tengah, tab Alat dan ubin berkolom, dan di tablet mendatar navigasi pindah ke menu samping kiri. Rilis pertama yang bisa dipasang lewat **Pengaturan › Pembaruan aplikasi** dari versi 1.0.9.
 

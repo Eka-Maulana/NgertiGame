@@ -916,7 +916,7 @@ def mutu_data(folder):
     if not P.ada_teks(pr):
         raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
     with contextlib.redirect_stdout(io.StringIO()):
-        h = P.mutu_kelompok(pr)
+        h = P.mutu_kelompok(pr, maks=80)          # daftar dibatasi: ribuan kalimat sekaligus membuat tampilan kehabisan memori
     if not h:
         raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
     h["teks"] = pr.dir_teks
@@ -1077,6 +1077,42 @@ def ruang_hapus(ids):
     return {"dihapus": n, "lega": P.fmt_ukuran(lega), "gagal": gagal}
 
 
+# ---------------------------------------------------------------- panggilan berat di latar
+# Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
+# lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
+_LATAR, _LATAR_N = {}, [0]
+_BOLEH_LATAR = ("mutu_data", "cek_inject", "istilah_data", "ruang_data", "status")
+
+
+def latar_mulai(nama, args=None):
+    if nama not in _BOLEH_LATAR:
+        raise ValueError(f"Tidak bisa dijalankan di latar: {nama}")
+    _LATAR_N[0] += 1
+    t = str(_LATAR_N[0])
+    tugas = _LATAR[t] = {"selesai": False, "hasil": None, "galat": None, "mulai": time.time()}
+
+    def jalan():
+        try:
+            tugas["hasil"] = _BOLEH[nama](*(args or []))
+        except Exception as e:
+            tugas["galat"] = f"{e}"
+        tugas["selesai"] = True
+    threading.Thread(target=jalan, daemon=True, name="latar-" + nama).start()
+    for k in [k for k, v in _LATAR.items() if v["selesai"] and time.time() - v["mulai"] > 600]:
+        _LATAR.pop(k, None)                           # hasil lama yang tidak pernah diambil
+    return t
+
+
+def latar_ambil(t):
+    tugas = _LATAR.get(str(t))
+    if tugas is None:
+        return {"selesai": True, "galat": "Hasil tidak ditemukan. Coba lagi."}
+    if not tugas["selesai"]:
+        return {"selesai": False, "detik": int(time.time() - tugas["mulai"])}
+    _LATAR.pop(str(t), None)
+    return {"selesai": True, "hasil": tugas["hasil"], "galat": tugas["galat"]}
+
+
 _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
@@ -1084,7 +1120,7 @@ _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": dafta
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
           "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
-          "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "ambil": ambil, "jawab": jawab, "batal": batal}
+          "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
 def panggil(nama, args_json="[]"):

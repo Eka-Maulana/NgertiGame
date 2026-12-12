@@ -603,6 +603,13 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
 const $=i=>document.getElementById(i);
 const ADA=!!window.OCT;
 function oct(n,a){const r=JSON.parse(OCT.panggil(n,JSON.stringify(a||[])));if(!r.ok) throw new Error(r.galat||"galat");return r.hasil}
+/** Panggilan berat dijalankan Python di latar; halaman tetap bisa disentuh. ket(detik) dipanggil selama menunggu. */
+function octLatar(n,a,ket){return new Promise((ok,gagal)=>{
+  let t;try{t=oct("latar_mulai",[n,a||[]])}catch(e){gagal(e);return}
+  const cek=()=>{let r;try{r=oct("latar_ambil",[t])}catch(e){gagal(e);return}
+    if(r.selesai){if(r.galat) gagal(new Error(r.galat));else ok(r.hasil);return}
+    if(ket) ket(r.detik||0);setTimeout(cek,150)};
+  setTimeout(cek,40)})}
 function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
 let tTo;
 function pesan(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(tTo);tTo=setTimeout(()=>e.classList.remove("on"),2600)}
@@ -1188,8 +1195,11 @@ function rRuang(){
     const p=b.getAttribute("data-p");
     if(p==="7"&&!confirm("Semua terjemahan game ini akan dihapus. Lanjutkan?")) return;
     if(p==="3"){
-      let n=0;try{n=oct("cek_inject",[s.folder]).kode}catch(e){}
-      if(n&&confirm(n+" baris punya kode game yang berbeda dari teks asli (mis. \\C[2] hilang). Baris itu akan DILEWATI dan tetap berbahasa asli di game.\n\nOK = perbaiki dulu di Cek mutu\nBatal = lanjut masukkan ke game")){S.mutuBuka={kode:true};bukaRuang("mutu");return}
+      if(b.dataset.cek) return;b.dataset.cek="1";pesan("Memeriksa kode game…");
+      octLatar("cek_inject",[s.folder]).catch(()=>({kode:0})).then(r=>{delete b.dataset.cek;const n=(r&&r.kode)||0;
+        if(n&&confirm(n+" baris punya kode game yang berbeda dari teks asli (mis. \\C[2] hilang). Baris itu akan DILEWATI dan tetap berbahasa asli di game.\n\nOK = perbaiki dulu di Cek mutu\nBatal = lanjut masukkan ke game")){S.mutuBuka={kode:true};bukaRuang("mutu");return}
+        jalankan("pilihan",[S.game,p],JUDUL[p]||("Menu "+p))});
+      return;
     }
     jalankan("pilihan",[S.game,p],JUDUL[p]||("Menu "+p));
   });
@@ -1335,7 +1345,15 @@ function rIstilah(s){
 
 // ---------------- CEK MUTU ----------------
 function rMutu(s){
-  let d;try{d=oct("mutu_data",[s.folder])}catch(e){pesan(e.message);mundur();return true}
+  const kunci=S.game+"|"+Date.now();S.mutuMuat=kunci;
+  const segar=!!$("mutuIsi")&&$("mutuIsi").dataset.game===S.game,y=window.scrollY;     // memuat ulang setelah membetulkan: daftar lama tetap tampil
+  if(!segar) $("rIsi").innerHTML='<div class="kartu" style="text-align:center;padding:28px 16px"><div class="putar" style="margin:0 auto 12px"></div><b>Memeriksa semua kalimat…</b><div class="mut kecil" id="mutuKet" style="margin-top:4px">Game besar bisa butuh beberapa detik.</div></div>';
+  octLatar("mutu_data",[s.folder],dt=>{const k=$("mutuKet");if(k&&dt>=2) k.textContent="Masih memeriksa… "+dt+" detik"})
+    .then(d=>{if(S.mutuMuat===kunci&&S.ruang==="mutu"&&layarAktif()==="sRuang"){tampilMutu(s,d);if(segar) window.scrollTo(0,y)}})
+    .catch(e=>{if(S.mutuMuat===kunci&&S.ruang==="mutu"){pesan(e.message);mundur()}});
+  return true;
+}
+function tampilMutu(s,d){
   const ulang=k=>!["kode","ui"].includes(k);
   let h=d.bermasalah?'<div class="pesan am"><b>'+d.bermasalah+'</b> dari '+d.jumlah+' kalimat perlu dicek. Buka kelompok di bawah, lalu <b>ketuk kalimat</b> untuk membetulkannya langsung.'+tny("cepat")+'</div>'
     :'<div class="pesan ok"><b>Semua baik ✓</b> Tidak ada masalah yang terdeteksi pada '+d.jumlah+' kalimat.</div>';
@@ -1350,7 +1368,7 @@ function rMutu(s){
   if(d.kelompok.some(g=>ulang(g.kode)&&g.kode!=="panjang")) h+=lk("u",ik("kilat"),"Terjemahkan ulang semua yang bermasalah","Hanya kalimat bermasalah yang dikirim ke AI (hemat kuota). Kalau gagal, terjemahan lama tetap dipakai.","utama");
   h+=lk("g",ik("edit"),"Bersihkan salinan teks asli","Menghapus terjemahan yang hanya berisi salinan teks asli (mis. \"asli -> terjemahan\"), supaya bisa diterjemahkan ulang.");
   h+='<div class="mut kecil">Kelompok <b>Kode game berbeda</b> harus dibetulkan sendiri di editor: kode seperti <code>\\C[2]</code> atau <code>\\N[1]</code> harus sama persis dengan teks asli.</div>';
-  $("rIsi").innerHTML=h;
+  $("rIsi").innerHTML='<div id="mutuIsi" data-game="'+esc(S.game)+'">'+h+'</div>';
   $("rIsi").querySelectorAll("details[data-kk]").forEach(el=>el.ontoggle=()=>{S.mutuBuka=S.mutuBuka||{};S.mutuBuka[el.getAttribute("data-kk")]=el.open});
   $("rIsi").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const g=d.kelompok[+b.getAttribute("data-g")];editCepat(s,g,g.item[+b.getAttribute("data-i")])});
   $("rIsi").querySelectorAll("[data-ulang]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();const k=b.getAttribute("data-ulang");jalankan("istilah",[S.game,"5",[k]],"Terjemahkan ulang: "+d.kelompok.find(g=>g.kode===k).judul)});
