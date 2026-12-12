@@ -131,7 +131,7 @@ teks/
 ├── pilihan.json  nama_tokoh.json
 ```
 
-### Visual novel: NScripter / Artemis / BGI / WillPlus / Siglus / KiriKiri .scn
+### Visual novel: NScripter / Artemis / BGI / WillPlus / Siglus / KiriKiri .scn / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE
 
 ```
 teks/
@@ -149,11 +149,19 @@ teks/
 | WillPlus / AdvHD | `Rio.arc` dll. (`.ws2`, polos atau diputar 2 bit) atau `.ws2` lepas | Disassembler 3 generasi opcode; teks boleh berubah panjang karena semua alamat lompatan dihitung ulang |
 | SiglusEngine | `Scene.pck` (LZSS + XOR, kunci exe opsional) | Kunci exe **dicari otomatis** dari isi Scene.pck (atau tulis ke `siglus_kunci.txt` di folder game: 16 byte hex / teks 暗号); string UTF-16 diganti, Scene.pck dibangun ulang |
 | KiriKiri Z `.scn` | `.ks.scn` (PSB, boleh dibungkus `mdf`) di `.xp3` atau lepas | Ikut engine KiriKiri: hasil masuk `patch.xp3` bersama `.ks` |
+| CatSystem2 | `scene.int` (KIF, polos atau terenkripsi Blowfish) → `.cst` (zlib) | Password arsip **dibaca otomatis** dari resource exe (V_CODE2/KEY_CODE), atau tulis ke `cs2_password.txt` di folder game; `.cst` baru ditaruh di ujung arsip, indeks dienkripsi ulang |
+| Yu-Ris | `pac/ysbin.ypf` → `yst*.ybn` (YSTB) | Kunci XOR skrip dicari otomatis; teks boleh berubah panjang (offset argumen digeser), checksum YPF (adler32/murmur2/crc32) dihitung ulang |
+| FVP / Favorite | `*.hcb` | Teks `pushstring` diganti; semua alamat lompatan, panggilan, ThreadStart dan alamat awal dihitung ulang |
+| Circus (Adv32) | `.mes` lepas (`Advdata/MES`) atau di `Script.pck` | Byte teks −0x20; huruf latin otomatis ditulis sebagai huruf lebar (full-width) agar terbaca mesin; tabel offset diperbarui |
+| Silky's / AI6WIN | `MES.ARC` (`.mes`, varian Plus & AI6WIN) | Pesan ditulis ulang, ruby `[漢字]` dijaga sebagai kode, alamat LE/BE dihitung ulang |
+| QLIE | `GameData/*.pack` (FilePackVer 1.0–3.1) → `.s` | Enkripsi v1/v2/v3.0/v3.1 + kompresi 1PC dibuka; `key.fkey`/`pack_keyfile` dan kunci exe (TFORM1) dicari otomatis, atau taruh kunci game 256 byte di `qlie_kunci.bin`; skrip baru dienkripsi ulang dengan metode yang sama dan ditaruh di pack |
 
 Catatan:
 - Teks Jepang berkode Shift-JIS (NScripter, BGI, WillPlus): huruf yang tidak ada di Shift-JIS (mis. `é`) diganti padanan ASCII-nya.
 - Siglus: hanya string yang tampak sebagai teks tampilan yang diambil (nama scene `01.xxx`, nama font, nama file/folder tidak disentuh).
-- Referensi format: dokumentasi format GARbro (MIT, © morkt) untuk arsip `.pfs`/`.arc`/DSC; riset format SiglusSceneScriptUtility (MIT) untuk tabel XOR Siglus. Kode program ditulis sendiri.
+- Circus dan QLIE: nama tokoh `【…】` / opcode nama dijadikan entri nama (cukup diterjemahkan sekali); pilihan `^select,…` diambil per opsi (koma dalam terjemahan diganti `，`).
+- Batasan tahap 2: Yu-Ris versi YSTB sangat lama (< 2.0) dilewati; arsip Silky yang terkompresi belum didukung; format `.mes` Circus mengikuti keluarga game Adv32 umum; QLIE v3.0 yang kuncinya khusus per game butuh `qlie_kunci.bin` bila tidak ada di exe.
+- Referensi format: dokumentasi format GARbro (MIT, © morkt) untuk arsip `.pfs`/`.arc`/DSC, KIF CatSystem2, YPF, `.pack` QLIE; riset format SiglusSceneScriptUtility (MIT) untuk tabel XOR Siglus. Kode program ditulis sendiri.
 
 ### Isi satu file bagian
 
@@ -586,6 +594,12 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **2026.12.12-c**
+  - Engine baru (tahap 2): **CatSystem2, Yu-Ris, FVP/Favorite, Circus (Adv32), Silky's/AI6WIN, QLIE**. Alur sama: ekstrak → terjemah → inject dari salinan asli.
+  - CatSystem2: Blowfish + Mersenne Twister ditulis sendiri; password dibaca dari resource exe.
+  - QLIE: dekripsi v1/v2/v3.0/v3.1, dekompresi 1PC, rantai `key.fkey` → `pack_keyfile`, field hash indeks ikut dihitung ulang bila polanya dikenali.
+  - Editor: pola kode untuk keenam engine baru.
+  - Kode: `cs2_*`/`Blowfish`, `yu_*`/`ypf_*`/`ystb_*`, `fvp_*`/`hcb_*`, `circus_*`/`mes_*`, `silky_*`, `ql_*`.
 - **2026.12.12-b**
   - Engine baru (tahap 1, visual novel populer): **NScripter/ONScripter, Artemis, BGI/Ethornell, WillPlus/AdvHD, SiglusEngine**, dan **KiriKiri Z `.scn`** (PSB) di dalam engine KiriKiri. Ekstrak → terjemah → inject seperti engine lain; inject selalu dibangun ulang dari salinan asli.
   - Siglus: kunci exe dipulihkan otomatis dari Scene.pck (teks-diketahui pada kepala scene + penelusuran batasan aliran LZSS), disimpan di `_kerja/<game>/siglus_kunci.txt`.
