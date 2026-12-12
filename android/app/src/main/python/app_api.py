@@ -149,7 +149,7 @@ def pengaturan_ai():
 
 
 def tambah_key(jenis, key):
-    key = "".join(str(key).split())
+    key = P.bersihkan_key(key)          # juga membuang karakter tak terlihat (mis. U+200E) yang ikut tersalin
     if jenis not in _JENIS_KEY:
         raise ValueError("Jenis tidak dikenal.")
     if len(key) < 20:

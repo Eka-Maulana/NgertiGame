@@ -609,6 +609,10 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **2026.12.12-f** (aplikasi v1.0.7b)
+  - API key dibersihkan dari karakter tak terlihat yang ikut tersalin (mis. U+200E penanda arah, spasi lebar nol). Sebelumnya key seperti itu membuat semua permintaan gagal dengan `UnicodeEncodeError: 'latin-1'`. Key yang sudah tersimpan ikut dibersihkan otomatis.
+  - OpenRouter: model yang tidak cocok untuk terjemahan tidak dipakai lagi: alias (`~…`), model khusus pemanggil alat atau penalaran, router otomatis, dan model kecil di bawah 12B parameter.
+
 - **2026.12.12-e** (aplikasi v1.0.7)
   - **OpenRouter** sebagai penyedia AI bawaan (lihat bagian 9): kolam key `R1…`, daftar model gratis dinamis, batas harian `:free` dikenali, header `HTTP-Referer`/`X-Title`. Bisa dijadikan penyedia utama. Dipakai untuk semua engine, termasuk RPG Maker.
   - Cek mutu: kalimat HexenHaus yang melebihi ruang byte aslinya ditandai "panjang". Editor menampilkan penghitung byte Shift-JIS dan peringatan bila akan terpotong.

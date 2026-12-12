@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.12-e"
+VERSI = "2026.12.12-f"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -109,16 +109,20 @@ def muat_pengaturan():
             SET["rgss_lewati"] = []
         simpan_json(FILE_SET, SET)
     for jenis in ("gemini_keys", "groq_keys", "openrouter_keys"):   # buang isian yang jelas bukan key (mis. "1")
-        bersih = [k for k in SET.get(jenis, []) if isinstance(k, str) and len(k.strip()) >= 20]
-        if len(bersih) != len(SET.get(jenis, [])):
+        bersih = []                       # + buang karakter tak terlihat yang ikut tersalin (mis. U+200E, spasi lebar nol)
+        for k in SET.get(jenis, []):
+            k = bersihkan_key(k)
+            if len(k) >= 20 and k not in bersih:
+                bersih.append(k)
+        if bersih != SET.get(jenis, []):
             SET[jenis] = bersih
             simpan_json(FILE_SET, SET)
     if not SET["gemini_keys"]:
-        SET["gemini_keys"] = [v for k, v in sorted(os.environ.items()) if k.startswith("GEMINI_API_KEY") and v.strip()]
+        SET["gemini_keys"] = [bersihkan_key(v) for k, v in sorted(os.environ.items()) if k.startswith("GEMINI_API_KEY") and v.strip()]
     if not SET["groq_keys"]:
-        SET["groq_keys"] = [v for k, v in sorted(os.environ.items()) if k.startswith("GROQ_API_KEY") and v.strip()]
+        SET["groq_keys"] = [bersihkan_key(v) for k, v in sorted(os.environ.items()) if k.startswith("GROQ_API_KEY") and v.strip()]
     if not SET.get("openrouter_keys"):
-        SET["openrouter_keys"] = [v for k, v in sorted(os.environ.items()) if k.startswith("OPENROUTER_API_KEY") and v.strip()]
+        SET["openrouter_keys"] = [bersihkan_key(v) for k, v in sorted(os.environ.items()) if k.startswith("OPENROUTER_API_KEY") and v.strip()]
 
 
 def simpan_pengaturan():
@@ -2512,9 +2516,26 @@ BASE_OPENROUTER = "https://openrouter.ai/api/v1"
 PENYEDIA = {"gemini": ("gemini_keys", "G", "Gemini"), "groq": ("groq_keys", "Q", "Groq"),
             "openrouter": ("openrouter_keys", "R", "OpenRouter")}
 # urutan kesukaan model gratis OpenRouter (kualitas terjemahan JP/EN -> ID); sisanya diurutkan menurut konteks
-_OR_SUKA = ("deepseek-chat", "deepseek-v3", "qwen3-235b", "gpt-oss-120b", "llama-3.3-70b", "llama-4-maverick",
-            "gemma-3-27b", "mistral-small", "qwen3-32b", "gpt-oss-20b", "gemma", "llama", "qwen", "mistral")
-_OR_HINDARI = ("vision", "-vl", "coder", "math", "embed", "guard", "audio", "image", "tts", "ocr", "r1-distill")
+_OR_SUKA = ("deepseek-chat", "deepseek-v3", "deepseek", "qwen3-235b", "kimi-k2", "glm-4", "gpt-oss-120b",
+            "llama-4-maverick", "llama-3.3-70b", "gemma-4", "gemma-3-27b", "mistral-small", "qwen3", "gpt-oss",
+            "nemotron", "gemma", "llama", "qwen", "mistral")
+_OR_HINDARI = ("vision", "-vl", "coder", "math", "embed", "guard", "audio", "image", "tts", "ocr", "r1-distill",
+               "toolcall", "tool-call", "function", "reasoning", "router", "auto")
+
+
+def _or_layak(mid):
+    """Model OpenRouter yang masuk akal untuk menerjemahkan: bukan alias (~...), bukan model khusus, bukan model mini."""
+    low = mid.lower()
+    if low.startswith("~") or "/" not in low or any(h in low for h in _OR_HINDARI):
+        return False
+    ukuran = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)b(?![a-z])", low.split("/", 1)[1])]
+    return not ukuran or max(ukuran) >= 12          # "1.7b", "3b", "8b" terlalu kecil untuk terjemahan bermutu
+
+
+def bersihkan_key(k):
+    """API key hanya berisi huruf ASCII terlihat. Buang spasi & karakter tak terlihat yang ikut tersalin
+    (U+200E/U+200F penanda arah, U+200B spasi lebar nol, U+FEFF, dsb.) agar header HTTP tidak gagal."""
+    return "".join(c for c in str(k or "") if 33 <= ord(c) < 127)
 BERBAYAR = ("argon", "carbon", "neon", "pro-preview", "image", "veo", "lyria", "tts", "audio", "live",
             "omni", "embedding", "robotics", "decision", "whisper", "guard", "orpheus", "vision", "aqa")
 POLA_TOLAK = ("i cannot fulfill", "i can't fulfill", "i cannot translate", "i can't translate", "i am unable to",
@@ -2676,7 +2697,7 @@ class Kolam:
                     if not mid or (gratis and not mid.endswith(":free")):
                         continue
                     io = (m.get("architecture") or {}).get("output_modalities") or ["text"]
-                    if "text" not in io or any(h in mid.lower() for h in _OR_HINDARI):
+                    if "text" not in io or not _or_layak(mid):
                         continue
                     aktif[mid] = int(m.get("context_length") or 0)
                 urut = [m for m in pilihan if m in aktif]
@@ -18184,7 +18205,7 @@ def menu_pengaturan():
         if p == "0":
             break
         if p in ("1", "2", "40"):
-            k = "".join(tanya("Tempel API key (kosong = batal)").split())
+            k = bersihkan_key(tanya("Tempel API key (kosong = batal)"))
             if k and len(k) < 20:
                 print("Itu bukan API key (terlalu pendek). Salin seluruh key dari situs penyedia lalu tempel.")
             elif k:
