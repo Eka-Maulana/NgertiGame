@@ -76,7 +76,7 @@ python penerjemah.py --tes ...   # mode uji tanpa internet (terjemahan palsu "(T
 | **W** | APK dari game PC (RPG Maker MV/MZ, TyranoScript): game HTML5 dijadikan aplikasi Android sendiri. Lihat bagian 13. |
 | **E** | Cara memperbaiki terjemahan dengan editor.html (langkah demi langkah). |
 | **?** | Panduan singkat untuk pemula (3 langkah dan arti istilah). |
-| **15** | Kompres untuk Android: kecilkan gambar/audio/video tanpa menghapus file. Lihat bagian 14. |
+| **15** | Kompres untuk Android: kecilkan gambar/audio/video, dan (di salinan `_android`) buang file khusus PC. Lihat bagian 14. |
 
 Daftar **Pilih game** menampilkan folder game dan berkas APK yang belum dibongkar. Memilih APK membuka **halaman cek** dulu (bagian 13).
 
@@ -549,7 +549,7 @@ RPG Maker XP/VX/VX Ace, Ren'Py, KiriKiri, Unity, dan engine VN Jepang tidak bisa
 
 ## 14. Kompres untuk Android (menu 15)
 
-- **Tidak ada file yang dihapus.** Hanya gambar PNG, audio (ogg/m4a/mp3/opus), dan video (webm/mp4/ogv) yang dikecilkan.
+- Gambar PNG, audio (ogg/m4a/mp3/opus), dan video (webm/mp4/ogv) dikecilkan.
 - Kualitas turun paling banyak 25%. Bila hasilnya tidak lebih kecil, file asli dipakai.
 
   | Tingkat | Isi |
@@ -560,6 +560,11 @@ RPG Maker XP/VX/VX Ace, Ren'Py, KiriKiri, Unity, dan engine VN Jepang tidak bisa
 
 - Aset terenkripsi RPG Maker MV/MZ dibuka lalu dikunci lagi dengan kunci yang sama.
 - **Game biasa**: hasil ke `_android/<game>/` (asli aman, bisa sekalian `.zip`), atau timpa di folder game setelah konfirmasi.
+- **Buang file khusus PC** (ditanyakan saat menyalin ke `_android/`, bawaan *ya*): untuk game yang hanya dimainkan di Android (JoiPlay/emulator atau APK). Folder game asli tidak disentuh; sisa file itu di salinan lama ikut dihapus.
+  - RPG Maker MV/MZ dan TyranoScript versi NW.js: runtime Chromium Windows (`nw.dll`, `*.pak`, `icudtl.dat`, `*.dll`, `locales/`, `swiftshader/`, `Game.exe` > 3 MB). Di JoiPlay pilih `index.html` saat menambah game.
+  - Ren'Py: program Python bawaan PC di `lib/` (`windows-*`, `linux-*`, `mac-*`, `py3-windows-*`, …) dan paket `.app` macOS. `renpy/`, `game/`, dan exe kecilnya tetap ada.
+  - Semua engine: `Thumbs.db`, `desktop.ini`, `.DS_Store`, `__MACOSX/`.
+  - Tidak disentuh: save game, RPG Maker XP/VX/Ace (Game.exe + RGSS*.dll dibutuhkan JoiPlay), KiriKiri, Unity, Godot, dan engine VN (exe-nya bisa berisi data game).
 - **Game dari APK**: hasil dipakai setiap Kemas APK. Untuk kembali ke media asli: menu 15 → 0.
 - Hasil kompres disimpan di cache, jadi menjalankan ulang hanya memproses file yang berubah.
 - Godot/Unity: hanya media lepas; isi `.pck` atau aset Unity tidak dikompres.
@@ -628,6 +633,10 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 ---
 
 ## 16. Riwayat versi
+
+- **2026.12.12-h**
+  - Kecilkan ukuran: saat menyalin ke `_android/`, file khusus PC (runtime NW.js, program Python Ren'Py untuk Windows/Linux/Mac, file sampah sistem) bisa tidak diikutkan, untuk game yang hanya dimainkan di Android. Lihat bagian 14.
+  - Kunci tanda tangan aplikasi tidak lagi disimpan di repo; build mengambilnya dari GitHub Secrets. Mulai aplikasi 1.0.8b, hapus dulu aplikasi versi lama sekali sebelum memasang.
 
 - **2026.12.12-g**
   - **APK dari game PC** (menu W): RPG Maker MV/MZ dan TyranoScript dijadikan aplikasi Android sendiri dengan templat pembungkus WebView (`android/pembungkus`), lihat bagian 13. Nama paket & label diganti di manifest biner, ikon game dipasang, file runtime NW.js dibuang, hasil ditandatangani.

@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.12-g"
+VERSI = "2026.12.12-h"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -14284,7 +14284,8 @@ def alur_apk(path):
 
 
 # ==========================================================
-# KOMPRES UNTUK ANDROID: gambar/audio/video dikecilkan (TIDAK ada file yang dihapus)
+# KOMPRES UNTUK ANDROID: gambar/audio/video dikecilkan; saat disalin ke _android/ file khusus PC
+# (runtime NW.js, program Python Ren'Py untuk Windows/Linux/Mac, file sampah sistem) boleh tidak diikutkan
 # Kualitas turun paling banyak 25% dari asli: audio/video bitrate >= 75% asli, pngquant kualitas >= 75.
 # Tingkat: ringan (PNG tanpa ubah tampilan saja) | sedang (85%) | kuat (75%).
 # Hasil ke _android/<game>/ (folder game asli tidak disentuh), atau menimpa di tempat (dengan konfirmasi).
@@ -14510,6 +14511,71 @@ def fmt_ukuran(n):
         n /= 1024
 
 
+# ---- file khusus PC yang tidak dipakai di Android (JoiPlay / APK pembungkus) ----
+_SAMPAH_OS = {"thumbs.db", "desktop.ini", ".ds_store", "ehthumbs.db"}
+_NW_PENANDA = ("nw.dll", "nw.pak", "nw_elf.dll", "resources.pak", "icudtl.dat", "node.dll")
+_RENPY_LIB_PC = re.compile(r"^(?:py\d-)?(?:windows|linux|mac|darwin)(?:-|$)", re.I)
+
+
+def file_khusus_pc(pr):
+    """File/folder yang hanya berguna di PC dan aman dibuang bila game dimainkan di Android (JoiPlay atau APK).
+    -> (set rel file, set rel folder, total byte). Sengaja hati-hati: engine yang exe-nya bisa berisi data game
+    (KiriKiri, Unity, Godot, engine VN) tidak disentuh, kecuali file sampah sistem."""
+    berkas, folder = set(), set()
+    akar = pr.folder
+    try:
+        atas = os.listdir(akar)
+    except OSError:
+        return berkas, folder, 0
+    low = {x.lower(): x for x in atas}
+    if pr.engine in ("MV", "MZ", "TYRANO") and any(n in low for n in _NW_PENANDA):
+        # Runtime NW.js (Chromium untuk Windows): di Android game HTML5 jalan di WebView.
+        for x in atas:
+            xl, px = x.lower(), os.path.join(akar, x)
+            if os.path.isdir(px):
+                if xl in ("locales", "swiftshader", "pnacl"):
+                    folder.add(x)
+            elif xl in _NWJS_BERKAS or xl.endswith((".dll", ".pak", ".nexe", ".so", ".dylib", ".lnk")) or \
+                    xl in ("icudtl.dat", "natives_blob.bin", "snapshot_blob.bin", "v8_context_snapshot.bin") or \
+                    (xl.endswith(".exe") and os.path.getsize(px) > 3 * 1024 * 1024):
+                berkas.add(x)        # exe kecil dibiarkan (tidak memakan tempat, beberapa pemutar mencarinya)
+    elif pr.engine == "RENPY":
+        lib = low.get("lib")
+        if lib and os.path.isdir(os.path.join(akar, lib)):
+            for x in os.listdir(os.path.join(akar, lib)):
+                if os.path.isdir(os.path.join(akar, lib, x)) and _RENPY_LIB_PC.match(x):
+                    folder.add(f"{lib}/{x}")       # program Python bawaan Windows/Linux/Mac; Android memakai miliknya sendiri
+        for x in atas:
+            if x.lower().endswith(".app") and os.path.isdir(os.path.join(akar, x)):
+                folder.add(x)                      # paket aplikasi macOS
+    for x in atas:
+        if x.lower() == "__macosx" and os.path.isdir(os.path.join(akar, x)):
+            folder.add(x)
+    for r, ds, fs in os.walk(akar):
+        ds[:] = [d for d in ds if not d.startswith("_")]
+        for f in fs:
+            if f.lower() in _SAMPAH_OS:
+                berkas.add(os.path.relpath(os.path.join(r, f), akar).replace(os.sep, "/"))
+    total = 0
+    for b in berkas:
+        try:
+            total += os.path.getsize(os.path.join(akar, *b.split("/")))
+        except OSError:
+            pass
+    for d in folder:
+        for r, _, fs in os.walk(os.path.join(akar, *d.split("/"))):
+            for f in fs:
+                try:
+                    total += os.path.getsize(os.path.join(r, f))
+                except OSError:
+                    pass
+    return berkas, folder, total
+
+
+def _dibuang(rel, berkas, folder):
+    return rel in berkas or any(rel == d or rel.startswith(d + "/") for d in folder)
+
+
 def aksi_kompres(pr):
     """Menu: Kemas untuk Android (kompres media)."""
     print(f"\n== KOMPRES UNTUK ANDROID: {pr.nama} ==")
@@ -14529,7 +14595,7 @@ def aksi_kompres(pr):
     tingkat = {"1": "ringan", "2": "sedang", "3": "kuat"}.get(t, "sedang")
     apk = os.path.exists(os.path.join(pr.folder, APK_INFO))
     hasil = jalankan_kompres(pr, tingkat)
-    if not hasil:
+    if hasil is None or (not hasil and (apk or not any(file_khusus_pc(pr)[:2]))):
         return
     if apk:
         pr.kompres_apk = hasil
@@ -14539,6 +14605,16 @@ def aksi_kompres(pr):
             aksi_kemas_apk(pr)
         return
     m = tanya("Hasil: 1 salin ke _android/<game> (asli aman) | 2 timpa di folder game (TANPA cadangan media)", "1")
+    buang_b, buang_d = set(), set()
+    if m != "2":
+        bb, bd, total = file_khusus_pc(pr)
+        if bb or bd:
+            contoh = sorted(bd)[:3] + sorted(bb)[:3]
+            print(f"File khusus PC yang tidak dipakai di Android: {len(bb)} file + {len(bd)} folder ({fmt_ukuran(total)}),"
+                  f" mis. {', '.join(contoh)}{' ...' if len(bb) + len(bd) > 6 else ''}")
+            if tanya("Game hanya dimainkan di Android (JoiPlay/emulator atau APK)? Buang file itu dari salinan _android (y/n)",
+                     "y").lower().startswith("y"):
+                buang_b, buang_d = bb, bd
     if m == "2":
         if not tanya("Yakin menimpa file media asli? Tidak bisa dibatalkan. Ketik YA", "").strip().upper() == "YA":
             print("Dibatalkan.")
@@ -14549,13 +14625,18 @@ def aksi_kompres(pr):
         return
     tujuan = os.path.join(DIR_ANDROID, pr.nama)
     print(f"Menyalin game ke {tujuan} ...")
-    n = 0
+    n = hapus = 0
     for r, ds, fs in os.walk(pr.folder):
         ds[:] = [x for x in ds if not x.startswith("_")]
         for f in fs:
             p = os.path.join(r, f)
             rel = os.path.relpath(p, pr.folder).replace(os.sep, "/")
             dst = os.path.join(tujuan, *rel.split("/"))
+            if _dibuang(rel, buang_b, buang_d):
+                if os.path.exists(dst):          # sisa salinan lama
+                    os.remove(dst)
+                    hapus += 1
+                continue
             src = hasil.get(rel, p)
             if os.path.exists(dst) and os.path.getsize(dst) == os.path.getsize(src) and \
                     int(os.path.getmtime(dst)) >= int(os.path.getmtime(src)):
@@ -14563,7 +14644,11 @@ def aksi_kompres(pr):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(src, dst)
             n += 1
-    print(f"{n} file disalin/diperbarui (file yang sama dilewati).")
+    for d in buang_d:
+        shutil.rmtree(os.path.join(tujuan, *d.split("/")), ignore_errors=True)
+    print(f"{n} file disalin/diperbarui (file yang sama dilewati)."
+          + (f" File khusus PC tidak ikut: {len(buang_b)} file + {len(buang_d)} folder." if buang_b or buang_d else "")
+          + (f" {hapus} sisa salinan lama dihapus." if hapus else ""))
     if tanya("Buat juga .zip? (y/n)", "n").lower().startswith("y"):
         z = tujuan + ".zip"
         with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zo:
@@ -14575,7 +14660,8 @@ def aksi_kompres(pr):
                     zo.write(p, os.path.join(pr.nama, rel),
                              zipfile.ZIP_STORED if ek in EKS_PNG_K + EKS_AUDIO_K + EKS_VIDEO_K + tuple(EKS_ENKRIP_MV) else zipfile.ZIP_DEFLATED)
         print(f"Zip: {z} ({fmt_ukuran(os.path.getsize(z))})")
-    print("Main di Android: salin folder itu ke HP lalu buka lewat JoiPlay (atau pemutar lain).")
+    print("Main di Android: salin folder itu ke HP lalu buka lewat JoiPlay (atau pemutar lain)"
+          + (", pilih file index.html saat menambah game." if pr.engine in ("MV", "MZ", "TYRANO") and buang_b else "."))
 
 
 # ==========================================================
