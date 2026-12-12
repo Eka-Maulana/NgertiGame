@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "OneClickTranslate"
 include(":app")
+include(":pembungkus")   // pembungkus game HTML5 -> APK (dibawa aplikasi sebagai assets/pembungkus.apk)

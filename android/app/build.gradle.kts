@@ -16,6 +16,16 @@ val salinEditor by tasks.registering(Copy::class) {
     from(akarRepo) { include("editor.html") }
     into(webHasil.map { it.dir("web") })
 }
+// Pembungkus game HTML5 (modul :pembungkus) -> assets/pembungkus.apk, dipakai fitur "APK dari game PC".
+val pembungkusHasil = layout.buildDirectory.dir("generated/pembungkus/assets")
+val salinPembungkus by tasks.registering(Copy::class) {
+    dependsOn(":pembungkus:assembleRelease")
+    from(rootProject.file("pembungkus/build/outputs/apk/release")) {
+        include("*.apk")
+        rename { "pembungkus.apk" }
+    }
+    into(pembungkusHasil)
+}
 
 val versiNama = (System.getenv("VERSI_APLIKASI") ?: "1.0.0").removePrefix("v")
 val versiKode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
@@ -59,6 +69,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     sourceSets["main"].assets.srcDir(webHasil)
+    sourceSets["main"].assets.srcDir(pembungkusHasil)
 
     packaging {
         // ffmpeg/pngkecil adalah program (bukan pustaka): harus diekstrak ke nativeLibraryDir agar bisa dijalankan.
@@ -90,7 +101,7 @@ chaquopy {
     }
 }
 
-tasks.named("preBuild") { dependsOn(salinPenerjemah, salinEditor) }
+tasks.named("preBuild") { dependsOn(salinPenerjemah, salinEditor, salinPembungkus) }
 afterEvaluate {
     tasks.matching { it.name.startsWith("merge") && it.name.contains("Python") }.configureEach {
         dependsOn(salinPenerjemah)

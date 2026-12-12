@@ -55,6 +55,7 @@ flowchart LR
 | ✅ **Cek mutu** | Kalimat yang mencurigakan dikumpulkan per kelompok: masih bahasa asing, kode berbeda, terlalu panjang, atau istilah tidak konsisten. Ketuk untuk langsung membetulkan. |
 | 🛡️ **Aman** | File asli selalu dicadangkan. Setiap kali terjemahan dimasukkan, aplikasi membuat *titik pulih* yang bisa dibatalkan kapan saja. |
 | 📱 **APK masuk, APK keluar** | Game Android (APK / APKS / XAPK) dibongkar, diterjemahkan, lalu dikemas ulang dan ditandatangani, siap dipasang atau dibagikan. |
+| 🎮 **Game PC jadi aplikasi Android** | Game PC RPG Maker MV/MZ dan TyranoScript dijadikan APK sendiri (ikon & nama game, layar penuh), tanpa JoiPlay. Semua dibuat di HP, tanpa AI dan tanpa internet. |
 | 🗜️ **Kecilkan ukuran** | Gambar, audio, dan video dikompres (ffmpeg dan pngquant sudah ada di dalam aplikasi) agar game PC lebih ringan dimainkan di HP. |
 | 🔁 **Lanjut kapan saja** | Kalau dihentikan atau kuota AI habis, proses dilanjutkan dari posisi terakhir. Kalimat yang sudah selesai tidak dikirim ulang. |
 | 📤 **Ekspor & patch** | Pindahkan pekerjaan ke HP lain, atau buat patch kecil berisi hanya file yang diterjemahkan untuk dibagikan ke teman. |

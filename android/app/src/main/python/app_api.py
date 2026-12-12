@@ -43,6 +43,17 @@ def _pasang_cadangan():
             __import__(nama)
 
 
+_PEMBUNGKUS = ""
+
+
+def atur_pembungkus(path):
+    """Kotlin: lokasi templat APK game HTML5 (assets/pembungkus.apk yang sudah disalin ke folder aplikasi)."""
+    global _PEMBUNGKUS
+    _PEMBUNGKUS = str(path or "")
+    if P is not None:
+        P.TEMPLAT_PEMBUNGKUS = _PEMBUNGKUS
+
+
 def siapkan(root, dir_bin="", penanda=None):
     """Dipanggil sekali saat aplikasi dibuka (dan saat folder kerja diganti)."""
     global P, _ROOT
@@ -62,6 +73,8 @@ def siapkan(root, dir_bin="", penanda=None):
         P = importlib.reload(P)
     if penanda is not None:
         P.PENANDA = penanda
+    if _PEMBUNGKUS:
+        P.TEMPLAT_PEMBUNGKUS = _PEMBUNGKUS
     _pasang_tampilan()
     os.makedirs(P.KERJA, exist_ok=True)
     P.muat_pengaturan()
@@ -248,6 +261,7 @@ def _info_game(folder, d, catatan=""):
     g = {"nama": os.path.basename(folder), "folder": folder, "engine": d["engine"], "varian": d.get("varian") or "",
          "mesin": P.NAMA_MESIN.get(d["engine"], d["engine"] if d["engine"] != "?" else "dalam kemasan"),
          "apk": os.path.isfile(os.path.join(folder, P.APK_INFO)), "persen": None, "diekstrak": False,
+         "web": d["engine"] in P.MESIN_WEB and not os.path.isfile(os.path.join(folder, P.APK_INFO)),
          "catatan": catatan, "tambahan": False}
     try:
         pr = P.Proyek(folder)
@@ -383,11 +397,12 @@ def status(folder):
             stem = os.path.splitext(os.path.basename(P.baca_json(f_info).get("apk", "")))[0]
         for f in sorted(os.listdir(P.DIR_APK_HASIL)):
             p = os.path.join(P.DIR_APK_HASIL, f)
-            if stem and f.startswith(stem + "_id.") and os.path.isfile(p):
+            if ((stem and f.startswith(stem + "_id.")) or f == os.path.basename(P.file_apk_web(pr))) and os.path.isfile(p):
                 hasil.append({"nama": f, "path": p, "ukuran": P.fmt_ukuran(os.path.getsize(p)),
                               "waktu": time.strftime("%d-%m %H:%M", time.localtime(os.path.getmtime(p)))})
     return {"nama": pr.nama, "folder": folder, "engine": pr.engine, "varian": pr.varian or "",
             "mesin": P.NAMA_MESIN.get(pr.engine, pr.engine), "apk": P.dari_apk(pr), "baris": baris,
+            "bisa_web": pr.engine in P.MESIN_WEB and not P.dari_apk(pr), "templat_web": bool(P.templat_pembungkus()),
             "sorot": sorot, "persen": persen, "diekstrak": bool(P.ada_teks(pr)), "teks": pr.dir_teks,
             "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
             "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr)}
@@ -904,13 +919,30 @@ def ubah_entri(folder, rel, eid, tl):
 
 
 # ---------------------------------------------------------------- pintu masuk dari Kotlin
+def kamus_global_data(cari="", batas=200):
+    return P.kamus_global_daftar(cari, batas)
+
+
+def kamus_global_simpan(k, daftar_t, asli=None):
+    return {"jumlah": P.kamus_global_simpan(k, daftar_t, asli)}
+
+
+def kamus_global_aktif(nyala):
+    P.SET["kamus_global"] = bool(nyala)
+    if nyala:
+        P.SET["pakai_kamus"] = True
+    P.simpan_pengaturan()
+    return {"aktif": bool(nyala)}
+
+
 _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
           "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "cek_inject": cek_inject,
-          "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses, "ambil": ambil, "jawab": jawab, "batal": batal}
+          "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
+          "kamus_global_data": kamus_global_data, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
 def panggil(nama, args_json="[]"):

@@ -73,6 +73,7 @@ python penerjemah.py --tes ...   # mode uji tanpa internet (terjemahan palsu "(T
 | 13 | Gambar pengganti. |
 | 14 | Cek cakupan ekstraksi (RPG Maker XP/VX/VX Ace): kalimat yang belum terambil. |
 | **K** | Kemas APK (hanya game dari APK): bangun APK baru + tanda tangan. Lihat bagian 13. |
+| **W** | APK dari game PC (RPG Maker MV/MZ, TyranoScript): game HTML5 dijadikan aplikasi Android sendiri. Lihat bagian 13. |
 | **E** | Cara memperbaiki terjemahan dengan editor.html (langkah demi langkah). |
 | **?** | Panduan singkat untuk pemula (3 langkah dan arti istilah). |
 | **15** | Kompres untuk Android: kecilkan gambar/audio/video tanpa menghapus file. Lihat bagian 14. |
@@ -525,6 +526,25 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
    - Satu kunci tanda tangan untuk semua game (`_kunci/`). Pemasangan pertama: **uninstall game asli dulu**; update terjemahan berikutnya bisa dipasang di atasnya.
    - Tanpa `apksigner`, APK tetap dibuat tetapi belum bisa dipasang.
 
+### APK dari game PC: RPG Maker MV/MZ dan TyranoScript (menu W)
+
+Game PC berbasis HTML5 dijadikan **aplikasi Android sendiri**: ikon dan nama game, layar penuh, tanpa JoiPlay. Tidak memakai AI dan tidak butuh internet. Semua langkah berjalan di HP.
+
+1. Sumber: folder game, atau salinan hasil **Kecilkan ukuran** (`_android/<game>/`) bila ada. Salinan itu ditawarkan otomatis dan membuat APK jauh lebih kecil.
+2. Pertanyaan: **nama aplikasi** (bawaan: judul game dari `System.json` / `Config.tjs`) dan **arah layar** (mendatar / tegak / ikut putaran HP; bawaan dari resolusi game).
+3. Program memakai templat `pembungkus.apk`: aplikasi WebView kecil yang memutar game dari `assets/www/` lewat alamat https lokal, sehingga XHR, localStorage, IndexedDB, dan WebAudio bekerja seperti di browser.
+   - Nama paket dibuat tetap per game (`com.oct.<nama>.g<kode>`), jadi APK yang dibuat ulang bisa dipasang di atas versi sebelumnya tanpa kehilangan save.
+   - Nama paket dan nama aplikasi diganti langsung di `AndroidManifest.xml` biner; ikon diambil dari `icon/icon.png` atau ikon jendela NW.js, atau dibuat dari huruf pertama judul.
+   - File runtime NW.js (`Game.exe`, `*.dll`, `*.pak`, `locales/`, `swiftshader/`) dan folder `save/` versi PC tidak ikut.
+   - RPG Maker MV: bila game tidak berisi audio `.m4a` (build PC biasanya hanya `.ogg`), skrip kecil `oct_android.js` membuat MV memakai `.ogg` di HP.
+4. Hasil: `_apk_hasil/<game>_android.apk`, ditandatangani dengan kunci bersama (sama seperti menu K).
+
+Di aplikasi: tombol kembali = Esc (batal/menu) untuk RPG Maker, dan dialog keluar untuk TyranoScript. Audio dihentikan saat aplikasi ditinggal. Save tersimpan di dalam aplikasi (tidak ikut save versi PC). Plugin yang memakai fitur khusus PC (Steam, akses file lewat NW.js) bisa tidak berfungsi.
+
+Termux/PC: unduh `pembungkus.apk` dari halaman Releases dan taruh di samping `penerjemah.py` (atau atur variabel `OCT_PEMBUNGKUS`). Penandatanganan butuh `apksigner` (`pkg install apksigner openjdk-17`).
+
+RPG Maker XP/VX/VX Ace, Ren'Py, KiriKiri, Unity, dan engine VN Jepang tidak bisa dibungkus dengan cara ini karena programnya khusus Windows; mainkan lewat JoiPlay atau pemutar sejenis.
+
 ---
 
 ## 14. Kompres untuk Android (menu 15)
@@ -608,6 +628,14 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 ---
 
 ## 16. Riwayat versi
+
+- **2026.12.12-g**
+  - **APK dari game PC** (menu W): RPG Maker MV/MZ dan TyranoScript dijadikan aplikasi Android sendiri dengan templat pembungkus WebView (`android/pembungkus`), lihat bagian 13. Nama paket & label diganti di manifest biner, ikon game dipasang, file runtime NW.js dibuang, hasil ditandatangani.
+  - Aplikasi: ruang **Buat APK** kini juga muncul untuk game PC RPG Maker MV/MZ dan TyranoScript. Rilis GitHub ikut melampirkan `pembungkus.apk` untuk Termux/PC.
+  - Editor (aplikasi): daftar file memberi tanda **✏️ Diedit** (jam simpan terakhir) dan **✓ Selesai diperiksa** (ketuk bulatan di kiri, atau tombol *Tandai selesai* saat file terbuka), plus ringkasan jumlahnya. Tanda disimpan di `_kerja/<game>/tanda_editor.json`.
+  - **Kamus global bisa disunting** (aplikasi: Alat › Kamus global): cari, ubah, tambah, buang terjemahan, atau hapus teks; nyalakan/matikan kamus global. Terjemahan yang dibuang dicatat di `tolak` pada `kamus_global.json` sehingga tidak dimasukkan lagi oleh Inject game mana pun; suntinganmu tercatat sebagai sumber `(manual)` (dikonfirmasi).
+  - Perbaikan RPG Maker MV/MZ: kotak nama `\n<Nama>` (Yanfly/VisuStella) tidak lagi dianggap kode, jadi `\n<おばあちゃん>` → `\n<Obaachan>` tidak ditandai "kode berbeda" dan tidak dilewati saat Inject. Deteksi bahasa kini ikut menilai isi kotak nama, sehingga baris Jepang seperti `\n<おばあちゃん>......?` di game Inggris dikenali sebagai bahasa lain (dibiarkan bila *Hanya terjemahkan bahasa sumber* aktif).
+  - Menu Pengaturan dirapikan: label pendek + keterangan terpisah, dikelompokkan ulang (API & penyedia, Penerjemahan, Kamus & istilah, Baris & kotak teks, Ekstrak teks, Lainnya). Di aplikasi tampil seperti pengaturan HP: nilai di kanan, sakelar untuk ya/tidak, tanpa nomor.
 
 - **2026.12.12-f** (aplikasi v1.0.7b)
   - API key dibersihkan dari karakter tak terlihat yang ikut tersalin (mis. U+200E penanda arah, spasi lebar nol). Sebelumnya key seperti itu membuat semua permintaan gagal dengan `UnicodeEncodeError: 'latin-1'`. Key yang sudah tersimpan ikut dibersihkan otomatis.

@@ -177,6 +177,19 @@ nav#nav button.on .bg{background:var(--ac2)}
 .pilihan .btn .ket{display:block;color:var(--mut);font-size:13px;font-weight:400;margin-top:2px}
 .pilihan .btn.sorot{border-color:var(--ac);background:var(--ac2)}
 .pilihan .btn.bahaya .k{background:var(--wr2);color:var(--wr)}
+.setG{background:var(--pn);border:1px solid var(--ln);border-radius:16px;overflow:hidden;margin-top:6px}
+.setR{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;background:none;border:0;border-top:1px solid var(--ln);color:var(--tx);font:inherit;text-align:left;cursor:pointer}
+.setR:first-child{border-top:0}
+.setR:active{background:var(--ac2)}
+.setR .tl{flex:1;min-width:0}
+.setR .tl b{display:block;font-weight:600;font-size:15px}
+.setR .tl span{display:block;color:var(--mut);font-size:12.5px;margin-top:2px;overflow-wrap:anywhere}
+.setR .nl{flex:none;max-width:42%;font-size:13px;font-weight:700;color:var(--ac);background:var(--ac2);border-radius:999px;padding:4px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setR .pnh{flex:none;color:var(--mut);font-size:20px;line-height:1}
+.setR .sw{flex:none;width:44px;height:26px;border-radius:13px;background:var(--ln);position:relative;transition:background .2s}
+.setR .sw:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .2s}
+.setR .sw.on{background:var(--ac)}
+.setR .sw.on:after{left:21px}
 .mgrup{font-size:12px;font-weight:800;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin:10px 2px 0}
 .kaki{font-size:13px;color:var(--mut);margin:4px 2px 10px}
 .field{display:flex;gap:8px;margin:8px 0}
@@ -476,6 +489,10 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
 </section>
 
 <!-- ============ RUANG FITUR ============ -->
+<section class="layar" id="sKamus">
+  <header><button class="ib kembali"></button><div class="jdl"><h1>Kamus global</h1><div class="sub" id="kSub">Terjemahan yang dibagi antar semua game</div></div></header>
+  <div class="isi" id="kIsi"></div>
+</section>
 <section class="layar" id="sRuang">
   <header><button class="ib kembali"></button><div class="jdl"><h1 id="rJudul"></h1><div class="sub" id="rSub"></div></div></header>
   <div class="isi" id="rIsi"></div>
@@ -613,15 +630,16 @@ const FITUR=[
  {id:"massal",ik:"lib",w:"or",nama:"Tambah banyak game sekaligus",jalur:"Game",ket:"Pilih satu folder; setiap subfolder berisi game ikut ditambahkan.",kata:"massal folder induk banyak",aksi:()=>bukaFolder("induk")},
  {id:"terjemah",ik:"terjemah",w:"",nama:"Terjemahkan game",jalur:"Game › Terjemahan",ket:"Ambil teks, terjemahkan dengan AI, masukkan ke game.",kata:"terjemah ekstrak inject otomatis ai",ruang:"terjemah"},
  {id:"periksa",ik:"edit",w:"hj",nama:"Periksa & perbaiki terjemahan",jalur:"Game › Periksa",ket:"Editor untuk membaca dan membetulkan hasil AI.",kata:"editor perbaiki periksa istilah kamus",ruang:"periksa"},
- {id:"apk",ik:"android",w:"hj",nama:"Buat APK hasil terjemahan",jalur:"Game › APK",ket:"Untuk game dari APK: APK baru bertanda tangan, siap dipasang.",kata:"apk android pasang tanda tangan",ruang:"apk",hanyaApk:true},
+ {id:"apk",ik:"android",w:"hj",nama:"Buat APK",jalur:"Game › APK",ket:"Game dari APK, atau game PC RPG Maker MV/MZ & TyranoScript dijadikan aplikasi Android.",kata:"apk android pasang tanda tangan port pc mv mz tyrano",ruang:"apk",hanyaApk:true},
  {id:"kompres",ik:"kompres",w:"un",nama:"Kecilkan ukuran game",jalur:"Game › Kecilkan",ket:"Gambar/audio/video dikecilkan tanpa menghapus file.",kata:"kompres kecil ukuran ffmpeg png joiplay",ruang:"kompres"},
  {id:"pulih",ik:"pulih",w:"mr",nama:"Pulihkan game asli",jalur:"Game › Pulihkan",ket:"Batalkan perubahan, kembalikan file asli.",kata:"pulih batal cadangan asli restore",ruang:"pulih"},
  {id:"lanjut",ik:"daftar",w:"ab",nama:"Alat lanjutan",jalur:"Game › Lanjutan",ket:"Laporan lengkap, gambar bertulisan, kalimat terlewat.",kata:"lanjutan laporan gambar",ruang:"lanjut"},
+ {id:"kamusg",ik:"buku",w:"hj",nama:"Kamus global",jalur:"Alat",ket:"Lihat, cari, ubah, atau hapus terjemahan yang dibagi antar semua game.",kata:"kamus global memori terjemahan edit ubah hapus",aksi:()=>dorong("sKamus")},
  {id:"kunci",ik:"kunci",w:"or",nama:"API key AI",jalur:"Pengaturan",ket:"Tempel key Gemini, Groq, atau OpenRouter (gratis).",kata:"api key gemini groq openrouter kunci",aksi:()=>keTab("tSet")},
  {id:"cek",ik:"sinyal",w:"hj",nama:"Cek koneksi AI",jalur:"Pengaturan",ket:"Uji apakah key dan model AI berfungsi.",kata:"cek koneksi kuota model",aksi:()=>jalankan("cek_ai",null,"Cek koneksi AI")},
  {id:"panduan",ik:"help",w:"ab",nama:"Panduan pemula",jalur:"Pengaturan",ket:"Penjelasan cara memakai langkah demi langkah.",kata:"panduan bantuan help cara",aksi:()=>bukaPanduan()}
 ];
-const GRUP=[["Tambah game",["tambah","folder","massal"]],["Terjemahan",["terjemah","periksa"]],["Android",["apk","kompres"]],["Keamanan",["pulih","lanjut"]],["AI & bantuan",["kunci","cek","panduan"]]];
+const GRUP=[["Tambah game",["tambah","folder","massal"]],["Terjemahan",["terjemah","periksa","kamusg"]],["Android",["apk","kompres"]],["Keamanan",["pulih","lanjut"]],["AI & bantuan",["kunci","cek","panduan"]]];
 const fitur=id=>FITUR.find(f=>f.id===id);
 let FAV=ls("fav",["tambah","terjemah","periksa","kompres"]);
 
@@ -668,7 +686,7 @@ function keTab(t){S.tab=t;S.tumpuk=[];if((t==="tGame"||t==="tBeranda")&&Date.now
 function dorong(id){S.tumpuk.push(id);arahNav="maju";tampil(id);render(id)}
 function mundur(){if(S.tumpuk.pop()==="sRuang"&&S.ruangT){S.ruangT.pop();if(S.ruangT.length) S.ruang=S.ruangT[S.ruangT.length-1]}arahNav="mundur";const id=layarAktif();tampil(id);render(id)}
 function render(id){
-  try{({tBeranda:rBeranda,tGame:rGame,tAlat:rAlat,tSet:rSet,sGame:rRuangGame,sRuang:rRuang}[id]||(()=>{}))()}
+  try{({tBeranda:rBeranda,tGame:rGame,tAlat:rAlat,tSet:rSet,sGame:rRuangGame,sRuang:rRuang,sKamus:rKamus}[id]||(()=>{}))()}
   catch(e){pesan(e.message)}
 }
 document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{const t=b.getAttribute("data-tab");if(t!==S.tab||S.tumpuk.length) getar("tik");if(t===S.tab&&!S.tumpuk.length){window.scrollTo({top:0,behavior:"smooth"});return}keTab(t)});
@@ -888,8 +906,8 @@ function pilihTujuan(r){
 
 // ---------------- pilih game untuk sebuah fitur ----------------
 function pilihGame(ruang,hanyaApk,judul){
-  let g=S.games.filter(x=>!hanyaApk||x.apk);
-  if(!g.length){pesan(hanyaApk?"Belum ada game dari APK. Tambahkan APK dulu.":"Belum ada game. Tambahkan dulu.");if(!S.games.length) keTab("tGame");return}
+  let g=S.games.filter(x=>!hanyaApk||x.apk||x.web);
+  if(!g.length){pesan(hanyaApk?"Belum ada game dari APK atau game PC RPG Maker MV/MZ/TyranoScript.":"Belum ada game. Tambahkan dulu.");if(!S.games.length) keTab("tGame");return}
   if(g.length===1){bukaGame(g[0].folder,ruang);return}
   lembar(judul+": pilih game",g.map((x,i)=>'<button class="li" data-i="'+i+'"><span class="hero"><span class="cv" style="width:48px;height:48px;font-size:20px;border-radius:12px" data-cv="'+esc(x.folder)+'">'+cvHtml(x)+'</span></span><span class="t"><b>'+esc(x.nama)+'</b><span>'+esc(x.mesin)+(x.persen!=null?' · '+x.persen+'%':'')+'</span></span>'+ik("kanan")+'</button>').join(""),
     r=>r.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{tutupLembar();bukaGame(g[+b.getAttribute("data-i")].folder,ruang)}));
@@ -923,7 +941,7 @@ function rRuangGame(){
     (s.persen!=null?'<div style="display:flex;justify-content:space-between;font-weight:700;margin-top:6px;font-size:14px"><span>Terjemahan</span><span>'+s.persen+'%</span></div><div class="pb" style="height:8px"><i style="width:'+s.persen+'%"></i></div>':'')+
     '</div></div>'+(s.periksa?'<div class="pesan am" style="margin:12px 0 0">Ada catatan mutu dari AI. Buka <b>Periksa &amp; perbaiki</b>.</div>':'')+'</div>';
   h+='<button class="langkah utama" id="wgOto"><span class="no">'+ik("kilat")+'</span><span><b>Terjemahkan otomatis</b><span class="d">Satu klik: ambil teks → terjemahkan → masukkan ke game'+(s.apk?' → buat APK':'')+'.</span></span></button>';
-  h+='<div class="judulb"><span>Ruang kerja</span></div><div class="ubin">'+Object.keys(RUANG).filter(k=>!RUANG[k].sub&&(!RUANG[k].apk||s.apk)).map(k=>{const r=RUANG[k];return '<button class="u" data-r="'+k+'"><span class="ikon '+r.w+'">'+ik(r.ik)+'</span><b>'+r.nama+'</b><span class="d">'+r.ket+'</span></button>'}).join("")+'</div>';
+  h+='<div class="judulb"><span>Ruang kerja</span></div><div class="ubin">'+Object.keys(RUANG).filter(k=>!RUANG[k].sub&&(!RUANG[k].apk||s.apk||s.bisa_web)).map(k=>{const r=RUANG[k];return '<button class="u" data-r="'+k+'"><span class="ikon '+r.w+'">'+ik(r.ik)+'</span><b>'+r.nama+'</b><span class="d">'+r.ket+'</span></button>'}).join("")+'</div>';
   h+='<div class="judulb"><span>Folder game ini</span></div><div class="kartu">'+(s.folder_info||[]).map(f=>'<div class="fold"><span class="ikon ab" style="width:36px;height:36px;border-radius:10px">'+ik("folder",18)+'</span><div class="t"><b>'+esc(f.nama)+'</b><div class="mut kecil">'+esc(f.ket)+'</div><code>'+esc(f.path)+'</code></div><button class="ib" data-salin="'+esc(f.path)+'" title="Salin alamat">'+ik("salin",20)+'</button></div>').join("")+'</div>';
   $("wgIsi").innerHTML=h;
   $("wgOto").onclick=()=>jalankan("pilihan",[S.game,"A"],"Terjemahkan otomatis");
@@ -941,7 +959,7 @@ function keEditor(s,buka,id){
   history.replaceState(null,"","#game="+encodeURIComponent(S.game)+(S.ruangT&&S.ruangT.length?"&ruang="+S.ruangT.join(","):""));
   location.href="editor.html?teks="+encodeURIComponent(s.teks)+"&nama="+encodeURIComponent(s.nama)+(buka?"&buka="+encodeURIComponent(buka)+"&id="+encodeURIComponent(id||""):"");
 }
-const JUDUL={"A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","K":"Buat APK hasil terjemahan",
+const JUDUL={"W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","K":"Buat APK hasil terjemahan",
   "15":"Kecilkan ukuran game","6":"Laporan lengkap","10":"Istilah wajib & cek mutu","9":"Kamus","12":"Tinjau teks berisiko","13":"Gambar berisi tulisan",
   "14":"Cari kalimat yang terlewat","4":"Pulihkan game","7":"Hapus semua terjemahan"};
 function lk(p,no,judul,ket,kelas){return '<button class="langkah '+(kelas||"")+'" data-p="'+p+'"><span class="no">'+no+'</span><span><b>'+judul+'</b><span class="d">'+ket+'</span></span></button>'}
@@ -972,11 +990,18 @@ function rRuang(){
     h+=lk("12",ik("info"),"Tinjau teks berisiko","Komentar/script/plugin: setujui dulu sebelum diterjemahkan.");
     h+='<div class="pesan ok">Setelah memperbaiki, jalankan langkah <b>3 Masukkan ke game</b> di ruang Terjemahan.</div>';
   } else if(r==="apk"){
-    h+='<div class="pesan ok">Membuat APK baru dari game yang sudah diterjemahkan, lengkap dengan tanda tangan. Jalankan setelah langkah 3.</div>';
-    h+=lk("K",ik("android"),"Buat APK sekarang","Hasilnya muncul di bawah, siap dipasang.","utama");
+    if(s.apk){
+      h+='<div class="pesan ok">Membuat APK baru dari game yang sudah diterjemahkan, lengkap dengan tanda tangan. Jalankan setelah langkah 3.</div>';
+      h+=lk("K",ik("android"),"Buat APK sekarang","Hasilnya muncul di bawah, siap dipasang.","utama");
+    }else{
+      h+='<div class="pesan ok">Game PC '+esc(s.mesin)+' dijadikan <b>aplikasi Android sendiri</b>: ikon &amp; nama game, layar penuh, langsung dimainkan tanpa JoiPlay. Tidak memakai AI dan tidak butuh internet.</div>';
+      if(!s.templat_web) h+='<div class="pesan wr">Templat pembungkus tidak ditemukan di aplikasi ini. Perbarui aplikasi ke versi terbaru.</div>';
+      h+=lk("W",ik("android"),"Buat APK dari game ini","Kamu akan ditanya nama aplikasi dan arah layar. Terjemahkan dulu (langkah 3) bila ingin versi Indonesia.","utama");
+      h+='<div class="kartu kecil"><b>Tips</b><br>• Jalankan <b>Kecilkan ukuran</b> (simpan ke salinan) dulu agar APK jauh lebih kecil; salinan itu dipakai otomatis.<br>• Tombol kembali: RPG Maker = batal/menu, TyranoScript = tanya keluar.<br>• Save game tersimpan di dalam aplikasi, tidak ikut save versi PC.<br>• Plugin khusus PC (Steam, akses file) bisa tidak jalan.</div>';
+    }
     h+='<div class="judulb"><span>APK hasil</span></div><div class="kartu">'+(s.hasil_apk.length?s.hasil_apk.map((a,i)=>'<div class="hasil"><div class="t"><b>'+esc(a.nama)+'</b><br><span class="mut kecil">'+esc(a.ukuran)+' · '+esc(a.waktu)+'</span></div>'+
       (/\.apk$/i.test(a.nama)?'<button class="btn p" data-pasang="'+i+'">'+ik("pasang",18)+'Pasang</button>':'')+'<button class="btn" data-bagi="'+i+'">'+ik("bagi",18)+'Bagikan</button></div>').join(""):'<div class="mut">Belum ada.</div>')+'</div>';
-    h+='<div class="mut kecil">Jika pemasangan ditolak, hapus dulu game versi asli (tanda tangannya berbeda).</div>';
+    h+='<div class="mut kecil">'+(s.apk?'Jika pemasangan ditolak, hapus dulu game versi asli (tanda tangannya berbeda).':'Membuat ulang (mis. setelah terjemahan diperbaiki) bisa langsung dipasang di atas versi sebelumnya; save tetap ada.')+'</div>';
   } else if(r==="kompres"){
     h+='<div class="pesan ok">Gambar, audio, dan video dikecilkan agar game lebih ringan di HP. <b>Tidak ada file yang dihapus</b>; kualitas turun paling banyak 25%.</div>';
     h+='<div class="kartu kecil"><b>Tingkat</b><br>• <b>Ringan</b>: hanya PNG, tampilan tidak berubah<br>• <b>Sedang</b>: kualitas 85%<br>• <b>Kuat</b>: kualitas 75%</div>';
@@ -1033,6 +1058,61 @@ function rRuang(){
 }
 
 // ---------------- ISTILAH WAJIB ----------------
+// ---------------- KAMUS GLOBAL ----------------
+const STATUS_KG={manual:"ok",setara:"",otomatis:"am",lama:""};
+function rKamus(){
+  const cari=S.cariKG||"",batas=S.batasKG||150;
+  let d;try{d=oct("kamus_global_data",[cari,batas])}catch(e){pesan(e.message);return}
+  $("kSub").textContent=d.total+" teks tersimpan";
+  let h='<div class="pesan ok"><b>Apa ini?</b>'+tny("kamusg")+' Kamus global diisi otomatis saat <b>Masukkan ke game</b>: teks pendek (menu, nama item, seruan) yang sudah aman dipakai. '+
+    'Game lain memakainya agar terjemahan konsisten. Di sini kamu bisa membetulkan atau membuang terjemahan yang keliru.</div>';
+  if(!d.aktif) h+='<div class="pesan am">Kamus global sedang <b>mati</b>: isinya tidak dipakai dan tidak diisi.<br><button class="btn" id="kNyala" style="margin-top:8px">Nyalakan</button></div>';
+  h+='<div class="baris" style="margin-bottom:12px"><button class="btn p" id="kTambah">+ Tambah teks</button>'+(d.aktif?'<button class="btn" id="kMati">Matikan kamus global</button>':'')+'</div>';
+  h+='<div class="field"><input id="kCari" type="search" placeholder="Cari teks asli atau terjemahan…" value="'+esc(cari)+'" autocomplete="off"></div>';
+  if(cari) h+='<div class="mut kecil" style="margin:-2px 2px 8px">'+d.cocok+' cocok</div>';
+  h+='<div class="kartu" id="kDaf">'+(d.item.length?d.item.map((x,i)=>'<div class="ist" data-i="'+i+'"><div class="t"><div class="a">'+esc(x.asli)+'</div>'+
+      x.arti.map(a=>'<div class="b'+(a.aktif?'':' tetap')+'">→ '+esc(a.t)+' <span class="chip '+(a.kamu?"ok":STATUS_KG[a.status]||"")+'">'+(a.kamu?"suntinganmu":esc(a.label))+'</span>'+
+        (a.games.length?' <span class="mut kecil">'+a.games.length+' game</span>':'')+(a.aktif?'':' <span class="mut kecil">(tidak dipakai)</span>')+'</div>').join("")+
+      '</div>'+ik("edit",18)+'</div>').join("")
+    :'<div class="mut">'+(d.total?'Tidak ada yang cocok.':'Kamus global masih kosong. Isinya bertambah setiap kali kamu menekan <b>Masukkan ke game</b>.')+'</div>')+'</div>';
+  if(d.cocok>d.item.length) h+='<button class="btn lebar" id="kLagi">Tampilkan lebih banyak ('+(d.cocok-d.item.length)+' lagi)</button>';
+  h+='<div class="mut kecil" style="margin:10px 2px">Berkas: <code>'+esc(d.berkas)+'</code></div>';
+  $("kIsi").innerHTML=h;
+  const aktif=v=>{try{oct("kamus_global_aktif",[v]);pesan(v?"Kamus global dinyalakan":"Kamus global dimatikan");rKamus()}catch(e){pesan(e.message)}};
+  if($("kNyala")) $("kNyala").onclick=()=>aktif(true);
+  if($("kMati")) $("kMati").onclick=()=>{if(confirm("Matikan kamus global? Isinya tidak dihapus, hanya tidak dipakai.")) aktif(false)};
+  if($("kLagi")) $("kLagi").onclick=()=>{S.batasKG=batas+300;const y=window.scrollY;rKamus();window.scrollTo(0,y)};
+  $("kCari").oninput=function(){S.cariKG=this.value;S.batasKG=150;const p=this.selectionStart;clearTimeout(S._kgT);
+    S._kgT=setTimeout(()=>{rKamus();const c=$("kCari");c.focus();c.setSelectionRange(p,p)},250)};
+  const edit=i=>{
+    const x=i==null?{k:"",asli:"",arti:[]}:d.item[i];
+    const baris=t=>'<div class="field kgArti"><input class="isian" style="margin:0" value="'+esc(t)+'" placeholder="Terjemahan" autocomplete="off"><button class="ib" data-hps title="Buang">'+ik("hapus",20)+'</button></div>';
+    lembar(i==null?"Tambah teks":"Ubah kamus",
+      (i==null?'<label class="mut kecil">Teks asli (persis seperti di game)</label><input class="isian" id="kgAsli" autocomplete="off">'
+        :'<div class="kartu" style="margin-bottom:10px"><div class="mut kecil">Teks asli</div><b style="overflow-wrap:anywhere">'+esc(x.asli)+'</b></div>')+
+      '<label class="mut kecil">Terjemahan (paling atas dipakai lebih dulu; bila ada beberapa, AI memilih sesuai konteks)</label><div id="kgDaf">'+
+      (x.arti.length?x.arti.map(a=>baris(a.t)).join(""):baris(""))+'</div>'+
+      '<button class="btn" id="kgPlus" style="margin:4px 0 12px">+ Terjemahan lain</button>'+
+      '<div class="mut kecil" style="margin-bottom:10px">Terjemahan yang kamu buang tidak dimasukkan lagi saat <b>Masukkan ke game</b> berikutnya.</div>'+
+      '<div class="baris"><button class="btn p" id="kgSimpan">Simpan</button>'+(i==null?'':'<button class="btn bahaya" id="kgHapus">'+ik("hapus",18)+'Hapus teks ini</button>')+'</div>',
+      el=>{
+        const pasangHps=()=>el.querySelectorAll("[data-hps]").forEach(b=>b.onclick=()=>{b.parentNode.remove()});
+        pasangHps();
+        $("kgPlus").onclick=()=>{if(el.querySelectorAll(".kgArti").length>=4){pesan("Paling banyak 4 terjemahan");return}$("kgDaf").insertAdjacentHTML("beforeend",baris(""));pasangHps();const a=el.querySelectorAll(".kgArti input");a[a.length-1].focus()};
+        const kirimKG=(daf,psn)=>{try{oct("kamus_global_simpan",[x.k,daf,i==null?$("kgAsli").value:null]);pesan(psn);tutupLembar();rKamus()}catch(e){alert(e.message)}};
+        $("kgSimpan").onclick=()=>{
+          const daf=[...el.querySelectorAll(".kgArti input")].map(e=>e.value.trim()).filter(Boolean);
+          if(i==null&&!$("kgAsli").value.trim()){pesan("Teks asli belum diisi");return}
+          if(!daf.length){if(i==null){pesan("Terjemahan belum diisi");return}if(!confirm("Semua terjemahan dibuang. Hapus teks ini dari kamus?")) return}
+          kirimKG(daf,daf.length?"Kamus disimpan":"Teks dihapus dari kamus");
+        };
+        if($("kgHapus")) $("kgHapus").onclick=()=>{if(confirm("Hapus '"+x.asli+"' dari kamus global?")) kirimKG([],"Teks dihapus dari kamus")};
+        if(i==null) setTimeout(()=>$("kgAsli").focus(),250);
+      });
+  };
+  $("kTambah").onclick=()=>edit(null);
+  $("kIsi").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>edit(+b.getAttribute("data-i")));
+}
 function rIstilah(s){
   let d;try{d=oct("istilah_data",[s.folder])}catch(e){pesan(e.message);mundur();return true}
   const it=d.item,kosong=it.filter(x=>!x.tl).length,cari=(S.cariIst||"").toLowerCase();
@@ -1204,6 +1284,7 @@ $("setSalinRoot").onclick=()=>{if(OCT.salin) OCT.salin(S.root);pesan("Alamat fol
 // ---------------- lembar umum ----------------
 function bukaTirai(){$("tirai").classList.add("on")}
 const TNY={
+  kamusg:["Kamus global","Satu kamus untuk <b>semua game</b>, berisi teks pendek (maks. satu baris) yang sudah aman masuk ke game.<ul><li>Teks yang sangat pendek (mis. <i>はい</i>, <i>OK</i>) langsung dipakai; selebihnya jadi <b>referensi</b> untuk AI.</li><li>Satu teks bisa punya sampai 4 terjemahan; AI memilih sesuai konteks. Yang paling atas paling diutamakan.</li><li>Label <b>dikonfirmasi</b> = sudah kamu periksa/edit, <b>hasil AI</b> = belum diperiksa.</li><li>Terjemahan yang kamu buang tidak akan dimasukkan lagi oleh game mana pun.</li></ul>"],
   latar:["Proses di latar belakang","Kamu boleh menutup aplikasi atau mematikan layar; prosesnya tetap jalan.<ul><li>Kemajuan (persen) tampil di <b>notifikasi</b>.</li><li>Tombol <b>Hentikan</b> di notifikasi menghentikan dengan aman; hasil yang sudah jadi tetap tersimpan.</li><li>\"Menunggu jawabanmu\" = ada pertanyaan, ketuk notifikasinya.</li></ul>"],
   notif:["Notifikasi","Notifikasi dipakai untuk menampilkan persen kemajuan saat aplikasi ditinggal, dan kabar saat proses selesai. Bila dimatikan, proses <b>tetap jalan</b>, hanya kemajuannya tidak terlihat dari luar aplikasi."],
   kuota:["Pemakaian & kuota per key","Di bawah tiap key tampil pemakaian <b>hari ini</b>:<ul><li><b>permintaan</b> dan <b>token</b> yang sudah dipakai, serta jumlah yang <b>gagal/limit</b>;</li><li><b>lancar</b>: tidak ada masalah;</li><li><b>sempat dibatasi per menit</b>: normal, aplikasi menunggu sebentar atau memakai model lain;</li><li><b>kuota harian habis</b>: key/model itu sudah mencapai batas hari ini, aplikasi memakai key/model lain;</li><li><b>key ditolak</b>: key salah atau dicabut, ganti dengan key baru.</li></ul>Kuota harian kembali sekitar pukul <b>15.00 WIB</b>."],
@@ -1410,13 +1491,27 @@ function pilihanInline(prompt){
 function tombolOp(k,t,ket,kelas,def){
   return '<button class="btn '+(kelas||"")+'" data-j="'+esc(k)+'"><span class="k">'+esc(k)+'</span><span>'+esc(t)+(def?' <span class="mut kecil">(bawaan)</span>':'')+(ket?'<span class="ket">'+esc(ket)+'</span>':'')+'</span></button>';
 }
+/** Menu Pengaturan: baris bergaya pengaturan HP (label, keterangan, nilai/sakelar di kanan), tanpa nomor. */
+function menuSetelan(m){
+  let h="";
+  m.bagian.forEach(b=>{const isi=b.isi.filter(o=>o.k!=="0");if(!isi.length) return;
+    if(b.judul) h+='<div class="mgrup">'+esc(b.judul)+'</div>';
+    h+='<div class="setG">';
+    isi.forEach(o=>{const i=o.t.indexOf(": "),lb=i>0?o.t.slice(0,i):o.t,nl=i>0?o.t.slice(i+2):"";
+      const yn=/^(ya|tidak)$/.test(nl);
+      const kanan=yn?'<span class="sw'+(nl==="ya"?" on":"")+'"></span>':nl?'<span class="nl">'+esc(nl)+'</span>':'<span class="pnh">›</span>';
+      h+='<button class="setR" data-j="'+esc(o.k)+'"><span class="tl"><b>'+esc(lb)+'</b>'+(o.ket?'<span>'+esc(o.ket)+'</span>':'')+'</span>'+kanan+'</button>'});
+    h+='</div>'});
+  return h;
+}
 function bukaTanya(tq){
   const baris=tq.teks.replace(/\s+$/,"").split("\n"),t=baris[baris.length-1]||"Jawab:";
   const def=(/\[([^\]]*)\]\s*:?\s*$/.exec(t)||[])[1];
   let html="",judul="Pertanyaan",stat="",kaki="",ketik=true,besar=false;
   if(tq.menu){
     const m=tq.menu;judul=m.judul;stat=(m.status||[]).join("\n");kaki=m.kaki||"";ketik=false;besar=true;
-    m.bagian.forEach(b=>{if(b.judul) html+='<div class="mgrup">'+esc(b.judul)+'</div>';
+    if(m.judul==="Pengaturan") html=menuSetelan(m);
+    else m.bagian.forEach(b=>{if(b.judul) html+='<div class="mgrup">'+esc(b.judul)+'</div>';
       b.isi.forEach(o=>{html+=tombolOp(o.k,o.t,o.ket,(o.k===m.sorot?"sorot ":"")+(o.gaya==="bahaya"?"bahaya":""),def!==undefined&&o.k.toUpperCase()===String(def).toUpperCase())})});
   }else{
     const p=pilihanInline(t);
@@ -1438,7 +1533,7 @@ function bukaTanya(tq){
   $("sKirim").textContent=tq.rahasia?"Simpan":"Kirim";
   $("sPilihan").querySelectorAll("[data-j]").forEach(b=>b.onclick=()=>kirim(b.getAttribute("data-j")));
   $("sheet").classList.toggle("besar",besar);
-  $("sheet").scrollTop=0;$("sheet").classList.add("on");bukaTirai();$("pJawab").style.display="none";
+  $("sheet").classList.add("on");$("sheet").scrollTop=(tq.menu&&tq.menu.judul==="Pengaturan"&&S._gulirSet)||0;bukaTirai();$("pJawab").style.display="none";
   if(ketik) setTimeout(()=>$("sInput").focus(),250);
 }
 function tutupTanya(){
@@ -1446,7 +1541,7 @@ function tutupTanya(){
   if(!$("lembar").classList.contains("on")&&!$("mFolder").classList.contains("on")) $("tirai").classList.remove("on");
   if(tanyaNow) $("pJawab").style.display="";
 }
-function kirim(j){try{oct("jawab",[j])}catch(e){pesan(e.message);return}tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
+function kirim(j){S._gulirSet=$("sJudul").textContent==="Pengaturan"&&$("sheet").classList.contains("on")?$("sheet").scrollTop:0;try{oct("jawab",[j])}catch(e){pesan(e.message);return}tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
 $("sTutup").onclick=tutupTanya;
 $("sKirim").onclick=()=>kirim($("sInput").value);
 $("sInput").onkeydown=function(ev){if(ev.key==="Enter"){ev.preventDefault();kirim(this.value)}};

@@ -97,6 +97,8 @@ jobs:
         run: |
           mkdir -p hasil
           cp android/app/build/outputs/apk/release/*.apk "hasil/OneClickTranslate-${VERSI_APLIKASI}.apk"
+          # templat pembungkus game HTML5 (untuk penerjemah.py di Termux/PC: taruh di samping penerjemah.py)
+          cp android/pembungkus/build/outputs/apk/release/*.apk hasil/pembungkus.apk
           ls -l hasil
 
       - uses: actions/upload-artifact@v4

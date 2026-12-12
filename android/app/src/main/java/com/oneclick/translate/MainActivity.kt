@@ -122,13 +122,24 @@ class MainActivity : ComponentActivity() {
         return bin.absolutePath
     }
 
+    /** Salin assets/pembungkus.apk (templat APK game HTML5) ke folder aplikasi agar bisa dibaca Python. */
+    private fun siapkanPembungkus(): String? = try {
+        val tujuan = File(filesDir, "pembungkus.apk")
+        assets.open("pembungkus.apk").use { i -> tujuan.outputStream().use { o -> i.copyTo(o) } }
+        tujuan.absolutePath
+    } catch (_: Exception) {
+        null
+    }
+
     fun siapkanPython() {
         siap = ""
         thread(name = "siapkan") {
             siap = try {
                 val root = folderRoot()
                 if (jembatan.izinAda()) File(root).mkdirs()
-                Python.getInstance().getModule("app_api").callAttr("siapkan", root, siapkanBin(), Penanda)
+                val api = Python.getInstance().getModule("app_api")
+                api.callAttr("siapkan", root, siapkanBin(), Penanda)
+                siapkanPembungkus()?.let { api.callAttr("atur_pembungkus", it) }
                 "ok"
             } catch (e: Throwable) {
                 "Gagal menyiapkan Python: $e"

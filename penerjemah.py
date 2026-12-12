@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.12-f"
+VERSI = "2026.12.12-g"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -189,7 +189,9 @@ def aman_nama(n):
 JP = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
 HURUF = re.compile(r"[A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
 # kode kontrol RPG Maker, placeholder %1, tag <...>
-KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|%\d+|<[A-Za-z/][^<>\n]{0,40}>")
+# <tag> sesudah \n / \nc / \nr adalah kotak nama (Yanfly/VisuStella: \n<Nama>): isinya teks tampilan, bukan kode,
+# jadi tidak dihitung kode (\n<アリス> -> \n<Alice> bukan "kode berbeda").
+KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|\\[nN][cCrR](?=<)|%\d+|(?<!\\[nN])(?<!\\[nN][cCrR])<[A-Za-z/][^<>\n]{0,40}>")
 KODE_TYRANO = re.compile(r"\[(?:[^\[\]\n\"']|\"[^\"\n]*\"|'[^'\n]*'|\[[^\[\]\n]*\])*\]|%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*")
 
 
@@ -3344,6 +3346,7 @@ def pola_engine(pr):
     return KODE_RENPY if pr.engine == "RENPY" else KODE_RPGM
 
 
+RE_NAMA_KOTAK = re.compile(r"\\n[cr]?<([^<>\n]{1,24})>", re.I)      # Yanfly/VisuStella: \n<Nama>
 _ES = set("el la los las de que y en un una es por con para se su al lo como más pero sus le ya este sí porque esta entre "
           "cuando muy sin sobre también hasta hay donde quien desde todo nos durante todos uno les ni contra otros ese eso "
           "ante ellos esto antes algunos qué unos yo otro otra él tanto esa estos mucho nada ella estar estas algo tengo "
@@ -3354,14 +3357,14 @@ _EN = set("the and is are you to of in that it for on with as this was i we be h
 
 def terlihat_inggris(teks):
     """True bila teks (di luar kode) tampak berbahasa Inggris: >= 5 kata dan >= 35% kata umum Inggris."""
-    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[^>]*>|\{\d+\}", " ", teks)
+    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
     kata = re.findall(r"[a-z']+", t.lower())
     return len(kata) >= 5 and sum(w in _EN for w in kata) / len(kata) >= 0.35
 
 
 def deteksi_bahasa_teks(teks):
     """Perkiraan bahasa satu teks: Jepang (termasuk CJK/Korea) | Inggris | Spanyol | ? (tak jelas, mis. kata tunggal)."""
-    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[^>]*>|\{\d+\}", " ", teks)
+    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
     if JP.search(t) or re.search(r"[\uac00-\ud7af]", t):
         return "Jepang"
     kata = re.findall(r"[A-Za-z\u00c0-\u00ff']+", t.lower())
@@ -13850,6 +13853,383 @@ def aksi_kemas_apk(pr):
     return True
 
 
+# ---------------- APK dari game PC: game HTML5 (RPG Maker MV/MZ, TyranoScript) ----------------
+TEMPLAT_PEMBUNGKUS = ""              # aplikasi Android: path assets/pembungkus.apk yang sudah disalin (lihat app_api)
+MESIN_WEB = ("MV", "MZ", "TYRANO")
+PAKET_TEMPLAT = "com.oneclick.gamepembungkus"
+LABEL_TEMPLAT = "Game Android One Click Translate"
+_WEB_SIMPAN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ogg", ".m4a", ".mp3", ".opus", ".webm", ".mp4", ".ogv",
+               ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_", ".m4a_", ".woff", ".woff2", ".zip", ".7z"}
+_NWJS_EXT = (".exe", ".dll", ".pak", ".dat", ".bin", ".nexe", ".so", ".dylib", ".lnk")
+_NWJS_DIR = {"locales", "swiftshader", "pnacl", "save", "lib", "__macosx"}
+_NWJS_BERKAS = {"credits.html", "nw_100_percent.pak", "notification_helper.exe", "d3dcompiler_47.dll"}
+
+
+def templat_pembungkus():
+    """Templat APK pembungkus: dari aplikasi, atau pembungkus.apk di samping penerjemah.py / di folder kerja."""
+    for p in (TEMPLAT_PEMBUNGKUS, os.environ.get("OCT_PEMBUNGKUS"),
+              os.path.join(os.path.dirname(os.path.abspath(__file__)), "pembungkus.apk"),
+              os.path.join(ROOT, "pembungkus.apk")):
+        if p and os.path.isfile(p):
+            return p
+    return None
+
+
+def _axml_pool(data):
+    """Baca string pool AndroidManifest biner -> (offset chunk, ukuran chunk, flags, daftar string)."""
+    if struct.unpack_from("<H", data, 0)[0] != 0x0003:
+        raise ValueError("Bukan manifest biner (AXML).")
+    t, hs, size, n, ns, flags, s_start, _ = struct.unpack_from("<HHIIIIII", data, 8)
+    if t != 0x0001:
+        raise ValueError("String pool manifest tidak ditemukan.")
+    if ns:
+        raise ValueError("String pool bergaya belum didukung.")
+    offs = struct.unpack_from(f"<{n}I", data, 8 + hs)
+    dasar, utf8, out = 8 + s_start, flags & 0x100, []
+    for o in offs:
+        p = dasar + o
+        if utf8:
+            p += 2 if data[p] & 0x80 else 1                  # panjang karakter (dilewati)
+            nb = data[p]
+            if nb & 0x80:
+                nb = ((nb & 0x7F) << 8) | data[p + 1]
+                p += 2
+            else:
+                p += 1
+            out.append(data[p:p + nb].decode("utf-8", "replace"))
+        else:
+            nc = struct.unpack_from("<H", data, p)[0]
+            p += 2
+            if nc & 0x8000:
+                nc = ((nc & 0x7FFF) << 16) | struct.unpack_from("<H", data, p)[0]
+                p += 2
+            out.append(data[p:p + nc * 2].decode("utf-16-le", "replace"))
+    return 8, size, flags, hs, out
+
+
+def axml_string(data):
+    return _axml_pool(data)[4]
+
+
+def axml_ganti_string(data, peta):
+    """Ganti isi string di manifest biner (mis. nama paket & label). Indeks string tetap, jadi atribut yang
+    merujuknya ikut berubah. String pool ditulis ulang lengkap (panjang boleh berbeda)."""
+    awal, size, flags, hs, daftar = _axml_pool(data)
+    daftar = [peta.get(s, s) for s in daftar]
+    utf8 = flags & 0x100
+    isi, offs = bytearray(), []
+    for s in daftar:
+        offs.append(len(isi))
+        if utf8:
+            b = s.encode("utf-8")
+            for v in (len(s), len(b)):
+                isi += bytes([v]) if v < 0x80 else bytes([0x80 | (v >> 8), v & 0xFF])
+            isi += b + b"\0"
+        else:
+            b = s.encode("utf-16-le")
+            nc = len(b) // 2
+            isi += struct.pack("<H", nc) if nc < 0x8000 else struct.pack("<HH", 0x8000 | (nc >> 16), nc & 0xFFFF)
+            isi += b + b"\0\0"
+    while len(isi) % 4:
+        isi += b"\0"
+    tambahan_kepala = data[awal + 28:awal + hs]
+    s_start = hs + 4 * len(daftar)
+    baru_size = s_start + len(isi)
+    chunk = struct.pack("<HHIIIIII", 0x0001, hs, baru_size, len(daftar), 0, flags & 0x100, s_start, 0) + \
+        tambahan_kepala + struct.pack(f"<{len(daftar)}I", *offs) + bytes(isi)
+    hasil = bytearray(data[:awal] + chunk + data[awal + size:])
+    struct.pack_into("<I", hasil, 4, len(hasil))
+    return bytes(hasil)
+
+
+def nama_paket_game(nama):
+    """Nama paket Android tetap per game (update APK bisa dipasang di atas versi sebelumnya)."""
+    s = unicodedata.normalize("NFKD", nama).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9]", "", s)[:20]
+    if not s or not s[0].isalpha():
+        s = "g" + s
+    return f"com.oct.{s}.g{zlib.crc32(nama.encode('utf-8')) & 0xFFFFFF:06x}"
+
+
+def _baca_teks(p):
+    try:
+        with open(p, "rb") as f:
+            b = f.read()
+    except OSError:
+        return ""
+    for enc in ("utf-8-sig", "utf-16", "cp932"):
+        try:
+            return b.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return b.decode("utf-8", "replace")
+
+
+def info_game_web(root, engine):
+    """-> (judul, lebar, tinggi) dari data game (untuk nama aplikasi & orientasi layar)."""
+    judul, w, h = "", 816, 624
+    if engine in ("MV", "MZ"):
+        f = ci(ci(root, "data") or root, "System.json")
+        try:
+            sy = json.loads(_baca_teks(f)) if f else {}
+        except ValueError:
+            sy = {}
+        judul = str(sy.get("gameTitle") or "").strip()
+        adv = sy.get("advanced") or {}
+        if adv.get("screenWidth") and adv.get("screenHeight"):
+            w, h = int(adv["screenWidth"]), int(adv["screenHeight"])
+        else:                                             # MV: plugin inti (mis. YEP_CoreEngine) bisa mengubah ukuran
+            pj = _baca_teks(ci(ci(root, "js") or root, "plugins.js") or "")
+            mw = re.search(r'"Screen Width"\s*:\s*"(\d+)"', pj)
+            mh = re.search(r'"Screen Height"\s*:\s*"(\d+)"', pj)
+            if mw and mh:
+                w, h = int(mw.group(1)), int(mh.group(1))
+    else:
+        cfg = ci(ci(ci(root, "data") or root, "system") or root, "Config.tjs")
+        t = _baca_teks(cfg) if cfg else ""
+        m = re.search(r"^\s*;\s*System\.title\s*=\s*(.+?)\s*;?\s*$", t, re.M)
+        judul = m.group(1).strip() if m else ""
+        mw = re.search(r"^\s*;\s*scWidth\s*=\s*(\d+)", t, re.M)
+        mh = re.search(r"^\s*;\s*scHeight\s*=\s*(\d+)", t, re.M)
+        if mw and mh:
+            w, h = int(mw.group(1)), int(mh.group(1))
+    if not judul:
+        m = re.search(r"<title>\s*([^<]+?)\s*</title>", _baca_teks(ci(root, "index.html") or ""), re.I)
+        judul = m.group(1) if m else ""
+    return judul, w, h
+
+
+def _ikon_game_web(root, folder):
+    """Path ikon game (icon/icon.png atau ikon jendela NW.js di package.json), atau None."""
+    calon = [os.path.join(root, "icon", "icon.png"), os.path.join(folder, "icon", "icon.png")]
+    for d in (root, os.path.dirname(root), folder):
+        pj = ci(d, "package.json")
+        if pj:
+            try:
+                ik = (json.loads(_baca_teks(pj)).get("window") or {}).get("icon")
+                if ik:
+                    calon.append(os.path.join(d, ik))
+            except (ValueError, AttributeError):
+                pass
+    calon += [os.path.join(root, "favicon.ico"), os.path.join(root, "tyrano", "images", "system", "icon.png")]
+    for p in calon:
+        if p and os.path.isfile(p) and os.path.getsize(p) > 100:
+            return p
+    return None
+
+
+def buat_ikon_apk(sumber, judul):
+    """PNG 512x512 untuk ikon aplikasi. Tanpa Pillow: PNG asli dipakai apa adanya (None bila bukan PNG)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        if sumber and sumber.lower().endswith(".png"):
+            return _baca_byte(sumber)
+        return None
+    W = 512
+    try:
+        if sumber:
+            im = Image.open(sumber)
+            im = im.convert("RGBA")
+            im.thumbnail((W, W), Image.LANCZOS)
+            if im.width < W * 0.6:                              # ikon kecil: perbesar halus
+                k = W / max(im.width, im.height)
+                im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+            kanvas = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+            kanvas.paste(im, ((W - im.width) // 2, (W - im.height) // 2), im)
+            b = io.BytesIO()
+            kanvas.save(b, "PNG", optimize=True)
+            return b.getvalue()
+    except Exception:
+        pass
+    # tanpa ikon: gradasi warna + huruf pertama judul
+    h = zlib.crc32(judul.encode("utf-8"))
+    a = ((h >> 16) & 0x7F) + 60, ((h >> 8) & 0x7F) + 60, (h & 0x7F) + 110
+    c = (a[0] // 2, a[1] // 2, min(255, a[2] + 40))
+    im = Image.new("RGBA", (W, W))
+    d = ImageDraw.Draw(im)
+    for y in range(W):
+        t = y / W
+        d.line([(0, y), (W, y)], fill=tuple(int(a[i] + (c[i] - a[i]) * t) for i in range(3)) + (255,))
+    huruf = (re.sub(r"[^\w]", "", judul) or "G")[0].upper()
+    font = None
+    for nama in ("DejaVuSans-Bold.ttf", "/system/fonts/Roboto-Bold.ttf", "/system/fonts/NotoSansCJK-Regular.ttc"):
+        try:
+            font = ImageFont.truetype(nama, 300)
+            break
+        except Exception:
+            continue
+    if font is None:
+        try:
+            font = ImageFont.load_default(size=300)
+        except Exception:
+            font = None
+    if font is not None:
+        d.text((W / 2, W / 2), huruf, fill=(255, 255, 255, 240), font=font, anchor="mm")
+    b = io.BytesIO()
+    im.save(b, "PNG", optimize=True)
+    return b.getvalue()
+
+
+def _js_android(engine, ada_m4a):
+    """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
+    baris = ["/* One Click Translate: penyesuaian game PC untuk Android */", "(function(){"]
+    if engine == "MV" and not ada_m4a:
+        # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
+        baris.append("  if(window.AudioManager){AudioManager.audioFileExt=function(){return '.ogg';};}")
+    baris.append("})();")
+    return "\n".join(baris) + "\n"
+
+
+def _sisip_skrip(html, nama_js):
+    tag = f'<script type="text/javascript" src="{nama_js}"></script>\n'.encode()
+    m = None
+    for m in re.finditer(rb"</body\s*>", html, re.I):
+        pass
+    if m:
+        return html[:m.start()] + tag + html[m.start():]
+    return html + b"\n" + tag
+
+
+def _tandatangani(p):
+    """Tanda tangani APK dengan kunci bersama. -> True / False."""
+    alat, ks = alat_tanda_tangan(), _kunci_apk()
+    if not (alat["apksigner"] and ks):
+        print("  [!] apksigner/keytool belum ada -> APK belum ditandatangani dan BELUM bisa dipasang.")
+        print("      Pasang: pkg install apksigner openjdk-17   lalu ulangi.")
+        return False
+    if PENANDA is not None:
+        err = str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah") or "")
+        if err:
+            print(f"  [!] Gagal menandatangani: {err[:300]}")
+            return False
+        return True
+    r = subprocess.run([alat["apksigner"], "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}",
+                        "--key-pass", f"pass:{KUNCI_PASS}", "--ks-key-alias", "penerjemah", p],
+                       capture_output=True, text=True)
+    if os.path.exists(p + ".idsig"):
+        os.remove(p + ".idsig")
+    if r.returncode != 0:
+        print(f"  [!] Gagal menandatangani: {(r.stderr or r.stdout).strip()[:300]}")
+        return False
+    return True
+
+
+def file_apk_web(pr):
+    return os.path.join(DIR_APK_HASIL, f"{aman_nama(pr.nama)}_android.apk")
+
+
+def aksi_apk_web(pr, opsi=None):
+    """Bangun APK Android dari game PC HTML5 (RPG Maker MV/MZ, TyranoScript) dengan templat pembungkus WebView.
+    opsi (untuk uji/otomatis): {sumber: 'asli'|'kecil', nama, orientasi: landscape|portrait|sensor}."""
+    opsi = opsi or {}
+    if pr.engine not in MESIN_WEB:
+        print("Fitur ini khusus RPG Maker MV/MZ dan TyranoScript (game HTML5).")
+        if pr.engine == "RGSS":
+            print("RPG Maker XP/VX/VX Ace adalah program Windows: mainkan lewat JoiPlay.")
+        return False
+    if dari_apk(pr):
+        print("Game ini berasal dari APK: pakai menu K (Buat APK hasil terjemahan).")
+        return False
+    tpl = templat_pembungkus()
+    if not tpl:
+        print("Templat pembungkus (pembungkus.apk) tidak ditemukan. Di aplikasi Android templat sudah terpasang;")
+        print("di Termux/PC, unduh pembungkus.apk dari halaman Releases dan taruh di samping penerjemah.py.")
+        return False
+    print(f"\n== BUAT APK DARI GAME PC: {pr.nama} ==")
+    sumber = pr.folder
+    kecil = os.path.join(DIR_ANDROID, pr.nama)
+    if os.path.isdir(kecil) and cek_root(kecil):
+        pakai = opsi.get("sumber")
+        if pakai is None:
+            pakai = "kecil" if tanya("Pakai salinan hasil Kecilkan ukuran (APK lebih kecil)? (y/n)", "y").lower().startswith("y") else "asli"
+        if pakai == "kecil":
+            sumber = kecil
+            print(f"  Sumber: salinan yang sudah dikecilkan ({kecil})")
+    else:
+        print("  Tips: jalankan Kecilkan ukuran (menu 15, simpan ke _android) dulu agar APK jauh lebih kecil.")
+    r = cek_root(sumber)
+    root = r[2] if r and r[0] == pr.engine else None
+    if not root or not ci(root, "index.html"):
+        print("  [!] index.html game tidak ditemukan. Game ini mungkin terkemas (mis. app.asar / exe NW.js) dan perlu dibongkar dulu.")
+        return False
+    judul, w, h = info_game_web(root, pr.engine)
+    judul = (judul or pr.nama).strip()[:50]
+    nama_app = (opsi.get("nama") or tanya("Nama aplikasi di HP", judul)).strip()[:50] or judul
+    bawaan = "2" if h > w * 1.05 else "1"
+    o = opsi.get("orientasi")
+    if not o:
+        j = tanya(f"Orientasi layar (game {w}x{h}): 1 mendatar (landscape) | 2 tegak (portrait) | 3 ikut putaran HP", bawaan)
+        o = {"2": "portrait", "3": "sensor"}.get(j.strip(), "landscape")
+    paket = nama_paket_game(pr.nama)
+
+    z = zipfile.ZipFile(tpl)
+    try:
+        man = axml_ganti_string(z.read("AndroidManifest.xml"), {PAKET_TEMPLAT: paket, LABEL_TEMPLAT: nama_app})
+    except (KeyError, ValueError) as e:
+        print(f"  [!] Templat pembungkus rusak: {e}")
+        return False
+    if paket not in axml_string(man):
+        print("  [!] Templat pembungkus tidak cocok (nama paket templat tidak ditemukan).")
+        return False
+    ganti = {"AndroidManifest.xml": man}
+    ikon = buat_ikon_apk(_ikon_game_web(root, sumber), nama_app)
+    if ikon:
+        png = [n for n in z.namelist() if n.startswith("res/") and n.lower().endswith(".png")]
+        for n in [n for n in png if os.path.basename(n).lower() == "ikon.png"] or png:   # templat: res/drawable-nodpi*/ikon.png
+            ganti[n] = ikon
+    isi = _bangun_wadah(z, ganti, {})
+
+    ada_m4a, n_file, total = False, 0, 0
+    for akar, ds, fs in os.walk(root):
+        rel_akar = os.path.relpath(akar, root).replace(os.sep, "/")
+        atas = rel_akar == "."
+        ds[:] = sorted(d for d in ds if not d.startswith(".") and not (atas and d.lower() in _NWJS_DIR))
+        for f in sorted(fs):
+            fl = f.lower()
+            if atas and (fl.endswith(_NWJS_EXT) or fl in _NWJS_BERKAS):
+                continue
+            if fl in (APK_INFO.lower(), "thumbs.db", "desktop.ini") or fl.endswith((".bak", ".tmp")):
+                continue
+            p = os.path.join(akar, f)
+            rel = f if atas else f"{rel_akar}/{f}"
+            if fl.endswith((".m4a", ".m4a_", ".rpgmvm")):
+                ada_m4a = True
+            nama = "assets/www/" + rel
+            wkt = _dos_waktu(zipfile.ZipInfo(date_time=time.localtime(os.path.getmtime(p))[:6]))
+            if rel.lower() == "index.html":
+                isi.append(_entri_baru(nama, _sisip_skrip(_baca_byte(p), "oct_android.js"), 8, wkt))
+            else:
+                m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
+                isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_baru(n, _baca_byte(p), m, w))
+            n_file += 1
+            total += os.path.getsize(p)
+    isi.append(_entri_baru("assets/www/oct_android.js", _js_android(pr.engine, ada_m4a).encode(), 8, (33, 0)))
+    atur = {"engine": pr.engine, "orientasi": o, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI}
+    isi.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
+    print(f"  {n_file} file game ({fmt_ukuran(total)}) · paket {paket} · layar {o}")
+
+    os.makedirs(DIR_APK_HASIL, exist_ok=True)
+    akhir = file_apk_web(pr)
+    tmp = akhir + ".tmp"
+    try:
+        zip_tulis_rapi(tmp, isi)
+    except RuntimeError as e:
+        print(f"  [!] {e}")
+        return False
+    finally:
+        z.close()
+    if not _tandatangani(tmp):
+        os.replace(tmp, akhir[:-4] + "_belum_ditandatangani.apk")
+        return False
+    os.replace(tmp, akhir)
+    print(f"Hasil: {akhir} ({fmt_ukuran(os.path.getsize(akhir))})")
+    print(f"Nama aplikasi: {nama_app}. Data simpanan game tersimpan di dalam aplikasi ini (tidak ikut save versi PC).")
+    print("Tombol kembali: RPG Maker = batal/menu (Esc); TyranoScript = tanya keluar.")
+    print("Bila ada plugin khusus PC (Steam, akses file), sebagian fitur game bisa tidak jalan.")
+    return True
+
+
 def _wadah_obb(wn):
     return wn.lower().endswith(".obb")
 
@@ -14496,10 +14876,16 @@ def sinkron_global(pr, entries, pola, tampil=True):
         if not slot["arti"]:
             del g["isi"][k]
     jml = 0
+    tolak = g.get("tolak") or {}                               # arti yang kamu hapus/ganti lewat editor kamus global
     for k, s in _sumbangan(entries, pola, hanya_global=True).items():
+        ditolak = set(tolak.get(k) or ())
+        if ditolak and all(kt in ditolak for kt in s["arti"]) and k not in g["isi"]:
+            continue
         slot = g["isi"].setdefault(k, {"contoh": s["contoh"], "arti": []})
         idx = {kunci_setara(a["t"]): a for a in slot["arti"]}
         for kt, a in s["arti"].items():
+            if kt in ditolak:
+                continue
             x = idx.get(kt)
             if x is None:
                 x = {"t": a["t"], "konteks": dict(a["konteks"], game=nama), "sumber": {}}
@@ -14524,6 +14910,83 @@ def sinkron_global(pr, entries, pola, tampil=True):
     if tampil:
         print(f"[Kamus global] {jml} arti dari game ini tercatat (kontribusi sebelumnya diganti).")
     return jml
+
+
+# ---- editor kamus global (aplikasi: Alat > Kamus global) ----
+_LABEL_STATUS_G = {"manual": "dikonfirmasi", "setara": "sama dengan asli", "otomatis": "hasil AI", "lama": "referensi lama"}
+
+
+def kamus_global_daftar(cari="", batas=200):
+    """Isi kamus global untuk ditampilkan/disunting. cari = potongan teks asli atau terjemahan."""
+    g = _muat_global()
+    q = (cari or "").strip().lower()
+    out = []
+    for k, slot in g["isi"].items():
+        asli = slot.get("contoh") or k
+        arti = slot.get("arti") or []
+        if q and q not in asli.lower() and not any(q in a.get("t", "").lower() for a in arti):
+            continue
+        item = []
+        for a in arti:
+            inf = _info_global(a)
+            item.append({"t": a.get("t", ""), "status": inf["status"], "label": _LABEL_STATUS_G.get(inf["status"], inf["status"]),
+                         "aktif": inf["aktif"], "games": [x for x in inf["games"] if not x.startswith("(")],
+                         "kamu": "(manual)" in (a.get("sumber") or {})})
+        out.append({"k": k, "asli": asli, "arti": item})
+    out.sort(key=lambda x: x["asli"].lower())
+    return {"total": len(g["isi"]), "cocok": len(out), "item": out[:max(1, int(batas))],
+            "aktif": bool(SET.get("kamus_global", True) and SET.get("pakai_kamus", True)), "berkas": KAMUS_GLOBAL}
+
+
+def kamus_global_simpan(k, daftar_t, asli=None):
+    """Ganti daftar arti satu isi kamus global dengan daftar_t (urutan = prioritas). Arti yang tetap ada dipertahankan
+    (riwayatnya tidak hilang); arti baru/diubah dicatat sebagai suntinganmu; arti yang dibuang tidak dimasukkan lagi
+    saat Inject berikutnya. daftar kosong = hapus isi ini. k kosong + asli = tambah isi baru. -> jumlah arti tersimpan."""
+    g = _muat_global()
+    if not k:
+        asli = (asli or "").strip()
+        if not asli:
+            raise ValueError("Teks asli belum diisi.")
+        k = kunci_setara(asli)
+    slot = g["isi"].get(k) or {"contoh": (asli or "").strip() or k, "arti": []}
+    lama = {kunci_setara(a["t"]): a for a in slot.get("arti") or []}
+    tolak = g.setdefault("tolak", {})
+    baru, sudah = [], set()
+    for t in daftar_t or []:
+        t = str(t).strip()
+        if not t:
+            continue
+        kt = kunci_setara(t)
+        if kt in sudah:
+            continue
+        sudah.add(kt)
+        a = lama.get(kt)
+        if a is None:
+            a = {"t": t, "konteks": {}, "sumber": {}}
+        if a["t"] != t or kt not in lama:
+            a["t"] = t
+            a.pop("lama", None)
+            a.pop("diganti", None)
+            a.setdefault("sumber", {})["(manual)"] = {"n": 1, "manual": 1}
+        baru.append(a)
+    if len(baru) > MAKS_ARTI:
+        raise ValueError(f"Paling banyak {MAKS_ARTI} terjemahan untuk satu teks.")
+    buang = [kt for kt in lama if kt not in sudah]
+    if buang:
+        tolak[k] = sorted(set(tolak.get(k) or []) | set(buang))
+    if k in tolak:
+        tolak[k] = [x for x in tolak[k] if x not in sudah]
+        if not tolak[k]:
+            del tolak[k]
+    if not tolak:
+        g.pop("tolak", None)
+    if baru:
+        slot["arti"] = baru
+        g["isi"][k] = slot
+    else:
+        g["isi"].pop(k, None)
+    simpan_json(KAMUS_GLOBAL, g)
+    return len(baru)
 
 
 def entri_aktif_aman(pr, data, pola, aktif=False):
@@ -17394,7 +17857,6 @@ def muat_entries(pr):
 
 
 RE_KODE_WARNA = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[{}|.!<>^$]")
-RE_NAMA_KOTAK = re.compile(r"\\n[cr]?<([^<>\n]{1,24})>", re.I)      # Yanfly/VisuStella: \n<Nama>
 
 
 def tebak_pembicara(teks):
@@ -18162,43 +18624,46 @@ def samarkan(k):
 def menu_pengaturan():
     while True:
         print()
+        yt = lambda v: "ya" if v else "tidak"
         UI.menu("Pengaturan", [
             ("API & penyedia", [
-                ("1", f"Tambah API key Gemini (tersimpan: {len(SET['gemini_keys'])})"),
-                ("2", f"Tambah API key Groq (tersimpan: {len(SET['groq_keys'])})"),
-                ("40", f"Tambah API key OpenRouter (tersimpan: {len(SET.get('openrouter_keys', []))}) - model gratis :free"),
+                ("1", f"API key Gemini: {len(SET['gemini_keys'])} tersimpan", "", "Tambah key baru (gratis di aistudio.google.com)"),
+                ("2", f"API key Groq: {len(SET['groq_keys'])} tersimpan", "", "Tambah key baru (gratis di console.groq.com)"),
+                ("40", f"API key OpenRouter: {len(SET.get('openrouter_keys', []))} tersimpan", "", "Tambah key baru; hanya model gratis (:free) yang dipakai"),
                 ("3", "Lihat / hapus API key"),
-                ("6", f"Penyedia utama: {SET['penyedia_utama']}"),
-                ("15", "Cek AI (key, model, sisa kuota)")]),
+                ("6", f"Penyedia utama: {SET['penyedia_utama']}", "", "AI yang dicoba lebih dulu; yang lain jadi cadangan"),
+                ("24", f"Penyedia lain (kompatibel OpenAI): {len(SET['penyedia_lain'])} terpasang"),
+                ("15", "Cek AI", "", "Uji key, model yang bisa dipakai, dan sisa kuota")]),
             ("Penerjemahan", [
-                ("4", f"Pekerja paralel: {SET['pekerja'] or 'otomatis'} (0 = otomatis, 2 per key; isi 1-2 bila sering kena limit)"),
                 ("5", f"Bahasa sumber: {SET['bahasa_sumber']}"),
-                ("10", f"Hanya terjemahkan bahasa sumber: {'ya' if SET['saring_bahasa'] else 'tidak'}"),
-                ("12", f"Pakai kamus: {'ya' if SET['pakai_kamus'] else 'tidak'}"),
-                ("13", f"Kamus global antar game (diisi saat Inject): {'ya' if SET['kamus_global'] else 'tidak'}"),
-                ("16", f"Perkiraan + tawaran uji 30 baris: {'ya' if SET['konfirmasi_mulai'] else 'tidak'}"),
-                ("26", f"Format balasan AI: {SET['format_balasan']} (otomatis = JSON bila model mendukung | baris)"),
-                ("27", f"Jumlah titik pulih Inject yang disimpan: {SET['riwayat_maks']}"),
-                ("28", f"Batas kalimat mirip (referensi kamus): {int(float(SET.get('batas_mirip', 0.85)) * 100)}%"),
-                ("25", f"Ekstrak teks berisiko ke perlu_tinjau/skrip_dan_komentar.json (komentar/script/plugin): {'ya' if SET['ekstrak_tinjau'] else 'tidak'}"),
-                ("18", f"Analisis awal cerita & tokoh: {SET['analisis_awal']} (tanya | otomatis | mati)"),
-                ("23", f"Isi baris penuh sebelum pindah baris (RPG Maker): {'ya' if SET['rapikan_paragraf'] else 'tidak, pertahankan baris dari AI'}"),
-                ("22", f"Faktor lebar baris (mode otomatis): {SET['faktor_lebar']}"),
-                ("21", f"Ukuran gambar pengganti: {SET['gambar_ukuran']} (pad | crop | resize | otomatis | mati)"),
-                ("20", f"Nama diri: {'nama orang/tempat/item/skill/sihir tidak diartikan, Jepang ditulis Romaji' if SET['aturan_nama'] == 'romaji' else 'bebas (ikut glosarium)'}")]),
-            ("RPG Maker", [
-                ("7", f"Bungkus baris dialog: {SET['mode_bungkus']}{' ' + str(SET['lebar_bungkus']) if SET['mode_bungkus'] == 'tetap' else ''}"),
+                ("10", f"Hanya terjemahkan bahasa sumber: {yt(SET['saring_bahasa'])}", "", "Teks berbahasa lain dibiarkan apa adanya"),
+                ("4", f"Pekerja paralel: {SET['pekerja'] or 'otomatis'}", "", "0 = otomatis; isi 1-2 bila sering kena limit"),
+                ("16", f"Perkiraan + uji 30 baris: {yt(SET['konfirmasi_mulai'])}", "", "Tampilkan perkiraan waktu dan tawarkan uji coba sebelum mulai"),
+                ("18", f"Analisis awal cerita & tokoh: {SET['analisis_awal']}", "", "tanya | otomatis | mati"),
+                ("26", f"Format balasan AI: {SET['format_balasan']}", "", "otomatis = JSON bila model mendukung; baris = cara lama"),
+                ("20", f"Nama diri: {SET['aturan_nama']}", "", "romaji = nama orang/tempat/item tidak diartikan, Jepang ditulis Romaji; bebas = ikut glosarium")]),
+            ("Kamus & istilah", [
+                ("12", f"Pakai kamus: {yt(SET['pakai_kamus'])}"),
+                ("13", f"Kamus global antar game: {yt(SET['kamus_global'])}", "", "Diisi otomatis saat Inject, dipakai di game lain"),
+                ("28", f"Batas kalimat mirip: {int(float(SET.get('batas_mirip', 0.85)) * 100)}%", "", "Kalimat semirip ini dijadikan referensi dari kamus")]),
+            ("Baris & kotak teks (RPG Maker)", [
+                ("7", f"Bungkus baris dialog: {SET['mode_bungkus']}{' ' + str(SET['lebar_bungkus']) if SET['mode_bungkus'] == 'tetap' else ''}", "", "otomatis | mati | angka huruf per baris"),
+                ("22", f"Faktor lebar baris: {SET['faktor_lebar']}", "", "Untuk mode otomatis; makin kecil makin pendek"),
                 ("8", f"Maks baris per kotak: {SET['maks_baris_kotak']}"),
-                ("9", f"Ikut ekstrak teks .js (MV/MZ): {'ya' if SET['sertakan_js'] else 'tidak'}"),
-                ("14", f"File data tambahan yang dilewati: {', '.join(SET['rgss_lewati']) or '(tidak ada)'}"),
-                ("17", f"Database & System RPG Maker: {SET['db_mode']} (aman | dialog | semua)"),
-                ("24", f"Penyedia AI lain (kompatibel OpenAI): {len(SET['penyedia_lain'])} terpasang"),
-                ("19", f"VX/Ace/XP: ikut ambil Comment & string Script di event: {'ya' if SET['rgss_skrip_teks'] else 'tidak'}")]),
-            ("Tampilan menu (RPG Maker)", [
-                ("29", f"Batas lebar teks menu/nama: {'ya' if SET.get('batas_ui', True) else 'tidak'} (kepanjangan = kembali ke asli)"),
-                ("30", f"Toleransi lebar UI: {int(float(SET.get('toleransi_ui', 1.3)) * 100)}% dari lebar asli")]),
-            ("Android", [("31", f"Tingkat kompres bawaan: {SET.get('tingkat_kompres', 'sedang')} (ringan | sedang 85% | kuat 75%)")]),
-            ("KiriKiri", [("11", f"Buat patch.xp3: {'ya' if SET['buat_patch_xp3'] else 'tidak'}")]),
+                ("23", f"Isi baris penuh dulu: {yt(SET['rapikan_paragraf'])}", "", "tidak = pertahankan pindah baris dari AI"),
+                ("29", f"Batasi lebar teks menu/nama: {yt(SET.get('batas_ui', True))}", "", "Teks yang kepanjangan kembali ke asli"),
+                ("30", f"Toleransi lebar menu: {int(float(SET.get('toleransi_ui', 1.3)) * 100)}%", "", "Dari lebar teks asli")]),
+            ("Ekstrak teks (RPG Maker)", [
+                ("17", f"Database & System: {SET['db_mode']}", "", "aman | dialog | semua"),
+                ("9", f"Ikut ekstrak teks .js (MV/MZ): {yt(SET['sertakan_js'])}"),
+                ("25", f"Pisahkan teks berisiko: {yt(SET['ekstrak_tinjau'])}", "", "Komentar/script/plugin ke perlu_tinjau/skrip_dan_komentar.json"),
+                ("19", f"Comment & Script event (VX/Ace/XP): {yt(SET['rgss_skrip_teks'])}"),
+                ("14", f"File data yang dilewati: {len(SET['rgss_lewati'])} file", "", ", ".join(SET['rgss_lewati']) or "(tidak ada)")]),
+            ("Lainnya", [
+                ("21", f"Ukuran gambar pengganti: {SET['gambar_ukuran']}", "", "pad | crop | resize | otomatis | mati"),
+                ("27", f"Titik pulih Inject disimpan: {SET['riwayat_maks']}"),
+                ("31", f"Tingkat kompres Android: {SET.get('tingkat_kompres', 'sedang')}", "", "ringan | sedang 85% | kuat 75%"),
+                ("11", f"Buat patch.xp3 (KiriKiri): {yt(SET['buat_patch_xp3'])}")]),
             (None, [("0", "Kembali")]),
         ])
         p = tanya("Pilih", "0")
@@ -18500,6 +18965,8 @@ def jalankan_pilihan(pr, p):
             aksi_kemas_apk(pr)
     elif p == "K" and dari_apk(pr):
         aksi_kemas_apk(pr)
+    elif p == "W" and pr.engine in MESIN_WEB and not dari_apk(pr):
+        aksi_apk_web(pr)
     elif p == "15":
         aksi_kompres(pr)
     elif p in ("?", "H"):
@@ -18558,6 +19025,8 @@ def jalankan_menu(pr):
                 ("13", "Gambar berisi tulisan: pindai & ganti"),
                 ("14", "Cari kalimat yang belum terambil (RPG Maker XP/VX/Ace)")]),
             ("Android", ([("K", "Buat APK hasil terjemahan", "", "APK baru + tanda tangan, siap dipasang.")] if apk else []) +
+                        ([("W", "Buat APK Android dari game PC", "", "Game HTML5 jadi aplikasi Android sendiri, siap dipasang.")]
+                         if pr.engine in MESIN_WEB and not apk else []) +
                         [("15", "Kecilkan ukuran game (gambar/audio/video)", "", "Tanpa menghapus file; kualitas turun maks 25%.")]),
             ("Kalau ada masalah", [
                 ("4", "Pulihkan / batalkan perubahan pada game", "bahaya", "Kembalikan game ke sebelum Inject, sebagian atau semua."),
