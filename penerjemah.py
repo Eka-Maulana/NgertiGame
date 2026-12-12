@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.11-i"
+VERSI = "2026.12.12-a"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -7282,7 +7282,9 @@ def jalankan_kompres(pr, tingkat):
             if out:
                 hasil[rel] = out
             if selesai % 25 == 0 or selesai == len(media):
-                simpan_json(f_idx, idx)
+                with kunci_idx:                  # pekerja lain sedang menambah idx: simpan salinannya
+                    salin = dict(idx)
+                simpan_json(f_idx, salin)
                 print(f"  {selesai}/{len(media)}  ({fmt_waktu(time.time() - t0)})", end="\r")
     print()
     simpan_json(f_idx, idx)

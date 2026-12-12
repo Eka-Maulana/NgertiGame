@@ -126,7 +126,8 @@ _JENIS_KEY = {"gemini": "gemini_keys", "groq": "groq_keys"}
 def pengaturan_ai():
     S = P.SET
     try:
-        harian = P.baca_pakai_harian().get("key", {})
+        with P._kunci_pakai:
+            harian = json.loads(json.dumps(P.baca_pakai_harian().get("key", {})))
     except Exception:
         harian = {}
     sekarang = time.time()
@@ -809,6 +810,10 @@ def ringkas_proses():
             r["teks"] = (r["teks"] + " · " if r["teks"] else "") + st
         if not r["teks"]:
             r["teks"] = K.baris_akhir
+        if r["persen"] is None and not K.selesai:          # mis. kompres: "  500/1609  (01:17)"
+            m = re.match(r"\s*(\d+)/(\d+)\b", K.baris_akhir or "")
+            if m and int(m.group(2)) > 0:
+                r["persen"] = min(100, int(m.group(1)) * 100 // int(m.group(2)))
     return r
 
 

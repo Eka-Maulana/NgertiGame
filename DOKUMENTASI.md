@@ -562,6 +562,9 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **2026.12.12-a**
+  - Perbaikan: kompres media (menu 15) kadang berhenti dengan galat `dictionary changed size during iteration` pada game dengan banyak file. Indeks cache disimpan saat pekerja paralel lain masih menambah isinya; sekarang yang disimpan adalah salinannya, diambil di bawah kunci.
+  - Aplikasi: notifikasi latar belakang ikut menampilkan persen saat kompres. Data pemakaian harian disalin di bawah kunci saat Pengaturan AI dibuka.
 - **2026.12.11-i** (aplikasi 1.0.6)
   - Aplikasi: proses berjalan di **latar belakang** dengan notifikasi persen kemajuan dan tombol Hentikan.
   - Aplikasi: status kuota per key, cek kode sebelum Inject, edit langsung di Cek mutu, ekspor/impor pekerjaan, patch terjemahan, terjemah ulang dengan model terbaik, istilah antar game satu seri.
