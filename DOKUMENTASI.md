@@ -1,7 +1,7 @@
 # Penerjemah Game Terpadu — Dokumentasi
 
-Versi program: **2026.12.11-f**
-Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**.
+Versi program: **2026.12.12-e** (aplikasi Android v1.0.7)
+Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**, dan 19 engine visual novel Jepang (lihat bagian 3).
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
 Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
 
