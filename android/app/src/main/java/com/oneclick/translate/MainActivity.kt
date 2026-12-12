@@ -104,7 +104,8 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("oct", Context.MODE_PRIVATE).edit().putString("root", p).apply()
     }
 
-    /** Program bawaan (ffmpeg, ffprobe, pngkecil) ada di nativeLibraryDir sebagai lib*.so; dibuat tautan bernama biasa. */
+    /** Program bawaan (ffmpeg, pngkecil) ada di nativeLibraryDir sebagai lib*.so; dibuat tautan bernama biasa.
+     *  (ffprobe tidak lagi dibawa; tautan lama dibersihkan.) */
     private fun siapkanBin(): String {
         val bin = File(filesDir, "bin")
         bin.mkdirs()

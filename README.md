@@ -91,7 +91,10 @@ Cukup **satu key** untuk mulai. Kalau kuota satu penyedia habis, aplikasi otomat
 
 ### 📱 Aplikasi Android (disarankan)
 
-1. Unduh `OneClickTranslate-x.y.z.apk` dari halaman [**Releases**](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest), lalu pasang. Butuh Android 8.0 atau lebih baru (ARM 64-bit atau 32-bit).
+1. Unduh APK dari halaman [**Releases**](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest), lalu pasang. Butuh Android 8.0 atau lebih baru.
+   - `OneClickTranslate-x.y.z-arm64.apk`: untuk hampir semua HP (ARM 64-bit). Pilih ini bila ragu.
+   - `OneClickTranslate-x.y.z-arm32.apk`: hanya untuk HP lama 32-bit (bila yang arm64 menolak dipasang).
+   - Setelah terpasang, versi baru bisa diunduh dan dipasang langsung dari aplikasi (**Pengaturan › Pembaruan aplikasi**); file yang cocok untuk HP-mu dipilih otomatis.
    > **Pindah dari versi 1.0.8 atau lebih lama?** Mulai versi 1.0.8b aplikasi memakai kunci tanda tangan baru, jadi tidak bisa dipasang di atas versi lama. Hapus dulu aplikasi lamanya (game, terjemahan, dan API key di folder `OneClickTranslate` tidak ikut terhapus; bila folder kerja pernah kamu ganti, pilih lagi foldernya), lalu pasang versi baru. Pembaruan berikutnya bisa dipasang di atasnya seperti biasa.
 2. Buka aplikasi dan izinkan **akses semua file**. Game disimpan di folder `OneClickTranslate` di memori HP.
 3. Buka **Pengaturan**, lalu tempel API key (lihat tabel di atas).

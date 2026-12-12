@@ -75,6 +75,7 @@ def siapkan(root, dir_bin="", penanda=None):
         P.PENANDA = penanda
     if _PEMBUNGKUS:
         P.TEMPLAT_PEMBUNGKUS = _PEMBUNGKUS
+    P.DAYA = _status_daya
     _pasang_tampilan()
     os.makedirs(P.KERJA, exist_ok=True)
     P.muat_pengaturan()
@@ -136,6 +137,29 @@ def _pasang_tampilan():
 _JENIS_KEY = {"gemini": "gemini_keys", "groq": "groq_keys", "openrouter": "openrouter_keys"}
 
 
+def _status_daya():
+    """Baterai & suhu HP dari Android (siaran sticky ACTION_BATTERY_CHANGED). None bila tidak di Android."""
+    try:
+        from java import jclass
+    except ImportError:
+        return None
+    ctx = jclass("com.chaquo.python.Python").getPlatform().getApplication()
+    i = ctx.registerReceiver(None, jclass("android.content.IntentFilter")("android.intent.action.BATTERY_CHANGED"))
+    if i is None:
+        return None
+    lv, sk = i.getIntExtra("level", -1), i.getIntExtra("scale", 100)
+    suhu = i.getIntExtra("temperature", -1)
+    return {"persen": int(lv * 100 / sk) if lv >= 0 and sk > 0 else None,
+            "suhu": suhu / 10 if suhu > 0 else None, "cas": i.getIntExtra("plugged", 0) != 0}
+
+
+def atur_hemat_daya(nyala):
+    P.SET["hemat_daya"] = bool(nyala)
+    P.simpan_pengaturan()
+    P._HEMAT[0] = 0
+    return {"aktif": bool(nyala)}
+
+
 def pengaturan_ai():
     S = P.SET
     try:
@@ -157,6 +181,7 @@ def pengaturan_ai():
     out["pakai"] = {j: [pakai(k) for k in S.get(kk, [])] for j, kk in _JENIS_KEY.items()}
     return {**out,
             "or_gratis": bool(S.get("openrouter_gratis", True)),
+            "hemat_daya": bool(S.get("hemat_daya", True)),
             "utama": S.get("penyedia_utama", "gemini"),
             "lain": len(S.get("penyedia_lain", []))}
 
@@ -211,10 +236,10 @@ def _dalam_root(path):
 
 
 def info():
-    alat = {k: bool(shutil.which(k)) for k in ("ffmpeg", "ffprobe", "pngquant", "optipng")}
-    try:
-        import UnityPy  # noqa: F401
-        unity = bool(UnityPy)
+    alat = {k: bool(shutil.which(k)) for k in ("ffmpeg", "pngquant", "optipng")}
+    try:                                   # cukup cek ada/tidak: mengimpor UnityPy memperlambat aplikasi dibuka
+        import importlib.util
+        unity = importlib.util.find_spec("UnityPy") is not None
     except Exception:
         unity = False
     return {"versi": P.VERSI, "root": _ROOT, "alat": alat, "unity": unity, "ruby": bool(shutil.which("ruby")),
@@ -919,6 +944,21 @@ def ubah_entri(folder, rel, eid, tl):
 
 
 # ---------------------------------------------------------------- pintu masuk dari Kotlin
+def rilis_terbaru():
+    """Info rilis terbaru di GitHub (cadangan bila fetch dari halaman diblokir)."""
+    import requests
+    r = requests.get("https://api.github.com/repos/Eka-Maulana/One-Click-Translate/releases/latest",
+                     headers={"Accept": "application/vnd.github+json"}, timeout=15)
+    if r.status_code == 404:
+        return {"status": 404}
+    r.raise_for_status()
+    j = r.json()
+    return {"status": 200, "tag_name": j.get("tag_name", ""), "body": j.get("body") or "", "html_url": j.get("html_url", ""),
+            "published_at": j.get("published_at", ""),
+            "assets": [{"name": x.get("name", ""), "size": x.get("size", 0), "browser_download_url": x.get("browser_download_url", "")}
+                       for x in j.get("assets") or []]}
+
+
 def kamus_global_data(cari="", batas=200):
     return P.kamus_global_daftar(cari, batas)
 
@@ -935,6 +975,108 @@ def kamus_global_aktif(nyala):
     return {"aktif": bool(nyala)}
 
 
+# ---------------------------------------------------------------- bersihkan ruang
+_RUANG = {}          # id -> path, hanya path dari daftar terakhir yang boleh dihapus
+
+
+def _ukuran(path):
+    try:
+        return os.path.getsize(path) if os.path.isfile(path) else _ukuran_folder(path, 200000)
+    except OSError:
+        return 0
+
+
+def ruang_data():
+    """Daftar data yang bisa dihapus untuk melegakan penyimpanan. aman=True: boleh dihapus tanpa ragu."""
+    _RUANG.clear()
+    out = []
+
+    def tambah(kel, nama, path, ket, aman):
+        if not os.path.exists(path):
+            return
+        b = _ukuran(path)
+        if b <= 0 and os.path.isfile(path):
+            return
+        i = str(len(_RUANG) + 1)
+        _RUANG[i] = path
+        out.append({"id": i, "kelompok": kel, "nama": nama, "ket": ket, "bytes": b, "ukuran": P.fmt_ukuran(b),
+                    "aman": aman, "berkas": os.path.isfile(path)})
+
+    sisa = []
+    if os.path.isdir(P.KERJA):
+        for g in sorted(os.listdir(P.KERJA), key=str.lower):
+            d = os.path.join(P.KERJA, g)
+            if not os.path.isdir(d):
+                continue
+            kom = os.path.join(d, "kompres")
+            if os.path.isdir(kom):
+                for t in sorted(os.listdir(kom)):
+                    if os.path.isdir(os.path.join(kom, t)):
+                        tambah("Cache kompres", f"{g} ({t})", os.path.join(kom, t),
+                               "Hasil kompres yang disimpan agar kompres ulang cepat. Aman dihapus (kompres ulang bila perlu).", True)
+            tambah("Cache kompres", f"{g} (video pengganti)", os.path.join(d, "video"),
+                   "Video terjemahan yang sudah diubah ke format/resolusi asli. Aman dihapus (dibuat ulang saat Inject).", True)
+            tambah("Sisa proses", f"{g}: folder kemas APK", os.path.join(d, "_kemas"),
+                   "Folder sementara saat membuat APK. Aman dihapus.", True)
+            tambah("Cadangan teks", f"{g}: teks sebelum impor", os.path.join(d, "teks_sebelum_impor"),
+                   "Teks lama sebelum memasang berkas pekerjaan.", False)
+    for akar in (P.KERJA, getattr(P, "DIR_ANDROID", ""), getattr(P, "DIR_APK_HASIL", "")):
+        if akar and os.path.isdir(akar):
+            for r, ds, fs in os.walk(akar):
+                for f in fs:
+                    if f.endswith((".oct_tmp", ".tmp", ".sementara")):
+                        sisa.append(os.path.join(r, f))
+    for p in sisa[:300]:
+        tambah("Sisa proses", os.path.relpath(p, _ROOT), p, "File setengah jadi dari proses yang terhenti.", True)
+    imp = os.path.join(_ROOT, "_impor")
+    if os.path.isdir(imp):
+        for f in sorted(os.listdir(imp)):
+            tambah("Berkas impor", f, os.path.join(imp, f), "Salinan berkas yang pernah dibuka dari penyimpanan.", True)
+    d = getattr(P, "DIR_APK_HASIL", "")
+    if d and os.path.isdir(d):
+        for f in sorted(os.listdir(d), key=str.lower):
+            if not f.endswith((".tmp", ".oct_tmp")):
+                tambah("APK hasil", f, os.path.join(d, f), "APK terjemahan yang sudah dibuat. Hapus bila sudah dipasang/disalin.", False)
+    d = getattr(P, "DIR_ANDROID", "")
+    if d and os.path.isdir(d):
+        for f in sorted(os.listdir(d), key=str.lower):
+            if not f.endswith(".oct_tmp"):
+                tambah("Game kecil (Android)", f, os.path.join(d, f), "Salinan game yang sudah dikecilkan.", False)
+    if os.path.isdir(P.ASLI):
+        for f in sorted(os.listdir(P.ASLI), key=str.lower):
+            tambah("Cadangan asli", f, os.path.join(P.ASLI, f),
+                   "Salinan file asli sebelum Inject. Tanpa ini, Pulihkan/inject ulang tidak bisa.", False)
+    total = sum(x["bytes"] for x in out)
+    return {"item": out, "total": P.fmt_ukuran(total)}
+
+
+def ruang_hapus(ids):
+    """Hapus item terpilih dari daftar ruang_data terakhir."""
+    if not K.selesai:
+        raise RuntimeError("Tunggu proses yang berjalan selesai dulu.")
+    akar = os.path.realpath(_ROOT)
+    lega, n, gagal = 0, 0, []
+    for i in ids or []:
+        p = _RUANG.get(str(i))
+        if not p:
+            continue
+        rp = os.path.realpath(p)
+        if not rp.startswith(akar + os.sep) or not os.path.exists(rp):
+            continue
+        b = _ukuran(rp)
+        try:
+            if os.path.isdir(rp) and not os.path.islink(p):
+                shutil.rmtree(rp)
+            else:
+                os.remove(p)
+            lega += b
+            n += 1
+        except OSError as e:
+            gagal.append(f"{os.path.basename(p)}: {e}")
+        _RUANG.pop(str(i), None)
+    return {"dihapus": n, "lega": P.fmt_ukuran(lega), "gagal": gagal}
+
+
 _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
@@ -942,7 +1084,7 @@ _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": dafta
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
           "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
-          "kamus_global_data": kamus_global_data, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ambil": ambil, "jawab": jawab, "batal": batal}
+          "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
 def panggil(nama, args_json="[]"):

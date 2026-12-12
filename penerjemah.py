@@ -19,12 +19,11 @@ import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 
-try:
-    import requests
-except ImportError:
+import importlib.util as _ilu
+if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.12-h"
+VERSI = "2026.12.12-i"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -45,6 +44,7 @@ DEFAULT = {
     "pakai_kamus": True,          # pakai ulang terjemahan yang sama persis (hemat AI)
     "kamus_global": True,         # bagikan teks pendek (menu/istilah) antar game
     "pekerja": 0,                 # request paralel; 0 = otomatis (3 per API key, maks 16)
+    "hemat_daya": True,           # Android: kurangi pekerja saat baterai <= 20% (tidak dicas) atau HP panas (>= 42 C)
     "maks_karakter_batch": 6500,
     "maks_baris_batch": 75,
     "jumlah_konteks": 3,
@@ -2545,7 +2545,21 @@ POLA_TOLAK = ("i cannot fulfill", "i can't fulfill", "i cannot translate", "i ca
               "sexually explicit", "violates my safety", "maaf, saya tidak dapat", "saya tidak bisa menerjemahkan")
 
 _kunci = threading.Lock()
-_http = requests.Session()
+class _SesiMalas:
+    """requests.Session yang baru dibuat (dan requests baru diimpor) saat pertama dipakai."""
+    _s = None
+    _k = threading.Lock()
+
+    def __getattr__(self, nama):
+        if _SesiMalas._s is None:
+            with _SesiMalas._k:
+                if _SesiMalas._s is None:
+                    import requests
+                    _SesiMalas._s = requests.Session()
+        return getattr(_SesiMalas._s, nama)
+
+
+_http = _SesiMalas()
 
 
 def jeda_dasar_model(prov, model):
@@ -3168,6 +3182,29 @@ def _tes_palsu(prompt, sistem=None):
     return "\n".join(out) if out else "(TL) glosarium uji"
 
 
+DAYA = None          # aplikasi Android mengisi: fungsi -> {"persen": int, "suhu": float, "cas": bool} atau None
+_HEMAT = [0.0, ""]
+
+
+def alasan_hemat():
+    """"" bila normal; selain itu alasan mode hemat daya (baterai lemah / HP panas). Dicek paling sering 30 detik sekali."""
+    if DAYA is None or not SET.get("hemat_daya", True):
+        return ""
+    if time.time() - _HEMAT[0] < 30:
+        return _HEMAT[1]
+    alasan = ""
+    try:
+        d = DAYA() or {}
+        if d.get("suhu") is not None and d["suhu"] >= 42:
+            alasan = f"HP panas ({d['suhu']:.0f} C)"
+        elif d.get("persen") is not None and d["persen"] <= 20 and not d.get("cas"):
+            alasan = f"baterai {d['persen']}%"
+    except Exception:
+        alasan = ""
+    _HEMAT[:] = [time.time(), alasan]
+    return alasan
+
+
 def jumlah_pekerja():
     """Pekerja paralel. 0 = otomatis: 3 per API key (min 3, maks 16). Kolam tetap menahan laju per key+model,
     jadi pekerja tambahan hanya menunggu giliran, tidak membuat kena limit."""
@@ -3175,11 +3212,11 @@ def jumlah_pekerja():
         n = int(SET.get("pekerja", 0) or 0)
     except (TypeError, ValueError):
         n = 0
-    if n > 0:
-        return n
-    if KOLAM is None or not KOLAM.kombinasi:
-        return 3
-    return max(3, min(16, 3 * len({c["key"] for c in KOLAM.kombinasi})))
+    if n <= 0:
+        n = 3 if KOLAM is None or not KOLAM.kombinasi else max(3, min(16, 3 * len({c["key"] for c in KOLAM.kombinasi})))
+    if alasan_hemat():
+        n = min(n, 2)
+    return n
 
 
 def siapkan_kolam():
@@ -4082,7 +4119,8 @@ def _terjemah(pr, paksa, alasan, lama):
         return
     batches = list(buat_batch())
     ringkas.append(f"{'Pekerjaan':<14}: {len(batches)} batch, {jumlah_pekerja()} pekerja paralel"
-                   + (" (otomatis)" if not SET.get("pekerja") else ""))
+                   + (" (otomatis)" if not SET.get("pekerja") else "")
+                   + (f" (hemat daya: {alasan_hemat()})" if alasan_hemat() else ""))
     # --- perkiraan pemakaian (kasar) ---
     if not os.environ.get("PENERJEMAH_TES"):
         masuk = sum(taksir_token(sistem_kini()) + taksir_token(prompt_untuk(b)) for b in batches)
@@ -14214,12 +14252,17 @@ def aksi_apk_web(pr, opsi=None):
     tmp = akhir + ".tmp"
     try:
         zip_tulis_rapi(tmp, isi)
+        tanda_ok = _tandatangani(tmp)
     except RuntimeError as e:
         print(f"  [!] {e}")
         return False
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)                       # dihentikan: jangan tinggalkan APK setengah jadi
+        raise
     finally:
         z.close()
-    if not _tandatangani(tmp):
+    if not tanda_ok:
         os.replace(tmp, akhir[:-4] + "_belum_ditandatangani.apk")
         return False
     os.replace(tmp, akhir)
@@ -14326,10 +14369,40 @@ def mv_kunci_aset(data, kepala, kunci):
     return kepala + bytes(isi)
 
 
-def _bitrate(path, alat):
-    """bit/detik audio atau video (perkiraan dari ffprobe) atau None."""
-    if not alat.get("ffprobe"):
+def _bitrate_ffmpeg(path, alat):
+    """Seperti _bitrate, tapi dibaca dari keluaran 'ffmpeg -i' (aplikasi Android tidak membawa ffprobe)."""
+    if not alat.get("ffmpeg"):
         return None, None
+    r = subprocess.run([alat["ffmpeg"], "-hide_banner", "-i", path], capture_output=True, text=True, errors="replace")
+    teks = r.stderr or ""
+    total = None
+    m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+).*?bitrate:\s*(\d+)\s*kb/s", teks)
+    if m:
+        total = int(m.group(4)) * 1000
+    else:
+        m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", teks)
+        if m:
+            dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+            if dur > 0:
+                total = int(os.path.getsize(path) * 8 / dur)
+    st = {}
+    for jenis, br in re.findall(r"Stream #\S+.*?:\s*(Audio|Video):[^\n]*?(\d+)\s*kb/s", teks):
+        st.setdefault(jenis.lower(), int(br) * 1000)
+    return total, st
+
+
+def _media_utuh(path, alat):
+    """True bila file media hasil bisa dibuka & didekode (dua detik pertama)."""
+    if alat.get("ffprobe"):
+        return subprocess.run([alat["ffprobe"], "-v", "error", path], capture_output=True, text=True).returncode == 0
+    r = subprocess.run([alat["ffmpeg"], "-v", "error", "-i", path, "-t", "2", "-f", "null", "-"], capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def _bitrate(path, alat):
+    """bit/detik audio atau video (perkiraan dari ffprobe, atau dari ffmpeg bila ffprobe tidak ada) atau None."""
+    if not alat.get("ffprobe"):
+        return _bitrate_ffmpeg(path, alat)
     r = subprocess.run([alat["ffprobe"], "-v", "error", "-show_entries", "format=bit_rate,duration:stream=codec_type,bit_rate",
                         "-of", "json", path], capture_output=True, text=True)
     try:
@@ -14397,8 +14470,7 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not os.path.exists(keluar) or os.path.getsize(keluar) == 0:
         return None, "ffmpeg gagal: " + (r.stderr or "").strip()[-80:]
-    cek = subprocess.run([alat["ffprobe"], "-v", "error", keluar], capture_output=True, text=True) if alat.get("ffprobe") else None
-    if cek is not None and cek.returncode != 0:
+    if not _media_utuh(keluar, alat):
         return None, "hasil tidak bisa dibuka"
     if os.path.getsize(keluar) >= ukuran:
         return None, "tidak lebih kecil"
@@ -14436,6 +14508,8 @@ def jalankan_kompres(pr, tingkat):
     f_idx = os.path.join(cache, "indeks.json")
     idx = baca_json(f_idx) if os.path.exists(f_idx) else {}
     kunci = _kunci_mv(pr)
+    f_timpa = os.path.join(pr.kerja, "kompres", "ditimpa.json")   # file game yang SUDAH berisi versi kecil
+    timpa = baca_json(f_timpa) if os.path.exists(f_timpa) else {}
     media = daftar_media(pr)
     if not media:
         print("Tidak ada gambar/audio/video lepas yang bisa dikompres.")
@@ -14445,11 +14519,16 @@ def jalankan_kompres(pr, tingkat):
     hasil, kunci_idx = {}, threading.Lock()
     stat = Counter()
     t0 = time.time()
+    henti = threading.Event()
 
     def kerja(item):
         rel, p, ek, em, enk = item
+        if henti.is_set():
+            return rel, None, "dihentikan"
         st = os.stat(p)
         tanda = f"{st.st_size}:{int(st.st_mtime)}"
+        if timpa.get(rel) == tanda:
+            return rel, None, "sudah kecil"          # jangan dikompres dua kali (kualitas turun lagi)
         with kunci_idx:
             lama = idx.get(rel)
         if lama and lama[0] == tanda:
@@ -14480,12 +14559,16 @@ def jalankan_kompres(pr, tingkat):
         return rel, (os.path.join(cache, simpan) if simpan else None), ket or "ok"
 
     n_pekerja = max(1, min(4, (os.cpu_count() or 2) // 2))
+    if alasan_hemat():
+        n_pekerja = 1
+        print(f"[Hemat daya] {alasan_hemat()}: kompres memakai 1 proses saja (lebih lambat, HP tidak makin panas).")
     print(f"Mengompres {len(media)} file media (tingkat {tingkat}, {n_pekerja} proses) ...")
     selesai = 0
-    with ThreadPoolExecutor(n_pekerja) as ex:
+    ex = ThreadPoolExecutor(n_pekerja)
+    try:
         for rel, out, ket in ex.map(kerja, media):
             selesai += 1
-            stat[ket if ket in ("ok", "cache") else "dilewati"] += 1
+            stat[ket if ket in ("ok", "cache", "sudah kecil") else "dilewati"] += 1
             if out:
                 hasil[rel] = out
             if selesai % 25 == 0 or selesai == len(media):
@@ -14493,12 +14576,25 @@ def jalankan_kompres(pr, tingkat):
                     salin = dict(idx)
                 simpan_json(f_idx, salin)
                 print(f"  {selesai}/{len(media)}  ({fmt_waktu(time.time() - t0)})", end="\r")
+    except KeyboardInterrupt:
+        # Dihentikan: antrean dibatalkan, file yang sedang dikompres diselesaikan (beberapa detik), lalu
+        # hasil yang sudah jadi dicatat di cache sehingga menjalankan ulang melanjutkan dari sini.
+        henti.set()
+        ex.shutdown(wait=True, cancel_futures=True)
+        with kunci_idx:
+            simpan_json(f_idx, dict(idx))
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        print(f"\n  Dihentikan. {len(idx)} file sudah tercatat di cache; jalankan lagi untuk melanjutkan.")
+        print("  File game tidak diubah (hasil baru ditulis setelah semua media selesai).")
+        raise
+    ex.shutdown(wait=True)
     print()
     simpan_json(f_idx, idx)
     shutil.rmtree(tmpdir, ignore_errors=True)
     sebelum = sum(os.path.getsize(os.path.join(pr.folder, r)) for r in hasil)
     sesudah = sum(os.path.getsize(p) for p in hasil.values())
-    print(f"  Dikecilkan: {len(hasil)} file ({stat['cache']} dari cache), dilewati: {stat['dilewati']}")
+    print(f"  Dikecilkan: {len(hasil)} file ({stat['cache']} dari cache), dilewati: {stat['dilewati']}"
+          + (f", sudah versi kecil: {stat['sudah kecil']}" if stat["sudah kecil"] else ""))
     if hasil:
         print(f"  Ukuran file itu: {fmt_ukuran(sebelum)} -> {fmt_ukuran(sesudah)} (hemat {fmt_ukuran(sebelum - sesudah)})")
     return hasil
@@ -14572,6 +14668,33 @@ def file_khusus_pc(pr):
     return berkas, folder, total
 
 
+def salin_aman(src, dst):
+    """Salin lewat file sementara lalu ganti sekaligus: bila dihentikan di tengah, dst lama tetap utuh."""
+    tmp = dst + ".oct_tmp"
+    try:
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _zip_android(pr, tujuan, z):
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zo:
+        for r, _, fs in os.walk(tujuan):
+            for f in fs:
+                if f.endswith(".oct_tmp"):
+                    continue
+                p = os.path.join(r, f)
+                rel = os.path.relpath(p, tujuan)
+                ek = os.path.splitext(f)[1].lower()
+                zo.write(p, os.path.join(pr.nama, rel),
+                         zipfile.ZIP_STORED if ek in EKS_PNG_K + EKS_AUDIO_K + EKS_VIDEO_K + tuple(EKS_ENKRIP_MV) else zipfile.ZIP_DEFLATED)
+
+
 def _dibuang(rel, berkas, folder):
     return rel in berkas or any(rel == d or rel.startswith(d + "/") for d in folder)
 
@@ -14619,8 +14742,24 @@ def aksi_kompres(pr):
         if not tanya("Yakin menimpa file media asli? Tidak bisa dibatalkan. Ketik YA", "").strip().upper() == "YA":
             print("Dibatalkan.")
             return
-        for rel, p in hasil.items():
-            shutil.copyfile(p, os.path.join(pr.folder, *rel.split("/")))
+        n = 0
+        f_timpa = os.path.join(pr.kerja, "kompres", "ditimpa.json")
+        timpa = baca_json(f_timpa) if os.path.exists(f_timpa) else {}
+        try:
+            for rel, p in hasil.items():
+                dst = os.path.join(pr.folder, *rel.split("/"))
+                salin_aman(p, dst)
+                st = os.stat(dst)
+                timpa[rel] = f"{st.st_size}:{int(st.st_mtime)}"
+                n += 1
+                if n % 25 == 0:
+                    simpan_json(f_timpa, timpa)
+        except KeyboardInterrupt:
+            simpan_json(f_timpa, timpa)
+            print(f"\nDihentikan: {n} dari {len(hasil)} file sudah ditimpa versi kecil, sisanya masih asli (tidak ada file rusak)."
+                  " Jalankan lagi untuk menyelesaikan.")
+            raise
+        simpan_json(f_timpa, timpa)
         print(f"{len(hasil)} file media di folder game ditimpa versi kecil.")
         return
     tujuan = os.path.join(DIR_ANDROID, pr.nama)
@@ -14632,6 +14771,8 @@ def aksi_kompres(pr):
             p = os.path.join(r, f)
             rel = os.path.relpath(p, pr.folder).replace(os.sep, "/")
             dst = os.path.join(tujuan, *rel.split("/"))
+            if f.endswith(".oct_tmp"):
+                continue                         # sisa salinan yang terputus
             if _dibuang(rel, buang_b, buang_d):
                 if os.path.exists(dst):          # sisa salinan lama
                     os.remove(dst)
@@ -14642,7 +14783,7 @@ def aksi_kompres(pr):
                     int(os.path.getmtime(dst)) >= int(os.path.getmtime(src)):
                 continue
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(src, dst)
+            salin_aman(src, dst)
             n += 1
     for d in buang_d:
         shutil.rmtree(os.path.join(tujuan, *d.split("/")), ignore_errors=True)
@@ -14651,14 +14792,14 @@ def aksi_kompres(pr):
           + (f" {hapus} sisa salinan lama dihapus." if hapus else ""))
     if tanya("Buat juga .zip? (y/n)", "n").lower().startswith("y"):
         z = tujuan + ".zip"
-        with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zo:
-            for r, _, fs in os.walk(tujuan):
-                for f in fs:
-                    p = os.path.join(r, f)
-                    rel = os.path.relpath(p, tujuan)
-                    ek = os.path.splitext(f)[1].lower()
-                    zo.write(p, os.path.join(pr.nama, rel),
-                             zipfile.ZIP_STORED if ek in EKS_PNG_K + EKS_AUDIO_K + EKS_VIDEO_K + tuple(EKS_ENKRIP_MV) else zipfile.ZIP_DEFLATED)
+        zt = z + ".oct_tmp"
+        try:
+            _zip_android(pr, tujuan, zt)
+            os.replace(zt, z)
+        except BaseException:
+            if os.path.exists(zt):
+                os.remove(zt)
+            raise
         print(f"Zip: {z} ({fmt_ukuran(os.path.getsize(z))})")
     print("Main di Android: salin folder itu ke HP lalu buka lewat JoiPlay (atau pemutar lain)"
           + (", pilih file index.html saat menambah game." if pr.engine in ("MV", "MZ", "TYRANO") and buang_b else "."))
@@ -16513,6 +16654,11 @@ def salin_gambar(pr):
         for f in sorted(fs):
             sp = os.path.join(r, f)
             rel = os.path.relpath(sp, sumber).replace("\\", "/")
+            if f.lower().endswith(EKS_VIDEO_GANTI):           # video: disesuaikan format & resolusinya dengan aslinya
+                n_v, msl = pasang_video(pr, sp, rel, root, indeks)
+                n += n_v
+                masalah += msl
+                continue
             tujuan, cur = None, root
             for bagian in rel.split("/"):
                 cur = ci(cur, bagian) if cur else None
@@ -16552,6 +16698,174 @@ def salin_gambar(pr):
     if tanpa_pil and any(f.lower().endswith(".png") for _, _, fs in os.walk(sumber) for f in fs):
         print("  (Pillow belum terpasang, PNG disalin apa adanya. Untuk pemeriksaan format otomatis: pip install pillow)")
     return n, masalah
+
+
+# ---------- video pengganti: disamakan format & resolusinya dengan video asli ----------
+EKS_VIDEO_GANTI = (".mp4", ".webm", ".ogv", ".mkv", ".mov", ".avi", ".m4v", ".wmv", ".mpg", ".mpeg", ".flv", ".3gp")
+EKS_VIDEO_GAME = (".mp4", ".webm", ".ogv", ".m4v", ".mov", ".avi", ".wmv", ".mpg", ".mpeg")
+
+
+def info_video(path, ffmpeg):
+    """-> {"w", "h", "vkodek", "akodek", "durasi"} dari keluaran 'ffmpeg -i', atau None bila bukan video."""
+    r = subprocess.run([ffmpeg, "-hide_banner", "-i", path], capture_output=True, text=True, errors="replace")
+    t = r.stderr or ""
+    mv = re.search(r"Stream #\S+.*?: Video: (\w+)[^\n]*?, (\d{2,5})x(\d{2,5})", t)
+    if not mv:
+        return None
+    ma = re.search(r"Stream #\S+.*?: Audio: (\w+)", t)
+    md = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", t)
+    return {"w": int(mv.group(2)), "h": int(mv.group(3)), "vkodek": mv.group(1).lower(),
+            "akodek": ma.group(1).lower() if ma else None,
+            "durasi": int(md.group(1)) * 3600 + int(md.group(2)) * 60 + float(md.group(3)) if md else 0}
+
+
+def _cari_video_asli(rel, root, indeks):
+    """Video di game yang akan diganti oleh berkas pengganti `rel` (nama sama, ekstensi video apa pun).
+    -> ([path tujuan], pesan_masalah|None)"""
+    stem = os.path.splitext(os.path.basename(rel))[0].lower()
+    folder_rel = os.path.dirname(rel)
+    if folder_rel:                                     # jalur lengkap: cari di folder itu saja
+        cur = root
+        for bagian in folder_rel.split("/"):
+            cur = ci(cur, bagian) if cur else None
+        if cur and os.path.isdir(cur):
+            cocok = [os.path.join(cur, f) for f in sorted(os.listdir(cur))
+                     if os.path.splitext(f)[0].lower() == stem and f.lower().endswith(EKS_VIDEO_GAME)]
+            if cocok:
+                return cocok, None
+    cocok = [p for nama, ps in indeks.items() if os.path.splitext(nama)[0] == stem and nama.endswith(EKS_VIDEO_GAME)
+             for p in ps]
+    per_folder = {}
+    for p in cocok:
+        per_folder.setdefault(os.path.dirname(p), []).append(p)
+    if len(per_folder) == 1:
+        return sorted(cocok), None
+    if len(per_folder) > 1:
+        contoh = os.path.relpath(sorted(per_folder)[0], root).replace("\\", "/")
+        return [], f"ada video bernama sama di {len(per_folder)} folder game; taruh dengan jalur lengkap, mis. gambar/{contoh}/{os.path.basename(rel)}"
+    return [], None
+
+
+_ENKODER = {}
+
+
+def ada_enkoder(ffmpeg, nama):
+    """True bila ffmpeg ini punya enkoder `nama` (ffmpeg di aplikasi Android hanya membawa sebagian)."""
+    if ffmpeg not in _ENKODER:
+        try:
+            r = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, errors="replace")
+            _ENKODER[ffmpeg] = set(re.findall(r"^\s*[VAS][.\w]{5}\s+(\S+)", r.stdout or "", re.M))
+        except OSError:
+            _ENKODER[ffmpeg] = set()
+    return nama in _ENKODER[ffmpeg]
+
+
+def _perintah_video(ffmpeg, src, keluar, asli, mode):
+    """Perintah ffmpeg untuk membuat video berformat & beresolusi seperti `asli` (dict info_video)."""
+    w, h = asli["w"] - asli["w"] % 2, asli["h"] - asli["h"] % 2
+    if mode == "crop":
+        vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
+    elif mode == "resize":
+        vf = f"scale={w}:{h}"
+    elif mode == "mati":
+        vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+    else:                                              # pad / otomatis: utuh di tengah, sisanya hitam
+        vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black"
+    ekst = os.path.splitext(keluar)[1].lower()
+    if ekst == ".webm":
+        if asli["vkodek"] == "vp9" and ada_enkoder(ffmpeg, "libvpx-vp9"):
+            kv = ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4"]
+        else:
+            kv = ["-c:v", "libvpx", "-crf", "10", "-b:v", "2M", "-deadline", "good", "-cpu-used", "4"]
+        ka = ["-c:a", "libopus", "-b:a", "128k"] if asli["akodek"] == "opus" else ["-c:a", "libvorbis", "-q:a", "5"]
+    elif ekst == ".ogv":
+        kv, ka = ["-c:v", "libtheora", "-q:v", "7"], ["-c:a", "libvorbis", "-q:a", "5"]
+    elif ekst in (".mp4", ".m4v", ".mov"):
+        kv = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+        ka = ["-c:a", "aac", "-b:a", "160k"]
+    else:                                              # avi/wmv/mpg: biarkan ffmpeg memilih kodek bawaan wadahnya
+        kv, ka = ["-q:v", "3"], []
+    cmd = [ffmpeg, "-y", "-v", "error", "-i", src, "-map", "0:v:0", "-vf", vf + ",setsar=1", "-pix_fmt", "yuv420p"] + kv
+    cmd += (["-map", "0:a:0?"] + ka) if asli["akodek"] else ["-an"]
+    return cmd + [keluar]
+
+
+def pasang_video(pr, sp, rel, root, indeks):
+    """Video pengganti dari _kerja/<game>/gambar/: setiap video asli bernama sama (mis. Opening.webm DAN Opening.mp4)
+    diganti dengan versi yang format, kodek, dan resolusinya disamakan dengan aslinya. -> (jumlah, [(rel, masalah)])"""
+    tujuan, msl = _cari_video_asli(rel, root, indeks)
+    if msl:
+        return 0, [(rel, msl)]
+    if not tujuan:
+        if "/" in rel and rel.lower().endswith(EKS_VIDEO_GAME):  # video baru (tidak ada di game): disalin apa adanya
+            t = os.path.join(root, *rel.split("/"))
+            os.makedirs(os.path.dirname(t), exist_ok=True)
+            pr.catat_baru(t)
+            shutil.copy2(sp, t)
+            return 1, []
+        return 0, [(rel, "tidak ada video bernama itu di game; taruh dengan jalur lengkap, mis. gambar/movies/" + os.path.basename(rel))]
+    import hashlib
+    ffmpeg = shutil.which("ffmpeg")
+    mode = SET.get("gambar_ukuran", "pad")
+    cache = os.path.join(pr.kerja, "video")
+    os.makedirs(cache, exist_ok=True)
+    st = os.stat(sp)
+    n, out = 0, []
+    for t in tujuan:
+        rel_t = os.path.relpath(t, root).replace("\\", "/")
+        asli_p = pr._dest(t)
+        asli_p = asli_p if os.path.isfile(asli_p) else t
+        ekst = os.path.splitext(t)[1].lower()
+        if not ffmpeg:
+            if ekst == os.path.splitext(sp)[1].lower():
+                pr.cadangkan(t)
+                shutil.copy2(sp, t)
+                n += 1
+                print(f"  [Video] {rel_t}: ffmpeg tidak ada, disalin apa adanya (resolusi tidak disamakan).")
+            else:
+                out.append((rel, f"butuh ffmpeg untuk mengubahnya jadi {ekst} ({rel_t})"))
+            continue
+        asli = info_video(asli_p, ffmpeg)
+        baru = info_video(sp, ffmpeg)
+        if not baru:
+            out.append((rel, "bukan video yang bisa dibaca ffmpeg"))
+            break
+        if not asli:
+            out.append((rel, f"video asli {rel_t} tidak terbaca; tidak diganti"))
+            continue
+        sama = (ekst == os.path.splitext(sp)[1].lower() and (baru["w"], baru["h"]) == (asli["w"], asli["h"])
+                and baru["vkodek"] == asli["vkodek"] and (baru["akodek"] is None) == (asli["akodek"] is None))
+        if sama:
+            hasil = sp
+        else:
+            kunci = hashlib.sha1(f"{os.path.abspath(sp)}|{st.st_size}|{st.st_mtime_ns}|{ekst}|{asli['w']}x{asli['h']}|"
+                                 f"{asli['vkodek']}|{asli['akodek']}|{mode}".encode()).hexdigest()[:16]
+            hasil = os.path.join(cache, kunci + ekst)
+            if not os.path.exists(hasil):
+                print(f"  [Video] {rel_t}: mengubah {os.path.basename(sp)} ({baru['w']}x{baru['h']} {baru['vkodek']}) "
+                      f"-> {asli['w']}x{asli['h']} {ekst[1:]} ({asli['vkodek']}) ... ({baru['durasi']:.0f} detik video)")
+                sementara = os.path.join(cache, kunci + ".oct_tmp" + ekst)
+                t0 = time.time()
+                try:
+                    r = subprocess.run(_perintah_video(ffmpeg, sp, sementara, asli, mode), capture_output=True, text=True,
+                                       errors="replace")
+                except BaseException:
+                    if os.path.exists(sementara):
+                        os.remove(sementara)
+                    raise
+                if r.returncode != 0 or not os.path.exists(sementara) or not _media_utuh(sementara, {"ffmpeg": ffmpeg}):
+                    if os.path.exists(sementara):
+                        os.remove(sementara)
+                    out.append((rel, f"gagal diubah jadi {rel_t}: " + (r.stderr or "").strip()[-100:]))
+                    continue
+                os.replace(sementara, hasil)
+                print(f"          selesai dalam {time.time() - t0:.0f} detik ({fmt_ukuran(os.path.getsize(hasil))}).")
+                if baru["w"] * asli["h"] != baru["h"] * asli["w"] and mode not in ("resize", "mati"):
+                    print(f"          rasio layar berbeda dari aslinya: diberi {'potongan' if mode == 'crop' else 'bingkai hitam'} (mode {mode}).")
+        pr.cadangkan(t)
+        shutil.copy2(hasil, t)
+        n += 1
+    return n, out
 
 
 # ---------- menu Gambar: pindai -> edit di kerja/ -> auto-pad -> inject ----------
@@ -18912,6 +19226,14 @@ def status_game(pr):
         return ["Teks game belum diambil. Mulai dari langkah 1 (tanda ▶ = langkah yang disarankan)."], "1"
     mt = max([os.path.getmtime(os.path.join(r, f)) for r, _, fs in os.walk(pr.dir_teks) for f in fs] or
              [os.path.getmtime(pr.file_json) if os.path.exists(pr.file_json) else 0])
+    f_cache = os.path.join(pr.kerja, "status_ringkas.json")     # bertahan antar buka aplikasi
+    if _CACHE_STATUS.get(pr.file_json, (None,))[0] != mt:
+        try:
+            c = baca_json(f_cache)
+            if c.get("mt") == mt and c.get("versi") == 1:
+                _CACHE_STATUS[pr.file_json] = (mt, c["total"], c["isi"], c["beda"])
+        except Exception:
+            pass
     if _CACHE_STATUS.get(pr.file_json, (None,))[0] != mt:
         try:
             es = muat_teks(pr)["entries"]
@@ -18922,6 +19244,10 @@ def status_game(pr):
             _CACHE_STATUS[pr.file_json] = (mt, len(ada), len(isi), beda)
         except Exception:
             return ["Folder teks/ tidak terbaca."], None
+        try:
+            simpan_json(f_cache, {"versi": 1, "mt": mt, "total": len(ada), "isi": len(isi), "beda": beda})
+        except OSError:
+            pass
     _, total, isi, beda = _CACHE_STATUS[pr.file_json]
     persen = int(100 * isi / total) if total else 0
     baris = [f"Terjemahan  {UI.bar_teks(persen)} {persen}%  ({isi} dari {total} baris)"]

@@ -40,7 +40,20 @@ android {
         targetSdk = 35
         versionCode = versiKode
         versionName = versiNama
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+    }
+
+    // Satu APK per jenis prosesor: masing-masing hanya membawa Python & ffmpeg untuk prosesornya sendiri,
+    // jadi unduhan kira-kira separuh APK gabungan. Pemeriksa pembaruan di aplikasi memilih yang cocok.
+    flavorDimensions += "abi"
+    productFlavors {
+        create("arm64") {
+            dimension = "abi"
+            ndk { abiFilters += "arm64-v8a" }         // hampir semua HP sejak ~2017
+        }
+        create("arm32") {
+            dimension = "abi"
+            ndk { abiFilters += "armeabi-v7a" }       // HP lama / Android 32-bit
+        }
     }
 
     // Kunci tanda tangan rilis TIDAK disimpan di repo: CI mengambilnya dari GitHub Secrets

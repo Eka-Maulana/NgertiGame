@@ -1,6 +1,8 @@
 package com.oneclick.translate
 
 import android.Manifest
+import android.app.DownloadManager
+import android.content.Context
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -232,6 +234,94 @@ class Jembatan(private val a: MainActivity) {
     fun kurangiAnimasi(): Boolean = try {
         Settings.Global.getFloat(a.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     } catch (_: Exception) { false }
+
+    // ---------------------------------------------------------------- pembaruan aplikasi
+    /** ABI yang didukung HP, urut dari yang paling diutamakan (mis. "arm64-v8a,armeabi-v7a"). */
+    @JavascriptInterface
+    fun abi(): String = Build.SUPPORTED_ABIS.joinToString(",")
+
+    /** Unduh APK versi baru lewat DownloadManager (ada kemajuan di notifikasi, tetap jalan bila aplikasi ditutup).
+     *  Hanya dari GitHub. -> "" bila mulai, atau pesan galat. */
+    @JavascriptInterface
+    fun unduhUpdate(url: String, nama: String): String {
+        if (!url.startsWith("https://github.com/") && !url.startsWith("https://objects.githubusercontent.com/"))
+            return "Alamat unduhan tidak dikenal."
+        val aman = nama.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "OneClickTranslate.apk" }
+        return try {
+            val dm = a.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val pref = a.getSharedPreferences("oct", Context.MODE_PRIVATE)
+            val lama = pref.getLong("unduh_update", -1L)
+            if (lama >= 0) try { dm.remove(lama) } catch (_: Exception) { }
+            val dir = a.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            dir?.listFiles()?.filter { it.name.endsWith(".apk") }?.forEach { it.delete() }   // unduhan lama
+            val req = DownloadManager.Request(Uri.parse(url))
+                .setTitle("One Click Translate: $aman")
+                .setDescription("Mengunduh versi baru")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(a, Environment.DIRECTORY_DOWNLOADS, aman)
+            val id = dm.enqueue(req)
+            pref.edit().putLong("unduh_update", id).apply()
+            ""
+        } catch (e: Exception) {
+            "Gagal memulai unduhan: $e"
+        }
+    }
+
+    /** Kemajuan unduhan pembaruan: {"status": tidak|jalan|selesai|gagal, "persen", "unduh", "total", "path", "alasan"}. */
+    @JavascriptInterface
+    fun statusUpdate(): String {
+        val o = JSONObject().put("status", "tidak")
+        try {
+            val id = a.getSharedPreferences("oct", Context.MODE_PRIVATE).getLong("unduh_update", -1L)
+            if (id < 0) return o.toString()
+            val dm = a.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
+                if (!c.moveToFirst()) return o.toString()
+                val st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val unduh = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                o.put("unduh", unduh).put("total", total).put("persen", if (total > 0) (unduh * 100 / total).toInt() else -1)
+                when (st) {
+                    DownloadManager.STATUS_SUCCESSFUL -> {
+                        val uri = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)) ?: ""
+                        o.put("status", "selesai").put("path", Uri.parse(uri).path ?: "")
+                    }
+                    DownloadManager.STATUS_FAILED -> o.put("status", "gagal")
+                        .put("alasan", c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)))
+                    else -> o.put("status", "jalan")
+                }
+            }
+        } catch (e: Exception) {
+            o.put("status", "gagal").put("alasan", e.toString())
+        }
+        return o.toString()
+    }
+
+    @JavascriptInterface
+    fun batalUpdate() {
+        try {
+            val pref = a.getSharedPreferences("oct", Context.MODE_PRIVATE)
+            val id = pref.getLong("unduh_update", -1L)
+            if (id >= 0) (a.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(id)
+            pref.edit().remove("unduh_update").apply()
+        } catch (_: Exception) { }
+    }
+
+    /** Hapus APK pembaruan yang sudah selesai/gagal diunduh (tidak mengganggu unduhan yang masih berjalan).
+     *  -> jumlah byte yang dilegakan. */
+    @JavascriptInterface
+    fun bersihkanUpdate(): Long {
+        return try {
+            if (JSONObject(statusUpdate()).optString("status") == "jalan") return 0L
+            val dir = a.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            val apk = dir?.listFiles()?.filter { it.name.endsWith(".apk") } ?: emptyList()
+            val b = apk.sumOf { it.length() }
+            batalUpdate()
+            apk.forEach { it.delete() }
+            b
+        } catch (_: Exception) { 0L }
+    }
 
     /** Layar tetap menyala selama proses panjang berjalan. */
     @JavascriptInterface

@@ -40,8 +40,13 @@ penerjemah/
     ├── riwayat/           ← titik pulih setiap Inject (lihat bagian 5)
     ├── status_inject.json ← bagian mana yang sedang aktif di game
     ├── istilah.txt        ← istilah wajib (asli = terjemahan)
-    └── gambar/            ← gambar pengganti (opsional)
+    ├── gambar/            ← gambar & video pengganti (opsional, lihat di bawah)
+    └── video/             ← cache video pengganti yang sudah disesuaikan
 ```
+
+**Gambar & video pengganti.** Taruh file hasil terjemahanmu di `_kerja/NamaGame/gambar/` dengan jalur yang sama seperti di dalam game (dihitung dari folder utama game, mis. `gambar/movies/Opening.mp4`, `gambar/img/pictures/judul.png`). Bila namanya hanya ada satu di game, cukup `gambar/Opening.mp4`. Isinya dipasang saat **Inject** (file asli dicadangkan ke `_asli/`) dan ikut masuk ke APK saat **Kemas APK**.
+- Gambar: ukurannya disamakan dengan aslinya (mode `gambar_ukuran`: pad / crop / resize / otomatis / mati).
+- Video (mp4, webm, ogv, mkv, mov, avi, m4v, wmv, mpg, flv, 3gp): format, kodek, dan resolusinya **otomatis disamakan dengan video asli** memakai ffmpeg. Nama cukup sama tanpa ekstensi: satu `Opening.mkv` mengganti `Opening.webm` **dan** `Opening.mp4` sekaligus (RPG Maker MV memutar `.mp4` di HP dan `.webm` di PC). Kodek: mp4 → H.264 + AAC, webm → VP8 atau VP9 (mengikuti aslinya) + Vorbis/Opus, ogv → Theora + Vorbis. Bila video asli tanpa suara, hasilnya juga tanpa suara. Rasio layar yang berbeda mengikuti mode `gambar_ukuran` (pad = bingkai hitam, crop = dipotong, resize = dipaksa, mati = resolusi tidak diubah). Hasil ubahan disimpan di `_kerja/NamaGame/video/`, jadi Inject ulang tidak mengubah ulang selama file penggantinya sama.
 
 Pemakaian lewat baris perintah (tanpa menu):
 
@@ -70,7 +75,7 @@ python penerjemah.py --tes ...   # mode uji tanpa internet (terjemahan palsu "(T
 | 10 | Istilah wajib dan periksa mutu. |
 | 11 | Cek AI: key, model, sisa kuota. |
 | 12 | Tinjau teks berisiko (komentar, script, plugin). |
-| 13 | Gambar pengganti. |
+| 13 | Gambar pengganti (video pengganti juga diambil dari folder `gambar/` saat Inject). |
 | 14 | Cek cakupan ekstraksi (RPG Maker XP/VX/VX Ace): kalimat yang belum terambil. |
 | **K** | Kemas APK (hanya game dari APK): bangun APK baru + tanda tangan. Lihat bagian 13. |
 | **W** | APK dari game PC (RPG Maker MV/MZ, TyranoScript): game HTML5 dijadikan aplikasi Android sendiri. Lihat bagian 13. |
@@ -567,6 +572,8 @@ RPG Maker XP/VX/VX Ace, Ren'Py, KiriKiri, Unity, dan engine VN Jepang tidak bisa
   - Tidak disentuh: save game, RPG Maker XP/VX/Ace (Game.exe + RGSS*.dll dibutuhkan JoiPlay), KiriKiri, Unity, Godot, dan engine VN (exe-nya bisa berisi data game).
 - **Game dari APK**: hasil dipakai setiap Kemas APK. Untuk kembali ke media asli: menu 15 → 0.
 - Hasil kompres disimpan di cache, jadi menjalankan ulang hanya memproses file yang berubah.
+- **Dihentikan di tengah** (tombol Hentikan / Ctrl+C): antrean dibatalkan, file yang sedang dikompres diselesaikan (beberapa detik), lalu hasil yang sudah jadi dicatat di cache. Menjalankan ulang melanjutkan dari situ. File game baru ditulis setelah semua media selesai, dan setiap file disalin lewat file sementara, jadi tidak ada file setengah jadi, baik di folder game (mode timpa) maupun di `_android/` atau `.zip`.
+- Mode timpa mencatat file yang sudah berisi versi kecil (`_kerja/<game>/kompres/ditimpa.json`), jadi menjalankan ulang tidak mengompres file itu dua kali.
 - Godot/Unity: hanya media lepas; isi `.pck` atau aset Unity tidak dikompres.
 
 ---
@@ -575,7 +582,7 @@ RPG Maker XP/VX/VX Ace, Ren'Py, KiriKiri, Unity, dan engine VN Jepang tidak bisa
 
 Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python + `penerjemah.py`, tampilan sentuh, editor terjemahan, alat kompres (ffmpeg, pengganti pngquant/optipng), dan penanda tangan APK.
 
-**Memasang**: unduh `OneClickTranslate-x.y.z.apk` dari tab **Actions** (artefak build terbaru) atau **Releases** di GitHub, lalu pasang. Butuh Android 8.0 atau lebih baru (ARM 64-bit atau 32-bit).
+**Memasang**: unduh dari **Releases** di GitHub (atau artefak build terbaru di tab **Actions**), lalu pasang. Butuh Android 8.0 atau lebih baru. `-arm64.apk` untuk hampir semua HP; `-arm32.apk` untuk HP lama 32-bit.
 
 **Pertama kali dibuka**
 1. Beri izin **kelola semua file**. Game disimpan di folder kerja `/storage/emulated/0/OneClickTranslate` (bisa diganti).
@@ -608,13 +615,19 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - **Buat patch terjemahan**: ZIP kecil berisi hanya file game yang diubah oleh Inject + `BACA_SAYA.txt`. Orang lain yang punya game yang sama cukup memilih ZIP itu di **＋ Tambah game** lalu memilih game tujuannya. File asli dicadangkan dulu ke `_asli/`, jadi menu Pulihkan tetap berlaku.
 - **Istilah antar game satu seri** (ruang Istilah): game lain yang namanya mirip ditampilkan; **Ambil istilahnya** menyalin istilah yang belum ada (dan mengisi arti yang masih kosong) tanpa menimpa istilah game ini.
 
+**Pembaruan, penyimpanan, dan daya (1.0.9)**
+- **Pembaruan aplikasi** (Pengaturan › Pembaruan aplikasi): mengecek rilis terbaru di GitHub (`/releases/latest`). Bila ada versi lebih tinggi, muncul spanduk di Beranda; **Unduh & pasang** mengunduh APK yang cocok dengan ABI HP lewat DownloadManager (kemajuan di notifikasi, tetap jalan bila aplikasi ditutup) lalu membuka pemasang Android. Cek otomatis saat aplikasi dibuka paling sering 6 jam sekali (bisa dimatikan). **Nanti saja** menyembunyikan spanduk sampai ada versi yang lebih baru lagi. APK unduhan dihapus otomatis setelah versi itu terpasang. Berlaku mulai versi 1.0.9; dari versi lebih lama, pasang 1.0.9 secara manual sekali.
+- **Bersihkan ruang** (Alat › Penyimpanan): daftar data yang bisa dihapus beserta ukurannya, per kelompok: cache kompres (`_kerja/<game>/kompres/<tingkat>`), sisa proses (`_kemas`, file `.tmp`/`.oct_tmp`), berkas di `_impor/`, APK hasil, game kecil di `_android/`, cadangan teks sebelum impor, dan cadangan asli `_asli/`. Yang aman dihapus sudah dicentang; menghapus APK hasil, game kecil, atau cadangan asli meminta konfirmasi (cadangan asli diperlukan untuk Pulihkan).
+- **Hemat baterai** (Pengaturan › Daya, `hemat_daya`, bawaan menyala): saat baterai ≤ 20% dan tidak dicas, atau suhu baterai ≥ 42 °C, terjemahan memakai paling banyak 2 pekerja dan kompres 1 proses. Dicek paling sering 30 detik sekali saat proses dimulai.
+- Lebih ringan: ffprobe tidak lagi disertakan (durasi/bitrate dibaca dari ffmpeg); modul `requests` baru dimuat saat pertama dipakai sehingga aplikasi lebih cepat terbuka; ringkasan persen tiap game disimpan di `_kerja/<game>/status_ringkas.json` sehingga daftar game langsung tampil tanpa membaca ulang semua teks.
+
 **Belum didukung di aplikasi**
 - RPG Maker XP/VX/VX Ace (`.rxdata/.rvdata/.rvdata2`) butuh Ruby. Kerjakan di PC atau Termux.
 - Bundle Unity WebGL berkompresi Brotli. Bundle LZ4 biasa didukung.
 
 **Membangun APK sendiri**: setiap push ke GitHub menjalankan workflow `.github/workflows/build.yml`.
-- Langkah 1 membangun ffmpeg (libvorbis, lame, opus, libvpx, libtheora, x264) dan `pngkecil` untuk dua ABI dengan Android NDK. Hasilnya disimpan di cache, jadi hanya dibangun ulang bila `android/alat/` berubah.
-- Langkah 2 membangun APK dengan Gradle + Chaquopy (Python 3.11).
+- Langkah 1 membangun ffmpeg (libvorbis, lame, opus, libvpx, libtheora, x264; tanpa ffprobe) dan `pngkecil` untuk dua ABI dengan Android NDK. Hasilnya disimpan di cache, jadi hanya dibangun ulang bila `android/alat/` berubah.
+- Langkah 2 membangun APK dengan Gradle + Chaquopy (Python 3.11): dua flavor `arm64` dan `arm32` (masing-masing satu ABI), menghasilkan `OneClickTranslate-<versi>-arm64.apk` dan `-arm32.apk`.
 - Tag `v1.2.3` sekaligus membuat Release.
 - Repo privat mendapat 2000 menit Actions gratis per bulan. Build pertama ±30–40 menit (ffmpeg), berikutnya ±5–8 menit.
 
@@ -634,7 +647,13 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **2026.12.12-i** (aplikasi 1.0.9)
+  - Aplikasi: **pembaruan dari dalam aplikasi** (cek rilis GitHub, spanduk versi baru, unduh & pasang), **Bersihkan ruang**, **Hemat baterai**, APK terpisah per ABI (`-arm64` / `-arm32`), tanpa ffprobe, buka aplikasi dan daftar game lebih cepat. Lihat bagian 15.
+  - `requests` dimuat saat pertama dipakai; durasi/bitrate media bisa dibaca tanpa ffprobe; pengaturan `hemat_daya`.
+  - **Video pengganti** di `_kerja/<game>/gambar/` otomatis disamakan format, kodek, dan resolusinya dengan video asli (satu file mengganti semua versi bernama sama, mis. `.webm` dan `.mp4`). Lihat bagian 1.
+
 - **2026.12.12-h**
+  - Kecilkan ukuran aman dihentikan di tengah: berhenti dalam beberapa detik, hasil tersimpan di cache dan bisa dilanjutkan; penyalinan/penimpaan atomik (tidak ada file rusak); file yang sudah ditimpa versi kecil tidak dikompres dua kali. APK dari game PC yang dihentikan tidak meninggalkan APK setengah jadi.
   - Kecilkan ukuran: saat menyalin ke `_android/`, file khusus PC (runtime NW.js, program Python Ren'Py untuk Windows/Linux/Mac, file sampah sistem) bisa tidak diikutkan, untuk game yang hanya dimainkan di Android. Lihat bagian 14.
   - Kunci tanda tangan aplikasi tidak lagi disimpan di repo; build mengambilnya dari GitHub Secrets. Mulai aplikasi 1.0.8b, hapus dulu aplikasi versi lama sekali sebelum memasang.
 

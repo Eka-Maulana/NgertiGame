@@ -3,7 +3,8 @@
 #   bash bangun_alat.sh <abi> <folder_keluaran>
 #   abi: arm64-v8a | armeabi-v7a
 # Hasil (siap dimasukkan ke app/src/main/jniLibs/<abi>/):
-#   libffmpeg.so  libffprobe.so  (ffmpeg statis: vorbis, mp3/lame, opus, vp8/vpx, theora, x264, aac)
+#   libffmpeg.so                  (ffmpeg statis: vorbis, mp3/lame, opus, vp8/vpx, theora, x264, aac)
+#                                 ffprobe tidak dibangun: info media dibaca dari 'ffmpeg -i' (hemat beberapa MB)
 #   libpngkecil.so                (pengganti pngquant + optipng, lihat pngkecil.c)
 # Variabel: ANDROID_NDK_HOME (atau ANDROID_NDK_LATEST_HOME), API (bawaan 24), KERJA (folder kerja).
 set -euo pipefail
@@ -137,12 +138,12 @@ fi
 judul ffmpeg
 ambil ffmpeg https://github.com/FFmpeg/FFmpeg n7.1
 DEC=aac,aac_latm,mp3,mp3float,mp2,mp2float,vorbis,opus,flac,alac,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8
-DEC=$DEC,h264,hevc,mpeg4,mpeg1video,mpeg2video,vp8,vp9,theora,vp3,mjpeg,png,gif,webp
+DEC=$DEC,h264,hevc,mpeg4,mpeg1video,mpeg2video,vp8,vp9,theora,vp3,mjpeg,png,gif,webp,flv,h263,wmv1,wmv2,wmv3,vc1,wmav1,wmav2
 ENC=aac,libvorbis,libmp3lame,libopus,libvpx_vp8,libtheora,libx264,png,mjpeg
-DEMUX=ogg,mov,mp3,matroska,wav,flac,aac,avi,mpegts,mpegps,m4v,h264,hevc,image2,png_pipe
+DEMUX=ogg,mov,mp3,matroska,wav,flac,aac,avi,mpegts,mpegps,m4v,h264,hevc,image2,png_pipe,flv,asf
 MUX=ogg,ogv,oga,opus,mp4,ipod,mov,mp3,webm,matroska,wav,null
 PARSE=aac,aac_latm,h264,hevc,mpeg4video,mpegvideo,vp8,vp9,vp3,vorbis,opus,mpegaudio,flac,mjpeg,png
-FILT=buffer,buffersink,abuffer,abuffersink,aresample,aformat,anull,null,format,scale,copy,setpts,asetpts,fps,trim,atrim,setsar,pad
+FILT=buffer,buffersink,abuffer,abuffersink,aresample,aformat,anull,null,format,scale,copy,setpts,asetpts,fps,trim,atrim,setsar,pad,crop
 BSF=aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb,vp9_superframe,extract_extradata,null
 if [ ! -f "$KERJA/b_ffmpeg/ffmpeg" ]; then
   rm -rf "$KERJA/b_ffmpeg" && mkdir -p "$KERJA/b_ffmpeg" && cd "$KERJA/b_ffmpeg"
@@ -157,7 +158,7 @@ if [ ! -f "$KERJA/b_ffmpeg/ffmpeg" ]; then
     --extra-ldflags="-L$PREFIX/lib -Wl,-z,max-page-size=16384" --extra-libs="-lm" \
     --enable-gpl --enable-static --disable-shared --disable-doc --disable-debug --disable-network \
     --disable-autodetect --enable-zlib --enable-pthreads \
-    --disable-ffplay --enable-ffmpeg --enable-ffprobe --disable-avdevice --disable-postproc \
+    --disable-ffplay --enable-ffmpeg --disable-ffprobe --disable-avdevice --disable-postproc \
     --disable-everything --enable-protocol=file,pipe \
     --enable-libvorbis --enable-libmp3lame --enable-libopus --enable-libvpx --enable-libtheora --enable-libx264 \
     --enable-decoder="$DEC" --enable-encoder="$ENC" --enable-demuxer="$DEMUX" --enable-muxer="$MUX" \
@@ -176,7 +177,6 @@ ambil liq https://github.com/ImageOptim/libimagequant 2.18.0
 
 # ---------- salin hasil ----------
 cp "$KERJA/b_ffmpeg/ffmpeg" "$KELUAR/libffmpeg.so"
-cp "$KERJA/b_ffmpeg/ffprobe" "$KELUAR/libffprobe.so"
 cp "$KERJA/pngkecil" "$KELUAR/libpngkecil.so"
 "$STRIP" --strip-unneeded "$KELUAR"/*.so
 ls -l "$KELUAR"
