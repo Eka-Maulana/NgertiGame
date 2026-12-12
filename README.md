@@ -5,15 +5,18 @@
 # One Click Translate
 
 **Terjemahkan game ke Bahasa Indonesia dengan AI, langsung dari HP.**
-Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya.
+Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tanpa perlu paham kode.
 
-![Versi](https://img.shields.io/badge/versi-1.0.7-2f6bea)
-![Android](https://img.shields.io/badge/Android-8.0%2B-29c08a?logo=android&logoColor=white)
-![Engine](https://img.shields.io/badge/engine-25%20jenis-9b7bff)
+[![Rilis terbaru](https://img.shields.io/github/v/release/Eka-Maulana/One-Click-Translate?label=versi&color=2f6bea)](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest)
+[![Unduhan](https://img.shields.io/github/downloads/Eka-Maulana/One-Click-Translate/total?label=unduhan&color=29c08a)](https://github.com/Eka-Maulana/One-Click-Translate/releases)
+![Android](https://img.shields.io/badge/Android-8.0%2B%20·%20HP%20%26%20tablet-29c08a?logo=android&logoColor=white)
+![Engine](https://img.shields.io/badge/engine-30%2B%20jenis-9b7bff)
 ![AI](https://img.shields.io/badge/AI-Gemini%20·%20Groq%20·%20OpenRouter-ffad3b)
-![Biaya](https://img.shields.io/badge/biaya-gratis-ff6f7d)
+[![Lisensi](https://img.shields.io/github/license/Eka-Maulana/One-Click-Translate?label=lisensi&color=ff6f7d)](LICENSE)
 
-[**⬇ Unduh APK**](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest) · [Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md)
+### [⬇ Unduh APK terbaru](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest)
+
+[Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md) · [Riwayat versi](DOKUMENTASI.md#16-riwayat-versi)
 
 <br>
 
@@ -24,6 +27,17 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya.
 </div>
 
 ---
+
+## ✨ Baru di versi 1.1
+
+| | |
+|---|---|
+| 🔄 **Pembaruan dari dalam aplikasi** | Aplikasi memberi tahu bila ada versi baru, lalu mengunduh dan memasangnya sendiri. Tidak perlu membuka GitHub lagi. |
+| 📱 **Nyaman di tablet** | Tata letak menyesuaikan layar: isi di tengah, fitur berkolom, dan menu di samping saat tablet mendatar. |
+| 🎬 **Video terjemahan otomatis pas** | Taruh video hasil terjemahanmu, lalu format, kodek, dan resolusinya disamakan dengan video asli game. |
+| 🧹 **Bersihkan ruang** | Lihat apa yang memakan penyimpanan (cache, sisa proses, APK lama), lalu hapus dengan aman. |
+| 🔋 **Hemat baterai** | Saat baterai lemah atau HP panas, pekerjaan diperlambat otomatis. |
+| 🪶 **Lebih ringan** | APK hampir setengah ukuran sebelumnya (±25 MB), dan aplikasi terbuka lebih cepat. |
 
 ## Apa ini?
 
@@ -56,9 +70,15 @@ flowchart LR
 | 🛡️ **Aman** | File asli selalu dicadangkan. Setiap kali terjemahan dimasukkan, aplikasi membuat *titik pulih* yang bisa dibatalkan kapan saja. |
 | 📱 **APK masuk, APK keluar** | Game Android (APK / APKS / XAPK) dibongkar, diterjemahkan, lalu dikemas ulang dan ditandatangani, siap dipasang atau dibagikan. |
 | 🎮 **Game PC jadi aplikasi Android** | Game PC RPG Maker MV/MZ dan TyranoScript dijadikan APK sendiri (ikon & nama game, layar penuh), tanpa JoiPlay. Semua dibuat di HP, tanpa AI dan tanpa internet. |
+| 🖼️ **Gambar & video pengganti** | Gambar bertulisan dan video yang sudah kamu terjemahkan ikut dipasang saat Inject. Ukuran gambar dan format/resolusi video otomatis disamakan dengan aslinya. |
 | 🗜️ **Kecilkan ukuran** | Gambar, audio, dan video dikompres (ffmpeg dan pngquant sudah ada di dalam aplikasi) agar game PC lebih ringan dimainkan di HP. |
 | 🔁 **Lanjut kapan saja** | Kalau dihentikan atau kuota AI habis, proses dilanjutkan dari posisi terakhir. Kalimat yang sudah selesai tidak dikirim ulang. |
 | 📤 **Ekspor & patch** | Pindahkan pekerjaan ke HP lain, atau buat patch kecil berisi hanya file yang diterjemahkan untuk dibagikan ke teman. |
+
+<div align="center">
+<img src="docs/gambar/tablet.png" width="80%" alt="Tampilan di tablet mendatar">
+<br><sub>Tampilan di tablet mendatar: menu di samping, fitur berkolom.</sub>
+</div>
 
 ## Engine yang didukung
 
