@@ -343,6 +343,11 @@ body.app{--bg:#eef2ff;--pn:#fff;--tx:#121a36;--mut:#5c6790;--ln:#d6def6;--ac:#2f
       <option value="renpy">Kode game: Ren'Py</option>
       <option value="godot">Kode game: Godot</option>
       <option value="unity">Kode game: Unity</option>
+      <option value="nscripter">Kode game: NScripter</option>
+      <option value="artemis">Kode game: Artemis</option>
+      <option value="bgi">Kode game: BGI/Ethornell</option>
+      <option value="willplus">Kode game: WillPlus/AdvHD</option>
+      <option value="siglus">Kode game: Siglus</option>
     </select>
   </div>
 </div>
@@ -399,9 +404,15 @@ var POLA={
  tyrano:/\[(?:[^\[\]\n"']|"[^"\n]*"|'[^'\n]*'|\[[^\[\]\n]*\])*\]|%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*/g,
  renpy:/\{[^{}\n]*\}|\[[^\[\]\n]*\]|%\([A-Za-z_]\w*\)[sdif]/g,
  godot:/\[\/?[A-Za-z_][^\[\]\n]{0,80}\]|\{\{?[^{}\n]{0,60}\}?\}|%[-+ 0-9.]*[sdifcxXo]|%%|\$\w+/g,
- unity:/<\/?[A-Za-z][^<>\n]{0,60}>|\{[^{}\n]{0,40}\}|%[-+ 0-9.]*[sdif]|\[[^\[\]\n]{0,40}\]|\\[nrt]/g
+ unity:/<\/?[A-Za-z][^<>\n]{0,60}>|\{[^{}\n]{0,40}\}|%[-+ 0-9.]*[sdif]|\[[^\[\]\n]{0,40}\]|\\[nrt]/g,
+ nscripter:/!s\d+|!sd|!w\d+|!d\d+|#[0-9A-Fa-f]{6}|[@\\]|[%$](?:\d+|[A-Za-z_]\w*)|\/$/gm,
+ artemis:/<#\d+>/g,
+ bgi:/<[^<>\n]{1,40}>|\\[nrt]/g,
+ willplus:/%[A-Z]{1,3}\d*;?|\\[nrt]/g,
+ siglus:/\\[nrt]|＠[A-Za-z0-9]+/g
 };
-var ENG_POLA={GODOT:"godot",UNITY:"unity",TYRANO:"tyrano",KIRIKIRI:"tyrano",RENPY:"renpy",MV:"rpgm",MZ:"rpgm",RGSS:"rpgm"};
+var ENG_POLA={GODOT:"godot",UNITY:"unity",TYRANO:"tyrano",KIRIKIRI:"tyrano",RENPY:"renpy",MV:"rpgm",MZ:"rpgm",RGSS:"rpgm",
+ NSCRIPTER:"nscripter",ARTEMIS:"artemis",BGI:"bgi",WILLPLUS:"willplus",SIGLUS:"siglus"};
 function jenis(e){
   var o=$("eng").value;if(o!=="auto") return o;
   if(asal&&asal.engine&&ENG_POLA[asal.engine]) return ENG_POLA[asal.engine];

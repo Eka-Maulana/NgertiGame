@@ -131,6 +131,30 @@ teks/
 ├── pilihan.json  nama_tokoh.json
 ```
 
+### Visual novel: NScripter / Artemis / BGI / WillPlus / Siglus / KiriKiri .scn
+
+```
+teks/
+├── dialog/<skrip>.json      ← kalimat dialog & narasi per skrip/scene (urutan asli, pembicara dikenali)
+├── pilihan.json             ← opsi pilihan (select / rmenu / menu pilihan)
+├── nama_tokoh.json          ← nama tokoh (cukup diterjemahkan sekali, dipakai di semua baris)
+├── lainnya.json             ← judul jendela, teks sprite, dll.
+```
+
+| Engine | Dibaca dari | Cara inject (file asli tidak pernah diubah langsung) |
+|---|---|---|
+| NScripter / ONScripter | `nscript.dat` (XOR 0x84) atau `0.txt`… | Skrip ditulis ulang; baris teks berhuruf latin diberi awalan `` ` `` (mode 1-byte); kode `@ \ !w #rrggbb $var` dijaga |
+| Artemis | `*.pfs` (pf6/pf8, dekripsi SHA-1) → `.ast` | Arsip patch berikutnya (`root.pfs.001`) berisi skrip baru; mesin memuatnya menimpa arsip lama |
+| BGI / Ethornell | `.arc` (PackFile / BURIKO ARC20, kompresi DSC) | String baru ditaruh di ujung skrip dan penunjuknya dialihkan → tidak ada lompatan yang bergeser; arsip dibangun ulang |
+| WillPlus / AdvHD | `Rio.arc` dll. (`.ws2`, polos atau diputar 2 bit) atau `.ws2` lepas | Disassembler 3 generasi opcode; teks boleh berubah panjang karena semua alamat lompatan dihitung ulang |
+| SiglusEngine | `Scene.pck` (LZSS + XOR, kunci exe opsional) | Kunci exe **dicari otomatis** dari isi Scene.pck (atau tulis ke `siglus_kunci.txt` di folder game: 16 byte hex / teks 暗号); string UTF-16 diganti, Scene.pck dibangun ulang |
+| KiriKiri Z `.scn` | `.ks.scn` (PSB, boleh dibungkus `mdf`) di `.xp3` atau lepas | Ikut engine KiriKiri: hasil masuk `patch.xp3` bersama `.ks` |
+
+Catatan:
+- Teks Jepang berkode Shift-JIS (NScripter, BGI, WillPlus): huruf yang tidak ada di Shift-JIS (mis. `é`) diganti padanan ASCII-nya.
+- Siglus: hanya string yang tampak sebagai teks tampilan yang diambil (nama scene `01.xxx`, nama font, nama file/folder tidak disentuh).
+- Referensi format: dokumentasi format GARbro (MIT, © morkt) untuk arsip `.pfs`/`.arc`/DSC; riset format SiglusSceneScriptUtility (MIT) untuk tabel XOR Siglus. Kode program ditulis sendiri.
+
 ### Isi satu file bagian
 
 Di dalam setiap file, kalimat dikelompokkan lagi per **grup**: per event dan halaman (RPG Maker), per label `*nama` (Tyrano/KiriKiri), atau per kategori (Elemen, Tipe senjata, Perintah menu, dan seterusnya).
@@ -562,6 +586,11 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ## 16. Riwayat versi
 
+- **2026.12.12-b**
+  - Engine baru (tahap 1, visual novel populer): **NScripter/ONScripter, Artemis, BGI/Ethornell, WillPlus/AdvHD, SiglusEngine**, dan **KiriKiri Z `.scn`** (PSB) di dalam engine KiriKiri. Ekstrak → terjemah → inject seperti engine lain; inject selalu dibangun ulang dari salinan asli.
+  - Siglus: kunci exe dipulihkan otomatis dari Scene.pck (teks-diketahui pada kepala scene + penelusuran batasan aliran LZSS), disimpan di `_kerja/<game>/siglus_kunci.txt`.
+  - Editor: pola kode untuk kelima engine baru (pilihan "Kode game").
+  - Kode: `VN_ENGINE` (registri), `ns_*`, `art_*`/`pfs_*`, `bgi_*`/`dsc_buka`, `will_*`/`ws2_*`, `sig_*`/`lzss_sig_*`, `psb_baca`/`psb_tulis`/`scn_*`.
 - **2026.12.12-a**
   - Perbaikan: kompres media (menu 15) kadang berhenti dengan galat `dictionary changed size during iteration` pada game dengan banyak file. Indeks cache disimpan saat pekerja paralel lain masih menambah isinya; sekarang yang disimpan adalah salinannya, diambil di bawah kunci.
   - Aplikasi: notifikasi latar belakang ikut menampilkan persen saat kompres. Data pemakaian harian disalin di bawah kunci saat Pengaturan AI dibuka.

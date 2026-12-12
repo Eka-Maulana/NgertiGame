@@ -15,7 +15,7 @@ APK: taruh file .apk/.xapk/.apks di folder ini -> pilih dari daftar game (dicek 
 Membuat APK hasil: pkg install apksigner openjdk-17 ; kompres media: pkg install ffmpeg pngquant optipng
 """
 import fnmatch, unicodedata
-import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, zlib, pickle, io, copyreg, textwrap
+import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, zlib, pickle, io, copyreg, textwrap, bisect
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 
@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.12-a"
+VERSI = "2026.12.12-b"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -744,6 +744,9 @@ def cek_root(d):
         sc = ci(data, "scenario")
         if sc and any(x.lower().endswith(".ks") for x in os.listdir(sc)):
             return "TYRANO", "", d
+    vn = vn_cek_root(d)
+    if vn:
+        return vn, "", d
     return None
 
 
@@ -833,7 +836,8 @@ def siapkan_game(folder):
     pr = Proyek(folder)
     d = deteksi_game(folder)
     if not d:
-        raise RuntimeError("Engine game tidak dikenali (bukan RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity).")
+        raise RuntimeError("Engine game tidak dikenali (bukan RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / "
+                           "NScripter / Artemis / BGI / WillPlus / Siglus).")
     pr.bayangan = d.get("bayangan")     # kemasan (app.asar / package.nw) yang berdampingan dengan folder hasil bongkaran
     pr.kemasan = None
     pr.hasil_bukaan = None
@@ -3247,6 +3251,8 @@ def parse_balasan(teks, ids_valid, br=None, pilihan=None):
 # PENERJEMAHAN
 # ==========================================================
 def pola_engine(pr):
+    if pr.engine in VN_ENGINE:
+        return VN_ENGINE[pr.engine]["pola"]
     if pr.engine == "GODOT":
         return KODE_GODOT
     if pr.engine == "UNITY":
@@ -4660,7 +4666,7 @@ def kiri_sumber(pr):
         try:
             with open(p, "rb") as fh:
                 for nama, (segs, prot) in xp3_indeks(fh).items():
-                    if not nama.lower().endswith(".ks") or ".." in nama.split("/"):
+                    if not nama.lower().endswith((".ks", ".scn")) or ".." in nama.split("/"):
                         continue
                     if prot:
                         terenkripsi += 1
@@ -4675,7 +4681,7 @@ def kiri_sumber(pr):
             print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
     for r, ds, fs in os.walk(pr.root):
         for f in fs:
-            if f.lower().endswith(".ks"):
+            if f.lower().endswith((".ks", ".scn")):
                 full = os.path.join(r, f)
                 if os.path.abspath(full) in dibuat:
                     continue
@@ -4688,8 +4694,14 @@ def kiri_sumber(pr):
 
 
 def kiri_ekstrak(pr):
-    entries = []
+    entries, nama_ada = [], {}
     for key, (rel, src) in sorted(kiri_sumber(pr).items()):
+        if key.endswith(".scn"):
+            try:
+                entries += scn_ekstrak_file(rel, _baca(src, "rb"), nama_ada)
+            except Exception as e:
+                print(f"[SKIP] {rel}: {e}")
+            continue
         try:
             baris, _meta, _nl = baca_ks(src)
         except Exception as e:
@@ -4703,19 +4715,44 @@ def kiri_ekstrak(pr):
                 entries[-1]["grup"] = f"{rel} {lbl[it[1]]}"
                 if pem[it[1]]:
                     entries[-1]["pembicara"] = pem[it[1]]
-    return entries
+    return entries + list(nama_ada.values())
 
 
 def kiri_inject(pr, entries, lap):
     sumber = kiri_sumber(pr)
-    per_file = {}
+    per_file, tl_nama = {}, {}
     for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_TYRANO, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+            continue
         per_file.setdefault(e["file"], []).append(e)
+    if tl_nama:                                    # .scn tanpa entri teks tetap perlu nama tokoh diterjemahkan
+        for key, (rel, _src) in sumber.items():
+            if key.endswith(".scn"):
+                per_file.setdefault(rel, [])
     ditulis = {}
     for rel, daftar in per_file.items():
         if rel.lower() not in sumber:
             continue
         _nama, src = sumber[rel.lower()]
+        if rel.lower().endswith(".scn"):
+            try:
+                data = scn_inject_file(_baca(src, "rb"), {e["path"]: e for e in daftar}, tl_nama, lap, KODE_TYRANO)
+            except Exception as e:
+                print(f"[SKIP] {rel}: {e}")
+                continue
+            if data is None:
+                continue
+            tujuan = os.path.join(pr.root, *rel.split("/"))
+            baru = not os.path.exists(tujuan)
+            tulis_atomik(tujuan, data)
+            if baru:
+                pr.catat_baru(tujuan)
+            ditulis[rel] = data
+            continue
         baris, meta, nl = baca_ks(src)
         hasil = ks_terapkan(baris, daftar, lap)
         if hasil == baris:
@@ -4736,6 +4773,2207 @@ def kiri_inject(pr, entries, lap):
             pr.catat_baru(patch)
             print(f"  patch.xp3 dibuat ({len(ditulis)} file). File .ks lepas juga ditulis di folder game.")
     return len(ditulis)
+
+
+# ==========================================================
+# ENGINE VISUAL NOVEL TAMBAHAN (tahap 1): NScripter/ONScripter, Artemis, BGI/Ethornell, WillPlus/AdvHD, SiglusEngine,
+# KiriKiri Z .scn (PSB, dipakai engine KIRIKIRI).
+# Ditulis sendiri. Tata letak arsip Artemis (.pfs) dan BGI (.arc, kompresi DSC) mengikuti dokumentasi format
+# di GARbro (lisensi MIT, (c) morkt). Prinsip: sumber selalu dibaca dari salinan ASLI, hasil ditulis ke folder game.
+# ==========================================================
+KODE_NSCRIPTER = re.compile(r"!s\d+|!sd|!w\d+|!d\d+|#[0-9A-Fa-f]{6}|[@\\]|[%$](?:\d+|[A-Za-z_]\w*)|/$", re.M)
+KODE_ARTEMIS = re.compile(r"<#\d+>")
+KODE_BGI = re.compile(r"<[^<>\n]{1,40}>|\\[nrt]")
+
+
+def tulis_atomik(path, data):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".sementara"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def _u32(b, p):
+    return int.from_bytes(b[p:p + 4], "little")
+
+
+def teks_sjis_aman(s, enc="cp932"):
+    """Huruf yang tidak ada di Shift-JIS diganti padanan ASCII-nya (é -> e), sisanya '?'."""
+    out = []
+    for ch in s:
+        try:
+            ch.encode(enc)
+            out.append(ch)
+        except UnicodeEncodeError:
+            out.append(unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode() or "?")
+    return "".join(out)
+
+
+def _dekode_teks(raw):
+    """-> (teks, encoding, bom). utf-8 bila valid (dan ada huruf non-ASCII), selain itu cp932. Byte aneh dipertahankan."""
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    if bom:
+        raw = raw[3:]
+    if bom or any(b > 0x7f for b in raw[:65536]):
+        try:
+            return raw.decode("utf-8"), "utf-8", bom
+        except UnicodeDecodeError:
+            pass
+    return raw.decode("cp932", "surrogateescape"), "cp932", bom
+
+
+def _enkode_teks(teks, enc, bom):
+    if enc == "cp932":
+        return teks.encode("cp932", "surrogateescape")
+    return (b"\xef\xbb\xbf" if bom else b"") + teks.encode("utf-8", "surrogateescape")
+
+
+# ---------------------------------------------------------- NScripter / ONScripter
+# Skrip: nscript.dat (XOR 0x84) atau 0.txt..99.txt. Baris teks = diawali huruf non-ASCII atau ` (mode huruf latin).
+# Satu kalimat = baris teks berurutan sampai tanda ganti halaman '\'. Kode di dalam teks (@ \ !w100 #ffffff $1 %2) dijaga.
+NS_PERINTAH = {"caption": "sistem", "versionstr": "sistem", "rmenu": "sistem", "savename": "sistem", "strsp": "sistem",
+               "mesbox": "sistem", "yesnobox": "sistem", "okcancelbox": "sistem", "select": "pilihan", "selgosub": "pilihan",
+               "selnum": "pilihan", "csel": "pilihan", "lsp": "sprite", "lsph": "sprite", "lsp2": "sprite", "lsph2": "sprite"}
+RE_NS_TXT = re.compile(r"\d{1,2}\.txt", re.I)
+RE_NS_SPRITE = re.compile(r"^(:s[^;\"]*;(?:#[0-9A-Fa-f]{6})?)(.*)$", re.S)
+
+
+def ns_cek(d, isi):
+    low = {f.lower(): f for f in isi}
+    if "nscript.dat" in low:
+        return True
+    txt = [f for f in low if RE_NS_TXT.fullmatch(f)]
+    if not txt:
+        return False
+    if any(f.endswith((".nsa", ".sar", ".ns2")) for f in low):
+        return True
+    try:
+        with open(os.path.join(d, low[sorted(txt)[0]]), "rb") as f:
+            kepala = f.read(8192).lower()
+        return b"*define" in kepala and b"*start" in kepala
+    except OSError:
+        return False
+
+
+def ns_sumber(pr):
+    """-> [(rel, path_bersih, jenis)] jenis 'dat' (XOR 0x84) atau 'txt'."""
+    out = []
+    for f in sorted(os.listdir(pr.root), key=lambda x: (len(x), x.lower())):
+        low = f.lower()
+        if low == "nscript.dat" or RE_NS_TXT.fullmatch(low):
+            p = os.path.join(pr.root, f)
+            if os.path.isfile(p):
+                out.append((f, pr.cadangkan(p), "dat" if low.endswith(".dat") else "txt"))
+    return out
+
+
+def ns_baca(path, jenis):
+    raw = _baca(path, "rb")
+    if jenis == "dat":
+        raw = bytes(b ^ 0x84 for b in raw)
+    teks, enc, bom = _dekode_teks(raw)
+    return teks.split("\n"), enc, bom
+
+
+def ns_tulis(path, baris, jenis, enc, bom):
+    teks = "\n".join(baris)
+    raw = _enkode_teks(teks_sjis_aman(teks) if enc == "cp932" else teks, enc, bom)
+    if jenis == "dat":
+        raw = bytes(b ^ 0x84 for b in raw)
+    tulis_atomik(path, raw)
+
+
+def _ns_baris_teks(s):
+    t = s.strip().rstrip("\r")
+    return bool(t) and (ord(t[0]) > 0x7f or t[0] == "`")
+
+
+def _ns_kutip(baris):
+    """-> [(awal, akhir)] isi tiap "..." di satu baris perintah (di luar komentar ;)."""
+    out, i, n = [], 0, len(baris)
+    while i < n:
+        c = baris[i]
+        if c == ";":
+            break
+        if c == '"':
+            j = baris.find('"', i + 1)
+            if j < 0:
+                break
+            out.append((i + 1, j))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
+def _ns_perintah_di(baris, pos):
+    """Nama perintah tempat posisi pos berada (perintah dipisah ':' di luar kutip)."""
+    awal, dalam = 0, False
+    for i, c in enumerate(baris[:pos]):
+        if c == '"':
+            dalam = not dalam
+        elif c == ":" and not dalam:
+            awal = i + 1
+    m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)", baris[awal:])
+    return m.group(1).lower() if m else ""
+
+
+def ns_pindai(baris):
+    """-> [('teks', a, b)] dan [('kutip', i, k, isi, jenis)]"""
+    hasil, i, n = [], 0, len(baris)
+    while i < n:
+        s = baris[i]
+        if _ns_baris_teks(s):
+            a = i
+            while i < n and _ns_baris_teks(baris[i]):
+                if baris[i].rstrip("\r").rstrip().endswith("\\"):
+                    break
+                i += 1
+            b = min(i, n - 1)
+            if not _ns_baris_teks(baris[b]):
+                b -= 1
+            hasil.append(("teks", a, b))
+            i = b + 1
+            continue
+        t = s.strip()
+        if t and t[0] not in ";*~":
+            for k, (x, y) in enumerate(_ns_kutip(s)):
+                isi = s[x:y]
+                if not any(ord(c) > 0x7f for c in isi):
+                    continue
+                cmd = _ns_perintah_di(s, x)
+                jenis = NS_PERINTAH.get(cmd)
+                if not jenis:
+                    continue
+                if jenis == "sprite":
+                    m = RE_NS_SPRITE.match(isi)
+                    if not m or not any(ord(c) > 0x7f for c in m.group(2)):
+                        continue
+                    isi = m.group(2)
+                elif re.search(r"\.\w{2,4}$|[\\/]", isi):
+                    continue
+                hasil.append(("kutip", i, k, isi, "pilihan" if jenis == "pilihan" else "sistem"))
+        i += 1
+    return hasil
+
+
+def _ns_bersih(s):
+    t = s.strip().rstrip("\r")
+    return t[1:] if t.startswith("`") else t
+
+
+def ns_ekstrak(pr):
+    entries = []
+    for rel, src, jenis in ns_sumber(pr):
+        baris, _enc, _bom = ns_baca(src, jenis)
+        lbl = ""
+        for it in ns_pindai(baris):
+            if it[0] == "teks":
+                _t, a, b = it
+                for j in range(a, -1, -1):
+                    if baris[j].lstrip().startswith("*"):
+                        lbl = baris[j].strip().rstrip("\r")
+                        break
+                e = entri(rel, f"L{a}-{b}", "\n".join(_ns_bersih(baris[j]) for j in range(a, b + 1)), "dialog")
+                e["grup"] = f"{rel} {lbl}".strip()
+                entries.append(e)
+            else:
+                _t, i, k, isi, kind = it
+                entries.append(entri(rel, f"Q{i}.{k}", isi, kind))
+    return entries
+
+
+def _ns_baris_keluar(t, indent):
+    t = t.rstrip()
+    c = t.lstrip()[:1]
+    if c and ord(c) < 0x80 and c not in "@\\#!%$`":
+        t = "`" + t
+    return indent + t
+
+
+def ns_inject(pr, entries, lap):
+    per_file = {}
+    for e in entries:
+        per_file.setdefault(e["file"], []).append(e)
+    n = 0
+    for rel, src, jenis in ns_sumber(pr):
+        daftar = per_file.get(rel)
+        if not daftar:
+            continue
+        baris, enc, bom = ns_baca(src, jenis)
+        ganti_teks, ganti_kutip = {}, {}
+        for e in daftar:
+            tl = terjemahan_valid(e, KODE_NSCRIPTER, lap)
+            if tl is None:
+                continue
+            p = e["path"]
+            if p.startswith("L"):
+                a, b = map(int, p[1:].split("-"))
+                ganti_teks[a] = (b, tl)
+            else:
+                i, k = map(int, p[1:].split("."))
+                ganti_kutip.setdefault(i, {})[k] = tl.replace('"', "'").replace("\n", " ")
+            lap.dipakai += 1
+        for i in sorted(ganti_kutip, reverse=True):
+            s = baris[i]
+            for k, (x, y) in sorted(enumerate(_ns_kutip(s)), reverse=True):
+                if k not in ganti_kutip[i]:
+                    continue
+                isi, baru = s[x:y], ganti_kutip[i][k]
+                m = RE_NS_SPRITE.match(isi)
+                if m and _ns_perintah_di(s, x) in ("lsp", "lsph", "lsp2", "lsph2"):
+                    baru = m.group(1) + baru
+                s = s[:x] + baru + s[y:]
+            baris[i] = s
+        for a in sorted(ganti_teks, reverse=True):
+            b, tl = ganti_teks[a]
+            awal = baris[a]
+            indent = awal[:len(awal) - len(awal.lstrip())]
+            cr = "\r" if baris[b].endswith("\r") else ""
+            baris[a:b + 1] = [_ns_baris_keluar(t, indent) + cr for t in tl.split("\n")]
+        if not ganti_teks and not ganti_kutip:
+            continue
+        ns_tulis(os.path.join(pr.root, rel), baris, jenis, enc, bom)
+        n += 1
+    return n
+
+
+# ---------------------------------------------------------- Artemis: arsip .pfs (pf2 / pf6 / pf8)
+def pfs_indeks(path):
+    """-> (versi, [(nama, offset, ukuran)], kunci_xor atau None)"""
+    import hashlib
+    with open(path, "rb") as f:
+        h = f.read(11)
+        if len(h) < 11 or h[:2] != b"pf" or h[2:3] not in (b"2", b"6", b"8"):
+            raise ValueError("bukan arsip PFS")
+        ver = h[2:3].decode()
+        isz = _u32(h, 3)
+        f.seek(7)
+        idx = f.read(isz)
+    if len(idx) < isz:
+        raise ValueError("indeks PFS terpotong")
+    out = []
+    if ver == "2":
+        cnt, p = _u32(idx, 4), 8
+        for _ in range(cnt):
+            nl = _u32(idx, p)
+            nama = idx[p + 4:p + 4 + nl].decode("cp932", "replace")
+            p += 4 + nl + 0x0C
+            out.append((nama.replace("\\", "/"), _u32(idx, p), _u32(idx, p + 4)))
+            p += 8
+        return ver, out, None
+    cnt, p = _u32(idx, 0), 4
+    for _ in range(cnt):
+        nl = _u32(idx, p)
+        nb = idx[p + 4:p + 4 + nl]
+        try:
+            nama = nb.decode("utf-8")
+        except UnicodeDecodeError:
+            nama = nb.decode("cp932", "replace")
+        p += 4 + nl + 4
+        out.append((nama.replace("\\", "/"), _u32(idx, p), _u32(idx, p + 4)))
+        p += 8
+    return ver, out, (hashlib.sha1(idx).digest() if ver == "8" else None)
+
+
+def _xor_kunci(data, kunci):
+    if not kunci:
+        return data
+    k = (kunci * (len(data) // len(kunci) + 1))[:len(data)]
+    return (int.from_bytes(data, "little") ^ int.from_bytes(k, "little")).to_bytes(len(data), "little")
+
+
+def pfs_baca(path, off, size, kunci):
+    with open(path, "rb") as f:
+        f.seek(off)
+        return _xor_kunci(f.read(size), kunci)
+
+
+def pfs_tulis(path, files, ver="8"):
+    """files: {nama: bytes}. pf8 = data di-XOR dengan SHA-1 indeks; pf6 polos."""
+    import hashlib
+    names = [(k, k.replace("/", "\\").encode("utf-8" if ver == "8" else "cp932")) for k in files]
+    isz = 4 + sum(4 + len(nb) + 12 for _, nb in names)
+    pos, idx = 7 + isz, bytearray(struct.pack("<I", len(names)))
+    for k, nb in names:
+        idx += struct.pack("<I", len(nb)) + nb + struct.pack("<III", 0, pos, len(files[k]))
+        pos += len(files[k])
+    kunci = hashlib.sha1(bytes(idx)).digest() if ver == "8" else None
+    tmp = path + ".sementara"
+    with open(tmp, "wb") as o:
+        o.write(b"pf" + ver.encode() + struct.pack("<I", isz) + bytes(idx))
+        for k, _ in names:
+            o.write(_xor_kunci(files[k], kunci))
+    os.replace(tmp, path)
+
+
+RE_PFS = re.compile(r"^(.+\.pfs)(?:\.(\d{3}))?$", re.I)
+
+
+def art_cek(d, isi):
+    return any(RE_PFS.match(f) for f in isi) and not any(f.lower().endswith(".xp3") for f in isi)
+
+
+def art_arsip(pr):
+    """Arsip PFS urut muat: X.pfs lalu X.pfs.000, .001 ... (yang belakangan menimpa). Arsip buatan kita dilewati."""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    out = []
+    for f in os.listdir(pr.root):
+        m = RE_PFS.match(f)
+        p = os.path.join(pr.root, f)
+        if m and os.path.isfile(p) and os.path.abspath(p) not in dibuat:
+            out.append((m.group(1).lower(), -1 if m.group(2) is None else int(m.group(2)), f, p))
+    return sorted(out)
+
+
+def art_sumber(pr):
+    """-> {nama_dalam_arsip: (dasar, path_arsip_bersih, off, size, kunci, versi)} untuk skrip .ast (versi terakhir menang)."""
+    hasil = {}
+    for dasar, _no, f, p in art_arsip(pr):
+        try:
+            ver, ents, kunci = pfs_indeks(p)
+        except Exception as e:
+            print(f"[SKIP] {f}: {e}")
+            continue
+        for nama, off, size in ents:
+            if nama.lower().endswith(".ast"):
+                hasil[nama] = (dasar, p, off, size, kunci, ver)
+    if not hasil:                                   # tanpa arsip: skrip lepas (mode pengembang / versi tertentu)
+        for r, _ds, fs in os.walk(pr.root):
+            for x in fs:
+                if x.lower().endswith(".ast"):
+                    full = os.path.join(r, x)
+                    hasil[os.path.relpath(full, pr.root).replace("\\", "/")] = ("", pr.cadangkan(full), 0, -1, None, "")
+    return hasil
+
+
+def art_baca(src):
+    _d, p, off, size, kunci, _v = src
+    raw = _baca(p, "rb") if size < 0 else pfs_baca(p, off, size, kunci)
+    return _dekode_teks(raw)
+
+
+# --- pengurai tabel Lua (.ast) yang mencatat posisi setiap nilai
+class _LuaStr:
+    __slots__ = ("nilai", "a", "b")
+
+    def __init__(self, nilai, a, b):
+        self.nilai, self.a, self.b = nilai, a, b
+
+
+class _LuaTab:
+    __slots__ = ("isi", "a", "b")          # isi: [(kunci atau None, nilai, awal_item)]
+
+    def __init__(self, isi, a, b):
+        self.isi, self.a, self.b = isi, a, b
+
+    def get(self, k):
+        for kk, v, _ in self.isi:
+            if kk == k:
+                return v
+        return None
+
+    def posisi(self):
+        return [v for kk, v, _ in self.isi if kk is None]
+
+
+class _LuaAtom:
+    __slots__ = ("teks", "a", "b")
+
+    def __init__(self, teks, a, b):
+        self.teks, self.a, self.b = teks, a, b
+
+
+class _LuaUrai:
+    ESC = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
+
+    def __init__(self, s):
+        self.s, self.i = s, 0
+
+    def gagal(self):
+        raise ValueError(f"format .ast tidak dikenali (posisi {self.i})")
+
+    def spasi(self):
+        s, n = self.s, len(self.s)
+        while self.i < n:
+            c = s[self.i]
+            if c in " \t\r\n\ufeff":
+                self.i += 1
+            elif s.startswith("--", self.i):
+                m = re.match(r"--\[(=*)\[", s[self.i:self.i + 8])
+                if m:
+                    j = s.find("]" + m.group(1) + "]", self.i)
+                    self.i = n if j < 0 else j + len(m.group(1)) + 2
+                else:
+                    j = s.find("\n", self.i)
+                    self.i = n if j < 0 else j + 1
+            else:
+                break
+
+    def string(self):
+        s, a = self.s, self.i
+        q = s[a]
+        if q == "[":
+            m = re.match(r"\[(=*)\[", s[a:a + 8])
+            tutup = "]" + m.group(1) + "]"
+            j = s.find(tutup, a)
+            if j < 0:
+                self.gagal()
+            isi = s[a + len(m.group(0)):j]
+            self.i = j + len(tutup)
+            return _LuaStr(isi[1:] if isi.startswith("\n") else isi, a, self.i)
+        out, i = [], a + 1
+        while i < len(s) and s[i] != q:
+            if s[i] == "\\" and i + 1 < len(s):
+                out.append(self.ESC.get(s[i + 1], s[i + 1]))
+                i += 2
+            else:
+                out.append(s[i])
+                i += 1
+        if i >= len(s):
+            self.gagal()
+        self.i = i + 1
+        return _LuaStr("".join(out), a, self.i)
+
+    def nilai(self, dalam=0):
+        self.spasi()
+        if self.i >= len(self.s):
+            self.gagal()
+        c = self.s[self.i]
+        if c == "{":
+            return self.tabel(dalam + 1)
+        if c in "\"'" or (c == "[" and re.match(r"\[=*\[", self.s[self.i:self.i + 8])):
+            return self.string()
+        m = re.compile(r"[^,;}\s]+").match(self.s, self.i)
+        if not m:
+            self.gagal()
+        self.i = m.end()
+        return _LuaAtom(m.group(0), m.start(), m.end())
+
+    def tabel(self, dalam):
+        if dalam > 80:
+            self.gagal()
+        a = self.i
+        self.i += 1
+        isi = []
+        while True:
+            self.spasi()
+            if self.i >= len(self.s):
+                self.gagal()
+            if self.s[self.i] == "}":
+                self.i += 1
+                return _LuaTab(isi, a, self.i)
+            awal, kunci = self.i, None
+            m = re.compile(r"([A-Za-z_]\w*)\s*=(?!=)").match(self.s, self.i)
+            if m:
+                kunci = m.group(1)
+                self.i = m.end()
+            elif self.s[self.i] == "[" and not re.match(r"\[=*\[", self.s[self.i:self.i + 8]):
+                self.i += 1
+                k = self.nilai(dalam)
+                self.spasi()
+                if self.s[self.i:self.i + 1] != "]":
+                    self.gagal()
+                self.i += 1
+                self.spasi()
+                if self.s[self.i:self.i + 1] != "=":
+                    self.gagal()
+                self.i += 1
+                kunci = k.nilai if isinstance(k, _LuaStr) else getattr(k, "teks", "")
+            v = self.nilai(dalam)
+            isi.append((kunci, v, awal))
+            self.spasi()
+            if self.s[self.i:self.i + 1] in (",", ";"):
+                self.i += 1
+
+
+def art_urai(teks):
+    """-> tabel 'ast' atau None"""
+    m = re.search(r"(?m)^\s*ast\s*=\s*\{", teks)
+    if not m:
+        return None
+    u = _LuaUrai(teks)
+    u.i = teks.index("{", m.start())
+    return u.tabel(1)
+
+
+ART_BUKAN_BAHASA = {"vo", "vl", "linemode", "pagebreak", "voice"}
+
+
+def _art_tag(t):
+    """Nama tag tabel {"rt2"} / {"ruby", text=...} -> 'rt2' / 'ruby' / ''"""
+    p = t.posisi()
+    return p[0].nilai if p and isinstance(p[0], _LuaStr) else ""
+
+
+def _art_pesan(teks, msg):
+    """Satu pesan -> (teks asli dengan \\n & <#n>, {n: sumber tag}, item_posisi) atau None."""
+    item = msg.posisi()
+    if not item or not any(isinstance(v, _LuaStr) for v in item):
+        return None
+    tags = [_art_tag(v) if isinstance(v, _LuaTab) else None for v in item]
+    ada_tutup_ruby = "/ruby" in tags
+    out, peta, n = [], {}, 0
+    for v, tg in zip(item, tags):
+        if isinstance(v, _LuaStr):
+            out.append(v.nilai)
+        elif isinstance(v, _LuaTab) and tg == "rt2":
+            out.append("\n")
+        elif isinstance(v, _LuaTab) and tg in ("ruby", "/ruby") and ada_tutup_ruby:
+            continue                                   # bacaan furigana tidak diterjemahkan
+        else:
+            n += 1
+            peta[n] = teks[v.a:v.b]
+            out.append(f"<#{n}>")
+    return "".join(out), peta, item
+
+
+def _art_bahasa(tab):
+    """Kunci bahasa yang dipakai di blok text/select: 'ja' bila ada, selain itu yang pertama."""
+    kunci = [k for k, v, _ in tab.isi if k and k not in ART_BUKAN_BAHASA and isinstance(v, _LuaTab)]
+    return "ja" if "ja" in kunci else (kunci[0] if kunci else None)
+
+
+def art_jelajah(teks):
+    """Hasilkan (jenis, path, data) untuk semua teks di satu .ast. jenis: 'pesan' | 'pilihan' | 'nama'"""
+    ast = art_urai(teks)
+    if ast is None:
+        return
+    for blok, bv, _ in ast.isi:
+        if not isinstance(bv, _LuaTab):
+            continue
+        blok = blok or "?"
+        tx = bv.get("text")
+        if isinstance(tx, _LuaTab):
+            lang = _art_bahasa(tx)
+            arr = tx.get(lang) if lang else None
+            if isinstance(arr, _LuaTab):
+                for i, msg in enumerate(arr.posisi()):
+                    if not isinstance(msg, _LuaTab):
+                        continue
+                    nm = msg.get("name")
+                    nama = None
+                    if isinstance(nm, _LuaTab):
+                        ns = [v for v in nm.posisi() if isinstance(v, _LuaStr)]
+                        if ns:
+                            nama = ns[-1].nilai
+                            yield "nama", None, (nm, ns)
+                    yield "pesan", f"{blok}/{lang}/{i}", (msg, nama)
+        for k, v, _ in bv.isi:                          # tag {"select", ja={...}} / select = {...}
+            if isinstance(v, _LuaTab):
+                cands = [v] if k == "select" else ([v] if _art_tag(v) == "select" else [])
+                for c in cands:
+                    lang = _art_bahasa(c)
+                    arr = c.get(lang) if lang else None
+                    if isinstance(arr, _LuaTab):
+                        for j, s in enumerate(arr.posisi()):
+                            if isinstance(s, _LuaStr) and s.nilai.strip():
+                                yield "pilihan", f"{blok}/select/{lang}/{j}", s
+
+
+def art_ekstrak(pr):
+    entries, nama_ada = [], {}
+    for rel, src in sorted(art_sumber(pr).items()):
+        try:
+            teks, _enc, _bom = art_baca(src)
+            for jenis, path, data in art_jelajah(teks):
+                if jenis == "nama":
+                    nm = data[1][-1].nilai
+                    if nm.strip() and nm not in nama_ada:
+                        nama_ada[nm] = entri("nama tokoh", f"nama:{nm}", nm, "nama")
+                elif jenis == "pesan":
+                    msg, nama = data
+                    r = _art_pesan(teks, msg)
+                    if r and r[0].strip():
+                        e = entri(rel, path, r[0], "dialog")
+                        if nama:
+                            e["pembicara"] = nama
+                        e["grup"] = f"{rel} {path.split('/')[0]}"
+                        entries.append(e)
+                else:
+                    entries.append(entri(rel, path, data.nilai, "pilihan"))
+        except Exception as ex:
+            print(f"[SKIP] {rel}: {ex.__class__.__name__}: {str(ex)[:100]}")
+    return entries + list(nama_ada.values())
+
+
+def _lua_str(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "").replace("\n", "\\n") + '"'
+
+
+def _art_isi_baru(tl, peta):
+    """Terjemahan -> isi pesan Lua: "baris", {"rt2"}, "baris" dengan tag asli di tempat <#n>."""
+    bagian = []
+    for i, baris in enumerate(tl.split("\n")):
+        if i:
+            bagian.append('{"rt2"}')
+        for tok in re.split(r"(<#\d+>)", baris):
+            m = re.fullmatch(r"<#(\d+)>", tok)
+            if m:
+                bagian.append(peta[int(m.group(1))])
+            elif tok:
+                bagian.append(_lua_str(tok))
+    return ", ".join(bagian) if bagian else '""'
+
+
+def art_inject(pr, entries, lap):
+    tl_nama, per_file = {}, {}
+    for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_ARTEMIS, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+        else:
+            per_file.setdefault(e["file"], {})[e["path"]] = e
+    ganti_file, per_dasar = {}, {}
+    for rel, src in art_sumber(pr).items():
+        daftar = per_file.get(rel, {})
+        if not daftar and not tl_nama:
+            continue
+        teks, enc, bom = art_baca(src)
+        ganti = []
+        for jenis, path, data in art_jelajah(teks):
+            if jenis == "nama":
+                nm_tab, ns = data
+                if ns[-1].nilai in tl_nama:
+                    ganti.append((nm_tab.a, nm_tab.b, "{" + _lua_str(ns[0].nilai) + ", " + _lua_str(tl_nama[ns[-1].nilai]) + "}"))
+                continue
+            e = daftar.get(path)
+            if not e:
+                continue
+            tl = terjemahan_valid(e, KODE_ARTEMIS, lap)
+            if tl is None:
+                continue
+            if jenis == "pilihan":
+                ganti.append((data.a, data.b, _lua_str(tl.replace("\n", " "))))
+            else:
+                msg, _nama = data
+                r = _art_pesan(teks, msg)
+                if not r:
+                    continue
+                _o, peta, item = r
+                a, b = item[0].a, item[-1].b
+                if any(k is not None and a <= pos < b for k, _v, pos in msg.isi):
+                    lap.lewati(e, "susunan pesan .ast tidak biasa (kunci di tengah teks)")
+                    continue
+                ganti.append((a, b, _art_isi_baru(tl, peta)))
+            lap.dipakai += 1
+        if not ganti:
+            continue
+        for a, b, baru in sorted(ganti, reverse=True):
+            teks = teks[:a] + baru + teks[b:]
+        data_baru = _enkode_teks(teks, enc, bom)
+        dasar, p_arsip = src[0], src[1]
+        if not dasar:                                   # skrip lepas
+            tujuan = os.path.join(pr.root, *rel.split("/"))
+            tulis_atomik(tujuan, data_baru)
+            ganti_file[rel] = None
+            continue
+        per_dasar.setdefault(dasar, {})[rel] = (data_baru, src[5])
+    for dasar, files in per_dasar.items():
+        nomor = [no for d, no, _f, _p in art_arsip(pr) if d == dasar]
+        no = max(nomor + [-1]) + 1
+        nama_patch = next(f for d, _n, f, _p in art_arsip(pr) if d == dasar).split(".pfs")[0] + f".pfs.{no:03d}"
+        tujuan = os.path.join(pr.root, nama_patch)
+        ver = "8" if any(v == "8" for _d, v in files.values()) else "6"
+        pfs_tulis(tujuan, {k: v[0] for k, v in files.items()}, ver)
+        pr.catat_baru(tujuan)
+        print(f"  Arsip patch {nama_patch} dibuat ({len(files)} skrip). Arsip asli tidak diubah.")
+        ganti_file.update(files)
+    return len(ganti_file)
+
+
+# ---------------------------------------------------------- BGI / Ethornell: arsip .arc + DSC + skrip biner
+BGI_ARC1, BGI_ARC2 = b"PackFile    ", b"BURIKO ARC20"
+BGI_SKRIP = b"BurikoCompiledScriptVer1.00\0"
+
+
+def bgi_cek(d, isi):
+    for f in isi:
+        if f.lower().endswith(".arc"):
+            try:
+                with open(os.path.join(d, f), "rb") as h:
+                    if h.read(12) in (BGI_ARC1, BGI_ARC2):
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def bgi_arc_indeks(path):
+    """-> (jenis 1|2, base_data, [(nama, off_relatif, size, posisi_indeks)])"""
+    with open(path, "rb") as f:
+        h = f.read(16)
+        if h[:12] == BGI_ARC1:
+            jenis, lebar, nlen = 1, 0x20, 0x10
+        elif h[:12] == BGI_ARC2:
+            jenis, lebar, nlen = 2, 0x80, 0x60
+        else:
+            raise ValueError("bukan arsip BGI")
+        cnt = _u32(h, 12)
+        if cnt > 0xfffff:
+            raise ValueError("jumlah entri arsip BGI tidak wajar")
+        idx = f.read(lebar * cnt)
+    out = []
+    for i in range(cnt):
+        p = i * lebar
+        nama = idx[p:p + nlen].split(b"\0")[0].decode("cp932", "replace")
+        out.append((nama, _u32(idx, p + nlen), _u32(idx, p + nlen + 4), 16 + p))
+    return jenis, 16 + lebar * cnt, out
+
+
+def dsc_buka(b):
+    """Dekompresi 'DSC FORMAT 1.00' (Huffman + LZ, tabel kedalaman diacak dengan generator kunci)."""
+    magic = (b[0] | (b[1] << 8)) << 16
+    kunci, ukuran, jml = _u32(b, 0x10), _u32(b, 0x14), _u32(b, 0x18)
+    kodes = []
+    for i in range(512):
+        v0 = (20021 * (kunci & 0xffff)) & 0xffffffff
+        v1 = ((magic | (kunci >> 16)) * 20021 + kunci * 346) & 0xffffffff
+        v1 = (v1 + (v0 >> 16)) & 0xffff
+        kunci = ((v1 << 16) + (v0 & 0xffff) + 1) & 0xffffffff
+        d = (b[0x20 + i] - (v1 & 0xff)) & 0xff
+        if d:
+            kodes.append((d, i))
+    kodes.sort()
+    simpul = {}                                  # indeks -> kode (daun) atau (kiri, kanan)
+    letak = [[0], []]
+    nxt, perlu, kedalaman, sisi, n = 1, 1, 0, 0, 0
+    while n < len(kodes):
+        cur, sisi = sisi, sisi ^ 1
+        ada = 0
+        while n < len(kodes) and kodes[n][0] == kedalaman:
+            simpul[letak[cur][ada]] = kodes[n][1]
+            ada += 1
+            n += 1
+        buat = perlu - ada
+        letak[sisi] = [0] * (buat * 2)
+        for i in range(buat):
+            letak[sisi][2 * i], letak[sisi][2 * i + 1] = nxt, nxt + 1
+            simpul[letak[cur][ada + i]] = (nxt, nxt + 1)
+            nxt += 2
+        kedalaman += 1
+        perlu = buat * 2
+    bits = int.from_bytes(b[0x220:], "big")
+    nbit = (len(b) - 0x220) * 8
+    pos, out = 0, bytearray()
+    for _ in range(jml):
+        node = simpul[0]
+        while isinstance(node, tuple):
+            if pos >= nbit:
+                raise ValueError("data DSC terpotong")
+            node = simpul[node[(bits >> (nbit - 1 - pos)) & 1]]
+            pos += 1
+        if node >= 256:
+            if pos + 12 > nbit:
+                break
+            off = ((bits >> (nbit - 12 - pos)) & 0xfff) + 2
+            pos += 12
+            cnt = (node & 0xff) + 2
+            src = len(out) - off
+            for k in range(cnt):
+                out.append(out[src + k])
+        else:
+            out.append(node)
+    return bytes(out[:ukuran])
+
+
+def bgi_isi(raw):
+    return dsc_buka(raw) if raw[:16] == b"DSC FORMAT 1.00\0" else raw
+
+
+def bgi_pindai(d):
+    """Cari pointer teks di skrip 'BurikoCompiledScriptVer1.00'.
+    Perintah push-string = dword 0x03 + alamat (relatif awal kode) yang menunjuk ke AWAL string di kolam string akhir file.
+    -> (awal_kode, [(posisi_pointer, alamat, jenis 'M'|'N'|'P')])"""
+    if not d.startswith(BGI_SKRIP) or len(d) < 0x24:
+        return None, []
+    co = 0x1C + _u32(d, 0x1C)
+    n = len(d)
+    calon = {}
+    for p in range(co, n - 7, 4):
+        if d[p] == 3 and d[p + 1:p + 4] == b"\0\0\0":
+            a = _u32(d, p + 4)
+            t = co + a
+            if co < t < n and d[t - 1] == 0 and d.find(b"\0", t) > 0:
+                calon[p] = a
+    if not calon:
+        return co, []
+    kolam = min(a for p, a in calon.items() if co + a > p)
+    push = {p: a for p, a in calon.items() if p < co + kolam and a >= kolam}
+
+    def op(q):
+        return _u32(d, q) if co <= q <= n - 4 else None
+
+    def s(a):
+        t = co + a
+        return d[t:d.index(b"\0", t)]
+
+    hasil = {}
+    for p, a in sorted(push.items()):
+        o = op(p + 8)
+        if o in (0x140, 0x143):
+            hasil[p] = "M"
+            if p - 8 in push:
+                hasil[p - 8] = "N"
+        elif o == 0x145 and p - 8 in push:
+            hasil[p] = "N"
+            hasil[p - 8] = "M"
+        elif o == 0x160 or (o == 0x1C and s(a) in (b"_SelectEx", b"_SelectExtend")):
+            q = p if o == 0x160 else p - 8
+            while q in push:
+                hasil[q] = "P"
+                q -= 8
+    return co, [(p, push[p], j) for p, j in sorted(hasil.items()) if s(push[p]).strip()]
+
+
+def bgi_sumber(pr):
+    """-> [(nama_arsip, path_arsip_bersih, nama_entri, data_skrip)]"""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    out = []
+    for f in sorted(os.listdir(pr.root)):
+        p = os.path.join(pr.root, f)
+        if not f.lower().endswith(".arc") or not os.path.isfile(p) or os.path.abspath(p) in dibuat:
+            continue
+        try:
+            with open(p, "rb") as h:
+                if h.read(12) not in (BGI_ARC1, BGI_ARC2):
+                    continue
+            src = pr.cadangkan(p)
+            _j, base, ents = bgi_arc_indeks(src)
+            with open(src, "rb") as h:
+                for nama, off, size, _ip in ents:
+                    h.seek(base + off)
+                    kepala = h.read(min(size, 32))
+                    if not (kepala.startswith(BGI_SKRIP) or kepala.startswith(b"DSC FORMAT 1.00\0")):
+                        continue
+                    h.seek(base + off)
+                    try:
+                        data = bgi_isi(h.read(size))
+                    except Exception:
+                        continue
+                    if data.startswith(BGI_SKRIP):
+                        out.append((f, src, nama, data))
+        except Exception as e:
+            print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
+    return out
+
+
+def bgi_ekstrak(pr):
+    entries, nama_ada = [], {}
+    for arc, _src, nama, d in bgi_sumber(pr):
+        co, ptr = bgi_pindai(d)
+        rel = f"{arc}/{nama}"
+        nm_aktif = None
+        for p, a, j in ptr:
+            t = co + a
+            teks = d[t:d.index(b"\0", t)].decode("cp932", "replace")
+            if j == "N":
+                nm_aktif = teks
+                if teks not in nama_ada:
+                    nama_ada[teks] = entri("nama tokoh", f"nama:{teks}", teks, "nama")
+                continue
+            e = entri(rel, f"{j}{p:x}", teks, "dialog" if j == "M" else "pilihan")
+            if j == "M" and nm_aktif:
+                e["pembicara"] = nm_aktif
+            nm_aktif = None
+            e["grup"] = rel
+            entries.append(e)
+    return entries + list(nama_ada.values())
+
+
+def bgi_arc_tulis(src, dst, ganti):
+    """Bangun ulang arsip BGI: entri di 'ganti' {nama: bytes} diganti (disimpan tanpa kompresi), sisanya disalin apa adanya."""
+    jenis, base, ents = bgi_arc_indeks(src)
+    with open(src, "rb") as f:
+        kepala = bytearray(f.read(base))
+    nlen = 0x10 if jenis == 1 else 0x60
+    tmp = dst + ".sementara"
+    with open(src, "rb") as f, open(tmp, "wb") as o:
+        o.write(kepala)
+        pos = 0
+        for nama, off, size, ip in ents:
+            if nama in ganti:
+                data = ganti[nama]
+                o.write(data)
+                n = len(data)
+            else:
+                f.seek(base + off)
+                sisa = size
+                while sisa:
+                    blok = f.read(min(sisa, 1 << 20))
+                    if not blok:
+                        break
+                    o.write(blok)
+                    sisa -= len(blok)
+                n = size
+            struct.pack_into("<II", kepala, ip + nlen, pos, n)
+            pos += n
+        o.seek(0)
+        o.write(kepala)
+    os.replace(tmp, dst)
+
+
+def bgi_inject(pr, entries, lap):
+    tl_nama, per_file = {}, {}
+    for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_BGI, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+        else:
+            per_file.setdefault(e["file"], {})[e["path"]] = e
+    per_arc = {}
+    for arc, src, nama, d in bgi_sumber(pr):
+        rel = f"{arc}/{nama}"
+        daftar = per_file.get(rel, {})
+        if not daftar and not tl_nama:
+            continue
+        co, ptr = bgi_pindai(d)
+        out, ekor, sudah = bytearray(d), bytearray(), {}
+        for p, a, j in ptr:
+            t = co + a
+            asli = d[t:d.index(b"\0", t)].decode("cp932", "replace")
+            if j == "N":
+                baru = tl_nama.get(asli)
+            else:
+                e = daftar.get(f"{j}{p:x}")
+                baru = terjemahan_valid(e, KODE_BGI, lap) if e else None
+                if baru is not None:
+                    lap.dipakai += 1
+            if baru is None or baru == asli:
+                continue
+            raw = teks_sjis_aman(baru).encode("cp932", "replace")
+            if raw not in sudah:
+                sudah[raw] = len(d) + len(ekor) - co
+                ekor += raw + b"\0"
+            struct.pack_into("<I", out, p + 4, sudah[raw])
+        if ekor:
+            per_arc.setdefault((arc, src), {})[nama] = bytes(out + ekor)
+    for (arc, src), ganti in per_arc.items():
+        bgi_arc_tulis(src, os.path.join(pr.root, arc), ganti)
+        print(f"  {arc}: {len(ganti)} skrip diperbarui (arsip dibangun ulang; asli aman di _asli/).")
+    return sum(len(g) for g in per_arc.values())
+
+
+# ---------------------------------------------------------- WillPlus / AdvHD (.ws2 di dalam .arc)
+# Arsip .arc tanpa tanda: u32 jumlah_ekstensi; tiap ekstensi: ext[4] + u32 jumlah + u32 offset_tabel;
+# tiap entri: nama[8 atau 12] + u32 ukuran + u32 offset (mutlak). Skrip .ws2 kadang diputar 2 bit per byte.
+# Skrip dibaca dengan tabel operand per opcode (3 generasi mesin, dicoba berurutan): B=u8 H=u16 I=u32
+# F=f32 A=alamat u32 S=string-NUL, huruf R = ulangi operand sebelumnya sebanyak u8.
+# Teks boleh berubah panjang: semua operand alamat (A) dihitung ulang saat inject.
+_WS2_SPEK = ("""
+00 01=BHFAA 02=A 04=S 05 06=A 07=S 08=B 09=BHF 0a=HF 0b=HB 0c=HBHR 0d=HHF 0e=HHB 0f=B 11=SF 12=SBS 13
+14=ISS 15=S 16=B 17 18=BS 19 1a=S 1b=B 1c=SSH 1d=H 1e=SSFFHHB 1f=SF 20=SFH 21=SHHH 22=SB
+28=SSFFHHBHHB 29=SF 2a=SFH 2b=S 2c=S 2d=SB 2e 2f=SHF 32=S 33=SSBB 34=SSBB 35=SSBBB 36=SFFFFFFFBB 37=S
+38=SB 39=SBBHR 3a=SBB 3b=SSHHHFFFFFFFF 3c=S 3d=H 3e 3f=SR 40=SSB 41=SB 42=SH 43=S 44=SSB 45=SHFFFF
+46=SHBFFFF 47=SSHBBFFFFFHF 48=SSHBBS 49=SSS 4a=SS 4b=SHHFFFF 4c=SHHBFFFF 4d=SSHHBBFFFFFHF 4e=SSHHBBS
+4f=SSHS 50=SSH 51=SSHFB 52=SSFHFBS 53=SS 54=SSS 55=SS 56=SBHFFFFFFFFFFFBFFFFBHSHSSF 57=SH 58=SS
+59=SSH 5a=SHR 5b=SHB 5c=S 5d=SSB 5e=SFF 64=B 65=HBFFBS 66=S 67=BBHFFFFFB 68=B 6e=SS 6f=S 70=SH 71
+72=SS 73=SSH fa fb=B fc=H fd fe=S ff""", """
+1c=SSHB 5f=S 60=HHHH 61=BFFFF 62=S 63=SB 69=SBBFFFFFHF 6a=SHBBS 74=SS 75=SS 78=SSBB 79=SSF 7a=SSFBBS
+7b=SS 7c=SSF 7d=SF 7e=S c8 c9=SSHHH ca=SS cb=SBB cc cd=SSSSSFB ce=B cf=SSF d0=SH d1=SH d2=S d3=S
+d4=SHH f8 f9=BS""", """
+11=SBF 14=ISSB 15=SB 16=BB 1e=SSFFHHBF 28=SSFFHHBHHBF 6b=SS 6c=SFF 78=SSBBB 7f=SFFFFF 80=S 81=SBSFFB
+82=SSF 83=SSFF 84=SSSFHF 85=SSBF 86=SFFF 87=SF 88=SSSFHF 8c=SSSBB 8d=ISSBBS 8e=ISSBBS 8f=SS 90=S
+96=HFFFF 97=HBFFFF 98=SHBBFFFFFHF 99=SHBBS 9a 9b=S 9c=SS 9d=S 9e=SB 9f=SB c9=SSHHHH e6=II e7 e8 f0=B""")
+
+
+def _ws2_buat_tabel():
+    out, cur = [], {}
+    for blok in _WS2_SPEK:
+        cur = dict(cur)
+        for t in blok.split():
+            op, _, sig = t.partition("=")
+            cur[int(op, 16)] = sig
+        out.append(cur)
+    return out
+
+
+WS2_OPS = _ws2_buat_tabel()
+_ROR2 = bytes(((b >> 2) | (b << 6)) & 0xFF for b in range(256))
+_ROL2 = bytes(((b << 2) | (b >> 6)) & 0xFF for b in range(256))
+KODE_WILLPLUS = re.compile(r"%[A-Z]{1,3}\d*;?|\\[nrt]")
+RE_WS2_EKOR = re.compile(r"(?:%[KP])+$")
+
+
+class _Ws2Gagal(Exception):
+    pass
+
+
+def ws2_urai(d, ops):
+    """Disassembler -> (teks [(off, panjang_tanpa_nul, jenis)], posisi_alamat). jenis: N nama, M pesan, P pilihan."""
+    n, batas = len(d), len(d) - 8
+    teks, alamat = [], []
+    pos = 0
+
+    def u8():
+        nonlocal pos
+        if pos >= n:
+            raise _Ws2Gagal
+        pos += 1
+        return d[pos - 1]
+
+    def operand(c, hasil):
+        nonlocal pos
+        if c == "B":
+            hasil.append(u8())
+        elif c in "HIFA":
+            k = 2 if c == "H" else 4
+            if pos + k > n:
+                raise _Ws2Gagal
+            if c == "A":
+                alamat.append(pos)
+            pos += k
+            hasil.append(None)
+        elif c == "S":
+            e = d.find(b"\0", pos)
+            if e < 0:
+                raise _Ws2Gagal
+            hasil.append((pos, e - pos))
+            pos = e + 1
+        else:
+            raise _Ws2Gagal
+
+    def operands(sig):
+        hasil, i = [], 0
+        while i < len(sig):
+            if i + 1 < len(sig) and sig[i + 1] == "R":
+                for _ in range(u8()):
+                    operand(sig[i], hasil)
+                i += 2
+            else:
+                operand(sig[i], hasil)
+                i += 1
+        return hasil
+
+    def instruksi():
+        op = u8()
+        sig = ops.get(op)
+        if sig is None:
+            raise _Ws2Gagal
+        return op, operands(sig)
+
+    while pos < batas:
+        op, o = instruksi()
+        if op == 0x0F:                                 # pilihan: tiap opsi H S B H + 1 instruksi lompat
+            for _ in range(o[0]):
+                oo = operands("HSBH")
+                if oo[1][1]:
+                    teks.append((oo[1][0], oo[1][1], "P"))
+                instruksi()
+        elif op == 0x14 and len(o) >= 3 and o[2][1]:
+            teks.append((o[2][0], o[2][1], "M"))
+        elif op == 0x15 and o and o[0][1]:
+            teks.append((o[0][0], o[0][1], "N"))
+        elif op == 0x3F:
+            tanda = False
+            for s in o:
+                if d[s[0]:s[0] + s[1]] == b"char":
+                    tanda = True
+                elif tanda and s[1]:
+                    teks.append((s[0], s[1], "M"))
+                    tanda = False
+        elif op == 0x72 and len(o) >= 2 and o[1][1]:
+            teks.append((o[1][0], o[1][1], "M"))
+    teks.sort()
+    return teks, alamat
+
+
+def ws2_baca(raw):
+    """-> (data_terdekripsi, terenkripsi?, teks, alamat) atau None bila bukan .ws2 yang dikenali."""
+    if len(raw) < 16:
+        return None
+    for enc, d in ((False, raw), (True, raw.translate(_ROR2))):
+        for ops in WS2_OPS:
+            try:
+                t, a = ws2_urai(d, ops)
+                return d, enc, t, a
+            except (_Ws2Gagal, IndexError):
+                pass
+    return None
+
+
+def ws2_pecah(jenis, s):
+    """-> (awalan, isi, akhiran) : %LC/%LF di depan nama, %K%P di belakang pesan disimpan utuh."""
+    if jenis == "N":
+        a = s[:3] if s[:3] in ("%LC", "%LF") else ""
+        return a, s[len(a):], ""
+    m = RE_WS2_EKOR.search(s)
+    k = m.group(0) if m else ""
+    return "", s[:len(s) - len(k)], k
+
+
+def ws2_ganti(d, enc, alamat, ganti):
+    """ganti {off: (panjang_lama_tanpa_nul, bytes_baru_tanpa_nul)} -> bytes skrip baru (dienkripsi lagi bila perlu)."""
+    urut = sorted(ganti.items())
+    out, cur, titik, geser = bytearray(), 0, [], 0
+    for off, (lama, baru) in urut:
+        out += d[cur:off] + baru
+        cur = off + lama
+        geser += len(baru) - lama
+        titik.append((cur, geser))                 # posisi >= cur (lama) bergeser sebesar 'geser'
+    out += d[cur:]
+    kunci = [t for t, _ in titik]
+
+    def peta(x):
+        i = bisect.bisect_right(kunci, x)
+        return x + (titik[i - 1][1] if i else 0)
+    for p in alamat:
+        np = peta(p)
+        struct.pack_into("<I", out, np, peta(struct.unpack_from("<I", d, p)[0]))
+    out = bytes(out)
+    return out.translate(_ROL2) if enc else out
+
+
+def will_arc_indeks(path):
+    """-> [(nama, offset, ukuran, posisi_entri_di_indeks, panjang_nama)] atau None bila bukan arsip WillPlus."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            kepala = f.read(4)
+            if len(kepala) < 4:
+                return None
+            ne = _u32(kepala, 0)
+            if not 1 <= ne <= 64 or 4 + ne * 12 > size:
+                return None
+            dirs = f.read(ne * 12)
+            for nlen in (8, 12):
+                es = nlen + 8
+                akhir_tabel = 4 + ne * 12
+                for i in range(ne):
+                    c, t = struct.unpack_from("<II", dirs, i * 12 + 4)
+                    if c:
+                        akhir_tabel = max(akhir_tabel, t + c * es)
+                out, ok = [], True
+                for i in range(ne):
+                    ext = dirs[i * 12:i * 12 + 4].split(b"\0")[0]
+                    c, t = struct.unpack_from("<II", dirs, i * 12 + 4)
+                    if not ext or any(b < 0x21 or b > 0x7E for b in ext) or c > 500000 or t + c * es > size:
+                        ok = False
+                        break
+                    f.seek(t)
+                    tab = f.read(c * es)
+                    for k in range(c):
+                        nm = tab[k * es:k * es + nlen].split(b"\0")[0]
+                        sz, off = struct.unpack_from("<II", tab, k * es + nlen)
+                        if not nm or any(b < 0x20 for b in nm) or off < akhir_tabel or off + sz > size:
+                            ok = False
+                            break
+                        out.append((nm.decode("cp932", "replace") + "." + ext.decode("ascii"), off, sz, t + k * es, nlen))
+                    if not ok:
+                        break
+                if ok and out:
+                    return out
+    except OSError:
+        pass
+    return None
+
+
+def will_cek(d, isi):
+    low = [f.lower() for f in isi]
+    if any(f.endswith(".ws2") for f in low):
+        return True
+    for f in isi:
+        if f.lower().endswith(".arc") and os.path.isfile(os.path.join(d, f)):
+            ent = will_arc_indeks(os.path.join(d, f))
+            if ent and any(n.lower().endswith(".ws2") for n, *_ in ent):
+                return True
+    return False
+
+
+def will_sumber(pr):
+    """-> [(rel, jenis('arc'|'lepas'), path_bersih, nama_entri, raw)]"""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    out = []
+    for f in sorted(os.listdir(pr.root)):
+        p = os.path.join(pr.root, f)
+        if not os.path.isfile(p) or os.path.abspath(p) in dibuat:
+            continue
+        fl = f.lower()
+        try:
+            if fl.endswith(".ws2"):
+                src = pr.cadangkan(p)
+                with open(src, "rb") as h:
+                    out.append((f, "lepas", src, f, h.read()))
+            elif fl.endswith(".arc"):
+                ent = will_arc_indeks(p)
+                if not ent or not any(n.lower().endswith(".ws2") for n, *_ in ent):
+                    continue
+                src = pr.cadangkan(p)
+                with open(src, "rb") as h:
+                    for nama, off, sz, _ip, _nl in will_arc_indeks(src):
+                        if nama.lower().endswith(".ws2"):
+                            h.seek(off)
+                            out.append((f"{f}/{nama}", "arc", src, nama, h.read(sz)))
+        except Exception as e:
+            print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
+    return out
+
+
+def will_ekstrak(pr):
+    entries, nama_ada, gagal = [], {}, 0
+    for rel, _j, _src, _nm, raw in will_sumber(pr):
+        r = ws2_baca(raw)
+        if not r:
+            gagal += 1
+            continue
+        d, _enc, teks, _a = r
+        nm_aktif = None
+        for off, ln, j in teks:
+            awal, isi, _akh = ws2_pecah(j, d[off:off + ln].decode("cp932", "replace"))
+            if not isi.strip():
+                continue
+            if j == "N":
+                nm_aktif = isi
+                if isi not in nama_ada:
+                    nama_ada[isi] = entri("nama tokoh", f"nama:{isi}", isi, "nama")
+                continue
+            e = entri(rel, f"{j}{off:x}", isi, "dialog" if j == "M" else "pilihan")
+            if j == "M" and nm_aktif:
+                e["pembicara"] = nm_aktif
+            nm_aktif = None
+            e["grup"] = rel
+            entries.append(e)
+    if gagal:
+        print(f"  [!] {gagal} skrip .ws2 tidak dikenali (versi mesin berbeda) dan dilewati.")
+    return entries + list(nama_ada.values())
+
+
+def will_inject(pr, entries, lap):
+    tl_nama, per_file = {}, {}
+    for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_WILLPLUS, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+        else:
+            per_file.setdefault(e["file"], {})[e["path"]] = e
+    per_arc, n = {}, 0
+    for rel, jenis, src, nama, raw in will_sumber(pr):
+        daftar = per_file.get(rel, {})
+        if not daftar and not tl_nama:
+            continue
+        r = ws2_baca(raw)
+        if not r:
+            continue
+        d, enc, teks, alamat = r
+        ganti = {}
+        for off, ln, j in teks:
+            awal, isi, akh = ws2_pecah(j, d[off:off + ln].decode("cp932", "replace"))
+            if j == "N":
+                baru = tl_nama.get(isi)
+            else:
+                e = daftar.get(f"{j}{off:x}")
+                baru = terjemahan_valid(e, KODE_WILLPLUS, lap) if e else None
+                if baru is not None:
+                    lap.dipakai += 1
+            if baru is None or baru == isi:
+                continue
+            ganti[off] = (ln, (awal + teks_sjis_aman(baru) + akh).encode("cp932", "replace").replace(b"\0", b" "))
+        if not ganti:
+            continue
+        data = ws2_ganti(d, enc, alamat, ganti)
+        if jenis == "lepas":
+            tulis_atomik(os.path.join(pr.root, rel), data)
+            n += 1
+        else:
+            per_arc.setdefault((rel.split("/", 1)[0], src), {})[nama] = data
+    for (arc, src), gt in per_arc.items():
+        will_arc_tulis(src, os.path.join(pr.root, arc), gt)
+        print(f"  {arc}: {len(gt)} skrip diperbarui (arsip dibangun ulang; asli aman di _asli/).")
+        n += len(gt)
+    return n
+
+
+def will_arc_tulis(src, dst, ganti):
+    """Salin arsip asli lalu taruh skrip baru di ujung file; entri indeksnya diarahkan ke data baru."""
+    ent = will_arc_indeks(src)
+    tmp = dst + ".sementara"
+    shutil.copyfile(src, tmp)
+    with open(tmp, "r+b") as o:
+        o.seek(0, 2)
+        for nama, _off, _sz, ip, nlen in ent:
+            if nama in ganti:
+                pos = o.tell()
+                o.write(ganti[nama])
+                o.seek(ip + nlen)
+                o.write(struct.pack("<II", len(ganti[nama]), pos))
+                o.seek(0, 2)
+    os.replace(tmp, dst)
+
+
+# ---------------------------------------------------------- SiglusEngine (Scene.pck)
+# Scene.pck: kepala 23 int32; [13..15] indeks+nama scene (UTF-16), [17..19] indeks+data scene, [21] = pakai kunci exe.
+# Data scene: [XOR kunci exe 16 byte bila [21]!=0] -> XOR tabel tetap 256 byte -> LZSS (u32 packed, u32 asli, flag 8-bit:
+# 1 = literal, 0 = token 16-bit: offset 12 bit, panjang 4 bit + 2). Isi = scene .dat: kepala 33 int32, string UTF-16LE
+# di-XOR (0x7087 * nomor string). Tabel tetap & kunci dasar: dari riset format SiglusSceneScriptUtility (MIT).
+SIG_MUDAH = bytes.fromhex(
+    "70f8a6b0a1a5284fb52f48fae1e94bdeb74f62958be00380e7cf0f6b9201ebf8"
+    "a288ce630438d26d8cd28876a792718f4eb68d017988830af9e92cdb67db9114"
+    "d59a4e79172308960e1d15f9a5a06f5817c8a946da22fffd871242fba9b8676c"
+    "916764f9d11ee450646ff20bde40e747f103cc2aad7f3421a06426986ced69f4"
+    "b523086e7d92f6eb93f07a895ef9f87aafe8a948c2ac116b2b33a7400ddc7da7"
+    "5bcfc831d177528d82ac41b873a54f267c0f39da5b374adea4490b7c17a343ae"
+    "77066473c043a3185a0f9f024c7e8b019f2dae725413ff96ae0b3458cfe30078"
+    "bee3f561e4877cfc80afc48d463a5dd036bce5607768084fbbabe27807e873bf")
+SIG_EXE_DASAR = bytes.fromhex("3659c9732eb509bae44cf26aa234ec7c")
+KODE_SIGLUS = re.compile(r"\\[nrt]|＠[A-Za-z0-9]+")
+RE_SIG_JP = re.compile(r"[぀-ヿ㐀-鿿！-～「」『』]")
+RE_SIG_KALIMAT = re.compile(r"[。、！？!?「」『』…―ー～,]")
+RE_SIG_FONT = re.compile(r"(?i)ゴシック|明朝|ＭＳ|メイリオ|游|ヒラギノ|源ノ|gothic|mincho|meiryo|arial|sans|serif")
+
+
+def _xor_ulang(data, kunci, mulai=0):
+    """XOR berulang yang cepat (lewat int besar)."""
+    n = len(data)
+    if not n:
+        return b""
+    k = (kunci * (n // len(kunci) + 2))[mulai % len(kunci):][:n]
+    return (int.from_bytes(data, "little") ^ int.from_bytes(k, "little")).to_bytes(n, "little")
+
+
+def sig_kunci_teks(teks):
+    """Kunci exe dari 16 byte hex (boleh '0x12, 0x34 ...' / 32 digit) atau dari teks 暗号 (cp932, min 8 byte)."""
+    t = (teks or "").strip()
+    if not t:
+        return None
+    hx = re.findall(r"0[xX]([0-9a-fA-F]{2})", t)
+    if len(hx) >= 16:
+        return bytes(int(h, 16) for h in hx[:16])
+    polos = re.sub(r"[\s,;]", "", t)
+    if re.fullmatch(r"[0-9a-fA-F]{32}", polos):
+        return bytes.fromhex(polos)
+    b = t.encode("cp932", "replace")
+    if len(b) < 8:
+        return None
+    r = bytearray(SIG_EXE_DASAR)
+    for i in range(max(16, len(b))):
+        r[i % 16] ^= b[i % len(b)]
+    return bytes(r)
+
+
+def lzss_sig_buka(src, batas=None):
+    """Dekompres LZSS Siglus. batas -> hanya sampai sekian byte keluaran (untuk cek cepat)."""
+    if len(src) < 8:
+        raise ValueError("LZSS terlalu pendek")
+    asli = _u32(src, 4)
+    if asli > 0x40000000:
+        raise ValueError("ukuran LZSS tidak wajar")
+    tuju = asli if batas is None else min(asli, batas)
+    out = bytearray()
+    si, n = 8, len(src)
+    while len(out) < tuju:
+        if si >= n:
+            raise ValueError("LZSS: data habis")
+        fl = src[si]
+        si += 1
+        for bit in range(8):
+            if len(out) >= tuju:
+                break
+            if fl & (1 << bit):
+                if si >= n:
+                    raise ValueError("LZSS: data habis")
+                out.append(src[si])
+                si += 1
+            else:
+                if si + 2 > n:
+                    raise ValueError("LZSS: data habis")
+                tok = src[si] | (src[si + 1] << 8)
+                si += 2
+                off, ln = tok >> 4, (tok & 15) + 2
+                o = len(out)
+                if off == 0 or off > o:
+                    raise ValueError("LZSS: referensi mundur salah")
+                st = o - off
+                if off >= ln:
+                    out += out[st:st + ln]
+                else:
+                    for j in range(ln):
+                        out.append(out[st + j])
+    return bytes(out[:tuju])
+
+
+def lzss_sig_kemas(data):
+    """LZSS tanpa pencarian ulang (semua literal): cepat, sah bagi mesin, ukuran +12,5%."""
+    out = bytearray(8)
+    for i in range(0, len(data), 8):
+        blok = data[i:i + 8]
+        out.append((1 << len(blok)) - 1)
+        out += blok
+    struct.pack_into("<II", out, 0, len(out), len(data))
+    return bytes(out)
+
+
+def sig_pck_kepala(path):
+    with open(path, "rb") as f:
+        b = f.read(92)
+    if len(b) < 92 or _u32(b, 0) != 92:
+        return None
+    h = struct.unpack("<23i", b)
+    size = os.path.getsize(path)
+    if h[21] not in (0, 1) or h[14] < 0 or h[14] != h[16] or h[14] != h[18]:
+        return None
+    o = (h[13], h[15], h[17], h[19])
+    if any(x < 92 or x > size for x in o) or list(o) != sorted(o):
+        return None
+    return h
+
+
+def sig_pck_baca(path):
+    """-> (kepala, nama_scene[], blob_mentah[], bytes_sebelum_data)"""
+    h = sig_pck_kepala(path)
+    if not h:
+        raise ValueError("Bukan Scene.pck Siglus")
+    with open(path, "rb") as f:
+        raw = f.read()
+    n = h[14]
+    nama = []
+    for i in range(n):
+        o, l = struct.unpack_from("<ii", raw, h[13] + i * 8)
+        nama.append(raw[h[15] + o * 2:h[15] + (o + l) * 2].decode("utf-16-le", "replace"))
+    blob = []
+    for i in range(n):
+        o, l = struct.unpack_from("<II", raw, h[17] + i * 8)
+        blob.append(raw[h[19] + o:h[19] + o + l])
+    return h, nama, blob, raw[:h[19]]
+
+
+def _sig_buka_blob(b, kunci):
+    if kunci:
+        b = _xor_ulang(b, kunci)
+    return lzss_sig_buka(_xor_ulang(b, SIG_MUDAH))
+
+
+def _sig_cek_utuh(b, kunci):
+    """Kunci benar bila LZSS habis tepat di ujung blob dan kepala scene = 132."""
+    d = _xor_ulang(b, SIG_MUDAH)
+    if kunci:
+        d = _xor_ulang(d, kunci)
+    if _u32(d, 0) != len(d):
+        return False
+    try:
+        return _u32(lzss_sig_buka(d, 4), 0) == 132
+    except Exception:
+        return False
+
+
+def _sig_maju(s, st, k, E=SIG_MUDAH):
+    """Urai aliran LZSS terenkripsi sejauh kunci k diketahui. st = [si, o, flag, bit, keluaran_kepala].
+    Teks diketahui: kepala scene = 33 int32 (int pertama 132; semua < 16 MB -> byte ke-4 tiap int = 0).
+    -> -1 selesai, -2 mustahil, 0..15 = indeks kunci yang dibutuhkan."""
+    n = len(s)
+    si, o, fl, bit, kep = st
+
+    def simpan():
+        st[0], st[1], st[2], st[3] = si, o, fl, bit
+    while True:
+        if si >= n or (bit == 8 and si >= n - 1):
+            simpan()
+            return -1                      # selesai (sisa <= 1 byte pengisi)
+        if bit == 8:
+            kk = k[si & 15]
+            if kk < 0:
+                simpan()
+                return si & 15
+            fl = s[si] ^ E[si & 255] ^ kk
+            si += 1
+            bit = 0
+            continue
+        if (fl >> bit) & 1:
+            if o < 132:                     # literal di kepala: dicek bila kuncinya sudah ada, selain itu "bebas"
+                kk = k[si & 15]
+                v = None if kk < 0 else s[si] ^ E[si & 255] ^ kk
+                if v is not None and ((o < 4 and v != (0x84 if o == 0 else 0)) or (o & 3 == 3 and v)):
+                    return -2
+                kep.append(v)
+            si += 1
+            o += 1
+            bit += 1
+            continue
+        if si + 2 > n:
+            simpan()
+            return -1
+        k0, k1 = k[si & 15], k[(si + 1) & 15]
+        if k0 < 0 or k1 < 0:                # satu byte token diketahui: offset tetap harus 1..o
+            if k0 >= 0:
+                lo = (s[si] ^ E[si & 255] ^ k0) >> 4
+                if lo > o or (lo == 0 and o < 16):
+                    return -2
+            if k1 >= 0 and ((s[si + 1] ^ E[(si + 1) & 255] ^ k1) << 4) > o:
+                return -2
+            simpan()
+            return si & 15 if k0 < 0 else (si + 1) & 15
+        tok = (s[si] ^ E[si & 255] ^ k0) | ((s[si + 1] ^ E[(si + 1) & 255] ^ k1) << 8)
+        off, ln = tok >> 4, (tok & 15) + 2
+        if off == 0 or off > o:
+            return -2
+        for t in range(ln):
+            q = o + t
+            if q >= 132:
+                break
+            v = kep[q - off]
+            if v is not None and ((q < 4 and v != (0x84 if q == 0 else 0)) or (q & 3 == 3 and v)):
+                return -2
+            kep.append(v)
+        o += ln
+        si += 2
+        bit += 1
+
+
+def _sig_salin(st):
+    return [st[0], st[1], st[2], st[3], list(st[4])]
+
+
+def sig_cari_kunci(blobs, batas_simpul=60000):
+    """Pulihkan kunci exe 16 byte dari Scene.pck saja (serangan teks-diketahui + penelusuran batasan LZSS).
+    Diketahui: u32 pertama tiap blob = ukurannya sendiri; kepala scene hasil dekompres selalu 84 00 00 00.
+    Sisa byte kunci dicari dengan mengurai aliran LZSS beberapa scene kecil sekaligus: nilai yang membuat
+    referensi mundur mustahil langsung gugur; kandidat yang lolos diverifikasi pada semua scene."""
+    blobs = [b for b in blobs if len(b) >= 32]
+    if not blobs:
+        return None
+    E = SIG_MUDAH
+    kunci = [-1] * 16
+    for j in range(4):
+        c = Counter((b[j] ^ E[j] ^ ((len(b) >> (8 * j)) & 255)) for b in blobs)
+        kunci[j] = c.most_common(1)[0][0]
+    kecil = sorted(blobs, key=len)[:6]
+    maju = _sig_maju
+
+    simpul = [0]
+
+    def telusur(k, sts):
+        simpul[0] += 1
+        if simpul[0] > batas_simpul:
+            return None
+        perlu = set()
+        for s, st in zip(kecil, sts):
+            r = maju(s, st, k)
+            if r == -2:
+                return None
+            if r >= 0:
+                perlu.add(r)
+        if not perlu:                           # semua scene kecil selesai: ukuran asli & ujung blob harus cocok
+            k2 = list(k)
+            for j in range(4, 8):
+                if k2[j] < 0:
+                    s0, st0 = kecil[0], sts[0]
+                    k2[j] = kecil[0][j] ^ E[j] ^ ((st0[1] >> (8 * (j - 4))) & 255)
+            for s, st in zip(kecil, sts):
+                asli = sum((s[4 + j] ^ E[4 + j] ^ k2[4 + j]) << (8 * j) for j in range(4))
+                if asli != st[1] or not 0 <= len(s) - st[0] <= 2:
+                    return None
+            return k2
+        pilih, terbaik = None, None
+        for j in perlu:
+            lolos = []
+            for v in range(256):
+                k[j] = v
+                if all(maju(s, _sig_salin(st), k) != -2 for s, st in zip(kecil, sts)):
+                    lolos.append(v)
+            k[j] = -1
+            if not lolos:
+                return None
+            if terbaik is None or len(lolos) < len(terbaik):
+                pilih, terbaik = j, lolos
+        for v in terbaik:
+            k2 = list(k)
+            k2[pilih] = v
+            r = telusur(k2, [_sig_salin(st) for st in sts])
+            if r is not None:
+                return r
+            if simpul[0] > batas_simpul:
+                return None
+        return None
+
+    def modus(p, polos):
+        return Counter(b[p] ^ E[p] ^ polos for b in blobs).most_common(1)[0][0]
+    # hipotesis awal aliran: byte 7 = 0 (ukuran < 16 MB), byte 9..10 = literal 84 00, byte 11..12 = literal 00 00
+    # atau token "salin 0 sebelumnya" (10 00, 11 00, ...) -> tergantung kompresor pembuat game.
+    k = None
+    for h11 in [0x10, 0] + list(range(0x11, 0x20)):
+        kk = list(kunci)
+        kk[7], kk[9], kk[10], kk[11], kk[12] = modus(7, 0), modus(9, 0x84), modus(10, 0), modus(11, h11), modus(12, 0)
+        simpul[0] = 0
+        k = telusur(kk, [[8, 0, 0, 8, []] for _ in kecil])
+        if k is not None:
+            kb = bytes(max(v, 0) for v in k)
+            if sum(1 for b in blobs if _sig_cek_utuh(b, kb)) * 100 >= len(blobs) * 95:
+                break
+            k = None
+    if k is None:
+        return None
+    kb = bytes(max(v, 0) for v in k)
+    ok = sum(1 for b in blobs if _sig_cek_utuh(b, kb))
+    return kb if ok * 100 >= len(blobs) * 95 else None
+
+
+def sig_kunci_game(pr, h, blobs):
+    """Kunci exe: file siglus_kunci.txt di folder game -> cache _proyek -> cari otomatis. None bila tidak perlu."""
+    if not h[21]:
+        return None
+    for p in (os.path.join(pr.root, "siglus_kunci.txt"), os.path.join(pr.kerja, "siglus_kunci.txt")):
+        if os.path.isfile(p):
+            k = sig_kunci_teks(open(p, encoding="utf-8", errors="replace").read())
+            if k and all(_sig_cek_utuh(b, k) for b in blobs[:20] if len(b) >= 32):
+                return k
+    print("  Scene.pck terkunci kunci exe — mencari kunci otomatis dari isi Scene.pck ...")
+    k = sig_cari_kunci(blobs)
+    if not k:
+        raise RuntimeError("Kunci exe Siglus tidak ditemukan otomatis. Tulis kunci (16 byte hex atau teks 暗号) "
+                           "ke file siglus_kunci.txt di folder game, lalu ulangi.")
+    try:
+        os.makedirs(pr.kerja, exist_ok=True)
+        with open(os.path.join(pr.kerja, "siglus_kunci.txt"), "w", encoding="utf-8") as f:
+            f.write(k.hex())
+    except OSError:
+        pass
+    print(f"  Kunci exe ditemukan: {k.hex()}")
+    return k
+
+
+def sig_dat_urai(d):
+    """Scene .dat -> (kepala[33], string[], (blob_awal, blob_akhir)) atau None."""
+    if len(d) < 132 or _u32(d, 0) != 132:
+        return None
+    h = list(struct.unpack_from("<33i", d, 0))
+    io_, n, bo = h[3], h[4], h[5]
+    if n < 0 or n != h[6] or io_ + n * 8 > len(d) or bo > len(d):
+        return None
+    st, akhir = [], 0
+    for i in range(n):
+        o, l = struct.unpack_from("<ii", d, io_ + i * 8)
+        if o < 0 or l < 0:
+            return None
+        a = bo + o * 2
+        if a + l * 2 > len(d):
+            return None
+        k = (0x7087 * i) & 0xFFFF
+        w = struct.unpack_from(f"<{l}H", d, a)
+        st.append("".join(map(chr, (x ^ k for x in w))) if l else "")
+        akhir = max(akhir, o + l)
+    return h, st, (bo, bo + akhir * 2)
+
+
+def sig_dat_tulis(d, h, st_baru, rentang):
+    bo, be = rentang
+    blob, idx = bytearray(), []
+    for i, s in enumerate(st_baru):
+        u = s.encode("utf-16-le", "surrogatepass")
+        k = (0x7087 * i) & 0xFFFF
+        idx.append((len(blob) // 2, len(u) // 2))
+        if u:
+            kb = struct.pack("<H", k) * (len(u) // 2)
+            u = (int.from_bytes(u, "little") ^ int.from_bytes(kb, "little")).to_bytes(len(u), "little")
+        blob += u
+    geser = len(blob) - (be - bo)
+    out = bytearray(d[:bo]) + blob + d[be:]
+    for f in range(1, 33, 2):                     # semua offset bagian setelah blob lama ikut bergeser
+        if h[f] >= be:
+            struct.pack_into("<i", out, f * 4, h[f] + geser)
+    io_ = h[3] + geser if h[3] >= be else h[3]
+    for i, (o, l) in enumerate(idx):
+        struct.pack_into("<ii", out, io_ + i * 8, o, l)
+    return bytes(out)
+
+
+def sig_layak(s):
+    """String tampilan (dialog/nama/pilihan), bukan pengenal internal (nama scene, file, font, label)."""
+    t = s.strip()
+    if not t or not RE_SIG_JP.search(t):
+        return False
+    kal = bool(RE_SIG_KALIMAT.search(t))
+    if re.match(r"^[0-9０-９]{1,4}[._．＿]\S*$", t) and not re.search(r"[。、！？!?「」『』]", t):
+        return False                               # nama scene tujuan lompatan ("01.プロローグ")
+    if not kal:
+        if "\\" in t or "/" in t or "_" in t:
+            return False
+        if len(t) <= 32 and RE_SIG_FONT.search(t):
+            return False
+        if len(t) == 1:
+            return False
+    return True
+
+
+def sig_cek(d, isi):
+    return any(f.lower() == "scene.pck" for f in isi) and any(f.lower() in ("gameexe.dat", "siglusengine.exe") or
+                                                             f.lower().endswith(".exe") for f in isi)
+
+
+def _sig_pck_path(pr):
+    for f in os.listdir(pr.root):
+        if f.lower() == "scene.pck":
+            return os.path.join(pr.root, f)
+    raise RuntimeError("Scene.pck tidak ditemukan")
+
+
+def sig_muat(pr):
+    """-> (path_pck, path_bersih, kepala, nama[], blob[], kunci, dat[] (None bila gagal))"""
+    p = _sig_pck_path(pr)
+    src = pr.cadangkan(p)
+    h, nama, blobs, awal = sig_pck_baca(src)
+    k = sig_kunci_game(pr, h, blobs)
+    dats = []
+    for b in blobs:
+        try:
+            dats.append(_sig_buka_blob(b, k))
+        except Exception:
+            dats.append(None)
+    return p, src, h, nama, blobs, k, dats, awal
+
+
+def _sig_nama_scene(nama, i):
+    return (nama[i] or f"_scene{i:04d}") + ".ss"
+
+
+def sig_ekstrak(pr):
+    _p, _s, _h, nama, _b, _k, dats, _a = sig_muat(pr)
+    entries, nama_ada, gagal = [], {}, 0
+    for i, d in enumerate(dats):
+        r = sig_dat_urai(d) if d else None
+        if not r:
+            gagal += 1
+            continue
+        _hh, st, _rg = r
+        rel = _sig_nama_scene(nama, i)
+        nm_aktif = None
+        for j, s in enumerate(st):
+            if not sig_layak(s):
+                continue
+            nxt = st[j + 1] if j + 1 < len(st) else ""
+            if (len(s) <= 16 and not RE_SIG_KALIMAT.search(s) and nxt[:1] and nxt[0] in "「『（(") or (s[:1] == "【" and s[-1:] == "】"):
+                isi = s.strip("【】")
+                nm_aktif = isi
+                if isi not in nama_ada:
+                    nama_ada[isi] = entri("nama tokoh", f"nama:{isi}", isi, "nama")
+                continue
+            e = entri(rel, f"S{j}", s, "dialog")
+            if nm_aktif:
+                e["pembicara"] = nm_aktif
+            nm_aktif = None
+            e["grup"] = rel
+            entries.append(e)
+    if gagal:
+        print(f"  [!] {gagal} scene tidak bisa dibaca dan dilewati.")
+    return entries + list(nama_ada.values())
+
+
+def sig_inject(pr, entries, lap):
+    tl_nama, per_file = {}, {}
+    for e in entries:
+        if e.get("kind") == "nama" and e["path"].startswith("nama:"):
+            tl = terjemahan_valid(e, KODE_SIGLUS, lap)
+            if tl is not None:
+                tl_nama[e["original"]] = tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+        else:
+            per_file.setdefault(e["file"], {})[e["path"]] = e
+    p, _src, h, nama, blobs, k, dats, awal = sig_muat(pr)
+    baru_blob, n = list(blobs), 0
+    for i, d in enumerate(dats):
+        r = sig_dat_urai(d) if d else None
+        if not r:
+            continue
+        hh, st, rg = r
+        daftar = per_file.get(_sig_nama_scene(nama, i), {})
+        st2, ubah = list(st), 0
+        for j, s in enumerate(st):
+            if s.strip("【】") in tl_nama and sig_layak(s):
+                isi = s.strip("【】")
+                st2[j] = s.replace(isi, tl_nama[isi], 1)
+                ubah += st2[j] != s
+                continue
+            e = daftar.get(f"S{j}")
+            if not e:
+                continue
+            tl = terjemahan_valid(e, KODE_SIGLUS, lap)
+            if tl is None:
+                continue
+            lap.dipakai += 1
+            if "\r\n" in s:
+                tl = tl.replace("\r\n", "\n").replace("\n", "\r\n")
+            if tl != s:
+                st2[j] = tl
+                ubah += 1
+        if not ubah:
+            continue
+        dat = sig_dat_tulis(d, hh, st2, rg)
+        b = _xor_ulang(lzss_sig_kemas(dat), SIG_MUDAH)
+        baru_blob[i] = _xor_ulang(b, k) if k else b
+        n += 1
+    if not n:
+        return 0
+    out = bytearray(awal)
+    pos = 0
+    for i, b in enumerate(baru_blob):
+        struct.pack_into("<II", out, h[17] + i * 8, pos, len(b))
+        pos += len(b)
+    tmp = p + ".sementara"
+    with open(tmp, "wb") as f:
+        f.write(out)
+        for b in baru_blob:
+            f.write(b)
+    os.replace(tmp, p)
+    print(f"  Scene.pck: {n} scene diperbarui (asli aman di _asli/).")
+    return n
+
+
+# ---------------------------------------------------------- KiriKiri Z .scn (PSB, kadang dibungkus "mdf" zlib)
+# Kepala PSB v3/v4: "PSB\0", u16 versi, u16 enkripsi, u32 panjang kepala, lalu offset: nama, indeks string, data string,
+# offset chunk, panjang chunk, data chunk, akar. Pohon nilai dibaca utuh lalu ditulis ulang (tabel string dibangun
+# ulang); tabel nama & data chunk disalin apa adanya sehingga semua indeks tetap sama.
+def _psb_u(d, p, n):
+    return int.from_bytes(d[p:p + n], "little")
+
+
+def _psb_arr(d, p):
+    cs = d[p] - 0x0C
+    if not 1 <= cs <= 4:
+        raise ValueError("array PSB tidak valid")
+    n = _psb_u(d, p + 1, cs)
+    q = p + 1 + cs
+    es = d[q] - 0x0C
+    q += 1
+    if n < 0 or not 0 <= es <= 8 or q + n * es > len(d):
+        raise ValueError("array PSB tidak valid")
+    return [_psb_u(d, q + i * es, es) for i in range(n)], q + n * es
+
+
+def psb_baca(d):
+    """-> dict(kepala, nama_mentah, chunk_mentah, nama[], akar). Node: ('nul',) ('b',v) ('i',v) ('f',tipe,raw) ('s',str)
+    ('c',idx) ('ia',[..]) ('l',[..]) ('d',[kunci],[nilai])."""
+    if d[:4] != b"PSB\0":
+        raise ValueError("bukan PSB")
+    ver, enk, hl = struct.unpack_from("<HHI", d, 4)
+    if ver < 2 or not 40 <= hl <= 64:
+        raise ValueError(f"PSB versi {ver} belum didukung")
+    o_nama, o_str, o_sdat, o_cof, o_clen, o_cdat, o_akar = struct.unpack_from("<7I", d, 12)
+    if not (hl <= o_nama < o_akar < o_str < o_sdat <= o_cof <= len(d)):
+        raise ValueError("tata letak PSB tidak biasa" + (" (terenkripsi)" if enk else ""))
+    a, p1 = _psb_arr(d, o_nama)
+    b, p2 = _psb_arr(d, p1)
+    c, _ = _psb_arr(d, p2)
+    nama = []
+    for idx in c:
+        bs, i, jaga = [], idx, 0
+        while True:
+            par = b[i]
+            bs.append((i - a[par]) & 0xFF)
+            if par == 0:
+                break
+            i = par
+            jaga += 1
+            if jaga > 1024:
+                raise ValueError("tabel nama PSB rusak")
+        nama.append(bytes(x for x in reversed(bs) if x).decode("utf-8", "replace"))
+    so, _ = _psb_arr(d, o_str)
+    strs = []
+    for o in so:
+        a0 = o_sdat + o
+        e = d.find(b"\0", a0)
+        strs.append(d[a0:e if e >= 0 else len(d)].decode("utf-8", "surrogateescape"))
+
+    def nilai(p, dalam):
+        if dalam > 300:
+            raise ValueError("PSB terlalu dalam")
+        t = d[p]
+        q = p + 1
+        if t == 1:
+            return ("nul",)
+        if t in (2, 3):
+            return ("b", t == 3)
+        if t == 4:
+            return ("i", 0)
+        if 5 <= t <= 12:
+            return ("i", int.from_bytes(d[q:q + t - 4], "little", signed=True))
+        if 0x0D <= t <= 0x14:
+            return ("ia", _psb_arr(d, p)[0])
+        if 0x15 <= t <= 0x18:
+            return ("s", strs[_psb_u(d, q, t - 0x14)])
+        if 0x19 <= t <= 0x1C:
+            return ("c", _psb_u(d, q, t - 0x18))
+        if t == 0x1D:
+            return ("f", t, b"")
+        if t == 0x1E:
+            return ("f", t, d[q:q + 4])
+        if t == 0x1F:
+            return ("f", t, d[q:q + 8])
+        if t == 0x20:
+            offs, e = _psb_arr(d, q)
+            return ("l", [nilai(e + o, dalam + 1) for o in offs])
+        if t == 0x21:
+            ks, q2 = _psb_arr(d, q)
+            offs, e = _psb_arr(d, q2)
+            return ("d", ks, [nilai(e + o, dalam + 1) for o in offs])
+        raise ValueError(f"tipe PSB tidak dikenal: {t}")
+    return {"kepala": d[:hl], "nama_mentah": d[o_nama:o_akar], "chunk_mentah": d[o_cof:],
+            "clen": o_clen - o_cof, "cdat": o_cdat - o_cof, "nama": nama, "akar": nilai(o_akar, 0)}
+
+
+def _psb_n(v):
+    n = 1
+    while n < 8 and v >> (8 * n):
+        n += 1
+    return n
+
+
+def _psb_tulis_arr(o, v):
+    cs = min(_psb_n(len(v)), 4)
+    o += bytes([0x0C + cs]) + len(v).to_bytes(cs, "little")
+    es = _psb_n(max(v)) if v else 0
+    o.append(0x0C + es)
+    for x in v:
+        o += x.to_bytes(es, "little")
+
+
+def psb_tulis(doc):
+    stri = {}
+
+    def tulis(n, o):
+        t = n[0]
+        if t == "nul":
+            o.append(1)
+        elif t == "b":
+            o.append(3 if n[1] else 2)
+        elif t == "i":
+            v = n[1]
+            if v == 0:
+                o.append(4)
+            else:
+                k = 1
+                while k < 8 and not -(1 << (8 * k - 1)) <= v < (1 << (8 * k - 1)):
+                    k += 1
+                o.append(4 + k)
+                o += v.to_bytes(k, "little", signed=True)
+        elif t == "f":
+            o.append(n[1])
+            o += n[2]
+        elif t == "s":
+            i = stri.setdefault(n[1], len(stri))
+            k = min(_psb_n(i), 4)
+            o.append(0x14 + k)
+            o += i.to_bytes(k, "little")
+        elif t == "c":
+            k = min(_psb_n(n[1]), 4)
+            o.append(0x18 + k)
+            o += n[1].to_bytes(k, "little")
+        elif t == "ia":
+            _psb_tulis_arr(o, n[1])
+        else:
+            anak = n[1] if t == "l" else n[2]
+            blobs = []
+            for x in anak:
+                b = bytearray()
+                tulis(x, b)
+                blobs.append(bytes(b))
+            sudah, offs, isi, acc = {}, [], bytearray(), 0
+            for b in blobs:                      # isi kembar dipakai bersama (seperti file asli)
+                if b not in sudah:
+                    sudah[b] = acc
+                    isi += b
+                    acc += len(b)
+                offs.append(sudah[b])
+            o.append(0x20 if t == "l" else 0x21)
+            if t == "d":
+                _psb_tulis_arr(o, n[1])
+            _psb_tulis_arr(o, offs)
+            o += isi
+    ent = bytearray()
+    tulis(doc["akar"], ent)
+    sd, offs = bytearray(), [0] * len(stri)
+    for s, i in stri.items():
+        offs[i] = len(sd)
+        sd += s.encode("utf-8", "surrogateescape") + b"\0"
+    so = bytearray()
+    _psb_tulis_arr(so, offs)
+    hl = len(doc["kepala"])
+    o_akar = hl + len(doc["nama_mentah"])
+    o_str = o_akar + len(ent)
+    o_sdat = o_str + len(so)
+    o_cof = o_sdat + len(sd)
+    kep = bytearray(doc["kepala"])
+    struct.pack_into("<7I", kep, 12, hl, o_str, o_sdat, o_cof, o_cof + doc["clen"], o_cof + doc["cdat"], o_akar)
+    return bytes(kep) + doc["nama_mentah"] + bytes(ent) + bytes(so) + bytes(sd) + doc["chunk_mentah"]
+
+
+def scn_buka(raw):
+    """-> (doc, pakai_mdf)"""
+    if raw[:4] == b"mdf\0":
+        return psb_baca(zlib.decompress(raw[8:])), True
+    return psb_baca(raw), False
+
+
+def scn_simpan(doc, mdf):
+    d = psb_tulis(doc)
+    return b"mdf\0" + struct.pack("<I", len(d)) + zlib.compress(d, 9) if mdf else d
+
+
+def _psb_ambil(doc, node, kunci):
+    if not node or node[0] != "d":
+        return None
+    try:
+        i = node[1].index(doc["nama"].index(kunci))
+    except ValueError:
+        return None
+    return node[2][i]
+
+
+def _psb_pasang(doc, node, kunci, nilai):
+    try:
+        i = node[1].index(doc["nama"].index(kunci))
+    except ValueError:
+        return False
+    node[2][i] = nilai
+    return True
+
+
+def _scn_tampil(s):
+    return s.replace("\r\n", "\n").replace("\\n", "\n")
+
+
+def _scn_mentah(s):
+    return s.replace("\r\n", "\n").replace("\r", "").replace("\n", "\\n")
+
+
+def scn_titik(doc):
+    """Semua teks di .scn -> [(jenis N/M/S, id, teks_tampil, pembicara, fungsi_ganti(teks_baru))]."""
+    out = []
+    akar = doc["akar"]
+    scenes = _psb_ambil(doc, akar, "scenes")
+    if not scenes or scenes[0] != "l":
+        return out
+    for si, sc in enumerate(scenes[1]):
+        texts = _psb_ambil(doc, sc, "texts")
+        if texts and texts[0] == "l":
+            for ti, t in enumerate(texts[1]):
+                if t[0] != "l" or len(t[1]) < 2:
+                    continue
+                it = t[1]
+                nm = it[0][1] if it[0][0] == "s" and it[0][1] else None
+                if it[1][0] == "l":                 # bentuk baru: [nama, [varian bahasa...], suara]
+                    var = it[1][1]
+                    if not var or var[0][0] != "l":
+                        continue
+                    v0 = var[0][1]
+                    tambal = len(var) >= 2 and var[-1][0] == "l"
+                    if nm:
+                        def g_nama(baru, it=it, var=var, tambal=tambal):
+                            if tambal and var[-1][1]:
+                                var[-1][1][0] = ("s", baru)
+                            else:
+                                it[0] = ("s", baru)
+                        out.append(("N", f"N{si}-{ti}", nm, None, g_nama))
+                    if len(v0) < 2 or v0[1][0] != "s" or not v0[1][1]:
+                        continue
+
+                    def g_teks(baru, v0=v0, var=var, tambal=tambal):
+                        r = _scn_mentah(baru)
+                        if tambal:
+                            vl = var[-1][1]
+                            while len(vl) < 2:
+                                vl.append(("s", ""))
+                            vl[1] = ("s", r)
+                            return
+                        v0[1] = ("s", r)
+                        if len(v0) > 2 and v0[2][0] == "i":
+                            v0[2] = ("i", len(re.sub(r"\[[^\]]*\]", "", r.replace("\\n", ""))))
+                        for k in range(3, len(v0)):
+                            if v0[k][0] == "s":
+                                v0[k] = ("s", r.replace("\\n", ""))
+                    out.append(("M", f"T{si}-{ti}", _scn_tampil(v0[1][1]), nm, g_teks))
+                elif len(it) >= 3 and it[2][0] == "s" and it[2][1]:   # bentuk lama: [nama, nama_tampil, teks, ...]
+                    if nm:
+                        def g_nama2(baru, it=it):
+                            if it[1][0] == "s" and it[1][1]:
+                                it[1] = ("s", baru)
+                            else:
+                                it[0] = ("s", baru)
+                        out.append(("N", f"N{si}-{ti}", it[1][1] if it[1][0] == "s" and it[1][1] else nm, None, g_nama2))
+
+                    def g_teks2(baru, it=it):
+                        it[2] = ("s", _scn_mentah(baru))
+                    out.append(("M", f"T{si}-{ti}", _scn_tampil(it[2][1]), nm, g_teks2))
+        sels = _psb_ambil(doc, sc, "selects")
+        if sels and sels[0] == "l":
+            for ki, s in enumerate(sels[1]):
+                tn = _psb_ambil(doc, s, "text")
+                if not tn or tn[0] != "s" or not tn[1]:
+                    continue
+
+                def g_pil(baru, s=s):
+                    r = ("s", _scn_mentah(baru))
+                    lang = _psb_ambil(doc, s, "language")
+                    akhir = lang[1][-1] if lang and lang[0] == "l" and len(lang[1]) >= 2 else None
+                    if akhir and akhir[0] == "d":
+                        _psb_pasang(doc, akhir, "text", r)
+                        return
+                    _psb_pasang(doc, s, "text", r)
+                    if lang and lang[0] == "l" and lang[1] and lang[1][0][0] == "d":
+                        _psb_pasang(doc, lang[1][0], "text", r)
+                out.append(("S", f"S{si}-{ki}", _scn_tampil(tn[1]), None, g_pil))
+    return out
+
+
+def scn_ekstrak_file(rel, raw, nama_ada):
+    doc, _m = scn_buka(raw)
+    hasil = []
+    for j, pid, teks, pem, _g in scn_titik(doc):
+        if j == "N":
+            if teks not in nama_ada:
+                nama_ada[teks] = entri("nama tokoh", f"nama:{teks}", teks, "nama")
+            continue
+        e = entri(rel, pid, teks, "dialog" if j == "M" else "pilihan")
+        if pem:
+            e["pembicara"] = pem
+        e["grup"] = rel
+        hasil.append(e)
+    return hasil
+
+
+def scn_inject_file(raw, daftar, tl_nama, lap, pola):
+    doc, mdf = scn_buka(raw)
+    ubah = 0
+    for j, pid, teks, _p, ganti in scn_titik(doc):
+        if j == "N":
+            baru = tl_nama.get(teks)
+        else:
+            e = daftar.get(pid)
+            baru = terjemahan_valid(e, pola, lap) if e else None
+            if baru is not None:
+                lap.dipakai += 1
+        if baru is not None and baru != teks:
+            ganti(baru)
+            ubah += 1
+    return scn_simpan(doc, mdf) if ubah else None
+
+
+# ---------------------------------------------------------- registri
+VN_ENGINE = {
+    "NSCRIPTER": {"nama": "NScripter/ONScripter", "cek": ns_cek, "ekstrak": ns_ekstrak, "inject": ns_inject, "pola": KODE_NSCRIPTER},
+    "ARTEMIS": {"nama": "Artemis", "cek": art_cek, "ekstrak": art_ekstrak, "inject": art_inject, "pola": KODE_ARTEMIS},
+    "BGI": {"nama": "BGI/Ethornell", "cek": bgi_cek, "ekstrak": bgi_ekstrak, "inject": bgi_inject, "pola": KODE_BGI},
+    "WILLPLUS": {"nama": "WillPlus/AdvHD", "cek": will_cek, "ekstrak": will_ekstrak, "inject": will_inject, "pola": KODE_WILLPLUS},
+    "SIGLUS": {"nama": "SiglusEngine", "cek": sig_cek, "ekstrak": sig_ekstrak, "inject": sig_inject, "pola": KODE_SIGLUS},
+}
+
+
+def vn_cek_root(d):
+    try:
+        isi = os.listdir(d)
+    except OSError:
+        return None
+    for kode, v in VN_ENGINE.items():
+        try:
+            if v["cek"](d, isi):
+                return kode
+        except Exception:
+            pass
+    return None
 
 
 # ==========================================================
@@ -10627,6 +12865,8 @@ def aksi_ekstrak(pr):
         entries = godot_ekstrak(pr)
     elif pr.engine == "UNITY":
         entries = unity_ekstrak(pr)
+    elif pr.engine in VN_ENGINE:
+        entries = VN_ENGINE[pr.engine]["ekstrak"](pr)
     else:
         print("Engine belum didukung.")
         return False
@@ -11154,6 +13394,8 @@ def aksi_inject(pr, aktif=False):
         n = godot_inject(pr, entries, lap)
     elif pr.engine == "UNITY":
         n = unity_inject(pr, entries, lap)
+    elif pr.engine in VN_ENGINE:
+        n = VN_ENGINE[pr.engine]["inject"](pr, entries, lap)
     else:
         print("Engine belum didukung.")
         return False
@@ -11546,7 +13788,7 @@ def pilih_game():
     apks = [a for a in daftar_apk() if os.path.normcase(os.path.abspath(folder_untuk_apk(a))) not in sudah]
     if not ada and not apks:
         print(f"\nTidak ada folder game atau berkas APK di {ROOT}")
-        print("Pindahkan folder game (RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity) atau berkas")
+        print("Pindahkan folder game (RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / NScripter / Artemis / BGI / WillPlus / Siglus) atau berkas")
         print(".apk / .apks / .xapk ke folder ini lalu jalankan lagi.")
         return None
     items, grup = [], []
@@ -11602,7 +13844,8 @@ def jalankan_semua(pr, tanya_kemas=True):
 
 
 NAMA_MESIN = {"TYRANO": "TyranoScript", "MV": "RPG Maker MV", "MZ": "RPG Maker MZ", "RGSS": "RPG Maker",
-              "RENPY": "Ren'Py", "KIRIKIRI": "KiriKiri/KAG", "GODOT": "Godot", "UNITY": "Unity"}
+              "RENPY": "Ren'Py", "KIRIKIRI": "KiriKiri/KAG", "GODOT": "Godot", "UNITY": "Unity",
+              "NSCRIPTER": "NScripter/ONScripter", "ARTEMIS": "Artemis", "BGI": "BGI/Ethornell", "WILLPLUS": "WillPlus/AdvHD", "SIGLUS": "SiglusEngine"}
 
 
 def tampil_panduan(pr=None):
