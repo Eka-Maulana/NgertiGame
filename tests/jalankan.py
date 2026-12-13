@@ -27,4 +27,6 @@ if jalan("tes_gambar.py", os.path.join(kerja, "_gambar"))[0]:
     sys.exit("GAGAL: tes_gambar")
 if jalan("tes_jelajah.py", os.path.join(kerja, "_jelajah"))[0]:
     sys.exit("GAGAL: tes_jelajah")
+if jalan("tes_editor.py", os.path.join(kerja, "_editor"))[0]:
+    sys.exit("GAGAL: tes_editor")
 print("LULUS")

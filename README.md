@@ -28,6 +28,16 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## 🧪 Segera di versi 1.2.0 (belum dirilis)
+
+| | |
+|---|---|
+| ✍️ **Nyaman menerjemahkan sendiri** | Tombol 🌐 Google/DeepL dan ✨ AI per baris di editor, saran kamus, tanda & catatan, cari & ganti. |
+| 🐞 **Debug baris kode** | Edit baris "Hati-hati" dengan aman: cek kutip/kode, lalu **Uji baris ini** langsung membuka game di adegan baris itu. |
+| 🔄 **Pindah ke versi game baru** | Terjemahan lama dibawa ke versi game yang baru; kalimat yang berubah ditandai untuk dicek. |
+| 📊 **Excel & TMX** | Ekspor/impor tabel untuk kerja bersama, kamus dalam format TMX. |
+| 💸 **Mode hemat** | Batch Gemini: lebih hemat kuota, hasil diambil belakangan. |
+
 ## ✨ Baru di versi 1.1.3
 
 | | |

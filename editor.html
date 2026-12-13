@@ -282,6 +282,49 @@ body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-se
 .ruangb.lebih .ket{color:var(--wr)}
 .btn{transition:transform .15s ease,background-color .2s,border-color .2s}.btn:active{transform:scale(.97)}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+/* v1.2: tanda baris, bantu terjemah, cari & ganti semua, statistik per file */
+.chip.tnd{cursor:pointer;border:1px dashed var(--ln);background:var(--pn);color:var(--mut)}
+.chip.t-kunci{background:#fde2e1;color:#a3221a;border-color:#f2a7a2}.chip.t-ulang{background:#fff1c2;color:#7a5600;border-color:#f0d27a}
+.chip.t-cek{background:#dfeaff;color:#1d4fb8;border-color:#a9c3f5}.chip.t-ok{background:#dcf3e2;color:#1c6b33;border-color:#9bd6aa}
+:root[data-gelap] .chip.t-kunci{background:#4a1d1a;color:#ffb3ab}:root[data-gelap] .chip.t-ulang{background:#3f3210;color:#ffd978}
+:root[data-gelap] .chip.t-cek{background:#18294d;color:#a9c6ff}:root[data-gelap] .chip.t-ok{background:#163a22;color:#9be0b0}
+.chip.ktk{cursor:pointer;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.chip.unik{background:var(--am2);color:var(--am)}
+.tdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:3px;vertical-align:middle}
+.tdot.kunci{background:#d9443a}.tdot.ulang{background:#e0a800}.tdot.cek{background:#3b77e0}.tdot.ok{background:#2f9e55}
+#bantuH .kb{margin-top:8px;border:1px solid var(--ln);border-radius:12px;background:var(--pn);padding:8px 10px;font-size:14.5px;box-shadow:var(--bay)}
+#bantuH .kb .h{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut);font-weight:600;margin-bottom:4px}
+#bantuH .kb .h .x{margin-left:auto;cursor:pointer;padding:0 4px;font-size:16px}
+#bantuH .kb .s{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-top:1px solid var(--ln)}
+#bantuH .kb .s:first-of-type{border-top:0}
+#bantuH .kb .s .t{flex:1;white-space:pre-wrap;word-break:break-word}
+#bantuH .kb .s .btn{min-height:32px;padding:2px 12px;font-size:14px;flex:none}
+#bantuH .kb .arti{margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--ac2);font-size:13.5px}
+#bantuH .kb .wr2{color:var(--wr);font-size:12.5px;display:block}
+#bantuH .kb .mut2{color:var(--mut);font-size:12px}
+#bantuH .kb.er{border-color:var(--wr);color:var(--wr)}
+.btn.bnt{font-weight:600}
+.lanjut .btn.on{background:var(--ac);border-color:var(--ac);color:#fff}
+#bKtk{flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tmod .mbody .r{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.tmod .mbody .r .btn{flex:1 1 140px}
+.tmod input[type=text],.tmod input[type=search],.tmod select,.tmod textarea{width:100%;border:1px solid var(--ln);border-radius:10px;padding:8px 10px;background:var(--bg);margin:4px 0}
+.tmod textarea{min-height:160px;font:14px/1.5 ui-monospace,Menlo,monospace;resize:vertical}
+.tmod label.ck{display:inline-flex;gap:5px;align-items:center;margin:4px 12px 4px 0;font-size:14px}
+.tmod .pil{display:grid;gap:8px;margin:8px 0}
+.tmod .pil .btn{display:flex;gap:10px;align-items:center;text-align:left;min-height:48px}
+.tmod .pil .btn small{display:block;color:var(--mut);font-size:12.5px;font-weight:400}
+#cgH .it .t ins,#cgH .it .t del{padding:0 2px}
+#cgH .it label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+#cgH .ring{position:sticky;top:0;background:var(--pn);padding:6px 0;border-bottom:1px solid var(--ln);margin-bottom:6px;font-size:14px;z-index:1}
+#idx .pbm{height:5px;border-radius:9px;background:var(--ln);overflow:hidden;margin-top:4px}
+#idx .pbm i{display:block;height:100%;background:var(--ok)}
+#idx .bdg{font-size:11.5px;color:var(--mut);margin-top:2px}
+#idx .bdg b.e{color:var(--wr)}
+#idx .alatF{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+#idx .alatF .btn{flex:1 1 200px}
+.dbg{background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:8px 10px;margin:8px 0}.dbg ul{margin:4px 0 0 0;padding-left:18px}.dbg li{margin:3px 0}.dbg li.e{color:var(--wr)}.dbg li.o{color:var(--ok)}.dbg li.w{color:#b7791f}.dbg code{font-size:12px;word-break:break-all}
+#idx .totF{background:var(--pn);border:1px solid var(--ln);border-radius:var(--rad);padding:10px 12px;margin-bottom:10px;font-size:14px}
 </style>
 </head>
 <body>
@@ -313,6 +356,37 @@ body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-se
 <div id="bantu" class="modal"><div class="mbox">
   <div class="mhead"><b>❓ Bantuan</b><button class="btn" id="bantuTutup">✕ Tutup</button></div>
   <div class="mbody" id="bantuIsi"></div>
+</div></div>
+<div id="mTanda" class="modal tmod"><div class="mbox" style="max-width:440px">
+  <div class="mhead"><b>🏷 Tandai baris ini</b><button class="btn" id="mTandaTutup">✕ Tutup</button></div>
+  <div class="mbody"><div class="pil">
+    <button class="btn" data-tnd="kunci"><span class="tdot kunci"></span><span><b>Jangan diterjemahkan</b><small>Teks asli dipakai di game. AI &amp; mesin melewatinya.</small></span></button>
+    <button class="btn" data-tnd="ulang"><span class="tdot ulang"></span><span><b>Terjemahkan ulang</b><small>Dikirim ulang ke AI lewat tombol "Terjemahkan ulang yang bertanda kuning".</small></span></button>
+    <button class="btn" data-tnd="cek"><span class="tdot cek"></span><span><b>Cek nanti</b><small>Penanda pribadi, tidak mengubah apa pun.</small></span></button>
+    <button class="btn" data-tnd="ok"><span class="tdot ok"></span><span><b>Sudah oke</b><small>Penanda pribadi bahwa baris ini sudah diperiksa.</small></span></button>
+    <button class="btn" data-tnd=""><span class="tdot" style="border:1px solid var(--ln)"></span><span><b>Lepas tanda</b></span></button>
+  </div><label class="ck" id="tndSemuaL" style="display:none"><input type="checkbox" id="tndSemua"> <span id="tndSemuaT"></span></label></div>
+</div></div>
+<div id="cg" class="modal tmod"><div class="mbox">
+  <div class="mhead"><b>🔎 Cari &amp; ganti di semua file</b><button class="btn" id="cgTutup">✕ Tutup</button></div>
+  <div class="mbody">
+    <input type="search" id="cgQ" placeholder="Cari kata…" autocomplete="off">
+    <input type="text" id="cgG" placeholder="Ganti dengan… (hanya kolom terjemahan)" autocomplete="off">
+    <select id="cgK"><option value="keduanya">Cari di: teks asli &amp; terjemahan</option><option value="tl">Cari di: terjemahan saja</option><option value="asli">Cari di: teks asli saja</option><option value="pembicara">Cari di: nama pembicara</option></select>
+    <label class="ck"><input type="checkbox" id="cgKata"> Kata utuh</label><label class="ck"><input type="checkbox" id="cgBK"> Beda huruf besar/kecil</label><label class="ck"><input type="checkbox" id="cgRx"> Pola (regex)</label>
+    <div class="r"><button class="btn" id="cgCari">🔎 Cari</button><button class="btn p" id="cgPv">⇄ Pratinjau penggantian</button></div>
+    <div id="cgH"></div>
+  </div>
+</div></div>
+<div id="mPola" class="modal tmod"><div class="mbox">
+  <div class="mhead"><b>🛡 Teks yang tidak boleh diterjemahkan</b><button class="btn" id="mPolaTutup">✕ Tutup</button></div>
+  <div class="mbody">
+    <p>Satu per baris. Bagian teks yang cocok disembunyikan dari AI dan mesin (Google/DeepL), lalu dikembalikan persis seperti aslinya. Cocok untuk kode plugin khusus, nama situs, atau istilah yang harus tetap.</p>
+    <ul><li>Teks biasa dicari persis, mis. <code>[ryuugames.com]</code></li><li>Pola diapit garis miring, mis. <code>/&lt;Quest:[^&gt;]*&gt;/</code> atau <code>/\\V\[\d+\]G/</code></li><li>Baris berawalan <code>#</code> adalah catatan.</li></ul>
+    <textarea id="polaTxt" spellcheck="false" placeholder="[ryuugames.com]&#10;/&lt;Quest:[^&gt;]*&gt;/"></textarea>
+    <div class="r"><button class="btn p" id="polaSimpan">💾 Simpan</button></div>
+    <p class="sv">Berlaku untuk terjemahan berikutnya (langkah 2, terjemah ulang, tombol 🌐 dan ✨). Nama situs dalam kurung siku seperti <code>[situs.com]</code> sudah dilindungi otomatis.</p>
+  </div>
 </div></div>
 <div id="hint">
   <div class="hero">
@@ -347,6 +421,13 @@ body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-se
       <option value="ui_kembali">Teks menu dikembalikan ke asli</option>
       <option value="tanpa_pembicara" data-f="pembicara">Tanpa nama pembicara</option>
     </optgroup>
+    <optgroup label="Tanda">
+      <option value="t_ada">Semua yang bertanda</option>
+      <option value="t_kunci">🔴 Jangan diterjemahkan</option>
+      <option value="t_ulang">🟡 Terjemahkan ulang</option>
+      <option value="t_cek">🔵 Cek nanti</option>
+      <option value="t_ok">🟢 Sudah oke</option>
+    </optgroup>
     <optgroup label="Persetujuan">
       <option value="belum_setuju" data-f="setujui">Belum disetujui</option>
       <option value="setuju" data-f="setujui">Sudah disetujui</option>
@@ -358,11 +439,17 @@ body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-se
       <option value="disesuaikan">Tanda baca disesuaikan otomatis</option>
       <option value="n_khusus">Dinilai: Khusus</option>
       <option value="n_setara">Dinilai: Setara</option>
+      <option value="dari_mesin">Dari mesin (Google/DeepL)</option>
     </optgroup>
   </select>
+  <button class="btn kecil" id="bKtk" style="display:none" title="Hanya baris dari tempat yang sama. Ketuk untuk membatalkan."></button>
   <button class="btn kecil" id="bLanjut" title="Tombol tambahan">⚙ Lainnya</button>
   <div class="lanjut" id="lanjut">
     <button class="btn" id="bBenarSemua" title="Tandai semua baris yang tampil (yang belum dinilai) sebagai Benar">✓ Tandai semua yang tampil: Benar</button>
+    <button class="btn" id="bUnik" title="Kalimat yang persis sama hanya tampil sekali; terjemahannya dipakai untuk semuanya">⧉ Satukan kalimat yang sama</button>
+    <button class="btn app1" id="bCariSemua" title="Cari atau ganti kata di semua file game ini">🔎 Cari &amp; ganti di semua file</button>
+    <button class="btn app1" id="bUlangTanda" title="Kirim ulang ke AI semua baris bertanda kuning">🟡 Terjemahkan ulang yang bertanda kuning</button>
+    <button class="btn app1" id="bPola" title="Kata/kode yang tidak boleh diterjemahkan AI maupun mesin">🛡 Teks yang tidak boleh diterjemahkan</button>
     <select id="eng" title="Cara mengenali kode game (biasanya biarkan otomatis)">
       <option value="auto">Kode game: kenali otomatis</option>
       <option value="rpgm">Kode game: RPG Maker</option>
@@ -401,10 +488,13 @@ body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-se
   <section class="pane">
     <div class="lbl"><b class="judul">✍️ Terjemahan</b><span id="st"></span>
       <span style="flex:1"></span>
+      <button class="btn kecil bnt" id="bMesin" style="display:none" title="Lihat terjemahan mesin (Google/DeepL) untuk kalimat ini">🌐 Google</button>
+      <button class="btn kecil bnt" id="bAI" style="display:none" title="Minta AI: 2-3 pilihan terjemahan + penjelasan arti">✨ AI</button>
       <button class="btn kecil" id="bSalin" title="Isi kolom dengan teks asli (untuk menyalin kodenya)">⧉ Salin asli</button>
       <button class="btn kecil" id="bKos" title="Hapus isi kolom terjemahan">⌫ Kosongkan</button>
     </div>
     <textarea id="tl" spellcheck="false" placeholder="Ketik terjemahan di sini…"></textarea>
+    <div id="bantuH"></div>
     <div id="bytm"></div>
     <div id="ban"></div>
     <div class="det" id="det"></div>
@@ -432,9 +522,11 @@ var $=function(i){return document.getElementById(i)};
 var data=null,nama="translate.json",daftar=[],pos=0,awal=[],edit={},kotor=false,kunciDraf="",stat=[],jmlMasalah=0,mut=[],jmlMutu=0,istilah=[];
 // format file: "bagian" (teks/*.json per bagian, berisi grup), "datar" (translate.json lama / perlu_tinjau/skrip_dan_komentar.json)
 var asal=null,fmt="datar",fitur={},grupOf=[],awalMeta=[],ubahMeta={},kembar={};
-var KUNCI_META=["pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali"];
+var KUNCI_META=["pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali","tanda","tl_kunci","catatan"];
 var NILAI={benar:["✓ Benar","terjemahan sudah benar"],netral:["✎ Netral","sedikit kurang benar, kamu sunting"],khusus:["◆ Khusus","hanya untuk game/konteks ini"],setara:["= Setara","sama dengan teks asli"]};
-var SUMBER={ai:"🤖 dari AI",kamus_lokal:"📘 dari kamus game ini",kamus_global:"🌐 dari kamus semua game",kembar:"⧉ disalin dari kalimat kembar",manual:"✎ diketik manual"};
+var SUMBER={ai:"🤖 dari AI",kamus_lokal:"📘 dari kamus game ini",kamus_global:"🌐 dari kamus semua game",kembar:"⧉ disalin dari kalimat kembar",manual:"✎ diketik manual",mesin:"🌐 dari mesin (Google/DeepL)",ai_bantu:"✨ dipilih dari saran AI"};
+var TANDA_B={kunci:["🔴","Jangan diterjemahkan"],ulang:["🟡","Terjemahkan ulang"],cek:["🔵","Cek nanti"],ok:["🟢","Sudah oke"]};
+var unik=false,wakil={},jmlSama={},saringKtk="",FOLDER="",INFO=null,bantuD={i:-1};
 var JENIS={dialog:"💬 Percakapan",pilihan:"🔀 Pilihan",database:"🎒 Data game",sistem:"⚙ Menu sistem",menu:"⚙ Menu",nama:"👤 Nama",ui:"🖥 Tampilan layar",tabel:"🗂 Tabel bahasa",tombol:"🖥 Tombol/teks layar",lainnya:"📄 Lainnya"};
 var kembarBuka=-1,kembarLepas={},kembarNilai=null;
 function punya(f){return !!fitur[f]}
@@ -658,6 +750,7 @@ function hitungan(){
   $("pPer").textContent=isi+" dari "+n+" baris ("+pr+"%)";$("pIsi").style.width=pr+"%";
   $("cnt").innerHTML="✎ kuubah <b>"+b+"</b> · <span title='Kode game beda: baris ini belum bisa dimasukkan ke game'>✗ harus diperbaiki <b class='"+(jmlMasalah?"e":"")+"'>"+jmlMasalah+"</b></span> · <span title='Mungkin kurang pas, tetap dimasukkan ke game'>👀 perlu dicek <b>"+jmlMutu+"</b></span>";
 }
+function lolosDasar(i){var u0=unik;unik=false;var r=lolos(i);unik=u0;return r}
 function lolos(i){
   var e=data.entries[i],f=$("flt").value,q=$("q").value.trim().toLowerCase(),t=(e.translation||"");
   if(f==="kosong"&&t.trim()) return false;
@@ -676,13 +769,19 @@ function lolos(i){
   if(f==="n_setara"&&e.kamus!=="setara") return false;
   if(f==="ui_panjang"&&!uiPanjang(e)) return false;
   if(f==="ui_kembali"&&!e.ui_kembali) return false;
+  if(f==="t_ada"&&!e.tanda) return false;
+  if(f.indexOf("t_")===0&&f!=="t_ada"&&e.tanda!==f.slice(2)) return false;
+  if(f==="dari_mesin"&&e.sumber!=="mesin") return false;
+  if(saringKtk&&kunciTempat(e)!==saringKtk) return false;
+  if(unik&&wakil[e.original]!==undefined&&wakil[e.original]!==i) return false;
   var g=$("grp").value;if(g&&grupOf[i]!==g) return false;
   if(f==="mutu"&&!(mut[i]&&mut[i].length)) return false;
   if(q&&(e.original.toLowerCase().indexOf(q)<0&&t.toLowerCase().indexOf(q)<0&&String(e.pembicara||"").toLowerCase().indexOf(q)<0)) return false;
   return true;
 }
 function susun(pertahankan){
-  daftar=[];
+  daftar=[];wakil={};jmlSama={};
+  if(unik) for(var u=0;u<data.entries.length;u++){var o=data.entries[u].original;if(!o.trim()) continue;jmlSama[o]=(jmlSama[o]||0)+1;if(wakil[o]===undefined&&lolosDasar(u)) wakil[o]=u}
   for(var i=0;i<data.entries.length;i++) if(lolos(i)) daftar.push(i);
   if(pertahankan!==undefined){var k=daftar.indexOf(pertahankan);pos=k>=0?k:Math.min(pos,Math.max(0,daftar.length-1))}
   else pos=Math.min(pos,Math.max(0,daftar.length-1));
@@ -716,7 +815,9 @@ function tampil(){
   $("tl").value=e.translation||"";
   $("ori").scrollTop=0;
   var m='<span class="chip">#'+(e.no!==undefined?e.no:i)+'</span>';
-  if(e.file) m+=' <span class="chip" title="File asal di game">📄 '+esc(String(e.file).split("::")[0].split("/").pop())+'</span>';
+  m+=' <span class="chip tnd'+(e.tanda?' t-'+e.tanda:'')+'" id="cTanda" title="Tandai baris ini">'+(e.tanda&&TANDA_B[e.tanda]?TANDA_B[e.tanda][0]+' '+TANDA_B[e.tanda][1]:'🏷 tandai')+'</span>';
+  if(e.file) m+=' <span class="chip ktk" id="cKtk" title="Ketuk: tampilkan hanya baris dari tempat ini">📍 '+esc(konteksBaris(e))+'</span>';
+  if(unik&&jmlSama[e.original]>1) m+=' <span class="chip unik" title="Terjemahan baris ini dipakai untuk semua kalimat yang persis sama">muncul '+jmlSama[e.original]+'×</span>';
   if(e.kind) m+=' <span class="chip" title="Jenis teks">'+esc(JENIS[e.kind]||e.kind)+'</span>';
   if(grupOf[i]&&!$("grp").value) m+=' <span class="chip">'+esc(grupOf[i])+'</span>';
   if(punya("pembicara")) m+=' <span class="chip btnc" id="cPem" title="Ketuk untuk mengoreksi pembicara">🗣 '+(e.pembicara?esc(e.pembicara):"siapa yang bicara? (ketuk)")+(e.pembicara_manual?" ✎":"")+'</span>';
@@ -730,6 +831,7 @@ function tampil(){
   if(e.kamus&&NILAI[e.kamus]) m+=' <span class="chip'+(e.kamus==="khusus"?" am":"")+'">'+NILAI[e.kamus][0]+'</span>';
   $("meta").innerHTML=m;
   status(i);
+  if(bantuD.i!==i){bantuD={i:i};$("bantuH").innerHTML="";kartuBantu();muatSaran(i)}
   var nr=(e.riwayat||[]).length;$("bRiw").style.display=nr?"":"none";$("bRiwQ").style.display=nr?"":"none";$("bRiw").textContent="🕘 Riwayat ("+nr+")";$("riw").className="";
   pratinjau();
 }
@@ -771,6 +873,8 @@ function status(i){
   }else if(e.lain&&st.s!=="error"){
     b='<div class="ban nt"><span class="ic">🌐</span><div><b>Bahasa lain</b>Teks ini bukan bahasa utama game, jadi dibiarkan seperti aslinya. Bila keliru, tekan <b>Bukan bahasa lain</b> di bawah.</div></div>';
   }
+  if(e.tanda==="kunci"){b='<div class="ban nt"><span class="ic">🔒</span><div><b>Ditandai: jangan diterjemahkan</b>Teks asli dipakai di game; AI dan mesin melewatinya. Untuk mengubahnya, ketuk tanda 🔴 di atas lalu pilih <b>Lepas tanda</b>.</div></div>';d=""}
+  $("tl").readOnly=e.tanda==="kunci";
   $("ban").innerHTML=b;$("det").innerHTML=d;
   $("ext").innerHTML=panelExtra(i);
   var mm=mut[i]||[];
@@ -787,7 +891,7 @@ function status(i){
 function panelUI(i){
   var e=data.entries[i];if(!e.batas_ui) return "";
   var t=e.translation||"",w=lebarUI(t,e),h="";
-  h+='<span class="sv">Teks UI (kotak sempit) · Lebar <b style="color:'+(w>e.batas_ui?'var(--wr)':'inherit')+'">'+w+'/'+e.batas_ui+'</b>'+(w>e.batas_ui?' · <b style="color:var(--wr)">kepanjangan: bisa terpotong di menu</b>':'')+' (huruf Jepang = 2)</span>';
+  h+='<span class="sv">'+(e.batas_lunak?"Pesan pertempuran (1 baris)":"Teks UI (kotak sempit)")+' · Lebar <b style="color:'+(w>e.batas_ui?'var(--wr)':'inherit')+'">'+w+'/'+e.batas_ui+'</b>'+(w>e.batas_ui?' · <b style="color:var(--wr)">kepanjangan: bisa terpotong di menu</b>':'')+' (huruf Jepang = 2)</span>';
   if(e.ui_kembali){
     h+='<div class="r"><span class="tc n">Dikembalikan ke asli</span><span class="sv">Terjemahan AI terlalu lebar: <b>'+esc(e.tl_ai||"")+'</b> ('+lebarUI(e.tl_ai||"",e)+'/'+e.batas_ui+'). Isi sendiri versi yang lebih pendek bila mau.</span>';
     if(e.tl_ai) h+='<button class="btn" id="xPakaiAI">Pakai terjemahan AI</button>';
@@ -824,8 +928,62 @@ function panelKamus(i){
   }
   return h;
 }
+// ---- debug baris berisiko (lapis 1: di editor) ----
+var RISIKO={script_manual:"js",script_aman:"lit",plugin_param:"lit",js_literal:"lit",script_rb:"rb"},cekKodeHasil={};
+/** pecah kode jadi potongan kode & literal string ('..', "..", `..`) */
+function pecahLiteral(k){
+  var out=[],i=0,a=0;
+  while(i<k.length){var c=k[i];
+    if(c==="'"||c==='"'||c==="`"){out.push({k:k.slice(a,i)});var j=i+1;while(j<k.length&&k[j]!==c){if(k[j]==="\\") j++;if(k[j]==="\n"&&c!=="`") break;j++}
+      if(j>=k.length||k[j]!==c) return null;out.push({q:c,t:k.slice(i+1,j)});i=a=j+1;continue}
+    i++}
+  out.push({k:k.slice(a)});return out;
+}
+function escRx(x){return x.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}
+/** Kode terjemahan dengan tanda kutip di dalam teks yang di-escape. null = tidak bisa ditebak (kode ikut berubah). */
+function perbaikiKutip(asli,tl){
+  var p=pecahLiteral(asli);if(!p) return null;
+  var rx="^",n=0;p.forEach(function(x){if(x.q!==undefined){rx+=escRx(x.q)+"([\\s\\S]*?)"+escRx(x.q);n++}else rx+=escRx(x.k)});
+  if(!n) return null;var m=new RegExp(rx+"$").exec(tl);if(!m) return null;
+  var k=0,hasil="";p.forEach(function(x){if(x.q===undefined){hasil+=x.k;return}
+    var t=m[++k],q=x.q,y="";for(var j=0;j<t.length;j++){if(t[j]==="\\"){y+=t[j]+(t[j+1]||"");j++;continue}y+=t[j]===q?"\\"+q:t[j]}
+    hasil+=q+y+q});
+  return hasil;
+}
+function sintaksJS(kode){try{new Function(kode);return ""}catch(x){return x.message||String(x)}}
+function bisaUjiDiGame(e){
+  if(!APP||!FOLDER||!INFO||(INFO.engine!=="MV"&&INFO.engine!=="MZ")) return false;
+  var f=String(e.file||"").split("/").pop(),p=String(e.path||"");
+  return (/^map\d+\.json$/i.test(f)&&/^events\/\d+\/pages\/\d+\/list\/\d+/.test(p))||(/^commonevents\.json$/i.test(f)&&/^\d+\/list\/\d+/.test(p));
+}
+function panelDebug(i){
+  var e=data.entries[i],jenis=RISIKO[e.kind]||(INFO&&INFO.engine==="RENPY"&&/^\s*\$|renpy\./.test(e.original)?"py":null),tl=e.translation||"",h="";
+  if(jenis&&tl.trim()&&tl!==e.original){
+    var it=[];
+    if(jenis==="js"||jenis==="rb"){
+      var fx=perbaikiKutip(e.original,tl),rusakKutip=fx!==null&&fx!==tl;
+      if(jenis==="js"){var sa=sintaksJS(e.original),st=sintaksJS(tl);
+        if(!sa&&st) it.push('<li class="e">✗ Kode JavaScript rusak: <code>'+esc(st)+'</code>'+(rusakKutip&&!sintaksJS(fx)?' · penyebabnya tanda kutip di dalam teks':'')+'</li>');
+        else if(!sa) it.push('<li class="o">✓ Kode JavaScript tetap valid</li>')}
+      if(rusakKutip) it.push('<li class="e">✗ Ada tanda kutip di dalam teks yang memotong kode (mis. <code>Hers\' Alms</code>).<div class="r"><button class="btn p" id="xFixKutip">Perbaiki tanda kutip</button></div></li>');
+      else if(fx===null) it.push('<li class="w">⚠ Bagian kode (di luar teks dalam tanda kutip) ikut berubah. Pastikan hanya teks yang diterjemahkan.</li>');
+    }
+    var lo=len(terlihat(e.original,e)),lt=len(terlihat(tl,e));
+    if(jenis==="lit"&&lt>Math.max(lo*2.5,lo+24)) it.push('<li class="w">⚠ Jauh lebih panjang dari asli ('+lt+' vs '+lo+' huruf). Teks plugin/script sering tampil di kotak sempit.</li>');
+    var r=cekKodeHasil[i];
+    if(r&&r.sintaks_py) it.push('<li class="e">✗ Kode Python rusak: <code>'+esc(r.sintaks_py)+'</code></li>');
+    if(r){if(!r.rujukan.length) it.push('<li class="o">✓ Teks asli tidak dipakai untuk perbandingan di kode game</li>');
+      else{var bd=r.rujukan.filter(function(x){return x.banding});
+        it.push('<li class="'+(bd.length?"e":"w")+'">'+(bd.length?'✗ Teks asli <b>dibandingkan</b> di kode game: bila diterjemahkan, kondisi itu tidak cocok lagi. Sebaiknya tandai 🔴 Jangan diterjemahkan.':'⚠ Teks asli juga muncul di kode game:')+
+          '<ul>'+r.rujukan.slice(0,6).map(function(x){return '<li><b>'+esc(x.tempat)+'</b>: <code>'+esc(x.cuplikan)+'</code></li>'}).join("")+'</ul></li>')}}
+    else if(APP&&FOLDER&&jenis!=="rb") it.push('<li><button class="btn" id="xCekKode">🔎 Cek pemakaian teks ini di kode game</button></li>');
+    h+='<div class="dbg"><b>🐞 Pemeriksaan baris berisiko</b><ul>'+it.join("")+'</ul></div>';
+  }
+  if(bisaUjiDiGame(e)) h+='<div class="r"><button class="btn" id="xUjiBaris" title="Simpan, masukkan ke game, lalu buka Uji main langsung di baris ini">🐞 Uji baris ini di game</button></div>';
+  return h;
+}
 function panelExtra(i){
-  var e=data.entries[i],h=panelKamus(i);
+  var e=data.entries[i],h=panelKamus(i)+panelDebug(i);
   if(punya("setujui")&&(e.boleh!==undefined||e.dirujuk||e.alasan)){
     h+='<label class="sw"><input type="checkbox" id="xSetuju"'+(e.boleh===true?" checked":"")+'> Setujui: terjemahkan &amp; suntik baris ini</label>';
     if(e.alasan) h+='<span class="sv">Jenis: <b>'+esc(e.alasan)+'</b>'+(e.saran?' · saran: '+esc(e.saran):'')+'</span>';
@@ -871,6 +1029,13 @@ $("ext").onclick=function(ev){
     var o=data.entries[i].opsi_arti[parseInt(t.getAttribute("data-opsi"),10)];
     ubahMetaEntri(i,function(e){if(awal[i]) e.tl_ai=awal[i];e.translation=o.t;e.kamus="benar";e.sumber="manual"});return}
   if(id==="xPakaiAI"){var ai=data.entries[i].tl_ai||"";$("tl").value=ai;$("tl").oninput();return}
+  if(id==="xFixKutip"){var fe=data.entries[i],fx=perbaikiKutip(fe.original,fe.translation||"");if(fx!==null){$("tl").value=fx;$("tl").oninput()}return}
+  if(id==="xCekKode"){var ce=data.entries[i];t.disabled=true;t.textContent="Mencari di kode game…";
+    octL("ed_cek_baris",[FOLDER,ce.file,ce.path,ce.original,ce.translation||"",ce.kind||""]).then(function(r){cekKodeHasil[i]=r;if(daftar[pos]===i) status(i)},function(x){t.textContent="Gagal: "+x.message});return}
+  if(id==="xUjiBaris"){var ue=data.entries[i];if(!simpanDulu()) return;
+    if(!confirm("Terjemahan akan dimasukkan ke game (langkah 3), lalu Uji main dibuka langsung di baris ini.\n\nDi dalam game, ketuk 🐞 di pojok kanan atas untuk: lompat lagi ke baris ini, log teks (bisa diubah), switch/variabel, simpan cepat, dan kembali ke editor.")) return;
+    try{oct("mulai",["uji_baris",[FOLDER,ue.file,ue.path],"Uji baris di game"])}catch(x){alert(x.message);return}
+    kotor=false;history.back();return}
   if(id==="xKembar"){kembarBuka=i;kembarNilai=data.entries[i].kamus||null;kembarLepas={};status(i);return}
   if(id==="xKembarBatal"){kembarBuka=-1;status(i);return}
   if(id==="xKembarOk"){
@@ -899,6 +1064,8 @@ $("ext").onchange=function(ev){
   ubahMetaEntri(daftar[pos],function(e){e.boleh=on?true:null});
 };
 $("meta").onclick=function(ev){
+  var c=ev.target.closest?ev.target.closest("#cTanda,#cKtk"):null;
+  if(c&&daftar.length){if(c.id==="cTanda") bukaTanda(); else{saringKtk=kunciTempat(data.entries[daftar[pos]]);aturKtk();susun(daftar[pos])}return}
   var t=ev.target;while(t&&t!==this&&t.id!=="cPem") t=t.parentNode;
   if(!t||t.id!=="cPem"||!daftar.length) return;
   var i=daftar[pos],e=data.entries[i];
@@ -1010,7 +1177,16 @@ $("bLanjut").onclick=function(){var l=$("lanjut");l.className=l.className.indexO
 var BANTU='<h3>Cara kerja singkat</h3><p>Program penerjemah mengambil teks dari game (<b>Ekstrak</b>), menerjemahkannya dengan AI, lalu memasukkannya kembali ke game (<b>Inject</b>). Editor ini dipakai di tengahnya: untuk membaca dan memperbaiki terjemahan sebelum dimasukkan ke game.</p>'+
  '<h3>Langkah</h3><ol><li>Tekan <b>📂 Buka file</b>, pilih file di <code>_kerja/NamaGame/teks/</code>.</li><li>Baca teks asli di atas, perbaiki terjemahan di bawah. Pindah dengan <b>Berikutnya ▶</b>.</li><li>Tekan <b>💾 Simpan</b>, pindahkan file yang terunduh menimpa file lama.</li><li>Di program penerjemah, pilih <b>menu 3 (Inject)</b> agar perubahan masuk ke game.</li></ol>'+
  '<h3>Arti warna</h3><p><span class="wr" style="background:var(--ok)"></span><b>Hijau ✓ Aman</b>: siap masuk game.<br><span class="wr" style="background:var(--wr)"></span><b>Merah ✗</b>: harus diperbaiki dulu (kode game beda).<br><span class="wr" style="background:var(--am)"></span><b>Kuning 👀</b>: sebaiknya dicek, tapi tetap masuk game.<br><span class="wr" style="background:var(--ln)"></span><b>Abu-abu</b>: belum diterjemahkan / sama dengan asli.</p>'+
- '<h3>Kata-kata yang sering muncul</h3><dl>'+
+ '<h3>Alat bantu (di aplikasi)</h3><dl>'+
+'<dt>🌐 Google / DeepL</dt><dd>Terjemahan mesin untuk baris ini saja. Hasilnya hanya saran: ketuk <b>Pakai</b> bila cocok. Kode game dilindungi.</dd>'+
+'<dt>✨ AI</dt><dd>Minta 2-3 pilihan terjemahan beserta penjelasan arti kalimatnya. Berguna saat kamu ragu maksud kalimat. Memakai kuota AI sedikit.</dd>'+
+'<dt>📘 Pernah kamu terjemahkan</dt><dd>Kalimat yang sama/mirip yang sudah ada di kamus game atau kamus global.</dd>'+
+'<dt>🏷 Tanda warna</dt><dd>🔴 <b>Jangan diterjemahkan</b> (teks asli dipakai, AI &amp; mesin melewatinya; judul game dan nama situs seperti [ryuugames.com] ditandai otomatis) · 🟡 <b>Terjemahkan ulang</b> (kirim ulang ke AI lewat tombol di ⚙ Lainnya) · 🔵 <b>Cek nanti</b> · 🟢 <b>Sudah oke</b>. Saring lewat <b>Tampilkan: Tanda</b>.</dd>'+
+'<dt>📍 Konteks</dt><dd>Asal baris (map, event, halaman, jenis perintah). Ketuk untuk hanya menampilkan baris dari tempat yang sama.</dd>'+
+'<dt>⧉ Satukan kalimat yang sama</dt><dd>Kalimat yang persis sama tampil sekali ("muncul N×"); terjemahanmu dipakai untuk semuanya.</dd>'+
+'<dt>🔎 Cari &amp; ganti di semua file</dt><dd>Cari di semua bagian sekaligus, lalu ganti di kolom terjemahan dengan pratinjau. Penggantian yang merusak kode game tidak dicentang.</dd>'+
+'<dt>🛡 Teks yang tidak boleh diterjemahkan</dt><dd>Daftar kata atau pola (/regex/) milikmu yang selalu dibiarkan apa adanya oleh AI dan mesin.</dd></dl>'+
+'<h3>Kata-kata yang sering muncul</h3><dl>'+
  '<dt>Kode game</dt><dd>Potongan khusus di teks, misalnya <code>\\C[2]</code>, <code>\\N[1]</code>, <code>[r]</code>, <code>{b}</code>, <code>%s</code>. Gunanya mengatur warna, menampilkan nama, jeda, dsb. Ditampilkan berwarna di teks asli. <b>Salin persis</b>, jangan diterjemahkan atau dihapus.</dd>'+
  '<dt>Inject</dt><dd>Memasukkan terjemahan ke file game. Dilakukan di program penerjemah (menu 3), bukan di editor.</dd>'+
  '<dt>Kamus</dt><dd>Catatan terjemahan yang sudah ada, dipakai ulang agar kalimat yang sama diterjemahkan sama. Nilai (Benar/Netral/Khusus/Setara) membantu kamus.</dd>'+
@@ -1051,7 +1227,9 @@ $("tl").oninput=function(){
     var a0=JSON.parse(awalMeta[i]);KUNCI_META.forEach(function(k){if(a0[k]===undefined) delete e[k]; else e[k]=a0[k]});
   }
   if(metaDari(e)!==awalMeta[i]) ubahMeta[i]=1; else delete ubahMeta[i];
-  perbarui(i);tandai();simpanDraf();status(i);pratinjau();
+  perbarui(i);
+  if(unik&&jmlSama[e.original]>1) sebarUnik(i);
+  tandai();simpanDraf();status(i);pratinjau();
 };
 function pindah(d){
   if(!daftar.length) return;
@@ -1249,6 +1427,208 @@ document.addEventListener("keydown",function(ev){
   if((ev.ctrlKey||ev.metaKey)&&ev.key==="s"){ev.preventDefault();if(!$("bSimpan").disabled)$("bSimpan").click()}
 });
 window.addEventListener("beforeunload",function(e){if(kotor){e.preventDefault();e.returnValue=""}});
+// ---- v1.2: konteks rinci, tanda baris, kalimat unik, bantu terjemah, cari & ganti semua ----
+var JENIS_P={dialogue:"Tampilkan Teks",scroll:"Teks Gulir",choices:"Pilihan",speaker:"Kotak nama",name:"Ubah Nama",nickname:"Ubah Julukan",profile:"Ubah Profil",comment:"Komentar",script:"Script",script_aman:"Script",plugin_cmd:"Perintah Plugin"};
+var KOLOM_DB={name:"nama",nickname:"julukan",description:"deskripsi",profile:"profil",note:"notetag",message1:"pesan 1",message2:"pesan 2",message3:"pesan 3",message4:"pesan 4",displayName:"nama peta",display_name:"nama peta",gameTitle:"judul game",game_title:"judul game"};
+/** cermin konteks_baris() di penerjemah.py */
+function konteksBaris(e){
+  if(String(e.path||"").indexOf("@@")>0){var nb=String(e.path).split("@@"),q=nb[0].split("/").slice(0,-1).filter(function(x){return x}),ff=String(e.file||"").split("/").pop();
+    return [ff,q[0]==="events"&&q[1]?"Event "+q[1]:(q[0]?"#"+q[0]:""),"notetag <"+nb[1]+">"].filter(function(x){return x}).join(" › ")}
+  var f=String(e.file||"").split("::")[0].replace(/\\/g,"/").split("/").pop(),p=String(e.path||"").replace(/^\/+|\/+$/g,"").split("/").filter(function(x){return x!==""}).map(function(x){return x.replace(/^@/,"")});
+  var bag=f?[f]:[],ket="";
+  if(p.indexOf("list")>=0){
+    var fl=f.toLowerCase();
+    if(/^\d+$/.test(p[0])&&fl.indexOf("common")>=0) bag.push("Event umum #"+p[0]); else if(/^\d+$/.test(p[0])&&fl.indexOf("troop")>=0) bag.push("Troop #"+p[0]);
+    for(var i=0;i<p.length;i++){var x=p[i],nx=p[i+1]||"";
+      if(x==="events"&&/^\d+$/.test(nx)){bag.push("Event "+nx);i++;continue}
+      if(x==="pages"&&/^\d+$/.test(nx)){bag.push("hal. "+(+nx+1));i++;continue}
+      if(x==="list"&&/^\d+$/.test(nx)){bag.push("baris "+(+nx+1));i++;continue}
+      if(JENIS_P[x]) ket=JENIS_P[x];}
+  }else if(p.length>=2&&/^\d+$/.test(p[0])) bag.push("#"+p[0]+" "+(KOLOM_DB[p[1]]||p[1]));
+  else if(p.length){var isi=p.join("/");bag.push(KOLOM_DB[p[p.length-1]]||(isi.length<=60?isi:isi.slice(0,57)+"…"))}
+  return bag.join(" › ")+(ket?" · "+ket:"");
+}
+/** tempat yang sama = file + event (peta) / event umum / troop / nomor data */
+function kunciTempat(e){
+  var p=String(e.path||""),m=/events\/@?(\d+)/.exec(p)||/^\/?@?(\d+)\//.exec(p);
+  return String(e.file||"").split("::")[0]+"|"+(m?m[1]:"");
+}
+function aturKtk(){
+  var b=$("bKtk");if(!saringKtk){b.style.display="none";return}
+  var e=null;for(var i=0;i<data.entries.length&&!e;i++) if(kunciTempat(data.entries[i])===saringKtk) e=data.entries[i];
+  b.textContent="📍 "+(e?konteksBaris(e).split(" › ").slice(0,2).join(" › "):"tempat ini")+"  ✕";b.style.display="";
+}
+$("bKtk").onclick=function(){var cur=daftar.length?daftar[pos]:undefined;saringKtk="";aturKtk();susun(cur)};
+$("bUnik").onclick=function(){unik=!unik;this.className="btn"+(unik?" on":"");var cur=daftar.length?daftar[pos]:undefined;susun(cur)};
+/** mode kalimat unik: terjemahan wakil disalin ke semua kalimat yang aslinya persis sama */
+function sebarUnik(i){
+  var e=data.entries[i];
+  for(var j=0;j<data.entries.length;j++){
+    if(j===i) continue;var x=data.entries[j];
+    if(x.original!==e.original||x.tanda==="kunci"||(x.dirujuk&&x.boleh!==true)||x.translation===e.translation) continue;
+    if(awal[j]&&awal[j]!==x.original&&!x.tl_ai) x.tl_ai=awal[j];
+    x.translation=e.translation;x.sumber=e.sumber||"manual";delete x.disesuaikan;delete x.ui_kembali;
+    if(x.translation!==awal[j]) edit[j]=1; else delete edit[j];
+    if(metaDari(x)!==awalMeta[j]) ubahMeta[j]=1; else delete ubahMeta[j];
+    perbarui(j);
+  }
+}
+// ---- tanda baris ----
+function pasangTandaJS(e,t){
+  var lama=e.tanda;e.tanda=t;
+  if(t==="kunci"){var x=e.translation||"";if(x&&x!==e.original) e.tl_kunci=x;e.translation=e.original}
+  else if(lama==="kunci"){
+    if(e.tl_kunci&&e.translation===e.original) e.translation=e.tl_kunci;
+    else if(e.translation===e.original&&e.kamus!=="setara") e.translation="";
+    delete e.tl_kunci;
+  }
+}
+function bukaTanda(){
+  var i=daftar[pos],e=data.entries[i],n=(jmlSama[e.original]||0);
+  if(!unik){n=0;for(var k=0;k<data.entries.length;k++) if(data.entries[k].original===e.original) n++}
+  $("tndSemuaL").style.display=n>1?"":"none";$("tndSemua").checked=false;$("tndSemuaT").textContent="Juga untuk "+(n-1)+" kalimat lain yang persis sama di file ini";
+  Array.prototype.forEach.call($("mTanda").querySelectorAll("[data-tnd]"),function(b){b.className="btn"+((e.tanda||"")===b.getAttribute("data-tnd")&&e.tanda?" on":"")});
+  $("mTanda").className="modal tmod on";
+}
+$("mTandaTutup").onclick=function(){$("mTanda").className="modal tmod"};
+$("mTanda").onclick=function(ev){
+  if(ev.target===this){this.className="modal tmod";return}
+  var b=ev.target.closest?ev.target.closest("[data-tnd]"):null;if(!b||!daftar.length) return;
+  var t=b.getAttribute("data-tnd"),i=daftar[pos],e=data.entries[i],semua=$("tndSemua").checked;
+  if(semua) for(var j=0;j<data.entries.length;j++){if(j===i||data.entries[j].original!==e.original) continue;var x=data.entries[j];pasangTandaJS(x,t);
+    if(x.translation!==awal[j]) edit[j]=1; else delete edit[j];if(metaDari(x)!==awalMeta[j]) ubahMeta[j]=1; else delete ubahMeta[j]}
+  ubahMetaEntri(i,function(x){pasangTandaJS(x,t)});
+  if(semua){hitungSemua();hitungan()}
+  this.className="modal tmod";
+};
+// ---- pemanggilan berat lewat latar (aplikasi) ----
+function octL(n,a){return new Promise(function(ok,no){
+  var t;try{t=oct("latar_mulai",[n,a||[]])}catch(e){no(e);return}
+  (function tanya(){var r;try{r=oct("latar_ambil",[t])}catch(e){no(e);return}
+    if(!r.selesai){setTimeout(tanya,250);return}
+    if(r.galat) no(new Error(r.galat)); else ok(r.hasil)})();
+})}
+// ---- bantu terjemah: saran kamus, 🌐 mesin, ✨ AI ----
+function kartuBantu(){
+  var d=bantuD,h="";if(!daftar.length||d.i!==daftar[pos]) return;
+  var e=data.entries[d.i],now=(e.translation||"").trim();
+  function baris(t,k,ok){return '<div class="s"><span class="t">'+esc(t)+(ok===false?'<span class="wr2">⚠ kode game berubah: periksa sebelum dipakai</span>':'')+'</span>'+(t.trim()===now?'<span class="mut2">dipakai</span>':'<button class="btn" data-pk="'+k+'">Pakai</button>')+'</div>'}
+  if(e.tl_lama&&!d.tutupLama) h+='<div class="kb"><div class="h">🕘 Versi game sebelumnya<span class="x" data-tt="tutupLama" data-tl1="1">✕</span></div><div class="mut2" style="margin-bottom:4px">Teks asli lama: '+esc(e.asli_lama||"")+'</div>'+baris(e.tl_lama,"l")+'</div>';
+  if(d.saran&&d.saran.some(function(x){return x.t.trim()!==now}))
+    h+='<div class="kb"><div class="h">📘 Pernah kamu terjemahkan<span class="x" data-tt="saran">✕</span></div>'+d.saran.map(function(x,k){return baris(x.t,"s"+k)+(x.skor<100?'<div class="mut2" style="margin:-3px 0 3px">'+x.skor+'% mirip ('+esc(x.asal||"")+'): '+esc(x.asli)+'</div>':'')}).join("")+'</div>';
+  if(d.mesinTunggu) h+='<div class="kb"><div class="h">🌐 '+esc(INFO?INFO.mesin:"Mesin")+'</div>Menerjemahkan…</div>';
+  else if(d.mesinGagal) h+='<div class="kb er"><div class="h">🌐 '+esc(INFO?INFO.mesin:"Mesin")+'<span class="x" data-tt="mesinGagal">✕</span></div>'+esc(d.mesinGagal)+(INFO&&INFO.ada_ai?'<div class="r" style="margin-top:6px"><button class="btn kecil" data-ai1="1">✨ Pakai AI saja</button></div>':'')+'</div>';
+  else if(d.mesin) h+='<div class="kb"><div class="h">🌐 '+esc(d.mesin.mesin)+'<span class="x" data-tt="mesin">✕</span></div>'+baris(d.mesin.t,"m",d.mesin.kode_ok)+'</div>';
+  if(d.aiTunggu) h+='<div class="kb"><div class="h">✨ AI</div>Meminta saran AI…</div>';
+  else if(d.aiGagal) h+='<div class="kb er"><div class="h">✨ AI<span class="x" data-tt="aiGagal">✕</span></div>'+esc(d.aiGagal)+'</div>';
+  else if(d.ai) h+='<div class="kb"><div class="h">✨ Saran AI<span class="x" data-tt="ai">✕</span></div>'+d.ai.pilihan.map(function(x,k){return baris(x.t,"a"+k,x.kode_ok)}).join("")+(d.ai.arti?'<div class="arti"><b>Arti:</b> '+esc(d.ai.arti)+'</div>':'')+'</div>';
+  $("bantuH").innerHTML=h;
+}
+var tSaran;
+function muatSaran(i){
+  clearTimeout(tSaran);if(!FOLDER||!APP) return;
+  var e=data.entries[i];if(!e.original.trim()||e.tanda==="kunci"||e.dilewati) return;
+  tSaran=setTimeout(function(){
+    octL("ed_saran",[FOLDER,e.original]).then(function(r){if(bantuD.i!==i) return;bantuD.saran=(r||[]).filter(function(x){return x.t&&x.t.trim()&&x.t!==e.original||x.skor===100});kartuBantu()},function(){});
+  },350);
+}
+function konteksAI(i){
+  var e=data.entries[i],sb=[],ss=[];
+  for(var k=i-1;k>=0&&sb.length<3;k--){if(grupOf[k]!==grupOf[i]) break;sb.unshift((data.entries[k].pembicara?data.entries[k].pembicara+": ":"")+data.entries[k].original)}
+  for(var k2=i+1;k2<data.entries.length&&ss.length<2;k2++){if(grupOf[k2]!==grupOf[i]) break;ss.push(data.entries[k2].original)}
+  return {sebelum:sb,sesudah:ss,pembicara:e.pembicara||"",jenis:e.kind||"",terjemahan:(e.translation||"")!==e.original?(e.translation||""):""};
+}
+$("bMesin").onclick=function(){
+  if(!daftar.length) return;var i=daftar[pos],e=data.entries[i];if(bantuD.i!==i) bantuD={i:i};
+  if(INFO&&INFO.mesin_siap){bantuD.mesinGagal=INFO.mesin_siap+" Atur di Pengaturan › Mesin terjemahan.";kartuBantu();return}
+  delete bantuD.mesin;delete bantuD.mesinGagal;bantuD.mesinTunggu=1;kartuBantu();
+  octL("ed_bantu_mesin",[FOLDER,e.original]).then(function(r){if(bantuD.i!==i) return;delete bantuD.mesinTunggu;bantuD.mesin=r;kartuBantu()},
+    function(x){if(bantuD.i!==i) return;delete bantuD.mesinTunggu;bantuD.mesinGagal=x.message;kartuBantu()});
+};
+$("bAI").onclick=function(){
+  if(!daftar.length) return;var i=daftar[pos],e=data.entries[i];if(bantuD.i!==i) bantuD={i:i};
+  delete bantuD.ai;delete bantuD.aiGagal;bantuD.aiTunggu=1;kartuBantu();
+  octL("ed_bantu_ai",[FOLDER,e.original,konteksAI(i)]).then(function(r){if(bantuD.i!==i) return;delete bantuD.aiTunggu;bantuD.ai=r;kartuBantu()},
+    function(x){if(bantuD.i!==i) return;delete bantuD.aiTunggu;bantuD.aiGagal=x.message;kartuBantu()});
+};
+$("bantuH").onclick=function(ev){
+  var t=ev.target;if(!t.getAttribute||!daftar.length) return;
+  if(t.getAttribute("data-tl1")){bantuD.tutupLama=1;kartuBantu();return}
+  if(t.getAttribute("data-tt")){delete bantuD[t.getAttribute("data-tt")];kartuBantu();return}
+  if(t.getAttribute("data-ai1")){delete bantuD.mesinGagal;$("bAI").onclick();return}
+  var k=t.getAttribute("data-pk");if(!k) return;
+  var i=daftar[pos],d=bantuD,teks,src;
+  if(k==="l"){teks=data.entries[i].tl_lama;src="manual"} else if(k==="m"){teks=d.mesin.t;src="mesin"} else if(k[0]==="a"){teks=d.ai.pilihan[+k.slice(1)].t;src="ai_bantu"} else{teks=d.saran[+k.slice(1)].t;src="manual"}
+  if($("tl").readOnly) return;
+  $("tl").value=teks;$("tl").oninput();
+  var e=data.entries[i];e.sumber=src;if(metaDari(e)!==awalMeta[i]) ubahMeta[i]=1;simpanDraf();tampil();kartuBantu();
+};
+function aturTombolBantu(){
+  var on=APP&&!!FOLDER;
+  $("bMesin").style.display=on&&INFO&&INFO.tombol_mesin?"":"none";$("bAI").style.display=on&&INFO&&INFO.ada_ai?"":"none";
+  if(INFO) $("bMesin").textContent="🌐 "+INFO.mesin.replace(" Translate","").replace(" Cloud Translation","");
+  Array.prototype.forEach.call(document.querySelectorAll(".app1"),function(b){b.style.display=on?"":"none"});
+}
+// ---- cari & ganti di semua file ----
+var cgMode="",cgData=null;
+function cgOpsi(){return {kolom:$("cgK").value,regex:$("cgRx").checked,besar_kecil:$("cgBK").checked,kata_utuh:$("cgKata").checked}}
+function simpanDulu(){if(!kotor) return true;if(!confirm("Simpan dulu perubahan di file yang sedang dibuka?")) return false;simpanKeHP();return !kotor}
+function bukaCari(q){if(!simpanDulu()) return;if(q!==undefined) $("cgQ").value=q;$("cg").className="modal tmod on";if($("cgQ").value) $("cgCari").onclick();else $("cgQ").focus()}
+$("bCariSemua").onclick=function(){bukaCari($("q").value)};
+$("cgTutup").onclick=function(){$("cg").className="modal tmod"};
+$("cgCari").onclick=function(){
+  var q=$("cgQ").value;if(!q.trim()) return;$("cgH").innerHTML='<p class="sv">Mencari…</p>';cgMode="cari";
+  octL("ed_cari",[FOLDER,q,cgOpsi()]).then(function(r){
+    cgData=r;var h='<div class="ring"><b>'+r.total+'</b> baris di '+r.file+' file'+(r.total>r.hasil.length?' (tampil '+r.hasil.length+' pertama)':'')+'. Ketuk untuk membuka.</div>';
+    r.hasil.forEach(function(x,k){h+='<div class="it" data-cg="'+k+'"><div class="n">'+esc(x.rel.replace(/\.json$/,""))+' · '+esc(x.konteks||x.grup)+(x.pembicara?' · 🗣 '+esc(x.pembicara):'')+(x.tanda&&TANDA_B[x.tanda]?' · '+TANDA_B[x.tanda][0]:'')+'</div><div class="o">'+esc(x.original)+'</div><div class="t">'+esc(x.translation||"(belum diterjemahkan)")+'</div></div>'});
+    $("cgH").innerHTML=h;
+  },function(x){$("cgH").innerHTML='<p style="color:var(--wr)">'+esc(x.message)+'</p>'});
+};
+$("cgPv").onclick=function(){
+  var q=$("cgQ").value;if(!q.trim()){$("cgQ").focus();return}cgMode="ganti";$("cgH").innerHTML='<p class="sv">Menyiapkan pratinjau…</p>';
+  octL("ed_ganti",[FOLDER,q,$("cgG").value,cgOpsi(),false,null]).then(function(r){
+    cgData=r;var n=r.daftar.length,rusak=r.daftar.filter(function(x){return !x.kode_ok}).length;
+    var h='<div class="ring">'+(n?'<b>'+n+'</b> terjemahan akan diubah'+(rusak?' · <span style="color:var(--wr)">'+rusak+' akan merusak kode game (tidak dicentang)</span>':'')+'.<div class="r"><button class="btn p" id="cgOk">Ganti yang dicentang</button></div>':'Tidak ada terjemahan yang cocok. (Penggantian hanya di kolom terjemahan; baris bertanda 🔴 dilewati.)')+'</div>';
+    r.daftar.forEach(function(x,k){h+='<div class="it"><label><input type="checkbox" data-cgk="'+k+'"'+(x.kode_ok?' checked':' disabled')+'><span><span class="n">'+esc(x.rel.replace(/\.json$/,""))+'</span><div class="o">'+esc(x.original)+'</div><div class="t"><del>'+esc(x.lama)+'</del><br><ins>'+esc(x.baru)+'</ins></div>'+(x.kode_ok?'':'<span style="color:var(--wr);font-size:12.5px">⚠ kode game jadi berbeda dari asli</span>')+'</span></label></div>'});
+    $("cgH").innerHTML=h;
+    if($("cgOk")) $("cgOk").onclick=function(){
+      var ids=[];Array.prototype.forEach.call($("cgH").querySelectorAll("[data-cgk]:checked"),function(c){var x=cgData.daftar[+c.getAttribute("data-cgk")];ids.push(x.rel+"::"+x.id)});
+      if(!ids.length) return;if(!confirm("Ganti "+ids.length+" terjemahan? Versi lama masuk riwayat tiap kalimat.")) return;
+      octL("ed_ganti",[FOLDER,q,$("cgG").value,cgOpsi(),true,ids]).then(function(r2){
+        $("cgH").innerHTML='<p><b>✓ '+r2.diubah+' terjemahan diganti</b>'+(r2.dilewati_kode?' · '+r2.dilewati_kode+' dilewati (kode game)':'')+'. Masukkan ke game dengan langkah 3.</p>';
+        if(relAktif&&jalurAktif&&!kotor){try{var y=daftar.length?daftar[pos]:0;muat(oct("baca",[jalurAktif]),relAktif);susun(y)}catch(e){}}
+      },function(x){alert(x.message)});
+    };
+  },function(x){$("cgH").innerHTML='<p style="color:var(--wr)">'+esc(x.message)+'</p>'});
+};
+$("cgH").onclick=function(ev){
+  if(cgMode!=="cari") return;var t=ev.target.closest?ev.target.closest("[data-cg]"):null;if(!t) return;
+  var x=cgData.hasil[+t.getAttribute("data-cg")];$("cg").className="modal tmod";bukaBaris(x.rel,x.id);
+};
+/** buka file bagian lalu lompat ke baris id */
+function bukaBaris(rel,id){
+  if(rel!==relAktif){
+    if(!simpanDulu()) return;
+    var ff=null;try{ff=oct("daftar_teks",[DIR]).file.filter(function(f){return f.rel===rel})[0]}catch(e){}
+    if(!ff){alert("File tidak ditemukan.");return}
+    jalurAktif=ff.path;relAktif=ff.rel;aturTombolTanda();muat(oct("baca",[ff.path]),ff.rel);
+  }
+  var ix=-1;data.entries.forEach(function(e,j){if(ix<0&&(e.id||(e.file+"|"+e.path))===id) ix=j});
+  if(ix>=0){saringKtk="";aturKtk();lompat(ix)}
+}
+// ---- terjemahkan ulang yang bertanda kuning ----
+$("bUlangTanda").onclick=function(){
+  if(!simpanDulu()) return;
+  var n=0;try{n=oct("ed_cari",[FOLDER,"",{tanda:"ulang"}]).total}catch(e){}
+  if(!n){alert("Belum ada baris bertanda 🟡 Terjemahkan ulang. Tandai dulu lewat chip 🏷 di atas teks asli.");return}
+  if(!confirm(n+" baris bertanda kuning akan dikirim ulang ke AI (memakai kuota). Terjemahan lama masuk riwayat. Lanjutkan?")) return;
+  try{oct("mulai",["ulang_tanda",FOLDER,"Terjemahkan ulang baris bertanda"])}catch(e){alert(e.message);return}
+  kotor=false;history.back();
+};
+// ---- pola pelindung ----
+$("bPola").onclick=function(){try{INFO=oct("ed_info",[FOLDER])}catch(e){}$("polaTxt").value=INFO?INFO.pola_lindung:"";$("mPola").className="modal tmod on"};
+$("mPolaTutup").onclick=function(){$("mPola").className="modal tmod"};
+$("polaSimpan").onclick=function(){try{var r=oct("ed_pola_simpan",[FOLDER,$("polaTxt").value]);alert(r.jumlah+" pola tersimpan.");$("mPola").className="modal tmod"}catch(e){alert(e.message)}};
 // ---- mode aplikasi One Click Translate: file dibaca & disimpan langsung di HP ----
 function oct(n,a){var r=JSON.parse(OCT.panggil(n,JSON.stringify(a||[])));if(!r.ok) throw new Error(r.galat);return r.hasil}
 // tanda per file disimpan di <folder kerja game>/tanda_editor.json: {rel: {e: waktu edit terakhir, s: selesai diperiksa}}
@@ -1266,6 +1646,23 @@ function simpanKeHP(){
   kotor=false;$("bSimpan").disabled=true;
   $("sv").textContent="✓ tersimpan "+new Date().toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})+" · masukkan ke game dengan langkah 3";
 }
+/** progres rinci per file (aplikasi): bilah, kode beda, kosong, tanda */
+function statistikFile(){
+  octL("ed_statistik",[FOLDER]).then(function(r){
+    if(!$("totF")) return;var t=r.total;
+    $("totF").innerHTML='<b>'+t.persen+'%</b> selesai · '+t.selesai+' dari '+t.jumlah+' baris'+(t.kosong?' · '+t.kosong+' kosong':'')+(t.kode?' · <b style="color:var(--wr)">✗ '+t.kode+' kode beda</b>':'')+
+      ['kunci','ulang','cek','ok'].map(function(k){return t["t_"+k]?' · <span class="tdot '+k+'"></span>'+t["t_"+k]:''}).join("")+'<div class="pbm"><i style="width:'+t.persen+'%"></i></div>';
+    if(t.t_ulang){$("fUlang").style.display="";$("fUlang").textContent="🟡 Terjemahkan ulang yang bertanda kuning ("+t.t_ulang+")"}
+    r.file.forEach(function(f){
+      var tr=document.querySelector('#idx tr[data-rel="'+f.rel.replace(/"/g,'\\"')+'"]');if(!tr) return;
+      var pr=f.jumlah?Math.round(100*f.selesai/f.jumlah):0,b=[];
+      if(f.kode) b.push('<b class="e">✗ '+f.kode+' kode beda</b>');if(f.kosong) b.push(f.kosong+' kosong');if(f.sama) b.push(f.sama+' sama dgn asli');
+      ['kunci','ulang','cek','ok'].forEach(function(k){if(f["t_"+k]) b.push('<span class="tdot '+k+'"></span>'+f["t_"+k])});
+      tr.querySelector(".stF").innerHTML='<div class="pbm"><i style="width:'+pr+'%"></i></div>'+(b.length?'<div class="bdg">'+b.join(" · ")+'</div>':'');
+      tr.querySelector("td.n").textContent=pr+"%";
+    });
+  },function(){if($("totF")) $("totF").style.display="none"});
+}
 function daftarFile(){
   if(kotor&&!confirm("Ada perubahan yang belum disimpan. Tetap kembali ke daftar file?")) return;
   var d;try{d=oct("daftar_teks",[DIR])}catch(e){alert(e.message);return}
@@ -1275,9 +1672,11 @@ function daftarFile(){
     (nS||nE?'<div class="rkF"><span>✓ '+nS+' selesai</span>'+(nE?'<span style="background:var(--am2);color:var(--am)">✏️ '+nE+' diedit</span>':'')+'<span style="background:none;color:var(--mut);font-weight:500">'+(d.file.length-nS-nE)+' belum disentuh</span></div>':'')+
     '<table class="dafF">';
   d.file.forEach(function(f,i){var t=TANDA[f.rel]||{},lb=t.s?'<span class="lbl2 s">✓ Selesai diperiksa</span>':t.e?'<span class="lbl2 e">✏️ Diedit '+jamTgl(t.e)+'</span>':'';
-    h+='<tr data-k="'+i+'"'+(t.s?' class="sl"':'')+'><td class="tk"><span class="cek" data-c="'+i+'" title="Tandai selesai diperiksa">✓</span></td><td><b>'+esc(f.judul||f.rel.replace(/\.json$/,""))+'</b><br><span class="sv">'+esc(f.rel)+'</span>'+(lb?'<br>'+lb:'')+'</td><td class="n">'+(f.jumlah!=null?(f.selesai||0)+' / '+f.jumlah:'')+'</td></tr>'});
+    h+='<tr data-k="'+i+'" data-rel="'+esc(f.rel).replace(/"/g,"&quot;")+'"'+(t.s?' class="sl"':'')+'><td class="tk"><span class="cek" data-c="'+i+'" title="Tandai selesai diperiksa">✓</span></td><td><b>'+esc(f.judul||f.rel.replace(/\.json$/,""))+'</b><br><span class="sv">'+esc(f.rel)+'</span>'+(lb?'<br>'+lb:'')+'<div class="stF"></div></td><td class="n">'+(f.jumlah!=null?(f.selesai||0)+' / '+f.jumlah:'')+'</td></tr>'});
   if(!d.file.length) h+='<tr><td>Belum ada file teks. Jalankan langkah 1 (Ambil teks) dulu.</td></tr>';
-  $("idx").innerHTML=h+'</table>';$("idx").style.display="block";$("hint").style.display="none";
+  var alat=FOLDER&&d.file.length?'<div id="totF" class="totF">Menghitung progres…</div><div class="alatF"><button class="btn" id="fCari">🔎 Cari &amp; ganti di semua file</button><button class="btn" id="fUlang" style="display:none"></button><button class="btn" id="fPola">🛡 Teks yang tidak boleh diterjemahkan</button></div>':'';
+  $("idx").innerHTML=alat+h+'</table>';$("idx").style.display="block";$("hint").style.display="none";
+  if(alat){$("fCari").onclick=function(){bukaCari()};$("fUlang").onclick=function(){$("bUlangTanda").onclick()};$("fPola").onclick=function(){$("bPola").onclick()};statistikFile()}
   $("main").className="";$("bar").style.display="none";$("nav").style.display="none";$("strip").style.display="none";$("inf").style.display="none";$("bRing").style.display="none";
   $("jud").textContent=NAMA||"Teks game";$("sub").textContent=d.file.length+" bagian"+(nS?" · "+nS+" selesai":"")+" · ketuk untuk membuka";data=null;jalurAktif="";kotor=false;$("bSimpan").disabled=true;
   Array.prototype.forEach.call($("idx").querySelectorAll("tr[data-k]"),function(tr){tr.onclick=function(ev){
@@ -1293,6 +1692,10 @@ function daftarFile(){
   Object.defineProperty(t,"value",{get:function(){return d.get.call(t)},set:function(v){d.set.call(t,v);requestAnimationFrame(tumbuh)}});
   window.addEventListener("resize",tumbuh)})();
 var APP=!!(window.OCT&&window.OCT.panggil),Q=new URLSearchParams(location.search),DIR=Q.get("teks")||"",NAMA=Q.get("nama")||"",jalurAktif="";
+FOLDER=Q.get("folder")||"";
+if(APP&&FOLDER){try{INFO=oct("ed_info",[FOLDER])}catch(e){INFO=null}
+  if(INFO&&INFO.ubah_uji) setTimeout(function(){alert("✓ "+INFO.ubah_uji+" terjemahan yang kamu ubah di Uji main sudah dimasukkan ke editor. Masukkan ke game lagi agar tampil di game.")},300)}
+aturTombolBantu();
 if(APP&&DIR){
   document.body.className+=" app";
   var bK=document.createElement("button");bK.className="btn";bK.id="bKembali";bK.innerHTML="←<span> Kembali</span>";
@@ -1304,6 +1707,8 @@ if(APP&&DIR){
   bK.onclick=keluar;
   window.tombolKembali=function(){
     if($("bantu").className.indexOf("on")>=0){$("bantu").className="modal";return true}
+    var md=["mTanda","cg","mPola"].filter(function(x){return $(x).className.indexOf(" on")>=0})[0];if(md){$(md).className="modal tmod";return true}
+    if(saringKtk){$("bKtk").onclick();return true}
     if($("ov").className.indexOf("on")>=0){$("ovTutup").click();return true}
     if(data){daftarFile();return true}
     keluar();return true;

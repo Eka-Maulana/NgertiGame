@@ -11,6 +11,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -65,6 +66,7 @@ class UjiMain : Activity() {
             cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
         }
         w.webChromeClient = WebChromeClient()
+        if (timpa.path.isNotEmpty()) w.addJavascriptInterface(Debug(), "OCTUJI")
         w.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
                 if (r.url.host != host) return null
@@ -78,6 +80,24 @@ class UjiMain : Activity() {
             }
         }
         if (simpanan == null) w.loadUrl("https://$host/index.html") else w.restoreState(simpanan)
+    }
+
+    /** Jembatan kecil untuk panel debug uji main: hanya keluar dan mencatat suntingan teks ke folder uji main. */
+    inner class Debug {
+        @JavascriptInterface
+        fun keluar() {
+            runOnUiThread { finish() }
+        }
+
+        @JavascriptInterface
+        fun ubah(json: String) {
+            if (json.length > 20000) return
+            try {
+                val d = org.json.JSONObject(json)
+                val baris = org.json.JSONObject().put("lama", d.optString("lama")).put("baru", d.optString("baru")).toString()
+                File(timpa, "ubah_uji.jsonl").appendText(baris + "\n", Charsets.UTF_8)
+            } catch (_: Exception) { }
+        }
     }
 
     private fun berkas(p: String?): WebResourceResponse {

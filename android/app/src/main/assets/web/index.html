@@ -531,6 +531,31 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="mut kecil" style="margin-top:8px">Angka "hari ini" di bawah tiap key direset sekitar pukul 15.00 WIB (tengah malam waktu Amerika), sama seperti kuota gratis Gemini/Groq.<span class="tny" data-tny="kuota" role="button" aria-label="Apa ini?">?</span></div>
       <div id="setNotif"></div>
     </div>
+    <div class="kartu">
+      <b>Penyedia lain</b> <span class="chip">OpenAI, DeepSeek, Grok, Claude…</span>
+      <div class="mut kecil" style="margin:4px 0 6px">Penyedia apa pun yang punya API kompatibel OpenAI. Dipakai setelah penyedia di atas. Biasanya berbayar; perhatikan saldo akunmu.</div>
+      <div id="dafLain"></div>
+      <div class="field"><select id="plContoh"><option value="">Pilih contoh penyedia…</option></select></div>
+      <div class="field"><input id="plNama" placeholder="Nama (mis. DeepSeek)" autocomplete="off"></div>
+      <div class="field"><input id="plBase" placeholder="Alamat API (https://…/v1)" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="field"><input id="plModel" placeholder="Model (pisahkan koma bila lebih dari satu)" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="field"><input id="plKey" type="password" placeholder="Tempel API key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="plSimpan">Tambah</button></div>
+    </div>
+    <div class="judulb"><span>Mesin terjemahan (Google / DeepL)</span></div>
+    <div class="kartu" id="setMesin">
+      <b>Kapan dipakai</b>
+      <div class="pilih" id="mMode" style="margin:6px 0"><button data-v="ai">AI saja</button><button data-v="cadangan">AI + cadangan</button><button data-v="campur">Campuran hemat</button></div>
+      <div class="mut kecil" id="mModeKet"></div>
+      <b style="display:block;margin-top:12px">Mesin</b>
+      <div class="field"><select id="mPilih"><option value="google">Google Translate (gratis, eksperimental)</option><option value="deepl">DeepL (key gratis 500.000 karakter/bulan)</option><option value="google_resmi">Google Cloud Translation (key resmi)</option></select></div>
+      <div id="mKeyDeepl"><div class="field"><input id="inDeepl" type="password" placeholder="Tempel key DeepL (…:fx)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanDeepl">Simpan</button></div><button class="btn lebar" id="ambilDeepl">Dapatkan key DeepL gratis ↗</button></div>
+      <div id="mKeyGoogle"><div class="field"><input id="inGkey" type="password" placeholder="Tempel key Google Cloud" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanGkey">Simpan</button></div></div>
+      <div id="mStatus" style="margin-top:8px"></div>
+      <label class="sakelar"><input type="checkbox" id="mTombol"><span>Tombol 🌐 di editor (terjemahan mesin per kalimat)</span></label>
+      <label class="sakelar"><input type="checkbox" id="mHemat"><span>Mode hemat AI (Gemini Batch): biaya ±50%, hasil diambil belakangan</span></label>
+      <div class="mut kecil" id="mHematKet">Semua permintaan dikirim sekaligus ke Google. Hasil biasanya siap dalam beberapa jam (paling lama 24 jam); jalankan <b>Terjemahkan</b> lagi untuk mengambilnya. Cocok untuk key Gemini berbayar.</div>
+      <div class="mut kecil" style="margin-top:6px">Pengaman: hasil disimpan (kalimat sama tidak diminta dua kali), ada jeda acak antar permintaan, batas karakter per hari, dan bila Google membatasi, mesin otomatis berhenti sementara (1 menit, 5 menit, 30 menit, 2 jam) lalu kembali ke AI. Tidak ada cara mengakali blokir.</div>
+    </div>
     <div class="judulb"><span>Tampilan</span></div>
     <div class="kartu" id="setTampil">
       <b>Mode</b>
@@ -821,9 +846,14 @@ function cekSiap(){
   ukurLebar();
   const m=/#game=([^&]+)(?:&ruang=([\w,]+))?$/.exec(location.hash);
   if(m){muatData();history.replaceState(null,"",location.pathname);S.tab="tGame";S.tumpuk=[];S.ruangT=[];bukaGame(decodeURIComponent(m[1]));
-    if(m[2]) m[2].split(",").filter(r=>RUANG[r]).forEach(r=>bukaRuang(r));return}
+    if(m[2]) m[2].split(",").filter(r=>RUANG[r]).forEach(r=>bukaRuang(r));sambungProses();return}
   S.tumpuk=[];tampil(S.tab);kerangka(S.tab);
-  setelahLukis(()=>{muatData();render(layarAktif());tampilOnb();cekPembaruanOtomatis()});
+  setelahLukis(()=>{muatData();render(layarAktif());tampilOnb();cekPembaruanOtomatis();sambungProses()});
+}
+/** Proses yang dimulai dari editor (terjemahkan ulang bertanda, uji baris) : tampilkan kemajuannya di sini. */
+function sambungProses(){
+  if(jalan) return;let rp;try{rp=oct("ringkas_proses")}catch(e){return}
+  if(rp&&rp.nomor&&(!rp.selesai||rp.belum_diambil)) pasangProses(rp.judul);
 }
 /** Kerangka berkilau selagi data pertama dimuat. */
 function kerangka(id){
@@ -1117,7 +1147,8 @@ window.onBerkas=async function(path,psn){
   let r=null;pesan("Membaca berkas…");
   try{r=await octLatar("impor",[path]);pesan(r.pesan)}catch(e){pesan("Gagal: "+e.message)}
   muatData();render(layarAktif());
-  if(r&&(r.jenis==="pekerjaan"||r.jenis==="patch")){pilihTujuan(r);return}
+  if(r&&(r.jenis==="pekerjaan"||r.jenis==="patch"||r.jenis==="tabel")){pilihTujuan(r);return}
+  if(r&&r.jenis==="tmx"){if(layarAktif()==="sKamus") rKamus();return}
   if(r&&r.jenis==="apk") jalankan("apk",r.path,"Membuka APK");
   else if(r&&r.jenis==="folder"&&S.games.some(g=>g.folder===r.path)) bukaGame(r.path);
 };
@@ -1138,10 +1169,59 @@ function pilihBagianTerbaik(s){
     });
 }
 
+/** Opsi jenis teks yang diambil + aturan notetag/plugin (MV/MZ). */
+function bukaOpsiEkstrak(s){
+  let d;try{d=oct("ekstrak_opsi",[s.folder])}catch(e){pesan(e.message);return}
+  const k=Object.keys(d.ket);
+  lembar("Opsi & aturan ambil teks",
+    '<div class="pesan">Teks berisiko (komentar, script, plugin) tetap masuk <b>Tinjau teks berisiko</b> dan baru diterjemahkan bila kamu setujui. Hilangkan centang untuk tidak mengambilnya sama sekali.</div>'+
+    k.map(x=>'<label class="fol"><input type="checkbox" data-o="'+x+'"'+(d.opsi[x]?' checked':'')+' style="width:20px;height:20px"><span class="t"><b>'+esc(d.ket[x])+'</b>'+(x==="notetag_umum"?'<div class="mut kecil">Mati = aman (bawaan). Nyalakan bila deskripsi/teks game ada di notetag.</div>':'')+'</span></label>').join("")+
+    '<h4 style="margin:14px 2px 6px">Aturan tambahan</h4><div class="mut kecil" style="margin:0 2px 6px">Satu per baris. <code>note: Help Description</code> = ambil isi notetag itu · <code>plugin: NamaPlugin.parameter</code> = parameter plugin langsung diterjemahkan (<code>.*</code> = semua).</div>'+
+    '<textarea id="aeTeks" rows="8" style="width:100%;font-family:monospace;font-size:13px">'+esc(d.aturan)+'</textarea>'+
+    '<button class="btn p lebar" id="aeSimpan" style="margin-top:10px">Simpan</button><div class="mut kecil" style="margin:8px 2px">Jalankan <b>1 Ambil teks</b> lagi agar berlaku. Terjemahan yang sudah ada tidak hilang.</div>',
+    el=>{$("aeSimpan").onclick=()=>{
+      const o={};el.querySelectorAll("[data-o]").forEach(c=>o[c.getAttribute("data-o")]=c.checked);
+      try{const r=oct("ekstrak_opsi_simpan",[s.folder,o,$("aeTeks").value]);pesan("Tersimpan"+(r.aturan?" · "+r.aturan+" aturan":"")+". Jalankan Ambil teks lagi.")}catch(e){pesan(e.message)}
+    }});
+}
+/** Game diperbarui pembuatnya: ambil teks dari versi baru dan bawa terjemahan lama. */
+function pindahVersi(s){
+  lembar("Pindah ke versi baru game",
+    '<ol style="margin:4px 0 10px 18px;line-height:1.55"><li>Kalau game sudah pernah dimasukkan terjemahan, tidak perlu dipulihkan dulu.</li><li>Salin <b>semua file game versi baru</b> (dari unduhan pembuat game) ke folder game ini, timpa file lama.</li><li>Tekan tombol di bawah.</li></ol>'+
+    '<div class="pesan am">Cadangan asli versi lama disimpan terpisah. Terjemahan baris yang sama dibawa otomatis, termasuk yang pindah tempat. Baris yang teksnya diubah pembuat game ditandai 🔵 dan terjemahan lamanya tampil di editor sebagai saran.</div>'+
+    '<button class="btn p lebar" id="pvMulai">File versi baru sudah disalin, mulai</button>',
+    ()=>{$("pvMulai").onclick=()=>jalankan("pindah_versi",s.folder,"Pindah ke versi baru")});
+}
+/** Tabel XLSX/CSV hasil kerja di Excel/Sheets: pilih game tujuannya, lalu terjemahan dimasukkan ke editor. */
+function pilihTujuanTabel(r,g,cocok,m){
+  lembar("Impor tabel terjemahan",
+    '<div class="pesan ok">Terjemahan dari tabel Excel/CSV dicocokkan per baris lewat kolom <b>id</b>. Baris yang kode gamenya rusak tidak dipakai. Versi lama tiap kalimat masuk riwayat.</div>'+
+    (g.length?'<div class="mut kecil" style="margin:0 2px 6px">Pilih game tujuan:</div>'+g.map((x,i)=>'<div class="fol" data-t="'+i+'"><span class="t"><b>'+esc(x.nama)+'</b> '+(cocok.includes(x.folder)?'<span class="chip ok">nama cocok</span>':'')+'<div class="mut kecil">'+esc(x.mesin)+'</div></span>'+ik("kanan")+'</div>').join(""):'<div class="pesan am">Belum ada game di daftar.</div>'),
+    el=>el.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{
+      const x=g[+b.getAttribute("data-t")];
+      if(!cocok.includes(x.folder)&&m.nama&&!confirm("Tabel ini dari game lain ("+m.nama+"). Tetap masukkan ke "+x.nama+"?")) return;
+      tutupLembar();pesan("Memasukkan…");
+      octLatar("impor_tabel",[r.path,x.folder]).then(h=>{
+        alert("✓ "+h.diubah+" terjemahan diperbarui"+(h.sama?", "+h.sama+" tidak berubah":"")+(h.kode?"\n✗ "+h.kode+" dilewati karena kode game berbeda dari asli"+(h.contoh_kode.length?":\n• "+h.contoh_kode.join("\n• "):""):"")+(h.tidak_cocok?"\n"+h.tidak_cocok+" baris tidak ditemukan (game berubah?)":"")+"\n\nJalankan langkah 3 agar masuk ke game.");
+        muatData();bukaGame(x.folder)}).catch(e=>alert(e.message));
+    }));
+}
+/** Ekspor ke Excel / CSV untuk dikerjakan bersama di Excel atau Google Sheets. */
+function eksporTabel(s){
+  lembar("Ekspor ke Excel / CSV",
+    '<div class="pesan">Kolom: id · bagian · konteks · pembicara · asli · <b>terjemahan</b> · tanda · catatan. Ubah kolom <b>terjemahan</b> (dan tanda: jangan/ulang/cek/ok) di Excel atau Google Sheets, lalu impor kembali lewat <b>Impor pekerjaan</b>. Jangan ubah kolom id.</div>'+
+    '<label class="fol"><input type="checkbox" id="tbBelum" style="width:20px;height:20px"><span class="t"><b>Hanya yang belum diterjemahkan</b></span></label>'+
+    '<div class="baris" style="margin-top:10px"><button class="btn p" id="tbX">Excel (.xlsx)</button><button class="btn" id="tbC">CSV</button></div>',
+    ()=>{const go=async f=>{let r;pesan("Mengekspor…");try{r=await octLatar("ekspor_tabel",[s.folder,f,$("tbBelum").checked])}catch(e){alert(e.message);return}
+      lembar("Ekspor selesai",'<div class="pesan ok"><b>'+esc(r.nama)+'</b><br>'+r.jumlah+' baris · '+esc(r.ukuran)+'</div><code style="display:block;margin-bottom:10px">'+esc(r.path)+'</code><button class="btn p lebar" id="eBagi">'+ik("bagi",18)+'Bagikan</button>',
+        ()=>{$("eBagi").onclick=()=>{const g=OCT.bagikan(r.path);if(g) pesan(g)}})};
+      $("tbX").onclick=()=>go("xlsx");$("tbC").onclick=()=>go("csv")});
+}
 /** Berkas ekspor pekerjaan / patch: pilih game tujuannya. */
 function pilihTujuan(r){
   const m=r.meta||{},cocok=r.cocok||[];
   const g=S.games.filter(x=>!m.engine||x.engine===m.engine).sort((a,b)=>(cocok.includes(b.folder)?1:0)-(cocok.includes(a.folder)?1:0));
+  if(r.jenis==="tabel") return pilihTujuanTabel(r,g,cocok,m);
   const pek=r.jenis==="pekerjaan";
   lembar(pek?"Impor pekerjaan terjemahan":"Pasang patch terjemahan",
     '<div class="pesan ok">'+(pek?'Berisi hasil terjemahan (teks, istilah, ringkasan)':'Berisi file game yang sudah diterjemahkan ('+((m.file||[]).length)+' file)')+
@@ -1200,6 +1280,8 @@ const GF=[
  {id:"istilah",g:"periksa",ik:"buku",w:"hj",n:"Ringkasan cerita & istilah wajib",k:"Nama tokoh, tempat, item yang harus selalu sama, dan ringkasan cerita untuk AI.",kata:"istilah nama tokoh ringkasan cerita glosarium",aksi:s=>bukaRuang("istilah")},
  {id:"9",g:"periksa",ik:"lib",w:"ab",n:"Kamus",k:"Terjemahan yang dipakai ulang antar kalimat dan antar game.",kata:"kamus memori",aksi:s=>jalankanP(s,"9")},
  {id:"12",g:"periksa",ik:"info",w:"am",n:"Tinjau teks berisiko",k:"Komentar/script/plugin: setujui dulu sebelum diterjemahkan.",kata:"tinjau risiko script plugin komentar",tampil:s=>s.diekstrak,aksi:s=>jalankanP(s,"12")},
+ {id:"opsiEks",g:"periksa",ik:"tune",w:"ab",n:"Opsi & aturan ambil teks",k:"Pilih jenis teks yang diambil, tambah notetag (mis. <Help Description>) dan parameter plugin sendiri.",kata:"opsi aturan ekstrak notetag plugin komentar script",tampil:s=>s.engine==="MV"||s.engine==="MZ",aksi:s=>bukaOpsiEkstrak(s)},
+ {id:"pindah",g:"periksa",ik:"pulih",w:"am",n:"Pindah ke versi baru game",k:"Game diperbarui pembuatnya? Terjemahan lama dibawa, lalu dilaporkan baris baru, berubah, dan hilang.",kata:"update versi baru pindah perbarui patch game",tampil:s=>s.diekstrak,aksi:s=>pindahVersi(s)},
  {id:"6",g:"periksa",ik:"daftar",w:"ab",n:"Laporan lengkap",k:"Kemajuan dan hasil per bagian.",kata:"laporan status kemajuan",aksi:s=>jalankanP(s,"6")},
  {id:"14",g:"periksa",ik:"cari",w:"ab",n:"Cari kalimat yang terlewat",k:"Khusus RPG Maker XP/VX/Ace.",kata:"terlewat cakupan rgss",tampil:s=>s.rgss,aksi:s=>jalankanP(s,"14")},
  {id:"berkas",g:"media",ik:"folder",w:"or",n:"Penjelajah berkas game",k:"Buka gambar, audio, teks & arsip game, termasuk format khusus (TLG, XYZ, MV terenkripsi, XP3, RPA…). Simpan atau ganti.",kata:"berkas file jelajah gambar audio arsip tlg xyz rpgmvp xp3 rpa ganti ekspor",aksi:s=>bukaRuang("berkas")},
@@ -1209,7 +1291,8 @@ const GF=[
  {id:"apk",g:"hasil",ik:"android",w:"hj",n:s=>s.apk?"Buat APK hasil terjemahan":"Buat APK dari game ini",k:s=>s.apk?"APK baru bertanda tangan, siap dipasang.":"Game PC jadi aplikasi Android sendiri, tanpa JoiPlay.",kata:"apk android pasang",tampil:s=>s.apk||s.bisa_web,aksi:s=>bukaRuang("apk")},
  {id:"patch",g:"hasil",ik:"bagi",w:"un",n:"Buat patch terjemahan",k:"Hanya file game yang diubah. Teman yang punya game aslinya tinggal memasangnya.",kata:"patch bagikan teman",tampil:s=>s.diinject,aksi:s=>jalankan("patch_buat",s.folder,"Buat patch terjemahan")},
  {id:"ekspor",g:"hasil",ik:"arsip",w:"ab",n:"Ekspor pekerjaan (ZIP)",k:"Terjemahan, istilah, dan ringkasan dalam satu file kecil untuk pindah HP.",kata:"ekspor pindah cadangan zip",tampil:s=>s.diekstrak,aksi:s=>eksporPekerjaan(s)},
- {id:"impor",g:"hasil",ik:"pasang",w:"ab",n:"Impor pekerjaan / pasang patch",k:"Pilih ZIP hasil ekspor atau patch dari One Click Translate.",kata:"impor pasang patch zip",aksi:()=>OCT.pilihBerkas()},
+ {id:"tabel",g:"hasil",ik:"daftar",w:"ab",n:"Ekspor ke Excel / CSV",k:"Kerjakan terjemahan bersama di Excel atau Google Sheets, lalu impor kembali.",kata:"excel xlsx csv sheets tabel kolaborasi",tampil:s=>s.diekstrak,aksi:s=>eksporTabel(s)},
+ {id:"impor",g:"hasil",ik:"pasang",w:"ab",n:"Impor pekerjaan / pasang patch",k:"Pilih ZIP hasil ekspor, patch, atau tabel Excel/CSV dari One Click Translate.",kata:"impor pasang patch zip",aksi:()=>OCT.pilihBerkas()},
  {id:"4",g:"pulih",ik:"pulih",w:"mr",n:"Pulihkan / batalkan perubahan",k:"Kembali ke titik sebelumnya, sebagian, atau semua ke asli.",kata:"pulih batal cadangan asli",tampil:s=>s.diinject||s.ada_asli,aksi:s=>bukaRuang("pulih")},
  {id:"7",g:"pulih",ik:"hapus",w:"mr",n:"Hapus semua terjemahan",k:"Mulai dari awal. Teks hasil terjemahan game ini dihapus.",kata:"hapus ulang reset",tampil:s=>s.diekstrak,aksi:s=>jalankanP(s,"7")},
  {id:"lupa",g:"pulih",ik:"hapus",w:"ab",n:"Hapus game ini dari daftar",k:"Folder game tidak dihapus.",kata:"lupakan hapus daftar",tampil:s=>!!S.games.find(x=>x.folder===s.folder&&x.tambahan),aksi:s=>{oct("lupakan_folder",[s.folder]);muatData();S.tumpuk=[];keTab("tGame")}}
@@ -1351,7 +1434,7 @@ function bukaRuang(r){
 }
 function keEditor(s,buka,id){
   history.replaceState(null,"","#game="+encodeURIComponent(S.game)+(S.ruangT&&S.ruangT.length?"&ruang="+S.ruangT.join(","):""));
-  location.href="editor.html?teks="+encodeURIComponent(s.teks)+"&nama="+encodeURIComponent(s.nama)+(buka?"&buka="+encodeURIComponent(buka)+"&id="+encodeURIComponent(id||""):"");
+  location.href="editor.html?teks="+encodeURIComponent(s.teks)+"&nama="+encodeURIComponent(s.nama)+"&folder="+encodeURIComponent(s.folder||S.game||"")+(buka?"&buka="+encodeURIComponent(buka)+"&id="+encodeURIComponent(id||""):"");
 }
 const JUDUL={"13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","K":"Buat APK hasil terjemahan",
   "15":"Kecilkan ukuran game","6":"Laporan lengkap","10":"Istilah wajib & cek mutu","9":"Kamus","12":"Tinjau teks berisiko","13":"Gambar berisi tulisan",
@@ -1462,6 +1545,7 @@ function rKamus(){
     'Game lain memakainya agar terjemahan konsisten. Di sini kamu bisa membetulkan atau membuang terjemahan yang keliru.</div>';
   if(!d.aktif) h+='<div class="pesan am">Kamus global sedang <b>mati</b>: isinya tidak dipakai dan tidak diisi.<br><button class="btn" id="kNyala" style="margin-top:8px">Nyalakan</button></div>';
   h+='<div class="baris" style="margin-bottom:12px"><button class="btn p" id="kTambah">+ Tambah teks</button>'+(d.aktif?'<button class="btn" id="kMati">Matikan kamus global</button>':'')+'</div>';
+  h+='<div class="baris" style="margin-bottom:12px"><button class="btn" id="kTmxE">Ekspor TMX</button><button class="btn" id="kTmxI">Impor TMX</button></div><div class="mut kecil" style="margin:-6px 2px 12px">TMX = format memori terjemahan yang dibaca Translator++, OmegaT, Trados, dll.</div>';
   h+='<div class="field"><input id="kCari" type="search" placeholder="Cari teks asli atau terjemahan…" value="'+esc(cari)+'" autocomplete="off"></div>';
   if(cari) h+='<div class="mut kecil" style="margin:-2px 2px 8px">'+d.cocok+' cocok</div>';
   h+='<div class="kartu" id="kDaf">'+(d.item.length?d.item.map((x,i)=>'<div class="ist" data-i="'+i+'"><div class="t"><div class="a">'+esc(x.asli)+'</div>'+
@@ -1474,6 +1558,9 @@ function rKamus(){
   $("kIsi").innerHTML=h;
   const aktif=v=>{try{oct("kamus_global_aktif",[v]);pesan(v?"Kamus global dinyalakan":"Kamus global dimatikan");rKamus()}catch(e){pesan(e.message)}};
   if($("kNyala")) $("kNyala").onclick=()=>aktif(true);
+  $("kTmxE").onclick=async()=>{let r;pesan("Mengekspor…");try{r=await octLatar("ekspor_tmx",[])}catch(e){alert(e.message);return}
+    lembar("Ekspor TMX",'<div class="pesan ok"><b>'+esc(r.nama)+'</b><br>'+r.jumlah+' pasangan terjemahan · '+esc(r.ukuran)+'</div><button class="btn p lebar" id="tBagi">'+ik("bagi",18)+'Bagikan</button>',()=>{$("tBagi").onclick=()=>{const g=OCT.bagikan(r.path);if(g) pesan(g)}})};
+  $("kTmxI").onclick=()=>{pesan("Pilih berkas .tmx");OCT.pilihBerkas()};
   if($("kMati")) $("kMati").onclick=()=>{if(confirm("Matikan kamus global? Isinya tidak dihapus, hanya tidak dipakai.")) aktif(false)};
   if($("kLagi")) $("kLagi").onclick=()=>{S.batasKG=batas+300;const y=window.scrollY;rKamus();window.scrollTo(0,y)};
   $("kCari").oninput=function(){S.cariKG=this.value;S.batasKG=150;const p=this.selectionStart;clearTimeout(S._kgT);
@@ -1708,6 +1795,7 @@ function rSet(){
   let a;try{a=oct("pengaturan_ai")}catch(e){pesan(e.message);return}
   const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter);$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
   $("pilUtama").value=a.utama;
+  rLain();rMesin();
   $("setRoot").textContent=S.root||OCT.root();
   $("setNotif").innerHTML=(OCT.notifAktif&&!OCT.notifAktif())?'<div class="pesan am" style="margin:10px 0 0">Notifikasi mati: kemajuan proses di latar belakang tidak terlihat.'+tny("notif")+' <button class="btn" id="setNotifB" style="margin-top:8px">Aktifkan notifikasi</button></div>':"";
   if($("setNotifB")) $("setNotifB").onclick=()=>OCT.aturNotif();
@@ -1734,6 +1822,44 @@ function infoLanjut(){const e=$("lanjutKet");let d=null;try{d=oct("lanjut_kuota_
 $("lanjutOto").onchange=function(){try{oct("atur_lanjut_otomatis",[this.checked]);OCT.jadwalLanjut&&OCT.jadwalLanjut();infoLanjut();pesan(this.checked?"Lanjut otomatis aktif":"Lanjut otomatis mati")}catch(e){pesan(e.message)}};
 $("setLog").onclick=async()=>{pesan("Mengumpulkan log…");
   try{const r=await octLatar("kirim_log",[OCT.infoHp?JSON.parse(OCT.infoHp()):{}]);const g=OCT.bagikan(r.path);if(g) alert(g+"\n\n"+r.path)}catch(e){alert(e.message)}};
+
+// ---- penyedia lain (kompatibel OpenAI) ----
+let PL_CONTOH={};
+function rLain(){
+  let d;try{d=oct("penyedia_lain_daftar")}catch(e){return}
+  PL_CONTOH=d.contoh||{};
+  if($("plContoh").options.length<2) Object.keys(PL_CONTOH).forEach(k=>{const o=document.createElement("option");o.value=k;o.textContent=PL_CONTOH[k].nama;$("plContoh").appendChild(o)});
+  $("dafLain").innerHTML=d.daftar.length?d.daftar.map(p=>'<div class="keyb"><span><b>'+esc(p.nama)+'</b> · '+esc(p.model)+'<br><span class="mut kecil">'+esc(p.base)+' · '+p.key.length+' key</span></span><button class="ib" data-pl="'+p.i+'">'+ik("hapus",20)+'</button></div>').join(""):'<div class="mut kecil" style="margin:6px 0">Belum ada.</div>';
+  $("dafLain").querySelectorAll("[data-pl]").forEach(b=>b.onclick=()=>{if(!confirm("Hapus penyedia ini beserta key-nya?")) return;try{oct("penyedia_lain_hapus",[+b.getAttribute("data-pl")]);rLain()}catch(e){pesan(e.message)}});
+}
+$("plContoh").onchange=function(){const c=PL_CONTOH[this.value];if(!c) return;$("plNama").value=c.nama;$("plBase").value=c.base;$("plModel").value=c.model;$("plKey").focus()};
+$("plSimpan").onclick=()=>{try{oct("penyedia_lain_tambah",[$("plNama").value,$("plBase").value,$("plKey").value,$("plModel").value]);$("plKey").value="";pesan("Penyedia tersimpan");rLain();muatData()}catch(e){alert(e.message)}};
+// ---- mesin terjemahan non-AI ----
+const KET_MODE={ai:"Semua kalimat diterjemahkan AI (seperti biasa). Tombol 🌐 di editor tetap bisa dipakai untuk membantu.",
+  cadangan:"Kalimat yang gagal atau tersisa karena kuota AI habis diisi Google/DeepL, lalu diberi label <b>🌐 dari mesin</b> agar mudah dicek di editor.",
+  campur:"Teks pendek (menu, item, skill) memakai Google/DeepL agar kuota AI hemat; dialog dan cerita tetap AI. Sisa yang gagal juga diisi mesin."};
+function rMesin(){
+  let m;try{m=oct("mesin_info")}catch(e){return}
+  $("mMode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===m.mode));
+  $("mModeKet").innerHTML=KET_MODE[m.mode]||"";$("mPilih").value=m.mesin;$("mTombol").checked=m.tombol;$("mHemat").checked=!!m.hemat;$("mHemat").disabled=!m.ada_gemini&&!m.hemat;
+  $("mKeyDeepl").style.display=m.mesin==="deepl"?"":"none";$("mKeyGoogle").style.display=m.mesin==="google_resmi"?"":"none";
+  $("inDeepl").placeholder=m.deepl_key?"Key tersimpan: "+m.deepl_key+" (tempel untuk mengganti)":"Tempel key DeepL (…:fx)";
+  $("inGkey").placeholder=m.google_key?"Key tersimpan: "+m.google_key+" (tempel untuk mengganti)":"Tempel key Google Cloud";
+  $("mStatus").innerHTML=m.daftar.filter(x=>x.id===m.mesin||x.karakter||x.jeda_detik).map(x=>'<div class="keyb"><span><b>'+esc(x.nama.split(" (")[0])+'</b><br><span class="mut kecil">Hari ini: '+x.karakter.toLocaleString("id-ID")+' / '+x.batas.toLocaleString("id-ID")+' karakter · '+x.req+' permintaan'+
+    (x.jeda_detik?'<br><b style="color:var(--wr)">Dijeda '+Math.ceil(x.jeda_detik/60)+' menit lagi</b> ('+esc(x.alasan||"dibatasi")+')':'')+(x.siap&&x.id===m.mesin?'<br><b style="color:var(--wr)">'+esc(x.siap)+'</b>':'')+'</span></span>'+
+    '<button class="btn" data-mb="'+x.id+'" style="min-height:34px;padding:2px 10px">Batas</button>'+(x.jeda_detik?'<button class="btn" data-mj="'+x.id+'" style="min-height:34px;padding:2px 10px;margin-left:6px">Coba lagi</button>':'')+'</div>').join("");
+  $("mStatus").querySelectorAll("[data-mb]").forEach(b=>b.onclick=()=>{const id=b.getAttribute("data-mb"),x=m.daftar.find(y=>y.id===id);
+    const v=prompt("Batas karakter per hari untuk "+x.nama.split(" (")[0]+" (kosongkan untuk bawaan):",x.batas);if(v===null) return;
+    const bt={};bt[id]=v.trim()?v.replace(/\D/g,""):"";try{oct("atur_mesin",[{batas:bt}]);rMesin()}catch(e){pesan(e.message)}});
+  $("mStatus").querySelectorAll("[data-mj]").forEach(b=>b.onclick=()=>{try{oct("atur_mesin",[{lepas_jeda:b.getAttribute("data-mj")}]);rMesin();pesan("Jeda dilepas. Jangan terlalu sering agar tidak dibatasi lebih lama.")}catch(e){pesan(e.message)}});
+}
+$("mMode").querySelectorAll("button").forEach(b=>b.onclick=()=>{try{oct("atur_mesin",[{mode:b.getAttribute("data-v")}]);rMesin();pesan("Disimpan: "+b.textContent)}catch(e){pesan(e.message)}});
+$("mPilih").onchange=function(){try{oct("atur_mesin",[{mesin:this.value}]);rMesin()}catch(e){pesan(e.message)}};
+$("mHemat").onchange=function(){try{oct("atur_mesin",[{hemat:this.checked}]);pesan(this.checked?"Mode hemat aktif: hasil AI diambil belakangan":"Mode hemat mati")}catch(e){pesan(e.message)}};
+$("mTombol").onchange=function(){try{oct("atur_mesin",[{tombol:this.checked}]);pesan(this.checked?"Tombol 🌐 tampil di editor":"Tombol 🌐 disembunyikan")}catch(e){pesan(e.message)}};
+$("simpanDeepl").onclick=()=>{try{oct("atur_mesin",[{deepl_key:$("inDeepl").value}]);$("inDeepl").value="";pesan("Key DeepL tersimpan");rMesin()}catch(e){alert(e.message)}};
+$("simpanGkey").onclick=()=>{try{oct("atur_mesin",[{google_key:$("inGkey").value}]);$("inGkey").value="";pesan("Key Google tersimpan");rMesin()}catch(e){alert(e.message)}};
+$("ambilDeepl").onclick=()=>OCT.bukaTautan("https://www.deepl.com/pro-api");
 function rTujuan(v){S.tujuan=v;$("tujuanBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===v))}
 $("tujuanBhs").querySelectorAll("button").forEach(b=>b.onclick=()=>{const v=b.getAttribute("data-v");
   try{oct("atur_bahasa_tujuan",[v]);rTujuan(v);pesan("Hasil terjemahan: bahasa "+(v==="Inggris"?"Inggris":"Indonesia"))}catch(e){pesan(e.message)}});
@@ -1960,6 +2086,7 @@ function selesai(r){
   else{$("pJudul").textContent="Selesai";$("pSub").textContent="Tekan Selesai untuk kembali.";ikonProses("ok");getar("ok");const kr=kartuRingkas(),kl=kartuLanjut();if(kr||kl){window.scrollTo(0,0);S._ringkas=true}}
   if(r.hasil&&r.hasil.folder&&S.tumpuk.length===1&&!S.game){S.game=r.hasil.folder}
   S._hasil=r.hasil;
+  if(!r.galat&&r.hasil&&r.hasil.uji&&OCT.ujiMain){const g=OCT.ujiMain(JSON.stringify(r.hasil.uji));if(g) pesan(g)}
   const brk=r.hasil&&r.hasil.berkas;$("pBagi").style.display=brk&&!r.galat?"":"none";
   if(brk) $("pBagi").onclick=()=>{const g=OCT.bagikan(brk);if(g) pesan(g)};
   if(layarAktif()==="sProses"){

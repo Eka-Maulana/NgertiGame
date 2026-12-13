@@ -344,6 +344,16 @@ Perbaikan pemeriksaan:
 
 Koreksi **pembicara** dari editor (`pembicara_manual`) selalu menang atas tebakan program, juga setelah Ekstrak ulang.
 
+### Alat bantu penerjemah (versi 2026.12.13-i)
+
+- **Terjemah per baris**: tombol 🌐 (Google/DeepL) dan ✨ (AI) di tiap baris, saran kamus, tanda baris `tanda` (`kunci`/`ulang`/`cek`/`ok`), `catatan`, filter konteks, cari & ganti dengan pratinjau.
+- **Debug baris kode** (Hati-hati/skrip/plugin): pemeriksaan kutip & kurung (JS, Ren'Py), **Perbaiki kutip**, **Cek kode** (`cek_rujukan_kode`: teks asli dipakai sebagai pembanding di skrip game?), dan **🐞 Uji baris ini** (MV/MZ: inject lalu Uji main langsung ke peta/event baris itu; skrip `oct_debug.js` memberi panel galat, switch/variabel, simpan cepat, dan edit teks; perubahan dicatat di `_uji_main/ubah_uji.jsonl` dan diterapkan `terapkan_ubah_uji` saat editor dibuka).
+- **Pindah ke versi game baru** (`pindah_versi_baru`): ekstrak ulang dari game baru dan membawa terjemahan lama, juga untuk baris yang pindah tempat. Baris yang berubah mendapat `asli_lama`/`tl_lama` dan tanda `cek`. Laporan: `laporan_versi_baru.txt`. Dibatalkan otomatis bila file game ternyata masih versi terjemahan.
+- **Opsi & aturan ekstrak MV/MZ**: `opsi_ekstrak.json` (komentar, skrip, plugin, js, notetag umum) dan `aturan_ekstrak.txt` (`note: Tag`, `plugin: Nama.param` / `Nama.*`). Notetag tersimpan dengan path `.../note@@Tag@@k`.
+- **Lebar per jenis teks** (menu 32, `lebar_jenis`): dialog / deskripsi / pesan pertempuran. Deskripsi & profil dibungkus otomatis; pesan pertempuran memakai batas lunak (`batas_lunak`).
+- **Mode hemat / Batch Gemini** (menu 33, `mode_hemat_batch`): sisa kalimat dikirim lewat `batchGenerateContent`, status di `batch_ai.json`, hasil diambil saat Terjemahkan dijalankan lagi.
+- **Tabel & TMX**: ekspor `xlsx`/`csv` ke `_ekspor/` (kolom `id, bagian, konteks, pembicara, asli, terjemahan, tanda, catatan`), impor kembali (baris dengan kode berbeda ditolak); kamus global ekspor/impor `TMX`.
+
 ### Penilaian kamus dan kalimat kembar (semua file)
 
 - **Chip sumber** di setiap baris: 🤖 AI / 📘 kamus / 🌐 kamus global / ⧉ kembar / ✎ manual. Ditambah tanda **"tanda baca disesuaikan"** dan **"AI memilih arti A"** / **"AI menerjemahkan baru"** bila berlaku.
@@ -741,6 +751,9 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
+- **2026.12.13-i** (aplikasi 1.2.0, belum dirilis)
+  - Alat bantu penerjemah di editor (terjemah per baris, tanda, catatan, cari & ganti), **debug baris kode** dengan Uji main langsung ke baris, **pindah ke versi game baru**, opsi & aturan ekstrak MV/MZ (notetag, plugin), lebar per jenis teks, **mode hemat Batch Gemini**, ekspor/impor **Excel/CSV** dan **TMX**. Lihat bagian 6 "Alat bantu penerjemah".
+  - Perbaikan: fungsi kembar `_tulis_bagian` menimpa penulis aset (kini `_tulis_bagian_teks`); inject MV tidak lagi galat bila letak baris tidak ditemukan di file.
 - **2026.12.13-h**
   - Langkah **Buat** di *Terjemahkan tulisan di gambar* tidak lagi menimpa atau menghapus gambar di `_kerja/NamaGame/gambar/` yang sudah diganti sendiri oleh pengguna.
   - Panduan (README, panduan di aplikasi bagian 13, bagian 1 dokumen ini): cara mengganti gambar & video secara manual, letak file, dan formatnya.

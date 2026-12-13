@@ -634,6 +634,15 @@ def impor(path):
         tujuan = os.path.join(_ROOT, nama)
         os.replace(p, tujuan)
         return {"jenis": "apk", "path": tujuan, "pesan": f"{nama} siap dipilih di daftar APK."}
+    if low.endswith(".tmx"):
+        n = P.impor_tmx(p)
+        os.remove(p)
+        return {"jenis": "tmx", "jumlah": n, "pesan": f"{n} terjemahan dari {nama} masuk ke kamus global."}
+    if low.endswith((".xlsx", ".csv")):
+        m = re.match(r"(.+?)_tabel_\d", nama)
+        sama = [g["folder"] for g in daftar().get("games", []) if m and P.aman_nama(g.get("nama", "")) == m.group(1)]
+        return {"jenis": "tabel", "path": p, "cocok": sama, "meta": {"nama": m.group(1) if m else ""},
+                "pesan": "Tabel terjemahan (Excel/CSV). Pilih game tujuannya."}
     if low.endswith(".zip"):
         meta = P.baca_meta_zip(p)
         if meta:                                      # hasil ekspor pekerjaan / patch: dipasang ke game yang dipilih
@@ -876,6 +885,23 @@ def _tugas(jenis, arg):
         pr = _pr(folder)
         P.istilah_opsi(pr, p, pilih=pilih)
         return {}
+    if jenis == "ulang_tanda":            # baris bertanda kuning di editor
+        P.ulang_bertanda(_pr(arg))
+        return {"folder": arg}
+    if jenis == "uji_baris":              # editor: simpan -> masukkan ke game -> uji main langsung di baris itu
+        folder, file, path = arg
+        pr = _pr(folder)
+        target = P.target_uji(pr, {"file": file, "path": path})
+        if P.aksi_inject(pr) is False:                 # pilihan bagian aktif terakhir, tanpa menu
+            raise RuntimeError("Gagal memasukkan terjemahan ke game; Uji main tidak dibuka.")
+        print("\nMembuka Uji main" + (f" di {target['ket']}" if target else "") + "…")
+        return {"folder": folder, "uji": uji_main_siap(folder, target)}
+    if jenis == "pindah_versi":           # game diperbarui pembuatnya: bawa terjemahan ke versi baru
+        hasil = P.pindah_versi_baru(_pr(arg))
+        return {"folder": arg, "pindah": hasil or {}}
+    if jenis == "isi_mesin":              # isi baris kosong dengan Google/DeepL
+        P.isi_dengan_mesin(_pr(arg))
+        return {"folder": arg}
     if jenis == "ulang_terbaik":
         folder, rels = arg
         P.ulang_terbaik(_pr(folder), rels)
@@ -943,6 +969,7 @@ def ringkas_proses():
     with K.kunci:
         pg, st = K.progres, K.status
         r = {"judul": K.judul, "selesai": K.selesai and not K.pindah, "tanya": K.tanya is not None, "berhenti": bool(K.batal),
+             "nomor": K.nomor, "belum_diambil": K.selesai and not K.diambil.is_set(),
              "antre": len(K.antre),
              "galat": K.galat if K.selesai else None, "persen": None, "teks": ""}
         if pg:
@@ -1070,8 +1097,9 @@ def kirim_log(info_hp=None):
 
 
 # ---------------------------------------------------------------- uji main (MV/MZ/Tyrano) di dalam aplikasi
-def uji_main_siap(folder):
-    """Siapkan uji main game HTML5 yang sudah diterjemahkan: -> {root, timpa, engine, orientasi, judul, asal}."""
+def uji_main_siap(folder, target=None):
+    """Siapkan uji main game HTML5 yang sudah diterjemahkan: -> {root, timpa, engine, orientasi, judul, asal}.
+    `target` (dari P.target_uji): langsung lompat ke baris itu saat permainan baru dimulai."""
     pr = _pr_data(folder)
     if pr.engine not in P.MESIN_WEB:
         raise RuntimeError("Uji main hanya untuk RPG Maker MV/MZ dan TyranoScript.")
@@ -1087,8 +1115,10 @@ def uji_main_siap(folder):
             break
     timpa = os.path.join(pr.kerja, "_uji_main")
     os.makedirs(timpa, exist_ok=True)
-    P.tulis_atomik(os.path.join(timpa, "index.html"), P._sisip_skrip(P._baca_byte(P.ci(root, "index.html")), "oct_android.js"))
+    html = P._sisip_skrip(P._sisip_skrip(P._baca_byte(P.ci(root, "index.html")), "oct_android.js"), "oct_debug.js")
+    P.tulis_atomik(os.path.join(timpa, "index.html"), html)
     P.tulis_atomik(os.path.join(timpa, "oct_android.js"), P._js_android(pr.engine, ada_m4a).encode("utf-8"))
+    P.tulis_atomik(os.path.join(timpa, "oct_debug.js"), P._js_debug_uji(pr.engine, target).encode("utf-8"))
     import hashlib
     return {"root": root, "timpa": timpa, "engine": pr.engine, "judul": judul or pr.nama,
             "orientasi": "portrait" if h > w * 1.05 else "landscape",
@@ -1162,6 +1192,20 @@ def cek_inject(folder):
         return {"kode": P.hitung_kode_beda(pr) if P.ada_teks(pr) else 0}
 
 
+def ekspor_tabel(folder, fmt="xlsx", hanya_belum=False):
+    path, n = P.ekspor_tabel(_pr_data(folder), fmt, bool(hanya_belum))
+    return {"path": path, "nama": os.path.basename(path), "jumlah": n, "ukuran": P.fmt_ukuran(os.path.getsize(path))}
+
+
+def impor_tabel(path, folder):
+    return P.impor_tabel(_pr_data(folder), _dalam_root(path))
+
+
+def ekspor_tmx():
+    path, n = P.ekspor_tmx()
+    return {"path": path, "nama": os.path.basename(path), "jumlah": n, "ukuran": P.fmt_ukuran(os.path.getsize(path))}
+
+
 def ekspor_pekerjaan(folder):
     path, n = P.ekspor_pekerjaan(_pr_data(folder))
     return {"path": path, "nama": os.path.basename(path), "jumlah": n, "ukuran": P.fmt_ukuran(os.path.getsize(path))}
@@ -1174,6 +1218,210 @@ def pasang_pekerjaan(path, folder):
 
 def ubah_entri(folder, rel, eid, tl):
     return P.ubah_terjemahan(_pr_data(folder), rel, eid, tl)
+
+
+# ---------------------------------------------------------------- editor lanjut (tanda, cari & ganti, bantu terjemah)
+def _pr_editor(folder):
+    pr = _pr_data(folder)
+    if not P.ada_teks(pr):
+        raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    return pr
+
+
+def ed_info(folder):
+    """Data awal editor: pengaturan tombol bantu + jumlah baris bertanda kuning + pola pelindung."""
+    pr = _pr_data(folder)
+    f = P.file_pola_lindung(pr)
+    try:
+        n_uji = P.terapkan_ubah_uji(pr)
+    except Exception:
+        n_uji = 0
+    return {"engine": pr.engine, "ubah_uji": n_uji, "tombol_mesin": bool(P.SET.get("tombol_mesin", True)), "mesin": P.MESIN_NAMA[P.mesin_dipilih()].split(" (")[0],
+            "mesin_siap": P.mesin_siap(P.mesin_dipilih()), "ada_ai": bool(P.SET.get("gemini_keys") or P.SET.get("groq_keys")
+                                                                        or P.SET.get("openrouter_keys") or P.SET.get("penyedia_lain")),
+            "pola_lindung": open(f, encoding="utf-8-sig").read() if os.path.exists(f) else "", "file_pola": f}
+
+
+def ed_statistik(folder):
+    return P.statistik_teks(_pr_editor(folder))
+
+
+def ed_cari(folder, q, opsi=None):
+    return P.cari_semua(_pr_editor(folder), q, opsi or {})
+
+
+def ed_ganti(folder, q, ganti, opsi=None, terapkan=False, ids=None):
+    return P.ganti_semua(_pr_editor(folder), q, ganti, opsi or {}, bool(terapkan), ids)
+
+
+def ed_tanda(folder, item, tanda):
+    return {"jumlah": P.ubah_tanda(_pr_editor(folder), item or [], tanda or "")}
+
+
+def ed_saran(folder, teks):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return P.saran_kamus(_pr_editor(folder), teks)
+
+
+def ed_bantu_mesin(folder, teks):
+    try:
+        return P.bantu_mesin(_pr_data(folder), teks)
+    except P.MesinGagal as ex:
+        raise ValueError(str(ex))
+
+
+def ed_bantu_ai(folder, teks, konteks=None):
+    with contextlib.redirect_stdout(io.StringIO()):
+        P.BERHENTI = threading.Event() if P.BERHENTI.is_set() and K.selesai else P.BERHENTI
+        return P.bantu_ai(_pr_data(folder), teks, konteks or {})
+
+
+def ed_cek_baris(folder, file, path, teks, tl="", kind=""):
+    """Debug baris berisiko: tempat teks asli dipakai di kode game, bisa diuji langsung atau tidak,
+    dan (Ren'Py) apakah baris kode Python hasil terjemahan masih valid."""
+    pr = _pr_data(folder)
+    return {"rujukan": P.cek_rujukan_kode(pr, teks), "target": P.target_uji(pr, {"file": file, "path": path}),
+            "uji": pr.engine in P.MESIN_WEB, "sintaks_py": P.cek_sintaks_py(teks, tl) if pr.engine == "RENPY" else ""}
+
+
+def ekstrak_opsi(folder):
+    """Opsi & aturan ambil teks per game (MV/MZ)."""
+    pr = _pr_data(folder)
+    try:
+        with open(P.file_aturan_ekstrak(pr), encoding="utf-8-sig") as f:
+            aturan = f.read()
+    except OSError:
+        aturan = P.CONTOH_ATURAN
+    lap = os.path.join(pr.kerja, "laporan_versi_baru.txt")
+    return {"bisa": pr.engine in ("MV", "MZ"), "opsi": P.baca_opsi_ekstrak(pr), "ket": P.KET_OPSI_EKSTRAK,
+            "aturan": aturan, "ada_teks": P.ada_teks(pr), "laporan_versi": lap if os.path.exists(lap) else ""}
+
+
+def ekstrak_opsi_simpan(folder, opsi=None, aturan=None):
+    pr = _pr_data(folder)
+    hasil = {}
+    if opsi is not None:
+        hasil["opsi"] = P.simpan_opsi_ekstrak(pr, opsi)
+    if aturan is not None:
+        n, salah = P.periksa_aturan_ekstrak(aturan)
+        if salah:
+            raise ValueError("Aturan tidak dikenali: " + "; ".join(salah[:3]) + ". Tulis note: NamaTag atau plugin: NamaPlugin.parameter")
+        os.makedirs(pr.kerja, exist_ok=True)
+        f = P.file_aturan_ekstrak(pr)
+        with open(f + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(str(aturan))
+        os.replace(f + ".tmp", f)
+        hasil["aturan"] = n
+    return hasil
+
+
+def ed_pola_simpan(folder, teks):
+    salah = P.periksa_pola_lindung(teks)
+    if salah:
+        raise ValueError("Pola tidak valid: " + "; ".join(salah[:3]))
+    pr = _pr_data(folder)
+    f = P.file_pola_lindung(pr)
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    with open(f + ".tmp", "w", encoding="utf-8") as fh:
+        fh.write(str(teks or ""))
+    os.replace(f + ".tmp", f)
+    return {"jumlah": len(P.baca_pola_lindung(pr))}
+
+
+# ---------------------------------------------------------------- pengaturan mesin non-AI (Google / DeepL)
+def mesin_info():
+    return P.mesin_status()
+
+
+def atur_mesin(opsi):
+    """opsi: {mesin, mode, tombol, deepl_key, google_key, batas: {mesin: karakter}} (yang tidak dikirim tidak diubah)."""
+    o = opsi or {}
+    S = P.SET
+    if "mesin" in o:
+        if o["mesin"] not in P.MESIN_NAMA:
+            raise ValueError("Mesin tidak dikenal.")
+        S["mesin_bantu"] = o["mesin"]
+    if "mode" in o:
+        if o["mode"] not in P.MODE_MESIN:
+            raise ValueError("Mode tidak dikenal.")
+        S["mode_mesin"] = o["mode"]
+    if "tombol" in o:
+        S["tombol_mesin"] = bool(o["tombol"])
+    if "hemat" in o:
+        S["mode_hemat_batch"] = bool(o["hemat"])
+    for k in ("deepl_key", "google_key"):
+        if k in o:
+            v = P.bersihkan_key(o[k] or "")
+            if v and len(v) < 20:
+                raise ValueError("Itu bukan API key (terlalu pendek). Salin seluruh key lalu tempel.")
+            S[k] = v
+    if "batas" in o:
+        b = dict(S.get("mesin_batas_harian") or {})
+        for m, v in (o["batas"] or {}).items():
+            if m in P.MESIN_NAMA:
+                try:
+                    b[m] = max(1000, int(v))
+                except (TypeError, ValueError):
+                    b.pop(m, None)
+        S["mesin_batas_harian"] = b
+    if o.get("lepas_jeda"):
+        st = P._mesin_st()
+        st["blok"].pop(o["lepas_jeda"], None)
+        P._mesin_simpan(st)
+    P.simpan_pengaturan()
+    return P.mesin_status()
+
+
+# ---------------------------------------------------------------- penyedia lain (kompatibel OpenAI: OpenAI, DeepSeek, xAI, Mistral…)
+PENYEDIA_CONTOH = {
+    "openai": {"nama": "OpenAI", "base": "https://api.openai.com/v1", "model": "gpt-5-mini"},
+    "deepseek": {"nama": "DeepSeek", "base": "https://api.deepseek.com/v1", "model": "deepseek-chat"},
+    "xai": {"nama": "xAI Grok", "base": "https://api.x.ai/v1", "model": "grok-4-fast"},
+    "mistral": {"nama": "Mistral", "base": "https://api.mistral.ai/v1", "model": "mistral-small-latest"},
+    "cerebras": {"nama": "Cerebras", "base": "https://api.cerebras.ai/v1", "model": "gpt-oss-120b"},
+    "anthropic": {"nama": "Claude", "base": "https://api.anthropic.com/v1", "model": "claude-haiku-5-5"},
+}
+
+
+def penyedia_lain_daftar():
+    out = []
+    for i, p in enumerate(P.SET.get("penyedia_lain", [])):
+        out.append({"i": i, "nama": p.get("nama", ""), "base": p.get("base", ""), "model": ", ".join(p.get("models", [])),
+                    "key": [P.samarkan(k) for k in p.get("keys", [])]})
+    return {"daftar": out, "contoh": PENYEDIA_CONTOH}
+
+
+def penyedia_lain_tambah(nama, base, key, model):
+    nama, base, model = str(nama or "").strip(), str(base or "").strip().rstrip("/"), str(model or "").strip()
+    key = P.bersihkan_key(key or "")
+    if not nama or not re.match(r"^https://[\w.-]+(:\d+)?(/[\w./-]*)?$", base):
+        raise ValueError("Isi nama dan alamat API (diawali https://, mis. https://api.deepseek.com/v1).")
+    if len(key) < 16:
+        raise ValueError("API key terlalu pendek. Salin seluruh key lalu tempel.")
+    models = [m.strip() for m in re.split(r"[,\n]", model) if m.strip()]
+    if not models:
+        raise ValueError("Isi nama model (mis. deepseek-chat). Bisa beberapa, pisahkan dengan koma.")
+    daftar = P.SET.setdefault("penyedia_lain", [])
+    for p in daftar:
+        if p.get("base", "").rstrip("/") == base:
+            if key not in p.setdefault("keys", []):
+                p["keys"].append(key)
+            p["models"] = models
+            p["nama"] = nama
+            break
+    else:
+        daftar.append({"nama": nama, "base": base, "keys": [key], "models": models})
+    P.simpan_pengaturan()
+    return penyedia_lain_daftar()
+
+
+def penyedia_lain_hapus(i):
+    daftar = P.SET.get("penyedia_lain", [])
+    if not 0 <= int(i) < len(daftar):
+        raise ValueError("Penyedia tidak ditemukan.")
+    del daftar[int(i)]
+    P.simpan_pengaturan()
+    return penyedia_lain_daftar()
 
 
 # ---------------------------------------------------------------- pintu masuk dari Kotlin
@@ -1481,10 +1729,11 @@ def aktivitas_hapus_riwayat():
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
-_BOLEH_LATAR = ("mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap",
+_BOLEH_LATAR = ("ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
-                "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data")
+                "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
+                "ed_statistik", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda")
 
 
 def latar_mulai(nama, args=None):
@@ -1516,7 +1765,10 @@ def latar_ambil(t):
     return {"selesai": True, "hasil": tugas["hasil"], "galat": tugas["galat"]}
 
 
-_BOLEH = {"atur_bahasa_tujuan": atur_bahasa_tujuan, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
+_BOLEH = {"ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
+          "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
+          "mesin_info": mesin_info, "atur_mesin": atur_mesin, "penyedia_lain_daftar": penyedia_lain_daftar,
+          "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
           "gbr_daftar": gbr_daftar, "gbr_pratinjau": gbr_pratinjau, "gbr_ubah": gbr_ubah, "gbr_reset": gbr_reset,
           "aktivitas_data": aktivitas_data, "aktivitas_hapus_riwayat": aktivitas_hapus_riwayat, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
           "pj_ekspor_folder": pj_ekspor_folder, "pj_ganti": pj_ganti, "pj_batal": pj_batal, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,

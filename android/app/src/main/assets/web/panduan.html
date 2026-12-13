@@ -145,6 +145,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <a href="#s11"><span>11</span>Kamus kata-kata sulit</a>
     <a href="#s12"><span>12</span>Pindah HP &amp; berbagi terjemahan</a>
     <a href="#s13"><span>13</span>Mengganti gambar &amp; video sendiri</a>
+    <a href="#s14"><span>14</span>Alat bantu: debug, versi baru, Excel</a>
   </div>
 </section>
 
@@ -490,6 +491,28 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <div class="kotak ac"><b>Bersama fitur tulisan di gambar</b>Hasil <i>Terjemahkan tulisan di gambar</i> juga disimpan di folder ini. Bila salah satunya kamu ganti dengan versimu sendiri, aplikasi <b>tidak akan menimpa atau menghapusnya</b>. Hapus file itu bila ingin dibuat ulang oleh aplikasi.</div>
   <p class="kaki">One Click Translate · Panduan pemula</p>
 </section>
+
+<section id="s14">
+  <h2><span class="no">14</span>Alat bantu: debug, versi baru, Excel</h2>
+  <h3>Menerjemahkan sendiri di editor</h3>
+  <p>Di setiap baris ada tombol <b>🌐</b> (Google/DeepL) dan <b>✨</b> (AI) untuk mengisi terjemahan baris itu saja, lalu kamu rapikan. Ada juga saran dari kamus, tanda baris (<b>🔒 kunci</b>, <b>🔁 ulang</b>, <b>❓ cek</b>, <b>✓ ok</b>), catatan, filter konteks, serta <b>Cari &amp; ganti</b> dengan pratinjau.</p>
+  <h3>Debug baris "Hati-hati"</h3>
+  <p>Baris bertanda <b>Hati-hati</b> berisi kode game (skrip, plugin). Bila kamu mengedit kalimatnya, panel <b>🐞 Debug</b> di bawah baris langsung memeriksa:</p>
+  <ul>
+    <li>kutip atau kurung yang rusak (tombol <b>Perbaiki kutip</b> membetulkannya otomatis);</li>
+    <li><b>Cek kode</b>: apakah teks asli dipakai sebagai pembanding di skrip lain (mis. <code>if name == "..."</code>), sehingga menerjemahkannya bisa merusak game;</li>
+    <li><b>🐞 Uji baris ini</b> (RPG Maker MV/MZ): game dimasukkan, lalu <b>Uji main</b> dibuka langsung di peta dan event baris itu. Selama uji main ada tombol 🐞 untuk melihat galat, mengubah switch/variabel, dan mengedit teks yang tampil. Teks yang kamu ubah di sana otomatis masuk ke terjemahan saat editor dibuka lagi.</li>
+  </ul>
+  <h3>Game versi baru</h3>
+  <p><b>Periksa › Pindah ke versi game baru</b>: ganti file game dengan versi barunya, lalu jalankan alat ini. Terjemahan lama dibawa ke baris yang sama walau letaknya pindah. Kalimat yang berubah ditandai <b>❓ cek</b> dan terjemahan lamanya tampil di kartu <b>🕘 Versi game sebelumnya</b> di editor. Laporan ada di <code>laporan_versi_baru.txt</code>.</p>
+  <h3>Opsi ekstrak (MV/MZ)</h3>
+  <p><b>Periksa › Opsi ekstrak</b>: pilih apa yang ikut diambil (komentar, skrip, plugin, notetag) dan tulis aturan sendiri, misalnya <code>note: Deskripsi</code> atau <code>plugin: NamaPlugin.param</code>.</p>
+  <h3>Kerja bersama lewat Excel</h3>
+  <p><b>Hasil › Ekspor ke Excel/CSV</b> membuat tabel yang bisa diisi teman di Excel atau Google Sheets. Kembalikan lewat <b>Impor</b>; baris yang kodenya rusak ditolak. Kamus global bisa diekspor/impor sebagai <b>TMX</b> (format standar alat penerjemah).</p>
+  <h3>Mode hemat (Batch Gemini)</h3>
+  <p>Di Pengaturan mesin ada <b>Mode hemat</b>: sisa kalimat dikirim sekaligus ke Gemini Batch, lebih murah kuota tetapi hasilnya baru siap beberapa menit sampai beberapa jam. Jalankan Terjemahkan lagi nanti untuk mengambil hasilnya.</p>
+</section>
+
 
 </main>
 <script>
