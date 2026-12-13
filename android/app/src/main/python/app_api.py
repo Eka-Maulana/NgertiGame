@@ -166,6 +166,12 @@ def atur_sapaan(nyala):
     return {"aktif": bool(nyala)}
 
 
+def atur_bahasa_tujuan(v):
+    P.SET["bahasa_tujuan"] = "Inggris" if str(v).lower() in ("inggris", "english", "en") else "Indonesia"
+    P.simpan_pengaturan()
+    return {"bahasa_tujuan": P.bahasa_tujuan()}
+
+
 def pengaturan_ai():
     S = P.SET
     try:
@@ -188,7 +194,7 @@ def pengaturan_ai():
     return {**out,
             "or_gratis": bool(S.get("openrouter_gratis", True)),
             "hemat_daya": bool(S.get("hemat_daya", True)),
-            "sapaan": bool(S.get("pertahankan_sapaan", True)),
+            "sapaan": bool(S.get("pertahankan_sapaan", True)), "bahasa_tujuan": P.bahasa_tujuan(),
             "lanjut_otomatis": bool(S.get("lanjut_otomatis", True)),
             "utama": S.get("penyedia_utama", "gemini"),
             "lain": len(S.get("penyedia_lain", []))}
@@ -1293,7 +1299,7 @@ def latar_ambil(t):
     return {"selesai": True, "hasil": tugas["hasil"], "galat": tugas["galat"]}
 
 
-_BOLEH = {"antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
+_BOLEH = {"atur_bahasa_tujuan": atur_bahasa_tujuan, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
           "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,
           "atur_lanjut_otomatis": atur_lanjut_otomatis, "kirim_log": kirim_log, "uji_main_siap": uji_main_siap,
           "info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,

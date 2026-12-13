@@ -440,6 +440,7 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 |---|---|---|---|
 | 4 | Pekerja paralel | 0 (otomatis) | Isi 1–2 bila sering terkena limit. |
 | 5 / 10 | Bahasa sumber / hanya bahasa sumber | otomatis / tidak | Bila "ya", bahasa lain dibiarkan dan masuk `bahasa_lain.json`. |
+| 41 | Bahasa tujuan | Indonesia | Indonesia / Inggris. Instruksi AI, cek mutu ("salah bahasa"), dan kamus global (`kamus_global.json` / `kamus_global_en.json`) mengikuti pilihan ini. Bahasa tujuan dicatat per game (`_kerja/<game>/bahasa_tujuan.txt`); game yang sudah diterjemahkan ke bahasa lain tidak dicampur (hapus terjemahannya dulu). Di aplikasi: Pengaturan › Gaya terjemahan. |
 | 17 | Database & System RPG Maker | aman | Lihat bagian 4. Jalankan Ekstrak ulang setelah mengubahnya. |
 | 25 | Ekstrak teks berisiko | ya | Komentar, script, dan plugin masuk `perlu_tinjau/skrip_dan_komentar.json`. |
 | 26 | Format balasan AI | otomatis | `otomatis` (JSON) / `baris`. |
@@ -686,6 +687,10 @@ python tests/jalankan.py
 Skrip membuat 28 game sintetis, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
 ## 17. Riwayat versi
+
+- **2026.12.13-e**
+  - **Bahasa tujuan** bisa dipilih: Indonesia atau Inggris (Pengaturan 41 / aplikasi: Pengaturan › Gaya terjemahan). Lihat bagian 9.
+  - Perbaikan: Cek mutu "salah bahasa" (dulu "masih bahasa Inggris") sebelumnya tidak pernah menandai apa pun karena memeriksa teks tanpa spasi.
 
 - **2026.12.13-d** (aplikasi 1.2.0)
   - Tulisan di gambar diterjemahkan otomatis dengan Gemini Vision (lihat bagian 1, "Gambar & video pengganti").

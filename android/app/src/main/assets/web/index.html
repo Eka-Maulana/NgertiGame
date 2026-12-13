@@ -502,7 +502,11 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
     </div>
     <div class="judulb"><span>Gaya terjemahan</span></div>
     <div class="kartu">
-      <label class="sakelar" style="margin:0"><input type="checkbox" id="sapaanJp"><span><b>Pertahankan sapaan Jepang</b><br><span class="mut kecil">Sakura-chan, Tanaka-san, Kenji-senpai tetap ditulis begitu agar terasa natural. Matikan bila ingin diganti Kak/Pak/Bu.</span></span></label>
+      <b>Bahasa tujuan</b><div class="mut kecil" style="margin:2px 0 8px">Hasil terjemahan ditulis dalam bahasa ini. Kamus global dipisah per bahasa supaya tidak tercampur.</div>
+      <div class="pilih" id="tujuanBhs"><button data-v="Indonesia">Indonesia</button><button data-v="Inggris">Inggris (English)</button></div>
+    </div>
+    <div class="kartu">
+      <label class="sakelar" style="margin:0"><input type="checkbox" id="sapaanJp"><span><b>Pertahankan sapaan Jepang</b><br><span class="mut kecil">Sakura-chan, Tanaka-san, Kenji-senpai tetap ditulis begitu agar terasa natural. Matikan bila ingin diganti padanannya (Kak/Pak/Bu, atau Mr./Ms. untuk Inggris).</span></span></label>
     </div>
     <div class="kartu">
       <label class="sakelar" style="margin:0"><input type="checkbox" id="lanjutOto"><span><b>Lanjut otomatis saat kuota pulih</b><br><span class="mut kecil">Kuota AI harian habis sebelum selesai? Terjemahan dilanjutkan sendiri setelah kuota pulih (±15.05 WIB). Bila aplikasi tertutup, muncul notifikasi.</span></span></label>
@@ -1456,7 +1460,7 @@ function daftarKey(el,jenis,keys,pakai){
 }
 function rSet(){
   let a;try{a=oct("pengaturan_ai")}catch(e){pesan(e.message);return}
-  const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter);$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
+  const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter);$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
   $("pilUtama").value=a.utama;
   $("setRoot").textContent=S.root||OCT.root();
   $("setNotif").innerHTML=(OCT.notifAktif&&!OCT.notifAktif())?'<div class="pesan am" style="margin:10px 0 0">Notifikasi mati: kemajuan proses di latar belakang tidak terlihat.'+tny("notif")+' <button class="btn" id="setNotifB" style="margin-top:8px">Aktifkan notifikasi</button></div>':"";
@@ -1484,7 +1488,10 @@ function infoLanjut(){const e=$("lanjutKet");let d=null;try{d=oct("lanjut_kuota_
 $("lanjutOto").onchange=function(){try{oct("atur_lanjut_otomatis",[this.checked]);OCT.jadwalLanjut&&OCT.jadwalLanjut();infoLanjut();pesan(this.checked?"Lanjut otomatis aktif":"Lanjut otomatis mati")}catch(e){pesan(e.message)}};
 $("setLog").onclick=async()=>{pesan("Mengumpulkan log…");
   try{const r=await octLatar("kirim_log",[OCT.infoHp?JSON.parse(OCT.infoHp()):{}]);const g=OCT.bagikan(r.path);if(g) alert(g+"\n\n"+r.path)}catch(e){alert(e.message)}};
-$("sapaanJp").onchange=function(){try{oct("atur_sapaan",[this.checked]);pesan(this.checked?"Sapaan Jepang dipertahankan":"Sapaan diganti ke bahasa Indonesia")}catch(e){pesan(e.message)}};
+function rTujuan(v){S.tujuan=v;$("tujuanBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===v))}
+$("tujuanBhs").querySelectorAll("button").forEach(b=>b.onclick=()=>{const v=b.getAttribute("data-v");
+  try{oct("atur_bahasa_tujuan",[v]);rTujuan(v);pesan("Hasil terjemahan: bahasa "+(v==="Inggris"?"Inggris":"Indonesia"))}catch(e){pesan(e.message)}});
+$("sapaanJp").onchange=function(){try{oct("atur_sapaan",[this.checked]);pesan(this.checked?"Sapaan Jepang dipertahankan":"Sapaan diganti padanan bahasa tujuan")}catch(e){pesan(e.message)}};
 $("hematDaya").onchange=function(){try{oct("atur_hemat_daya",[this.checked]);pesan(this.checked?"Hemat baterai aktif":"Hemat baterai mati")}catch(e){pesan(e.message)}};
 $("setUpdate").onclick=()=>{if(!UPD) cekPembaruan(true);else bukaPembaruan()};
 $("setLanjut").onclick=()=>jalankan("pengaturan",null,"Pengaturan lanjutan");

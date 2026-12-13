@@ -24,7 +24,7 @@ import importlib.util as _ilu
 if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.13-d"
+VERSI = "2026.12.13-e"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -40,6 +40,7 @@ DEFAULT = {
     "penyedia_utama": "gemini",   # "gemini" | "groq" | "openrouter"
     "openrouter_gratis": True,    # OpenRouter: hanya model gratis (akhiran :free)
     "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol"
+    "bahasa_tujuan": "Indonesia",  # "Indonesia" | "Inggris"
     "saring_bahasa": False,       # True = hanya terjemahkan bahasa_sumber; teks bahasa lain dibiarkan apa adanya
     "konfirmasi_mulai": True,     # tampilkan perkiraan pemakaian + tawaran uji 30 baris sebelum menerjemahkan
     "pakai_kamus": True,          # pakai ulang terjemahan yang sama persis (hemat AI)
@@ -3458,6 +3459,24 @@ def terlihat_inggris(teks):
     return len(kata) >= 5 and sum(w in _EN for w in kata) / len(kata) >= 0.35
 
 
+_ID = set("yang dan aku kamu tidak ini itu di ke dari dengan untuk apa ada sudah akan bisa saya kita kami mereka dia "
+           "juga sangat tapi atau karena kalau jika belum lagi saja hanya harus mau ingin sini sana seperti oleh dalam "
+           "pada lebih sedang masih begitu kenapa bagaimana siapa kapan mana ya kok sih dong lho deh nggak gak enggak "
+           "aja banget sekarang nanti tadi terima kasih maaf tolong selamat".split())
+
+
+def terlihat_indonesia(teks):
+    """True bila teks (di luar kode) tampak berbahasa Indonesia: >= 4 kata dan >= 30% kata umum Indonesia."""
+    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
+    kata = re.findall(r"[a-z']+", t.lower())
+    return len(kata) >= 4 and sum(w in _ID for w in kata) / len(kata) >= 0.30
+
+
+def salah_bahasa(teks):
+    """Hasil AI tampak bukan bahasa tujuan (Inggris saat tujuan Indonesia, Indonesia saat tujuan Inggris)."""
+    return terlihat_indonesia(teks) if tujuan_en() else terlihat_inggris(teks)
+
+
 def deteksi_bahasa_teks(teks):
     """Perkiraan bahasa satu teks: Jepang (termasuk CJK/Korea) | Inggris | Spanyol | ? (tak jelas, mis. kata tunggal)."""
     t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
@@ -3538,7 +3557,7 @@ def buat_glosarium(pr, entries, bahasa):
     ringkasan = "\n".join(sampel)[:16000]
     prompt = (f"Dari cuplikan naskah game berbahasa {bahasa} ini, buat glosarium PADAT (maks 1800 karakter), format:\n"
               "NAMA: asli -> penulisan Latin/Romaji | gender | panggilan/gaya bicara (aku-kamu / gue-lo / formal)\n"
-              "Lalu 3 baris: hubungan antar tokoh, nuansa cerita, istilah khusus berulang beserta padanan Indonesianya.\n"
+              f"Lalu 3 baris: hubungan antar tokoh, nuansa cerita, istilah khusus berulang beserta padanannya dalam {nama_tujuan()}.\n"
               "Tanpa basa-basi.\n\n" + ringkasan)
     teks, label, st = panggil_ai(prompt, suhu=0.2)
     if st != "OK":
@@ -3633,9 +3652,77 @@ SAPAAN_JP = {
 }
 
 
+ATURAN_NAMA_EN = {
+    "romaji": ("- NAMES (people, places, groups, nicknames): do NOT translate their meaning. Japanese names are written in Latin "
+               "letters (Hepburn romaji without macrons: Ōta -> Ota, Yūki -> Yuki), e.g. 桜 -> Sakura, 田中 -> Tanaka. Names already "
+               "in Latin letters stay as they are. @@SAPAAN@@ Follow the glossary/required terms if given. "
+               "The same applies to names of ITEMS & abilities (items, skills, magic, weapons, armor, states, classes): keep the "
+               "established English game term when one exists (ポーション -> Potion), otherwise romaji. "
+               "Use the SAME spelling every time a name appears. Ordinary words (not names) are translated."),
+    "bebas": "- Character names are written in Latin letters/romaji following the glossary, never translated. @@SAPAAN@@",
+}
+SAPAAN_JP_EN = {
+    True: ("Honorific suffixes after names MUST be kept so it stays natural: さん -> -san, くん/君 -> -kun, ちゃん -> -chan, "
+           "様 -> -sama, 殿 -> -dono, 先輩 -> -senpai, 先生 -> -sensei (e.g. 桜ちゃん -> Sakura-chan, 田中先輩 -> Tanaka-senpai). "
+           "Do not replace them with Mr./Miss and do not drop them. Family terms without a name (お兄ちゃん, お母さん) are "
+           "translated (big brother, Mom)."),
+    False: "Honorific suffixes (さん/くん/ちゃん/様/先輩/先生) are rendered as natural English (dropped, or Mr./Ms./Lord/Senpai when needed).",
+}
+NAMA_TUJUAN = {"Indonesia": "bahasa Indonesia", "Inggris": "bahasa Inggris"}
+
+
+def bahasa_tujuan():
+    """'Indonesia' (bawaan) atau 'Inggris'."""
+    return "Inggris" if str(SET.get("bahasa_tujuan", "")).strip().lower() in ("inggris", "english", "en") else "Indonesia"
+
+
+def tujuan_en():
+    return bahasa_tujuan() == "Inggris"
+
+
+def nama_tujuan():
+    return NAMA_TUJUAN[bahasa_tujuan()]
+
+
 def aturan_nama_kini():
+    if tujuan_en():
+        a = ATURAN_NAMA_EN.get(SET.get("aturan_nama", "romaji"), ATURAN_NAMA_EN["romaji"])
+        return a.replace("@@SAPAAN@@", SAPAAN_JP_EN[bool(SET.get("pertahankan_sapaan", True))])
     a = ATURAN_NAMA.get(SET.get("aturan_nama", "romaji"), ATURAN_NAMA["romaji"])
     return a.replace("@@SAPAAN@@", SAPAAN_JP[bool(SET.get("pertahankan_sapaan", True))])
+
+
+BAHASA_EN = {"Jepang": "Japanese", "Inggris": "English", "Spanyol": "Spanish"}
+
+
+def sistem_inggris(mesin, bahasa, saring):
+    """Instruksi sistem bila bahasa tujuan = Inggris (placeholder sama dengan versi Indonesia)."""
+    src = BAHASA_EN.get(str(bahasa), "the original language" if "campuran" in str(bahasa) else str(bahasa))
+    return (
+        f"You are a professional game translator ({mesin}) from {src} into natural, fluent English (conversational, clean spelling).\n"
+        "@@KONTEKS@@\n\n"
+        "RULES:\n"
+        "- Input is one line per item: 'ID|text'. Reply ONLY with 'ID|translation', one line per ID, no explanations/markdown.\n"
+        "- <BR> = a line break inside one ID; you may move it, but keep it inside the same ID.\n"
+        "- {1} {2} etc. are game codes. Copy them EXACTLY, same count, never translate them; their order may follow English grammar.\n"
+        "- Translate whole sentences in context; natural English that fits each character's personality.\n"
+        "- Convey meaning & nuance, not word for word. Sentence-final particles (よ/ね/な/ぞ/わ) become tone, not extra words.\n"
+        "- Keep the tone, emotion, and politeness/rudeness of the original: do not censor, soften, summarize or add. "
+        "Stutters & sounds (I-I, ugh, hmph) and … ! ? are kept.\n"
+        "- Menus & system: short, standard English game terms (New Game, Continue, Save, Load, Options, Quit); "
+        "abbreviations like HP/MP/EXP/ATK stay.\n"
+        "@@ATURAN_NAMA@@\n"
+        "- The whole result must be English; no hiragana/katakana/kanji left. Moans/onomatopoeia in Latin letters "
+        "(ah, nngh, haa, *thump*), no small っ/ッ.\n"
+        "- Reply ONLY with the translation. Do not repeat the original and do not use arrows or other separators.\n"
+        "- Short texts (menus, item/skill names, terms): short and consistent.\n"
+        "- Lines that start with or contain tokens {1} {2} are still normal sentences: translate the text, only copy the tokens.\n"
+        "- Break lines only with <BR>; never <br>, <br/>, \\n or other HTML tags.\n"
+        "- Sections like 'KONTEKS', 'PEMBICARA', 'TOKOH', 'ISTILAH' are reference only (written in Indonesian); "
+        "never translate them into the reply."
+        + (f"\n- ONLY translate {src} text. If a text (after 'ID|') is not {src}, rewrite it EXACTLY as is." if saring else
+           "\n- Text in other languages is also translated into English.")
+    )
 
 
 # ---------- kata ganti per pasangan tokoh ----------
@@ -3772,7 +3859,7 @@ def onomatope_relevan(teks, kamus, maks=12):
     return hasil
 
 HINT_MUTU = {"halus": "perhalus agar lebih natural & tepat konteks",
-             "jepang": "masih ada huruf Jepang; tulis 100% bahasa Indonesia",
+             "jepang": "masih ada huruf Jepang; tulis 100% dalam bahasa tujuan",
              "pendek": "terlalu pendek / ada bagian hilang; terjemahkan lengkap",
              "panjang": "terlalu panjang; buat lebih ringkas",
              "terpotong": "akhir kalimat terpotong; selesaikan kalimatnya",
@@ -3847,6 +3934,20 @@ def _terjemah(pr, paksa, alasan, lama):
         simpan_teks(pr, data)
     bahasa = deteksi_bahasa(entries)
     bahasa_ef = "Jepang" if bahasa.startswith("campuran") else bahasa
+    if bahasa == bahasa_tujuan():
+        print(f"Teks game ini sudah ber{nama_tujuan()}; tidak ada yang perlu diterjemahkan. "
+              "Ganti 'Bahasa tujuan' di Pengaturan bila ingin menerjemahkan ke bahasa lain.")
+        return
+    f_tuj = os.path.join(pr.kerja, "bahasa_tujuan.txt")
+    lama_tuj = _baca(f_tuj, encoding="utf-8").strip() if os.path.exists(f_tuj) else ""
+    sudah = sum(1 for e in entries if e.get("translation", "").strip())
+    if lama_tuj and lama_tuj != bahasa_tujuan() and sudah:
+        print(f"Game ini sudah diterjemahkan ke {NAMA_TUJUAN.get(lama_tuj, lama_tuj)} ({sudah} baris), sedangkan bahasa "
+              f"tujuan sekarang {nama_tujuan()}. Supaya tidak tercampur: kembalikan Bahasa tujuan di Pengaturan, atau "
+              "hapus dulu terjemahan game ini (Pulihkan › Hapus semua terjemahan).")
+        return
+    if not sudah or not lama_tuj:
+        tulis_atomik(f_tuj, bahasa_tujuan().encode("utf-8"))
     if tandai_lain(entries, pola, bahasa_ef):
         simpan_teks(pr, data)
     pasang_batas_ui(entries, pr.engine)
@@ -4021,7 +4122,7 @@ def _terjemah(pr, paksa, alasan, lama):
         return
 
     mesin = NAMA_MESIN.get(pr.engine, "game")
-    sistem = (
+    sistem = sistem_inggris(mesin, bahasa, saring) if tujuan_en() else (
         f"Penerjemah game ({mesin}) dari bahasa {bahasa} ke bahasa Indonesia yang natural (gaya percakapan, ejaan rapi).\n"
         "@@KONTEKS@@\n\n"
         "ATURAN:\n"
@@ -4107,7 +4208,7 @@ def _terjemah(pr, paksa, alasan, lama):
             if kg:
                 t += ("KATA GANTI YANG SUDAH DIPAKAI (pembicara -> lawan bicara: aku/kamu; pakai yang sama kecuali hubungan "
                       "jelas berubah):\n" + "\n".join(kg) + "\n\n")
-        if "Jepang" in str(bahasa):
+        if "Jepang" in str(bahasa) and not tujuan_en():
             ono = onomatope_relevan(" ".join(entries[i]["original"] for i in ids), kamus_ono)
             if ono:
                 t += ("ONOMATOPE (padanan Indonesia yang lazim; sesuaikan konteks, jangan ditulis Romaji):\n"
@@ -4133,12 +4234,13 @@ def _terjemah(pr, paksa, alasan, lama):
             t += ("CATATAN: sebagian baris berasal dari komentar, kode skrip, atau parameter plugin. Terjemahkan HANYA kata yang tampil ke pemain; "
                   "jangan ubah nama fungsi/variabel, angka, tanda kurung, titik koma, atau tanda kutip.\n\n")
         if any(i in gagal_ing for i in ids):
-            t += "PERHATIAN: tulis hasilnya dalam BAHASA INDONESIA, bukan Inggris.\n\n"
+            t += ("PERHATIAN: tulis hasilnya dalam BAHASA INGGRIS (English), bukan bahasa Indonesia.\n\n" if tujuan_en()
+                  else "PERHATIAN: tulis hasilnya dalam BAHASA INDONESIA, bukan Inggris.\n\n")
         if any(i in gagal_jp for i in ids):
-            t += ("PERHATIAN: hasil harus 100% bahasa Indonesia, tanpa hiragana/katakana/kanji. "
+            t += (f"PERHATIAN: hasil harus 100% {nama_tujuan()}, tanpa hiragana/katakana/kanji. "
                   "Rintihan/onomatope ditulis huruf Latin (ah, ngh, haa), jangan pakai huruf kecil っ.\n\n")
         if any(i in gagal_sama for i in ids):
-            t += "PERHATIAN: terjemahkan SEMUA baris ke bahasa Indonesia. Jangan menyalin teks asli apa adanya.\n\n"
+            t += f"PERHATIAN: terjemahkan SEMUA baris ke {nama_tujuan()}. Jangan menyalin teks asli apa adanya.\n\n"
         if any(i in gagal_token for i in ids):
             t += "PERHATIAN: token seperti {1} {2} adalah kode game. Salin persis, jumlah dan urutannya sama, jangan diubah, dihapus atau ditambah.\n\n"
         po = [i for i in ids if i in opsi]
@@ -4204,8 +4306,8 @@ def _terjemah(pr, paksa, alasan, lama):
                 elif jadi.strip() == entries[i]["original"].strip() and perlu_ulang(entries[i], pola):
                     gagal_sama.add(i)      # AI hanya menyalin teks asli: anggap belum diterjemahkan
                     continue
-                if not lain and terlihat_inggris(jadi):
-                    gagal_ing.add(i)       # AI membalas bahasa Inggris, bukan Indonesia: coba lagi dengan penegasan
+                if not lain and salah_bahasa(jadi) and not salah_bahasa(entries[i]["original"]):
+                    gagal_ing.add(i)       # AI membalas bukan dalam bahasa tujuan: coba lagi dengan penegasan
                     continue
                 if sisa_jp(entries[i]["original"], jadi, pola):
                     gagal_jp.add(i)        # masih ada kana/kanji: coba lagi; di percobaan terakhir hasil AI dipakai apa adanya
@@ -14438,7 +14540,7 @@ def godot_ekstrak(pr):
                     e["kunci"] = kunci
                 entries.append(e)
         print(f"  Tabel terjemahan bawaan: bahasa {', '.join(sorted(tabel))} -> yang diterjemahkan: [{loc}] "
-              f"(di dalam game pilih bahasa itu; isinya akan berbahasa Indonesia).")
+              f"(di dalam game pilih bahasa itu; isinya akan ber{nama_tujuan()}).")
     # teks scene yang sebenarnya KUNCI tabel terjemahan tidak diterjemahkan langsung
     if tabel_hash:
         sebelum = len(entries)
@@ -16629,7 +16731,12 @@ def aksi_kompres(pr):
 #    ? ! tetap dibedakan) dan MIRIP (>= batas_mirip, hanya referensi AI).
 #  - Penilaian per baris (kolom "kamus"): benar | netral | khusus | setara.
 # ==========================================================
-KAMUS_GLOBAL = os.path.join(KERJA, "kamus_global.json")
+KAMUS_GLOBAL = os.path.join(KERJA, "kamus_global.json")          # tujuan Indonesia (nama lama dipertahankan)
+
+
+def file_kamus_global():
+    """Kamus global dipisah per bahasa tujuan supaya terjemahan Indonesia & Inggris tidak tercampur."""
+    return os.path.join(KERJA, "kamus_global_en.json") if tujuan_en() else KAMUS_GLOBAL
 BATAS_GLOBAL = 40        # panjang terlihat maksimum teks yang dibagi antar game (satu baris)
 MAKS_ARTI = 4
 RE_BINER = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f�]")
@@ -16853,10 +16960,10 @@ def _status_lokal(a):
 
 def _muat_global():
     d = {"versi": 2, "isi": {}}
-    if not os.path.exists(KAMUS_GLOBAL):
+    if not os.path.exists(file_kamus_global()):
         return d
     try:
-        lama = baca_json(KAMUS_GLOBAL)
+        lama = baca_json(file_kamus_global())
     except Exception as ex:
         print(f"[Peringatan] kamus_global.json rusak ({ex}); kamus global kosong dipakai.")
         return d
@@ -16880,8 +16987,8 @@ def _muat_global():
     if n:
         print(f"[Kamus] kamus_global.json versi lama diubah ke format baru ({n} isi; hasil AI lama hanya jadi referensi).")
     try:
-        shutil.copy2(KAMUS_GLOBAL, KAMUS_GLOBAL + ".v1.bak")
-        simpan_json(KAMUS_GLOBAL, d)
+        shutil.copy2(file_kamus_global(), file_kamus_global() + ".v1.bak")
+        simpan_json(file_kamus_global(), d)
     except OSError:
         pass
     return d
@@ -16946,7 +17053,7 @@ def sinkron_global(pr, entries, pola, tampil=True):
             slot["arti"] = slot["arti"][:MAKS_ARTI]
         if not slot["arti"]:
             del g["isi"][k]
-    simpan_json(KAMUS_GLOBAL, g)
+    simpan_json(file_kamus_global(), g)
     if tampil:
         print(f"[Kamus global] {jml} arti dari game ini tercatat (kontribusi sebelumnya diganti).")
     return jml
@@ -16975,7 +17082,7 @@ def kamus_global_daftar(cari="", batas=200):
         out.append({"k": k, "asli": asli, "arti": item})
     out.sort(key=lambda x: x["asli"].lower())
     return {"total": len(g["isi"]), "cocok": len(out), "item": out[:max(1, int(batas))],
-            "aktif": bool(SET.get("kamus_global", True) and SET.get("pakai_kamus", True)), "berkas": KAMUS_GLOBAL}
+            "aktif": bool(SET.get("kamus_global", True) and SET.get("pakai_kamus", True)), "berkas": file_kamus_global()}
 
 
 def kamus_global_simpan(k, daftar_t, asli=None):
@@ -17025,7 +17132,7 @@ def kamus_global_simpan(k, daftar_t, asli=None):
         g["isi"][k] = slot
     else:
         g["isi"].pop(k, None)
-    simpan_json(KAMUS_GLOBAL, g)
+    simpan_json(file_kamus_global(), g)
     return len(baru)
 
 
@@ -17259,7 +17366,7 @@ def impor_kamus_tl():
             if all(kunci_setara(a["t"]) != kunci_setara(hasil) for a in slot["arti"]) and len(slot["arti"]) < MAKS_ARTI:
                 slot["arti"].append({"t": hasil, "konteks": {}, "sumber": {"(impor)": {"n": 1}}, "lama": True})
                 masuk += 1
-    simpan_json(KAMUS_GLOBAL, g)
+    simpan_json(file_kamus_global(), g)
     print(f"{masuk} pasangan masuk kamus global (sebagai referensi AI). Dilewati: {panjang} terlalu panjang, {lewat} tidak layak/kosong.")
 
 
@@ -17299,7 +17406,7 @@ LABEL_MUTU = {
     "panjang": "terjemahan terlalu panjang dibanding asli (mungkin kotak dialog tak muat)",
     "terpotong": "akhir kalimat mungkin terpotong",
     "sama": "masih sama dengan asli (belum diterjemahkan; menu 2 akan mengulanginya)",
-    "inggris": "terjemahan masih berbahasa Inggris (seharusnya Indonesia)",
+    "inggris": "terjemahan bukan dalam bahasa tujuan (mis. masih Inggris padahal tujuannya Indonesia)",
     "sisa_ai": "ada sisa format/komentar AI (<br>/<BR>, nomor 'ID|', 'Berikut terjemahan', {n})",
 }
 ISTILAH = []
@@ -17419,7 +17526,7 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
     "istilah": ("Istilah wajib tidak dipakai", "Terjemahan memakai kata lain untuk nama/istilah yang sudah kamu tetapkan."),
     "jepang": ("Masih ada huruf Jepang", "Sebagian kalimat belum diterjemahkan."),
     "sama": ("Belum diterjemahkan", "Terjemahan masih sama persis dengan teks asli."),
-    "inggris": ("Masih bahasa Inggris", "AI menjawab dalam bahasa Inggris, bukan Indonesia."),
+    "inggris": ("Salah bahasa", "AI menjawab bukan dalam bahasa tujuan (Pengaturan › Bahasa tujuan)."),
     "pendek": ("Terlalu pendek", "Mungkin ada bagian kalimat yang hilang."),
     "terpotong": ("Akhir kalimat terpotong", "Kalimat asli selesai dengan tanda baca, terjemahannya berhenti di tengah."),
     "sisa_ai": ("Sisa format AI", "Ada tulisan tambahan dari AI seperti <br>, nomor 'ID|' atau 'Berikut terjemahan'."),
@@ -17648,7 +17755,7 @@ def buat_patch(pr):
                                                  "versi": VERSI, "waktu": time.strftime("%Y-%m-%d %H:%M"),
                                                  "file": [f.replace(os.sep, "/") for f in files]}, ensure_ascii=False, indent=1))
         z.writestr("BACA_SAYA.txt",
-                   f"Patch terjemahan Bahasa Indonesia untuk: {pr.nama}\n"
+                   f"Patch terjemahan {nama_tujuan().capitalize()} untuk: {pr.nama}\n"
                    f"Dibuat dengan One Click Translate ({time.strftime('%Y-%m-%d')}).\n\n"
                    "Cara memasang:\n"
                    "- Dengan aplikasi One Click Translate: tambahkan dulu game aslinya, lalu Game > Lanjutan > "
@@ -17921,7 +18028,11 @@ def cek_mutu(e, istilah, pola):
             or re.match(r"(?i)\s*(berikut|terjemahan\s*:|translation\s*:|here is)", t)
             or (re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
         f.append("sisa_ai")
-    if terlihat_inggris(vt) and not (terlihat_inggris(vo) and not JP.search(vo) and perlu_ulang(e, pola) is False):
+    so, st = pola.sub(" ", o), pola.sub(" ", t)                 # _terlihat membuang spasi: deteksi bahasa perlu spasi
+    if tujuan_en():
+        if terlihat_indonesia(st) and not terlihat_indonesia(so):
+            f.append("inggris")
+    elif terlihat_inggris(st) and not (terlihat_inggris(so) and not JP.search(so) and perlu_ulang(e, pola) is False):
         f.append("inggris")
     n = 0
     for a, tr in istilah:
@@ -17983,7 +18094,7 @@ def usulkan_istilah(pr, entries, pola, pakai_ai=False):
         for mulai in range(0, len(kosong), 80):
             bagian = kosong[mulai:mulai + 80]
             ids = {n + 1: o for n, o in enumerate(bagian)}
-            prompt = ("Terjemahkan nama/istilah game berikut ke bahasa Indonesia singkat. Nama orang ditulis Latin/Romaji, "
+            prompt = (f"Terjemahkan nama/istilah game berikut ke {nama_tujuan()} singkat. Nama orang ditulis Latin/Romaji, "
                       "jangan diartikan. Balas HANYA 'ID|terjemahan', satu baris per ID.\n\n"
                       + "\n".join(f"{n}|{o}" for n, o in ids.items()))
             siapkan_kolam()
@@ -18956,7 +19067,7 @@ FONT_GAMBAR = ("/system/fonts/Roboto-Bold.ttf", "/system/fonts/NotoSans-Bold.ttf
 
 PROMPT_GAMBAR = """Gambar ini berasal dari sebuah game. Temukan SEMUA tulisan yang dibaca pemain (judul, tombol, papan, catatan, menu).
 Abaikan tulisan yang hanya hiasan tak terbaca, angka saja, atau logo perusahaan.
-Terjemahkan setiap tulisan ke bahasa Indonesia yang alami dan PENDEK (harus muat di tempat aslinya).{istilah}
+Terjemahkan setiap tulisan ke {tujuan} yang alami dan PENDEK (harus muat di tempat aslinya).{istilah}
 Balas HANYA JSON berupa daftar, satu objek per blok tulisan:
 [{{"box_2d": [ymin, xmin, ymax, xmax], "teks": "tulisan asli", "terjemahan": "terjemahan", "warna": "#rrggbb", "tepi": "#rrggbb atau kosong", "tebal": true}}]
 box_2d memakai skala 0-1000 dan harus mengurung tulisan itu saja. "warna" = warna huruf, "tepi" = warna garis tepi huruf bila ada.
@@ -19180,7 +19291,7 @@ def gambar_ai(pr, kata=None, maks=None):
               "Isi kata kunci nama file untuk memilih gambar lain.")
         return 0
     print(f"  {len(calon)} gambar akan diperiksa AI" + (f" (dibatasi {maks}; sisanya di putaran berikutnya)" if len(calon) > maks else "") + ".")
-    prompt = PROMPT_GAMBAR.format(istilah=_istilah_gambar(pr))
+    prompt = PROMPT_GAMBAR.format(istilah=_istilah_gambar(pr), tujuan=nama_tujuan())
     os.makedirs(os.path.join(d, "ai"), exist_ok=True)
     n_ubah = n_kosong = 0
     for i, e in enumerate(calon[:maks], 1):
@@ -19359,7 +19470,7 @@ def analisis_awal(pr, entries, bahasa, mode="tanya"):
     prompt = (f"Dari cuplikan naskah game berbahasa {bahasa} ini, buat berkas analisis PADAT dengan format PERSIS:\n"
               "CERITA: 3-5 kalimat ringkasan cerita dan nuansanya (bahasa Indonesia)\n"
               "HUBUNGAN: 1-4 baris hubungan antar tokoh (siapa memanggil siapa dengan sebutan apa: Kakak, Tuan, -senpai) "
-              "dan istilah khusus yang berulang beserta padanan Indonesianya\n"
+              f"dan istilah khusus yang berulang beserta padanannya dalam {nama_tujuan()}\n"
               "TOKOH:\n"
               "nama asli -> penulisan Latin (Romaji Hepburn tanpa makron, JANGAN diartikan: 桜 -> Sakura) | gender | panggilan & gaya bicara (aku-kamu / gue-lo / formal; sifat singkat)\n"
               "(satu baris per tokoh bernama, maks 25. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
@@ -21209,6 +21320,7 @@ def menu_pengaturan():
                 ("15", "Cek AI", "", "Uji key, model yang bisa dipakai, dan sisa kuota")]),
             ("Penerjemahan", [
                 ("5", f"Bahasa sumber: {SET['bahasa_sumber']}"),
+                ("41", f"Bahasa tujuan: {bahasa_tujuan()}", "", "Indonesia | Inggris (hasil terjemahan)"),
                 ("10", f"Hanya terjemahkan bahasa sumber: {yt(SET['saring_bahasa'])}", "", "Teks berbahasa lain dibiarkan apa adanya"),
                 ("4", f"Pekerja paralel: {SET['pekerja'] or 'otomatis'}", "", "0 = otomatis; isi 1-2 bila sering kena limit"),
                 ("16", f"Perkiraan + uji 30 baris: {yt(SET['konfirmasi_mulai'])}", "", "Tampilkan perkiraan waktu dan tawarkan uji coba sebelum mulai"),
@@ -21269,6 +21381,9 @@ def menu_pengaturan():
                 SET["saring_bahasa"] = tanya(f"Bahasa selain {SET['bahasa_sumber']} dibiarkan apa adanya? (y/n)", "y").lower().startswith("y")
             else:
                 SET["saring_bahasa"] = False
+        elif p == "41":
+            SET["bahasa_tujuan"] = "Inggris" if bahasa_tujuan() == "Indonesia" else "Indonesia"
+            print(f"Bahasa tujuan: {nama_tujuan()}. Kamus global terpisah per bahasa tujuan.")
         elif p == "10":
             SET["saring_bahasa"] = not SET["saring_bahasa"]
         elif p == "12":

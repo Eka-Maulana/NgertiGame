@@ -79,4 +79,39 @@ p, s = prompt[0]
 assert "Sakura-chan" in s and "@@" not in s, s[:400]
 assert "PEMBICARA" in p, p[:600]
 print("Contoh prompt (%s):\n%s" % (nama, p[:700]))
+
+# 5. bahasa tujuan Inggris: game yang sama sudah berbahasa Indonesia -> ditolak; game baru -> instruksi Inggris
+assert os.path.exists(os.path.join(pr.kerja, "bahasa_tujuan.txt"))
+P.SET["bahasa_tujuan"] = "Inggris"
+assert P.tujuan_en() and "-chan" in P.aturan_nama_kini() and "MUST be kept" in P.aturan_nama_kini()
+assert P.file_kamus_global().endswith("kamus_global_en.json")
+assert P.salah_bahasa("Aku tidak tahu apa yang terjadi di sini.") and not P.salah_bahasa("I don't know what is going on here.")
+n_awal = len(prompt)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.terjemah(pr)
+assert len(prompt) == n_awal and "sudah diterjemahkan ke bahasa Indonesia" in buf.getvalue(), buf.getvalue()[-400:]
+data = P.muat_entries(pr)
+for e in data["entries"]:
+    e["translation"] = ""
+P.simpan_teks(pr, data)
+def tiruan_en(p, sistem=None, **kw):
+    if "TERJEMAHKAN:\n" not in p:
+        return "-", "tiruan", "OK"
+    prompt.append((p, sistem))
+    isi = p.split("TERJEMAHKAN:\n", 1)[1]
+    return "\n".join(b.split("|", 1)[0] + "|" + re.sub(r"[^\x00-\x7f{}<>]+", "I told you ", b.split("|", 1)[1]).strip()
+                     for b in isi.splitlines()), "tiruan", "OK"
+P.panggil_ai = tiruan_en
+with contextlib.redirect_stdout(io.StringIO()):
+    P.terjemah(pr)
+p, s = prompt[-1]
+assert "natural, fluent English" in s and "Sakura-chan" in s and "ke bahasa Indonesia" not in s, s[:500]
+assert "ONOMATOPE (padanan Indonesia" not in p
+data = P.muat_entries(pr)
+assert any("I told you" in e["translation"] for e in data["entries"])
+assert open(os.path.join(pr.kerja, "bahasa_tujuan.txt")).read().strip() == "Inggris"
+e = {"original": "おはよう、みんな元気？", "translation": "Selamat pagi, apa kamu sudah makan di sini?", "kind": "dialog"}
+assert "inggris" in P.cek_mutu(e, [], P.pola_engine(pr)), P.cek_mutu(e, [], P.pola_engine(pr))
+P.SET["bahasa_tujuan"] = "Indonesia"
 print("LULUS tes_mutu")
