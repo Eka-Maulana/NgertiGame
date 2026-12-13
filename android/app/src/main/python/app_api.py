@@ -446,7 +446,16 @@ def status(folder):
             "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
             "diinject": bool(P.daftar_titik(pr)), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
             "ada_pengganti": _ada_berkas(P.folder_gambar(pr)), "rgss": pr.engine == "RGSS" or bool(re.search(r"xp|vx", pr.varian or "", re.I)),
-            "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr)}
+            "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr), "gbr": _gbr_ringkas(pr)}
+
+
+def _gbr_ringkas(pr):
+    try:
+        h = P.gbr_status(pr)["hasil"]
+    except Exception:
+        return {"teks": 0, "dibuat": 0, "dipindai": 0}
+    return {"dipindai": len(h), "teks": sum(1 for v in h.values() if v.get("status") == "teks"),
+            "dibuat": sum(1 for v in h.values() if v.get("dibuat"))}
 
 
 def _ada_berkas(d):
@@ -797,6 +806,7 @@ def _jalankan(fn, *args):
             pass
         sys.stdout, sys.stderr, builtins.input = lama_out, lama_err, lama_in
         P.LANJUT_PILIHAN[0] = None
+        _catat_riwayat()
         with K.kunci:
             lanjut = bool(K.antre) and not K.batal
             K.pindah = lanjut
@@ -804,6 +814,25 @@ def _jalankan(fn, *args):
             K.tanya = None
         if lanjut:
             threading.Thread(target=_antre_berikut, daemon=True, name="antrean").start()
+
+
+def _file_riwayat():
+    return os.path.join(P.KERJA, "riwayat_proses.json")
+
+
+def _catat_riwayat():
+    """Proses yang selesai dicatat (30 terakhir) untuk tab Aktivitas."""
+    try:
+        if not K.judul:
+            return
+        f = _file_riwayat()
+        r = P.baca_json(f) if os.path.exists(f) else []
+        h = K.hasil if isinstance(K.hasil, dict) else {}
+        r.insert(0, {"judul": K.judul, "waktu": int(time.time()), "galat": K.galat or "",
+                     "folder": h.get("folder") or "", "baris": (K.baris_akhir or "")[:200]})
+        P.simpan_json(f, r[:30])
+    except Exception:
+        pass
 
 
 def _antre_berikut():
@@ -861,6 +890,16 @@ def _tugas(jenis, arg):
     if jenis == "panduan":
         P.tampil_panduan()
         return {}
+    if jenis == "gambar_pindai":          # [folder, daftar folder | None, ulang, daftar rel | None]
+        folder = arg[0]
+        pr = _pr_data(folder)
+        P.gbr_pindai(pr, folder=arg[1] if len(arg) > 1 else None, ulang=bool(arg[2]) if len(arg) > 2 else False,
+                     file=arg[3] if len(arg) > 3 else None)
+        return {"folder": folder, "gambar": "cek"}
+    if jenis == "gambar_buat":
+        folder = arg
+        n = P.gbr_buat(_pr_data(folder))
+        return {"folder": folder, "gambar": "buat", "jumlah": n}
     raise ValueError(f"Pekerjaan tidak dikenal: {jenis}")
 
 
@@ -1328,13 +1367,124 @@ def pj_batal(folder, rel):
     return {"dibatalkan": P.jelajah_batal_ganti(_pr_data(folder), rel)}
 
 
+# ---------------------------------------------------------------- terjemahkan gambar (pilih folder, pindai, cek & edit, buat)
+def _data_url(im, maks):
+    import base64
+    from PIL import Image
+    im = im.copy()
+    if max(im.size) > maks:
+        im.thumbnail((maks, maks))
+    if im.mode not in ("RGB", "RGBA", "L", "LA"):
+        im = im.convert("RGBA")
+    buf = io.BytesIO()
+    if im.mode in ("RGB", "L"):
+        im.save(buf, "JPEG", quality=85)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    im.save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def gbr_folder(folder):
+    pr = _pr_data(folder)
+    st = P.gbr_status(pr)
+    fl = P.gbr_folder_daftar(pr)
+    return {"folder": fl, "pilihan": st.get("folder"), "otomatis": [x["folder"] for x in fl if x["saran"]],
+            "dipindai": len(st["hasil"]), "bertulisan": sum(1 for v in st["hasil"].values() if v.get("status") == "teks"),
+            "dibuat": sum(1 for v in st["hasil"].values() if v.get("dibuat"))}
+
+
+def gbr_kecil(folder, rel, maks=160):
+    """Gambar game (format apa pun yang terbaca) sebagai data URL kecil."""
+    _, h = P._gbr_buka(_pr_data(folder), rel)
+    return _data_url(h["gambar"], int(maks))
+
+
+def gbr_pilih(folder, pilihan):
+    pr = _pr_data(folder)
+    st = P.gbr_status(pr)
+    st["folder"] = list(pilihan or [])
+    P.gbr_simpan(pr, st)
+    return True
+
+
+def gbr_daftar(folder):
+    d = P.gbr_daftar(_pr_data(folder))
+    d["arah"] = P.ARAH_TULISAN
+    return d
+
+
+def gbr_pratinjau(folder, rel, maks=720):
+    hasil, asli = P.gbr_render(_pr_data(folder), rel)
+    return {"asli": _data_url(asli, int(maks)), "hasil": _data_url(hasil, int(maks)), "ukuran": list(asli.size)}
+
+
+def gbr_ubah(folder, rel, i=None, ubah=None):
+    ubah = ubah or {}
+    v = P.gbr_ubah(_pr_data(folder), rel, i, terjemahan=ubah.get("terjemahan"), aktif=ubah.get("aktif"),
+                   arah=ubah.get("arah"), lewati=ubah.get("lewati"))
+    return {"blok": v["blok"], "lewati": bool(v.get("lewati"))}
+
+
+def gbr_reset(folder, rel, i):
+    """Kembalikan terjemahan satu tulisan ke hasil AI."""
+    pr = _pr_data(folder)
+    st = P.gbr_status(pr)
+    b = st["hasil"][rel]["blok"][int(i)]
+    return gbr_ubah(folder, rel, i, {"terjemahan": b.get("tl_ai", ""), "aktif": bool(b.get("tl_ai"))})
+
+
+# ---------------------------------------------------------------- tab Aktivitas
+def aktivitas_data():
+    """Hasil yang bisa dipakai (APK, patch, ekspor, game kecil) + proses yang sudah selesai."""
+    out = []
+
+    def tambah(jenis, path):
+        try:
+            uk = os.path.getsize(path) if os.path.isfile(path) else _ukuran_folder(path)
+            out.append({"jenis": jenis, "nama": os.path.basename(path), "path": path, "ukuran": P.fmt_ukuran(uk),
+                        "berkas": os.path.isfile(path), "t": os.path.getmtime(path),
+                        "waktu": time.strftime("%d-%m %H:%M", time.localtime(os.path.getmtime(path)))})
+        except OSError:
+            pass
+    for d, jenis in ((P.DIR_APK_HASIL, "apk"), (os.path.join(_ROOT, "_ekspor"), "ekspor"), (P.DIR_ANDROID, "kompres")):
+        if os.path.isdir(d):
+            for f in os.listdir(d):
+                if f.endswith((".tmp", ".oct_tmp", ".sementara")) or f.startswith("."):
+                    continue
+                p = os.path.join(d, f)
+                j = jenis
+                if jenis == "ekspor":
+                    j = "patch" if "_patch_" in f else "ekspor"
+                elif jenis == "apk" and not f.lower().endswith(".apk"):
+                    continue
+                tambah(j, p)
+    out.sort(key=lambda x: -x["t"])
+    f = _file_riwayat()
+    try:
+        riw = P.baca_json(f) if os.path.exists(f) else []
+    except Exception:
+        riw = []
+    for r in riw:
+        r["kapan"] = time.strftime("%d-%m %H:%M", time.localtime(r.get("waktu", 0)))
+    return {"hasil": out[:60], "riwayat": riw}
+
+
+def aktivitas_hapus_riwayat():
+    try:
+        os.remove(_file_riwayat())
+    except OSError:
+        pass
+    return True
+
+
 # ---------------------------------------------------------------- panggilan berat di latar
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
 _BOLEH_LATAR = ("mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
-                "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal")
+                "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
+                "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data")
 
 
 def latar_mulai(nama, args=None):
@@ -1366,7 +1516,9 @@ def latar_ambil(t):
     return {"selesai": True, "hasil": tugas["hasil"], "galat": tugas["galat"]}
 
 
-_BOLEH = {"atur_bahasa_tujuan": atur_bahasa_tujuan, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
+_BOLEH = {"atur_bahasa_tujuan": atur_bahasa_tujuan, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
+          "gbr_daftar": gbr_daftar, "gbr_pratinjau": gbr_pratinjau, "gbr_ubah": gbr_ubah, "gbr_reset": gbr_reset,
+          "aktivitas_data": aktivitas_data, "aktivitas_hapus_riwayat": aktivitas_hapus_riwayat, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
           "pj_ekspor_folder": pj_ekspor_folder, "pj_ganti": pj_ganti, "pj_batal": pj_batal, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
           "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,
           "atur_lanjut_otomatis": atur_lanjut_otomatis, "kirim_log": kirim_log, "uji_main_siap": uji_main_siap,

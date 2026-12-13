@@ -24,7 +24,7 @@ import importlib.util as _ilu
 if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.13-f"
+VERSI = "2026.12.13-g"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -19016,40 +19016,6 @@ def auto_pad_semua(pr):
     return n
 
 
-def aksi_gambar(pr):
-    while True:
-        daftar = _muat_daftar_gambar(pr)
-        _, kerja, fd = _gbr_dir(pr)
-        st = Counter(e.get("status", "belum_edit") for e in daftar)
-        ket = (f"{len(daftar)} gambar | belum diedit: {st.get('belum_edit', 0)} | selesai: {st.get('selesai', 0)}" if daftar else "belum dipindai")
-        UI.menu("Gambar", [(None, [
-            ("1", "Pindai gambar game -> daftar.json (+ salin ke kerja/)"),
-            ("2", f"Auto-sesuaikan ukuran: kerja/ -> gambar/ (mode: {SET.get('gambar_ukuran', 'pad')})"),
-            ("3", "Inject ke game (sama seperti menu 3, termasuk repack app.asar)"),
-            ("4", "Ganti mode ukuran (pad / crop / resize / otomatis / mati)"),
-            ("5", "Salin gambar tertentu ke kerja/ (cari nama)"),
-            ("6", "Terjemahkan tulisan di gambar otomatis (AI Gemini)"),
-            ("0", "Kembali")])], status=[ket, f"Edit gambar di: {kerja}"])
-        p = tanya("Pilih", "0")
-        if p == "0":
-            return
-        elif p == "1":
-            pindai_gambar(pr)
-        elif p == "2":
-            auto_pad_semua(pr)
-        elif p == "3":
-            aksi_inject(pr)
-        elif p == "4":
-            urut = ["pad", "crop", "resize", "otomatis", "mati"]
-            SET["gambar_ukuran"] = urut[(urut.index(SET["gambar_ukuran"]) + 1) % len(urut)] if SET["gambar_ukuran"] in urut else "pad"
-            simpan_pengaturan()
-            print(KET_GAMBAR[SET["gambar_ukuran"]])
-        elif p == "5":
-            salin_gambar_pilihan(pr)
-        elif p == "6":
-            gambar_ai(pr, tanya("Kata kunci nama file (kosong = folder judul/gambar/sistem otomatis)", ""))
-
-
 KET_GAMBAR = {
     "pad": "Mode pad: gambar dipasang utuh di tengah, sisanya bingkai transparan (tanpa melar, tanpa potong).",
     "crop": "Mode crop: gambar dibesarkan lalu dipotong di tengah agar pas.",
@@ -19074,8 +19040,9 @@ PROMPT_GAMBAR = """Gambar ini berasal dari sebuah game. Temukan SEMUA tulisan ya
 Abaikan tulisan yang hanya hiasan tak terbaca, angka saja, atau logo perusahaan.
 Terjemahkan setiap tulisan ke {tujuan} yang alami dan PENDEK (harus muat di tempat aslinya).{istilah}
 Balas HANYA JSON berupa daftar, satu objek per blok tulisan:
-[{{"box_2d": [ymin, xmin, ymax, xmax], "teks": "tulisan asli", "terjemahan": "terjemahan", "warna": "#rrggbb", "tepi": "#rrggbb atau kosong", "tebal": true}}]
+[{{"box_2d": [ymin, xmin, ymax, xmax], "teks": "tulisan asli", "terjemahan": "terjemahan", "warna": "#rrggbb", "tepi": "#rrggbb atau kosong", "tebal": true, "arah": "mendatar"}}]
 box_2d memakai skala 0-1000 dan harus mengurung tulisan itu saja. "warna" = warna huruf, "tepi" = warna garis tepi huruf bila ada.
+"arah" = "menurun" bila tulisan asli ditulis vertikal dari atas ke bawah (gaya Jepang), selain itu "mendatar".
 Bila tidak ada tulisan, balas []."""
 
 
@@ -19120,6 +19087,96 @@ def _bungkus_px(draw, teks, font, lebar):
     return baris
 
 
+ARAH_TULISAN = {"mendatar": "Mendatar", "putar": "Mendatar diputar (dibaca dari atas)", "menurun": "Menurun (huruf ditumpuk)"}
+
+
+def arah_bawaan(b):
+    """Arah tulisan terjemahan bila belum dipilih: tulisan asli menurun (Jepang vertikal) -> tetap ditulis mendatar."""
+    return "mendatar"
+
+
+def _teks_pas(d, tl, lw, lh, satu_boleh=True):
+    """Cari ukuran huruf terbesar agar tl muat di kotak lw x lh. -> (font, baris, tinggi_baris, jarak, total)"""
+    uk = max(8, int(lh * 0.85))
+    satu = satu_boleh and "\n" not in tl and lw > 3 * lh                    # kotak lebar: utamakan satu baris
+    while True:
+        f = _font_gambar(uk)
+        baris = [tl] if satu else _bungkus_px(d, tl, f, lw)
+        if satu and d.textlength(tl, font=f) > lw and uk <= max(8, int(lh * 0.5)):
+            satu = False                                      # terlalu kecil bila satu baris: boleh dibungkus
+            uk = max(8, int(lh * 0.85))
+            continue
+        tinggi_b = (f.getbbox("Ag")[3] - f.getbbox("Ag")[1]) if hasattr(f, "getbbox") else uk
+        jarak = int(tinggi_b * 1.2)
+        total = jarak * (len(baris) - 1) + tinggi_b
+        if uk <= 8 or (total <= lh and all(d.textlength(x, font=f) <= lw for x in baris)):
+            return f, baris, tinggi_b, jarak, total, uk
+        uk -= 1
+
+
+def _lapis_mendatar(lebar, tinggi, tl, warna, tepi):
+    """Lapisan transparan lebar x tinggi berisi tl mendatar, di tengah."""
+    from PIL import Image, ImageDraw
+    lap = Image.new("RGBA", (max(1, lebar), max(1, tinggi)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lap)
+    lw, lh = lebar - 2, tinggi - 2
+    f, baris, _tb, jarak, total, uk = _teks_pas(d, tl, lw, lh)
+    y = (tinggi - total) // 2 - (f.getbbox("Ag")[1] if hasattr(f, "getbbox") else 0)
+    sw = max(1, uk // 12) if tepi else 0
+    for x in baris:
+        w = d.textlength(x, font=f)
+        d.text(((lebar - w) / 2, y), x, font=f, fill=warna + (255,), stroke_width=sw,
+               stroke_fill=(tepi + (255,)) if tepi else None)
+        y += jarak
+    return lap
+
+
+def _lapis_menurun(lebar, tinggi, tl, warna, tepi):
+    """Huruf ditumpuk dari atas ke bawah; kata-kata jadi kolom dari kanan ke kiri (gaya tulisan Jepang)."""
+    from PIL import Image, ImageDraw
+    lap = Image.new("RGBA", (max(1, lebar), max(1, tinggi)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lap)
+    kata = [k for k in tl.replace("\n", " ").split(" ") if k] or [tl]
+    uk = max(8, min(lebar, tinggi))
+    while True:
+        f = _font_gambar(uk)
+        tinggi_h = int(uk * 1.05)
+        lebar_h = max(d.textlength(c, font=f) for k in kata for c in k)
+        maks_baris = max(1, tinggi // max(1, tinggi_h))
+        kolom = []
+        for k in kata:                                   # kata panjang dipecah ke beberapa kolom
+            for i in range(0, len(k), maks_baris):
+                kolom.append(k[i:i + maks_baris])
+        lebar_k = lebar_h * 1.25
+        if uk <= 8 or (len(kolom) * lebar_k <= lebar and max(len(k) for k in kolom) * tinggi_h <= tinggi):
+            break
+        uk -= 1
+    sw = max(1, uk // 12) if tepi else 0
+    total_w = len(kolom) * lebar_k
+    x_kanan = (lebar + total_w) / 2
+    for i, k in enumerate(kolom):
+        cx = x_kanan - lebar_k * (i + 0.5)
+        y = (tinggi - len(k) * tinggi_h) / 2
+        for c in k:
+            w = d.textlength(c, font=f)
+            d.text((cx - w / 2, y), c, font=f, fill=warna + (255,), stroke_width=sw,
+                   stroke_fill=(tepi + (255,)) if tepi else None)
+            y += tinggi_h
+    return lap
+
+
+def _gambar_teks(kerja, kotak, tl, warna, tepi, arah="mendatar"):
+    x0, y0, x1, y1 = kotak
+    lebar, tinggi = x1 - x0, y1 - y0
+    if arah == "putar":
+        lap = _lapis_mendatar(tinggi, lebar, tl, warna, tepi).rotate(-90, expand=True)
+    elif arah == "menurun":
+        lap = _lapis_menurun(lebar, tinggi, tl, warna, tepi)
+    else:
+        lap = _lapis_mendatar(lebar, tinggi, tl, warna, tepi)
+    kerja.alpha_composite(lap, (x0, y0))
+
+
 def gambar_tulis_ulang(im, blok):
     """Hapus tulisan asli di setiap kotak lalu gambar terjemahannya. im: PIL Image -> Image baru (mode sama)."""
     from PIL import Image, ImageDraw, ImageFilter, ImageStat
@@ -19132,7 +19189,7 @@ def gambar_tulis_ulang(im, blok):
         except Exception:
             continue
         tl = str(b.get("terjemahan") or "").strip()
-        if not tl:
+        if not tl or b.get("aktif") is False:
             continue
         x0, x1 = sorted((int(x0 * W / 1000), int(x1 * W / 1000)))
         y0, y1 = sorted((int(y0 * H / 1000), int(y1 * H / 1000)))
@@ -19162,30 +19219,7 @@ def gambar_tulis_ulang(im, blok):
         latar = tuple(int(v) for v in ImageStat.Stat(isi.convert("RGB")).median)
         warna = _warna(b.get("warna"), _kontras(latar))
         tepi = _warna(b.get("tepi"), None) if b.get("tepi") else None
-        d = ImageDraw.Draw(kerja)
-        lw, lh = x1 - x0 - 2, y1 - y0 - 2
-        uk = max(8, int(lh * 0.85))
-        satu = "\n" not in tl and lw > 3 * lh                    # kotak lebar: utamakan satu baris
-        while True:
-            f = _font_gambar(uk)
-            baris = [tl] if satu else _bungkus_px(d, tl, f, lw)
-            if satu and d.textlength(tl, font=f) > lw and uk <= max(8, int(lh * 0.5)):
-                satu = False                                      # terlalu kecil bila satu baris: boleh dibungkus
-                uk = max(8, int(lh * 0.85))
-                continue
-            tinggi_b = (f.getbbox("Ag")[3] - f.getbbox("Ag")[1]) if hasattr(f, "getbbox") else uk
-            jarak = int(tinggi_b * 1.2)
-            total = jarak * (len(baris) - 1) + tinggi_b
-            if uk <= 8 or (total <= lh and all(d.textlength(x, font=f) <= lw for x in baris)):
-                break
-            uk -= 1
-        y = y0 + (y1 - y0 - total) // 2 - (f.getbbox("Ag")[1] if hasattr(f, "getbbox") else 0)
-        sw = max(1, uk // 12) if tepi else 0
-        for x in baris:
-            w = d.textlength(x, font=f)
-            d.text((x0 + (x1 - x0 - w) / 2, y), x, font=f, fill=warna + (255,), stroke_width=sw,
-                   stroke_fill=(tepi + (255,)) if tepi else None)
-            y += jarak
+        _gambar_teks(kerja, kotak, tl, warna, tepi, b.get("arah") or arah_bawaan(b))
     if mode in ("RGBA", "LA", "PA") or (mode == "P" and "transparency" in im.info):
         return kerja
     return kerja.convert("RGB") if mode != "L" else kerja.convert("L")
@@ -19263,89 +19297,336 @@ def _istilah_gambar(pr):
     return "\nPakai istilah/nama ini secara konsisten:\n" + "\n".join(g[:40])
 
 
-def gambar_ai(pr, kata=None, maks=None):
-    """Terjemahkan tulisan di gambar game secara otomatis. Hasil ke gambar/<jalur asli> (dipakai Inject)."""
+# ---------- Terjemahkan gambar: pilih folder -> pindai (AI) -> cek & edit -> buat ----------
+def _gbr_w_file(pr):
+    return os.path.join(_gbr_dir(pr)[0], "wizard.json")
+
+
+def gbr_status(pr):
+    f = _gbr_w_file(pr)
+    try:
+        st = baca_json(f) if os.path.exists(f) else {}
+    except Exception:
+        st = {}
+    st.setdefault("folder", None)
+    st.setdefault("hasil", {})
+    return st
+
+
+def gbr_simpan(pr, st):
+    simpan_json(_gbr_w_file(pr), st)
+
+
+def gbr_saran(folder):
+    """Folder yang biasanya berisi gambar bertulisan."""
+    f = folder.replace(PEMISAH_ARSIP, "/")
+    return bool(GBR_AI_FOLDER.search(f)) and not GBR_AI_LEWATI.search(f)
+
+
+def _gbr_semua(pr):
+    """Semua gambar yang bisa diterjemahkan (berkas lepas + isi arsip RPA/RGSS). -> {folder: [rel, ...]}"""
+    akar = _jelajah_akar(pr)
+    out = {}
+    for r, ds, fs in os.walk(akar):
+        ds[:] = sorted(d for d in ds if not d.startswith(".") and d not in ("_asli", "_kerja", "__pycache__", "_android"))
+        for f in sorted(fs):
+            full = os.path.join(r, f)
+            rel = os.path.relpath(full, akar).replace(os.sep, "/")
+            j = jelajah_jenis(f)
+            if j == "gambar" and not f.lower().endswith((".ico",)):
+                out.setdefault(os.path.dirname(rel), []).append(rel)
+            elif j == "arsip" and _tanda_arsip(full):
+                try:
+                    a = _arsip_j(full)
+                except Exception:
+                    continue
+                if a.jenis not in ("RPA", "RGSS"):
+                    continue
+                for nama in sorted(a.isi):
+                    if jelajah_jenis(nama) == "gambar":
+                        d = nama.rsplit("/", 1)[0] if "/" in nama else ""
+                        out.setdefault(rel + PEMISAH_ARSIP + d, []).append(rel + PEMISAH_ARSIP + nama)
+    return out
+
+
+def gbr_folder_daftar(pr):
+    """Folder gambar untuk dipilih. -> [{"folder", "jumlah", "saran", "contoh": [rel x3], "dipindai", "bertulisan"}]"""
+    st = gbr_status(pr)
+    hasil = st["hasil"]
+    out = []
+    for d, fs in _gbr_semua(pr).items():
+        out.append({"folder": d, "jumlah": len(fs), "saran": gbr_saran(d), "contoh": fs[:3],
+                    "dipindai": sum(1 for f in fs if f in hasil),
+                    "bertulisan": sum(1 for f in fs if hasil.get(f, {}).get("status") == "teks")})
+    out.sort(key=lambda x: (not x["saran"], x["folder"].lower()))
+    return out
+
+
+def gbr_pilih_otomatis(pr):
+    return [x["folder"] for x in gbr_folder_daftar(pr) if x["saran"]]
+
+
+def _gbr_buka(pr, rel):
+    """-> (bytes asli, hasil jelajah_urai) untuk gambar game."""
+    asli = jelajah_data(pr, rel)
+    h = jelajah_urai(pr, rel.rsplit("/", 1)[-1].split(PEMISAH_ARSIP)[-1], asli)
+    if h.get("gambar") is None:
+        raise ValueError(h.get("catatan") or "bukan gambar yang terbaca")
+    return asli, h
+
+
+def _gbr_rapikan(blok):
+    out = []
+    for b in blok or []:
+        try:
+            box = [float(v) for v in b["box_2d"]][:4]
+        except Exception:
+            continue
+        if len(box) != 4:
+            continue
+        menurun = str(b.get("arah", "")).lower() in ("menurun", "vertikal", "vertical")
+        tl = str(b.get("terjemahan") or "").strip()
+        out.append({"box_2d": box, "teks": str(b.get("teks") or ""), "terjemahan": tl, "tl_ai": tl,
+                    "warna": b.get("warna"), "tepi": b.get("tepi"), "tebal": b.get("tebal", True),
+                    "asli_menurun": menurun, "arah": "mendatar", "aktif": bool(tl)})
+    return out
+
+
+def gbr_pindai(pr, folder=None, file=None, ulang=False):
+    """Kirim gambar ke AI untuk dibaca tulisannya + diterjemahkan. Gambar BELUM diubah.
+    folder: daftar folder (None = pilihan terakhir / otomatis); file: daftar rel tertentu. -> jumlah gambar bertulisan baru"""
     try:
         from PIL import Image
     except ImportError:
         print("  Pillow belum terpasang (Termux: pkg install python-pillow).")
         return 0
-    daftar = _muat_daftar_gambar(pr)
-    if not daftar:
-        if not pindai_gambar(pr, salin_ke_kerja=False):
-            return 0
-        daftar = _muat_daftar_gambar(pr)
-    d, kerja, fd = _gbr_dir(pr)
-    maks = int(maks or SET.get("gambar_ai_maks", 40))
-    kata = (kata or "").strip().lower()
-    calon = []
-    for e in daftar:
-        f = e["file"]
-        if e.get("ada_teks") is False or e.get("status") == "selesai":
-            continue
-        if kata:
-            if kata not in f.lower():
-                continue
-        elif GBR_AI_LEWATI.search(f) or not GBR_AI_FOLDER.search(f):
-            continue
-        if e.get("ukuran_asli") and min(e["ukuran_asli"]) < 24:
-            continue
-        calon.append(e)
+    st = gbr_status(pr)
+    semua = _gbr_semua(pr)
+    if file is None:
+        if folder is None:
+            folder = st.get("folder") or gbr_pilih_otomatis(pr)
+        st["folder"] = list(folder)
+        file = [f for d in folder for f in semua.get(d, [])]
+    calon = [f for f in file if ulang or f not in st["hasil"] or st["hasil"][f].get("status") == "gagal"]
+    gbr_simpan(pr, st)
     if not calon:
-        print("  Tidak ada gambar yang perlu diperiksa (sudah semua, atau tidak ada di folder judul/gambar/sistem). "
-              "Isi kata kunci nama file untuk memilih gambar lain.")
+        print("  Semua gambar terpilih sudah dipindai. Lanjut ke Cek & edit.")
         return 0
-    print(f"  {len(calon)} gambar akan diperiksa AI" + (f" (dibatasi {maks}; sisanya di putaran berikutnya)" if len(calon) > maks else "") + ".")
+    print(f"  {len(calon)} gambar dipindai AI (1 permintaan per gambar). Gambar belum diubah sampai kamu menekan Buat.")
     prompt = PROMPT_GAMBAR.format(istilah=_istilah_gambar(pr), tujuan=nama_tujuan())
-    os.makedirs(os.path.join(d, "ai"), exist_ok=True)
-    n_ubah = n_kosong = 0
-    for i, e in enumerate(calon[:maks], 1):
-        src = os.path.join(pr.root, *e["file"].split("/"))
-        try:
-            with Image.open(src) as im:
-                im.load()
+    bar = Progres("Pindai tulisan", len(calon), len(calon))
+    bar.mulai()
+    n_teks = 0
+    try:
+        for i, rel in enumerate(calon, 1):
+            try:
+                asli, h = _gbr_buka(pr, rel)
+                im = h["gambar"]
+                if min(im.size) < 24:
+                    st["hasil"][rel] = {"status": "kosong", "blok": [], "ukuran": list(im.size)}
+                    bar.tambah(ok=1)
+                    continue
                 kirim = im.convert("RGB")
                 if max(kirim.size) > 1536:
                     kirim.thumbnail((1536, 1536))
                 buf = io.BytesIO()
                 kirim.save(buf, "JPEG", quality=88)
-                blok, st = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt)
+                blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt)
                 if blok is None:
-                    print(f"  [!] AI gambar tidak tersedia ({st}). Perlu key Gemini dengan kuota tersisa.")
+                    print(f"  [!] AI gambar tidak tersedia ({status}). Perlu key Gemini dengan kuota tersisa. "
+                          f"Jalankan lagi nanti untuk melanjutkan; yang sudah dipindai tersimpan.")
                     break
-                simpan_json(os.path.join(d, "ai", _nama_datar(e["file"]) + ".json"), blok)
-                if not blok:
-                    e["ada_teks"] = False
-                    n_kosong += 1
-                    print(f"  [{i}/{min(maks, len(calon))}] {e['file']}: tidak ada tulisan")
-                    continue
-                hasil = gambar_tulis_ulang(im, blok)
-                tujuan = os.path.join(folder_gambar(pr), *e["file"].split("/"))
-                os.makedirs(os.path.dirname(tujuan), exist_ok=True)
-                low = e["file"].lower()
-                if low.endswith((".jpg", ".jpeg")):
-                    hasil.convert("RGB").save(tujuan, "JPEG", quality=95)
-                elif low.endswith(".webp"):
-                    hasil.save(tujuan, "WEBP", quality=95)
-                elif low.endswith(".bmp"):
-                    hasil.convert("RGB").save(tujuan, "BMP")
+                blok = _gbr_rapikan(blok)
+                lama = st["hasil"].get(rel, {})
+                st["hasil"][rel] = {"status": "teks" if blok else "kosong", "blok": blok, "ukuran": list(im.size),
+                                    "lewati": False, "dibuat": False, "tertulis": bool(lama.get("tertulis")),
+                                    "waktu": int(time.time())}
+                if blok:
+                    n_teks += 1
+                    print(f"  [{i}/{len(calon)}] {rel}: " + " | ".join(f"{b['teks']} -> {b['terjemahan']}" for b in blok)[:160])
                 else:
-                    hasil.save(tujuan, "PNG")
-                e["ada_teks"], e["status"], e["ai"] = True, "selesai", True
-                n_ubah += 1
-                print(f"  [{i}/{min(maks, len(calon))}] {e['file']}: " + " | ".join(
-                    f"{b.get('teks', '')} -> {b.get('terjemahan', '')}" for b in blok)[:160])
-        except KeyboardInterrupt:
-            raise
+                    print(f"  [{i}/{len(calon)}] {rel}: tidak ada tulisan")
+            except KeyboardInterrupt:
+                raise
+            except Exception as ex:
+                st["hasil"][rel] = {"status": "gagal", "blok": [], "galat": str(ex)}
+                print(f"  [!] {rel}: {ex}")
+            bar.tambah(ok=1)
+            gbr_simpan(pr, st)
+    finally:
+        gbr_simpan(pr, st)
+        bar.selesai()
+    total = sum(1 for v in st["hasil"].values() if v.get("status") == "teks")
+    print(f"  Selesai: {n_teks} gambar bertulisan ditemukan (total {total}). Cek & edit terjemahannya, lalu Buat gambar.")
+    return n_teks
+
+
+def gbr_daftar(pr):
+    """Gambar bertulisan untuk dicek, dikelompokkan per folder (urut nama)."""
+    st = gbr_status(pr)
+    out = []
+    for rel, v in sorted(st["hasil"].items()):
+        if v.get("status") != "teks":
+            continue
+        out.append({"rel": rel, "folder": rel.rsplit("/", 1)[0] if "/" in rel else "", "blok": v["blok"],
+                    "ukuran": v.get("ukuran"), "lewati": bool(v.get("lewati")), "dibuat": bool(v.get("dibuat")),
+                    "siap": not v.get("lewati") and any(b.get("aktif") and b.get("terjemahan") for b in v["blok"])})
+    kosong = sum(1 for v in st["hasil"].values() if v.get("status") == "kosong")
+    gagal = sum(1 for v in st["hasil"].values() if v.get("status") == "gagal")
+    return {"gambar": out, "kosong": kosong, "gagal": gagal, "folder": st.get("folder")}
+
+
+def gbr_ubah(pr, rel, i=None, terjemahan=None, aktif=None, arah=None, lewati=None):
+    """Ubah satu tulisan (i) atau satu gambar (lewati). Mengubah = gambar perlu dibuat ulang."""
+    st = gbr_status(pr)
+    v = st["hasil"].get(rel)
+    if not v:
+        raise ValueError("gambar belum dipindai")
+    if lewati is not None:
+        v["lewati"] = bool(lewati)
+    if i is not None:
+        b = v["blok"][int(i)]
+        if terjemahan is not None:
+            b["terjemahan"] = str(terjemahan).strip()
+        if aktif is not None:
+            b["aktif"] = bool(aktif)
+        if arah is not None:
+            if arah not in ARAH_TULISAN:
+                raise ValueError("arah tidak dikenal")
+            b["arah"] = arah
+    v["dibuat"] = False
+    gbr_simpan(pr, st)
+    return v
+
+
+def gbr_render(pr, rel, maks=None):
+    """Gambar hasil (PIL) dari data terkini; maks = batas sisi untuk pratinjau."""
+    st = gbr_status(pr)
+    v = st["hasil"].get(rel)
+    if not v:
+        raise ValueError("gambar belum dipindai")
+    _, h = _gbr_buka(pr, rel)
+    im = h["gambar"]
+    hasil = gambar_tulis_ulang(im, v["blok"]) if not v.get("lewati") else im
+    if maks and max(hasil.size) > maks:
+        hasil = hasil.copy()
+        hasil.thumbnail((maks, maks))
+    return hasil, h["gambar"]
+
+
+def gbr_buat(pr, rel_pilih=None):
+    """Tulis gambar hasil (format asli game) ke folder gambar pengganti; dipasang saat Inject. -> jumlah dibuat"""
+    st = gbr_status(pr)
+    n = n_hapus = 0
+    for rel, v in sorted(st["hasil"].items()):
+        if v.get("status") != "teks" or (rel_pilih and rel not in rel_pilih):
+            continue
+        tujuan = os.path.join(folder_gambar(pr), *jelajah_tujuan_ganti(pr, rel).split("/"))
+        pakai = not v.get("lewati") and any(b.get("aktif") and b.get("terjemahan") for b in v["blok"])
+        if not pakai:
+            if v.get("tertulis") and os.path.isfile(tujuan):
+                os.remove(tujuan)
+                n_hapus += 1
+            v["dibuat"] = v["tertulis"] = False
+            continue
+        if v.get("dibuat") and os.path.isfile(tujuan):
+            continue
+        try:
+            asli, h = _gbr_buka(pr, rel)
+            data = kode_format_asli(pr, asli, h, gambar_tulis_ulang(h["gambar"], v["blok"]))
+            os.makedirs(os.path.dirname(tujuan), exist_ok=True)
+            tulis_atomik(tujuan, data)
+            v["dibuat"] = v["tertulis"] = True
+            n += 1
         except Exception as ex:
-            print(f"  [!] {e['file']}: {ex}")
-        finally:
-            simpan_json(fd, {"gambar": daftar})
-    print(f"  Selesai: {n_ubah} gambar diterjemahkan, {n_kosong} tanpa tulisan. Hasil di {folder_gambar(pr)}.")
-    if n_ubah:
-        print("  Periksa hasilnya, lalu jalankan Inject (menu 3) untuk memasukkannya ke game. "
-              "Gambar yang kurang rapi bisa diedit manual: hapus filenya dari folder gambar/ lalu ganti sendiri.")
-    return n_ubah
+            print(f"  [!] {rel}: {ex}")
+    gbr_simpan(pr, st)
+    print(f"  {n} gambar dibuat" + (f", {n_hapus} pengganti lama dihapus (dilewati)" if n_hapus else "") +
+          f". Hasil di {folder_gambar(pr)}; dipasang ke game saat Inject.")
+    return n
+
+
+def gambar_ai(pr, kata=None, maks=None):
+    """Sekali jalan: pilih otomatis (atau kata kunci nama file) -> pindai -> langsung buat. -> jumlah gambar dibuat"""
+    st = gbr_status(pr)
+    semua = _gbr_semua(pr)
+    kata = (kata or "").strip().lower()
+    if kata:
+        file = [f for fs in semua.values() for f in fs if kata in f.lower()]
+    else:
+        file = [f for d in (st.get("folder") or gbr_pilih_otomatis(pr)) for f in semua.get(d, [])]
+    if maks:
+        file = file[:int(maks)]
+    if not file:
+        print("  Tidak ada gambar di folder judul/gambar/sistem. Pilih folder sendiri di menu Terjemahkan gambar.")
+        return 0
+    gbr_pindai(pr, file=file)
+    st = gbr_status(pr)
+    baru = [f for f in file if st["hasil"].get(f, {}).get("status") == "teks" and not st["hasil"][f].get("dibuat")]
+    if not baru:
+        print("  Tidak ada gambar baru yang perlu dibuat.")
+        return 0
+    return gbr_buat(pr, set(baru))
+
+
+def aksi_gambar(pr):
+    """Menu teks: pilih folder (nomor, bisa beberapa) -> pindai -> cek & edit -> buat."""
+    while True:
+        d = gbr_daftar(pr)
+        siap = sum(1 for g in d["gambar"] if g["siap"])
+        UI.menu("Terjemahkan gambar", [(None, [
+            ("1", "Pilih folder (otomatis atau sendiri, bisa beberapa)"),
+            ("2", "Pindai tulisan dengan AI (gambar belum diubah)"),
+            ("3", f"Cek & edit hasil ({len(d['gambar'])} gambar bertulisan)"),
+            ("4", f"Buat gambar ({siap} siap)"),
+            ("5", "Masukkan ke game (Inject)"),
+            ("6", f"Mode ukuran gambar pengganti: {SET.get('gambar_ukuran', 'pad')}"),
+            ("0", "Kembali")])], status=[f"Folder dipilih: {', '.join(d['folder'] or []) or '(otomatis)'}"])
+        p = tanya("Pilih", "0")
+        if p == "0":
+            return
+        if p == "1":
+            fl = gbr_folder_daftar(pr)
+            for i, x in enumerate(fl, 1):
+                print(f"  {i:3}. {'*' if x['saran'] else ' '} {x['folder'] or '(folder game)'}  ({x['jumlah']} gambar)")
+            print("  * = disarankan (biasanya bertulisan)")
+            j = tanya("Nomor folder, pisahkan koma (mis. 1,3,4) | Enter = otomatis", "").strip()
+            if j:
+                pil = [fl[int(x) - 1]["folder"] for x in re.split(r"[,\s]+", j) if x.isdigit() and 0 < int(x) <= len(fl)]
+            else:
+                pil = [x["folder"] for x in fl if x["saran"]]
+            st = gbr_status(pr)
+            st["folder"] = pil
+            gbr_simpan(pr, st)
+            print(f"  {len(pil)} folder dipilih.")
+        elif p == "2":
+            gbr_pindai(pr)
+        elif p == "3":
+            for gi, g in enumerate(d["gambar"], 1):
+                print(f"\n  [{gi}] {g['rel']}" + ("  (dilewati)" if g["lewati"] else ""))
+                for bi, b in enumerate(g["blok"], 1):
+                    print(f"      {bi}. {'✓' if b['aktif'] else '✗'} {b['teks']}  ->  {b['terjemahan']}  [{b.get('arah', 'mendatar')}]")
+            j = tanya("Ubah: nomor gambar.nomor tulisan (mis. 2.1) | L<n> = lewati/pakai gambar | Enter = kembali", "").strip()
+            m = re.fullmatch(r"(\d+)\.(\d+)", j)
+            if m:
+                g = d["gambar"][int(m.group(1)) - 1]
+                bi = int(m.group(2)) - 1
+                tl = tanya("Terjemahan baru (- = biarkan tulisan asli, Enter = tetap)", "").strip()
+                arah = tanya("Arah: 1 mendatar | 2 diputar | 3 menurun | Enter = tetap", "").strip()
+                gbr_ubah(pr, g["rel"], bi, terjemahan=None if not tl or tl == "-" else tl, aktif=False if tl == "-" else (True if tl else None),
+                         arah={"1": "mendatar", "2": "putar", "3": "menurun"}.get(arah))
+            elif re.fullmatch(r"[lL]\d+", j):
+                g = d["gambar"][int(j[1:]) - 1]
+                gbr_ubah(pr, g["rel"], lewati=not g["lewati"])
+        elif p == "4":
+            gbr_buat(pr)
+        elif p == "5":
+            aksi_inject(pr)
+        elif p == "6":
+            urut = ["pad", "crop", "resize", "otomatis", "mati"]
+            SET["gambar_ukuran"] = urut[(urut.index(SET["gambar_ukuran"]) + 1) % len(urut)] if SET["gambar_ukuran"] in urut else "pad"
+            simpan_pengaturan()
+            print(KET_GAMBAR[SET["gambar_ukuran"]])
 
 
 # ==========================================================
@@ -22574,6 +22855,41 @@ def jelajah_ekspor_folder(pr, rel, batas=3000):
     return path, n
 
 
+def kode_format_asli(pr, asli, h, im, catatan=None):
+    """Gambar baru (PIL) -> bytes berformat sama dengan berkas asli game (ukuran disamakan, MV dienkripsi ulang,
+    TLG5, XYZ, JPEG/WebP/BMP/PNG). h = hasil jelajah_urai(berkas asli)."""
+    catatan = catatan if catatan is not None else []
+    uk = h["gambar"].size
+    if im.size != uk:
+        mode = SET.get("gambar_ukuran", "pad")
+        im = sesuaikan_ukuran(im, uk[0], uk[1], "resize" if mode in ("paksa", "otomatis", "resize") else ("pad" if mode == "mati" else mode))
+        catatan.append(f"ukuran disamakan ke {uk[0]}x{uk[1]}")
+    fmt = h.get("format", "")
+    buf = io.BytesIO()
+    if "TLG" in fmt:
+        data = tlg5_tulis(im)
+    elif "XYZ" in fmt:
+        data = xyz_tulis(im)
+    elif "JPEG" in fmt:
+        im.convert("RGB").save(buf, "JPEG", quality=95)
+        data = buf.getvalue()
+    elif "WebP" in fmt:
+        im.save(buf, "WEBP", lossless=True)
+        data = buf.getvalue()
+    elif "BMP" in fmt:
+        im.convert("RGB").save(buf, "BMP")
+        data = buf.getvalue()
+    else:
+        if im.mode not in ("RGB", "RGBA"):
+            im = im.convert("RGBA")
+        im.save(buf, "PNG")
+        data = buf.getvalue()
+    if asli[:5] == b"RPGMV":
+        data = mv_kunci_aset(data, asli[:16], _kunci_mv_tebak(pr))
+        catatan.append("dienkripsi ulang seperti aslinya")
+    return data
+
+
 def jelajah_ganti(pr, rel, sumber):
     """Pasang berkas suntingan (PNG/JPG/OGG biasa) menggantikan berkas game: diubah ke format aslinya
     (dienkripsi ulang MV/MZ, XYZ, TLG, dsb), disamakan ukurannya, lalu ditaruh di folder gambar pengganti
@@ -22587,46 +22903,19 @@ def jelajah_ganti(pr, rel, sumber):
     with open(sumber, "rb") as f:
         baru = f.read()
     catatan = []
-    n = nama.lower()
-    mv = asli[:5] == b"RPGMV"
     if h["jenis"] == "gambar":
         im = Image.open(io.BytesIO(baru))
         im.load()
-        uk = h["gambar"].size
-        if im.size != uk:
-            mode = SET.get("gambar_ukuran", "pad")
-            im = sesuaikan_ukuran(im, uk[0], uk[1], "resize" if mode in ("paksa", "otomatis", "resize") else ("pad" if mode == "mati" else mode))
-            catatan.append(f"ukuran disamakan ke {uk[0]}x{uk[1]}")
-        fmt = h.get("format", "")
-        buf = io.BytesIO()
-        if "TLG" in fmt:
-            data = tlg5_tulis(im)
-        elif "XYZ" in fmt:
-            data = xyz_tulis(im)
-        elif "JPEG" in fmt:
-            im.convert("RGB").save(buf, "JPEG", quality=95)
-            data = buf.getvalue()
-        elif "WebP" in fmt:
-            im.save(buf, "WEBP", lossless=True)
-            data = buf.getvalue()
-        elif "BMP" in fmt:
-            im.convert("RGB").save(buf, "BMP")
-            data = buf.getvalue()
-        else:
-            if im.mode not in ("RGB", "RGBA"):
-                im = im.convert("RGBA")
-            im.save(buf, "PNG")
-            data = buf.getvalue()
+        data = kode_format_asli(pr, asli, h, im, catatan)
     else:
         t = _jenis_isi(baru)
         harus = h["audio"][1] if h.get("audio") else None
         if not t or t[1] != harus:
             raise ValueError(f"Berkas pengganti harus berformat sama dengan aslinya ({(harus or '?').lstrip('.').upper()}).")
         data = baru
-    if mv:
-        kunci = _kunci_mv_tebak(pr)
-        data = mv_kunci_aset(data, asli[:16], kunci)
-        catatan.append("dienkripsi ulang seperti aslinya")
+        if asli[:5] == b"RPGMV":
+            data = mv_kunci_aset(data, asli[:16], _kunci_mv_tebak(pr))
+            catatan.append("dienkripsi ulang seperti aslinya")
     tujuan = os.path.join(folder_gambar(pr), *jelajah_tujuan_ganti(pr, rel).split("/"))
     os.makedirs(os.path.dirname(tujuan), exist_ok=True)
     tulis_atomik(tujuan, data)
@@ -22770,7 +23059,7 @@ def jalankan_menu(pr):
                 ("10", "Istilah wajib & cek mutu terjemahan"),
                 ("9", "Kamus (terjemahan yang dipakai ulang)"),
                 ("12", "Tinjau teks berisiko (komentar/script/plugin)"),
-                ("13", "Gambar berisi tulisan: pindai & ganti"),
+                ("13", "Terjemahkan tulisan di gambar: pilih folder, pindai AI, cek & edit, buat"),
                 ("14", "Cari kalimat yang belum terambil (RPG Maker XP/VX/Ace)"),
                 ("16", "Penjelajah berkas game (TLG, XYZ, MV terenkripsi, arsip XP3/RPA/RGSS/PCK)")]),
             ("Android", ([("K", "Buat APK hasil terjemahan", "", "APK baru + tanda tangan, siap dipasang.")] if apk else []) +

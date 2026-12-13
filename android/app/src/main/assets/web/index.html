@@ -404,6 +404,44 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
   .toast{bottom:calc(28px + env(safe-area-inset-bottom));margin-left:50px}
   #tBeranda .ubin{grid-template-columns:repeat(4,1fr)}
 }
+/* ===== v1.1.3: tab layar game, bilah proses mini, aktivitas, terjemahkan gambar ===== */
+.gtabs{display:flex;gap:4px;background:var(--pn2);border:1px solid var(--ln);border-radius:14px;padding:4px;margin:4px 0 12px}
+.gtabs button{flex:1;min-width:0;border:0;background:transparent;border-radius:10px;padding:9px 2px;font:inherit;font-size:13.5px;font-weight:700;color:var(--mut);cursor:pointer;transition:background-color .2s,color .2s}
+.gtabs button.on{background:var(--pn);color:var(--ac);box-shadow:var(--bay)}
+.gtabs button .n{display:inline-block;min-width:18px;font-size:11px;padding:0 5px;border-radius:9px;background:var(--ac2);color:var(--ac);margin-left:3px}
+#mini{position:fixed;left:12px;right:12px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:16;background:#151d42;color:#fff;border-radius:16px;padding:10px 12px;display:none;align-items:center;gap:10px;box-shadow:var(--bay2);cursor:pointer;max-width:720px;margin:0 auto;animation:naik .35s var(--ease)}
+#mini.on{display:flex}
+body.tanpaNav #mini{bottom:calc(12px + env(safe-area-inset-bottom))}
+body.adaBawah #mini{bottom:calc(84px + env(safe-area-inset-bottom))}
+#mini .t{flex:1;min-width:0}#mini b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mini .k{display:block;font-size:12px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mini .pb{display:block;height:4px;margin-top:6px;background:rgba(255,255,255,.18)}#mini .pb i{background:#7fb0ff}
+#mini .ring{width:24px;height:24px;border:3px solid rgba(255,255,255,.2);border-top-color:#7fb0ff;border-radius:50%;animation:p .9s linear infinite;flex:none}
+#mini .ok{width:26px;height:26px;border-radius:50%;background:var(--ok);display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
+#mini .ok.gagal{background:var(--wr)}
+#mini .pct{font-weight:800;font-size:15px;flex:none}
+body.adaMini .layar{padding-bottom:170px}
+body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMini.tanpaNav .toast{bottom:calc(96px + env(safe-area-inset-bottom))}
+.wz{display:flex;align-items:flex-start;margin:2px 0 14px}
+.wz .gr{flex:0 0 8px;height:2px;background:var(--ln);margin-top:15px}
+.wz button{flex:1;min-width:0;border:0;background:none;font:inherit;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--mut);font-size:12px;font-weight:700;cursor:pointer;padding:0}
+.wz .bul{width:30px;height:30px;border-radius:50%;border:2px solid var(--ln);display:flex;align-items:center;justify-content:center;background:var(--pn)}
+.wz button.on{color:var(--ac)}.wz button.on .bul{border-color:var(--ac);background:var(--ac);color:var(--actx)}
+.wz button.ok .bul{background:var(--ok);border-color:var(--ok);color:#fff}
+.gbF{display:flex;gap:10px;align-items:center;padding:11px 12px;border-top:1px solid var(--ln);cursor:pointer}
+.gbF:first-child{border-top:0}.gbF input{width:22px;height:22px;flex:none;accent-color:var(--ac)}
+.gbF .t{flex:1;min-width:0}.gbF .t b{display:block;font-size:14.5px;overflow-wrap:anywhere}.gbF .t span{font-size:12.5px;color:var(--mut)}
+.gbF .th{display:flex;gap:3px;flex:none}.gbF .th img,.gbF .th i{width:34px;height:34px;border-radius:7px;object-fit:cover;background:var(--pn2);display:block}
+.gbF.anak{padding-left:28px}
+.gbNav{display:flex;align-items:center;gap:8px;margin-bottom:10px}.gbNav select{flex:1;min-width:0;font:inherit;font-size:14px;padding:9px;border-radius:12px;border:1px solid var(--ln);background:var(--pn);color:var(--tx)}
+.gbDua{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 4px}.gbDua figure{margin:0;min-width:0}
+.gbDua img,.gbDua .kos{width:100%;border-radius:10px;display:block;background:repeating-conic-gradient(rgba(128,128,128,.18) 0 25%,transparent 0 50%) 0 0/16px 16px;min-height:80px;object-fit:contain;max-height:46vh}
+.gbDua figcaption{font-size:12px;color:var(--mut);text-align:center;margin-top:3px;font-weight:700}
+.gbB{border-top:1px solid var(--ln);padding:12px 0 4px}.gbB .o{font-size:13.5px;color:var(--mut);overflow-wrap:anywhere;margin-bottom:4px}
+.gbB textarea.isian{min-height:0;font:inherit;margin:2px 0 8px;resize:vertical}
+.gbB.mati textarea{opacity:.45}.gbB .pilih button{font-size:13px;min-height:34px;padding:4px 8px}
+.gbB .sakelar{margin:8px 0 0}
+.aktK .atas{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.aktK .besar{font-size:26px;font-weight:800;color:var(--ac)}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 :root.tenang *,:root.tenang *:before,:root.tenang *:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 </style>
@@ -428,44 +466,33 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
   <button class="btn p" id="bIzin" style="margin-top:10px">Beri izin</button>
 </div></section>
 
-<!-- ============ TAB: BERANDA ============ -->
-<section class="layar" id="tBeranda">
+<!-- ============ TAB: GAME (perpustakaan + cari + lanjutkan) ============ -->
+<section class="layar" id="tGame">
   <header><div class="logo app" style="width:40px;height:40px;border-radius:12px;margin:0 6px 0 0;box-shadow:none"><img src="logo.png" alt=""></div>
-    <div class="jdl"><h1>One Click Translate</h1><div class="sub">Terjemahkan game ke Bahasa Indonesia</div></div></header>
+    <div class="jdl"><h1>Game</h1><div class="sub" id="gSub">One Click Translate</div></div>
+    <button class="ib" id="gTambah" title="Tambah game"></button><button class="ib" id="gUrut" title="Urutkan"></button><button class="ib" id="gSegar" title="Pindai ulang"></button>
+  </header>
   <div class="isi">
-    <div class="cari"><span id="ikCari"></span><input id="bCari" placeholder="Cari fitur atau game… (mis. apk, editor, kompres)" autocomplete="off"></div>
+    <div class="cari"><span id="ikCari"></span><input id="bCari" placeholder="Cari game atau fitur… (mis. apk, gambar, kompres)" autocomplete="off"></div>
     <div id="hasilCari"></div>
     <div id="berandaIsi">
       <div id="bUpdate"></div>
-      <div id="bLanjut"></div>
       <div id="bMulai"></div>
-      <div class="judulb"><span>Aksi cepat</span><button class="ib" id="bAturCepat" title="Atur"></button></div>
-      <div class="ubin" id="bCepat"></div>
-      <div class="judulb"><span>Fitur utama</span></div>
-      <div id="bFitur"></div>
+      <div id="bLanjut"></div>
+      <div class="judulb" id="gJudulRak" style="margin-top:18px"><span>Perpustakaan</span></div>
+      <div class="saring" id="gSaring"></div>
+      <div id="gApk"></div>
+      <div class="rak" id="gRak"></div>
+      <div id="gLain"></div>
+      <button class="btn lebar" id="gAlat" style="margin-top:16px">Semua alat</button>
     </div>
   </div>
 </section>
 
-<!-- ============ TAB: GAME (perpustakaan) ============ -->
-<section class="layar" id="tGame">
-  <header>
-    <div class="jdl"><h1>Game</h1><div class="sub" id="gSub"></div></div>
-    <button class="ib" id="gTambah"></button><button class="ib" id="gCariB"></button><button class="ib" id="gUrut"></button><button class="ib" id="gSegar"></button>
-  </header>
-  <div class="isi">
-    <div class="cari" id="gCariK" style="display:none;margin-bottom:10px"><span id="ikCari2"></span><input id="gCari" placeholder="Cari nama game atau engine…" autocomplete="off"></div>
-    <div class="saring" id="gSaring"></div>
-    <div id="gApk"></div>
-    <div class="rak" id="gRak"></div>
-    <div id="gLain"></div>
-  </div>
-</section>
-
-<!-- ============ TAB: ALAT ============ -->
-<section class="layar" id="tAlat">
-  <header><div class="jdl"><h1>Alat</h1><div class="sub">Semua fitur. Ketuk ☆ untuk jadikan aksi cepat.</div></div></header>
-  <div class="isi" id="alatIsi"></div>
+<!-- ============ TAB: AKTIVITAS ============ -->
+<section class="layar" id="tAktif">
+  <header><div class="jdl"><h1>Aktivitas</h1><div class="sub">Proses yang berjalan, antrean, dan hasil</div></div><button class="ib" id="aSegar"></button></header>
+  <div class="isi" id="aIsi"></div>
 </section>
 
 <!-- ============ TAB: PENGATURAN ============ -->
@@ -534,6 +561,8 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
       <label class="sakelar" style="margin:0"><input type="checkbox" id="hematDaya"><span><b>Hemat baterai</b><br><span class="mut kecil">Saat baterai 20% ke bawah (tidak dicas) atau HP panas, terjemahan memakai 2 pekerja dan kompres 1 proses.</span></span></label>
     </div>
     <div class="judulb"><span>Lainnya</span></div>
+    <button class="li" id="setKamus"><span class="ikon hj" data-ik="buku"></span><span class="t"><b>Kamus global</b><span>Terjemahan yang dibagi antar semua game: lihat, ubah, hapus.</span></span></button>
+    <button class="li" id="setRuang"><span class="ikon mr" data-ik="hapus"></span><span class="t"><b>Bersihkan ruang penyimpanan</b><span>Cache kompres, sisa proses, APK lama.</span></span></button>
     <button class="li" id="setLanjut"><span class="ikon ab" data-ik="tune"></span><span class="t"><b>Pengaturan lanjutan</b><span>Cara bungkus baris, kamus, bahasa sumber, dll. Untuk pengguna mahir.</span></span></button>
     <button class="li" id="setUpdate"><span class="ikon hj" data-ik="pasang"></span><span class="t"><b>Pembaruan aplikasi</b><span id="setUpdateKet">Cek versi terbaru dan pasang langsung dari aplikasi.</span></span></button>
     <button class="li" id="setLog"><span class="ikon ab" data-ik="bagi"></span><span class="t"><b>Kirim log</b><span>Kumpulkan catatan error untuk laporan masalah (API key tidak ikut), lalu bagikan.</span></span></button>
@@ -544,7 +573,7 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
 
 <!-- ============ RUANG GAME ============ -->
 <section class="layar" id="sGame">
-  <header><button class="ib kembali"></button><div class="jdl"><h1 id="wgNama"></h1><div class="sub" id="wgSub"></div></div><button class="ib" id="wgSegar"></button></header>
+  <header><button class="ib kembali"></button><div class="jdl"><h1 id="wgNama"></h1><div class="sub" id="wgSub"></div></div><button class="ib" id="wgMenu" title="Lainnya"></button></header>
   <div class="isi" id="wgIsi"></div>
 </section>
 
@@ -558,9 +587,16 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
   <div class="isi" id="rIsi"></div>
 </section>
 
+<!-- ============ TERJEMAHKAN GAMBAR ============ -->
+<section class="layar" id="sGbr">
+  <header><button class="ib kembali"></button><div class="jdl"><h1>Terjemahkan gambar</h1><div class="sub" id="gbSub"></div></div></header>
+  <div class="isi"><div class="wz" id="gbWz"></div><div id="gbIsi"></div></div>
+  <div class="bawah" id="gbBawah" style="flex-wrap:wrap;align-items:center"></div>
+</section>
+
 <!-- ============ PROSES ============ -->
 <section class="layar" id="sProses">
-  <header><div id="pIkon"></div><div class="jdl"><h1 id="pJudul">Sedang bekerja…</h1><div class="sub"><span id="pSub">Boleh ditinggal: proses tetap jalan di latar belakang.</span><span class="tny" data-tny="latar" role="button" aria-label="Apa ini?">?</span></div></div></header>
+  <header><button class="ib" id="pKecil" title="Kecilkan"></button><div id="pIkon"></div><div class="jdl"><h1 id="pJudul">Sedang bekerja…</h1><div class="sub"><span id="pSub">Boleh ditinggal: proses tetap jalan di latar belakang.</span><span class="tny" data-tny="latar" role="button" aria-label="Apa ini?">?</span></div></div></header>
   <div class="isi">
     <div id="pGalat"></div>
     <div id="pLanjut"></div>
@@ -583,10 +619,10 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
   </div>
 </section>
 
+<div id="mini" role="button" aria-label="Buka proses"></div>
 <nav id="nav"><span id="navPil"></span>
-  <button data-tab="tBeranda"><span class="bg" data-ik="home"></span>Beranda</button>
   <button data-tab="tGame"><span class="bg" data-ik="lib"></span>Game</button>
-  <button data-tab="tAlat"><span class="bg" data-ik="tool"></span>Alat</button>
+  <button data-tab="tAktif"><span class="bg" data-ik="aktif"></span>Aktivitas</button>
   <button data-tab="tSet"><span class="bg" data-ik="set"></span>Pengaturan</button>
 </nav>
 
@@ -689,6 +725,9 @@ const P={
  cekmutu:"M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
  musik:"M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z",
  teks:"M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z",
+ more:"M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
+ aktif:"M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z",
+ kiri:"M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z",
  info:"M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"
 };
 const ik=(n,w)=>'<svg class="i" viewBox="0 0 24 24"'+(w?' style="width:'+w+'px;height:'+w+'px"':'')+'><path d="'+(P[n]||P.info)+'"/></svg>';
@@ -705,23 +744,24 @@ const FITUR=[
  {id:"kompres",ik:"kompres",w:"un",nama:"Kecilkan ukuran game",jalur:"Game › Kecilkan",ket:"Gambar/audio/video dikecilkan; file khusus PC bisa dibuang dari salinan Android.",kata:"kompres kecil ukuran ffmpeg png joiplay hapus buang exe dll",ruang:"kompres"},
  {id:"pulih",ik:"pulih",w:"mr",nama:"Pulihkan game asli",jalur:"Game › Pulihkan",ket:"Batalkan perubahan, kembalikan file asli.",kata:"pulih batal cadangan asli restore",ruang:"pulih"},
  {id:"berkas",ik:"folder",w:"or",nama:"Penjelajah berkas game",jalur:"Game › Penjelajah",ket:"Buka gambar/audio/teks game termasuk format khusus (TLG, XYZ, MV terenkripsi, arsip XP3/RPA/RGSS/PCK), simpan, atau ganti.",kata:"berkas file jelajah gambar tlg xyz rpgmvp arsip xp3 rpa rgss pck audio teks buka lihat ganti ekspor",ruang:"berkas"},
- {id:"lanjut",ik:"daftar",w:"ab",nama:"Tulisan di gambar & laporan",jalur:"Game › Lanjutan",ket:"Terjemahkan tulisan di gambar (AI), gambar bertulisan, laporan lengkap, kalimat terlewat.",kata:"lanjutan laporan gambar",ruang:"lanjut"},
+ {id:"gambar",ik:"gambar",w:"or",nama:"Terjemahkan tulisan di gambar",jalur:"Game › Gambar",ket:"Pilih folder, AI membaca tulisannya, kamu cek & edit, lalu gambar dibuat dengan format aslinya.",kata:"gambar tulisan vision ai judul menu pindai",ruang:"gambar"},
+ {id:"lanjut",ik:"daftar",w:"ab",nama:"Laporan & alat lain",jalur:"Game › Lanjutan",ket:"Laporan lengkap, kalimat terlewat, ekspor/impor.",kata:"lanjutan laporan",ruang:"lanjut"},
  {id:"kamusg",ik:"buku",w:"hj",nama:"Kamus global",jalur:"Alat",ket:"Lihat, cari, ubah, atau hapus terjemahan yang dibagi antar semua game.",kata:"kamus global memori terjemahan edit ubah hapus",aksi:()=>dorong("sKamus")},
  {id:"ruang",ik:"hapus",w:"mr",nama:"Bersihkan ruang penyimpanan",jalur:"Alat",ket:"Lihat apa yang memakan ruang (cache kompres, sisa proses, APK lama) lalu hapus yang tidak perlu.",kata:"bersihkan ruang penyimpanan cache hapus memori sampah sisa penuh",aksi:()=>bukaBersih()},
  {id:"kunci",ik:"kunci",w:"or",nama:"API key AI",jalur:"Pengaturan",ket:"Tempel key Gemini, Groq, atau OpenRouter (gratis).",kata:"api key gemini groq openrouter kunci",aksi:()=>keTab("tSet")},
  {id:"cek",ik:"sinyal",w:"hj",nama:"Cek koneksi AI",jalur:"Pengaturan",ket:"Uji apakah key dan model AI berfungsi.",kata:"cek koneksi kuota model",aksi:()=>jalankan("cek_ai",null,"Cek koneksi AI")},
  {id:"panduan",ik:"help",w:"ab",nama:"Panduan pemula",jalur:"Pengaturan",ket:"Penjelasan cara memakai langkah demi langkah.",kata:"panduan bantuan help cara",aksi:()=>bukaPanduan()}
 ];
-const GRUP=[["Mulai: tambah game",["tambah","folder","massal"]],["Kerjakan & periksa",["terjemah","periksa","kamusg"]],["Gambar & berkas game",["berkas","lanjut"]],["Hasil & bagikan",["apk","kompres"]],["Pemulihan & penyimpanan",["pulih","ruang"]],["AI & bantuan",["kunci","cek","panduan"]]];
+const GRUP=[["Mulai: tambah game",["tambah","folder","massal"]],["Kerjakan & periksa",["terjemah","periksa","kamusg"]],["Gambar & berkas game",["gambar","berkas","lanjut"]],["Hasil & bagikan",["apk","kompres"]],["Pemulihan & penyimpanan",["pulih","ruang"]],["AI & bantuan",["kunci","cek","panduan"]]];
 const fitur=id=>FITUR.find(f=>f.id===id);
 let FAV=ls("fav",["tambah","terjemah","periksa","kompres"]);
 
 // ---------------- status aplikasi ----------------
-const S={games:[],lain:[],apks:[],root:"",info:null,tab:"tBeranda",tumpuk:[],game:null,st:null,ruang:null,urut:ls("urut","nama"),cariG:""};
+const S={games:[],lain:[],apks:[],root:"",info:null,tab:"tGame",tumpuk:[],game:null,st:null,ruang:null,urut:ls("urut","nama"),cariG:""};
 const SAMPUL={};
 
 // ---------------- navigasi ----------------
-const TABS=["tBeranda","tGame","tAlat","tSet"];
+const TABS=["tGame","tAktif","tSet"];
 let arahNav="";
 function tampil(id){
   const lama=document.querySelector(".layar.on"),baru=$(id);
@@ -729,7 +769,8 @@ function tampil(id){
   document.querySelectorAll(".layar").forEach(s=>s.classList.toggle("on",s.id===id));
   $("nav").classList.toggle("on",TABS.indexOf(id)>=0);$("nav").classList.remove("sembunyi");document.body.classList.toggle("adaNav",TABS.indexOf(id)>=0);
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-tab")===S.tab));
-  window.scrollTo(0,0);document.body.classList.remove("gulir");
+  document.body.classList.toggle("tanpaNav",TABS.indexOf(id)<0);document.body.classList.toggle("adaBawah",!!(baru&&baru.querySelector(".bawah"))&&id!=="sProses");
+  window.scrollTo(0,0);document.body.classList.remove("gulir");miniAtur();
   if(lama!==baru&&baru){const isi=baru.querySelector(".isi");if(isi){isi.classList.remove("stg");void isi.offsetWidth;isi.classList.add("stg");clearTimeout(isi._stg);isi._stg=setTimeout(()=>isi.classList.remove("stg"),800)}S.stgRak=id==="tGame"}
   geserPil();
 }
@@ -755,13 +796,14 @@ document.addEventListener("pointerdown",ev=>{
   el.appendChild(s);setTimeout(()=>s.remove(),650);
 },{passive:true});
 function layarAktif(){return S.tumpuk.length?S.tumpuk[S.tumpuk.length-1]:S.tab}
-function keTab(t){S.tab=t;S.tumpuk=[];if((t==="tGame"||t==="tBeranda")&&Date.now()-(S.muatT||0)>3000) muatData();tampil(t);render(t)}
+function keTab(t){S.tab=t;S.tumpuk=[];if(t==="tGame"&&Date.now()-(S.muatT||0)>3000) muatData();tampil(t);render(t)}
 function dorong(id){S.tumpuk.push(id);arahNav="maju";tampil(id);render(id)}
 function mundur(){
+  if(layarAktif()==="sProses"&&jalan){kecilkanProses();return}
   if(layarAktif()==="sRuang"&&S.ruang==="berkas"&&S.pjRel&&S.pjInduk!=null&&!$("lembar").classList.contains("on")){S.pjRel=S.pjInduk;S.pjCari="";render("sRuang");return}
   if(S.tumpuk.pop()==="sRuang"&&S.ruangT){S.ruangT.pop();if(S.ruangT.length) S.ruang=S.ruangT[S.ruangT.length-1]}arahNav="mundur";const id=layarAktif();tampil(id);render(id)}
 function render(id){
-  try{({tBeranda:rBeranda,tGame:rGame,tAlat:rAlat,tSet:rSet,sGame:rRuangGame,sRuang:rRuang,sKamus:rKamus}[id]||(()=>{}))()}
+  try{({tGame:rGame,tAktif:rAktif,tSet:rSet,sGame:rRuangGame,sRuang:rRuang,sKamus:rKamus,sGbr:rGbr}[id]||(()=>{}))()}
   catch(e){pesan(e.message)}
 }
 document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{const t=b.getAttribute("data-tab");if(t!==S.tab||S.tumpuk.length) getar("tik");if(t===S.tab&&!S.tumpuk.length){window.scrollTo({top:0,behavior:"smooth"});return}keTab(t)});
@@ -784,7 +826,7 @@ function cekSiap(){
 /** Kerangka berkilau selagi data pertama dimuat. */
 function kerangka(id){
   if(id==="tGame"){$("gRak").innerHTML=Array(6).fill('<div class="skGk"><div class="a sk"></div><div class="b sk"></div></div>').join("");$("gApk").innerHTML="";$("gLain").innerHTML=""}
-  if(id==="tBeranda"){$("bLanjut").innerHTML='<div class="skLi sk" style="height:96px;margin-top:8px"></div>';$("bMulai").innerHTML="";$("bCepat").innerHTML="";$("bFitur").innerHTML=Array(3).fill('<div class="skLi sk"></div>').join("")}
+  if(id==="tGame") $("bLanjut").innerHTML='<div class="skLi sk" style="height:96px;margin-top:8px"></div>';
 }
 /** Panduan singkat 3 halaman, hanya sekali (pengguna lama yang sudah punya game/key dilewati). */
 function tampilOnb(){
@@ -989,22 +1031,23 @@ function jalankanFitur(id){
   if(f.aksi){f.aksi();return}
   pilihGame(f.ruang,f.hanyaApk,f.nama);
 }
+/** Bagian atas tab Game: langkah awal (pengguna baru) dan kartu Lanjutkan. */
 function rBeranda(){
   const g=S.games,ada=S.info&&S.info.ada_key;
   const terakhir=ls("terakhir",""),gt=g.find(x=>x.folder===terakhir);
-  $("bLanjut").innerHTML=gt?'<div class="judulb"><span>Lanjutkan</span></div><button class="li" id="lanjutG"><span class="hero"><span class="cv" style="width:64px;height:64px;font-size:26px;border-radius:14px" data-cv="'+esc(gt.folder)+'">'+cvHtml(gt)+'</span></span><span class="t"><b>'+esc(gt.nama)+'</b><span>'+esc(gt.mesin)+' · '+(gt.persen==null?(gt.diekstrak?"teks sudah diambil":"belum dimulai"):"terjemahan "+gt.persen+"%")+'</span>'+(gt.persen!=null?'<span class="pb" style="margin-top:6px"><i style="width:'+gt.persen+'%"></i></span>':'')+'</span>'+ik("kanan")+'</button>':"";
+  const ket=x=>x.persen==null?(x.diekstrak?"Teks sudah diambil · lanjut terjemahkan":"Belum dimulai · mulai terjemahkan"):x.persen>=100?"Terjemahan selesai · periksa atau masukkan ke game":"Terjemahan "+x.persen+"% · lanjutkan";
+  $("bLanjut").innerHTML=gt?'<div class="judulb"><span>Lanjutkan</span></div><div class="kartu" style="padding:12px"><div class="hero"><span class="cv" style="width:72px;height:72px;font-size:28px;border-radius:14px" data-cv="'+esc(gt.folder)+'">'+cvHtml(gt)+'</span><span class="t"><b style="display:block;font-size:16px;overflow-wrap:anywhere">'+esc(gt.nama)+'</b><span class="mut kecil">'+esc(gt.mesin)+'</span>'+
+    (gt.persen!=null?'<div class="pb" style="margin:8px 0 2px"><i style="width:'+gt.persen+'%"></i></div>':'')+'<div class="mut kecil">'+esc(ket(gt))+'</div></span></div>'+
+    '<button class="btn p lebar" id="lanjutG" style="margin-top:12px">'+ik("kilat",18)+'Lanjutkan</button></div>':"";
   if(gt){$("lanjutG").onclick=()=>bukaGame(gt.folder);muatSampul([gt])}
   const sudahTerjemah=g.some(x=>x.persen>0);
   const langkah=[[ada,"Isi API key AI (gratis)","kunci"],[g.length>0,"Tambah game","tambah"],[sudahTerjemah,"Terjemahkan game pertamamu","terjemah"]];
   $("bMulai").innerHTML=(ada&&g.length&&sudahTerjemah)?"":'<div class="judulb"><span>Mulai dari sini</span></div><div class="kartu">'+langkah.map((l,i)=>'<div class="cek'+(l[0]?' ok':'')+'" data-f="'+l[2]+'"><span class="bul">'+(l[0]?"✓":(i+1))+'</span><span class="t">'+l[1]+'</span>'+(l[0]?'':'<button class="btn p" style="padding:8px 12px">Buka</button>')+'</div>').join("")+'<button class="btn lebar" data-f="panduan" style="margin-top:8px">📖 Baru pertama kali? Baca panduan bergambar</button></div>';
   $("bMulai").querySelectorAll("[data-f]").forEach(e=>e.onclick=()=>jalankanFitur(e.getAttribute("data-f")));
-  $("bCepat").innerHTML=FAV.map(fitur).filter(Boolean).map(f=>'<button class="u" data-f="'+f.id+'"><span class="ikon '+f.w+'">'+ik(f.ik)+'</span><b>'+esc(f.nama)+'</b></button>').join("")||'<div class="mut kecil">Belum ada. Tandai ☆ di tab Alat.</div>';
-  pasangKlikFitur($("bCepat"));
-  $("bFitur").innerHTML=["terjemah","periksa","apk","kompres"].map(id=>kartuFitur(fitur(id))).join("");
-  pasangKlikFitur($("bFitur"));
 }
-$("ikCari").innerHTML=ik("cari");$("ikCari2").innerHTML=ik("cari");
-$("bAturCepat").innerHTML=ik("tune");$("bAturCepat").onclick=()=>keTab("tAlat");
+/** Semua fitur global (dulu tab Alat) dalam satu lembar. */
+function bukaAlat(){lembar("Semua alat",GRUP.map(gr=>'<div class="judulb"><span>'+gr[0]+'</span></div>'+gr[1].map(id=>kartuFitur(fitur(id))).join("")).join(""),r=>pasangKlikFitur(r))}
+$("ikCari").innerHTML=ik("cari");$("gAlat").onclick=bukaAlat;
 $("bCari").oninput=function(){
   const q=this.value.trim().toLowerCase();
   $("berandaIsi").style.display=q?"none":"";
@@ -1019,10 +1062,8 @@ $("bCari").oninput=function(){
 };
 
 // ---------------- GAME (perpustakaan) ----------------
-$("gTambah").innerHTML=ik("add");$("gCariB").innerHTML=ik("cari");$("gUrut").innerHTML=ik("urut");$("gSegar").innerHTML=ik("segar");
+$("gTambah").innerHTML=ik("add");$("gUrut").innerHTML=ik("urut");$("gSegar").innerHTML=ik("segar");
 $("gTambah").onclick=()=>lembar("Tambah game",["tambah","folder","massal"].map(id=>kartuFitur(fitur(id))).join(""),r=>pasangKlikFitur(r));
-$("gCariB").onclick=()=>{const k=$("gCariK");k.style.display=k.style.display==="none"?"":"none";if(k.style.display==="") $("gCari").focus()};
-$("gCari").oninput=function(){S.cariG=this.value.trim().toLowerCase();rGame()};
 const URUT={nama:"Nama A–Z",terbaru:"Terakhir dibuka",progres:"Kemajuan terjemahan"};
 $("gUrut").onclick=()=>lembar("Urutkan",Object.keys(URUT).map(k=>'<button class="li" data-u="'+k+'"><span class="t"><b>'+URUT[k]+'</b></span>'+(S.urut===k?ik("cekmutu"):"")+'</button>').join(""),r=>r.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>{S.urut=b.getAttribute("data-u");lsSet("urut",S.urut);tutupLembar();rGame()}));
 $("gSegar").onclick=()=>{const b=$("gSegar");b.classList.add("putar");setelahLukis(()=>{muatData();rGame();b.classList.remove("putar");pesan("Folder dipindai ulang")})};
@@ -1041,6 +1082,7 @@ function rSaring(){
   el.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{const m=b.getAttribute("data-m");S.saring.m=S.saring.m===m?"":m;lsSet("saring",S.saring);rGame()});
 }
 function rGame(){
+  rBeranda();$("gJudulRak").style.display=S.games.length?"":"none";
   const buka=ls("dibuka",{});
   let g=S.games.slice();
   if(S.saring.m&&!S.games.some(x=>x.mesin===S.saring.m)) S.saring.m="";
@@ -1049,7 +1091,7 @@ function rGame(){
   if(S.saring.m) g=g.filter(x=>x.mesin===S.saring.m);
   rSaring();
   g.sort(S.urut==="terbaru"?(a,b)=>(buka[b.folder]||0)-(buka[a.folder]||0):S.urut==="progres"?(a,b)=>(b.persen||0)-(a.persen||0):(a,b)=>a.nama.localeCompare(b.nama));
-  $("gSub").textContent=S.games.length+" game · "+URUT[S.urut];
+  $("gSub").textContent=S.games.length?S.games.length+" game · "+URUT[S.urut]:"Terjemahkan game ke "+(S.tujuan==="Inggris"?"Bahasa Inggris":"Bahasa Indonesia");
   $("gApk").innerHTML=S.apks.length?'<div class="judulb"><span>APK belum dibuka</span></div>'+S.apks.map((a,i)=>'<button class="li" data-a="'+i+'"><span class="ikon hj">'+ik("android")+'</span><span class="t"><b>'+esc(a.nama)+'</b><span>'+esc(a.ukuran)+' · ketuk untuk membuka isinya</span></span>'+ik("kanan")+'</button>').join("")+'<div class="judulb"><span>Perpustakaan</span></div>':"";
   $("gApk").querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const a=S.apks[+b.getAttribute("data-a")];jalankan("apk",a.path,"Membuka "+a.nama)});
   $("gRak").classList.remove("stg");if(S.stgRak){void $("gRak").offsetWidth;$("gRak").classList.add("stg");S.stgRak=false}
@@ -1060,7 +1102,7 @@ function rGame(){
       '<button class="btn p" data-f="tambah">'+ik("arsip",18)+' APK / ZIP</button><button class="btn" data-f="folder">'+ik("folder",18)+' Pilih folder</button>');
   else if(!g.length) $("gRak").innerHTML=kosongHtml("cari","Tidak ada yang cocok","Tidak ada game yang sesuai pencarian atau saringan yang dipilih.",'<button class="btn" id="gHapusSaring">Hapus saringan</button>');
   pasangKlikFitur($("gRak"));
-  if($("gHapusSaring")) $("gHapusSaring").onclick=()=>{S.saring={st:"",m:""};lsSet("saring",S.saring);S.cariG="";$("gCari").value="";rGame()};
+  if($("gHapusSaring")) $("gHapusSaring").onclick=()=>{S.saring={st:"",m:""};lsSet("saring",S.saring);S.cariG="";rGame()};
   $("gRak").querySelectorAll("[data-g]").forEach(e=>e.onclick=()=>bukaGame(e.getAttribute("data-g")));
   $("gLain").innerHTML=S.lain.length?'<div class="judulb"><span>Folder yang tidak dikenali</span></div><div class="mut kecil" style="margin:-4px 2px 8px">Ada di folder kerja tapi bukan game yang didukung, atau file game-nya belum lengkap. Ketuk untuk melihat isinya.</div>'+
     S.lain.map((x,i)=>'<button class="li" data-l="'+i+'"><span class="ikon ab">'+ik("folder")+'</span><span class="t"><b>'+esc(x.nama)+'</b><span>'+esc(x.alasan)+'</span></span>'+ik("kanan")+'</button>').join(""):"";
@@ -1126,11 +1168,12 @@ function pilihGame(ruang,hanyaApk,judul){
 // ---------------- RUANG GAME ----------------
 function bukaGame(folder,ruang){
   S.game=folder;lsSet("terakhir",folder);const b=ls("dibuka",{});b[folder]=Date.now();lsSet("dibuka",b);
+  if(S.gTabGame!==folder){S.gTab="kerja";S.gTabGame=folder;S.cariGF=""}
   if(layarAktif()!=="sGame") dorong("sGame"); else render("sGame");
-  if(ruang) bukaRuang(ruang);
+  if(ruang==="gambar") bukaGambar(); else if(ruang) bukaRuang(ruang);
 }
 function muatStatus(){S.st=oct("status",[S.game]);return S.st}
-$("wgSegar").innerHTML=ik("segar");$("wgSegar").onclick=()=>{render("sGame");pesan("Diperbarui")};
+$("wgMenu").innerHTML=ik("more");$("wgMenu").onclick=()=>menuGame(S.st);
 const RUANG={
  terjemah:{ik:"terjemah",w:"",nama:"Terjemahan",ket:"Ambil teks → AI → masukkan ke game"},
  periksa:{ik:"edit",w:"hj",nama:"Periksa & perbaiki",ket:"Editor, istilah, kamus"},
@@ -1158,8 +1201,7 @@ const GF=[
  {id:"6",g:"periksa",ik:"daftar",w:"ab",n:"Laporan lengkap",k:"Kemajuan dan hasil per bagian.",kata:"laporan status kemajuan",aksi:s=>jalankanP(s,"6")},
  {id:"14",g:"periksa",ik:"cari",w:"ab",n:"Cari kalimat yang terlewat",k:"Khusus RPG Maker XP/VX/Ace.",kata:"terlewat cakupan rgss",tampil:s=>s.rgss,aksi:s=>jalankanP(s,"14")},
  {id:"berkas",g:"media",ik:"folder",w:"or",n:"Penjelajah berkas game",k:"Buka gambar, audio, teks & arsip game, termasuk format khusus (TLG, XYZ, MV terenkripsi, XP3, RPA…). Simpan atau ganti.",kata:"berkas file jelajah gambar audio arsip tlg xyz rpgmvp xp3 rpa ganti ekspor",aksi:s=>bukaRuang("berkas")},
- {id:"13a",g:"media",ik:"gambar",w:"or",n:"Terjemahkan tulisan di gambar (AI)",k:"Gemini mencari tulisan di gambar judul, menu, dan cerita, lalu menggantinya dengan terjemahan.",kata:"gambar tulisan vision ai judul menu",aksi:s=>jalankanP(s,"13a")},
- {id:"13",g:"media",ik:"gambar",w:"ab",n:"Gambar berisi tulisan (manual)",k:"Pindai gambar yang memuat tulisan dan ganti dengan versi terjemahanmu.",kata:"gambar tulisan pindai manual",aksi:s=>jalankanP(s,"13")},
+ {id:"gbr",g:"media",ik:"gambar",w:"or",n:"Terjemahkan tulisan di gambar",k:"Pilih folder → AI membaca tulisan → cek & edit terjemahannya → gambar dibuat dengan format aslinya.",kata:"gambar tulisan vision ai judul menu pindai manual",aksi:s=>{S.game=s.folder;bukaGambar()}},
  {id:"kompres",g:"media",ik:"kompres",w:"un",n:"Kecilkan ukuran game",k:"Gambar, audio, dan video dikecilkan agar ringan di HP.",kata:"kompres kecil ukuran ringan",aksi:s=>bukaRuang("kompres")},
  {id:"uji",g:"hasil",ik:"kilat",w:"hj",n:"Uji main di aplikasi",k:"Mainkan hasil terjemahan langsung di sini, tanpa membuat APK.",kata:"uji main coba mainkan test",tampil:s=>s.uji_main,aksi:s=>ujiMain(s.folder)},
  {id:"apk",g:"hasil",ik:"android",w:"hj",n:s=>s.apk?"Buat APK hasil terjemahan":"Buat APK dari game ini",k:s=>s.apk?"APK baru bertanda tangan, siap dipasang.":"Game PC jadi aplikasi Android sendiri, tanpa JoiPlay.",kata:"apk android pasang",tampil:s=>s.apk||s.bisa_web,aksi:s=>bukaRuang("apk")},
@@ -1197,54 +1239,93 @@ function saranGame(s){
   if(!s.diekstrak) return ["1","berkas"];
   if(s.persen==null||s.persen<100) return ["2","istilah","editor"];
   if(!s.diinject) return s.periksa?["editor","mutu","3"]:["mutu","3","editor"];
-  return ["uji","apk","mutu","patch","13a"];
+  return ["uji","apk","mutu","patch","gbr"];
 }
 /** Saran setelah satu proses selesai (kartu "Langkah berikutnya" di layar proses). */
 const SARAN_PROSES={"1":s=>[s.ada_ringkasan?"istilah":"2","editor",s.ada_ringkasan?"2":"istilah"],"2":()=>["mutu","editor","3"],
   "3":()=>["uji","apk","mutu","patch"],"A":()=>["uji","apk","mutu","editor"],"ulang":()=>["mutu","editor","3"],
-  "13a":()=>["3","berkas"],"13":()=>["3","berkas"],"15":()=>["apk","kompres"],"K":()=>["apk"],"W":()=>["apk","uji"],"12":()=>["2"],"10":()=>["2","mutu"]};
+  "13a":()=>["3","gbr"],"13":()=>["3","berkas"],"gbuat":()=>["3","uji","gbr"],"15":()=>["apk","kompres"],"K":()=>["apk"],"W":()=>["apk","uji"],"12":()=>["2"],"10":()=>["2","mutu"]};
 function langkahHtml(s){
   const st=[s.diekstrak?"ok":"",s.persen===100?"ok":(s.persen>0?"jalan":""),s.diinject?"ok":""];
   const ket=[s.diekstrak?"Sudah":"Belum",s.persen==null?"Belum":s.persen+"%",s.diinject?"Sudah":"Belum"];
   const nama=["Ambil teks","Terjemahkan","Masukkan ke game"];
   return '<div class="tahap">'+[0,1,2].map(i=>'<button class="th '+st[i]+'" data-gf="'+(i+1)+'"><span class="bul">'+(st[i]==="ok"?"✓":(i+1))+'</span><b>'+nama[i]+'</b><span>'+ket[i]+'</span></button>').join('<span class="gr"></span>')+'</div>';
 }
+const GTAB=[["kerja","Terjemah"],["periksa","Periksa"],["media","Gambar"],["hasil","Hasil"]];
 function rRuangGame(){
   let s;try{s=muatStatus()}catch(e){pesan(e.message);muatData();mundur();return}
-  const g={folder:s.folder,nama:s.nama},cari=(S.cariGF||"").toLowerCase();
+  const g={folder:s.folder,nama:s.nama},cari=(S.cariGF||"").toLowerCase(),tab=S.gTab||"kerja";
   $("wgNama").textContent=s.nama;$("wgSub").textContent=s.mesin+(s.varian?" ("+s.varian+")":"");
-  let h='<div class="kartu"><div class="hero"><div class="cv" data-cv="'+esc(s.folder)+'">'+cvHtml(g)+'</div><div class="t">'+
-    '<div class="mut kecil">Engine terdeteksi</div><b style="font-size:17px;color:var(--ac)">'+esc(s.mesin)+'</b><div>'+(s.apk?'<span class="chip ok">dari APK</span>':'')+(s.diinject?'<span class="chip ok">sudah dimasukkan</span>':s.diekstrak?'<span class="chip">teks sudah diambil</span>':'<span class="chip am">belum dimulai</span>')+(s.ada_pengganti?'<span class="chip">ada gambar pengganti</span>':'')+'</div>'+
-    '</div></div>'+langkahHtml(s)+
-    (s.persen!=null&&s.persen<100?'<div class="pb" style="height:6px;margin-top:10px"><i style="width:'+s.persen+'%"></i></div>':'')+
-    '<button class="btn p lebar" data-gf="A" style="margin-top:12px">'+ik("kilat",18)+(s.diekstrak?'Lanjutkan semua otomatis':'Terjemahkan otomatis (1 → 2 → 3'+(s.apk?' → APK':'')+')')+'</button>'+
-    (s.periksa?'<div class="pesan am" style="margin:12px 0 0">AI meninggalkan catatan mutu. Buka editor, pilih tampilan <b>👀 Perlu dicek</b>.</div>':'')+'</div>';
-  const saran=saranGame(s).map(gf).filter(f=>gfBoleh(f,s)).slice(0,3);
-  if(saran.length&&!cari) h+='<div class="judulb"><span>Disarankan sekarang</span></div>'+saran.map((f,i)=>gfLi(f,s,!i)).join("");
-  h+='<div class="cari" style="margin:14px 0 4px"><span>'+ik("cari")+'</span><input id="gfCari" placeholder="Cari fitur untuk game ini…" value="'+esc(S.cariGF||"")+'" autocomplete="off"></div>';
+  let h='<div class="gtabs">'+GTAB.map(([k,n])=>'<button data-gt="'+k+'"'+(k===tab&&!cari?' class="on"':'')+'>'+n+(k==="media"&&s.gbr&&s.gbr.teks?'<span class="n">'+s.gbr.teks+'</span>':'')+'</button>').join("")+'</div>';
+  const grup=(k,judul,kecuali)=>{const f=GF.filter(x=>x.g===k&&gfBoleh(x,s)&&x.id!==kecuali);return f.length?(judul?'<div class="judulb"><span>'+judul+'</span></div>':'')+'<div class="grupK">'+f.map(x=>gfLi(x,s)).join("")+'</div>':""};
   if(cari){
     const f=GF.filter(x=>gfBoleh(x,s)&&(gfTeks(x,"n",s)+" "+gfTeks(x,"k",s)+" "+x.kata).toLowerCase().includes(cari));
-    h+=f.length?'<div class="grupK">'+f.map(x=>gfLi(x,s)).join("")+'</div>':kosongHtml("cari","Tidak ditemukan","Coba kata lain, misalnya “gambar”, “apk”, atau “istilah”.");
-  }else{
-    const terb=gf("terbaik");if(gfBoleh(terb,s)) h+='<div class="judulb"><span>Tingkatkan mutu</span></div><div class="grupK">'+gfLi(terb,s)+'</div>';
-    const tutup=ls("grupTutup",{});
-    GRUP_G.forEach(([k,nm])=>{const f=GF.filter(x=>x.g===k&&gfBoleh(x,s));if(!f.length) return;
-      h+='<div class="judulb grupG" data-grup="'+k+'"><span>'+nm+'</span><span class="mut kecil" style="flex:none">'+(tutup[k]?f.length+' fitur ▸':'▾')+'</span></div>'+(tutup[k]?'':'<div class="grupK">'+f.map(x=>gfLi(x,s)).join("")+'</div>')});
+    h+=f.length?'<div class="grupK">'+f.map(x=>gfLi(x,s)).join(""):kosongHtml("cari","Tidak ditemukan","Coba kata lain, misalnya “gambar”, “apk”, atau “istilah”.");
+    if(f.length) h+='</div>';
+  }else if(tab==="kerja"){
+    h+='<div class="kartu"><div class="hero"><div class="cv" data-cv="'+esc(s.folder)+'">'+cvHtml(g)+'</div><div class="t">'+
+      '<div class="mut kecil">Engine terdeteksi</div><b style="font-size:17px;color:var(--ac)">'+esc(s.mesin)+'</b><div>'+(s.apk?'<span class="chip ok">dari APK</span>':'')+(s.diinject?'<span class="chip ok">sudah dimasukkan</span>':s.diekstrak?'<span class="chip">teks sudah diambil</span>':'<span class="chip am">belum dimulai</span>')+(s.ada_pengganti?'<span class="chip">ada gambar pengganti</span>':'')+'</div>'+
+      '</div></div>'+langkahHtml(s)+
+      (s.persen!=null&&s.persen<100?'<div class="pb" style="height:6px;margin-top:10px"><i style="width:'+s.persen+'%"></i></div>':'')+
+      '<button class="btn p lebar" data-gf="A" style="margin-top:12px">'+ik("kilat",18)+(s.diekstrak?'Lanjutkan semua otomatis':'Terjemahkan otomatis (1 → 2 → 3'+(s.apk?' → APK':'')+')')+'</button>'+
+      (s.periksa?'<div class="pesan am" style="margin:12px 0 0">AI meninggalkan catatan mutu. Buka editor, pilih tampilan <b>👀 Perlu dicek</b>.</div>':'')+'</div>';
+    const saran=saranGame(s).map(gf).filter(f=>gfBoleh(f,s)).slice(0,3);
+    if(saran.length) h+='<div class="judulb"><span>Langkah berikutnya</span></div>'+saran.map((f,i)=>gfLi(f,s,!i)).join("");
+    h+=grup("kerja","Satu per satu");
+  }else if(tab==="periksa"){
+    if(!s.diekstrak) h+='<div class="pesan am">Teks belum diambil. Jalankan <b>Ambil teks</b> di tab Terjemah dulu.</div>';
+    h+=grup("periksa");
+  }else if(tab==="media"){
+    const b=s.gbr||{};
+    h+='<div class="kartu"><div class="hero"><span class="ikon or" style="width:52px;height:52px">'+ik("gambar")+'</span><div class="t"><b style="font-size:16px">Terjemahkan tulisan di gambar</b><div class="mut kecil">'+
+      (b.teks?b.teks+' gambar bertulisan · '+b.dibuat+' sudah dibuat':'Pilih folder → AI membaca tulisan → kamu cek &amp; edit → gambar dibuat dengan format aslinya.')+'</div></div></div>'+
+      '<button class="btn p lebar" id="wgGbr" style="margin-top:12px">'+ik("gambar",18)+(b.dipindai?'Lanjutkan':'Mulai')+'</button>'+
+      (b.dibuat?'<div class="mut kecil" style="margin-top:8px">Gambar hasil dipasang ke game saat <b>Masukkan ke game</b> (langkah 3).</div>':'')+'</div>';
+    h+=grup("media","Lainnya","gbr");
+  }else if(tab==="hasil"){
+    h+=grup("hasil");
+    if((s.hasil_apk||[]).length) h+='<div class="judulb"><span>APK hasil</span></div><div class="kartu">'+s.hasil_apk.map((a,i)=>'<div class="hasil"><div class="t"><b>'+esc(a.nama)+'</b><br><span class="mut kecil">'+esc(a.ukuran)+' · '+esc(a.waktu)+'</span></div>'+
+      (/\.apk$/i.test(a.nama)?'<button class="btn p" data-pasang="'+i+'">'+ik("pasang",18)+'Pasang</button>':'')+'<button class="btn" data-bagi="'+i+'">'+ik("bagi",18)+'Bagikan</button></div>').join("")+'</div>';
   }
-  const tf=ls("grupTutup",{}).folder!==false;
-  h+='<div class="judulb grupG" data-grup="folder"><span>Folder game ini</span><span class="mut kecil" style="flex:none">'+(tf?(s.folder_info||[]).length+' folder ▸':'▾')+'</span></div>'+(tf?'':'<div class="kartu">'+(s.folder_info||[]).map(f=>'<div class="fold"><span class="ikon ab" style="width:36px;height:36px;border-radius:10px">'+ik("folder",18)+'</span><div class="t"><b>'+esc(f.nama)+'</b><div class="mut kecil">'+esc(f.ket)+'</div><code>'+esc(f.path)+'</code></div><button class="ib" data-salin="'+esc(f.path)+'" title="Salin alamat">'+ik("salin",20)+'</button></div>').join("")+'</div>');
+  h+='<div class="cari" style="margin:16px 0 4px"><span>'+ik("cari")+'</span><input id="gfCari" placeholder="Cari fitur untuk game ini…" value="'+esc(S.cariGF||"")+'" autocomplete="off"></div>';
   $("wgIsi").innerHTML=h;
   pasangGf($("wgIsi"),s);
-  $("wgIsi").querySelectorAll("[data-grup]").forEach(e=>e.onclick=()=>{const t=ls("grupTutup",{}),k=e.getAttribute("data-grup");t[k]=k==="folder"?(t[k]===false):!t[k];lsSet("grupTutup",t);rRuangGame()});
+  $("wgIsi").querySelectorAll("[data-gt]").forEach(b=>b.onclick=()=>{S.gTab=b.getAttribute("data-gt");S.cariGF="";getar("tik");rRuangGame()});
+  if($("wgGbr")) $("wgGbr").onclick=()=>bukaGambar();
+  $("wgIsi").querySelectorAll("[data-pasang]").forEach(b=>b.onclick=()=>{const g2=OCT.pasang(s.hasil_apk[+b.getAttribute("data-pasang")].path);if(g2) pesan(g2)});
+  $("wgIsi").querySelectorAll("[data-bagi]").forEach(b=>b.onclick=()=>{const g2=OCT.bagikan(s.hasil_apk[+b.getAttribute("data-bagi")].path);if(g2) pesan(g2)});
   $("gfCari").oninput=e=>{S.cariGF=e.target.value;clearTimeout(S.gfT);S.gfT=setTimeout(()=>{rRuangGame();const c=$("gfCari");c.focus();c.setSelectionRange(c.value.length,c.value.length)},250)};
-  pasangSalin($("wgIsi"));
   muatSampul([g]);
+}
+/** Menu ⋮ layar game: pemulihan, hapus, folder. */
+function menuGame(s){
+  if(!s) return;
+  const it=[];
+  if(s.diinject||s.ada_asli) it.push(["pulih","pulih","mr","Pulihkan / batalkan perubahan","Kembali ke titik sebelumnya, sebagian, atau semua ke asli."]);
+  if(s.diekstrak) it.push(["hapusT","hapus","mr","Hapus semua terjemahan","Mulai dari awal. Teks hasil terjemahan game ini dihapus."]);
+  it.push(["folder","folder","or","Folder game ini",(s.folder_info||[]).length+" folder: game, terjemahan, cadangan"]);
+  it.push(["segar","segar","ab","Perbarui","Baca ulang keadaan game."]);
+  if(S.games.find(x=>x.folder===s.folder&&x.tambahan)) it.push(["lupa","hapus","ab","Hapus game ini dari daftar","Folder game tidak dihapus."]);
+  lembar(s.nama,'<div class="grupK">'+it.map(x=>'<button class="li" data-m="'+x[0]+'"><span class="ikon '+x[2]+'">'+ik(x[1])+'</span><span class="t"><b>'+x[3]+'</b><span>'+esc(x[4])+'</span></span>'+ik("kanan")+'</button>').join("")+'</div>',
+    el=>el.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{const m=b.getAttribute("data-m");tutupLembar();
+      if(m==="pulih") bukaRuang("pulih");
+      else if(m==="hapusT") jalankanP(s,"7");
+      else if(m==="segar"){rRuangGame();pesan("Diperbarui")}
+      else if(m==="lupa"){oct("lupakan_folder",[s.folder]);muatData();S.tumpuk=[];keTab("tGame")}
+      else if(m==="folder") lembar("Folder game ini",'<div class="kartu">'+(s.folder_info||[]).map(f=>'<div class="fold"><span class="ikon ab" style="width:36px;height:36px;border-radius:10px">'+ik("folder",18)+'</span><div class="t"><b>'+esc(f.nama)+'</b><div class="mut kecil">'+esc(f.ket)+'</div><code>'+esc(f.path)+'</code></div><button class="ib" data-salin="'+esc(f.path)+'" title="Salin alamat">'+ik("salin",20)+'</button></div>').join("")+'</div>',r=>pasangSalin(r));
+    }));
 }
 /** Kartu "Langkah berikutnya" setelah proses selesai: fitur yang biasanya dibutuhkan sesudahnya, tanpa bolak-balik. */
 function kartuLanjut(){
   const a=S.akhir;$("pLanjut").innerHTML="";if(!a) return false;
   let folder=null,p=null;
-  if(a[0]==="pilihan"&&Array.isArray(a[1])){folder=a[1][0];p=a[1][1]}
+  if(a[0]==="gambar_pindai"){
+    $("pLanjut").innerHTML='<div class="kartu lanjutK"><b>Langkah berikutnya</b><div class="mut kecil" style="margin:2px 0 10px">Baca tulisan yang ditemukan dan betulkan terjemahannya sebelum gambar dibuat.</div><button class="li utamaL" id="lnGbr"><span class="ikon or">'+ik("edit")+'</span><span class="t"><b>Cek &amp; edit hasil</b><span>Asli dan pratinjau berdampingan; ubah teks, arah tulisan, atau biarkan asli.</span></span>'+ik("kanan")+'</button></div>';
+    $("lnGbr").onclick=()=>{$("pSelesai").click();if(layarAktif()!=="sGbr"){S.game=a[1][0];bukaGambar(3)}};
+    return true;
+  }
+  if(a[0]==="gambar_buat"){folder=a[1];p="gbuat"}
+  else if(a[0]==="pilihan"&&Array.isArray(a[1])){folder=a[1][0];p=a[1][1]}
   else if(a[0]==="ulang_terbaik"&&Array.isArray(a[1])){folder=a[1][0];p="ulang"}
   if(!folder||!SARAN_PROSES[p]) return false;
   let s;try{s=oct("status",[folder])}catch(e){return false}
@@ -1272,7 +1353,7 @@ function keEditor(s,buka,id){
 }
 const JUDUL={"13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","K":"Buat APK hasil terjemahan",
   "15":"Kecilkan ukuran game","6":"Laporan lengkap","10":"Istilah wajib & cek mutu","9":"Kamus","12":"Tinjau teks berisiko","13":"Gambar berisi tulisan",
-  "14":"Cari kalimat yang terlewat","4":"Pulihkan game","7":"Hapus semua terjemahan"};
+  "14":"Cari kalimat yang terlewat","4":"Pulihkan game","7":"Hapus semua terjemahan","gbr":"Terjemahkan gambar"};
 function tombolUjiMain(){return '<button class="langkah" data-uji="1"><span class="no">'+ik("kilat")+'</span><span><b>Uji main di aplikasi</b><span class="d">Mainkan game hasil terjemahan langsung di sini untuk mengecek teks, tanpa membuat APK. Kembali dua kali cepat = keluar.</span></span></button>'}
 async function ujiMain(folder){
   pesan("Menyiapkan uji main…");
@@ -1343,8 +1424,7 @@ function rRuang(){
     rBerkas(s);return;
   } else if(r==="lanjut"){
     h+=lk("6",ik("daftar"),"Laporan lengkap","Kemajuan dan hasil per bagian.");
-    h+=lk("13a",ik("gambar"),"Terjemahkan tulisan di gambar (AI)","Gemini mencari tulisan di gambar judul, menu, dan gambar cerita, lalu menggantinya dengan terjemahan. Masukkan ke game setelahnya.");
-    h+=lk("13",ik("gambar"),"Gambar berisi tulisan","Pindai gambar yang memuat tulisan dan ganti dengan versi terjemahan.");
+    h+='<button class="langkah" id="rGbr"><span class="no">'+ik("gambar")+'</span><span><b>Terjemahkan tulisan di gambar</b><span class="d">Pilih folder, AI membaca tulisan, cek &amp; edit, lalu gambar dibuat.</span></span></button>';
     if(/^rgss/i.test(s.engine)||/xp|vx/i.test(s.varian)) h+=lk("14",ik("cari"),"Cari kalimat yang terlewat","Khusus RPG Maker XP/VX/Ace.");
     h+='<div class="judulb"><span>Bagikan &amp; pindahkan</span></div>';
     h+='<button class="langkah" id="rEkspor"><span class="no">'+ik("arsip")+'</span><span><b>Ekspor pekerjaan terjemahan (ZIP)'+tny("ekspor")+'</b><span class="d">Hasil terjemahan, istilah, dan ringkasan dalam satu file kecil. Untuk pindah HP atau melanjutkan di perangkat lain. File game tidak ikut.</span></span></button>';
@@ -1359,6 +1439,7 @@ function rRuang(){
   if($("rTerbaik")) $("rTerbaik").onclick=()=>pilihBagianTerbaik(s);
   $("rIsi").querySelectorAll("[data-uji]").forEach(b=>b.onclick=()=>ujiMain(s.folder));
   if($("rEkspor")) $("rEkspor").onclick=()=>eksporPekerjaan(s);
+  if($("rGbr")) $("rGbr").onclick=()=>bukaGambar();
   if($("rPatch")) $("rPatch").onclick=()=>jalankan("patch_buat",s.folder,"Buat patch terjemahan");
   if($("rImpor")) $("rImpor").onclick=()=>OCT.pilihBerkas();
   if($("rLupa")) $("rLupa").onclick=()=>{oct("lupakan_folder",[s.folder]);muatData();S.tumpuk=[];keTab("tGame")};
@@ -1605,12 +1686,6 @@ function editCepat(s,g,x){
     });
 }
 
-// ---------------- ALAT ----------------
-function rAlat(){
-  $("alatIsi").innerHTML=GRUP.map(gr=>'<div class="judulb"><span>'+gr[0]+'</span></div>'+gr[1].map(id=>kartuFitur(fitur(id),true)).join("")).join("");
-  pasangKlikFitur($("alatIsi"));
-}
-
 // ---------------- PENGATURAN ----------------
 function fmtRb(n){return n>=1e6?(n/1e6).toFixed(1).replace(".",",")+" jt":n>=1000?Math.round(n/1000)+" rb":String(n)}
 function infoPakai(p){
@@ -1666,6 +1741,8 @@ $("setUpdate").onclick=()=>{if(!UPD) cekPembaruan(true);else bukaPembaruan()};
 $("setLanjut").onclick=()=>jalankan("pengaturan",null,"Pengaturan lanjutan");
 function bukaPanduan(){history.replaceState(null,"",location.pathname);location.href="panduan.html"}
 $("setPanduan").onclick=bukaPanduan;
+$("setKamus").onclick=()=>dorong("sKamus");
+$("setRuang").onclick=()=>bukaBersih();
 $("setGantiRoot").onclick=()=>bukaFolder("kerja");
 $("setSalinRoot").onclick=()=>{if(OCT.salin) OCT.salin(S.root);pesan("Alamat folder kerja disalin")};
 
@@ -1836,15 +1913,16 @@ function pasangProses(judul){
   $("pBatal").style.display="";$("pBatal").disabled=false;$("pSelesai").style.display="none";$("pBagi").style.display="none";$("pJawab").style.display="none";
   tutupLembar();tutupFolder();
   if(OCT.layarNyala) OCT.layarNyala(true);
-  dorong("sProses");
+  S.prosesBaru=false;S.miniJudul=judul||"Proses";
+  if(layarAktif()!=="sProses") dorong("sProses");
   clearTimeout(timer);timer=setTimeout(tarik,150);
 }
 function tarik(){
   let r;
   try{r=oct("ambil")}catch(e){tambahTeks("\n[galat] "+e.message+"\n");r={selesai:true,teks:""}}
   if(r.teks) tambahTeks(r.teks);
-  kartuProgres(r);
-  if(r.tanya&&r.tanya.id!==tanyaId){tanyaId=r.tanya.id;tanyaNow=r.tanya;bukaTanya(r.tanya)}
+  kartuProgres(r);S.miniR=r;miniAtur();
+  if(r.tanya&&r.tanya.id!==tanyaId){tanyaId=r.tanya.id;tanyaNow=r.tanya;if(layarAktif()==="sProses") bukaTanya(r.tanya);else{getar("tik");pesan("Proses menunggu jawabanmu")}}
   if(!r.tanya&&tanyaNow){tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
   tampilAntre(r.antre);
   if(r.selesai&&r.lanjut){idProses=r.id;tambahTeks("\n\n■ Antrean berikutnya: "+r.antre[0]+"\n");timer=setTimeout(tungguAntre,400);return}
@@ -1870,7 +1948,7 @@ function tampilAntre(a){
   e.querySelectorAll("[data-ah]").forEach(b=>b.onclick=()=>{try{tampilAntre(oct("antre_hapus",[+b.getAttribute("data-ah")]))}catch(x){pesan(x.message)}});
 }
 function selesai(r){
-  jalan=false;tanyaNow=null;tutupTanya();tampilAntre([]);
+  jalan=false;S.prosesBaru=layarAktif()!=="sProses";S.prosesHasil=r.galat?(r.galat==="dibatalkan"?"henti":"gagal"):"ok";tanyaNow=null;tutupTanya();tampilAntre([]);
   try{if(OCT.jadwalLanjut){const j=OCT.jadwalLanjut();if(j) tambahTeks("\n■ Lanjut otomatis setelah kuota AI pulih, ±"+j+"\n")}}catch(e){}
   if(OCT.layarNyala) OCT.layarNyala(false);
   $("pBatal").style.display="none";$("pJawab").style.display="none";$("pSelesai").style.display="";
@@ -1882,16 +1960,18 @@ function selesai(r){
   S._hasil=r.hasil;
   const brk=r.hasil&&r.hasil.berkas;$("pBagi").style.display=brk&&!r.galat?"":"none";
   if(brk) $("pBagi").onclick=()=>{const g=OCT.bagikan(brk);if(g) pesan(g)};
-  if(r.galat&&r.galat!=="dibatalkan") window.scrollTo(0,0);
-  else if(!S._ringkas) window.scrollTo(0,document.body.scrollHeight);
+  if(layarAktif()==="sProses"){
+    if(r.galat&&r.galat!=="dibatalkan") window.scrollTo(0,0);
+    else if(!S._ringkas) window.scrollTo(0,document.body.scrollHeight);
+  }else{miniAtur();if(layarAktif()==="tAktif") rAktif();pesan(r.galat?(r.galat==="dibatalkan"?"Proses dihentikan":"Proses berhenti: ada masalah"):"✓ "+(S.miniJudul||"Proses")+" selesai")}
   S._ringkas=false;
 }
 $("pSelesai").onclick=()=>{
-  muatData();
+  muatData();S.prosesBaru=false;
   const h=S._hasil;S._hasil=null;
   S.tumpuk.pop();
   if(h&&h.buka){S.tab="tGame";S.tumpuk=[];S.ruangT=[];bukaGame(h.buka);return}
-  if(h&&h.folder&&layarAktif()!=="sGame"&&layarAktif()!=="sRuang"){S.tab="tGame";S.tumpuk=[];bukaGame(h.folder);return}
+  if(h&&h.folder&&layarAktif()!=="sGame"&&layarAktif()!=="sRuang"&&layarAktif()!=="sGbr"){S.tab="tGame";S.tumpuk=[];bukaGame(h.folder);return}
   const id=layarAktif();tampil(id);render(id);
 };
 $("pBatal").onclick=()=>{let ant=[];try{ant=oct("antre_daftar")}catch(e){}
@@ -1974,6 +2054,207 @@ function jawabKembali(){
   kirim("");return true;
 }
 
+// ---------------- BILAH PROSES MINI ----------------
+/** Kembali saat proses berjalan = proses dikecilkan jadi bilah di atas navigasi (tetap jalan). */
+function kecilkanProses(){
+  if(layarAktif()!=="sProses") return;
+  if(tanyaNow) tutupTanya();
+  S.tumpuk.pop();arahNav="mundur";const id=layarAktif();tampil(id);render(id);pesan("Proses tetap berjalan. Ketuk bilah di bawah untuk melihatnya.");
+}
+function bukaProses(){if(layarAktif()==="sProses") return;dorong("sProses");if(tanyaNow) bukaTanya(tanyaNow)}
+function miniAtur(){
+  const el=$("mini");if(!el) return;
+  const tampak=(jalan||S.prosesBaru)&&layarAktif()!=="sProses"&&!/^l(Muat|Izin)$/.test(layarAktif());
+  el.classList.toggle("on",!!tampak);document.body.classList.toggle("adaMini",!!tampak);
+  if(!tampak) return;
+  const r=S.miniR||{},p=r.progres;let h;
+  if(jalan){
+    const pc=p?p.persen:null;
+    h=(pc==null?'<span class="ring"></span>':'<span class="pct">'+pc+'%</span>')+'<span class="t"><b>'+esc(r.judul||S.miniJudul||"Proses")+'</b><span class="k">'+
+      (tanyaNow?"Menunggu jawabanmu, ketuk untuk menjawab":p?esc(p.judul+": "+p.teks+"/"+p.total):"Sedang bekerja…")+'</span>'+(pc!=null?'<span class="pb"><i style="width:'+pc+'%"></i></span>':'')+'</span>'+ik("kanan",20);
+  }else{
+    const g=S.prosesHasil;
+    h='<span class="ok'+(g==="ok"?"":" gagal")+'">'+(g==="ok"?"✓":"!")+'</span><span class="t"><b>'+esc(S.miniJudul||"Proses")+'</b><span class="k">'+(g==="ok"?"Selesai. Ketuk untuk melihat hasil dan langkah berikutnya":g==="henti"?"Dihentikan. Ketuk untuk melihat":"Ada masalah. Ketuk untuk melihat")+'</span></span>'+ik("kanan",20);
+  }
+  if(el._h!==h){el._h=h;el.innerHTML=h}
+}
+$("mini").onclick=()=>{getar("tik");bukaProses()};
+$("pKecil").innerHTML=ik("back");$("pKecil").onclick=()=>{if(jalan) kecilkanProses();else $("pSelesai").click()};
+
+// ---------------- AKTIVITAS ----------------
+const AKT_JENIS={apk:["android","hj","APK"],patch:["bagi","un","Patch"],ekspor:["arsip","ab","Ekspor"],kompres:["kompres","un","Game kecil"]};
+async function rAktif(){
+  const el=$("aIsi");let h="";
+  let r=null;try{r=oct("ringkas_proses")}catch(e){}
+  if(jalan&&r){
+    h+='<div class="judulb"><span>Sedang berjalan</span></div><div class="kartu aktK"><div class="atas"><b>'+esc(r.judul||S.miniJudul||"Proses")+'</b>'+(r.persen!=null?'<span class="besar">'+r.persen+'%</span>':'<span class="putar" style="margin:0;width:22px;height:22px"></span>')+'</div>'+
+      (r.persen!=null?'<div class="pb" style="height:8px;margin:8px 0"><i style="width:'+r.persen+'%"></i></div>':'')+'<div class="mut kecil">'+esc(r.tanya?"Menunggu jawabanmu":r.teks||"")+'</div>'+
+      '<div class="baris" style="margin-top:10px"><button class="btn p" id="aLihat">Lihat detail</button><button class="btn bahaya" id="aHenti">■ Hentikan</button></div></div>';
+  }else if(S.prosesBaru){
+    h+='<button class="li utamaL" id="aLihat"><span class="ikon '+(S.prosesHasil==="ok"?"hj":"mr")+'">'+ik(S.prosesHasil==="ok"?"cekmutu":"info")+'</span><span class="t"><b>'+esc(S.miniJudul||"Proses")+'</b><span>'+(S.prosesHasil==="ok"?"Baru selesai. Lihat hasil dan langkah berikutnya.":"Berhenti. Lihat detailnya.")+'</span></span>'+ik("kanan")+'</button>';
+  }
+  let ant=[];try{ant=oct("antre_daftar")}catch(e){}
+  if(ant.length) h+='<div class="judulb"><span>Antrean ('+ant.length+')</span></div><div class="kartu">'+ant.map((t,i)=>'<div class="hasil"><div class="t">'+(i+1)+'. '+esc(t)+'</div><button class="ib" data-ah="'+i+'" aria-label="Hapus dari antrean">✕</button></div>').join("")+'</div>';
+  el.innerHTML=h+'<div class="skLi sk"></div><div class="skLi sk"></div>';
+  let d;try{d=await octLatar("aktivitas_data")}catch(e){el.innerHTML=h+'<div class="pesan wr">'+esc(e.message)+'</div>';return}
+  if(layarAktif()!=="tAktif") return;
+  if(d.hasil.length) h+='<div class="judulb"><span>Hasil</span></div><div class="kartu">'+d.hasil.map((x,i)=>{const j=AKT_JENIS[x.jenis]||["arsip","ab",""];
+    return '<div class="hasil"><span class="ikon '+j[1]+'" style="width:38px;height:38px;border-radius:11px;box-shadow:none">'+ik(j[0],20)+'</span><div class="t"><b>'+esc(x.nama)+'</b><br><span class="mut kecil">'+j[2]+' · '+esc(x.ukuran)+' · '+esc(x.waktu)+'</span></div>'+
+      (x.jenis==="apk"?'<button class="btn p" data-pasang="'+i+'">Pasang</button>':'')+(x.berkas?'<button class="btn" data-bagi="'+i+'">'+ik("bagi",18)+'</button>':'<button class="btn" data-salin="'+esc(x.path)+'">'+ik("salin",18)+' Salin alamat</button>')+'</div>'}).join("")+'</div>';
+  if(d.riwayat.length) h+='<div class="judulb"><span>Selesai sebelumnya</span><button class="btn kecil" id="aHapusR" style="padding:6px 10px">Bersihkan</button></div><div class="grupK">'+d.riwayat.map((x,i)=>'<button class="li" data-rw="'+i+'"><span class="ikon '+(x.galat?(x.galat==="dibatalkan"?"or":"mr"):"hj")+'">'+ik(x.galat?(x.galat==="dibatalkan"?"pulih":"info"):"cekmutu")+'</span><span class="t"><b>'+esc(x.judul)+'</b><span>'+esc(x.kapan)+' · '+esc(x.galat?(x.galat==="dibatalkan"?"dihentikan":"gagal: "+x.galat):"selesai")+'</span></span>'+(x.folder?ik("kanan"):'')+'</button>').join("")+'</div>';
+  if(!h) h=kosongHtml("aktif","Belum ada aktivitas","Proses yang berjalan, antrean, dan hasil (APK, patch, game kecil) muncul di sini.");
+  el.innerHTML=h;
+  if($("aLihat")) $("aLihat").onclick=bukaProses;
+  if($("aHenti")) $("aHenti").onclick=()=>{if(confirm("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan.")){try{oct("batal")}catch(e){}pesan("Menghentikan…")}};
+  if($("aHapusR")) $("aHapusR").onclick=()=>{try{oct("aktivitas_hapus_riwayat")}catch(e){}rAktif()};
+  el.querySelectorAll("[data-ah]").forEach(b=>b.onclick=()=>{try{oct("antre_hapus",[+b.getAttribute("data-ah")])}catch(x){}rAktif()});
+  el.querySelectorAll("[data-pasang]").forEach(b=>b.onclick=()=>{const g=OCT.pasang(d.hasil[+b.getAttribute("data-pasang")].path);if(g) pesan(g)});
+  el.querySelectorAll("[data-bagi]").forEach(b=>b.onclick=()=>{const g=OCT.bagikan(d.hasil[+b.getAttribute("data-bagi")].path);if(g) pesan(g)});
+  el.querySelectorAll("[data-rw]").forEach(b=>b.onclick=()=>{const x=d.riwayat[+b.getAttribute("data-rw")];if(x.folder&&S.games.some(g=>g.folder===x.folder)){S.tab="tGame";S.tumpuk=[];tampil("tGame");bukaGame(x.folder)}});
+  pasangSalin(el);
+  clearTimeout(S.aktT);if(jalan) S.aktT=setTimeout(()=>{if(layarAktif()==="tAktif") rAktif()},2500);
+}
+$("aSegar").innerHTML=ik("segar");$("aSegar").onclick=()=>rAktif();
+
+// ---------------- TERJEMAHKAN GAMBAR: 1 Pilih · 2 Pindai · 3 Cek & edit · 4 Buat ----------------
+const ARAH_NM=[["mendatar","Mendatar"],["putar","Diputar"],["menurun","Menurun"]];
+function bukaGambar(langkah){
+  if(!S.gb||S.gb.game!==S.game) S.gb={game:S.game,mode:(ls("gbMode",{})[S.game])||"oto",idx:0,asli:{},th:{}};
+  S.gb.langkah=langkah||0;S.gb.data=null;S.gb.daftar=null;
+  if(layarAktif()==="sGbr") render("sGbr"); else dorong("sGbr");
+}
+const nmFolder=f=>f?f.replace("::"," › "):"(folder utama game)";
+function gbPilihan(){const g=S.gb;return g.mode==="oto"?g.data.otomatis:g.data.folder.filter(x=>g.pilih.has(x.folder)).map(x=>x.folder)}
+async function rGbr(){
+  const g=S.gb;if(!g) {mundur();return}
+  const tok=g.tok=(g.tok||0)+1;
+  $("gbSub").textContent=(S.st&&S.st.folder===g.game?S.st.nama:"")||"";
+  if(!g.data){
+    $("gbWz").innerHTML="";$("gbIsi").innerHTML='<div class="skLi sk"></div><div class="skLi sk"></div><div class="skLi sk"></div>';$("gbBawah").innerHTML="";
+    try{g.data=await octLatar("gbr_folder",[g.game])}catch(e){$("gbIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+    if(tok!==g.tok) return;
+    g.pilih=new Set(g.data.pilihan||g.data.otomatis);
+    if(!g.langkah) g.langkah=g.data.bertulisan?3:1;
+  }
+  gbWz();
+  if(g.langkah===3) gbCek(tok); else gbPilih();
+}
+function gbWz(){
+  const g=S.gb,d=g.data,ada=d.dipindai>0;
+  const st=[g.langkah===1?"on":"ok",ada?"ok":"",g.langkah===3?"on":ada?"ok":"",d.dibuat?"ok":""];
+  $("gbWz").innerHTML=["Pilih","Pindai","Cek & edit","Buat"].map((n,i)=>'<button class="'+st[i]+'" data-wz="'+(i+1)+'"><span class="bul">'+(st[i]==="ok"?"✓":i+1)+'</span>'+n+'</button>').join('<span class="gr"></span>');
+  $("gbWz").querySelectorAll("[data-wz]").forEach(b=>b.onclick=()=>{const k=+b.getAttribute("data-wz");
+    if(k===1){g.langkah=1;rGbr()}
+    else if(k===2){if(g.langkah===1) gbPindai();else{g.langkah=1;rGbr()}}
+    else if(k===3){if(!ada){pesan("Pindai dulu (langkah 2)");return}g.langkah=3;g.daftar=null;rGbr()}
+    else if(k===4){if(!ada){pesan("Pindai dan cek dulu");return}gbBuat()}});
+}
+function gbPilih(){
+  const g=S.gb,d=g.data,fl=d.folder;
+  let h='<div class="pilih" id="gbMode" style="margin-bottom:12px"><button data-v="oto"'+(g.mode==="oto"?' class="on"':'')+'>⚡ Otomatis</button><button data-v="pilih"'+(g.mode==="pilih"?' class="on"':'')+'>☑ Pilih sendiri</button></div>';
+  if(d.bertulisan) h+='<button class="li utamaL" id="gbKeCek"><span class="ikon or">'+ik("edit")+'</span><span class="t"><b>Sudah ada hasil pindai</b><span>'+d.bertulisan+' gambar bertulisan. Lanjut cek &amp; edit tanpa memindai lagi.</span></span>'+ik("kanan")+'</button>';
+  const baris=(x,i,cek)=>{
+    return '<label class="gbF'+(cek&&x.folder.split(/\/|::/).length>2?' anak':'')+'">'+(cek?'<input type="checkbox" data-fi="'+i+'"'+(g.pilih.has(x.folder)?' checked':'')+'>':'')+
+      '<span class="t"><b>'+esc(nmFolder(x.folder))+'</b><span>'+x.jumlah+' gambar'+(x.dipindai?' · '+x.dipindai+' sudah dipindai':'')+(x.bertulisan?' · '+x.bertulisan+' bertulisan':'')+'</span><br>'+
+      (x.saran?'<span class="chip ok">disarankan</span>':'<span class="chip" style="background:var(--pn2);color:var(--mut)">biasanya tanpa tulisan</span>')+'</span>'+
+      '<span class="th">'+x.contoh.map(r=>g.th[r]?'<img src="'+g.th[r]+'" alt="">':'<i class="sk" data-th="'+esc(r)+'"></i>').join("")+'</span></label>'};
+  if(!fl.length) h+=kosongHtml("gambar","Tidak ada gambar","Tidak ditemukan gambar yang bisa dibaca di game ini.");
+  else if(g.mode==="oto"){
+    const sar=fl.filter(x=>x.saran);
+    h+='<div class="pesan ok">Folder yang biasanya berisi tulisan (judul, menu, sistem, gambar cerita) dipilih otomatis.'+(sar.length?'':' <b>Tidak ada folder seperti itu di game ini</b>: pilih sendiri.')+'</div>';
+    if(sar.length) h+='<div class="grupK">'+sar.map(x=>baris(x,fl.indexOf(x),false)).join("")+'</div>';
+  }else{
+    h+='<div class="baris" style="margin-bottom:8px"><button class="btn" id="gbSemua">Centang semua</button><button class="btn" id="gbSaran">Hanya yang disarankan</button></div>';
+    h+='<div class="grupK">'+fl.map((x,i)=>baris(x,i,true)).join("")+'</div><div class="mut kecil" style="margin:6px 2px">Mencentang folder ikut mencentang subfoldernya. Folder di dalam arsip (RPA/RGSS) ditandai ›.</div>';
+  }
+  $("gbIsi").innerHTML=h;
+  $("gbMode").querySelectorAll("button").forEach(b=>b.onclick=()=>{g.mode=b.getAttribute("data-v");const m=ls("gbMode",{});m[g.game]=g.mode;lsSet("gbMode",m);gbPilih()});
+  if($("gbKeCek")) $("gbKeCek").onclick=()=>{g.langkah=3;g.daftar=null;rGbr()};
+  const cb=[...$("gbIsi").querySelectorAll("[data-fi]")];
+  cb.forEach(c=>c.onchange=()=>{const f=fl[+c.getAttribute("data-fi")].folder,on=c.checked;
+    fl.forEach(x=>{if(x.folder===f||(f&&(x.folder.startsWith(f+"/")||x.folder.startsWith(f+"::")))){if(on) g.pilih.add(x.folder);else g.pilih.delete(x.folder)}});
+    cb.forEach(k=>k.checked=g.pilih.has(fl[+k.getAttribute("data-fi")].folder));gbHitung()});
+  if($("gbSemua")) $("gbSemua").onclick=()=>{const semua=fl.every(x=>g.pilih.has(x.folder));fl.forEach(x=>semua?g.pilih.delete(x.folder):g.pilih.add(x.folder));gbPilih()};
+  if($("gbSaran")) $("gbSaran").onclick=()=>{g.pilih=new Set(d.otomatis);gbPilih()};
+  gbHitung();gbThumb();
+}
+function gbHitung(){
+  const g=S.gb,fl=g.data.folder,pil=gbPilihan(),x=fl.filter(f=>pil.includes(f.folder));
+  const n=x.reduce((a,f)=>a+f.jumlah,0),perlu=x.reduce((a,f)=>a+f.jumlah-f.dipindai,0);
+  $("gbBawah").innerHTML='<div class="mut kecil" style="flex:1 1 100%;margin-bottom:6px">'+x.length+' folder · '+n+' gambar'+(n?' ≈ '+perlu+' permintaan Gemini'+(perlu<n?' ('+(n-perlu)+' sudah dipindai)':''):'')+'</div>'+
+    (n&&!perlu?'<button class="btn p" id="gbLanjut">Cek &amp; edit →</button>':'<button class="btn p" id="gbMulai"'+(n?'':' disabled')+'>Pindai tulisan →</button>');
+  if($("gbMulai")) $("gbMulai").onclick=()=>gbPindai();
+  if($("gbLanjut")) $("gbLanjut").onclick=()=>{g.langkah=3;g.daftar=null;rGbr()};
+}
+async function gbThumb(){
+  const g=S.gb,tok=g.tok;
+  for(const e of [...$("gbIsi").querySelectorAll("[data-th]")]){
+    if(tok!==g.tok||layarAktif()!=="sGbr") return;
+    const r=e.getAttribute("data-th");
+    if(g.th[r]===undefined){try{g.th[r]=await octLatar("gbr_kecil",[g.game,r,96])}catch(x){g.th[r]=""}}
+    if(g.th[r]){const im=document.createElement("img");im.src=g.th[r];e.replaceWith(im)}else e.classList.remove("sk");
+  }
+}
+function gbPindai(files,ulang){
+  const g=S.gb;
+  if(!files){const pil=gbPilihan();if(!pil.length){pesan("Pilih minimal satu folder");return}try{oct("gbr_pilih",[g.game,pil])}catch(e){}
+    if(!(S.info&&S.info.ada_key)&&!confirm("Belum ada API key AI. Pindai tulisan memakai Gemini (gratis). Isi key di Pengaturan dulu?\n\nOK = tetap lanjut")) return;
+    g.langkah=3;g.data=null;g.daftar=null;jalankan("gambar_pindai",[g.game,pil,false,null],"Pindai tulisan di gambar");return}
+  g.daftar=null;g.data=null;jalankan("gambar_pindai",[g.game,null,!!ulang,files],"Pindai ulang gambar");
+}
+function gbBuat(){const g=S.gb;g.daftar=null;g.data=null;jalankan("gambar_buat",g.game,"Buat gambar terjemahan")}
+async function gbCek(tok){
+  const g=S.gb;
+  if(!g.daftar){$("gbIsi").innerHTML='<div class="skLi sk" style="height:220px"></div><div class="skLi sk"></div>';$("gbBawah").innerHTML="";
+    try{g.daftar=await octLatar("gbr_daftar",[g.game])}catch(e){$("gbIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+    if(tok!==g.tok) return}
+  const d=g.daftar,L=d.gambar;
+  const info=(d.kosong?d.kosong+' gambar tanpa tulisan':'')+(d.gagal?(d.kosong?' · ':'')+d.gagal+' gagal dipindai':'');
+  if(!L.length){
+    $("gbIsi").innerHTML=kosongHtml("gambar","Belum ada tulisan ditemukan",(info?info+". ":"")+"Pilih folder lain atau pindai dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>');
+    $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};$("gbBawah").innerHTML="";return}
+  g.idx=Math.max(0,Math.min(g.idx||0,L.length-1));const x=L[g.idx],nm=x.rel.split("/").pop().split("::").pop();
+  let h='<div class="gbNav"><button class="ib" id="gbPrev"'+(g.idx?'':' disabled')+'>'+ik("kiri")+'</button><select id="gbLoncat">'+L.map((y,i)=>'<option value="'+i+'"'+(i===g.idx?' selected':'')+'>'+(i+1)+'/'+L.length+' · '+esc(y.rel.split("/").pop().split("::").pop())+(y.lewati?' (dilewati)':y.dibuat?' ✓':'')+'</option>').join("")+'</select><button class="ib" id="gbNext"'+(g.idx<L.length-1?'':' disabled')+'>'+ik("kanan")+'</button></div>';
+  h+='<div class="kartu"><b style="overflow-wrap:anywhere">'+esc(nm)+'</b> '+(x.lewati?'<span class="chip am">dilewati</span>':x.dibuat?'<span class="chip ok">sudah dibuat</span>':'')+'<div class="mut kecil" style="overflow-wrap:anywhere">'+esc(nmFolder(x.folder))+(x.ukuran?' · '+x.ukuran[0]+'×'+x.ukuran[1]:'')+'</div>'+
+    '<div class="gbDua"><figure>'+(g.asli[x.rel]?'<img src="'+g.asli[x.rel]+'" alt="">':'<div class="kos sk" id="gbA"></div>')+'<figcaption>Asli</figcaption></figure><figure><div class="kos sk" id="gbH"></div><figcaption>Pratinjau</figcaption></figure></div>'+
+    '<div class="mut kecil" style="text-align:center">Gambar '+(g.idx+1)+' dari '+L.length+' · geser untuk pindah</div>';
+  x.blok.forEach((b,i)=>{
+    const arah=b.arah||"mendatar";
+    h+='<div class="gbB'+(b.aktif?'':' mati')+'"><div class="o">'+(i+1)+'. '+esc(b.teks||"(tulisan)")+(b.asli_menurun?' <span class="chip am">asli menurun</span>':'')+'</div>'+
+      '<textarea class="isian" rows="2" data-tl="'+i+'" placeholder="Terjemahan"'+(b.aktif?'':' disabled')+'>'+esc(b.terjemahan)+'</textarea>'+
+      '<div class="pilih" data-arah="'+i+'">'+ARAH_NM.map(([k,n])=>'<button data-v="'+k+'"'+(k===arah?' class="on"':'')+(b.aktif?'':' disabled')+'>'+n+'</button>').join("")+'</div>'+
+      '<div class="baris" style="align-items:center;margin-top:4px"><label class="sakelar" style="flex:1;margin:6px 0 0"><input type="checkbox" data-akt="'+i+'"'+(b.aktif?' checked':'')+'><span>'+(b.aktif?'Diterjemahkan':'Dibiarkan asli')+'</span></label>'+
+      (b.tl_ai&&b.tl_ai!==b.terjemahan?'<button class="btn kecil" data-rst="'+i+'" style="flex:none;min-width:0;padding:6px 10px">↺ Hasil AI</button>':'')+'</div></div>'});
+  h+='<div class="baris" style="margin-top:12px"><button class="btn" id="gbUlang">↻ Pindai ulang</button><button class="btn" id="gbLewati">'+(x.lewati?'Pakai gambar ini':'Lewati gambar')+'</button></div></div>';
+  h+='<div class="mut kecil" style="margin:2px 2px 10px">Mendatar = tulisan biasa. <b>Diputar</b> = tulisan mendatar diputar 90° (dibaca dari atas), cocok untuk kotak sempit tinggi. <b>Menurun</b> = huruf ditumpuk ke bawah seperti tulisan Jepang.'+(info?'<br>'+info+'.':'')+'</div>';
+  $("gbIsi").innerHTML=h;
+  const siap=L.filter(y=>y.siap&&!y.dibuat).length,total=L.filter(y=>y.siap).length;
+  $("gbBawah").innerHTML='<button class="btn" id="gbKe1b">Pilih folder</button><button class="btn p" id="gbBuat"'+(total?'':' disabled')+'>Buat '+(siap||total)+' gambar</button>';
+  $("gbKe1b").onclick=()=>{g.langkah=1;rGbr()};$("gbBuat").onclick=gbBuat;
+  const pindah=k=>{if(k<0||k>=L.length) return;g.idx=k;gbCek(g.tok);window.scrollTo(0,0)};
+  $("gbPrev").onclick=()=>pindah(g.idx-1);$("gbNext").onclick=()=>pindah(g.idx+1);$("gbLoncat").onchange=e=>pindah(+e.target.value);
+  $("gbUlang").onclick=()=>gbPindai([x.rel],true);
+  const ubah=(i,o,ulangRender)=>{let r;try{r=oct("gbr_ubah",[g.game,x.rel,i,o])}catch(e){pesan(e.message);return}
+    x.blok=r.blok;x.lewati=r.lewati;x.dibuat=false;x.siap=!x.lewati&&x.blok.some(b=>b.aktif&&b.terjemahan);
+    if(ulangRender) gbCek(g.tok); else gbPrev(x);};
+  $("gbLewati").onclick=()=>ubah(null,{lewati:!x.lewati},true);
+  $("gbIsi").querySelectorAll("[data-tl]").forEach(t=>t.oninput=()=>{clearTimeout(g.tT);const i=+t.getAttribute("data-tl");g.tT=setTimeout(()=>ubah(i,{terjemahan:t.value}),700)});
+  $("gbIsi").querySelectorAll("[data-arah] button").forEach(b=>b.onclick=()=>{const i=+b.parentNode.getAttribute("data-arah");ubah(i,{arah:b.getAttribute("data-v")},true)});
+  $("gbIsi").querySelectorAll("[data-akt]").forEach(c=>c.onchange=()=>ubah(+c.getAttribute("data-akt"),{aktif:c.checked},true));
+  $("gbIsi").querySelectorAll("[data-rst]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-rst");try{const r=oct("gbr_reset",[g.game,x.rel,i]);x.blok=r.blok}catch(e){pesan(e.message)}gbCek(g.tok)});
+  // geser kiri/kanan untuk pindah gambar
+  const isi=$("gbIsi");let x0=null,y0=null;
+  isi.ontouchstart=ev=>{if(ev.target.closest("textarea,select,input,.pilih")){x0=null;return}x0=ev.touches[0].clientX;y0=ev.touches[0].clientY};
+  isi.ontouchend=ev=>{if(x0==null) return;const dx=ev.changedTouches[0].clientX-x0,dy=ev.changedTouches[0].clientY-y0;x0=null;if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5) pindah(g.idx+(dx<0?1:-1))};
+  if(!g.asli[x.rel]) octLatar("gbr_kecil",[g.game,x.rel,720]).then(u=>{g.asli[x.rel]=u;const a=$("gbA");if(a&&L[g.idx]===x){const im=document.createElement("img");im.src=u;a.replaceWith(im)}}).catch(()=>{});
+  gbPrev(x);
+}
+function gbPrev(x){
+  const g=S.gb,n=g.prevN=(g.prevN||0)+1;
+  octLatar("gbr_pratinjau",[g.game,x.rel,720]).then(p=>{if(n!==g.prevN) return;const h=$("gbH");if(!h) return;
+    if(h.tagName==="IMG") h.src=p.hasil;else{const im=document.createElement("img");im.id="gbH";im.src=p.hasil;h.replaceWith(im)}}).catch(e=>{const h=$("gbH");if(h) h.classList.remove("sk")});
+}
+
 // ---------------- tombol kembali Android ----------------
 window.tombolKembali=function(){
   if(onbTerbuka()){tutupOnb();return true}
@@ -1982,12 +2263,12 @@ window.tombolKembali=function(){
   if($("mFolder").classList.contains("on")){tutupFolder();return true}
   if($("lembar").classList.contains("on")){tutupLembar();return true}
   if(layarAktif()==="sProses"){
-    if(jalan){if(confirm("Proses masih berjalan. Hentikan?")) try{oct("batal")}catch(e){}return true}
+    if(jalan){kecilkanProses();return true}
     $("pSelesai").click();return true;
   }
   if(S.tumpuk.length){mundur();return true}
   if($("bCari").value){$("bCari").value="";$("bCari").oninput();return true}
-  if(S.tab!=="tBeranda"){keTab("tBeranda");return true}
+  if(S.tab!=="tGame"){keTab("tGame");return true}
   return false;
 };
 
@@ -1996,7 +2277,7 @@ function bisaKembali(){
   if(!ADA||OCT.siap()!=="ok") return false;
   const ak=document.querySelector(".layar.on");if(ak&&(ak.id==="lIzin"||ak.id==="lMuat")) return false;
   return !!(onbTerbuka()||($("tny")&&$("tny").classList.contains("on"))||["sheet","mFolder","lembar"].some(i=>$(i).classList.contains("on"))||
-    layarAktif()==="sProses"||S.tumpuk.length||$("bCari").value||S.tab!=="tBeranda");
+    layarAktif()==="sProses"||S.tumpuk.length||$("bCari").value||S.tab!=="tGame");
 }
 if(ADA&&OCT.aturKembali){let lama=null;const cek=()=>{let b=true;try{b=bisaKembali()}catch(e){}if(b!==lama){lama=b;try{OCT.aturKembali(b)}catch(e){}}};
   setInterval(cek,250);["click","touchend","input","keyup"].forEach(t=>document.addEventListener(t,()=>setTimeout(cek,0),true))}
@@ -2027,7 +2308,7 @@ seretTutup($("lembar"),tutupLembar);seretTutup($("mFolder"),tutupFolder);seretTu
   const lepas=()=>{el.classList.add("balik");el.style.transform="";el.style.opacity=""};
   document.addEventListener("touchstart",ev=>{
     y0=null;const a=layarAktif();
-    if((a!=="tGame"&&a!=="tBeranda")||window.scrollY>0||onbTerbuka()||el.classList.contains("muat")||document.querySelector(".sheet.on,#tny.on")) return;
+    if((a!=="tGame"&&a!=="tAktif")||window.scrollY>0||onbTerbuka()||el.classList.contains("muat")||document.querySelector(".sheet.on,#tny.on")) return;
     y0=ev.touches[0].clientY;d=0;
   },{passive:true});
   document.addEventListener("touchmove",ev=>{

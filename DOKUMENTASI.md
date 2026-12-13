@@ -46,7 +46,12 @@ penerjemah/
 
 **Gambar & video pengganti.** Taruh file hasil terjemahanmu di `_kerja/NamaGame/gambar/` dengan jalur yang sama seperti di dalam game (dihitung dari folder utama game, mis. `gambar/movies/Opening.mp4`, `gambar/img/pictures/judul.png`). Bila namanya hanya ada satu di game, cukup `gambar/Opening.mp4`. Isinya dipasang saat **Inject** (file asli dicadangkan ke `_asli/`) dan ikut masuk ke APK saat **Kemas APK**.
 - Gambar: ukurannya disamakan dengan aslinya (mode `gambar_ukuran`: pad / crop / resize / otomatis / mati).
-- **Tulisan di gambar otomatis (AI)**: menu 13 › opsi 6, atau di aplikasi **Alat lanjutan › Terjemahkan tulisan di gambar (AI)**. Gemini melihat gambar, menemukan tulisan beserta kotaknya, lalu program menghapus tulisan asli (latar seragam diisi warnanya, latar ramai dikaburkan, latar transparan dikosongkan) dan menggambar terjemahan yang otomatis pas di kotak (kotak lebar diutamakan satu baris). Hasil langsung masuk ke `gambar/` dan dipasang saat Inject. Yang diperiksa otomatis hanya folder judul/gambar cerita/sistem/GUI (karakter, wajah, tileset dilewati); isi kata kunci nama file untuk memilih gambar lain. Gambar tanpa tulisan diingat dan tidak dikirim lagi. Maksimal `gambar_ai_maks` (40) gambar per putaran; font bisa diganti dengan `font_gambar` (jalur file .ttf). Butuh key Gemini (model Gemini bisa melihat gambar; Groq/OpenRouter tidak dipakai untuk ini). Jawaban mentah AI disimpan di `_kerja/NamaGame/gambar_edit/ai/` untuk diperiksa.
+- **Terjemahkan tulisan di gambar (AI)**: menu 13, atau di aplikasi: layar game › tab **Gambar** › **Terjemahkan tulisan di gambar**. Empat langkah:
+  1. **Pilih** folder: **Otomatis** (folder judul/gambar cerita/sistem/GUI; karakter, wajah, tileset dilewati) atau **Pilih sendiri**, bisa beberapa folder sekaligus, termasuk folder di dalam arsip RPA/RGSS. Mencentang folder ikut mencentang subfoldernya. Pilihan diingat per game.
+  2. **Pindai**: Gemini membaca tulisan tiap gambar dan menerjemahkannya (1 permintaan per gambar). Gambar **belum diubah**. Gambar terenkripsi (MV/MZ) dan format khusus (TLG, XYZ) ikut dibaca. Tidak ada batas jumlah per putaran; bila kuota habis, jalankan lagi dan pemindaian lanjut dari gambar terakhir. Gambar yang sudah dipindai tidak dikirim ulang.
+  3. **Cek & edit**: gambar asli dan pratinjau hasil berdampingan. Tiap tulisan bisa diubah terjemahannya, dimatikan (**dibiarkan asli**), dikembalikan ke hasil AI, atau diganti arahnya: **Mendatar**, **Diputar** (tulisan mendatar diputar 90°, dibaca dari atas, untuk kotak sempit tinggi), atau **Menurun** (huruf ditumpuk ke bawah seperti tulisan Jepang). Tulisan asli yang menurun ditandai *asli menurun*. Satu gambar bisa **dilewati** atau **dipindai ulang**. Di Termux: pilih nomor gambar.nomor tulisan (mis. `2.1`), `L2` untuk melewati gambar 2.
+  4. **Buat**: gambar ditulis dengan format dan ukuran aslinya (PNG/JPG/WebP/BMP/TLG/XYZ, enkripsi MV dipasang lagi) ke `_kerja/NamaGame/gambar/` dan dipasang saat Inject. Gambar yang dilewati/dimatikan semua tulisannya menghapus pengganti lamanya.
+  Tulisan asli dihapus dulu (latar seragam diisi warnanya, latar ramai dikaburkan, latar transparan dikosongkan), lalu terjemahan digambar pas di kotaknya. Font bisa diganti dengan `font_gambar` (jalur file .ttf). Butuh key Gemini. Data langkah ini ada di `_kerja/NamaGame/gambar_edit/wizard.json`.
 - Video (mp4, webm, ogv, mkv, mov, avi, m4v, wmv, mpg, flv, 3gp): format, kodek, dan resolusinya **otomatis disamakan dengan video asli** memakai ffmpeg. Nama cukup sama tanpa ekstensi: satu `Opening.mkv` mengganti `Opening.webm` **dan** `Opening.mp4` sekaligus (RPG Maker MV memutar `.mp4` di HP dan `.webm` di PC). Kodek: mp4 → H.264 + AAC, webm → VP8 atau VP9 (mengikuti aslinya) + Vorbis/Opus, ogv → Theora + Vorbis. Bila video asli tanpa suara, hasilnya juga tanpa suara. Rasio layar yang berbeda mengikuti mode `gambar_ukuran` (pad = bingkai hitam, crop = dipotong, resize = dipaksa, mati = resolusi tidak diubah). Hasil ubahan disimpan di `_kerja/NamaGame/video/`, jadi Inject ulang tidak mengubah ulang selama file penggantinya sama.
 
 Pemakaian lewat baris perintah (tanpa menu):
@@ -660,6 +665,12 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - Fitur yang tidak relevan disembunyikan: mis. Uji main hanya untuk game HTML5, Cari kalimat terlewat hanya RPG Maker XP/VX/Ace, Buat APK hanya untuk game dari APK atau game PC MV/MZ/Tyrano, Pulihkan hanya bila ada cadangan, editor/cek mutu setelah teks diambil.
 - Tab **Alat** dikelompokkan dengan cara yang sama.
 
+**Tampilan 1.1.3 (2026.12.13-g)**
+- Navigasi bawah tinggal tiga tab: **Game** (cari game/fitur, kartu **Lanjutkan** game terakhir, langkah awal untuk pengguna baru, perpustakaan; **Semua alat** di bawah), **Aktivitas** (proses yang berjalan dengan persen dan tombol Hentikan, antrean, hasil APK/patch/ekspor/game kecil dengan tombol Pasang/Bagikan, dan 30 proses terakhir dari `_kerja/riwayat_proses.json`), dan **Pengaturan** (kini juga Kamus global dan Bersihkan ruang).
+- **Layar game** punya empat tab: **Terjemah** (langkah 1-2-3, tombol otomatis, Langkah berikutnya), **Periksa**, **Gambar** (Terjemahkan tulisan di gambar, Penjelajah berkas, Kecilkan), **Hasil** (Uji main, APK, patch, ekspor/impor, daftar APK hasil). Tombol **⋮**: Pulihkan, Hapus semua terjemahan, Folder game ini, Perbarui, Hapus dari daftar.
+- **Bilah proses mini**: tombol kembali saat proses berjalan tidak lagi menanyakan "Hentikan?", tetapi mengecilkan proses menjadi bilah di atas navigasi (persen + nama). Ketuk untuk membuka lagi. Bila proses menunggu jawaban, bilah memberi tahu; bila selesai saat ditinggal, bilah menampilkan ✓ dan hasilnya bisa dibuka.
+- **Terjemahkan gambar** memakai layar khusus 4 langkah (lihat bagian 1, "Terjemahkan tulisan di gambar").
+
 **Belum didukung di aplikasi**
 - RPG Maker XP/VX/VX Ace (`.rxdata/.rvdata/.rvdata2`) butuh Ruby. Kerjakan di PC atau Termux.
 - Bundle Unity WebGL berkompresi Brotli. Bundle LZ4 biasa didukung.
@@ -723,6 +734,11 @@ python tests/jalankan.py
 Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. Setelah itu `tes_mutu.py` (mutu & bahasa tujuan), `tes_gambar.py` (tulisan di gambar) dan `tes_jelajah.py` (penjelajah berkas: TLG, XYZ, MV terenkripsi, arsip, ekspor, ganti). GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
 ## 18. Riwayat versi
+
+- **2026.12.13-g** (aplikasi 1.1.3)
+  - **Terjemahkan tulisan di gambar** dirombak: pilih folder (otomatis/sendiri, beberapa sekaligus) → pindai AI tanpa mengubah gambar → **cek & edit** dengan pratinjau → buat dalam format asli. Pilihan arah tulisan **Mendatar / Diputar / Menurun** untuk tulisan Jepang vertikal. Tanpa batas 40 gambar per putaran, bisa dilanjutkan. Menggantikan menu gambar manual lama (yang tetap bisa lewat Penjelajah › Ganti).
+  - **Tampilan aplikasi**: 3 tab (Game, Aktivitas, Pengaturan), layar game dengan 4 tab dan menu ⋮, bilah proses mini. Lihat bagian 15.
+  - `jelajah_ganti` dan pembuat gambar memakai satu fungsi `kode_format_asli` (format & enkripsi asli).
 
 - **2026.12.13-f** (aplikasi 1.1.2)
   - **Penjelajah berkas game** (menu 16 / aplikasi: ruang Penjelajah berkas): buka gambar, audio, teks berformat khusus game dan isi arsip; simpan ke format umum; ganti dengan suntingan yang dikembalikan ke format aslinya. Lihat bagian 16.

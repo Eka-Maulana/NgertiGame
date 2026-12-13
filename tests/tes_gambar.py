@@ -23,4 +23,24 @@ assert not any(px[0] > 200 and px[1] > 200 and px[2] < 100 for px in t.getdata()
 assert any(px == (255, 255, 255) for px in t.crop((150, 240, 670, 380)).getdata())          # terjemahan putih tergambar
 assert not os.path.exists(os.path.join(P.folder_gambar(pr), "img", "characters", "Actor.png"))
 assert P.gambar_ai(pr) == 0                                                                  # yang selesai tidak diulang
+
+# --- alur wizard: daftar folder -> pindai -> ubah (arah, matikan) -> buat ---
+fl = {x["folder"]: x for x in P.gbr_folder_daftar(pr)}
+assert fl["img/titles1"]["saran"] and fl["img/titles1"]["jumlah"] == 2 and not fl["img/characters"]["saran"]
+assert P.gbr_pilih_otomatis(pr) == ["img/titles1"]
+assert P.gbr_pindai(pr, folder=["img/characters"]) == 1                                     # pilih sendiri folder lain
+d = P.gbr_daftar(pr)
+assert {g["rel"] for g in d["gambar"]} == {"img/titles1/Title.png", "img/titles1/Logo.png", "img/characters/Actor.png"}
+assert not os.path.exists(os.path.join(P.folder_gambar(pr), "img", "characters", "Actor.png"))   # pindai belum mengubah gambar
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Mulai", arah="menurun")
+for arah in ("mendatar", "putar", "menurun"):
+    P.gbr_ubah(pr, "img/titles1/Title.png", 0, arah=arah)
+    im_h, _ = P.gbr_render(pr, "img/titles1/Title.png")
+    assert im_h.size == (816, 624) and any(px == (255, 255, 255) for px in im_h.crop((150, 240, 670, 380)).getdata()), arah
+P.gbr_ubah(pr, "img/titles1/Logo.png", 0, aktif=False)                                      # biarkan tulisan asli
+assert P.gbr_buat(pr) == 2
+assert os.path.exists(os.path.join(P.folder_gambar(pr), "img", "characters", "Actor.png"))
+assert not os.path.exists(os.path.join(hasil, "Logo.png"))                                  # dimatikan -> pengganti dihapus
+P.gbr_ubah(pr, "img/characters/Actor.png", lewati=True); P.gbr_buat(pr)
+assert not os.path.exists(os.path.join(P.folder_gambar(pr), "img", "characters", "Actor.png"))
 print("LULUS tes_gambar")
