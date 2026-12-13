@@ -652,6 +652,14 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - **Kirim log** (Pengaturan): ZIP berisi info HP & versi, pengaturan (API key disembunyikan), keluaran proses terakhir, `error_aplikasi.log`, dan `error.log` 5 game terakhir. Key yang terselip di log juga disensor. Hasilnya langsung bisa dibagikan.
 - Ekspor/impor pekerjaan dan pasang pekerjaan kini berjalan di latar, sehingga tampilan tidak membeku saat berkasnya besar.
 
+**Tampilan baru (2026.12.13-f)**
+- **Layar game** menampilkan tiga langkah (Ambil teks → Terjemahkan → Masukkan ke game) beserta statusnya; ketuk langkah untuk menjalankannya. Tombol besar menjalankan semuanya otomatis.
+- **Disarankan sekarang**: 2–3 fitur yang paling mungkin dibutuhkan menurut keadaan game (belum diekstrak → Ambil teks; terjemahan belum selesai → Terjemahkan, ringkasan & istilah, editor; selesai tapi belum dimasukkan → Cek mutu, Inject; sudah dimasukkan → Uji main, Buat APK, patch).
+- **Langkah berikutnya** di layar proses: setelah proses selesai, muncul kartu fitur lanjutan yang biasanya dibutuhkan (mis. setelah Ekstrak: ringkasan cerita & istilah, editor, Terjemahkan; setelah Terjemahkan: Cek mutu, editor, Inject; setelah Inject: Uji main, Buat APK, Cek mutu, patch). Ketuk untuk langsung lanjut tanpa kembali ke menu.
+- **Fitur dikelompokkan per kegunaan**: Periksa & perbaiki, Gambar & berkas game, Hasil & bagikan, Pemulihan. Judul kelompok bisa diketuk untuk melipat (diingat di HP ini). Kotak **Cari fitur untuk game ini** menyaring semua fitur.
+- Fitur yang tidak relevan disembunyikan: mis. Uji main hanya untuk game HTML5, Cari kalimat terlewat hanya RPG Maker XP/VX/Ace, Buat APK hanya untuk game dari APK atau game PC MV/MZ/Tyrano, Pulihkan hanya bila ada cadangan, editor/cek mutu setelah teks diambil.
+- Tab **Alat** dikelompokkan dengan cara yang sama.
+
 **Belum didukung di aplikasi**
 - RPG Maker XP/VX/VX Ace (`.rxdata/.rvdata/.rvdata2`) butuh Ruby. Kerjakan di PC atau Termux.
 - Bundle Unity WebGL berkompresi Brotli. Bundle LZ4 biasa didukung.
@@ -716,8 +724,9 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
-- **2026.12.13-f**
+- **2026.12.13-f** (aplikasi 1.3.0)
   - **Penjelajah berkas game** (menu 16 / aplikasi: ruang Penjelajah berkas): buka gambar, audio, teks berformat khusus game dan isi arsip; simpan ke format umum; ganti dengan suntingan yang dikembalikan ke format aslinya. Lihat bagian 16.
+  - **Tampilan aplikasi dirombak**: tiga langkah dengan status di layar game, saran "Disarankan sekarang", kartu **Langkah berikutnya** setelah setiap proses, fitur dikelompokkan per kegunaan (bisa dilipat) dengan pencarian, fitur yang tidak relevan untuk engine/keadaan game disembunyikan. Lihat bagian 15.
   - Pembaca arsip RGSS dipisah menjadi `rgss_indeks`/`rgss_dekripsi` (dipakai juga oleh penjelajah tanpa membongkar arsip).
 
 - **2026.12.13-e**

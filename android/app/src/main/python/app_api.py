@@ -444,7 +444,16 @@ def status(folder):
             "bisa_web": pr.engine in P.MESIN_WEB and not P.dari_apk(pr), "uji_main": pr.engine in P.MESIN_WEB, "templat_web": bool(P.templat_pembungkus()),
             "sorot": sorot, "persen": persen, "diekstrak": bool(P.ada_teks(pr)), "teks": pr.dir_teks,
             "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
+            "diinject": bool(P.daftar_titik(pr)), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
+            "ada_pengganti": _ada_berkas(P.folder_gambar(pr)), "rgss": pr.engine == "RGSS" or bool(re.search(r"xp|vx", pr.varian or "", re.I)),
             "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr)}
+
+
+def _ada_berkas(d):
+    for _, _, fs in os.walk(d):
+        if fs:
+            return True
+    return False
 
 
 def _ukuran_folder(path, batas=20000):
