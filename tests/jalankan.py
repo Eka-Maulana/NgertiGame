@@ -1,0 +1,23 @@
+"""Uji regresi: buat game sampel sintetis lalu jalankan alur ekstrak -> inject untuk semua engine.
+Pakai: python tests/jalankan.py [folder_kerja]"""
+import os, sys, subprocess, tempfile
+D = os.path.dirname(os.path.abspath(__file__))
+kerja = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="oct_uji_")
+os.makedirs(kerja, exist_ok=True)
+def jalan(skrip):
+    r = subprocess.run([sys.executable, os.path.join(D, skrip), kerja], capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    print(out[-20000:])
+    return r.returncode, out
+kode, out = jalan("buat_sampel.py")
+if kode: sys.exit("GAGAL: pembuatan sampel")
+n_game = sum(1 for d in os.listdir(kerja) if os.path.isdir(os.path.join(kerja, d)) and not d.startswith("_"))
+kode, out = jalan("uji.py")
+n_det = out.count("deteksi:")
+salah = []
+if kode: salah.append("kode keluar %d" % kode)
+if "Traceback" in out: salah.append("ada Traceback")
+if n_det != n_game: salah.append("deteksi %d dari %d game" % (n_det, n_game))
+print("\n== Ringkasan: %d game, %d terdeteksi ==" % (n_game, n_det))
+if salah: sys.exit("GAGAL: " + "; ".join(salah))
+print("LULUS")

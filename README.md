@@ -16,7 +16,7 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ### [⬇ Unduh APK terbaru](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest)
 
-[Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md) · [Riwayat versi](DOKUMENTASI.md#16-riwayat-versi)
+[Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md) · [Riwayat versi](DOKUMENTASI.md#17-riwayat-versi)
 
 <br>
 

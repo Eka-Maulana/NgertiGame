@@ -645,7 +645,18 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ---
 
-## 16. Riwayat versi
+## 16. Uji otomatis
+
+Folder `tests/` berisi uji regresi untuk semua engine visual novel. Jalankan:
+
+```
+pip install requests
+python tests/jalankan.py
+```
+
+Skrip membuat 28 game sintetis, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
+
+## 17. Riwayat versi
 
 - **Aplikasi 1.1.1**
   - Perbaikan: Cek mutu pada game besar (puluhan ribu kalimat) tidak lagi membuat aplikasi macet atau layar kosong. Pemeriksaan berjalan di latar dengan tanda "Memeriksa…", hasil per kalimat diingat (membuka lagi setelah membetulkan jauh lebih cepat), daftar dibatasi 80 kalimat per kelompok, dan `periksa.txt` ditulis di latar. Pemeriksaan kode sebelum Inject juga di latar.

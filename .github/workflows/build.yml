@@ -4,7 +4,7 @@ on:
   push:
     branches: ["**"]
     tags: ["v*"]
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +15,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  uji:
+    name: Uji regresi engine
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Pasang dependensi
+        run: pip install requests
+      - name: Cek sintaks
+        run: python -m py_compile penerjemah.py android/app/src/main/python/*.py
+      - name: Jalankan uji semua engine
+        run: python tests/jalankan.py "$RUNNER_TEMP/uji"
+
   alat:
     name: Alat kompres (${{ matrix.abi }})
     runs-on: ubuntu-24.04
@@ -23,11 +38,11 @@ jobs:
       matrix:
         abi: [arm64-v8a, armeabi-v7a]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Cache hasil bangun
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: android/alat/_hasil/${{ matrix.abi }}
           key: alat-v1-${{ matrix.abi }}-${{ hashFiles('android/alat/bangun_alat.sh', 'android/alat/pngkecil.c') }}
@@ -43,7 +58,7 @@ jobs:
           KERJA: ${{ runner.temp }}/kerja
         run: bash android/alat/bangun_alat.sh ${{ matrix.abi }} android/alat/_hasil/${{ matrix.abi }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: alat-${{ matrix.abi }}
           path: android/alat/_hasil/${{ matrix.abi }}
@@ -51,12 +66,12 @@ jobs:
 
   apk:
     name: APK
-    needs: alat
+    needs: [alat, uji]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v6
         with:
           pattern: alat-*
           path: alat
@@ -69,17 +84,17 @@ jobs:
           done
           ls -lR android/app/src/main/jniLibs
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         id: py
         with:
           python-version: "3.11"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.10.2"
 
@@ -114,7 +129,7 @@ jobs:
           cp android/pembungkus/build/outputs/apk/release/*.apk hasil/pembungkus.apk
           ls -l hasil
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: OneClickTranslate-${{ env.VERSI_APLIKASI }}
           path: hasil/*.apk
