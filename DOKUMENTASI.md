@@ -1,6 +1,6 @@
 # Penerjemah Game Terpadu — Dokumentasi
 
-Versi program: **2026.12.12-e** (aplikasi Android v1.0.7)
+Versi program: **2026.12.13-j** (aplikasi Android v1.2.1)
 Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**, dan 19 engine visual novel Jepang (lihat bagian 3).
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
 Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
@@ -697,6 +697,23 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - Tag `v1.2.3` sekaligus membuat Release.
 - Repo privat mendapat 2000 menit Actions gratis per bulan. Build pertama ±30–40 menit (ffmpeg), berikutnya ±5–8 menit.
 
+**Uji main pintar, profil tokoh, edit dari PC (1.2.1)**
+- **Pengait teks** (MV/MZ, di `oct_debug.js`): `Window_Base.convertEscapeCharacters`, `Bitmap.drawText`, `drawTextEx`, `Window_Message` (mulai/akhir pesan, baris baru), `setChoices`. Setiap teks dicocokkan dengan peta `oct_peta.js` (`OCT_PETA`: kunci = teks tanpa kode `\X[..]` dan tanpa spasi, dibuat `peta_uji`/`tulis_peta_uji`; nomor baris → `[file bagian, id]` di `_uji_main/peta_ids.json`). Hasilnya dikirim lewat `OCTUJI.lapor()` ke `_uji_main/sesi_uji.jsonl`.
+- **Laporan sesi** (`proses_sesi_uji`, dijalankan `uji_selesai` saat kembali ke aplikasi; disimpan di `laporan_sesi.json`):
+  - suntingan teks → editor;
+  - baris yang tampil → `cakupan_uji.json` (editor: tampilan **👁 sudah tampil di game**, persentase per file);
+  - teks lolos → bagian `teks_lolos.json` (`kind: "lolos"`, angka diabaikan saat mencocokkan);
+  - kepanjangan (lebar teks > `maxWidth`/lebar jendela pesan) → tanda `cek` + catatan;
+  - huruf yang tidak ada di font (diukur dengan `measureText` dibanding font cadangan) → tombol `ganti_huruf_aman`;
+  - galat JS, dan permintaan **Buka di editor** (game ditutup, editor dibuka di baris itu).
+- **Teks lolos saat Inject** (MV/MZ): terjemahannya ditulis ke `js/plugins/OCT_TeksLolos.js` (didaftarkan di `plugins.js`, tercatat sebagai file baru sehingga ikut dihapus saat Pulihkan). Plugin ini mengganti teks saat tampil; teks yang hanya berbeda angka memakai pola dengan angka asli disisipkan kembali.
+- **Pratinjau tanpa inject** (`uji_main_siap(folder, None, "pratinjau")`): game dilayani dari salinan asli (`lapis` = `_kerja/<game>/asli`), dan terjemahan diganti saat tampil (pesan, pilihan, database). File game tidak diubah.
+- **Alat penguji** di menu 🐞: Teks barusan, Turbo 1/2/4×, Lewati dialog, Teleport (titik aman yang bisa dilalui), Uang & barang, Switch/variabel, Simpan cepat. Tombol 🐞/📝 dijaga tetap di atas layar game (`Graphics._modifyExistingElements` MV mereset `zIndex`).
+- **Profil tokoh** (Periksa › Ringkasan cerita & istilah › 👥 Profil tokoh; `profil_tokoh_data`/`profil_tokoh_simpan`): tampilan terstruktur dari blok `TOKOH:` di `ringkasan.txt`, dengan format `asli -> tulisan | gender | gaya bicara | contoh: ucapan`. Nama ikut dikunci di istilah. Pembicara di naskah yang belum punya profil ditampilkan.
+- **Ringkasan game** (`ringkasan_game`): kartu di tab Periksa berisi persen selesai, dicek di game, bagian ditandai selesai, perlu dicek, kode beda, teks lolos, profil tokoh, istilah, dan waktu uji main terakhir.
+- **Edit dari PC** (Semua alat; `pc_mulai`/`pc_status`/`pc_berhenti`): server HTTP kecil di HP (port 8790, atau port kosong berikutnya) menyajikan `editor.html` dengan pengganti `window.OCT.panggil` (XHR ke `/api`). Setiap permintaan wajib membawa token acak `?k=`. Hanya fungsi editor yang diizinkan (`baca`/`tulis` tetap dibatasi ke folder kerja).
+- **Optimalisasi**: `statistik_teks` menyimpan hitungan per file (dihitung ulang bila file berubah). Prompt sistem menaruh aturan di depan dan konteks cerita di belakang supaya awal prompt yang sama dipakai ulang oleh cache Gemini. *Kirim log* menyertakan `waktu` (lama memuat modul dan 15 panggilan terlambat). Pengiriman paralel antar penyedia sudah ada sejak sebelumnya (`paralel_model`).
+
 **Struktur kode** (`android/`)
 - `app/src/main/assets/web/index.html`: tampilan aplikasi. `panduan.html`: panduan pemula bergambar (sumber PDF di `docs/`; buat ulang dengan mencetak halaman ini ke PDF ukuran A4). `editor.html` disalin dari akar repo saat build.
 - `app/src/main/python/app_api.py`: jembatan tampilan dan `penerjemah.py`. Pekerjaan panjang berjalan di thread, pertanyaan `input()` diteruskan ke tampilan.
@@ -747,11 +764,17 @@ pip install requests
 python tests/jalankan.py
 ```
 
-Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. Setelah itu `tes_mutu.py` (mutu & bahasa tujuan), `tes_gambar.py` (tulisan di gambar) dan `tes_jelajah.py` (penjelajah berkas: TLG, XYZ, MV terenkripsi, arsip, ekspor, ganti). GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
+Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. Setelah itu `tes_mutu.py` (mutu & bahasa tujuan), `tes_gambar.py` (tulisan di gambar) dan `tes_jelajah.py` (penjelajah berkas: TLG, XYZ, MV terenkripsi, arsip, ekspor, ganti). `tes_editor.py` memeriksa alat editor, debug & Uji main (peta, laporan sesi, teks lolos, plugin teks lolos, ganti huruf, pratinjau), profil tokoh, ringkasan game, dan server edit dari PC. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
 ## 18. Riwayat versi
 
-- **2026.12.13-i** (aplikasi 1.2.0, belum dirilis)
+- **2026.12.13-j** (aplikasi 1.2.1, belum dirilis)
+  - **Uji main pintar** (MV/MZ): teks yang tampil dicatat, laporan sesi (cakupan, teks lolos, kepanjangan, huruf hilang, galat), ketuk 📝 → editor, **pratinjau tanpa inject**, alat penguji (turbo, lewati dialog, teleport, uang & barang). Teks lolos dipasang lewat plugin `OCT_TeksLolos.js` saat Inject.
+  - **Profil tokoh**, **ringkasan game** di tab Periksa, **edit dari PC lewat Wi-Fi**.
+  - Optimalisasi: cache statistik editor, susunan prompt ramah cache, catatan waktu panggilan di *Kirim log*.
+  - Perbaikan: tombol 🐞 Uji main bisa tertutup layar game MV.
+  - Lihat bagian 15 "Uji main pintar, profil tokoh, edit dari PC".
+- **2026.12.13-i** (aplikasi 1.2.0)
   - Alat bantu penerjemah di editor (terjemah per baris, tanda, catatan, cari & ganti), **debug baris kode** dengan Uji main langsung ke baris, **pindah ke versi game baru**, opsi & aturan ekstrak MV/MZ (notetag, plugin), lebar per jenis teks, **mode hemat Batch Gemini**, ekspor/impor **Excel/CSV** dan **TMX**. Lihat bagian 6 "Alat bantu penerjemah".
   - Perbaikan: fungsi kembar `_tulis_bagian` menimpa penulis aset (kini `_tulis_bagian_teks`); inject MV tidak lagi galat bila letak baris tidak ditemukan di file.
 - **2026.12.13-h**

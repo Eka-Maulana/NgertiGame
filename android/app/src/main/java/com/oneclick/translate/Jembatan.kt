@@ -159,7 +159,7 @@ class Jembatan(private val a: MainActivity) {
     fun ujiMain(json: String): String = try {
         val d = JSONObject(json)
         val i = android.content.Intent(a, UjiMain::class.java)
-        for (k in listOf("root", "timpa", "engine", "orientasi", "asal")) i.putExtra(k, d.optString(k))
+        for (k in listOf("root", "timpa", "lapis", "engine", "orientasi", "asal")) i.putExtra(k, d.optString(k))
         a.startActivity(i)
         ""
     } catch (e: Exception) {

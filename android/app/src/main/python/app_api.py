@@ -54,6 +54,17 @@ def atur_pembungkus(path):
         P.TEMPLAT_PEMBUNGKUS = _PEMBUNGKUS
 
 
+# Catatan waktu (optimalisasi): lama memuat modul dan panggilan yang paling lambat, ikut di laporan Kirim log.
+WAKTU = {"muat_modul": None, "panggil": {}}
+
+
+def _catat_waktu(nama, dt):
+    w = WAKTU["panggil"].setdefault(nama, {"n": 0, "maks": 0.0, "total": 0.0})
+    w["n"] += 1
+    w["total"] = round(w["total"] + dt, 3)
+    w["maks"] = round(max(w["maks"], dt), 3)
+
+
 def siapkan(root, dir_bin="", penanda=None):
     """Dipanggil sekali saat aplikasi dibuka (dan saat folder kerja diganti)."""
     global P, _ROOT
@@ -65,12 +76,14 @@ def siapkan(root, dir_bin="", penanda=None):
     if dir_bin and dir_bin not in os.environ.get("PATH", ""):
         os.environ["PATH"] = dir_bin + os.pathsep + os.environ.get("PATH", "")
     _pasang_cadangan()
+    t0 = time.time()
     if P is None:
         import penerjemah as modul
         P = modul
     else:
         import importlib
         P = importlib.reload(P)
+    WAKTU["muat_modul"] = round(time.time() - t0, 3)
     if penanda is not None:
         P.PENANDA = penanda
     if _PEMBUNGKUS:
@@ -1075,7 +1088,9 @@ def kirim_log(info_hp=None):
     with K.kunci:
         log = "".join(K.log)[-400000:]
     ringkas = {"versi_penerjemah": P.VERSI, "python": sys.version, "waktu": time.strftime("%Y-%m-%d %H:%M:%S %z"),
-               "hp": info_hp or {}, "root": _ROOT, "proses_terakhir": K.judul, "galat_terakhir": K.galat}
+               "hp": info_hp or {}, "root": _ROOT, "proses_terakhir": K.judul, "galat_terakhir": K.galat,
+               "waktu": {"muat_modul_detik": WAKTU["muat_modul"],
+                         "panggilan_terlambat": dict(sorted(WAKTU["panggil"].items(), key=lambda x: -x[1]["maks"])[:15])}}
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("info.json", json.dumps(ringkas, ensure_ascii=False, indent=1))
         z.writestr("pengaturan.json", json.dumps(aman, ensure_ascii=False, indent=1, default=str))
@@ -1097,9 +1112,11 @@ def kirim_log(info_hp=None):
 
 
 # ---------------------------------------------------------------- uji main (MV/MZ/Tyrano) di dalam aplikasi
-def uji_main_siap(folder, target=None):
-    """Siapkan uji main game HTML5 yang sudah diterjemahkan: -> {root, timpa, engine, orientasi, judul, asal}.
-    `target` (dari P.target_uji): langsung lompat ke baris itu saat permainan baru dimulai."""
+def uji_main_siap(folder, target=None, mode=""):
+    """Siapkan uji main game HTML5: -> {root, timpa, lapis, engine, orientasi, judul, asal}.
+    `target` (dari P.target_uji): langsung lompat ke baris itu saat permainan baru dimulai.
+    mode "pratinjau": file asli game dipakai (dari cadangan bila sudah di-inject) dan terjemahan terbaru di editor
+    dipasang saat teks tampil, tanpa mengubah file game."""
     pr = _pr_data(folder)
     if pr.engine not in P.MESIN_WEB:
         raise RuntimeError("Uji main hanya untuk RPG Maker MV/MZ dan TyranoScript.")
@@ -1115,14 +1132,39 @@ def uji_main_siap(folder, target=None):
             break
     timpa = os.path.join(pr.kerja, "_uji_main")
     os.makedirs(timpa, exist_ok=True)
-    html = P._sisip_skrip(P._sisip_skrip(P._baca_byte(P.ci(root, "index.html")), "oct_android.js"), "oct_debug.js")
+    pratinjau = mode == "pratinjau"
+    try:
+        P.proses_sesi_uji(pr)                         # sisa sesi sebelumnya yang belum diolah
+    except Exception:
+        pass
+    lapis = ""
+    if pratinjau:
+        cad = os.path.join(pr.asli, os.path.relpath(root, pr.folder)) if os.path.abspath(root).startswith(pr.folder) else ""
+        if cad and os.path.isdir(cad):
+            lapis = cad                               # file yang sudah diubah inject -> versi asli dari cadangan
+    P.tulis_peta_uji(pr, pratinjau)
+    html = P._baca_byte(P.ci(lapis, "index.html") or P.ci(root, "index.html")) if lapis else P._baca_byte(P.ci(root, "index.html"))
+    html = P._sisip_skrip(P._sisip_skrip(P._sisip_skrip(html, "oct_android.js"), "oct_peta.js"), "oct_debug.js")
     P.tulis_atomik(os.path.join(timpa, "index.html"), html)
     P.tulis_atomik(os.path.join(timpa, "oct_android.js"), P._js_android(pr.engine, ada_m4a).encode("utf-8"))
     P.tulis_atomik(os.path.join(timpa, "oct_debug.js"), P._js_debug_uji(pr.engine, target).encode("utf-8"))
     import hashlib
-    return {"root": root, "timpa": timpa, "engine": pr.engine, "judul": judul or pr.nama,
+    return {"root": root, "timpa": timpa, "lapis": lapis, "pratinjau": pratinjau, "engine": pr.engine, "judul": judul or pr.nama,
             "orientasi": "portrait" if h > w * 1.05 else "landscape",
             "asal": "g" + hashlib.sha1(pr.folder.encode("utf-8")).hexdigest()[:10]}
+
+
+def uji_selesai(folder):
+    """Uji main ditutup: olah catatan sesi -> laporan (teks lolos, kepanjangan, huruf, cakupan, galat, buka editor)."""
+    pr = _pr_data(folder)
+    lap = P.proses_sesi_uji(pr)
+    lap["lolos_bisa"] = pr.engine in ("MV", "MZ")
+    return lap
+
+
+def ganti_huruf(folder, huruf):
+    pr = _pr_data(folder)
+    return {"jumlah": P.ganti_huruf_aman(pr, huruf)}
 
 
 def jawab(teks):
@@ -1163,6 +1205,14 @@ def istilah_data(folder):
     return {"item": P.istilah_daftar(pr), "file": P.file_istilah(pr), "ringkasan": f_r,
             "ada_ringkasan": os.path.exists(f_r), "cerita": cerita, "tokoh": len(tokoh),
             "diekstrak": bool(P.ada_teks(pr)), "lain": P.istilah_game_lain(pr)}
+
+
+def tokoh_data(folder):
+    return P.profil_tokoh_data(_pr_data(folder))
+
+
+def tokoh_simpan(folder, daftar, cerita=None):
+    return {"jumlah": P.profil_tokoh_simpan(_pr_data(folder), cerita, daftar)}
 
 
 def istilah_ambil(folder, nama_lain):
@@ -1244,6 +1294,35 @@ def ed_info(folder):
 
 def ed_statistik(folder):
     return P.statistik_teks(_pr_editor(folder))
+
+
+def ringkasan_game(folder):
+    """Satu kartu ringkas per game: progres, mutu, cakupan Uji main, teks lolos, tokoh & istilah."""
+    pr = _pr_editor(folder)
+    st = P.statistik_teks(pr)
+    t = st["total"]
+    lolos = next((f["jumlah"] for f in st["file"] if f["rel"] == P.REL_LOLOS), 0)
+    try:
+        tanda = P.baca_json(os.path.join(pr.kerja, "tanda_editor.json"))
+        bagian_ok = sum(1 for v in tanda.values() if isinstance(v, dict) and v.get("s"))
+    except Exception:
+        bagian_ok = 0
+    sesi = None
+    f_l = os.path.join(P.dir_uji(pr), "laporan_sesi.json")
+    if os.path.exists(f_l):
+        sesi = time.strftime("%d-%m %H:%M", time.localtime(os.path.getmtime(f_l)))
+    try:
+        n_ist = sum(1 for x in P.istilah_daftar(pr) if x.get("tl"))
+    except Exception:
+        n_ist = 0
+    return {"jumlah": t["jumlah"], "selesai": t["selesai"], "kosong": t["kosong"], "sama": t["sama"], "kode": t["kode"],
+            "cek": t["t_cek"], "dilihat": t["dilihat"], "lolos": lolos, "bagian": len(st["file"]), "bagian_ok": bagian_ok,
+            "tokoh": len(P.baca_ringkasan(pr)[1]), "istilah": n_ist, "uji_terakhir": sesi}
+
+
+def ed_cakupan(folder, rel):
+    """id baris di file bagian ini yang pernah tampil saat Uji main."""
+    return sorted(P.baca_cakupan(_pr_editor(folder)).get(rel, ()))
 
 
 def ed_cari(folder, q, opsi=None):
@@ -1729,11 +1808,11 @@ def aktivitas_hapus_riwayat():
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
-_BOLEH_LATAR = ("ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap",
+_BOLEH_LATAR = ("ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
-                "ed_statistik", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda")
+                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda")
 
 
 def latar_mulai(nama, args=None):
@@ -1744,10 +1823,12 @@ def latar_mulai(nama, args=None):
     tugas = _LATAR[t] = {"selesai": False, "hasil": None, "galat": None, "mulai": time.time()}
 
     def jalan():
+        t0 = time.time()
         try:
             tugas["hasil"] = _BOLEH[nama](*(args or []))
         except Exception as e:
             tugas["galat"] = f"{e}"
+        _catat_waktu("latar:" + nama, time.time() - t0)
         tugas["selesai"] = True
     threading.Thread(target=jalan, daemon=True, name="latar-" + nama).start()
     for k in [k for k, v in _LATAR.items() if v["selesai"] and time.time() - v["mulai"] > 600]:
@@ -1765,7 +1846,163 @@ def latar_ambil(t):
     return {"selesai": True, "hasil": tugas["hasil"], "galat": tugas["galat"]}
 
 
-_BOLEH = {"ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
+# ---------------------------------------------------------------- edit dari PC lewat Wi-Fi
+# Server kecil di HP: browser PC di jaringan Wi-Fi yang sama membuka editor yang sama.
+# Hanya fungsi editor yang boleh dipanggil, dan setiap permintaan wajib membawa token acak.
+_PC = {"srv": None, "token": "", "url": "", "port": 0}
+_PC_BOLEH = {"ed_info", "ed_statistik", "ed_cakupan", "ed_cari", "ed_ganti", "ed_tanda", "ed_saran", "ed_bantu_mesin",
+             "ed_bantu_ai", "ed_pola_simpan", "ed_cek_baris", "daftar_teks", "baca", "tulis", "latar_ambil"}
+_PC_SHIM = ("<script>(function(){var K=%s;window.OCT={panggil:function(n,a){var x=new XMLHttpRequest();"
+            "x.open('POST','/api?k='+K,false);x.setRequestHeader('Content-Type','application/json');"
+            "x.send(JSON.stringify({n:n,a:JSON.parse(a||'[]')}));if(x.status!==200) return JSON.stringify({ok:false,galat:'HP tidak menjawab ('+x.status+'). Aplikasi masih terbuka?'});"
+            "return x.responseText}}})();</script>")
+
+
+def _ip_lokal():
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))          # UDP: tidak ada paket terkirim, hanya memilih antarmuka
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def _editor_html():
+    f = os.path.join(_DIR_PY, "editor.html")
+    if os.path.isfile(f):
+        with open(f, encoding="utf-8") as h:
+            return h.read()
+    import pkgutil
+    return pkgutil.get_data("app_api", "editor.html").decode("utf-8")
+
+
+def _pc_panggil(nama, args):
+    if nama == "latar_mulai":
+        if not args or args[0] not in _PC_BOLEH:
+            return json.dumps({"ok": False, "galat": "Tidak diizinkan dari PC"})
+    elif nama not in _PC_BOLEH:
+        return json.dumps({"ok": False, "galat": "Tidak diizinkan dari PC: " + str(nama)})
+    return panggil(nama, json.dumps(args or [], ensure_ascii=False))
+
+
+def _halaman_pc(token):
+    from html import escape
+    from urllib.parse import quote
+    baris = []
+    for g in daftar()["games"]:
+        if not g.get("diekstrak"):
+            continue
+        teks = P.Proyek(g["folder"]).dir_teks
+        u = (f"/editor.html?k={token}&teks={quote(teks)}&nama={quote(g['nama'])}&folder={quote(g['folder'])}")
+        persen = "" if g.get("persen") is None else f" · {g['persen']}%"
+        baris.append(f'<a href="{escape(u)}"><b>{escape(g["nama"])}</b><span>{escape(g["mesin"])}{persen}</span></a>')
+    isi = "".join(baris) or "<p>Belum ada game yang diekstrak. Ekstrak teks dulu di aplikasi.</p>"
+    return ("<!DOCTYPE html><html lang=id><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+            "<title>One Click Translate · Editor PC</title><style>body{font:16px system-ui,sans-serif;max-width:720px;"
+            "margin:30px auto;padding:0 16px;background:#14161c;color:#e8e8ee}a{display:flex;justify-content:space-between;"
+            "gap:12px;padding:14px 16px;margin:8px 0;border-radius:12px;background:#22252f;color:inherit;text-decoration:none}"
+            "a:hover{background:#2c3040}span{opacity:.7}</style><h2>📝 Pilih game</h2>"
+            "<p style=opacity:.7>Perubahan langsung tersimpan di HP. Biarkan aplikasi tetap terbuka selama mengedit.</p>"
+            + isi + "</html>")
+
+
+def pc_mulai(port=8790):
+    """Nyalakan server editor untuk PC. Hasil: alamat yang diketik di browser PC."""
+    if _PC["srv"]:
+        return pc_status()
+    import secrets
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import urlparse, parse_qs
+    token = secrets.token_urlsafe(6)
+
+    class Penangan(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _kirim(self, kode, isi, jenis="text/html; charset=utf-8"):
+            b = isi.encode("utf-8") if isinstance(isi, str) else isi
+            self.send_response(kode)
+            self.send_header("Content-Type", jenis)
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b)
+
+        def _boleh(self):
+            u = urlparse(self.path)
+            k = (parse_qs(u.query).get("k") or [""])[0]
+            if not secrets.compare_digest(k, token):
+                self._kirim(403, "<h3>Alamat tidak lengkap. Ketik alamat persis seperti yang tampil di aplikasi.</h3>")
+                return None
+            return u
+
+        def do_GET(self):
+            u = self._boleh()
+            if u is None:
+                return
+            if u.path in ("/", "/index.html"):
+                self._kirim(200, _halaman_pc(token))
+            elif u.path == "/editor.html":
+                h = _editor_html()
+                shim = _PC_SHIM % json.dumps(token)
+                h = h.replace("<head>", "<head>" + shim, 1) if "<head>" in h else shim + h
+                self._kirim(200, h)
+            else:
+                self._kirim(404, "tidak ada")
+
+        def do_POST(self):
+            u = self._boleh()
+            if u is None:
+                return
+            if u.path != "/api":
+                self._kirim(404, "tidak ada")
+                return
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 20 * 1024 * 1024:
+                    raise ValueError("terlalu besar")
+                d = json.loads(self.rfile.read(n).decode("utf-8"))
+                hasil = _pc_panggil(d.get("n"), d.get("a"))
+            except Exception as e:
+                hasil = json.dumps({"ok": False, "galat": f"{e}"})
+            self._kirim(200, hasil, "application/json; charset=utf-8")
+
+    srv = None
+    for p in range(int(port), int(port) + 10):
+        try:
+            srv = ThreadingHTTPServer(("0.0.0.0", p), Penangan)
+            break
+        except OSError:
+            continue
+    if srv is None:
+        raise RuntimeError("Tidak ada port yang bisa dipakai.")
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True, name="editor-pc").start()
+    p = srv.server_address[1]
+    _PC.update(srv=srv, token=token, port=p, url=f"http://{_ip_lokal()}:{p}/?k={token}")
+    return pc_status()
+
+
+def pc_status():
+    if not _PC["srv"]:
+        return {"aktif": False}
+    ip = _ip_lokal()
+    _PC["url"] = f"http://{ip}:{_PC['port']}/?k={_PC['token']}"
+    return {"aktif": True, "url": _PC["url"], "wifi": not ip.startswith("127.")}
+
+
+def pc_berhenti():
+    srv = _PC["srv"]
+    if srv:
+        _PC["srv"] = None
+        threading.Thread(target=lambda: (srv.shutdown(), srv.server_close()), daemon=True).start()
+    return {"aktif": False}
+
+
+_BOLEH = {"ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "penyedia_lain_daftar": penyedia_lain_daftar,
           "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
@@ -1773,7 +2010,7 @@ _BOLEH = {"ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx"
           "aktivitas_data": aktivitas_data, "aktivitas_hapus_riwayat": aktivitas_hapus_riwayat, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
           "pj_ekspor_folder": pj_ekspor_folder, "pj_ganti": pj_ganti, "pj_batal": pj_batal, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
           "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,
-          "atur_lanjut_otomatis": atur_lanjut_otomatis, "kirim_log": kirim_log, "uji_main_siap": uji_main_siap,
+          "atur_lanjut_otomatis": atur_lanjut_otomatis, "kirim_log": kirim_log, "uji_main_siap": uji_main_siap, "uji_selesai": uji_selesai, "ganti_huruf": ganti_huruf,
           "info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
@@ -1790,6 +2027,10 @@ def panggil(nama, args_json="[]"):
         if fn is None:
             raise ValueError(f"Fungsi tidak dikenal: {nama}")
         args = json.loads(args_json or "[]")
-        return json.dumps({"ok": True, "hasil": fn(*args)}, ensure_ascii=False)
+        t0 = time.time()
+        hasil = fn(*args)
+        if nama not in ("latar_ambil", "ringkas_proses", "ambil"):
+            _catat_waktu(nama, time.time() - t0)
+        return json.dumps({"ok": True, "hasil": hasil}, ensure_ascii=False)
     except Exception as e:
         return json.dumps({"ok": False, "galat": f"{e}"}, ensure_ascii=False)

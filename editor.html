@@ -834,6 +834,7 @@ function tampil(){
   else if(e.pembicara) m+=' <span class="chip">'+esc(e.pembicara)+'</span>';
   if(punya("wajah")&&e.wajah) m+=' <span class="chip am" title="Dialog berfoto wajah: area teks lebih sempit, baris dibungkus lebih pendek">berfoto wajah</span>';
   if(e.lain) m+=' <span class="chip am">bahasa lain</span>';
+  if(CAK&&CAK[e.id]) m+=' <span class="chip" title="Baris ini pernah tampil saat Uji main">👁 sudah tampil di game</span>';
   if(e.dilewati) m+=' <span class="chip am">dilewati</span>';
   if(e.sumber&&SUMBER[e.sumber]) m+=' <span class="chip">'+SUMBER[e.sumber]+'</span>';
   if(e.pilih_ai) m+=' <span class="chip am">'+(e.pilih_ai==="baru"?"AI menerjemahkan baru":"AI memilih arti "+esc(e.pilih_ai))+'</span>';
@@ -1133,8 +1134,10 @@ function tampilIndeks(j,n){
   $("main").className="";$("bar").style.display="none";$("nav").style.display="none";$("strip").style.display="none";$("inf").style.display="none";$("bRing").style.display="none";
   $("jud").textContent=n;$("sub").textContent="Daftar semua file hasil ekstrak";data=null;
 }
+var CAK=null;   // id baris yang pernah tampil di Uji main (file yang sedang dibuka)
+function muatCakupan(n){CAK=null;if(!(APP&&FOLDER&&n)) return;try{var a=oct("ed_cakupan",[FOLDER,n]);if(a&&a.length){CAK={};a.forEach(function(x){CAK[x]=1})}}catch(e){}}
 function muat(teks,n){
-  var j;
+  var j;muatCakupan(n);
   try{j=JSON.parse(teks.replace(/^\ufeff/,""))}catch(e){alert("File bukan JSON yang valid:\n"+e.message);return}
   if(j&&Array.isArray(j.bagian)&&!j.grup&&!j.entries){tampilIndeks(j,n);return}
   var es=[];grupOf=[];fitur={};
@@ -1660,13 +1663,13 @@ function simpanKeHP(){
 function statistikFile(){
   octL("ed_statistik",[FOLDER]).then(function(r){
     if(!$("totF")) return;var t=r.total;
-    $("totF").innerHTML='<b>'+t.persen+'%</b> selesai · '+t.selesai+' dari '+t.jumlah+' baris'+(t.kosong?' · '+t.kosong+' kosong':'')+(t.kode?' · <b style="color:var(--wr)">✗ '+t.kode+' kode beda</b>':'')+
+    $("totF").innerHTML='<b>'+t.persen+'%</b> selesai · '+t.selesai+' dari '+t.jumlah+' baris'+(t.kosong?' · '+t.kosong+' kosong':'')+(t.kode?' · <b style="color:var(--wr)">✗ '+t.kode+' kode beda</b>':'')+(t.dilihat?' · 👁 '+t.dilihat+' sudah tampil di game':'')+
       ['kunci','ulang','cek','ok'].map(function(k){return t["t_"+k]?' · <span class="tdot '+k+'"></span>'+t["t_"+k]:''}).join("")+'<div class="pbm"><i style="width:'+t.persen+'%"></i></div>';
     if(t.t_ulang){$("fUlang").style.display="";$("fUlang").textContent="🟡 Terjemahkan ulang yang bertanda kuning ("+t.t_ulang+")"}
     r.file.forEach(function(f){
       var tr=document.querySelector('#idx tr[data-rel="'+f.rel.replace(/"/g,'\\"')+'"]');if(!tr) return;
       var pr=f.jumlah?Math.round(100*f.selesai/f.jumlah):0,b=[];
-      if(f.kode) b.push('<b class="e">✗ '+f.kode+' kode beda</b>');if(f.kosong) b.push(f.kosong+' kosong');if(f.sama) b.push(f.sama+' sama dgn asli');
+      if(f.kode) b.push('<b class="e">✗ '+f.kode+' kode beda</b>');if(f.kosong) b.push(f.kosong+' kosong');if(f.sama) b.push(f.sama+' sama dgn asli');if(f.dilihat) b.push('👁 '+Math.round(100*f.dilihat/Math.max(1,f.jumlah))+'% dicek di game');
       ['kunci','ulang','cek','ok'].forEach(function(k){if(f["t_"+k]) b.push('<span class="tdot '+k+'"></span>'+f["t_"+k])});
       tr.querySelector(".stF").innerHTML='<div class="pbm"><i style="width:'+pr+'%"></i></div>'+(b.length?'<div class="bdg">'+b.join(" · ")+'</div>':'');
       tr.querySelector("td.n").textContent=pr+"%";

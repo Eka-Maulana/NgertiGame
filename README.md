@@ -28,7 +28,24 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## 🧪 Segera di versi 1.2.0 (belum dirilis)
+## 🧪 Segera di versi 1.2.1 (belum dirilis)
+
+| | |
+|---|---|
+| 👁 **Uji main mencatat apa yang tampil** | Setiap teks yang muncul saat bermain (RPG Maker MV/MZ) dicatat. Setelah keluar, **Laporan uji main** menunjukkan baris yang sudah kamu lihat, teks yang lolos, teks kepanjangan, huruf yang hilang di font, dan error. |
+| 🕳 **Teks lolos ikut diterjemahkan** | Teks buatan plugin/kode game yang tidak terambil saat ekstrak (mis. *"Uangmu 120 G"*) masuk ke bagian **Teks lolos**. Setelah diterjemahkan, teks ini dipasang ke game, termasuk yang angkanya berubah-ubah. |
+| 📝 **Ketuk teks → editor** | Saat dialog tampil, ketuk 📝 untuk langsung membuka baris itu di editor atau mengubahnya di tempat. |
+| 🎬 **Pratinjau tanpa inject** | Mainkan game asli dengan terjemahan saat ini tanpa mengubah file game. |
+| 🧰 **Alat penguji** | Turbo 1×/2×/4×, lewati dialog, teleport ke peta mana pun, tambah uang & barang. |
+| 📏 **Kepanjangan & 🔤 huruf hilang** | Teks yang melebihi jendela diberi tanda ❓ di editor. Huruf yang tampil sebagai kotak bisa diganti dengan huruf aman dalam satu ketukan. |
+| 👥 **Profil tokoh** | Atur nama, gender, gaya bicara, dan contoh ucapan tiap tokoh. AI memakainya setiap tokoh itu bicara. |
+| 💻 **Edit dari PC lewat Wi‑Fi** | Buka editor di browser laptop dengan layar besar dan keyboard. Setiap simpan langsung masuk ke HP. |
+| 📊 **Ringkasan game** | Kartu di tab Periksa: persen selesai, baris yang sudah dicek di game, perlu dicek, kode beda, teks lolos. |
+| ⚡ **Lebih ringan** | Statistik editor memakai cache, prompt AI disusun agar cache Gemini lebih sering terpakai, dan *Kirim log* mencatat panggilan yang lambat. |
+
+Perbaikan: tombol 🐞 di Uji main kini selalu bisa diketuk di game MV. Sebelumnya tombol ini bisa tertutup layar game.
+
+## ✨ Baru di versi 1.2.0
 
 | | |
 |---|---|
@@ -38,7 +55,7 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 | 📊 **Excel & TMX** | Ekspor/impor tabel untuk kerja bersama, kamus dalam format TMX. |
 | 💸 **Mode hemat** | Batch Gemini: lebih hemat kuota, hasil diambil belakangan. |
 
-## ✨ Baru di versi 1.1.3
+## Versi 1.1.3
 
 | | |
 |---|---|

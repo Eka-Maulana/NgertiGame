@@ -32,6 +32,7 @@ class UjiMain : Activity() {
     private var engine = "MV"
     private lateinit var akar: File
     private lateinit var timpa: File
+    private var lapis: File? = null
     private lateinit var host: String
 
     override fun onCreate(simpanan: Bundle?) {
@@ -39,6 +40,7 @@ class UjiMain : Activity() {
         val i = intent
         akar = File(i.getStringExtra("root") ?: run { finish(); return })
         timpa = File(i.getStringExtra("timpa") ?: "")
+        lapis = i.getStringExtra("lapis")?.takeIf { it.isNotEmpty() }?.let { File(it) }?.takeIf { it.isDirectory }
         engine = (i.getStringExtra("engine") ?: "MV").uppercase(Locale.ROOT)
         host = (i.getStringExtra("asal") ?: "uji") + ".appassets.androidplatform.net"
         requestedOrientation = if (i.getStringExtra("orientasi") == "portrait")
@@ -82,10 +84,33 @@ class UjiMain : Activity() {
         if (simpanan == null) w.loadUrl("https://$host/index.html") else w.restoreState(simpanan)
     }
 
-    /** Jembatan kecil untuk panel debug uji main: hanya keluar dan mencatat suntingan teks ke folder uji main. */
+    /** Jembatan kecil untuk panel debug uji main: keluar, dan mencatat suntingan teks / catatan sesi ke folder uji main. */
     inner class Debug {
         @JavascriptInterface
         fun keluar() {
+            runOnUiThread { finish() }
+        }
+
+        /** Catatan sesi (baris yang tampil, teks lolos, kepanjangan, huruf, galat): diolah aplikasi saat uji main ditutup. */
+        @JavascriptInterface
+        fun lapor(json: String) {
+            if (json.length > 20000) return
+            try {
+                val f = File(timpa, "sesi_uji.jsonl")
+                if (f.length() > 8_000_000) return
+                org.json.JSONObject(json)
+                f.appendText(json.replace("\n", " ").replace("\r", " ") + "\n", Charsets.UTF_8)
+            } catch (_: Exception) { }
+        }
+
+        /** Buka baris ini di editor: dicatat, lalu uji main ditutup (aplikasi membuka editor di baris itu). */
+        @JavascriptInterface
+        fun buka(json: String) {
+            try {
+                val d = org.json.JSONObject(json)
+                val baris = org.json.JSONObject().put("j", "buka").put("i", d.optInt("i", -1)).toString()
+                File(timpa, "sesi_uji.jsonl").appendText(baris + "\n", Charsets.UTF_8)
+            } catch (_: Exception) { }
             runOnUiThread { finish() }
         }
 
@@ -104,12 +129,16 @@ class UjiMain : Activity() {
         val path = if (p.isNullOrEmpty() || p == "/") "/index.html" else p
         val kepala = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-cache")
         val rel = path.trimStart('/')
-        val f = File(timpa, rel).takeIf { timpa.path.isNotEmpty() && it.isFile } ?: File(akar, rel)
+        // timpa (skrip uji main) -> lapis (file asli game, untuk pratinjau tanpa inject) -> folder game
+        val f = File(timpa, rel).takeIf { timpa.path.isNotEmpty() && it.isFile }
+            ?: lapis?.let { File(it, rel) }?.takeIf { it.isFile } ?: File(akar, rel)
         return try {
             val kanon = f.canonicalPath
-            if (!(kanon.startsWith(akar.canonicalPath + File.separator) || kanon.startsWith(timpa.canonicalPath + File.separator)))
+            if (!(kanon.startsWith(akar.canonicalPath + File.separator) || kanon.startsWith(timpa.canonicalPath + File.separator)
+                    || (lapis != null && kanon.startsWith(lapis!!.canonicalPath + File.separator))))
                 throw SecurityException("di luar folder game")
-            WebResourceResponse(jenis(path), null, 200, "OK", kepala, FileInputStream(f))
+            val utf8 = if (rel.startsWith("oct_")) "utf-8" else null
+            WebResourceResponse(jenis(path), utf8, 200, "OK", kepala, FileInputStream(f))
         } catch (_: Exception) {
             WebResourceResponse("text/plain", "utf-8", 404, "Not Found", kepala, ByteArrayInputStream(ByteArray(0)))
         }

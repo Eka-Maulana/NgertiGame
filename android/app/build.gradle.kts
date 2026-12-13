@@ -9,7 +9,7 @@ val akarRepo = rootProject.projectDir.parentFile
 val pyHasil = layout.buildDirectory.dir("generated/penerjemah/python")
 val webHasil = layout.buildDirectory.dir("generated/penerjemah/assets")
 val salinPenerjemah by tasks.registering(Copy::class) {
-    from(akarRepo) { include("penerjemah.py") }
+    from(akarRepo) { include("penerjemah.py", "editor.html") }   // editor.html juga untuk "Edit dari PC"
     into(pyHasil)
 }
 val salinEditor by tasks.registering(Copy::class) {

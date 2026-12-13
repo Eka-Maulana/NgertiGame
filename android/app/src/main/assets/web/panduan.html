@@ -146,6 +146,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <a href="#s12"><span>12</span>Pindah HP &amp; berbagi terjemahan</a>
     <a href="#s13"><span>13</span>Mengganti gambar &amp; video sendiri</a>
     <a href="#s14"><span>14</span>Alat bantu: debug, versi baru, Excel</a>
+    <a href="#s15"><span>15</span>Uji main pintar, profil tokoh, edit dari PC</a>
   </div>
 </section>
 
@@ -511,6 +512,35 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <p><b>Hasil › Ekspor ke Excel/CSV</b> membuat tabel yang bisa diisi teman di Excel atau Google Sheets. Kembalikan lewat <b>Impor</b>; baris yang kodenya rusak ditolak. Kamus global bisa diekspor/impor sebagai <b>TMX</b> (format standar alat penerjemah).</p>
   <h3>Mode hemat (Batch Gemini)</h3>
   <p>Di Pengaturan mesin ada <b>Mode hemat</b>: sisa kalimat dikirim sekaligus ke Gemini Batch, lebih murah kuota tetapi hasilnya baru siap beberapa menit sampai beberapa jam. Jalankan Terjemahkan lagi nanti untuk mengambil hasilnya.</p>
+</section>
+
+<section id="s15">
+  <h2><span class="no">15</span>Uji main pintar, profil tokoh, edit dari PC</h2>
+  <h3>Uji main mencatat apa yang tampil (RPG Maker MV/MZ)</h3>
+  <p>Saat kamu memainkan game lewat <b>Uji main</b>, aplikasi mencatat setiap teks yang tampil. Setelah keluar dari game, muncul <b>Laporan uji main</b>:</p>
+  <ul>
+    <li><b>👁 Sudah dicek di game</b>: berapa baris yang sudah kamu lihat sendiri. Di editor ada pilihan tampilan <b>👁 sudah tampil di game</b> dan persentase per file.</li>
+    <li><b>🕳 Teks lolos</b>: teks yang tampil tetapi tidak ikut terambil (dibuat plugin atau kode game, mis. <i>"Uangmu 120 G"</i>). Teks ini masuk ke bagian <b>Teks lolos</b>; terjemahkan seperti biasa, lalu Masukkan ke game. Angka yang berubah-ubah (uang, jumlah barang) tetap dikenali.</li>
+    <li><b>📏 Kepanjangan</b>: terjemahan lebih lebar dari jendelanya. Barisnya diberi tanda ❓ cek; ketuk untuk langsung membetulkan.</li>
+    <li><b>🔤 Huruf hilang</b>: huruf yang tidak ada di font game (mis. … atau tanda kutip miring) tampil sebagai kotak. Satu tombol menggantinya dengan huruf aman di semua terjemahan.</li>
+    <li><b>⚠ Error di game</b> beserta pesannya.</li>
+  </ul>
+  <h3>Ketuk teks → langsung ke editor</h3>
+  <p>Selama dialog tampil ada tombol <b>📝</b>. Ketuk untuk memilih <b>Buka di editor</b> (game ditutup, editor terbuka tepat di baris itu) atau <b>Ubah di sini</b>. Menu 🐞 juga punya <b>Teks barusan</b> untuk memilih teks yang baru lewat.</p>
+  <h3>Pratinjau tanpa memasukkan ke game</h3>
+  <p><b>Hasil › Pratinjau di game (tanpa inject)</b>: game asli dimainkan dengan terjemahan yang ada sekarang, tanpa mengubah file game. Cocok untuk mengecek hasil sebelum langkah 3.</p>
+  <h3>Alat penguji di menu 🐞</h3>
+  <ul>
+    <li><b>Turbo</b> 1×/2×/4× dan <b>Lewati dialog</b> (berhenti di pilihan).</li>
+    <li><b>Teleport</b> ke peta mana pun, <b>Uang &amp; barang</b> untuk menambah uang atau item.</li>
+    <li>Switch/variabel dan simpan cepat seperti sebelumnya.</li>
+  </ul>
+  <h3>Profil tokoh</h3>
+  <p><b>Periksa › Ringkasan cerita &amp; istilah wajib › 👥 Profil tokoh</b>: isi untuk tiap tokoh cara menulis namanya, gender, gaya bicara (aku-kamu, gue-lo, saya-Anda, ceria, dingin, …) dan contoh ucapan. AI membaca profil ini setiap kali tokoh itu bicara atau disebut. Pembicara di naskah yang belum punya profil ditampilkan agar mudah ditambahkan.</p>
+  <h3>Ringkasan game</h3>
+  <p>Tab <b>Periksa</b> kini diawali kartu ringkasan: persentase selesai, baris yang sudah dicek di game, bagian yang ditandai selesai, baris perlu dicek, kode beda, teks lolos, jumlah profil tokoh dan istilah.</p>
+  <h3>Edit dari PC lewat Wi-Fi</h3>
+  <p><b>Semua alat › Edit terjemahan dari PC (Wi-Fi)</b> → <b>Nyalakan server editor</b>. Ketik alamat yang tampil (mis. <code>http://192.168.1.5:8790/?k=…</code>) di browser laptop/PC yang terhubung ke Wi-Fi yang sama (atau ke hotspot HP). Editor yang sama terbuka dengan layar besar dan keyboard; setiap simpan langsung masuk ke HP. Biarkan aplikasi terbuka, dan matikan server setelah selesai. Alamat berisi kode acak yang berganti setiap server dinyalakan.</p>
 </section>
 
 

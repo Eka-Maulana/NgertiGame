@@ -241,6 +241,83 @@ with open(P.file_ubah_uji(pr2), "w", encoding="utf-8") as fh:
 assert P.terapkan_ubah_uji(pr2) == 1 and P.terapkan_ubah_uji(pr2) == 0
 x = next(e for e in P.muat_entries(pr2)["entries"] if e["original"] == "一行目のセリフ。")
 assert x["translation"] == "Baris pertama (diubah di game)." and x["sumber"] == "manual" and x["riwayat"], x
+# ---- uji main v1.2.1: peta, sesi (cakupan, teks lolos, kepanjangan, font), plugin teks lolos, pratinjau ----
+assert P.norm_uji("\\C[2]勇者\\C[0] さま\n") == "勇者さま"
+assert os.path.exists(os.path.join(d["timpa"], "oct_peta.js")) and "OCT_PETA" in open(os.path.join(d["timpa"], "oct_peta.js"), encoding="utf-8").read()
+ids = json.load(open(os.path.join(P.dir_uji(pr2), "peta_ids.json"), encoding="utf-8"))
+i1 = next(i for i, (rel, eid) in enumerate(ids) if eid == x["id"] or eid.endswith(x["path"]))
+with open(P.file_sesi_uji(pr2), "w", encoding="utf-8") as fh:
+    for ev in ({"j": "lihat", "k": [i1]}, {"j": "lolos", "t": "所持金は120です", "lok": "Scene_Map"},
+               {"j": "lolos", "t": "所持金は999です", "lok": "Scene_Map"}, {"j": "lolos", "t": x["translation"]},
+               {"j": "panjang", "i": i1, "lebih": 40, "w": "Window_Message"}, {"j": "font", "h": "…", "f": "GameFont"},
+               {"j": "galat", "p": "TypeError: boom"}):
+        fh.write(json.dumps(ev, ensure_ascii=False) + "\n")
+lap = P.proses_sesi_uji(pr2)
+assert lap["dilihat"] == 1 and lap["cakupan"] >= 1 and lap["lolos_baru"] == 1, lap            # angka beda = teks yang sama
+assert [v.get("lama", False) for v in lap["lolos"]] == [False, True], lap["lolos"]
+assert lap["panjang"] and lap["galat"] == ["TypeError: boom"] and lap["font"]["bisa_ganti"] == "…", lap
+assert not os.path.exists(P.file_sesi_uji(pr2)) and P.proses_sesi_uji(pr2)["ada"] is False
+x = next(e for e in P.muat_entries(pr2)["entries"] if e["original"] == "一行目のセリフ。")
+assert x["tanda"] == "cek" and "Kepanjangan" in (x.get("catatan") or ""), x
+st = P.statistik_teks(pr2)
+assert st["total"]["dilihat"] >= 1 and any(f["rel"] == P.REL_LOLOS and f["jumlah"] == 1 for f in st["file"])
+dl = P.baca_json(os.path.join(pr2.dir_teks, P.REL_LOLOS))
+el = P._es_bagian(dl)
+assert el[0]["kind"] == "lolos" and el[0]["original"] == "所持金は120です"
+el[0]["translation"] = "Uangmu 120"
+P.simpan_json(os.path.join(pr2.dir_teks, P.REL_LOLOS), dl)
+assert any(e.get("kind") == "lolos" for e in P.muat_entries(pr2)["entries"])
+class _Lap:
+    dipakai = 0
+    def lewati(self, e, alasan): raise AssertionError(alasan)
+assert P.pasang_teks_lolos(pr2, [e for e in P.muat_entries(pr2)["entries"] if e.get("kind") == "lolos"], _Lap()) == 1
+jl = open(os.path.join(g2, "js", "plugins", "OCT_TeksLolos.js"), encoding="utf-8").read()
+assert "OCT" in jl and all(ord(c) < 128 for c in jl)
+assert '"OCT_TeksLolos"' in open(os.path.join(g2, "js", "plugins.js"), encoding="utf-8").read()
+x["translation"] = "Satu… dua"
+dd = P.muat_teks(pr2)
+for e in dd["entries"]:
+    if e["original"] == "一行目のセリフ。":
+        e["translation"] = "Satu… dua"
+P.simpan_teks(pr2, dd)
+assert A.ganti_huruf(g2, "…")["jumlah"] >= 1
+assert next(e for e in P.muat_entries(pr2)["entries"] if e["original"] == "一行目のセリフ。")["translation"] == "Satu... dua"
+dp = A.uji_main_siap(g2, None, "pratinjau")
+assert dp["pratinjau"] and dp["lapis"] and os.path.isdir(dp["lapis"])
+assert '"g"' in open(os.path.join(dp["timpa"], "oct_peta.js"), encoding="utf-8").read()
+# ---- profil tokoh, ringkasan game, edit dari PC ----
+P.profil_tokoh_simpan(pr2, "Cerita singkat.", [{"asli": "アリス", "latin": "Alice", "gender": "perempuan", "gaya": "aku-kamu, ceria",
+                                               "contoh": "Ayo | cepat!"}, {"asli": "ボブ", "tetap": True}, {"asli": ""}])
+cer, tk = P.baca_ringkasan(pr2)
+assert cer == "Cerita singkat." and tk[0] == ("アリス", "Alice", "perempuan | aku-kamu, ceria | contoh: Ayo / cepat!") and tk[1] == ("ボブ", "=", ""), tk
+pt = A.tokoh_data(g2)["tokoh"]
+assert pt[0]["gender"] == "perempuan" and pt[0]["gaya"] == "aku-kamu, ceria" and pt[1]["tetap"], pt
+assert "アリス = Alice" in open(P.file_istilah(pr2), encoding="utf-8").read()
+assert P.tokoh_relevan("アリスが来た", tk) == ["アリス -> Alice | perempuan | aku-kamu, ceria | contoh: Ayo / cepat!"]
+rg = A.ringkasan_game(g2)
+assert rg["tokoh"] == 2 and rg["lolos"] == 1 and rg["dilihat"] >= 1 and rg["jumlah"] > 0, rg
+import urllib.request
+A._DIR_PY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # editor.html di akar repo
+A._ROOT = R
+pc = A.pc_mulai(18790)
+try:
+    tok = pc["url"].split("k=")[1]
+    bas = f"http://127.0.0.1:{A._PC['port']}"
+    def _api(n, a):
+        q = urllib.request.Request(f"{bas}/api?k={tok}", json.dumps({"n": n, "a": a}).encode(), {"Content-Type": "application/json"})
+        return json.loads(urllib.request.urlopen(q, timeout=10).read())
+    assert "EkstrakMV" in urllib.request.urlopen(f"{bas}/?k={tok}", timeout=10).read().decode()
+    h = urllib.request.urlopen(f"{bas}/editor.html?k={tok}", timeout=10).read().decode()
+    assert "window.OCT={panggil" in h and "Editor" in h
+    assert _api("daftar_teks", [pr2.dir_teks])["ok"]
+    assert not _api("kirim_log", [])["ok"] and not _api("latar_mulai", ["status", []])["ok"]
+    try:
+        urllib.request.urlopen(f"{bas}/?k=salah", timeout=10)
+        assert False, "token salah harus ditolak"
+    except urllib.error.HTTPError as e:
+        assert e.code == 403
+finally:
+    A.pc_berhenti()
 # ---- mode hemat (Gemini Batch, tiruan): kirim -> tunggu -> ambil hasil ----
 P.SET["mode_hemat_batch"], P.SET["gemini_keys"] = True, ["k" * 39]
 P.BATCH_SISA_BIASA = 0
