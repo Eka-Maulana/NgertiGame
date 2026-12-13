@@ -595,6 +595,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <button class="li" id="setUpdate"><span class="ikon hj" data-ik="pasang"></span><span class="t"><b>Pembaruan aplikasi</b><span id="setUpdateKet">Cek versi terbaru dan pasang langsung dari aplikasi.</span></span></button>
     <button class="li" id="setLog"><span class="ikon ab" data-ik="bagi"></span><span class="t"><b>Kirim log</b><span>Kumpulkan catatan error untuk laporan masalah (API key tidak ikut), lalu bagikan.</span></span></button>
     <button class="li" id="setPanduan"><span class="ikon hj" data-ik="help"></span><span class="t"><b>Panduan untuk pemula</b><span>Panduan bergambar: fitur, fungsi, dan cara memakainya.</span></span></button>
+    <button class="li" id="setLisensi"><span class="ikon ab" data-ik="info"></span><span class="t"><b>Lisensi sumber terbuka</b><span>Aplikasi ini sumber terbuka (GPL v3). Daftar komponen pihak ketiga dan lisensinya.</span></span></button>
     <div class="kartu kecil mut" id="setTentang" style="margin-top:8px"></div>
   </div>
 </section>
@@ -1998,6 +1999,21 @@ $("tujuanBhs").querySelectorAll("button").forEach(b=>b.onclick=()=>{const v=b.ge
 $("sapaanJp").onchange=function(){try{oct("atur_sapaan",[this.checked]);pesan(this.checked?"Sapaan Jepang dipertahankan":"Sapaan diganti padanan bahasa tujuan")}catch(e){pesan(e.message)}};
 $("hematDaya").onchange=function(){try{oct("atur_hemat_daya",[this.checked]);pesan(this.checked?"Hemat baterai aktif":"Hemat baterai mati")}catch(e){pesan(e.message)}};
 $("setUpdate").onclick=()=>{if(!UPD) cekPembaruan(true);else bukaPembaruan()};
+const LISENSI=[["One Click Translate","GNU GPL v3.0"],["Python 3.11 · Chaquopy 16.1","PSF 2.0 · MIT"],["Kotlin, AndroidX, apksig","Apache 2.0"],["Bouncy Castle","MIT"],
+ ["UnityPy, tpk_ar (K0lb3)","MIT"],["requests","Apache 2.0"],["urllib3, charset-normalizer, attrs","MIT"],["idna, fsspec","BSD 3-Clause"],["certifi","MPL 2.0"],["Pillow","MIT-CMU (HPND)"],
+ ["FFmpeg n7.1, x264","GPL v2+"],["LAME 3.100","LGPL 2.0+"],["libogg, libvorbis, Opus, libtheora, libvpx","BSD 3-Clause"],["libimagequant 2.18","GPL v3+"],["LodePNG","zlib"],
+ ["Plus Jakarta Sans","SIL OFL 1.1"],["Material Icons","Apache 2.0"]];
+const REPO="https://github.com/Eka-Maulana/One-Click-Translate";
+function bukaLisensi(){
+  lembar("Lisensi sumber terbuka",'<div class="pesan ok">One Click Translate adalah perangkat lunak <b>sumber terbuka</b> berlisensi GNU GPL v3.0. Kamu boleh memakai, mempelajari, mengubah, dan membagikannya, asalkan kode sumbernya ikut dibagikan dengan lisensi yang sama.</div>'+
+    '<div class="kartu">'+LISENSI.map(x=>'<div class="fol"><span class="t"><b>'+esc(x[0])+'</b></span><span class="mut kecil">'+esc(x[1])+'</span></div>').join("")+'</div>'+
+    '<div class="mut kecil" style="margin:8px 2px">Kode sumber FFmpeg, x264, dan libimagequant yang dipakai, beserta cara membangunnya, ada di repo (berkas THIRD_PARTY_NOTICES.md dan android/alat/bangun_alat.sh).</div>'+
+    '<button class="btn lebar" id="lisRepo">Kode sumber di GitHub</button><button class="btn lebar" id="lisDaftar" style="margin-top:8px">Daftar lengkap & teks lisensi</button>',
+    el=>{const buka=u=>{try{OCT.bukaTautan(u)}catch(e){window.open(u)}};
+      el.querySelector("#lisRepo").onclick=()=>buka(REPO);
+      el.querySelector("#lisDaftar").onclick=()=>buka(REPO+"/blob/HEAD/THIRD_PARTY_NOTICES.md")});
+}
+$("setLisensi").onclick=bukaLisensi;
 $("setLanjut").onclick=()=>jalankan("pengaturan",null,"Pengaturan lanjutan");
 function bukaPanduan(){history.replaceState(null,"",location.pathname);location.href="panduan.html"}
 $("setPanduan").onclick=bukaPanduan;

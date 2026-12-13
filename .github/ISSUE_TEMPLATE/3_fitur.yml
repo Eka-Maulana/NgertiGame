@@ -1,0 +1,22 @@
+name: ✨ Ide fitur
+description: Usul fitur baru atau perbaikan tampilan.
+labels: ["ide"]
+body:
+  - type: textarea
+    id: masalah
+    attributes:
+      label: Masalah yang ingin diselesaikan
+      placeholder: "Saat menerjemahkan game besar, saya kesulitan ..."
+    validations:
+      required: true
+  - type: textarea
+    id: usul
+    attributes:
+      label: Usulan
+      description: Bagaimana sebaiknya fitur ini bekerja? Gambar/sketsa boleh.
+    validations:
+      required: true
+  - type: textarea
+    id: lain
+    attributes:
+      label: Alternatif yang sudah dicoba

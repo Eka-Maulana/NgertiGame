@@ -1,0 +1,53 @@
+name: 🐞 Laporan bug
+description: Ada yang error, macet, atau hasilnya salah.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Terima kasih sudah melapor! Jangan unggah file game utuh atau tautan unduhan game. Cukup nama game dan potongan yang perlu.
+  - type: input
+    id: versi
+    attributes:
+      label: Versi aplikasi / penerjemah.py
+      description: Lihat Pengaturan (bagian bawah) atau baris VERSI di penerjemah.py.
+      placeholder: "1.2.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: tempat
+    attributes:
+      label: Dipakai di
+      options: ["Aplikasi Android", "Termux", "PC (Windows/Linux/macOS)"]
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game & engine
+      placeholder: "Nama game · RPG Maker MV (dari APK)"
+  - type: textarea
+    id: langkah
+    attributes:
+      label: Apa yang terjadi?
+      description: Langkah yang kamu lakukan, apa yang diharapkan, dan apa yang terjadi. Tangkapan layar sangat membantu.
+      placeholder: |
+        1. Tekan Terjemahkan
+        2. Proses berhenti di 40%
+        3. Muncul pesan "..."
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Di aplikasi, lampirkan ZIP dari Pengaturan › Kirim log (API key sudah disensor). Di PC/Termux, tempel pesan error atau isi _kerja/NamaGame/error.log.
+  - type: checkboxes
+    id: cek
+    attributes:
+      label: Sudah dicek
+      options:
+        - label: Masalah masih terjadi di versi terbaru.
+          required: true
+        - label: Laporan ini tidak berisi API key atau file game bajakan.
+          required: true

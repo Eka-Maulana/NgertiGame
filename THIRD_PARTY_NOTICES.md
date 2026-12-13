@@ -1,0 +1,56 @@
+# Lisensi pihak ketiga
+
+One Click Translate berlisensi [GNU GPL v3.0](LICENSE). Aplikasi Android (APK) juga membawa komponen dari pihak lain berikut. Setiap komponen tetap memakai lisensinya sendiri.
+
+## Dibawa di dalam APK
+
+| Komponen | Versi | Lisensi | Sumber |
+|---|---|---|---|
+| Python (lewat Chaquopy) | 3.11 | PSF License 2.0 | https://www.python.org |
+| Chaquopy (runtime Python Android) | 16.1.0 | MIT | https://github.com/chaquo/chaquopy |
+| Kotlin standard library | 2.0.21 | Apache 2.0 | https://kotlinlang.org |
+| AndroidX (activity, core, core-splashscreen, webkit) | lihat `android/app/build.gradle.kts` | Apache 2.0 | https://developer.android.com/jetpack/androidx |
+| apksig (tanda tangan APK) | 8.7.3 | Apache 2.0 | https://android.googlesource.com/platform/tools/apksig |
+| Bouncy Castle (bcprov, bcpkix) | 1.79 | MIT (Bouncy Castle Licence) | https://www.bouncycastle.org |
+| UnityPy | disertakan di `android/app/src/main/python/UnityPy` | MIT, © 2019-2026 K0lb3 | https://github.com/K0lb3/UnityPy |
+| tpk_ar | disertakan di `android/app/src/main/python/tpk_ar` | MIT, © 2026 K0lb3 | https://github.com/K0lb3 |
+| requests | terbaru saat build | Apache 2.0 | https://github.com/psf/requests |
+| urllib3 | terbaru saat build | MIT | https://github.com/urllib3/urllib3 |
+| idna | terbaru saat build | BSD 3-Clause | https://github.com/kjd/idna |
+| charset-normalizer | terbaru saat build | MIT | https://github.com/jawah/charset_normalizer |
+| certifi | terbaru saat build | MPL 2.0 | https://github.com/certifi/python-certifi |
+| Pillow | terbaru saat build | MIT-CMU (HPND) | https://github.com/python-pillow/Pillow |
+| attrs | terbaru saat build | MIT | https://github.com/python-attrs/attrs |
+| fsspec | terbaru saat build | BSD 3-Clause | https://github.com/fsspec/filesystem_spec |
+| FFmpeg | n7.1 | GPL v2+ (dibangun dengan `--enable-gpl` karena x264) | https://github.com/FFmpeg/FFmpeg |
+| x264 | cabang `stable` | GPL v2+ | https://code.videolan.org/videolan/x264 |
+| LAME (mp3) | 3.100 | LGPL 2.0+ | https://lame.sourceforge.io |
+| libogg | v1.3.5 | BSD 3-Clause | https://github.com/xiph/ogg |
+| libvorbis | v1.3.7 | BSD 3-Clause | https://github.com/xiph/vorbis |
+| Opus | v1.5.2 | BSD 3-Clause | https://github.com/xiph/opus |
+| libtheora | v1.2.0 | BSD 3-Clause | https://github.com/xiph/theora |
+| libvpx | v1.14.1 | BSD 3-Clause | https://github.com/webmproject/libvpx |
+| libimagequant | 2.18.0 | GPL v3+ | https://github.com/ImageOptim/libimagequant |
+| LodePNG | cabang utama | zlib | https://github.com/lvandeve/lodepng |
+| Plus Jakarta Sans (huruf tampilan) | — | SIL Open Font License 1.1 | https://github.com/tokotype/PlusJakartaSans |
+| Material Icons (bentuk ikon) | — | Apache 2.0 | https://github.com/google/material-design-icons |
+
+Versi paket Python yang dipasang lewat pip ditentukan saat build. Daftar pastinya bisa dilihat di log GitHub Actions setiap rilis.
+
+## Kode sumber komponen GPL (ffmpeg, x264, libimagequant)
+
+Program `libffmpeg.so` dan `libpngkecil.so` di dalam APK dibangun oleh skrip [`android/alat/bangun_alat.sh`](android/alat/bangun_alat.sh). Skrip ini mengunduh kode sumber versi persis yang tercantum di atas, lalu membangunnya dengan Android NDK. Langkah ini dijalankan GitHub Actions untuk setiap rilis (`.github/workflows/build.yml`, langkah *Bangun ffmpeg + pngkecil*). Kode program penghubung `android/alat/pngkecil.c` ada di repo ini.
+
+Kalau kamu menerima APK dari kami dan butuh salinan kode sumber komponen tersebut, ambil dari tautan di atas sesuai versinya, atau minta lewat [Issues](https://github.com/Eka-Maulana/One-Click-Translate/issues).
+
+## Teks lisensi
+
+- GPL v3: [LICENSE](LICENSE)
+- Apache 2.0: https://www.apache.org/licenses/LICENSE-2.0
+- MIT: https://opensource.org/license/mit
+- BSD 3-Clause: https://opensource.org/license/bsd-3-clause
+- PSF 2.0: https://docs.python.org/3/license.html
+- MPL 2.0: https://www.mozilla.org/MPL/2.0/
+- LGPL 2.0: https://www.gnu.org/licenses/old-licenses/lgpl-2.0.html
+- zlib: https://zlib.net/zlib_license.html
+- SIL OFL 1.1: https://openfontlicense.org

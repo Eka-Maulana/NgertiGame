@@ -724,7 +724,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - `alat/pngkecil.c`: satu program yang bertindak sebagai `pngquant` (libimagequant) dan `optipng` (lodepng, lossless).
 - `alat/bangun_alat.sh`: skrip bangun NDK. Coba lokal dengan `bash bangun_alat.sh host keluaran/`.
 
-**Lisensi proyek**: GNU GPL v3.0 (file `LICENSE`). **Lisensi komponen**: ffmpeg dengan x264 berlisensi GPL, begitu pula libimagequant (GPLv3). Jika APK dibagikan ke orang lain, sertakan kode sumbernya (repo ini).
+**Lisensi proyek**: GNU GPL v3.0 (file `LICENSE`). Daftar lengkap komponen pihak ketiga: `THIRD_PARTY_NOTICES.md` (juga di aplikasi: Pengaturan › Lisensi sumber terbuka). Panduan kontributor: `CONTRIBUTING.md`; privasi: `PRIVASI.md`; keamanan: `SECURITY.md`. **Lisensi komponen**: ffmpeg dengan x264 berlisensi GPL, begitu pula libimagequant (GPLv3). Jika APK dibagikan ke orang lain, sertakan kode sumbernya (repo ini).
 
 ---
 

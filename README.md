@@ -16,7 +16,7 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ### [⬇ Unduh APK terbaru](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest)
 
-[Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md) · [Riwayat versi](DOKUMENTASI.md#18-riwayat-versi)
+[Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md) · [Riwayat versi](DOKUMENTASI.md#18-riwayat-versi) · [Ikut berkontribusi](CONTRIBUTING.md) · [English](#english)
 
 <br>
 
@@ -268,12 +268,38 @@ Folder itu akan muncul di bagian *Folder yang tidak dikenali* beserta alasannya.
 | [`editor.html`](editor.html) | Editor terjemahan (dipakai di aplikasi, bisa juga dibuka di browser) |
 | [`android/`](android) | Aplikasi Android: Kotlin + WebView, Python lewat Chaquopy |
 | [`DOKUMENTASI.md`](DOKUMENTASI.md) | Panduan teknis lengkap: semua menu, format file, pengaturan, dan riwayat versi |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Cara ikut membantu: menyiapkan lingkungan, build APK sendiri, tes, peta kode |
+| [`tests/`](tests) | Uji regresi otomatis untuk semua engine |
 | [`docs/`](docs) | Panduan pemula (PDF) dan gambar |
 
 APK dibangun otomatis oleh GitHub Actions setiap ada perubahan. Rilis dibuat dari tag `v*`.
+
+## Sumber terbuka
+
+One Click Translate adalah perangkat lunak **sumber terbuka** berlisensi [GNU GPL v3.0](LICENSE). Siapa pun boleh memakai, mempelajari, mengubah, dan membagikannya (termasuk APK-nya), asalkan kode sumbernya ikut dibagikan dengan lisensi yang sama.
+
+- 🙌 **Mau membantu?** Baca [CONTRIBUTING.md](CONTRIBUTING.md). Laporan bug, permintaan engine, ide fitur, perbaikan dokumentasi, semuanya diterima.
+- 🐞 **Lapor masalah** lewat [Issues](https://github.com/Eka-Maulana/One-Click-Translate/issues/new/choose). Lampirkan ZIP dari *Pengaturan › Kirim log*.
+- 🔒 **Celah keamanan** dilaporkan secara pribadi, lihat [SECURITY.md](SECURITY.md).
+- 🛡️ **Privasi**: tanpa server, iklan, atau pelacak. Rinciannya di [PRIVASI.md](PRIVASI.md).
+- 🤝 [Kode Etik](CODE_OF_CONDUCT.md) · 📜 [Lisensi pihak ketiga](THIRD_PARTY_NOTICES.md)
 
 ## Catatan
 
 - Gunakan untuk game yang kamu miliki secara sah. Hormati hak cipta pembuat game sebelum membagikan hasil terjemahan; patch terjemahan lebih aman dibagikan daripada game utuh.
 - **Lisensi**: [GNU GPL v3.0](LICENSE). Kamu boleh memakai, mengubah, dan membagikan program ini (termasuk APK-nya), asalkan kode sumbernya ikut dibagikan dengan lisensi yang sama.
-- Komponen pihak ketiga: ffmpeg, x264, dan libimagequant (GPL), huruf Plus Jakarta Sans (SIL Open Font License), dan ikon Material (Apache 2.0).
+- Komponen pihak ketiga (ffmpeg, x264, libimagequant, Chaquopy/Python, UnityPy, Bouncy Castle, AndroidX, huruf Plus Jakarta Sans, ikon Material, dll.) memakai lisensinya masing-masing. Daftar lengkapnya ada di [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dan di aplikasi (*Pengaturan › Lisensi sumber terbuka*).
+- **Merek dagang**: RPG Maker, Unity, Unreal Engine, Godot, Ren'Py, TyranoScript, KiriKiri, GameMaker, Wolf RPG Editor, Gemini, Groq, OpenRouter, dan nama lain yang disebut di sini adalah milik pemiliknya masing-masing. Proyek ini tidak berafiliasi dengan, disponsori, atau didukung oleh mereka.
+
+---
+
+<a id="english"></a>
+## English
+
+**One Click Translate** is a free, open-source (GPL-3.0) tool that translates games into **Indonesian** (or English) using AI, directly on an Android phone, or from Termux/PC with `penerjemah.py`.
+
+- Supports 30+ engines: RPG Maker XP/VX/Ace/MV/MZ/2000/2003, Ren'Py, TyranoScript, KiriKiri, Unity, Godot, Unreal, GameMaker, Wolf RPG, Twine, and many Japanese visual-novel engines.
+- Workflow: **extract** text → **translate** with Gemini, Groq, OpenRouter, or any OpenAI-compatible API (free tiers work) → **inject** back into the game, with backups and one-tap restore. Games from APKs are repacked and signed automatically.
+- Built-in editor, glossary, translation memory, quality checks, in-app play-testing (MV/MZ, TyranoScript), image text translation (Gemini Vision), and media compression for Android.
+
+The app UI and documentation are in Indonesian, but contributions in English are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) (code map, build, tests), [SECURITY.md](SECURITY.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Please only translate games you legally own, and respect the original creators' rights when sharing translations (patches are preferred over full games).

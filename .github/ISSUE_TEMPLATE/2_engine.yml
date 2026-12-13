@@ -1,0 +1,32 @@
+name: 🎮 Permintaan engine / game belum didukung
+description: Game tidak terdeteksi, atau teksnya tidak terambil.
+labels: ["engine"]
+body:
+  - type: input
+    id: game
+    attributes:
+      label: Nama game
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Engine (bila tahu)
+      placeholder: "mis. Wolf RPG, Unity, tidak tahu"
+  - type: dropdown
+    id: bentuk
+    attributes:
+      label: Bentuk game
+      options: ["Folder PC", "APK Android", "Lainnya"]
+  - type: textarea
+    id: berkas
+    attributes:
+      label: Daftar file & folder
+      description: Daftar file di folder utama game beserta ukurannya (atau tangkapan layar Penjelajah berkas). Ini yang paling membantu mengenali engine.
+    validations:
+      required: true
+  - type: textarea
+    id: lain
+    attributes:
+      label: Keterangan lain
+      description: Pesan yang muncul di aplikasi, teks mana yang tidak terambil, dsb.
