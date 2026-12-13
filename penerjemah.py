@@ -23,7 +23,7 @@ import importlib.util as _ilu
 if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.13-a"
+VERSI = "2026.12.13-b"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -60,6 +60,7 @@ DEFAULT = {
     "ekstrak_tinjau": True,   # teks berisiko (komentar/script/plugin) diekstrak ke tinjau.json untuk disetujui dulu (boleh: true) sebelum diterjemahkan & disuntik
     "aturan_nama": "romaji",  # nama diri tidak diartikan; nama Jepang ditulis Romaji (alfabet Latin umum): romaji | bebas
     "pertahankan_sapaan": True,  # sapaan Jepang setelah nama dipertahankan: Sakura-chan, Tanaka-senpai (False = Kak/Pak/Bu)
+    "lanjut_otomatis": True,      # aplikasi Android: kuota AI habis -> terjemahan dilanjutkan sendiri setelah kuota pulih
     "gambar_ukuran": "pad",  # gambar pengganti beda ukuran dari asli: pad (rasio tetap, bingkai transparan) | crop | resize/paksa (bisa melar) | otomatis (hanya bila rasio sama) | mati
     "penyedia_lain": [],          # penyedia kompatibel OpenAI: [{"nama":"openrouter","base":"https://openrouter.ai/api/v1","keys":["..."],"models":["..."]}]
     "fase_jeda": [0, 1.5, 3, 6, 12, 25], # jeda tambahan PER key+model; naik tiap kena limit, turun cepat bila lancar
@@ -2844,6 +2845,62 @@ def hari_kuota():
     return time.strftime("%Y-%m-%d", time.gmtime(time.time() - 8 * 3600))
 
 
+def waktu_reset_kuota(t=None):
+    """Saat kuota harian pulih berikutnya (epoch): tengah malam Pasifik = 08.00 UTC (PST), +5 menit cadangan.
+    Saat musim panas (PDT) reset sudah 07.00 UTC, jadi waktu ini tetap sesudahnya."""
+    t = time.time() if t is None else t
+    hari = int((t - 8 * 3600) // 86400) + 1
+    return hari * 86400 + 8 * 3600 + 300
+
+
+LANJUT_PILIHAN = [None]       # (folder, pilihan menu) proses yang sedang berjalan; diisi aplikasi Android
+
+
+def file_lanjut_kuota():
+    return os.path.join(KERJA, "lanjut_kuota.json")
+
+
+def catat_lanjut_kuota(pr):
+    """Kuota AI habis sebelum selesai: catat game ini agar dilanjutkan otomatis setelah kuota pulih."""
+    kini = LANJUT_PILIHAN[0]
+    pil = kini[1] if kini and kini[0] == pr.folder and kini[1] in ("A", "2") else "2"
+    w = waktu_reset_kuota()
+    try:
+        os.makedirs(KERJA, exist_ok=True)
+        tulis_atomik(file_lanjut_kuota(), json.dumps({"folder": pr.folder, "nama": pr.nama, "pilihan": pil, "waktu": w},
+                                                     ensure_ascii=False).encode("utf-8"))
+    except OSError:
+        pass
+    return w
+
+
+def baca_lanjut_kuota():
+    f = file_lanjut_kuota()
+    try:
+        d = json.loads(_baca(f, encoding="utf-8")) if os.path.exists(f) else None
+    except (OSError, ValueError):
+        d = None
+    if d and not os.path.isdir(d.get("folder") or ""):
+        hapus_lanjut_kuota()
+        return None
+    return d
+
+
+def hapus_lanjut_kuota(pr=None):
+    d = None
+    if pr is not None:
+        try:
+            d = json.loads(_baca(file_lanjut_kuota(), encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if d.get("folder") != pr.folder:
+            return
+    try:
+        os.remove(file_lanjut_kuota())
+    except OSError:
+        pass
+
+
 def sidik_key(key):
     import hashlib
     return hashlib.sha1(str(key).encode("utf-8")).hexdigest()[:12]
@@ -4427,6 +4484,12 @@ def _terjemah(pr, paksa, alasan, lama):
         akhir.append(f"{'Pemakaian AI':<14}: {ringkas_pakai()}")
     if stat["habis"]:
         akhir.append("AI habis/tak bisa dipakai: progres aman. Tunggu reset kuota atau tambah key, lalu jalankan lagi.")
+        if kosong and SET.get("lanjut_otomatis", True):
+            w = catat_lanjut_kuota(pr)
+            akhir.append(f"{'Lanjut nanti':<14}: otomatis setelah kuota pulih, ±{time.strftime('%H:%M', time.localtime(w))} "
+                         "(aplikasi Android; bisa dimatikan di Pengaturan)")
+    elif not kosong:
+        hapus_lanjut_kuota(pr)
     if gagal_batch:
         akhir.append(f"{'Batch gagal':<14}: {gagal_batch} (lihat {os.path.join(pr.kerja, 'error.log')})")
     if n_ui:

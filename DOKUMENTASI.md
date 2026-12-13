@@ -625,6 +625,13 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - **Hemat baterai** (Pengaturan › Daya, `hemat_daya`, bawaan menyala): saat baterai ≤ 20% dan tidak dicas, atau suhu baterai ≥ 42 °C, terjemahan memakai paling banyak 2 pekerja dan kompres 1 proses. Dicek paling sering 30 detik sekali saat proses dimulai.
 - Lebih ringan: ffprobe tidak lagi disertakan (durasi/bitrate dibaca dari ffmpeg); modul `requests` baru dimuat saat pertama dipakai sehingga aplikasi lebih cepat terbuka; ringkasan persen tiap game disimpan di `_kerja/<game>/status_ringkas.json` sehingga daftar game langsung tampil tanpa membaca ulang semua teks.
 
+**Antrean, lanjut otomatis, uji main, dan log (1.2.0)**
+- **Antrean beberapa game**: menjalankan proses saat proses lain masih berjalan menawarkan **Masukkan ke antrean**. Antrean tampil di layar proses (✕ untuk menghapus satu) dan berjalan berurutan, juga saat aplikasi diminimalkan. **Hentikan** ikut membatalkan antrean.
+- **Lanjut otomatis saat kuota pulih** (Pengaturan › Gaya terjemahan, `lanjut_otomatis`, bawaan menyala): bila kuota AI harian habis sebelum terjemahan selesai, game itu dicatat di `_kerja/lanjut_kuota.json` beserta waktu kuota pulih (08.05 UTC = ±15.05 WIB). Saat waktunya tiba, aplikasi yang terbuka melanjutkan sendiri. Bila aplikasi tertutup, muncul notifikasi **Kuota AI sudah pulih**, dan terjemahan dilanjutkan saat aplikasi dibuka. Bila gagal lagi, dicoba keesokan harinya.
+- **Uji main di aplikasi** (RPG Maker MV/MZ, TyranoScript; ruang Terjemah dan ruang APK): game yang sudah di-Inject dimainkan langsung dari foldernya, tanpa membuat APK. Cara kerjanya sama dengan pembungkus APK. Save uji main terpisah per game. Tombol Kembali = Esc; ketuk dua kali cepat untuk keluar.
+- **Kirim log** (Pengaturan): ZIP berisi info HP & versi, pengaturan (API key disembunyikan), keluaran proses terakhir, `error_aplikasi.log`, dan `error.log` 5 game terakhir. Key yang terselip di log juga disensor. Hasilnya langsung bisa dibagikan.
+- Ekspor/impor pekerjaan dan pasang pekerjaan kini berjalan di latar, sehingga tampilan tidak membeku saat berkasnya besar.
+
 **Belum didukung di aplikasi**
 - RPG Maker XP/VX/VX Ace (`.rxdata/.rvdata/.rvdata2`) butuh Ruby. Kerjakan di PC atau Termux.
 - Bundle Unity WebGL berkompresi Brotli. Bundle LZ4 biasa didukung.
@@ -661,6 +668,9 @@ python tests/jalankan.py
 Skrip membuat 28 game sintetis, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
 ## 17. Riwayat versi
+
+- **2026.12.13-b**
+  - Aplikasi: antrean beberapa game, lanjut otomatis saat kuota AI pulih (dengan notifikasi), uji main MV/MZ/Tyrano di aplikasi, Kirim log, ekspor/impor di latar. Lihat bagian 15.
 
 - **2026.12.13-a**
   - Sapaan Jepang (-san, -chan, -senpai, …) dipertahankan; ada sakelar di aplikasi. Kata ganti dijaga konsisten per pasangan tokoh. Kamus onomatope bersama. Lihat bagian 8.

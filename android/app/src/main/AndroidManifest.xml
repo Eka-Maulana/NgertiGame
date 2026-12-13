@@ -41,6 +41,17 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".UjiMain"
+            android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|smallestScreenSize|uiMode"
+            android:hardwareAccelerated="true" />
+
+        <receiver
+            android:name=".PenerimaLanjut"
+            android:exported="false" />
+
         <service
             android:name=".Layanan"
             android:exported="false"

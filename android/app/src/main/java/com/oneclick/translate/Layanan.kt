@@ -109,10 +109,13 @@ class Layanan : Service() {
         jalan = false
         lepas()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        val jamLanjut = try { PenerimaLanjut.jadwalkan(this) } catch (_: Throwable) { "" }
         if (!Aplikasi.terlihat && izinNotif()) {          // hanya bila pengguna tidak sedang melihat aplikasinya
             val galat = r.optString("galat")
             val judul = r.optString("judul").ifEmpty { "Proses" }
             val (atas, bawah) = when {
+                jamLanjut.isNotEmpty() && galat.isEmpty() -> "Kuota AI habis: $judul" to
+                    "Progres aman. Terjemahan dilanjutkan otomatis setelah kuota pulih (±$jamLanjut)."
                 galat == "dibatalkan" -> "Dihentikan: $judul" to "Jalankan lagi untuk melanjutkan dari posisi terakhir."
                 galat.isNotEmpty() -> "Ada masalah: $judul" to galat
                 else -> "Selesai ✓ $judul" to "Ketuk untuk melihat hasilnya."

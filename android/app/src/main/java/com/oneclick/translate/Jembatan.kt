@@ -154,6 +154,30 @@ class Jembatan(private val a: MainActivity) {
         "Tidak bisa membagikan: $e"
     }
 
+    /** Uji main game HTML5 dari folder game (data dari app_api.uji_main_siap). */
+    @JavascriptInterface
+    fun ujiMain(json: String): String = try {
+        val d = JSONObject(json)
+        val i = android.content.Intent(a, UjiMain::class.java)
+        for (k in listOf("root", "timpa", "engine", "orientasi", "asal")) i.putExtra(k, d.optString(k))
+        a.startActivity(i)
+        ""
+    } catch (e: Exception) {
+        "Tidak bisa membuka uji main: $e"
+    }
+
+    /** Pasang alarm "kuota pulih" sesuai catatan Python. -> jam (HH:MM) atau "". */
+    @JavascriptInterface
+    fun jadwalLanjut(): String = PenerimaLanjut.jadwalkan(a)
+
+    /** Info HP untuk laporan (Kirim log). */
+    @JavascriptInterface
+    fun infoHp(): String = JSONObject()
+        .put("merek", Build.MANUFACTURER).put("model", Build.MODEL).put("android", Build.VERSION.RELEASE)
+        .put("sdk", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.joinToString(","))
+        .put("versi_aplikasi", try { a.packageManager.getPackageInfo(a.packageName, 0).versionName } catch (_: Exception) { "?" })
+        .toString()
+
     @JavascriptInterface
     fun bukaTautan(url: String) {
         if (!url.startsWith("https://")) return

@@ -189,6 +189,7 @@ def pengaturan_ai():
             "or_gratis": bool(S.get("openrouter_gratis", True)),
             "hemat_daya": bool(S.get("hemat_daya", True)),
             "sapaan": bool(S.get("pertahankan_sapaan", True)),
+            "lanjut_otomatis": bool(S.get("lanjut_otomatis", True)),
             "utama": S.get("penyedia_utama", "gemini"),
             "lain": len(S.get("penyedia_lain", []))}
 
@@ -434,7 +435,7 @@ def status(folder):
                               "waktu": time.strftime("%d-%m %H:%M", time.localtime(os.path.getmtime(p)))})
     return {"nama": pr.nama, "folder": folder, "engine": pr.engine, "varian": pr.varian or "",
             "mesin": P.NAMA_MESIN.get(pr.engine, pr.engine), "apk": P.dari_apk(pr), "baris": baris,
-            "bisa_web": pr.engine in P.MESIN_WEB and not P.dari_apk(pr), "templat_web": bool(P.templat_pembungkus()),
+            "bisa_web": pr.engine in P.MESIN_WEB and not P.dari_apk(pr), "uji_main": pr.engine in P.MESIN_WEB, "templat_web": bool(P.templat_pembungkus()),
             "sorot": sorot, "persen": persen, "diekstrak": bool(P.ada_teks(pr)), "teks": pr.dir_teks,
             "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
             "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr)}
@@ -675,6 +676,11 @@ class _Kerja:
         self.judul = ""                # judul proses (untuk notifikasi)
         self.baris_akhir = ""          # baris keluaran terakhir (untuk notifikasi)
         self.sejak = []                # keluaran sejak jawaban terakhir (ditampilkan di atas menu/pertanyaan)
+        self.antre = []                # pekerjaan berikutnya: [{"jenis", "arg", "judul"}]
+        self.nomor = 0                 # naik tiap proses baru (tampilan tahu bila antrean pindah ke proses berikutnya)
+        self.diambil = threading.Event()   # tampilan sudah membaca akhir proses (sebelum antrean lanjut)
+        self.pindah = False            # sedang berpindah ke pekerjaan antrean berikutnya
+        self.log = []                  # keluaran terakhir semua proses (untuk "Kirim log")
 
 
 K = _Kerja()
@@ -689,6 +695,9 @@ class _Tulis(io.TextIOBase):
             with K.kunci:
                 K.keluaran.append(str(s))
                 K.sejak.append(str(s))
+                K.log.append(str(s))
+                if len(K.log) > 3000:
+                    K.log = K.log[-2000:]
                 akhir = [b.strip() for b in str(s).splitlines() if b.strip() and not b.strip().startswith("■")]
                 if akhir:
                     K.baris_akhir = akhir[-1][:120]
@@ -772,9 +781,29 @@ def _jalankan(fn, *args):
         except Exception:
             pass
         sys.stdout, sys.stderr, builtins.input = lama_out, lama_err, lama_in
+        P.LANJUT_PILIHAN[0] = None
         with K.kunci:
+            lanjut = bool(K.antre) and not K.batal
+            K.pindah = lanjut
             K.selesai = True
             K.tanya = None
+        if lanjut:
+            threading.Thread(target=_antre_berikut, daemon=True, name="antrean").start()
+
+
+def _antre_berikut():
+    """Pekerjaan berikutnya di antrean dimulai setelah tampilan sempat membaca akhir proses sebelumnya."""
+    K.diambil.wait(4)
+    time.sleep(0.3)
+    try:
+        with K.kunci:
+            item = K.antre.pop(0) if K.antre and not K.batal else None
+        if item:
+            mulai(item["jenis"], item["arg"], item["judul"], _antre=True)
+    except Exception:
+        pass
+    finally:
+        K.pindah = False
 
 
 def _pr(folder):
@@ -785,6 +814,7 @@ def _tugas(jenis, arg):
     if jenis == "pilihan":
         folder, p = arg
         pr = _pr(folder)
+        P.LANJUT_PILIHAN[0] = (pr.folder, str(p))
         P.jalankan_pilihan(pr, p)
         return {"folder": folder}
     if jenis == "apk":
@@ -819,10 +849,12 @@ def _tugas(jenis, arg):
     raise ValueError(f"Pekerjaan tidak dikenal: {jenis}")
 
 
-def mulai(jenis, arg=None, judul=""):
-    if not K.selesai:
+def mulai(jenis, arg=None, judul="", _antre=False):
+    if not K.selesai or (K.pindah and not _antre):
         raise RuntimeError("Masih ada proses yang berjalan.")
     with K.kunci:
+        K.nomor += 1
+        K.diambil.clear()
         K.keluaran, K.tanya, K.jawaban, K.hasil, K.galat, K.batal = [], None, None, None, None, False
         K.menu, K.progres, K.status, K.sejak = None, None, "", []
         K.judul, K.baris_akhir = str(judul or ""), ""
@@ -838,7 +870,11 @@ def ambil():
     with K.kunci:
         teks = "".join(K.keluaran)
         K.keluaran = []
+        if K.selesai:
+            K.diambil.set()
         return {"teks": teks, "tanya": K.tanya, "selesai": K.selesai, "progres": K.progres, "status": K.status,
+                "id": K.nomor, "judul": K.judul, "antre": [x["judul"] for x in K.antre],
+                "lanjut": K.selesai and bool(K.antre) and not K.batal,
                 "hasil": K.hasil if K.selesai else None,
                 "galat": K.galat if K.selesai else None}
 
@@ -852,7 +888,8 @@ def ringkas_proses():
     """Ringkasan TANPA mengambil keluaran (untuk notifikasi di latar belakang)."""
     with K.kunci:
         pg, st = K.progres, K.status
-        r = {"judul": K.judul, "selesai": K.selesai, "tanya": K.tanya is not None, "berhenti": bool(K.batal),
+        r = {"judul": K.judul, "selesai": K.selesai and not K.pindah, "tanya": K.tanya is not None, "berhenti": bool(K.batal),
+             "antre": len(K.antre),
              "galat": K.galat if K.selesai else None, "persen": None, "teks": ""}
         if pg:
             r["persen"] = int(pg.get("persen") or 0)
@@ -871,6 +908,139 @@ def ringkas_proses():
     return r
 
 
+def antre_tambah(jenis, arg=None, judul=""):
+    """Masukkan pekerjaan ke antrean; langsung dimulai bila tidak ada proses yang berjalan."""
+    if K.selesai and not K.pindah and not K.antre:
+        mulai(jenis, arg, judul)
+        return {"mulai": True, "posisi": 0}
+    with K.kunci:
+        if any(x["jenis"] == jenis and x["arg"] == arg for x in K.antre):
+            return {"mulai": False, "posisi": 0, "ada": True}
+        K.antre.append({"jenis": jenis, "arg": arg, "judul": str(judul or "Proses")})
+        return {"mulai": False, "posisi": len(K.antre)}
+
+
+def antre_daftar():
+    with K.kunci:
+        return [x["judul"] for x in K.antre]
+
+
+def antre_hapus(i):
+    with K.kunci:
+        if 0 <= int(i) < len(K.antre):
+            K.antre.pop(int(i))
+        return [x["judul"] for x in K.antre]
+
+
+# ---------------------------------------------------------------- lanjut otomatis setelah kuota pulih
+def lanjut_kuota_info():
+    if not P.SET.get("lanjut_otomatis", True):
+        return None
+    d = P.baca_lanjut_kuota()
+    if not d:
+        return None
+    d["sisa"] = int(d["waktu"] - time.time())
+    d["jam"] = time.strftime("%H:%M", time.localtime(d["waktu"]))
+    return d
+
+
+def lanjut_kuota_mulai():
+    """Dipanggil tampilan saat waktunya tiba (atau saat aplikasi dibuka sesudahnya). -> judul proses, atau None."""
+    d = lanjut_kuota_info()
+    if not d or d["sisa"] > 0 or not K.selesai or K.pindah:
+        return None
+    d["waktu"] = P.waktu_reset_kuota()          # bila gagal lagi, dicoba besok (tidak berulang terus hari ini)
+    P.tulis_atomik(P.file_lanjut_kuota(), json.dumps({k: d[k] for k in ("folder", "nama", "pilihan", "waktu")},
+                                                     ensure_ascii=False).encode("utf-8"))
+    judul = "Lanjutkan terjemahan (kuota pulih) · " + d.get("nama", "")
+    mulai("pilihan", [d["folder"], d.get("pilihan") or "2"], judul)
+    return judul
+
+
+def lanjut_kuota_batal():
+    P.hapus_lanjut_kuota()
+    return True
+
+
+def atur_lanjut_otomatis(nyala):
+    P.SET["lanjut_otomatis"] = bool(nyala)
+    P.simpan_pengaturan()
+    return {"aktif": bool(nyala)}
+
+
+# ---------------------------------------------------------------- kirim log
+def kirim_log(info_hp=None):
+    """Kumpulkan log untuk laporan masalah (tanpa API key) -> path ZIP untuk dibagikan."""
+    dir_log = os.path.join(P.KERJA, "_log")
+    os.makedirs(dir_log, exist_ok=True)
+    for f in os.listdir(dir_log):                  # hanya simpan laporan terbaru
+        if f.startswith("laporan_") and f.endswith(".zip"):
+            try:
+                os.remove(os.path.join(dir_log, f))
+            except OSError:
+                pass
+    path = os.path.join(dir_log, time.strftime("laporan_%Y%m%d_%H%M%S.zip"))
+    aman = {}
+    for k, v in P.SET.items():
+        if k.endswith("_keys") or "key" in k.lower() or "token" in k.lower():
+            aman[k] = f"({len(v) if isinstance(v, (list, tuple)) else 1} disembunyikan)" if v else v
+        elif k == "penyedia_lain":
+            aman[k] = [{a: b for a, b in (x or {}).items() if a != "keys"} for x in (v or [])]
+        else:
+            aman[k] = v
+
+    def sensor(t):
+        return re.sub(r"(AIza[0-9A-Za-z_\-]{20,}|gsk_[0-9A-Za-z]{20,}|sk-[0-9A-Za-z_\-]{20,})", "(key disembunyikan)", t)
+    with K.kunci:
+        log = "".join(K.log)[-400000:]
+    ringkas = {"versi_penerjemah": P.VERSI, "python": sys.version, "waktu": time.strftime("%Y-%m-%d %H:%M:%S %z"),
+               "hp": info_hp or {}, "root": _ROOT, "proses_terakhir": K.judul, "galat_terakhir": K.galat}
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("info.json", json.dumps(ringkas, ensure_ascii=False, indent=1))
+        z.writestr("pengaturan.json", json.dumps(aman, ensure_ascii=False, indent=1, default=str))
+        z.writestr("keluaran_terakhir.txt", sensor(log))
+        f = os.path.join(P.KERJA, "error_aplikasi.log")
+        if os.path.exists(f):
+            z.writestr("error_aplikasi.log", sensor(P._baca(f, encoding="utf-8", errors="replace")[-300000:]))
+        logs = []
+        try:
+            for g in os.listdir(P.KERJA):
+                e = os.path.join(P.KERJA, g, "error.log")
+                if os.path.isfile(e):
+                    logs.append((os.path.getmtime(e), g, e))
+        except OSError:
+            pass
+        for _, g, e in sorted(logs, reverse=True)[:5]:
+            z.writestr(f"game/{g}/error.log", sensor(P._baca(e, encoding="utf-8", errors="replace")[-100000:]))
+    return {"path": path, "ukuran": os.path.getsize(path)}
+
+
+# ---------------------------------------------------------------- uji main (MV/MZ/Tyrano) di dalam aplikasi
+def uji_main_siap(folder):
+    """Siapkan uji main game HTML5 yang sudah diterjemahkan: -> {root, timpa, engine, orientasi, judul, asal}."""
+    pr = _pr_data(folder)
+    if pr.engine not in P.MESIN_WEB:
+        raise RuntimeError("Uji main hanya untuk RPG Maker MV/MZ dan TyranoScript.")
+    r = P.cek_root(pr.folder)
+    root = r[2] if r and r[0] == pr.engine else None
+    if not root or not P.ci(root, "index.html"):
+        raise RuntimeError("index.html game tidak ditemukan (game mungkin masih terkemas).")
+    judul, w, h = P.info_game_web(root, pr.engine)
+    ada_m4a = False
+    for akar, _, fs in os.walk(root):
+        if any(f.lower().endswith((".m4a", ".m4a_", ".rpgmvm")) for f in fs):
+            ada_m4a = True
+            break
+    timpa = os.path.join(pr.kerja, "_uji_main")
+    os.makedirs(timpa, exist_ok=True)
+    P.tulis_atomik(os.path.join(timpa, "index.html"), P._sisip_skrip(P._baca_byte(P.ci(root, "index.html")), "oct_android.js"))
+    P.tulis_atomik(os.path.join(timpa, "oct_android.js"), P._js_android(pr.engine, ada_m4a).encode("utf-8"))
+    import hashlib
+    return {"root": root, "timpa": timpa, "engine": pr.engine, "judul": judul or pr.nama,
+            "orientasi": "portrait" if h > w * 1.05 else "landscape",
+            "asal": "g" + hashlib.sha1(pr.folder.encode("utf-8")).hexdigest()[:10]}
+
+
 def jawab(teks):
     with K.kunci:
         K.jawaban = str(teks)
@@ -882,6 +1052,8 @@ def batal():
     if K.selesai or not K.thread:
         return False
     K.batal = True
+    with K.kunci:
+        K.antre = []                     # Hentikan = hentikan juga antrean
     P.BERHENTI.set()                     # pekerja AI yang sedang menunggu giliran langsung berhenti
     tid = K.thread.ident
     if tid:
@@ -1088,7 +1260,8 @@ def ruang_hapus(ids):
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
-_BOLEH_LATAR = ("mutu_data", "cek_inject", "istilah_data", "ruang_data", "status")
+_BOLEH_LATAR = ("mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap",
+                "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data")
 
 
 def latar_mulai(nama, args=None):
@@ -1120,7 +1293,10 @@ def latar_ambil(t):
     return {"selesai": True, "hasil": tugas["hasil"], "galat": tugas["galat"]}
 
 
-_BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
+_BOLEH = {"antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
+          "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,
+          "atur_lanjut_otomatis": atur_lanjut_otomatis, "kirim_log": kirim_log, "uji_main_siap": uji_main_siap,
+          "info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
