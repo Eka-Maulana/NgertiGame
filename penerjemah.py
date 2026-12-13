@@ -16,7 +16,7 @@ Membuat APK hasil: pkg install apksigner openjdk-17 ; kompres media: pkg install
 """
 import fnmatch, unicodedata
 import html as html_lib
-import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, zlib, pickle, io, copyreg, textwrap, bisect
+import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, zlib, pickle, io, copyreg, textwrap, bisect, hashlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 
@@ -24,7 +24,7 @@ import importlib.util as _ilu
 if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.13-b"
+VERSI = "2026.12.13-c"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -855,7 +855,7 @@ def siapkan_game(folder):
     d = deteksi_game(folder)
     if not d:
         raise RuntimeError("Engine game tidak dikenali (bukan RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / "
-                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine).")
+                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / Unreal / GameMaker).")
     pr.bayangan = d.get("bayangan")     # kemasan (app.asar / package.nw) yang berdampingan dengan folder hasil bongkaran
     pr.kemasan = None
     pr.hasil_bukaan = None
@@ -12626,6 +12626,736 @@ def wolf_inject(pr, entries, lap):
     return n
 
 
+# ==========================================================
+# UNREAL ENGINE 4/5: teks .locres (lepas atau di dalam .pak / OBB APK)
+# ==========================================================
+UE_LOCRES_MAGIC = bytes.fromhex("0E147475674A03FC4A15909DC3377F1B")
+UE_LOCMETA_MAGIC = bytes.fromhex("4FEE4CA16802C94F9E2B11A4DD5E4D55")
+UE_PAK_MAGIC = 0x5A6F12E1
+UE_LEWATI_TARGET = {"engine", "editor", "editortutorials", "keywords", "category", "propertynames", "tooltips",
+                    "toolbox", "enginefonts"}
+UE_BAHASA = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es"}
+KODE_UE = re.compile(r"\{[^{}\n]*\}|<[^<>\n]*>|</>|\|(?:plural|gender|hpp|ordinal)\([^()]*\)|\\[nrt\"']")
+
+
+class _UeBaca:
+    def __init__(self, b, p=0):
+        self.b, self.p = b, p
+
+    def u8(self):
+        self.p += 1
+        return self.b[self.p - 1]
+
+    def u32(self):
+        self.p += 4
+        return struct.unpack_from("<I", self.b, self.p - 4)[0]
+
+    def i32(self):
+        self.p += 4
+        return struct.unpack_from("<i", self.b, self.p - 4)[0]
+
+    def u64(self):
+        self.p += 8
+        return struct.unpack_from("<Q", self.b, self.p - 8)[0]
+
+    def ambil(self, n):
+        self.p += n
+        if self.p > len(self.b):
+            raise ValueError("data UE terpotong")
+        return self.b[self.p - n:self.p]
+
+    def fstr(self):
+        n = self.i32()
+        if n == 0:
+            return ""
+        if n > 0:
+            if n > 1 << 24:
+                raise ValueError("FString terlalu panjang")
+            return self.ambil(n)[:-1].decode("latin-1")
+        n = -n
+        if n > 1 << 24:
+            raise ValueError("FString terlalu panjang")
+        return self.ambil(n * 2)[:-2].decode("utf-16-le", "surrogatepass")
+
+
+def _ue_fstr(s):
+    if not s:
+        return b"\0\0\0\0"
+    if all(ord(c) < 128 for c in s):
+        b = s.encode("ascii") + b"\0"
+        return struct.pack("<i", len(b)) + b
+    b = s.encode("utf-16-le", "surrogatepass") + b"\0\0"
+    return struct.pack("<i", -(len(b) // 2)) + b
+
+
+def ue_locres_baca(b):
+    """-> {"versi", "ns": [(nama, hash, [(kunci, hash, hash_sumber, teks)])]}"""
+    r = _UeBaca(b)
+    if b[:16] == UE_LOCRES_MAGIC:
+        r.p = 16
+        versi = r.u8()
+        if versi > 3:
+            raise ValueError(f"versi locres {versi} belum dikenal")
+        off = r.u64()
+        if versi >= 2:
+            r.u32()                                        # jumlah entri
+        r2 = _UeBaca(b, off)
+        teks = []
+        for _ in range(r2.u32()):
+            teks.append(r2.fstr())
+            if versi >= 2:
+                r2.i32()                                   # refcount
+        ns = []
+        for _ in range(r.u32()):
+            nh = r.u32() if versi >= 2 else 0
+            nn = r.fstr()
+            kunci = []
+            for _ in range(r.u32()):
+                kh = r.u32() if versi >= 2 else 0
+                k = r.fstr()
+                sh = r.u32()
+                i = r.i32()
+                kunci.append((k, kh, sh, teks[i] if 0 <= i < len(teks) else ""))
+            ns.append((nn, nh, kunci))
+        return {"versi": versi, "ns": ns}
+    ns = []                                                # legacy tanpa magic
+    for _ in range(r.u32()):
+        nn = r.fstr()
+        kunci = []
+        for _ in range(r.u32()):
+            k = r.fstr()
+            sh = r.u32()
+            kunci.append((k, 0, sh, r.fstr()))
+        ns.append((nn, 0, kunci))
+    if r.p != len(b):
+        raise ValueError("bukan locres")
+    return {"versi": -1, "ns": ns}
+
+
+def ue_locres_tulis(lr):
+    versi = lr["versi"]
+    if versi < 0:
+        out = [struct.pack("<I", len(lr["ns"]))]
+        for nn, _, kunci in lr["ns"]:
+            out += [_ue_fstr(nn), struct.pack("<I", len(kunci))]
+            for k, _, sh, t in kunci:
+                out += [_ue_fstr(k), struct.pack("<I", sh), _ue_fstr(t)]
+        return b"".join(out)
+    urut, idx, ref = [], {}, Counter()
+    for _, _, kunci in lr["ns"]:
+        for _, _, _, t in kunci:
+            if t not in idx:
+                idx[t] = len(urut)
+                urut.append(t)
+            ref[t] += 1
+    badan = [struct.pack("<I", len(lr["ns"]))]
+    total = 0
+    for nn, nh, kunci in lr["ns"]:
+        if versi >= 2:
+            badan.append(struct.pack("<I", nh))
+        badan += [_ue_fstr(nn), struct.pack("<I", len(kunci))]
+        for k, kh, sh, t in kunci:
+            if versi >= 2:
+                badan.append(struct.pack("<I", kh))
+            badan += [_ue_fstr(k), struct.pack("<Ii", sh, idx[t])]
+            total += 1
+    badan = b"".join(badan)
+    kepala = UE_LOCRES_MAGIC + bytes([versi])
+    pjg_kepala = len(kepala) + 8 + (4 if versi >= 2 else 0)
+    tabel = [struct.pack("<I", len(urut))]
+    for t in urut:
+        tabel.append(_ue_fstr(t))
+        if versi >= 2:
+            tabel.append(struct.pack("<i", ref[t]))
+    return (kepala + struct.pack("<Q", pjg_kepala + len(badan)) + (struct.pack("<I", total) if versi >= 2 else b"")
+            + badan + b"".join(tabel))
+
+
+def ue_locmeta_budaya(b):
+    try:
+        if b[:16] != UE_LOCMETA_MAGIC:
+            return ""
+        r = _UeBaca(b, 17)
+        return r.fstr()
+    except Exception:
+        return ""
+
+
+# ---------- .pak ----------
+class _UeJendela:
+    """Baca acak bagian sebuah berkas (mis. entri STORED di dalam OBB) tanpa menyalinnya."""
+    def __init__(self, fp, awal, n):
+        self.fp, self.a, self.n = fp, awal, n
+
+    def baca(self, off, k):
+        if off < 0 or off + k > self.n:
+            raise ValueError("di luar berkas")
+        self.fp.seek(self.a + off)
+        b = self.fp.read(k)
+        if len(b) != k:
+            raise ValueError("berkas terpotong")
+        return b
+
+
+# (versi, versi_major, ukuran footer, jumlah nama kompresi, u8 kompresi)
+_UE_FOOTER = [(11, 11, 0, 5, False), (10, 10, 0, 5, False), (9, 9, 1, 5, False), (8, 8, 0, 5, False),
+              (8, 8, 0, 4, True), (7, 7, 0, 0, False), (6, 6, 0, 0, False), (5, 5, 0, 0, False), (4, 4, 0, 0, False),
+              (3, 3, 0, 0, False), (2, 2, 0, 0, False), (1, 1, 0, 0, False)]
+
+
+def _ue_ukuran_footer(v, beku, nkom):
+    return 44 + (16 if v >= 7 else 0) + (1 if v >= 4 else 0) + beku + nkom * 32
+
+
+class UePak:
+    """Indeks .pak (v1–v11). entri: {path: dict(offset, ukuran, asli, kom, blok, enkrip)}"""
+    def __init__(self, j, nama=""):
+        self.j, self.nama = j, nama
+        self.versi = self.mount = None
+        self.entri, self.kompresi = {}, []
+        self.enkrip_indeks = False
+        for v, vm, beku, nkom, u8 in _UE_FOOTER:
+            uk = _ue_ukuran_footer(v, beku, nkom)
+            if uk > j.n:
+                continue
+            f = j.baca(j.n - uk, uk)
+            p = 16 if v >= 7 else 0
+            enk = bool(f[p]) if v >= 4 else False
+            p += 1 if v >= 4 else 0
+            mg, ver = struct.unpack_from("<II", f, p)
+            if mg != UE_PAK_MAGIC or ver != vm:
+                continue
+            off, size = struct.unpack_from("<QQ", f, p + 8)
+            p += 8 + 8 + 8 + 20 + beku
+            nama_kom = [f[p + 32 * i:p + 32 * (i + 1)].split(b"\0")[0].decode("latin-1").lower() for i in range(nkom)]
+            if vm < 8:
+                nama_kom = ["zlib", "gzip", "oodle"]
+            self.versi, self.u8kom, self.kompresi, self.enkrip_indeks = v, u8, nama_kom, enk
+            self.idx_off, self.idx_size = off, size
+            break
+        if self.versi is None:
+            raise ValueError("bukan .pak Unreal (footer tidak dikenal)")
+        if self.enkrip_indeks:
+            raise ValueError("indeks .pak dienkripsi (AES) oleh pembuat game")
+        self._baca_indeks()
+
+    def _entri(self, r):
+        v = self.versi
+        off, uk, asli = r.u64(), r.u64(), r.u64()
+        kom = r.u8() if self.u8kom else r.u32()
+        if v == 1:
+            r.u64()
+        r.ambil(20)
+        blok, flag, ub = [], 0, 0
+        if v >= 3:
+            if kom:
+                blok = [(r.u64(), r.u64()) for _ in range(r.u32())]
+            flag = r.u8()
+            ub = r.u32()
+        return {"offset": off, "ukuran": uk, "asli": asli, "kom": kom, "blok": blok, "enkrip": bool(flag & 1),
+                "hapus": bool(flag & 2), "relatif": v >= 5}
+
+    def _ukuran_kepala(self, kom, nblok):
+        v = self.versi
+        n = 24 + (1 if self.u8kom else 4) + 20 + (8 if v == 1 else 0)
+        if v >= 3:
+            n += 5 + (4 + 16 * nblok if kom else 0)
+        return n
+
+    def _encoded(self, b, p):
+        r = _UeBaca(b, p)
+        bits = r.u32()
+        kom = (bits >> 23) & 0x3f
+        enk = bool(bits & (1 << 22))
+        nblok = (bits >> 6) & 0xffff
+        if bits & 0x3f == 0x3f:
+            r.u32()
+        off = r.u32() if bits & (1 << 31) else r.u64()
+        asli = r.u32() if bits & (1 << 30) else r.u64()
+        uk = (r.u32() if bits & (1 << 29) else r.u64()) if kom else asli
+        blok = []
+        if kom:
+            dasar = self._ukuran_kepala(kom, nblok)
+            if nblok == 1 and not enk:
+                blok = [(dasar, dasar + uk)]
+            else:
+                i = dasar
+                for _ in range(nblok):
+                    s = r.u32()
+                    blok.append((i, i + s))
+                    i += (s + 15) & ~15 if enk else s
+        return {"offset": off, "ukuran": uk, "asli": asli, "kom": kom, "blok": blok, "enkrip": enk,
+                "hapus": False, "relatif": True}
+
+    def _baca_indeks(self):
+        if self.idx_size > 512 << 20:
+            raise ValueError("indeks .pak terlalu besar")
+        r = _UeBaca(self.j.baca(self.idx_off, self.idx_size))
+        self.mount = r.fstr()
+        n = r.u32()
+        if self.versi < 10:
+            for _ in range(n):
+                path = r.fstr()
+                self.entri[path] = self._entri(r)
+            return
+        r.u64()                                            # seed hash jalur
+        if r.u32():
+            r.ambil(36)
+        if not r.u32():
+            raise ValueError("pak tanpa direktori lengkap (dipangkas) belum didukung")
+        fdi_off, fdi_size = r.u64(), r.u64()
+        r.ambil(20)
+        enc = r.ambil(r.u32())
+        non = [self._entri(r) for _ in range(r.u32())]
+        f = _UeBaca(self.j.baca(fdi_off, fdi_size))
+        for _ in range(f.u32()):
+            d = f.fstr()
+            for _ in range(f.u32()):
+                nm = f.fstr()
+                o = f.i32()
+                if o == -0x80000000:
+                    continue
+                e = self._encoded(enc, o) if o >= 0 else non[-o - 1]
+                self.entri[(d[1:] if d.startswith("/") else d) + nm] = e
+
+    def baca(self, path):
+        e = self.entri[path]
+        if e["enkrip"]:
+            raise ValueError("berkas dienkripsi (AES)")
+        if not e["kom"]:
+            return self.j.baca(e["offset"] + self._ukuran_kepala(0, 0), e["asli"])
+        nama = self.kompresi[e["kom"] - 1] if 0 < e["kom"] <= len(self.kompresi) else "?"
+        if self.versi < 8:
+            nama = {1: "zlib", 2: "gzip"}.get(e["kom"], "oodle")
+        if nama not in ("zlib", "gzip"):
+            raise ValueError(f"kompresi {nama or '?'} belum didukung (biasanya Oodle)")
+        out = []
+        for a, z in e["blok"]:
+            if e["relatif"]:
+                a, z = a + e["offset"], z + e["offset"]
+            out.append(zlib.decompress(self.j.baca(a, z - a), 47 if nama == "gzip" else 15))
+        return b"".join(out)[:e["asli"]]
+
+
+def ue_pak_tulis(path, mount, berkas):
+    """Patch pak v3 (tanpa kompresi) -> dibaca semua UE4/UE5 (pak versi lama tetap didukung engine)."""
+    def kepala(off, data):
+        return struct.pack("<QQQI", off, len(data), len(data), 0) + hashlib.sha1(data).digest() + b"\0" + \
+            struct.pack("<I", 0)
+    isi, idx = bytearray(), [_ue_fstr(mount), struct.pack("<I", len(berkas))]
+    for nm, data in sorted(berkas.items()):
+        off = len(isi)
+        isi += kepala(0, data) + data
+        idx += [_ue_fstr(nm), kepala(off, data)]
+    idx = b"".join(idx)
+    footer = struct.pack("<IIQQ", UE_PAK_MAGIC, 3, len(isi), len(idx)) + hashlib.sha1(idx).digest()
+    tulis_atomik(path, bytes(isi) + idx + footer)
+
+
+# ---------- game ----------
+def ue_cek(d, isi):
+    for nm in isi + ["."]:
+        p = os.path.join(d, nm) if nm != "." else d
+        if not os.path.isdir(p) or nm.lower() in ("engine", "_kerja"):
+            continue
+        c = ci(p, "Content")
+        if c and (ci(c, "Paks") or ci(c, "Localization")):
+            return True
+    return False
+
+
+def _ue_jalan(root):
+    for akar, ds, fs in os.walk(root):
+        if akar[len(root):].count(os.sep) >= 7:
+            ds[:] = []
+        ds[:] = [x for x in ds if not x.startswith(("_kerja", "_asli", ".")) and x.lower() not in ("binaries", "_uji_main")]
+        for f in fs:
+            yield akar, f
+
+
+def _ue_buka(pr, p):
+    """-> _UeJendela untuk .pak (lepas atau rujukan .octref ke isi APK/OBB). Pemanggil menutup fh di j.tutup."""
+    if not p.endswith(".octref"):
+        fh = open(p, "rb")
+        j = _UeJendela(fh, 0, os.path.getsize(p))
+        j.tutup = fh.close
+        return j
+    ref = baca_json(p)
+    info = baca_json(os.path.join(pr.folder, APK_INFO))
+    z_luar = zipfile.ZipFile(info["apk"])
+    z = None
+    for wn, zz, jenis in apk_wadah(info["apk"]):
+        if wn == ref["wadah"]:
+            z = _obb_zip(z_luar, wn) if jenis == "obb" else zz
+            break
+    if z is None:
+        raise ValueError("wadah asal .pak tidak ditemukan di APK")
+    zi = z.getinfo(ref["nama"])
+    if zi.compress_type == 0:
+        z.fp.seek(zi.header_offset)
+        h = z.fp.read(30)
+        nl, el = struct.unpack("<HH", h[26:30])
+        j = _UeJendela(z.fp, zi.header_offset + 30 + nl + el, zi.file_size)
+        j.pegang = (z, z_luar)                         # ZipFile harus tetap hidup selama dibaca
+
+        def tutup():
+            z.close()
+            z_luar.close()
+        j.tutup = tutup
+        return j
+    tmp = os.path.join(pr.kerja, "_ue_sementara")
+    os.makedirs(tmp, exist_ok=True)
+    t = os.path.join(tmp, f"{zi.CRC:08x}_{os.path.basename(ref['nama'])}")
+    if not os.path.exists(t) or os.path.getsize(t) != zi.file_size:
+        print(f"  Menyalin {os.path.basename(ref['nama'])} dari APK (terkompresi, sekali saja)...")
+        with z.open(zi) as fi, open(t + ".tmp", "wb") as fo:
+            shutil.copyfileobj(fi, fo, 1 << 20)
+        os.replace(t + ".tmp", t)
+    z_luar.close()
+    fh = open(t, "rb")
+    j = _UeJendela(fh, 0, zi.file_size)
+    j.tutup = fh.close
+    return j
+
+
+def _ue_target(path):
+    """'Game/Content/Localization/Game/ja/Game.locres' -> ('Game', 'ja') atau None."""
+    b = path.replace("\\", "/").split("/")
+    low = [x.lower() for x in b]
+    if "localization" not in low or not low[-1].endswith(".locres") or len(b) < 3:
+        return None
+    return b[-3], b[-2]
+
+
+def ue_kumpul(pr, baca_isi=True):
+    """-> {target: {"budaya": {kode: sumber}, "asli": kode_native}}; sumber = dict(jenis, file, path, pak, mount)"""
+    hasil, pak_err = {}, []
+    paks = []
+    for akar, f in _ue_jalan(pr.root):
+        fl = f.lower()
+        p = os.path.join(akar, f)
+        rel = os.path.relpath(p, pr.root).replace(os.sep, "/")
+        if fl.endswith(".locres"):
+            t = _ue_target(rel)
+            if t and t[0].lower() not in UE_LEWATI_TARGET:
+                hasil.setdefault(t[0], {"budaya": {}, "asli": ""})["budaya"][t[1]] = {"jenis": "lepas", "file": rel}
+        elif fl.endswith(".locmeta"):
+            t = rel.split("/")
+            if len(t) >= 2 and t[-2].lower() not in UE_LEWATI_TARGET:
+                hasil.setdefault(t[-2], {"budaya": {}, "asli": ""})["asli"] = ue_locmeta_budaya(_baca(p, "rb"))
+        elif (fl.endswith(".pak") or fl.endswith(".pak.octref")) and "_oct_p.pak" not in fl:
+            paks.append((p, rel))
+    # pak prioritas tinggi (_P) dibaca belakangan supaya menimpa
+    paks.sort(key=lambda x: (x[1].lower().replace(".octref", "").endswith("_p.pak"), x[1].lower()))
+    for p, rel in paks:
+        try:
+            j = _ue_buka(pr, p)
+        except Exception as ex:
+            pak_err.append(f"{rel}: {ex}")
+            continue
+        try:
+            pk = UePak(j, rel)
+            for path, e in pk.entri.items():
+                pl = path.lower()
+                if e["hapus"]:
+                    continue
+                if pl.endswith(".locres"):
+                    t = _ue_target(path)
+                    if t and t[0].lower() not in UE_LEWATI_TARGET:
+                        hasil.setdefault(t[0], {"budaya": {}, "asli": ""})["budaya"][t[1]] = {
+                            "jenis": "pak", "file": rel, "path": path, "mount": pk.mount}
+                elif pl.endswith(".locmeta"):
+                    t = path.split("/")
+                    if len(t) >= 2 and t[-2].lower() not in UE_LEWATI_TARGET:
+                        try:
+                            hasil.setdefault(t[-2], {"budaya": {}, "asli": ""})["asli"] = ue_locmeta_budaya(pk.baca(path))
+                        except Exception:
+                            pass
+        except Exception as ex:
+            pak_err.append(f"{rel}: {ex}")
+        finally:
+            j.tutup()
+    return {k: v for k, v in hasil.items() if v["budaya"]}, pak_err
+
+
+def ue_baca_sumber(pr, s):
+    if s["jenis"] == "lepas":
+        return _baca(os.path.join(pr.root, s["file"]), "rb")
+    j = _ue_buka(pr, os.path.join(pr.root, s["file"]))
+    try:
+        return UePak(j).baca(s["path"])
+    finally:
+        j.tutup()
+
+
+def ue_pilih_budaya(info):
+    bud = info["budaya"]
+    low = {k.lower(): k for k in bud}
+    ingin = str(SET.get("ue_budaya") or "").lower()
+    if ingin and ingin in low:
+        return low[ingin]
+    kode = UE_BAHASA.get(SET.get("bahasa_sumber"))
+    if kode:
+        for k in bud:
+            if k.lower().split("-")[0] == kode:
+                return k
+    if info["asli"] and info["asli"].lower() in low:
+        return low[info["asli"].lower()]
+    for c in ("en", "ja"):
+        for k in bud:
+            if k.lower().split("-")[0] == c:
+                return k
+    return sorted(bud)[0]
+
+
+def _ue_layak(t):
+    if not t or not t.strip():
+        return False
+    if not re.search(r"[^\W\d_]", t):
+        return False
+    if re.fullmatch(r"[\w./\\:-]+\.(png|jpg|wav|ogg|uasset|umap|json|txt|ini)", t.strip(), re.I):
+        return False
+    return True
+
+
+def ue_ekstrak(pr):
+    data, err = ue_kumpul(pr)
+    for e in err:
+        print(f"  [!] {e}")
+    if not data:
+        if err:
+            print("  Teks Unreal tersimpan di .pak yang tidak bisa dibaca (lihat alasan di atas).")
+        else:
+            print("  Tidak ada file .locres (game ini tidak memakai sistem lokalisasi Unreal; teks ada di .uasset).")
+        return []
+    out, ket = [], {}
+    for target in sorted(data):
+        info = data[target]
+        bud = ue_pilih_budaya(info)
+        try:
+            lr = ue_locres_baca(ue_baca_sumber(pr, info["budaya"][bud]))
+        except Exception as ex:
+            print(f"  [!] {target}/{bud}: {ex}")
+            continue
+        n = 0
+        for nn, _, kunci in lr["ns"]:
+            for k, _, _, t in kunci:
+                if _ue_layak(t):
+                    out.append(entri(target, f"{nn}::{k}", t, "dialog"))
+                    n += 1
+        ket[target] = (bud, n, sorted(info["budaya"]))
+    for t, (bud, n, semua) in ket.items():
+        print(f"  {t}: {n} teks dari bahasa '{bud}' (tersedia: {', '.join(semua)})")
+    return out
+
+
+def ue_inject(pr, entries, lap):
+    data, err = ue_kumpul(pr)
+    for e in err:
+        print(f"  [!] {e}")
+    per = {}
+    for e in entries:
+        per.setdefault(e["file"], {})[e["path"]] = e
+    semua_budaya = SET.get("ue_semua_budaya", True)
+    patch = {}                                             # (dir paks, mount, stem) -> {path: bytes}
+    n = 0
+    for target, info in data.items():
+        daftar = per.get(target)
+        if not daftar:
+            continue
+        bud_sumber = ue_pilih_budaya(info)
+        pilih = sorted(info["budaya"]) if semua_budaya else [bud_sumber]
+        for bud in pilih:
+            s = info["budaya"][bud]
+            try:
+                if s["jenis"] == "lepas":
+                    p = os.path.join(pr.root, s["file"])
+                    lr = ue_locres_baca(_baca(pr.cadangkan(p), "rb"))
+                else:
+                    lr = ue_locres_baca(ue_baca_sumber(pr, s))
+            except Exception as ex:
+                print(f"  [!] {target}/{bud}: {ex}")
+                continue
+            beda = 0
+            ns_baru = []
+            for nn, nh, kunci in lr["ns"]:
+                kb = []
+                for k, kh, sh, t in kunci:
+                    e = daftar.get(f"{nn}::{k}")
+                    if e:
+                        tl = terjemahan_valid(e, KODE_UE, lap) if bud == bud_sumber else (
+                            e.get("translation") or "").strip() or None
+                        if tl is not None and bud != bud_sumber:
+                            # bahasa lain: hanya kalau kodenya cocok dengan teks bahasa itu sendiri
+                            if sorted(KODE_UE.findall(tl)) != sorted(KODE_UE.findall(t)):
+                                tl = None
+                        if tl is not None and tl != t:
+                            t = tl
+                            beda += 1
+                            if bud == bud_sumber:
+                                lap.dipakai += 1
+                    kb.append((k, kh, sh, t))
+                ns_baru.append((nn, nh, kb))
+            if not beda:
+                continue
+            lr["ns"] = ns_baru
+            b = ue_locres_tulis(lr)
+            if s["jenis"] == "lepas":
+                tulis_atomik(os.path.join(pr.root, s["file"]), b)
+            else:
+                d = os.path.dirname(s["file"].replace(".octref", ""))
+                stem = re.sub(r"(?i)\.pak(\.octref)?$", "", os.path.basename(s["file"]))
+                stem = re.sub(r"(?i)_p$", "", stem)
+                patch.setdefault((d, s["mount"], stem), {})[s["path"]] = b
+            n += 1
+    for (d, mount, stem), berkas in patch.items():
+        out = os.path.join(pr.root, *d.split("/"), f"{stem}_OCT_P.pak") if d else os.path.join(pr.root, f"{stem}_OCT_P.pak")
+        ue_pak_tulis(out, mount, berkas)
+        pr.catat_baru(out)
+        print(f"  Patch pak dibuat: {os.path.relpath(out, pr.root)} ({len(berkas)} locres)")
+        if any(f.lower().endswith(".sig") for f in os.listdir(os.path.dirname(out))):
+            print("  [!] Game ini memakai tanda tangan pak (.sig). Bila teks tidak berubah, game menolak pak tambahan.")
+    return n
+
+
+# ==========================================================
+# GAMEMAKER (data.win / game.droid / game.unx / game.ios): tabel teks STRG
+# ==========================================================
+GM_NAMA_DATA = ("data.win", "game.droid", "game.unx", "game.ios", "data.droid")
+KODE_GM = re.compile(r"\\[nrt#\"']|#|\[[^\[\]\n]{1,40}\]|%[sd0-9]|\{[0-9a-zA-Z_]{1,20}\}|\$[0-9]")
+RE_GM_JEPANG = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff01-\uff9f]")
+RE_GM_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
+RE_GM_BUKAN = re.compile(r"(?i)^(gml_|spr_|obj_|snd_|rm_|scr_|bg_|fnt_|sh_|tl_|seq_|@@)|"
+                         r"\.(png|jpg|ogg|wav|mp3|ini|json|txt|csv|sav|dat|ttf|otf|gml|yy)$|^[a-z]+://")
+RE_GM_SHADER = re.compile(r"gl_|uniform\s|varying\s|attribute\s|precision\s|#define|#version|void\s+main|float\d")
+
+
+def gm_file(root):
+    for n in GM_NAMA_DATA:
+        p = ci(root, n)
+        if p and os.path.isfile(p):
+            with open(p, "rb") as f:
+                if f.read(4) == b"FORM":
+                    return p
+    return None
+
+
+def gm_cek(d, isi):
+    return any(f.lower() in GM_NAMA_DATA for f in isi) and gm_file(d) is not None
+
+
+def gm_chunk(b):
+    """-> {nama: (awal_data, ukuran)} dan urutan nama."""
+    if b[:4] != b"FORM":
+        raise ValueError("bukan data GameMaker (FORM)")
+    akhir = 8 + struct.unpack_from("<I", b, 4)[0]
+    p, out, urut = 8, {}, []
+    while p + 8 <= min(akhir, len(b)):
+        nm = b[p:p + 4].decode("latin-1")
+        n = struct.unpack_from("<I", b, p + 4)[0]
+        out[nm] = (p + 8, n)
+        urut.append(nm)
+        p += 8 + n
+    if "STRG" not in out:
+        raise ValueError("chunk STRG tidak ada")
+    return out, urut
+
+
+def gm_teks(b):
+    """-> [(indeks, pointer_ke_panjang, teks)] dari STRG."""
+    ch, _ = gm_chunk(b)
+    a, _ = ch["STRG"]
+    n = struct.unpack_from("<I", b, a)[0]
+    out = []
+    for i in range(n):
+        ptr = struct.unpack_from("<I", b, a + 4 + 4 * i)[0]
+        if ptr + 4 > len(b):
+            continue
+        ln = struct.unpack_from("<I", b, ptr)[0]
+        raw = b[ptr + 4:ptr + 4 + ln]
+        try:
+            out.append((i, ptr, raw.decode("utf-8")))
+        except UnicodeDecodeError:
+            pass
+    return out
+
+
+def gm_layak(t):
+    s = t.strip()
+    if len(s) < 2 or "\0" in t:
+        return False
+    if RE_GM_SHADER.search(t) or RE_GM_BUKAN.search(s):
+        return False
+    if RE_GM_JEPANG.search(t):
+        return not re.search(r"[/\\]\S*\.\w{2,4}$", s)
+    if RE_GM_IDENT.fullmatch(s):
+        return False                                        # nama aset/variabel/fungsi
+    if not re.search(r"[A-Za-z]{2}", s):
+        return False
+    if re.search(r"[;{}=]|\)\s*\(|^\s*(var|if|return|function)\b", s):
+        return False                                        # potongan kode
+    return bool(re.search(r"\s|[.!?…,:]$|[.!?]\s", s))
+
+
+def gm_ekstrak(pr):
+    p = gm_file(pr.root)
+    b = _baca(p, "rb")
+    rel = pr.rel(p)
+    out = []
+    for i, _, t in gm_teks(b):
+        if gm_layak(t):
+            out.append(entri(rel, f"S{i}", t, "dialog"))
+    if not out:
+        print("  STRG tidak berisi teks cerita. Bila game dibuat dengan YYC, teks tersimpan di kode mesin (tidak bisa).")
+    return out
+
+
+def gm_inject(pr, entries, lap):
+    p = gm_file(pr.root)
+    rel = pr.rel(p)
+    daftar = {e["path"]: e for e in entries if e["file"] == rel}
+    if not daftar:
+        return 0
+    b = bytearray(_baca(pr.cadangkan(p), "rb"))
+    ch, urut = gm_chunk(b)
+    a, _ = ch["STRG"]
+    tambahan = bytearray()
+    dasar = len(b)
+    pad = (-dasar) % 4
+    dasar += pad
+    tambahan += bytes(pad)
+    for i, ptr, t in gm_teks(b):
+        e = daftar.get(f"S{i}")
+        if not e:
+            continue
+        tl = terjemahan_valid(e, KODE_GM, lap)
+        if tl is None:
+            continue
+        baru = tl.encode("utf-8")
+        lama = struct.unpack_from("<I", b, ptr)[0]
+        if len(baru) <= lama:
+            # muat di tempat: konten tetap di alamat yang sama (rujukan lain ke string ini tetap sah)
+            b[ptr:ptr + 4] = struct.pack("<I", len(baru))
+            b[ptr + 4:ptr + 4 + lama + 1] = baru + bytes(lama - len(baru) + 1)
+        else:
+            # lebih panjang: taruh di ujung file (di dalam chunk terakhir), pointer STRG diarahkan ke sana
+            posisi = dasar + len(tambahan)
+            tambahan += struct.pack("<I", len(baru)) + baru + b"\0"
+            tambahan += bytes((-len(tambahan)) % 4)
+            struct.pack_into("<I", b, a + 4 + 4 * i, posisi)
+        lap.dipakai += 1
+    if len(tambahan) > pad:
+        terakhir = urut[-1]
+        aw, uk = ch[terakhir]
+        if aw + uk != len(b):
+            raise ValueError("data GameMaker tidak berakhir di chunk terakhir; tidak aman ditambah")
+        struct.pack_into("<I", b, aw - 4, uk + len(tambahan))
+        b += tambahan
+        struct.pack_into("<I", b, 4, len(b) - 8)
+    tulis_atomik(p, bytes(b))
+    return 1
+
+
 VN_ENGINE = {
     "NSCRIPTER": {"nama": "NScripter/ONScripter", "cek": ns_cek, "ekstrak": ns_ekstrak, "inject": ns_inject, "pola": KODE_NSCRIPTER},
     "ARTEMIS": {"nama": "Artemis", "cek": art_cek, "ekstrak": art_ekstrak, "inject": art_inject, "pola": KODE_ARTEMIS},
@@ -12649,6 +13379,8 @@ VN_ENGINE = {
     "RM2K": {"nama": "RPG Maker 2000/2003", "cek": rm2k_cek, "ekstrak": rm2k_ekstrak, "inject": rm2k_inject, "pola": KODE_RM2K},
     "WOLF": {"nama": "Wolf RPG Editor", "cek": wolf_cek, "ekstrak": wolf_ekstrak, "inject": wolf_inject, "pola": KODE_WOLF},
     "TWINE": {"nama": "Twine (SugarCube/Harlowe)", "cek": tw_cek, "ekstrak": tw_ekstrak, "inject": tw_inject, "pola": KODE_TWINE},
+    "GAMEMAKER": {"nama": "GameMaker (data.win)", "cek": gm_cek, "ekstrak": gm_ekstrak, "inject": gm_inject, "pola": KODE_GM},
+    "UNREAL": {"nama": "Unreal Engine (.locres)", "cek": ue_cek, "ekstrak": ue_ekstrak, "inject": ue_inject, "pola": KODE_UE},
 }
 
 
@@ -14637,6 +15369,18 @@ def apk_cek(path):
             ket.append(("IL2CPP" if il2cpp else "Mono") + ": teks di aset (TextAsset, I2 Localization, Unity Localization, "
                        "komponen ber-typetree) bisa; teks yang ditulis langsung di kode tidak.")
             ket.append("Kepastian baru diketahui saat ekstrak (laporan jumlah teks per jenis).")
+    elif ada(r"(^|/)assets/(game\.droid|data\.win)$"):
+        e = "GAMEMAKER"
+        hasil["status"] = "mungkin"
+        ket.append("GameMaker: teks di tabel string game.droid diterjemahkan langsung. Game yang dibuat dengan YYC "
+                   "(kode mesin) menyimpan teks di library .so -> tidak bisa; kepastian diketahui saat ekstrak.")
+    elif ada(r"(^|/)content/paks/[^/]+\.pak$"):
+        e = "UNREAL"
+        hasil["status"] = "mungkin"
+        ket.append("Unreal Engine: yang diterjemahkan = teks lokalisasi (.locres) di dalam .pak. Hasil berupa patch pak "
+                   "kecil (…_OCT_P.pak); arsip besar tidak disalin, jadi ringan di HP.")
+        ket.append("Tidak bisa bila .pak dienkripsi (AES) atau dikompres Oodle, atau game tidak memakai .locres. "
+                   "Kepastian baru diketahui saat ekstrak.")
     else:
         for lib, nm in MESIN_LAIN:
             if any(lib.lower() in x for x in libs):
@@ -14701,6 +15445,14 @@ def apk_bongkar(path, tujuan):
             full = os.path.join(tujuan, *rel.split("/"))
             if rel in peta:
                 continue                               # file sama di beberapa wadah: yang pertama dipakai
+            if rel.lower().endswith((".pak", ".ucas", ".utoc")) and info.file_size > (8 << 20):
+                # Unreal: arsip besar tidak disalin (hemat ruang); .pak dibaca langsung dari APK/OBB lewat rujukan
+                if rel.lower().endswith(".pak"):
+                    os.makedirs(os.path.dirname(full), exist_ok=True)
+                    simpan_json(full + ".octref", {"wadah": wn, "nama": nm, "ukuran": info.file_size})
+                peta[rel] = [wn, nm]
+                n += 1
+                continue
             os.makedirs(os.path.dirname(full), exist_ok=True)
             with z.open(info) as src, open(full, "wb") as dst:
                 shutil.copyfileobj(src, dst, 1 << 20)
@@ -19400,7 +20152,7 @@ def tebak_pembicara(teks):
     if bersih.startswith(("[[", "<<")):                                   # link / makro Twine, bukan nama
         return ""
     m = re.match(r"^[【\[]([^】\]\n]{1,16})[】\]]", bersih)               # 【Nama】 / [Nama]
-    if m:
+    if m and not re.fullmatch(r"[a-z_/][\w=,.:#-]*", m.group(1)):      # [c_red], [wave], [/c] = tag teks
         return m.group(1).strip()
     m = re.match(r"^([^\s「『（(\"“。、！？!?…]{1,12})[「『]", bersih)            # Nama「...」
     if m:
@@ -20395,7 +21147,7 @@ def pilih_game():
     apks = [a for a in daftar_apk() if os.path.normcase(os.path.abspath(folder_untuk_apk(a))) not in sudah]
     if not ada and not apks:
         print(f"\nTidak ada folder game atau berkas APK di {ROOT}")
-        print("Pindahkan folder game (RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / RPG Maker 2000/2003 / Wolf RPG / Twine) atau berkas")
+        print("Pindahkan folder game (RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / Unreal / GameMaker) atau berkas")
         print(".apk / .apks / .xapk ke folder ini lalu jalankan lagi.")
         return None
     items, grup = [], []
@@ -20457,7 +21209,8 @@ NAMA_MESIN = {"TYRANO": "TyranoScript", "MV": "RPG Maker MV", "MZ": "RPG Maker M
               "SILKY": "Silky's/AI6WIN", "QLIE": "QLIE",
               "MAJIRO": "Majiro", "SOFTPAL": "Softpal/Unison", "AGE": "AGE/Eushully", "ESCUDE": "Escu:de",
               "ITUFURU": "Itufuru", "ENTIS": "EntisGLS/Cotopha", "NEXAS": "NeXAS", "HEXENHAUS": "HexenHaus",
-              "TWINE": "Twine (SugarCube/Harlowe)", "RM2K": "RPG Maker 2000/2003", "WOLF": "Wolf RPG Editor"}
+              "TWINE": "Twine (SugarCube/Harlowe)", "RM2K": "RPG Maker 2000/2003", "WOLF": "Wolf RPG Editor",
+              "UNREAL": "Unreal Engine", "GAMEMAKER": "GameMaker"}
 
 
 def tampil_panduan(pr=None):

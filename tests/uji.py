@@ -1,5 +1,5 @@
 """Uji alur lengkap: deteksi -> ekstrak -> isi terjemahan (Indonesia, kode dijaga) -> inject -> verifikasi -> inject ulang."""
-import os, sys, re, io, contextlib, json
+import os, sys, re, io, contextlib, json, struct
 R = os.path.abspath(sys.argv[1])
 os.environ["PENERJEMAH_ROOT"] = R
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -319,3 +319,48 @@ def cek_wolf(g, pr):
         d = P.wolf_urai_db(isi, kunci, "cp932", "DB"); print("  ", f, kunci, [t for _, _, t, _ in d])
         assert len(d) == 4 and not any(jp.search(t) for _, _, t, _ in d)
 jalan("WolfGame", cek_wolf)
+
+def ue_teks(b):
+    lr = P.ue_locres_baca(b)
+    return {f"{ns}::{k}": (t, sh) for ns, _, kv in lr["ns"] for k, _, sh, t in kv}
+
+def cek_ue_umum(t):
+    print("  ", t)
+    assert t["Dialog::D001"][0] == "kata Indonesia{Nama}kata Indonesia", t
+    assert t["Dialog::D002"][0].startswith("<Bold>kata Indonesia</>") and t["Dialog::D003"][0] == "100"
+    assert t["::Menu_Start"][0] == "kata Indonesia" and all(sh == 0x9999 for _, sh in t.values())
+
+def cek_ue_lepas(g, pr):
+    L = os.path.join(g, "Game", "Content", "Localization", "Game")
+    for bud in ("ja", "en"):
+        cek_ue_umum(ue_teks(open(os.path.join(L, bud, "Game.locres"), "rb").read()))
+    e = ue_teks(open(os.path.join(g, "Engine/Content/Localization/Engine/ja/Engine.locres"), "rb").read())
+    assert e["E::x"][0] == "エンジン"                       # teks engine tidak disentuh
+jalan("UeLepas", cek_ue_lepas)
+
+def cek_ue_pak(g, pr):
+    pk = os.path.join(g, "Game", "Content", "Paks")
+    out = os.path.join(pk, "Game-WindowsNoEditor_OCT_P.pak")
+    j = P._UeJendela(open(out, "rb"), 0, os.path.getsize(out))
+    p = P.UePak(j)
+    assert p.versi == 3 and p.mount == "../../../" and sorted(p.entri) == ["Game/Content/Localization/Game/en/Game.locres",
+                                                                        "Game/Content/Localization/Game/ja/Game.locres"]
+    lr = P.ue_locres_baca(p.baca("Game/Content/Localization/Game/ja/Game.locres")); assert lr["versi"] == 3
+    for path in p.entri:
+        cek_ue_umum(ue_teks(p.baca(path)))
+    assert P.ue_locres_baca(p.baca("Game/Content/Localization/Game/en/Game.locres"))["versi"] == 1
+    assert os.path.relpath(out, pr.folder) in [os.path.relpath(x, pr.folder) for x in pr.daftar_dibuat()]
+jalan("UePak", cek_ue_pak)
+
+def cek_gm(g, pr):
+    b = open(os.path.join(g, "data.win"), "rb").read()
+    ch, urut = P.gm_chunk(b)
+    t = {i: x for i, _, x in P.gm_teks(b)}; print("  ", t)
+    assert struct.unpack_from("<I", b, 4)[0] == len(b) - 8 and urut == ["GEN8", "STRG", "TXTR", "AUDO"]
+    assert ch["AUDO"][0] + ch["AUDO"][1] == len(b) and ch["AUDO"][1] > 4      # string panjang pindah ke ujung
+    assert t[0] == "MyGame" and t[1] == "obj_player" and t[6].startswith("gl_") and t[7] == "save.ini"
+    assert t[2] == "kata Indonesia" and t[3] == "kata Indonesia" and t[4] == "Hello there, friend!"
+    assert t[5] == "kata Indonesia#kata Indonesia" and t[9] == "[c_red]kata Indonesia[/c]kata Indonesia"
+    g8 = struct.unpack_from("<I", b, ch["GEN8"][0])[0]
+    assert b[g8:g8 + 6] == b"MyGame"
+jalan("GmGame", cek_gm)

@@ -975,4 +975,78 @@ open(os.path.join(g, "Data", "BasicData", "CDataBase.dat"), "wb").write(kp + P.w
 open(os.path.join(g, "Data", "BasicData", "Game.dat"), "wb").write(b"\0" * 8)
 open(os.path.join(g, "Game.exe"), "wb").write(b"MZ")
 
+# ---------------- Unreal Engine (.locres lepas + .pak v11 terkompres zlib)
+import hashlib as _hl, zlib
+def ue_lr(versi, isi):
+    return P.ue_locres_tulis({"versi": versi, "ns": [(ns, 0x1234, [(k, 0x55, 0x9999, t) for k, t in kv]) for ns, kv in isi]})
+UE_JA = [("Dialog", [("D001", "おはよう、{Nama}さん！"), ("D002", "<Bold>危ない</>！逃げて！"), ("D003", "100")]),
+         ("", [("Menu_Start", "ゲームを始める"), ("Menu_Exit", "終了")])]
+UE_EN = [("Dialog", [("D001", "Good morning, {Nama}!"), ("D002", "<Bold>Danger</>! Run!"), ("D003", "100")]),
+         ("", [("Menu_Start", "Start Game"), ("Menu_Exit", "Quit")])]
+meta = P.UE_LOCMETA_MAGIC + b"\x01" + P._ue_fstr("ja") + P._ue_fstr("ja/Game.locres")
+g = os.path.join(R, "UeLepas"); L = os.path.join(g, "Game", "Content", "Localization", "Game")
+for bud, isi in (("ja", UE_JA), ("en", UE_EN)):
+    os.makedirs(os.path.join(L, bud))
+    open(os.path.join(L, bud, "Game.locres"), "wb").write(ue_lr(2, isi))
+open(os.path.join(L, "Game.locmeta"), "wb").write(meta)
+os.makedirs(os.path.join(g, "Engine", "Content", "Localization", "Engine", "ja"))
+open(os.path.join(g, "Engine", "Content", "Localization", "Engine", "ja", "Engine.locres"), "wb").write(ue_lr(2, [("E", [("x", "エンジン")])]))
+assert P.ue_locres_tulis(P.ue_locres_baca(ue_lr(2, UE_JA))) == ue_lr(2, UE_JA)
+assert P.ue_locres_tulis(P.ue_locres_baca(ue_lr(-1, UE_JA))) == ue_lr(-1, UE_JA)
+
+def ue_pak11(mount, berkas, blok=64):
+    data, enc, fdi = bytearray(), bytearray(), {}
+    for path, isi in berkas.items():
+        pot = [zlib.compress(isi[i:i + blok]) for i in range(0, len(isi), blok)]
+        kepala = 24 + 4 + 20 + 4 + 16 * len(pot) + 5
+        off, rel, bl = len(data), kepala, []
+        for c in pot:
+            bl.append((rel, rel + len(c))); rel += len(c)
+        uk = sum(len(c) for c in pot)
+        data += struct.pack("<QQQI", 0, uk, len(isi), 1) + _hl.sha1(isi).digest() + struct.pack("<I", len(pot))
+        data += b"".join(struct.pack("<QQ", a, z) for a, z in bl) + b"\0" + struct.pack("<I", blok) + b"".join(pot)
+        d, nm = path.rsplit("/", 1)
+        fdi.setdefault("/" + d + "/", []).append((nm, len(enc)))
+        bits = 0x3f | (len(pot) << 6) | (1 << 23) | (7 << 29)
+        enc += struct.pack("<IIIII", bits, blok, off, len(isi), uk) + b"".join(struct.pack("<I", z - a) for a, z in bl)
+    f = struct.pack("<I", len(fdi)) + b"".join(P._ue_fstr(d) + struct.pack("<I", len(x)) + b"".join(P._ue_fstr(n) + struct.pack("<i", o) for n, o in x) for d, x in fdi.items())
+    idx_off = len(data)
+    kepala_idx = P._ue_fstr(mount) + struct.pack("<IQ", len(berkas), 0x77) + struct.pack("<I", 0) + struct.pack("<I", 1)
+    pjg = len(kepala_idx) + 8 + 8 + 20 + 4 + len(enc) + 4
+    idx = kepala_idx + struct.pack("<QQ", idx_off + pjg, len(f)) + _hl.sha1(f).digest() + struct.pack("<I", len(enc)) + bytes(enc) + struct.pack("<I", 0)
+    assert len(idx) == pjg
+    nama = b"Zlib".ljust(32, b"\0") + bytes(32 * 4)
+    return bytes(data) + idx + f + bytes(16) + b"\0" + struct.pack("<IIQQ", P.UE_PAK_MAGIC, 11, idx_off, len(idx)) + _hl.sha1(idx).digest() + nama
+g = os.path.join(R, "UePak"); pk = os.path.join(g, "Game", "Content", "Paks"); os.makedirs(pk)
+os.makedirs(os.path.join(g, "Engine", "Binaries"))
+open(os.path.join(pk, "Game-WindowsNoEditor.pak"), "wb").write(ue_pak11("../../../", {
+    "Game/Content/Localization/Game/ja/Game.locres": ue_lr(3, UE_JA),
+    "Game/Content/Localization/Game/en/Game.locres": ue_lr(1, UE_EN),
+    "Game/Content/Localization/Game/Game.locmeta": meta,
+    "Game/Content/Maps/Map.umap": b"\0" * 300}))
+open(os.path.join(pk, "Game-WindowsNoEditor.sig"), "wb").write(b"x")
+_pk = P.UePak(P._UeJendela(open(os.path.join(pk, "Game-WindowsNoEditor.pak"), "rb"), 0, os.path.getsize(os.path.join(pk, "Game-WindowsNoEditor.pak"))))
+assert _pk.baca("Game/Content/Localization/Game/ja/Game.locres") == ue_lr(3, UE_JA) and _pk.versi == 11
+
+# ---------------- GameMaker (data.win, tabel STRG)
+def gm_data(teks):
+    gen8_isi = bytearray(8)
+    strg_awal = 8 + 8 + len(gen8_isi) + 8                   # FORM hdr + GEN8 + STRG hdr
+    tabel = struct.pack("<I", len(teks))
+    pos = strg_awal + 4 + 4 * len(teks)
+    ptr, badan = [], bytearray()
+    for t in teks:
+        raw = t.encode("utf-8")
+        ptr.append(pos + len(badan)); badan += struct.pack("<I", len(raw)) + raw + b"\0"; badan += bytes((-len(badan)) % 4)
+    strg = tabel + b"".join(struct.pack("<I", x) for x in ptr) + bytes(badan)
+    struct.pack_into("<I", gen8_isi, 0, ptr[0] + 4)          # GEN8 merujuk isi string pertama (nama game)
+    ch = b"GEN8" + struct.pack("<I", len(gen8_isi)) + bytes(gen8_isi) + b"STRG" + struct.pack("<I", len(strg)) + strg
+    ch += b"TXTR" + struct.pack("<I", 16) + bytes(16) + b"AUDO" + struct.pack("<I", 4) + bytes(4)
+    return b"FORM" + struct.pack("<I", len(ch)) + ch
+GM_TEKS = ["MyGame", "obj_player", "はい", "今日はとても良い天気ですね。散歩に行きましょう！", "Hello there, friend!",
+           "体力が#回復した。", "gl_FragColor = vec4(1.0);", "save.ini", "spr_ハート", "[c_red]危険[/c]だ！"]
+g = os.path.join(R, "GmGame"); os.makedirs(g)
+open(os.path.join(g, "data.win"), "wb").write(gm_data(GM_TEKS))
+open(os.path.join(g, "Game.exe"), "wb").write(b"MZ")
+
 print("sampel dibuat di", R)

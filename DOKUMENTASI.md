@@ -179,6 +179,23 @@ Catatan:
 - Batasan tahap 3: EntisGLS hanya `.csx` lepas (arsip NOA terenkripsi belum); Escu:de memperlakukan setiap string berhuruf Jepang sebagai teks (daftar nama tokoh di file terpisah belum dibaca); AGE mengenali nama lewat Print nama langsung dan `CHINIT.BIN`; HexenHaus panjang tetap; Majiro `ctrl d` (sisipan variabel) dibiarkan; **ShiinaRio (WARC) belum didukung** (enkripsi per game, belum ada spesifikasi skrip yang bisa diandalkan).
 - Referensi format tahap 3: VNTranslationTools (MIT, © arcusmaximus) untuk Majiro/Softpal/AGE, majiro-py (MIT), GARbro (MIT) untuk arsip Majiro/ALF/ESC-ARC2/PAC NeXAS/ARCC; untuk Escu:de/Itufuru/NeXAS/HexenHaus hanya fakta format yang dipelajari. Kode program ditulis sendiri.
 
+### RPG Maker 2000/2003 / Wolf RPG / Twine / Unreal Engine / GameMaker
+
+| Engine | Yang dibaca | Cara menulis |
+|---|---|---|
+| RPG Maker 2000/2003 | `RPG_RT.ldb` (database: aktor, skill, item, musuh, istilah sistem, common event) dan `Map*.lmu` (pesan, pilihan, nama) | Struktur LCF dibangun ulang; ukuran chunk diperbarui. Pesan dibungkus `SET rm2k_lebar` (50 huruf, 38 bila ada wajah), 4 baris per kotak. Encoding dari `RPG_RT.ini`, kalau tidak ada ditebak (Shift-JIS/GBK/…) |
+| Wolf RPG Editor | `Data/MapData/*.mps`, `Data/BasicData/CommonEvent.dat`, `DataBase.dat`/`CDataBase.dat`/`SysDatabase.dat` (termasuk header terenkripsi lama) | String diganti di tempat; pesan dibungkus `SET wolf_lebar` (50). Kode `\c[n]`, `\self[n]`, `\cdb[…]` dijaga |
+| Twine | file `.html` berisi `<tw-storydata>` (SugarCube & Harlowe) | Per baris passage; tujuan link, makro `<<…>>`, hook Harlowe, tag HTML, variabel `$x` dijaga. `[[teks]]` diubah jadi `[[terjemahan|teks]]` supaya tujuan tetap |
+| Unreal Engine 4/5 | `.locres` lepas di `Content/Localization/<Target>/<bahasa>/` atau di dalam `.pak` (v1–v11, zlib/gzip) | Lepas: ditimpa. Di `.pak`: dibuat **patch pak kecil** `<nama>_OCT_P.pak` di folder `Paks` yang sama (pak asli tidak disentuh). Kode `{Nama}`, `<Tag>…</>`, `|plural(…)` dijaga |
+| GameMaker | `data.win` / `game.droid` / `game.unx` / `game.ios` (tabel string STRG) | Terjemahan yang muat ditulis di tempat; yang lebih panjang ditaruh di ujung file (di dalam chunk terakhir) dan pointer STRG diarahkan ke sana, jadi data lain tidak bergeser |
+
+Catatan:
+- **Unreal**: bahasa sumber dipilih dari `SET ue_budaya`, lalu dari pengaturan bahasa sumber, lalu bahasa asli game (`.locmeta`), lalu `en`. Terjemahan juga ditulis ke semua bahasa lain milik game (`SET ue_semua_budaya`, bawaan nyala), jadi apa pun bahasa HP, game tampil berbahasa Indonesia. Teks `Engine`/`Editor` tidak disentuh.
+- **Unreal di HP**: ringan. Yang dibaca hanya indeks `.pak` dan file `.locres` (biasanya beberapa ratus KB). Dari APK/OBB, `.pak` yang besar **tidak disalin**: program menyimpan rujukan kecil (`.pak.octref`) dan membaca langsung dari APK. Hasil Kemas APK hanya menambah patch pak kecil.
+- **Unreal, batasan**: `.pak` yang dienkripsi AES atau dikompres Oodle tidak bisa dibaca; game yang tidak memakai sistem lokalisasi (teks langsung di `.uasset`) tidak punya `.locres`; game yang memeriksa tanda tangan pak (`.sig`) bisa menolak patch pak.
+- **GameMaker**: hanya string yang tampak sebagai teks tampilan yang diambil (ada huruf Jepang, atau kalimat berspasi/bertanda baca). Nama aset (`spr_…`, `obj_…`), nama file, dan kode shader dilewati. Kode `#` (baris baru GMS1), `[c_red]`, `%s`, `{0}` dijaga. Game hasil **YYC** menyimpan teks di kode mesin, jadi tidak bisa.
+- **Belum didukung**: SRPG Studio (format proyek berversi + enkripsi; perlu ±5.600 baris parser yang tidak bisa diuji tanpa game asli), RPG Developer Bakin (data terenkripsi), Wolf RPG `.wolf` terkemas dan Wolf 3.x (enkripsi baru). Naninovel diproses lewat jalur Unity umum (teks di aset yang punya typetree).
+
 ### Isi satu file bagian
 
 Di dalam setiap file, kalimat dikelompokkan lagi per **grup**: per event dan halaman (RPG Maker), per label `*nama` (Tyrano/KiriKiri), atau per kategori (Elemen, Tipe senjata, Perintah menu, dan seterusnya).
@@ -668,6 +685,10 @@ python tests/jalankan.py
 Skrip membuat 28 game sintetis, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
 ## 17. Riwayat versi
+
+- **2026.12.13-c**
+  - Engine baru: RPG Maker 2000/2003, Wolf RPG Editor, Twine, Unreal Engine 4/5 (`.locres`, juga dari `.pak` dan APK/OBB lewat patch pak), GameMaker (`data.win`/`game.droid`). Lihat bagian 3.
+  - Tag teks seperti `[c_red]` tidak lagi dikira nama pembicara.
 
 - **2026.12.13-b**
   - Aplikasi: antrean beberapa game, lanjut otomatis saat kuota AI pulih (dengan notifikasi), uji main MV/MZ/Tyrano di aplikasi, Kirim log, ekspor/impor di latar. Lihat bagian 15.

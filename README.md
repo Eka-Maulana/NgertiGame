@@ -86,7 +86,8 @@ flowchart LR
 |---|---|
 | **RPG** | RPG Maker XP · VX · VX Ace · MV · MZ |
 | **Visual novel populer** | Ren'Py · TyranoScript · KiriKiri (KAG, `.scn`) |
-| **Engine umum** | Unity (Mono & IL2CPP) · Godot 3 & 4 |
+| **Engine umum** | Unity (Mono & IL2CPP) · Godot 3 & 4 · Unreal Engine 4/5 (`.locres`) · GameMaker · Twine |
+| **RPG lain** | RPG Maker 2000/2003 · Wolf RPG Editor |
 | **Visual novel Jepang** | NScripter · Artemis · BGI/Ethornell · WillPlus · Siglus · CatSystem2 · Yu-Ris · FVP · Circus · Silky's · QLIE · Majiro · Softpal · AGE · Escu:de · Itufuru · EntisGLS · NeXAS · HexenHaus |
 
 Semua engine di atas bisa diproses dari **folder game PC** maupun dari **APK Android**. Untuk Unity, hanya teks yang tersimpan di aset yang bisa diterjemahkan; teks yang tertanam di kode program tidak ikut.
