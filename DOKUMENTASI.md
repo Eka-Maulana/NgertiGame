@@ -645,7 +645,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - **Hemat baterai** (Pengaturan › Daya, `hemat_daya`, bawaan menyala): saat baterai ≤ 20% dan tidak dicas, atau suhu baterai ≥ 42 °C, terjemahan memakai paling banyak 2 pekerja dan kompres 1 proses. Dicek paling sering 30 detik sekali saat proses dimulai.
 - Lebih ringan: ffprobe tidak lagi disertakan (durasi/bitrate dibaca dari ffmpeg); modul `requests` baru dimuat saat pertama dipakai sehingga aplikasi lebih cepat terbuka; ringkasan persen tiap game disimpan di `_kerja/<game>/status_ringkas.json` sehingga daftar game langsung tampil tanpa membaca ulang semua teks.
 
-**Antrean, lanjut otomatis, uji main, dan log (1.2.0)**
+**Antrean, lanjut otomatis, uji main, dan log (1.1.2)**
 - **Antrean beberapa game**: menjalankan proses saat proses lain masih berjalan menawarkan **Masukkan ke antrean**. Antrean tampil di layar proses (✕ untuk menghapus satu) dan berjalan berurutan, juga saat aplikasi diminimalkan. **Hentikan** ikut membatalkan antrean.
 - **Lanjut otomatis saat kuota pulih** (Pengaturan › Gaya terjemahan, `lanjut_otomatis`, bawaan menyala): bila kuota AI harian habis sebelum terjemahan selesai, game itu dicatat di `_kerja/lanjut_kuota.json` beserta waktu kuota pulih (08.05 UTC = ±15.05 WIB). Saat waktunya tiba, aplikasi yang terbuka melanjutkan sendiri. Bila aplikasi tertutup, muncul notifikasi **Kuota AI sudah pulih**, dan terjemahan dilanjutkan saat aplikasi dibuka. Bila gagal lagi, dicoba keesokan harinya.
 - **Uji main di aplikasi** (RPG Maker MV/MZ, TyranoScript; ruang Terjemah dan ruang APK): game yang sudah di-Inject dimainkan langsung dari foldernya, tanpa membuat APK. Cara kerjanya sama dengan pembungkus APK. Save uji main terpisah per game. Tombol Kembali = Esc; ketuk dua kali cepat untuk keluar.
@@ -724,7 +724,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
-- **2026.12.13-f** (aplikasi 1.3.0)
+- **2026.12.13-f** (aplikasi 1.1.2)
   - **Penjelajah berkas game** (menu 16 / aplikasi: ruang Penjelajah berkas): buka gambar, audio, teks berformat khusus game dan isi arsip; simpan ke format umum; ganti dengan suntingan yang dikembalikan ke format aslinya. Lihat bagian 16.
   - **Tampilan aplikasi dirombak**: tiga langkah dengan status di layar game, saran "Disarankan sekarang", kartu **Langkah berikutnya** setelah setiap proses, fitur dikelompokkan per kegunaan (bisa dilipat) dengan pencarian, fitur yang tidak relevan untuk engine/keadaan game disembunyikan. Lihat bagian 15.
   - Pembaca arsip RGSS dipisah menjadi `rgss_indeks`/`rgss_dekripsi` (dipakai juga oleh penjelajah tanpa membongkar arsip).
@@ -733,7 +733,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
   - **Bahasa tujuan** bisa dipilih: Indonesia atau Inggris (Pengaturan 41 / aplikasi: Pengaturan › Gaya terjemahan). Lihat bagian 9.
   - Perbaikan: Cek mutu "salah bahasa" (dulu "masih bahasa Inggris") sebelumnya tidak pernah menandai apa pun karena memeriksa teks tanpa spasi.
 
-- **2026.12.13-d** (aplikasi 1.2.0)
+- **2026.12.13-d** (aplikasi 1.1.2, bersama -e dan -f)
   - Tulisan di gambar diterjemahkan otomatis dengan Gemini Vision (lihat bagian 1, "Gambar & video pengganti").
   - APK lebih kecil: kode Java yang tidak terpakai dibuang saat dibangun (R8).
   - Game Unreal dari APK/OBB tidak lagi menyalin `.pak` yang besar ke penyimpanan HP.
