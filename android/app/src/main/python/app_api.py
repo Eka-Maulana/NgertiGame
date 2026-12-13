@@ -1262,12 +1262,70 @@ def ruang_hapus(ids):
     return {"dihapus": n, "lega": P.fmt_ukuran(lega), "gagal": gagal}
 
 
+# ---------------------------------------------------------------- penjelajah file game
+_MIME_J = {".png": "image/png", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+           ".opus": "audio/ogg", ".flac": "audio/flac", ".webm": "video/webm", ".mp4": "video/mp4"}
+
+
+def pj_daftar(folder, rel=""):
+    d = P.jelajah_daftar(_pr_data(folder), rel or "")
+    for x in d["isi"]:
+        if "ukuran" in x:
+            x["uk"] = P.fmt_ukuran(x["ukuran"])
+    return d
+
+
+def pj_buka(folder, rel):
+    """Buka satu berkas: gambar/audio jadi data URL untuk pratinjau, teks/hex apa adanya."""
+    import base64
+    h = P.jelajah_buka(_pr_data(folder), rel)
+    h["uk"] = P.fmt_ukuran(h["ukuran"])
+    p = h.pop("pratinjau", None)
+    if p:
+        eks = os.path.splitext(p)[1].lower()
+        if h["jenis"] == "gambar":
+            from PIL import Image
+            with Image.open(p) as im:
+                if max(im.size) > 1600:
+                    im.thumbnail((1600, 1600))
+                    buf = io.BytesIO()
+                    im.save(buf, "PNG")
+                    data = buf.getvalue()
+                else:
+                    data = open(p, "rb").read()
+            h["url"] = "data:image/png;base64," + base64.b64encode(data).decode()
+        elif os.path.getsize(p) <= 15 * 1048576 and eks in _MIME_J:
+            h["url"] = "data:" + _MIME_J[eks] + ";base64," + base64.b64encode(open(p, "rb").read()).decode()
+        else:
+            h["catatan"] = (h.get("catatan") or "") + " Terlalu besar atau tidak bisa diputar di sini; simpan untuk membukanya di aplikasi lain."
+    return h
+
+
+def pj_ekspor(folder, rel):
+    path = P.jelajah_ekspor(_pr_data(folder), rel)
+    return {"path": path, "nama": os.path.basename(path), "ukuran": P.fmt_ukuran(os.path.getsize(path))}
+
+
+def pj_ekspor_folder(folder, rel):
+    path, n = P.jelajah_ekspor_folder(_pr_data(folder), rel or "")
+    return {"path": path, "nama": os.path.basename(path), "jumlah": n, "ukuran": P.fmt_ukuran(os.path.getsize(path))}
+
+
+def pj_ganti(folder, rel, sumber):
+    return P.jelajah_ganti(_pr_data(folder), rel, _dalam_root(sumber))
+
+
+def pj_batal(folder, rel):
+    return {"dibatalkan": P.jelajah_batal_ganti(_pr_data(folder), rel)}
+
+
 # ---------------------------------------------------------------- panggilan berat di latar
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
 _BOLEH_LATAR = ("mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap",
-                "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data")
+                "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
+                "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal")
 
 
 def latar_mulai(nama, args=None):
@@ -1299,7 +1357,8 @@ def latar_ambil(t):
     return {"selesai": True, "hasil": tugas["hasil"], "galat": tugas["galat"]}
 
 
-_BOLEH = {"atur_bahasa_tujuan": atur_bahasa_tujuan, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
+_BOLEH = {"atur_bahasa_tujuan": atur_bahasa_tujuan, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
+          "pj_ekspor_folder": pj_ekspor_folder, "pj_ganti": pj_ganti, "pj_batal": pj_batal, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
           "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,
           "atur_lanjut_otomatis": atur_lanjut_otomatis, "kirim_log": kirim_log, "uji_main_siap": uji_main_siap,
           "info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,

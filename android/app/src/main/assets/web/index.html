@@ -669,6 +669,8 @@ const P={
  tune:"M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z",
  gambar:"M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z",
  cekmutu:"M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
+ musik:"M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z",
+ teks:"M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z",
  info:"M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"
 };
 const ik=(n,w)=>'<svg class="i" viewBox="0 0 24 24"'+(w?' style="width:'+w+'px;height:'+w+'px"':'')+'><path d="'+(P[n]||P.info)+'"/></svg>';
@@ -684,6 +686,7 @@ const FITUR=[
  {id:"apk",ik:"android",w:"hj",nama:"Buat APK",jalur:"Game › APK",ket:"Game dari APK, atau game PC RPG Maker MV/MZ & TyranoScript dijadikan aplikasi Android.",kata:"apk android pasang tanda tangan port pc mv mz tyrano",ruang:"apk",hanyaApk:true},
  {id:"kompres",ik:"kompres",w:"un",nama:"Kecilkan ukuran game",jalur:"Game › Kecilkan",ket:"Gambar/audio/video dikecilkan; file khusus PC bisa dibuang dari salinan Android.",kata:"kompres kecil ukuran ffmpeg png joiplay hapus buang exe dll",ruang:"kompres"},
  {id:"pulih",ik:"pulih",w:"mr",nama:"Pulihkan game asli",jalur:"Game › Pulihkan",ket:"Batalkan perubahan, kembalikan file asli.",kata:"pulih batal cadangan asli restore",ruang:"pulih"},
+ {id:"berkas",ik:"folder",w:"or",nama:"Penjelajah berkas game",jalur:"Game › Penjelajah",ket:"Buka gambar/audio/teks game termasuk format khusus (TLG, XYZ, MV terenkripsi, arsip XP3/RPA/RGSS/PCK), simpan, atau ganti.",kata:"berkas file jelajah gambar tlg xyz rpgmvp arsip xp3 rpa rgss pck audio teks buka lihat ganti ekspor",ruang:"berkas"},
  {id:"lanjut",ik:"daftar",w:"ab",nama:"Alat lanjutan",jalur:"Game › Lanjutan",ket:"Laporan lengkap, gambar bertulisan, kalimat terlewat.",kata:"lanjutan laporan gambar",ruang:"lanjut"},
  {id:"kamusg",ik:"buku",w:"hj",nama:"Kamus global",jalur:"Alat",ket:"Lihat, cari, ubah, atau hapus terjemahan yang dibagi antar semua game.",kata:"kamus global memori terjemahan edit ubah hapus",aksi:()=>dorong("sKamus")},
  {id:"ruang",ik:"hapus",w:"mr",nama:"Bersihkan ruang penyimpanan",jalur:"Alat",ket:"Lihat apa yang memakan ruang (cache kompres, sisa proses, APK lama) lalu hapus yang tidak perlu.",kata:"bersihkan ruang penyimpanan cache hapus memori sampah sisa penuh",aksi:()=>bukaBersih()},
@@ -736,7 +739,9 @@ document.addEventListener("pointerdown",ev=>{
 function layarAktif(){return S.tumpuk.length?S.tumpuk[S.tumpuk.length-1]:S.tab}
 function keTab(t){S.tab=t;S.tumpuk=[];if((t==="tGame"||t==="tBeranda")&&Date.now()-(S.muatT||0)>3000) muatData();tampil(t);render(t)}
 function dorong(id){S.tumpuk.push(id);arahNav="maju";tampil(id);render(id)}
-function mundur(){if(S.tumpuk.pop()==="sRuang"&&S.ruangT){S.ruangT.pop();if(S.ruangT.length) S.ruang=S.ruangT[S.ruangT.length-1]}arahNav="mundur";const id=layarAktif();tampil(id);render(id)}
+function mundur(){
+  if(layarAktif()==="sRuang"&&S.ruang==="berkas"&&S.pjRel&&S.pjInduk!=null&&!$("lembar").classList.contains("on")){S.pjRel=S.pjInduk;S.pjCari="";render("sRuang");return}
+  if(S.tumpuk.pop()==="sRuang"&&S.ruangT){S.ruangT.pop();if(S.ruangT.length) S.ruang=S.ruangT[S.ruangT.length-1]}arahNav="mundur";const id=layarAktif();tampil(id);render(id)}
 function render(id){
   try{({tBeranda:rBeranda,tGame:rGame,tAlat:rAlat,tSet:rSet,sGame:rRuangGame,sRuang:rRuang,sKamus:rKamus}[id]||(()=>{}))()}
   catch(e){pesan(e.message)}
@@ -1045,6 +1050,7 @@ function rGame(){
   muatSampul(g);
 }
 window.onBerkas=async function(path,psn){
+  if(window._tungguBerkas){const f=window._tungguBerkas;window._tungguBerkas=null;f(path,psn);return}
   if(!path){if(psn) pesan(psn);return}
   let r=null;pesan("Membaca berkas…");
   try{r=await octLatar("impor",[path]);pesan(r.pesan)}catch(e){pesan("Gagal: "+e.message)}
@@ -1114,6 +1120,7 @@ const RUANG={
  kompres:{ik:"kompres",w:"un",nama:"Kecilkan ukuran",ket:"Gambar, audio, video"},
  pulih:{ik:"pulih",w:"mr",nama:"Pulihkan",ket:"Batalkan perubahan"},
  lanjut:{ik:"daftar",w:"ab",nama:"Lanjutan",ket:"Laporan & alat lain"},
+ berkas:{ik:"folder",w:"or",nama:"Penjelajah berkas",ket:"Buka gambar, audio, teks & arsip game"},
  istilah:{ik:"buku",w:"hj",nama:"Istilah wajib",ket:"Nama & istilah tetap",sub:true},
  mutu:{ik:"cekmutu",w:"am",nama:"Cek mutu",ket:"Baris yang perlu dicek",sub:true}
 };
@@ -1138,6 +1145,7 @@ function pasangSalin(root){root.querySelectorAll("[data-salin]").forEach(b=>b.on
 
 // ---------------- RUANG FITUR ----------------
 function bukaRuang(r){
+  if(r==="berkas"&&S.pjGame!==S.game){S.pjRel="";S.pjCari="";S.pjGame=S.game}
   S.ruangT=(S.ruangT||[]).slice(0,S.tumpuk.filter(x=>x==="sRuang").length);S.ruangT.push(r);S.ruang=r;dorong("sRuang");
 }
 function keEditor(s,buka,id){
@@ -1213,6 +1221,8 @@ function rRuang(){
     if(rIstilah(s)) return;
   } else if(r==="mutu"){
     if(rMutu(s)) return;
+  } else if(r==="berkas"){
+    rBerkas(s);return;
   } else if(r==="lanjut"){
     h+=lk("6",ik("daftar"),"Laporan lengkap","Kemajuan dan hasil per bagian.");
     h+=lk("13a",ik("gambar"),"Terjemahkan tulisan di gambar (AI)","Gemini mencari tulisan di gambar judul, menu, dan gambar cerita, lalu menggantinya dengan terjemahan. Masukkan ke game setelahnya.");
@@ -1310,6 +1320,62 @@ function rKamus(){
   };
   $("kTambah").onclick=()=>edit(null);
   $("kIsi").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>edit(+b.getAttribute("data-i")));
+}
+// ---------------- PENJELAJAH BERKAS GAME ----------------
+const PJ_IK={folder:["folder","or"],arsip:["arsip","ab"],gambar:["gambar","hj"],audio:["musik","un"],video:["musik","un"],teks:["teks","ab"],data:["info",""]};
+const PJ_NAMA={gambar:"Gambar",audio:"Audio",video:"Video",teks:"Teks",data:"Data",arsip:"Arsip",folder:"Folder"};
+async function rBerkas(s){
+  const rel=S.pjRel||"";
+  $("rIsi").innerHTML='<div class="mut" style="padding:20px;text-align:center">Membaca isi folder…</div>';
+  let d;try{d=await octLatar("pj_daftar",[s.folder,rel])}catch(e){if(rel){S.pjRel="";pesan(e.message);rBerkas(s);return}$("rIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+  if(S.ruang!=="berkas") return;
+  S.pjInduk=d.induk;
+  const cari=(S.pjCari||"").toLowerCase(),semua=d.isi.filter(x=>!cari||x.nama.toLowerCase().includes(cari)),isi=semua.slice(0,400);
+  const bagian=rel?rel.replace("::","/::/").split("/").filter(Boolean):[];
+  let h='';
+  if(!rel) h+='<div class="pesan ok"><b>Buka berkas game, termasuk format khusus.</b> Gambar TLG (KiriKiri), XYZ (RPG Maker 2000/2003), aset MV/MZ terenkripsi, tekstur Godot, halaman tekstur GameMaker, serta isi arsip RGSS, RPA, XP3, PCK, ZIP. Bisa dilihat, disimpan sebagai PNG/OGG biasa, dan diganti dengan hasil suntinganmu; berkas pengganti diubah kembali ke format game dan dipasang saat <b>Masukkan ke game</b>.</div>';
+  h+='<div class="kartu kecil" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center"><button class="btn" data-pj="">'+ik("folder",16)+'Game</button>';
+  let akum="";bagian.forEach((b,i)=>{if(b==="::"){akum+="::";return}akum+=(akum&&!akum.endsWith("::")?"/":"")+b;h+='<span class="mut">›</span><button class="btn" data-pj="'+esc(akum+(bagian[i+1]==="::"?"::":""))+'">'+esc(b)+'</button>'});
+  h+='</div>';
+  if(d.arsip) h+='<div class="mut kecil" style="margin:-4px 2px 8px">Isi arsip '+esc(d.arsip)+'. Hanya dibaca; arsip tidak diubah.</div>';
+  if(d.isi.length>12) h+='<div class="field"><input id="pjCari" placeholder="Cari di folder ini…" value="'+esc(S.pjCari||"")+'"></div>';
+  h+='<div class="kartu" style="padding:6px">'+(isi.length?isi.map((x,i)=>{const k=PJ_IK[x.jenis]||PJ_IK.data;return '<button class="li" data-pi="'+i+'"><span class="ikon '+k[1]+'">'+ik(k[0])+'</span><span class="t"><b>'+esc(x.nama)+'</b><span>'+
+    (x.jenis==="folder"?(x.jumlah?x.jumlah+" berkas":"Folder"):PJ_NAMA[x.jenis]+(x.uk?" · "+esc(x.uk):""))+'</span></span>'+ik("kanan")+'</button>'}).join(""):'<div class="mut" style="padding:10px">Kosong.</div>')+'</div>';
+  if(semua.length>isi.length) h+='<div class="mut kecil">'+(semua.length-isi.length)+' lainnya tidak ditampilkan. Pakai kotak cari.</div>';
+  if(d.isi.some(x=>x.jenis!=="folder"&&x.jenis!=="data")||rel) h+='<button class="btn lebar" id="pjZip">'+ik("arsip",18)+'Simpan semua isi folder ini (ZIP, format umum)</button>';
+  $("rIsi").innerHTML=h;
+  $("rIsi").querySelectorAll("[data-pj]").forEach(b=>b.onclick=()=>{S.pjRel=b.getAttribute("data-pj");S.pjCari="";rBerkas(s)});
+  $("rIsi").querySelectorAll("[data-pi]").forEach(b=>b.onclick=()=>{const x=isi[+b.getAttribute("data-pi")];
+    if(x.jenis==="folder"||x.jenis==="arsip"){S.pjRel=x.rel;S.pjCari="";rBerkas(s)}else pjBuka(s,x)});
+  if($("pjCari")) $("pjCari").oninput=e=>{S.pjCari=e.target.value;clearTimeout(S.pjT);S.pjT=setTimeout(()=>{rBerkas(s).then(()=>{const c=$("pjCari");if(c){c.focus();c.setSelectionRange(c.value.length,c.value.length)}})},300)};
+  if($("pjZip")) $("pjZip").onclick=async()=>{pesan("Menyiapkan ZIP…");let r;try{r=await octLatar("pj_ekspor_folder",[s.folder,rel])}catch(e){alert(e.message);return}
+    if(!r.jumlah){pesan("Tidak ada berkas yang bisa disimpan di folder ini.");return}const g=OCT.bagikan(r.path);pesan(g||(r.jumlah+" berkas disimpan ("+r.ukuran+")"))};
+}
+async function pjBuka(s,x){
+  pesan("Membuka "+x.nama+"…");
+  let h;try{h=await octLatar("pj_buka",[s.folder,x.rel])}catch(e){alert("Tidak bisa dibuka: "+e.message);return}
+  let isi='<div class="mut kecil" style="margin-bottom:8px">'+esc(h.format)+' · '+esc(h.uk)+(h.lebar?' · '+h.lebar+'×'+h.tinggi+' px':'')+'</div>';
+  if(h.url&&h.jenis==="gambar") isi+='<div style="background:repeating-conic-gradient(#8884 0 25%,transparent 0 50%) 0 0/16px 16px;border-radius:10px;text-align:center;padding:6px"><img src="'+h.url+'" style="max-width:100%;max-height:55vh;image-rendering:auto"></div>';
+  else if(h.url&&h.jenis==="audio") isi+='<audio controls src="'+h.url+'" style="width:100%"></audio>';
+  else if(h.url&&h.jenis==="video") isi+='<video controls src="'+h.url+'" style="width:100%;max-height:50vh"></video>';
+  if(h.teks!=null) isi+='<pre style="white-space:pre-wrap;word-break:break-word;max-height:55vh;overflow:auto;background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:10px;font-size:13px">'+esc(h.teks)+'</pre>';
+  if(h.hex) isi+='<pre style="overflow:auto;max-height:40vh;font-size:11px;background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:8px">'+esc(h.hex)+'</pre>';
+  if(h.catatan) isi+='<div class="pesan am">'+esc(h.catatan)+'</div>';
+  if(h.sudah_diganti) isi+='<div class="pesan ok">Sudah ada pengganti untuk berkas ini. Dipasang saat <b>Masukkan ke game</b>.</div>';
+  isi+='<div class="baris" style="margin-top:10px;flex-wrap:wrap">';
+  if(h.jenis!=="data") isi+='<button class="btn p" id="pjSimpan">'+ik("bagi",18)+'Simpan / bagikan'+(h.jenis==="gambar"?' (PNG)':'')+'</button>';
+  if(h.bisa_ganti) isi+='<button class="btn" id="pjGanti">'+ik("edit",18)+'Ganti dengan suntinganku</button>';
+  if(h.sudah_diganti) isi+='<button class="btn bahaya" id="pjBatal">Batalkan pengganti</button>';
+  isi+='</div>';
+  if(!h.bisa_ganti&&(h.jenis==="gambar"||h.jenis==="audio")) isi+='<div class="mut kecil" style="margin-top:8px">Berkas di dalam arsip ini hanya bisa dilihat &amp; disimpan: game membacanya langsung dari arsip.</div>';
+  else if(h.bisa_ganti) isi+='<div class="mut kecil" style="margin-top:8px">Simpan sebagai '+(h.jenis==="gambar"?'PNG':'berkas biasa')+', sunting di aplikasi lain, lalu ketuk <b>Ganti</b>. Ukuran gambar disamakan otomatis dan formatnya dikembalikan seperti aslinya'+(/MV|TLG|XYZ/.test(h.format)?' ('+esc(h.format.split(" ")[0])+')':'')+'.</div>';
+  lembar(h.nama,isi,el=>{
+    if($("pjSimpan")) $("pjSimpan").onclick=async()=>{let r;try{r=await octLatar("pj_ekspor",[s.folder,x.rel])}catch(e){alert(e.message);return}const g=OCT.bagikan(r.path);pesan(g||("Disimpan: "+r.nama))};
+    if($("pjGanti")) $("pjGanti").onclick=()=>{window._tungguBerkas=async(path,psn)=>{if(!path){if(psn) pesan(psn);return}
+      pesan("Memasang pengganti…");try{const r=await octLatar("pj_ganti",[s.folder,x.rel,path]);tutupLembar();pesan("Pengganti siap"+(r.catatan.length?" ("+r.catatan.join(", ")+")":"")+". Jalankan Masukkan ke game.");}catch(e){alert(e.message)}};
+      OCT.pilihBerkas()};
+    if($("pjBatal")) $("pjBatal").onclick=async()=>{try{await octLatar("pj_batal",[s.folder,x.rel]);tutupLembar();pesan("Pengganti dihapus.")}catch(e){alert(e.message)}};
+  });
 }
 function rIstilah(s){
   let d;try{d=oct("istilah_data",[s.folder])}catch(e){pesan(e.message);mundur();return true}

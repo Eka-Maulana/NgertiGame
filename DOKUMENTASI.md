@@ -83,6 +83,7 @@ python penerjemah.py --tes ...   # mode uji tanpa internet (terjemahan palsu "(T
 | **E** | Cara memperbaiki terjemahan dengan editor.html (langkah demi langkah). |
 | **?** | Panduan singkat untuk pemula (3 langkah dan arti istilah). |
 | **15** | Kompres untuk Android: kecilkan gambar/audio/video, dan (di salinan `_android`) buang file khusus PC. Lihat bagian 14. |
+| **16** | Penjelajah berkas game: buka gambar/audio/teks berformat khusus game dan isi arsip, simpan ke format umum, atau ganti. Lihat bagian 16. |
 
 Daftar **Pilih game** menampilkan folder game dan berkas APK yang belum dibongkar. Memilih APK membuka **halaman cek** dulu (bagian 13).
 
@@ -675,7 +676,34 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 ---
 
-## 16. Uji otomatis
+## 16. Penjelajah berkas game (menu 16)
+
+Membuka berkas game yang formatnya bukan format umum, tanpa alat lain. Di aplikasi: ketuk game → **Penjelajah berkas**. Di Termux/PC: menu **16**.
+
+**Yang bisa dibuka**
+
+| Jenis | Format |
+|---|---|
+| Gambar khusus | **TLG5/TLG6** (KiriKiri, juga yang dibungkus TLG0 `sds`), **XYZ** (RPG Maker 2000/2003), aset **RPG Maker MV/MZ terenkripsi** (`.rpgmvp`/`.png_`), tekstur **Godot** `.ctex`/`.stex` yang berisi PNG/WebP, halaman tekstur **GameMaker** (PNG di `data.win`) |
+| Gambar umum | PNG, JPG, WebP, BMP, GIF, TGA, DDS (yang dikenali Pillow) |
+| Audio | OGG, MP3, WAV, M4A, FLAC, MIDI, audio MV/MZ terenkripsi (`.rpgmvo`/`.ogg_`/`.rpgmvm`/`.m4a_`), audio GameMaker (AUDO) |
+| Teks | UTF-8, UTF-16 (BOM), Shift-JIS, GBK. Termasuk skrip `.ks`, `.tjs`, `.rpy`, `.json`, dll. |
+| Arsip (dibuka seperti folder) | **RGSS** (`.rgss3a`/`.rgssad`/`.rgss2a`), **RPA** (Ren'Py), **XP3** (KiriKiri, tanpa enkripsi khusus), **PCK** (Godot, tanpa enkripsi), **ZIP/APK/package.nw**, **data.win/game.droid** (GameMaker) |
+| Lainnya | Ditampilkan sebagai hex (512 byte pertama) |
+
+Kunci MV/MZ diambil dari `data/System.json`. Bila tidak ada, kunci ditebak dari kepala PNG terenkripsi (16 byte kepala PNG selalu sama).
+
+**Tindakan**
+- **Simpan / bagikan**: gambar disimpan sebagai PNG, audio dan teks apa adanya, ke `_kerja/<game>/ekspor/`. Aplikasi langsung membuka menu bagikan.
+- **Simpan semua isi folder ini (ZIP)**: semua gambar/audio/teks di folder (atau di dalam arsip) dan subfoldernya, sudah dalam format umum, maks. 3000 berkas.
+- **Ganti dengan suntinganku**: pilih PNG/JPG hasil suntingan (atau audio berformat sama). Gambar disamakan ukurannya dengan aslinya (aturan pengaturan 21, `pad` bila "mati"), lalu diubah kembali ke format game: dienkripsi ulang dengan kepala aslinya (MV/MZ), XYZ 256 warna, TLG5 (blok tanpa kompresi, dibaca KiriKiri apa adanya), JPEG/WebP/BMP/PNG sesuai asli. Hasilnya ditaruh di `_kerja/<game>/gambar/<jalur yang sama>` dan dipasang saat **Inject** seperti gambar pengganti lain. **Batalkan pengganti** menghapusnya lagi.
+- Ganti hanya tersedia bila game membaca berkas lepas di jalur itu: berkas lepas, isi RPA (Ren'Py mendahulukan berkas lepas di `game/`), dan isi RGSS (arsip RGSS dibongkar saat game disiapkan). Isi XP3, PCK, ZIP dan data.win hanya bisa dilihat dan disimpan.
+
+**Batasan**: XP3 dengan enkripsi khusus game, tekstur Unity, tekstur Godot terkompresi GPU (VRAM), dan aset `.uasset` Unreal belum bisa ditampilkan. Pratinjau gambar di aplikasi diperkecil ke maks. 1600 px; berkas yang disimpan tetap ukuran penuh. Audio di atas 15 MB tidak diputar di aplikasi (simpan untuk memutarnya).
+
+Implementasi TLG diuji byte demi byte terhadap dekoder resmi KiriKiri (`tests/data/tlg_*`).
+
+## 17. Uji otomatis
 
 Folder `tests/` berisi uji regresi untuk semua engine visual novel. Jalankan:
 
@@ -684,9 +712,13 @@ pip install requests
 python tests/jalankan.py
 ```
 
-Skrip membuat 28 game sintetis, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
+Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. Setelah itu `tes_mutu.py` (mutu & bahasa tujuan), `tes_gambar.py` (tulisan di gambar) dan `tes_jelajah.py` (penjelajah berkas: TLG, XYZ, MV terenkripsi, arsip, ekspor, ganti). GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
-## 17. Riwayat versi
+## 18. Riwayat versi
+
+- **2026.12.13-f**
+  - **Penjelajah berkas game** (menu 16 / aplikasi: ruang Penjelajah berkas): buka gambar, audio, teks berformat khusus game dan isi arsip; simpan ke format umum; ganti dengan suntingan yang dikembalikan ke format aslinya. Lihat bagian 16.
+  - Pembaca arsip RGSS dipisah menjadi `rgss_indeks`/`rgss_dekripsi` (dipakai juga oleh penjelajah tanpa membongkar arsip).
 
 - **2026.12.13-e**
   - **Bahasa tujuan** bisa dipilih: Indonesia atau Inggris (Pengaturan 41 / aplikasi: Pengaturan › Gaya terjemahan). Lihat bagian 9.
