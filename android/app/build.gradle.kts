@@ -75,7 +75,10 @@ android {
         val tanda = signingConfigs.findByName("rilis") ?: signingConfigs.getByName("debug")
         getByName("debug") { signingConfig = tanda }
         getByName("release") {
-            isMinifyEnabled = false
+            // R8: buang kode Java/Kotlin yang tidak terpakai (terutama BouncyCastle) -> APK lebih kecil
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = tanda
         }
     }

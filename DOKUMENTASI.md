@@ -46,6 +46,7 @@ penerjemah/
 
 **Gambar & video pengganti.** Taruh file hasil terjemahanmu di `_kerja/NamaGame/gambar/` dengan jalur yang sama seperti di dalam game (dihitung dari folder utama game, mis. `gambar/movies/Opening.mp4`, `gambar/img/pictures/judul.png`). Bila namanya hanya ada satu di game, cukup `gambar/Opening.mp4`. Isinya dipasang saat **Inject** (file asli dicadangkan ke `_asli/`) dan ikut masuk ke APK saat **Kemas APK**.
 - Gambar: ukurannya disamakan dengan aslinya (mode `gambar_ukuran`: pad / crop / resize / otomatis / mati).
+- **Tulisan di gambar otomatis (AI)**: menu 13 › opsi 6, atau di aplikasi **Alat lanjutan › Terjemahkan tulisan di gambar (AI)**. Gemini melihat gambar, menemukan tulisan beserta kotaknya, lalu program menghapus tulisan asli (latar seragam diisi warnanya, latar ramai dikaburkan, latar transparan dikosongkan) dan menggambar terjemahan yang otomatis pas di kotak (kotak lebar diutamakan satu baris). Hasil langsung masuk ke `gambar/` dan dipasang saat Inject. Yang diperiksa otomatis hanya folder judul/gambar cerita/sistem/GUI (karakter, wajah, tileset dilewati); isi kata kunci nama file untuk memilih gambar lain. Gambar tanpa tulisan diingat dan tidak dikirim lagi. Maksimal `gambar_ai_maks` (40) gambar per putaran; font bisa diganti dengan `font_gambar` (jalur file .ttf). Butuh key Gemini (model Gemini bisa melihat gambar; Groq/OpenRouter tidak dipakai untuk ini). Jawaban mentah AI disimpan di `_kerja/NamaGame/gambar_edit/ai/` untuk diperiksa.
 - Video (mp4, webm, ogv, mkv, mov, avi, m4v, wmv, mpg, flv, 3gp): format, kodek, dan resolusinya **otomatis disamakan dengan video asli** memakai ffmpeg. Nama cukup sama tanpa ekstensi: satu `Opening.mkv` mengganti `Opening.webm` **dan** `Opening.mp4` sekaligus (RPG Maker MV memutar `.mp4` di HP dan `.webm` di PC). Kodek: mp4 → H.264 + AAC, webm → VP8 atau VP9 (mengikuti aslinya) + Vorbis/Opus, ogv → Theora + Vorbis. Bila video asli tanpa suara, hasilnya juga tanpa suara. Rasio layar yang berbeda mengikuti mode `gambar_ukuran` (pad = bingkai hitam, crop = dipotong, resize = dipaksa, mati = resolusi tidak diubah). Hasil ubahan disimpan di `_kerja/NamaGame/video/`, jadi Inject ulang tidak mengubah ulang selama file penggantinya sama.
 
 Pemakaian lewat baris perintah (tanpa menu):
@@ -685,6 +686,11 @@ python tests/jalankan.py
 Skrip membuat 28 game sintetis, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
 ## 17. Riwayat versi
+
+- **2026.12.13-d** (aplikasi 1.2.0)
+  - Tulisan di gambar diterjemahkan otomatis dengan Gemini Vision (lihat bagian 1, "Gambar & video pengganti").
+  - APK lebih kecil: kode Java yang tidak terpakai dibuang saat dibangun (R8).
+  - Game Unreal dari APK/OBB tidak lagi menyalin `.pak` yang besar ke penyimpanan HP.
 
 - **2026.12.13-c**
   - Engine baru: RPG Maker 2000/2003, Wolf RPG Editor, Twine, Unreal Engine 4/5 (`.locres`, juga dari `.pak` dan APK/OBB lewat patch pak), GameMaker (`data.win`/`game.droid`). Lihat bagian 3.

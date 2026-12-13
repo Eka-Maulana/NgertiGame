@@ -24,7 +24,7 @@ import importlib.util as _ilu
 if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.13-c"
+VERSI = "2026.12.13-d"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -18776,7 +18776,7 @@ def _muat_daftar_gambar(pr):
     return []
 
 
-def pindai_gambar(pr):
+def pindai_gambar(pr, salin_ke_kerja=True):
     """Catat semua gambar game (jalur, ukuran asli) ke daftar.json; salin ke kerja/ dengan nama datar untuk diedit."""
     try:
         from PIL import Image
@@ -18786,11 +18786,11 @@ def pindai_gambar(pr):
     d, kerja, fd = _gbr_dir(pr)
     os.makedirs(kerja, exist_ok=True)
     lama = {e["file"]: e for e in _muat_daftar_gambar(pr)}
-    folder = FOLDER_GAMBAR_ENGINE.get(pr.engine, ())
+    folder = FOLDER_GAMBAR_ENGINE[pr.engine] if pr.engine in FOLDER_GAMBAR_ENGINE else (".",)
     daftar = []
     for rel_f in folder:
         fa = pr.root
-        for bag in rel_f.split("/"):
+        for bag in ([] if rel_f == "." else rel_f.split("/")):
             fa = ci(fa, bag) if fa else None
         if not fa or not os.path.isdir(fa):
             continue
@@ -18816,8 +18816,8 @@ def pindai_gambar(pr):
     rata = (round(sum(e["ukuran_asli"][0] for e in daftar) / len(daftar)), round(sum(e["ukuran_asli"][1] for e in daftar) / len(daftar)))
     print(f"  {len(daftar)} gambar dipindai ({total / 1048576:.0f} MB), ukuran rata-rata {rata[0]}x{rata[1]}.")
     print(f"  Daftar: {fd}")
-    salin = True
-    if total > 150 * 1048576:
+    salin = salin_ke_kerja
+    if salin and total > 150 * 1048576:
         salin = tanya(f"Salin SEMUA ke kerja/ ({total / 1048576:.0f} MB, makan memori HP)? y = semua | n = hanya daftar (salin yang perlu dengan opsi 5)", "n").lower().startswith("y")
     n = 0
     if salin:
@@ -18912,6 +18912,7 @@ def aksi_gambar(pr):
             ("3", "Inject ke game (sama seperti menu 3, termasuk repack app.asar)"),
             ("4", "Ganti mode ukuran (pad / crop / resize / otomatis / mati)"),
             ("5", "Salin gambar tertentu ke kerja/ (cari nama)"),
+            ("6", "Terjemahkan tulisan di gambar otomatis (AI Gemini)"),
             ("0", "Kembali")])], status=[ket, f"Edit gambar di: {kerja}"])
         p = tanya("Pilih", "0")
         if p == "0":
@@ -18929,6 +18930,8 @@ def aksi_gambar(pr):
             print(KET_GAMBAR[SET["gambar_ukuran"]])
         elif p == "5":
             salin_gambar_pilihan(pr)
+        elif p == "6":
+            gambar_ai(pr, tanya("Kata kunci nama file (kosong = folder judul/gambar/sistem otomatis)", ""))
 
 
 KET_GAMBAR = {
@@ -18938,6 +18941,295 @@ KET_GAMBAR = {
     "otomatis": "Mode otomatis: disamakan hanya bila rasio sama; selain itu hanya peringatan.",
     "mati": "Ukuran gambar tidak diubah (hanya format PNG yang diperiksa).",
 }
+
+
+# ==========================================================
+# TEKS DI GAMBAR: Gemini Vision menemukan tulisan -> dihapus -> diganti terjemahan
+# ==========================================================
+GBR_AI_FOLDER = re.compile(r"(?i)(^|/)(titles?\d*|pictures?|system|gui|ui|menu|logo|title|cg|bgimage|image|images|"
+                           r"ev|event|tutorial|help|manual|button|btn|text|banner|interface)(/|$)")
+GBR_AI_LEWATI = re.compile(r"(?i)(^|/)(characters?|faces?|sv_actors|sv_enemies|enemies|tilesets?|parallaxes|"
+                           r"animations?|battlebacks\d*|fgimage|chara|sprites?|effects?|particles?)(/|$)")
+FONT_GAMBAR = ("/system/fonts/Roboto-Bold.ttf", "/system/fonts/NotoSans-Bold.ttf", "/system/fonts/Roboto-Regular.ttf",
+               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+               "C:/Windows/Fonts/arialbd.ttf", "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans-Bold.ttf")
+
+PROMPT_GAMBAR = """Gambar ini berasal dari sebuah game. Temukan SEMUA tulisan yang dibaca pemain (judul, tombol, papan, catatan, menu).
+Abaikan tulisan yang hanya hiasan tak terbaca, angka saja, atau logo perusahaan.
+Terjemahkan setiap tulisan ke bahasa Indonesia yang alami dan PENDEK (harus muat di tempat aslinya).{istilah}
+Balas HANYA JSON berupa daftar, satu objek per blok tulisan:
+[{{"box_2d": [ymin, xmin, ymax, xmax], "teks": "tulisan asli", "terjemahan": "terjemahan", "warna": "#rrggbb", "tepi": "#rrggbb atau kosong", "tebal": true}}]
+box_2d memakai skala 0-1000 dan harus mengurung tulisan itu saja. "warna" = warna huruf, "tepi" = warna garis tepi huruf bila ada.
+Bila tidak ada tulisan, balas []."""
+
+
+def _font_gambar(ukuran):
+    from PIL import ImageFont
+    for p in ([SET.get("font_gambar")] if SET.get("font_gambar") else []) + list(FONT_GAMBAR):
+        if p and os.path.exists(p):
+            try:
+                return ImageFont.truetype(p, ukuran)
+            except Exception:
+                pass
+    try:
+        return ImageFont.load_default(size=ukuran)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _warna(h, cadang):
+    m = re.fullmatch(r"#?([0-9a-fA-F]{6})", str(h or "").strip())
+    if not m:
+        return cadang
+    v = int(m.group(1), 16)
+    return (v >> 16 & 255, v >> 8 & 255, v & 255)
+
+
+def _kontras(c):
+    return (0, 0, 0) if (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) > 140 else (255, 255, 255)
+
+
+def _bungkus_px(draw, teks, font, lebar):
+    baris = []
+    for par in teks.split("\n"):
+        kini = ""
+        for kata in par.split(" "):
+            coba = (kini + " " + kata).strip()
+            if not kini or draw.textlength(coba, font=font) <= lebar:
+                kini = coba
+            else:
+                baris.append(kini)
+                kini = kata
+        baris.append(kini)
+    return baris
+
+
+def gambar_tulis_ulang(im, blok):
+    """Hapus tulisan asli di setiap kotak lalu gambar terjemahannya. im: PIL Image -> Image baru (mode sama)."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageStat
+    mode = im.mode
+    kerja = im.convert("RGBA")
+    W, H = kerja.size
+    for b in blok:
+        try:
+            y0, x0, y1, x1 = [float(v) for v in b["box_2d"]]
+        except Exception:
+            continue
+        tl = str(b.get("terjemahan") or "").strip()
+        if not tl:
+            continue
+        x0, x1 = sorted((int(x0 * W / 1000), int(x1 * W / 1000)))
+        y0, y1 = sorted((int(y0 * H / 1000), int(y1 * H / 1000)))
+        pad = max(2, (y1 - y0) // 10)
+        x0, y0, x1, y1 = max(0, x0 - pad), max(0, y0 - pad), min(W, x1 + pad), min(H, y1 + pad)
+        if x1 - x0 < 4 or y1 - y0 < 4:
+            continue
+        kotak = (x0, y0, x1, y1)
+        reg = kerja.crop(kotak)
+        alpha = reg.getchannel("A")
+        transparan = sum(1 for a in alpha.getdata() if a < 128) / max(1, reg.width * reg.height)
+        if transparan > 0.3:
+            isi = Image.new("RGBA", reg.size, (0, 0, 0, 0))                       # tulisan di atas latar transparan
+        else:
+            # cincin di luar kotak = warna latar; seragam -> isi rata, ramai -> kaburkan
+            luar = kerja.crop((max(0, x0 - 4), max(0, y0 - 4), min(W, x1 + 4), min(H, y1 + 4))).convert("RGB")
+            st = ImageStat.Stat(luar)
+            if max(st.stddev) < 28:
+                isi = Image.new("RGBA", reg.size, tuple(int(v) for v in st.median) + (255,))
+            else:
+                r = max(4, (y1 - y0) // 2)
+                isi = kerja.crop((max(0, x0 - r), max(0, y0 - r), min(W, x1 + r), min(H, y1 + r))).filter(
+                    ImageFilter.GaussianBlur(r)).crop((x0 - max(0, x0 - r), y0 - max(0, y0 - r),
+                                                       x0 - max(0, x0 - r) + reg.width, y0 - max(0, y0 - r) + reg.height))
+            isi.putalpha(alpha)
+        kerja.paste(isi, kotak)
+        latar = tuple(int(v) for v in ImageStat.Stat(isi.convert("RGB")).median)
+        warna = _warna(b.get("warna"), _kontras(latar))
+        tepi = _warna(b.get("tepi"), None) if b.get("tepi") else None
+        d = ImageDraw.Draw(kerja)
+        lw, lh = x1 - x0 - 2, y1 - y0 - 2
+        uk = max(8, int(lh * 0.85))
+        satu = "\n" not in tl and lw > 3 * lh                    # kotak lebar: utamakan satu baris
+        while True:
+            f = _font_gambar(uk)
+            baris = [tl] if satu else _bungkus_px(d, tl, f, lw)
+            if satu and d.textlength(tl, font=f) > lw and uk <= max(8, int(lh * 0.5)):
+                satu = False                                      # terlalu kecil bila satu baris: boleh dibungkus
+                uk = max(8, int(lh * 0.85))
+                continue
+            tinggi_b = (f.getbbox("Ag")[3] - f.getbbox("Ag")[1]) if hasattr(f, "getbbox") else uk
+            jarak = int(tinggi_b * 1.2)
+            total = jarak * (len(baris) - 1) + tinggi_b
+            if uk <= 8 or (total <= lh and all(d.textlength(x, font=f) <= lw for x in baris)):
+                break
+            uk -= 1
+        y = y0 + (y1 - y0 - total) // 2 - (f.getbbox("Ag")[1] if hasattr(f, "getbbox") else 0)
+        sw = max(1, uk // 12) if tepi else 0
+        for x in baris:
+            w = d.textlength(x, font=f)
+            d.text((x0 + (x1 - x0 - w) / 2, y), x, font=f, fill=warna + (255,), stroke_width=sw,
+                   stroke_fill=(tepi + (255,)) if tepi else None)
+            y += jarak
+    if mode in ("RGBA", "LA", "PA") or (mode == "P" and "transparency" in im.info):
+        return kerja
+    return kerja.convert("RGB") if mode != "L" else kerja.convert("L")
+
+
+def _vision_palsu(gambar_bytes):
+    """Mode uji: satu blok di tengah gambar."""
+    return [{"box_2d": [400, 200, 600, 800], "teks": "テスト", "terjemahan": "Mulai permainan baru", "warna": "#ffffff"}]
+
+
+def panggil_gemini_gambar(gambar_bytes, mime, prompt):
+    """-> (daftar_blok | None, status). Hanya penyedia Gemini (punya kemampuan melihat gambar)."""
+    if os.environ.get("PENERJEMAH_TES"):
+        return _vision_palsu(gambar_bytes), "OK"
+    import base64
+    siapkan_kolam()
+    b64 = base64.b64encode(gambar_bytes).decode("ascii")
+    hindari = {"groq", "openrouter"}
+    for _ in range(12):
+        if BERHENTI.is_set():
+            raise KeyboardInterrupt
+        c, tunggu = KOLAM.pilih(hindari)
+        if c is None:
+            if tunggu is None:
+                return None, "HABIS"
+            BERHENTI.wait(min(tunggu, 5))
+            continue
+        try:
+            JEDA.tunggu()
+            cfg = {"temperature": 0.2, "maxOutputTokens": 4096, "responseMimeType": "application/json"}
+            if "2.5" in c["model"] and "pro" not in c["model"]:
+                cfg["thinkingConfig"] = {"thinkingBudget": 0}
+            payload = {"generationConfig": cfg, "safetySettings": SAFETY,
+                       "contents": [{"parts": [{"inline_data": {"mime_type": mime, "data": b64}}, {"text": prompt}]}]}
+            if c["model"].startswith("gemma"):
+                payload["generationConfig"].pop("responseMimeType", None)
+            r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
+                           headers={"x-goog-api-key": c["key"]}, timeout=120)
+        except Exception:
+            KOLAM.dingin(c, 10)
+            continue
+        finally:
+            KOLAM.lepas(c)
+        if r.status_code == 200:
+            j = r.json()
+            catat_pakai(c, (j.get("usageMetadata") or {}).get("totalTokenCount"))
+            try:
+                teks = "".join(p.get("text", "") for p in j["candidates"][0]["content"]["parts"] if not p.get("thought"))
+                m = re.search(r"\[.*\]", teks, re.S)
+                data = json.loads(m.group(0)) if m else []
+                KOLAM.sukses(c)
+                return [x for x in data if isinstance(x, dict)], "OK"
+            except Exception:
+                KOLAM.dingin(c, 5)
+                continue
+        low = r.text.lower()
+        if r.status_code == 429 and any(x in low for x in ("perday", "per day", "daily", "limit: 0")):
+            KOLAM.matikan(c)
+        elif r.status_code in (400, 404) and ("image" in low or "modality" in low or "not supported" in low):
+            KOLAM.matikan(c)                                   # model ini tidak bisa melihat gambar
+        elif r.status_code in (401, 403):
+            KOLAM.matikan_key(c)
+        else:
+            KOLAM.dingin(c, tunggu_dari(low) or 20)
+    return None, "GAGAL"
+
+
+def _istilah_gambar(pr):
+    try:
+        g = [b.strip() for b in _baca(pr.file_glos, encoding="utf-8-sig").splitlines() if "=" in b or "->" in b]
+    except Exception:
+        g = []
+    if not g:
+        return ""
+    return "\nPakai istilah/nama ini secara konsisten:\n" + "\n".join(g[:40])
+
+
+def gambar_ai(pr, kata=None, maks=None):
+    """Terjemahkan tulisan di gambar game secara otomatis. Hasil ke gambar/<jalur asli> (dipakai Inject)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        print("  Pillow belum terpasang (Termux: pkg install python-pillow).")
+        return 0
+    daftar = _muat_daftar_gambar(pr)
+    if not daftar:
+        if not pindai_gambar(pr, salin_ke_kerja=False):
+            return 0
+        daftar = _muat_daftar_gambar(pr)
+    d, kerja, fd = _gbr_dir(pr)
+    maks = int(maks or SET.get("gambar_ai_maks", 40))
+    kata = (kata or "").strip().lower()
+    calon = []
+    for e in daftar:
+        f = e["file"]
+        if e.get("ada_teks") is False or e.get("status") == "selesai":
+            continue
+        if kata:
+            if kata not in f.lower():
+                continue
+        elif GBR_AI_LEWATI.search(f) or not GBR_AI_FOLDER.search(f):
+            continue
+        if e.get("ukuran_asli") and min(e["ukuran_asli"]) < 24:
+            continue
+        calon.append(e)
+    if not calon:
+        print("  Tidak ada gambar yang perlu diperiksa (sudah semua, atau tidak ada di folder judul/gambar/sistem). "
+              "Isi kata kunci nama file untuk memilih gambar lain.")
+        return 0
+    print(f"  {len(calon)} gambar akan diperiksa AI" + (f" (dibatasi {maks}; sisanya di putaran berikutnya)" if len(calon) > maks else "") + ".")
+    prompt = PROMPT_GAMBAR.format(istilah=_istilah_gambar(pr))
+    os.makedirs(os.path.join(d, "ai"), exist_ok=True)
+    n_ubah = n_kosong = 0
+    for i, e in enumerate(calon[:maks], 1):
+        src = os.path.join(pr.root, *e["file"].split("/"))
+        try:
+            with Image.open(src) as im:
+                im.load()
+                kirim = im.convert("RGB")
+                if max(kirim.size) > 1536:
+                    kirim.thumbnail((1536, 1536))
+                buf = io.BytesIO()
+                kirim.save(buf, "JPEG", quality=88)
+                blok, st = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt)
+                if blok is None:
+                    print(f"  [!] AI gambar tidak tersedia ({st}). Perlu key Gemini dengan kuota tersisa.")
+                    break
+                simpan_json(os.path.join(d, "ai", _nama_datar(e["file"]) + ".json"), blok)
+                if not blok:
+                    e["ada_teks"] = False
+                    n_kosong += 1
+                    print(f"  [{i}/{min(maks, len(calon))}] {e['file']}: tidak ada tulisan")
+                    continue
+                hasil = gambar_tulis_ulang(im, blok)
+                tujuan = os.path.join(folder_gambar(pr), *e["file"].split("/"))
+                os.makedirs(os.path.dirname(tujuan), exist_ok=True)
+                low = e["file"].lower()
+                if low.endswith((".jpg", ".jpeg")):
+                    hasil.convert("RGB").save(tujuan, "JPEG", quality=95)
+                elif low.endswith(".webp"):
+                    hasil.save(tujuan, "WEBP", quality=95)
+                elif low.endswith(".bmp"):
+                    hasil.convert("RGB").save(tujuan, "BMP")
+                else:
+                    hasil.save(tujuan, "PNG")
+                e["ada_teks"], e["status"], e["ai"] = True, "selesai", True
+                n_ubah += 1
+                print(f"  [{i}/{min(maks, len(calon))}] {e['file']}: " + " | ".join(
+                    f"{b.get('teks', '')} -> {b.get('terjemahan', '')}" for b in blok)[:160])
+        except KeyboardInterrupt:
+            raise
+        except Exception as ex:
+            print(f"  [!] {e['file']}: {ex}")
+        finally:
+            simpan_json(fd, {"gambar": daftar})
+    print(f"  Selesai: {n_ubah} gambar diterjemahkan, {n_kosong} tanpa tulisan. Hasil di {folder_gambar(pr)}.")
+    if n_ubah:
+        print("  Periksa hasilnya, lalu jalankan Inject (menu 3) untuk memasukkannya ke game. "
+              "Gambar yang kurang rapi bisa diedit manual: hapus filenya dari folder gambar/ lalu ganti sendiri.")
+    return n_ubah
 
 
 # ==========================================================
@@ -21290,6 +21582,8 @@ def jalankan_pilihan(pr, p):
         aksi_tinjau(pr)
     elif p == "13":
         aksi_gambar(pr)
+    elif p == "13a":
+        gambar_ai(pr)
     elif p == "14":
         if pr.engine == "RGSS":
             rgss_cakupan(pr)

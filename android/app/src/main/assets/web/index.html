@@ -1140,7 +1140,7 @@ function keEditor(s,buka,id){
   history.replaceState(null,"","#game="+encodeURIComponent(S.game)+(S.ruangT&&S.ruangT.length?"&ruang="+S.ruangT.join(","):""));
   location.href="editor.html?teks="+encodeURIComponent(s.teks)+"&nama="+encodeURIComponent(s.nama)+(buka?"&buka="+encodeURIComponent(buka)+"&id="+encodeURIComponent(id||""):"");
 }
-const JUDUL={"W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","K":"Buat APK hasil terjemahan",
+const JUDUL={"13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","K":"Buat APK hasil terjemahan",
   "15":"Kecilkan ukuran game","6":"Laporan lengkap","10":"Istilah wajib & cek mutu","9":"Kamus","12":"Tinjau teks berisiko","13":"Gambar berisi tulisan",
   "14":"Cari kalimat yang terlewat","4":"Pulihkan game","7":"Hapus semua terjemahan"};
 function tombolUjiMain(){return '<button class="langkah" data-uji="1"><span class="no">'+ik("kilat")+'</span><span><b>Uji main di aplikasi</b><span class="d">Mainkan game hasil terjemahan langsung di sini untuk mengecek teks, tanpa membuat APK. Kembali dua kali cepat = keluar.</span></span></button>'}
@@ -1211,6 +1211,7 @@ function rRuang(){
     if(rMutu(s)) return;
   } else if(r==="lanjut"){
     h+=lk("6",ik("daftar"),"Laporan lengkap","Kemajuan dan hasil per bagian.");
+    h+=lk("13a",ik("gambar"),"Terjemahkan tulisan di gambar (AI)","Gemini mencari tulisan di gambar judul, menu, dan gambar cerita, lalu menggantinya dengan terjemahan. Masukkan ke game setelahnya.");
     h+=lk("13",ik("gambar"),"Gambar berisi tulisan","Pindai gambar yang memuat tulisan dan ganti dengan versi terjemahan.");
     if(/^rgss/i.test(s.engine)||/xp|vx/i.test(s.varian)) h+=lk("14",ik("cari"),"Cari kalimat yang terlewat","Khusus RPG Maker XP/VX/Ace.");
     h+='<div class="judulb"><span>Bagikan &amp; pindahkan</span></div>';

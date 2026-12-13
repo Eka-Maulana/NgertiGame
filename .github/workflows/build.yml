@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Pasang dependensi
-        run: pip install requests
+        run: pip install requests pillow
       - name: Cek sintaks
         run: python -m py_compile penerjemah.py android/app/src/main/python/*.py
       - name: Jalankan uji semua engine

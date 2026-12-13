@@ -28,7 +28,18 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di versi 1.1
+## ✨ Baru di versi 1.2
+
+| | |
+|---|---|
+| 🎮 **Engine baru** | Unreal Engine 4/5, GameMaker, RPG Maker 2000/2003, Wolf RPG Editor, dan Twine. Game Unreal dari APK pun bisa, dan ringan karena arsip besarnya tidak disalin. |
+| 🖼️ **Tulisan di gambar ikut diterjemahkan** | Gemini menemukan tulisan di gambar judul, menu, dan gambar cerita, lalu menggantinya dengan terjemahan yang pas di tempatnya. |
+| 🇯🇵 **Sapaan Jepang tetap natural** | -san, -chan, -senpai dipertahankan (bisa dimatikan). Kata ganti antar tokoh dijaga konsisten, efek suara diterjemahkan dengan kamus onomatope. |
+| ⏰ **Lanjut sendiri saat kuota pulih** | Bila kuota AI habis, aplikasi memberi tahu saat kuota pulih (±15.00 WIB) dan melanjutkan terjemahan. |
+| 📋 **Antrean game** | Daftarkan beberapa game; dikerjakan bergantian otomatis. |
+| ▶️ **Uji main di aplikasi** | Coba game RPG Maker MV/MZ dan TyranoScript hasil terjemahan langsung di aplikasi. |
+
+## Versi 1.1
 
 | | |
 |---|---|
