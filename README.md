@@ -16,11 +16,11 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ### [⬇ Unduh APK terbaru](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest)
 
-[Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md) · [Riwayat versi](DOKUMENTASI.md#17-riwayat-versi)
+[Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md) · [Riwayat versi](DOKUMENTASI.md#18-riwayat-versi)
 
 <br>
 
-<img src="docs/gambar/beranda.png" width="24%" alt="Beranda"> <img src="docs/gambar/game.png" width="24%" alt="Perpustakaan game"> <img src="docs/gambar/ruang.png" width="24%" alt="Ruang kerja game"> <img src="docs/gambar/inject.png" width="24%" alt="Hasil terjemahan masuk ke game">
+<img src="docs/gambar/game.png" width="24%" alt="Tab Game: lanjutkan & perpustakaan"> <img src="docs/gambar/ruang.png" width="24%" alt="Layar game dengan tab Terjemah, Periksa, Gambar, Hasil"> <img src="docs/gambar/gambar.png" width="24%" alt="Cek & edit tulisan di gambar"> <img src="docs/gambar/aktivitas.png" width="24%" alt="Tab Aktivitas dan bilah proses mini">
 
 <sub>Tampilan aplikasi dengan contoh data. Nama game di gambar adalah fiktif.</sub>
 
@@ -28,12 +28,21 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di versi 1.2
+## ✨ Baru di versi 1.1.3
+
+| | |
+|---|---|
+| 🖼️ **Terjemahkan tulisan di gambar, kamu yang cek** | Pilih folder (otomatis atau sendiri, bisa beberapa), AI membaca tulisannya, lalu kamu **cek & edit** terjemahannya dengan pratinjau sebelum gambar dibuat. Gambar dibuat ulang dengan format aslinya, termasuk MV terenkripsi, TLG, dan XYZ. |
+| 🈳 **Tulisan Jepang vertikal** | Pilih arah tulisan terjemahan: **Mendatar**, **Diputar** 90°, atau **Menurun** (huruf ditumpuk ke bawah). |
+| 📱 **Tampilan baru** | Tiga tab: **Game**, **Aktivitas**, **Pengaturan**. Layar game punya tab **Terjemah · Periksa · Gambar · Hasil**. |
+| ⏬ **Bilah proses mini** | Proses yang berjalan bisa ditinggal: tombol kembali mengecilkannya jadi bilah di bawah layar. Semua proses, antrean, dan hasil (APK, patch) ada di tab **Aktivitas**. |
+| ✂️ **Ganti gambar/video sendiri** | Lebih suka mengedit sendiri? Lihat [Mengganti gambar & video secara manual](#mengganti-gambar--video-secara-manual). |
+
+## Versi 1.1.2
 
 | | |
 |---|---|
 | 🎮 **Engine baru** | Unreal Engine 4/5, GameMaker, RPG Maker 2000/2003, Wolf RPG Editor, dan Twine. Game Unreal dari APK pun bisa, dan ringan karena arsip besarnya tidak disalin. |
-| 🖼️ **Tulisan di gambar ikut diterjemahkan** | Gemini menemukan tulisan di gambar judul, menu, dan gambar cerita, lalu menggantinya dengan terjemahan yang pas di tempatnya. |
 | 🇯🇵 **Sapaan Jepang tetap natural** | -san, -chan, -senpai dipertahankan (bisa dimatikan). Kata ganti antar tokoh dijaga konsisten, efek suara diterjemahkan dengan kamus onomatope. |
 | ⏰ **Lanjut sendiri saat kuota pulih** | Bila kuota AI habis, aplikasi memberi tahu saat kuota pulih (±15.00 WIB) dan melanjutkan terjemahan. |
 | 📋 **Antrean game** | Daftarkan beberapa game; dikerjakan bergantian otomatis. |
@@ -81,14 +90,15 @@ flowchart LR
 | 🛡️ **Aman** | File asli selalu dicadangkan. Setiap kali terjemahan dimasukkan, aplikasi membuat *titik pulih* yang bisa dibatalkan kapan saja. |
 | 📱 **APK masuk, APK keluar** | Game Android (APK / APKS / XAPK) dibongkar, diterjemahkan, lalu dikemas ulang dan ditandatangani, siap dipasang atau dibagikan. |
 | 🎮 **Game PC jadi aplikasi Android** | Game PC RPG Maker MV/MZ dan TyranoScript dijadikan APK sendiri (ikon & nama game, layar penuh), tanpa JoiPlay. Semua dibuat di HP, tanpa AI dan tanpa internet. |
-| 🖼️ **Gambar & video pengganti** | Gambar bertulisan dan video yang sudah kamu terjemahkan ikut dipasang saat Inject. Ukuran gambar dan format/resolusi video otomatis disamakan dengan aslinya. |
+| 🖼️ **Tulisan di gambar** | AI membaca tulisan di gambar judul, menu, dan cerita; kamu cek & edit terjemahannya, lalu gambar dibuat ulang dengan format aslinya. |
+| 🎬 **Gambar & video pengganti** | Gambar dan video yang kamu edit sendiri ikut dipasang saat Inject. Ukuran gambar dan format/resolusi video otomatis disamakan dengan aslinya. |
 | 🗜️ **Kecilkan ukuran** | Gambar, audio, dan video dikompres (ffmpeg dan pngquant sudah ada di dalam aplikasi) agar game PC lebih ringan dimainkan di HP. |
 | 🔁 **Lanjut kapan saja** | Kalau dihentikan atau kuota AI habis, proses dilanjutkan dari posisi terakhir. Kalimat yang sudah selesai tidak dikirim ulang. |
 | 📤 **Ekspor & patch** | Pindahkan pekerjaan ke HP lain, atau buat patch kecil berisi hanya file yang diterjemahkan untuk dibagikan ke teman. |
 
 <div align="center">
 <img src="docs/gambar/tablet.png" width="80%" alt="Tampilan di tablet mendatar">
-<br><sub>Tampilan di tablet mendatar: menu di samping, fitur berkolom.</sub>
+<br><sub>Tampilan di tablet mendatar: menu di samping, isi melebar.</sub>
 </div>
 
 ## Engine yang didukung
@@ -134,6 +144,7 @@ Cukup **satu key** untuk mulai. Kalau kuota satu penyedia habis, aplikasi otomat
 3. Buka **Pengaturan**, lalu tempel API key (lihat tabel di atas).
 4. Buka tab **Game**, tekan **＋**, lalu pilih APK, ZIP, atau folder game.
 5. Ketuk game tersebut, lalu tekan **⚡ Terjemahkan otomatis**. Selesai!
+6. Ada tulisan di gambar? Buka tab **Gambar** di layar game, lalu **Terjemahkan tulisan di gambar**.
 
 Baru pertama kali? Ikuti [**Panduan pemula bergambar (PDF)**](docs/Panduan_Pemula_One_Click_Translate.pdf). Panduan yang sama juga ada di dalam aplikasi.
 
@@ -147,6 +158,42 @@ python penerjemah.py --game NamaGame --aksi semua    # tanpa menu
 ```
 
 Taruh `penerjemah.py` dan `editor.html` di satu folder bersama folder game-nya. Kebutuhan tambahan per engine (Ruby, ffmpeg, apksigner) dijelaskan di [bagian 1 dokumentasi](DOKUMENTASI.md#1-pemasangan-termux--linux--windows).
+
+## Mengganti gambar & video secara manual
+
+Lebih suka mengedit gambar atau video sendiri (mis. di aplikasi edit foto)? Ada dua cara.
+
+### Cara 1 (paling mudah): lewat Penjelajah berkas
+
+1. Layar game › tab **Gambar** › **Penjelajah berkas game**, lalu buka gambarnya.
+2. **Simpan / bagikan**: gambar disimpan sebagai PNG biasa (juga gambar terenkripsi MV/MZ, TLG, XYZ).
+3. Edit di aplikasi lain, simpan sebagai **PNG** atau **JPG**.
+4. Buka lagi gambar yang sama di Penjelajah › **Ganti dengan suntinganku**, pilih hasil editmu. Ukuran disamakan, lalu diubah kembali ke format game (termasuk enkripsinya).
+5. Jalankan **Masukkan ke game** (langkah 3). Untuk game APK, lanjut **Buat APK**.
+
+### Cara 2: taruh sendiri di folder `gambar/`
+
+Taruh file hasil editmu di:
+
+```
+OneClickTranslate/_kerja/<NamaGame>/gambar/
+```
+
+(buat folder `gambar` bila belum ada; alamat folder `_kerja/<NamaGame>` bisa dilihat di menu **⋮ › Folder game ini** › *Folder terjemahan*).
+
+| Aturan | Keterangan |
+|---|---|
+| **Jalur** | Sama persis dengan letaknya di game, dihitung dari folder utama game (sama seperti yang tampil di Penjelajah berkas). Contoh: `gambar/img/pictures/Judul.png`, `gambar/game/gui/main_menu.png`. Bila nama filenya hanya ada satu di game, cukup `gambar/Judul.png`. |
+| **Nama & format gambar** | Nama dan ekstensinya **sama dengan file aslinya**, isinya juga format yang sama (`.png` → PNG, `.jpg` → JPG, `.webp` → WebP). PNG yang tidak standar diubah otomatis ke PNG RGB/RGBA. |
+| **Ukuran gambar** | Boleh berbeda. PNG/JPG/WebP disamakan otomatis dengan ukuran asli (bawaan: diberi bingkai transparan agar tidak melar; bisa diganti di pengaturan `gambar_ukuran`: pad / crop / resize / otomatis / mati). |
+| **Format khusus** | Gambar terenkripsi MV/MZ (`.rpgmvp`, `.png_`), TLG, XYZ: **pakai Cara 1**, karena file di folder `gambar/` disalin apa adanya. |
+| **Ren'Py (.rpa)** | Taruh dengan jalur di dalam arsip, diawali `game/`, mis. `gambar/game/gui/logo.png`. Ren'Py memakai file lepas lebih dulu daripada isi arsip. |
+| **RPG Maker XP/VX/Ace** | Arsip `.rgss3a` dibongkar saat game disiapkan, jadi pakai jalur biasa, mis. `gambar/Graphics/Titles/Title.png`. |
+| **Video** | mp4, webm, ogv, mkv, mov, avi, m4v, wmv, mpg, flv, 3gp. Cukup **nama yang sama** (ekstensi bebas): `gambar/movies/Opening.mp4` mengganti `Opening.webm` dan `Opening.mp4` sekaligus. Format, kodek, dan resolusinya disamakan otomatis dengan video asli. |
+
+Setelah itu jalankan **Masukkan ke game** (langkah 3). File asli selalu dicadangkan, jadi bisa dibatalkan lewat **⋮ › Pulihkan**. Gambar dari fitur *Terjemahkan tulisan di gambar* juga disimpan di folder ini. Bila salah satunya kamu ganti dengan versimu sendiri, fitur itu **tidak akan menimpa atau menghapusnya**; hapus file itu bila ingin dibuat ulang oleh aplikasi.
+
+Rincian teknis: [DOKUMENTASI bagian 1](DOKUMENTASI.md#1-pemasangan-termux--linux--windows) (*Gambar & video pengganti*) dan [bagian 16](DOKUMENTASI.md#16-penjelajah-berkas-game-menu-16).
 
 ## Pertanyaan umum
 
@@ -165,7 +212,7 @@ Tergantung jumlah teks dan kuota AI. Game RPG kecil biasanya beberapa menit, sed
 <details>
 <summary><b>Bagaimana kalau hasilnya merusak game?</b></summary>
 
-File asli selalu dicadangkan sebelum diubah, dan setiap file diperiksa ulang setelah terjemahan dimasukkan. File yang gagal diperiksa otomatis dikembalikan ke asli. Kamu juga bisa membatalkan semuanya lewat ruang **Pulihkan**.
+File asli selalu dicadangkan sebelum diubah, dan setiap file diperiksa ulang setelah terjemahan dimasukkan. File yang gagal diperiksa otomatis dikembalikan ke asli. Kamu juga bisa membatalkan semuanya lewat menu **⋮ › Pulihkan** di layar game.
 </details>
 
 <details>

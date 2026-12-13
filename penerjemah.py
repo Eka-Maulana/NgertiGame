@@ -24,7 +24,7 @@ import importlib.util as _ilu
 if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.13-g"
+VERSI = "2026.12.13-h"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -19514,20 +19514,36 @@ def gbr_render(pr, rel, maks=None):
     return hasil, h["gambar"]
 
 
+def _gbr_sidik(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha1(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
 def gbr_buat(pr, rel_pilih=None):
     """Tulis gambar hasil (format asli game) ke folder gambar pengganti; dipasang saat Inject. -> jumlah dibuat"""
     st = gbr_status(pr)
-    n = n_hapus = 0
+    n = n_hapus = n_manual = 0
     for rel, v in sorted(st["hasil"].items()):
         if v.get("status") != "teks" or (rel_pilih and rel not in rel_pilih):
             continue
         tujuan = os.path.join(folder_gambar(pr), *jelajah_tujuan_ganti(pr, rel).split("/"))
         pakai = not v.get("lewati") and any(b.get("aktif") and b.get("terjemahan") for b in v["blok"])
+        # file pengganti yang ditaruh/diubah sendiri oleh pengguna (atau lewat Penjelajah › Ganti) tidak disentuh
+        manual = os.path.isfile(tujuan) and (not v.get("tertulis") or (v.get("sidik") and v["sidik"] != _gbr_sidik(tujuan)))
+        if manual:
+            print(f"  [Gambar] {rel}: file pengganti sudah kamu ubah/taruh sendiri, tidak ditimpa. Hapus file itu bila ingin dibuat ulang.")
+            v["dibuat"] = False
+            n_manual += 1
+            continue
         if not pakai:
             if v.get("tertulis") and os.path.isfile(tujuan):
                 os.remove(tujuan)
                 n_hapus += 1
             v["dibuat"] = v["tertulis"] = False
+            v.pop("sidik", None)
             continue
         if v.get("dibuat") and os.path.isfile(tujuan):
             continue
@@ -19537,11 +19553,13 @@ def gbr_buat(pr, rel_pilih=None):
             os.makedirs(os.path.dirname(tujuan), exist_ok=True)
             tulis_atomik(tujuan, data)
             v["dibuat"] = v["tertulis"] = True
+            v["sidik"] = hashlib.sha1(data).hexdigest()
             n += 1
         except Exception as ex:
             print(f"  [!] {rel}: {ex}")
     gbr_simpan(pr, st)
     print(f"  {n} gambar dibuat" + (f", {n_hapus} pengganti lama dihapus (dilewati)" if n_hapus else "") +
+          (f", {n_manual} dilewati karena sudah kamu ganti sendiri" if n_manual else "") +
           f". Hasil di {folder_gambar(pr)}; dipasang ke game saat Inject.")
     return n
 

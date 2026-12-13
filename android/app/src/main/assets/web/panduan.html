@@ -91,7 +91,7 @@ ol.lk>li:last-child:after{display:none}
 table{width:100%;border-collapse:collapse;font-size:14.5px;margin:8px 0}
 th,td{text-align:left;vertical-align:top;padding:8px 6px;border-top:1px solid var(--ln)}
 th{font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;border-top:0}
-code{font:13.5px ui-monospace,monospace;background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:1px 5px}
+code{font:13.5px ui-monospace,monospace;background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:1px 5px;overflow-wrap:anywhere}
 .dua{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media (max-width:520px){.dua{grid-template-columns:1fr}}
 .vs{border-radius:14px;padding:10px 12px;font-size:14.5px}
@@ -136,7 +136,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <a href="#s2"><span>2</span>Persiapan pertama (izin &amp; API key)</a>
     <a href="#s3"><span>3</span>Menambahkan game</a>
     <a href="#s4"><span>4</span>Menerjemahkan dengan satu klik</a>
-    <a href="#s5"><span>5</span>Mengenal 6 ruang kerja</a>
+    <a href="#s5"><span>5</span>Mengenal 4 tab di layar game</a>
     <a href="#s6"><span>6</span>Membetulkan terjemahan di editor</a>
     <a href="#s7"><span>7</span>Istilah wajib &amp; Cek mutu</a>
     <a href="#s8"><span>8</span>Membuat APK &amp; mengecilkan ukuran</a>
@@ -144,6 +144,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <a href="#s10"><span>10</span>Masalah umum &amp; solusinya</a>
     <a href="#s11"><span>11</span>Kamus kata-kata sulit</a>
     <a href="#s12"><span>12</span>Pindah HP &amp; berbagi terjemahan</a>
+    <a href="#s13"><span>13</span>Mengganti gambar &amp; video sendiri</a>
   </div>
 </section>
 
@@ -457,6 +458,36 @@ details p{margin:8px 0 0 18px;font-size:15px}
   </div>
   <div class="kotak ac"><b>Aman</b>Sebelum memasang, file lama dicadangkan dulu. Patch bisa dibatalkan lewat <b>Pulihkan</b>; hasil impor lama tersimpan di folder <code>teks_sebelum_impor</code>.</div>
   <div class="kotak am"><b>Patch hanya untuk game yang sama persis</b>Versi game yang berbeda bisa punya isi file yang berbeda. Bila ragu, bagikan <b>ekspor pekerjaan</b> lalu jalankan langkah 3 di HP tujuan.</div>
+</section>
+
+<section id="s13">
+  <h2><span class="no">13</span>Mengganti gambar &amp; video sendiri</h2>
+  <p>Lebih suka mengedit gambar atau video sendiri, misalnya di aplikasi edit foto? Ada dua cara.</p>
+  <h3>Cara 1 (paling mudah): lewat Penjelajah berkas</h3>
+  <div class="alur">
+    <div class="s a"><span class="e">📂</span><b>Buka gambarnya</b><small>tab Gambar › Penjelajah berkas game</small></div><div class="p">→</div>
+    <div class="s m"><span class="e">💾</span><b>Simpan / bagikan</b><small>jadi PNG biasa</small></div><div class="p">→</div>
+    <div class="s m"><span class="e">🖌️</span><b>Edit di aplikasi lain</b><small>simpan PNG atau JPG</small></div><div class="p">→</div>
+    <div class="s o"><span class="e">🔁</span><b>Ganti dengan suntinganku</b><small>lalu Masukkan ke game</small></div>
+  </div>
+  <p>Cara ini bisa untuk semua gambar, termasuk yang terenkripsi (RPG Maker MV/MZ), TLG, dan XYZ. Ukuran disamakan otomatis, lalu gambar diubah kembali ke format game. Setelah itu jalankan <b>Masukkan ke game</b> (langkah 3); untuk game APK lanjut <b>Buat APK</b>.</p>
+  <h3>Cara 2: taruh sendiri di folder <code>gambar</code></h3>
+  <p>Taruh file hasil editmu di folder ini (buat folder <code>gambar</code> bila belum ada):</p>
+  <p><code>OneClickTranslate/_kerja/&lt;NamaGame&gt;/gambar/</code></p>
+  <p>Alamat lengkapnya bisa dilihat di menu <b>⋮ › Folder game ini</b>, bagian <i>Folder terjemahan</i>.</p>
+  <table>
+    <tr><th>Aturan</th><th>Keterangan</th></tr>
+    <tr><td>Letak file</td><td>Sama persis dengan letaknya di game, dihitung dari folder utama game (sama seperti yang tampil di Penjelajah berkas). Contoh: <code>gambar/img/pictures/Judul.png</code>. Bila nama file itu hanya ada satu di game, cukup <code>gambar/Judul.png</code>.</td></tr>
+    <tr><td>Nama &amp; format</td><td><b>Sama dengan file aslinya</b>, termasuk ekstensinya: <code>.png</code> tetap PNG, <code>.jpg</code> tetap JPG, <code>.webp</code> tetap WebP.</td></tr>
+    <tr><td>Ukuran</td><td>Boleh berbeda. Disamakan otomatis dengan ukuran asli (bawaan: diberi bingkai transparan agar tidak melar).</td></tr>
+    <tr><td>Format khusus</td><td>Gambar terenkripsi MV/MZ (<code>.rpgmvp</code>, <code>.png_</code>), TLG, XYZ: <b>pakai Cara 1</b>, karena isi folder <code>gambar</code> disalin apa adanya.</td></tr>
+    <tr><td>Ren'Py</td><td>Pakai jalur yang diawali <code>game/</code>, misalnya <code>gambar/game/gui/main_menu.png</code>, juga untuk gambar yang ada di dalam arsip <code>.rpa</code>.</td></tr>
+    <tr><td>RPG Maker XP/VX/Ace</td><td>Pakai jalur biasa, misalnya <code>gambar/Graphics/Titles/Title.png</code>.</td></tr>
+    <tr><td>Video</td><td>Cukup <b>nama yang sama</b>, ekstensinya bebas (mp4, webm, mkv, mov, avi, ogv…). <code>gambar/movies/Opening.mp4</code> mengganti <code>Opening.webm</code>. Format dan resolusinya disamakan otomatis.</td></tr>
+  </table>
+  <p>Setelah file ditaruh, jalankan <b>Masukkan ke game</b> (langkah 3).</p>
+  <div class="kotak ok"><b>Aman</b>File asli selalu dicadangkan, jadi bisa dibatalkan lewat <b>⋮ › Pulihkan</b>.</div>
+  <div class="kotak ac"><b>Bersama fitur tulisan di gambar</b>Hasil <i>Terjemahkan tulisan di gambar</i> juga disimpan di folder ini. Bila salah satunya kamu ganti dengan versimu sendiri, aplikasi <b>tidak akan menimpa atau menghapusnya</b>. Hapus file itu bila ingin dibuat ulang oleh aplikasi.</div>
   <p class="kaki">One Click Translate · Panduan pemula</p>
 </section>
 

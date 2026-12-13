@@ -46,6 +46,12 @@ penerjemah/
 
 **Gambar & video pengganti.** Taruh file hasil terjemahanmu di `_kerja/NamaGame/gambar/` dengan jalur yang sama seperti di dalam game (dihitung dari folder utama game, mis. `gambar/movies/Opening.mp4`, `gambar/img/pictures/judul.png`). Bila namanya hanya ada satu di game, cukup `gambar/Opening.mp4`. Isinya dipasang saat **Inject** (file asli dicadangkan ke `_asli/`) dan ikut masuk ke APK saat **Kemas APK**.
 - Gambar: ukurannya disamakan dengan aslinya (mode `gambar_ukuran`: pad / crop / resize / otomatis / mati).
+- **Aturan file gambar pengganti** (untuk yang mengedit sendiri):
+  - **Nama & format sama dengan aslinya**, termasuk ekstensi (`.png` tetap PNG, `.jpg` tetap JPG, `.webp` tetap WebP). PNG yang tidak standar diubah otomatis ke PNG RGB/RGBA.
+  - Hanya PNG/JPG/WebP yang disamakan ukurannya; file lain disalin apa adanya. Karena itu gambar **terenkripsi MV/MZ** (`.rpgmvp`, `.png_`), **TLG**, dan **XYZ** jangan ditaruh di sini, tapi pakai **Penjelajah berkas › Ganti dengan suntinganku** (bagian 16): gambar PNG/JPG hasil editmu diubah kembali ke format dan enkripsi aslinya.
+  - Urutan pencocokan: jalur yang sama dari folder utama game → nama file yang hanya ada satu di game → bila jalurnya memuat `/` tapi belum ada di game, file baru dibuat di jalur itu.
+  - **Ren'Py**: gambar di dalam `.rpa` ditaruh dengan jalur di dalam arsip, diawali `game/` (mis. `gambar/game/gui/main_menu.png`); Ren'Py memakai file lepas lebih dulu daripada isi arsip. **RPG Maker XP/VX/Ace**: arsip `.rgss*a` dibongkar saat disiapkan, jadi pakai jalur biasa (mis. `gambar/Graphics/Titles/Title.png`).
+  - Gambar buatan fitur *Terjemahkan tulisan di gambar* juga ada di folder ini. Bila salah satunya kamu ganti sendiri, langkah **Buat** tidak menimpa dan tidak menghapusnya (dikenali dari sidik SHA-1 yang dicatat saat aplikasi menulis file itu). Hapus filenya bila ingin dibuat ulang.
 - **Terjemahkan tulisan di gambar (AI)**: menu 13, atau di aplikasi: layar game › tab **Gambar** › **Terjemahkan tulisan di gambar**. Empat langkah:
   1. **Pilih** folder: **Otomatis** (folder judul/gambar cerita/sistem/GUI; karakter, wajah, tileset dilewati) atau **Pilih sendiri**, bisa beberapa folder sekaligus, termasuk folder di dalam arsip RPA/RGSS. Mencentang folder ikut mencentang subfoldernya. Pilihan diingat per game.
   2. **Pindai**: Gemini membaca tulisan tiap gambar dan menerjemahkannya (1 permintaan per gambar). Gambar **belum diubah**. Gambar terenkripsi (MV/MZ) dan format khusus (TLG, XYZ) ikut dibaca. Tidak ada batas jumlah per putaran; bila kuota habis, jalankan lagi dan pemindaian lanjut dari gambar terakhir. Gambar yang sudah dipindai tidak dikirim ulang.
@@ -735,6 +741,9 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
+- **2026.12.13-h**
+  - Langkah **Buat** di *Terjemahkan tulisan di gambar* tidak lagi menimpa atau menghapus gambar di `_kerja/NamaGame/gambar/` yang sudah diganti sendiri oleh pengguna.
+  - Panduan (README, panduan di aplikasi bagian 13, bagian 1 dokumen ini): cara mengganti gambar & video secara manual, letak file, dan formatnya.
 - **2026.12.13-g** (aplikasi 1.1.3)
   - **Terjemahkan tulisan di gambar** dirombak: pilih folder (otomatis/sendiri, beberapa sekaligus) → pindai AI tanpa mengubah gambar → **cek & edit** dengan pratinjau → buat dalam format asli. Pilihan arah tulisan **Mendatar / Diputar / Menurun** untuk tulisan Jepang vertikal. Tanpa batas 40 gambar per putaran, bisa dilanjutkan. Menggantikan menu gambar manual lama (yang tetap bisa lewat Penjelajah › Ganti).
   - **Tampilan aplikasi**: 3 tab (Game, Aktivitas, Pengaturan), layar game dengan 4 tab dan menu ⋮, bilah proses mini. Lihat bagian 15.

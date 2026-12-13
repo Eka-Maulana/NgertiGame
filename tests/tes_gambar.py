@@ -43,4 +43,14 @@ assert os.path.exists(os.path.join(P.folder_gambar(pr), "img", "characters", "Ac
 assert not os.path.exists(os.path.join(hasil, "Logo.png"))                                  # dimatikan -> pengganti dihapus
 P.gbr_ubah(pr, "img/characters/Actor.png", lewati=True); P.gbr_buat(pr)
 assert not os.path.exists(os.path.join(P.folder_gambar(pr), "img", "characters", "Actor.png"))
+# file yang diganti sendiri tidak ditimpa / dihapus
+t_path = os.path.join(hasil, "Title.png")
+Image.new("RGB", (816, 624), (9, 9, 9)).save(t_path)
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Judul baru")
+P.gbr_buat(pr)
+assert Image.open(t_path).getpixel((5, 5)) == (9, 9, 9)
+P.gbr_ubah(pr, "img/titles1/Title.png", lewati=True); P.gbr_buat(pr)
+assert os.path.exists(t_path)
+os.remove(t_path); P.gbr_ubah(pr, "img/titles1/Title.png", lewati=False)
+assert P.gbr_buat(pr) == 1 and Image.open(t_path).getpixel((5, 5)) != (9, 9, 9)
 print("LULUS tes_gambar")

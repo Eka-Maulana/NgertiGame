@@ -402,6 +402,7 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
   nav#nav button{flex:none;padding:10px 0;font-size:12.5px}
   nav#nav.sembunyi{transform:none;opacity:1}
   .toast{bottom:calc(28px + env(safe-area-inset-bottom));margin-left:50px}
+  #mini{left:124px;bottom:calc(16px + env(safe-area-inset-bottom))}body.tanpaNav #mini{left:12px}
   #tBeranda .ubin{grid-template-columns:repeat(4,1fr)}
 }
 /* ===== v1.1.3: tab layar game, bilah proses mini, aktivitas, terjemahkan gambar ===== */
@@ -441,6 +442,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
 .gbB textarea.isian{min-height:0;font:inherit;margin:2px 0 8px;resize:vertical}
 .gbB.mati textarea{opacity:.45}.gbB .pilih button{font-size:13px;min-height:34px;padding:4px 8px}
 .gbB .sakelar{margin:8px 0 0}
+.hasil.akt{flex-wrap:nowrap}.hasil.akt .t{min-width:0}
 .aktK .atas{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.aktK .besar{font-size:26px;font-weight:800;color:var(--ac)}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 :root.tenang *,:root.tenang *:before,:root.tenang *:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
@@ -2099,8 +2101,8 @@ async function rAktif(){
   let d;try{d=await octLatar("aktivitas_data")}catch(e){el.innerHTML=h+'<div class="pesan wr">'+esc(e.message)+'</div>';return}
   if(layarAktif()!=="tAktif") return;
   if(d.hasil.length) h+='<div class="judulb"><span>Hasil</span></div><div class="kartu">'+d.hasil.map((x,i)=>{const j=AKT_JENIS[x.jenis]||["arsip","ab",""];
-    return '<div class="hasil"><span class="ikon '+j[1]+'" style="width:38px;height:38px;border-radius:11px;box-shadow:none">'+ik(j[0],20)+'</span><div class="t"><b>'+esc(x.nama)+'</b><br><span class="mut kecil">'+j[2]+' · '+esc(x.ukuran)+' · '+esc(x.waktu)+'</span></div>'+
-      (x.jenis==="apk"?'<button class="btn p" data-pasang="'+i+'">Pasang</button>':'')+(x.berkas?'<button class="btn" data-bagi="'+i+'">'+ik("bagi",18)+'</button>':'<button class="btn" data-salin="'+esc(x.path)+'">'+ik("salin",18)+' Salin alamat</button>')+'</div>'}).join("")+'</div>';
+    return '<div class="hasil akt"><span class="ikon '+j[1]+'" style="width:38px;height:38px;border-radius:11px;box-shadow:none">'+ik(j[0],20)+'</span><div class="t"><b>'+esc(x.nama)+'</b><br><span class="mut kecil">'+j[2]+' · '+esc(x.ukuran)+' · '+esc(x.waktu)+'</span></div>'+
+      (x.jenis==="apk"?'<button class="btn p" data-pasang="'+i+'">Pasang</button>':'')+(x.berkas?'<button class="ib" data-bagi="'+i+'" title="Bagikan">'+ik("bagi",20)+'</button>':'<button class="ib" data-salin="'+esc(x.path)+'" title="Salin alamat">'+ik("salin",20)+'</button>')+'</div>'}).join("")+'</div>';
   if(d.riwayat.length) h+='<div class="judulb"><span>Selesai sebelumnya</span><button class="btn kecil" id="aHapusR" style="padding:6px 10px">Bersihkan</button></div><div class="grupK">'+d.riwayat.map((x,i)=>'<button class="li" data-rw="'+i+'"><span class="ikon '+(x.galat?(x.galat==="dibatalkan"?"or":"mr"):"hj")+'">'+ik(x.galat?(x.galat==="dibatalkan"?"pulih":"info"):"cekmutu")+'</span><span class="t"><b>'+esc(x.judul)+'</b><span>'+esc(x.kapan)+' · '+esc(x.galat?(x.galat==="dibatalkan"?"dihentikan":"gagal: "+x.galat):"selesai")+'</span></span>'+(x.folder?ik("kanan"):'')+'</button>').join("")+'</div>';
   if(!h) h=kosongHtml("aktif","Belum ada aktivitas","Proses yang berjalan, antrean, dan hasil (APK, patch, game kecil) muncul di sini.");
   el.innerHTML=h;
