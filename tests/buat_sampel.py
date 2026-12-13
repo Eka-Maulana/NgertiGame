@@ -902,4 +902,77 @@ def arcc(files):
 g = os.path.join(R, "HexenGame"); os.makedirs(g)
 open(os.path.join(g, "data.arc"), "wb").write(arcc([("scr\\s001.bin", nori()), ("bg.png", b"\x89PNG" + bytes(10))]))
 
+# ---------------- Twine (SugarCube)
+import html as _h
+def tw_passage(pid, nama, teks, tags=""):
+    return f'<tw-passagedata pid="{pid}" name="{_h.escape(nama)}" tags="{tags}" position="0,0" size="100,100">{_h.escape(teks)}</tw-passagedata>'
+tw = ('<!DOCTYPE html><html><head><title>テスト</title><script>/* engine SugarCube */ var x="<tw-x>";</script></head><body>'
+      '<tw-storydata name="テスト物語" startnode="1" creator="Twine" format="SugarCube" format-version="2.36.1" ifid="ABC">'
+      + tw_passage(1, "Start", "<<set $nama to \"春香\">>\n春香「おはよう、<<print $nama>>先輩！」\n\n[[学校へ行く|School]]\n[[家]]\n<<link \"ドアを開ける\" \"School\">><<set $pintu to true>><</link>>\n/* コメント */\n<span class=\"merah\">静かな朝だった。</span>")
+      + tw_passage(2, "School", "''教室''には誰もいない……\n[[Start<-戻る]]\n(if: $pintu)[ドアは開いている。]")
+      + tw_passage(3, "家", "家でゆっくり休む。")
+      + tw_passage(4, "StoryInit", "<<set $uang to 0>>")
+      + tw_passage(5, "Skrip", "Config.x = '日本語';", "script")
+      + '</tw-storydata></body></html>')
+g = os.path.join(R, "TwineGame"); os.makedirs(g)
+open(os.path.join(g, "game.html"), "w", encoding="utf-8").write(tw)
+
+# ---------------- RPG Maker 2000/2003 (LCF)
+B = P._ber_tulis
+def lcf_struct(chunks, tutup=True):
+    return P.rm2k_struct_tulis({"c": [[i, d] for i, d in chunks], "tutup": tutup})
+def lcf_arr(items):
+    return B(len(items)) + b"".join(B(i) + lcf_struct(ch) for i, ch in items)
+def lcf_cmd(cmds):
+    return P.rm2k_tulis_isi({"cmd": [[c, ind, sj(t), par] for c, ind, t, par in cmds], "ekor": b"\0\0\0\0"})
+cmd_peta = lcf_cmd([(10130, 0, "face1", [0, 0]), (10110, 0, "春香「おはよう、先輩！", []), (20110, 0, "今日は\\C[2]いい天気\\C[0]ですね」", []),
+                   (10140, 0, "学校へ行く/家にいる", [2]), (20140, 0, "学校へ行く", [0]), (10110, 1, "学校だ。", []), (20140, 0, "家にいる", [1]),
+                   (20141, 0, "", []), (10610, 0, "ハルカ", [1]), (11410, 0, "", [5]), (10110, 0, "\\N[1]は眠った。", [])])
+halaman = lcf_struct([(0x15, sj("chara1")), (0x33, B(len(cmd_peta))), (0x34, cmd_peta)])
+peta = sj_hdr = B(10) + b"LcfMapUnit" + lcf_struct([(0x01, B(1)), (0x02, B(20)), (0x51, lcf_arr([(1, [(0x01, sj("EV0001")), (0x05, B(1) + B(1) + halaman)])])), (0x5B, B(3))])
+cmd_ce = lcf_cmd([(10110, 0, "共通イベントの文章です。", [])])
+ldb = B(11) + b"LcfDataBase" + lcf_struct([
+    (0x0B, lcf_arr([(1, [(0x01, sj("春香")), (0x02, sj("学生")), (0x03, sj("actor1"))])])),
+    (0x0C, lcf_arr([(1, [(0x01, sj("ファイア")), (0x02, sj("炎で攻撃する")), (0x03, sj("は炎を放った！"))])])),
+    (0x0D, lcf_arr([(1, [(0x01, sj("ポーション")), (0x02, sj("HPを回復"))])])),
+    (0x15, lcf_struct([(0x01, sj("が出現！")), (0x72, sj("ニューゲーム")), (0x73, sj("ロード"))])),
+    (0x16, lcf_struct([(0x0B, sj("system1"))])),
+    (0x19, lcf_arr([(1, [(0x01, sj("CE名")), (0x15, B(len(cmd_ce))), (0x16, cmd_ce)])])),
+], tutup=False)
+g = os.path.join(R, "Rm2kGame"); os.makedirs(g)
+open(os.path.join(g, "RPG_RT.ldb"), "wb").write(ldb)
+open(os.path.join(g, "RPG_RT.lmt"), "wb").write(B(10) + b"LcfMapTree" + b"\0")
+open(os.path.join(g, "Map0001.lmu"), "wb").write(peta)
+open(os.path.join(g, "RPG_RT.ini"), "w").write("[RPG_RT]\nGameTitle=Tes\n")
+# file utuh setelah urai -> tulis ulang (tanpa terjemahan)
+for f, sk, tt in (("RPG_RT.ldb", P.RM2K_SKEMA_LDB, False), ("Map0001.lmu", P.RM2K_SKEMA_LMU, True)):
+    raw = open(os.path.join(g, f), "rb").read(); k, a = P.rm2k_urai(raw, sk, tt)
+    assert k + P.rm2k_struct_tulis(a) == raw, f
+
+# ---------------- Wolf RPG Editor (data lepas)
+def ws(t): b = sj(t) + b"\0"; return struct.pack("<i", len(b)) + b
+def wi(*v): return struct.pack("<" + "i" * len(v), *v)
+def wcmd(cid, args=(), strs=(), ind=0, gerak=False):
+    b = bytes([len(args) + 1]) + wi(cid, *args) + bytes([ind, len(strs)]) + b"".join(ws(x) for x in strs)
+    return b + (b"\x01" + bytes(5) + b"\x00" + wi(1) + b"\x03\x01" + wi(9) + b"\x01\x00" if gerak else b"\x00")
+cmds = [wcmd(101, (), ["春香「おはよう、先輩！\r\n今日は\\c[2]いい天気\\c[0]ですね」"]), wcmd(102, (2,), ["学校へ行く", "家にいる"]),
+        wcmd(150, (0x20, 1), ["画面の文字"]), wcmd(150, (0x00, 2), ["Picture/abc.png"]), wcmd(201, (0,), [], gerak=True), wcmd(0)]
+halaman = wi(0) + ws("chara.png") + bytes(4 + 37 + 4 + 2) + wi(1) + b"\x05\x00\x01\x00" + wi(len(cmds)) + b"".join(cmds) + b"\x03\x00\x00\x00" + bytes(3) + b"\x7a"
+event = b"\x6f" + b"\x39\x30\x00\x00" + wi(0) + ws("EV0") + wi(1, 2) + wi(1) + bytes(4) + b"\x79" + halaman + b"\x70"
+mps = bytes(10) + b"WOLFM\0" + bytes(4) + wi(0x64) + b"\x65" + ws("なし") + wi(0, 2, 2, 1) + bytes(2 * 2 * 12) + event + b"\x66"
+ce_cmd = [wcmd(101, (), ["共通イベントの文章。"]), wcmd(0)]
+m = wi(10)
+ce1 = (b"\x8e" + wi(0, 0) + bytes(7) + ws("CE名") + wi(len(ce_cmd)) + b"".join(ce_cmd) + ws("") + ws("説明") + b"\x8f" + m + b"".join(ws("") for _ in range(10))
+       + m + bytes(10) + m + b"".join(wi(0) for _ in range(10)) + m + b"".join(wi(0) for _ in range(10)) + bytes(0x1D) + b"".join(ws("") for _ in range(100)) + b"\x91" + ws("") + b"\x91")
+ce = P.WOLF_MAGIC_CE + wi(1) + ce1 + b"\x8f"
+db_isi = P.WOLF_MAGIC_DB + wi(1) + b"\xfe\xff\xff\xff" + wi(0) + wi(3, 0x3E8, 0x7D0, 0x7D1) + wi(2) + wi(100) + ws("ポーション") + ws("HPを回復する") + wi(200) + ws("エーテル") + ws("SPを回復")
+g = os.path.join(R, "WolfGame"); os.makedirs(os.path.join(g, "Data", "BasicData")); os.makedirs(os.path.join(g, "Data", "MapData"))
+open(os.path.join(g, "Data", "MapData", "Map001.mps"), "wb").write(mps)
+open(os.path.join(g, "Data", "BasicData", "CommonEvent.dat"), "wb").write(ce)
+open(os.path.join(g, "Data", "BasicData", "DataBase.dat"), "wb").write(b"\0" + db_isi)
+kp = bytes([7, 1, 2, 9, 4, 5, 6, 7, 8, 3])                       # database terenkripsi
+open(os.path.join(g, "Data", "BasicData", "CDataBase.dat"), "wb").write(kp + P.wolf_crypt(b"\x00" + db_isi[len(P.WOLF_MAGIC_DB):], [kp[0], kp[3], kp[9]]))
+open(os.path.join(g, "Data", "BasicData", "Game.dat"), "wb").write(b"\0" * 8)
+open(os.path.join(g, "Game.exe"), "wb").write(b"MZ")
+
 print("sampel dibuat di", R)

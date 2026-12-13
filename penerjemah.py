@@ -15,6 +15,7 @@ APK: taruh file .apk/.xapk/.apks di folder ini -> pilih dari daftar game (dicek 
 Membuat APK hasil: pkg install apksigner openjdk-17 ; kompres media: pkg install ffmpeg pngquant optipng
 """
 import fnmatch, unicodedata
+import html as html_lib
 import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, zlib, pickle, io, copyreg, textwrap, bisect
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
@@ -854,7 +855,7 @@ def siapkan_game(folder):
     d = deteksi_game(folder)
     if not d:
         raise RuntimeError("Engine game tidak dikenali (bukan RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / "
-                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus).")
+                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine).")
     pr.bayangan = d.get("bayangan")     # kemasan (app.asar / package.nw) yang berdampingan dengan folder hasil bongkaran
     pr.kemasan = None
     pr.hasil_bukaan = None
@@ -11790,6 +11791,841 @@ def hx_inject(pr, entries, lap):
 
 
 # ---------------------------------------------------------- registri
+# ---------------------------------------------------------- Twine (SugarCube / Harlowe / Chapbook / Snowman)
+# Satu file .html berisi <tw-storydata> dengan <tw-passagedata name=.. pid=..>teks ber-escape HTML</tw-passagedata>.
+# Yang diterjemahkan: baris teks tiap passage, teks tampilan link [[tampil|tujuan]] dan teks tombol <<link "..">>.
+# Tujuan link, makro, variabel, dan tag HTML dijaga sebagai kode.
+RE_TW_STORY = re.compile(rb"<tw-storydata\b", re.I)
+RE_TW_PASSAGE = re.compile(r"(<tw-passagedata\b([^>]*)>)(.*?)(</tw-passagedata>)", re.S | re.I)
+KODE_TWINE = re.compile(
+    r"<<(?:link|button|linkreplace|linkappend|linkprepend|click|choice|actions|cycle|option)\s+[\"']"   # awal tombol: teksnya diterjemahkan
+    r"|[\"']\s*(?:\[\[[^\]]*\]\]|[\"'][^\"'\n]*[\"']|\$\w+|_\w+)?\s*>>"                                 # akhir tombol (tujuan dijaga)
+    r"|<</?[^>]*>>"                                                                                     # makro SugarCube lain
+    r"|\[\[|(?:\||->)[^\]\n]*\]\]|\]\]"                                                                 # link: [[ tampil |tujuan]]
+    r"|\((?:[a-z0-9-]+):[^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)"                                           # makro Harlowe (set: ...)
+    r"|\|[\w-]+>|<[\w-]+\||\?[\w-]+"                                                                    # hook Harlowe bernama
+    r"|<[^<>\n]+>"                                                                                      # tag HTML
+    r"|[$_][A-Za-z_][\w.]*(?:\[[^\]\n]*\])?"                                                           # variabel
+    r"|@@[^;\n]*;|@@|''|//|\{\{\{|\}\}\}|~~|\^\^|==|__", re.I)
+TW_LEWATI_TAG = {"script", "stylesheet", "twine.private", "twine.image", "init", "widget-css"}
+TW_LEWATI_NAMA = {"StoryInit", "StoryTitle", "StoryData", "StoryShare", "StoryInterface", "PassageReady", "PassageDone",
+                  "StorySettings", "StoryBanner", "StoryAuthor", "StoryCaption", "StoryMenu", "StorySubtitle",
+                  "PassageHeader", "PassageFooter", "Story JavaScript", "Story Stylesheet"}
+
+
+def tw_cek(d, isi):
+    for f in isi:
+        if f.lower().endswith((".html", ".htm")):
+            p = os.path.join(d, f)
+            try:
+                if os.path.getsize(p) > 200 * 1024 * 1024:
+                    continue
+                with open(p, "rb") as fh:
+                    if RE_TW_STORY.search(fh.read(6 * 1024 * 1024)):
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def tw_file(pr):
+    out = []
+    for f in sorted(os.listdir(pr.root)):
+        if f.lower().endswith((".html", ".htm")):
+            p = os.path.join(pr.root, f)
+            if os.path.isfile(p) and RE_TW_STORY.search(_baca(p, "rb")):
+                out.append(f)
+    return out
+
+
+def _tw_attr(attr, nama):
+    m = re.search(r'\b' + nama + r'\s*=\s*"([^"]*)"', attr) or re.search(r"\b" + nama + r"\s*=\s*'([^']*)'", attr)
+    return html_lib.unescape(m.group(1)) if m else ""
+
+
+def _tw_escape(t):
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
+
+def _tw_link_normal(baris):
+    """[[tujuan]] -> [[tujuan|tujuan]] dan [[tujuan<-tampil]] -> [[tampil|tujuan]] agar tampilannya bisa diterjemahkan
+    tanpa mengubah tujuan link."""
+    def ganti(m):
+        isi = m.group(1)
+        if "|" in isi or "->" in isi:
+            return m.group(0)
+        if "<-" in isi:
+            tuju, tampil = isi.split("<-", 1)
+            return f"[[{tampil}|{tuju}]]"
+        if "][" in isi:          # [[link][setter]] SugarCube: biarkan
+            return m.group(0)
+        return f"[[{isi}|{isi}]]"
+    return re.sub(r"\[\[([^\]\n]+)\]\]", ganti, baris)
+
+
+def _tw_ada_teks(s):
+    sisa = KODE_TWINE.sub(" ", s)
+    return bool(re.search(r"[^\W\d_]", sisa))
+
+
+def tw_baris(teks):
+    """-> [(no_baris, isi)] baris yang berisi teks tampil. Blok /* */, <!-- -->, <script>, <style> dilewati."""
+    out, dalam = [], None
+    for i, b in enumerate(teks.split("\n")):
+        s = b.strip()
+        if dalam:
+            if dalam in s:
+                dalam = None
+            continue
+        for buka, tutup in (("/*", "*/"), ("<!--", "-->"), ("<script", "</script>"), ("<style", "</style>"), ("/%", "%/")):
+            if s.lower().startswith(buka) and tutup not in s[len(buka):].lower():
+                dalam = tutup
+                break
+        if dalam or not s or s.startswith(("/*", "<!--", "<<set", "<<run", "<<script", "<<widget", "::")):
+            continue
+        if _tw_ada_teks(b):
+            out.append((i, b))
+    return out
+
+
+def tw_ekstrak(pr):
+    entries = []
+    for rel in tw_file(pr):
+        src = pr.cadangkan(os.path.join(pr.root, rel))
+        isi = _baca(src, encoding="utf-8", errors="replace")
+        for m in RE_TW_PASSAGE.finditer(isi):
+            attr = m.group(2)
+            nama, pid = _tw_attr(attr, "name"), _tw_attr(attr, "pid")
+            tags = set(_tw_attr(attr, "tags").split())
+            if tags & TW_LEWATI_TAG or nama in TW_LEWATI_NAMA:
+                continue
+            teks = html_lib.unescape(m.group(3))
+            for i, b in tw_baris(teks):
+                e = entri(rel, f"P{pid}:L{i}", _tw_link_normal(b.strip()), "dialog")
+                e["grup"] = nama
+                entries.append(e)
+    return entries
+
+
+def tw_inject(pr, entries, lap):
+    per_file = {}
+    for e in entries:
+        per_file.setdefault(e["file"], {})[e["path"]] = e
+    n = 0
+    for rel in tw_file(pr):
+        daftar = per_file.get(rel)
+        if not daftar:
+            continue
+        src = pr.cadangkan(os.path.join(pr.root, rel))
+        isi = _baca(src, encoding="utf-8", errors="replace")
+        ubah = [0]
+
+        def ganti(m):
+            pid = _tw_attr(m.group(2), "pid")
+            teks = html_lib.unescape(m.group(3))
+            baris = teks.split("\n")
+            beda = False
+            for i, b in enumerate(baris):
+                e = daftar.get(f"P{pid}:L{i}")
+                if not e:
+                    continue
+                tl = terjemahan_valid(e, KODE_TWINE, lap)
+                if tl is None:
+                    continue
+                indent = b[:len(b) - len(b.lstrip())]
+                baris[i] = indent + tl.replace("\n", " ").strip()
+                lap.dipakai += 1
+                beda = True
+            if not beda:
+                return m.group(0)
+            ubah[0] += 1
+            return m.group(1) + _tw_escape("\n".join(baris)) + m.group(4)
+        baru = RE_TW_PASSAGE.sub(ganti, isi)
+        if ubah[0]:
+            tulis_atomik(os.path.join(pr.root, rel), baru.encode("utf-8"))
+            n += 1
+    return n
+
+# ---------------------------------------------------------- RPG Maker 2000/2003 (format LCF: RPG_RT.ldb, MapXXXX.lmu)
+# Struktur LCF: chunk = BER(id) BER(panjang) isi; struct diakhiri id 0 (kecuali Database di tingkat atas);
+# array = BER(jumlah) lalu tiap elemen BER(id) + struct. Daftar perintah event: code, indent, string, parameter,
+# diakhiri 4 byte nol, dengan chunk 'ukuran' (byte) di sebelahnya. Hanya cabang yang berisi teks yang diurai;
+# selebihnya disalin apa adanya sehingga file hasil identik kecuali bagian yang diterjemahkan.
+KODE_RM2K = re.compile(r"\\[CSNVTcsnvt]\[\d+\]|\\[$!.|^><_\\]")
+RM2K_STR = "s"
+RM2K_SKEMA_LDB = {
+    0x0B: ("arr", {0x01: ("s", "nama"), 0x02: ("s", "nama")}),                                   # aktor: nama, gelar
+    0x0C: ("arr", {0x01: ("s", "nama"), 0x02: ("s", "database"), 0x03: ("s", "database"),         # skill
+                   0x04: ("s", "database"), 0x07: ("s", "database")}),
+    0x0D: ("arr", {0x01: ("s", "nama"), 0x02: ("s", "database")}),                               # item
+    0x0E: ("arr", {0x01: ("s", "nama")}),                                                         # musuh
+    0x0F: ("arr", {0x0B: ("arr", {0x0C: ("cmd", 0x0B)})}),                                       # pasukan: halaman event
+    0x11: ("arr", {0x01: ("s", "nama")}),                                                         # atribut
+    0x12: ("arr", {0x01: ("s", "nama"), 0x33: ("s", "database"), 0x34: ("s", "database"),         # status
+                   0x35: ("s", "database"), 0x36: ("s", "database"), 0x37: ("s", "database")}),
+    0x15: ("struct", "semua_sistem"),                                                             # istilah (Terms)
+    0x19: ("arr", {0x16: ("cmd", 0x15)}),                                                         # common event
+    0x1D: ("struct", {0x0A: ("arr", {0x01: ("s", "nama")})}),                                    # perintah tempur (2003)
+    0x1E: ("arr", {0x01: ("s", "nama")}),                                                         # kelas (2003)
+}
+RM2K_SKEMA_LMU = {0x51: ("arr", {0x05: ("arr", {0x34: ("cmd", 0x33)})})}                       # event -> halaman -> perintah
+RM2K_PESAN, RM2K_PESAN2, RM2K_WAJAH, RM2K_PILIH, RM2K_OPSI, RM2K_OPSI_AKHIR = 10110, 20110, 10130, 10140, 20140, 20141
+RM2K_NAMA_CMD = {10610: "nama", 10620: "nama"}       # ganti nama / gelar aktor
+
+
+def _ber(b, p):
+    v = 0
+    for _ in range(6):
+        c = b[p]
+        p += 1
+        v = (v << 7) | (c & 0x7F)
+        if not c & 0x80:
+            return v & 0xFFFFFFFF, p
+    raise ValueError("BER rusak")
+
+
+def _ber_tulis(v):
+    v &= 0xFFFFFFFF
+    out = [v & 0x7F]
+    v >>= 7
+    while v:
+        out.append(0x80 | (v & 0x7F))
+        v >>= 7
+    return bytes(reversed(out))
+
+
+def rm2k_struct(b, p, end, tutup=True):
+    """-> ({'c': [[id, bytes]], 'tutup': bool}, posisi)"""
+    ch = []
+    while p < end:
+        cid, p = _ber(b, p)
+        if cid == 0:
+            return {"c": ch, "tutup": True}, p
+        n, p = _ber(b, p)
+        ch.append([cid, b[p:p + n]])
+        p += n
+    return {"c": ch, "tutup": False}, p
+
+
+def rm2k_struct_tulis(s):
+    out = bytearray()
+    for cid, isi in s["c"]:
+        raw = rm2k_tulis_isi(isi)
+        out += _ber_tulis(cid) + _ber_tulis(len(raw)) + raw
+    if s["tutup"]:
+        out += b"\0"
+    return bytes(out)
+
+
+def rm2k_arr(b):
+    n, p = _ber(b, 0)
+    items = []
+    for _ in range(n):
+        iid, p = _ber(b, p)
+        s, p = rm2k_struct(b, p, len(b))
+        items.append([iid, s])
+    return {"a": items, "ekor": b[p:]}
+
+
+def rm2k_cmd(b):
+    cmds, p = [], 0
+    while p < len(b):
+        if b[p] == 0 and b[p:p + 4] == b"\0\0\0\0":
+            return {"cmd": cmds, "ekor": b[p:]}
+        code, p = _ber(b, p)
+        ind, p = _ber(b, p)
+        sl, p = _ber(b, p)
+        st = b[p:p + sl]
+        p += sl
+        n, p = _ber(b, p)
+        par = []
+        for _ in range(n):
+            v, p = _ber(b, p)
+            par.append(v)
+        cmds.append([code, ind, st, par])
+    return {"cmd": cmds, "ekor": b""}
+
+
+def rm2k_tulis_isi(isi):
+    if isinstance(isi, (bytes, bytearray)):
+        return bytes(isi)
+    if "a" in isi:
+        return _ber_tulis(len(isi["a"])) + b"".join(_ber_tulis(i) + rm2k_struct_tulis(s) for i, s in isi["a"]) + isi["ekor"]
+    if "cmd" in isi:
+        return b"".join(_ber_tulis(c) + _ber_tulis(ind) + _ber_tulis(len(st)) + st + _ber_tulis(len(par))
+                        + b"".join(_ber_tulis(v) for v in par) for c, ind, st, par in isi["cmd"]) + isi["ekor"]
+    return rm2k_struct_tulis(isi)
+
+
+def rm2k_urai(b, skema, tutup_atas=True):
+    """-> (kepala, struct tingkat atas) dengan cabang skema yang sudah diurai."""
+    nl, p = _ber(b, 0)
+    kepala = b[:p + nl]
+    akar, _ = rm2k_struct(b, p + nl, len(b))
+    if not tutup_atas:
+        akar["tutup"] = False
+    _rm2k_turun(akar, skema)
+    return kepala, akar
+
+
+def _rm2k_turun(s, skema):
+    for ch in s["c"]:
+        sk = skema.get(ch[0]) if isinstance(skema, dict) else None
+        if sk is None and skema == "semua_sistem":
+            sk = ("s", "sistem")
+        if not sk:
+            continue
+        if sk[0] == "arr":
+            ch[1] = rm2k_arr(ch[1])
+            for _, el in ch[1]["a"]:
+                _rm2k_turun(el, sk[1])
+        elif sk[0] == "struct":
+            ch[1], _ = rm2k_struct(ch[1], 0, len(ch[1]))
+            _rm2k_turun(ch[1], sk[1])
+        elif sk[0] == "cmd":
+            ch[1] = rm2k_cmd(ch[1])
+
+
+def rm2k_jelajah(s, skema, jalur=""):
+    """Hasilkan (jalur, chunk, jenis_skema, struct_induk) untuk string dan daftar perintah."""
+    for ch in s["c"]:
+        sk = skema.get(ch[0]) if isinstance(skema, dict) else (("s", "sistem") if skema == "semua_sistem" else None)
+        if not sk:
+            continue
+        j = f"{jalur}/{ch[0]:x}"
+        if sk[0] == "s":
+            yield j, ch, sk, s
+        elif sk[0] == "arr":
+            for iid, el in ch[1]["a"]:
+                yield from rm2k_jelajah(el, sk[1], f"{j}.{iid}")
+        elif sk[0] == "struct":
+            yield from rm2k_jelajah(ch[1], sk[1], j)
+        elif sk[0] == "cmd":
+            yield j, ch, sk, s
+
+
+def rm2k_enc(pr):
+    if getattr(pr, "_rm2k_enc", None):
+        return pr._rm2k_enc
+    enc = None
+    ini = ci(pr.root, "RPG_RT.ini")
+    if ini:
+        m = re.search(r"^\s*Encoding\s*=\s*(\d+|[\w-]+)", _baca(ini, encoding="latin-1"), re.M | re.I)
+        if m:
+            v = m.group(1)
+            enc = {"932": "cp932", "936": "cp936", "949": "cp949", "950": "cp950", "1252": "cp1252",
+                   "1251": "cp1251", "65001": "utf-8"}.get(v, v)
+    if not enc:
+        b = _baca(pr.cadangkan(ci(pr.root, "RPG_RT.ldb")), "rb")
+        sampel = re.findall(rb"[\x80-\xff][\x20-\xff]+", b)[:400]
+        for kand in ("utf-8", "cp932", "cp936", "cp949", "cp1252"):
+            try:
+                gagal = 0
+                for s in sampel:
+                    try:
+                        s.decode(kand)
+                    except UnicodeDecodeError:
+                        gagal += 1
+                if gagal <= len(sampel) // 20:
+                    enc = kand
+                    break
+            except LookupError:
+                continue
+        enc = enc or "cp932"
+    pr._rm2k_enc = enc
+    return enc
+
+
+def rm2k_cek(d, isi):
+    low = {f.lower() for f in isi}
+    return "rpg_rt.ldb" in low and "rpg_rt.lmt" in low
+
+
+def rm2k_file(pr):
+    out = []
+    for f in sorted(os.listdir(pr.root)):
+        low = f.lower()
+        if low == "rpg_rt.ldb" or re.fullmatch(r"map\d{4}\.lmu", low):
+            out.append(f)
+    return out
+
+
+def _rm2k_dek(b, enc):
+    return b.decode(enc, "replace").replace("\r\n", "\n")
+
+
+def _rm2k_enk(t, enc):
+    if enc == "cp932":
+        t = teks_sjis_aman(t)
+    return t.encode(enc, "replace")
+
+
+def _rm2k_ada_teks(t):
+    return bool(t.strip()) and bool(re.search(r"[^\W\d_]", KODE_RM2K.sub("", t)))
+
+
+def rm2k_cmd_entri(cmds, enc, pfx):
+    """-> [(path, teks, kind, extra)] dari daftar perintah."""
+    out, i, n = [], 0, len(cmds)
+    while i < n:
+        code, ind, st, par = cmds[i]
+        if code == RM2K_PESAN:
+            baris = [_rm2k_dek(st, enc)]
+            j = i + 1
+            while j < n and cmds[j][0] == RM2K_PESAN2:
+                baris.append(_rm2k_dek(cmds[j][2], enc))
+                j += 1
+            t = "\n".join(baris)
+            if _rm2k_ada_teks(t):
+                out.append((f"{pfx}:M{i}-{j - 1}", t, "dialog"))
+            i = j
+            continue
+        if code == RM2K_PILIH:
+            for k, o in enumerate(_rm2k_dek(st, enc).split("/")):
+                if _rm2k_ada_teks(o):
+                    out.append((f"{pfx}:Q{i}.{k}", o, "pilihan"))
+        elif code in RM2K_NAMA_CMD:
+            t = _rm2k_dek(st, enc)
+            if _rm2k_ada_teks(t):
+                out.append((f"{pfx}:S{i}", t, RM2K_NAMA_CMD[code]))
+        i += 1
+    return out
+
+
+def rm2k_buka(pr, rel):
+    src = pr.cadangkan(os.path.join(pr.root, rel))
+    b = _baca(src, "rb")
+    if rel.lower().endswith(".ldb"):
+        return rm2k_urai(b, RM2K_SKEMA_LDB, tutup_atas=False)
+    return rm2k_urai(b, RM2K_SKEMA_LMU)
+
+
+def rm2k_ekstrak(pr):
+    enc = rm2k_enc(pr)
+    entries = []
+    for rel in rm2k_file(pr):
+        try:
+            _kepala, akar = rm2k_buka(pr, rel)
+        except (ValueError, IndexError) as ex:
+            print(f"  [!] {rel}: tidak bisa dibaca ({ex}), dilewati.")
+            continue
+        skema = RM2K_SKEMA_LDB if rel.lower().endswith(".ldb") else RM2K_SKEMA_LMU
+        for j, ch, sk, _ in rm2k_jelajah(akar, skema):
+            if sk[0] == "s":
+                t = _rm2k_dek(ch[1], enc)
+                if _rm2k_ada_teks(t):
+                    entries.append(entri(rel, j, t, sk[1]))
+            else:
+                for path, t, kind in rm2k_cmd_entri(ch[1]["cmd"], enc, j):
+                    e = entri(rel, path, t, kind)
+                    e["grup"] = f"{rel} {j.split('/')[1] if rel.lower().endswith('.lmu') else j}"
+                    entries.append(e)
+    return entries
+
+
+def rm2k_lebar(wajah):
+    return int(SET.get("rm2k_lebar", 50)) - (12 if wajah else 0)
+
+
+def rm2k_cmd_baru(cmds, ganti, enc, pfx, lap):
+    """Bangun ulang daftar perintah dengan terjemahan. ganti: {path: teks}."""
+    out, i, n, wajah = [], 0, len(cmds), False
+    opsi_baru = {}                         # indeks 10140 -> [teks per opsi]
+    while i < n:
+        code, ind, st, par = cmds[i]
+        if code == RM2K_WAJAH:
+            wajah = bool(st)
+        if code == RM2K_PESAN:
+            j = i + 1
+            while j < n and cmds[j][0] == RM2K_PESAN2:
+                j += 1
+            tl = ganti.get(f"{pfx}:M{i}-{j - 1}")
+            if tl is None:
+                out.extend(cmds[i:j])
+            else:
+                baris = []
+                for b in tl.split("\n"):
+                    baris.extend(bungkus(b, rm2k_lebar(wajah), satukan=False).split("\n") if b.strip() else [""])
+                for k, b in enumerate(baris):
+                    out.append([RM2K_PESAN if k % 4 == 0 else RM2K_PESAN2, ind, _rm2k_enk(b, enc), list(par) if k % 4 == 0 else []])
+            i = j
+            continue
+        if code == RM2K_PILIH:
+            asli = _rm2k_dek(st, enc).split("/")
+            baru = [ganti.get(f"{pfx}:Q{i}.{k}", o).replace("/", "／" if enc in ("cp932", "utf-8") else "-") for k, o in enumerate(asli)]
+            if baru != asli:
+                opsi_baru = {"ind": ind, "teks": baru}
+                out.append([code, ind, _rm2k_enk("/".join(baru), enc), par])
+                i += 1
+                continue
+            opsi_baru = {}
+        elif code == RM2K_OPSI and opsi_baru and ind == opsi_baru["ind"] and par and par[0] < len(opsi_baru["teks"]):
+            out.append([code, ind, _rm2k_enk(opsi_baru["teks"][par[0]], enc), par])
+            i += 1
+            continue
+        elif code == RM2K_OPSI_AKHIR and opsi_baru and ind == opsi_baru["ind"]:
+            opsi_baru = {}
+        elif code in RM2K_NAMA_CMD and f"{pfx}:S{i}" in ganti:
+            out.append([code, ind, _rm2k_enk(ganti[f"{pfx}:S{i}"], enc), par])
+            i += 1
+            continue
+        out.append(cmds[i])
+        i += 1
+    return out
+
+
+def rm2k_inject(pr, entries, lap):
+    enc = rm2k_enc(pr)
+    per_file = {}
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_RM2K, lap)
+        if tl is not None:
+            per_file.setdefault(e["file"], {})[e["path"]] = tl
+            lap.dipakai += 1
+    n = 0
+    for rel in rm2k_file(pr):
+        ganti = per_file.get(rel)
+        if not ganti:
+            continue
+        kepala, akar = rm2k_buka(pr, rel)
+        skema = RM2K_SKEMA_LDB if rel.lower().endswith(".ldb") else RM2K_SKEMA_LMU
+        for j, ch, sk, induk in list(rm2k_jelajah(akar, skema)):
+            if sk[0] == "s":
+                if j in ganti:
+                    ch[1] = _rm2k_enk(ganti[j], enc)
+            elif any(p.startswith(j + ":") for p in ganti):
+                ch[1]["cmd"] = rm2k_cmd_baru(ch[1]["cmd"], ganti, enc, j, lap)
+                raw = rm2k_tulis_isi(ch[1])
+                for c2 in induk["c"]:                      # chunk ukuran (byte) daftar perintah
+                    if c2[0] == sk[1]:
+                        c2[1] = _ber_tulis(len(raw))
+        tulis_atomik(os.path.join(pr.root, rel), kepala + rm2k_struct_tulis(akar))
+        n += 1
+    return n
+
+# ---------------------------------------------------------- Wolf RPG Editor (data lepas: Data/MapData/*.mps,
+# Data/BasicData/CommonEvent.dat, *DataBase.dat). Struktur diurai hanya untuk MENCARI posisi string; string lalu
+# diganti di tempat (panjang string tersimpan lokal, tidak ada offset global), sehingga bagian lain file utuh.
+# Arsip .wolf (terkemas/terenkripsi) perlu dibongkar dulu dengan alat seperti UberWolf/WolfDec.
+KODE_WOLF = re.compile(r"\\(?:cself|cdb|udb|sdb|self|sys|space|ax|ay|font|img|ruby|[a-zA-Z])\[[^\]\n]*\]"
+                       r"|\\[-.^|!<>_EN]|<[CLR]>|\\\\")
+WOLF_MAGIC_PETA = b"WOLFM"
+WOLF_MAGIC_CE = bytes([0x00, 0x57, 0x00, 0x00, 0x4F, 0x4C, 0x00, 0x46, 0x43, 0x00, 0x8F])
+WOLF_MAGIC_DB = bytes([0x57, 0x00, 0x00, 0x4F, 0x4C, 0x00, 0x46, 0x4D, 0x00, 0xC1])
+WOLF_PESAN, WOLF_PILIH, WOLF_GAMBAR = 101, 102, 150
+
+
+class _WolfBaca:
+    def __init__(self, b, enc="cp932"):
+        self.b, self.p, self.enc = b, 0, enc
+        self.str = []                        # [(posisi_awal_int_panjang, panjang_total, teks, jenis)]
+
+    def u8(self):
+        v = self.b[self.p]
+        self.p += 1
+        return v
+
+    def i32(self):
+        v = struct.unpack_from("<i", self.b, self.p)[0]
+        self.p += 4
+        return v
+
+    def lewat(self, n):
+        if self.p + n > len(self.b):
+            raise ValueError("data terpotong")
+        self.p += n
+
+    def cocok(self, data):
+        if self.b[self.p:self.p + len(data)] != data:
+            raise ValueError(f"penanda tidak cocok di {self.p:#x}")
+        self.p += len(data)
+
+    def s(self, catat=None):
+        awal = self.p
+        n = self.i32()
+        if n < 0 or self.p + n > len(self.b):
+            raise ValueError(f"string rusak di {awal:#x}")
+        raw = self.b[self.p:self.p + n]
+        self.p += n
+        t = raw[:-1].decode(self.enc, "replace") if n else ""
+        if catat:
+            self.str.append((awal, 4 + n, t, catat))
+        return t
+
+
+def wolf_perintah(r, kumpul):
+    """Satu perintah event. kumpul(cid, jenis) -> jenis string yang dicatat (atau None)."""
+    nargs = r.u8() - 1
+    cid = r.i32()
+    args = [r.i32() for _ in range(max(0, nargs))]
+    r.u8()                                   # indent
+    nstr = r.u8()
+    for k in range(nstr):
+        jenis = None
+        if cid == WOLF_PESAN and k == 0:
+            jenis = "dialog"
+        elif cid == WOLF_PILIH:
+            jenis = "pilihan"
+        elif cid == WOLF_GAMBAR and k == 0 and args and ((args[0] >> 4) & 7) == 2:
+            jenis = "sistem"                 # gambar berupa teks
+        r.s(kumpul(cid, jenis, k) if jenis else None)
+    akhir = r.u8()
+    if akhir == 1:                           # perintah gerak: rute
+        r.lewat(6)
+        for _ in range(r.i32()):
+            r.u8()
+            n = r.u8()
+            r.lewat(4 * n)
+            r.cocok(b"\x01\x00")
+    elif akhir != 0:
+        raise ValueError(f"akhir perintah tak dikenal ({akhir}) di {r.p:#x}")
+
+
+def wolf_daftar_perintah(r, label):
+    n = r.i32()
+    if not 0 <= n < 1_000_000:
+        raise ValueError("jumlah perintah tidak wajar")
+    for i in range(n):
+        wolf_perintah(r, lambda cid, jenis, k, i=i: (f"{label}.C{i}" + (f".{k}" if cid == WOLF_PILIH else ""), jenis))
+
+
+def wolf_urai_peta(b, enc):
+    r = _WolfBaca(b, enc)
+    if b[10:15] != WOLF_MAGIC_PETA:
+        raise ValueError("bukan peta Wolf")
+    r.p = 0x14
+    if r.i32() != 0x64:
+        raise ValueError("versi peta tidak didukung")
+    r.u8()
+    r.s()                                    # string kepala
+    r.i32()                                  # tileset
+    w, h = r.i32(), r.i32()
+    r.i32()
+    r.lewat(w * h * 3 * 4)
+    while (ind := r.u8()) == 0x6F:
+        r.cocok(b"\x39\x30\x00\x00")
+        eid = r.i32()
+        r.s()                                # nama event
+        r.lewat(8)
+        r.i32()
+        r.cocok(b"\x00\x00\x00\x00")
+        hal = 0
+        while (ih := r.u8()) == 0x79:
+            r.i32()
+            r.s()                            # grafis
+            r.lewat(4 + 1 + 4 + 16 + 16 + 4 + 1 + 1)
+            for _ in range(r.i32()):         # rute gerak halaman
+                r.u8()
+                n = r.u8()
+                r.lewat(4 * n)
+                r.cocok(b"\x01\x00")
+            wolf_daftar_perintah(r, f"E{eid}.P{hal}")
+            r.cocok(b"\x03\x00\x00\x00")
+            r.lewat(3)
+            if r.u8() != 0x7A:
+                raise ValueError("akhir halaman event tidak cocok")
+            hal += 1
+        if ih != 0x70:
+            raise ValueError("penanda halaman event tidak cocok")
+    if ind != 0x66 or r.p != len(b):
+        raise ValueError("peta tidak terbaca utuh")
+    return r.str
+
+
+def wolf_urai_ce(b, enc):
+    r = _WolfBaca(b, enc)
+    r.cocok(WOLF_MAGIC_CE)
+    for _ in range(r.i32()):
+        if r.u8() != 0x8E:
+            raise ValueError("penanda common event tidak cocok")
+        ceid = r.i32()
+        r.i32()
+        r.lewat(7)
+        r.s()                                # nama
+        wolf_daftar_perintah(r, f"CE{ceid}")
+        r.s()
+        r.s()                                # keterangan
+        if r.u8() != 0x8F:
+            raise ValueError("penanda data common event tidak cocok")
+        m = b"\x0a\x00\x00\x00"
+        r.cocok(m)
+        for _ in range(10):
+            r.s()
+        r.cocok(m)
+        r.lewat(10)
+        r.cocok(m)
+        for _ in range(10):
+            for _ in range(r.i32()):
+                r.s()
+        r.cocok(m)
+        for _ in range(10):
+            r.lewat(4 * r.i32())
+        r.lewat(0x1D)
+        for _ in range(100):
+            r.s()
+        if r.u8() != 0x91:
+            raise ValueError("penanda 0x91 tidak cocok")
+        r.s()
+        ind = r.u8()
+        if ind == 0x92:
+            r.s()
+            r.i32()
+            if r.u8() != 0x92:
+                raise ValueError("penanda 0x92 tidak cocok")
+        elif ind != 0x91:
+            raise ValueError("penanda akhir common event tidak cocok")
+    if r.u8() != 0x8F:
+        raise ValueError("akhir CommonEvent.dat tidak cocok")
+    return r.str
+
+
+def wolf_crypt(data, seeds):
+    d = bytearray(data)
+    for s, seed in enumerate(seeds):
+        for i in range(0, len(d), (1, 2, 5)[s]):
+            seed = (seed * 0x343FD + 0x269EC3) & 0xFFFFFFFF
+            d[i] ^= (seed >> 28) & 7
+    return bytes(d)
+
+
+def wolf_buka_db(raw):
+    """-> (kepala, isi_terbuka, terenkripsi)"""
+    if raw[0] == 0:
+        return raw[:1], raw[1:], False
+    kepala = raw[:10]
+    return kepala, wolf_crypt(raw[10:], [kepala[i] for i in (0, 3, 9)]), True
+
+
+def wolf_urai_db(isi, terenkripsi, enc, label):
+    r = _WolfBaca(isi, enc)
+    if terenkripsi:
+        r.u8()
+    else:
+        r.cocok(WOLF_MAGIC_DB)
+    for t in range(r.i32()):
+        r.cocok(b"\xfe\xff\xff\xff")
+        r.i32()
+        info = [r.i32() for _ in range(r.i32())]
+        n_int = sum(1 for x in info if x < 0x07D0)
+        n_str = len(info) - n_int
+        for d in range(r.i32()):
+            r.lewat(4 * n_int)
+            for k in range(n_str):
+                r.s((f"{label}.T{t}.D{d}.S{k}", "database"))
+    if r.p < len(isi) and r.u8() != 0xC1:
+        raise ValueError("akhir database tidak cocok")
+    return r.str
+
+
+def wolf_dir(pr):
+    data = ci(pr.root, "Data")
+    return data
+
+
+def wolf_cek(d, isi):
+    data = ci(d, "Data")
+    if not data or not os.path.isdir(data):
+        return False
+    basic = ci(data, "BasicData")
+    return bool(basic and (ci(basic, "CommonEvent.dat") or ci(basic, "Game.dat")) and ci(data, "MapData"))
+
+
+def wolf_file(pr):
+    """-> [(rel, jenis)] jenis: peta | ce | db"""
+    data = wolf_dir(pr)
+    out = []
+    basic, peta = ci(data, "BasicData"), ci(data, "MapData")
+    if basic:
+        for f in sorted(os.listdir(basic)):
+            low = f.lower()
+            rel = os.path.relpath(os.path.join(basic, f), pr.root).replace(os.sep, "/")
+            if low == "commonevent.dat":
+                out.append((rel, "ce"))
+            elif low.endswith("database.dat"):
+                out.append((rel, "db"))
+    if peta:
+        for f in sorted(os.listdir(peta)):
+            if f.lower().endswith(".mps"):
+                out.append((os.path.relpath(os.path.join(peta, f), pr.root).replace(os.sep, "/"), "peta"))
+    return out
+
+
+def _wolf_urai(pr, rel, jenis, enc):
+    raw = _baca(pr.cadangkan(os.path.join(pr.root, rel)), "rb")
+    if jenis == "db":
+        kepala, isi, kunci = wolf_buka_db(raw)
+        return wolf_urai_db(isi, kunci, enc, "DB"), (kepala, isi, kunci)
+    return (wolf_urai_peta if jenis == "peta" else wolf_urai_ce)(raw, enc), (b"", raw, False)
+
+
+def _wolf_teks(t):
+    return t.replace("\r\n", "\n")
+
+
+def _wolf_ada_teks(t):
+    return bool(re.search(r"[^\W\d_]", KODE_WOLF.sub("", t))) and not re.fullmatch(r"[\w./\\ -]+\.\w{2,4}", t.strip())
+
+
+def wolf_ekstrak(pr):
+    enc = "cp932"
+    entries, gagal = [], []
+    for rel, jenis in wolf_file(pr):
+        try:
+            daftar, _ = _wolf_urai(pr, rel, jenis, enc)
+        except (ValueError, IndexError, struct.error) as ex:
+            gagal.append(f"{rel} ({ex})")
+            continue
+        for awal, uk, t, (path, kind) in daftar:
+            t = _wolf_teks(t)
+            if _wolf_ada_teks(t):
+                e = entri(rel, path, t, kind)
+                if jenis != "db":
+                    e["grup"] = f"{os.path.basename(rel)} {path.split('.')[0]}"
+                entries.append(e)
+    if gagal:
+        print(f"  [!] {len(gagal)} file Wolf tidak dikenali formatnya (versi editor lain?), dilewati: " + "; ".join(gagal[:4]))
+    return entries
+
+
+def wolf_inject(pr, entries, lap):
+    enc = "cp932"
+    per_file = {}
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_WOLF, lap)
+        if tl is not None:
+            per_file.setdefault(e["file"], {})[e["path"]] = (tl, e.get("kind"))
+            lap.dipakai += 1
+    n = 0
+    lebar = int(SET.get("wolf_lebar", 50))
+    for rel, jenis in wolf_file(pr):
+        ganti = per_file.get(rel)
+        if not ganti:
+            continue
+        try:
+            daftar, (kepala, isi, kunci) = _wolf_urai(pr, rel, jenis, enc)
+        except (ValueError, IndexError, struct.error):
+            continue
+        out, last = bytearray(), 0
+        for awal, uk, t, (path, kind) in daftar:
+            if path not in ganti:
+                continue
+            tl, _k = ganti[path]
+            if kind == "dialog" and lebar > 0:
+                tl = "\n".join(bungkus(b, lebar, satukan=False) if b.strip() else b for b in tl.split("\n"))
+            if "\r\n" in t:
+                tl = tl.replace("\n", "\r\n")
+            raw = teks_sjis_aman(tl).encode(enc, "replace") + b"\0"
+            out += isi[last:awal] + struct.pack("<i", len(raw)) + raw
+            last = awal + uk
+        out += isi[last:]
+        data = bytes(out)
+        if jenis == "db":
+            data = kepala + (wolf_crypt(data, [kepala[i] for i in (0, 3, 9)]) if kunci else data)
+        tulis_atomik(os.path.join(pr.root, rel), data)
+        n += 1
+    return n
+
+
 VN_ENGINE = {
     "NSCRIPTER": {"nama": "NScripter/ONScripter", "cek": ns_cek, "ekstrak": ns_ekstrak, "inject": ns_inject, "pola": KODE_NSCRIPTER},
     "ARTEMIS": {"nama": "Artemis", "cek": art_cek, "ekstrak": art_ekstrak, "inject": art_inject, "pola": KODE_ARTEMIS},
@@ -11810,6 +12646,9 @@ VN_ENGINE = {
     "ENTIS": {"nama": "EntisGLS/Cotopha", "cek": csx_cek, "ekstrak": csx_ekstrak, "inject": csx_inject, "pola": KODE_ENTIS},
     "NEXAS": {"nama": "NeXAS", "cek": nx_cek, "ekstrak": nx_ekstrak, "inject": nx_inject, "pola": KODE_NEXAS},
     "HEXENHAUS": {"nama": "HexenHaus", "cek": hx_cek, "ekstrak": hx_ekstrak, "inject": hx_inject, "pola": KODE_HEXEN},
+    "RM2K": {"nama": "RPG Maker 2000/2003", "cek": rm2k_cek, "ekstrak": rm2k_ekstrak, "inject": rm2k_inject, "pola": KODE_RM2K},
+    "WOLF": {"nama": "Wolf RPG Editor", "cek": wolf_cek, "ekstrak": wolf_ekstrak, "inject": wolf_inject, "pola": KODE_WOLF},
+    "TWINE": {"nama": "Twine (SugarCube/Harlowe)", "cek": tw_cek, "ekstrak": tw_ekstrak, "inject": tw_inject, "pola": KODE_TWINE},
 }
 
 
@@ -18558,6 +19397,8 @@ def tebak_pembicara(teks):
     if m and len(baris) >= 2:
         return f"\\N[{m.group(1)}]"
     bersih = RE_KODE_WARNA.sub("", pertama).strip()
+    if bersih.startswith(("[[", "<<")):                                   # link / makro Twine, bukan nama
+        return ""
     m = re.match(r"^[【\[]([^】\]\n]{1,16})[】\]]", bersih)               # 【Nama】 / [Nama]
     if m:
         return m.group(1).strip()
@@ -19554,7 +20395,7 @@ def pilih_game():
     apks = [a for a in daftar_apk() if os.path.normcase(os.path.abspath(folder_untuk_apk(a))) not in sudah]
     if not ada and not apks:
         print(f"\nTidak ada folder game atau berkas APK di {ROOT}")
-        print("Pindahkan folder game (RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus) atau berkas")
+        print("Pindahkan folder game (RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / RPG Maker 2000/2003 / Wolf RPG / Twine) atau berkas")
         print(".apk / .apks / .xapk ke folder ini lalu jalankan lagi.")
         return None
     items, grup = [], []
@@ -19615,7 +20456,8 @@ NAMA_MESIN = {"TYRANO": "TyranoScript", "MV": "RPG Maker MV", "MZ": "RPG Maker M
               "CATSYSTEM2": "CatSystem2", "YURIS": "Yu-Ris", "FVP": "FVP/Favorite", "CIRCUS": "Circus/Adv32",
               "SILKY": "Silky's/AI6WIN", "QLIE": "QLIE",
               "MAJIRO": "Majiro", "SOFTPAL": "Softpal/Unison", "AGE": "AGE/Eushully", "ESCUDE": "Escu:de",
-              "ITUFURU": "Itufuru", "ENTIS": "EntisGLS/Cotopha", "NEXAS": "NeXAS", "HEXENHAUS": "HexenHaus"}
+              "ITUFURU": "Itufuru", "ENTIS": "EntisGLS/Cotopha", "NEXAS": "NeXAS", "HEXENHAUS": "HexenHaus",
+              "TWINE": "Twine (SugarCube/Harlowe)", "RM2K": "RPG Maker 2000/2003", "WOLF": "Wolf RPG Editor"}
 
 
 def tampil_panduan(pr=None):

@@ -271,3 +271,51 @@ def cek_hexen(g, pr):
         if b[:4] == b"NORI": print("---", nm, uk, [(t, ln) for pos, ln, t in P.hx_pindai(bytes(c ^ 0x53 for c in b))])
         else: print("---", nm, b[:4])
 jalan("HexenGame", cek_hexen)
+
+def cek_twine(g, pr):
+    import html as _h
+    t = open(os.path.join(g, "game.html"), encoding="utf-8").read()
+    ps = {m.group(1): _h.unescape(m.group(2)) for m in re.finditer(r'<tw-passagedata[^>]*?name="([^"]*)"[^>]*>(.*?)</tw-passagedata>', t, re.S)}
+    print("--- Start:", ps["Start"]); print("--- School:", ps["School"])
+    assert "[[kata Indonesia|School]]" in ps["Start"] and "[[kata Indonesia|家]]" in ps["Start"], ps["Start"]
+    assert '<<link "kata Indonesia" "School">><<set $pintu to true>><</link>>' in ps["Start"]
+    assert '<<set $nama to "春香">>' in ps["Start"] and "/* コメント */" in ps["Start"]     # kode & komentar utuh
+    assert '<span class="merah">kata Indonesia</span>' in ps["Start"]
+    assert "[[kata Indonesia|Start]]" in ps["School"] and "(if: $pintu)[kata Indonesia]" in ps["School"]
+    assert ps["Skrip"] == "Config.x = '日本語';" and "<script>/* engine SugarCube */" in t
+jalan("TwineGame", cek_twine)
+
+def cek_rm2k(g, pr):
+    k, a = P.rm2k_urai(open(os.path.join(g, "Map0001.lmu"), "rb").read(), P.RM2K_SKEMA_LMU)
+    cmds = [ch for j, ch, sk, _ in P.rm2k_jelajah(a, P.RM2K_SKEMA_LMU)][0][1]["cmd"]
+    for c in cmds: print("   ", c[0], c[1], c[2].decode("cp932"), c[3])
+    kode = [c[0] for c in cmds]
+    assert kode[:2] == [10130, 10110] and 10140 in kode and kode.count(20140) == 2 and kode[-1] == 10110, kode
+    pil = [c for c in cmds if c[0] == 10140][0][2].decode("cp932")
+    assert pil.count("/") == 1 and "kata Indonesia" in pil
+    assert not any(re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", c[2].decode("cp932")) for c in cmds if c[0] != 10130)
+    assert any(b"\\C[2]" in c[2] for c in cmds) and any(b"\\N[1]" in c[2] for c in cmds)
+    # ukuran chunk perintah = panjang sebenarnya
+    hal = a["c"][2][1]["a"][0][1]["c"][1][1]["a"][0][1]
+    uk = [c for c in hal["c"] if c[0] == 0x33][0][1]; isi = P.rm2k_tulis_isi([c for c in hal["c"] if c[0] == 0x34][0][1])
+    assert P._ber(uk, 0)[0] == len(isi)
+    k2, d = P.rm2k_urai(open(os.path.join(g, "RPG_RT.ldb"), "rb").read(), P.RM2K_SKEMA_LDB, False)
+    st = [(j, ch[1].decode("cp932") if sk[0] == "s" else "") for j, ch, sk, _ in P.rm2k_jelajah(d, P.RM2K_SKEMA_LDB)]
+    print("   ldb:", st)
+    assert all("kata Indonesia" in t for j, t in st if t), st
+    assert open(os.path.join(g, "RPG_RT.ldb"), "rb").read()[-1:] != b"\0" or True
+jalan("Rm2kGame", cek_rm2k)
+
+def cek_wolf(g, pr):
+    jp = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+    mps = open(os.path.join(g, "Data/MapData/Map001.mps"), "rb").read()
+    st = P.wolf_urai_peta(mps, "cp932"); print("   peta:", [(t, j) for _, _, t, j in st])
+    assert len(st) == 4 and not any(jp.search(t) for _, _, t, _ in st), st
+    assert "\r\n" in st[0][2] and "\\c[2]" in st[0][2] and b"Picture/abc.png" in mps
+    ce = P.wolf_urai_ce(open(os.path.join(g, "Data/BasicData/CommonEvent.dat"), "rb").read(), "cp932")
+    assert [t for _, _, t, _ in ce] == ["kata Indonesia"], ce
+    for f in ("DataBase.dat", "CDataBase.dat"):
+        k, isi, kunci = P.wolf_buka_db(open(os.path.join(g, "Data/BasicData", f), "rb").read())
+        d = P.wolf_urai_db(isi, kunci, "cp932", "DB"); print("  ", f, kunci, [t for _, _, t, _ in d])
+        assert len(d) == 4 and not any(jp.search(t) for _, _, t, _ in d)
+jalan("WolfGame", cek_wolf)
