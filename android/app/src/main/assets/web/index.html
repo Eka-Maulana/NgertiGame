@@ -500,6 +500,10 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
       <div class="fold"><div class="t"><b>Folder kerja</b><div class="mut kecil">Tempat game, hasil terjemahan (<code>_kerja</code>), cadangan (<code>_asli</code>), APK hasil (<code>_apk_hasil</code>), dan hasil kecilkan (<code>_android</code>).</div><code id="setRoot"></code></div></div>
       <div class="baris" style="margin-top:10px"><button class="btn" id="setGantiRoot">Ganti folder</button><button class="btn" id="setSalinRoot">Salin alamat</button></div>
     </div>
+    <div class="judulb"><span>Gaya terjemahan</span></div>
+    <div class="kartu">
+      <label class="sakelar" style="margin:0"><input type="checkbox" id="sapaanJp"><span><b>Pertahankan sapaan Jepang</b><br><span class="mut kecil">Sakura-chan, Tanaka-san, Kenji-senpai tetap ditulis begitu agar terasa natural. Matikan bila ingin diganti Kak/Pak/Bu.</span></span></label>
+    </div>
     <div class="judulb"><span>Daya</span></div>
     <div class="kartu">
       <label class="sakelar" style="margin:0"><input type="checkbox" id="hematDaya"><span><b>Hemat baterai</b><br><span class="mut kecil">Saat baterai 20% ke bawah (tidak dicas) atau HP panas, terjemahan memakai 2 pekerja dan kompres 1 proses.</span></span></label>
@@ -1425,7 +1429,7 @@ function daftarKey(el,jenis,keys,pakai){
 }
 function rSet(){
   let a;try{a=oct("pengaturan_ai")}catch(e){pesan(e.message);return}
-  const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter);$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;
+  const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter);$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;
   $("pilUtama").value=a.utama;
   $("setRoot").textContent=S.root||OCT.root();
   $("setNotif").innerHTML=(OCT.notifAktif&&!OCT.notifAktif())?'<div class="pesan am" style="margin:10px 0 0">Notifikasi mati: kemajuan proses di latar belakang tidak terlihat.'+tny("notif")+' <button class="btn" id="setNotifB" style="margin-top:8px">Aktifkan notifikasi</button></div>':"";
@@ -1446,6 +1450,7 @@ $("ambilGemini").onclick=()=>OCT.bukaTautan("https://aistudio.google.com/apikey"
 $("ambilGroq").onclick=()=>OCT.bukaTautan("https://console.groq.com/keys");
 $("pilUtama").onchange=function(){try{oct("atur_penyedia",[this.value]);pesan("Penyedia utama disimpan")}catch(e){pesan(e.message)}};
 $("setCek").onclick=()=>jalankan("cek_ai",null,"Cek koneksi AI");
+$("sapaanJp").onchange=function(){try{oct("atur_sapaan",[this.checked]);pesan(this.checked?"Sapaan Jepang dipertahankan":"Sapaan diganti ke bahasa Indonesia")}catch(e){pesan(e.message)}};
 $("hematDaya").onchange=function(){try{oct("atur_hemat_daya",[this.checked]);pesan(this.checked?"Hemat baterai aktif":"Hemat baterai mati")}catch(e){pesan(e.message)}};
 $("setUpdate").onclick=()=>{if(!UPD) cekPembaruan(true);else bukaPembaruan()};
 $("setLanjut").onclick=()=>jalankan("pengaturan",null,"Pengaturan lanjutan");

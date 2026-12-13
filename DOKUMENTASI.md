@@ -401,6 +401,10 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 
 - **Format balasan JSON** (Pengaturan 26, bawaan `otomatis`). AI diminta membalas dalam bentuk JSON terstruktur. Gemini memakai skema `[{id, t}]`; penyedia kompatibel OpenAI memakai `json_object`. Hasilnya tidak ada lagi baris tanpa ID atau komentar AI yang ikut masuk. Balasan JSON yang terpotong tetap dipulihkan dari bagian yang sudah lengkap. Model yang menolak JSON (atau Gemma) otomatis kembali ke format `ID|teks`. Pilih `baris` untuk cara lama.
 - **Pembicara**: dikenali dari nama di dialog (MZ), `#nama` (Tyrano), `\N[n]`, `【】`, `Nama「`, `Nama:`. Pembicara dipakai AI untuk menjaga gaya bicara per tokoh.
+- **Sapaan Jepang dipertahankan** (bawaan): さん/くん/ちゃん/様/先輩/先生 setelah nama ditulis -san/-kun/-chan/-sama/-senpai/-sensei, mis. 桜ちゃん → Sakura-chan. Sapaan keluarga tanpa nama (お兄ちゃん) tetap diterjemahkan (Kakak). Bisa dimatikan di aplikasi (**Pengaturan › Gaya terjemahan**) atau lewat `pertahankan_sapaan` di `pengaturan.json`.
+- **Kata ganti per pasangan tokoh**: aplikasi mencatat kata ganti yang sudah dipakai tiap pasangan pembicara → lawan bicara (mis. Sakura → Taro: aku/kamu, Sakura → Guru: saya/Anda). Catatan ini dikirim ke AI di batch berikutnya agar gaya bicaranya tidak berganti-ganti. Lawan bicara ditebak dari pembicara dialog sebelumnya.
+- **Kamus onomatope bersama** (sumber Jepang): sekitar 90 onomatope umum (ドキドキ → deg-degan, ニヤニヤ → nyengir, ゴクリ → glek) dikirim sebagai padanan bila muncul di batch, baik ditulis hiragana maupun katakana. Tambahan sendiri bisa ditulis di `_kerja/onomatope.txt` (`asli = arti`), berlaku untuk semua game.
+- **Memori terjemahan mirip**: kalimat yang mirip (bukan sama persis) dari kamus dikirim sebagai referensi beserta persen kemiripannya.
 - **Konteks dua arah**: AI melihat beberapa kalimat sebelumnya beserta terjemahannya, dan 2 kalimat sesudahnya dari file yang sama.
 - **Kamus** bertingkat dan berkonteks (lihat bagian 7). Pembicara ikut diperhitungkan: kalimat yang sama dari tokoh berbeda tidak dipakai langsung, kecuali seruan pendek (≤ 6 huruf).
 - **Istilah wajib** dikirim hanya bila muncul di batch, dengan pencocokan per kata utuh.
@@ -657,6 +661,10 @@ python tests/jalankan.py
 Skrip membuat 28 game sintetis, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
 ## 17. Riwayat versi
+
+- **2026.12.13-a**
+  - Sapaan Jepang (-san, -chan, -senpai, …) dipertahankan; ada sakelar di aplikasi. Kata ganti dijaga konsisten per pasangan tokoh. Kamus onomatope bersama. Lihat bagian 8.
+  - Uji regresi otomatis di GitHub Actions; versi Actions diperbarui (Node 24).
 
 - **Aplikasi 1.1.1**
   - Perbaikan: Cek mutu pada game besar (puluhan ribu kalimat) tidak lagi membuat aplikasi macet atau layar kosong. Pemeriksaan berjalan di latar dengan tanda "Memeriksa…", hasil per kalimat diingat (membuka lagi setelah membetulkan jauh lebih cepat), daftar dibatasi 80 kalimat per kelompok, dan `periksa.txt` ditulis di latar. Pemeriksaan kode sebelum Inject juga di latar.

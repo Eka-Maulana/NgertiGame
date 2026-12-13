@@ -23,7 +23,7 @@ import importlib.util as _ilu
 if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.12-i"
+VERSI = "2026.12.13-a"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -59,6 +59,7 @@ DEFAULT = {
     "analisis_awal": "tanya",  # ringkasan cerita + tokoh sebelum menerjemahkan: tanya (tunjukkan, boleh diedit) | otomatis | mati (pakai glosarium biasa)
     "ekstrak_tinjau": True,   # teks berisiko (komentar/script/plugin) diekstrak ke tinjau.json untuk disetujui dulu (boleh: true) sebelum diterjemahkan & disuntik
     "aturan_nama": "romaji",  # nama diri tidak diartikan; nama Jepang ditulis Romaji (alfabet Latin umum): romaji | bebas
+    "pertahankan_sapaan": True,  # sapaan Jepang setelah nama dipertahankan: Sakura-chan, Tanaka-senpai (False = Kak/Pak/Bu)
     "gambar_ukuran": "pad",  # gambar pengganti beda ukuran dari asli: pad (rasio tetap, bingkai transparan) | crop | resize/paksa (bisa melar) | otomatis (hanya bila rasio sama) | mati
     "penyedia_lain": [],          # penyedia kompatibel OpenAI: [{"nama":"openrouter","base":"https://openrouter.ai/api/v1","keys":["..."],"models":["..."]}]
     "fase_jeda": [0, 1.5, 3, 6, 12, 25], # jeda tambahan PER key+model; naik tiap kena limit, turun cepat bila lancar
@@ -3558,13 +3559,159 @@ def bersihkan_gema(entries, pola=None):
 ATURAN_NAMA = {
     "romaji": ("- NAMA (orang, tempat, kelompok, nama panggilan): JANGAN diartikan maknanya. Nama berhuruf Jepang ditulis "
                "dengan alfabet Latin (Romaji Hepburn, tanpa tanda makron: Ōta -> Ota, Yūki -> Yuki), mis. 桜 -> Sakura, 田中 -> Tanaka, "
-               "agar pemain umum tahu cara memanggilnya. Nama yang sudah berhuruf Latin dibiarkan. Sufiks sapaan "
-               "(さん/くん/ちゃん/先生/先輩) boleh ditulis -san/-kun/-chan/-sensei/senpai. Ikuti glosarium/istilah wajib bila ada. "
+               "agar pemain umum tahu cara memanggilnya. Nama yang sudah berhuruf Latin dibiarkan. @@SAPAAN@@ Ikuti glosarium/istilah wajib bila ada. "
                "Berlaku juga untuk nama BENDA & kemampuan (item, skill, sihir/magic, senjata, armor, status, kelas, jurusan): "
                "jangan diartikan; yang Jepang ditulis Romaji (ポーション -> Potion/Poshon sesuai lafal, 火炎 -> Kaen), yang sudah Latin dibiarkan. "
                "Gunakan penulisan yang SAMA setiap kali nama itu muncul. Kata umum (bukan nama) tetap diterjemahkan."),
-    "bebas": "- Nama tokoh ditulis Latin/Romaji sesuai glosarium, jangan diartikan.",
+    "bebas": "- Nama tokoh ditulis Latin/Romaji sesuai glosarium, jangan diartikan. @@SAPAAN@@",
 }
+
+SAPAAN_JP = {
+    True: ("Sufiks sapaan setelah nama WAJIB dipertahankan agar tetap natural: さん -> -san, くん/君 -> -kun, ちゃん -> -chan, "
+           "様 -> -sama, 殿 -> -dono, 先輩 -> -senpai, 先生 -> -sensei (mis. 桜ちゃん -> Sakura-chan, 田中先輩 -> Tanaka-senpai). "
+           "Jangan diganti Kak/Bu/Pak/Tuan dan jangan dibuang. Sapaan keluarga tanpa nama (お兄ちゃん, お母さん) tetap diterjemahkan "
+           "(Kakak, Ibu)."),
+    False: "Sufiks sapaan (さん/くん/ちゃん/様/先輩/先生) diterjemahkan ke sapaan Indonesia yang sesuai (Kak, Pak, Bu, Tuan, Nona).",
+}
+
+
+def aturan_nama_kini():
+    a = ATURAN_NAMA.get(SET.get("aturan_nama", "romaji"), ATURAN_NAMA["romaji"])
+    return a.replace("@@SAPAAN@@", SAPAAN_JP[bool(SET.get("pertahankan_sapaan", True))])
+
+
+# ---------- kata ganti per pasangan tokoh ----------
+_RE_KG = re.compile(r"(?<![\w-])(aku|saya|gue|gua|kamu|anda|lo|lu|kau|engkau)(?![\w-])", re.I)
+_KG = {"aku": (1, "aku"), "saya": (1, "saya"), "gue": (1, "gue"), "gua": (1, "gue"),
+       "kamu": (2, "kamu"), "anda": (2, "Anda"), "lo": (2, "lo"), "lu": (2, "lo"), "kau": (2, "kau"), "engkau": (2, "engkau")}
+
+
+def lawan_bicara(entries, i, jauh=6):
+    """Tokoh yang kemungkinan diajak bicara: pembicara dialog sebelumnya (file sama) yang bukan dirinya."""
+    e = entries[i]
+    pem, f = e.get("pembicara"), e.get("file")
+    if not pem:
+        return None
+    for j in range(i - 1, max(-1, i - 1 - jauh), -1):
+        x = entries[j]
+        if x.get("file") != f:
+            break
+        p = x.get("pembicara")
+        if p and p != pem:
+            return p
+    return None
+
+
+class GayaGanti:
+    """Hitung kata ganti (aku/saya/gue + kamu/Anda/lo) yang sudah dipakai tiap pasangan pembicara -> lawan bicara,
+    supaya batch berikutnya memakai gaya yang sama (Sakura ke Taro selalu aku-kamu, ke guru saya-Anda)."""
+
+    def __init__(self, entries):
+        self.entries = entries
+        self.hit = {}
+        for i, e in enumerate(entries):
+            tl = e.get("translation") or ""
+            if e.get("pembicara") and tl.strip() and tl != e.get("original"):
+                self.tambah(i, tl)
+
+    def tambah(self, i, tl):
+        e = self.entries[i]
+        pem = e.get("pembicara")
+        if not pem or not tl:
+            return
+        kunci = (pem, lawan_bicara(self.entries, i) or "")
+        for m in _RE_KG.finditer(tl):
+            org, kata = _KG[m.group(1).lower()]
+            c = self.hit.setdefault(kunci, ({}, {}))[org - 1]
+            c[kata] = c.get(kata, 0) + 1
+
+    def _dominan(self, c):
+        if not c:
+            return None
+        kata, n = max(c.items(), key=lambda x: x[1])
+        return kata if n >= 2 and n >= 0.6 * sum(c.values()) else None
+
+    def ringkas(self, pem, lawan):
+        h = self.hit.get((pem, lawan or "")) or self.hit.get((pem, ""))
+        if not h:
+            return None
+        a, b = self._dominan(h[0]), self._dominan(h[1])
+        if not a and not b:
+            return None
+        return f"{a or '?'}/{b or '?'}"
+
+    def baris_prompt(self, ids):
+        out, sudah = [], set()
+        for i in ids:
+            pem = self.entries[i].get("pembicara")
+            if not pem:
+                continue
+            law = lawan_bicara(self.entries, i)
+            k = (pem, law)
+            if k in sudah:
+                continue
+            sudah.add(k)
+            r = self.ringkas(pem, law)
+            if r:
+                out.append(f"{pem}" + (f" -> {law}" if law else "") + f": {r}")
+        return out[:12]
+
+
+# ---------- kamus onomatope bersama ----------
+ONOMATOPE = {
+    "ドキドキ": "deg-degan", "ドキッ": "deg!", "ワクワク": "tak sabar (senang)", "ニコニコ": "senyum-senyum",
+    "ニヤニヤ": "nyengir", "ニヤッ": "nyengir", "イライラ": "kesal", "ムカムカ": "jengkel / mual", "ゴロゴロ": "gluduk (guruh) / bermalas-malasan",
+    "ガタガタ": "gemetar / berderak", "ブルブル": "gemetar", "キラキラ": "berkilauan", "ピカピカ": "mengilap", "ザーザー": "(hujan) deras",
+    "シーン": "(hening)", "ドーン": "DUAR", "ドカン": "DUAR", "バン": "BRAK / DOR", "ガシャン": "PRANG", "パチパチ": "plok-plok (tepuk tangan)",
+    "ペコペコ": "keroncongan / membungkuk-bungkuk", "グーグー": "krok-krok (perut) / ngorok", "スヤスヤ": "(tidur) pulas", "フワフワ": "lembut, empuk",
+    "モフモフ": "empuk berbulu", "プニプニ": "kenyal", "ベタベタ": "lengket / nempel terus", "ヒソヒソ": "bisik-bisik", "ゴクッ": "glek",
+    "ゴクリ": "glek", "ギクッ": "deg! (kaget)", "ハッ": "ah! (tersadar)", "チッ": "cih", "フン": "hmph", "フフ": "hehe", "クスクス": "cekikikan",
+    "ゲラゲラ": "terbahak-bahak", "ガーン": "jleb (syok)", "ジーッ": "(menatap lekat)", "グスッ": "hiks", "シクシク": "terisak-isak",
+    "ポロポロ": "(air mata) berlinang", "ペロペロ": "jilat-jilat", "チュッ": "cup (cium)", "ギュッ": "(memeluk/menggenggam) erat",
+    "ドタバタ": "hiruk-pikuk", "バタバタ": "tergesa-gesa", "テクテク": "(berjalan) santai", "トボトボ": "(berjalan) lunglai", "ザワザワ": "riuh",
+    "ゾクゾク": "merinding", "ヒヤッ": "(ngeri) dingin", "ピンポーン": "ting-tong", "コンコン": "tok-tok", "ガチャ": "klek (pintu)",
+    "バタン": "brak (pintu tertutup)", "ザクッ": "crak", "ズバッ": "syat (tebasan)", "シュッ": "wus", "ビリビリ": "zzt (setrum) / sobek",
+    "ゴゴゴ": "(gemuruh)", "キャー": "kyaa! (jerit)", "ウフフ": "ufufu", "アハハ": "ahaha", "エヘヘ": "ehehe", "ムッ": "(cemberut)",
+    "ポカーン": "(melongo)", "ウトウト": "terkantuk-kantuk", "ソワソワ": "gelisah", "モジモジ": "malu-malu", "ハラハラ": "cemas", "メラメラ": "berkobar",
+    "ヘトヘト": "capek sekali", "クタクタ": "lemas", "ペラペラ": "lancar (bicara)", "ガブッ": "hap (gigit)", "モグモグ": "nyam-nyam", "パクッ": "hap",
+    "ゴシゴシ": "(menggosok)", "サラサラ": "halus / gemericik", "ヌルヌル": "licin berlendir", "ゴホゴホ": "uhuk-uhuk", "ハァハァ": "hah-hah (terengah)",
+}
+_HIRA_KATA = {c: c + 0x60 for c in range(0x3041, 0x3097)}
+
+
+def _ke_kata(t):
+    return t.translate(_HIRA_KATA)
+
+
+def muat_onomatope():
+    """Bawaan + tambahan pengguna di _kerja/onomatope.txt ('asli = arti'; berlaku untuk semua game)."""
+    d = dict(ONOMATOPE)
+    f = os.path.join(KERJA, "onomatope.txt")
+    if os.path.exists(f):
+        try:
+            for b in _baca(f, encoding="utf-8-sig").splitlines():
+                if "=" in b and not b.lstrip().startswith("#"):
+                    a, t = b.split("=", 1)
+                    if a.strip() and t.strip():
+                        d[_ke_kata(a.strip())] = t.strip()
+        except OSError:
+            pass
+    return d
+
+
+def onomatope_relevan(teks, kamus, maks=12):
+    t = _ke_kata(teks)
+    out = [(a, b) for a, b in kamus.items() if a in t]
+    out.sort(key=lambda x: -len(x[0]))
+    hasil, pakai = [], ""
+    for a, b in out:
+        if a in pakai:          # ドキ sudah tercakup ドキドキ
+            continue
+        hasil.append((a, b))
+        pakai += a + "|"
+        if len(hasil) >= maks:
+            break
+    return hasil
 
 HINT_MUTU = {"halus": "perhalus agar lebih natural & tepat konteks",
              "jepang": "masih ada huruf Jepang; tulis 100% bahasa Indonesia",
@@ -3828,7 +3975,7 @@ def _terjemah(pr, paksa, alasan, lama):
         "- Alihkan makna & nuansa, bukan kata per kata: susunan kalimat Indonesia yang wajar (hindari pasif berlebihan dan "
         "'adalah'/'dari'/'yang' bertumpuk). Partikel akhir (よ/ね/な/ぞ/わ, dsb.) cukup jadi nuansa (kok, sih, ya, dong, lho, deh) secukupnya.\n"
         "- Kata ganti konsisten sesuai tokoh & hubungannya: aku-kamu (akrab/sebaya), saya-Anda (sopan: orang asing, pelanggan, atasan); "
-        "gue-lo hanya untuk tokoh yang memang gaul/kasar. Sapaan hormat/keluarga: Kakak, Ayah, Ibu, Tuan, Nona, dll.\n"
+        "gue-lo hanya untuk tokoh yang memang gaul/kasar. Sapaan keluarga/jabatan tanpa nama: Kakak, Ayah, Ibu, Tuan, Nona, dll.\n"
         "- Pertahankan nada, emosi, dan tingkat sopan/kasar aslinya: jangan disensor, diperhalus, diringkas, atau ditambah. "
         "Gagap & suara (a-aku, ugh, hmph) serta tanda … ! ? ikut dipertahankan.\n"
         "- Menu & sistem: istilah game Indonesia yang lazim & singkat (Mulai, Lanjutkan, Simpan, Muat, Pengaturan, Keluar); "
@@ -3853,7 +4000,7 @@ def _terjemah(pr, paksa, alasan, lama):
         isi = konteks["t"]
         if ids is not None and len(ids) <= 3 and len(isi) > 300:
             isi = isi[:300].rsplit("\n", 1)[0] + "\n(dipersingkat)"
-        return (sistem.replace("@@ATURAN_NAMA@@", ATURAN_NAMA.get(SET.get("aturan_nama", "romaji"), ATURAN_NAMA["romaji"]))
+        return (sistem.replace("@@ATURAN_NAMA@@", aturan_nama_kini())
                 .replace("@@KONTEKS@@", f"{judul}\n{isi}"))
 
     def br_asli(ids):
@@ -3897,7 +4044,16 @@ def _terjemah(pr, paksa, alasan, lama):
         pem = [(i, entries[i]["pembicara"]) for i in ids if entries[i].get("pembicara")]
         if pem:
             t += ("PEMBICARA (hanya info, jangan ditulis di balasan; sesuaikan gaya bicara):\n"
-                  + ", ".join(f"{i}={p}" for i, p in pem) + "\n\n")
+                  + ", ".join(f"{i}={p}" + (f" (ke {lw})" if (lw := lawan_bicara(entries, i)) else "") for i, p in pem) + "\n\n")
+            kg = gaya_ganti.baris_prompt(ids)
+            if kg:
+                t += ("KATA GANTI YANG SUDAH DIPAKAI (pembicara -> lawan bicara: aku/kamu; pakai yang sama kecuali hubungan "
+                      "jelas berubah):\n" + "\n".join(kg) + "\n\n")
+        if "Jepang" in str(bahasa):
+            ono = onomatope_relevan(" ".join(entries[i]["original"] for i in ids), kamus_ono)
+            if ono:
+                t += ("ONOMATOPE (padanan Indonesia yang lazim; sesuaikan konteks, jangan ditulis Romaji):\n"
+                      + "\n".join(f"{a} = {b}" for a, b in ono) + "\n\n")
         ist = istilah_relevan(" ".join(entries[i]["original"] for i in ids), ISTILAH)
         if ist:
             t += "ISTILAH WAJIB (pakai persis terjemahan ini):\n" + "\n".join(f"{a} = {tr}" for a, tr in ist) + "\n\n"
@@ -3956,6 +4112,8 @@ def _terjemah(pr, paksa, alasan, lama):
 
     gagal_jp = set()
     mirip_cache = {}
+    gaya_ganti = GayaGanti(entries)
+    kamus_ono = muat_onomatope()
 
     gagal_ing = set()        # baris yang terjemahannya masih memuat huruf Jepang
     kandidat_jp = {}        # hasil AI terakhir untuk baris itu (dipakai bila tetap gagal)
@@ -4005,6 +4163,7 @@ def _terjemah(pr, paksa, alasan, lama):
                     _lepas_meta(x)
                     if k == i:
                         x["translation"], x["sumber"] = jadi, "ai"
+                        gaya_ganti.tambah(k, jadi)
                         if lama.get(k):
                             catat_riwayat(x, lama[k], lama_s.get(k))
                         if i in opsi:

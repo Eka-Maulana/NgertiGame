@@ -160,6 +160,12 @@ def atur_hemat_daya(nyala):
     return {"aktif": bool(nyala)}
 
 
+def atur_sapaan(nyala):
+    P.SET["pertahankan_sapaan"] = bool(nyala)
+    P.simpan_pengaturan()
+    return {"aktif": bool(nyala)}
+
+
 def pengaturan_ai():
     S = P.SET
     try:
@@ -182,6 +188,7 @@ def pengaturan_ai():
     return {**out,
             "or_gratis": bool(S.get("openrouter_gratis", True)),
             "hemat_daya": bool(S.get("hemat_daya", True)),
+            "sapaan": bool(S.get("pertahankan_sapaan", True)),
             "utama": S.get("penyedia_utama", "gemini"),
             "lain": len(S.get("penyedia_lain", []))}
 
@@ -1120,7 +1127,7 @@ _BOLEH = {"info": info, "daftar": daftar, "status": status, "daftar_teks": dafta
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
           "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
-          "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "ambil": ambil, "jawab": jawab, "batal": batal}
+          "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
 def panggil(nama, args_json="[]"):

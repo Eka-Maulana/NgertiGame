@@ -4,8 +4,8 @@ import os, sys, subprocess, tempfile
 D = os.path.dirname(os.path.abspath(__file__))
 kerja = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="oct_uji_")
 os.makedirs(kerja, exist_ok=True)
-def jalan(skrip):
-    r = subprocess.run([sys.executable, os.path.join(D, skrip), kerja], capture_output=True, text=True)
+def jalan(skrip, folder=None):
+    r = subprocess.run([sys.executable, os.path.join(D, skrip), folder or kerja], capture_output=True, text=True)
     out = r.stdout + r.stderr
     print(out[-20000:])
     return r.returncode, out
@@ -20,4 +20,7 @@ if "Traceback" in out: salah.append("ada Traceback")
 if n_det != n_game: salah.append("deteksi %d dari %d game" % (n_det, n_game))
 print("\n== Ringkasan: %d game, %d terdeteksi ==" % (n_game, n_det))
 if salah: sys.exit("GAGAL: " + "; ".join(salah))
+kerja2 = os.path.join(kerja, "_mutu")
+if jalan("buat_sampel.py", kerja2)[0] or jalan("tes_mutu.py", kerja2)[0]:
+    sys.exit("GAGAL: tes_mutu")
 print("LULUS")
