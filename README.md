@@ -2,7 +2,7 @@
 
 <img src="android/app/src/main/assets/web/logo.png" width="96" alt="Logo One Click Translate">
 
-# One Click Translate
+# NgertiGame
 
 **Terjemahkan game ke Bahasa Indonesia dengan AI, langsung dari HP.**
 Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tanpa perlu paham kode.
