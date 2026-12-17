@@ -1862,7 +1862,7 @@ def aksi_apk_unity(folder, opsi=None):
                 continue
             nm = nama_apk_unity(rel)
             p = os.path.join(akar, f)
-            tambah.append(lambda nm=nm, p=p: _entri_baru(nm, _baca_byte(p), _metode_zip_apk(nm, 8), (33, 0)))
+            tambah.append(lambda nm=nm, p=p: _entri_dari_berkas(nm, p, _metode_zip_apk(nm, 8)))
             dipakai.add(nm)
             n += 1
             total += os.path.getsize(p)

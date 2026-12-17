@@ -159,4 +159,28 @@ kt = open(os.path.join(os.path.dirname(D), "android", "app", "src", "main", "jav
                        "Penanda.kt"), encoding="utf-8").read()
 assert ".setV1SigningEnabled(v1)" in kt and ".setV2SigningEnabled(true)" in kt and ".setV3SigningEnabled(true)" in kt
 print("  ok: tanda tangan v1 pilihan (bawaan mati), v2 dan v3 selalu")
+
+# ---------- file besar ditulis ke APK bertahap (RAM tidak sebesar file) ----------
+import zlib, tracemalloc
+besar = os.path.join(R, "besar.mp4")
+with open(besar, "wb") as f:
+    for i in range(24):
+        f.write(os.urandom(1 << 20))
+e = P._entri_dari_berkas("assets/www/movies/op.mp4", besar, 0)
+assert e[1] == 0 and e[4] == besar and e[3] == 24 << 20
+teks = os.path.join(R, "besar.json")
+with open(teks, "wb") as f:
+    f.write(b'{"a": "kalimat yang berulang"}\n' * 200000)
+e = P._entri_dari_berkas("assets/www/data/x.json", teks, 8)
+asli = open(teks, "rb").read()
+assert e[1] == 8 and zlib.decompress(e[4], -15) == asli and e[2] == zlib.crc32(asli) & 0xFFFFFFFF and e[3] == len(asli)
+keluar = os.path.join(R, "uji_besar.zip")
+tracemalloc.start()
+P.zip_tulis_rapi(keluar, [lambda: P._entri_dari_berkas("assets/www/movies/op.mp4", besar, 0)])
+_, puncak = tracemalloc.get_traced_memory()
+tracemalloc.stop()
+assert puncak < (8 << 20), puncak                      # file 24 MB, memori puncak jauh di bawahnya
+with zipfile.ZipFile(keluar) as z:
+    assert z.testzip() is None and z.getinfo("assets/www/movies/op.mp4").file_size == 24 << 20
+print(f"  ok: file 24 MB ditulis ke APK dengan memori puncak {puncak >> 10} KB")
 print("LULUS tes_apk_stabil")

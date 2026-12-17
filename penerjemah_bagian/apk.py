@@ -383,7 +383,7 @@ def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
         if n in ganti:
             isi.append(_entri_baru(n, ganti[n], metode, wkt))
         elif kompres and n in kompres:                       # file media hasil kompres (path di cache)
-            isi.append(lambda n=n, p=kompres[n], m=metode, w=wkt: _entri_baru(n, _baca_byte(p), m, w))
+            isi.append(lambda n=n, p=kompres[n], m=metode, w=wkt: _entri_dari_berkas(n, p, m, w))
         else:
             isi.append(lambda n=n, i=info, w=wkt: (n, i.compress_type, i.CRC, i.file_size, _zip_entri_mentah(z, i), w))
         sudah.add(n)
@@ -497,6 +497,21 @@ def _entri_berkas(n, path, wkt=(33, 0)):
         for blok in iter(lambda: f.read(1 << 20), b""):
             crc = zlib.crc32(blok, crc)
     return (n, 0, crc & 0xFFFFFFFF, os.path.getsize(path), path, wkt)
+
+
+def _entri_dari_berkas(n, path, metode, wkt=(33, 0)):
+    """Entri zip dari berkas di disk tanpa memuat berkas utuh ke memori: STORED disalin bertahap saat ditulis
+    (_entri_berkas); deflate dibaca per 1 MB dan hanya hasil kompresinya yang disimpan di memori. Video atau
+    audio ratusan MB tidak lagi memakan RAM sebesar ukurannya."""
+    if metode == 0:
+        return _entri_berkas(n, path, wkt)
+    crc, c, keluar = 0, zlib.compressobj(6, zlib.DEFLATED, -15), bytearray()
+    with open(path, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            crc = zlib.crc32(blok, crc)
+            keluar += c.compress(blok)
+    keluar += c.flush()
+    return (n, 8, crc & 0xFFFFFFFF, os.path.getsize(path), bytes(keluar), wkt)
 
 
 def apk_berubah(pr, info):
@@ -2602,7 +2617,7 @@ def aksi_apk_web(pr, opsi=None):
                 isi.append(_entri_baru(nama, data_pl, 8, wkt))
             else:
                 m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
-                isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_baru(n, _baca_byte(p), m, w))
+                isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_dari_berkas(n, p, m, w))
             n_file += 1
             total += os.path.getsize(p)
     isi.append(_entri_baru("assets/www/oct_android.js", _js_android(pr.engine, ada_m4a).encode(), 8, (33, 0)))
