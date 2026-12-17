@@ -28,6 +28,15 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## Versi 1.3.4
+
+Rilis perbaikan untuk 1.3.3.
+
+| | |
+|---|---|
+| 🎮 **Uji main game MZ jalan lagi** | Uji main dan APK game RPG Maker MZ tidak lagi berhenti dengan error `main.js:138` (`reading 'filename'`). Penyebabnya penyesuaian Android dari aplikasi, bukan terjemahanmu. |
+| 🔍 **Cek mutu tidak lagi langsung keluar** | Peringatan tag tidak berpasangan, kode kontrol rusak, dan huruf di luar Shift-JIS kini tampil sebagai kelompok sendiri dengan penjelasan, bukan membuat Cek mutu gagal dibuka. |
+
 ## Versi 1.3.3
 
 Rilis perbaikan untuk 1.3.2.
