@@ -16,7 +16,7 @@ Membuat APK hasil: pkg install apksigner openjdk-17 ; kompres media: pkg install
 """
 import fnmatch, unicodedata
 import html as html_lib
-import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, zlib, pickle, io, copyreg, textwrap, bisect, hashlib
+import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, zlib, pickle, io, copyreg, textwrap, bisect, hashlib, math
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 
@@ -96,6 +96,7 @@ DEFAULT = {
     "apk_tipe_pad": "dpad",       # dpad | dpad8 | analog
     "apk_cheat": False,           # tambah menu cheat di APK RPG Maker
     "qa_sebelum_inject": True,    # audit QA lokal + pulihkan \\N[x] rusak sebelum Inject (laporan_qa.json)
+    "atlas_otomatis": True,       # gambar atlas/sprite sheet dipotong per sprite sebelum dibaca AI (lebih akurat)
     "batas_mirip": 0.85,          # kamus: kalimat MIRIP (>= batas ini) dikirim ke AI sebagai referensi
     "batas_ui": True,             # RPG Maker: teks menu/nama yang terjemahannya terlalu lebar dikembalikan ke asli
     "toleransi_ui": 1.3,          # batas lebar UI = lebar teks asli x angka ini (minimal 8/10/14 kolom per jenis)
@@ -23162,6 +23163,298 @@ def _gbr_rapikan(blok):
     return out
 
 
+# ---------- Penerjemah texture atlas / sprite sheet ----------
+# Atlas = satu gambar berisi banyak potongan kecil (tombol, label, ikon). Dikirim utuh, potongan kecil
+# sulit terbaca AI dan kotak tulisannya bisa melewati batas potongan. Di sini tiap potongan dicari
+# (dari metadata .atlas/.plist/.json, atau dari bagian transparan), disusun ulang jadi "lembar kontak"
+# yang diperbesar, lalu hasil AI dipetakan kembali ke koordinat gambar asli dan dijepit ke potongannya.
+POLA_NAMA_ATLAS = re.compile(r"(atlas|sheet|sprite|packed|texturepack|spritesheet|_ui\b|uiatlas)", re.I)
+ATLAS_MAKS_SEL = 16
+
+
+def _atlas_angka(s):
+    return [int(float(v)) for v in re.findall(r"-?\d+(?:\.\d+)?", str(s))]
+
+
+def _atlas_libgdx(teks, nama_png):
+    """Format LibGDX (.atlas): halaman = baris nama berkas, region = baris nama + 'xy:'/'size:' atau 'bounds:'."""
+    out, halaman, cocok, cur = [], None, True, None
+
+    def tutup():
+        if cur and "xy" in cur and "size" in cur:
+            (x, y), (w, h) = cur["xy"][:2], cur["size"][:2]
+            if cur.get("rotate"):
+                w, h = h, w
+            out.append((x, y, w, h))
+        elif cur and "bounds" in cur and len(cur["bounds"]) >= 4:
+            x, y, w, h = cur["bounds"][:4]
+            if cur.get("rotate"):
+                w, h = h, w
+            out.append((x, y, w, h))
+
+    baris = teks.splitlines()
+    for i, b in enumerate(baris):
+        if not b.strip():
+            if cur is not None and cocok:
+                tutup()
+            cur, halaman = None, None
+            continue
+        if ":" in b:
+            k, v = b.split(":", 1)
+            k = k.strip().lower()
+            if cur is None:
+                continue          # atribut halaman (size/format/filter/repeat)
+            if k == "rotate":
+                cur["rotate"] = v.strip().lower() in ("true", "90")
+            elif k in ("xy", "size", "bounds"):
+                cur[k] = _atlas_angka(v)
+            continue
+        if halaman is None:
+            halaman = b.strip()
+            cocok = not nama_png or os.path.basename(halaman).lower() == nama_png.lower()
+            cur = None
+            continue
+        if cur is not None and cocok:
+            tutup()
+        cur = {}
+    if cur is not None and cocok:
+        tutup()
+    return out
+
+
+def _atlas_json(data, nama_png):
+    """TexturePacker JSON (hash atau array) / Phaser multiatlas."""
+    out = []
+    if isinstance(data, dict) and isinstance(data.get("textures"), list):
+        for t in data["textures"]:
+            if not nama_png or os.path.basename(str(t.get("image", ""))).lower() == nama_png.lower():
+                out += _atlas_json({"frames": t.get("frames", [])}, "")
+        return out
+    if not isinstance(data, dict):
+        return out
+    meta = data.get("meta") or {}
+    if nama_png and meta.get("image") and os.path.basename(str(meta["image"])).lower() != nama_png.lower():
+        return out
+    fr = data.get("frames")
+    isi = fr.values() if isinstance(fr, dict) else (fr or [])
+    for f in isi:
+        k = (f or {}).get("frame") if isinstance(f, dict) else None
+        if not isinstance(k, dict):
+            continue
+        try:
+            x, y, w, h = int(k["x"]), int(k["y"]), int(k["w"]), int(k["h"])
+        except Exception:
+            continue
+        if f.get("rotated"):
+            w, h = h, w
+        out.append((x, y, w, h))
+    return out
+
+
+def _atlas_plist(b):
+    """Cocos2d .plist: frames{nama: {frame|textureRect: "{{x,y},{w,h}}", rotated|textureRotated}}."""
+    import plistlib
+    try:
+        d = plistlib.loads(b)
+    except Exception:
+        return []
+    out = []
+    for f in (d.get("frames") or {}).values():
+        if not isinstance(f, dict):
+            continue
+        r = f.get("frame") or f.get("textureRect")
+        if r is None and all(k in f for k in ("x", "y", "width", "height")):
+            r = [f["x"], f["y"], f["width"], f["height"]]
+        n = _atlas_angka(r) if r is not None else []
+        if len(n) < 4:
+            continue
+        x, y, w, h = n[:4]
+        if f.get("rotated") or f.get("textureRotated"):
+            w, h = h, w
+        out.append((x, y, w, h))
+    return out
+
+
+def atlas_dari_metadata(pr, rel):
+    """Cari berkas metadata bertetangga (nama sama, ekstensi .atlas/.plist/.json/.txt). -> daftar (x,y,w,h)."""
+    dasar = rel.rsplit(".", 1)[0] if "." in rel.rsplit("/", 1)[-1] else rel
+    nama_png = rel.rsplit("/", 1)[-1].split(PEMISAH_ARSIP)[-1]
+    for eks in (".atlas", ".plist", ".json", ".atlas.txt", ".txt"):
+        try:
+            b = jelajah_data(pr, dasar + eks)
+        except Exception:
+            continue
+        try:
+            if eks == ".plist":
+                k = _atlas_plist(b)
+            elif eks == ".json":
+                k = _atlas_json(json.loads(b.decode("utf-8-sig")), nama_png)
+            else:
+                k = _atlas_libgdx(b.decode("utf-8-sig", "replace"), nama_png)
+        except Exception:
+            k = []
+        if len(k) >= 2:
+            return k
+    return []
+
+
+def atlas_dari_alpha(im, ambang=15, pad=4, min_w=24, min_h=12, maks_sisi=512):
+    """Potongan dicari dari bagian tidak transparan (komponen terhubung pada salinan kecil). -> daftar (x,y,w,h)."""
+    if im.mode not in ("RGBA", "LA", "PA") and not (im.mode == "P" and "transparency" in im.info):
+        return []
+    a = im.convert("RGBA").getchannel("A")
+    W, H = a.size
+    f = max(1.0, max(W, H) / float(maks_sisi))
+    w, h = max(1, int(round(W / f))), max(1, int(round(H / f)))
+    kecil = a.resize((w, h)) if f > 1 else a
+    px = kecil.load()
+    isi = bytearray(w * h)
+    n_isi = 0
+    for y in range(h):
+        for x in range(w):
+            if px[x, y] > ambang:
+                isi[y * w + x] = 1
+                n_isi += 1
+    if not n_isi or n_isi > 0.92 * w * h:
+        return []           # kosong atau hampir penuh: bukan lembar sprite
+    r = max(1, int(round(pad / f)))   # rapatkan celah kecil antar huruf/bagian
+    tebal = bytearray(w * h)
+    for y in range(h):
+        for x in range(w):
+            if isi[y * w + x]:
+                for yy in range(max(0, y - r), min(h, y + r + 1)):
+                    o = yy * w
+                    for xx in range(max(0, x - r), min(w, x + r + 1)):
+                        tebal[o + xx] = 1
+    lihat = bytearray(w * h)
+    out = []
+    for awal in range(w * h):
+        if not tebal[awal] or lihat[awal]:
+            continue
+        lihat[awal] = 1
+        tumpuk = [awal]
+        x0 = x1 = awal % w
+        y0 = y1 = awal // w
+        ada = False
+        while tumpuk:
+            p = tumpuk.pop()
+            x, y = p % w, p // w
+            ada = ada or isi[p]
+            x0, x1, y0, y1 = min(x0, x), max(x1, x), min(y0, y), max(y1, y)
+            for q in (p - 1 if x else -1, p + 1 if x + 1 < w else -1, p - w, p + w):
+                if 0 <= q < w * h and tebal[q] and not lihat[q]:
+                    lihat[q] = 1
+                    tumpuk.append(q)
+        if not ada:
+            continue
+        # kembalikan ke ukuran asli, buang tebalan
+        X0 = max(0, int((x0 + r) * f) - 1) if x0 > 0 else 0
+        Y0 = max(0, int((y0 + r) * f) - 1) if y0 > 0 else 0
+        X1 = min(W, int(math.ceil((x1 - r + 1) * f)) + 1) if x1 + 1 < w else W
+        Y1 = min(H, int(math.ceil((y1 - r + 1) * f)) + 1) if y1 + 1 < h else H
+        if X1 - X0 >= min_w and Y1 - Y0 >= min_h:
+            out.append((X0, Y0, X1 - X0, Y1 - Y0))
+    return out
+
+
+def atlas_kotak(pr, rel, im):
+    """Potongan atlas sebuah gambar, atau [] bila gambar ini bukan atlas.
+    Metadata selalu dipercaya; deteksi alpha hanya untuk nama berbau atlas/sprite sheet (hindari salah tebak)."""
+    W, H = im.size
+    k = []
+    try:
+        k = atlas_dari_metadata(pr, rel) if pr is not None else []
+    except Exception:
+        k = []
+    if not k and POLA_NAMA_ATLAS.search(rel.rsplit("/", 1)[-1]) and max(W, H) >= 256:
+        k = atlas_dari_alpha(im)
+    bersih = []
+    for x, y, w, h in k:
+        x, y = max(0, x), max(0, y)
+        w, h = min(w, W - x), min(h, H - y)
+        if w >= 8 and h >= 8 and (x, y, w, h) not in bersih:
+            bersih.append((x, y, w, h))
+    return bersih if len(bersih) >= 2 else []
+
+
+PROMPT_ATLAS_TAMBAHAN = """
+PENTING: gambar ini adalah LEMBAR KONTAK berisi beberapa potongan sprite terpisah (dipisah garis abu-abu).
+Setiap kotak tulisan harus berada di dalam SATU potongan saja; jangan gabungkan tulisan dari potongan berbeda."""
+
+
+def _atlas_lembar(im, kotak, sisi=1536, celah=12):
+    """Susun potongan jadi satu lembar kontak. -> (gambar RGB, tata letak [(kotak_asli, (px,py,pw,ph), skala)])."""
+    from PIL import Image
+    n = len(kotak)
+    kol = max(1, int(math.ceil(math.sqrt(n))))
+    bar = int(math.ceil(n / float(kol)))
+    sel_w = (sisi - celah * (kol + 1)) // kol
+    sel_h = (sisi - celah * (bar + 1)) // bar
+    lembar = Image.new("RGB", (celah + kol * (sel_w + celah), celah + bar * (sel_h + celah)), (150, 150, 150))
+    rgba = im.convert("RGBA")
+    tata = []
+    for i, (x, y, w, h) in enumerate(kotak):
+        s = min(sel_w / float(w), sel_h / float(h), 4.0)
+        pw, ph = max(1, int(w * s)), max(1, int(h * s))
+        pot = rgba.crop((x, y, x + w, y + h)).resize((pw, ph), Image.LANCZOS if s > 1 else Image.BILINEAR)
+        alas = Image.new("RGBA", (pw, ph), (64, 64, 64, 255))
+        alas.alpha_composite(pot)
+        c, b = i % kol, i // kol
+        px, py = celah + c * (sel_w + celah), celah + b * (sel_h + celah)
+        lembar.paste(alas.convert("RGB"), (px, py))
+        tata.append(((x, y, w, h), (px, py, pw, ph), s))
+    return lembar, tata
+
+
+def _atlas_petakan(blok, lembar_ukuran, tata, ukuran_asli):
+    """Kotak AI (0-1000 lembar kontak) -> kotak 0-1000 gambar asli, dijepit ke potongan yang paling banyak tertimpa."""
+    LW, LH = lembar_ukuran
+    W, H = ukuran_asli
+    out = []
+    for b in blok or []:
+        try:
+            y0, x0, y1, x1 = [float(v) for v in b["box_2d"]][:4]
+        except Exception:
+            continue
+        y0, y1 = sorted((y0 * LH / 1000.0, y1 * LH / 1000.0))
+        x0, x1 = sorted((x0 * LW / 1000.0, x1 * LW / 1000.0))
+        terbaik, luas = None, 0.0
+        for t in tata:
+            px, py, pw, ph = t[1]
+            iw = min(x1, px + pw) - max(x0, px)
+            ih = min(y1, py + ph) - max(y0, py)
+            if iw > 0 and ih > 0 and iw * ih > luas:
+                terbaik, luas = t, iw * ih
+        if terbaik is None:
+            continue
+        (ox, oy, ow, oh), (px, py, pw, ph), s = terbaik
+        cx0, cx1 = max(x0, px), min(x1, px + pw)
+        cy0, cy1 = max(y0, py), min(y1, py + ph)
+        ax0, ax1 = ox + (cx0 - px) / s, ox + (cx1 - px) / s
+        ay0, ay1 = oy + (cy0 - py) / s, oy + (cy1 - py) / s
+        nb = dict(b)
+        nb["box_2d"] = [round(ay0 * 1000.0 / H, 2), round(ax0 * 1000.0 / W, 2),
+                        round(ay1 * 1000.0 / H, 2), round(ax1 * 1000.0 / W, 2)]
+        nb["potongan"] = [ox, oy, ow, oh]
+        out.append(nb)
+    return out
+
+
+def pindai_atlas(im, kotak, prompt):
+    """Pindai atlas per kelompok <= ATLAS_MAKS_SEL potongan. -> (blok mentah berkoordinat gambar asli | None, status)."""
+    semua = []
+    urut = sorted(kotak, key=lambda k: (k[1], k[0]))
+    for i in range(0, len(urut), ATLAS_MAKS_SEL):
+        lembar, tata = _atlas_lembar(im, urut[i:i + ATLAS_MAKS_SEL])
+        buf = io.BytesIO()
+        lembar.save(buf, "JPEG", quality=90)
+        blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt + PROMPT_ATLAS_TAMBAHAN)
+        if blok is None:
+            return (semua or None), status
+        semua += _atlas_petakan(blok, lembar.size, tata, im.size)
+    return semua, "OK"
+
+
 def gbr_pindai(pr, folder=None, file=None, ulang=False):
     """Kirim gambar ke AI untuk dibaca tulisannya + diterjemahkan. Gambar BELUM diubah.
     folder: daftar folder (None = pilihan terakhir / otomatis); file: daftar rel tertentu. -> jumlah gambar bertulisan baru"""
@@ -23196,12 +23489,16 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                     st["hasil"][rel] = {"status": "kosong", "blok": [], "ukuran": list(im.size)}
                     bar.tambah(ok=1)
                     continue
-                kirim = im.convert("RGB")
-                if max(kirim.size) > 1536:
-                    kirim.thumbnail((1536, 1536))
-                buf = io.BytesIO()
-                kirim.save(buf, "JPEG", quality=88)
-                blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt)
+                kotak = atlas_kotak(pr, rel, im) if SET.get("atlas_otomatis", True) else []
+                if kotak:
+                    blok, status = pindai_atlas(im, kotak, prompt)
+                else:
+                    kirim = im.convert("RGB")
+                    if max(kirim.size) > 1536:
+                        kirim.thumbnail((1536, 1536))
+                    buf = io.BytesIO()
+                    kirim.save(buf, "JPEG", quality=88)
+                    blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt)
                 if blok is None:
                     print(f"  [!] AI gambar tidak tersedia ({status}). Perlu key Gemini dengan kuota tersisa. "
                           f"Jalankan lagi nanti untuk melanjutkan; yang sudah dipindai tersimpan.")
@@ -23211,6 +23508,8 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                 st["hasil"][rel] = {"status": "teks" if blok else "kosong", "blok": blok, "ukuran": list(im.size),
                                     "lewati": False, "dibuat": False, "tertulis": bool(lama.get("tertulis")),
                                     "waktu": int(time.time())}
+                if kotak:
+                    st["hasil"][rel]["atlas"] = len(kotak)
                 if blok:
                     n_teks += 1
                     print(f"  [{i}/{len(calon)}] {rel}: " + " | ".join(f"{b['teks']} -> {b['terjemahan']}" for b in blok)[:160])
@@ -25394,6 +25693,106 @@ def audit_qa_lokal(pr, tulis=True, maks=2000):
     if tulis:
         simpan_json(os.path.join(pr.kerja, "laporan_qa.json"), lap)
     return lap
+
+
+def audit_gaya_ai(pr, maks=60, per_batch=15):
+    """QA tahap B (opsional, memakai kuota AI): AI berperan sebagai editor bahasa memeriksa dialog bertokoh yang lolos
+    tahap A: kata ganti (aku/kamu, saya/Anda, hamba/Paduka) sesuai tokoh, dan kalimat yang terdengar seperti terjemahan
+    harfiah. Temuan masuk laporan_qa.json (kode GAYA_BAHASA, tingkat SARAN) dengan saran_perbaikan. -> jumlah temuan."""
+    lap = audit_qa_lokal(pr)
+    data = muat_entries(pr)
+    if not lap or not data:
+        return 0
+    es = data["entries"]
+    pola = pola_engine(pr)
+    bermasalah = {t["indeks"] for t in lap["temuan"]}
+    cerita, tokoh = baca_ringkasan(pr)
+    profil = {a: _urai_profil(sp) for a, _, sp in tokoh}
+    calon = [i for i, e in enumerate(es)
+             if i not in bermasalah and (e.get("pembicara") or "").strip() and e.get("kind") == "dialog"
+             and (e.get("translation") or "").strip() and e["translation"] != e["original"] and tag_sama(e["original"], e["translation"], pola)
+             and not e.get("tanda") == "ok"]
+    calon = calon[:maks]
+    if not calon:
+        print("  [QA-AI] tidak ada dialog bertokoh yang perlu diaudit.")
+        return 0
+    bhs = "Inggris" if tujuan_en() else "Indonesia"
+    sistem = (f"Kamu editor bahasa {bhs} untuk terjemahan game. Periksa setiap terjemahan: (1) kata ganti & sapaan sesuai "
+              "tokoh dan lawan bicaranya (aku/kamu, saya/Anda, hamba/Paduka) dan konsisten; (2) kalimat yang kaku atau terdengar "
+              "seperti terjemahan harfiah. Hanya laporkan yang benar-benar perlu diperbaiki. Pertahankan semua kode game "
+              "(mis. \\N[1], \\V[2], [r], {w}) persis. Balas HANYA JSON: "
+              '[{"id": nomor, "masalah": "penjelasan singkat", "saran": "terjemahan perbaikan"}]. Bila semua baik: [].')
+    global KOLAM
+    temuan, total = [], 0
+    for k in range(0, len(calon), per_batch):
+        kel = calon[k:k + per_batch]
+        nama = sorted({es[i]["pembicara"].strip() for i in kel})
+        prof = [f"- {n}: " + ", ".join(f"{x}={v}" for x, v in (profil.get(n) or {}).items() if v) for n in nama if profil.get(n)]
+        prompt = (("Ringkasan cerita:\n" + cerita[:500] + "\n\n" if cerita and cerita.strip() != "CERITA: -" else "")
+                  + ("Profil tokoh:\n" + "\n".join(prof) + "\n\n" if prof else "")
+                  + "Baris:\n" + "\n".join(json.dumps({"id": i, "pembicara": es[i]["pembicara"], "asli": es[i]["original"][:300],
+                                                       "terjemahan": es[i]["translation"][:300]}, ensure_ascii=False) for i in kel))
+        if os.environ.get("PENERJEMAH_TES"):
+            balas = json.dumps([{"id": kel[0], "masalah": "uji", "saran": es[kel[0]]["translation"] + "!"}])
+        else:
+            if KOLAM is None:
+                KOLAM = Kolam()
+                KOLAM.bangun()
+            balas, _, st = panggil_ai(prompt, sistem, suhu=0.2)
+            if st != "OK":
+                print(f"  [QA-AI] berhenti: {st}")
+                break
+        m = re.search(r"\[.*\]", balas or "", re.S)
+        try:
+            hasil = json.loads(m.group(0)) if m else []
+        except ValueError:
+            hasil = []
+        for h in hasil if isinstance(hasil, list) else []:
+            try:
+                i = int(h.get("id"))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if i not in kel:
+                continue
+            saran = str(h.get("saran") or "").strip()
+            e = es[i]
+            if saran and not tag_sama(e["original"], saran, pola):
+                saran = ""                                   # saran yang merusak kode game tidak ditawarkan
+            rel = bagian_untuk(e, data.get("engine") or pr.engine, data.get("nama_peta") or {})[0]
+            temuan.append({"id": e.get("id") or f"{rel}:{i}", "file": rel, "indeks": i, "tingkat": QA_SARAN, "kode": "GAYA_BAHASA",
+                           "pesan": str(h.get("masalah") or "")[:300], "asli": e["original"][:1000],
+                           "terjemahan": e["translation"][:1000], "saran_perbaikan": saran})
+            total += 1
+    lap["temuan"] += temuan
+    lap["ringkasan"]["saran"] += total
+    lap["audit_ai"] = {"waktu": time.strftime("%Y-%m-%dT%H:%M:%S"), "diperiksa": len(calon), "temuan": total}
+    simpan_json(os.path.join(pr.kerja, "laporan_qa.json"), lap)
+    print(f"  [QA-AI] {len(calon)} dialog diperiksa, {total} saran gaya bahasa -> laporan_qa.json")
+    return total
+
+
+def qa_terapkan_saran(pr, indeks):
+    """Terapkan saran_perbaikan dari laporan_qa.json untuk entri bernomor `indeks` (list). -> jumlah diterapkan."""
+    f = os.path.join(pr.kerja, "laporan_qa.json")
+    data = muat_entries(pr)
+    if not data or not os.path.exists(f):
+        return 0
+    lap = baca_json(f)
+    pola, es, n = pola_engine(pr), data["entries"], 0
+    mau = {int(x) for x in indeks}
+    for t in lap.get("temuan", []):
+        i = t.get("indeks")
+        if i in mau and t.get("saran_perbaikan") and 0 <= i < len(es) and es[i]["translation"] == t.get("terjemahan"):
+            if tag_sama(es[i]["original"], t["saran_perbaikan"], pola):
+                lama = es[i]["translation"]
+                es[i]["translation"] = t["saran_perbaikan"]
+                catat_riwayat(es[i], lama, "qa")
+                t["diterapkan"] = True
+                n += 1
+    if n:
+        simpan_teks(pr, data)
+        simpan_json(f, lap)
+    return n
 
 
 def qa_perbaiki_tag(pr):
@@ -27814,6 +28213,8 @@ def jalankan_pilihan(pr, p):
         lap = ringkas_qa_sebelum_inject(pr)
         if lap and not any(lap["ringkasan"].values()):
             print("  [QA] tidak ada temuan. Siap di-inject.")
+        if tanya("Audit gaya bahasa dengan AI juga (kata ganti, kalimat kaku; memakai kuota)? (y/n)", "n").lower().startswith("y"):
+            audit_gaya_ai(pr)
     elif p in ("?", "H"):
         tampil_panduan(pr)
     elif p == "E":

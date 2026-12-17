@@ -271,4 +271,70 @@ assert P.ubah_save_rgss(ob, {"gold": 50000}) == ["gold = 50000"] and ob[1].ivar[
 ob2 = P.marshal_baca_semua(P.marshal_tulis_semua(ob))
 assert ob2[1].ivar["@gold"] == 50000 and ob2[0][4] is ob2[0][5] and ob2[0][9] == 2 ** 120 and ob2[0][4].b.decode() == "勇者"
 ok("Ruby Marshal baca/tulis (save XP/VX/Ace)")
+
+# ---------- Asisten QA: tahap A (lokal), tahap B (AI tiruan), terapkan saran ----------
+class _PrQA:
+    engine, nama = "MV", "QA"
+    kerja = os.path.join(R, "_kerja", "QA")
+os.makedirs(_PrQA.kerja, exist_ok=True)
+_dq = {"engine": "MV", "entries": [
+    {"file": "Map001.json", "path": "events/1/0", "kind": "dialog", "original": r"\N[1]「行くぞ」", "translation": "[1]「Ayo」", "pembicara": "Taro"},
+    {"file": "Map001.json", "path": "events/1/1", "kind": "dialog", "original": "お前は誰だ？", "translation": "Siapa Anda?", "pembicara": "Taro"},
+    {"file": "Map001.json", "path": "events/1/2", "kind": "dialog", "original": "魔王を倒せ", "translation": "魔王を倒せ", "pembicara": "Raja"},
+    {"file": "Map001.json", "path": "events/1/3", "kind": "dialog", "original": "勇者よ", "translation": "Wahai pahlawan", "pembicara": "Raja"}]}
+_asli_fn = (P.muat_entries, P.simpan_teks, P.baca_istilah, P.baca_ringkasan, P.pola_engine)
+P.muat_entries = lambda pr: _dq
+P.simpan_teks = lambda pr, data, **k: None
+P.baca_istilah = lambda pr: [("勇者", "Pahlawan Agung")]
+P.baca_ringkasan = lambda pr: ("CERITA: Taro melawan raja iblis.", [("Taro", "Taro", "gender: pria")])
+P.pola_engine = lambda pr: P.KODE_RPGM
+lq = P.audit_qa_lokal(_PrQA)
+kode = sorted(t["kode"] for t in lq["temuan"])
+assert kode == ["BELUM_DITERJEMAHKAN", "ISTILAH_TIDAK_KONSISTEN", "TAG_RUSAK"], kode
+assert [t for t in lq["temuan"] if t["kode"] == "TAG_RUSAK"][0]["saran_perbaikan"] == r"\N[1]「Ayo」"
+assert P.qa_perbaiki_tag(_PrQA) == 1 and _dq["entries"][0]["translation"] == r"\N[1]「Ayo」"
+assert P.audit_gaya_ai(_PrQA) == 1
+lq = json.load(open(os.path.join(_PrQA.kerja, "laporan_qa.json"), encoding="utf-8"))
+g = [t for t in lq["temuan"] if t["kode"] == "GAYA_BAHASA"][0]
+assert P.qa_terapkan_saran(_PrQA, [g["indeks"]]) == 1 and _dq["entries"][g["indeks"]]["translation"] == g["saran_perbaikan"]
+assert _dq["entries"][g["indeks"]]["riwayat"][0]["t"] == g["terjemahan"]
+P.muat_entries, P.simpan_teks, P.baca_istilah, P.baca_ringkasan, P.pola_engine = _asli_fn
+ok("Asisten QA tahap A & B, terapkan saran")
+
+# ---------- Atlas / sprite sheet ----------
+from PIL import Image as _Im
+_at = _Im.new("RGBA", (512, 256), (0, 0, 0, 0))
+for (x, y, w, h) in [(10, 10, 120, 40), (200, 20, 150, 60), (40, 150, 300, 80)]:
+    _at.paste((255, 0, 0, 255), (x, y, x + w, y + h))
+k = sorted(P.atlas_dari_alpha(_at))
+assert len(k) == 3, k
+for (x, y, w, h), (ex, ey, ew, eh) in zip(k, sorted([(10, 10, 120, 40), (200, 20, 150, 60), (40, 150, 300, 80)])):
+    assert abs(x - ex) <= 3 and abs(y - ey) <= 3 and abs(w - ew) <= 4 and abs(h - eh) <= 4, (x, y, w, h)
+assert P.atlas_dari_alpha(_Im.new("RGB", (300, 300))) == []
+gdx = "\nui.png\nsize: 512,256\nformat: RGBA8888\nfilter: Linear,Linear\nrepeat: none\ntombol\n  rotate: false\n  xy: 10, 10\n  size: 120, 40\nlabel\n  rotate: true\n  xy: 200, 20\n  size: 60, 150\n"
+assert P._atlas_libgdx(gdx, "ui.png") == [(10, 10, 120, 40), (200, 20, 150, 60)]
+assert P._atlas_libgdx(gdx, "lain.png") == []
+tp = {"frames": {"a.png": {"frame": {"x": 1, "y": 2, "w": 30, "h": 20}}, "b.png": {"frame": {"x": 40, "y": 2, "w": 20, "h": 30}, "rotated": True}}, "meta": {"image": "ui.png"}}
+assert P._atlas_json(tp, "ui.png") == [(1, 2, 30, 20), (40, 2, 30, 20)]
+import plistlib
+pl = plistlib.dumps({"frames": {"a": {"frame": "{{5,6},{70,30}}", "rotated": False}, "b": {"textureRect": "{{80,6},{20,50}}", "textureRotated": True}}})
+assert P._atlas_plist(pl) == [(5, 6, 70, 30), (80, 6, 50, 20)]
+assert P.atlas_kotak(None, "img/biasa.png", _at) == []          # nama tidak berbau atlas, tanpa metadata
+assert len(P.atlas_kotak(None, "img/ui_atlas.png", _at)) == 3
+# pemetaan balik: AI menandai tulisan di sel pertama, kotak harus jatuh di potongan aslinya
+_kot = [(10, 10, 120, 40), (200, 20, 150, 60), (40, 150, 300, 80)]
+lembar, tata = P._atlas_lembar(_at, _kot)
+(ox, oy, ow, oh), (px, py, pw, ph), s = tata[1]
+LW, LH = lembar.size
+_vb = [{"box_2d": [(py - 5) * 1000 / LH, (px + pw * .2) * 1000 / LW, (py + ph * .5) * 1000 / LH, (px + pw * .8) * 1000 / LW],
+        "teks": "START", "terjemahan": "MULAI"}]
+_asli_v = P.panggil_gemini_gambar
+P.panggil_gemini_gambar = lambda b, m, pr: ([dict(x) for x in _vb], "OK")
+hb, stt = P.pindai_atlas(_at, [_kot[1]] + [_kot[0], _kot[2]], "p")
+P.panggil_gemini_gambar = _asli_v
+assert stt == "OK" and len(hb) == 1, hb
+y0, x0, y1, x1 = [v * d / 1000 for v, d in zip(hb[0]["box_2d"], (256, 512, 256, 512))]
+assert hb[0]["potongan"] == [200, 20, 150, 60]
+assert 199 <= x0 and x1 <= 351 and abs(y0 - 20) < 1.5 and y1 <= 81 and x1 - x0 > 80, (y0, x0, y1, x1)
+ok("Atlas / sprite sheet: metadata, alpha, lembar kontak, petakan balik")
 print(f"LULUS ({len(lulus)} uji)")

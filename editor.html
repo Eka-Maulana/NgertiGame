@@ -668,6 +668,46 @@ function cek(i){
   for(k in ct){var d2=ct[k]-(co[k]||0);for(var n2=0;n2<d2;n2++) l.push(k)}
   return {s:(h.length||l.length)?"error":"aman",hilang:h,lebih:l};
 }
+// cermin perbaiki_kode_rpgm() di penerjemah.py: \N[1] yang jadi [1], \[1], N[1], \\N[1]; \V/C/I/P/G[n] tanpa backslash
+function reEsc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}
+function hitungStr(s,x){var n=0,k=0;while((k=s.indexOf(x,k))>=0){n++;k+=x.length}return n}
+function perbaikiKode(asli,tl){
+  if(!tl||(asli||"").indexOf("\\")<0) return tl;
+  var re=/\\([A-Za-z]{1,2})\[(\d+)\]/g,m,sudah={};
+  while((m=re.exec(asli))){
+    var kode=m[1],n=m[2],utuh="\\"+kode+"["+n+"]";
+    if(sudah[utuh]) continue;sudah[utuh]=1;
+    if(asli.indexOf("\\"+utuh)<0) tl=tl.replace(new RegExp("\\\\{2,}"+reEsc(kode)+"\\["+n+"\\]","g"),function(){return utuh});
+    var kurang=hitungStr(asli,utuh)-hitungStr(tl,utuh);
+    if(kurang<=0) continue;
+    var pola=kode.toUpperCase()==="N"?"\\\\\\["+n+"\\]|(?<![\\\\A-Za-z])[Nn]\\["+n+"\\]|(?<![\\\\\\w\\]])\\["+n+"\\]"
+      :"(?<![\\\\A-Za-z])"+reEsc(kode)+"\\["+n+"\\]";
+    tl=tl.replace(new RegExp(pola,kode.length===1?"gi":"g"),function(x){if(kurang>0){kurang--;return utuh}return x});
+  }
+  return tl;
+}
+function saranKode(i){
+  var e=data.entries[i],t=e.translation||"";if(!t.trim()||t===e.original) return null;
+  var b=perbaikiKode(e.original,t);if(b===t) return null;
+  var co=hitung(kodeDari(e.original,e)),cb=hitung(kodeDari(b,e)),k;
+  for(k in co) if(co[k]!==(cb[k]||0)) return null;
+  for(k in cb) if(cb[k]!==(co[k]||0)) return null;
+  return b;
+}
+function pulihkanKodeIni(){
+  if(!daftar.length) return;var b=saranKode(daftar[pos]);if(b===null) return;
+  $("tl").value=b;$("tl").oninput();tampil();
+}
+function pulihkanKodeSemua(){
+  var n=0;
+  for(var i=0;i<data.entries.length;i++){
+    if(stat[i].s!=="error") continue;var b=saranKode(i);if(b===null) continue;
+    var e=data.entries[i];e.translation=b;if(b!==awal[i]) edit[i]=1;
+    if(metaDari(e)!==awalMeta[i]) ubahMeta[i]=1;perbarui(i);n++;
+  }
+  if(n){tandai();simpanDraf();tampil()}
+  return n;
+}
 // cermin cek_kembar_db(): per kategori (file + path tanpa angka), terjemahan sama untuk asli berbeda
 function hitungKembar(){
   kembar={};if(!punya("cek_kembar")) return;
@@ -866,6 +906,7 @@ function status(i){
     b='<div class="ban er"><span class="ic">✗</span><div><b>Perlu diperbaiki: kode game tidak sama dengan teks asli</b>Selama belum diperbaiki, baris ini tidak dimasukkan ke game (teks asli yang tampil). Lihat kode yang kurang/berlebih di bawah.</div></div>';
     if(st.hilang.length) d+='Kode yang <b>kurang</b> (salin ke terjemahan): '+st.hilang.map(function(x){return "<code>"+esc(x)+"</code>"}).join(" ")+"<br>";
     if(st.lebih.length) d+='Kode yang <b>berlebih / berubah</b> (hapus atau betulkan): '+st.lebih.map(function(x){return "<code>"+esc(x)+"</code>"}).join(" ");
+    if(saranKode(i)!==null) d+='<div style="margin-top:6px"><button class="btn" onclick="pulihkanKodeIni()">🔧 Pulihkan kode otomatis</button> <span class="sv">'+esc(saranKode(i))+'</span></div>';
   }else if(st.s==="aman"){
     b='<div class="ban ok"><span class="ic">✓</span><div><b>Aman</b>Kode game sudah sama dengan asli. Terjemahan ini akan dimasukkan ke game.</div></div>';
   }else if(st.s==="sama"&&e.kamus==="setara"){
@@ -1364,6 +1405,8 @@ function isiRingkasan(){
   else if(tabAktif==="p"){for(var i2=0;i2<data.entries.length;i2++) if(mut[i2]&&mut[i2].length) keys.push(i2)}
   else{for(var i=0;i<data.entries.length;i++) if(stat[i].s==="error") keys.push(i)}
   if(!keys.length) h='<p class="sv">'+(tabAktif==="b"?"Belum ada entri yang kamu ubah.":tabAktif==="p"?"Tidak ada peringatan mutu.":"Tidak ada entri bermasalah. Semua aman.")+'</p>';
+  if(tabAktif==="m"){var nb=keys.filter(function(i){return saranKode(i)!==null}).length;
+    if(nb) h+='<p><button class="btn" id="ovPulih">🔧 Perbaiki otomatis '+nb+' kode \\N[x]/\\V[x] yang rusak</button></p>'}
   keys.slice(0,300).forEach(function(i){
     var e=data.entries[i],st=stat[i];
     h+='<div class="it" data-i="'+i+'"><div class="n">#'+(e.no!==undefined?e.no:i)+' · '+esc(grupOf[i]||e.file||"")+(e.pembicara?' · 🗣 '+esc(e.pembicara):"")+(ubahMeta[i]?' · <b>info diubah</b>':"")+(stat[i].s==="error"?' · <b style="color:var(--wr)">akan dilewati</b>':"")+'</div>';
@@ -1380,6 +1423,7 @@ function isiRingkasan(){
   });
   if(keys.length>300) h+='<p class="sv">Menampilkan 300 pertama dari '+keys.length+'.</p>';
   $("lst").innerHTML=h;
+  if($("ovPulih")) $("ovPulih").onclick=function(e){e.stopPropagation();var n=pulihkanKodeSemua();isiRingkasan();alert(n+" baris diperbaiki. Tekan 💾 Simpan agar tersimpan.")};
   $("tabB").textContent="Berubah ("+jmlUbah()+")";
   $("tabM").textContent="Bermasalah ("+jmlMasalah+")";$("tabP").textContent="Perhatian ("+jmlMutu+")";
   ["b","m","p","i"].forEach(function(k){$("tab"+k.toUpperCase()).className="btn"+(tabAktif===k?" on":"")});

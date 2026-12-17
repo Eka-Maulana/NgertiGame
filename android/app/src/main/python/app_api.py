@@ -1561,6 +1561,7 @@ def atur_mesin(opsi):
 _OPSI_LANJUT = {
     "gunakan_rust_core": bool, "unity_pindai_biner": bool, "verifikasi_pasca_kompilasi": bool,
     "kecualikan_tileset_kompresi": bool, "fix_garis_hitam_webview": bool, "apk_cheat": bool, "apk_auto_dash": bool,
+    "qa_sebelum_inject": bool, "atlas_otomatis": bool,
     "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),
@@ -1620,6 +1621,19 @@ def qa_perbaiki(folder):
     pr = _pr(folder)
     n = P.qa_perbaiki_tag(pr)
     return {"diperbaiki": n, "laporan": P.audit_qa_lokal(pr)}
+
+
+def qa_gaya_ai(folder, maks=60):
+    """QA tahap B: audit gaya bahasa dengan AI (memakai kuota). -> laporan_qa.json terbaru."""
+    pr = _pr(folder)
+    P.audit_gaya_ai(pr, int(maks or 60))
+    return P.baca_json(os.path.join(pr.kerja, "laporan_qa.json"))
+
+
+def qa_terapkan(folder, indeks):
+    """Terapkan saran_perbaikan laporan QA untuk nomor entri terpilih."""
+    pr = _pr(folder)
+    return {"diterapkan": P.qa_terapkan_saran(pr, indeks or []), "laporan": P.audit_qa_lokal(pr)}
 
 
 def bersihkan_cepat(mode="aman"):
@@ -1985,7 +1999,7 @@ def aktivitas_hapus_riwayat():
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
-_BOLEH_LATAR = ("qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+_BOLEH_LATAR = ("qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
@@ -2179,7 +2193,7 @@ def pc_berhenti():
     return {"aktif": False}
 
 
-_BOLEH = {"qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
+_BOLEH = {"qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
           "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "penyedia_lain_daftar": penyedia_lain_daftar,

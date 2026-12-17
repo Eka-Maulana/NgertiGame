@@ -488,6 +488,7 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | `auto_arsip_proyek_hari` | 30 | Proyek tidak disentuh lebih dari N hari dengan progres < 10% ditandai *terbengkalai*. |
 | `kecualikan_tileset_kompresi` | true | Kompres: gambar di `tilesets/`, `characters/`, `system/`, `animations/`, `sv_actors/`, `parallaxes/` dsb. hanya lossless (optipng). |
 | `qa_sebelum_inject` | true | Asisten QA dijalankan otomatis sebelum Inject. |
+| `atlas_otomatis` | true | Terjemahkan gambar: atlas/sprite sheet dipecah per potongan sebelum dibaca AI (lihat bagian 19). |
 | `fix_garis_hitam_webview` | true | Menu W: sisipkan `OCG_TILE_FIX` ke `index.html`. |
 | `mode_render_apk` | tajam | `tajam` (NEAREST + pixelated, untuk pixel-art) / `halus` (hanya ROUND_PIXELS, untuk ilustrasi HD). |
 | `apk_mode_layar` | normal | `normal` (rasio asli) / `stretch` (memenuhi layar, koordinat sentuh dikoreksi). |
@@ -788,7 +789,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
-- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA; alat uji save (LZString, Ruby Marshal, debug Ren'Py); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
+- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; alat uji save (LZString, Ruby Marshal, debug Ren'Py); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
 - **2026.12.13-j** (aplikasi 1.2.1)
   - **Uji main pintar** (MV/MZ): teks yang tampil dicatat, laporan sesi (cakupan, teks lolos, kepanjangan, huruf hilang, galat), ketuk 📝 → editor, **pratinjau tanpa inject**, alat penguji (turbo, lewati dialog, teleport, uang & barang). Teks lolos dipasang lewat plugin `OCT_TeksLolos.js` saat Inject.
   - **Profil tokoh**, **ringkasan game** di tab Periksa, **edit dari PC lewat Wi-Fi**.
@@ -957,6 +958,17 @@ Setiap fungsi punya padanan Python dengan hasil identik (`tests/tes_lanjut.py` m
 ### Asisten QA (menu 18, otomatis sebelum Inject)
 Tanpa token AI. Kode `\N[1]`/`\n[1]` yang berubah jadi `[1]`, `\[1]`, `N[1]` atau `\\N[1]`, dan `\V/C/I/P/G[n]` yang kehilangan backslash dipulihkan otomatis (hanya kode yang ada di teks asli). Sisanya ditulis ke `_kerja/<game>/laporan_qa.json`: `TAG_RUSAK` (kritis, tidak disuntik), `TEKS_TERPOTONG_UI`, `BELUM_DITERJEMAHKAN` (peringatan), `ISTILAH_TIDAK_KONSISTEN` (saran). Aplikasi: endpoint `qa_audit` dan `qa_perbaiki`.
 
+**Tahap B (AI, opsional)**: menu 18 menawarkan *Audit gaya bahasa dengan AI*. Dialog dikirim per 15 kalimat bersama ringkasan cerita dan profil tokoh; AI hanya melaporkan kalimat yang sapaannya tidak cocok dengan tokoh, kaku/terjemahan harfiah, atau melenceng dari glosarium. Temuan berkode `GAYA_BAHASA` (berisi `saran_perbaikan`) ditambahkan ke `laporan_qa.json`; tidak ada yang diubah sampai saran diterapkan (`qa_terapkan_saran`, tercatat di riwayat kalimat sehingga bisa dikembalikan). Aplikasi: endpoint `qa_gaya_ai` dan `qa_terapkan`.
+
+**Editor (`editor.html`)**: bila kode `\N[x]`/`\V[x]` di terjemahan rusak, banner galat menampilkan tombol **🔧 Pulihkan kode otomatis**, dan tab ringkasan punya tombol **Perbaiki otomatis N kode** untuk seluruh berkas (aturan sama dengan Python; hanya dipakai bila jumlah kode lalu cocok dengan teks asli).
+
+### Penerjemah texture atlas / sprite sheet
+Saat *Terjemahkan gambar* memindai, gambar yang merupakan atlas dipecah dulu per potongan (`atlas_otomatis`, aktif bawaan):
+- Potongan diambil dari metadata bertetangga bila ada: LibGDX `.atlas` (`xy`/`size` atau `bounds`, `rotate`), TexturePacker / Phaser `.json` (`frames[*].frame`, `rotated`), Cocos2d `.plist` (`frame`/`textureRect`). Hanya region milik halaman gambar itu yang dipakai.
+- Tanpa metadata, untuk berkas bernama *atlas/sheet/sprite/packed*: potongan dicari dari bagian tidak transparan (alpha > 15, celah ≤ 4 px digabung, minimal 24×12 px).
+- Hingga 16 potongan disusun jadi satu lembar kontak yang diperbesar (≤ 4×) dan dikirim ke AI. Kotak hasil AI dipetakan kembali ke koordinat gambar asli dan **dijepit ke potongannya**, jadi tulisan baru tidak meluber ke sprite tetangga. Status pindai mencatat jumlah potongan (`atlas`).
+
+
 ### Alat uji save (menu 17)
 - **MV** `.rpgsave` (LZString base64, implementasi Python identik dengan pustaka JS) dan **MZ** `.rmmzsave` (zlib): gold, simpan & menu di mana saja, switch ON, variabel, pindah peta saat dimuat.
 - **XP/VX/VX Ace** `Save*.rxdata/rvdata/rvdata2`: pembaca & penulis **Ruby Marshal 4.8** murni Python (tanpa Ruby), tulis ulang identik byte demi byte untuk bagian yang tidak diubah. Gold (`Game_Party`), switch, variabel, `Game_System` simpan/menu.
@@ -979,5 +991,4 @@ Tanpa token AI. Kode `\N[1]`/`\n[1]` yang berubah jadi `[1]`, `\[1]`, `N[1]` ata
 ### Belum dikerjakan (dan alasannya)
 - **Runtime native untuk porting** (Ren'Py, mkxp-z, Kirikiroid2, Godot, EasyRPG) dan **debug tester native**: butuh membangun dan memaketkan mesin game utuh per engine; di luar cakupan perubahan ini. Game XP/VX/Ace tetap disarankan lewat JoiPlay.
 - **Dekripsi cxdec / NeXAS / Entis / Siglus versi baru**: kunci & algoritma berbeda per judul; tanpa contoh game tidak bisa diuji dengan benar.
-- **Penerjemah texture atlas / sprite sheet**: butuh pemotongan per tombol dan penggambaran ulang yang presisi; belum dibuat.
-- **Audit gaya bahasa AI (QA tahap B)**, **flag galeri KiriKiri (.ksd)**, migrasi penyimpanan ke SQLite, dan MediaCodec: belum.
+- **Flag galeri KiriKiri (.ksd)**, migrasi penyimpanan ke SQLite, dan MediaCodec: belum.
