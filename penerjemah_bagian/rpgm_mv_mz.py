@@ -345,6 +345,104 @@ def js_literals(src):
 ESC_JS = {"n": "\n", "t": "\t", '"': '"', "'": "'", "\\": "\\", "/": "/"}
 
 
+def js_template(src):
+    """Potongan teks di template literal `...${...}...` -> [(awal, akhir)]. Bagian ${...} dilewati (kurung seimbang,
+    string di dalamnya ikut dilewati); template bertag (String.raw`...`) dilewati karena aturan escape-nya lain.
+    Dinomori terpisah (T0, T1, ...) supaya nomor literal '...'/"..." (S0, S1, ...) dari ekstrak lama tidak bergeser."""
+    out, lit = [], js_literals(src)
+    di_lit = sorted((a - 1, b + 1) for a, b, _ in lit)
+    i, n, k = 0, len(src), 0
+    while i < n:
+        while k < len(di_lit) and di_lit[k][1] <= i:
+            k += 1
+        if k < len(di_lit) and di_lit[k][0] <= i < di_lit[k][1]:
+            i = di_lit[k][1]
+            continue
+        c = src[i]
+        if c == "/" and src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c == "/" and src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        if c != "`":
+            i += 1
+            continue
+        sebelum = src[max(0, i - 12):i].rstrip()
+        bertag = bool(re.search(r"[\w$)\]]$", sebelum)) and not re.search(
+            r"(^|[^\w$])(return|typeof|case|in|of|else|do|void|delete|new|throw|yield|await)$", sebelum)
+        j, awal, seg = i + 1, i + 1, []
+        while j < n and src[j] != "`":
+            if src[j] == "\\":
+                j += 2
+                continue
+            if src.startswith("${", j):
+                seg.append((awal, j))
+                d, j = 1, j + 2
+                while j < n and d:
+                    ch = src[j]
+                    if ch in "\"'`":
+                        q, j = ch, j + 1
+                        while j < n and src[j] != q:
+                            j += 2 if src[j] == "\\" else 1
+                    elif ch == "{":
+                        d += 1
+                    elif ch == "}":
+                        d -= 1
+                    j += 1
+                awal = j
+                continue
+            j += 1
+        if j < n:
+            seg.append((awal, j))
+            if not bertag:
+                out += [(a, b) for a, b in seg if b > a]
+        i = j + 1
+    return out
+
+
+def js_buka_tpl(raw):
+    return re.sub(r"\\(.)", lambda m: {"`": "`", "$": "$", "{": "{"}.get(m.group(1)) or ESC_JS.get(m.group(1), m.group(0)), raw, flags=re.S)
+
+
+def js_tutup_tpl(teks):
+    t = teks.replace("\\", "\\\\").replace("\r", "").replace("`", "\\`").replace("${", "\\${")
+    return t.replace("\n", "\\n")
+
+
+def js_kerangka(src):
+    """Isi file .js di luar semua literal string/template: harus sama sebelum dan sesudah inject."""
+    rentang = sorted([(a, b) for a, b, _ in js_literals(src)] + js_template(src))
+    out, pos = [], 0
+    for a, b in rentang:
+        out.append(src[pos:a])
+        pos = b
+    out.append(src[pos:])
+    return "\x00".join(out)
+
+
+def js_cek_node(teks):
+    """True/False hasil `node --check`; None bila node tidak ada (HP) atau gagal dijalankan."""
+    node = shutil.which("node")
+    if not node:
+        return None
+    import tempfile, subprocess
+    fd, tmp = tempfile.mkstemp(suffix=".js")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(teks)
+        return subprocess.run([node, "--check", tmp], capture_output=True, timeout=30).returncode == 0
+    except Exception:
+        return None
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
 def js_buka(raw):
     return re.sub(r"\\(.)", lambda m: ESC_JS.get(m.group(1), m.group(0)), raw, flags=re.S)
 
@@ -434,13 +532,14 @@ def mv_js_ekstrak(pr, bahasa, tinjau=None, aturan_plugin=()):
                 src = _baca(pr.cadangkan(p), encoding="utf-8-sig")
             except Exception:
                 continue
-            for k, (a, b, q) in enumerate(js_literals(src)):
-                t = js_buka(src[a:b])
+            potongan = [(f"S{k}", js_buka(src[a:b])) for k, (a, b, q) in enumerate(js_literals(src))]
+            potongan += [(f"T{k}", js_buka_tpl(src[a:b])) for k, (a, b) in enumerate(js_template(src))]
+            for kode, t in potongan:
                 if layak_js(t, bahasa):
                     if tinjau is None:
-                        hasil.append(entri(pr.rel(p), f"S{k}", t, "js"))
+                        hasil.append(entri(pr.rel(p), kode, t, "js"))
                     else:
-                        tinjau.append(_entri_tinjau(pr.rel(p), f"S{k}", t, "js_literal", alasan="js:" + f))
+                        tinjau.append(_entri_tinjau(pr.rel(p), kode, t, "js_literal", alasan="js:" + f))
     return hasil
 
 
@@ -486,20 +585,43 @@ def mv_js_inject(pr, daftar, lap):
                 f.write(awal + "[\n" + isi + "\n]" + akhir)
         else:
             src = _baca(sumber, encoding="utf-8-sig")
-            lit = js_literals(src)
-            peta = {int(e["path"][1:]): (e, tl) for e, tl in lst}
+            peta = {e["path"]: (e, tl) for e, tl in lst}
+            ganti = []          # (awal, akhir, teks baru, entri)
+            for k, (a, b, q) in enumerate(js_literals(src)):
+                if f"S{k}" in peta:
+                    e, tl = peta[f"S{k}"]
+                    if js_buka(src[a:b]) == e["original"]:
+                        ganti.append((a, b, js_tutup(tl, q), e))
+                    else:
+                        lap.lewati(e, "isi file .js berubah")
+            for k, (a, b) in enumerate(js_template(src)):
+                if f"T{k}" in peta:
+                    e, tl = peta[f"T{k}"]
+                    if js_buka_tpl(src[a:b]) == e["original"]:
+                        ganti.append((a, b, js_tutup_tpl(tl), e))
+                    else:
+                        lap.lewati(e, "isi file .js berubah")
             potong, pos = [], 0
-            for k, (a, b, q) in enumerate(lit):
-                if k in peta and js_buka(src[a:b]) == peta[k][0]["original"]:
-                    potong.append(src[pos:a])
-                    potong.append(js_tutup(peta[k][1], q))
-                    pos = b
-                    lap.dipakai += 1
-                elif k in peta:
-                    lap.lewati(peta[k][0], "isi file .js berubah")
+            for a, b, t, _ in sorted(ganti, key=lambda x: x[0]):
+                potong += [src[pos:a], t]
+                pos = b
             potong.append(src[pos:])
+            baru = "".join(potong)
+            # pengaman: kode di luar teks harus tetap sama persis, dan (bila node ada) sintaks JS harus tetap sah
+            salah = ""
+            if ganti and js_kerangka(baru) != js_kerangka(src):
+                salah = "kode di luar teks ikut berubah"
+            elif ganti and js_cek_node(baru) is False and js_cek_node(src) is not False:
+                salah = "sintaks JavaScript jadi tidak sah"
+            if salah:
+                for _, _, _, e in ganti:
+                    lap.lewati(e, f"{nama}: {salah}; file dikembalikan ke asli")
+                baru = src
+                print(f"  [Peringatan] {nama}: {salah} setelah terjemahan dipasang; file dibiarkan asli.")
+            else:
+                lap.dipakai += len(ganti)
             with open(tujuan, "w", encoding="utf-8") as f:
-                f.write("".join(potong))
+                f.write(baru)
 
 
 # ---------- aturan ekstrak buatan pengguna (MV/MZ): notetag & parameter plugin; opsi ekstrak per game ----------
