@@ -395,13 +395,15 @@ def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
 
 _ZIP_SIMPAN_EXT = (".so", ".arsc", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ogg", ".mp3", ".m4a", ".wav", ".opus",
                    ".mp4", ".webm", ".ogv", ".obb", ".zip", ".7z", ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_",
-                   ".m4a_")
+                   ".m4a_", ".ress", ".resource", ".bundle", ".unity3d")
 
 
 def _metode_zip_apk(nama, metode):
     """Aturan kompresi isi APK (Android 11+): lib/*.so & resources.arsc WAJIB tanpa kompresi (STORED, rata 4096/4)
     agar tidak 'UnsatisfiedLinkError'/gagal pasang; media yang sudah terkompresi juga STORED (lebih cepat, tidak
-    membuang daya). Entri lain mengikuti aslinya."""
+    membuang daya). Unity: .resS/.resource dibaca langsung dari APK (audio/video streaming, tekstur), sehingga
+    build Unity sendiri menyimpannya tanpa kompresi (noCompress); asset bundle (.bundle/.unity3d) sudah terkompresi
+    sendiri dan AssetBundle.LoadFromFile butuh entri STORED. Entri lain mengikuti aslinya."""
     low = nama.lower()
     if low == "resources.arsc" or (low.startswith("lib/") and low.endswith(".so")):
         return 0

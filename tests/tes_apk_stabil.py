@@ -90,4 +90,47 @@ for folder, ada, tidak in (("AudioMV", "Tema.m4a", "Tema.ogg"), ("AudioMZ", "Tem
     assert "assets/www/audio/se/Klik.ogg" in nm and "assets/www/audio/se/Pintu.m4a" in nm
     assert "audioFileExt" not in android_js                 # MV tetap memakai m4a bawaannya
 print("  ok: APK web tanpa audio kembar")
+
+# ---------- Unity: .resS/.resource/bundle tanpa kompresi, StreamingAssets ke akar assets/ ----------
+for n in ("assets/bin/Data/sharedassets0.assets.resS", "assets/bin/Data/sharedassets0.resource", "assets/hd.bundle",
+          "assets/x.unity3d", "assets/bin/Data/Video.RESS"):
+    assert P._metode_zip_apk(n, 8) == 0, n
+assert P._metode_zip_apk("assets/bin/Data/level0", 8) == 8 and P._metode_zip_apk("assets/data.json", 8) == 8
+assert P.nama_apk_unity("StreamingAssets/video/op.mp4") == "assets/video/op.mp4"
+assert P.nama_apk_unity("streamingassets/cfg.json") == "assets/cfg.json"
+assert P.nama_apk_unity("StreamingAssets/bin/x") == "assets/bin/Data/StreamingAssets/bin/x"
+assert P.nama_apk_unity("StreamingAssets/oct_pembungkus.json") == "assets/bin/Data/StreamingAssets/oct_pembungkus.json"
+assert P.nama_apk_unity("level0") == "assets/bin/Data/level0" and P.nama_apk_unity("Managed/A.dll") == "assets/bin/Data/Managed/A.dll"
+print("  ok: aturan entri Unity (tanpa kompresi, StreamingAssets)")
+
+u = os.path.join(R, "UjiUnity")
+tulis(os.path.join(u, "Uji_Data", "globalgamemanagers"), b"\0" * 20 + b"2019.4.31f1\0" + b"\0" * 64)
+tulis(os.path.join(u, "Uji_Data", "Managed", "Assembly-CSharp.dll"), b"MZ")
+tulis(os.path.join(u, "Uji_Data", "sharedassets0.assets.resS"), b"T" * 5000)
+tulis(os.path.join(u, "Uji_Data", "StreamingAssets", "video", "op.mp4"), b"V" * 5000)
+tulis(os.path.join(u, "Uji_Data", "StreamingAssets", "teks.json"), b"{}" * 2000)
+ftpl = os.path.join(R, "_tpl_unity.apk")
+with zipfile.ZipFile(ftpl, "w") as z:
+    z.writestr("AndroidManifest.xml", axml_mini(["manifest", "com.ngerti.templat", "Templat"]))
+    z.writestr("classes.dex", b"dex\n035")
+    z.writestr("lib/armeabi-v7a/libunity.so", b"\x7fELF" + b"\0" * 64 + b"2019.4.31f1_abc")
+    z.writestr("lib/armeabi-v7a/libmonobdwgc-2.0.so", b"\x7fELF")
+    z.writestr("assets/bin/Data/Managed/mscorlib.dll", b"MZ")
+    z.writestr("assets/bin/Data/unity default resources", b"R")
+P.axml_atur_label = lambda man, nama: man          # manifest tiruan tanpa atribut label (yang diuji isi assets/)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    ok = P.aksi_apk_unity(u, {"templat": ftpl, "nama": "Uji Unity", "unduh": False})
+log = buf.getvalue()
+hasil = P.file_apk_porting(u)
+if not os.path.exists(hasil):
+    hasil = hasil[:-4] + "_belum_ditandatangani.apk"
+assert os.path.exists(hasil), log[-2000:]
+with zipfile.ZipFile(hasil) as z:
+    info = {i.filename: i for i in z.infolist()}
+assert "assets/video/op.mp4" in info and "assets/teks.json" in info, sorted(info)
+assert not any(n.startswith("assets/bin/Data/StreamingAssets/") for n in info), sorted(info)
+assert info["assets/bin/Data/sharedassets0.assets.resS"].compress_type == 0
+assert info["assets/video/op.mp4"].compress_type == 0 and info["assets/teks.json"].compress_type == 8
+print("  ok: APK Unity (StreamingAssets di akar assets/, .resS tanpa kompresi)")
 print("LULUS tes_apk_stabil")
