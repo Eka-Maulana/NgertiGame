@@ -793,7 +793,7 @@ pip install requests
 python tests/jalankan.py
 ```
 
-Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. Setelah itu `tes_mutu.py` (mutu & bahasa tujuan), `tes_gambar.py` (tulisan di gambar) dan `tes_jelajah.py` (penjelajah berkas: TLG, XYZ, MV terenkripsi, arsip, ekspor, ganti). `tes_editor.py` memeriksa alat editor, debug & Uji main (peta, laporan sesi, teks lolos, plugin teks lolos, ganti huruf, pratinjau), profil tokoh, ringkasan game, dan server edit dari PC. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
+Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. Setelah itu `tes_mutu.py` (mutu & bahasa tujuan), `tes_ai.py` (jalur AI dengan penyedia tiruan: kuota habis, HTTP 429, key ditolak, balasan rusak), `tes_gambar.py` (tulisan di gambar) dan `tes_jelajah.py` (penjelajah berkas: TLG, XYZ, MV terenkripsi, arsip, ekspor, ganti). `tes_editor.py` memeriksa alat editor, debug & Uji main (peta, laporan sesi, teks lolos, plugin teks lolos, ganti huruf, pratinjau), profil tokoh, ringkasan game, dan server edit dari PC. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
 ## 18. Riwayat versi
 
