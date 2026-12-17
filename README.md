@@ -28,7 +28,7 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## 🧪 Segera di versi 1.3.0 (belum dirilis)
+## Versi 1.3.1
 
 Nama baru: **One Click Translate kini bernama NgertiGame**. Folder kerja lama (`OneClickTranslate`) tetap dipakai, dan pembaruan otomatis tetap jalan.
 
@@ -50,6 +50,10 @@ Nama baru: **One Click Translate kini bernama NgertiGame**. Folder kerja lama (`
 | 📲 **Porting game PC ke Android** | Pemeriksa kelayakan (bisa / bersyarat / tidak) lalu pembuat APK untuk **Godot 3/4**, **LÖVE 11**, **Unity Mono** (templat per versi dibuat otomatis oleh GitHub Actions, plus pembaca log error dengan AI), dan RPG Maker. Tombol layar bisa diatur posisinya; APK dicek kesiapan HP 16 KB. |
 | 🧊 **Lebih ringan & adem** | Log proses digambar bertahap, efek blur dihapus, animasi tidak menggambar ulang layar, dan polling serta notifikasi lebih jarang. HP tidak cepat panas saat menerjemahkan lama. |
 | 🔧 **Ekstraksi lebih kuat** | Godot `.res` terkompresi (RSCC), Unity MonoBehaviour tanpa typetree, KiriKiri teks tersamar & XP3 ber-XOR, save Ren'Py `defaultdict`. |
+| 📝 **Terjemahan VN & Ren'Py lebih rapi** | Terjemahan VN dibungkus sesuai lebar baris asli game, dan pratinjau editor memakai lebar yang sama dengan Inject. Ren'Py kini ikut menerjemahkan `extend`, pembicara berupa teks, dialog beberapa baris, dan teks UI. Plugin pembungkus baris MV/MZ dikenali, dan teks template di plugin JS ikut diambil. |
+| 💾 **Simpan berkala + jurnal** | Hanya bagian yang berubah yang disusun ulang, dan jurnal per batch membuat terjemahan bisa dilanjutkan setelah proses terhenti. |
+| 🗂️ **Folder `_game/`** | Game baru disimpan di satu folder `_game/`. Game lama dipindah sekali saat aplikasi dibuka; nama bentrok dan folder yang bukan game dibiarkan, dan semuanya dicatat di `_kerja/pindah_folder_game.log`. |
+| ⚡ **Dekoder VN di Rust** | `Scene.pck` Siglus yang dikemas ulang kini sekitar 3x lebih kecil. Arsip AGE, Escu:de, BGI dan gambar TLG dibuka di Rust dengan hasil yang sama persis dengan Python. |
 | 🛡️ **Lebih aman** | Path arsip berbahaya (`..`) ditolak, API key disensor dari log, APK diperiksa setelah dibuat (perataan & tanda tangan), log bertingkat dengan ringkasan. |
 
 ## Versi 1.2.1
