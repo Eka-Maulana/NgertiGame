@@ -46,4 +46,6 @@ if jalan("tes_renpy.py", os.path.join(kerja, "_renpy"))[0]:
     sys.exit("GAGAL: tes_renpy")
 if jalan("tes_bungkus_vn.py", os.path.join(kerja, "_bungkus_vn"))[0]:
     sys.exit("GAGAL: tes_bungkus_vn")
+if jalan("tes_simpan_jurnal.py", os.path.join(kerja, "_simpan_jurnal"))[0]:
+    sys.exit("GAGAL: tes_simpan_jurnal")
 print("LULUS")
