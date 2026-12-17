@@ -91,6 +91,35 @@ for folder, ada, tidak in (("AudioMV", "Tema.m4a", "Tema.ogg"), ("AudioMZ", "Tem
     assert "audioFileExt" not in android_js                 # MV tetap memakai m4a bawaannya
 print("  ok: APK web tanpa audio kembar")
 
+# ---------- tawaran Kecilkan ukuran sebelum APK web, video 720p hanya untuk kompres kali itu ----------
+pr = P.siapkan_game(os.path.join(R, "AudioMZ"))
+tulis(os.path.join(pr.folder, "movies", "op.webm"), b"v" * 100)
+dipanggil = []
+asli_kompres = P.aksi_kompres
+
+
+def kompres_palsu(p):
+    dipanggil.append(P.SET.get("video_tinggi_maks"))
+    shutil.copytree(p.folder, os.path.join(P.DIR_ANDROID, p.nama), dirs_exist_ok=True)
+
+
+P.aksi_kompres = kompres_palsu
+P.SET["video_tinggi_maks"] = 0
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P._kompres_dulu(pr, {"kompres": False}) is False and not dipanggil
+    P.aksi_apk_web(pr, {"kompres": True, "video_720": True, "nama": "Uji Audio", "orientasi": "landscape",
+                        "layar": "normal", "kontrol": "mati", "menu_ringan": False})
+assert dipanggil == [720] and P.SET["video_tinggi_maks"] == 0, (dipanggil, P.SET["video_tinggi_maks"])
+assert P._ada_video(pr.folder) and not P._ada_video(os.path.join(pr.folder, "data"))
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):                  # salinan _android sudah ada: langsung dipakai, tanpa kompres lagi
+    P.aksi_apk_web(pr, {"sumber": "kecil", "nama": "Uji Audio", "orientasi": "landscape", "layar": "normal",
+                        "kontrol": "mati", "menu_ringan": False})
+assert len(dipanggil) == 1 and "salinan yang sudah dikecilkan" in buf.getvalue()
+P.aksi_kompres = asli_kompres
+shutil.rmtree(os.path.join(P.DIR_ANDROID, pr.nama), ignore_errors=True)
+print("  ok: Kecilkan ukuran ditawarkan sebelum APK web, video 720p tidak mengubah pengaturan")
+
 # ---------- Unity: .resS/.resource/bundle tanpa kompresi, StreamingAssets ke akar assets/ ----------
 for n in ("assets/bin/Data/sharedassets0.assets.resS", "assets/bin/Data/sharedassets0.resource", "assets/hd.bundle",
           "assets/x.unity3d", "assets/bin/Data/Video.RESS"):

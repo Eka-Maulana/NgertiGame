@@ -2495,6 +2495,39 @@ def file_apk_web(pr):
     return os.path.join(DIR_APK_HASIL, f"{aman_nama(pr.nama)}_android.apk")
 
 
+def _ada_video(folder):
+    for r, ds, fs in os.walk(folder):
+        ds[:] = [d for d in ds if not d.startswith("_")]
+        if any(f.lower().endswith(EKS_VIDEO_K) for f in fs):
+            return True
+    return False
+
+
+def _kompres_dulu(pr, opsi):
+    """Belum ada salinan _android: tawarkan Kecilkan ukuran (menu 15) dulu. Media yang lebih kecil membuat APK
+    lebih kecil, menulisnya lebih cepat, dan game lebih ringan di HP. Video bisa sekalian dibatasi 720p.
+    opsi kompres: True/False (uji/otomatis), video_720: True/False. -> True bila kompres dijalankan."""
+    mau = opsi.get("kompres")
+    if mau is None:
+        mau = tanya("Kecilkan ukuran media dulu (menu 15)? APK lebih kecil dan game lebih ringan di HP (y/n)",
+                    "n").lower().startswith("y")
+    if not mau:
+        print("  Tips: jalankan Kecilkan ukuran (menu 15, simpan ke _android) dulu agar APK jauh lebih kecil.")
+        return False
+    lama = SET.get("video_tinggi_maks", 0)
+    v720 = opsi.get("video_720")
+    if v720 is None and not int(lama or 0) and _ada_video(pr.folder):
+        v720 = tanya("Kecilkan video ke 720p? File jauh lebih kecil dan HP tidak berat memutarnya (y/n)",
+                     "y").lower().startswith("y")
+    if v720:
+        SET["video_tinggi_maks"] = 720           # hanya untuk kompres kali ini; pengaturan tersimpan tidak diubah
+    try:
+        aksi_kompres(pr)
+    finally:
+        SET["video_tinggi_maks"] = lama
+    return True
+
+
 def aksi_apk_web(pr, opsi=None):
     """Bangun APK Android dari game PC HTML5 (RPG Maker MV/MZ, TyranoScript) dengan templat pembungkus WebView.
     opsi (untuk uji/otomatis): {sumber: 'asli'|'kecil', nama, orientasi: landscape|portrait|sensor}."""
@@ -2522,8 +2555,10 @@ def aksi_apk_web(pr, opsi=None):
         if pakai == "kecil":
             sumber = kecil
             print(f"  Sumber: salinan yang sudah dikecilkan ({kecil})")
-    else:
-        print("  Tips: jalankan Kecilkan ukuran (menu 15, simpan ke _android) dulu agar APK jauh lebih kecil.")
+    elif _kompres_dulu(pr, opsi):
+        if os.path.isdir(kecil) and cek_root(kecil):
+            sumber = kecil
+            print(f"  Sumber: salinan yang sudah dikecilkan ({kecil})")
     r = cek_root(sumber)
     root = r[2] if r and r[0] == pr.engine else None
     if not root or not ci(root, "index.html"):

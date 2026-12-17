@@ -288,6 +288,9 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
         kodek = {".webm": ["-c:v", "libvpx", "-c:a", "libvorbis"], ".ogv": ["-c:v", "libtheora", "-c:a", "libvorbis"]}.get(
             ekst, ["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"])
         cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src] + FFMPEG_THREADS + kodek + ["-b:v", f"{target}k"]
+        batas = int(SET.get("video_tinggi_maks", 0) or 0)
+        if batas:                                # tinggi maksimum juga berlaku tanpa MediaCodec (lebar ikut, genap)
+            cmd += ["-vf", f"scale=-2:min({batas}\\,ih)"]
         if ab:
             cmd += ["-b:a", f"{max(int(ab * faktor / 1000), 32)}k"]
         cmd += [keluar]
@@ -366,6 +369,8 @@ def jalankan_kompres(pr, tingkat):
         st = os.stat(p)
         petak = em in EKS_PNG_K and SET.get("kecualikan_tileset_kompresi", True) and bool(POLA_GAMBAR_PETAK.search(rel))
         tanda = f"{st.st_size}:{int(st.st_mtime)}"
+        if em in EKS_VIDEO_K and int(SET.get("video_tinggi_maks", 0) or 0):
+            tanda += f":v{int(SET['video_tinggi_maks'])}"   # ganti batas tinggi video = kompres ulang videonya
         if timpa.get(rel) == tanda:
             return rel, None, "sudah kecil"          # jangan dikompres dua kali (kualitas turun lagi)
         with kunci_idx:
