@@ -19,6 +19,21 @@ _OR_SUKA = ("deepseek-chat", "deepseek-v3", "deepseek", "qwen3-235b", "kimi-k2",
             "nemotron", "gemma", "llama", "qwen", "mistral")
 _OR_HINDARI = ("vision", "-vl", "coder", "math", "embed", "guard", "audio", "image", "tts", "ocr", "r1-distill",
                "toolcall", "tool-call", "function", "reasoning", "router", "auto")
+# Groq: aturan yang sama dengan OpenRouter (kualitas dulu) untuk model yang ditemukan otomatis di luar daftar pengaturan.
+# Urutan kesukaan untuk terjemahan JP/EN -> ID; model yang tidak dikenal diurutkan menurut konteks.
+_GROQ_SUKA = ("kimi-k2", "gpt-oss-120b", "llama-3.3-70b", "qwen3-32b", "llama-4-maverick", "deepseek", "qwen3",
+              "gpt-oss-20b", "llama-4-scout", "gpt-oss", "llama", "qwen", "gemma", "mistral")
+# compound = sistem agen dengan pencarian web & alat (teks game bisa ikut dicari keluar), allam/saba = khusus bahasa Arab,
+# safeguard/prompt-guard = pengklasifikasi, playai/distil = suara
+_GROQ_HINDARI = ("compound", "allam", "saba", "safeguard", "prompt-guard", "playai", "distil")
+KONTEKS_MIN = 16000                 # model berkonteks lebih kecil tidak muat prompt + batch + konteks cerita
+MAKS_MODEL_OTOMATIS = 12
+
+
+def _ukuran_cukup(nama):
+    """Ukuran model dari namanya ("8b", "1.7b", "70b"). Tanpa angka ukuran dianggap cukup."""
+    ukuran = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)b(?![a-z])", nama.lower())]
+    return not ukuran or max(ukuran) >= 12          # "1.7b", "3b", "8b" terlalu kecil untuk terjemahan bermutu
 
 
 def _or_layak(mid):
@@ -26,8 +41,24 @@ def _or_layak(mid):
     low = mid.lower()
     if low.startswith("~") or "/" not in low or any(h in low for h in _OR_HINDARI):
         return False
-    ukuran = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)b(?![a-z])", low.split("/", 1)[1])]
-    return not ukuran or max(ukuran) >= 12          # "1.7b", "3b", "8b" terlalu kecil untuk terjemahan bermutu
+    return _ukuran_cukup(low.split("/", 1)[1])
+
+
+def _groq_layak(mid):
+    """Model Groq yang masuk akal untuk menerjemahkan: aturan OpenRouter ditambah sistem agen & model khusus Groq."""
+    low = mid.lower()
+    if not low or low.startswith("~") or any(h in low for h in _OR_HINDARI + _GROQ_HINDARI + BERBAYAR):
+        return False
+    return _ukuran_cukup(low.rsplit("/", 1)[-1])
+
+
+def _urut_suka(mids, suka, konteks):
+    """Urutkan menurut daftar kesukaan (kualitas), lalu konteks terbesar."""
+    def skor(mid):
+        low = mid.lower()
+        i = next((k for k, s_ in enumerate(suka) if s_ in low), len(suka))
+        return (i, -konteks.get(mid, 0))
+    return sorted(mids, key=skor)
 
 
 def bersihkan_key(k):
@@ -188,11 +219,17 @@ class Kolam:
         try:
             r = _http.get(f"{BASE_GROQ}/models", headers={"Authorization": f"Bearer {key}"}, timeout=20)
             if r.status_code == 200:
-                aktif = {m["id"] for m in r.json().get("data", []) if m.get("id")}
+                aktif = {}
+                for m in r.json().get("data", []):
+                    mid = m.get("id") or ""
+                    if mid and m.get("active", True) is not False:
+                        aktif[mid] = int(m.get("context_window") or 0)
                 urut = [m for m in pilihan if m in aktif]
-                urut += [m for m in sorted(aktif) if m not in urut and not any(b in m.lower() for b in BERBAYAR)]
+                # model baru di luar daftar: hanya yang layak & berkonteks cukup, diurutkan menurut kualitas (seperti OpenRouter)
+                urut += _urut_suka([m for m in aktif if m not in urut and _groq_layak(m)
+                                    and (not aktif[m] or aktif[m] >= KONTEKS_MIN)], _GROQ_SUKA, aktif)
                 if urut:
-                    return urut
+                    return urut[:max(MAKS_MODEL_OTOMATIS, len(pilihan))]
         except Exception as e:
             print(f"  [Info] Gagal cek model Groq ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
         return pilihan
@@ -215,14 +252,9 @@ class Kolam:
                         continue
                     aktif[mid] = int(m.get("context_length") or 0)
                 urut = [m for m in pilihan if m in aktif]
-
-                def skor(mid):
-                    low = mid.lower()
-                    i = next((k for k, s_ in enumerate(_OR_SUKA) if s_ in low), len(_OR_SUKA))
-                    return (i, -aktif[mid])
-                urut += sorted((m for m in aktif if m not in urut and aktif[m] >= 16000), key=skor)
+                urut += _urut_suka([m for m in aktif if m not in urut and aktif[m] >= KONTEKS_MIN], _OR_SUKA, aktif)
                 if urut:
-                    return urut[:12]
+                    return urut[:MAKS_MODEL_OTOMATIS]
         except Exception as e:
             print(f"  [Info] Gagal cek model OpenRouter ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
         return pilihan
