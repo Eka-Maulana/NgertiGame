@@ -270,6 +270,46 @@ finally:
     os.environ["PENERJEMAH_TES"] = tes_lama
     P.KOLAM = None
 
+# ---------- daftar model Groq: aturan kualitas yang sama dengan OpenRouter ----------
+class HttpModel:
+    def __init__(self, isi):
+        self.isi = isi
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        return Jawab(200, self.isi)
+
+
+def m_groq(mid, konteks=131072, aktif=True):
+    return {"id": mid, "active": aktif, "context_window": konteks}
+
+
+http_lama = P._http
+P._http = HttpModel({"data": [m_groq(x) for x in (
+    "llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-120b",          # dari daftar pengaturan
+    "groq/compound", "groq/compound-mini", "allam-2-7b", "gemma2-9b-it", "whisper-large-v3", "playai-tts",
+    "meta-llama/llama-prompt-guard-2-86m", "openai/gpt-oss-safeguard-20b", "mistral-saba-24b",
+    "zz/model-baru-tanpa-ukuran", "moonshotai/kimi-k2-instruct-0905", "qwen/qwen3-32b")]
+    + [m_groq("model-konteks-kecil-70b", 8192), m_groq("moonshotai/kimi-k2-lama", aktif=False)]})
+set_lama = P.SET.get("model_groq")
+try:
+    P.SET["model_groq"] = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "model-sudah-dihapus", "llama-3.1-8b-instant"]
+    with contextlib.redirect_stdout(io.StringIO()):
+        daftar = P.Kolam()._model_groq("kq")
+    # urutan pengaturan dipertahankan (model kecil yang dipilih sendiri tetap ada), lalu model baru menurut kualitas
+    assert daftar == ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant",
+                      "moonshotai/kimi-k2-instruct-0905", "qwen/qwen3-32b", "zz/model-baru-tanpa-ukuran"], daftar
+    for x in ("groq/compound", "allam-2-7b", "gemma2-9b-it", "openai/gpt-oss-safeguard-20b", "mistral-saba-24b",
+              "playai-tts", "whisper-large-v3"):
+        assert not P._groq_layak(x), x
+    assert P._groq_layak("meta-llama/llama-4-scout-17b-16e-instruct") and P._groq_layak("openai/gpt-oss-20b")
+    # OpenRouter tetap memakai aturan lamanya
+    assert P._or_layak("deepseek/deepseek-chat-v3.1:free") and not P._or_layak("meta-llama/llama-3.2-3b-instruct:free")
+    assert not P._or_layak("llama-3.3-70b") and not P._or_layak("~openai/gpt-latest")
+finally:
+    P._http = http_lama
+    P.SET["model_groq"] = set_lama
+ok("model Groq baru disaring (agen, khusus, kecil, konteks kecil, nonaktif) dan diurutkan menurut kualitas")
+
 # ---------- alur Terjemahkan utuh: kuota habis di tengah jalan ----------
 pr = None
 for nama in sorted(os.listdir(R)):
