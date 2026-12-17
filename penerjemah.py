@@ -25974,14 +25974,14 @@ def lz_buka_base64(isi):
 
 
 def daftar_save(pr):
-    """Berkas save game (RPG Maker MV/MZ www/save, save/, RGSS Save*.rvdata2, Ren'Py game/saves)."""
+    """Berkas save game (RPG Maker MV/MZ www/save, save/, RGSS Save*.rvdata2, KiriKiri savedata/*.ksd)."""
     out = []
     for r, ds, fs in os.walk(pr.folder):
         ds[:] = [d for d in ds if not d.startswith((".", "_"))]
         for f in fs:
             low = f.lower()
             if low.endswith((".rpgsave", ".rmmzsave")) and not low.startswith(("config", "global")) or \
-                    re.match(r"save\d+\.(rxdata|rvdata2?)$", low):
+                    re.match(r"save\d+\.(rxdata|rvdata2?)$", low) or low.endswith(".ksd"):
                 out.append(os.path.join(r, f))
     return sorted(out)
 
@@ -26418,6 +26418,278 @@ def ubah_save_rgss(objek, opsi):
     return ubah
 
 
+# ---------- KiriKiri / Kirikiroid2: variabel sistem sf (savedata/*.ksd) ----------
+# Berkas .ksd = hasil Dictionary.saveStruct: teks TJS "%[ "nama" => nilai, ... ]", polos (UTF-16LE/UTF-8/SJIS)
+# atau disamarkan header FE FE <mode> FF FE (0 XOR, 1 tukar bit, 2 zlib). Ditulis kembali dalam bentuk yang sama.
+class TjsMentah:
+    """Token TJS yang disimpan apa adanya (angka, void, string literal) agar tulis ulang tidak mengubah apa pun."""
+    __slots__ = ("teks",)
+
+    def __init__(self, teks):
+        self.teks = teks
+
+    def __repr__(self):
+        return f"TjsMentah({self.teks!r})"
+
+
+class TjsStr(TjsMentah):
+    __slots__ = ("nilai",)
+
+    def __init__(self, teks, nilai):
+        super().__init__(teks)
+        self.nilai = nilai
+
+
+class TjsKamus(list):
+    """Kamus TJS %[...] sebagai daftar pasangan [kunci TjsStr, nilai] (urutan dipertahankan)."""
+
+
+_TJS_ESC = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
+
+
+def _tjs_str(s, i):
+    q = s[i]
+    j, out = i + 1, []
+    while j < len(s) and s[j] != q:
+        if s[j] == "\\" and j + 1 < len(s):
+            c = s[j + 1]
+            if c == "x":
+                m = re.match(r"[0-9a-fA-F]{1,4}", s[j + 2:])
+                if m:
+                    out.append(chr(int(m.group(), 16)))
+                    j += 2 + len(m.group())
+                    continue
+            out.append(_TJS_ESC.get(c, c))
+            j += 2
+            continue
+        out.append(s[j])
+        j += 1
+    if j >= len(s):
+        raise ValueError("string TJS tidak ditutup")
+    return TjsStr(s[i:j + 1], "".join(out)), j + 1
+
+
+def tjs_urai(s):
+    """Teks saveStruct -> objek (TjsKamus / list / TjsMentah)."""
+    pos = [0]
+
+    def lewati():
+        while pos[0] < len(s):
+            c = s[pos[0]]
+            if c in " \t\r\n\ufeff":
+                pos[0] += 1
+            elif s.startswith("//", pos[0]):
+                k = s.find("\n", pos[0])
+                pos[0] = len(s) if k < 0 else k + 1
+            elif s.startswith("/*", pos[0]):
+                k = s.find("*/", pos[0])
+                pos[0] = len(s) if k < 0 else k + 2
+            elif s.startswith("(const)", pos[0]):
+                pos[0] += 7
+            else:
+                break
+
+    def nilai():
+        lewati()
+        i = pos[0]
+        if s.startswith("%[", i):
+            pos[0] += 2
+            d = TjsKamus()
+            while True:
+                lewati()
+                if s.startswith("]", pos[0]):
+                    pos[0] += 1
+                    return d
+                k = nilai()
+                lewati()
+                if not s.startswith("=>", pos[0]):
+                    raise ValueError(f"'=>' diharapkan di posisi {pos[0]}")
+                pos[0] += 2
+                d.append([k, nilai()])
+                lewati()
+                if s.startswith(",", pos[0]):
+                    pos[0] += 1
+        if s.startswith("[", i):
+            pos[0] += 1
+            a = []
+            while True:
+                lewati()
+                if s.startswith("]", pos[0]):
+                    pos[0] += 1
+                    return a
+                a.append(nilai())
+                lewati()
+                if s.startswith(",", pos[0]):
+                    pos[0] += 1
+        if i < len(s) and s[i] in "\"'":
+            v, pos[0] = _tjs_str(s, i)
+            return v
+        if s.startswith("<%", i):
+            k = s.find("%>", i)
+            if k < 0:
+                raise ValueError("oktet TJS tidak ditutup")
+            pos[0] = k + 2
+            return TjsMentah(s[i:k + 2])
+        m = re.compile(r"[-+]?(0x[0-9a-fA-F.]+(p[-+]?\d+)?|\d+(\.\d*)?(e[-+]?\d+)?|NaN|Infinity)|void|true|false|null",
+                       re.I).match(s, i)
+        if not m or not m.group():
+            raise ValueError(f"token TJS tidak dikenal di posisi {i}: {s[i:i + 20]!r}")
+        pos[0] = m.end()
+        return TjsMentah(m.group())
+
+    hasil = nilai()
+    lewati()
+    if pos[0] < len(s):
+        raise ValueError(f"sisa teks setelah struktur TJS di posisi {pos[0]}")
+    return hasil
+
+
+def tjs_tulis(o, lekuk=0):
+    sp = " " * lekuk
+    if isinstance(o, TjsKamus):
+        if not o:
+            return "%[]"
+        isi = ",\n".join(f"{sp} {tjs_tulis(k)} => {tjs_tulis(v, lekuk + 1)}" for k, v in o)
+        return f"%[\n{isi}\n{sp}]"
+    if isinstance(o, list):
+        if not o:
+            return "[]"
+        if all(not isinstance(v, list) for v in o):
+            return "[" + ", ".join(tjs_tulis(v) for v in o) + "]"
+        return "[\n" + ",\n".join(f"{sp} {tjs_tulis(v, lekuk + 1)}" for v in o) + f"\n{sp}]"
+    if isinstance(o, TjsMentah):
+        return o.teks
+    if isinstance(o, str):
+        return '"' + o.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t") + '"'
+    return str(int(o)) if isinstance(o, bool) else repr(o)
+
+
+def _kiri_samarkan(teks_utf16, mode):
+    """Kebalikan kiri_buka_teks: bytes UTF-16LE tanpa BOM -> berkas bersamaran FE FE <mode> FF FE."""
+    kepala = b"\xfe\xfe" + bytes([mode]) + b"\xff\xfe"
+    if mode == 2:
+        z = zlib.compress(teks_utf16, 9)
+        return kepala + struct.pack("<QQ", len(z), len(teks_utf16)) + z
+    n = len(teks_utf16) // 2
+    ch = list(struct.unpack(f"<{n}H", teks_utf16[:n * 2]))
+    if mode == 0:
+        ch = [c ^ (((c & 0xFE) << 8) ^ 1) if c >= 0x20 else c for c in ch]
+    elif mode == 1:
+        ch = [((c & 0xAAAA) >> 1) | ((c & 0x5555) << 1) for c in ch]
+    return kepala + struct.pack(f"<{n}H", *ch)
+
+
+def baca_ksd(path):
+    """-> (objek TJS, bentuk) bentuk = {"samaran": None|0|1|2, "enc": ...} untuk tulis_ksd."""
+    raw = _baca_byte(path)
+    samaran = raw[2] if len(raw) >= 5 and raw[:2] == b"\xfe\xfe" and raw[3:5] == b"\xff\xfe" else None
+    b = kiri_buka_teks(raw)
+    if b[:2] == b"\xff\xfe":
+        enc, teks = "utf-16-le", b[2:].decode("utf-16-le")
+    elif b[:3] == b"\xef\xbb\xbf":
+        enc, teks = "utf-8-sig", b[3:].decode("utf-8")
+    else:
+        for enc in ("utf-8", "cp932"):
+            try:
+                teks = b.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            raise ValueError("isi .ksd tidak terbaca sebagai teks (mungkin format biner/terenkripsi khusus)")
+    teks = teks.lstrip("\ufeff")
+    if not teks.lstrip().startswith(("%[", "(const)", "[")):
+        raise ValueError("isi .ksd bukan struktur TJS %[...]")
+    return tjs_urai(teks), {"samaran": samaran, "enc": enc}
+
+
+def tulis_ksd(path, obj, bentuk):
+    teks = tjs_tulis(obj) + "\n"
+    if bentuk.get("samaran") is not None:
+        data = _kiri_samarkan(teks.encode("utf-16-le"), bentuk["samaran"])
+    elif bentuk.get("enc") == "utf-16-le":
+        data = b"\xff\xfe" + teks.encode("utf-16-le")
+    else:
+        data = teks.encode(bentuk.get("enc") or "utf-8")
+    with open(path + ".tmp", "wb") as f:
+        f.write(data)
+    os.replace(path + ".tmp", path)
+
+
+POLA_FLAG_GALERI = (r"cg|gallery|galler|scene|recollect|kaisou|kaisō|回想|replay|omake|ending|album|memor|"
+                    r"^ev\d|^ev_|event_?(cg|flag|open|seen)|music_?room|bgm_?(flag|open|unlock|seen|list)|"
+                    r"unlock|opened|clear|鑑賞|おまけ|シーン")
+# kunci pengaturan yang tidak boleh ikut dinyalakan walau namanya mirip (mis. sf.bgmvolume, sf.scenespeed)
+POLA_BUKAN_FLAG = re.compile(r"vol|speed|wait|skip|auto|config|font|window|alpha|opacity|size|pos|_x$|_y$|last|count|time",
+                             re.I)
+_ANGKA_TJS = re.compile(r"^[-+]?(0x0+(\.0*)?(p[-+]?\d+)?|0+(\.0*)?(e[-+]?\d+)?)$", re.I)
+
+
+def _flag_mati(v):
+    return isinstance(v, TjsMentah) and not isinstance(v, TjsStr) and \
+        (v.teks.lower() in ("void", "false", "null") or bool(_ANGKA_TJS.match(v.teks)))
+
+
+def _flag_angka(v):
+    return isinstance(v, TjsMentah) and not isinstance(v, TjsStr) and not v.teks.startswith("<%")
+
+
+def ksd_flag_galeri(obj, pola=None, nyalakan=False):
+    """Cari flag galeri/CG/adegan di sf. Kunci yang cocok pola: nilai angka 0/void -> 1, juga isi daftar/kamus
+    di bawahnya. Hanya nilai angka yang disentuh (teks & struktur lain dibiarkan).
+    -> daftar (jalur, nilai_lama) yang mati (dan dinyalakan bila nyalakan=True)."""
+    rx = re.compile(pola or POLA_FLAG_GALERI, re.I)
+    temuan = []
+
+    def jalan(o, jalur, cocok):
+        if isinstance(o, TjsKamus):
+            for pas in o:
+                k, v = pas
+                nama = k.nilai if isinstance(k, TjsStr) else getattr(k, "teks", str(k))
+                if POLA_BUKAN_FLAG.search(nama) and not (pola and rx.search(nama)):
+                    continue
+                c = cocok or bool(rx.search(nama))
+                jp = f"{jalur}.{nama}" if jalur else nama
+                if c and _flag_mati(v):
+                    temuan.append((jp, v.teks))
+                    if nyalakan:
+                        pas[1] = TjsMentah("1")
+                else:
+                    jalan(v, jp, c)
+        elif isinstance(o, list):
+            if not cocok or not o or not all(_flag_angka(v) for v in o):
+                for i, v in enumerate(o):
+                    if isinstance(v, list):
+                        jalan(v, f"{jalur}[{i}]", cocok)
+                return
+            for i, v in enumerate(o):
+                if _flag_mati(v):
+                    temuan.append((f"{jalur}[{i}]", v.teks))
+                    if nyalakan:
+                        o[i] = TjsMentah("1")
+
+    jalan(obj, "sf", False)
+    return temuan
+
+
+def ubah_save_ksd(obj, opsi):
+    ubah = []
+    if opsi.get("galeri"):
+        t = ksd_flag_galeri(obj, opsi.get("pola"), nyalakan=True)
+        if t:
+            ubah.append(f"{len(t)} flag galeri/CG/adegan dinyalakan")
+    for nama, nilai in (opsi.get("set") or {}).items():
+        if isinstance(obj, TjsKamus):
+            for pas in obj:
+                if isinstance(pas[0], TjsStr) and pas[0].nilai == nama:
+                    pas[1] = TjsMentah(str(nilai))
+                    break
+            else:
+                obj.append([TjsStr(tjs_tulis(nama), nama), TjsMentah(str(nilai))])
+            ubah.append(f"sf.{nama} = {nilai}")
+    return ubah
+
+
 def ubah_save(pr, path, opsi):
     """Ubah satu berkas save (dicadangkan dulu ke _asli/<game>/saves_backup/<waktu>/). -> daftar perubahan."""
     cad = cadangkan_save(pr, path)
@@ -26435,8 +26707,13 @@ def ubah_save(pr, path, opsi):
             with open(path + ".tmp", "wb") as f:
                 f.write(data)
             os.replace(path + ".tmp", path)
+    elif low.endswith(".ksd"):
+        obj, bentuk = baca_ksd(path)
+        ubah = ubah_save_ksd(obj, opsi)
+        if ubah:
+            tulis_ksd(path, obj, bentuk)
     else:
-        raise ValueError("Jenis save belum didukung (RPG Maker MV/MZ & XP/VX/Ace saja).")
+        raise ValueError("Jenis save belum didukung (RPG Maker MV/MZ, XP/VX/Ace, KiriKiri .ksd).")
     print(f"  {os.path.basename(path)}: {', '.join(ubah) or 'tidak ada yang diubah'} (cadangan: {cad})")
     return ubah
 
@@ -26478,14 +26755,53 @@ def aksi_save_helper(pr):
         return True
     saves = daftar_save(pr)
     if not saves:
-        print("Belum ada berkas save (main dan simpan dulu sekali). Didukung: RPG Maker MV/MZ dan XP/VX/VX Ace.")
+        print("Belum ada berkas save (main dan simpan dulu sekali). Didukung: RPG Maker MV/MZ, XP/VX/VX Ace, "
+              "KiriKiri/Kirikiroid2 (savedata/datasu.ksd).")
         return False
+    ksd = [x for x in saves if x.lower().endswith(".ksd")]
+    if ksd:
+        # utamakan berkas variabel sistem (datasu/system) di atas
+        ksd.sort(key=lambda x: (not re.search(r"(datasu|system)\.ksd$", x, re.I), x))
+        saves = ksd + [x for x in saves if x not in ksd]
     for i, s_ in enumerate(saves, 1):
         print(f"  {i}. {os.path.relpath(s_, pr.folder)}")
     try:
         path = saves[int(tanya("Nomor save", "1")) - 1]
     except (ValueError, IndexError):
         return False
+    if path.lower().endswith(".ksd"):
+        try:
+            obj, _b = baca_ksd(path)
+        except Exception as ex:
+            print(f"  [!] {os.path.basename(path)} tidak terbaca: {ex}")
+            return False
+        t = ksd_flag_galeri(obj)
+        print(f"  {len(t)} flag galeri/CG/adegan masih terkunci" + (": " + ", ".join(j for j, _ in t[:12]) +
+                                                                  (" ..." if len(t) > 12 else "") if t else "."))
+        opsi = {}
+        pola = tanya("Pola nama flag (regex, kosong = bawaan cg/gallery/scene/replay/omake/ending/...)", "").strip()
+        if pola:
+            try:
+                re.compile(pola)
+                opsi["pola"] = pola
+                t = ksd_flag_galeri(obj, pola)
+                print(f"  Dengan pola itu: {len(t)} flag.")
+            except re.error as ex:
+                print(f"  [!] Pola tidak sah ({ex}); dipakai pola bawaan.")
+        if t and tanya("Buka semua (jadikan 1)? (y/n)", "y").lower().startswith("y"):
+            opsi["galeri"] = True
+        for pas in re.findall(r"([A-Za-z_]\w*)\s*=\s*(-?\d+)", tanya("Ubah sf lain, mis. clear=1, route=3 (kosong = tidak)", "")):
+            opsi.setdefault("set", {})[pas[0]] = int(pas[1])
+        if not opsi.get("galeri") and not opsi.get("set"):
+            print("  Tidak ada yang diubah.")
+            return True
+        try:
+            ubah_save(pr, path, opsi)
+        except Exception as ex:
+            print(f"  [!] Gagal: {ex}. Save asli tidak diubah.")
+            return False
+        print("  Jalankan game untuk melihat galeri. Bila game sedang terbuka, tutup dulu lalu ulangi: KiriKiri menimpa datasu.ksd saat keluar.")
+        return True
     opsi = {}
     g = tanya("Gold baru (kosong = tidak diubah)", "").strip()
     if g.isdigit():
@@ -28276,7 +28592,7 @@ def jalankan_menu(pr):
                 ("14", "Cari kalimat yang belum terambil (RPG Maker XP/VX/Ace)"),
                 ("16", "Penjelajah berkas game (TLG, XYZ, MV terenkripsi, arsip XP3/RPA/RGSS/PCK)"),
                 ("18", "Asisten QA: audit lokal sebelum Inject (laporan_qa.json)"),
-                ("17", "Alat uji save (gold, switch, pindah peta; debug Ren'Py)")]),
+                ("17", "Alat uji save (gold, switch, pindah peta; galeri KiriKiri; debug Ren'Py)")]),
             ("Android", ([("K", "Buat APK hasil terjemahan", "", "APK baru + tanda tangan, siap dipasang.")] if apk else []) +
                         ([("W", "Buat APK Android dari game PC", "", "Game HTML5 jadi aplikasi Android sendiri, siap dipasang.")]
                          if pr.engine in MESIN_WEB and not apk else []) +

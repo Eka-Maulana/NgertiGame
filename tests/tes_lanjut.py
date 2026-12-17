@@ -337,4 +337,45 @@ y0, x0, y1, x1 = [v * d / 1000 for v, d in zip(hb[0]["box_2d"], (256, 512, 256, 
 assert hb[0]["potongan"] == [200, 20, 150, 60]
 assert 199 <= x0 and x1 <= 351 and abs(y0 - 20) < 1.5 and y1 <= 81 and x1 - x0 > 80, (y0, x0, y1, x1)
 ok("Atlas / sprite sheet: metadata, alpha, lembar kontak, petakan balik")
+
+# ---------- KiriKiri .ksd (variabel sistem sf): galeri/CG/adegan ----------
+_ksd_teks = ('%[\n "cg" => [0, 1, 0, void],\n "scene_flag" => %[ "s01" => 0, "s02" => 1, "judul" => "回想\\"A\\"" ],\n'
+             ' "bgmvolume" => 0,\n "omake_open" => 0,\n "nama" => "Taro",\n "kidoku" => 0x1.8p+1,\n'
+             ' "ending" => %[ "true_end" => 0.0, "list" => [[0, 0], [1, 0]] ],\n "kosong" => %[],\n "okt" => <% 00 ff %>\n]')
+o = P.tjs_urai(_ksd_teks)
+assert P.tjs_urai(P.tjs_tulis(o)) is not None and P.tjs_tulis(P.tjs_urai(P.tjs_tulis(o))) == P.tjs_tulis(o)
+t = P.ksd_flag_galeri(o)
+jalur = sorted(j for j, _ in t)
+assert jalur == sorted(["sf.cg[0]", "sf.cg[2]", "sf.cg[3]", "sf.scene_flag.s01", "sf.omake_open",
+                        "sf.ending.true_end", "sf.ending.list[0][0]", "sf.ending.list[0][1]", "sf.ending.list[1][1]"]), jalur
+_sd = os.path.join(R, "_ksd", "savedata")
+os.makedirs(_sd, exist_ok=True)
+class _PrK:
+    folder = os.path.join(R, "_ksd"); asli = os.path.join(R, "_asli", "ksd"); engine = "KIRIKIRI"; nama = "ksd"
+for mode in (None, 0, 1, 2, "utf8"):
+    pth = os.path.join(_sd, "datasu.ksd")
+    u16 = _ksd_teks.encode("utf-16-le")
+    if mode is None:
+        data = b"\xff\xfe" + u16
+    elif mode == "utf8":
+        data = _ksd_teks.encode("utf-8")
+    else:
+        data = P._kiri_samarkan(u16, mode)
+        assert P.kiri_buka_teks(data) == b"\xff\xfe" + u16
+    open(pth, "wb").write(data)
+    assert pth in P.daftar_save(_PrK)
+    ub = P.ubah_save(_PrK, pth, {"galeri": True, "set": {"clear_all": 1}})
+    assert ub == ["9 flag galeri/CG/adegan dinyalakan", "sf.clear_all = 1"], ub
+    o2, bentuk = P.baca_ksd(pth)
+    assert bentuk["samaran"] == (mode if mode != "utf8" else None)
+    assert P.ksd_flag_galeri(o2) == []
+    d = {k.nilai: v for k, v in o2}
+    assert d["bgmvolume"].teks == "0" and d["nama"].nilai == "Taro" and d["kidoku"].teks == "0x1.8p+1"
+    assert [v.teks for v in d["cg"]] == ["1", "1", "1", "1"] and d["clear_all"].teks == "1"
+    assert dict((k.nilai, v) for k, v in d["scene_flag"])["judul"].nilai == '回想"A"'
+    assert d["okt"].teks == "<% 00 ff %>"
+    if mode == "utf8":
+        assert open(pth, "rb").read()[:2] == b"%["
+assert os.path.isdir(os.path.join(_PrK.asli, "saves_backup"))
+ok("KiriKiri .ksd: urai/tulis TJS, samaran 0/1/2, buka flag galeri")
 print(f"LULUS ({len(lulus)} uji)")

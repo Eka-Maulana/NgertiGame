@@ -95,7 +95,7 @@ python penerjemah.py --tes ...   # mode uji tanpa internet (terjemahan palsu "(T
 | **?** | Panduan singkat untuk pemula (3 langkah dan arti istilah). |
 | **15** | Kompres untuk Android: kecilkan gambar/audio/video, dan (di salinan `_android`) buang file khusus PC. Lihat bagian 14. |
 | **16** | Penjelajah berkas game: buka gambar/audio/teks berformat khusus game dan isi arsip, simpan ke format umum, atau ganti. Lihat bagian 16. |
-| **17** | Alat uji save: ubah gold, switch, variabel, pindah peta pada save RPG Maker MV/MZ & XP/VX/Ace; aktifkan console Ren'Py. Lihat bagian 19. |
+| **17** | Alat uji save: ubah gold, switch, variabel, pindah peta pada save RPG Maker MV/MZ & XP/VX/Ace; buka flag galeri KiriKiri (datasu.ksd); aktifkan console Ren'Py. Lihat bagian 19. |
 | **18** | Asisten QA lokal: pulihkan kode `\N[x]` rusak dan tulis `laporan_qa.json`. Lihat bagian 19. |
 
 Daftar **Pilih game** menampilkan folder game dan berkas APK yang belum dibongkar. Memilih APK membuka **halaman cek** dulu (bagian 13).
@@ -789,7 +789,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
-- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; alat uji save (LZString, Ruby Marshal, debug Ren'Py); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
+- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; alat uji save (LZString, Ruby Marshal, debug Ren'Py, flag galeri KiriKiri .ksd); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
 - **2026.12.13-j** (aplikasi 1.2.1)
   - **Uji main pintar** (MV/MZ): teks yang tampil dicatat, laporan sesi (cakupan, teks lolos, kepanjangan, huruf hilang, galat), ketuk 📝 → editor, **pratinjau tanpa inject**, alat penguji (turbo, lewati dialog, teleport, uang & barang). Teks lolos dipasang lewat plugin `OCT_TeksLolos.js` saat Inject.
   - **Profil tokoh**, **ringkasan game** di tab Periksa, **edit dari PC lewat Wi-Fi**.
@@ -972,6 +972,7 @@ Saat *Terjemahkan gambar* memindai, gambar yang merupakan atlas dipecah dulu per
 ### Alat uji save (menu 17)
 - **MV** `.rpgsave` (LZString base64, implementasi Python identik dengan pustaka JS) dan **MZ** `.rmmzsave` (zlib): gold, simpan & menu di mana saja, switch ON, variabel, pindah peta saat dimuat.
 - **XP/VX/VX Ace** `Save*.rxdata/rvdata/rvdata2`: pembaca & penulis **Ruby Marshal 4.8** murni Python (tanpa Ruby), tulis ulang identik byte demi byte untuk bagian yang tidak diubah. Gold (`Game_Party`), switch, variabel, `Game_System` simpan/menu.
+- **KiriKiri / Kirikiroid2** `savedata/datasu.ksd` (variabel sistem `sf`): pengurai & penulis struktur TJS `%[ "nama" => nilai ]` (UTF-16LE, UTF-8, SJIS, atau tersamar `FE FE` mode 0/1/2; ditulis kembali dalam bentuk yang sama). Flag galeri yang masih 0/`void` (nama berisi *cg, gallery, scene, recollect/kaisou, replay, omake, ending, album, memory, unlock, clear*, termasuk isi daftar/kamus di bawahnya) dijadikan `1`. Pengaturan seperti `bgmvolume`, `*speed`, `*wait` tidak disentuh. Pola nama bisa diganti (regex) dan `sf` lain bisa diisi langsung, mis. `route=3`. Tutup game dulu: KiriKiri menimpa `datasu.ksd` saat keluar.
 - **Ren'Py**: membuat `game/99_ocg_test_helper.rpy` (`config.developer`, `config.console`, Shift+O). Dihapus otomatis saat Kemas APK.
 - Save asli selalu dicadangkan ke `_asli/<game>/saves_backup/<waktu>/`.
 
@@ -991,4 +992,4 @@ Saat *Terjemahkan gambar* memindai, gambar yang merupakan atlas dipecah dulu per
 ### Belum dikerjakan (dan alasannya)
 - **Runtime native untuk porting** (Ren'Py, mkxp-z, Kirikiroid2, Godot, EasyRPG) dan **debug tester native**: butuh membangun dan memaketkan mesin game utuh per engine; di luar cakupan perubahan ini. Game XP/VX/Ace tetap disarankan lewat JoiPlay.
 - **Dekripsi cxdec / NeXAS / Entis / Siglus versi baru**: kunci & algoritma berbeda per judul; tanpa contoh game tidak bisa diuji dengan benar.
-- **Flag galeri KiriKiri (.ksd)**, migrasi penyimpanan ke SQLite, dan MediaCodec: belum.
+- Migrasi penyimpanan ke SQLite dan MediaCodec: belum.
