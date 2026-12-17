@@ -248,7 +248,18 @@ buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     P.jalankan_kompres(prk, "kuat")
 assert "[Jeda]" not in buf.getvalue()
+P.SET["kompres_hemat"], asli_jeda, P.JEDA_HEMAT = True, P.JEDA_HEMAT, 0.01   # mode hemat daya pilihan pengguna
+import time as _time
+t0 = _time.time()
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.jalankan_kompres(prk, "ringan")
+assert "[Mode hemat daya]" in buf.getvalue() and "1 proses)" in buf.getvalue(), buf.getvalue()[-500:]
+assert _time.time() - t0 >= 0.04 and P._ffmpeg_threads() == ["-threads", "1"]
+P.SET["kompres_hemat"], P.JEDA_HEMAT = False, asli_jeda
+assert P._ffmpeg_threads() == ["-threads", "2"]
 P.kompres_satu, P.PANAS_CEK = asli_satu, asli_cek
+print("  ok: mode hemat daya kompres (1 proses, ffmpeg 1 thread, jeda tiap file)")
 print("  ok: kompres berhenti saat HP panas dan lanjut saat dingin; tanpa data daya tidak berhenti")
 
 print("LULUS tes_apk_stabil")

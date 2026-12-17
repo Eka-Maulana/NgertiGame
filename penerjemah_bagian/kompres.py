@@ -106,8 +106,13 @@ KOMPRES_MIN_GAMBAR = 20 * 1024           # PNG lebih kecil dari ini tidak sepada
 KOMPRES_MIN_AUDIO_BPS = 96000            # audio <= 96 kbps sudah hemat
 KOMPRES_MIN_AUDIO_DETIK = 2.0            # efek suara pendek dilewati
 FFMPEG_THREADS = ["-threads", "2"]
+JEDA_HEMAT = 1.0                         # mode hemat daya kompres: jeda (detik) setelah tiap file
 PANAS_CEK = 15                           # detik antar cek panas saat kompres
 PANAS_MAKS = 600                         # jeda terpanjang sekali panas; setelah itu kompres lanjut pelan
+
+
+def _ffmpeg_threads():
+    return ["-threads", "1"] if SET.get("kompres_hemat") else FFMPEG_THREADS
 
 
 def _daya_kini():
@@ -294,7 +299,7 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
         target = max(int(br * faktor / 1000), 32)
         kodek = {".ogg": ["-c:a", "libvorbis"], ".m4a": ["-c:a", "aac"], ".mp3": ["-c:a", "libmp3lame"],
                  ".opus": ["-c:a", "libopus"]}[ekst]
-        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src, "-vn", "-map_metadata", "0"] + FFMPEG_THREADS + kodek + [
+        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src, "-vn", "-map_metadata", "0"] + _ffmpeg_threads() + kodek + [
             "-b:a", f"{target}k", keluar]
         if ekst == ".ogg":
             cmd[-1:-1] = ["-f", "ogg"]
@@ -313,7 +318,7 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
                 return None, "tidak lebih kecil"
         kodek = {".webm": ["-c:v", "libvpx", "-c:a", "libvorbis"], ".ogv": ["-c:v", "libtheora", "-c:a", "libvorbis"]}.get(
             ekst, ["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"])
-        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src] + FFMPEG_THREADS + kodek + ["-b:v", f"{target}k"]
+        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src] + _ffmpeg_threads() + kodek + ["-b:v", f"{target}k"]
         batas = int(SET.get("video_tinggi_maks", 0) or 0)
         if batas:                                # tinggi maksimum juga berlaku tanpa MediaCodec (lebar ikut, genap)
             cmd += ["-vf", f"scale=-2:min({batas}\\,ih)"]
@@ -383,6 +388,7 @@ def jalankan_kompres(pr, tingkat):
     jeda = [0]
     webp_boleh = bool(SET.get("kompres_webp", True)) and pr.engine in ("MV", "MZ", "TYRANO")
     panas = [0.0]
+    hemat = bool(SET.get("kompres_hemat"))
     kunci_panas = threading.Lock()
 
     def tunggu_dingin():
@@ -420,7 +426,7 @@ def jalankan_kompres(pr, tingkat):
         with kunci_idx:
             jeda[0] += 1
             istirahat = jeda[0] % 5 == 0
-        if istirahat:
+        if istirahat and not hemat:
             time.sleep(0.03)                     # jeda mikro tiap 5 berkas (thermal pacing)
         st = os.stat(p)
         petak = em in EKS_PNG_K and SET.get("kecualikan_tileset_kompresi", True) and bool(POLA_GAMBAR_PETAK.search(rel))
@@ -442,6 +448,8 @@ def jalankan_kompres(pr, tingkat):
             src = os.path.join(tmpdir, f"d{threading.get_ident()}{em}")
             with open(src, "wb") as f:
                 f.write(mv_buka_aset(raw, kunci))
+        if hemat and henti.wait(JEDA_HEMAT):     # mode hemat daya: CPU istirahat sebelum tiap file yang dikompres
+            return rel, None, "dihentikan"
         out, ket = kompres_satu(src, em, tingkat, alat, tmpdir, lossless=petak, webp=webp_boleh)
         simpan = ""
         if out:
@@ -459,7 +467,10 @@ def jalankan_kompres(pr, tingkat):
         return rel, (os.path.join(cache, simpan) if simpan else None), ket or "ok"
 
     n_pekerja = max(1, min(2, (os.cpu_count() or 2) // 2))   # maks 2 sejak awal: HP tidak sempat panas
-    if alasan_hemat():
+    if hemat:
+        n_pekerja = 1
+        print("[Mode hemat daya] Kompres memakai 1 proses dan jeda di antara file: lebih lama, HP tetap dingin.")
+    elif alasan_hemat():
         n_pekerja = 1
         print(f"[Hemat daya] {alasan_hemat()}: kompres memakai 1 proses saja (lebih lambat, HP tidak makin panas).")
     print(f"Mengompres {len(media)} file media (tingkat {tingkat}, {n_pekerja} proses) ...")

@@ -1626,7 +1626,7 @@ _OPSI_LANJUT = {
     "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),
-    "apk_menu_ringan": bool, "apk_tanda_v1": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
+    "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
 }
 
 
