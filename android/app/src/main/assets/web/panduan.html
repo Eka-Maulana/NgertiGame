@@ -148,6 +148,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <a href="#s14"><span>14</span>Alat bantu: debug, versi baru, Excel</a>
     <a href="#s15"><span>15</span>Uji main pintar, profil tokoh, edit dari PC</a>
     <a href="#s16"><span>16</span>Porting game PC ke Android</a>
+    <a href="#s17"><span>17</span>Baru di versi 1.3.1</a>
   </div>
 </section>
 
@@ -231,6 +232,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <div class="fit"><div class="ik o">📁</div><div><b>Pilih folder game</b>Untuk game yang sudah berupa folder di HP (misalnya game PC untuk JoiPlay). Masuk ke folder game-nya (bertanda <b>game</b>), lalu tekan <b>Pakai game ini</b>.</div></div>
   <div class="fit"><div class="ik u">🗂️</div><div><b>Tambah banyak game sekaligus</b>Pilih satu folder yang berisi beberapa folder game, lalu tekan <b>Tambahkan semua game di folder ini</b>.</div></div>
   <div class="kotak ok"><b>Tips</b>Setelah game ditambahkan, ketuk kartunya untuk membuka halaman game. Semua fitur untuk game itu ada di sana.</div>
+  <div class="kotak ac"><b>Game disimpan di folder <code>_game</code></b>Game yang kamu tambahkan disimpan di <code>NgertiGame/_game/</code>, jadi folder kerja tetap rapi. Game dari versi lama dipindah ke sana sekali saat aplikasi dibuka. Folder yang namanya bentrok atau bukan game dibiarkan di tempatnya, dan semua perpindahan dicatat di <code>_kerja/pindah_folder_game.log</code>.</div>
 </section>
 
 <section id="s4">
@@ -370,6 +372,8 @@ details p{margin:8px 0 0 18px;font-size:15px}
   </div>
   <div class="kotak ac"><b>Perbaikan cepat dengan AI</b>Tombol <b>Terjemahkan ulang … dengan AI</b> hanya mengirim kalimat bermasalah ke AI (hemat kuota). Kalau gagal, terjemahan lama tetap dipakai.</div>
   <p class="kecil mut">Lembar edit cepat langsung memeriksa kodenya saat menyimpan. Butuh alat lengkap? Tekan <b>Buka di editor</b>.</p>
+  <h3>Asisten QA sebelum masuk ke game</h3>
+  <p>Sebelum langkah 3, aplikasi memulihkan kode yang rusak (mis. <code>\N[1]</code> yang berubah jadi <code>[1]</code>) dan mencatat teks menu kepanjangan, baris yang belum diterjemahkan, serta istilah yang tidak konsisten di <code>laporan_qa.json</code>. Jalankan sendiri lewat ruang <b>Lanjut › Asisten QA sebelum Inject</b>; ada juga <b>audit gaya bahasa AI</b> (opsional) yang menyarankan perbaikan sapaan dan kalimat kaku sesuai tokoh. Di editor, tombol <b>Pulihkan kode otomatis</b> melakukan hal yang sama untuk satu baris.</p>
   <h3>Perhalus dengan model terbaik</h3>
   <p>Di ruang <b>Terjemahan</b>, tombol <b>Terjemahkan ulang dengan model terbaik</b> mengirim ulang bagian yang kamu pilih (misalnya cerita utama) ke model AI terbaik saja, dengan konteks lebih panjang. Terjemahan lama dipakai sebagai acuan, jadi hasilnya biasanya lebih halus. Lebih lambat dan lebih boros kuota, jadi pilih bagian yang penting saja.</p>
   <h3>Game satu seri</h3>
@@ -393,6 +397,18 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <tr><td>Kuat</td><td>Kualitas 75%. Paling kecil.</td></tr>
   </table>
   <p class="kecil mut">Hasilnya disimpan terpisah; game asli tidak diubah.</p>
+  <div class="kotak ok"><b>HP cepat panas saat kompres?</b>Nyalakan <b>Pengaturan › Kompres pelan dan dingin</b>: kompres memakai 1 proses dengan jeda di antara file. Lebih lama, tapi HP tetap adem. Bila HP terlalu panas, kompres juga berhenti sebentar dengan sendirinya. Video MP4 dikompres chip media HP, dan gambar besar RPG Maker MV/MZ &amp; TyranoScript disimpan sebagai WebP (nama berkas tetap).</div>
+  <h3>APK dari game PC (RPG Maker MV/MZ, TyranoScript)</h3>
+  <p>Game PC bisa dijadikan aplikasi Android sendiri lewat tab <b>Hasil › Buat APK dari game ini</b>. Saat membuat APK kamu ditanya mode layar dan kontrol. Nilai bawaannya diatur di <b>Pengaturan › APK dari game PC</b>:</p>
+  <table>
+    <tr><th>Pilihan</th><th>Gunanya</th></tr>
+    <tr><td>Perbaiki garis hitam tileset</td><td>Menghilangkan garis hitam di antara petak peta. Pilih mode <b>Tajam</b> untuk pixel-art atau <b>Halus</b> untuk ilustrasi HD.</td></tr>
+    <tr><td>Mode layar</td><td><b>Rasio asli</b> atau <b>Penuh (stretch)</b> memenuhi layar.</td></tr>
+    <tr><td>Kontrol</td><td><b>Gamepad virtual</b> (D-Pad 4/8 arah atau analog, tombol A/B/LARI, bisa digeser dan disembunyikan), <b>Layar sentuh</b> penuh dengan lari otomatis, atau tanpa pad.</td></tr>
+    <tr><td>Menu cheat</td><td>God mode, tembus tembok, tambah gold, pulihkan party, naik level, Scene Debug. Untuk dimainkan sendiri.</td></tr>
+    <tr><td>Menu ringan</td><td>Hanya buka galeri, tambah gold, tampilkan FPS, dan batasi FPS (30/60) untuk HP layar 90/120 Hz. Buka lewat tombol kecil ⚙ di pojok kiri atas atau ketuk dengan 3 jari. Juga untuk TyranoScript (galeri CG &amp; FPS).</td></tr>
+    <tr><td>Bisa dipasang di Android 5 dan 6</td><td>Menambah tanda tangan v1. Mati secara bawaan karena HP Android 7 ke atas tidak membutuhkannya dan APK jadi lebih cepat dibuat.</td></tr>
+  </table>
 </section>
 
 <section id="s9">
@@ -424,7 +440,8 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <details open><summary>Game Tyrano (app.asar) error setelah dibatalkan di tengah</summary><p>Jalankan lagi saja. Aplikasi mendeteksi bongkaran yang belum selesai dan membongkar ulang secara otomatis.</p></details>
   <details open><summary>Ada teks yang masih bahasa asli di dalam game</summary><p>Buka <b>Cek mutu</b> untuk baris yang belum diterjemahkan. Untuk RPG Maker XP/VX/Ace, coba <b>Lanjutan → Cari kalimat yang terlewat</b>. Tulisan yang berupa gambar: tab <b>Gambar → Terjemahkan tulisan di gambar</b>.</p></details>
   <details open><summary>Game error setelah diterjemahkan</summary><p>Buka <b>Pulihkan</b> dan kembalikan ke titik sebelumnya. Lalu periksa kelompok <b>Kode game berbeda</b> di Cek mutu.</p></details>
-  <details open><summary>APK tidak mau dipasang</summary><p>Hapus game versi asli dulu (tanda tangan berbeda), lalu pasang lagi.</p></details>
+  <details open><summary>APK tidak mau dipasang</summary><p>Hapus game versi asli dulu (tanda tangan berbeda), lalu pasang lagi. Untuk HP Android 5 atau 6, nyalakan <b>Pengaturan › Bisa dipasang di Android 5 dan 6</b>, lalu buat APK-nya lagi.</p></details>
+  <details open><summary>Game saya pindah ke folder <code>_game</code></summary><p>Itu disengaja: mulai versi 1.3.1 semua game disimpan di <code>NgertiGame/_game/</code>. Terjemahanmu tetap di <code>_kerja</code> dan tidak berubah. Bila ada folder yang tidak ikut pindah (nama bentrok atau bukan game), alasannya ada di <code>_kerja/pindah_folder_game.log</code>.</p></details>
 </section>
 
 <section id="s11">
@@ -441,7 +458,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <tr><td>Kode game</td><td>Tulisan seperti <code>\N[1]</code> yang harus disalin persis.</td></tr>
     <tr><td>Kamus</td><td>Catatan terjemahan yang sudah ada, dipakai ulang supaya hemat dan konsisten.</td></tr>
     <tr><td>Cadangan / titik pulih</td><td>Salinan file asli agar bisa dikembalikan.</td></tr>
-    <tr><td>Folder kerja</td><td>Folder tempat semua data aplikasi: <code>_kerja</code> (hasil terjemahan), <code>_asli</code> (cadangan), <code>_apk_hasil</code>, <code>_android</code>.</td></tr>
+    <tr><td>Folder kerja</td><td>Folder tempat semua data aplikasi: <code>_game</code> (game yang ditambahkan), <code>_kerja</code> (hasil terjemahan), <code>_asli</code> (cadangan), <code>_apk_hasil</code>, <code>_android</code>.</td></tr>
   </table>
 </section>
 
@@ -491,7 +508,6 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <p>Setelah file ditaruh, jalankan <b>Masukkan ke game</b> (langkah 3).</p>
   <div class="kotak ok"><b>Aman</b>File asli selalu dicadangkan, jadi bisa dibatalkan lewat <b>⋮ › Pulihkan</b>.</div>
   <div class="kotak ac"><b>Bersama fitur tulisan di gambar</b>Hasil <i>Terjemahkan tulisan di gambar</i> juga disimpan di folder ini. Bila salah satunya kamu ganti dengan versimu sendiri, aplikasi <b>tidak akan menimpa atau menghapusnya</b>. Hapus file itu bila ingin dibuat ulang oleh aplikasi.</div>
-  <p class="kaki">NgertiGame · Panduan pemula</p>
 </section>
 
 <section id="s14">
@@ -560,7 +576,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <li><b>LÖVE (Love2D) 11.x</b>: plugin LÖVE (±7 MB) diunduh sekali.</li>
     <li><b>Godot 3/4</b>: templat resmi dengan versi yang <b>sama</b> dengan game diunduh sekali (±90 MB, butuh Wi-Fi).</li>
     <li><b>Unity (Mono)</b>: butuh <b>templat</b> versi Unity yang sama. Templat dibuat otomatis di GitHub (Actions › <b>Templat Unity</b> › Run workflow, isi versinya), lalu tekan <b>Buat APK (unduh templat otomatis)</b>. Persiapan lisensi Unity (gratis) cukup sekali; lihat DOKUMENTASI bagian 20.</li>
-    <li><b>Ren'Py</b> (7.4 ke atas): butuh <b>templat</b> Ren'Py versi yang sama atau terdekat. Tekan <b>Buat APK (unduh templat otomatis)</b>; templat dibuat di GitHub (Actions › <b>Templat Ren'Py</b>), tanpa akun tambahan. Hanya skrip <code>.rpyc</code> yang terbaca di Android; bila game hanya berisi <code>.rpy</code>, mainkan lewat JoiPlay.</li>
+    <li><b>Ren'Py</b> (7.4 sampai 8.5): butuh <b>templat</b> Ren'Py versi yang sama atau terdekat. Tekan <b>Buat APK (unduh templat otomatis)</b>; templat dibuat di GitHub (Actions › <b>Templat Ren'Py</b>), tanpa akun tambahan. Hanya skrip <code>.rpyc</code> yang terbaca di Android; bila game hanya berisi <code>.rpy</code>, mainkan lewat JoiPlay.</li>
     <li><b>RPG Maker XP/VX/Ace, KiriKiri</b>: dimainkan lewat pemutar (mkxp-z, JoiPlay, Kirikiroid2).</li>
   </ul>
   <h3>Tombol layar</h3>
@@ -570,6 +586,20 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <p>APK Unity menyimpan catatan (log) di <code>Download/NgertiGame/log_&lt;nama paket&gt;.txt</code>. Di Porting, buka gamenya lalu tekan <b>Baca log error (AI)</b> dan pilih berkas itu. Aplikasi mencari penyebab umum (DLL Windows, Steam, versi templat beda, shader PC, memori), lalu AI menjelaskan langkah yang bisa dicoba.</p>
   <h3>Cek mutu lebih ketat</h3>
   <p>Cek mutu kini juga menandai <b>kode kontrol rusak</b> (mis. <code>\ C[2]</code> atau <code>C[2]</code> tanpa garis miring), <b>tag tidak seimbang</b> (<code>&lt;b&gt;</code> tanpa <code>&lt;/b&gt;</code>), dan <b>huruf yang tidak bisa tampil</b> di game Jepang lama (emoji, ✓, — akan jadi <code>?</code>).</p>
+</section>
+
+<section id="s17">
+  <h2><span class="no">17</span>Baru di versi 1.3.1</h2>
+  <p>Aplikasi ini dulu bernama <b>One Click Translate</b> dan kini bernama <b>NgertiGame</b>. Folder kerja lama tetap dipakai, dan pembaruan dari dalam aplikasi tetap jalan.</p>
+  <div class="fit"><div class="ik">🦀</div><div><b>Inti Rust</b>Bagian berat seperti arsip RGSS, XP3, Unity dan Godot, serta pencarian istilah, kini dikerjakan pustaka Rust yang lebih cepat dan hemat memori. Bisa dimatikan di <b>Pengaturan › Inti Rust (ngerti_core)</b>; hasilnya sama karena Python dipakai sebagai cadangan.<div class="ka">Arsip AGE, Escu:de, BGI, gambar TLG, dan <code>Scene.pck</code> Siglus juga dibuka di Rust.</div></div></div>
+  <div class="fit"><div class="ik o">📲</div><div><b>Porting lebih banyak engine</b>Godot 3/4, LÖVE 11, Unity Mono, Ren'Py, dan RPG Maker. Templat Unity dan Ren'Py diunduh otomatis sesuai versi game. Lihat bagian 16.</div></div>
+  <div class="fit"><div class="ik u">🎮</div><div><b>APK dari game PC lebih enak dimainkan</b>Garis hitam tileset hilang, gamepad virtual bisa digeser, menu cheat atau menu ringan opsional. Lihat bagian 8.</div></div>
+  <div class="fit"><div class="ik m">📝</div><div><b>Terjemahan lebih rapi</b>Terjemahan VN dibungkus sesuai lebar baris asli game. Ren'Py kini ikut menerjemahkan <code>extend</code>, dialog beberapa baris, dan teks UI. Asisten QA memulihkan kode rusak sebelum Inject (bagian 7).</div></div>
+  <div class="fit"><div class="ik">🧰</div><div><b>Alat bantu baru</b><b>Semua kalimat</b> (tab Periksa) menampilkan seluruh kalimat game dengan saringan dan pencarian. <b>Alat uji save</b> (ruang Lanjut) mengubah gold, switch, atau peta di save RPG Maker, membuka galeri KiriKiri, atau menyalakan console Ren'Py; save asli dicadangkan dulu. Saat Uji main, perubahan switch dan variabel muncul sebagai notifikasi.</div></div>
+  <div class="fit"><div class="ik o">💾</div><div><b>Aman saat proses terhenti</b>Simpan berkala hanya menyusun ulang bagian yang berubah, dan jurnal per batch membuat terjemahan bisa dilanjutkan dari titik terakhir.</div></div>
+  <div class="fit"><div class="ik w">🗂️</div><div><b>Folder <code>_game</code></b>Semua game kini ada di satu folder. Lihat bagian 3.</div></div>
+  <div class="kotak am"><b>Memakai Termux atau PC?</b>Salin <code>penerjemah.py</code> bersama folder <code>penerjemah_bagian/</code> dan <code>editor.html</code> ke satu folder, lalu pasang kebutuhannya dengan <code>pip install -r requirements.txt</code>. Kebutuhan tambahan per fitur ada di <code>requirements-opsional.txt</code>.</div>
+  <p class="kaki">NgertiGame · Panduan pemula</p>
 </section>
 
 

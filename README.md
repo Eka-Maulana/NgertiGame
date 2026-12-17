@@ -41,19 +41,20 @@ Nama baru: **One Click Translate kini bernama NgertiGame**. Folder kerja lama (`
 | 🧩 **Atlas & sprite sheet** | Gambar berisi banyak tombol/label kecil dipecah per potongan (dari metadata `.atlas`/`.json`/`.plist` atau bagian transparan), dibaca AI dalam lembar kontak yang diperbesar, lalu tulisan baru digambar tepat di potongannya. |
 | 💾 **Alat uji save** | Ubah gold, nyalakan switch, pindah peta pada save RPG Maker MV/MZ dan XP/VX/Ace (tanpa Ruby), buka galeri CG/adegan KiriKiri (`datasu.ksd`), atau aktifkan console Ren'Py. Save asli dicadangkan dulu. |
 | 🧹 **Kelola proyek & ruang** | Daftar proyek dengan ukuran, progres, dan status terbengkalai. Bersihkan file sementara dalam satu ketukan. Proses besar dicegah bila ruang tidak cukup. |
-| 🌡️ **Tidak bikin HP panas** | Video MP4 dikompres chip media HP (MediaCodec), gambar dikuantisasi tanpa program luar, file kecil & audio hemat dilewati, ffmpeg dibatasi 2 thread. Animasi berhenti dan memori dilepas saat aplikasi di latar. |
+| 🌡️ **Tidak bikin HP panas** | Video MP4 dikompres chip media HP (MediaCodec), gambar dikuantisasi tanpa program luar, file kecil & audio hemat dilewati, ffmpeg dibatasi 2 thread. Kompres berhenti sebentar saat HP terlalu panas, dan ada pilihan **Kompres pelan dan dingin** (1 proses dengan jeda antar file). Animasi berhenti dan memori dilepas saat aplikasi di latar. |
 | 🖼️ **Game web lebih ringan** | Gambar besar RPG Maker MV/MZ & TyranoScript jadi WebP saat kompres (nama berkas tetap). Sampul & pratinjau dimuat dari cache, berkas sementara dikerjakan di memori internal yang lebih cepat. |
 | 📜 **Semua kalimat** | Seluruh kalimat game dalam satu daftar yang dimuat per 50 baris, dengan saringan belum/selesai/bermasalah dan pencarian (indeks SQLite `proyek.db`). |
 | 👁️ **Pantau switch/variabel** | Saat Uji main, perubahan switch/variabel muncul sebagai notifikasi lengkap dengan event & baris yang mengubahnya. |
 | 🧭 **Jalur AI per penyedia** | Gemini, OpenRouter, dan Groq masing-masing diatur sesuai aturannya (cadangan model OpenRouter, provider tanpa penyimpanan data, JSON Groq, hanya balasan selesai normal). Gerbang validasi batch menghentikan proses bila balasan AI rusak beruntun, dan *Cek AI* menilai mutu tiap penyedia. |
 | 🧩 **Plugin engine** | Pemutar engine lain diunduh hanya bila dipakai, jadi aplikasi tetap kecil. **EasyRPG** (RPG Maker 2000/2003), **LÖVE**, **templat Godot**, **Unity**, dan **Ren'Py** per versi untuk membuat APK sendiri. **JoiPlay**, **Kirikiroid2**, dan **mkxp-z** bisa dibuka langsung dari layar game. |
-| 📲 **Porting game PC ke Android** | Pemeriksa kelayakan (bisa / bersyarat / tidak) lalu pembuat APK untuk **Godot 3/4**, **LÖVE 11**, **Unity Mono** (templat per versi dibuat otomatis oleh GitHub Actions, plus pembaca log error dengan AI), dan RPG Maker. Tombol layar bisa diatur posisinya; APK dicek kesiapan HP 16 KB. |
+| 📲 **Porting game PC ke Android** | Pemeriksa kelayakan (bisa / bersyarat / tidak) lalu pembuat APK untuk **Godot 3/4**, **LÖVE 11**, **Unity Mono**, **Ren'Py** (7.4 sampai 8.5), dan RPG Maker. Templat Unity dan Ren'Py per versi dibuat otomatis oleh GitHub Actions lalu diunduh aplikasi saat Porting, dan log error porting bisa dibaca dengan bantuan AI. Tombol layar bisa diatur posisinya; APK dicek kesiapan HP 16 KB. |
 | 🧊 **Lebih ringan & adem** | Log proses digambar bertahap, efek blur dihapus, animasi tidak menggambar ulang layar, dan polling serta notifikasi lebih jarang. HP tidak cepat panas saat menerjemahkan lama. |
 | 🔧 **Ekstraksi lebih kuat** | Godot `.res` terkompresi (RSCC), Unity MonoBehaviour tanpa typetree, KiriKiri teks tersamar & XP3 ber-XOR, save Ren'Py `defaultdict`. |
 | 📝 **Terjemahan VN & Ren'Py lebih rapi** | Terjemahan VN dibungkus sesuai lebar baris asli game, dan pratinjau editor memakai lebar yang sama dengan Inject. Ren'Py kini ikut menerjemahkan `extend`, pembicara berupa teks, dialog beberapa baris, dan teks UI. Plugin pembungkus baris MV/MZ dikenali, dan teks template di plugin JS ikut diambil. |
 | 💾 **Simpan berkala + jurnal** | Hanya bagian yang berubah yang disusun ulang, dan jurnal per batch membuat terjemahan bisa dilanjutkan setelah proses terhenti. |
 | 🗂️ **Folder `_game/`** | Game baru disimpan di satu folder `_game/`. Game lama dipindah sekali saat aplikasi dibuka; nama bentrok dan folder yang bukan game dibiarkan, dan semuanya dicatat di `_kerja/pindah_folder_game.log`. |
 | ⚡ **Dekoder VN di Rust** | `Scene.pck` Siglus yang dikemas ulang kini sekitar 3x lebih kecil. Arsip AGE, Escu:de, BGI dan gambar TLG dibuka di Rust dengan hasil yang sama persis dengan Python. |
+| ✍️ **Tanda tangan v1 jadi pilihan** | APK hasil selalu bertanda tangan v2+v3. Tanda tangan v1 (hanya perlu untuk Android 5 dan 6) kini mati secara bawaan sehingga APK lebih cepat dibuat; nyalakan di **Pengaturan › APK dari game PC › Bisa dipasang di Android 5 dan 6** bila perlu. |
 | 🛡️ **Lebih aman** | Path arsip berbahaya (`..`) ditolak, API key disensor dari log, APK diperiksa setelah dibuat (perataan & tanda tangan), log bertingkat dengan ringkasan. |
 
 ## Versi 1.2.1
@@ -144,7 +145,7 @@ flowchart LR
 | ✅ **Cek mutu** | Kalimat yang mencurigakan dikumpulkan per kelompok: masih bahasa asing, kode berbeda, terlalu panjang, atau istilah tidak konsisten. Ketuk untuk langsung membetulkan. |
 | 🛡️ **Aman** | File asli selalu dicadangkan. Setiap kali terjemahan dimasukkan, aplikasi membuat *titik pulih* yang bisa dibatalkan kapan saja. |
 | 📱 **APK masuk, APK keluar** | Game Android (APK / APKS / XAPK) dibongkar, diterjemahkan, lalu dikemas ulang dan ditandatangani, siap dipasang atau dibagikan. |
-| 🎮 **Game PC jadi aplikasi Android** | Game PC RPG Maker MV/MZ dan TyranoScript dijadikan APK sendiri (ikon & nama game, layar penuh), tanpa JoiPlay. Semua dibuat di HP, tanpa AI dan tanpa internet. |
+| 🎮 **Game PC jadi aplikasi Android** | Game PC RPG Maker MV/MZ dan TyranoScript dijadikan APK sendiri (ikon & nama game, layar penuh, gamepad virtual, menu cheat atau menu ringan opsional), tanpa JoiPlay. Lewat **Porting**, game Godot, LÖVE, Unity Mono, Ren'Py, dan RPG Maker 2000/2003 juga bisa dijadikan APK. |
 | 🖼️ **Tulisan di gambar** | AI membaca tulisan di gambar judul, menu, dan cerita; kamu cek & edit terjemahannya, lalu gambar dibuat ulang dengan format aslinya. |
 | 🎬 **Gambar & video pengganti** | Gambar dan video yang kamu edit sendiri ikut dipasang saat Inject. Ukuran gambar dan format/resolusi video otomatis disamakan dengan aslinya. |
 | 🗜️ **Kecilkan ukuran** | Gambar, audio, dan video dikompres (ffmpeg dan pngquant sudah ada di dalam aplikasi) agar game PC lebih ringan dimainkan di HP. |
@@ -195,7 +196,7 @@ Cukup **satu key** untuk mulai. Kalau kuota satu penyedia habis, aplikasi otomat
    > **Muncul "Pemindaian aplikasi disarankan" dari Google Play Protect?** Tekan **Pindai aplikasi**, tunggu beberapa detik, lalu pemasangan berlanjut. Ini normal untuk aplikasi yang dipasang dari luar Play Store, dan bisa muncul lagi di setiap versi baru. Jangan pilih *Jangan instal apk*.
    >
    > **Pindah dari versi 1.0.8 atau lebih lama?** Mulai versi 1.0.8b aplikasi memakai kunci tanda tangan baru, jadi tidak bisa dipasang di atas versi lama. Hapus dulu aplikasi lamanya (game, terjemahan, dan API key di folder `NgertiGame` tidak ikut terhapus; bila folder kerja pernah kamu ganti, pilih lagi foldernya), lalu pasang versi baru. Pembaruan berikutnya bisa dipasang di atasnya seperti biasa.
-2. Buka aplikasi dan izinkan **akses semua file**. Game disimpan di folder `NgertiGame` di memori HP.
+2. Buka aplikasi dan izinkan **akses semua file**. Game disimpan di folder `NgertiGame/_game/` di memori HP. Game dari versi lama dipindah ke sana sekali secara otomatis (catatannya di `_kerja/pindah_folder_game.log`).
 3. Buka **Pengaturan**, lalu tempel API key (lihat tabel di atas).
 4. Buka tab **Game**, tekan **＋**, lalu pilih APK, ZIP, atau folder game.
 5. Ketuk game tersebut, lalu tekan **⚡ Terjemahkan otomatis**. Selesai!
@@ -212,7 +213,7 @@ python penerjemah.py            # menu interaktif
 python penerjemah.py --game NamaGame --aksi semua    # tanpa menu
 ```
 
-Taruh `penerjemah.py`, folder `penerjemah_bagian/`, dan `editor.html` di satu folder bersama folder game-nya. Kebutuhan Python ada di `requirements.txt` (wajib) dan `requirements-opsional.txt` (Pillow, UnityPy, zstandard; per fitur). Kebutuhan tambahan per engine (Ruby, ffmpeg, apksigner) dijelaskan di [bagian 1 dokumentasi](DOKUMENTASI.md#1-pemasangan-termux--linux--windows).
+Taruh `penerjemah.py`, folder `penerjemah_bagian/`, dan `editor.html` di satu folder. Folder game boleh ditaruh di sampingnya atau di subfolder `_game/`; keduanya dibaca. Kebutuhan Python ada di `requirements.txt` (wajib) dan `requirements-opsional.txt` (Pillow, UnityPy, zstandard; per fitur). Kebutuhan tambahan per engine (Ruby, ffmpeg, apksigner) dijelaskan di [bagian 1 dokumentasi](DOKUMENTASI.md#1-pemasangan-termux--linux--windows).
 
 ## Mengganti gambar & video secara manual
 
@@ -302,7 +303,7 @@ Folder itu akan muncul di bagian *Folder yang tidak dikenali* beserta alasannya.
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Cara ikut membantu: menyiapkan lingkungan, build APK sendiri, tes, peta kode |
 | [`tests/`](tests) | Uji regresi otomatis untuk semua engine |
 | [`templat/unity_kosong/`](templat/unity_kosong) | Proyek Unity kosong + pencatat log untuk alur GitHub Actions **Templat Unity** (templat Porting per versi) |
-| [`templat/bangun_renpy.sh`](templat/bangun_renpy.sh) | Pembangun templat Ren'Py (RAPT, headless) untuk alur GitHub Actions **Templat Ren'Py** |
+| [`templat/bangun_renpy.sh`](templat/bangun_renpy.sh), [`templat/versi_ndk.sh`](templat/versi_ndk.sh) | Pembangun templat Ren'Py (RAPT, headless) untuk alur GitHub Actions **Templat Ren'Py**, beserta pembaca versi NDK yang diminta RAPT |
 | [`docs/`](docs) | Panduan pemula (PDF) dan gambar |
 
 APK dibangun otomatis oleh GitHub Actions setiap ada perubahan. Rilis dibuat dari tag `v*`.
@@ -335,5 +336,6 @@ NgertiGame adalah perangkat lunak **sumber terbuka** berlisensi [GNU GPL v3.0](L
 - Workflow: **extract** text → **translate** with Gemini, Groq, OpenRouter, or any OpenAI-compatible API (free tiers work) → **inject** back into the game, with backups and one-tap restore. Games from APKs are repacked and signed automatically.
 - Heavy work (archive decryption/extraction, binary scanning, zstd/FastLZ, glossary matching) runs in a small Rust core (`inti/`, C ABI via ctypes) with an identical pure-Python fallback.
 - Built-in editor, glossary, translation memory, quality checks, in-app play-testing (MV/MZ, TyranoScript), image text translation (Gemini Vision), and media compression for Android.
+- Porting PC games to standalone Android APKs: RPG Maker MV/MZ and TyranoScript (with a virtual gamepad and optional cheat/light menu), plus Godot 3/4, LÖVE 11, Unity Mono and Ren'Py using per-version templates built by GitHub Actions.
 
 The app UI and documentation are in Indonesian, but contributions in English are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) (code map, build, tests), [SECURITY.md](SECURITY.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Please only translate games you legally own, and respect the original creators' rights when sharing translations (patches are preferred over full games).
