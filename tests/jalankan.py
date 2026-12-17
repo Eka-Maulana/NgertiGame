@@ -62,4 +62,6 @@ if jalan("tes_folder_game.py", os.path.join(kerja, "_folder_game"))[0]:
     sys.exit("GAGAL: tes_folder_game")
 if jalan("tes_templat_renpy.py", os.path.join(kerja, "_templat_renpy"))[0]:
     sys.exit("GAGAL: tes_templat_renpy")
+if jalan("tes_kirim_log.py", os.path.join(kerja, "_kirim_log"))[0]:
+    sys.exit("GAGAL: tes_kirim_log")
 print("LULUS")
