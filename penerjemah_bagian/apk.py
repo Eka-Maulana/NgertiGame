@@ -283,7 +283,7 @@ def apk_bongkar(path, tujuan):
     return n
 
 
-PENANDA = None   # aplikasi Android: objek Java dengan buatKunci(ks, pass, alias, dname) & tandatangani(apk, ks, pass, alias)
+PENANDA = None   # aplikasi Android: objek Java dengan buatKunci(ks, pass, alias, dname) & tandatangani(apk, ks, pass, alias, v1)
 
 
 def alat_tanda_tangan():
@@ -586,21 +586,10 @@ def aksi_kemas_apk(pr):
         print("      Pasang: pkg install apksigner openjdk-17   lalu jalankan menu Kemas APK lagi.")
     else:
         for p in hasil_apk:
-            if PENANDA is not None:
-                err = str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah") or "")
-                if err:
-                    print(f"  [!] Gagal menandatangani {os.path.basename(p)}: {err[:300]}")
-                    return False
-                continue
-            r = subprocess.run([alat["apksigner"], "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}",
-                                "--key-pass", f"pass:{KUNCI_PASS}", "--ks-key-alias", "penerjemah", p],
-                               capture_output=True, text=True)
-            if r.returncode != 0:
-                print(f"  [!] Gagal menandatangani {os.path.basename(p)}: {(r.stderr or r.stdout).strip()[:300]}")
+            err = tanda_tangan_apk(p, alat, ks)
+            if err:
+                print(f"  [!] Gagal menandatangani {os.path.basename(p)}: {err[:300]}")
                 return False
-            for sisa in (p + ".idsig",):
-                if os.path.exists(sisa):
-                    os.remove(sisa)
     if SET.get("verifikasi_pasca_kompilasi", True):
         bertanda = bool(alat["apksigner"] and ks)
         for p in hasil_apk:
@@ -2455,21 +2444,36 @@ def _tandatangani(p):
         print("  [!] apksigner/keytool belum ada -> APK belum ditandatangani dan BELUM bisa dipasang.")
         print("      Pasang: pkg install apksigner openjdk-17   lalu ulangi.")
         return False
+    err = tanda_tangan_apk(p, alat, ks)
+    if err:
+        print(f"  [!] Gagal menandatangani: {err[:300]}")
+        return False
+    return True
+
+
+def perintah_apksigner(apksigner, ks, p, v1=None):
+    """Argumen apksigner sign. v2 dan v3 selalu dibuat; v1 (skema JAR, hanya dibutuhkan Android 5 dan 6) mengikuti
+    pengaturan apk_tanda_v1. v1 menghitung hash setiap berkas di APK sekali lagi, jadi mematikannya membuat
+    tanda tangan lebih cepat dan HP tidak bekerja sekeras itu."""
+    if v1 is None:
+        v1 = bool(SET.get("apk_tanda_v1", False))
+    return [apksigner, "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}", "--key-pass", f"pass:{KUNCI_PASS}",
+            "--ks-key-alias", "penerjemah", "--v1-signing-enabled", "true" if v1 else "false",
+            "--v2-signing-enabled", "true", "--v3-signing-enabled", "true", p]
+
+
+def tanda_tangan_apk(p, alat, ks):
+    """Tanda tangani satu APK (aplikasi Android: lewat PENANDA, Termux/PC: apksigner). -> "" bila berhasil,
+    atau pesan galat."""
+    v1 = bool(SET.get("apk_tanda_v1", False))
     if PENANDA is not None:
-        err = str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah") or "")
-        if err:
-            print(f"  [!] Gagal menandatangani: {err[:300]}")
-            return False
-        return True
-    r = subprocess.run([alat["apksigner"], "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}",
-                        "--key-pass", f"pass:{KUNCI_PASS}", "--ks-key-alias", "penerjemah", p],
-                       capture_output=True, text=True)
+        return str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah", v1) or "")
+    r = subprocess.run(perintah_apksigner(alat["apksigner"], ks, p, v1), capture_output=True, text=True)
     if os.path.exists(p + ".idsig"):
         os.remove(p + ".idsig")
     if r.returncode != 0:
-        print(f"  [!] Gagal menandatangani: {(r.stderr or r.stdout).strip()[:300]}")
-        return False
-    return True
+        return (r.stderr or r.stdout).strip() or f"apksigner keluar dengan kode {r.returncode}"
+    return ""
 
 
 def file_apk_web(pr):

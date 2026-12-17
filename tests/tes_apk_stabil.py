@@ -133,4 +133,30 @@ assert not any(n.startswith("assets/bin/Data/StreamingAssets/") for n in info), 
 assert info["assets/bin/Data/sharedassets0.assets.resS"].compress_type == 0
 assert info["assets/video/op.mp4"].compress_type == 0 and info["assets/teks.json"].compress_type == 8
 print("  ok: APK Unity (StreamingAssets di akar assets/, .resS tanpa kompresi)")
+
+# ---------- tanda tangan v1 jadi pilihan (mati secara bawaan), v2 + v3 selalu ----------
+arg = P.perintah_apksigner("apksigner", "k.ks", "a.apk")
+i = arg.index("--v1-signing-enabled")
+assert arg[i + 1] == "false" and arg[arg.index("--v2-signing-enabled") + 1] == "true"
+assert arg[arg.index("--v3-signing-enabled") + 1] == "true" and arg[-1] == "a.apk"
+P.SET["apk_tanda_v1"] = True
+assert P.perintah_apksigner("apksigner", "k.ks", "a.apk")[i + 1] == "true"
+dipanggil = []
+
+
+class PenandaTiruan:
+    def tandatangani(self, *a):
+        dipanggil.append(a)
+        return ""
+
+
+P.PENANDA = PenandaTiruan()
+assert P.tanda_tangan_apk("a.apk", {"apksigner": "(aplikasi)"}, "k.ks") == "" and dipanggil[-1][-1] is True
+P.SET["apk_tanda_v1"] = False
+assert P.tanda_tangan_apk("a.apk", {"apksigner": "(aplikasi)"}, "k.ks") == "" and dipanggil[-1][-1] is False
+P.PENANDA = None
+kt = open(os.path.join(os.path.dirname(D), "android", "app", "src", "main", "java", "com", "oneclick", "translate",
+                       "Penanda.kt"), encoding="utf-8").read()
+assert ".setV1SigningEnabled(v1)" in kt and ".setV2SigningEnabled(true)" in kt and ".setV3SigningEnabled(true)" in kt
+print("  ok: tanda tangan v1 pilihan (bawaan mati), v2 dan v3 selalu")
 print("LULUS tes_apk_stabil")
