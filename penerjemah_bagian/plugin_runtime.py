@@ -600,7 +600,10 @@ def daftar_apk():
 
 
 def folder_untuk_apk(path):
-    return os.path.join(ROOT, aman_nama(os.path.splitext(os.path.basename(path))[0]) + "_apk")
+    """Folder hasil bongkar APK: _game/<nama>_apk. Bongkaran lama yang masih lepas di folder kerja tetap dipakai."""
+    nama = aman_nama(os.path.splitext(os.path.basename(path))[0]) + "_apk"
+    lama = os.path.join(ROOT, nama)
+    return lama if os.path.isdir(lama) else os.path.join(DIR_GAME, nama)
 
 
 def alur_apk(path):

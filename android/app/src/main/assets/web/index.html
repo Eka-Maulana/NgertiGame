@@ -1166,8 +1166,21 @@ function ukurLebar(){
 window.addEventListener("resize",()=>{if(ADA&&OCT.siap()==="ok") ukurLebar()});
 function muatData(){
   S.muatT=Date.now();
-  try{const d=oct("daftar");S.games=d.games;S.lain=d.lain||[];S.apks=d.apks;S.root=d.root;S.info=oct("info")}
+  try{const d=oct("daftar");sesuaikanPindah(d.pindah);S.games=d.games;S.lain=d.lain||[];S.apks=d.apks;S.root=d.root;S.info=oct("info");
+    if(d.info_pindah&&!S.infoPindah){S.infoPindah=1;const n=d.info_pindah.jumlah;
+      setTimeout(()=>pesan(n+" folder game dirapikan ke folder _game. Terjemahan tetap aman; catatannya di "+d.info_pindah.log),600)}}
   catch(e){pesan(e.message)}
+}
+// folder game lama dipindah ke _game/: path tersimpan di tampilan (game terakhir, riwayat dibuka) ikut diganti
+function pindahPath(p,peta){if(!p||!peta) return p;for(const a in peta){if(p===a) return peta[a];if(p.indexOf(a+"/")===0) return peta[a]+p.slice(a.length)}return p}
+function sesuaikanPindah(peta){
+  if(!peta||!Object.keys(peta).length) return;
+  const t=ls("terakhir",""),t2=pindahPath(t,peta);if(t2!==t) lsSet("terakhir",t2);
+  const b=ls("dibuka",{}),b2={};let ubah=false;
+  for(const k in b){const k2=pindahPath(k,peta);if(k2!==k) ubah=true;b2[k2]=Math.max(b2[k2]||0,b[k])}
+  if(ubah) lsSet("dibuka",b2);
+  try{const u=localStorage.getItem("ujiAktif");if(u){const u2=pindahPath(u,peta);if(u2!==u) localStorage.setItem("ujiAktif",u2)}}catch(e){}
+  if(S.game){S.game=pindahPath(S.game,peta)}
 }
 
 // ---------------- sampul ----------------

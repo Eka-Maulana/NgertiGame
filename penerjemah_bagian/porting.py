@@ -1930,8 +1930,7 @@ def aksi_porting(folder, jalur=None, opsi=None):
 def menu_porting():
     """CLI: pilih folder game -> periksa -> buat APK."""
     while True:
-        kand = [os.path.join(ROOT, n) for n in sorted(os.listdir(ROOT))
-                if os.path.isdir(os.path.join(ROOT, n)) and not n.startswith((".", "_"))]
+        kand = [p for _, p in folder_teratas_game()]
         print("\n== PORTING KE ANDROID ==")
         for i, k in enumerate(kand, 1):
             print(f" {i:>2}. {os.path.basename(k)}")

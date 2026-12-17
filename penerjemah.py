@@ -42,6 +42,7 @@ BAGIAN = (
     "proyek",
     "kemasan_arsip",
     "deteksi_engine",
+    "folder_game",
     "pengaman_inject",
     "tyrano",
     "rpgm_mv_mz",

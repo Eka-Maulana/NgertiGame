@@ -56,4 +56,6 @@ if jalan("tes_js_plugin.py", os.path.join(kerja, "_js_plugin"))[0]:
     sys.exit("GAGAL: tes_js_plugin")
 if jalan("tes_ui_web.py", os.path.join(kerja, "_ui_web"))[0]:
     sys.exit("GAGAL: tes_ui_web")
+if jalan("tes_folder_game.py", os.path.join(kerja, "_folder_game"))[0]:
+    sys.exit("GAGAL: tes_folder_game")
 print("LULUS")

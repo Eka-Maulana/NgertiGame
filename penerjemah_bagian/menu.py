@@ -311,7 +311,7 @@ def pilih_game():
     sudah = {os.path.normcase(os.path.abspath(p)) for _, p, _ in ada}
     apks = [a for a in daftar_apk() if os.path.normcase(os.path.abspath(folder_untuk_apk(a))) not in sudah]
     if not ada and not apks:
-        print(f"\nTidak ada folder game atau berkas APK di {ROOT}")
+        print(f"\nTidak ada folder game atau berkas APK di {ROOT} (game juga dicari di {NAMA_DIR_GAME}/)")
         print("Pindahkan folder game (RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / Unreal / GameMaker) atau berkas")
         print(".apk / .apks / .xapk ke folder ini lalu jalankan lagi.")
         return None
