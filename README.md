@@ -28,6 +28,15 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## Versi 1.3.2
+
+Rilis perbaikan untuk 1.3.1.
+
+| | |
+|---|---|
+| ⚙️ **Pilihan di Pengaturan bisa dipilih lagi** | Pilihan di Pengaturan (termasuk pengaturan lanjutan dan APK dari game PC) kadang tidak merespons saat diketuk, karena pengaturannya dimuat sebelum aplikasi siap. Kini pengaturan dimuat setiap kali tab Pengaturan dibuka. |
+| 📖 **Panduan aplikasi diperbarui** | Panduan di dalam aplikasi kini menjelaskan fitur 1.3.1: folder `_game`, asisten QA sebelum masuk ke game, **Kompres pelan dan dingin**, pilihan APK dari game PC, Ren'Py 7.4 sampai 8.5, dan bagian baru *Baru di versi 1.3.1*. |
+
 ## Versi 1.3.1
 
 Nama baru: **One Click Translate kini bernama NgertiGame**. Folder kerja lama (`OneClickTranslate`) tetap dipakai, dan pembaruan otomatis tetap jalan.
