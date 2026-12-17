@@ -914,7 +914,7 @@ const FITUR=[
  {id:"pc",ik:"edit",w:"ab",nama:"Edit terjemahan dari PC (Wi‑Fi)",jalur:"Alat",ket:"Buka editor di browser laptop/PC yang terhubung ke Wi‑Fi yang sama: layar besar dan keyboard, perubahan langsung tersimpan di HP.",kata:"pc laptop komputer wifi browser editor keyboard",aksi:()=>editPC()},
  {id:"kamusg",ik:"buku",w:"hj",nama:"Kamus global",jalur:"Alat",ket:"Lihat, cari, ubah, atau hapus terjemahan yang dibagi antar semua game.",kata:"kamus global memori terjemahan edit ubah hapus",aksi:()=>dorong("sKamus")},
  {id:"ruang",ik:"hapus",w:"mr",nama:"Bersihkan ruang penyimpanan",jalur:"Alat",ket:"Lihat apa yang memakan ruang (cache kompres, sisa proses, APK lama) lalu hapus yang tidak perlu.",kata:"bersihkan ruang penyimpanan cache hapus memori sampah sisa penuh",aksi:()=>bukaBersih()},
- {id:"porting",ik:"android",w:"hj",nama:"Porting game PC ke Android",jalur:"Pengaturan",ket:"Periksa apakah game Godot, LÖVE, Unity, RPG Maker, dll. bisa jadi APK, lalu buat APK dengan tombol layar.",kata:"porting android apk godot love love2d unity mono pc tombol layar kontrol",aksi:()=>bukaPorting()},
+ {id:"porting",ik:"android",w:"hj",nama:"Porting game PC ke Android",jalur:"Pengaturan",ket:"Periksa apakah game Godot, LÖVE, Unity, Ren'Py, RPG Maker, dll. bisa jadi APK, lalu buat APK dengan tombol layar.",kata:"porting android apk godot love love2d unity mono renpy ren'py visual novel pc tombol layar kontrol",aksi:()=>bukaPorting()},
  {id:"kunci",ik:"kunci",w:"or",nama:"API key AI",jalur:"Pengaturan",ket:"Tempel key Gemini, Groq, atau OpenRouter (gratis).",kata:"api key gemini groq openrouter kunci",aksi:()=>keTab("tSet")},
  {id:"cek",ik:"sinyal",w:"hj",nama:"Cek koneksi AI",jalur:"Pengaturan",ket:"Uji apakah key dan model AI berfungsi.",kata:"cek koneksi kuota model",aksi:()=>jalankan("cek_ai",null,"Cek koneksi AI")},
  {id:"panduan",ik:"help",w:"ab",nama:"Panduan pemula",jalur:"Pengaturan",ket:"Penjelasan cara memakai langkah demi langkah.",kata:"panduan bantuan help cara",aksi:()=>bukaPanduan()}
@@ -2325,20 +2325,25 @@ async function periksaPorting(g){
   else if(bisa&&r.jalur==="unity") h+='<div class="pesan am">Unity butuh <b>templat</b> versi yang sama ('+esc(r.versi||"?")+', Mono). Templat dibuat otomatis oleh GitHub Actions (alur <b>Templat Unity</b>) lalu diunduh di sini. Bila versi ini belum pernah dibuat, aplikasi memberi tahu langkahnya.</div>'+
     '<button class="btn p lebar" id="ptBuat">'+ik("android",18)+'Buat APK (unduh templat otomatis)</button>'+
     '<div class="baris" style="margin-top:6px"><button class="btn kecil" id="ptUnity">Pakai templat buatan sendiri</button><button class="btn kecil" id="ptAlur">Buka alur Templat Unity</button></div>';
+  else if(bisa&&r.jalur==="renpy") h+='<div class="pesan am">Ren\'Py memakai <b>templat</b> mesin Ren\'Py '+esc(r.versi||"?")+' (sudah berisi loader terjemahan NgertiGame). Templat dibuat oleh GitHub Actions (alur <b>Templat Ren\'Py</b>) dan diunduh otomatis; bila versi persis belum ada, dipakai versi terdekat yang lebih baru dalam generasi yang sama.</div>'+
+    '<button class="btn p lebar" id="ptBuat">'+ik("android",18)+'Buat APK (unduh templat otomatis)</button>'+
+    '<div class="baris" style="margin-top:6px"><button class="btn kecil" id="ptUnity">Pakai templat buatan sendiri</button><button class="btn kecil" id="ptAlur">Buka alur Templat Ren\'Py</button></div>'+
+    ((r.pemutar_info||[]).length?'<div class="judulb"><span>Atau mainkan tanpa APK</span></div>'+(r.pemutar_info||[]).map(kartuPemutar).join(""):'');
   else if(bisa) h+='<button class="btn p lebar" id="ptBuat">'+ik("android",18)+'Buat APK</button>'+(r.jalur==="godot"?'<div class="mut kecil" style="margin-top:6px">Godot: templat resmi versi yang sama (±90 MB) diunduh sekali bila belum ada.</div>':'');
   if(bisa&&r.jalur!=="pemutar") h+='<div class="kartu kecil" style="margin-top:8px"><b>Game hasil porting error atau tertutup sendiri?</b><br>'+
     (r.jalur==="unity"?'APK Unity menyimpan lognya di <code>Download/NgertiGame/log_&lt;paket&gt;.txt</code>. ':'Simpan log (logcat) ke berkas teks. ')+
     'Pilih berkas lognya: aplikasi mencari penyebab umum lalu AI menjelaskan langkah perbaikannya.<div class="baris" style="margin-top:6px"><button class="btn kecil" id="ptLog">Baca log error (AI)</button></div></div>';
   h+='<div class="baris" style="margin-top:8px"><button class="btn kecil" id="ptKembali">Kembali</button></div>';
   $("lIsi").innerHTML=h;const el=$("lIsi");pasangTombolPemutar(el);
-  if($("ptAlur")) $("ptAlur").onclick=()=>OCT.bukaTautan("https://github.com/Eka-Maulana/NgertiGame/actions/workflows/templat-unity.yml");
+  if($("ptAlur")) $("ptAlur").onclick=()=>OCT.bukaTautan("https://github.com/Eka-Maulana/NgertiGame/actions/workflows/templat-"+(r.jalur==="renpy"?"renpy":"unity")+".yml");
   if($("ptLog")) $("ptLog").onclick=()=>{window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("porting_log",[path,g.path],"Baca log porting")};
     pesan("Pilih berkas log (.txt)");OCT.pilihBerkas()};
   $("ptKembali").onclick=bukaPorting;
   const opsi=()=>{const t=muatTataPad();return t?{pad:true,tata_letak:t}:{}};
   if($("ptBuat")) $("ptBuat").onclick=()=>jalankan("porting",[g.path,r.jalur,Object.assign({unduh:true},opsi())],"Buat APK");
-  if($("ptUnity")) $("ptUnity").onclick=()=>{window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("porting",[g.path,"unity",Object.assign({templat:path},opsi())],"Buat APK Unity")};
-    pesan("Pilih APK templat Unity");OCT.pilihBerkas()};
+  const nmT=r.jalur==="renpy"?"Ren'Py":"Unity";
+  if($("ptUnity")) $("ptUnity").onclick=()=>{window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("porting",[g.path,r.jalur,Object.assign({templat:path},opsi())],"Buat APK "+nmT)};
+    pesan("Pilih APK templat "+nmT);OCT.pilihBerkas()};
 }
 const TATA_BAWAAN={ukuran:0.13,transparan:0.35,tombol:[{id:"up",label:"▲",x:0.12,y:0.62},{id:"down",label:"▼",x:0.12,y:0.88},{id:"left",label:"◀",x:0.05,y:0.75},{id:"right",label:"▶",x:0.19,y:0.75},{id:"a",label:"A",x:0.90,y:0.80},{id:"b",label:"B",x:0.80,y:0.88},{id:"menu",label:"≡",x:0.93,y:0.08}]};
 function muatTataPad(){try{const t=JSON.parse(localStorage.getItem("tataPad")||"null");return t&&t.tombol?t:null}catch(e){return null}}
