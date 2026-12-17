@@ -110,6 +110,11 @@ def esc_arc_indeks(path):
 def esc_lzw_buka(d):
     if d[:3] != b"acp":
         return d
+    h = pakai_inti("esc_lzw_buka", d) if len(d) >= 8 else None
+    return h if h is not None else _esc_lzw_buka_py(d)
+
+
+def _esc_lzw_buka_py(d):
     uk = int.from_bytes(d[4:8], "big")
     out = bytearray()
     bit = 64

@@ -41,7 +41,13 @@ def bgi_arc_indeks(path):
 
 
 def dsc_buka(b):
-    """Dekompresi 'DSC FORMAT 1.00' (Huffman + LZ, tabel kedalaman diacak dengan generator kunci)."""
+    """Dekompresi 'DSC FORMAT 1.00' (Huffman + LZ, tabel kedalaman diacak dengan generator kunci).
+    Memakai inti Rust bila ada (hasil identik), selain itu jalur Python."""
+    h = pakai_inti("dsc_buka", b)
+    return h if h is not None else _dsc_buka_py(b)
+
+
+def _dsc_buka_py(b):
     magic = (b[0] | (b[1] << 8)) << 16
     kunci, ukuran, jml = _u32(b, 0x10), _u32(b, 0x14), _u32(b, 0x18)
     kodes = []
@@ -64,7 +70,11 @@ def dsc_buka(b):
             simpul[letak[cur][ada]] = kodes[n][1]
             ada += 1
             n += 1
+        if n >= len(kodes):                      # semua kode sudah dapat tempat: tidak perlu cabang baru
+            break
         buat = perlu - ada
+        if buat * 2 > 2 * (len(kodes) - n) + 512:
+            raise ValueError("pohon Huffman DSC rusak")   # cegah tabel kedalaman rusak menghabiskan memori
         letak[sisi] = [0] * (buat * 2)
         for i in range(buat):
             letak[sisi][2 * i], letak[sisi][2 * i + 1] = nxt, nxt + 1
