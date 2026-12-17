@@ -108,6 +108,12 @@ data, mati = P.matikan_plugin_mouse(pj)
 assert mati == ["DisableMouse"] and b'"name": "YEP_Core", "status": true' in data and b'"status": false' in data, data
 assert P.matikan_plugin_mouse(b"var $plugins = [];")[1] == []
 assert "window.process" in P._js_android("MV", False)
+# main.js MZ membaca process.mainModule.filename begitu 'process' berupa objek (isPathRandomized)
+if shutil.which("node"):
+    uji = ("var window=globalThis;delete globalThis.process;" + P._js_android("MZ", False)
+           + "if(!(typeof process==='object'&&process.mainModule.filename.startsWith('/private/var')===false))throw 1;")
+    r = subprocess.run(["node", "-e", uji], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
 print("  ok: plugin pemblokir sentuh MV, shim process")
 
 # 7) APK LÖVE nyata

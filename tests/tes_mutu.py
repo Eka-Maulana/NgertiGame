@@ -166,4 +166,17 @@ titik = json.load(open(os.path.join(pr.kerja, "gerbang_batch.json")))
 assert titik["mode"] == "ketat" and titik["batch_lolos"] == 1, titik
 P.SET.update(lama_set)
 print("gerbang batch: longgar berhenti setelah 3 balasan rusak; ketat menahan batch berikutnya")
+# 7. Cek mutu: semua kode peringatan punya judul (dulu tag_timpang/kode_rusak/sjis membuat ruang Cek mutu gagal)
+assert set(P.LABEL_MUTU) <= set(P.JUDUL_MUTU), set(P.LABEL_MUTU) - set(P.JUDUL_MUTU)
+data = P.muat_entries(pr)
+es = [e for e in data["entries"] if e["original"].strip()]
+es[0]["original"], es[0]["translation"] = "<b>強い</b>", "<b>kuat"
+es[1]["original"], es[1]["translation"] = "\\C[2]赤\\C[0]", "\\ C[2]merah\\C[0]"
+P.simpan_teks(pr, data)
+with contextlib.redirect_stdout(io.StringIO()):
+    h = P.mutu_kelompok(pr, maks=80)
+kode = {g["kode"]: g for g in h["kelompok"]}
+assert "tag_timpang" in kode and "kode_rusak" in kode, list(kode)
+assert kode["tag_timpang"]["judul"] == "Tag tidak berpasangan" and kode["tag_timpang"]["jumlah"] >= 1
+print("cek mutu: tag tidak berpasangan & kode kontrol rusak tampil sebagai kelompok")
 print("LULUS tes_mutu")

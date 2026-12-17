@@ -977,8 +977,10 @@ def audio_kembar_dibuang(root, engine):
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
     baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){",
-             # plugin yang membaca process.versions sebelum mengecek NW.js (mis. SRD_TranslationEngine) tidak crash
-             "  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android'};}"]
+             # plugin yang membaca process.versions sebelum mengecek NW.js (mis. SRD_TranslationEngine) tidak crash.
+             # mainModule.filename wajib ada: main.js MZ (isPathRandomized) membacanya begitu 'process' berupa objek.
+             "  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android',"
+             "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}"]
     if engine == "MV" and not ada_m4a:
         # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
         baris.append("  if(window.AudioManager){AudioManager.audioFileExt=function(){return '.ogg';};}")
