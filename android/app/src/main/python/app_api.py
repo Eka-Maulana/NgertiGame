@@ -1240,7 +1240,7 @@ def kirim_log(info_hp=None):
         log = "".join(K.log)[-400000:]
     ringkas = {"versi_penerjemah": P.VERSI, "python": sys.version, "waktu": time.strftime("%Y-%m-%d %H:%M:%S %z"),
                "hp": info_hp or {}, "root": _ROOT, "proses_terakhir": K.judul, "galat_terakhir": K.galat,
-               "waktu": {"muat_modul_detik": WAKTU["muat_modul"],
+               "waktu_proses": {"muat_modul_detik": WAKTU["muat_modul"],
                          "panggilan_terlambat": dict(sorted(WAKTU["panggil"].items(), key=lambda x: -x[1]["maks"])[:15])}}
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("info.json", json.dumps(ringkas, ensure_ascii=False, indent=1))
