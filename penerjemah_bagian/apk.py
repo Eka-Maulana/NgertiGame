@@ -915,6 +915,59 @@ def matikan_plugin_mouse(raw):
     return baru.encode("utf-8"), mati
 
 
+_AUDIO_OGG = (".ogg", ".rpgmvo", ".ogg_")
+_AUDIO_M4A = (".m4a", ".rpgmvm", ".m4a_")
+_RE_AUDIO_EXT = re.compile(r"AudioManager\.audioFileExt\s*=\s*function\s*\(\s*\)\s*\{(.*?)\n\s*\};", re.S)
+
+
+def format_audio_hp(root, engine):
+    """Format audio yang benar-benar diminta game RPG Maker di WebView Android, dibaca dari kode engine game itu
+    sendiri (AudioManager.audioFileExt). MV: '.ogg' hanya bila bukan HP (Utils.isMobileDevice) -> di HP '.m4a'.
+    MZ: selalu '.ogg'. -> "ogg" / "m4a" / None (tidak yakin: misalnya plugin ikut mengganti audioFileExt)."""
+    if engine not in ("MV", "MZ"):
+        return None
+    js = ci(root, "js")
+    if not js:
+        return None
+    inti = ci(js, "rmmz_managers.js") or ci(js, "rpg_managers.js")
+    if not inti:
+        return None
+    m = _RE_AUDIO_EXT.search(_baca(inti, encoding="utf-8-sig"))
+    if not m:
+        return None
+    badan = m.group(1)
+    fol = ci(js, "plugins")
+    if fol:
+        for f in sorted(os.listdir(fol)):
+            if f.lower().endswith(".js") and "audioFileExt" in _baca(os.path.join(fol, f), encoding="utf-8-sig"):
+                return None                           # plugin memilih format sendiri: jangan buang apa pun
+    if "m4a" not in badan:
+        return "ogg" if "ogg" in badan else None
+    if "isMobileDevice" in badan:
+        return "m4a"
+    return None
+
+
+def audio_kembar_dibuang(root, engine):
+    """-> set path relatif (huruf kecil, '/') audio yang tidak akan diputar di HP karena kembarannya (nama sama,
+    format yang dipakai engine) ada. Audio tanpa kembaran tidak disentuh."""
+    pakai = format_audio_hp(root, engine)
+    if not pakai:
+        return set()
+    buang_ext, pakai_ext = (_AUDIO_M4A, _AUDIO_OGG) if pakai == "ogg" else (_AUDIO_OGG, _AUDIO_M4A)
+    ada, calon = set(), []
+    for akar, ds, fs in os.walk(root):
+        rel_akar = os.path.relpath(akar, root).replace(os.sep, "/")
+        for f in fs:
+            rel = (f if rel_akar == "." else f"{rel_akar}/{f}").lower()
+            stem, ext = os.path.splitext(rel)
+            if ext in pakai_ext:
+                ada.add(stem)
+            elif ext in buang_ext:
+                calon.append((stem, rel))
+    return {rel for stem, rel in calon if stem in ada}
+
+
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
     baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){",
@@ -2511,6 +2564,7 @@ def aksi_apk_web(pr, opsi=None):
     isi = _bangun_wadah(z, ganti, {})
 
     ada_m4a, n_file, total = False, 0, 0
+    buang_audio, hemat_audio = audio_kembar_dibuang(root, pr.engine), 0
     for akar, ds, fs in os.walk(root):
         rel_akar = os.path.relpath(akar, root).replace(os.sep, "/")
         atas = rel_akar == "."
@@ -2523,6 +2577,9 @@ def aksi_apk_web(pr, opsi=None):
                 continue
             p = os.path.join(akar, f)
             rel = f if atas else f"{rel_akar}/{f}"
+            if rel.lower() in buang_audio:            # kembaran format yang tidak dipakai engine di HP
+                hemat_audio += os.path.getsize(p)
+                continue
             if fl.endswith((".m4a", ".m4a_", ".rpgmvm")):
                 ada_m4a = True
             nama = "assets/www/" + rel
@@ -2556,6 +2613,9 @@ def aksi_apk_web(pr, opsi=None):
           + (f" · kontrol {pad_cfg['controlMode']}" + (" + cheat" if pad_cfg["cheatEnabled"] else "") if pad_cfg else ""))
     if menu_cfg is not None:
         print("  " + ringkas_menu_ringan(menu_cfg))
+    if buang_audio:
+        print(f"  Audio kembar tidak ikut: {len(buang_audio)} file ({fmt_ukuran(hemat_audio)}), "
+              f"game di HP memakai {format_audio_hp(root, pr.engine)}")
 
     os.makedirs(DIR_APK_HASIL, exist_ok=True)
     akhir = file_apk_web(pr)
