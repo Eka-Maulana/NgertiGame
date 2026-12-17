@@ -139,6 +139,12 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
     "terpotong": ("Akhir kalimat terpotong", "Kalimat asli selesai dengan tanda baca, terjemahannya berhenti di tengah."),
     "sisa_ai": ("Sisa format AI", "Ada tulisan tambahan dari AI seperti <br>, nomor 'ID|' atau 'Berikut terjemahan'."),
     "panjang": ("Terlalu panjang", "Bisa tidak muat di kotak dialog. Sering tidak apa-apa; cek sekilas saja."),
+    "kode_rusak": ("Kode kontrol rusak", "Kode seperti \\C[2] berubah (spasi setelah \\, \\ hilang, atau ￥/＼ lebar). "
+                   "Game bisa menampilkannya mentah. Samakan dengan teks asli."),
+    "tag_timpang": ("Tag tidak berpasangan", "Tag pembuka/penutup seperti <b>…</b>, {i}…{/i} atau [color]…[/color] "
+                    "tidak lengkap padahal di asli lengkap. Tambahkan penutup yang hilang atau hapus yang berlebih."),
+    "sjis": ("Huruf tak didukung game", "Game ini hanya bisa menampilkan huruf Shift-JIS. Emoji, ✓ atau — akan tampil "
+             "sebagai '?'. Ganti dengan huruf biasa."),
     "ui": ("Teks menu terlalu lebar", "Kata di menu/tombol lebih lebar dari kotaknya. Isi versi yang lebih pendek."),
 }
 
@@ -211,7 +217,8 @@ def mutu_kelompok(pr, maks=300):
     kel = {}
 
     def tambah(k, i, e, cat=""):
-        g = kel.setdefault(k, {"kode": k, "judul": JUDUL_MUTU[k][0], "ket": JUDUL_MUTU[k][1], "jumlah": 0, "item": []})
+        jd = JUDUL_MUTU.get(k) or (k, LABEL_MUTU.get(k, k))   # kode baru tanpa judul tidak boleh membuat Cek mutu gagal
+        g = kel.setdefault(k, {"kode": k, "judul": jd[0], "ket": jd[1], "jumlah": 0, "item": []})
         g["jumlah"] += 1
         if len(g["item"]) < maks:
             rel = asal.get(e.get("id")) or bagian_untuk(e, data.get("engine") or pr.engine, data.get("nama_peta") or {})[0]
@@ -237,7 +244,8 @@ def mutu_kelompok(pr, maks=300):
             tambah("ui", i, e, f"lebar {panjang_terlihat(t)}, muat {b}")
     _periksa_latar(pr, es, pola, hasil, ist)
     urut = list(JUDUL_MUTU)
-    return {"kelompok": sorted(kel.values(), key=lambda g: urut.index(g["kode"])), "bermasalah": len(bermasalah),
+    return {"kelompok": sorted(kel.values(), key=lambda g: urut.index(g["kode"]) if g["kode"] in urut else len(urut)),
+            "bermasalah": len(bermasalah),
             "jumlah": len(es), "istilah": len(ist)}
 
 
