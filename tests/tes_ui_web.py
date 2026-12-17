@@ -1,5 +1,5 @@
 """Uji statis tampilan aplikasi (assets/web/index.html): tidak ada lagi dialog bawaan peramban (alert/confirm),
-tombol yang hanya berisi ikon punya nama untuk pembaca layar, pencarian pengaturan terpasang, dan (bila node ada)
+tombol yang hanya berisi ikon punya nama untuk pembaca layar, pencarian pengaturan terpasang, opsi lanjutan dimuat setelah Python siap, dan (bila node ada)
 semua skrip di halaman sah sintaksnya.
 Pakai: python tests/tes_ui_web.py <folder_kerja>"""
 import os, re, sys, shutil, subprocess
@@ -35,6 +35,20 @@ print("  ok: tombol ikon punya nama untuk TalkBack")
 
 assert 'id="setCari"' in html and "function siapCariSet(" in kode and 'id="setLompat"' in html
 print("  ok: pencarian dan lompat kelompok di Pengaturan terpasang")
+
+# fungsi yang memanggil Python (oct) tidak boleh dijalankan saat skrip dibaca: Python baru siap setelah cekSiap(),
+# jadi panggilan itu gagal diam-diam (dulu: tombol pilihan di Pengaturan tidak terpilih dan tidak bisa diketuk)
+def badan_fungsi(nama):
+    m = re.search(r"\nfunction " + re.escape(nama) + r"\(", kode)
+    if not m:
+        return ""
+    akhir = re.search(r"\n(?:function |\$\(|document\.|const |let )", kode[m.end():])
+    return kode[m.end(): m.end() + (akhir.start() if akhir else 4000)]
+terlalu_dini = [n for n in re.findall(r"^([A-Za-z_$][\w$]*)\(\);?\s*$", kode, re.M)
+                if n != "cekSiap" and "oct(" in badan_fungsi(n)]
+assert not terlalu_dini, f"dipanggil sebelum Python siap: {terlalu_dini}"
+assert "muatOpsiLanjut();" in badan_fungsi("rSet"), "opsi lanjutan harus dimuat saat tab Pengaturan dibuka"
+print("  ok: pengaturan lanjutan (tombol pilihan & sakelar) dimuat saat tab Pengaturan dibuka, bukan saat skrip dibaca")
 
 node = shutil.which("node")
 if node:
