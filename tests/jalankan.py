@@ -42,4 +42,6 @@ if jalan("tes_menu_ringan.py", os.path.join(kerja, "_menu"))[0]:
     sys.exit("GAGAL: tes_menu_ringan")
 if jalan("tes_apk_stabil.py", os.path.join(kerja, "_apk_stabil"))[0]:
     sys.exit("GAGAL: tes_apk_stabil")
+if jalan("tes_renpy.py", os.path.join(kerja, "_renpy"))[0]:
+    sys.exit("GAGAL: tes_renpy")
 print("LULUS")

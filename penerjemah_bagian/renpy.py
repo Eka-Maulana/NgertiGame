@@ -261,12 +261,49 @@ def rpyc_kumpulkan(obj, nama, hasil, seen):
 RPY_KATA_KUNCI = {"define", "default", "image", "show", "hide", "scene", "play", "queue", "stop", "voice", "with", "jump",
                   "call", "return", "if", "elif", "else", "while", "for", "pass", "label", "init", "python", "screen",
                   "style", "transform", "translate", "window", "pause", "nvl", "menu", "camera", "renpy", "text", "add",
-                  "use", "key", "action", "textbutton", "tooltip", "layeredimage", "define", "extend"}
+                  "use", "key", "action", "textbutton", "tooltip", "layeredimage", "define"}
 RPY_BLOK_LEWAT = {"init", "python", "screen", "style", "transform", "image", "translate", "layeredimage", "define",
                   "default", "camera", "show", "scene", "hide", "early"}
+RPY_STR = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
 RE_RPY = re.compile(
-    r"""^(?:(?P<who>[A-Za-z_]\w*(?:\s+(?:@\s*)?[A-Za-z_]\w*)*)\s+)?(?P<s>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
-    r"""(?P<rest>(?:\s+(?:with\s+.+?|nointeract|if\s+.+?|id\s+\S+))?\s*(?:\(.*\))?\s*:?)\s*$""")
+    r"""^(?:(?P<who>[A-Za-z_]\w*(?:\s+(?:@\s*)?[A-Za-z_]\w*)*)\s+|(?P<whos>""" + RPY_STR + r""")\s+)?(?P<s>""" + RPY_STR + r""")"""
+    r"""(?P<rest>(?:\s+(?:with\s+.+?|nointeract|if\s+.+?|id\s+\S+))?\s*(?:\(.*\))?\s*:?)\s*$""", re.S)
+
+
+def _rpy_kutip_terbuka(s):
+    """True bila baris berakhir di dalam string "..." / '...' (Ren'Py membolehkan string berlanjut ke baris berikutnya).
+    String tiga kutip tidak dihitung."""
+    if '"""' in s or "'''" in s:
+        return False
+    q, i, n = None, 0, len(s)
+    while i < n:
+        c = s[i]
+        if q:
+            if c == "\\":
+                i += 2
+                continue
+            if c == q:
+                q = None
+        elif c in "\"'":
+            q = c
+        elif c == "#":
+            break
+        i += 1
+    return q is not None
+
+
+def rpy_baris_logis(teks, maks_gabung=40):
+    """-> [(nomor_baris_awal, baris)]: baris fisik digabung selama string belum ditutup."""
+    fisik, hasil, i = teks.splitlines(), [], 0
+    while i < len(fisik):
+        no, s, k = i + 1, fisik[i], 0
+        while _rpy_kutip_terbuka(s) and i + 1 < len(fisik) and k < maks_gabung:
+            i += 1
+            k += 1
+            s += "\n" + fisik[i]
+        hasil.append((no, s))
+        i += 1
+    return hasil
 
 
 def rpy_buka(lit):
@@ -283,7 +320,7 @@ def rpy_buka(lit):
 
 def rpy_ekstrak_teks(teks, nama):
     hasil, skip_indent = [], None
-    for no, raw in enumerate(teks.splitlines(), 1):
+    for no, raw in rpy_baris_logis(teks):
         s = raw.expandtabs(4)
         st = s.strip()
         if not st or st.startswith("#"):
@@ -311,7 +348,10 @@ def rpy_ekstrak_teks(teks, nama):
             continue
         pil = m.group("rest").rstrip().endswith(":")
         e = entri(nama, f"L{no}", asli, "pilihan" if pil else "dialog")
-        e["pembicara"] = who.split()[0] if who and not pil else ""
+        if m.group("whos") and not pil:
+            e["pembicara"] = rpy_buka(m.group("whos")[1:-1])
+        else:
+            e["pembicara"] = who.split()[0] if who and not pil and who.split()[0] != "extend" else ""
         hasil.append(e)
     return hasil
 
