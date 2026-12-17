@@ -395,7 +395,7 @@ def ql_buka(path, dekat=None):
                         if _ql_teks_ok(ql_baca_entri(sk, uji, h.read(uji["size"]))):
                             break
                     except Exception:
-                        pass
+                        catat_galat_diam()
                 else:
                     raise RuntimeError("kunci QLIE v3.0 tidak cocok. Taruh kunci game 256 byte di "
                                        "qlie_kunci.bin (folder game).")

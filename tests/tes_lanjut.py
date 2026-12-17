@@ -572,4 +572,38 @@ try:
 finally:
     P._http = _http_lama
 ok("Routing per penyedia: Gemini STOP/thinking, OpenRouter models+provider+galat-200+turun, Groq JSON/suhu, evaluasi")
+
+# ---------- catat_galat_diam: galat yang sengaja diabaikan tetap tercatat, sekali per tempat, tanpa galat baru ----------
+f_diam = os.path.join(P.KERJA, "galat_diam.log")
+if os.path.exists(f_diam):
+    os.remove(f_diam)
+P._GALAT_DIAM["sudah"].clear()
+P._GALAT_DIAM["jumlah"] = 0
+
+
+def _gagal_diam(n):
+    for _ in range(n):
+        try:
+            {}["kunci_hilang"]
+        except Exception:
+            P.catat_galat_diam()
+
+
+_gagal_diam(5)
+try:
+    raise ValueError("ada key=AIzaSyRAHASIA1234567890abcdefghijklmn di sini")
+except Exception:
+    P.catat_galat_diam()
+P.catat_galat_diam()                                   # di luar except: tidak mencatat apa-apa
+isi = open(f_diam, encoding="utf-8").read().splitlines()
+assert len(isi) == 2, isi                              # KeyError yang sama hanya dicatat sekali
+assert "KeyError" in isi[0] and "_gagal_diam" in isi[0] and P.VERSI in isi[0], isi
+assert "ValueError" in isi[1] and "AIzaSyRAHASIA" not in isi[1], isi   # key disensor
+P._GALAT_DIAM["jumlah"] = 200
+try:
+    raise OSError("batas")
+except Exception:
+    P.catat_galat_diam()
+assert len(open(f_diam, encoding="utf-8").read().splitlines()) == 2    # batas 200 catatan per proses
+ok("catat_galat_diam: dicatat sekali per tempat, key disensor, dibatasi")
 print(f"LULUS ({len(lulus)} uji)")

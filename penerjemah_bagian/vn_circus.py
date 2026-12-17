@@ -118,7 +118,7 @@ def circus_cek(d, isi):
                     if ent and any(e[0].lower().endswith(".mes") for e in ent):
                         return True
             except Exception:
-                pass
+                catat_galat_diam()
     return False
 
 

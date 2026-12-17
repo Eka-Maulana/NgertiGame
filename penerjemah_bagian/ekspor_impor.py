@@ -341,7 +341,7 @@ def db_perbarui_berkas(pr, rel, d, full):
             finally:
                 c.close()
     except Exception:
-        pass
+        catat_galat_diam()
 
 
 def db_halaman(pr, status="", cari="", rel="", mulai=0, batas=50):

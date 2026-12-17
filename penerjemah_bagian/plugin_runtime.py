@@ -54,7 +54,7 @@ def daftar_plugin(segarkan=False):
                 os.makedirs(DIR_PLUGIN, exist_ok=True)
                 simpan_json(f, jauh)
         except Exception:
-            pass
+            catat_galat_diam()
     for k, v in ((jauh or {}).get("plugin") or {}).items():
         if isinstance(v, dict) and re.fullmatch(r"[a-z0-9_]{2,30}", k):
             data[k] = dict(data.get(k, {}), **v)

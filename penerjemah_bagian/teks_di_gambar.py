@@ -29,7 +29,7 @@ def _font_gambar(ukuran):
             try:
                 return ImageFont.truetype(p, ukuran)
             except Exception:
-                pass
+                catat_galat_diam()
     try:
         return ImageFont.load_default(size=ukuran)
     except TypeError:

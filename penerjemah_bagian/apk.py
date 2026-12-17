@@ -162,7 +162,7 @@ def apk_cek(path):
                     if k[:4] == GD_MAGIC and struct.unpack("<I", k[4:8])[0] >= 2 and struct.unpack("<I", k[20:24])[0] & 1:
                         enkrip = True
                 except Exception:
-                    pass
+                    catat_galat_diam()
         if enkrip:
             hasil["alasan"].append("Isi PCK Godot dienkripsi pembuat game: tidak bisa dibaca tanpa kunci.")
         elif ada(r"(^|/)assets/project\.binary$") or ada(r"(^|/)assets/.*\.pck$"):
@@ -857,7 +857,7 @@ def buat_ikon_apk(sumber, judul):
             kanvas.save(b, "PNG", optimize=True)
             return b.getvalue()
     except Exception:
-        pass
+        catat_galat_diam()
     # tanpa ikon: gradasi warna + huruf pertama judul
     h = zlib.crc32(judul.encode("utf-8"))
     a = ((h >> 16) & 0x7F) + 60, ((h >> 8) & 0x7F) + 60, (h & 0x7F) + 110
@@ -916,7 +916,7 @@ def _sumber_kode_game(pr):
                     try:
                         out.append(("js/plugins/" + f, _baca(pr.cadangkan(os.path.join(fol, f)), encoding="utf-8-sig")))
                     except Exception:
-                        pass
+                        catat_galat_diam()
     data_dir = ci(pr.root, "data") if pr.root else None
     if data_dir and pr.engine in ("MV", "MZ"):
         for nama in sorted(os.listdir(data_dir)):
@@ -998,7 +998,7 @@ def target_uji(pr, e):
             o = (d.get("events") or [])[ev] or {}
             x, y = int(o.get("x", 0)), int(o.get("y", 0))
         except Exception:
-            pass
+            catat_galat_diam()
         return {"jenis": "map", "map": int(mm.group(1)), "event": ev, "hal": hal, "baris": idx, "x": x, "y": y,
                 "ket": f"Map {int(mm.group(1))} · Event {ev} · hal. {hal + 1}"}
     m = re.match(r"(\d+)/list/(\d+)", p)

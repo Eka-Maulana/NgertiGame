@@ -39,7 +39,7 @@ def vn_cek_root(d):
             if v["cek"](d, isi):
                 return kode
         except Exception:
-            pass
+            catat_galat_diam()
     return None
 
 
