@@ -53,6 +53,10 @@ if [ -n "${!var:-}" ]; then
   export JAVA_HOME="${!var}"
 elif [ -d "/usr/lib/jvm/java-$JDK-openjdk-amd64" ]; then
   export JAVA_HOME="/usr/lib/jvm/java-$JDK-openjdk-amd64"
+else
+  # Gradle lama di RAPT tidak jalan dengan Java yang jauh lebih baru: jangan pakai JDK lain diam-diam.
+  echo "JDK $JDK tidak ditemukan (JAVA_HOME_${JDK}_X64 atau /usr/lib/jvm/java-$JDK-openjdk-amd64); RAPT versi ini butuh JDK $JDK." >&2
+  exit 1
 fi
 echo "== JDK diminta: $JDK · JAVA_HOME=${JAVA_HOME:-(tidak diatur)}"
 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -version 2>&1 | grep -i version || true

@@ -60,6 +60,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # RAPT lama (7.x, 8.0, 8.1) butuh JDK 8; yang baru 21. sdkmanager butuh 17+.
+      # setup-java mengisi JAVA_HOME_<n>_X64 untuk tiap versi; yang terakhir jadi bawaan.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+            21
+
       - name: Bangun templat Ren'Py ${{ matrix.versi }}
         run: |
           pip install -q requests
