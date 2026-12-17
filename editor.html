@@ -1265,7 +1265,7 @@ var BANTU='<h3>Cara kerja singkat</h3><p>Program penerjemah mengambil teks dari 
  '<h3>Tips</h3><ul><li>Pilih <b>Tampilkan: ✗ Harus diperbaiki</b> untuk melihat baris yang perlu dibetulkan saja.</li><li>Tombol <b>⚠ Masalah</b> melompat ke masalah berikutnya.</li><li>Tombol <b>📋 Ringkasan</b> berisi daftar semua yang kamu ubah.</li><li>Pintasan: Alt+← / Alt+→ pindah baris, Ctrl+S simpan.</li><li>Perubahan disimpan otomatis sebagai draf di peramban ini.</li></ul>';
 $("bBantu").onclick=function(){$("bantuIsi").innerHTML=BANTU;$("bantu").className="modal on"};
 var TNY={
-  pv:'<h3>🖼 Pratinjau dialog</h3><p>Perkiraan tampilan terjemahan di kotak dialog game: baris dibungkus sesuai lebar kotak, warna mengikuti kode <code>\\C[n]</code>, dan <code>\\N[n]</code> ditampilkan sebagai nama.</p><ul><li>Peringatan <b>"jadi 2 kotak"</b> (atau lebih) berarti kalimat terlalu panjang untuk satu kotak; coba persingkat.</li><li>Ini perkiraan; ukuran huruf asli game bisa sedikit berbeda.</li><li>Tekan lagi tombolnya untuk menyembunyikan.</li></ul>',
+  pv:'<h3>🖼 Pratinjau dialog</h3><p>Perkiraan tampilan terjemahan di kotak dialog game (RPG Maker dan game VN): baris dibungkus sesuai lebar kotak, warna mengikuti kode <code>\\C[n]</code>, dan <code>\\N[n]</code> ditampilkan sebagai nama.</p><ul><li>Peringatan <b>"jadi 2 kotak"</b> (atau lebih) berarti kalimat terlalu panjang untuk satu kotak; coba persingkat.</li><li>Lebar, cara membungkus, dan jumlah baris per kotak sama dengan saat langkah Inject (file bagian dari versi terbaru membawa ukurannya). Ukuran huruf asli game bisa sedikit berbeda.</li><li>Untuk game VN (NScripter, Siglus, BGI, dll.) baris dibungkus di spasi, kata tidak dipotong.</li><li>Tekan lagi tombolnya untuk menyembunyikan.</li></ul>',
   riw:'<h3>🕘 Riwayat</h3><p>Setiap kali terjemahan kalimat ini diganti (oleh AI saat terjemah ulang, oleh kamu di editor, atau lewat Cek mutu), versi lamanya disimpan. Paling banyak 5 versi terakhir.</p><ul><li>Tekan <b>Pakai</b> untuk mengembalikan versi itu ke kotak terjemahan.</li><li>Lalu tekan <b>💾 Simpan</b>, dan jalankan langkah 3 agar masuk ke game.</li></ul>'
 };
 Array.prototype.forEach.call(document.querySelectorAll("[data-tny]"),function(b){b.onclick=function(){$("bantuIsi").innerHTML=TNY[b.getAttribute("data-tny")];$("bantu").className="modal on"}});
@@ -1327,29 +1327,74 @@ $("bDif").onclick=function(){
   $("dif").className=on?"on":"";$("bDif").textContent=on?"Sembunyikan perubahan":"Lihat perubahan";
   if(on){tampilDif(daftar[pos]);$("dif").scrollIntoView({block:"nearest"})}
 };
-// ---- pratinjau kotak dialog: perkiraan tampilan setelah Inject (baris disatukan lalu dipotong, 4 baris per kotak) ----
+// ---- pratinjau kotak dialog: perkiraan tampilan setelah Inject. File bagian membawa "pratinjau" (ditulis penerjemah.py)
+// berisi angka yang dipakai Inject, jadi lebar, cara membungkus, dan jumlah baris per kotak sama dengan hasil di game. ----
 var lebarGame=null,lebarSumber=null;
+function infoPv(){return asal&&asal.pratinjau&&typeof asal.pratinjau==="object"?asal.pratinjau:null}
+function gayaPv(e){var p=infoPv();if(p&&p.gaya) return p.gaya;var j=jenis(e);return j==="rpgm"?"rpgm":(POLA_VN[j]?"vn":"")}
+var POLA_VN={nscripter:1,artemis:1,bgi:1,willplus:1,siglus:1,catsystem:1,yuris:1,fvp:1,circus:1,silky:1,qlie:1,majiro:1,softpal:1,age:1,escude:1,itufuru:1,entis:1,nexas:1,hexen:1};
+function lebarVn(s,e){var n=0,p=POLA[jenis(e)];if(p) s=s.replace(new RegExp(p.source,"g"),"");Array.from(s).forEach(function(c){n+=RE_LEBAR.test(c)||c.codePointAt(0)>0x1ffff?2:1});return n}
 function hitungLebarGame(){
   var w=[];data.entries.forEach(function(e){if(e.kind==="dialog") String(e.original||"").split("\n").forEach(function(b){if(b.trim()) w.push(lebarUI(b,e))})});
   w.sort(function(a,b){return a-b});lebarSumber=data;lebarGame=w.length>=20?{p90:w[Math.floor(w.length*0.9)],maks:w[w.length-1]}:null;
 }
+// cermin lebar_untuk() di penerjemah.py (mode kolom); mode piksel dikonversi: setengah ukuran huruf = 1 kolom
 function lebarKotak(e){
+  var p=infoPv(),own=0;
+  String(e.original||"").split("\n").forEach(function(b){if(b.trim()) own=Math.max(own,lebarUI(b,e))});
+  if(p&&p.gaya==="rpgm"){
+    if(p.bungkus_game) return 0;
+    if(p.tetap) return p.tetap;
+    if(p.mode!=="otomatis") return 0;
+    if(p.px&&p.px.font) return Math.max(8,Math.floor((e.wajah?p.px.area_wajah:p.px.area)*(p.px.faktor_px||0.97)/(p.px.font/2)));
+    if(!p.p90) return 0;
+    return Math.max(8,Math.floor(Math.max(Math.floor(p.p90*0.6),Math.min(own,p.maks))*(p.faktor||0.8)));
+  }
   if(lebarSumber!==data) hitungLebarGame();
-  var own=0;String(e.original||"").split("\n").forEach(function(b){if(b.trim()) own=Math.max(own,lebarUI(b,e))});
   if(!lebarGame) return Math.max(16,Math.floor(own*0.8));
   return Math.max(8,Math.floor(Math.max(lebarGame.p90*0.6,Math.min(own,lebarGame.maks))*0.8));
 }
-function bungkusJs(t,lebar,e){
-  t=t.split("\n").map(function(b){return b.trim()}).filter(Boolean).join(" ");
+// cermin lebar_vn(): p90 dari baris penuh (bukan baris terakhir) dialog asli, minimal 20 contoh
+var lebarVnGame=null,lebarVnSumber=null;
+function lebarKotakVn(e){
+  var p=infoPv();if(p&&p.gaya==="vn") return p.lebar||0;
+  if(lebarVnSumber!==data){
+    var w=[];data.entries.forEach(function(x){if(x.kind!=="dialog") return;var bs=String(x.original||"").split("\n").filter(function(b){return b.trim()});
+      bs.slice(0,-1).forEach(function(b){w.push(lebarVn(b,x))})});
+    w.sort(function(a,b){return a-b});lebarVnSumber=data;lebarVnGame=w.length>=20?w[Math.floor(w.length*0.9)]:0;
+  }
+  return lebarVnGame;
+}
+// cermin bungkus(): satukan=true menggabung semua baris lalu mengisi tiap baris sampai batas
+function bungkusJs(t,lebar,e,satukan){
+  if(satukan===undefined) satukan=true;
+  var masuk=satukan?[t.split("\n").map(function(b){return b.trim()}).filter(Boolean).join(" ")]:t.split("\n").filter(function(b){return b.trim()}).map(function(b){return b.replace(/\s+$/,"")});
+  if(!lebar||lebar<=0) return t.split("\n");
+  var hasil=[];
+  masuk.forEach(function(baris){
+    if(lebarUI(baris,e)<=lebar){hasil.push(baris);return}
+    var cur="";
+    baris.split(" ").forEach(function(kata){
+      while(lebarUI(kata,e)>lebar&&kata.length>1){
+        if(cur){hasil.push(cur);cur=""}
+        var n=kata.length;while(n>1&&lebarUI(kata.slice(0,n),e)>lebar) n--;
+        hasil.push(kata.slice(0,n));kata=kata.slice(n);
+      }
+      var k=cur?cur+" "+kata:kata;
+      if(cur&&lebarUI(k,e)>lebar){hasil.push(cur);cur=kata} else cur=k;
+    });
+    hasil.push(cur);
+  });
+  return hasil;
+}
+// cermin bungkus_vn_teks(): baris yang sudah muat dibiarkan; di spasi saja, kata tidak pernah dipotong
+function bungkusVn(t,lebar,e){
+  var bs=t.split("\n");
+  if(!lebar||bs.every(function(b){return lebarVn(b,e)<=lebar})) return bs;
   var hasil=[],cur="";
-  t.split(" ").forEach(function(kata){
-    while(lebarUI(kata,e)>lebar&&kata.length>1){
-      if(cur){hasil.push(cur);cur=""}
-      var n=kata.length;while(n>1&&lebarUI(kata.slice(0,n),e)>lebar) n--;
-      hasil.push(kata.slice(0,n));kata=kata.slice(n);
-    }
+  bs.map(function(b){return b.trim()}).filter(Boolean).join(" ").split(" ").forEach(function(kata){
     var k=cur?cur+" "+kata:kata;
-    if(cur&&lebarUI(k,e)>lebar){hasil.push(cur);cur=kata} else cur=k;
+    if(cur&&lebarVn(k,e)>lebar){hasil.push(cur);cur=kata} else cur=k;
   });
   if(cur) hasil.push(cur);
   return hasil;
@@ -1362,20 +1407,35 @@ function warnaiBaris(b){         // \C[n] jadi warna, kode lain disembunyikan, \
     if(c){var n=+c[1];w=n===0?0:(n%8)||8} else if(nn) teks("[Nama "+nn[1]+"]"); else if(v) teks("0");}
   teks(b.slice(p));return h;
 }
+// -> {baris, kotak:[[...]], lebar, gaya, ket}: hasil yang sama dengan Inject untuk satu entri
+function susunPratinjau(e,t){
+  var g=gayaPv(e),p=infoPv(),dialog=e.kind==="dialog";
+  if(g==="vn"&&dialog){
+    var lv=lebarKotakVn(e);
+    return {gaya:"vn",dialog:true,lebar:lv,kotak:[bungkusVn(t,lv,e)],ket:lv?' · lebar ±'+lv+' kolom (huruf Jepang = 2), dibungkus di spasi':' · game ini tidak memindah baris dialog sendiri'};
+  }
+  if(g==="rpgm"&&dialog&&!/\/scroll$/.test(e.path||"")){
+    var maks=(p&&p.maks_baris)||4,lebar=lebarKotak(e),kotak=[];
+    if(p&&p.bungkus_game) return {gaya:"rpgm",dialog:true,lebar:0,kotak:[t.split("\n")],ket:' · plugin '+p.bungkus_game+' membungkus baris sendiri di game'};
+    var bs=bungkusJs(t,lebar,e,p?p.satukan!==false:true);
+    for(var j=0;j<bs.length;j+=maks) kotak.push(bs.slice(j,j+maks));
+    return {gaya:"rpgm",dialog:true,lebar:lebar,kotak:kotak,ket:(lebar?' · lebar ±'+lebar+' kolom (huruf Jepang = 2)':' · tanpa bungkus')+', '+maks+' baris per kotak'};
+  }
+  return {gaya:g,dialog:false,lebar:0,kotak:[t.split("\n")],ket:""};
+}
 function pratinjau(){
   var pv=$("pv");if(!pv.classList.contains("on")||!data||!daftar.length) return;
   var e=data.entries[daftar[pos]],t=e.translation||"";
   if(!t.trim()){pv.innerHTML='<div class="ket">Terjemahan masih kosong.</div>';return}
-  var rpg=jenis(e)==="rpgm",dialog=e.kind==="dialog"&&rpg,lebar=lebarKotak(e);
-  var baris=dialog?bungkusJs(t,lebar,e):t.split("\n"),kotak=[];
-  for(var j=0;j<baris.length;j+=(dialog?4:1e9)) kotak.push(baris.slice(j,j+(dialog?4:1e9)));
-  var h='<div class="ket">Perkiraan tampilan di game'+(dialog?' · lebar ±'+lebar+' kolom (huruf Jepang = 2), 4 baris per kotak':'')+'</div>';
-  kotak.forEach(function(k,ki){
-    var lewat=k.some(function(b){return lebarUI(b,e)>lebar});
-    h+='<div class="kd'+(lewat&&dialog?' lebih':'')+'">'+(e.pembicara&&ki===0?'<span class="nm">'+esc(e.pembicara)+'</span><br>':'')+
+  var r=susunPratinjau(e,t),rpg=r.gaya==="rpgm",ukur=r.gaya==="vn"?lebarVn:lebarUI;
+  var h='<div class="ket">Perkiraan tampilan di game'+r.ket+'</div>';
+  r.kotak.forEach(function(k,ki){
+    var lewat=r.lebar&&k.some(function(b){return ukur(b,e)>r.lebar});
+    h+='<div class="kd'+(lewat&&r.dialog?' lebih':'')+'">'+(e.pembicara&&ki===0?'<span class="nm">'+esc(e.pembicara)+'</span><br>':'')+
       k.map(function(b){return '<div class="bs">'+(rpg?warnaiBaris(b):esc(b))+'</div>'}).join("")+'</div>';
   });
-  if(dialog&&kotak.length>1) h+='<div class="ket">⚠ Kalimat ini jadi <b>'+kotak.length+' kotak</b> berturut-turut di game. Persingkat bila ingin satu kotak.</div>';
+  if(r.dialog&&r.kotak.length>1) h+='<div class="ket">⚠ Kalimat ini jadi <b>'+r.kotak.length+' kotak</b> berturut-turut di game. Persingkat bila ingin satu kotak.</div>';
+  else if(r.gaya==="vn"&&r.dialog&&r.lebar&&r.kotak[0].length>3) h+='<div class="ket">⚠ Kalimat ini jadi <b>'+r.kotak[0].length+' baris</b>; kotak dialog game bisa tidak muat. Persingkat bila perlu.</div>';
   pv.innerHTML=h;
 }
 $("bPv").onclick=function(){var on=!$("pv").classList.contains("on");$("pv").classList.toggle("on",on);try{localStorage.setItem("oct_pv",on?"1":"")}catch(x){}pratinjau()};

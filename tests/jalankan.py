@@ -50,4 +50,6 @@ if jalan("tes_simpan_jurnal.py", os.path.join(kerja, "_simpan_jurnal"))[0]:
     sys.exit("GAGAL: tes_simpan_jurnal")
 if jalan("tes_mv_wordwrap.py", os.path.join(kerja, "_mv_wordwrap"))[0]:
     sys.exit("GAGAL: tes_mv_wordwrap")
+if jalan("tes_pratinjau_editor.py", os.path.join(kerja, "_pratinjau_editor"))[0]:
+    sys.exit("GAGAL: tes_pratinjau_editor")
 print("LULUS")

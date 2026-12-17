@@ -222,6 +222,8 @@ def simpan_teks(pr, data, ringan=False, rapat=False, ubah=None):
         return
     cache_ringkas = pr.__dict__.setdefault("_cache_ringkas", {})
     entries = data["entries"]
+    if ubah is None or "_pratinjau" not in pr.__dict__:
+        pr._pratinjau = info_pratinjau(pr, data)
     peta = data.get("nama_peta") or {}
     per = {}
     for no, e in enumerate(entries):
@@ -243,6 +245,7 @@ def simpan_teks(pr, data, ringan=False, rapat=False, ubah=None):
         obj = {"bagian": b["judul"], "jenis": b["jenis"], "fitur": fitur, "keterangan": ket,
                "lokasi": "_kerja/" + os.path.basename(pr.kerja) + "/teks/" + rel,
                "engine": data.get("engine") or pr.engine, "jumlah": len(es), "selesai": selesai,
+               "pratinjau": pr._pratinjau,
                "grup": [{"judul": g, "entries": [{k: v for k, v in e.items() if k != "grup"} for e in lst]}
                         for g, lst in b["grup"].items()]}
         teks = json.dumps(obj, ensure_ascii=False, separators=(",", ":")) if rapat else json.dumps(obj, ensure_ascii=False, indent=1)
@@ -271,6 +274,41 @@ def simpan_teks(pr, data, ringan=False, rapat=False, ubah=None):
     meta.update({"versi_program": VERSI, "bagian": ringkas})
     simpan_json(pr.file_indeks, meta, ringan=ringan)
     jurnal_hapus(pr)
+
+
+# ---------- ukuran kotak dialog untuk pratinjau editor: rumus yang sama dengan saat Inject ----------
+def info_pratinjau(pr, data):
+    """Data kecil yang ikut ditulis ke tiap file bagian agar 🖼 Pratinjau dialog di editor.html membungkus terjemahan
+    persis seperti Inject (lebar_untuk + bungkus + pecah_kotak untuk RPG Maker, bungkus_vn untuk engine VN)."""
+    engine = data.get("engine") or getattr(pr, "engine", "")
+    entries = data.get("entries") or []
+    mode = SET.get("mode_bungkus", "otomatis")
+    try:
+        if engine in ("MV", "MZ", "RGSS"):
+            w = sorted(panjang_terlihat(b) for e in entries if e.get("kind") == "dialog"
+                       for b in e["original"].split("\n") if b.strip()) if mode == "otomatis" else []
+            info = {"gaya": "rpgm", "mode": mode, "tetap": lebar_jenis("dialog") or
+                    (max(0, int(SET.get("lebar_bungkus", 0) or 0)) if mode == "tetap" else 0),
+                    "p90": w[int(len(w) * 0.9)] if len(w) >= 20 else 0, "maks": w[-1] if len(w) >= 20 else 0,
+                    "faktor": float(SET.get("faktor_lebar", 0.8)), "satukan": bool(SET.get("rapikan_paragraf", True)),
+                    "maks_baris": int(SET.get("maks_baris_kotak", 4) or 4), "bungkus_game": "", "px": None}
+            if engine in ("MV", "MZ") and getattr(pr, "root", None) and mode != "tetap":
+                info["bungkus_game"] = mv_plugin_wordwrap(pr)
+            if mode == "otomatis" and not lebar_jenis("dialog") and getattr(pr, "root", None):
+                lama = LEBAR.get("kotak")
+                try:
+                    k = siapkan_kotak(pr, data)
+                finally:
+                    LEBAR["kotak"] = lama
+                if k:
+                    info["px"] = {"area": k["area"], "area_wajah": k["area_wajah"], "font": k["ukuran_font"],
+                                  "faktor_px": float(SET.get("faktor_px", 0.97))}
+            return info
+        if engine in VN_ENGINE and engine not in VN_TANPA_BUNGKUS:
+            return {"gaya": "vn", "lebar": lebar_vn(entries, VN_ENGINE[engine].get("pola"))}
+    except Exception:
+        catat_galat_diam()
+    return None
 
 
 # ---------- jurnal per batch: hasil AI dicatat seketika, supaya tidak hilang bila proses mati sebelum simpan berkala ----------
