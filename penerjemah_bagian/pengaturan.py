@@ -70,9 +70,11 @@ DEFAULT = {
     "apk_menu_fps_tampil": False, # menu ringan: angka FPS tampil sejak awal
     "apk_menu_fps_batas": 0,      # menu ringan MV/MZ: batas FPS awal (0 = ikut layar | 60 | 30)
     "apk_menu_galeri_switch": "", # menu ringan MV/MZ: nomor switch galeri manual (mis. "21-40,55"); kosong = deteksi nama switch
+    "apk_tanda_v1": False,        # tanda tangan v1 (JAR) hanya untuk Android 5/6; v2+v3 selalu dibuat
     "qa_sebelum_inject": True,    # audit QA lokal + pulihkan \\N[x] rusak sebelum Inject (laporan_qa.json)
     "atlas_otomatis": True,       # gambar atlas/sprite sheet dipotong per sprite sebelum dibaca AI (lebih akurat)
     "video_hardware": True,       # kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec) bila ada
+    "kompres_hemat": False,       # mode hemat daya kompres: 1 proses, ffmpeg 1 thread, jeda 1 detik tiap file
     "video_tinggi_maks": 0,       # kecilkan resolusi video ke tinggi ini saat kompres (0 = resolusi asli)
     "area_kerja_internal": True,  # Android: berkas sementara (kompres, kemas APK) dikerjakan di cacheDir lalu dipindah
     "kompres_webp": True,         # MV/MZ/Tyrano: gambar > 150 KB disimpan WebP lossy (nama berkas tetap)

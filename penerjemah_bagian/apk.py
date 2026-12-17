@@ -283,7 +283,7 @@ def apk_bongkar(path, tujuan):
     return n
 
 
-PENANDA = None   # aplikasi Android: objek Java dengan buatKunci(ks, pass, alias, dname) & tandatangani(apk, ks, pass, alias)
+PENANDA = None   # aplikasi Android: objek Java dengan buatKunci(ks, pass, alias, dname) & tandatangani(apk, ks, pass, alias, v1)
 
 
 def alat_tanda_tangan():
@@ -383,7 +383,7 @@ def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
         if n in ganti:
             isi.append(_entri_baru(n, ganti[n], metode, wkt))
         elif kompres and n in kompres:                       # file media hasil kompres (path di cache)
-            isi.append(lambda n=n, p=kompres[n], m=metode, w=wkt: _entri_baru(n, _baca_byte(p), m, w))
+            isi.append(lambda n=n, p=kompres[n], m=metode, w=wkt: _entri_dari_berkas(n, p, m, w))
         else:
             isi.append(lambda n=n, i=info, w=wkt: (n, i.compress_type, i.CRC, i.file_size, _zip_entri_mentah(z, i), w))
         sudah.add(n)
@@ -395,13 +395,15 @@ def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
 
 _ZIP_SIMPAN_EXT = (".so", ".arsc", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ogg", ".mp3", ".m4a", ".wav", ".opus",
                    ".mp4", ".webm", ".ogv", ".obb", ".zip", ".7z", ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_",
-                   ".m4a_")
+                   ".m4a_", ".ress", ".resource", ".bundle", ".unity3d")
 
 
 def _metode_zip_apk(nama, metode):
     """Aturan kompresi isi APK (Android 11+): lib/*.so & resources.arsc WAJIB tanpa kompresi (STORED, rata 4096/4)
     agar tidak 'UnsatisfiedLinkError'/gagal pasang; media yang sudah terkompresi juga STORED (lebih cepat, tidak
-    membuang daya). Entri lain mengikuti aslinya."""
+    membuang daya). Unity: .resS/.resource dibaca langsung dari APK (audio/video streaming, tekstur), sehingga
+    build Unity sendiri menyimpannya tanpa kompresi (noCompress); asset bundle (.bundle/.unity3d) sudah terkompresi
+    sendiri dan AssetBundle.LoadFromFile butuh entri STORED. Entri lain mengikuti aslinya."""
     low = nama.lower()
     if low == "resources.arsc" or (low.startswith("lib/") and low.endswith(".so")):
         return 0
@@ -497,6 +499,21 @@ def _entri_berkas(n, path, wkt=(33, 0)):
     return (n, 0, crc & 0xFFFFFFFF, os.path.getsize(path), path, wkt)
 
 
+def _entri_dari_berkas(n, path, metode, wkt=(33, 0)):
+    """Entri zip dari berkas di disk tanpa memuat berkas utuh ke memori: STORED disalin bertahap saat ditulis
+    (_entri_berkas); deflate dibaca per 1 MB dan hanya hasil kompresinya yang disimpan di memori. Video atau
+    audio ratusan MB tidak lagi memakan RAM sebesar ukurannya."""
+    if metode == 0:
+        return _entri_berkas(n, path, wkt)
+    crc, c, keluar = 0, zlib.compressobj(6, zlib.DEFLATED, -15), bytearray()
+    with open(path, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            crc = zlib.crc32(blok, crc)
+            keluar += c.compress(blok)
+    keluar += c.flush()
+    return (n, 8, crc & 0xFFFFFFFF, os.path.getsize(path), bytes(keluar), wkt)
+
+
 def apk_berubah(pr, info):
     """File di folder game yang berbeda dari isi APK asli (berdasarkan salinan _asli) + file baru buatan program."""
     folder = pr.folder
@@ -584,21 +601,10 @@ def aksi_kemas_apk(pr):
         print("      Pasang: pkg install apksigner openjdk-17   lalu jalankan menu Kemas APK lagi.")
     else:
         for p in hasil_apk:
-            if PENANDA is not None:
-                err = str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah") or "")
-                if err:
-                    print(f"  [!] Gagal menandatangani {os.path.basename(p)}: {err[:300]}")
-                    return False
-                continue
-            r = subprocess.run([alat["apksigner"], "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}",
-                                "--key-pass", f"pass:{KUNCI_PASS}", "--ks-key-alias", "penerjemah", p],
-                               capture_output=True, text=True)
-            if r.returncode != 0:
-                print(f"  [!] Gagal menandatangani {os.path.basename(p)}: {(r.stderr or r.stdout).strip()[:300]}")
+            err = tanda_tangan_apk(p, alat, ks)
+            if err:
+                print(f"  [!] Gagal menandatangani {os.path.basename(p)}: {err[:300]}")
                 return False
-            for sisa in (p + ".idsig",):
-                if os.path.exists(sisa):
-                    os.remove(sisa)
     if SET.get("verifikasi_pasca_kompilasi", True):
         bertanda = bool(alat["apksigner"] and ks)
         for p in hasil_apk:
@@ -913,6 +919,59 @@ def matikan_plugin_mouse(raw):
         return raw, []
     baru = t[:m.start(2)] + json.dumps(daftar, ensure_ascii=False) + t[m.end(2):]
     return baru.encode("utf-8"), mati
+
+
+_AUDIO_OGG = (".ogg", ".rpgmvo", ".ogg_")
+_AUDIO_M4A = (".m4a", ".rpgmvm", ".m4a_")
+_RE_AUDIO_EXT = re.compile(r"AudioManager\.audioFileExt\s*=\s*function\s*\(\s*\)\s*\{(.*?)\n\s*\};", re.S)
+
+
+def format_audio_hp(root, engine):
+    """Format audio yang benar-benar diminta game RPG Maker di WebView Android, dibaca dari kode engine game itu
+    sendiri (AudioManager.audioFileExt). MV: '.ogg' hanya bila bukan HP (Utils.isMobileDevice) -> di HP '.m4a'.
+    MZ: selalu '.ogg'. -> "ogg" / "m4a" / None (tidak yakin: misalnya plugin ikut mengganti audioFileExt)."""
+    if engine not in ("MV", "MZ"):
+        return None
+    js = ci(root, "js")
+    if not js:
+        return None
+    inti = ci(js, "rmmz_managers.js") or ci(js, "rpg_managers.js")
+    if not inti:
+        return None
+    m = _RE_AUDIO_EXT.search(_baca(inti, encoding="utf-8-sig"))
+    if not m:
+        return None
+    badan = m.group(1)
+    fol = ci(js, "plugins")
+    if fol:
+        for f in sorted(os.listdir(fol)):
+            if f.lower().endswith(".js") and "audioFileExt" in _baca(os.path.join(fol, f), encoding="utf-8-sig"):
+                return None                           # plugin memilih format sendiri: jangan buang apa pun
+    if "m4a" not in badan:
+        return "ogg" if "ogg" in badan else None
+    if "isMobileDevice" in badan:
+        return "m4a"
+    return None
+
+
+def audio_kembar_dibuang(root, engine):
+    """-> set path relatif (huruf kecil, '/') audio yang tidak akan diputar di HP karena kembarannya (nama sama,
+    format yang dipakai engine) ada. Audio tanpa kembaran tidak disentuh."""
+    pakai = format_audio_hp(root, engine)
+    if not pakai:
+        return set()
+    buang_ext, pakai_ext = (_AUDIO_M4A, _AUDIO_OGG) if pakai == "ogg" else (_AUDIO_OGG, _AUDIO_M4A)
+    ada, calon = set(), []
+    for akar, ds, fs in os.walk(root):
+        rel_akar = os.path.relpath(akar, root).replace(os.sep, "/")
+        for f in fs:
+            rel = (f if rel_akar == "." else f"{rel_akar}/{f}").lower()
+            stem, ext = os.path.splitext(rel)
+            if ext in pakai_ext:
+                ada.add(stem)
+            elif ext in buang_ext:
+                calon.append((stem, rel))
+    return {rel for stem, rel in calon if stem in ada}
 
 
 def _js_android(engine, ada_m4a):
@@ -2400,25 +2459,73 @@ def _tandatangani(p):
         print("  [!] apksigner/keytool belum ada -> APK belum ditandatangani dan BELUM bisa dipasang.")
         print("      Pasang: pkg install apksigner openjdk-17   lalu ulangi.")
         return False
-    if PENANDA is not None:
-        err = str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah") or "")
-        if err:
-            print(f"  [!] Gagal menandatangani: {err[:300]}")
-            return False
-        return True
-    r = subprocess.run([alat["apksigner"], "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}",
-                        "--key-pass", f"pass:{KUNCI_PASS}", "--ks-key-alias", "penerjemah", p],
-                       capture_output=True, text=True)
-    if os.path.exists(p + ".idsig"):
-        os.remove(p + ".idsig")
-    if r.returncode != 0:
-        print(f"  [!] Gagal menandatangani: {(r.stderr or r.stdout).strip()[:300]}")
+    err = tanda_tangan_apk(p, alat, ks)
+    if err:
+        print(f"  [!] Gagal menandatangani: {err[:300]}")
         return False
     return True
 
 
+def perintah_apksigner(apksigner, ks, p, v1=None):
+    """Argumen apksigner sign. v2 dan v3 selalu dibuat; v1 (skema JAR, hanya dibutuhkan Android 5 dan 6) mengikuti
+    pengaturan apk_tanda_v1. v1 menghitung hash setiap berkas di APK sekali lagi, jadi mematikannya membuat
+    tanda tangan lebih cepat dan HP tidak bekerja sekeras itu."""
+    if v1 is None:
+        v1 = bool(SET.get("apk_tanda_v1", False))
+    return [apksigner, "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}", "--key-pass", f"pass:{KUNCI_PASS}",
+            "--ks-key-alias", "penerjemah", "--v1-signing-enabled", "true" if v1 else "false",
+            "--v2-signing-enabled", "true", "--v3-signing-enabled", "true", p]
+
+
+def tanda_tangan_apk(p, alat, ks):
+    """Tanda tangani satu APK (aplikasi Android: lewat PENANDA, Termux/PC: apksigner). -> "" bila berhasil,
+    atau pesan galat."""
+    v1 = bool(SET.get("apk_tanda_v1", False))
+    if PENANDA is not None:
+        return str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah", v1) or "")
+    r = subprocess.run(perintah_apksigner(alat["apksigner"], ks, p, v1), capture_output=True, text=True)
+    if os.path.exists(p + ".idsig"):
+        os.remove(p + ".idsig")
+    if r.returncode != 0:
+        return (r.stderr or r.stdout).strip() or f"apksigner keluar dengan kode {r.returncode}"
+    return ""
+
+
 def file_apk_web(pr):
     return os.path.join(DIR_APK_HASIL, f"{aman_nama(pr.nama)}_android.apk")
+
+
+def _ada_video(folder):
+    for r, ds, fs in os.walk(folder):
+        ds[:] = [d for d in ds if not d.startswith("_")]
+        if any(f.lower().endswith(EKS_VIDEO_K) for f in fs):
+            return True
+    return False
+
+
+def _kompres_dulu(pr, opsi):
+    """Belum ada salinan _android: tawarkan Kecilkan ukuran (menu 15) dulu. Media yang lebih kecil membuat APK
+    lebih kecil, menulisnya lebih cepat, dan game lebih ringan di HP. Video bisa sekalian dibatasi 720p.
+    opsi kompres: True/False (uji/otomatis), video_720: True/False. -> True bila kompres dijalankan."""
+    mau = opsi.get("kompres")
+    if mau is None:
+        mau = tanya("Kecilkan ukuran media dulu (menu 15)? APK lebih kecil dan game lebih ringan di HP (y/n)",
+                    "n").lower().startswith("y")
+    if not mau:
+        print("  Tips: jalankan Kecilkan ukuran (menu 15, simpan ke _android) dulu agar APK jauh lebih kecil.")
+        return False
+    lama = SET.get("video_tinggi_maks", 0)
+    v720 = opsi.get("video_720")
+    if v720 is None and not int(lama or 0) and _ada_video(pr.folder):
+        v720 = tanya("Kecilkan video ke 720p? File jauh lebih kecil dan HP tidak berat memutarnya (y/n)",
+                     "y").lower().startswith("y")
+    if v720:
+        SET["video_tinggi_maks"] = 720           # hanya untuk kompres kali ini; pengaturan tersimpan tidak diubah
+    try:
+        aksi_kompres(pr)
+    finally:
+        SET["video_tinggi_maks"] = lama
+    return True
 
 
 def aksi_apk_web(pr, opsi=None):
@@ -2448,8 +2555,10 @@ def aksi_apk_web(pr, opsi=None):
         if pakai == "kecil":
             sumber = kecil
             print(f"  Sumber: salinan yang sudah dikecilkan ({kecil})")
-    else:
-        print("  Tips: jalankan Kecilkan ukuran (menu 15, simpan ke _android) dulu agar APK jauh lebih kecil.")
+    elif _kompres_dulu(pr, opsi):
+        if os.path.isdir(kecil) and cek_root(kecil):
+            sumber = kecil
+            print(f"  Sumber: salinan yang sudah dikecilkan ({kecil})")
     r = cek_root(sumber)
     root = r[2] if r and r[0] == pr.engine else None
     if not root or not ci(root, "index.html"):
@@ -2511,6 +2620,7 @@ def aksi_apk_web(pr, opsi=None):
     isi = _bangun_wadah(z, ganti, {})
 
     ada_m4a, n_file, total = False, 0, 0
+    buang_audio, hemat_audio = audio_kembar_dibuang(root, pr.engine), 0
     for akar, ds, fs in os.walk(root):
         rel_akar = os.path.relpath(akar, root).replace(os.sep, "/")
         atas = rel_akar == "."
@@ -2523,6 +2633,9 @@ def aksi_apk_web(pr, opsi=None):
                 continue
             p = os.path.join(akar, f)
             rel = f if atas else f"{rel_akar}/{f}"
+            if rel.lower() in buang_audio:            # kembaran format yang tidak dipakai engine di HP
+                hemat_audio += os.path.getsize(p)
+                continue
             if fl.endswith((".m4a", ".m4a_", ".rpgmvm")):
                 ada_m4a = True
             nama = "assets/www/" + rel
@@ -2539,7 +2652,7 @@ def aksi_apk_web(pr, opsi=None):
                 isi.append(_entri_baru(nama, data_pl, 8, wkt))
             else:
                 m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
-                isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_baru(n, _baca_byte(p), m, w))
+                isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_dari_berkas(n, p, m, w))
             n_file += 1
             total += os.path.getsize(p)
     isi.append(_entri_baru("assets/www/oct_android.js", _js_android(pr.engine, ada_m4a).encode(), 8, (33, 0)))
@@ -2556,6 +2669,9 @@ def aksi_apk_web(pr, opsi=None):
           + (f" · kontrol {pad_cfg['controlMode']}" + (" + cheat" if pad_cfg["cheatEnabled"] else "") if pad_cfg else ""))
     if menu_cfg is not None:
         print("  " + ringkas_menu_ringan(menu_cfg))
+    if buang_audio:
+        print(f"  Audio kembar tidak ikut: {len(buang_audio)} file ({fmt_ukuran(hemat_audio)}), "
+              f"game di HP memakai {format_audio_hp(root, pr.engine)}")
 
     os.makedirs(DIR_APK_HASIL, exist_ok=True)
     akhir = file_apk_web(pr)

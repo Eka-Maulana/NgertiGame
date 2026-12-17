@@ -106,6 +106,37 @@ KOMPRES_MIN_GAMBAR = 20 * 1024           # PNG lebih kecil dari ini tidak sepada
 KOMPRES_MIN_AUDIO_BPS = 96000            # audio <= 96 kbps sudah hemat
 KOMPRES_MIN_AUDIO_DETIK = 2.0            # efek suara pendek dilewati
 FFMPEG_THREADS = ["-threads", "2"]
+JEDA_HEMAT = 1.0                         # mode hemat daya kompres: jeda (detik) setelah tiap file
+PANAS_CEK = 15                           # detik antar cek panas saat kompres
+PANAS_MAKS = 600                         # jeda terpanjang sekali panas; setelah itu kompres lanjut pelan
+
+
+def _ffmpeg_threads():
+    return ["-threads", "1"] if SET.get("kompres_hemat") else FFMPEG_THREADS
+
+
+def _daya_kini():
+    if DAYA is None:
+        return {}
+    try:
+        return DAYA() or {}
+    except Exception:
+        return {}
+
+
+def terlalu_panas(d):
+    """Alasan berhenti sebentar, atau "": status termal Android 10+ 'severe' ke atas, atau baterai >= 45 C."""
+    t, s = d.get("termal"), d.get("suhu")
+    if t is not None and t >= 3:
+        return "HP sangat panas (status panas Android)"
+    if s is not None and s >= 45:
+        return f"suhu baterai {s:.0f} C"
+    return ""
+
+
+def sudah_dingin(d):
+    t, s = d.get("termal"), d.get("suhu")
+    return (t is None or t <= 1) and (s is None or s < 41)
 _VIDEO_HW = {}
 
 
@@ -268,7 +299,7 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
         target = max(int(br * faktor / 1000), 32)
         kodek = {".ogg": ["-c:a", "libvorbis"], ".m4a": ["-c:a", "aac"], ".mp3": ["-c:a", "libmp3lame"],
                  ".opus": ["-c:a", "libopus"]}[ekst]
-        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src, "-vn", "-map_metadata", "0"] + FFMPEG_THREADS + kodek + [
+        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src, "-vn", "-map_metadata", "0"] + _ffmpeg_threads() + kodek + [
             "-b:a", f"{target}k", keluar]
         if ekst == ".ogg":
             cmd[-1:-1] = ["-f", "ogg"]
@@ -287,7 +318,10 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
                 return None, "tidak lebih kecil"
         kodek = {".webm": ["-c:v", "libvpx", "-c:a", "libvorbis"], ".ogv": ["-c:v", "libtheora", "-c:a", "libvorbis"]}.get(
             ekst, ["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"])
-        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src] + FFMPEG_THREADS + kodek + ["-b:v", f"{target}k"]
+        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src] + _ffmpeg_threads() + kodek + ["-b:v", f"{target}k"]
+        batas = int(SET.get("video_tinggi_maks", 0) or 0)
+        if batas:                                # tinggi maksimum juga berlaku tanpa MediaCodec (lebar ikut, genap)
+            cmd += ["-vf", f"scale=-2:min({batas}\\,ih)"]
         if ab:
             cmd += ["-b:a", f"{max(int(ab * faktor / 1000), 32)}k"]
         cmd += [keluar]
@@ -353,19 +387,52 @@ def jalankan_kompres(pr, tingkat):
     henti = threading.Event()
     jeda = [0]
     webp_boleh = bool(SET.get("kompres_webp", True)) and pr.engine in ("MV", "MZ", "TYRANO")
+    panas = [0.0]
+    hemat = bool(SET.get("kompres_hemat"))
+    kunci_panas = threading.Lock()
+
+    def tunggu_dingin():
+        """HP terlalu panas: semua pekerja berhenti sebentar (yang lain tertahan di kunci) sampai dingin.
+        Tanpa data daya (Termux/PC) atau hemat_daya dimatikan: tidak berbuat apa-apa."""
+        if DAYA is None or not SET.get("hemat_daya", True):
+            return
+        with kunci_panas:
+            if time.time() - panas[0] < PANAS_CEK:
+                return
+            panas[0] = time.time()
+            alasan = terlalu_panas(_daya_kini())
+            if not alasan:
+                return
+            print(f"\n  [Jeda] {alasan}: kompres berhenti sebentar sampai HP lebih dingin ...")
+            batas = time.time() + PANAS_MAKS
+            while not henti.is_set():
+                if henti.wait(PANAS_CEK):
+                    break
+                if sudah_dingin(_daya_kini()):
+                    print("  [Lanjut] HP sudah lebih dingin, kompres dilanjutkan.")
+                    break
+                if time.time() >= batas:
+                    print(f"  [Lanjut] Sudah {PANAS_MAKS // 60} menit, kompres dilanjutkan.")
+                    break
+            panas[0] = time.time()
 
     def kerja(item):
         rel, p, ek, em, enk = item
         if henti.is_set():
             return rel, None, "dihentikan"
+        tunggu_dingin()
+        if henti.is_set():
+            return rel, None, "dihentikan"
         with kunci_idx:
             jeda[0] += 1
             istirahat = jeda[0] % 5 == 0
-        if istirahat:
+        if istirahat and not hemat:
             time.sleep(0.03)                     # jeda mikro tiap 5 berkas (thermal pacing)
         st = os.stat(p)
         petak = em in EKS_PNG_K and SET.get("kecualikan_tileset_kompresi", True) and bool(POLA_GAMBAR_PETAK.search(rel))
         tanda = f"{st.st_size}:{int(st.st_mtime)}"
+        if em in EKS_VIDEO_K and int(SET.get("video_tinggi_maks", 0) or 0):
+            tanda += f":v{int(SET['video_tinggi_maks'])}"   # ganti batas tinggi video = kompres ulang videonya
         if timpa.get(rel) == tanda:
             return rel, None, "sudah kecil"          # jangan dikompres dua kali (kualitas turun lagi)
         with kunci_idx:
@@ -381,6 +448,8 @@ def jalankan_kompres(pr, tingkat):
             src = os.path.join(tmpdir, f"d{threading.get_ident()}{em}")
             with open(src, "wb") as f:
                 f.write(mv_buka_aset(raw, kunci))
+        if hemat and henti.wait(JEDA_HEMAT):     # mode hemat daya: CPU istirahat sebelum tiap file yang dikompres
+            return rel, None, "dihentikan"
         out, ket = kompres_satu(src, em, tingkat, alat, tmpdir, lossless=petak, webp=webp_boleh)
         simpan = ""
         if out:
@@ -398,7 +467,10 @@ def jalankan_kompres(pr, tingkat):
         return rel, (os.path.join(cache, simpan) if simpan else None), ket or "ok"
 
     n_pekerja = max(1, min(2, (os.cpu_count() or 2) // 2))   # maks 2 sejak awal: HP tidak sempat panas
-    if alasan_hemat():
+    if hemat:
+        n_pekerja = 1
+        print("[Mode hemat daya] Kompres memakai 1 proses dan jeda di antara file: lebih lama, HP tetap dingin.")
+    elif alasan_hemat():
         n_pekerja = 1
         print(f"[Hemat daya] {alasan_hemat()}: kompres memakai 1 proses saja (lebih lambat, HP tidak makin panas).")
     print(f"Mengompres {len(media)} file media (tingkat {tingkat}, {n_pekerja} proses) ...")

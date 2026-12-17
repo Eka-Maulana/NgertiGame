@@ -42,8 +42,10 @@ object Penanda {
         "buat kunci gagal: $e"
     }
 
+    /** v2 dan v3 selalu dibuat; v1 (skema JAR) hanya perlu untuk Android 5 dan 6 (pengaturan apk_tanda_v1). */
     @JvmStatic
-    fun tandatangani(apk: String, ks: String, pass: String, alias: String): String = try {
+    @JvmOverloads
+    fun tandatangani(apk: String, ks: String, pass: String, alias: String, v1: Boolean = false): String = try {
         val store = KeyStore.getInstance("PKCS12")
         FileInputStream(ks).use { store.load(it, pass.toCharArray()) }
         val kunci = store.getKey(alias, pass.toCharArray()) as PrivateKey
@@ -54,7 +56,7 @@ object Penanda {
         ApkSigner.Builder(listOf(signer))
             .setInputApk(asal)
             .setOutputApk(sementara)
-            .setV1SigningEnabled(true)
+            .setV1SigningEnabled(v1)
             .setV2SigningEnabled(true)
             .setV3SigningEnabled(true)
             .build()

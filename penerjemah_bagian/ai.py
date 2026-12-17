@@ -864,7 +864,7 @@ def _tes_palsu(prompt, sistem=None):
     return "\n".join(out) if out else "(TL) glosarium uji"
 
 
-DAYA = None          # aplikasi Android mengisi: fungsi -> {"persen": int, "suhu": float, "cas": bool} atau None
+DAYA = None          # aplikasi Android mengisi: fungsi -> {"persen": int, "suhu": float, "cas": bool, "termal": int} atau None
 _HEMAT = [0.0, ""]
 
 
@@ -879,6 +879,8 @@ def alasan_hemat():
         d = DAYA() or {}
         if d.get("suhu") is not None and d["suhu"] >= 42:
             alasan = f"HP panas ({d['suhu']:.0f} C)"
+        elif d.get("termal") is not None and d["termal"] >= 2:      # Android 10+: 2 = moderate
+            alasan = "HP mulai panas"
         elif d.get("persen") is not None and d["persen"] <= 20 and not d.get("cas"):
             alasan = f"baterai {d['persen']}%"
     except Exception:

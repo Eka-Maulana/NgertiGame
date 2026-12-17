@@ -171,8 +171,14 @@ def _status_daya():
         return None
     lv, sk = i.getIntExtra("level", -1), i.getIntExtra("scale", 100)
     suhu = i.getIntExtra("temperature", -1)
+    termal = None
+    try:                                         # Android 10+: status panas seluruh HP (0 normal .. 6 shutdown)
+        if jclass("android.os.Build$VERSION").SDK_INT >= 29:
+            termal = int(ctx.getSystemService("power").getCurrentThermalStatus())
+    except Exception:
+        termal = None
     return {"persen": int(lv * 100 / sk) if lv >= 0 and sk > 0 else None,
-            "suhu": suhu / 10 if suhu > 0 else None, "cas": i.getIntExtra("plugged", 0) != 0}
+            "suhu": suhu / 10 if suhu > 0 else None, "cas": i.getIntExtra("plugged", 0) != 0, "termal": termal}
 
 
 def atur_hemat_daya(nyala):
@@ -1620,7 +1626,7 @@ _OPSI_LANJUT = {
     "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),
-    "apk_menu_ringan": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
+    "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
 }
 
 

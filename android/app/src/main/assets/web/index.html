@@ -589,7 +589,8 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     </div>
     <div class="judulb"><span>Daya</span></div>
     <div class="kartu">
-      <label class="sakelar" style="margin:0"><input type="checkbox" id="hematDaya"><span><b>Hemat baterai</b><br><span class="mut kecil">Saat baterai 20% ke bawah (tidak dicas) atau HP panas, terjemahan memakai 2 pekerja dan kompres 1 proses.</span></span></label>
+      <label class="sakelar" style="margin:0"><input type="checkbox" id="hematDaya"><span><b>Hemat baterai</b><br><span class="mut kecil">Saat baterai 20% ke bawah (tidak dicas) atau HP panas, terjemahan memakai 2 pekerja dan kompres 1 proses. Bila HP terlalu panas, kompres berhenti sebentar sampai dingin.</span></span></label>
+      <label class="sakelar"><input type="checkbox" data-ol="kompres_hemat"><span><b>Kompres pelan dan dingin</b><br><span class="mut kecil">Kecilkan ukuran selalu memakai 1 proses dan jeda di antara file. Lebih lama, tapi HP tidak cepat panas.</span></span></label>
     </div>
     <div class="judulb"><span>Mesin pemroses</span></div>
     <div class="kartu" id="setInti">
@@ -629,6 +630,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <label class="sakelar"><input type="checkbox" data-ol="apk_menu_fps_tampil"><span><b>Menu ringan: FPS langsung tampil</b><br><span class="mut kecil">Angka FPS muncul sejak game dibuka (bisa dimatikan dari menu).</span></span></label>
       <b style="display:block;margin-top:10px">Menu ringan: batas FPS awal</b>
       <div class="pilih" data-olp="apk_menu_fps_batas"><button data-v="0">Ikut layar</button><button data-v="60">60</button><button data-v="30">30</button></div>
+      <label class="sakelar" style="margin-top:10px"><input type="checkbox" data-ol="apk_tanda_v1"><span><b>Bisa dipasang di Android 5 dan 6</b><br><span class="mut kecil">Tambah tanda tangan v1. Tanda tangan jadi lebih lama; HP Android 7 ke atas tidak membutuhkannya.</span></span></label>
       <div class="mut kecil" style="margin-top:6px">Ini nilai bawaan; saat membuat APK kamu tetap ditanya mode layar & kontrol.</div>
     </div>
     <div class="judulb"><span>Lainnya</span></div>

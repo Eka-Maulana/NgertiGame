@@ -491,7 +491,8 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | `kecualikan_tileset_kompresi` | true | Kompres: gambar di `tilesets/`, `characters/`, `system/`, `animations/`, `sv_actors/`, `parallaxes/` dsb. hanya lossless (optipng). |
 | `qa_sebelum_inject` | true | Asisten QA dijalankan otomatis sebelum Inject. |
 | `video_hardware` | true | Kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec); gagal → ffmpeg. |
-| `video_tinggi_maks` | 0 | Saat kompres video, kecilkan resolusi ke tinggi ini (0 = resolusi asli). |
+| `video_tinggi_maks` | 0 | Saat kompres video, kecilkan resolusi ke tinggi ini (0 = resolusi asli). Berlaku di MediaCodec dan ffmpeg; mengubahnya membuat video dikompres ulang. |
+| `kompres_hemat` | false | Mode hemat daya kompres (Pengaturan › Daya › *Kompres pelan dan dingin*): selalu 1 proses, ffmpeg 1 thread, jeda 1 detik sebelum tiap file. |
 | `kompres_webp` | true | Kompres (MV/MZ/TyranoScript): gambar > 150 KB disimpan WebP lossy bila lebih kecil dari hasil kuantisasi; nama berkas tetap `.png`. |
 | `area_kerja_internal` | true | Android: berkas sementara kompres & kemas APK dikerjakan di penyimpanan internal aplikasi (bila ruang cukup), lalu hasilnya dipindah. |
 | `gerbang_batch` | longgar | Gerbang validasi batch terjemahan: `longgar` (paralel, berhenti bila format balasan rusak beruntun) / `ketat` (berurutan, batch berikutnya ditahan sampai batch ini lolos) / `mati`. |
@@ -504,6 +505,7 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | `apk_mode_kontrol` | gamepad | `gamepad` / `touchscreen` (pad tersembunyi, lari otomatis) / `mati`. |
 | `apk_tipe_pad` | dpad | `dpad` / `dpad8` / `analog`. |
 | `apk_cheat` | false | Tambahkan menu cheat ke APK RPG Maker. |
+| `apk_tanda_v1` | false | Tambah tanda tangan v1 (JAR) agar APK bisa dipasang di Android 5 dan 6. v2 dan v3 selalu dibuat; v1 menambah waktu tanda tangan. |
 | `apk_menu_ringan` | false | Menu W: tambahkan menu ringan (buka galeri, tambah gold, tampilkan & batasi FPS) ke APK MV/MZ/TyranoScript. Lihat bagian 13. |
 | `apk_menu_fps_tampil` | false | Menu ringan: angka FPS langsung tampil saat game dibuka. |
 | `apk_menu_fps_batas` | 0 | Menu ringan: batas FPS awal, `0` (ikut layar), `60`, atau `30`. Hanya MV/MZ. |
@@ -609,18 +611,21 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
    - Hasil: `_apk_hasil/<nama>_id.apk`. APK pecahan (`.apks`/`.xapk`) menjadi `<nama>_id.apks` (pasang dengan **SAI**). OBB masuk folder `_apk_hasil/<nama>_obb/Android/obb/...`.
    - Satu kunci tanda tangan untuk semua game (`_kunci/`). Pemasangan pertama: **uninstall game asli dulu**; update terjemahan berikutnya bisa dipasang di atasnya.
    - Tanpa `apksigner`, APK tetap dibuat tetapi belum bisa dipasang.
+   - Tanda tangan v2 dan v3 selalu dibuat. v1 (JAR, untuk Android 5 dan 6) mati secara bawaan karena menghitung ulang hash setiap file; nyalakan di Pengaturan (`apk_tanda_v1`) bila perlu.
 
 ### APK dari game PC: RPG Maker MV/MZ dan TyranoScript (menu W)
 
 Game PC berbasis HTML5 dijadikan **aplikasi Android sendiri**: ikon dan nama game, layar penuh, tanpa JoiPlay. Tidak memakai AI dan tidak butuh internet. Semua langkah berjalan di HP.
 
-1. Sumber: folder game, atau salinan hasil **Kecilkan ukuran** (`_android/<game>/`) bila ada. Salinan itu ditawarkan otomatis dan membuat APK jauh lebih kecil.
+1. Sumber: folder game, atau salinan hasil **Kecilkan ukuran** (`_android/<game>/`) bila ada. Salinan itu ditawarkan otomatis dan membuat APK jauh lebih kecil. Bila belum ada, program menawarkan menu 15 lebih dulu (bawaan: tidak); bila game punya video, juga menawarkan batas tinggi 720p untuk kompres kali itu saja.
 2. Pertanyaan: **nama aplikasi** (bawaan: judul game dari `System.json` / `Config.tjs`) dan **arah layar** (mendatar / tegak / ikut putaran HP; bawaan dari resolusi game).
 3. Program memakai templat `pembungkus.apk`: aplikasi WebView kecil yang memutar game dari `assets/www/` lewat alamat https lokal, sehingga XHR, localStorage, IndexedDB, dan WebAudio bekerja seperti di browser.
    - Nama paket dibuat tetap per game (`com.oct.<nama>.g<kode>`), jadi APK yang dibuat ulang bisa dipasang di atas versi sebelumnya tanpa kehilangan save.
    - Nama paket dan nama aplikasi diganti langsung di `AndroidManifest.xml` biner; ikon diambil dari `icon/icon.png` atau ikon jendela NW.js, atau dibuat dari huruf pertama judul.
    - File runtime NW.js (`Game.exe`, `*.dll`, `*.pak`, `locales/`, `swiftshader/`) dan folder `save/` versi PC tidak ikut.
    - RPG Maker MV: bila game tidak berisi audio `.m4a` (build PC biasanya hanya `.ogg`), skrip kecil `oct_android.js` membuat MV memakai `.ogg` di HP.
+   - **Audio kembar tidak ikut**: bila satu suara ada dalam dua format, hanya format yang dipakai engine di HP yang dikemas (MV: `.m4a`, MZ: `.ogg`, dibaca dari `audioFileExt` di kode game). Bila plugin mengubah `audioFileExt`, semua audio tetap ikut.
+   - File game ditulis ke APK bertahap (per 1 MB), jadi video besar tidak dimuat utuh ke memori.
 4. Hasil: `_apk_hasil/<game>_android.apk`, ditandatangani dengan kunci bersama (sama seperti menu K).
 
 **Menu ringan (opsional, mati bila tidak dipilih).** Saat membuat APK, program bertanya *Tambahkan menu ringan?* (bawaan: tidak). Bila ya, game mendapat tombol kecil ⚙ di pojok kiri atas, yang juga bisa dibuka dengan mengetuk layar memakai 3 jari. Menu ini berdiri sendiri dan tidak butuh gamepad virtual atau menu cheat.
@@ -634,7 +639,7 @@ Game PC berbasis HTML5 dijadikan **aplikasi Android sendiri**: ikon dan nama gam
 
 Pilihan FPS dan tombol yang disembunyikan disimpan di dalam aplikasi. Buka galeri butuh dua ketukan supaya tidak tersentuh tanpa sengaja, dan mengubah save sistem game, jadi pakai setelah membuat cadangan bila perlu. Engine lain (Godot, LÖVE, Unity, EasyRPG) belum mendapat menu ini.
 
-Di aplikasi: tombol kembali = Esc (batal/menu) untuk RPG Maker, dan dialog keluar untuk TyranoScript. Audio dihentikan saat aplikasi ditinggal. Save tersimpan di dalam aplikasi (tidak ikut save versi PC). Plugin yang memakai fitur khusus PC (Steam, akses file lewat NW.js) bisa tidak berfungsi.
+Di aplikasi: tombol kembali = Esc (batal/menu) untuk RPG Maker, dan dialog keluar untuk TyranoScript. Audio dan timer JavaScript dihentikan saat aplikasi ditinggal, jadi game tidak memakan baterai di latar. Bila mesin WebView dihentikan Android karena memori penuh, game dimuat ulang otomatis (pesan *Memori penuh, game dimuat ulang*); bila terjadi 3 kali dalam satu menit, aplikasi ditutup dengan pesan. Save tersimpan di dalam aplikasi (tidak ikut save versi PC). Plugin yang memakai fitur khusus PC (Steam, akses file lewat NW.js) bisa tidak berfungsi.
 
 Termux/PC: unduh `pembungkus.apk` dari halaman Releases dan taruh di samping `penerjemah.py` (atau atur variabel `OCT_PEMBUNGKUS`). Penandatanganan butuh `apksigner` (`pkg install apksigner openjdk-17`).
 
@@ -665,6 +670,8 @@ RPG Maker XP/VX/VX Ace, Ren'Py, KiriKiri, Unity, dan engine VN Jepang tidak bisa
 - **Dihentikan di tengah** (tombol Hentikan / Ctrl+C): antrean dibatalkan, file yang sedang dikompres diselesaikan (beberapa detik), lalu hasil yang sudah jadi dicatat di cache. Menjalankan ulang melanjutkan dari situ. File game baru ditulis setelah semua media selesai, dan setiap file disalin lewat file sementara, jadi tidak ada file setengah jadi, baik di folder game (mode timpa) maupun di `_android/` atau `.zip`.
 - Mode timpa mencatat file yang sudah berisi versi kecil (`_kerja/<game>/kompres/ditimpa.json`), jadi menjalankan ulang tidak mengompres file itu dua kali.
 - Godot/Unity: hanya media lepas; isi `.pck` atau aset Unity tidak dikompres.
+- **Anti-panas** (aplikasi Android): bila status panas HP (Android 10+) sampai *severe* atau suhu baterai ≥ 45 °C, semua proses kompres berhenti sebentar, dicek tiap 15 detik, dan lanjut saat HP sudah dingin atau setelah 10 menit. Bila *Hemat baterai* dimatikan, jeda ini juga mati. Termux/PC tidak terpengaruh.
+- **Kompres pelan dan dingin** (`kompres_hemat`, bawaan mati): selalu 1 proses, ffmpeg 1 thread, dan jeda 1 detik sebelum tiap file. Lebih lama, tapi HP tidak cepat panas.
 
 ---
 
@@ -708,7 +715,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 **Pembaruan, penyimpanan, dan daya (1.0.9)**
 - **Pembaruan aplikasi** (Pengaturan › Pembaruan aplikasi): mengecek rilis terbaru di GitHub (`/releases/latest`). Bila ada versi lebih tinggi, muncul spanduk di Beranda; **Unduh & pasang** mengunduh APK yang cocok dengan ABI HP lewat DownloadManager (kemajuan di notifikasi, tetap jalan bila aplikasi ditutup) lalu membuka pemasang Android. Cek otomatis saat aplikasi dibuka paling sering 6 jam sekali (bisa dimatikan). **Nanti saja** menyembunyikan spanduk sampai ada versi yang lebih baru lagi. APK unduhan dihapus otomatis setelah versi itu terpasang. Berlaku mulai versi 1.0.9; dari versi lebih lama, pasang 1.0.9 secara manual sekali.
 - **Bersihkan ruang** (Alat › Penyimpanan): daftar data yang bisa dihapus beserta ukurannya, per kelompok: cache kompres (`_kerja/<game>/kompres/<tingkat>`), sisa proses (`_kemas`, file `.tmp`/`.oct_tmp`), berkas di `_impor/`, APK hasil, game kecil di `_android/`, cadangan teks sebelum impor, dan cadangan asli `_asli/`. Yang aman dihapus sudah dicentang; menghapus APK hasil, game kecil, atau cadangan asli meminta konfirmasi (cadangan asli diperlukan untuk Pulihkan).
-- **Hemat baterai** (Pengaturan › Daya, `hemat_daya`, bawaan menyala): saat baterai ≤ 20% dan tidak dicas, atau suhu baterai ≥ 42 °C, terjemahan memakai paling banyak 2 pekerja dan kompres 1 proses. Dicek paling sering 30 detik sekali saat proses dimulai.
+- **Hemat baterai** (Pengaturan › Daya, `hemat_daya`, bawaan menyala): saat baterai ≤ 20% dan tidak dicas, suhu baterai ≥ 42 °C, atau status panas Android 10+ *moderate* ke atas, terjemahan memakai paling banyak 2 pekerja dan kompres 1 proses. Dicek paling sering 30 detik sekali saat proses dimulai.
 - Lebih ringan: ffprobe tidak lagi disertakan (durasi/bitrate dibaca dari ffmpeg); modul `requests` baru dimuat saat pertama dipakai sehingga aplikasi lebih cepat terbuka; ringkasan persen tiap game disimpan di `_kerja/<game>/status_ringkas.json` sehingga daftar game langsung tampil tanpa membaca ulang semua teks.
 
 **Antrean, lanjut otomatis, uji main, dan log (1.1.2)**
@@ -1091,7 +1098,7 @@ Menu **Pengaturan › Porting game PC ke Android** (Termux: Pengaturan › 45). 
 ### Pembuat APK
 - **LÖVE**: game (folder, `.love`, atau tergabung di `.exe`) dijadikan `assets/game.love`; `R.bool.embed` di `resources.arsc` diubah jadi `true`; paket `com.oct.<nama>.g<kode>`, label & ikon game; pustaka x86 dibuang.
 - **Godot**: versi dibaca dari `.pck`; templat versi sama diambil sekali. Isi `.pck` dipindah ke `assets/`, argumen layar (`assets/_cl_`) ditulis, orientasi diatur di manifest, ikon dari game. Templat ±90 MB, APK hasil ±40 MB + ukuran game.
-- **Unity Mono**: templat = APK proyek Unity kosong dengan versi yang **sama persis** (Mono, ARM). Dibuat otomatis oleh alur GitHub Actions **Templat Unity** lalu diunduh aplikasi (lihat di bawah); bisa juga memilih APK templat buatan sendiri. Data game (`<Game>_Data`) dipindah ke `assets/bin/Data`; `unity default resources`/`unity_builtin_extra` dan DLL UnityEngine/sistem dari templat (versi Android), `Assembly-*` dan DLL pihak ketiga dari game. Hasilnya *bersyarat*: shader khusus DirectX atau plugin Windows bisa membuat game gagal.
+- **Unity Mono**: templat = APK proyek Unity kosong dengan versi yang **sama persis** (Mono, ARM). Dibuat otomatis oleh alur GitHub Actions **Templat Unity** lalu diunduh aplikasi (lihat di bawah); bisa juga memilih APK templat buatan sendiri. Data game (`<Game>_Data`) dipindah ke `assets/bin/Data`; `unity default resources`/`unity_builtin_extra` dan DLL UnityEngine/sistem dari templat (versi Android), `Assembly-*` dan DLL pihak ketiga dari game. `StreamingAssets` dipindah ke akar `assets/` (tempat `Application.streamingAssetsPath` di Android), dan `.resS`/`.resource`/bundle disimpan tanpa kompresi seperti build Unity sendiri, agar bisa dibaca langsung tanpa dibongkar. Hasilnya *bersyarat*: shader khusus DirectX atau plugin Windows bisa membuat game gagal.
 - Semua APK ditandatangani, diverifikasi, dan dicek **kesiapan HP 16 KB** (pustaka `.so` rata 16 KB untuk Android 15+ tertentu; hanya informasi).
 - Perbaikan APK web MV/MZ: plugin yang mematikan mouse/sentuh dinonaktifkan otomatis bila kontrol sentuh dipakai, `window.process` disediakan untuk plugin yang mengira berjalan di NW.js, dan server berkas lokal kini mendukung *Range* (206) agar audio/video bisa diputar dan dilompati.
 
@@ -1115,7 +1122,7 @@ Templat Unity tidak bisa "dibuat AI": isinya mesin Unity yang sudah jadi (`libun
 Batasan: image Unity untuk CI hanya ada mulai Unity 2018.x; versi lebih lama perlu templat buatan sendiri. Templat yang diunggah ke rilis publik bisa diunduh siapa saja; ketentuan Unity tentang membagikan runtime yang dibangun dengan cara ini belum jelas, jadi matikan pilihan *terbitkan* bila ingin menyimpannya sebagai artefak saja (lalu pilih berkasnya manual di aplikasi).
 
 ### Pencatat log & pembaca log error (AI)
-- Templat Unity membawa pencatat kecil (`templat/unity_kosong/pencatat`, dikemas jadi `NgertiPencatat.aar` saat alur berjalan): saat game hasil porting dibuka, log prosesnya sendiri (Unity, Mono, crash Java, termasuk log jalan sebelumnya) disimpan ke `Download/NgertiGame/log_<paket>.txt` (Android 10+, tanpa izin tambahan) atau `Android/data/<paket>/files/` (Android lama). Tidak mengubah kode game, dan galatnya tidak pernah menghentikan game.
+- Templat Unity membawa pencatat kecil (`templat/unity_kosong/pencatat`, dikemas jadi `NgertiPencatat.aar` saat alur berjalan; ditulis tanpa kelas anonim karena D8 lama di Unity 2019 gagal membaca atribut `MethodParameters` dari javac 21+, dan alur berhenti dengan pesan jelas bila atribut itu muncul): saat game hasil porting dibuka, log prosesnya sendiri (Unity, Mono, crash Java, termasuk log jalan sebelumnya) disimpan ke `Download/NgertiGame/log_<paket>.txt` (Android 10+, tanpa izin tambahan) atau `Android/data/<paket>/files/` (Android lama). Tidak mengubah kode game, dan galatnya tidak pernah menghentikan game.
 - Porting › **Baca log error (AI)** (Termux: menu Porting › L): pilih berkas log (juga bisa log `logcat` biasa dari Godot/LÖVE). Aturan lokal mengenali penyebab umum (DLL Windows/Steam, versi DLL beda, data tidak cocok dengan templat, shader DirectX, memori, crash, alamat folder Windows, API Windows, input, IL2CPP, galat skrip Godot/LÖVE), lalu AI menjelaskan penyebab paling mungkin, langkah yang bisa dicoba di HP, dan kapan memang tidak mungkin tanpa kode sumber.
 
 ### Tombol layar (kontrol)

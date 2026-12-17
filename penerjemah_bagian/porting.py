@@ -1795,6 +1795,18 @@ def baca_log_porting(path, folder=None, pakai_ai=True):
     return {"aturan": [{"judul": j, "saran": s_, "baris": b} for j, s_, b in aturan], "ai": jawab.strip()}
 
 
+def nama_apk_unity(rel):
+    """Path berkas di <Game>_Data (PC) -> nama entri di APK. StreamingAssets di Android dibaca dari
+    jar:file://<apk>!/assets (Application.streamingAssetsPath), jadi isinya ke akar assets/, bukan ke bin/Data.
+    Nama yang bentrok dengan berkas mesin (bin/, oct_pembungkus.json) tetap di tempat lama."""
+    bagian = rel.split("/", 1)
+    if len(bagian) == 2 and bagian[0].lower() == "streamingassets" and bagian[1]:
+        isi = bagian[1]
+        if not (isi.lower().startswith("bin/") or isi.lower() == "oct_pembungkus.json"):
+            return "assets/" + isi
+    return "assets/bin/Data/" + rel
+
+
 def aksi_apk_unity(folder, opsi=None):
     """Unity Mono (PC) -> APK: data game (<Game>_Data) dipindah ke assets/bin/Data templat Unity versi sama.
     Berkas bawaan Unity (unity default resources, unity_builtin_extra) memakai versi Android dari templat."""
@@ -1848,9 +1860,9 @@ def aksi_apk_unity(folder, opsi=None):
             if rel_akar == "Managed" and f in managed_tpl and not f.startswith("Assembly-"):
                 dilewati += 1
                 continue
-            nm = "assets/bin/Data/" + rel
+            nm = nama_apk_unity(rel)
             p = os.path.join(akar, f)
-            tambah.append(lambda nm=nm, p=p: _entri_baru(nm, _baca_byte(p), _metode_zip_apk(nm, 8), (33, 0)))
+            tambah.append(lambda nm=nm, p=p: _entri_dari_berkas(nm, p, _metode_zip_apk(nm, 8)))
             dipakai.add(nm)
             n += 1
             total += os.path.getsize(p)
