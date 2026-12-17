@@ -626,6 +626,19 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="mut kecil" style="margin-top:4px">Tiap batch dicek: format balasan lengkap (lapis 1) lalu kode/tag game utuh (lapis 2); hanya baris yang gagal yang diulang. <b>Longgar</b>: batch paralel, berhenti bila balasan rusak beberapa kali beruntun. <b>Ketat</b>: batch berikutnya baru jalan setelah batch ini lolos.</div>
       <label class="sakelar"><input type="checkbox" data-ol="openrouter_tanpa_log"><span><b>OpenRouter: hanya provider tanpa penyimpanan data</b><br><span class="mut kecil">Teks game tidak dikirim ke provider yang menyimpan/melatih data. Bila sebuah model tak punya provider seperti itu, model itu otomatis memakai provider biasa.</span></span></label>
     </div>
+    <div class="judulb"><span>Teks game lebih jelas (Uji main)</span></div>
+    <div class="kartu" id="setTeksJelas">
+      <div class="mut kecil" style="margin-bottom:6px">Untuk RPG Maker MV/MZ dan TyranoScript. Berkas game tidak diubah; berlaku saat Uji main berikutnya dibuka.</div>
+      <b>Font</b>
+      <div class="pilih" data-olp="teks_font"><button data-v="asli">Asli game</button><button data-v="sans">Sans (jelas)</button><button data-v="piksel">Piksel Latin</button></div>
+      <div class="mut kecil" style="margin:-2px 0 8px">Sans memakai font HP. Piksel Latin memakai Pixelify Sans; huruf Jepang yang tersisa tetap memakai font game.</div>
+      <b>Ukuran teks</b>
+      <div class="pilih" data-olp="teks_ukuran"><button data-v="100">100%</button><button data-v="110">110%</button><button data-v="125">125%</button><button data-v="150">150%</button></div>
+      <div class="mut kecil" style="margin:-2px 0 8px">MV/MZ saja. Di atas 110% jarak baris dan jendela ikut membesar, jadi menu bisa memuat lebih sedikit pilihan.</div>
+      <b>Garis tepi teks</b>
+      <div class="pilih" data-olp="teks_garis"><button data-v="asli">Asli</button><button data-v="tebal">Lebih tebal</button></div>
+      <label class="sakelar" style="margin-top:6px"><input type="checkbox" data-ol="apk_teks_jelas"><span><b>Pakai juga di APK dari game PC</b><br><span class="mut kecil">APK yang dibuat berikutnya ikut memakai font, ukuran dan garis tepi di atas, jadi pemain juga mendapat teks yang lebih jelas.</span></span></label>
+    </div>
     <div class="judulb"><span>APK dari game PC (RPG Maker MV/MZ, TyranoScript)</span></div>
     <div class="kartu" id="setApkWeb">
       <label class="sakelar" style="margin:0"><input type="checkbox" data-ol="fix_garis_hitam_webview"><span><b>Perbaiki garis hitam tileset</b><br><span class="mut kecil">Sisipkan perbaikan render PixiJS (piksel dibulatkan) ke game yang dibungkus.</span></span></label>
@@ -2217,7 +2230,7 @@ $("setUpdate").onclick=()=>{if(!UPD||UPD.tungguApk) cekPembaruan(true);else buka
 const LISENSI=[["NgertiGame","GNU GPL v3.0"],["Python 3.11 · Chaquopy 16.1","PSF 2.0 · MIT"],["Kotlin, AndroidX, apksig","Apache 2.0"],["Bouncy Castle","MIT"],
  ["UnityPy, tpk_ar (K0lb3)","MIT"],["requests","Apache 2.0"],["urllib3, charset-normalizer, attrs","MIT"],["idna, fsspec","BSD 3-Clause"],["certifi","MPL 2.0"],["Pillow","MIT-CMU (HPND)"],
  ["FFmpeg n7.1, x264","GPL v2+"],["LAME 3.100","LGPL 2.0+"],["libogg, libvorbis, Opus, libtheora, libvpx","BSD 3-Clause"],["libimagequant 2.18","GPL v3+"],["LodePNG","zlib"],
- ["Plus Jakarta Sans","SIL OFL 1.1"],["Material Icons","Apache 2.0"]];
+ ["Plus Jakarta Sans","SIL OFL 1.1"],["Pixelify Sans (font piksel Uji main)","SIL OFL 1.1"],["Material Icons","Apache 2.0"]];
 const REPO="https://github.com/Eka-Maulana/NgertiGame";
 function bukaLisensi(){
   lembar("Lisensi sumber terbuka",'<div class="pesan ok">NgertiGame adalah perangkat lunak <b>sumber terbuka</b> berlisensi GNU GPL v3.0. Kamu boleh memakai, mempelajari, mengubah, dan membagikannya, asalkan kode sumbernya ikut dibagikan dengan lisensi yang sama.</div>'+

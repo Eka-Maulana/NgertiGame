@@ -235,6 +235,18 @@ open(os.path.join(g2, "index.html"), "w").write("<html><body><script src='js/mai
 d = A.uji_main_siap(g2, tg)
 assert os.path.exists(os.path.join(d["timpa"], "oct_debug.js"))
 assert b"oct_debug.js" in open(os.path.join(d["timpa"], "index.html"), "rb").read()
+# teks game lebih jelas: oct_font.js ditulis dan disisipkan hanya bila ada pilihan yang bukan "asli"
+assert b"oct_font.js" not in open(os.path.join(d["timpa"], "index.html"), "rb").read()
+P.SET.update(teks_font="piksel", teks_ukuran=125)
+d = A.uji_main_siap(g2, tg)
+assert b"oct_font.js" in open(os.path.join(d["timpa"], "index.html"), "rb").read()
+assert "NgertiPiksel" in open(os.path.join(d["timpa"], "oct_font.js"), encoding="utf-8").read()
+assert A.atur_opsi_lanjut({"teks_ukuran": 110, "teks_garis": "tebal"})["nilai"]["teks_ukuran"] == 110
+try:
+    A.atur_opsi_lanjut({"teks_ukuran": 999}); raise AssertionError("teks_ukuran 999 diterima")
+except ValueError:
+    pass
+P.SET.update(teks_font="asli", teks_ukuran=100, teks_garis="asli")
 x = next(e for e in P.muat_entries(pr2)["entries"] if e["original"] == "一行目のセリフ。")
 with open(P.file_ubah_uji(pr2), "w", encoding="utf-8") as fh:
     fh.write(json.dumps({"lama": x["translation"].replace(" ", "\n", 1), "baru": "Baris pertama (diubah di game)."}) + "\n")

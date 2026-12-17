@@ -70,6 +70,10 @@ DEFAULT = {
     "apk_menu_fps_tampil": False, # menu ringan: angka FPS tampil sejak awal
     "apk_menu_fps_batas": 0,      # menu ringan MV/MZ: batas FPS awal (0 = ikut layar | 60 | 30)
     "apk_menu_galeri_switch": "", # menu ringan MV/MZ: nomor switch galeri manual (mis. "21-40,55"); kosong = deteksi nama switch
+    "teks_font": "asli",          # Uji main (dan APK bila apk_teks_jelas): asli | sans (font sistem) | piksel (Pixelify Sans)
+    "teks_ukuran": 100,           # Uji main/APK MV/MZ: ukuran teks dalam persen (100 | 110 | 125 | 150)
+    "teks_garis": "asli",         # Uji main/APK: garis tepi teks asli | tebal
+    "apk_teks_jelas": False,      # pakai pilihan teks di atas juga di APK dari game PC
     "apk_tanda_v1": False,        # tanda tangan v1 (JAR) hanya untuk Android 5/6; v2+v3 selalu dibuat
     "qa_sebelum_inject": True,    # audit QA lokal + pulihkan \\N[x] rusak sebelum Inject (laporan_qa.json)
     "atlas_otomatis": True,       # gambar atlas/sprite sheet dipotong per sprite sebelum dibaca AI (lebih akurat)

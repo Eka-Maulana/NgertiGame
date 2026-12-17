@@ -83,6 +83,7 @@ BAGIAN = (
     "unity",
     "apk",
     "menu_ringan_apk",
+    "teks_jelas",
     "plugin_runtime",
     "porting",
     "kompres",

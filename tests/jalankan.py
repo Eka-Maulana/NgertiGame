@@ -64,4 +64,6 @@ if jalan("tes_templat_renpy.py", os.path.join(kerja, "_templat_renpy"))[0]:
     sys.exit("GAGAL: tes_templat_renpy")
 if jalan("tes_kirim_log.py", os.path.join(kerja, "_kirim_log"))[0]:
     sys.exit("GAGAL: tes_kirim_log")
+if jalan("tes_teks_jelas.py", os.path.join(kerja, "_teks_jelas"))[0]:
+    sys.exit("GAGAL: tes_teks_jelas")
 print("LULUS")

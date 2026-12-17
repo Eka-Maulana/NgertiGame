@@ -91,6 +91,23 @@ for folder, ada, tidak in (("AudioMV", "Tema.m4a", "Tema.ogg"), ("AudioMZ", "Tem
     assert "audioFileExt" not in android_js                 # MV tetap memakai m4a bawaannya
 print("  ok: APK web tanpa audio kembar")
 
+# ---------- teks game lebih jelas di APK: hanya bila "Pakai juga di APK" dinyalakan ----------
+pr = P.siapkan_game(os.path.join(R, "AudioMZ"))
+for pakai in (False, True):
+    P.SET.update(teks_font="sans", teks_ukuran=110, teks_garis="tebal", apk_teks_jelas=pakai)
+    with contextlib.redirect_stdout(io.StringIO()):
+        P.aksi_apk_web(pr, {"sumber": "asli", "nama": "Uji Teks", "orientasi": "landscape", "layar": "normal",
+                            "kontrol": "mati", "menu_ringan": False})
+    hasil = P.file_apk_web(pr)
+    if not os.path.exists(hasil):
+        hasil = hasil[:-4] + "_belum_ditandatangani.apk"
+    with zipfile.ZipFile(hasil) as z:
+        nm = set(z.namelist())
+        html = z.read("assets/www/index.html")
+    assert ("assets/www/oct_font.js" in nm) == pakai and (b"oct_font.js" in html) == pakai, (pakai, sorted(nm)[:20])
+P.SET.update(teks_font="asli", teks_ukuran=100, teks_garis="asli", apk_teks_jelas=False)
+print("  ok: teks jelas ikut ke APK hanya bila dinyalakan")
+
 # ---------- tawaran Kecilkan ukuran sebelum APK web, video 720p hanya untuk kompres kali itu ----------
 pr = P.siapkan_game(os.path.join(R, "AudioMZ"))
 tulis(os.path.join(pr.folder, "movies", "op.webm"), b"v" * 100)

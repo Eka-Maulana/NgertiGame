@@ -2602,6 +2602,7 @@ def aksi_apk_web(pr, opsi=None):
             menu_cfg = konfigurasi_menu_ringan(dict(opsi, galeri_switch=manual), pr.engine, root)
     render = opsi.get("render") or SET.get("mode_render_apk", "tajam")
     fix_tile = SET.get("fix_garis_hitam_webview", True)
+    font_cfg = konfigurasi_teks_jelas(pr.engine, untuk_apk=True)   # bagian teks_jelas: font/ukuran/garis tepi
     paket = nama_paket_game(pr.nama)
 
     z = zipfile.ZipFile(tpl)
@@ -2643,9 +2644,12 @@ def aksi_apk_web(pr, opsi=None):
             nama = "assets/www/" + rel
             wkt = _dos_waktu(zipfile.ZipInfo(date_time=time.localtime(os.path.getmtime(p))[:6]))
             if rel.lower() == "index.html":
-                html = sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg)
-                isi.append(_entri_baru(nama, _sisip_skrip(html, "oct_android.js"), 8, wkt))
-            elif rel.lower() in ("js/ocg_gamepad.js", "js/ocg_menu.js"):
+                html = _sisip_skrip(sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg),
+                                    "oct_android.js")
+                if font_cfg:
+                    html = _sisip_skrip(html, "oct_font.js")
+                isi.append(_entri_baru(nama, html, 8, wkt))
+            elif rel.lower() in ("js/ocg_gamepad.js", "js/ocg_menu.js", "oct_font.js"):
                 continue
             elif rel.lower() == "js/plugins.js" and rpgm and kontrol != "gamepad":
                 data_pl, mati = matikan_plugin_mouse(_baca_byte(p))
@@ -2662,15 +2666,20 @@ def aksi_apk_web(pr, opsi=None):
         isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
     if menu_cfg is not None:
         isi.append(_entri_baru("assets/www/js/ocg_menu.js", JS_OCG_MENU.encode("utf-8"), 8, (33, 0)))
+    if font_cfg:
+        isi.append(_entri_baru("assets/www/oct_font.js", js_teks_jelas(pr.engine, font_cfg).encode("utf-8"), 8, (33, 0)))
     atur = {"engine": pr.engine, "orientasi": o, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI,
             "layar": layar, "render": render, "gamepad": (pad_cfg or {}).get("controlMode", "mati"),
-            "cheat": bool((pad_cfg or {}).get("cheatEnabled")), "menu_ringan": menu_cfg is not None}
+            "cheat": bool((pad_cfg or {}).get("cheatEnabled")), "menu_ringan": menu_cfg is not None,
+            "teks": ringkas_teks_jelas(font_cfg)}
     isi.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
     print(f"  {n_file} file game ({fmt_ukuran(total)}) · paket {paket} · layar {o} ({layar})"
           + (f" · render {render}" if fix_tile else " · tanpa perbaikan garis tileset")
           + (f" · kontrol {pad_cfg['controlMode']}" + (" + cheat" if pad_cfg["cheatEnabled"] else "") if pad_cfg else ""))
     if menu_cfg is not None:
         print("  " + ringkas_menu_ringan(menu_cfg))
+    if font_cfg:
+        print("  Teks: " + ringkas_teks_jelas(font_cfg))
     if buang_audio:
         print(f"  Audio kembar tidak ikut: {len(buang_audio)} file ({fmt_ukuran(hemat_audio)}), "
               f"game di HP memakai {format_audio_hp(root, pr.engine)}")

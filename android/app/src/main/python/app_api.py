@@ -1299,9 +1299,13 @@ def uji_main_siap(folder, target=None, mode=""):
     P.tulis_peta_uji(pr, pratinjau)
     html = P._baca_byte(P.ci(lapis, "index.html") or P.ci(root, "index.html")) if lapis else P._baca_byte(P.ci(root, "index.html"))
     html = P._sisip_skrip(P._sisip_skrip(P._sisip_skrip(html, "oct_android.js"), "oct_peta.js"), "oct_debug.js")
+    font_cfg = P.konfigurasi_teks_jelas(pr.engine)      # Pengaturan › Teks game: font, ukuran, garis tepi
+    if font_cfg:
+        html = P._sisip_skrip(html, "oct_font.js")
     P.tulis_atomik(os.path.join(timpa, "index.html"), html)
     P.tulis_atomik(os.path.join(timpa, "oct_android.js"), P._js_android(pr.engine, ada_m4a).encode("utf-8"))
     P.tulis_atomik(os.path.join(timpa, "oct_debug.js"), P._js_debug_uji(pr.engine, target).encode("utf-8"))
+    P.tulis_atomik(os.path.join(timpa, "oct_font.js"), P.js_teks_jelas(pr.engine, font_cfg).encode("utf-8"))
     import hashlib
     return {"root": root, "timpa": timpa, "lapis": lapis, "pratinjau": pratinjau, "engine": pr.engine, "judul": judul or pr.nama,
             "orientasi": "portrait" if h > w * 1.05 else "landscape",
@@ -1631,6 +1635,8 @@ _OPSI_LANJUT = {
     "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),
+    "teks_font": ("asli", "sans", "piksel"), "teks_ukuran": (100, 110, 125, 150), "teks_garis": ("asli", "tebal"),
+    "apk_teks_jelas": bool,
     "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
 }
 
