@@ -46,8 +46,11 @@ PLUGIN_BAWAAN = {
         "paket": "com.hatkid.mkxpz", "url": "https://github.com/BookerRues9/mkxp-z-android-reworked/releases",
         "fungsi": "Mainkan RPG Maker XP/VX/VX Ace (salin folder game ke folder mkxp-z di HP). GPL-2.0."},
     "renpy": {
-        "nama": "Ren'Py (RAPT)", "jenis": "templat_apk", "engine": ["RENPY"], "status": "segera",
-        "alasan": "APK Ren'Py harus dirakit dengan Gradle dan Ren'Py SDK versi yang sama (tidak bisa di HP). Sementara pakai JoiPlay."},
+        "nama": "Templat Ren'Py per versi", "jenis": "templat_versi", "engine": ["RENPY"], "status": "siap",
+        "fungsi": "Ren'Py 7.x/8.x: APK mesin Ren'Py (RAPT resmi) dengan loader terjemahan NgertiGame, dibuat otomatis oleh "
+                  "GitHub Actions (alur Templat Ren'Py) lalu diunduh saat Porting. Arm64, armv7, x86_64.",
+        "lisensi": "MIT (Ren'Py)",
+        "sumber": "https://github.com/Eka-Maulana/NgertiGame/actions/workflows/templat-renpy.yml"},
 }
 _PLUGIN_CACHE = {"t": 0.0, "data": None}
 
@@ -375,20 +378,73 @@ def arsc_atur_bool(arsc, nama, nilai):
     return bytes(b), n_ubah
 
 
+AXML_ATTR_DRAWABLE = 0x01010199
+
+
+def _ikon_lapisan_adaptif(ikon):
+    """(depan, belakang) PNG untuk ikon adaptif Android 8+: gambar di tengah zona aman (2/3 kanvas) dan latar
+    polos gelap. Tanpa Pillow: (ikon, None) -> latar bawaan templat dibiarkan."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return ikon, None
+    try:
+        im = Image.open(io.BytesIO(ikon)).convert("RGBA")
+        W = 432
+        im.thumbnail((W * 2 // 3, W * 2 // 3), Image.LANCZOS)
+        depan = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+        depan.paste(im, ((W - im.width) // 2, (W - im.height) // 2), im)
+        belakang = Image.new("RGBA", (W, W), (28, 28, 32, 255))
+        out = []
+        for x in (depan, belakang):
+            b = io.BytesIO()
+            x.save(b, "PNG", optimize=True)
+            out.append(b.getvalue())
+        return out[0], out[1]
+    except Exception:
+        catat_galat_diam()
+        return ikon, None
+
+
+def _lapisan_ikon_xml(z, arsc, path_xml):
+    """Ikon adaptif (<adaptive-icon> .xml biner) -> {"foreground": [png..], "background": [png..]}."""
+    out = {"foreground": [], "background": []}
+    try:
+        data = z.read(path_xml)
+        for _pos, _h, nama, attrs, _k in _axml_elemen(data):
+            if nama in out and AXML_ATTR_DRAWABLE in attrs:
+                _a, tipe, nilai = attrs[AXML_ATTR_DRAWABLE]
+                if tipe == 0x01 and nilai >> 24 == 0x7F:
+                    out[nama] += [p for p in arsc_berkas_res(arsc, nilai) if p.lower().endswith(".png")]
+    except (KeyError, ValueError, struct.error, IndexError):
+        pass
+    return out
+
+
 def ganti_ikon_apk(z, man, ikon):
-    """{path: png} untuk mengganti ikon aplikasi (dari manifest + resources.arsc). Hanya berkas .png
-    (ikon adaptif .xml tidak disentuh)."""
+    """{path: png} untuk mengganti ikon aplikasi (dari manifest + resources.arsc): berkas .png langsung, dan
+    lapisan depan/belakang ikon adaptif .xml (Android 8+ memakai ikon adaptif, bukan .png lama)."""
     out = {}
     try:
         arsc = z.read("resources.arsc")
     except KeyError:
         return out
+    lapisan = None
     for a in (AXML_ATTR_ICON, AXML_ATTR_ROUND_ICON):
         rid = axml_nilai_attr(man, a)
         if rid and rid >> 24 == 0x7F:
             for p in arsc_berkas_res(arsc, rid):
                 if p.lower().endswith(".png"):
                     out[p] = ikon
+                elif p.lower().endswith(".xml"):
+                    lp = _lapisan_ikon_xml(z, arsc, p)
+                    if lp["foreground"]:
+                        lapisan = lapisan or _ikon_lapisan_adaptif(ikon)
+                        for q in lp["foreground"]:
+                            out[q] = lapisan[0]
+                        if lapisan[1]:
+                            for q in lp["background"]:
+                                out[q] = lapisan[1]
     return out
 
 
@@ -600,7 +656,10 @@ def daftar_apk():
 
 
 def folder_untuk_apk(path):
-    return os.path.join(ROOT, aman_nama(os.path.splitext(os.path.basename(path))[0]) + "_apk")
+    """Folder hasil bongkar APK: _game/<nama>_apk. Bongkaran lama yang masih lepas di folder kerja tetap dipakai."""
+    nama = aman_nama(os.path.splitext(os.path.basename(path))[0]) + "_apk"
+    lama = os.path.join(ROOT, nama)
+    return lama if os.path.isdir(lama) else os.path.join(DIR_GAME, nama)
 
 
 def alur_apk(path):

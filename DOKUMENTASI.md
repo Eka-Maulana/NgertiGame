@@ -1050,7 +1050,7 @@ Pemutar engine lain **tidak ikut** di dalam aplikasi, agar NgertiGame tetap keci
   - **LÖVE 11.5** (zlib, ±7 MB, dari rilis resmi love2d dan dicek SHA-256): game LÖVE/Love2D jadi APK mandiri (lihat bagian 20).
   - **Templat Godot per versi** (`templat_versi`, MIT): `android_release.apk` resmi diambil sesuai versi game (±90 MB), hanya berkas itu yang dibaca dari arsip `.tpz` ±1 GB lewat *HTTP Range*. Disimpan di `_kerja/_plugin/godot/<versi>/`.
   - **Templat Unity per versi** (`templat_versi`): dibuat oleh alur GitHub Actions *Templat Unity* lalu diunduh saat Porting (bagian 20); bisa juga templat buatan sendiri.
-  - Ren'Py (RAPT): tetap *segera* (butuh Gradle/SDK, tidak bisa di HP); mainkan lewat JoiPlay.
+  - **Templat Ren'Py per versi** (`templat_versi`, MIT): APK proyek Ren'Py kosong yang dibangun dengan RAPT oleh alur GitHub Actions *Templat Ren'Py* lalu diunduh saat Porting (bagian 20). Disimpan di `_kerja/_plugin/renpy/<versi>/`.
 - **Pemutar terpisah** (`pemutar_luar`): JoiPlay (RPG Maker XP/VX/Ace, Ren'Py, HTML5), Kirikiroid2 (KiriKiri), dan mkxp-z Android (RPG Maker XP/VX/Ace, GPL; tidak bisa disematkan ke APK game, jadi hanya pemutar). Aplikasi mendeteksi apakah sudah terpasang dan menampilkan tombol **Buka**; bila belum, tautan cara memasang. Muncul di ruang **Buat APK / Mainkan di HP** game yang engine-nya cocok.
 - Lisensi: plugin diunduh dari sumber resminya dan tidak dibundel di APK NgertiGame. APK game hasil EasyRPG membawa EasyRPG Player (GPL-3.0); sumbernya di https://github.com/EasyRPG/Player (dicatat di `assets/oct_pembungkus.json`).
 - Uji: `tests/tes_plugin.py` (CI mengunduh EasyRPG asli lalu membuat APK RPG Maker 2000 dan memeriksa paket, label, `game.zip`, ikon, dan pustaka ARM).
@@ -1073,7 +1073,7 @@ Pemutar engine lain **tidak ikut** di dalam aplikasi, agar NgertiGame tetap keci
 - Log aplikasi: setiap baris berwaktu & bertingkat `[INFO/WARN/ERR/OK]`, baris berulang diringkas, ringkasan akhir (status, durasi, ruang kosong), diputar pada 512 KB.
 
 ### Belum dikerjakan (dan alasannya)
-- **Runtime native untuk porting**: kini lewat **plugin** (lihat "Plugin engine tambahan"). Sudah: EasyRPG (APK mandiri RPG Maker 2000/2003), JoiPlay & Kirikiroid2 (pemutar terpisah). Kini juga: LÖVE, Godot (templat per versi), Unity Mono (templat dari pengguna), mkxp-z (pemutar). Belum: templat Ren'Py per versi. **Debug tester native** (panel debug di dalam APK EasyRPG/Ren'Py) belum: mode standalone EasyRPG tidak menerima argumen `--test-play`; pakai Uji main (MV/MZ/Tyrano) atau Alat uji save.
+- **Runtime native untuk porting**: kini lewat **plugin** (lihat "Plugin engine tambahan"). Sudah: EasyRPG (APK mandiri RPG Maker 2000/2003), JoiPlay & Kirikiroid2 (pemutar terpisah). Kini juga: LÖVE, Godot (templat per versi), Unity Mono (templat dari pengguna), mkxp-z (pemutar). Kini juga: templat Ren'Py per versi. **Debug tester native** (panel debug di dalam APK EasyRPG/Ren'Py) belum: mode standalone EasyRPG tidak menerima argumen `--test-play`; pakai Uji main (MV/MZ/Tyrano) atau Alat uji save.
 - **Dekripsi cxdec / NeXAS / Entis / Siglus versi baru**: kunci & algoritma berbeda per judul; tanpa contoh game tidak bisa diuji dengan benar.
 - **SQLite sebagai penyimpanan utama**: dikerjakan sebagai *indeks* (`proyek.db`) dengan halaman bertahap di aplikasi; `teks/*.json` tetap sumber utama karena dipakai seluruh alur dan editor PC, jadi proyek lama tetap terbaca tanpa migrasi.
 
@@ -1092,13 +1092,15 @@ Menu **Pengaturan › Porting game PC ke Android** (Termux: Pengaturan › 45). 
 | Godot 3.x / 4.x | APK templat resmi versi sama | Skrip C#/GDExtension khusus Windows = tidak bisa |
 | Unity (Mono) | APK templat dari pengguna | **IL2CPP (GameAssembly.dll) = tidak bisa**; plugin native Windows diperingatkan |
 | RPG Maker XP/VX/Ace | Pemutar (mkxp-z, JoiPlay) | Win32API diperingatkan |
-| Ren'Py, KiriKiri | Pemutar (JoiPlay, Kirikiroid2) | |
+| Ren'Py 7.4+ / 8.x | APK templat Ren'Py (versi sama / terdekat) | Hanya skrip `.rpyc`/`.rpa` yang dimuat; modul Python native diperingatkan |
+| KiriKiri | Pemutar (Kirikiroid2) | Ren'Py juga bisa lewat JoiPlay |
 | GameMaker | Tidak | YYC = kode mesin Windows; VM butuh runner yang tidak tersedia |
 
 ### Pembuat APK
 - **LÖVE**: game (folder, `.love`, atau tergabung di `.exe`) dijadikan `assets/game.love`; `R.bool.embed` di `resources.arsc` diubah jadi `true`; paket `com.oct.<nama>.g<kode>`, label & ikon game; pustaka x86 dibuang.
 - **Godot**: versi dibaca dari `.pck`; templat versi sama diambil sekali. Isi `.pck` dipindah ke `assets/`, argumen layar (`assets/_cl_`) ditulis, orientasi diatur di manifest, ikon dari game. Templat ±90 MB, APK hasil ±40 MB + ukuran game.
 - **Unity Mono**: templat = APK proyek Unity kosong dengan versi yang **sama persis** (Mono, ARM). Dibuat otomatis oleh alur GitHub Actions **Templat Unity** lalu diunduh aplikasi (lihat di bawah); bisa juga memilih APK templat buatan sendiri. Data game (`<Game>_Data`) dipindah ke `assets/bin/Data`; `unity default resources`/`unity_builtin_extra` dan DLL UnityEngine/sistem dari templat (versi Android), `Assembly-*` dan DLL pihak ketiga dari game. `StreamingAssets` dipindah ke akar `assets/` (tempat `Application.streamingAssetsPath` di Android), dan `.resS`/`.resource`/bundle disimpan tanpa kompresi seperti build Unity sendiri, agar bisa dibaca langsung tanpa dibongkar. Hasilnya *bersyarat*: shader khusus DirectX atau plugin Windows bisa membuat game gagal.
+- **Ren'Py**: templat = APK proyek Ren'Py kosong (RAPT, ARM64 + ARMv7) versi sama. Bila versi persis belum ada, dipilih versi terdekat yang lebih baru di seri yang sama (7 = Python 2, 8 = Python 3), lalu yang lebih lama dengan peringatan. Isi `game/` dipindah ke `assets/x-game/` (setiap bagian jalur diberi awalan `x-`, cara RAPT), mesin (`private.mp3`, `x-renpy/`) dari templat. Nama paket diganti di manifest **dan** `resources.arsc` (Ren'Py membaca `private_version` lewat nama paket), `x-android.json` diperbarui, ikon dari `game/gui/window_icon.png` (termasuk lapisan ikon adaptif Android 8+). Folder `saves`, berkas `.exe/.dll/.pyd`, dan `.rpy` yang sudah punya `.rpyc` tidak ikut. **Batasan:** Ren'Py di Android hanya memuat `.rpyc`; `.rpy` tanpa `.rpyc` diabaikan (diperingatkan saat Periksa). Pemuat terjemahan NgertiGame (`tl_indonesia_loader`) sudah ada di templat dalam bentuk `.rpyc`.
 - Semua APK ditandatangani, diverifikasi, dan dicek **kesiapan HP 16 KB** (pustaka `.so` rata 16 KB untuk Android 15+ tertentu; hanya informasi).
 - Perbaikan APK web MV/MZ: plugin yang mematikan mouse/sentuh dinonaktifkan otomatis bila kontrol sentuh dipakai, `window.process` disediakan untuk plugin yang mengira berjalan di NW.js, dan server berkas lokal kini mendukung *Range* (206) agar audio/video bisa diputar dan dilompati.
 
@@ -1121,6 +1123,9 @@ Templat Unity tidak bisa "dibuat AI": isinya mesin Unity yang sudah jadi (`libun
 
 Batasan: image Unity untuk CI hanya ada mulai Unity 2018.x; versi lebih lama perlu templat buatan sendiri. Templat yang diunggah ke rilis publik bisa diunduh siapa saja; ketentuan Unity tentang membagikan runtime yang dibangun dengan cara ini belum jelas, jadi matikan pilihan *terbitkan* bila ingin menyimpannya sebagai artefak saja (lalu pilih berkasnya manual di aplikasi).
 
+### Templat Ren'Py otomatis (GitHub Actions)
+Tidak perlu akun atau lisensi. Actions › **Templat Ren'Py** › *Run workflow*, isi satu atau beberapa versi dipisah koma (mis. `7.4.11, 8.3.7`). Alur `templat-renpy.yml` menjalankan `templat/bangun_renpy.sh` per versi: mengunduh SDK Ren'Py dan RAPT resmi dari renpy.org, menyiapkan JDK & Android SDK sesuai kebutuhan RAPT versi itu, membuat proyek kosong berisi pemuat terjemahan, lalu `renpy.sh launcher android_build` (headless). Hasil dicek dengan `cek_templat_renpy` dan diunggah sebagai `renpy-<versi>.apk` (+ `.sha256`) di pra-rilis `templat-renpy`. Di aplikasi: Porting › game Ren'Py › **Buat APK (unduh templat otomatis)**, atau pilih APK templat buatan sendiri. Versi di bawah 7.4 tidak didukung alur ini. Templat 7.x dikenali versinya lewat penanda `assets/ngerti_templat.json` (8.x juga dari `renpy/vc_version`).
+
 ### Pencatat log & pembaca log error (AI)
 - Templat Unity membawa pencatat kecil (`templat/unity_kosong/pencatat`, dikemas jadi `NgertiPencatat.aar` saat alur berjalan; ditulis tanpa kelas anonim karena D8 lama di Unity 2019 gagal membaca atribut `MethodParameters` dari javac 21+, dan alur berhenti dengan pesan jelas bila atribut itu muncul): saat game hasil porting dibuka, log prosesnya sendiri (Unity, Mono, crash Java, termasuk log jalan sebelumnya) disimpan ke `Download/NgertiGame/log_<paket>.txt` (Android 10+, tanpa izin tambahan) atau `Android/data/<paket>/files/` (Android lama). Tidak mengubah kode game, dan galatnya tidak pernah menghentikan game.
 - Porting › **Baca log error (AI)** (Termux: menu Porting › L): pilih berkas log (juga bisa log `logcat` biasa dari Godot/LÖVE). Aturan lokal mengenali penyebab umum (DLL Windows/Steam, versi DLL beda, data tidak cocok dengan templat, shader DirectX, memori, crash, alamat folder Windows, API Windows, input, IL2CPP, galat skrip Godot/LÖVE), lalu AI menjelaskan penyebab paling mungkin, langkah yang bisa dicoba di HP, dan kapan memang tidak mungkin tanpa kode sumber.
@@ -1139,11 +1144,11 @@ Cek mutu kini juga memberi peringatan (tidak memblokir Inject):
 - **sjis**: engine Shift-JIS (RPG Maker 2000/2003, Wolf, NScripter, BGI, dll.) dan ada huruf yang tidak ada di Shift-JIS (emoji, ✓, —) sehingga tampil `?`.
 
 ### Yang belum / batasan
-- Belum diuji di HP sungguhan untuk Godot/Unity; diuji di CI/PC (LÖVE 11.5 di Linux, Godot 3.5/4.3 headless, APK diverifikasi).
-- Ren'Py: tetap lewat JoiPlay. RPG Maker XP/VX/Ace: mkxp-z/JoiPlay (pemutar terpisah).
+- Belum diuji di HP sungguhan untuk Godot/Unity/Ren'Py; diuji di CI/PC (LÖVE 11.5 di Linux, Godot 3.5/4.3 headless, Ren'Py 7.4.11/8.3.7 dibangun dengan RAPT, APK diverifikasi).
+- Ren'Py: pustaka `librenpython.so` 8.3.x belum rata 16 KB (peringatan HP 16 KB). Game dengan `.rpy` tanpa `.rpyc` perlu dikompilasi dulu (jalankan sekali di PC) atau dimainkan lewat JoiPlay. RPG Maker XP/VX/Ace: mkxp-z/JoiPlay (pemutar terpisah).
 - Unity IL2CPP dan GameMaker YYC tidak mungkin diporting tanpa kode sumber.
 
 ### Kredit
-portify (MIT, ide gerbang & daftar jebakan), LÖVE (zlib), Godot Engine (MIT), mkxp-z Android (GPL), EasyRPG Player (GPL-3.0). Semua diunduh dari sumber resmi saat dipakai, tidak dibundel di NgertiGame.
+portify (MIT, ide gerbang & daftar jebakan), LÖVE (zlib), Godot Engine (MIT), Ren'Py & RAPT (MIT), mkxp-z Android (GPL), EasyRPG Player (GPL-3.0). Semua diunduh dari sumber resmi saat dipakai, tidak dibundel di NgertiGame.
 
 Uji: `tests/tes_porting.py` (pemeriksa semua sampel, Unity Mono/IL2CPP, GameMaker YYC, LÖVE, ELF 16 KB, `project.binary` & `_cl_` Godot, `game.love` + sintaks Lua, tata letak, pemeriksa ketat; opsional APK LÖVE/Godot nyata dengan `NGERTI_TES_UNDUH=1`/`NGERTI_TES_GODOT`).

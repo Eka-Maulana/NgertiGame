@@ -65,6 +65,7 @@ python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 | `inti/` | Inti Rust `ngerti_core` (C ABI): `arsip.rs` (RGSS), `biner.rs` (XOR, pindai Unity), `kompresi.rs` (zstd, FastLZ), `glosarium.rs` (Aho-Corasick). Setiap fungsi wajib punya padanan Python yang hasilnya identik (`tests/tes_lanjut.py`). |
 | `tests/` | Uji regresi. |
 | `templat/unity_kosong/` | Proyek Unity kosong (skrip `NgertiTemplat.cs`) dan pencatat log Java; dibangun alur `.github/workflows/templat-unity.yml`. |
+| `templat/bangun_renpy.sh` | Membangun templat APK Ren'Py per versi dengan RAPT (headless); dipakai alur `.github/workflows/templat-renpy.yml`. |
 
 Mesin penerjemah (±30.000 baris) dipecah di folder `penerjemah_bagian/`, satu berkas per engine atau fitur. `penerjemah.py` hanya berisi versi, folder kerja, dan daftar `BAGIAN`, lalu menjalankan berkas-berkas itu **berurutan di namespace `penerjemah` sendiri**. Akibatnya:
 

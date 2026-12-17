@@ -144,11 +144,9 @@ def deteksi_game(folder):
 
 
 def daftar_game():
+    """Game di _game/ lalu yang masih lepas di folder kerja (Termux/PC: game di samping penerjemah.py)."""
     hasil = []
-    for nama in sorted(os.listdir(ROOT)):
-        p = os.path.join(ROOT, nama)
-        if not os.path.isdir(p) or nama.startswith((".", "_")) or nama in ("__pycache__",):
-            continue
+    for nama, p in folder_teratas_game():
         d = deteksi_game(p)
         if d:
             hasil.append((nama, p, d))

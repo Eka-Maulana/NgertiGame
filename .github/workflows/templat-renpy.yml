@@ -1,0 +1,129 @@
+# Templat Ren'Py untuk menu Porting: APK mesin Ren'Py (RAPT resmi) + proyek kosong + loader terjemahan
+# NgertiGame yang sudah dikompilasi, per versi Ren'Py. Tidak perlu akun atau secret apa pun.
+# Jalankan manual: Actions > "Templat Ren'Py" > Run workflow > isi versi (boleh beberapa, pisahkan koma,
+# mis. 7.4.11,8.3.7). Hasil: aset renpy-<versi>.apk di rilis pra-rilis "templat-renpy" (diunduh aplikasi saat
+# Porting), juga sebagai artefak alur ini. Skrip: templat/bangun_renpy.sh (bisa juga dijalankan di PC Linux).
+name: Templat Ren'Py
+
+on:
+  workflow_dispatch:
+    inputs:
+      versi:
+        description: "Versi Ren'Py, persis (mis. 8.3.7). Beberapa versi: pisahkan koma (7.4.11,8.3.7)."
+        required: true
+      terbitkan:
+        description: "Unggah ke rilis templat-renpy agar aplikasi bisa mengunduhnya otomatis"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: templat-renpy
+  cancel-in-progress: false
+
+jobs:
+  daftar:
+    runs-on: ubuntu-latest
+    outputs:
+      versi: ${{ steps.v.outputs.versi }}
+    steps:
+      - id: v
+        env:
+          MASUKAN: ${{ inputs.versi }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, sys
+          vs = [x.strip() for x in os.environ["MASUKAN"].replace(" ", ",").split(",") if x.strip()]
+          salah = [x for x in vs if not re.fullmatch(r"\d+\.\d+(\.\d+)?", x)]
+          if salah or not vs:
+              print(f"::error::Versi tidak sah: {salah or '(kosong)'}. Tulis seperti 8.3.7 atau 7.4.11.", file=sys.stderr)
+              sys.exit(1)
+          lama = [x for x in vs if tuple(map(int, x.split(".")[:2])) < (7, 4)]
+          if lama:
+              print(f"::error::Ren'Py {lama} terlalu lama: alur ini mendukung 7.4 ke atas (RAPT berbasis Gradle).", file=sys.stderr)
+              sys.exit(1)
+          print("versi=" + json.dumps(sorted(set(vs))))
+          PY
+
+  bangun:
+    needs: daftar
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        versi: ${{ fromJSON(needs.daftar.outputs.versi) }}
+    env:
+      VERSI: ${{ matrix.versi }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # RAPT lama (7.x, 8.0, 8.1) butuh JDK 8; yang baru 21. sdkmanager butuh 17+.
+      # setup-java mengisi JAVA_HOME_<n>_X64 untuk tiap versi; yang terakhir jadi bawaan.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+            21
+
+      - name: Bangun templat Ren'Py ${{ matrix.versi }}
+        run: |
+          pip install -q requests
+          bash templat/bangun_renpy.sh "$VERSI" keluar
+
+      - name: Periksa templat
+        run: |
+          set -e
+          f="keluar/renpy-$VERSI.apk"
+          python3 - "$f" "$VERSI" <<'PY'
+          import sys, zipfile
+          import penerjemah as P
+          f, v = sys.argv[1], sys.argv[2]
+          ok, pesan, info = P.cek_templat_renpy(f, v)
+          print("Templat:", pesan)
+          assert ok, pesan
+          assert info.get("versi") == v, f"versi templat {info.get('versi')} != {v}"
+          assert info.get("loader"), "loader terjemahan tidak terkompilasi"
+          assert any(a.startswith("arm") for a in info.get("abi", [])), "tanpa pustaka ARM"
+          PY
+          sha256sum "$f" | tee "$f.sha256"
+          {
+            echo "### Ren'Py $VERSI"
+            echo "- $(du -h "$f" | cut -f1) · $(cut -d' ' -f1 "$f.sha256")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: templat-renpy-${{ matrix.versi }}
+          path: keluar/
+          retention-days: 30
+
+  terbitkan:
+    needs: bangun
+    if: ${{ always() && inputs.terbitkan && needs.bangun.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: templat-renpy-*
+          path: keluar
+          merge-multiple: true
+
+      - name: Unggah ke rilis templat-renpy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          ls -la keluar
+          ls keluar/*.apk >/dev/null 2>&1 || { echo "::error::Tidak ada templat yang berhasil dibangun."; exit 1; }
+          if ! gh release view templat-renpy >/dev/null 2>&1; then
+            gh release create templat-renpy --prerelease --target "$GITHUB_SHA" \
+              --title "Templat Ren'Py (untuk Porting)" \
+              --notes "Templat APK mesin Ren'Py (RAPT resmi, MIT) per versi, berisi proyek kosong dan loader terjemahan NgertiGame yang sudah dikompilasi. Dibuat otomatis oleh alur Templat Ren'Py; dipakai menu Porting NgertiGame; bukan rilis aplikasi."
+          fi
+          gh release upload templat-renpy keluar/* --clobber

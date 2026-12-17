@@ -224,13 +224,24 @@ def renpy_versi(root):
 
 def _periksa_renpy(lap, root):
     lap["versi"] = renpy_versi(root)
-    lap["jalur"], lap["putusan"] = "pemutar", "bersyarat"
+    lap["jalur"], lap["plugin"] = "renpy", "renpy"
+    lap["putusan"] = "bisa" if len(_vt_renpy(lap["versi"])) == 3 else "bersyarat"
     lap["pemutar"] = ["joiplay"]
-    lap["kontrol"] = "Ketuk layar (klik) + gamepad fisik"
-    lap["info"].append("Dimainkan lewat JoiPlay (plugin Ren'Py). APK mandiri Ren'Py butuh perakitan Android dengan "
-                       "versi Ren'Py yang sama (Gradle), belum bisa dilakukan di HP.")
+    lap["kontrol"] = "Ketuk layar (klik) + gamepad fisik; Ren'Py sudah mendukung layar sentuh"
+    lap["info"].append("APK mandiri memakai templat Ren'Py " + (lap["versi"] or "?") + " (dibuat otomatis oleh GitHub Actions, "
+                       "alur Templat Ren'Py, lalu diunduh). Alternatif tanpa APK: JoiPlay.")
+    if not lap["versi"]:
+        lap["peringatan"].append("Versi Ren'Py tidak terbaca: pilih templat Ren'Py sendiri (versi sama dengan game).")
+    elif len(_vt_renpy(lap["versi"])) < 3:
+        lap["peringatan"].append(f"Hanya generasi Ren'Py {lap['versi']}.x yang terbaca: dipakai templat terbaru generasi itu.")
     game = ci(root, "game")
+    if not game:
+        lap["alasan"].append("Folder game/ Ren'Py tidak ditemukan.")
     if game:
+        tanpa = renpy_skrip_tanpa_rpyc(game)
+        if tanpa:
+            lap["peringatan"].append(f"{len(tanpa)} skrip .rpy tanpa .rpyc (mis. {tanpa[0]}): Ren'Py di Android hanya memuat "
+                                     ".rpyc, jalankan game sekali di PC agar .rpyc dibuat.")
         native = []
         for akar, ds, fs in os.walk(game):
             native += [f for f in fs if f.lower().endswith((".pyd", ".so", ".dll"))]
@@ -594,7 +605,7 @@ def cetak_laporan_porting(lap):
 
 
 JALUR_PORTING = {"web": "APK web (WebView)", "easyrpg": "APK EasyRPG", "love": "APK LÖVE", "godot": "APK Godot",
-                 "unity": "APK Unity (templat sendiri)", "pemutar": "aplikasi pemutar"}
+                 "unity": "APK Unity (templat sendiri)", "renpy": "APK Ren'Py (templat per versi)", "pemutar": "aplikasi pemutar"}
 
 
 def gerbang_porting(folder, jalur):
@@ -1617,6 +1628,43 @@ def cara_templat_unity(versi):
             "  Atau pilih berkas APK templat buatanmu sendiri (proyek kosong, Mono, versi sama)."]
 
 
+def _unduh_templat_rilis(url, tmp, judul, cara):
+    """Unduh templat dari rilis GitHub ke `tmp` dengan bilah progres. 404 -> TemplatBelumAda(cara())."""
+    print(f"Mengunduh {judul} ...")
+    try:
+        r = _http.get(url, stream=True, timeout=60)
+    except Exception as e:
+        raise RuntimeError(f"{judul} tidak bisa diunduh: {e}") from e
+    if r.status_code == 404:
+        raise TemplatBelumAda(cara())
+    if r.status_code != 200:
+        raise RuntimeError(f"Unduhan {judul} gagal (HTTP {r.status_code}).")
+    total = int(r.headers.get("content-length") or 0)
+    prog = Progres(judul, 1, max(1, total // 1024))
+    prog.mulai()
+    n = 0
+    try:
+        with open(tmp, "wb") as f:
+            for blok in r.iter_content(1 << 16):
+                if BERHENTI.is_set():
+                    raise KeyboardInterrupt
+                f.write(blok)
+                n += len(blok)
+                prog.st = n // 1024
+                if n % (1 << 20) < len(blok):
+                    prog.gambar()
+    finally:
+        prog.selesai()
+
+
+def _sha256_berkas(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            h.update(blok)
+    return h.hexdigest()
+
+
 def pasang_templat_unity(versi, sumber=None):
     """Templat Unity versi `versi`: diunduh dari rilis templat-unity (dibuat alur GitHub Actions) atau disalin dari `sumber`.
     -> path templat. TemplatBelumAda bila versi itu belum pernah dibuat."""
@@ -1627,32 +1675,8 @@ def pasang_templat_unity(versi, sumber=None):
     if sumber:
         shutil.copyfile(sumber, tmp)
     else:
-        url = URL_TEMPLAT_UNITY.format(v=versi)
-        print(f"Mengunduh templat Unity {versi} ...")
-        try:
-            r = _http.get(url, stream=True, timeout=60)
-        except Exception as e:
-            raise RuntimeError(f"Templat Unity tidak bisa diunduh: {e}") from e
-        if r.status_code == 404:
-            raise TemplatBelumAda("\n".join(cara_templat_unity(versi)))
-        if r.status_code != 200:
-            raise RuntimeError(f"Unduhan templat Unity gagal (HTTP {r.status_code}).")
-        total = int(r.headers.get("content-length") or 0)
-        prog = Progres(f"Templat Unity {versi}", 1, max(1, total // 1024))
-        prog.mulai()
-        n = 0
-        try:
-            with open(tmp, "wb") as f:
-                for blok in r.iter_content(1 << 16):
-                    if BERHENTI.is_set():
-                        raise KeyboardInterrupt
-                    f.write(blok)
-                    n += len(blok)
-                    prog.st = n // 1024
-                    if n % (1 << 20) < len(blok):
-                        prog.gambar()
-        finally:
-            prog.selesai()
+        _unduh_templat_rilis(URL_TEMPLAT_UNITY.format(v=versi), tmp, f"Templat Unity {versi}",
+                             lambda: "\n".join(cara_templat_unity(versi)))
     ok, pesan, _info = cek_templat_unity(tmp, versi)
     if not ok:
         os.remove(tmp)
@@ -1883,6 +1907,331 @@ def aksi_apk_unity(folder, opsi=None):
     return ok
 
 
+# ---------- Ren'Py: APK mandiri dari templat per versi (alur GitHub Actions templat-renpy) ----------
+# Templat = APK proyek Ren'Py kosong yang dirakit RAPT (templat/bangun_renpy.sh). Isi game ada di
+# assets/x-game/ (tiap nama berawalan "x-"); mesin (private.mp3, x-renpy/x-common) tetap dari templat.
+# Ren'Py di Android hanya memuat .rpyc dari APK, jadi loader terjemahan NgertiGame ikut dikompilasi di templat.
+URL_TEMPLAT_RENPY = "https://github.com/" + REPO_NGERTI + "/releases/download/templat-renpy/renpy-{v}.apk"
+URL_RILIS_TEMPLAT_RENPY = "https://api.github.com/repos/" + REPO_NGERTI + "/releases/tags/templat-renpy"
+URL_ALUR_TEMPLAT_RENPY = "https://github.com/" + REPO_NGERTI + "/actions/workflows/templat-renpy.yml"
+_RENPY_SIMPAN = (".rpyc", ".rpymc", ".rpyb", ".rpa", ".ogv", ".avi", ".mpg", ".mkv", ".mp2", ".flac", ".avif")
+_RENPY_BUANG_DIR = {"saves", "__pycache__"}
+_RENPY_BUANG_EXT = (".exe", ".dll", ".pyd", ".bak", ".tmp", ".lnk")
+_RENPY_DAFTAR_CACHE = {"t": 0.0, "v": None}
+
+
+def _vt_renpy(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3])
+
+
+def _versi_dari_private(data):
+    """Versi Ren'Py dari assets/private.mp3 (tar berisi paket renpy/ yang sudah dikompilasi)."""
+    import tarfile
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as t:
+            for nm in ("renpy/vc_version.py", "renpy/vc_version.pyc", "renpy/vc_version.pyo"):
+                try:
+                    isi = t.extractfile(nm).read()
+                except (KeyError, AttributeError):
+                    continue
+                m = re.search(rb"(\d+\.\d+\.\d+)\.\d{6,}", isi) or re.search(rb"version\s*=\s*u?['\"](\d+\.\d+\.\d+)", isi)
+                if m:
+                    return m.group(1).decode()
+    except (tarfile.TarError, OSError, EOFError, zlib.error):
+        pass
+    return ""
+
+
+def cek_templat_renpy(path, versi_game=""):
+    """-> (ok, pesan, info). Templat sah: APK Ren'Py (private.mp3, x-renpy/x-common, librenpython.so) dengan
+    versi utama (7.x/8.x) sama dengan game."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            nm = z.namelist()
+            if "assets/private.mp3" not in nm or not any(n.startswith("assets/x-renpy/x-common/") for n in nm):
+                return False, "bukan APK Ren'Py (assets/private.mp3 / x-renpy tidak ada)", {}
+            abi = sorted({n.split("/")[1] for n in nm if n.startswith("lib/") and n.endswith("/librenpython.so")})
+            if not abi:
+                return False, "pustaka mesin Ren'Py (librenpython.so) tidak ada", {}
+            v = ""
+            if "assets/ngerti_templat.json" in nm:
+                try:
+                    v = json.loads(z.read("assets/ngerti_templat.json")).get("versi", "")
+                except ValueError:
+                    v = ""
+            v = v or _versi_dari_private(z.read("assets/private.mp3"))
+            loader = "assets/x-game/x-" + RPY_LOADER + "c" in nm
+    except (zipfile.BadZipFile, OSError, KeyError) as e:
+        return False, f"APK tidak terbaca ({e})", {}
+    vg = _vt_renpy(versi_game)
+    if vg and v and _vt_renpy(v)[:1] != vg[:1]:
+        return False, f"templat Ren'Py {v} beda generasi dengan game {versi_game} (7.x = Python 2, 8.x = Python 3)", {"versi": v}
+    return True, f"Ren'Py {v or '?'} · {', '.join(abi)}" + ("" if loader else " · tanpa loader terjemahan"), \
+        {"versi": v, "abi": abi, "loader": loader}
+
+
+def _dir_templat_renpy(versi):
+    if not re.fullmatch(r"\d+\.\d+(\.\d+)?", versi or ""):
+        raise ValueError(f"Versi Ren'Py tidak sah: {versi!r}")
+    return os.path.join(DIR_PLUGIN, "renpy", versi)
+
+
+def templat_renpy_terpasang(versi):
+    try:
+        d = _dir_templat_renpy(versi)
+    except ValueError:
+        return None
+    p = os.path.join(d, "templat.apk")
+    m = baca_json(os.path.join(d, "plugin.json")) if os.path.exists(os.path.join(d, "plugin.json")) else None
+    return p if m and os.path.isfile(p) and os.path.getsize(p) == m.get("ukuran") else None
+
+
+def daftar_templat_renpy():
+    d = os.path.join(DIR_PLUGIN, "renpy")
+    out = []
+    if os.path.isdir(d):
+        for v in sorted(os.listdir(d), key=_vt_renpy):
+            p = os.path.join(d, v, "templat.apk")
+            if os.path.isfile(p):
+                out.append((v, os.path.getsize(p)))
+    return out
+
+
+def versi_templat_renpy_daring(segarkan=False):
+    """Versi templat Ren'Py yang sudah diterbitkan di rilis templat-renpy (cache 1 jam). Tanpa internet: []."""
+    c = _RENPY_DAFTAR_CACHE
+    if not segarkan and c["v"] is not None and time.time() - c["t"] < 3600:
+        return c["v"]
+    out = []
+    try:
+        r = _http.get(URL_RILIS_TEMPLAT_RENPY, timeout=20, headers={"Accept": "application/vnd.github+json"})
+        if r.status_code == 200:
+            for a in r.json().get("assets", []):
+                m = re.fullmatch(r"renpy-(\d+\.\d+(?:\.\d+)?)\.apk", a.get("name", ""))
+                if m:
+                    out.append(m.group(1))
+    except Exception:
+        return c["v"] or []
+    c["t"], c["v"] = time.time(), sorted(set(out), key=_vt_renpy)
+    return c["v"]
+
+
+def pilih_templat_renpy(versi_game, tersedia):
+    """Pilih versi templat untuk game: sama persis; bila tidak ada, versi terdekat yang LEBIH BARU dalam
+    generasi yang sama (Ren'Py memuat .rpyc versi lama); terakhir versi terbaru yang lebih lama (bisa gagal).
+    -> (versi atau None, catatan)."""
+    vg = _vt_renpy(versi_game)
+    if not vg:
+        return None, "versi Ren'Py game tidak terbaca"
+    sama = sorted((v for v in tersedia if _vt_renpy(v)[:1] == vg[:1]), key=_vt_renpy)
+    if not sama:
+        return None, f"belum ada templat Ren'Py {vg[0]}.x"
+    for v in sama:
+        if _vt_renpy(v) == vg or (len(vg) < 3 and _vt_renpy(v)[:len(vg)] == vg and v == sama[-1]):
+            return v, ""
+    if len(vg) < 3:
+        return sama[-1], f"versi game hanya terbaca {versi_game}.x: memakai templat terbaru {sama[-1]}"
+    baru = [v for v in sama if _vt_renpy(v) > vg]
+    if baru:
+        return baru[0], f"templat {versi_game} belum ada: memakai {baru[0]} (lebih baru, biasanya cocok)"
+    return sama[-1], f"templat {versi_game} belum ada: memakai {sama[-1]} (LEBIH LAMA dari game, bisa gagal)"
+
+
+def cara_templat_renpy(versi):
+    return [f"Templat Ren'Py {versi} belum dibuat. Buat sekali lewat GitHub (±10 menit, gratis, tanpa akun Ren'Py):",
+            f"  1. Buka {URL_ALUR_TEMPLAT_RENPY}",
+            f"  2. Run workflow, isi versi: {versi}, lalu tunggu sampai selesai (centang hijau).",
+            "  3. Kembali ke sini dan tekan Buat APK lagi: templat diunduh otomatis.",
+            "  Atau mainkan lewat JoiPlay (plugin Ren'Py) tanpa membuat APK."]
+
+
+def pasang_templat_renpy(versi, sumber=None):
+    """Templat Ren'Py `versi`: diunduh dari rilis templat-renpy atau disalin dari `sumber`. -> path templat."""
+    d = _dir_templat_renpy(versi)
+    os.makedirs(d, exist_ok=True)
+    tujuan = os.path.join(d, "templat.apk")
+    tmp = tujuan + ".unduh"
+    if sumber:
+        shutil.copyfile(sumber, tmp)
+    else:
+        _unduh_templat_rilis(URL_TEMPLAT_RENPY.format(v=versi), tmp, f"Templat Ren'Py {versi}",
+                             lambda: "\n".join(cara_templat_renpy(versi)))
+    ok, pesan, info = cek_templat_renpy(tmp, versi)
+    if ok and info.get("versi") and _vt_renpy(info["versi"]) != _vt_renpy(versi):
+        ok, pesan = False, f"isi templat Ren'Py {info['versi']}, bukan {versi}"
+    if not ok:
+        os.remove(tmp)
+        raise RuntimeError(f"Templat Ren'Py ditolak: {pesan}.")
+    os.replace(tmp, tujuan)
+    simpan_json(os.path.join(d, "plugin.json"), {"id": "renpy", "versi": versi, "berkas": "templat.apk",
+                                                 "ukuran": os.path.getsize(tujuan), "sha256": _sha256_berkas(tujuan),
+                                                 "loader": info.get("loader", False),
+                                                 "dipasang": time.strftime("%Y-%m-%d %H:%M")})
+    _PLUGIN_CACHE["data"] = None
+    print(f"Templat Ren'Py {versi} terpasang ({fmt_ukuran(os.path.getsize(tujuan))}): {pesan}.")
+    return tujuan
+
+
+def arsc_ganti_paket(arsc, lama, baru):
+    """Ganti nama paket di resources.arsc (ResTable_package.name, char16[128]). Wajib bila paket manifest
+    diganti dan kode memanggil getIdentifier(nama, jenis, getPackageName()) (mis. Ren'Py membaca
+    string private_version: tanpa ini mesin Python tidak pernah diekstrak). -> arsc baru (panjang sama)."""
+    if len(baru) > 127:
+        raise ValueError("nama paket terlalu panjang")
+    b = bytearray(arsc)
+    if struct.unpack_from("<H", b, 0)[0] != 0x0002:
+        raise ValueError("resources.arsc tidak sah")
+    pos = struct.unpack_from("<H", b, 2)[0]
+    diganti = 0
+    while pos + 8 <= len(b):
+        t, _h, sz = struct.unpack_from("<HHI", b, pos)
+        if sz < 8:
+            break
+        if t == 0x0200:
+            nm = bytes(b[pos + 12:pos + 12 + 256]).decode("utf-16-le", "replace").split("\x00", 1)[0]
+            if nm == lama:
+                b[pos + 12:pos + 12 + 256] = baru.encode("utf-16-le").ljust(256, b"\x00")
+                diganti += 1
+        pos += sz
+    if not diganti:
+        raise ValueError(f"paket {lama} tidak ada di resources.arsc")
+    return bytes(b)
+
+
+def _nama_aset_renpy(rel):
+    """game/x/y.png -> assets/x-game/x-x/x-y.png (aturan RAPT: tiap komponen diberi awalan x-)."""
+    return "assets/x-game/" + "/".join("x-" + c for c in rel.split("/"))
+
+
+def _ikon_renpy(root, game):
+    for d, nama in ((game, "gui/window_icon.png"), (root, "icon.png"), (game, "icon.png"), (game, "gui/game_menu.png")):
+        p = os.path.join(d, *nama.split("/")) if d else None
+        if p and os.path.isfile(p):
+            return p
+    return None
+
+
+def renpy_skrip_tanpa_rpyc(game):
+    """.rpy tanpa .rpyc di sebelahnya (selain loader terjemahan): tidak dimuat Ren'Py di Android."""
+    out = []
+    for akar, ds, fs in os.walk(game):
+        ds[:] = [d for d in ds if d.lower() not in _RENPY_BUANG_DIR and not d.startswith(".")]
+        low = {f.lower() for f in fs}
+        for f in fs:
+            if f.lower().endswith(".rpy") and f.lower() + "c" not in low and f != RPY_LOADER:
+                out.append(os.path.relpath(os.path.join(akar, f), game).replace(os.sep, "/"))
+    return out
+
+
+def aksi_apk_renpy(folder, opsi=None):
+    """Ren'Py (PC) -> APK mandiri: isi folder game/ dipasang di assets/x-game/ templat Ren'Py generasi sama."""
+    opsi = opsi or {}
+    lap = gerbang_porting(folder, "renpy")
+    if not lap:
+        return False
+    r = cek_root(os.path.abspath(folder))
+    root = r[2] if r else folder
+    game = ci(root, "game")
+    if not game:
+        print("Folder game/ Ren'Py tidak ditemukan.")
+        return False
+    tpl, catatan = opsi.get("templat"), ""
+    if not tpl:
+        lokal = [v for v, _u in daftar_templat_renpy()]
+        v, catatan = pilih_templat_renpy(lap["versi"], lokal)
+        if not v or _vt_renpy(v) != _vt_renpy(lap["versi"]):
+            v2, c2 = pilih_templat_renpy(lap["versi"], sorted(set(lokal) | set(versi_templat_renpy_daring()), key=_vt_renpy))
+            if v2:
+                v, catatan = v2, c2
+        if v:
+            tpl = templat_renpy_terpasang(v)
+            if not tpl and opsi.get("unduh", True if opsi else tanya(f"Unduh templat Ren'Py {v}? (y/n)", "y").lower().startswith("y")):
+                try:
+                    tpl = pasang_templat_renpy(v)
+                except TemplatBelumAda as e:
+                    print(str(e))
+                except (RuntimeError, OSError) as e:
+                    print(f"[!] {e}")
+        elif lap["versi"]:
+            print("\n".join(cara_templat_renpy(lap["versi"])))
+    if not tpl and not opsi:
+        tpl = tanya("Atau tulis path APK templat Ren'Py buatanmu sendiri (Enter = batal)", "").strip()
+    if not tpl or not os.path.isfile(tpl):
+        if not lap["versi"]:
+            print("Versi Ren'Py game tidak terbaca: pilih APK templat sendiri (versi sama dengan game).")
+        return False
+    ok, pesan, tinfo = cek_templat_renpy(tpl, lap["versi"])
+    print(f"  Templat: {pesan}")
+    if catatan:
+        print(f"  [Perhatian] {catatan}")
+    if not ok:
+        return False
+    print(f"\n== BUAT APK (Ren'Py {tinfo.get('versi') or '?'}) : {lap['nama']} ==")
+    nama_app = _nama_app_porting(opsi, lap["nama"].replace("_", " "))
+    paket = nama_paket_game(lap["nama"])
+    with zipfile.ZipFile(tpl) as z:
+        man = z.read("AndroidManifest.xml")
+        arsc = z.read("resources.arsc")
+        konf_lama = z.read("assets/x-android.json") if "assets/x-android.json" in z.namelist() else b"{}"
+    paket_asli = _axml_paket(man)
+    man = axml_ganti_string(man, peta_ganti_paket(axml_string(man), paket_asli, paket))
+    man = axml_atur_label(man, nama_app)
+    ganti = {"resources.arsc": arsc_ganti_paket(arsc, paket_asli, paket)}
+    try:
+        konf = json.loads(konf_lama)
+    except ValueError:
+        konf = {}
+    konf.update({"package": paket, "name": nama_app, "icon_name": nama_app})
+    ganti["assets/x-android.json"] = json.dumps(konf, indent=4, sort_keys=True).encode()
+    pakai_loader = os.path.isfile(os.path.join(game, RPY_LOADER)) and not os.path.isfile(os.path.join(game, RPY_LOADER + "c"))
+    if pakai_loader and not tinfo.get("loader"):
+        print("[!] Templat ini tidak membawa loader terjemahan terkompilasi: terjemahan tidak akan tampil di APK.")
+    tanpa_rpyc = renpy_skrip_tanpa_rpyc(game)
+    if tanpa_rpyc:
+        print(f"  [Perhatian] {len(tanpa_rpyc)} skrip .rpy tanpa .rpyc tidak dimuat di Android (mis. {tanpa_rpyc[0]}). "
+              "Jalankan game sekali di PC agar .rpyc dibuat.")
+    presplash = next((p for p in (os.path.join(root, "android-presplash.jpg"), os.path.join(game, "android-presplash.jpg"))
+                      if os.path.isfile(p)), None)
+    if presplash:
+        ganti["assets/android-presplash.jpg"] = _baca_byte(presplash)
+    tambah, dipakai, n, total = [], set(), 0, 0
+    for akar, ds, fs in os.walk(game):
+        ds[:] = sorted(d for d in ds if d.lower() not in _RENPY_BUANG_DIR and not d.startswith("."))
+        rel_akar = os.path.relpath(akar, game).replace(os.sep, "/")
+        nama_f = {f.lower() for f in fs}
+        for f in sorted(fs):
+            low = f.lower()
+            if f.startswith(".") or low.endswith(_RENPY_BUANG_EXT):
+                continue
+            if low.endswith(".rpy") and (low + "c" in nama_f or (rel_akar == "." and f == RPY_LOADER)):
+                continue                    # Android hanya memuat .rpyc: sumbernya tidak perlu ikut
+            rel = f if rel_akar == "." else f"{rel_akar}/{f}"
+            nm = _nama_aset_renpy(rel)
+            p = os.path.join(akar, f)
+            metode = 0 if low.endswith(_RENPY_SIMPAN) else _metode_zip_apk(nm, 8)
+            tambah.append(lambda nm=nm, p=p, m=metode: _entri_baru(nm, _baca_byte(p), m, (33, 0)))
+            dipakai.add(nm)
+            n += 1
+            total += os.path.getsize(p)
+    loader_tpl = _nama_aset_renpy(RPY_LOADER + "c")
+
+    def buang(nm):
+        if nm in dipakai:
+            return True
+        if nm == loader_tpl:
+            return not pakai_loader        # loader .rpyc bawaan templat dipakai bila game diterjemahkan
+        return nm.startswith("assets/x-game/") or nm.endswith(".keystore") or nm == "assets/ngerti_templat.json"
+    atur = {"engine": "RENPY", "versi_renpy": tinfo.get("versi", ""), "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI}
+    tambah.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode(), 8, (33, 0)))
+    ok = _rakit_apk_templat(tpl, man, nama_app, _ikon_renpy(root, game), tambah, file_apk_porting(folder), buang=buang,
+                            ganti_lain=ganti,
+                            info_cetak=f"  {n} file game ({fmt_ukuran(total)}) · Ren'Py {tinfo.get('versi') or '?'} · paket {paket}"
+                            + (" · loader terjemahan" if pakai_loader else ""))
+    if ok:
+        print("Uji di HP: pembukaan pertama agak lama (mesin Ren'Py diekstrak sekali).")
+    return ok
+
+
 def _axml_paket(man):
     """Atribut package <manifest>."""
     daftar = _axml_pool(man)[4]
@@ -1918,6 +2267,8 @@ def aksi_porting(folder, jalur=None, opsi=None):
         return aksi_apk_godot(folder, opsi)
     if jalur == "unity":
         return aksi_apk_unity(folder, opsi)
+    if jalur == "renpy":
+        return aksi_apk_renpy(folder, opsi)
     if jalur in ("web", "easyrpg"):
         pr = siapkan_game(folder)
         return (aksi_apk_web if jalur == "web" else aksi_apk_easyrpg)(pr, opsi)
@@ -1930,8 +2281,7 @@ def aksi_porting(folder, jalur=None, opsi=None):
 def menu_porting():
     """CLI: pilih folder game -> periksa -> buat APK."""
     while True:
-        kand = [os.path.join(ROOT, n) for n in sorted(os.listdir(ROOT))
-                if os.path.isdir(os.path.join(ROOT, n)) and not n.startswith((".", "_"))]
+        kand = [p for _, p in folder_teratas_game()]
         print("\n== PORTING KE ANDROID ==")
         for i, k in enumerate(kand, 1):
             print(f" {i:>2}. {os.path.basename(k)}")

@@ -1,0 +1,96 @@
+"""Uji 🖼 Pratinjau dialog di editor.html: lebar, bungkus, dan pembagian kotak sama dengan hasil Inject
+(RPG Maker: lebar_untuk + bungkus + pecah_kotak; VN: bungkus_vn; plugin word wrap game: tidak dibungkus).
+Bagian JS dijalankan dengan node bila ada.
+Pakai: python tests/tes_pratinjau_editor.py <folder_kerja>"""
+import os, sys, json, shutil, subprocess, types
+R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+AKAR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, AKAR)
+import penerjemah as P
+P.muat_pengaturan()
+
+TL = ["Selamat pagi senpai, hari ini cuacanya sangat cerah sekali, ayo kita pergi jalan-jalan ke taman kota bersama teman-teman",
+      "Pendek saja",
+      "Baris pertama yang agak panjang\nlalu baris kedua yang juga cukup panjang untuk dibungkus ulang",
+      "Katakanlah\\C[2]sesuatu\\C[0] yang penting kepada semua orang di desa ini sebelum matahari terbenam nanti"]
+
+# ---------- sisi Python: info pratinjau + hasil Inject ----------
+rpgm = [{"file": "Map001.json", "path": f"events/1/pages/0/list/{i}/dialogue", "kind": "dialog",
+         "original": "おはよう、先輩！今日はいい天気ですね。\nどこへ行きますか" + "あ" * (i % 5)} for i in range(30)]
+pr = types.SimpleNamespace(engine="MV", root=None)
+info = P.info_pratinjau(pr, {"engine": "MV", "entries": rpgm})
+assert info["gaya"] == "rpgm" and info["p90"] > 0 and info["px"] is None, info
+P.hitung_lebar(rpgm)
+P.LEBAR["kotak"] = None
+harap_rpgm = []
+for k, tl in enumerate(TL):
+    e = rpgm[k]
+    lebar = P.lebar_untuk(e)
+    baris = P.bungkus(tl, lebar).split("\n")
+    harap_rpgm.append({"lebar": lebar, "kotak": P.pecah_kotak(baris, P.SET["maks_baris_kotak"])})
+
+vn = [{"file": "0.txt", "path": f"L{i}", "kind": "dialog",
+       "original": "春香「おはよう、先輩！今日はいい天気ですね。\nどこへ行きますか」"} for i in range(25)]
+info_vn = P.info_pratinjau(types.SimpleNamespace(engine="NSCRIPTER"), {"engine": "NSCRIPTER", "entries": vn})
+assert info_vn == {"gaya": "vn", "lebar": P.lebar_vn(vn, P.KODE_NSCRIPTER)}, info_vn
+harap_vn = [P.bungkus_vn_teks(tl, info_vn["lebar"], P.KODE_NSCRIPTER).split("\n") for tl in TL[:3]]
+assert P.info_pratinjau(types.SimpleNamespace(engine="TWINE"), {"engine": "TWINE", "entries": vn}) is None
+print("  ok: info pratinjau RPG Maker dan VN dihitung dengan rumus Inject")
+
+# ---------- simpan_teks menulis "pratinjau" ke file bagian ----------
+g = os.path.join(R, "GameNs")
+os.makedirs(g)
+with open(os.path.join(g, "0.txt"), "wb") as f:
+    f.write("*start\r\n「こんにちは」\\\r\nend\r\n".encode("cp932"))
+with open(os.path.join(g, "arc.nsa"), "wb") as f:
+    f.write(b"\0" * 6)
+prg = P.siapkan_game(g)
+P.simpan_teks(prg, {"engine": "NSCRIPTER", "entries": [dict(e) for e in vn]})
+bagian = [os.path.join(r, f) for r, _, fs in os.walk(prg.dir_teks) for f in fs if f.endswith(".json") and f != "00_indeks.json"]
+assert bagian and all(P.baca_json(b).get("pratinjau") == info_vn for b in bagian), bagian
+print("  ok: file bagian membawa ukuran pratinjau")
+
+# ---------- sisi JS (editor.html) ----------
+node = shutil.which("node")
+if not node:
+    print("LULUS tes_pratinjau_editor (node tidak ada: uji JS dilewati)")
+    sys.exit(0)
+html = open(os.path.join(AKAR, "editor.html"), encoding="utf-8").read()
+potong = lambda a, b: html[html.index(a):html.index(b)]
+js = "\n".join([
+    potong("var POLA={", "function kodeDari"),
+    potong("var RE_LEBAR=", "function uiPanjang"),
+    potong("function esc(s)", "function escRe"),
+    potong("// ---- pratinjau kotak dialog:", "function pratinjau()"),
+])
+uji = os.path.join(R, "uji.js")
+with open(uji, "w", encoding="utf-8") as f:
+    f.write("var $=function(){return {value:'auto'}};var asal=null,data=null;\n" + js + """
+var masuk=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8')),out={};
+function jalan(kasus){
+  asal={engine:kasus.engine,pratinjau:kasus.info};data={entries:kasus.entries};
+  return kasus.tl.map(function(t,i){var r=susunPratinjau(kasus.entries[i],t);return {lebar:r.lebar,kotak:r.kotak}});
+}
+Object.keys(masuk).forEach(function(k){out[k]=jalan(masuk[k])});
+console.log(JSON.stringify(out));
+""")
+info_ww = dict(info, bungkus_game="YEP_MessageCore")
+masuk = {"rpgm": {"engine": "MV", "info": info, "entries": rpgm, "tl": TL},
+         "vn": {"engine": "NSCRIPTER", "info": info_vn, "entries": vn, "tl": TL[:3]},
+         "ww": {"engine": "MV", "info": info_ww, "entries": rpgm, "tl": TL[:1]},
+         "rpgm_lama": {"engine": "MV", "info": None, "entries": rpgm, "tl": TL[:1]}}
+f_masuk = os.path.join(R, "masuk.json")
+json.dump(masuk, open(f_masuk, "w", encoding="utf-8"), ensure_ascii=False)
+r = subprocess.run([node, uji, f_masuk], capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+hasil = json.loads(r.stdout)
+for k, (h, j) in enumerate(zip(harap_rpgm, hasil["rpgm"])):
+    assert h["lebar"] == j["lebar"] and h["kotak"] == j["kotak"], (k, h, j)
+for k, (h, j) in enumerate(zip(harap_vn, hasil["vn"])):
+    assert [h] == j["kotak"], (k, h, j)
+assert hasil["ww"][0]["kotak"] == [[TL[0]]], hasil["ww"]
+assert hasil["rpgm_lama"][0]["kotak"], hasil["rpgm_lama"]
+print("  ok: pratinjau editor = hasil Inject (RPG Maker, VN, plugin word wrap); file lama tetap jalan")
+print("LULUS")
