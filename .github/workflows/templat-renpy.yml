@@ -57,6 +57,9 @@ jobs:
         versi: ${{ fromJSON(needs.daftar.outputs.versi) }}
     env:
       VERSI: ${{ matrix.versi }}
+      # Maven Central lewat cermin Google (templat/gradle/cermin_maven.gradle): repo.maven.apache.org
+      # kadang membalas 429 Too Many Requests ke runner GitHub.
+      NGERTI_CERMIN_MAVEN: "1"
     steps:
       - uses: actions/checkout@v5
 

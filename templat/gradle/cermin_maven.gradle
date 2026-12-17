@@ -1,0 +1,36 @@
+// Init script Gradle untuk templat/bangun_renpy.sh: Maven Central lewat cermin Google.
+// repo.maven.apache.org kadang membalas 429 (Too Many Requests) ke runner GitHub, dan
+// plugins.gradle.org juga mengalihkan unduhan pustaka ke sana. Cermin ini berisi Maven Central
+// yang sama persis; repositori lain (google(), portal plugin untuk penanda plugin) tidak diubah.
+def CERMIN = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+def ganti = { RepositoryHandler r ->
+    r.all { repo ->
+        if (repo instanceof MavenArtifactRepository) {
+            def u = repo.getUrl().toString()
+            if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org") || u.contains("jcenter.bintray.com")) {
+                repo.setUrl(CERMIN)
+            }
+        }
+    }
+}
+
+// Cermin dicoba lebih dulu untuk plugin: pustaka pendukung plugin (mis. org.ow2.asm) diambil dari cermin,
+// bukan dialihkan portal plugin ke Maven Central. Bila settings tidak menyebut repositori, portal plugin
+// bawaan ditambahkan lagi agar penanda plugin tetap ditemukan.
+def cerminDulu = { RepositoryHandler r ->
+    if (r.isEmpty()) r.gradlePluginPortal()
+    def m = r.maven { name = "NgertiCerminMaven"; url = CERMIN }
+    r.remove(m)
+    r.addFirst(m)
+}
+
+settingsEvaluated { s ->
+    ganti(s.pluginManagement.repositories)
+    cerminDulu(s.pluginManagement.repositories)
+    if (s.hasProperty("dependencyResolutionManagement")) ganti(s.dependencyResolutionManagement.repositories)
+}
+allprojects {
+    ganti(buildscript.repositories)
+    ganti(repositories)
+}

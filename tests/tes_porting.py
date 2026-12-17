@@ -345,6 +345,11 @@ alur_r = open(os.path.join(os.path.dirname(D), ".github", "workflows", "templat-
 assert "bangun_renpy.sh" in alur_r and "cek_templat_renpy" in alur_r and "templat-renpy" in alur_r
 # runner GitHub tidak lagi membawa JDK 8 (RAPT 7.x/8.0/8.1 gagal di Java baru)
 assert re.search(r"setup-java@v\d+[\s\S]*java-version:[\s\S]*\b8\b[\s\S]*\b21\b", alur_r)
+assert "NGERTI_CERMIN_MAVEN" in alur_r
+_sk = open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encoding="utf-8").read()
+_cm = open(os.path.join(os.path.dirname(D), "templat", "gradle", "cermin_maven.gradle"), encoding="utf-8").read()
+assert "cermin_maven.gradle" in _sk and "trap" in _sk and "BUILD SUCCESSFUL" in _sk and 'rm -f "$RAPT"/bin/*.apk' in _sk
+assert "maven-central.storage-download.googleapis.com" in _cm and "repo.maven.apache.org" in _cm and "addFirst" in _cm
 assert "No version of NDK matched" in open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encoding="utf-8").read()
 assert "unset ANDROID_NDK_HOME" in open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encoding="utf-8").read()
 assert "tidak ditemukan" in open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encoding="utf-8").read()

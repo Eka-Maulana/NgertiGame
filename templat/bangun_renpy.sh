@@ -133,7 +133,17 @@ export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy RAPT_NO_TERMS=1
 # meminta NDK persis versinya untuk strip simbol dan gagal. Tanpa NDK, strip dilewati (pustaka RAPT sudah jadi).
 unset ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK ANDROID_NDK_LATEST_HOME NDK_HOME
 HASIL="$KERJA/hasil_apk"
-rm -rf "$HASIL"
+# APK sisa build sebelumnya (KERJA dipakai ulang) jangan sampai dianggap hasil build ini.
+rm -rf "$HASIL"; rm -f "$RAPT"/bin/*.apk
+# Maven Central lewat cermin Google (lihat templat/gradle/cermin_maven.gradle). Init script dipasang di
+# GRADLE_USER_HOME selama build lalu dihapus lagi. Matikan dengan NGERTI_CERMIN_MAVEN=0.
+if [ "${NGERTI_CERMIN_MAVEN:-1}" != 0 ]; then
+  INIT_CERMIN="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/ngerti_cermin_maven.gradle"
+  mkdir -p "$(dirname "$INIT_CERMIN")"
+  cp "$REPO/templat/gradle/cermin_maven.gradle" "$INIT_CERMIN"
+  trap 'rm -f "$INIT_CERMIN"' EXIT
+  echo "== Maven Central lewat cermin Google"
+fi
 bangun() {
   set +e
   (cd "$SDK" && ./renpy.sh launcher android_build "$P" --destination "$HASIL") 2>&1 \
@@ -147,9 +157,10 @@ NDKV=$(grep -oE 'No version of NDK matched the requested version [0-9]+(\.[0-9]+
 if [ -n "$NDKV" ]; then
   echo "== Memasang NDK $NDKV yang diminta Gradle, lalu bangun ulang"
   JAVA_HOME="${JAVA_SM:-${JAVA_HOME:-}}" "$SM" --sdk_root="$ASDK" "ndk;$NDKV" > /dev/null
-  rm -rf "$HASIL"
+  rm -rf "$HASIL"; rm -f "$RAPT"/bin/*.apk
   bangun
 fi
+grep -q "BUILD SUCCESSFUL" "$KERJA/log_bangun.txt" || { echo "Gradle gagal (lihat $KERJA/log_bangun.txt)" >&2; exit 1; }
 APK=$(ls -S "$HASIL"/*.apk "$RAPT"/bin/*.apk 2>/dev/null | grep -v -- '-debug' | head -1 || true)
 [ -n "$APK" ] || { echo "APK tidak dihasilkan (lihat $KERJA/log_bangun.txt)" >&2; exit 1; }
 python3 - "$APK" "$VERSI" <<'PY'
