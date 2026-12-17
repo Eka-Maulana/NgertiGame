@@ -350,7 +350,7 @@ _sk = open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encod
 _cm = open(os.path.join(os.path.dirname(D), "templat", "gradle", "cermin_maven.gradle"), encoding="utf-8").read()
 assert "cermin_maven.gradle" in _sk and "trap" in _sk and "BUILD SUCCESSFUL" in _sk and 'rm -f "$RAPT"/bin/*.apk' in _sk
 assert "maven-central.storage-download.googleapis.com" in _cm and "repo.maven.apache.org" in _cm and "addFirst" in _cm
-assert "No version of NDK matched" in open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encoding="utf-8").read()
+assert "versi_ndk_diminta" in _sk and "No version of NDK matched" in open(os.path.join(os.path.dirname(D), "templat", "versi_ndk.sh"), encoding="utf-8").read()
 assert "unset ANDROID_NDK_HOME" in open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encoding="utf-8").read()
 assert "tidak ditemukan" in open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encoding="utf-8").read()
 assert P.URL_TEMPLAT_RENPY.format(v="8.3.7").endswith("/templat-renpy/renpy-8.3.7.apk")

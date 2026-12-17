@@ -153,7 +153,9 @@ bangun() {
 bangun
 # Android SDK runner berisi folder ndk/ versi baru; Gradle lama lalu meminta NDK persis versinya
 # (mis. 21.3.6528147) untuk strip simbol. Pasang versi yang diminta, lalu bangun ulang sekali.
-NDKV=$(grep -oE 'No version of NDK matched the requested version [0-9]+(\.[0-9]+)*' "$KERJA/log_bangun.txt" | grep -oE '[0-9]+(\.[0-9]+)*$' | head -1 || true)
+# Pembacanya ada di templat/versi_ndk.sh (diuji di tests/tes_templat_renpy.py).
+. "$REPO/templat/versi_ndk.sh"
+NDKV=$(versi_ndk_diminta "$KERJA/log_bangun.txt")
 if [ -n "$NDKV" ]; then
   echo "== Memasang NDK $NDKV yang diminta Gradle, lalu bangun ulang"
   JAVA_HOME="${JAVA_SM:-${JAVA_HOME:-}}" "$SM" --sdk_root="$ASDK" "ndk;$NDKV" > /dev/null

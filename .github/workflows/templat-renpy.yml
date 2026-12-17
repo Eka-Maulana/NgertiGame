@@ -122,8 +122,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -e
+          # Bila semua versi gagal, folder keluar tidak pernah dibuat: beri pesan yang jelas, bukan galat ls.
+          if ! ls keluar/*.apk >/dev/null 2>&1; then
+            echo "::error::Tidak ada templat yang berhasil dibangun (hasil job bangun: ${{ needs.bangun.result }}). Lihat log job bangun tiap versi."
+            exit 1
+          fi
           ls -la keluar
-          ls keluar/*.apk >/dev/null 2>&1 || { echo "::error::Tidak ada templat yang berhasil dibangun."; exit 1; }
           if ! gh release view templat-renpy >/dev/null 2>&1; then
             gh release create templat-renpy --prerelease --target "$GITHUB_SHA" \
               --title "Templat Ren'Py (untuk Porting)" \
