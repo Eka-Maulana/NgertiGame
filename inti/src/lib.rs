@@ -11,6 +11,8 @@ pub mod arsip;
 pub mod biner;
 pub mod glosarium;
 pub mod kompresi;
+pub mod tlg;
+pub mod vn;
 
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
@@ -148,6 +150,63 @@ pub unsafe extern "C" fn ng_fastlz_buka(p: *const u8, n: usize, ukuran: usize, o
         }
         Err(_) => -2,
     })
+}
+
+// ---------------------------------------------------------------- Skrip VN & gambar KiriKiri
+// Semua meniru jalur Python byte demi byte. Kode -3 = "pakai jalur Python" (data tidak wajar).
+
+unsafe fn kirim(h: Result<Vec<u8>, &'static str>, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    match h {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(_) => -3,
+    }
+}
+
+/// LZSS Siglus: buka. `batas` = keluaran maksimum (usize::MAX = semua).
+#[no_mangle]
+pub unsafe extern "C" fn ng_sig_lzss_buka(p: *const u8, n: usize, batas: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim(vn::sig_lzss_buka(irisan(p, n), batas), out, out_n))
+}
+
+/// LZSS Siglus: kemas sungguhan (cocokan terpanjang, jendela 4095).
+#[no_mangle]
+pub unsafe extern "C" fn ng_sig_lzss_kemas(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim(Ok(vn::sig_lzss_kemas(irisan(p, n))), out, out_n))
+}
+
+/// LZSS arsip AGE/Eushully mulai `off` sepanjang `panjang` byte.
+#[no_mangle]
+pub unsafe extern "C" fn ng_age_lzss(p: *const u8, n: usize, off: usize, panjang: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim(Ok(vn::age_lzss(irisan(p, n), off, panjang)), out, out_n))
+}
+
+/// LZW 'acp' Escu:de.
+#[no_mangle]
+pub unsafe extern "C" fn ng_esc_lzw_buka(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim(vn::esc_lzw_buka(irisan(p, n)), out, out_n))
+}
+
+/// 'DSC FORMAT 1.00' BGI.
+#[no_mangle]
+pub unsafe extern "C" fn ng_dsc_buka(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim(vn::dsc_buka(irisan(p, n)), out, out_n))
+}
+
+/// TLG5 -> BGRA. `pos` = awal data blok, w/h/warna dari kepala.
+#[no_mangle]
+pub unsafe extern "C" fn ng_tlg5_buka(p: *const u8, n: usize, pos: usize, w: usize, h: usize, warna: usize,
+                                      out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim(tlg::tlg5(irisan(p, n), pos, w, h, warna), out, out_n))
+}
+
+/// TLG6 -> BGRA. `pos` = posisi max_bit_length, w/h/warna dari kepala.
+#[no_mangle]
+pub unsafe extern "C" fn ng_tlg6_buka(p: *const u8, n: usize, pos: usize, w: usize, h: usize, warna: usize,
+                                      out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim(tlg::tlg6(irisan(p, n), pos, w, h, warna), out, out_n))
 }
 
 // ---------------------------------------------------------------- Glosarium (Aho-Corasick)

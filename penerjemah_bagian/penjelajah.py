@@ -138,6 +138,8 @@ def _tlg6_golomb(bits, jml):
             bp += 12
             bi += bp >> 3
             bp &= 7
+            if bi >= len(bits):                 # data habis: dulu berputar tanpa akhir
+                raise ValueError("data TLG6 terpotong")
         bp += b
         bi += bp >> 3
         bp &= 7
@@ -358,10 +360,14 @@ def tlg_baca(b):
     warna = b[p + 11]
     if versi == b"TLG6.0":
         w, h = struct.unpack_from("<II", b, p + 15)
-        data = _tlg6(b, p + 23, w, h, warna)
+        data = pakai_inti("tlg_buka", 6, b, p + 23, w, h, warna)
+        if data is None:
+            data = _tlg6(b, p + 23, w, h, warna)
     else:
         w, h = struct.unpack_from("<II", b, p + 12)
-        data = _tlg5(b, p + 20, w, h, warna)
+        data = pakai_inti("tlg_buka", 5, b, p + 20, w, h, warna)
+        if data is None:
+            data = _tlg5(b, p + 20, w, h, warna)
     im = Image.frombytes("RGBA", (w, h), bytes(data), "raw", "BGRA")
     return im if warna == 4 else im.convert("RGB")
 

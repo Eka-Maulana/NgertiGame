@@ -60,7 +60,8 @@ def baca_json_berkas(*a, **k):
 # ---------- inti native Rust (ngerti_core) lewat ctypes; tanpa pustaka -> jalur Python, hasil sama ----------
 class _IntiRust:
     FUNGSI = ("ng_xor", "ng_rgss_dekripsi", "ng_rgss_ekstrak", "ng_unity_pindai", "ng_zstd_buka", "ng_fastlz_buka",
-              "ng_ac_baru", "ng_ac_cari", "ng_ac_hapus")
+              "ng_ac_baru", "ng_ac_cari", "ng_ac_hapus", "ng_sig_lzss_buka", "ng_sig_lzss_kemas", "ng_age_lzss",
+              "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka")
 
     def __init__(self, lib, path):
         import ctypes as C
@@ -74,12 +75,21 @@ class _IntiRust:
                             ("ng_zstd_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_fastlz_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_ac_baru", [P, S], P), ("ng_ac_cari", [P, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
-                            ("ng_ac_hapus", [P], None)):
+                            ("ng_ac_hapus", [P], None),
+                            ("ng_sig_lzss_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_sig_lzss_kemas", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_age_lzss", [P, S, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_esc_lzw_buka", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_dsc_buka", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_tlg5_buka", [P, S, S, S, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_tlg6_buka", [P, S, S, S, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int)):
             if hasattr(lib, n):
                 f = getattr(lib, n)
                 f.argtypes, f.restype = arg, res
 
     def ada(self, nama):
+        if nama == "tlg_buka":
+            return {"ng_tlg5_buka", "ng_tlg6_buka"} <= self._ada
         return ("ng_" + nama) in self._ada
 
     def _buf(self, data):
@@ -128,6 +138,31 @@ class _IntiRust:
 
     def fastlz_buka(self, data, ukuran):
         return self._hasil(self.lib.ng_fastlz_buka, self._buf(data), len(data), ukuran)
+
+    # --- skrip VN & gambar KiriKiri: hasil identik dengan jalur Python; ValueError = pakai jalur Python
+    def sig_lzss_buka(self, data, batas=None):
+        return self._hasil(self.lib.ng_sig_lzss_buka, self._buf(data), len(data),
+                           (1 << (8 * self.C.sizeof(self.C.c_size_t))) - 1 if batas is None else max(0, batas))
+
+    def sig_lzss_kemas(self, data):
+        return self._hasil(self.lib.ng_sig_lzss_kemas, self._buf(data), len(data))
+
+    def age_lzss(self, data, off, n):
+        if off < 0 or n < 0:
+            raise ValueError("posisi negatif")
+        return self._hasil(self.lib.ng_age_lzss, self._buf(data), len(data), off, n)
+
+    def esc_lzw_buka(self, data):
+        return self._hasil(self.lib.ng_esc_lzw_buka, self._buf(data), len(data))
+
+    def dsc_buka(self, data):
+        return self._hasil(self.lib.ng_dsc_buka, self._buf(data), len(data))
+
+    def tlg_buka(self, versi, data, p, w, h, warna):
+        fn = self.lib.ng_tlg6_buka if versi == 6 else self.lib.ng_tlg5_buka
+        if min(p, w, h, warna) < 0:
+            raise ValueError("kepala TLG tidak wajar")
+        return self._hasil(fn, self._buf(data), len(data), p, w, h, warna)
 
     def pencocok(self, istilah):
         """-> fungsi(teks) -> [indeks istilah yang muncul]."""
@@ -183,6 +218,18 @@ def inti_rust(paksa=False):
             continue
     _INTI["info"] = "tidak terpasang (memakai Python)"
     return None
+
+
+def pakai_inti(nama, *arg):
+    """Jalankan fungsi inti Rust `nama` bila tersedia. -> hasilnya, atau None bila pustaka tidak ada, versinya
+    belum punya fungsi itu, atau Rust menyerahkan ke jalur Python (data tidak wajar)."""
+    inti = inti_rust()
+    if inti is None or not inti.ada(nama):
+        return None
+    try:
+        return getattr(inti, nama)(*arg)
+    except (ValueError, OverflowError):
+        return None
 
 
 def status_inti():

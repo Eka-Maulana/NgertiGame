@@ -236,6 +236,11 @@ def age_tulis(m, ganti):
 
 # ----- arsip ALF + indeks SYS4INI.BIN / SYS5INI.BIN
 def _age_lzss(d, off, n):
+    h = pakai_inti("age_lzss", d, off, n)
+    return h if h is not None else _age_lzss_py(d, off, n)
+
+
+def _age_lzss_py(d, off, n):
     out = bytearray()
     fr = bytearray(0x1000)
     fp = 0xFEE

@@ -52,7 +52,13 @@ def sig_kunci_teks(teks):
 
 
 def lzss_sig_buka(src, batas=None):
-    """Dekompres LZSS Siglus. batas -> hanya sampai sekian byte keluaran (untuk cek cepat)."""
+    """Dekompres LZSS Siglus. batas -> hanya sampai sekian byte keluaran (untuk cek cepat).
+    Memakai inti Rust bila ada (hasil identik), selain itu jalur Python."""
+    h = pakai_inti("sig_lzss_buka", src, batas) if len(src) >= 8 else None
+    return h if h is not None else _lzss_sig_buka_py(src, batas)
+
+
+def _lzss_sig_buka_py(src, batas=None):
     if len(src) < 8:
         raise ValueError("LZSS terlalu pendek")
     asli = _u32(src, 4)
@@ -92,8 +98,72 @@ def lzss_sig_buka(src, batas=None):
     return bytes(out[:tuju])
 
 
+SIG_LZSS_JENDELA, SIG_LZSS_MAKS, SIG_LZSS_RANTAI = 4095, 17, 64
+
+
 def lzss_sig_kemas(data):
-    """LZSS tanpa pencarian ulang (semua literal): cepat, sah bagi mesin, ukuran +12,5%."""
+    """Kompres LZSS Siglus sungguhan (cocokan terpanjang dalam jendela 4095 byte, panjang 2..17): Scene.pck
+    hasil inject tidak lagi membengkak. Inti Rust dipakai bila ada; jalur Python menghasilkan byte yang sama."""
+    h = pakai_inti("sig_lzss_kemas", data)
+    return h if h is not None else _lzss_sig_kemas_py(data)
+
+
+def _lzss_sig_kemas_py(d):
+    """Rakus: di tiap posisi ambil cocokan terpanjang (seri -> jarak terdekat) dari rantai hash 2 byte,
+    paling banyak SIG_LZSS_RANTAI calon. Harus sama persis dengan vn::sig_lzss_kemas di inti Rust."""
+    d = bytes(d)
+    n = len(d)
+    out = bytearray(8)
+    kepala, sebelum = {}, [-1] * n
+    jendela, maks, rantai = SIG_LZSS_JENDELA, SIG_LZSS_MAKS, SIG_LZSS_RANTAI
+
+    def masuk(p):
+        if p + 1 < n:
+            k = d[p] | d[p + 1] << 8
+            sebelum[p] = kepala.get(k, -1)
+            kepala[k] = p
+    i = 0
+    while i < n:
+        pt = len(out)
+        out.append(0)
+        tanda = 0
+        for bit in range(8):
+            if i >= n:
+                break
+            panjang = jarak = 0
+            if i + 1 < n:
+                batas = min(maks, n - i)
+                j = kepala.get(d[i] | d[i + 1] << 8, -1)
+                coba = 0
+                while j >= 0 and i - j <= jendela and coba < rantai:
+                    if d[j + panjang] == d[i + panjang]:
+                        ln = 2
+                        while ln < batas and d[j + ln] == d[i + ln]:
+                            ln += 1
+                        if ln > panjang:
+                            panjang, jarak = ln, i - j
+                            if ln == batas:
+                                break
+                    j = sebelum[j]
+                    coba += 1
+            if panjang >= 2:
+                tok = jarak << 4 | (panjang - 2)
+                out += bytes((tok & 255, tok >> 8))
+                for k in range(panjang):
+                    masuk(i + k)
+                i += panjang
+            else:
+                tanda |= 1 << bit
+                out.append(d[i])
+                masuk(i)
+                i += 1
+        out[pt] = tanda
+    struct.pack_into("<II", out, 0, len(out), n)
+    return bytes(out)
+
+
+def lzss_sig_literal(data):
+    """LZSS tanpa pencarian (semua literal): cepat, sah bagi mesin, ukuran +12,5%."""
     out = bytearray(8)
     for i in range(0, len(data), 8):
         blok = data[i:i + 8]
