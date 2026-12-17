@@ -19,8 +19,8 @@ Jangan unggah file game yang berhak cipta. Cukup sebutkan nama dan potongan keci
 ```bash
 git clone https://github.com/Eka-Maulana/NgertiGame.git
 cd NgertiGame
-pip install requests pillow          # wajib
-pip install UnityPy                  # opsional: game Unity
+pip install -r requirements.txt pillow   # wajib (pillow untuk tes gambar)
+pip install -r requirements-opsional.txt # opsional: UnityPy, zstandard
 python penerjemah.py                 # menu teks
 ```
 
@@ -55,6 +55,7 @@ python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 |---|---|
 | `penerjemah.py` | Titik masuk: versi, folder kerja, lalu memuat semua berkas `penerjemah_bagian/` berurutan. Bisa dijalankan sendiri (menu teks) atau diimpor aplikasi. |
 | `penerjemah_bagian/` | Seluruh mesin, satu berkas per engine atau fitur: deteksi engine, ekstrak, AI, inject, kamus, APK, kompres, penjelajah. |
+| `requirements.txt`, `requirements-opsional.txt` | Kebutuhan Python: wajib (`requests`) dan opsional per fitur (Pillow, UnityPy, zstandard). |
 | `editor.html` | Editor terjemahan (satu file, tanpa dependensi). Dipakai di PC, di aplikasi, dan lewat *Edit dari PC*. |
 | `android/app/src/main/python/app_api.py` | Jembatan tampilan ⇄ `penerjemah.py`. Semua fungsi yang boleh dipanggil tampilan ada di `_BOLEH`. Yang berjalan di latar ada di `_BOLEH_LATAR`. |
 | `android/app/src/main/assets/web/index.html` | Tampilan aplikasi (satu halaman). `panduan.html`: panduan pemula. |

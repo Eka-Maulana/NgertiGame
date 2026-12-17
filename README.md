@@ -201,13 +201,13 @@ Baru pertama kali? Ikuti [**Panduan pemula bergambar (PDF)**](docs/Panduan_Pemul
 ### 💻 Termux / Linux / Windows
 
 ```bash
-pip install requests            # wajib
-pip install UnityPy             # hanya untuk game Unity
+pip install -r requirements.txt # wajib (requests)
+pip install UnityPy             # hanya untuk game Unity (lihat requirements-opsional.txt)
 python penerjemah.py            # menu interaktif
 python penerjemah.py --game NamaGame --aksi semua    # tanpa menu
 ```
 
-Taruh `penerjemah.py`, folder `penerjemah_bagian/`, dan `editor.html` di satu folder bersama folder game-nya. Kebutuhan tambahan per engine (Ruby, ffmpeg, apksigner) dijelaskan di [bagian 1 dokumentasi](DOKUMENTASI.md#1-pemasangan-termux--linux--windows).
+Taruh `penerjemah.py`, folder `penerjemah_bagian/`, dan `editor.html` di satu folder bersama folder game-nya. Kebutuhan Python ada di `requirements.txt` (wajib) dan `requirements-opsional.txt` (Pillow, UnityPy, zstandard; per fitur). Kebutuhan tambahan per engine (Ruby, ffmpeg, apksigner) dijelaskan di [bagian 1 dokumentasi](DOKUMENTASI.md#1-pemasangan-termux--linux--windows).
 
 ## Mengganti gambar & video secara manual
 
@@ -289,6 +289,7 @@ Folder itu akan muncul di bagian *Folder yang tidak dikenali* beserta alasannya.
 |---|---|
 | [`penerjemah.py`](penerjemah.py) | Mesin penerjemah: deteksi engine, ambil teks, AI, masukkan ke game. Bisa dipakai sendiri di Termux/PC. |
 | [`penerjemah_bagian/`](penerjemah_bagian) | Isi `penerjemah.py`, satu berkas per engine atau per fitur. Selalu dibawa bersama `penerjemah.py`. |
+| [`requirements.txt`](requirements.txt), [`requirements-opsional.txt`](requirements-opsional.txt) | Kebutuhan Python untuk Termux/PC: wajib (`requests`) dan opsional per fitur (Pillow, UnityPy, zstandard). |
 | [`editor.html`](editor.html) | Editor terjemahan (dipakai di aplikasi, bisa juga dibuka di browser) |
 | [`android/`](android) | Aplikasi Android: Kotlin + WebView, Python lewat Chaquopy |
 | [`inti/`](inti) | Inti Rust `ngerti_core` (arsip, dekripsi, pindai biner, kompresi, pencarian istilah), dipanggil dari Python lewat C ABI |
