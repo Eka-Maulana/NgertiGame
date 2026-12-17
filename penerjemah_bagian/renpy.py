@@ -1,0 +1,401 @@
+# Bagian dari penerjemah.py (renpy). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# REN'PY  (.rpy / .rpyc / .rpa)
+# Ekstrak: baca dialog & pilihan menu dari .rpyc (tanpa menjalankan kode apa pun) atau .rpy.
+# Inject : TIDAK mengubah skrip game. Dibuat 2 file baru di folder game/ yang menukar teks saat
+#          ditampilkan lewat config.say_menu_text_filter (fitur resmi Ren'Py).
+# ==========================================================
+KODE_RENPY = re.compile(r"\{[^{}\n]*\}|\[[^\[\]\n]*\]|%\([A-Za-z_]\w*\)[sdif]")
+RPY_LOADER = "tl_indonesia_loader.rpy"
+RPY_DATA = "tl_indonesia.json"
+
+RPY_LOADER_ISI = '''# Dibuat otomatis oleh penerjemah.py.
+# Untuk membatalkan terjemahan: hapus file ini dan tl_indonesia.json (atau pakai menu Pulihkan).
+init -999 python:
+    import json as _tl_json
+    _tl_f = renpy.file("tl_indonesia.json")
+    try:
+        _tl_raw = _tl_f.read()
+    finally:
+        _tl_f.close()
+    if not isinstance(_tl_raw, type(u"")):
+        _tl_raw = _tl_raw.decode("utf-8")
+    _tl_data = _tl_json.loads(_tl_raw)
+    _tl_prev = config.say_menu_text_filter
+
+    def _tl_filter(s):
+        if _tl_prev is not None:
+            s = _tl_prev(s)
+        try:
+            return _tl_data.get(s, s)
+        except Exception:
+            return s
+
+    config.say_menu_text_filter = _tl_filter
+'''
+
+
+# ---------- arsip RPA ----------
+def _codecs_encode(s, enc="utf-8"):
+    return s.encode(enc)
+
+
+class _UnpickleRPA(pickle.Unpickler):
+    """Hanya mengizinkan struktur data biasa (dict/list/tuple/angka/bytes) - tidak ada kode yang dijalankan."""
+
+    def find_class(self, module, name):
+        if (module, name) == ("_codecs", "encode"):
+            return _codecs_encode
+        if module in ("builtins", "__builtin__") and name in ("bytes", "str", "int", "tuple", "list", "dict"):
+            return {"bytes": bytes, "str": str, "int": int, "tuple": tuple, "list": list, "dict": dict}[name]
+        raise pickle.UnpicklingError(f"objek tak diizinkan di indeks RPA: {module}.{name}")
+
+
+def rpa_indeks(path):
+    with open(path, "rb") as f:
+        kepala = f.readline().decode("latin1").split()
+        if not kepala or not kepala[0].startswith("RPA-"):
+            raise ValueError("bukan arsip RPA")
+        off, key = int(kepala[1], 16), 0
+        if kepala[0].startswith("RPA-3.2"):
+            for k in kepala[3:]:
+                key ^= int(k, 16)
+        elif kepala[0].startswith("RPA-3"):
+            key = int(kepala[2], 16)
+        f.seek(off)
+        idx = _UnpickleRPA(io.BytesIO(zlib.decompress(f.read())), encoding="bytes").load()
+    hasil = {}
+    for nama, ents in idx.items():
+        if isinstance(nama, bytes):
+            nama = nama.decode("utf-8", "replace")
+        lst = []
+        for e in ents:
+            pre = e[2] if len(e) > 2 else b""
+            if isinstance(pre, str):
+                pre = pre.encode("latin1")
+            lst.append((e[0] ^ key, e[1] ^ key, pre))
+        hasil[nama] = lst
+    return hasil
+
+
+def rpa_ekstrak_skrip(path, tujuan):
+    """Ekstrak hanya skrip (.rpyc/.rpy) dari satu arsip RPA. -> daftar nama"""
+    hasil = []
+    idx = rpa_indeks(path)
+    with open(path, "rb") as f:
+        for nama, ents in idx.items():
+            low = nama.lower().replace("\\", "/")
+            if not low.endswith((".rpyc", ".rpy")) or low.startswith("tl/") or "/tl/" in low:
+                continue
+            if ".." in low.split("/"):
+                continue
+            dst = os.path.join(tujuan, *nama.replace("\\", "/").split("/"))
+            if not os.path.exists(dst):
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                data = b""
+                for o, l, pre in ents:
+                    f.seek(o)
+                    data += pre + f.read(l - len(pre))
+                with open(dst, "wb") as g:
+                    g.write(data)
+            hasil.append(nama.replace("\\", "/"))
+    return hasil
+
+
+# ---------- baca .rpyc tanpa menjalankan apa pun ----------
+class _Stub(object):
+    """Pengganti objek Ren'Py saat membaca .rpyc: hanya menampung data."""
+
+    def __new__(cls, *a, **k):
+        return object.__new__(cls)
+
+    def __init__(self, *a, **k):
+        pass
+
+    def append(self, x):
+        self.__dict__.setdefault("_items", []).append(x)
+
+    def extend(self, xs):
+        self.__dict__.setdefault("_items", []).extend(xs)
+
+    add = append
+
+    def update(self, *a, **k):
+        pass
+
+    def __setitem__(self, k, v):
+        self.__dict__.setdefault("_map", {})[k] = v
+
+    def __setstate__(self, st):
+        def norm(d):
+            return {(k.decode("latin1") if isinstance(k, bytes) else k): v for k, v in d.items()}
+        if isinstance(st, dict):
+            self.__dict__.update(norm(st))
+        elif isinstance(st, tuple):
+            for x in st:
+                if isinstance(x, dict):
+                    self.__dict__.update(norm(x))
+        else:
+            self.__dict__["_state"] = st
+
+
+def _reconstructor_stub(cls, base=None, state=None):
+    return cls.__new__(cls)
+
+
+def _newobj_stub(cls, *a):
+    return cls.__new__(cls)
+
+
+class _DictPickle(dict):
+    """Pengganti OrderedDict/defaultdict saat membaca .rpyc. defaultdict dipickle sebagai defaultdict(list):
+    kalau dipetakan ke dict biasa jadinya dict(list) -> "TypeError: 'type' object is not iterable"."""
+
+    def __init__(self, *a, **k):
+        dict.__init__(self)
+        if a and not isinstance(a[0], type) and not callable(a[0]):
+            try:
+                self.update(a[0])
+            except (TypeError, ValueError):
+                pass
+        if k:
+            self.update(k)
+
+    def __setstate__(self, st):
+        if isinstance(st, dict):
+            self.update(st)
+
+
+class _UnpickleRenpy(pickle.Unpickler):
+    _cache = {}
+    _aman = {"set": set, "frozenset": frozenset, "object": object, "list": list, "dict": dict, "tuple": tuple,
+             "str": str, "unicode": str, "int": int, "long": int, "float": float, "bool": bool, "bytes": bytes,
+             "complex": complex, "slice": slice, "bytearray": bytearray}
+
+    def _stub(self, module, name):
+        k = (module, name)
+        if k not in self._cache:
+            self._cache[k] = type(name, (_Stub,), {"__module__": module})
+        return self._cache[k]
+
+    def find_class(self, module, name):
+        if isinstance(module, bytes):
+            module = module.decode("latin1")
+        if isinstance(name, bytes):
+            name = name.decode("latin1")
+        if module in ("builtins", "__builtin__") and name in self._aman:
+            return self._aman[name]
+        if module in ("copyreg", "copy_reg"):
+            if name == "_reconstructor":
+                return _reconstructor_stub
+            if name == "__newobj__":
+                return _newobj_stub
+        if module == "_codecs" and name == "encode":
+            return _codecs_encode
+        if module == "sets":
+            return set
+        if module == "collections" and name in ("OrderedDict", "defaultdict"):
+            return _DictPickle
+        if module == "collections" and name == "deque":
+            return lambda *a: list(a[0]) if a and isinstance(a[0], (list, tuple)) else []
+        return self._stub(module, name)    # apa pun selain itu hanya jadi wadah data, tidak dijalankan
+
+
+def rpyc_muat(path):
+    raw = _baca(path, "rb")
+    if raw[:10] == b"RENPY RPC2":
+        pos, slot_data = 10, {}
+        while True:
+            slot, start, panjang = struct.unpack("<III", raw[pos:pos + 12])
+            pos += 12
+            if slot == 0:
+                break
+            slot_data[slot] = raw[start:start + panjang]
+        raw = slot_data[1]
+    return _UnpickleRenpy(io.BytesIO(zlib.decompress(raw)), encoding="bytes").load()
+
+
+def _s(x):
+    if isinstance(x, bytes):
+        return x.decode("utf-8", "replace")
+    return x if isinstance(x, str) else None
+
+
+def rpyc_kumpulkan(obj, nama, hasil, seen):
+    if isinstance(obj, (list, tuple)):
+        for x in obj:
+            rpyc_kumpulkan(x, nama, hasil, seen)
+        return
+    if not isinstance(obj, _Stub) or id(obj) in seen:
+        return
+    seen.add(id(obj))
+    kelas = type(obj).__name__
+    d = obj.__dict__
+    baris = d.get("linenumber", 0) or 0
+    if kelas == "Say":
+        what = _s(d.get("what"))
+        if what and layak_teks(what):
+            e = entri(nama, f"L{baris}", what, "dialog")
+            e["pembicara"] = _s(d.get("who")) or ""
+            hasil.append(e)
+        return
+    if kelas == "Translate" and d.get("language") not in (None, b"None"):
+        return
+    if kelas == "Menu":
+        for k, it in enumerate(d.get("items") or []):
+            if isinstance(it, (tuple, list)) and it:
+                label = _s(it[0])
+                if label and layak_teks(label):
+                    hasil.append(entri(nama, f"L{baris}m{k}", label, "pilihan"))
+                if len(it) > 2:
+                    rpyc_kumpulkan(it[2], nama, hasil, seen)
+        return
+    for kunci in ("block", "entries", "items", "_items"):
+        if kunci in d:
+            rpyc_kumpulkan(d[kunci], nama, hasil, seen)
+
+
+# ---------- baca .rpy (sumber teks) ----------
+RPY_KATA_KUNCI = {"define", "default", "image", "show", "hide", "scene", "play", "queue", "stop", "voice", "with", "jump",
+                  "call", "return", "if", "elif", "else", "while", "for", "pass", "label", "init", "python", "screen",
+                  "style", "transform", "translate", "window", "pause", "nvl", "menu", "camera", "renpy", "text", "add",
+                  "use", "key", "action", "textbutton", "tooltip", "layeredimage", "define", "extend"}
+RPY_BLOK_LEWAT = {"init", "python", "screen", "style", "transform", "image", "translate", "layeredimage", "define",
+                  "default", "camera", "show", "scene", "hide", "early"}
+RE_RPY = re.compile(
+    r"""^(?:(?P<who>[A-Za-z_]\w*(?:\s+(?:@\s*)?[A-Za-z_]\w*)*)\s+)?(?P<s>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
+    r"""(?P<rest>(?:\s+(?:with\s+.+?|nointeract|if\s+.+?|id\s+\S+))?\s*(?:\(.*\))?\s*:?)\s*$""")
+
+
+def rpy_buka(lit):
+    """Meniru cara Ren'Py membaca string: spasi beruntun jadi satu, lalu escape dibuka."""
+    s = re.sub(r"\s+", " ", lit)
+
+    def deq(m):
+        c = m.group(1)
+        if c[0] == "u" and len(c) > 1:
+            return chr(int(c[1:], 16))
+        return "\n" if c == "n" else c
+    return re.sub(r"\\(u[0-9a-fA-F]{1,4}|.)", deq, s)
+
+
+def rpy_ekstrak_teks(teks, nama):
+    hasil, skip_indent = [], None
+    for no, raw in enumerate(teks.splitlines(), 1):
+        s = raw.expandtabs(4)
+        st = s.strip()
+        if not st or st.startswith("#"):
+            continue
+        indent = len(s) - len(s.lstrip())
+        if skip_indent is not None:
+            if indent > skip_indent:
+                continue
+            skip_indent = None
+        kata = re.match(r"[A-Za-z_]\w*", st)
+        kw = kata.group(0).lower() if kata else ""
+        if st.endswith(":") and kw in RPY_BLOK_LEWAT:
+            skip_indent = indent
+            continue
+        if '"""' in st or kw in RPY_KATA_KUNCI and not st.startswith(("\"", "'")):
+            continue
+        m = RE_RPY.match(st)
+        if not m:
+            continue
+        who = (m.group("who") or "").strip()
+        if who and who.split()[0].lower() in RPY_KATA_KUNCI:
+            continue
+        asli = rpy_buka(m.group("s")[1:-1])
+        if not layak_teks(asli):
+            continue
+        pil = m.group("rest").rstrip().endswith(":")
+        e = entri(nama, f"L{no}", asli, "pilihan" if pil else "dialog")
+        e["pembicara"] = who.split()[0] if who and not pil else ""
+        hasil.append(e)
+    return hasil
+
+
+# ---------- penyusun ----------
+def renpy_skrip(pr):
+    """-> daftar (nama_relatif, path, jenis) skrip terbaik per file. Prioritas: rpyc lepas > rpyc dari rpa > rpy lepas > rpy dari rpa."""
+    game = ci(pr.root, "game")
+    ada = {}
+
+    def tambah(rel, path, jenis, prio):
+        kunci = os.path.splitext(rel.lower())[0]
+        if kunci not in ada or prio < ada[kunci][0]:
+            ada[kunci] = (prio, rel, path, jenis)
+    arsip = []
+    for r, ds, fs in os.walk(game):
+        ds[:] = [d for d in ds if d.lower() not in ("tl", "saves", "cache") and not d.startswith(".")]
+        for f in fs:
+            full = os.path.join(r, f)
+            rel = os.path.relpath(full, game).replace("\\", "/")
+            low = f.lower()
+            if low == RPY_LOADER or low == RPY_LOADER + "c":
+                continue
+            if low.endswith(".rpyc"):
+                tambah(rel, full, "rpyc", 0)
+            elif low.endswith(".rpy"):
+                tambah(rel, full, "rpy", 2)
+            elif low.endswith(".rpa"):
+                arsip.append(full)
+    for a in sorted(arsip):
+        tujuan = os.path.join(pr.kerja, "rpa", os.path.basename(a))
+        try:
+            for rel in rpa_ekstrak_skrip(a, tujuan):
+                p = os.path.join(tujuan, *rel.split("/"))
+                tambah(rel, p, "rpyc" if rel.lower().endswith("c") else "rpy", 1 if rel.lower().endswith("c") else 3)
+        except Exception as e:
+            print(f"[SKIP] arsip {os.path.basename(a)}: {e}")
+    return sorted(((v[1], v[2], v[3]) for v in ada.values()), key=lambda x: x[0].lower())
+
+
+def renpy_ekstrak(pr):
+    entries, gagal = [], 0
+    for rel, path, jenis in renpy_skrip(pr):
+        nama = rel
+        try:
+            if jenis == "rpyc":
+                data = rpyc_muat(path)
+                stmts = data[1] if isinstance(data, tuple) and len(data) > 1 else data
+                hasil = []
+                rpyc_kumpulkan(stmts, nama, hasil, set())
+            else:
+                hasil = rpy_ekstrak_teks(_baca(path, encoding="utf-8-sig", errors="replace"), nama)
+        except Exception as e:
+            print(f"[SKIP] {rel}: {e.__class__.__name__}: {str(e)[:80]}")
+            gagal += 1
+            continue
+        entries += hasil
+    if gagal:
+        print(f"[Info] {gagal} skrip gagal dibaca. Bila game hanya berisi .rpyc yang tidak terbaca, "
+              f"dekompilasi dulu dengan unrpyc lalu ekstrak lagi.")
+    return entries
+
+
+def renpy_inject(pr, entries, lap):
+    game = ci(pr.root, "game")
+    peta = {}
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_RENPY, lap)
+        if tl is None:
+            continue
+        peta.setdefault(e["original"], tl)
+        lap.dipakai += 1
+    if not peta:
+        return 0
+    f_json, f_rpy = os.path.join(game, RPY_DATA), os.path.join(game, RPY_LOADER)
+    simpan_json(f_json, peta, rapat=True)
+    with open(f_rpy, "w", encoding="utf-8") as f:
+        f.write(RPY_LOADER_ISI)
+    pr.catat_baru(f_json)
+    pr.catat_baru(f_rpy)
+    stale = f_rpy + "c"
+    if os.path.exists(stale):
+        os.remove(stale)     # paksa Ren'Py mengompilasi ulang loader
+    print(f"  Ditulis: game/{RPY_LOADER} dan game/{RPY_DATA} ({len(peta)} teks unik). Skrip game tidak diubah.")
+    return 2
+
+

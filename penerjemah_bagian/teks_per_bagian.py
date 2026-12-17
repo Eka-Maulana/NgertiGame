@@ -1,0 +1,461 @@
+# Bagian dari penerjemah.py (teks_per_bagian). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# PENYIMPANAN TEKS PER BAGIAN  (_kerja/<game>/teks/...)
+# ==========================================================
+NAMA_DB_INDO = {"actors": "aktor", "classes": "kelas", "skills": "skill", "items": "item", "weapons": "senjata",
+                "armors": "armor", "enemies": "musuh", "states": "status"}
+INFO_JENIS = {   # jenis -> (fitur untuk menu editor, keterangan)
+    "dialog": (["grup", "pembicara", "bungkus", "wajah"],
+               "Percakapan. Kolom 'pembicara' boleh dikoreksi (dipakai AI untuk gaya bicara)."),
+    "pilihan": (["grup"], "Pilihan jawaban. Usahakan singkat agar muat di jendela pilihan."),
+    "nama": (["grup", "batas_panjang"], "Nama tokoh/pembicara, Ubah Nama/Julukan/Profil."),
+    "menu": (["grup", "batas_panjang", "cek_kembar"], "Istilah menu, perintah, parameter, pesan battle, nama peta, judul game."),
+    "database": (["grup", "batas_panjang", "cek_kembar"],
+                 "Database. Nama yang dipakai script/plugin dipindah ke perlu_tinjau/database_dirujuk.json."),
+    "plugin": (["grup"], "Teks di plugin JavaScript yang aman diubah."),
+    "bahasa_lain": (["grup", "kembalikan_ke_bagian"], "Baris yang bukan bahasa sumber; dibiarkan apa adanya."),
+    "tinjau": (["grup", "setujui", "alasan", "lokasi_rujukan"],
+               "Belum diterjemahkan/disuntik sampai disetujui (\"boleh\": true)."),
+    "dilewati": (["grup"], "Hanya kode/angka/simbol atau data biner: disalin apa adanya, tidak dikirim ke AI."),
+    "tabel": (["grup", "batas_panjang"], "Tabel terjemahan bawaan game: isi satu bahasa yang ada diganti bahasa Indonesia "
+              "(di dalam game pilih bahasa itu)."),
+    "lolos": (["grup"], "Teks yang tampil di game tetapi tidak ikut terambil (dibuat plugin/kode game), tertangkap saat Uji main. "
+              "RPG Maker MV/MZ: diterjemahkan lewat plugin kecil OCT_TeksLolos.js yang mengganti teks itu saat game berjalan."),
+    "lainnya": (["grup"], "Teks lain."),
+}
+REL_TINJAU = "perlu_tinjau/skrip_dan_komentar.json"
+REL_DIRUJUK = "perlu_tinjau/database_dirujuk.json"
+GRUP_SISTEM = [(r"game_?title", "Judul game"), (r"currency", "Mata uang"), (r"elements", "Elemen"),
+               (r"skill_?types", "Tipe skill"), (r"weapon_?types", "Tipe senjata"), (r"armor_?types", "Tipe armor"),
+               (r"equip_?types|etypes", "Tipe equip"), (r"commands", "Perintah menu"), (r"basic", "Istilah dasar"),
+               (r"params", "Parameter"), (r"messages", "Pesan battle & sistem"), (r"words", "Istilah menu"),
+               (r"display_?name", "Nama peta")]
+
+
+def aman_file(n, maks=48):
+    """Nama file yang aman & tetap terbaca (huruf Jepang boleh)."""
+    n = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(n)).strip(" ._")
+    n = re.sub(r"\s+", "_", n)
+    return (n[:maks] or "tanpa_nama")
+
+
+def _stem(f):
+    return os.path.splitext(os.path.basename(f or ""))[0]
+
+
+def grup_dari_path(e):
+    """Judul grup bila ekstraktor tidak memberi: diturunkan dari path."""
+    p, low = e.get("path", ""), _stem(e.get("file", "")).lower()
+    if low == "system" or p.lstrip("/").startswith(("terms", "@terms", "@words")) or re.search(r"display_?name", p, re.I):
+        for pola_, judul in GRUP_SISTEM:
+            if re.search(pola_, p, re.I):
+                return judul
+        return "Sistem"
+    m = re.search(r"events/(\d+)/@?pages/(\d+)", p)
+    if m:
+        return f"Event {m.group(1)} • halaman {int(m.group(2)) + 1}"
+    m = re.match(r"^/?(\d+)/@?pages/(\d+)", p)
+    if m and low == "troops":
+        return f"Troop #{m.group(1)} • halaman {int(m.group(2)) + 1}"
+    m = re.match(r"^/?(\d+)/", p)
+    if m:
+        return f"#{m.group(1)}"
+    return "(umum)"
+
+
+def tandai_dilewati(entries, pola, engine):
+    """Poin 11b: teks event yang isinya hanya kode/angka/simbol ("---", "???", "1F", "\\C[2]\\C[0]") dan data biner
+    -> bagian dilewati.json, disalin apa adanya tanpa AI. Database & System tidak disaring."""
+    n = 0
+    for e in entries:
+        e.pop("dilewati", None)
+        o = e.get("original", "")
+        if bukan_teks(o):
+            e["dilewati"] = True
+        elif engine in ("MV", "MZ", "RGSS") and e.get("kind") in ("dialog", "pilihan", "nama"):
+            v = re.sub(r"\s+", "", pola.sub("", o))
+            if not HURUF.search(v) or re.fullmatch(r"[A-Za-z]?\d+[A-Za-z]{0,2}", v):
+                e["dilewati"] = True
+        n += bool(e.get("dilewati"))
+    return n
+
+
+def isi_grup(entries):
+    """Lengkapi 'grup' (judul kelompok di file bagian). Database: '#12 Ramuan'. Event RGSS: + halaman."""
+    nama_db = {}
+    for e in entries:
+        m = re.match(r"^/?(\d+)/@?name$", e.get("path", ""))
+        if m and e.get("kind") in ("database", "nama"):
+            nama_db[(e["file"], m.group(1))] = e["original"].strip()
+    for e in entries:
+        g = e.get("grup")
+        p = e.get("path", "")
+        if g and "halaman" not in g:
+            m = re.search(r"@?pages/(\d+)", p)
+            if m:
+                g = f"{g} • halaman {int(m.group(1)) + 1}"
+        if not g:
+            g = grup_dari_path(e)
+            m = re.match(r"^#(\d+)$", g)
+            if m and (e["file"], m.group(1)) in nama_db:
+                g = f"#{m.group(1)} {nama_db[(e['file'], m.group(1))]}"
+        e["grup"] = g
+
+
+def bagian_untuk(e, engine, peta=None):
+    """-> (file relatif di teks/, judul, jenis). Penempatan dihitung ulang setiap simpan, jadi entri pindah otomatis."""
+    kind, f, p = e.get("kind", ""), e.get("file", ""), e.get("path", "")
+    st = _stem(f)
+    low = st.lower()
+    if kind == "lolos":
+        return REL_LOLOS, "Teks lolos (tertangkap saat Uji main)", "lolos"
+    if e.get("dirujuk") and e.get("boleh") is not True:
+        return REL_DIRUJUK, "Perlu tinjau - nama/istilah yang dipakai script/plugin", "tinjau"
+    if e.get("lain"):
+        return "bahasa_lain.json", "Bahasa lain (dibiarkan apa adanya)", "bahasa_lain"
+    if e.get("dilewati"):
+        return "dilewati.json", "Dilewati (kode/angka/simbol saja)", "dilewati"
+    if engine in ("MV", "MZ", "RGSS"):
+        if f.replace("\\", "/").startswith("js") or kind in ("plugin", "js"):
+            return "plugin_js.json", "Teks plugin (JavaScript)", "plugin"
+        if kind == "pilihan":
+            return "pilihan.json", "Pilihan jawaban", "pilihan"
+        if kind == "nama" or p.endswith("/profile"):
+            return "nama_tokoh.json", "Nama tokoh & profil", "nama"
+        m = re.fullmatch(r"map(\d+)", low)
+        if m and kind == "dialog":
+            nm = (peta or {}).get(str(int(m.group(1))), "")
+            return (f"dialog/{aman_file(st + ('_' + nm if nm else ''))}.json", f"Dialog - {st}" + (f" {nm}" if nm else ""), "dialog")
+        if low == "commonevents" and kind == "dialog":
+            return "dialog/Event_Umum.json", "Dialog - Event umum (Common Events)", "dialog"
+        if low == "troops" and kind == "dialog":
+            return "dialog/Battle_Troops.json", "Dialog - Saat battle (Troops)", "dialog"
+        if m or low in ("system", "commonevents", "troops"):
+            return "menu_sistem.json", "Menu & sistem", "menu"
+        if low in NAMA_DB_INDO:
+            return f"database/{NAMA_DB_INDO[low]}.json", f"Database - {NAMA_DB_INDO[low].capitalize()}", "database"
+        return "data_tambahan.json", "Data tambahan (file data custom)", "database"
+    if kind == "tabel":
+        return f"tabel_terjemahan/{aman_file(_stem(f.split('::')[0]), 60)}.json", f"Tabel terjemahan bawaan - {f}", "tabel"
+    if kind == "ui":
+        return "tampilan_ui.json", "Tampilan: tombol, label, menu (scene/komponen)", "menu"
+    if kind == "dialog":
+        nm = aman_file(os.path.splitext(f.replace("\\", "/"))[0].replace("/", "_").replace("::", "_"), 60)
+        return f"dialog/{nm}.json", f"Dialog - {f}", "dialog"
+    if kind == "nama":
+        return "nama_tokoh.json", "Nama tokoh", "nama"
+    if kind == "atribut":
+        return "tombol_dan_teks_layar.json", "Tombol & teks layar (glink/ptext/mtext/dialog)", "pilihan"
+    if kind == "pilihan":
+        return "pilihan.json", "Pilihan jawaban", "pilihan"
+    return "lainnya.json", "Teks lain", "lainnya"
+
+
+def ada_teks(pr):
+    if getattr(pr, "_proxy", False):
+        return os.path.exists(pr.file_json)
+    return os.path.exists(pr.file_indeks) or os.path.exists(pr.file_json)
+
+
+def _baca_bagian(path):
+    d = baca_json(path)
+    if isinstance(d.get("grup"), list):
+        out = []
+        for g in d["grup"]:
+            for e in g.get("entries") or []:
+                e.setdefault("grup", g.get("judul") or "")
+                out.append(e)
+        return out
+    return list(d.get("entries") or [])
+
+
+def muat_teks(pr):
+    """Seluruh entri sebagai satu dict {"engine", "varian", ..., "entries": [...]} (urut sesuai game).
+    Migrasi otomatis dari translate.json versi lama."""
+    if getattr(pr, "_proxy", False):
+        return baca_json(pr.file_json) if os.path.exists(pr.file_json) else None
+    if not os.path.exists(pr.file_indeks):
+        if not os.path.exists(pr.file_json):
+            return None
+        return _migrasi_translate_json(pr)
+    meta = baca_json(pr.file_indeks)
+    semua, sumber, asal = {}, {}, {}
+    pr._cache_teks = {}
+    pr._asal = asal
+    for r, _, fs in os.walk(pr.dir_teks):
+        for f in fs:
+            full = os.path.join(r, f)
+            rel = os.path.relpath(full, pr.dir_teks).replace(os.sep, "/")
+            if not f.endswith(".json") or rel in ("00_indeks.json", REL_TINJAU):
+                continue
+            try:
+                teks = _baca(full, encoding="utf-8-sig")
+                es = _baca_bagian(full)
+            except Exception as ex:
+                print(f"[Peringatan] {rel} tidak terbaca ({ex}); dilewati. Perbaiki atau hapus file itu.")
+                continue
+            pr._cache_teks[rel] = teks
+            mt = os.path.getmtime(full)
+            for e in es:
+                k = e.get("id") or f"{e.get('file')}|{e.get('path')}"
+                e["id"] = k
+                if k not in semua or mt > sumber[k]:      # salinan ganda: file yang paling baru disunting menang
+                    semua[k], sumber[k], asal[k] = e, mt, rel
+    entries = sorted(semua.values(), key=lambda e: e.get("no", 0))
+    data = {k: v for k, v in meta.items() if k not in ("bagian", "versi_program")}
+    data["entries"] = entries
+    return data
+
+
+def simpan_teks(pr, data, ringan=False, rapat=False):
+    """Tulis entri ke file-file bagian. Hanya file yang isinya berubah yang ditulis ulang."""
+    if getattr(pr, "_proxy", False):
+        simpan_json(pr.file_json, data, rapat=rapat, ringan=ringan)
+        return
+    entries = data["entries"]
+    peta = data.get("nama_peta") or {}
+    per = {}
+    for no, e in enumerate(entries):
+        e["no"] = no
+        e["id"] = e.get("id") or f"{e.get('file')}|{e.get('path')}"
+        rel, judul, jenis = bagian_untuk(e, data.get("engine") or pr.engine, peta)
+        b = per.setdefault(rel, {"judul": judul, "jenis": jenis, "grup": {}})
+        b["grup"].setdefault(e.get("grup") or "(umum)", []).append(e)
+    os.makedirs(pr.dir_teks, exist_ok=True)
+    ringkas = []
+    for rel, b in sorted(per.items()):
+        fitur, ket = INFO_JENIS.get(b["jenis"], INFO_JENIS["lainnya"])
+        es = [e for g in b["grup"].values() for e in g]
+        selesai = sum(1 for e in es if (e.get("translation") or "").strip())
+        obj = {"bagian": b["judul"], "jenis": b["jenis"], "fitur": fitur, "keterangan": ket,
+               "lokasi": "_kerja/" + os.path.basename(pr.kerja) + "/teks/" + rel,
+               "engine": data.get("engine") or pr.engine, "jumlah": len(es), "selesai": selesai,
+               "grup": [{"judul": g, "entries": [{k: v for k, v in e.items() if k != "grup"} for e in lst]}
+                        for g, lst in b["grup"].items()]}
+        teks = json.dumps(obj, ensure_ascii=False, separators=(",", ":")) if rapat else json.dumps(obj, ensure_ascii=False, indent=1)
+        ringkas.append({"file": rel, "judul": b["judul"], "jenis": b["jenis"], "jumlah": len(es), "selesai": selesai})
+        if pr._cache_teks.get(rel) == teks:
+            continue
+        full = os.path.join(pr.dir_teks, *rel.split("/"))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        tmp = full + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(teks)
+            if not ringan:
+                f.flush()
+                os.fsync(f.fileno())
+        os.replace(tmp, full)
+        pr._cache_teks[rel] = teks
+    for rel in list(pr._cache_teks):                   # bagian yang kini kosong (semua entrinya pindah) -> hapus file
+        if rel not in per:
+            full = os.path.join(pr.dir_teks, *rel.split("/"))
+            if os.path.exists(full):
+                os.remove(full)
+            del pr._cache_teks[rel]
+    meta = {k: v for k, v in data.items() if k != "entries"}
+    meta.update({"versi_program": VERSI, "bagian": ringkas})
+    simpan_json(pr.file_indeks, meta, ringan=ringan)
+
+
+def _migrasi_translate_json(pr):
+    """translate.json (versi lama) -> folder teks/. Terjemahan, tanda 'lain', pembicara dipertahankan."""
+    print(f"[Migrasi] translate.json diubah ke format per bagian: {pr.dir_teks}")
+    data = baca_json(pr.file_json)
+    es = data["entries"]
+    for no, e in enumerate(es):
+        e["no"] = no
+        e["id"] = f"{e.get('file')}|{e.get('path')}"
+    if pr.engine != "RENPY":
+        isi_pembicara(es)
+    isi_grup(es)
+    tandai_dilewati(es, pola_engine(pr), pr.engine)
+    if pr.engine in ("MV", "MZ", "RGSS") and not data.get("nama_peta"):
+        try:
+            data["nama_peta"] = nama_peta(pr)
+        except Exception:
+            data["nama_peta"] = {}
+    data.setdefault("engine", pr.engine)
+    data.setdefault("varian", pr.varian)
+    simpan_teks(pr, data)
+    tujuan = pr.file_json + ".lama"
+    os.replace(pr.file_json, tujuan)
+    print(f"  Selesai. File lama disimpan sebagai {os.path.basename(tujuan)}. Jalankan Ekstrak (menu 1) sekali agar")
+    print("  nama event, pembicara & teks baru ikut terisi (terjemahan tetap dipertahankan).")
+    return data
+
+
+RE_BERISIKO = re.compile(r"(^/?\d+/@?name$)|elements|skill_?types|weapon_?types|armor_?types|equip_?types|etypes|"
+                         r"terms/@?(basic|commands|params)|@words|currency", re.I)
+KODE_RUJUKAN = {108, 408, 355, 655, 356, 357, 111, 122}
+
+
+def berisiko(e):
+    """Kolom yang mungkin dipakai script/plugin/notetag sebagai PENGENAL (bukan sekadar tampilan)."""
+    return e.get("kind") in ("database", "sistem") and bool(RE_BERISIKO.search(e.get("path", "")))
+
+
+def _korpus_mv(pr):
+    out = []
+    root = pr.root
+    js = ci(root, "js")
+    if js:
+        for f in [ci(js, "plugins.js")] + [os.path.join(ci(js, "plugins") or "", x) for x in sorted(os.listdir(ci(js, "plugins") or "."))
+                                           if ci(js, "plugins") and x.lower().endswith(".js")]:
+            if f and os.path.isfile(f):
+                try:
+                    out.append((pr.rel(f), _baca(pr.cadangkan(f), encoding="utf-8", errors="ignore")))
+                except OSError:
+                    pass
+    data_dir = ci(root, "data")
+
+    def jalan(o, label, acc):
+        if isinstance(o, dict):
+            if isinstance(o.get("note"), str) and o["note"].strip():
+                acc.append((f"{label} #{o.get('id', '?')} note", o["note"]))
+            if o.get("code") in KODE_RUJUKAN:
+                acc.append((f"{label} perintah {o['code']}", json.dumps(o.get("parameters"), ensure_ascii=False)))
+                return
+            for v in o.values():
+                jalan(v, label, acc)
+        elif isinstance(o, list):
+            for v in o:
+                jalan(v, label, acc)
+    for n in sorted(os.listdir(data_dir)) if data_dir else []:
+        if n.lower().endswith(".json") and n.lower() not in ("mapinfos.json", "animations.json", "tilesets.json"):
+            try:
+                jalan(baca_json(pr.cadangkan(os.path.join(data_dir, n))), os.path.splitext(n)[0], out)
+            except Exception:
+                pass
+    return out
+
+
+RUBY_RUJUKAN = r'''
+require 'zlib'
+KODE = [108, 408, 355, 655, 356, 357, 111, 122]
+def str_dalam(o, acc, d = 0)
+  return if d > 20
+  case o
+  when String then acc << ke_utf8(o)
+  when Array then o.each { |x| str_dalam(x, acc, d + 1) }
+  when Hash then o.each_value { |x| str_dalam(x, acc, d + 1) }
+  end
+end
+def jalan(o, label, out, seen, d = 0)
+  return if d > 80 || o.nil? || o.is_a?(String) || o.is_a?(Numeric) || o.is_a?(Symbol) || o == true || o == false || o.is_a?(UDDasar)
+  return if seen[o.object_id]
+  seen[o.object_id] = true
+  case o
+  when Array then o.each { |x| jalan(x, label, out, seen, d + 1) }
+  when Hash then o.each_value { |x| jalan(x, label, out, seen, d + 1) }
+  else
+    if o.instance_variable_defined?(:@code) && KODE.include?(o.instance_variable_get(:@code))
+      acc = []; str_dalam(o.instance_variable_get(:@parameters), acc)
+      out << ["#{label} perintah #{o.instance_variable_get(:@code)}", acc.join("\n")] unless acc.empty?
+      return
+    end
+    nt = o.instance_variable_get(:@note) if o.instance_variable_defined?(:@note)
+    out << ["#{label} ##{o.instance_variable_get(:@id)} note", ke_utf8(nt)] if nt.is_a?(String) && !nt.strip.empty?
+    o.instance_variables.each { |iv| jalan(o.instance_variable_get(iv), label, out, seen, d + 1) }
+  end
+end
+data_dir, asli_dir, f_out = ARGV
+out = []
+Dir.children(data_dir).sort.each do |f|
+  next unless f =~ /\.(rvdata2|rvdata|rxdata)\z/i
+  next if f =~ /\A(animations|tilesets|mapinfos)\./i
+  begin
+    sumber = File.exist?(File.join(asli_dir, f)) ? File.join(asli_dir, f) : File.join(data_dir, f)
+    obj = muat(sumber)
+    if f =~ /\Ascripts\./i
+      obj.each do |sc|
+        next unless sc.is_a?(Array) && sc[2].is_a?(String)
+        kode = ke_utf8(Zlib::Inflate.inflate(sc[2])) rescue next
+        out << ["Scripts/#{ke_utf8(sc[1].to_s)}", kode]
+      end
+    else
+      jalan(obj, File.basename(f, '.*'), out, {})
+    end
+  rescue Exception
+  end
+end
+File.write(f_out, JSON.generate(out), encoding: 'UTF-8')
+'''
+
+
+def _korpus_rgss(pr):
+    ruby = cari_ruby()
+    data_dir = ci(pr.root, "data")
+    if not ruby or not data_dir:
+        return []
+    helper = os.path.join(pr.kerja, "rgss_rujukan.rb")
+    with open(helper, "w", encoding="utf-8") as f:
+        f.write(RUBY_HELPER.split("spec = JSON.parse")[0] + RUBY_RUJUKAN)
+    out = os.path.join(pr.kerja, "_rujukan.json")
+    sumber = os.path.join(pr.asli, os.path.relpath(data_dir, pr.folder))   # baca dari salinan asli bila ada
+    subprocess.run([ruby, helper, data_dir, sumber, out], capture_output=True, text=True)
+    if not os.path.exists(out):
+        return []
+    hasil = [tuple(x) for x in baca_json(out)]
+    os.remove(out)
+    return hasil
+
+
+def pindai_rujukan(pr, entries):
+    """Poin 13b. Nama/istilah database & System yang ditemukan di script, plugin, notetag, atau perintah
+    script/komentar event dianggap DIPAKAI sebagai pengenal: ditahan (dirujuk) dan tidak diterjemahkan/disuntik
+    sampai disetujui ("boleh": true). Nama 1 huruf selalu ditahan (terlalu mudah cocok di mana saja)."""
+    risk = [e for e in entries if berisiko(e)]
+    for e in entries:
+        e.pop("dirujuk", None)
+    if not risk:
+        return 0
+    print(f"  Memindai rujukan {len(risk)} nama/istilah di script, plugin & notetag...")
+    korpus = _korpus_rgss(pr) if pr.engine == "RGSS" else _korpus_mv(pr)
+    gabung = "\x00".join(t for _, t in korpus)
+    n = 0
+    for e in risk:
+        o = e["original"].strip()
+        if len(re.sub(r"\s", "", o)) <= 1:
+            e["dirujuk"] = ["nama 1 huruf: terlalu mudah cocok di kode, ditahan demi aman"]
+        elif o in gabung:
+            e["dirujuk"] = [lbl for lbl, t in korpus if o in t][:3]
+        if e.get("dirujuk"):
+            n += 1
+    if n:
+        print(f"  {n} dari {len(risk)} dipakai script/plugin/notetag -> ditahan di teks/{REL_DIRUJUK}")
+        print("  (setujui satu per satu di editor bila yakin aman; lokasinya tercatat di kolom 'dirujuk')")
+    return n
+
+
+def nama_peta(pr):
+    """{"3": "Desa Awal"} dari MapInfos (nama di editor) atau displayName."""
+    data_dir = ci(pr.root, "data")
+    if not data_dir:
+        return {}
+    if pr.engine in ("MV", "MZ"):
+        f = ci(data_dir, "MapInfos.json")
+        if not f:
+            return {}
+        return {str(m["id"]): str(m.get("name") or "") for m in baca_json(f) if isinstance(m, dict) and m.get("id")}
+    if pr.engine == "RGSS" and cari_ruby():
+        f = next((os.path.join(data_dir, n) for n in os.listdir(data_dir) if n.lower().startswith("mapinfos.")), None)
+        if not f:
+            return {}
+        helper = os.path.join(pr.kerja, "rgss_peta.rb")
+        with open(helper, "w", encoding="utf-8") as fh:
+            fh.write(RUBY_HELPER.split("spec = JSON.parse")[0] + r'''
+d = muat(ARGV[0]); h = {}
+d.each { |k, v| h[k.to_s] = ke_utf8(v.instance_variable_get(:@name).to_s) rescue nil } if d.is_a?(Hash)
+File.write(ARGV[1], JSON.generate(h), encoding: 'UTF-8')
+''')
+        out = os.path.join(pr.kerja, "_peta.json")
+        subprocess.run([cari_ruby(), helper, pr.cadangkan(f), out], capture_output=True, text=True)
+        if os.path.exists(out):
+            h = baca_json(out)
+            os.remove(out)
+            return h
+    return {}
+
+

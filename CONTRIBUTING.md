@@ -34,7 +34,7 @@ Butuh JDK 17, Android SDK (compileSdk 35), dan Gradle 8.x. Plugin Chaquopy mengu
 gradle -p android assembleRelease    # atau assembleDebug
 ```
 
-- `penerjemah.py` dan `editor.html` disalin otomatis dari akar repo saat build. Jangan buat salinannya di folder `android/`.
+- `penerjemah.py`, `penerjemah_bagian/`, dan `editor.html` disalin otomatis dari akar repo saat build. Jangan buat salinannya di folder `android/`.
 - Tanpa variabel `KUNCI_FILE`/`KUNCI_PASS`, APK ditandatangani dengan **kunci debug**. APK ini bisa dipasang untuk uji, tetapi tidak bisa memperbarui APK rilis resmi (kunci berbeda).
 - `ffmpeg` dan `pngkecil` (fitur Kecilkan ukuran) dibangun terpisah dengan Android NDK: `bash android/alat/bangun_alat.sh arm64-v8a android/alat/_hasil/arm64-v8a`, lalu taruh hasilnya di `android/app/src/main/jniLibs/<abi>/` seperti langkah *Taruh alat di jniLibs* di `.github/workflows/build.yml`. Tanpa langkah ini aplikasi tetap jalan; hanya fitur kompres yang tidak tersedia.
 - Inti Rust (`inti/`, opsional): `cd inti && cargo test --release && cargo build --release`. `penerjemah.py` menemukan `inti/target/release/libngerti_core.so` sendiri. Untuk Android: `bash inti/bangun_android.sh arm64-v8a` (butuh NDK), lalu taruh `libngerti_core.so` di `jniLibs/<abi>/`. Tanpa pustaka ini semua fitur tetap jalan lewat Python.
@@ -53,7 +53,8 @@ python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 
 | Berkas | Isi |
 |---|---|
-| `penerjemah.py` | Seluruh mesin: deteksi engine, ekstrak, AI, inject, kamus, APK, kompres, penjelajah. Bisa dijalankan sendiri (menu teks) atau diimpor aplikasi. |
+| `penerjemah.py` | Titik masuk: versi, folder kerja, lalu memuat semua berkas `penerjemah_bagian/` berurutan. Bisa dijalankan sendiri (menu teks) atau diimpor aplikasi. |
+| `penerjemah_bagian/` | Seluruh mesin, satu berkas per engine atau fitur: deteksi engine, ekstrak, AI, inject, kamus, APK, kompres, penjelajah. |
 | `editor.html` | Editor terjemahan (satu file, tanpa dependensi). Dipakai di PC, di aplikasi, dan lewat *Edit dari PC*. |
 | `android/app/src/main/python/app_api.py` | Jembatan tampilan ⇄ `penerjemah.py`. Semua fungsi yang boleh dipanggil tampilan ada di `_BOLEH`. Yang berjalan di latar ada di `_BOLEH_LATAR`. |
 | `android/app/src/main/assets/web/index.html` | Tampilan aplikasi (satu halaman). `panduan.html`: panduan pemula. |
@@ -63,32 +64,40 @@ python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 | `inti/` | Inti Rust `ngerti_core` (C ABI): `arsip.rs` (RGSS), `biner.rs` (XOR, pindai Unity), `kompresi.rs` (zstd, FastLZ), `glosarium.rs` (Aho-Corasick). Setiap fungsi wajib punya padanan Python yang hasilnya identik (`tests/tes_lanjut.py`). |
 | `tests/` | Uji regresi. |
 
-`penerjemah.py` cukup besar (±25.000 baris). Isinya dibagi dengan judul `# ====` dan bisa dicari dengan judul ini:
+Mesin penerjemah (±30.000 baris) dipecah di folder `penerjemah_bagian/`, satu berkas per engine atau fitur. `penerjemah.py` hanya berisi versi, folder kerja, dan daftar `BAGIAN`, lalu menjalankan berkas-berkas itu **berurutan di namespace `penerjemah` sendiri**. Akibatnya:
 
-| Judul bagian | Isi |
+- Nama dari berkas sebelumnya langsung bisa dipakai tanpa `import`, sama seperti saat semuanya masih satu berkas. Editor atau linter bisa menandai nama itu "tidak dikenal"; itu wajar.
+- Urutan di `BAGIAN` penting: berkas yang memakai nama saat dimuat (misalnya `VN_ENGINE` di `daftar_engine_vn.py`) harus ada sesudah berkas yang membuat nama itu.
+- `P.nama = ...` dari luar (tes, `app_api.py`) tetap berlaku untuk semua berkas, karena semuanya memakai satu namespace.
+- Impor `penerjemah`, jangan berkas di `penerjemah_bagian/`.
+
+| Berkas di `penerjemah_bagian/` | Isi |
 |---|---|
-| `PENGATURAN`, `UTILITAS` | `DEFAULT` (semua pengaturan dan nilai bawaannya), baca/tulis berkas |
-| `CADANGAN FILE ASLI` | `class Proyek`: folder kerja `_kerja/<game>/`, cadangan, pemulihan |
-| `DETEKSI ENGINE` | `deteksi_game()` |
-| `PENGAMAN UMUM SAAT INJECT` | `tag_sama()`: kode game di terjemahan wajib sama dengan aslinya |
-| `TYRANOSCRIPT`, `RPG MAKER MV / MZ`, `RPG MAKER XP / VX / VX ACE` | ekstrak/inject per engine |
-| `LAPISAN AI` | Gemini/Groq/OpenRouter, banyak key, kuota, cooldown |
-| `PENERJEMAHAN` | `terjemah()`: batch, prompt, konteks tokoh, istilah |
-| `REN'PY`, `KIRIKIRI`, `ENGINE VISUAL NOVEL TAMBAHAN` | engine VN; daftar di `VN_ENGINE` |
-| `UNREAL`, `GAMEMAKER`, `GODOT`, `UNITY` | engine lain |
-| `APK` | bongkar/kemas APK, *APK dari game PC*, debug & **Uji main** (`peta_uji`, `proses_sesi_uji`, teks lolos) |
-| `KOMPRES UNTUK ANDROID` | gambar/audio/video |
-| `KAMUS v2`, `ISTILAH`, `EKSPOR / IMPOR` | memori terjemahan, glosarium, cek mutu, patch |
-| `ALAT EDITOR LANJUT`, `MESIN TERJEMAHAN NON-AI` | statistik, cari & ganti, Google/DeepL |
-| `GAMBAR`, `TEKS DI GAMBAR` | gambar pengganti, Gemini Vision |
-| `ANALISIS AWAL` | ringkasan cerita, profil tokoh |
-| `PENYIMPANAN TEKS PER BAGIAN` | `_kerja/<game>/teks/*.json` |
-| `AKSI UTAMA` | `aksi_ekstrak`, `aksi_inject`, pulihkan |
-| `MENU`, `PENJELAJAH FILE GAME` | menu teks, penjelajah berkas |
+| `pengaturan`, `utilitas` | `DEFAULT` (semua pengaturan dan nilai bawaannya), baca/tulis berkas |
+| `proyek` | `class Proyek`: folder kerja `_kerja/<game>/`, cadangan, pemulihan |
+| `kemasan_arsip` | arsip RGSS, `package.nw`, `app.asar` |
+| `deteksi_engine` | `deteksi_game()` |
+| `pengaman_inject` | `tag_sama()`: kode game di terjemahan wajib sama dengan aslinya |
+| `tyrano`, `rpgm_mv_mz`, `rpgm_xp_vx_ace`, `rpgm_2000_2003`, `wolf_rpg` | ekstrak/inject per engine |
+| `ai` | Gemini/Groq/OpenRouter, banyak key, kuota, cooldown |
+| `penerjemahan` | `terjemah()`: batch, prompt, konteks tokoh, istilah |
+| `renpy`, `kirikiri`, `vn_umum`, `vn_*`, `vn_twine` | engine VN (`vn_umum` berisi fungsi bersama); daftar di `daftar_engine_vn` (`VN_ENGINE`) |
+| `unreal`, `gamemaker`, `teks_terstruktur`, `godot`, `unity` | engine lain |
+| `apk` | bongkar/kemas APK, *APK dari game PC*, debug & **Uji main** (`peta_uji`, `proses_sesi_uji`, teks lolos) |
+| `plugin_runtime` | pemutar/templat engine tambahan yang diunduh saat dipakai |
+| `kompres` | gambar/audio/video |
+| `kamus`, `istilah_mutu`, `ekspor_impor`, `penyimpanan` | memori terjemahan, glosarium, cek mutu, patch, ruang penyimpanan |
+| `editor_lanjut`, `mesin_non_ai` | statistik, cari & ganti, Google/DeepL |
+| `tampilan`, `cek_ai` | progress bar, cek key & kuota AI |
+| `gambar_pengganti`, `teks_di_gambar` | gambar pengganti, Gemini Vision |
+| `analisis_awal`, `kotak_dialog_rpgm`, `tinjau` | ringkasan cerita, profil tokoh, ukuran kotak dialog, `tinjau.json` |
+| `teks_per_bagian` | `_kerja/<game>/teks/*.json` |
+| `aksi_utama`, `qa_lokal`, `save_helper` | `aksi_ekstrak`, `aksi_inject`, pulihkan, laporan QA, alat save |
+| `menu`, `penjelajah` | menu teks, penjelajah berkas |
 
 ### Menambah engine baru (visual novel)
 
-1. Tulis tiga fungsi: `xx_cek(folder)` mengenali game, `xx_ekstrak(pr)` mengembalikan daftar entri `{"file", "path", "original", "translation": "", "kind"}`, dan `xx_inject(pr, entries, lap)` menulis terjemahan kembali.
+1. Buat berkas `penerjemah_bagian/vn_xx.py` dan tambahkan `"vn_xx"` ke `BAGIAN` di `penerjemah.py`, sebelum `daftar_engine_vn`. Di berkas itu tulis tiga fungsi: `xx_cek(folder)` mengenali game, `xx_ekstrak(pr)` mengembalikan daftar entri `{"file", "path", "original", "translation": "", "kind"}`, dan `xx_inject(pr, entries, lap)` menulis terjemahan kembali.
 2. Buat pola kode `KODE_XX`, yaitu regex untuk kode/tag yang tidak boleh diubah AI.
 3. Daftarkan di `VN_ENGINE` dan di `NAMA_MESIN`.
 4. Tambahkan pembuat game sintetis di `tests/buat_sampel.py`, supaya `tests/jalankan.py` menguji ekstrak → inject dua kali.

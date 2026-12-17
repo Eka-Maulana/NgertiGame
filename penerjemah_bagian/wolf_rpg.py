@@ -1,0 +1,326 @@
+# Bagian dari penerjemah.py (wolf_rpg). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ---------------------------------------------------------- Wolf RPG Editor (data lepas: Data/MapData/*.mps,
+# Data/BasicData/CommonEvent.dat, *DataBase.dat). Struktur diurai hanya untuk MENCARI posisi string; string lalu
+# diganti di tempat (panjang string tersimpan lokal, tidak ada offset global), sehingga bagian lain file utuh.
+# Arsip .wolf (terkemas/terenkripsi) perlu dibongkar dulu dengan alat seperti UberWolf/WolfDec.
+KODE_WOLF = re.compile(r"\\(?:cself|cdb|udb|sdb|self|sys|space|ax|ay|font|img|ruby|[a-zA-Z])\[[^\]\n]*\]"
+                       r"|\\[-.^|!<>_EN]|<[CLR]>|\\\\")
+WOLF_MAGIC_PETA = b"WOLFM"
+WOLF_MAGIC_CE = bytes([0x00, 0x57, 0x00, 0x00, 0x4F, 0x4C, 0x00, 0x46, 0x43, 0x00, 0x8F])
+WOLF_MAGIC_DB = bytes([0x57, 0x00, 0x00, 0x4F, 0x4C, 0x00, 0x46, 0x4D, 0x00, 0xC1])
+WOLF_PESAN, WOLF_PILIH, WOLF_GAMBAR = 101, 102, 150
+
+
+class _WolfBaca:
+    def __init__(self, b, enc="cp932"):
+        self.b, self.p, self.enc = b, 0, enc
+        self.str = []                        # [(posisi_awal_int_panjang, panjang_total, teks, jenis)]
+
+    def u8(self):
+        v = self.b[self.p]
+        self.p += 1
+        return v
+
+    def i32(self):
+        v = struct.unpack_from("<i", self.b, self.p)[0]
+        self.p += 4
+        return v
+
+    def lewat(self, n):
+        if self.p + n > len(self.b):
+            raise ValueError("data terpotong")
+        self.p += n
+
+    def cocok(self, data):
+        if self.b[self.p:self.p + len(data)] != data:
+            raise ValueError(f"penanda tidak cocok di {self.p:#x}")
+        self.p += len(data)
+
+    def s(self, catat=None):
+        awal = self.p
+        n = self.i32()
+        if n < 0 or self.p + n > len(self.b):
+            raise ValueError(f"string rusak di {awal:#x}")
+        raw = self.b[self.p:self.p + n]
+        self.p += n
+        t = raw[:-1].decode(self.enc, "replace") if n else ""
+        if catat:
+            self.str.append((awal, 4 + n, t, catat))
+        return t
+
+
+def wolf_perintah(r, kumpul):
+    """Satu perintah event. kumpul(cid, jenis) -> jenis string yang dicatat (atau None)."""
+    nargs = r.u8() - 1
+    cid = r.i32()
+    args = [r.i32() for _ in range(max(0, nargs))]
+    r.u8()                                   # indent
+    nstr = r.u8()
+    for k in range(nstr):
+        jenis = None
+        if cid == WOLF_PESAN and k == 0:
+            jenis = "dialog"
+        elif cid == WOLF_PILIH:
+            jenis = "pilihan"
+        elif cid == WOLF_GAMBAR and k == 0 and args and ((args[0] >> 4) & 7) == 2:
+            jenis = "sistem"                 # gambar berupa teks
+        r.s(kumpul(cid, jenis, k) if jenis else None)
+    akhir = r.u8()
+    if akhir == 1:                           # perintah gerak: rute
+        r.lewat(6)
+        for _ in range(r.i32()):
+            r.u8()
+            n = r.u8()
+            r.lewat(4 * n)
+            r.cocok(b"\x01\x00")
+    elif akhir != 0:
+        raise ValueError(f"akhir perintah tak dikenal ({akhir}) di {r.p:#x}")
+
+
+def wolf_daftar_perintah(r, label):
+    n = r.i32()
+    if not 0 <= n < 1_000_000:
+        raise ValueError("jumlah perintah tidak wajar")
+    for i in range(n):
+        wolf_perintah(r, lambda cid, jenis, k, i=i: (f"{label}.C{i}" + (f".{k}" if cid == WOLF_PILIH else ""), jenis))
+
+
+def wolf_urai_peta(b, enc):
+    r = _WolfBaca(b, enc)
+    if b[10:15] != WOLF_MAGIC_PETA:
+        raise ValueError("bukan peta Wolf")
+    r.p = 0x14
+    if r.i32() != 0x64:
+        raise ValueError("versi peta tidak didukung")
+    r.u8()
+    r.s()                                    # string kepala
+    r.i32()                                  # tileset
+    w, h = r.i32(), r.i32()
+    r.i32()
+    r.lewat(w * h * 3 * 4)
+    while (ind := r.u8()) == 0x6F:
+        r.cocok(b"\x39\x30\x00\x00")
+        eid = r.i32()
+        r.s()                                # nama event
+        r.lewat(8)
+        r.i32()
+        r.cocok(b"\x00\x00\x00\x00")
+        hal = 0
+        while (ih := r.u8()) == 0x79:
+            r.i32()
+            r.s()                            # grafis
+            r.lewat(4 + 1 + 4 + 16 + 16 + 4 + 1 + 1)
+            for _ in range(r.i32()):         # rute gerak halaman
+                r.u8()
+                n = r.u8()
+                r.lewat(4 * n)
+                r.cocok(b"\x01\x00")
+            wolf_daftar_perintah(r, f"E{eid}.P{hal}")
+            r.cocok(b"\x03\x00\x00\x00")
+            r.lewat(3)
+            if r.u8() != 0x7A:
+                raise ValueError("akhir halaman event tidak cocok")
+            hal += 1
+        if ih != 0x70:
+            raise ValueError("penanda halaman event tidak cocok")
+    if ind != 0x66 or r.p != len(b):
+        raise ValueError("peta tidak terbaca utuh")
+    return r.str
+
+
+def wolf_urai_ce(b, enc):
+    r = _WolfBaca(b, enc)
+    r.cocok(WOLF_MAGIC_CE)
+    for _ in range(r.i32()):
+        if r.u8() != 0x8E:
+            raise ValueError("penanda common event tidak cocok")
+        ceid = r.i32()
+        r.i32()
+        r.lewat(7)
+        r.s()                                # nama
+        wolf_daftar_perintah(r, f"CE{ceid}")
+        r.s()
+        r.s()                                # keterangan
+        if r.u8() != 0x8F:
+            raise ValueError("penanda data common event tidak cocok")
+        m = b"\x0a\x00\x00\x00"
+        r.cocok(m)
+        for _ in range(10):
+            r.s()
+        r.cocok(m)
+        r.lewat(10)
+        r.cocok(m)
+        for _ in range(10):
+            for _ in range(r.i32()):
+                r.s()
+        r.cocok(m)
+        for _ in range(10):
+            r.lewat(4 * r.i32())
+        r.lewat(0x1D)
+        for _ in range(100):
+            r.s()
+        if r.u8() != 0x91:
+            raise ValueError("penanda 0x91 tidak cocok")
+        r.s()
+        ind = r.u8()
+        if ind == 0x92:
+            r.s()
+            r.i32()
+            if r.u8() != 0x92:
+                raise ValueError("penanda 0x92 tidak cocok")
+        elif ind != 0x91:
+            raise ValueError("penanda akhir common event tidak cocok")
+    if r.u8() != 0x8F:
+        raise ValueError("akhir CommonEvent.dat tidak cocok")
+    return r.str
+
+
+def wolf_crypt(data, seeds):
+    d = bytearray(data)
+    for s, seed in enumerate(seeds):
+        for i in range(0, len(d), (1, 2, 5)[s]):
+            seed = (seed * 0x343FD + 0x269EC3) & 0xFFFFFFFF
+            d[i] ^= (seed >> 28) & 7
+    return bytes(d)
+
+
+def wolf_buka_db(raw):
+    """-> (kepala, isi_terbuka, terenkripsi)"""
+    if raw[0] == 0:
+        return raw[:1], raw[1:], False
+    kepala = raw[:10]
+    return kepala, wolf_crypt(raw[10:], [kepala[i] for i in (0, 3, 9)]), True
+
+
+def wolf_urai_db(isi, terenkripsi, enc, label):
+    r = _WolfBaca(isi, enc)
+    if terenkripsi:
+        r.u8()
+    else:
+        r.cocok(WOLF_MAGIC_DB)
+    for t in range(r.i32()):
+        r.cocok(b"\xfe\xff\xff\xff")
+        r.i32()
+        info = [r.i32() for _ in range(r.i32())]
+        n_int = sum(1 for x in info if x < 0x07D0)
+        n_str = len(info) - n_int
+        for d in range(r.i32()):
+            r.lewat(4 * n_int)
+            for k in range(n_str):
+                r.s((f"{label}.T{t}.D{d}.S{k}", "database"))
+    if r.p < len(isi) and r.u8() != 0xC1:
+        raise ValueError("akhir database tidak cocok")
+    return r.str
+
+
+def wolf_dir(pr):
+    data = ci(pr.root, "Data")
+    return data
+
+
+def wolf_cek(d, isi):
+    data = ci(d, "Data")
+    if not data or not os.path.isdir(data):
+        return False
+    basic = ci(data, "BasicData")
+    return bool(basic and (ci(basic, "CommonEvent.dat") or ci(basic, "Game.dat")) and ci(data, "MapData"))
+
+
+def wolf_file(pr):
+    """-> [(rel, jenis)] jenis: peta | ce | db"""
+    data = wolf_dir(pr)
+    out = []
+    basic, peta = ci(data, "BasicData"), ci(data, "MapData")
+    if basic:
+        for f in sorted(os.listdir(basic)):
+            low = f.lower()
+            rel = os.path.relpath(os.path.join(basic, f), pr.root).replace(os.sep, "/")
+            if low == "commonevent.dat":
+                out.append((rel, "ce"))
+            elif low.endswith("database.dat"):
+                out.append((rel, "db"))
+    if peta:
+        for f in sorted(os.listdir(peta)):
+            if f.lower().endswith(".mps"):
+                out.append((os.path.relpath(os.path.join(peta, f), pr.root).replace(os.sep, "/"), "peta"))
+    return out
+
+
+def _wolf_urai(pr, rel, jenis, enc):
+    raw = _baca(pr.cadangkan(os.path.join(pr.root, rel)), "rb")
+    if jenis == "db":
+        kepala, isi, kunci = wolf_buka_db(raw)
+        return wolf_urai_db(isi, kunci, enc, "DB"), (kepala, isi, kunci)
+    return (wolf_urai_peta if jenis == "peta" else wolf_urai_ce)(raw, enc), (b"", raw, False)
+
+
+def _wolf_teks(t):
+    return t.replace("\r\n", "\n")
+
+
+def _wolf_ada_teks(t):
+    return bool(re.search(r"[^\W\d_]", KODE_WOLF.sub("", t))) and not re.fullmatch(r"[\w./\\ -]+\.\w{2,4}", t.strip())
+
+
+def wolf_ekstrak(pr):
+    enc = "cp932"
+    entries, gagal = [], []
+    for rel, jenis in wolf_file(pr):
+        try:
+            daftar, _ = _wolf_urai(pr, rel, jenis, enc)
+        except (ValueError, IndexError, struct.error) as ex:
+            gagal.append(f"{rel} ({ex})")
+            continue
+        for awal, uk, t, (path, kind) in daftar:
+            t = _wolf_teks(t)
+            if _wolf_ada_teks(t):
+                e = entri(rel, path, t, kind)
+                if jenis != "db":
+                    e["grup"] = f"{os.path.basename(rel)} {path.split('.')[0]}"
+                entries.append(e)
+    if gagal:
+        print(f"  [!] {len(gagal)} file Wolf tidak dikenali formatnya (versi editor lain?), dilewati: " + "; ".join(gagal[:4]))
+    return entries
+
+
+def wolf_inject(pr, entries, lap):
+    enc = "cp932"
+    per_file = {}
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_WOLF, lap)
+        if tl is not None:
+            per_file.setdefault(e["file"], {})[e["path"]] = (tl, e.get("kind"))
+            lap.dipakai += 1
+    n = 0
+    lebar = int(SET.get("wolf_lebar", 50))
+    for rel, jenis in wolf_file(pr):
+        ganti = per_file.get(rel)
+        if not ganti:
+            continue
+        try:
+            daftar, (kepala, isi, kunci) = _wolf_urai(pr, rel, jenis, enc)
+        except (ValueError, IndexError, struct.error):
+            continue
+        out, last = bytearray(), 0
+        for awal, uk, t, (path, kind) in daftar:
+            if path not in ganti:
+                continue
+            tl, _k = ganti[path]
+            if kind == "dialog" and lebar > 0:
+                tl = "\n".join(bungkus(b, lebar, satukan=False) if b.strip() else b for b in tl.split("\n"))
+            if "\r\n" in t:
+                tl = tl.replace("\n", "\r\n")
+            raw = teks_sjis_aman(tl).encode(enc, "replace") + b"\0"
+            out += isi[last:awal] + struct.pack("<i", len(raw)) + raw
+            last = awal + uk
+        out += isi[last:]
+        data = bytes(out)
+        if jenis == "db":
+            data = kepala + (wolf_crypt(data, [kepala[i] for i in (0, 3, 9)]) if kunci else data)
+        tulis_atomik(os.path.join(pr.root, rel), data)
+        n += 1
+    return n
+
+

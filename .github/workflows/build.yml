@@ -29,7 +29,7 @@ jobs:
         run: |
           cd inti && cargo test --release && cargo build --release
       - name: Cek sintaks
-        run: python -m py_compile penerjemah.py android/app/src/main/python/*.py
+        run: python -m py_compile penerjemah.py penerjemah_bagian/*.py android/app/src/main/python/*.py
       - name: Jalankan uji semua engine
         run: python tests/jalankan.py "$RUNNER_TEMP/uji"
       - name: Uji plugin EasyRPG (unduh resmi + buat APK RPG Maker 2000)

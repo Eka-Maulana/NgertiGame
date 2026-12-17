@@ -1,0 +1,136 @@
+# Bagian dari penerjemah.py (pengaturan). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# PENGATURAN
+# ==========================================================
+DEFAULT = {
+    "gemini_keys": [],            # boleh banyak (akun berbeda = kuota terpisah)
+    "groq_keys": [],
+    "openrouter_keys": [],
+    "penyedia_utama": "gemini",   # "gemini" | "groq" | "openrouter"
+    "openrouter_gratis": True,    # OpenRouter: hanya model gratis (akhiran :free)
+    "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol"
+    "bahasa_tujuan": "Indonesia",  # "Indonesia" | "Inggris"
+    "saring_bahasa": False,       # True = hanya terjemahkan bahasa_sumber; teks bahasa lain dibiarkan apa adanya
+    "konfirmasi_mulai": True,     # tampilkan perkiraan pemakaian + tawaran uji 30 baris sebelum menerjemahkan
+    "pakai_kamus": True,          # pakai ulang terjemahan yang sama persis (hemat AI)
+    "kamus_global": True,         # bagikan teks pendek (menu/istilah) antar game
+    "pekerja": 0,                 # request paralel; 0 = otomatis (3 per API key, maks 16)
+    "hemat_daya": True,           # Android: kurangi pekerja saat baterai <= 20% (tidak dicas) atau HP panas (>= 42 C)
+    "maks_karakter_batch": 6500,
+    "maks_baris_batch": 75,
+    "jumlah_konteks": 3,
+    "rapikan_paragraf": True,     # RPG Maker: baris-baris satu dialog disatukan lalu diisi penuh sampai batas lebar sebelum pindah baris
+    "faktor_px": 0.97,           # mode piksel (kotak dibaca dari file game): batas dikali faktor ini sebagai sisa aman
+    "faktor_lebar": 0.8,         # mode otomatis: lebar batas = lebar baris asli x faktor ini (huruf Latin biasanya lebih lebar dari kolom kanji; turunkan bila teks masih melebar)
+    "mode_bungkus": "otomatis",   # RPG Maker: "otomatis" (lebar dari teks asli game) | "tetap" | "mati"
+    "lebar_bungkus": 44,          # dipakai bila mode_bungkus = "tetap" (kolom; huruf kanji/kana dihitung 2)
+    "lebar_jenis": {"dialog": 0, "deskripsi": 0, "pesan": 0},  # RPG Maker: lebar per jenis teks (kolom, kanji = 2); 0 = ikut aturan biasa
+    "maks_baris_kotak": 4,        # RPG Maker: maks baris per kotak dialog (kelebihan dipecah ke kotak baru)
+    "buat_patch_xp3": True,       # KiriKiri: selain file .ks lepas, buat juga patch.xp3
+    "rgss_skrip_teks": False,  # RPG Maker VX/Ace/XP: ikut ambil teks Jepang di Comment (108) dan string di Script (355) pada event
+    "analisis_awal": "tanya",  # ringkasan cerita + tokoh sebelum menerjemahkan: tanya (tunjukkan, boleh diedit) | otomatis | mati (pakai glosarium biasa)
+    "ekstrak_tinjau": True,   # teks berisiko (komentar/script/plugin) diekstrak ke tinjau.json untuk disetujui dulu (boleh: true) sebelum diterjemahkan & disuntik
+    "aturan_nama": "romaji",  # nama diri tidak diartikan; nama Jepang ditulis Romaji (alfabet Latin umum): romaji | bebas
+    "pertahankan_sapaan": True,  # sapaan Jepang setelah nama dipertahankan: Sakura-chan, Tanaka-senpai (False = Kak/Pak/Bu)
+    "lanjut_otomatis": True,      # aplikasi Android: kuota AI habis -> terjemahan dilanjutkan sendiri setelah kuota pulih
+    "gambar_ukuran": "pad",  # gambar pengganti beda ukuran dari asli: pad (rasio tetap, bingkai transparan) | crop | resize/paksa (bisa melar) | otomatis (hanya bila rasio sama) | mati
+    "mode_hemat_batch": False,    # Gemini Batch API: semua permintaan dikirim sekaligus, biaya ±50%, hasil diambil belakangan (s/d 24 jam)
+    "mode_mesin": "ai",           # ai | cadangan (sisa yang gagal/kuota habis diisi Google/DeepL) | campur (teks pendek menu/item lewat Google/DeepL)
+    "mesin_bantu": "google",      # mesin non-AI: google (gratis, eksperimental) | google_resmi (key) | deepl (key)
+    "deepl_key": "",
+    "google_key": "",
+    "mesin_batas_harian": {},     # {"google": 150000, ...} karakter per hari; kosong = bawaan
+    "tombol_mesin": True,         # editor: tampilkan tombol 🌐 terjemah mesin per baris
+    "penyedia_lain": [],          # penyedia kompatibel OpenAI: [{"nama":"openrouter","base":"https://openrouter.ai/api/v1","keys":["..."],"models":["..."]}]
+    "fase_jeda": [0, 1.5, 3, 6, 12, 25], # jeda tambahan PER key+model; naik tiap kena limit, turun cepat bila lancar
+    "jeda_min": 0.3,              # jarak minimum antar awal request (semua pekerja)
+    "paralel_model": 2,           # request bersamaan per key+model (jarak antar awal request tetap dijaga)
+    "tunggu_utama": 10,           # detik; penyedia utama sibuk/menjaga jarak sebentar -> ditunggu, bukan pindah ke penyedia lain
+    "jeda_dasar_lain": 2.0,  # jarak minimum antar awal request (semua pekerja)
+    "maks_tunggu": 1200,          # detik menunggu bila semua kombinasi cooldown, lalu berhenti (progres aman)
+    "simpan_tiap": 15,            # detik; simpan hasil (folder teks/) berkala (bukan tiap batch) agar tidak lambat di HP
+    "db_mode": "aman",        # RPG Maker database & System: "aman" (nama/istilah yang dipakai script/plugin ditahan) | "dialog" (hanya event) | "semua"
+    "rgss_lewati": [],            # RPG Maker (semua versi): file data yang tidak disentuh sama sekali (boleh pola: map*)
+    "riwayat_maks": 5,            # jumlah titik pulih Inject yang disimpan (game dalam kemasan besar: maks 2)
+    "gunakan_rust_core": True,    # pakai pustaka inti Rust (ngerti_core) bila ada: XOR/RGSS/Unity/zstd/glosarium lebih cepat
+    "unity_pindai_biner": True,   # Unity: pindai string di MonoBehaviour tanpa typetree (data skrip mentah)
+    "verifikasi_pasca_kompilasi": True,  # cek APK hasil (perataan .so/arsc, tanda tangan) setelah dibuat
+    "batas_ruang_kosong_gb": 2.0,  # peringatan bila sisa ruang setelah proses besar di bawah angka ini (GB)
+    "auto_arsip_proyek_hari": 30,  # proyek tidak disentuh lebih dari N hari dengan progres < 10% = terbengkalai
+    "kecualikan_tileset_kompresi": True,  # Kompres: tileset/karakter/system hanya lossless (cegah garis hitam antar-tile)
+    "fix_garis_hitam_webview": True,  # APK dari game PC: sisipkan OCG_TILE_FIX (PIXI ROUND_PIXELS/NEAREST)
+    "mode_render_apk": "tajam",   # tajam (pixel-art, tanpa garis) | halus (ilustrasi HD)
+    "apk_mode_layar": "normal",   # normal (rasio asli) | stretch (penuh satu layar)
+    "apk_mode_kontrol": "gamepad",  # gamepad | touchscreen | mati  (RPG Maker MV/MZ)
+    "apk_tipe_pad": "dpad",       # dpad | dpad8 | analog
+    "apk_cheat": False,           # tambah menu cheat di APK RPG Maker
+    "qa_sebelum_inject": True,    # audit QA lokal + pulihkan \\N[x] rusak sebelum Inject (laporan_qa.json)
+    "atlas_otomatis": True,       # gambar atlas/sprite sheet dipotong per sprite sebelum dibaca AI (lebih akurat)
+    "video_hardware": True,       # kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec) bila ada
+    "video_tinggi_maks": 0,       # kecilkan resolusi video ke tinggi ini saat kompres (0 = resolusi asli)
+    "area_kerja_internal": True,  # Android: berkas sementara (kompres, kemas APK) dikerjakan di cacheDir lalu dipindah
+    "kompres_webp": True,         # MV/MZ/Tyrano: gambar > 150 KB disimpan WebP lossy (nama berkas tetap)
+    "openrouter_tanpa_log": True, # OpenRouter: hanya provider yang tidak menyimpan/melatih data (data_collection: deny)
+    "gerbang_batch": "longgar",   # longgar = batch paralel, berhenti bila format balasan rusak beruntun | ketat = batch
+                                  # berurutan; batch berikutnya hanya bila batch ini lolos cek format + kode | mati
+    "gerbang_gagal_beruntun": 4,  # mode longgar: berapa batch beruntun berformat rusak sebelum berhenti (fail-fast)
+    "batas_mirip": 0.85,          # kamus: kalimat MIRIP (>= batas ini) dikirim ke AI sebagai referensi
+    "batas_ui": True,             # RPG Maker: teks menu/nama yang terjemahannya terlalu lebar dikembalikan ke asli
+    "toleransi_ui": 1.3,          # batas lebar UI = lebar teks asli x angka ini (minimal 8/10/14 kolom per jenis)
+    "tingkat_kompres": "sedang",  # Kompres untuk Android: ringan | sedang (85%) | kuat (75%)
+    "format_balasan": "otomatis",  # otomatis = minta balasan JSON terstruktur bila model mendukung | baris = 'ID|teks' saja
+    "sertakan_js": True,          # RPG Maker MV/MZ: ikut ekstrak teks di plugins.js & js/plugins/*.js
+    "model_gemini": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
+                     "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-3-flash-preview",
+                     "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemma-4-31b-it", "gemma-4-26b-a4b-it"],
+    "model_groq": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3-32b", "openai/gpt-oss-20b",
+                   "meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct",
+                   "llama-3.1-8b-instant"],
+    # OpenRouter: urutan pilihan; daftar model gratis yang aktif diambil otomatis dari openrouter.ai/api/v1/models
+    "model_openrouter": ["deepseek/deepseek-chat-v3.1:free", "deepseek/deepseek-chat-v3-0324:free",
+                         "qwen/qwen3-235b-a22b:free", "openai/gpt-oss-120b:free",
+                         "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free",
+                         "mistralai/mistral-small-3.2-24b-instruct:free", "openai/gpt-oss-20b:free"],
+}
+SET = {}
+
+
+def muat_pengaturan():
+    global SET
+    SET = json.loads(json.dumps(DEFAULT))
+    if os.path.exists(FILE_SET):
+        try:
+            with open(FILE_SET, encoding="utf-8") as f:
+                SET.update(json.load(f))
+        except Exception as e:
+            print(f"[Peringatan] pengaturan.json rusak ({e}), memakai bawaan.")
+    if SET.get("db_mode") in ("lewati", "nama"):       # pengaturan versi lama -> mode aman per kolom
+        print(f"[Info] db_mode '{SET['db_mode']}' diganti 'aman': deskripsi & pesan diterjemahkan, nama yang dipakai "
+              "script/plugin ditahan otomatis. Ubah di Pengaturan 17 bila perlu.")
+        SET["db_mode"] = "aman"
+        if [str(x).lower() for x in SET.get("rgss_lewati", [])] == ["system"]:
+            SET["rgss_lewati"] = []
+        simpan_json(FILE_SET, SET)
+    for jenis in ("gemini_keys", "groq_keys", "openrouter_keys"):   # buang isian yang jelas bukan key (mis. "1")
+        bersih = []                       # + buang karakter tak terlihat yang ikut tersalin (mis. U+200E, spasi lebar nol)
+        for k in SET.get(jenis, []):
+            k = bersihkan_key(k)
+            if len(k) >= 20 and k not in bersih:
+                bersih.append(k)
+        if bersih != SET.get(jenis, []):
+            SET[jenis] = bersih
+            simpan_json(FILE_SET, SET)
+    if not SET["gemini_keys"]:
+        SET["gemini_keys"] = [bersihkan_key(v) for k, v in sorted(os.environ.items()) if k.startswith("GEMINI_API_KEY") and v.strip()]
+    if not SET["groq_keys"]:
+        SET["groq_keys"] = [bersihkan_key(v) for k, v in sorted(os.environ.items()) if k.startswith("GROQ_API_KEY") and v.strip()]
+    if not SET.get("openrouter_keys"):
+        SET["openrouter_keys"] = [bersihkan_key(v) for k, v in sorted(os.environ.items()) if k.startswith("OPENROUTER_API_KEY") and v.strip()]
+
+
+def simpan_pengaturan():
+    simpan_json(FILE_SET, SET)
+
+

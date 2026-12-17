@@ -1,0 +1,378 @@
+# Bagian dari penerjemah.py (tyrano). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# TYRANOSCRIPT
+# ==========================================================
+TAG_ATTR = {"glink": ("text",), "ptext": ("text",), "mtext": ("text",), "chara_new": ("jname",), "dialog": ("text",)}
+RE_TAG = re.compile(r"\[(\w+)((?:[^\[\]\n\"']|\"[^\"\n]*\"|'[^'\n]*'|\[[^\[\]\n]*\])*)\]")
+RE_TAG_AT = re.compile(r"^(\s*@)(\w+)(.*)$")
+RE_AKHIR_P = re.compile(r"\[p(\s[^\]]*)?\]\s*$")
+RE_TUTUP_SCRIPT = re.compile(r"\[(?:endscript|/iscript)\]|^@(?:endscript|/iscript)", re.I)
+RE_TUTUP_HTML = re.compile(r"\[(?:endhtml|/html)\]|^@(?:endhtml|/html)", re.I)
+_RE_ATTR_CACHE = {}
+
+
+def RE_ATTR(a):
+    """Regex atribut a="..." (di-cache: dulu di-compile ulang di setiap iterasi)."""
+    r = _RE_ATTR_CACHE.get(a)
+    if r is None:
+        r = _RE_ATTR_CACHE[a] = re.compile(r"(\b%s\s*=\s*)([\"'])(.*?)\2" % a)
+    return r
+
+
+def tag_attr_efektif():
+    """TAG_ATTR bawaan + tambahan pengguna (pengaturan 'tyrano_tag_ekstra': {"tag": ["atribut", ...]})."""
+    t = dict(TAG_ATTR)
+    for k, v in (SET.get("tyrano_tag_ekstra") or {}).items():
+        t[str(k).lower()] = tuple(v) if isinstance(v, (list, tuple)) else (str(v),)
+    return t
+
+
+def tag_di_baris(b):
+    """[(nama_tag, isi_atribut)] untuk bentuk [tag ...] maupun baris '@tag ...' (setara di TyranoScript)."""
+    m = RE_TAG_AT.match(b)
+    if m:
+        return [(m.group(2).lower(), m.group(3))]
+    return [(tm.group(1).lower(), tm.group(2)) for tm in RE_TAG.finditer(b)]
+
+
+def _nilai_layak(v):
+    """Nilai atribut yang layak diterjemahkan: ada huruf, dan bukan ekspresi (&...) / makro (%...)."""
+    return bool(HURUF.search(v)) and not v.lstrip().startswith(("&", "%"))
+
+
+def _ambil_chara_name(isi_tag):
+    """Nilai name= pada chara_new, termasuk yang berspasi (name="Akari Koto")."""
+    for pola in (r'\bname\s*=\s*"([^"]*)"', r"\bname\s*=\s*'([^']*)'", r"\bname\s*=\s*([^\s\]]+)"):
+        m = re.search(pola, isi_tag)
+        if m:
+            return m.group(1)
+    return None
+
+
+def tyrano_files(pr):
+    data = ci(pr.root, "data")
+    sc = ci(data, "scenario") if data else None
+    hasil = []
+    if sc:
+        for r, _, fs in os.walk(sc):
+            for f in sorted(fs):
+                if f.lower().endswith(".ks"):
+                    hasil.append(os.path.join(r, f))
+    return sorted(hasil)
+
+
+def _bisa_utf8(b):
+    try:
+        b.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def deteksi_enc(raw):
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return "utf-8", b"\xef\xbb\xbf"
+    if raw.startswith(b"\xff\xfe"):
+        return "utf-16-le", b"\xff\xfe"
+    if raw.startswith(b"\xfe\xff"):
+        return "utf-16-be", b"\xfe\xff"
+    try:
+        raw.decode("utf-8")
+        return "utf-8", b""
+    except UnicodeDecodeError:
+        pass
+    # satu-dua byte rusak tidak boleh membuat seluruh berkas dianggap Shift-JIS (jadi mojibake):
+    # nilai hanya baris ber-non-ASCII (baris ASCII selalu 'valid' di keduanya)
+    na = [b for b in raw.split(b"\n") if any(c >= 0x80 for c in b)]
+    rusak = sum(1 for b in na if not _bisa_utf8(b))
+    if na and rusak <= max(1, int(0.05 * len(na))) and len(na) - rusak >= 4 * rusak:
+        return "utf-8", b""
+    return "cp932", b""
+
+
+_PERINGATAN_KS = set()
+
+
+def _peringatan_sekali(kunci, pesan):
+    if kunci not in _PERINGATAN_KS:
+        _PERINGATAN_KS.add(kunci)
+        print(pesan)
+
+
+def baca_ks(path):
+    """-> (daftar baris, meta=(encoding, bom), gaya baris baru). Mendukung UTF-8, UTF-16 dan Shift-JIS."""
+    raw = kiri_buka_teks(_baca(path, "rb"))       # teks tersamar FE FE -> UTF-16 polos (ditulis polos saat Inject)
+    enc, bom = deteksi_enc(raw)
+    teks = raw[len(bom):].decode(enc, errors="replace")
+    ada_crlf = "\r\n" in teks
+    if ada_crlf and "\n" in teks.replace("\r\n", ""):
+        _peringatan_sekali(("nl", path), f"  [!] {os.path.basename(path)}: akhir baris campuran (CRLF & LF); akan diseragamkan saat Inject")
+    if enc == "utf-8" and "\ufffd" in teks and b"\xef\xbf\xbd" not in raw:
+        _peringatan_sekali(("rusak", path), f"  [!] {os.path.basename(path)}: ada byte UTF-8 rusak (dibaca sebagai '?'); sisa berkas tetap UTF-8")
+    nl = "\r\n" if ada_crlf else "\n"
+    return teks.replace("\r\n", "\n").split("\n"), (enc, bom), nl
+
+
+def _tak_bisa_encode(teks, enc):
+    jumlah = 0
+    for ch in set(teks):
+        if ord(ch) < 128:
+            continue
+        try:
+            ch.encode(enc)
+        except UnicodeEncodeError:
+            jumlah += teks.count(ch)
+    return jumlah
+
+
+def tulis_ks(path, baris, meta, nl):
+    enc, bom = meta
+    teks = nl.join(baris)
+    if enc not in ("utf-8", "utf-16-le", "utf-16-be"):
+        hilang = _tak_bisa_encode(teks, enc)
+        if hilang:
+            print(f"  [!] {os.path.basename(path)}: {hilang} karakter tidak ada di {enc} (mis. emoji) dan akan menjadi '?'. "
+                  f"Hindari karakter itu di terjemahan.")
+    with open(path, "wb") as f:
+        f.write(bom + teks.encode(enc, errors="replace"))
+
+
+def klasifikasi_ks(baris, hash_nama=True, tag_attr=None):
+    tag_attr = tag_attr_efektif() if tag_attr is None else tag_attr
+    """Menghasilkan daftar item: ('teks', a, b) | ('nama', i) | ('attr', i, tag, attr, k)."""
+    item = []
+    in_script = in_html = in_komen = False
+    grup = []
+
+    def flush():
+        if grup:
+            item.append(("teks", grup[0], grup[-1]))
+            grup.clear()
+
+    def atribut(i, raw):
+        hitung = {}
+        for nama_tag, isi in tag_di_baris(raw):
+            for a in tag_attr.get(nama_tag, ()):
+                for am in RE_ATTR(a).finditer(isi):
+                    k = hitung.get((nama_tag, a), 0)
+                    hitung[(nama_tag, a)] = k + 1
+                    if _nilai_layak(am.group(3)):
+                        item.append(("attr", i, nama_tag, a, k))
+
+    for i, raw in enumerate(baris):
+        s = raw.strip()
+        low = s.lower()
+        if in_komen:
+            if "*/" in s:
+                in_komen = False
+            continue
+        if s.startswith("/*"):
+            flush()
+            in_komen = "*/" not in s
+            continue
+        if in_script:
+            if RE_TUTUP_SCRIPT.search(low):
+                in_script = False
+            continue
+        if in_html:
+            if RE_TUTUP_HTML.search(low):
+                in_html = False
+            continue
+        if "[iscript]" in low or low.startswith("@iscript"):
+            flush()
+            in_script = not RE_TUTUP_SCRIPT.search(low)
+            continue
+        if "[html" in low or low.startswith("@html"):
+            flush()
+            in_html = not RE_TUTUP_HTML.search(low)
+            continue
+        if not s or s.startswith((";", "*")):
+            flush()
+            continue
+        if s.startswith("@"):
+            flush()
+            atribut(i, raw)              # @glink/@ptext/... setara dengan [glink]/[ptext]/...
+            continue
+        if s.startswith("#") and hash_nama:
+            flush()
+            if HURUF.search(s[1:]):
+                item.append(("nama", i))
+            continue
+        tanpa_tag = RE_TAG.sub("", s)
+        atribut(i, raw)
+        if HURUF.search(tanpa_tag):
+            grup.append(i)
+            if RE_AKHIR_P.search(s) or len(grup) >= 8:
+                flush()
+        else:
+            flush()
+    flush()
+    return item
+
+
+RE_PEM_KS = re.compile(r"""\[(?:chara_ptext|nm|name|ns)\s+(?:name|t|text)\s*=\s*["']?([^"'\]\s]+)""", re.I)
+RE_PEM_KS_AT = re.compile(r"""^@(?:chara_ptext|nm|name|ns)\s+(?:name|t|text)\s*=\s*["']?([^"'\s]+)""", re.I)
+
+
+def label_per_baris(baris):
+    """Label adegan (*nama_label) yang berlaku di tiap baris .ks -> judul grup di file bagian."""
+    out, cur = [], "(awal)"
+    for raw in baris:
+        s_ = raw.strip()
+        if s_.startswith("*") and len(s_) > 1:
+            cur = s_.split("|")[0]
+        out.append(cur)
+    return out
+
+
+def pembicara_per_baris(baris):
+    """Nama pembicara yang berlaku di tiap baris .ks: '#Nama' / '#Nama:ekspresi' (Tyrano), [chara_ptext name=..],
+    [nm t=..] / @nm (KAG). '#' kosong = narasi. Hanya metadata untuk AI; teks game tidak diubah."""
+    out, cur = [], ""
+    for raw in baris:
+        s_ = raw.strip()
+        if s_.startswith("#"):
+            cur = s_[1:].split(":")[0].strip()
+        else:
+            m = RE_PEM_KS.search(s_) or RE_PEM_KS_AT.match(s_)
+            if m:
+                cur = m.group(1).strip()
+        out.append(cur)
+    return out
+
+
+def tyrano_ekstrak(pr):
+    entries = []
+    kunci_chara = set()
+    tag_attr = tag_attr_efektif()
+    for p in tyrano_files(pr):                 # satu kali baca per berkas (dulu dua kali)
+        nama = pr.rel(p)
+        if os.path.basename(p).lower() in ("macro.ks", "config.ks"):
+            print(f"  [Info] {os.path.basename(p)} ikut diekstrak; periksa hasilnya, biasanya berisi logika, bukan teks pemain.")
+        baris, _, _ = baca_ks(pr.cadangkan(p))
+        for b in baris:
+            if "chara_new" in b.lower():
+                for nt, isi in tag_di_baris(b):
+                    if nt == "chara_new":
+                        nm = _ambil_chara_name(isi)
+                        if nm:
+                            kunci_chara.add(nm)
+        pem = pembicara_per_baris(baris)
+        lbl = label_per_baris(baris)
+        n0 = len(entries)
+        for it in klasifikasi_ks(baris, tag_attr=tag_attr):
+            if it[0] == "teks":
+                entries.append(entri(nama, f"L{it[1]}-{it[2]}", "\n".join(baris[it[1]:it[2] + 1]), "dialog"))
+                if pem[it[1]]:
+                    entries[-1]["pembicara"] = pem[it[1]]
+            elif it[0] == "nama":
+                entries.append(entri(nama, f"L{it[1]}#", baris[it[1]].strip()[1:], "nama"))
+            else:
+                _, i, tag, a, k = it
+                # nilai atribut ke-k (urutan global di baris) pada tag bernama `tag`
+                nilai = []
+                for nt, isi in tag_di_baris(baris[i]):
+                    if nt == tag:
+                        nilai += [am.group(3) for am in RE_ATTR(a).finditer(isi)]
+                if k < len(nilai):
+                    entries.append(entri(nama, f"L{i}@{tag}.{a}.{k}", nilai[k], "atribut"))
+        for e in entries[n0:]:
+            m = re.match(r"L(\d+)", e["path"])
+            if m:
+                e["grup"] = f"{nama} {lbl[int(m.group(1))]}"
+    # nama karakter yang merupakan kunci chara_new tidak boleh diterjemahkan (juga bila diikuti ekspresi: "アリス (kaget)")
+    hasil = []
+    for e in entries:
+        if e.get("kind") == "nama":
+            nm = e["original"].split(":")[0].strip()
+            if any(nm == k or nm.startswith((k + " ", k + "（", k + "(")) for k in kunci_chara):
+                continue
+        hasil.append(e)
+    return hasil
+
+
+def ks_terapkan(baris, daftar, lap):
+    """Terapkan terjemahan ke daftar baris .ks (TyranoScript / KAG). Mengembalikan baris baru."""
+    ganti_grup = {}   # awal -> (akhir, [baris baru])
+    ganti_nama = {}
+    ganti_attr = {}   # i -> {(tag,attr,k): nilai}
+    tag_efektif = tag_attr_efektif()
+    for e in daftar:
+        tl = terjemahan_valid(e, KODE_TYRANO, lap)
+        if tl is None:
+            continue
+        p = e["path"]
+        if p.endswith("#"):
+            ganti_nama[int(p[1:-1])] = tl.replace("\n", " ")
+        elif "@" in p:
+            i, sisa = p[1:].split("@")
+            tag, a, k = sisa.split(".")
+            ganti_attr.setdefault(int(i), {})[(tag, a, int(k))] = tl.replace("\n", " ")
+        else:
+            a, b = p[1:].split("-")
+            ganti_grup[int(a)] = (int(b), tl.split("\n"))
+        lap.dipakai += 1
+    hasil, i = [], 0
+    while i < len(baris):
+        if i in ganti_grup:
+            akhir, baru = ganti_grup[i]
+            hasil += baru
+            i = akhir + 1
+            continue
+        b = baris[i]
+        if i in ganti_nama:
+            asli = b.strip()[1:]
+            face = ":" + asli.split(":", 1)[1] if ":" in asli else ""
+            b = "#" + ganti_nama[i] + face
+        if i in ganti_attr:
+            hitung = {}
+            peta = ganti_attr[i]
+
+            def ganti_isi(tag, isi, peta=peta, hitung=hitung):
+                for a in tag_efektif.get(tag, ()):
+                    def sub_attr(am, tag=tag, a=a):
+                        k = hitung.get((tag, a), 0)
+                        hitung[(tag, a)] = k + 1
+                        nilai = peta.get((tag, a, k))
+                        if nilai is None:
+                            return am.group(0)
+                        q = am.group(2)
+                        return am.group(1) + q + nilai.replace(q, "") + q
+                    isi = RE_ATTR(a).sub(sub_attr, isi)
+                return isi
+            mm = RE_TAG_AT.match(b)
+            if mm:
+                b = mm.group(1) + mm.group(2) + ganti_isi(mm.group(2).lower(), mm.group(3))
+            else:
+                b = RE_TAG.sub(lambda tm: "[" + tm.group(1) + ganti_isi(tm.group(1).lower(), tm.group(2)) + "]", b)
+        hasil.append(b)
+        i += 1
+    return hasil
+
+
+def tyrano_inject(pr, entries, lap):
+    per_file = {}
+    for e in entries:
+        per_file.setdefault(e["file"], []).append(e)
+    n_file = n_ubah = 0
+    for nama, daftar in per_file.items():
+        tujuan = os.path.join(pr.root, nama)
+        sumber = pr.cadangkan(tujuan)
+        if not os.path.exists(sumber):
+            continue
+        baris, meta, nl = baca_ks(sumber)
+        hasil = ks_terapkan(baris, daftar, lap)
+        os.makedirs(os.path.dirname(tujuan), exist_ok=True)
+        tulis_ks(tujuan, hasil, meta, nl)
+        n_file += 1
+        if _baca(tujuan, "rb") != _baca(sumber, "rb"):
+            n_ubah += 1
+    print(f"  Folder tujuan : {pr.root}")
+    print(f"  Diperiksa ulang: {n_ubah} dari {n_file} file .ks benar-benar berbeda dari aslinya.")
+    if n_file and not n_ubah:
+        print("  [!] Tidak ada file yang berubah. Cek: apakah terjemahan sudah terisi, dan apakah ada baris 'kode berbeda' (menu 10)?")
+    return n_file
+
+
