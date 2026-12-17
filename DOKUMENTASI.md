@@ -504,6 +504,10 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | `apk_mode_kontrol` | gamepad | `gamepad` / `touchscreen` (pad tersembunyi, lari otomatis) / `mati`. |
 | `apk_tipe_pad` | dpad | `dpad` / `dpad8` / `analog`. |
 | `apk_cheat` | false | Tambahkan menu cheat ke APK RPG Maker. |
+| `apk_menu_ringan` | false | Menu W: tambahkan menu ringan (buka galeri, tambah gold, tampilkan & batasi FPS) ke APK MV/MZ/TyranoScript. Lihat bagian 13. |
+| `apk_menu_fps_tampil` | false | Menu ringan: angka FPS langsung tampil saat game dibuka. |
+| `apk_menu_fps_batas` | 0 | Menu ringan: batas FPS awal, `0` (ikut layar), `60`, atau `30`. Hanya MV/MZ. |
+| `apk_menu_galeri_switch` | "" | Menu ringan: nomor switch galeri MV/MZ bila tidak ketemu otomatis, mis. `21-40,55`. |
 
 Pengaturan tersimpan di `_kerja/pengaturan.json`.
 
@@ -618,6 +622,17 @@ Game PC berbasis HTML5 dijadikan **aplikasi Android sendiri**: ikon dan nama gam
    - File runtime NW.js (`Game.exe`, `*.dll`, `*.pak`, `locales/`, `swiftshader/`) dan folder `save/` versi PC tidak ikut.
    - RPG Maker MV: bila game tidak berisi audio `.m4a` (build PC biasanya hanya `.ogg`), skrip kecil `oct_android.js` membuat MV memakai `.ogg` di HP.
 4. Hasil: `_apk_hasil/<game>_android.apk`, ditandatangani dengan kunci bersama (sama seperti menu K).
+
+**Menu ringan (opsional, mati bila tidak dipilih).** Saat membuat APK, program bertanya *Tambahkan menu ringan?* (bawaan: tidak). Bila ya, game mendapat tombol kecil ⚙ di pojok kiri atas, yang juga bisa dibuka dengan mengetuk layar memakai 3 jari. Menu ini berdiri sendiri dan tidak butuh gamepad virtual atau menu cheat.
+
+| | RPG Maker MV/MZ | TyranoScript |
+|---|---|---|
+| Buka galeri | Menyalakan switch yang namanya berbau galeri (回想, ギャラリー, CG, gallery, recollection, …) dari `data/System.json`. Bila tidak ada yang cocok, program meminta nomor switch (`21-40,55`). | Menandai semua CG dari tag `[cg storage=...]` sebagai sudah dilihat, memakai nama variabel `sf` yang dibaca dari kode engine game itu sendiri. Bila tidak ketemu, tombol galeri tidak dipasang. |
+| Tambah gold | +10.000 / +100.000 (hanya di dalam game, bukan di layar judul). | Tidak ada (Tyrano tidak punya gold bawaan). |
+| Tampilkan FPS | Ya | Ya |
+| Batas FPS | Ikut layar / 60 / 30. Kecepatan game tetap normal; berguna di HP 90/120 Hz agar tidak cepat panas dan hemat baterai. | Tidak ada |
+
+Pilihan FPS dan tombol yang disembunyikan disimpan di dalam aplikasi. Buka galeri butuh dua ketukan supaya tidak tersentuh tanpa sengaja, dan mengubah save sistem game, jadi pakai setelah membuat cadangan bila perlu. Engine lain (Godot, LÖVE, Unity, EasyRPG) belum mendapat menu ini.
 
 Di aplikasi: tombol kembali = Esc (batal/menu) untuk RPG Maker, dan dialog keluar untuk TyranoScript. Audio dihentikan saat aplikasi ditinggal. Save tersimpan di dalam aplikasi (tidak ikut save versi PC). Plugin yang memakai fitur khusus PC (Steam, akses file lewat NW.js) bisa tidak berfungsi.
 
@@ -798,7 +813,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
-- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; anti-panas (kuantisasi PNG di dalam proses, ffmpeg 2 thread, video MP4 lewat MediaCodec, jeda animasi di latar, onTrimMemory); alat uji save (LZString, Ruby Marshal, debug Ren'Py, flag galeri KiriKiri .ksd); WebP untuk engine web, cache gambar tampilan, area kerja internal; indeks SQLite + ruang "Semua kalimat"; peringatan perubahan switch/variabel di Uji main; jalur AI per penyedia (Gemini/OpenRouter/Groq) + gerbang validasi batch + evaluasi per penyedia; plugin engine tambahan (EasyRPG → APK RPG Maker 2000/2003, JoiPlay, Kirikiroid2) yang diunduh hanya bila dipakai; aplikasi lebih ringan (konsol bertahap, tanpa blur, animasi compositor, polling & notifikasi lebih jarang); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
+- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; menu ringan opsional (buka galeri, tambah gold, tampilan & batas FPS) untuk APK MV/MZ/TyranoScript; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; anti-panas (kuantisasi PNG di dalam proses, ffmpeg 2 thread, video MP4 lewat MediaCodec, jeda animasi di latar, onTrimMemory); alat uji save (LZString, Ruby Marshal, debug Ren'Py, flag galeri KiriKiri .ksd); WebP untuk engine web, cache gambar tampilan, area kerja internal; indeks SQLite + ruang "Semua kalimat"; peringatan perubahan switch/variabel di Uji main; jalur AI per penyedia (Gemini/OpenRouter/Groq) + gerbang validasi batch + evaluasi per penyedia; plugin engine tambahan (EasyRPG → APK RPG Maker 2000/2003, JoiPlay, Kirikiroid2) yang diunduh hanya bila dipakai; aplikasi lebih ringan (konsol bertahap, tanpa blur, animasi compositor, polling & notifikasi lebih jarang); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
 - **2026.12.13-j** (aplikasi 1.2.1)
   - **Uji main pintar** (MV/MZ): teks yang tampil dicatat, laporan sesi (cakupan, teks lolos, kepanjangan, huruf hilang, galat), ketuk 📝 → editor, **pratinjau tanpa inject**, alat penguji (turbo, lewati dialog, teleport, uang & barang). Teks lolos dipasang lewat plugin `OCT_TeksLolos.js` saat Inject.
   - **Profil tokoh**, **ringkasan game** di tab Periksa, **edit dari PC lewat Wi-Fi**.

@@ -1798,7 +1798,7 @@ def pasang_teks_lolos(pr, entries, lap):
 
 # ---------- APK web: perbaikan garis hitam tileset, layar penuh/stretch, gamepad virtual & menu cheat ----------
 OCG_PENANDA = re.compile(rb"(?is)<!-- OCG_TILE_FIX -->.*?<!-- /OCG_TILE_FIX -->\s*|<!-- OCG_LAYAR -->.*?<!-- /OCG_LAYAR -->\s*|"
-                         rb"<!-- OCG_PAD -->.*?<!-- /OCG_PAD -->\s*|"
+                         rb"<!-- OCG_PAD -->.*?<!-- /OCG_PAD -->\s*|<!-- OCG_MENU -->.*?<!-- /OCG_MENU -->\s*|"
                          rb"<style id=\"ocg-(?:base-touch|stretch)-style\">.*?</style>\s*|<script id=\"ocg-(?:stretch-script|pad-cfg)\">.*?</script>\s*|"
                          rb"<script[^>]*src=\"js/ocg_gamepad\.js\"[^>]*></script>\s*")
 
@@ -1927,7 +1927,7 @@ def konfigurasi_pad(opsi):
     return cfg
 
 
-def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fix_tile=True):
+def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fix_tile=True, menu_cfg=None):
     """Sisipkan perbaikan WebView ke index.html (idempoten: sisipan lama dibersihkan dulu)."""
     html = OCG_PENANDA.sub(b"", html)
     m_head = re.search(rb"</head\s*>", html, re.I)
@@ -1948,6 +1948,12 @@ def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fi
         tag = ("<!-- OCG_PAD -->\n<script id=\"ocg-pad-cfg\">window.__OCG_PAD_CFG__ = " +
                json.dumps(pad_cfg, ensure_ascii=False).replace("</", "<\\/") +
                ";</script>\n<script type=\"text/javascript\" src=\"js/ocg_gamepad.js\"></script>\n<!-- /OCG_PAD -->\n").encode()
+        m = None
+        for m in re.finditer(rb"</body\s*>", html, re.I):
+            pass
+        html = (html[:m.start()] + tag + html[m.start():]) if m else html + tag
+    if menu_cfg is not None:                         # menu ringan (bagian menu_ringan_apk): sesudah gamepad
+        tag = blok_menu_ringan(menu_cfg)
         m = None
         for m in re.finditer(rb"</body\s*>", html, re.I):
             pass
@@ -2474,6 +2480,15 @@ def aksi_apk_web(pr, opsi=None):
             if "cheat" not in opsi and not SET.get("apk_cheat", False):
                 opsi = dict(opsi, cheat=tanya("Tambahkan menu Cheat (god mode, tembus tembok, +gold)? (y/n)", "n").lower().startswith("y"))
             pad_cfg = konfigurasi_pad(dict(opsi, kontrol=kontrol, layar=layar))
+    if "menu_ringan" not in opsi and not SET.get("apk_menu_ringan", False):
+        isi_menu = "buka galeri, +gold, tampilan & batas FPS" if rpgm else "buka galeri CG, tampilan FPS"
+        opsi = dict(opsi, menu_ringan=tanya(f"Tambahkan menu ringan ({isi_menu})? (y/n)", "n").lower().startswith("y"))
+    menu_cfg = konfigurasi_menu_ringan(opsi, pr.engine, root)
+    if menu_cfg and rpgm and not menu_cfg.get("galeri") and "galeri_switch" not in opsi:
+        manual = tanya("Switch galeri tidak terdeteksi dari nama switch. Nomor switch galeri (mis. 21-40,55), Enter = lewati",
+                       "").strip()
+        if manual:
+            menu_cfg = konfigurasi_menu_ringan(dict(opsi, galeri_switch=manual), pr.engine, root)
     render = opsi.get("render") or SET.get("mode_render_apk", "tajam")
     fix_tile = SET.get("fix_garis_hitam_webview", True)
     paket = nama_paket_game(pr.nama)
@@ -2513,9 +2528,9 @@ def aksi_apk_web(pr, opsi=None):
             nama = "assets/www/" + rel
             wkt = _dos_waktu(zipfile.ZipInfo(date_time=time.localtime(os.path.getmtime(p))[:6]))
             if rel.lower() == "index.html":
-                html = sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile)
+                html = sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg)
                 isi.append(_entri_baru(nama, _sisip_skrip(html, "oct_android.js"), 8, wkt))
-            elif rel.lower() == "js/ocg_gamepad.js":
+            elif rel.lower() in ("js/ocg_gamepad.js", "js/ocg_menu.js"):
                 continue
             elif rel.lower() == "js/plugins.js" and rpgm and kontrol != "gamepad":
                 data_pl, mati = matikan_plugin_mouse(_baca_byte(p))
@@ -2530,13 +2545,17 @@ def aksi_apk_web(pr, opsi=None):
     isi.append(_entri_baru("assets/www/oct_android.js", _js_android(pr.engine, ada_m4a).encode(), 8, (33, 0)))
     if pad_cfg is not None:
         isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
+    if menu_cfg is not None:
+        isi.append(_entri_baru("assets/www/js/ocg_menu.js", JS_OCG_MENU.encode("utf-8"), 8, (33, 0)))
     atur = {"engine": pr.engine, "orientasi": o, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI,
             "layar": layar, "render": render, "gamepad": (pad_cfg or {}).get("controlMode", "mati"),
-            "cheat": bool((pad_cfg or {}).get("cheatEnabled"))}
+            "cheat": bool((pad_cfg or {}).get("cheatEnabled")), "menu_ringan": menu_cfg is not None}
     isi.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
     print(f"  {n_file} file game ({fmt_ukuran(total)}) · paket {paket} · layar {o} ({layar})"
           + (f" · render {render}" if fix_tile else " · tanpa perbaikan garis tileset")
           + (f" · kontrol {pad_cfg['controlMode']}" + (" + cheat" if pad_cfg["cheatEnabled"] else "") if pad_cfg else ""))
+    if menu_cfg is not None:
+        print("  " + ringkas_menu_ringan(menu_cfg))
 
     os.makedirs(DIR_APK_HASIL, exist_ok=True)
     akhir = file_apk_web(pr)
@@ -2567,6 +2586,8 @@ def aksi_apk_web(pr, opsi=None):
     print(f"Hasil: {akhir} ({fmt_ukuran(os.path.getsize(akhir))})")
     if pad_cfg:
         print("Gamepad: tombol 🎮 di atas layar menyembunyikan/memunculkan pad; ✎ Posisi untuk menggeser tombol.")
+    if menu_cfg is not None:
+        print("Menu ringan: tombol kecil ⚙ di pojok kiri atas, atau ketuk layar dengan 3 jari.")
     print(f"Nama aplikasi: {nama_app}. Data simpanan game tersimpan di dalam aplikasi ini (tidak ikut save versi PC).")
     print("Tombol kembali: RPG Maker = batal/menu (Esc); TyranoScript = tanya keluar.")
     print("Bila ada plugin khusus PC (Steam, akses file), sebagian fitur game bisa tidak jalan.")

@@ -38,4 +38,6 @@ if jalan("tes_plugin.py", os.path.join(kerja, "_plugin_uji"))[0]:
     sys.exit("GAGAL: tes_plugin")
 if jalan("tes_porting.py", os.path.join(kerja, "_porting"))[0]:
     sys.exit("GAGAL: tes_porting")
+if jalan("tes_menu_ringan.py", os.path.join(kerja, "_menu"))[0]:
+    sys.exit("GAGAL: tes_menu_ringan")
 print("LULUS")

@@ -66,6 +66,10 @@ DEFAULT = {
     "apk_mode_kontrol": "gamepad",  # gamepad | touchscreen | mati  (RPG Maker MV/MZ)
     "apk_tipe_pad": "dpad",       # dpad | dpad8 | analog
     "apk_cheat": False,           # tambah menu cheat di APK RPG Maker
+    "apk_menu_ringan": False,     # APK MV/MZ/Tyrano: menu ringan (buka galeri, +gold, FPS) di balik tombol kecil / ketuk 3 jari
+    "apk_menu_fps_tampil": False, # menu ringan: angka FPS tampil sejak awal
+    "apk_menu_fps_batas": 0,      # menu ringan MV/MZ: batas FPS awal (0 = ikut layar | 60 | 30)
+    "apk_menu_galeri_switch": "", # menu ringan MV/MZ: nomor switch galeri manual (mis. "21-40,55"); kosong = deteksi nama switch
     "qa_sebelum_inject": True,    # audit QA lokal + pulihkan \\N[x] rusak sebelum Inject (laporan_qa.json)
     "atlas_otomatis": True,       # gambar atlas/sprite sheet dipotong per sprite sebelum dibaca AI (lebih akurat)
     "video_hardware": True,       # kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec) bila ada
