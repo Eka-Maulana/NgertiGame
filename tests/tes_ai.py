@@ -259,7 +259,12 @@ try:
                             "3|A|Bank sungai", {1, 2, 3}, br={1: 0, 2: 0, 3: 0}, pilihan=(pil := {}))
     assert hasil == {1: "Halo", 3: "Bank sungai"} and pil == {3: "A"}, (hasil, pil)
     assert P.parse_balasan("", {1}) == {} and P.parse_balasan("1|   ", {1}) == {}
-    ok("balasan rusak: bukan JSON, kosong, diblok, terpotong, menolak, JSON setengah jadi, komentar AI")
+    # ID yang dikarang AI (tidak ada di batch): dibuang beserta lanjutannya, tidak menempel ke ID sebelumnya
+    hasil = P.parse_balasan("1|Halo\n9|nyasar\nlanjutan nyasar\n2|Dunia\n- 10|juga nyasar\n3|Tiga\nbaris kedua",
+                            {1, 2, 3})
+    assert hasil == {1: "Halo", 2: "Dunia", 3: "Tiga<BR>baris kedua"}, hasil
+    assert P.parse_balasan("7|semua\n8|nyasar", {1, 2}) == {}
+    ok("balasan rusak: bukan JSON, kosong, diblok, terpotong, menolak, JSON setengah jadi, komentar AI, ID karangan AI")
 finally:
     P._http = http_lama
     os.environ["PENERJEMAH_TES"] = tes_lama

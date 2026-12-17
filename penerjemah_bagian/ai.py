@@ -1023,6 +1023,7 @@ RE_PILIH = re.compile(r"^\s*([A-Da-d]|baru|BARU)\s*\|(.*)$", re.S)
 def parse_balasan(teks, ids_valid, br=None, pilihan=None):
     """Urai balasan 'ID|terjemahan'. Baris tanpa ID dianggap lanjutan (<BR>) ID sebelumnya, KECUALI:
     - tampak seperti komentar/format AI (Catatan:, ```, **, ---) -> diabaikan sampai ID berikutnya;
+    - berawalan ID yang tidak ada di batch (dikarang AI) -> diabaikan sampai ID berikutnya;
     - jumlah barisnya jauh melebihi aslinya (br = {id: jumlah pindah baris di asli}) -> ID itu ditolak & diulang.
     Balasan terpotong (akhiran POTONG): ID terakhir ditolak karena kalimatnya mungkin setengah jadi."""
     potong = teks.endswith(POTONG)
@@ -1035,6 +1036,10 @@ def parse_balasan(teks, ids_valid, br=None, pilihan=None):
             cur = int(m.group(1))
             hasil[cur] = m.group(2).strip()
             urut.append(cur)
+        elif m:
+            # ID yang tidak ada di batch (dikarang AI): baris ini dan lanjutannya dibuang,
+            # jangan ditempel ke terjemahan ID sebelumnya
+            cur = None
         elif cur is not None and b.strip():
             if RE_KOMENTAR_AI.match(b):
                 cur = None
