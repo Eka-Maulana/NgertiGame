@@ -1,0 +1,270 @@
+# Bagian dari penerjemah.py (analisis_awal). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# ANALISIS AWAL: ringkasan cerita + tokoh (nama terkunci, gaya bicara per tokoh)
+# ==========================================================
+def file_ringkas(pr):
+    return os.path.join(pr.kerja, "ringkasan.txt")
+
+
+_RE_TOKOH = re.compile(r"^\s*[-*•]?\s*(.+?)\s*(?:->|=>|=)\s*(.+?)\s*$")
+
+
+def baca_ringkasan(pr):
+    """-> (cerita:str, tokoh:[(asli, latin, sisa)]). 'latin' = '=' berarti nama dipertahankan persis seperti aslinya."""
+    f = file_ringkas(pr)
+    if not os.path.exists(f):
+        return "", []
+    cerita, tokoh, di_tokoh = [], [], False
+    for b in _baca(f, encoding="utf-8-sig").splitlines():
+        if re.match(r"^\s*TOKOH\s*:?\s*$", b, re.I):
+            di_tokoh = True
+            continue
+        if not di_tokoh:
+            if b.strip():
+                cerita.append(b.strip())
+            continue
+        m = _RE_TOKOH.match(b)
+        if not m or b.strip().startswith("#"):
+            continue
+        asli, sisa = m.group(1).strip(), m.group(2).strip()
+        latin, _, rest = sisa.partition("|")
+        latin = latin.strip()
+        if asli and latin:
+            tokoh.append((asli, latin, rest.strip()))
+    return "\n".join(cerita), tokoh
+
+
+def tulis_ringkasan(pr, cerita, tokoh):
+    with open(file_ringkas(pr), "w", encoding="utf-8") as f:
+        f.write(cerita.strip() + "\n\nTOKOH:\n")
+        for asli, latin, sisa in tokoh:
+            f.write(f"{asli} -> {latin}" + (f" | {sisa}" if sisa else "") + "\n")
+
+
+def tokoh_relevan(teks, tokoh, pembicara=(), maks=12):
+    """Hanya tokoh yang namanya MUNCUL di batch (atau jadi pembicara) yang dikirim ke AI."""
+    out = []
+    pem = {p for p in pembicara if p}
+    for asli, latin, sisa in tokoh:
+        if asli in teks or asli in pem:
+            nama = asli if latin == "=" else latin
+            out.append(f"{asli} -> {nama}" + (f" | {sisa}" if sisa else "") + (" (nama tidak diubah)" if latin == "=" else ""))
+            if len(out) >= maks:
+                break
+    return out
+
+
+# Profil tokoh: tampilan terstruktur dari blok TOKOH di ringkasan.txt (satu sumber, dibaca AI lewat tokoh_relevan).
+_GENDER = {"perempuan": "perempuan", "wanita": "perempuan", "cewek": "perempuan", "female": "perempuan", "f": "perempuan",
+           "laki-laki": "laki-laki", "lelaki": "laki-laki", "pria": "laki-laki", "cowok": "laki-laki", "male": "laki-laki",
+           "m": "laki-laki", "?": "", "-": ""}
+
+
+def _urai_profil(sisa):
+    """'perempuan | aku-kamu, lembut | contoh: "..."' -> {gender, gaya, contoh}."""
+    bag = [b.strip() for b in (sisa or "").split("|")]
+    gender, gaya, contoh = "", [], ""
+    for i, b in enumerate(bag):
+        if not b:
+            continue
+        if i == 0 and b.lower() in _GENDER:
+            gender = _GENDER[b.lower()]
+        elif re.match(r"(?i)^contoh\s*:", b):
+            contoh = b.split(":", 1)[1].strip()
+        else:
+            gaya.append(b)
+    return {"gender": gender, "gaya": " | ".join(gaya), "contoh": contoh}
+
+
+def _gabung_profil(p):
+    bag = [p.get("gender") or "?"] if (p.get("gender") or p.get("gaya") or p.get("contoh")) else []
+    gaya = re.sub(r"\s*\|\s*", ", ", (p.get("gaya") or "").replace("\n", " ").strip())
+    if gaya:
+        bag.append(gaya)
+    contoh = (p.get("contoh") or "").replace("\n", " ").replace("|", "/").strip()
+    if contoh:
+        bag.append("contoh: " + contoh)
+    return " | ".join(bag)
+
+
+def profil_tokoh_data(pr):
+    """-> {cerita, tokoh:[{asli, latin, gender, gaya, contoh}], pembicara:[{nama, n, ada}]} (pembicara terbanyak dulu)."""
+    cerita, tokoh = baca_ringkasan(pr)
+    daf = [dict(asli=a, latin=("" if l == "=" else l), tetap=(l == "="), **_urai_profil(s)) for a, l, s in tokoh]
+    hitung = Counter()
+    data = muat_teks(pr) if ada_teks(pr) else None
+    for e in (data or {}).get("entries", []):
+        p = (e.get("pembicara") or "").strip()
+        if p and len(p) <= 40:
+            hitung[p] += 1
+    ada = {t["asli"] for t in daf}
+    pem = [{"nama": n, "n": c, "ada": n in ada} for n, c in hitung.most_common(60)]
+    return {"cerita": cerita, "tokoh": daf, "pembicara": pem}
+
+
+def profil_tokoh_simpan(pr, cerita, daftar):
+    """Tulis ulang ringkasan.txt dari profil (urutan dipertahankan) + perbarui nama terkunci di istilah."""
+    tokoh, sudah = [], set()
+    for p in daftar or []:
+        asli = (p.get("asli") or "").replace("\n", " ").strip()
+        if not asli or asli in sudah or "->" in asli:
+            continue
+        sudah.add(asli)
+        latin = "=" if p.get("tetap") else ((p.get("latin") or "").replace("\n", " ").replace("|", "/").strip() or "=")
+        tokoh.append((asli, latin, _gabung_profil(p)))
+    if cerita is None:
+        cerita = baca_ringkasan(pr)[0]
+    os.makedirs(pr.kerja, exist_ok=True)
+    tulis_ringkasan(pr, cerita or "", tokoh)
+    tulis_istilah_tokoh(pr, tokoh)
+    return len(tokoh)
+
+
+_AWAL, _AKHIR = "# >>> otomatis dari analisis cerita (boleh diedit; baris di luar blok ini tidak disentuh)", "# <<< akhir blok analisis"
+
+
+def tulis_istilah_tokoh(pr, tokoh):
+    """Nama tokoh -> istilah wajib (terkunci). Menggantikan blok otomatis lama; istilah manual lain tidak disentuh."""
+    f = file_istilah(pr)
+    teks = _baca(f, encoding="utf-8-sig") if os.path.exists(f) else ""
+    teks = re.sub(re.escape(_AWAL) + r".*?" + re.escape(_AKHIR) + r"\n?", "", teks, flags=re.S)
+    manual = {b.split("=", 1)[0].strip() for b in teks.splitlines() if "=" in b and not b.lstrip().startswith("#")}
+    baris = [f"{a} = {a if l == '=' else l}" for a, l, _ in tokoh if a not in manual and len(a) >= 2 and "\n" not in a]
+    if baris:
+        teks = teks.rstrip("\n") + ("\n\n" if teks.strip() else "") + _AWAL + "\n" + "\n".join(baris) + "\n" + _AKHIR + "\n"
+    with open(f, "w", encoding="utf-8") as fh:
+        fh.write(teks)
+    return len(baris)
+
+
+def _sampel_naskah(entries, bahasa, n_maks=16000):
+    sampel = []
+    for i, e in enumerate(entries):
+        o = e["original"].replace("\n", " ").strip()
+        if not o or not HURUF.search(o):
+            continue
+        if SET["saring_bahasa"] and bahasa in ("Jepang", "Inggris", "Spanyol") and deteksi_bahasa_teks(o) not in (bahasa, "?"):
+            continue
+        if e.get("kind") in ("nama", "database") or i < 100 or i % 7 == 0:
+            pem = f"({e['pembicara']}) " if e.get("pembicara") else ""
+            sampel.append(f"[{e.get('kind', '')}] {pem}{o[:110]}")
+    return "\n".join(sampel)[:n_maks]
+
+
+def _urai_balasan_analisis(teks):
+    """Ambil CERITA/HUBUNGAN dan TOKOH dari balasan AI. -> (cerita, tokoh) atau (None, None) bila bentuknya tak dikenali."""
+    teks = re.sub(r"```\w*", "", teks).strip()
+    if not re.search(r"^\s*TOKOH\s*:?\s*$", teks, re.I | re.M):
+        return None, None
+    awal, sisa = re.split(r"(?im)^\s*TOKOH\s*:?\s*$", teks, maxsplit=1)
+    tokoh = []
+    for b in sisa.splitlines():
+        m = _RE_TOKOH.match(b)
+        if not m:
+            continue
+        asli, rest = m.group(1).strip(), m.group(2).strip()
+        latin, _, ket = rest.partition("|")
+        if asli and latin.strip():
+            tokoh.append((asli, latin.strip(), ket.strip()))
+    cerita = "\n".join(x.strip() for x in awal.splitlines() if x.strip())
+    return (cerita, tokoh) if (cerita or tokoh) else (None, None)
+
+
+def analisis_awal(pr, entries, bahasa, mode="tanya"):
+    """Satu kali per game: ringkasan cerita + daftar tokoh (ringkasan.txt). Nama tokoh jadi istilah wajib.
+    mode: 'tanya' (tunjukkan hasil, tawarkan edit) | 'otomatis' (langsung pakai). -> True bila ringkasan.txt dibuat."""
+    if mode == "tanya" and sys.stdin.isatty() and not os.environ.get("PENERJEMAH_TES"):
+        pil = tanya("Analisis awal cerita & tokoh (1 request AI, membuat ringkasan.txt + nama terkunci). "
+                    "y = jalankan | n = lewati kali ini | t = jangan tanya lagi (matikan)", "y").lower()
+        if pil.startswith("t"):
+            SET["analisis_awal"] = "mati"
+            simpan_pengaturan()
+            print("Analisis awal dimatikan (bisa dinyalakan lagi di pengaturan 18).")
+            return False
+        if not pil.startswith("y"):
+            print("Analisis awal dilewati kali ini.")
+            return False
+    print("Analisis awal: membaca cuplikan naskah untuk ringkasan cerita & tokoh (1 request)...")
+    ringkasan = _sampel_naskah(entries, bahasa)
+    if not ringkasan:
+        print("[Info] Tidak ada teks untuk dianalisis.")
+        return False
+    prompt = (f"Dari cuplikan naskah game berbahasa {bahasa} ini, buat berkas analisis PADAT dengan format PERSIS:\n"
+              "CERITA: 3-5 kalimat ringkasan cerita dan nuansanya (bahasa Indonesia)\n"
+              "HUBUNGAN: 1-4 baris hubungan antar tokoh (siapa memanggil siapa dengan sebutan apa: Kakak, Tuan, -senpai) "
+              f"dan istilah khusus yang berulang beserta padanannya dalam {nama_tujuan()}\n"
+              "TOKOH:\n"
+              "nama asli -> penulisan Latin (Romaji Hepburn tanpa makron, JANGAN diartikan: 桜 -> Sakura) | gender | panggilan & gaya bicara (aku-kamu / gue-lo / formal; sifat singkat)\n"
+              "(satu baris per tokoh bernama, maks 25. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
+              "Tanpa basa-basi, tanpa markdown.\n\n" + ringkasan)
+    teks, label, st = panggil_ai(prompt, suhu=0.2)
+    if st != "OK":
+        print("[Info] Analisis awal dilewati (AI tidak tersedia). Glosarium biasa dipakai.")
+        return False
+    cerita, tokoh = _urai_balasan_analisis(teks)
+    if cerita is None:
+        print("[Info] Balasan analisis tak terbaca; dilewati. Glosarium biasa dipakai.")
+        return False
+    if os.path.exists(file_ringkas(pr)):
+        shutil.copy2(file_ringkas(pr), file_ringkas(pr) + ".bak")
+    tulis_ringkasan(pr, cerita, tokoh)
+    print(f"Analisis disimpan ({label}): {len(tokoh)} tokoh. Berkas: {file_ringkas(pr)}")
+    if mode == "tanya" and sys.stdin.isatty() and not os.environ.get("PENERJEMAH_TES"):
+        print("\n" + cerita[:600])
+        for a, l, k in tokoh[:15]:
+            print(f"  {a} -> {'(tetap)' if l == '=' else l}" + (f" | {k[:60]}" if k else ""))
+        if len(tokoh) > 15:
+            print(f"  ... dan {len(tokoh) - 15} tokoh lain (lihat berkas)")
+        print("Nama tokoh di sini akan DIKUNCI sebagai istilah wajib. Tulis 'Nama = =' untuk membiarkan nama persis seperti asli.")
+        pil = tanya("y = pakai | e = saya edit dulu di berkas lalu Enter | n = abaikan analisis", "y").lower()
+        if pil.startswith("n"):
+            tulis_ringkasan(pr, "CERITA: -", [])
+            print("Analisis diabaikan (tidak dipakai).")
+            return True
+        if pil.startswith("e"):
+            print(f"Edit berkas ini (mis. lewat pengelola file / editor), simpan, lalu kembali ke sini:\n  {file_ringkas(pr)}")
+            tanya("Tekan Enter bila sudah selesai")
+            cerita, tokoh = baca_ringkasan(pr)
+    tulis_istilah_tokoh(pr, tokoh)
+    return True
+
+
+def revisi_analisis(pr, entries, ids, bahasa):
+    """Dipanggil sekali saat progres ~15%: perbarui ringkasan dengan cuplikan terjemahan yang sudah jadi.
+    Penulisan Latin tokoh yang sudah ada TIDAK diubah (terkunci); tokoh baru ditambah; gender/gaya & cerita diperbarui.
+    -> (cerita, tokoh) baru, atau None bila gagal."""
+    cerita0, tokoh0 = baca_ringkasan(pr)
+    if not ids or (not cerita0 and not tokoh0) or cerita0.strip() == "CERITA: -":
+        return None
+    pilih = ids if len(ids) <= 40 else [ids[k * len(ids) // 40] for k in range(40)]
+    contoh = "\n".join(f"{entries[i]['original'].replace(chr(10), ' ')[:90]} => {entries[i]['translation'].replace(chr(10), ' ')[:90]}"
+                       for i in pilih if entries[i].get("translation"))
+    cur = _baca(file_ringkas(pr), encoding="utf-8-sig")
+    prompt = ("Berikut analisis cerita/tokoh awal sebuah game, lalu cuplikan terjemahan yang sudah jadi (asli => terjemahan).\n"
+              "Perbarui analisisnya: tambahkan tokoh bernama yang BARU muncul, koreksi gender / panggilan / gaya bicara bila cuplikan "
+              "menunjukkan hal berbeda, dan perbarui CERITA/HUBUNGAN. Jangan hapus tokoh yang ada. "
+              "Balas HANYA berkas lengkap dengan format yang sama (CERITA/HUBUNGAN lalu 'TOKOH:' dan baris 'asli -> Latin | gender | gaya').\n\n"
+              f"=== ANALISIS SAAT INI ===\n{cur}\n\n=== CUPLIKAN TERJEMAHAN ===\n{contoh}")
+    teks, label, st = panggil_ai(prompt, suhu=0.2)
+    if st != "OK":
+        return None
+    cerita1, tokoh1 = _urai_balasan_analisis(teks)
+    if cerita1 is None:
+        return None
+    lama = {a: (l, k) for a, l, k in tokoh0}
+    gabung, terlihat = [], set()
+    for a, l, k in tokoh1:
+        if a in lama:
+            gabung.append((a, lama[a][0], k or lama[a][1]))      # penulisan Latin lama dikunci
+        else:
+            gabung.append((a, l, k))
+        terlihat.add(a)
+    gabung += [(a, l, k) for a, (l, k) in lama.items() if a not in terlihat]
+    shutil.copy2(file_ringkas(pr), file_ringkas(pr) + ".bak")
+    tulis_ringkasan(pr, cerita1 or cerita0, gabung)
+    tulis_istilah_tokoh(pr, gabung)
+    return (cerita1 or cerita0), gabung
+
+

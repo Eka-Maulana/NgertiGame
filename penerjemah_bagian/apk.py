@@ -1,0 +1,2540 @@
+# Bagian dari penerjemah.py (apk). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# APK: cek -> bongkar -> (ekstrak, terjemah, inject seperti biasa) -> kemas ulang + tanda tangan
+# Didukung: semua engine program ini yang datanya ada di dalam APK (MV/MZ, XP/VX/Ace, Tyrano, Ren'Py, KiriKiri,
+# Godot, Unity), termasuk APK pecahan (.apks/.xapk/.apkm) dan OBB. Unreal/Cocos/Flutter/native: tidak.
+# ==========================================================
+APK_INFO = "apk_info.json"
+EKS_APK = (".apk", ".xapk", ".apks", ".apkm")
+DIR_APK_HASIL = os.path.join(ROOT, "_apk_hasil")
+DIR_KUNCI = os.path.join(ROOT, "_kunci")
+KUNCI_PASS = "penerjemah"
+MESIN_LAIN = [("libUE4.so", "Unreal Engine"), ("libUnreal.so", "Unreal Engine"), ("libcocos2d", "Cocos2d-x"),
+              ("libcocos", "Cocos Creator"), ("libflutter.so", "Flutter"), ("libgdx.so", "libGDX"),
+              ("libmonogame", "MonoGame"), ("libyoyo.so", "GameMaker"), ("libGameMaker", "GameMaker"),
+              ("libsdl2", "SDL (native)"), ("libdefold", "Defold"), ("libcorona.so", "Solar2D/Corona")]
+
+
+def apk_wadah(path):
+    """-> [(nama_dalam, ZipFile, jenis)] semua APK/OBB di dalam berkas (APK tunggal atau bundel pecahan)."""
+    z = zipfile.ZipFile(path)
+    nama = set(z.namelist())
+    if "AndroidManifest.xml" in nama:
+        return [("", z, "apk")]
+    out = []
+    for n in sorted(nama):
+        low = n.lower()
+        if low.endswith(".apk"):
+            out.append((n, _zip_dalam(z, n), "apk"))
+        elif low.endswith(".obb"):
+            out.append((n, None, "obb"))
+    return out
+
+
+class _Potongan(io.RawIOBase):
+    """Jendela baca-saja ke sebagian file (entri STORED di dalam zip) tanpa menyalinnya ke memori."""
+    def __init__(self, path, awal, ukuran):
+        self.f, self.a, self.n, self.p = open(path, "rb"), awal, ukuran, 0
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def seek(self, off, dari=0):
+        self.p = max(0, off if dari == 0 else self.p + off if dari == 1 else self.n + off)
+        return self.p
+
+    def tell(self):
+        return self.p
+
+    def read(self, k=-1):
+        if k is None or k < 0:
+            k = self.n - self.p
+        k = max(0, min(k, self.n - self.p))
+        self.f.seek(self.a + self.p)
+        b = self.f.read(k)
+        self.p += len(b)
+        return b
+
+    def readinto(self, buf):
+        b = self.read(len(buf))
+        buf[:len(b)] = b
+        return len(b)
+
+    def close(self):
+        self.f.close()
+        super().close()
+
+
+def _zip_dalam(z_luar, n):
+    """Buka zip (APK pecahan / OBB) yang ada di dalam zip lain. STORED: dibaca langsung dari berkas;
+    terkompresi & besar: diurai sekali ke folder sementara di _kerja."""
+    info = z_luar.getinfo(n)
+    if info.compress_type == 0 and isinstance(z_luar.filename, str):
+        z_luar.fp.seek(info.header_offset)
+        h = z_luar.fp.read(30)
+        nl, el = struct.unpack("<HH", h[26:30])
+        return zipfile.ZipFile(_Potongan(z_luar.filename, info.header_offset + 30 + nl + el, info.file_size))
+    if info.file_size < 64 << 20:
+        return zipfile.ZipFile(io.BytesIO(z_luar.read(n)))
+    tmp = os.path.join(KERJA, "_apk_sementara")
+    os.makedirs(tmp, exist_ok=True)
+    aman = re.sub(r"[^\w.]", "_", os.path.basename(n))
+    p = os.path.join(tmp, f"{info.CRC:08x}_{info.file_size}_{aman}")
+    if not os.path.exists(p) or os.path.getsize(p) != info.file_size:
+        with z_luar.open(n) as fi, open(p + ".tmp", "wb") as fo:
+            shutil.copyfileobj(fi, fo, 1 << 20)
+        os.replace(p + ".tmp", p)
+    return zipfile.ZipFile(p)
+
+
+def _obb_zip(z_luar, n):
+    try:
+        return _zip_dalam(z_luar, n)
+    except zipfile.BadZipFile:
+        return None
+
+
+def apk_cek(path):
+    """Halaman cek: engine apa, bisa diterjemahkan atau tidak, dan alasannya. Tidak mengubah apa pun."""
+    hasil = {"berkas": os.path.basename(path), "jenis": os.path.splitext(path)[1].lower().lstrip("."),
+             "engine": "?", "status": "tidak", "alasan": [], "catatan": [], "pecahan": 0, "obb": 0}
+    try:
+        z_luar = zipfile.ZipFile(path)
+    except zipfile.BadZipFile:
+        hasil["alasan"].append("Berkas bukan APK/zip yang sah (rusak atau terenkripsi).")
+        return hasil
+    wadah = apk_wadah(path)
+    semua = []                                      # (nama_wadah, nama_entri, ZipFile)
+    for n, z, jenis in wadah:
+        if jenis == "obb":
+            hasil["obb"] += 1
+            oz = _obb_zip(z_luar, n)
+            if oz is None:
+                hasil["catatan"].append(f"OBB {os.path.basename(n)} bukan zip (format khusus) -> isinya tidak bisa dibaca.")
+                continue
+            semua += [(n, x, oz) for x in oz.namelist()]
+        else:
+            if n:
+                hasil["pecahan"] += 1
+            semua += [(n, x, z) for x in z.namelist()]
+    nama = [x for _, x, _ in semua]
+    low = [x.lower() for x in nama]
+    libs = [x for x in low if x.startswith("lib/") and x.endswith(".so")]
+
+    def ada(pola):
+        return [x for x in low if re.search(pola, x)]
+    e, ket = "?", []
+    if ada(r"(^|/)assets/x-game/") or ada(r"(^|/)assets/private\.mp3$") or any("librenpy" in x for x in libs):
+        e = "RENPY"
+        if ada(r"x-game/.*\.(rpyc|rpa|rpy)$") or ada(r"private\.mp3$"):
+            hasil["status"] = "bisa"
+        else:
+            hasil["alasan"].append("Ren'Py terdeteksi, tetapi skrip (.rpyc/.rpa) tidak ditemukan di APK.")
+    elif ada(r"(^|/)data/system\.json$"):
+        e = "MZ" if ada(r"rmmz_core\.js$") else "MV"
+        hasil["status"] = "bisa"
+        if ada(r"data/.*\.json\.(rpgsave|enc)$") or ada(r"\.rpgmvp$|\.png_$"):
+            ket.append("Aset gambar/audio terenkripsi (biasa di MV/MZ): tidak masalah, teks ada di data/*.json.")
+    elif ada(r"data/scenario/.*\.ks$") and ada(r"(^|/)tyrano/"):
+        e = "TYRANO"
+        hasil["status"] = "bisa"
+    elif ada(r"\.xp3$"):
+        e = "KIRIKIRI"
+        hasil["status"] = "bisa"
+        ket.append("XP3 yang terenkripsi (umum di port resmi) baru ketahuan saat ekstrak; .ks di dalamnya akan dilewati.")
+    elif ada(r"game\.rgss[23]?a?d?$") or ada(r"data/.*\.(rvdata2|rvdata|rxdata)$"):
+        e = "RGSS"
+        hasil["status"] = "bisa"
+        ket.append("RPG Maker XP/VX/Ace perlu Ruby di Termux: pkg install ruby")
+    elif ada(r"(^|/)assets/project\.binary$") or ada(r"(^|/)assets/.*\.pck$") or any("libgodot" in x for x in libs):
+        e = "GODOT"
+        enkrip = False
+        for wn, x, z in semua:
+            if x.lower().endswith(".pck") and x.lower().startswith("assets/"):
+                try:
+                    with z.open(x) as fh:
+                        k = fh.read(64)
+                    if k[:4] == GD_MAGIC and struct.unpack("<I", k[4:8])[0] >= 2 and struct.unpack("<I", k[20:24])[0] & 1:
+                        enkrip = True
+                except Exception:
+                    pass
+        if enkrip:
+            hasil["alasan"].append("Isi PCK Godot dienkripsi pembuat game: tidak bisa dibaca tanpa kunci.")
+        elif ada(r"(^|/)assets/project\.binary$") or ada(r"(^|/)assets/.*\.pck$"):
+            hasil["status"] = "bisa"
+            ket.append("Godot: yang bisa diterjemahkan = tabel terjemahan bawaan, teks scene, resource & file dialog. "
+                       "Teks yang ditulis langsung di skrip (.gd/.gdc) tidak ikut.")
+        else:
+            hasil["alasan"].append("Library Godot ada, tetapi data game (project.binary / .pck) tidak ditemukan "
+                                   "(mungkin di asset pack terpisah).")
+    elif ada(r"(^|/)assets/bin/data/(globalgamemanagers|data\.unity3d)") or any("libunity.so" in x for x in libs):
+        e = "UNITY"
+        il2cpp = any("libil2cpp.so" in x for x in libs) or bool(ada(r"global-metadata\.dat$"))
+        if not ada(r"(^|/)assets/bin/data/"):
+            hasil["alasan"].append("Library Unity ada, tetapi data game tidak ada di berkas ini (biasanya di OBB atau "
+                                   "asset pack). Pakai .xapk/.apks lengkap yang menyertakan OBB/asset pack.")
+        else:
+            try:
+                unitypy()
+                hasil["status"] = "mungkin"
+            except RuntimeError:
+                hasil["status"] = "mungkin"
+                ket.append("Belum terpasang UnityPy: pip install UnityPy (wajib sebelum ekstrak).")
+            ket.append(("IL2CPP" if il2cpp else "Mono") + ": teks di aset (TextAsset, I2 Localization, Unity Localization, "
+                       "komponen ber-typetree) bisa; teks yang ditulis langsung di kode tidak.")
+            ket.append("Kepastian baru diketahui saat ekstrak (laporan jumlah teks per jenis).")
+    elif ada(r"(^|/)assets/(game\.droid|data\.win)$"):
+        e = "GAMEMAKER"
+        hasil["status"] = "mungkin"
+        ket.append("GameMaker: teks di tabel string game.droid diterjemahkan langsung. Game yang dibuat dengan YYC "
+                   "(kode mesin) menyimpan teks di library .so -> tidak bisa; kepastian diketahui saat ekstrak.")
+    elif ada(r"(^|/)content/paks/[^/]+\.pak$"):
+        e = "UNREAL"
+        hasil["status"] = "mungkin"
+        ket.append("Unreal Engine: yang diterjemahkan = teks lokalisasi (.locres) di dalam .pak. Hasil berupa patch pak "
+                   "kecil (…_OCT_P.pak); arsip besar tidak disalin, jadi ringan di HP.")
+        ket.append("Tidak bisa bila .pak dienkripsi (AES) atau dikompres Oodle, atau game tidak memakai .locres. "
+                   "Kepastian baru diketahui saat ekstrak.")
+    else:
+        for lib, nm in MESIN_LAIN:
+            if any(lib.lower() in x for x in libs):
+                e = nm
+                break
+        if e == "?":
+            hasil["alasan"].append("Engine tidak dikenali / data game tidak ada di APK (game native atau data diunduh "
+                                   "saat pertama dibuka).")
+        else:
+            hasil["alasan"].append(f"Engine {e} belum didukung program ini.")
+    hasil["engine"] = e
+    hasil["catatan"] += ket
+    if hasil["pecahan"]:
+        hasil["catatan"].append(f"APK pecahan ({hasil['pecahan']} bagian): hasil berupa .apks, pasang dengan aplikasi SAI "
+                                "(Split APKs Installer).")
+    if hasil["obb"]:
+        hasil["catatan"].append(f"{hasil['obb']} file OBB ikut diproses; salin hasilnya ke Android/obb/<nama paket>/.")
+    alat = alat_tanda_tangan()
+    if hasil["status"] != "tidak" and (not alat["apksigner"] or not alat["keytool"]):
+        hasil["catatan"].append("Untuk membuat APK hasil nanti perlu: pkg install apksigner openjdk-17 "
+                                "(boleh dipasang belakangan; terjemahan tetap bisa dikerjakan).")
+    return hasil
+
+
+def tampil_cek_apk(h):
+    st = {"bisa": "BISA diterjemahkan", "mungkin": "KEMUNGKINAN BISA (dipastikan saat ekstrak)",
+          "tidak": "TIDAK BISA diterjemahkan"}[h["status"]]
+    baris = [f"Berkas  : {h['berkas']}", f"Engine  : {h['engine']}", f"Hasil   : {st}"]
+    for a in h["alasan"]:
+        baris.append("Alasan  : " + a)
+    for c in h["catatan"]:
+        baris.append("Catatan : " + c)
+    UI.kotak("CEK APK", baris)
+
+
+def _rel_tanpa_x(n):
+    return "/".join(b[2:] if b.startswith("x-") else b for b in n.split("/"))
+
+
+def apk_bongkar(path, tujuan):
+    """Bongkar isi game (assets/ semua APK + isi OBB) ke folder tujuan. Peta asal setiap file disimpan di apk_info.json."""
+    z_luar = zipfile.ZipFile(path)
+    wadah = apk_wadah(path)
+    peta, n = {}, 0
+    os.makedirs(tujuan, exist_ok=True)
+    awalan_x = False
+    for wn, z, jenis in wadah:
+        if jenis == "obb":
+            z = _obb_zip(z_luar, wn)
+            if z is None:
+                continue
+        for info in z.infolist():
+            nm = info.filename
+            if info.is_dir():
+                continue
+            if jenis == "apk" and not nm.startswith("assets/"):
+                continue
+            rel = nm[len("assets/"):] if nm.startswith("assets/") else nm
+            if rel.split("/")[0].startswith("x-"):     # Ren'Py Android: setiap nama diberi awalan x-
+                awalan_x = True
+                rel = _rel_tanpa_x(rel)
+            full = os.path.join(tujuan, *rel.split("/"))
+            if rel in peta:
+                continue                               # file sama di beberapa wadah: yang pertama dipakai
+            if rel.lower().endswith((".pak", ".ucas", ".utoc")) and info.file_size > (8 << 20):
+                # Unreal: arsip besar tidak disalin (hemat ruang); .pak dibaca langsung dari APK/OBB lewat rujukan
+                if rel.lower().endswith(".pak"):
+                    os.makedirs(os.path.dirname(full), exist_ok=True)
+                    simpan_json(full + ".octref", {"wadah": wn, "nama": nm, "ukuran": info.file_size})
+                peta[rel] = [wn, nm]
+                n += 1
+                continue
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with z.open(info) as src, open(full, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+            peta[rel] = [wn, nm]
+            n += 1
+    info = {"apk": os.path.abspath(path), "ukuran": os.path.getsize(path), "mtime": int(os.path.getmtime(path)),
+            "peta": peta, "awalan_x": awalan_x, "dibongkar": time.strftime("%Y-%m-%d %H:%M")}
+    simpan_json(os.path.join(tujuan, APK_INFO), info, rapat=True)
+    return n
+
+
+PENANDA = None   # aplikasi Android: objek Java dengan buatKunci(ks, pass, alias, dname) & tandatangani(apk, ks, pass, alias)
+
+
+def alat_tanda_tangan():
+    if PENANDA is not None:
+        return {"apksigner": "(aplikasi)", "keytool": "(aplikasi)"}
+    return {"apksigner": shutil.which("apksigner"), "keytool": shutil.which("keytool")}
+
+
+def _kunci_apk():
+    """Satu kunci tanda tangan untuk semua game (update terjemahan bisa dipasang tanpa uninstall)."""
+    ks = os.path.join(DIR_KUNCI, "penerjemah.keystore")
+    if os.path.exists(ks):
+        return ks
+    alat = alat_tanda_tangan()
+    if not alat["keytool"]:
+        return None
+    os.makedirs(DIR_KUNCI, exist_ok=True)
+    if PENANDA is not None:
+        err = str(PENANDA.buatKunci(ks, KUNCI_PASS, "penerjemah", "CN=Penerjemah Game, O=Pribadi, C=ID") or "")
+        if err or not os.path.exists(ks):
+            print("  [!] Gagal membuat kunci:", err[:200])
+            return None
+        print(f"  Kunci tanda tangan dibuat: {ks} (simpan baik-baik; dipakai untuk semua update).")
+        return ks
+    r = subprocess.run([alat["keytool"], "-genkeypair", "-keystore", ks, "-alias", "penerjemah", "-keyalg", "RSA",
+                        "-keysize", "2048", "-validity", "10000", "-storepass", KUNCI_PASS, "-keypass", KUNCI_PASS,
+                        "-dname", "CN=Penerjemah Game, O=Pribadi, C=ID"], capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.exists(ks):
+        print("  [!] Gagal membuat kunci:", (r.stderr or r.stdout).strip()[:200])
+        return None
+    print(f"  Kunci tanda tangan dibuat: {ks} (simpan baik-baik; dipakai untuk semua update).")
+    return ks
+
+
+def _zip_entri_mentah(z, info):
+    """Byte data terkompresi apa adanya (tanpa dekompresi ulang)."""
+    f = z.fp
+    f.seek(info.header_offset)
+    h = f.read(30)
+    nl, el = struct.unpack("<HH", h[26:30])
+    f.seek(info.header_offset + 30 + nl + el)
+    return f.read(info.compress_size)
+
+
+def zip_tulis_rapi(tujuan, isi):
+    """Tulis zip yang sudah 'zipalign': data entri STORED rata 4 byte (.so rata 4096).
+    isi: [(nama, metode, crc, ukuran_asli, data_terkompresi, waktu_dos)] atau fungsi yang mengembalikan tuple itu
+    (dibaca saat ditulis, jadi game besar tidak dimuat sekaligus ke memori)."""
+    with open(tujuan, "wb") as o:
+        pusat = []
+        for x in isi:
+            nama, metode, crc, uk, data, wkt = x() if callable(x) else x
+            nb = nama.encode("utf-8")
+            pos = o.tell()
+            awal_data = pos + 30 + len(nb)
+            ratakan = 4096 if (metode == 0 and nama.endswith(".so")) else (4 if metode == 0 else 1)
+            ekstra = b""
+            if ratakan > 1 and awal_data % ratakan:
+                kurang = (ratakan - (awal_data + 6) % ratakan) % ratakan      # extra 0xD935 (penanda zipalign)
+                ekstra = struct.pack("<HHH", 0xD935, 2 + kurang, ratakan) + b"\0" * kurang
+            flag = 0x0800 if any(c > 127 for c in nb) else 0
+            n_data = os.path.getsize(data) if isinstance(data, str) else len(data)
+            o.write(struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, flag, metode, wkt[1], wkt[0], crc, n_data, uk,
+                                len(nb), len(ekstra)) + nb + ekstra)
+            if isinstance(data, str):                      # berkas besar (mis. game.zip): disalin bertahap, hemat memori
+                with open(data, "rb") as f_in:
+                    shutil.copyfileobj(f_in, o, 1 << 20)
+            else:
+                o.write(data)
+            pusat.append((nb, metode, crc, uk, n_data, wkt, pos, flag))
+        cd = o.tell()
+        for nb, metode, crc, uk, cs, wkt, pos, flag in pusat:
+            o.write(struct.pack("<IHHHHHHIIIHHHHHII", 0x02014B50, 20, 20, flag, metode, wkt[1], wkt[0], crc, cs, uk,
+                                len(nb), 0, 0, 0, 0, 0, pos) + nb)
+        akhir = o.tell()
+        if akhir > 0xFFFFFFFF or len(pusat) > 0xFFFF:
+            raise RuntimeError("Hasil lebih dari 4 GB / 65535 file: belum didukung.")
+        o.write(struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, len(pusat), len(pusat), akhir - cd, cd, 0))
+
+
+def _dos_waktu(info):
+    y, mo, d, h, mi, s = info.date_time
+    return ((max(y, 1980) - 1980) << 9 | mo << 5 | d, h << 11 | mi << 5 | s // 2)
+
+
+def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
+    """Isi zip baru dari zip lama: entri di 'ganti' {nama: bytes} diganti, 'tambah' {nama: bytes} ditambahkan."""
+    isi, sudah = [], set()
+    for info in z.infolist():
+        n = info.filename
+        if info.is_dir():
+            continue
+        if buang_tanda and re.match(r"META-INF/(.*\.(SF|RSA|DSA|EC)|MANIFEST\.MF)$", n, re.I):
+            continue
+        wkt = _dos_waktu(info)
+        metode = _metode_zip_apk(n, info.compress_type if info.compress_type in (0, 8) else 8)
+        if n in ganti:
+            isi.append(_entri_baru(n, ganti[n], metode, wkt))
+        elif kompres and n in kompres:                       # file media hasil kompres (path di cache)
+            isi.append(lambda n=n, p=kompres[n], m=metode, w=wkt: _entri_baru(n, _baca_byte(p), m, w))
+        else:
+            isi.append(lambda n=n, i=info, w=wkt: (n, i.compress_type, i.CRC, i.file_size, _zip_entri_mentah(z, i), w))
+        sudah.add(n)
+    for n, data in tambah.items():
+        if n not in sudah:
+            isi.append(_entri_baru(n, data, _metode_zip_apk(n, 8), (33, 0)))
+    return isi
+
+
+_ZIP_SIMPAN_EXT = (".so", ".arsc", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ogg", ".mp3", ".m4a", ".wav", ".opus",
+                   ".mp4", ".webm", ".ogv", ".obb", ".zip", ".7z", ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_",
+                   ".m4a_")
+
+
+def _metode_zip_apk(nama, metode):
+    """Aturan kompresi isi APK (Android 11+): lib/*.so & resources.arsc WAJIB tanpa kompresi (STORED, rata 4096/4)
+    agar tidak 'UnsatisfiedLinkError'/gagal pasang; media yang sudah terkompresi juga STORED (lebih cepat, tidak
+    membuang daya). Entri lain mengikuti aslinya."""
+    low = nama.lower()
+    if low == "resources.arsc" or (low.startswith("lib/") and low.endswith(".so")):
+        return 0
+    if metode == 8 and low.endswith(_ZIP_SIMPAN_EXT):
+        return 0
+    return metode
+
+
+def verifikasi_apk(path, harus_bertanda=True):
+    """Cek pasca-kemas: berkas penting ada & tidak kosong, .so/resources.arsc tidak dikompresi dan rata,
+    tanda tangan (v2/v3 atau v1) ada. -> (ok, [masalah], ringkasan)."""
+    masalah, catatan = [], []
+    split = os.path.basename(path).lower().startswith(("split_", "config."))
+    try:
+        z = zipfile.ZipFile(path)
+    except Exception as e:
+        return False, [f"bukan zip yang valid ({e})"], ""
+    with z:
+        nama = {i.filename: i for i in z.infolist()}
+        for wajib in ("AndroidManifest.xml",):
+            if wajib not in nama or nama[wajib].file_size == 0:
+                masalah.append(f"{wajib} tidak ada/kosong")
+        if not split and not any(n.startswith("classes") and n.endswith(".dex") for n in nama):
+            catatan.append("classes.dex tidak ada (normal untuk APK pecahan)")
+        so_boleh_padat = False                       # extractNativeLibs tidak "false": .so boleh terkompresi
+        try:
+            so_boleh_padat = axml_nilai_attr(z.read("AndroidManifest.xml"), AXML_ATTR_EXTRACT_NATIVE) != 0
+        except (KeyError, ValueError, struct.error):
+            pass
+        with open(path, "rb") as f:
+            for i in nama.values():
+                low = i.filename.lower()
+                if low == "resources.arsc" or (low.startswith("lib/") and low.endswith(".so")):
+                    if i.compress_type != 0:
+                        if low.endswith(".so") and so_boleh_padat:
+                            continue
+                        masalah.append(f"{i.filename} dikompresi (harus STORED)")
+                        continue
+                    f.seek(i.header_offset + 26)
+                    nl, el = struct.unpack("<HH", f.read(4))
+                    awal = i.header_offset + 30 + nl + el
+                    if awal % 4:
+                        masalah.append(f"{i.filename} tidak rata 4 byte (zipalign)")
+                    elif low.endswith(".so") and awal % 4096:
+                        catatan.append(f"{i.filename} rata 4 byte (bukan 4096)")
+        bertanda_v1 = any(re.match(r"META-INF/.*\.(RSA|DSA|EC)$", n, re.I) for n in nama)
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        uk = f.tell()
+        f.seek(max(0, uk - 65536 - 22))
+        ekor = f.read()
+    bertanda_v2 = False
+    p = ekor.rfind(b"PK\x05\x06")
+    if p >= 0:
+        cd = struct.unpack_from("<I", ekor, p + 16)[0]
+        with open(path, "rb") as f:
+            f.seek(max(0, cd - 16))
+            bertanda_v2 = f.read(16) == b"APK Sig Block 42"
+    if harus_bertanda and not (bertanda_v1 or bertanda_v2):
+        masalah.append("belum ditandatangani")
+    ringkas = (f"{'tanda tangan v2+' if bertanda_v2 else ('tanda tangan v1' if bertanda_v1 else 'tanpa tanda tangan')}, "
+               f"{len(nama)} berkas utuh, 4-byte aligned" + (f" (catatan: {catatan[0]})" if catatan else ""))
+    return not masalah, masalah, ringkas
+
+
+def _baca_byte(p):
+    with open(p, "rb") as f:
+        return f.read()
+
+
+def _entri_baru(n, data, metode, wkt):
+    crc = zlib.crc32(data) & 0xFFFFFFFF
+    if metode == 8:
+        c = zlib.compressobj(6, zlib.DEFLATED, -15)
+        kom = c.compress(data) + c.flush()
+        return (n, 8, crc, len(data), kom, wkt)
+    return (n, 0, crc, len(data), data, wkt)
+
+
+def _entri_berkas(n, path, wkt=(33, 0)):
+    """Entri STORED dari berkas di disk tanpa memuatnya ke memori (CRC dihitung bertahap)."""
+    crc = 0
+    with open(path, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            crc = zlib.crc32(blok, crc)
+    return (n, 0, crc & 0xFFFFFFFF, os.path.getsize(path), path, wkt)
+
+
+def apk_berubah(pr, info):
+    """File di folder game yang berbeda dari isi APK asli (berdasarkan salinan _asli) + file baru buatan program."""
+    folder = pr.folder
+    ubah = {}
+    for src, dst, rel in _pasangan_asli(pr):
+        if rel.split("/")[0] == "_paket" or not os.path.exists(dst) or _sama_file(src, dst):
+            continue
+        ubah[rel] = dst
+    for p in pr.daftar_dibuat():
+        if os.path.isfile(p):
+            ubah[os.path.relpath(p, folder).replace(os.sep, "/")] = p
+    return ubah
+
+
+def aksi_kemas_apk(pr):
+    """Bangun APK baru (atau .apks + OBB) dari APK asli + file yang diubah, lalu tanda tangani."""
+    f_info = os.path.join(pr.folder, APK_INFO)
+    if not os.path.exists(f_info):
+        print("Game ini tidak berasal dari APK (apk_info.json tidak ada).")
+        return False
+    if pr.engine == "RENPY" and hapus_debug_renpy(pr):
+        print("  Skrip debug Ren'Py (99_ocg_test_helper.rpy) dihapus agar tidak ikut ke APK.")
+    info = baca_json(f_info)
+    apk = info["apk"]
+    if not os.path.exists(apk):
+        print(f"APK asli tidak ditemukan: {apk}. Taruh lagi APK itu di tempat semula.")
+        return False
+    ubah = apk_berubah(pr, info)
+    kompres = getattr(pr, "kompres_apk", None)
+    f_kom = os.path.join(pr.kerja, "kompres", "pakai_apk.json")
+    if kompres is None and os.path.exists(f_kom):
+        kompres = {r: p for r, p in baca_json(f_kom).get("hasil", {}).items() if os.path.exists(p)}
+        if kompres:
+            print(f"  Memakai {len(kompres)} file media hasil kompres sebelumnya.")
+    kompres = kompres or {}
+    if not ubah and not kompres:
+        print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).")
+        return False
+    if not cek_ruang(pr.kerja, os.path.getsize(apk), 2.2, "Kemas APK"):
+        return False
+    alat = alat_tanda_tangan()
+    print(f"\n== KEMAS APK: {os.path.basename(apk)} ==  ({len(ubah)} file berubah/baru)")
+    peta = info["peta"]
+    per_wadah = {}
+    for rel, p in ubah.items():
+        with open(p, "rb") as f:
+            data = f.read()
+        if rel in peta:
+            wn, nm = peta[rel]
+            per_wadah.setdefault(wn, ({}, {}))[0][nm] = data
+        else:
+            wn, nm = _lokasi_baru(rel, peta, info.get("awalan_x"))
+            per_wadah.setdefault(wn, ({}, {}))[1][nm] = data
+    kom_wadah = {}
+    for rel, p in kompres.items():                     # {rel: path hasil kompres}
+        if rel in peta and rel not in ubah:
+            wn, nm = peta[rel]
+            kom_wadah.setdefault(wn, {})[nm] = p
+    os.makedirs(DIR_APK_HASIL, exist_ok=True)
+    stem = os.path.splitext(os.path.basename(apk))[0]
+    z_luar = zipfile.ZipFile(apk)
+    wadah = apk_wadah(apk)
+    tmpdir = dir_cepat(os.path.join(pr.kerja, "_kemas"), os.path.getsize(apk) * 2)
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    os.makedirs(tmpdir)
+    hasil_apk, hasil_obb = [], []
+    for wn, z, jenis in wadah:
+        g, t = per_wadah.get(wn, ({}, {}))
+        kw = kom_wadah.get(wn, {})
+        if jenis == "obb":
+            if not g and not t and not kw:
+                continue
+            oz = _obb_zip(z_luar, wn)
+            out = os.path.join(tmpdir, os.path.basename(wn))
+            zip_tulis_rapi(out, _bangun_wadah(oz, g, t, buang_tanda=False, kompres=kw))
+            hasil_obb.append((wn, out))
+            continue
+        nama = os.path.basename(wn) if wn else f"{stem}.apk"
+        out = os.path.join(tmpdir, nama)
+        zip_tulis_rapi(out, _bangun_wadah(z, g, t, kompres=kw))
+        hasil_apk.append(out)
+    ks = _kunci_apk()
+    if not (alat["apksigner"] and ks):
+        print("  [!] apksigner/keytool belum ada -> APK belum ditandatangani dan BELUM bisa dipasang.")
+        print("      Pasang: pkg install apksigner openjdk-17   lalu jalankan menu Kemas APK lagi.")
+    else:
+        for p in hasil_apk:
+            if PENANDA is not None:
+                err = str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah") or "")
+                if err:
+                    print(f"  [!] Gagal menandatangani {os.path.basename(p)}: {err[:300]}")
+                    return False
+                continue
+            r = subprocess.run([alat["apksigner"], "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}",
+                                "--key-pass", f"pass:{KUNCI_PASS}", "--ks-key-alias", "penerjemah", p],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                print(f"  [!] Gagal menandatangani {os.path.basename(p)}: {(r.stderr or r.stdout).strip()[:300]}")
+                return False
+            for sisa in (p + ".idsig",):
+                if os.path.exists(sisa):
+                    os.remove(sisa)
+    if SET.get("verifikasi_pasca_kompilasi", True):
+        bertanda = bool(alat["apksigner"] and ks)
+        for p in hasil_apk:
+            ok, masalah, ringkas = verifikasi_apk(p, harus_bertanda=bertanda)
+            if ok:
+                print(f"  [VERIFIKASI OK] {os.path.basename(p)}: {ringkas}")
+            else:
+                print(f"  [!] Verifikasi {os.path.basename(p)} gagal: {'; '.join(masalah[:5])}")
+                if bertanda:
+                    return False
+    if len(hasil_apk) == 1 and sum(1 for _, _, j in wadah if j == "apk") == 1:
+        akhir = os.path.join(DIR_APK_HASIL, f"{stem}_id.apk")
+        shutil.move(hasil_apk[0], akhir)
+    else:
+        akhir = os.path.join(DIR_APK_HASIL, f"{stem}_id.apks")
+        with zipfile.ZipFile(akhir, "w", zipfile.ZIP_STORED) as zo:
+            for p in hasil_apk:
+                zo.write(p, os.path.basename(p))
+    for wn, p in hasil_obb:
+        dst = os.path.join(DIR_APK_HASIL, f"{stem}_obb", *wn.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.move(p, dst)
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    print(f"Hasil: {akhir}")
+    if hasil_obb:
+        print(f"OBB  : {os.path.join(DIR_APK_HASIL, stem + '_obb')} -> salin isi folder Android/obb/... ke penyimpanan HP.")
+    if akhir.endswith(".apks"):
+        print("Pasang .apks dengan aplikasi SAI (Split APKs Installer).")
+    print("Pemasangan pertama: uninstall dulu game aslinya (tanda tangan berbeda). Cadangkan save-nya bila perlu.")
+    print("Update terjemahan berikutnya bisa langsung dipasang di atasnya (kunci yang sama).")
+    return True
+
+
+# ---------------- APK dari game PC: game HTML5 (RPG Maker MV/MZ, TyranoScript) ----------------
+TEMPLAT_PEMBUNGKUS = ""              # aplikasi Android: path assets/pembungkus.apk yang sudah disalin (lihat app_api)
+MESIN_WEB = ("MV", "MZ", "TYRANO")
+PAKET_TEMPLAT = "com.oneclick.gamepembungkus"
+LABEL_TEMPLAT = "Game Android One Click Translate"   # penanda internal di templat pembungkus (bukan nama yang terlihat; diganti nama game)
+_WEB_SIMPAN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ogg", ".m4a", ".mp3", ".opus", ".webm", ".mp4", ".ogv",
+               ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_", ".m4a_", ".woff", ".woff2", ".zip", ".7z"}
+_NWJS_EXT = (".exe", ".dll", ".pak", ".dat", ".bin", ".nexe", ".so", ".dylib", ".lnk")
+_NWJS_DIR = {"locales", "swiftshader", "pnacl", "save", "lib", "__macosx"}
+_NWJS_BERKAS = {"credits.html", "nw_100_percent.pak", "notification_helper.exe", "d3dcompiler_47.dll"}
+
+
+def templat_pembungkus():
+    """Templat APK pembungkus: dari aplikasi, atau pembungkus.apk di samping penerjemah.py / di folder kerja."""
+    for p in (TEMPLAT_PEMBUNGKUS, os.environ.get("OCT_PEMBUNGKUS"),
+              os.path.join(os.path.dirname(os.path.abspath(__file__)), "pembungkus.apk"),
+              os.path.join(ROOT, "pembungkus.apk")):
+        if p and os.path.isfile(p):
+            return p
+    return None
+
+
+def _axml_pool(data):
+    """Baca string pool AndroidManifest biner -> (offset chunk, ukuran chunk, flags, daftar string)."""
+    if struct.unpack_from("<H", data, 0)[0] != 0x0003:
+        raise ValueError("Bukan manifest biner (AXML).")
+    t, hs, size, n, ns, flags, s_start, _ = struct.unpack_from("<HHIIIIII", data, 8)
+    if t != 0x0001:
+        raise ValueError("String pool manifest tidak ditemukan.")
+    if ns:
+        raise ValueError("String pool bergaya belum didukung.")
+    offs = struct.unpack_from(f"<{n}I", data, 8 + hs)
+    dasar, utf8, out = 8 + s_start, flags & 0x100, []
+    for o in offs:
+        p = dasar + o
+        if utf8:
+            p += 2 if data[p] & 0x80 else 1                  # panjang karakter (dilewati)
+            nb = data[p]
+            if nb & 0x80:
+                nb = ((nb & 0x7F) << 8) | data[p + 1]
+                p += 2
+            else:
+                p += 1
+            out.append(data[p:p + nb].decode("utf-8", "replace"))
+        else:
+            nc = struct.unpack_from("<H", data, p)[0]
+            p += 2
+            if nc & 0x8000:
+                nc = ((nc & 0x7FFF) << 16) | struct.unpack_from("<H", data, p)[0]
+                p += 2
+            out.append(data[p:p + nc * 2].decode("utf-16-le", "replace"))
+    return 8, size, flags, hs, out
+
+
+def axml_string(data):
+    return _axml_pool(data)[4]
+
+
+def axml_ganti_string(data, peta):
+    """Ganti isi string di manifest biner (mis. nama paket & label). Indeks string tetap, jadi atribut yang
+    merujuknya ikut berubah. String pool ditulis ulang lengkap (panjang boleh berbeda)."""
+    daftar = [peta.get(s, s) for s in _axml_pool(data)[4]]
+    return _axml_tulis_pool(data, daftar)
+
+
+AXML_ATTR_LABEL = 0x01010001
+
+
+def axml_atur_label(data, label):
+    """Jadikan android:label <application> dan activity berlabel = teks biasa `label` (templat yang labelnya
+    rujukan @string ke resources.arsc, mis. EasyRPG Player). String baru ditambah di akhir pool (indeks lama tetap)."""
+    daftar = list(_axml_pool(data)[4])
+    if label in daftar:
+        idx = daftar.index(label)
+    else:
+        daftar.append(label)
+        idx = len(daftar) - 1
+        data = _axml_tulis_pool(data, daftar)
+    hasil = bytearray(data)
+    pos = 8 + struct.unpack_from("<I", hasil, 12)[0]          # lewati string pool
+    resmap, n_ubah = [], 0
+    while pos + 8 <= len(hasil):
+        t, h, sz = struct.unpack_from("<HHI", hasil, pos)
+        if sz < 8:
+            break
+        if t == 0x0180:
+            resmap = list(struct.unpack_from(f"<{(sz - h) // 4}I", hasil, pos + h))
+        elif t == 0x0102:
+            _ns, nama, a_awal, a_uk, n_attr = struct.unpack_from("<IIHHH", hasil, pos + h)
+            elemen = daftar[nama] if nama < len(daftar) else ""
+            if elemen in ("application", "activity", "activity-alias"):
+                for k in range(n_attr):
+                    a = pos + h + a_awal + k * a_uk
+                    an = struct.unpack_from("<I", hasil, a + 4)[0]
+                    if (an < len(resmap) and resmap[an] == AXML_ATTR_LABEL) or (an < len(daftar) and daftar[an] == "label"
+                                                                              and an >= len(resmap)):
+                        struct.pack_into("<I", hasil, a + 8, idx)                 # rawValue
+                        struct.pack_into("<HBBI", hasil, a + 12, 8, 0, 0x03, idx)  # Res_value: TYPE_STRING
+                        n_ubah += 1
+        pos += sz
+    if not n_ubah:
+        raise ValueError("Atribut label tidak ditemukan di manifest.")
+    return bytes(hasil)
+
+
+def _axml_tulis_pool(data, daftar):
+    awal, size, flags, hs, _lama = _axml_pool(data)
+    utf8 = flags & 0x100
+    isi, offs = bytearray(), []
+    for s in daftar:
+        offs.append(len(isi))
+        if utf8:
+            b = s.encode("utf-8")
+            for v in (len(s), len(b)):
+                isi += bytes([v]) if v < 0x80 else bytes([0x80 | (v >> 8), v & 0xFF])
+            isi += b + b"\0"
+        else:
+            b = s.encode("utf-16-le")
+            nc = len(b) // 2
+            isi += struct.pack("<H", nc) if nc < 0x8000 else struct.pack("<HH", 0x8000 | (nc >> 16), nc & 0xFFFF)
+            isi += b + b"\0\0"
+    while len(isi) % 4:
+        isi += b"\0"
+    tambahan_kepala = data[awal + 28:awal + hs]
+    s_start = hs + 4 * len(daftar)
+    baru_size = s_start + len(isi)
+    chunk = struct.pack("<HHIIIIII", 0x0001, hs, baru_size, len(daftar), 0, flags & 0x100, s_start, 0) + \
+        tambahan_kepala + struct.pack(f"<{len(daftar)}I", *offs) + bytes(isi)
+    hasil = bytearray(data[:awal] + chunk + data[awal + size:])
+    struct.pack_into("<I", hasil, 4, len(hasil))
+    return bytes(hasil)
+
+
+def nama_paket_game(nama):
+    """Nama paket Android tetap per game (update APK bisa dipasang di atas versi sebelumnya)."""
+    s = unicodedata.normalize("NFKD", nama).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9]", "", s)[:20]
+    if not s or not s[0].isalpha():
+        s = "g" + s
+    return f"com.oct.{s}.g{zlib.crc32(nama.encode('utf-8')) & 0xFFFFFF:06x}"
+
+
+def _baca_teks(p):
+    try:
+        with open(p, "rb") as f:
+            b = f.read()
+    except OSError:
+        return ""
+    for enc in ("utf-8-sig", "utf-16", "cp932"):
+        try:
+            return b.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return b.decode("utf-8", "replace")
+
+
+def info_game_web(root, engine):
+    """-> (judul, lebar, tinggi) dari data game (untuk nama aplikasi & orientasi layar)."""
+    judul, w, h = "", 816, 624
+    if engine in ("MV", "MZ"):
+        f = ci(ci(root, "data") or root, "System.json")
+        try:
+            sy = json.loads(_baca_teks(f)) if f else {}
+        except ValueError:
+            sy = {}
+        judul = str(sy.get("gameTitle") or "").strip()
+        adv = sy.get("advanced") or {}
+        if adv.get("screenWidth") and adv.get("screenHeight"):
+            w, h = int(adv["screenWidth"]), int(adv["screenHeight"])
+        else:                                             # MV: plugin inti (mis. YEP_CoreEngine) bisa mengubah ukuran
+            pj = _baca_teks(ci(ci(root, "js") or root, "plugins.js") or "")
+            mw = re.search(r'"Screen Width"\s*:\s*"(\d+)"', pj)
+            mh = re.search(r'"Screen Height"\s*:\s*"(\d+)"', pj)
+            if mw and mh:
+                w, h = int(mw.group(1)), int(mh.group(1))
+    else:
+        cfg = ci(ci(ci(root, "data") or root, "system") or root, "Config.tjs")
+        t = _baca_teks(cfg) if cfg else ""
+        m = re.search(r"^\s*;\s*System\.title\s*=\s*(.+?)\s*;?\s*$", t, re.M)
+        judul = m.group(1).strip() if m else ""
+        mw = re.search(r"^\s*;\s*scWidth\s*=\s*(\d+)", t, re.M)
+        mh = re.search(r"^\s*;\s*scHeight\s*=\s*(\d+)", t, re.M)
+        if mw and mh:
+            w, h = int(mw.group(1)), int(mh.group(1))
+    if not judul:
+        m = re.search(r"<title>\s*([^<]+?)\s*</title>", _baca_teks(ci(root, "index.html") or ""), re.I)
+        judul = m.group(1) if m else ""
+    return judul, w, h
+
+
+def _ikon_game_web(root, folder):
+    """Path ikon game (icon/icon.png atau ikon jendela NW.js di package.json), atau None."""
+    calon = [os.path.join(root, "icon", "icon.png"), os.path.join(folder, "icon", "icon.png")]
+    for d in (root, os.path.dirname(root), folder):
+        pj = ci(d, "package.json")
+        if pj:
+            try:
+                ik = (json.loads(_baca_teks(pj)).get("window") or {}).get("icon")
+                if ik:
+                    calon.append(os.path.join(d, ik))
+            except (ValueError, AttributeError):
+                pass
+    calon += [os.path.join(root, "favicon.ico"), os.path.join(root, "tyrano", "images", "system", "icon.png")]
+    for p in calon:
+        if p and os.path.isfile(p) and os.path.getsize(p) > 100:
+            return p
+    return None
+
+
+def buat_ikon_apk(sumber, judul):
+    """PNG 512x512 untuk ikon aplikasi. Tanpa Pillow: PNG asli dipakai apa adanya (None bila bukan PNG)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        if sumber and sumber.lower().endswith(".png"):
+            return _baca_byte(sumber)
+        return None
+    W = 512
+    try:
+        if sumber:
+            im = Image.open(sumber)
+            im = im.convert("RGBA")
+            im.thumbnail((W, W), Image.LANCZOS)
+            if im.width < W * 0.6:                              # ikon kecil: perbesar halus
+                k = W / max(im.width, im.height)
+                im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+            kanvas = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+            kanvas.paste(im, ((W - im.width) // 2, (W - im.height) // 2), im)
+            b = io.BytesIO()
+            kanvas.save(b, "PNG", optimize=True)
+            return b.getvalue()
+    except Exception:
+        pass
+    # tanpa ikon: gradasi warna + huruf pertama judul
+    h = zlib.crc32(judul.encode("utf-8"))
+    a = ((h >> 16) & 0x7F) + 60, ((h >> 8) & 0x7F) + 60, (h & 0x7F) + 110
+    c = (a[0] // 2, a[1] // 2, min(255, a[2] + 40))
+    im = Image.new("RGBA", (W, W))
+    d = ImageDraw.Draw(im)
+    for y in range(W):
+        t = y / W
+        d.line([(0, y), (W, y)], fill=tuple(int(a[i] + (c[i] - a[i]) * t) for i in range(3)) + (255,))
+    huruf = (re.sub(r"[^\w]", "", judul) or "G")[0].upper()
+    font = None
+    for nama in ("DejaVuSans-Bold.ttf", "/system/fonts/Roboto-Bold.ttf", "/system/fonts/NotoSansCJK-Regular.ttc"):
+        try:
+            font = ImageFont.truetype(nama, 300)
+            break
+        except Exception:
+            continue
+    if font is None:
+        try:
+            font = ImageFont.load_default(size=300)
+        except Exception:
+            font = None
+    if font is not None:
+        d.text((W / 2, W / 2), huruf, fill=(255, 255, 255, 240), font=font, anchor="mm")
+    b = io.BytesIO()
+    im.save(b, "PNG", optimize=True)
+    return b.getvalue()
+
+
+def _js_android(engine, ada_m4a):
+    """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
+    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){"]
+    if engine == "MV" and not ada_m4a:
+        # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
+        baris.append("  if(window.AudioManager){AudioManager.audioFileExt=function(){return '.ogg';};}")
+    baris.append("})();")
+    return "\n".join(baris) + "\n"
+
+
+# ---------- debug baris berisiko: cek pemakaian di kode game, lompat & panel debug di Uji main ----------
+RE_BANDING = re.compile(r"===?|!==?|\bindexOf\s*\(|\bincludes\s*\(|\bmatch\s*\(|\bcase\b|\bstartsWith\s*\(|\bendsWith\s*\(|\bsearch\s*\(")
+
+
+def _sumber_kode_game(pr):
+    """-> [(tempat, teks kode)] dari js/plugins/*.js, plugins.js, dan script event (355/655, kondisi 111, variabel 122)."""
+    out = []
+    js = ci(pr.root, "js") if pr.root else None
+    if js:
+        pj = ci(js, "plugins.js")
+        if pj:
+            out.append(("js/plugins.js", _baca(pr.cadangkan(pj), encoding="utf-8-sig")))
+        fol = ci(js, "plugins")
+        if fol:
+            for f in sorted(os.listdir(fol)):
+                if f.lower().endswith(".js"):
+                    try:
+                        out.append(("js/plugins/" + f, _baca(pr.cadangkan(os.path.join(fol, f)), encoding="utf-8-sig")))
+                    except Exception:
+                        pass
+    data_dir = ci(pr.root, "data") if pr.root else None
+    if data_dir and pr.engine in ("MV", "MZ"):
+        for nama in sorted(os.listdir(data_dir)):
+            low = nama.lower()
+            if not (low.startswith("map") or low in ("commonevents.json", "troops.json")) or not low.endswith(".json"):
+                continue
+            try:
+                teks = _baca(pr.cadangkan(os.path.join(data_dir, nama)), encoding="utf-8-sig")
+            except Exception:
+                continue
+            potong = []
+            for m in re.finditer(r'"code":\s*(355|655|111|122)\s*,\s*"indent":\s*\d+\s*,\s*"parameters":\s*(\[[^\]]*\])', teks):
+                try:
+                    par = json.loads(m.group(2))
+                except ValueError:
+                    continue
+                for v in par:
+                    if isinstance(v, str) and len(v) > 2:
+                        potong.append(v)
+            if potong:
+                out.append(("data/" + nama, "\n".join(potong)))
+    return out
+
+
+def cek_rujukan_kode(pr, teks, maks=12):
+    """Tempat teks asli dipakai sebagai string di kode game. Bila dibandingkan (=== 'teks', indexOf...),
+    menerjemahkannya bisa membuat kondisi game tidak cocok lagi. -> [{tempat, cuplikan, banding}]."""
+    t = (teks or "").strip()
+    if not t or len(t) > 200:
+        return []
+    pola = re.compile(r"""(['"`])""" + re.escape(t) + r"""\1""")
+    hasil = []
+    for tempat, kode in _sumber_kode_game(pr):
+        if t not in kode:
+            continue
+        for m in pola.finditer(kode):
+            a = kode.rfind("\n", 0, m.start()) + 1
+            b = kode.find("\n", m.end())
+            baris = kode[a:b if b >= 0 else len(kode)].strip()
+            hasil.append({"tempat": tempat, "cuplikan": baris[:160], "banding": bool(RE_BANDING.search(baris))})
+            if len(hasil) >= maks:
+                return hasil
+    hasil.sort(key=lambda x: not x["banding"])
+    return hasil
+
+
+def cek_sintaks_py(asli, tl):
+    """Ren'Py: baris kode Python ($ ... / python:) yang teksnya diterjemahkan masih bisa dibaca Python?
+    -> pesan galat atau "" (juga "" bila aslinya memang bukan kode Python)."""
+    def bersih(x):
+        x = (x or "").strip()
+        return x[1:].strip() if x.startswith("$") else x
+    if not (asli or "").strip().startswith("$") and not re.search(r"[()=\[\]\"']", asli or ""):
+        return ""                                    # teks biasa (huruf Jepang pun sah sebagai nama di Python)
+    try:
+        compile(bersih(asli), "<asli>", "exec")
+    except SyntaxError:
+        return ""
+    try:
+        compile(bersih(tl), "<terjemahan>", "exec")
+        return ""
+    except SyntaxError as e:
+        return f"{e.msg} (kolom {e.offset or '?'})"
+
+
+def target_uji(pr, e):
+    """Tempat baris di game untuk dilompati saat Uji main. -> dict atau None (hanya MV/MZ event & event umum)."""
+    if pr.engine not in ("MV", "MZ"):
+        return None
+    f = str(e.get("file") or "").split("/")[-1]
+    p = str(e.get("path") or "")
+    m = re.match(r"events/(\d+)/pages/(\d+)/list/(\d+)", p)
+    mm = re.match(r"map(\d+)\.json$", f, re.I)
+    if m and mm:
+        ev, hal, idx = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        x = y = 0
+        try:
+            d = baca_json(pr.cadangkan(os.path.join(ci(pr.root, "data"), f)))
+            o = (d.get("events") or [])[ev] or {}
+            x, y = int(o.get("x", 0)), int(o.get("y", 0))
+        except Exception:
+            pass
+        return {"jenis": "map", "map": int(mm.group(1)), "event": ev, "hal": hal, "baris": idx, "x": x, "y": y,
+                "ket": f"Map {int(mm.group(1))} · Event {ev} · hal. {hal + 1}"}
+    m = re.match(r"(\d+)/list/(\d+)", p)
+    if m and f.lower() == "commonevents.json":
+        return {"jenis": "umum", "id": int(m.group(1)), "baris": int(m.group(2)), "ket": f"Event umum #{m.group(1)}"}
+    return None
+
+
+def _js_debug_uji(engine, target=None):
+    """Panel debug Uji main (MV/MZ): penangkap error, log teks (bisa diubah), switch/variabel, simpan cepat, lompat ke baris."""
+    t = json.dumps(target or None, ensure_ascii=False)
+    js = (JS_DEBUG_TYRANO if engine == "TYRANO" else JS_DEBUG_RPGM).replace("__TARGET__", t).replace("__NORM__", JS_NORM_UJI)
+    return _js_ascii(js)
+
+
+def _js_ascii(js):
+    """Huruf non-ASCII jadi \\uXXXX agar aman walau halaman game tidak menyebut charset."""
+    def esc(m):
+        c = ord(m.group(0))
+        if c > 0xFFFF:
+            c -= 0x10000
+            return "\\u%04x\\u%04x" % (0xD800 + (c >> 10), 0xDC00 + (c & 0x3FF))
+        return "\\u%04x" % c
+    return re.sub(r"[^\x00-\x7f]", esc, js)
+
+
+JS_DEBUG_UMUM = r"""
+var D=window.OCT_DEBUG={log:[],pesanI:-1,pesanTl:-1};
+var P=window.OCT_PETA||{a:{},t:{},g:{}};P.a=P.a||{};P.t=P.t||{};P.g=P.g||{};
+__NORM__
+function el(t,c,h){var e=document.createElement(t);if(c)e.style.cssText=c;if(h!=null)e.innerHTML=h;return e}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function lapor(o){try{OCTUJI.lapor(JSON.stringify(o))}catch(e){}}
+var SL={lihat:{},antre:[],lolos:{},nLolos:0,panjang:{},huruf:{},cekHuruf:[],hilang:""};
+function kirimLihat(){if(SL.antre.length){lapor({j:"lihat",k:SL.antre});SL.antre=[]}}
+setInterval(kirimLihat,4000);window.addEventListener("pagehide",kirimLihat);
+document.addEventListener("visibilitychange",function(){if(document.hidden) kirimLihat()});
+function keluar(){kirimLihat();try{OCTUJI.keluar()}catch(e){history.back()}}
+function bukaEditor(i){kirimLihat();try{OCTUJI.buka(JSON.stringify({i:i}))}catch(e){alert("Perbarui aplikasi untuk memakai fitur ini.")}}
+/* teks yang tampil -> nomor baris di hasil ekstrak (dari teks asli atau terjemahan) */
+function cari(s){var x=k(s);if(!x) return -1;var i=P.a[x];if(i==null) i=P.t[x];return i==null?-1:i}
+function lokasi(){try{var sc=window.SceneManager&&SceneManager._scene;
+  if(window.$gameMap&&window.Scene_Map&&sc instanceof Scene_Map){var id=$gameMap.mapId(),inf=window.$dataMapInfos&&$dataMapInfos[id];return "Map "+id+(inf&&inf.name?" "+inf.name:"")}
+  return sc&&sc.constructor?String(sc.constructor.name||"").replace(/^Scene_/,"Layar "):""}catch(e){return ""}}
+var RX_SUMBER=P.jp?/[぀-ヿ㐀-鿿]/:/[A-Za-z぀-ヿ㐀-鿿]{2}/;
+var TD=null;   /* kunci tanpa angka: teks yang sama kecuali angkanya (uang, jumlah) tidak dianggap lolos */
+function tanpaAngka(x){return x.replace(/\d+/g,"#")}
+function adaTanpaAngka(x){if(!TD){TD={};[P.a,P.t].forEach(function(m){for(var q in m) if(/\d/.test(q)) TD[tanpaAngka(q)]=1})}return !!TD[tanpaAngka(x)]}
+function amati(s){
+  if(typeof s!=="string"||s.length<1) return -1;
+  var i=cari(s);
+  if(i>=0){if(!SL.lihat[i]){SL.lihat[i]=1;SL.antre.push(i);if(SL.antre.length>=50) kirimLihat()}return i}
+  if(P.lolos&&s.length>=2&&SL.nLolos<400){var x=k(s),xa=tanpaAngka(x);if(x.length>=2&&!SL.lolos[xa]&&RX_SUMBER.test(x)&&!adaTanpaAngka(x)){SL.lolos[xa]=1;SL.nLolos++;lapor({j:"lolos",t:s,lok:lokasi()})}}
+  return -1;
+}
+function ganti(s){if(!P.pratinjau||typeof s!=="string"||s.length<1) return s;var t=P.g[k(s)];return t==null?s:t}
+/* nomor baris bila teks yang tampil adalah TERJEMAHAN (dipakai untuk cek kepanjangan & huruf) */
+function idTl(s){var i=P.t[k(s)];return i==null?-1:i}
+var GAYA="position:fixed;z-index:2147483646;font:14px/1.4 sans-serif;color:#fff;";
+function hentikan(x){["touchstart","touchend","touchmove","mousedown","mouseup","keydown","keyup","pointerdown","pointerup","wheel"].forEach(function(n){x.addEventListener(n,function(ev){ev.stopPropagation()})})}
+function kotak(judul,isi,tombol){
+  var l=el("div",GAYA+"inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:14px");
+  var k2=el("div","background:#1d2433;border-radius:14px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:14px;box-shadow:0 8px 30px #000");
+  k2.appendChild(el("div","font-weight:700;font-size:16px;margin-bottom:8px",judul));k2.appendChild(isi);
+  var r=el("div","display:flex;gap:8px;flex-wrap:wrap;margin-top:12px");
+  (tombol||[]).forEach(function(b){var x=el("button","flex:1;min-width:120px;padding:10px;border:0;border-radius:10px;font-weight:700;background:"+(b[2]||"#3b6ef5")+";color:#fff",esc(b[0]));x.onclick=function(ev){ev.stopPropagation();if(b[1]()!==false) l.remove()};r.appendChild(x)});
+  k2.appendChild(r);l.appendChild(k2);hentikan(l);
+  document.body.appendChild(l);return l;
+}
+function tombolMenu(m){var b=el("button","display:block;width:100%;text-align:left;padding:11px;margin:4px 0;border:0;border-radius:10px;background:#2a3348;color:#fff;font-size:14px",esc(m[0]));return b}
+/* daftar pilihan dengan kotak cari (peta, barang) */
+function pilihDaftar(judul,daftar,pilih){
+  var isi=el("div",""),cariI=el("input","width:100%;box-sizing:border-box;padding:9px;border-radius:9px;border:0;margin-bottom:6px;font-size:14px");cariI.placeholder="Cari…";
+  var wadah=el("div","");isi.appendChild(cariI);isi.appendChild(wadah);
+  function isiUlang(){var q=cariI.value.toLowerCase();wadah.innerHTML="";var n=0;
+    daftar.forEach(function(d){if(n>=150||(q&&d.t.toLowerCase().indexOf(q)<0)) return;n++;var b=tombolMenu([d.t]);b.onclick=function(){if(pilih(d)!==false) l.remove()};wadah.appendChild(b)});
+    if(!n) wadah.appendChild(el("div","color:#cdd6f4;padding:8px","Tidak ada."))}
+  cariI.oninput=isiUlang;var l=kotak(judul,isi,[["Tutup",function(){},"#555"]]);isiUlang();return l;
+}
+var adaGalat=0;
+function galat(pesan){
+  lapor({j:"galat",p:String(pesan||"").slice(0,1500)});
+  if(adaGalat++>3) return;
+  var isi=el("div","");isi.appendChild(el("div","color:#ffb3b3;white-space:pre-wrap;word-break:break-word;font-family:monospace;font-size:12.5px",esc(pesan)));
+  if(D.terakhir) isi.appendChild(el("div","margin-top:10px;color:#cdd6f4","Teks terakhir yang tampil:<br><b>"+esc(D.terakhir.t)+"</b>"));
+  isi.appendChild(el("div","margin-top:10px;color:#cdd6f4","Biasanya karena terjemahan di baris script/plugin merusak kode (mis. tanda kutip ' di tengah kalimat). Perbaiki baris itu di editor, Masukkan ke game lagi, lalu uji ulang."));
+  var tb=[["Kembali ke editor",function(){keluar()},"#d64545"],["Tutup",function(){},"#555"]];
+  if(D.terakhir&&D.terakhir.i>=0) tb.unshift(["📝 Buka teks terakhir di editor",function(){bukaEditor(D.terakhir.i)},"#3b6ef5"]);
+  kotak("⚠ Game berhenti karena error",isi,tb);
+}
+window.addEventListener("error",function(ev){galat((ev.message||"Error")+(ev.filename?"\n"+String(ev.filename).split("/").pop()+":"+ev.lineno:""))});
+window.addEventListener("unhandledrejection",function(ev){var r=ev.reason;galat(String(r&&r.stack||r))});
+function catat(t,i){t=String(t||"");if(!t.trim()) return;if(i==null) i=cari(t);var o={t:t,i:i};D.terakhir=o;
+  var a=D.log[D.log.length-1];if(a&&a.t===t) return;D.log.push(o);if(D.log.length>80) D.log.shift()}
+function ubahTeks(o,cb){var baru=prompt("Ubah terjemahan ini. Perubahan masuk ke editor; berlaku di game setelah Masukkan ke game lagi.",o.t);
+  if(baru!=null&&baru!==o.t){try{OCTUJI.ubah(JSON.stringify({lama:o.t,baru:baru}));if(cb) cb(baru)}catch(e){alert("Tidak bisa menyimpan: "+e)}}}
+function bukaBaris(o){
+  var isi=el("div","");isi.appendChild(el("div","white-space:pre-wrap;padding:8px;background:#2a3348;border-radius:9px",esc(o.t)));
+  if(o.i<0) isi.appendChild(el("div","color:#cdd6f4;margin-top:8px","Teks ini tidak ditemukan di hasil ekstrak (dibuat plugin/kode game). Kalau masih bahasa asli, teks ini dicatat sebagai teks lolos."));
+  var tb=[];if(o.i>=0) tb.push(["📝 Buka di editor",function(){bukaEditor(o.i)},"#3b6ef5"]);
+  tb.push(["✏️ Ubah di sini",function(){ubahTeks(o)},"#2f8f5b"],["Tutup",function(){},"#555"]);
+  kotak("Baris di layar",isi,tb);
+}
+function bukaLog(){
+  var isi=el("div","");
+  if(!D.log.length) isi.appendChild(el("div","color:#cdd6f4","Belum ada teks yang tampil."));
+  D.log.slice().reverse().forEach(function(o){
+    var b=el("div","padding:8px;border-bottom:1px solid #334;white-space:pre-wrap;cursor:pointer",esc(o.t)+(o.i>=0?' <span style="color:#8fb3ff;font-size:12px">· ada di editor</span>':''));
+    b.onclick=function(){l.remove();bukaBaris(o)};isi.appendChild(b)});
+  var l=kotak("📜 Teks barusan (ketuk untuk membuka / mengubah)",isi,[["Tutup",function(){},"#555"]]);
+}
+/* notifikasi singkat di pojok kiri bawah yang tidak menghentikan game */
+var TS=null;
+function toast(h,warna){if(!document.body) return;
+  if(!TS){TS=el("div",GAYA+"left:8px;bottom:8px;display:flex;flex-direction:column;gap:6px;max-width:72vw;pointer-events:none");document.body.appendChild(TS);jagaAtas(TS)}
+  var b=el("div","background:"+(warna||"rgba(20,30,50,.88)")+";padding:7px 10px;border-radius:9px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.5);transition:opacity .4s",h);
+  TS.appendChild(b);while(TS.children.length>4) TS.removeChild(TS.firstChild);
+  setTimeout(function(){b.style.opacity="0";setTimeout(function(){if(b.parentNode) b.parentNode.removeChild(b)},450)},3600)}
+/* ---- pantau switch / variabel: notifikasi tiap kali nilainya berubah (atau jeda game dengan alert) ---- */
+var PV={mode:"mati",ids:{},jeda:false,riwayat:[],t:{},antre:[]};
+try{var svp=JSON.parse(localStorage.getItem("oct_pantau")||"null");if(svp){PV.mode=svp.mode||"mati";PV.ids=svp.ids||{};PV.jeda=!!svp.jeda}}catch(e){}
+function simpanPV(){try{localStorage.setItem("oct_pantau",JSON.stringify({mode:PV.mode,ids:PV.ids,jeda:PV.jeda}))}catch(e){}}
+function dipantau(kunci){return PV.mode==="semua"||(PV.mode==="pilih"&&!!PV.ids[kunci])}
+function nilaiTeks(v){if(v===true) return "ON";if(v===false) return "OFF";if(v==null) return "(kosong)";
+  var s;try{s=typeof v==="object"?JSON.stringify(v):String(v)}catch(e){s=String(v)}return s.length>40?s.slice(0,40)+"…":s}
+function berubah(kunci,nama,lama,baru,asal){
+  if(PV.mode==="mati"||!dipantau(kunci)) return;
+  var a=nilaiTeks(lama),b=nilaiTeks(baru);if(a===b) return;
+  var o={k:kunci,n:String(nama||""),a:a,b:b,s:asal||lokasi()||"",w:Date.now()};
+  PV.riwayat.push(o);if(PV.riwayat.length>200) PV.riwayat.shift();PV.antre.push(o);
+  var now=Date.now();if(PV.t[kunci]&&now-PV.t[kunci]<1000) return;   /* event paralel: maks 1 notifikasi/detik per kunci */
+  PV.t[kunci]=now;
+  if(PV.jeda&&PV.mode==="pilih"){alert("Berubah: "+kunci+(o.n?" "+o.n:"")+"\n"+a+"  ->  "+b+(o.s?"\n\nDari: "+o.s:"")+"\n\nGame dijeda sampai OK ditekan.");return}
+  toast("🔀 <b>"+esc(kunci)+"</b>"+(o.n?" "+esc(o.n):"")+": "+esc(a)+" → <b>"+esc(b)+"</b>"+(o.s?'<br><span style="color:#9fb3d9;font-size:11.5px">'+esc(o.s)+"</span>":""));
+}
+setInterval(function(){if(PV.antre.length){lapor({j:"var",v:PV.antre.slice(-50)});PV.antre=[]}},2000);
+function bukaRiwayatVar(){
+  var isi=el("div","");
+  if(!PV.riwayat.length) isi.appendChild(el("div","color:#cdd6f4","Belum ada perubahan yang tercatat. Nyalakan pantau dulu."));
+  PV.riwayat.slice().reverse().forEach(function(o){var d=new Date(o.w);
+    isi.appendChild(el("div","padding:7px;border-bottom:1px solid #334;font-size:13px",'<span style="color:#9fb3d9">'+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)+":"+("0"+d.getSeconds()).slice(-2)+"</span> <b>"+esc(o.k)+"</b> "+esc(o.n)+": "+esc(o.a)+" → <b>"+esc(o.b)+"</b>"+(o.s?'<br><span style="color:#9fb3d9;font-size:11.5px">'+esc(o.s)+"</span>":"")))});
+  kotak("📒 Riwayat perubahan ("+PV.riwayat.length+")",isi,[["Kosongkan",function(){PV.riwayat=[]}, "#555"],["Tutup",function(){},"#555"]]);
+}
+/* norm(teks) -> kunci baku (mis. "s12" -> "S12"), atau null bila tidak sah; contoh = petunjuk penulisan */
+function menuPantau(norm,contoh){
+  var isi=el("div","");
+  var info=el("div","color:#cdd6f4;font-size:13px;margin-bottom:6px","Notifikasi muncul di pojok kiri bawah setiap kali nilai yang dipantau berubah, lengkap dengan asal perubahannya.");isi.appendChild(info);
+  var mode={mati:"Mati",pilih:"Hanya yang dipilih",semua:"Semua (bisa ramai)"};
+  var m=[["🎚 Mode: "+mode[PV.mode]+" (ketuk untuk ganti)",function(){PV.mode=PV.mode==="mati"?"pilih":PV.mode==="pilih"?"semua":"mati";simpanPV();menuPantau(norm,contoh)}],
+    ["➕ Tambah yang dipantau ("+contoh+")",function(){var t=prompt("Tulis yang dipantau, pisahkan koma ("+contoh+"):","");if(!t) return menuPantau(norm,contoh);
+      var salah=[];t.split(",").forEach(function(x){x=x.trim();if(!x) return;var n=norm(x);if(n) PV.ids[n]=1;else salah.push(x)});
+      if(salah.length) alert("Tidak dikenali: "+salah.join(", "));if(PV.mode==="mati") PV.mode="pilih";simpanPV();menuPantau(norm,contoh)}],
+    ["⏸ Jeda game dengan alert saat berubah: "+(PV.jeda?"YA":"tidak")+" (hanya mode dipilih)",function(){PV.jeda=!PV.jeda;simpanPV();menuPantau(norm,contoh)}],
+    ["📒 Riwayat perubahan ("+PV.riwayat.length+")",bukaRiwayatVar]];
+  var ids=Object.keys(PV.ids);
+  if(ids.length) m.push(["🗑 Hapus semua yang dipilih ("+ids.join(", ").slice(0,60)+")",function(){PV.ids={};simpanPV();menuPantau(norm,contoh)}]);
+  m.forEach(function(x){var b=tombolMenu(x);b.onclick=function(){l.remove();x[1]()};isi.appendChild(b)});
+  var l=kotak("👁 Pantau perubahan variabel",isi,[["Tutup",function(){},"#555"]]);
+}
+var tbl,tbPesan;
+/* RPG Maker MV meng-nol-kan z-index semua elemen saat grafis dimulai: tombol dijaga tetap di atas kanvas */
+function jagaAtas(x){setInterval(function(){if(x.style.zIndex!=="2147483646") x.style.zIndex="2147483646"},700)}
+function tombolDebug(menu,pesanSekarang){
+  if(tbl) return;tbl=el("div",GAYA+"top:6px;right:6px;width:38px;height:38px;border-radius:19px;background:rgba(30,40,60,.55);display:flex;align-items:center;justify-content:center;font-size:20px;opacity:.75","🐞");
+  hentikan(tbl);
+  tbl.onclick=function(ev){ev.stopPropagation();var isi=el("div","");
+    menu().forEach(function(m){var b=tombolMenu(m);b.onclick=function(){l.remove();m[1]()};isi.appendChild(b)});
+    var l=kotak("🐞 Debug uji main"+(P.pratinjau?" (pratinjau)":""),isi,[["Selesai uji",function(){keluar()},"#d64545"],["Tutup",function(){},"#555"]])};
+  document.body.appendChild(tbl);jagaAtas(tbl);
+  if(pesanSekarang){
+    tbPesan=el("div",GAYA+"top:6px;right:50px;width:38px;height:38px;border-radius:19px;background:rgba(40,90,200,.7);display:none;align-items:center;justify-content:center;font-size:19px","📝");
+    hentikan(tbPesan);tbPesan.onclick=function(ev){ev.stopPropagation();var o=pesanSekarang();if(o) bukaBaris(o)};document.body.appendChild(tbPesan);jagaAtas(tbPesan);
+    setInterval(function(){var o=null;try{o=pesanSekarang()}catch(e){}tbPesan.style.display=o?"flex":"none"},350);
+  }
+}
+"""
+
+JS_DEBUG_RPGM = r"""/* NgertiGame: panel debug uji main (RPG Maker MV/MZ) */
+(function(){
+var T=__TARGET__;
+""" + JS_DEBUG_UMUM + r"""
+var tunggu=false,sudahLompat=false,turbo=1,lewati=false,cariTempat=false;
+function jalankanTarget(dariAwal){
+  if(!T||!window.$gameMap) return;
+  if(T.jenis==="umum"){
+    var ce=$dataCommonEvents[T.id];if(!ce){alert("Event umum tidak ditemukan.");return}
+    $gameMap._interpreter.setup(ce.list,0);if(!dariAwal) $gameMap._interpreter._index=T.baris;return;
+  }
+  if($gameMap.mapId()!==T.map){tunggu=dariAwal?"awal":"baris";$gamePlayer.reserveTransfer(T.map,T.x,T.y,2,0);return}
+  var ev=$dataMap.events[T.event],pg=ev&&ev.pages[T.hal];if(!pg){alert("Event tidak ditemukan di peta ini.");return}
+  $gameMap._interpreter.setup(pg.list,T.event);if(!dariAwal) $gameMap._interpreter._index=T.baris;
+}
+function mulaiTarget(){
+  if(!T||sudahLompat) return;sudahLompat=true;
+  if(T.jenis==="map"){tunggu="baris";DataManager.setupNewGame();$gamePlayer.reserveTransfer(T.map,T.x,T.y,2,0);SceneManager.goto(Scene_Map)}
+  else{DataManager.setupNewGame();SceneManager.goto(Scene_Map);tunggu="umum"}
+}
+function diPeta(){return window.$gameMap&&window.Scene_Map&&SceneManager._scene instanceof Scene_Map}
+function swvar(){
+  var id=prompt("Nomor switch (S12) atau variabel (V5):","S1");if(!id) return;var m=/^([SV])\s*(\d+)$/i.exec(id.trim());if(!m){alert("Tulis S nomor atau V nomor.");return}
+  var n=+m[2];
+  if(m[1].toUpperCase()==="S"){var nm=($dataSystem.switches[n]||"");var v=$gameSwitches.value(n);if(confirm("Switch "+n+" "+nm+" sekarang "+(v?"ON":"OFF")+". Ubah jadi "+(v?"OFF":"ON")+"?")) $gameSwitches.setValue(n,!v)}
+  else{var nv=($dataSystem.variables[n]||"");var b=prompt("Variabel "+n+" "+nv+" = "+$gameVariables.value(n)+". Nilai baru:",String($gameVariables.value(n)));if(b!=null&&b!=="") $gameVariables.setValue(n,isNaN(+b)?b:+b)}
+}
+function simpanCepat(){
+  try{$gameSystem.onBeforeSave();var r=DataManager.saveGame(1);
+    if(r&&r.then) r.then(function(){alert("Tersimpan di slot 1.")},function(e){alert("Gagal menyimpan: "+e)});else alert(r?"Tersimpan di slot 1.":"Gagal menyimpan.")}
+  catch(e){alert("Belum bisa menyimpan di layar ini: "+e.message)}
+}
+/* ---- alat penguji ---- */
+function teleport(){
+  if(!diPeta()){alert("Mulai permainan dulu (masuk ke peta), lalu pakai teleport.");return}
+  var d=[];(window.$dataMapInfos||[]).forEach(function(m){if(m) d.push({t:m.id+" · "+(m.name||"(tanpa nama)"),id:m.id})});
+  pilihDaftar("🗺 Teleport ke peta",d,function(x){cariTempat=true;$gamePlayer.reserveTransfer(x.id,$gamePlayer.x,$gamePlayer.y,2,0)});
+}
+function tempatAman(){
+  var x0=$gamePlayer.x,y0=$gamePlayer.y,w=$gameMap.width(),h=$gameMap.height();
+  function bisa(x,y){return x>=0&&y>=0&&x<w&&y<h&&$gameMap.isPassable(x,y,2)&&!$gameMap.eventsXy(x,y).length}
+  if(bisa(x0,y0)) return;
+  for(var r=1;r<Math.max(w,h);r++) for(var dx=-r;dx<=r;dx++) for(var dy=-r;dy<=r;dy++){
+    if(Math.max(Math.abs(dx),Math.abs(dy))!==r) continue;var x=Math.min(w-1,Math.max(0,Math.floor(w/2)))+dx,y=Math.min(h-1,Math.max(0,Math.floor(h/2)))+dy;
+    if(bisa(x,y)){$gamePlayer.locate(x,y);return}}
+}
+function uangBarang(){
+  if(!window.$gameParty||!diPeta()){alert("Mulai permainan dulu (masuk ke peta).");return}
+  var isi=el("div","");
+  var m=[["💰 Tambah uang",function(){var n=prompt("Tambah uang berapa? (sekarang "+$gameParty.gold()+")","1000");if(n&&!isNaN(+n)) $gameParty.gainGold(+n)}],
+    ["🎒 Tambah barang / senjata / pelindung",function(){
+      var d=[];[[window.$dataItems,"Barang"],[window.$dataWeapons,"Senjata"],[window.$dataArmors,"Pelindung"]].forEach(function(p){(p[0]||[]).forEach(function(o){if(o&&o.name) d.push({t:p[1]+" · "+o.name,o:o})})});
+      pilihDaftar("🎒 Pilih (ketuk = +1)",d,function(x){$gameParty.gainItem(x.o,1);try{SoundManager.playShop()}catch(e){}return false})}]];
+  m.forEach(function(x){var b=tombolMenu(x);b.onclick=function(){l.remove();x[1]()};isi.appendChild(b)});
+  var l=kotak("💰 Uang & barang",isi,[["Tutup",function(){},"#555"]]);
+}
+function tanpaTekan(fn){
+  var ti=window.TouchInput||{},cs=ti._currentState,simpan=[window.Input&&Input._pressedTime,ti._triggered,ti._cancelled,cs&&cs.triggered,cs&&cs.cancelled];
+  if(window.Input) Input._pressedTime=Math.max(1,Input._pressedTime||0);ti._triggered=false;ti._cancelled=false;if(cs){cs.triggered=false;cs.cancelled=false}
+  try{fn()}finally{if(window.Input) Input._pressedTime=simpan[0];ti._triggered=simpan[1];ti._cancelled=simpan[2];if(cs){cs.triggered=simpan[3];cs.cancelled=simpan[4]}}
+}
+/* ---- pratinjau: bungkus baris agar muat di jendela ---- */
+function polos(s){return String(s).replace(/\\[A-Za-z]+(?:\[[^\]]*\]|<[^>]*>)?|\\[{}.|!><^$\\]/g,"")}
+function bungkus(win,t,lebar){
+  if(!(lebar>60)||!win.textWidth) return t;
+  return String(t).split("\n").map(function(p){var kata=p.split(" "),out=[],cur="";
+    kata.forEach(function(w){var c=cur?cur+" "+w:w;if(cur&&win.textWidth(polos(c))>lebar){out.push(cur);cur=w}else cur=c});out.push(cur);return out.join("\n")}).join("\n");
+}
+function lebarPesan(win){var ada=window.$gameMessage&&$gameMessage.faceName()!=="";var fw=ada?(window.ImageManager&&ImageManager.faceWidth?ImageManager.faceWidth+20:168):0;return win.contentsWidth()-fw-6}
+function gantiData(o,d){
+  if(!o||typeof o!=="object"||d>6) return;
+  if(Array.isArray(o)){for(var i=0;i<o.length;i++){if(typeof o[i]==="string") o[i]=ganti(o[i]);else gantiData(o[i],d+1)}return}
+  for(var key in o){if(!o.hasOwnProperty(key)||key==="note"||key==="list"||key==="events"||key==="parameters") continue;
+    var v=o[key];if(typeof v==="string") o[key]=ganti(v);else gantiData(v,d+1)}
+}
+/* ---- huruf yang tidak ada di font game (jadi kotak kosong) ---- */
+var kanvas=null;
+function adaHuruf(face,c){
+  if(!kanvas) kanvas=document.createElement("canvas").getContext("2d");
+  function w(f){kanvas.font="28px "+f;return kanvas.measureText(c).width}
+  var m=w("monospace"),s=w("serif");if(m===s) return true;
+  return !(w(face+",monospace")===m&&w(face+",serif")===s);
+}
+function antreHuruf(teks,face){
+  if(!face) return;var s=String(teks);
+  for(var j=0;j<s.length;j++){var c=s.charAt(j),kd=s.charCodeAt(j);
+    if(kd<128||(kd>=0x3040&&kd<=0x9fff)||(kd>=0xff00&&kd<=0xffef)||(kd>=0xd800&&kd<=0xdfff)||SL.huruf[c]) continue;SL.huruf[c]=1;SL.cekHuruf.push([c,face])}
+}
+setInterval(function(){
+  if(!SL.cekHuruf.length) return;if(window.Graphics&&Graphics.isFontLoaded&&!Graphics.isFontLoaded("GameFont")) return;
+  var h="",f="";SL.cekHuruf.splice(0,40).forEach(function(x){try{if(!adaHuruf(x[1],x[0])){h+=x[0];f=x[1]}}catch(e){}});
+  if(h){SL.hilang+=h;lapor({j:"font",h:h,f:f})}
+},3000);
+function laporPanjang(i,lebih,win){if(i<0||lebih<3) return;var k2=i+"";if(SL.panjang[k2]>=lebih) return;SL.panjang[k2]=lebih;lapor({j:"panjang",i:i,lebih:Math.round(lebih),w:win&&win.constructor?win.constructor.name:""})}
+function pasang(){
+  if(!(window.SceneManager&&window.Scene_Map&&window.Game_Message&&window.Window_Message&&window.Window_Base&&window.DataManager&&window.Bitmap)) return false;
+  if(window.Graphics&&Graphics.printError){var pe=Graphics.printError;Graphics.printError=function(n,m,e){galat((n||"")+": "+(m||"")+(e&&e.stack?"\n"+String(e.stack).split("\n").slice(0,4).join("\n"):""));return pe.apply(this,arguments)}}
+  var WB=Window_Base.prototype,WM=Window_Message.prototype;
+  /* semua teks berkode (pesan, deskripsi, pilihan, nama) lewat convertEscapeCharacters */
+  var cec=WB.convertEscapeCharacters;WB.convertEscapeCharacters=function(text){
+    if(typeof text==="string"&&text&&!this._octUkur){var i=amati(text);this._octI=i;var g=ganti(text);
+      if(g!==text){if(this instanceof Window_Message) g=bungkus(this,g,lebarPesan(this));else if(window.Window_Help&&this instanceof Window_Help) g=bungkus(this,g,this.contentsWidth()-4);text=g}
+      if(this.contents&&idTl(text)>=0) antreHuruf(text,this.contents.fontFace)}
+    return cec.call(this,text)};
+  /* teks polos (nama barang, menu, angka) */
+  var bdt=Bitmap.prototype.drawText;Bitmap.prototype.drawText=function(text){
+    if(typeof text==="string"&&text.length>=2){amati(text);var g=ganti(text);if(g!==text){var a=Array.prototype.slice.call(arguments);a[0]=g;return bdt.apply(this,a)}}
+    return bdt.apply(this,arguments)};
+  var wdt=WB.drawText;WB.drawText=function(text,x,y,maxWidth){
+    var t=ganti(text);
+    if(typeof t==="string"&&t.length>=2&&maxWidth>0&&this.textWidth){var i=idTl(t);if(i>=0){var lb=this.textWidth(t)-maxWidth;if(lb>2) laporPanjang(i,lb,this);if(this.contents) antreHuruf(t,this.contents.fontFace)}}
+    return wdt.apply(this,arguments)};
+  var wdx=WB.drawTextEx;WB.drawTextEx=function(text,x,y){
+    var r=wdx.apply(this,arguments);
+    try{if(typeof text==="string"&&this.contents&&y<this.contents.height&&!(this instanceof Window_Message)&&typeof r==="number"){
+      var lb=(x||0)+r-this.contentsWidth();if(lb>2) laporPanjang(idTl(ganti(text)),lb,this)}}catch(e){}
+    return r};
+  var tw=WB.textWidthEx;if(tw) WB.textWidthEx=function(){this._octUkur=true;try{return tw.apply(this,arguments)}finally{this._octUkur=false}};
+  function cekPesan(win,ts){try{if(ts&&D.pesanTl>=0){var lb=ts.x-win.contentsWidth();if(lb>2) laporPanjang(D.pesanTl,lb,win)}}catch(e){}}
+  var pnl=WB.processNewLine;WB.processNewLine=function(ts){if(this instanceof Window_Message) cekPesan(this,ts);return pnl.apply(this,arguments)};
+  if(WM.onEndOfText){var eot=WM.onEndOfText;WM.onEndOfText=function(){cekPesan(this,this._textState);return eot.apply(this,arguments)}}
+  var sm=WM.startMessage;WM.startMessage=function(){try{var t=$gameMessage.allText(),g=ganti(t);D.pesanI=cari(t);D.pesanTl=idTl(g);catat(g,D.pesanI)}catch(e){}return sm.apply(this,arguments)};
+  var tm=WM.terminateMessage;if(tm) WM.terminateMessage=function(){D.pesanI=-1;D.pesanTl=-1;return tm.apply(this,arguments)};
+  var sc=Game_Message.prototype.setChoices;Game_Message.prototype.setChoices=function(c){try{(c||[]).forEach(function(x){catat(ganti(x))})}catch(e){}return sc.apply(this,arguments)};
+  /* lewati dialog */
+  if(WM.updateShowFast){var usf=WM.updateShowFast;WM.updateShowFast=function(){if(lewati){this._showFast=true;this._lineShowFast=true}return usf.apply(this,arguments)}}
+  if(WM.isTriggered){var itr=WM.isTriggered;WM.isTriggered=function(){return lewati||itr.apply(this,arguments)}}
+  /* turbo */
+  var us=SceneManager.updateScene;SceneManager.updateScene=function(){us.apply(this,arguments);
+    if(turbo>1&&this._scene&&this.isCurrentSceneStarted&&this.isCurrentSceneStarted()){var s=this._scene;tanpaTekan(function(){for(var n=1;n<turbo;n++) s.update()})}};
+  /* pratinjau: database diterjemahkan saat dimuat (file game tidak diubah) */
+  if(P.pratinjau&&DataManager.onLoad){var ol=DataManager.onLoad;DataManager.onLoad=function(o){try{if(o&&o!==window.$dataMap&&!(Array.isArray(o)&&o[1]&&o[1].list)) gantiData(o,0)}catch(e){}return ol.apply(this,arguments)}}
+  if(window.Scene_Title){var st=Scene_Title.prototype.start;Scene_Title.prototype.start=function(){st.apply(this,arguments);if(T&&!sudahLompat){var s=this;setTimeout(function(){if(SceneManager._scene===s) mulaiTarget()},400)}}}
+  var ms=Scene_Map.prototype.start;Scene_Map.prototype.start=function(){ms.apply(this,arguments);
+    if(cariTempat){cariTempat=false;try{tempatAman()}catch(e){}}
+    if(tunggu&&T){var t=tunggu;if(T.jenis!=="map"||$gameMap.mapId()===T.map){tunggu=false;setTimeout(function(){jalankanTarget(t==="awal")},300)}}};
+  /* pantau switch/variabel/self switch + asal perubahan (event & baris yang sedang dijalankan) */
+  var CUR=null;
+  if(window.Game_Interpreter){var gec=Game_Interpreter.prototype.executeCommand;Game_Interpreter.prototype.executeCommand=function(){var lm=CUR;CUR=this;try{return gec.apply(this,arguments)}finally{CUR=lm}}}
+  function asal(){try{if(CUR){var ev=CUR._eventId,mp=CUR._mapId||($gameMap&&$gameMap.mapId());
+    var nm=ev&&window.$dataMap&&$dataMap.events&&$dataMap.events[ev]?$dataMap.events[ev].name:"";
+    return (ev?"Map "+mp+" · Event "+ev+(nm?" "+nm:""):"Event umum / paralel")+" · baris "+((CUR._index||0)+1)}}catch(e){}var lk=lokasi();return (lk?lk+" · ":"")+"plugin/skrip"}
+  if(window.Game_Switches){var gsv=Game_Switches.prototype.setValue;Game_Switches.prototype.setValue=function(id){var a=this.value(id);var r=gsv.apply(this,arguments);
+    try{if(PV.mode!=="mati") berubah("S"+id,window.$dataSystem&&$dataSystem.switches[id],a,this.value(id),asal())}catch(e){}return r}}
+  if(window.Game_Variables){var gvv=Game_Variables.prototype.setValue;Game_Variables.prototype.setValue=function(id){var a=this.value(id);var r=gvv.apply(this,arguments);
+    try{if(PV.mode!=="mati") berubah("V"+id,window.$dataSystem&&$dataSystem.variables[id],a,this.value(id),asal())}catch(e){}return r}}
+  if(window.Game_SelfSwitches){var gss=Game_SelfSwitches.prototype.setValue;Game_SelfSwitches.prototype.setValue=function(key){var a=this.value(key);var r=gss.apply(this,arguments);
+    try{if(PV.mode!=="mati") berubah("SS"+[].concat(key).join("/"),"self switch",a,this.value(key),asal())}catch(e){}return r}}
+  function normRpgm(x){var m=/^(S|V)\s*(\d+)$/i.exec(x);if(m) return m[1].toUpperCase()+(+m[2]);m=/^SS\s*(\d+)\s*\/\s*(\d+)\s*\/\s*([ABCD])$/i.exec(x);return m?"SS"+(+m[1])+"/"+(+m[2])+"/"+m[3].toUpperCase():null}
+  tombolDebug(function(){var m=[];
+    if(T) m.push(["▶ Lompat ke baris yang diuji ("+T.ket+")",function(){jalankanTarget(false)}],["⏮ Jalankan event itu dari awal",function(){jalankanTarget(true)}]);
+    m.push(["📜 Teks barusan ("+D.log.length+"): buka di editor / ubah",bukaLog],
+      ["⏩ Turbo: "+turbo+"× (ketuk untuk ganti)",function(){turbo=turbo>=4?1:turbo*2}],
+      ["⏭ Lewati dialog otomatis: "+(lewati?"NYALA":"mati"),function(){lewati=!lewati}],
+      ["🗺 Teleport ke peta",teleport],["💰 Uang & barang",uangBarang],
+      ["🔀 Switch / variabel",swvar],
+      ["👁 Pantau perubahan switch/variabel: "+({mati:"mati",pilih:Object.keys(PV.ids).length+" dipilih",semua:"semua"}[PV.mode]),function(){menuPantau(normRpgm,"S12, V5, SS3/12/A")}],
+      ["💾 Simpan cepat (slot 1)",simpanCepat]);
+    if(SL.hilang) m.push(["🔤 Huruf tidak ada di font game: "+SL.hilang,function(){alert("Huruf ini tampil sebagai kotak kosong di game: "+SL.hilang+"\nSaat Uji main ditutup, aplikasi menawarkan untuk menggantinya dengan huruf yang aman.")}]);
+    return m},
+    function(){if(window.$gameMessage&&$gameMessage.isBusy()&&D.terakhir&&D.pesanI>=0) return D.terakhir;return null});
+  return true;
+}
+(function coba(n){if(!pasang()&&n<400) setTimeout(function(){coba(n+1)},50)})(0);
+})();
+"""
+
+JS_DEBUG_TYRANO = r"""/* NgertiGame: panel debug uji main (TyranoScript) */
+(function(){
+var T=__TARGET__;
+""" + JS_DEBUG_UMUM + r"""
+function pasang(){
+  if(!(window.TYRANO&&TYRANO.kag&&TYRANO.kag.ftag)) return false;
+  try{var mt=TYRANO.kag.ftag.master_tag.text,asli=mt.start;mt.start=function(pm){try{if(pm&&typeof pm.val==="string"){var i=amati(pm.val);catat(pm.val,i)}}catch(e){}return asli.apply(this,arguments)}}catch(e){}
+  /* pantau f.* / sf.*: dibandingkan tiap 400 ms (Tyrano menulis variabel langsung lewat eval) */
+  var potret={};
+  function asalTy(){try{var st=TYRANO.kag.stat;return (st.current_scenario||"")+" · baris "+((st.current_line|0)+1)}catch(e){return ""}}
+  function ambil(){var o={};try{var f=TYRANO.kag.stat.f||{};for(var a in f) o["f."+a]=nilaiTeks(f[a])}catch(e){}
+    try{var sf=(TYRANO.kag.variable&&TYRANO.kag.variable.sf)||{};for(var b in sf) o["sf."+b]=nilaiTeks(sf[b])}catch(e){}return o}
+  setInterval(function(){if(PV.mode==="mati"){potret=null;return}var baru=ambil();
+    if(potret){for(var kk in baru) if(potret[kk]!==baru[kk]) berubah(kk,"",potret[kk]==null?null:potret[kk],baru[kk],asalTy());
+      for(var kl in potret) if(!(kl in baru)) berubah(kl,"",potret[kl],null,asalTy())}
+    potret=baru},400);
+  function normTy(x){x=x.replace(/^\s+|\s+$/g,"");return /^(f|sf)\.[\w$.\[\]]+$/.test(x)?x:(/^[A-Za-z_$][\w$]*$/.test(x)?"f."+x:null)}
+  tombolDebug(function(){var m=[["📜 Teks barusan ("+D.log.length+"): buka di editor / ubah",bukaLog],
+      ["👁 Pantau perubahan variabel: "+({mati:"mati",pilih:Object.keys(PV.ids).length+" dipilih",semua:"semua"}[PV.mode]),function(){menuPantau(normTy,"f.nama, sf.clear")}]];
+    if(T&&T.storage) m.unshift(["▶ Buka skenario "+T.storage,function(){try{TYRANO.kag.ftag.startTag("jump",{storage:T.storage})}catch(e){alert(e.message)}}]);return m},
+    function(){return D.terakhir&&D.terakhir.i>=0?D.terakhir:null});
+  return true;
+}
+(function coba(n){if(!pasang()&&n<400) setTimeout(function(){coba(n+1)},50)})(0);
+})();
+"""
+
+
+def file_ubah_uji(pr):
+    return os.path.join(pr.kerja, "_uji_main", "ubah_uji.jsonl")
+
+
+def terapkan_ubah_uji(pr):
+    """Suntingan teks dari log Uji main -> terjemahan di file bagian (dicocokkan dengan teks yang tampil). -> jumlah."""
+    f = file_ubah_uji(pr)
+    if not os.path.exists(f):
+        return 0
+    try:
+        with open(f, encoding="utf-8") as fh:
+            ubah = [json.loads(b) for b in fh if b.strip()]
+    except (OSError, ValueError):
+        ubah = []
+    os.replace(f, f + ".diterapkan")
+    norm = lambda s: re.sub(r"\s+", "", str(s or ""))
+    peta = {norm(u.get("lama")): str(u.get("baru") or "") for u in ubah if norm(u.get("lama")) and str(u.get("baru") or "").strip()}
+    if not peta:
+        return 0
+    n = 0
+    for rel, full in _bagian_semua(pr):
+        try:
+            with open(full, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        ubah_file = False
+        for e in _es_bagian(d):
+            k = norm(e.get("translation"))
+            if k and k in peta and peta[k] != e.get("translation"):
+                lama, sumber = e.get("translation"), e.get("sumber")
+                e["translation"], e["sumber"] = peta[k], "manual"
+                catat_riwayat(e, lama, sumber)
+                n += 1
+                ubah_file = True
+        if ubah_file:
+            _tulis_bagian_teks(full, d)
+    if n:
+        pr._cache_teks = {}
+    return n
+
+# ---------- Uji main lanjutan: peta terjemahan, teks lolos, cakupan uji, kepanjangan, huruf font, laporan sesi ----------
+RE_KODE_UJI = re.compile(r"\\[A-Za-z]+(?:\[[^\]]*\]|<[^>]*>)?|\\[{}.|!><^$\\]")
+# Sama persis dengan fungsi k() di skrip Uji main: kode \C[2], \N[1], \{ dst. dan semua spasi/baris baru dibuang.
+JS_NORM_UJI = r"""function k(s){return String(s==null?"":s).replace(/\\[A-Za-z]+(?:\[[^\]]*\]|<[^>]*>)?|\\[{}.|!><^$\\]/g,"").replace(/\s+/g,"")}"""
+HURUF_AMAN = {"\u2026": "...", "\u2014": "-", "\u2013": "-", "\u201c": '"', "\u201d": '"', "\u2018": "'", "\u2019": "'",
+              "\u00ab": '"', "\u00bb": '"', "\u00a0": " ", "\u2022": "-", "\u300c": '"', "\u300d": '"'}
+BAGIAN_TAK_DISUNTIK = ("perlu_tinjau/", "dilewati.json", "bahasa_lain.json")
+REL_LOLOS = "teks_lolos.json"
+
+
+def norm_uji(s):
+    return re.sub(r"\s+", "", RE_KODE_UJI.sub("", str(s or "")))
+
+
+def dir_uji(pr):
+    return os.path.join(pr.kerja, "_uji_main")
+
+
+def peta_uji(pr, pratinjau=False):
+    """Peta untuk skrip Uji main. -> (peta, ids)
+    peta: {a: {kunci_asli: i}, t: {kunci_terjemahan: i}, g: {kunci_asli: terjemahan} (hanya pratinjau)}
+    ids[i] = [file bagian, id baris] (dipakai saat laporan sesi diolah, jadi skrip cukup mengirim nomor)."""
+    a, t, g, ids = {}, {}, {}, []
+    pola = pola_engine(pr)
+    for rel, full in _bagian_semua(pr):
+        try:
+            d = baca_json(full)
+        except Exception:
+            continue
+        disuntik = not rel.startswith(BAGIAN_TAK_DISUNTIK)
+        for e in _es_bagian(d):
+            ka = norm_uji(e.get("original"))
+            if not ka:
+                continue
+            i = len(ids)
+            ids.append([rel, e.get("id") or f"{e.get('file')}|{e.get('path')}"])
+            a.setdefault(ka, i)
+            tl = e.get("translation") or ""
+            kt = norm_uji(tl)
+            if kt:
+                t.setdefault(kt, i)
+            if pratinjau and disuntik and kt and kt != ka and tag_sama(e.get("original") or "", tl, pola):
+                g.setdefault(ka, tl)
+    return {"a": a, "t": t, "g": g}, ids
+
+
+def tulis_peta_uji(pr, pratinjau=False):
+    peta, ids = peta_uji(pr, pratinjau)
+    d = dir_uji(pr)
+    os.makedirs(d, exist_ok=True)
+    peta["mesin"] = pr.engine
+    peta["lolos"] = pr.engine in ("MV", "MZ")
+    peta["pratinjau"] = bool(pratinjau)
+    peta["jp"] = SET.get("bahasa_sumber") == "Jepang"
+    js = "window.OCT_PETA=" + json.dumps(peta, ensure_ascii=False, separators=(",", ":")) + ";\n"
+    tulis_atomik(os.path.join(d, "oct_peta.js"), js.encode("utf-8"))
+    simpan_json(os.path.join(d, "peta_ids.json"), ids, rapat=True)
+    return len(ids)
+
+
+def file_sesi_uji(pr):
+    return os.path.join(dir_uji(pr), "sesi_uji.jsonl")
+
+
+def file_cakupan(pr):
+    return os.path.join(pr.kerja, "cakupan_uji.json")
+
+
+def baca_cakupan(pr):
+    """-> {file bagian: set(id)} baris yang pernah tampil di Uji main."""
+    try:
+        d = baca_json(file_cakupan(pr))
+        return {k: set(v) for k, v in d.items() if isinstance(v, list)}
+    except Exception:
+        return {}
+
+
+def _sumber_teks_game(pr, t):
+    """Cari teks yang lolos di file game (data/*.json, plugins). -> 'js/plugins/X.js' / 'data/Map003.json' / ''."""
+    root = pr.root or pr.folder
+    bentuk = {t, json.dumps(t, ensure_ascii=False)[1:-1], json.dumps(t)[1:-1]}
+    calon = []
+    js = ci(root, "js")
+    if js:
+        if ci(js, "plugins.js"):
+            calon.append(ci(js, "plugins.js"))
+        fol = ci(js, "plugins")
+        if fol:
+            calon += [os.path.join(fol, f) for f in sorted(os.listdir(fol)) if f.lower().endswith(".js")]
+    dd = ci(root, "data")
+    if dd:
+        calon += [os.path.join(dd, f) for f in sorted(os.listdir(dd)) if f.lower().endswith(".json")]
+    for p in calon:
+        try:
+            isi = _baca(pr.cadangkan(p), encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        if any(b and b in isi for b in bentuk):
+            return pr.rel(p)
+    return ""
+
+
+def catat_teks_lolos(pr, daftar):
+    """Teks yang tampil di game tetapi tidak ada di hasil ekstrak -> bagian teks_lolos.json (MV/MZ).
+    -> (daftar [{t, lok, sumber}], jumlah baru)."""
+    data = muat_teks(pr)
+    if not data:
+        return [], 0
+    bahasa = SET.get("bahasa_sumber", "Jepang")
+    korpus = "\x00".join(norm_uji(x) for e in data["entries"] for x in (e.get("original"), e.get("translation")) if x)
+    korpus_angka = re.sub(r"\d+", "#", korpus)
+    tanpa_angka = lambda x: re.sub(r"\d+", "#", norm_uji(x))
+    ada = {tanpa_angka(e.get("original")): e for e in data["entries"] if e.get("kind") == "lolos"}
+    hasil, baru = [], 0
+    for x in daftar[:500]:
+        t = str(x.get("t") or "").strip("\n")
+        k = norm_uji(t)
+        if not k or len(t) > 2000 or not layak_js(t, bahasa):
+            continue
+        if tanpa_angka(t) in ada:
+            hasil.append({"t": t, "lok": x.get("lok", ""), "sumber": "", "lama": True})
+            continue
+        if k in korpus or re.sub(r"\d+", "#", k) in korpus_angka:     # potongan dari baris yang sudah ada (angka boleh beda)
+            continue
+        src = _sumber_teks_game(pr, t)
+        h = hashlib.sha1(t.encode("utf-8")).hexdigest()[:12]
+        e = {"file": "(teks lolos)", "path": f"lolos/{h}", "id": f"(teks lolos)|lolos/{h}", "kind": "lolos",
+             "original": t, "translation": "", "grup": str(x.get("lok") or "Uji main")[:60],
+             "catatan": "Tertangkap saat Uji main" + (f" ({x.get('lok')})" if x.get("lok") else "") + ". "
+                        + (f"Ada di {src}: bila ini bagian dari plugin, coba aktifkan pengambilan plugin di Opsi ambil teks." if src
+                           else "Dibuat oleh kode game; diterjemahkan lewat plugin kecil OCT_TeksLolos.js saat Masukkan ke game.")}
+        data["entries"].append(e)
+        ada[tanpa_angka(t)] = e
+        baru += 1
+        hasil.append({"t": t, "lok": x.get("lok", ""), "sumber": src})
+    if baru:
+        simpan_teks(pr, data)
+    return hasil, baru
+
+
+def tandai_kepanjangan(pr, daftar):
+    """Baris yang terlalu lebar di layar game -> tanda 'cek' + catatan. -> jumlah baris yang ditandai."""
+    per = defaultdict(dict)
+    for x in daftar:
+        per[x["rel"]][x["id"]] = x
+    n = 0
+    for rel, peta_id in per.items():
+        full = os.path.join(pr.dir_teks, *rel.split("/"))
+        try:
+            d = baca_json(full)
+        except Exception:
+            continue
+        ubah = False
+        for e in _es_bagian(d):
+            x = peta_id.get(e.get("id") or f"{e.get('file')}|{e.get('path')}")
+            if not x:
+                continue
+            ket = f"📏 Kepanjangan di layar game (+{int(x.get('lebih', 0))}px di {x.get('jendela') or 'jendela'})"
+            cat = re.sub(r"📏 Kepanjangan di layar game \([^)]*\)\s*", "", e.get("catatan") or "").strip()
+            e["catatan"] = (ket + (" " + cat if cat else "")).strip()
+            if e.get("tanda") not in ("kunci",):
+                e["tanda"] = "cek"
+            x["teks"] = e.get("translation") or e.get("original")
+            n += 1
+            ubah = True
+        if ubah:
+            _tulis_bagian_teks(full, d)
+    if n:
+        pr._cache_teks = {}
+    return n
+
+
+def ganti_huruf_aman(pr, huruf):
+    """Ganti huruf yang tidak ada di font game (…, —, tanda kutip miring) di semua terjemahan. -> jumlah baris."""
+    peta = {h: HURUF_AMAN[h] for h in huruf if h in HURUF_AMAN}
+    if not peta:
+        return 0
+    rx = re.compile("|".join(re.escape(h) for h in peta))
+    n = 0
+    for rel, full in _bagian_semua(pr):
+        try:
+            d = baca_json(full)
+        except Exception:
+            continue
+        ubah = False
+        for e in _es_bagian(d):
+            tl = e.get("translation") or ""
+            if tl and rx.search(tl):
+                lama, sumber = tl, e.get("sumber")
+                e["translation"] = rx.sub(lambda m: peta[m.group(0)], tl)
+                catat_riwayat(e, lama, sumber)
+                n += 1
+                ubah = True
+        if ubah:
+            _tulis_bagian_teks(full, d)
+    if n:
+        pr._cache_teks = {}
+    return n
+
+
+def proses_sesi_uji(pr):
+    """Olah catatan sesi Uji main (sesi_uji.jsonl yang ditulis aplikasi) -> laporan sesi.
+    Suntingan teks, cakupan, teks lolos, baris kepanjangan, huruf yang tidak ada di font, galat, permintaan buka editor."""
+    lap = {"ubah": terapkan_ubah_uji(pr), "dilihat": 0, "dilihat_baru": 0, "total": 0, "lolos": [], "lolos_baru": 0,
+           "panjang": [], "font": None, "galat": [], "buka": None}
+    f = file_sesi_uji(pr)
+    peristiwa = []
+    if os.path.exists(f):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                for b in fh:
+                    try:
+                        peristiwa.append(json.loads(b))
+                    except ValueError:
+                        pass
+        except OSError:
+            pass
+        os.replace(f, f + ".diproses")
+    try:
+        ids = baca_json(os.path.join(dir_uji(pr), "peta_ids.json"))
+    except Exception:
+        ids = []
+
+    def id_dari(i):
+        return ids[i] if isinstance(i, int) and 0 <= i < len(ids) else None
+    lihat, lolos, panjang, font_h, font_nama = set(), {}, {}, set(), ""
+    for p in peristiwa:
+        if not isinstance(p, dict):
+            continue
+        j = p.get("j")
+        if j == "lihat":
+            for i in p.get("k") or []:
+                x = id_dari(i)
+                if x:
+                    lihat.add((x[0], x[1]))
+        elif j == "lolos":
+            t = str(p.get("t") or "")
+            if t.strip():
+                v = lolos.setdefault(t, {"t": t, "lok": str(p.get("lok") or ""), "n": 0})
+                v["n"] += 1
+        elif j == "panjang":
+            x = id_dari(p.get("i"))
+            if x:
+                k = (x[0], x[1])
+                if k not in panjang or panjang[k]["lebih"] < p.get("lebih", 0):
+                    panjang[k] = {"rel": x[0], "id": x[1], "lebih": int(p.get("lebih") or 0), "jendela": str(p.get("w") or "")[:40]}
+        elif j == "font":
+            font_h.update(str(p.get("h") or "")[:200])
+            font_nama = str(p.get("f") or font_nama)[:80]
+        elif j == "galat":
+            g = str(p.get("p") or "")[:1500]
+            if g and g not in lap["galat"] and len(lap["galat"]) < 10:
+                lap["galat"].append(g)
+        elif j == "var":
+            for v in (p.get("v") or [])[-50:]:
+                if isinstance(v, dict) and v.get("k"):
+                    lap.setdefault("variabel", []).append({k: str(v.get(k) or "")[:120] for k in ("k", "n", "a", "b", "s")})
+            lap["variabel"] = lap.get("variabel", [])[-200:]
+        elif j == "buka":
+            x = id_dari(p.get("i"))
+            if x:
+                lap["buka"] = {"rel": x[0], "id": x[1]}
+    cak = baca_cakupan(pr)
+    sebelum = sum(len(v) for v in cak.values())
+    for rel, eid in lihat:
+        cak.setdefault(rel, set()).add(eid)
+    sesudah = sum(len(v) for v in cak.values())
+    if sesudah != sebelum:
+        simpan_json(file_cakupan(pr), {k: sorted(v) for k, v in cak.items()}, rapat=True)
+    lap["dilihat"], lap["dilihat_baru"], lap["total"], lap["cakupan"] = len(lihat), sesudah - sebelum, len(ids), sesudah
+    if lolos and pr.engine in ("MV", "MZ"):
+        lap["lolos"], lap["lolos_baru"] = catat_teks_lolos(pr, sorted(lolos.values(), key=lambda v: -v["n"]))
+    tinjau = defaultdict(set)                         # tampil di game tetapi masih menunggu persetujuan (Tinjau teks berisiko)
+    for rel, eid in lihat:
+        if rel.startswith("perlu_tinjau/"):
+            tinjau[rel].add(eid)
+    lap["tinjau"] = []
+    for rel, s_id in tinjau.items():
+        try:
+            d = baca_json(os.path.join(pr.dir_teks, *rel.split("/")))
+        except Exception:
+            continue
+        for e in _es_bagian(d):
+            if (e.get("id") or f"{e.get('file')}|{e.get('path')}") in s_id and e.get("boleh") is not True:
+                lap["tinjau"].append({"rel": rel, "id": e.get("id"), "teks": (e.get("original") or "")[:200]})
+    if panjang:
+        daftar = sorted(panjang.values(), key=lambda v: -v["lebih"])
+        tandai_kepanjangan(pr, daftar)
+        lap["panjang"] = daftar[:100]
+    if font_h:
+        lap["font"] = {"huruf": "".join(sorted(font_h)), "font": font_nama,
+                       "bisa_ganti": "".join(sorted(h for h in font_h if h in HURUF_AMAN))}
+    lap["ada"] = bool(peristiwa or lap["ubah"])
+    simpan_json(os.path.join(dir_uji(pr), "laporan_sesi.json"), lap)
+    return lap
+
+
+def js_teks_lolos(peta):
+    """Plugin kecil MV/MZ: mengganti teks yang dibuat plugin/kode game (tidak ada di file data) saat tampil."""
+    return _js_ascii(JS_TEKS_LOLOS.replace("__PETA__", json.dumps(peta, ensure_ascii=False)).replace("__NORM__", JS_NORM_UJI))
+
+
+JS_TEKS_LOLOS = r"""//=============================================================================
+// OCT_TeksLolos.js  (dibuat NgertiGame)
+//=============================================================================
+/*:
+ * @plugindesc Terjemahan teks yang dibuat plugin/kode game (teks lolos). Dibuat otomatis, jangan diedit.
+ * @author NgertiGame
+ */
+(function(){
+var M=__PETA__;
+__NORM__
+var N={};for(var a in M){var na=(a.match(/\d+/g)||[]).length,nt=(M[a].match(/\d+/g)||[]).length;if(na&&na===nt) N[a.replace(/\d+/g,"#")]=M[a]}
+function g(s){if(typeof s!=="string"||s.length<2) return s;var x=k(s),t=M[x];if(t!=null) return t;
+  t=N[x.replace(/\d+/g,"#")];if(t==null) return s;var n=s.match(/\d+/g)||[],j=0;return t.replace(/\d+/g,function(m){return j<n.length?n[j++]:m})}
+if(window.Window_Base){var c=Window_Base.prototype.convertEscapeCharacters;Window_Base.prototype.convertEscapeCharacters=function(x){return c.call(this,g(x))}}
+if(window.Bitmap){var d=Bitmap.prototype.drawText;Bitmap.prototype.drawText=function(x){var a=Array.prototype.slice.call(arguments);a[0]=g(x);return d.apply(this,a)}}
+})();
+"""
+
+
+def pasang_teks_lolos(pr, entries, lap):
+    """Inject MV/MZ: bagian teks_lolos.json -> js/plugins/OCT_TeksLolos.js + didaftarkan di plugins.js. -> jumlah."""
+    pola = pola_engine(pr)
+    peta = {}
+    for e in entries:
+        tl = (e.get("translation") or "").strip()
+        if e.get("kind") != "lolos" or not tl or tl == e.get("original"):
+            continue
+        if not tag_sama(e.get("original") or "", tl, pola):
+            lap.lewati(e, "kode game di terjemahan berbeda dengan teks asli")
+            continue
+        peta[norm_uji(e["original"])] = tl
+        lap.dipakai += 1
+    js = ci(pr.root, "js") if pr.root else None
+    pj = ci(js, "plugins.js") if js else None
+    if not peta or not pj:
+        return 0
+    fol = ci(js, "plugins") or os.path.join(js, "plugins")
+    os.makedirs(fol, exist_ok=True)
+    f = os.path.join(fol, "OCT_TeksLolos.js")
+    if not os.path.exists(f):
+        pr.catat_baru(f)
+    tulis_atomik(f, js_teks_lolos(peta).encode("utf-8"))
+    pr.cadangkan(pj)
+    awal, arr, akhir = plugins_js_baca(pj)
+    if not any(isinstance(p, dict) and p.get("name") == "OCT_TeksLolos" for p in arr):
+        arr.append({"name": "OCT_TeksLolos", "status": True, "description": "Terjemahan teks lolos (NgertiGame)", "parameters": {}})
+        teks = awal + "[\n" + ",\n".join(json.dumps(p, ensure_ascii=False) for p in arr) + "\n]" + akhir
+        tulis_atomik(pj, teks.encode("utf-8"))
+    return len(peta)
+
+
+
+# ---------- APK web: perbaikan garis hitam tileset, layar penuh/stretch, gamepad virtual & menu cheat ----------
+OCG_PENANDA = re.compile(rb"(?is)<!-- OCG_TILE_FIX -->.*?<!-- /OCG_TILE_FIX -->\s*|<!-- OCG_LAYAR -->.*?<!-- /OCG_LAYAR -->\s*|"
+                         rb"<!-- OCG_PAD -->.*?<!-- /OCG_PAD -->\s*|"
+                         rb"<style id=\"ocg-(?:base-touch|stretch)-style\">.*?</style>\s*|<script id=\"ocg-(?:stretch-script|pad-cfg)\">.*?</script>\s*|"
+                         rb"<script[^>]*src=\"js/ocg_gamepad\.js\"[^>]*></script>\s*")
+
+
+def _html_tile_fix(mode):
+    """Gaya + skrip OCG_TILE_FIX (disisipkan sebelum js/main.js): ROUND_PIXELS selalu; mode 'tajam' juga
+    SCALE_MODE NEAREST + CSS pixelated (menghilangkan garis hitam antar-tile di WebView dengan devicePixelRatio pecahan)."""
+    tajam = mode != "halus"
+    css_canvas = ("  canvas { image-rendering: -moz-crisp-edges; image-rendering: -webkit-crisp-edges; "
+                  "image-rendering: pixelated; image-rendering: crisp-edges; }\n") if tajam else ""
+    return ("<!-- OCG_TILE_FIX -->\n<style>\n"
+            "  html, body { margin: 0; padding: 0; background-color: #000000; overflow: hidden; touch-action: none;"
+            " -webkit-user-select: none; user-select: none; }\n" + css_canvas + "</style>\n<script>\n"
+            "(function () {\n  /* OCG_TILE_FIX */\n  var TAJAM = " + ("true" if tajam else "false") + ";\n"
+            "  var pixiOk = false, petaOk = false;\n"
+            "  function pasangPixi() {\n"
+            "    if (pixiOk || typeof window.PIXI === 'undefined') return pixiOk;\n"
+            "    try {\n"
+            "      if (PIXI.settings) {\n"
+            "        PIXI.settings.ROUND_PIXELS = true;\n"
+            "        if (TAJAM && PIXI.SCALE_MODES) PIXI.settings.SCALE_MODE = PIXI.SCALE_MODES.NEAREST;\n"
+            "      }\n"
+            "      if (TAJAM && PIXI.SCALE_MODES && 'DEFAULT' in PIXI.SCALE_MODES) PIXI.SCALE_MODES.DEFAULT = PIXI.SCALE_MODES.NEAREST;\n"
+            "      pixiOk = true;\n"
+            "    } catch (e) { console.warn('[OCG_TILE_FIX]', e); }\n"
+            "    return pixiOk;\n"
+            "  }\n"
+            "  function bungkus(proto, nama) {\n"
+            "    var asal = proto && proto[nama];\n"
+            "    if (!asal || asal.__ocg) return;\n"
+            "    proto[nama] = function () { this.roundPixels = true; return asal.apply(this, arguments); };\n"
+            "    proto[nama].__ocg = true;\n"
+            "  }\n"
+            "  function pasangPeta() {\n"
+            "    if (petaOk) return true;\n"
+            "    var ada = false;\n"
+            "    try {\n"
+            "      if (typeof ShaderTilemap !== 'undefined' && ShaderTilemap.prototype) {\n"
+            "        bungkus(ShaderTilemap.prototype, 'renderCanvas'); bungkus(ShaderTilemap.prototype, 'renderWebGL'); ada = true;\n"
+            "      }\n"
+            "      if (typeof Tilemap !== 'undefined' && Tilemap.prototype) {\n"
+            "        Tilemap.prototype.roundPixels = true; bungkus(Tilemap.prototype, 'render'); ada = true;\n"
+            "      }\n"
+            "    } catch (e) { console.warn('[OCG_TILE_FIX]', e); }\n"
+            "    petaOk = ada;\n"
+            "    return ada;\n"
+            "  }\n"
+            "  var n = 0;\n"
+            "  (function pantau() {\n"
+            "    var a = pasangPixi(), b = pasangPeta();\n"
+            "    if (!(a && b) && ++n < 400) setTimeout(pantau, 50);\n"
+            "  })();\n"
+            "  function meta() {\n"
+            "    var m = document.querySelector('meta[name=\"viewport\"]');\n"
+            "    if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.appendChild(m); }\n"
+            "    m.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';\n"
+            "  }\n"
+            "  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', meta); else meta();\n"
+            "})();\n</script>\n<!-- /OCG_TILE_FIX -->\n")
+
+
+def _html_layar(layar):
+    """Sebelum </head>: anti-zoom sentuh (selalu, agar ketuk 2 jari = batal/menu tidak dibajak pinch-zoom) dan,
+    untuk layar 'stretch', kanvas memenuhi layar + koreksi koordinat sentuh."""
+    h = ("<!-- OCG_LAYAR -->\n"
+         '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">\n'
+         '<style id="ocg-base-touch-style">\n'
+         "  html, body, #GameCanvas, #UpperCanvas { touch-action: none !important; user-select: none !important;"
+         " -webkit-user-select: none !important; -webkit-touch-callout: none !important; overscroll-behavior: none; }\n"
+         "</style>\n")
+    if layar == "stretch":
+        h += ('<style id="ocg-stretch-style">\n'
+              "  html, body { margin: 0 !important; padding: 0 !important; width: 100vw !important; height: 100vh !important;"
+              " overflow: hidden !important; background: #000 !important; }\n"
+              "  #GameCanvas, #UpperCanvas, #GameVideo, #gameCanvas { position: fixed !important; inset: 0 !important;"
+              " width: 100vw !important; height: 100vh !important; margin: 0 !important; object-fit: fill !important; }\n"
+              "</style>\n"
+              '<script id="ocg-stretch-script">\n'
+              "(function () {\n"
+              "  var n = 0;\n"
+              "  function kanvas() { return (window.Graphics && Graphics._canvas) || document.getElementById('GameCanvas') || document.getElementById('gameCanvas'); }\n"
+              "  function pasang() {\n"
+              "    if (!window.Graphics || !Graphics.pageToCanvasX) { if (++n < 600) setTimeout(pasang, 100); return; }\n"
+              "    Graphics.pageToCanvasX = function (x) {\n"
+              "      var c = kanvas(); if (!c || !c.clientWidth) return x;\n"
+              "      var r = c.getBoundingClientRect(); return Math.round((x - r.left - window.pageXOffset) * (Graphics.width / r.width));\n"
+              "    };\n"
+              "    Graphics.pageToCanvasY = function (y) {\n"
+              "      var c = kanvas(); if (!c || !c.clientHeight) return y;\n"
+              "      var r = c.getBoundingClientRect(); return Math.round((y - r.top - window.pageYOffset) * (Graphics.height / r.height));\n"
+              "    };\n"
+              "  }\n"
+              "  pasang();\n"
+              "})();\n"
+              "</script>\n")
+    return h + "<!-- /OCG_LAYAR -->\n"
+
+
+def konfigurasi_pad(opsi):
+    """Konfigurasi gamepad (window.__OCG_PAD_CFG__) dari opsi builder & pengaturan."""
+    kontrol = opsi.get("kontrol") or SET.get("apk_mode_kontrol", "gamepad")
+    tipe = opsi.get("tipe_pad") or SET.get("apk_tipe_pad", "dpad")
+    cfg = {
+        "screenMode": opsi.get("layar") or SET.get("apk_mode_layar", "normal"),
+        "controlMode": "touchscreen" if kontrol == "touchscreen" else "gamepad",
+        "autoDash": bool(opsi.get("auto_dash", SET.get("apk_auto_dash", kontrol == "touchscreen"))),
+        "cheatEnabled": bool(opsi.get("cheat", SET.get("apk_cheat", False))),
+        "controller": {"type": tipe if tipe in ("dpad", "dpad8", "analog") else "dpad", "x": 4, "y": 60,
+                       "scale": float(opsi.get("skala_pad", SET.get("apk_skala_pad", 1.0)) or 1.0),
+                       "opacity": float(opsi.get("opasitas_pad", SET.get("apk_opasitas_pad", 0.45)) or 0.45)},
+        "buttons": [
+            {"id": "btn_ok", "label": "A", "action": "ok", "keyCode": 90, "key": "z", "x": 84, "y": 72, "size": 56},
+            {"id": "btn_cancel", "label": "B", "action": "escape", "keyCode": 88, "key": "x", "x": 72, "y": 62, "size": 50},
+            {"id": "btn_shift", "label": "LARI", "action": "shift", "keyCode": 16, "key": "Shift", "x": 85, "y": 48, "size": 44}],
+    }
+    tambahan = opsi.get("tombol_tambahan") or SET.get("apk_tombol_tambahan") or []
+    for i, b in enumerate(tambahan[:6]):
+        try:
+            kode = max(0, min(255, int(b.get("keyCode", 0))))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        cfg["buttons"].append({"id": f"btn_x{i}", "label": str(b.get("label", "?"))[:6], "action": "custom",
+                               "keyCode": kode, "key": str(b.get("key", ""))[:12],
+                               "x": float(b.get("x", 74 - 10 * (i % 2))), "y": float(b.get("y", 40 - 9 * (i // 2))),
+                               "size": int(b.get("size", 44))})
+    return cfg
+
+
+def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fix_tile=True):
+    """Sisipkan perbaikan WebView ke index.html (idempoten: sisipan lama dibersihkan dulu)."""
+    html = OCG_PENANDA.sub(b"", html)
+    m_head = re.search(rb"</head\s*>", html, re.I)
+    blok_head = _html_layar(layar).encode()
+    if m_head:
+        html = html[:m_head.start()] + blok_head + html[m_head.start():]
+    else:
+        html = blok_head + html
+    if fix_tile:
+        fix = _html_tile_fix(render if engine in ("MV", "MZ") else "halus").encode()
+        m = re.search(rb"<script[^>]*src=[\"'][^\"']*js/main\.js[\"'][^>]*>", html, re.I)
+        if not m:
+            m = None
+            for m in re.finditer(rb"</body\s*>", html, re.I):
+                pass
+        html = (html[:m.start()] + fix + html[m.start():]) if m else html + fix
+    if pad_cfg is not None:
+        tag = ("<!-- OCG_PAD -->\n<script id=\"ocg-pad-cfg\">window.__OCG_PAD_CFG__ = " +
+               json.dumps(pad_cfg, ensure_ascii=False).replace("</", "<\\/") +
+               ";</script>\n<script type=\"text/javascript\" src=\"js/ocg_gamepad.js\"></script>\n<!-- /OCG_PAD -->\n").encode()
+        m = None
+        for m in re.finditer(rb"</body\s*>", html, re.I):
+            pass
+        html = (html[:m.start()] + tag + html[m.start():]) if m else html + tag
+    return html
+
+
+JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - gamepad virtual, layar sentuh penuh & menu cheat untuk RPG Maker MV/MZ */
+(function () {
+  if (window.__OCG_GAMEPAD_LOADED__) return;
+  window.__OCG_GAMEPAD_LOADED__ = true;
+
+  var DEFAULT_CFG = {
+    controlMode: 'gamepad', // 'gamepad' | 'touchscreen'
+    autoDash: false,
+    cheatEnabled: false,
+    controller: { type: 'dpad', x: 4, y: 60, scale: 1.0, opacity: 0.45 },
+    buttons: [
+      { id: 'btn_ok',     label: 'A',    action: 'ok',     keyCode: 90, key: 'z',     x: 84, y: 72, size: 56 },
+      { id: 'btn_cancel', label: 'B',    action: 'escape', keyCode: 88, key: 'x',     x: 72, y: 62, size: 50 },
+      { id: 'btn_shift',  label: 'LARI', action: 'shift',  keyCode: 16, key: 'Shift', x: 85, y: 48, size: 44 }
+    ]
+  };
+
+  var buildCfg = window.__OCG_PAD_CFG__ || DEFAULT_CFG;
+  var savedOverride = null;
+  try { savedOverride = JSON.parse(localStorage.getItem('ocg_pad_layout_v1')); } catch (e) {}
+
+  var cfg = Object.assign({}, DEFAULT_CFG, buildCfg);
+  if (savedOverride) {
+    if (savedOverride.controller) cfg.controller = Object.assign({}, cfg.controller, savedOverride.controller);
+    if (savedOverride.buttons) cfg.buttons = savedOverride.buttons;
+  }
+
+  // Jika mode touchscreen dipilih saat build, gamepad default tersembunyi di awal
+  var storedVis = localStorage.getItem('ocg_gamepad_visible');
+  var isVisible = storedVis !== null
+    ? (storedVis === 'true')
+    : (cfg.controlMode !== 'touchscreen');
+
+  var isEditMode = false;
+  var activeKeys = {};
+  var godModeActive = false;
+
+  // --- PATCH AUTO-DASH & SENTUHAN RPG MAKER MV/MZ ---
+  function patchRPGMakerTouch() {
+    if (!cfg.autoDash) return;
+    var n = 0;
+    (function coba() {
+      if (window.Game_Player && Game_Player.prototype.isDashing && !Game_Player.prototype.__ocgDash) {
+        var _isDashing = Game_Player.prototype.isDashing;
+        Game_Player.prototype.isDashing = function () {
+          if (this.isInVehicle()) return _isDashing.call(this);
+          return true;
+        };
+        Game_Player.prototype.__ocgDash = true;
+        return;
+      }
+      if (++n < 600) setTimeout(coba, 100);
+    })();
+  }
+
+  // --- EMULASI INPUT RPG MAKER + KEYBOARD EVENT ---
+  function triggerInput(actionName, keyCode, keyChar, pressed) {
+    var uid = actionName + '_' + keyCode;
+    if (!!activeKeys[uid] === pressed) return;
+    activeKeys[uid] = pressed;
+
+    if (window.Input && Input._currentState) {
+      if (actionName && actionName !== 'custom') {
+        Input._currentState[actionName] = pressed;
+        if (pressed) {
+          Input._latestButton = actionName;
+          Input._pressedTime = 0;
+        }
+      }
+      var mapped = Input.keyMapper && Input.keyMapper[keyCode];
+      if (mapped) {
+        Input._currentState[mapped] = pressed;
+        if (pressed) {
+          Input._latestButton = mapped;
+          Input._pressedTime = 0;
+        }
+      }
+    }
+
+    try {
+      var ev = new KeyboardEvent(pressed ? 'keydown' : 'keyup', {
+        key: keyChar || '',
+        keyCode: Number(keyCode) || 0,
+        which: Number(keyCode) || 0,
+        bubbles: true
+      });
+      Object.defineProperty(ev, 'keyCode', { get: function () { return Number(keyCode) || 0; } });
+      Object.defineProperty(ev, 'which', { get: function () { return Number(keyCode) || 0; } });
+      document.dispatchEvent(ev);
+    } catch (e) {}
+  }
+
+  function releaseAllInputs() {
+    Object.keys(activeKeys).forEach(function (uid) {
+      if (!activeKeys[uid]) return;
+      var i = uid.lastIndexOf('_');
+      triggerInput(uid.slice(0, i), Number(uid.slice(i + 1)), '', false);
+    });
+    document.querySelectorAll('.ocg-vbtn.aktif').forEach(function (b) { b.classList.remove('aktif'); });
+  }
+
+  // --- LOOP CHEAT GOD MODE ---
+  setInterval(function () {
+    if (!godModeActive || !window.$gameParty || !$gameParty.members) return;
+    $gameParty.members().forEach(function (actor) {
+      if (actor.hp < actor.mhp) actor.setHp(actor.mhp);
+      if (actor.mp < actor.mmp) actor.setMp(actor.mmp);
+    });
+  }, 500);
+
+  function initHUD() {
+    patchRPGMakerTouch();
+
+    var style = document.createElement('style');
+    style.textContent = [
+      '#ocg-root { position: fixed; inset: 0; z-index: 99990; pointer-events: none; user-select: none; -webkit-user-select: none; touch-action: none; font-family: sans-serif; }',
+      '#ocg-topbar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; pointer-events: auto; z-index: 99999; }',
+      '.ocg-pill { background: rgba(14, 18, 34, 0.55); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 700; backdrop-filter: blur(4px); cursor: pointer; }',
+      '.ocg-pill.aktif { background: #2f6bea; border-color: #8cb8ff; }',
+      '.ocg-pill.redup { opacity: 0.35; }',
+      '#ocg-pad-area { position: fixed; inset: 0; transition: opacity .2s ease; }',
+      '#ocg-pad-area.sembunyi { opacity: 0; pointer-events: none; }',
+      '.ocg-item { position: fixed; pointer-events: auto; transform-origin: center; }',
+      '#ocg-root.mode-edit .ocg-item { outline: 2px dashed #5b9bff; background: rgba(91,155,255,0.15); border-radius: 16px; }',
+      /* D-Pad */
+      '.ocg-dpad-box { width: 138px; height: 138px; position: relative; }',
+      '.ocg-vbtn { position: absolute; display: flex; align-items: center; justify-content: center; background: rgba(18, 24, 44, var(--op, 0.45)); border: 1.5px solid rgba(255,255,255,0.32); color: #fff; font-weight: 800; backdrop-filter: blur(2px); }',
+      '.ocg-vbtn.aktif { background: rgba(91, 155, 255, 0.72); border-color: #fff; transform: scale(0.92); }',
+      '.ocg-d-up    { top: 0;    left: 46px; width: 46px; height: 46px; border-radius: 12px 12px 4px 4px; }',
+      '.ocg-d-down  { bottom: 0; left: 46px; width: 46px; height: 46px; border-radius: 4px 4px 12px 12px; }',
+      '.ocg-d-left  { top: 46px; left: 0;    width: 46px; height: 46px; border-radius: 12px 4px 4px 12px; }',
+      '.ocg-d-right { top: 46px; right: 0;   width: 46px; height: 46px; border-radius: 4px 12px 12px 4px; }',
+      '.ocg-d-diag { width: 40px; height: 40px; border-radius: 50%; opacity: .55; }',
+      /* Analog */
+      '.ocg-analog-base { width: 130px; height: 130px; border-radius: 50%; background: rgba(18, 24, 44, var(--op, 0.4)); border: 2px solid rgba(255,255,255,0.28); position: relative; }',
+      '.ocg-analog-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,0.55); border: 2px solid #fff; position: absolute; top: 37px; left: 37px; pointer-events: none; }',
+      /* Tombol Bulat Kustom */
+      '.ocg-act-btn { border-radius: 50%; font-size: 13px; text-align: center; line-height: 1.1; }',
+      /* Modal Cheat */
+      '#ocg-cheat-modal { position: fixed; inset: 0; background: rgba(6,10,24,0.78); z-index: 100005; display: none; align-items: center; justify-content: center; pointer-events: auto; padding: 16px; }',
+      '#ocg-cheat-modal.on { display: flex; }',
+      '.ocg-cheat-card { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 18px; padding: 16px; width: 100%; max-width: 340px; }',
+      '.ocg-cheat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }',
+      '.ocg-cbtn { background: #1e2b63; border: 1px solid #394ea3; color: #fff; border-radius: 12px; padding: 10px 8px; font-size: 12px; font-weight: 700; cursor: pointer; }',
+      '.ocg-cbtn.on { background: #1f9d63; border-color: #5fd39a; }'
+    ].join('\n');
+    document.head.appendChild(style);
+
+    var root = document.createElement('div');
+    root.id = 'ocg-root';
+    root.style.setProperty('--op', cfg.controller.opacity || 0.45);
+
+    // Bilah Atas
+    var topbarHTML = '<div id="ocg-topbar">' +
+      '<button type="button" class="ocg-pill" id="ocg-btn-vis">🎮 Sembunyikan</button>' +
+      '<button type="button" class="ocg-pill" id="ocg-btn-edit" style="display:none">✎ Posisi</button>' +
+      '<button type="button" class="ocg-pill" id="ocg-btn-reset" style="display:none">↺ Reset</button>';
+    if (cfg.cheatEnabled) {
+      topbarHTML += '<button type="button" class="ocg-pill" id="ocg-btn-cheat">⚡ Cheat</button>';
+    }
+    topbarHTML += '</div>';
+
+    // Area Gamepad
+    var c = cfg.controller;
+    var padHTML = '<div id="ocg-pad-area">' +
+      '<div class="ocg-item" id="ocg-ctrl-wrap" style="left:' + c.x + '%;top:' + c.y + '%;transform:scale(' + (c.scale || 1) + ')">';
+    if (c.type === 'analog') {
+      padHTML += '<div class="ocg-analog-base" id="ocg-analog"><div class="ocg-analog-knob" id="ocg-knob"></div></div>';
+    } else {
+      padHTML += '<div class="ocg-dpad-box">' +
+        '<div class="ocg-vbtn ocg-d-up" data-act="up" data-code="38" data-key="ArrowUp">▲</div>' +
+        '<div class="ocg-vbtn ocg-d-down" data-act="down" data-code="40" data-key="ArrowDown">▼</div>' +
+        '<div class="ocg-vbtn ocg-d-left" data-act="left" data-code="37" data-key="ArrowLeft">◀</div>' +
+        '<div class="ocg-vbtn ocg-d-right" data-act="right" data-code="39" data-key="ArrowRight">▶</div>' +
+        (c.type === 'dpad8' ?
+          '<div class="ocg-vbtn ocg-d-diag" style="top:0;left:0" data-act="up" data-code="38" data-key="ArrowUp" data-act2="left" data-code2="37"></div>' +
+          '<div class="ocg-vbtn ocg-d-diag" style="top:0;right:0" data-act="up" data-code="38" data-key="ArrowUp" data-act2="right" data-code2="39"></div>' +
+          '<div class="ocg-vbtn ocg-d-diag" style="bottom:0;left:0" data-act="down" data-code="40" data-key="ArrowDown" data-act2="left" data-code2="37"></div>' +
+          '<div class="ocg-vbtn ocg-d-diag" style="bottom:0;right:0" data-act="down" data-code="40" data-key="ArrowDown" data-act2="right" data-code2="39"></div>' : '') +
+        '</div>';
+    }
+    padHTML += '</div>';
+
+    (cfg.buttons || []).forEach(function (b, idx) {
+      var sz = b.size || 50;
+      padHTML += '<div class="ocg-item" data-bidx="' + idx + '" style="left:' + b.x + '%;top:' + b.y + '%">' +
+        '<div class="ocg-vbtn ocg-act-btn" style="position:relative;width:' + sz + 'px;height:' + sz + 'px" ' +
+        'data-act="' + (b.action || 'custom') + '" data-code="' + (b.keyCode || 0) + '" data-key="' + (b.key || '') + '">' +
+        String(b.label == null ? '' : b.label).replace(/[&<>"]/g, function (m) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]; }) + '</div></div>';
+    });
+    padHTML += '</div>';
+
+    // Modal Cheat RPG Maker
+    var cheatHTML = '';
+    if (cfg.cheatEnabled) {
+      cheatHTML = '<div id="ocg-cheat-modal"><div class="ocg-cheat-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center"><b>⚡ Menu Cheat RPGM</b>' +
+        '<button type="button" class="ocg-pill" id="ocg-cheat-close">Tutup ✕</button></div>' +
+        '<div class="ocg-cheat-grid">' +
+        '<button type="button" class="ocg-cbtn" id="ch-god">🛡️ God Mode: OFF</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-noclip">👻 Tembus Tembok</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-gold">💰 +100.000 Gold</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-heal">💖 Pulihkan Party</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-lvl">⬆️ +10 Level Party</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-debug">🛠️ Buka Scene Debug</button>' +
+        '</div></div></div>';
+    }
+
+    root.innerHTML = topbarHTML + padHTML + cheatHTML;
+    document.body.appendChild(root);
+    ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointerup', 'wheel']
+      .forEach(function (jenis) { root.addEventListener(jenis, function (e) { e.stopPropagation(); }, { passive: false }); });
+
+    var padArea = document.getElementById('ocg-pad-area');
+    var btnVis = document.getElementById('ocg-btn-vis');
+    var btnEdit = document.getElementById('ocg-btn-edit');
+    var btnReset = document.getElementById('ocg-btn-reset');
+
+    function syncVis() {
+      padArea.classList.toggle('sembunyi', !isVisible);
+      btnVis.classList.toggle('redup', !isVisible);
+      btnVis.textContent = isVisible ? '🎮 Sembunyikan' : '🎮 Pad';
+      btnEdit.style.display = isVisible ? 'inline-block' : 'none';
+      btnReset.style.display = (isVisible && isEditMode) ? 'inline-block' : 'none';
+      if (!isVisible) {
+        isEditMode = false;
+        root.classList.remove('mode-edit');
+        btnEdit.classList.remove('aktif');
+        btnEdit.textContent = '✎ Posisi';
+        releaseAllInputs();
+      }
+    }
+    syncVis();
+
+    btnVis.addEventListener('click', function () {
+      isVisible = !isVisible;
+      localStorage.setItem('ocg_gamepad_visible', isVisible ? 'true' : 'false');
+      syncVis();
+    });
+
+    // --- MODE EDIT POSISI & RESET KE BAWAAN BUILD ---
+    btnEdit.addEventListener('click', function () {
+      isEditMode = !isEditMode;
+      root.classList.toggle('mode-edit', isEditMode);
+      btnEdit.classList.toggle('aktif', isEditMode);
+      btnEdit.textContent = isEditMode ? '✓ Simpan' : '✎ Posisi';
+      btnReset.style.display = isEditMode ? 'inline-block' : 'none';
+      releaseAllInputs();
+      if (!isEditMode) {
+        try {
+          localStorage.setItem('ocg_pad_layout_v1', JSON.stringify({
+            controller: cfg.controller,
+            buttons: cfg.buttons
+          }));
+        } catch (e) {}
+      }
+    });
+
+    btnReset.addEventListener('click', function () {
+      localStorage.removeItem('ocg_pad_layout_v1');
+      location.reload();
+    });
+
+    root.querySelectorAll('.ocg-item').forEach(function (item) {
+      var dragging = false, offX = 0, offY = 0;
+      item.addEventListener('touchstart', function (e) {
+        if (!isEditMode) return;
+        e.preventDefault();
+        var t = e.touches[0];
+        var rect = item.getBoundingClientRect();
+        dragging = true;
+        offX = t.clientX - rect.left;
+        offY = t.clientY - rect.top;
+      }, { passive: false });
+
+      item.addEventListener('touchmove', function (e) {
+        if (!isEditMode || !dragging) return;
+        e.preventDefault();
+        var t = e.touches[0];
+        var px = Math.max(0, Math.min(92, ((t.clientX - offX) / window.innerWidth) * 100));
+        var py = Math.max(5, Math.min(92, ((t.clientY - offY) / window.innerHeight) * 100));
+        item.style.left = px.toFixed(1) + '%';
+        item.style.top = py.toFixed(1) + '%';
+        if (item.id === 'ocg-ctrl-wrap') {
+          cfg.controller.x = Number(px.toFixed(1));
+          cfg.controller.y = Number(py.toFixed(1));
+        } else {
+          var idx = Number(item.getAttribute('data-bidx'));
+          if (cfg.buttons[idx]) {
+            cfg.buttons[idx].x = Number(px.toFixed(1));
+            cfg.buttons[idx].y = Number(py.toFixed(1));
+          }
+        }
+      }, { passive: false });
+
+      item.addEventListener('touchend', function () { dragging = false; });
+    });
+
+    // --- PENANGANAN ANALOG VIRTUAL ---
+    var analogEl = document.getElementById('ocg-analog');
+    var knobEl = document.getElementById('ocg-knob');
+    if (analogEl && knobEl) {
+      var analogTouchId = null;
+      function handleAnalogMove(t) {
+        var rect = analogEl.getBoundingClientRect();
+        var cx = rect.left + rect.width / 2;
+        var cy = rect.top + rect.height / 2;
+        var dx = t.clientX - cx;
+        var dy = t.clientY - cy;
+        var maxR = rect.width * 0.36;
+        var dist = Math.hypot(dx, dy);
+        if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+        knobEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+
+        var dead = 14;
+        triggerInput('up',    38, 'ArrowUp',    dy < -dead);
+        triggerInput('down',  40, 'ArrowDown',  dy > dead);
+        triggerInput('left',  37, 'ArrowLeft',  dx < -dead);
+        triggerInput('right', 39, 'ArrowRight', dx > dead);
+      }
+      function resetAnalog() {
+        analogTouchId = null;
+        knobEl.style.transform = 'translate(0,0)';
+        triggerInput('up', 38, 'ArrowUp', false);
+        triggerInput('down', 40, 'ArrowDown', false);
+        triggerInput('left', 37, 'ArrowLeft', false);
+        triggerInput('right', 39, 'ArrowRight', false);
+      }
+      analogEl.addEventListener('touchstart', function (e) {
+        if (isEditMode || !isVisible) return;
+        e.preventDefault();
+        analogTouchId = e.changedTouches[0].identifier;
+        handleAnalogMove(e.changedTouches[0]);
+      }, { passive: false });
+      analogEl.addEventListener('touchmove', function (e) {
+        if (isEditMode || analogTouchId === null) return;
+        e.preventDefault();
+        for (var i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === analogTouchId) handleAnalogMove(e.changedTouches[i]);
+        }
+      }, { passive: false });
+      analogEl.addEventListener('touchend', resetAnalog);
+      analogEl.addEventListener('touchcancel', resetAnalog);
+    }
+
+    // --- PENANGANAN TOMBOL MULTI-TOUCH ---
+    function syncTouches(e) {
+      if (isEditMode || !isVisible) return;
+      var hitSet = new Set();
+      for (var i = 0; i < e.touches.length; i++) {
+        var t = e.touches[i];
+        var el = document.elementFromPoint(t.clientX, t.clientY);
+        if (el && el.classList && el.classList.contains('ocg-vbtn')) hitSet.add(el);
+      }
+      var mau = {};
+      padArea.querySelectorAll('.ocg-vbtn').forEach(function (btn) {
+        var on = hitSet.has(btn);
+        btn.classList.toggle('aktif', on);
+        var k1 = btn.getAttribute('data-act') + '|' + btn.getAttribute('data-code') + '|' + (btn.getAttribute('data-key') || '');
+        mau[k1] = mau[k1] || on;
+        if (btn.getAttribute('data-act2')) {
+          var k2 = btn.getAttribute('data-act2') + '|' + btn.getAttribute('data-code2') + '|';
+          mau[k2] = mau[k2] || on;
+        }
+      });
+      Object.keys(mau).forEach(function (k) {
+        var p = k.split('|');
+        triggerInput(p[0], Number(p[1]), p[2], mau[k]);
+      });
+    }
+
+    padArea.addEventListener('touchstart', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
+    padArea.addEventListener('touchmove',  function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
+    padArea.addEventListener('touchend',   function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
+    padArea.addEventListener('touchcancel', releaseAllInputs);
+
+    // --- EVENT MENU CHEAT ---
+    var cheatBtn = document.getElementById('ocg-btn-cheat');
+    var cheatModal = document.getElementById('ocg-cheat-modal');
+    if (cheatBtn && cheatModal) {
+      cheatBtn.addEventListener('click', function () { cheatModal.classList.add('on'); });
+      document.getElementById('ocg-cheat-close').addEventListener('click', function () { cheatModal.classList.remove('on'); });
+
+      var btnGod = document.getElementById('ch-god');
+      btnGod.addEventListener('click', function () {
+        godModeActive = !godModeActive;
+        btnGod.classList.toggle('on', godModeActive);
+        btnGod.textContent = godModeActive ? '🛡️ God Mode: ON' : '🛡️ God Mode: OFF';
+      });
+
+      var btnNoclip = document.getElementById('ch-noclip');
+      btnNoclip.addEventListener('click', function () {
+        if (!window.$gamePlayer || !$gamePlayer.setThrough) return;
+        var next = !$gamePlayer.isThrough();
+        $gamePlayer.setThrough(next);
+        btnNoclip.classList.toggle('on', next);
+        btnNoclip.textContent = next ? '👻 Tembus: ON' : '👻 Tembus Tembok';
+      });
+
+      document.getElementById('ch-gold').addEventListener('click', function () {
+        if (window.$gameParty) $gameParty.gainGold(100000);
+      });
+      document.getElementById('ch-heal').addEventListener('click', function () {
+        if (window.$gameParty) $gameParty.members().forEach(function (a) { a.recoverAll(); });
+      });
+      document.getElementById('ch-lvl').addEventListener('click', function () {
+        if (window.$gameParty) $gameParty.members().forEach(function (a) { a.changeLevel(Math.min(a.maxLevel ? a.maxLevel() : 99, a.level + 10), false); });
+      });
+      document.getElementById('ch-debug').addEventListener('click', function () {
+        cheatModal.classList.remove('on');
+        if (window.SceneManager && window.Scene_Debug && window.Scene_Map && SceneManager._scene instanceof Scene_Map) SceneManager.push(Scene_Debug);
+      });
+    }
+  }
+
+  document.readyState === 'loading'
+    ? document.addEventListener('DOMContentLoaded', initHUD)
+    : initHUD();
+})();
+"""
+
+
+def _sisip_skrip(html, nama_js):
+    tag = f'<script type="text/javascript" src="{nama_js}"></script>\n'.encode()
+    m = None
+    for m in re.finditer(rb"</body\s*>", html, re.I):
+        pass
+    if m:
+        return html[:m.start()] + tag + html[m.start():]
+    return html + b"\n" + tag
+
+
+def _tandatangani(p):
+    """Tanda tangani APK dengan kunci bersama. -> True / False."""
+    alat, ks = alat_tanda_tangan(), _kunci_apk()
+    if not (alat["apksigner"] and ks):
+        print("  [!] apksigner/keytool belum ada -> APK belum ditandatangani dan BELUM bisa dipasang.")
+        print("      Pasang: pkg install apksigner openjdk-17   lalu ulangi.")
+        return False
+    if PENANDA is not None:
+        err = str(PENANDA.tandatangani(p, ks, KUNCI_PASS, "penerjemah") or "")
+        if err:
+            print(f"  [!] Gagal menandatangani: {err[:300]}")
+            return False
+        return True
+    r = subprocess.run([alat["apksigner"], "sign", "--ks", ks, "--ks-pass", f"pass:{KUNCI_PASS}",
+                        "--key-pass", f"pass:{KUNCI_PASS}", "--ks-key-alias", "penerjemah", p],
+                       capture_output=True, text=True)
+    if os.path.exists(p + ".idsig"):
+        os.remove(p + ".idsig")
+    if r.returncode != 0:
+        print(f"  [!] Gagal menandatangani: {(r.stderr or r.stdout).strip()[:300]}")
+        return False
+    return True
+
+
+def file_apk_web(pr):
+    return os.path.join(DIR_APK_HASIL, f"{aman_nama(pr.nama)}_android.apk")
+
+
+def aksi_apk_web(pr, opsi=None):
+    """Bangun APK Android dari game PC HTML5 (RPG Maker MV/MZ, TyranoScript) dengan templat pembungkus WebView.
+    opsi (untuk uji/otomatis): {sumber: 'asli'|'kecil', nama, orientasi: landscape|portrait|sensor}."""
+    opsi = opsi or {}
+    if pr.engine not in MESIN_WEB:
+        print("Fitur ini khusus RPG Maker MV/MZ dan TyranoScript (game HTML5).")
+        if pr.engine == "RGSS":
+            print("RPG Maker XP/VX/VX Ace adalah program Windows: mainkan lewat JoiPlay.")
+        return False
+    if dari_apk(pr):
+        print("Game ini berasal dari APK: pakai menu K (Buat APK hasil terjemahan).")
+        return False
+    tpl = templat_pembungkus()
+    if not tpl:
+        print("Templat pembungkus (pembungkus.apk) tidak ditemukan. Di aplikasi Android templat sudah terpasang;")
+        print("di Termux/PC, unduh pembungkus.apk dari halaman Releases dan taruh di samping penerjemah.py.")
+        return False
+    print(f"\n== BUAT APK DARI GAME PC: {pr.nama} ==")
+    sumber = pr.folder
+    kecil = os.path.join(DIR_ANDROID, pr.nama)
+    if os.path.isdir(kecil) and cek_root(kecil):
+        pakai = opsi.get("sumber")
+        if pakai is None:
+            pakai = "kecil" if tanya("Pakai salinan hasil Kecilkan ukuran (APK lebih kecil)? (y/n)", "y").lower().startswith("y") else "asli"
+        if pakai == "kecil":
+            sumber = kecil
+            print(f"  Sumber: salinan yang sudah dikecilkan ({kecil})")
+    else:
+        print("  Tips: jalankan Kecilkan ukuran (menu 15, simpan ke _android) dulu agar APK jauh lebih kecil.")
+    r = cek_root(sumber)
+    root = r[2] if r and r[0] == pr.engine else None
+    if not root or not ci(root, "index.html"):
+        print("  [!] index.html game tidak ditemukan. Game ini mungkin terkemas (mis. app.asar / exe NW.js) dan perlu dibongkar dulu.")
+        return False
+    judul, w, h = info_game_web(root, pr.engine)
+    judul = (judul or pr.nama).strip()[:50]
+    nama_app = (opsi.get("nama") or tanya("Nama aplikasi di HP", judul)).strip()[:50] or judul
+    bawaan = "2" if h > w * 1.05 else "1"
+    o = opsi.get("orientasi")
+    if not o:
+        j = tanya(f"Orientasi layar (game {w}x{h}): 1 mendatar (landscape) | 2 tegak (portrait) | 3 ikut putaran HP", bawaan)
+        o = {"2": "portrait", "3": "sensor"}.get(j.strip(), "landscape")
+    rpgm = pr.engine in ("MV", "MZ")
+    layar = opsi.get("layar")
+    if not layar:
+        bawaan_l = "2" if SET.get("apk_mode_layar", "normal") == "stretch" else "1"
+        layar = "stretch" if tanya("Mode layar: 1 normal (rasio asli, ada pinggir hitam) | 2 penuh (stretch, memenuhi layar HP)",
+                                   bawaan_l).strip() == "2" else "normal"
+    pad_cfg = None
+    if rpgm:
+        kontrol = opsi.get("kontrol")
+        if not kontrol:
+            bk = {"touchscreen": "2", "mati": "3"}.get(SET.get("apk_mode_kontrol", "gamepad"), "1")
+            j = tanya("Kontrol: 1 gamepad virtual di layar | 2 layar sentuh penuh (pad bisa dimunculkan) | 3 tanpa pad", bk).strip()
+            kontrol = {"2": "touchscreen", "3": "mati"}.get(j, "gamepad")
+        if kontrol != "mati":
+            if "cheat" not in opsi and not SET.get("apk_cheat", False):
+                opsi = dict(opsi, cheat=tanya("Tambahkan menu Cheat (god mode, tembus tembok, +gold)? (y/n)", "n").lower().startswith("y"))
+            pad_cfg = konfigurasi_pad(dict(opsi, kontrol=kontrol, layar=layar))
+    render = opsi.get("render") or SET.get("mode_render_apk", "tajam")
+    fix_tile = SET.get("fix_garis_hitam_webview", True)
+    paket = nama_paket_game(pr.nama)
+
+    z = zipfile.ZipFile(tpl)
+    try:
+        man = axml_ganti_string(z.read("AndroidManifest.xml"), {PAKET_TEMPLAT: paket, LABEL_TEMPLAT: nama_app})
+    except (KeyError, ValueError) as e:
+        print(f"  [!] Templat pembungkus rusak: {e}")
+        return False
+    if paket not in axml_string(man):
+        print("  [!] Templat pembungkus tidak cocok (nama paket templat tidak ditemukan).")
+        return False
+    ganti = {"AndroidManifest.xml": man}
+    ikon = buat_ikon_apk(_ikon_game_web(root, sumber), nama_app)
+    if ikon:
+        png = [n for n in z.namelist() if n.startswith("res/") and n.lower().endswith(".png")]
+        for n in [n for n in png if os.path.basename(n).lower() == "ikon.png"] or png:   # templat: res/drawable-nodpi*/ikon.png
+            ganti[n] = ikon
+    isi = _bangun_wadah(z, ganti, {})
+
+    ada_m4a, n_file, total = False, 0, 0
+    for akar, ds, fs in os.walk(root):
+        rel_akar = os.path.relpath(akar, root).replace(os.sep, "/")
+        atas = rel_akar == "."
+        ds[:] = sorted(d for d in ds if not d.startswith(".") and not (atas and d.lower() in _NWJS_DIR))
+        for f in sorted(fs):
+            fl = f.lower()
+            if atas and (fl.endswith(_NWJS_EXT) or fl in _NWJS_BERKAS):
+                continue
+            if fl in (APK_INFO.lower(), "thumbs.db", "desktop.ini") or fl.endswith((".bak", ".tmp")):
+                continue
+            p = os.path.join(akar, f)
+            rel = f if atas else f"{rel_akar}/{f}"
+            if fl.endswith((".m4a", ".m4a_", ".rpgmvm")):
+                ada_m4a = True
+            nama = "assets/www/" + rel
+            wkt = _dos_waktu(zipfile.ZipInfo(date_time=time.localtime(os.path.getmtime(p))[:6]))
+            if rel.lower() == "index.html":
+                html = sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile)
+                isi.append(_entri_baru(nama, _sisip_skrip(html, "oct_android.js"), 8, wkt))
+            elif rel.lower() == "js/ocg_gamepad.js":
+                continue
+            else:
+                m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
+                isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_baru(n, _baca_byte(p), m, w))
+            n_file += 1
+            total += os.path.getsize(p)
+    isi.append(_entri_baru("assets/www/oct_android.js", _js_android(pr.engine, ada_m4a).encode(), 8, (33, 0)))
+    if pad_cfg is not None:
+        isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
+    atur = {"engine": pr.engine, "orientasi": o, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI,
+            "layar": layar, "render": render, "gamepad": (pad_cfg or {}).get("controlMode", "mati"),
+            "cheat": bool((pad_cfg or {}).get("cheatEnabled"))}
+    isi.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
+    print(f"  {n_file} file game ({fmt_ukuran(total)}) · paket {paket} · layar {o} ({layar})"
+          + (f" · render {render}" if fix_tile else " · tanpa perbaikan garis tileset")
+          + (f" · kontrol {pad_cfg['controlMode']}" + (" + cheat" if pad_cfg["cheatEnabled"] else "") if pad_cfg else ""))
+
+    os.makedirs(DIR_APK_HASIL, exist_ok=True)
+    akhir = file_apk_web(pr)
+    tmp = os.path.join(dir_cepat(os.path.join(DIR_APK_HASIL, "_sementara"), total + 64 * 1048576),
+                       os.path.basename(akhir) + ".tmp")
+    os.makedirs(os.path.dirname(tmp), exist_ok=True)
+    try:
+        zip_tulis_rapi(tmp, isi)
+        tanda_ok = _tandatangani(tmp)
+    except RuntimeError as e:
+        print(f"  [!] {e}")
+        return False
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)                       # dihentikan: jangan tinggalkan APK setengah jadi
+        raise
+    finally:
+        z.close()
+    if not tanda_ok:
+        shutil.move(tmp, akhir[:-4] + "_belum_ditandatangani.apk")
+        return False
+    shutil.move(tmp, akhir)
+    if SET.get("verifikasi_pasca_kompilasi", True):
+        ok, masalah, ringkas = verifikasi_apk(akhir)
+        print(("  [VERIFIKASI OK] " if ok else "  [!] VERIFIKASI GAGAL: ") + ringkas)
+        for m_ in masalah[:8]:
+            print("      - " + m_)
+    print(f"Hasil: {akhir} ({fmt_ukuran(os.path.getsize(akhir))})")
+    if pad_cfg:
+        print("Gamepad: tombol 🎮 di atas layar menyembunyikan/memunculkan pad; ✎ Posisi untuk menggeser tombol.")
+    print(f"Nama aplikasi: {nama_app}. Data simpanan game tersimpan di dalam aplikasi ini (tidak ikut save versi PC).")
+    print("Tombol kembali: RPG Maker = batal/menu (Esc); TyranoScript = tanya keluar.")
+    print("Bila ada plugin khusus PC (Steam, akses file), sebagian fitur game bisa tidak jalan.")
+    return True
+
+

@@ -1,0 +1,239 @@
+# Bagian dari penerjemah.py (istilah_mutu). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# ISTILAH (glosarium wajib) + PEMERIKSAAN MUTU
+# ==========================================================
+PUNK_AKHIR = "。！？!?.」』）)…♪"
+LABEL_MUTU = {
+    "jepang": "masih ada aksara Jepang di terjemahan",
+    "pendek": "terjemahan terlalu pendek dibanding asli (mungkin terpotong / ada yang hilang)",
+    "panjang": "terjemahan terlalu panjang dibanding asli (mungkin kotak dialog tak muat)",
+    "terpotong": "akhir kalimat mungkin terpotong",
+    "sama": "masih sama dengan asli (belum diterjemahkan; menu 2 akan mengulanginya)",
+    "inggris": "terjemahan bukan dalam bahasa tujuan (mis. masih Inggris padahal tujuannya Indonesia)",
+    "sisa_ai": "ada sisa format/komentar AI (<br>/<BR>, nomor 'ID|', 'Berikut terjemahan', {n})",
+}
+ISTILAH = []
+
+
+def file_istilah(pr):
+    return os.path.join(pr.kerja, "istilah.txt")
+
+
+KEPALA_ISTILAH = ("# ISTILAH WAJIB. Satu baris: asli = terjemahan\n"
+                  "# Hanya istilah yang muncul di batch yang dikirim ke AI (hemat token), dan dicek ulang setelah terjemah.\n"
+                  "# Baris yang terjemahannya masih kosong diabaikan. Hapus baris yang tidak perlu.\n")
+
+
+def istilah_daftar(pr):
+    """Semua baris istilah.txt (termasuk yang terjemahannya masih kosong) -> [{"asli", "tl", "auto"}].
+    auto=True: baris di blok otomatis hasil analisis cerita (nama tokoh)."""
+    f = file_istilah(pr)
+    out, auto = [], False
+    if not os.path.exists(f):
+        return out
+    for b in _baca(f, encoding="utf-8-sig").splitlines():
+        s = b.strip()
+        if s == _AWAL.strip():
+            auto = True
+            continue
+        if s == _AKHIR.strip():
+            auto = False
+            continue
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        a, t = s.split("=", 1)
+        if a.strip():
+            out.append({"asli": a.strip(), "tl": t.strip(), "auto": auto})
+    return out
+
+
+def istilah_tulis(pr, items):
+    """Tulis ulang istilah.txt dari daftar [{"asli", "tl", "auto"}]. Komentar di luar blok otomatis dipertahankan."""
+    f = file_istilah(pr)
+    lama = _baca(f, encoding="utf-8-sig") if os.path.exists(f) else ""
+    lama = re.sub(re.escape(_AWAL) + r".*?" + re.escape(_AKHIR) + r"\n?", "", lama, flags=re.S)
+    kepala = [b for b in lama.splitlines() if b.strip().startswith("#")] or KEPALA_ISTILAH.rstrip("\n").split("\n")
+    manual, auto, ada = [], [], set()
+    for it in items:
+        a = re.sub(r"\s+", " ", str(it.get("asli", ""))).strip()
+        t = re.sub(r"\s+", " ", str(it.get("tl", ""))).strip()
+        if not a or "=" in a or a.lower() in ada:
+            continue
+        ada.add(a.lower())
+        (auto if it.get("auto") else manual).append(f"{a} = {t}")
+    teks = "\n".join(kepala) + "\n\n" + "".join(x + "\n" for x in manual)
+    if auto:
+        teks += "\n" + _AWAL + "\n" + "\n".join(auto) + "\n" + _AKHIR + "\n"
+    tmp = f + ".sementara"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(teks)
+    os.replace(tmp, f)
+    return len(manual) + len(auto)
+
+
+def _nama_mirip(a, b):
+    """Nama game yang kemungkinan satu seri: awalan sama (>= 5 huruf) atau sangat mirip."""
+    import difflib
+    a, b = re.sub(r"[\W_]+", "", a.lower()), re.sub(r"[\W_]+", "", b.lower())
+    if not a or not b:
+        return False
+    n = len(os.path.commonprefix([a, b]))
+    return n >= min(5, len(a), len(b)) or difflib.SequenceMatcher(None, a, b).ratio() >= 0.7
+
+
+def istilah_game_lain(pr):
+    """Game lain yang punya daftar istilah (untuk dipakai bersama satu seri). Yang namanya mirip didahulukan."""
+    out = []
+    if not os.path.isdir(KERJA):
+        return out
+    for d in sorted(os.listdir(KERJA)):
+        f = os.path.join(KERJA, d, "istilah.txt")
+        if os.path.realpath(os.path.join(KERJA, d)) == os.path.realpath(pr.kerja) or not os.path.isfile(f):
+            continue
+        q = Proyek.__new__(Proyek)
+        q.kerja = os.path.join(KERJA, d)
+        it = [x for x in istilah_daftar(q) if x["tl"]]
+        if it:
+            out.append({"nama": d, "jumlah": len(it), "mirip": _nama_mirip(d, pr.nama)})
+    out.sort(key=lambda x: (not x["mirip"], -x["jumlah"]))
+    return out
+
+
+def istilah_ambil(pr, nama_lain):
+    """Tambahkan istilah yang sudah terisi dari game lain; istilah yang sudah ada di game ini tidak ditimpa. -> jumlah"""
+    if os.sep in nama_lain or "/" in nama_lain or nama_lain.startswith("."):
+        raise ValueError("Nama game tidak sah.")
+    q = Proyek.__new__(Proyek)
+    q.kerja = os.path.join(KERJA, nama_lain)
+    if not os.path.isfile(file_istilah(q)):
+        raise ValueError("Daftar istilah game itu tidak ditemukan.")
+    sekarang = istilah_daftar(pr)
+    ada = {x["asli"].lower() for x in sekarang}
+    baru = [{"asli": x["asli"], "tl": x["tl"], "auto": False} for x in istilah_daftar(q)
+            if x["tl"] and x["asli"].lower() not in ada]
+    # baris yang di game ini masih kosong ikut diisi dari game lain
+    isi = {x["asli"].lower(): x["tl"] for x in istilah_daftar(q) if x["tl"]}
+    n_isi = 0
+    for x in sekarang:
+        if not x["tl"] and isi.get(x["asli"].lower()):
+            x["tl"] = isi[x["asli"].lower()]
+            n_isi += 1
+    if baru or n_isi:
+        istilah_tulis(pr, sekarang + baru)
+    return len(baru) + n_isi
+
+
+JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu di aplikasi)
+    "kode": ("Kode game berbeda", "Baris ini DILEWATI saat dimasukkan ke game (teks asli tetap dipakai). "
+             "Samakan kode seperti \\C[2], \\N[1], [r] atau {nama} dengan teks asli."),
+    "istilah": ("Istilah wajib tidak dipakai", "Terjemahan memakai kata lain untuk nama/istilah yang sudah kamu tetapkan."),
+    "jepang": ("Masih ada huruf Jepang", "Sebagian kalimat belum diterjemahkan."),
+    "sama": ("Belum diterjemahkan", "Terjemahan masih sama persis dengan teks asli."),
+    "inggris": ("Salah bahasa", "AI menjawab bukan dalam bahasa tujuan (Pengaturan › Bahasa tujuan)."),
+    "pendek": ("Terlalu pendek", "Mungkin ada bagian kalimat yang hilang."),
+    "terpotong": ("Akhir kalimat terpotong", "Kalimat asli selesai dengan tanda baca, terjemahannya berhenti di tengah."),
+    "sisa_ai": ("Sisa format AI", "Ada tulisan tambahan dari AI seperti <br>, nomor 'ID|' atau 'Berikut terjemahan'."),
+    "panjang": ("Terlalu panjang", "Bisa tidak muat di kotak dialog. Sering tidak apa-apa; cek sekilas saja."),
+    "ui": ("Teks menu terlalu lebar", "Kata di menu/tombol lebih lebar dari kotaknya. Isi versi yang lebih pendek."),
+}
+
+
+_MEMO_MUTU = {}          # folder kerja -> (tanda istilah/pola, {kunci entri: (kode_beda, [peringatan])})
+
+
+def _kunci_mutu(e):
+    return (e["original"], e["translation"], e.get("kind"), e.get("lain"), e.get("kamus"), e.get("ui_kembali"),
+            e.get("file", "")[-3:].lower(), e.get("maks_byte"))
+
+
+def hasil_mutu_entri(pr, es, pola, ist):
+    """[(kode_beda, [peringatan])] per entri. Hasil per kalimat diingat, jadi membuka Cek mutu lagi setelah
+    membetulkan satu kalimat hanya memeriksa ulang kalimat yang berubah (game besar: puluhan ribu kalimat)."""
+    tanda = (tuple(ist), pola.pattern, bahasa_efektif(es))
+    lama = _MEMO_MUTU.get(pr.kerja)
+    memo = lama[1] if lama and lama[0] == tanda else {}
+    baru, out = {}, []
+    for e in es:
+        k = _kunci_mutu(e)
+        h = memo.get(k) or baru.get(k)
+        if h is None:
+            o, t = e["original"], e["translation"]
+            h = (bool(o.strip() and t.strip() and t != o and not tag_sama(o, t, pola)), cek_mutu(e, ist, pola))
+        baru[k] = h
+        out.append(h)
+    _MEMO_MUTU[pr.kerja] = (tanda, baru)
+    return out
+
+
+_PERIKSA_ANTRE, _PERIKSA_KUNCI = {}, threading.Lock()
+
+
+def _periksa_latar(pr, es, pola, hasil, ist):
+    """Tulis periksa.txt di thread (game besar: beberapa detik). Bila masih menulis, permintaan baru menunggu
+    giliran dan hanya yang terakhir yang dikerjakan."""
+    with _PERIKSA_KUNCI:
+        jalan = pr.kerja in _PERIKSA_ANTRE
+        _PERIKSA_ANTRE[pr.kerja] = (pr, es, pola, hasil, ist)
+    if jalan:
+        return
+
+    def kerja():
+        while True:
+            with _PERIKSA_KUNCI:
+                arg = _PERIKSA_ANTRE.get(pr.kerja)
+                _PERIKSA_ANTRE[pr.kerja] = None
+                if arg is None:
+                    del _PERIKSA_ANTRE[pr.kerja]
+                    return
+            try:
+                tulis_periksa(arg[0], arg[1], arg[2], hasil=arg[3], istilah=arg[4])
+            except Exception:
+                pass
+    threading.Thread(target=kerja, daemon=True, name="periksa").start()
+
+
+def mutu_kelompok(pr, maks=300):
+    """Hasil cek mutu per kategori untuk ditampilkan (ruang Cek mutu di aplikasi). periksa.txt diperbarui di latar."""
+    data = muat_entries(pr)
+    if not data:
+        return None
+    es = data["entries"]
+    pola, ist = pola_engine(pr), baca_istilah(pr)
+    tandai_lain(es, pola)
+    hasil = hasil_mutu_entri(pr, es, pola, ist)
+    asal = getattr(pr, "_asal", {}) or {}
+    kel = {}
+
+    def tambah(k, i, e, cat=""):
+        g = kel.setdefault(k, {"kode": k, "judul": JUDUL_MUTU[k][0], "ket": JUDUL_MUTU[k][1], "jumlah": 0, "item": []})
+        g["jumlah"] += 1
+        if len(g["item"]) < maks:
+            rel = asal.get(e.get("id")) or bagian_untuk(e, data.get("engine") or pr.engine, data.get("nama_peta") or {})[0]
+            g["item"].append({"no": i, "id": e.get("id", ""), "rel": rel, "asli": e["original"][:2000],
+                              "tl": e["translation"][:2000], "cat": cat, "pembicara": e.get("pembicara") or ""})
+
+    bermasalah = set()
+    for i, e in enumerate(es):
+        o, t = e["original"], e["translation"]
+        beda, ks = hasil[i]
+        if beda:
+            tambah("kode", i, e)
+            bermasalah.add(i)
+        for k in ks:
+            if k.startswith("istilah:"):
+                a = k[8:]
+                tambah("istilah", i, e, f"{a} → {next((x for y, x in ist if y == a), '?')}")
+            else:
+                tambah(k, i, e)
+            bermasalah.add(i)
+        b = e.get("batas_ui")
+        if b and t.strip() and t != o and panjang_terlihat(t) > b:
+            tambah("ui", i, e, f"lebar {panjang_terlihat(t)}, muat {b}")
+    _periksa_latar(pr, es, pola, hasil, ist)
+    urut = list(JUDUL_MUTU)
+    return {"kelompok": sorted(kel.values(), key=lambda g: urut.index(g["kode"])), "bermasalah": len(bermasalah),
+            "jumlah": len(es), "istilah": len(ist)}
+
+

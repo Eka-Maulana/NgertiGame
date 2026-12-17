@@ -4,12 +4,12 @@ plugins {
     id("com.chaquo.python")
 }
 
-// penerjemah.py & editor.html ada di akar repo: disalin ke folder build saat dibangun (satu sumber).
+// penerjemah.py, penerjemah_bagian/ & editor.html ada di akar repo: disalin ke folder build saat dibangun (satu sumber).
 val akarRepo = rootProject.projectDir.parentFile
 val pyHasil = layout.buildDirectory.dir("generated/penerjemah/python")
 val webHasil = layout.buildDirectory.dir("generated/penerjemah/assets")
 val salinPenerjemah by tasks.registering(Copy::class) {
-    from(akarRepo) { include("penerjemah.py", "editor.html") }   // editor.html juga untuk "Edit dari PC"
+    from(akarRepo) { include("penerjemah.py", "penerjemah_bagian/*.py", "editor.html") }   // editor.html juga untuk "Edit dari PC"
     into(pyHasil)
 }
 val salinEditor by tasks.registering(Copy::class) {

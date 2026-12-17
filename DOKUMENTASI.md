@@ -16,7 +16,7 @@ pip install UnityPy          # hanya untuk game Unity
 pkg install apksigner openjdk-17    # hanya untuk membuat APK hasil (menu K)
 pkg install ffmpeg pngquant optipng # hanya untuk Kompres untuk Android (menu 15)
 mkdir ~/penerjemah && cd ~/penerjemah
-# taruh penerjemah.py dan editor.html di sini, lalu salin FOLDER GAME ke folder yang sama
+# taruh penerjemah.py, folder penerjemah_bagian/ dan editor.html di sini, lalu salin FOLDER GAME ke folder yang sama
 python penerjemah.py
 ```
 
@@ -25,6 +25,7 @@ Susunan folder:
 ```
 penerjemah/
 ├── penerjemah.py
+├── penerjemah_bagian/     ← isi program (satu berkas per engine/fitur), wajib ada di samping penerjemah.py
 ├── editor.html
 ├── NamaGame/              ← folder game (boleh lebih dari satu)
 ├── game.apk               ← berkas APK/APKS/XAPK (dicek dulu saat dipilih)

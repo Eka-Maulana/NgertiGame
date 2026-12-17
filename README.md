@@ -207,7 +207,7 @@ python penerjemah.py            # menu interaktif
 python penerjemah.py --game NamaGame --aksi semua    # tanpa menu
 ```
 
-Taruh `penerjemah.py` dan `editor.html` di satu folder bersama folder game-nya. Kebutuhan tambahan per engine (Ruby, ffmpeg, apksigner) dijelaskan di [bagian 1 dokumentasi](DOKUMENTASI.md#1-pemasangan-termux--linux--windows).
+Taruh `penerjemah.py`, folder `penerjemah_bagian/`, dan `editor.html` di satu folder bersama folder game-nya. Kebutuhan tambahan per engine (Ruby, ffmpeg, apksigner) dijelaskan di [bagian 1 dokumentasi](DOKUMENTASI.md#1-pemasangan-termux--linux--windows).
 
 ## Mengganti gambar & video secara manual
 
@@ -288,6 +288,7 @@ Folder itu akan muncul di bagian *Folder yang tidak dikenali* beserta alasannya.
 | Berkas | Isi |
 |---|---|
 | [`penerjemah.py`](penerjemah.py) | Mesin penerjemah: deteksi engine, ambil teks, AI, masukkan ke game. Bisa dipakai sendiri di Termux/PC. |
+| [`penerjemah_bagian/`](penerjemah_bagian) | Isi `penerjemah.py`, satu berkas per engine atau per fitur. Selalu dibawa bersama `penerjemah.py`. |
 | [`editor.html`](editor.html) | Editor terjemahan (dipakai di aplikasi, bisa juga dibuka di browser) |
 | [`android/`](android) | Aplikasi Android: Kotlin + WebView, Python lewat Chaquopy |
 | [`inti/`](inti) | Inti Rust `ngerti_core` (arsip, dekripsi, pindai biner, kompresi, pencarian istilah), dipanggil dari Python lewat C ABI |

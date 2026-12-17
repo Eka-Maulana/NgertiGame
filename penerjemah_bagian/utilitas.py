@@ -1,0 +1,510 @@
+# Bagian dari penerjemah.py (utilitas). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# UTILITAS
+# ==========================================================
+def _baca(*a, **k):
+    """Baca isi file lalu langsung tutup (hindari ResourceWarning: unclosed file)."""
+    with open(*a, **k) as f:
+        return f.read()
+
+
+def baca_json_berkas(*a, **k):
+    with open(*a, **k) as f:
+        return json.load(f)
+
+
+# ---------- inti native Rust (ngerti_core) lewat ctypes; tanpa pustaka -> jalur Python, hasil sama ----------
+class _IntiRust:
+    FUNGSI = ("ng_xor", "ng_rgss_dekripsi", "ng_rgss_ekstrak", "ng_unity_pindai", "ng_zstd_buka", "ng_fastlz_buka",
+              "ng_ac_baru", "ng_ac_cari", "ng_ac_hapus")
+
+    def __init__(self, lib, path):
+        import ctypes as C
+        self.C, self.lib, self.path = C, lib, path
+        P, S, U8 = C.c_void_p, C.c_size_t, C.POINTER(C.c_ubyte)
+        self._ada = {n for n in self.FUNGSI if hasattr(lib, n)}
+        for n, arg, res in (("ng_bebas", [P, S], None), ("ng_xor", [P, S, C.c_ubyte], C.c_int),
+                            ("ng_rgss_dekripsi", [P, S, C.c_uint32], C.c_int),
+                            ("ng_rgss_ekstrak", [C.c_char_p, C.c_char_p, C.POINTER(C.c_uint32)], C.c_int),
+                            ("ng_unity_pindai", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_zstd_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_fastlz_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_ac_baru", [P, S], P), ("ng_ac_cari", [P, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_ac_hapus", [P], None)):
+            if hasattr(lib, n):
+                f = getattr(lib, n)
+                f.argtypes, f.restype = arg, res
+
+    def ada(self, nama):
+        return ("ng_" + nama) in self._ada
+
+    def _buf(self, data):
+        b = (self.C.c_ubyte * max(1, len(data))).from_buffer_copy(bytes(data) or b"\0")
+        return b
+
+    def _hasil(self, fn, *args):
+        C = self.C
+        out, n = C.POINTER(C.c_ubyte)(), C.c_size_t()
+        r = fn(*args, C.byref(out), C.byref(n))
+        if r != 0:
+            raise ValueError(f"inti Rust gagal (kode {r})")
+        try:
+            return C.string_at(out, n.value) if n.value else b""
+        finally:
+            self.lib.ng_bebas(C.cast(out, C.c_void_p), n.value)
+
+    def xor(self, data, kunci):
+        b = self._buf(data)
+        self.lib.ng_xor(b, len(data), kunci)
+        return bytes(b)[:len(data)]
+
+    def rgss_dekripsi(self, data, kunci):
+        b = self._buf(data)
+        self.lib.ng_rgss_dekripsi(b, len(data), kunci & 0xFFFFFFFF)
+        return bytes(b)[:len(data)]
+
+    def rgss_ekstrak(self, path, tujuan):
+        n = self.C.c_uint32()
+        r = self.lib.ng_rgss_ekstrak(os.fsencode(path), os.fsencode(tujuan), self.C.byref(n))
+        if r != 0:
+            raise ValueError(f"arsip RGSS gagal dibuka (kode {r})")
+        return n.value
+
+    def unity_pindai(self, raw):
+        b = self._buf(raw)
+        data, hasil, p = self._hasil(self.lib.ng_unity_pindai, b, len(raw)), [], 0
+        while p + 12 <= len(data):
+            o, u, ln = struct.unpack_from("<III", data, p)
+            hasil.append((o, u, data[p + 12:p + 12 + ln].decode("utf-8")))
+            p += 12 + ln
+        return hasil
+
+    def zstd_buka(self, data, batas):
+        return self._hasil(self.lib.ng_zstd_buka, self._buf(data), len(data), batas)
+
+    def fastlz_buka(self, data, ukuran):
+        return self._hasil(self.lib.ng_fastlz_buka, self._buf(data), len(data), ukuran)
+
+    def pencocok(self, istilah):
+        """-> fungsi(teks) -> [indeks istilah yang muncul]."""
+        raw = b"\0".join(t.encode("utf-8") for t in istilah)
+        h = self.lib.ng_ac_baru(self._buf(raw), len(raw))
+        if not h:
+            raise ValueError("pencocok istilah gagal dibuat")
+        lib, C = self.lib, self.C
+
+        class _P:
+            def __call__(s, teks):
+                t = teks.encode("utf-8")
+                d = self._hasil(lib.ng_ac_cari, h, self._buf(t), len(t))
+                return list(struct.unpack(f"<{len(d) // 4}I", d))
+
+            def __del__(s):
+                try:
+                    lib.ng_ac_hapus(h)
+                except Exception:
+                    pass
+        return _P()
+
+
+_INTI = {"cek": False, "obj": None, "info": "belum dicek"}
+VERSI_ABI_INTI = 1
+
+
+def inti_rust(paksa=False):
+    """Muat pustaka ngerti_core (Rust) sekali. None bila tidak ada / dimatikan di pengaturan (gunakan_rust_core)."""
+    if not SET.get("gunakan_rust_core", True) and not paksa:
+        return None
+    if _INTI["cek"]:
+        return _INTI["obj"]
+    _INTI["cek"] = True
+    import ctypes
+    nama = {"win32": "ngerti_core.dll", "darwin": "libngerti_core.dylib"}.get(sys.platform, "libngerti_core.so")
+    calon = [os.environ.get("NGERTI_CORE", ""), os.path.join(os.path.dirname(os.path.abspath(__file__)), nama),
+             os.path.join(os.path.dirname(os.path.abspath(__file__)), "inti", "target", "release", nama), nama]
+    for p in calon:
+        if not p or (os.sep in p and not os.path.exists(p)):
+            continue
+        try:
+            lib = ctypes.CDLL(p)
+            lib.ng_versi.restype = ctypes.c_uint32
+            v = lib.ng_versi()
+            if v != VERSI_ABI_INTI:
+                _INTI["info"] = f"versi ABI {v} tidak cocok (butuh {VERSI_ABI_INTI})"
+                continue
+            _INTI["obj"] = _IntiRust(lib, p)
+            _INTI["info"] = f"aktif ({os.path.basename(p)})"
+            return _INTI["obj"]
+        except (OSError, AttributeError):
+            continue
+    _INTI["info"] = "tidak terpasang (memakai Python)"
+    return None
+
+
+def status_inti():
+    o = inti_rust(paksa=True)
+    return {"ada": bool(o), "aktif": bool(o) and SET.get("gunakan_rust_core", True), "info": _INTI["info"],
+            "fungsi": sorted(f[3:] for f in o._ada) if o else []}
+
+
+_JSON_LOCK = threading.RLock()
+
+
+def _json_teks(data, rapat):
+    """Serialisasi di memori. Diulang bila thread lain mengubah dict/list tepat saat dibaca."""
+    kw = {"separators": (",", ":")} if rapat else {"indent": 2}
+    for i in range(8):
+        try:
+            return json.dumps(data, ensure_ascii=False, **kw)
+        except RuntimeError:          # "dictionary changed size during iteration"
+            time.sleep(0.01 * (i + 1))
+    import copy
+    return json.dumps(copy.deepcopy(data), ensure_ascii=False, **kw)
+
+
+def simpan_json(path, data, rapat=False, ringan=False):
+    """Atomik & aman antar-thread. ringan=True: tanpa fsync (untuk simpan berkala yang sering; lebih cepat di HP).
+    Data diserialisasi dulu di memori di bawah kunci (diulang bila berubah di tengah jalan), jadi thread latar yang mengubah dict yang sama tidak membuat json.dump gagal
+    ("dictionary changed size during iteration"). File sementara unik per thread agar dua penulis tidak bertabrakan."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with _JSON_LOCK:
+        teks = _json_teks(data, rapat)
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(teks)
+                if not ringan:
+                    f.flush()
+                    os.fsync(f.fileno())
+            os.replace(tmp, path)   # atomik: file tidak rusak kalau program mati mendadak
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+
+
+def baca_json(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def ci(folder, nama):
+    """Cari berkas/folder tanpa peduli huruf besar-kecil (Android peka huruf)."""
+    try:
+        for x in os.listdir(folder):
+            if x.lower() == nama.lower():
+                return os.path.join(folder, x)
+    except OSError:
+        pass
+    return None
+
+
+def tanya(teks, default=""):
+    try:
+        j = input(f"{teks}" + (f" [{default}]" if default != "" else "") + ": ").strip()
+    except EOFError:
+        return default
+    return j or default
+
+
+def aman_nama(n):
+    return re.sub(r"[^\w\-. ]", "_", n).strip() or "game"
+
+
+JP = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
+HURUF = re.compile(r"[A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
+# kode kontrol RPG Maker, placeholder %1, tag <...>
+# <tag> sesudah \n / \nc / \nr adalah kotak nama (Yanfly/VisuStella: \n<Nama>): isinya teks tampilan, bukan kode,
+# jadi tidak dihitung kode (\n<アリス> -> \n<Alice> bukan "kode berbeda").
+KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|\\[nN][cCrR](?=<)|%\d+|(?<!\\[nN])(?<!\\[nN][cCrR])<[A-Za-z/][^<>\n]{0,40}>")
+KODE_TYRANO = re.compile(r"\[(?:[^\[\]\n\"']|\"[^\"\n]*\"|'[^'\n]*'|\[[^\[\]\n]*\])*\]|%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*")
+
+
+def lindungi(teks, pola):
+    """Ganti kode game dengan token {1} {2}.. agar AI tidak merusaknya."""
+    daftar = []
+
+    def r(m):
+        daftar.append(m.group(0))
+        return "{%d}" % len(daftar)
+    return pola.sub(r, teks), daftar
+
+
+RE_BR = re.compile(r"[ \t]*<\s*/?\s*br\s*/?\s*>[ \t]*", re.I)
+
+
+def rapikan_br(ori, tl):
+    """AI kadang menulis <br>, <Br>, <br/>, <BR /> (bukan <BR> persis). Semua diubah jadi pindah baris,
+    kecuali teks asli memang memuat <br> (kode asli game). Tanpa ini, <br> terbaca sebagai tag game baru."""
+    if not tl or RE_BR.search(ori) or not RE_BR.search(tl):
+        return tl
+    t = RE_BR.sub("\n", tl)
+    if "\n\n" not in ori:
+        t = re.sub(r"\n{2,}", "\n", t)
+    return t.strip("\n") if not ori.startswith("\n") and not ori.endswith("\n") else t
+
+
+def perbaiki_token(teks):
+    """Perbaikan otomatis salah ketik AI pada token kode: '{ 2 }', '{2 }', '｛2｝' -> '{2}'."""
+    return re.sub(r"[{｛]\s*(\d+)\s*[}｝]", r"{\1}", teks)
+
+
+def perbaiki_kode_rpgm(asli, tl):
+    """Pulihkan kode kontrol RPG Maker yang rusak di terjemahan (hasil AI atau suntingan tangan):
+    \\N[1]/\\n[1] yang jadi [1], \\[1] atau N[1]; \\V/C/I/P/G[n] yang kehilangan backslash; \\\\N[1] berlipat.
+    Hanya kode yang memang ada di teks asli yang dipulihkan, dan hanya bila jumlahnya kurang dari di asli."""
+    if not tl or "\\" not in (asli or ""):
+        return tl
+    for m in re.finditer(r"\\([A-Za-z]{1,2})\[(\d+)\]", asli):
+        kode, n = m.group(1), m.group(2)
+        utuh = f"\\{kode}[{n}]"
+        if "\\" + utuh not in asli:
+            tl = re.sub(r"\\{2,}" + re.escape(kode) + r"\[" + n + r"\]", lambda _: utuh, tl)   # \\N[1] -> \N[1]
+        if tl.count(utuh) >= asli.count(utuh):
+            continue
+        if kode.upper() == "N":
+            pola = r"\\\[" + n + r"\]|(?<![\\A-Za-z])[Nn]\[" + n + r"\]|(?<![\\\w\]])\[" + n + r"\]"
+        else:
+            pola = r"(?<![\\A-Za-z])" + re.escape(kode) + r"\[" + n + r"\]"
+        kurang = asli.count(utuh) - tl.count(utuh)
+        tl = re.compile(pola, re.I if len(kode) == 1 else 0).sub(lambda _: utuh, tl, count=kurang)
+    return tl
+
+
+def ganti_aman(pola, pengganti, teks, **kw):
+    """re.sub dengan teks pengganti literal: \\N[1] atau \\1 di terjemahan tidak memicu 're.error: bad escape'."""
+    return re.sub(pola, lambda _: pengganti, teks, **kw)
+
+
+def pulihkan(teks, daftar):
+    ada = sorted(int(x) for x in re.findall(r"\{(\d+)\}", teks))
+    ok = ada == list(range(1, len(daftar) + 1))
+    out = re.sub(r"\{(\d+)\}",
+                 lambda m: daftar[int(m.group(1)) - 1] if 0 < int(m.group(1)) <= len(daftar) else m.group(0), teks)
+    return out, ok
+
+
+def panjang_terlihat(s):
+    """Lebar tampilan dalam kolom: huruf lebar (kanji/kana) = 2, huruf Latin = 1, kode kontrol = 0."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in KODE_RPGM.sub("", s))
+
+
+# ---------- batas lebar teks UI (RPG Maker): menu, perintah, parameter, nama item/skill/aktor ----------
+RE_UI_SISTEM = re.compile(r"terms/@?(basic|commands|params)|@words|elements|skill_?types|weapon_?types|armor_?types|"
+                          r"equip_?types|etypes|currency", re.I)
+RE_UI_NAMA = re.compile(r"(^|/)@?(name|nickname)$")
+MIN_UI = {"perintah": 8, "aktor": 10, "nama_db": 14}
+
+
+def jenis_ui(e, engine):
+    """Jenis teks UI (kotaknya sempit) atau None. Dialog, deskripsi & pesan bukan UI."""
+    if engine not in ("MV", "MZ", "RGSS") or e.get("kind") not in ("menu", "database", "nama", "sistem"):
+        return None
+    p = e.get("path", "")
+    if RE_UI_SISTEM.search(p) and "messages" not in p.lower():
+        return "perintah"
+    if RE_UI_NAMA.search(p):
+        return "aktor" if _stem(e.get("file", "")).lower() == "actors" else "nama_db"
+    return None
+
+
+RE_DESKRIPSI = re.compile(r"(^|/)@?(description|profile)$")
+RE_PESAN = re.compile(r"(^|/)@?message[1-4]$|(^|/)@?messages?/", re.I)
+
+
+def lebar_jenis(j):
+    """Lebar pilihan pengguna untuk jenis teks dialog/deskripsi/pesan (0 = aturan biasa)."""
+    try:
+        return max(0, int((SET.get("lebar_jenis") or {}).get(j, 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def jenis_bungkus(e):
+    """Jenis teks untuk aturan lebar: dialog | deskripsi | pesan | None."""
+    p = e.get("path", "")
+    if e.get("kind") == "dialog":
+        return "dialog"
+    if RE_DESKRIPSI.search(p):
+        return "deskripsi"
+    if e.get("kind") in ("database", "sistem", "menu") and RE_PESAN.search(p):
+        return "pesan"
+    return None
+
+
+def bungkus_deskripsi(tl):
+    w = lebar_jenis("deskripsi")
+    return bungkus(tl, w, satukan=True) if w else tl
+
+
+def pasang_batas_ui(entries, engine):
+    """Isi kolom batas_ui (lebar maksimum, huruf lebar = 2) untuk teks UI. -> jumlah entri UI."""
+    aktif = SET.get("batas_ui", True)
+    tol = float(SET.get("toleransi_ui", 1.3))
+    n = 0
+    for e in entries:
+        j = jenis_ui(e, engine) if aktif else None
+        o = e.get("original", "").strip()
+        wp = lebar_jenis("pesan") if engine in ("MV", "MZ", "RGSS") else 0
+        if j and o and "\n" not in o:
+            e["batas_ui"] = max(MIN_UI[j], int(panjang_terlihat(o) * tol + 0.5))
+            e.pop("batas_lunak", None)
+            n += 1
+        elif wp and o and jenis_bungkus(e) == "pesan":
+            e["batas_ui"] = wp          # pesan pertempuran: AI diberi batas, editor memberi peringatan; tidak dikembalikan ke asli
+            e["batas_lunak"] = True
+            n += 1
+        else:
+            e.pop("batas_lunak", None)
+            e.pop("batas_ui", None)
+            e.pop("ui_kembali", None)
+    return n
+
+
+def terapkan_batas_ui(entries):
+    """Terjemahan UI yang lebih lebar dari batasnya dikembalikan ke teks asli (terjemahan AI disimpan di tl_ai).
+    Suntingan manual & baris yang sudah dinilai tidak disentuh. -> jumlah yang dikembalikan."""
+    n = 0
+    for e in entries:
+        b = e.get("batas_ui")
+        tl = (e.get("translation") or "").strip()
+        if not b or not tl or tl == e["original"].strip() or e.get("kamus") or e.get("sumber") == "manual" or e.get("batas_lunak"):
+            continue
+        if panjang_terlihat(tl) > b:
+            e["tl_ai"] = e["translation"]
+            e["translation"] = e["original"]
+            e["ui_kembali"] = True
+            n += 1
+    return n
+
+
+def sebar_nilai(entries, ubah=True):
+    """Nilai kamus dari editor menular ke baris di FILE LAIN yang kalimat aslinya setara (tingkat 1) dan
+    terjemahannya persis sama, selama baris itu belum dinilai. Bila sumbernya bernilai berbeda-beda -> tidak
+    disebar (dicatat di periksa.txt). -> (jumlah_diberi_nilai, [(asli, terjemahan, {nilai: [file]})])"""
+    grup = {}
+    for e in entries:
+        t = (e.get("translation") or "").strip()
+        if not t or e.get("lain") or e.get("dilewati") or e.get("ui_kembali") or not e["original"].strip():
+            continue
+        grup.setdefault((kunci_setara(e["original"]), t), []).append(e)
+    n, konflik = 0, []
+    for (_, t), es in grup.items():
+        dinilai = [e for e in es if e.get("kamus")]
+        belum = [e for e in es if not e.get("kamus")]
+        if not dinilai or len(es) < 2:
+            continue
+        nilai = {}
+        for e in dinilai:
+            nilai.setdefault(e["kamus"], set()).add(e["file"])
+        if len(nilai) > 1:
+            konflik.append((dinilai[0]["original"], t, {k: sorted(v) for k, v in nilai.items()}))
+            continue
+        if not belum:
+            continue
+        v, file_sumber = next(iter(nilai.items()))
+        for e in belum:
+            if e["file"] in file_sumber:            # file yang sama: diatur di editor (daftar kembar)
+                continue
+            if v == "setara" and t != e["original"].strip():
+                continue
+            if ubah:
+                e["kamus"] = v
+            n += 1
+    return n, konflik
+
+
+LEBAR = {"p90": 0, "maks": 0, "kotak": None}
+
+
+def hitung_lebar(entries):
+    """Perkirakan lebar kotak dialog dari teks asli game itu sendiri (otomatis)."""
+    mode = SET.get("mode_bungkus", "otomatis")
+    LEBAR["p90"] = LEBAR["maks"] = 0
+    if mode == "tetap":
+        LEBAR["p90"] = LEBAR["maks"] = max(0, int(SET.get("lebar_bungkus", 0)))
+    elif mode == "otomatis":
+        w = sorted(panjang_terlihat(b) for e in entries if e.get("kind") == "dialog"
+                   for b in e["original"].split("\n") if b.strip())
+        if len(w) >= 20:
+            LEBAR["p90"] = w[int(len(w) * 0.90)]
+            LEBAR["maks"] = w[-1]
+    return LEBAR["p90"]
+
+
+def lebar_untuk(e):
+    """Lebar batas untuk satu dialog. Mode otomatis: ikut lebar baris asli dialog itu sendiri
+    (penulis game sudah menyesuaikan dengan kotak/foto wajah), dengan batas bawah dan atas dari seluruh game."""
+    if lebar_jenis("dialog"):
+        return lebar_jenis("dialog")
+    if SET.get("mode_bungkus", "otomatis") != "otomatis":
+        return LEBAR["p90"]
+    k = LEBAR.get("kotak")
+    if k:
+        return Px(int((k["area_wajah"] if e.get("wajah") else k["area"]) * float(SET.get("faktor_px", 0.97))))
+    if not LEBAR["p90"]:
+        return 0
+    baris = [panjang_terlihat(b) for b in e["original"].split("\n") if b.strip()]
+    sendiri = max(baris) if baris else 0
+    lebar = max(int(LEBAR["p90"] * 0.6), min(sendiri, LEBAR["maks"]))
+    return max(8, int(lebar * float(SET.get("faktor_lebar", 0.8))))
+
+
+def bungkus_gulir(teks, lebar):
+    """Teks gulir (105/405): tiap baris dibungkus sendiri, baris kosong (jeda paragraf) dipertahankan."""
+    if not lebar or lebar <= 0:
+        return teks
+    return "\n".join(bungkus(b, lebar, satukan=False) if b.strip() else "" for b in teks.split("\n"))
+
+
+def bungkus(teks, lebar, satukan=None):
+    """Potong baris panjang pada spasi. Kode kontrol tidak dihitung."""
+    if lebar <= 0:
+        return teks
+    if isinstance(lebar, Px):
+        ukur = lambda x: ukur_px(x, LEBAR["kotak"])
+    else:
+        ukur = panjang_terlihat
+    hasil = []
+    if satukan is None:
+        satukan = SET.get("rapikan_paragraf", True)
+    if satukan:
+        teks = " ".join(b.strip() for b in teks.split("\n") if b.strip())      # satukan jadi satu paragraf, lalu isi tiap baris sampai batas
+    else:
+        teks = "\n".join(b.rstrip() for b in teks.split("\n") if b.strip())   # tanpa baris kosong / spasi di ujung (memicu baris ganda)
+    for baris in teks.split("\n"):
+        if ukur(baris) <= lebar:
+            hasil.append(baris)
+            continue
+        cur = ""
+        for kata in baris.split(" "):
+            while ukur(kata) > lebar and len(kata) > 1:          # satu kata lebih panjang dari satu baris penuh: potong per huruf
+                if cur:
+                    hasil.append(cur)
+                    cur = ""
+                n = len(kata)
+                while n > 1 and ukur(kata[:n]) > lebar:
+                    n -= 1
+                hasil.append(kata[:n])
+                kata = kata[n:]
+            kandidat = kata if not cur else cur + " " + kata
+            if cur and ukur(kandidat) > lebar:
+                hasil.append(cur)
+                cur = kata
+            else:
+                cur = kandidat
+        hasil.append(cur)
+    return "\n".join(hasil)
+
+
+def pecah_kotak(baris, maks):
+    """Bagi daftar baris dialog menjadi kotak-kotak berisi maks baris."""
+    if maks <= 0 or len(baris) <= maks:
+        return [baris]
+    return [baris[i:i + maks] for i in range(0, len(baris), maks)]
+
+

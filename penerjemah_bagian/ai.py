@@ -1,0 +1,1055 @@
+# Bagian dari penerjemah.py (ai). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# LAPISAN AI  (banyak API key + banyak model, cooldown & RPM adaptif per kombinasi)
+# ==========================================================
+SAFETY = [{"category": c, "threshold": "BLOCK_NONE"} for c in
+          ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+           "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")]
+BASE_GEMINI = "https://generativelanguage.googleapis.com/v1beta"
+BASE_GROQ = "https://api.groq.com/openai/v1"
+BASE_OPENROUTER = "https://openrouter.ai/api/v1"
+# penyedia bawaan: kunci pengaturan, awalan label key, nama tampilan
+PENYEDIA = {"gemini": ("gemini_keys", "G", "Gemini"), "groq": ("groq_keys", "Q", "Groq"),
+            "openrouter": ("openrouter_keys", "R", "OpenRouter")}
+# urutan kesukaan model gratis OpenRouter (kualitas terjemahan JP/EN -> ID); sisanya diurutkan menurut konteks
+_OR_SUKA = ("deepseek-chat", "deepseek-v3", "deepseek", "qwen3-235b", "kimi-k2", "glm-4", "gpt-oss-120b",
+            "llama-4-maverick", "llama-3.3-70b", "gemma-4", "gemma-3-27b", "mistral-small", "qwen3", "gpt-oss",
+            "nemotron", "gemma", "llama", "qwen", "mistral")
+_OR_HINDARI = ("vision", "-vl", "coder", "math", "embed", "guard", "audio", "image", "tts", "ocr", "r1-distill",
+               "toolcall", "tool-call", "function", "reasoning", "router", "auto")
+
+
+def _or_layak(mid):
+    """Model OpenRouter yang masuk akal untuk menerjemahkan: bukan alias (~...), bukan model khusus, bukan model mini."""
+    low = mid.lower()
+    if low.startswith("~") or "/" not in low or any(h in low for h in _OR_HINDARI):
+        return False
+    ukuran = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)b(?![a-z])", low.split("/", 1)[1])]
+    return not ukuran or max(ukuran) >= 12          # "1.7b", "3b", "8b" terlalu kecil untuk terjemahan bermutu
+
+
+def bersihkan_key(k):
+    """API key hanya berisi huruf ASCII terlihat. Buang spasi & karakter tak terlihat yang ikut tersalin
+    (U+200E/U+200F penanda arah, U+200B spasi lebar nol, U+FEFF, dsb.) agar header HTTP tidak gagal."""
+    return "".join(c for c in str(k or "") if 33 <= ord(c) < 127)
+BERBAYAR = ("argon", "carbon", "neon", "pro-preview", "image", "veo", "lyria", "tts", "audio", "live",
+            "omni", "embedding", "robotics", "decision", "whisper", "guard", "orpheus", "vision", "aqa")
+POLA_TOLAK = ("i cannot fulfill", "i can't fulfill", "i cannot translate", "i can't translate", "i am unable to",
+              "i'm unable to", "i apologize, but i cannot", "i'm sorry, but i can't", "as an ai",
+              "sexually explicit", "violates my safety", "maaf, saya tidak dapat", "saya tidak bisa menerjemahkan")
+
+_kunci = threading.Lock()
+class _SesiMalas:
+    """requests.Session yang baru dibuat (dan requests baru diimpor) saat pertama dipakai."""
+    _s = None
+    _k = threading.Lock()
+
+    def __getattr__(self, nama):
+        if _SesiMalas._s is None:
+            with _SesiMalas._k:
+                if _SesiMalas._s is None:
+                    import requests
+                    _SesiMalas._s = requests.Session()
+        return getattr(_SesiMalas._s, nama)
+
+
+_http = _SesiMalas()
+
+
+def jeda_dasar_model(prov, model):
+    """Estimasi jarak aman (detik) antar request per key+model berdasarkan batas RPM umum."""
+    m = model.lower()
+    if prov == "gemini":
+        if "gemma" in m:
+            return 2.2   # ~27 RPM (batas gratis biasanya 30 RPM)
+        if "lite" in m or "2.0-flash" in m:
+            return 4.2   # ~14 RPM (batas gratis umumnya 15 RPM)
+        if "flash" in m:
+            return 6.2   # ~9-10 RPM (batas gratis umumnya 10 RPM)
+        return 12.0      # model Pro / eksperimental (~5 RPM)
+    if prov == "openrouter":
+        return 3.2       # model gratis: 20 request/menit per akun
+    if prov == "groq":
+        if "8b" in m or "scout" in m:
+            return 2.1   # ~28-30 RPM
+        return 2.5       # ~24-30 RPM (70b / 120b / qwen)
+    return float(SET.get("jeda_dasar_lain", 2.0))
+
+
+class Kolam:
+    """Kumpulan kombinasi (penyedia, key, model). Beban dibagi rata ke semua key & model siap pakai."""
+
+    def __init__(self):
+        self.kombinasi = []     # dict(id, prov, key, label, model, ...)
+        self.cooldown = {}
+        self.mati = set()
+        self.putar = 0
+        self.key_mati = set()
+        self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
+        self._simpan_laju_t = 0.0
+
+    def _simpan_laju(self, paksa=False):
+        if paksa or time.time() - self._simpan_laju_t > 30:
+            self._simpan_laju_t = time.time()
+            try:
+                simpan_json(FILE_LAJU, self.laju)
+            except OSError:
+                pass
+
+    def bangun(self):
+        gem, grq, orr = [], [], []
+        for n, k in enumerate(SET["gemini_keys"], 1):
+            gem.append((f"G{n}", k, self._model_gemini(k), None))
+        for n, k in enumerate(SET["groq_keys"], 1):
+            grq.append((f"Q{n}", k, self._model_groq(k), BASE_GROQ))
+        if SET.get("openrouter_keys"):
+            m_or = self._model_openrouter()
+            for n, k in enumerate(SET["openrouter_keys"], 1):
+                orr.append((f"R{n}", k, m_or, BASE_OPENROUTER))
+        urut = [("gemini", gem), ("groq", grq), ("openrouter", orr)]
+        utama_set = SET.get("penyedia_utama", "gemini")
+        urut.sort(key=lambda x: x[0] != utama_set)          # penyedia utama di depan, sisanya urutan tetap
+        for p in SET.get("penyedia_lain", []):           # penyedia kompatibel OpenAI (OpenRouter, Cerebras, Mistral, dst.)
+            nm = re.sub(r"\W", "", p.get("nama", "lain")) or "lain"
+            urut.append((f"oa:{nm}", [(f"{nm}{n}", k, list(p.get("models", [])), p.get("base", "").rstrip("/"))
+                                      for n, k in enumerate(p.get("keys", []), 1)]))
+        for rank, (prov, daftar) in enumerate(urut):
+            if not daftar:
+                continue
+            semua_model = []
+            for _, _, ms, _ in daftar:
+                for m in ms:
+                    if m not in semua_model:
+                        semua_model.append(m)
+            for idx_m, m in enumerate(semua_model):
+                bawaan = jeda_dasar_model(prov, m)
+                belajar = self.laju.get(f"{prov}:{m}")
+                for label, key, ms, base in daftar:
+                    if m in ms:
+                        self.kombinasi.append({
+                            "id": f"{label}:{m}",
+                            "prov": prov,
+                            "key": key,
+                            "label": label,
+                            "model": m,
+                            "base": base,
+                            # OpenRouter: model cadangan di array "models" (fallback di sisi server, satu request)
+                            "cadangan": [x for x in semua_model if x != m][:2] if prov == "openrouter" else [],
+                            "prio": rank * 1000 + idx_m,      # penyedia utama SELALU didahulukan
+                            "jeda_dasar": max(bawaan * 0.7, min(60.0, float(belajar))) if belajar else bawaan,
+                            "jeda_bawah": bawaan * 0.7,
+                            "awal": [],                      # waktu awal request (60 dtk terakhir)
+                            "limit_t": 0.0,
+                            "fase": 0,
+                            "lancar": 0,
+                            "next": 0.0,
+                            "last_used": 0.0,
+                            "busy": 0,
+                        })
+        if MODE_TERBAIK and self.kombinasi:      # terjemahkan ulang dengan model terbaik: hanya 2 model teratas tiap penyedia
+            atas = [c for c in self.kombinasi if c["prio"] % 1000 < 2]
+            if atas:
+                self.kombinasi = atas
+        if not self.kombinasi:
+            raise RuntimeError("Belum ada API key. Isi lewat menu Pengaturan (5).")
+        print(f"Siap: {len(SET['gemini_keys'])} key Gemini, {len(SET['groq_keys'])} key Groq, "
+              f"{len(SET.get('openrouter_keys', []))} key OpenRouter, "
+              f"{len(SET.get('penyedia_lain', []))} penyedia lain, {len(self.kombinasi)} kombinasi model.")
+        utama = next((pv for pv, d in urut if d), None)
+        if utama:
+            nama = PENYEDIA.get(utama, (0, 0, utama))[2]
+            print(f"AI utama: {nama} (penyedia lain hanya dipakai bila {nama} sedang penuh/habis).")
+        if utama and utama != utama_set and utama_set in PENYEDIA:
+            print(f"  [Info] Penyedia utama {PENYEDIA[utama_set][2]}, tapi belum ada key-nya: memakai "
+                  f"{PENYEDIA.get(utama, (0, 0, utama))[2]}.")
+
+    def _model_gemini(self, key):
+        pilihan = list(SET["model_gemini"])
+        try:
+            r = _http.get(f"{BASE_GEMINI}/models", params={"pageSize": 1000}, headers={"x-goog-api-key": key}, timeout=20)
+            if r.status_code == 200:
+                aktif = {m["name"].replace("models/", "") for m in r.json().get("models", [])
+                         if "generateContent" in m.get("supportedGenerationMethods", [])}
+                urut = [m for m in pilihan if m in aktif]
+                urut += [m for m in sorted(aktif) if m not in urut and not any(b in m for b in BERBAYAR)
+                         and ("flash" in m or "gemma" in m)]
+                if urut:
+                    return urut
+            elif r.status_code in (400, 403):
+                print(f"  [Peringatan] Key Gemini ditolak (HTTP {r.status_code}): {r.text[:80]}")
+        except Exception as e:
+            print(f"  [Info] Gagal cek model Gemini ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
+        return pilihan
+
+    def _model_groq(self, key):
+        pilihan = list(SET["model_groq"])
+        try:
+            r = _http.get(f"{BASE_GROQ}/models", headers={"Authorization": f"Bearer {key}"}, timeout=20)
+            if r.status_code == 200:
+                aktif = {m["id"] for m in r.json().get("data", []) if m.get("id")}
+                urut = [m for m in pilihan if m in aktif]
+                urut += [m for m in sorted(aktif) if m not in urut and not any(b in m.lower() for b in BERBAYAR)]
+                if urut:
+                    return urut
+        except Exception as e:
+            print(f"  [Info] Gagal cek model Groq ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
+        return pilihan
+
+    def _model_openrouter(self):
+        """Model OpenRouter: daftar publik (tanpa key). Mode gratis -> hanya id berakhiran ':free'."""
+        pilihan = list(SET.get("model_openrouter") or [])
+        gratis = SET.get("openrouter_gratis", True)
+        try:
+            r = _http.get(f"{BASE_OPENROUTER}/models", timeout=20)
+            if r.status_code == 200:
+                data = r.json().get("data", [])
+                aktif = {}
+                for m in data:
+                    mid = m.get("id") or ""
+                    if not mid or (gratis and not mid.endswith(":free")):
+                        continue
+                    io = (m.get("architecture") or {}).get("output_modalities") or ["text"]
+                    if "text" not in io or not _or_layak(mid):
+                        continue
+                    aktif[mid] = int(m.get("context_length") or 0)
+                urut = [m for m in pilihan if m in aktif]
+
+                def skor(mid):
+                    low = mid.lower()
+                    i = next((k for k, s_ in enumerate(_OR_SUKA) if s_ in low), len(_OR_SUKA))
+                    return (i, -aktif[mid])
+                urut += sorted((m for m in aktif if m not in urut and aktif[m] >= 16000), key=skor)
+                if urut:
+                    return urut[:12]
+        except Exception as e:
+            print(f"  [Info] Gagal cek model OpenRouter ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
+        return pilihan
+
+    def pilih(self, hindari):
+        """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used),
+        agar beban menyebar rata ke seluruh key dan model cepat tanpa menumpuk di 1 model."""
+        sekarang = time.time()
+        fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
+        with _kunci:
+            ada = [c for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
+                   and c["prov"] not in hindari and not ("kecil" in hindari and model_kecil(c["model"]))]
+            if not ada:
+                return None, None
+            par = max(1, int(SET.get("paralel_model", 2) or 1))
+            siap = [
+                c for c in ada
+                if c["busy"] < par and self.cooldown.get(c["id"], 0) <= sekarang and c["next"] <= sekarang
+            ]
+            utama = min(c["prio"] // 1000 for c in ada)
+            if siap and min(c["prio"] // 1000 for c in siap) > utama:
+                # penyedia utama hanya sedang menjaga jarak / sibuk sebentar: tunggu, jangan tumpah ke penyedia lain
+                t_utama = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+                              for c in ada if c["prio"] // 1000 == utama) - sekarang
+                if t_utama <= float(SET.get("tunggu_utama", 10)):
+                    return None, max(0.2, t_utama)
+            if siap:
+                # Penyedia utama dulu; di dalamnya beberapa model teratas bergiliran agar beban terbagi rata
+                min_prio = min(c["prio"] for c in siap)
+                kandidat = [c for c in siap if c["prio"] <= min_prio + 3]
+                c = min(kandidat, key=lambda x: (x["fase"], x["busy"], x["last_used"]))
+                c["busy"] += 1
+                c["last_used"] = sekarang
+                c["awal"] = [t for t in c["awal"] if t > sekarang - 60] + [sekarang]
+                jeda = c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)]
+                c["next"] = max(c["next"], sekarang + jeda)
+                return c, None
+            tunggu = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+                         for c in ada) - sekarang
+            return None, max(0.2, tunggu)
+
+    def lepas(self, c):
+        with _kunci:
+            c["busy"] = max(0, c["busy"] - 1)
+
+    def sukses(self, c):
+        """Lancar: fase turun cepat; lama tanpa limit: jeda dasar ikut dipersingkat sedikit demi sedikit."""
+        with _kunci:
+            c["lim_n"] = 0
+            c["err_n"] = 0
+            c["lancar"] += 1
+            sejak = time.time() - c["limit_t"]
+            if c["fase"] > 0 and (c["lancar"] >= 2 or sejak > 30):
+                c["fase"] -= 1
+                c["lancar"] = 0
+            elif c["fase"] == 0 and c["lancar"] >= 4 and sejak > 60 and c["jeda_dasar"] > c["jeda_bawah"]:
+                c["jeda_dasar"] = max(c["jeda_bawah"], c["jeda_dasar"] * 0.92)
+                c["lancar"] = 0
+                self.laju[f"{c['prov']}:{c['model']}"] = round(c["jeda_dasar"], 2)
+                self._simpan_laju()
+
+    def kena_limit(self, c):
+        """Limit per menit: naikkan fase untuk kombinasi INI saja, dan pelajari laju sebenarnya
+        dari jumlah request yang lolos dalam 60 detik terakhir (diingat untuk sesi berikutnya)."""
+        with _kunci:
+            sekarang = time.time()
+            c["lancar"] = 0
+            c["lim_n"] = c.get("lim_n", 0) + 1
+            c["limit_t"] = sekarang
+            c["fase"] = min(c["fase"] + 1, len(SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])) - 1)
+            lolos = len([t for t in c["awal"] if t > sekarang - 60]) - 1
+            target = 60.0 / lolos if lolos >= 2 else c["jeda_dasar"] * 1.25
+            c["jeda_dasar"] = min(60.0, max(c["jeda_dasar"] * 1.1, target))
+            self.laju[f"{c['prov']}:{c['model']}"] = round(c["jeda_dasar"], 2)
+            self._simpan_laju(paksa=True)
+            return c["lim_n"]
+
+    def batas_header(self, c, h, token=None):
+        """Header batas dari server (Groq/OpenAI): tunggu SEBELUM kena 429, bukan sesudahnya."""
+        with _kunci:
+            if token:
+                c["tok"] = max(int(token), int(c.get("tok", 0) * 0.7))
+            sekarang = time.time()
+            sisa_tok, sisa_req = _angka_f(h.get("x-ratelimit-remaining-tokens")), _angka_f(h.get("x-ratelimit-remaining-requests"))
+            if sisa_tok is not None and c.get("tok") and sisa_tok < c["tok"] * 1.2:
+                c["next"] = max(c["next"], sekarang + min(60.0, _durasi(h.get("x-ratelimit-reset-tokens")) + 0.3))
+            if sisa_req is not None and sisa_req <= 0:
+                self.cooldown[c["id"]] = max(self.cooldown.get(c["id"], 0),
+                                             sekarang + max(5.0, _durasi(h.get("x-ratelimit-reset-requests"))))
+
+    def dingin(self, c, detik):
+        with _kunci:
+            self.cooldown[c["id"]] = time.time() + detik
+
+    def matikan(self, c):
+        with _kunci:
+            self.mati.add(c["id"])
+
+    def matikan_key(self, c):
+        with _kunci:
+            self.key_mati.add(c["key"])
+
+
+def model_kecil(m):
+    """Model kecil/cepat (mis. llama-3.1-8b-instant) yang sering merusak kode game: baris berkode rusak diulang di model besar."""
+    m = (m or "").lower()
+    return bool(re.search(r"(?:^|[-/_])(?:[1-9]|1[0-4])b\b|instant|\bnano\b", m))
+
+
+def ada_model_besar():
+    if KOLAM is None:
+        return False
+    with _kunci:
+        return any(not model_kecil(c["model"]) for c in KOLAM.kombinasi
+                   if c["id"] not in KOLAM.mati and c["key"] not in KOLAM.key_mati)
+
+
+KOLAM = None
+MODE_TERBAIK = False                # True selama 'terjemahkan ulang dengan model terbaik'
+PEMAKAIAN = {"req": Counter(), "token": Counter(), "gagal": Counter()}   # per penyedia, direset tiap Terjemahkan
+_kunci_pakai = threading.Lock()
+
+
+# ---- pemakaian HARIAN per key (tersimpan; ditampilkan di Pengaturan aplikasi). Key tidak disimpan, hanya sidiknya.
+_HARIAN = {"data": None, "t": 0.0, "kotor": False}
+
+
+def hari_kuota():
+    """Tanggal 'hari kuota': kuota harian Gemini/Groq direset tengah malam waktu Pasifik (UTC-8, ±15.00 WIB)."""
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() - 8 * 3600))
+
+
+def waktu_reset_kuota(t=None):
+    """Saat kuota harian pulih berikutnya (epoch): tengah malam Pasifik = 08.00 UTC (PST), +5 menit cadangan.
+    Saat musim panas (PDT) reset sudah 07.00 UTC, jadi waktu ini tetap sesudahnya."""
+    t = time.time() if t is None else t
+    hari = int((t - 8 * 3600) // 86400) + 1
+    return hari * 86400 + 8 * 3600 + 300
+
+
+LANJUT_PILIHAN = [None]       # (folder, pilihan menu) proses yang sedang berjalan; diisi aplikasi Android
+
+
+def file_lanjut_kuota():
+    return os.path.join(KERJA, "lanjut_kuota.json")
+
+
+def catat_lanjut_kuota(pr):
+    """Kuota AI habis sebelum selesai: catat game ini agar dilanjutkan otomatis setelah kuota pulih."""
+    kini = LANJUT_PILIHAN[0]
+    pil = kini[1] if kini and kini[0] == pr.folder and kini[1] in ("A", "2") else "2"
+    w = waktu_reset_kuota()
+    try:
+        os.makedirs(KERJA, exist_ok=True)
+        tulis_atomik(file_lanjut_kuota(), json.dumps({"folder": pr.folder, "nama": pr.nama, "pilihan": pil, "waktu": w},
+                                                     ensure_ascii=False).encode("utf-8"))
+    except OSError:
+        pass
+    return w
+
+
+def baca_lanjut_kuota():
+    f = file_lanjut_kuota()
+    try:
+        d = json.loads(_baca(f, encoding="utf-8")) if os.path.exists(f) else None
+    except (OSError, ValueError):
+        d = None
+    if d and not os.path.isdir(d.get("folder") or ""):
+        hapus_lanjut_kuota()
+        return None
+    return d
+
+
+def hapus_lanjut_kuota(pr=None):
+    d = None
+    if pr is not None:
+        try:
+            d = json.loads(_baca(file_lanjut_kuota(), encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if d.get("folder") != pr.folder:
+            return
+    try:
+        os.remove(file_lanjut_kuota())
+    except OSError:
+        pass
+
+
+def sidik_key(key):
+    import hashlib
+    return hashlib.sha1(str(key).encode("utf-8")).hexdigest()[:12]
+
+
+def _file_harian():
+    return os.path.join(KERJA, "pemakaian_harian.json")
+
+
+def baca_pakai_harian():
+    d = _HARIAN["data"]
+    if d is None or d.get("tanggal") != hari_kuota():
+        try:
+            d = baca_json_berkas(_file_harian()) if os.path.exists(_file_harian()) else {}
+        except Exception:
+            d = {}
+        if d.get("tanggal") != hari_kuota():
+            d = {"tanggal": hari_kuota(), "key": {}}
+        _HARIAN["data"] = d
+    return d
+
+
+def simpan_pakai_harian(paksa=False):
+    with _kunci_pakai:
+        if not _HARIAN["kotor"] or (not paksa and time.time() - _HARIAN["t"] < 5):
+            return
+        _HARIAN["kotor"], _HARIAN["t"] = False, time.time()
+        teks = json.dumps(_HARIAN["data"], ensure_ascii=False)
+    try:
+        tmp = _file_harian() + ".sementara"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(teks)
+        os.replace(tmp, _file_harian())
+    except OSError:
+        pass
+
+
+def _catat_harian(c, **ubah):
+    if not c.get("key"):
+        return
+    with _kunci_pakai:
+        d = baca_pakai_harian()
+        k = d["key"].setdefault(sidik_key(c["key"]), {"prov": c.get("prov", ""), "req": 0, "token": 0, "gagal": 0})
+        for nama, v in ubah.items():
+            if nama in ("req", "token", "gagal"):
+                k[nama] = k.get(nama, 0) + int(v or 0)
+            elif nama == "habis_model":
+                k[nama] = sorted(set(k.get(nama) or []) | {v})
+            else:
+                k[nama] = v
+        k["terakhir"] = time.strftime("%H:%M")
+        _HARIAN["kotor"] = True
+    simpan_pakai_harian()
+
+
+def catat_pakai(c, token=None, ok=True):
+    nama = PENYEDIA[c["prov"]][2] if c.get("prov") in PENYEDIA else str(c.get("prov", "lain")).replace("oa:", "")
+    with _kunci_pakai:
+        PEMAKAIAN["req"][nama] += 1
+        if token:
+            PEMAKAIAN["token"][nama] += int(token)
+        if not ok:
+            PEMAKAIAN["gagal"][nama] += 1
+    _catat_harian(c, req=1, token=token or 0, gagal=0 if ok else 1)
+
+
+def ringkas_pakai():
+    """'85 request (Gemini 70, Groq 15), ~60 rb token, 9 ditolak/limit' atau ''"""
+    with _kunci_pakai:
+        req, tok, gg = PEMAKAIAN["req"], PEMAKAIAN["token"], PEMAKAIAN["gagal"]
+        n = sum(req.values())
+        if not n:
+            return ""
+        t = f"{n} request (" + ", ".join(f"{k} {v}" for k, v in req.most_common()) + ")"
+        tt = sum(tok.values())
+        if tt:
+            t += f", ~{fmt_angka(tt)} token"
+        if sum(gg.values()):
+            t += f", {sum(gg.values())} gagal/kena limit"
+        return t
+
+
+FILE_LAJU = os.path.join(KERJA, "laju_ai.json")
+BERHENTI = threading.Event()      # diset saat pengguna menekan Hentikan: semua pekerja AI berhenti menunggu
+
+
+def _angka_f(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _durasi(v):
+    """'1m2.5s' / '350ms' / '7.66s' / '2h3m' -> detik."""
+    if not v:
+        return 0.0
+    t = 0.0
+    for n, sat in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)?", str(v)):
+        t += float(n) * {"ms": 0.001, "h": 3600, "m": 60, "s": 1, "": 1}[sat]
+    return t
+
+
+class Jeda:
+    """Jarak minimum kecil antar AWAL request (global) agar pekerja tidak menembak serentak."""
+
+    def __init__(self):
+        self.k = threading.Lock()
+        self.berikut = 0.0
+
+    def tunggu(self):
+        gap = float(SET.get("jeda_min", 0.3))
+        with self.k:
+            now = time.time()
+            slot = max(now, self.berikut)
+            self.berikut = slot + gap
+        if slot > now:
+            time.sleep(slot - now)
+
+
+JEDA = Jeda()
+
+
+def tunggu_dari(low):
+    """Detik tunggu yang diminta server (retry-after / retryDelay / 'try again in 7.5s'), atau None."""
+    m = (re.search(r"retry-after=(\d+(?:\.\d+)?)", low) or re.search(r"retrydelay\"?:\s*\"?(\d+(?:\.\d+)?)", low)
+         or re.search(r"retry in (\d+(?:\.\d+)?)\s*s", low))
+    if m:
+        return min(float(m.group(1)) + 1, 120)
+    m = re.search(r"try again in (?:(\d+)m)?\s*(?:(\d+(?:\.\d+)?)(ms|s))?", low)
+    if m and (m.group(1) or m.group(2)):
+        t = int(m.group(1) or 0) * 60
+        if m.group(2):
+            t += float(m.group(2)) / (1000 if m.group(3) == "ms" else 1)
+        return min(t + 1, 120)
+    return None
+
+
+def kebesaran(low):
+    """429/413 karena PERMINTAAN terlalu besar untuk model itu (bukan sekadar sibuk): batch harus dibelah, bukan ditunggu."""
+    if "request too large" in low or "reduce your message size" in low or "too many tokens in request" in low:
+        return True
+    m = re.search(r"limit (\d+).{0,80}?requested (\d+)", low, flags=re.S)
+    return bool(m and int(m.group(2)) > int(m.group(1)))
+
+
+def _ra(r):
+    ra = r.headers.get("retry-after")
+    return f"retry-after={ra} " if ra else ""
+
+
+def _tolak(teks, jumlah_baris):
+    if "|" not in teks and any(p in teks.lower() for p in POLA_TOLAK):
+        return True
+    return jumlah_baris >= 2 and "|" not in teks
+
+
+POTONG = "\n@@POTONG@@"          # penanda: balasan terpotong karena batas token keluaran
+TINGKAT_PIKIR = ("minimal", "low")  # Gemini 3+: mode "berpikir" dibuat seminimal mungkin (lebih cepat & hemat token)
+
+
+def _tingkat_pikir(c):
+    """thinkingLevel untuk Gemini 3+ ; None = jangan kirim thinkingConfig (model menolak / bukan Gemini 3+)."""
+    m = c["model"].lower()
+    if "gemma" in m or not re.match(r"gemini-([3-9]|\d{2})", m):
+        return None
+    i = (0 if ("flash" in m or "lite" in m) else 1) + c.get("pikir_mundur", 0)
+    return TINGKAT_PIKIR[i] if i < len(TINGKAT_PIKIR) else None
+
+
+INSTRUKSI_JSON = ("\n\nFORMAT BALASAN: kembalikan HANYA JSON berisi daftar objek {\"id\": nomor, \"t\": \"terjemahan\"}, "
+                  "satu objek per nomor di atas, urut. Pindah baris di dalam terjemahan ditulis <BR>. Tanpa teks lain. "
+                  "Untuk ID yang punya PILIHAN ARTI, tambahkan \"pilih\": \"A\"/\"B\"/\"C\"/\"D\" atau \"baru\".")
+SKEMA_GEMINI = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"id": {"type": "INTEGER"}, "t": {"type": "STRING"},
+                                                                         "pilih": {"type": "STRING"}},
+                                           "required": ["id", "t"]}}
+RE_OBJ_JSON = re.compile(r'\{\s*"id"\s*:\s*"?(\d+)"?\s*,\s*"t"\s*:\s*"((?:[^"\\]|\\.)*)"\s*\}')
+
+
+def pakai_json(c):
+    """Poin 9: balasan JSON terstruktur (bila model mendukung) agar tidak ada baris tanpa ID / komentar AI."""
+    return (SET.get("format_balasan", "otomatis") == "otomatis" and not c.get("json_tolak") and c.get("json_gagal", 0) < 3
+            and not c["model"].lower().startswith("gemma"))
+
+
+def json_ke_baris(teks):
+    """JSON [{id,t}] (atau {"hasil":[...]}) -> 'ID|teks' per baris, agar parse_balasan tetap satu jalur.
+    Balasan JSON yang terpotong dipulihkan dari objek yang sudah lengkap. None = bukan JSON."""
+    t = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", teks.strip())
+    def baris(items):
+        out = []
+        for it in items:
+            if isinstance(it, dict) and str(it.get("id", "")).strip().isdigit() and isinstance(it.get("t"), str):
+                pl = str(it.get("pilih") or "").strip()
+                pl = (pl.upper() + "|") if pl.upper() in ("A", "B", "C", "D") else ("baru|" if pl.lower() == "baru" else "")
+                out.append(f"{int(str(it['id']).strip())}|{pl}" + re.sub(r"\r?\n", "<BR>", it["t"]))
+        return out
+    try:
+        j = json.loads(t)
+        if isinstance(j, dict):
+            j = next((v for v in j.values() if isinstance(v, list)), [j])
+        if isinstance(j, list):
+            out = baris(j)
+            if out or not j:
+                return "\n".join(out)
+    except ValueError:
+        pass
+    if not t.startswith(("[", "{")):
+        return None
+    out = []
+    for m in RE_OBJ_JSON.finditer(t):
+        try:
+            out.append(f"{m.group(1)}|" + re.sub(r"\r?\n", "<BR>", json.loads('"' + m.group(2) + '"')))
+        except ValueError:
+            pass
+    return "\n".join(out) if out else None
+
+
+def _kirim(c, prompt, sistem, suhu, terjemah=False):
+    """Satu permintaan. -> (teks|None, status) ; status: OK | BLOK | HTTP_xxx:isi | ERR:nama
+    Bila balasan terpotong karena batas token, teks diberi akhiran POTONG (baris terakhirnya tidak dipercaya).
+    terjemah=True: permintaan terjemahan batch; balasan JSON (bila dipakai) diubah jadi baris 'ID|teks'."""
+    js = terjemah and pakai_json(c)
+    if js:
+        prompt = prompt + INSTRUKSI_JSON
+    teks, st = _kirim_mentah(c, prompt, sistem, suhu, js)
+    if js and teks:
+        potong = teks.endswith(POTONG)
+        isi = teks[:-len(POTONG)] if potong else teks
+        b = json_ke_baris(isi)
+        if b is not None:
+            teks = b if b.strip() else None
+            if teks is None:
+                return None, "KOSONG"
+    return teks, st
+
+
+# ---------- Routing per penyedia (Gemini / OpenRouter / Groq): payload & validasi balasan dipisah tegas ----------
+GEMINI_SELESAI_OK = ("STOP",)
+GEMINI_BLOK = ("PROHIBITED_CONTENT", "SAFETY", "OTHER", "RECITATION", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "LANGUAGE")
+OAI_SELESAI_OK = (None, "stop", "eos", "end_turn", "stop_sequence")
+MAKS_KELUAR = 8192                  # batas token keluaran eksplisit (Gemini, OpenRouter, Groq)
+GROQ_SUHU_MAKS = 0.2                # Groq: suhu 0-0.2 agar struktur balasan konsisten
+CONTOH_JSON_OAI = (' Balas sebagai JSON, contoh: {"hasil": [{"id": 1, "t": "terjemahan baris 1"}, '
+                   '{"id": 2, "t": "terjemahan baris 2"}]}')
+RUTE = {"model": Counter(), "provider": Counter(), "turun": Counter()}     # OpenRouter: model & provider yang SEBENARNYA melayani
+_kunci_rute = threading.Lock()
+
+
+def _galat_kirim(c, e):
+    catat_pakai(c, ok=False)
+    return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
+
+
+def _payload_gemini(c, prompt, sistem, suhu, js):
+    m = c["model"].lower()
+    cfg = {"temperature": suhu, "maxOutputTokens": MAKS_KELUAR}
+    if "2.5" in m and not c.get("pikir_mundur"):
+        # kalibrasi thinkingBudget: flash/lite = 0 (tanpa berpikir), pro = minimum 128 agar token keluaran tak habis dipakai berpikir
+        cfg["thinkingConfig"] = {"thinkingBudget": 128 if "pro" in m else 0}
+    elif _tingkat_pikir(c):
+        cfg["thinkingConfig"] = {"thinkingLevel": _tingkat_pikir(c)}
+    if js:
+        cfg["responseMimeType"] = "application/json"
+        cfg["responseSchema"] = SKEMA_GEMINI
+    payload = {"generationConfig": cfg, "safetySettings": SAFETY}
+    if m.startswith("gemma"):                       # Gemma tidak mengenal systemInstruction
+        payload["contents"] = [{"role": "user", "parts": [{"text": f"{sistem}\n\n{prompt}" if sistem else prompt}]}]
+    else:
+        payload["contents"] = [{"role": "user", "parts": [{"text": prompt}]}]
+        if sistem:
+            payload["systemInstruction"] = {"parts": [{"text": sistem}]}
+    return payload
+
+
+def _kirim_gemini(c, prompt, sistem, suhu, js):
+    payload = _payload_gemini(c, prompt, sistem, suhu, js)
+    try:
+        r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
+                       headers={"x-goog-api-key": c["key"]}, timeout=120)
+    except Exception as e:
+        return _galat_kirim(c, e)
+    if r.status_code != 200:
+        catat_pakai(c, ok=False)
+        return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
+    try:
+        j = r.json()
+    except ValueError:
+        catat_pakai(c, ok=False)
+        return None, "KOSONG"
+    catat_pakai(c, (j.get("usageMetadata") or {}).get("totalTokenCount"))
+    if (j.get("promptFeedback") or {}).get("blockReason"):
+        return None, "BLOK"
+    cands = j.get("candidates") or []
+    if not cands:
+        return None, "KOSONG"
+    fr = cands[0].get("finishReason")
+    teks = "".join(p.get("text", "") for p in (cands[0].get("content") or {}).get("parts", [])
+                   if not p.get("thought")).strip()
+    if fr in GEMINI_BLOK:
+        return None, "BLOK"
+    if fr == "MAX_TOKENS":
+        return (teks + POTONG, "OK") if teks else (None, "HTTP_413:max_tokens")
+    if fr and fr not in GEMINI_SELESAI_OK:          # MALFORMED_FUNCTION_CALL / alasan lain: balasan tak dipercaya, ulang
+        return None, "KOSONG"
+    return (teks, "OK") if teks else (None, "KOSONG")
+
+
+def _model_sama(diminta, dilayani):
+    """OpenRouter kadang menambah/menghapus akhiran (:free, tanggal versi). True bila pada dasarnya model yang sama."""
+    a = re.sub(r":(free|beta|extended|nitro)$", "", (diminta or "").lower())
+    b = re.sub(r":(free|beta|extended|nitro)$", "", (dilayani or "").lower())
+    return bool(a and b) and (a == b or b.startswith(a) or a.startswith(b))
+
+
+def _payload_oai(c, prompt, sistem, suhu, js):
+    prov = c.get("prov")
+    groq = prov == "groq"
+    msgs = ([{"role": "system", "content": sistem}] if sistem else []) + [{"role": "user", "content": prompt}]
+    payload = {"model": c["model"], "messages": msgs,
+               "temperature": min(suhu, GROQ_SUHU_MAKS) if groq else suhu}
+    if prov in ("groq", "openrouter"):
+        payload["max_tokens"] = MAKS_KELUAR
+    if js:
+        payload["response_format"] = {"type": "json_object"}
+        isi = msgs[-1]["content"] + CONTOH_JSON_OAI
+        if "json" not in isi.lower():               # Groq menolak json_object tanpa kata "JSON" di pesan
+            isi += " Format: JSON."
+        msgs[-1]["content"] = isi
+    if not c.get("pikir_mundur"):
+        if "qwen3" in c["model"].lower():
+            payload["reasoning_effort"] = "none"
+        elif "gpt-oss" in c["model"].lower():
+            payload["reasoning_effort"] = "low"
+    if prov == "openrouter":
+        cad = [m for m in c.get("cadangan") or [] if m != c["model"]]
+        if cad:
+            payload["models"] = [c["model"]] + cad[:2]       # fallback di sisi server, urutan = prioritas
+        pv = {"allow_fallbacks": True}
+        if js:
+            pv["require_parameters"] = True        # hanya provider yang benar-benar mendukung response_format
+        if SET.get("openrouter_tanpa_log", True) and not c.get("or_log_boleh"):
+            pv["data_collection"] = "deny"
+        payload["provider"] = pv
+    return payload
+
+
+def _catat_rute(c, j):
+    """OpenRouter: catat model & provider yang sebenarnya melayani; peringatkan bila diturunkan diam-diam."""
+    if c.get("prov") != "openrouter":
+        return
+    dilayani, provider = j.get("model") or "", j.get("provider") or ""
+    boleh = [c["model"]] + list(c.get("cadangan") or [])
+    with _kunci_rute:
+        if dilayani:
+            RUTE["model"][dilayani] += 1
+        if provider:
+            RUTE["provider"][provider] += 1
+        turun = dilayani and not any(_model_sama(m, dilayani) for m in boleh)
+        if turun:
+            RUTE["turun"][f"{c['model']} -> {dilayani}"] += 1
+            pertama = RUTE["turun"][f"{c['model']} -> {dilayani}"] == 1
+    c["dilayani"] = dilayani or c["model"]
+    if turun and pertama:
+        UI.info(f"  [OpenRouter] {c['model']} dilayani model lain di luar daftar: {dilayani} ({provider or '?'})")
+
+
+def _kirim_oai(c, prompt, sistem, suhu, js):
+    payload = _payload_oai(c, prompt, sistem, suhu, js)
+    try:
+        hd = {"Authorization": f"Bearer {c['key']}"}
+        if c.get("prov") == "openrouter":
+            hd.update({"HTTP-Referer": "https://github.com/Eka-Maulana/NgertiGame", "X-Title": "NgertiGame"})
+        r = _http.post((c.get("base") or BASE_GROQ) + "/chat/completions", json=payload, headers=hd, timeout=120)
+    except Exception as e:
+        return _galat_kirim(c, e)
+    try:
+        j = r.json()
+    except ValueError:
+        j = None
+    tok = ((j or {}).get("usage") or {}).get("total_tokens") if r.status_code == 200 and isinstance(j, dict) else None
+    galat = (j or {}).get("error") if isinstance(j, dict) else None
+    ok = r.status_code == 200 and isinstance(j, dict) and not galat
+    catat_pakai(c, tok if ok else None, ok=ok)
+    if KOLAM is not None and "id" in c:
+        KOLAM.batas_header(c, r.headers, tok if ok else None)
+    if r.status_code == 200 and galat:              # OpenRouter: HTTP 200 tapi isinya galat dari provider hulu
+        kode = galat.get("code") if isinstance(galat, dict) else None
+        kode = kode if isinstance(kode, int) and 400 <= kode <= 599 else 502
+        return None, f"HTTP_{kode}:{_ra(r)}{json.dumps(galat, ensure_ascii=False)[:2000]}"
+    if r.status_code != 200:
+        low = r.text[:4000].lower()
+        if r.status_code == 400 and "json_validate_failed" in low:
+            # Groq: model gagal membuat JSON valid. Coba selamatkan failed_generation; bila tidak, ulang (bukan matikan model).
+            c["json_gagal"] = c.get("json_gagal", 0) + 1
+            try:
+                gagal = ((j or {}).get("error") or {}).get("failed_generation") or ""
+            except AttributeError:
+                gagal = ""
+            if gagal and js and json_ke_baris(gagal):
+                return gagal, "OK"
+            return None, "KOSONG"
+        if (c.get("prov") == "openrouter" and r.status_code == 404 and "data policy" in low
+                and not c.get("or_log_boleh")):
+            c["or_log_boleh"] = True               # tak ada provider tanpa-log untuk model ini: longgarkan untuk model ini saja
+            UI.info(f"  [OpenRouter] {c['model']}: tak ada provider tanpa penyimpanan data; dipakai provider biasa.")
+            return None, "KOSONG"
+        return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
+    if not isinstance(j, dict):
+        return None, "KOSONG"
+    _catat_rute(c, j)
+    pil = j.get("choices") or []
+    fr = pil[0].get("finish_reason") if pil else None
+    if fr == "content_filter":
+        return None, "BLOK"
+    teks = ((pil[0].get("message", {}).get("content") or "") if pil else "").strip()
+    teks = re.sub(r"<think>.*?</think>", "", teks, flags=re.S).strip()
+    if fr in ("length", "max_tokens"):
+        return (teks + POTONG, "OK") if teks else (None, "HTTP_413:length")
+    if fr not in OAI_SELESAI_OK:                    # error / tool_calls / dll: balasan tak lengkap, jangan dipakai
+        return None, "KOSONG"
+    return (teks, "OK") if teks else (None, "KOSONG")
+
+
+def _kirim_mentah(c, prompt, sistem, suhu, js=False):
+    if c["prov"] == "gemini":
+        return _kirim_gemini(c, prompt, sistem, suhu, js)
+    return _kirim_oai(c, prompt, sistem, suhu, js)
+
+
+def _tes_palsu(prompt, sistem=None):
+    """Mode uji tanpa internet (PENERJEMAH_TES=1): balas 'ID|[TL] teks'."""
+    out = []
+    time.sleep(float(os.environ.get("PENERJEMAH_TES_LAMBAT", "0") or 0))
+    if os.environ.get("PENERJEMAH_TES_LOG"):
+        with open(os.environ["PENERJEMAH_TES_LOG"], "a", encoding="utf-8") as lf:
+            lf.write("=====SISTEM=====\n" + (sistem or "") + "\n=====PROMPT=====\n" + prompt + "\n")
+    if "berkas analisis PADAT" in prompt:
+        return "CERITA: Alice adalah gadis ceria.\nHUBUNGAN: Alice dan Bob bersahabat.\nTOKOH:\nアリス -> Alice | perempuan | aku-kamu, lembut\nボブ -> = | laki-laki | gue-lo"
+    if "Perbarui analisisnya" in prompt:
+        return ("CERITA: Alice dan Bob mulai berpetualang.\nTOKOH:\nアリス -> Alisu | perempuan | aku-kamu, lembut, pemalu\n"
+                "ボブ -> = | laki-laki | gue-lo\nカイ -> Kai | laki-laki | formal")
+    pilih = set(int(x) for x in re.findall(r"^#(\d+)$", prompt, re.M))
+    for b in prompt.splitlines():
+        m = re.match(r"^(\d+)\|(.*)$", b)
+        if m:
+            isi = m.group(2)
+            if os.environ.get("PENERJEMAH_TES_LATIN"):       # uji: huruf Jepang diganti huruf Latin (tanda baca tetap)
+                isi = JP.sub("a", isi)
+            out.append(f"{m.group(1)}|" + ("A|" if int(m.group(1)) in pilih else "") + f"(TL) {isi}")
+    return "\n".join(out) if out else "(TL) glosarium uji"
+
+
+DAYA = None          # aplikasi Android mengisi: fungsi -> {"persen": int, "suhu": float, "cas": bool} atau None
+_HEMAT = [0.0, ""]
+
+
+def alasan_hemat():
+    """"" bila normal; selain itu alasan mode hemat daya (baterai lemah / HP panas). Dicek paling sering 30 detik sekali."""
+    if DAYA is None or not SET.get("hemat_daya", True):
+        return ""
+    if time.time() - _HEMAT[0] < 30:
+        return _HEMAT[1]
+    alasan = ""
+    try:
+        d = DAYA() or {}
+        if d.get("suhu") is not None and d["suhu"] >= 42:
+            alasan = f"HP panas ({d['suhu']:.0f} C)"
+        elif d.get("persen") is not None and d["persen"] <= 20 and not d.get("cas"):
+            alasan = f"baterai {d['persen']}%"
+    except Exception:
+        alasan = ""
+    _HEMAT[:] = [time.time(), alasan]
+    return alasan
+
+
+def jumlah_pekerja():
+    """Pekerja paralel. 0 = otomatis: 3 per API key (min 3, maks 16). Kolam tetap menahan laju per key+model,
+    jadi pekerja tambahan hanya menunggu giliran, tidak membuat kena limit."""
+    try:
+        n = int(SET.get("pekerja", 0) or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        n = 3 if KOLAM is None or not KOLAM.kombinasi else max(3, min(16, 3 * len({c["key"] for c in KOLAM.kombinasi})))
+    if alasan_hemat():
+        n = min(n, 2)
+    return n
+
+
+def siapkan_kolam():
+    """Pastikan kolam key/model AI sudah dibangun (dipakai menu di luar 'Terjemahkan')."""
+    global KOLAM
+    BERHENTI.clear()
+    if KOLAM is None and not os.environ.get("PENERJEMAH_TES"):
+        KOLAM = Kolam()
+        KOLAM.bangun()
+
+
+def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False):
+    """-> (teks, label, status) ; status OK | BLOK | HABIS. Ganti key/model/penyedia otomatis.
+    tandai_potong=True: balasan terpotong tetap dikembalikan dengan akhiran POTONG (untuk parse_balasan)."""
+    if os.environ.get("PENERJEMAH_TES"):
+        t = _tes_palsu(prompt, sistem)
+        if tandai_potong and os.environ.get("PENERJEMAH_TES_POTONG") and t.count("\n") >= 2:
+            t = t[:t.rfind("\n") + 6] + POTONG       # uji: baris terakhir setengah jadi
+        return t, "TES", "OK"
+    hindari = set(hindari or ())
+    blok, percobaan, mulai_tunggu = False, 0, None
+    henti = BERHENTI
+    while percobaan < 40:
+        if henti.is_set():
+            raise KeyboardInterrupt
+        c, tunggu = KOLAM.pilih(hindari)
+        if c is None and tunggu is None:
+            return None, None, ("BLOK" if blok else "HABIS")
+        if c is None:                                   # semua kombinasi cooldown/sibuk: menunggu BUKAN percobaan
+            mulai_tunggu = mulai_tunggu or time.time()
+            if time.time() - mulai_tunggu > SET.get("maks_tunggu", 1200):
+                return None, None, ("BLOK" if blok else "HABIS")
+            henti.wait(min(tunggu, 2))
+            continue
+        mulai_tunggu = None
+        percobaan += 1
+        JEDA.tunggu()
+        try:
+            teks, st = _kirim(c, prompt, sistem, suhu, terjemah=tandai_potong)
+        finally:
+            KOLAM.lepas(c)
+        if st == "OK":
+            if _tolak(teks, baris):
+                blok = True
+                if c["prov"] == "gemini":
+                    hindari.add("gemini")
+                continue
+            KOLAM.sukses(c)
+            if teks.endswith(POTONG) and not tandai_potong:
+                teks = teks[:-len(POTONG)]
+            return teks, c["id"], "OK"
+        if st == "BLOK":
+            blok = True
+            if c["prov"] == "gemini":
+                hindari.add("gemini")
+            continue
+        if st == "KOSONG":
+            KOLAM.dingin(c, 5)
+        elif st.startswith("ERR:"):
+            c["err_n"] = c.get("err_n", 0) + 1
+            KOLAM.dingin(c, min(60, 5 * c["err_n"]))
+        else:
+            kode, isi = st[5:8], st[9:]
+            low = isi.lower()
+            if kode in ("429", "402"):
+                if kode == "402" or "limit: 0" in low or any(x in low for x in ("perday", "per day", "per-day", "daily", "credit", "balance")):
+                    UI.info(f"  [Kuota habis] {c['id']} dinonaktifkan untuk sesi ini; pindah ke model/AI berikutnya.")
+                    KOLAM.matikan(c)
+                    if c.get("prov") == "openrouter" and "free-models-per-day" in low:   # kuota gratis harian per akun
+                        for c2 in KOLAM.kombinasi:
+                            if c2["key"] == c["key"] and c2["model"].endswith(":free"):
+                                KOLAM.matikan(c2)
+                    _catat_harian(c, habis=time.strftime("%H:%M"), habis_model=c.get("model", ""))
+                elif kebesaran(low):
+                    return None, None, "BLOK"          # batch kebesaran untuk model ini: pemanggil membelahnya
+                else:                                   # limit per menit: naikkan fase jeda KOMBINASI INI saja
+                    n = KOLAM.kena_limit(c)
+                    _catat_harian(c, limit_t=int(time.time()))
+                    fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
+                    ra = tunggu_dari(low)
+                    w = max(4.0, c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)])
+                    if ra:                              # retry-after dari server + backoff eksponensial bila berulang
+                        w = min(120.0, max(ra, ra * (2 ** min(n - 1, 4)) if n > 1 else ra))
+                    if n >= 6:                          # limit berturut-turut: istirahatkan lebih lama
+                        w = max(w, 90)
+                    KOLAM.dingin(c, w)
+                    if n in (1, 6):
+                        UI.info(f"  [Limit/menit] {c['id']} istirahat ~{int(w)} dtk; pekerja memakai model lain.")
+            elif kode in ("500", "502", "503", "504"):
+                c["err_n"] = c.get("err_n", 0) + 1
+                KOLAM.dingin(c, min(90, 8 * c["err_n"]))
+            elif kode in ("401", "403") or "api key" in low or "api_key" in low or "leaked" in low:
+                UI.info(f"  [Key ditolak] {c['label']} ({kode}): {isi[:90]}")
+                KOLAM.matikan_key(c)
+                _catat_harian(c, ditolak=time.strftime("%H:%M"))
+            elif kode == "413":
+                return None, None, "BLOK"
+            elif kode in ("400", "404"):
+                if "too long" in low or "context" in low or "reduce the length" in low:
+                    return None, None, "BLOK"
+                if (tandai_potong and kode == "400" and not c.get("json_tolak")
+                        and any(x in low for x in ("json", "response_format", "schema", "mime"))):
+                    c["json_tolak"] = True                  # model tak mendukung balasan JSON: pakai format baris
+                    continue
+                if kode == "400" and ("thinking" in low or "reasoning" in low) and c.get("pikir_mundur", 0) < 2:
+                    c["pikir_mundur"] = c.get("pikir_mundur", 0) + 1      # model menolak pengaturan berpikir: longgarkan, coba lagi
+                    continue
+                KOLAM.matikan(c)
+            else:
+                KOLAM.dingin(c, 10)
+    return None, None, ("BLOK" if blok else "HABIS")
+
+
+
+RE_KOMENTAR_AI = re.compile(r"^\s*(```|-{3,}\s*$|\*\*|#{1,3}\s|\((catatan|note)\b|(catatan|note|keterangan|penjelasan|"
+                            r"terjemahan|translation|explanation)\s*[:：])", re.I)
+
+
+RE_PILIH = re.compile(r"^\s*([A-Da-d]|baru|BARU)\s*\|(.*)$", re.S)
+
+
+def parse_balasan(teks, ids_valid, br=None, pilihan=None):
+    """Urai balasan 'ID|terjemahan'. Baris tanpa ID dianggap lanjutan (<BR>) ID sebelumnya, KECUALI:
+    - tampak seperti komentar/format AI (Catatan:, ```, **, ---) -> diabaikan sampai ID berikutnya;
+    - jumlah barisnya jauh melebihi aslinya (br = {id: jumlah pindah baris di asli}) -> ID itu ditolak & diulang.
+    Balasan terpotong (akhiran POTONG): ID terakhir ditolak karena kalimatnya mungkin setengah jadi."""
+    potong = teks.endswith(POTONG)
+    if potong:
+        teks = teks[:-len(POTONG)]
+    hasil, cur, tolak, urut = {}, None, set(), []
+    for b in teks.splitlines():
+        m = re.match(r"^\s*[-*\u2022]?\s*(\d+)\s*\|(.*)$", b)
+        if m and int(m.group(1)) in ids_valid:
+            cur = int(m.group(1))
+            hasil[cur] = m.group(2).strip()
+            urut.append(cur)
+        elif cur is not None and b.strip():
+            if RE_KOMENTAR_AI.match(b):
+                cur = None
+                continue
+            hasil[cur] += "<BR>" + b.strip()
+            if br is not None and hasil[cur].count("<BR>") > br.get(cur, 0) + 2:
+                tolak.add(cur)
+    if potong and urut:
+        tolak.add(urut[-1])
+    for k in list(hasil):                     # 'ID|A|teks' / 'ID|baru|teks' : pilihan arti tersimpan
+        m = RE_PILIH.match(hasil[k])
+        if m:
+            hasil[k] = m.group(2).strip()
+            if pilihan is not None:
+                pilihan[k] = m.group(1).upper() if len(m.group(1)) == 1 else "baru"
+    return {k: v for k, v in hasil.items() if v.strip() and k not in tolak}
+
+

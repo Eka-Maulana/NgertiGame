@@ -1,0 +1,1193 @@
+# Bagian dari penerjemah.py (mesin_non_ai). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# MESIN TERJEMAHAN NON-AI (Google / DeepL) + PENGAMAN: cache, jeda acak, batas harian, mundur, pemutus otomatis.
+# Tidak ada rotasi IP / proxy: bila dibatasi, mesin berhenti sementara lalu pindah ke AI.
+# ==========================================================
+MESIN_NAMA = {"google": "Google Translate (gratis, eksperimental)", "google_resmi": "Google Cloud Translation (key)",
+              "deepl": "DeepL (key)"}
+MODE_MESIN = {"ai": "AI saja", "cadangan": "AI + cadangan Google/DeepL", "campur": "Campuran hemat"}
+KODE_BHS = {"Indonesia": "id", "Inggris": "en", "Jepang": "ja", "Spanyol": "es"}
+DEEPL_TUJUAN = {"Indonesia": "ID", "Inggris": "EN-US"}
+JEDA_MESIN = {"google": (1.6, 1.4), "google_resmi": (0.25, 0.25), "deepl": (0.6, 0.4)}    # (minimum, tambahan acak) detik
+MUNDUR_MESIN = (60, 300, 1800, 7200)                     # detik berhenti setelah dibatasi ke-1, 2, 3, 4+
+BATAS_HARIAN = {"google": 150000, "google_resmi": 450000, "deepl": 450000}    # karakter per hari (bawaan)
+MAKS_CACHE_MESIN = 20000
+_MESIN_KUNCI = threading.Lock()
+_MESIN_AKHIR = {}
+_MESIN_CACHE = [None]
+
+
+def _acak():
+    return int.from_bytes(os.urandom(2), "big") / 65535
+
+
+class MesinGagal(Exception):
+    pass
+
+
+def _file_mesin(nama):
+    return os.path.join(KERJA, nama)
+
+
+def _mesin_st():
+    st = baca_json(_file_mesin("mesin_status.json")) if os.path.exists(_file_mesin("mesin_status.json")) else {}
+    hari = time.strftime("%Y-%m-%d")
+    if st.get("hari") != hari:
+        st["hari"], st["karakter"], st["req"] = hari, {}, {}
+    for k in ("karakter", "req", "blok", "mundur", "alasan"):
+        st.setdefault(k, {})
+    return st
+
+
+def _mesin_simpan(st):
+    try:
+        os.makedirs(KERJA, exist_ok=True)
+        simpan_json(_file_mesin("mesin_status.json"), st, ringan=True)
+    except OSError:
+        pass
+
+
+def _cache_mesin():
+    if _MESIN_CACHE[0] is None:
+        p = _file_mesin("mesin_cache.json")
+        try:
+            _MESIN_CACHE[0] = baca_json(p) if os.path.exists(p) else {}
+        except Exception:
+            _MESIN_CACHE[0] = {}
+    return _MESIN_CACHE[0]
+
+
+def _cache_simpan():
+    c = _MESIN_CACHE[0]
+    if c is None:
+        return
+    if len(c) > MAKS_CACHE_MESIN:
+        for k in list(c)[:len(c) - MAKS_CACHE_MESIN]:
+            del c[k]
+    try:
+        os.makedirs(KERJA, exist_ok=True)
+        simpan_json(_file_mesin("mesin_cache.json"), c, rapat=True, ringan=True)
+    except OSError:
+        pass
+
+
+def _kunci_cache(m, sl, tl, t):
+    return hashlib.sha1(f"{m}|{sl}|{tl}|{t}".encode("utf-8")).hexdigest()[:24]
+
+
+def mesin_dipilih():
+    m = SET.get("mesin_bantu") or "google"
+    return m if m in MESIN_NAMA else "google"
+
+
+def batas_harian(m):
+    try:
+        v = int((SET.get("mesin_batas_harian") or {}).get(m) or 0)
+    except (TypeError, ValueError, AttributeError):
+        v = 0
+    return v if v > 0 else BATAS_HARIAN[m]
+
+
+def mesin_siap(m):
+    """-> '' bila siap, atau alasan belum bisa dipakai."""
+    if m == "deepl" and not (SET.get("deepl_key") or "").strip():
+        return "Key DeepL belum diisi (gratis di deepl.com/pro-api, 500.000 karakter/bulan)."
+    if m == "google_resmi" and not (SET.get("google_key") or "").strip():
+        return "Key Google Cloud Translation belum diisi."
+    return ""
+
+
+def mesin_status():
+    """Ringkasan untuk Pengaturan: mesin terpilih, mode, pemakaian hari ini, status dibatasi."""
+    st = _mesin_st()
+    now = time.time()
+    out = {"mesin": mesin_dipilih(), "mode": SET.get("mode_mesin", "ai") if SET.get("mode_mesin") in MODE_MESIN else "ai",
+           "tombol": bool(SET.get("tombol_mesin", True)), "hemat": bool(SET.get("mode_hemat_batch")), "ada_gemini": bool(SET.get("gemini_keys")), "deepl_key": samarkan(SET.get("deepl_key") or "") if SET.get("deepl_key") else "",
+           "google_key": samarkan(SET.get("google_key") or "") if SET.get("google_key") else "", "daftar": []}
+    for m, nama in MESIN_NAMA.items():
+        sampai = float(st["blok"].get(m) or 0)
+        out["daftar"].append({"id": m, "nama": nama, "siap": mesin_siap(m), "karakter": st["karakter"].get(m, 0),
+                              "req": st["req"].get(m, 0), "batas": batas_harian(m),
+                              "jeda_detik": max(0, int(sampai - now)) if sampai > now else 0, "alasan": st["alasan"].get(m, "")})
+    return out
+
+
+def _jaga_laju(m):
+    """Jeda minimum + acak antar permintaan ke mesin yang sama (tidak berentetan seperti robot)."""
+    a, b = JEDA_MESIN[m]
+    with _MESIN_KUNCI:
+        mulai = max(time.time(), _MESIN_AKHIR.get(m, 0) + a + _acak() * b)
+        _MESIN_AKHIR[m] = mulai
+    tunggu = mulai - time.time()
+    if tunggu <= 0:
+        return
+    ev = BERHENTI
+    if ev.is_set():                 # sisa tanda batal proses lama: cukup tidur
+        time.sleep(tunggu)
+    elif ev.wait(tunggu):
+        raise KeyboardInterrupt
+
+
+def _dibatasi(m, st, alasan):
+    lv = min(int(st["mundur"].get(m, 0)), len(MUNDUR_MESIN) - 1)
+    st["blok"][m] = time.time() + MUNDUR_MESIN[lv]
+    st["mundur"][m] = lv + 1
+    st["alasan"][m] = alasan
+    _mesin_simpan(st)
+    menit = max(1, MUNDUR_MESIN[lv] // 60)
+    return MesinGagal(f"{MESIN_NAMA[m].split(' (')[0]} sedang membatasi permintaan ({alasan}). Dijeda otomatis "
+                      f"{menit} menit; sementara itu pakai AI.")
+
+
+def _kirim_mesin(m, teks_list, sl, tl):
+    """Satu permintaan ke mesin. -> list hasil (urutan sama). MesinGagal bila ditolak/dibatasi."""
+    if os.environ.get("PENERJEMAH_TES"):
+        if os.environ.get("PENERJEMAH_TES_MESIN_BLOK"):
+            return None, "HTTP 429"
+        return ["[MT] " + JP.sub("a", t) for t in teks_list], ""     # uji: huruf Jepang diganti (kode tetap)
+    try:
+        if m == "google":
+            r = _http.get("https://translate.googleapis.com/translate_a/single",
+                          params={"client": "gtx", "sl": sl, "tl": tl, "dt": "t", "q": teks_list[0]},
+                          headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"},
+                          timeout=20, allow_redirects=False)
+            if r.status_code in (302, 429, 503) or "google.com/sorry" in (r.headers.get("Location") or "") or "/sorry/" in r.text[:600]:
+                return None, f"HTTP {r.status_code}"
+            if r.status_code != 200:
+                return None, f"gagal HTTP {r.status_code}"
+            j = r.json()
+            return ["".join(seg[0] for seg in (j[0] or []) if seg and seg[0])], ""
+        if m == "google_resmi":
+            r = _http.post("https://translation.googleapis.com/language/translate/v2",
+                           params={"key": SET.get("google_key", "").strip()},
+                           json={"q": teks_list, "target": tl, "format": "text", **({"source": sl} if sl != "auto" else {})}, timeout=30)
+            if r.status_code in (403, 429):
+                return None, f"HTTP {r.status_code}"
+            if r.status_code != 200:
+                return None, f"gagal HTTP {r.status_code}: {r.text[:120]}"
+            return [x.get("translatedText", "") for x in r.json()["data"]["translations"]], ""
+        key = SET.get("deepl_key", "").strip()
+        base = "https://api-free.deepl.com" if key.endswith(":fx") else "https://api.deepl.com"
+        body = {"text": teks_list, "target_lang": DEEPL_TUJUAN.get(bahasa_tujuan(), "ID"), "tag_handling": "xml",
+                "ignore_tags": ["x"], "preserve_formatting": True}
+        if sl != "auto":
+            body["source_lang"] = sl.upper()
+        r = _http.post(base + "/v2/translate", json=body, headers={"Authorization": f"DeepL-Auth-Key {key}"}, timeout=30)
+        if r.status_code == 456:
+            return None, "kuota DeepL bulan ini habis"
+        if r.status_code in (429, 529):
+            return None, f"HTTP {r.status_code}"
+        if r.status_code == 403:
+            raise MesinGagal("Key DeepL ditolak. Periksa lagi key-nya di Pengaturan.")
+        if r.status_code != 200:
+            return None, f"gagal HTTP {r.status_code}: {r.text[:120]}"
+        return [x.get("text", "") for x in r.json()["translations"]], ""
+    except MesinGagal:
+        raise
+    except Exception as ex:
+        return None, f"gagal: {ex.__class__.__name__}"
+
+
+def mesin_terjemah(teks_list, mesin=None, sumber=None):
+    """Terjemahkan daftar teks (sudah bertopeng) dengan mesin non-AI. Hasil disimpan di cache: teks sama tidak diminta 2x.
+    -> list hasil. MesinGagal bila belum siap / dibatasi / batas harian tercapai."""
+    m = mesin or mesin_dipilih()
+    alasan = mesin_siap(m)
+    if alasan:
+        raise MesinGagal(alasan)
+    sl = KODE_BHS.get(sumber or SET.get("bahasa_sumber") or "", "auto")
+    tl = KODE_BHS[bahasa_tujuan()]
+    cache = _cache_mesin()
+    hasil = [None] * len(teks_list)
+    perlu = []
+    for i, t in enumerate(teks_list):
+        if not str(t).strip():
+            hasil[i] = t
+            continue
+        c = cache.get(_kunci_cache(m, sl, tl, t))
+        if c is not None:
+            hasil[i] = c
+        else:
+            perlu.append(i)
+    if not perlu:
+        return hasil
+    st = _mesin_st()
+    if float(st["blok"].get(m) or 0) > time.time():
+        sisa = int(float(st["blok"][m]) - time.time())
+        raise MesinGagal(f"{MESIN_NAMA[m].split(' (')[0]} masih dijeda {max(1, sisa // 60)} menit lagi "
+                         f"({st['alasan'].get(m, 'dibatasi')}). Pakai AI dulu.")
+    jml = sum(len(teks_list[i]) for i in perlu)
+    if st["karakter"].get(m, 0) + jml > batas_harian(m):
+        raise MesinGagal(f"Batas harian {MESIN_NAMA[m].split(' (')[0]} ({batas_harian(m):,} karakter) tercapai. "
+                         "Lanjut besok, atau naikkan batasnya di Pengaturan.".replace(",", "."))
+    # kelompokkan: Google gratis satu per satu; DeepL/Google resmi maks 40 teks / 4000 karakter per permintaan
+    kel, cur, n = [], [], 0
+    for i in perlu:
+        if cur and (m == "google" or len(cur) >= 40 or n + len(teks_list[i]) > 4000):
+            kel.append(cur)
+            cur, n = [], 0
+        cur.append(i)
+        n += len(teks_list[i])
+    if cur:
+        kel.append(cur)
+    try:
+        for g in kel:
+            _jaga_laju(m)
+            out, gagal = _kirim_mesin(m, [teks_list[i] for i in g], sl, tl)
+            st["req"][m] = st["req"].get(m, 0) + 1
+            if out is None:
+                if gagal.startswith("HTTP") or "kuota" in gagal:
+                    raise _dibatasi(m, st, gagal)
+                _mesin_simpan(st)
+                raise MesinGagal(f"{MESIN_NAMA[m].split(' (')[0]} gagal ({gagal}). Coba lagi nanti atau pakai AI.")
+            for i, t in zip(g, out):
+                hasil[i] = t
+                cache[_kunci_cache(m, sl, tl, teks_list[i])] = t
+                st["karakter"][m] = st["karakter"].get(m, 0) + len(teks_list[i])
+            st["mundur"][m] = max(0, int(st["mundur"].get(m, 0)) - 1)     # lancar: tingkat mundur turun pelan-pelan
+    finally:
+        _mesin_simpan(st)
+        _cache_simpan()
+    return hasil
+
+
+def _topeng_mesin(teks, pola, m):
+    m_teks, daftar = lindungi(teks, pola)
+    if m == "deepl":
+        m_teks = re.sub(r"\{(\d+)\}", r'<x id="\1"/>', m_teks)
+    return m_teks, daftar
+
+
+def _buka_topeng_mesin(hasil, daftar, m):
+    if m == "deepl":
+        hasil = re.sub(r'<x\s+id="(\d+)"\s*/>', r"{\1}", hasil)
+    hasil = perbaiki_token(html_lib.unescape(hasil) if m == "google_resmi" else hasil)
+    return pulihkan(hasil, daftar)
+
+
+def terjemah_mesin_teks(teks_list, pola, mesin=None):
+    """Teks asli (berkode game) -> [(terjemahan, kode_ok)] lewat mesin non-AI; kode game dilindungi."""
+    m = mesin or mesin_dipilih()
+    tp = [_topeng_mesin(t, pola, m) for t in teks_list]
+    out = mesin_terjemah([x[0] for x in tp], m)
+    hasil = []
+    for (mt, daftar), h, asli in zip(tp, out, teks_list):
+        t, ok = _buka_topeng_mesin(h or "", daftar, m)
+        t = t.strip("\n") if not asli.endswith("\n") else t
+        hasil.append((t, ok and tag_sama(asli, t, pola)))
+    return hasil
+
+
+# ---- pola pelindung buatan pengguna (H2): bagian teks yang tidak boleh diterjemahkan ----
+def file_pola_lindung(pr):
+    return os.path.join(pr.kerja, "pola_lindung.txt")
+
+
+def baca_pola_lindung(pr):
+    """pola_lindung.txt: satu pola per baris. Teks biasa = dicari persis; diapit /.../ = regex. '#' = catatan."""
+    p = file_pola_lindung(pr)
+    out = []
+    if pr is None or not os.path.exists(p):
+        return out
+    for b in _baca(p, encoding="utf-8-sig").splitlines():
+        b = b.strip()
+        if not b or b.startswith("#"):
+            continue
+        if len(b) > 2 and b.startswith("/") and b.endswith("/"):
+            try:
+                re.compile(b[1:-1])
+                out.append(b[1:-1])
+            except re.error:
+                continue
+        else:
+            out.append(re.escape(b))
+    return out
+
+
+def pola_plus(pr, pola):
+    """Pola kode engine + pola pelindung pengguna + alamat situs: dipakai saat menyembunyikan teks dari AI/mesin."""
+    tambahan = baca_pola_lindung(pr) if pr is not None else []
+    tambahan.append(r"\[(?:https?://)?[A-Za-z0-9.-]+\.(?:com|net|org|io|xyz|info|jp|me|gg|co|to|cc|site|online|games?)\]")
+    try:
+        return re.compile("|".join(f"(?:{x})" for x in [pola.pattern] + tambahan))
+    except re.error:
+        return pola
+
+
+def periksa_pola_lindung(teks):
+    """Untuk editor: pola yang tidak valid -> daftar pesan."""
+    salah = []
+    for n, b in enumerate(str(teks or "").splitlines(), 1):
+        b = b.strip()
+        if len(b) > 2 and b.startswith("/") and b.endswith("/"):
+            try:
+                re.compile(b[1:-1])
+            except re.error as ex:
+                salah.append(f"baris {n}: {ex}")
+    return salah
+
+
+# ---- bantu terjemah per baris (editor) ----
+def bantu_mesin(pr, teks, mesin=None):
+    """Tombol 🌐 di editor. -> {"t", "kode_ok", "mesin"}"""
+    teks = str(teks or "")
+    if not teks.strip():
+        raise ValueError("Teks asli kosong.")
+    m = mesin or mesin_dipilih()
+    (t, ok), = terjemah_mesin_teks([teks], pola_plus(pr, pola_engine(pr)), m)
+    return {"t": t, "kode_ok": ok, "mesin": MESIN_NAMA[m].split(" (")[0]}
+
+
+def bantu_ai(pr, teks, konteks=None):
+    """Tombol ✨ di editor: 2-3 pilihan terjemahan + penjelasan singkat arti. konteks: {sebelum: [..], sesudah: [..],
+    pembicara, jenis, terjemahan}. -> {"pilihan": [{"t", "kode_ok"}], "arti": str}"""
+    teks = str(teks or "")
+    if not teks.strip():
+        raise ValueError("Teks asli kosong.")
+    konteks = konteks or {}
+    pola = pola_engine(pr)
+    pola_l = pola_plus(pr, pola)
+    mt, daftar = lindungi(teks, pola_l)
+    bhs = nama_tujuan()
+    ist = [f"{a} = {t}" for a, t in istilah_relevan(teks, baca_istilah(pr), 20)]
+    cerita, tokoh = baca_ringkasan(pr) if pr is not None else ("", [])
+    bag = []
+    if cerita and cerita.strip() != "CERITA: -":
+        bag.append("Ringkasan cerita:\n" + cerita[:600])
+    if ist:
+        bag.append("Istilah wajib:\n" + "\n".join(ist))
+    if konteks.get("sebelum"):
+        bag.append("Kalimat sebelumnya:\n" + "\n".join(str(x)[:200] for x in konteks["sebelum"][-3:]))
+    if konteks.get("sesudah"):
+        bag.append("Kalimat sesudahnya:\n" + "\n".join(str(x)[:200] for x in konteks["sesudah"][:2]))
+    if konteks.get("pembicara"):
+        bag.append(f"Pembicara: {konteks['pembicara']}")
+    if konteks.get("terjemahan"):
+        bag.append(f"Terjemahan sekarang (mungkin kurang pas): {konteks['terjemahan']}")
+    jumlah_kode = len(daftar)
+    sistem = (f"Kamu penerjemah game profesional ke {bhs}. Beri 2 atau 3 pilihan terjemahan alami untuk teks yang diminta, "
+              "lalu jelaskan singkat (1-2 kalimat) arti teks aslinya dalam bahasa Indonesia, termasuk nuansa, ungkapan, "
+              "atau permainan kata bila ada. " + (f"Token {{1}}..{{{jumlah_kode}}} adalah kode game: tulis persis, jangan diterjemahkan "
+              "atau dihapus. " if jumlah_kode else "") + aturan_nama_kini() +
+              ' Balas HANYA JSON: {"pilihan": ["...", "..."], "arti": "..."}')
+    prompt = ("\n\n".join(bag) + "\n\n" if bag else "") + "Teks yang diterjemahkan:\n" + mt
+    if os.environ.get("PENERJEMAH_TES"):
+        balas = json.dumps({"pilihan": [f"(TL) {mt}", f"(TL2) {mt}"], "arti": "Arti uji."})
+    else:
+        global KOLAM
+        if KOLAM is None:
+            KOLAM = Kolam()
+            KOLAM.bangun()
+        balas, _, st = panggil_ai(prompt, sistem, suhu=0.5)
+        if st != "OK" or not balas:
+            raise RuntimeError("AI sedang tidak bisa dipakai (kuota habis atau ditolak). Coba lagi nanti atau pakai tombol 🌐.")
+    j = None
+    m = re.search(r"\{.*\}", balas, re.S)
+    if m:
+        try:
+            j = json.loads(m.group(0))
+        except ValueError:
+            j = None
+    if not isinstance(j, dict):
+        j = {"pilihan": [x for x in balas.splitlines() if x.strip()][:3], "arti": ""}
+    out = []
+    for p in (j.get("pilihan") or [])[:3]:
+        t, ok = pulihkan(perbaiki_token(str(p)), daftar)
+        t = rapikan_br(teks, t)
+        out.append({"t": t, "kode_ok": ok and tag_sama(teks, t, pola)})
+    if not out:
+        raise RuntimeError("Balasan AI tidak bisa dibaca. Coba lagi.")
+    return {"pilihan": out, "arti": str(j.get("arti") or "").strip()}
+
+
+def isi_dengan_mesin(pr, kind_pendek=False):
+    """Mode 'cadangan' (sesudah AI) atau 'campur' (sebelum AI, teks pendek menu/item/skill):
+    baris kosong diisi mesin non-AI, ditandai sumber 'mesin' agar mudah dicek di editor. -> jumlah"""
+    data = muat_entries(pr)
+    if not data:
+        return 0
+    es = data["entries"]
+    pola = pola_engine(pr)
+    pola_l = pola_plus(pr, pola)
+    pilih = []
+    for i, e in enumerate(es):
+        o = e.get("original") or ""
+        if not o.strip() or (e.get("translation") or "").strip() or e.get("dilewati") or e.get("lain") \
+                or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o):
+            continue
+        if kind_pendek and not (e.get("kind") in ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
+                                and _vis_len(o) <= 24 and "\n" not in o.strip()):
+            continue
+        pilih.append(i)
+    if not pilih:
+        return 0
+    m = mesin_dipilih()
+    print(f"{len(pilih)} baris {'pendek (menu/item/skill) ' if kind_pendek else 'yang belum diterjemahkan AI '}"
+          f"diterjemahkan dengan {MESIN_NAMA[m].split(' (')[0]}...")
+    n = 0
+    bar = Progres(MESIN_NAMA[m].split(" (")[0], (len(pilih) + 39) // 40, len(pilih)) if len(pilih) >= 20 else None
+    if bar:
+        bar.mulai()
+    try:
+        for k in range(0, len(pilih), 40):
+            ids = pilih[k:k + 40]
+            try:
+                hasil = terjemah_mesin_teks([es[i]["original"] for i in ids], pola_l, m)
+            except MesinGagal as ex:
+                print(f"  {ex}")
+                break
+            for i, (t, ok) in zip(ids, hasil):
+                if t.strip() and ok:
+                    es[i]["translation"] = t
+                    es[i]["sumber"] = "mesin"
+                    n += 1
+            if bar:
+                bar.tambah(ok=len(ids))
+            if n and k % 400 == 0:
+                simpan_teks(pr, data, ringan=True)
+    finally:
+        if bar:
+            bar.selesai()
+        simpan_teks(pr, data)
+    print(f"  {n} baris diisi mesin (label '🌐 dari mesin' di editor; sebaiknya dicek).")
+    return n
+
+# ---------- mode hemat: Gemini Batch API (biaya ±50%, hasil siap dalam hitungan menit s/d 24 jam) ----------
+BATCH_SISA_BIASA = 3            # sisa sedikit setelah batch selesai -> dikerjakan langsung dengan cara biasa
+
+
+def batch_hemat_aktif():
+    return bool(SET.get("mode_hemat_batch")) and bool(SET.get("gemini_keys"))
+
+
+def file_batch(pr):
+    return os.path.join(pr.kerja, "batch_ai.json")
+
+
+def _model_batch():
+    for m in SET.get("model_gemini") or []:
+        if not str(m).startswith("gemma"):
+            return m
+    return "gemini-2.5-flash"
+
+
+def _payload_batch(prompt, sistem, model):
+    cfg = {"temperature": 0.3, "maxOutputTokens": 8192}
+    if "2.5" in model and "pro" not in model:
+        cfg["thinkingConfig"] = {"thinkingBudget": 0}
+    return {"contents": [{"parts": [{"text": prompt}]}], "systemInstruction": {"parts": [{"text": sistem}]} if sistem else None,
+            "generationConfig": cfg, "safetySettings": SAFETY}
+
+
+def _batch_kirim(paket, sistem, nama):
+    """-> (nama job, model, nomor key)."""
+    model = _model_batch()
+    if os.environ.get("PENERJEMAH_TES"):
+        return "batches/tes-" + str(int(time.time())), model, 0
+    req = []
+    for k, pk in enumerate(paket):
+        pl = _payload_batch(pk["prompt"], sistem, model)
+        if pl["systemInstruction"] is None:
+            del pl["systemInstruction"]
+        req.append({"request": pl, "metadata": {"key": f"p{k}"}})
+    body = {"batch": {"display_name": nama[:100], "input_config": {"requests": {"requests": req}}}}
+    galat = ""
+    for ki, key in enumerate(SET.get("gemini_keys") or []):
+        r = _http.post(f"{BASE_GEMINI}/models/{model}:batchGenerateContent", json=body,
+                       headers={"x-goog-api-key": key}, timeout=180)
+        if r.status_code == 200 and (r.json() or {}).get("name"):
+            return r.json()["name"], model, ki
+        galat = f"HTTP {r.status_code}: {r.text[:300]}"
+    raise RuntimeError("Batch tidak bisa dikirim (" + galat + "). Mode hemat butuh key Gemini yang mendukung Batch API; "
+                       "matikan Mode hemat di Pengaturan untuk memakai cara biasa.")
+
+
+def _batch_cek(job):
+    """-> (keadaan, {kunci: teks}) ; keadaan: tunggu | selesai | gagal."""
+    if os.environ.get("PENERJEMAH_TES"):
+        if os.environ.get("PENERJEMAH_TES_BATCH_TUNGGU"):
+            return "tunggu", {}
+        return "selesai", {f"p{k}": _tes_palsu(pk["prompt"]) for k, pk in enumerate(job["paket"])}
+    keys = SET.get("gemini_keys") or []
+    key = keys[job.get("key", 0)] if job.get("key", 0) < len(keys) else (keys[0] if keys else "")
+    r = _http.get(f"{BASE_GEMINI}/{job['nama']}", headers={"x-goog-api-key": key}, timeout=60)
+    if r.status_code == 404:
+        return "gagal", {}
+    if r.status_code != 200:
+        return "tunggu", {}
+    j = r.json() or {}
+    keadaan = str((j.get("metadata") or {}).get("state") or j.get("state") or "")
+    if not j.get("done") and not keadaan.endswith("SUCCEEDED"):
+        return ("gagal" if keadaan.endswith(("FAILED", "CANCELLED", "EXPIRED")) else "tunggu"), {}
+    resp = j.get("response") or (j.get("metadata") or {}).get("output") or {}
+    daf = resp.get("inlinedResponses") or (resp.get("output") or {}).get("inlinedResponses") or []
+    if isinstance(daf, dict):
+        daf = daf.get("inlinedResponses") or []
+    hasil = {}
+    for k, x in enumerate(daf):
+        kunci = ((x.get("metadata") or {}).get("key")) or f"p{k}"
+        cands = ((x.get("response") or {}).get("candidates")) or []
+        if cands and "content" in cands[0]:
+            hasil[kunci] = "".join(p.get("text", "") for p in cands[0]["content"].get("parts", []) if not p.get("thought")).strip()
+    return ("selesai" if hasil or j.get("done") else "tunggu"), hasil
+
+
+def batch_langkah(pr, paket, sistem, terapkan):
+    """Satu langkah mode hemat. -> "kirim" (job baru dikirim) | "tunggu" | "lanjut" (hasil diterapkan, sisa dikerjakan biasa)."""
+    f = file_batch(pr)
+    job = None
+    if os.path.exists(f):
+        try:
+            job = baca_json(f)
+        except Exception:
+            job = None
+    if job:
+        keadaan, hasil = _batch_cek(job)
+        umur = (time.time() - job.get("dibuat", time.time())) / 3600
+        if keadaan == "tunggu":
+            print(f"Mode hemat: batch AI masih diproses Google ({umur:.1f} jam). Hasil biasanya siap dalam beberapa jam, paling lama 24 jam.")
+            print("Jalankan Terjemahkan lagi nanti untuk mengambil hasilnya. Matikan Mode hemat bila ingin cara biasa sekarang.")
+            return "tunggu"
+        os.remove(f)
+        if keadaan == "gagal":
+            print("Mode hemat: batch AI gagal/kedaluwarsa di server. Mengirim ulang...")
+        else:
+            n = terapkan([(pk, hasil.get(f"p{k}", "")) for k, pk in enumerate(job["paket"])])
+            print(f"Mode hemat: hasil batch diambil, {n} teks diterjemahkan.")
+            return "lanjut"
+    if len(paket) <= BATCH_SISA_BIASA:
+        return "lanjut"
+    nama, model, ki = _batch_kirim(paket, sistem, f"oct {pr.nama}")
+    simpan_json(f, {"nama": nama, "model": model, "key": ki, "dibuat": time.time(),
+                    "paket": [{"ids": p["ids"], "asli": p["asli"], "prompt": p["prompt"] if os.environ.get("PENERJEMAH_TES") else ""} for p in paket]})
+    print(f"Mode hemat: {len(paket)} permintaan dikirim sekaligus ke Gemini Batch ({model}). Biaya ±50% dari cara biasa.")
+    print("Hasil biasanya siap dalam beberapa jam (paling lama 24 jam). Jalankan Terjemahkan lagi nanti untuk mengambil hasilnya.")
+    return "kirim"
+
+
+# ---------- kolaborasi: ekspor/impor tabel (XLSX/CSV) & kamus global TMX ----------
+KOLOM_TABEL = ["id", "bagian", "konteks", "pembicara", "asli", "terjemahan", "tanda", "catatan"]
+KET_TANDA_TABEL = {"kunci": "jangan", "ulang": "ulang", "cek": "cek", "ok": "ok"}
+
+
+def _xml_esc(s):
+    s = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(s if s is not None else ""))
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def _kol_xlsx(n):
+    s = ""
+    n += 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def tulis_xlsx(path, header, baris, lebar=None):
+    """XLSX sederhana tanpa pustaka luar (teks inline, baris judul tebal & dibekukan)."""
+    rows = []
+    for r, isi in enumerate([header] + list(baris), 1):
+        tebal = ' s="1"' if r == 1 else ""
+        sel = "".join(f'<c r="{_kol_xlsx(c)}{r}" t="inlineStr"{tebal}><is><t xml:space="preserve">{_xml_esc(v)}</t></is></c>'
+                      for c, v in enumerate(isi))
+        rows.append(f'<row r="{r}">{sel}</row>')
+    cols = "".join(f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(lebar or []))
+    sheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+             '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+             + (f"<cols>{cols}</cols>" if cols else "") + "<sheetData>" + "".join(rows) + "</sheetData></worksheet>")
+    gaya = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
+            '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
+            '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+            '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>'
+            '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
+            '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+    berkas = {
+        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                               '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+                               '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                               '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                               '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        "xl/workbook.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Terjemahan" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                                      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+                                      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+        "xl/styles.xml": gaya,
+        "xl/worksheets/sheet1.xml": sheet,
+    }
+    tmp = path + ".sementara"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, isi in berkas.items():
+            z.writestr(n, isi)
+    os.replace(tmp, path)
+
+
+def baca_xlsx(path):
+    """-> daftar baris (list teks) dari lembar pertama. Mendukung sharedStrings & inlineStr (hasil Excel/Sheets/LibreOffice)."""
+    import xml.etree.ElementTree as ET
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    with zipfile.ZipFile(path) as z:
+        nama = z.namelist()
+        bersama = []
+        if "xl/sharedStrings.xml" in nama:
+            for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", ns):
+                bersama.append("".join(t.text or "" for t in si.iter("{%s}t" % ns["m"])))
+        lembar = "xl/worksheets/sheet1.xml" if "xl/worksheets/sheet1.xml" in nama else sorted(x for x in nama if x.startswith("xl/worksheets/sheet"))[0]
+        akar = ET.fromstring(z.read(lembar))
+    out = []
+    for row in akar.iter("{%s}row" % ns["m"]):
+        isi = {}
+        for c in row.findall("m:c", ns):
+            ref = re.match(r"([A-Z]+)", c.get("r", "A"))
+            kol = 0
+            for ch in ref.group(1):
+                kol = kol * 26 + ord(ch) - 64
+            t = c.get("t")
+            if t == "inlineStr":
+                v = "".join(x.text or "" for x in c.iter("{%s}t" % ns["m"]))
+            else:
+                ve = c.find("m:v", ns)
+                v = ve.text if ve is not None and ve.text is not None else ""
+                if t == "s" and v.isdigit() and int(v) < len(bersama):
+                    v = bersama[int(v)]
+            isi[kol - 1] = v
+        if isi:
+            out.append([isi.get(k, "") for k in range(max(isi) + 1)])
+    return out
+
+
+def _baris_tabel(pr, hanya_belum=False):
+    for rel, full in _bagian_semua(pr):
+        if rel.startswith("perlu_tinjau/") or rel in ("dilewati.json",):
+            continue
+        try:
+            with open(full, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        for e in _es_bagian(d):
+            if not (e.get("original") or "").strip() or e.get("dilewati"):
+                continue
+            if hanya_belum and (e.get("translation") or "").strip():
+                continue
+            eid = e.get("id") or f"{e.get('file')}|{e.get('path')}"
+            yield [f"{rel}::{eid}", rel.replace(".json", ""), konteks_baris(e), e.get("pembicara") or "", e["original"],
+                   e.get("translation") or "", KET_TANDA_TABEL.get(e.get("tanda"), ""), ""]
+
+
+def ekspor_tabel(pr, fmt="xlsx", hanya_belum=False):
+    """Semua baris (atau yang belum diterjemahkan) ke XLSX/CSV untuk dikerjakan di Excel/Google Sheets. -> (path, jumlah)."""
+    if not ada_teks(pr):
+        raise RuntimeError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    baris = list(_baris_tabel(pr, hanya_belum))
+    d = os.path.join(ROOT, "_ekspor")
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, f"{aman_nama(pr.nama)}_tabel_{time.strftime('%Y%m%d-%H%M')}.{'csv' if fmt == 'csv' else 'xlsx'}")
+    if fmt == "csv":
+        import csv
+        with open(out, "w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(KOLOM_TABEL)
+            w.writerows(baris)
+    else:
+        tulis_xlsx(out, KOLOM_TABEL, baris, [14, 18, 30, 12, 50, 50, 8, 20])
+    return out, len(baris)
+
+
+def baca_tabel(path):
+    if path.lower().endswith(".csv"):
+        import csv
+        with open(path, encoding="utf-8-sig", newline="") as fh:
+            contoh = fh.read(4096)
+            fh.seek(0)
+            try:
+                dialek = csv.Sniffer().sniff(contoh, delimiters=",;\t")
+            except csv.Error:
+                dialek = csv.excel
+            return [r for r in csv.reader(fh, dialek)]
+    return baca_xlsx(path)
+
+
+def impor_tabel(pr, path):
+    """Terjemahan dari XLSX/CSV hasil ekspor (boleh sudah diedit di Excel/Sheets) kembali ke file bagian.
+    Dicocokkan lewat kolom id; baris yang kode gamenya berbeda dari asli tidak dipakai. -> ringkasan."""
+    rows = baca_tabel(path)
+    if not rows:
+        raise RuntimeError("Tabel kosong.")
+    kepala = [str(x).strip().lower() for x in rows[0]]
+    if "id" not in kepala or "terjemahan" not in kepala:
+        raise RuntimeError("Kolom 'id' dan 'terjemahan' tidak ditemukan. Pakai tabel hasil Ekspor ke Excel/CSV dari aplikasi ini.")
+    ki, kt = kepala.index("id"), kepala.index("terjemahan")
+    kd = kepala.index("tanda") if "tanda" in kepala else None
+    balik = {v: k for k, v in KET_TANDA_TABEL.items()}
+    per_rel = defaultdict(dict)
+    for r in rows[1:]:
+        if len(r) <= max(ki, kt) or "::" not in str(r[ki]):
+            continue
+        rel, eid = str(r[ki]).split("::", 1)
+        tanda = balik.get(str(r[kd]).strip().lower()) if kd is not None and kd < len(r) else None
+        per_rel[rel][eid] = (str(r[kt]).replace("\r\n", "\n"), tanda)
+    pola = pola_engine(pr)
+    hasil = {"diubah": 0, "sama": 0, "kode": 0, "tidak_cocok": 0, "contoh_kode": []}
+    dikenal = dict(_bagian_semua(pr))
+    for rel, isi in per_rel.items():
+        full = dikenal.get(rel)
+        if not full:
+            hasil["tidak_cocok"] += len(isi)
+            continue
+        with open(full, encoding="utf-8") as fh:
+            d = json.load(fh)
+        ubah = False
+        ada = set()
+        for e in _es_bagian(d):
+            eid = e.get("id") or f"{e.get('file')}|{e.get('path')}"
+            if eid not in isi:
+                continue
+            ada.add(eid)
+            tl, tanda = isi[eid]
+            if tanda and tanda != e.get("tanda"):
+                pasang_tanda(e, tanda)
+                ubah = True
+            if e.get("tanda") == "kunci" or tl == (e.get("translation") or ""):
+                hasil["sama"] += 1
+                continue
+            if tl.strip() and not tag_sama(e["original"], tl, pola):
+                hasil["kode"] += 1
+                if len(hasil["contoh_kode"]) < 5:
+                    hasil["contoh_kode"].append(f"{rel}: {e['original'][:60]}")
+                continue
+            lama, sumber = e.get("translation"), e.get("sumber")
+            e["translation"], e["sumber"] = tl, "manual"
+            catat_riwayat(e, lama, sumber)
+            hasil["diubah"] += 1
+            ubah = True
+        hasil["tidak_cocok"] += len(set(isi) - ada)
+        if ubah:
+            _tulis_bagian_teks(full, d)
+    pr._cache_teks = {}
+    return hasil
+
+
+def _bahasa_tmx():
+    return "en" if tujuan_en() else "id"
+
+
+def ekspor_tmx():
+    """Kamus global -> TMX 1.4 (dibuka di Translator++, OmegaT, Trados, dll). -> (path, jumlah)."""
+    g = _muat_global()
+    d = os.path.join(ROOT, "_ekspor")
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, f"kamus_global_{_bahasa_tmx()}_{time.strftime('%Y%m%d-%H%M')}.tmx")
+    tl_lang = _bahasa_tmx()
+    tu, n = [], 0
+    for k, slot in g.get("isi", {}).items():
+        asli = slot.get("contoh") or k
+        for a in slot.get("arti", []):
+            if not (a.get("t") or "").strip() or not _info_global(a)["aktif"]:
+                continue
+            tu.append(f'<tu><tuv xml:lang="ja"><seg>{_xml_esc(asli)}</seg></tuv><tuv xml:lang="{tl_lang}"><seg>{_xml_esc(a["t"])}</seg></tuv></tu>')
+            n += 1
+    isi = ('<?xml version="1.0" encoding="UTF-8"?>\n<tmx version="1.4"><header creationtool="NgertiGame" creationtoolversion="'
+           + _xml_esc(VERSI) + '" segtype="sentence" o-tmf="oct" adminlang="en" srclang="ja" datatype="plaintext"/>\n<body>\n'
+           + "\n".join(tu) + "\n</body></tmx>\n")
+    with open(out, "w", encoding="utf-8") as fh:
+        fh.write(isi)
+    return out, n
+
+
+def impor_tmx(path):
+    """TMX -> kamus global (sebagai arti manual dari sumber '(tmx)'). -> jumlah arti baru."""
+    import xml.etree.ElementTree as ET
+    akar = ET.parse(path).getroot()
+    XL = "{http://www.w3.org/XML/1998/namespace}lang"
+    hdr = akar.find("header")
+    src = ((hdr.get("srclang") if hdr is not None else "") or "ja").lower()
+    tl_lang = _bahasa_tmx()
+    g = _muat_global()
+    n = 0
+    for tu in akar.iter("tu"):
+        seg = {}
+        for tuv in tu.findall("tuv"):
+            lang = (tuv.get(XL) or tuv.get("lang") or "").lower()
+            s = tuv.find("seg")
+            if s is not None:
+                seg[lang] = "".join(s.itertext())
+        asli = next((v for k, v in seg.items() if k.split("-")[0] == src.split("-")[0]), None)
+        tl = next((v for k, v in seg.items() if k.split("-")[0] == tl_lang), None)
+        if not asli or not tl or not asli.strip() or not tl.strip() or bukan_teks(asli):
+            continue
+        k = kunci_setara(asli)
+        slot = g["isi"].setdefault(k, {"contoh": asli.strip(), "arti": []})
+        kt = kunci_setara(tl)
+        if any(kunci_setara(a["t"]) == kt for a in slot["arti"]) or len(slot["arti"]) >= MAKS_ARTI:
+            continue
+        slot["arti"].append({"t": tl.strip(), "konteks": {}, "sumber": {"(tmx)": {"n": 1, "manual": 1}}})
+        n += 1
+    if n:
+        simpan_json(file_kamus_global(), g)
+    return n
+
+def baca_istilah(pr):
+    """istilah.txt: satu baris 'asli = terjemahan'. Baris berawalan # diabaikan. Istilah panjang diperiksa lebih dulu."""
+    hasil = []
+    p = file_istilah(pr)
+    if not os.path.exists(p):
+        return hasil
+    with open(p, encoding="utf-8-sig") as f:
+        for b in f.read().splitlines():
+            b = b.strip()
+            if not b or b.startswith("#") or "=" not in b:
+                continue
+            a, t = b.split("=", 1)
+            a, t = a.strip(), t.strip()
+            if t == "=":
+                t = a                  # 'Alice = =' -> nama dibiarkan persis seperti aslinya
+            if a and t:
+                hasil.append((a, t))
+    hasil.sort(key=lambda x: -len(x[0]))
+    return hasil
+
+
+_RE_ISTILAH = {}
+
+
+def istilah_cocok(a, teks):
+    """Poin 10. Istilah Latin dicocokkan per kata utuh ('Ken' tidak cocok di 'Kenji'); istilah Jepang 1 huruf
+    (剣, 炎) dilewati karena muncul di mana-mana."""
+    a = (a or "").strip()
+    if not a or (len(a) == 1 and JP.search(a)):
+        return False
+    r = _RE_ISTILAH.get(a)
+    if r is None:
+        if re.search(r"[A-Za-z0-9]", a):
+            r = re.compile(r"(?<![A-Za-z0-9])" + re.escape(a) + r"(?![A-Za-z0-9])", re.I)
+        else:
+            r = re.compile(re.escape(a), re.I)
+        _RE_ISTILAH[a] = r
+    return r.search(teks) is not None
+
+
+_AC_CACHE = {}
+
+
+def _calon_istilah(teks, daftar):
+    """Daftar istilah panjang: saring dulu dengan Aho-Corasick (inti Rust, satu lintasan) lalu cek aturan kata utuh.
+    Hasil identik dengan memeriksa satu per satu; hanya lebih cepat untuk ratusan istilah."""
+    inti = inti_rust() if len(daftar) >= 60 else None
+    if not inti or not inti.ada("ac_cari"):
+        return daftar
+    kunci = tuple(a for a, _ in daftar)
+    cocok = _AC_CACHE.get(kunci)
+    if cocok is None:
+        try:
+            cocok = inti.pencocok([(a or "").strip().lower() for a in kunci])
+        except Exception:
+            return daftar
+        if len(_AC_CACHE) > 8:
+            _AC_CACHE.clear()
+        _AC_CACHE[kunci] = cocok
+    try:
+        return [daftar[i] for i in sorted(cocok(teks.lower()))]
+    except Exception:
+        return daftar
+
+
+def istilah_relevan(teks, daftar, maks=40):
+    """Hanya istilah yang MUNCUL di teks batch ini yang dikirim ke AI (hemat token)."""
+    out = []
+    for a, t in _calon_istilah(teks, daftar):
+        if istilah_cocok(a, teks):
+            out.append((a, t))
+            if len(out) >= maks:
+                break
+    return out
+
+
+def _terlihat(s, pola):
+    return re.sub(r"\s+", "", pola.sub("", s))
+
+
+def adalah_nama_db(e):
+    return e.get("kind") == "database" and re.search(r"/(@name|name)$", e.get("path", "")) is not None
+
+
+def istilah_dari_db(pr, entries):
+    """Nama item/skill/dll yang sudah diterjemahkan -> istilah wajib otomatis (dialog memakai nama yang sama)."""
+    pasang = {}
+    for e in entries:
+        if not adalah_nama_db(e):
+            continue
+        o, t = e["original"].strip(), (e.get("translation") or "").strip()
+        if not t or t == o or not (2 <= len(o) <= 40) or "\n" in o or "\n" in t:
+            continue
+        pasang.setdefault(o, set()).add(t)
+    f = file_istilah(pr)
+    ada = set()
+    if os.path.exists(f):
+        for b in _baca(f, encoding="utf-8").splitlines():
+            if "=" in b and not b.lstrip().startswith("#"):
+                ada.add(b.split("=", 1)[0].strip())
+    baru = [f"{o} = {next(iter(ts))}" for o, ts in pasang.items() if len(ts) == 1 and o not in ada]
+    if baru:
+        with open(f, "a", encoding="utf-8") as fh:
+            if not ada and not os.path.exists(f):
+                pass
+            fh.write("\n# otomatis dari nama database (boleh diedit/dihapus)\n" + "\n".join(baru) + "\n")
+    return len(baru)
+
+
+KIND_ULANG = ("dialog", "pilihan", "database", "sistem", "ui", "tabel")
+
+
+def perlu_ulang(e, pola):
+    """Teks yang kalau masih sama dengan aslinya berarti BELUM diterjemahkan (kalimat, bukan nama/kode)."""
+    if e.get("kind") not in KIND_ULANG or e.get("lain") or e.get("kamus") == "setara" or e.get("ui_kembali") \
+            or e.get("tanda") == "kunci":
+        return False
+    vo = pola.sub("", e["original"])
+    if e.get("file", "").lower().endswith(".ks") and re.match(r"^\s*(?:\[|@)", e["original"]) and not re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", vo):
+        return False
+    if JP.search(vo):
+        return True
+    return len(re.findall(r"[A-Za-z]{2,}", vo)) >= 2 and len(re.findall(r"[A-Za-z]", vo)) >= 8
+
+
+def cek_mutu(e, istilah, pola):
+    """Daftar peringatan mutu (tidak memblokir Inject). Kode: jepang, pendek, panjang, terpotong, sisa_ai, istilah:<asli>."""
+    o, t = e["original"], e["translation"]
+    if o.strip() and t.strip() and t.strip() == o.strip() and perlu_ulang(e, pola):
+        return ["sama"]
+    if not o.strip() or not t.strip() or t == o or not HURUF.search(o):
+        return []
+    f = []
+    vo, vt = _terlihat(o, pola), _terlihat(t, pola)
+    if JP.search(vt):
+        f.append("jepang")
+    if JP.search(vo):
+        if len(vo) >= 8 and len(vt) < 0.5 * len(vo):
+            f.append("pendek")
+        elif len(vt) > 6 * len(vo):
+            f.append("panjang")
+    elif len(vo) >= 20:
+        if len(vt) < 0.35 * len(vo):
+            f.append("pendek")
+        elif len(vt) > 3.5 * len(vo):
+            f.append("panjang")
+    if e.get("maks_byte") and "panjang" not in f:          # engine panjang tetap (HexenHaus): kelebihan akan dipotong
+        try:
+            if len(teks_sjis_aman(t.replace("\n", " ")).encode("cp932", "replace")) > int(e["maks_byte"]):
+                f.append("panjang")
+        except (TypeError, ValueError):
+            pass
+    if len(vo) >= 15 and vt and vo[-1] in PUNK_AKHIR and (vt[-1].isalnum() or vt[-1] == ","):
+        f.append("terpotong")
+    if ((re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", t) and not re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", o))
+            or re.search(r"^\s*\d+\s*\|", t, re.M)
+            or re.match(r"(?i)\s*(berikut|terjemahan\s*:|translation\s*:|here is)", t)
+            or (re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
+        f.append("sisa_ai")
+    so, st = pola.sub(" ", o), pola.sub(" ", t)                 # _terlihat membuang spasi: deteksi bahasa perlu spasi
+    if tujuan_en():
+        if terlihat_indonesia(st) and not terlihat_indonesia(so):
+            f.append("inggris")
+    elif terlihat_inggris(st) and not (terlihat_inggris(so) and not JP.search(so) and perlu_ulang(e, pola) is False):
+        f.append("inggris")
+    n = 0
+    for a, tr in istilah:
+        if istilah_cocok(a, o) and tr.strip() and not istilah_cocok(tr, t) and tr.strip().lower() not in t.lower():
+            f.append("istilah:" + a)
+            n += 1
+            if n >= 3:
+                break
+    return f
+
+
+def label_mutu(kode, istilah):
+    if kode.startswith("istilah:"):
+        a = kode[8:]
+        tr = next((t for x, t in istilah if x == a), "?")
+        return f"istilah '{a}' tidak dipakai (seharusnya '{tr}')"
+    return LABEL_MUTU.get(kode, kode)
+
+
+def ringkas_mutu(entries, istilah, pola):
+    tandai_lain(entries, pola)
+    hasil = {}
+    for i, e in enumerate(entries):
+        k = cek_mutu(e, istilah, pola)
+        if k:
+            hasil[i] = k
+    return hasil
+
+
+def usulkan_istilah(pr, entries, pola, pakai_ai=False):
+    """Tambahkan usulan istilah (nama tokoh/item/skill, teks pendek) ke istilah.txt tanpa menghapus isi lama."""
+    ada = {a.lower() for a, _ in baca_istilah(pr)}
+    p = file_istilah(pr)
+    lama = ""
+    if os.path.exists(p):
+        with open(p, encoding="utf-8-sig") as f:
+            lama = f.read()
+        for b in lama.splitlines():          # baris usulan yang masih kosong juga dianggap sudah ada
+            if "=" in b and not b.strip().startswith("#"):
+                ada.add(b.split("=", 1)[0].strip().lower())
+    kandidat = {}
+    for e in entries:
+        o = e["original"].strip()
+        if e.get("kind") not in ("nama", "database") or not o or "\n" in o or len(o) > 24:
+            continue
+        if not HURUF.search(o) or bukan_teks(o) or pola.sub("", o).strip() == "":
+            continue
+        if o.lower() in ada or o in kandidat:
+            continue
+        t = e["translation"].strip()
+        kandidat[o] = t if (t and t != o and tag_sama(o, t, pola)) else ""
+        if len(kandidat) >= 400:
+            break
+    if not kandidat:
+        return 0, 0
+    isi_ai = 0
+    if pakai_ai:
+        kosong = [o for o, t in kandidat.items() if not t]
+        for mulai in range(0, len(kosong), 80):
+            bagian = kosong[mulai:mulai + 80]
+            ids = {n + 1: o for n, o in enumerate(bagian)}
+            prompt = (f"Terjemahkan nama/istilah game berikut ke {nama_tujuan()} singkat. Nama orang ditulis Latin/Romaji, "
+                      "jangan diartikan. Balas HANYA 'ID|terjemahan', satu baris per ID.\n\n"
+                      + "\n".join(f"{n}|{o}" for n, o in ids.items()))
+            siapkan_kolam()
+            teks, _label, st = panggil_ai(prompt, suhu=0.2)
+            if st != "OK":
+                print("[Info] AI tidak tersedia; sisanya dibiarkan kosong untuk kamu isi.")
+                break
+            for n, tl in parse_balasan(teks, set(ids)).items():
+                if tag_sama(ids[n], tl, pola):
+                    kandidat[ids[n]] = tl
+                    isi_ai += 1
+    if not lama:
+        lama = KEPALA_ISTILAH + "\n"
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(lama.rstrip("\n") + "\n" + "".join(f"{o} = {t}\n" for o, t in kandidat.items()))
+    return len(kandidat), isi_ai
+
+
+_KUNCI_PERIKSA = threading.Lock()
+
+
+def tulis_periksa(pr, entries, pola, hasil=None, istilah=None):
+    """periksa.txt: (1) kode berbeda -> DILEWATI saat Inject, (2) peringatan mutu -> tidak memblokir. Mengembalikan (jml_kode, jml_mutu).
+    hasil: [(kode_beda, [peringatan])] per entri yang sudah dihitung (dari hasil_mutu_entri), agar tidak dihitung dua kali."""
+    if istilah is None:
+        istilah = baca_istilah(pr)
+    if hasil is None:
+        tandai_lain(entries, pola)
+    kode, mutu, ui = [], [], []
+    for i, e in enumerate(entries):
+        o, t = e["original"], e["translation"]
+        if (hasil[i][0] if hasil is not None else (o.strip() and t.strip() and t != o and not tag_sama(o, t, pola))):
+            kode.append(f"#{i} [{e['file']} {e['path']}]\n  ASLI : {o!r}\n  TERJ.: {t!r}")
+        for k in (hasil[i][1] if hasil is not None else cek_mutu(e, istilah, pola)):
+            mutu.append(f"#{i} [{e['file']} {e['path']}] {label_mutu(k, istilah)}\n  ASLI : {o!r}\n  TERJ.: {t!r}")
+        b = e.get("batas_ui")
+        if b and e.get("ui_kembali"):
+            ui.append(f"#{i} [{e['file']} {e['path']}] DIKEMBALIKAN KE ASLI (batas lebar {b})\n  ASLI : {o!r}\n"
+                      f"  AI   : {e.get('tl_ai', '')!r} (lebar {panjang_terlihat(e.get('tl_ai', ''))})")
+        elif b and t.strip() and t != o and panjang_terlihat(t) > b:
+            ui.append(f"#{i} [{e['file']} {e['path']}] KEPANJANGAN (lebar {panjang_terlihat(t)}/{b}, suntingan/nilai kamu: "
+                      f"tetap disuntik)\n  ASLI : {o!r}\n  TERJ.: {t!r}")
+    _, konflik = sebar_nilai(entries, ubah=False)
+    with _KUNCI_PERIKSA:
+        return _tulis_periksa_file(pr, kode, mutu, ui, konflik)
+
+
+def _tulis_periksa_file(pr, kode, mutu, ui, konflik):
+    if kode or mutu or ui or konflik:
+        tmp = pr.file_periksa + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            if kode:
+                f.write("== KODE BERBEDA: baris ini DILEWATI saat Inject (teks asli tetap dipakai) ==\n"
+                        "Perbaiki 'translation'-nya di file bagian (folder teks/) lalu jalankan Inject lagi.\n\n" + "\n".join(kode) + "\n\n")
+            if mutu:
+                f.write("== PERHATIAN MUTU: tetap disuntikkan, tapi sebaiknya dicek ==\n\n" + "\n".join(mutu) + "\n\n")
+            if ui:
+                f.write("== TEKS MENU/NAMA (UI): terlalu lebar untuk kotaknya ==\n"
+                        "Isi versi yang lebih pendek di editor (filter 'UI dikembalikan ke asli') bila mau diterjemahkan.\n\n"
+                        + "\n".join(ui) + "\n\n")
+            if konflik:
+                f.write("== NILAI KAMUS BERTENTANGAN: kalimat & terjemahan sama, tapi nilainya berbeda di file lain ==\n"
+                        "Nilai tidak disebar ke baris lain. Samakan nilainya di editor.\n\n")
+                for o, t, nv in konflik:
+                    f.write(f"  ASLI : {o!r}\n  TERJ.: {t!r}\n  NILAI: " +
+                            "; ".join(f"{k} di {', '.join(v[:3])}{' ...' if len(v) > 3 else ''}" for k, v in nv.items()) + "\n")
+        os.replace(tmp, pr.file_periksa)
+    elif os.path.exists(pr.file_periksa):
+        os.remove(pr.file_periksa)
+    return len(kode), len(mutu)
+
+
+def istilah_opsi(pr, p, data=None, pilih=None):
+    """Satu pilihan menu Istilah & mutu (dipakai menu terminal dan tombol di aplikasi)."""
+    data = data or muat_entries(pr)
+    if not data:
+        print("Hasil ekstrak (folder teks/) belum ada. Jalankan Ekstrak dulu.")
+        return
+    es = data["entries"]
+    pola = pola_engine(pr)
+    if p == "4":
+        n = bersihkan_gema(es, pola)
+        if n:
+            simpan_teks(pr, data)
+        print(f"{n} entri dibersihkan." + (" Buka ulang file bagian di editor." if n else ""))
+    elif p == "6":
+        siapkan_kolam()
+        if os.path.exists(file_ringkas(pr)) and not tanya("ringkasan.txt sudah ada (cadangan .bak dibuat). Analisis ulang? (y/n)", "n").lower().startswith("y"):
+            return
+        analisis_awal(pr, es, bahasa_efektif(es), "tanya")
+    elif p == "5":
+        ulang_bermasalah(pr, pilih)
+    elif p in ("1", "2"):
+        n, ai = usulkan_istilah(pr, es, pola, pakai_ai=(p == "2"))
+        print(f"{n} usulan baru ditambahkan" + (f" ({ai} diisi AI)" if p == "2" else "") +
+              (f". Isi/periksa terjemahannya di daftar istilah (atau di {file_istilah(pr)})." if n else
+               ". Semua nama/item/skill sudah ada di daftar."))
+    elif p == "3":
+        ist = baca_istilah(pr)
+        hasil = ringkas_mutu(es, ist, pola)
+        per = Counter(k.split(":")[0] for v in hasil.values() for k in v)
+        kode, mutu = tulis_periksa(pr, es, pola)
+        print(f"Kode berbeda: {kode} entri | Peringatan mutu: {mutu} pada {len(hasil)} entri")
+        for k, v in per.most_common():
+            print(f"  - {LABEL_MUTU.get(k, 'istilah tidak dipakai')}: {v}")
+        if kode or mutu:
+            print(f"Rincian: {pr.file_periksa}")
+
+
+def aksi_istilah(pr):
+    if not muat_entries(pr):
+        print("Hasil ekstrak (folder teks/) belum ada. Jalankan Ekstrak dulu.")
+        return
+    while True:
+        ist = baca_istilah(pr)
+        print()
+        UI.menu("Istilah & mutu", [(None, [
+            ("1", "Usulkan istilah dari nama/item/skill (kosong, kamu isi sendiri)"),
+            ("2", "Usulkan + isi terjemahannya dengan AI (hemat token)"),
+            ("3", "Periksa mutu terjemahan sekarang (tulis periksa.txt)"),
+            ("4", "Bersihkan terjemahan berisi salinan teks asli (asli -> terjemahan)"),
+            ("5", "Terjemahkan ulang HANYA baris bermasalah (pass kedua, hemat token)"),
+            ("6", "Analisis cerita & tokoh sekarang (buat/ulang ringkasan.txt, nama terkunci)"),
+            ("0", "Kembali")])], status=[f"Istilah aktif: {len(ist)}", f"File: {file_istilah(pr)}"])
+        p = tanya("Pilih", "0")
+        if p == "0":
+            return
+        istilah_opsi(pr, p)
+
+

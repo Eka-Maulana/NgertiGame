@@ -1,0 +1,221 @@
+# Bagian dari penerjemah.py (deteksi_engine). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# DETEKSI ENGINE
+# ==========================================================
+EXT_RGSS = {".rvdata2": "VXAce", ".rvdata": "VX", ".rxdata": "XP"}
+KEMASAN = [("package.nw", "zip"), ("app.nw", "zip"), (os.path.join("resources", "app.asar"), "asar"),
+           (os.path.join("resources", "app.nw"), "zip"), ("app.asar", "asar")]
+ARSIP_RGSS = ["Game.rgss3a", "Game.rgss2a", "Game.rgssad"]
+
+
+def cek_root(d):
+    """Mengembalikan (engine, varian, root) atau None untuk folder d."""
+    if not d or not os.path.isdir(d):
+        return None
+    data = ci(d, "data")
+    if data and ci(data, "System.json"):
+        js = ci(d, "js")
+        mz = js and ci(js, "rmmz_core.js")
+        return ("MZ" if mz else "MV"), "", d
+    www = ci(d, "www")
+    if www:
+        r = cek_root(www)
+        if r:
+            return r
+    # Electron/NW.js: isi app.asar yang sudah dibongkar ke folder resources/app atau app
+    for rel in (("resources", "app"), ("app",)):
+        p = d
+        for b in rel:
+            p = ci(p, b) if p else None
+        if p and os.path.isdir(p):
+            r = cek_root(p)
+            if r:
+                return r
+    if gd_folder_lepas(d) or gd_cari_pck(d):
+        return "GODOT", "", d
+    ur = unity_root(d)
+    if ur:
+        return "UNITY", "", ur
+    game = ci(d, "game")
+    if game and os.path.isdir(game):
+        ada_rpy = any(f.lower().endswith((".rpy", ".rpyc", ".rpa")) for f in os.listdir(game))
+        if not ada_rpy:
+            for r, ds, fs in os.walk(game):
+                if r[len(game):].count(os.sep) >= 2:
+                    ds[:] = []
+                if any(f.lower().endswith((".rpyc", ".rpy")) for f in fs):
+                    ada_rpy = True
+                    break
+        if ada_rpy or ci(d, "renpy"):
+            return "RENPY", "", d
+    if not ci(d, "tyrano"):
+        try:
+            isi = os.listdir(d)
+        except OSError:
+            isi = []
+        if any(f.lower().endswith(".xp3") for f in isi) or ci(d, "startup.tjs"):
+            return "KIRIKIRI", "", d
+    if data:
+        try:
+            ada = [x for x in os.listdir(data) if os.path.splitext(x)[1].lower() in EXT_RGSS]
+        except OSError:
+            ada = []
+        if ada:
+            cnt = Counter(os.path.splitext(x)[1].lower() for x in ada)
+            return "RGSS", EXT_RGSS[cnt.most_common(1)[0][0]], d
+        sc = ci(data, "scenario")
+        if sc and any(x.lower().endswith(".ks") for x in os.listdir(sc)):
+            return "TYRANO", "", d
+    vn = vn_cek_root(d)
+    if vn:
+        return vn, "", d
+    return None
+
+
+def cari_root_paket(isi, maks=3):
+    """Game di dalam kemasan bisa terbungkus satu-dua folder lagi (mis. paket/NamaGame/data/scenario)."""
+    r = cek_root(isi)
+    if r:
+        return r
+    for akar, ds, _ in os.walk(isi):
+        if akar[len(isi):].count(os.sep) >= maks:
+            ds[:] = []
+            continue
+        ds[:] = sorted(x for x in ds if not x.startswith(".") and x.lower() not in ("node_modules", "locales"))
+        for x in ds:
+            r = cek_root(os.path.join(akar, x))
+            if r:
+                return r
+    return None
+
+
+def cari_arsip_rgss(d):
+    for n in ARSIP_RGSS:
+        p = ci(d, n)
+        if p:
+            return p
+    return None
+
+
+def cari_kemasan(d):
+    for rel, tipe in KEMASAN:
+        p = d
+        ok = True
+        for bagian in rel.split(os.sep):
+            p = ci(p, bagian) if p else None
+            if not p:
+                ok = False
+                break
+        if ok and os.path.isfile(p):
+            return p, tipe
+    return None
+
+
+def cari_root_dalam(folder, maks=3):
+    """Folder hasil bongkar APK: game bisa berada beberapa tingkat di bawahnya."""
+    for r, ds, _ in os.walk(folder):
+        if r[len(folder):].count(os.sep) >= maks:
+            ds[:] = []
+            continue
+        ds.sort()
+        for x in ds:
+            h = cek_root(os.path.join(r, x))
+            if h:
+                return h
+    return None
+
+
+def deteksi_game(folder):
+    """-> dict(engine, varian, root, kemasan) atau None. Tidak mengubah apa pun."""
+    r = cek_root(folder)
+    if not r and os.path.isfile(os.path.join(folder, APK_INFO)):
+        r = cari_root_dalam(folder)
+    if r:
+        return {"engine": r[0], "varian": r[1], "root": r[2], "kemasan": None, "bayangan": cari_kemasan(folder)}
+    ar = cari_arsip_rgss(folder)
+    if ar:
+        return {"engine": "RGSS", "varian": "ARSIP", "root": folder, "kemasan": (ar, "rgss")}
+    k = cari_kemasan(folder)
+    if k:
+        return {"engine": "?", "varian": "KEMASAN", "root": folder, "kemasan": k}
+    return None
+
+
+def daftar_game():
+    hasil = []
+    for nama in sorted(os.listdir(ROOT)):
+        p = os.path.join(ROOT, nama)
+        if not os.path.isdir(p) or nama.startswith((".", "_")) or nama in ("__pycache__",):
+            continue
+        d = deteksi_game(p)
+        if d:
+            hasil.append((nama, p, d))
+    return hasil
+
+
+def siapkan_game(folder):
+    """Buka kemasan/arsip bila perlu (arsip aslinya dicadangkan lebih dulu). Mengembalikan Proyek siap pakai."""
+    pr = Proyek(folder)
+    d = deteksi_game(folder)
+    if not d:
+        raise RuntimeError("Engine game tidak dikenali (bukan RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / "
+                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / Unreal / GameMaker).")
+    pr.bayangan = d.get("bayangan")     # kemasan (app.asar / package.nw) yang berdampingan dengan folder hasil bongkaran
+    pr.kemasan = None
+    pr.hasil_bukaan = None
+    if d["kemasan"]:
+        path, tipe = d["kemasan"]
+        if tipe == "rgss":
+            # arsip dibongkar ke folder game; arsip asli dicadangkan lalu dipindah agar game memakai file lepas
+            print(f"Arsip RGSS ditemukan: {os.path.basename(path)}")
+            pr.cadangkan(path)
+            n = buka_rgss_arsip(path, folder)
+            print(f"  {n} file dibongkar ke folder game.")
+            os.replace(path, path + ".dibongkar")   # game kini memakai file lepas; asli juga ada di _asli/
+            print(f"  Arsip asli dipindah jadi {os.path.basename(path)}.dibongkar (salinan juga ada di _asli).")
+        else:
+            isi = os.path.join(pr.kerja, "paket")
+            tanda = isi + ".lengkap"             # dibuat hanya bila pembongkaran selesai utuh (di luar folder paket)
+            if os.path.isdir(isi) and not os.path.exists(tanda) and not cari_root_paket(isi):
+                print("Hasil bongkar kemasan sebelumnya tidak lengkap (mungkin dihentikan di tengah jalan). Dibongkar ulang...")
+                shutil.rmtree(isi, ignore_errors=True)
+            if not os.path.isdir(isi):
+                print(f"Membuka kemasan {os.path.basename(path)} ... (jangan dihentikan sampai selesai)")
+                pr.cadangkan(path)
+                sementara = isi + ".sementara"
+                shutil.rmtree(sementara, ignore_errors=True)
+                os.makedirs(sementara, exist_ok=True)
+                (buka_zip if tipe == "zip" else buka_asar)(path, sementara)
+                os.replace(sementara, isi)
+                with open(tanda, "w", encoding="utf-8") as f:
+                    f.write(os.path.basename(path))
+            pr.kemasan = (path, tipe, isi)
+            d = cari_root_paket(isi)
+            if not d:
+                try:
+                    atas = sorted(x for x in os.listdir(isi) if not x.startswith("."))
+                except OSError:
+                    atas = []
+                raise RuntimeError(
+                    f"Isi kemasan {os.path.basename(path)} tidak dikenali sebagai game yang didukung. Isinya: "
+                    + (", ".join(atas[:8]) + (", ..." if len(atas) > 8 else "") if atas else "(kosong)")
+                    + f". Bila tadi pembongkaran dihentikan, hapus folder {isi} lalu coba lagi.")
+            d = {"engine": d[0], "varian": d[1], "root": d[2]}
+        d2 = cek_root(folder) if tipe == "rgss" else None
+        if d2:
+            d = {"engine": d2[0], "varian": d2[1], "root": d2[2]}
+    pr.engine, pr.varian, pr.root = d["engine"], d["varian"], d["root"]
+    return pr
+
+
+def selesai_inject_kemasan(pr):
+    """Jika game dari kemasan, bungkus ulang ke package.nw / app.asar."""
+    if not pr.kemasan:
+        return
+    path, tipe, isi = pr.kemasan
+    (buat_zip if tipe == "zip" else buat_asar)(isi, path)
+    print(f"Kemasan dibungkus ulang: {os.path.basename(path)} (asli aman di _asli/)")
+
+

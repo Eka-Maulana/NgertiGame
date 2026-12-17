@@ -1,0 +1,241 @@
+# Bagian dari penerjemah.py (kemasan_arsip). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
+# sebelumnya langsung bisa dipakai.
+# ==========================================================
+# KEMASAN: arsip RGSS (.rgss3a/.rgssad), package.nw (zip), app.asar
+# ==========================================================
+M32 = 0xFFFFFFFF
+
+
+def rgss_dekripsi(data, key):
+    return _rgss_dekripsi_k(data, key)[0]
+
+
+def _rgss_dekripsi_k(data, key):
+    """-> (hasil, kunci_setelahnya) agar dekripsi bisa dilanjutkan per potongan."""
+    inti = inti_rust()
+    if inti and inti.ada("rgss_dekripsi"):
+        k2 = key
+        for _ in range(len(data) // 4):
+            k2 = (k2 * 7 + 3) & M32
+        return inti.rgss_dekripsi(data, key), k2
+    import array
+    n4 = len(data) // 4
+    w = array.array("I")
+    if w.itemsize != 4:
+        w = array.array("L")
+    w.frombytes(bytes(data[:n4 * 4]))
+    if sys.byteorder != "little":
+        w.byteswap()
+    for i in range(n4):                       # per kata 4 byte (4x lebih cepat dari per byte)
+        w[i] ^= key
+        key = (key * 7 + 3) & M32
+    if sys.byteorder != "little":
+        w.byteswap()
+    sisa = bytearray(data[n4 * 4:])
+    for j in range(len(sisa)):
+        sisa[j] ^= (key >> (8 * j)) & 0xFF
+    return w.tobytes() + bytes(sisa), key
+
+
+def rgss_indeks(buf):
+    """Daftar isi arsip RGSS (buf: bytes atau mmap). -> [(nama, offset, ukuran, kunci)]"""
+    if buf[:6] != b"RGSSAD":
+        raise ValueError("Bukan arsip RGSS yang valid")
+    ver = buf[7]
+    daftar = []
+    if ver == 3:
+        key = (struct.unpack_from("<I", buf, 8)[0] * 9 + 3) & M32
+        pos = 12
+        while True:
+            off = struct.unpack_from("<I", buf, pos)[0] ^ key
+            if off == 0:
+                break
+            size = struct.unpack_from("<I", buf, pos + 4)[0] ^ key
+            fkey = struct.unpack_from("<I", buf, pos + 8)[0] ^ key
+            nl = struct.unpack_from("<I", buf, pos + 12)[0] ^ key
+            nb = bytearray(buf[pos + 16:pos + 16 + nl])
+            for i in range(nl):
+                nb[i] ^= (key >> (8 * (i % 4))) & 0xFF
+            pos += 16 + nl
+            daftar.append((nb.decode("utf-8", "replace"), off, size, fkey))
+    else:
+        key = 0xDEADCAFE
+        pos = 8
+        while pos < len(buf):
+            nl = struct.unpack_from("<I", buf, pos)[0] ^ key
+            key = (key * 7 + 3) & M32
+            pos += 4
+            nb = bytearray(buf[pos:pos + nl])
+            for i in range(nl):
+                nb[i] ^= key & 0xFF
+                key = (key * 7 + 3) & M32
+            pos += nl
+            size = struct.unpack_from("<I", buf, pos)[0] ^ key
+            key = (key * 7 + 3) & M32
+            pos += 4
+            daftar.append((nb.decode("utf-8", "replace"), pos, size, key))
+            pos += size
+    return daftar
+
+
+def buka_rgss_arsip(path, tujuan):
+    """Ekstrak Game.rgss3a (VX Ace) atau Game.rgssad/.rgss2a (XP/VX) ke folder tujuan.
+    Arsip dibaca lewat mmap (tidak dimuat utuh ke RAM) dan isi ditulis bertahap: aman untuk arsip besar di HP."""
+    inti = inti_rust()
+    if inti and inti.ada("rgss_ekstrak"):
+        try:
+            return inti.rgss_ekstrak(path, tujuan)
+        except ValueError as e:
+            print(f"  [Info] {e}; dicoba lewat Python.")
+    import mmap
+    n = 0
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as buf:
+        for nama, off, size, fkey in rgss_indeks(buf):
+            dst = path_aman(tujuan, nama)
+            if not dst:
+                continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as o:
+                pos, k = off, fkey
+                while pos < off + size:                  # potongan 64 KB (kelipatan 4: kunci tetap sinkron)
+                    step = min(65536, off + size - pos)
+                    isi, k = _rgss_dekripsi_k(buf[pos:pos + step], k)
+                    o.write(isi)
+                    pos += step
+            n += 1
+    return n
+
+
+def path_aman(akar, nama):
+    """Path tujuan aman di bawah akar: tolak '..'/path absolut, ganti karakter yang tidak sah di Android dengan '_'."""
+    rel = re.sub(r'[:*?"<>|\x00-\x1f]', "_", nama.replace("\\", "/")).lstrip("/")
+    bagian = [b for b in rel.split("/") if b not in ("", ".")]
+    if not bagian or ".." in bagian:
+        return None
+    return os.path.join(akar, *bagian)
+
+
+def buka_zip(path, tujuan):
+    with zipfile.ZipFile(path) as z:
+        for m in z.infolist():
+            alvo = os.path.normpath(os.path.join(tujuan, m.filename))
+            if not alvo.startswith(os.path.abspath(tujuan)):
+                continue   # cegah path berbahaya
+            z.extract(m, tujuan)
+    return True
+
+
+def buat_zip(sumber, path):
+    tmp = path + ".tmp"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for r, _, fs in os.walk(sumber):
+            for f in fs:
+                full = os.path.join(r, f)
+                z.write(full, os.path.relpath(full, sumber).replace("\\", "/"))
+    os.replace(tmp, path)
+
+
+def buka_asar(path, tujuan):
+    with open(path, "rb") as f:
+        head = f.read(16)
+        jlen = struct.unpack("<I", head[12:16])[0]
+        header = json.loads(f.read(jlen).decode("utf-8"))
+        base = 16 + ((jlen + 3) & ~3)
+
+        def walk(node, rel):
+            for nama, v in node.get("files", {}).items():
+                p = os.path.join(rel, nama)
+                if "files" in v:
+                    walk(v, p)
+                elif not v.get("unpacked"):
+                    f.seek(base + int(v["offset"]))
+                    dst = os.path.join(tujuan, p)
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    with open(dst, "wb") as o:
+                        o.write(f.read(int(v["size"])))
+        walk(header, "")
+    return True
+
+
+def daftar_asar(path):
+    """Daftar path relatif (pakai /) semua file di dalam sebuah .asar, tanpa mengekstrak."""
+    with open(path, "rb") as f:
+        head = f.read(16)
+        jlen = struct.unpack("<I", head[12:16])[0]
+        header = json.loads(f.read(jlen).decode("utf-8"))
+    hasil = set()
+
+    def walk(node, rel):
+        for nama, v in node.get("files", {}).items():
+            p = rel + "/" + nama if rel else nama
+            if "files" in v:
+                walk(v, p)
+            else:
+                hasil.add(p)
+    walk(header, "")
+    return hasil
+
+
+def lengkapi_dari_asar(path, tujuan):
+    """Ekstrak dari .asar HANYA file yang belum ada di folder tujuan (tidak menimpa apa pun). -> jumlah file."""
+    n = 0
+    with open(path, "rb") as f:
+        head = f.read(16)
+        jlen = struct.unpack("<I", head[12:16])[0]
+        header = json.loads(f.read(jlen).decode("utf-8"))
+        base = 16 + ((jlen + 3) & ~3)
+
+        def walk(node, rel):
+            nonlocal n
+            for nama, v in node.get("files", {}).items():
+                p = os.path.join(rel, nama)
+                if "files" in v:
+                    walk(v, p)
+                elif not v.get("unpacked"):
+                    dst = os.path.join(tujuan, p)
+                    if os.path.exists(dst):
+                        continue
+                    f.seek(base + int(v["offset"]))
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    with open(dst, "wb") as o:
+                        left = int(v["size"])
+                        while left > 0:
+                            b = f.read(min(left, 1 << 20))
+                            if not b:
+                                break
+                            o.write(b)
+                            left -= len(b)
+                    n += 1
+        walk(header, "")
+    return n
+
+
+def buat_asar(sumber, path):
+    isi, offset = [], 0
+
+    def scan(d):
+        nonlocal offset
+        node = {"files": {}}
+        for nama in sorted(os.listdir(d)):
+            full = os.path.join(d, nama)
+            if os.path.isdir(full):
+                node["files"][nama] = scan(full)
+            else:
+                size = os.path.getsize(full)
+                node["files"][nama] = {"size": size, "offset": str(offset)}
+                isi.append(full)
+                offset += size
+        return node
+    hdr = json.dumps(scan(sumber), separators=(",", ":")).encode("utf-8")
+    pad = (-len(hdr)) % 4
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as o:
+        o.write(struct.pack("<IIII", 4, len(hdr) + pad + 8, len(hdr) + pad + 4, len(hdr)))
+        o.write(hdr + b"\0" * pad)
+        for full in isi:
+            with open(full, "rb") as f:
+                shutil.copyfileobj(f, o)
+    os.replace(tmp, path)
+
+
