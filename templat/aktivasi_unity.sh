@@ -11,68 +11,78 @@ LAPORAN="$HASIL/laporan.txt"
 : > "$LAPORAN"
 lapor() { echo "$*" | tee -a "$LAPORAN"; }
 
-IMAGE=""
-for tag in "ubuntu-$VERSI-android-3" "ubuntu-$VERSI-base-3"; do
-  if docker pull -q "unityci/editor:$tag" >/dev/null 2>&1; then IMAGE="unityci/editor:$tag"; break; fi
-done
-if [ -z "$IMAGE" ]; then
-  lapor "Image Unity $VERSI tidak ditemukan di Docker Hub (unityci/editor). Versi ini tidak bisa dibangun di CI."
-  exit 2
-fi
-lapor "Image: $IMAGE"
+# Berkas lisensi Personal tidak terikat versi: bila versi game gagal, coba juga editor yang lebih baru
+# (memakai Unity Licensing Client generasi baru).
+KANDIDAT="ubuntu-$VERSI-base-3 ubuntu-2022.3.50f1-base-3 ubuntu-6000.0.30f1-base-3.1.0 ubuntu-2021.3.45f1-base-3"
 
-# Di dalam kontainer: coba beberapa cara, salin berkas lisensi bila muncul. Kata sandi hanya lewat env.
-docker run --rm -e UNITY_EMAIL -e UNITY_PASSWORD -v "$HASIL:/hasil" "$IMAGE" bash -c '
-  set +e
-  touch /tmp/mulai_aktivasi
-  lapor() { echo "$*" >> /hasil/laporan.txt; }
-  ULF_DIRS="/root/.local/share/unity3d/Unity /root/.local/share/unity3d"
-  cari_ulf() {
-    for d in $ULF_DIRS; do
-      if [ -f "$d/Unity_lic.ulf" ]; then cp "$d/Unity_lic.ulf" /hasil/Unity_lic.ulf; return 0; fi
-    done
-    f=$(find / -xdev -name "*.ulf" -newer /tmp/mulai_aktivasi 2>/dev/null | head -1)
-    if [ -n "$f" ]; then cp "$f" /hasil/Unity_lic.ulf; return 0; fi
-    return 1
-  }
-  EDITOR=$(command -v unity-editor || echo /opt/unity/Editor/Unity)
+coba_image() {
+  local IMAGE="$1" N="$2"
+  lapor "== Image: $IMAGE =="
+  docker run --rm -e UNITY_EMAIL -e UNITY_PASSWORD -e N="$N" -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
+      -v "$HASIL:/hasil" "$IMAGE" bash -c '
+    set +e
+    touch /tmp/mulai_aktivasi
+    lapor() { echo "$*" >> /hasil/laporan.txt; }
+    cari_ulf() {
+      for d in /root/.local/share/unity3d/Unity /root/.local/share/unity3d /root/.config/unity3d; do
+        if [ -f "$d/Unity_lic.ulf" ]; then cp "$d/Unity_lic.ulf" /hasil/Unity_lic.ulf; return 0; fi
+      done
+      f=$(find / -xdev -name "*.ulf" -newer /tmp/mulai_aktivasi 2>/dev/null | head -1)
+      if [ -n "$f" ]; then cp "$f" /hasil/Unity_lic.ulf; return 0; fi
+      return 1
+    }
+    EDITOR=$(command -v unity-editor || echo /opt/unity/Editor/Unity)
 
-  lapor "== Cara 1: editor -username -password (tanpa -serial) =="
-  timeout 600 "$EDITOR" -batchmode -nographics -quit -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
-      -logFile /hasil/editor_cara1.log > /dev/null 2>&1
-  lapor "kode keluar: $?"
-  if cari_ulf; then lapor "BERHASIL (cara 1)"; exit 0; fi
+    lapor "-- Cara 1: editor dengan email+sandi, tanpa serial --"
+    timeout 600 "$EDITOR" -batchmode -nographics -quit -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
+        -logFile /hasil/log_editor_$N.log > /dev/null 2>&1
+    lapor "kode keluar: $?"
+    if cari_ulf; then lapor "BERHASIL (cara 1)"; exit 0; fi
 
-  ULC=$(find /opt/unity -type f -name "Unity.Licensing.Client" 2>/dev/null | head -1)
-  if [ -n "$ULC" ]; then
-    lapor "== Unity Licensing Client: $ULC =="
-    "$ULC" --help > /hasil/ulc_bantuan.txt 2>&1
-    grep -iE "personal|activat|entitle|ulf|login|sign" /hasil/ulc_bantuan.txt | head -40 >> /hasil/laporan.txt
-    for opsi in "--activate-personal" "--acquire-personal" "--activate-personal-license"; do
-      if grep -q -- "$opsi" /hasil/ulc_bantuan.txt; then
-        lapor "== Cara 2: ULC $opsi =="
-        timeout 300 "$ULC" $opsi --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" > /hasil/ulc_cara2.log 2>&1
+    ULC=$(find /opt/unity -type f -name "Unity.Licensing.Client" 2>/dev/null | head -1)
+    if [ -z "$ULC" ]; then lapor "Unity Licensing Client tidak ada di image ini."; exit 1; fi
+    lapor "-- Unity Licensing Client: bantuan --"
+    timeout 60 "$ULC" --help > /hasil/ulc_bantuan_$N.txt 2>&1
+    lapor "kode keluar bantuan: $?"
+    head -80 /hasil/ulc_bantuan_$N.txt >> /hasil/laporan.txt
+    for opsi in --activate-personal --acquire-personal --activate-personal-license --activate-ulf; do
+      if grep -q -- "$opsi" /hasil/ulc_bantuan_$N.txt; then
+        lapor "-- Cara 2: ULC $opsi --"
+        timeout 300 "$ULC" $opsi --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" > /hasil/log_ulc_$N.log 2>&1
         lapor "kode keluar: $?"
         if cari_ulf; then lapor "BERHASIL (cara 2: $opsi)"; exit 0; fi
       fi
     done
-  else
-    lapor "Unity Licensing Client tidak ada di image ini (versi Unity lama)."
+    exit 1
+  '
+  local k=$?
+  sudo chown -R "$(id -u):$(id -g)" "$HASIL" 2>/dev/null || true
+  return $k
+}
+
+kode=1
+n=0
+for tag in $KANDIDAT; do
+  if ! docker pull -q "unityci/editor:$tag" >/dev/null 2>&1; then
+    lapor "(image unityci/editor:$tag tidak ada / gagal diunduh)"
+    continue
   fi
-  exit 1
-'
-kode=$?
-# berkas dari kontainer milik root: ambil alih agar bisa dibaca/dihapus di runner
-sudo chown -R "$(id -u):$(id -g)" "$HASIL" 2>/dev/null || true
+  n=$((n + 1))
+  coba_image "unityci/editor:$tag" "$n"
+  kode=$?
+  docker rmi -f "unityci/editor:$tag" >/dev/null 2>&1 || true     # hemat disk sebelum image berikutnya
+  [ "$kode" -eq 0 ] && [ -s "$HASIL/Unity_lic.ulf" ] && break
+  [ "$n" -ge 3 ] && break
+done
 
 # Ringkasan aman dari log editor: hanya baris lisensi; email & kata sandi diganti (penggantian teks biasa, bukan regex).
-for f in "$HASIL"/editor_cara1.log "$HASIL"/ulc_cara2.log; do
+for f in "$HASIL"/log_*.log; do
   [ -f "$f" ] || continue
   lapor "-- $(basename "$f") (baris lisensi) --"
   python3 - "$f" >> "$LAPORAN" <<'PY'
 import os, re, sys
 e, p = os.environ.get("UNITY_EMAIL", ""), os.environ.get("UNITY_PASSWORD", "")
-pola = re.compile(r"(?i)licens|activat|entitle|personal|seat|login|token|error")
+pola = re.compile(r"(?i)licens|activat|entitle|personal|seat|login|token|error|timeout|cancelling|dialog|2fa|verif|terms")
 n = 0
 for b in open(sys.argv[1], encoding="utf-8", errors="replace"):
     if pola.search(b):
@@ -82,8 +92,8 @@ for b in open(sys.argv[1], encoding="utf-8", errors="replace"):
         if n >= 60: break
 PY
 done
-tail -n +1 "$LAPORAN" | tail -80
-rm -f "$HASIL"/editor_cara1.log "$HASIL"/ulc_cara2.log
+tail -150 "$LAPORAN"
+rm -f "$HASIL"/log_*.log "$HASIL"/ulc_bantuan_*.txt
 
 if [ "$kode" -eq 0 ] && [ -s "$HASIL/Unity_lic.ulf" ]; then
   lapor "Aktivasi tanpa Unity Hub BERHASIL."
