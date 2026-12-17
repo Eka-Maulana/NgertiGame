@@ -54,6 +54,11 @@ header .sub{font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellips
 .kartu{background:var(--pn);border:1px solid var(--ln);border-radius:var(--rad);box-shadow:var(--bay);padding:14px;margin:0 0 12px}
 .judulb{font-size:15px;font-weight:700;margin:16px 2px 8px;display:flex;align-items:center;gap:8px}
 .judulb span{flex:1}
+#setCariW{padding:4px 0 6px}
+#setLompat{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}#setLompat::-webkit-scrollbar{display:none}
+#setLompat button{flex:none;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--ln);background:var(--pn);color:var(--tx);cursor:pointer}
+#setKosong{display:none;text-align:center;margin:24px 8px}
+.sembunyiCari{display:none!important}
 .mut{color:var(--mut)}.kecil{font-size:13px}
 .btn{border:1px solid var(--ln);background:var(--pn);border-radius:14px;padding:12px 14px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:8px;justify-content:center;max-width:100%}
 .btn:active{transform:scale(.98)}
@@ -139,6 +144,10 @@ nav#nav button.on .bg{background:var(--ac2)}
 #tny{position:fixed;inset:0;z-index:90;background:rgba(5,10,30,.5);display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;pointer-events:none;transition:opacity .22s var(--ease)}#tny.on{opacity:1;pointer-events:auto}
 #tny .kt{transform:scale(.92) translateY(10px);transition:transform .34s var(--pegas)}#tny.on .kt{transform:none}
 #tny .kt{background:var(--pn);color:var(--tx);border-radius:18px;padding:16px 16px 12px;max-width:420px;width:100%;max-height:80vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.35);font-size:14.5px;line-height:1.5}
+#dlg{position:fixed;inset:0;z-index:95;background:rgba(5,10,30,.5);display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;pointer-events:none;transition:opacity .22s var(--ease)}#dlg.on{opacity:1;pointer-events:auto}
+#dlg .kt{background:var(--pn);color:var(--tx);border-radius:18px;padding:18px 16px 12px;max-width:420px;width:100%;max-height:80vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.35);transform:scale(.92) translateY(10px);transition:transform .34s var(--pegas)}#dlg.on .kt{transform:none}
+#dlg p{margin:0 0 14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.5}#dlg .baris{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#dlg .btn.bahaya{background:var(--wr);border-color:var(--wr);color:#fff}
 #tny h3{margin:0 0 6px;font-size:16px}#tny ul{margin:6px 0;padding-left:20px}#tny li{margin:3px 0}#tny .btn{margin-top:10px}
 #setTampil>b{display:block;margin:12px 0 6px}#setTampil>b:first-child{margin-top:0}
 .pilih{display:flex;gap:6px;flex-wrap:wrap}
@@ -476,7 +485,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
 <section class="layar" id="tGame">
   <header><div class="logo app" style="width:40px;height:40px;border-radius:12px;margin:0 6px 0 0;box-shadow:none"><img src="logo.png" alt=""></div>
     <div class="jdl"><h1>Game</h1><div class="sub" id="gSub">NgertiGame</div></div>
-    <button class="ib" id="gTambah" title="Tambah game"></button><button class="ib" id="gUrut" title="Urutkan"></button><button class="ib" id="gSegar" title="Pindai ulang"></button>
+    <button class="ib" id="gTambah" title="Tambah game" aria-label="Tambah game"></button><button class="ib" id="gUrut" title="Urutkan" aria-label="Urutkan"></button><button class="ib" id="gSegar" title="Pindai ulang" aria-label="Pindai ulang"></button>
   </header>
   <div class="isi">
     <div class="cari"><span id="ikCari"></span><input id="bCari" placeholder="Cari game atau fitur… (mis. apk, gambar, kompres)" autocomplete="off"></div>
@@ -497,7 +506,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
 
 <!-- ============ TAB: AKTIVITAS ============ -->
 <section class="layar" id="tAktif">
-  <header><div class="jdl"><h1>Aktivitas</h1><div class="sub">Proses yang berjalan, antrean, dan hasil</div></div><button class="ib" id="aSegar"></button></header>
+  <header><div class="jdl"><h1>Aktivitas</h1><div class="sub">Proses yang berjalan, antrean, dan hasil</div></div><button class="ib" id="aSegar" title="Segarkan" aria-label="Segarkan"></button></header>
   <div class="isi" id="aIsi"></div>
 </section>
 
@@ -505,6 +514,9 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
 <section class="layar" id="tSet">
   <header><div class="jdl"><h1>Pengaturan</h1><div class="sub">AI, folder kerja, dan lainnya</div></div></header>
   <div class="isi">
+    <div id="setCariW"><div class="field" style="margin:0 0 6px"><input id="setCari" type="search" placeholder="Cari pengaturan (mis. key, gelap, FPS, bungkus)" aria-label="Cari pengaturan" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <nav id="setLompat" aria-label="Kelompok pengaturan"></nav></div>
+    <p class="mut" id="setKosong" role="status">Tidak ada pengaturan yang cocok.</p>
     <div class="judulb"><span>API key AI</span></div>
     <div class="pesan ok">API key itu seperti kata sandi untuk memakai AI penerjemah. <b>Gratis</b>: daftar dengan akun Google (Gemini), email (Groq), atau akun OpenRouter, salin key-nya, lalu tempel di sini. Satu key sudah cukup.</div>
     <div class="kartu">
@@ -650,30 +662,30 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
 
 <!-- ============ RUANG GAME ============ -->
 <section class="layar" id="sGame">
-  <header><button class="ib kembali"></button><div class="jdl"><h1 id="wgNama"></h1><div class="sub" id="wgSub"></div></div><button class="ib" id="wgMenu" title="Lainnya"></button></header>
+  <header><button class="ib kembali" title="Kembali" aria-label="Kembali"></button><div class="jdl"><h1 id="wgNama"></h1><div class="sub" id="wgSub"></div></div><button class="ib" id="wgMenu" title="Lainnya" aria-label="Lainnya"></button></header>
   <div class="isi" id="wgIsi"></div>
 </section>
 
 <!-- ============ RUANG FITUR ============ -->
 <section class="layar" id="sKamus">
-  <header><button class="ib kembali"></button><div class="jdl"><h1>Kamus global</h1><div class="sub" id="kSub">Terjemahan yang dibagi antar semua game</div></div></header>
+  <header><button class="ib kembali" title="Kembali" aria-label="Kembali"></button><div class="jdl"><h1>Kamus global</h1><div class="sub" id="kSub">Terjemahan yang dibagi antar semua game</div></div></header>
   <div class="isi" id="kIsi"></div>
 </section>
 <section class="layar" id="sRuang">
-  <header><button class="ib kembali"></button><div class="jdl"><h1 id="rJudul"></h1><div class="sub" id="rSub"></div></div></header>
+  <header><button class="ib kembali" title="Kembali" aria-label="Kembali"></button><div class="jdl"><h1 id="rJudul"></h1><div class="sub" id="rSub"></div></div></header>
   <div class="isi" id="rIsi"></div>
 </section>
 
 <!-- ============ TERJEMAHKAN GAMBAR ============ -->
 <section class="layar" id="sGbr">
-  <header><button class="ib kembali"></button><div class="jdl"><h1>Terjemahkan gambar</h1><div class="sub" id="gbSub"></div></div></header>
+  <header><button class="ib kembali" title="Kembali" aria-label="Kembali"></button><div class="jdl"><h1>Terjemahkan gambar</h1><div class="sub" id="gbSub"></div></div></header>
   <div class="isi"><div class="wz" id="gbWz"></div><div id="gbIsi"></div></div>
   <div class="bawah" id="gbBawah" style="flex-wrap:wrap;align-items:center"></div>
 </section>
 
 <!-- ============ PROSES ============ -->
 <section class="layar" id="sProses">
-  <header><button class="ib" id="pKecil" title="Kecilkan"></button><div id="pIkon"></div><div class="jdl"><h1 id="pJudul">Sedang bekerja…</h1><div class="sub"><span id="pSub">Boleh ditinggal: proses tetap jalan di latar belakang.</span><span class="tny" data-tny="latar" role="button" aria-label="Apa ini?">?</span></div></div></header>
+  <header><button class="ib" id="pKecil" title="Kecilkan" aria-label="Kecilkan"></button><div id="pIkon"></div><div class="jdl"><h1 id="pJudul">Sedang bekerja…</h1><div class="sub"><span id="pSub">Boleh ditinggal: proses tetap jalan di latar belakang.</span><span class="tny" data-tny="latar" role="button" aria-label="Apa ini?">?</span></div></div></header>
   <div class="isi">
     <div id="pGalat"></div>
     <div id="pLanjut"></div>
@@ -728,6 +740,8 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
   <div id="fDaf"></div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<!-- dialog konfirmasi bertema (pengganti dialog bawaan peramban) -->
+<div id="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgTeks"><div class="kt"><p id="dlgTeks"></p><div class="field" id="dlgIsianW" style="display:none;margin:-4px 0 14px"><input id="dlgIsian" autocomplete="off" autocapitalize="off" spellcheck="false" aria-labelledby="dlgTeks"></div><div class="baris"><button class="btn" id="dlgBatal">Batal</button><button class="btn p" id="dlgOk">Oke</button></div></div></div>
 <div id="tarikR"></div>
 <!-- panduan singkat saat pertama dibuka -->
 <div id="onb" style="display:none" role="dialog" aria-label="Selamat datang">
@@ -760,6 +774,27 @@ function octLatar(n,a,ket){return new Promise((ok,gagal)=>{
   setTimeout(cek,40)})}
 function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
 let tTo;
+/** Dialog bertema pengganti dialog bawaan peramban: -> Promise<boolean>. o: {ok, batal, bahaya}; batal:null = satu tombol. */
+let dlgSelesai=null,dlgFokus=null;
+function dialog(teks,o){o=o||{};
+  if(dlgSelesai) dlgSelesai(false);
+  return new Promise(res=>{const el=$("dlg"),ok=$("dlgOk"),bt=$("dlgBatal");
+    const isian=o.isian!==undefined,inp=$("dlgIsian");
+    $("dlgIsianW").style.display=isian?"":"none";if(isian){inp.value=o.isian==null?"":String(o.isian);inp.inputMode=o.angka?"numeric":"text";
+      inp.onkeydown=ev=>{if(ev.key==="Enter"&&dlgSelesai) dlgSelesai(true)}}
+    $("dlgTeks").textContent=teks;ok.textContent=o.ok||"Oke";ok.className="btn "+(o.bahaya?"bahaya":"p");
+    bt.textContent=o.batal||"Batal";bt.style.display=o.batal===null?"none":"";
+    dlgFokus=document.activeElement;
+    dlgSelesai=v=>{dlgSelesai=null;el.classList.remove("on");ok.onclick=bt.onclick=el.onclick=inp.onkeydown=null;try{dlgFokus&&dlgFokus.focus&&dlgFokus.focus()}catch(e){}res(isian?(v?inp.value:null):v)};
+    ok.onclick=()=>dlgSelesai&&dlgSelesai(true);bt.onclick=()=>dlgSelesai&&dlgSelesai(false);
+    el.onclick=ev=>{if(ev.target===el&&dlgSelesai) dlgSelesai(false)};
+    el.classList.add("on");setTimeout(()=>(isian?inp:o.bahaya?bt:ok).focus(),30);
+  });
+}
+const tanya=(teks,o)=>dialog(teks,Object.assign({ok:"Lanjut"},o));
+const kabar=teks=>dialog(String(teks),{ok:"Oke",batal:null});
+const minta=(teks,nilai,o)=>dialog(teks,Object.assign({ok:"Simpan",isian:nilai},o));   // -> teks, atau null bila batal
+function dlgTerbuka(){return $("dlg").classList.contains("on")}
 function pesan(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(tTo);tTo=setTimeout(()=>e.classList.remove("on"),2600)}
 /** Getar halus (tik | ok | gagal) lewat aplikasi; diam bila tidak tersedia. */
 function getar(j){try{if(ADA&&OCT.getar) OCT.getar(j||"tik")}catch(e){}}
@@ -810,7 +845,57 @@ const P={
  kiri:"M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z",
  info:"M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"
 };
-const ik=(n,w)=>'<svg class="i" viewBox="0 0 24 24"'+(w?' style="width:'+w+'px;height:'+w+'px"':'')+'><path d="'+(P[n]||P.info)+'"/></svg>';
+const ik=(n,w)=>'<svg class="i" aria-hidden="true" focusable="false" viewBox="0 0 24 24"'+(w?' style="width:'+w+'px;height:'+w+'px"':'')+'><path d="'+(P[n]||P.info)+'"/></svg>';
+/** Tombol yang hanya berisi ikon diberi nama untuk TalkBack: dari title, atau dari nama ikonnya. */
+const NAMA_IKON={hapus:"Hapus",salin:"Salin",bagi:"Bagikan",kiri:"Sebelumnya",kanan:"Berikutnya",more:"Lainnya",tutup:"Tutup",cari:"Cari",
+  tambah:"Tambah",segar:"Segarkan",info:"Info",edit:"Ubah",folder:"Folder",set:"Pengaturan"};
+function namaiTombol(root){
+  (root||document).querySelectorAll("button,[role=button]").forEach(b=>{
+    if(b.hasAttribute("aria-label")||b.textContent.trim()) return;
+    let n=b.getAttribute("title");
+    if(!n&&b.classList.contains("kembali")) n="Kembali";
+    if(!n){const i=b.querySelector("[data-ik]");if(i) n=NAMA_IKON[i.getAttribute("data-ik")]||""}
+    if(!n){const d=b.querySelector("svg path");if(d){const k=Object.keys(P).find(x=>P[x]===d.getAttribute("d"));n=k?(NAMA_IKON[k]||""):""}}
+    if(n) b.setAttribute("aria-label",n);
+  });
+}
+let tNamai=0;
+new MutationObserver(()=>{if(!tNamai) tNamai=requestAnimationFrame(()=>{tNamai=0;namaiTombol()})}).observe(document.documentElement,{childList:true,subtree:true});
+if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",()=>namaiTombol()); else namaiTombol();
+/** Pengaturan: cari (sembunyikan kartu/sakelar yang tidak cocok) dan tombol lompat ke tiap kelompok. */
+function normCari(t){return String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")}
+function siapCariSet(){
+  const isi=document.querySelector("#tSet .isi"),inp=$("setCari"),lompat=$("setLompat");if(!isi||!inp) return;
+  const judul=[...isi.querySelectorAll(":scope>.judulb")];
+  lompat.innerHTML=judul.map((j,i)=>'<button data-j="'+i+'">'+esc(j.textContent.trim())+'</button>').join("");
+  lompat.querySelectorAll("[data-j]").forEach(b=>b.onclick=()=>{if(inp.value){inp.value="";saring()}
+    const j=judul[+b.dataset.j];const y=j.getBoundingClientRect().top+window.scrollY-80;window.scrollTo({top:y,behavior:"smooth"})});
+  const blok=()=>[...isi.children].filter(e=>!e.matches("#setCariW,#setKosong,.judulb"));
+  function saring(){
+    const q=normCari(inp.value.trim()),kata=q.split(/\s+/).filter(Boolean),cocok=t=>kata.every(k=>normCari(t).includes(k));
+    let ada=0,kel=null,kelAda=false;
+    const tutupKel=()=>{if(kel) kel.classList.toggle("sembunyiCari",!!q&&!kelAda)};
+    [...isi.children].forEach(e=>{
+      if(e.matches("#setCariW,#setKosong")) return;
+      if(e.matches(".judulb")){tutupKel();kel=e;kelAda=!!q&&cocok(e.textContent);return}
+      const baris=[...e.querySelectorAll(":scope>label.sakelar,:scope>.fold")];
+      baris.forEach(b=>b.classList.remove("sembunyiCari"));
+      let tampil=!q||cocok(e.textContent)||(kel&&cocok(kel.textContent));
+      if(q&&tampil&&baris.length>1&&!(kel&&cocok(kel.textContent))){
+        const kepala=e.querySelector(":scope>b");
+        if(!(kepala&&cocok(kepala.textContent))){let n=0;baris.forEach(b=>{const ok=cocok(b.textContent);b.classList.toggle("sembunyiCari",!ok);if(ok) n++});if(!n) baris.forEach(b=>b.classList.remove("sembunyiCari"))}
+      }
+      e.classList.toggle("sembunyiCari",!tampil);
+      if(tampil){ada++;kelAda=true}
+    });
+    tutupKel();
+    $("setKosong").style.display=q&&!ada?"block":"none";
+    lompat.style.display=q?"none":"";
+  }
+  inp.oninput=saring;
+  inp.onkeydown=ev=>{if(ev.key==="Escape"){inp.value="";saring()}};
+}
+if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",siapCariSet); else siapCariSet();
 function pasangIkon(root){(root||document).querySelectorAll("[data-ik]").forEach(e=>{e.innerHTML=ik(e.getAttribute("data-ik"))})}
 
 // ---------------- data fitur ----------------
@@ -996,11 +1081,11 @@ function bukaBersih(){
     kotak.forEach(c=>c.onchange=hitung);
     el.querySelectorAll("[data-semua]").forEach(b=>b.onclick=()=>{const g=kotak.filter(c=>c.dataset.k===b.dataset.semua),on=!g.every(c=>c.checked);g.forEach(c=>c.checked=on);hitung()});
     hitung();
-    $("ruHapus").onclick=()=>{
+    $("ruHapus").onclick=async()=>{
       const pil=kotak.filter(c=>c.checked),berat=pil.map(c=>it.find(x=>x.id===c.dataset.id)).filter(x=>!x.aman);
-      if(berat.length&&!confirm("Termasuk "+berat.length+" item yang tidak bisa dikembalikan ("+[...new Set(berat.map(x=>x.kelompok))].join(", ")+"). Lanjut hapus?")) return;
+      if(berat.length&&!await tanya("Termasuk "+berat.length+" item yang tidak bisa dikembalikan ("+[...new Set(berat.map(x=>x.kelompok))].join(", ")+"). Lanjut hapus?",{ok:"Hapus",bahaya:true})) return;
       try{const r=oct("ruang_hapus",[pil.map(c=>c.dataset.id)]);pesan(r.dihapus+" item dihapus, "+r.lega+" lega"+(r.gagal.length?" ("+r.gagal.length+" gagal)":""));
-        if(OCT.bersihkanUpdate) OCT.bersihkanUpdate();bukaBersih()}catch(e){alert(e.message)}
+        if(OCT.bersihkanUpdate) OCT.bersihkanUpdate();bukaBersih()}catch(e){kabar(e.message)}
     };
   });
 }
@@ -1254,13 +1339,13 @@ function pilihTujuanTabel(r,g,cocok,m){
   lembar("Impor tabel terjemahan",
     '<div class="pesan ok">Terjemahan dari tabel Excel/CSV dicocokkan per baris lewat kolom <b>id</b>. Baris yang kode gamenya rusak tidak dipakai. Versi lama tiap kalimat masuk riwayat.</div>'+
     (g.length?'<div class="mut kecil" style="margin:0 2px 6px">Pilih game tujuan:</div>'+g.map((x,i)=>'<div class="fol" data-t="'+i+'"><span class="t"><b>'+esc(x.nama)+'</b> '+(cocok.includes(x.folder)?'<span class="chip ok">nama cocok</span>':'')+'<div class="mut kecil">'+esc(x.mesin)+'</div></span>'+ik("kanan")+'</div>').join(""):'<div class="pesan am">Belum ada game di daftar.</div>'),
-    el=>el.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{
+    el=>el.querySelectorAll("[data-t]").forEach(b=>b.onclick=async()=>{
       const x=g[+b.getAttribute("data-t")];
-      if(!cocok.includes(x.folder)&&m.nama&&!confirm("Tabel ini dari game lain ("+m.nama+"). Tetap masukkan ke "+x.nama+"?")) return;
+      if(!cocok.includes(x.folder)&&m.nama&&!await tanya("Tabel ini dari game lain ("+m.nama+"). Tetap masukkan ke "+x.nama+"?",{ok:"Tetap masukkan"})) return;
       tutupLembar();pesan("Memasukkan…");
       octLatar("impor_tabel",[r.path,x.folder]).then(h=>{
-        alert("✓ "+h.diubah+" terjemahan diperbarui"+(h.sama?", "+h.sama+" tidak berubah":"")+(h.kode?"\n✗ "+h.kode+" dilewati karena kode game berbeda dari asli"+(h.contoh_kode.length?":\n• "+h.contoh_kode.join("\n• "):""):"")+(h.tidak_cocok?"\n"+h.tidak_cocok+" baris tidak ditemukan (game berubah?)":"")+"\n\nJalankan langkah 3 agar masuk ke game.");
-        muatData();bukaGame(x.folder)}).catch(e=>alert(e.message));
+        kabar("✓ "+h.diubah+" terjemahan diperbarui"+(h.sama?", "+h.sama+" tidak berubah":"")+(h.kode?"\n✗ "+h.kode+" dilewati karena kode game berbeda dari asli"+(h.contoh_kode.length?":\n• "+h.contoh_kode.join("\n• "):""):"")+(h.tidak_cocok?"\n"+h.tidak_cocok+" baris tidak ditemukan (game berubah?)":"")+"\n\nJalankan langkah 3 agar masuk ke game.");
+        muatData();bukaGame(x.folder)}).catch(e=>kabar(e.message));
     }));
 }
 /** Ekspor ke Excel / CSV untuk dikerjakan bersama di Excel atau Google Sheets. */
@@ -1269,7 +1354,7 @@ function eksporTabel(s){
     '<div class="pesan">Kolom: id · bagian · konteks · pembicara · asli · <b>terjemahan</b> · tanda · catatan. Ubah kolom <b>terjemahan</b> (dan tanda: jangan/ulang/cek/ok) di Excel atau Google Sheets, lalu impor kembali lewat <b>Impor pekerjaan</b>. Jangan ubah kolom id.</div>'+
     '<label class="fol"><input type="checkbox" id="tbBelum" style="width:20px;height:20px"><span class="t"><b>Hanya yang belum diterjemahkan</b></span></label>'+
     '<div class="baris" style="margin-top:10px"><button class="btn p" id="tbX">Excel (.xlsx)</button><button class="btn" id="tbC">CSV</button></div>',
-    ()=>{const go=async f=>{let r;pesan("Mengekspor…");try{r=await octLatar("ekspor_tabel",[s.folder,f,$("tbBelum").checked])}catch(e){alert(e.message);return}
+    ()=>{const go=async f=>{let r;pesan("Mengekspor…");try{r=await octLatar("ekspor_tabel",[s.folder,f,$("tbBelum").checked])}catch(e){kabar(e.message);return}
       lembar("Ekspor selesai",'<div class="pesan ok"><b>'+esc(r.nama)+'</b><br>'+r.jumlah+' baris · '+esc(r.ukuran)+'</div><code style="display:block;margin-bottom:10px">'+esc(r.path)+'</code><button class="btn p lebar" id="eBagi">'+ik("bagi",18)+'Bagikan</button>',
         ()=>{$("eBagi").onclick=()=>{const g=OCT.bagikan(r.path);if(g) pesan(g)}})};
       $("tbX").onclick=()=>go("xlsx");$("tbC").onclick=()=>go("csv")});
@@ -1285,11 +1370,11 @@ function pilihTujuan(r){
     (m.nama?' untuk <b>'+esc(m.nama)+'</b>':'')+(m.waktu?', dibuat '+esc(m.waktu):'')+'.<br><span class="kecil">'+(pek?'Teks lama game tujuan disimpan sebagai cadangan.':'File asli game tujuan dicadangkan; bisa dibatalkan di ruang Pulihkan.')+'</span></div>'+
     (g.length?'<div class="mut kecil" style="margin:0 2px 6px">Pilih game tujuan:</div>'+g.map((x,i)=>'<div class="fol" data-t="'+i+'"><span class="t"><b>'+esc(x.nama)+'</b> '+(cocok.includes(x.folder)?'<span class="chip ok">nama cocok</span>':'')+'<div class="mut kecil">'+esc(x.mesin)+'</div></span>'+ik("kanan",18)+'</div>').join("")
       :'<div class="pesan am">Belum ada game '+(m.engine?'berjenis ini ':'')+'di daftar. Tambahkan dulu game aslinya, lalu impor berkas ini lagi.</div>'),
-    el=>el.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{
+    el=>el.querySelectorAll("[data-t]").forEach(b=>b.onclick=async()=>{
       const x=g[+b.getAttribute("data-t")];
-      if(!cocok.includes(x.folder)&&m.nama&&!confirm("Nama game berbeda ("+m.nama+" → "+x.nama+"). Tetap pasang ke game ini?")) return;
+      if(!cocok.includes(x.folder)&&m.nama&&!await tanya("Nama game berbeda ("+m.nama+" → "+x.nama+"). Tetap pasang ke game ini?",{ok:"Tetap pasang"})) return;
       tutupLembar();
-      if(pek){pesan("Memasang…");octLatar("pasang_pekerjaan",[r.path,x.folder]).then(h=>{pesan(h.jumlah+" file terjemahan dipasang. Jalankan langkah 3 agar masuk ke game.");muatData();bukaGame(x.folder)}).catch(e=>alert(e.message))}
+      if(pek){pesan("Memasang…");octLatar("pasang_pekerjaan",[r.path,x.folder]).then(h=>{pesan(h.jumlah+" file terjemahan dipasang. Jalankan langkah 3 agar masuk ke game.");muatData();bukaGame(x.folder)}).catch(e=>kabar(e.message))}
       else{S.game=x.folder;jalankan("patch_pasang",[x.folder,r.path],"Pasang patch")}
     }));
 }
@@ -1363,19 +1448,19 @@ const gfBoleh=(f,s)=>f&&(!f.tampil||f.tampil(s));
 function gfLi(f,s,utama){return '<button class="li'+(utama?' utamaL':'')+'" data-gf="'+f.id+'"><span class="ikon '+f.w+'">'+ik(f.ik)+'</span><span class="t"><b>'+esc(gfTeks(f,"n",s))+'</b><span>'+esc(gfTeks(f,"k",s))+'</span></span>'+ik("kanan")+'</button>'}
 function pasangGf(root,s){root.querySelectorAll("[data-gf]").forEach(b=>b.onclick=()=>{const f=gf(b.getAttribute("data-gf"));if(f) f.aksi(s,b)})}
 /** Menjalankan menu penerjemah untuk game ini (dengan pemeriksaan sebelum Inject / hapus). */
-function jalankanP(s,p){
-  if(p==="7"&&!confirm("Semua terjemahan game ini akan dihapus. Lanjutkan?")) return;
+async function jalankanP(s,p){
+  if(p==="7"&&!await tanya("Semua terjemahan game ini akan dihapus. Lanjutkan?",{ok:"Hapus semua",bahaya:true})) return;
   if(p==="3"){
     if(S._cekInj) return;S._cekInj=1;pesan("Memeriksa kode game…");
-    octLatar("cek_inject",[s.folder]).catch(()=>({kode:0})).then(r=>{S._cekInj=0;const n=(r&&r.kode)||0;
-      if(n&&confirm(n+" baris punya kode game yang berbeda dari teks asli (mis. \\C[2] hilang). Baris itu akan DILEWATI dan tetap berbahasa asli di game.\n\nOK = perbaiki dulu di Cek mutu\nBatal = lanjut masukkan ke game")){S.game=s.folder;S.mutuBuka={kode:true};bukaRuang("mutu");return}
+    octLatar("cek_inject",[s.folder]).catch(()=>({kode:0})).then(async r=>{S._cekInj=0;const n=(r&&r.kode)||0;
+      if(n&&await tanya(n+" baris punya kode game yang berbeda dari teks asli (mis. \\C[2] hilang). Baris itu akan DILEWATI dan tetap berbahasa asli di game.",{ok:"Perbaiki di Cek mutu",batal:"Lanjut masukkan"})){S.game=s.folder;S.mutuBuka={kode:true};bukaRuang("mutu");return}
       jalankan("pilihan",[s.folder,p],JUDUL[p]||("Menu "+p))});
     return;
   }
   jalankan("pilihan",[s.folder,p],JUDUL[p]||("Menu "+p));
 }
 async function eksporPekerjaan(s){
-  let r;pesan("Mengekspor…");try{r=await octLatar("ekspor_pekerjaan",[s.folder])}catch(e){alert(e.message);return}
+  let r;pesan("Mengekspor…");try{r=await octLatar("ekspor_pekerjaan",[s.folder])}catch(e){kabar(e.message);return}
   lembar("Ekspor selesai",'<div class="pesan ok"><b>'+esc(r.nama)+'</b><br>'+r.jumlah+' file · '+esc(r.ukuran)+'</div><code style="display:block;margin-bottom:10px">'+esc(r.path)+'</code><button class="btn p lebar" id="eBagi">'+ik("bagi",18)+'Bagikan</button>',
     ()=>{$("eBagi").onclick=()=>{const g=OCT.bagikan(r.path);if(g) pesan(g)}});
 }
@@ -1505,13 +1590,13 @@ function tombolUjiMain(){return '<button class="langkah" data-uji="1"><span clas
 async function ujiMain(folder,mode){
   pesan(mode==="pratinjau"?"Menyiapkan pratinjau (tanpa inject)…":"Menyiapkan uji main…");
   try{const d=await octLatar("uji_main_siap",[folder,null,mode||""]);bukaUji(d,folder)}
-  catch(e){alert(e.message)}
+  catch(e){kabar(e.message)}
 }
 /** Buka Uji main; sesi dicatat agar laporannya diolah saat kembali ke aplikasi. */
 function bukaUji(d,folder){
-  if(!OCT.ujiMain){alert("Perbarui aplikasi untuk memakai uji main.");return}
+  if(!OCT.ujiMain){kabar("Perbarui aplikasi untuk memakai uji main.");return}
   try{localStorage.setItem("ujiAktif",folder||S.game||"")}catch(e){}
-  const g=OCT.ujiMain(JSON.stringify(d));if(g){localStorage.removeItem("ujiAktif");alert(g)}
+  const g=OCT.ujiMain(JSON.stringify(d));if(g){localStorage.removeItem("ujiAktif");kabar(g)}
 }
 /** Kembali dari Uji main: olah sesi (teks lolos, kepanjangan, huruf, cakupan) lalu tampilkan laporan / buka editor. */
 async function cekSesiUji(){
@@ -1569,7 +1654,7 @@ function profilTokoh(folder){
         (belum.length?'<div class="judulb"><span>Pembicara di naskah yang belum punya profil</span></div><div class="kartu">'+belum.slice(0,30).map(p=>'<button class="fol" data-tp="'+esc(p.nama)+'" style="width:100%;text-align:left"><span class="t">+ '+esc(p.nama)+'<span class="mut kecil"> · '+p.n+' baris</span></span></button>').join("")+'</div>':'')+
         '<button class="btn lebar" id="tTambah">+ Tambah tokoh</button>';
     };
-    const simpan=psn=>{try{oct("tokoh_simpan",[folder,T]);pesan(psn);if(S.ruang==="istilah") try{rRuang()}catch(e){}}catch(e){alert(e.message);return false}return true};
+    const simpan=psn=>{try{oct("tokoh_simpan",[folder,T]);pesan(psn);if(S.ruang==="istilah") try{rRuang()}catch(e){}}catch(e){kabar(e.message);return false}return true};
     const ubah=(i,asliBaru)=>{
       const t=i==null?{asli:asliBaru||"",latin:"",tetap:false,gender:"",gaya:"",contoh:""}:T[i];
       lembar(i==null?"Tambah tokoh":"Profil "+t.asli,
@@ -1591,7 +1676,7 @@ function profilTokoh(folder){
             const lama=T.slice();if(i==null) T.push(baru); else T[i]=baru;
             if(simpan("Profil disimpan")) buka(); else T=lama;
           };
-          if($("tHapus")) $("tHapus").onclick=()=>{if(!confirm("Hapus profil '"+t.asli+"'?")) return;const lama=T.slice();T.splice(i,1);if(simpan("Profil dihapus")) buka(); else T=lama};
+          if($("tHapus")) $("tHapus").onclick=async()=>{if(!await tanya("Hapus profil '"+t.asli+"'?",{ok:"Hapus",bahaya:true})) return;const lama=T.slice();T.splice(i,1);if(simpan("Profil dihapus")) buka(); else T=lama};
         });
     };
     const buka=()=>lembar("Profil tokoh ("+T.length+")",daftarH(),el=>{
@@ -1694,7 +1779,7 @@ function rRuang(){
     h+='<div class="kartu kecil"><b>Tingkat</b><br>• <b>Ringan</b>: hanya PNG, tampilan tidak berubah<br>• <b>Sedang</b>: kualitas 85%<br>• <b>Kuat</b>: kualitas 75%</div>';
     h+=lk("15",ik("kompres"),"Mulai kecilkan ukuran","Kamu akan ditanya tingkat dan tempat hasilnya.","utama");
     h+='<div class="judulb"><span>Hasil</span></div><div class="kartu">'+(s.hasil_kompres.length?s.hasil_kompres.map((a,i)=>'<div class="hasil"><div class="t"><b>'+esc(a.nama)+'</b><br><span class="mut kecil">'+esc(a.ukuran)+' · '+esc(a.waktu)+'</span><code>'+esc(a.path)+'</code></div>'+
-      (a.berkas?'<button class="btn" data-bagik="'+i+'">'+ik("bagi",18)+'Bagikan</button>':'<button class="ib" data-salin="'+esc(a.path)+'">'+ik("salin",20)+'</button>')+'</div>').join(""):'<div class="mut">Belum ada.</div>')+'</div>';
+      (a.berkas?'<button class="btn" data-bagik="'+i+'">'+ik("bagi",18)+'Bagikan</button>':'<button class="ib" data-salin="'+esc(a.path)+'" title="Salin alamat" aria-label="Salin alamat">'+ik("salin",20)+'</button>')+'</div>').join(""):'<div class="mut">Belum ada.</div>')+'</div>';
     h+='<div class="mut kecil">Main di Android: buka folder hasil lewat JoiPlay atau pemutar lain.</div>';
   } else if(r==="pulih"){
     h+='<div class="pesan ok">Setiap kali terjemahan dimasukkan ke game, file asli dicadangkan dan dibuat titik pulih.</div>';
@@ -1766,10 +1851,10 @@ function rKamus(){
   $("kIsi").innerHTML=h;
   const aktif=v=>{try{oct("kamus_global_aktif",[v]);pesan(v?"Kamus global dinyalakan":"Kamus global dimatikan");rKamus()}catch(e){pesan(e.message)}};
   if($("kNyala")) $("kNyala").onclick=()=>aktif(true);
-  $("kTmxE").onclick=async()=>{let r;pesan("Mengekspor…");try{r=await octLatar("ekspor_tmx",[])}catch(e){alert(e.message);return}
+  $("kTmxE").onclick=async()=>{let r;pesan("Mengekspor…");try{r=await octLatar("ekspor_tmx",[])}catch(e){kabar(e.message);return}
     lembar("Ekspor TMX",'<div class="pesan ok"><b>'+esc(r.nama)+'</b><br>'+r.jumlah+' pasangan terjemahan · '+esc(r.ukuran)+'</div><button class="btn p lebar" id="tBagi">'+ik("bagi",18)+'Bagikan</button>',()=>{$("tBagi").onclick=()=>{const g=OCT.bagikan(r.path);if(g) pesan(g)}})};
   $("kTmxI").onclick=()=>{pesan("Pilih berkas .tmx");OCT.pilihBerkas()};
-  if($("kMati")) $("kMati").onclick=()=>{if(confirm("Matikan kamus global? Isinya tidak dihapus, hanya tidak dipakai.")) aktif(false)};
+  if($("kMati")) $("kMati").onclick=async()=>{if(await tanya("Matikan kamus global? Isinya tidak dihapus, hanya tidak dipakai.",{ok:"Matikan"})) aktif(false)};
   if($("kLagi")) $("kLagi").onclick=()=>{S.batasKG=batas+300;const y=window.scrollY;rKamus();window.scrollTo(0,y)};
   $("kCari").oninput=function(){S.cariKG=this.value;S.batasKG=150;const p=this.selectionStart;clearTimeout(S._kgT);
     S._kgT=setTimeout(()=>{rKamus();const c=$("kCari");c.focus();c.setSelectionRange(p,p)},250)};
@@ -1788,14 +1873,14 @@ function rKamus(){
         const pasangHps=()=>el.querySelectorAll("[data-hps]").forEach(b=>b.onclick=()=>{b.parentNode.remove()});
         pasangHps();
         $("kgPlus").onclick=()=>{if(el.querySelectorAll(".kgArti").length>=4){pesan("Paling banyak 4 terjemahan");return}$("kgDaf").insertAdjacentHTML("beforeend",baris(""));pasangHps();const a=el.querySelectorAll(".kgArti input");a[a.length-1].focus()};
-        const kirimKG=(daf,psn)=>{try{oct("kamus_global_simpan",[x.k,daf,i==null?$("kgAsli").value:null]);pesan(psn);tutupLembar();rKamus()}catch(e){alert(e.message)}};
-        $("kgSimpan").onclick=()=>{
+        const kirimKG=(daf,psn)=>{try{oct("kamus_global_simpan",[x.k,daf,i==null?$("kgAsli").value:null]);pesan(psn);tutupLembar();rKamus()}catch(e){kabar(e.message)}};
+        $("kgSimpan").onclick=async()=>{
           const daf=[...el.querySelectorAll(".kgArti input")].map(e=>e.value.trim()).filter(Boolean);
           if(i==null&&!$("kgAsli").value.trim()){pesan("Teks asli belum diisi");return}
-          if(!daf.length){if(i==null){pesan("Terjemahan belum diisi");return}if(!confirm("Semua terjemahan dibuang. Hapus teks ini dari kamus?")) return}
+          if(!daf.length){if(i==null){pesan("Terjemahan belum diisi");return}if(!await tanya("Semua terjemahan dibuang. Hapus teks ini dari kamus?",{ok:"Hapus",bahaya:true})) return}
           kirimKG(daf,daf.length?"Kamus disimpan":"Teks dihapus dari kamus");
         };
-        if($("kgHapus")) $("kgHapus").onclick=()=>{if(confirm("Hapus '"+x.asli+"' dari kamus global?")) kirimKG([],"Teks dihapus dari kamus")};
+        if($("kgHapus")) $("kgHapus").onclick=async()=>{if(await tanya("Hapus '"+x.asli+"' dari kamus global?",{ok:"Hapus",bahaya:true})) kirimKG([],"Teks dihapus dari kamus")};
         if(i==null) setTimeout(()=>$("kgAsli").focus(),250);
       });
   };
@@ -1829,12 +1914,12 @@ async function rBerkas(s){
   $("rIsi").querySelectorAll("[data-pi]").forEach(b=>b.onclick=()=>{const x=isi[+b.getAttribute("data-pi")];
     if(x.jenis==="folder"||x.jenis==="arsip"){S.pjRel=x.rel;S.pjCari="";rBerkas(s)}else pjBuka(s,x)});
   if($("pjCari")) $("pjCari").oninput=e=>{S.pjCari=e.target.value;clearTimeout(S.pjT);S.pjT=setTimeout(()=>{rBerkas(s).then(()=>{const c=$("pjCari");if(c){c.focus();c.setSelectionRange(c.value.length,c.value.length)}})},300)};
-  if($("pjZip")) $("pjZip").onclick=async()=>{pesan("Menyiapkan ZIP…");let r;try{r=await octLatar("pj_ekspor_folder",[s.folder,rel])}catch(e){alert(e.message);return}
+  if($("pjZip")) $("pjZip").onclick=async()=>{pesan("Menyiapkan ZIP…");let r;try{r=await octLatar("pj_ekspor_folder",[s.folder,rel])}catch(e){kabar(e.message);return}
     if(!r.jumlah){pesan("Tidak ada berkas yang bisa disimpan di folder ini.");return}const g=OCT.bagikan(r.path);pesan(g||(r.jumlah+" berkas disimpan ("+r.ukuran+")"))};
 }
 async function pjBuka(s,x){
   pesan("Membuka "+x.nama+"…");
-  let h;try{h=await octLatar("pj_buka",[s.folder,x.rel])}catch(e){alert("Tidak bisa dibuka: "+e.message);return}
+  let h;try{h=await octLatar("pj_buka",[s.folder,x.rel])}catch(e){kabar("Tidak bisa dibuka: "+e.message);return}
   let isi='<div class="mut kecil" style="margin-bottom:8px">'+esc(h.format)+' · '+esc(h.uk)+(h.lebar?' · '+h.lebar+'×'+h.tinggi+' px':'')+'</div>';
   if(h.url&&h.jenis==="gambar") isi+='<div style="background:repeating-conic-gradient(#8884 0 25%,transparent 0 50%) 0 0/16px 16px;border-radius:10px;text-align:center;padding:6px"><img src="'+h.url+'" style="max-width:100%;max-height:55vh;'+(Math.max(h.lebar||0,h.tinggi||0)<200?'width:'+Math.round(200*(h.lebar||1)/Math.max(h.lebar||1,h.tinggi||1))+'px;image-rendering:pixelated':'')+'"></div>';
   else if(h.url&&h.jenis==="audio") isi+='<audio controls src="'+h.url+'" style="width:100%"></audio>';
@@ -1851,11 +1936,11 @@ async function pjBuka(s,x){
   if(!h.bisa_ganti&&(h.jenis==="gambar"||h.jenis==="audio")) isi+='<div class="mut kecil" style="margin-top:8px">Berkas di dalam arsip ini hanya bisa dilihat &amp; disimpan: game membacanya langsung dari arsip.</div>';
   else if(h.bisa_ganti) isi+='<div class="mut kecil" style="margin-top:8px">Simpan sebagai '+(h.jenis==="gambar"?'PNG':'berkas biasa')+', sunting di aplikasi lain, lalu ketuk <b>Ganti</b>. Ukuran gambar disamakan otomatis dan formatnya dikembalikan seperti aslinya'+(/MV|TLG|XYZ/.test(h.format)?' ('+esc(h.format.split(" ")[0])+')':'')+'.</div>';
   lembar(h.nama,isi,el=>{
-    if($("pjSimpan")) $("pjSimpan").onclick=async()=>{let r;try{r=await octLatar("pj_ekspor",[s.folder,x.rel])}catch(e){alert(e.message);return}const g=OCT.bagikan(r.path);pesan(g||("Disimpan: "+r.nama))};
+    if($("pjSimpan")) $("pjSimpan").onclick=async()=>{let r;try{r=await octLatar("pj_ekspor",[s.folder,x.rel])}catch(e){kabar(e.message);return}const g=OCT.bagikan(r.path);pesan(g||("Disimpan: "+r.nama))};
     if($("pjGanti")) $("pjGanti").onclick=()=>{window._tungguBerkas=async(path,psn)=>{if(!path){if(psn) pesan(psn);return}
-      pesan("Memasang pengganti…");try{const r=await octLatar("pj_ganti",[s.folder,x.rel,path]);tutupLembar();pesan("Pengganti siap"+(r.catatan.length?" ("+r.catatan.join(", ")+")":"")+". Jalankan Masukkan ke game.");}catch(e){alert(e.message)}};
+      pesan("Memasang pengganti…");try{const r=await octLatar("pj_ganti",[s.folder,x.rel,path]);tutupLembar();pesan("Pengganti siap"+(r.catatan.length?" ("+r.catatan.join(", ")+")":"")+". Jalankan Masukkan ke game.");}catch(e){kabar(e.message)}};
       OCT.pilihBerkas()};
-    if($("pjBatal")) $("pjBatal").onclick=async()=>{try{await octLatar("pj_batal",[s.folder,x.rel]);tutupLembar();pesan("Pengganti dihapus.")}catch(e){alert(e.message)}};
+    if($("pjBatal")) $("pjBatal").onclick=async()=>{try{await octLatar("pj_batal",[s.folder,x.rel]);tutupLembar();pesan("Pengganti dihapus.")}catch(e){kabar(e.message)}};
   });
 }
 function rIstilah(s){
@@ -1884,7 +1969,7 @@ function rIstilah(s){
     '<div class="baris" style="margin-top:10px">'+((d.ada_ringkasan||d.diekstrak)?'<button class="btn" id="iTokoh">👥 Profil tokoh</button>':'')+(d.ada_ringkasan?'<button class="btn" id="iRingEdit">'+ik("edit",18)+'Lihat / ubah</button>':'')+
     (d.diekstrak?'<button class="btn" id="iRingAI">'+ik("kilat",18)+(d.ada_ringkasan?'Buat ulang':'Buat dengan AI')+'</button>':'')+'</div></div>';
   $("rIsi").innerHTML=h;
-  const simpan=(baru,psn)=>{try{oct("istilah_simpan",[s.folder,baru]);pesan(psn);tutupLembar();rRuang()}catch(e){alert(e.message)}};
+  const simpan=(baru,psn)=>{try{oct("istilah_simpan",[s.folder,baru]);pesan(psn);tutupLembar();rRuang()}catch(e){kabar(e.message)}};
   const edit=i=>{
     const x=i==null?{asli:"",tl:"",auto:false}:it[i],tetap=x.tl==="=";
     lembar(i==null?"Tambah istilah":"Ubah istilah",
@@ -1894,23 +1979,23 @@ function rIstilah(s){
       '<div class="baris"><button class="btn p" id="eSimpan">Simpan</button>'+(i==null?'':'<button class="btn bahaya" id="eHapus">'+ik("hapus",18)+'Hapus</button>')+'</div>',
       el=>{
         $("eTetap").onchange=function(){$("eTl").disabled=this.checked};
-        $("eSimpan").onclick=()=>{
+        $("eSimpan").onclick=async()=>{
           const a=$("eAsli").value.trim(),t=$("eTetap").checked?"=":$("eTl").value.trim();
           if(!a){pesan("Teks asli belum diisi");return}
           if(a.includes("=")){pesan("Teks asli tidak boleh memuat tanda =");return}
-          if(it.some((y,j)=>j!==i&&y.asli.toLowerCase()===a.toLowerCase())&&!confirm("'"+a+"' sudah ada di daftar. Ganti yang lama?")) return;
+          if(it.some((y,j)=>j!==i&&y.asli.toLowerCase()===a.toLowerCase())&&!await tanya("'"+a+"' sudah ada di daftar. Ganti yang lama?",{ok:"Ganti"})) return;
           let baru=it.slice();
           if(i==null) baru.push({asli:a,tl:t,auto:false}); else baru[i]={asli:a,tl:t,auto:x.auto};
           const k=i==null?baru.length-1:i;
           baru=baru.filter((y,j)=>j===k||y.asli.toLowerCase()!==a.toLowerCase());
           simpan(baru,"Istilah disimpan");
         };
-        if($("eHapus")) $("eHapus").onclick=()=>{if(!confirm("Hapus '"+x.asli+"' dari daftar?")) return;simpan(it.filter((_,j)=>j!==i),"Istilah dihapus")};
+        if($("eHapus")) $("eHapus").onclick=async()=>{if(!await tanya("Hapus '"+x.asli+"' dari daftar?",{ok:"Hapus",bahaya:true})) return;simpan(it.filter((_,j)=>j!==i),"Istilah dihapus")};
         if(i==null) setTimeout(()=>$("eAsli").focus(),250);
       });
   };
   $("iTambah").onclick=()=>edit(null);
-  $("rIsi").querySelectorAll("[data-ambil]").forEach(b=>b.onclick=()=>{try{const r=oct("istilah_ambil",[s.folder,b.getAttribute("data-ambil")]);pesan(r.jumlah?r.jumlah+" istilah ditambahkan":"Tidak ada istilah baru");rRuang()}catch(e){alert(e.message)}});
+  $("rIsi").querySelectorAll("[data-ambil]").forEach(b=>b.onclick=()=>{try{const r=oct("istilah_ambil",[s.folder,b.getAttribute("data-ambil")]);pesan(r.jumlah?r.jumlah+" istilah ditambahkan":"Tidak ada istilah baru");rRuang()}catch(e){kabar(e.message)}});
   $("rIsi").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>edit(+b.getAttribute("data-i")));
   if($("iCari")) $("iCari").oninput=function(){S.cariIst=this.value;const p=this.selectionStart;rRuang();const c=$("iCari");c.focus();c.setSelectionRange(p,p)};
   if($("iUsul")) $("iUsul").onclick=()=>jalankan("istilah",[S.game,"1"],"Cari usulan istilah");
@@ -1921,7 +2006,7 @@ function rIstilah(s){
     let t;try{t=oct("baca",[d.ringkasan])}catch(e){pesan(e.message);return}
     lembar("Ringkasan cerita & tokoh",'<div class="mut kecil">Bagian atas: ringkasan cerita. Di bawah baris <b>TOKOH:</b> satu tokoh per baris, bentuknya <code>nama asli -&gt; nama Latin | keterangan (gaya bicara)</code>.</div>'+
       '<textarea class="isian" id="eRing" spellcheck="false">'+esc(t)+'</textarea><button class="btn p lebar" id="eRingSimpan">Simpan</button>',
-      ()=>{$("eRingSimpan").onclick=()=>{try{oct("tulis",[d.ringkasan,$("eRing").value]);pesan("Ringkasan disimpan");tutupLembar();rRuang()}catch(e){alert(e.message)}}});
+      ()=>{$("eRingSimpan").onclick=()=>{try{oct("tulis",[d.ringkasan,$("eRing").value]);pesan("Ringkasan disimpan");tutupLembar();rRuang()}catch(e){kabar(e.message)}}});
   };
   return true;
 }
@@ -2009,8 +2094,8 @@ function editCepat(s,g,x){
       $("ecSalin").onclick=()=>{$("ecTl").value=x.asli;$("ecTl").focus()};
       $("ecEditor").onclick=()=>{tutupLembar();keEditor(s,x.rel,x.id)};
       $("ecSimpan").onclick=()=>{
-        let r;try{r=oct("ubah_entri",[s.folder,x.rel,x.id,$("ecTl").value])}catch(e){alert(e.message);return}
-        if(!r.kode_ok){rRuang();alert("Tersimpan, tetapi kode game di terjemahan masih berbeda dengan teks asli, jadi baris ini akan DILEWATI saat dimasukkan ke game. Samakan kodenya lalu Simpan lagi.");return}
+        let r;try{r=oct("ubah_entri",[s.folder,x.rel,x.id,$("ecTl").value])}catch(e){kabar(e.message);return}
+        if(!r.kode_ok){rRuang();kabar("Tersimpan, tetapi kode game di terjemahan masih berbeda dengan teks asli, jadi baris ini akan DILEWATI saat dimasukkan ke game. Samakan kodenya lalu Simpan lagi.");return}
         tutupLembar();pesan(r.berubah?"Tersimpan. Jalankan langkah 3 agar masuk ke game.":"Tidak ada perubahan");rRuang();
       };
       setTimeout(()=>$("ecTl").focus(),250);
@@ -2030,8 +2115,8 @@ function infoPakai(p){
 }
 function daftarKey(el,jenis,keys,pakai){
   pakai=pakai||[];
-  $(el).innerHTML=keys.length?keys.map((k,i)=>'<div class="keyb"><span>'+esc(k)+infoPakai(pakai[i])+'</span><button class="ib" data-h="'+i+'">'+ik("hapus",20)+'</button></div>').join(""):'<div class="mut kecil" style="margin:6px 0">Belum ada key.</div>';
-  $(el).querySelectorAll("[data-h]").forEach(b=>b.onclick=()=>{if(!confirm("Hapus key ini?")) return;try{oct("hapus_key",[jenis,+b.getAttribute("data-h")]);rSet()}catch(e){pesan(e.message)}});
+  $(el).innerHTML=keys.length?keys.map((k,i)=>'<div class="keyb"><span>'+esc(k)+infoPakai(pakai[i])+'</span><button class="ib" data-h="'+i+'" title="Hapus key" aria-label="Hapus key">'+ik("hapus",20)+'</button></div>').join(""):'<div class="mut kecil" style="margin:6px 0">Belum ada key.</div>';
+  $(el).querySelectorAll("[data-h]").forEach(b=>b.onclick=async()=>{if(!await tanya("Hapus key ini?",{ok:"Hapus",bahaya:true})) return;try{oct("hapus_key",[jenis,+b.getAttribute("data-h")]);rSet()}catch(e){pesan(e.message)}});
 }
 function rSet(){
   let a;try{a=oct("pengaturan_ai")}catch(e){pesan(e.message);return}
@@ -2045,8 +2130,8 @@ function rSet(){
 }
 function simpanKey(jenis,inp){
   const v=$(inp).value.trim();if(!v){pesan("Tempel key-nya dulu di kotak.");return}
-  try{const r=oct("tambah_key",[jenis,v]);$(inp).value="";pesan(r.pesan);if(r.peringatan) alert(r.peringatan);muatData();rSet()}
-  catch(e){alert(e.message)}
+  try{const r=oct("tambah_key",[jenis,v]);$(inp).value="";pesan(r.pesan);if(r.peringatan) kabar(r.peringatan);muatData();rSet()}
+  catch(e){kabar(e.message)}
 }
 $("simpanGemini").onclick=()=>simpanKey("gemini","inGemini");
 $("simpanGroq").onclick=()=>simpanKey("groq","inGroq");
@@ -2063,7 +2148,7 @@ function infoLanjut(){const e=$("lanjutKet");let d=null;try{d=oct("lanjut_kuota_
   $("lanjutBatal").onclick=ev=>{ev.preventDefault();try{oct("lanjut_kuota_batal");OCT.jadwalLanjut&&OCT.jadwalLanjut()}catch(x){}infoLanjut();pesan("Lanjut otomatis dibatalkan")}}
 $("lanjutOto").onchange=function(){try{oct("atur_lanjut_otomatis",[this.checked]);OCT.jadwalLanjut&&OCT.jadwalLanjut();infoLanjut();pesan(this.checked?"Lanjut otomatis aktif":"Lanjut otomatis mati")}catch(e){pesan(e.message)}};
 $("setLog").onclick=async()=>{pesan("Mengumpulkan log…");
-  try{const r=await octLatar("kirim_log",[OCT.infoHp?JSON.parse(OCT.infoHp()):{}]);const g=OCT.bagikan(r.path);if(g) alert(g+"\n\n"+r.path)}catch(e){alert(e.message)}};
+  try{const r=await octLatar("kirim_log",[OCT.infoHp?JSON.parse(OCT.infoHp()):{}]);const g=OCT.bagikan(r.path);if(g) kabar(g+"\n\n"+r.path)}catch(e){kabar(e.message)}};
 
 // ---- penyedia lain (kompatibel OpenAI) ----
 let PL_CONTOH={};
@@ -2071,11 +2156,11 @@ function rLain(){
   let d;try{d=oct("penyedia_lain_daftar")}catch(e){return}
   PL_CONTOH=d.contoh||{};
   if($("plContoh").options.length<2) Object.keys(PL_CONTOH).forEach(k=>{const o=document.createElement("option");o.value=k;o.textContent=PL_CONTOH[k].nama;$("plContoh").appendChild(o)});
-  $("dafLain").innerHTML=d.daftar.length?d.daftar.map(p=>'<div class="keyb"><span><b>'+esc(p.nama)+'</b> · '+esc(p.model)+'<br><span class="mut kecil">'+esc(p.base)+' · '+p.key.length+' key</span></span><button class="ib" data-pl="'+p.i+'">'+ik("hapus",20)+'</button></div>').join(""):'<div class="mut kecil" style="margin:6px 0">Belum ada.</div>';
-  $("dafLain").querySelectorAll("[data-pl]").forEach(b=>b.onclick=()=>{if(!confirm("Hapus penyedia ini beserta key-nya?")) return;try{oct("penyedia_lain_hapus",[+b.getAttribute("data-pl")]);rLain()}catch(e){pesan(e.message)}});
+  $("dafLain").innerHTML=d.daftar.length?d.daftar.map(p=>'<div class="keyb"><span><b>'+esc(p.nama)+'</b> · '+esc(p.model)+'<br><span class="mut kecil">'+esc(p.base)+' · '+p.key.length+' key</span></span><button class="ib" data-pl="'+p.i+'" title="Hapus penyedia" aria-label="Hapus penyedia '+esc(p.nama)+'">'+ik("hapus",20)+'</button></div>').join(""):'<div class="mut kecil" style="margin:6px 0">Belum ada.</div>';
+  $("dafLain").querySelectorAll("[data-pl]").forEach(b=>b.onclick=async()=>{if(!await tanya("Hapus penyedia ini beserta key-nya?",{ok:"Hapus",bahaya:true})) return;try{oct("penyedia_lain_hapus",[+b.getAttribute("data-pl")]);rLain()}catch(e){pesan(e.message)}});
 }
 $("plContoh").onchange=function(){const c=PL_CONTOH[this.value];if(!c) return;$("plNama").value=c.nama;$("plBase").value=c.base;$("plModel").value=c.model;$("plKey").focus()};
-$("plSimpan").onclick=()=>{try{oct("penyedia_lain_tambah",[$("plNama").value,$("plBase").value,$("plKey").value,$("plModel").value]);$("plKey").value="";pesan("Penyedia tersimpan");rLain();muatData()}catch(e){alert(e.message)}};
+$("plSimpan").onclick=()=>{try{oct("penyedia_lain_tambah",[$("plNama").value,$("plBase").value,$("plKey").value,$("plModel").value]);$("plKey").value="";pesan("Penyedia tersimpan");rLain();muatData()}catch(e){kabar(e.message)}};
 // ---- mesin terjemahan non-AI ----
 const KET_MODE={ai:"Semua kalimat diterjemahkan AI (seperti biasa). Tombol 🌐 di editor tetap bisa dipakai untuk membantu.",
   cadangan:"Kalimat yang gagal atau tersisa karena kuota AI habis diisi Google/DeepL, lalu diberi label <b>🌐 dari mesin</b> agar mudah dicek di editor.",
@@ -2090,8 +2175,8 @@ function rMesin(){
   $("mStatus").innerHTML=m.daftar.filter(x=>x.id===m.mesin||x.karakter||x.jeda_detik).map(x=>'<div class="keyb"><span><b>'+esc(x.nama.split(" (")[0])+'</b><br><span class="mut kecil">Hari ini: '+x.karakter.toLocaleString("id-ID")+' / '+x.batas.toLocaleString("id-ID")+' karakter · '+x.req+' permintaan'+
     (x.jeda_detik?'<br><b style="color:var(--wr)">Dijeda '+Math.ceil(x.jeda_detik/60)+' menit lagi</b> ('+esc(x.alasan||"dibatasi")+')':'')+(x.siap&&x.id===m.mesin?'<br><b style="color:var(--wr)">'+esc(x.siap)+'</b>':'')+'</span></span>'+
     '<button class="btn" data-mb="'+x.id+'" style="min-height:34px;padding:2px 10px">Batas</button>'+(x.jeda_detik?'<button class="btn" data-mj="'+x.id+'" style="min-height:34px;padding:2px 10px;margin-left:6px">Coba lagi</button>':'')+'</div>').join("");
-  $("mStatus").querySelectorAll("[data-mb]").forEach(b=>b.onclick=()=>{const id=b.getAttribute("data-mb"),x=m.daftar.find(y=>y.id===id);
-    const v=prompt("Batas karakter per hari untuk "+x.nama.split(" (")[0]+" (kosongkan untuk bawaan):",x.batas);if(v===null) return;
+  $("mStatus").querySelectorAll("[data-mb]").forEach(b=>b.onclick=async()=>{const id=b.getAttribute("data-mb"),x=m.daftar.find(y=>y.id===id);
+    const v=await minta("Batas karakter per hari untuk "+x.nama.split(" (")[0]+" (kosongkan untuk bawaan):",x.batas,{angka:true});if(v===null) return;
     const bt={};bt[id]=v.trim()?v.replace(/\D/g,""):"";try{oct("atur_mesin",[{batas:bt}]);rMesin()}catch(e){pesan(e.message)}});
   $("mStatus").querySelectorAll("[data-mj]").forEach(b=>b.onclick=()=>{try{oct("atur_mesin",[{lepas_jeda:b.getAttribute("data-mj")}]);rMesin();pesan("Jeda dilepas. Jangan terlalu sering agar tidak dibatasi lebih lama.")}catch(e){pesan(e.message)}});
 }
@@ -2099,8 +2184,8 @@ $("mMode").querySelectorAll("button").forEach(b=>b.onclick=()=>{try{oct("atur_me
 $("mPilih").onchange=function(){try{oct("atur_mesin",[{mesin:this.value}]);rMesin()}catch(e){pesan(e.message)}};
 $("mHemat").onchange=function(){try{oct("atur_mesin",[{hemat:this.checked}]);pesan(this.checked?"Mode hemat aktif: hasil AI diambil belakangan":"Mode hemat mati")}catch(e){pesan(e.message)}};
 $("mTombol").onchange=function(){try{oct("atur_mesin",[{tombol:this.checked}]);pesan(this.checked?"Tombol 🌐 tampil di editor":"Tombol 🌐 disembunyikan")}catch(e){pesan(e.message)}};
-$("simpanDeepl").onclick=()=>{try{oct("atur_mesin",[{deepl_key:$("inDeepl").value}]);$("inDeepl").value="";pesan("Key DeepL tersimpan");rMesin()}catch(e){alert(e.message)}};
-$("simpanGkey").onclick=()=>{try{oct("atur_mesin",[{google_key:$("inGkey").value}]);$("inGkey").value="";pesan("Key Google tersimpan");rMesin()}catch(e){alert(e.message)}};
+$("simpanDeepl").onclick=()=>{try{oct("atur_mesin",[{deepl_key:$("inDeepl").value}]);$("inDeepl").value="";pesan("Key DeepL tersimpan");rMesin()}catch(e){kabar(e.message)}};
+$("simpanGkey").onclick=()=>{try{oct("atur_mesin",[{google_key:$("inGkey").value}]);$("inGkey").value="";pesan("Key Google tersimpan");rMesin()}catch(e){kabar(e.message)}};
 $("ambilDeepl").onclick=()=>OCT.bukaTautan("https://www.deepl.com/pro-api");
 function rTujuan(v){S.tujuan=v;$("tujuanBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===v))}
 $("tujuanBhs").querySelectorAll("button").forEach(b=>b.onclick=()=>{const v=b.getAttribute("data-v");
@@ -2152,13 +2237,13 @@ function bukaProyek(){
     '<div class="mut kecil">'+x.selesai+'/'+x.total+' kalimat ('+x.persen+'%) · '+esc(x.ukuran)+' · disentuh '+x.hari+' hari lalu'+(x.sudah_inject?' · sudah di-inject':'')+'</div>'+
     '<div class="baris" style="margin-top:6px"><button class="btn kecil" data-pjh="'+i+'">Hapus proyek</button></div></div>').join("");
   lembar("Kelola proyek",h,el=>{
-    const bersih=m=>{try{const r=oct("bersihkan_cepat",[m]);pesan(r.berkas+" item dihapus, "+r.teks+" lega");bukaProyek()}catch(e){alert(e.message)}};
+    const bersih=m=>{try{const r=oct("bersihkan_cepat",[m]);pesan(r.berkas+" item dihapus, "+r.teks+" lega");bukaProyek()}catch(e){kabar(e.message)}};
     el.querySelector("#pjAman").onclick=()=>bersih("aman");
-    el.querySelector("#pjMenyeluruh").onclick=()=>{if(confirm("Hapus juga cache kompres & arsip yang dibongkar? (dibuat ulang bila diperlukan; terjemahan tidak terhapus)")) bersih("menyeluruh")};
-    el.querySelectorAll("[data-pjh]").forEach(b=>b.onclick=()=>{const x=ps[+b.dataset.pjh];
-      if(!confirm("Hapus proyek "+x.nama+"? Terjemahan ("+x.selesai+" kalimat) ikut terhapus.")) return;
-      const cad=x.asli>0&&confirm("Hapus juga cadangan file asli ("+fmtMB(x.asli)+")? Tanpa cadangan, game yang sudah di-inject tidak bisa dipulihkan ke aslinya.");
-      try{const r=oct("proyek_hapus",[x.nama,cad]);pesan(r.teks+" lega");bukaProyek()}catch(e){alert(e.message)}});
+    el.querySelector("#pjMenyeluruh").onclick=async()=>{if(await tanya("Hapus juga cache kompres & arsip yang dibongkar? (dibuat ulang bila diperlukan; terjemahan tidak terhapus)",{ok:"Bersihkan"})) bersih("menyeluruh")};
+    el.querySelectorAll("[data-pjh]").forEach(b=>b.onclick=async()=>{const x=ps[+b.dataset.pjh];
+      if(!await tanya("Hapus proyek "+x.nama+"? Terjemahan ("+x.selesai+" kalimat) ikut terhapus.",{ok:"Hapus proyek",bahaya:true})) return;
+      const cad=x.asli>0&&await tanya("Hapus juga cadangan file asli ("+fmtMB(x.asli)+")? Tanpa cadangan, game yang sudah di-inject tidak bisa dipulihkan ke aslinya.",{ok:"Hapus cadangan",batal:"Simpan cadangan",bahaya:true});
+      try{const r=oct("proyek_hapus",[x.nama,cad]);pesan(r.teks+" lega");bukaProyek()}catch(e){kabar(e.message)}});
   });
 }
 $("setProyek").onclick=bukaProyek;
@@ -2200,7 +2285,7 @@ async function bukaPlugin(segar){
   el.querySelectorAll("[data-berkas]").forEach(b=>b.onclick=()=>{
     window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("plugin_pasang",[b.dataset.berkas,path],"Memasang plugin")};
     pesan("Pilih berkas APK pemutarnya");OCT.pilihBerkas()});
-  el.querySelectorAll("[data-hapus]").forEach(b=>b.onclick=()=>{if(!confirm("Hapus plugin ini? Bisa diunduh lagi nanti.")) return;
+  el.querySelectorAll("[data-hapus]").forEach(b=>b.onclick=async()=>{if(!await tanya("Hapus plugin ini? Bisa diunduh lagi nanti.",{ok:"Hapus",bahaya:true})) return;
     try{pesan(oct("plugin_hapus",[b.dataset.hapus])+" lega");bukaPlugin()}catch(e){pesan(e.message)}});
 }
 $("setPlugin").onclick=()=>bukaPlugin();
@@ -2331,12 +2416,12 @@ function jelajahi(path){
   $("fDaf").innerHTML=d.folder.map((f,i)=>'<div class="fol" data-i="'+i+'"><span style="color:var(--ac)">'+ik("folder")+'</span><span class="t">'+esc(f.nama)+(f.game?' <span class="chip">game: '+esc(f.game)+'</span>':'')+'</span>'+ik("kanan")+'</div>').join("")||'<div class="kosong">Tidak ada subfolder.</div>';
   $("fDaf").querySelectorAll("[data-i]").forEach(e=>e.onclick=()=>jelajahi(d.folder[+e.getAttribute("data-i")].path));
 }
-function pakaiFolder(p){
+async function pakaiFolder(p){
   try{
-    if(modeF==="kerja"){if(!confirm("Jadikan folder ini folder kerja?\n"+p)) return;const g=OCT.gantiRoot(p);if(g){pesan(g);return}tutupFolder();tampil("lMuat");setTimeout(cekSiap,400);return}
+    if(modeF==="kerja"){if(!await tanya("Jadikan folder ini folder kerja?\n"+p,{ok:"Jadikan folder kerja"})) return;const g=OCT.gantiRoot(p);if(g){pesan(g);return}tutupFolder();tampil("lMuat");setTimeout(cekSiap,400);return}
     if(modeF==="induk"){const r=oct("pakai_folder_induk",[p]);tutupFolder();muatData();pesan(r.jumlah+" game ditambahkan");keTab("tGame");return}
     const r=oct("pakai_folder",[p]);tutupFolder();muatData();pesan(r.nama+" ditambahkan");S.tab="tGame";S.tumpuk=[];bukaGame(r.folder);
-  }catch(e){alert(e.message)}
+  }catch(e){kabar(e.message)}
 }
 
 // ---------------- PROSES (konsol + pertanyaan) ----------------
@@ -2449,12 +2534,12 @@ function lukisKonsol(){
   if(bawah) window.scrollTo(0,document.body.scrollHeight);
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&layarAktif()==="sProses") lukisKonsol()});
-function jalankan(jenis,arg,judul){
+async function jalankan(jenis,arg,judul){
   const nmGame=(S.st&&S.game&&S.st.folder===S.game)?S.st.nama:"";
   const jdl=(judul||"Proses")+(nmGame?" · "+nmGame:"");
   try{oct("mulai",[jenis,arg,jdl])}catch(e){
     if(/Masih ada proses/.test(e.message)&&jenis!=="pengaturan"&&jenis!=="panduan"){
-      if(confirm("Masih ada proses yang berjalan.\n\nMasukkan \""+jdl+"\" ke antrean? Proses ini dimulai otomatis setelah yang sekarang selesai.")){
+      if(await tanya("Masih ada proses yang berjalan.\n\nMasukkan \""+jdl+"\" ke antrean? Proses ini dimulai otomatis setelah yang sekarang selesai.",{ok:"Masukkan antrean"})){
         try{const r=oct("antre_tambah",[jenis,arg,jdl]);pesan(r.ada?"Sudah ada di antrean":r.mulai?"Dimulai":"Masuk antrean, urutan ke-"+r.posisi)}catch(e2){pesan(e2.message)}
       }
     }else pesan(e.message);
@@ -2533,8 +2618,8 @@ $("pSelesai").onclick=()=>{
   if(h&&h.folder&&layarAktif()!=="sGame"&&layarAktif()!=="sRuang"&&layarAktif()!=="sGbr"){S.tab="tGame";S.tumpuk=[];bukaGame(h.folder);return}
   const id=layarAktif();tampil(id);render(id);
 };
-$("pBatal").onclick=()=>{let ant=[];try{ant=oct("antre_daftar")}catch(e){}
-  if(!confirm("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan."+(ant.length?"\n\nAntrean ("+ant.length+" proses) juga dibatalkan.":""))) return;try{oct("batal")}catch(e){}
+$("pBatal").onclick=async()=>{let ant=[];try{ant=oct("antre_daftar")}catch(e){}
+  if(!await tanya("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan."+(ant.length?"\n\nAntrean ("+ant.length+" proses) juga dibatalkan.":""),{ok:"Hentikan",batal:"Lanjutkan proses",bahaya:true})) return;try{oct("batal")}catch(e){}
   $("pJudul").textContent="Menghentikan…";$("pSub").textContent="Menyimpan hasil dengan aman, tunggu sebentar.";$("pBatal").disabled=true};
 $("pJawab").onclick=()=>{if(tanyaNow) bukaTanya(tanyaNow)};
 
@@ -2664,7 +2749,7 @@ async function rAktif(){
   if(!h) h=kosongHtml("aktif","Belum ada aktivitas","Proses yang berjalan, antrean, dan hasil (APK, patch, game kecil) muncul di sini.");
   el.innerHTML=h;
   if($("aLihat")) $("aLihat").onclick=bukaProses;
-  if($("aHenti")) $("aHenti").onclick=()=>{if(confirm("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan.")){try{oct("batal")}catch(e){}pesan("Menghentikan…")}};
+  if($("aHenti")) $("aHenti").onclick=async()=>{if(await tanya("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan.",{ok:"Hentikan",batal:"Lanjutkan proses",bahaya:true})){try{oct("batal")}catch(e){}pesan("Menghentikan…")}};
   if($("aHapusR")) $("aHapusR").onclick=()=>{try{oct("aktivitas_hapus_riwayat")}catch(e){}rAktif()};
   el.querySelectorAll("[data-ah]").forEach(b=>b.onclick=()=>{try{oct("antre_hapus",[+b.getAttribute("data-ah")])}catch(x){}rAktif()});
   el.querySelectorAll("[data-pasang]").forEach(b=>b.onclick=()=>{const g=OCT.pasang(d.hasil[+b.getAttribute("data-pasang")].path);if(g) pesan(g)});
@@ -2754,10 +2839,10 @@ async function gbThumb(){
     if(g.th[r]){const im=document.createElement("img");im.src=g.th[r];e.replaceWith(im)}else e.classList.remove("sk");
   }
 }
-function gbPindai(files,ulang){
+async function gbPindai(files,ulang){
   const g=S.gb;
   if(!files){const pil=gbPilihan();if(!pil.length){pesan("Pilih minimal satu folder");return}try{oct("gbr_pilih",[g.game,pil])}catch(e){}
-    if(!(S.info&&S.info.ada_key)&&!confirm("Belum ada API key AI. Pindai tulisan memakai Gemini (gratis). Isi key di Pengaturan dulu?\n\nOK = tetap lanjut")) return;
+    if(!(S.info&&S.info.ada_key)&&!await tanya("Belum ada API key AI. Pindai tulisan memakai Gemini (gratis), jadi isi key di Pengaturan dulu agar pindaian berhasil.",{ok:"Tetap lanjut"})) return;
     g.langkah=3;g.data=null;g.daftar=null;jalankan("gambar_pindai",[g.game,pil,false,null],"Pindai tulisan di gambar");return}
   g.daftar=null;g.data=null;jalankan("gambar_pindai",[g.game,null,!!ulang,files],"Pindai ulang gambar");
 }
@@ -2773,7 +2858,7 @@ async function gbCek(tok){
     $("gbIsi").innerHTML=kosongHtml("gambar","Belum ada tulisan ditemukan",(info?info+". ":"")+"Pilih folder lain atau pindai dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>');
     $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};$("gbBawah").innerHTML="";return}
   g.idx=Math.max(0,Math.min(g.idx||0,L.length-1));const x=L[g.idx],nm=x.rel.split("/").pop().split("::").pop();
-  let h='<div class="gbNav"><button class="ib" id="gbPrev"'+(g.idx?'':' disabled')+'>'+ik("kiri")+'</button><select id="gbLoncat">'+L.map((y,i)=>'<option value="'+i+'"'+(i===g.idx?' selected':'')+'>'+(i+1)+'/'+L.length+' · '+esc(y.rel.split("/").pop().split("::").pop())+(y.lewati?' (dilewati)':y.dibuat?' ✓':'')+'</option>').join("")+'</select><button class="ib" id="gbNext"'+(g.idx<L.length-1?'':' disabled')+'>'+ik("kanan")+'</button></div>';
+  let h='<div class="gbNav"><button class="ib" id="gbPrev" title="Gambar sebelumnya" aria-label="Gambar sebelumnya"'+(g.idx?'':' disabled')+'>'+ik("kiri")+'</button><select id="gbLoncat">'+L.map((y,i)=>'<option value="'+i+'"'+(i===g.idx?' selected':'')+'>'+(i+1)+'/'+L.length+' · '+esc(y.rel.split("/").pop().split("::").pop())+(y.lewati?' (dilewati)':y.dibuat?' ✓':'')+'</option>').join("")+'</select><button class="ib" id="gbNext" title="Gambar berikutnya" aria-label="Gambar berikutnya"'+(g.idx<L.length-1?'':' disabled')+'>'+ik("kanan")+'</button></div>';
   h+='<div class="kartu"><b style="overflow-wrap:anywhere">'+esc(nm)+'</b> '+(x.lewati?'<span class="chip am">dilewati</span>':x.dibuat?'<span class="chip ok">sudah dibuat</span>':'')+'<div class="mut kecil" style="overflow-wrap:anywhere">'+esc(nmFolder(x.folder))+(x.ukuran?' · '+x.ukuran[0]+'×'+x.ukuran[1]:'')+'</div>'+
     '<div class="gbDua"><figure>'+(g.asli[x.rel]?'<img src="'+g.asli[x.rel]+'" alt="">':'<div class="kos sk" id="gbA"></div>')+'<figcaption>Asli</figcaption></figure><figure><div class="kos sk" id="gbH"></div><figcaption>Pratinjau</figcaption></figure></div>'+
     '<div class="mut kecil" style="text-align:center">Gambar '+(g.idx+1)+' dari '+L.length+' · geser untuk pindah</div>';
@@ -2816,6 +2901,7 @@ function gbPrev(x){
 
 // ---------------- tombol kembali Android ----------------
 window.tombolKembali=function(){
+  if(dlgTerbuka()){dlgSelesai&&dlgSelesai(false);return true}
   if(onbTerbuka()){tutupOnb();return true}
   if($("tny")&&$("tny").classList.contains("on")){$("tny").classList.remove("on");return true}
   if($("sheet").classList.contains("on")||(layarAktif()==="sProses"&&tanyaNow)){jawabKembali();return true}
@@ -2827,6 +2913,7 @@ window.tombolKembali=function(){
   }
   if(S.tumpuk.length){mundur();return true}
   if($("bCari").value){$("bCari").value="";$("bCari").oninput();return true}
+  if(S.tab==="tSet"&&$("setCari")&&$("setCari").value){$("setCari").value="";$("setCari").oninput();return true}
   if(S.tab!=="tGame"){keTab("tGame");return true}
   return false;
 };
@@ -2835,8 +2922,8 @@ window.tombolKembali=function(){
 function bisaKembali(){
   if(!ADA||OCT.siap()!=="ok") return false;
   const ak=document.querySelector(".layar.on");if(ak&&(ak.id==="lIzin"||ak.id==="lMuat")) return false;
-  return !!(onbTerbuka()||($("tny")&&$("tny").classList.contains("on"))||["sheet","mFolder","lembar"].some(i=>$(i).classList.contains("on"))||
-    layarAktif()==="sProses"||S.tumpuk.length||$("bCari").value||S.tab!=="tGame");
+  return !!(dlgTerbuka()||onbTerbuka()||($("tny")&&$("tny").classList.contains("on"))||["sheet","mFolder","lembar"].some(i=>$(i).classList.contains("on"))||
+    layarAktif()==="sProses"||S.tumpuk.length||$("bCari").value||($("setCari")&&$("setCari").value)||S.tab!=="tGame");
 }
 if(ADA&&OCT.aturKembali){let lama=null;const cek=()=>{let b=true;try{b=bisaKembali()}catch(e){}if(b!==lama){lama=b;try{OCT.aturKembali(b)}catch(e){}}};
   setInterval(()=>{if(!document.hidden) cek()},1000);["click","touchend","input","keyup"].forEach(t=>document.addEventListener(t,()=>setTimeout(cek,0),true))}
