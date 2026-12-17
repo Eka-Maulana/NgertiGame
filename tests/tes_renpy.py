@@ -1,4 +1,5 @@
-"""Uji Ren'Py: ekstrak .rpy (extend, pembicara berupa string, string multi-baris).
+"""Uji Ren'Py: ekstrak .rpy (extend, pembicara berupa string, string multi-baris) dan teks UI
+(nama Character, renpy.notify, _(), text/textbutton di screen) dari .rpy dan .rpyc, lalu inject.
 Pakai: python tests/tes_renpy.py <folder_kerja>"""
 import os, sys, io, json, types, pickle, zlib, struct, shutil
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
@@ -44,4 +45,126 @@ assert per_teks[" Semoga baik."]["pembicara"] == "", per_teks[" Semoga baik."]
 assert per_teks["Pilihan pertama"]["kind"] == "pilihan"
 print("  ok: .rpy extend, pembicara string, dialog multi-baris")
 
+# ---------- .rpy: teks UI ----------
+ui = {e["original"]: e.get("kind") for e in hasil if e.get("kind") in P.RPY_JENIS_UI}
+harap = {"Eileen": "nama", "Ibu": "nama", "Narator": "nama", "Skor kamu": "menu", "Lanjutkan": "menu",
+         "Simpan": "menu", "Permainan disimpan": "sistem", "Bab baru terbuka": "sistem"}
+for t, k in harap.items():
+    assert ui.get(t) == k, (t, k, ui)
+assert "[nilai] poin" not in ui and "gambar/latar.png" not in ui, ui
+assert len([e for e in hasil if e["original"] == "Lanjutkan"]) == 1, "duplikat _() di textbutton"
+print("  ok: .rpy nama Character, notify, _(), text/textbutton (interpolasi & berkas dilewati)")
+
+
+# ---------- .rpyc tiruan ----------
+def kelas(modul, nama, atribut):
+    mod = sys.modules.get(modul)
+    if mod is None:
+        mod = types.ModuleType(modul)
+        sys.modules[modul] = mod
+        induk, _, anak = modul.rpartition(".")
+        if induk:
+            kelas_induk = sys.modules.get(induk) or types.ModuleType(induk)
+            sys.modules.setdefault(induk, kelas_induk)
+            setattr(kelas_induk, anak, mod)
+    k = type(nama, (object,), {"__module__": modul})
+    setattr(mod, nama, k)
+
+    def buat(**kw):
+        o = k()
+        o.__dict__.update(atribut)
+        o.__dict__.update(kw)
+        return o
+    return k, buat
+
+
+class PyCode(object):
+    def __getstate__(self):
+        return (1, self.source, ("game/script.rpy", 1), "exec")
+
+    def __setstate__(self, st):
+        self.source = st[1]
+
+
+PyCode.__module__ = "renpy.ast"
+sys.modules.setdefault("renpy", types.ModuleType("renpy"))
+sys.modules.setdefault("renpy.ast", types.ModuleType("renpy.ast"))
+sys.modules["renpy.ast"].PyCode = PyCode
+
+
+def pycode(src):
+    p = PyCode()
+    p.source = src
+    return p
+
+
+_, Say = kelas("renpy.ast", "Say", {"who": None, "what": "", "linenumber": 0})
+_, Define = kelas("renpy.ast", "Define", {"linenumber": 0})
+_, Python = kelas("renpy.ast", "Python", {"linenumber": 0})
+_, Screen = kelas("renpy.ast", "Screen", {"linenumber": 0})
+_, Label = kelas("renpy.ast", "Label", {"linenumber": 0})
+_, SLScreen = kelas("renpy.sl2.slast", "SLScreen", {})
+_, SLDisplayable = kelas("renpy.sl2.slast", "SLDisplayable", {})
+TextKls, _ = kelas("renpy.text.text", "Text", {})
+TbKls, _ = kelas("renpy.ui", "_textbutton", {})
+
+stmts = [
+    Define(linenumber=1, varname="e", code=pycode('Character("Eileen", color="#fff")')),
+    Screen(linenumber=3, screen=SLScreen(name="hud", children=[
+        SLDisplayable(displayable=TextKls, style="text", positional=['"Skor kamu"'], children=[]),
+        SLDisplayable(displayable=TbKls, style="button", positional=['_("Lanjutkan")'], children=[]),
+        SLDisplayable(displayable=TextKls, style="text", positional=['"[nilai] poin"'], children=[]),
+    ])),
+    Label(linenumber=10, name="start", block=[
+        Say(linenumber=11, who="e", what="Halo dari rpyc"),
+        Python(linenumber=12, code=pycode('renpy.notify("Tersimpan")')),
+    ]),
+]
+isi = zlib.compress(pickle.dumps(({"version": 5}, stmts), 2))
+game = os.path.join(R, "GameRenpy", "game")
+os.makedirs(game)
+kepala = b"RENPY RPC2" + struct.pack("<III", 1, 10 + 24, len(isi)) + struct.pack("<III", 0, 0, 0)
+with open(os.path.join(game, "script.rpyc"), "wb") as f:
+    f.write(kepala + isi)
+data = P.rpyc_muat(os.path.join(game, "script.rpyc"))
+hasil_c = []
+P.rpyc_kumpulkan(data[1], "script.rpy", hasil_c, set())
+P.rpyc_kumpulkan_ui(data[1], "script.rpy", hasil_c)
+k_c = {e["original"]: e.get("kind") for e in hasil_c}
+for t, k in {"Halo dari rpyc": "dialog", "Eileen": "nama", "Skor kamu": "menu", "Lanjutkan": "menu", "Tersimpan": "sistem"}.items():
+    assert k_c.get(t) == k, (t, k, k_c)
+assert "[nilai] poin" not in k_c, k_c
+print("  ok: .rpyc nama Character, notify, text/textbutton di screen")
+
+# ---------- inject: dialog lewat filter, UI lewat config.replace_text ----------
+with open(os.path.join(game, "script.rpy"), "w", encoding="utf-8") as f:
+    f.write(RPY)
+pr = P.siapkan_game(os.path.join(R, "GameRenpy"))
+assert pr.engine == "RENPY", pr.engine
+lap = P.Laporan()
+entries = P.renpy_ekstrak(pr)
+for e in entries:
+    e["translation"] = "ID:" + e["original"].strip()
+P.renpy_inject(pr, entries, lap)
+dlg = json.load(open(os.path.join(game, P.RPY_DATA), encoding="utf-8"))
+uij = json.load(open(os.path.join(game, P.RPY_DATA_UI), encoding="utf-8"))
+assert dlg.get("Halo dari rpyc") == "ID:Halo dari rpyc" and "Eileen" not in dlg, dlg
+assert uij.get("Eileen") == "ID:Eileen" and uij.get("Tersimpan") == "ID:Tersimpan", uij
+loader = open(os.path.join(game, P.RPY_LOADER), encoding="utf-8").read()
+assert "config.replace_text" in loader and P.RPY_DATA_UI in loader
+import textwrap
+kode_loader = textwrap.dedent(loader.split("init -999 python:\n", 1)[1])
+
+
+class _Cfg(object):
+    say_menu_text_filter = None
+    replace_text = None
+
+
+cfg = _Cfg()
+renpy_tiruan = types.SimpleNamespace(file=lambda n: open(os.path.join(game, n), "rb"))
+exec(compile(kode_loader, "loader", "exec"), {"renpy": renpy_tiruan, "config": cfg})
+assert cfg.say_menu_text_filter("Halo dari rpyc") == "ID:Halo dari rpyc"
+assert cfg.replace_text("Eileen") == "ID:Eileen" and cfg.replace_text("lain") == "lain"
+print("  ok: inject menulis peta dialog dan peta UI, loader memasang config.replace_text")
 print("LULUS")
