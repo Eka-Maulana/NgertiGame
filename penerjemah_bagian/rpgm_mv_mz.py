@@ -160,6 +160,56 @@ def resolve(data, tokens):
     return cur
 
 
+# ---------- plugin pembungkus baris bawaan game (YEP/VisuMZ MessageCore, dsb.) ----------
+MV_BUNGKUS_PLUGIN = {"nama": ""}        # diisi mv_inject: plugin game yang sudah membungkus dialog sendiri
+RE_TAG_WORDWRAP = re.compile(r"<\s*word\s*wrap\s*>", re.I)
+
+
+def _param_wordwrap(v, dalam=0):
+    """True bila parameter plugin (boleh JSON bersarang, gaya VisuMZ) menyalakan word wrap."""
+    if dalam > 6:
+        return False
+    if isinstance(v, str):
+        t = v.strip()
+        if t[:1] in "{[":
+            try:
+                return _param_wordwrap(json.loads(t), dalam + 1)
+            except ValueError:
+                return False
+        return False
+    if isinstance(v, list):
+        return any(_param_wordwrap(x, dalam + 1) for x in v)
+    if isinstance(v, dict):
+        for k, x in v.items():
+            kk = re.sub(r"[\s_]", "", str(k).lower())
+            if "wordwrap" in kk and str(x).strip().lower() in ("true", "on", "1"):
+                return True
+            if _param_wordwrap(x, dalam + 1):
+                return True
+    return False
+
+
+def mv_plugin_wordwrap(pr):
+    """Nama plugin aktif di js/plugins.js yang menyalakan word wrap untuk semua pesan, atau ""."""
+    js = ci(pr.root, "js")
+    pj = ci(js, "plugins.js") if js else None
+    if not pj:
+        return ""
+    try:
+        _, arr, _ = plugins_js_baca(pj)
+    except Exception:
+        return ""
+    for p in arr:
+        if p.get("status") and _param_wordwrap(p.get("parameters") or {}):
+            return str(p.get("name") or "plugin")
+    return ""
+
+
+def mv_dibungkus_game(tl):
+    """Dialog ini dibungkus oleh plugin game (aktif untuk semua pesan, atau pesan memakai tag <WordWrap>)."""
+    return bool(MV_BUNGKUS_PLUGIN["nama"]) or bool(RE_TAG_WORDWRAP.search(tl or ""))
+
+
 def mv_terapkan(data, daftar, lap):
     """Terapkan terjemahan ke objek JSON (salinan asli). daftar = entri yang sudah valid."""
     ubah_list = {}   # id(list) -> (list, [(i, jenis, tl)])
@@ -227,8 +277,11 @@ def mv_terapkan(data, daftar, lap):
                 j += 1
             kepala = lst[i]
             indent = kepala.get("indent", 0)
-            baris = (bungkus(tl, lebar) if jenis == "dialogue" else bungkus_gulir(tl, lebar)).split("\n")
-            kotak = pecah_kotak(baris, maks) if jenis == "dialogue" else [baris]
+            if jenis == "dialogue" and mv_dibungkus_game(tl):
+                kotak = [tl.split("\n")]   # plugin game membungkus sendiri; dipecah lagi di sini malah memotong kalimat
+            else:
+                baris = (bungkus(tl, lebar) if jenis == "dialogue" else bungkus_gulir(tl, lebar)).split("\n")
+                kotak = pecah_kotak(baris, maks) if jenis == "dialogue" else [baris]
             baru = []
             for k, ck in enumerate(kotak):
                 baru.append(kepala if k == 0 else json.loads(json.dumps(kepala)))
@@ -661,6 +714,9 @@ def mv_ekstrak(pr):
 
 def mv_inject(pr, entries, lap):
     data_dir = ci(pr.root, "data")
+    MV_BUNGKUS_PLUGIN["nama"] = "" if SET.get("mode_bungkus", "otomatis") == "tetap" else mv_plugin_wordwrap(pr)
+    if MV_BUNGKUS_PLUGIN["nama"]:
+        print(f"  Plugin {MV_BUNGKUS_PLUGIN['nama']} sudah membungkus baris dialog; terjemahan tidak dibungkus atau dipecah lagi.")
     per_file = {}
     js_daftar = []
     # file sensitif: kembalikan ke asli (bila pernah disuntik versi lama) dan jangan disentuh lagi

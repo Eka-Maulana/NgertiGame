@@ -48,4 +48,6 @@ if jalan("tes_bungkus_vn.py", os.path.join(kerja, "_bungkus_vn"))[0]:
     sys.exit("GAGAL: tes_bungkus_vn")
 if jalan("tes_simpan_jurnal.py", os.path.join(kerja, "_simpan_jurnal"))[0]:
     sys.exit("GAGAL: tes_simpan_jurnal")
+if jalan("tes_mv_wordwrap.py", os.path.join(kerja, "_mv_wordwrap"))[0]:
+    sys.exit("GAGAL: tes_mv_wordwrap")
 print("LULUS")
