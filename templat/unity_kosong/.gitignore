@@ -1,0 +1,10 @@
+/Library/
+/Temp/
+/Logs/
+/obj/
+/UserSettings/
+/Packages/
+/Assets/Kosong.unity*
+/Assets/Plugins/Android/*.aar*
+*.csproj
+*.sln

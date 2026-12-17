@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NgertiGame: pencatat log APK hasil Porting. Dikemas jadi NgertiPencatat.aar oleh workflow templat-unity. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.ngertigame.catat">
+    <uses-sdk android:minSdkVersion="16" />
+    <application>
+        <provider
+            android:name="id.ngertigame.catat.Pencatat"
+            android:authorities="${applicationId}.ngertipencatat"
+            android:exported="false"
+            android:initOrder="1000" />
+    </application>
+</manifest>

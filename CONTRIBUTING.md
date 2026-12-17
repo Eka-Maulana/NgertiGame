@@ -64,6 +64,7 @@ python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 | `android/alat/` | `pngkecil.c` dan skrip build ffmpeg. |
 | `inti/` | Inti Rust `ngerti_core` (C ABI): `arsip.rs` (RGSS), `biner.rs` (XOR, pindai Unity), `kompresi.rs` (zstd, FastLZ), `glosarium.rs` (Aho-Corasick). Setiap fungsi wajib punya padanan Python yang hasilnya identik (`tests/tes_lanjut.py`). |
 | `tests/` | Uji regresi. |
+| `templat/unity_kosong/` | Proyek Unity kosong (skrip `NgertiTemplat.cs`) dan pencatat log Java; dibangun alur `.github/workflows/templat-unity.yml`. |
 
 Mesin penerjemah (±30.000 baris) dipecah di folder `penerjemah_bagian/`, satu berkas per engine atau fitur. `penerjemah.py` hanya berisi versi, folder kerja, dan daftar `BAGIAN`, lalu menjalankan berkas-berkas itu **berurutan di namespace `penerjemah` sendiri**. Akibatnya:
 
@@ -86,7 +87,7 @@ Mesin penerjemah (±30.000 baris) dipecah di folder `penerjemah_bagian/`, satu b
 | `unreal`, `gamemaker`, `teks_terstruktur`, `godot`, `unity` | engine lain |
 | `apk` | bongkar/kemas APK, *APK dari game PC*, debug & **Uji main** (`peta_uji`, `proses_sesi_uji`, teks lolos) |
 | `plugin_runtime` | pemutar/templat engine tambahan yang diunduh saat dipakai |
-| `porting` | porting game PC ke Android: pemeriksa kelayakan, APK LÖVE/Godot/Unity, tombol layar & tata letaknya |
+| `porting` | porting game PC ke Android: pemeriksa kelayakan, APK LÖVE/Godot/Unity, templat Unity per versi, pembaca log error, tombol layar & tata letaknya |
 | `kompres` | gambar/audio/video |
 | `kamus`, `istilah_mutu`, `ekspor_impor`, `penyimpanan` | memori terjemahan, glosarium, cek mutu, patch, ruang penyimpanan |
 | `editor_lanjut`, `mesin_non_ai` | statistik, cari & ganti, Google/DeepL |

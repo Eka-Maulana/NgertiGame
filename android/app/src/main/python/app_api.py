@@ -1057,6 +1057,10 @@ def _tugas(jenis, arg):
         opsi = {k: v for k, v in opsi.items() if k in ("templat", "nama", "orientasi", "pad", "unduh", "tata_letak")}
         P.aksi_porting(folder, jalur, opsi)
         return {"folder": folder}
+    if jenis == "porting_log":            # [path log yang dipilih, folder game atau ""]: diagnosis + penjelasan AI
+        folder = arg[1] if len(arg) > 1 and arg[1] else None
+        P.baca_log_porting(_dalam_root(arg[0]), folder)
+        return {"folder": folder} if folder else {}
     if jenis == "plugin_pasang":          # [id] atau [id, path berkas APK yang dipilih pengguna]
         pid = arg[0] if isinstance(arg, list) else arg
         src = arg[1] if isinstance(arg, list) and len(arg) > 1 and arg[1] else None
@@ -2319,7 +2323,7 @@ def plugin_daftar(segarkan=False):
         p = P.plugin_terpasang(v["id"])
         x["ukuran"] = P.fmt_ukuran(os.path.getsize(p)) if p else ""
         if v.get("jenis") == "templat_versi":
-            tv = P.daftar_templat_godot()
+            tv = P.daftar_templat_unity() if v["id"] == "unity" else P.daftar_templat_godot()
             x["versi_terpasang"] = [a for a, _b in tv]
             x["terpasang"] = bool(tv)
             x["ukuran"] = P.fmt_ukuran(sum(b for _a, b in tv)) if tv else ""

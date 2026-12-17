@@ -559,12 +559,14 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <li><b>RPG Maker 2000/2003</b>: memakai plugin EasyRPG.</li>
     <li><b>LÖVE (Love2D) 11.x</b>: plugin LÖVE (±7 MB) diunduh sekali.</li>
     <li><b>Godot 3/4</b>: templat resmi dengan versi yang <b>sama</b> dengan game diunduh sekali (±90 MB, butuh Wi-Fi).</li>
-    <li><b>Unity (Mono)</b>: kamu perlu <b>templat APK</b> berupa proyek kosong dengan versi Unity yang sama (Mono, ARM), dibuat sekali di Unity Editor PC. Pilih berkasnya saat diminta.</li>
+    <li><b>Unity (Mono)</b>: butuh <b>templat</b> versi Unity yang sama. Templat dibuat otomatis di GitHub (Actions › <b>Templat Unity</b> › Run workflow, isi versinya), lalu tekan <b>Buat APK (unduh templat otomatis)</b>. Persiapan lisensi Unity (gratis) cukup sekali; lihat DOKUMENTASI bagian 20.</li>
     <li><b>RPG Maker XP/VX/Ace, Ren'Py, KiriKiri</b>: dimainkan lewat pemutar (mkxp-z, JoiPlay, Kirikiroid2).</li>
   </ul>
   <h3>Tombol layar</h3>
   <p>APK Godot dan LÖVE diberi tombol arah, A, B, dan menu. Ketuk <b>pojok kiri atas</b> untuk menyembunyikan/memunculkan; gamepad fisik menyembunyikannya otomatis. Atur posisinya di <b>Porting › Atur tata letak tombol layar</b>: seret tombol, ketuk dua kali untuk menyembunyikan, coba pratinjau layar 16:9, 20:9 (poni), atau 4:3. Aplikasi memberi tahu bila tombol terlalu kecil, bertumpuk, atau terpotong.</p>
   <div class="kotak am"><b>Perlu diingat</b>Hasil porting belum tentu sempurna: game yang memakai fitur khusus Windows (Steam, DLL Windows, shader DirectX) bisa gagal atau ada bagian yang tidak jalan. Simpan game asli, dan uji APK-nya dulu sebelum dibagikan.</div>
+  <h3>Game hasil porting error?</h3>
+  <p>APK Unity menyimpan catatan (log) di <code>Download/NgertiGame/log_&lt;nama paket&gt;.txt</code>. Di Porting, buka gamenya lalu tekan <b>Baca log error (AI)</b> dan pilih berkas itu. Aplikasi mencari penyebab umum (DLL Windows, Steam, versi templat beda, shader PC, memori), lalu AI menjelaskan langkah yang bisa dicoba.</p>
   <h3>Cek mutu lebih ketat</h3>
   <p>Cek mutu kini juga menandai <b>kode kontrol rusak</b> (mis. <code>\ C[2]</code> atau <code>C[2]</code> tanpa garis miring), <b>tag tidak seimbang</b> (<code>&lt;b&gt;</code> tanpa <code>&lt;/b&gt;</code>), dan <b>huruf yang tidak bisa tampil</b> di game Jepang lama (emoji, ✓, — akan jadi <code>?</code>).</p>
 </section>

@@ -157,6 +157,52 @@ assert c("{i}あ{/i}{w}", "{i}a{/i}{w}") == [] and c("あ", "ok ✓", True) == [
 assert "kode_rusak" in P.LABEL_MUTU and "sjis" in P.LABEL_MUTU and "RM2K" in P.MESIN_SJIS
 print("  ok: pemeriksa ketat")
 
+# 7d) templat Unity per versi (alur GitHub Actions): pasang dari berkas, unduh 404 -> langkah membuat, berkas alur ada
+fake = os.path.join(R, "_tpl_unity.apk")
+with zipfile.ZipFile(fake, "w") as z:
+    z.writestr("AndroidManifest.xml", b"\x03\x00\x08\x00" + b"ngertipencatat")
+    z.writestr("classes.dex", b"dex\n035")
+    z.writestr("lib/armeabi-v7a/libunity.so", b"\x7fELF" + b"\0" * 64 + b"2019.4.31f1_abc")
+    z.writestr("lib/armeabi-v7a/libmonobdwgc-2.0.so", b"\x7fELF")
+    z.writestr("assets/bin/Data/Managed/mscorlib.dll", b"MZ")
+assert P.cek_templat_unity(fake, "2019.4.31f1")[0], P.cek_templat_unity(fake, "2019.4.31f1")
+assert not P.cek_templat_unity(fake, "2020.3.1f1")[0]
+tp = P.pasang_templat_unity("2019.4.31f1", fake)
+assert P.templat_unity_terpasang("2019.4.31f1") == tp and P.daftar_templat_unity()[0][0] == "2019.4.31f1"
+assert P.templat_unity_terpasang("2021.3.1f1") is None and P.templat_unity_terpasang("../../x") is None
+class _R404:
+    status_code = 404
+    headers = {}
+lama_get = P._http.get
+P._http.get = lambda *a, **k: _R404()
+try:
+    P.pasang_templat_unity("2021.3.1f1")
+    raise AssertionError("harus TemplatBelumAda")
+except P.TemplatBelumAda as e:
+    assert "templat-unity.yml" in str(e) and "2021.3.1f1" in str(e)
+finally:
+    P._http.get = lama_get
+assert P.daftar_plugin()["unity"]["jenis"] == "templat_versi"
+alur = os.path.join(os.path.dirname(D), ".github", "workflows", "templat-unity.yml")
+isi_alur = open(alur, encoding="utf-8").read()
+assert "NgertiTemplat.Bangun" in isi_alur and "UNITY_LICENSE" in isi_alur and "--prerelease" in isi_alur
+cs = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "Assets", "Editor", "NgertiTemplat.cs"), encoding="utf-8").read()
+assert "Mono2x" in cs and "public static void Bangun()" in cs and "-keluaran" in cs
+print("  ok: templat Unity per versi")
+
+# 7e) pembaca log porting (aturan lokal; AI tidak dipanggil di tes)
+log = ("I/Unity ( 1): Initialize engine version: 2019.4.31f1\nE/Unity ( 1): DllNotFoundException: steam_api64\n"
+       "E/Unity ( 1): MissingMethodException: Method not found\nW/Unity ( 1): WARNING: Shader Unsupported: 'X'\n"
+       "F/libc ( 1): Fatal signal 11 (SIGSEGV)\nI/Unity ( 1): Loading libunity.so\n")
+judul = [j for j, _s, _b in P.diagnosa_log(log)]
+assert judul[0] == "Pustaka Windows tidak ada: steam_api64" and "Game memakai Steam" in judul
+assert "Versi DLL tidak cocok" in judul and "Shader tidak didukung HP" in judul and "Game tertutup paksa (crash)" in judul
+assert P.diagnosa_log("I/Unity: Loading libunity.so\nI/Unity: ok") == []
+f_log = os.path.join(R, "log_uji.txt"); open(f_log, "w", encoding="utf-8").write(log)
+h = P.baca_log_porting(f_log, pakai_ai=False)
+assert len(h["aturan"]) == 5 and h["ai"] == ""
+print("  ok: pembaca log porting")
+
 # 8) APK Godot nyata (opsional, berat)
 gv = os.environ.get("NGERTI_TES_GODOT")
 if gv:

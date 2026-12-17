@@ -1027,7 +1027,7 @@ Pemutar engine lain **tidak ikut** di dalam aplikasi, agar NgertiGame tetap keci
   - Bisa juga dipasang dari berkas APK yang diunduh sendiri (*Pilih berkas APK*); isinya tetap dicek (zip utuh, paket asli, pustaka native).
   - **LÖVE 11.5** (zlib, ±7 MB, dari rilis resmi love2d dan dicek SHA-256): game LÖVE/Love2D jadi APK mandiri (lihat bagian 20).
   - **Templat Godot per versi** (`templat_versi`, MIT): `android_release.apk` resmi diambil sesuai versi game (±90 MB), hanya berkas itu yang dibaca dari arsip `.tpz` ±1 GB lewat *HTTP Range*. Disimpan di `_kerja/_plugin/godot/<versi>/`.
-  - **Templat Unity** (`templat_pengguna`): tidak bisa diunduh; pengguna memilih APK proyek kosong versi Unity yang sama saat Porting.
+  - **Templat Unity per versi** (`templat_versi`): dibuat oleh alur GitHub Actions *Templat Unity* lalu diunduh saat Porting (bagian 20); bisa juga templat buatan sendiri.
   - Ren'Py (RAPT): tetap *segera* (butuh Gradle/SDK, tidak bisa di HP); mainkan lewat JoiPlay.
 - **Pemutar terpisah** (`pemutar_luar`): JoiPlay (RPG Maker XP/VX/Ace, Ren'Py, HTML5), Kirikiroid2 (KiriKiri), dan mkxp-z Android (RPG Maker XP/VX/Ace, GPL; tidak bisa disematkan ke APK game, jadi hanya pemutar). Aplikasi mendeteksi apakah sudah terpasang dan menampilkan tombol **Buka**; bila belum, tautan cara memasang. Muncul di ruang **Buat APK / Mainkan di HP** game yang engine-nya cocok.
 - Lisensi: plugin diunduh dari sumber resminya dan tidak dibundel di APK NgertiGame. APK game hasil EasyRPG membawa EasyRPG Player (GPL-3.0); sumbernya di https://github.com/EasyRPG/Player (dicatat di `assets/oct_pembungkus.json`).
@@ -1076,9 +1076,30 @@ Menu **Pengaturan › Porting game PC ke Android** (Termux: Pengaturan › 45). 
 ### Pembuat APK
 - **LÖVE**: game (folder, `.love`, atau tergabung di `.exe`) dijadikan `assets/game.love`; `R.bool.embed` di `resources.arsc` diubah jadi `true`; paket `com.oct.<nama>.g<kode>`, label & ikon game; pustaka x86 dibuang.
 - **Godot**: versi dibaca dari `.pck`; templat versi sama diambil sekali. Isi `.pck` dipindah ke `assets/`, argumen layar (`assets/_cl_`) ditulis, orientasi diatur di manifest, ikon dari game. Templat ±90 MB, APK hasil ±40 MB + ukuran game.
-- **Unity Mono**: pengguna membuat **sekali** proyek kosong di Unity Editor PC dengan versi yang sama (scripting backend Mono, ARMv7/ARM64), build APK, lalu memilih APK itu. Data game (`<Game>_Data`) dipindah ke `assets/bin/Data`; `unity default resources`/`unity_builtin_extra` dan DLL UnityEngine/sistem dari templat (versi Android), `Assembly-*` dan DLL pihak ketiga dari game. Hasilnya *bersyarat*: shader khusus DirectX atau plugin Windows bisa membuat game gagal.
+- **Unity Mono**: templat = APK proyek Unity kosong dengan versi yang **sama persis** (Mono, ARM). Dibuat otomatis oleh alur GitHub Actions **Templat Unity** lalu diunduh aplikasi (lihat di bawah); bisa juga memilih APK templat buatan sendiri. Data game (`<Game>_Data`) dipindah ke `assets/bin/Data`; `unity default resources`/`unity_builtin_extra` dan DLL UnityEngine/sistem dari templat (versi Android), `Assembly-*` dan DLL pihak ketiga dari game. Hasilnya *bersyarat*: shader khusus DirectX atau plugin Windows bisa membuat game gagal.
 - Semua APK ditandatangani, diverifikasi, dan dicek **kesiapan HP 16 KB** (pustaka `.so` rata 16 KB untuk Android 15+ tertentu; hanya informasi).
 - Perbaikan APK web MV/MZ: plugin yang mematikan mouse/sentuh dinonaktifkan otomatis bila kontrol sentuh dipakai, `window.process` disediakan untuk plugin yang mengira berjalan di NW.js, dan server berkas lokal kini mendukung *Range* (206) agar audio/video bisa diputar dan dilompati.
+
+### Templat Unity otomatis (GitHub Actions)
+Templat Unity tidak bisa "dibuat AI": isinya mesin Unity yang sudah jadi (`libunity.so`, runtime Mono, kelas Java UnityPlayer), dan hanya keluar dari Unity Editor asli. Karena itu pembuatannya diotomatiskan di GitHub Actions, sehingga tidak perlu membuka Unity Editor.
+
+**Persiapan sekali saja** (butuh PC/laptop sekali untuk mengambil lisensi Unity Personal yang gratis):
+1. Pasang Unity Hub di PC, masuk dengan akun Unity, lalu Preferences › Licenses › Add › *Get a free personal license*.
+2. Salin isi berkas lisensinya: Windows `C:\ProgramData\Unity\Unity_lic.ulf`, macOS `/Library/Application Support/Unity/Unity_lic.ulf`, Linux `~/.local/share/unity3d/Unity/Unity_lic.ulf`.
+3. Di repo GitHub: Settings › Secrets and variables › Actions › *New repository secret*: `UNITY_LICENSE` (isi berkas `.ulf`), `UNITY_EMAIL`, `UNITY_PASSWORD` (akun Unity yang sama).
+4. Sign out dari Unity Hub di PC (lisensi Personal dikembalikan dengan sign out).
+
+**Membuat templat satu versi** (±20 menit, bisa dari HP lewat aplikasi/situs GitHub):
+1. Actions › **Templat Unity** › *Run workflow*, isi versi Unity game persis seperti hasil Periksa (mis. `2019.4.31f1`).
+2. Alur ini membangun `templat/unity_kosong` dengan [game-ci/unity-builder](https://github.com/game-ci/unity-builder): Scripting Backend Mono, ARMv7 (ARM64 juga bila versi Unity-nya mendukung Mono ARM64), *strip engine code* & *managed stripping* dimatikan agar semua bagian mesin ada. Hasilnya dicek dengan `cek_templat_unity`.
+3. Hasil diunggah sebagai aset `unity-<versi>-mono.apk` di rilis pra-rilis `templat-unity` (pra-rilis tidak dianggap pembaruan aplikasi) dan sebagai artefak alur (30 hari).
+4. Di aplikasi: Porting › game Unity › **Buat APK (unduh templat otomatis)**. Templat disimpan di `_kerja/_plugin/unity/<versi>/` dan dipakai ulang. Bila versi itu belum dibuat, aplikasi menampilkan langkah di atas.
+
+Batasan: image Unity untuk CI hanya ada mulai Unity 2018.x; versi lebih lama perlu templat buatan sendiri. Templat yang diunggah ke rilis publik bisa diunduh siapa saja; ketentuan Unity tentang membagikan runtime yang dibangun dengan cara ini belum jelas, jadi matikan pilihan *terbitkan* bila ingin menyimpannya sebagai artefak saja (lalu pilih berkasnya manual di aplikasi).
+
+### Pencatat log & pembaca log error (AI)
+- Templat Unity membawa pencatat kecil (`templat/unity_kosong/pencatat`, dikemas jadi `NgertiPencatat.aar` saat alur berjalan): saat game hasil porting dibuka, log prosesnya sendiri (Unity, Mono, crash Java, termasuk log jalan sebelumnya) disimpan ke `Download/NgertiGame/log_<paket>.txt` (Android 10+, tanpa izin tambahan) atau `Android/data/<paket>/files/` (Android lama). Tidak mengubah kode game, dan galatnya tidak pernah menghentikan game.
+- Porting › **Baca log error (AI)** (Termux: menu Porting › L): pilih berkas log (juga bisa log `logcat` biasa dari Godot/LÖVE). Aturan lokal mengenali penyebab umum (DLL Windows/Steam, versi DLL beda, data tidak cocok dengan templat, shader DirectX, memori, crash, alamat folder Windows, API Windows, input, IL2CPP, galat skrip Godot/LÖVE), lalu AI menjelaskan penyebab paling mungkin, langkah yang bisa dicoba di HP, dan kapan memang tidak mungkin tanpa kode sumber.
 
 ### Tombol layar (kontrol)
 - **LÖVE**: `ngerti_pad.lua` dimuat sebelum `main.lua` asli (hanya di Android/iOS); tombol mengirim `keypressed`/`keyreleased` dan `love.keyboard.isDown` ikut melaporkannya; sentuhan di luar tombol diteruskan ke game sebagai mouse/sentuh.

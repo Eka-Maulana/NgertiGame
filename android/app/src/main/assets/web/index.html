@@ -2218,10 +2218,18 @@ async function periksaPorting(g){
   h+=daftar(r.alasan,"wr")+daftar(r.peringatan,"am")+daftar(r.info,"ok");
   const bisa=r.putusan!=="tidak";
   if(bisa&&r.jalur==="pemutar") h+='<div class="judulb"><span>Mainkan dengan pemutar</span></div>'+(r.pemutar_info||[]).map(kartuPemutar).join("");
-  else if(bisa&&r.jalur==="unity") h+='<div class="pesan am">Unity butuh <b>templat APK proyek kosong</b> dengan versi Unity yang sama ('+esc(r.versi||"?")+', Mono, ARM). Buat sekali di Unity Editor PC, lalu pilih berkasnya.</div><button class="btn p lebar" id="ptUnity">Pilih templat APK Unity &amp; buat</button>';
+  else if(bisa&&r.jalur==="unity") h+='<div class="pesan am">Unity butuh <b>templat</b> versi yang sama ('+esc(r.versi||"?")+', Mono). Templat dibuat otomatis oleh GitHub Actions (alur <b>Templat Unity</b>) lalu diunduh di sini. Bila versi ini belum pernah dibuat, aplikasi memberi tahu langkahnya.</div>'+
+    '<button class="btn p lebar" id="ptBuat">'+ik("android",18)+'Buat APK (unduh templat otomatis)</button>'+
+    '<div class="baris" style="margin-top:6px"><button class="btn kecil" id="ptUnity">Pakai templat buatan sendiri</button><button class="btn kecil" id="ptAlur">Buka alur Templat Unity</button></div>';
   else if(bisa) h+='<button class="btn p lebar" id="ptBuat">'+ik("android",18)+'Buat APK</button>'+(r.jalur==="godot"?'<div class="mut kecil" style="margin-top:6px">Godot: templat resmi versi yang sama (±90 MB) diunduh sekali bila belum ada.</div>':'');
+  if(bisa&&r.jalur!=="pemutar") h+='<div class="kartu kecil" style="margin-top:8px"><b>Game hasil porting error atau tertutup sendiri?</b><br>'+
+    (r.jalur==="unity"?'APK Unity menyimpan lognya di <code>Download/NgertiGame/log_&lt;paket&gt;.txt</code>. ':'Simpan log (logcat) ke berkas teks. ')+
+    'Pilih berkas lognya: aplikasi mencari penyebab umum lalu AI menjelaskan langkah perbaikannya.<div class="baris" style="margin-top:6px"><button class="btn kecil" id="ptLog">Baca log error (AI)</button></div></div>';
   h+='<div class="baris" style="margin-top:8px"><button class="btn kecil" id="ptKembali">Kembali</button></div>';
   $("lIsi").innerHTML=h;const el=$("lIsi");pasangTombolPemutar(el);
+  if($("ptAlur")) $("ptAlur").onclick=()=>OCT.bukaTautan("https://github.com/Eka-Maulana/NgertiGame/actions/workflows/templat-unity.yml");
+  if($("ptLog")) $("ptLog").onclick=()=>{window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("porting_log",[path,g.path],"Baca log porting")};
+    pesan("Pilih berkas log (.txt)");OCT.pilihBerkas()};
   $("ptKembali").onclick=bukaPorting;
   const opsi=()=>{const t=muatTataPad();return t?{pad:true,tata_letak:t}:{}};
   if($("ptBuat")) $("ptBuat").onclick=()=>jalankan("porting",[g.path,r.jalur,Object.assign({unduh:true},opsi())],"Buat APK");

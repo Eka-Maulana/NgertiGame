@@ -1,0 +1,140 @@
+# Templat Unity untuk menu Porting: APK proyek kosong (Mono, ARM) versi Unity tertentu.
+# Jalankan manual: Actions > "Templat Unity" > Run workflow > isi versi Unity game (mis. 2019.4.31f1).
+# Hasil: aset unity-<versi>-mono.apk di rilis pra-rilis "templat-unity" (diunduh aplikasi saat Porting),
+# juga sebagai artefak alur ini.
+#
+# Perlu secret (Settings > Secrets and variables > Actions), lisensi Unity Personal gratis:
+#   UNITY_LICENSE  : isi berkas Unity_lic.ulf (Unity Hub > Preferences > Licenses > Add > Get a free personal license)
+#                    Windows C:\ProgramData\Unity\Unity_lic.ulf | macOS /Library/Application Support/Unity/Unity_lic.ulf
+#                    Linux ~/.local/share/unity3d/Unity/Unity_lic.ulf
+#   UNITY_EMAIL, UNITY_PASSWORD : akun Unity yang sama
+name: Templat Unity
+
+on:
+  workflow_dispatch:
+    inputs:
+      versi:
+        description: "Versi Unity game, persis (mis. 2019.4.31f1). Lihat hasil Periksa di menu Porting."
+        required: true
+      terbitkan:
+        description: "Unggah ke rilis templat-unity agar aplikasi bisa mengunduhnya otomatis"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: templat-unity-${{ inputs.versi }}
+  cancel-in-progress: false
+
+jobs:
+  bangun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      VERSI: ${{ inputs.versi }}
+      PROYEK: templat/unity_kosong
+    steps:
+      - name: Cek masukan & secret
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          if ! printf '%s' "$VERSI" | grep -Eq '^[0-9]{4}\.[0-9]+\.[0-9]+[abfp][0-9]+$'; then
+            echo "::error::Versi '$VERSI' tidak sah. Tulis lengkap seperti 2019.4.31f1."; exit 1
+          fi
+          mayor=${VERSI%%.*}
+          if [ "$mayor" -lt 2018 ]; then
+            echo "::error::Unity $VERSI terlalu lama: image Unity untuk CI hanya tersedia mulai 2018.x."; exit 1
+          fi
+          kurang=""
+          [ -n "$UNITY_LICENSE" ] || kurang="$kurang UNITY_LICENSE"
+          [ -n "$UNITY_EMAIL" ] || kurang="$kurang UNITY_EMAIL"
+          [ -n "$UNITY_PASSWORD" ] || kurang="$kurang UNITY_PASSWORD"
+          if [ -n "$kurang" ]; then
+            echo "::error::Secret belum diisi:$kurang. Lihat DOKUMENTASI.md bagian 20 (Templat Unity otomatis)."; exit 1
+          fi
+
+      - uses: actions/checkout@v5
+
+      - name: Kemas pencatat log (NgertiPencatat.aar)
+        run: |
+          set -e
+          AJ=$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)
+          echo "android.jar: $AJ"
+          kerja=$(mktemp -d)
+          javac -source 8 -target 8 -Xlint:-options -cp "$AJ" -d "$kerja/kelas" $(find "$PROYEK/pencatat/src" -name '*.java')
+          (cd "$kerja/kelas" && jar cf "$kerja/classes.jar" .)
+          cp "$PROYEK/pencatat/AndroidManifest.xml" "$kerja/AndroidManifest.xml"
+          : > "$kerja/R.txt"
+          (cd "$kerja" && zip -q -X NgertiPencatat.aar AndroidManifest.xml classes.jar R.txt)
+          cp "$kerja/NgertiPencatat.aar" "$PROYEK/Assets/Plugins/Android/"
+          printf 'm_EditorVersion: %s\n' "$VERSI" > "$PROYEK/ProjectSettings/ProjectVersion.txt"
+          mkdir -p hasil
+
+      - name: Kosongkan ruang disk
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: true
+          large-packages: false
+
+      - name: Bangun templat dengan Unity ${{ inputs.versi }}
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: ${{ inputs.versi }}
+          targetPlatform: Android
+          projectPath: templat/unity_kosong
+          buildMethod: NgertiTemplat.Bangun
+          customParameters: -keluaran /github/workspace/hasil/templat.apk
+          androidExportType: androidPackage
+          versioning: None
+          allowDirtyBuild: true
+
+      - name: Periksa templat
+        run: |
+          set -e
+          f=hasil/templat.apk
+          [ -f "$f" ] || f=$(find . -name '*.apk' -newer "$PROYEK/ProjectSettings/ProjectVersion.txt" | head -1)
+          [ -n "$f" ] && [ -f "$f" ] || { echo "::error::APK templat tidak ditemukan."; exit 1; }
+          sudo chown "$(id -u)" "$f" || true
+          pip install -q requests
+          python3 - "$f" "$VERSI" <<'PY'
+          import sys, zipfile
+          import penerjemah as P
+          f, v = sys.argv[1], sys.argv[2]
+          ok, pesan, info = P.cek_templat_unity(f, v)
+          print("Templat:", pesan)
+          nm = zipfile.ZipFile(f).namelist()
+          assert ok, pesan
+          assert "classes.dex" in nm
+          print("Pencatat log:", "ada" if b"ngertipencatat" in zipfile.ZipFile(f).read("AndroidManifest.xml") else "tidak ada")
+          PY
+          mkdir -p keluar
+          cp "$f" "keluar/unity-$VERSI-mono.apk"
+          sha256sum "keluar/unity-$VERSI-mono.apk" | tee "keluar/unity-$VERSI-mono.apk.sha256"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: templat-unity-${{ inputs.versi }}
+          path: keluar/
+          retention-days: 30
+
+      - name: Unggah ke rilis templat-unity
+        if: ${{ inputs.terbitkan }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if ! gh release view templat-unity >/dev/null 2>&1; then
+            gh release create templat-unity --prerelease --target "$GITHUB_SHA" \
+              --title "Templat Unity (untuk Porting)" \
+              --notes "Templat APK proyek Unity kosong (Mono, ARM) per versi, dibuat otomatis oleh alur Templat Unity. Dipakai menu Porting NgertiGame; bukan rilis aplikasi."
+          fi
+          gh release upload templat-unity keluar/* --clobber

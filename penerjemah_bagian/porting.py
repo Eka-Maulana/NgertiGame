@@ -1571,6 +1571,230 @@ def cek_templat_unity(path, versi_game=""):
     return True, f"Unity {v or '?'} Mono · {', '.join(abi)}", {"versi": v, "abi": abi}
 
 
+REPO_NGERTI = "Eka-Maulana/NgertiGame"
+URL_TEMPLAT_UNITY = "https://github.com/" + REPO_NGERTI + "/releases/download/templat-unity/unity-{v}-mono.apk"
+URL_ALUR_TEMPLAT_UNITY = "https://github.com/" + REPO_NGERTI + "/actions/workflows/templat-unity.yml"
+
+
+class TemplatBelumAda(RuntimeError):
+    pass
+
+
+def _dir_templat_unity(versi):
+    if not re.fullmatch(r"\d{4}\.\d+\.\d+[abfp]\d+", versi or ""):
+        raise ValueError(f"Versi Unity tidak sah: {versi!r}")
+    return os.path.join(DIR_PLUGIN, "unity", versi)
+
+
+def templat_unity_terpasang(versi):
+    try:
+        d = _dir_templat_unity(versi)
+    except ValueError:
+        return None
+    p = os.path.join(d, "templat.apk")
+    m = baca_json(os.path.join(d, "plugin.json")) if os.path.exists(os.path.join(d, "plugin.json")) else None
+    return p if m and os.path.isfile(p) and os.path.getsize(p) == m.get("ukuran") else None
+
+
+def daftar_templat_unity():
+    d = os.path.join(DIR_PLUGIN, "unity")
+    out = []
+    if os.path.isdir(d):
+        for v in sorted(os.listdir(d)):
+            p = os.path.join(d, v, "templat.apk")
+            if os.path.isfile(p):
+                out.append((v, os.path.getsize(p)))
+    return out
+
+
+def cara_templat_unity(versi):
+    """Langkah membuat templat lewat GitHub Actions (alur templat-unity.yml)."""
+    return [f"Templat Unity {versi} belum dibuat. Buat sekali lewat GitHub (±20 menit, tanpa PC untuk build):",
+            f"  1. Buka {URL_ALUR_TEMPLAT_UNITY}",
+            f"  2. Run workflow, isi versi: {versi}, lalu tunggu sampai selesai (centang hijau).",
+            "  3. Kembali ke sini dan tekan Buat APK lagi: templat diunduh otomatis.",
+            "  Sekali saja: secret UNITY_LICENSE, UNITY_EMAIL, UNITY_PASSWORD harus sudah diisi di repo (lihat DOKUMENTASI.md bagian 20).",
+            "  Atau pilih berkas APK templat buatanmu sendiri (proyek kosong, Mono, versi sama)."]
+
+
+def pasang_templat_unity(versi, sumber=None):
+    """Templat Unity versi `versi`: diunduh dari rilis templat-unity (dibuat alur GitHub Actions) atau disalin dari `sumber`.
+    -> path templat. TemplatBelumAda bila versi itu belum pernah dibuat."""
+    d = _dir_templat_unity(versi)
+    os.makedirs(d, exist_ok=True)
+    tujuan = os.path.join(d, "templat.apk")
+    tmp = tujuan + ".unduh"
+    if sumber:
+        shutil.copyfile(sumber, tmp)
+    else:
+        url = URL_TEMPLAT_UNITY.format(v=versi)
+        print(f"Mengunduh templat Unity {versi} ...")
+        try:
+            r = _http.get(url, stream=True, timeout=60)
+        except Exception as e:
+            raise RuntimeError(f"Templat Unity tidak bisa diunduh: {e}") from e
+        if r.status_code == 404:
+            raise TemplatBelumAda("\n".join(cara_templat_unity(versi)))
+        if r.status_code != 200:
+            raise RuntimeError(f"Unduhan templat Unity gagal (HTTP {r.status_code}).")
+        total = int(r.headers.get("content-length") or 0)
+        prog = Progres(f"Templat Unity {versi}", 1, max(1, total // 1024))
+        prog.mulai()
+        n = 0
+        try:
+            with open(tmp, "wb") as f:
+                for blok in r.iter_content(1 << 16):
+                    if BERHENTI.is_set():
+                        raise KeyboardInterrupt
+                    f.write(blok)
+                    n += len(blok)
+                    prog.st = n // 1024
+                    if n % (1 << 20) < len(blok):
+                        prog.gambar()
+        finally:
+            prog.selesai()
+    ok, pesan, _info = cek_templat_unity(tmp, versi)
+    if not ok:
+        os.remove(tmp)
+        raise RuntimeError(f"Templat Unity ditolak: {pesan}.")
+    os.replace(tmp, tujuan)
+    h = hashlib.sha256()
+    with open(tujuan, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            h.update(blok)
+    simpan_json(os.path.join(d, "plugin.json"), {"id": "unity", "versi": versi, "berkas": "templat.apk",
+                                                 "ukuran": os.path.getsize(tujuan), "sha256": h.hexdigest(),
+                                                 "pencatat": _templat_ada_pencatat(tujuan),
+                                                 "dipasang": time.strftime("%Y-%m-%d %H:%M")})
+    _PLUGIN_CACHE["data"] = None
+    print(f"Templat Unity {versi} terpasang ({fmt_ukuran(os.path.getsize(tujuan))}): {pesan}.")
+    return tujuan
+
+
+def _templat_ada_pencatat(path):
+    try:
+        with zipfile.ZipFile(path) as z:
+            return b"ngertipencatat" in z.read("AndroidManifest.xml") or "ngertipencatat" in "".join(axml_string(z.read("AndroidManifest.xml")))
+    except (zipfile.BadZipFile, KeyError, OSError, ValueError, struct.error):
+        return False
+
+
+# ---------- Pembaca log error porting (aturan lokal + penjelasan AI) ----------
+# (pola, judul, saran). {1} diganti tangkapan pertama.
+ATURAN_LOG = [
+    (r"DllNotFoundException:\s*([^\s:]+)", "Pustaka Windows tidak ada: {1}",
+     "Game memanggil pustaka native '{1}' yang hanya ada di Windows. Bila itu Steam/Discord/analitik, fitur itu tidak jalan "
+     "tapi game bisa tetap jalan; bila itu bagian inti (fisika, video, audio khusus), game tidak bisa diporting tanpa versi Android pustakanya."),
+    (r"(?i)steam_?api|steamworks|SteamAPI", "Game memakai Steam",
+     "Steam tidak ada di Android. Biasanya hanya pencapaian/simpan awan yang gagal; bila game menolak jalan tanpa Steam, porting tidak bisa."),
+    (r"(MissingMethodException|MissingFieldException|TypeLoadException)[^\n]*", "Versi DLL tidak cocok",
+     "Ada DLL game yang dibuat untuk versi Unity/mesin lain. Pastikan templat versi PERSIS sama dengan game, lalu buat ulang APK."),
+    (r"(?i)(Invalid serialized file|SerializedFile.*(version|corrupt)|The file .* is corrupted)", "Data game tidak cocok dengan templat",
+     "Berkas data game dibaca dengan versi Unity yang berbeda. Periksa ulang versi game, unduh templat versi yang tepat."),
+    (r"(?i)(No supported (sub)?shader|shader [^\n]* (is )?not supported|WARNING: Shader Unsupported|Shader .* failed to compile)", "Shader tidak didukung HP",
+     "Shader game hanya dibuat untuk DirectX (PC). Tampilan bisa pink/hitam; tidak bisa diperbaiki tanpa proyek asli game."),
+    (r"(?i)(OutOfMemory|Could not allocate memory|failed to allocate)", "Memori HP tidak cukup",
+     "Game butuh RAM lebih besar dari yang tersedia. Tutup aplikasi lain, kecilkan tekstur (Kompres), atau coba di HP dengan RAM lebih besar."),
+    (r"(?i)(FATAL EXCEPTION|SIGSEGV|signal 11|Fatal signal|backtrace:)", "Game tertutup paksa (crash)",
+     "Crash di dalam mesin. Penyebab umum: templat beda versi, HP 64-bit tanpa dukungan 32-bit (templat Mono hanya ARMv7), atau DLL native Windows."),
+    (r"(?i)(UnauthorizedAccessException|DirectoryNotFoundException|IOException)[^\n]*([A-Z]:\\|\\\\)", "Game memakai alamat folder Windows",
+     "Kode game menulis/membaca alamat seperti C:\\... yang tidak ada di Android (biasanya simpanan/konfigurasi). Perlu perbaikan di kode game."),
+    (r"(?i)(user32|kernel32|System\.Windows\.Forms|gdi32)", "Game memanggil API Windows",
+     "Fungsi khusus Windows (jendela, registry, dialog) tidak ada di Android."),
+    (r"(?i)(Input Axis \S+ is not setup|InvalidOperationException: You are trying to read Input)", "Pengaturan input",
+     "Game membaca tombol/sumbu yang tidak ada. Pakai gamepad fisik atau sentuh; untuk Input System baru, kontrol sentuh mungkin tidak terbaca."),
+    (r"(?i)il2cpp", "Jejak IL2CPP", "Game ini memakai IL2CPP: kodenya sudah jadi kode mesin Windows, tidak bisa diporting."),
+    (r"(?i)(SCRIPT ERROR|Parse Error)[^\n]*", "Galat skrip Godot", "Skrip game error di versi Android; lihat baris yang disebut. Bisa karena fitur khusus PC."),
+    (r"(?i)(GDExtension|Can't open dynamic library)[^\n]*", "Ekstensi native Godot", "Game memakai ekstensi native (.dll) yang tidak punya versi Android."),
+    (r"(?i)module '([^']+)' not found", "Modul Lua tidak ada: {1}", "Game LÖVE memerlukan modul '{1}' (sering pustaka .dll). Tanpa versi Android, bagian itu tidak jalan."),
+    (r"(?i)Error: [^\n]*\.lua:\d+:[^\n]*", "Galat skrip LÖVE", "Skrip Lua error; lihat berkas & baris yang disebut."),
+]
+RE_LOG_PENTING = re.compile(r"(?i)(unity|mono|exception|error|fatal|crash|sigsegv|signal|shader|dll|assembly|godot|love|lua|"
+                            r"AndroidRuntime|failed|not found|unable)")
+
+
+def diagnosa_log(teks):
+    """Aturan lokal (tanpa AI): -> [(judul, saran, contoh_baris)] urut kemunculan, tanpa duplikat."""
+    hasil, sudah = [], set()
+    for pola, judul, saran in ATURAN_LOG:
+        m = re.search(pola, teks)
+        if not m:
+            continue
+        g1 = (m.group(1) if m.groups() and m.group(1) else "").strip()
+        j = judul.replace("{1}", g1)
+        if j in sudah:
+            continue
+        sudah.add(j)
+        baris = teks[teks.rfind("\n", 0, m.start()) + 1: (teks.find("\n", m.end()) + 1 or len(teks) + 1) - 1]
+        hasil.append((m.start(), j, saran.replace("{1}", g1), baris.strip()[:240]))
+    return [(j, s, b) for _p, j, s, b in sorted(hasil)]
+
+
+def ringkas_log(teks, maks=12000):
+    """Baris log yang relevan saja (untuk AI): baris penting + 2 baris sesudahnya (jejak tumpukan), dari bagian akhir."""
+    baris = teks.splitlines()
+    pilih = set()
+    for i, b in enumerate(baris):
+        if RE_LOG_PENTING.search(b):
+            pilih.update((i, i + 1, i + 2))
+    out = [baris[i] for i in sorted(pilih) if i < len(baris)]
+    hasil = "\n".join(dict.fromkeys(out))
+    return hasil[-maks:]
+
+
+def baca_log_porting(path, folder=None, pakai_ai=True):
+    """Baca log dari APK hasil Porting (Download/NgertiGame/log_<paket>.txt atau logcat), beri diagnosis lokal,
+    lalu penjelasan & langkah perbaikan dari AI. -> dict {aturan, ai}."""
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        n = f.tell()
+        f.seek(max(0, n - 600 * 1024))
+        teks = f.read().decode("utf-8", "replace")
+    aturan = diagnosa_log(teks)
+    print(f"\n== BACA LOG PORTING: {os.path.basename(path)} ({fmt_ukuran(n)}) ==")
+    if aturan:
+        for j, s_, b in aturan:
+            print(f"  [!] {j}\n      {s_}" + (f"\n      Baris: {b}" if b else ""))
+    else:
+        print("  Tidak ada pola galat yang dikenal di log.")
+    lap = None
+    if folder and os.path.isdir(folder):
+        try:
+            lap = periksa_porting(folder)
+        except Exception:                    # pemeriksaan hanya pelengkap
+            catat_galat_diam()
+    jawab = ""
+    if pakai_ai:
+        inti = ringkas_log(teks)
+        if not inti.strip():
+            print("  (Log tidak berisi baris galat; AI tidak dipanggil.)")
+        else:
+            konteks = ""
+            if lap:
+                konteks = (f"Engine: {lap['nama_engine']} {lap.get('versi', '')}; putusan pemeriksa: {lap['putusan']}; "
+                           f"peringatan: {'; '.join(lap['peringatan'][:6]) or '-'}; penghalang: {'; '.join(lap['alasan'][:4]) or '-'}\n")
+            temuan = "".join(f"- {j}\n" for j, _s, _b in aturan) or "- (tidak ada)\n"
+            prompt = ("Kamu membantu pengguna awam yang membuat APK Android dari game PC (porting) dengan NgertiGame. "
+                      "Game hasil porting gagal/bermasalah. Berdasarkan log di bawah, jelaskan dalam bahasa Indonesia sederhana:\n"
+                      "1) penyebab paling mungkin (maks 3, urut dari yang paling mungkin),\n"
+                      "2) langkah perbaikan yang BISA dilakukan pengguna di HP (mis. pakai templat versi lain, kompres, buang DLL Steam, "
+                      "pakai pemutar lain), dan\n3) kapan harus menyerah (tidak mungkin tanpa kode sumber game).\n"
+                      "Jangan mengarang nama berkas yang tidak ada di log. Singkat, maksimal 12 baris.\n\n"
+                      + konteks + "Temuan otomatis:\n" + temuan + "\nLOG:\n" + inti)
+            try:
+                siapkan_kolam()
+                jawab, _label, st = panggil_ai(prompt, suhu=0.2)
+                if st != "OK":
+                    jawab = ""
+                    print("  [Info] AI tidak tersedia sekarang; pakai diagnosis di atas.")
+            except Exception:
+                catat_galat_diam()
+                jawab = ""
+            if jawab:
+                print("\n-- Penjelasan AI --\n" + jawab.strip())
+    return {"aturan": [{"judul": j, "saran": s_, "baris": b} for j, s_, b in aturan], "ai": jawab.strip()}
+
+
 def aksi_apk_unity(folder, opsi=None):
     """Unity Mono (PC) -> APK: data game (<Game>_Data) dipindah ke assets/bin/Data templat Unity versi sama.
     Berkas bawaan Unity (unity default resources, unity_builtin_extra) memakai versi Android dari templat."""
@@ -1578,10 +1802,20 @@ def aksi_apk_unity(folder, opsi=None):
     lap = gerbang_porting(folder, "unity")
     if not lap:
         return False
-    tpl = opsi.get("templat") or tanya(f"Path APK templat Unity {lap['versi']} (proyek kosong, Mono)", "").strip()
+    tpl = opsi.get("templat") or templat_unity_terpasang(lap["versi"])
+    if not tpl and lap["versi"]:
+        if opsi.get("unduh", True if opsi else tanya(f"Unduh templat Unity {lap['versi']}? (y/n)", "y").lower().startswith("y")):
+            try:
+                tpl = pasang_templat_unity(lap["versi"])
+            except TemplatBelumAda as e:
+                print(str(e))
+            except (RuntimeError, OSError) as e:
+                print(f"[!] {e}")
+    if not tpl and not opsi:
+        tpl = tanya("Atau tulis path APK templat buatanmu sendiri (Enter = batal)", "").strip()
     if not tpl or not os.path.isfile(tpl):
-        print("Templat belum ada. Cara membuat: Unity Hub > pasang Unity " + (lap["versi"] or "versi game") +
-              " + Android Build Support > proyek 2D kosong > Player Settings: Scripting Backend Mono, ARMv7/ARM64 > Build APK.")
+        if not lap["versi"]:
+            print("Versi Unity game tidak terbaca: pilih APK templat buatanmu sendiri (proyek kosong, Mono, versi sama).")
         return False
     ok, pesan, tinfo = cek_templat_unity(tpl, lap["versi"])
     print(f"  Templat: {pesan}")
@@ -1689,7 +1923,15 @@ def menu_porting():
         print("\n== PORTING KE ANDROID ==")
         for i, k in enumerate(kand, 1):
             print(f" {i:>2}. {os.path.basename(k)}")
-        j = tanya("Nomor folder game | 0 kembali", "0").strip()
+        print("  L. Baca log error game hasil porting (diagnosis + penjelasan AI)")
+        j = tanya("Nomor folder game | L log | 0 kembali", "0").strip()
+        if j.lower() == "l":
+            p = tanya("Path berkas log (mis. Download/NgertiGame/log_<paket>.txt)", "").strip().strip('"')
+            if p and os.path.isfile(os.path.expanduser(p)):
+                baca_log_porting(os.path.expanduser(p))
+            elif p:
+                print("[!] Berkas tidak ditemukan.")
+            continue
         if not j.isdigit() or not 0 < int(j) <= len(kand):
             return
         f = kand[int(j) - 1]

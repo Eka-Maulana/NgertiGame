@@ -47,7 +47,7 @@ Nama baru: **One Click Translate kini bernama NgertiGame**. Folder kerja lama (`
 | 👁️ **Pantau switch/variabel** | Saat Uji main, perubahan switch/variabel muncul sebagai notifikasi lengkap dengan event & baris yang mengubahnya. |
 | 🧭 **Jalur AI per penyedia** | Gemini, OpenRouter, dan Groq masing-masing diatur sesuai aturannya (cadangan model OpenRouter, provider tanpa penyimpanan data, JSON Groq, hanya balasan selesai normal). Gerbang validasi batch menghentikan proses bila balasan AI rusak beruntun, dan *Cek AI* menilai mutu tiap penyedia. |
 | 🧩 **Plugin engine** | Pemutar engine lain diunduh hanya bila dipakai, jadi aplikasi tetap kecil. **EasyRPG** (RPG Maker 2000/2003), **LÖVE**, dan **templat Godot** per versi untuk membuat APK sendiri. **JoiPlay**, **Kirikiroid2**, dan **mkxp-z** bisa dibuka langsung dari layar game. |
-| 📲 **Porting game PC ke Android** | Pemeriksa kelayakan (bisa / bersyarat / tidak) lalu pembuat APK untuk **Godot 3/4**, **LÖVE 11**, **Unity Mono** (dengan templat proyek kosong milikmu), dan RPG Maker. Tombol layar bisa diatur posisinya; APK dicek kesiapan HP 16 KB. |
+| 📲 **Porting game PC ke Android** | Pemeriksa kelayakan (bisa / bersyarat / tidak) lalu pembuat APK untuk **Godot 3/4**, **LÖVE 11**, **Unity Mono** (templat per versi dibuat otomatis oleh GitHub Actions, plus pembaca log error dengan AI), dan RPG Maker. Tombol layar bisa diatur posisinya; APK dicek kesiapan HP 16 KB. |
 | 🧊 **Lebih ringan & adem** | Log proses digambar bertahap, efek blur dihapus, animasi tidak menggambar ulang layar, dan polling serta notifikasi lebih jarang. HP tidak cepat panas saat menerjemahkan lama. |
 | 🔧 **Ekstraksi lebih kuat** | Godot `.res` terkompresi (RSCC), Unity MonoBehaviour tanpa typetree, KiriKiri teks tersamar & XP3 ber-XOR, save Ren'Py `defaultdict`. |
 | 🛡️ **Lebih aman** | Path arsip berbahaya (`..`) ditolak, API key disensor dari log, APK diperiksa setelah dibuat (perataan & tanda tangan), log bertingkat dengan ringkasan. |
@@ -297,6 +297,7 @@ Folder itu akan muncul di bagian *Folder yang tidak dikenali* beserta alasannya.
 | [`DOKUMENTASI.md`](DOKUMENTASI.md) | Panduan teknis lengkap: semua menu, format file, pengaturan, dan riwayat versi |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Cara ikut membantu: menyiapkan lingkungan, build APK sendiri, tes, peta kode |
 | [`tests/`](tests) | Uji regresi otomatis untuk semua engine |
+| [`templat/unity_kosong/`](templat/unity_kosong) | Proyek Unity kosong + pencatat log untuk alur GitHub Actions **Templat Unity** (templat Porting per versi) |
 | [`docs/`](docs) | Panduan pemula (PDF) dan gambar |
 
 APK dibangun otomatis oleh GitHub Actions setiap ada perubahan. Rilis dibuat dari tag `v*`.
