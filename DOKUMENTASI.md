@@ -488,6 +488,8 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | `auto_arsip_proyek_hari` | 30 | Proyek tidak disentuh lebih dari N hari dengan progres < 10% ditandai *terbengkalai*. |
 | `kecualikan_tileset_kompresi` | true | Kompres: gambar di `tilesets/`, `characters/`, `system/`, `animations/`, `sv_actors/`, `parallaxes/` dsb. hanya lossless (optipng). |
 | `qa_sebelum_inject` | true | Asisten QA dijalankan otomatis sebelum Inject. |
+| `video_hardware` | true | Kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec); gagal → ffmpeg. |
+| `video_tinggi_maks` | 0 | Saat kompres video, kecilkan resolusi ke tinggi ini (0 = resolusi asli). |
 | `atlas_otomatis` | true | Terjemahkan gambar: atlas/sprite sheet dipecah per potongan sebelum dibaca AI (lihat bagian 19). |
 | `fix_garis_hitam_webview` | true | Menu W: sisipkan `OCG_TILE_FIX` ke `index.html`. |
 | `mode_render_apk` | tajam | `tajam` (NEAREST + pixelated, untuk pixel-art) / `halus` (hanya ROUND_PIXELS, untuk ilustrasi HD). |
@@ -789,7 +791,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
-- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; alat uji save (LZString, Ruby Marshal, debug Ren'Py, flag galeri KiriKiri .ksd); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
+- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; anti-panas (kuantisasi PNG di dalam proses, ffmpeg 2 thread, video MP4 lewat MediaCodec, jeda animasi di latar, onTrimMemory); alat uji save (LZString, Ruby Marshal, debug Ren'Py, flag galeri KiriKiri .ksd); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
 - **2026.12.13-j** (aplikasi 1.2.1)
   - **Uji main pintar** (MV/MZ): teks yang tampil dicatat, laporan sesi (cakupan, teks lolos, kepanjangan, huruf hilang, galat), ketuk 📝 → editor, **pratinjau tanpa inject**, alat penguji (turbo, lewati dialog, teleport, uang & barang). Teks lolos dipasang lewat plugin `OCT_TeksLolos.js` saat Inject.
   - **Profil tokoh**, **ringkasan game** di tab Periksa, **edit dari PC lewat Wi-Fi**.
@@ -980,6 +982,12 @@ Saat *Terjemahkan gambar* memindai, gambar yang merupakan atlas dipecah dulu per
 - `cek_ruang` sebelum ekstrak arsip besar (>200 MB, 2,5×) dan kemas APK (2,2×).
 - Pengaturan › **Kelola proyek**: ukuran, progres, hari sejak disentuh, status *aktif/selesai/terbengkalai*, hapus proyek (cadangan `_asli` hanya ikut bila dipilih), **Bersihkan file sementara** (`*.tmp`, APK belum bertanda, `_kemas`, titik pulih melebihi batas) dan **Bersihkan + cache** (juga cache kompres & arsip yang dibongkar). Teks terjemahan, kamus, istilah, dan ringkasan tidak pernah dihapus.
 
+### Anti-panas & hemat memori
+- **Kompres media**: PNG < 20 KB dilewati; PNG berpalet tidak dikuantisasi ulang (hanya optipng). Kuantisasi 256 warna dikerjakan **di dalam proses** dengan Pillow (libimagequant bila ada), tanpa memanggil program luar ribuan kali; hasil ditolak bila selisih rata-rata piksel melewati batas mutu tingkat (sedang ≤ 2,4, kuat ≤ 4,0 dari 255), lalu pngquant dicoba. Audio ≤ 96 kbps atau < 2 detik (efek suara) dilewati. ffmpeg selalu `-threads 2`; pekerja kompres maksimal 2 sejak awal dengan jeda 30 ms tiap 5 berkas.
+- **Video MP4 di aplikasi Android** dikompres oleh chip media HP: `KompresVideo.kt` (Media3 Transformer → MediaCodec H.264 + MediaMuxer), dipanggil dari Python lewat Chaquopy. Audio disalin apa adanya. Hasil diperiksa (bisa dibuka & lebih kecil); bila gagal, ffmpeg dipakai.
+- **Memori**: `bebaskan_memori()` membuang cache yang bisa dibangun ulang (arsip terbuka, font, glosarium) dan menjalankan `gc.collect()` setelah ekstrak, pindai gambar, kompres, dan saat Android mengirim `onTrimMemory` (WebView juga membuang cache-nya).
+- **Aplikasi di latar / layar mati**: semua animasi CSS dijeda (`body.app-hidden`), polling proses diperlambat ke 4 detik, pemeriksa tombol kembali berhenti.
+
 ### Ekstraksi & keamanan
 - Godot `.res`/`.scn` terkompresi **RSCC** (FastLZ/Deflate/Zstd) dibuka dan dikemas ulang (Deflate).
 - Unity MonoBehaviour tanpa typetree dipindai mentah (`unity_pindai_biner`), ditulis ulang dengan `set_raw_data` dan diverifikasi.
@@ -992,4 +1000,4 @@ Saat *Terjemahkan gambar* memindai, gambar yang merupakan atlas dipecah dulu per
 ### Belum dikerjakan (dan alasannya)
 - **Runtime native untuk porting** (Ren'Py, mkxp-z, Kirikiroid2, Godot, EasyRPG) dan **debug tester native**: butuh membangun dan memaketkan mesin game utuh per engine; di luar cakupan perubahan ini. Game XP/VX/Ace tetap disarankan lewat JoiPlay.
 - **Dekripsi cxdec / NeXAS / Entis / Siglus versi baru**: kunci & algoritma berbeda per judul; tanpa contoh game tidak bisa diuji dengan benar.
-- Migrasi penyimpanan ke SQLite dan MediaCodec: belum.
+- **Migrasi penyimpanan teks ke SQLite + halaman bertahap di editor**: format `teks/*.json` dipakai di seluruh alur (ekstrak, terjemahkan, inject, editor PC, ekspor/impor, tes), jadi perpindahan perlu rancangan migrasi tersendiri agar proyek lama tetap terbaca.

@@ -133,6 +133,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.webkit:webkit:1.12.1")
+    // kompres video H.264 perangkat keras (MediaCodec/MediaMuxer), dipanggil dari Python
+    implementation("androidx.media3:media3-transformer:1.5.1")
+    implementation("androidx.media3:media3-effect:1.5.1")
+    implementation("androidx.media3:media3-common:1.5.1")
     implementation("com.android.tools.build:apksig:8.7.3")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.79")
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")

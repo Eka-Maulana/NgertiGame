@@ -378,4 +378,55 @@ for mode in (None, 0, 1, 2, "utf8"):
         assert open(pth, "rb").read()[:2] == b"%["
 assert os.path.isdir(os.path.join(_PrK.asli, "saves_backup"))
 ok("KiriKiri .ksd: urai/tulis TJS, samaran 0/1/2, buka flag galeri")
+
+# ---------- Kompres anti-panas: lewati kecil/berpalet, kuantisasi di dalam proses, audio hemat, ffmpeg 2 thread ----------
+import random, shutil as _sh, subprocess as _sp
+from PIL import Image as _Im2
+_kd = os.path.join(R, "_kmp"); os.makedirs(_kd, exist_ok=True)
+random.seed(3)
+_pal = [(random.randrange(256), random.randrange(256), random.randrange(256)) for _ in range(180)]
+_big = _Im2.new("RGB", (400, 400))
+_big.putdata([_pal[random.randrange(180)] for _ in range(400 * 400)])
+_bp = os.path.join(_kd, "besar.png"); _big.save(_bp)
+assert os.path.getsize(_bp) > P.KOMPRES_MIN_GAMBAR
+_alat = {"ffmpeg": None, "ffprobe": None, "pngquant": None, "optipng": None}
+o, ket = P.kompres_satu(_bp, ".png", "sedang", _alat, _kd)
+assert o and os.path.getsize(o) < os.path.getsize(_bp), ket
+with _Im2.open(o) as q:
+    assert q.mode == "P" and q.convert("RGB").tobytes() == _big.tobytes()   # 180 warna: tanpa kehilangan
+_kp = os.path.join(_kd, "kecil.png"); _Im2.new("RGB", (32, 32), (9, 9, 9)).save(_kp)
+assert P.kompres_satu(_kp, ".png", "kuat", _alat, _kd) == (None, "terlalu kecil")
+_pp = os.path.join(_kd, "palet.png"); _big.quantize(256).save(_pp)
+assert not P.kuantisasi_png(_pp, os.path.join(_kd, "x.png"), 0.75)
+# gradien halus: kuantisasi kasar ditolak bila melebihi batas mutu
+_g = _Im2.new("RGB", (512, 512)); _g.putdata([(x // 2, y // 2, (x + y) // 4) for y in range(512) for x in range(512)])
+_gp = os.path.join(_kd, "gradien.png"); _g.save(_gp)
+_gk = os.path.join(_kd, "gk.png")
+if P.kuantisasi_png(_gp, _gk, 0.85):
+    with _Im2.open(_gk) as q:
+        assert P._galat_gambar(_g, q) <= 2.4
+ff = _sh.which("ffmpeg")
+if ff:
+    alat = P.alat_kompres()
+    _ap = os.path.join(_kd, "sfx.ogg")
+    _sp.run([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", "-c:a", "libvorbis", "-b:a", "192k", _ap], check=True)
+    assert P.kompres_satu(_ap, ".ogg", "kuat", alat, _kd)[1] in ("efek suara pendek", "bitrate sudah rendah")
+    _ap2 = os.path.join(_kd, "rendah.mp3")
+    _sp.run([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=5", "-c:a", "libmp3lame", "-b:a", "64k", _ap2], check=True)
+    assert P.kompres_satu(_ap2, ".mp3", "kuat", alat, _kd)[1] == "bitrate sudah rendah"
+    _asli_run = P.subprocess.run
+    dicatat = []
+    def _rekam(cmd, *a, **k):
+        if "-b:a" in cmd or "-b:v" in cmd:
+            dicatat.append(cmd)
+        return _asli_run(cmd, *a, **k)
+    P.subprocess.run = _rekam
+    _ap3 = os.path.join(_kd, "bgm.ogg")
+    _asli_run([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=6", "-c:a", "libvorbis", "-b:a", "192k", _ap3], check=True)
+    P.kompres_satu(_ap3, ".ogg", "kuat", alat, _kd)
+    P.subprocess.run = _asli_run
+    assert dicatat and all(c[c.index("-threads") + 1] == "2" for c in dicatat), dicatat
+assert P.video_hw() is None                 # bukan di Android
+assert P.bebaskan_memori() >= 0
+ok("kompres anti-panas: lewati kecil/berpalet, kuantisasi in-process, audio hemat, ffmpeg 2 thread")
 print(f"LULUS ({len(lulus)} uji)")

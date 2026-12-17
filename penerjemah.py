@@ -97,6 +97,8 @@ DEFAULT = {
     "apk_cheat": False,           # tambah menu cheat di APK RPG Maker
     "qa_sebelum_inject": True,    # audit QA lokal + pulihkan \\N[x] rusak sebelum Inject (laporan_qa.json)
     "atlas_otomatis": True,       # gambar atlas/sprite sheet dipotong per sprite sebelum dibaca AI (lebih akurat)
+    "video_hardware": True,       # kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec) bila ada
+    "video_tinggi_maks": 0,       # kecilkan resolusi video ke tinggi ini saat kompres (0 = resolusi asli)
     "batas_mirip": 0.85,          # kamus: kalimat MIRIP (>= batas ini) dikirim ke AI sebagai referensi
     "batas_ui": True,             # RPG Maker: teks menu/nama yang terjemahannya terlalu lebar dikembalikan ke asli
     "toleransi_ui": 1.3,          # batas lebar UI = lebar teks asli x angka ini (minimal 8/10/14 kolom per jenis)
@@ -18682,6 +18684,85 @@ POLA_GAMBAR_PETAK = re.compile(r"(?i)(^|/)(tilesets?|characters?|system|animatio
                                r"autotiles|windowskins?|iconset|battlebacks?\d?)(/|$)")
 
 
+# Anti-panas: berkas kecil/sudah hemat dilewati, kuantisasi PNG di dalam proses (tanpa fork pngquant),
+# ffmpeg dibatasi 2 thread, video MP4 memakai enkoder perangkat keras HP (MediaCodec) bila ada.
+KOMPRES_MIN_GAMBAR = 20 * 1024           # PNG lebih kecil dari ini tidak sepadan dikompres
+KOMPRES_MIN_AUDIO_BPS = 96000            # audio <= 96 kbps sudah hemat
+KOMPRES_MIN_AUDIO_DETIK = 2.0            # efek suara pendek dilewati
+FFMPEG_THREADS = ["-threads", "2"]
+_VIDEO_HW = {}
+
+
+def video_hw():
+    """Kelas KompresVideo (Kotlin, MediaCodec) bila berjalan di aplikasi Android & HP punya enkoder H.264, atau None."""
+    if "k" not in _VIDEO_HW:
+        k = None
+        if SET.get("video_hardware", True) and not os.environ.get("PENERJEMAH_TES"):
+            try:
+                from java import jclass
+                c = jclass("com.oneclick.translate.KompresVideo")
+                k = c if c.tersedia() else None
+            except Exception:
+                k = None
+        _VIDEO_HW["k"] = k
+    return _VIDEO_HW["k"]
+
+
+def _galat_gambar(a, b):
+    """Rata-rata selisih piksel (0-255) dua gambar RGBA berukuran sama."""
+    from PIL import ImageChops, ImageStat
+    d = ImageChops.difference(a.convert("RGBA"), b.convert("RGBA"))
+    return sum(ImageStat.Stat(d).mean) / 4.0
+
+
+def kuantisasi_png(src, keluar, faktor):
+    """Kuantisasi 256 warna di dalam proses (Pillow; libimagequant bila ada, sama dengan pngquant).
+    Ditolak bila selisih rata-rata piksel melebihi batas mutu tingkat ini. -> True bila keluar ditulis & lebih kecil."""
+    try:
+        from PIL import Image, features
+    except ImportError:
+        return False
+    try:
+        with Image.open(src) as im:
+            im.load()
+            if im.mode == "P":
+                return False                     # sudah berpalet
+            asli = im.convert("RGBA") if im.mode not in ("RGB", "RGBA") else im.copy()
+        alpha = asli.mode == "RGBA" and asli.getchannel("A").getextrema()[0] < 255
+        if not alpha:
+            asli = asli.convert("RGB")
+        liq = features.check_feature("libimagequant")
+        metode = Image.Quantize.LIBIMAGEQUANT if liq else (Image.Quantize.FASTOCTREE if alpha else Image.Quantize.MEDIANCUT)
+        q = asli.quantize(colors=256, method=metode, dither=Image.Dither.FLOYDSTEINBERG)
+        batas = max(1.0, (1.0 - faktor) * 16)    # sedang 0.85 -> 2.4, kuat 0.75 -> 4.0
+        if _galat_gambar(asli, q) > batas:
+            return False
+        q.save(keluar, optimize=True)
+        return os.path.getsize(keluar) < os.path.getsize(src)
+    except Exception:
+        return False
+
+
+def _video_hw_kompres(src, keluar, target_kbps, alat):
+    k = video_hw()
+    if not k:
+        return False
+    tinggi = 0
+    batas = int(SET.get("video_tinggi_maks", 0) or 0)
+    if batas and alat.get("ffmpeg"):
+        inf = info_video(src, alat["ffmpeg"])
+        if inf and inf.get("h", 0) > batas:
+            tinggi = batas
+    try:
+        galat = str(k.kompres(src, keluar, int(target_kbps * 1000), tinggi, 1800) or "")
+    except Exception as ex:
+        galat = str(ex)
+    if galat or not os.path.exists(keluar) or os.path.getsize(keluar) == 0:
+        if galat:
+            print(f"\n  [Info] MediaCodec gagal ({galat[:80]}), dicoba dengan ffmpeg.")
+        return False
+    return True
+
 def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False):
     """Kecilkan satu file media. -> (path_hasil atau None, keterangan). src = file biasa (bukan terenkripsi).
     lossless=True (gambar petak/tileset): hanya optipng, tanpa kuantisasi warna."""
@@ -18689,8 +18770,12 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False):
     ukuran = os.path.getsize(src)
     keluar = os.path.join(tmpdir, f"k{threading.get_ident()}_{os.getpid()}{ekst}")
     if ekst in EKS_PNG_K:
+        if ukuran < KOMPRES_MIN_GAMBAR:
+            return None, "terlalu kecil"
         hasil = src
-        if faktor and alat.get("pngquant"):
+        if faktor and kuantisasi_png(src, keluar, faktor):
+            hasil = keluar
+        elif faktor and alat.get("pngquant"):
             q = int(faktor * 100)
             r = subprocess.run([alat["pngquant"], f"--quality={q}-100", "--skip-if-larger", "--strip", "--speed", "3",
                                 "--force", "--output", keluar, src], capture_output=True)
@@ -18706,29 +18791,40 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False):
         return None, "tidak lebih kecil"
     if not faktor:
         return None, "tingkat ringan: hanya PNG"
-    if not alat.get("ffmpeg"):
+    if not alat.get("ffmpeg") and not (ekst in (".mp4", ".m4v") and video_hw()):
         return None, "ffmpeg belum terpasang"
-    total, per = _bitrate(src, alat)
+    total, per = _bitrate(src, alat) if alat.get("ffmpeg") or alat.get("ffprobe") else (None, None)
     if ekst in EKS_AUDIO_K:
         br = (per or {}).get("audio") or total
         if not br:
             return None, "bitrate tidak terbaca"
+        if br <= KOMPRES_MIN_AUDIO_BPS:
+            return None, "bitrate sudah rendah"
+        if total and ukuran * 8.0 / total < KOMPRES_MIN_AUDIO_DETIK:
+            return None, "efek suara pendek"
         target = max(int(br * faktor / 1000), 32)
         kodek = {".ogg": ["-c:a", "libvorbis"], ".m4a": ["-c:a", "aac"], ".mp3": ["-c:a", "libmp3lame"],
                  ".opus": ["-c:a", "libopus"]}[ekst]
-        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src, "-vn", "-map_metadata", "0"] + kodek + [
+        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src, "-vn", "-map_metadata", "0"] + FFMPEG_THREADS + kodek + [
             "-b:a", f"{target}k", keluar]
         if ekst == ".ogg":
             cmd[-1:-1] = ["-f", "ogg"]
     else:
         vb = (per or {}).get("video") or (total and int(total * 0.9))
+        if not vb and ekst in (".mp4", ".m4v") and video_hw():
+            vb = int(ukuran * 8 / 60)            # tanpa ffmpeg: perkiraan kasar, HP menyesuaikan
         if not vb:
             return None, "bitrate tidak terbaca"
         ab = (per or {}).get("audio")
         target = max(int(vb * faktor / 1000), 100)
+        if ekst in (".mp4", ".m4v") and _video_hw_kompres(src, keluar, target, alat):
+            if (not alat.get("ffmpeg") or _media_utuh(keluar, alat)) and os.path.getsize(keluar) < ukuran:
+                return keluar, "MediaCodec"
+            if not alat.get("ffmpeg"):
+                return None, "tidak lebih kecil"
         kodek = {".webm": ["-c:v", "libvpx", "-c:a", "libvorbis"], ".ogv": ["-c:v", "libtheora", "-c:a", "libvorbis"]}.get(
             ekst, ["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"])
-        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src] + kodek + ["-b:v", f"{target}k"]
+        cmd = [alat["ffmpeg"], "-y", "-v", "error", "-i", src] + FFMPEG_THREADS + kodek + ["-b:v", f"{target}k"]
         if ab:
             cmd += ["-b:a", f"{max(int(ab * faktor / 1000), 32)}k"]
         cmd += [keluar]
@@ -18762,10 +18858,17 @@ def daftar_media(pr):
 def jalankan_kompres(pr, tingkat):
     """Kompres semua media (dengan cache: file yang sudah dikompres tidak diulang). -> {rel: path_hasil}"""
     alat = alat_kompres()
-    if not alat["pngquant"] and not alat["optipng"] and not alat["ffmpeg"]:
+    try:
+        import PIL  # noqa: F401  (kuantisasi PNG di dalam proses)
+        ada_pil = True
+    except ImportError:
+        ada_pil = False
+    if not alat["pngquant"] and not alat["optipng"] and not alat["ffmpeg"] and not ada_pil and not video_hw():
         print("Alat kompres belum ada. Pasang: pkg install ffmpeg pngquant optipng")
         return None
-    kurang = [k for k in ("ffmpeg", "pngquant", "optipng") if not alat[k]]
+    kurang = [k for k in ("ffmpeg", "optipng") if not alat[k]] + ([] if ada_pil or alat["pngquant"] else ["pngquant"])
+    if video_hw():
+        print("  Video MP4 memakai enkoder perangkat keras HP (MediaCodec): lebih cepat & tidak panas.")
     if kurang:
         print(f"  [Info] Belum terpasang: {', '.join(kurang)} -> jenis file terkait dilewati.")
     cache = os.path.join(pr.kerja, "kompres", tingkat)
@@ -18785,11 +18888,17 @@ def jalankan_kompres(pr, tingkat):
     stat = Counter()
     t0 = time.time()
     henti = threading.Event()
+    jeda = [0]
 
     def kerja(item):
         rel, p, ek, em, enk = item
         if henti.is_set():
             return rel, None, "dihentikan"
+        with kunci_idx:
+            jeda[0] += 1
+            istirahat = jeda[0] % 5 == 0
+        if istirahat:
+            time.sleep(0.03)                     # jeda mikro tiap 5 berkas (thermal pacing)
         st = os.stat(p)
         petak = em in EKS_PNG_K and SET.get("kecualikan_tileset_kompresi", True) and bool(POLA_GAMBAR_PETAK.search(rel))
         tanda = f"{st.st_size}:{int(st.st_mtime)}"
@@ -18824,7 +18933,7 @@ def jalankan_kompres(pr, tingkat):
             idx[rel] = [tanda, simpan, petak]
         return rel, (os.path.join(cache, simpan) if simpan else None), ket or "ok"
 
-    n_pekerja = max(1, min(4, (os.cpu_count() or 2) // 2))
+    n_pekerja = max(1, min(2, (os.cpu_count() or 2) // 2))   # maks 2 sejak awal: HP tidak sempat panas
     if alasan_hemat():
         n_pekerja = 1
         print(f"[Hemat daya] {alasan_hemat()}: kompres memakai 1 proses saja (lebih lambat, HP tidak makin panas).")
@@ -18834,7 +18943,8 @@ def jalankan_kompres(pr, tingkat):
     try:
         for rel, out, ket in ex.map(kerja, media):
             selesai += 1
-            stat[ket if ket in ("ok", "cache", "sudah kecil") else "dilewati"] += 1
+            stat[ket if ket in ("ok", "cache", "sudah kecil") else "ok" if ket == "MediaCodec" else "dilewati"] += 1
+            stat["hw"] += ket == "MediaCodec"
             if out:
                 hasil[rel] = out
             if selesai % 25 == 0 or selesai == len(media):
@@ -18857,10 +18967,12 @@ def jalankan_kompres(pr, tingkat):
     print()
     simpan_json(f_idx, idx)
     shutil.rmtree(tmpdir, ignore_errors=True)
+    bebaskan_memori()
     sebelum = sum(os.path.getsize(os.path.join(pr.folder, r)) for r in hasil)
     sesudah = sum(os.path.getsize(p) for p in hasil.values())
     print(f"  Dikecilkan: {len(hasil)} file ({stat['cache']} dari cache), dilewati: {stat['dilewati']}"
-          + (f", sudah versi kecil: {stat['sudah kecil']}" if stat["sudah kecil"] else ""))
+          + (f", sudah versi kecil: {stat['sudah kecil']}" if stat["sudah kecil"] else "")
+          + (f", {stat['hw']} video lewat MediaCodec" if stat["hw"] else ""))
     if hasil:
         print(f"  Ukuran file itu: {fmt_ukuran(sebelum)} -> {fmt_ukuran(sesudah)} (hemat {fmt_ukuran(sebelum - sesudah)})")
     return hasil
@@ -23525,6 +23637,7 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
     finally:
         gbr_simpan(pr, st)
         bar.selesai()
+        bebaskan_memori()
     total = sum(1 for v in st["hasil"].values() if v.get("status") == "teks")
     print(f"  Selesai: {n_teks} gambar bertulisan ditemukan (total {total}). Cek & edit terjemahannya, lalu Buat gambar.")
     return n_teks
@@ -25036,6 +25149,13 @@ def isi_pembicara(entries):
 
 
 def aksi_ekstrak(pr):
+    try:
+        return _aksi_ekstrak(pr)
+    finally:
+        bebaskan_memori()             # arsip besar baru saja dibongkar: lepaskan memori ke sistem
+
+
+def _aksi_ekstrak(pr):
     print(f"\n== EKSTRAK: {pr.nama} ({pr.engine}{' ' + pr.varian if pr.varian else ''}) ==")
     pr.tinjau_baru = None
     arsip_besar = _ukuran_arsip_game(pr.folder)
@@ -28032,6 +28152,17 @@ class ArsipJelajah:
             f.seek(off)
             return f.read(ln)
 
+
+def bebaskan_memori():
+    """Dipanggil saat sistem kekurangan RAM (Android onTrimMemory) dan setelah proses besar:
+    buang cache yang bisa dibangun ulang lalu gc.collect(). -> jumlah objek yang dibebaskan gc."""
+    import gc
+    for c in (_ARSIP_J, _FONT_CACHE, _AC_CACHE, _RE_ATTR_CACHE, _RE_ISTILAH, _CACHE_STAT):
+        try:
+            c.clear()
+        except Exception:
+            pass
+    return gc.collect()
 
 def _arsip_j(path):
     mt = os.path.getmtime(path)

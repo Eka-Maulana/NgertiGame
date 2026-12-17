@@ -41,6 +41,7 @@ Nama baru: **One Click Translate kini bernama NgertiGame**. Folder kerja lama (`
 | 🧩 **Atlas & sprite sheet** | Gambar berisi banyak tombol/label kecil dipecah per potongan (dari metadata `.atlas`/`.json`/`.plist` atau bagian transparan), dibaca AI dalam lembar kontak yang diperbesar, lalu tulisan baru digambar tepat di potongannya. |
 | 💾 **Alat uji save** | Ubah gold, nyalakan switch, pindah peta pada save RPG Maker MV/MZ dan XP/VX/Ace (tanpa Ruby), buka galeri CG/adegan KiriKiri (`datasu.ksd`), atau aktifkan console Ren'Py. Save asli dicadangkan dulu. |
 | 🧹 **Kelola proyek & ruang** | Daftar proyek dengan ukuran, progres, dan status terbengkalai. Bersihkan file sementara dalam satu ketukan. Proses besar dicegah bila ruang tidak cukup. |
+| 🌡️ **Tidak bikin HP panas** | Video MP4 dikompres chip media HP (MediaCodec), gambar dikuantisasi tanpa program luar, file kecil & audio hemat dilewati, ffmpeg dibatasi 2 thread. Animasi berhenti dan memori dilepas saat aplikasi di latar. |
 | 🔧 **Ekstraksi lebih kuat** | Godot `.res` terkompresi (RSCC), Unity MonoBehaviour tanpa typetree, KiriKiri teks tersamar & XP3 ber-XOR, save Ren'Py `defaultdict`. |
 | 🛡️ **Lebih aman** | Path arsip berbahaya (`..`) ditolak, API key disensor dari log, APK diperiksa setelah dibuat (perataan & tanda tangan), log bertingkat dengan ringkasan. |
 

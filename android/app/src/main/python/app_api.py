@@ -1280,6 +1280,14 @@ def jawab(teks):
     return True
 
 
+def bebaskan_memori(level=0):
+    """Dari MainActivity.onTrimMemory: buang cache penerjemah.py + gc. Aman dipanggil saat proses berjalan."""
+    try:
+        return P.bebaskan_memori()
+    except Exception:
+        import gc
+        return gc.collect()
+
 def batal():
     if K.selesai or not K.thread:
         return False
@@ -1561,7 +1569,7 @@ def atur_mesin(opsi):
 _OPSI_LANJUT = {
     "gunakan_rust_core": bool, "unity_pindai_biner": bool, "verifikasi_pasca_kompilasi": bool,
     "kecualikan_tileset_kompresi": bool, "fix_garis_hitam_webview": bool, "apk_cheat": bool, "apk_auto_dash": bool,
-    "qa_sebelum_inject": bool, "atlas_otomatis": bool,
+    "qa_sebelum_inject": bool, "atlas_otomatis": bool, "video_hardware": bool,
     "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),

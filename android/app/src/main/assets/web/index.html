@@ -242,6 +242,7 @@ button.fol{background:none;border-left:0;border-right:0;border-bottom:0;font:inh
 .logo.app{background:#000;overflow:hidden;padding:0}.logo.app img{width:100%;height:100%;display:block}
 .logo{width:88px;height:88px;border-radius:24px;background:linear-gradient(135deg,var(--acg1,#3f86ff),var(--acg2,#2a55d8));color:#fff;font-size:38px;font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:16px;box-shadow:0 8px 24px rgba(47,107,234,.35)}
 .putar{width:28px;height:28px;border:3px solid var(--ln);border-top-color:var(--ac);border-radius:50%;animation:p 1s linear infinite;margin:16px auto}
+body.app-hidden *,body.app-hidden *::before,body.app-hidden *::after{animation-play-state:paused!important}
 @keyframes p{to{transform:rotate(360deg)}}
 .cek{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--ln)}
 .cek:first-child{border-top:0}
@@ -596,6 +597,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <label class="sakelar"><input type="checkbox" data-ol="verifikasi_pasca_kompilasi"><span><b>Periksa APK setelah dibuat</b><br><span class="mut kecil">Cek perataan .so / resources.arsc dan tanda tangan, agar APK tidak gagal dipasang.</span></span></label>
       <label class="sakelar"><input type="checkbox" data-ol="qa_sebelum_inject"><span><b>Periksa mutu sebelum Inject</b><br><span class="mut kecil">Pulihkan kode \N[1]/\V[2] yang rusak otomatis dan simpan laporan_qa.json sebelum teks ditulis ke game.</span></span></label>
       <label class="sakelar"><input type="checkbox" data-ol="atlas_otomatis"><span><b>Pecah atlas / sprite sheet saat terjemahkan gambar</b><br><span class="mut kecil">Gambar berisi banyak potongan kecil (tombol, label) dibaca AI per potongan, lalu ditulis kembali tepat di tempatnya.</span></span></label>
+      <label class="sakelar"><input type="checkbox" data-ol="video_hardware"><span><b>Kompres video dengan chip media HP</b><br><span class="mut kecil">Video MP4 dikecilkan memakai enkoder H.264 perangkat keras (MediaCodec): 5-10x lebih cepat dan HP tidak panas. Bila gagal, otomatis memakai ffmpeg.</span></span></label>
       <label class="sakelar"><input type="checkbox" data-ol="kecualikan_tileset_kompresi"><span><b>Kompres aman untuk tileset</b><br><span class="mut kecil">Gambar tileset, karakter, system & animasi hanya dikompres tanpa mengubah piksel (mencegah garis hitam antar-tile).</span></span></label>
       <b style="display:block;margin-top:10px">Peringatan ruang kosong</b>
       <div class="pilih" data-olp="batas_ruang_kosong_gb"><button data-v="1">1 GB</button><button data-v="2">2 GB</button><button data-v="5">5 GB</button><button data-v="10">10 GB</button></div>
@@ -727,13 +729,16 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
 "use strict";
 const $=i=>document.getElementById(i);
 const ADA=!!window.OCT;
+/** Hemat baterai: saat aplikasi di latar/layar mati, animasi dijeda dan polling diperlambat (maks 4 detik). */
+function jedaPoll(ms){return document.hidden?Math.max(ms,4000):ms}
+document.addEventListener("visibilitychange",()=>{if(document.body) document.body.classList.toggle("app-hidden",document.hidden)});
 function oct(n,a){const r=JSON.parse(OCT.panggil(n,JSON.stringify(a||[])));if(!r.ok) throw new Error(r.galat||"galat");return r.hasil}
 /** Panggilan berat dijalankan Python di latar; halaman tetap bisa disentuh. ket(detik) dipanggil selama menunggu. */
 function octLatar(n,a,ket){return new Promise((ok,gagal)=>{
   let t;try{t=oct("latar_mulai",[n,a||[]])}catch(e){gagal(e);return}
   const cek=()=>{let r;try{r=oct("latar_ambil",[t])}catch(e){gagal(e);return}
     if(r.selesai){if(r.galat) gagal(new Error(r.galat));else ok(r.hasil);return}
-    if(ket) ket(r.detik||0);setTimeout(cek,150)};
+    if(ket) ket(r.detik||0);setTimeout(cek,jedaPoll(150))};
   setTimeout(cek,40)})}
 function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
 let tTo;
@@ -2255,7 +2260,7 @@ function pasangProses(judul){
   if(OCT.layarNyala) OCT.layarNyala(true);
   S.prosesBaru=false;S.miniJudul=judul||"Proses";
   if(layarAktif()!=="sProses") dorong("sProses");
-  clearTimeout(timer);timer=setTimeout(tarik,150);
+  clearTimeout(timer);timer=setTimeout(tarik,jedaPoll(150));
 }
 function tarik(){
   let r;
@@ -2265,7 +2270,7 @@ function tarik(){
   if(r.tanya&&r.tanya.id!==tanyaId){tanyaId=r.tanya.id;tanyaNow=r.tanya;if(layarAktif()==="sProses") bukaTanya(r.tanya);else{getar("tik");pesan("Proses menunggu jawabanmu")}}
   if(!r.tanya&&tanyaNow){tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
   tampilAntre(r.antre);
-  if(r.selesai&&r.lanjut){idProses=r.id;tambahTeks("\n\n■ Antrean berikutnya: "+r.antre[0]+"\n");timer=setTimeout(tungguAntre,400);return}
+  if(r.selesai&&r.lanjut){idProses=r.id;tambahTeks("\n\n■ Antrean berikutnya: "+r.antre[0]+"\n");timer=setTimeout(tungguAntre,jedaPoll(400));return}
   if(r.selesai){selesai(r);return}
   idProses=r.id;
   timer=setTimeout(tarik,document.hidden?1000:200);
@@ -2276,9 +2281,9 @@ function tungguAntre(){
   let r;try{r=oct("ambil")}catch(e){r=null}
   if(r&&r.id!==idProses){
     $("pJudul").textContent=r.judul||"Sedang bekerja…";persenTampil=0;$("pkPersen").textContent="0%";$("pkBar").style.width="0";
-    tanyaNow=null;tanyaId=0;if(r.teks) tambahTeks(r.teks);timer=setTimeout(tarik,150);return}
+    tanyaNow=null;tanyaId=0;if(r.teks) tambahTeks(r.teks);timer=setTimeout(tarik,jedaPoll(150));return}
   if(r&&r.selesai&&!r.lanjut){selesai(r);return}
-  timer=setTimeout(tungguAntre,500);
+  timer=setTimeout(tungguAntre,jedaPoll(500));
 }
 function tampilAntre(a){
   const e=$("pAntre");if(!e) return;
@@ -2621,7 +2626,7 @@ function bisaKembali(){
     layarAktif()==="sProses"||S.tumpuk.length||$("bCari").value||S.tab!=="tGame");
 }
 if(ADA&&OCT.aturKembali){let lama=null;const cek=()=>{let b=true;try{b=bisaKembali()}catch(e){}if(b!==lama){lama=b;try{OCT.aturKembali(b)}catch(e){}}};
-  setInterval(cek,250);["click","touchend","input","keyup"].forEach(t=>document.addEventListener(t,()=>setTimeout(cek,0),true))}
+  setInterval(()=>{if(!document.hidden) cek()},250);["click","touchend","input","keyup"].forEach(t=>document.addEventListener(t,()=>setTimeout(cek,0),true))}
 try{if(ADA&&OCT.kurangiAnimasi&&OCT.kurangiAnimasi()) document.documentElement.classList.add("tenang")}catch(e){}
 
 /** Lembar bawah bisa ditutup dengan menyeret ke bawah. */

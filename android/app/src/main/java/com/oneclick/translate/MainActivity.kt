@@ -108,6 +108,18 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** Sistem kekurangan RAM: buang cache WebView dan minta Python membebaskan memori (gc + cache besar). */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            if (::web.isInitialized) web.clearCache(false)
+            thread(name = "ngerti-gc") {
+                try { Python.getInstance().getModule("app_api").callAttr("bebaskan_memori", level) } catch (_: Throwable) { }
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (::web.isInitialized) jalankanJs("window.onAktif && window.onAktif()")
