@@ -796,7 +796,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
-- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; anti-panas (kuantisasi PNG di dalam proses, ffmpeg 2 thread, video MP4 lewat MediaCodec, jeda animasi di latar, onTrimMemory); alat uji save (LZString, Ruby Marshal, debug Ren'Py, flag galeri KiriKiri .ksd); WebP untuk engine web, cache gambar tampilan, area kerja internal; indeks SQLite + ruang "Semua kalimat"; peringatan perubahan switch/variabel di Uji main; jalur AI per penyedia (Gemini/OpenRouter/Groq) + gerbang validasi batch + evaluasi per penyedia; kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
+- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; anti-panas (kuantisasi PNG di dalam proses, ffmpeg 2 thread, video MP4 lewat MediaCodec, jeda animasi di latar, onTrimMemory); alat uji save (LZString, Ruby Marshal, debug Ren'Py, flag galeri KiriKiri .ksd); WebP untuk engine web, cache gambar tampilan, area kerja internal; indeks SQLite + ruang "Semua kalimat"; peringatan perubahan switch/variabel di Uji main; jalur AI per penyedia (Gemini/OpenRouter/Groq) + gerbang validasi batch + evaluasi per penyedia; plugin engine tambahan (EasyRPG → APK RPG Maker 2000/2003, JoiPlay, Kirikiroid2) yang diunduh hanya bila dipakai; aplikasi lebih ringan (konsol bertahap, tanpa blur, animasi compositor, polling & notifikasi lebih jarang); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
 - **2026.12.13-j** (aplikasi 1.2.1)
   - **Uji main pintar** (MV/MZ): teks yang tampil dicatat, laporan sesi (cakupan, teks lolos, kepanjangan, huruf hilang, galat), ketuk 📝 → editor, **pratinjau tanpa inject**, alat penguji (turbo, lewati dialog, teleport, uang & barang). Teks lolos dipasang lewat plugin `OCT_TeksLolos.js` saat Inject.
   - **Profil tokoh**, **ringkasan game** di tab Periksa, **edit dari PC lewat Wi-Fi**.
@@ -1018,6 +1018,24 @@ Payload dan pemeriksaan balasan kini dipisah tegas per penyedia (`_kirim_gemini`
 - **Evaluasi otomatis per penyedia**: menu *Cek AI* kini juga mengirim 1 batch kecil berkode (`\N[1]`, `\C[2]`, `\V[5]`, pindah baris) ke model teratas tiap penyedia dan menilai Lapis 1 & 2 serta waktu balas. Hasil di `eval_penyedia.json`.
 - Belum: memangkas instruksi sistem khusus Groq ke < 350 token. Instruksi sistem terjemahan berisi glosarium & profil tokoh per game, jadi panjangnya mengikuti game.
 
+### Plugin engine tambahan (diunduh hanya bila dipakai)
+Pemutar engine lain **tidak ikut** di dalam aplikasi, agar NgertiGame tetap kecil. Daftarnya ada di aplikasi (bawaan) dan di `plugin/daftar.json` di repo; aplikasi mengambil daftar itu (disimpan 6 jam) sehingga plugin bisa ditambah/diperbarui tanpa update aplikasi. Pengaturan › **Plugin engine tambahan** (Termux: Pengaturan › 44).
+- **Templat APK** (`templat_apk`), disimpan di `_kerja/_plugin/<id>/`:
+  - **EasyRPG Player 0.8.1.1** (GPL-3.0, ±31 MB, diunduh dari easyrpg.org dan dicek SHA-256): game **RPG Maker 2000/2003** dijadikan aplikasi Android sendiri. Game dimasukkan ke `assets/game.zip` (mode *standalone* EasyRPG), `RPG_RT.ini` diberi `[EasyRPG] Encoding=` sesuai encoding game, nama paket diganti per game (`com.oct.<nama>.g<kode>`, termasuk authority `fileprovider`/`androidx-startup` agar bisa dipasang berdampingan dengan EasyRPG asli), label diganti nama game, ikon diganti (dicari lewat `resources.arsc` karena nama berkas resource EasyRPG diacak), pustaka x86 dibuang (APK ±17 MB + ukuran game). Menu game: **Buat APK** (W). RTP opsional: taruh di `_kerja/_plugin/rtp_2000` atau `rtp_2003`.
+  - Bisa juga dipasang dari berkas APK yang diunduh sendiri (*Pilih berkas APK*); isinya tetap dicek (zip utuh, paket asli, pustaka native).
+  - Ren'Py (RAPT), Godot export template, mkxp-z: tercantum sebagai *segera* (templat harus sama dengan versi mesin game / belum ada build Android resmi).
+- **Pemutar terpisah** (`pemutar_luar`): JoiPlay (RPG Maker XP/VX/Ace, Ren'Py, HTML5) dan Kirikiroid2 (KiriKiri). Aplikasi mendeteksi apakah sudah terpasang dan menampilkan tombol **Buka**; bila belum, tautan cara memasang. Muncul di ruang **Buat APK / Mainkan di HP** game yang engine-nya cocok.
+- Lisensi: plugin diunduh dari sumber resminya dan tidak dibundel di APK NgertiGame. APK game hasil EasyRPG membawa EasyRPG Player (GPL-3.0); sumbernya di https://github.com/EasyRPG/Player (dicatat di `assets/oct_pembungkus.json`).
+- Uji: `tests/tes_plugin.py` (CI mengunduh EasyRPG asli lalu membuat APK RPG Maker 2000 dan memeriksa paket, label, `game.zip`, ikon, dan pustaka ARM).
+
+### Aplikasi lebih ringan (tidak cepat panas)
+- Konsol proses digambar **bertahap**: baris baru ditambahkan, tidak lagi membangun ulang ribuan baris tiap 200 ms; tidak digambar selama layar proses tidak terlihat.
+- Polling proses: 250 ms di layar proses, 700 ms di layar lain, 1,5 dtk saat aplikasi di latar. Kartu progres hanya diperbarui bila terlihat.
+- Efek kaca buram (*backdrop-filter blur*) di header & navigasi diganti warna hampir pekat (GPU tidak membaurkan ulang setiap gulir).
+- Animasi garis bilah progres dan kerangka berkilau memakai *transform/opacity* (dikerjakan compositor, tanpa menggambar ulang); ilustrasi mengapung berhenti setelah 3 kali.
+- Pemeriksa tombol kembali 1 dtk (sebelumnya 4× per detik); daftar panjang memakai `content-visibility:auto`.
+- Android: WebView dijeda saat aplikasi ditinggal (`onPause`), notifikasi proses diperbarui paling sering 3 dtk sekali bila hanya rinciannya yang berubah.
+
 ### Ekstraksi & keamanan
 - Godot `.res`/`.scn` terkompresi **RSCC** (FastLZ/Deflate/Zstd) dibuka dan dikemas ulang (Deflate).
 - Unity MonoBehaviour tanpa typetree dipindai mentah (`unity_pindai_biner`), ditulis ulang dengan `set_raw_data` dan diverifikasi.
@@ -1028,6 +1046,6 @@ Payload dan pemeriksaan balasan kini dipisah tegas per penyedia (`_kirim_gemini`
 - Log aplikasi: setiap baris berwaktu & bertingkat `[INFO/WARN/ERR/OK]`, baris berulang diringkas, ringkasan akhir (status, durasi, ruang kosong), diputar pada 512 KB.
 
 ### Belum dikerjakan (dan alasannya)
-- **Runtime native untuk porting** (Ren'Py, mkxp-z, Kirikiroid2, Godot, EasyRPG) dan **debug tester native**: butuh membangun dan memaketkan mesin game utuh per engine; di luar cakupan perubahan ini. Game XP/VX/Ace tetap disarankan lewat JoiPlay.
+- **Runtime native untuk porting**: kini lewat **plugin** (lihat "Plugin engine tambahan"). Sudah: EasyRPG (APK mandiri RPG Maker 2000/2003), JoiPlay & Kirikiroid2 (pemutar terpisah). Belum: templat Ren'Py per versi, Godot export template per versi, mkxp-z Android. **Debug tester native** (panel debug di dalam APK EasyRPG/Ren'Py) belum: mode standalone EasyRPG tidak menerima argumen `--test-play`; pakai Uji main (MV/MZ/Tyrano) atau Alat uji save.
 - **Dekripsi cxdec / NeXAS / Entis / Siglus versi baru**: kunci & algoritma berbeda per judul; tanpa contoh game tidak bisa diuji dengan benar.
 - **SQLite sebagai penyimpanan utama**: dikerjakan sebagai *indeks* (`proyek.db`) dengan halaman bertahap di aplikasi; `teks/*.json` tetap sumber utama karena dipakai seluruh alur dan editor PC, jadi proyek lama tetap terbaca tanpa migrasi.

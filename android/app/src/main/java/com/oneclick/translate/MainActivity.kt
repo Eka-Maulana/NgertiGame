@@ -122,7 +122,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::web.isInitialized) jalankanJs("window.onAktif && window.onAktif()")
+        if (::web.isInitialized) {
+            web.onResume()
+            jalankanJs("window.onAktif && window.onAktif()")
+        }
+    }
+
+    /** Aplikasi ditinggal: WebView berhenti menggambar & menjalankan animasi (proses Python tetap jalan di layanan). */
+    override fun onPause() {
+        if (::web.isInitialized) web.onPause()
+        super.onPause()
     }
 
     fun folderRoot(): String {

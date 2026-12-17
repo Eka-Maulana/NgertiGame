@@ -31,4 +31,6 @@ if jalan("tes_lanjut.py", os.path.join(kerja, "_lanjut"))[0]:
     sys.exit("GAGAL: tes_lanjut")
 if jalan("tes_editor.py", os.path.join(kerja, "_editor"))[0]:
     sys.exit("GAGAL: tes_editor")
+if jalan("tes_plugin.py", os.path.join(kerja, "_plugin_uji"))[0]:
+    sys.exit("GAGAL: tes_plugin")
 print("LULUS")

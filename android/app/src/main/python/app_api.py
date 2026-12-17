@@ -322,7 +322,7 @@ def _info_game(folder, d, catatan=""):
     g = {"nama": os.path.basename(folder), "folder": folder, "engine": d["engine"], "varian": d.get("varian") or "",
          "mesin": P.NAMA_MESIN.get(d["engine"], d["engine"] if d["engine"] != "?" else "dalam kemasan"),
          "apk": os.path.isfile(os.path.join(folder, P.APK_INFO)), "persen": None, "diekstrak": False,
-         "web": d["engine"] in P.MESIN_WEB and not os.path.isfile(os.path.join(folder, P.APK_INFO)),
+         "web": d["engine"] in P.MESIN_WEB + ("RM2K",) and not os.path.isfile(os.path.join(folder, P.APK_INFO)),
          "catatan": catatan, "tambahan": False}
     try:
         pr = P.Proyek(folder)
@@ -464,6 +464,8 @@ def status(folder):
     return {"nama": pr.nama, "folder": folder, "engine": pr.engine, "varian": pr.varian or "",
             "mesin": P.NAMA_MESIN.get(pr.engine, pr.engine), "apk": P.dari_apk(pr), "baris": baris,
             "bisa_web": pr.engine in P.MESIN_WEB and not P.dari_apk(pr), "uji_main": pr.engine in P.MESIN_WEB, "templat_web": bool(P.templat_pembungkus()),
+            "bisa_easyrpg": pr.engine == "RM2K" and not P.dari_apk(pr), "plugin_easyrpg": P.plugin_terpasang("easyrpg") is not None,
+            "pemutar": _pemutar_untuk(pr.engine),
             "sorot": sorot, "persen": persen, "diekstrak": bool(P.ada_teks(pr)), "teks": pr.dir_teks,
             "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
             "diinject": bool(P.daftar_titik(pr)), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
@@ -1046,6 +1048,11 @@ def _tugas(jenis, arg):
         folder, path = arg
         P.pasang_patch(_pr(folder), _dalam_root(path))
         return {"folder": folder, "buka": folder}
+    if jenis == "plugin_pasang":          # [id] atau [id, path berkas APK yang dipilih pengguna]
+        pid = arg[0] if isinstance(arg, list) else arg
+        src = arg[1] if isinstance(arg, list) and len(arg) > 1 and arg[1] else None
+        P.pasang_plugin(pid, _dalam_root(src) if src else None)
+        return {"plugin": pid}
     if jenis == "panduan":
         P.tampil_panduan()
         return {}
@@ -2087,7 +2094,7 @@ def aktivitas_hapus_riwayat():
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
-_BOLEH_LATAR = ("daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+_BOLEH_LATAR = ("plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
@@ -2281,7 +2288,33 @@ def pc_berhenti():
     return {"aktif": False}
 
 
-_BOLEH = {"qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
+def _pemutar_untuk(engine):
+    try:
+        return [{"id": v["id"], "nama": v["nama"], "paket": v.get("paket", ""), "url": v.get("url", ""), "fungsi": v.get("fungsi", "")}
+                for v in P.plugin_untuk(engine, "pemutar_luar") if v.get("paket") and v.get("status") != "segera"]
+    except Exception:
+        return []
+
+
+def plugin_daftar(segarkan=False):
+    """Untuk Pengaturan > Plugin engine. Ukuran terpasang ikut dikirim."""
+    out = []
+    for v in P.daftar_plugin(segarkan).values():
+        x = {k: v.get(k) for k in ("id", "nama", "jenis", "engine", "status", "fungsi", "alasan", "ukuran_mb", "versi",
+                                   "lisensi", "sumber", "paket", "url", "terpasang")}
+        x["engine"] = [P.NAMA_MESIN.get(e, e) for e in (v.get("engine") or [])]
+        x["bisa_unduh"] = bool(v.get("url"))
+        p = P.plugin_terpasang(v["id"])
+        x["ukuran"] = P.fmt_ukuran(os.path.getsize(p)) if p else ""
+        out.append(x)
+    return out
+
+
+def plugin_hapus(pid):
+    return P.fmt_ukuran(P.hapus_plugin(pid))
+
+
+_BOLEH = {"plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
           "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "penyedia_lain_daftar": penyedia_lain_daftar,

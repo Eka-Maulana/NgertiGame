@@ -186,6 +186,23 @@ class Jembatan(private val a: MainActivity) {
         }
     }
 
+    /** Plugin pemutar luar (JoiPlay, Kirikiroid2, EasyRPG): sudah terpasang di HP? */
+    @JavascriptInterface
+    fun aplikasiAda(paket: String): Boolean = try {
+        a.packageManager.getLaunchIntentForPackage(paket) != null
+    } catch (_: Exception) { false }
+
+    /** Buka aplikasi pemutar luar. -> "" bila berhasil, selain itu pesan galat. */
+    @JavascriptInterface
+    fun bukaAplikasi(paket: String): String {
+        if (!Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$").matches(paket)) return "Nama paket tidak valid."
+        val i = try { a.packageManager.getLaunchIntentForPackage(paket) } catch (_: Exception) { null }
+            ?: return "Aplikasi belum terpasang."
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        a.runOnUiThread { try { a.startActivity(i) } catch (_: ActivityNotFoundException) { } }
+        return ""
+    }
+
     @JavascriptInterface
     fun pesan(teks: String) {
         a.runOnUiThread { Toast.makeText(a, teks, Toast.LENGTH_SHORT).show() }

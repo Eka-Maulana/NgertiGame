@@ -3,6 +3,16 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- plugin pemutar luar: cek & buka JoiPlay / Kirikiroid2 / EasyRPG Player (Android 11+ butuh deklarasi) -->
+    <queries>
+        <package android:name="cyou.joiplay.joiplay" />
+        <package android:name="org.tvp.kirikiri2" />
+        <package android:name="org.easyrpg.player" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"
         tools:ignore="ScopedStorage" />

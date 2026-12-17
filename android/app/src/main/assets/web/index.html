@@ -167,6 +167,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 .hasil .t{flex:1;min-width:150px;font-size:14px;overflow-wrap:anywhere}
 /* proses */
 #konsol{font:14px/1.55 "Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--pn);color:var(--tx);border:1px solid var(--ln);border-radius:var(--rad);padding:12px 14px;min-height:40vh;margin:0 0 12px}
+#konsol{contain:content}
 #konsol .kj{display:block;color:var(--ac);font-weight:700;font-size:15px;margin-top:8px}
 #konsol .tg{color:var(--mut);font-size:12.5px}
 #konsol .er{color:var(--wr);font-weight:600}
@@ -224,7 +225,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 .mkel summary::-webkit-details-marker{display:none}.mkel summary .t{flex:1;min-width:0}
 .mkel .n{min-width:34px;height:28px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;padding:0 8px;background:var(--am2);color:var(--am)}
 .mkel.wr .n{background:var(--wr2);color:var(--wr)}.mkel .isi{padding:0 14px 12px}
-.mbar{padding:10px 0;border-top:1px solid var(--ln);cursor:pointer}.mbar:active{background:var(--ac2)}
+.mbar{padding:10px 0;border-top:1px solid var(--ln);cursor:pointer;content-visibility:auto;contain-intrinsic-size:auto 64px}.mbar:active{background:var(--ac2)}
 .mbar .o{color:var(--mut);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}.mbar .tl{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:2px}
 .mbar .c{font-size:12px;color:var(--am);margin-top:2px}
 .isian{width:100%;box-sizing:border-box;font:inherit;padding:12px;border-radius:14px;border:1px solid var(--ln);background:var(--bg);color:var(--tx);margin:4px 0 10px}
@@ -265,7 +266,7 @@ h1,h2,h3,b,.judulb{letter-spacing:-.01em}
 @keyframes naik{from{opacity:0;transform:translateY(14px)}}
 @keyframes muncul{from{opacity:0;transform:scale(.9)}}
 /* header kaca + menyusut saat digulir */
-header{background:var(--bg);background:color-mix(in srgb,var(--bg) 80%,transparent);-webkit-backdrop-filter:saturate(1.5) blur(16px);backdrop-filter:saturate(1.5) blur(16px);transition:box-shadow .25s var(--ease),padding .25s var(--ease)}
+header{background:var(--bg);background:color-mix(in srgb,var(--bg) 96%,transparent);transition:box-shadow .25s var(--ease),padding .25s var(--ease)}
 header h1{transition:font-size .25s var(--ease)}
 header .sub{max-height:22px;transition:max-height .25s var(--ease),opacity .2s}
 body.gulir header{box-shadow:0 1px 0 var(--ln),0 6px 18px -12px rgba(20,40,120,.25);padding-top:10px;padding-bottom:8px}
@@ -293,7 +294,7 @@ body.gulir header .sub{max-height:0;opacity:0}
 .stg>*:nth-child(5){animation-delay:.12s}.stg>*:nth-child(6){animation-delay:.15s}.stg>*:nth-child(7){animation-delay:.18s}
 .stg>*:nth-child(8){animation-delay:.21s}.stg>*:nth-child(9){animation-delay:.24s}.stg>*:nth-child(n+10){animation-delay:.27s}
 /* navigasi bawah: kaca + penanda bergeser */
-nav#nav{background:var(--pn);background:color-mix(in srgb,var(--pn) 84%,transparent);-webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px);border-radius:24px;box-shadow:var(--bay2);transform:translateY(0);transition:transform .35s var(--ease),opacity .25s}
+nav#nav{background:var(--pn);background:color-mix(in srgb,var(--pn) 97%,transparent);border-radius:24px;box-shadow:var(--bay2);transform:translateY(0);transition:transform .35s var(--ease),opacity .25s}
 nav#nav.sembunyi{transform:translateY(130%);opacity:0}
 #navPil{position:absolute;top:10px;height:32px;border-radius:16px;background:var(--ac2);transition:left .42s var(--pegas),width .42s var(--pegas);z-index:0;pointer-events:none}
 nav#nav button{z-index:1;border-radius:16px;transition:color .25s}
@@ -301,8 +302,8 @@ nav#nav button.on .bg{background:transparent}
 nav#nav button .bg svg{transition:transform .35s var(--pegas)}
 nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
 /* kerangka loading */
-.sk{background:linear-gradient(100deg,var(--pn2) 20%,color-mix(in srgb,var(--ln) 70%,var(--pn2)) 40%,var(--pn2) 60%);background-size:250% 100%;animation:kilau 1.25s linear infinite}
-@keyframes kilau{from{background-position:120% 0}to{background-position:-120% 0}}
+.sk{background:color-mix(in srgb,var(--ln) 55%,var(--pn2));animation:kilau 1.1s ease-in-out infinite alternate}
+@keyframes kilau{from{opacity:1}to{opacity:.45}}
 .skGk{border-radius:16px;overflow:hidden;background:var(--pn);border:1px solid var(--ln)}
 .skGk .a{aspect-ratio:1/1}.skGk .b{height:12px;margin:10px 12px 12px;border-radius:6px}
 .skLi{height:72px;border-radius:var(--rad);margin-bottom:8px}
@@ -310,8 +311,8 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
 .gk .cv img,.hero .cv img{animation:muncul .35s var(--ease) backwards}
 /* progres */
 .pb i{transition:width .6s var(--ease)}
-.pb.jalan i{background-image:linear-gradient(45deg,rgba(255,255,255,.25) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.25) 50%,rgba(255,255,255,.25) 75%,transparent 75%);background-size:18px 18px;animation:garis .9s linear infinite}
-@keyframes garis{to{background-position:18px 0}}
+.pb.jalan i{position:relative;overflow:hidden}.pb.jalan i:after{content:"";position:absolute;top:0;bottom:0;left:-18px;right:0;background-image:linear-gradient(45deg,rgba(255,255,255,.25) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.25) 50%,rgba(255,255,255,.25) 75%,transparent 75%);background-size:18px 18px;animation:garis 1.2s linear infinite;will-change:transform}
+@keyframes garis{to{transform:translateX(18px)}}
 #pIkon{width:42px;height:42px;flex:none;display:flex;align-items:center;justify-content:center}
 #pIkon .ring{width:30px;height:30px;border:3px solid var(--ac2);border-top-color:var(--ac);border-radius:50%;animation:p .9s linear infinite}
 #pIkon svg{width:42px;height:42px}
@@ -343,9 +344,9 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
 .kosong2{text-align:center;padding:26px 14px 18px;animation:naik .45s var(--ease) backwards}
 .kosong2 .ilus{width:132px;height:132px;margin:0 auto 14px;position:relative}
 .kosong2 .ilus .bulat{position:absolute;inset:8px;border-radius:50%;background:radial-gradient(circle at 30% 30%,var(--ac2),transparent 70%),var(--pn2)}
-.kosong2 .ilus .ikon{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:20px;animation:apung 3.2s ease-in-out infinite}
+.kosong2 .ilus .ikon{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:20px;animation:apung 3.2s ease-in-out 3}
 .kosong2 .ilus .ikon svg{width:32px;height:32px}
-.kosong2 .ilus i{position:absolute;border-radius:50%;background:var(--ac);opacity:.35;animation:apung 2.6s ease-in-out infinite}
+.kosong2 .ilus i{position:absolute;border-radius:50%;background:var(--ac);opacity:.35;animation:apung 2.6s ease-in-out 3}
 .kosong2 .ilus i:nth-of-type(1){width:12px;height:12px;left:10px;top:24px}
 .kosong2 .ilus i:nth-of-type(2){width:8px;height:8px;right:16px;top:12px;animation-delay:.6s}
 .kosong2 .ilus i:nth-of-type(3){width:10px;height:10px;right:8px;bottom:26px;animation-delay:1.1s;background:var(--ok)}
@@ -368,9 +369,9 @@ nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
 #onb .hal{flex:0 0 100%;scroll-snap-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 28px 10px}
 #onb .gbr{width:210px;height:210px;position:relative;margin-bottom:30px}
 #onb .gbr .lt{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,var(--ac2),transparent 72%),var(--pn);box-shadow:var(--bay2)}
-#onb .gbr .ikon{position:absolute;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;border-radius:30px;animation:apung 3.4s ease-in-out infinite}
+#onb .gbr .ikon{position:absolute;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;border-radius:30px;animation:apung 3.4s ease-in-out 3}
 #onb .gbr .ikon svg{width:48px;height:48px}
-#onb .gbr .tg{position:absolute;background:var(--pn);border:1px solid var(--ln);box-shadow:var(--bay);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:700;white-space:nowrap;animation:apung 3s ease-in-out infinite}
+#onb .gbr .tg{position:absolute;background:var(--pn);border:1px solid var(--ln);box-shadow:var(--bay);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:700;white-space:nowrap;animation:apung 3s ease-in-out 3}
 #onb .gbr .tg{z-index:2}#onb .gbr .tg:nth-of-type(1){left:-14px;top:30px}#onb .gbr .tg:nth-of-type(2){right:-36px;top:46px;animation-delay:.7s}#onb .gbr .tg:nth-of-type(3){left:6px;bottom:18px;animation-delay:1.3s}
 #onb h2{margin:0 0 10px;font-size:24px;line-height:1.25;letter-spacing:-.02em}
 #onb p{margin:0;color:var(--mut);max-width:340px}
@@ -627,6 +628,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="mut kecil" style="margin-top:6px">Ini nilai bawaan; saat membuat APK kamu tetap ditanya mode layar & kontrol.</div>
     </div>
     <div class="judulb"><span>Lainnya</span></div>
+    <button class="li" id="setPlugin"><span class="ikon hj" data-ik="android"></span><span class="t"><b>Plugin engine tambahan</b><span>Pemutar engine lain (EasyRPG, JoiPlay, Kirikiroid2) diunduh hanya bila dipakai, jadi aplikasi tetap ringan.</span></span></button>
     <button class="li" id="setProyek"><span class="ikon ab" data-ik="folder"></span><span class="t"><b>Kelola proyek</b><span>Ukuran, progres dan proyek terbengkalai. Hapus proyek yang sudah selesai.</span></span></button>
     <button class="li" id="setKamus"><span class="ikon hj" data-ik="buku"></span><span class="t"><b>Kamus global</b><span>Terjemahan yang dibagi antar semua game: lihat, ubah, hapus.</span></span></button>
     <button class="li" id="setRuang"><span class="ikon mr" data-ik="hapus"></span><span class="t"><b>Bersihkan ruang penyimpanan</b><span>Cache kompres, sisa proses, APK lama.</span></span></button>
@@ -811,7 +813,7 @@ const FITUR=[
  {id:"massal",ik:"lib",w:"or",nama:"Tambah banyak game sekaligus",jalur:"Game",ket:"Pilih satu folder; setiap subfolder berisi game ikut ditambahkan.",kata:"massal folder induk banyak",aksi:()=>bukaFolder("induk")},
  {id:"terjemah",ik:"terjemah",w:"",nama:"Terjemahkan game",jalur:"Game › Terjemahan",ket:"Ambil teks, terjemahkan dengan AI, masukkan ke game.",kata:"terjemah ekstrak inject otomatis ai",ruang:"terjemah"},
  {id:"periksa",ik:"edit",w:"hj",nama:"Periksa & perbaiki terjemahan",jalur:"Game › Periksa",ket:"Editor untuk membaca dan membetulkan hasil AI.",kata:"editor perbaiki periksa istilah kamus",ruang:"periksa"},
- {id:"apk",ik:"android",w:"hj",nama:"Buat APK",jalur:"Game › APK",ket:"Game dari APK, atau game PC RPG Maker MV/MZ & TyranoScript dijadikan aplikasi Android.",kata:"apk android pasang tanda tangan port pc mv mz tyrano",ruang:"apk",hanyaApk:true},
+ {id:"apk",ik:"android",w:"hj",nama:"Buat APK",jalur:"Game › APK",ket:"Game dari APK, atau game PC RPG Maker MV/MZ, TyranoScript & RPG Maker 2000/2003 (plugin EasyRPG) dijadikan aplikasi Android.",kata:"apk android pasang tanda tangan port pc mv mz tyrano easyrpg 2000 2003 plugin",ruang:"apk",hanyaApk:true},
  {id:"kompres",ik:"kompres",w:"un",nama:"Kecilkan ukuran game",jalur:"Game › Kecilkan",ket:"Gambar/audio/video dikecilkan; file khusus PC bisa dibuang dari salinan Android.",kata:"kompres kecil ukuran ffmpeg png joiplay hapus buang exe dll",ruang:"kompres"},
  {id:"pulih",ik:"pulih",w:"mr",nama:"Pulihkan game asli",jalur:"Game › Pulihkan",ket:"Batalkan perubahan, kembalikan file asli.",kata:"pulih batal cadangan asli restore",ruang:"pulih"},
  {id:"berkas",ik:"folder",w:"or",nama:"Penjelajah berkas game",jalur:"Game › Penjelajah",ket:"Buka gambar/audio/teks game termasuk format khusus (TLG, XYZ, MV terenkripsi, arsip XP3/RPA/RGSS/PCK), simpan, atau ganti.",kata:"berkas file jelajah gambar tlg xyz rpgmvp arsip xp3 rpa rgss pck audio teks buka lihat ganti ekspor",ruang:"berkas"},
@@ -839,6 +841,7 @@ function tampil(id){
   const lama=document.querySelector(".layar.on"),baru=$(id);
   document.body.classList.remove("maju","mundur");if(arahNav&&lama!==baru) document.body.classList.add(arahNav);arahNav="";
   document.querySelectorAll(".layar").forEach(s=>s.classList.toggle("on",s.id===id));
+  if(id==="sProses"&&typeof lukisKonsol==="function") setTimeout(lukisKonsol,0);
   $("nav").classList.toggle("on",TABS.indexOf(id)>=0);$("nav").classList.remove("sembunyi");document.body.classList.toggle("adaNav",TABS.indexOf(id)>=0);
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-tab")===S.tab));
   document.body.classList.toggle("tanpaNav",TABS.indexOf(id)<0);document.body.classList.toggle("adaBawah",!!(baru&&baru.querySelector(".bawah"))&&id!=="sProses");
@@ -1337,7 +1340,7 @@ const GF=[
  {id:"kompres",g:"media",ik:"kompres",w:"un",n:"Kecilkan ukuran game",k:"Gambar, audio, dan video dikecilkan agar ringan di HP.",kata:"kompres kecil ukuran ringan",aksi:s=>bukaRuang("kompres")},
  {id:"uji",g:"hasil",ik:"kilat",w:"hj",n:"Uji main di aplikasi",k:"Mainkan hasil terjemahan langsung di sini, tanpa membuat APK.",kata:"uji main coba mainkan test",tampil:s=>s.uji_main,aksi:s=>ujiMain(s.folder)},
  {id:"ujiP",g:"hasil",ik:"kilat",w:"ab",n:"Pratinjau di game (tanpa inject)",k:"Uji main dengan terjemahan terbaru di editor, tanpa Masukkan ke game dulu. File game tidak diubah.",kata:"pratinjau preview uji main tanpa inject mtool",tampil:s=>s.uji_main&&(s.engine==="MV"||s.engine==="MZ"),aksi:s=>ujiMain(s.folder,"pratinjau")},
- {id:"apk",g:"hasil",ik:"android",w:"hj",n:s=>s.apk?"Buat APK hasil terjemahan":"Buat APK dari game ini",k:s=>s.apk?"APK baru bertanda tangan, siap dipasang.":"Game PC jadi aplikasi Android sendiri, tanpa JoiPlay.",kata:"apk android pasang",tampil:s=>s.apk||s.bisa_web,aksi:s=>bukaRuang("apk")},
+ {id:"apk",g:"hasil",ik:"android",w:"hj",n:s=>s.apk?"Buat APK hasil terjemahan":(s.bisa_web||s.bisa_easyrpg)?"Buat APK dari game ini":"Mainkan di HP",k:s=>s.apk?"APK baru bertanda tangan, siap dipasang.":(s.bisa_web||s.bisa_easyrpg)?"Game PC jadi aplikasi Android sendiri, tanpa JoiPlay.":"Buka game dengan pemutar seperti JoiPlay atau Kirikiroid2.",kata:"apk android pasang",tampil:s=>s.apk||s.bisa_web||s.bisa_easyrpg||(s.pemutar&&s.pemutar.length),aksi:s=>bukaRuang("apk")},
  {id:"patch",g:"hasil",ik:"bagi",w:"un",n:"Buat patch terjemahan",k:"Hanya file game yang diubah. Teman yang punya game aslinya tinggal memasangnya.",kata:"patch bagikan teman",tampil:s=>s.diinject,aksi:s=>jalankan("patch_buat",s.folder,"Buat patch terjemahan")},
  {id:"ekspor",g:"hasil",ik:"arsip",w:"ab",n:"Ekspor pekerjaan (ZIP)",k:"Terjemahan, istilah, dan ringkasan dalam satu file kecil untuk pindah HP.",kata:"ekspor pindah cadangan zip",tampil:s=>s.diekstrak,aksi:s=>eksporPekerjaan(s)},
  {id:"tabel",g:"hasil",ik:"daftar",w:"ab",n:"Ekspor ke Excel / CSV",k:"Kerjakan terjemahan bersama di Excel atau Google Sheets, lalu impor kembali.",kata:"excel xlsx csv sheets tabel kolaborasi",tampil:s=>s.diekstrak,aksi:s=>eksporTabel(s)},
@@ -1656,6 +1659,13 @@ function rRuang(){
     if(s.apk){
       h+='<div class="pesan ok">Membuat APK baru dari game yang sudah diterjemahkan, lengkap dengan tanda tangan. Jalankan setelah langkah 3.</div>';
       h+=lk("K",ik("android"),"Buat APK sekarang","Hasilnya muncul di bawah, siap dipasang.","utama");
+    }else if(s.bisa_easyrpg){
+      h+='<div class="pesan ok">Game RPG Maker 2000/2003 dijadikan <b>aplikasi Android sendiri</b> memakai plugin <b>EasyRPG Player</b> (sumber terbuka, GPL-3.0). Plugin diunduh sekali saat pertama dipakai.</div>';
+      if(!s.plugin_easyrpg) h+='<div class="pesan wr">Plugin EasyRPG belum terpasang. Pasang di <b>Pengaturan › Plugin engine tambahan</b>, atau langsung tekan tombol di bawah.</div>';
+      h+=lk("W",ik("android"),"Buat APK dari game ini","Kamu akan ditanya nama aplikasi. Terjemahkan dulu (langkah 3) bila ingin versi Indonesia.","utama");
+      h+='<div class="kartu kecil"><b>Tips</b><br>• Bila ada gambar/suara yang hilang, game butuh RTP: taruh folder RTP di <code>_kerja/_plugin/rtp_2000</code> atau <code>rtp_2003</code>, lalu buat ulang.<br>• Save tersimpan di dalam aplikasi game.</div>';
+    }else if(!s.bisa_web){
+      h+='<div class="pesan ok">Game '+esc(s.mesin)+' belum bisa dijadikan APK sendiri. Mainkan lewat pemutar di bawah (salin folder game, lalu tambahkan di aplikasi pemutarnya).</div>';
     }else{
       h+='<div class="pesan ok">Game PC '+esc(s.mesin)+' dijadikan <b>aplikasi Android sendiri</b>: ikon &amp; nama game, layar penuh, langsung dimainkan tanpa JoiPlay. Tidak memakai AI dan tidak butuh internet.</div>';
       if(!s.templat_web) h+='<div class="pesan wr">Templat pembungkus tidak ditemukan di aplikasi ini. Perbarui aplikasi ke versi terbaru.</div>';
@@ -1663,6 +1673,7 @@ function rRuang(){
       h+=lk("W",ik("android"),"Buat APK dari game ini","Kamu akan ditanya nama aplikasi dan arah layar. Terjemahkan dulu (langkah 3) bila ingin versi Indonesia.","utama");
       h+='<div class="kartu kecil"><b>Tips</b><br>• Jalankan <b>Kecilkan ukuran</b> (simpan ke salinan) dulu agar APK jauh lebih kecil; salinan itu dipakai otomatis.<br>• Tombol kembali: RPG Maker = batal/menu, TyranoScript = tanya keluar.<br>• Save game tersimpan di dalam aplikasi, tidak ikut save versi PC.<br>• Plugin khusus PC (Steam, akses file) bisa tidak jalan.</div>';
     }
+    if(s.pemutar&&s.pemutar.length) h+='<div class="judulb"><span>Mainkan dengan pemutar</span></div>'+s.pemutar.map(kartuPemutar).join("");
     h+='<div class="judulb"><span>APK hasil</span></div><div class="kartu">'+(s.hasil_apk.length?s.hasil_apk.map((a,i)=>'<div class="hasil"><div class="t"><b>'+esc(a.nama)+'</b><br><span class="mut kecil">'+esc(a.ukuran)+' · '+esc(a.waktu)+'</span></div>'+
       (/\.apk$/i.test(a.nama)?'<button class="btn p" data-pasang="'+i+'">'+ik("pasang",18)+'Pasang</button>':'')+'<button class="btn" data-bagi="'+i+'">'+ik("bagi",18)+'Bagikan</button></div>').join(""):'<div class="mut">Belum ada.</div>')+'</div>';
     h+='<div class="mut kecil">'+(s.apk?'Jika pemasangan ditolak, hapus dulu game versi asli (tanda tangannya berbeda).':'Membuat ulang (mis. setelah terjemahan diperbaiki) bisa langsung dipasang di atas versi sebelumnya; save tetap ada.')+'</div>';
@@ -1711,6 +1722,7 @@ function rRuang(){
   if($("rPatch")) $("rPatch").onclick=()=>jalankan("patch_buat",s.folder,"Buat patch terjemahan");
   if($("rImpor")) $("rImpor").onclick=()=>OCT.pilihBerkas();
   if($("rLupa")) $("rLupa").onclick=()=>{oct("lupakan_folder",[s.folder]);muatData();S.tumpuk=[];keTab("tGame")};
+  pasangTombolPemutar($("rIsi"));
   $("rIsi").querySelectorAll("[data-pasang]").forEach(b=>b.onclick=()=>{const g=OCT.pasang(s.hasil_apk[+b.getAttribute("data-pasang")].path);if(g) pesan(g)});
   $("rIsi").querySelectorAll("[data-bagi]").forEach(b=>b.onclick=()=>{const g=OCT.bagikan(s.hasil_apk[+b.getAttribute("data-bagi")].path);if(g) pesan(g)});
   $("rIsi").querySelectorAll("[data-bagik]").forEach(b=>b.onclick=()=>{const g=OCT.bagikan(s.hasil_kompres[+b.getAttribute("data-bagik")].path);if(g) pesan(g)});
@@ -2137,6 +2149,42 @@ function bukaProyek(){
   });
 }
 $("setProyek").onclick=bukaProyek;
+function adaApp(p){try{return !!(ADA&&OCT.aplikasiAda&&p&&OCT.aplikasiAda(p))}catch(e){return false}}
+function kartuPemutar(v){
+  const ada=adaApp(v.paket);
+  return '<div class="kartu" style="margin-bottom:8px"><div class="baris" style="align-items:center"><b style="flex:1">'+esc(v.nama)+'</b><span class="lenc '+(ada?'ok':'')+'">'+(ada?'terpasang':'belum ada')+'</span></div>'+
+    '<div class="mut kecil">'+esc(v.fungsi||"")+'</div><div class="baris" style="margin-top:6px">'+
+    (ada?'<button class="btn p kecil" data-buka="'+esc(v.paket)+'">Buka '+esc(v.nama)+'</button>':(v.url?'<button class="btn kecil" data-url="'+esc(v.url)+'">Cara memasang</button>':''))+'</div></div>'}
+function pasangTombolPemutar(el){
+  el.querySelectorAll("[data-buka]").forEach(b=>b.onclick=()=>{const g=OCT.bukaAplikasi(b.dataset.buka);if(g) pesan(g)});
+  el.querySelectorAll("[data-url]").forEach(b=>b.onclick=()=>OCT.bukaTautan(b.dataset.url));
+}
+async function bukaPlugin(segar){
+  lembar("Plugin engine tambahan",'<div class="mut">Memuat daftar…</div>');
+  let ds;try{ds=await octLatar("plugin_daftar",[!!segar])}catch(e){$("lIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+  const tpl=ds.filter(v=>v.jenis==="templat_apk"),luar=ds.filter(v=>v.jenis==="pemutar_luar");
+  let h='<div class="mut kecil" style="margin-bottom:8px">Plugin tidak ikut di dalam aplikasi. Unduh hanya yang kamu pakai; bisa dihapus kapan saja untuk melegakan ruang.</div>';
+  h+='<div class="judulb"><span>Buat APK mandiri</span></div>';
+  h+=tpl.map(v=>{
+    const segera=v.status==="segera";
+    return '<div class="kartu" style="margin-bottom:8px"><div class="baris" style="align-items:center"><b style="flex:1">'+esc(v.nama)+(v.versi?' <span class="mut kecil">'+esc(v.versi)+'</span>':'')+'</b><span class="lenc '+(v.terpasang?'ok':segera?'mr':'')+'">'+(v.terpasang?'terpasang · '+esc(v.ukuran):segera?'segera':'belum')+'</span></div>'+
+      '<div class="mut kecil">'+esc(segera?(v.alasan||""):(v.fungsi||""))+(v.engine&&v.engine.length?' <br>Engine: '+esc(v.engine.join(", ")):'')+(v.lisensi?' · '+esc(v.lisensi):'')+'</div>'+
+      (segera?'':'<div class="baris" style="margin-top:6px">'+(v.terpasang?'<button class="btn kecil" data-hapus="'+v.id+'">Hapus</button>':
+        (v.bisa_unduh?'<button class="btn p kecil" data-unduh="'+v.id+'">Unduh'+(v.ukuran_mb?' ('+v.ukuran_mb+' MB)':'')+'</button>':'')+'<button class="btn kecil" data-berkas="'+v.id+'">Pilih berkas APK</button>'+
+        (v.sumber?'<button class="btn kecil" data-url="'+esc(v.sumber)+'">Situs</button>':''))+'</div>')+'</div>'}).join("");
+  h+='<div class="judulb"><span>Pemutar terpisah</span></div>'+luar.map(kartuPemutar).join("");
+  h+='<div class="baris" style="margin-top:8px"><button class="btn kecil" id="plSegar">Perbarui daftar</button></div>';
+  $("lIsi").innerHTML=h;const el=$("lIsi");
+  pasangTombolPemutar(el);
+  el.querySelector("#plSegar").onclick=()=>bukaPlugin(true);
+  el.querySelectorAll("[data-unduh]").forEach(b=>b.onclick=()=>{tutupLembar&&tutupLembar();jalankan("plugin_pasang",[b.dataset.unduh],"Mengunduh plugin")});
+  el.querySelectorAll("[data-berkas]").forEach(b=>b.onclick=()=>{
+    window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("plugin_pasang",[b.dataset.berkas,path],"Memasang plugin")};
+    pesan("Pilih berkas APK pemutarnya");OCT.pilihBerkas()});
+  el.querySelectorAll("[data-hapus]").forEach(b=>b.onclick=()=>{if(!confirm("Hapus plugin ini? Bisa diunduh lagi nanti.")) return;
+    try{pesan(oct("plugin_hapus",[b.dataset.hapus])+" lega");bukaPlugin()}catch(e){pesan(e.message)}});
+}
+$("setPlugin").onclick=()=>bukaPlugin();
 $("setGantiRoot").onclick=()=>bukaFolder("kerja");
 $("setSalinRoot").onclick=()=>{if(OCT.salin) OCT.salin(S.root);pesan("Alamat folder kerja disalin")};
 
@@ -2276,15 +2324,37 @@ function tambahTeks(t){
     else if(c==="\r"){if(t[i+1]==="\n") continue;garis[garis.length-1]="\u0000"}
     else{const g=garis[garis.length-1];garis[garis.length-1]=(g==="\u0000"?"":g)+c}
   }
-  if(garis.length>4000) garis=garis.slice(-3000);
+  if(garis.length>4000){garis=garis.slice(-3000);konsolN=-1}
+  konsolKotor=true;
+  if(!document.hidden&&layarAktif()==="sProses") lukisKonsol();
+}
+/* Konsol digambar BERTAHAP: baris yang sudah tetap hanya ditambahkan sekali; hanya baris terakhir (bisa berubah
+   karena \r) yang diganti. Tidak digambar selama layar proses tidak terlihat (hemat CPU/baterai). */
+let konsolN=0,konsolKotor=false,konsolKosong=false;
+function htmlBaris(x){x=x==="\u0000"?"":x;
+  if(/^■ /.test(x)) return '<span class="kj">'+esc(x.slice(2))+'</span>';
+  if(/^\s*\[(Batch gagal|ERROR|galat|Key ditolak|Kuota habis)/i.test(x)) return '<span class="er">'+esc(x.trim())+'</span>';
+  if(/^\s*(\[|rincian:)/.test(x)) return '<span class="tg">'+esc(x.trim())+'</span>';
+  return esc(x)}
+function lukisKonsol(){
+  if(!konsolKotor) return;konsolKotor=false;
   const k=$("konsol"),bawah=window.innerHeight+window.scrollY>=document.body.scrollHeight-80;
-  k.innerHTML=garis.filter(x=>!SEMBUNYI.test(x)).map(x=>{x=x==="\u0000"?"":x;
-    if(/^■ /.test(x)) return '<span class="kj">'+esc(x.slice(2))+'</span>';
-    if(/^\s*\[(Batch gagal|ERROR|galat|Key ditolak|Kuota habis)/i.test(x)) return '<span class="er">'+esc(x.trim())+'</span>';
-    if(/^\s*(\[|rincian:)/.test(x)) return '<span class="tg">'+esc(x.trim())+'</span>';
-    return esc(x)}).join("\n").replace(/\n{3,}/g,"\n\n");
+  let ekor=k._ekor;
+  if(konsolN<0||konsolN>garis.length||!ekor||ekor.parentNode!==k){
+    k.textContent="";ekor=document.createElement("span");k.appendChild(ekor);k._ekor=ekor;konsolN=0;konsolKosong=false}
+  const tetap=garis.length-1;
+  if(konsolN<tetap){
+    let h="";
+    for(let i=konsolN;i<tetap;i++){const x=garis[i];if(SEMBUNYI.test(x)) continue;
+      const kosong=!x||x==="\u0000";if(kosong&&konsolKosong) continue;konsolKosong=kosong;h+=htmlBaris(x)+"\n"}
+    if(h) ekor.insertAdjacentHTML("beforebegin",h);
+    konsolN=tetap;
+  }
+  const akhir=garis[tetap];
+  ekor.innerHTML=SEMBUNYI.test(akhir)?"":htmlBaris(akhir);
   if(bawah) window.scrollTo(0,document.body.scrollHeight);
 }
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&layarAktif()==="sProses") lukisKonsol()});
 function jalankan(jenis,arg,judul){
   const nmGame=(S.st&&S.game&&S.st.folder===S.game)?S.st.nama:"";
   const jdl=(judul||"Proses")+(nmGame?" · "+nmGame:"");
@@ -2300,7 +2370,7 @@ function jalankan(jenis,arg,judul){
 }
 /** Tampilan proses untuk pekerjaan yang SUDAH dimulai (oleh jalankan, antrean, atau lanjut kuota). */
 function pasangProses(judul){
-  garis=[""];$("konsol").textContent="";jalan=true;statusLama="";$("pKartu").style.display="none";tanyaNow=null;tanyaId=0;
+  garis=[""];$("konsol").textContent="";$("konsol")._ekor=null;konsolN=0;konsolKotor=false;jalan=true;statusLama="";$("pKartu").style.display="none";tanyaNow=null;tanyaId=0;
   persenTampil=0;$("pkPersen").textContent="0%";$("pkBar").style.width="0";$("pkBar").parentNode.classList.add("jalan");
   $("pGalat").innerHTML="";$("pRingkas").innerHTML="";$("pLanjut").innerHTML="";ikonProses("jalan");
   $("pJudul").textContent=judul||"Sedang bekerja…";$("pSub").textContent="Boleh ditinggal: proses tetap jalan di latar belakang, kemajuannya tampil di notifikasi.";
@@ -2315,14 +2385,14 @@ function tarik(){
   let r;
   try{r=oct("ambil")}catch(e){tambahTeks("\n[galat] "+e.message+"\n");r={selesai:true,teks:""}}
   if(r.teks) tambahTeks(r.teks);
-  kartuProgres(r);S.miniR=r;miniAtur();
+  if(layarAktif()==="sProses"||!r.progres) kartuProgres(r);S.miniR=r;miniAtur();
   if(r.tanya&&r.tanya.id!==tanyaId){tanyaId=r.tanya.id;tanyaNow=r.tanya;if(layarAktif()==="sProses") bukaTanya(r.tanya);else{getar("tik");pesan("Proses menunggu jawabanmu")}}
   if(!r.tanya&&tanyaNow){tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
   tampilAntre(r.antre);
   if(r.selesai&&r.lanjut){idProses=r.id;tambahTeks("\n\n■ Antrean berikutnya: "+r.antre[0]+"\n");timer=setTimeout(tungguAntre,jedaPoll(400));return}
   if(r.selesai){selesai(r);return}
   idProses=r.id;
-  timer=setTimeout(tarik,document.hidden?1000:200);
+  timer=setTimeout(tarik,document.hidden?1500:layarAktif()==="sProses"?250:700);
 }
 let idProses=0;
 /** Proses sebelumnya selesai dan antrean berlanjut: tunggu proses baru, lalu tampilkan seperti biasa. */
@@ -2675,7 +2745,7 @@ function bisaKembali(){
     layarAktif()==="sProses"||S.tumpuk.length||$("bCari").value||S.tab!=="tGame");
 }
 if(ADA&&OCT.aturKembali){let lama=null;const cek=()=>{let b=true;try{b=bisaKembali()}catch(e){}if(b!==lama){lama=b;try{OCT.aturKembali(b)}catch(e){}}};
-  setInterval(()=>{if(!document.hidden) cek()},250);["click","touchend","input","keyup"].forEach(t=>document.addEventListener(t,()=>setTimeout(cek,0),true))}
+  setInterval(()=>{if(!document.hidden) cek()},1000);["click","touchend","input","keyup"].forEach(t=>document.addEventListener(t,()=>setTimeout(cek,0),true))}
 try{if(ADA&&OCT.kurangiAnimasi&&OCT.kurangiAnimasi()) document.documentElement.classList.add("tenang")}catch(e){}
 
 /** Lembar bawah bisa ditutup dengan menyeret ke bawah. */

@@ -1,0 +1,37 @@
+{
+  "versi_daftar": 1,
+  "keterangan": "Daftar plugin engine NgertiGame. Diambil aplikasi (cache 6 jam) agar plugin bisa diperbarui tanpa update aplikasi. Plugin templat_apk diunduh dari situs resminya dan dicek SHA-256.",
+  "plugin": {
+    "easyrpg": {
+      "nama": "EasyRPG Player",
+      "jenis": "templat_apk",
+      "engine": ["RM2K"],
+      "status": "siap",
+      "fungsi": "Buat APK mandiri dari game RPG Maker 2000/2003 (tanpa aplikasi lain).",
+      "berkas": "easyrpg.apk",
+      "url": "https://easyrpg.org/downloads/player/0.8.1.1/easyrpg-player-0.8.1.1-android.apk",
+      "sha256": "06fae3b0bb39e3efd11c624c16fff343fa192741329444d037a38fbcfa1c2cd6",
+      "ukuran_mb": 31,
+      "versi": "0.8.1.1",
+      "paket_asli": "org.easyrpg.player",
+      "lisensi": "GPL-3.0",
+      "sumber": "https://github.com/EasyRPG/Player"
+    },
+    "joiplay": {
+      "nama": "JoiPlay",
+      "jenis": "pemutar_luar",
+      "engine": ["RGSS", "RENPY", "MV", "MZ", "TYRANO", "RM2K"],
+      "status": "siap",
+      "paket": "cyou.joiplay.joiplay",
+      "url": "https://joiplay.net"
+    },
+    "kirikiroid2": {
+      "nama": "Kirikiroid2",
+      "jenis": "pemutar_luar",
+      "engine": ["KIRIKIRI"],
+      "status": "siap",
+      "paket": "org.tvp.kirikiri2",
+      "url": "https://github.com/zeas2/Kirikiroid2"
+    }
+  }
+}

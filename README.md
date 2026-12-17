@@ -46,6 +46,8 @@ Nama baru: **One Click Translate kini bernama NgertiGame**. Folder kerja lama (`
 | 📜 **Semua kalimat** | Seluruh kalimat game dalam satu daftar yang dimuat per 50 baris, dengan saringan belum/selesai/bermasalah dan pencarian (indeks SQLite `proyek.db`). |
 | 👁️ **Pantau switch/variabel** | Saat Uji main, perubahan switch/variabel muncul sebagai notifikasi lengkap dengan event & baris yang mengubahnya. |
 | 🧭 **Jalur AI per penyedia** | Gemini, OpenRouter, dan Groq masing-masing diatur sesuai aturannya (cadangan model OpenRouter, provider tanpa penyimpanan data, JSON Groq, hanya balasan selesai normal). Gerbang validasi batch menghentikan proses bila balasan AI rusak beruntun, dan *Cek AI* menilai mutu tiap penyedia. |
+| 🧩 **Plugin engine** | Pemutar engine lain diunduh hanya bila dipakai, jadi aplikasi tetap kecil. **EasyRPG**: game RPG Maker 2000/2003 jadi APK sendiri. **JoiPlay** dan **Kirikiroid2** bisa dibuka langsung dari layar game. |
+| 🧊 **Lebih ringan & adem** | Log proses digambar bertahap, efek blur dihapus, animasi tidak menggambar ulang layar, dan polling serta notifikasi lebih jarang. HP tidak cepat panas saat menerjemahkan lama. |
 | 🔧 **Ekstraksi lebih kuat** | Godot `.res` terkompresi (RSCC), Unity MonoBehaviour tanpa typetree, KiriKiri teks tersamar & XP3 ber-XOR, save Ren'Py `defaultdict`. |
 | 🛡️ **Lebih aman** | Path arsip berbahaya (`..`) ditolak, API key disensor dari log, APK diperiksa setelah dibuat (perataan & tanda tangan), log bertingkat dengan ringkasan. |
 

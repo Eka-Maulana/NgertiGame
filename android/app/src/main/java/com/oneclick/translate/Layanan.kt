@@ -79,6 +79,8 @@ class Layanan : Service() {
     private fun pantau() {
         val nm = NotificationManagerCompat.from(this)
         var terakhir = ""
+        var kunciUtama = ""
+        var waktuNotif = 0L
         while (jalan) {
             val r = try {
                 JSONObject(Python.getInstance().getModule("app_api").callAttr("ringkas_proses").toString())
@@ -95,8 +97,13 @@ class Layanan : Service() {
                 else -> r.optString("teks").ifEmpty { "Berjalan…" }
             }
             val kunciTampil = "$judul|$persen|$teks"
-            if (kunciTampil != terakhir && izinNotif()) {
+            val utama = "$judul|$persen|${r.optBoolean("tanya")}|${r.optBoolean("berhenti")}"
+            // hanya teks rincian yang berubah: perbarui notifikasi paling sering 3 detik sekali (hemat baterai)
+            val boleh = utama != kunciUtama || System.currentTimeMillis() - waktuNotif >= 3000
+            if (kunciTampil != terakhir && boleh && izinNotif()) {
                 terakhir = kunciTampil
+                kunciUtama = utama
+                waktuNotif = System.currentTimeMillis()
                 try { nm.notify(ID_PROSES, bangun(judul + (if (persen >= 0) " · $persen%" else ""), teks, persen,
                     !r.optBoolean("berhenti"))) } catch (_: SecurityException) { }
             }

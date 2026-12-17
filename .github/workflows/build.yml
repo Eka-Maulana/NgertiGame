@@ -32,6 +32,9 @@ jobs:
         run: python -m py_compile penerjemah.py android/app/src/main/python/*.py
       - name: Jalankan uji semua engine
         run: python tests/jalankan.py "$RUNNER_TEMP/uji"
+      - name: Uji plugin EasyRPG (unduh resmi + buat APK RPG Maker 2000)
+        continue-on-error: true
+        run: NGERTI_TES_UNDUH=1 python tests/tes_plugin.py "$RUNNER_TEMP/plugin"
 
   alat:
     name: Alat kompres (${{ matrix.abi }})
