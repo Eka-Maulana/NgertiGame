@@ -464,7 +464,8 @@ def status(folder):
     return {"nama": pr.nama, "folder": folder, "engine": pr.engine, "varian": pr.varian or "",
             "mesin": P.NAMA_MESIN.get(pr.engine, pr.engine), "apk": P.dari_apk(pr), "baris": baris,
             "bisa_web": pr.engine in P.MESIN_WEB and not P.dari_apk(pr), "uji_main": pr.engine in P.MESIN_WEB, "templat_web": bool(P.templat_pembungkus()),
-            "bisa_easyrpg": pr.engine == "RM2K" and not P.dari_apk(pr), "plugin_easyrpg": P.plugin_terpasang("easyrpg") is not None,
+            "bisa_easyrpg": pr.engine == "RM2K" and not P.dari_apk(pr),
+            "bisa_porting": pr.engine in ("GODOT", "UNITY") and not P.dari_apk(pr), "plugin_easyrpg": P.plugin_terpasang("easyrpg") is not None,
             "pemutar": _pemutar_untuk(pr.engine),
             "sorot": sorot, "persen": persen, "diekstrak": bool(P.ada_teks(pr)), "teks": pr.dir_teks,
             "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
@@ -1048,6 +1049,14 @@ def _tugas(jenis, arg):
         folder, path = arg
         P.pasang_patch(_pr(folder), _dalam_root(path))
         return {"folder": folder, "buka": folder}
+    if jenis == "porting":                # [folder, jalur, opsi]: periksa lalu buat APK lewat jalur yang cocok
+        folder, jalur = arg[0], (arg[1] if len(arg) > 1 else None)
+        opsi = dict(arg[2]) if len(arg) > 2 and isinstance(arg[2], dict) else {}
+        if opsi.get("templat"):
+            opsi["templat"] = _dalam_root(opsi["templat"])
+        opsi = {k: v for k, v in opsi.items() if k in ("templat", "nama", "orientasi", "pad", "unduh", "tata_letak")}
+        P.aksi_porting(folder, jalur, opsi)
+        return {"folder": folder}
     if jenis == "plugin_pasang":          # [id] atau [id, path berkas APK yang dipilih pengguna]
         pid = arg[0] if isinstance(arg, list) else arg
         src = arg[1] if isinstance(arg, list) and len(arg) > 1 and arg[1] else None
@@ -2097,7 +2106,7 @@ def aktivitas_hapus_riwayat():
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
-_BOLEH_LATAR = ("plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+_BOLEH_LATAR = ("porting_daftar", "porting_periksa", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
@@ -2309,15 +2318,40 @@ def plugin_daftar(segarkan=False):
         x["bisa_unduh"] = bool(v.get("url"))
         p = P.plugin_terpasang(v["id"])
         x["ukuran"] = P.fmt_ukuran(os.path.getsize(p)) if p else ""
+        if v.get("jenis") == "templat_versi":
+            tv = P.daftar_templat_godot()
+            x["versi_terpasang"] = [a for a, _b in tv]
+            x["terpasang"] = bool(tv)
+            x["ukuran"] = P.fmt_ukuran(sum(b for _a, b in tv)) if tv else ""
         out.append(x)
     return out
+
+
+def porting_daftar():
+    """Folder game untuk menu Porting: game yang dikenali + folder lain yang ternyata game LÖVE/GameMaker."""
+    d = daftar()
+    out = [{"nama": g["nama"], "path": g["folder"], "mesin": g["mesin"]} for g in d["games"] if not g["apk"]]
+    for x in d["lain"]:
+        m = "LÖVE (Love2D)" if P.love_sumber(x["path"]) else ""
+        out.append({"nama": x["nama"], "path": x["path"], "mesin": m})
+    return out
+
+
+def porting_periksa(folder):
+    """Pemeriksa kelayakan porting (hanya membaca)."""
+    if not folder or not os.path.isdir(folder):
+        raise ValueError("Folder game tidak ditemukan.")
+    lap = P.periksa_porting(folder)
+    lap["jalur_nama"] = P.JALUR_PORTING.get(lap["jalur"], "")
+    lap["ukuran_teks"] = P.fmt_ukuran(lap["ukuran"]) if lap["ukuran"] else ""
+    return lap
 
 
 def plugin_hapus(pid):
     return P.fmt_ukuran(P.hapus_plugin(pid))
 
 
-_BOLEH = {"plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
+_BOLEH = {"porting_daftar": porting_daftar, "porting_periksa": porting_periksa, "plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
           "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "penyedia_lain_daftar": penyedia_lain_daftar,

@@ -86,6 +86,7 @@ Mesin penerjemah (±30.000 baris) dipecah di folder `penerjemah_bagian/`, satu b
 | `unreal`, `gamemaker`, `teks_terstruktur`, `godot`, `unity` | engine lain |
 | `apk` | bongkar/kemas APK, *APK dari game PC*, debug & **Uji main** (`peta_uji`, `proses_sesi_uji`, teks lolos) |
 | `plugin_runtime` | pemutar/templat engine tambahan yang diunduh saat dipakai |
+| `porting` | porting game PC ke Android: pemeriksa kelayakan, APK LÖVE/Godot/Unity, tombol layar & tata letaknya |
 | `kompres` | gambar/audio/video |
 | `kamus`, `istilah_mutu`, `ekspor_impor`, `penyimpanan` | memori terjemahan, glosarium, cek mutu, patch, ruang penyimpanan |
 | `editor_lanjut`, `mesin_non_ai` | statistik, cari & ganti, Google/DeepL |

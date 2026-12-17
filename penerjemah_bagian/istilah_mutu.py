@@ -13,6 +13,9 @@ LABEL_MUTU = {
     "sama": "masih sama dengan asli (belum diterjemahkan; menu 2 akan mengulanginya)",
     "inggris": "terjemahan bukan dalam bahasa tujuan (mis. masih Inggris padahal tujuannya Indonesia)",
     "sisa_ai": "ada sisa format/komentar AI (<br>/<BR>, nomor 'ID|', 'Berikut terjemahan', {n})",
+    "kode_rusak": "kode kontrol rusak (mis. '\\ C[2]', 'C[2]' tanpa \\, atau ￥/＼ lebar): game bisa menampilkannya mentah",
+    "tag_timpang": "tag pembuka/penutup tidak seimbang (mis. <b> tanpa </b>, {i} tanpa {/i}) padahal di asli seimbang",
+    "sjis": "ada huruf yang tidak ada di Shift-JIS (mis. emoji, ✓, —): di game ini akan tampil sebagai '?'",
 }
 ISTILAH = []
 
@@ -151,7 +154,8 @@ def _kunci_mutu(e):
 def hasil_mutu_entri(pr, es, pola, ist):
     """[(kode_beda, [peringatan])] per entri. Hasil per kalimat diingat, jadi membuka Cek mutu lagi setelah
     membetulkan satu kalimat hanya memeriksa ulang kalimat yang berubah (game besar: puluhan ribu kalimat)."""
-    tanda = (tuple(ist), pola.pattern, bahasa_efektif(es))
+    sjis = getattr(pr, "engine", "") in MESIN_SJIS
+    tanda = (tuple(ist), pola.pattern, bahasa_efektif(es), sjis)
     lama = _MEMO_MUTU.get(pr.kerja)
     memo = lama[1] if lama and lama[0] == tanda else {}
     baru, out = {}, []
@@ -160,7 +164,7 @@ def hasil_mutu_entri(pr, es, pola, ist):
         h = memo.get(k) or baru.get(k)
         if h is None:
             o, t = e["original"], e["translation"]
-            h = (bool(o.strip() and t.strip() and t != o and not tag_sama(o, t, pola)), cek_mutu(e, ist, pola))
+            h = (bool(o.strip() and t.strip() and t != o and not tag_sama(o, t, pola)), cek_mutu(e, ist, pola, sjis))
         baru[k] = h
         out.append(h)
     _MEMO_MUTU[pr.kerja] = (tanda, baru)

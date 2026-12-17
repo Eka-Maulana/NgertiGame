@@ -1201,7 +1201,7 @@ def aksi_status(pr):
     if per:
         print("  kosong per jenis: " + ", ".join(f"{k}={v}" for k, v in per.most_common()))
     ist = baca_istilah(pr)
-    mutu = ringkas_mutu(es, ist, pola_engine(pr))
+    mutu = ringkas_mutu(es, ist, pola_engine(pr), pr.engine in MESIN_SJIS)
     if mutu:
         per = Counter(k.split(":")[0] for v in mutu.values() for k in v)
         print(f"Peringatan mutu: {len(mutu)} entri (" + ", ".join(f"{k}={v}" for k, v in per.most_common()) + ")")
@@ -1220,7 +1220,7 @@ def aksi_reset(pr):
     n = 0
     ist = baca_istilah(pr)
     for e in data["entries"]:
-        if p == "3" and e["translation"].strip() and cek_mutu(e, ist, pola):
+        if p == "3" and e["translation"].strip() and cek_mutu(e, ist, pola, pr.engine in MESIN_SJIS):
             e["translation"] = ""
             n += 1
             continue

@@ -80,7 +80,7 @@ public class Utama extends Activity {
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 if (!HOST.equals(u.getHost())) return null;
-                return berkas(u.getPath());
+                return berkas(u.getPath(), r.getRequestHeaders());
             }
 
             @Override
@@ -113,19 +113,111 @@ public class Utama extends Activity {
         return o.toByteArray();
     }
 
-    /** Sajikan assets/www/<path>; 404 bila tidak ada (game memang sering mencoba beberapa nama file). */
-    private WebResourceResponse berkas(String path) {
+    /** Sajikan assets/www/<path>; 404 bila tidak ada (game memang sering mencoba beberapa nama file).
+     *  Media (video/audio) mendukung permintaan Range -> 206 Partial Content, agar cutscene bisa diputar,
+     *  dilompati dan diulang (Chromium meminta potongan file, termasuk "bytes=-N" untuk ekor mp4). */
+    private WebResourceResponse berkas(String path, Map<String, String> minta) {
         if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
         String rel = "www" + path;
         Map<String, String> kepala = new HashMap<>();
         kepala.put("Access-Control-Allow-Origin", "*");
         kepala.put("Cache-Control", "no-cache");
+        String range = null;
+        if (minta != null) {
+            for (Map.Entry<String, String> e : minta.entrySet()) {
+                if ("range".equalsIgnoreCase(e.getKey())) range = e.getValue();
+            }
+        }
         try {
             InputStream i = getAssets().open(rel, android.content.res.AssetManager.ACCESS_STREAMING);
-            return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);
+            if (range == null || !range.startsWith("bytes=")) {
+                if (media(path)) kepala.put("Accept-Ranges", "bytes");
+                return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);
+            }
+            long total = panjang(rel, i);
+            if (total <= 0) return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);
+            String spek = range.substring(6).split(",")[0].trim();
+            long awal, akhir;
+            int strip = spek.indexOf('-');
+            try {
+                if (strip == 0) {                                  // bytes=-N : N byte terakhir
+                    long n = Long.parseLong(spek.substring(1));
+                    awal = Math.max(0, total - n);
+                    akhir = total - 1;
+                } else {
+                    awal = Long.parseLong(spek.substring(0, strip));
+                    String b = spek.substring(strip + 1);
+                    akhir = b.isEmpty() ? total - 1 : Math.min(Long.parseLong(b), total - 1);
+                }
+            } catch (Exception e) {
+                awal = 0;
+                akhir = total - 1;
+            }
+            if (awal >= total || awal > akhir) {
+                i.close();
+                kepala.put("Content-Range", "bytes */" + total);
+                return new WebResourceResponse(jenis(path), null, 416, "Range Not Satisfiable", kepala,
+                        new ByteArrayInputStream(new byte[0]));
+            }
+            i.close();
+            InputStream j = getAssets().open(rel, android.content.res.AssetManager.ACCESS_STREAMING);
+            long lewat = awal;
+            while (lewat > 0) {
+                long k = j.skip(lewat);
+                if (k <= 0) break;
+                lewat -= k;
+            }
+            long n = akhir - awal + 1;
+            kepala.put("Accept-Ranges", "bytes");
+            kepala.put("Content-Range", "bytes " + awal + "-" + akhir + "/" + total);
+            kepala.put("Content-Length", String.valueOf(n));
+            return new WebResourceResponse(jenis(path), null, 206, "Partial Content", kepala, new Terbatas(j, n));
         } catch (Exception e) {
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", kepala,
                     new ByteArrayInputStream(new byte[0]));
+        }
+    }
+
+    private static boolean media(String p) {
+        String t = jenis(p);
+        return t.startsWith("video/") || t.startsWith("audio/");
+    }
+
+    /** Ukuran aset: dari descriptor (aset tanpa kompresi) atau sisa stream. */
+    private long panjang(String rel, InputStream i) {
+        try (android.content.res.AssetFileDescriptor fd = getAssets().openFd(rel)) {
+            return fd.getLength();
+        } catch (Exception ignored) { }
+        try {
+            return i.available();
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /** Stream yang berhenti setelah n byte (badan respons 206). */
+    private static final class Terbatas extends java.io.FilterInputStream {
+        private long sisa;
+        Terbatas(InputStream i, long n) { super(i); sisa = n; }
+        @Override public int read() throws java.io.IOException {
+            if (sisa <= 0) return -1;
+            int b = super.read();
+            if (b >= 0) sisa--;
+            return b;
+        }
+        @Override public int read(byte[] b, int off, int len) throws java.io.IOException {
+            if (sisa <= 0) return -1;
+            int n = super.read(b, off, (int) Math.min(len, sisa));
+            if (n > 0) sisa -= n;
+            return n;
+        }
+        @Override public long skip(long n) throws java.io.IOException {
+            long k = super.skip(Math.min(n, sisa));
+            sisa -= k;
+            return k;
+        }
+        @Override public int available() throws java.io.IOException {
+            return (int) Math.min(super.available(), sisa);
         }
     }
 

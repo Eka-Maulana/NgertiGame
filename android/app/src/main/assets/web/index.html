@@ -628,6 +628,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="mut kecil" style="margin-top:6px">Ini nilai bawaan; saat membuat APK kamu tetap ditanya mode layar & kontrol.</div>
     </div>
     <div class="judulb"><span>Lainnya</span></div>
+    <button class="li" id="setPorting"><span class="ikon hj" data-ik="android"></span><span class="t"><b>Porting game PC ke Android</b><span>Periksa dulu apakah game (Godot, LÖVE, Unity, RPG Maker, dll.) bisa dijadikan APK, lalu buat APK-nya dengan tombol layar.</span></span></button>
     <button class="li" id="setPlugin"><span class="ikon hj" data-ik="android"></span><span class="t"><b>Plugin engine tambahan</b><span>Pemutar engine lain (EasyRPG, JoiPlay, Kirikiroid2) diunduh hanya bila dipakai, jadi aplikasi tetap ringan.</span></span></button>
     <button class="li" id="setProyek"><span class="ikon ab" data-ik="folder"></span><span class="t"><b>Kelola proyek</b><span>Ukuran, progres dan proyek terbengkalai. Hapus proyek yang sudah selesai.</span></span></button>
     <button class="li" id="setKamus"><span class="ikon hj" data-ik="buku"></span><span class="t"><b>Kamus global</b><span>Terjemahan yang dibagi antar semua game: lihat, ubah, hapus.</span></span></button>
@@ -822,11 +823,12 @@ const FITUR=[
  {id:"pc",ik:"edit",w:"ab",nama:"Edit terjemahan dari PC (Wi‑Fi)",jalur:"Alat",ket:"Buka editor di browser laptop/PC yang terhubung ke Wi‑Fi yang sama: layar besar dan keyboard, perubahan langsung tersimpan di HP.",kata:"pc laptop komputer wifi browser editor keyboard",aksi:()=>editPC()},
  {id:"kamusg",ik:"buku",w:"hj",nama:"Kamus global",jalur:"Alat",ket:"Lihat, cari, ubah, atau hapus terjemahan yang dibagi antar semua game.",kata:"kamus global memori terjemahan edit ubah hapus",aksi:()=>dorong("sKamus")},
  {id:"ruang",ik:"hapus",w:"mr",nama:"Bersihkan ruang penyimpanan",jalur:"Alat",ket:"Lihat apa yang memakan ruang (cache kompres, sisa proses, APK lama) lalu hapus yang tidak perlu.",kata:"bersihkan ruang penyimpanan cache hapus memori sampah sisa penuh",aksi:()=>bukaBersih()},
+ {id:"porting",ik:"android",w:"hj",nama:"Porting game PC ke Android",jalur:"Pengaturan",ket:"Periksa apakah game Godot, LÖVE, Unity, RPG Maker, dll. bisa jadi APK, lalu buat APK dengan tombol layar.",kata:"porting android apk godot love love2d unity mono pc tombol layar kontrol",aksi:()=>bukaPorting()},
  {id:"kunci",ik:"kunci",w:"or",nama:"API key AI",jalur:"Pengaturan",ket:"Tempel key Gemini, Groq, atau OpenRouter (gratis).",kata:"api key gemini groq openrouter kunci",aksi:()=>keTab("tSet")},
  {id:"cek",ik:"sinyal",w:"hj",nama:"Cek koneksi AI",jalur:"Pengaturan",ket:"Uji apakah key dan model AI berfungsi.",kata:"cek koneksi kuota model",aksi:()=>jalankan("cek_ai",null,"Cek koneksi AI")},
  {id:"panduan",ik:"help",w:"ab",nama:"Panduan pemula",jalur:"Pengaturan",ket:"Penjelasan cara memakai langkah demi langkah.",kata:"panduan bantuan help cara",aksi:()=>bukaPanduan()}
 ];
-const GRUP=[["Mulai: tambah game",["tambah","folder","massal"]],["Kerjakan & periksa",["terjemah","periksa","kamusg","pc"]],["Gambar & berkas game",["gambar","berkas","lanjut"]],["Hasil & bagikan",["apk","kompres"]],["Pemulihan & penyimpanan",["pulih","ruang"]],["AI & bantuan",["kunci","cek","panduan"]]];
+const GRUP=[["Mulai: tambah game",["tambah","folder","massal"]],["Kerjakan & periksa",["terjemah","periksa","kamusg","pc"]],["Gambar & berkas game",["gambar","berkas","lanjut"]],["Hasil & bagikan",["apk","porting","kompres"]],["Pemulihan & penyimpanan",["pulih","ruang"]],["AI & bantuan",["kunci","cek","panduan"]]];
 const fitur=id=>FITUR.find(f=>f.id===id);
 let FAV=ls("fav",["tambah","terjemah","periksa","kompres"]);
 
@@ -1340,7 +1342,7 @@ const GF=[
  {id:"kompres",g:"media",ik:"kompres",w:"un",n:"Kecilkan ukuran game",k:"Gambar, audio, dan video dikecilkan agar ringan di HP.",kata:"kompres kecil ukuran ringan",aksi:s=>bukaRuang("kompres")},
  {id:"uji",g:"hasil",ik:"kilat",w:"hj",n:"Uji main di aplikasi",k:"Mainkan hasil terjemahan langsung di sini, tanpa membuat APK.",kata:"uji main coba mainkan test",tampil:s=>s.uji_main,aksi:s=>ujiMain(s.folder)},
  {id:"ujiP",g:"hasil",ik:"kilat",w:"ab",n:"Pratinjau di game (tanpa inject)",k:"Uji main dengan terjemahan terbaru di editor, tanpa Masukkan ke game dulu. File game tidak diubah.",kata:"pratinjau preview uji main tanpa inject mtool",tampil:s=>s.uji_main&&(s.engine==="MV"||s.engine==="MZ"),aksi:s=>ujiMain(s.folder,"pratinjau")},
- {id:"apk",g:"hasil",ik:"android",w:"hj",n:s=>s.apk?"Buat APK hasil terjemahan":(s.bisa_web||s.bisa_easyrpg)?"Buat APK dari game ini":"Mainkan di HP",k:s=>s.apk?"APK baru bertanda tangan, siap dipasang.":(s.bisa_web||s.bisa_easyrpg)?"Game PC jadi aplikasi Android sendiri, tanpa JoiPlay.":"Buka game dengan pemutar seperti JoiPlay atau Kirikiroid2.",kata:"apk android pasang",tampil:s=>s.apk||s.bisa_web||s.bisa_easyrpg||(s.pemutar&&s.pemutar.length),aksi:s=>bukaRuang("apk")},
+ {id:"apk",g:"hasil",ik:"android",w:"hj",n:s=>s.apk?"Buat APK hasil terjemahan":(s.bisa_web||s.bisa_easyrpg||s.bisa_porting)?"Buat APK dari game ini":"Mainkan di HP",k:s=>s.apk?"APK baru bertanda tangan, siap dipasang.":(s.bisa_web||s.bisa_easyrpg||s.bisa_porting)?"Game PC jadi aplikasi Android sendiri, tanpa JoiPlay.":"Buka game dengan pemutar seperti JoiPlay atau Kirikiroid2.",kata:"apk android pasang",tampil:s=>s.apk||s.bisa_web||s.bisa_easyrpg||s.bisa_porting||(s.pemutar&&s.pemutar.length),aksi:s=>bukaRuang("apk")},
  {id:"patch",g:"hasil",ik:"bagi",w:"un",n:"Buat patch terjemahan",k:"Hanya file game yang diubah. Teman yang punya game aslinya tinggal memasangnya.",kata:"patch bagikan teman",tampil:s=>s.diinject,aksi:s=>jalankan("patch_buat",s.folder,"Buat patch terjemahan")},
  {id:"ekspor",g:"hasil",ik:"arsip",w:"ab",n:"Ekspor pekerjaan (ZIP)",k:"Terjemahan, istilah, dan ringkasan dalam satu file kecil untuk pindah HP.",kata:"ekspor pindah cadangan zip",tampil:s=>s.diekstrak,aksi:s=>eksporPekerjaan(s)},
  {id:"tabel",g:"hasil",ik:"daftar",w:"ab",n:"Ekspor ke Excel / CSV",k:"Kerjakan terjemahan bersama di Excel atau Google Sheets, lalu impor kembali.",kata:"excel xlsx csv sheets tabel kolaborasi",tampil:s=>s.diekstrak,aksi:s=>eksporTabel(s)},
@@ -1664,6 +1666,10 @@ function rRuang(){
       if(!s.plugin_easyrpg) h+='<div class="pesan wr">Plugin EasyRPG belum terpasang. Pasang di <b>Pengaturan › Plugin engine tambahan</b>, atau langsung tekan tombol di bawah.</div>';
       h+=lk("W",ik("android"),"Buat APK dari game ini","Kamu akan ditanya nama aplikasi. Terjemahkan dulu (langkah 3) bila ingin versi Indonesia.","utama");
       h+='<div class="kartu kecil"><b>Tips</b><br>• Bila ada gambar/suara yang hilang, game butuh RTP: taruh folder RTP di <code>_kerja/_plugin/rtp_2000</code> atau <code>rtp_2003</code>, lalu buat ulang.<br>• Save tersimpan di dalam aplikasi game.</div>';
+    }else if(s.bisa_porting){
+      h+='<div class="pesan ok">Game '+esc(s.mesin)+' bisa dicoba dijadikan <b>aplikasi Android sendiri</b> lewat menu Porting. Aplikasi memeriksa dulu kelayakannya (versi engine, skrip khusus PC, dll.), lalu membuat APK dengan tombol layar.</div>';
+      h+='<button class="btn p lebar" id="rPorting">'+ik("android",18)+'Periksa &amp; buat APK</button>';
+      h+='<div class="kartu kecil" style="margin-top:8px"><b>Tips</b><br>• Godot: templat resmi versi yang sama (±90 MB) diunduh sekali.<br>• Unity: hanya game Mono, dan butuh templat APK proyek kosong versi Unity yang sama.<br>• Atur posisi tombol layar di <b>Pengaturan › Porting</b>.</div>';
     }else if(!s.bisa_web){
       h+='<div class="pesan ok">Game '+esc(s.mesin)+' belum bisa dijadikan APK sendiri. Mainkan lewat pemutar di bawah (salin folder game, lalu tambahkan di aplikasi pemutarnya).</div>';
     }else{
@@ -1721,6 +1727,7 @@ function rRuang(){
   if($("rGbr")) $("rGbr").onclick=()=>bukaGambar();
   if($("rPatch")) $("rPatch").onclick=()=>jalankan("patch_buat",s.folder,"Buat patch terjemahan");
   if($("rImpor")) $("rImpor").onclick=()=>OCT.pilihBerkas();
+  if($("rPorting")) $("rPorting").onclick=()=>periksaPorting({nama:s.nama,path:s.folder});
   if($("rLupa")) $("rLupa").onclick=()=>{oct("lupakan_folder",[s.folder]);muatData();S.tumpuk=[];keTab("tGame")};
   pasangTombolPemutar($("rIsi"));
   $("rIsi").querySelectorAll("[data-pasang]").forEach(b=>b.onclick=()=>{const g=OCT.pasang(s.hasil_apk[+b.getAttribute("data-pasang")].path);if(g) pesan(g)});
@@ -2172,6 +2179,12 @@ async function bukaPlugin(segar){
       (segera?'':'<div class="baris" style="margin-top:6px">'+(v.terpasang?'<button class="btn kecil" data-hapus="'+v.id+'">Hapus</button>':
         (v.bisa_unduh?'<button class="btn p kecil" data-unduh="'+v.id+'">Unduh'+(v.ukuran_mb?' ('+v.ukuran_mb+' MB)':'')+'</button>':'')+'<button class="btn kecil" data-berkas="'+v.id+'">Pilih berkas APK</button>'+
         (v.sumber?'<button class="btn kecil" data-url="'+esc(v.sumber)+'">Situs</button>':''))+'</div>')+'</div>'}).join("");
+  const tv=ds.filter(v=>v.jenis==="templat_versi"||v.jenis==="templat_pengguna");
+  if(tv.length) h+='<div class="judulb"><span>Porting (templat per versi)</span></div>'+tv.map(v=>'<div class="kartu" style="margin-bottom:8px"><div class="baris" style="align-items:center"><b style="flex:1">'+esc(v.nama)+'</b><span class="lenc '+(v.terpasang?'ok':'mut')+'">'+(v.terpasang?'terpasang · '+esc(v.ukuran):v.jenis==="templat_pengguna"?'dari kamu':'otomatis')+'</span></div>'+
+    '<div class="mut kecil">'+esc(v.fungsi||"")+(v.lisensi?' · '+esc(v.lisensi):'')+'</div>'+
+    (v.versi_terpasang&&v.versi_terpasang.length?'<div class="mut kecil">Versi terpasang: '+esc(v.versi_terpasang.join(", "))+'</div>':'')+
+    (v.jenis==="templat_versi"?'<div class="mut kecil">Diunduh otomatis sesuai versi game saat Porting.</div>':'<div class="mut kecil">Dipilih saat Porting (APK proyek kosong versi Unity yang sama).</div>')+
+    (v.terpasang?'<div class="baris" style="margin-top:6px"><button class="btn kecil" data-hapus="'+v.id+'">Hapus semua versi</button></div>':'')+'</div>').join("");
   h+='<div class="judulb"><span>Pemutar terpisah</span></div>'+luar.map(kartuPemutar).join("");
   h+='<div class="baris" style="margin-top:8px"><button class="btn kecil" id="plSegar">Perbarui daftar</button></div>';
   $("lIsi").innerHTML=h;const el=$("lIsi");
@@ -2185,6 +2198,73 @@ async function bukaPlugin(segar){
     try{pesan(oct("plugin_hapus",[b.dataset.hapus])+" lega");bukaPlugin()}catch(e){pesan(e.message)}});
 }
 $("setPlugin").onclick=()=>bukaPlugin();
+const PUTUSAN={bisa:["ok","Bisa dibuat APK"],bersyarat:["","Bisa, dengan syarat"],tidak:["mr","Belum bisa"]};
+async function bukaPorting(){
+  lembar("Porting ke Android",'<div class="mut">Mencari game…</div>');
+  let ds;try{ds=await octLatar("porting_daftar")}catch(e){$("lIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+  let h='<div class="mut kecil" style="margin-bottom:8px">Pilih folder game PC. Aplikasi memeriksa dulu (tidak mengubah apa pun) apakah game itu bisa dijalankan di Android dan jalur mana yang dipakai.</div>';
+  h+=ds.length?ds.map((g,i)=>'<button class="li" data-pg="'+i+'"><span class="t"><b>'+esc(g.nama)+'</b><span>'+esc(g.mesin||"Engine belum dikenali")+'</span></span></button>').join(""):'<div class="mut">Belum ada folder game di folder kerja.</div>';
+  h+='<div class="baris" style="margin-top:8px"><button class="btn kecil" id="ptTata">Atur tata letak tombol layar</button></div>';
+  $("lIsi").innerHTML=h;
+  $("lIsi").querySelectorAll("[data-pg]").forEach(b=>b.onclick=()=>periksaPorting(ds[+b.dataset.pg]));
+  $("ptTata").onclick=()=>bukaTataPad();
+}
+async function periksaPorting(g){
+  lembar("Porting: "+g.nama,'<div class="mut">Memeriksa '+esc(g.nama)+'…</div>');
+  let r;try{r=await octLatar("porting_periksa",[g.path])}catch(e){$("lIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+  const pt=PUTUSAN[r.putusan]||PUTUSAN.tidak,daftar=(a,k)=>a&&a.length?'<div class="pesan '+k+'"><ul style="margin:0;padding-left:18px">'+a.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>':'';
+  let h='<div class="kartu"><div class="baris" style="align-items:center"><b style="flex:1">'+esc(r.nama_engine)+(r.versi?' <span class="mut kecil">'+esc(r.versi)+'</span>':'')+'</b><span class="lenc '+pt[0]+'">'+pt[1]+'</span></div>'+
+    '<div class="mut kecil">'+(r.jalur_nama?'Jalur: '+esc(r.jalur_nama):'')+(r.ukuran_teks?' · '+esc(r.ukuran_teks):'')+'</div>'+(r.kontrol?'<div class="mut kecil">Kontrol: '+esc(r.kontrol)+'</div>':'')+'</div>';
+  h+=daftar(r.alasan,"wr")+daftar(r.peringatan,"am")+daftar(r.info,"ok");
+  const bisa=r.putusan!=="tidak";
+  if(bisa&&r.jalur==="pemutar") h+='<div class="judulb"><span>Mainkan dengan pemutar</span></div>'+(r.pemutar_info||[]).map(kartuPemutar).join("");
+  else if(bisa&&r.jalur==="unity") h+='<div class="pesan am">Unity butuh <b>templat APK proyek kosong</b> dengan versi Unity yang sama ('+esc(r.versi||"?")+', Mono, ARM). Buat sekali di Unity Editor PC, lalu pilih berkasnya.</div><button class="btn p lebar" id="ptUnity">Pilih templat APK Unity &amp; buat</button>';
+  else if(bisa) h+='<button class="btn p lebar" id="ptBuat">'+ik("android",18)+'Buat APK</button>'+(r.jalur==="godot"?'<div class="mut kecil" style="margin-top:6px">Godot: templat resmi versi yang sama (±90 MB) diunduh sekali bila belum ada.</div>':'');
+  h+='<div class="baris" style="margin-top:8px"><button class="btn kecil" id="ptKembali">Kembali</button></div>';
+  $("lIsi").innerHTML=h;const el=$("lIsi");pasangTombolPemutar(el);
+  $("ptKembali").onclick=bukaPorting;
+  const opsi=()=>{const t=muatTataPad();return t?{pad:true,tata_letak:t}:{}};
+  if($("ptBuat")) $("ptBuat").onclick=()=>jalankan("porting",[g.path,r.jalur,Object.assign({unduh:true},opsi())],"Buat APK");
+  if($("ptUnity")) $("ptUnity").onclick=()=>{window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("porting",[g.path,"unity",Object.assign({templat:path},opsi())],"Buat APK Unity")};
+    pesan("Pilih APK templat Unity");OCT.pilihBerkas()};
+}
+const TATA_BAWAAN={ukuran:0.13,transparan:0.35,tombol:[{id:"up",label:"▲",x:0.12,y:0.62},{id:"down",label:"▼",x:0.12,y:0.88},{id:"left",label:"◀",x:0.05,y:0.75},{id:"right",label:"▶",x:0.19,y:0.75},{id:"a",label:"A",x:0.90,y:0.80},{id:"b",label:"B",x:0.80,y:0.88},{id:"menu",label:"≡",x:0.93,y:0.08}]};
+function muatTataPad(){try{const t=JSON.parse(localStorage.getItem("tataPad")||"null");return t&&t.tombol?t:null}catch(e){return null}}
+function cekTata(t,rasio){const p=[],r=Math.min(rasio,1)*t.ukuran*0.5,ps=t.tombol.filter(b=>b.tampil!==false).map(b=>[b.id,b.x*rasio,b.y]);
+  if(t.ukuran<0.09) p.push("Tombol kecil: susah ditekan di HP layar kecil.");
+  ps.forEach((a,i)=>{if(a[1]-r<0||a[1]+r>rasio||a[2]-r<0||a[2]+r>1) p.push("Tombol "+a[0]+" terpotong tepi layar.");
+    ps.slice(i+1).forEach(b=>{if(Math.hypot(a[1]-b[1],a[2]-b[2])<2*r*0.9) p.push("Tombol "+a[0]+" dan "+b[0]+" bertumpuk.")})});
+  if(rasio>2) ps.forEach(a=>{if(a[1]-r<rasio*0.04) p.push("Tombol "+a[0]+" dekat poni/lubang kamera.")});
+  return p}
+function bukaTataPad(){
+  let t=JSON.parse(JSON.stringify(muatTataPad()||TATA_BAWAAN)),rasio=16/9;
+  const h='<div class="mut kecil">Seret tombol untuk memindahkan. Ketuk dua kali untuk menyembunyikan/menampilkan. Dipakai untuk APK Godot &amp; LÖVE yang dibuat berikutnya.</div>'+
+    '<div class="pilih" id="tpRasio" style="margin:8px 0"><button data-r="1.7778" class="on">16:9</button><button data-r="2.2222">20:9 (poni)</button><button data-r="1.3333">4:3</button></div>'+
+    '<div id="tpLayar" style="position:relative;width:100%;background:#1d2330;border-radius:10px;overflow:hidden;touch-action:none"></div>'+
+    '<label class="mut kecil" style="display:block;margin-top:8px">Ukuran <input type="range" id="tpUk" min="0.06" max="0.25" step="0.01" style="width:100%"></label>'+
+    '<label class="mut kecil" style="display:block">Tembus pandang <input type="range" id="tpTr" min="0.1" max="0.9" step="0.05" style="width:100%"></label>'+
+    '<div id="tpCek" style="margin-top:6px"></div><div class="baris" style="margin-top:8px"><button class="btn p" id="tpSimpan">Simpan</button><button class="btn" id="tpReset">Bawaan</button><button class="btn" id="tpKembali">Kembali</button></div>';
+  lembar("Tata letak tombol layar",h);
+  const L=$("tpLayar");
+  function lukis(){L.style.aspectRatio=String(rasio);const W=L.clientWidth||300,H=W/rasio,rr=Math.min(W,H)*t.ukuran*0.5;
+    let x='';if(rasio>2) x+='<div style="position:absolute;left:0;top:30%;width:'+(W*0.04)+'px;height:40%;background:#000;border-radius:0 8px 8px 0"></div>';
+    x+=t.tombol.map((b,i)=>'<div data-tb="'+i+'" style="position:absolute;left:'+(b.x*W-rr)+'px;top:'+(b.y*H-rr)+'px;width:'+2*rr+'px;height:'+2*rr+'px;border-radius:50%;background:rgba(255,255,255,'+(b.tampil===false?0.08:t.transparan)+');color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:'+Math.max(10,rr*0.8)+'px;'+(b.tampil===false?'outline:1px dashed #fff8;':'')+'">'+esc(b.label)+'</div>').join("");
+    L.innerHTML=x;$("tpUk").value=t.ukuran;$("tpTr").value=t.transparan;
+    const p=cekTata(t,rasio);$("tpCek").innerHTML=p.length?'<div class="pesan am"><ul style="margin:0;padding-left:18px">'+p.map(z=>'<li>'+esc(z)+'</li>').join("")+'</ul></div>':'<div class="pesan ok">Tata letak aman di rasio ini.</div>'}
+  let seret=null,ketuk=0;
+  L.addEventListener("pointerdown",ev=>{const d=ev.target.closest("[data-tb]");if(!d) return;const i=+d.dataset.tb,now=Date.now();
+    if(ketuk&&ketuk[0]===i&&now-ketuk[1]<350){t.tombol[i].tampil=t.tombol[i].tampil===false;ketuk=0;lukis();return}ketuk=[i,now];seret=i;L.setPointerCapture(ev.pointerId)});
+  L.addEventListener("pointermove",ev=>{if(seret===null) return;const b=L.getBoundingClientRect();
+    t.tombol[seret].x=Math.round(Math.min(1,Math.max(0,(ev.clientX-b.left)/b.width))*1000)/1000;t.tombol[seret].y=Math.round(Math.min(1,Math.max(0,(ev.clientY-b.top)/b.height))*1000)/1000;lukis()});
+  L.addEventListener("pointerup",()=>{seret=null});
+  $("tpRasio").onclick=ev=>{const b=ev.target.closest("button");if(!b) return;rasio=+b.dataset.r;$("tpRasio").querySelectorAll("button").forEach(z=>z.classList.toggle("on",z===b));lukis()};
+  $("tpUk").oninput=e=>{t.ukuran=+e.target.value;lukis()};$("tpTr").oninput=e=>{t.transparan=+e.target.value;lukis()};
+  $("tpSimpan").onclick=()=>{localStorage.setItem("tataPad",JSON.stringify(t));pesan("Tata letak disimpan");bukaPorting()};
+  $("tpReset").onclick=()=>{t=JSON.parse(JSON.stringify(TATA_BAWAAN));localStorage.removeItem("tataPad");lukis()};
+  $("tpKembali").onclick=bukaPorting;
+  requestAnimationFrame(lukis);
+}
+$("setPorting").onclick=()=>bukaPorting();
 $("setGantiRoot").onclick=()=>bukaFolder("kerja");
 $("setSalinRoot").onclick=()=>{if(OCT.salin) OCT.salin(S.root);pesan("Alamat folder kerja disalin")};
 

@@ -599,7 +599,12 @@ function istilahCocok(a,teks){
     r=cacheIst[a]=/[A-Za-z0-9]/.test(a)?new RegExp("(^|[^A-Za-z0-9])"+q+"(?![A-Za-z0-9])","i"):new RegExp(q,"i")}
   return r.test(teks);
 }
-var LABEL={kembar:"terjemahan SAMA dengan nama lain di kategori ini padahal aslinya berbeda: TIDAK akan disuntik (script bisa salah ambil)",panjang_nama:"nama/istilah ini jauh lebih panjang dari asli: mungkin tidak muat di menu/jendela",jepang:"masih ada aksara Jepang di terjemahan",pendek:"terjemahan terlalu pendek dibanding asli (mungkin terpotong / ada yang hilang)",panjang:"terjemahan terlalu panjang dibanding asli (mungkin kotak dialog tak muat)",terpotong:"akhir kalimat mungkin terpotong",sama:"masih sama dengan asli (belum diterjemahkan?)",sisa_ai:"ada sisa format/komentar AI (<br>/<BR>, nomor 'ID|', 'Berikut terjemahan', {n})"};
+var LABEL={kembar:"terjemahan SAMA dengan nama lain di kategori ini padahal aslinya berbeda: TIDAK akan disuntik (script bisa salah ambil)",panjang_nama:"nama/istilah ini jauh lebih panjang dari asli: mungkin tidak muat di menu/jendela",jepang:"masih ada aksara Jepang di terjemahan",pendek:"terjemahan terlalu pendek dibanding asli (mungkin terpotong / ada yang hilang)",panjang:"terjemahan terlalu panjang dibanding asli (mungkin kotak dialog tak muat)",terpotong:"akhir kalimat mungkin terpotong",sama:"masih sama dengan asli (belum diterjemahkan?)",sisa_ai:"ada sisa format/komentar AI (<br>/<BR>, nomor 'ID|', 'Berikut terjemahan', {n})",kode_rusak:"kode kontrol rusak (mis. '\\ C[2]', 'C[2]' tanpa \\, atau ￥/＼ lebar): game bisa menampilkannya mentah",tag_timpang:"tag pembuka/penutup tidak seimbang (mis. <b> tanpa </b>) padahal di asli seimbang"};
+var RE_KR=/\\\s+[A-Za-z]{1,2}\s*\[|[\\￥¥]\s*[A-Za-z]{1,2}\s+\[|(?<![\\A-Za-z])[CINVPG]\[\d+\]|[￥¥][A-Za-z]{1,2}\[|＼[A-Za-z]{1,2}\[/g;
+var TAGP=[[/<\s*(b|i|u|s|color|size|font|ruby|em|strong)\b[^>]*>/gi,/<\s*\/\s*(b|i|u|s|color|size|font|ruby|em|strong)\s*>/gi],[/\{\s*(b|i|u|s|color|size|font|a|alpha|k)\b[^}]*\}/gi,/\{\s*\/\s*(b|i|u|s|color|size|font|a|alpha|k)\s*\}/gi],[/\[\s*(b|i|u|s|color|size|font|ruby)\b[^\]]*\]/gi,/\[\s*\/\s*(b|i|u|s|color|size|font|ruby)\s*\]/gi]];
+function imbangTag(x){var h={};TAGP.forEach(function(p,i){x.replace(p[0],function(m,g){var k=i+g.toLowerCase();h[k]=(h[k]||0)+1;return m});
+  x.replace(p[1],function(m,g){var k=i+g.toLowerCase();h[k]=(h[k]||0)-1;return m})});
+  return Object.keys(h).filter(function(k){return h[k]}).sort().map(function(k){return k+":"+h[k]}).join(",")}
 function len(s){return Array.from(s).length}
 var RE_LEBAR=/[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
 function lebarUI(s,e){var n=0;Array.from(s.replace(new RegExp(POLA.rpgm.source,"g"),"")).forEach(function(c){n+=RE_LEBAR.test(c)||c.codePointAt(0)>0x1ffff?2:1});return n}
@@ -637,6 +642,8 @@ function mutuDari(i){
     if(PUNK.indexOf(ak)>=0&&(/[\p{L}\p{N}]/u.test(tk)||tk===",")) f.push("terpotong");
   }
   if((RE_BR.test(t)&&!RE_BR.test(o))||/^\s*\d+\s*\|/m.test(t)||/^\s*(berikut|terjemahan\s*:|translation\s*:|here is)/i.test(t)||(/\{\d+\}/.test(t)&&!/\{\d+\}/.test(o))) f.push("sisa_ai");
+  if((t.match(RE_KR)||[]).length>(o.match(RE_KR)||[]).length) f.push("kode_rusak");
+  if(imbangTag(t)!==imbangTag(o)) f.push("tag_timpang");
   if(punya("batas_panjang")&&!/\n/.test(o)){
     var batas=JPR.test(vo)?Math.max(12,lo_*4):Math.max(16,Math.ceil(lo_*1.6));
     if(lt_>batas&&f.indexOf("panjang")<0) f.push("panjang_nama");

@@ -5,7 +5,9 @@
     "easyrpg": {
       "nama": "EasyRPG Player",
       "jenis": "templat_apk",
-      "engine": ["RM2K"],
+      "engine": [
+        "RM2K"
+      ],
       "status": "siap",
       "fungsi": "Buat APK mandiri dari game RPG Maker 2000/2003 (tanpa aplikasi lain).",
       "berkas": "easyrpg.apk",
@@ -15,23 +17,93 @@
       "versi": "0.8.1.1",
       "paket_asli": "org.easyrpg.player",
       "lisensi": "GPL-3.0",
-      "sumber": "https://github.com/EasyRPG/Player"
+      "sumber": "https://github.com/EasyRPG/Player",
+      "pemutar_paket": "org.easyrpg.player"
     },
     "joiplay": {
       "nama": "JoiPlay",
       "jenis": "pemutar_luar",
-      "engine": ["RGSS", "RENPY", "MV", "MZ", "TYRANO", "RM2K"],
+      "engine": [
+        "RGSS",
+        "RENPY",
+        "MV",
+        "MZ",
+        "TYRANO",
+        "RM2K"
+      ],
       "status": "siap",
       "paket": "cyou.joiplay.joiplay",
-      "url": "https://joiplay.net"
+      "url": "https://joiplay.net",
+      "fungsi": "Mainkan RPG Maker XP/VX/VX Ace, Ren'Py, dan game HTML5 lewat aplikasi JoiPlay (beserta plugin-nya)."
     },
     "kirikiroid2": {
       "nama": "Kirikiroid2",
       "jenis": "pemutar_luar",
-      "engine": ["KIRIKIRI"],
+      "engine": [
+        "KIRIKIRI"
+      ],
       "status": "siap",
       "paket": "org.tvp.kirikiri2",
-      "url": "https://github.com/zeas2/Kirikiroid2"
+      "url": "https://github.com/zeas2/Kirikiroid2",
+      "fungsi": "Mainkan game KiriKiri (.xp3 / .ks) di Android."
+    },
+    "love": {
+      "nama": "LÖVE 11.5",
+      "jenis": "templat_apk",
+      "engine": [
+        "LOVE"
+      ],
+      "status": "siap",
+      "fungsi": "Buat APK mandiri dari game LÖVE (Love2D) 11.x, lengkap dengan tombol layar.",
+      "berkas": "love.apk",
+      "url": "https://github.com/love2d/love/releases/download/11.5/love-11.5-android.apk",
+      "sha256": "10a804f84da2cbe1b9c65736bcae0572accc1c7ded46b132c2de73d7e35b1f00",
+      "ukuran_mb": 8,
+      "versi": "11.5",
+      "paket_asli": "org.love2d.android",
+      "lisensi": "zlib",
+      "sumber": "https://github.com/love2d/love-android"
+    },
+    "godot": {
+      "nama": "Templat Android Godot",
+      "jenis": "templat_versi",
+      "engine": [
+        "GODOT"
+      ],
+      "status": "siap",
+      "fungsi": "Templat resmi per versi Godot (3.x/4.x), diambil otomatis saat membuat APK (hanya bagian Android, ±90 MB).",
+      "lisensi": "MIT",
+      "sumber": "https://github.com/godotengine/godot-builds"
+    },
+    "unity": {
+      "nama": "Templat Unity (buatan sendiri)",
+      "jenis": "templat_pengguna",
+      "engine": [
+        "UNITY"
+      ],
+      "status": "siap",
+      "fungsi": "Unity Mono: pakai APK proyek Unity kosong versi yang sama (dibuat di Unity Hub). Tidak bisa diunduh otomatis.",
+      "sumber": "https://unity.com/download"
+    },
+    "mkxpz": {
+      "nama": "mkxp-z (Android)",
+      "jenis": "pemutar_luar",
+      "engine": [
+        "RGSS"
+      ],
+      "status": "siap",
+      "paket": "com.hatkid.mkxpz",
+      "url": "https://github.com/BookerRues9/mkxp-z-android-reworked/releases",
+      "fungsi": "Mainkan RPG Maker XP/VX/VX Ace (salin folder game ke folder mkxp-z di HP). GPL-2.0."
+    },
+    "renpy": {
+      "nama": "Ren'Py (RAPT)",
+      "jenis": "templat_apk",
+      "engine": [
+        "RENPY"
+      ],
+      "status": "segera",
+      "alasan": "APK Ren'Py harus dirakit dengan Gradle dan Ren'Py SDK versi yang sama (tidak bisa di HP). Sementara pakai JoiPlay."
     }
   }
 }

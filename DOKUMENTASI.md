@@ -1025,8 +1025,11 @@ Pemutar engine lain **tidak ikut** di dalam aplikasi, agar NgertiGame tetap keci
 - **Templat APK** (`templat_apk`), disimpan di `_kerja/_plugin/<id>/`:
   - **EasyRPG Player 0.8.1.1** (GPL-3.0, ±31 MB, diunduh dari easyrpg.org dan dicek SHA-256): game **RPG Maker 2000/2003** dijadikan aplikasi Android sendiri. Game dimasukkan ke `assets/game.zip` (mode *standalone* EasyRPG), `RPG_RT.ini` diberi `[EasyRPG] Encoding=` sesuai encoding game, nama paket diganti per game (`com.oct.<nama>.g<kode>`, termasuk authority `fileprovider`/`androidx-startup` agar bisa dipasang berdampingan dengan EasyRPG asli), label diganti nama game, ikon diganti (dicari lewat `resources.arsc` karena nama berkas resource EasyRPG diacak), pustaka x86 dibuang (APK ±17 MB + ukuran game). Menu game: **Buat APK** (W). RTP opsional: taruh di `_kerja/_plugin/rtp_2000` atau `rtp_2003`.
   - Bisa juga dipasang dari berkas APK yang diunduh sendiri (*Pilih berkas APK*); isinya tetap dicek (zip utuh, paket asli, pustaka native).
-  - Ren'Py (RAPT), Godot export template, mkxp-z: tercantum sebagai *segera* (templat harus sama dengan versi mesin game / belum ada build Android resmi).
-- **Pemutar terpisah** (`pemutar_luar`): JoiPlay (RPG Maker XP/VX/Ace, Ren'Py, HTML5) dan Kirikiroid2 (KiriKiri). Aplikasi mendeteksi apakah sudah terpasang dan menampilkan tombol **Buka**; bila belum, tautan cara memasang. Muncul di ruang **Buat APK / Mainkan di HP** game yang engine-nya cocok.
+  - **LÖVE 11.5** (zlib, ±7 MB, dari rilis resmi love2d dan dicek SHA-256): game LÖVE/Love2D jadi APK mandiri (lihat bagian 20).
+  - **Templat Godot per versi** (`templat_versi`, MIT): `android_release.apk` resmi diambil sesuai versi game (±90 MB), hanya berkas itu yang dibaca dari arsip `.tpz` ±1 GB lewat *HTTP Range*. Disimpan di `_kerja/_plugin/godot/<versi>/`.
+  - **Templat Unity** (`templat_pengguna`): tidak bisa diunduh; pengguna memilih APK proyek kosong versi Unity yang sama saat Porting.
+  - Ren'Py (RAPT): tetap *segera* (butuh Gradle/SDK, tidak bisa di HP); mainkan lewat JoiPlay.
+- **Pemutar terpisah** (`pemutar_luar`): JoiPlay (RPG Maker XP/VX/Ace, Ren'Py, HTML5), Kirikiroid2 (KiriKiri), dan mkxp-z Android (RPG Maker XP/VX/Ace, GPL; tidak bisa disematkan ke APK game, jadi hanya pemutar). Aplikasi mendeteksi apakah sudah terpasang dan menampilkan tombol **Buka**; bila belum, tautan cara memasang. Muncul di ruang **Buat APK / Mainkan di HP** game yang engine-nya cocok.
 - Lisensi: plugin diunduh dari sumber resminya dan tidak dibundel di APK NgertiGame. APK game hasil EasyRPG membawa EasyRPG Player (GPL-3.0); sumbernya di https://github.com/EasyRPG/Player (dicatat di `assets/oct_pembungkus.json`).
 - Uji: `tests/tes_plugin.py` (CI mengunduh EasyRPG asli lalu membuat APK RPG Maker 2000 dan memeriksa paket, label, `game.zip`, ikon, dan pustaka ARM).
 
@@ -1048,6 +1051,54 @@ Pemutar engine lain **tidak ikut** di dalam aplikasi, agar NgertiGame tetap keci
 - Log aplikasi: setiap baris berwaktu & bertingkat `[INFO/WARN/ERR/OK]`, baris berulang diringkas, ringkasan akhir (status, durasi, ruang kosong), diputar pada 512 KB.
 
 ### Belum dikerjakan (dan alasannya)
-- **Runtime native untuk porting**: kini lewat **plugin** (lihat "Plugin engine tambahan"). Sudah: EasyRPG (APK mandiri RPG Maker 2000/2003), JoiPlay & Kirikiroid2 (pemutar terpisah). Belum: templat Ren'Py per versi, Godot export template per versi, mkxp-z Android. **Debug tester native** (panel debug di dalam APK EasyRPG/Ren'Py) belum: mode standalone EasyRPG tidak menerima argumen `--test-play`; pakai Uji main (MV/MZ/Tyrano) atau Alat uji save.
+- **Runtime native untuk porting**: kini lewat **plugin** (lihat "Plugin engine tambahan"). Sudah: EasyRPG (APK mandiri RPG Maker 2000/2003), JoiPlay & Kirikiroid2 (pemutar terpisah). Kini juga: LÖVE, Godot (templat per versi), Unity Mono (templat dari pengguna), mkxp-z (pemutar). Belum: templat Ren'Py per versi. **Debug tester native** (panel debug di dalam APK EasyRPG/Ren'Py) belum: mode standalone EasyRPG tidak menerima argumen `--test-play`; pakai Uji main (MV/MZ/Tyrano) atau Alat uji save.
 - **Dekripsi cxdec / NeXAS / Entis / Siglus versi baru**: kunci & algoritma berbeda per judul; tanpa contoh game tidak bisa diuji dengan benar.
 - **SQLite sebagai penyimpanan utama**: dikerjakan sebagai *indeks* (`proyek.db`) dengan halaman bertahap di aplikasi; `teks/*.json` tetap sumber utama karena dipakai seluruh alur dan editor PC, jadi proyek lama tetap terbaca tanpa migrasi.
+
+## 20. Porting game PC ke Android
+
+Menu **Pengaturan › Porting game PC ke Android** (Termux: Pengaturan › 45). Untuk game Godot/Unity juga muncul di ruang **Buat APK** game itu. Idenya diambil dari [portify](https://github.com/Botchan-21/portify) (MIT): *periksa dulu, baru bangun*.
+
+### Pemeriksa kelayakan (gerbang)
+`periksa_porting(folder)` hanya membaca folder lalu memberi putusan **bisa / bersyarat / tidak**, jalur yang dipakai, alasan, peringatan, dan cara kontrolnya. APK hanya dibuat bila putusannya bukan *tidak*.
+
+| Engine | Jalur | Catatan |
+|---|---|---|
+| RPG Maker MV/MZ, TyranoScript | APK web (menu W) | Plugin khusus PC (Steam, greenworks, akses file) diperingatkan |
+| RPG Maker 2000/2003 | APK EasyRPG | RTP opsional |
+| LÖVE / Love2D 11.x | APK LÖVE 11.5 | Versi 0.x ditolak (API berbeda) |
+| Godot 3.x / 4.x | APK templat resmi versi sama | Skrip C#/GDExtension khusus Windows = tidak bisa |
+| Unity (Mono) | APK templat dari pengguna | **IL2CPP (GameAssembly.dll) = tidak bisa**; plugin native Windows diperingatkan |
+| RPG Maker XP/VX/Ace | Pemutar (mkxp-z, JoiPlay) | Win32API diperingatkan |
+| Ren'Py, KiriKiri | Pemutar (JoiPlay, Kirikiroid2) | |
+| GameMaker | Tidak | YYC = kode mesin Windows; VM butuh runner yang tidak tersedia |
+
+### Pembuat APK
+- **LÖVE**: game (folder, `.love`, atau tergabung di `.exe`) dijadikan `assets/game.love`; `R.bool.embed` di `resources.arsc` diubah jadi `true`; paket `com.oct.<nama>.g<kode>`, label & ikon game; pustaka x86 dibuang.
+- **Godot**: versi dibaca dari `.pck`; templat versi sama diambil sekali. Isi `.pck` dipindah ke `assets/`, argumen layar (`assets/_cl_`) ditulis, orientasi diatur di manifest, ikon dari game. Templat ±90 MB, APK hasil ±40 MB + ukuran game.
+- **Unity Mono**: pengguna membuat **sekali** proyek kosong di Unity Editor PC dengan versi yang sama (scripting backend Mono, ARMv7/ARM64), build APK, lalu memilih APK itu. Data game (`<Game>_Data`) dipindah ke `assets/bin/Data`; `unity default resources`/`unity_builtin_extra` dan DLL UnityEngine/sistem dari templat (versi Android), `Assembly-*` dan DLL pihak ketiga dari game. Hasilnya *bersyarat*: shader khusus DirectX atau plugin Windows bisa membuat game gagal.
+- Semua APK ditandatangani, diverifikasi, dan dicek **kesiapan HP 16 KB** (pustaka `.so` rata 16 KB untuk Android 15+ tertentu; hanya informasi).
+- Perbaikan APK web MV/MZ: plugin yang mematikan mouse/sentuh dinonaktifkan otomatis bila kontrol sentuh dipakai, `window.process` disediakan untuk plugin yang mengira berjalan di NW.js, dan server berkas lokal kini mendukung *Range* (206) agar audio/video bisa diputar dan dilompati.
+
+### Tombol layar (kontrol)
+- **LÖVE**: `ngerti_pad.lua` dimuat sebelum `main.lua` asli (hanya di Android/iOS); tombol mengirim `keypressed`/`keyreleased` dan `love.keyboard.isDown` ikut melaporkannya; sentuhan di luar tombol diteruskan ke game sebagai mouse/sentuh.
+- **Godot**: autoload `NgertiPad` (CanvasLayer) menekan aksi `ui_*` dan aksi umum (`jump`, `move_left`, …) yang ada di game.
+- Ketuk pojok kiri atas untuk menyembunyikan/memunculkan; gamepad fisik menyembunyikannya otomatis.
+- **Editor tata letak** (Porting › *Atur tata letak tombol layar*): seret tombol, ketuk dua kali untuk sembunyikan, atur ukuran & tembus pandang, pratinjau 16:9 / 20:9 (poni) / 4:3. Peringatan bila tombol terlalu kecil, bertumpuk, terpotong tepi, atau dekat poni. Hanya posisi/ukuran/label yang bisa diubah (`rapikan_tata`); aksi tombol selalu bawaan.
+- Unity: tombol layar tidak disisipkan (sentuh = klik mouse, gamepad fisik didukung Unity).
+
+### Pemeriksa terjemahan ketat
+Cek mutu kini juga memberi peringatan (tidak memblokir Inject):
+- **kode_rusak**: kode kontrol rusak seperti `\ C[2]`, `C[2]` tanpa `\`, atau `￥N[1]`/`＼C[1]` lebar, yang tidak ada di teks asli;
+- **tag_timpang**: tag `<b>…</b>`, `{i}…{/i}`, `[color]…[/color]` tidak seimbang padahal di asli seimbang;
+- **sjis**: engine Shift-JIS (RPG Maker 2000/2003, Wolf, NScripter, BGI, dll.) dan ada huruf yang tidak ada di Shift-JIS (emoji, ✓, —) sehingga tampil `?`.
+
+### Yang belum / batasan
+- Belum diuji di HP sungguhan untuk Godot/Unity; diuji di CI/PC (LÖVE 11.5 di Linux, Godot 3.5/4.3 headless, APK diverifikasi).
+- Ren'Py: tetap lewat JoiPlay. RPG Maker XP/VX/Ace: mkxp-z/JoiPlay (pemutar terpisah).
+- Unity IL2CPP dan GameMaker YYC tidak mungkin diporting tanpa kode sumber.
+
+### Kredit
+portify (MIT, ide gerbang & daftar jebakan), LÖVE (zlib), Godot Engine (MIT), mkxp-z Android (GPL), EasyRPG Player (GPL-3.0). Semua diunduh dari sumber resmi saat dipakai, tidak dibundel di NgertiGame.
+
+Uji: `tests/tes_porting.py` (pemeriksa semua sampel, Unity Mono/IL2CPP, GameMaker YYC, LÖVE, ELF 16 KB, `project.binary` & `_cl_` Godot, `game.love` + sintaks Lua, tata letak, pemeriksa ketat; opsional APK LÖVE/Godot nyata dengan `NGERTI_TES_UNDUH=1`/`NGERTI_TES_GODOT`).

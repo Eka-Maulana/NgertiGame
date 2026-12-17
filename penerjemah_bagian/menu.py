@@ -75,7 +75,8 @@ def menu_pengaturan():
                 ("14", f"File data yang dilewati: {len(SET['rgss_lewati'])} file", "", ", ".join(SET['rgss_lewati']) or "(tidak ada)")]),
             ("Lainnya", [
                 ("44", f"Plugin engine tambahan: {sum(1 for v in daftar_plugin().values() if v.get('terpasang'))} terpasang", "",
-                 "EasyRPG (APK RPG Maker 2000/2003), JoiPlay, Kirikiroid2; diunduh hanya bila dipakai"),
+                 "EasyRPG, LÖVE, templat Godot, mkxp-z, JoiPlay, Kirikiroid2; diunduh hanya bila dipakai"),
+                ("45", "Porting game PC ke Android", "", "periksa kelayakan lalu buat APK (Godot, LÖVE, Unity Mono, RPG Maker, dll.)"),
                 ("21", f"Ukuran gambar pengganti: {SET['gambar_ukuran']}", "", "pad | crop | resize | otomatis | mati"),
                 ("27", f"Titik pulih Inject disimpan: {SET['riwayat_maks']}"),
                 ("31", f"Tingkat kompres Android: {SET.get('tingkat_kompres', 'sedang')}", "", "ringan | sedang 85% | kuat 75%"),
@@ -163,6 +164,8 @@ def menu_pengaturan():
             SET["openrouter_tanpa_log"] = not SET.get("openrouter_tanpa_log", True)
         elif p == "44":
             menu_plugin()
+        elif p == "45":
+            menu_porting()
         elif p == "26":
             SET["format_balasan"] = "baris" if SET["format_balasan"] == "otomatis" else "otomatis"
             print("otomatis: AI diminta membalas JSON terstruktur (lebih rapi, tidak ada baris hilang/komentar); "
@@ -372,7 +375,7 @@ NAMA_MESIN = {"TYRANO": "TyranoScript", "MV": "RPG Maker MV", "MZ": "RPG Maker M
               "MAJIRO": "Majiro", "SOFTPAL": "Softpal/Unison", "AGE": "AGE/Eushully", "ESCUDE": "Escu:de",
               "ITUFURU": "Itufuru", "ENTIS": "EntisGLS/Cotopha", "NEXAS": "NeXAS", "HEXENHAUS": "HexenHaus",
               "TWINE": "Twine (SugarCube/Harlowe)", "RM2K": "RPG Maker 2000/2003", "WOLF": "Wolf RPG Editor",
-              "UNREAL": "Unreal Engine", "GAMEMAKER": "GameMaker"}
+              "UNREAL": "Unreal Engine", "GAMEMAKER": "GameMaker", "LOVE": "LÖVE (Love2D)"}
 
 
 def tampil_panduan(pr=None):
@@ -389,6 +392,8 @@ def tampil_panduan(pr=None):
         "Ada yang rusak di game? Menu 4 mengembalikan game seperti semula. Terjemahanmu tetap aman.",
         "Game dari HP (APK): taruh berkas .apk di folder program, pilih di daftar game, lalu ikuti langkahnya."
         " Di akhir pilih K untuk membuat APK hasil.",
+        "Game PC ke Android (Godot, LÖVE, Unity Mono, RPG Maker): Pengaturan > 45 Porting. Aplikasi memeriksa dulu"
+        " apakah bisa, lalu membuat APK dengan tombol layar.",
         "",
         "Istilah: Ekstrak = ambil teks | Inject = masukkan terjemahan | Kode game = potongan seperti \\C[2]"
         " atau [r] yang wajib disalin persis | Kamus = catatan terjemahan yang dipakai ulang."])

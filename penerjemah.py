@@ -82,6 +82,7 @@ BAGIAN = (
     "unity",
     "apk",
     "plugin_runtime",
+    "porting",
     "kompres",
     "kamus",
     "istilah_mutu",

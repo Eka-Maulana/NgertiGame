@@ -26,15 +26,27 @@ PLUGIN_BAWAAN = {
         "nama": "Kirikiroid2", "jenis": "pemutar_luar", "engine": ["KIRIKIRI"], "status": "siap",
         "paket": "org.tvp.kirikiri2", "url": "https://github.com/zeas2/Kirikiroid2",
         "fungsi": "Mainkan game KiriKiri (.xp3 / .ks) di Android."},
+    "love": {
+        "nama": "LÖVE 11.5", "jenis": "templat_apk", "engine": ["LOVE"], "status": "siap",
+        "fungsi": "Buat APK mandiri dari game LÖVE (Love2D) 11.x, lengkap dengan tombol layar.",
+        "berkas": "love.apk", "url": "https://github.com/love2d/love/releases/download/11.5/love-11.5-android.apk",
+        "sha256": "10a804f84da2cbe1b9c65736bcae0572accc1c7ded46b132c2de73d7e35b1f00", "ukuran_mb": 8, "versi": "11.5",
+        "paket_asli": "org.love2d.android", "lisensi": "zlib", "sumber": "https://github.com/love2d/love-android"},
+    "godot": {
+        "nama": "Templat Android Godot", "jenis": "templat_versi", "engine": ["GODOT"], "status": "siap",
+        "fungsi": "Templat resmi per versi Godot (3.x/4.x), diambil otomatis saat membuat APK (hanya bagian Android, ±90 MB).",
+        "lisensi": "MIT", "sumber": "https://github.com/godotengine/godot-builds"},
+    "unity": {
+        "nama": "Templat Unity (buatan sendiri)", "jenis": "templat_pengguna", "engine": ["UNITY"], "status": "siap",
+        "fungsi": "Unity Mono: pakai APK proyek Unity kosong versi yang sama (dibuat di Unity Hub). Tidak bisa diunduh otomatis.",
+        "sumber": "https://unity.com/download"},
+    "mkxpz": {
+        "nama": "mkxp-z (Android)", "jenis": "pemutar_luar", "engine": ["RGSS"], "status": "siap",
+        "paket": "com.hatkid.mkxpz", "url": "https://github.com/BookerRues9/mkxp-z-android-reworked/releases",
+        "fungsi": "Mainkan RPG Maker XP/VX/VX Ace (salin folder game ke folder mkxp-z di HP). GPL-2.0."},
     "renpy": {
         "nama": "Ren'Py (RAPT)", "jenis": "templat_apk", "engine": ["RENPY"], "status": "segera",
-        "alasan": "Templat Ren'Py harus sama persis dengan versi Ren'Py game; templat per versi sedang disiapkan."},
-    "godot": {
-        "nama": "Godot export template", "jenis": "templat_apk", "engine": ["GODOT"], "status": "segera",
-        "alasan": "Templat Android Godot harus sama dengan versi mesin game (ratusan MB per versi)."},
-    "mkxp": {
-        "nama": "mkxp-z", "jenis": "templat_apk", "engine": ["RGSS"], "status": "segera",
-        "alasan": "Belum ada build Android mkxp-z resmi; sementara pakai JoiPlay."},
+        "alasan": "APK Ren'Py harus dirakit dengan Gradle dan Ren'Py SDK versi yang sama (tidak bisa di HP). Sementara pakai JoiPlay."},
 }
 _PLUGIN_CACHE = {"t": 0.0, "data": None}
 
@@ -102,6 +114,10 @@ def pasang_plugin(pid, sumber=None):
     info = daftar_plugin().get(pid)
     if not info:
         raise ValueError(f"Plugin tidak dikenal: {pid}")
+    if info.get("jenis") == "templat_versi":
+        raise ValueError(f"{info['nama']} diambil otomatis sesuai versi game saat membuat APK (menu Porting).")
+    if info.get("jenis") == "templat_pengguna":
+        raise ValueError(f"{info['nama']}: pilih APK templat Anda sendiri saat membuat APK (menu Porting).")
     if info.get("jenis") != "templat_apk":
         raise ValueError(f"{info['nama']} adalah aplikasi terpisah: pasang dari {info.get('url') or 'tokonya'}.")
     if info.get("status") == "segera":
@@ -306,6 +322,58 @@ def arsc_berkas_res(arsc, resid):
     return out
 
 
+def arsc_atur_bool(arsc, nama, nilai):
+    """Ubah nilai resource bool (R.bool.<nama>) di resources.arsc untuk semua konfigurasi, mis. 'embed' di
+    APK LÖVE resmi agar game.love di assets dipakai. -> (arsc baru, jumlah entri diubah)."""
+    b = bytearray(arsc)
+    hs = struct.unpack_from("<H", b, 2)[0]
+    pos = hs + struct.unpack_from("<I", b, hs + 4)[0]
+    n_ubah = 0
+    while pos + 8 <= len(b):
+        t, h, sz = struct.unpack_from("<HHI", b, pos)
+        if sz < 8:
+            break
+        if t == 0x0200:
+            tipe = _pool_teks(b, pos + struct.unpack_from("<I", b, pos + 268)[0])
+            kunci = _pool_teks(b, pos + struct.unpack_from("<I", b, pos + 276)[0])
+            if nama not in kunci or "bool" not in tipe:
+                pos += sz
+                continue
+            ki, ti = kunci.index(nama), tipe.index("bool") + 1
+            q, akhir = pos + h, pos + sz
+            while q + 8 <= akhir:
+                t2, h2, sz2 = struct.unpack_from("<HHI", b, q)
+                if sz2 < 8:
+                    break
+                if t2 == 0x0201 and b[q + 8] == ti:
+                    flags = b[q + 9]
+                    n_ent, e_awal = struct.unpack_from("<II", b, q + 12)
+                    tabel = q + h2
+                    for k in range(n_ent):
+                        if flags & 0x01:
+                            o_ = struct.unpack_from("<H", b, tabel + 4 * k + 2)[0] * 4
+                        elif flags & 0x02:
+                            o_ = struct.unpack_from("<H", b, tabel + 2 * k)[0]
+                            o_ = None if o_ == 0xFFFF else o_ * 4
+                        else:
+                            o_ = struct.unpack_from("<I", b, tabel + 4 * k)[0]
+                            o_ = None if o_ == 0xFFFFFFFF else o_
+                        if o_ is None:
+                            continue
+                        e = q + e_awal + o_
+                        e_uk, e_fl = struct.unpack_from("<HH", b, e)
+                        if e_fl & 0x08:                                 # compact: key = u16 pertama
+                            if e_uk == ki and (e_fl >> 8) == 0x12:
+                                struct.pack_into("<I", b, e + 4, 0xFFFFFFFF if nilai else 0)
+                                n_ubah += 1
+                        elif not e_fl & 0x01 and struct.unpack_from("<I", b, e + 4)[0] == ki and b[e + e_uk + 3] == 0x12:
+                            struct.pack_into("<I", b, e + e_uk + 4, 0xFFFFFFFF if nilai else 0)
+                            n_ubah += 1
+                q += sz2
+        pos += sz
+    return bytes(b), n_ubah
+
+
 def ganti_ikon_apk(z, man, ikon):
     """{path: png} untuk mengganti ikon aplikasi (dari manifest + resources.arsc). Hanya berkas .png
     (ikon adaptif .xml tidak disentuh)."""
@@ -494,6 +562,7 @@ def menu_plugin():
             pasang_plugin(v["id"], src or None)
         except (RuntimeError, ValueError, OSError) as e:
             print(f"[!] {e}")
+
 
 
 def _ukuran_folder_byte(d):

@@ -381,7 +381,7 @@ def ulang_bermasalah(pr, pilih=None):
     """Terjemahkan ulang HANYA baris bermasalah. pilih: kumpulan kode mutu (None = tanyakan)."""
     data = muat_entries(pr)
     es = data["entries"]
-    hasil = ringkas_mutu(es, baca_istilah(pr), pola_engine(pr))
+    hasil = ringkas_mutu(es, baca_istilah(pr), pola_engine(pr), pr.engine in MESIN_SJIS)
     per = Counter(k.split(":")[0] for v in hasil.values() for k in v)
     if not per:
         print("Tidak ada baris bermasalah. Tidak ada yang perlu diulang.")

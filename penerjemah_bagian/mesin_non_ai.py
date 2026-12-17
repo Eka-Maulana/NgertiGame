@@ -960,8 +960,45 @@ def perlu_ulang(e, pola):
     return len(re.findall(r"[A-Za-z]{2,}", vo)) >= 2 and len(re.findall(r"[A-Za-z]", vo)) >= 8
 
 
-def cek_mutu(e, istilah, pola):
-    """Daftar peringatan mutu (tidak memblokir Inject). Kode: jepang, pendek, panjang, terpotong, sisa_ai, istilah:<asli>."""
+MESIN_SJIS = {"RM2K", "NSCRIPTER", "BGI", "WILLPLUS", "CATSYSTEM2", "YURIS", "FVP", "CIRCUS", "SILKY", "QLIE", "MAJIRO",
+              "SOFTPAL", "AGE", "ESCUDE", "ITUFURU", "ENTIS", "NEXAS", "HEXENHAUS", "WOLF"}
+RE_KODE_RUSAK = re.compile(r"\\\s+[A-Za-z]{1,2}\s*\[|[\\￥¥]\s*[A-Za-z]{1,2}\s+\[|(?<![\\A-Za-z])[CINVPG]\[\d+\]|[￥¥][A-Za-z]{1,2}\[|＼[A-Za-z]{1,2}\[")
+_PASANG_TAG = (re.compile(r"(?i)<\s*(b|i|u|s|color|size|font|ruby|em|strong)\b[^>]*>"), re.compile(r"(?i)<\s*/\s*(b|i|u|s|color|size|font|ruby|em|strong)\s*>"),
+               re.compile(r"(?i)\{\s*(b|i|u|s|color|size|font|a|alpha|k)\b[^}]*\}"), re.compile(r"(?i)\{\s*/\s*(b|i|u|s|color|size|font|a|alpha|k)\s*\}"),
+               re.compile(r"(?i)\[\s*(b|i|u|s|color|size|font|ruby)\b[^\]]*\]"), re.compile(r"(?i)\[\s*/\s*(b|i|u|s|color|size|font|ruby)\s*\]"))
+
+
+def _imbang_tag(x):
+    """Selisih tag buka/tutup per jenis (<b></b>, {i}{/i}, [color][/color])."""
+    hasil = Counter()
+    for i in range(0, len(_PASANG_TAG), 2):
+        for m in _PASANG_TAG[i].finditer(x):
+            hasil[(i, m.group(1).lower())] += 1
+        for m in _PASANG_TAG[i + 1].finditer(x):
+            hasil[(i, m.group(1).lower())] -= 1
+    return {k: v for k, v in hasil.items() if v}
+
+
+def cek_ketat(o, t, sjis=False):
+    """Pemeriksa ketat (peringatan): kode RPG Maker yang rusak (spasi setelah \\, \\ hilang, yen/backslash lebar),
+    tag buka/tutup yang tidak seimbang padahal di asli seimbang, dan huruf yang hilang di engine Shift-JIS."""
+    f = []
+    if len(RE_KODE_RUSAK.findall(t)) > len(RE_KODE_RUSAK.findall(o)):
+        f.append("kode_rusak")
+    if _imbang_tag(t) != _imbang_tag(o):
+        f.append("tag_timpang")
+    if sjis:
+        try:
+            if teks_sjis_aman(t).count("?") > t.count("?") or teks_sjis_aman(t).encode("cp932", "replace").count(b"?") > t.count("?"):
+                f.append("sjis")
+        except (UnicodeError, ValueError):
+            pass
+    return f
+
+
+def cek_mutu(e, istilah, pola, sjis=False):
+    """Daftar peringatan mutu (tidak memblokir Inject). Kode: jepang, pendek, panjang, terpotong, sisa_ai, kode_rusak,
+    tag_timpang, sjis (huruf hilang di engine Shift-JIS), istilah:<asli>."""
     o, t = e["original"], e["translation"]
     if o.strip() and t.strip() and t.strip() == o.strip() and perlu_ulang(e, pola):
         return ["sama"]
@@ -994,6 +1031,7 @@ def cek_mutu(e, istilah, pola):
             or re.match(r"(?i)\s*(berikut|terjemahan\s*:|translation\s*:|here is)", t)
             or (re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
         f.append("sisa_ai")
+    f += cek_ketat(o, t, sjis or bool(e.get("maks_byte")))
     so, st = pola.sub(" ", o), pola.sub(" ", t)                 # _terlihat membuang spasi: deteksi bahasa perlu spasi
     if tujuan_en():
         if terlihat_indonesia(st) and not terlihat_indonesia(so):
@@ -1018,11 +1056,11 @@ def label_mutu(kode, istilah):
     return LABEL_MUTU.get(kode, kode)
 
 
-def ringkas_mutu(entries, istilah, pola):
+def ringkas_mutu(entries, istilah, pola, sjis=False):
     tandai_lain(entries, pola)
     hasil = {}
     for i, e in enumerate(entries):
-        k = cek_mutu(e, istilah, pola)
+        k = cek_mutu(e, istilah, pola, sjis)
         if k:
             hasil[i] = k
     return hasil
@@ -1094,7 +1132,7 @@ def tulis_periksa(pr, entries, pola, hasil=None, istilah=None):
         o, t = e["original"], e["translation"]
         if (hasil[i][0] if hasil is not None else (o.strip() and t.strip() and t != o and not tag_sama(o, t, pola))):
             kode.append(f"#{i} [{e['file']} {e['path']}]\n  ASLI : {o!r}\n  TERJ.: {t!r}")
-        for k in (hasil[i][1] if hasil is not None else cek_mutu(e, istilah, pola)):
+        for k in (hasil[i][1] if hasil is not None else cek_mutu(e, istilah, pola, pr.engine in MESIN_SJIS)):
             mutu.append(f"#{i} [{e['file']} {e['path']}] {label_mutu(k, istilah)}\n  ASLI : {o!r}\n  TERJ.: {t!r}")
         b = e.get("batas_ui")
         if b and e.get("ui_kembali"):
@@ -1160,7 +1198,7 @@ def istilah_opsi(pr, p, data=None, pilih=None):
                ". Semua nama/item/skill sudah ada di daftar."))
     elif p == "3":
         ist = baca_istilah(pr)
-        hasil = ringkas_mutu(es, ist, pola)
+        hasil = ringkas_mutu(es, ist, pola, pr.engine in MESIN_SJIS)
         per = Counter(k.split(":")[0] for v in hasil.values() for k in v)
         kode, mutu = tulis_periksa(pr, es, pola)
         print(f"Kode berbeda: {kode} entri | Peringatan mutu: {mutu} pada {len(hasil)} entri")

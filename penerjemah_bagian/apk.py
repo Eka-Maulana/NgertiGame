@@ -448,6 +448,10 @@ def verifikasi_apk(path, harus_bertanda=True):
                     elif low.endswith(".so") and awal % 4096:
                         catatan.append(f"{i.filename} rata 4 byte (bukan 4096)")
         bertanda_v1 = any(re.match(r"META-INF/.*\.(RSA|DSA|EC)$", n, re.I) for n in nama)
+        try:
+            n16, belum16 = cek_16k_apk(z)
+        except (zipfile.BadZipFile, OSError, struct.error):
+            n16, belum16 = 0, []
     with open(path, "rb") as f:
         f.seek(0, 2)
         uk = f.tell()
@@ -463,7 +467,10 @@ def verifikasi_apk(path, harus_bertanda=True):
     if harus_bertanda and not (bertanda_v1 or bertanda_v2):
         masalah.append("belum ditandatangani")
     ringkas = (f"{'tanda tangan v2+' if bertanda_v2 else ('tanda tangan v1' if bertanda_v1 else 'tanpa tanda tangan')}, "
-               f"{len(nama)} berkas utuh, 4-byte aligned" + (f" (catatan: {catatan[0]})" if catatan else ""))
+               f"{len(nama)} berkas utuh, 4-byte aligned"
+               + ((", siap HP 16 KB" if not belum16 else f", {len(belum16)}/{n16} pustaka belum siap HP 16 KB (Android 15+ tertentu)")
+                  if n16 else "")
+               + (f" (catatan: {catatan[0]})" if catatan else ""))
     return not masalah, masalah, ringkas
 
 
@@ -887,9 +894,32 @@ def buat_ikon_apk(sumber, judul):
     return b.getvalue()
 
 
+def matikan_plugin_mouse(raw):
+    """js/plugins.js: matikan plugin pemblokir mouse/sentuh (DisableMouse dkk.) -> (bytes, [nama])."""
+    t = raw.decode("utf-8-sig", "replace")
+    m = re.search(r"(\$plugins\s*=\s*)(\[.*\])(\s*;?)", t, re.S)
+    if not m:
+        return raw, []
+    try:
+        daftar = json.loads(m.group(2))
+    except ValueError:
+        return raw, []
+    mati = []
+    for pl in daftar:
+        if isinstance(pl, dict) and pl.get("status") and RE_PLUGIN_MOUSE_MATI.search(str(pl.get("name", ""))):
+            pl["status"] = False
+            mati.append(str(pl.get("name")))
+    if not mati:
+        return raw, []
+    baru = t[:m.start(2)] + json.dumps(daftar, ensure_ascii=False) + t[m.end(2):]
+    return baru.encode("utf-8"), mati
+
+
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
-    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){"]
+    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){",
+             # plugin yang membaca process.versions sebelum mengecek NW.js (mis. SRD_TranslationEngine) tidak crash
+             "  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android'};}"]
     if engine == "MV" and not ada_m4a:
         # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
         baris.append("  if(window.AudioManager){AudioManager.audioFileExt=function(){return '.ogg';};}")
@@ -2433,7 +2463,7 @@ def aksi_apk_web(pr, opsi=None):
         bawaan_l = "2" if SET.get("apk_mode_layar", "normal") == "stretch" else "1"
         layar = "stretch" if tanya("Mode layar: 1 normal (rasio asli, ada pinggir hitam) | 2 penuh (stretch, memenuhi layar HP)",
                                    bawaan_l).strip() == "2" else "normal"
-    pad_cfg = None
+    pad_cfg, kontrol = None, "gamepad"
     if rpgm:
         kontrol = opsi.get("kontrol")
         if not kontrol:
@@ -2487,6 +2517,11 @@ def aksi_apk_web(pr, opsi=None):
                 isi.append(_entri_baru(nama, _sisip_skrip(html, "oct_android.js"), 8, wkt))
             elif rel.lower() == "js/ocg_gamepad.js":
                 continue
+            elif rel.lower() == "js/plugins.js" and rpgm and kontrol != "gamepad":
+                data_pl, mati = matikan_plugin_mouse(_baca_byte(p))
+                if mati:
+                    print("  Plugin pemblokir sentuh dimatikan (mode layar sentuh): " + ", ".join(mati))
+                isi.append(_entri_baru(nama, data_pl, 8, wkt))
             else:
                 m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
                 isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_baru(n, _baca_byte(p), m, w))

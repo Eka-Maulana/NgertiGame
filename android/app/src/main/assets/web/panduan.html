@@ -147,6 +147,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <a href="#s13"><span>13</span>Mengganti gambar &amp; video sendiri</a>
     <a href="#s14"><span>14</span>Alat bantu: debug, versi baru, Excel</a>
     <a href="#s15"><span>15</span>Uji main pintar, profil tokoh, edit dari PC</a>
+    <a href="#s16"><span>16</span>Porting game PC ke Android</a>
   </div>
 </section>
 
@@ -541,6 +542,31 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <p>Tab <b>Periksa</b> kini diawali kartu ringkasan: persentase selesai, baris yang sudah dicek di game, bagian yang ditandai selesai, baris perlu dicek, kode beda, teks lolos, jumlah profil tokoh dan istilah.</p>
   <h3>Edit dari PC lewat Wi-Fi</h3>
   <p><b>Semua alat › Edit terjemahan dari PC (Wi-Fi)</b> → <b>Nyalakan server editor</b>. Ketik alamat yang tampil (mis. <code>http://192.168.1.5:8790/?k=…</code>) di browser laptop/PC yang terhubung ke Wi-Fi yang sama (atau ke hotspot HP). Editor yang sama terbuka dengan layar besar dan keyboard; setiap simpan langsung masuk ke HP. Biarkan aplikasi terbuka, dan matikan server setelah selesai. Alamat berisi kode acak yang berganti setiap server dinyalakan.</p>
+</section>
+
+<section id="s16">
+  <h2><span class="no">16</span>Porting game PC ke Android</h2>
+  <p>Membuat game PC (bukan dari APK) menjadi <b>aplikasi Android sendiri</b>. Buka <b>Pengaturan › Porting game PC ke Android</b>, lalu pilih folder game. Aplikasi <b>memeriksa dulu</b> tanpa mengubah apa pun, dan memberi hasil:</p>
+  <table>
+    <tr><th>Hasil</th><th>Arti</th></tr>
+    <tr><td>✅ Bisa</td><td>APK bisa langsung dibuat.</td></tr>
+    <tr><td>⚠ Bersyarat</td><td>Bisa dicoba, tapi baca peringatannya (mis. plugin khusus PC, butuh templat).</td></tr>
+    <tr><td>❌ Belum bisa</td><td>Ada penghalang (mis. Unity IL2CPP, GameMaker YYC). Mainkan lewat pemutar bila ada.</td></tr>
+  </table>
+  <h3>Engine yang didukung</h3>
+  <ul>
+    <li><b>RPG Maker MV/MZ, TyranoScript</b>: APK web (sama dengan tombol Buat APK).</li>
+    <li><b>RPG Maker 2000/2003</b>: memakai plugin EasyRPG.</li>
+    <li><b>LÖVE (Love2D) 11.x</b>: plugin LÖVE (±7 MB) diunduh sekali.</li>
+    <li><b>Godot 3/4</b>: templat resmi dengan versi yang <b>sama</b> dengan game diunduh sekali (±90 MB, butuh Wi-Fi).</li>
+    <li><b>Unity (Mono)</b>: kamu perlu <b>templat APK</b> berupa proyek kosong dengan versi Unity yang sama (Mono, ARM), dibuat sekali di Unity Editor PC. Pilih berkasnya saat diminta.</li>
+    <li><b>RPG Maker XP/VX/Ace, Ren'Py, KiriKiri</b>: dimainkan lewat pemutar (mkxp-z, JoiPlay, Kirikiroid2).</li>
+  </ul>
+  <h3>Tombol layar</h3>
+  <p>APK Godot dan LÖVE diberi tombol arah, A, B, dan menu. Ketuk <b>pojok kiri atas</b> untuk menyembunyikan/memunculkan; gamepad fisik menyembunyikannya otomatis. Atur posisinya di <b>Porting › Atur tata letak tombol layar</b>: seret tombol, ketuk dua kali untuk menyembunyikan, coba pratinjau layar 16:9, 20:9 (poni), atau 4:3. Aplikasi memberi tahu bila tombol terlalu kecil, bertumpuk, atau terpotong.</p>
+  <div class="kotak am"><b>Perlu diingat</b>Hasil porting belum tentu sempurna: game yang memakai fitur khusus Windows (Steam, DLL Windows, shader DirectX) bisa gagal atau ada bagian yang tidak jalan. Simpan game asli, dan uji APK-nya dulu sebelum dibagikan.</div>
+  <h3>Cek mutu lebih ketat</h3>
+  <p>Cek mutu kini juga menandai <b>kode kontrol rusak</b> (mis. <code>\ C[2]</code> atau <code>C[2]</code> tanpa garis miring), <b>tag tidak seimbang</b> (<code>&lt;b&gt;</code> tanpa <code>&lt;/b&gt;</code>), dan <b>huruf yang tidak bisa tampil</b> di game Jepang lama (emoji, ✓, — akan jadi <code>?</code>).</p>
 </section>
 
 
