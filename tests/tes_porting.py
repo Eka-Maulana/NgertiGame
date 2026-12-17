@@ -4,7 +4,7 @@ Pakai: python tests/tes_porting.py <folder_kerja>
   NGERTI_TES_UNDUH=1        unduh APK LÖVE resmi (dicek SHA-256) dan bangun APK LÖVE - dipakai CI
   NGERTI_TES_LOVE=<apk>     pakai love.apk lokal
   NGERTI_TES_GODOT=<versi>  ambil templat Android Godot versi itu (±90 MB, sebagian dari paket resmi) & bangun APK"""
-import os, sys, io, json, struct, zipfile, shutil, subprocess, contextlib, zlib
+import os, sys, io, json, struct, zipfile, shutil, subprocess, contextlib, zlib, re
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 unduh = os.environ.get("NGERTI_TES_UNDUH") == "1"
@@ -191,6 +191,11 @@ sk = os.path.join(os.path.dirname(D), "templat", "aktivasi_unity.sh")
 assert subprocess.run(["bash", "-n", sk]).returncode == 0
 cs = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "Assets", "Editor", "NgertiTemplat.cs"), encoding="utf-8").read()
 assert "Mono2x" in cs and "public static void Bangun()" in cs and "-keluaran" in cs
+assert "add-mask" in isi_alur and "MethodParameters" in isi_alur
+# Pencatat tanpa kelas anonim/lambda: D8 Unity 2019.x crash pada MethodParameters tanpa nama.
+pj = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "pencatat", "src", "id", "ngertigame",
+                       "catat", "Pencatat.java"), encoding="utf-8").read()
+assert not re.search(r"new\s+[\w.]+\s*\([^;{]*\)\s*\{", pj) and "->" not in pj and "::" not in pj
 print("  ok: templat Unity per versi")
 
 # 7e) pembaca log porting (aturan lokal; AI tidak dipanggil di tes)

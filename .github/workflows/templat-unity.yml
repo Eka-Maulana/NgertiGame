@@ -76,6 +76,15 @@ jobs:
           echo "android.jar: $AJ"
           kerja=$(mktemp -d)
           javac -source 8 -target 8 -Xlint:-options -cp "$AJ" -d "$kerja/kelas" $(find "$PROYEK/pencatat/src" -name '*.java')
+          # D8 bawaan Unity lama (2019.x) crash (NullPointerException di
+          # visitParameter) bila ada atribut MethodParameters tanpa nama, yang
+          # ditulis javac baru untuk kelas anonim. Tolak sejak di sini.
+          for k in $(find "$kerja/kelas" -name '*.class'); do
+            if javap -v "$k" | grep -q MethodParameters; then
+              echo "::error::$k berisi MethodParameters (kelas anonim/lambda?). Pakai kelas statis bernama."
+              exit 1
+            fi
+          done
           (cd "$kerja/kelas" && jar cf "$kerja/classes.jar" .)
           cp "$PROYEK/pencatat/AndroidManifest.xml" "$kerja/AndroidManifest.xml"
           : > "$kerja/R.txt"
@@ -112,6 +121,12 @@ jobs:
             echo "::error::Aktivasi tanpa Unity Hub gagal (lihat ringkasan). Pakai cara Unity Hub di komputer sekali, lalu isi secret UNITY_LICENSE."
             exit 1
           fi
+          # Isi lisensi ikut tampil di kepala langkah berikutnya (daftar env):
+          # samarkan tiap barisnya di log.
+          python3 -c 'import sys
+          for b in open(sys.argv[1], encoding="utf-8", errors="replace").read().replace("&#13;", "\n").splitlines():
+              b = b.strip()
+              if len(b) >= 8: print("::add-mask::" + b)' aktivasi/Unity_lic.ulf
           batas="ULF_$(openssl rand -hex 12)"
           { echo "UNITY_LICENSE_AKTIF<<$batas"; cat aktivasi/Unity_lic.ulf; echo; echo "$batas"; } >> "$GITHUB_ENV"
           rm -f aktivasi/Unity_lic.ulf

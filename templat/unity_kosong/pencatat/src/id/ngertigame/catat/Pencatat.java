@@ -38,9 +38,7 @@ public class Pencatat extends ContentProvider {
         try {
             final Context k = getContext();
             if (k == null) return true;
-            Thread t = new Thread(new Runnable() {
-                public void run() { jalan(k.getApplicationContext()); }
-            }, "NgertiPencatat");
+            Thread t = new Thread(new Tugas(this, k.getApplicationContext(), null, null), "NgertiPencatat");
             t.setDaemon(true);
             t.setPriority(Thread.MIN_PRIORITY);
             t.start();
@@ -48,6 +46,34 @@ public class Pencatat extends ContentProvider {
             // diam
         }
         return true;
+    }
+
+    /*
+     * Sengaja kelas statis bernama (bukan kelas anonim/lambda): javac baru
+     * menulis atribut MethodParameters tanpa nama untuk konstruktor kelas
+     * anonim, dan D8 bawaan Unity lama (2019.x) crash (NullPointerException)
+     * saat membacanya.
+     */
+    private static final class Tugas implements Runnable {
+        private final Pencatat induk;
+        private final Context k;
+        private final Uri[] tujuan;
+        private final File[] berkas;
+
+        Tugas(Pencatat induk, Context k, Uri[] tujuan, File[] berkas) {
+            this.induk = induk;
+            this.k = k;
+            this.tujuan = tujuan;
+            this.berkas = berkas;
+        }
+
+        public void run() {
+            if (tujuan == null) { induk.jalan(k); return; }
+            while (true) {
+                try { Thread.sleep(1500); } catch (InterruptedException e) { return; }
+                if (induk.berubah) induk.tulis(k, tujuan, berkas);
+            }
+        }
     }
 
     private void tambah(String s) {
@@ -74,14 +100,7 @@ public class Pencatat extends ContentProvider {
         tambah("-- sekarang --");
         final Uri[] tujuan = new Uri[1];
         final File[] berkas = new File[1];
-        Thread penulis = new Thread(new Runnable() {
-            public void run() {
-                while (true) {
-                    try { Thread.sleep(1500); } catch (InterruptedException e) { return; }
-                    if (berubah) tulis(k, tujuan, berkas);
-                }
-            }
-        }, "NgertiPencatatTulis");
+        Thread penulis = new Thread(new Tugas(this, k, tujuan, berkas), "NgertiPencatatTulis");
         penulis.setDaemon(true);
         penulis.start();
         tulis(k, tujuan, berkas);
