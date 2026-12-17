@@ -11,9 +11,9 @@ LAPORAN="$HASIL/laporan.txt"
 : > "$LAPORAN"
 lapor() { echo "$*" | tee -a "$LAPORAN"; }
 
-# Berkas lisensi Personal tidak terikat versi: bila versi game gagal, coba juga editor yang lebih baru
-# (memakai Unity Licensing Client generasi baru).
-KANDIDAT="ubuntu-$VERSI-base-3 ubuntu-2022.3.50f1-base-3 ubuntu-6000.0.30f1-base-3.1.0 ubuntu-2021.3.45f1-base-3"
+# Berkas lisensi Personal tidak terikat versi. Terbukti berhasil (Des 2026): Unity Licensing Client di editor 2022.3
+# dengan --activate-ulf --username --password. Editor versi game & versi lain dicoba bila itu gagal.
+KANDIDAT="ubuntu-2022.3.50f1-base-3 ubuntu-$VERSI-base-3 ubuntu-6000.0.30f1-base-3.1.0 ubuntu-2021.3.45f1-base-3"
 
 coba_image() {
   local IMAGE="$1" N="$2"
@@ -86,6 +86,7 @@ pola = re.compile(r"(?i)licens|activat|entitle|personal|seat|login|token|error|t
 n = 0
 for b in open(sys.argv[1], encoding="utf-8", errors="replace"):
     if pola.search(b):
+        b = re.sub(r"(?i)(access ?token|token)([^A-Za-z0-9]+)[A-Za-z0-9._-]{6,}", r"\1\2<disembunyikan>", b)
         if e: b = b.replace(e, "<email>")
         if p: b = b.replace(p, "<sandi>")
         print(b.rstrip()[:300]); n += 1
