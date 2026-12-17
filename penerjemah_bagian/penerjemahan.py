@@ -872,17 +872,26 @@ def _terjemah(pr, paksa, alasan, lama):
     gagal_token = set()     # baris yang kode/token-nya rusak di balasan AI (dicoba ulang, lalu per baris)
 
     simpan_t = [time.time()]
+    berubah = set()         # indeks entri yang berubah sejak simpan berkala terakhir
 
-    def simpan_ringan():
-        """Di dalam kunci_data: simpan berkala (tanpa fsync), bukan tiap batch; yang terakhir tetap disimpan penuh."""
+    def simpan_ringan(ks=()):
+        """Di dalam kunci_data: hasil batch langsung dicatat ke jurnal; file bagian disimpan berkala (tanpa fsync) dan
+        hanya bagian yang berubah yang disusun ulang. Yang terakhir tetap disimpan penuh."""
+        ks = list(ks)
+        if ks:
+            berubah.update(ks)
+            jurnal_tambah(pr, [entries[k] for k in ks])
         if time.time() - simpan_t[0] >= float(SET.get("simpan_tiap", 15)):
-            simpan_teks(pr, data, rapat=True, ringan=True)   # rapat: jauh lebih cepat untuk file besar
+            for k in berubah:
+                entries[k]["id"] = entries[k].get("id") or f"{entries[k].get('file')}|{entries[k].get('path')}"
+            simpan_teks(pr, data, rapat=True, ringan=True, ubah={entries[k]["id"] for k in berubah})
+            berubah.clear()
             simpan_t[0] = time.time()
 
     def simpan_hasil(ids, hasil, pil=None):
         """Simpan balasan yang kodenya utuh. -> himpunan id yang diterima (sisanya dicoba ulang)."""
         pil = pil or {}
-        diterima = set()
+        diterima, diubah = set(), []
         with kunci_data:
             for i, tl in hasil.items():
                 teks, daftar = topeng_dari(i)
@@ -911,6 +920,7 @@ def _terjemah(pr, paksa, alasan, lama):
                 diterima.add(i)
                 for k in kelompok[kk(i)]:
                     x = entries[k]
+                    diubah.append(k)
                     _lepas_meta(x)
                     if k == i:
                         x["translation"], x["sumber"] = jadi, "ai"
@@ -931,14 +941,14 @@ def _terjemah(pr, paksa, alasan, lama):
                             x["disesuaikan"] = True
                     if lain and not x.get("bukan_lain"):
                         x["lain"] = True
-            simpan_ringan()
+            simpan_ringan(diubah)
         return diterima
 
     def salin_asli(i, alasan):
         with kunci_data:
             for k in kelompok[kk(i)]:
                 entries[k]["translation"] = lama.get(k) or entries[k]["original"]
-            simpan_ringan()
+            simpan_ringan(kelompok[kk(i)])
         UI.info(f"  [Dilewati] #{i} {alasan}; " + ("terjemahan lama dipertahankan." if lama.get(i) else "teks asli dipakai."))
 
     def bermasalah(i):
@@ -951,7 +961,7 @@ def _terjemah(pr, paksa, alasan, lama):
                 for k in kelompok[kk(i)]:
                     entries[k]["translation"] = kandidat_jp[i]
                     entries[k]["sumber"] = "ai" if k == i else "kembar"
-                simpan_ringan()
+                simpan_ringan(kelompok[kk(i)])
             UI.info(f"  [Sisa Jepang] #{i} masih ada huruf Jepang setelah dicoba ulang; hasil AI dipakai, cek periksa.txt")
             return True
         salin_asli(i, "kode game rusak di balasan AI" if i in gagal_token else

@@ -1,0 +1,51 @@
+"""Uji statis tampilan aplikasi (assets/web/index.html): tidak ada lagi dialog bawaan peramban (alert/confirm),
+tombol yang hanya berisi ikon punya nama untuk pembaca layar, pencarian pengaturan terpasang, dan (bila node ada)
+semua skrip di halaman sah sintaksnya.
+Pakai: python tests/tes_ui_web.py <folder_kerja>"""
+import os, re, sys, shutil, subprocess
+R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
+AKAR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+html = open(os.path.join(AKAR, "android", "app", "src", "main", "assets", "web", "index.html"), encoding="utf-8").read()
+skrip = re.findall(r"<script(?![^>]*src)[^>]*>(.*?)</script>", html, re.S)
+kode = "\n;\n".join(skrip)
+tanpa_komentar = re.sub(r"/\*.*?\*/", "", kode, flags=re.S)
+asli = re.findall(r"(?<![\w.$])(alert|confirm|prompt)\(", tanpa_komentar)
+assert not asli, f"masih ada dialog bawaan peramban: {asli}"
+assert "function dialog(" in kode and "const tanya=" in kode and "const kabar=" in kode
+assert 'id="dlg" role="alertdialog"' in html
+assert "if(dlgTerbuka())" in kode, "tombol kembali Android harus menutup dialog"
+print("  ok: alert/confirm diganti dialog bertema; tombol kembali menutupnya")
+
+# tombol statis (HTML) yang tidak berisi teks harus punya aria-label
+badan = re.sub(r"<script.*?</script>|<style.*?</style>", "", html, flags=re.S)
+tanpa_nama = []
+for m in re.finditer(r"<button\b([^>]*)>(.*?)</button>", badan, re.S):
+    atr, isi = m.group(1), m.group(2)
+    teks = re.sub(r"<[^>]+>", "", isi).strip()
+    if not teks and "aria-label" not in atr:
+        tanpa_nama.append(m.group(0)[:120])
+assert not tanpa_nama, tanpa_nama
+# tombol ikon yang dibuat skrip: ik(...) saja tanpa teks harus diberi title/aria-label atau dinamai otomatis
+assert "function namaiTombol(" in kode and "MutationObserver" in kode
+dinamis = [m.group(0)[:140] for m in re.finditer(r"<button class=\"ib\"[^>]*>'\+ik\([^)]*\)\+'</button>", kode)
+           if "aria-label" not in m.group(0) and "title=" not in m.group(0)]
+assert not dinamis, dinamis
+assert 'aria-hidden="true"' in kode.split("const ik=", 1)[1][:120], "ikon SVG harus disembunyikan dari pembaca layar"
+print("  ok: tombol ikon punya nama untuk TalkBack")
+
+assert 'id="setCari"' in html and "function siapCariSet(" in kode and 'id="setLompat"' in html
+print("  ok: pencarian dan lompat kelompok di Pengaturan terpasang")
+
+node = shutil.which("node")
+if node:
+    f = os.path.join(R, "halaman.js")
+    open(f, "w", encoding="utf-8").write(kode)
+    r = subprocess.run([node, "--check", f], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-800:]
+    uji = os.path.join(R, "norm.js")
+    awal = kode.index("function normCari(")
+    open(uji, "w", encoding="utf-8").write(kode[awal:kode.index("\n", awal)] + '\nconsole.log(normCari("Bungkus BÁRIS ÉDITOR"))')
+    out = subprocess.run([node, uji], capture_output=True, text=True).stdout.strip()
+    assert out == "bungkus baris editor", out
+    print("  ok: sintaks skrip halaman sah (node --check)")
+print("LULUS")

@@ -23,6 +23,7 @@ warnings.simplefilter("ignore", ResourceWarning)   # peringatan teknis Python, b
 
 P = None                  # modul penerjemah (diimpor di siapkan)
 _ROOT = ""
+_PINDAH_GAME = None        # hasil pindahkan_game_lama() saat aplikasi dibuka (None = tidak ada yang dijalankan)
 _DIR_PY = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -103,6 +104,12 @@ def siapkan(root, dir_bin="", penanda=None):
     P.muat_pengaturan()
     if not os.path.exists(P.FILE_SET):
         P.simpan_pengaturan()
+    global _PINDAH_GAME
+    try:                                 # sekali saja: game yang masih lepas di folder kerja dipindah ke _game/
+        _PINDAH_GAME = P.pindahkan_game_lama()
+    except Exception:
+        _PINDAH_GAME = None
+        P.catat_galat_diam()
     return {"versi": P.VERSI, "root": _ROOT}
 
 
@@ -347,10 +354,7 @@ def daftar():
     def kunci(p):
         return os.path.normcase(os.path.realpath(p))
 
-    for nama in sorted(os.listdir(_ROOT)):
-        p = os.path.join(_ROOT, nama)
-        if not os.path.isdir(p) or nama.startswith((".", "_")) or nama == "__pycache__":
-            continue
+    for nama, p in P.folder_teratas_game():      # _game/ dulu, lalu game lama yang masih lepas di folder kerja
         d = P.deteksi_game(p)
         if d:
             games.append(_info_game(p, d))
@@ -379,7 +383,12 @@ def daftar():
             sudah.add(kunci(p))
     apks = [{"nama": os.path.basename(a), "path": a, "ukuran": P.fmt_ukuran(os.path.getsize(a))}
             for a in P.daftar_apk() if kunci(P.folder_untuk_apk(a)) not in sudah]
-    return {"games": games, "lain": lain, "apks": apks, "root": _ROOT}
+    hasil = {"games": games, "lain": lain, "apks": apks, "root": _ROOT, "dir_game": P.DIR_GAME,
+             "pindah": P.peta_pindah_game()}
+    if _PINDAH_GAME and _PINDAH_GAME.get("pindah"):
+        hasil["info_pindah"] = {"jumlah": len(_PINDAH_GAME["pindah"]), "dibiarkan": len(_PINDAH_GAME["dibiarkan"]),
+                                "log": os.path.relpath(P.LOG_PINDAH_GAME, _ROOT)}
+    return hasil
 
 
 def jelajah(path=""):
@@ -416,7 +425,7 @@ def pakai_folder(path):
             raise ValueError("Di folder ini tidak ditemukan game yang dikenali (RPG Maker, TyranoScript, Ren'Py, "
                              "KiriKiri, Godot, Unity). Pilih folder yang berisi file game-nya.")
         path = dalam[0]
-    if os.path.dirname(path) != os.path.realpath(_ROOT):
+    if os.path.dirname(path) not in (os.path.realpath(_ROOT), os.path.realpath(P.DIR_GAME)):
         daf = P.SET.setdefault(_KUNCI_TAMBAHAN, [])
         if path not in daf:
             daf.append(path)
@@ -686,12 +695,8 @@ def impor(path):
             return {"jenis": meta["jenis"], "path": p, "meta": meta, "cocok": sama,
                     "pesan": ("Berkas pekerjaan terjemahan" if meta["jenis"] == "pekerjaan" else "Patch terjemahan")
                     + (f" untuk {meta.get('nama')}" if meta.get("nama") else "") + ". Pilih game tujuannya."}
-        stem = P.aman_nama(os.path.splitext(nama)[0])
-        tujuan = os.path.join(_ROOT, stem)
-        n = 1
-        while os.path.exists(tujuan):
-            n += 1
-            tujuan = os.path.join(_ROOT, f"{stem}_{n}")
+        tujuan = P.folder_game_baru(os.path.splitext(nama)[0])      # game baru masuk ke _game/
+        os.makedirs(tujuan, exist_ok=True)
         with zipfile.ZipFile(p) as z:
             for info in z.infolist():
                 target = os.path.realpath(os.path.join(tujuan, info.filename))
@@ -708,7 +713,7 @@ def impor(path):
         isi = [x for x in os.listdir(tujuan) if not x.startswith(".")]
         if len(isi) == 1 and os.path.isdir(os.path.join(tujuan, isi[0])) and not P.deteksi_game(tujuan):
             dalam = os.path.join(tujuan, isi[0])
-            baru = os.path.join(_ROOT, P.aman_nama(isi[0]))
+            baru = P.folder_game_baru(isi[0])       # nama bentrok -> <nama>_2, tidak pernah menimpa
             if not os.path.exists(baru):
                 os.replace(dalam, baru)
                 shutil.rmtree(tujuan, ignore_errors=True)

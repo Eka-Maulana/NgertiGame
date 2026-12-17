@@ -1187,6 +1187,8 @@ def main():
     UI.kotak("PENERJEMAH GAME TERPADU", [f"versi {VERSI} | python {sys.version.split()[0]}", "RPG Maker | TyranoScript | Ren'Py | KiriKiri | Godot | Unity | APK"])
     if a.game and a.aksi:
         g = os.path.join(ROOT, a.game)
+        if not os.path.exists(g):
+            g = cari_folder_game(a.game) or g
         if a.aksi == "cek_apk":
             tampil_cek_apk(apk_cek(g))
             return

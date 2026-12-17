@@ -8,8 +8,11 @@
 #          ditampilkan lewat config.say_menu_text_filter (fitur resmi Ren'Py).
 # ==========================================================
 KODE_RENPY = re.compile(r"\{[^{}\n]*\}|\[[^\[\]\n]*\]|%\([A-Za-z_]\w*\)[sdif]")
+RPY_STR = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
 RPY_LOADER = "tl_indonesia_loader.rpy"
 RPY_DATA = "tl_indonesia.json"
+RPY_DATA_UI = "tl_indonesia_ui.json"
+RPY_JENIS_UI = {"nama", "menu", "sistem"}     # teks di luar dialog: ditukar lewat config.replace_text
 
 RPY_LOADER_ISI = '''# Dibuat otomatis oleh penerjemah.py.
 # Untuk membatalkan terjemahan: hapus file ini dan tl_indonesia.json (atau pakai menu Pulihkan).
@@ -34,6 +37,31 @@ init -999 python:
             return s
 
     config.say_menu_text_filter = _tl_filter
+
+    # Teks UI (nama karakter, tombol & teks di screen, renpy.notify) ditukar saat ditampilkan.
+    try:
+        _tl_f = renpy.file("tl_indonesia_ui.json")
+        try:
+            _tl_raw = _tl_f.read()
+        finally:
+            _tl_f.close()
+        if not isinstance(_tl_raw, type(u"")):
+            _tl_raw = _tl_raw.decode("utf-8")
+        _tl_ui = _tl_json.loads(_tl_raw)
+    except Exception:
+        _tl_ui = {}
+    _tl_prev_rt = config.replace_text
+
+    def _tl_ganti(s):
+        if _tl_prev_rt is not None:
+            s = _tl_prev_rt(s)
+        try:
+            return _tl_ui.get(s, s)
+        except Exception:
+            return s
+
+    if _tl_ui:
+        config.replace_text = _tl_ganti
 '''
 
 
@@ -134,9 +162,13 @@ class _Stub(object):
         if isinstance(st, dict):
             self.__dict__.update(norm(st))
         elif isinstance(st, tuple):
+            ada_dict = False
             for x in st:
                 if isinstance(x, dict):
                     self.__dict__.update(norm(x))
+                    ada_dict = True
+            if not ada_dict:
+                self.__dict__["_state"] = st
         else:
             self.__dict__["_state"] = st
 
@@ -257,16 +289,141 @@ def rpyc_kumpulkan(obj, nama, hasil, seen):
             rpyc_kumpulkan(d[kunci], nama, hasil, seen)
 
 
+# ---------- teks UI: nama Character, renpy.notify, _(), text/textbutton/label di screen ----------
+RPY_SL_TEKS = {"Text", "_text", "_textbutton", "_label"}
+
+
+def rpy_literal(src):
+    """Isi literal string Python ("..." atau _("...")) -> str, atau None bila bukan literal sederhana."""
+    import ast as _ast
+    m = re.match(r"^\s*(?:_\(\s*)?(" + RPY_STR + r")\s*\)?\s*$", src or "", re.S)
+    if not m or (src.strip().startswith("_(") != src.strip().endswith(")")):
+        return None
+    try:
+        v = _ast.literal_eval(m.group(1))
+    except Exception:
+        return None
+    return v if isinstance(v, str) else None
+
+
+def rpy_layak_ui(t):
+    """Teks UI yang aman ditukar utuh: bukan interpolasi [..], bukan nama berkas/jalur."""
+    if not t or not layak_teks(t) or "[" in t:
+        return False
+    return not re.search(r"[/\\]|\.(?:png|jpe?g|webp|ogg|mp3|wav|opus|ttf|otf|rpy|webm|mp4)$", t, re.I)
+
+
+RE_RPY_UI = (
+    (re.compile(r"\bCharacter\s*\(\s*(?:_\(\s*)?(" + RPY_STR + ")"), "nama"),
+    (re.compile(r"\brenpy\.notify\s*\(\s*(?:_\(\s*)?(" + RPY_STR + ")"), "sistem"),
+    (re.compile(r"(?<![\w.])__?\(\s*(" + RPY_STR + r")\s*\)"), "menu"),
+)
+RE_RPY_SL = re.compile(r"^(?:text|textbutton|label)\s+(?:_\(\s*)?(" + RPY_STR + ")")
+
+
+def rpy_ui_dari_kode(src, layar=False):
+    """-> [(teks, jenis)] dari sepotong kode Ren'Py/Python. `layar`: baris ada di dalam blok screen."""
+    out = []
+    if layar:
+        m = RE_RPY_SL.match(src.strip())
+        if m:
+            out.append((m.group(1), "menu"))
+    for pola, jenis in RE_RPY_UI:
+        for m in pola.finditer(src):
+            out.append((m.group(1), jenis))
+    hasil, sudah = [], set()
+    for lit, jenis in out:
+        t = rpy_literal(lit)
+        if t is not None and t not in sudah and rpy_layak_ui(t):
+            sudah.add(t)
+            hasil.append((t, jenis))
+    return hasil
+
+
+def rpyc_kumpulkan_ui(root, nama, hasil):
+    """Kumpulkan teks UI dari pohon .rpyc: kode Python (Character/notify/_()) dan teks di screen (SL2)."""
+    sudah, dilihat, k = {(e.get("kind"), e["original"]) for e in hasil if e.get("kind") in RPY_JENIS_UI}, set(), 0
+    tumpuk = [root]
+
+    def tambah(t, jenis):
+        nonlocal k
+        if (jenis, t) in sudah or not rpy_layak_ui(t):
+            return
+        sudah.add((jenis, t))
+        hasil.append(entri(nama, f"U{k}", t, jenis))
+        k += 1
+    while tumpuk:
+        o = tumpuk.pop()
+        if isinstance(o, (list, tuple)):
+            tumpuk.extend(reversed(o))
+        elif isinstance(o, dict):
+            tumpuk.extend(reversed(list(o.values())))
+        elif isinstance(o, (str, bytes)):
+            s = _s(o)
+            if s and ("(" in s):
+                for t, jenis in rpy_ui_dari_kode(s):
+                    tambah(t, jenis)
+        elif isinstance(o, _Stub) and id(o) not in dilihat:
+            dilihat.add(id(o))
+            kelas, d = type(o).__name__, o.__dict__
+            if kelas == "Say":
+                continue
+            if kelas == "SLDisplayable":
+                nm = getattr(d.get("displayable"), "__name__", "")
+                pos = d.get("positional") or []
+                if nm in RPY_SL_TEKS and pos:
+                    t = rpy_literal(_s(pos[0]) or "")
+                    if t is not None:
+                        tambah(t, "menu")
+            tumpuk.extend(reversed(list(d.values())))
+
+
 # ---------- baca .rpy (sumber teks) ----------
 RPY_KATA_KUNCI = {"define", "default", "image", "show", "hide", "scene", "play", "queue", "stop", "voice", "with", "jump",
                   "call", "return", "if", "elif", "else", "while", "for", "pass", "label", "init", "python", "screen",
                   "style", "transform", "translate", "window", "pause", "nvl", "menu", "camera", "renpy", "text", "add",
-                  "use", "key", "action", "textbutton", "tooltip", "layeredimage", "define", "extend"}
+                  "use", "key", "action", "textbutton", "tooltip", "layeredimage", "define"}
 RPY_BLOK_LEWAT = {"init", "python", "screen", "style", "transform", "image", "translate", "layeredimage", "define",
                   "default", "camera", "show", "scene", "hide", "early"}
 RE_RPY = re.compile(
-    r"""^(?:(?P<who>[A-Za-z_]\w*(?:\s+(?:@\s*)?[A-Za-z_]\w*)*)\s+)?(?P<s>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
-    r"""(?P<rest>(?:\s+(?:with\s+.+?|nointeract|if\s+.+?|id\s+\S+))?\s*(?:\(.*\))?\s*:?)\s*$""")
+    r"""^(?:(?P<who>[A-Za-z_]\w*(?:\s+(?:@\s*)?[A-Za-z_]\w*)*)\s+|(?P<whos>""" + RPY_STR + r""")\s+)?(?P<s>""" + RPY_STR + r""")"""
+    r"""(?P<rest>(?:\s+(?:with\s+.+?|nointeract|if\s+.+?|id\s+\S+))?\s*(?:\(.*\))?\s*:?)\s*$""", re.S)
+
+
+def _rpy_kutip_terbuka(s):
+    """True bila baris berakhir di dalam string "..." / '...' (Ren'Py membolehkan string berlanjut ke baris berikutnya).
+    String tiga kutip tidak dihitung."""
+    if '"""' in s or "'''" in s:
+        return False
+    q, i, n = None, 0, len(s)
+    while i < n:
+        c = s[i]
+        if q:
+            if c == "\\":
+                i += 2
+                continue
+            if c == q:
+                q = None
+        elif c in "\"'":
+            q = c
+        elif c == "#":
+            break
+        i += 1
+    return q is not None
+
+
+def rpy_baris_logis(teks, maks_gabung=40):
+    """-> [(nomor_baris_awal, baris)]: baris fisik digabung selama string belum ditutup."""
+    fisik, hasil, i = teks.splitlines(), [], 0
+    while i < len(fisik):
+        no, s, k = i + 1, fisik[i], 0
+        while _rpy_kutip_terbuka(s) and i + 1 < len(fisik) and k < maks_gabung:
+            i += 1
+            k += 1
+            s += "\n" + fisik[i]
+        hasil.append((no, s))
+        i += 1
+    return hasil
 
 
 def rpy_buka(lit):
@@ -282,13 +439,24 @@ def rpy_buka(lit):
 
 
 def rpy_ekstrak_teks(teks, nama):
-    hasil, skip_indent = [], None
-    for no, raw in enumerate(teks.splitlines(), 1):
+    hasil, skip_indent, layar, ui_sudah = [], None, None, set()
+
+    def tambah_ui(no, k, t, jenis):
+        if (jenis, t) not in ui_sudah:
+            ui_sudah.add((jenis, t))
+            hasil.append(entri(nama, f"L{no}u{k}", t, jenis))
+    for no, raw in rpy_baris_logis(teks):
         s = raw.expandtabs(4)
         st = s.strip()
         if not st or st.startswith("#"):
             continue
         indent = len(s) - len(s.lstrip())
+        if layar is not None and indent <= layar:
+            layar = None
+        if re.match(r"screen\b", st) and st.endswith(":"):
+            layar = indent
+        for k, (t, jenis) in enumerate(rpy_ui_dari_kode(st, layar is not None and indent > layar)):
+            tambah_ui(no, k, t, jenis)
         if skip_indent is not None:
             if indent > skip_indent:
                 continue
@@ -311,7 +479,12 @@ def rpy_ekstrak_teks(teks, nama):
             continue
         pil = m.group("rest").rstrip().endswith(":")
         e = entri(nama, f"L{no}", asli, "pilihan" if pil else "dialog")
-        e["pembicara"] = who.split()[0] if who and not pil else ""
+        if m.group("whos") and not pil:
+            e["pembicara"] = rpy_buka(m.group("whos")[1:-1])
+            if rpy_layak_ui(e["pembicara"]):
+                tambah_ui(no, "n", e["pembicara"], "nama")
+        else:
+            e["pembicara"] = who.split()[0] if who and not pil and who.split()[0] != "extend" else ""
         hasil.append(e)
     return hasil
 
@@ -362,6 +535,7 @@ def renpy_ekstrak(pr):
                 stmts = data[1] if isinstance(data, tuple) and len(data) > 1 else data
                 hasil = []
                 rpyc_kumpulkan(stmts, nama, hasil, set())
+                rpyc_kumpulkan_ui(stmts, nama, hasil)
             else:
                 hasil = rpy_ekstrak_teks(_baca(path, encoding="utf-8-sig", errors="replace"), nama)
         except Exception as e:
@@ -377,25 +551,29 @@ def renpy_ekstrak(pr):
 
 def renpy_inject(pr, entries, lap):
     game = ci(pr.root, "game")
-    peta = {}
+    peta, peta_ui = {}, {}
     for e in entries:
         tl = terjemahan_valid(e, KODE_RENPY, lap)
         if tl is None:
             continue
-        peta.setdefault(e["original"], tl)
+        (peta_ui if e.get("kind") in RPY_JENIS_UI else peta).setdefault(e["original"], tl)
         lap.dipakai += 1
-    if not peta:
+    if not peta and not peta_ui:
         return 0
-    f_json, f_rpy = os.path.join(game, RPY_DATA), os.path.join(game, RPY_LOADER)
+    f_json, f_ui, f_rpy = os.path.join(game, RPY_DATA), os.path.join(game, RPY_DATA_UI), os.path.join(game, RPY_LOADER)
     simpan_json(f_json, peta, rapat=True)
+    pr.catat_baru(f_json)
+    if peta_ui:
+        simpan_json(f_ui, peta_ui, rapat=True)
+        pr.catat_baru(f_ui)
+    elif os.path.exists(f_ui):
+        os.remove(f_ui)      # sisa inject lama
     with open(f_rpy, "w", encoding="utf-8") as f:
         f.write(RPY_LOADER_ISI)
-    pr.catat_baru(f_json)
     pr.catat_baru(f_rpy)
     stale = f_rpy + "c"
     if os.path.exists(stale):
         os.remove(stale)     # paksa Ren'Py mengompilasi ulang loader
-    print(f"  Ditulis: game/{RPY_LOADER} dan game/{RPY_DATA} ({len(peta)} teks unik). Skrip game tidak diubah.")
-    return 2
-
-
+    print(f"  Ditulis: game/{RPY_LOADER}, game/{RPY_DATA} ({len(peta)} dialog unik)"
+          + (f" dan game/{RPY_DATA_UI} ({len(peta_ui)} teks UI)" if peta_ui else "") + ". Skrip game tidak diubah.")
+    return 3 if peta_ui else 2

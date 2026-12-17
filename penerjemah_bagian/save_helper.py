@@ -1070,6 +1070,9 @@ def aksi_inject(pr, aktif=False):
     elif pr.engine == "UNITY":
         n = unity_inject(pr, entries, lap)
     elif pr.engine in VN_ENGINE:
+        entries, lebar = bungkus_vn(entries, pr.engine)
+        if lebar:
+            print(f"Lebar baris dialog: ±{lebar} kolom menurut teks asli game; terjemahan dibungkus di spasi.")
         n = VN_ENGINE[pr.engine]["inject"](pr, entries, lap)
     else:
         print("Engine belum didukung.")

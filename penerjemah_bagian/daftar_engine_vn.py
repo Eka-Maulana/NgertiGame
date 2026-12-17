@@ -43,3 +43,86 @@ def vn_cek_root(d):
     return None
 
 
+
+
+# ---------- pembungkus baris untuk engine VN ----------
+# Engine VN Jepang membungkus teks per huruf, jadi kalimat Latin yang panjang terpotong di tengah kata. Bila teks asli
+# game sendiri memakai pindah baris di dialog (artinya engine menerima "\n" dan kita tahu lebar kotaknya), terjemahan
+# dibungkus di spasi sebelum batas itu. Kode kontrol engine dihitung 0 kolom dan tidak pernah dipotong.
+VN_TANPA_BUNGKUS = {"TWINE", "UNREAL", "GAMEMAKER"}      # tampilan HTML/mesin modern: bungkus sendiri per kata
+
+
+def _lebar_vn(s, pola):
+    t = pola.sub("", s) if pola is not None else s
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in t)
+
+
+def lebar_vn(entries, pola):
+    """Lebar kotak (kolom, huruf lebar = 2) menurut baris-baris penuh di dialog asli, atau 0 bila contoh kurang dari 20."""
+    mode = SET.get("mode_bungkus", "otomatis")
+    if mode == "mati":
+        return 0
+    if mode == "tetap":
+        return max(0, int(SET.get("lebar_bungkus", 0) or 0))
+    w = []
+    for e in entries:
+        if e.get("kind") != "dialog":
+            continue
+        baris = [b for b in e["original"].split("\n") if b.strip()]
+        w += [_lebar_vn(b, pola) for b in baris[:-1]]          # baris terakhir sering pendek: bukan acuan lebar
+    if len(w) < 20:
+        return 0
+    w.sort()
+    return w[int(len(w) * 0.9)]
+
+
+def bungkus_vn_teks(teks, lebar, pola):
+    """Bungkus di spasi; baris yang sudah muat dibiarkan. Kode kontrol tidak dipecah dan tidak dihitung."""
+    if lebar <= 0 or all(_lebar_vn(b, pola) <= lebar for b in teks.split("\n")):
+        return teks
+    lindung = {}
+
+    def simpan(m):
+        k = "\x00%d\x00" % len(lindung)
+        lindung[k] = m.group(0)
+        return k
+    t = pola.sub(simpan, teks) if pola is not None else teks
+    t = " ".join(b.strip() for b in t.split("\n") if b.strip())
+
+    def ukur(x):
+        for k, v in lindung.items():
+            x = x.replace(k, "")
+        return _lebar_vn(x, None)
+    hasil, cur = [], ""
+    for kata in t.split(" "):
+        kandidat = kata if not cur else cur + " " + kata
+        if cur and ukur(kandidat) > lebar:
+            hasil.append(cur)
+            cur = kata
+        else:
+            cur = kandidat
+    if cur:
+        hasil.append(cur)
+    out = "\n".join(hasil)
+    for k, v in lindung.items():
+        out = out.replace(k, v)
+    return out
+
+
+def bungkus_vn(entries, engine):
+    """-> (entries, lebar). Salinan entri dialog yang terjemahannya dibungkus; data terjemahan asli tidak diubah."""
+    if engine in VN_TANPA_BUNGKUS or engine not in VN_ENGINE:
+        return entries, 0
+    pola = VN_ENGINE[engine].get("pola")
+    lebar = lebar_vn(entries, pola)
+    if not lebar:
+        return entries, 0
+    out = []
+    for e in entries:
+        tl = e.get("translation") or ""
+        if e.get("kind") == "dialog" and tl.strip() and tl != e["original"]:
+            baru = bungkus_vn_teks(tl, lebar, pola)
+            if baru != tl:
+                e = dict(e, translation=baru)
+        out.append(e)
+    return out, lebar

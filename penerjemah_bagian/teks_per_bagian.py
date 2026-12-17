@@ -206,15 +206,24 @@ def muat_teks(pr):
     entries = sorted(semua.values(), key=lambda e: e.get("no", 0))
     data = {k: v for k, v in meta.items() if k not in ("bagian", "versi_program")}
     data["entries"] = entries
+    n = jurnal_terapkan(pr, entries, sumber)
+    if n:
+        print(f"[Info] {n} terjemahan dari proses yang terhenti dipulihkan dari jurnal; tersimpan pada simpan berikutnya.")
     return data
 
 
-def simpan_teks(pr, data, ringan=False, rapat=False):
-    """Tulis entri ke file-file bagian. Hanya file yang isinya berubah yang ditulis ulang."""
+def simpan_teks(pr, data, ringan=False, rapat=False, ubah=None):
+    """Tulis entri ke file-file bagian. Hanya file yang isinya berubah yang ditulis ulang.
+    `ubah`: himpunan id entri yang berubah sejak simpan terakhir (simpan berkala saat menerjemahkan). Bagian yang
+    tidak memuat satu pun id itu tidak disusun ulang (JSON-nya sama dengan cache), jadi simpan berkala tetap ringan
+    untuk game besar. Setelah tersimpan, jurnal per batch dihapus karena isinya sudah masuk ke file bagian."""
     if getattr(pr, "_proxy", False):
         simpan_json(pr.file_json, data, rapat=rapat, ringan=ringan)
         return
+    cache_ringkas = pr.__dict__.setdefault("_cache_ringkas", {})
     entries = data["entries"]
+    if ubah is None or "_pratinjau" not in pr.__dict__:
+        pr._pratinjau = info_pratinjau(pr, data)
     peta = data.get("nama_peta") or {}
     per = {}
     for no, e in enumerate(entries):
@@ -226,16 +235,22 @@ def simpan_teks(pr, data, ringan=False, rapat=False):
     os.makedirs(pr.dir_teks, exist_ok=True)
     ringkas = []
     for rel, b in sorted(per.items()):
-        fitur, ket = INFO_JENIS.get(b["jenis"], INFO_JENIS["lainnya"])
         es = [e for g in b["grup"].values() for e in g]
+        if (ubah is not None and rel in pr._cache_teks and rel in cache_ringkas
+                and cache_ringkas[rel]["jumlah"] == len(es) and not any(e["id"] in ubah for e in es)):
+            ringkas.append(cache_ringkas[rel])         # bagian ini tidak berubah: tidak perlu disusun ulang
+            continue
+        fitur, ket = INFO_JENIS.get(b["jenis"], INFO_JENIS["lainnya"])
         selesai = sum(1 for e in es if (e.get("translation") or "").strip())
         obj = {"bagian": b["judul"], "jenis": b["jenis"], "fitur": fitur, "keterangan": ket,
                "lokasi": "_kerja/" + os.path.basename(pr.kerja) + "/teks/" + rel,
                "engine": data.get("engine") or pr.engine, "jumlah": len(es), "selesai": selesai,
+               "pratinjau": pr._pratinjau,
                "grup": [{"judul": g, "entries": [{k: v for k, v in e.items() if k != "grup"} for e in lst]}
                         for g, lst in b["grup"].items()]}
         teks = json.dumps(obj, ensure_ascii=False, separators=(",", ":")) if rapat else json.dumps(obj, ensure_ascii=False, indent=1)
         ringkas.append({"file": rel, "judul": b["judul"], "jenis": b["jenis"], "jumlah": len(es), "selesai": selesai})
+        cache_ringkas[rel] = ringkas[-1]
         if pr._cache_teks.get(rel) == teks:
             continue
         full = os.path.join(pr.dir_teks, *rel.split("/"))
@@ -254,9 +269,112 @@ def simpan_teks(pr, data, ringan=False, rapat=False):
             if os.path.exists(full):
                 os.remove(full)
             del pr._cache_teks[rel]
+            cache_ringkas.pop(rel, None)
     meta = {k: v for k, v in data.items() if k != "entries"}
     meta.update({"versi_program": VERSI, "bagian": ringkas})
     simpan_json(pr.file_indeks, meta, ringan=ringan)
+    jurnal_hapus(pr)
+
+
+# ---------- ukuran kotak dialog untuk pratinjau editor: rumus yang sama dengan saat Inject ----------
+def info_pratinjau(pr, data):
+    """Data kecil yang ikut ditulis ke tiap file bagian agar 🖼 Pratinjau dialog di editor.html membungkus terjemahan
+    persis seperti Inject (lebar_untuk + bungkus + pecah_kotak untuk RPG Maker, bungkus_vn untuk engine VN)."""
+    engine = data.get("engine") or getattr(pr, "engine", "")
+    entries = data.get("entries") or []
+    mode = SET.get("mode_bungkus", "otomatis")
+    try:
+        if engine in ("MV", "MZ", "RGSS"):
+            w = sorted(panjang_terlihat(b) for e in entries if e.get("kind") == "dialog"
+                       for b in e["original"].split("\n") if b.strip()) if mode == "otomatis" else []
+            info = {"gaya": "rpgm", "mode": mode, "tetap": lebar_jenis("dialog") or
+                    (max(0, int(SET.get("lebar_bungkus", 0) or 0)) if mode == "tetap" else 0),
+                    "p90": w[int(len(w) * 0.9)] if len(w) >= 20 else 0, "maks": w[-1] if len(w) >= 20 else 0,
+                    "faktor": float(SET.get("faktor_lebar", 0.8)), "satukan": bool(SET.get("rapikan_paragraf", True)),
+                    "maks_baris": int(SET.get("maks_baris_kotak", 4) or 4), "bungkus_game": "", "px": None}
+            if engine in ("MV", "MZ") and getattr(pr, "root", None) and mode != "tetap":
+                info["bungkus_game"] = mv_plugin_wordwrap(pr)
+            if mode == "otomatis" and not lebar_jenis("dialog") and getattr(pr, "root", None):
+                lama = LEBAR.get("kotak")
+                try:
+                    k = siapkan_kotak(pr, data)
+                finally:
+                    LEBAR["kotak"] = lama
+                if k:
+                    info["px"] = {"area": k["area"], "area_wajah": k["area_wajah"], "font": k["ukuran_font"],
+                                  "faktor_px": float(SET.get("faktor_px", 0.97))}
+            return info
+        if engine in VN_ENGINE and engine not in VN_TANPA_BUNGKUS:
+            return {"gaya": "vn", "lebar": lebar_vn(entries, VN_ENGINE[engine].get("pola"))}
+    except Exception:
+        catat_galat_diam()
+    return None
+
+
+# ---------- jurnal per batch: hasil AI dicatat seketika, supaya tidak hilang bila proses mati sebelum simpan berkala ----------
+NAMA_JURNAL = "jurnal_terjemah.jsonl"
+
+
+def file_jurnal(pr):
+    """Proyek bayangan (terjemahan entri tinjau) tidak memakai jurnal: berkasnya satu folder dengan proyek utama."""
+    return None if getattr(pr, "_proxy", False) else os.path.join(pr.kerja, NAMA_JURNAL)
+
+
+def jurnal_tambah(pr, entries):
+    """Tambahkan terjemahan beberapa entri ke jurnal (satu baris JSON per entri, ditulis langsung ke disk)."""
+    if not entries or not file_jurnal(pr):
+        return
+    w = time.time()
+    try:
+        os.makedirs(pr.kerja, exist_ok=True)
+        with open(file_jurnal(pr), "a", encoding="utf-8") as f:
+            for e in entries:
+                f.write(json.dumps({"id": e.get("id") or f"{e.get('file')}|{e.get('path')}", "t": e.get("translation") or "",
+                                    "s": e.get("sumber") or "", "w": w}, ensure_ascii=False) + "\n")
+            f.flush()
+    except OSError:
+        pass
+
+
+def jurnal_hapus(pr):
+    if not file_jurnal(pr):
+        return
+    try:
+        os.remove(file_jurnal(pr))
+    except OSError:
+        pass
+
+
+def jurnal_terapkan(pr, entries, waktu_sumber=None):
+    """Terapkan jurnal yang tertinggal (proses mati sebelum sempat simpan). Baris jurnal hanya dipakai bila lebih baru
+    daripada file bagian asal entri itu (`waktu_sumber`: id -> mtime), jadi suntingan manual yang lebih baru menang.
+    Baris terakhir yang terpotong diabaikan. -> jumlah entri yang dipulihkan."""
+    p = file_jurnal(pr)
+    if not p or not os.path.exists(p):
+        return 0
+    peta = {e.get("id") or f"{e.get('file')}|{e.get('path')}": e for e in entries}
+    n = 0
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            baris = f.readlines()
+    except OSError:
+        return 0
+    for b in baris:
+        try:
+            d = json.loads(b)
+        except ValueError:
+            continue
+        e = peta.get(d.get("id"))
+        if e is None or not isinstance(d.get("t"), str):
+            continue
+        if waktu_sumber and d.get("w", 0) <= waktu_sumber.get(d["id"], 0):
+            continue
+        if e.get("translation") != d["t"]:
+            e["translation"] = d["t"]
+            if d.get("s"):
+                e["sumber"] = d["s"]
+            n += 1
+    return n
 
 
 def _migrasi_translate_json(pr):

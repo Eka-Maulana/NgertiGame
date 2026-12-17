@@ -42,4 +42,20 @@ if jalan("tes_menu_ringan.py", os.path.join(kerja, "_menu"))[0]:
     sys.exit("GAGAL: tes_menu_ringan")
 if jalan("tes_apk_stabil.py", os.path.join(kerja, "_apk_stabil"))[0]:
     sys.exit("GAGAL: tes_apk_stabil")
+if jalan("tes_renpy.py", os.path.join(kerja, "_renpy"))[0]:
+    sys.exit("GAGAL: tes_renpy")
+if jalan("tes_bungkus_vn.py", os.path.join(kerja, "_bungkus_vn"))[0]:
+    sys.exit("GAGAL: tes_bungkus_vn")
+if jalan("tes_simpan_jurnal.py", os.path.join(kerja, "_simpan_jurnal"))[0]:
+    sys.exit("GAGAL: tes_simpan_jurnal")
+if jalan("tes_mv_wordwrap.py", os.path.join(kerja, "_mv_wordwrap"))[0]:
+    sys.exit("GAGAL: tes_mv_wordwrap")
+if jalan("tes_pratinjau_editor.py", os.path.join(kerja, "_pratinjau_editor"))[0]:
+    sys.exit("GAGAL: tes_pratinjau_editor")
+if jalan("tes_js_plugin.py", os.path.join(kerja, "_js_plugin"))[0]:
+    sys.exit("GAGAL: tes_js_plugin")
+if jalan("tes_ui_web.py", os.path.join(kerja, "_ui_web"))[0]:
+    sys.exit("GAGAL: tes_ui_web")
+if jalan("tes_folder_game.py", os.path.join(kerja, "_folder_game"))[0]:
+    sys.exit("GAGAL: tes_folder_game")
 print("LULUS")
