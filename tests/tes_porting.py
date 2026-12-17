@@ -186,6 +186,9 @@ assert P.daftar_plugin()["unity"]["jenis"] == "templat_versi"
 alur = os.path.join(os.path.dirname(D), ".github", "workflows", "templat-unity.yml")
 isi_alur = open(alur, encoding="utf-8").read()
 assert "NgertiTemplat.Bangun" in isi_alur and "UNITY_LICENSE" in isi_alur and "--prerelease" in isi_alur
+assert "aktivasi_unity.sh" in isi_alur and "UNITY_LICENSE_AKTIF" in isi_alur and "uji_aktivasi_saja" in isi_alur
+sk = os.path.join(os.path.dirname(D), "templat", "aktivasi_unity.sh")
+assert subprocess.run(["bash", "-n", sk]).returncode == 0
 cs = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "Assets", "Editor", "NgertiTemplat.cs"), encoding="utf-8").read()
 assert "Mono2x" in cs and "public static void Bangun()" in cs and "-keluaran" in cs
 print("  ok: templat Unity per versi")

@@ -8,6 +8,8 @@
 #                    Windows C:\ProgramData\Unity\Unity_lic.ulf | macOS /Library/Application Support/Unity/Unity_lic.ulf
 #                    Linux ~/.local/share/unity3d/Unity/Unity_lic.ulf
 #   UNITY_EMAIL, UNITY_PASSWORD : akun Unity yang sama
+# Tanpa komputer: kosongkan UNITY_LICENSE. Alur lalu MENCOBA mengaktifkan lisensi Personal hanya dengan email & kata
+# sandi (templat/aktivasi_unity.sh). Ini percobaan: bila Unity menolak, laporan menjelaskan alasannya.
 name: Templat Unity
 
 on:
@@ -16,6 +18,10 @@ on:
       versi:
         description: "Versi Unity game, persis (mis. 2019.4.31f1). Lihat hasil Periksa di menu Porting."
         required: true
+      uji_aktivasi_saja:
+        description: "Hanya coba aktivasi lisensi tanpa Unity Hub (tidak membangun templat)"
+        type: boolean
+        default: false
       terbitkan:
         description: "Unggah ke rilis templat-unity agar aplikasi bisa mengunduhnya otomatis"
         type: boolean
@@ -41,6 +47,7 @@ jobs:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UJI_AKTIVASI: ${{ inputs.uji_aktivasi_saja }}
         run: |
           if ! printf '%s' "$VERSI" | grep -Eq '^[0-9]{4}\.[0-9]+\.[0-9]+[abfp][0-9]+$'; then
             echo "::error::Versi '$VERSI' tidak sah. Tulis lengkap seperti 2019.4.31f1."; exit 1
@@ -50,11 +57,14 @@ jobs:
             echo "::error::Unity $VERSI terlalu lama: image Unity untuk CI hanya tersedia mulai 2018.x."; exit 1
           fi
           kurang=""
-          [ -n "$UNITY_LICENSE" ] || kurang="$kurang UNITY_LICENSE"
           [ -n "$UNITY_EMAIL" ] || kurang="$kurang UNITY_EMAIL"
           [ -n "$UNITY_PASSWORD" ] || kurang="$kurang UNITY_PASSWORD"
           if [ -n "$kurang" ]; then
             echo "::error::Secret belum diisi:$kurang. Lihat DOKUMENTASI.md bagian 20 (Templat Unity otomatis)."; exit 1
+          fi
+          if [ -z "$UNITY_LICENSE" ] || [ "$UJI_AKTIVASI" = "true" ]; then
+            echo "PERLU_AKTIVASI=1" >> "$GITHUB_ENV"
+            echo "UNITY_LICENSE kosong (atau mode uji): akan dicoba aktivasi tanpa Unity Hub."
           fi
 
       - uses: actions/checkout@v5
@@ -81,10 +91,38 @@ jobs:
           android: true
           large-packages: false
 
+      - name: Percobaan aktivasi lisensi tanpa Unity Hub
+        if: env.PERLU_AKTIVASI == '1'
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          mkdir -p aktivasi
+          set +e
+          bash templat/aktivasi_unity.sh "$VERSI" aktivasi
+          kode=$?
+          set -e
+          {
+            echo "## Percobaan aktivasi Unity $VERSI tanpa Unity Hub"
+            echo '```'
+            cat aktivasi/laporan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$kode" -ne 0 ] || [ ! -s aktivasi/Unity_lic.ulf ]; then
+            echo "::error::Aktivasi tanpa Unity Hub gagal (lihat ringkasan). Pakai cara Unity Hub di komputer sekali, lalu isi secret UNITY_LICENSE."
+            exit 1
+          fi
+          batas="ULF_$(openssl rand -hex 12)"
+          { echo "UNITY_LICENSE_AKTIF<<$batas"; cat aktivasi/Unity_lic.ulf; echo; echo "$batas"; } >> "$GITHUB_ENV"
+          rm -f aktivasi/Unity_lic.ulf
+          echo "Aktivasi BERHASIL. Lisensi dipakai hanya di alur ini (tidak disimpan)."
+          echo "**Aktivasi berhasil.** Lisensi dipakai untuk membangun templat di alur ini saja." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Bangun templat dengan Unity ${{ inputs.versi }}
+        if: ${{ !inputs.uji_aktivasi_saja }}
         uses: game-ci/unity-builder@v4
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_LICENSE: ${{ env.UNITY_LICENSE_AKTIF || secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
@@ -98,6 +136,7 @@ jobs:
           allowDirtyBuild: true
 
       - name: Periksa templat
+        if: ${{ !inputs.uji_aktivasi_saja }}
         run: |
           set -e
           f=hasil/templat.apk
@@ -121,13 +160,14 @@ jobs:
           sha256sum "keluar/unity-$VERSI-mono.apk" | tee "keluar/unity-$VERSI-mono.apk.sha256"
 
       - uses: actions/upload-artifact@v5
+        if: ${{ !inputs.uji_aktivasi_saja }}
         with:
           name: templat-unity-${{ inputs.versi }}
           path: keluar/
           retention-days: 30
 
       - name: Unggah ke rilis templat-unity
-        if: ${{ inputs.terbitkan }}
+        if: ${{ inputs.terbitkan && !inputs.uji_aktivasi_saja }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

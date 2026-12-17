@@ -1089,6 +1089,8 @@ Templat Unity tidak bisa "dibuat AI": isinya mesin Unity yang sudah jadi (`libun
 3. Di repo GitHub: Settings › Secrets and variables › Actions › *New repository secret*: `UNITY_LICENSE` (isi berkas `.ulf`), `UNITY_EMAIL`, `UNITY_PASSWORD` (akun Unity yang sama).
 4. Sign out dari Unity Hub di PC (lisensi Personal dikembalikan dengan sign out).
 
+**Tanpa komputer (percobaan):** isi hanya `UNITY_EMAIL` dan `UNITY_PASSWORD`, biarkan `UNITY_LICENSE` kosong. Alur lalu mencoba mengaktifkan lisensi Personal sendiri di dalam image Unity (`templat/aktivasi_unity.sh`): (1) editor dengan `-username`/`-password` tanpa `-serial`, (2) Unity Licensing Client bila versinya punya perintah aktivasi Personal. Bila berhasil, lisensi dipakai untuk build di alur itu saja (tidak disimpan, tidak dicetak). Bila gagal, ringkasan alur menampilkan baris log lisensi (email & kata sandi disamarkan) dan cara Unity Hub tetap diperlukan. Pilihan *uji_aktivasi_saja* hanya menjalankan percobaan ini tanpa membangun (±5–10 menit). Catatan: cara ini tidak didokumentasikan resmi untuk lisensi Personal, bisa ditolak Unity, dan Unity mungkin mengirim email pemberitahuan login.
+
 **Membuat templat satu versi** (±20 menit, bisa dari HP lewat aplikasi/situs GitHub):
 1. Actions › **Templat Unity** › *Run workflow*, isi versi Unity game persis seperti hasil Periksa (mis. `2019.4.31f1`).
 2. Alur ini membangun `templat/unity_kosong` dengan [game-ci/unity-builder](https://github.com/game-ci/unity-builder): Scripting Backend Mono, ARMv7 (ARM64 juga bila versi Unity-nya mendukung Mono ARM64), *strip engine code* & *managed stripping* dimatikan agar semua bagian mesin ada. Hasilnya dicek dengan `cek_templat_unity`.
