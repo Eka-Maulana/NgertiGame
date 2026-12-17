@@ -81,6 +81,7 @@ BAGIAN = (
     "godot",
     "unity",
     "apk",
+    "menu_ringan_apk",
     "plugin_runtime",
     "porting",
     "kompres",

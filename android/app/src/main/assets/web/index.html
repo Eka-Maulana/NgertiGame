@@ -613,7 +613,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="mut kecil" style="margin-top:4px">Tiap batch dicek: format balasan lengkap (lapis 1) lalu kode/tag game utuh (lapis 2); hanya baris yang gagal yang diulang. <b>Longgar</b>: batch paralel, berhenti bila balasan rusak beberapa kali beruntun. <b>Ketat</b>: batch berikutnya baru jalan setelah batch ini lolos.</div>
       <label class="sakelar"><input type="checkbox" data-ol="openrouter_tanpa_log"><span><b>OpenRouter: hanya provider tanpa penyimpanan data</b><br><span class="mut kecil">Teks game tidak dikirim ke provider yang menyimpan/melatih data. Bila sebuah model tak punya provider seperti itu, model itu otomatis memakai provider biasa.</span></span></label>
     </div>
-    <div class="judulb"><span>APK dari game PC (RPG Maker MV/MZ)</span></div>
+    <div class="judulb"><span>APK dari game PC (RPG Maker MV/MZ, TyranoScript)</span></div>
     <div class="kartu" id="setApkWeb">
       <label class="sakelar" style="margin:0"><input type="checkbox" data-ol="fix_garis_hitam_webview"><span><b>Perbaiki garis hitam tileset</b><br><span class="mut kecil">Sisipkan perbaikan render PixiJS (piksel dibulatkan) ke game yang dibungkus.</span></span></label>
       <b style="display:block;margin-top:10px">Mode render</b>
@@ -625,6 +625,10 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <b>Bentuk arah</b>
       <div class="pilih" data-olp="apk_tipe_pad"><button data-v="dpad">D-Pad 4</button><button data-v="dpad8">D-Pad 8</button><button data-v="analog">Analog</button></div>
       <label class="sakelar"><input type="checkbox" data-ol="apk_cheat"><span><b>Menu cheat</b><br><span class="mut kecil">God mode, tembus tembok, +100.000 gold, pulihkan party, +10 level, Scene Debug. Untuk dimainkan sendiri.</span></span></label>
+      <label class="sakelar"><input type="checkbox" data-ol="apk_menu_ringan"><span><b>Menu ringan</b><br><span class="mut kecil">Hanya buka galeri, tambah gold, tampilan FPS dan batas FPS. Tersembunyi di tombol kecil ⚙ pojok kiri atas atau ketuk 3 jari. Juga untuk TyranoScript (galeri CG & FPS).</span></span></label>
+      <label class="sakelar"><input type="checkbox" data-ol="apk_menu_fps_tampil"><span><b>Menu ringan: FPS langsung tampil</b><br><span class="mut kecil">Angka FPS muncul sejak game dibuka (bisa dimatikan dari menu).</span></span></label>
+      <b style="display:block;margin-top:10px">Menu ringan: batas FPS awal</b>
+      <div class="pilih" data-olp="apk_menu_fps_batas"><button data-v="0">Ikut layar</button><button data-v="60">60</button><button data-v="30">30</button></div>
       <div class="mut kecil" style="margin-top:6px">Ini nilai bawaan; saat membuat APK kamu tetap ditanya mode layar & kontrol.</div>
     </div>
     <div class="judulb"><span>Lainnya</span></div>

@@ -1620,6 +1620,7 @@ _OPSI_LANJUT = {
     "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),
+    "apk_menu_ringan": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
 }
 
 
@@ -1638,7 +1639,7 @@ def atur_opsi_lanjut(opsi):
             raise ValueError(f"Pengaturan tidak dikenal: {k}")
         if isinstance(jenis, tuple):
             if v not in jenis:
-                raise ValueError(f"Nilai {k} harus salah satu dari: {', '.join(jenis)}")
+                raise ValueError(f"Nilai {k} harus salah satu dari: {', '.join(map(str, jenis))}")
             S[k] = v
         elif jenis is float:
             S[k] = max(0.0, min(64.0, float(v)))
