@@ -1158,8 +1158,15 @@ function tampilDif(i){
   $("dif").innerHTML=h;
 }
 function tandai(){kotor=true;$("bSimpan").disabled=false;$("sv").textContent="● ada perubahan belum disimpan"}
-function simpanDraf(){
-  if(!kunciDraf) return;
+/* draf ditulis 800 ms setelah berhenti mengetik (bukan setiap huruf), dan segera saat halaman ditutup/disembunyikan */
+var tDraf=0;
+function simpanDraf(){clearTimeout(tDraf);tDraf=setTimeout(simpanDrafSekarang,800)}
+function flushDraf(){if(tDraf) simpanDrafSekarang()}
+window.addEventListener("pagehide",flushDraf);
+document.addEventListener("visibilitychange",function(){if(document.hidden) flushDraf()});
+function simpanDrafSekarang(){
+  clearTimeout(tDraf);tDraf=0;
+  if(!kunciDraf||!data) return;
   var d={};
   for(var k=0;k<data.entries.length;k++){
     if(!diubah(k)) continue;var e=data.entries[k],o={t:e.translation};
@@ -1177,7 +1184,7 @@ function tampilIndeks(j,n){
 }
 var CAK=null;   // id baris yang pernah tampil di Uji main (file yang sedang dibuka)
 function muatCakupan(n){CAK=null;if(!(APP&&FOLDER&&n)) return;try{var a=oct("ed_cakupan",[FOLDER,n]);if(a&&a.length){CAK={};a.forEach(function(x){CAK[x]=1})}}catch(e){}}
-function muat(teks,n){
+function muat(teks,n){flushDraf();
   var j;muatCakupan(n);
   try{j=JSON.parse(teks.replace(/^\ufeff/,""))}catch(e){alert("File bukan JSON yang valid:\n"+e.message);return}
   if(j&&Array.isArray(j.bagian)&&!j.grup&&!j.entries){tampilIndeks(j,n);return}
@@ -1699,7 +1706,7 @@ function tandaiSelesai(rel,nilai){var t=TANDA[rel]||(TANDA[rel]={});if(nilai) t.
 function simpanKeHP(){
   try{oct("tulis",[jalurAktif,teksSimpan()])}catch(e){alert("Gagal menyimpan: "+e.message);return}
   if(relAktif){(TANDA[relAktif]||(TANDA[relAktif]={})).e=Date.now();simpanTanda()}
-  try{localStorage.removeItem(kunciDraf)}catch(e){}
+  clearTimeout(tDraf);tDraf=0;try{localStorage.removeItem(kunciDraf)}catch(e){}
   kotor=false;$("bSimpan").disabled=true;
   $("sv").textContent="✓ tersimpan "+new Date().toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})+" · masukkan ke game dengan langkah 3";
 }

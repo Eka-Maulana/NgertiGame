@@ -598,10 +598,19 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <label class="sakelar"><input type="checkbox" data-ol="qa_sebelum_inject"><span><b>Periksa mutu sebelum Inject</b><br><span class="mut kecil">Pulihkan kode \N[1]/\V[2] yang rusak otomatis dan simpan laporan_qa.json sebelum teks ditulis ke game.</span></span></label>
       <label class="sakelar"><input type="checkbox" data-ol="atlas_otomatis"><span><b>Pecah atlas / sprite sheet saat terjemahkan gambar</b><br><span class="mut kecil">Gambar berisi banyak potongan kecil (tombol, label) dibaca AI per potongan, lalu ditulis kembali tepat di tempatnya.</span></span></label>
       <label class="sakelar"><input type="checkbox" data-ol="video_hardware"><span><b>Kompres video dengan chip media HP</b><br><span class="mut kecil">Video MP4 dikecilkan memakai enkoder H.264 perangkat keras (MediaCodec): 5-10x lebih cepat dan HP tidak panas. Bila gagal, otomatis memakai ffmpeg.</span></span></label>
+      <label class="sakelar"><input type="checkbox" data-ol="kompres_webp"><span><b>Gambar besar jadi WebP (RPG Maker MV/MZ, TyranoScript)</b><br><span class="mut kecil">Saat kompres, gambar di atas 150 KB disimpan WebP (nama berkas tetap .png, dikenali otomatis oleh WebView). Tileset/karakter tidak disentuh.</span></span></label>
+      <label class="sakelar"><input type="checkbox" data-ol="area_kerja_internal"><span><b>Kerjakan berkas sementara di memori internal</b><br><span class="mut kecil">Kompres dan kemas APK memakai penyimpanan internal aplikasi (lebih cepat, tanpa lapisan FUSE), lalu hasilnya dipindah ke folder kerja. Otomatis kembali ke folder kerja bila ruang internal kurang.</span></span></label>
       <label class="sakelar"><input type="checkbox" data-ol="kecualikan_tileset_kompresi"><span><b>Kompres aman untuk tileset</b><br><span class="mut kecil">Gambar tileset, karakter, system & animasi hanya dikompres tanpa mengubah piksel (mencegah garis hitam antar-tile).</span></span></label>
       <b style="display:block;margin-top:10px">Peringatan ruang kosong</b>
       <div class="pilih" data-olp="batas_ruang_kosong_gb"><button data-v="1">1 GB</button><button data-v="2">2 GB</button><button data-v="5">5 GB</button><button data-v="10">10 GB</button></div>
       <div class="mut kecil" id="intiBebas" style="margin-top:6px"></div>
+    </div>
+    <div class="judulb"><span>Jalur AI</span></div>
+    <div class="kartu" id="setRute">
+      <b style="display:block">Gerbang validasi batch</b>
+      <div class="pilih" data-olp="gerbang_batch"><button data-v="longgar">Longgar (cepat)</button><button data-v="ketat">Ketat (berurutan)</button><button data-v="mati">Mati</button></div>
+      <div class="mut kecil" style="margin-top:4px">Tiap batch dicek: format balasan lengkap (lapis 1) lalu kode/tag game utuh (lapis 2); hanya baris yang gagal yang diulang. <b>Longgar</b>: batch paralel, berhenti bila balasan rusak beberapa kali beruntun. <b>Ketat</b>: batch berikutnya baru jalan setelah batch ini lolos.</div>
+      <label class="sakelar"><input type="checkbox" data-ol="openrouter_tanpa_log"><span><b>OpenRouter: hanya provider tanpa penyimpanan data</b><br><span class="mut kecil">Teks game tidak dikirim ke provider yang menyimpan/melatih data. Bila sebuah model tak punya provider seperti itu, model itu otomatis memakai provider biasa.</span></span></label>
     </div>
     <div class="judulb"><span>APK dari game PC (RPG Maker MV/MZ)</span></div>
     <div class="kartu" id="setApkWeb">
@@ -1302,7 +1311,8 @@ const RUANG={
  lanjut:{ik:"daftar",w:"ab",nama:"Lanjutan",ket:"Laporan & alat lain"},
  berkas:{ik:"folder",w:"or",nama:"Penjelajah berkas",ket:"Buka gambar, audio, teks & arsip game"},
  istilah:{ik:"buku",w:"hj",nama:"Istilah wajib",ket:"Nama & istilah tetap",sub:true},
- mutu:{ik:"cekmutu",w:"am",nama:"Cek mutu",ket:"Baris yang perlu dicek",sub:true}
+ mutu:{ik:"cekmutu",w:"am",nama:"Cek mutu",ket:"Baris yang perlu dicek",sub:true},
+ kalimat:{ik:"daftar",w:"hj",nama:"Semua kalimat",ket:"Cari & saring per status",sub:true}
 };
 // ---------------- RUANG GAME: langkah, saran, fitur per kegunaan ----------------
 const GRUP_G=[["periksa","Periksa & perbaiki"],["media","Gambar & berkas game"],["hasil","Hasil & bagikan"],["pulih","Pemulihan"]];
@@ -1313,6 +1323,7 @@ const GF=[
  {id:"A",g:"kerja",ik:"kilat",w:"",n:"Kerjakan semua otomatis",k:"Ambil teks → terjemahkan → masukkan ke game sekaligus.",kata:"otomatis satu klik semua",aksi:s=>jalankanP(s,"A")},
  {id:"terbaik",g:"kerja",ik:"bintang",w:"un",n:"Terjemahkan ulang bagian tertentu (model terbaik)",k:"Bagian penting diperhalus oleh AI terkuat, terjemahan lama jadi acuan.",kata:"ulang terbaik perhalus mutu",tampil:s=>s.diekstrak,aksi:s=>pilihBagianTerbaik(s)},
  {id:"editor",g:"periksa",ik:"edit",w:"hj",n:"Buka editor terjemahan",k:"Teks asli di atas, terjemahan di bawah. Ketik untuk membetulkan.",kata:"editor perbaiki edit baca",tampil:s=>s.diekstrak,aksi:s=>keEditor(s)},
+ {id:"kalimat",g:"periksa",ik:"daftar",w:"hj",n:"Semua kalimat",k:"Cari kalimat dan saring: belum, selesai, bermasalah. Dimuat 50 per halaman, ringan untuk game besar.",kata:"daftar cari kalimat semua status belum selesai",tampil:s=>s.diekstrak,aksi:s=>bukaRuang("kalimat")},
  {id:"mutu",g:"periksa",ik:"cekmutu",w:"am",n:"Cek mutu terjemahan",k:"Kalimat yang belum diterjemahkan, kode berbeda, terpotong, salah bahasa, dll.",kata:"cek mutu masalah salah",tampil:s=>s.diekstrak,aksi:s=>bukaRuang("mutu")},
  {id:"istilah",g:"periksa",ik:"buku",w:"hj",n:"Ringkasan cerita & istilah wajib",k:"Nama tokoh, tempat, item yang harus selalu sama, dan ringkasan cerita untuk AI.",kata:"istilah nama tokoh ringkasan cerita glosarium",aksi:s=>bukaRuang("istilah")},
  {id:"9",g:"periksa",ik:"lib",w:"ab",n:"Kamus",k:"Terjemahan yang dipakai ulang antar kalimat dan antar game.",kata:"kamus memori",aksi:s=>jalankanP(s,"9")},
@@ -1504,7 +1515,7 @@ async function cekSesiUji(){
   laporanUji(r,f);
 }
 function laporanUji(r,f){
-  const ada=r.ubah||r.dilihat||(r.lolos&&r.lolos.length)||(r.panjang&&r.panjang.length)||r.font||(r.galat&&r.galat.length)||(r.tinjau&&r.tinjau.length);
+  const ada=r.ubah||r.dilihat||(r.lolos&&r.lolos.length)||(r.panjang&&r.panjang.length)||r.font||(r.galat&&r.galat.length)||(r.tinjau&&r.tinjau.length)||(r.variabel&&r.variabel.length);
   if(!ada) return;
   const pr=r.total?Math.round(100*(r.cakupan||0)/r.total):0;
   let h='<div class="pesan ok">👁 <b>'+r.dilihat+'</b> baris tampil di sesi ini'+(r.dilihat_baru?' (<b>'+r.dilihat_baru+'</b> baru pertama kali)':'')+'.'+(r.total?' Total yang pernah dicek di game: <b>'+(r.cakupan||0)+'</b> dari '+r.total+' baris ('+pr+'%).':'')+'</div>';
@@ -1515,6 +1526,9 @@ function laporanUji(r,f){
       r.lolos.slice(0,6).map(x=>'<div class="pesan" style="white-space:pre-wrap">'+esc(x.t.slice(0,160))+'<div class="mut kecil">'+esc(x.lok||"")+(x.sumber?' · ada di '+esc(x.sumber):'')+'</div></div>').join("")+
       '<button class="btn lebar" id="luLolos">📝 Buka teks lolos di editor</button>';
   }
+  if(r.variabel&&r.variabel.length){const v=r.variabel.slice(-15).reverse();
+    h+='<h4 style="margin:12px 2px 6px">🔀 Perubahan switch/variabel yang dipantau: '+r.variabel.length+'</h4>'+
+      v.map(x=>'<div class="pesan" style="font-size:13px"><b>'+esc(x.k)+'</b> '+esc(x.n||"")+': '+esc(x.a)+' → <b>'+esc(x.b)+'</b>'+(x.s?'<div class="mut kecil">'+esc(x.s)+'</div>':'')+'</div>').join("")}
   if(r.panjang&&r.panjang.length){
     h+='<h4 style="margin:12px 2px 6px">📏 Kepanjangan di layar: '+r.panjang.length+' baris</h4><div class="mut kecil" style="margin:0 2px 6px">Teks lebih lebar dari jendelanya (terpotong / dipadatkan). Sudah ditandai ❓ cek di editor. Ketuk untuk membetulkan.</div>'+
       r.panjang.slice(0,8).map((x,i)=>'<button class="fol" data-lp="'+i+'" style="width:100%;text-align:left"><span class="t">'+esc(String(x.teks||"").slice(0,120))+'<div class="mut kecil">+'+x.lebih+'px · '+esc(x.jendela||"")+'</div></span></button>').join("");
@@ -1670,6 +1684,8 @@ function rRuang(){
     if(rIstilah(s)) return;
   } else if(r==="mutu"){
     if(rMutu(s)) return;
+  } else if(r==="kalimat"){
+    rKalimat(s);return;
   } else if(r==="berkas"){
     rBerkas(s);return;
   } else if(r==="lanjut"){
@@ -1920,6 +1936,39 @@ function tampilMutu(s,d){
     else jalankan("istilah",[S.game,"4"],"Bersihkan salinan teks asli");
   });
   return true;
+}
+
+// ---------------- SEMUA KALIMAT (indeks SQLite, 50 per halaman) ----------------
+const ST_KAL=[["","Semua"],["belum","Belum"],["bermasalah","Bermasalah"],["selesai","Selesai"]];
+function rKalimat(s){
+  const K=S.kal&&S.kal.game===S.game?S.kal:(S.kal={game:S.game,status:"",cari:""});
+  $("rIsi").innerHTML='<input class="isian" id="kCari" placeholder="Cari teks asli, terjemahan, atau nama tokoh…" value="'+esc(K.cari)+'">'+
+    '<div class="gtabs" id="kStatus"></div><div id="kDaftar"></div><div id="kLagi" style="padding:14px;text-align:center"></div>';
+  let mulai=0,total=0,muat=false,tanda=0;
+  const chip=h=>{$("kStatus").innerHTML=ST_KAL.map(([k,n])=>'<button data-ks="'+k+'"'+(k===K.status?' class="on"':'')+'>'+n+(h?'<span class="n">'+(k?h[k]:(h.belum+h.selesai+h.bermasalah))+'</span>':'')+'</button>').join("");
+    $("kStatus").querySelectorAll("[data-ks]").forEach(b=>b.onclick=()=>{K.status=b.getAttribute("data-ks");ulang()})};
+  const baris=x=>'<div class="mbar" data-rel="'+esc(x.rel)+'" data-id="'+esc(x.id)+'"><div class="o">'+(x.pembicara?'<span class="mut">🗣 '+esc(x.pembicara)+'</span> ':'')+esc(x.asli)+'</div><div class="tl">→ '+esc(x.tl||"(kosong)")+'</div>'+
+    (x.status!=="selesai"?'<div class="c">'+(x.status==="belum"?"belum diterjemahkan":"bermasalah: kode berbeda / ditandai cek")+'</div>':'')+'</div>';
+  function halaman(){
+    if(muat||(mulai&&mulai>=total)) return;muat=true;const t=tanda;
+    $("kLagi").innerHTML='<div class="putar" style="margin:0 auto"></div>';
+    octLatar("daftar_kalimat",[s.folder,K.status,K.cari,mulai,50]).then(d=>{
+      if(t!==tanda||S.ruang!=="kalimat") return;muat=false;total=d.total;chip(d.hitung);
+      const w=document.createElement("div");w.innerHTML=d.baris.map(baris).join("");
+      w.querySelectorAll("[data-rel]").forEach(b=>b.onclick=()=>{const x=d.baris.find(y=>y.rel===b.getAttribute("data-rel")&&y.id===b.getAttribute("data-id"));
+        editCepat(s,{judul:"Semua kalimat"},{rel:x.rel,id:x.id,asli:x.asli,tl:x.tl,pembicara:x.pembicara})});
+      while(w.firstChild) $("kDaftar").appendChild(w.firstChild);
+      mulai+=d.baris.length;
+      $("kLagi").innerHTML=!total?kosongHtml("cari","Tidak ada kalimat","Ganti saringan atau kata pencarian."):
+        mulai<total?'<button class="btn lebar" id="kMuat">Muat 50 lagi ('+mulai+' dari '+total+')</button>':'<span class="mut kecil">'+total+' kalimat ditampilkan</span>';
+      if($("kMuat")) $("kMuat").onclick=halaman;
+    }).catch(e=>{muat=false;$("kLagi").innerHTML="";pesan(e.message)});
+  }
+  function ulang(){tanda++;muat=false;mulai=0;total=0;$("kDaftar").innerHTML="";chip(null);halaman()}
+  let tc=0;$("kCari").oninput=()=>{clearTimeout(tc);tc=setTimeout(()=>{K.cari=$("kCari").value.trim();ulang()},400)};
+  /* gulir otomatis: halaman berikutnya dimuat saat ujung daftar terlihat */
+  if(window.IntersectionObserver){const io=new IntersectionObserver(en=>{if(en[0].isIntersecting&&$("kMuat")) halaman()});io.observe($("kLagi"))}
+  ulang();
 }
 
 /** Perbaiki satu kalimat langsung dari daftar Cek mutu (tanpa membuka editor penuh). */

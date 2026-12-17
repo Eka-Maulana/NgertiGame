@@ -429,4 +429,147 @@ if ff:
 assert P.video_hw() is None                 # bukan di Android
 assert P.bebaskan_memori() >= 0
 ok("kompres anti-panas: lewati kecil/berpalet, kuantisasi in-process, audio hemat, ffmpeg 2 thread")
+
+# ---------- WebP (engine web), area kerja internal, thumbnail berkas ----------
+_wp = os.path.join(_kd, "foto.png")
+from PIL import ImageFilter as _IF
+_f = _Im2.frombytes("RGB", (640, 480), bytes(random.randrange(256) for _ in range(640 * 480 * 3))).filter(_IF.GaussianBlur(1.2))
+_f = _f.resize((1280, 960)); _f.save(_wp)
+assert os.path.getsize(_wp) > P.KOMPRES_WEBP_MIN
+o, ket = P.kompres_satu(_wp, ".png", "sedang", _alat, _kd, webp=True)
+assert o and ket == "webp" and open(o, "rb").read(4) == b"RIFF", ket
+with _Im2.open(o) as q:
+    assert q.format == "WEBP" and q.size == (1280, 960)
+o2, ket2 = P.kompres_satu(_wp, ".png", "sedang", _alat, _kd, webp=False)
+assert ket2 != "webp" and (o2 is None or open(o2, "rb").read(4) != b"RIFF")
+_cache_lama = os.environ.pop("NGERTI_CACHE", None)
+_bw = os.path.join(R, "_bawaan_tmp")
+assert P.dir_cepat(_bw) == _bw
+os.environ["NGERTI_CACHE"] = os.path.join(R, "_cache_app")
+d1 = P.dir_cepat(_bw)
+assert d1 != _bw and d1.startswith(os.environ["NGERTI_CACHE"]) and os.path.isdir(d1) and d1 == P.dir_cepat(_bw)
+assert P.dir_cepat(_bw, perlu=1 << 60) == _bw              # ruang internal tidak cukup -> folder biasa
+P.SET["area_kerja_internal"] = False
+assert P.dir_cepat(_bw) == _bw
+P.SET["area_kerja_internal"] = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "android", "app", "src", "main", "python"))
+import app_api as _A
+u = _A._url_gambar(_f, 720)
+assert u.startswith("file://") and u.endswith(".webp") and os.path.exists(u[7:])
+with _Im2.open(u[7:]) as q:
+    assert max(q.size) == 720
+assert _A._url_gambar(_f, 720) == u                         # isi sama -> berkas sama (tidak menumpuk)
+os.environ.pop("NGERTI_CACHE")
+assert _A._url_gambar(_f, 64).startswith("data:image/")
+if _cache_lama:
+    os.environ["NGERTI_CACHE"] = _cache_lama
+ok("WebP untuk engine web, area kerja internal, gambar tampilan sebagai berkas cache")
+
+# ---------- Indeks SQLite proyek.db + halaman ----------
+class _PrDb:
+    engine, nama, varian = "MV", "DB", ""
+    kerja = os.path.join(R, "_kerja", "DB")
+    dir_teks = os.path.join(kerja, "teks")
+os.makedirs(os.path.join(_PrDb.dir_teks, "dialog"), exist_ok=True)
+_e1 = [{"id": f"m{i}", "original": f"台詞{i}", "translation": (f"Kalimat {i}" if i % 3 else ""), "kind": "dialog"} for i in range(120)]
+_e1[4]["translation"] = r"Halo \N[1]"; _e1[4]["original"] = r"\N[2]こんにちは"
+_e1[5]["tanda"] = "cek"
+json.dump({"entries": _e1}, open(os.path.join(_PrDb.dir_teks, "dialog", "01_Map001.json"), "w", encoding="utf-8"), ensure_ascii=False)
+json.dump({"grup": [{"entries": [{"id": "n1", "original": "勇者", "translation": "Pahlawan", "kind": "nama", "pembicara": "Raja"}]}]},
+          open(os.path.join(_PrDb.dir_teks, "02_nama.json"), "w", encoding="utf-8"), ensure_ascii=False)
+json.dump({"bagian": []}, open(os.path.join(_PrDb.dir_teks, "00_indeks.json"), "w"))
+h = P.db_halaman(_PrDb, batas=50)
+assert h["total"] == 121 and len(h["baris"]) == 50 and h["hitung"] == {"belum": 40, "selesai": 79, "bermasalah": 2}, h["hitung"]
+assert h["baris"][0]["id"] == "n1" and P.db_halaman(_PrDb, mulai=100)["baris"][-1]["id"] == "m119"
+assert [b["id"] for b in P.db_halaman(_PrDb, status="bermasalah")["baris"]] == ["m4", "m5"]
+assert P.db_halaman(_PrDb, cari="raja")["total"] == 1 and P.db_halaman(_PrDb, cari="50%")["total"] == 0
+assert P.sinkron_db(_PrDb) == 0                                   # tidak ada yang berubah -> tidak dibaca ulang
+r = P.ubah_terjemahan(_PrDb, "dialog/01_Map001.json", "m0", "Kalimat nol")
+assert r["berubah"] and P.db_halaman(_PrDb, status="belum")["total"] == 39   # langsung ikut berubah (tanpa sinkron)
+import time
+time.sleep(0.01)
+d = json.load(open(os.path.join(_PrDb.dir_teks, "02_nama.json"), encoding="utf-8")); d["grup"][0]["entries"][0]["translation"] = ""
+json.dump(d, open(os.path.join(_PrDb.dir_teks, "02_nama.json"), "w", encoding="utf-8"), ensure_ascii=False)
+assert P.db_halaman(_PrDb, status="belum")["total"] == 40          # berkas diubah dari luar -> dibaca ulang
+os.remove(os.path.join(_PrDb.dir_teks, "02_nama.json"))
+assert P.db_halaman(_PrDb)["total"] == 120
+ok("Indeks SQLite proyek.db: halaman, saringan status, cari, sinkron otomatis")
+# ---------- Routing per penyedia (Gemini / OpenRouter / Groq) dengan HTTP tiruan ----------
+class _Jawab:
+    def __init__(self, kode, isi, hd=None):
+        self.status_code, self._isi, self.headers = kode, isi, hd or {}
+        self.text = json.dumps(isi) if not isinstance(isi, str) else isi
+    def json(self):
+        if isinstance(self._isi, str):
+            raise ValueError("bukan json")
+        return self._isi
+_kiriman, _antre = [], []
+class _HttpPalsu:
+    def post(self, url, json=None, headers=None, timeout=None):
+        _kiriman.append((url, json, headers))
+        return _antre.pop(0)
+_http_lama, P._http = P._http, _HttpPalsu()
+try:
+    cg = {"prov": "gemini", "model": "gemini-2.5-pro", "key": "k", "id": "G1:x", "label": "G1"}
+    _antre.append(_Jawab(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "1|Halo"}]}}]}))
+    assert P._kirim_mentah(cg, "p", "sis", 0.3, js=True) == ("1|Halo", "OK")
+    pl = _kiriman[-1][1]
+    assert pl["systemInstruction"]["parts"][0]["text"] == "sis" and pl["generationConfig"]["responseSchema"]
+    assert pl["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 128} and pl["generationConfig"]["maxOutputTokens"] == 8192
+    _antre.append(_Jawab(200, {"candidates": [{"finishReason": "MALFORMED_FUNCTION_CALL", "content": {"parts": [{"text": "1|x"}]}}]}))
+    assert P._kirim_mentah(cg, "p", None, 0.3)[1] == "KOSONG"               # hanya STOP yang dipercaya
+    _antre.append(_Jawab(200, {"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "1|a\n2|b"}]}}]}))
+    assert P._kirim_mentah(cg, "p", None, 0.3)[0].endswith(P.POTONG)
+    _antre.append(_Jawab(200, {"candidates": [{"finishReason": "SAFETY"}]}))
+    assert P._kirim_mentah(cg, "p", None, 0.3)[1] == "BLOK"
+
+    co = {"prov": "openrouter", "model": "a/m1:free", "cadangan": ["b/m2:free", "c/m3:free"], "key": "k", "base": P.BASE_OPENROUTER}
+    _antre.append(_Jawab(200, {"model": "a/m1", "provider": "Chutes", "choices": [{"finish_reason": "stop", "message": {"content": '{"hasil":[{"id":1,"t":"Hai"}]}'}}],
+                               "usage": {"total_tokens": 50}}))
+    t, st = P._kirim_mentah(co, "Terjemahkan", "s", 0.5, js=True)
+    pl = _kiriman[-1][1]
+    assert st == "OK" and pl["models"] == ["a/m1:free", "b/m2:free", "c/m3:free"] and pl["max_tokens"] == 8192
+    assert pl["provider"] == {"allow_fallbacks": True, "require_parameters": True, "data_collection": "deny"}
+    assert P.RUTE["provider"]["Chutes"] == 1 and not P.RUTE["turun"] and co["dilayani"] == "a/m1"
+    _antre.append(_Jawab(200, {"model": "z/lain", "choices": [{"finish_reason": "stop", "message": {"content": "1|x"}}]}))
+    P._kirim_mentah(co, "p", None, 0.5)
+    assert P.RUTE["turun"]["a/m1:free -> z/lain"] == 1                     # turun diam-diam tercatat
+    _antre.append(_Jawab(200, {"error": {"code": 429, "message": "Rate limited upstream"}}))
+    assert P._kirim_mentah(co, "p", None, 0.5)[1].startswith("HTTP_429:")   # galat di dalam HTTP 200
+    _antre.append(_Jawab(200, {"choices": [{"finish_reason": "error", "message": {"content": "1|setengah"}}]}))
+    assert P._kirim_mentah(co, "p", None, 0.5)[1] == "KOSONG"
+    _antre.append(_Jawab(404, {"error": {"message": "No endpoints found matching your data policy"}}))
+    assert P._kirim_mentah(co, "p", None, 0.5)[1] == "KOSONG" and co["or_log_boleh"]
+    _antre.append(_Jawab(200, {"choices": [{"finish_reason": "stop", "message": {"content": "1|x"}}]}))
+    P._kirim_mentah(co, "p", None, 0.5)
+    assert "data_collection" not in _kiriman[-1][1]["provider"] and "require_parameters" not in _kiriman[-1][1]["provider"]
+
+    cq = {"prov": "groq", "model": "llama-3.1-8b-instant", "key": "k", "base": P.BASE_GROQ}
+    _antre.append(_Jawab(200, {"choices": [{"finish_reason": "stop", "message": {"content": '{"hasil":[]}'}}]}))
+    P._kirim_mentah(cq, "Terjemahkan ini", None, 0.6, js=True)
+    pl = _kiriman[-1][1]
+    assert pl["temperature"] == 0.2 and pl["response_format"] == {"type": "json_object"} and "JSON" in pl["messages"][-1]["content"]
+    assert '"id": 1' in pl["messages"][-1]["content"] and "models" not in pl and "provider" not in pl
+    _antre.append(_Jawab(400, {"error": {"code": "json_validate_failed", "message": "Failed to generate JSON",
+                                         "failed_generation": '[{"id": 1, "t": "Halo"}]'}}))
+    assert P._kirim_mentah(cq, "p", None, 0.1, js=True) == ('[{"id": 1, "t": "Halo"}]', "OK")   # diselamatkan
+    _antre.append(_Jawab(400, {"error": {"code": "json_validate_failed", "message": "Failed to generate JSON"}}))
+    assert P._kirim_mentah(cq, "p", None, 0.1, js=True)[1] == "KOSONG" and cq["json_gagal"] == 2
+    _antre.append(_Jawab(400, {"error": {"code": "json_validate_failed"}}))
+    P._kirim_mentah(cq, "p", None, 0.1, js=True)
+    assert not P.pakai_json(cq)                                               # 3x gagal JSON -> format baris
+    _antre.append(_Jawab(200, {"choices": [{"finish_reason": "tool_calls", "message": {"content": "1|x"}}]}))
+    assert P._kirim_mentah(cq, "p", None, 0.1)[1] == "KOSONG"                # finish_reason wajib "stop"
+    assert P.model_kecil("llama-3.1-8b-instant") and not P.model_kecil("llama-3.3-70b-versatile")
+    # evaluasi otomatis per penyedia: lapis 1 (format) + lapis 2 (kode)
+    _antre.append(_Jawab(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text":
+        json.dumps([{"id": 1, "t": "\\N[1], cuaca \\C[2]cerah\\C[0] ya."}, {"id": 2, "t": "Dapat \\V[5] koin emas!"},
+                    {"id": 3, "t": "\"Tunggu!\"<BR>Alice berlari."}])}]}}]}))
+    _antre.append(_Jawab(200, {"choices": [{"finish_reason": "stop", "message": {"content": "1|cuaca cerah\n2|Dapat koin"}}]}))
+    cq2 = {"prov": "groq", "model": "llama-3.3-70b-versatile", "key": "k", "base": P.BASE_GROQ, "prio": 1000}
+    ev = {r["penyedia"]: r for r in P.eval_penyedia([dict(cg, prio=0, model="gemini-2.5-flash"), cq2])}
+    assert ev["Gemini"]["lolos"] and not ev["Groq"]["l1"] and os.path.exists(P.FILE_EVAL), ev
+finally:
+    P._http = _http_lama
+ok("Routing per penyedia: Gemini STOP/thinking, OpenRouter models+provider+galat-200+turun, Groq JSON/suhu, evaluasi")
 print(f"LULUS ({len(lulus)} uji)")

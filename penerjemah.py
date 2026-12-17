@@ -99,6 +99,12 @@ DEFAULT = {
     "atlas_otomatis": True,       # gambar atlas/sprite sheet dipotong per sprite sebelum dibaca AI (lebih akurat)
     "video_hardware": True,       # kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec) bila ada
     "video_tinggi_maks": 0,       # kecilkan resolusi video ke tinggi ini saat kompres (0 = resolusi asli)
+    "area_kerja_internal": True,  # Android: berkas sementara (kompres, kemas APK) dikerjakan di cacheDir lalu dipindah
+    "kompres_webp": True,         # MV/MZ/Tyrano: gambar > 150 KB disimpan WebP lossy (nama berkas tetap)
+    "openrouter_tanpa_log": True, # OpenRouter: hanya provider yang tidak menyimpan/melatih data (data_collection: deny)
+    "gerbang_batch": "longgar",   # longgar = batch paralel, berhenti bila format balasan rusak beruntun | ketat = batch
+                                  # berurutan; batch berikutnya hanya bila batch ini lolos cek format + kode | mati
+    "gerbang_gagal_beruntun": 4,  # mode longgar: berapa batch beruntun berformat rusak sebelum berhenti (fail-fast)
     "batas_mirip": 0.85,          # kamus: kalimat MIRIP (>= batas ini) dikirim ke AI sebagai referensi
     "batas_ui": True,             # RPG Maker: teks menu/nama yang terjemahannya terlalu lebar dikembalikan ke asli
     "toleransi_ui": 1.3,          # batas lebar UI = lebar teks asli x angka ini (minimal 8/10/14 kolom per jenis)
@@ -3145,6 +3151,8 @@ class Kolam:
                             "label": label,
                             "model": m,
                             "base": base,
+                            # OpenRouter: model cadangan di array "models" (fallback di sisi server, satu request)
+                            "cadangan": [x for x in semua_model if x != m][:2] if prov == "openrouter" else [],
                             "prio": rank * 1000 + idx_m,      # penyedia utama SELALU didahulukan
                             "jeda_dasar": max(bawaan * 0.7, min(60.0, float(belajar))) if belajar else bawaan,
                             "jeda_bawah": bawaan * 0.7,
@@ -3242,7 +3250,7 @@ class Kolam:
         fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
         with _kunci:
             ada = [c for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
-                   and c["prov"] not in hindari]
+                   and c["prov"] not in hindari and not ("kecil" in hindari and model_kecil(c["model"]))]
             if not ada:
                 return None, None
             par = max(1, int(SET.get("paralel_model", 2) or 1))
@@ -3332,6 +3340,20 @@ class Kolam:
     def matikan_key(self, c):
         with _kunci:
             self.key_mati.add(c["key"])
+
+
+def model_kecil(m):
+    """Model kecil/cepat (mis. llama-3.1-8b-instant) yang sering merusak kode game: baris berkode rusak diulang di model besar."""
+    m = (m or "").lower()
+    return bool(re.search(r"(?:^|[-/_])(?:[1-9]|1[0-4])b\b|instant|\bnano\b", m))
+
+
+def ada_model_besar():
+    if KOLAM is None:
+        return False
+    with _kunci:
+        return any(not model_kecil(c["model"]) for c in KOLAM.kombinasi
+                   if c["id"] not in KOLAM.mati and c["key"] not in KOLAM.key_mati)
 
 
 KOLAM = None
@@ -3586,7 +3608,7 @@ RE_OBJ_JSON = re.compile(r'\{\s*"id"\s*:\s*"?(\d+)"?\s*,\s*"t"\s*:\s*"((?:[^"\\]
 
 def pakai_json(c):
     """Poin 9: balasan JSON terstruktur (bila model mendukung) agar tidak ada baris tanpa ID / komentar AI."""
-    return (SET.get("format_balasan", "otomatis") == "otomatis" and not c.get("json_tolak")
+    return (SET.get("format_balasan", "otomatis") == "otomatis" and not c.get("json_tolak") and c.get("json_gagal", 0) < 3
             and not c["model"].lower().startswith("gemma"))
 
 
@@ -3642,83 +3664,197 @@ def _kirim(c, prompt, sistem, suhu, terjemah=False):
     return teks, st
 
 
-def _kirim_mentah(c, prompt, sistem, suhu, js=False):
-    if c["prov"] == "gemini":
-        cfg = {"temperature": suhu, "maxOutputTokens": 8192}
-        if "2.5" in c["model"] and "pro" not in c["model"]:
-            cfg["thinkingConfig"] = {"thinkingBudget": 0}
-        elif _tingkat_pikir(c):
-            cfg["thinkingConfig"] = {"thinkingLevel": _tingkat_pikir(c)}
-        if js:
-            cfg["responseMimeType"] = "application/json"
-            cfg["responseSchema"] = SKEMA_GEMINI
-        payload = {"generationConfig": cfg, "safetySettings": SAFETY}
-        if c["model"].startswith("gemma"):
-            payload["contents"] = [{"parts": [{"text": f"{sistem}\n\n{prompt}" if sistem else prompt}]}]
-        else:
-            payload["contents"] = [{"parts": [{"text": prompt}]}]
-            if sistem:
-                payload["systemInstruction"] = {"parts": [{"text": sistem}]}
-        try:
-            r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
-                           headers={"x-goog-api-key": c["key"]}, timeout=120)
-        except Exception as e:
-            catat_pakai(c, ok=False)
-            return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
-        if r.status_code != 200:
-            catat_pakai(c, ok=False)
-            return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
+# ---------- Routing per penyedia (Gemini / OpenRouter / Groq): payload & validasi balasan dipisah tegas ----------
+GEMINI_SELESAI_OK = ("STOP",)
+GEMINI_BLOK = ("PROHIBITED_CONTENT", "SAFETY", "OTHER", "RECITATION", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "LANGUAGE")
+OAI_SELESAI_OK = (None, "stop", "eos", "end_turn", "stop_sequence")
+MAKS_KELUAR = 8192                  # batas token keluaran eksplisit (Gemini, OpenRouter, Groq)
+GROQ_SUHU_MAKS = 0.2                # Groq: suhu 0-0.2 agar struktur balasan konsisten
+CONTOH_JSON_OAI = (' Balas sebagai JSON, contoh: {"hasil": [{"id": 1, "t": "terjemahan baris 1"}, '
+                   '{"id": 2, "t": "terjemahan baris 2"}]}')
+RUTE = {"model": Counter(), "provider": Counter(), "turun": Counter()}     # OpenRouter: model & provider yang SEBENARNYA melayani
+_kunci_rute = threading.Lock()
+
+
+def _galat_kirim(c, e):
+    catat_pakai(c, ok=False)
+    return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
+
+
+def _payload_gemini(c, prompt, sistem, suhu, js):
+    m = c["model"].lower()
+    cfg = {"temperature": suhu, "maxOutputTokens": MAKS_KELUAR}
+    if "2.5" in m and not c.get("pikir_mundur"):
+        # kalibrasi thinkingBudget: flash/lite = 0 (tanpa berpikir), pro = minimum 128 agar token keluaran tak habis dipakai berpikir
+        cfg["thinkingConfig"] = {"thinkingBudget": 128 if "pro" in m else 0}
+    elif _tingkat_pikir(c):
+        cfg["thinkingConfig"] = {"thinkingLevel": _tingkat_pikir(c)}
+    if js:
+        cfg["responseMimeType"] = "application/json"
+        cfg["responseSchema"] = SKEMA_GEMINI
+    payload = {"generationConfig": cfg, "safetySettings": SAFETY}
+    if m.startswith("gemma"):                       # Gemma tidak mengenal systemInstruction
+        payload["contents"] = [{"role": "user", "parts": [{"text": f"{sistem}\n\n{prompt}" if sistem else prompt}]}]
+    else:
+        payload["contents"] = [{"role": "user", "parts": [{"text": prompt}]}]
+        if sistem:
+            payload["systemInstruction"] = {"parts": [{"text": sistem}]}
+    return payload
+
+
+def _kirim_gemini(c, prompt, sistem, suhu, js):
+    payload = _payload_gemini(c, prompt, sistem, suhu, js)
+    try:
+        r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
+                       headers={"x-goog-api-key": c["key"]}, timeout=120)
+    except Exception as e:
+        return _galat_kirim(c, e)
+    if r.status_code != 200:
+        catat_pakai(c, ok=False)
+        return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
+    try:
         j = r.json()
-        catat_pakai(c, (j.get("usageMetadata") or {}).get("totalTokenCount"))
-        if j.get("promptFeedback", {}).get("blockReason"):
-            return None, "BLOK"
-        cands = j.get("candidates") or []
-        if not cands:
-            return None, "KOSONG"
-        if "content" not in cands[0]:
-            return None, "BLOK" if cands[0].get("finishReason") in ("PROHIBITED_CONTENT", "SAFETY", "OTHER", "RECITATION") else "KOSONG"
-        teks = "".join(p.get("text", "") for p in cands[0]["content"].get("parts", []) if not p.get("thought")).strip()
-        if cands[0].get("finishReason") == "MAX_TOKENS":
-            return (teks + POTONG, "OK") if teks else (None, "HTTP_413:max_tokens")
-        return (teks, "OK") if teks else (None, "KOSONG")
+    except ValueError:
+        catat_pakai(c, ok=False)
+        return None, "KOSONG"
+    catat_pakai(c, (j.get("usageMetadata") or {}).get("totalTokenCount"))
+    if (j.get("promptFeedback") or {}).get("blockReason"):
+        return None, "BLOK"
+    cands = j.get("candidates") or []
+    if not cands:
+        return None, "KOSONG"
+    fr = cands[0].get("finishReason")
+    teks = "".join(p.get("text", "") for p in (cands[0].get("content") or {}).get("parts", [])
+                   if not p.get("thought")).strip()
+    if fr in GEMINI_BLOK:
+        return None, "BLOK"
+    if fr == "MAX_TOKENS":
+        return (teks + POTONG, "OK") if teks else (None, "HTTP_413:max_tokens")
+    if fr and fr not in GEMINI_SELESAI_OK:          # MALFORMED_FUNCTION_CALL / alasan lain: balasan tak dipercaya, ulang
+        return None, "KOSONG"
+    return (teks, "OK") if teks else (None, "KOSONG")
+
+
+def _model_sama(diminta, dilayani):
+    """OpenRouter kadang menambah/menghapus akhiran (:free, tanggal versi). True bila pada dasarnya model yang sama."""
+    a = re.sub(r":(free|beta|extended|nitro)$", "", (diminta or "").lower())
+    b = re.sub(r":(free|beta|extended|nitro)$", "", (dilayani or "").lower())
+    return bool(a and b) and (a == b or b.startswith(a) or a.startswith(b))
+
+
+def _payload_oai(c, prompt, sistem, suhu, js):
+    prov = c.get("prov")
+    groq = prov == "groq"
     msgs = ([{"role": "system", "content": sistem}] if sistem else []) + [{"role": "user", "content": prompt}]
-    payload = {"model": c["model"], "messages": msgs, "temperature": suhu}
+    payload = {"model": c["model"], "messages": msgs,
+               "temperature": min(suhu, GROQ_SUHU_MAKS) if groq else suhu}
+    if prov in ("groq", "openrouter"):
+        payload["max_tokens"] = MAKS_KELUAR
     if js:
         payload["response_format"] = {"type": "json_object"}
-        msgs[-1]["content"] += ' Bungkus daftarnya dalam objek: {"hasil": [...]}.'
+        isi = msgs[-1]["content"] + CONTOH_JSON_OAI
+        if "json" not in isi.lower():               # Groq menolak json_object tanpa kata "JSON" di pesan
+            isi += " Format: JSON."
+        msgs[-1]["content"] = isi
     if not c.get("pikir_mundur"):
         if "qwen3" in c["model"].lower():
             payload["reasoning_effort"] = "none"
         elif "gpt-oss" in c["model"].lower():
             payload["reasoning_effort"] = "low"
+    if prov == "openrouter":
+        cad = [m for m in c.get("cadangan") or [] if m != c["model"]]
+        if cad:
+            payload["models"] = [c["model"]] + cad[:2]       # fallback di sisi server, urutan = prioritas
+        pv = {"allow_fallbacks": True}
+        if js:
+            pv["require_parameters"] = True        # hanya provider yang benar-benar mendukung response_format
+        if SET.get("openrouter_tanpa_log", True) and not c.get("or_log_boleh"):
+            pv["data_collection"] = "deny"
+        payload["provider"] = pv
+    return payload
+
+
+def _catat_rute(c, j):
+    """OpenRouter: catat model & provider yang sebenarnya melayani; peringatkan bila diturunkan diam-diam."""
+    if c.get("prov") != "openrouter":
+        return
+    dilayani, provider = j.get("model") or "", j.get("provider") or ""
+    boleh = [c["model"]] + list(c.get("cadangan") or [])
+    with _kunci_rute:
+        if dilayani:
+            RUTE["model"][dilayani] += 1
+        if provider:
+            RUTE["provider"][provider] += 1
+        turun = dilayani and not any(_model_sama(m, dilayani) for m in boleh)
+        if turun:
+            RUTE["turun"][f"{c['model']} -> {dilayani}"] += 1
+            pertama = RUTE["turun"][f"{c['model']} -> {dilayani}"] == 1
+    c["dilayani"] = dilayani or c["model"]
+    if turun and pertama:
+        UI.info(f"  [OpenRouter] {c['model']} dilayani model lain di luar daftar: {dilayani} ({provider or '?'})")
+
+
+def _kirim_oai(c, prompt, sistem, suhu, js):
+    payload = _payload_oai(c, prompt, sistem, suhu, js)
     try:
         hd = {"Authorization": f"Bearer {c['key']}"}
         if c.get("prov") == "openrouter":
             hd.update({"HTTP-Referer": "https://github.com/Eka-Maulana/NgertiGame", "X-Title": "NgertiGame"})
         r = _http.post((c.get("base") or BASE_GROQ) + "/chat/completions", json=payload, headers=hd, timeout=120)
     except Exception as e:
-        catat_pakai(c, ok=False)
-        return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
+        return _galat_kirim(c, e)
     try:
-        catat_pakai(c, ((r.json().get("usage") or {}).get("total_tokens") if r.status_code == 200 else None),
-                    ok=r.status_code == 200)
+        j = r.json()
     except ValueError:
-        catat_pakai(c, ok=False)
+        j = None
+    tok = ((j or {}).get("usage") or {}).get("total_tokens") if r.status_code == 200 and isinstance(j, dict) else None
+    galat = (j or {}).get("error") if isinstance(j, dict) else None
+    ok = r.status_code == 200 and isinstance(j, dict) and not galat
+    catat_pakai(c, tok if ok else None, ok=ok)
     if KOLAM is not None and "id" in c:
-        try:
-            KOLAM.batas_header(c, r.headers, ((r.json().get("usage") or {}).get("total_tokens") if r.status_code == 200 else None))
-        except ValueError:
-            pass
+        KOLAM.batas_header(c, r.headers, tok if ok else None)
+    if r.status_code == 200 and galat:              # OpenRouter: HTTP 200 tapi isinya galat dari provider hulu
+        kode = galat.get("code") if isinstance(galat, dict) else None
+        kode = kode if isinstance(kode, int) and 400 <= kode <= 599 else 502
+        return None, f"HTTP_{kode}:{_ra(r)}{json.dumps(galat, ensure_ascii=False)[:2000]}"
     if r.status_code != 200:
+        low = r.text[:4000].lower()
+        if r.status_code == 400 and "json_validate_failed" in low:
+            # Groq: model gagal membuat JSON valid. Coba selamatkan failed_generation; bila tidak, ulang (bukan matikan model).
+            c["json_gagal"] = c.get("json_gagal", 0) + 1
+            try:
+                gagal = ((j or {}).get("error") or {}).get("failed_generation") or ""
+            except AttributeError:
+                gagal = ""
+            if gagal and js and json_ke_baris(gagal):
+                return gagal, "OK"
+            return None, "KOSONG"
+        if (c.get("prov") == "openrouter" and r.status_code == 404 and "data policy" in low
+                and not c.get("or_log_boleh")):
+            c["or_log_boleh"] = True               # tak ada provider tanpa-log untuk model ini: longgarkan untuk model ini saja
+            UI.info(f"  [OpenRouter] {c['model']}: tak ada provider tanpa penyimpanan data; dipakai provider biasa.")
+            return None, "KOSONG"
         return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
-    pil = r.json().get("choices") or []
-    if pil and pil[0].get("finish_reason") == "content_filter":
+    if not isinstance(j, dict):
+        return None, "KOSONG"
+    _catat_rute(c, j)
+    pil = j.get("choices") or []
+    fr = pil[0].get("finish_reason") if pil else None
+    if fr == "content_filter":
         return None, "BLOK"
     teks = ((pil[0].get("message", {}).get("content") or "") if pil else "").strip()
     teks = re.sub(r"<think>.*?</think>", "", teks, flags=re.S).strip()
-    if pil and pil[0].get("finish_reason") == "length":
+    if fr in ("length", "max_tokens"):
         return (teks + POTONG, "OK") if teks else (None, "HTTP_413:length")
+    if fr not in OAI_SELESAI_OK:                    # error / tool_calls / dll: balasan tak lengkap, jangan dipakai
+        return None, "KOSONG"
     return (teks, "OK") if teks else (None, "KOSONG")
+
+
+def _kirim_mentah(c, prompt, sistem, suhu, js=False):
+    if c["prov"] == "gemini":
+        return _kirim_gemini(c, prompt, sistem, suhu, js)
+    return _kirim_oai(c, prompt, sistem, suhu, js)
 
 
 def _tes_palsu(prompt, sistem=None):
@@ -3858,7 +3994,10 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     n = KOLAM.kena_limit(c)
                     _catat_harian(c, limit_t=int(time.time()))
                     fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
-                    w = tunggu_dari(low) or max(4.0, c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)])
+                    ra = tunggu_dari(low)
+                    w = max(4.0, c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)])
+                    if ra:                              # retry-after dari server + backoff eksponensial bila berulang
+                        w = min(120.0, max(ra, ra * (2 ** min(n - 1, 4)) if n > 1 else ra))
                     if n >= 6:                          # limit berturut-turut: istirahatkan lebih lama
                         w = max(w, 90)
                     KOLAM.dingin(c, w)
@@ -4474,7 +4613,7 @@ def _terjemah(pr, paksa, alasan, lama):
         ringkas.append(f"{'Nilai menular':<14}: {n_sebar} baris di file lain ikut dinilai"
                        + (f" | {len(konflik_nilai)} kalimat nilainya bertentangan (lihat periksa.txt)" if konflik_nilai else ""))
     BERHENTI.clear()
-    for v in PEMAKAIAN.values():
+    for v in list(PEMAKAIAN.values()) + list(RUTE.values()):
         v.clear()
     if not os.environ.get("PENERJEMAH_TES"):
         KOLAM = Kolam()
@@ -4895,7 +5034,10 @@ def _terjemah(pr, paksa, alasan, lama):
         Dibelah dua hanya bila masalahnya di BATCH: ditolak/kebesaran, atau banyak baris tak ada di balasan."""
         sisa, label, st = list(ids), "-", "OK"
         for _ in range(2):
-            teks, label, st = panggil_ai(prompt_untuk(sisa), sistem_kini(sisa), baris=len(sisa), hindari=hindari,
+            hd = hindari
+            if any(i in gagal_token for i in sisa) and ada_model_besar():
+                hd = set(hindari or ()) | {"kecil"}          # kode rusak di model kecil: ulang di model besar
+            teks, label, st = panggil_ai(prompt_untuk(sisa), sistem_kini(sisa), baris=len(sisa), hindari=hd,
                                          tandai_potong=True)
             if st == "OK":
                 pil = {}
@@ -5025,18 +5167,64 @@ def _terjemah(pr, paksa, alasan, lama):
     tot = {"ok": 0, "miss": 0, "model": Counter()}
     rv = {"ok": False}
 
+    mode_gerbang = str(SET.get("gerbang_batch", "longgar") or "mati").lower()
+    gerbang = {"beruntun": 0, "lolos": 0, "kunci": threading.Lock()}
+
+    def gerbang_catat(ids, hasil, dit, ok_format):
+        """Gerbang validasi batch. Lapis 1 = format/skema (balasan terurai, semua ID ada, tidak terpotong);
+        Lapis 2 = integritas isi (kode/tag game utuh, bukan salinan asli, bukan bahasa lain).
+        Batch yang lapis 1-nya rusak beruntun -> antrean dihentikan (fail-fast); progres batch yang lolos sudah tersimpan."""
+        l1 = ok_format and len(hasil) >= max(1, (len(ids) + 1) // 2)
+        l2 = sum(1 for i in ids if i in gagal_token)
+        with gerbang["kunci"]:
+            if l1:
+                gerbang["beruntun"] = 0
+                gerbang["lolos"] += 1
+                if not l2:
+                    gerbang["titik"] = {"batch_lolos": gerbang["lolos"], "id_terakhir": max(ids), "waktu": time.strftime("%Y-%m-%d %H:%M:%S")}
+                return
+            gerbang["beruntun"] += 1
+            n = gerbang["beruntun"]
+            batas = max(2, int(SET.get("gerbang_gagal_beruntun", 4) or 4))
+            tutup = mode_gerbang != "mati" and n >= batas
+            if tutup:
+                gerbang["tutup"] = True
+        if tutup:
+            raise RuntimeError(f"gerbang: {n} batch beruntun balasannya tidak sesuai format (Lapis 1). "
+                               "Dihentikan agar kuota tidak terbuang; progres batch yang lolos aman.")
+
     def satu_kali(ids):
         """Satu permintaan saja. -> (berhasil, miss, label, [id yang belum lolos]). Sisanya dikumpulkan lalu diulang
         bersama di akhir (jauh lebih hemat request daripada mengulang tiap batch)."""
+        if gerbang.get("tutup"):                       # gerbang sudah menutup antrean: jangan kirim lagi
+            return 0, 0, "-", list(ids)
         teks, label, st = panggil_ai(prompt_untuk(ids), sistem_kini(), baris=len(ids), tandai_potong=True)
         if st == "OK":
             pil = {}
-            dit = simpan_hasil(ids, parse_balasan(teks, set(ids), br_asli(ids), pil), pil)
+            hasil = parse_balasan(teks, set(ids), br_asli(ids), pil)
+            dit = simpan_hasil(ids, hasil, pil)
             sisa = [i for i in ids if i not in dit]
+            gerbang_catat(ids, hasil, dit, not teks.endswith(POTONG) or len(hasil) >= len(ids) - 1)
             return len(ids) - len(sisa), 0, label, sisa
         if st == "HABIS":
             raise RuntimeError("Semua kunci/model habis atau tak bisa dipakai")
         return 0, 0, label, list(ids)
+
+    def satu_ketat(ids):
+        """Mode gerbang ketat: batch dikerjakan berurutan; yang gagal cek diulang tertarget (hanya ID itu),
+        dan batch berikutnya baru jalan bila lebih dari separuh batch ini lolos kedua lapis."""
+        if gerbang.get("tutup"):
+            return 0, 0, "-", list(ids)
+        ok, miss, label = kerjakan(ids)
+        with gerbang["kunci"]:
+            if miss * 2 > len(ids):
+                gerbang["tutup"] = True
+            else:
+                gerbang["lolos"] += 1
+                gerbang["titik"] = {"batch_lolos": gerbang["lolos"], "id_terakhir": max(ids), "waktu": time.strftime("%Y-%m-%d %H:%M:%S")}
+                return ok, miss, label, []
+        raise RuntimeError(f"gerbang: {miss} dari {len(ids)} baris batch tidak lolos cek format/kode setelah diulang. "
+                           "Batch berikutnya ditahan; progres sebelumnya aman.")
 
     def sampai_tuntas(ids):
         ok, miss, label = kerjakan(ids)
@@ -5048,7 +5236,7 @@ def _terjemah(pr, paksa, alasan, lama):
         sisa_umum = []
         prog = Progres(judul, len(bs), sum(len(x) for x in bs))
         prog.mulai()
-        pool = ThreadPoolExecutor(max_workers=max(1, jumlah_pekerja()))
+        pool = ThreadPoolExecutor(max_workers=1 if fungsi is satu_ketat else max(1, jumlah_pekerja()))
         try:
             futs = {pool.submit(fungsi, b): b for b in bs}
             belum = set(futs)
@@ -5060,6 +5248,12 @@ def _terjemah(pr, paksa, alasan, lama):
                         prog.tambah(ok=ok, miss=miss, label=label)
                         sisa_umum.extend(sisa)
                     except Exception as ex:
+                        if str(ex).startswith("gerbang:"):     # gerbang validasi batch: fail-fast, simpan titik aman
+                            stat["gerbang"] = stat.get("gerbang") or str(ex)[8:].strip()
+                            prog.tambah(miss=len(futs[f]), gagal=True)
+                            pool.shutdown(wait=False, cancel_futures=True)
+                            belum = set()
+                            break
                         stat["gagal"] += 1
                         import traceback
                         tb = traceback.format_exc()
@@ -5105,8 +5299,19 @@ def _terjemah(pr, paksa, alasan, lama):
         return sisa_umum
 
     gagal_batch = 0
-    sisa1 = jalankan("Menerjemahkan", batches, satu_kali)
-    if sisa1 and not stat["henti"] and not stat["habis"]:
+    sisa1 = jalankan("Menerjemahkan", batches, satu_ketat if mode_gerbang == "ketat" else satu_kali)
+    if not stat.get("gerbang") and os.path.exists(os.path.join(pr.kerja, "gerbang_batch.json")):
+        try:
+            os.remove(os.path.join(pr.kerja, "gerbang_batch.json"))
+        except OSError:
+            pass
+    if stat.get("gerbang"):
+        try:
+            simpan_json(os.path.join(pr.kerja, "gerbang_batch.json"),
+                        dict(gerbang.get("titik") or {}, alasan=stat["gerbang"], mode=mode_gerbang))
+        except OSError:
+            pass
+    if sisa1 and not stat["henti"] and not stat["habis"] and not stat.get("gerbang"):
         sisa1 = sorted(set(sisa1))
         sebab = Counter("masih ada huruf Jepang" if i in gagal_jp else "kode game rusak" if i in gagal_token
                         else "AI menyalin teks asli" if i in gagal_sama else "jawaban bahasa Inggris" if i in gagal_ing
@@ -5130,6 +5335,9 @@ def _terjemah(pr, paksa, alasan, lama):
         akhir.append(f"{'Model':<14}: " + ", ".join(f"{m} ({n})" for m, n in tot["model"].most_common(3)))
     if ringkas_pakai():
         akhir.append(f"{'Pemakaian AI':<14}: {ringkas_pakai()}")
+    if RUTE["provider"]:
+        akhir.append(f"{'OpenRouter':<14}: dilayani " + ", ".join(f"{p_} ({n})" for p_, n in RUTE["provider"].most_common(3))
+                     + (f" | {sum(RUTE['turun'].values())}x model di luar daftar" if RUTE["turun"] else ""))
     if stat["habis"]:
         akhir.append("AI habis/tak bisa dipakai: progres aman. Tunggu reset kuota atau tambah key, lalu jalankan lagi.")
         if kosong and SET.get("lanjut_otomatis", True):
@@ -5138,6 +5346,9 @@ def _terjemah(pr, paksa, alasan, lama):
                          "(aplikasi Android; bisa dimatikan di Pengaturan)")
     elif not kosong:
         hapus_lanjut_kuota(pr)
+    if stat.get("gerbang"):
+        akhir.append(f"{'Gerbang batch':<14}: {stat['gerbang']}")
+        akhir.append(f"{'':<14}  titik aman: {os.path.join(pr.kerja, 'gerbang_batch.json')}; jalankan lagi untuk melanjutkan.")
     if gagal_batch:
         akhir.append(f"{'Batch gagal':<14}: {gagal_batch} (lihat {os.path.join(pr.kerja, 'error.log')})")
     if n_ui:
@@ -16671,7 +16882,7 @@ def aksi_kemas_apk(pr):
     stem = os.path.splitext(os.path.basename(apk))[0]
     z_luar = zipfile.ZipFile(apk)
     wadah = apk_wadah(apk)
-    tmpdir = os.path.join(pr.kerja, "_kemas")
+    tmpdir = dir_cepat(os.path.join(pr.kerja, "_kemas"), os.path.getsize(apk) * 2)
     shutil.rmtree(tmpdir, ignore_errors=True)
     os.makedirs(tmpdir)
     hasil_apk, hasil_obb = [], []
@@ -17185,6 +17396,54 @@ function bukaLog(){
     b.onclick=function(){l.remove();bukaBaris(o)};isi.appendChild(b)});
   var l=kotak("📜 Teks barusan (ketuk untuk membuka / mengubah)",isi,[["Tutup",function(){},"#555"]]);
 }
+/* notifikasi singkat di pojok kiri bawah yang tidak menghentikan game */
+var TS=null;
+function toast(h,warna){if(!document.body) return;
+  if(!TS){TS=el("div",GAYA+"left:8px;bottom:8px;display:flex;flex-direction:column;gap:6px;max-width:72vw;pointer-events:none");document.body.appendChild(TS);jagaAtas(TS)}
+  var b=el("div","background:"+(warna||"rgba(20,30,50,.88)")+";padding:7px 10px;border-radius:9px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.5);transition:opacity .4s",h);
+  TS.appendChild(b);while(TS.children.length>4) TS.removeChild(TS.firstChild);
+  setTimeout(function(){b.style.opacity="0";setTimeout(function(){if(b.parentNode) b.parentNode.removeChild(b)},450)},3600)}
+/* ---- pantau switch / variabel: notifikasi tiap kali nilainya berubah (atau jeda game dengan alert) ---- */
+var PV={mode:"mati",ids:{},jeda:false,riwayat:[],t:{},antre:[]};
+try{var svp=JSON.parse(localStorage.getItem("oct_pantau")||"null");if(svp){PV.mode=svp.mode||"mati";PV.ids=svp.ids||{};PV.jeda=!!svp.jeda}}catch(e){}
+function simpanPV(){try{localStorage.setItem("oct_pantau",JSON.stringify({mode:PV.mode,ids:PV.ids,jeda:PV.jeda}))}catch(e){}}
+function dipantau(kunci){return PV.mode==="semua"||(PV.mode==="pilih"&&!!PV.ids[kunci])}
+function nilaiTeks(v){if(v===true) return "ON";if(v===false) return "OFF";if(v==null) return "(kosong)";
+  var s;try{s=typeof v==="object"?JSON.stringify(v):String(v)}catch(e){s=String(v)}return s.length>40?s.slice(0,40)+"…":s}
+function berubah(kunci,nama,lama,baru,asal){
+  if(PV.mode==="mati"||!dipantau(kunci)) return;
+  var a=nilaiTeks(lama),b=nilaiTeks(baru);if(a===b) return;
+  var o={k:kunci,n:String(nama||""),a:a,b:b,s:asal||lokasi()||"",w:Date.now()};
+  PV.riwayat.push(o);if(PV.riwayat.length>200) PV.riwayat.shift();PV.antre.push(o);
+  var now=Date.now();if(PV.t[kunci]&&now-PV.t[kunci]<1000) return;   /* event paralel: maks 1 notifikasi/detik per kunci */
+  PV.t[kunci]=now;
+  if(PV.jeda&&PV.mode==="pilih"){alert("Berubah: "+kunci+(o.n?" "+o.n:"")+"\n"+a+"  ->  "+b+(o.s?"\n\nDari: "+o.s:"")+"\n\nGame dijeda sampai OK ditekan.");return}
+  toast("🔀 <b>"+esc(kunci)+"</b>"+(o.n?" "+esc(o.n):"")+": "+esc(a)+" → <b>"+esc(b)+"</b>"+(o.s?'<br><span style="color:#9fb3d9;font-size:11.5px">'+esc(o.s)+"</span>":""));
+}
+setInterval(function(){if(PV.antre.length){lapor({j:"var",v:PV.antre.slice(-50)});PV.antre=[]}},2000);
+function bukaRiwayatVar(){
+  var isi=el("div","");
+  if(!PV.riwayat.length) isi.appendChild(el("div","color:#cdd6f4","Belum ada perubahan yang tercatat. Nyalakan pantau dulu."));
+  PV.riwayat.slice().reverse().forEach(function(o){var d=new Date(o.w);
+    isi.appendChild(el("div","padding:7px;border-bottom:1px solid #334;font-size:13px",'<span style="color:#9fb3d9">'+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)+":"+("0"+d.getSeconds()).slice(-2)+"</span> <b>"+esc(o.k)+"</b> "+esc(o.n)+": "+esc(o.a)+" → <b>"+esc(o.b)+"</b>"+(o.s?'<br><span style="color:#9fb3d9;font-size:11.5px">'+esc(o.s)+"</span>":"")))});
+  kotak("📒 Riwayat perubahan ("+PV.riwayat.length+")",isi,[["Kosongkan",function(){PV.riwayat=[]}, "#555"],["Tutup",function(){},"#555"]]);
+}
+/* norm(teks) -> kunci baku (mis. "s12" -> "S12"), atau null bila tidak sah; contoh = petunjuk penulisan */
+function menuPantau(norm,contoh){
+  var isi=el("div","");
+  var info=el("div","color:#cdd6f4;font-size:13px;margin-bottom:6px","Notifikasi muncul di pojok kiri bawah setiap kali nilai yang dipantau berubah, lengkap dengan asal perubahannya.");isi.appendChild(info);
+  var mode={mati:"Mati",pilih:"Hanya yang dipilih",semua:"Semua (bisa ramai)"};
+  var m=[["🎚 Mode: "+mode[PV.mode]+" (ketuk untuk ganti)",function(){PV.mode=PV.mode==="mati"?"pilih":PV.mode==="pilih"?"semua":"mati";simpanPV();menuPantau(norm,contoh)}],
+    ["➕ Tambah yang dipantau ("+contoh+")",function(){var t=prompt("Tulis yang dipantau, pisahkan koma ("+contoh+"):","");if(!t) return menuPantau(norm,contoh);
+      var salah=[];t.split(",").forEach(function(x){x=x.trim();if(!x) return;var n=norm(x);if(n) PV.ids[n]=1;else salah.push(x)});
+      if(salah.length) alert("Tidak dikenali: "+salah.join(", "));if(PV.mode==="mati") PV.mode="pilih";simpanPV();menuPantau(norm,contoh)}],
+    ["⏸ Jeda game dengan alert saat berubah: "+(PV.jeda?"YA":"tidak")+" (hanya mode dipilih)",function(){PV.jeda=!PV.jeda;simpanPV();menuPantau(norm,contoh)}],
+    ["📒 Riwayat perubahan ("+PV.riwayat.length+")",bukaRiwayatVar]];
+  var ids=Object.keys(PV.ids);
+  if(ids.length) m.push(["🗑 Hapus semua yang dipilih ("+ids.join(", ").slice(0,60)+")",function(){PV.ids={};simpanPV();menuPantau(norm,contoh)}]);
+  m.forEach(function(x){var b=tombolMenu(x);b.onclick=function(){l.remove();x[1]()};isi.appendChild(b)});
+  var l=kotak("👁 Pantau perubahan variabel",isi,[["Tutup",function(){},"#555"]]);
+}
 var tbl,tbPesan;
 /* RPG Maker MV meng-nol-kan z-index semua elemen saat grafis dimulai: tombol dijaga tetap di atas kanvas */
 function jagaAtas(x){setInterval(function(){if(x.style.zIndex!=="2147483646") x.style.zIndex="2147483646"},700)}
@@ -17339,13 +17598,28 @@ function pasang(){
   var ms=Scene_Map.prototype.start;Scene_Map.prototype.start=function(){ms.apply(this,arguments);
     if(cariTempat){cariTempat=false;try{tempatAman()}catch(e){}}
     if(tunggu&&T){var t=tunggu;if(T.jenis!=="map"||$gameMap.mapId()===T.map){tunggu=false;setTimeout(function(){jalankanTarget(t==="awal")},300)}}};
+  /* pantau switch/variabel/self switch + asal perubahan (event & baris yang sedang dijalankan) */
+  var CUR=null;
+  if(window.Game_Interpreter){var gec=Game_Interpreter.prototype.executeCommand;Game_Interpreter.prototype.executeCommand=function(){var lm=CUR;CUR=this;try{return gec.apply(this,arguments)}finally{CUR=lm}}}
+  function asal(){try{if(CUR){var ev=CUR._eventId,mp=CUR._mapId||($gameMap&&$gameMap.mapId());
+    var nm=ev&&window.$dataMap&&$dataMap.events&&$dataMap.events[ev]?$dataMap.events[ev].name:"";
+    return (ev?"Map "+mp+" · Event "+ev+(nm?" "+nm:""):"Event umum / paralel")+" · baris "+((CUR._index||0)+1)}}catch(e){}var lk=lokasi();return (lk?lk+" · ":"")+"plugin/skrip"}
+  if(window.Game_Switches){var gsv=Game_Switches.prototype.setValue;Game_Switches.prototype.setValue=function(id){var a=this.value(id);var r=gsv.apply(this,arguments);
+    try{if(PV.mode!=="mati") berubah("S"+id,window.$dataSystem&&$dataSystem.switches[id],a,this.value(id),asal())}catch(e){}return r}}
+  if(window.Game_Variables){var gvv=Game_Variables.prototype.setValue;Game_Variables.prototype.setValue=function(id){var a=this.value(id);var r=gvv.apply(this,arguments);
+    try{if(PV.mode!=="mati") berubah("V"+id,window.$dataSystem&&$dataSystem.variables[id],a,this.value(id),asal())}catch(e){}return r}}
+  if(window.Game_SelfSwitches){var gss=Game_SelfSwitches.prototype.setValue;Game_SelfSwitches.prototype.setValue=function(key){var a=this.value(key);var r=gss.apply(this,arguments);
+    try{if(PV.mode!=="mati") berubah("SS"+[].concat(key).join("/"),"self switch",a,this.value(key),asal())}catch(e){}return r}}
+  function normRpgm(x){var m=/^(S|V)\s*(\d+)$/i.exec(x);if(m) return m[1].toUpperCase()+(+m[2]);m=/^SS\s*(\d+)\s*\/\s*(\d+)\s*\/\s*([ABCD])$/i.exec(x);return m?"SS"+(+m[1])+"/"+(+m[2])+"/"+m[3].toUpperCase():null}
   tombolDebug(function(){var m=[];
     if(T) m.push(["▶ Lompat ke baris yang diuji ("+T.ket+")",function(){jalankanTarget(false)}],["⏮ Jalankan event itu dari awal",function(){jalankanTarget(true)}]);
     m.push(["📜 Teks barusan ("+D.log.length+"): buka di editor / ubah",bukaLog],
       ["⏩ Turbo: "+turbo+"× (ketuk untuk ganti)",function(){turbo=turbo>=4?1:turbo*2}],
       ["⏭ Lewati dialog otomatis: "+(lewati?"NYALA":"mati"),function(){lewati=!lewati}],
       ["🗺 Teleport ke peta",teleport],["💰 Uang & barang",uangBarang],
-      ["🔀 Switch / variabel",swvar],["💾 Simpan cepat (slot 1)",simpanCepat]);
+      ["🔀 Switch / variabel",swvar],
+      ["👁 Pantau perubahan switch/variabel: "+({mati:"mati",pilih:Object.keys(PV.ids).length+" dipilih",semua:"semua"}[PV.mode]),function(){menuPantau(normRpgm,"S12, V5, SS3/12/A")}],
+      ["💾 Simpan cepat (slot 1)",simpanCepat]);
     if(SL.hilang) m.push(["🔤 Huruf tidak ada di font game: "+SL.hilang,function(){alert("Huruf ini tampil sebagai kotak kosong di game: "+SL.hilang+"\nSaat Uji main ditutup, aplikasi menawarkan untuk menggantinya dengan huruf yang aman.")}]);
     return m},
     function(){if(window.$gameMessage&&$gameMessage.isBusy()&&D.terakhir&&D.pesanI>=0) return D.terakhir;return null});
@@ -17362,7 +17636,18 @@ var T=__TARGET__;
 function pasang(){
   if(!(window.TYRANO&&TYRANO.kag&&TYRANO.kag.ftag)) return false;
   try{var mt=TYRANO.kag.ftag.master_tag.text,asli=mt.start;mt.start=function(pm){try{if(pm&&typeof pm.val==="string"){var i=amati(pm.val);catat(pm.val,i)}}catch(e){}return asli.apply(this,arguments)}}catch(e){}
-  tombolDebug(function(){var m=[["📜 Teks barusan ("+D.log.length+"): buka di editor / ubah",bukaLog]];
+  /* pantau f.* / sf.*: dibandingkan tiap 400 ms (Tyrano menulis variabel langsung lewat eval) */
+  var potret={};
+  function asalTy(){try{var st=TYRANO.kag.stat;return (st.current_scenario||"")+" · baris "+((st.current_line|0)+1)}catch(e){return ""}}
+  function ambil(){var o={};try{var f=TYRANO.kag.stat.f||{};for(var a in f) o["f."+a]=nilaiTeks(f[a])}catch(e){}
+    try{var sf=(TYRANO.kag.variable&&TYRANO.kag.variable.sf)||{};for(var b in sf) o["sf."+b]=nilaiTeks(sf[b])}catch(e){}return o}
+  setInterval(function(){if(PV.mode==="mati"){potret=null;return}var baru=ambil();
+    if(potret){for(var kk in baru) if(potret[kk]!==baru[kk]) berubah(kk,"",potret[kk]==null?null:potret[kk],baru[kk],asalTy());
+      for(var kl in potret) if(!(kl in baru)) berubah(kl,"",potret[kl],null,asalTy())}
+    potret=baru},400);
+  function normTy(x){x=x.replace(/^\s+|\s+$/g,"");return /^(f|sf)\.[\w$.\[\]]+$/.test(x)?x:(/^[A-Za-z_$][\w$]*$/.test(x)?"f."+x:null)}
+  tombolDebug(function(){var m=[["📜 Teks barusan ("+D.log.length+"): buka di editor / ubah",bukaLog],
+      ["👁 Pantau perubahan variabel: "+({mati:"mati",pilih:Object.keys(PV.ids).length+" dipilih",semua:"semua"}[PV.mode]),function(){menuPantau(normTy,"f.nama, sf.clear")}]];
     if(T&&T.storage) m.unshift(["▶ Buka skenario "+T.storage,function(){try{TYRANO.kag.ftag.startTag("jump",{storage:T.storage})}catch(e){alert(e.message)}}]);return m},
     function(){return D.terakhir&&D.terakhir.i>=0?D.terakhir:null});
   return true;
@@ -17666,6 +17951,11 @@ def proses_sesi_uji(pr):
             g = str(p.get("p") or "")[:1500]
             if g and g not in lap["galat"] and len(lap["galat"]) < 10:
                 lap["galat"].append(g)
+        elif j == "var":
+            for v in (p.get("v") or [])[-50:]:
+                if isinstance(v, dict) and v.get("k"):
+                    lap.setdefault("variabel", []).append({k: str(v.get(k) or "")[:120] for k in ("k", "n", "a", "b", "s")})
+            lap["variabel"] = lap.get("variabel", [])[-200:]
         elif j == "buka":
             x = id_dari(p.get("i"))
             if x:
@@ -18501,7 +18791,9 @@ def aksi_apk_web(pr, opsi=None):
 
     os.makedirs(DIR_APK_HASIL, exist_ok=True)
     akhir = file_apk_web(pr)
-    tmp = akhir + ".tmp"
+    tmp = os.path.join(dir_cepat(os.path.join(DIR_APK_HASIL, "_sementara"), total + 64 * 1048576),
+                       os.path.basename(akhir) + ".tmp")
+    os.makedirs(os.path.dirname(tmp), exist_ok=True)
     try:
         zip_tulis_rapi(tmp, isi)
         tanda_ok = _tandatangani(tmp)
@@ -18515,9 +18807,9 @@ def aksi_apk_web(pr, opsi=None):
     finally:
         z.close()
     if not tanda_ok:
-        os.replace(tmp, akhir[:-4] + "_belum_ditandatangani.apk")
+        shutil.move(tmp, akhir[:-4] + "_belum_ditandatangani.apk")
         return False
-    os.replace(tmp, akhir)
+    shutil.move(tmp, akhir)
     if SET.get("verifikasi_pasca_kompilasi", True):
         ok, masalah, ringkas = verifikasi_apk(akhir)
         print(("  [VERIFIKASI OK] " if ok else "  [!] VERIFIKASI GAGAL: ") + ringkas)
@@ -18743,6 +19035,44 @@ def kuantisasi_png(src, keluar, faktor):
         return False
 
 
+KOMPRES_WEBP_MIN = 150 * 1024            # gambar lebih besar dari ini dicoba WebP lossy (engine web saja)
+
+
+def _webp_android(src, keluar, mutu):
+    """Cadangan bila Pillow tanpa libwebp: Bitmap.compress(WEBP_LOSSY) Android lewat KompresGambar.kt."""
+    if os.environ.get("PENERJEMAH_TES"):
+        return False
+    try:
+        from java import jclass
+        return bool(jclass("com.oneclick.translate.KompresGambar").webp(src, keluar, int(mutu)))
+    except Exception:
+        return False
+
+
+def webp_png(src, keluar, faktor):
+    """PNG -> WebP lossy (alfa tetap), DISIMPAN DENGAN NAMA ASLI: Chromium/WebView (RPG Maker MV/MZ, TyranoScript)
+    mengenali gambar dari isinya, bukan ekstensinya. Ditolak bila selisih piksel melewati batas mutu."""
+    try:
+        from PIL import Image, features
+    except ImportError:
+        return False
+    mutu = max(70, min(90, int(faktor * 100)))
+    try:
+        with Image.open(src) as im:
+            im.load()
+            asli = im.convert("RGBA") if im.mode not in ("RGB", "RGBA") else im.copy()
+        if features.check("webp"):
+            asli.save(keluar, "WEBP", quality=mutu, method=4, alpha_quality=100, exact=False)
+        elif not _webp_android(src, keluar, mutu):
+            return False
+        with Image.open(keluar) as hasil:
+            hasil.load()
+            if hasil.size != asli.size or _galat_gambar(asli, hasil) > max(1.5, (1.0 - faktor) * 16) + 1.0:
+                return False
+        return os.path.getsize(keluar) < os.path.getsize(src)
+    except Exception:
+        return False
+
 def _video_hw_kompres(src, keluar, target_kbps, alat):
     k = video_hw()
     if not k:
@@ -18763,7 +19093,7 @@ def _video_hw_kompres(src, keluar, target_kbps, alat):
         return False
     return True
 
-def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False):
+def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
     """Kecilkan satu file media. -> (path_hasil atau None, keterangan). src = file biasa (bukan terenkripsi).
     lossless=True (gambar petak/tileset): hanya optipng, tanpa kuantisasi warna."""
     faktor = 0 if lossless else TINGKAT_KOMPRES[tingkat]
@@ -18773,6 +19103,15 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False):
         if ukuran < KOMPRES_MIN_GAMBAR:
             return None, "terlalu kecil"
         hasil = src
+        if webp and faktor and ukuran > KOMPRES_WEBP_MIN:
+            kw = keluar + ".webp"
+            if webp_png(src, kw, faktor):
+                kq = keluar + ".q.png"
+                if not (kuantisasi_png(src, kq, faktor) and os.path.getsize(kq) <= os.path.getsize(kw)):
+                    os.replace(kw, keluar)
+                    return keluar, "webp"
+                os.replace(kq, keluar)
+                return keluar, ""
         if faktor and kuantisasi_png(src, keluar, faktor):
             hasil = keluar
         elif faktor and alat.get("pngquant"):
@@ -18882,13 +19221,14 @@ def jalankan_kompres(pr, tingkat):
     if not media:
         print("Tidak ada gambar/audio/video lepas yang bisa dikompres.")
         return {}
-    tmpdir = os.path.join(cache, "_tmp")
+    tmpdir = dir_cepat(os.path.join(cache, "_tmp"))
     os.makedirs(tmpdir, exist_ok=True)
     hasil, kunci_idx = {}, threading.Lock()
     stat = Counter()
     t0 = time.time()
     henti = threading.Event()
     jeda = [0]
+    webp_boleh = bool(SET.get("kompres_webp", True)) and pr.engine in ("MV", "MZ", "TYRANO")
 
     def kerja(item):
         rel, p, ek, em, enk = item
@@ -18917,7 +19257,7 @@ def jalankan_kompres(pr, tingkat):
             src = os.path.join(tmpdir, f"d{threading.get_ident()}{em}")
             with open(src, "wb") as f:
                 f.write(mv_buka_aset(raw, kunci))
-        out, ket = kompres_satu(src, em, tingkat, alat, tmpdir, lossless=petak)
+        out, ket = kompres_satu(src, em, tingkat, alat, tmpdir, lossless=petak, webp=webp_boleh)
         simpan = ""
         if out:
             simpan = re.sub(r"[^\w.\-]", "_", rel)
@@ -18943,8 +19283,9 @@ def jalankan_kompres(pr, tingkat):
     try:
         for rel, out, ket in ex.map(kerja, media):
             selesai += 1
-            stat[ket if ket in ("ok", "cache", "sudah kecil") else "ok" if ket == "MediaCodec" else "dilewati"] += 1
+            stat[ket if ket in ("ok", "cache", "sudah kecil") else "ok" if ket in ("MediaCodec", "webp") else "dilewati"] += 1
             stat["hw"] += ket == "MediaCodec"
+            stat["webp"] += ket == "webp"
             if out:
                 hasil[rel] = out
             if selesai % 25 == 0 or selesai == len(media):
@@ -18972,7 +19313,8 @@ def jalankan_kompres(pr, tingkat):
     sesudah = sum(os.path.getsize(p) for p in hasil.values())
     print(f"  Dikecilkan: {len(hasil)} file ({stat['cache']} dari cache), dilewati: {stat['dilewati']}"
           + (f", sudah versi kecil: {stat['sudah kecil']}" if stat["sudah kecil"] else "")
-          + (f", {stat['hw']} video lewat MediaCodec" if stat["hw"] else ""))
+          + (f", {stat['hw']} video lewat MediaCodec" if stat["hw"] else "")
+          + (f", {stat['webp']} gambar jadi WebP" if stat["webp"] else ""))
     if hasil:
         print(f"  Ukuran file itu: {fmt_ukuran(sebelum)} -> {fmt_ukuran(sesudah)} (hemat {fmt_ukuran(sebelum - sesudah)})")
     return hasil
@@ -20109,6 +20451,23 @@ def ukuran_folder(path):
     return total
 
 
+def dir_cepat(bawaan, perlu=0):
+    """Folder kerja sementara di penyimpanan internal aplikasi (cacheDir Android, tanpa lapisan FUSE) bila ada
+    dan cukup ruang (perlu x 1,3 + 300 MB); selain itu `bawaan`. Hasil akhir selalu dipindah dengan shutil.move."""
+    akar = os.environ.get("NGERTI_CACHE")
+    if not akar or not SET.get("area_kerja_internal", True):
+        return bawaan
+    try:
+        bebas = ruang_bebas(akar)
+        if bebas is None or bebas < int(perlu * 1.3) + 300 * 1048576:
+            return bawaan
+        h = hashlib.md5(os.path.abspath(bawaan).encode("utf-8")).hexdigest()[:8]
+        d = os.path.join(akar, "ngerti_kerja", f"{os.path.basename(bawaan.rstrip(os.sep)) or 'x'}_{h}")
+        os.makedirs(d, exist_ok=True)
+        return d
+    except OSError:
+        return bawaan
+
 def ruang_bebas(path=None):
     p = path or ROOT
     while p and not os.path.exists(p):
@@ -20191,6 +20550,11 @@ def bersihkan_cache(mode="aman", nama=None):
                     buang(os.path.join(r, f))
             if r == r0:
                 break
+    if not nama:
+        for d in (os.path.join(os.environ.get("NGERTI_CACHE") or "", "ngerti_kerja"), os.path.join(DIR_APK_HASIL, "_sementara")):
+            if os.environ.get("NGERTI_CACHE") or d.startswith(DIR_APK_HASIL):
+                if os.path.isdir(d):
+                    buang(d)
     maks = max(1, int(SET.get("riwayat_maks", 5) or 5))
     for k in akar:
         if not os.path.isdir(k):
@@ -20511,7 +20875,150 @@ def ubah_terjemahan(pr, rel, eid, tl):
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(d, ensure_ascii=False, indent=1))
     os.replace(tmp, f)
+    db_perbarui_berkas(pr, rel, d, f)
     return {"kode_ok": kode_ok, "berubah": True}
+
+
+# ---------- Indeks SQLite proyek (_kerja/<game>/proyek.db) ----------
+# Berkas teks/*.json tetap sumber utama (dipakai ekstrak, AI, inject, editor PC, ekspor/impor). proyek.db adalah
+# indeks yang selalu disamakan dengannya: daftar kalimat per halaman (LIMIT/OFFSET) & saringan status cepat
+# tanpa memuat ribuan baris ke tampilan. Berkas yang berubah dibaca ulang otomatis (mtime + ukuran).
+DB_VERSI = "1"
+_DB_SKEMA = """
+CREATE TABLE IF NOT EXISTS info(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS berkas(rel TEXT PRIMARY KEY, mtime REAL, ukuran INTEGER);
+CREATE TABLE IF NOT EXISTS baris(rel TEXT NOT NULL, id TEXT NOT NULL, urut INTEGER, original TEXT, translation TEXT,
+    kind TEXT, pembicara TEXT, status TEXT, PRIMARY KEY(rel, id));
+CREATE INDEX IF NOT EXISTS baris_status ON baris(status, rel, urut);
+CREATE INDEX IF NOT EXISTS baris_urut ON baris(rel, urut);
+"""
+STATUS_DB = ("belum", "selesai", "bermasalah")
+_DB_KUNCI = threading.Lock()
+
+
+def file_db(pr):
+    return os.path.join(pr.kerja, "proyek.db")
+
+
+def _db_buka(pr):
+    import sqlite3
+    os.makedirs(pr.kerja, exist_ok=True)
+    c = sqlite3.connect(file_db(pr), timeout=15)
+    c.execute("PRAGMA journal_mode=TRUNCATE")        # tanpa WAL: aman di penyimpanan bersama Android (FUSE)
+    c.execute("PRAGMA synchronous=NORMAL")
+    c.executescript(_DB_SKEMA)
+    v = c.execute("SELECT v FROM info WHERE k='versi'").fetchone()
+    if not v or v[0] != DB_VERSI:
+        c.executescript("DELETE FROM berkas; DELETE FROM baris;")
+        c.execute("INSERT OR REPLACE INTO info VALUES('versi', ?)", (DB_VERSI,))
+        c.commit()
+    return c
+
+
+def status_baris(e, pola):
+    """'belum' | 'selesai' | 'bermasalah' (kode game berbeda dengan asli, atau ditandai perlu dicek)."""
+    if not selesai_baris(e):
+        return "belum"
+    t = e.get("translation") or ""
+    if t.strip() and t != e.get("original") and not tag_sama(e.get("original") or "", t, pola):
+        return "bermasalah"
+    if e.get("tanda") in ("cek", "ulang") or e.get("catatan"):
+        return "bermasalah"
+    return "selesai"
+
+
+def _db_isi_berkas(c, rel, d, st, pola):
+    c.execute("DELETE FROM baris WHERE rel=?", (rel,))
+    rows = []
+    for n, e in enumerate(_es_bagian(d)):
+        eid = e.get("id") or f"{e.get('file')}|{e.get('path')}"
+        rows.append((rel, eid, n, e.get("original") or "", e.get("translation") or "", e.get("kind") or "",
+                     e.get("pembicara") or "", status_baris(e, pola)))
+    c.executemany("INSERT OR REPLACE INTO baris VALUES(?,?,?,?,?,?,?,?)", rows)
+    c.execute("INSERT OR REPLACE INTO berkas VALUES(?,?,?)", (rel, st.st_mtime, st.st_size))
+    return len(rows)
+
+
+def sinkron_db(pr, paksa=False):
+    """Samakan proyek.db dengan teks/*.json (hanya berkas yang berubah). -> jumlah berkas yang dibaca ulang."""
+    with _DB_KUNCI:
+        c = _db_buka(pr)
+        try:
+            lama = {r: (m, u) for r, m, u in c.execute("SELECT rel, mtime, ukuran FROM berkas")}
+            ada, n, pola = set(), 0, None
+            for rel, full in _bagian_semua(pr):
+                ada.add(rel)
+                try:
+                    st = os.stat(full)
+                except OSError:
+                    continue
+                if not paksa and lama.get(rel) == (st.st_mtime, st.st_size):
+                    continue
+                try:
+                    d = baca_json(full)
+                except Exception:
+                    continue
+                if pola is None:
+                    pola = pola_engine(pr)
+                _db_isi_berkas(c, rel, d, st, pola)
+                n += 1
+            hilang = [r for r in lama if r not in ada]
+            for r in hilang:
+                c.execute("DELETE FROM baris WHERE rel=?", (r,))
+                c.execute("DELETE FROM berkas WHERE rel=?", (r,))
+            c.commit()
+            return n + len(hilang)
+        finally:
+            c.close()
+
+
+def db_perbarui_berkas(pr, rel, d, full):
+    """Dipanggil setelah satu berkas bagian ditulis (edit cepat): baris di indeks langsung ikut berubah."""
+    if not os.path.exists(file_db(pr)):
+        return
+    try:
+        with _DB_KUNCI:
+            c = _db_buka(pr)
+            try:
+                _db_isi_berkas(c, rel, d, os.stat(full), pola_engine(pr))
+                c.commit()
+            finally:
+                c.close()
+    except Exception:
+        pass
+
+
+def db_halaman(pr, status="", cari="", rel="", mulai=0, batas=50):
+    """Satu halaman daftar kalimat. -> {"baris": [...], "total": n, "hitung": {status: n}, "mulai", "batas"}"""
+    sinkron_db(pr)
+    batas = max(1, min(200, int(batas or 50)))
+    mulai = max(0, int(mulai or 0))
+    syarat, arg = [], []
+    if status in STATUS_DB:
+        syarat.append("status=?")
+        arg.append(status)
+    if rel:
+        syarat.append("rel=?")
+        arg.append(rel)
+    if cari:
+        q = "%" + str(cari).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        syarat.append("(original LIKE ? ESCAPE '\\' OR translation LIKE ? ESCAPE '\\' OR pembicara LIKE ? ESCAPE '\\')")
+        arg += [q, q, q]
+    where = (" WHERE " + " AND ".join(syarat)) if syarat else ""
+    with _DB_KUNCI:
+        c = _db_buka(pr)
+        try:
+            total = c.execute("SELECT COUNT(*) FROM baris" + where, arg).fetchone()[0]
+            rows = c.execute("SELECT rel, id, original, translation, kind, pembicara, status FROM baris" + where +
+                             " ORDER BY rel, urut LIMIT ? OFFSET ?", arg + [batas, mulai]).fetchall()
+            hitung = {s_: 0 for s_ in STATUS_DB}
+            for s_, n in c.execute("SELECT status, COUNT(*) FROM baris GROUP BY status"):
+                hitung[s_] = n
+        finally:
+            c.close()
+    return {"baris": [{"rel": r[0], "id": r[1], "asli": r[2][:400], "tl": r[3][:400], "jenis": r[4], "pembicara": r[5],
+                       "status": r[6]} for r in rows],
+            "total": total, "hitung": hitung, "mulai": mulai, "batas": batas}
 
 
 def ulang_bermasalah(pr, pilih=None):
@@ -22412,6 +22919,58 @@ def cek_ai():
         if kodes.get("WILAYAH"):
             print("  - Dibatasi wilayah: coba penyedia lain (Groq) atau VPN yang diizinkan.")
     print("(Hasil ini kondisi saat ini; kuota bisa berubah selama menerjemahkan.)")
+    if total_ok:
+        siap = [c for c, kd, _ in hasil.values() if kd == "OK"]
+        print("\n--- UJI MUTU PER PENYEDIA (1 permintaan kecil per penyedia) ---")
+        for r in eval_penyedia(siap):
+            tanda = "✓" if r["lolos"] else "✗"
+            print(f"  {tanda} {r['penyedia']} / {r['model']}: lapis 1 {'OK' if r['l1'] else 'GAGAL'}, "
+                  f"lapis 2 {'OK' if r['l2'] else 'GAGAL'}, {r['detik']} dtk"
+                  + (f", dilayani {r['dilayani']}" if r.get("dilayani") and r["dilayani"] != r["model"] else "")
+                  + (f" ({r['ket']})" if r.get("ket") else ""))
+        print(f"  Disimpan: {FILE_EVAL}")
+
+
+FILE_EVAL = os.path.join(KERJA, "eval_penyedia.json")
+EVAL_SAMPEL = [(1, "\\N[1]、今日は\\C[2]いい天気\\C[0]だね。"), (2, "金貨を\\V[5]枚手に入れた！"),
+               (3, "「待って！」\nアリスは走り出した。")]
+
+
+def eval_penyedia(kombinasi, sampel=None):
+    """Evaluasi otomatis per penyedia: 1 batch kecil berkode game ke model teratas tiap penyedia.
+    Lapis 1 = balasan terurai & semua ID ada & selesai normal; Lapis 2 = kode/tag game utuh. Hasil disimpan ke eval_penyedia.json."""
+    sampel = sampel or EVAL_SAMPEL
+    per_prov = {}
+    for c in sorted(kombinasi, key=lambda x: x.get("prio", 0)):
+        per_prov.setdefault(c["prov"], c)
+    prompt = ("Terjemahkan ke Bahasa Indonesia. Pertahankan semua kode seperti \\N[1], \\C[2], \\V[5] persis.\n"
+              + "\n".join(f"{i}|{t.replace(chr(10), '<BR>')}" for i, t in sampel))
+    out = []
+    for prov, c in per_prov.items():
+        t0 = time.time()
+        try:
+            teks, st = _kirim(c, prompt, "Kamu penerjemah game. Balas hanya baris 'ID|terjemahan'.", 0.1, terjemah=True)
+        except Exception as e:
+            teks, st = None, f"ERR:{e.__class__.__name__}"
+        r = {"penyedia": PENYEDIA.get(prov, (0, 0, prov))[2] if prov in PENYEDIA else prov, "model": c["model"],
+             "detik": round(time.time() - t0, 1), "dilayani": c.get("dilayani", ""), "l1": False, "l2": False, "ket": ""}
+        if st == "OK" and teks:
+            hasil = parse_balasan(teks, {i for i, _ in sampel})
+            r["l1"] = not teks.endswith(POTONG) and len(hasil) == len(sampel)
+            r["l2"] = r["l1"] and all(tag_sama(t.replace("\n", "<BR>"), hasil[i], KODE_RPGM) for i, t in sampel if i in hasil)
+            if not r["l1"]:
+                r["ket"] = f"{len(hasil)}/{len(sampel)} baris terurai"
+            elif not r["l2"]:
+                r["ket"] = "kode game berubah"
+        else:
+            r["ket"] = st[:80]
+        r["lolos"] = r["l1"] and r["l2"]
+        out.append(r)
+    try:
+        simpan_json(FILE_EVAL, {"waktu": time.strftime("%Y-%m-%d %H:%M:%S"), "hasil": out})
+    except OSError:
+        pass
+    return out
 # ==========================================================
 # GAMBAR / BERKAS PENGGANTI (mis. gambar yang sudah kamu terjemahkan sendiri)
 # ==========================================================
@@ -27235,6 +27794,8 @@ def menu_pengaturan():
                 ("18", f"Analisis awal cerita & tokoh: {SET['analisis_awal']}", "", "tanya | otomatis | mati"),
                 ("26", f"Format balasan AI: {SET['format_balasan']}", "", "otomatis = JSON bila model mendukung; baris = cara lama"),
                 ("33", f"Mode hemat (Gemini Batch): {yt(SET.get('mode_hemat_batch', False))}", "", "Biaya ±50%, hasil diambil belakangan (s/d 24 jam)"),
+                ("42", f"Gerbang validasi batch: {SET.get('gerbang_batch', 'longgar')}", "", "longgar = paralel, berhenti bila format rusak beruntun | ketat = berurutan | mati"),
+                ("43", f"OpenRouter tanpa penyimpanan data: {yt(SET.get('openrouter_tanpa_log', True))}", "", "data_collection: deny"),
                 ("20", f"Nama diri: {SET['aturan_nama']}", "", "romaji = nama orang/tempat/item tidak diartikan, Jepang ditulis Romaji; bebas = ikut glosarium")]),
             ("Kamus & istilah", [
                 ("12", f"Pakai kamus: {yt(SET['pakai_kamus'])}"),
@@ -27335,6 +27896,12 @@ def menu_pengaturan():
             cek_ai()
         elif p == "16":
             SET["konfirmasi_mulai"] = not SET["konfirmasi_mulai"]
+        elif p == "42":
+            urut = ["longgar", "ketat", "mati"]
+            SET["gerbang_batch"] = urut[(urut.index(SET.get("gerbang_batch", "longgar")) + 1) % 3
+                                        if SET.get("gerbang_batch") in urut else 0]
+        elif p == "43":
+            SET["openrouter_tanpa_log"] = not SET.get("openrouter_tanpa_log", True)
         elif p == "26":
             SET["format_balasan"] = "baris" if SET["format_balasan"] == "otomatis" else "otomatis"
             print("otomatis: AI diminta membalas JSON terstruktur (lebih rapi, tidak ada baris hilang/komentar); "

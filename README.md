@@ -42,6 +42,10 @@ Nama baru: **One Click Translate kini bernama NgertiGame**. Folder kerja lama (`
 | 💾 **Alat uji save** | Ubah gold, nyalakan switch, pindah peta pada save RPG Maker MV/MZ dan XP/VX/Ace (tanpa Ruby), buka galeri CG/adegan KiriKiri (`datasu.ksd`), atau aktifkan console Ren'Py. Save asli dicadangkan dulu. |
 | 🧹 **Kelola proyek & ruang** | Daftar proyek dengan ukuran, progres, dan status terbengkalai. Bersihkan file sementara dalam satu ketukan. Proses besar dicegah bila ruang tidak cukup. |
 | 🌡️ **Tidak bikin HP panas** | Video MP4 dikompres chip media HP (MediaCodec), gambar dikuantisasi tanpa program luar, file kecil & audio hemat dilewati, ffmpeg dibatasi 2 thread. Animasi berhenti dan memori dilepas saat aplikasi di latar. |
+| 🖼️ **Game web lebih ringan** | Gambar besar RPG Maker MV/MZ & TyranoScript jadi WebP saat kompres (nama berkas tetap). Sampul & pratinjau dimuat dari cache, berkas sementara dikerjakan di memori internal yang lebih cepat. |
+| 📜 **Semua kalimat** | Seluruh kalimat game dalam satu daftar yang dimuat per 50 baris, dengan saringan belum/selesai/bermasalah dan pencarian (indeks SQLite `proyek.db`). |
+| 👁️ **Pantau switch/variabel** | Saat Uji main, perubahan switch/variabel muncul sebagai notifikasi lengkap dengan event & baris yang mengubahnya. |
+| 🧭 **Jalur AI per penyedia** | Gemini, OpenRouter, dan Groq masing-masing diatur sesuai aturannya (cadangan model OpenRouter, provider tanpa penyimpanan data, JSON Groq, hanya balasan selesai normal). Gerbang validasi batch menghentikan proses bila balasan AI rusak beruntun, dan *Cek AI* menilai mutu tiap penyedia. |
 | 🔧 **Ekstraksi lebih kuat** | Godot `.res` terkompresi (RSCC), Unity MonoBehaviour tanpa typetree, KiriKiri teks tersamar & XP3 ber-XOR, save Ren'Py `defaultdict`. |
 | 🛡️ **Lebih aman** | Path arsip berbahaya (`..`) ditolak, API key disensor dari log, APK diperiksa setelah dibuat (perataan & tanda tangan), log bertingkat dengan ringkasan. |
 

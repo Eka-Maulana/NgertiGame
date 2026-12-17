@@ -76,6 +76,15 @@ def siapkan(root, dir_bin="", penanda=None):
     if dir_bin and dir_bin not in os.environ.get("PATH", ""):
         os.environ["PATH"] = dir_bin + os.pathsep + os.environ.get("PATH", "")
     _pasang_cadangan()
+    try:                                 # penyimpanan internal aplikasi (tanpa FUSE) untuk berkas sementara
+        from java import jclass
+        cache = str(jclass("com.chaquo.python.Python").getPlatform().getApplication().getCacheDir().getAbsolutePath())
+        os.environ["NGERTI_CACHE"] = cache
+        import tempfile
+        tempfile.tempdir = os.path.join(cache, "tmp")
+        os.makedirs(tempfile.tempdir, exist_ok=True)
+    except Exception:
+        pass
     t0 = time.time()
     if P is None:
         import penerjemah as modul
@@ -588,6 +597,11 @@ def sampul(folder):
         latar.paste(im, mask=im.split()[3])
         latar.thumbnail((360, 360))
         latar.save(cache, "JPEG", quality=82)
+    if os.environ.get("NGERTI_CACHE"):
+        from PIL import Image
+        with Image.open(cache) as im:
+            im.load()
+            return _url_gambar(im, 240, 75)
     with open(cache, "rb") as f:
         return "data:image/jpeg;base64," + base64.b64encode(f.read()).decode()
 
@@ -1380,6 +1394,14 @@ def pasang_pekerjaan(path, folder):
     return {"jumlah": n}
 
 
+def daftar_kalimat(folder, status="", cari="", mulai=0, batas=50):
+    """Daftar kalimat per halaman dari indeks SQLite proyek.db (disamakan otomatis dengan teks/*.json)."""
+    pr = _pr_data(folder)
+    if not P.ada_teks(pr):
+        raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    return P.db_halaman(pr, status or "", cari or "", "", int(mulai or 0), int(batas or 50))
+
+
 def ubah_entri(folder, rel, eid, tl):
     return P.ubah_terjemahan(_pr_data(folder), rel, eid, tl)
 
@@ -1570,6 +1592,8 @@ _OPSI_LANJUT = {
     "gunakan_rust_core": bool, "unity_pindai_biner": bool, "verifikasi_pasca_kompilasi": bool,
     "kecualikan_tileset_kompresi": bool, "fix_garis_hitam_webview": bool, "apk_cheat": bool, "apk_auto_dash": bool,
     "qa_sebelum_inject": bool, "atlas_otomatis": bool, "video_hardware": bool,
+    "kompres_webp": bool, "area_kerja_internal": bool, "openrouter_tanpa_log": bool,
+    "gerbang_batch": ("longgar", "ketat", "mati"),
     "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),
@@ -1857,7 +1881,12 @@ def pj_buka(folder, rel):
     p = h.pop("pratinjau", None)
     if p:
         eks = os.path.splitext(p)[1].lower()
-        if h["jenis"] == "gambar":
+        if h["jenis"] == "gambar" and os.environ.get("NGERTI_CACHE"):
+            from PIL import Image
+            with Image.open(p) as im:
+                im.load()
+                h["url"] = _url_gambar(im, 1600, 90)
+        elif h["jenis"] == "gambar":
             from PIL import Image
             with Image.open(p) as im:
                 if max(im.size) > 1600:
@@ -1894,6 +1923,57 @@ def pj_batal(folder, rel):
 
 
 # ---------------------------------------------------------------- terjemahkan gambar (pilih folder, pindai, cek & edit, buat)
+_THUMB_MAKS_BERKAS = 400
+
+
+def _url_gambar(im, maks, mutu=80):
+    """Gambar untuk tampilan: disimpan sebagai berkas .webp di cacheDir/thumbs dan dikembalikan sebagai URL file://
+    (dirender langsung oleh WebView, tanpa base64 yang menggandakan memori Python & JS).
+    Di luar aplikasi Android (tanpa NGERTI_CACHE) tetap data URL."""
+    cache = os.environ.get("NGERTI_CACHE")
+    if not cache:
+        return _data_url(im, maks)
+    import hashlib
+    from PIL import features
+    im = im.copy()
+    if max(im.size) > maks:
+        im.thumbnail((maks, maks))
+    if im.mode not in ("RGB", "RGBA"):
+        im = im.convert("RGBA")
+    buf = io.BytesIO()
+    if features.check("webp"):
+        im.save(buf, "WEBP", quality=mutu, method=3)
+        eks = ".webp"
+    elif im.mode == "RGB":
+        im.save(buf, "JPEG", quality=mutu)
+        eks = ".jpg"
+    else:
+        im.save(buf, "PNG")
+        eks = ".png"
+    data = buf.getvalue()
+    d = os.path.join(cache, "thumbs")
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, hashlib.md5(data).hexdigest() + eks)
+    if not os.path.exists(p):
+        with open(p + ".tmp", "wb") as f:
+            f.write(data)
+        os.replace(p + ".tmp", p)
+        _pangkas_thumbs(d)
+    return "file://" + p
+
+
+def _pangkas_thumbs(d):
+    try:
+        isi = [os.path.join(d, f) for f in os.listdir(d)]
+        if len(isi) <= _THUMB_MAKS_BERKAS:
+            return
+        isi.sort(key=lambda x: os.path.getmtime(x))
+        for x in isi[:len(isi) - _THUMB_MAKS_BERKAS * 3 // 4]:
+            os.remove(x)
+    except OSError:
+        pass
+
+
 def _data_url(im, maks):
     import base64
     from PIL import Image
@@ -1922,7 +2002,7 @@ def gbr_folder(folder):
 def gbr_kecil(folder, rel, maks=160):
     """Gambar game (format apa pun yang terbaca) sebagai data URL kecil."""
     _, h = P._gbr_buka(_pr_data(folder), rel)
-    return _data_url(h["gambar"], int(maks))
+    return _url_gambar(h["gambar"], min(int(maks), 720) if os.environ.get("NGERTI_CACHE") else int(maks))
 
 
 def gbr_pilih(folder, pilihan):
@@ -1941,7 +2021,7 @@ def gbr_daftar(folder):
 
 def gbr_pratinjau(folder, rel, maks=720):
     hasil, asli = P.gbr_render(_pr_data(folder), rel)
-    return {"asli": _data_url(asli, int(maks)), "hasil": _data_url(hasil, int(maks)), "ukuran": list(asli.size)}
+    return {"asli": _url_gambar(asli, int(maks)), "hasil": _url_gambar(hasil, int(maks)), "ukuran": list(asli.size)}
 
 
 def gbr_ubah(folder, rel, i=None, ubah=None):
@@ -2007,7 +2087,7 @@ def aktivitas_hapus_riwayat():
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
-_BOLEH_LATAR = ("qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+_BOLEH_LATAR = ("daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
@@ -2216,7 +2296,7 @@ _BOLEH = {"qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_a
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
-          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "cek_inject": cek_inject,
+          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 

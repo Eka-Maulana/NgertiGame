@@ -490,6 +490,11 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | `qa_sebelum_inject` | true | Asisten QA dijalankan otomatis sebelum Inject. |
 | `video_hardware` | true | Kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec); gagal → ffmpeg. |
 | `video_tinggi_maks` | 0 | Saat kompres video, kecilkan resolusi ke tinggi ini (0 = resolusi asli). |
+| `kompres_webp` | true | Kompres (MV/MZ/TyranoScript): gambar > 150 KB disimpan WebP lossy bila lebih kecil dari hasil kuantisasi; nama berkas tetap `.png`. |
+| `area_kerja_internal` | true | Android: berkas sementara kompres & kemas APK dikerjakan di penyimpanan internal aplikasi (bila ruang cukup), lalu hasilnya dipindah. |
+| `gerbang_batch` | longgar | Gerbang validasi batch terjemahan: `longgar` (paralel, berhenti bila format balasan rusak beruntun) / `ketat` (berurutan, batch berikutnya ditahan sampai batch ini lolos) / `mati`. |
+| `gerbang_gagal_beruntun` | 4 | Mode longgar: jumlah batch beruntun dengan format rusak sebelum antrean dihentikan. |
+| `openrouter_tanpa_log` | true | OpenRouter: kirim `provider.data_collection: "deny"` (hanya provider yang tidak menyimpan data). |
 | `atlas_otomatis` | true | Terjemahkan gambar: atlas/sprite sheet dipecah per potongan sebelum dibaca AI (lihat bagian 19). |
 | `fix_garis_hitam_webview` | true | Menu W: sisipkan `OCG_TILE_FIX` ke `index.html`. |
 | `mode_render_apk` | tajam | `tajam` (NEAREST + pixelated, untuk pixel-art) / `halus` (hanya ROUND_PIXELS, untuk ilustrasi HD). |
@@ -791,7 +796,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
-- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; anti-panas (kuantisasi PNG di dalam proses, ffmpeg 2 thread, video MP4 lewat MediaCodec, jeda animasi di latar, onTrimMemory); alat uji save (LZString, Ruby Marshal, debug Ren'Py, flag galeri KiriKiri .ksd); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
+- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA (lokal + audit gaya bahasa AI, tombol pulihkan kode di editor); penerjemah atlas / sprite sheet; anti-panas (kuantisasi PNG di dalam proses, ffmpeg 2 thread, video MP4 lewat MediaCodec, jeda animasi di latar, onTrimMemory); alat uji save (LZString, Ruby Marshal, debug Ren'Py, flag galeri KiriKiri .ksd); WebP untuk engine web, cache gambar tampilan, area kerja internal; indeks SQLite + ruang "Semua kalimat"; peringatan perubahan switch/variabel di Uji main; jalur AI per penyedia (Gemini/OpenRouter/Groq) + gerbang validasi batch + evaluasi per penyedia; kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
 - **2026.12.13-j** (aplikasi 1.2.1)
   - **Uji main pintar** (MV/MZ): teks yang tampil dicatat, laporan sesi (cakupan, teks lolos, kepanjangan, huruf hilang, galat), ketuk 📝 → editor, **pratinjau tanpa inject**, alat penguji (turbo, lewati dialog, teleport, uang & barang). Teks lolos dipasang lewat plugin `OCT_TeksLolos.js` saat Inject.
   - **Profil tokoh**, **ringkasan game** di tab Periksa, **edit dari PC lewat Wi-Fi**.
@@ -988,6 +993,31 @@ Saat *Terjemahkan gambar* memindai, gambar yang merupakan atlas dipecah dulu per
 - **Memori**: `bebaskan_memori()` membuang cache yang bisa dibangun ulang (arsip terbuka, font, glosarium) dan menjalankan `gc.collect()` setelah ekstrak, pindai gambar, kompres, dan saat Android mengirim `onTrimMemory` (WebView juga membuang cache-nya).
 - **Aplikasi di latar / layar mati**: semua animasi CSS dijeda (`body.app-hidden`), polling proses diperlambat ke 4 detik, pemeriksa tombol kembali berhenti.
 
+### Gambar WebP, cache gambar tampilan, area kerja internal
+- **WebP untuk engine web** (MV/MZ/TyranoScript, `kompres_webp`): gambar > 150 KB dicoba disimpan WebP lossy (mutu 70–90 sesuai tingkat kompres; di Android lewat `KompresGambar.kt`, di PC lewat Pillow). Hasil dipakai hanya bila lebih kecil dari kuantisasi PNG dan lolos pemeriksaan mutu. Nama berkas tetap `.png`: Chromium/WebView mengenali isi gambar, termasuk saat dibuka lewat blob setelah dekripsi MV.
+- **Cache gambar tampilan**: sampul game, pratinjau gambar, dan gambar di penjelajah tidak lagi dikirim ke tampilan sebagai teks base64 besar, tetapi ditulis sekali sebagai berkas WebP di `cacheDir/thumbs/` (maks. 400 berkas) lalu dimuat sebagai `file://`.
+- **Area kerja internal** (`area_kerja_internal`, `dir_cepat`): kompres dan kemas APK memakai `cacheDir/ngerti_kerja/` bila ruangnya cukup (kebutuhan × 1,3 + 300 MB), lalu hasilnya dipindah ke folder kerja. *Bersihkan file sementara* ikut menghapusnya.
+
+### Indeks SQLite `proyek.db` dan "Semua kalimat"
+- `teks/*.json` tetap sumber utama (ekstrak, inject, editor PC, ekspor/impor tidak berubah). `_kerja/<game>/proyek.db` adalah **indeks** yang dibangun dari berkas itu: tabel `berkas` (mtime & ukuran) dan `baris` (id, asli, terjemahan, jenis, pembicara, status `belum`/`selesai`/`bermasalah`).
+- Sinkron otomatis: hanya berkas yang mtime/ukurannya berubah yang dibaca ulang; edit dari aplikasi langsung memperbarui indeks. Mode jurnal `TRUNCATE` (aman di penyimpanan FUSE Android).
+- Aplikasi: ruang **Semua kalimat** (grup Periksa) menampilkan seluruh kalimat game per 50 baris (gulir untuk memuat lagi), dengan saringan status dan pencarian. Ketuk satu baris untuk mengeditnya.
+- `editor.html`: draf disimpan dengan jeda 800 ms (tidak menulis tiap ketukan), dan langsung disimpan saat halaman ditutup/disembunyikan.
+
+### Uji main: peringatan perubahan switch/variabel
+- Panel debug (MV/MZ dan TyranoScript) punya menu **👁 Pantau perubahan switch/variabel**: *mati*, *hanya yang dipilih*, atau *semua*. Setiap perubahan memunculkan notifikasi kecil di layar, contoh `🔀 V5 Uang: 0 → 42 · Map 3 · Event 7 Penjaga · baris 12` (MV/MZ mencatat event dan baris perintah yang mengubahnya; TyranoScript memantau `f.*`/`sf.*`). Maksimal 1 notifikasi per detik per variabel.
+- Riwayat perubahan bisa dilihat di panel dan ikut dilaporkan ke laporan sesi Uji main (`variabel`, 200 terakhir).
+
+### Jalur AI per penyedia dan gerbang validasi batch
+Payload dan pemeriksaan balasan kini dipisah tegas per penyedia (`_kirim_gemini`, `_kirim_oai` + `_payload_oai`):
+- **Gemini**: instruksi sistem lewat `systemInstruction` (Gemma digabung ke prompt), `responseMimeType` + `responseSchema` untuk batch terjemahan, `maxOutputTokens` 8192. Balasan hanya dipercaya bila `finishReason` = `STOP`; `MAX_TOKENS` → baris terakhir dibuang dan diulang; `SAFETY`/`RECITATION`/`BLOCKLIST`/… → pindah penyedia; `MALFORMED_FUNCTION_CALL` dan alasan lain → diulang. Kalibrasi berpikir: 2.5 Flash/Lite `thinkingBudget` 0, 2.5 Pro 128 (minimum), Gemini 3+ `thinkingLevel` minimal/low.
+- **OpenRouter**: array `models` (model utama + 2 cadangan dari daftar model OpenRouter kamu) agar fallback terjadi di server dalam satu request; `provider` = `allow_fallbacks: true`, `require_parameters: true` (saat meminta JSON), `data_collection: "deny"` (bisa dimatikan; bila sebuah model tak punya provider tanpa-log, model itu otomatis memakai provider biasa); `max_tokens` eksplisit. HTTP 200 yang berisi objek `error` diperlakukan sebagai galat sesuai kodenya. `model` dan `provider` di balasan dicatat; bila model yang melayani di luar daftar (turun diam-diam) muncul peringatan, dan ringkasan akhir menampilkan provider yang melayani. Transformasi `middle-out` tidak dipakai (bisa membuang kalimat di tengah batch; batch kebesaran dibelah).
+- **Groq**: suhu dibatasi 0–0,2; mode `json_object` selalu disertai kata "JSON" dan contoh objek; 400 `json_validate_failed` tidak lagi mematikan model: `failed_generation` diselamatkan bila bisa diurai, bila tidak diulang, dan setelah 3 kali model itu memakai format baris. `finish_reason` harus `stop` (`length` = terpotong). Header `x-ratelimit-*` tetap dipakai untuk menunggu sebelum kena 429; `retry-after` dihormati dan dikalikan (backoff eksponensial) bila limit berulang.
+- **Model kecil → besar**: baris yang kode game-nya rusak diulang dengan menghindari model kecil (`8b`, `instant`, `nano`, …) bila ada model besar yang aktif.
+- **Gerbang validasi batch** (`gerbang_batch`): Lapis 1 = balasan terurai, ID lengkap (≥ separuh), tidak terpotong; Lapis 2 = kode/tag game utuh, bukan salinan asli, bukan bahasa lain. Hanya ID yang gagal yang diulang (tertarget). *Longgar*: batch paralel, antrean dihentikan bila `gerbang_gagal_beruntun` batch beruntun gagal Lapis 1 (fail-fast, kuota tidak terbuang). *Ketat*: batch berurutan; batch berikutnya baru dikirim bila lebih dari separuh batch ini lolos setelah diulang. Saat berhenti, titik aman (batch lolos terakhir) ditulis ke `_kerja/<game>/gerbang_batch.json`; progres yang sudah lolos tetap tersimpan, jalankan lagi untuk melanjutkan.
+- **Evaluasi otomatis per penyedia**: menu *Cek AI* kini juga mengirim 1 batch kecil berkode (`\N[1]`, `\C[2]`, `\V[5]`, pindah baris) ke model teratas tiap penyedia dan menilai Lapis 1 & 2 serta waktu balas. Hasil di `eval_penyedia.json`.
+- Belum: memangkas instruksi sistem khusus Groq ke < 350 token. Instruksi sistem terjemahan berisi glosarium & profil tokoh per game, jadi panjangnya mengikuti game.
+
 ### Ekstraksi & keamanan
 - Godot `.res`/`.scn` terkompresi **RSCC** (FastLZ/Deflate/Zstd) dibuka dan dikemas ulang (Deflate).
 - Unity MonoBehaviour tanpa typetree dipindai mentah (`unity_pindai_biner`), ditulis ulang dengan `set_raw_data` dan diverifikasi.
@@ -1000,4 +1030,4 @@ Saat *Terjemahkan gambar* memindai, gambar yang merupakan atlas dipecah dulu per
 ### Belum dikerjakan (dan alasannya)
 - **Runtime native untuk porting** (Ren'Py, mkxp-z, Kirikiroid2, Godot, EasyRPG) dan **debug tester native**: butuh membangun dan memaketkan mesin game utuh per engine; di luar cakupan perubahan ini. Game XP/VX/Ace tetap disarankan lewat JoiPlay.
 - **Dekripsi cxdec / NeXAS / Entis / Siglus versi baru**: kunci & algoritma berbeda per judul; tanpa contoh game tidak bisa diuji dengan benar.
-- **Migrasi penyimpanan teks ke SQLite + halaman bertahap di editor**: format `teks/*.json` dipakai di seluruh alur (ekstrak, terjemahkan, inject, editor PC, ekspor/impor, tes), jadi perpindahan perlu rancangan migrasi tersendiri agar proyek lama tetap terbaca.
+- **SQLite sebagai penyimpanan utama**: dikerjakan sebagai *indeks* (`proyek.db`) dengan halaman bertahap di aplikasi; `teks/*.json` tetap sumber utama karena dipakai seluruh alur dan editor PC, jadi proyek lama tetap terbaca tanpa migrasi.

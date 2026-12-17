@@ -1,6 +1,6 @@
 """Uji aturan mutu terjemahan: sapaan Jepang, kata ganti per pasangan tokoh, onomatope, dan isi prompt AI
 (panggil_ai diganti tiruan, tidak memakai kuota). Pakai: python tests/tes_mutu.py <folder_sampel>"""
-import os, sys, re, io, contextlib
+import os, sys, re, io, json, contextlib
 R = os.path.abspath(sys.argv[1])
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -114,4 +114,56 @@ assert open(os.path.join(pr.kerja, "bahasa_tujuan.txt")).read().strip() == "Ingg
 e = {"original": "おはよう、みんな元気？", "translation": "Selamat pagi, apa kamu sudah makan di sini?", "kind": "dialog"}
 assert "inggris" in P.cek_mutu(e, [], P.pola_engine(pr)), P.cek_mutu(e, [], P.pola_engine(pr))
 P.SET["bahasa_tujuan"] = "Indonesia"
+# 6. gerbang validasi batch: balasan rusak beruntun -> berhenti (fail-fast) + titik aman; mode ketat berurutan
+def kosongkan():
+    data = P.muat_entries(pr)
+    contoh = next(e for e in data["entries"] if e.get("kind", "dialog") == "dialog" and e["original"].strip())
+    while len(data["entries"]) < 24:
+        e2 = dict(contoh, original=f"これはテスト文{len(data['entries'])}番です。", path=contoh.get("path", "") + f"/x{len(data['entries'])}")
+        e2.pop("id", None)
+        data["entries"].append(e2)
+    for e in data["entries"]:
+        e["translation"] = ""
+    P.simpan_teks(pr, data)
+    data = P.muat_entries(pr)
+    return sum(1 for e in data["entries"] if e["original"].strip())
+panggil = []
+def rusak(p, sistem=None, **kw):
+    if "TERJEMAHKAN:\n" not in p:
+        return "-", "tiruan", "OK"
+    panggil.append(p)
+    return "maaf|aku tidak bisa\nini|bukan format", "tiruan", "OK"
+lama_set = {k: P.SET.get(k) for k in ("maks_baris_batch", "pekerja", "gerbang_batch", "gerbang_gagal_beruntun")}
+P.SET.update({"maks_baris_batch": 2, "pekerja": 1, "gerbang_batch": "longgar", "gerbang_gagal_beruntun": 3})
+n_baris = kosongkan()
+P.panggil_ai = rusak
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.terjemah(pr)
+assert len(panggil) == 3 and n_baris > 8, (len(panggil), n_baris, buf.getvalue()[-1500:])
+assert "Gerbang batch" in buf.getvalue() and os.path.exists(os.path.join(pr.kerja, "gerbang_batch.json"))
+# mode ketat: batch 1 lolos, batch 2 rusak -> batch 3 dst. tidak dikirim
+panggil.clear()
+def separuh(p, sistem=None, **kw):
+    if "TERJEMAHKAN:\n" not in p:
+        return "-", "tiruan", "OK"
+    panggil.append(p)
+    if len(panggil) == 1:
+        isi = p.split("TERJEMAHKAN:\n", 1)[1]
+        return "\n".join(b.split("|", 1)[0] + "|" + re.sub(r"[^\x00-\x7f{}<>]+", "kata ", b.split("|", 1)[1]).strip()
+                         for b in isi.splitlines() if "|" in b), "tiruan", "OK"
+    return "maaf|tidak\nx|y", "tiruan", "OK"
+P.SET["gerbang_batch"] = "ketat"
+kosongkan()
+P.panggil_ai = separuh
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.terjemah(pr)
+data = P.muat_entries(pr)
+jadi = sum(1 for e in data["entries"] if "kata" in e["translation"])
+assert jadi >= 1 and "Gerbang batch" in buf.getvalue() and "Batch berikutnya ditahan" in buf.getvalue(), buf.getvalue()[-800:]
+titik = json.load(open(os.path.join(pr.kerja, "gerbang_batch.json")))
+assert titik["mode"] == "ketat" and titik["batch_lolos"] == 1, titik
+P.SET.update(lama_set)
+print("gerbang batch: longgar berhenti setelah 3 balasan rusak; ketat menahan batch berikutnya")
 print("LULUS tes_mutu")
