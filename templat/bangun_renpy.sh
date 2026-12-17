@@ -134,10 +134,22 @@ export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy RAPT_NO_TERMS=1
 unset ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK ANDROID_NDK_LATEST_HOME NDK_HOME
 HASIL="$KERJA/hasil_apk"
 rm -rf "$HASIL"
-set +e
-(cd "$SDK" && ./renpy.sh launcher android_build "$P" --destination "$HASIL") 2>&1 \
-  | tr '\r' '\n' | grep -v -E '^(Writing|Building|Scanning|Copying) .* - [0-9]+ of [0-9]+' | tee "$KERJA/log_bangun.txt" | tail -60
-set -e
+bangun() {
+  set +e
+  (cd "$SDK" && ./renpy.sh launcher android_build "$P" --destination "$HASIL") 2>&1 \
+    | tr '\r' '\n' | grep -v -E '^(Writing|Building|Scanning|Copying) .* - [0-9]+ of [0-9]+' | tee "$KERJA/log_bangun.txt" | tail -60
+  set -e
+}
+bangun
+# Android SDK runner berisi folder ndk/ versi baru; Gradle lama lalu meminta NDK persis versinya
+# (mis. 21.3.6528147) untuk strip simbol. Pasang versi yang diminta, lalu bangun ulang sekali.
+NDKV=$(grep -oE 'No version of NDK matched the requested version [0-9.]+' "$KERJA/log_bangun.txt" | grep -oE '[0-9.]+$' | head -1 || true)
+if [ -n "$NDKV" ]; then
+  echo "== Memasang NDK $NDKV yang diminta Gradle, lalu bangun ulang"
+  JAVA_HOME="${JAVA_SM:-${JAVA_HOME:-}}" "$SM" --sdk_root="$ASDK" "ndk;$NDKV" > /dev/null
+  rm -rf "$HASIL"
+  bangun
+fi
 APK=$(ls -S "$HASIL"/*.apk "$RAPT"/bin/*.apk 2>/dev/null | grep -v -- '-debug' | head -1 || true)
 [ -n "$APK" ] || { echo "APK tidak dihasilkan (lihat $KERJA/log_bangun.txt)" >&2; exit 1; }
 python3 - "$APK" "$VERSI" <<'PY'
