@@ -1,0 +1,339 @@
+"""Uji jalur AI dengan penyedia tiruan (tanpa internet, tanpa kuota): kuota harian habis, HTTP 429 (limit per menit,
+retry-after, backoff, permintaan kebesaran), key ditolak, galat jaringan, dan balasan AI yang rusak
+(bukan JSON, kosong, terpotong, menolak, JSON setengah jadi). Terakhir alur Terjemahkan utuh: kuota habis di tengah
+jalan -> berhenti rapi, progres batch yang lolos tersimpan, jadwal lanjut otomatis dicatat.
+Pakai: python tests/tes_ai.py <folder_sampel>"""
+import os, sys, io, re, json, time, contextlib
+R = os.path.abspath(sys.argv[1])
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+os.makedirs(R, exist_ok=True)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import penerjemah as P
+P.muat_pengaturan()
+P.SET.update({"jeda_min": 0, "fase_jeda": [0, 0, 0, 0, 0, 0], "tunggu_utama": 0, "maks_tunggu": 3,
+              "analisis_awal": "mati", "mode_mesin": "ai", "pekerja": 1})
+lulus = []
+
+
+def ok(nama):
+    lulus.append(nama)
+    print("  ok:", nama)
+
+
+# ---------- penyedia tiruan: tiap permintaan dijawab oleh fungsi 'jawab' yang dipasang per uji ----------
+class Jawab:
+    def __init__(self, kode, isi, hd=None):
+        self.status_code, self._isi, self.headers = kode, isi, hd or {}
+        self.text = isi if isinstance(isi, str) else json.dumps(isi)
+
+    def json(self):
+        if isinstance(self._isi, str):
+            raise ValueError("bukan json")
+        return self._isi
+
+
+kiriman = []
+
+
+class HttpPalsu:
+    jawab = None
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        key = (headers or {}).get("x-goog-api-key") or (headers or {}).get("Authorization", "").replace("Bearer ", "")
+        model = url.split("/models/")[1].split(":")[0] if "/models/" in url else (json or {}).get("model", "")
+        kiriman.append((key, model))
+        return HttpPalsu.jawab(key, model, json)
+
+
+def gemini_ok(teks):
+    return Jawab(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": teks}]}}]})
+
+
+def oai_ok(teks, fr="stop"):
+    return Jawab(200, {"choices": [{"finish_reason": fr, "message": {"content": teks}}], "usage": {"total_tokens": 10}})
+
+
+def kolam(*kombinasi):
+    """Kolam berisi kombinasi (label, prov, key, model) tanpa menghubungi server daftar model."""
+    k = P.Kolam()
+    for n, (label, prov, key, model) in enumerate(kombinasi):
+        k.kombinasi.append({"id": f"{label}:{model}", "prov": prov, "key": key, "label": label, "model": model,
+                            "base": None if prov == "gemini" else (P.BASE_OPENROUTER if prov == "openrouter" else P.BASE_GROQ),
+                            "cadangan": [], "prio": (0 if prov == "gemini" else 1000) + (n if prov != "gemini" else 0),
+                            "jeda_dasar": 0.0, "jeda_bawah": 0.0, "awal": [], "limit_t": 0.0, "fase": 0, "lancar": 0,
+                            "next": 0.0, "last_used": 0.0, "busy": 0})
+    P.KOLAM = k
+    kiriman.clear()
+    return k
+
+
+def panggil(prompt="1|こんにちは", **kw):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        hasil = P.panggil_ai(prompt, "sistem", **kw)
+    return hasil, buf.getvalue()
+
+
+http_lama, P._http = P._http, HttpPalsu()
+tes_lama = os.environ.pop("PENERJEMAH_TES")          # jalur AI sungguhan (bukan balasan uji bawaan)
+try:
+    # ---------- kuota harian habis: kombinasi itu dimatikan, pindah ke key lain ----------
+    k = kolam(("G1", "gemini", "kg1", "gemini-2.5-flash"), ("G2", "gemini", "kg2", "gemini-2.5-flash"))
+    HttpPalsu.jawab = lambda key, model, js: (
+        Jawab(429, {"error": {"code": 429, "message": "Quota exceeded for metric: generate_content_free_tier_requests, "
+                                                       "limit: 250, quota_id: GenerateRequestsPerDayPerProjectPerModel-FreeTier"}})
+        if key == "kg1" else gemini_ok("1|Halo"))
+    (teks, label, st), log = panggil()
+    assert (teks, label, st) == ("1|Halo", "G2:gemini-2.5-flash", "OK"), (teks, label, st)
+    assert "G1:gemini-2.5-flash" in k.mati and "G2:gemini-2.5-flash" not in k.mati and "[Kuota habis] G1" in log
+    harian = P.baca_pakai_harian()["key"][P.sidik_key("kg1")]
+    assert harian.get("habis") and harian.get("habis_model") == ["gemini-2.5-flash"], harian
+    # kuota semua kombinasi habis: berhenti dengan status HABIS (tidak berputar 40 kali / menunggu lama)
+    k = kolam(("G1", "gemini", "kg1", "gemini-2.5-flash"), ("Q1", "groq", "kq1", "llama-3.3-70b-versatile"))
+    HttpPalsu.jawab = lambda key, model, js: (
+        Jawab(429, {"error": {"message": "limit: 0, per day"}}) if key == "kg1"
+        else Jawab(429, {"error": {"message": "Rate limit reached for model on tokens per day (TPD): Limit 100000, Used 99990"}}))
+    t0 = time.time()
+    (teks, label, st), _ = panggil()
+    assert (teks, label, st) == (None, None, "HABIS") and len(kiriman) == 2 and time.time() - t0 < 2, (st, kiriman)
+    assert k.mati == {"G1:gemini-2.5-flash", "Q1:llama-3.3-70b-versatile"}
+    # OpenRouter: 402 (saldo/kredit) mematikan kombinasi; kuota gratis harian per akun mematikan SEMUA model :free key itu
+    k = kolam(("R1", "openrouter", "kr1", "a/m1:free"), ("R1", "openrouter", "kr1", "b/m2:free"),
+              ("R1", "openrouter", "kr1", "c/m3"), ("R2", "openrouter", "kr2", "a/m1:free"))
+    HttpPalsu.jawab = lambda key, model, js: (
+        Jawab(429, {"error": {"message": "Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day"}})
+        if key == "kr1" and model.endswith(":free") else
+        Jawab(402, {"error": {"message": "Insufficient credits"}}) if model == "c/m3" else oai_ok("1|Hai"))
+    (teks, label, st), _ = panggil()
+    assert (teks, st) == ("1|Hai", "OK") and label == "R2:a/m1:free", label
+    assert {"R1:a/m1:free", "R1:b/m2:free"} <= k.mati and "R2:a/m1:free" not in k.mati
+    assert ("kr1", "b/m2:free") not in kiriman, kiriman                # dimatikan tanpa sempat dicoba
+    ok("kuota habis: kombinasi dimatikan, pindah key/model; semua habis -> HABIS cepat; 402 & kuota :free OpenRouter")
+
+    # ---------- HTTP 429 limit per menit: istirahat sesuai retry-after, backoff bila berulang, tidak dimatikan ----------
+    k = kolam(("G1", "gemini", "kg1", "gemini-2.5-flash"), ("G2", "gemini", "kg2", "gemini-2.5-flash"))
+    hit = {"kg1": 0}
+
+    def menit(key, model, js):
+        if key == "kg1":
+            hit["kg1"] += 1
+            return Jawab(429, {"error": {"code": 429, "message": "Resource exhausted. Please try again later.",
+                                         "details": [{"retryDelay": "7s"}]}}, {"retry-after": "7"})
+        return gemini_ok("1|Halo")
+    HttpPalsu.jawab = menit
+    t0 = time.time()
+    (teks, label, st), log = panggil()
+    c1 = next(c for c in k.kombinasi if c["key"] == "kg1")
+    tunggu1 = k.cooldown[c1["id"]] - t0
+    assert st == "OK" and label == "G2:gemini-2.5-flash" and not k.mati and c1["fase"] == 1 and c1["lim_n"] == 1
+    assert 7 <= tunggu1 <= 9.5, tunggu1                                 # retry-after 7 dtk (+1 dtk jaga-jaga)
+    assert "[Limit/menit] G1" in log and P.baca_pakai_harian()["key"][P.sidik_key("kg1")].get("limit_t")
+    k.cooldown[c1["id"]] = 0                                            # limit kedua berturut-turut: waktu tunggu digandakan
+    c2 = next(c for c in k.kombinasi if c["key"] == "kg2")
+    c2["next"] = time.time() + 30                                       # G2 sedang menjaga jarak: G1 dicoba lebih dulu
+    k.cooldown[c2["id"]] = 0
+    t0 = time.time()
+    hasil, _ = panggil()
+    assert c1["lim_n"] == 2 and 15 <= k.cooldown[c1["id"]] - t0 <= 18, k.cooldown[c1["id"]] - t0
+    assert hasil == (None, None, "HABIS")                               # sisa hanya kombinasi yang menunggu > maks_tunggu
+    k.sukses(c1)
+    assert c1["lim_n"] == 0
+    # batas header Groq habis -> ditunggu SEBELUM kena 429
+    k = kolam(("Q1", "groq", "kq1", "llama-3.3-70b-versatile"))
+    HttpPalsu.jawab = lambda key, model, js: Jawab(200, {"choices": [{"finish_reason": "stop", "message": {"content": "1|Hai"}}],
+                                                         "usage": {"total_tokens": 10}},
+                                                   {"x-ratelimit-remaining-requests": "0", "x-ratelimit-reset-requests": "12.5s"})
+    t0 = time.time()
+    (teks, label, st), _ = panggil()
+    assert st == "OK" and 12 <= k.cooldown["Q1:llama-3.3-70b-versatile"] - t0 <= 13.5
+    # 429 karena permintaan terlalu besar: BLOK (pemanggil membelah batch), bukan ditunggu atau dimatikan
+    k = kolam(("Q1", "groq", "kq1", "llama-3.1-8b-instant"))
+    HttpPalsu.jawab = lambda key, model, js: Jawab(429, {"error": {"message": "Request too large for model: Limit 6000, Requested 9000"}})
+    (teks, label, st), _ = panggil()
+    assert st == "BLOK" and len(kiriman) == 1 and not k.mati and not k.cooldown
+    # OpenRouter: HTTP 200 berisi galat 429 dari provider hulu diperlakukan seperti 429
+    k = kolam(("R1", "openrouter", "kr1", "a/m1:free"), ("R2", "openrouter", "kr2", "a/m1:free"))
+    HttpPalsu.jawab = lambda key, model, js: (Jawab(200, {"error": {"code": 429, "message": "Provider returned error"}})
+                                              if key == "kr1" else oai_ok("1|Hai"))
+    (teks, label, st), _ = panggil()
+    assert st == "OK" and label == "R2:a/m1:free" and k.kombinasi[0]["lim_n"] == 1 and not k.mati
+    assert P.tunggu_dari("please try again in 1m30.5s") == 91.5 and P.tunggu_dari("retry in 3s") == 4
+    assert P.tunggu_dari("tanpa petunjuk") is None and P.tunggu_dari("retry-after=500 ") == 120
+    ok("HTTP 429: retry-after dipatuhi, backoff ganda, header batas Groq, kebesaran -> belah batch, 429 di balik HTTP 200")
+
+    # ---------- key ditolak & galat jaringan / server ----------
+    k = kolam(("G1", "gemini", "kg1", "gemini-2.5-flash"), ("G1", "gemini", "kg1", "gemini-2.5-pro"),
+              ("G2", "gemini", "kg2", "gemini-2.5-flash"))
+
+    def tolak(key, model, js):
+        if key == "kg1":
+            return Jawab(400, {"error": {"message": "API key not valid. Please pass a valid API key."}})
+        return gemini_ok("1|Halo")
+    HttpPalsu.jawab = tolak
+    (teks, label, st), log = panggil()
+    assert st == "OK" and "kg1" in k.key_mati and ("kg1", "gemini-2.5-pro") not in kiriman and "[Key ditolak] G1" in log
+    k = kolam(("Q1", "groq", "kq1", "llama-3.3-70b-versatile"), ("Q2", "groq", "kq2", "llama-3.3-70b-versatile"))
+
+    class Putus(Exception):
+        pass
+
+    def jaringan(key, model, js):
+        if key == "kq1":
+            raise Putus("Connection reset by peer")
+        return oai_ok("1|Hai")
+    HttpPalsu.jawab = jaringan
+    (teks, label, st), _ = panggil()
+    assert st == "OK" and label == "Q2:llama-3.3-70b-versatile" and k.kombinasi[0]["err_n"] == 1
+    assert 4 <= k.cooldown["Q1:llama-3.3-70b-versatile"] - time.time() <= 5.5 and not k.mati
+    k = kolam(("Q1", "groq", "kq1", "m"), ("Q2", "groq", "kq2", "m"))
+    HttpPalsu.jawab = lambda key, model, js: Jawab(503, "<html>Service Unavailable</html>") if key == "kq1" else oai_ok("1|Hai")
+    (teks, label, st), _ = panggil()
+    assert st == "OK" and k.kombinasi[0]["err_n"] == 1 and k.cooldown["Q1:m"] > time.time() and not k.mati
+    ok("key ditolak dimatikan per key; galat jaringan & 5xx hanya istirahat sebentar, tidak dimatikan")
+
+    # ---------- balasan AI rusak ----------
+    c = {"prov": "groq", "model": "m", "key": "k", "base": P.BASE_GROQ}
+    rusak = [
+        (Jawab(200, "<html>bukan json</html>"), (None, "KOSONG")),
+        (Jawab(200, {"choices": []}), (None, "KOSONG")),
+        (Jawab(200, ["bukan", "objek"]), (None, "KOSONG")),
+        (oai_ok(""), (None, "KOSONG")),
+        (oai_ok("1|setengah", fr="tool_calls"), (None, "KOSONG")),
+        (oai_ok("1|x", fr="content_filter"), (None, "BLOK")),
+        (oai_ok("", fr="length"), (None, "HTTP_413:length")),
+        (oai_ok("<think>menimbang...</think>1|Hai"), ("1|Hai", "OK")),
+    ]
+    for jawab, harap in rusak:
+        HttpPalsu.jawab = lambda key, model, js, j=jawab: j
+        assert P._kirim_mentah(c, "p", None, 0.3) == harap, (jawab.text, harap)
+    cg = {"prov": "gemini", "model": "gemini-2.5-flash", "key": "k"}
+    for jawab, harap in [(Jawab(200, "bukan json"), (None, "KOSONG")),
+                         (Jawab(200, {"candidates": []}), (None, "KOSONG")),
+                         (Jawab(200, {"promptFeedback": {"blockReason": "OTHER"}}), (None, "BLOK")),
+                         (Jawab(200, {"candidates": [{"finishReason": "STOP", "content": {}}]}), (None, "KOSONG")),
+                         (Jawab(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [
+                             {"text": "rencana...", "thought": True}, {"text": "1|Halo"}]}}]}), ("1|Halo", "OK"))]:
+        HttpPalsu.jawab = lambda key, model, js, j=jawab: j
+        assert P._kirim_mentah(cg, "p", None, 0.3) == harap, (jawab.text, harap)
+    # JSON setengah jadi / bukan JSON / JSON kosong lewat mode terjemahan
+    assert P.json_ke_baris('{"hasil": [{"id": 1, "t": "Halo"}, {"id": 2, "t": "Apa ka') == "1|Halo"
+    assert P.json_ke_baris("```json\n[{\"id\": 3, \"t\": \"a\\nb\"}]\n```") == "3|a<BR>b"
+    assert P.json_ke_baris("Maaf, saya tidak bisa.") is None and P.json_ke_baris("[{]") is None
+    assert P.json_ke_baris('{"hasil": []}') == "" and P.json_ke_baris('[{"id": "x", "t": 5}]') is None
+    cj = {"prov": "groq", "model": "llama-3.3-70b-versatile", "key": "k", "base": P.BASE_GROQ}
+    assert P.pakai_json(cj)
+    HttpPalsu.jawab = lambda key, model, js: oai_ok('{"hasil": []}')
+    assert P._kirim(cj, "1|a", None, 0.3, terjemah=True) == (None, "KOSONG")
+    HttpPalsu.jawab = lambda key, model, js: oai_ok("Maaf, saya tidak bisa menerjemahkan teks ini.")
+    assert P._kirim(cj, "1|a", None, 0.3, terjemah=True) == ("Maaf, saya tidak bisa menerjemahkan teks ini.", "OK")
+    # Groq gagal membuat JSON: failed_generation yang masih utuh diselamatkan, selain itu diulang (bukan dimatikan)
+    gagal = {"error": {"code": "json_validate_failed", "message": "Failed to generate JSON. json_validate_failed",
+                       "failed_generation": '{"hasil": [{"id": 1, "t": "Hai"}]}'}}
+    HttpPalsu.jawab = lambda key, model, js: Jawab(400, gagal)
+    assert P._kirim(cj, "1|a", None, 0.3, terjemah=True) == ("1|Hai", "OK")
+    gagal["error"]["failed_generation"] = '{"hasil": [{"id": 1, "t":'
+    assert P._kirim(cj, "1|a", None, 0.3, terjemah=True) == (None, "KOSONG")
+    # panggil_ai: balasan kosong/menolak dari satu kombinasi -> kombinasi lain dipakai; Gemini menolak -> hindari Gemini
+    k = kolam(("G1", "gemini", "kg1", "gemini-2.5-flash"), ("Q1", "groq", "kq1", "llama-3.3-70b-versatile"))
+    HttpPalsu.jawab = lambda key, model, js: (gemini_ok("Maaf, saya tidak dapat membantu dengan permintaan ini.")
+                                              if key == "kg1" else oai_ok("1|Halo\n2|Dunia"))
+    (teks, label, st), _ = panggil("1|a\n2|b", baris=2)
+    assert (teks, st) == ("1|Halo\n2|Dunia", "OK") and label.startswith("Q1") and kiriman[0][0] == "kg1"
+    k = kolam(("Q1", "groq", "kq1", "m"))
+    HttpPalsu.jawab = lambda key, model, js: oai_ok("tidak ada format baris di sini")
+    (teks, label, st), _ = panggil("1|a\n2|b", baris=2)
+    assert st == "BLOK" and len(kiriman) >= 2                          # semua balasan menolak -> BLOK, bukan HABIS
+    k = kolam(("Q1", "groq", "kq1", "m"), ("Q2", "groq", "kq2", "m"))
+    HttpPalsu.jawab = lambda key, model, js: oai_ok("") if key == "kq1" else oai_ok("1|Hai")
+    (teks, label, st), _ = panggil()
+    assert st == "OK" and label == "Q2:m" and k.cooldown["Q1:m"] > time.time()
+    # terpotong (batas token): tanda POTONG hanya diteruskan bila diminta
+    k = kolam(("Q1", "groq", "kq1", "m"))
+    HttpPalsu.jawab = lambda key, model, js: oai_ok("1|Halo\n2|Dun", fr="length")
+    assert panggil("1|a\n2|b", baris=2)[0] == ("1|Halo\n2|Dun", "Q1:m", "OK")
+    teks = panggil("1|a\n2|b", baris=2, tandai_potong=True)[0][0]
+    assert teks.endswith(P.POTONG) and P.parse_balasan(teks, {1, 2}) == {1: "Halo"}
+    # parse_balasan: teks pembuka, komentar AI, baris membengkak, pilihan arti
+    hasil = P.parse_balasan("Berikut terjemahannya:\n1|Halo\n2|Satu\ndua\ntiga\nempat\n**Catatan:** ini komentar\n"
+                            "3|A|Bank sungai", {1, 2, 3}, br={1: 0, 2: 0, 3: 0}, pilihan=(pil := {}))
+    assert hasil == {1: "Halo", 3: "Bank sungai"} and pil == {3: "A"}, (hasil, pil)
+    assert P.parse_balasan("", {1}) == {} and P.parse_balasan("1|   ", {1}) == {}
+    ok("balasan rusak: bukan JSON, kosong, diblok, terpotong, menolak, JSON setengah jadi, komentar AI")
+finally:
+    P._http = http_lama
+    os.environ["PENERJEMAH_TES"] = tes_lama
+    P.KOLAM = None
+
+# ---------- alur Terjemahkan utuh: kuota habis di tengah jalan ----------
+pr = None
+for nama in sorted(os.listdir(R)):
+    d = os.path.join(R, nama)
+    if not os.path.isdir(d) or nama.startswith("_"):
+        continue
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            calon = P.siapkan_game(d)
+            if not P.ada_teks(calon) and not P.aksi_ekstrak(calon):
+                continue
+        except SystemExit:
+            continue
+    data = P.muat_entries(calon)
+    n = sum(1 for e in data["entries"] if e["original"].strip() and e.get("kind", "dialog") == "dialog")
+    if n >= 6:
+        pr = calon
+        break
+assert pr is not None, "tidak ada game sampel dengan >= 6 baris dialog"
+data = P.muat_entries(pr)
+for e in data["entries"]:
+    e["translation"] = ""
+P.simpan_teks(pr, data)
+P.hapus_lanjut_kuota(pr)
+P.SET.update({"maks_baris_batch": 2, "gemini_keys": ["kg1"], "groq_keys": [], "openrouter_keys": [], "penyedia_lain": []})
+batch = {"n": 0}
+
+
+def gemini_dua_batch(key, model, js):
+    isi = js["contents"][0]["parts"][0]["text"]
+    if "TERJEMAHKAN:\n" not in isi:
+        return gemini_ok("-")                                           # glosarium
+    batch["n"] += 1
+    if batch["n"] > 2:
+        return Jawab(429, {"error": {"code": 429, "message": "Quota exceeded, limit: 250, per day"}})
+    baris = [b for b in isi.split("TERJEMAHKAN:\n", 1)[1].splitlines() if re.match(r"^\d+\|", b)]
+    hasil = [{"id": int(b.split("|", 1)[0]), "t": "Terjemahan uji " + b.split("|", 1)[0]} for b in baris]
+    return gemini_ok(json.dumps({"hasil": hasil}))
+
+
+def bangun_tiruan(self):
+    self.kombinasi.append({"id": "G1:gemini-2.5-flash", "prov": "gemini", "key": "kg1", "label": "G1",
+                           "model": "gemini-2.5-flash", "base": None, "cadangan": [], "prio": 0, "jeda_dasar": 0.0,
+                           "jeda_bawah": 0.0, "awal": [], "limit_t": 0.0, "fase": 0, "lancar": 0, "next": 0.0,
+                           "last_used": 0.0, "busy": 0})
+
+
+HttpPalsu.jawab = gemini_dua_batch
+bangun_lama, P.Kolam.bangun = P.Kolam.bangun, bangun_tiruan
+http_lama, P._http = P._http, HttpPalsu()
+os.environ.pop("PENERJEMAH_TES")
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf):
+        P.terjemah(pr)
+finally:
+    P._http, P.Kolam.bangun = http_lama, bangun_lama
+    os.environ["PENERJEMAH_TES"] = tes_lama
+out = buf.getvalue()
+data = P.muat_entries(pr)
+jadi = [e for e in data["entries"] if e["translation"].startswith("Terjemahan uji")]
+assert "Traceback" not in out and "AI habis/tak bisa dipakai: progres aman" in out, out[-2000:]
+unik = {e["original"] for e in jadi}                                # 2 batch x 2 teks unik (baris kembar ikut terisi)
+assert len(unik) == 4 and any(not e["translation"] for e in data["entries"] if e["original"].strip()), len(unik)
+assert batch["n"] == 3, batch                                       # berhenti setelah kuota habis, tidak terus mengirim
+assert P.baca_lanjut_kuota() and os.path.exists(P.file_lanjut_kuota()) and "Lanjut nanti" in out, out[-1500:]
+log = os.path.join(pr.kerja, "error.log")
+assert not os.path.exists(log) or "habis" in open(log, encoding="utf-8").read()
+P.hapus_lanjut_kuota(pr)
+ok(f"Terjemahkan utuh: kuota habis setelah 2 batch -> berhenti rapi, {len(unik)} teks tersimpan, lanjut otomatis dijadwalkan")
+
+print(f"LULUS tes_ai ({len(lulus)} uji)")

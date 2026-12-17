@@ -43,7 +43,7 @@ gradle -p android assembleRelease    # atau assembleDebug
 ## Menjalankan tes
 
 ```bash
-python tests/jalankan.py              # semua: engine, mutu, gambar, penjelajah, lanjut (Rust/arsip/save/QA), editor
+python tests/jalankan.py              # semua: engine, mutu, AI tiruan, gambar, penjelajah, lanjut (Rust/arsip/save/QA), editor
 python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 ```
 

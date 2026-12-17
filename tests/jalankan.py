@@ -23,6 +23,9 @@ if salah: sys.exit("GAGAL: " + "; ".join(salah))
 kerja2 = os.path.join(kerja, "_mutu")
 if jalan("buat_sampel.py", kerja2)[0] or jalan("tes_mutu.py", kerja2)[0]:
     sys.exit("GAGAL: tes_mutu")
+kerja3 = os.path.join(kerja, "_ai")
+if jalan("buat_sampel.py", kerja3)[0] or jalan("tes_ai.py", kerja3)[0]:
+    sys.exit("GAGAL: tes_ai")
 if jalan("tes_gambar.py", os.path.join(kerja, "_gambar"))[0]:
     sys.exit("GAGAL: tes_gambar")
 if jalan("tes_jelajah.py", os.path.join(kerja, "_jelajah"))[0]:
