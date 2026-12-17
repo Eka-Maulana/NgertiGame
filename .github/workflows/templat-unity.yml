@@ -168,7 +168,12 @@ jobs:
           nm = zipfile.ZipFile(f).namelist()
           assert ok, pesan
           assert "classes.dex" in nm
-          print("Pencatat log:", "ada" if b"ngertipencatat" in zipfile.ZipFile(f).read("AndroidManifest.xml") else "tidak ada")
+          # Manifest biner menyimpan string dalam UTF-16: baca lewat pengurai AXML.
+          di_manifest = P._templat_ada_pencatat(f)
+          z = zipfile.ZipFile(f)
+          di_dex = any(b"Lid/ngertigame/catat/Pencatat;" in z.read(n) for n in nm if n.startswith("classes") and n.endswith(".dex"))
+          print("Pencatat log: manifest", "ada" if di_manifest else "TIDAK ADA", "· kelas", "ada" if di_dex else "TIDAK ADA")
+          assert di_manifest and di_dex, "pencatat log tidak ikut ke APK templat"
           PY
           mkdir -p keluar
           cp "$f" "keluar/unity-$VERSI-mono.apk"

@@ -191,7 +191,7 @@ sk = os.path.join(os.path.dirname(D), "templat", "aktivasi_unity.sh")
 assert subprocess.run(["bash", "-n", sk]).returncode == 0
 cs = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "Assets", "Editor", "NgertiTemplat.cs"), encoding="utf-8").read()
 assert "Mono2x" in cs and "public static void Bangun()" in cs and "-keluaran" in cs
-assert "add-mask" in isi_alur and "MethodParameters" in isi_alur
+assert "add-mask" in isi_alur and "MethodParameters" in isi_alur and "_templat_ada_pencatat(f)" in isi_alur
 # Pencatat tanpa kelas anonim/lambda: D8 Unity 2019.x crash pada MethodParameters tanpa nama.
 pj = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "pencatat", "src", "id", "ngertigame",
                        "catat", "Pencatat.java"), encoding="utf-8").read()
