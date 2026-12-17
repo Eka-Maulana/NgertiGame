@@ -11,8 +11,9 @@ Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibe
 
 ```bash
 pkg install python ruby      # ruby hanya perlu untuk RPG Maker XP/VX/VX Ace
-pip install requests
+pip install -r requirements.txt   # wajib (requests)
 pip install UnityPy          # hanya untuk game Unity
+pkg install python-pillow    # hanya untuk fitur gambar (di PC: pip install pillow)
 pkg install apksigner openjdk-17    # hanya untuk membuat APK hasil (menu K)
 pkg install ffmpeg pngquant optipng # hanya untuk Kompres untuk Android (menu 15)
 mkdir ~/penerjemah && cd ~/penerjemah
@@ -789,7 +790,7 @@ Implementasi TLG diuji byte demi byte terhadap dekoder resmi KiriKiri (`tests/da
 Folder `tests/` berisi uji regresi untuk semua engine visual novel. Jalankan:
 
 ```
-pip install requests
+pip install -r requirements.txt pillow
 python tests/jalankan.py
 ```
 

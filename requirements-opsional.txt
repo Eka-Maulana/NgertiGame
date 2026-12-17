@@ -1,0 +1,12 @@
+# Tambahan, hanya untuk fitur tertentu. Pasang yang perlu saja, mis.: pip install UnityPy
+# (atau semuanya: pip install -r requirements-opsional.txt)
+
+# Gambar: tulisan di gambar, ganti gambar, ikon APK, kompres PNG/JPG di dalam proses.
+# Di Termux lebih mudah lewat paket bawaan: pkg install python-pillow
+pillow
+
+# Game Unity (aset TextAsset / MonoBehaviour / I2 Localization).
+UnityPy
+
+# Godot: resource terkompresi Zstd, bila modul inti Rust tidak tersedia.
+zstandard

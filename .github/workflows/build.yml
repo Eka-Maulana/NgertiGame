@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Pasang dependensi
-        run: pip install requests pillow
+        run: pip install -r requirements.txt pillow
       - name: Uji & bangun inti Rust (host)
         run: |
           cd inti && cargo test --release && cargo build --release
