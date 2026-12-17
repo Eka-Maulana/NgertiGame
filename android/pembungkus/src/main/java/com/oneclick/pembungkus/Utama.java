@@ -7,18 +7,22 @@ import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -40,6 +44,10 @@ public class Utama extends Activity {
 
     private WebView web;
     private String engine = "MV";
+    private boolean dijeda;
+    /** Waktu (uptime) mesin tampilan WebView mati; dipakai agar tidak memuat ulang tanpa henti. */
+    private final long[] matiTerakhir = new long[3];
+    private int matiKe;
 
     @Override
     protected void onCreate(Bundle simpanan) {
@@ -56,10 +64,16 @@ public class Utama extends Activity {
             w.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
 
+        buatWeb();
+        layarPenuh();
+        if (simpanan == null) web.loadUrl(AWAL + "index.html");
+        else web.restoreState(simpanan);
+    }
+
+    private void buatWeb() {
         web = new WebView(this);
         web.setBackgroundColor(0xFF000000);
         setContentView(web);
-        layarPenuh();
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -92,9 +106,47 @@ public class Utama extends Activity {
                 } catch (Exception ignored) { }
                 return true;
             }
+
+            /** Mesin tampilan WebView mati (kehabisan memori atau crash). Tanpa ini Android menutup aplikasi;
+             *  di sini WebView dibuat ulang dan game dimuat ulang. Save tetap aman di localStorage/IndexedDB. */
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                pulihkanWeb(v);
+                return true;
+            }
         });
-        if (simpanan == null) web.loadUrl(AWAL + "index.html");
-        else web.restoreState(simpanan);
+    }
+
+    /** Buang WebView yang mesinnya mati lalu buat yang baru. Bila mati 3 kali dalam 1 menit, aplikasi ditutup
+     *  dengan pesan, supaya tidak terjebak memuat ulang terus. */
+    private void pulihkanWeb(WebView mati) {
+        if (mati != web) {   // WebView lama yang sudah diganti: cukup dibuang
+            if (mati != null) try { mati.destroy(); } catch (Exception ignored) { }
+            return;
+        }
+        long kini = SystemClock.uptimeMillis();
+        long tertua = matiTerakhir[matiKe % matiTerakhir.length];
+        matiTerakhir[matiKe % matiTerakhir.length] = kini;
+        matiKe++;
+        if (mati != null) {
+            ViewGroup induk = (ViewGroup) mati.getParent();
+            if (induk != null) induk.removeView(mati);
+            try { mati.destroy(); } catch (Exception ignored) { }
+        }
+        if (mati == web) web = null;
+        if (matiKe >= matiTerakhir.length && kini - tertua < 60_000) {
+            Toast.makeText(this, "Game berhenti karena memori HP penuh. Tutup aplikasi lain lalu buka lagi.",
+                    Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        Toast.makeText(this, "Memori penuh, game dimuat ulang", Toast.LENGTH_SHORT).show();
+        buatWeb();
+        layarPenuh();
+        if (dijeda) {
+            web.onPause();
+        }
+        web.loadUrl(AWAL + "index.html");
     }
 
     private JSONObject bacaAtur() {
@@ -295,11 +347,16 @@ public class Utama extends Activity {
         return "try{window.WebAudio&&WebAudio._context&&WebAudio._context." + (nyala ? "resume" : "suspend") + "()}catch(e){}";
     }
 
+    /** Saat ditinggal: suara dihentikan dulu, lalu timer JavaScript (setInterval/setTimeout) dan tata letak
+     *  dijeda supaya game tidak terus bekerja di latar (HP panas, baterai). pauseTimers berlaku untuk semua
+     *  WebView di aplikasi, jadi dipanggil setelah skrip suara selesai. */
     @Override
     protected void onPause() {
+        dijeda = true;
         if (web != null) {
-            web.evaluateJavascript(jsSuara(false), null);
-            web.onPause();
+            final WebView w = web;
+            w.evaluateJavascript(jsSuara(false), v -> { if (dijeda && w == web) w.pauseTimers(); });
+            w.onPause();
         }
         super.onPause();
     }
@@ -307,7 +364,9 @@ public class Utama extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        dijeda = false;
         if (web != null) {
+            web.resumeTimers();
             web.onResume();
             web.evaluateJavascript(jsSuara(true), null);
         }
