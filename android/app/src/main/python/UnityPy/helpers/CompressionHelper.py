@@ -5,7 +5,7 @@ from typing import Callable, Dict, Tuple, Union
 
 try:
     import brotli
-except ImportError:          # One Click Translate (Android): versi cadangan, hanya untuk UnityPy
+except ImportError:          # NgertiGame (Android): versi cadangan, hanya untuk UnityPy
     import _brotli_cadangan as brotli  # JANGAN dipasang sebagai "brotli" global: urllib3 lalu minta respons br
 import lz4.block
 

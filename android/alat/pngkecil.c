@@ -1,5 +1,5 @@
 /*
- * pngkecil: pengecil PNG untuk aplikasi One Click Translate (Android).
+ * pngkecil: pengecil PNG untuk aplikasi NgertiGame (Android).
  * Satu program, dua nama (dipilih dari nama berkas yang dijalankan):
  *   pngquant  --quality=MIN-MAX [--speed N] [--skip-if-larger] [--strip] [--force] --output OUT IN
  *             PNG 8-bit berpalet lewat libimagequant (mesin pngquant). Kode keluar: 0 ok, 98 tidak lebih kecil,

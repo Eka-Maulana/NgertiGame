@@ -24,7 +24,7 @@ import importlib.util as _ilu
 if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.13-j"
+VERSI = "2026.12.16-k"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -83,6 +83,19 @@ DEFAULT = {
     "db_mode": "aman",        # RPG Maker database & System: "aman" (nama/istilah yang dipakai script/plugin ditahan) | "dialog" (hanya event) | "semua"
     "rgss_lewati": [],            # RPG Maker (semua versi): file data yang tidak disentuh sama sekali (boleh pola: map*)
     "riwayat_maks": 5,            # jumlah titik pulih Inject yang disimpan (game dalam kemasan besar: maks 2)
+    "gunakan_rust_core": True,    # pakai pustaka inti Rust (ngerti_core) bila ada: XOR/RGSS/Unity/zstd/glosarium lebih cepat
+    "unity_pindai_biner": True,   # Unity: pindai string di MonoBehaviour tanpa typetree (data skrip mentah)
+    "verifikasi_pasca_kompilasi": True,  # cek APK hasil (perataan .so/arsc, tanda tangan) setelah dibuat
+    "batas_ruang_kosong_gb": 2.0,  # peringatan bila sisa ruang setelah proses besar di bawah angka ini (GB)
+    "auto_arsip_proyek_hari": 30,  # proyek tidak disentuh lebih dari N hari dengan progres < 10% = terbengkalai
+    "kecualikan_tileset_kompresi": True,  # Kompres: tileset/karakter/system hanya lossless (cegah garis hitam antar-tile)
+    "fix_garis_hitam_webview": True,  # APK dari game PC: sisipkan OCG_TILE_FIX (PIXI ROUND_PIXELS/NEAREST)
+    "mode_render_apk": "tajam",   # tajam (pixel-art, tanpa garis) | halus (ilustrasi HD)
+    "apk_mode_layar": "normal",   # normal (rasio asli) | stretch (penuh satu layar)
+    "apk_mode_kontrol": "gamepad",  # gamepad | touchscreen | mati  (RPG Maker MV/MZ)
+    "apk_tipe_pad": "dpad",       # dpad | dpad8 | analog
+    "apk_cheat": False,           # tambah menu cheat di APK RPG Maker
+    "qa_sebelum_inject": True,    # audit QA lokal + pulihkan \\N[x] rusak sebelum Inject (laporan_qa.json)
     "batas_mirip": 0.85,          # kamus: kalimat MIRIP (>= batas ini) dikirim ke AI sebagai referensi
     "batas_ui": True,             # RPG Maker: teks menu/nama yang terjemahannya terlalu lebar dikembalikan ke asli
     "toleransi_ui": 1.3,          # batas lebar UI = lebar teks asli x angka ini (minimal 8/10/14 kolom per jenis)
@@ -155,19 +168,176 @@ def baca_json_berkas(*a, **k):
         return json.load(f)
 
 
+# ---------- inti native Rust (ngerti_core) lewat ctypes; tanpa pustaka -> jalur Python, hasil sama ----------
+class _IntiRust:
+    FUNGSI = ("ng_xor", "ng_rgss_dekripsi", "ng_rgss_ekstrak", "ng_unity_pindai", "ng_zstd_buka", "ng_fastlz_buka",
+              "ng_ac_baru", "ng_ac_cari", "ng_ac_hapus")
+
+    def __init__(self, lib, path):
+        import ctypes as C
+        self.C, self.lib, self.path = C, lib, path
+        P, S, U8 = C.c_void_p, C.c_size_t, C.POINTER(C.c_ubyte)
+        self._ada = {n for n in self.FUNGSI if hasattr(lib, n)}
+        for n, arg, res in (("ng_bebas", [P, S], None), ("ng_xor", [P, S, C.c_ubyte], C.c_int),
+                            ("ng_rgss_dekripsi", [P, S, C.c_uint32], C.c_int),
+                            ("ng_rgss_ekstrak", [C.c_char_p, C.c_char_p, C.POINTER(C.c_uint32)], C.c_int),
+                            ("ng_unity_pindai", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_zstd_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_fastlz_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_ac_baru", [P, S], P), ("ng_ac_cari", [P, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_ac_hapus", [P], None)):
+            if hasattr(lib, n):
+                f = getattr(lib, n)
+                f.argtypes, f.restype = arg, res
+
+    def ada(self, nama):
+        return ("ng_" + nama) in self._ada
+
+    def _buf(self, data):
+        b = (self.C.c_ubyte * max(1, len(data))).from_buffer_copy(bytes(data) or b"\0")
+        return b
+
+    def _hasil(self, fn, *args):
+        C = self.C
+        out, n = C.POINTER(C.c_ubyte)(), C.c_size_t()
+        r = fn(*args, C.byref(out), C.byref(n))
+        if r != 0:
+            raise ValueError(f"inti Rust gagal (kode {r})")
+        try:
+            return C.string_at(out, n.value) if n.value else b""
+        finally:
+            self.lib.ng_bebas(C.cast(out, C.c_void_p), n.value)
+
+    def xor(self, data, kunci):
+        b = self._buf(data)
+        self.lib.ng_xor(b, len(data), kunci)
+        return bytes(b)[:len(data)]
+
+    def rgss_dekripsi(self, data, kunci):
+        b = self._buf(data)
+        self.lib.ng_rgss_dekripsi(b, len(data), kunci & 0xFFFFFFFF)
+        return bytes(b)[:len(data)]
+
+    def rgss_ekstrak(self, path, tujuan):
+        n = self.C.c_uint32()
+        r = self.lib.ng_rgss_ekstrak(os.fsencode(path), os.fsencode(tujuan), self.C.byref(n))
+        if r != 0:
+            raise ValueError(f"arsip RGSS gagal dibuka (kode {r})")
+        return n.value
+
+    def unity_pindai(self, raw):
+        b = self._buf(raw)
+        data, hasil, p = self._hasil(self.lib.ng_unity_pindai, b, len(raw)), [], 0
+        while p + 12 <= len(data):
+            o, u, ln = struct.unpack_from("<III", data, p)
+            hasil.append((o, u, data[p + 12:p + 12 + ln].decode("utf-8")))
+            p += 12 + ln
+        return hasil
+
+    def zstd_buka(self, data, batas):
+        return self._hasil(self.lib.ng_zstd_buka, self._buf(data), len(data), batas)
+
+    def fastlz_buka(self, data, ukuran):
+        return self._hasil(self.lib.ng_fastlz_buka, self._buf(data), len(data), ukuran)
+
+    def pencocok(self, istilah):
+        """-> fungsi(teks) -> [indeks istilah yang muncul]."""
+        raw = b"\0".join(t.encode("utf-8") for t in istilah)
+        h = self.lib.ng_ac_baru(self._buf(raw), len(raw))
+        if not h:
+            raise ValueError("pencocok istilah gagal dibuat")
+        lib, C = self.lib, self.C
+
+        class _P:
+            def __call__(s, teks):
+                t = teks.encode("utf-8")
+                d = self._hasil(lib.ng_ac_cari, h, self._buf(t), len(t))
+                return list(struct.unpack(f"<{len(d) // 4}I", d))
+
+            def __del__(s):
+                try:
+                    lib.ng_ac_hapus(h)
+                except Exception:
+                    pass
+        return _P()
+
+
+_INTI = {"cek": False, "obj": None, "info": "belum dicek"}
+VERSI_ABI_INTI = 1
+
+
+def inti_rust(paksa=False):
+    """Muat pustaka ngerti_core (Rust) sekali. None bila tidak ada / dimatikan di pengaturan (gunakan_rust_core)."""
+    if not SET.get("gunakan_rust_core", True) and not paksa:
+        return None
+    if _INTI["cek"]:
+        return _INTI["obj"]
+    _INTI["cek"] = True
+    import ctypes
+    nama = {"win32": "ngerti_core.dll", "darwin": "libngerti_core.dylib"}.get(sys.platform, "libngerti_core.so")
+    calon = [os.environ.get("NGERTI_CORE", ""), os.path.join(os.path.dirname(os.path.abspath(__file__)), nama),
+             os.path.join(os.path.dirname(os.path.abspath(__file__)), "inti", "target", "release", nama), nama]
+    for p in calon:
+        if not p or (os.sep in p and not os.path.exists(p)):
+            continue
+        try:
+            lib = ctypes.CDLL(p)
+            lib.ng_versi.restype = ctypes.c_uint32
+            v = lib.ng_versi()
+            if v != VERSI_ABI_INTI:
+                _INTI["info"] = f"versi ABI {v} tidak cocok (butuh {VERSI_ABI_INTI})"
+                continue
+            _INTI["obj"] = _IntiRust(lib, p)
+            _INTI["info"] = f"aktif ({os.path.basename(p)})"
+            return _INTI["obj"]
+        except (OSError, AttributeError):
+            continue
+    _INTI["info"] = "tidak terpasang (memakai Python)"
+    return None
+
+
+def status_inti():
+    o = inti_rust(paksa=True)
+    return {"ada": bool(o), "aktif": bool(o) and SET.get("gunakan_rust_core", True), "info": _INTI["info"],
+            "fungsi": sorted(f[3:] for f in o._ada) if o else []}
+
+
+_JSON_LOCK = threading.RLock()
+
+
+def _json_teks(data, rapat):
+    """Serialisasi di memori. Diulang bila thread lain mengubah dict/list tepat saat dibaca."""
+    kw = {"separators": (",", ":")} if rapat else {"indent": 2}
+    for i in range(8):
+        try:
+            return json.dumps(data, ensure_ascii=False, **kw)
+        except RuntimeError:          # "dictionary changed size during iteration"
+            time.sleep(0.01 * (i + 1))
+    import copy
+    return json.dumps(copy.deepcopy(data), ensure_ascii=False, **kw)
+
+
 def simpan_json(path, data, rapat=False, ringan=False):
-    """Atomik. ringan=True: tanpa fsync (untuk simpan berkala yang sering; lebih cepat di penyimpanan HP)."""
+    """Atomik & aman antar-thread. ringan=True: tanpa fsync (untuk simpan berkala yang sering; lebih cepat di HP).
+    Data diserialisasi dulu di memori di bawah kunci (diulang bila berubah di tengah jalan), jadi thread latar yang mengubah dict yang sama tidak membuat json.dump gagal
+    ("dictionary changed size during iteration"). File sementara unik per thread agar dua penulis tidak bertabrakan."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        if rapat:
-            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-        else:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        if not ringan:
-            f.flush()
-            os.fsync(f.fileno())
-    os.replace(tmp, path)   # atomik: file tidak rusak kalau program mati mendadak
+    with _JSON_LOCK:
+        teks = _json_teks(data, rapat)
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(teks)
+                if not ringan:
+                    f.flush()
+                    os.fsync(f.fileno())
+            os.replace(tmp, path)   # atomik: file tidak rusak kalau program mati mendadak
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
 
 
 def baca_json(path):
@@ -234,6 +404,33 @@ def rapikan_br(ori, tl):
 def perbaiki_token(teks):
     """Perbaikan otomatis salah ketik AI pada token kode: '{ 2 }', '{2 }', '｛2｝' -> '{2}'."""
     return re.sub(r"[{｛]\s*(\d+)\s*[}｝]", r"{\1}", teks)
+
+
+def perbaiki_kode_rpgm(asli, tl):
+    """Pulihkan kode kontrol RPG Maker yang rusak di terjemahan (hasil AI atau suntingan tangan):
+    \\N[1]/\\n[1] yang jadi [1], \\[1] atau N[1]; \\V/C/I/P/G[n] yang kehilangan backslash; \\\\N[1] berlipat.
+    Hanya kode yang memang ada di teks asli yang dipulihkan, dan hanya bila jumlahnya kurang dari di asli."""
+    if not tl or "\\" not in (asli or ""):
+        return tl
+    for m in re.finditer(r"\\([A-Za-z]{1,2})\[(\d+)\]", asli):
+        kode, n = m.group(1), m.group(2)
+        utuh = f"\\{kode}[{n}]"
+        if "\\" + utuh not in asli:
+            tl = re.sub(r"\\{2,}" + re.escape(kode) + r"\[" + n + r"\]", lambda _: utuh, tl)   # \\N[1] -> \N[1]
+        if tl.count(utuh) >= asli.count(utuh):
+            continue
+        if kode.upper() == "N":
+            pola = r"\\\[" + n + r"\]|(?<![\\A-Za-z])[Nn]\[" + n + r"\]|(?<![\\\w\]])\[" + n + r"\]"
+        else:
+            pola = r"(?<![\\A-Za-z])" + re.escape(kode) + r"\[" + n + r"\]"
+        kurang = asli.count(utuh) - tl.count(utuh)
+        tl = re.compile(pola, re.I if len(kode) == 1 else 0).sub(lambda _: utuh, tl, count=kurang)
+    return tl
+
+
+def ganti_aman(pola, pengganti, teks, **kw):
+    """re.sub dengan teks pengganti literal: \\N[1] atau \\1 di terjemahan tidak memicu 're.error: bad escape'."""
+    return re.sub(pola, lambda _: pengganti, teks, **kw)
 
 
 def pulihkan(teks, daftar):
@@ -558,12 +755,34 @@ M32 = 0xFFFFFFFF
 
 
 def rgss_dekripsi(data, key):
-    out = bytearray(data)
-    for i in range(len(out)):
-        out[i] ^= (key >> (8 * (i % 4))) & 0xFF
-        if i % 4 == 3:
-            key = (key * 7 + 3) & M32
-    return bytes(out)
+    return _rgss_dekripsi_k(data, key)[0]
+
+
+def _rgss_dekripsi_k(data, key):
+    """-> (hasil, kunci_setelahnya) agar dekripsi bisa dilanjutkan per potongan."""
+    inti = inti_rust()
+    if inti and inti.ada("rgss_dekripsi"):
+        k2 = key
+        for _ in range(len(data) // 4):
+            k2 = (k2 * 7 + 3) & M32
+        return inti.rgss_dekripsi(data, key), k2
+    import array
+    n4 = len(data) // 4
+    w = array.array("I")
+    if w.itemsize != 4:
+        w = array.array("L")
+    w.frombytes(bytes(data[:n4 * 4]))
+    if sys.byteorder != "little":
+        w.byteswap()
+    for i in range(n4):                       # per kata 4 byte (4x lebih cepat dari per byte)
+        w[i] ^= key
+        key = (key * 7 + 3) & M32
+    if sys.byteorder != "little":
+        w.byteswap()
+    sisa = bytearray(data[n4 * 4:])
+    for j in range(len(sisa)):
+        sisa[j] ^= (key >> (8 * j)) & 0xFF
+    return w.tobytes() + bytes(sisa), key
 
 
 def rgss_indeks(buf):
@@ -608,20 +827,40 @@ def rgss_indeks(buf):
 
 
 def buka_rgss_arsip(path, tujuan):
-    """Ekstrak Game.rgss3a (VX Ace) atau Game.rgssad/.rgss2a (XP/VX) ke folder tujuan."""
-    with open(path, "rb") as f:
-        buf = f.read()
+    """Ekstrak Game.rgss3a (VX Ace) atau Game.rgssad/.rgss2a (XP/VX) ke folder tujuan.
+    Arsip dibaca lewat mmap (tidak dimuat utuh ke RAM) dan isi ditulis bertahap: aman untuk arsip besar di HP."""
+    inti = inti_rust()
+    if inti and inti.ada("rgss_ekstrak"):
+        try:
+            return inti.rgss_ekstrak(path, tujuan)
+        except ValueError as e:
+            print(f"  [Info] {e}; dicoba lewat Python.")
+    import mmap
     n = 0
-    for nama, off, size, fkey in rgss_indeks(buf):
-        rel = nama.replace("\\", "/").lstrip("/")
-        if ".." in rel.split("/"):
-            continue
-        dst = os.path.join(tujuan, *rel.split("/"))
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        with open(dst, "wb") as f:
-            f.write(rgss_dekripsi(buf[off:off + size], fkey))
-        n += 1
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as buf:
+        for nama, off, size, fkey in rgss_indeks(buf):
+            dst = path_aman(tujuan, nama)
+            if not dst:
+                continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as o:
+                pos, k = off, fkey
+                while pos < off + size:                  # potongan 64 KB (kelipatan 4: kunci tetap sinkron)
+                    step = min(65536, off + size - pos)
+                    isi, k = _rgss_dekripsi_k(buf[pos:pos + step], k)
+                    o.write(isi)
+                    pos += step
+            n += 1
     return n
+
+
+def path_aman(akar, nama):
+    """Path tujuan aman di bawah akar: tolak '..'/path absolut, ganti karakter yang tidak sah di Android dengan '_'."""
+    rel = re.sub(r'[:*?"<>|\x00-\x1f]', "_", nama.replace("\\", "/")).lstrip("/")
+    bagian = [b for b in rel.split("/") if b not in ("", ".")]
+    if not bagian or ".." in bagian:
+        return None
+    return os.path.join(akar, *bagian)
 
 
 def buka_zip(path, tujuan):
@@ -1002,8 +1241,12 @@ def terjemahan_valid(e, pola, lap):
         lap.lewati(e, "script: kurung/kutip tidak seimbang")
         return None
     if not tag_sama(e["original"], tl, pola):
-        lap.lewati(e, "kode/tag game berbeda dari asli")
-        return None
+        baik = perbaiki_kode_rpgm(e["original"], tl)
+        if baik != tl and tag_sama(e["original"], baik, pola):
+            tl = baik                                  # \N[1] yang jadi [1]/\[1] dipulihkan otomatis
+        else:
+            lap.lewati(e, "kode/tag game berbeda dari asli")
+            return None
     if e.get("dirujuk") and e.get("boleh") is not True:
         lap.lewati(e, "dipakai script/plugin (" + "; ".join(e["dirujuk"][:2]) + "): belum disetujui")
         return None
@@ -1147,7 +1390,7 @@ def _peringatan_sekali(kunci, pesan):
 
 def baca_ks(path):
     """-> (daftar baris, meta=(encoding, bom), gaya baris baru). Mendukung UTF-8, UTF-16 dan Shift-JIS."""
-    raw = _baca(path, "rb")
+    raw = kiri_buka_teks(_baca(path, "rb"))       # teks tersamar FE FE -> UTF-16 polos (ditulis polos saat Inject)
     enc, bom = deteksi_enc(raw)
     teks = raw[len(bom):].decode(enc, errors="replace")
     ada_crlf = "\r\n" in teks
@@ -3448,7 +3691,7 @@ def _kirim_mentah(c, prompt, sistem, suhu, js=False):
     try:
         hd = {"Authorization": f"Bearer {c['key']}"}
         if c.get("prov") == "openrouter":
-            hd.update({"HTTP-Referer": "https://github.com/Eka-Maulana/One-Click-Translate-", "X-Title": "One Click Translate"})
+            hd.update({"HTTP-Referer": "https://github.com/Eka-Maulana/NgertiGame", "X-Title": "NgertiGame"})
         r = _http.post((c.get("base") or BASE_GROQ) + "/chat/completions", json=payload, headers=hd, timeout=120)
     except Exception as e:
         catat_pakai(c, ok=False)
@@ -5094,6 +5337,25 @@ def _newobj_stub(cls, *a):
     return cls.__new__(cls)
 
 
+class _DictPickle(dict):
+    """Pengganti OrderedDict/defaultdict saat membaca .rpyc. defaultdict dipickle sebagai defaultdict(list):
+    kalau dipetakan ke dict biasa jadinya dict(list) -> "TypeError: 'type' object is not iterable"."""
+
+    def __init__(self, *a, **k):
+        dict.__init__(self)
+        if a and not isinstance(a[0], type) and not callable(a[0]):
+            try:
+                self.update(a[0])
+            except (TypeError, ValueError):
+                pass
+        if k:
+            self.update(k)
+
+    def __setstate__(self, st):
+        if isinstance(st, dict):
+            self.update(st)
+
+
 class _UnpickleRenpy(pickle.Unpickler):
     _cache = {}
     _aman = {"set": set, "frozenset": frozenset, "object": object, "list": list, "dict": dict, "tuple": tuple,
@@ -5123,7 +5385,9 @@ class _UnpickleRenpy(pickle.Unpickler):
         if module == "sets":
             return set
         if module == "collections" and name in ("OrderedDict", "defaultdict"):
-            return dict
+            return _DictPickle
+        if module == "collections" and name == "deque":
+            return lambda *a: list(a[0]) if a and isinstance(a[0], (list, tuple)) else []
         return self._stub(module, name)    # apa pun selain itu hanya jadi wadah data, tidak dijalankan
 
 
@@ -5402,10 +5666,83 @@ def xp3_tulis(path, files):
     os.replace(tmp, path)
 
 
+def kiri_buka_teks(raw):
+    """Teks KiriKiri yang disamarkan (header FE FE <mode> FF FE): mode 0 XOR, 1 tukar bit, 2 zlib.
+    -> bytes UTF-16LE ber-BOM yang bisa dibaca biasa (engine juga membaca teks polos), atau raw bila bukan samaran."""
+    if len(raw) < 5 or raw[:2] != b"\xfe\xfe" or raw[3:5] != b"\xff\xfe":
+        return raw
+    mode, isi = raw[2], raw[5:]
+    if mode == 2:
+        csz, _usz = struct.unpack_from("<QQ", isi, 0)
+        return b"\xff\xfe" + zlib.decompress(isi[16:16 + csz])
+    n = len(isi) // 2
+    ch = list(struct.unpack(f"<{n}H", isi[:n * 2]))
+    if mode == 0:
+        ch = [c ^ (((c & 0xFE) << 8) ^ 1) if c >= 0x20 else c for c in ch]
+    elif mode == 1:
+        ch = [((c & 0xAAAA) >> 1) | ((c & 0x5555) << 1) for c in ch]
+    else:
+        raise ValueError(f"samaran teks KiriKiri mode {mode} belum dikenal")
+    return b"\xff\xfe" + struct.pack(f"<{n}H", *ch)
+
+
+def _ks_masuk_akal(b):
+    """Apakah byte ini terlihat seperti skrip .ks/.tjs polos?"""
+    contoh = b[:2048]
+    if b[:2] == b"\xff\xfe":
+        daftar_enc, contoh = ("utf-16-le",), contoh[2:len(contoh) // 2 * 2]
+    elif b[:2] == b"\xfe\xff":
+        daftar_enc, contoh = ("utf-16-be",), contoh[2:len(contoh) // 2 * 2]
+    else:
+        daftar_enc = ("utf-8", "cp932")
+        if b[:3] == b"\xef\xbb\xbf":
+            contoh = contoh[3:]
+    for enc in daftar_enc:
+        try:
+            t = contoh.decode(enc)
+        except UnicodeDecodeError:
+            try:
+                t = contoh[:-1].decode(enc)
+            except UnicodeDecodeError:
+                continue
+        kontrol = sum(1 for c in t if ord(c) < 32 and c not in "\r\n\t")
+        if t and kontrol <= len(t) * 0.01 and re.search(r"[\[@*;]", t) and sum(c.isalpha() for c in t) >= len(t) * 0.2:
+            return True
+    return False
+
+
+def kiri_coba_buka(data):
+    """Entri XP3 bertanda 'protected': sering tetap polos, kadang disamarkan header FE FE, kadang XOR 1 byte.
+    -> (data_polos, kunci_xor_atau_None) atau None bila memang terenkripsi (cxdec dsb.)."""
+    if data[:2] == b"\xfe\xfe":
+        try:
+            return kiri_buka_teks(data), None
+        except Exception:
+            return None
+    if _ks_masuk_akal(data):
+        return data, None
+    if len(data) >= 2:
+        k = data[0] ^ 0xFF
+        if data[1] ^ k == 0xFE:                         # XOR konstan: BOM UTF-16 muncul setelah di-XOR
+            polos = bytes(x ^ k for x in data)
+            if _ks_masuk_akal(polos):
+                return polos, k
+        contoh = data[:4096]
+        def skor(k):           # skrip KAG penuh dengan [ ] @ * ; dan baris baru
+            return sum(contoh.count(c ^ k) for c in b"[]@*;\n\r")
+        for k in sorted(range(1, 256), key=skor, reverse=True)[:4]:
+            polos = bytes(x ^ k for x in data)
+            if _ks_masuk_akal(polos):
+                return polos, k
+    return None
+
+
 def kiri_sumber(pr):
     """-> {nama_kecil: (nama_relatif, path_sumber_bersih)} untuk semua .ks. Loose asli > patch*.xp3 > xp3 lain."""
     dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
-    hasil, terenkripsi = {}, 0
+    hasil, terenkripsi, dibuka_xor = {}, 0, 0
+    f_kunci = os.path.join(pr.kerja, "xp3_kunci.json")
+    kunci_xor = baca_json(f_kunci) if os.path.exists(f_kunci) else {}
     xp3 = sorted((f for f in os.listdir(pr.root) if f.lower().endswith(".xp3")),
                  key=lambda f: (f.lower().startswith("patch"), f.lower()))
     for f in xp3:
@@ -5417,14 +5754,21 @@ def kiri_sumber(pr):
                 for nama, (segs, prot) in xp3_indeks(fh).items():
                     if not nama.lower().endswith((".ks", ".scn")) or ".." in nama.split("/"):
                         continue
-                    if prot:
-                        terenkripsi += 1
-                        continue
                     dst = os.path.join(pr.kerja, "xp3", *nama.split("/"))
                     if not os.path.exists(dst):
+                        isi = xp3_baca(fh, segs)
+                        if prot or isi[:2] == b"\xfe\xfe":
+                            buka = kiri_coba_buka(isi)
+                            if buka is None:
+                                terenkripsi += 1
+                                continue
+                            isi, kunci = buka
+                            if kunci is not None:
+                                kunci_xor[nama] = kunci
+                                dibuka_xor += 1
                         os.makedirs(os.path.dirname(dst), exist_ok=True)
                         with open(dst, "wb") as g:
-                            g.write(xp3_baca(fh, segs))
+                            g.write(isi)
                     hasil[nama.lower()] = (nama, dst)
         except Exception as e:
             print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
@@ -5436,9 +5780,13 @@ def kiri_sumber(pr):
                     continue
                 rel = os.path.relpath(full, pr.root).replace("\\", "/")
                 hasil[rel.lower()] = (rel, pr.cadangkan(full))
+    if kunci_xor:
+        simpan_json(f_kunci, kunci_xor)
+    if dibuka_xor:
+        print(f"  [Info] {dibuka_xor} skrip XP3 tersamar XOR berhasil dibuka; patch.xp3 akan disamarkan dengan kunci yang sama.")
     if terenkripsi:
-        print(f"[Peringatan] {terenkripsi} file .ks di XP3 terenkripsi dan dilewati. Bongkar dulu dengan alat khusus "
-              f"(mis. GARbro di PC), taruh hasilnya di folder game, lalu ulangi.")
+        print(f"[Peringatan] {terenkripsi} file .ks di XP3 terenkripsi khusus (mis. cxdec, kunci beda tiap game) dan "
+              f"dilewati. Bongkar dulu dengan alat khusus (mis. GARbro di PC), taruh hasilnya di folder game, lalu ulangi.")
     return hasil
 
 
@@ -5518,6 +5866,12 @@ def kiri_inject(pr, entries, lap):
         if os.path.exists(patch) and os.path.abspath(patch) not in {os.path.abspath(p) for p in pr.daftar_dibuat()}:
             print("  [Info] Game sudah punya patch.xp3 sendiri, jadi patch.xp3 baru tidak dibuat (file .ks lepas tetap ditulis).")
         else:
+            f_kunci = os.path.join(pr.kerja, "xp3_kunci.json")
+            kunci = baca_json(f_kunci) if os.path.exists(f_kunci) else {}
+            kunci_sama = set(kunci.values())
+            if kunci and len(kunci_sama) == 1:       # filter XOR konstan arsip game juga dipakai saat membaca patch.xp3
+                k = kunci_sama.pop()
+                ditulis = {n: bytes(x ^ k for x in d) for n, d in ditulis.items()}
             xp3_tulis(patch, ditulis)
             pr.catat_baru(patch)
             print(f"  patch.xp3 dibuat ({len(ditulis)} file). File .ks lepas juga ditulis di folder game.")
@@ -14243,15 +14597,123 @@ class Pck:
         os.replace(tmp, tujuan)
 
 
+def fastlz_buka(src, ukuran):
+    """Dekompresi FastLZ level 1/2 (dipakai Godot untuk RSCC mode 0)."""
+    src = bytes(src)
+    if not src:
+        return b""
+    level = (src[0] >> 5) + 1
+    out = bytearray()
+    ip, n = 0, len(src)
+    ctrl = src[ip] & 31
+    ip += 1
+    while True:
+        if ctrl >= 32:
+            ln = (ctrl >> 5) - 1
+            ofs = (ctrl & 31) << 8
+            if level == 1:
+                if ln == 6:
+                    ln += src[ip]
+                    ip += 1
+                ref = len(out) - ofs - 1 - src[ip]
+                ip += 1
+            else:
+                if ln == 6:
+                    while True:
+                        c = src[ip]
+                        ip += 1
+                        ln += c
+                        if c != 255:
+                            break
+                code = src[ip]
+                ip += 1
+                ref = len(out) - ofs - code - 1
+                if code == 255 and ofs == (31 << 8):
+                    ofs = (src[ip] << 8) + src[ip + 1]
+                    ip += 2
+                    ref = len(out) - ofs - 8191 - 1
+            if ref < 0:
+                raise ValueError("data FastLZ rusak")
+            for _ in range(ln + 3):          # salin per byte: sumber boleh tumpang tindih dengan hasil
+                out.append(out[ref])
+                ref += 1
+        else:
+            ctrl += 1
+            out += src[ip:ip + ctrl]
+            ip += ctrl
+        if ip >= n:
+            break
+        ctrl = src[ip]
+        ip += 1
+    if len(out) != ukuran:
+        raise ValueError("ukuran hasil FastLZ tidak cocok")
+    return bytes(out)
+
+
+def _zstd_buka(blok, ukuran):
+    try:
+        import zstandard
+        return zstandard.ZstdDecompressor().decompress(blok, max_output_size=ukuran)
+    except ImportError:
+        pass
+    inti = inti_rust()
+    if inti and inti.ada("zstd_buka"):
+        return inti.zstd_buka(blok, ukuran)
+    raise ValueError("resource RSCC memakai Zstd: butuh modul inti Rust atau 'pip install zstandard'")
+
+
+def gd_buka_rscc(data):
+    """RSCC (FileAccessCompressed Godot) -> isi asli (biasanya RSRC).
+    Susunan: 'RSCC', mode u32, ukuran blok u32, ukuran total u32, ukuran tiap blok terkompresi u32 x N, data, 'RSCC'."""
+    if data[:4] != b"RSCC":
+        return data
+    mode, blok, total = struct.unpack_from("<III", data, 4)
+    if not blok:
+        raise ValueError("RSCC: ukuran blok 0")
+    jumlah = total // blok + 1
+    uk = struct.unpack_from(f"<{jumlah}I", data, 16)
+    p = 16 + 4 * jumlah
+    out = bytearray()
+    for i, c in enumerate(uk):
+        asli = blok if i < jumlah - 1 else total - blok * (jumlah - 1)
+        b = data[p:p + c]
+        p += c
+        if asli <= 0:
+            continue
+        if mode == 0:
+            out += fastlz_buka(b, asli)
+        elif mode == 1:
+            out += zlib.decompress(b)
+        elif mode == 2:
+            out += _zstd_buka(b, asli)
+        elif mode == 3:
+            out += zlib.decompress(b, 31)
+        else:
+            raise ValueError(f"RSCC: mode kompresi {mode} belum didukung")
+    if len(out) != total:
+        raise ValueError("RSCC: ukuran hasil tidak cocok")
+    return bytes(out)
+
+
+def gd_kemas_rscc(isi, blok=4096):
+    """Isi -> RSCC mode Deflate (selalu bisa dibaca Godot 3 & 4, apa pun mode aslinya)."""
+    total = len(isi)
+    jumlah = total // blok + 1
+    potong = [zlib.compress(isi[i * blok:(i + 1) * blok], 9) for i in range(jumlah)]
+    return (b"RSCC" + struct.pack("<III", 1, blok, total) + struct.pack(f"<{jumlah}I", *map(len, potong))
+            + b"".join(potong) + b"RSCC")
+
+
 class GdRes:
     """Resource biner Godot (RSRC): dibaca utuh; string bisa diganti dengan menyambung ulang byte-nya,
     jadi bagian lain file tetap identik byte per byte."""
     TEKS_TIPE = {5: "s", 44: "sn"}
 
     def __init__(self, data):
+        self.rscc = data[:4] == b"RSCC"
+        if self.rscc:
+            data = gd_buka_rscc(data)
         self.d = data
-        if data[:4] == b"RSCC":
-            raise ValueError("resource terkompresi (RSCC) belum didukung")
         if data[:4] != b"RSRC":
             raise ValueError("bukan resource biner Godot")
         self.p = 4
@@ -14882,7 +15344,7 @@ def godot_inject(pr, entries, lap):
         data = src.baca(rel)
         low = rel.lower()
         try:
-            if data[:4] == b"RSRC":
+            if data[:4] in (b"RSRC", b"RSCC"):
                 rs = GdRes(data)
                 if rs.res and rs.res[-1][0] in ("Translation", "OptimizedTranslation", "PHashTranslation"):
                     baru = gd_tabel_tulis(rs, {e["path"]: tl for e, tl in daftar})
@@ -14901,6 +15363,8 @@ def godot_inject(pr, entries, lap):
                 cek = GdRes(baru)
                 if len(cek.res) != len(rs.res):
                     raise ValueError("jumlah resource berubah")
+                if rs.rscc:
+                    baru = gd_kemas_rscc(baru)       # tetap terkompresi seperti aslinya (mode Deflate)
             elif low.endswith((".tscn", ".tres")):
                 teks = data.decode("utf-8-sig")
                 posisi = {a: b for a, b, *_ in gd_tscn_ambil(teks)}
@@ -15297,12 +15761,70 @@ def _locale_unity(daftar_loc):
     return sorted(daftar_loc)[0] if daftar_loc else "en"
 
 
+def _teks_layak_biner(t):
+    """Saring string hasil pindai biner: hanya kalimat/label, bukan nama variabel, path aset, shader, GUID."""
+    if not t or len(t) < 2 or "\x00" in t:
+        return False
+    if any(ord(c) < 32 and c not in "\n\r\t" for c in t):
+        return False
+    if re.fullmatch(r"[\w.\-/\\:]+", t) and not re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", t):
+        return False          # satu kata tanpa spasi (nama objek, path, id) -> lewati, kecuali huruf CJK/Hangul
+    if re.match(r"(?i)(assets/|packages/|res://|https?://|shader|hidden/)", t):
+        return False
+    if re.fullmatch(r"[0-9a-fA-F\-]{16,}", t):
+        return False
+    huruf = sum(c.isalpha() for c in t)
+    return huruf >= 2 and huruf >= len(t) * 0.4
+
+
+def unity_pindai_biner(raw, mulai=None, saring=True):
+    """MonoBehaviour TANPA typetree: cari string serialisasi Unity [u32 panjang][UTF-8][padding 0 ke kelipatan 4].
+    -> [(offset, panjang_byte_total, teks)]. String pertama (m_Name) dilewati. Pakai modul Rust bila ada."""
+    inti = inti_rust()
+    if inti and inti.ada("unity_pindai"):
+        hasil = inti.unity_pindai(raw)
+    else:
+        hasil, n, p = [], len(raw), 0
+        while p + 4 <= n:
+            ln = int.from_bytes(raw[p:p + 4], "little")
+            if 1 <= ln <= 16384 and p + 4 + ln <= n:
+                isi = raw[p + 4:p + 4 + ln]
+                pad = (4 - ln % 4) % 4
+                if raw[p + 4 + ln:p + 4 + ln + pad] == b"\0" * pad and p + 4 + ln + pad <= n:
+                    try:
+                        t = isi.decode("utf-8")
+                    except UnicodeDecodeError:
+                        t = None
+                    if t is not None:
+                        hasil.append((p, 4 + ln + pad, t))
+                        p += 4 + ln + pad
+                        continue
+            p += 4
+    awal = 28 if mulai is None else mulai               # PPtr GameObject(12) + enabled(4) + PPtr Script(12) = m_Name
+    if not saring:
+        return list(hasil)
+    return [(o, u, t) for o, u, t in hasil if o != awal and _teks_layak_biner(t)]
+
+
+def unity_ganti_biner(raw, ganti):
+    """ganti: {offset: (panjang_lama_total, teks_baru)} -> raw baru; panjang & padding 4-byte ditulis ulang."""
+    out, p = bytearray(), 0
+    for o in sorted(ganti):
+        u, tl = ganti[o]
+        b = tl.encode("utf-8")
+        out += raw[p:o] + struct.pack("<I", len(b)) + b + b"\0" * ((4 - len(b) % 4) % 4)
+        p = o + u
+    out += raw[p:]
+    return bytes(out)
+
+
 def unity_ekstrak(pr):
     unitypy()
     src = UnitySumber(pr)
     pr.unity_info = {"backend": unity_backend(os.path.dirname(pr.root) if os.path.basename(pr.root) == "Data" else pr.root)}
     entries, gagal, statistik = [], Counter(), Counter()
-    tanpa_tree = 0
+    tanpa_tree, tanpa_tree_ok = 0, [0]
+    pindai_b = SET.get("unity_pindai_biner", True)
     st_locale = set()
     calon_st = []                      # StringTable ditunda: hanya locale sumber yang diterjemahkan
     for rel, bagian in src.daftar:
@@ -15356,6 +15878,19 @@ def unity_ekstrak(pr):
                     tree = obj.read_typetree()
                 except Exception:
                     tanpa_tree += 1
+                    if not pindai_b:
+                        continue
+                    try:
+                        isi_b = unity_pindai_biner(obj.get_raw_data())
+                    except Exception:
+                        continue
+                    if isi_b:
+                        statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1
+                        tanpa_tree_ok[0] += 1
+                    for o, u, v in isi_b:
+                        e = entri(berkas, f"b/{o}", v, "dialog")
+                        e["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
+                        entries.append(e)
                     continue
                 if not isinstance(tree, dict):
                     continue
@@ -15390,7 +15925,9 @@ def unity_ekstrak(pr):
         if n:
             print(f"  {k}: {n} objek berisi teks")
     if tanpa_tree:
-        print(f"  [Info] {tanpa_tree} MonoBehaviour tanpa typetree (struktur dihapus saat build) -> tidak bisa dibaca.")
+        print(f"  [Info] {tanpa_tree} MonoBehaviour tanpa typetree (struktur dihapus saat build); "
+              f"{tanpa_tree_ok[0]} di antaranya berisi teks yang ditemukan lewat pindai biner "
+              "(panjang & padding 4-byte ditulis ulang saat Inject).")
     if pr.unity_info["backend"] == "IL2CPP":
         print("  [Info] Game IL2CPP: teks yang ditulis langsung di kode tidak bisa diterjemahkan (hanya teks di aset).")
     for alasan, n in gagal.most_common(5):
@@ -15517,6 +16054,20 @@ def unity_inject(pr, entries, lap):
                     d.save()
                     cek[obj.path_id] = ("ta", baru)
                     dipakai += len(gg)
+                elif daftar[0][0]["path"].startswith("b/"):
+                    raw = obj.get_raw_data()
+                    ada = {o: (u, t) for o, u, t in unity_pindai_biner(raw)}
+                    gg = {}
+                    for e, tl in daftar:
+                        o = int(e["path"][2:])
+                        if o not in ada or ada[o][1] != e["original"]:
+                            lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+                            continue
+                        gg[o] = (ada[o][0], tl)
+                    if gg:
+                        obj.set_raw_data(unity_ganti_biner(raw, gg))
+                        cek[obj.path_id] = ("raw", sorted(tl for _, tl in gg.values()))
+                    dipakai += len(gg)
                 else:
                     tree = obj.read_typetree()
                     n0 = 0
@@ -15545,6 +16096,10 @@ def unity_inject(pr, entries, lap):
                 if jenis == "ta":
                     if _skrip_ta(obj.read())[0] != isi.lstrip("﻿"):
                         raise ValueError("isi TextAsset tidak sama setelah disimpan")
+                elif jenis == "raw":
+                    t_baru = Counter(t for _, _, t in unity_pindai_biner(obj.get_raw_data(), saring=False))
+                    if any(t_baru[t] < n for t, n in Counter(isi).items()):
+                        raise ValueError("isi MonoBehaviour biner tidak sama setelah disimpan")
                 else:
                     t = obj.read_typetree()
                     for jalur, tl in isi:
@@ -15956,7 +16511,7 @@ def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
         if buang_tanda and re.match(r"META-INF/(.*\.(SF|RSA|DSA|EC)|MANIFEST\.MF)$", n, re.I):
             continue
         wkt = _dos_waktu(info)
-        metode = info.compress_type if info.compress_type in (0, 8) else 8
+        metode = _metode_zip_apk(n, info.compress_type if info.compress_type in (0, 8) else 8)
         if n in ganti:
             isi.append(_entri_baru(n, ganti[n], metode, wkt))
         elif kompres and n in kompres:                       # file media hasil kompres (path di cache)
@@ -15966,8 +16521,75 @@ def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
         sudah.add(n)
     for n, data in tambah.items():
         if n not in sudah:
-            isi.append(_entri_baru(n, data, 8, (33, 0)))
+            isi.append(_entri_baru(n, data, _metode_zip_apk(n, 8), (33, 0)))
     return isi
+
+
+_ZIP_SIMPAN_EXT = (".so", ".arsc", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ogg", ".mp3", ".m4a", ".wav", ".opus",
+                   ".mp4", ".webm", ".ogv", ".obb", ".zip", ".7z", ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_",
+                   ".m4a_")
+
+
+def _metode_zip_apk(nama, metode):
+    """Aturan kompresi isi APK (Android 11+): lib/*.so & resources.arsc WAJIB tanpa kompresi (STORED, rata 4096/4)
+    agar tidak 'UnsatisfiedLinkError'/gagal pasang; media yang sudah terkompresi juga STORED (lebih cepat, tidak
+    membuang daya). Entri lain mengikuti aslinya."""
+    low = nama.lower()
+    if low == "resources.arsc" or (low.startswith("lib/") and low.endswith(".so")):
+        return 0
+    if metode == 8 and low.endswith(_ZIP_SIMPAN_EXT):
+        return 0
+    return metode
+
+
+def verifikasi_apk(path, harus_bertanda=True):
+    """Cek pasca-kemas: berkas penting ada & tidak kosong, .so/resources.arsc tidak dikompresi dan rata,
+    tanda tangan (v2/v3 atau v1) ada. -> (ok, [masalah], ringkasan)."""
+    masalah, catatan = [], []
+    split = os.path.basename(path).lower().startswith(("split_", "config."))
+    try:
+        z = zipfile.ZipFile(path)
+    except Exception as e:
+        return False, [f"bukan zip yang valid ({e})"], ""
+    with z:
+        nama = {i.filename: i for i in z.infolist()}
+        for wajib in ("AndroidManifest.xml",):
+            if wajib not in nama or nama[wajib].file_size == 0:
+                masalah.append(f"{wajib} tidak ada/kosong")
+        if not split and not any(n.startswith("classes") and n.endswith(".dex") for n in nama):
+            catatan.append("classes.dex tidak ada (normal untuk APK pecahan)")
+        with open(path, "rb") as f:
+            for i in nama.values():
+                low = i.filename.lower()
+                if low == "resources.arsc" or (low.startswith("lib/") and low.endswith(".so")):
+                    if i.compress_type != 0:
+                        masalah.append(f"{i.filename} dikompresi (harus STORED)")
+                        continue
+                    f.seek(i.header_offset + 26)
+                    nl, el = struct.unpack("<HH", f.read(4))
+                    awal = i.header_offset + 30 + nl + el
+                    if awal % 4:
+                        masalah.append(f"{i.filename} tidak rata 4 byte (zipalign)")
+                    elif low.endswith(".so") and awal % 4096:
+                        catatan.append(f"{i.filename} rata 4 byte (bukan 4096)")
+        bertanda_v1 = any(re.match(r"META-INF/.*\.(RSA|DSA|EC)$", n, re.I) for n in nama)
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        uk = f.tell()
+        f.seek(max(0, uk - 65536 - 22))
+        ekor = f.read()
+    bertanda_v2 = False
+    p = ekor.rfind(b"PK\x05\x06")
+    if p >= 0:
+        cd = struct.unpack_from("<I", ekor, p + 16)[0]
+        with open(path, "rb") as f:
+            f.seek(max(0, cd - 16))
+            bertanda_v2 = f.read(16) == b"APK Sig Block 42"
+    if harus_bertanda and not (bertanda_v1 or bertanda_v2):
+        masalah.append("belum ditandatangani")
+    ringkas = (f"{'tanda tangan v2+' if bertanda_v2 else ('tanda tangan v1' if bertanda_v1 else 'tanpa tanda tangan')}, "
+               f"{len(nama)} berkas utuh, 4-byte aligned" + (f" (catatan: {catatan[0]})" if catatan else ""))
+    return not masalah, masalah, ringkas
 
 
 def _baca_byte(p):
@@ -16004,6 +16626,8 @@ def aksi_kemas_apk(pr):
     if not os.path.exists(f_info):
         print("Game ini tidak berasal dari APK (apk_info.json tidak ada).")
         return False
+    if pr.engine == "RENPY" and hapus_debug_renpy(pr):
+        print("  Skrip debug Ren'Py (99_ocg_test_helper.rpy) dihapus agar tidak ikut ke APK.")
     info = baca_json(f_info)
     apk = info["apk"]
     if not os.path.exists(apk):
@@ -16019,6 +16643,8 @@ def aksi_kemas_apk(pr):
     kompres = kompres or {}
     if not ubah and not kompres:
         print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).")
+        return False
+    if not cek_ruang(pr.kerja, os.path.getsize(apk), 2.2, "Kemas APK"):
         return False
     alat = alat_tanda_tangan()
     print(f"\n== KEMAS APK: {os.path.basename(apk)} ==  ({len(ubah)} file berubah/baru)")
@@ -16082,6 +16708,16 @@ def aksi_kemas_apk(pr):
             for sisa in (p + ".idsig",):
                 if os.path.exists(sisa):
                     os.remove(sisa)
+    if SET.get("verifikasi_pasca_kompilasi", True):
+        bertanda = bool(alat["apksigner"] and ks)
+        for p in hasil_apk:
+            ok, masalah, ringkas = verifikasi_apk(p, harus_bertanda=bertanda)
+            if ok:
+                print(f"  [VERIFIKASI OK] {os.path.basename(p)}: {ringkas}")
+            else:
+                print(f"  [!] Verifikasi {os.path.basename(p)} gagal: {'; '.join(masalah[:5])}")
+                if bertanda:
+                    return False
     if len(hasil_apk) == 1 and sum(1 for _, _, j in wadah if j == "apk") == 1:
         akhir = os.path.join(DIR_APK_HASIL, f"{stem}_id.apk")
         shutil.move(hasil_apk[0], akhir)
@@ -16109,7 +16745,7 @@ def aksi_kemas_apk(pr):
 TEMPLAT_PEMBUNGKUS = ""              # aplikasi Android: path assets/pembungkus.apk yang sudah disalin (lihat app_api)
 MESIN_WEB = ("MV", "MZ", "TYRANO")
 PAKET_TEMPLAT = "com.oneclick.gamepembungkus"
-LABEL_TEMPLAT = "Game Android One Click Translate"
+LABEL_TEMPLAT = "Game Android One Click Translate"   # penanda internal di templat pembungkus (bukan nama yang terlihat; diganti nama game)
 _WEB_SIMPAN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ogg", ".m4a", ".mp3", ".opus", ".webm", ".mp4", ".ogv",
                ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_", ".m4a_", ".woff", ".woff2", ".zip", ".7z"}
 _NWJS_EXT = (".exe", ".dll", ".pak", ".dat", ".bin", ".nexe", ".so", ".dylib", ".lnk")
@@ -16325,7 +16961,7 @@ def buat_ikon_apk(sumber, judul):
 
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
-    baris = ["/* One Click Translate: penyesuaian game PC untuk Android */", "(function(){"]
+    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){"]
     if engine == "MV" and not ada_m4a:
         # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
         baris.append("  if(window.AudioManager){AudioManager.audioFileExt=function(){return '.ogg';};}")
@@ -16564,7 +17200,7 @@ function tombolDebug(menu,pesanSekarang){
 }
 """
 
-JS_DEBUG_RPGM = r"""/* One Click Translate: panel debug uji main (RPG Maker MV/MZ) */
+JS_DEBUG_RPGM = r"""/* NgertiGame: panel debug uji main (RPG Maker MV/MZ) */
 (function(){
 var T=__TARGET__;
 """ + JS_DEBUG_UMUM + r"""
@@ -16716,7 +17352,7 @@ function pasang(){
 })();
 """
 
-JS_DEBUG_TYRANO = r"""/* One Click Translate: panel debug uji main (TyranoScript) */
+JS_DEBUG_TYRANO = r"""/* NgertiGame: panel debug uji main (TyranoScript) */
 (function(){
 var T=__TARGET__;
 """ + JS_DEBUG_UMUM + r"""
@@ -17072,11 +17708,11 @@ def js_teks_lolos(peta):
 
 
 JS_TEKS_LOLOS = r"""//=============================================================================
-// OCT_TeksLolos.js  (dibuat One Click Translate)
+// OCT_TeksLolos.js  (dibuat NgertiGame)
 //=============================================================================
 /*:
  * @plugindesc Terjemahan teks yang dibuat plugin/kode game (teks lolos). Dibuat otomatis, jangan diedit.
- * @author One Click Translate
+ * @author NgertiGame
  */
 (function(){
 var M=__PETA__;
@@ -17116,11 +17752,592 @@ def pasang_teks_lolos(pr, entries, lap):
     pr.cadangkan(pj)
     awal, arr, akhir = plugins_js_baca(pj)
     if not any(isinstance(p, dict) and p.get("name") == "OCT_TeksLolos" for p in arr):
-        arr.append({"name": "OCT_TeksLolos", "status": True, "description": "Terjemahan teks lolos (One Click Translate)", "parameters": {}})
+        arr.append({"name": "OCT_TeksLolos", "status": True, "description": "Terjemahan teks lolos (NgertiGame)", "parameters": {}})
         teks = awal + "[\n" + ",\n".join(json.dumps(p, ensure_ascii=False) for p in arr) + "\n]" + akhir
         tulis_atomik(pj, teks.encode("utf-8"))
     return len(peta)
 
+
+
+# ---------- APK web: perbaikan garis hitam tileset, layar penuh/stretch, gamepad virtual & menu cheat ----------
+OCG_PENANDA = re.compile(rb"(?is)<!-- OCG_TILE_FIX -->.*?<!-- /OCG_TILE_FIX -->\s*|<!-- OCG_LAYAR -->.*?<!-- /OCG_LAYAR -->\s*|"
+                         rb"<!-- OCG_PAD -->.*?<!-- /OCG_PAD -->\s*|"
+                         rb"<style id=\"ocg-(?:base-touch|stretch)-style\">.*?</style>\s*|<script id=\"ocg-(?:stretch-script|pad-cfg)\">.*?</script>\s*|"
+                         rb"<script[^>]*src=\"js/ocg_gamepad\.js\"[^>]*></script>\s*")
+
+
+def _html_tile_fix(mode):
+    """Gaya + skrip OCG_TILE_FIX (disisipkan sebelum js/main.js): ROUND_PIXELS selalu; mode 'tajam' juga
+    SCALE_MODE NEAREST + CSS pixelated (menghilangkan garis hitam antar-tile di WebView dengan devicePixelRatio pecahan)."""
+    tajam = mode != "halus"
+    css_canvas = ("  canvas { image-rendering: -moz-crisp-edges; image-rendering: -webkit-crisp-edges; "
+                  "image-rendering: pixelated; image-rendering: crisp-edges; }\n") if tajam else ""
+    return ("<!-- OCG_TILE_FIX -->\n<style>\n"
+            "  html, body { margin: 0; padding: 0; background-color: #000000; overflow: hidden; touch-action: none;"
+            " -webkit-user-select: none; user-select: none; }\n" + css_canvas + "</style>\n<script>\n"
+            "(function () {\n  /* OCG_TILE_FIX */\n  var TAJAM = " + ("true" if tajam else "false") + ";\n"
+            "  var pixiOk = false, petaOk = false;\n"
+            "  function pasangPixi() {\n"
+            "    if (pixiOk || typeof window.PIXI === 'undefined') return pixiOk;\n"
+            "    try {\n"
+            "      if (PIXI.settings) {\n"
+            "        PIXI.settings.ROUND_PIXELS = true;\n"
+            "        if (TAJAM && PIXI.SCALE_MODES) PIXI.settings.SCALE_MODE = PIXI.SCALE_MODES.NEAREST;\n"
+            "      }\n"
+            "      if (TAJAM && PIXI.SCALE_MODES && 'DEFAULT' in PIXI.SCALE_MODES) PIXI.SCALE_MODES.DEFAULT = PIXI.SCALE_MODES.NEAREST;\n"
+            "      pixiOk = true;\n"
+            "    } catch (e) { console.warn('[OCG_TILE_FIX]', e); }\n"
+            "    return pixiOk;\n"
+            "  }\n"
+            "  function bungkus(proto, nama) {\n"
+            "    var asal = proto && proto[nama];\n"
+            "    if (!asal || asal.__ocg) return;\n"
+            "    proto[nama] = function () { this.roundPixels = true; return asal.apply(this, arguments); };\n"
+            "    proto[nama].__ocg = true;\n"
+            "  }\n"
+            "  function pasangPeta() {\n"
+            "    if (petaOk) return true;\n"
+            "    var ada = false;\n"
+            "    try {\n"
+            "      if (typeof ShaderTilemap !== 'undefined' && ShaderTilemap.prototype) {\n"
+            "        bungkus(ShaderTilemap.prototype, 'renderCanvas'); bungkus(ShaderTilemap.prototype, 'renderWebGL'); ada = true;\n"
+            "      }\n"
+            "      if (typeof Tilemap !== 'undefined' && Tilemap.prototype) {\n"
+            "        Tilemap.prototype.roundPixels = true; bungkus(Tilemap.prototype, 'render'); ada = true;\n"
+            "      }\n"
+            "    } catch (e) { console.warn('[OCG_TILE_FIX]', e); }\n"
+            "    petaOk = ada;\n"
+            "    return ada;\n"
+            "  }\n"
+            "  var n = 0;\n"
+            "  (function pantau() {\n"
+            "    var a = pasangPixi(), b = pasangPeta();\n"
+            "    if (!(a && b) && ++n < 400) setTimeout(pantau, 50);\n"
+            "  })();\n"
+            "  function meta() {\n"
+            "    var m = document.querySelector('meta[name=\"viewport\"]');\n"
+            "    if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.appendChild(m); }\n"
+            "    m.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';\n"
+            "  }\n"
+            "  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', meta); else meta();\n"
+            "})();\n</script>\n<!-- /OCG_TILE_FIX -->\n")
+
+
+def _html_layar(layar):
+    """Sebelum </head>: anti-zoom sentuh (selalu, agar ketuk 2 jari = batal/menu tidak dibajak pinch-zoom) dan,
+    untuk layar 'stretch', kanvas memenuhi layar + koreksi koordinat sentuh."""
+    h = ("<!-- OCG_LAYAR -->\n"
+         '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">\n'
+         '<style id="ocg-base-touch-style">\n'
+         "  html, body, #GameCanvas, #UpperCanvas { touch-action: none !important; user-select: none !important;"
+         " -webkit-user-select: none !important; -webkit-touch-callout: none !important; overscroll-behavior: none; }\n"
+         "</style>\n")
+    if layar == "stretch":
+        h += ('<style id="ocg-stretch-style">\n'
+              "  html, body { margin: 0 !important; padding: 0 !important; width: 100vw !important; height: 100vh !important;"
+              " overflow: hidden !important; background: #000 !important; }\n"
+              "  #GameCanvas, #UpperCanvas, #GameVideo, #gameCanvas { position: fixed !important; inset: 0 !important;"
+              " width: 100vw !important; height: 100vh !important; margin: 0 !important; object-fit: fill !important; }\n"
+              "</style>\n"
+              '<script id="ocg-stretch-script">\n'
+              "(function () {\n"
+              "  var n = 0;\n"
+              "  function kanvas() { return (window.Graphics && Graphics._canvas) || document.getElementById('GameCanvas') || document.getElementById('gameCanvas'); }\n"
+              "  function pasang() {\n"
+              "    if (!window.Graphics || !Graphics.pageToCanvasX) { if (++n < 600) setTimeout(pasang, 100); return; }\n"
+              "    Graphics.pageToCanvasX = function (x) {\n"
+              "      var c = kanvas(); if (!c || !c.clientWidth) return x;\n"
+              "      var r = c.getBoundingClientRect(); return Math.round((x - r.left - window.pageXOffset) * (Graphics.width / r.width));\n"
+              "    };\n"
+              "    Graphics.pageToCanvasY = function (y) {\n"
+              "      var c = kanvas(); if (!c || !c.clientHeight) return y;\n"
+              "      var r = c.getBoundingClientRect(); return Math.round((y - r.top - window.pageYOffset) * (Graphics.height / r.height));\n"
+              "    };\n"
+              "  }\n"
+              "  pasang();\n"
+              "})();\n"
+              "</script>\n")
+    return h + "<!-- /OCG_LAYAR -->\n"
+
+
+def konfigurasi_pad(opsi):
+    """Konfigurasi gamepad (window.__OCG_PAD_CFG__) dari opsi builder & pengaturan."""
+    kontrol = opsi.get("kontrol") or SET.get("apk_mode_kontrol", "gamepad")
+    tipe = opsi.get("tipe_pad") or SET.get("apk_tipe_pad", "dpad")
+    cfg = {
+        "screenMode": opsi.get("layar") or SET.get("apk_mode_layar", "normal"),
+        "controlMode": "touchscreen" if kontrol == "touchscreen" else "gamepad",
+        "autoDash": bool(opsi.get("auto_dash", SET.get("apk_auto_dash", kontrol == "touchscreen"))),
+        "cheatEnabled": bool(opsi.get("cheat", SET.get("apk_cheat", False))),
+        "controller": {"type": tipe if tipe in ("dpad", "dpad8", "analog") else "dpad", "x": 4, "y": 60,
+                       "scale": float(opsi.get("skala_pad", SET.get("apk_skala_pad", 1.0)) or 1.0),
+                       "opacity": float(opsi.get("opasitas_pad", SET.get("apk_opasitas_pad", 0.45)) or 0.45)},
+        "buttons": [
+            {"id": "btn_ok", "label": "A", "action": "ok", "keyCode": 90, "key": "z", "x": 84, "y": 72, "size": 56},
+            {"id": "btn_cancel", "label": "B", "action": "escape", "keyCode": 88, "key": "x", "x": 72, "y": 62, "size": 50},
+            {"id": "btn_shift", "label": "LARI", "action": "shift", "keyCode": 16, "key": "Shift", "x": 85, "y": 48, "size": 44}],
+    }
+    tambahan = opsi.get("tombol_tambahan") or SET.get("apk_tombol_tambahan") or []
+    for i, b in enumerate(tambahan[:6]):
+        try:
+            kode = max(0, min(255, int(b.get("keyCode", 0))))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        cfg["buttons"].append({"id": f"btn_x{i}", "label": str(b.get("label", "?"))[:6], "action": "custom",
+                               "keyCode": kode, "key": str(b.get("key", ""))[:12],
+                               "x": float(b.get("x", 74 - 10 * (i % 2))), "y": float(b.get("y", 40 - 9 * (i // 2))),
+                               "size": int(b.get("size", 44))})
+    return cfg
+
+
+def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fix_tile=True):
+    """Sisipkan perbaikan WebView ke index.html (idempoten: sisipan lama dibersihkan dulu)."""
+    html = OCG_PENANDA.sub(b"", html)
+    m_head = re.search(rb"</head\s*>", html, re.I)
+    blok_head = _html_layar(layar).encode()
+    if m_head:
+        html = html[:m_head.start()] + blok_head + html[m_head.start():]
+    else:
+        html = blok_head + html
+    if fix_tile:
+        fix = _html_tile_fix(render if engine in ("MV", "MZ") else "halus").encode()
+        m = re.search(rb"<script[^>]*src=[\"'][^\"']*js/main\.js[\"'][^>]*>", html, re.I)
+        if not m:
+            m = None
+            for m in re.finditer(rb"</body\s*>", html, re.I):
+                pass
+        html = (html[:m.start()] + fix + html[m.start():]) if m else html + fix
+    if pad_cfg is not None:
+        tag = ("<!-- OCG_PAD -->\n<script id=\"ocg-pad-cfg\">window.__OCG_PAD_CFG__ = " +
+               json.dumps(pad_cfg, ensure_ascii=False).replace("</", "<\\/") +
+               ";</script>\n<script type=\"text/javascript\" src=\"js/ocg_gamepad.js\"></script>\n<!-- /OCG_PAD -->\n").encode()
+        m = None
+        for m in re.finditer(rb"</body\s*>", html, re.I):
+            pass
+        html = (html[:m.start()] + tag + html[m.start():]) if m else html + tag
+    return html
+
+
+JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - gamepad virtual, layar sentuh penuh & menu cheat untuk RPG Maker MV/MZ */
+(function () {
+  if (window.__OCG_GAMEPAD_LOADED__) return;
+  window.__OCG_GAMEPAD_LOADED__ = true;
+
+  var DEFAULT_CFG = {
+    controlMode: 'gamepad', // 'gamepad' | 'touchscreen'
+    autoDash: false,
+    cheatEnabled: false,
+    controller: { type: 'dpad', x: 4, y: 60, scale: 1.0, opacity: 0.45 },
+    buttons: [
+      { id: 'btn_ok',     label: 'A',    action: 'ok',     keyCode: 90, key: 'z',     x: 84, y: 72, size: 56 },
+      { id: 'btn_cancel', label: 'B',    action: 'escape', keyCode: 88, key: 'x',     x: 72, y: 62, size: 50 },
+      { id: 'btn_shift',  label: 'LARI', action: 'shift',  keyCode: 16, key: 'Shift', x: 85, y: 48, size: 44 }
+    ]
+  };
+
+  var buildCfg = window.__OCG_PAD_CFG__ || DEFAULT_CFG;
+  var savedOverride = null;
+  try { savedOverride = JSON.parse(localStorage.getItem('ocg_pad_layout_v1')); } catch (e) {}
+
+  var cfg = Object.assign({}, DEFAULT_CFG, buildCfg);
+  if (savedOverride) {
+    if (savedOverride.controller) cfg.controller = Object.assign({}, cfg.controller, savedOverride.controller);
+    if (savedOverride.buttons) cfg.buttons = savedOverride.buttons;
+  }
+
+  // Jika mode touchscreen dipilih saat build, gamepad default tersembunyi di awal
+  var storedVis = localStorage.getItem('ocg_gamepad_visible');
+  var isVisible = storedVis !== null
+    ? (storedVis === 'true')
+    : (cfg.controlMode !== 'touchscreen');
+
+  var isEditMode = false;
+  var activeKeys = {};
+  var godModeActive = false;
+
+  // --- PATCH AUTO-DASH & SENTUHAN RPG MAKER MV/MZ ---
+  function patchRPGMakerTouch() {
+    if (!cfg.autoDash) return;
+    var n = 0;
+    (function coba() {
+      if (window.Game_Player && Game_Player.prototype.isDashing && !Game_Player.prototype.__ocgDash) {
+        var _isDashing = Game_Player.prototype.isDashing;
+        Game_Player.prototype.isDashing = function () {
+          if (this.isInVehicle()) return _isDashing.call(this);
+          return true;
+        };
+        Game_Player.prototype.__ocgDash = true;
+        return;
+      }
+      if (++n < 600) setTimeout(coba, 100);
+    })();
+  }
+
+  // --- EMULASI INPUT RPG MAKER + KEYBOARD EVENT ---
+  function triggerInput(actionName, keyCode, keyChar, pressed) {
+    var uid = actionName + '_' + keyCode;
+    if (!!activeKeys[uid] === pressed) return;
+    activeKeys[uid] = pressed;
+
+    if (window.Input && Input._currentState) {
+      if (actionName && actionName !== 'custom') {
+        Input._currentState[actionName] = pressed;
+        if (pressed) {
+          Input._latestButton = actionName;
+          Input._pressedTime = 0;
+        }
+      }
+      var mapped = Input.keyMapper && Input.keyMapper[keyCode];
+      if (mapped) {
+        Input._currentState[mapped] = pressed;
+        if (pressed) {
+          Input._latestButton = mapped;
+          Input._pressedTime = 0;
+        }
+      }
+    }
+
+    try {
+      var ev = new KeyboardEvent(pressed ? 'keydown' : 'keyup', {
+        key: keyChar || '',
+        keyCode: Number(keyCode) || 0,
+        which: Number(keyCode) || 0,
+        bubbles: true
+      });
+      Object.defineProperty(ev, 'keyCode', { get: function () { return Number(keyCode) || 0; } });
+      Object.defineProperty(ev, 'which', { get: function () { return Number(keyCode) || 0; } });
+      document.dispatchEvent(ev);
+    } catch (e) {}
+  }
+
+  function releaseAllInputs() {
+    Object.keys(activeKeys).forEach(function (uid) {
+      if (!activeKeys[uid]) return;
+      var i = uid.lastIndexOf('_');
+      triggerInput(uid.slice(0, i), Number(uid.slice(i + 1)), '', false);
+    });
+    document.querySelectorAll('.ocg-vbtn.aktif').forEach(function (b) { b.classList.remove('aktif'); });
+  }
+
+  // --- LOOP CHEAT GOD MODE ---
+  setInterval(function () {
+    if (!godModeActive || !window.$gameParty || !$gameParty.members) return;
+    $gameParty.members().forEach(function (actor) {
+      if (actor.hp < actor.mhp) actor.setHp(actor.mhp);
+      if (actor.mp < actor.mmp) actor.setMp(actor.mmp);
+    });
+  }, 500);
+
+  function initHUD() {
+    patchRPGMakerTouch();
+
+    var style = document.createElement('style');
+    style.textContent = [
+      '#ocg-root { position: fixed; inset: 0; z-index: 99990; pointer-events: none; user-select: none; -webkit-user-select: none; touch-action: none; font-family: sans-serif; }',
+      '#ocg-topbar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; pointer-events: auto; z-index: 99999; }',
+      '.ocg-pill { background: rgba(14, 18, 34, 0.55); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 700; backdrop-filter: blur(4px); cursor: pointer; }',
+      '.ocg-pill.aktif { background: #2f6bea; border-color: #8cb8ff; }',
+      '.ocg-pill.redup { opacity: 0.35; }',
+      '#ocg-pad-area { position: fixed; inset: 0; transition: opacity .2s ease; }',
+      '#ocg-pad-area.sembunyi { opacity: 0; pointer-events: none; }',
+      '.ocg-item { position: fixed; pointer-events: auto; transform-origin: center; }',
+      '#ocg-root.mode-edit .ocg-item { outline: 2px dashed #5b9bff; background: rgba(91,155,255,0.15); border-radius: 16px; }',
+      /* D-Pad */
+      '.ocg-dpad-box { width: 138px; height: 138px; position: relative; }',
+      '.ocg-vbtn { position: absolute; display: flex; align-items: center; justify-content: center; background: rgba(18, 24, 44, var(--op, 0.45)); border: 1.5px solid rgba(255,255,255,0.32); color: #fff; font-weight: 800; backdrop-filter: blur(2px); }',
+      '.ocg-vbtn.aktif { background: rgba(91, 155, 255, 0.72); border-color: #fff; transform: scale(0.92); }',
+      '.ocg-d-up    { top: 0;    left: 46px; width: 46px; height: 46px; border-radius: 12px 12px 4px 4px; }',
+      '.ocg-d-down  { bottom: 0; left: 46px; width: 46px; height: 46px; border-radius: 4px 4px 12px 12px; }',
+      '.ocg-d-left  { top: 46px; left: 0;    width: 46px; height: 46px; border-radius: 12px 4px 4px 12px; }',
+      '.ocg-d-right { top: 46px; right: 0;   width: 46px; height: 46px; border-radius: 4px 12px 12px 4px; }',
+      '.ocg-d-diag { width: 40px; height: 40px; border-radius: 50%; opacity: .55; }',
+      /* Analog */
+      '.ocg-analog-base { width: 130px; height: 130px; border-radius: 50%; background: rgba(18, 24, 44, var(--op, 0.4)); border: 2px solid rgba(255,255,255,0.28); position: relative; }',
+      '.ocg-analog-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,0.55); border: 2px solid #fff; position: absolute; top: 37px; left: 37px; pointer-events: none; }',
+      /* Tombol Bulat Kustom */
+      '.ocg-act-btn { border-radius: 50%; font-size: 13px; text-align: center; line-height: 1.1; }',
+      /* Modal Cheat */
+      '#ocg-cheat-modal { position: fixed; inset: 0; background: rgba(6,10,24,0.78); z-index: 100005; display: none; align-items: center; justify-content: center; pointer-events: auto; padding: 16px; }',
+      '#ocg-cheat-modal.on { display: flex; }',
+      '.ocg-cheat-card { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 18px; padding: 16px; width: 100%; max-width: 340px; }',
+      '.ocg-cheat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }',
+      '.ocg-cbtn { background: #1e2b63; border: 1px solid #394ea3; color: #fff; border-radius: 12px; padding: 10px 8px; font-size: 12px; font-weight: 700; cursor: pointer; }',
+      '.ocg-cbtn.on { background: #1f9d63; border-color: #5fd39a; }'
+    ].join('\n');
+    document.head.appendChild(style);
+
+    var root = document.createElement('div');
+    root.id = 'ocg-root';
+    root.style.setProperty('--op', cfg.controller.opacity || 0.45);
+
+    // Bilah Atas
+    var topbarHTML = '<div id="ocg-topbar">' +
+      '<button type="button" class="ocg-pill" id="ocg-btn-vis">🎮 Sembunyikan</button>' +
+      '<button type="button" class="ocg-pill" id="ocg-btn-edit" style="display:none">✎ Posisi</button>' +
+      '<button type="button" class="ocg-pill" id="ocg-btn-reset" style="display:none">↺ Reset</button>';
+    if (cfg.cheatEnabled) {
+      topbarHTML += '<button type="button" class="ocg-pill" id="ocg-btn-cheat">⚡ Cheat</button>';
+    }
+    topbarHTML += '</div>';
+
+    // Area Gamepad
+    var c = cfg.controller;
+    var padHTML = '<div id="ocg-pad-area">' +
+      '<div class="ocg-item" id="ocg-ctrl-wrap" style="left:' + c.x + '%;top:' + c.y + '%;transform:scale(' + (c.scale || 1) + ')">';
+    if (c.type === 'analog') {
+      padHTML += '<div class="ocg-analog-base" id="ocg-analog"><div class="ocg-analog-knob" id="ocg-knob"></div></div>';
+    } else {
+      padHTML += '<div class="ocg-dpad-box">' +
+        '<div class="ocg-vbtn ocg-d-up" data-act="up" data-code="38" data-key="ArrowUp">▲</div>' +
+        '<div class="ocg-vbtn ocg-d-down" data-act="down" data-code="40" data-key="ArrowDown">▼</div>' +
+        '<div class="ocg-vbtn ocg-d-left" data-act="left" data-code="37" data-key="ArrowLeft">◀</div>' +
+        '<div class="ocg-vbtn ocg-d-right" data-act="right" data-code="39" data-key="ArrowRight">▶</div>' +
+        (c.type === 'dpad8' ?
+          '<div class="ocg-vbtn ocg-d-diag" style="top:0;left:0" data-act="up" data-code="38" data-key="ArrowUp" data-act2="left" data-code2="37"></div>' +
+          '<div class="ocg-vbtn ocg-d-diag" style="top:0;right:0" data-act="up" data-code="38" data-key="ArrowUp" data-act2="right" data-code2="39"></div>' +
+          '<div class="ocg-vbtn ocg-d-diag" style="bottom:0;left:0" data-act="down" data-code="40" data-key="ArrowDown" data-act2="left" data-code2="37"></div>' +
+          '<div class="ocg-vbtn ocg-d-diag" style="bottom:0;right:0" data-act="down" data-code="40" data-key="ArrowDown" data-act2="right" data-code2="39"></div>' : '') +
+        '</div>';
+    }
+    padHTML += '</div>';
+
+    (cfg.buttons || []).forEach(function (b, idx) {
+      var sz = b.size || 50;
+      padHTML += '<div class="ocg-item" data-bidx="' + idx + '" style="left:' + b.x + '%;top:' + b.y + '%">' +
+        '<div class="ocg-vbtn ocg-act-btn" style="position:relative;width:' + sz + 'px;height:' + sz + 'px" ' +
+        'data-act="' + (b.action || 'custom') + '" data-code="' + (b.keyCode || 0) + '" data-key="' + (b.key || '') + '">' +
+        String(b.label == null ? '' : b.label).replace(/[&<>"]/g, function (m) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]; }) + '</div></div>';
+    });
+    padHTML += '</div>';
+
+    // Modal Cheat RPG Maker
+    var cheatHTML = '';
+    if (cfg.cheatEnabled) {
+      cheatHTML = '<div id="ocg-cheat-modal"><div class="ocg-cheat-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center"><b>⚡ Menu Cheat RPGM</b>' +
+        '<button type="button" class="ocg-pill" id="ocg-cheat-close">Tutup ✕</button></div>' +
+        '<div class="ocg-cheat-grid">' +
+        '<button type="button" class="ocg-cbtn" id="ch-god">🛡️ God Mode: OFF</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-noclip">👻 Tembus Tembok</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-gold">💰 +100.000 Gold</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-heal">💖 Pulihkan Party</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-lvl">⬆️ +10 Level Party</button>' +
+        '<button type="button" class="ocg-cbtn" id="ch-debug">🛠️ Buka Scene Debug</button>' +
+        '</div></div></div>';
+    }
+
+    root.innerHTML = topbarHTML + padHTML + cheatHTML;
+    document.body.appendChild(root);
+    ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointerup', 'wheel']
+      .forEach(function (jenis) { root.addEventListener(jenis, function (e) { e.stopPropagation(); }, { passive: false }); });
+
+    var padArea = document.getElementById('ocg-pad-area');
+    var btnVis = document.getElementById('ocg-btn-vis');
+    var btnEdit = document.getElementById('ocg-btn-edit');
+    var btnReset = document.getElementById('ocg-btn-reset');
+
+    function syncVis() {
+      padArea.classList.toggle('sembunyi', !isVisible);
+      btnVis.classList.toggle('redup', !isVisible);
+      btnVis.textContent = isVisible ? '🎮 Sembunyikan' : '🎮 Pad';
+      btnEdit.style.display = isVisible ? 'inline-block' : 'none';
+      btnReset.style.display = (isVisible && isEditMode) ? 'inline-block' : 'none';
+      if (!isVisible) {
+        isEditMode = false;
+        root.classList.remove('mode-edit');
+        btnEdit.classList.remove('aktif');
+        btnEdit.textContent = '✎ Posisi';
+        releaseAllInputs();
+      }
+    }
+    syncVis();
+
+    btnVis.addEventListener('click', function () {
+      isVisible = !isVisible;
+      localStorage.setItem('ocg_gamepad_visible', isVisible ? 'true' : 'false');
+      syncVis();
+    });
+
+    // --- MODE EDIT POSISI & RESET KE BAWAAN BUILD ---
+    btnEdit.addEventListener('click', function () {
+      isEditMode = !isEditMode;
+      root.classList.toggle('mode-edit', isEditMode);
+      btnEdit.classList.toggle('aktif', isEditMode);
+      btnEdit.textContent = isEditMode ? '✓ Simpan' : '✎ Posisi';
+      btnReset.style.display = isEditMode ? 'inline-block' : 'none';
+      releaseAllInputs();
+      if (!isEditMode) {
+        try {
+          localStorage.setItem('ocg_pad_layout_v1', JSON.stringify({
+            controller: cfg.controller,
+            buttons: cfg.buttons
+          }));
+        } catch (e) {}
+      }
+    });
+
+    btnReset.addEventListener('click', function () {
+      localStorage.removeItem('ocg_pad_layout_v1');
+      location.reload();
+    });
+
+    root.querySelectorAll('.ocg-item').forEach(function (item) {
+      var dragging = false, offX = 0, offY = 0;
+      item.addEventListener('touchstart', function (e) {
+        if (!isEditMode) return;
+        e.preventDefault();
+        var t = e.touches[0];
+        var rect = item.getBoundingClientRect();
+        dragging = true;
+        offX = t.clientX - rect.left;
+        offY = t.clientY - rect.top;
+      }, { passive: false });
+
+      item.addEventListener('touchmove', function (e) {
+        if (!isEditMode || !dragging) return;
+        e.preventDefault();
+        var t = e.touches[0];
+        var px = Math.max(0, Math.min(92, ((t.clientX - offX) / window.innerWidth) * 100));
+        var py = Math.max(5, Math.min(92, ((t.clientY - offY) / window.innerHeight) * 100));
+        item.style.left = px.toFixed(1) + '%';
+        item.style.top = py.toFixed(1) + '%';
+        if (item.id === 'ocg-ctrl-wrap') {
+          cfg.controller.x = Number(px.toFixed(1));
+          cfg.controller.y = Number(py.toFixed(1));
+        } else {
+          var idx = Number(item.getAttribute('data-bidx'));
+          if (cfg.buttons[idx]) {
+            cfg.buttons[idx].x = Number(px.toFixed(1));
+            cfg.buttons[idx].y = Number(py.toFixed(1));
+          }
+        }
+      }, { passive: false });
+
+      item.addEventListener('touchend', function () { dragging = false; });
+    });
+
+    // --- PENANGANAN ANALOG VIRTUAL ---
+    var analogEl = document.getElementById('ocg-analog');
+    var knobEl = document.getElementById('ocg-knob');
+    if (analogEl && knobEl) {
+      var analogTouchId = null;
+      function handleAnalogMove(t) {
+        var rect = analogEl.getBoundingClientRect();
+        var cx = rect.left + rect.width / 2;
+        var cy = rect.top + rect.height / 2;
+        var dx = t.clientX - cx;
+        var dy = t.clientY - cy;
+        var maxR = rect.width * 0.36;
+        var dist = Math.hypot(dx, dy);
+        if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+        knobEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+
+        var dead = 14;
+        triggerInput('up',    38, 'ArrowUp',    dy < -dead);
+        triggerInput('down',  40, 'ArrowDown',  dy > dead);
+        triggerInput('left',  37, 'ArrowLeft',  dx < -dead);
+        triggerInput('right', 39, 'ArrowRight', dx > dead);
+      }
+      function resetAnalog() {
+        analogTouchId = null;
+        knobEl.style.transform = 'translate(0,0)';
+        triggerInput('up', 38, 'ArrowUp', false);
+        triggerInput('down', 40, 'ArrowDown', false);
+        triggerInput('left', 37, 'ArrowLeft', false);
+        triggerInput('right', 39, 'ArrowRight', false);
+      }
+      analogEl.addEventListener('touchstart', function (e) {
+        if (isEditMode || !isVisible) return;
+        e.preventDefault();
+        analogTouchId = e.changedTouches[0].identifier;
+        handleAnalogMove(e.changedTouches[0]);
+      }, { passive: false });
+      analogEl.addEventListener('touchmove', function (e) {
+        if (isEditMode || analogTouchId === null) return;
+        e.preventDefault();
+        for (var i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === analogTouchId) handleAnalogMove(e.changedTouches[i]);
+        }
+      }, { passive: false });
+      analogEl.addEventListener('touchend', resetAnalog);
+      analogEl.addEventListener('touchcancel', resetAnalog);
+    }
+
+    // --- PENANGANAN TOMBOL MULTI-TOUCH ---
+    function syncTouches(e) {
+      if (isEditMode || !isVisible) return;
+      var hitSet = new Set();
+      for (var i = 0; i < e.touches.length; i++) {
+        var t = e.touches[i];
+        var el = document.elementFromPoint(t.clientX, t.clientY);
+        if (el && el.classList && el.classList.contains('ocg-vbtn')) hitSet.add(el);
+      }
+      var mau = {};
+      padArea.querySelectorAll('.ocg-vbtn').forEach(function (btn) {
+        var on = hitSet.has(btn);
+        btn.classList.toggle('aktif', on);
+        var k1 = btn.getAttribute('data-act') + '|' + btn.getAttribute('data-code') + '|' + (btn.getAttribute('data-key') || '');
+        mau[k1] = mau[k1] || on;
+        if (btn.getAttribute('data-act2')) {
+          var k2 = btn.getAttribute('data-act2') + '|' + btn.getAttribute('data-code2') + '|';
+          mau[k2] = mau[k2] || on;
+        }
+      });
+      Object.keys(mau).forEach(function (k) {
+        var p = k.split('|');
+        triggerInput(p[0], Number(p[1]), p[2], mau[k]);
+      });
+    }
+
+    padArea.addEventListener('touchstart', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
+    padArea.addEventListener('touchmove',  function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
+    padArea.addEventListener('touchend',   function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
+    padArea.addEventListener('touchcancel', releaseAllInputs);
+
+    // --- EVENT MENU CHEAT ---
+    var cheatBtn = document.getElementById('ocg-btn-cheat');
+    var cheatModal = document.getElementById('ocg-cheat-modal');
+    if (cheatBtn && cheatModal) {
+      cheatBtn.addEventListener('click', function () { cheatModal.classList.add('on'); });
+      document.getElementById('ocg-cheat-close').addEventListener('click', function () { cheatModal.classList.remove('on'); });
+
+      var btnGod = document.getElementById('ch-god');
+      btnGod.addEventListener('click', function () {
+        godModeActive = !godModeActive;
+        btnGod.classList.toggle('on', godModeActive);
+        btnGod.textContent = godModeActive ? '🛡️ God Mode: ON' : '🛡️ God Mode: OFF';
+      });
+
+      var btnNoclip = document.getElementById('ch-noclip');
+      btnNoclip.addEventListener('click', function () {
+        if (!window.$gamePlayer || !$gamePlayer.setThrough) return;
+        var next = !$gamePlayer.isThrough();
+        $gamePlayer.setThrough(next);
+        btnNoclip.classList.toggle('on', next);
+        btnNoclip.textContent = next ? '👻 Tembus: ON' : '👻 Tembus Tembok';
+      });
+
+      document.getElementById('ch-gold').addEventListener('click', function () {
+        if (window.$gameParty) $gameParty.gainGold(100000);
+      });
+      document.getElementById('ch-heal').addEventListener('click', function () {
+        if (window.$gameParty) $gameParty.members().forEach(function (a) { a.recoverAll(); });
+      });
+      document.getElementById('ch-lvl').addEventListener('click', function () {
+        if (window.$gameParty) $gameParty.members().forEach(function (a) { a.changeLevel(Math.min(a.maxLevel ? a.maxLevel() : 99, a.level + 10), false); });
+      });
+      document.getElementById('ch-debug').addEventListener('click', function () {
+        cheatModal.classList.remove('on');
+        if (window.SceneManager && window.Scene_Debug && window.Scene_Map && SceneManager._scene instanceof Scene_Map) SceneManager.push(Scene_Debug);
+      });
+    }
+  }
+
+  document.readyState === 'loading'
+    ? document.addEventListener('DOMContentLoaded', initHUD)
+    : initHUD();
+})();
+"""
 
 
 def _sisip_skrip(html, nama_js):
@@ -17203,6 +18420,25 @@ def aksi_apk_web(pr, opsi=None):
     if not o:
         j = tanya(f"Orientasi layar (game {w}x{h}): 1 mendatar (landscape) | 2 tegak (portrait) | 3 ikut putaran HP", bawaan)
         o = {"2": "portrait", "3": "sensor"}.get(j.strip(), "landscape")
+    rpgm = pr.engine in ("MV", "MZ")
+    layar = opsi.get("layar")
+    if not layar:
+        bawaan_l = "2" if SET.get("apk_mode_layar", "normal") == "stretch" else "1"
+        layar = "stretch" if tanya("Mode layar: 1 normal (rasio asli, ada pinggir hitam) | 2 penuh (stretch, memenuhi layar HP)",
+                                   bawaan_l).strip() == "2" else "normal"
+    pad_cfg = None
+    if rpgm:
+        kontrol = opsi.get("kontrol")
+        if not kontrol:
+            bk = {"touchscreen": "2", "mati": "3"}.get(SET.get("apk_mode_kontrol", "gamepad"), "1")
+            j = tanya("Kontrol: 1 gamepad virtual di layar | 2 layar sentuh penuh (pad bisa dimunculkan) | 3 tanpa pad", bk).strip()
+            kontrol = {"2": "touchscreen", "3": "mati"}.get(j, "gamepad")
+        if kontrol != "mati":
+            if "cheat" not in opsi and not SET.get("apk_cheat", False):
+                opsi = dict(opsi, cheat=tanya("Tambahkan menu Cheat (god mode, tembus tembok, +gold)? (y/n)", "n").lower().startswith("y"))
+            pad_cfg = konfigurasi_pad(dict(opsi, kontrol=kontrol, layar=layar))
+    render = opsi.get("render") or SET.get("mode_render_apk", "tajam")
+    fix_tile = SET.get("fix_garis_hitam_webview", True)
     paket = nama_paket_game(pr.nama)
 
     z = zipfile.ZipFile(tpl)
@@ -17240,16 +18476,25 @@ def aksi_apk_web(pr, opsi=None):
             nama = "assets/www/" + rel
             wkt = _dos_waktu(zipfile.ZipInfo(date_time=time.localtime(os.path.getmtime(p))[:6]))
             if rel.lower() == "index.html":
-                isi.append(_entri_baru(nama, _sisip_skrip(_baca_byte(p), "oct_android.js"), 8, wkt))
+                html = sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile)
+                isi.append(_entri_baru(nama, _sisip_skrip(html, "oct_android.js"), 8, wkt))
+            elif rel.lower() == "js/ocg_gamepad.js":
+                continue
             else:
                 m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
                 isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_baru(n, _baca_byte(p), m, w))
             n_file += 1
             total += os.path.getsize(p)
     isi.append(_entri_baru("assets/www/oct_android.js", _js_android(pr.engine, ada_m4a).encode(), 8, (33, 0)))
-    atur = {"engine": pr.engine, "orientasi": o, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI}
+    if pad_cfg is not None:
+        isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
+    atur = {"engine": pr.engine, "orientasi": o, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI,
+            "layar": layar, "render": render, "gamepad": (pad_cfg or {}).get("controlMode", "mati"),
+            "cheat": bool((pad_cfg or {}).get("cheatEnabled"))}
     isi.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
-    print(f"  {n_file} file game ({fmt_ukuran(total)}) · paket {paket} · layar {o}")
+    print(f"  {n_file} file game ({fmt_ukuran(total)}) · paket {paket} · layar {o} ({layar})"
+          + (f" · render {render}" if fix_tile else " · tanpa perbaikan garis tileset")
+          + (f" · kontrol {pad_cfg['controlMode']}" + (" + cheat" if pad_cfg["cheatEnabled"] else "") if pad_cfg else ""))
 
     os.makedirs(DIR_APK_HASIL, exist_ok=True)
     akhir = file_apk_web(pr)
@@ -17270,7 +18515,14 @@ def aksi_apk_web(pr, opsi=None):
         os.replace(tmp, akhir[:-4] + "_belum_ditandatangani.apk")
         return False
     os.replace(tmp, akhir)
+    if SET.get("verifikasi_pasca_kompilasi", True):
+        ok, masalah, ringkas = verifikasi_apk(akhir)
+        print(("  [VERIFIKASI OK] " if ok else "  [!] VERIFIKASI GAGAL: ") + ringkas)
+        for m_ in masalah[:8]:
+            print("      - " + m_)
     print(f"Hasil: {akhir} ({fmt_ukuran(os.path.getsize(akhir))})")
+    if pad_cfg:
+        print("Gamepad: tombol 🎮 di atas layar menyembunyikan/memunculkan pad; ✎ Posisi untuk menggeser tombol.")
     print(f"Nama aplikasi: {nama_app}. Data simpanan game tersimpan di dalam aplikasi ini (tidak ikut save versi PC).")
     print("Tombol kembali: RPG Maker = batal/menu (Esc); TyranoScript = tanya keluar.")
     print("Bila ada plugin khusus PC (Steam, akses file), sebagian fitur game bisa tidak jalan.")
@@ -17422,9 +18674,17 @@ def _bitrate(path, alat):
     return total, st
 
 
-def kompres_satu(src, ekst, tingkat, alat, tmpdir):
-    """Kecilkan satu file media. -> (path_hasil atau None, keterangan). src = file biasa (bukan terenkripsi)."""
-    faktor = TINGKAT_KOMPRES[tingkat]
+# Gambar yang dipotong per petak/sel oleh engine (tileset, sprite karakter, window skin, animasi): kuantisasi warna
+# lossy (pngquant) mengubah piksel tepi & alfa sehingga muncul garis hitam/celah antar-petak. Folder ini hanya
+# dioptimalkan lossless (optipng) - piksel tetap identik, dimensi tidak pernah diubah.
+POLA_GAMBAR_PETAK = re.compile(r"(?i)(^|/)(tilesets?|characters?|system|animations?|sv_actors|sv_enemies|parallaxes|"
+                               r"autotiles|windowskins?|iconset|battlebacks?\d?)(/|$)")
+
+
+def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False):
+    """Kecilkan satu file media. -> (path_hasil atau None, keterangan). src = file biasa (bukan terenkripsi).
+    lossless=True (gambar petak/tileset): hanya optipng, tanpa kuantisasi warna."""
+    faktor = 0 if lossless else TINGKAT_KOMPRES[tingkat]
     ukuran = os.path.getsize(src)
     keluar = os.path.join(tmpdir, f"k{threading.get_ident()}_{os.getpid()}{ekst}")
     if ekst in EKS_PNG_K:
@@ -17530,12 +18790,13 @@ def jalankan_kompres(pr, tingkat):
         if henti.is_set():
             return rel, None, "dihentikan"
         st = os.stat(p)
+        petak = em in EKS_PNG_K and SET.get("kecualikan_tileset_kompresi", True) and bool(POLA_GAMBAR_PETAK.search(rel))
         tanda = f"{st.st_size}:{int(st.st_mtime)}"
         if timpa.get(rel) == tanda:
             return rel, None, "sudah kecil"          # jangan dikompres dua kali (kualitas turun lagi)
         with kunci_idx:
             lama = idx.get(rel)
-        if lama and lama[0] == tanda:
+        if lama and lama[0] == tanda and bool(lama[2:3] and lama[2]) == petak:
             return rel, (os.path.join(cache, lama[1]) if lama[1] else None), "cache"
         src = p
         if enk:
@@ -17546,7 +18807,7 @@ def jalankan_kompres(pr, tingkat):
             src = os.path.join(tmpdir, f"d{threading.get_ident()}{em}")
             with open(src, "wb") as f:
                 f.write(mv_buka_aset(raw, kunci))
-        out, ket = kompres_satu(src, em, tingkat, alat, tmpdir)
+        out, ket = kompres_satu(src, em, tingkat, alat, tmpdir, lossless=petak)
         simpan = ""
         if out:
             simpan = re.sub(r"[^\w.\-]", "_", rel)
@@ -17559,7 +18820,7 @@ def jalankan_kompres(pr, tingkat):
             else:
                 shutil.move(out, dst)
         with kunci_idx:
-            idx[rel] = [tanda, simpan]
+            idx[rel] = [tanda, simpan, petak]
         return rel, (os.path.join(cache, simpan) if simpan else None), ket or "ok"
 
     n_pekerja = max(1, min(4, (os.cpu_count() or 2) // 2))
@@ -18722,6 +19983,192 @@ def mutu_kelompok(pr, maks=300):
 
 
 # ==========================================================
+# PENYIMPANAN: cek ruang sebelum proses besar, pembersih cache, kelola proyek selesai/terbengkalai
+# ==========================================================
+def ukuran_folder(path):
+    total = 0
+    for r, _, fs in os.walk(path):
+        for f in fs:
+            try:
+                total += os.lstat(os.path.join(r, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def ruang_bebas(path=None):
+    p = path or ROOT
+    while p and not os.path.exists(p):
+        p = os.path.dirname(p)
+    try:
+        return shutil.disk_usage(p or ROOT).free
+    except OSError:
+        return None
+
+
+_EKS_ARSIP = (".xp3", ".rpa", ".rgssad", ".rgss2a", ".rgss3a", ".pck", ".asar", ".nw", ".arc", ".pak", ".dat", ".npa", ".pfs")
+
+
+def _ukuran_arsip_game(folder, batas=4000):
+    """Jumlah ukuran file kemasan/arsip di folder game (untuk cek ruang sebelum ekstrak)."""
+    total, n = 0, 0
+    for r, ds, fs in os.walk(folder):
+        ds[:] = [d for d in ds if not d.startswith(".")]
+        for f in fs:
+            n += 1
+            if n > batas:
+                return total
+            if f.lower().endswith(_EKS_ARSIP):
+                try:
+                    total += os.path.getsize(os.path.join(r, f))
+                except OSError:
+                    pass
+    return total
+
+
+def cek_ruang(path, ukuran_input, faktor, aksi):
+    """Pre-flight: ruang kosong minimal faktor x ukuran masukan (ekstrak arsip 2.5x, kemas APK 2.2x).
+    Kurang -> proses tidak dimulai (False). Di bawah batas_ruang_kosong_gb -> hanya peringatan."""
+    bebas = ruang_bebas(path)
+    if bebas is None:
+        return True
+    butuh = int(ukuran_input * faktor)
+    if bebas < butuh:
+        print(f"[ERROR] Ruang penyimpanan tidak cukup untuk {aksi}: butuh ±{fmt_ukuran(butuh)}, tersedia "
+              f"{fmt_ukuran(bebas)}. Kosongkan ruang (Pengaturan › Kelola proyek › Bersihkan file sementara) lalu ulangi.")
+        return False
+    batas = float(SET.get("batas_ruang_kosong_gb", 2.0) or 0) * (1 << 30)
+    if bebas - butuh < batas:
+        print(f"  [!] Sisa ruang setelah {aksi} tinggal ±{fmt_ukuran(max(0, bebas - butuh))} "
+              f"(di bawah batas {SET.get('batas_ruang_kosong_gb', 2.0)} GB). Proses tetap dijalankan.")
+    return True
+
+
+_SEMENTARA_EKOR = (".tmp", ".sementara", "_unsigned.apk", "_aligned.apk", ".idsig")
+
+
+def bersihkan_cache(mode="aman", nama=None):
+    """mode 'aman': file sementara (*.tmp, APK belum bertanda, folder _kemas) + riwayat Inject lebih dari riwayat_maks.
+    mode 'menyeluruh': + cache yang bisa dibuat ulang (hasil kompres media, skrip XP3/RPA yang dibongkar, cache
+    pratinjau). Teks terjemahan (teks/), kamus, istilah, ringkasan & cadangan _asli TIDAK pernah dihapus.
+    -> {"dibebaskan": byte, "berkas": n}"""
+    dibebaskan, n = 0, 0
+
+    def buang(p):
+        nonlocal dibebaskan, n
+        try:
+            if os.path.isdir(p) and not os.path.islink(p):
+                uk = ukuran_folder(p)
+                shutil.rmtree(p)
+            else:
+                uk = os.lstat(p).st_size
+                os.remove(p)
+            dibebaskan += uk
+            n += 1
+        except OSError:
+            pass
+    akar = [os.path.join(KERJA, aman_nama(nama))] if nama else (
+        [os.path.join(KERJA, d) for d in os.listdir(KERJA)] if os.path.isdir(KERJA) else [])
+    for r0 in [KERJA, DIR_APK_HASIL] + akar:
+        if not os.path.isdir(r0):
+            continue
+        for r, ds, fs in os.walk(r0):
+            for f in fs:
+                if f.endswith(_SEMENTARA_EKOR):
+                    buang(os.path.join(r, f))
+            if r == r0:
+                break
+    maks = max(1, int(SET.get("riwayat_maks", 5) or 5))
+    for k in akar:
+        if not os.path.isdir(k):
+            continue
+        for sub in ("_kemas", "_apk_web", "_sementara"):
+            if os.path.isdir(os.path.join(k, sub)):
+                buang(os.path.join(k, sub))
+        for r, ds, fs in os.walk(k):
+            ds[:] = [d for d in ds if d not in ("teks", "riwayat")]
+            for f in fs:
+                if f.endswith(_SEMENTARA_EKOR):
+                    buang(os.path.join(r, f))
+        rw = os.path.join(k, "riwayat")
+        if os.path.isdir(rw):
+            titik = sorted((os.path.join(rw, d) for d in os.listdir(rw)), key=lambda p: os.path.getmtime(p), reverse=True)
+            for p in titik[maks:]:
+                buang(p)
+        if mode == "menyeluruh":
+            for sub in ("kompres", "xp3", "rpa", "_pratinjau", "_uji_main", "_cache"):
+                if os.path.isdir(os.path.join(k, sub)):
+                    buang(os.path.join(k, sub))
+    print(f"Pembersihan {mode}: {n} berkas/folder dihapus, {fmt_ukuran(dibebaskan)} dibebaskan.")
+    return {"dibebaskan": dibebaskan, "berkas": n, "teks": fmt_ukuran(dibebaskan)}
+
+
+def _progres_kerja(kerja):
+    total = selesai = 0
+    teks = os.path.join(kerja, "teks")
+    for r, _, fs in os.walk(teks):
+        for f in fs:
+            if not f.endswith(".json") or f.startswith("00_"):
+                continue
+            try:
+                d = baca_json(os.path.join(r, f))
+            except Exception:
+                continue
+            for e in (d.get("entries") if isinstance(d, dict) else d) or []:
+                if isinstance(e, dict) and "original" in e:
+                    total += 1
+                    selesai += 1 if (e.get("translation") or "").strip() else 0
+    return total, selesai
+
+
+def daftar_proyek_kelola(hari_terbengkalai=None):
+    """Semua proyek di _kerja/: ukuran kerja & cadangan, terakhir disentuh, progres, status
+    ('selesai' = 100% & sudah di-inject, 'terbengkalai' = lebih dari N hari tidak disentuh dengan progres < 10%)."""
+    hari = int(hari_terbengkalai or SET.get("auto_arsip_proyek_hari", 30) or 30)
+    out = []
+    if not os.path.isdir(KERJA):
+        return out
+    for d in sorted(os.listdir(KERJA)):
+        k = os.path.join(KERJA, d)
+        if d.startswith(("_", ".")) or not os.path.isdir(os.path.join(k, "teks")):
+            continue
+        terakhir = 0
+        for r, _, fs in os.walk(k):
+            for f in fs:
+                try:
+                    terakhir = max(terakhir, os.path.getmtime(os.path.join(r, f)))
+                except OSError:
+                    pass
+        total, selesai = _progres_kerja(k)
+        persen = round(100 * selesai / total) if total else 0
+        asli = os.path.join(ASLI, d)
+        sudah_inject = os.path.isdir(asli) and any(True for _ in os.scandir(asli))
+        umur = (time.time() - terakhir) / 86400 if terakhir else 0
+        status = ("selesai" if persen >= 100 and sudah_inject else
+                  "terbengkalai" if umur > hari and persen < 10 else "aktif")
+        out.append({"nama": d, "kerja": ukuran_folder(k), "asli": ukuran_folder(asli) if os.path.isdir(asli) else 0,
+                    "terakhir": int(terakhir), "hari": int(umur), "total": total, "selesai": selesai,
+                    "persen": persen, "sudah_inject": sudah_inject, "status": status})
+    return out
+
+
+def hapus_proyek(nama, hapus_cadangan=False):
+    """Hapus folder kerja satu proyek. Cadangan file asli (_asli/) hanya ikut dihapus bila diminta: tanpa cadangan,
+    game yang sudah di-inject tidak bisa dipulihkan ke aslinya lagi."""
+    d = aman_nama(nama)
+    if not d or d in (".", "..") or "/" in d or "\\" in d:
+        raise ValueError("nama proyek tidak sah")
+    dibebaskan = 0
+    for p in [os.path.join(KERJA, d)] + ([os.path.join(ASLI, d)] if hapus_cadangan else []):
+        if os.path.isdir(p):
+            dibebaskan += ukuran_folder(p)
+            shutil.rmtree(p, ignore_errors=True)
+    print(f"Proyek {nama} dihapus ({fmt_ukuran(dibebaskan)} dibebaskan)" +
+          ("" if hapus_cadangan else "; cadangan file asli tetap disimpan."))
+    return {"dibebaskan": dibebaskan, "teks": fmt_ukuran(dibebaskan)}
+
+
+# ==========================================================
 # EKSPOR / IMPOR PEKERJAAN & PATCH TERJEMAHAN
 # ==========================================================
 def _zip_aman(z, prefix, tujuan):
@@ -18766,7 +20213,7 @@ def ekspor_pekerjaan(pr):
 
 
 def baca_meta_zip(path):
-    """-> meta (dict) bila ZIP ini hasil ekspor pekerjaan / patch One Click Translate, selain itu None."""
+    """-> meta (dict) bila ZIP ini hasil ekspor pekerjaan / patch NgertiGame, selain itu None."""
     try:
         with zipfile.ZipFile(path) as z:
             for nm in ("oct_pekerjaan.json", "oct_patch.json"):
@@ -18789,7 +20236,7 @@ def impor_pekerjaan(pr, path):
     """Pasang hasil ekspor pekerjaan ke game ini. Teks lama disimpan di teks_sebelum_impor/. -> jumlah file"""
     meta = baca_meta_zip(path)
     if not meta or meta["jenis"] != "pekerjaan":
-        raise RuntimeError("Ini bukan berkas ekspor pekerjaan One Click Translate.")
+        raise RuntimeError("Ini bukan berkas ekspor pekerjaan NgertiGame.")
     _cek_engine(pr, meta)
     with zipfile.ZipFile(path) as z:
         isi = _zip_aman(z, "kerja/", pr.kerja)
@@ -18845,9 +20292,9 @@ def buat_patch(pr):
                                                  "file": [f.replace(os.sep, "/") for f in files]}, ensure_ascii=False, indent=1))
         z.writestr("BACA_SAYA.txt",
                    f"Patch terjemahan {nama_tujuan().capitalize()} untuk: {pr.nama}\n"
-                   f"Dibuat dengan One Click Translate ({time.strftime('%Y-%m-%d')}).\n\n"
+                   f"Dibuat dengan NgertiGame ({time.strftime('%Y-%m-%d')}).\n\n"
                    "Cara memasang:\n"
-                   "- Dengan aplikasi One Click Translate: tambahkan dulu game aslinya, lalu Game > Lanjutan > "
+                   "- Dengan aplikasi NgertiGame: tambahkan dulu game aslinya, lalu Game > Lanjutan > "
                    "Impor pekerjaan / pasang patch, pilih berkas ini. File asli dicadangkan otomatis.\n"
                    "- Manual: salin isi folder 'game' ke folder game asli (timpa file lama). Cadangkan dulu file aslinya.\n")
         for i, f in enumerate(files, 1):
@@ -18863,7 +20310,7 @@ def pasang_patch(pr, path):
     """Pasang patch ke game ini; file yang ditimpa dicadangkan ke _asli/ (bisa dipulihkan). -> jumlah file"""
     meta = baca_meta_zip(path)
     if not meta or meta["jenis"] != "patch":
-        raise RuntimeError("Ini bukan berkas patch One Click Translate.")
+        raise RuntimeError("Ini bukan berkas patch NgertiGame.")
     _cek_engine(pr, meta)
     with zipfile.ZipFile(path) as z:
         isi = _zip_aman(z, "game/", pr.folder)
@@ -20157,7 +21604,7 @@ def ekspor_tmx():
                 continue
             tu.append(f'<tu><tuv xml:lang="ja"><seg>{_xml_esc(asli)}</seg></tuv><tuv xml:lang="{tl_lang}"><seg>{_xml_esc(a["t"])}</seg></tuv></tu>')
             n += 1
-    isi = ('<?xml version="1.0" encoding="UTF-8"?>\n<tmx version="1.4"><header creationtool="One Click Translate" creationtoolversion="'
+    isi = ('<?xml version="1.0" encoding="UTF-8"?>\n<tmx version="1.4"><header creationtool="NgertiGame" creationtoolversion="'
            + _xml_esc(VERSI) + '" segtype="sentence" o-tmf="oct" adminlang="en" srclang="ja" datatype="plaintext"/>\n<body>\n'
            + "\n".join(tu) + "\n</body></tmx>\n")
     with open(out, "w", encoding="utf-8") as fh:
@@ -20237,10 +21684,35 @@ def istilah_cocok(a, teks):
     return r.search(teks) is not None
 
 
+_AC_CACHE = {}
+
+
+def _calon_istilah(teks, daftar):
+    """Daftar istilah panjang: saring dulu dengan Aho-Corasick (inti Rust, satu lintasan) lalu cek aturan kata utuh.
+    Hasil identik dengan memeriksa satu per satu; hanya lebih cepat untuk ratusan istilah."""
+    inti = inti_rust() if len(daftar) >= 60 else None
+    if not inti or not inti.ada("ac_cari"):
+        return daftar
+    kunci = tuple(a for a, _ in daftar)
+    cocok = _AC_CACHE.get(kunci)
+    if cocok is None:
+        try:
+            cocok = inti.pencocok([(a or "").strip().lower() for a in kunci])
+        except Exception:
+            return daftar
+        if len(_AC_CACHE) > 8:
+            _AC_CACHE.clear()
+        _AC_CACHE[kunci] = cocok
+    try:
+        return [daftar[i] for i in sorted(cocok(teks.lower()))]
+    except Exception:
+        return daftar
+
+
 def istilah_relevan(teks, daftar, maks=40):
     """Hanya istilah yang MUNCUL di teks batch ini yang dikirim ke AI (hemat token)."""
     out = []
-    for a, t in daftar:
+    for a, t in _calon_istilah(teks, daftar):
         if istilah_cocok(a, teks):
             out.append((a, t))
             if len(out) >= maks:
@@ -23267,6 +24739,9 @@ def isi_pembicara(entries):
 def aksi_ekstrak(pr):
     print(f"\n== EKSTRAK: {pr.nama} ({pr.engine}{' ' + pr.varian if pr.varian else ''}) ==")
     pr.tinjau_baru = None
+    arsip_besar = _ukuran_arsip_game(pr.folder)
+    if arsip_besar > 200 * 1048576 and not cek_ruang(pr.kerja, arsip_besar, 2.5, "Ekstrak arsip"):
+        return False
     if pr.engine == "TYRANO":
         entries = tyrano_ekstrak(pr)
     elif pr.engine in ("MV", "MZ"):
@@ -23858,6 +25333,780 @@ def menu_pulihkan(pr):
                 aksi_pulihkan(pr)
 
 
+# ==========================================================
+# ASISTEN QA LOKAL (0 token AI): laporan_qa.json sebelum Inject / Kemas APK
+# ==========================================================
+QA_KRITIS, QA_PERINGATAN, QA_SARAN = "KRITIS", "PERINGATAN", "SARAN"
+_QA_ASING = re.compile(r"[\u3040-\u30ff\u4e00-\u9faf\uac00-\ud7af\u0400-\u04ff]")
+
+
+def audit_qa_lokal(pr, tulis=True, maks=2000):
+    """Audit heuristik semua terjemahan. Kode temuan: TAG_RUSAK (kritis), TEKS_TERPOTONG_UI, BELUM_DITERJEMAHKAN
+    (peringatan), ISTILAH_TIDAK_KONSISTEN (saran). TAG_RUSAK yang bisa dipulihkan otomatis membawa saran_perbaikan.
+    -> {"waktu_audit", "ringkasan": {kritis, peringatan, saran}, "temuan": [...]}"""
+    data = muat_entries(pr)
+    if not data:
+        return None
+    es = data["entries"]
+    pola, ist = pola_engine(pr), baca_istilah(pr)
+    peta = data.get("nama_peta") or {}
+    tol = float(SET.get("toleransi_ui", 1.3))
+    temuan = []
+    hitung = Counter()
+
+    def catat(i, e, tingkat, kode, pesan, saran=""):
+        hitung[tingkat] += 1
+        if len(temuan) >= maks:
+            return
+        rel = bagian_untuk(e, data.get("engine") or pr.engine, peta)[0]
+        temuan.append({"id": e.get("id") or f"{rel}:{i}", "file": rel, "indeks": i, "tingkat": tingkat, "kode": kode,
+                       "pesan": pesan, "asli": e["original"][:1000], "terjemahan": e.get("translation", "")[:1000],
+                       "saran_perbaikan": saran})
+    for i, e in enumerate(es):
+        o, t = e.get("original", ""), e.get("translation", "") or ""
+        if not t.strip() or e.get("kind") in ("lolos",):
+            continue
+        if t != o and not tag_sama(o, t, pola):
+            baik = perbaiki_kode_rpgm(o, t)
+            bisa = baik != t and tag_sama(o, baik, pola)
+            hilang = [k for k in dict.fromkeys(pola.findall(o)) if o.count(k) > t.count(k)]
+            catat(i, e, QA_KRITIS, "TAG_RUSAK",
+                  ("Kode " + ", ".join(hilang[:4]) + " hilang/berubah pada terjemahan." if hilang else
+                   "Kode/tag game pada terjemahan berbeda dengan asli.") + (" Bisa dipulihkan otomatis." if bisa else ""),
+                  baik if bisa else "")
+            continue
+        b = e.get("batas_ui")
+        if b and not e.get("batas_lunak") and panjang_terlihat(t.strip()) > b:
+            catat(i, e, QA_PERINGATAN, "TEKS_TERPOTONG_UI",
+                  f"Lebar {panjang_terlihat(t.strip())} kolom melebihi batas {b} (toleransi {tol:g}x asli): bisa terpotong di menu.")
+        vt = pola.sub("", t)
+        if (t.strip() == o.strip() and perlu_ulang(e, pola)) or (_QA_ASING.search(vt) and not e.get("lain")):
+            catat(i, e, QA_PERINGATAN, "BELUM_DITERJEMAHKAN",
+                  "Terjemahan masih sama dengan teks asli." if t.strip() == o.strip() else "Masih ada huruf Jepang/Korea/Kiril.")
+            continue
+        for a, tr in ist:
+            if tr.strip() and istilah_cocok(a, o) and not istilah_cocok(tr, t) and tr.strip().lower() not in t.lower():
+                catat(i, e, QA_SARAN, "ISTILAH_TIDAK_KONSISTEN", f"Istilah '{a}' seharusnya '{tr}'.")
+                break
+    lap = {"waktu_audit": time.strftime("%Y-%m-%dT%H:%M:%S"),
+           "ringkasan": {"kritis": hitung[QA_KRITIS], "peringatan": hitung[QA_PERINGATAN], "saran": hitung[QA_SARAN]},
+           "temuan": temuan}
+    if tulis:
+        simpan_json(os.path.join(pr.kerja, "laporan_qa.json"), lap)
+    return lap
+
+
+def qa_perbaiki_tag(pr):
+    """Terapkan semua saran TAG_RUSAK yang bisa dipulihkan otomatis (\\N[1] -> [1] dsb.). -> jumlah yang diperbaiki."""
+    data = muat_entries(pr)
+    if not data:
+        return 0
+    pola, n = pola_engine(pr), 0
+    for e in data["entries"]:
+        o, t = e.get("original", ""), e.get("translation", "") or ""
+        if t.strip() and t != o and not tag_sama(o, t, pola):
+            baik = perbaiki_kode_rpgm(o, t)
+            if baik != t and tag_sama(o, baik, pola):
+                e["translation"] = baik
+                n += 1
+    if n:
+        simpan_teks(pr, data)
+    return n
+
+
+def ringkas_qa_sebelum_inject(pr):
+    """Dipanggil sebelum Inject/Kemas APK: tidak memblokir, hanya memperbaiki tag yang pasti & melaporkan sisanya."""
+    try:
+        n = qa_perbaiki_tag(pr)
+        lap = audit_qa_lokal(pr)
+    except Exception as ex:                       # audit tidak boleh menggagalkan Inject
+        print(f"  [QA] audit dilewati: {ex}")
+        return None
+    if not lap:
+        return None
+    r = lap["ringkasan"]
+    if n:
+        print(f"  [QA] {n} kode \\N[x]/\\V[x] yang rusak dipulihkan otomatis.")
+    if r["kritis"] or r["peringatan"] or r["saran"]:
+        print(f"  [QA] kritis {r['kritis']} · peringatan {r['peringatan']} · saran {r['saran']} -> {os.path.join(pr.kerja, 'laporan_qa.json')}"
+              + (" (baris kritis tidak disuntik)" if r["kritis"] else ""))
+    return lap
+
+
+# ==========================================================
+# SAVE HELPER (alat uji terjemahan): ubah save RPG Maker MV/MZ & XP/VX/Ace, debug Ren'Py. Save asli selalu dicadangkan.
+# ==========================================================
+_LZ_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
+
+
+def _lz_kompres(teks, bits, char_fn):
+    if teks is None:
+        return ""
+    kamus, buat, w, ukuran, jumlah_bit, nbit = {}, {}, "", 3, 2, 2
+    b16 = teks.encode("utf-16-le", "surrogatepass")                 # LZString bekerja per unit UTF-16 (seperti JS)
+    teks = [chr(b16[i] | (b16[i + 1] << 8)) for i in range(0, len(b16), 2)]
+    data, val, pos = [], 0, 0
+
+    def tulis(nilai, n):
+        nonlocal val, pos
+        for _ in range(n):
+            val = (val << 1) | (nilai & 1)
+            if pos == bits - 1:
+                pos = 0
+                data.append(char_fn(val))
+                val = 0
+            else:
+                pos += 1
+            nilai >>= 1
+
+    def keluarkan(w):
+        nonlocal jumlah_bit, nbit
+        if w in buat:
+            if ord(w[0]) < 256:
+                tulis(0, nbit)
+                tulis(ord(w[0]), 8)
+            else:
+                tulis(1, nbit)
+                tulis(ord(w[0]), 16)
+            jumlah_bit -= 1
+            if jumlah_bit == 0:
+                jumlah_bit = 1 << nbit
+                nbit += 1
+            del buat[w]
+        else:
+            tulis(kamus[w], nbit)
+        jumlah_bit -= 1
+        if jumlah_bit == 0:
+            jumlah_bit = 1 << nbit
+            nbit += 1
+    for c in teks:
+        if c not in kamus:
+            kamus[c] = ukuran
+            ukuran += 1
+            buat[c] = True
+        wc = w + c
+        if wc in kamus:
+            w = wc
+        else:
+            keluarkan(w)
+            kamus[wc] = ukuran
+            ukuran += 1
+            w = c
+    if w != "":
+        keluarkan(w)
+    tulis(2, nbit)
+    while True:
+        val <<= 1
+        if pos == bits - 1:
+            data.append(char_fn(val))
+            break
+        pos += 1
+    return "".join(data)
+
+
+def lz_kompres_base64(teks):
+    """LZString.compressToBase64 (format save RPG Maker MV .rpgsave)."""
+    hasil = _lz_kompres(teks, 6, lambda a: _LZ_B64[a])
+    return hasil + "=" * ((4 - len(hasil) % 4) % 4)
+
+
+def _dari_utf16(s):
+    return "".join(s).encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
+def lz_buka_base64(isi):
+    """LZString.decompressFromBase64."""
+    isi = (isi or "").strip()
+    if not isi:
+        return ""
+    peta = {c: i for i, c in enumerate(_LZ_B64)}
+    panjang, reset = len(isi), 32
+    kamus = {0: 0, 1: 1, 2: 2}
+    ukuran, jumlah, nbit, hasil = 4, 4, 3, []
+    st = {"val": peta[isi[0]], "pos": reset, "i": 1}
+
+    def baca(n):
+        b, p = 0, 1
+        for _ in range(n):
+            bit = st["val"] & st["pos"]
+            st["pos"] >>= 1
+            if st["pos"] == 0:
+                st["pos"] = reset
+                st["val"] = peta.get(isi[st["i"]], 0) if st["i"] < panjang else 0
+                st["i"] += 1
+            b |= (1 if bit > 0 else 0) * p
+            p <<= 1
+        return b
+    nxt = baca(2)
+    if nxt == 2:
+        return ""
+    c = chr(baca(8 if nxt == 0 else 16))
+    kamus[3] = c
+    w = c
+    hasil.append(c)
+    while True:
+        if st["i"] > panjang:
+            return ""
+        c = baca(nbit)
+        if c in (0, 1):
+            kamus[ukuran] = chr(baca(8 if c == 0 else 16))
+            ukuran += 1
+            c = ukuran - 1
+            jumlah -= 1
+        elif c == 2:
+            return _dari_utf16("".join(hasil))
+        if jumlah == 0:
+            jumlah = 1 << nbit
+            nbit += 1
+        if c in kamus:
+            masuk = kamus[c]
+        elif c == ukuran:
+            masuk = w + w[0]
+        else:
+            return None
+        hasil.append(masuk)
+        kamus[ukuran] = w + masuk[0]
+        ukuran += 1
+        jumlah -= 1
+        w = masuk
+        if jumlah == 0:
+            jumlah = 1 << nbit
+            nbit += 1
+
+
+def daftar_save(pr):
+    """Berkas save game (RPG Maker MV/MZ www/save, save/, RGSS Save*.rvdata2, Ren'Py game/saves)."""
+    out = []
+    for r, ds, fs in os.walk(pr.folder):
+        ds[:] = [d for d in ds if not d.startswith((".", "_"))]
+        for f in fs:
+            low = f.lower()
+            if low.endswith((".rpgsave", ".rmmzsave")) and not low.startswith(("config", "global")) or \
+                    re.match(r"save\d+\.(rxdata|rvdata2?)$", low):
+                out.append(os.path.join(r, f))
+    return sorted(out)
+
+
+def cadangkan_save(pr, path):
+    d = os.path.join(pr.asli, "saves_backup", time.strftime("%Y%m%d_%H%M%S"))
+    os.makedirs(d, exist_ok=True)
+    tuj = os.path.join(d, os.path.basename(path))
+    if not os.path.exists(tuj):
+        shutil.copy2(path, tuj)
+    return tuj
+
+
+def baca_save_mv(path):
+    """-> (objek_json, jenis) jenis 'mv' (LZString base64) atau 'mz' (zlib/pako)."""
+    raw = _baca_byte(path)
+    if path.lower().endswith(".rmmzsave"):
+        return json.loads(zlib.decompress(raw).decode("utf-8")), "mz"
+    teks = lz_buka_base64(raw.decode("ascii", "ignore"))
+    if not teks:
+        raise ValueError("save MV tidak bisa dibuka (bukan LZString base64)")
+    return json.loads(teks), "mv"
+
+
+def tulis_save_mv(path, obj, jenis):
+    teks = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    data = zlib.compress(teks.encode("utf-8"), 1) if jenis == "mz" else lz_kompres_base64(teks).encode("ascii")
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def _jsonex_isi(v):
+    """JsonEx RPG Maker: array disimpan {"@a": [...]} (MV) atau langsung list."""
+    return v["@a"] if isinstance(v, dict) and "@a" in v else v
+
+
+def ubah_save_mv(obj, opsi):
+    """opsi: gold (angka), save_dimana_saja (bool), switch_on [id], variabel {id: nilai}, teleport (map, x, y).
+    -> daftar perubahan (teks)."""
+    ubah = []
+    party, sistem = obj.setdefault("party", {}), obj.setdefault("system", {})
+    if opsi.get("gold") is not None:
+        party["_gold"] = max(0, min(99999999, int(opsi["gold"])))
+        ubah.append(f"gold = {party['_gold']}")
+    if opsi.get("save_dimana_saja"):
+        sistem["_saveEnabled"] = True
+        sistem["_menuEnabled"] = True
+        ubah.append("simpan & menu diaktifkan")
+    sw = _jsonex_isi((obj.get("switches") or {}).get("_data"))
+    for i in opsi.get("switch_on") or []:
+        if isinstance(sw, list) and 0 < int(i) < 5000:
+            while len(sw) <= int(i):
+                sw.append(None)
+            sw[int(i)] = True
+            ubah.append(f"switch {i} = ON")
+    va = _jsonex_isi((obj.get("variables") or {}).get("_data"))
+    for i, v in (opsi.get("variabel") or {}).items():
+        if isinstance(va, list) and 0 < int(i) < 5000:
+            while len(va) <= int(i):
+                va.append(None)
+            va[int(i)] = v
+            ubah.append(f"variabel {i} = {v}")
+    tp = opsi.get("teleport")
+    if tp:
+        pl = obj.setdefault("player", {})
+        m, x, y = (int(v) for v in tp)
+        pl.update({"_newMapId": m, "_newX": x, "_newY": y, "_transferring": True, "_needsMapReload": True,
+                   "_fadeType": 0, "_newDirection": 2})
+        ubah.append(f"pindah ke peta {m} ({x},{y}) saat dimuat")
+    return ubah
+
+
+# ---------- Ruby Marshal 4.8 (save RPG Maker XP/VX/Ace) tanpa Ruby: baca & tulis ulang tanpa mengubah yang tidak disentuh ----------
+class RSym(str):
+    pass
+
+
+class RObj:
+    def __init__(self, kelas, ivar=None):
+        self.kelas, self.ivar = kelas, ivar if ivar is not None else {}
+
+
+class RRaw:
+    """Objek yang disimpan apa adanya (user-defined 'u': Table/Color/Tone, dsb.)."""
+    def __init__(self, tipe, kelas, data):
+        self.tipe, self.kelas, self.data = tipe, kelas, data
+
+
+class RStr:
+    """String Ruby + ivar (biasanya :E => true untuk UTF-8)."""
+    def __init__(self, b, ivar=None):
+        self.b, self.ivar = b, ivar or {}
+
+
+class RHash(dict):
+    default = None
+
+
+class _MarshalBaca:
+    def __init__(self, data, pos=0):
+        self.d, self.p, self.sym, self.obj = data, pos, [], []
+
+    def b(self):
+        v = self.d[self.p]
+        self.p += 1
+        return v
+
+    def int_(self):
+        c = struct.unpack("b", bytes([self.b()]))[0]
+        if c == 0:
+            return 0
+        if 4 < c < 128:
+            return c - 5
+        if -129 < c < -4:
+            return c + 5
+        n = abs(c)
+        v = int.from_bytes(self.d[self.p:self.p + n], "little")
+        self.p += n
+        return v if c > 0 else v - (1 << (8 * n))
+
+    def byt(self):
+        n = self.int_()
+        v = self.d[self.p:self.p + n]
+        self.p += n
+        return v
+
+    def symbol(self):
+        t = chr(self.b())
+        if t == ";":
+            return self.sym[self.int_()]
+        if t == ":":
+            s = RSym(self.byt().decode("utf-8", "replace"))
+            self.sym.append(s)
+            return s
+        if t == "I":
+            s = self.symbol()
+            for _ in range(self.int_()):
+                self.symbol()
+                self.baca()
+            return s
+        raise ValueError(f"simbol tidak dikenal {t!r}")
+
+    def daftar(self, o):
+        self.obj.append(o)
+        return o
+
+    def baca(self):
+        t = chr(self.b())
+        if t == "0":
+            return None
+        if t == "T":
+            return True
+        if t == "F":
+            return False
+        if t == "i":
+            return self.int_()
+        if t in ":;":
+            self.p -= 1
+            return self.symbol()
+        if t == "@":
+            return self.obj[self.int_()]
+        if t == "I":
+            o = self.baca()
+            iv = {}
+            for _ in range(self.int_()):
+                k = self.symbol()
+                iv[k] = self.baca()
+            if isinstance(o, RStr):
+                o.ivar = iv
+            elif isinstance(o, RRaw):
+                o.ivar = iv
+            return o
+        if t == '"':
+            return self.daftar(RStr(self.byt()))
+        if t == "f":
+            s = self.byt().decode()
+            return self.daftar(float({"inf": "inf", "-inf": "-inf", "nan": "nan"}.get(s, s)))
+        if t == "l":
+            tanda = chr(self.b())
+            n = self.int_()
+            v = int.from_bytes(self.d[self.p:self.p + 2 * n], "little")
+            self.p += 2 * n
+            return self.daftar(-v if tanda == "-" else v)
+        if t == "[":
+            o = self.daftar([])
+            for _ in range(self.int_()):
+                o.append(self.baca())
+            return o
+        if t in "{}":
+            o = self.daftar(RHash())
+            for _ in range(self.int_()):
+                k = self.baca()
+                o[_KunciR(k)] = self.baca()
+            if t == "}":
+                o.default = self.baca()
+            return o
+        if t == "o":
+            o = self.daftar(RObj(self.symbol()))
+            for _ in range(self.int_()):
+                k = self.symbol()
+                o.ivar[k] = self.baca()
+            return o
+        if t == "u":
+            k = self.symbol()
+            return self.daftar(RRaw("u", k, self.byt()))
+        if t == "U":
+            k = self.symbol()
+            o = self.daftar(RRaw("U", k, None))
+            o.data = self.baca()
+            return o
+        if t in "cmM":
+            return self.daftar(RRaw(t, None, self.byt()))
+        if t == "/":
+            src = self.byt()
+            return self.daftar(RRaw("/", None, (src, self.b())))
+        if t == "S":
+            o = self.daftar(RObj(self.symbol()))
+            o.struct = True
+            for _ in range(self.int_()):
+                k = self.symbol()
+                o.ivar[k] = self.baca()
+            return o
+        if t in "eC":
+            k = self.symbol()
+            o = self.baca()
+            return RRaw(t, k, o)
+        raise ValueError(f"tipe Marshal tidak didukung {t!r} di posisi {self.p - 1}")
+
+
+class _KunciR:
+    """Kunci hash Ruby (bisa objek tak-hashable): dibandingkan menurut identitas, nilai aslinya di .v."""
+    def __init__(self, v):
+        self.v = v
+
+    def __hash__(self):
+        return hash(self.v) if isinstance(self.v, (int, str, type(None), bool, float)) else id(self.v)
+
+    def __eq__(self, o):
+        return isinstance(o, _KunciR) and (self.v is o.v or (type(self.v) is type(o.v) and isinstance(self.v, (int, str)) and self.v == o.v))
+
+
+class _MarshalTulis:
+    def __init__(self):
+        self.out, self.sym, self.obj = bytearray(), {}, {}
+
+    def int_(self, v):
+        if v == 0:
+            self.out.append(0)
+        elif 0 < v < 123:
+            self.out.append(v + 5)
+        elif -124 < v < 0:
+            self.out += struct.pack("b", v - 5)
+        else:
+            for n in range(1, 5):
+                if (0 < v < (1 << (8 * n))) or (v < 0 and v >= -(1 << (8 * n))):
+                    self.out += struct.pack("b", n if v > 0 else -n)
+                    self.out += (v if v > 0 else v + (1 << (8 * n))).to_bytes(n, "little")
+                    return
+            raise ValueError("bilangan terlalu besar untuk fixnum")
+
+    def byt(self, b):
+        self.int_(len(b))
+        self.out += b
+
+    def symbol(self, s):
+        if s in self.sym:
+            self.out += b";"
+            self.int_(self.sym[s])
+            return
+        self.sym[s] = len(self.sym)
+        self.out += b":"
+        self.byt(s.encode("utf-8"))
+
+    def link(self, o):
+        if id(o) in self.obj:
+            self.out += b"@"
+            self.int_(self.obj[id(o)][0])
+            return True
+        self.obj[id(o)] = (len(self.obj), o)            # simpan o agar id tidak dipakai ulang
+        return False
+
+    def tulis(self, o):
+        if o is None:
+            self.out += b"0"
+        elif o is True:
+            self.out += b"T"
+        elif o is False:
+            self.out += b"F"
+        elif isinstance(o, RSym):
+            self.symbol(o)
+        elif isinstance(o, int):
+            if -(1 << 30) <= o < (1 << 30):
+                self.out += b"i"
+                self.int_(o)
+            else:
+                if self.link(o):
+                    return
+                self.out += b"l" + (b"-" if o < 0 else b"+")
+                v = abs(o)
+                n = (v.bit_length() + 15) // 16
+                self.int_(n)
+                self.out += v.to_bytes(2 * n, "little")
+        elif isinstance(o, float):
+            if self.link(o):
+                return
+            self.out += b"f"
+            s = "inf" if o == float("inf") else "-inf" if o == float("-inf") else "nan" if o != o else repr(o)
+            if s.endswith(".0"):
+                s = s[:-2]
+            self.byt(s.encode())
+        elif isinstance(o, RStr):
+            if self.link(o):
+                return
+            if o.ivar:
+                self.out += b"I"
+            self.out += b'"'
+            self.byt(o.b)
+            if o.ivar:
+                self.int_(len(o.ivar))
+                for k, v in o.ivar.items():
+                    self.symbol(k)
+                    self.tulis(v)
+        elif isinstance(o, list):
+            if self.link(o):
+                return
+            self.out += b"["
+            self.int_(len(o))
+            for x in o:
+                self.tulis(x)
+        elif isinstance(o, RHash):
+            if self.link(o):
+                return
+            self.out += b"}" if o.default is not None else b"{"
+            self.int_(len(o))
+            for k, v in o.items():
+                self.tulis(k.v)
+                self.tulis(v)
+            if o.default is not None:
+                self.tulis(o.default)
+        elif isinstance(o, RObj):
+            if self.link(o):
+                return
+            self.out += b"S" if getattr(o, "struct", False) else b"o"
+            self.symbol(o.kelas)
+            self.int_(len(o.ivar))
+            for k, v in o.ivar.items():
+                self.symbol(k)
+                self.tulis(v)
+        elif isinstance(o, RRaw):
+            if o.tipe in "eC":
+                self.out += o.tipe.encode()
+                self.symbol(o.kelas)
+                self.tulis(o.data)
+                return
+            if self.link(o):
+                return
+            iv = getattr(o, "ivar", None)
+            if iv:
+                self.out += b"I"
+            self.out += o.tipe.encode()
+            if o.tipe == "u":
+                self.symbol(o.kelas)
+                self.byt(o.data)
+            elif o.tipe == "U":
+                self.symbol(o.kelas)
+                self.tulis(o.data)
+            elif o.tipe == "/":
+                self.byt(o.data[0])
+                self.out.append(o.data[1])
+            else:
+                self.byt(o.data)
+            if iv:
+                self.int_(len(iv))
+                for k, v in iv.items():
+                    self.symbol(k)
+                    self.tulis(v)
+        else:
+            raise TypeError(f"tidak bisa ditulis ke Marshal: {type(o).__name__}")
+
+
+def marshal_baca_semua(data):
+    """Save RGSS = beberapa dump Marshal berurutan. -> [objek]"""
+    out, p = [], 0
+    while p < len(data):
+        if data[p:p + 2] != b"\x04\x08":
+            raise ValueError(f"bukan Marshal 4.8 di posisi {p}")
+        r = _MarshalBaca(data, p + 2)
+        out.append(r.baca())
+        p = r.p
+    return out
+
+
+def marshal_tulis_semua(objek):
+    out = bytearray()
+    for o in objek:
+        w = _MarshalTulis()
+        w.tulis(o)
+        out += b"\x04\x08" + w.out
+    return bytes(out)
+
+
+def ubah_save_rgss(objek, opsi):
+    """Cari Game_Party/Game_Switches/Game_Variables/Game_System di dump save lalu ubah. -> daftar perubahan."""
+    ubah = []
+    for o in objek:
+        if not isinstance(o, RObj):
+            continue
+        if o.kelas == "Game_Party" and opsi.get("gold") is not None:
+            o.ivar[RSym("@gold")] = max(0, min(9999999, int(opsi["gold"])))
+            ubah.append(f"gold = {o.ivar[RSym('@gold')]}")
+        elif o.kelas == "Game_Switches":
+            d = o.ivar.get(RSym("@data"))
+            for i in opsi.get("switch_on") or []:
+                if isinstance(d, list) and 0 < int(i) < 5000:
+                    while len(d) <= int(i):
+                        d.append(None)
+                    d[int(i)] = True
+                    ubah.append(f"switch {i} = ON")
+        elif o.kelas == "Game_Variables":
+            d = o.ivar.get(RSym("@data"))
+            for i, v in (opsi.get("variabel") or {}).items():
+                if isinstance(d, list) and 0 < int(i) < 5000 and isinstance(v, int):
+                    while len(d) <= int(i):
+                        d.append(0)
+                    d[int(i)] = v
+                    ubah.append(f"variabel {i} = {v}")
+        elif o.kelas == "Game_System" and opsi.get("save_dimana_saja"):
+            for k in ("@save_disabled", "@menu_disabled"):
+                if RSym(k) in o.ivar:
+                    o.ivar[RSym(k)] = False
+            ubah.append("simpan & menu diaktifkan")
+    return ubah
+
+
+def ubah_save(pr, path, opsi):
+    """Ubah satu berkas save (dicadangkan dulu ke _asli/<game>/saves_backup/<waktu>/). -> daftar perubahan."""
+    cad = cadangkan_save(pr, path)
+    low = path.lower()
+    if low.endswith((".rpgsave", ".rmmzsave")):
+        obj, jenis = baca_save_mv(path)
+        ubah = ubah_save_mv(obj, opsi)
+        if ubah:
+            tulis_save_mv(path, obj, jenis)
+    elif re.search(r"\.(rxdata|rvdata2?)$", low):
+        objek = marshal_baca_semua(_baca_byte(path))
+        ubah = ubah_save_rgss(objek, opsi)
+        if ubah:
+            data = marshal_tulis_semua(objek)
+            with open(path + ".tmp", "wb") as f:
+                f.write(data)
+            os.replace(path + ".tmp", path)
+    else:
+        raise ValueError("Jenis save belum didukung (RPG Maker MV/MZ & XP/VX/Ace saja).")
+    print(f"  {os.path.basename(path)}: {', '.join(ubah) or 'tidak ada yang diubah'} (cadangan: {cad})")
+    return ubah
+
+
+RENPY_DEBUG = "99_ocg_test_helper.rpy"
+
+
+def aktifkan_debug_renpy(pr):
+    """Ren'Py: console (Shift+O) & developer mode untuk menguji terjemahan. Dihapus otomatis saat Kemas APK."""
+    g = ci(getattr(pr, "root", None) or pr.folder, "game") or os.path.join(pr.folder, "game")
+    p = os.path.join(g, RENPY_DEBUG)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("# dibuat NgertiGame untuk uji terjemahan; hapus sebelum dibagikan\n"
+                "init 999 python:\n    config.developer = True\n    config.console = True\n")
+    return p
+
+
+def hapus_debug_renpy(pr):
+    n = 0
+    for r, _, fs in os.walk(pr.folder):
+        for f in fs:
+            if f in (RENPY_DEBUG, RENPY_DEBUG + "c"):
+                os.remove(os.path.join(r, f))
+                n += 1
+    return n
+
+
+def aksi_save_helper(pr):
+    """Menu alat uji: ubah save / debug Ren'Py."""
+    print(f"\n== ALAT UJI SAVE: {pr.nama} ==")
+    if pr.engine == "RENPY":
+        ada = any(RENPY_DEBUG in fs for _, _, fs in os.walk(pr.folder))
+        j = tanya(("Debug Ren'Py AKTIF. 1 matikan" if ada else "1 aktifkan console & developer mode (Shift+O)") + " | 0 batal", "0")
+        if j == "1":
+            if ada:
+                print(f"  {hapus_debug_renpy(pr)} berkas debug dihapus.")
+            else:
+                print(f"  Dibuat {aktifkan_debug_renpy(pr)}. Akan dihapus otomatis saat Kemas APK.")
+        return True
+    saves = daftar_save(pr)
+    if not saves:
+        print("Belum ada berkas save (main dan simpan dulu sekali). Didukung: RPG Maker MV/MZ dan XP/VX/VX Ace.")
+        return False
+    for i, s_ in enumerate(saves, 1):
+        print(f"  {i}. {os.path.relpath(s_, pr.folder)}")
+    try:
+        path = saves[int(tanya("Nomor save", "1")) - 1]
+    except (ValueError, IndexError):
+        return False
+    opsi = {}
+    g = tanya("Gold baru (kosong = tidak diubah)", "").strip()
+    if g.isdigit():
+        opsi["gold"] = int(g)
+    if tanya("Aktifkan simpan & menu di mana saja? (y/n)", "y").lower().startswith("y"):
+        opsi["save_dimana_saja"] = True
+    sw = tanya("Nyalakan switch nomor (pisahkan koma, kosong = tidak ada)", "").strip()
+    opsi["switch_on"] = [int(x) for x in re.findall(r"\d+", sw)]
+    if path.lower().endswith((".rpgsave", ".rmmzsave")):
+        tp = re.findall(r"\d+", tanya("Pindah ke peta: id,x,y (kosong = tidak)", ""))
+        if len(tp) == 3:
+            opsi["teleport"] = tp
+    try:
+        ubah_save(pr, path, opsi)
+    except Exception as ex:
+        print(f"  [!] Gagal: {ex}. Save asli tidak diubah.")
+        return False
+    return True
+
+
 def aksi_inject(pr, aktif=False):
     """aktif: None = semua bagian, list = hanya bagian itu, False (bawaan) = pakai pilihan terakhir (status_inject.json).
     Setiap Inject membangun ulang file game dari salinan ASLI + semua bagian aktif, memverifikasi hasilnya,
@@ -23888,6 +26137,10 @@ def aksi_inject(pr, aktif=False):
     if nb:
         simpan_teks(pr, data)
         print(f"{nb} terjemahan dirapikan otomatis (salinan teks asli / sisa huruf Jepang ringan).")
+    if SET.get("qa_sebelum_inject", True) and ringkas_qa_sebelum_inject(pr):
+        data = muat_entries(pr)
+        semua_entries = data["entries"]
+        entries = [e for e in semua_entries if aktif is None or bagian_untuk(e, pr.engine, peta)[0] in aktif]
     sudah = sum(1 for e in entries if e["translation"].strip() and e["translation"] != e["original"])
     ada_gambar = os.path.isdir(folder_gambar(pr)) and any(fs for _, _, fs in os.walk(folder_gambar(pr)))
     if not sudah and not ada_gambar:
@@ -24100,6 +26353,27 @@ def aksi_reset(pr):
 # ==========================================================
 # MENU
 # ==========================================================
+_POLA_RAHASIA = [
+    (re.compile(r"(AIza[0-9A-Za-z_\-]{20,}|gsk_[0-9A-Za-z]{20,}|sk-[0-9A-Za-z_\-]{20,}|hf_[0-9A-Za-z]{20,}|"
+                r"xai-[0-9A-Za-z]{20,}|r8_[0-9A-Za-z]{20,}|nvapi-[0-9A-Za-z_\-]{20,})"), "(key disembunyikan)"),
+    (re.compile(r"(?i)(bearer\s+)[0-9A-Za-z._\-]{16,}"), r"\1(token disembunyikan)"),
+    (re.compile(r"(?i)((?:api[_-]?key|token|key|secret)[\"']?\s*[:=]\s*[\"']?)[0-9A-Za-z._\-]{16,}"), r"\1(disembunyikan)"),
+    (re.compile(r"(?i)(/accounts/)[0-9a-f]{16,}"), r"\1***REDACTED***"),          # Account ID Cloudflare di URL
+    (re.compile(r"(?i)([?&](?:key|token|api_key|apikey|access_token)=)[^&\s\"']+"), r"\1***REDACTED***"),
+    (re.compile(r"(?<![0-9a-fA-F])[0-9a-f]{32}(?![0-9a-fA-F])"), "***REDACTED***"),  # hash/ID 32-hex lain
+]
+
+
+def sensor_rahasia(t):
+    """Sembunyikan API key, token, Account ID (mis. Cloudflare .../accounts/<id>/...) dan parameter rahasia di URL
+    sebelum log/pengaturan dibagikan dalam laporan bug."""
+    if not isinstance(t, str):
+        return t
+    for pola, ganti in _POLA_RAHASIA:
+        t = pola.sub(ganti, t)
+    return t
+
+
 def samarkan(k):
     return k[:6] + "..." + k[-3:] if len(k) > 10 else "***"
 
@@ -25534,6 +27808,12 @@ def jalankan_pilihan(pr, p):
         aksi_apk_web(pr)
     elif p == "15":
         aksi_kompres(pr)
+    elif p == "17":
+        aksi_save_helper(pr)
+    elif p == "18":
+        lap = ringkas_qa_sebelum_inject(pr)
+        if lap and not any(lap["ringkasan"].values()):
+            print("  [QA] tidak ada temuan. Siap di-inject.")
     elif p in ("?", "H"):
         tampil_panduan(pr)
     elif p == "E":
@@ -25593,7 +27873,9 @@ def jalankan_menu(pr):
                 ("12", "Tinjau teks berisiko (komentar/script/plugin)"),
                 ("13", "Terjemahkan tulisan di gambar: pilih folder, pindai AI, cek & edit, buat"),
                 ("14", "Cari kalimat yang belum terambil (RPG Maker XP/VX/Ace)"),
-                ("16", "Penjelajah berkas game (TLG, XYZ, MV terenkripsi, arsip XP3/RPA/RGSS/PCK)")]),
+                ("16", "Penjelajah berkas game (TLG, XYZ, MV terenkripsi, arsip XP3/RPA/RGSS/PCK)"),
+                ("18", "Asisten QA: audit lokal sebelum Inject (laporan_qa.json)"),
+                ("17", "Alat uji save (gold, switch, pindah peta; debug Ren'Py)")]),
             ("Android", ([("K", "Buat APK hasil terjemahan", "", "APK baru + tanda tangan, siap dipasang.")] if apk else []) +
                         ([("W", "Buat APK Android dari game PC", "", "Game HTML5 jadi aplikasi Android sendiri, siap dipasang.")]
                          if pr.engine in MESIN_WEB and not apk else []) +

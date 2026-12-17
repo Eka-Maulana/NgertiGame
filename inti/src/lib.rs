@@ -1,0 +1,193 @@
+//! ngerti_core — inti native NgertiGame.
+//!
+//! Dipanggil dari `penerjemah.py` lewat `ctypes` (ABI C biasa), jadi satu `.so` yang sama dipakai di
+//! aplikasi Android (Chaquopy), Termux, dan PC tanpa terikat versi Python. Bila pustaka ini tidak ada,
+//! Python memakai jalur cadangan dengan hasil yang sama persis (hanya lebih lambat).
+//!
+//! Aturan memori: buffer hasil dialokasikan di sini dan WAJIB dikembalikan lewat `ng_bebas`.
+//! Semua fungsi mengembalikan 0 bila berhasil, negatif bila gagal; panik tidak pernah menembus batas FFI.
+
+pub mod arsip;
+pub mod biner;
+pub mod glosarium;
+pub mod kompresi;
+
+use std::ffi::CStr;
+use std::os::raw::{c_char, c_int};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+/// Versi ABI. Naikkan bila tanda tangan fungsi berubah; Python menolak versi yang tidak dikenal.
+pub const VERSI_ABI: u32 = 1;
+
+#[no_mangle]
+pub extern "C" fn ng_versi() -> u32 {
+    VERSI_ABI
+}
+
+fn aman<F: FnOnce() -> c_int>(f: F) -> c_int {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or(-99)
+}
+
+unsafe fn irisan<'a>(p: *const u8, n: usize) -> &'a [u8] {
+    if p.is_null() || n == 0 {
+        &[]
+    } else {
+        std::slice::from_raw_parts(p, n)
+    }
+}
+
+unsafe fn irisan_mut<'a>(p: *mut u8, n: usize) -> &'a mut [u8] {
+    if p.is_null() || n == 0 {
+        &mut []
+    } else {
+        std::slice::from_raw_parts_mut(p, n)
+    }
+}
+
+unsafe fn teks_c(p: *const c_char) -> Option<String> {
+    if p.is_null() {
+        return None;
+    }
+    CStr::from_ptr(p).to_str().ok().map(|s| s.to_owned())
+}
+
+/// Serahkan Vec ke pemanggil. Kembalikan lewat `ng_bebas(ptr, len)`.
+unsafe fn serahkan(v: Vec<u8>, out: *mut *mut u8, out_n: *mut usize) {
+    let b = v.into_boxed_slice();
+    *out_n = b.len();
+    *out = Box::into_raw(b) as *mut u8;
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ng_bebas(p: *mut u8, n: usize) {
+    if !p.is_null() {
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, n)));
+    }
+}
+
+// ---------------------------------------------------------------- XOR & RGSS
+
+/// XOR semua byte dengan satu kunci (di tempat).
+#[no_mangle]
+pub unsafe extern "C" fn ng_xor(p: *mut u8, n: usize, kunci: u8) -> c_int {
+    aman(|| {
+        biner::xor(irisan_mut(p, n), kunci);
+        0
+    })
+}
+
+/// Dekripsi isi berkas di arsip RGSS (kunci 32-bit, maju *7+3 tiap 4 byte). Di tempat.
+#[no_mangle]
+pub unsafe extern "C" fn ng_rgss_dekripsi(p: *mut u8, n: usize, kunci: u32) -> c_int {
+    aman(|| {
+        arsip::rgss_dekripsi(irisan_mut(p, n), kunci);
+        0
+    })
+}
+
+/// Ekstrak seluruh arsip .rgssad/.rgss2a/.rgss3a ke folder lewat mmap + tulis bertahap 64 KB:
+/// RAM tetap kecil berapa pun ukuran arsipnya. Jumlah berkas ditulis ke `*jumlah`.
+#[no_mangle]
+pub unsafe extern "C" fn ng_rgss_ekstrak(path: *const c_char, tujuan: *const c_char, jumlah: *mut u32) -> c_int {
+    aman(|| {
+        let (Some(a), Some(t)) = (teks_c(path), teks_c(tujuan)) else { return -1 };
+        match arsip::rgss_ekstrak(&a, &t) {
+            Ok(n) => {
+                if !jumlah.is_null() {
+                    *jumlah = n as u32;
+                }
+                0
+            }
+            Err(_) => -2,
+        }
+    })
+}
+
+// ---------------------------------------------------------------- Unity
+
+/// Pindai data mentah MonoBehaviour (tanpa typetree) untuk string serialisasi Unity:
+/// [u32 panjang][UTF-8][padding 0 ke kelipatan 4]. Hasil: rangkaian (u32 offset, u32 panjang_total,
+/// u32 panjang_teks, byte teks) little-endian.
+#[no_mangle]
+pub unsafe extern "C" fn ng_unity_pindai(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| {
+        let hasil = biner::unity_pindai(irisan(p, n));
+        let mut v = Vec::new();
+        for (o, u, t) in hasil {
+            v.extend_from_slice(&(o as u32).to_le_bytes());
+            v.extend_from_slice(&(u as u32).to_le_bytes());
+            v.extend_from_slice(&(t.len() as u32).to_le_bytes());
+            v.extend_from_slice(t);
+        }
+        serahkan(v, out, out_n);
+        0
+    })
+}
+
+// ---------------------------------------------------------------- Dekompresi
+
+/// Zstd (resource Godot RSCC mode 2, dsb.). `batas` = ukuran hasil maksimum yang diizinkan.
+#[no_mangle]
+pub unsafe extern "C" fn ng_zstd_buka(p: *const u8, n: usize, batas: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| match kompresi::zstd_buka(irisan(p, n), batas) {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(_) => -2,
+    })
+}
+
+/// FastLZ level 1/2 (resource Godot RSCC mode 0). `ukuran` = ukuran hasil yang diharapkan.
+#[no_mangle]
+pub unsafe extern "C" fn ng_fastlz_buka(p: *const u8, n: usize, ukuran: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| match kompresi::fastlz_buka(irisan(p, n), ukuran) {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(_) => -2,
+    })
+}
+
+// ---------------------------------------------------------------- Glosarium (Aho-Corasick)
+
+/// Buat pencocok dari daftar istilah (UTF-8, dipisah byte 0). Kembalikan handle atau null.
+#[no_mangle]
+pub unsafe extern "C" fn ng_ac_baru(p: *const u8, n: usize) -> *mut glosarium::Pencocok {
+    catch_unwind(AssertUnwindSafe(|| match glosarium::Pencocok::baru(irisan(p, n)) {
+        Some(x) => Box::into_raw(Box::new(x)),
+        None => std::ptr::null_mut(),
+    }))
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// Cari istilah mana saja yang muncul di teks (UTF-8). Hasil: daftar indeks u32 unik, urut kemunculan pertama.
+#[no_mangle]
+pub unsafe extern "C" fn ng_ac_cari(
+    h: *const glosarium::Pencocok,
+    p: *const u8,
+    n: usize,
+    out: *mut *mut u8,
+    out_n: *mut usize,
+) -> c_int {
+    aman(|| {
+        if h.is_null() {
+            return -1;
+        }
+        let idx = (*h).cari(irisan(p, n));
+        let mut v = Vec::with_capacity(idx.len() * 4);
+        for i in idx {
+            v.extend_from_slice(&(i as u32).to_le_bytes());
+        }
+        serahkan(v, out, out_n);
+        0
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ng_ac_hapus(h: *mut glosarium::Pencocok) {
+    if !h.is_null() {
+        drop(Box::from_raw(h));
+    }
+}

@@ -1,22 +1,22 @@
 <div align="center">
 
-<img src="android/app/src/main/assets/web/logo.png" width="96" alt="Logo One Click Translate">
+<img src="android/app/src/main/assets/web/logo.png" width="96" alt="Logo NgertiGame">
 
 # NgertiGame
 
 **Terjemahkan game ke Bahasa Indonesia dengan AI, langsung dari HP.**
 Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tanpa perlu paham kode.
 
-[![Rilis terbaru](https://img.shields.io/github/v/release/Eka-Maulana/One-Click-Translate?label=versi&color=2f6bea)](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest)
-[![Unduhan](https://img.shields.io/github/downloads/Eka-Maulana/One-Click-Translate/total?label=unduhan&color=29c08a)](https://github.com/Eka-Maulana/One-Click-Translate/releases)
+[![Rilis terbaru](https://img.shields.io/github/v/release/Eka-Maulana/NgertiGame?label=versi&color=2f6bea)](https://github.com/Eka-Maulana/NgertiGame/releases/latest)
+[![Unduhan](https://img.shields.io/github/downloads/Eka-Maulana/NgertiGame/total?label=unduhan&color=29c08a)](https://github.com/Eka-Maulana/NgertiGame/releases)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20·%20HP%20%26%20tablet-29c08a?logo=android&logoColor=white)
 ![Engine](https://img.shields.io/badge/engine-30%2B%20jenis-9b7bff)
 ![AI](https://img.shields.io/badge/AI-Gemini%20·%20Groq%20·%20OpenRouter-ffad3b)
-[![Lisensi](https://img.shields.io/github/license/Eka-Maulana/One-Click-Translate?label=lisensi&color=ff6f7d)](LICENSE)
+[![Lisensi](https://img.shields.io/github/license/Eka-Maulana/NgertiGame?label=lisensi&color=ff6f7d)](LICENSE)
 
-### [⬇ Unduh APK terbaru](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest)
+### [⬇ Unduh APK terbaru](https://github.com/Eka-Maulana/NgertiGame/releases/latest)
 
-[Panduan pemula (PDF)](docs/Panduan_Pemula_One_Click_Translate.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md) · [Riwayat versi](DOKUMENTASI.md#18-riwayat-versi) · [Ikut berkontribusi](CONTRIBUTING.md) · [English](#english)
+[Panduan pemula (PDF)](docs/Panduan_Pemula_NgertiGame.pdf) · [Dokumentasi lengkap](DOKUMENTASI.md) · [Riwayat versi](DOKUMENTASI.md#18-riwayat-versi) · [Ikut berkontribusi](CONTRIBUTING.md) · [English](#english)
 
 <br>
 
@@ -28,7 +28,22 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## 🧪 Segera di versi 1.2.1 (belum dirilis)
+## 🧪 Segera di versi 1.3.0 (belum dirilis)
+
+Nama baru: **One Click Translate kini bernama NgertiGame**. Folder kerja lama (`OneClickTranslate`) tetap dipakai, dan pembaruan otomatis tetap jalan.
+
+| | |
+|---|---|
+| 🦀 **Inti Rust (`ngerti_core`)** | Bagian berat dipindah ke Rust: dekripsi & bongkar arsip RGSS, XOR XP3, pindai Unity, zstd/FastLZ Godot, pencarian istilah (Aho-Corasick). Lebih cepat dan hemat memori di HP. Bila pustaka tidak ada, Python dipakai dengan hasil yang sama. |
+| 🧱 **Garis hitam tileset hilang** | APK dari game PC (RPG Maker MV/MZ) kini membawa perbaikan render PixiJS: piksel dibulatkan, mode *tajam* (pixel-art) atau *halus* (ilustrasi HD). Kompres media tidak lagi mengubah piksel tileset/karakter. |
+| 🎮 **Gamepad virtual & layar penuh** | D-Pad 4/8 arah atau analog, tombol A/B/LARI, bisa digeser dan disembunyikan di dalam game. Mode layar sentuh penuh dengan lari otomatis, mode *stretch* memenuhi layar, dan menu cheat opsional. |
+| 🩺 **Asisten QA sebelum Inject** | Kode `\N[1]`/`\V[1]` yang rusak jadi `[1]` dipulihkan otomatis. Teks menu kepanjangan, yang belum diterjemahkan, dan istilah tidak konsisten dicatat di `laporan_qa.json`. |
+| 💾 **Alat uji save** | Ubah gold, nyalakan switch, pindah peta pada save RPG Maker MV/MZ dan XP/VX/Ace (tanpa Ruby), atau aktifkan console Ren'Py. Save asli dicadangkan dulu. |
+| 🧹 **Kelola proyek & ruang** | Daftar proyek dengan ukuran, progres, dan status terbengkalai. Bersihkan file sementara dalam satu ketukan. Proses besar dicegah bila ruang tidak cukup. |
+| 🔧 **Ekstraksi lebih kuat** | Godot `.res` terkompresi (RSCC), Unity MonoBehaviour tanpa typetree, KiriKiri teks tersamar & XP3 ber-XOR, save Ren'Py `defaultdict`. |
+| 🛡️ **Lebih aman** | Path arsip berbahaya (`..`) ditolak, API key disensor dari log, APK diperiksa setelah dibuat (perataan & tanda tangan), log bertingkat dengan ringkasan. |
+
+## Versi 1.2.1
 
 | | |
 |---|---|
@@ -45,7 +60,7 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 Perbaikan: tombol 🐞 di Uji main kini selalu bisa diketuk di game MV. Sebelumnya tombol ini bisa tertutup layar game.
 
-## ✨ Baru di versi 1.2.0
+## Versi 1.2.0
 
 | | |
 |---|---|
@@ -88,7 +103,7 @@ Perbaikan: tombol 🐞 di Uji main kini selalu bisa diketuk di game MV. Sebelumn
 
 ## Apa ini?
 
-Banyak game bagus, terutama RPG dan visual novel, hanya tersedia dalam bahasa Inggris atau Jepang. **One Click Translate** mengerjakan seluruh proses penerjemahannya:
+Banyak game bagus, terutama RPG dan visual novel, hanya tersedia dalam bahasa Inggris atau Jepang. **NgertiGame** mengerjakan seluruh proses penerjemahannya:
 
 1. **Mengambil teks** dari file game: dialog, pilihan, nama tokoh, menu, dan item.
 2. **Menerjemahkan** teks itu dengan AI. Nama tokoh dan istilah dijaga tetap konsisten, dan kode warna, variabel, serta jeda baris tidak dirusak.
@@ -160,20 +175,20 @@ Cukup **satu key** untuk mulai. Kalau kuota satu penyedia habis, aplikasi otomat
 
 ### 📱 Aplikasi Android (disarankan)
 
-1. Unduh APK dari halaman [**Releases**](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest), lalu pasang. Butuh Android 8.0 atau lebih baru.
-   - `OneClickTranslate-x.y.z-arm64.apk`: untuk hampir semua HP (ARM 64-bit). Pilih ini bila ragu.
-   - `OneClickTranslate-x.y.z-arm32.apk`: hanya untuk HP lama 32-bit (bila yang arm64 menolak dipasang).
+1. Unduh APK dari halaman [**Releases**](https://github.com/Eka-Maulana/NgertiGame/releases/latest), lalu pasang. Butuh Android 8.0 atau lebih baru.
+   - `NgertiGame-x.y.z-arm64.apk`: untuk hampir semua HP (ARM 64-bit). Pilih ini bila ragu.
+   - `NgertiGame-x.y.z-arm32.apk`: hanya untuk HP lama 32-bit (bila yang arm64 menolak dipasang).
    - Setelah terpasang, versi baru bisa diunduh dan dipasang langsung dari aplikasi (**Pengaturan › Pembaruan aplikasi**); file yang cocok untuk HP-mu dipilih otomatis.
    > **Muncul "Pemindaian aplikasi disarankan" dari Google Play Protect?** Tekan **Pindai aplikasi**, tunggu beberapa detik, lalu pemasangan berlanjut. Ini normal untuk aplikasi yang dipasang dari luar Play Store, dan bisa muncul lagi di setiap versi baru. Jangan pilih *Jangan instal apk*.
    >
-   > **Pindah dari versi 1.0.8 atau lebih lama?** Mulai versi 1.0.8b aplikasi memakai kunci tanda tangan baru, jadi tidak bisa dipasang di atas versi lama. Hapus dulu aplikasi lamanya (game, terjemahan, dan API key di folder `OneClickTranslate` tidak ikut terhapus; bila folder kerja pernah kamu ganti, pilih lagi foldernya), lalu pasang versi baru. Pembaruan berikutnya bisa dipasang di atasnya seperti biasa.
-2. Buka aplikasi dan izinkan **akses semua file**. Game disimpan di folder `OneClickTranslate` di memori HP.
+   > **Pindah dari versi 1.0.8 atau lebih lama?** Mulai versi 1.0.8b aplikasi memakai kunci tanda tangan baru, jadi tidak bisa dipasang di atas versi lama. Hapus dulu aplikasi lamanya (game, terjemahan, dan API key di folder `NgertiGame` tidak ikut terhapus; bila folder kerja pernah kamu ganti, pilih lagi foldernya), lalu pasang versi baru. Pembaruan berikutnya bisa dipasang di atasnya seperti biasa.
+2. Buka aplikasi dan izinkan **akses semua file**. Game disimpan di folder `NgertiGame` di memori HP.
 3. Buka **Pengaturan**, lalu tempel API key (lihat tabel di atas).
 4. Buka tab **Game**, tekan **＋**, lalu pilih APK, ZIP, atau folder game.
 5. Ketuk game tersebut, lalu tekan **⚡ Terjemahkan otomatis**. Selesai!
 6. Ada tulisan di gambar? Buka tab **Gambar** di layar game, lalu **Terjemahkan tulisan di gambar**.
 
-Baru pertama kali? Ikuti [**Panduan pemula bergambar (PDF)**](docs/Panduan_Pemula_One_Click_Translate.pdf). Panduan yang sama juga ada di dalam aplikasi.
+Baru pertama kali? Ikuti [**Panduan pemula bergambar (PDF)**](docs/Panduan_Pemula_NgertiGame.pdf). Panduan yang sama juga ada di dalam aplikasi.
 
 ### 💻 Termux / Linux / Windows
 
@@ -203,7 +218,7 @@ Lebih suka mengedit gambar atau video sendiri (mis. di aplikasi edit foto)? Ada 
 Taruh file hasil editmu di:
 
 ```
-OneClickTranslate/_kerja/<NamaGame>/gambar/
+NgertiGame/_kerja/<NamaGame>/gambar/
 ```
 
 (buat folder `gambar` bila belum ada; alamat folder `_kerja/<NamaGame>` bisa dilihat di menu **⋮ › Folder game ini** › *Folder terjemahan*).
@@ -267,6 +282,7 @@ Folder itu akan muncul di bagian *Folder yang tidak dikenali* beserta alasannya.
 | [`penerjemah.py`](penerjemah.py) | Mesin penerjemah: deteksi engine, ambil teks, AI, masukkan ke game. Bisa dipakai sendiri di Termux/PC. |
 | [`editor.html`](editor.html) | Editor terjemahan (dipakai di aplikasi, bisa juga dibuka di browser) |
 | [`android/`](android) | Aplikasi Android: Kotlin + WebView, Python lewat Chaquopy |
+| [`inti/`](inti) | Inti Rust `ngerti_core` (arsip, dekripsi, pindai biner, kompresi, pencarian istilah), dipanggil dari Python lewat C ABI |
 | [`DOKUMENTASI.md`](DOKUMENTASI.md) | Panduan teknis lengkap: semua menu, format file, pengaturan, dan riwayat versi |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Cara ikut membantu: menyiapkan lingkungan, build APK sendiri, tes, peta kode |
 | [`tests/`](tests) | Uji regresi otomatis untuk semua engine |
@@ -276,10 +292,10 @@ APK dibangun otomatis oleh GitHub Actions setiap ada perubahan. Rilis dibuat dar
 
 ## Sumber terbuka
 
-One Click Translate adalah perangkat lunak **sumber terbuka** berlisensi [GNU GPL v3.0](LICENSE). Siapa pun boleh memakai, mempelajari, mengubah, dan membagikannya (termasuk APK-nya), asalkan kode sumbernya ikut dibagikan dengan lisensi yang sama.
+NgertiGame adalah perangkat lunak **sumber terbuka** berlisensi [GNU GPL v3.0](LICENSE). Siapa pun boleh memakai, mempelajari, mengubah, dan membagikannya (termasuk APK-nya), asalkan kode sumbernya ikut dibagikan dengan lisensi yang sama.
 
 - 🙌 **Mau membantu?** Baca [CONTRIBUTING.md](CONTRIBUTING.md). Laporan bug, permintaan engine, ide fitur, perbaikan dokumentasi, semuanya diterima.
-- 🐞 **Lapor masalah** lewat [Issues](https://github.com/Eka-Maulana/One-Click-Translate/issues/new/choose). Lampirkan ZIP dari *Pengaturan › Kirim log*.
+- 🐞 **Lapor masalah** lewat [Issues](https://github.com/Eka-Maulana/NgertiGame/issues/new/choose). Lampirkan ZIP dari *Pengaturan › Kirim log*.
 - 🔒 **Celah keamanan** dilaporkan secara pribadi, lihat [SECURITY.md](SECURITY.md).
 - 🛡️ **Privasi**: tanpa server, iklan, atau pelacak. Rinciannya di [PRIVASI.md](PRIVASI.md).
 - 🤝 [Kode Etik](CODE_OF_CONDUCT.md) · 📜 [Lisensi pihak ketiga](THIRD_PARTY_NOTICES.md)
@@ -296,10 +312,11 @@ One Click Translate adalah perangkat lunak **sumber terbuka** berlisensi [GNU GP
 <a id="english"></a>
 ## English
 
-**One Click Translate** is a free, open-source (GPL-3.0) tool that translates games into **Indonesian** (or English) using AI, directly on an Android phone, or from Termux/PC with `penerjemah.py`.
+**NgertiGame** is a free, open-source (GPL-3.0) tool that translates games into **Indonesian** (or English) using AI, directly on an Android phone, or from Termux/PC with `penerjemah.py`.
 
 - Supports 30+ engines: RPG Maker XP/VX/Ace/MV/MZ/2000/2003, Ren'Py, TyranoScript, KiriKiri, Unity, Godot, Unreal, GameMaker, Wolf RPG, Twine, and many Japanese visual-novel engines.
 - Workflow: **extract** text → **translate** with Gemini, Groq, OpenRouter, or any OpenAI-compatible API (free tiers work) → **inject** back into the game, with backups and one-tap restore. Games from APKs are repacked and signed automatically.
+- Heavy work (archive decryption/extraction, binary scanning, zstd/FastLZ, glossary matching) runs in a small Rust core (`inti/`, C ABI via ctypes) with an identical pure-Python fallback.
 - Built-in editor, glossary, translation memory, quality checks, in-app play-testing (MV/MZ, TyranoScript), image text translation (Gemini Vision), and media compression for Android.
 
 The app UI and documentation are in Indonesian, but contributions in English are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) (code map, build, tests), [SECURITY.md](SECURITY.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Please only translate games you legally own, and respect the original creators' rights when sharing translations (patches are preferred over full games).

@@ -1,0 +1,22 @@
+[package]
+name = "ngerti_core"
+version = "0.1.0"
+edition = "2021"
+description = "Inti native NgertiGame: operasi biner berat (arsip, dekripsi, pindai, dekompresi) untuk dipanggil dari Python lewat ctypes"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "ngerti_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+memmap2 = "0.9"
+ruzstd = "0.8"
+aho-corasick = "1.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

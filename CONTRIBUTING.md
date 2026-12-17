@@ -1,14 +1,14 @@
 # Ikut berkontribusi
 
-Terima kasih sudah mau membantu One Click Translate! Kontribusi apa pun diterima: laporan bug, ide fitur, perbaikan terjemahan antarmuka, dukungan engine baru, sampai perbaikan dokumentasi.
+Terima kasih sudah mau membantu NgertiGame! Kontribusi apa pun diterima: laporan bug, ide fitur, perbaikan terjemahan antarmuka, dukungan engine baru, sampai perbaikan dokumentasi.
 
 Dengan mengirim kontribusi, kamu setuju kontribusimu dirilis dengan lisensi [GNU GPL v3.0](LICENSE), sama seperti proyek ini. Harap patuhi [Kode Etik](CODE_OF_CONDUCT.md).
 
 ## Cara cepat membantu tanpa menulis kode
 
-- **Laporkan bug**: buka [Issues](https://github.com/Eka-Maulana/One-Click-Translate/issues/new/choose) dan pilih *Laporan bug*. Lampirkan ZIP dari **Pengaturan › Kirim log** (API key otomatis disensor).
+- **Laporkan bug**: buka [Issues](https://github.com/Eka-Maulana/NgertiGame/issues/new/choose) dan pilih *Laporan bug*. Lampirkan ZIP dari **Pengaturan › Kirim log** (API key otomatis disensor).
 - **Minta engine baru**: pilih *Permintaan engine*. Sebutkan nama game, engine (bila tahu), dan daftar file/folder di dalam game.
-- **Uji rilis**: setiap push ke repo membangun APK uji di tab [Actions](https://github.com/Eka-Maulana/One-Click-Translate/actions) (artefak `OneClickTranslate-…-uji.N`). Coba, lalu laporkan hasilnya.
+- **Uji rilis**: setiap push ke repo membangun APK uji di tab [Actions](https://github.com/Eka-Maulana/NgertiGame/actions) (artefak `NgertiGame-…-uji.N`). Coba, lalu laporkan hasilnya.
 
 Jangan unggah file game yang berhak cipta. Cukup sebutkan nama dan potongan kecil yang perlu (mis. satu file data atau tangkapan layar).
 
@@ -17,8 +17,8 @@ Jangan unggah file game yang berhak cipta. Cukup sebutkan nama dan potongan keci
 ### Program utama (`penerjemah.py`): Termux, Linux, Windows, macOS
 
 ```bash
-git clone https://github.com/Eka-Maulana/One-Click-Translate.git
-cd One-Click-Translate
+git clone https://github.com/Eka-Maulana/NgertiGame.git
+cd NgertiGame
 pip install requests pillow          # wajib
 pip install UnityPy                  # opsional: game Unity
 python penerjemah.py                 # menu teks
@@ -37,12 +37,13 @@ gradle -p android assembleRelease    # atau assembleDebug
 - `penerjemah.py` dan `editor.html` disalin otomatis dari akar repo saat build. Jangan buat salinannya di folder `android/`.
 - Tanpa variabel `KUNCI_FILE`/`KUNCI_PASS`, APK ditandatangani dengan **kunci debug**. APK ini bisa dipasang untuk uji, tetapi tidak bisa memperbarui APK rilis resmi (kunci berbeda).
 - `ffmpeg` dan `pngkecil` (fitur Kecilkan ukuran) dibangun terpisah dengan Android NDK: `bash android/alat/bangun_alat.sh arm64-v8a android/alat/_hasil/arm64-v8a`, lalu taruh hasilnya di `android/app/src/main/jniLibs/<abi>/` seperti langkah *Taruh alat di jniLibs* di `.github/workflows/build.yml`. Tanpa langkah ini aplikasi tetap jalan; hanya fitur kompres yang tidak tersedia.
+- Inti Rust (`inti/`, opsional): `cd inti && cargo test --release && cargo build --release`. `penerjemah.py` menemukan `inti/target/release/libngerti_core.so` sendiri. Untuk Android: `bash inti/bangun_android.sh arm64-v8a` (butuh NDK), lalu taruh `libngerti_core.so` di `jniLibs/<abi>/`. Tanpa pustaka ini semua fitur tetap jalan lewat Python.
 - Untuk mencoba tampilan tanpa HP, buka `android/app/src/main/assets/web/index.html` lewat server lokal dengan objek `window.OCT` tiruan. Tampilan memanggil Python hanya lewat `OCT.panggil(nama, argsJson)`.
 
 ## Menjalankan tes
 
 ```bash
-python tests/jalankan.py              # semua: engine, mutu, gambar, penjelajah, editor
+python tests/jalankan.py              # semua: engine, mutu, gambar, penjelajah, lanjut (Rust/arsip/save/QA), editor
 python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 ```
 
@@ -59,6 +60,7 @@ python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 | `android/app/src/main/java/com/oneclick/translate/` | Kotlin: `MainActivity` (WebView), `Jembatan` (objek `OCT`), `Layanan` (proses latar + notifikasi), `UjiMain` (Uji main), `Penanda` (tanda tangan APK). |
 | `android/pembungkus/` | Pembungkus game HTML5 menjadi APK (fitur *APK dari game PC*). |
 | `android/alat/` | `pngkecil.c` dan skrip build ffmpeg. |
+| `inti/` | Inti Rust `ngerti_core` (C ABI): `arsip.rs` (RGSS), `biner.rs` (XOR, pindai Unity), `kompresi.rs` (zstd, FastLZ), `glosarium.rs` (Aho-Corasick). Setiap fungsi wajib punya padanan Python yang hasilnya identik (`tests/tes_lanjut.py`). |
 | `tests/` | Uji regresi. |
 
 `penerjemah.py` cukup besar (±25.000 baris). Isinya dibagi dengan judul `# ====` dan bisa dicari dengan judul ini:

@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: 📖 Panduan & dokumentasi
-    url: https://github.com/Eka-Maulana/One-Click-Translate/blob/HEAD/DOKUMENTASI.md
+    url: https://github.com/Eka-Maulana/NgertiGame/blob/HEAD/DOKUMENTASI.md
     about: Cara memakai, pengaturan, dan bagian "Mengatasi masalah".
   - name: 🔒 Laporkan celah keamanan (pribadi)
-    url: https://github.com/Eka-Maulana/One-Click-Translate/security/advisories/new
+    url: https://github.com/Eka-Maulana/NgertiGame/security/advisories/new
     about: Jangan laporkan celah keamanan di issue publik.

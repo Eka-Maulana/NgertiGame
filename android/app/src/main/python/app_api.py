@@ -732,6 +732,104 @@ class _Kerja:
 K = _Kerja()
 
 
+class _LogBerkas:
+    """keluaran_terakhir.txt di _log/: tiap baris diberi [JJ:MM:DD] [LEVEL], baris kembar beruntun diringkas
+    "(berulang Nx)", ringkasan di akhir proses, dan dibatasi 512 KB (yang lama -> keluaran_sebelumnya.txt)."""
+    BATAS = 512 * 1024
+
+    def __init__(self):
+        self.kunci = threading.Lock()
+        self.sisa = ""
+        self.akhir = None
+        self.ulang = 0
+
+    def _path(self):
+        d = os.path.join(P.KERJA, "_log")
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, "keluaran_terakhir.txt")
+
+    @staticmethod
+    def level(b):
+        u = b.upper()
+        if "[ERROR]" in u or "TRACEBACK" in u or u.startswith("ERROR"):
+            return "ERR"
+        if "[PERINGATAN]" in u or "[!]" in u or "[SKIP]" in u or "[DILEWATI]" in u or "WARN" in u:
+            return "WARN"
+        if u.startswith(("SELESAI", "[OK]", "✓", "LULUS")) or "BERHASIL" in u:
+            return "OK"
+        return "INFO"
+
+    def _tulis(self, teks):
+        try:
+            f = self._path()
+            if os.path.exists(f) and os.path.getsize(f) > self.BATAS:
+                os.replace(f, os.path.join(os.path.dirname(f), "keluaran_sebelumnya.txt"))
+            with open(f, "a", encoding="utf-8") as h:
+                h.write(teks)
+        except OSError:
+            pass
+
+    def _keluarkan_ulang(self):
+        if self.ulang:
+            self._tulis(f"{time.strftime('[%H:%M:%S]')} [INFO] ... (baris di atas berulang {self.ulang}x)\n")
+            self.ulang = 0
+
+    def tambah(self, s):
+        with self.kunci:
+            self.sisa += s
+            if "\n" not in self.sisa:
+                if len(self.sisa) > 4000:
+                    self.sisa = self.sisa[-2000:]
+                return
+            *baris, self.sisa = self.sisa.split("\n")
+            out = []
+            for b in baris:
+                b = b.split("\r")[-1].rstrip()          # bilah progres (\r) -> hanya keadaan terakhirnya
+                if not b.strip() or b.lstrip().startswith("■"):
+                    continue
+                if b == self.akhir:
+                    self.ulang += 1
+                    continue
+                if self.ulang:
+                    out.append(f"{time.strftime('[%H:%M:%S]')} [INFO] ... (baris di atas berulang {self.ulang}x)")
+                    self.ulang = 0
+                self.akhir = b
+                out.append(f"{time.strftime('[%H:%M:%S]')} [{self.level(b)}] {b}")
+            if out:
+                self._tulis("\n".join(out) + "\n")
+
+    def mulai(self, judul):
+        with self.kunci:
+            self.sisa, self.akhir, self.ulang = "", None, 0
+            self._tulis(f"\n{time.strftime('[%Y-%m-%d %H:%M:%S]')} ━━━ MULAI: {judul or 'proses'} ━━━\n")
+
+    def ringkasan(self, judul, mulai_t, galat, hasil):
+        with self.kunci:
+            if self.sisa.strip():
+                b = self.sisa.split("\r")[-1].rstrip()
+                self._tulis(f"{time.strftime('[%H:%M:%S]')} [{self.level(b)}] {b}\n")
+            self.sisa = ""
+            self._keluarkan_ulang()
+            d = int(time.time() - mulai_t)
+            try:
+                bebas = P.fmt_ukuran(shutil.disk_usage(P.KERJA).free)
+            except Exception:
+                bebas = "?"
+            baris = ["━━━ RINGKASAN PROSES ━━━━━━━━━━━━━━━━━━━━━━",
+                     f"Proses        : {judul or '-'}",
+                     f"Status        : {'GAGAL: ' + str(galat)[:200] if galat else 'SELESAI'}",
+                     f"Durasi Total  : {d // 60:02d}m {d % 60:02d}d"]
+            if isinstance(hasil, dict):
+                for k in ("jumlah", "selesai", "gagal", "dipakai", "file"):
+                    if isinstance(hasil.get(k), (int, float)):
+                        baris.append(f"{k.capitalize():14s}: {hasil[k]}")
+            baris += [f"Ruang Bebas   : {bebas} tersisa", "━" * 43]
+            self._tulis("\n".join(baris) + "\n")
+
+
+LOG = _LogBerkas()
+
+
 class _Tulis(io.TextIOBase):
     def writable(self):
         return True
@@ -744,6 +842,8 @@ class _Tulis(io.TextIOBase):
                 K.log.append(str(s))
                 if len(K.log) > 3000:
                     K.log = K.log[-2000:]
+            LOG.tambah(str(s))
+            with K.kunci:
                 akhir = [b.strip() for b in str(s).splitlines() if b.strip() and not b.strip().startswith("■")]
                 if akhir:
                     K.baris_akhir = akhir[-1][:120]
@@ -800,6 +900,8 @@ def _jalankan(fn, *args):
     lama_out, lama_err, lama_in = sys.stdout, sys.stderr, builtins.input
     sys.stdout = sys.stderr = _Tulis()
     builtins.input = _input
+    t_mulai = time.time()
+    LOG.mulai(K.judul)
     try:
         K.hasil = fn(*args)
         if K.batal:
@@ -824,6 +926,10 @@ def _jalankan(fn, *args):
     finally:
         try:
             P.simpan_pakai_harian(paksa=True)
+        except Exception:
+            pass
+        try:
+            LOG.ringkasan(K.judul, t_mulai, K.galat, K.hasil)
         except Exception:
             pass
         sys.stdout, sys.stderr, builtins.input = lama_out, lama_err, lama_in
@@ -1079,12 +1185,12 @@ def kirim_log(info_hp=None):
         if k.endswith("_keys") or "key" in k.lower() or "token" in k.lower():
             aman[k] = f"({len(v) if isinstance(v, (list, tuple)) else 1} disembunyikan)" if v else v
         elif k == "penyedia_lain":
-            aman[k] = [{a: b for a, b in (x or {}).items() if a != "keys"} for x in (v or [])]
+            aman[k] = [{a: (P.sensor_rahasia(b) if isinstance(b, str) else b) for a, b in (x or {}).items()
+                        if a not in ("keys", "key", "token")} for x in (v or [])]
         else:
             aman[k] = v
 
-    def sensor(t):
-        return re.sub(r"(AIza[0-9A-Za-z_\-]{20,}|gsk_[0-9A-Za-z]{20,}|sk-[0-9A-Za-z_\-]{20,})", "(key disembunyikan)", t)
+    sensor = P.sensor_rahasia
     with K.kunci:
         log = "".join(K.log)[-400000:]
     ringkas = {"versi_penerjemah": P.VERSI, "python": sys.version, "waktu": time.strftime("%Y-%m-%d %H:%M:%S %z"),
@@ -1451,6 +1557,77 @@ def atur_mesin(opsi):
     return P.mesin_status()
 
 
+# ---------------------------------------------------------------- pengaturan lanjutan (inti Rust, verifikasi, penyimpanan, APK web)
+_OPSI_LANJUT = {
+    "gunakan_rust_core": bool, "unity_pindai_biner": bool, "verifikasi_pasca_kompilasi": bool,
+    "kecualikan_tileset_kompresi": bool, "fix_garis_hitam_webview": bool, "apk_cheat": bool, "apk_auto_dash": bool,
+    "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
+    "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
+    "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),
+}
+
+
+def opsi_lanjut():
+    """Nilai pengaturan lanjutan + status inti Rust (untuk lencana di Pengaturan)."""
+    S = P.SET
+    return {"nilai": {k: S.get(k, P.DEFAULT.get(k)) for k in _OPSI_LANJUT}, "inti": P.status_inti(),
+            "bebas": P.fmt_ukuran(P.ruang_bebas(P.KERJA) or 0)}
+
+
+def atur_opsi_lanjut(opsi):
+    S = P.SET
+    for k, v in (opsi or {}).items():
+        jenis = _OPSI_LANJUT.get(k)
+        if jenis is None:
+            raise ValueError(f"Pengaturan tidak dikenal: {k}")
+        if isinstance(jenis, tuple):
+            if v not in jenis:
+                raise ValueError(f"Nilai {k} harus salah satu dari: {', '.join(jenis)}")
+            S[k] = v
+        elif jenis is float:
+            S[k] = max(0.0, min(64.0, float(v)))
+        elif jenis is int:
+            S[k] = max(1, min(3650, int(v)))
+        else:
+            S[k] = bool(v)
+    P.simpan_pengaturan()
+    if "gunakan_rust_core" in (opsi or {}):
+        P.inti_rust(paksa=True)
+    return opsi_lanjut()
+
+
+def proyek_kelola():
+    """Daftar proyek dengan ukuran, terakhir disentuh, progres dan status (aktif/selesai/terbengkalai)."""
+    out = P.daftar_proyek_kelola()
+    for x in out:
+        x["ukuran"] = P.fmt_ukuran(x["kerja"] + x["asli"])
+    return {"proyek": out, "bebas": P.fmt_ukuran(P.ruang_bebas(P.KERJA) or 0)}
+
+
+def proyek_hapus(nama, hapus_cadangan=False):
+    if not K.selesai:
+        raise RuntimeError("Tunggu proses yang berjalan selesai dulu.")
+    return P.hapus_proyek(nama, bool(hapus_cadangan))
+
+
+def qa_audit(folder):
+    """Asisten QA lokal: -> laporan_qa.json (ringkasan + temuan)."""
+    return P.audit_qa_lokal(_pr(folder)) or {"ringkasan": {"kritis": 0, "peringatan": 0, "saran": 0}, "temuan": []}
+
+
+def qa_perbaiki(folder):
+    """Pulihkan semua kode \\N[x]/\\V[x] rusak yang pasti benar, lalu audit ulang."""
+    pr = _pr(folder)
+    n = P.qa_perbaiki_tag(pr)
+    return {"diperbaiki": n, "laporan": P.audit_qa_lokal(pr)}
+
+
+def bersihkan_cepat(mode="aman"):
+    if not K.selesai:
+        raise RuntimeError("Tunggu proses yang berjalan selesai dulu.")
+    return P.bersihkan_cache("menyeluruh" if mode == "menyeluruh" else "aman")
+
+
 # ---------------------------------------------------------------- penyedia lain (kompatibel OpenAI: OpenAI, DeepSeek, xAI, Mistral…)
 PENYEDIA_CONTOH = {
     "openai": {"nama": "OpenAI", "base": "https://api.openai.com/v1", "model": "gpt-5-mini"},
@@ -1507,7 +1684,7 @@ def penyedia_lain_hapus(i):
 def rilis_terbaru():
     """Info rilis terbaru di GitHub (cadangan bila fetch dari halaman diblokir)."""
     import requests
-    r = requests.get("https://api.github.com/repos/Eka-Maulana/One-Click-Translate/releases/latest",
+    r = requests.get("https://api.github.com/repos/Eka-Maulana/NgertiGame/releases/latest",
                      headers={"Accept": "application/vnd.github+json"}, timeout=15)
     if r.status_code == 404:
         return {"status": 404}
@@ -1808,7 +1985,7 @@ def aktivitas_hapus_riwayat():
 # Panggilan dari halaman bersifat sinkron: selama Python bekerja, tampilan tidak bisa disentuh. Panggilan yang bisa
 # lama untuk game besar (puluhan ribu kalimat) dijalankan di thread; halaman menanyakan hasilnya sedikit-sedikit.
 _LATAR, _LATAR_N = {}, [0]
-_BOLEH_LATAR = ("ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+_BOLEH_LATAR = ("qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
@@ -1901,7 +2078,7 @@ def _halaman_pc(token):
         baris.append(f'<a href="{escape(u)}"><b>{escape(g["nama"])}</b><span>{escape(g["mesin"])}{persen}</span></a>')
     isi = "".join(baris) or "<p>Belum ada game yang diekstrak. Ekstrak teks dulu di aplikasi.</p>"
     return ("<!DOCTYPE html><html lang=id><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-            "<title>One Click Translate · Editor PC</title><style>body{font:16px system-ui,sans-serif;max-width:720px;"
+            "<title>NgertiGame · Editor PC</title><style>body{font:16px system-ui,sans-serif;max-width:720px;"
             "margin:30px auto;padding:0 16px;background:#14161c;color:#e8e8ee}a{display:flex;justify-content:space-between;"
             "gap:12px;padding:14px 16px;margin:8px 0;border-radius:12px;background:#22252f;color:inherit;text-decoration:none}"
             "a:hover{background:#2c3040}span{opacity:.7}</style><h2>📝 Pilih game</h2>"
@@ -2002,7 +2179,8 @@ def pc_berhenti():
     return {"aktif": False}
 
 
-_BOLEH = {"ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
+_BOLEH = {"qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
+          "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "penyedia_lain_daftar": penyedia_lain_daftar,
           "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,

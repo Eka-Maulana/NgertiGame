@@ -1,6 +1,6 @@
 # Privasi
 
-One Click Translate **tidak punya server sendiri**, tidak memakai iklan, pelacak, atau analitik, dan tidak membuat akun pengguna. Semua pekerjaan disimpan di HP atau komputermu sendiri.
+NgertiGame **tidak punya server sendiri**, tidak memakai iklan, pelacak, atau analitik, dan tidak membuat akun pengguna. Semua pekerjaan disimpan di HP atau komputermu sendiri.
 
 ## Data yang dikirim ke luar, dan ke mana
 
@@ -34,4 +34,4 @@ Server kecil yang menyala lewat **Edit dari PC** hanya bisa diakses di jaringan 
 - **Notifikasi, layanan latar depan, wake lock, status Wi-Fi**: proses panjang tetap berjalan dan kemajuannya tampil saat layar mati.
 - **Pasang aplikasi**: memasang pembaruan aplikasi atau APK game hasil terjemahan, hanya saat kamu menekan tombol pasang.
 
-Pertanyaan soal privasi bisa diajukan lewat [Issues](https://github.com/Eka-Maulana/One-Click-Translate/issues).
+Pertanyaan soal privasi bisa diajukan lewat [Issues](https://github.com/Eka-Maulana/NgertiGame/issues).

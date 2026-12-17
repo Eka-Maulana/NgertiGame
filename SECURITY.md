@@ -2,7 +2,7 @@
 
 ## Versi yang didukung
 
-Perbaikan keamanan hanya dibuat untuk **rilis terbaru** di halaman [Releases](https://github.com/Eka-Maulana/One-Click-Translate/releases/latest). Aplikasi bisa memperbarui dirinya sendiri lewat **Pengaturan › Pembaruan aplikasi**.
+Perbaikan keamanan hanya dibuat untuk **rilis terbaru** di halaman [Releases](https://github.com/Eka-Maulana/NgertiGame/releases/latest). Aplikasi bisa memperbarui dirinya sendiri lewat **Pengaturan › Pembaruan aplikasi**.
 
 ## Melaporkan celah keamanan
 
@@ -28,4 +28,4 @@ Laporanmu akan dibalas sesegera mungkin, biasanya dalam 7 hari. Setelah perbaika
 ## Catatan untuk pengguna
 
 - **Edit dari PC** hanya untuk jaringan Wi-Fi yang kamu percaya (rumah, hotspot HP sendiri). Matikan server setelah selesai. Lalu lintasnya memakai HTTP biasa (tidak terenkripsi) di jaringan lokal.
-- Pasang APK hanya dari halaman [Releases](https://github.com/Eka-Maulana/One-Click-Translate/releases) resmi. APK yang dibangun orang lain memakai kunci tanda tangan berbeda.
+- Pasang APK hanya dari halaman [Releases](https://github.com/Eka-Maulana/NgertiGame/releases) resmi. APK yang dibangun orang lain memakai kunci tanda tangan berbeda.

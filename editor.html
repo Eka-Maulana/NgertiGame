@@ -1642,7 +1642,7 @@ $("bUlangTanda").onclick=function(){
 $("bPola").onclick=function(){try{INFO=oct("ed_info",[FOLDER])}catch(e){}$("polaTxt").value=INFO?INFO.pola_lindung:"";$("mPola").className="modal tmod on"};
 $("mPolaTutup").onclick=function(){$("mPola").className="modal tmod"};
 $("polaSimpan").onclick=function(){try{var r=oct("ed_pola_simpan",[FOLDER,$("polaTxt").value]);alert(r.jumlah+" pola tersimpan.");$("mPola").className="modal tmod"}catch(e){alert(e.message)}};
-// ---- mode aplikasi One Click Translate: file dibaca & disimpan langsung di HP ----
+// ---- mode aplikasi NgertiGame: file dibaca & disimpan langsung di HP ----
 function oct(n,a){var r=JSON.parse(OCT.panggil(n,JSON.stringify(a||[])));if(!r.ok) throw new Error(r.galat);return r.hasil}
 // tanda per file disimpan di <folder kerja game>/tanda_editor.json: {rel: {e: waktu edit terakhir, s: selesai diperiksa}}
 var fTanda="",TANDA={},relAktif="";

@@ -1,0 +1,274 @@
+"""Uji perbaikan versi 1.3: simpan_json aman antar-thread, .rpyc berisi defaultdict, Godot RSCC (FastLZ/Deflate),
+MonoBehaviour Unity tanpa typetree (pindai biner), teks KiriKiri tersamar/XOR, arsip RGSS lewat mmap, dan inti Rust
+(bila libngerti_core tersedia: hasil wajib sama persis dengan jalur Python).
+Pakai: python tests/tes_lanjut.py <folder_kerja>"""
+import os, sys, json, io, struct, zlib, random, pickle, collections, threading, contextlib
+R = os.path.abspath(sys.argv[1]); os.environ["PENERJEMAH_ROOT"] = R; os.environ["PENERJEMAH_TES"] = "1"
+os.makedirs(R, exist_ok=True)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import penerjemah as P
+P.muat_pengaturan()
+lulus = []
+
+
+def ok(nama):
+    lulus.append(nama)
+    print("  ok:", nama)
+
+
+# ---------- simpan_json: dict diubah thread lain saat ditulis ----------
+data = {i: i for i in range(20000)}
+berhenti = threading.Event()
+
+
+def pengacau():
+    i = 0
+    while not berhenti.is_set():
+        data[100000 + i % 50] = i
+        data.pop(100000 + (i + 25) % 50, None)
+        i += 1
+
+
+t = threading.Thread(target=pengacau)
+t.start()
+f = os.path.join(R, "aman", "x.json")
+try:
+    for _ in range(30):
+        P.simpan_json(f, data, rapat=True, ringan=True)
+finally:
+    berhenti.set()
+    t.join()
+assert isinstance(json.load(open(f)), dict)
+assert not [x for x in os.listdir(os.path.dirname(f)) if x.endswith(".tmp")]
+ok("simpan_json aman saat dict berubah")
+
+# ---------- .rpyc: defaultdict/OrderedDict/deque ----------
+d = {"x": collections.defaultdict(list), "o": collections.OrderedDict(a=1), "q": collections.deque([1, 2], 5)}
+d["x"]["a"].append(1)
+for proto in (0, 2, 4):
+    r = P._UnpickleRenpy(io.BytesIO(pickle.dumps(d, proto)), encoding="bytes").load()
+    assert r["x"] == {"a": [1]} and r["o"] == {"a": 1} and list(r["q"]) == [1, 2], r
+ok("rpyc defaultdict (TypeError 'type' object is not iterable)")
+
+
+# ---------- FastLZ & RSCC ----------
+def fl1_enc(data):
+    out, i, lit, n = bytearray(), 0, bytearray(), len(data)
+
+    def flush():
+        nonlocal lit
+        while lit:
+            ch = lit[:32]
+            out.append(len(ch) - 1)
+            out.extend(ch)
+            lit = lit[32:]
+    while i < n:
+        best = (0, 0)
+        for dd in range(1, min(i, 400) + 1):
+            L = 0
+            while i + L < n and L < 264 and data[i - dd + L] == data[i + L]:
+                L += 1
+            if L > best[0]:
+                best = (L, dd)
+        if best[0] >= 3 and i > 0:
+            flush()
+            L, dd = best
+            dist, ln = dd - 1, L - 3
+            if ln < 6:
+                out.append(((ln + 1) << 5) | (dist >> 8))
+            else:
+                out.append((7 << 5) | (dist >> 8))
+                out.append(ln - 6)
+            out.append(dist & 255)
+            i += L
+        else:
+            lit.append(data[i])
+            i += 1
+    flush()
+    return bytes(out)
+
+
+random.seed(1)
+contoh = bytes(random.choice(b"abcAB  ") for _ in range(1500)) + b"x" * 300
+enk = fl1_enc(contoh)
+assert P.fastlz_buka(enk, len(contoh)) == contoh
+blob = b"RSRC" + bytes(random.randrange(256) for _ in range(9000))
+assert P.gd_buka_rscc(P.gd_kemas_rscc(blob)) == blob
+bs = 4096
+parts = [fl1_enc(blob[i:i + bs]) for i in range(0, len(blob) // bs * bs + 1, bs)]
+rs = (b"RSCC" + struct.pack("<III", 0, bs, len(blob)) + struct.pack(f"<{len(parts)}I", *map(len, parts)) +
+      b"".join(parts) + b"RSCC")
+assert P.gd_buka_rscc(rs) == blob
+ok("Godot RSCC FastLZ/Deflate")
+
+
+# ---------- Unity MonoBehaviour tanpa typetree ----------
+def us(t):
+    b = t.encode()
+    return struct.pack("<I", len(b)) + b + b"\0" * ((4 - len(b) % 4) % 4)
+
+
+raw = (b"\1" * 12 + b"\1\0\0\0" + b"\2" * 12 + us("NamaObj") + struct.pack("<i", 5) + us("Halo, apa kabar?") +
+       us("btn_ok") + us("こんにちは") + struct.pack("<f", 1.5))
+r = P.unity_pindai_biner(raw)
+assert [t for _, _, t in r] == ["Halo, apa kabar?", "こんにちは"], r
+g = {o: (u, "Hai juga, kawan baru!" if "Halo" in t else "Halo") for o, u, t in r}
+raw2 = P.unity_ganti_biner(raw, g)
+assert [t for _, _, t in P.unity_pindai_biner(raw2, saring=False)] == ["NamaObj", "Hai juga, kawan baru!", "btn_ok", "Halo"]
+assert raw2[-4:] == raw[-4:] and len(raw2) % 4 == 0
+ok("Unity pindai biner + tulis ulang panjang/padding")
+
+# ---------- KiriKiri ----------
+t = "*start\n[cm]こんにちは[p]\n".encode("utf-16-le")
+n = len(t) // 2
+ch = struct.unpack(f"<{n}H", t)
+m0 = b"\xfe\xfe\x00\xff\xfe" + struct.pack(f"<{n}H", *[c ^ (((c & 0xFE) << 8) ^ 1) if c >= 0x20 else c for c in ch])
+m1 = b"\xfe\xfe\x01\xff\xfe" + struct.pack(f"<{n}H", *[((c & 0xAAAA) >> 1) | ((c & 0x5555) << 1) for c in ch])
+z = zlib.compress(b"\xff\xfe" + t)
+m2 = b"\xfe\xfe\x02\xff\xfe" + struct.pack("<QQ", len(z), len(t) + 2) + z
+for m in (m0, m1):
+    assert P.kiri_buka_teks(m) == b"\xff\xfe" + t
+assert P.kiri_buka_teks(m2)[2:].endswith(t)
+assert P.kiri_coba_buka(bytes(b ^ 0x5A for b in b"\xff\xfe" + t))[1] == 0x5A
+assert P.kiri_coba_buka(bytes(b ^ 0x33 for b in "*start\n[cm]テスト\n".encode("cp932")))[1] == 0x33
+assert P.kiri_coba_buka(bytes(range(256)) * 3) is None
+ok("KiriKiri teks tersamar FE FE & XOR 1 byte")
+
+
+# ---------- RGSS ----------
+def buat_rgss3(path, files, seed=0x1234):
+    key = (seed * 9 + 3) & 0xFFFFFFFF
+    kb = key.to_bytes(4, "little")
+    head = b"RGSSAD\0\x03" + struct.pack("<I", seed)
+    idx_len = sum(16 + len(n.encode()) for n in files) + 16
+    off = len(head) + idx_len
+    idx, body = b"", b""
+    for i, (nama, isi) in enumerate(files.items()):
+        nb = nama.encode()
+        fk = 0xABCD0000 + i
+        idx += struct.pack("<IIII", off ^ key, len(isi) ^ key, fk ^ key, len(nb) ^ key)
+        idx += bytes(b ^ kb[j % 4] for j, b in enumerate(nb))
+        body += P._rgss_dekripsi_k(isi, fk)[0]
+        off += len(isi)
+    idx += struct.pack("<IIII", key, key, key, key)
+    open(path, "wb").write(head + idx + body)
+
+
+isi = {"Data\\Map001.rvdata2": bytes(random.randrange(256) for _ in range(200003)), "Data\\System.rvdata2": b"abc",
+       "..\\jahat.txt": b"x"}
+arsip = os.path.join(R, "Game.rgss3a")
+inti_asli = P.inti_rust
+P.inti_rust = lambda paksa=False: None
+buat_rgss3(arsip, isi)
+tuj = os.path.join(R, "rgss_py")
+assert P.buka_rgss_arsip(arsip, tuj) == 2
+assert open(os.path.join(tuj, "Data", "Map001.rvdata2"), "rb").read() == isi["Data\\Map001.rvdata2"]
+assert not os.path.exists(os.path.join(R, "jahat.txt"))
+ok("RGSS lewat mmap (Python)")
+P.inti_rust = inti_asli
+
+# ---------- inti Rust: wajib identik dengan Python ----------
+inti = P.inti_rust(paksa=True)
+if inti is None:
+    print("  [lewati] libngerti_core tidak ada (", P._INTI["info"], ")")
+else:
+    tuj2 = os.path.join(R, "rgss_rs")
+    assert inti.rgss_ekstrak(arsip, tuj2) == 2
+    assert open(os.path.join(tuj2, "Data", "Map001.rvdata2"), "rb").read() == isi["Data\\Map001.rvdata2"]
+    d = bytes(random.randrange(256) for _ in range(1003))
+    P.inti_rust = lambda paksa=False: None
+    py = P._rgss_dekripsi_k(d, 0xDEADBEEF)
+    P.inti_rust = inti_asli
+    assert inti.rgss_dekripsi(d, 0xDEADBEEF) == py[0]
+    assert inti.xor(d, 0x5A) == bytes(b ^ 0x5A for b in d)
+    P.inti_rust = lambda paksa=False: None
+    py_u = P.unity_pindai_biner(raw, saring=False)
+    P.inti_rust = inti_asli
+    assert inti.unity_pindai(raw) == py_u and P.unity_pindai_biner(raw) == [x for x in py_u if x[2] in ("Halo, apa kabar?", "こんにちは")]
+    assert inti.fastlz_buka(enk, len(contoh)) == contoh
+    cari = inti.pencocok(["勇者", "魔王", "", "魔王城"])
+    assert cari("勇者よ、魔王城へ行け") == [0, 1, 3]
+    ok("inti Rust identik dengan Python")
+
+# ---------- penyimpanan: cek ruang, bersihkan cache, kelola proyek ----------
+import shutil as _sh
+_du = _sh.disk_usage
+P.shutil.disk_usage = lambda p: type("U", (), {"free": 100 * 1048576})()
+assert P.cek_ruang(R, 10 * 1048576, 2.5, "uji") is True
+assert P.cek_ruang(R, 60 * 1048576, 2.5, "uji") is False
+P.shutil.disk_usage = _du
+kj = os.path.join(P.KERJA, "GameUji")
+os.makedirs(os.path.join(kj, "teks"), exist_ok=True)
+os.makedirs(os.path.join(kj, "_kemas"), exist_ok=True)
+os.makedirs(os.path.join(kj, "kompres", "sedang"), exist_ok=True)
+open(os.path.join(kj, "_kemas", "x.bin"), "wb").write(b"0" * 5000)
+open(os.path.join(kj, "kompres", "sedang", "a.png"), "wb").write(b"0" * 3000)
+open(os.path.join(kj, "translate.json.tmp"), "wb").write(b"0" * 100)
+P.simpan_json(os.path.join(kj, "teks", "01.json"), {"entries": [{"original": "a", "translation": "b"}, {"original": "c", "translation": ""}]})
+h = P.bersihkan_cache("aman")
+assert h["dibebaskan"] >= 5100 and not os.path.exists(os.path.join(kj, "_kemas"))
+assert os.path.exists(os.path.join(kj, "kompres")) and os.path.exists(os.path.join(kj, "teks", "01.json"))
+P.bersihkan_cache("menyeluruh")
+assert not os.path.exists(os.path.join(kj, "kompres")) and os.path.exists(os.path.join(kj, "teks", "01.json"))
+pk = [x for x in P.daftar_proyek_kelola() if x["nama"] == "GameUji"][0]
+assert pk["total"] == 2 and pk["selesai"] == 1 and pk["persen"] == 50 and pk["status"] == "aktif"
+try:
+    P.hapus_proyek("..")
+    raise AssertionError("nama .. harus ditolak")
+except ValueError:
+    pass
+P.hapus_proyek("GameUji")
+assert not os.path.exists(kj)
+ok("penyimpanan: cek ruang, pembersih cache, kelola proyek")
+
+# ---------- kompres: tileset hanya lossless ----------
+assert P.POLA_GAMBAR_PETAK.search("img/tilesets/Outside_A1.png") and P.POLA_GAMBAR_PETAK.search("www/img/characters/Actor1.png")
+assert not P.POLA_GAMBAR_PETAK.search("img/pictures/Title.png")
+ok("kompres: pola gambar petak")
+
+# ---------- APK web: OCG_TILE_FIX, layar, gamepad (idempoten) ----------
+html = (b"<!DOCTYPE html><html><head><meta charset='UTF-8'></head><body>"
+        b"<script type='text/javascript' src='js/libs/pixi.js'></script><script type='text/javascript' src='js/main.js'></script></body></html>")
+cfg = P.konfigurasi_pad({"kontrol": "touchscreen", "tipe_pad": "analog", "cheat": True, "layar": "stretch",
+                         "tombol_tambahan": [{"label": "MAP<", "keyCode": 77, "key": "m"}, {"label": "x", "keyCode": "salah"}]})
+assert cfg["controlMode"] == "touchscreen" and cfg["autoDash"] and cfg["cheatEnabled"] and len(cfg["buttons"]) == 4
+h1 = P.sisip_ocg_web(html, "MV", "tajam", "stretch", cfg)
+assert P.sisip_ocg_web(h1, "MV", "tajam", "stretch", cfg) == h1
+assert h1.index(b"OCG_TILE_FIX") < h1.index(b"js/main.js") and b"SCALE_MODES.NEAREST" in h1 and b"ocg-stretch-style" in h1
+assert h1.index(b"ocg-base-touch-style") < h1.index(b"</head>") and h1.index(b"ocg_gamepad.js") > h1.index(b"js/main.js")
+h2 = P.sisip_ocg_web(h1, "MZ", "halus", "normal", None)
+assert b"pixelated" not in h2 and b"ocg_gamepad" not in h2 and b"ocg-stretch" not in h2 and h2.count(b"OCG_TILE_FIX -->") == 2
+assert "__OCG_GAMEPAD_LOADED__" in P.JS_OCG_GAMEPAD and "stopPropagation" in P.JS_OCG_GAMEPAD
+ok("APK web: perbaikan tileset, layar & gamepad")
+
+# ---------- kode \N[1] rusak: dipulihkan otomatis ----------
+assert P.perbaiki_kode_rpgm(r"\N[1]「こんにちは」", r"[1]「Halo」") == r"\N[1]「Halo」"
+assert P.perbaiki_kode_rpgm(r"\n[1]「やあ」", r"\[1]「Hai」") == r"\n[1]「Hai」"
+assert P.perbaiki_kode_rpgm(r"\N[1]は\V[3]G", r"N[1] punya V[3]G") == r"\N[1] punya \V[3]G"
+assert P.perbaiki_kode_rpgm(r"\N[1]", "\\\\N[1] ok") == r"\N[1] ok"
+assert P.perbaiki_kode_rpgm("Item [1]", "Barang [1]") == "Barang [1]"
+assert P.ganti_aman("X", r"\N[1]", "aXb") == r"a\N[1]b"
+ok("pulihkan kode \\N[x]/\\V[x] & ganti aman")
+
+# ---------- LZString (save MV) cocok dengan pustaka JS ----------
+for t in ("", "a", '{"party":{"_gold":5}}', "勇者よ🎮" * 40 + "abcabcabc"):
+    assert P.lz_buka_base64(P.lz_kompres_base64(t)) == t
+assert P.lz_kompres_base64("hello") == "BYUwNmD2Q===" and P.lz_buka_base64("BYUwNmD2Q===") == "hello"
+sv = {"party": {"_gold": 10}, "system": {"_saveEnabled": False}, "switches": {"_data": {"@a": [None, False]}},
+      "variables": {"_data": [0]}, "player": {}}
+uh = P.ubah_save_mv(sv, {"gold": 777, "save_dimana_saja": True, "switch_on": [3], "variabel": {"2": 9}, "teleport": ["5", "1", "2"]})
+assert sv["party"]["_gold"] == 777 and sv["switches"]["_data"]["@a"][3] is True and sv["variables"]["_data"][2] == 9
+assert sv["player"]["_newMapId"] == 5 and sv["system"]["_saveEnabled"] and len(uh) == 5
+ok("LZString & ubah save MV/MZ")
+
+# ---------- Ruby Marshal 4.8 tanpa Ruby: tulis ulang identik ----------
+dump = bytes.fromhex(  # dibuat Ruby: Marshal.dump([0,122,-123,-6,s,s,:abc,:abc,3.5,2**120,{1=>true},true]) + Marshal.dump(Game_Party)
+    "04085b116900697f698069f549220be58b87e88085063a06455440063a086162633b066608332e356c2b0d00000000000000000000"
+    "0000000000017b066906545404086f3a0f47616d655f5061727479063a0a40676f6c646902e803")
+ob = P.marshal_baca_semua(dump)
+assert P.marshal_tulis_semua(ob) == dump
+assert P.ubah_save_rgss(ob, {"gold": 50000}) == ["gold = 50000"] and ob[1].ivar["@gold"] == 50000
+ob2 = P.marshal_baca_semua(P.marshal_tulis_semua(ob))
+assert ob2[1].ivar["@gold"] == 50000 and ob2[0][4] is ob2[0][5] and ob2[0][9] == 2 ** 120 and ob2[0][4].b.decode() == "勇者"
+ok("Ruby Marshal baca/tulis (save XP/VX/Ace)")
+print(f"LULUS ({len(lulus)} uji)")

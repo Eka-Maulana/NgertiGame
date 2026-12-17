@@ -116,7 +116,8 @@ class MainActivity : ComponentActivity() {
     fun folderRoot(): String {
         val pref = getSharedPreferences("oct", Context.MODE_PRIVATE)
         return pref.getString("root", null)
-            ?: File(Environment.getExternalStorageDirectory(), "OneClickTranslate").absolutePath
+            ?: (File(Environment.getExternalStorageDirectory(), "OneClickTranslate").takeIf { it.isDirectory }
+                ?: File(Environment.getExternalStorageDirectory(), "NgertiGame")).absolutePath
     }
 
     fun simpanRoot(p: String) {
@@ -139,6 +140,9 @@ class MainActivity : ComponentActivity() {
                 if (sumber.exists()) Os.symlink(sumber.absolutePath, tautan.absolutePath)
             } catch (_: Exception) { }
         }
+        // inti native Rust (ngerti_core): dimuat Python lewat ctypes dari path ini; tidak ada -> jalur Python
+        val inti = File(lib, "libngerti_core.so")
+        if (inti.exists()) try { Os.setenv("NGERTI_CORE", inti.absolutePath, true) } catch (_: Exception) { }
         return bin.absolutePath
     }
 

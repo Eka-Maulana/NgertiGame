@@ -1,6 +1,6 @@
 # Lisensi pihak ketiga
 
-One Click Translate berlisensi [GNU GPL v3.0](LICENSE). Aplikasi Android (APK) juga membawa komponen dari pihak lain berikut. Setiap komponen tetap memakai lisensinya sendiri.
+NgertiGame berlisensi [GNU GPL v3.0](LICENSE). Aplikasi Android (APK) juga membawa komponen dari pihak lain berikut. Setiap komponen tetap memakai lisensinya sendiri.
 
 ## Dibawa di dalam APK
 
@@ -41,7 +41,7 @@ Versi paket Python yang dipasang lewat pip ditentukan saat build. Daftar pastiny
 
 Program `libffmpeg.so` dan `libpngkecil.so` di dalam APK dibangun oleh skrip [`android/alat/bangun_alat.sh`](android/alat/bangun_alat.sh). Skrip ini mengunduh kode sumber versi persis yang tercantum di atas, lalu membangunnya dengan Android NDK. Langkah ini dijalankan GitHub Actions untuk setiap rilis (`.github/workflows/build.yml`, langkah *Bangun ffmpeg + pngkecil*). Kode program penghubung `android/alat/pngkecil.c` ada di repo ini.
 
-Kalau kamu menerima APK dari kami dan butuh salinan kode sumber komponen tersebut, ambil dari tautan di atas sesuai versinya, atau minta lewat [Issues](https://github.com/Eka-Maulana/One-Click-Translate/issues).
+Kalau kamu menerima APK dari kami dan butuh salinan kode sumber komponen tersebut, ambil dari tautan di atas sesuai versinya, atau minta lewat [Issues](https://github.com/Eka-Maulana/NgertiGame/issues).
 
 ## Teks lisensi
 

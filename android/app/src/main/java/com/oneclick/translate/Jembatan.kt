@@ -52,7 +52,7 @@ class Jembatan(private val a: MainActivity) {
     @JavascriptInterface
     fun gantiRoot(p: String): String {
         val f = File(p.trim())
-        if (!f.isAbsolute) return "Folder harus berupa path lengkap, mis. /storage/emulated/0/OneClickTranslate"
+        if (!f.isAbsolute) return "Folder harus berupa path lengkap, mis. /storage/emulated/0/NgertiGame"
         if (!f.exists() && !f.mkdirs()) return "Folder tidak bisa dibuat: $p"
         a.simpanRoot(f.absolutePath)
         a.siapkanPython()
@@ -127,7 +127,7 @@ class Jembatan(private val a: MainActivity) {
                 a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + a.packageName)))
             }
-            return "Izinkan dulu \"Instal aplikasi tak dikenal\" untuk One Click Translate, lalu tekan Pasang lagi."
+            return "Izinkan dulu \"Instal aplikasi tak dikenal\" untuk NgertiGame, lalu tekan Pasang lagi."
         }
         return try {
             val uri = FileProvider.getUriForFile(a, a.packageName + ".berkas", f)
@@ -230,7 +230,7 @@ class Jembatan(private val a: MainActivity) {
     fun salin(teks: String) {
         a.runOnUiThread {
             val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("One Click Translate", teks))
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("NgertiGame", teks))
         }
     }
 
@@ -270,7 +270,7 @@ class Jembatan(private val a: MainActivity) {
     fun unduhUpdate(url: String, nama: String): String {
         if (!url.startsWith("https://github.com/") && !url.startsWith("https://objects.githubusercontent.com/"))
             return "Alamat unduhan tidak dikenal."
-        val aman = nama.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "OneClickTranslate.apk" }
+        val aman = nama.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "NgertiGame.apk" }
         return try {
             val dm = a.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val pref = a.getSharedPreferences("oct", Context.MODE_PRIVATE)
@@ -279,7 +279,7 @@ class Jembatan(private val a: MainActivity) {
             val dir = a.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             dir?.listFiles()?.filter { it.name.endsWith(".apk") }?.forEach { it.delete() }   // unduhan lama
             val req = DownloadManager.Request(Uri.parse(url))
-                .setTitle("One Click Translate: $aman")
+                .setTitle("NgertiGame: $aman")
                 .setDescription("Mengunduh versi baru")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)

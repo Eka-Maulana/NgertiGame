@@ -1,6 +1,6 @@
 # Penerjemah Game Terpadu — Dokumentasi
 
-Versi program: **2026.12.13-j** (aplikasi Android v1.2.1)
+Versi program: **2026.12.16-k** (aplikasi Android **NgertiGame** v1.3.0, sebelumnya bernama One Click Translate)
 Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**, dan 19 engine visual novel Jepang (lihat bagian 3).
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
 Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
@@ -95,6 +95,8 @@ python penerjemah.py --tes ...   # mode uji tanpa internet (terjemahan palsu "(T
 | **?** | Panduan singkat untuk pemula (3 langkah dan arti istilah). |
 | **15** | Kompres untuk Android: kecilkan gambar/audio/video, dan (di salinan `_android`) buang file khusus PC. Lihat bagian 14. |
 | **16** | Penjelajah berkas game: buka gambar/audio/teks berformat khusus game dan isi arsip, simpan ke format umum, atau ganti. Lihat bagian 16. |
+| **17** | Alat uji save: ubah gold, switch, variabel, pindah peta pada save RPG Maker MV/MZ & XP/VX/Ace; aktifkan console Ren'Py. Lihat bagian 19. |
+| **18** | Asisten QA lokal: pulihkan kode `\N[x]` rusak dan tulis `laporan_qa.json`. Lihat bagian 19. |
 
 Daftar **Pilih game** menampilkan folder game dan berkas APK yang belum dibongkar. Memilih APK membuka **halaman cek** dulu (bagian 13).
 
@@ -475,6 +477,24 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | 30 | Toleransi lebar UI | 130% | 100–250% dari lebar teks asli. |
 | 31 | Tingkat kompres bawaan | sedang | ringan / sedang (85%) / kuat (75%). |
 
+**Pengaturan baru 1.3.0** (di aplikasi: Pengaturan › Mesin pemroses dan › APK dari game PC; di Termux: `pengaturan.json`):
+
+| Kunci | Bawaan | Keterangan |
+|---|---|---|
+| `gunakan_rust_core` | true | Pakai inti Rust `ngerti_core` bila ada (lihat bagian 19). |
+| `unity_pindai_biner` | true | Unity: ambil teks dari MonoBehaviour tanpa typetree. |
+| `verifikasi_pasca_kompilasi` | true | Periksa APK hasil: `.so`/`resources.arsc` tidak dikompresi & rata, tanda tangan ada. |
+| `batas_ruang_kosong_gb` | 2.0 | Peringatan bila sisa ruang setelah proses besar di bawah batas ini. Ekstrak arsip butuh ±2,5× dan kemas APK ±2,2× ukuran masukan; bila kurang, proses tidak dimulai. |
+| `auto_arsip_proyek_hari` | 30 | Proyek tidak disentuh lebih dari N hari dengan progres < 10% ditandai *terbengkalai*. |
+| `kecualikan_tileset_kompresi` | true | Kompres: gambar di `tilesets/`, `characters/`, `system/`, `animations/`, `sv_actors/`, `parallaxes/` dsb. hanya lossless (optipng). |
+| `qa_sebelum_inject` | true | Asisten QA dijalankan otomatis sebelum Inject. |
+| `fix_garis_hitam_webview` | true | Menu W: sisipkan `OCG_TILE_FIX` ke `index.html`. |
+| `mode_render_apk` | tajam | `tajam` (NEAREST + pixelated, untuk pixel-art) / `halus` (hanya ROUND_PIXELS, untuk ilustrasi HD). |
+| `apk_mode_layar` | normal | `normal` (rasio asli) / `stretch` (memenuhi layar, koordinat sentuh dikoreksi). |
+| `apk_mode_kontrol` | gamepad | `gamepad` / `touchscreen` (pad tersembunyi, lari otomatis) / `mati`. |
+| `apk_tipe_pad` | dpad | `dpad` / `dpad8` / `analog`. |
+| `apk_cheat` | false | Tambahkan menu cheat ke APK RPG Maker. |
+
 Pengaturan tersimpan di `_kerja/pengaturan.json`.
 
 **Pengatur laju AI** (diubah langsung di `pengaturan.json`):
@@ -623,14 +643,14 @@ RPG Maker XP/VX/VX Ace, Ren'Py, KiriKiri, Unity, dan engine VN Jepang tidak bisa
 
 ---
 
-## 15. Aplikasi Android: One Click Translate
+## 15. Aplikasi Android: NgertiGame
 
 Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python + `penerjemah.py`, tampilan sentuh, editor terjemahan, alat kompres (ffmpeg, pengganti pngquant/optipng), dan penanda tangan APK.
 
 **Memasang**: unduh dari **Releases** di GitHub (atau artefak build terbaru di tab **Actions**), lalu pasang. Butuh Android 8.0 atau lebih baru. `-arm64.apk` untuk hampir semua HP; `-arm32.apk` untuk HP lama 32-bit.
 
 **Pertama kali dibuka**
-1. Beri izin **kelola semua file**. Game disimpan di folder kerja `/storage/emulated/0/OneClickTranslate` (bisa diganti).
+1. Beri izin **kelola semua file**. Game disimpan di folder kerja `/storage/emulated/0/NgertiGame` (bisa diganti).
 2. Buka **🔑 Pengaturan AI** dan tempel API key (Gemini, Groq, atau OpenRouter; semuanya gratis).
 
 **Memakai**
@@ -693,7 +713,7 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 
 **Membangun APK sendiri**: setiap push ke GitHub menjalankan workflow `.github/workflows/build.yml`.
 - Langkah 1 membangun ffmpeg (libvorbis, lame, opus, libvpx, libtheora, x264; tanpa ffprobe) dan `pngkecil` untuk dua ABI dengan Android NDK. Hasilnya disimpan di cache, jadi hanya dibangun ulang bila `android/alat/` berubah.
-- Langkah 2 membangun APK dengan Gradle + Chaquopy (Python 3.11): dua flavor `arm64` dan `arm32` (masing-masing satu ABI), menghasilkan `OneClickTranslate-<versi>-arm64.apk` dan `-arm32.apk`.
+- Langkah 2 membangun APK dengan Gradle + Chaquopy (Python 3.11): dua flavor `arm64` dan `arm32` (masing-masing satu ABI), menghasilkan `NgertiGame-<versi>-arm64.apk` dan `-arm32.apk`.
 - Tag `v1.2.3` sekaligus membuat Release.
 - Repo privat mendapat 2000 menit Actions gratis per bulan. Build pertama ±30–40 menit (ffmpeg), berikutnya ±5–8 menit.
 
@@ -768,7 +788,8 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
-- **2026.12.13-j** (aplikasi 1.2.1, belum dirilis)
+- **2026.12.16-k** (aplikasi 1.3.0, belum dirilis): ganti nama menjadi **NgertiGame**; inti Rust `ngerti_core`; perbaikan garis hitam tileset, gamepad virtual, layar stretch & menu cheat untuk APK dari game PC; asisten QA; alat uji save (LZString, Ruby Marshal, debug Ren'Py); kelola proyek & cek ruang; RSCC Godot, Unity tanpa typetree, XP3 ber-XOR, KiriKiri tersamar; `simpan_json` aman thread; sensor rahasia di log; verifikasi APK. Lihat bagian 19.
+- **2026.12.13-j** (aplikasi 1.2.1)
   - **Uji main pintar** (MV/MZ): teks yang tampil dicatat, laporan sesi (cakupan, teks lolos, kepanjangan, huruf hilang, galat), ketuk 📝 → editor, **pratinjau tanpa inject**, alat penguji (turbo, lewati dialog, teleport, uang & barang). Teks lolos dipasang lewat plugin `OCT_TeksLolos.js` saat Inject.
   - **Profil tokoh**, **ringkasan game** di tab Periksa, **edit dari PC lewat Wi-Fi**.
   - Optimalisasi: cache statistik editor, susunan prompt ramah cache, catatan waktu panggilan di *Kirim log*.
@@ -875,7 +896,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
   - Aplikasi: ruang **Istilah wajib** (lihat, tambah, ubah, hapus istilah; usulan otomatis/AI; lihat & ubah ringkasan cerita) dan ruang **Cek mutu** (masalah per kelompok; ketuk kalimat untuk membuka editor tepat di baris itu; terjemahkan ulang per kelompok).
   - Aplikasi: saat menu/pertanyaan muncul lagi, hasil langkah sebelumnya tetap terlihat di kotak **Hasil terakhir**.
   - Prompt AI: aturan gaya bahasa Indonesia (makna bukan kata per kata, kata ganti konsisten per tokoh, nada tidak diperhalus, istilah menu lazim). Analisis cerita mencatat sebutan antar tokoh.
-  - **Panduan pemula bergambar** di aplikasi (Pengaturan → Panduan untuk pemula) dan versi PDF: `docs/Panduan_Pemula_One_Click_Translate.pdf`.
+  - **Panduan pemula bergambar** di aplikasi (Pengaturan → Panduan untuk pemula) dan versi PDF: `docs/Panduan_Pemula_NgertiGame.pdf`.
   - Kode: `istilah_opsi()` (satu aksi menu 10), `istilah_daftar()`/`istilah_tulis()`, `mutu_kelompok()`, `ulang_bermasalah()`.
 - **2026.12.11-g**
   - Pengatur AI: penyedia utama selalu didahulukan, request bersamaan per model, laju dipelajari (`laju_ai.json`), header batas Groq dibaca.
@@ -892,7 +913,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
   - **Batas lebar teks menu/nama** RPG Maker: kepanjangan = kembali ke asli.
   - **Nilai menular**: di editor lewat daftar kalimat kembar saat menilai; di file lain lewat menu 2.
   - Editor: indikator lebar UI, filter UI, aturan kode Godot/Unity.
-  - **Aplikasi Android One Click Translate** (bagian 15). `penerjemah.py` sekarang bisa dipakai sebagai modul: `PENERJEMAH_ROOT`, `PENANDA`, `jalankan_pilihan()`. Editor punya mode aplikasi: daftar file, simpan langsung ke HP, dan istilah.txt.
+  - **Aplikasi Android NgertiGame** (bagian 15). `penerjemah.py` sekarang bisa dipakai sebagai modul: `PENERJEMAH_ROOT`, `PENANDA`, `jalankan_pilihan()`. Editor punya mode aplikasi: daftar file, simpan langsung ke HP, dan istilah.txt.
   - Tampilan ramah pemula: editor dengan layar sambutan, tombol berlabel, bilah kemajuan, filter berkelompok, dan tombol **❓ Bantuan** (arti warna dan istilah). Menu terminal memakai bahasa sehari-hari dengan keterangan singkat, plus menu **E** dan **?**.
 - **2026.12.11-e**
   - Kamus global diisi saat Inject (bukan saat menerjemahkan), mencatat kontribusi per game, dan ditarik kembali saat dibatalkan.
@@ -910,3 +931,53 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
   - Editor baru yang menyesuaikan jenis file.
 - **2026.12.11-c**: balasan terpotong, pekerja otomatis, `thinkingLevel`, pengenalan pembicara, konteks dua arah, kamus per pembicara.
 - **2026.12.11-b**: perbaikan `<br>`, perbaikan deteksi "bahasa lain" (kalimat Inggris berawalan kode), ekstraksi VX Ace lebih lengkap (profil 325, file data custom), dan menu 14 cek cakupan.
+
+## 19. Pembaruan 1.3.0: inti Rust, APK web, QA, save, penyimpanan
+
+### Inti Rust `ngerti_core` (`inti/`)
+Pustaka kecil (cdylib, C ABI, tanpa PyO3) yang dipanggil `penerjemah.py` lewat `ctypes`. Dicari berurutan: variabel `NGERTI_CORE` (aplikasi Android mengisinya dengan `nativeLibraryDir/libngerti_core.so`), `libngerti_core.so` di samping `penerjemah.py`, lalu `inti/target/release/`. Status terlihat di Pengaturan › Mesin pemroses (lencana *Aktif / Ada, dimatikan / Tidak tersedia*).
+
+| Fungsi | Dipakai untuk |
+|---|---|
+| `ng_rgss_ekstrak`, `ng_rgss_dekripsi` | Bongkar `Game.rgssad/rgss2a/rgss3a` lewat mmap, path `..` ditolak |
+| `ng_xor` | XP3 yang di-XOR satu byte, data tersamar |
+| `ng_unity_pindai` | Pindai string `[u32 panjang][utf8][rata 4]` di MonoBehaviour tanpa typetree |
+| `ng_zstd_buka`, `ng_fastlz_buka` | Godot RSCC (Zstd/FastLZ) |
+| `ng_ac_*` | Pencocokan istilah Aho-Corasick (glosarium ≥ 60 istilah) |
+
+Setiap fungsi punya padanan Python dengan hasil identik (`tests/tes_lanjut.py` membandingkan keduanya). Bangun sendiri: `cd inti && cargo build --release`, atau untuk Android `inti/bangun_android.sh arm64-v8a` (butuh NDK). CI membangun `arm64-v8a` & `armeabi-v7a` dan memasukkannya ke `jniLibs`.
+
+### APK dari game PC (menu W): garis hitam tileset, layar, gamepad
+- **OCG_TILE_FIX** disisipkan sebelum `js/main.js`: `PIXI.settings.ROUND_PIXELS = true`, mode *tajam* juga `SCALE_MODE = NEAREST` + CSS `image-rendering: pixelated`, `ShaderTilemap`/`Tilemap` dipaksa `roundPixels`. Skrip menunggu PIXI dimuat (MZ memuatnya belakangan). Penyisipan idempoten: blok lama dibersihkan dulu.
+- Sebelum `</head>`: viewport terkunci & `touch-action: none` (ketuk 2 jari tidak dibajak pinch-zoom). Mode *stretch*: kanvas `100vw × 100vh` dan `Graphics.pageToCanvasX/Y` dikoreksi.
+- **Gamepad** (`js/ocg_gamepad.js`, hanya MV/MZ): D-Pad 4/8 arah atau analog, tombol A (Z/OK), B (X/batal), LARI (Shift), tombol tambahan `apk_tombol_tambahan`. Di dalam game: 🎮 sembunyikan/munculkan, ✎ Posisi untuk menggeser (disimpan di `localStorage`), ↺ Reset. Sentuhan di tombol tidak diteruskan ke `TouchInput` game. Mode *touchscreen* menyembunyikan pad di awal dan mengaktifkan lari otomatis.
+- **Menu cheat** (opsional): god mode, tembus tembok, +100.000 gold, pulihkan party, +10 level, Scene Debug (hanya di peta).
+- Setelah ditandatangani, APK diperiksa (`[VERIFIKASI OK]`).
+
+### Asisten QA (menu 18, otomatis sebelum Inject)
+Tanpa token AI. Kode `\N[1]`/`\n[1]` yang berubah jadi `[1]`, `\[1]`, `N[1]` atau `\\N[1]`, dan `\V/C/I/P/G[n]` yang kehilangan backslash dipulihkan otomatis (hanya kode yang ada di teks asli). Sisanya ditulis ke `_kerja/<game>/laporan_qa.json`: `TAG_RUSAK` (kritis, tidak disuntik), `TEKS_TERPOTONG_UI`, `BELUM_DITERJEMAHKAN` (peringatan), `ISTILAH_TIDAK_KONSISTEN` (saran). Aplikasi: endpoint `qa_audit` dan `qa_perbaiki`.
+
+### Alat uji save (menu 17)
+- **MV** `.rpgsave` (LZString base64, implementasi Python identik dengan pustaka JS) dan **MZ** `.rmmzsave` (zlib): gold, simpan & menu di mana saja, switch ON, variabel, pindah peta saat dimuat.
+- **XP/VX/VX Ace** `Save*.rxdata/rvdata/rvdata2`: pembaca & penulis **Ruby Marshal 4.8** murni Python (tanpa Ruby), tulis ulang identik byte demi byte untuk bagian yang tidak diubah. Gold (`Game_Party`), switch, variabel, `Game_System` simpan/menu.
+- **Ren'Py**: membuat `game/99_ocg_test_helper.rpy` (`config.developer`, `config.console`, Shift+O). Dihapus otomatis saat Kemas APK.
+- Save asli selalu dicadangkan ke `_asli/<game>/saves_backup/<waktu>/`.
+
+### Penyimpanan
+- `cek_ruang` sebelum ekstrak arsip besar (>200 MB, 2,5×) dan kemas APK (2,2×).
+- Pengaturan › **Kelola proyek**: ukuran, progres, hari sejak disentuh, status *aktif/selesai/terbengkalai*, hapus proyek (cadangan `_asli` hanya ikut bila dipilih), **Bersihkan file sementara** (`*.tmp`, APK belum bertanda, `_kemas`, titik pulih melebihi batas) dan **Bersihkan + cache** (juga cache kompres & arsip yang dibongkar). Teks terjemahan, kamus, istilah, dan ringkasan tidak pernah dihapus.
+
+### Ekstraksi & keamanan
+- Godot `.res`/`.scn` terkompresi **RSCC** (FastLZ/Deflate/Zstd) dibuka dan dikemas ulang (Deflate).
+- Unity MonoBehaviour tanpa typetree dipindai mentah (`unity_pindai_biner`), ditulis ulang dengan `set_raw_data` dan diverifikasi.
+- KiriKiri: teks tersamar `FE FE mode FF FE` (XOR / tukar bit / zlib) dan entri XP3 ber-XOR satu byte (kunci dicatat di `xp3_kunci.json`, `patch.xp3` ikut di-XOR).
+- Save Ren'Py dengan `defaultdict`/`OrderedDict` kini terbaca.
+- `simpan_json` aman dipakai banyak thread (kunci + berkas sementara unik + ganti atomik).
+- Path dalam arsip disaring (`..`, huruf terlarang Windows). API key, token Bearer, dan URL berkunci disensor dari *Kirim log*.
+- Log aplikasi: setiap baris berwaktu & bertingkat `[INFO/WARN/ERR/OK]`, baris berulang diringkas, ringkasan akhir (status, durasi, ruang kosong), diputar pada 512 KB.
+
+### Belum dikerjakan (dan alasannya)
+- **Runtime native untuk porting** (Ren'Py, mkxp-z, Kirikiroid2, Godot, EasyRPG) dan **debug tester native**: butuh membangun dan memaketkan mesin game utuh per engine; di luar cakupan perubahan ini. Game XP/VX/Ace tetap disarankan lewat JoiPlay.
+- **Dekripsi cxdec / NeXAS / Entis / Siglus versi baru**: kunci & algoritma berbeda per judul; tanpa contoh game tidak bisa diuji dengan benar.
+- **Penerjemah texture atlas / sprite sheet**: butuh pemotongan per tombol dan penggambaran ulang yang presisi; belum dibuat.
+- **Audit gaya bahasa AI (QA tahap B)**, **flag galeri KiriKiri (.ksd)**, migrasi penyimpanan ke SQLite, dan MediaCodec: belum.

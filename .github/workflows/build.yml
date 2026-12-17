@@ -1,4 +1,4 @@
-name: Bangun APK One Click Translate
+name: Bangun APK NgertiGame
 
 on:
   push:
@@ -25,6 +25,9 @@ jobs:
           python-version: "3.11"
       - name: Pasang dependensi
         run: pip install requests pillow
+      - name: Uji & bangun inti Rust (host)
+        run: |
+          cd inti && cargo test --release && cargo build --release
       - name: Cek sintaks
         run: python -m py_compile penerjemah.py android/app/src/main/python/*.py
       - name: Jalankan uji semua engine
@@ -64,9 +67,28 @@ jobs:
           path: android/alat/_hasil/${{ matrix.abi }}
           retention-days: 3
 
+  inti:
+    name: Inti Rust (${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Bangun libngerti_core.so
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: bash inti/bangun_android.sh ${{ matrix.abi }} inti/_hasil/${{ matrix.abi }}
+      - uses: actions/upload-artifact@v5
+        with:
+          name: inti-${{ matrix.abi }}
+          path: inti/_hasil/${{ matrix.abi }}
+          retention-days: 3
+
   apk:
     name: APK
-    needs: [alat, uji]
+    needs: [alat, inti, uji]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -76,11 +98,17 @@ jobs:
           pattern: alat-*
           path: alat
 
-      - name: Taruh alat di jniLibs
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: inti-*
+          path: alat
+
+      - name: Taruh alat & inti Rust di jniLibs
         run: |
           for abi in arm64-v8a armeabi-v7a; do
             mkdir -p android/app/src/main/jniLibs/$abi
             cp alat/alat-$abi/*.so android/app/src/main/jniLibs/$abi/
+            cp alat/inti-$abi/libngerti_core.so android/app/src/main/jniLibs/$abi/
           done
           ls -lR android/app/src/main/jniLibs
 
@@ -123,15 +151,15 @@ jobs:
       - name: Beri nama APK
         run: |
           mkdir -p hasil
-          cp android/app/build/outputs/apk/arm64/release/*.apk "hasil/OneClickTranslate-${VERSI_APLIKASI}-arm64.apk"
-          cp android/app/build/outputs/apk/arm32/release/*.apk "hasil/OneClickTranslate-${VERSI_APLIKASI}-arm32.apk"
+          cp android/app/build/outputs/apk/arm64/release/*.apk "hasil/NgertiGame-${VERSI_APLIKASI}-arm64.apk"
+          cp android/app/build/outputs/apk/arm32/release/*.apk "hasil/NgertiGame-${VERSI_APLIKASI}-arm32.apk"
           # templat pembungkus game HTML5 (untuk penerjemah.py di Termux/PC: taruh di samping penerjemah.py)
           cp android/pembungkus/build/outputs/apk/release/*.apk hasil/pembungkus.apk
           ls -l hasil
 
       - uses: actions/upload-artifact@v5
         with:
-          name: OneClickTranslate-${{ env.VERSI_APLIKASI }}
+          name: NgertiGame-${{ env.VERSI_APLIKASI }}
           path: hasil/*.apk
 
       - name: Rilis (tag v*)
