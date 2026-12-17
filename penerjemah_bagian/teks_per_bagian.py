@@ -219,7 +219,6 @@ def simpan_teks(pr, data, ringan=False, rapat=False, ubah=None):
     untuk game besar. Setelah tersimpan, jurnal per batch dihapus karena isinya sudah masuk ke file bagian."""
     if getattr(pr, "_proxy", False):
         simpan_json(pr.file_json, data, rapat=rapat, ringan=ringan)
-        jurnal_hapus(pr)
         return
     cache_ringkas = pr.__dict__.setdefault("_cache_ringkas", {})
     entries = data["entries"]
@@ -279,12 +278,13 @@ NAMA_JURNAL = "jurnal_terjemah.jsonl"
 
 
 def file_jurnal(pr):
-    return os.path.join(pr.kerja, NAMA_JURNAL)
+    """Proyek bayangan (terjemahan entri tinjau) tidak memakai jurnal: berkasnya satu folder dengan proyek utama."""
+    return None if getattr(pr, "_proxy", False) else os.path.join(pr.kerja, NAMA_JURNAL)
 
 
 def jurnal_tambah(pr, entries):
     """Tambahkan terjemahan beberapa entri ke jurnal (satu baris JSON per entri, ditulis langsung ke disk)."""
-    if not entries:
+    if not entries or not file_jurnal(pr):
         return
     w = time.time()
     try:
@@ -299,6 +299,8 @@ def jurnal_tambah(pr, entries):
 
 
 def jurnal_hapus(pr):
+    if not file_jurnal(pr):
+        return
     try:
         os.remove(file_jurnal(pr))
     except OSError:
@@ -310,7 +312,7 @@ def jurnal_terapkan(pr, entries, waktu_sumber=None):
     daripada file bagian asal entri itu (`waktu_sumber`: id -> mtime), jadi suntingan manual yang lebih baru menang.
     Baris terakhir yang terpotong diabaikan. -> jumlah entri yang dipulihkan."""
     p = file_jurnal(pr)
-    if not os.path.exists(p):
+    if not p or not os.path.exists(p):
         return 0
     peta = {e.get("id") or f"{e.get('file')}|{e.get('path')}": e for e in entries}
     n = 0

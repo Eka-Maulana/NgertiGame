@@ -84,5 +84,14 @@ P.simpan_teks(pr2, d2)
 assert not os.path.exists(P.file_jurnal(pr2))
 d3 = P.muat_teks(P.siapkan_game(g))
 assert {e["id"]: e for e in d3["entries"]}[e5["id"]]["translation"] == "Dipulihkan"
+import copy
+bayang = copy.copy(pr2)
+bayang._proxy = True
+bayang.file_json = os.path.join(pr2.kerja, "tinjau_kerja.json")
+P.jurnal_tambah(pr2, [e5])
+P.jurnal_tambah(bayang, [e5])
+P.simpan_teks(bayang, {"engine": "MV", "entries": []})
+assert os.path.exists(P.file_jurnal(pr2)), "proyek bayangan tidak boleh menghapus jurnal proyek utama"
+P.jurnal_hapus(pr2)
 print("  ok: jurnal memulihkan hasil yang belum tersimpan, abaikan baris terpotong/usang, dihapus setelah simpan")
 print("LULUS")
