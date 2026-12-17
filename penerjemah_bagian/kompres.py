@@ -106,6 +106,32 @@ KOMPRES_MIN_GAMBAR = 20 * 1024           # PNG lebih kecil dari ini tidak sepada
 KOMPRES_MIN_AUDIO_BPS = 96000            # audio <= 96 kbps sudah hemat
 KOMPRES_MIN_AUDIO_DETIK = 2.0            # efek suara pendek dilewati
 FFMPEG_THREADS = ["-threads", "2"]
+PANAS_CEK = 15                           # detik antar cek panas saat kompres
+PANAS_MAKS = 600                         # jeda terpanjang sekali panas; setelah itu kompres lanjut pelan
+
+
+def _daya_kini():
+    if DAYA is None:
+        return {}
+    try:
+        return DAYA() or {}
+    except Exception:
+        return {}
+
+
+def terlalu_panas(d):
+    """Alasan berhenti sebentar, atau "": status termal Android 10+ 'severe' ke atas, atau baterai >= 45 C."""
+    t, s = d.get("termal"), d.get("suhu")
+    if t is not None and t >= 3:
+        return "HP sangat panas (status panas Android)"
+    if s is not None and s >= 45:
+        return f"suhu baterai {s:.0f} C"
+    return ""
+
+
+def sudah_dingin(d):
+    t, s = d.get("termal"), d.get("suhu")
+    return (t is None or t <= 1) and (s is None or s < 41)
 _VIDEO_HW = {}
 
 
@@ -356,9 +382,39 @@ def jalankan_kompres(pr, tingkat):
     henti = threading.Event()
     jeda = [0]
     webp_boleh = bool(SET.get("kompres_webp", True)) and pr.engine in ("MV", "MZ", "TYRANO")
+    panas = [0.0]
+    kunci_panas = threading.Lock()
+
+    def tunggu_dingin():
+        """HP terlalu panas: semua pekerja berhenti sebentar (yang lain tertahan di kunci) sampai dingin.
+        Tanpa data daya (Termux/PC) atau hemat_daya dimatikan: tidak berbuat apa-apa."""
+        if DAYA is None or not SET.get("hemat_daya", True):
+            return
+        with kunci_panas:
+            if time.time() - panas[0] < PANAS_CEK:
+                return
+            panas[0] = time.time()
+            alasan = terlalu_panas(_daya_kini())
+            if not alasan:
+                return
+            print(f"\n  [Jeda] {alasan}: kompres berhenti sebentar sampai HP lebih dingin ...")
+            batas = time.time() + PANAS_MAKS
+            while not henti.is_set():
+                if henti.wait(PANAS_CEK):
+                    break
+                if sudah_dingin(_daya_kini()):
+                    print("  [Lanjut] HP sudah lebih dingin, kompres dilanjutkan.")
+                    break
+                if time.time() >= batas:
+                    print(f"  [Lanjut] Sudah {PANAS_MAKS // 60} menit, kompres dilanjutkan.")
+                    break
+            panas[0] = time.time()
 
     def kerja(item):
         rel, p, ek, em, enk = item
+        if henti.is_set():
+            return rel, None, "dihentikan"
+        tunggu_dingin()
         if henti.is_set():
             return rel, None, "dihentikan"
         with kunci_idx:

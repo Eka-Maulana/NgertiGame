@@ -171,8 +171,14 @@ def _status_daya():
         return None
     lv, sk = i.getIntExtra("level", -1), i.getIntExtra("scale", 100)
     suhu = i.getIntExtra("temperature", -1)
+    termal = None
+    try:                                         # Android 10+: status panas seluruh HP (0 normal .. 6 shutdown)
+        if jclass("android.os.Build$VERSION").SDK_INT >= 29:
+            termal = int(ctx.getSystemService("power").getCurrentThermalStatus())
+    except Exception:
+        termal = None
     return {"persen": int(lv * 100 / sk) if lv >= 0 and sk > 0 else None,
-            "suhu": suhu / 10 if suhu > 0 else None, "cas": i.getIntExtra("plugged", 0) != 0}
+            "suhu": suhu / 10 if suhu > 0 else None, "cas": i.getIntExtra("plugged", 0) != 0, "termal": termal}
 
 
 def atur_hemat_daya(nyala):

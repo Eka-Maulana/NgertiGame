@@ -212,4 +212,43 @@ assert puncak < (8 << 20), puncak                      # file 24 MB, memori punc
 with zipfile.ZipFile(keluar) as z:
     assert z.testzip() is None and z.getinfo("assets/www/movies/op.mp4").file_size == 24 << 20
 print(f"  ok: file 24 MB ditulis ke APK dengan memori puncak {puncak >> 10} KB")
+# ---------- kompres berhenti sebentar saat HP panas, lanjut saat dingin ----------
+kg = os.path.join(R, "KompresPanas")
+tulis(os.path.join(kg, "index.html"), "<html></html>")
+tulis(os.path.join(kg, "js", "rmmz_core.js"), "")
+tulis(os.path.join(kg, "js", "rmmz_managers.js"), INTI_MZ)
+tulis(os.path.join(kg, "js", "plugins.js"), "var $plugins = [];")
+tulis(os.path.join(kg, "data", "System.json"), '{"gameTitle": "Panas", "switches": []}')
+for i in range(4):
+    tulis(os.path.join(kg, "img", "pictures", f"g{i}.png"), b"\x89PNG\r\n\x1a\n" + os.urandom(30000))
+prk = P.siapkan_game(kg)
+asli_satu, asli_cek = P.kompres_satu, P.PANAS_CEK
+P.kompres_satu = lambda *a, **k: (None, "tidak lebih kecil")
+P.PANAS_CEK = 0.05
+urutan = [{"termal": 0, "suhu": 36.0}, {"termal": 3, "suhu": 39.0},   # yang pertama dibaca alasan_hemat saat mulai
+           {"termal": 2, "suhu": 39.0}, {"termal": 1, "suhu": 38.0}]
+dibaca = []
+
+
+def daya_palsu():
+    dibaca.append(1)
+    return urutan.pop(0) if urutan else {"termal": 0, "suhu": 36.0}
+
+
+P.DAYA, P._HEMAT[0] = daya_palsu, 0
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.jalankan_kompres(prk, "sedang")
+log = buf.getvalue()
+assert log.count("[Jeda]") == 1 and "kompres dilanjutkan" in log and not urutan, log[-800:]
+assert P.terlalu_panas({"suhu": 46.0}) and not P.terlalu_panas({"termal": 2, "suhu": 40.0})
+assert P.sudah_dingin({}) and not P.sudah_dingin({"termal": 2}) and not P.sudah_dingin({"suhu": 42.0})
+P.DAYA = None                                          # Termux/PC: tidak ada data daya, tidak pernah berhenti
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.jalankan_kompres(prk, "kuat")
+assert "[Jeda]" not in buf.getvalue()
+P.kompres_satu, P.PANAS_CEK = asli_satu, asli_cek
+print("  ok: kompres berhenti saat HP panas dan lanjut saat dingin; tanpa data daya tidak berhenti")
+
 print("LULUS tes_apk_stabil")
