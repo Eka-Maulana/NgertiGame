@@ -345,6 +345,7 @@ alur_r = open(os.path.join(os.path.dirname(D), ".github", "workflows", "templat-
 assert "bangun_renpy.sh" in alur_r and "cek_templat_renpy" in alur_r and "templat-renpy" in alur_r
 # runner GitHub tidak lagi membawa JDK 8 (RAPT 7.x/8.0/8.1 gagal di Java baru)
 assert re.search(r"setup-java@v\d+[\s\S]*java-version:[\s\S]*\b8\b[\s\S]*\b21\b", alur_r)
+assert "unset ANDROID_NDK_HOME" in open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encoding="utf-8").read()
 assert "tidak ditemukan" in open(os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh"), encoding="utf-8").read()
 assert P.URL_TEMPLAT_RENPY.format(v="8.3.7").endswith("/templat-renpy/renpy-8.3.7.apk")
 assert P.daftar_plugin()["renpy"]["jenis"] == "templat_versi"

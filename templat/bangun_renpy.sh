@@ -129,6 +129,9 @@ done
 # ---- Bangun ----
 echo "== Membangun APK Ren'Py $VERSI"
 export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy RAPT_NO_TERMS=1
+# Runner GitHub menyetel ANDROID_NDK_HOME ke NDK baru; Gradle Android lama di RAPT (7.x, 8.0, 8.1) lalu
+# meminta NDK persis versinya untuk strip simbol dan gagal. Tanpa NDK, strip dilewati (pustaka RAPT sudah jadi).
+unset ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK ANDROID_NDK_LATEST_HOME NDK_HOME
 HASIL="$KERJA/hasil_apk"
 rm -rf "$HASIL"
 set +e
