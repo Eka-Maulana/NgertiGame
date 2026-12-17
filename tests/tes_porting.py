@@ -211,6 +211,142 @@ h = P.baca_log_porting(f_log, pakai_ai=False)
 assert len(h["aturan"]) == 5 and h["ai"] == ""
 print("  ok: pembaca log porting")
 
+# 7f) Ren'Py: pemilihan templat, pemeriksa templat, ganti paket di resources.arsc, perakit APK
+import tarfile
+pilih = P.pilih_templat_renpy
+ada = ["7.4.11", "7.8.7", "8.0.3", "8.2.3", "8.3.7"]
+assert pilih("8.3.7", ada) == ("8.3.7", "")
+assert pilih("8.1.3", ada)[0] == "8.2.3" and "lebih baru" in pilih("8.1.3", ada)[1]
+assert pilih("8.4.1", ada)[0] == "8.3.7" and "LEBIH LAMA" in pilih("8.4.1", ada)[1]
+assert pilih("7.5.3", ada)[0] == "7.8.7"
+assert pilih("8", ada)[0] == "8.3.7" and pilih("7", ada)[0] == "7.8.7"
+assert pilih("6.99.14", ada)[0] is None and pilih("", ada)[0] is None
+assert pilih("8.3.7", ["7.4.11"])[0] is None
+
+
+def _arsc_uji(nama):
+    pk = struct.pack("<HHI", 0x0200, 288, 288) + struct.pack("<I", 0x7F) + nama.encode("utf-16-le").ljust(256, b"\0") \
+        + b"\0" * 20
+    return struct.pack("<HHII", 0x0002, 12, 12 + len(pk), 1) + pk
+
+
+ar = P.arsc_ganti_paket(_arsc_uji("com.ngertigame.templatrenpy"), "com.ngertigame.templatrenpy", "com.oct.uji.g123456")
+assert len(ar) == len(_arsc_uji("x")) and "com.oct.uji.g123456".encode("utf-16-le") in ar
+try:
+    P.arsc_ganti_paket(ar, "org.lain", "x.y")
+    raise AssertionError("paket yang tidak ada harus ditolak")
+except ValueError:
+    pass
+
+
+def _private_uji(versi):
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w:gz") as t:
+        isi = b"\xe3\0\0\0" + (versi + ".25031702").encode() + b"z\x05Second Star"
+        ti = tarfile.TarInfo("renpy/vc_version.pyc")
+        ti.size = len(isi)
+        t.addfile(ti, io.BytesIO(isi))
+    return b.getvalue()
+
+
+def templat_renpy_uji(path, versi, dasar=None):
+    """Templat Ren'Py tiruan: manifest/arsc dari APK nyata `dasar` (bila ada) + isi khas RAPT."""
+    with zipfile.ZipFile(path, "w") as z:
+        if dasar:
+            with zipfile.ZipFile(dasar) as d:
+                for n in d.namelist():
+                    if n.startswith(("AndroidManifest.xml", "resources.arsc", "res/", "classes")):
+                        z.writestr(n, d.read(n))
+        z.writestr("assets/private.mp3", _private_uji(versi))
+        z.writestr("assets/x-renpy/x-common/x-00start.rpy", b"# mesin")
+        z.writestr("lib/arm64-v8a/librenpython.so", b"\x7fELF" + b"\0" * 60)
+        z.writestr("lib/x86_64/librenpython.so", b"\x7fELF" + b"\0" * 60)
+        z.writestr("assets/x-game/x-script.rpyc", b"RPYC-TEMPLAT")
+        z.writestr("assets/x-game/x-" + P.RPY_LOADER + "c", b"RPYC-LOADER")
+        z.writestr("assets/x-android.json", json.dumps({"package": "x", "name": "NgertiRenPy"}))
+
+
+tr = os.path.join(R, "renpy_tpl.apk")
+templat_renpy_uji(tr, "8.3.7")
+ok, pesan, info = P.cek_templat_renpy(tr, "8.1.3")
+assert ok and info["versi"] == "8.3.7" and info["loader"] and info["abi"] == ["arm64-v8a", "x86_64"], pesan
+assert not P.cek_templat_renpy(tr, "7.4.11")[0]                       # beda generasi (Python 2 vs 3)
+with zipfile.ZipFile(tr, "a") as z:
+    z.writestr("assets/ngerti_templat.json", json.dumps({"engine": "renpy", "versi": "8.3.6"}))
+assert P.cek_templat_renpy(tr)[2]["versi"] == "8.3.6"                  # penanda templat diutamakan
+bukan = os.path.join(R, "bukan.apk")
+with zipfile.ZipFile(bukan, "w") as z:
+    z.writestr("assets/game.love", b"x")
+assert not P.cek_templat_renpy(bukan)[0]
+
+# game Ren'Py tiruan (distribusi PC)
+rg = os.path.join(R, "UjiRenpy")
+os.makedirs(os.path.join(rg, "renpy"))
+os.makedirs(os.path.join(rg, "game", "images"))
+os.makedirs(os.path.join(rg, "game", "saves"))
+os.makedirs(os.path.join(rg, "game", "bab"))
+open(os.path.join(rg, "renpy", "vc_version.py"), "w").write("version = '8.3.7.25031702'\nversion_tuple = (8, 3, 7, 25031702)\n")
+open(os.path.join(rg, "UjiRenpy.py"), "w").write("# peluncur\n")
+open(os.path.join(rg, "UjiRenpy.exe"), "wb").write(b"MZ")
+open(os.path.join(rg, "game", "script.rpy"), "w").write('label start:\n    "Halo"\n')
+open(os.path.join(rg, "game", "script.rpyc"), "wb").write(b"RPYC-GAME")
+open(os.path.join(rg, "game", "bab", "dua.rpy"), "w").write('label dua:\n    "Dua"\n')   # tanpa .rpyc
+open(os.path.join(rg, "game", "images", "bg.png"), "wb").write(b"\x89PNG\r\n\x1a\n" + b"\0" * 64)
+open(os.path.join(rg, "game", "saves", "1-1-LT1.save"), "wb").write(b"save")
+open(os.path.join(rg, "game", P.RPY_LOADER), "w").write(P.RPY_LOADER_ISI)
+open(os.path.join(rg, "game", P.RPY_DATA), "w").write('{"Halo": "Hai"}')
+lap = P.periksa_porting(rg)
+assert lap["engine"] == "RENPY" and lap["jalur"] == "renpy" and lap["putusan"] == "bisa", lap
+assert lap["versi"] == "8.3.7" and any("bab/dua.rpy" in x for x in lap["peringatan"]), lap["peringatan"]
+assert P.renpy_skrip_tanpa_rpyc(os.path.join(rg, "game")) == ["bab/dua.rpy"]
+assert P._nama_aset_renpy("gui/bar/a.png") == "assets/x-game/x-gui/x-bar/x-a.png"
+
+dasar = os.environ.get("NGERTI_TES_LOVE") or P.plugin_terpasang("love")
+nyata = os.environ.get("NGERTI_TES_RENPY")
+if nyata or (dasar and os.path.isfile(dasar)):
+    if not nyata:
+        templat_renpy_uji(tr, "8.3.7", dasar)
+    tpl = nyata or tr
+    vt = P.cek_templat_renpy(tpl)[2].get("versi") or "8.3.7"
+    open(os.path.join(rg, "renpy", "vc_version.py"), "w").write(
+        "version = '%s.25031702'\nversion_tuple = (%s, 25031702)\n" % (vt, vt.replace(".", ", ")))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = P.aksi_apk_renpy(rg, {"templat": tpl, "nama": "Uji Renpy"})
+    keluaran = buf.getvalue()
+    assert ok, keluaran[-800:]
+    f = P.file_apk_porting(rg)
+    with zipfile.ZipFile(f) as z, zipfile.ZipFile(tpl) as zt:
+        nm = set(z.namelist())
+        paket = P.nama_paket_game("UjiRenpy")
+        man = z.read("AndroidManifest.xml")
+        assert P._axml_paket(man) == paket and "Uji Renpy" in P.axml_string(man)
+        arsc = z.read("resources.arsc")
+        assert paket.encode("utf-16-le") in arsc, "paket resources.arsc belum diganti"
+        assert z.read("assets/x-game/x-script.rpyc") == b"RPYC-GAME"          # isi game, bukan templat
+        assert z.read("assets/x-game/x-" + P.RPY_LOADER + "c") == zt.read("assets/x-game/x-" + P.RPY_LOADER + "c")
+        assert "assets/x-game/x-" + P.RPY_LOADER not in nm and "assets/x-game/x-script.rpy" not in nm
+        assert "assets/x-game/x-bab/x-dua.rpy" in nm and "assets/x-game/x-" + P.RPY_DATA in nm
+        assert z.getinfo("assets/x-game/x-images/x-bg.png").compress_type == 0
+        assert z.getinfo("assets/x-game/x-script.rpyc").compress_type == 0
+        assert not any("x-saves" in n or n.endswith((".keystore", ".exe")) for n in nm)
+        assert "assets/ngerti_templat.json" not in nm and not any(n.startswith("lib/x86") for n in nm)
+        assert json.loads(z.read("assets/x-android.json"))["package"] == paket
+        assert z.read("assets/private.mp3") == zt.read("assets/private.mp3")
+    assert "tanpa .rpyc" in keluaran
+    print("  ok: APK Ren'Py (" + ("templat nyata" if nyata else "templat tiruan") + "): x-game, loader, paket arsc, kompresi")
+else:
+    print("  (APK Ren'Py dilewati: tanpa NGERTI_TES_LOVE/NGERTI_TES_RENPY)")
+sk = os.path.join(os.path.dirname(D), "templat", "bangun_renpy.sh")
+assert subprocess.run(["bash", "-n", sk]).returncode == 0
+isi_sk = open(sk, encoding="utf-8").read()
+assert "RPY_LOADER_ISI" in isi_sk and "android_build" in isi_sk and "ngerti_templat.json" in isi_sk
+alur_r = open(os.path.join(os.path.dirname(D), ".github", "workflows", "templat-renpy.yml"), encoding="utf-8").read()
+assert "bangun_renpy.sh" in alur_r and "cek_templat_renpy" in alur_r and "templat-renpy" in alur_r
+assert P.URL_TEMPLAT_RENPY.format(v="8.3.7").endswith("/templat-renpy/renpy-8.3.7.apk")
+assert P.daftar_plugin()["renpy"]["jenis"] == "templat_versi"
+print("  ok: templat Ren'Py per versi")
+
 # 8) APK Godot nyata (opsional, berat)
 gv = os.environ.get("NGERTI_TES_GODOT")
 if gv:

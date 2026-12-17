@@ -2330,7 +2330,7 @@ def plugin_daftar(segarkan=False):
         p = P.plugin_terpasang(v["id"])
         x["ukuran"] = P.fmt_ukuran(os.path.getsize(p)) if p else ""
         if v.get("jenis") == "templat_versi":
-            tv = P.daftar_templat_unity() if v["id"] == "unity" else P.daftar_templat_godot()
+            tv = {"unity": P.daftar_templat_unity, "renpy": P.daftar_templat_renpy}.get(v["id"], P.daftar_templat_godot)()
             x["versi_terpasang"] = [a for a, _b in tv]
             x["terpasang"] = bool(tv)
             x["ukuran"] = P.fmt_ukuran(sum(b for _a, b in tv)) if tv else ""

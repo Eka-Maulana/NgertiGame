@@ -97,13 +97,15 @@
       "fungsi": "Mainkan RPG Maker XP/VX/VX Ace (salin folder game ke folder mkxp-z di HP). GPL-2.0."
     },
     "renpy": {
-      "nama": "Ren'Py (RAPT)",
-      "jenis": "templat_apk",
+      "nama": "Templat Ren'Py per versi",
+      "jenis": "templat_versi",
       "engine": [
         "RENPY"
       ],
-      "status": "segera",
-      "alasan": "APK Ren'Py harus dirakit dengan Gradle dan Ren'Py SDK versi yang sama (tidak bisa di HP). Sementara pakai JoiPlay."
+      "status": "siap",
+      "fungsi": "Ren'Py 7.x/8.x: APK mesin Ren'Py (RAPT resmi) dengan loader terjemahan NgertiGame, dibuat otomatis oleh GitHub Actions (alur Templat Ren'Py) lalu diunduh saat Porting. Arm64, armv7, x86_64.",
+      "lisensi": "MIT (Ren'Py)",
+      "sumber": "https://github.com/Eka-Maulana/NgertiGame/actions/workflows/templat-renpy.yml"
     }
   }
 }
