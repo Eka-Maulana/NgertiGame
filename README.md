@@ -28,6 +28,15 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## Versi 1.3.3
+
+Rilis perbaikan untuk 1.3.2.
+
+| | |
+|---|---|
+| 🔄 **Pembaruan aplikasi lebih jujur** | Saat rilis baru sudah terbit tapi APK-nya masih dibangun, aplikasi kini berkata APK sedang disiapkan (bukan "sudah versi terbaru") dan mengecek lagi 15 menit kemudian. Membuka Pembaruan aplikasi juga langsung mengecek ulang. |
+| 🧭 **Model Groq dipilih menurut kualitas** | Model Groq di luar daftar pengaturan kini disaring seperti OpenRouter: tanpa sistem agen `compound` (yang memakai pencarian web), model khusus, model di bawah 12B, atau konteks di bawah 16 rb token. Sisanya diurutkan menurut kualitas terjemahan (Kimi K2, gpt-oss-120b, Llama 3.3 70B, Qwen3 32B, dst.). |
+
 ## Versi 1.3.2
 
 Rilis perbaikan untuk 1.3.1.
