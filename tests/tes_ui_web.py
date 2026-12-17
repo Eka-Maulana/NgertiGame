@@ -62,4 +62,30 @@ if node:
     out = subprocess.run([node, uji], capture_output=True, text=True).stdout.strip()
     assert out == "bungkus baris editor", out
     print("  ok: sintaks skrip halaman sah (node --check)")
+    # pembaruan: rilis yang lebih baru tapi APK-nya belum terlampir (build tag masih jalan) tidak boleh dilaporkan
+    # sebagai "sudah versi terbaru" (dulu begitu, jadi pengguna 1.3.1 tidak tahu 1.3.2 sedang disiapkan)
+    fungsi = "".join("function " + n + "(" + badan_fungsi(n) for n in ("nilaiVersi", "bandingVersi", "pilihAset", "nilaiRilis"))
+    uji = os.path.join(R, "rilis.js")
+    open(uji, "w", encoding="utf-8").write("const OCT={};\n" + fungsi + r"""
+const apk=n=>({name:n,size:1,browser_download_url:"https://x/"+n});
+const hasil={
+ kosong:nilaiRilis({tag_name:"v1.3.2",assets:[]},"1.3.1","arm64-v8a"),
+ lain:nilaiRilis({tag_name:"v1.3.2",assets:[apk("pembungkus.apk")]},"1.3.1","arm64-v8a"),
+ siap:nilaiRilis({tag_name:"v1.3.2",assets:[apk("NgertiGame-1.3.2-arm32.apk"),apk("NgertiGame-1.3.2-arm64.apk")]},"1.3.1","arm64-v8a"),
+ arm32:nilaiRilis({tag_name:"v1.3.2",assets:[apk("NgertiGame-1.3.2-arm32.apk"),apk("NgertiGame-1.3.2-arm64.apk")]},"1.3.1","armeabi-v7a"),
+ sama:nilaiRilis({tag_name:"v1.3.1",assets:[]},"1.3.1","arm64-v8a"),
+ uji:nilaiRilis({tag_name:"v1.3.2",assets:[apk("NgertiGame-1.3.2-arm64.apk")]},"1.3.2-uji.5","arm64-v8a")};
+console.log(JSON.stringify(Object.fromEntries(Object.entries(hasil).map(([k,v])=>[k,[v.baru,v.tungguApk,v.aset&&v.aset.name]]))));
+""")
+    r = subprocess.run([node, uji], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-800:]
+    import json
+    h = json.loads(r.stdout)
+    assert h["kosong"] == [False, True, None], h
+    assert h["lain"] == [False, True, None], h
+    assert h["siap"] == [True, False, "NgertiGame-1.3.2-arm64.apk"], h
+    assert h["arm32"] == [True, False, "NgertiGame-1.3.2-arm32.apk"], h
+    assert h["sama"][:2] == [False, False] and h["uji"][:2] == [False, False], h
+    assert "u.tungguApk" in kode and "UPD.tungguApk) cekPembaruan(true)" in kode
+    print("  ok: rilis baru yang APK-nya belum siap ditampilkan sebagai 'sedang disiapkan', bukan 'sudah versi terbaru'")
 print("LULUS")
