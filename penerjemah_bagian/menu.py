@@ -276,7 +276,7 @@ def status_game(pr):
             if c.get("mt") == mt and c.get("versi") == 1:
                 _CACHE_STATUS[pr.file_json] = (mt, c["total"], c["isi"], c["beda"])
         except Exception:
-            pass
+            catat_galat_diam()
     if _CACHE_STATUS.get(pr.file_json, (None,))[0] != mt:
         try:
             es = muat_teks(pr)["entries"]

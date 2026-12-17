@@ -221,7 +221,7 @@ def yu_cek(d, isi):
             if any(e[0].lower().endswith(".ybn") for e in ypf_indeks(p)):
                 return True
         except Exception:
-            pass
+            catat_galat_diam()
     return False
 
 

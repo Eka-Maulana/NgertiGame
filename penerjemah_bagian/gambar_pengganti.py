@@ -360,7 +360,7 @@ def _muat_daftar_gambar(pr):
         try:
             return baca_json(fd).get("gambar", [])
         except Exception:
-            pass
+            catat_galat_diam()
     return []
 
 

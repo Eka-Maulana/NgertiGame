@@ -108,7 +108,7 @@ def tulis_tinjau(pr, tinjau_baru):
                 if (e.get("translation") or "").strip():
                     lama_tr[k] = e["translation"]
         except Exception:
-            pass
+            catat_galat_diam()
     for e in tinjau_baru:
         k = (e["file"], e["path"], e["original"])
         if k in lama_boleh:

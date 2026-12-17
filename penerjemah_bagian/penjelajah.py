@@ -581,7 +581,7 @@ def bebaskan_memori():
         try:
             c.clear()
         except Exception:
-            pass
+            catat_galat_diam()
     return gc.collect()
 
 def _arsip_j(path):
@@ -773,7 +773,7 @@ def jelajah_urai(pr, nama, b):
             im.load()
             return {"jenis": "gambar", "format": im.format or "gambar", "gambar": im}
         except Exception:
-            pass
+            catat_galat_diam()
     teks = None if n.endswith((".exe", ".dll", ".so", ".dylib", ".bin", ".dat", ".pak", ".pck")) else _teks_dari(b[:2_000_000])
     if _mirip_teks(teks):
         return {"jenis": "teks", "format": "Teks", "teks": teks}

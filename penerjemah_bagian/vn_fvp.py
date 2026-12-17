@@ -102,7 +102,7 @@ def fvp_cek(d, isi):
                 hcb_urai(_baca(os.path.join(d, f), "rb"))
                 return True
             except Exception:
-                pass
+                catat_galat_diam()
     return False
 
 

@@ -327,7 +327,7 @@ def _korpus_mv(pr):
             try:
                 jalan(baca_json(pr.cadangkan(os.path.join(data_dir, n))), os.path.splitext(n)[0], out)
             except Exception:
-                pass
+                catat_galat_diam()
     return out
 
 

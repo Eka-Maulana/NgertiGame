@@ -10,6 +10,48 @@ def _baca(*a, **k):
         return f.read()
 
 
+_GALAT_DIAM = {"kunci": threading.Lock(), "sudah": set(), "jumlah": 0}
+
+
+def catat_galat_diam():
+    """Dipanggil di blok `except` yang sengaja diam (galat boleh diabaikan, program jalan terus).
+    Galatnya tetap tidak ditampilkan, tapi dicatat ke _kerja/galat_diam.log supaya masalah di HP pengguna bisa
+    dilacak (ikut di "Kirim log"). Galat yang sama dari tempat yang sama dicatat sekali per proses, paling banyak
+    200 catatan, berkas dipangkas bila lewat 512 KB, dan fungsi ini sendiri tidak pernah menimbulkan galat."""
+    try:
+        jenis, nilai, tb = sys.exc_info()
+        if jenis is None:
+            return
+        tempat = f"{os.path.basename(tb.tb_frame.f_code.co_filename)}:{tb.tb_lineno} {tb.tb_frame.f_code.co_name}"
+        while tb.tb_next is not None:
+            tb = tb.tb_next
+        asal = f"{os.path.basename(tb.tb_frame.f_code.co_filename)}:{tb.tb_lineno}"
+        del tb
+        tanda = (tempat, jenis.__name__)
+        with _GALAT_DIAM["kunci"]:
+            if tanda in _GALAT_DIAM["sudah"] or _GALAT_DIAM["jumlah"] >= 200:
+                return
+            _GALAT_DIAM["sudah"].add(tanda)
+            _GALAT_DIAM["jumlah"] += 1
+            pesan = str(nilai).replace("\n", " ")[:300]
+            sensor = globals().get("sensor_rahasia")
+            if sensor:
+                pesan = sensor(pesan)
+            f = os.path.join(KERJA, "galat_diam.log")
+            os.makedirs(KERJA, exist_ok=True)
+            if os.path.exists(f) and os.path.getsize(f) > 512 * 1024:
+                with open(f, "rb") as b:
+                    b.seek(-256 * 1024, 2)
+                    sisa = b.read()
+                with open(f, "wb") as b:
+                    b.write(sisa[sisa.find(b"\n") + 1:])
+            with open(f, "a", encoding="utf-8") as b:
+                b.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} versi {VERSI} | {tempat} | "
+                        f"{jenis.__name__}: {pesan} | asal {asal}\n")
+    except Exception:       # pencatat galat tidak boleh menimbulkan galat sendiri
+        pass
+
+
 def baca_json_berkas(*a, **k):
     with open(*a, **k) as f:
         return json.load(f)
@@ -104,7 +146,7 @@ class _IntiRust:
             def __del__(s):
                 try:
                     lib.ng_ac_hapus(h)
-                except Exception:
+                except Exception:       # sengaja tidak dicatat: __del__ bisa jalan saat Python sedang ditutup
                     pass
         return _P()
 

@@ -95,7 +95,7 @@ def _skrip_rgss(pr):
             d = zlib.decompressobj().decompress(raw[m.start():])
             teks.append(d.decode("utf-8", "ignore"))
         except Exception:
-            pass
+            catat_galat_diam()
     s = "\n".join(teks)
     m = re.search(r"Graphics\.resize_screen\(\s*(\d+)\s*,\s*(\d+)", s)
     if m:
@@ -155,7 +155,7 @@ def ukur_px(s, kotak):
         try:
             return f.getlength(s)
         except Exception:
-            pass
+            catat_galat_diam()
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s) * kotak["ukuran_font"] / 2
 
 

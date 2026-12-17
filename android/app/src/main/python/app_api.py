@@ -1225,6 +1225,9 @@ def kirim_log(info_hp=None):
         f = os.path.join(P.KERJA, "error_aplikasi.log")
         if os.path.exists(f):
             z.writestr("error_aplikasi.log", sensor(P._baca(f, encoding="utf-8", errors="replace")[-300000:]))
+        f = os.path.join(P.KERJA, "galat_diam.log")      # galat yang sengaja tidak ditampilkan (catat_galat_diam)
+        if os.path.exists(f):
+            z.writestr("galat_diam.log", sensor(P._baca(f, encoding="utf-8", errors="replace")[-200000:]))
         logs = []
         try:
             for g in os.listdir(P.KERJA):

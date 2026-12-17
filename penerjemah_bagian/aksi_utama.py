@@ -441,7 +441,7 @@ def daftar_titik(pr):
                 try:
                     out.append((n, baca_json(f)))
                 except Exception:
-                    pass
+                    catat_galat_diam()
     return out
 
 

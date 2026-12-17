@@ -826,7 +826,7 @@ class GdSumber:
                     if m:
                         self.remap[m.group(1)] = rel[:-6]
                 except Exception:
-                    pass
+                    catat_galat_diam()
 
     def _versi(self):
         for pk in self.pck:

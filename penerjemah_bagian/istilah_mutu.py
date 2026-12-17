@@ -190,7 +190,7 @@ def _periksa_latar(pr, es, pola, hasil, ist):
             try:
                 tulis_periksa(arg[0], arg[1], arg[2], hasil=arg[3], istilah=arg[4])
             except Exception:
-                pass
+                catat_galat_diam()
     threading.Thread(target=kerja, daemon=True, name="periksa").start()
 
 

@@ -445,7 +445,7 @@ def ue_kumpul(pr, baca_isi=True):
                         try:
                             hasil.setdefault(t[-2], {"budaya": {}, "asli": ""})["asli"] = ue_locmeta_budaya(pk.baca(path))
                         except Exception:
-                            pass
+                            catat_galat_diam()
         except Exception as ex:
             pak_err.append(f"{rel}: {ex}")
         finally:
