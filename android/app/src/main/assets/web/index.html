@@ -2135,7 +2135,7 @@ function rSet(){
   let a;try{a=oct("pengaturan_ai")}catch(e){pesan(e.message);return}
   const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter);$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
   $("pilUtama").value=a.utama;
-  rLain();rMesin();
+  rLain();rMesin();muatOpsiLanjut();
   $("setRoot").textContent=S.root||OCT.root();
   $("setNotif").innerHTML=(OCT.notifAktif&&!OCT.notifAktif())?'<div class="pesan am" style="margin:10px 0 0">Notifikasi mati: kemajuan proses di latar belakang tidak terlihat.'+tny("notif")+' <button class="btn" id="setNotifB" style="margin-top:8px">Aktifkan notifikasi</button></div>':"";
   if($("setNotifB")) $("setNotifB").onclick=()=>OCT.aturNotif();
@@ -2226,9 +2226,9 @@ function bukaPanduan(){history.replaceState(null,"",location.pathname);location.
 $("setPanduan").onclick=bukaPanduan;
 $("setKamus").onclick=()=>dorong("sKamus");
 $("setRuang").onclick=()=>bukaBersih();
-/** Pengaturan lanjutan: inti Rust, verifikasi, penyimpanan, bawaan APK web. */
+/** Pengaturan lanjutan: inti Rust, verifikasi, penyimpanan, bawaan APK web. Dipanggil setiap tab Pengaturan dibuka (rSet). */
 function muatOpsiLanjut(d){
-  try{d=d||oct("opsi_lanjut")}catch(e){return}
+  try{d=d||oct("opsi_lanjut")}catch(e){pesan(e.message);return}
   const v=d.nilai||{},it=d.inti||{};
   document.querySelectorAll("[data-ol]").forEach(c=>{c.checked=!!v[c.dataset.ol];c.onchange=()=>{try{muatOpsiLanjut(oct("atur_opsi_lanjut",[{[c.dataset.ol]:c.checked}]))}catch(e){pesan(e.message)}}});
   document.querySelectorAll("[data-olp]").forEach(g=>{const k=g.dataset.olp;
@@ -2238,7 +2238,7 @@ function muatOpsiLanjut(d){
   if(l){l.textContent=it.aktif?"Aktif":it.ada?"Ada, dimatikan":"Tidak tersedia";l.className="lenc "+(it.aktif?"ok":"mut");l.title=it.info||""}
   if($("intiBebas")) $("intiBebas").textContent="Ruang kosong sekarang: "+(d.bebas||"?")+". Proses besar (ekstrak arsip, kemas APK) dicegah bila ruang tidak cukup.";
 }
-muatOpsiLanjut();
+// dimuat dari rSet(): saat skrip ini dibaca Python belum siap, jadi pemanggilan di sini selalu gagal diam-diam
 function bukaProyek(){
   let d;try{d=oct("proyek_kelola")}catch(e){pesan(e.message);return}
   const ps=d.proyek||[];
