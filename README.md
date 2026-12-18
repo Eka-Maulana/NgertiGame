@@ -28,13 +28,13 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di 1.3.6e
+## ✨ Baru di 1.3.6f
 
-- 🕹 **Gamepad kustom** (RPG Maker MV/MZ): D-Pad atau analog, atur transparansi dan ukuran, buat tombol sendiri yang meniru keyboard PC. Berlaku di APK dan Uji main.
-- 🎮 **Satu menu game** berlogo NgertiGame: buka galeri, gold, FPS, cheat, dan atur kontroler. Tombolnya bisa disembunyikan tanpa terkunci.
-- 🧩 **Unity lebih rapi**: kalimat dikumpulkan per ±300 baris, huruf Korea dan aksara lain ikut diterjemahkan, `UnityEngine.Object` dan `New Text` tidak lagi diterjemahkan.
-- 🛡 **Sintaks dijaga dua lapis** di Unity, Godot, GameMaker, Unreal dan VN biner: kode tidak dikirim ke AI dan dicek lagi saat Inject.
-- 📝 **Editor**: saring file yang belum dicentang dan lompat langsung ke sana.
+- 🗡 **RPG Maker XP / VX / VX Ace di aplikasi**: Ekstrak, Inject dan pemeriksaan setelahnya tidak lagi butuh Ruby dari Termux.
+- 🧩 **Unity IL2CPP**: kalimat yang tertulis di kode game (`global-metadata.dat`) ikut diterjemahkan.
+- 🐺 **Wolf RPG `.wolf`**: game yang datanya terbungkus arsip `.wolf` dan file data Wolf 3.x kini bisa diterjemahkan.
+- 📦 **APK Unity**: Inject tidak lagi gagal "0 entri", dan bila tak ada yang disuntik prosesnya bilang belum selesai beserta alasannya.
+- 📱 **Tidak blank lagi** saat kembali ke aplikasi ketika terjemahan berjalan.
 
 [Semua riwayat versi →](DOKUMENTASI.md#18-riwayat-versi)
 
