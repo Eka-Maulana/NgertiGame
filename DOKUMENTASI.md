@@ -194,6 +194,7 @@ Catatan:
 - Circus dan QLIE: nama tokoh `【…】` / opcode nama dijadikan entri nama (cukup diterjemahkan sekali); pilihan `^select,…` diambil per opsi (koma dalam terjemahan diganti `，`).
 - Batasan tahap 2: Yu-Ris versi YSTB sangat lama (< 2.0) dilewati; arsip Silky yang terkompresi belum didukung; format `.mes` Circus mengikuti keluarga game Adv32 umum; QLIE v3.0 yang kuncinya khusus per game butuh `qlie_kunci.bin` bila tidak ada di exe.
 - Referensi format: dokumentasi format GARbro (MIT, © morkt) untuk arsip `.pfs`/`.arc`/DSC, KIF CatSystem2, YPF, `.pack` QLIE; riset format SiglusSceneScriptUtility (MIT) untuk tabel XOR Siglus. Kode program ditulis sendiri.
+- Bahasa sumber: EntisGLS, Escu:de, AGE, NeXAS dan HexenHaus memilah teks dari skrip/data biner. Bawaannya hanya teks berhuruf Jepang yang diambil; bila Bahasa sumber di Pengaturan Inggris atau Spanyol (rilis resmi berbahasa itu), kalimat berhuruf Latin (minimal dua kata, bukan jalur file/kode) ikut diambil. QLIE masih hanya teks Jepang, karena baris Latin berkoma tidak bisa dibedakan dari format `suara,nama,pesan`.
 - Batasan tahap 3: EntisGLS hanya `.csx` lepas (arsip NOA terenkripsi belum); Escu:de memperlakukan setiap string berhuruf Jepang sebagai teks (daftar nama tokoh di file terpisah belum dibaca); AGE mengenali nama lewat Print nama langsung dan `CHINIT.BIN`; HexenHaus panjang tetap; Majiro `ctrl d` (sisipan variabel) dibiarkan; **ShiinaRio (WARC) belum didukung** (enkripsi per game, belum ada spesifikasi skrip yang bisa diandalkan).
 - Referensi format tahap 3: VNTranslationTools (MIT, © arcusmaximus) untuk Majiro/Softpal/AGE, majiro-py (MIT), GARbro (MIT) untuk arsip Majiro/ALF/ESC-ARC2/PAC NeXAS/ARCC; untuk Escu:de/Itufuru/NeXAS/HexenHaus hanya fakta format yang dipelajari. Kode program ditulis sendiri.
 
@@ -483,7 +484,7 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | No | Pengaturan | Bawaan | Keterangan |
 |---|---|---|---|
 | 4 | Pekerja paralel | 0 (otomatis) | Isi 1–2 bila sering terkena limit. |
-| 5 / 10 | Bahasa sumber / hanya bahasa sumber | otomatis / tidak | Bila "ya", bahasa lain dibiarkan dan masuk `bahasa_lain.json`. |
+| 5 / 10 | Bahasa sumber / hanya bahasa sumber | otomatis / tidak | Bila "ya", bahasa lain dibiarkan dan masuk `bahasa_lain.json`. Bahasa sumber yang kamu pilih selalu dianggap bahasa utama: tanda "bahasa lain" lama yang tidak cocok lagi (misalnya dibuat saat masih "otomatis") dilepas saat editor dibuka, saat Ekstrak ulang, dan saat Terjemahkan, lalu baris itu diterjemahkan. |
 | 41 | Bahasa tujuan | Indonesia | Indonesia / Inggris. Instruksi AI, cek mutu ("salah bahasa"), dan kamus global (`kamus_global.json` / `kamus_global_en.json`) mengikuti pilihan ini. Bahasa tujuan dicatat per game (`_kerja/<game>/bahasa_tujuan.txt`); game yang sudah diterjemahkan ke bahasa lain tidak dicampur (hapus terjemahannya dulu). Di aplikasi: Pengaturan › Gaya terjemahan. |
 | 17 | Database & System RPG Maker | aman | Lihat bagian 4. Jalankan Ekstrak ulang setelah mengubahnya. |
 | 25 | Ekstrak teks berisiko | ya | Komentar, script, dan plugin masuk `perlu_tinjau/skrip_dan_komentar.json`. |
@@ -557,7 +558,7 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
 |---|---|
 | Setelah inject, tombol menu hilang atau item tidak bisa dipakai | Menu 4 → **Lepas bagian** `menu_sistem` atau `database/...`. Pastikan `db_mode` = `aman`, lalu Ekstrak ulang. Periksa `perlu_tinjau/database_dirujuk.json`. |
 | Ada `[VERIFIKASI GAGAL]` saat inject | File itu sudah dikembalikan ke asli secara otomatis, jadi game tetap aman. Biasanya penyebabnya file data custom; tambahkan ke Pengaturan 14 bila terus terjadi. |
-| Kalimat Inggris masuk "bahasa lain" | Buka `bahasa_lain.json` di editor, lalu tekan **Bukan bahasa lain**. |
+| Kalimat Inggris masuk "bahasa lain" | Pastikan Bahasa sumber (Pengaturan lanjutan › 5) sudah Inggris, lalu buka editor: tanda yang keliru dilepas otomatis. Jalankan Terjemahkan. Untuk satu baris: buka `bahasa_lain.json`, tekan **Bukan bahasa lain**. |
 | `<br>` muncul di terjemahan | Otomatis dirapikan saat simpan dan inject; editor menandainya di **Perhatian**. |
 | Kalimat VX Ace tidak terekstrak semua | Menu 14 (cek cakupan) membuat `cakupan.txt` berisi teks yang belum terambil. Aktifkan Pengaturan 19 untuk Comment/Script. |
 | Pembicara salah | Koreksi di editor (chip 🗣). Koreksi ini dipertahankan saat Ekstrak ulang. |

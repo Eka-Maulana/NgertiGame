@@ -55,7 +55,7 @@ def nx_enc(st):
 
 def _nx_aset(s):
     c = s.strip()
-    if not c or not JP.search(c):
+    if not c or not teks_sumber_vn(c):
         return True
     return bool(re.search(r"\.(png|ogg|opus|wav|jpg|bmp|bin|dat|csv|txt|spm|fnt|ttf|ttc)$", c, re.I))
 

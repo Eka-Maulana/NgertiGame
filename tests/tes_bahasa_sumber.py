@@ -1,0 +1,76 @@
+"""Uji bahasa sumber dari Pengaturan selalu dianggap bahasa utama: baris Inggris di game Unity yang dulu ditandai
+'bahasa lain' (mis. saat bahasa sumber masih otomatis/Jepang) dilepas lagi tanpa ekstrak ulang.
+Pakai: python tests/tes_bahasa_sumber.py <folder_kerja>"""
+import os, sys, shutil
+R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import penerjemah as P
+P.muat_pengaturan()
+
+# deteksi per baris: satu kata Spanyol saja tidak cukup untuk menyebut kalimat Inggris "Spanyol"
+assert P.deteksi_bahasa_teks("It is curled up, looking sickly") == "Inggris"
+assert P.deteksi_bahasa_teks("Sin City") == "?"
+assert P.deteksi_bahasa_teks("¿Dónde está?") == "Spanyol"
+assert P.deteksi_bahasa_teks("Toma esto ahora") == "Spanyol"
+
+pr = P.Proyek(os.path.join(R, "GameUnity"))
+pr.engine = "UNITY"
+es = []
+for i in range(30):          # banyak baris CJK (tabel lokalisasi di data.unity3d) -> tebakan otomatis bisa Jepang
+    es.append({"file": "data.unity3d", "path": f"j/{i}", "original": f"体を丸めている、具合が悪そうだ{i}",
+               "kind": "dialog", "translation": ""})
+for i in range(10):          # baris Inggris yang ditandai 'bahasa lain' pada proses lama
+    es.append({"file": "data.unity3d", "path": f"b/{i}", "original": "It is curled up, looking sickly",
+               "kind": "dialog", "translation": "It is curled up, looking sickly", "lain": True})
+es.append({"file": "data.unity3d", "path": "k/0", "original": "Locked text", "kind": "dialog",
+           "translation": "Locked text", "lain": True, "tanda": "kunci"})
+P.simpan_teks(pr, {"engine": "UNITY", "varian": "", "entries": es})
+assert any(rel.startswith("bahasa_lain") for rel in os.listdir(pr.dir_teks)), os.listdir(pr.dir_teks)
+
+# 1. bahasa sumber Jepang + saring: baris Inggris memang bahasa lain -> tanda tetap
+P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = "Jepang", True
+assert P.rapikan_tanda_lain(pr) == 0
+assert sum(1 for e in P.muat_teks(pr)["entries"] if e.get("lain")) == 11
+
+# 2. pengguna memilih Inggris: tanda lama dilepas saat editor dibuka, tanpa ekstrak ulang
+P.SET["bahasa_sumber"] = "Inggris"
+assert P.bahasa_efektif(P.muat_teks(pr)["entries"]) == "Inggris", "pilihan pengguna menang atas tebakan"
+n = P.rapikan_tanda_lain(pr)
+assert n == 11, n
+d = P.muat_teks(pr)["entries"]
+ing = [e for e in d if e["path"].startswith("b/")]
+assert not any(e.get("lain") for e in ing)
+assert all(e["translation"] == "" for e in ing), "terjemahan = asli dikosongkan agar diterjemahkan lagi"
+kunci = [e for e in d if e["path"] == "k/0"][0]
+assert kunci["translation"] == "Locked text", "baris terkunci tidak dikosongkan"
+assert not any(rel.startswith("bahasa_lain") for rel in os.listdir(pr.dir_teks)), os.listdir(pr.dir_teks)
+assert P.rapikan_tanda_lain(pr) == 0, "kedua kalinya tidak ada yang berubah"
+
+# 3. baris CJK di game Inggris tetap boleh jadi 'bahasa lain'
+assert P.adalah_bahasa_lain("体を丸めている", "Inggris")
+assert not P.adalah_bahasa_lain("It is curled up, looking sickly", "Inggris")
+
+# 4. ekstrak ulang membawa tanda lama: ikut dirapikan
+lama = [{"original": "It is curled up, looking sickly", "kind": "dialog", "lain": True,
+         "translation": "It is curled up, looking sickly"}]
+assert P.lepas_lain_keliru(lama, P.pola_engine(pr)) == 1 and not lama[0].get("lain")
+# 5. engine VN Jepang (EntisGLS, Escu:de, AGE, NeXAS, HexenHaus): kalimat Latin ikut diambil hanya bila bahasa
+#    sumber Inggris/Spanyol; bawaan (otomatis/Jepang) tetap hanya teks Jepang seperti sebelumnya
+P.SET["bahasa_sumber"] = "otomatis"
+assert P.teks_sumber_vn("こんにちは") and not P.teks_sumber_vn("It is curled up, looking sickly")
+P.SET["bahasa_sumber"] = "Inggris"
+assert P.teks_sumber_vn("It is curled up, looking sickly")
+for x in ("bgm/title.ogg", "chara_01", "sys_flag set", "{x}=1;", "OK", "Hello"):
+    assert not P.teks_sumber_vn(x), x
+
+# 6. Uji main (MV/MZ): 'otomatis' memakai tebakan dari teks game, bukan dianggap Jepang
+mv = P.Proyek(os.path.join(R, "GameMV"))
+mv.engine = "MV"
+P.simpan_teks(mv, {"engine": "MV", "varian": "", "entries": [
+    {"file": "data/Map001.json", "path": f"e/{i}", "original": f"Hello there, traveler number {i}.", "kind": "dialog",
+     "translation": ""} for i in range(30)]})
+P.SET["bahasa_sumber"] = "otomatis"
+assert P.bahasa_efektif(P.muat_teks(mv)["entries"]) == "Inggris"
+print("LULUS tes_bahasa_sumber")

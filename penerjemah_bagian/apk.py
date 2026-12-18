@@ -1556,7 +1556,11 @@ def tulis_peta_uji(pr, pratinjau=False):
     peta["mesin"] = pr.engine
     peta["lolos"] = pr.engine in ("MV", "MZ")
     peta["pratinjau"] = bool(pratinjau)
-    peta["jp"] = SET.get("bahasa_sumber") == "Jepang"
+    try:                                   # bahasa sumber pilihan pengguna; bila 'otomatis', tebakan dari teks game
+        data = muat_teks(pr)
+        peta["jp"] = bahasa_efektif(data["entries"] if data else []) == "Jepang"
+    except Exception:
+        peta["jp"] = SET.get("bahasa_sumber") == "Jepang"
     js = "window.OCT_PETA=" + json.dumps(peta, ensure_ascii=False, separators=(",", ":")) + ";\n"
     tulis_atomik(os.path.join(d, "oct_peta.js"), js.encode("utf-8"))
     simpan_json(os.path.join(d, "peta_ids.json"), ids, rapat=True)
@@ -1611,7 +1615,7 @@ def catat_teks_lolos(pr, daftar):
     data = muat_teks(pr)
     if not data:
         return [], 0
-    bahasa = SET.get("bahasa_sumber", "Jepang")
+    bahasa = bahasa_efektif(data["entries"])     # pilihan pengguna; bila otomatis, tebakan dari teks game
     korpus = "\x00".join(norm_uji(x) for e in data["entries"] for x in (e.get("original"), e.get("translation")) if x)
     korpus_angka = re.sub(r"\d+", "#", korpus)
     tanpa_angka = lambda x: re.sub(r"\d+", "#", norm_uji(x))
