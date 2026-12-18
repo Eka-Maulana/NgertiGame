@@ -84,7 +84,7 @@ DEFAULT = {
     "kompres_webp": True,         # MV/MZ/Tyrano: gambar > 150 KB disimpan WebP lossy (nama berkas tetap)
     "openrouter_tanpa_log": True, # OpenRouter: hanya provider yang tidak menyimpan/melatih data (data_collection: deny)
     "gerbang_batch": "longgar",   # longgar = batch paralel, berhenti bila format balasan rusak beruntun | ketat = batch
-                                  # berurutan; batch berikutnya hanya bila batch ini lolos cek format + kode | mati
+                                  # pertama diuji sendirian, bila lolos cek format + kode sisanya paralel kecil | mati
     "gerbang_gagal_beruntun": 4,  # mode longgar: berapa batch beruntun berformat rusak sebelum berhenti (fail-fast)
     "batas_mirip": 0.85,          # kamus: kalimat MIRIP (>= batas ini) dikirim ke AI sebagai referensi
     "batas_ui": True,             # RPG Maker: teks menu/nama yang terjemahannya terlalu lebar dikembalikan ke asli

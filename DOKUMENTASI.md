@@ -495,7 +495,7 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | `kompres_hemat` | false | Mode hemat daya kompres (Pengaturan › Daya › *Kompres pelan dan dingin*): selalu 1 proses, ffmpeg 1 thread, jeda 1 detik sebelum tiap file. |
 | `kompres_webp` | true | Kompres (MV/MZ/TyranoScript): gambar > 150 KB disimpan WebP lossy bila lebih kecil dari hasil kuantisasi; nama berkas tetap `.png`. |
 | `area_kerja_internal` | true | Android: berkas sementara kompres & kemas APK dikerjakan di penyimpanan internal aplikasi (bila ruang cukup), lalu hasilnya dipindah. |
-| `gerbang_batch` | longgar | Gerbang validasi batch terjemahan: `longgar` (paralel, berhenti bila format balasan rusak beruntun) / `ketat` (berurutan, batch berikutnya ditahan sampai batch ini lolos) / `mati`. |
+| `gerbang_batch` | longgar | Gerbang validasi batch terjemahan: `longgar` (paralel, berhenti bila format balasan rusak beruntun) / `ketat` (batch pertama diuji sendirian; bila lolos, sisanya jalan paralel maksimal 3 dengan pengulangan tertarget, dan antrean ditutup begitu satu batch gagal lebih dari separuh barisnya) / `mati`. |
 | `gerbang_gagal_beruntun` | 4 | Mode longgar: jumlah batch beruntun dengan format rusak sebelum antrean dihentikan. |
 | `openrouter_tanpa_log` | true | OpenRouter: kirim `provider.data_collection: "deny"` (hanya provider yang tidak menyimpan data). |
 | `atlas_otomatis` | true | Terjemahkan gambar: atlas/sprite sheet dipecah per potongan sebelum dibaca AI (lihat bagian 19). |

@@ -51,7 +51,7 @@ def menu_pengaturan():
                 ("18", f"Analisis awal cerita & tokoh: {SET['analisis_awal']}", "", "tanya | otomatis | mati"),
                 ("26", f"Format balasan AI: {SET['format_balasan']}", "", "otomatis = JSON bila model mendukung; baris = cara lama"),
                 ("33", f"Mode hemat (Gemini Batch): {yt(SET.get('mode_hemat_batch', False))}", "", "Biaya ±50%, hasil diambil belakangan (s/d 24 jam)"),
-                ("42", f"Gerbang validasi batch: {SET.get('gerbang_batch', 'longgar')}", "", "longgar = paralel, berhenti bila format rusak beruntun | ketat = berurutan | mati"),
+                ("42", f"Gerbang validasi batch: {SET.get('gerbang_batch', 'longgar')}", "", "longgar = paralel, berhenti bila format rusak beruntun | ketat = batch pertama diuji dulu, lalu paralel kecil | mati"),
                 ("43", f"OpenRouter tanpa penyimpanan data: {yt(SET.get('openrouter_tanpa_log', True))}", "", "data_collection: deny"),
                 ("20", f"Nama diri: {SET['aturan_nama']}", "", "romaji = nama orang/tempat/item tidak diartikan, Jepang ditulis Romaji; bebas = ikut glosarium")]),
             ("Kamus & istilah", [

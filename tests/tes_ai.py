@@ -294,7 +294,8 @@ set_lama = P.SET.get("model_groq")
 try:
     P.SET["model_groq"] = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "model-sudah-dihapus", "llama-3.1-8b-instant"]
     with contextlib.redirect_stdout(io.StringIO()):
-        daftar = P.Kolam()._model_groq("kq")
+        daftar, berhasil = P.Kolam()._model_groq("kq")
+    assert berhasil
     # urutan pengaturan dipertahankan (model kecil yang dipilih sendiri tetap ada), lalu model baru menurut kualitas
     assert daftar == ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant",
                       "moonshotai/kimi-k2-instruct-0905", "qwen/qwen3-32b", "zz/model-baru-tanpa-ukuran"], daftar
@@ -348,6 +349,53 @@ try:
 finally:
     P.SET.update(set_lama)
 ok("penyedia lain: model diurutkan menurut kualitas, alamat Cloudflare dibetulkan, GLM tanpa mode berpikir")
+
+# ---------- daftar model semua key dicek paralel lalu disimpan sementara ----------
+class HttpHitung(HttpModel):
+    def __init__(self, isi):
+        super().__init__(isi)
+        self.n = 0
+        self.serentak = self.puncak = 0
+        self.kunci = threading.Lock()
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        with self.kunci:
+            self.n += 1
+            self.serentak += 1
+            self.puncak = max(self.puncak, self.serentak)
+        time.sleep(0.2)
+        with self.kunci:
+            self.serentak -= 1
+        return Jawab(200, self.isi)
+
+
+import threading, time
+set_lama = {k: P.SET.get(k) for k in ("gemini_keys", "groq_keys", "openrouter_keys", "penyedia_lain", "model_groq")}
+http_lama = P._http
+try:
+    P._CACHE_MODEL.clear()
+    P._http = HttpHitung({"data": [m_groq("llama-3.3-70b-versatile")]})
+    P.SET.update({"gemini_keys": [], "openrouter_keys": [], "penyedia_lain": [], "groq_keys": ["q1", "q2", "q3", "q4"],
+                  "model_groq": ["llama-3.3-70b-versatile"]})
+    t0 = time.time()
+    with contextlib.redirect_stdout(io.StringIO()):
+        kl = P.Kolam()
+        kl.laju = {}
+        kl.bangun()
+    assert P._http.n == 4 and P._http.puncak >= 2 and time.time() - t0 < 0.7, (P._http.n, P._http.puncak)
+    assert {c["model"] for c in kl.kombinasi} == {"llama-3.3-70b-versatile"} and len(kl.kombinasi) == 4
+    with contextlib.redirect_stdout(io.StringIO()):
+        P.Kolam().bangun()
+    assert P._http.n == 4, "daftar model dari simpanan sementara, tanpa request /models lagi"
+    P.SET["model_groq"] = ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"]   # pengaturan berubah -> cek ulang
+    with contextlib.redirect_stdout(io.StringIO()):
+        P.Kolam().bangun()
+    assert P._http.n == 8, P._http.n
+finally:
+    P._http = http_lama
+    P.SET.update(set_lama)
+    P._CACHE_MODEL.clear()
+ok("daftar model: semua key dicek paralel, disimpan 30 menit, dicek ulang bila pengaturan model berubah")
 
 # ---------- alur Terjemahkan utuh: kuota habis di tengah jalan ----------
 pr = None

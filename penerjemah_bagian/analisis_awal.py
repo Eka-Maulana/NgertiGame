@@ -139,18 +139,49 @@ def tulis_istilah_tokoh(pr, tokoh):
     return len(baris)
 
 
-def _sampel_naskah(entries, bahasa, n_maks=16000):
-    sampel = []
-    for i, e in enumerate(entries):
-        o = e["original"].replace("\n", " ").strip()
-        if not o or not HURUF.search(o):
+SAMPEL_MAKS = 12000          # huruf cuplikan naskah untuk analisis awal & glosarium (CJK ~1 token/huruf)
+
+
+def _sampel_naskah(entries, bahasa, n_maks=SAMPEL_MAKS, pembicara=True):
+    """Cuplikan naskah untuk AI: tanpa baris kembar, kode/angka, baris dilewati/bahasa lain/terkunci. Nama & database
+    (maks 1/4 jatah) lalu dialog: 30% awal cerita berurutan, sisanya diambil merata sampai akhir game, supaya
+    ringkasan mencakup seluruh cerita (bukan hanya bab awal) dengan prompt yang lebih pendek."""
+    calon, lihat = [], set()
+    saring = SET["saring_bahasa"] and bahasa in ("Jepang", "Inggris", "Spanyol")
+    for e in entries:
+        if e.get("dilewati") or e.get("lain") or e.get("tanda") == "kunci" or e.get("kind") == "lolos":
             continue
-        if SET["saring_bahasa"] and bahasa in ("Jepang", "Inggris", "Spanyol") and deteksi_bahasa_teks(o) not in (bahasa, "?"):
+        o = (e.get("original") or "").replace("\n", " ").strip()
+        if not o or o in lihat or not HURUF.search(o):
             continue
-        if e.get("kind") in ("nama", "database") or i < 100 or i % 7 == 0:
-            pem = f"({e['pembicara']}) " if e.get("pembicara") else ""
-            sampel.append(f"[{e.get('kind', '')}] {pem}{o[:110]}")
-    return "\n".join(sampel)[:n_maks]
+        if saring and deteksi_bahasa_teks(o) not in (bahasa, "?"):
+            continue
+        lihat.add(o)
+        calon.append((e, o))
+
+    def baris(e, o):
+        pem = f"({e['pembicara']}) " if pembicara and e.get("pembicara") else ""
+        return f"[{e.get('kind', '')}] {pem}{o[:110]}"
+
+    out, pakai = [], 0
+    for e, o in calon:
+        if e.get("kind") in ("nama", "database"):
+            b = baris(e, o)
+            if pakai + len(b) + 1 > n_maks // 4:
+                break
+            out.append(b)
+            pakai += len(b) + 1
+    dialog = [x for x in calon if x[0].get("kind") not in ("nama", "database")]
+    if dialog:
+        contoh = dialog[:: max(1, len(dialog) // 500)]
+        rata = sum(len(baris(e, o)) + 1 for e, o in contoh) / len(contoh)
+        k = max(1, int((n_maks - pakai) / max(rata, 1.0)))
+        if k < len(dialog):
+            awal = k * 3 // 10
+            sisa = len(dialog) - awal
+            dialog = dialog[:awal] + [dialog[awal + j * sisa // (k - awal)] for j in range(k - awal)]
+        out += [baris(e, o) for e, o in dialog]
+    return "\n".join(out)[:n_maks]
 
 
 def _urai_balasan_analisis(teks):
