@@ -243,6 +243,154 @@ def _tree_set(tree, jalur, nilai):
     tree[jalur[-1]] = nilai
 
 
+# ---------- UI Toolkit (Unity 2021+): UXML & USS ----------
+_UXML_ATTR = ("text", "title", "tooltip", "label", "placeholder-text")
+_RE_UXML = re.compile(r"(?<![\w-])(text|title|tooltip|label|placeholder-text)\s*=\s*(\"([^\"]*)\"|'([^']*)')")
+_RE_USS = re.compile(r"(?m)^\s*([-\w]+)\s*:\s*\"((?:[^\"\\\n]|\\.)*)\"")
+_XML_ESC = {"&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'", "&#39;": "'", "&#10;": "\n"}
+
+
+def _xml_buka(t):
+    return re.sub(r"&(amp|lt|gt|quot|apos|#39|#10);", lambda m: _XML_ESC[m.group(0)], t)
+
+
+def _xml_tutup(t, kutip='"'):
+    t = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "&#10;")
+    return t.replace('"', "&quot;") if kutip == '"' else t.replace("'", "&apos;")
+
+
+def uitk_layak(t):
+    t = t.strip()
+    if not t or not re.search(r"[^\W\d_]", t):
+        return False
+    if re.fullmatch(r"[a-z]+[A-Z][\w]*|[\w]*_[\w]*|[\w.-]+\.(png|uss|uxml|ttf|asset|json)|#[0-9a-fA-F]{3,8}", t):
+        return False
+    return True
+
+
+def uxml_ambil(teks):
+    """-> [(k, baris, atribut, nilai)] atribut teks di UXML (nama/kelas/style/id tidak diambil)."""
+    out = []
+    for k, m in enumerate(_RE_UXML.finditer(teks)):
+        v = _xml_buka(m.group(3) if m.group(3) is not None else m.group(4))
+        if uitk_layak(v):
+            out.append((k, teks.count("\n", 0, m.start()) + 1, m.group(1), v))
+    return out
+
+
+def uxml_ganti(teks, ganti):
+    """ganti {k: teks_baru} -> UXML baru (escaping XML sesuai jenis kutip)."""
+    def f(m, c=[-1]):
+        c[0] += 1
+        if c[0] not in ganti:
+            return m.group(0)
+        kutip = '"' if m.group(3) is not None else "'"
+        return f"{m.group(1)}={kutip}{_xml_tutup(ganti[c[0]], kutip)}{kutip}"
+    return _RE_UXML.sub(lambda m, c=[-1]: f(m, c), teks)
+
+
+def uss_ambil(teks):
+    """-> [(k, baris, properti, nilai)] nilai string di USS yang jelas teks (bukan url/resource/font/--unity-*)."""
+    out = []
+    for k, m in enumerate(_RE_USS.finditer(teks)):
+        prop, v = m.group(1), m.group(2).replace('\\"', '"')
+        if prop.startswith(("--", "-unity-")) or "font" in prop or prop in ("background-image", "cursor") or \
+                re.match(r"(?i)(url|resource)\(", v) or not uitk_layak(v):
+            continue
+        out.append((k, teks.count("\n", 0, m.start()) + 1, prop, v))
+    return out
+
+
+def uss_ganti(teks, ganti):
+    def f(m, c=[-1]):
+        c[0] += 1
+        if c[0] not in ganti:
+            return m.group(0)
+        v = ganti[c[0]].replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+        return m.group(0)[:m.start(2) - m.start(0)] + v + '"'
+    return _RE_USS.sub(lambda m, c=[-1]: f(m, c), teks)
+
+
+def uitk_jenis(teks):
+    t = teks.lstrip("\ufeff \r\n\t")
+    if re.match(r"<(\?xml[^>]*>\s*)?<?(ui:)?UXML\b", t) or re.search(r"<(ui:)?UXML[\s>]", t[:400]):
+        return "uxml"
+    if re.search(r"(?m)^\s*[.#:\w-][^{]*\{[^}]*:[^}]*\}", t[:4000]) and not t.startswith(("{", "[")):
+        return "uss"
+    return None
+
+
+def uitk_ekstrak_lepas(pr):
+    """File .uxml/.uss lepas (StreamingAssets, folder proyek) -> entri tampilan_ui."""
+    if not SET.get("unity_ui_toolkit", True):
+        return []
+    out = []
+    for r, ds, fs in os.walk(pr.root):
+        for f in sorted(fs):
+            low = f.lower()
+            if not low.endswith((".uxml", ".uss")):
+                continue
+            p = os.path.join(r, f)
+            asli = pr._dest(p)
+            try:
+                with open(asli if os.path.exists(asli) else p, encoding="utf-8-sig") as fh:
+                    teks = fh.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            rel = os.path.relpath(p, pr.root).replace(os.sep, "/")
+            jenis = "uxml" if low.endswith(".uxml") else "uss"
+            for k, baris, at, v in (uxml_ambil if jenis == "uxml" else uss_ambil)(teks):
+                e = entri(rel, f"{jenis}:{rel}:{baris}:{k}", v, "ui")
+                e["grup"] = f"UI Toolkit {os.path.basename(rel)} ({at})"
+                out.append(e)
+        if r[len(pr.root):].count(os.sep) >= 8:
+            ds[:] = []
+    if out:
+        print(f"  UI Toolkit: {len(out)} teks dari file .uxml/.uss lepas.")
+    return out
+
+
+def uitk_inject_lepas(pr, entries, lap):
+    per = {}
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_UNITY, lap)
+        if tl is not None:
+            per.setdefault(e["file"], []).append((e, tl))
+    n = 0
+    for rel, daftar in per.items():
+        p = os.path.join(pr.root, *rel.split("/"))
+        if not os.path.exists(p):
+            for e, _ in daftar:
+                lap.lewati(e, "file UI Toolkit tidak ada lagi")
+            continue
+        pr.cadangkan(p)
+        asli = pr._dest(p)
+        with open(asli if os.path.exists(asli) else p, encoding="utf-8-sig") as fh:
+            teks = fh.read()
+        jenis = "uxml" if rel.lower().endswith(".uxml") else "uss"
+        ada = {k: v for k, _, _, v in (uxml_ambil if jenis == "uxml" else uss_ambil)(teks)}
+        gg = {}
+        for e, tl in daftar:
+            k = int(e["path"].rsplit(":", 1)[1])
+            if ada.get(k) != e["original"]:
+                lap.lewati(e, "isi file UI Toolkit berubah (ekstrak ulang)")
+                continue
+            gg[k] = tl
+        if not gg:
+            continue
+        baru = (uxml_ganti if jenis == "uxml" else uss_ganti)(teks, gg)
+        cek = {k: v for k, _, _, v in (uxml_ambil if jenis == "uxml" else uss_ambil)(baru)}
+        if any(cek.get(k) != (t if jenis == "uxml" else t.replace("\n", " ")) for k, t in gg.items()):
+            for e, _ in daftar:
+                lap.lewati(e, f"{rel}: verifikasi UI Toolkit gagal -> asli dipakai")
+            continue
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write(baru)
+        lap.dipakai += len(gg)
+        n += 1
+    return n
+
+
 def unity_teks_mb(tree, locale_pilih):
     """-> (jenis_sumber, [(jalur, teks, kind, pembicara)])"""
     out = []
@@ -267,6 +415,17 @@ def unity_teks_mb(tree, locale_pilih):
             if isinstance(s, str) and layak_teks_umum(s, True):
                 out.append((["m_TableData", i, "m_Localized"], s, "dialog", ""))
         return f"stringtable:{loc}", out
+    if isinstance(tree, dict) and isinstance(tree.get("m_VisualElementAssets"), list) and \
+            SET.get("unity_ui_toolkit", True):                      # UXML yang sudah diimpor (VisualTreeAsset)
+        for kunci in ("m_VisualElementAssets", "m_TemplateAssets"):
+            for i, el in enumerate(tree.get(kunci) or []):
+                props = el.get("m_Properties") if isinstance(el, dict) else None
+                if not isinstance(props, list):
+                    continue
+                for j in range(0, len(props) - 1, 2):
+                    if props[j] in _UXML_ATTR and isinstance(props[j + 1], str) and uitk_layak(props[j + 1]):
+                        out.append(([kunci, i, "m_Properties", j + 1], props[j + 1], "ui", ""))
+        return "uxml", out
     hasil = []
     _jelajah_tree(tree, [], hasil)
     return "mb", [(j, t, k, "") for j, t, k in hasil]
@@ -571,8 +730,13 @@ def unity_ekstrak(pr):
                     continue
                 hasil = []
                 t0 = teks.lstrip()
+                jenis_ui = uitk_jenis(teks) if SET.get("unity_ui_toolkit", True) else None
                 try:
-                    if t0[:1] in "{[":
+                    if jenis_ui:
+                        for k, baris, at, v in (uxml_ambil if jenis_ui == "uxml" else uss_ambil)(teks):
+                            hasil.append((f"{'x' if jenis_ui == 'uxml' else 'y'}/{k}", v, "ui", ""))
+                        statistik[f"UI Toolkit {jenis_ui.upper()}"] += 1 if hasil else 0
+                    elif t0[:1] in "{[":
                         for a, b, v, jenis, pem, _ in json_ambil(teks):
                             hasil.append((f"c/{a}", v, jenis, pem))
                         statistik["TextAsset JSON"] += 1 if hasil else 0
@@ -661,7 +825,7 @@ def unity_ekstrak(pr):
               f"{tanpa_tree_ok[0]} di antaranya berisi teks yang ditemukan lewat pindai biner "
               "(panjang & padding 4-byte ditulis ulang saat Inject).")
     kode = il2cpp_ekstrak(pr) if pr.unity_info["backend"] == "IL2CPP" and SET.get("unity_teks_kode", True) else []
-    kode += mono_ekstrak(pr)
+    kode += mono_ekstrak(pr) + uitk_ekstrak_lepas(pr)
     if kode:
         for e in kode:
             r = aturan_unity_tolak(at, e)
@@ -942,8 +1106,11 @@ def unity_inject(pr, entries, lap):
     entries = sah
     lit = [e for e in entries if e["file"].endswith("::lit")]
     us = [e for e in entries if e["file"].endswith("::us")]
-    entries = [e for e in entries if not e["file"].endswith(("::lit", "::us"))]
-    n_lit = (il2cpp_inject(pr, lit, lap) if lit else 0) + (mono_inject(pr, us, lap) if us else 0)
+    ui = [e for e in entries if "::" not in e["file"] and e["file"].lower().endswith((".uxml", ".uss"))]
+    id_ui = {id(e) for e in ui}
+    entries = [e for e in entries if not e["file"].endswith(("::lit", "::us")) and id(e) not in id_ui]
+    n_lit = (il2cpp_inject(pr, lit, lap) if lit else 0) + (mono_inject(pr, us, lap) if us else 0) + \
+        (uitk_inject_lepas(pr, ui, lap) if ui else 0)
     per_berkas = {}
     for e in entries:
         tl = terjemahan_valid(e, pola, lap)
@@ -981,7 +1148,18 @@ def unity_inject(pr, entries, lap):
                     if teks is None:
                         raise ValueError("isi TextAsset tidak terbaca")
                     t0 = teks.lstrip()
-                    if t0[:1] in "{[":
+                    if daftar[0][0]["path"].startswith(("x/", "y/")):
+                        uxml = daftar[0][0]["path"].startswith("x/")
+                        ada = {k: v for k, _, _, v in (uxml_ambil if uxml else uss_ambil)(teks)}
+                        gg = {}
+                        for e, tl in daftar:
+                            k = int(e["path"][2:])
+                            if ada.get(k) == e["original"]:
+                                gg[k] = tl
+                            else:
+                                lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+                        baru = (uxml_ganti if uxml else uss_ganti)(teks, gg)
+                    elif t0[:1] in "{[":
                         posisi = {a: (b, aw) for a, b, v, j, p, aw in json_ambil(teks)}
                         gg = {}
                         for e, tl in daftar:

@@ -96,4 +96,50 @@ P.SET["unity_il2cpp_kata_pendek"] = False
 assert [t for t in calon if P.teks_kode_layak(t)] == ["Start Game", "セーブ"]
 P.SET["unity_il2cpp_kata_pendek"] = True
 ok("IL2CPP: kata UI pendek (OK, Cancel, [Back]) diambil, string internal dilewati; bisa dimatikan")
+
+# ---------- 2) UI Toolkit: UXML & USS ----------
+g2 = os.path.join(R, "GameUITK")
+sa = os.path.join(g2, "Game_Data", "StreamingAssets", "ui")
+os.makedirs(sa)
+uxml = ('<ui:UXML xmlns:ui="UnityEngine.UIElements">\n'
+        '  <ui:Label name="judulLabel" class="judul" text="Welcome &amp; enjoy" />\n'
+        '  <ui:Button name="btnMulai" text="Start Game" tooltip="Begin a new adventure" />\n'
+        "  <ui:TextField label='Player name' placeholder-text=\"Type here\" />\n"
+        '  <ui:Label text="playerName" style="color: red" />\n'
+        '  <ui:Label text="セーブしました" />\n</ui:UXML>\n')
+uss = ('.judul {\n  font-size: 20px;\n  -unity-font: resource("Fonts/Main");\n  color: #ffffff;\n}\n'
+       '.hint::before {\n  content: "Press any key";\n  --unity-custom: "ignore me";\n}\n')
+open(os.path.join(sa, "menu.uxml"), "w").write(uxml)
+open(os.path.join(sa, "gaya.uss"), "w").write(uss)
+pr2 = P.Proyek(g2)
+pr2.engine, pr2.root, pr2.kemasan = "UNITY", g2, None
+with contextlib.redirect_stdout(io.StringIO()):
+    ui = P.uitk_ekstrak_lepas(pr2)
+assert sorted(e["original"] for e in ui) == sorted(["Welcome & enjoy", "Start Game", "Begin a new adventure", "Player name",
+                                                    "Type here", "セーブしました", "Press any key"]), [e["original"] for e in ui]
+assert {P.bagian_untuk(e, "UNITY")[0] for e in ui} == {"tampilan_ui.json"}
+assert next(e for e in ui if e["original"] == "Welcome & enjoy")["path"] == "uxml:Game_Data/StreamingAssets/ui/menu.uxml:2:0"
+tl = {"Welcome & enjoy": 'Selamat datang & "nikmati" <3', "Start Game": "Mulai", "Player name": "Nama pemain",
+      "Press any key": 'Tekan "tombol" apa saja'}
+for e in ui:
+    e["translation"] = tl.get(e["original"], "")
+lap = P.Laporan()
+assert P.uitk_inject_lepas(pr2, ui, lap) == 2 and lap.dipakai == 4 and not lap.dilewati, lap.dilewati
+hasil = open(os.path.join(sa, "menu.uxml")).read()
+assert 'text="Selamat datang &amp; &quot;nikmati&quot; &lt;3"' in hasil and "label='Nama pemain'" in hasil, hasil
+assert 'name="btnMulai" text="Mulai"' in hasil and 'tooltip="Begin a new adventure"' in hasil
+import xml.dom.minidom
+xml.dom.minidom.parseString(hasil)                                       # tetap XML yang sah
+assert 'content: "Tekan \\"tombol\\" apa saja";' in open(os.path.join(sa, "gaya.uss")).read()
+# UXML di TextAsset & VisualTreeAsset (UXML yang sudah diimpor)
+assert P.uitk_jenis(uxml) == "uxml" and P.uitk_jenis(uss) == "uss" and P.uitk_jenis('{"a": 1}') is None
+vta = {"m_Name": "Menu", "m_VisualElementAssets": [{"m_Properties": ["name", "judul", "text", "Open the door"]},
+                                                     {"m_Properties": ["text", "btn_ok", "tooltip", "Close window"]}]}
+jenis, isi = P.unity_teks_mb(vta, "en")
+assert jenis == "uxml" and [(j, t) for j, t, _, _ in isi] == [(["m_VisualElementAssets", 0, "m_Properties", 3], "Open the door"),
+                                                             (["m_VisualElementAssets", 1, "m_Properties", 3], "Close window")]
+P.SET["unity_ui_toolkit"] = False
+assert P.uitk_ekstrak_lepas(pr2) == []
+P.SET["unity_ui_toolkit"] = True
+ok("UI Toolkit: atribut teks UXML & string USS diambil (nama/kelas/style/font tidak), inject ber-escape XML")
 print("LULUS")
