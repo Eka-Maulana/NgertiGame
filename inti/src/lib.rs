@@ -13,6 +13,7 @@ pub mod glosarium;
 pub mod kompresi;
 pub mod tlg;
 pub mod vn;
+pub mod wolf;
 
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
@@ -249,4 +250,52 @@ pub unsafe extern "C" fn ng_ac_hapus(h: *mut glosarium::Pencocok) {
     if !h.is_null() {
         drop(Box::from_raw(h));
     }
+}
+
+// ---------------------------------------------------------------- Wolf RPG (fenriir)
+
+/// Hasil Wolf: berhasil -> 0, gagal -> -3 dengan pesan galat (UTF-8) sebagai keluaran.
+unsafe fn kirim_wolf(h: Result<Vec<u8>, String>, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    match h {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(e) => {
+            serahkan(e.into_bytes(), out, out_n);
+            -3
+        }
+    }
+}
+
+/// Arsip .wolf (DXA v5/v6/v8) -> `[nama][isi]` berpasangan.
+#[no_mangle]
+pub unsafe extern "C" fn ng_wolf_arsip_buka(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim_wolf(wolf::arsip_buka(irisan(p, n)), out, out_n))
+}
+
+/// Bangun ulang arsip .wolf dengan file yang diganti (`[nama][isi]` berpasangan).
+#[no_mangle]
+pub unsafe extern "C" fn ng_wolf_arsip_ganti(p: *const u8, n: usize, g: *const u8, gn: usize,
+                                             out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim_wolf(wolf::arsip_ganti(irisan(p, n), irisan(g, gn)), out, out_n))
+}
+
+/// Arsip .wolf baru dengan kunci bawaan Wolf (untuk uji). `generasi` 5, 6 atau 8.
+#[no_mangle]
+pub unsafe extern "C" fn ng_wolf_arsip_buat(p: *const u8, n: usize, generasi: u32, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim_wolf(wolf::arsip_buat(irisan(p, n), generasi), out, out_n))
+}
+
+/// Buka enkripsi/kompresi file data Wolf. jenis: 0 Game.dat, 1 CommonEvent, 2 database, 4 peta, 5 tileset.
+#[no_mangle]
+pub unsafe extern "C" fn ng_wolf_data_buka(p: *const u8, n: usize, jenis: u32, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim_wolf(wolf::data_buka(irisan(p, n), jenis), out, out_n))
+}
+
+/// Pasang lagi enkripsi/kompresi file data asli pada isi yang sudah diubah.
+#[no_mangle]
+pub unsafe extern "C" fn ng_wolf_data_tutup(p: *const u8, n: usize, jenis: u32, isi: *const u8, isi_n: usize,
+                                            out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| kirim_wolf(wolf::data_tutup(irisan(p, n), jenis, irisan(isi, isi_n)), out, out_n))
 }

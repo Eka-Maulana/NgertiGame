@@ -14,6 +14,7 @@ NgertiGame berlisensi [GNU GPL v3.0](LICENSE). Aplikasi Android (APK) juga memba
 | Bouncy Castle (bcprov, bcpkix) | 1.79 | MIT (Bouncy Castle Licence) | https://www.bouncycastle.org |
 | UnityPy | disertakan di `android/app/src/main/python/UnityPy` | MIT, © 2019-2026 K0lb3 | https://github.com/K0lb3/UnityPy |
 | tpk_ar | disertakan di `android/app/src/main/python/tpk_ar` | MIT, © 2026 K0lb3 | https://github.com/K0lb3 |
+| fenriir (di inti Rust `ngerti_core`) | 1.0.0 | WTFPL; sebagian port dari UberWolf & WolfSave (MIT, © Sinflower) | https://github.com/RPG-Maker-Translation-Tools/fenriir |
 | requests | terbaru saat build | Apache 2.0 | https://github.com/psf/requests |
 | urllib3 | terbaru saat build | MIT | https://github.com/urllib3/urllib3 |
 | idna | terbaru saat build | BSD 3-Clause | https://github.com/kjd/idna |

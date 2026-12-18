@@ -192,4 +192,46 @@ assert P._verifikasi_unity(Env([Obj(1, baru)]), {1: ("raw", baru)}) == {}
 g = P._verifikasi_unity(Env([Obj(1, raw)]), {1: ("raw", baru), 2: ("raw", baru)})
 assert set(g) == {1, 2} and "tidak sama" in g[1] and "hilang" in g[2], g
 print("  ok: MonoBehaviour biner diverifikasi per objek dengan perbandingan byte")
+# 8) IL2CPP: kalimat di string literal global-metadata.dat diambil dan disuntik (data baru di ujung file)
+def meta_buat(lits, versi=29):
+    tbl, dat = b"", b""
+    for t in lits:
+        b = t.encode(); tbl += struct.pack("<II", len(b), len(dat)); dat += b
+    lain = b"Assembly-CSharp\0MainMenu\0" * 3
+    H = 0x100; o_t = H; o_d = o_t + len(tbl); o_l = o_d + len(dat); o_l += (-o_l) % 4
+    h = struct.pack("<Ii", P.IL2CPP_MAGIC, versi) + struct.pack("<IIIIII", o_t, len(tbl), o_d, len(dat), o_l, len(lain))
+    blob = h + b"\0" * (H - len(h)) + tbl + dat
+    return blob + b"\0" * (o_l - len(blob)) + lain, o_l, lain
+lits = ["MainMenu", "Start Game", "こんにちは、世界！", "Assets/Prefabs/Player.prefab", "{0} HP", "Are you sure you want to quit?",
+        "UnityEngine.Object", "SELECT * FROM save", "PlayerPrefsKey"]
+pr = P.Proyek(os.path.join(R, "GameIl2cpp")); pr.engine = "UNITY"
+md = os.path.join(pr.folder, "assets", "bin", "Data", "Managed", "Metadata")
+os.makedirs(md)
+blob, o_lain, lain = meta_buat(lits)
+open(os.path.join(md, "global-metadata.dat"), "wb").write(blob)
+pr.root = os.path.join(pr.folder, "assets")
+es = P.il2cpp_ekstrak(pr)
+assert sorted(e["original"] for e in es) == sorted(["Start Game", "こんにちは、世界！", "Are you sure you want to quit?"]), [e["original"] for e in es]
+assert all(e["file"] == "bin/Data/Managed/Metadata/global-metadata.dat::lit" and e["grup"] == P.IL2CPP_GRUP for e in es)
+tl = {"Start Game": "Mulai Permainan Baru Sekarang", "こんにちは、世界！": "Halo, dunia!", "Are you sure you want to quit?": "Yakin mau keluar?"}
+for e in es:
+    e["translation"] = tl[e["original"]]
+lap = P.Laporan()
+assert P.il2cpp_inject(pr, es, lap) == 1 and lap.dipakai == 3 and not lap.dilewati, lap.dilewati
+baru = open(os.path.join(md, "global-metadata.dat"), "rb").read()
+v, hasil = P.il2cpp_literal_baca(baru)
+d = dict(hasil)
+assert [d[i] for i in range(len(lits))] == [tl.get(t, t) for t in lits], d
+o_l2, n_l2 = struct.unpack_from("<II", baru, 24)
+assert baru[o_l2:o_l2 + n_l2] == lain and o_l2 == o_lain, "bagian metadata lain tidak boleh bergeser"
+assert os.path.exists(pr._dest(os.path.join(md, "global-metadata.dat"))), "asli dicadangkan"
+# inject ulang memakai salinan asli (bukan hasil inject sebelumnya)
+es[0]["translation"] = "Lagi"
+lap = P.Laporan()
+assert P.il2cpp_inject(pr, es, lap) == 1 and lap.dipakai == 3
+# metadata terenkripsi: tidak diambil, tidak dirusak
+open(os.path.join(md, "global-metadata.dat"), "wb").write(b"\x12\x34" * 300)
+P.shutil.rmtree(pr.asli, ignore_errors=True)
+assert P.il2cpp_ekstrak(pr) == []
+print("  ok: IL2CPP: kalimat di global-metadata.dat diambil & disuntik, bagian lain tidak bergeser, terenkripsi dilewati")
 print("LULUS")

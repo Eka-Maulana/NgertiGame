@@ -5,7 +5,9 @@
 # UNITY  (folder *_Data di PC, assets/bin/Data di APK)  -> perlu: pip install UnityPy
 # Teks: TextAsset (JSON / CSV / TSV / Ink / teks baris), I2 Localization, Unity Localization (StringTable),
 #       MonoBehaviour lain yang punya typetree (TextMeshPro m_text, ScriptableObject dialog, dll).
-# TIDAK bisa: teks yang ditulis langsung di kode (Assembly-CSharp.dll / IL2CPP).
+# IL2CPP: teks yang ditulis langsung di kode ada di global-metadata.dat (tabel string literal) dan ikut diambil
+#         bila berupa kalimat; Inject menulis ulang tabel itu (data baru di ujung file, bagian lain tidak bergeser).
+# TIDAK bisa: teks di kode Mono (Assembly-CSharp.dll) dan global-metadata.dat yang dienkripsi.
 # Inject: file aset/bundle dibangun ulang dari salinan ASLI lewat UnityPy (kompresi bundle mengikuti asli).
 # ==========================================================
 # Nama tipe .NET di tengah kalimat ("... UnityEngine.UI.Text ...") ikut dijaga seperti tag: disembunyikan dari AI
@@ -491,11 +493,151 @@ def unity_ekstrak(pr):
         print(f"  [Info] {tanpa_tree} MonoBehaviour tanpa typetree (struktur dihapus saat build); "
               f"{tanpa_tree_ok[0]} di antaranya berisi teks yang ditemukan lewat pindai biner "
               "(panjang & padding 4-byte ditulis ulang saat Inject).")
-    if pr.unity_info["backend"] == "IL2CPP":
-        print("  [Info] Game IL2CPP: teks yang ditulis langsung di kode tidak bisa diterjemahkan (hanya teks di aset).")
+    if pr.unity_info["backend"] == "IL2CPP" and SET.get("unity_teks_kode", True):
+        entries += il2cpp_ekstrak(pr)
     for alasan, n in gagal.most_common(5):
         print(f"  [Dilewati] {n} file: {alasan}")
     return entries
+
+
+# ---------------- IL2CPP: string literal di global-metadata.dat ----------------
+IL2CPP_MAGIC = 0xFAB11BAF
+IL2CPP_GRUP = "Teks di kode (IL2CPP)"
+_RE_LIT_KODE = re.compile(r"^[\w.\-/\\:#$@%&*+=|<>(){}\[\],;]+$")
+
+
+def il2cpp_cari_metadata(root):
+    """-> path global-metadata.dat di bawah root (PC: *_Data/il2cpp_data/Metadata, APK: bin/Data/Managed/Metadata)."""
+    for r, ds, fs in os.walk(root):
+        if "global-metadata.dat" in fs:
+            return os.path.join(r, "global-metadata.dat")
+        if r[len(root):].count(os.sep) >= 6:
+            ds[:] = []
+    return None
+
+
+def il2cpp_literal_baca(data):
+    """global-metadata.dat -> (versi, [(indeks, teks)]). ValueError bila bukan metadata IL2CPP yang bisa dibaca
+    (mis. dienkripsi game). Literal yang bukan UTF-8 sah dilewati."""
+    if len(data) < 32 or struct.unpack_from("<I", data, 0)[0] != IL2CPP_MAGIC:
+        raise ValueError("global-metadata.dat tidak dikenali (kemungkinan dienkripsi oleh game)")
+    versi = struct.unpack_from("<i", data, 4)[0]
+    o_tbl, n_tbl, o_dat, n_dat = struct.unpack_from("<IIII", data, 8)
+    if not 16 <= versi <= 40 or n_tbl % 8 or o_tbl + n_tbl > len(data) or o_dat + n_dat > len(data):
+        raise ValueError(f"tata letak global-metadata.dat versi {versi} belum dikenal")
+    out = []
+    for i in range(n_tbl // 8):
+        ln, idx = struct.unpack_from("<II", data, o_tbl + 8 * i)
+        if idx + ln > n_dat:
+            raise ValueError(f"tabel string literal tidak cocok dengan datanya (versi {versi})")
+        try:
+            out.append((i, data[o_dat + idx:o_dat + idx + ln].decode("utf-8")))
+        except UnicodeDecodeError:
+            continue
+    return versi, out
+
+
+def il2cpp_literal_tulis(data, ganti):
+    """ganti: {indeks: teks_baru} -> metadata baru. Semua literal ditulis ulang ke blok data baru di ujung file
+    (rata 4 byte); offset & ukuran di header serta tabel (panjang, indeks) diperbarui. Bagian lain tidak bergeser."""
+    o_tbl, n_tbl, o_dat, n_dat = struct.unpack_from("<IIII", data, 8)
+    out = bytearray(data)
+    out += b"\0" * ((-len(out)) % 4)
+    mulai = len(out)
+    blok = bytearray()
+    for i in range(n_tbl // 8):
+        ln, idx = struct.unpack_from("<II", data, o_tbl + 8 * i)
+        b = ganti[i].encode("utf-8") if i in ganti else data[o_dat + idx:o_dat + idx + ln]
+        struct.pack_into("<II", out, o_tbl + 8 * i, len(b), len(blok))
+        blok += b
+    out += blok
+    out += b"\0" * ((-len(out)) % 4)
+    struct.pack_into("<II", out, 16, mulai, len(blok))
+    return bytes(out)
+
+
+def il2cpp_teks_layak(t):
+    """Literal yang tampak sebagai kalimat/label untuk pemain (bukan kunci, nama file, format, atau kode)."""
+    s = t.strip()
+    if not _teks_layak_biner(s) or _RE_LIT_KODE.match(s):
+        return False
+    if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", s):
+        return True
+    return len(s.split()) >= 2 and not re.match(r"(?i)(select |insert |update |delete |function |return |var |"
+                                                  r"https?:|file:|[a-z]+://)", s)
+
+
+def il2cpp_ekstrak(pr):
+    """-> entri dari string literal global-metadata.dat (salinan asli bila ada)."""
+    meta = il2cpp_cari_metadata(pr.root)
+    if not meta:
+        return []
+    asli = pr._dest(meta)
+    try:
+        with open(asli if os.path.exists(asli) else meta, "rb") as f:
+            versi, lits = il2cpp_literal_baca(f.read())
+    except (OSError, ValueError) as ex:
+        print(f"  [Info] Teks di kode IL2CPP tidak diambil: {ex}.")
+        return []
+    rel = os.path.relpath(meta, pr.root).replace(os.sep, "/")
+    out = []
+    for i, t in lits:
+        if il2cpp_teks_layak(t):
+            e = entri(f"{rel}::lit", f"s/{i}", t, "dialog")
+            e["grup"] = IL2CPP_GRUP
+            out.append(e)
+    print(f"  Teks di kode (IL2CPP, metadata v{versi}): {len(out)} kalimat dari {len(lits)} string literal. "
+          f"String yang dipakai game sebagai kunci bisa ikut terambil; bila game berubah perilaku, "
+          f"lepas bagian '{IL2CPP_GRUP}' dari Inject.")
+    return out
+
+
+def il2cpp_inject(pr, entries, lap):
+    """Suntik entri 's/<indeks>' ke global-metadata.dat. -> jumlah file yang diubah (0/1)."""
+    meta = il2cpp_cari_metadata(pr.root)
+    ganti, daftar = {}, []
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_UNITY, lap)
+        if tl is None:
+            continue
+        if not meta:
+            lap.lewati(e, "global-metadata.dat tidak ada lagi")
+            continue
+        daftar.append((e, tl))
+    if not daftar:
+        return 0
+    pr.cadangkan(meta)
+    asli = pr._dest(meta)
+    with open(asli if os.path.exists(asli) else meta, "rb") as f:
+        data = f.read()
+    try:
+        _, lits = il2cpp_literal_baca(data)
+    except ValueError as ex:
+        for e, _ in daftar:
+            lap.lewati(e, f"global-metadata.dat: {ex}")
+        return 0
+    lit = dict(lits)
+    for e, tl in daftar:
+        i = int(e["path"][2:])
+        if lit.get(i) != e["original"]:
+            lap.lewati(e, "isi global-metadata.dat berubah (ekstrak ulang)")
+            continue
+        ganti[i] = tl
+    if not ganti:
+        return 0
+    baru = il2cpp_literal_tulis(data, ganti)
+    _, cek = il2cpp_literal_baca(baru)                # verifikasi: semua literal terbaca, yang diganti sama persis
+    cek = dict(cek)
+    salah = [i for i, t in ganti.items() if cek.get(i) != t] + \
+            [i for i, t in lits if i not in ganti and cek.get(i) != t]
+    if salah:
+        for e, _ in daftar:
+            lap.lewati(e, f"global-metadata.dat: verifikasi gagal ({len(salah)} literal tidak cocok) -> asli dipakai")
+        return 0
+    with open(meta, "wb") as f:
+        f.write(baru)
+    lap.dipakai += len(ganti)
+    return 1
 
 
 def _crc_nol(data, unicode_=False):
@@ -551,6 +693,9 @@ def unity_inject(pr, entries, lap):
     unitypy()
     src = UnitySumber(pr)
     pola = KODE_UNITY
+    lit = [e for e in entries if e["file"].endswith("::lit")]
+    entries = [e for e in entries if not e["file"].endswith("::lit")]
+    n_lit = il2cpp_inject(pr, lit, lap) if lit else 0
     per_berkas = {}
     for e in entries:
         tl = terjemahan_valid(e, pola, lap)
@@ -694,7 +839,7 @@ def unity_inject(pr, entries, lap):
         lap.dipakai += dipakai
         n_file += 1
     unity_matikan_crc(pr, bundle_diubah)
-    return n_file
+    return n_file + n_lit
 
 
 def _verifikasi_unity(env2, cek):

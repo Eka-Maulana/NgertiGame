@@ -205,7 +205,7 @@ Catatan:
 | Engine | Yang dibaca | Cara menulis |
 |---|---|---|
 | RPG Maker 2000/2003 | `RPG_RT.ldb` (database: aktor, skill, item, musuh, istilah sistem, common event) dan `Map*.lmu` (pesan, pilihan, nama) | Struktur LCF dibangun ulang; ukuran chunk diperbarui. Pesan dibungkus `SET rm2k_lebar` (50 huruf, 38 bila ada wajah), 4 baris per kotak. Encoding dari `RPG_RT.ini`, kalau tidak ada ditebak (Shift-JIS/GBK/…) |
-| Wolf RPG Editor | `Data/MapData/*.mps`, `Data/BasicData/CommonEvent.dat`, `DataBase.dat`/`CDataBase.dat`/`SysDatabase.dat` (termasuk header terenkripsi lama) | String diganti di tempat; pesan dibungkus `SET wolf_lebar` (50). Kode `\c[n]`, `\self[n]`, `\cdb[…]` dijaga |
+| Wolf RPG Editor | `Data/MapData/*.mps`, `Data/BasicData/CommonEvent.dat`, `DataBase.dat`/`CDataBase.dat`/`SysDatabase.dat` (termasuk header terenkripsi lama), juga di dalam arsip `Data.wolf` / `Data/*.wolf` (DXA v5/v6/v8, kunci bawaan Wolf) lewat inti Rust (pustaka fenriir) | String diganti di tempat; pesan dibungkus `SET wolf_lebar` (50). Kode `\c[n]`, `\self[n]`, `\cdb[…]` dijaga. Arsip `.wolf` dibangun ulang dengan kunci, urutan dan kompresi asli lalu dibuka ulang untuk verifikasi; file data berlapis (Wolf 3.x LZ4/Pro) dibuka & ditutup lagi oleh fenriir, teks UTF-8 (penanda `U`) ditulis UTF-8 |
 | Twine | file `.html` berisi `<tw-storydata>` (SugarCube & Harlowe) | Per baris passage; tujuan link, makro `<<…>>`, hook Harlowe, tag HTML, variabel `$x` dijaga. `[[teks]]` diubah jadi `[[terjemahan|teks]]` supaya tujuan tetap |
 | Unreal Engine 4/5 | `.locres` lepas di `Content/Localization/<Target>/<bahasa>/` atau di dalam `.pak` (v1–v11, zlib/gzip) | Lepas: ditimpa. Di `.pak`: dibuat **patch pak kecil** `<nama>_OCT_P.pak` di folder `Paks` yang sama (pak asli tidak disentuh). Kode `{Nama}`, `<Tag>…</>`, `|plural(…)` dijaga |
 | GameMaker | `data.win` / `game.droid` / `game.unx` / `game.ios` (tabel string STRG) | Terjemahan yang muat ditulis di tempat; yang lebih panjang ditaruh di ujung file (di dalam chunk terakhir) dan pointer STRG diarahkan ke sana, jadi data lain tidak bergeser |
@@ -223,7 +223,7 @@ Catatan:
   - Godot ditambah jalur node (`../Player`, `HUD/HealthBar`); Unreal ditambah jalur aset `/Game/…`;
   - RPG Maker 2000/2003 tanpa aturan pengenal (nama database biasa bisa mirip pengenal).
   Nama tokoh tidak pernah disaring. Bila ada baris yang keliru tersaring, buka bagian **Dilewati** di editor lalu tekan **Bukan kode: terjemahkan**; tandanya bertahan walau Ekstrak diulang.
-- **Belum didukung**: SRPG Studio (format proyek berversi + enkripsi; perlu ±5.600 baris parser yang tidak bisa diuji tanpa game asli), RPG Developer Bakin (data terenkripsi), Wolf RPG `.wolf` terkemas dan Wolf 3.x (enkripsi baru). Naninovel diproses lewat jalur Unity umum (teks di aset yang punya typetree).
+- **Belum didukung**: SRPG Studio (format proyek berversi + enkripsi; perlu ±5.600 baris parser yang tidak bisa diuji tanpa game asli), RPG Developer Bakin (data terenkripsi), Wolf 3.x yang tata letak peta/database-nya berbeda dari 2.x (arsip & lapisannya sudah bisa dibuka, tetapi belum diuji dengan game 3.x asli) dan Wolf Pro yang kuncinya khusus per game. Naninovel diproses lewat jalur Unity umum (teks di aset yang punya typetree).
 
 ### Isi satu file bagian
 
@@ -575,7 +575,7 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
 | Menu tampil teks Jepang lagi setelah menu 2 | Terjemahannya terlalu lebar untuk kotak menu, jadi dikembalikan ke asli. Filter **UI dikembalikan ke asli** di editor, isi versi pendek, atau naikkan Pengaturan 30. |
 | APK hasil tidak bisa dipasang | Pasang `apksigner openjdk-17`, lalu menu K lagi. Pemasangan pertama: uninstall game asli dulu (tanda tangan berbeda). `.apks` dipasang dengan SAI. |
 | Godot: teks belum berubah di game | Pilih bahasa yang diterjemahkan (pesan saat Ekstrak, biasanya English) di pengaturan game. Teks yang ditulis langsung di skrip `.gd` memang tidak ikut. |
-| Unity: "UnityPy belum terpasang" | `pip install UnityPy`. Game IL2CPP tetap bisa selama teksnya ada di aset (TextAsset/I2/Localization). |
+| Unity: "UnityPy belum terpasang" | `pip install UnityPy`. Game IL2CPP: teks di aset dan kalimat di `global-metadata.dat` (bila tidak dienkripsi). |
 | Kamus global berisi hasil buruk dari satu game | Menu 9 → **Hapus kontribusi game ini**, perbaiki di editor, lalu Inject lagi. |
 
 ---
@@ -624,7 +624,8 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
   - Unity Localization (StringTable bahasa sumber).
   - Komponen bertypetree seperti TextMeshPro (`m_text`) dan field teks lain.
 - Aset `.split0/.split1/...` digabung lalu dipecah lagi dengan ukuran yang sama. Bundle (`.bundle`, Addressables) diproses; pemeriksaan CRC di catalog dimatikan otomatis bila bundle berubah.
-- **Tidak ikut**: teks di dalam kode (DLL/IL2CPP).
+- **Teks di kode IL2CPP**: kalimat di tabel string literal `global-metadata.dat` ikut diambil ke bagian **Teks di kode (IL2CPP)** (hanya yang berbentuk kalimat: minimal dua kata atau berhuruf Jepang/Mandarin/Korea; nama file, kunci, format dan SQL dilewati). Inject menulis semua literal ke blok data baru di ujung file dan memperbarui header serta tabel, jadi bagian metadata lain tidak bergeser; hasilnya diperiksa literal demi literal. Metadata yang dienkripsi game dilewati. String yang dipakai game sebagai kunci bisa ikut terambil: bila perilaku game berubah, lepas bagian itu dari Inject. Mati: `SET unity_teks_kode false`.
+- **Tidak ikut**: teks di kode Mono (`Assembly-CSharp.dll`).
 - **File bagian**: banyak game Unity menyimpan satu kalimat per objek MonoBehaviour. Objek-objek berurutan dikumpulkan ke `dialog/<folder>_Kumpulan_NNN.json` (sekitar 300 baris, satu objek tidak pernah dipecah), jadi editor tidak lagi berisi ratusan file berisi satu baris. Proyek lama dipindah otomatis saat dibuka: terjemahan, tanda **Selesai diperiksa**/**Diedit**, pilihan bagian Inject, dan cakupan Uji main ikut pindah (file kumpulan baru bertanda selesai hanya bila semua file asalnya sudah selesai). Inject tetap per objek.
 
 ### APK (semua engine yang didukung)

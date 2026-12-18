@@ -56,6 +56,7 @@ DEFAULT = {
     "riwayat_maks": 5,            # jumlah titik pulih Inject yang disimpan (game dalam kemasan besar: maks 2)
     "gunakan_rust_core": True,    # pakai pustaka inti Rust (ngerti_core) bila ada: XOR/RGSS/Unity/zstd/glosarium lebih cepat
     "unity_pindai_biner": True,   # Unity: pindai string di MonoBehaviour tanpa typetree (data skrip mentah)
+    "unity_teks_kode": True,      # Unity IL2CPP: ambil kalimat dari string literal global-metadata.dat (teks di kode)
     "verifikasi_pasca_kompilasi": True,  # cek APK hasil (perataan .so/arsc, tanda tangan) setelah dibuat
     "batas_ruang_kosong_gb": 2.0,  # peringatan bila sisa ruang setelah proses besar di bawah angka ini (GB)
     "auto_arsip_proyek_hari": 30,  # proyek tidak disentuh lebih dari N hari dengan progres < 10% = terbengkalai
