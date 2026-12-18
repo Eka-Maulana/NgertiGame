@@ -2246,6 +2246,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     root = document.createElement('div');
     root.id = 'ocg-root';
     root.innerHTML = '<div id="ocg-topbar">' +
+      '<button type="button" class="ocg-pill" id="ocg-btn-menu" style="display:none">\u2630 Menu</button>' +
       '<button type="button" class="ocg-pill" id="ocg-btn-vis">\uD83C\uDFAE Sembunyikan</button>' +
       '<button type="button" class="ocg-pill" id="ocg-btn-atur">\uD83D\uDD79 Atur</button></div>' +
       '<div id="ocg-pad-area"></div><div id="ocg-atur"></div>';
@@ -2265,6 +2266,11 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       syncVis();
     });
     btnAtur.addEventListener('click', function () { panel.classList.contains('on') ? tutupAtur() : bukaAtur(); });
+    btnMenu = document.getElementById('ocg-btn-menu');
+    btnMenu.addEventListener('click', function () { if (bukaMenu) { tutupAtur(); bukaMenu(); } });
+    // menu game (js/ocg_menu.js) bisa dimuat lebih dulu atau sesudah gamepad
+    if (!bukaMenu && window.__OCG_MENU__ && window.__OCG_MENU__.buka) bukaMenu = window.__OCG_MENU__.buka;
+    syncMenu();
     panel.addEventListener('click', function (e) { if (e.target === panel) tutupAtur(); });
 
     padArea.addEventListener('touchstart', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
@@ -2282,6 +2288,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     btnVis.classList.toggle('aktif', isEditMode);
     btnVis.textContent = isEditMode ? '\u2713 Simpan posisi' : (isVisible ? '\uD83C\uDFAE Sembunyikan' : '\uD83C\uDFAE Pad');
     btnAtur.style.display = isEditMode ? 'none' : 'inline-block';
+    if (typeof syncMenu === 'function') syncMenu();
     root.classList.toggle('mode-edit', isEditMode);
     if (!isVisible) releaseAllInputs();
   }
@@ -2535,8 +2542,16 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     ubahDanSimpan();
   }
 
+  // tombol "Menu" di bar atas: jalan pasti ke menu game saat tombol menu di pojok disembunyikan
+  var btnMenu = null, bukaMenu = null, menuTampil = false;
+  function syncMenu() {
+    if (!btnMenu) return;
+    btnMenu.style.display = (bukaMenu && menuTampil && !isEditMode) ? 'inline-block' : 'none';
+  }
   window.__OCG_PAD__ = {
     bukaAtur: function () { if (root) bukaAtur(); },
+    pasangMenu: function (fn) { bukaMenu = fn; syncMenu(); },
+    tampilMenu: function (v) { menuTampil = !!v; syncMenu(); },
     tampil: function (v) { if (!root) return; isVisible = !!v; localStorage.setItem('ocg_gamepad_visible', isVisible ? 'true' : 'false'); syncVis(); },
     cfg: function () { return cfg; },
     tombolPC: function (keyCode) { return cariTombolPC(keyCode); },

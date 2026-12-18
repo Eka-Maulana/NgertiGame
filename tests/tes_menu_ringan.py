@@ -410,7 +410,8 @@ class Scene_Map {}
 const aktor = { hp: 1, mhp: 50, mp: 0, mmp: 9, level: 3, setHp(v) { this.hp = v; }, setMp(v) { this.mp = v; }, recoverAll() { this.hp = 50; }, maxLevel: () => 99, changeLevel(v) { this.level = v; } };
 let tembusan = false;
 const g = { __OCG_PAD_CFG__: { controlMode: 'gamepad' }, __OCG_MENU_CFG__: { engine: 'MV', gold: true, fpsCap: true, cheat: true },
-  document: doc, KeyboardEvent, Scene_Map, setTimeout: () => 0, setInterval: () => 1, clearInterval() {}, clearTimeout() {}, innerWidth: 800, innerHeight: 450, addEventListener() {},
+  document: doc, KeyboardEvent, Scene_Map, setTimeout: () => 0, setInterval: () => 1, clearInterval() {}, clearTimeout() {}, innerWidth: 800, innerHeight: 450,
+  wls: {}, addEventListener(t, f, o) { (g.wls[t] = g.wls[t] || []).push([f, o]); },
   localStorage: { getItem: k => (k in toko ? toko[k] : null), setItem: (k, v) => { toko[k] = String(v); }, removeItem: k => { delete toko[k]; } },
   Input: { _currentState: {}, keyMapper: {}, clear() {} }, TouchInput: { _onTouchStart() {} },
   SceneManager: { _scene: new Scene_Map(), _deltaTime: 1 / 60 }, $gameSwitches: { setValue() {}, value() {} },
@@ -425,6 +426,24 @@ $('ocg-m-dewa').click(); cek(aktor.hp === 50 && $('ocg-m-dewa').textContent === 
 $('ocg-m-tembus').click(); cek(tembusan && $('ocg-m-tembus').classList.contains('on'), 'tembus dari menu');
 $('ocg-m-level').click(); cek(aktor.level === 13, 'level dari menu');
 $('ocg-m-pad').click(); cek(!$('ocg-menu-panel').classList.contains('on') && $('ocg-atur').classList.contains('on'), 'menu -> panel atur kontroler');
+// sembunyikan tombol menu: menu tetap bisa dibuka (pojok kiri atas, 3 jari, tombol Menu di bar gamepad)
+$('ocg-atur').classList.remove('on');
+cek($('ocg-btn-menu') && $('ocg-btn-menu').style.display === 'none', 'tombol Menu gamepad tersembunyi selama tombol menu tampil');
+$('ocg-menu-btn').click(); $('ocg-m-sembunyi').click();
+cek($('ocg-menu-btn').classList.contains('sembunyi') && $('ocg-m-sembunyi').textContent === 'Tampilkan tombol menu', 'tombol menu disembunyikan');
+cek(/pojok kiri atas/.test($('ocg-m-pesan').textContent) && JSON.parse(toko.ocg_menu_v1).tombol === false, 'pesan cara membuka lagi');
+cek($('ocg-btn-menu').style.display === 'inline-block', 'tombol Menu muncul di bar gamepad');
+$('ocg-m-tutup').click(); cek(!$('ocg-menu-panel').classList.contains('on'), 'menu ditutup');
+$('ocg-menu-btn').click(); cek($('ocg-menu-panel').classList.contains('on'), 'pojok kiri atas tetap membuka menu');
+$('ocg-m-tutup').click();
+$('ocg-btn-menu').click(); cek($('ocg-menu-panel').classList.contains('on'), 'tombol Menu di bar gamepad membuka menu');
+$('ocg-m-tutup').click();
+const tiga = (g.wls.touchstart || []).filter(x => x[1] && x[1].capture);
+cek(tiga.length === 1, 'ketuk 3 jari didengar di fase capture window');
+tiga[0][0]({ touches: [{}, {}] }); cek(!$('ocg-menu-panel').classList.contains('on'), '2 jari tidak membuka menu');
+tiga[0][0]({ touches: [{}, {}, {}] }); cek($('ocg-menu-panel').classList.contains('on'), '3 jari membuka menu');
+$('ocg-m-sembunyi').click();
+cek(!$('ocg-menu-btn').classList.contains('sembunyi') && $('ocg-btn-menu').style.display === 'none', 'tombol menu tampil lagi');
 console.log('ok');
 """
 f_menu = os.path.join(R, "menu.js"); tulis(f_menu, P.JS_OCG_MENU)
@@ -435,5 +454,5 @@ assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
 print("  ok: panel Atur kontroler (jenis, transparansi, ukuran, tambah/ganti/nama/hapus tombol PC, ubah posisi, bawaan)")
 r = subprocess.run([node, f2, f_pad, f_menu, DOM], capture_output=True, text=True)
 assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
-print("  ok: menu game (cheat dari menu, tombol Atur kontroler membuka panel gamepad)")
+print("  ok: menu game (cheat, Atur kontroler, tombol menu disembunyikan tetap bisa dibuka lagi)")
 print("LULUS tes_menu_ringan")

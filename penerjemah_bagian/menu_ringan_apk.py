@@ -566,7 +566,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     gaya.textContent = [
       '#ocg-menu-btn { position: fixed; left: 6px; top: 6px; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); width: 36px; height: 36px; border-radius: 50%; background: rgba(0,0,0,0.6) url("data:image/png;base64,__OCG_IKON__") center / 30px 30px no-repeat; border: 1px solid rgba(255,255,255,0.3); opacity: 0.5; z-index: 100010; padding: 0; }',
       '#ocg-menu-btn:active { opacity: 0.9; }',
-      '#ocg-menu-btn.sembunyi { display: none; }',
+      '#ocg-menu-btn.sembunyi { opacity: 0 !important; background: none; border-color: transparent; }',
       '#ocg-fps { position: fixed; left: 48px; top: 13px; left: calc(48px + env(safe-area-inset-left)); top: calc(13px + env(safe-area-inset-top)); padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,0.55); color: #7dff9a; font: 700 12px monospace; z-index: 100010; pointer-events: none; display: none; }',
       '#ocg-fps.on { display: block; }',
       '#ocg-menu-panel { position: fixed; inset: 0; background: rgba(6,10,24,0.72); z-index: 100011; display: none; align-items: center; justify-content: center; padding: 16px; font-family: sans-serif; }',
@@ -602,7 +602,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     h += '<div class="ocg-m-baris" id="ocg-m-pad-baris" style="display:none"><button type="button" class="ocg-m-b" id="ocg-m-pad">Atur kontroler</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sembunyi">Sembunyikan tombol menu</button></div>' +
       '<div class="ocg-m-pesan" id="ocg-m-pesan"></div>' +
-      '<div class="ocg-m-kecil">Ketuk layar dengan 3 jari untuk membuka menu ini kapan saja.</div></div>';
+      '<div class="ocg-m-kecil">Walau tombolnya disembunyikan, menu ini tetap bisa dibuka: ketuk pojok kiri atas (tempat tombol tadi), ketuk layar dengan 3 jari, atau ketuk \u2630 Menu di bar gamepad.</div></div>';
     panel.innerHTML = h;
     [btn, panel].forEach(function (el) {
       ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointerup', 'wheel']
@@ -622,6 +622,8 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       f.textContent = st.fps ? 'FPS tampil' : 'Tampilkan FPS';
       panel.querySelectorAll('[data-cap]').forEach(function (b) { b.classList.toggle('on', Number(b.getAttribute('data-cap')) === st.cap); });
       btn.classList.toggle('sembunyi', !st.tombol);
+      D.getElementById('ocg-m-sembunyi').textContent = st.tombol ? 'Sembunyikan tombol menu' : 'Tampilkan tombol menu';
+      if (G.__OCG_PAD__ && G.__OCG_PAD__.tampilMenu) G.__OCG_PAD__.tampilMenu(!st.tombol);
       fpsEl.classList.toggle('on', st.fps);
       var dw = D.getElementById('ocg-m-dewa');
       if (dw) { dw.classList.toggle('on', dewa); dw.textContent = dewa ? 'God mode: nyala' : 'God mode'; }
@@ -664,14 +666,17 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       b.addEventListener('click', function () { pesan(aturCap(Number(b.getAttribute('data-cap')))); segarkan(); });
     });
     D.getElementById('ocg-m-sembunyi').addEventListener('click', function () {
-      st.tombol = false; tulis(); segarkan(); tutup();
+      st.tombol = !st.tombol; tulis(); segarkan();
+      pesan(st.tombol ? { ok: true, pesan: 'Tombol menu tampil lagi.' }
+                      : { ok: true, pesan: 'Tombol disembunyikan. Buka menu lagi dengan mengetuk pojok kiri atas atau ketuk 3 jari.' });
     });
-    D.addEventListener('touchstart', function (e) {
-      if (e.touches && e.touches.length === 3) {
-        if (!st.tombol) { st.tombol = true; tulis(); }
-        buka();
-      }
-    }, { passive: true });
+    // ketuk 3 jari: didengar di fase capture pada window, jadi tetap terbaca walau jari menyentuh gamepad
+    // (tombol gamepad menghentikan sentuhan agar tidak sampai ke game)
+    (G.addEventListener ? G : D).addEventListener('touchstart', function (e) {
+      if (e.touches && e.touches.length >= 3 && !panel.classList.contains('on')) buka();
+    }, { passive: true, capture: true });
+    G.__OCG_MENU__.buka = buka;
+    if (G.__OCG_PAD__ && G.__OCG_PAD__.pasangMenu) G.__OCG_PAD__.pasangMenu(buka);
 
     var jam = null, awalHitung = 0, awalWaktu = 0;
     function jalankanFps() {
