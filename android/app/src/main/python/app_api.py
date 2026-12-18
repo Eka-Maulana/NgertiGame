@@ -23,6 +23,7 @@ warnings.simplefilter("ignore", ResourceWarning)   # peringatan teknis Python, b
 
 P = None                  # modul penerjemah (diimpor di siapkan)
 _ROOT = ""
+_ROOT_LAMA = ""            # folder kerja sebelum siapkan() terakhir (tampilan dibuat ulang = folder sama)
 _PINDAH_GAME = None        # hasil pindahkan_game_lama() saat aplikasi dibuka (None = tidak ada yang dijalankan)
 _DIR_PY = os.path.dirname(os.path.abspath(__file__))
 
@@ -68,8 +69,8 @@ def _catat_waktu(nama, dt):
 
 def siapkan(root, dir_bin="", penanda=None):
     """Dipanggil sekali saat aplikasi dibuka (dan saat folder kerja diganti)."""
-    global P, _ROOT
-    _ROOT = os.path.abspath(root)
+    global P, _ROOT, _ROOT_LAMA
+    _ROOT_LAMA, _ROOT = _ROOT, os.path.abspath(root)
     os.makedirs(_ROOT, exist_ok=True)
     os.environ["PENERJEMAH_ROOT"] = _ROOT
     os.environ.setdefault("COLUMNS", "46")
@@ -87,6 +88,13 @@ def siapkan(root, dir_bin="", penanda=None):
     except Exception:
         pass
     t0 = time.time()
+    if P is not None and _proses_jalan() and _ROOT_LAMA == _ROOT:
+        # Tampilan aplikasi dibuat ulang (mis. Android menutupnya saat di latar) sementara terjemahan masih berjalan:
+        # modul TIDAK dimuat ulang, karena proses yang berjalan memakai modul dan pengaturan yang sama.
+        if penanda is not None:
+            P.PENANDA = penanda
+        WAKTU["muat_modul"] = 0
+        return {"versi": P.VERSI, "root": _ROOT}
     if P is None:
         import penerjemah as modul
         P = modul
@@ -296,9 +304,14 @@ def info():
                            or P.SET.get("penyedia_lain"))}
 
 
-def _persen(pr):
+def _proses_jalan():
+    """Ada proses (terjemahan, inject, dll.) yang sedang berjalan atau menunggu di antrean."""
+    return not K.selesai or bool(K.antre) or K.pindah
+
+
+def _persen(pr, ringan=False):
     try:
-        baris, sorot = P.status_game(pr)
+        baris, sorot = P.status_game(pr, ringan=ringan)
     except Exception as e:
         return [f"Status tidak terbaca: {e}"], None, None
     c = P._CACHE_STATUS.get(pr.file_json)
@@ -342,7 +355,7 @@ def _info_game(folder, d, catatan=""):
         pr.engine, pr.varian, pr.root = d["engine"], d.get("varian"), d.get("root")
         if P.ada_teks(pr):
             g["diekstrak"] = True
-            g["persen"] = _persen(pr)[2]
+            g["persen"] = _persen(pr, ringan=_proses_jalan())[2]   # selama proses jalan: angka terakhir, tanpa muat teks
     except Exception:
         pass
     return g

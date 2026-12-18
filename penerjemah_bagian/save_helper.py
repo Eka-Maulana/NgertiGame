@@ -1317,12 +1317,28 @@ def aksi_inject(pr, aktif=False):
         with open(f, "w", encoding="utf-8") as o:
             o.write("\n".join(f"{a} | {b} | {c}" for a, b, c in lap.dilewati))
         print(f"{len(lap.dilewati)} entri dilewati (teks asli dipakai). Rinciannya: {f}")
+        for alasan, jml in ringkas_alasan_dilewati(lap.dilewati):
+            print(f"  - {jml}x {alasan}")
+    pr.hasil_inject = {"dipakai": lap.dipakai, "file": n, "dilewati": len(lap.dilewati), "gambar": ng,
+                       "alasan": ringkas_alasan_dilewati(lap.dilewati)}
     titik = simpan_titik_pulih(pr, aktif)
     st["aktif"] = aktif
     tulis_status_inject(pr, st)
     if titik:
         print(f"Titik pulih dibuat: {titik} (menu 4 untuk membatalkan / kembali ke titik ini)")
     return True
+
+
+def ringkas_alasan_dilewati(dilewati, maks=3):
+    """Alasan entri dilewati Inject, dikelompokkan (rincian dalam kurung & nama file di depan dibuang)
+    -> [(alasan, jumlah)] terbanyak dulu."""
+    hit = Counter()
+    for _, _, alasan in dilewati:
+        a = re.sub(r"\s*\(.*$", "", str(alasan)).strip()
+        if ": " in a and " " not in a.split(": ", 1)[0]:          # "data.unity3d: gagal disimpan" -> "gagal disimpan"
+            a = a.split(": ", 1)[1]
+        hit[a or str(alasan)[:60]] += 1
+    return hit.most_common(maks)
 
 
 def sinkron_dari_status(pr):

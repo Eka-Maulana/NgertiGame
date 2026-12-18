@@ -572,12 +572,14 @@ def unity_inject(pr, entries, lap):
         data = _gabung(src.bagian_bersih(bagian))
         env = _env_dari(data)
         dipakai = 0
-        cek = {}
+        cek, asli_raw, dipakai_obj = {}, {}, {}
         for obj in env.objects:
             if obj.path_id not in per_obj:
                 continue
             daftar = per_obj[obj.path_id]
             try:
+                if not daftar[0][0]["path"].startswith("b/"):
+                    asli_raw[obj.path_id] = obj.get_raw_data()
                 if obj.type.name == "TextAsset":
                     d = obj.read()
                     teks, cara = _skrip_ta(d)
@@ -616,6 +618,7 @@ def unity_inject(pr, entries, lap):
                         d.script = nilai
                     d.save()
                     cek[obj.path_id] = ("ta", baru)
+                    dipakai_obj[obj.path_id] = len(gg)
                     dipakai += len(gg)
                 elif daftar[0][0]["path"].startswith("b/"):
                     raw = obj.get_raw_data()
@@ -628,8 +631,11 @@ def unity_inject(pr, entries, lap):
                             continue
                         gg[o] = (ada[o][0], tl)
                     if gg:
-                        obj.set_raw_data(unity_ganti_biner(raw, gg))
-                        cek[obj.path_id] = ("raw", sorted(tl for _, tl in gg.values()))
+                        asli_raw[obj.path_id] = raw
+                        baru_raw = unity_ganti_biner(raw, gg)
+                        obj.set_raw_data(baru_raw)
+                        cek[obj.path_id] = ("raw", baru_raw)
+                        dipakai_obj[obj.path_id] = len(gg)
                     dipakai += len(gg)
                 else:
                     tree = obj.read_typetree()
@@ -643,35 +649,43 @@ def unity_inject(pr, entries, lap):
                         n0 += 1
                     obj.save_typetree(tree)
                     cek[obj.path_id] = ("tree", [(json.loads(e["path"][2:]), tl) for e, tl in daftar])
+                    dipakai_obj[obj.path_id] = n0
                     dipakai += n0
             except Exception as ex:
                 for e, _ in daftar:
                     lap.lewati(e, f"objek Unity gagal diubah ({str(ex)[:60]})")
         if not cek:
             continue
-        try:
-            baru = _simpan_env(env)
-            env2 = _env_dari(baru)                      # verifikasi: muat ulang & bandingkan isi
-            for obj in env2.objects:
-                if obj.path_id not in cek:
-                    continue
-                jenis, isi = cek[obj.path_id]
-                if jenis == "ta":
-                    if _skrip_ta(obj.read())[0] != isi.lstrip("﻿"):
-                        raise ValueError("isi TextAsset tidak sama setelah disimpan")
-                elif jenis == "raw":
-                    t_baru = Counter(t for _, _, t in unity_pindai_biner(obj.get_raw_data(), saring=False))
-                    if any(t_baru[t] < n for t, n in Counter(isi).items()):
-                        raise ValueError("isi MonoBehaviour biner tidak sama setelah disimpan")
-                else:
-                    t = obj.read_typetree()
-                    for jalur, tl in isi:
-                        if _tree_ambil(t, jalur) != tl:
-                            raise ValueError("isi MonoBehaviour tidak sama setelah disimpan")
-        except Exception as ex:
-            for es in per_obj.values():
-                for e, _ in es:
-                    lap.lewati(e, f"{rel}: gagal disimpan/diverifikasi ({str(ex)[:60]}) -> asli dipakai")
+        # Simpan lalu verifikasi per objek. Objek yang gagal diverifikasi dikembalikan ke isi aslinya dan disimpan
+        # ulang, jadi satu objek bermasalah tidak lagi membatalkan semua terjemahan di file aset yang sama.
+        baru, galat_file = None, None
+        for _ in range(3):
+            try:
+                baru = _simpan_env(env)
+                gagal_obj = _verifikasi_unity(_env_dari(baru), cek)
+            except Exception as ex:
+                galat_file = str(ex)[:60]
+                break
+            if not gagal_obj:
+                break
+            for pid, alasan in gagal_obj.items():
+                for e, _ in per_obj.get(pid, []):
+                    lap.lewati(e, f"objek Unity gagal diverifikasi setelah disimpan ({alasan}) -> asli dipakai")
+                dipakai -= dipakai_obj.pop(pid, 0)
+                cek.pop(pid, None)
+                for obj in env.objects:
+                    if obj.path_id == pid and pid in asli_raw:
+                        obj.set_raw_data(asli_raw[pid])
+            if not cek:
+                break
+        else:
+            galat_file = "verifikasi tetap gagal setelah objek bermasalah dikembalikan"
+        if galat_file or not cek:
+            if galat_file:
+                for pid, es in per_obj.items():
+                    if pid in cek:
+                        for e, _ in es:
+                            lap.lewati(e, f"{rel}: gagal disimpan/diverifikasi ({galat_file}) -> asli dipakai")
             continue
         for p in _tulis_bagian(bagian, baru):
             if p not in bagian:
@@ -681,6 +695,34 @@ def unity_inject(pr, entries, lap):
         n_file += 1
     unity_matikan_crc(pr, bundle_diubah)
     return n_file
+
+
+def _verifikasi_unity(env2, cek):
+    """Muat ulang hasil simpan dan bandingkan isi tiap objek yang diubah -> {path_id: alasan} untuk yang tidak cocok.
+    MonoBehaviour biner dibandingkan byte demi byte dengan data yang ditulis (pindai ulang bisa salah membaca
+    bilangan di depan string sebagai string, sehingga terjemahan yang benar tampak hilang)."""
+    gagal = {}
+    for obj in env2.objects:
+        if obj.path_id not in cek:
+            continue
+        jenis, isi = cek[obj.path_id]
+        try:
+            if jenis == "ta":
+                if _skrip_ta(obj.read())[0] != isi.lstrip("\ufeff"):
+                    gagal[obj.path_id] = "isi TextAsset tidak sama"
+            elif jenis == "raw":
+                if obj.get_raw_data() != isi:
+                    gagal[obj.path_id] = "isi MonoBehaviour biner tidak sama"
+            else:
+                t = obj.read_typetree()
+                if any(_tree_ambil(t, jalur) != tl for jalur, tl in isi):
+                    gagal[obj.path_id] = "isi MonoBehaviour tidak sama"
+        except Exception as ex:
+            gagal[obj.path_id] = f"tidak terbaca: {str(ex)[:40]}"
+    hilang = set(cek) - {o.path_id for o in env2.objects}
+    for pid in hilang:
+        gagal[pid] = "objek hilang setelah disimpan"
+    return gagal
 
 
 def _tulis_bagian(bagian, data):

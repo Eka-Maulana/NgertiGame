@@ -24,6 +24,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import com.chaquo.python.Python
 import java.io.File
 import kotlin.concurrent.thread
@@ -41,6 +42,10 @@ class MainActivity : ComponentActivity() {
     /** Tombol kembali: dinonaktifkan oleh halaman bila tidak ada yang bisa ditutup (animasi kembali prediktif Android). */
     private lateinit var kembali: OnBackPressedCallback
 
+    /** Proses tampilan WebView mati saat aplikasi di latar; dibuat ulang di onStart. */
+    private var webMati = false
+    private var zoomTerakhir = 100
+
     val pilihBerkas = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         jembatan.berkasDipilih(uri)
     }
@@ -56,6 +61,7 @@ class MainActivity : ComponentActivity() {
 
         kembali = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (!webSiap()) { finish(); return }
                 web.evaluateJavascript("(window.tombolKembali && window.tombolKembali()) ? 1 : 0",
                     ValueCallback { v -> if (v == "0") finish() })   // hanya keluar bila halaman bilang boleh
             }
@@ -68,7 +74,7 @@ class MainActivity : ComponentActivity() {
      *  (mis. kehabisan memori): tanpa ini layar menjadi kosong. Python & proses yang berjalan tidak ikut diulang. */
     @SuppressLint("SetJavaScriptEnabled")
     private fun buatWeb() {
-        val zoom = if (::web.isInitialized) web.settings.textZoom else 100
+        val zoom = zoomTerakhir             // WebView lama mungkin sudah dihancurkan: jangan dibaca lagi
         web = WebView(this)
         val malam = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         web.setBackgroundColor(Color.parseColor(if (malam) "#0A1029" else "#EEF2FF"))
@@ -88,8 +94,12 @@ class MainActivity : ComponentActivity() {
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 (view?.parent as? ViewGroup)?.removeView(view)
                 view?.destroy()
-                Toast.makeText(this@MainActivity, "Tampilan dimuat ulang (memori HP penuh).", Toast.LENGTH_LONG).show()
-                buatWeb()
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    Toast.makeText(this@MainActivity, "Tampilan dimuat ulang (memori HP penuh).", Toast.LENGTH_LONG).show()
+                    buatWeb()
+                } else {
+                    webMati = true          // aplikasi di latar: tampilan baru dibuat saat dibuka lagi (onStart)
+                }
                 return true
             }
         }
@@ -99,6 +109,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (webMati) {                      // proses tampilan WebView mati selagi aplikasi ditinggal
+            webMati = false
+            buatWeb()
+        }
         Aplikasi.terlihat = true
         androidx.core.app.NotificationManagerCompat.from(this).cancel(Layanan.ID_SELESAI)
     }
@@ -113,7 +127,7 @@ class MainActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
-            if (::web.isInitialized) web.clearCache(false)
+            if (webSiap()) web.clearCache(false)
             thread(name = "ngerti-gc") {
                 try { Python.getInstance().getModule("app_api").callAttr("bebaskan_memori", level) } catch (_: Throwable) { }
             }
@@ -122,7 +136,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::web.isInitialized) {
+        if (webSiap()) {
             web.onResume()
             jalankanJs("window.onAktif && window.onAktif()")
         }
@@ -130,7 +144,7 @@ class MainActivity : ComponentActivity() {
 
     /** Aplikasi ditinggal: WebView berhenti menggambar & menjalankan animasi (proses Python tetap jalan di layanan). */
     override fun onPause() {
-        if (::web.isInitialized) web.onPause()
+        if (webSiap()) web.onPause()
         super.onPause()
     }
 
@@ -196,7 +210,8 @@ class MainActivity : ComponentActivity() {
     /** Ukuran huruf WebView + warna/ikon bilah status & navigasi sesuai mode yang dipilih di Pengaturan > Tampilan. */
     @Suppress("DEPRECATION")
     fun aturTampilan(gelap: Boolean, huruf: Int) {
-        if (!::web.isInitialized) return
+        if (!webSiap()) return
+        zoomTerakhir = huruf
         if (web.settings.textZoom != huruf) web.settings.textZoom = huruf
         val warna = if (gelap) Color.parseColor("#0A1029") else Color.parseColor("#EEF2FF")
         window.statusBarColor = warna
@@ -219,6 +234,9 @@ class MainActivity : ComponentActivity() {
     }
 
     fun jalankanJs(js: String) {
-        runOnUiThread { if (::web.isInitialized) web.evaluateJavascript(js, null) }
+        runOnUiThread { if (webSiap()) web.evaluateJavascript(js, null) }
     }
+
+    /** WebView ada dan belum dihancurkan (lihat onRenderProcessGone). */
+    private fun webSiap(): Boolean = ::web.isInitialized && !webMati
 }
