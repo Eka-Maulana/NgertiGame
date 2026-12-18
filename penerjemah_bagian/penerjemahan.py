@@ -505,6 +505,89 @@ def _lepas_meta(e):
         e.pop(k, None)
 
 
+# ---------- baris bersambung: satu kalimat/paragraf yang dipecah game ke beberapa entri ----------
+# Engine yang menyimpan per kotak pesan (RPG Maker, Tyrano, KiriKiri, NScripter, Ren'Py, Wolf) sudah digabung saat
+# Ekstrak. Engine lain (Unity, Godot, GameMaker, Unreal, VN biner per string) bisa memecah satu kalimat ke beberapa
+# string. Baris tetap terpisah (Inject tetap ke slot aslinya); AI diberi tahu bahwa baris-baris itu satu kalimat.
+MESIN_SUDAH_PER_PESAN = {"MV", "MZ", "RGSS", "RM2K", "TYRANO", "KIRIKIRI", "NSCRIPTER", "RENPY", "WOLF", "TWINE"}
+_BUKA_KURUNG, _TUTUP_KURUNG = "「『（(“【〈《", "」』）)”】〉》"
+_AKHIR_KALIMAT = re.compile(r"[。．.！!？?」』）)\"”’…‥~～♪★☆♥❤ー\-—―>»]\s*$")
+_AKHIR_KOMA = re.compile(r"[、，,;；:：]\s*$")
+
+
+def _kurung_terbuka(t):
+    return sum(t.count(c) for c in _BUKA_KURUNG) > sum(t.count(c) for c in _TUTUP_KURUNG)
+
+
+def _jalur_unity(path):
+    try:
+        j = json.loads(path[2:])
+    except ValueError:
+        return None
+    return j if isinstance(j, list) and j and isinstance(j[-1], int) else None
+
+
+def _bersebelahan(a, b):
+    """True = urutannya terbukti bersebelahan di struktur game (daftar, baris berkas, string biner);
+    False = terbukti tidak; None = tidak diketahui (hanya urutan entri)."""
+    pa, pb = str(a.get("path", "")), str(b.get("path", ""))
+    if pa[:2] != pb[:2]:
+        return None
+    if pa.startswith("t/"):
+        ja, jb = _jalur_unity(pa), _jalur_unity(pb)
+        if ja is None or jb is None:
+            return None
+        return len(ja) == len(jb) and ja[:-1] == jb[:-1] and jb[-1] == ja[-1] + 1
+    m_a, m_b = re.match(r"l/(\d+)/", pa), re.match(r"l/(\d+)/", pb)
+    if m_a and m_b:
+        return int(m_b.group(1)) == int(m_a.group(1)) + 1
+    m_a, m_b = re.fullmatch(r"b/(\d+)", pa), re.fullmatch(r"b/(\d+)", pb)
+    if m_a and m_b:
+        n = len(a["original"].encode("utf-8"))
+        return int(m_b.group(1)) == int(m_a.group(1)) + 4 + n + (4 - n % 4) % 4
+    return None
+
+
+def peta_lanjut(entries, engine):
+    """-> set indeks i yang melanjutkan kalimat entri i-1 (satu kalimat dipecah ke beberapa string)."""
+    if engine in MESIN_SUDAH_PER_PESAN:
+        return set()
+    hasil = set()
+    for i in range(1, len(entries)):
+        a, b = entries[i - 1], entries[i]
+        if a.get("file") != b.get("file") or a.get("kind") != "dialog" or b.get("kind") != "dialog":
+            continue
+        if b.get("pembicara") and b.get("pembicara") != a.get("pembicara"):
+            continue
+        ta, tb = a.get("original", "").strip(), b.get("original", "").strip()
+        if not ta or not tb or tb[0] in _BUKA_KURUNG or "\n\n" in ta:
+            continue
+        sebelah = _bersebelahan(a, b)
+        if sebelah is False:
+            continue
+        kuat = (_kurung_terbuka(ta) or _AKHIR_KOMA.search(ta) is not None or
+                (re.search(r"[A-Za-z0-9]$", ta) is not None and re.match(r"[a-z]", tb) is not None))
+        longgar = sebelah is True and len(ta) >= 4 and not _AKHIR_KALIMAT.search(ta)
+        if kuat or longgar:
+            hasil.add(i)
+    return hasil
+
+
+def rantai_lanjut(ids, lanjut):
+    """Kelompok ID berurutan dalam batch yang satu kalimat: [[12, 13, 14], ...]."""
+    out, cur = [], []
+    for i in ids:
+        if cur and i == cur[-1] + 1 and i in lanjut:
+            cur.append(i)
+        else:
+            if len(cur) > 1:
+                out.append(cur)
+            cur = [i]
+    if len(cur) > 1:
+        out.append(cur)
+    return out
+
+
 def terjemah(pr, paksa=None, alasan=None):
     """paksa=None: terjemahkan yang kosong (menu 2). paksa=set(id): terjemahkan ulang HANYA entri itu (pass kedua);
     bila gagal, terjemahan lama dipertahankan. alasan={id: [kode mutu]} dikirim sebagai petunjuk ke AI."""
@@ -737,10 +820,17 @@ def _terjemah(pr, paksa, alasan, lama):
     elif diulang:
         ringkas.append(f"{'Diulang':<14}: {diulang} baris masih sama dengan asli / masih berhuruf Jepang, diterjemahkan lagi")
     kelompok = {}
+    lanjut = peta_lanjut(entries, pr.engine)
+    if lanjut:
+        ringkas.append(f"{'Bersambung':<14}: {len(lanjut)} baris melanjutkan kalimat baris sebelumnya; "
+                       "AI menerjemahkannya sebagai satu kalimat, Inject tetap per baris")
 
     def kk(i):
-        """Kunci kelompok kembar; baris dengan beberapa arti tersimpan dikerjakan sendiri-sendiri (konteks beda)."""
-        return (kunci_kembar(entries[i]), i) if i in opsi else kunci_kembar(entries[i])
+        """Kunci kelompok kembar; baris dengan beberapa arti tersimpan dikerjakan sendiri-sendiri (konteks beda).
+        Potongan kalimat bersambung juga sendiri-sendiri: potongan yang sama bisa beda terjemahan di kalimat lain."""
+        if i in opsi or i in lanjut or i + 1 in lanjut:
+            return (kunci_kembar(entries[i]), i)
+        return kunci_kembar(entries[i])
 
     for i, e in enumerate(entries):
         if paksa is not None and i not in paksa:
@@ -836,6 +926,17 @@ def _terjemah(pr, paksa, alasan, lama):
                 sesudah.append(baris_konteks(j, dengan_tl=False))
             j += 1
         t = ""
+        rantai = rantai_lanjut(ids, lanjut)
+        awal_sambung = awal in lanjut and awal - 1 not in set_ids
+        akhir_sambung = akhir + 1 in lanjut and akhir + 1 not in set_ids
+        if rantai or awal_sambung or akhir_sambung:
+            t += ("BARIS BERSAMBUNG (game memecah satu kalimat ke beberapa baris; baris tetap terpisah di game):\n" +
+                  "".join(f"- ID {' + '.join(map(str, r))} adalah SATU kalimat\n" for r in rantai) +
+                  (f"- ID {awal} melanjutkan baris terakhir KONTEKS SEBELUMNYA\n" if awal_sambung else "") +
+                  (f"- kalimat ID {akhir} masih berlanjut di KONTEKS SESUDAHNYA\n" if akhir_sambung else "") +
+                  "Terjemahkan sebagai satu kalimat utuh yang mengalir, lalu bagi hasilnya ke ID yang sama dengan urutan "
+                  "yang sama: tiap ID berisi potongan lanjutannya (jangan kosong, jangan digabung ke satu ID, jangan diberi "
+                  "titik atau huruf besar di tengah kalimat).\n\n")
         if ctx:
             t += ("KONTEKS SEBELUMNYA (jangan diterjemahkan; 'asli => terjemahan' = yang sudah dipakai, ikuti gaya & kata gantinya):\n"
                   + "\n".join(ctx) + "\n\n")
@@ -1087,7 +1188,9 @@ def _terjemah(pr, paksa, alasan, lama):
         b, huruf = [], 0
         for i in (wakil if daftar is None else daftar):
             n = len(topeng_dari(i)[0])
-            if b and (huruf + n > SET["maks_karakter_batch"] or len(b) >= SET["maks_baris_batch"]):
+            sambung = i in lanjut and b and b[-1] == i - 1 and len(b) < SET["maks_baris_batch"] + 8 and \
+                huruf + n <= SET["maks_karakter_batch"] * 1.5
+            if b and not sambung and (huruf + n > SET["maks_karakter_batch"] or len(b) >= SET["maks_baris_batch"]):
                 yield b
                 b, huruf = [], 0
             b.append(i)
