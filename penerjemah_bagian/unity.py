@@ -383,6 +383,145 @@ def unity_ganti_biner(raw, ganti):
     return bytes(out)
 
 
+# ---------- aturan_unity.txt: aturan ambil teks Unity per game (dipakai saat Ekstrak DAN Inject) ----------
+TEMPLAT_ATURAN_UNITY = """# Aturan ambil teks Unity untuk game ini. Satu aturan per baris, '#' = catatan, baris kosong diabaikan.
+# Berlaku saat Ambil teks (Ekstrak) dan saat Inject. Jalankan Ambil teks lagi setelah mengubahnya.
+#
+#   ignore_asset: <pola>   lewati aset yang namanya cocok (pola * dan ?, huruf besar/kecil sama saja).
+#                          Dicocokkan ke nama file aset (mis. level3, sharedassets0.assets), jalur container
+#                          (mis. assets/dialog/bab1.asset) dan nama objek (m_Name).
+#   allow_asset: <pola>    izinkan aset ini walau cocok dengan ignore_asset.
+#   ignore_field: <nama>   MonoBehaviour bertypetree: jangan ambil field ini (mis. speakerId, key, m_Name).
+#   allow_field: <nama>    MonoBehaviour bertypetree: ambil semua teks di field ini walau biasanya dilewati.
+#   ignore_text: <regex>   abaikan baris yang cocok dengan regex (Python), mis. ^[A-Z0-9_]+$
+#
+# Contoh (hapus '#' di depan untuk memakainya):
+# ignore_asset: *_config*
+# ignore_asset: UnityEngine.*
+# allow_asset: dialog_config
+# ignore_field: speakerId
+# ignore_field: key
+# allow_field: description
+# ignore_text: ^SE_[0-9]+$
+"""
+
+
+def file_aturan_unity(pr):
+    return os.path.join(pr.kerja, "aturan_unity.txt")
+
+
+def buat_templat_aturan_unity(pr):
+    """Buat aturan_unity.txt berisi contoh (semua dalam komentar) bila belum ada. -> jalur file."""
+    f = file_aturan_unity(pr)
+    if not os.path.exists(f):
+        os.makedirs(pr.kerja, exist_ok=True)
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write(TEMPLAT_ATURAN_UNITY)
+    return f
+
+
+def urai_aturan_unity(teks):
+    """-> {"ignore_asset", "allow_asset", "ignore_field", "allow_field": [str], "ignore_text": [(pola, regex)],
+    "salah": [baris yang tidak dikenali / regex rusak]}"""
+    a = {k: [] for k in ("ignore_asset", "allow_asset", "ignore_field", "allow_field", "ignore_text", "salah")}
+    for b in (teks or "").splitlines():
+        b = b.strip()
+        if not b or b.startswith("#"):
+            continue
+        m = re.match(r"(ignore_asset|allow_asset|ignore_field|allow_field|ignore_text)\s*:\s*(.+)$", b, re.I)
+        if not m:
+            a["salah"].append(b)
+            continue
+        jenis, isi = m.group(1).lower(), m.group(2).strip()
+        if jenis == "ignore_text":
+            try:
+                a[jenis].append((isi, re.compile(isi)))
+            except re.error:
+                a["salah"].append(b)
+        elif jenis.endswith("_field"):
+            a[jenis].append(isi.lower())
+        else:
+            a[jenis].append(isi.lower())
+    return a
+
+
+def baca_aturan_unity(pr):
+    try:
+        with open(file_aturan_unity(pr), encoding="utf-8-sig") as f:
+            return urai_aturan_unity(f.read())
+    except OSError:
+        return urai_aturan_unity("")
+
+
+def periksa_aturan_unity(teks):
+    """Untuk aplikasi: -> (jumlah aturan sah, [baris salah])."""
+    a = urai_aturan_unity(teks)
+    return sum(len(v) for k, v in a.items() if k != "salah"), a["salah"]
+
+
+def _nama_field(k):
+    k = str(k).lower()
+    return {k, k[2:] if k.startswith("m_") else k, k.lstrip("_")}
+
+
+def aturan_unity_tolak(at, e):
+    """Satu sumber untuk Ekstrak & Inject: alasan entri ditolak aturan_unity.txt, atau None."""
+    if not at or not any(at[k] for k in ("ignore_asset", "ignore_field", "ignore_text")):
+        return None
+    if at["ignore_asset"]:
+        rel = e.get("file", "").split("::")[0].replace("\\", "/")
+        calon = {rel.lower(), os.path.basename(rel).lower()}
+        for x in (e.get("wadah"), e.get("nama_aset")):
+            if x:
+                calon |= {str(x).lower(), os.path.basename(str(x)).lower()}
+        kena = next((p for p in at["ignore_asset"] if any(fnmatch.fnmatchcase(c, p) for c in calon)), None)
+        if kena and not any(fnmatch.fnmatchcase(c, p) for p in at["allow_asset"] for c in calon):
+            return f"ignore_asset: {kena}"
+    if at["ignore_field"] and str(e.get("path", "")).startswith("t/"):
+        try:
+            kunci = set().union(*[_nama_field(k) for k in json.loads(e["path"][2:]) if isinstance(k, str)] or [set()])
+        except ValueError:
+            kunci = set()
+        if not (kunci & set(at["allow_field"])):
+            kena = next((f for f in at["ignore_field"] if _nama_field(f) & kunci), None)
+            if kena:
+                return f"ignore_field: {kena}"
+    for pola, rx in at["ignore_text"]:
+        if rx.search(e.get("original") or ""):
+            return f"ignore_text: {pola}"
+    return None
+
+
+def _tree_field_paksa(tree, nama, jalur=None, out=None):
+    """String di field yang dipaksa allow_field -> [(jalur, teks)]."""
+    out = [] if out is None else out
+    jalur = jalur or []
+    if isinstance(tree, dict):
+        for k, v in tree.items():
+            if isinstance(v, str):
+                if _nama_field(k) & nama and v.strip() and not re.fullmatch(r"[0-9.\s-]*", v):
+                    out.append((jalur + [k], v))
+            else:
+                _tree_field_paksa(v, nama, jalur + [k], out)
+    elif isinstance(tree, list) and len(tree) <= 20000:
+        for i, v in enumerate(tree):
+            if isinstance(v, str):
+                if _nama_field(jalur[-1] if jalur else "") & nama and v.strip():
+                    out.append((jalur + [i], v))
+            else:
+                _tree_field_paksa(v, nama, jalur + [i], out)
+    return out
+
+
+def _wadah_obj(obj):
+    """Jalur container aset (bundle/Addressables/Resources) milik objek, atau '' (scene/level tanpa container)."""
+    try:
+        c = obj.container
+        return c if isinstance(c, str) else ""
+    except Exception:
+        return ""
+
+
 def unity_ekstrak(pr):
     unitypy()
     src = UnitySumber(pr)
@@ -392,6 +531,24 @@ def unity_ekstrak(pr):
     pindai_b = SET.get("unity_pindai_biner", True)
     st_locale = set()
     calon_st = []                      # StringTable ditunda: hanya locale sumber yang diterjemahkan
+    buat_templat_aturan_unity(pr)
+    at = baca_aturan_unity(pr)
+    if at["salah"]:
+        print(f"  [!] aturan_unity.txt: {len(at['salah'])} baris tidak dikenali, diabaikan: " + "; ".join(at["salah"][:3]))
+    ditolak = Counter()
+
+    def tambah(e, obj, nama=""):
+        w = _wadah_obj(obj)
+        if w:
+            e["wadah"] = w
+        if nama:
+            e["nama_aset"] = nama
+        r = aturan_unity_tolak(at, e)
+        if r:
+            ditolak[r] += 1
+            return
+        entries.append(e)
+
     for rel, bagian in src.daftar:
         try:
             env = _env_dari(_gabung(src.bagian_bersih(bagian)))
@@ -437,7 +594,7 @@ def unity_ekstrak(pr):
                     e["grup"] = f"{nama} ({os.path.basename(rel)})"
                     if pem:
                         e["pembicara"] = pem
-                    entries.append(e)
+                    tambah(e, obj, nama)
             else:
                 try:
                     tree = obj.read_typetree()
@@ -455,7 +612,7 @@ def unity_ekstrak(pr):
                     for o, u, v in isi_b:
                         e = entri(berkas, f"b/{o}", v, "dialog")
                         e["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
-                        entries.append(e)
+                        tambah(e, obj)
                     continue
                 if not isinstance(tree, dict):
                     continue
@@ -466,13 +623,17 @@ def unity_ekstrak(pr):
                     calon_st.append((loc, berkas, nama, rel, tree))
                     continue
                 jenis_s, isi = unity_teks_mb(tree, _locale_unity(["en", "ja"]))
+                if at["allow_field"] and jenis_s == "mb":
+                    sudah = {json.dumps(j) for j, *_ in isi}
+                    isi += [(j, v, "dialog", "") for j, v in _tree_field_paksa(tree, set(at["allow_field"]))
+                            if json.dumps(j) not in sudah]
                 if isi:
                     statistik["I2 Localization" if jenis_s.startswith("i2") else "MonoBehaviour"] += 1
                 for jalur, v, kind, pem in isi:
                     e = entri(berkas, "t/" + json.dumps(jalur, ensure_ascii=False), v, kind)
                     e["grup"] = (f"I2 Localization [{jenis_s[3:]}]" if jenis_s.startswith("i2") else
                                  f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})")
-                    entries.append(e)
+                    tambah(e, obj, nama)
     if calon_st:
         loc = _locale_unity(sorted(st_locale))
         for l, berkas, nama, rel, tree in calon_st:
@@ -483,7 +644,13 @@ def unity_ekstrak(pr):
             for jalur, v, kind, _ in isi:
                 e = entri(berkas, "t/" + json.dumps(jalur, ensure_ascii=False), v, kind)
                 e["grup"] = f"Tabel {nama} [{loc}]"
-                entries.append(e)
+                if nama:
+                    e["nama_aset"] = nama
+                r = aturan_unity_tolak(at, e)
+                if r:
+                    ditolak[r] += 1
+                else:
+                    entries.append(e)
         print(f"  Unity Localization: bahasa {', '.join(sorted(st_locale))} -> yang diterjemahkan: [{loc}] "
               "(di dalam game pilih bahasa itu).")
     for k, n in statistik.most_common():
@@ -494,7 +661,15 @@ def unity_ekstrak(pr):
               f"{tanpa_tree_ok[0]} di antaranya berisi teks yang ditemukan lewat pindai biner "
               "(panjang & padding 4-byte ditulis ulang saat Inject).")
     if pr.unity_info["backend"] == "IL2CPP" and SET.get("unity_teks_kode", True):
-        entries += il2cpp_ekstrak(pr)
+        for e in il2cpp_ekstrak(pr):
+            r = aturan_unity_tolak(at, e)
+            if r:
+                ditolak[r] += 1
+            else:
+                entries.append(e)
+    if ditolak:
+        print(f"  aturan_unity.txt: {sum(ditolak.values())} baris tidak diambil ("
+              + ", ".join(f"{n}x {a}" for a, n in ditolak.most_common(4)) + ")")
     for alasan, n in gagal.most_common(5):
         print(f"  [Dilewati] {n} file: {alasan}")
     return entries
@@ -693,6 +868,15 @@ def unity_inject(pr, entries, lap):
     unitypy()
     src = UnitySumber(pr)
     pola = KODE_UNITY
+    at = baca_aturan_unity(pr)
+    sah = []
+    for e in entries:
+        r = aturan_unity_tolak(at, e)
+        if r and (e.get("translation") or "").strip() and e["translation"] != e["original"]:
+            lap.lewati(e, f"diblokir aturan_unity.txt ({r}) -> asli dipakai")
+        elif not r:
+            sah.append(e)
+    entries = sah
     lit = [e for e in entries if e["file"].endswith("::lit")]
     entries = [e for e in entries if not e["file"].endswith("::lit")]
     n_lit = il2cpp_inject(pr, lit, lap) if lit else 0

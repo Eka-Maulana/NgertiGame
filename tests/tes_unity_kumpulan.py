@@ -16,17 +16,19 @@ def obj(bundle, pid, n, tl=""):
              "translation": tl, "kind": "dialog", "grup": f"Dialog{pid} ({bundle})"} for i in range(n)]
 
 
-# 1) pengelompokan deterministik: 700 objek x 1 baris + 1 objek besar -> sedikit file, objek besar tidak dipecah
+# 1) pengelompokan deterministik: 700 objek x 1 baris di satu aset + 1 objek besar di aset lain -> sedikit file,
+#    objek besar tidak dipecah, objek dari aset berbeda tidak digabung
 es = []
 for k in range(700):
-    es += obj(f"b{k // 7:03d}", k, 1)
+    es += obj("level1", k, 1)
 es += obj("besar", 9999, 450)
 P.kelompokkan_unity(es, "UNITY")
 rels = {P.bagian_untuk(e, "UNITY")[0] for e in es}
 assert len(rels) == 4, rels                                   # 300 + 300 + 100 + 450 (objek besar utuh)
 besar = {P.bagian_untuk(e, "UNITY")[0] for e in es if "besar" in e["file"]}
 assert len(besar) == 1, besar
-assert all(r.startswith("dialog/bin_Data_Kumpulan_") for r in rels), rels
+assert all(r.startswith("dialog/bin_Data_level1_Kumpulan_") for r in rels if r not in besar), rels
+assert besar == {"dialog/bin_Data_besar_Kumpulan_001.json"}, besar
 assert P.kelompokkan_unity(es, "UNITY") == 0, "hasil sama bila dihitung ulang"
 assert P.kelompokkan_unity(es, "GODOT") == 0 and all("kel" in e for e in es)
 print("  ok: objek Unity dikumpulkan, objek besar tidak dipecah")
@@ -55,11 +57,11 @@ json.dump({rel_lama[1]: ["x|1"], rel_lama[2]: ["x|2"]}, open(P.file_cakupan(pr),
 
 data = P.muat_teks(pr)
 baru = sorted(os.listdir(os.path.join(pr.dir_teks, "dialog")))
-assert baru == ["bin_Data_Kumpulan_001.json"], baru
-rb = "dialog/bin_Data_Kumpulan_001.json"
+assert baru == ["bin_Data_aa_Kumpulan_001.json"], baru
+rb = "dialog/bin_Data_aa_Kumpulan_001.json"
 d = json.load(open(os.path.join(pr.dir_teks, "dialog", baru[0]), encoding="utf-8"))
 assert d["jumlah"] == 12 and d["selesai"] == 6 and len(d["grup"]) == 12, (d["jumlah"], d["selesai"], len(d["grup"]))
-assert d["bagian"] == "Dialog - bin/Data/Kumpulan 001"
+assert d["bagian"] == "Dialog - bin/Data/aa Kumpulan 001"
 t = json.load(open(os.path.join(pr.kerja, "tanda_editor.json")))
 assert rb in t and "s" not in t[rb] and t[rb]["e"] == 5000, t       # belum semua selesai -> tidak ditandai selesai
 assert not any(r in t for r in rel_lama), t
@@ -153,13 +155,18 @@ es = [dict(P.entri("bin/Data/a::1", "b/8", "UnityEngine.Object, UnityEngine", "d
       dict(P.entri("bin/Data/a::1", "b/40", "New Text", "dialog"), translation="Teks Baru"),
       dict(P.entri("bin/Data/a::2", "b/8", "Use UnityEngine.UI.Text here.", "dialog"), translation="Pakai UnityEngine.UI.Teks di sini."),
       dict(P.entri("bin/Data/a::3", "b/8", "See you tomorrow.", "dialog"), translation="Sampai besok.")]
+assert P.rapikan_kode_aset(es, "UNITY", P.KODE_UNITY) == 2           # lapis 1 (Ekstrak/Terjemahkan) menandai kode
+assert es[0]["translation"] == es[0]["original"] and es[0]["tl_sebelum_kode"].startswith("UnityEngine.Objek")
+for e in es[:2]:
+    e["translation"] = e.pop("tl_sebelum_kode")                       # terjemahan keliru yang terlanjur ada
 es2, n = P.jaga_sintaks(es, "UNITY", P.KODE_UNITY, lap)
 assert n == 2 and es[0]["translation"].startswith("UnityEngine.Objek"), "data proyek tidak diubah, hanya salinan"
 P.unity_inject(pr, es2, lap)
 alasan = {f + "|" + p_: a for f, p_, a in lap.dilewati}
 assert alasan["bin/Data/a::1|b/8"].startswith("sintaks/kode game"), alasan
 assert alasan["bin/Data/a::1|b/40"].startswith("sintaks/kode game"), alasan
-assert alasan["bin/Data/a::2|b/8"] == "kode/tag game berbeda dari asli", alasan
+assert alasan["bin/Data/a::2|b/8"] == ("kode/tag game berbeda dari asli (nama tipe hilang: UnityEngine.UI.Text; "
+                                          "nama tipe berlebih: UnityEngine.UI.Teks)"), alasan
 assert alasan["bin/Data/a::3|b/8"] == "file aset tidak ada lagi", alasan      # kalimat biasa lolos pengaman
 # engine lain yang teksnya dari biner/bercampur kode ikut dijaga; dialog tidak tersentuh; engine per kotak pesan tidak diubah
 g = [dict(P.entri("scenes/a.tscn", "n/1", "player_name_label", "dialog"), translation="label_nama_pemain"),
@@ -258,7 +265,7 @@ es = obj("cc", 1, 3, tl="Satu") + obj("cc", 2, 3, tl="Dua")
 P.kelompokkan_unity(es, "UNITY")
 for e in es:
     e["id"] = e["file"] + "|" + e["path"]
-es[3]["kel"] = es[4]["kel"] = es[5]["kel"] = "bin/Data/Kumpulan 099"
+es[3]["kel"] = es[4]["kel"] = es[5]["kel"] = "bin/Data/cc Kumpulan 099"
 P.simpan_teks(pr9, {"entries": es})
 aktif = [P.bagian_untuk(es[0], "UNITY")[0]]
 P.tulis_status_inject(pr9, {"aktif": aktif})
@@ -283,4 +290,77 @@ assert "3 baris yang sudah diterjemahkan TIDAK di-inject" in out and "Kumpulan 0
 assert pr9.hasil_inject["tidak_aktif"] == 3
 assert not os.path.exists(os.path.join(pr9.kerja, "inject_dilewati.txt")), "laporan lama tertinggal"
 print("  ok: Kumpulan tidak bergeser, baris di bagian tak terpilih dilaporkan, laporan Inject lama dihapus")
+# 10) satu sumber saringan + aturan_unity.txt + Kumpulan per wadah
+#  a) 'bukan kode' dari editor tidak pernah ditolak lagi saat Inject; Inject Unity tidak menyaring ulang dengan regex
+lap = P.Laporan()
+bk = [dict(P.entri("bin/Data/a::5", "b/8", "UnityEngine.Object, UnityEngine", "dialog"), translation="Objek Unity", bukan_kode=True),
+      dict(P.entri("bin/Data/a::5", "b/40", "player_hp_max", "dialog"), translation="hp_maks_pemain")]
+assert P.rapikan_kode_aset(bk, "UNITY", P.KODE_UNITY) == 1 and not bk[0].get("dilewati") and bk[1]["kode_aset"]
+bk[1]["translation"] = "hp_maks_pemain"                                   # terlanjur diterjemahkan
+bk.append(dict(P.entri("bin/Data/a::5", "b/80", "next_scene_id", "dialog"), translation="id_adegan"))   # belum ditandai
+out, n = P.jaga_sintaks(bk, "UNITY", P.KODE_UNITY, lap)
+assert n == 1 and out[0]["translation"] == "Objek Unity" and out[2]["translation"] == "id_adegan", (n, out)
+assert [a for _, p_, a in lap.dilewati] == ["sintaks/kode game: teks asli dipakai"] and lap.dilewati[0][1] == "b/40"
+assert P.terjemahan_valid(dict(P.entri("x::1", "b/1", "Drag UnityEngine.UI.Text, then {0}.", "dialog"),
+                               translation="Seret UnityEngine. UI.Text, lalu {0}."), P.KODE_UNITY, lap) == \
+    "Seret UnityEngine.UI.Text, lalu {0}.", "spasi di nama tipe dipulihkan"
+assert P.terjemahan_valid(dict(P.entri("x::1", "b/2", "Press {0} to <b>start</b>", "dialog"),
+                               translation="Tekan untuk mulai"), P.KODE_UNITY, lap) is None
+assert "placeholder hilang: {0}" in lap.dilewati[-1][2] and "tag hilang: <b>, </b>" in lap.dilewati[-1][2], lap.dilewati[-1]
+
+#  b) aturan_unity.txt: ignore_field/ignore_asset/allow_field/ignore_text saat Ekstrak dan Inject
+class _Tipe:
+    def __init__(s, n): s.name = n
+class _MB:
+    def __init__(s, pid, tree, wadah=None): s.path_id, s.tree, s.type, s.container = pid, tree, _Tipe("MonoBehaviour"), wadah
+    def read_typetree(s): return s.tree
+class _Env:
+    def __init__(s, objs): s.objects = objs
+envs = {"L": _Env([_MB(1, {"m_Name": "Bab1", "lines": [{"speakerId": "勇者たち", "text": "Hello there, traveler."}],
+                         "memo": "Remember the old bridge."}, "assets/dialog/bab1.asset"),
+                   _MB(2, {"m_Name": "Bab2", "lines": [{"text": "The bridge is gone now."}, {"text": "NOTE: placeholder line for testing."}]},
+                       "assets/dialog/bab2.asset")]),
+        "C": _Env([_MB(3, {"m_Name": "GameConfig", "text": "Difficulty settings for the game."})])}
+class _SrcE:
+    def __init__(s, pr): s.daftar = [("bin/Data/level1", ["L"]), ("bin/Data/config_data", ["C"])]
+    def bagian_bersih(s, b): return b
+lama = (P.UnitySumber, P._gabung, P._env_dari)
+P.UnitySumber, P._gabung, P._env_dari = _SrcE, (lambda b: b[0]), (lambda d: envs[d])
+pa = P.Proyek(os.path.join(R, "GameAturan"))
+pa.engine, pa.root, pa.kemasan = "UNITY", pa.folder, None
+os.makedirs(pa.folder, exist_ok=True)
+try:
+    tanpa = P.unity_ekstrak(pa)
+    assert os.path.exists(P.file_aturan_unity(pa)), "templat dibuat"
+    assert P.baca_aturan_unity(pa)["ignore_asset"] == [], "templat hanya berisi contoh dalam komentar"
+    asli_t = {e["original"] for e in tanpa}
+    assert {"勇者たち", "Difficulty settings for the game.", "Hello there, traveler.", "NOTE: placeholder line for testing."} <= asli_t
+    assert "Remember the old bridge." not in asli_t
+    with open(P.file_aturan_unity(pa), "a", encoding="utf-8") as f:
+        f.write("ignore_asset: *config*\nignore_field: speakerId\nallow_field: memo\nignore_text: ^NOTE:\nsalah ketik\n")
+    assert P.periksa_aturan_unity(open(P.file_aturan_unity(pa), encoding="utf-8").read()) == (4, ["salah ketik"])
+    dengan = P.unity_ekstrak(pa)
+finally:
+    P.UnitySumber, P._gabung, P._env_dari = lama
+asli_d = {e["original"] for e in dengan}
+assert asli_d == {"Hello there, traveler.", "Remember the old bridge.", "The bridge is gone now."}, asli_d
+assert {e.get("wadah") for e in dengan} == {"assets/dialog/bab1.asset", "assets/dialog/bab2.asset"}
+#    Inject: entri dari ekstrak lama yang kini ditolak aturan dicatat dengan alasan, teks asli dipakai
+for e in tanpa:
+    e["translation"] = "TL " + e["original"]
+lap = P.Laporan()
+P.unitypy, P.UnitySumber = (lambda: None), _Src
+P.unity_inject(pa, tanpa, lap)
+alasan = {a.split(" (")[1].split(")")[0] for _, _, a in lap.dilewati if a.startswith("diblokir aturan_unity.txt")}
+assert alasan == {"ignore_asset: *config*", "ignore_field: speakerid", "ignore_text: ^NOTE:"}, lap.dilewati
+
+#  c) objek dari wadah berbeda tidak digabung ke Kumpulan yang sama; format Kumpulan lama disusun ulang per wadah
+P.kelompokkan_unity(dengan, "UNITY")
+kel = {e["wadah"]: e["kel"] for e in dengan}
+assert len(set(kel.values())) == 2 and kel["assets/dialog/bab1.asset"] == "bin/Data/bab1 Kumpulan 001", kel
+for e in dengan:
+    e["kel"] = "bin/Data/Kumpulan 001"                                    # proyek dari 1.3.6e
+assert P.kelompokkan_unity(dengan, "UNITY") == len(dengan)
+assert {e["kel"] for e in dengan} == {"bin/Data/bab1 Kumpulan 001", "bin/Data/bab2 Kumpulan 001"}
+print("  ok: bukan_kode tidak ditolak, Inject hanya cek tag; aturan_unity.txt di Ekstrak & Inject; Kumpulan per wadah")
 print("LULUS")

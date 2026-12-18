@@ -1358,9 +1358,11 @@ function bukaOpsiEkstrak(s){
   let d;try{d=oct("ekstrak_opsi",[s.folder])}catch(e){pesan(e.message);return}
   const k=Object.keys(d.ket);
   lembar("Opsi & aturan ambil teks",
-    '<div class="pesan">Teks berisiko (komentar, script, plugin) tetap masuk <b>Tinjau teks berisiko</b> dan baru diterjemahkan bila kamu setujui. Hilangkan centang untuk tidak mengambilnya sama sekali.</div>'+
+    (d.unity?'<div class="pesan">Aturan Unity untuk game ini (<code>aturan_unity.txt</code>). Baris yang ditolak aturan tidak diambil, dan saat Inject teks aslinya dipakai.</div>':
+    '<div class="pesan">Teks berisiko (komentar, script, plugin) tetap masuk <b>Tinjau teks berisiko</b> dan baru diterjemahkan bila kamu setujui. Hilangkan centang untuk tidak mengambilnya sama sekali.</div>')+
     k.map(x=>'<label class="fol"><input type="checkbox" data-o="'+x+'"'+(d.opsi[x]?' checked':'')+' style="width:20px;height:20px"><span class="t"><b>'+esc(d.ket[x])+'</b>'+(x==="notetag_umum"?'<div class="mut kecil">Mati = aman (bawaan). Nyalakan bila deskripsi/teks game ada di notetag.</div>':'')+'</span></label>').join("")+
-    '<h4 style="margin:14px 2px 6px">Aturan tambahan</h4><div class="mut kecil" style="margin:0 2px 6px">Satu per baris. <code>note: Help Description</code> = ambil isi notetag itu · <code>plugin: NamaPlugin.parameter</code> = parameter plugin langsung diterjemahkan (<code>.*</code> = semua).</div>'+
+    (d.unity?'<div class="mut kecil" style="margin:0 2px 6px">Satu per baris, berlaku saat Ambil teks dan Inject. <code>ignore_asset: *_config*</code> = lewati aset · <code>allow_asset:</code> = izinkan walau cocok · <code>ignore_field: speakerId</code> = jangan ambil field itu · <code>allow_field: description</code> = paksa ambil · <code>ignore_text: ^[A-Z_]+$</code> = abaikan baris (regex).</div>':
+    '<h4 style="margin:14px 2px 6px">Aturan tambahan</h4><div class="mut kecil" style="margin:0 2px 6px">Satu per baris. <code>note: Help Description</code> = ambil isi notetag itu · <code>plugin: NamaPlugin.parameter</code> = parameter plugin langsung diterjemahkan (<code>.*</code> = semua).</div>')+
     '<textarea id="aeTeks" rows="8" style="width:100%;font-family:monospace;font-size:13px">'+esc(d.aturan)+'</textarea>'+
     '<button class="btn p lebar" id="aeSimpan" style="margin-top:10px">Simpan</button><div class="mut kecil" style="margin:8px 2px">Jalankan <b>1 Ambil teks</b> lagi agar berlaku. Terjemahan yang sudah ada tidak hilang.</div>',
     el=>{$("aeSimpan").onclick=()=>{
@@ -1466,7 +1468,7 @@ const GF=[
  {id:"istilah",g:"periksa",ik:"buku",w:"hj",n:"Ringkasan cerita & istilah wajib",k:"Nama tokoh, tempat, item yang harus selalu sama, dan ringkasan cerita untuk AI.",kata:"istilah nama tokoh ringkasan cerita glosarium",aksi:s=>bukaRuang("istilah")},
  {id:"9",g:"periksa",ik:"lib",w:"ab",n:"Kamus",k:"Terjemahan yang dipakai ulang antar kalimat dan antar game.",kata:"kamus memori",aksi:s=>jalankanP(s,"9")},
  {id:"12",g:"periksa",ik:"info",w:"am",n:"Tinjau teks berisiko",k:"Komentar/script/plugin: setujui dulu sebelum diterjemahkan.",kata:"tinjau risiko script plugin komentar",tampil:s=>s.diekstrak,aksi:s=>jalankanP(s,"12")},
- {id:"opsiEks",g:"periksa",ik:"tune",w:"ab",n:"Opsi & aturan ambil teks",k:"Pilih jenis teks yang diambil, tambah notetag (mis. <Help Description>) dan parameter plugin sendiri.",kata:"opsi aturan ekstrak notetag plugin komentar script",tampil:s=>s.engine==="MV"||s.engine==="MZ",aksi:s=>bukaOpsiEkstrak(s)},
+ {id:"opsiEks",g:"periksa",ik:"tune",w:"ab",n:"Opsi & aturan ambil teks",k:"Pilih jenis teks yang diambil, tambah notetag (mis. <Help Description>) dan parameter plugin sendiri.",kata:"opsi aturan ekstrak notetag plugin komentar script unity aset field ignore",tampil:s=>s.engine==="MV"||s.engine==="MZ"||s.engine==="UNITY",aksi:s=>bukaOpsiEkstrak(s)},
  {id:"pindah",g:"periksa",ik:"pulih",w:"am",n:"Pindah ke versi baru game",k:"Game diperbarui pembuatnya? Terjemahan lama dibawa, lalu dilaporkan baris baru, berubah, dan hilang.",kata:"update versi baru pindah perbarui patch game",tampil:s=>s.diekstrak,aksi:s=>pindahVersi(s)},
  {id:"6",g:"periksa",ik:"daftar",w:"ab",n:"Laporan lengkap",k:"Kemajuan dan hasil per bagian.",kata:"laporan status kemajuan",aksi:s=>jalankanP(s,"6")},
  {id:"14",g:"periksa",ik:"cari",w:"ab",n:"Cari kalimat yang terlewat",k:"Khusus RPG Maker XP/VX/Ace.",kata:"terlewat cakupan rgss",tampil:s=>s.rgss,aksi:s=>jalankanP(s,"14")},
