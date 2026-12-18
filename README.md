@@ -28,6 +28,16 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## Versi 1.3.6
+
+Rilis fitur dan perbaikan untuk 1.3.5.
+
+| | |
+|---|---|
+| 🧹 **Baris kode tersaring otomatis** | Setelah Ekstrak, baris yang ternyata kode game (nama file, nama variabel, susunan potret Unity, ekspresi skrip, jalur node, dll.) dipindah ke bagian Dilewati, dengan aturan yang disesuaikan untuk tiap engine. |
+| ✏️ **Bisa dibatalkan di editor** | Tiap baris tersaring menampilkan alasannya. Tombol **Bukan kode: terjemahkan** mengembalikannya, dan pilihan itu tetap berlaku saat Ekstrak ulang. |
+| ⚡ **Ringkasan dan mode ketat lebih cepat** | Mode ketat menguji satu batch dulu, lalu menjalankan hingga 3 batch bersamaan. Ringkasan memakai cuplikan yang lebih padat, dan daftar model dicek bersamaan. |
+
 ## Versi 1.3.5
 
 Rilis fitur dan perbaikan untuk 1.3.4.
