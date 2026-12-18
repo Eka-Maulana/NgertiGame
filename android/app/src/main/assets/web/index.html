@@ -622,8 +622,8 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <div class="judulb"><span>Jalur AI</span></div>
     <div class="kartu" id="setRute">
       <b style="display:block">Gerbang validasi batch</b>
-      <div class="pilih" data-olp="gerbang_batch"><button data-v="longgar">Longgar (cepat)</button><button data-v="ketat">Ketat (berurutan)</button><button data-v="mati">Mati</button></div>
-      <div class="mut kecil" style="margin-top:4px">Tiap batch dicek: format balasan lengkap (lapis 1) lalu kode/tag game utuh (lapis 2); hanya baris yang gagal yang diulang. <b>Longgar</b>: batch paralel, berhenti bila balasan rusak beberapa kali beruntun. <b>Ketat</b>: batch berikutnya baru jalan setelah batch ini lolos.</div>
+      <div class="pilih" data-olp="gerbang_batch"><button data-v="longgar">Longgar (cepat)</button><button data-v="ketat">Ketat (diuji dulu)</button><button data-v="mati">Mati</button></div>
+      <div class="mut kecil" style="margin-top:4px">Tiap batch dicek: format balasan lengkap (lapis 1) lalu kode/tag game utuh (lapis 2); hanya baris yang gagal yang diulang. <b>Longgar</b>: batch paralel, berhenti bila balasan rusak beberapa kali beruntun. <b>Ketat</b>: batch pertama diuji sendirian; bila lolos, sisanya jalan 3 sekaligus dengan pengulangan tertarget, dan langsung berhenti bila ada batch yang gagal.</div>
       <label class="sakelar"><input type="checkbox" data-ol="openrouter_tanpa_log"><span><b>OpenRouter: hanya provider tanpa penyimpanan data</b><br><span class="mut kecil">Teks game tidak dikirim ke provider yang menyimpan/melatih data. Bila sebuah model tak punya provider seperti itu, model itu otomatis memakai provider biasa.</span></span></label>
     </div>
     <div class="judulb"><span>Teks game lebih jelas (Uji main)</span></div>

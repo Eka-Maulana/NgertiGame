@@ -127,7 +127,8 @@ teks/
 ├── data_tambahan.json             ← file data custom (Quests.rvdata2, dan sejenisnya)
 ├── plugin_js.json                 ← teks plugin .js yang aman (MV/MZ)
 ├── bahasa_lain.json               ← baris yang BUKAN bahasa sumber (dibiarkan apa adanya)
-├── dilewati.json                  ← hanya kode, angka, atau simbol ("---", "1F", data biner)
+├── dilewati.json                  ← hanya kode, angka, atau simbol ("---", "1F", data biner), dan baris kode game
+│                                     menurut saringan per engine (lihat "Saringan baris kode per engine")
 └── perlu_tinjau/
     ├── database_dirujuk.json      ← nama/istilah yang DIPAKAI script/plugin (ditahan)
     └── skrip_dan_komentar.json    ← komentar, script, plugin command (dulu tinjau.json)
@@ -211,6 +212,13 @@ Catatan:
 - **Unreal di HP**: ringan. Yang dibaca hanya indeks `.pak` dan file `.locres` (biasanya beberapa ratus KB). Dari APK/OBB, `.pak` yang besar **tidak disalin**: program menyimpan rujukan kecil (`.pak.octref`) dan membaca langsung dari APK. Hasil Kemas APK hanya menambah patch pak kecil.
 - **Unreal, batasan**: `.pak` yang dienkripsi AES atau dikompres Oodle tidak bisa dibaca; game yang tidak memakai sistem lokalisasi (teks langsung di `.uasset`) tidak punya `.locres`; game yang memeriksa tanda tangan pak (`.sig`) bisa menolak patch pak.
 - **GameMaker**: hanya string yang tampak sebagai teks tampilan yang diambil (ada huruf Jepang, atau kalimat berspasi/bertanda baca). Nama aset (`spr_…`, `obj_…`), nama file, dan kode shader dilewati. Kode `#` (baris baru GMS1), `[c_red]`, `%s`, `{0}` dijaga. Game hasil **YYC** menyimpan teks di kode mesin, jadi tidak bisa.
+- **Saringan baris kode per engine**: setelah Ekstrak, baris yang ternyata kode game dipindah ke bagian **Dilewati** (teks asli dipakai, tidak dikirim ke AI/mesin, tidak diubah saat Inject), lengkap dengan alasannya di editor. Aturan yang dipakai tiap engine:
+  - semua engine: susunan aset (`BASE/HD/FC/EYE>SAD`), nama file/jalur (`bgm/title.ogg`, `res://…`), kode warna (`#ff0000`), hash/GUID, angka/simbol saja, dan baris yang isinya hanya kode tampilan engine itu (`<color=#fff></color>`, `{0}`, `\C[2]`);
+  - tabel string (Unity, Godot, Unreal, GameMaker, RPG Maker MV/MZ/XP/VX/VX Ace, Ren'Py, Twine) ditambah: nama variabel/pengenal (`bg_room`, `bg01`, `playerName`, `ui.menu.title`), potongan kode (`f.flag = 1`, `fungsi(1);`), data JSON, dan label Jepang bergaris bawah (`フラグ_春香`);
+  - engine VN Jepang, Wolf RPG, TyranoScript dan KiriKiri ditambah: nama variabel berawalan `@`/`$`/`%` (`@bg01`, `$flag`); TyranoScript/KiriKiri juga ekspresi `f.`/`sf.`/`tf.`;
+  - Godot ditambah jalur node (`../Player`, `HUD/HealthBar`); Unreal ditambah jalur aset `/Game/…`;
+  - RPG Maker 2000/2003 tanpa aturan pengenal (nama database biasa bisa mirip pengenal).
+  Nama tokoh tidak pernah disaring. Bila ada baris yang keliru tersaring, buka bagian **Dilewati** di editor lalu tekan **Bukan kode: terjemahkan**; tandanya bertahan walau Ekstrak diulang.
 - **Belum didukung**: SRPG Studio (format proyek berversi + enkripsi; perlu ±5.600 baris parser yang tidak bisa diuji tanpa game asli), RPG Developer Bakin (data terenkripsi), Wolf RPG `.wolf` terkemas dan Wolf 3.x (enkripsi baru). Naninovel diproses lewat jalur Unity umum (teks di aset yang punya typetree).
 
 ### Isi satu file bagian
@@ -495,7 +503,7 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | `kompres_hemat` | false | Mode hemat daya kompres (Pengaturan › Daya › *Kompres pelan dan dingin*): selalu 1 proses, ffmpeg 1 thread, jeda 1 detik sebelum tiap file. |
 | `kompres_webp` | true | Kompres (MV/MZ/TyranoScript): gambar > 150 KB disimpan WebP lossy bila lebih kecil dari hasil kuantisasi; nama berkas tetap `.png`. |
 | `area_kerja_internal` | true | Android: berkas sementara kompres & kemas APK dikerjakan di penyimpanan internal aplikasi (bila ruang cukup), lalu hasilnya dipindah. |
-| `gerbang_batch` | longgar | Gerbang validasi batch terjemahan: `longgar` (paralel, berhenti bila format balasan rusak beruntun) / `ketat` (berurutan, batch berikutnya ditahan sampai batch ini lolos) / `mati`. |
+| `gerbang_batch` | longgar | Gerbang validasi batch terjemahan: `longgar` (paralel, berhenti bila format balasan rusak beruntun) / `ketat` (batch pertama diuji sendirian; bila lolos, sisanya jalan paralel maksimal 3 dengan pengulangan tertarget, dan antrean ditutup begitu satu batch gagal lebih dari separuh barisnya) / `mati`. |
 | `gerbang_gagal_beruntun` | 4 | Mode longgar: jumlah batch beruntun dengan format rusak sebelum antrean dihentikan. |
 | `openrouter_tanpa_log` | true | OpenRouter: kirim `provider.data_collection: "deny"` (hanya provider yang tidak menyimpan data). |
 | `atlas_otomatis` | true | Terjemahkan gambar: atlas/sprite sheet dipecah per potongan sebelum dibaca AI (lihat bagian 19). |

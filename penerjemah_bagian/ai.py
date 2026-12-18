@@ -180,14 +180,41 @@ class Kolam:
             except OSError:
                 pass
 
+    def _daftar_model(self):
+        """Cek daftar model semua key sekaligus (paralel, bukan satu per satu) dan simpan 30 menit di memori,
+        jadi memulai terjemahan/ringkasan berikutnya tidak menunggu belasan request /models lagi."""
+        kerja = [("gemini", k, self._model_gemini, (k,), tuple(SET["model_gemini"])) for k in SET["gemini_keys"]]
+        kerja += [("groq", k, self._model_groq, (k,), tuple(SET["model_groq"])) for k in SET["groq_keys"]]
+        if SET.get("openrouter_keys"):
+            kerja.append(("openrouter", "", self._model_openrouter, (),
+                          (tuple(SET.get("model_openrouter") or []), bool(SET.get("openrouter_gratis", True)))))
+        hasil, perlu, kini = {}, [], time.time()
+        for prov, k, fn, arg, pilihan in kerja:
+            kunci = (prov, hashlib.sha1(k.encode()).hexdigest()[:16], pilihan)
+            simpan = _CACHE_MODEL.get(kunci)
+            if simpan and kini - simpan[0] < CACHE_MODEL_DETIK:
+                hasil[(prov, k)] = list(simpan[1])
+            else:
+                perlu.append((prov, k, fn, arg, kunci))
+        if perlu:
+            with ThreadPoolExecutor(max_workers=min(8, len(perlu))) as ex:
+                futs = {ex.submit(fn, *arg): (prov, k, kunci) for prov, k, fn, arg, kunci in perlu}
+                for f, (prov, k, kunci) in futs.items():
+                    ms, berhasil = f.result()
+                    hasil[(prov, k)] = ms
+                    if berhasil:
+                        _CACHE_MODEL[kunci] = (kini, list(ms))
+        return hasil
+
     def bangun(self):
         gem, grq, orr = [], [], []
+        dm = self._daftar_model()
         for n, k in enumerate(SET["gemini_keys"], 1):
-            gem.append((f"G{n}", k, self._model_gemini(k), None))
+            gem.append((f"G{n}", k, dm[("gemini", k)], None))
         for n, k in enumerate(SET["groq_keys"], 1):
-            grq.append((f"Q{n}", k, self._model_groq(k), BASE_GROQ))
+            grq.append((f"Q{n}", k, dm[("groq", k)], BASE_GROQ))
         if SET.get("openrouter_keys"):
-            m_or = self._model_openrouter()
+            m_or = dm[("openrouter", "")]
             for n, k in enumerate(SET["openrouter_keys"], 1):
                 orr.append((f"R{n}", k, m_or, BASE_OPENROUTER))
         urut = [("gemini", gem), ("groq", grq), ("openrouter", orr)]
@@ -259,12 +286,12 @@ class Kolam:
                 urut += [m for m in sorted(aktif) if m not in urut and not any(b in m for b in BERBAYAR)
                          and ("flash" in m or "gemma" in m)]
                 if urut:
-                    return urut
+                    return urut, True
             elif r.status_code in (400, 403):
                 print(f"  [Peringatan] Key Gemini ditolak (HTTP {r.status_code}): {r.text[:80]}")
         except Exception as e:
             print(f"  [Info] Gagal cek model Gemini ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
-        return pilihan
+        return pilihan, False
 
     def _model_groq(self, key):
         pilihan = list(SET["model_groq"])
@@ -281,10 +308,10 @@ class Kolam:
                 urut += _urut_suka([m for m in aktif if m not in urut and _groq_layak(m)
                                     and (not aktif[m] or aktif[m] >= KONTEKS_MIN)], _GROQ_SUKA, aktif)
                 if urut:
-                    return urut[:max(MAKS_MODEL_OTOMATIS, len(pilihan))]
+                    return urut[:max(MAKS_MODEL_OTOMATIS, len(pilihan))], True
         except Exception as e:
             print(f"  [Info] Gagal cek model Groq ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
-        return pilihan
+        return pilihan, False
 
     def _model_openrouter(self):
         """Model OpenRouter: daftar publik (tanpa key). Mode gratis -> hanya id berakhiran ':free'."""
@@ -306,10 +333,10 @@ class Kolam:
                 urut = [m for m in pilihan if m in aktif]
                 urut += _urut_suka([m for m in aktif if m not in urut and aktif[m] >= KONTEKS_MIN], _OR_SUKA, aktif)
                 if urut:
-                    return urut[:MAKS_MODEL_OTOMATIS]
+                    return urut[:MAKS_MODEL_OTOMATIS], True
         except Exception as e:
             print(f"  [Info] Gagal cek model OpenRouter ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
-        return pilihan
+        return pilihan, False
 
     def pilih(self, hindari):
         """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used),
@@ -736,6 +763,8 @@ def _kirim(c, prompt, sistem, suhu, terjemah=False):
 GEMINI_SELESAI_OK = ("STOP",)
 GEMINI_BLOK = ("PROHIBITED_CONTENT", "SAFETY", "OTHER", "RECITATION", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "LANGUAGE")
 OAI_SELESAI_OK = (None, "stop", "eos", "end_turn", "stop_sequence")
+_CACHE_MODEL = {}                  # (penyedia, sidik key, daftar pilihan) -> (waktu, model aktif)
+CACHE_MODEL_DETIK = 1800
 MAKS_KELUAR = 8192                  # batas token keluaran eksplisit (Gemini, OpenRouter, Groq)
 GROQ_SUHU_MAKS = 0.2                # Groq: suhu 0-0.2 agar struktur balasan konsisten
 CONTOH_JSON_OAI = (' Balas sebagai JSON, contoh: {"hasil": [{"id": 1, "t": "terjemahan baris 1"}, '

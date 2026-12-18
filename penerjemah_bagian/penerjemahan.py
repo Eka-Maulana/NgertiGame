@@ -16,6 +16,7 @@ def pola_engine(pr):
     return KODE_RENPY if pr.engine == "RENPY" else KODE_RPGM
 
 
+PEKERJA_KETAT = 3          # gerbang ketat: batch paralel maksimum setelah batch uji pertama lolos
 RE_NAMA_KOTAK = re.compile(r"\\n[cr]?<([^<>\n]{1,24})>", re.I)      # Yanfly/VisuStella: \n<Nama>
 _ES = set("el la los las de que y en un una es por con para se su al lo como más pero sus le ya este sí porque esta entre "
           "cuando muy sin sobre también hasta hay donde quien desde todo nos durante todos uno les ni contra otros ese eso "
@@ -118,16 +119,7 @@ def buat_glosarium(pr, entries, bahasa):
     if os.path.exists(pr.file_glos):
         return _baca(pr.file_glos, encoding="utf-8").strip()
     print("Membuat glosarium (sekali saja, boleh Anda edit setelahnya)...")
-    sampel = []
-    for i, e in enumerate(entries):
-        o = e["original"].replace("\n", " ").strip()
-        if not o or not HURUF.search(o):
-            continue
-        if SET["saring_bahasa"] and bahasa in ("Jepang", "Inggris", "Spanyol") and deteksi_bahasa_teks(o) not in (bahasa, "?"):
-            continue
-        if e.get("kind") in ("nama", "database") or i < 100 or i % 7 == 0:
-            sampel.append(f"[{e.get('kind', '')}] {o[:110]}")
-    ringkasan = "\n".join(sampel)[:16000]
+    ringkasan = _sampel_naskah(entries, bahasa, pembicara=False)
     prompt = (f"Dari cuplikan naskah game berbahasa {bahasa} ini, buat glosarium PADAT (maks 1800 karakter), format:\n"
               "NAMA: asli -> penulisan Latin/Romaji | gender | panggilan/gaya bicara (aku-kamu / gue-lo / formal)\n"
               f"Lalu 3 baris: hubungan antar tokoh, nuansa cerita, istilah khusus berulang beserta padanannya dalam {nama_tujuan()}.\n"
@@ -1110,7 +1102,7 @@ def _terjemah(pr, paksa, alasan, lama):
     rv = {"ok": False}
 
     mode_gerbang = str(SET.get("gerbang_batch", "longgar") or "mati").lower()
-    gerbang = {"beruntun": 0, "lolos": 0, "kunci": threading.Lock()}
+    gerbang = {"beruntun": 0, "lolos": 0, "kunci": threading.Lock(), "uji": threading.Event()}
 
     def gerbang_catat(ids, hasil, dit, ok_format):
         """Gerbang validasi batch. Lapis 1 = format/skema (balasan terurai, semua ID ada, tidak terpotong);
@@ -1153,18 +1145,32 @@ def _terjemah(pr, paksa, alasan, lama):
         return 0, 0, label, list(ids)
 
     def satu_ketat(ids):
-        """Mode gerbang ketat: batch dikerjakan berurutan; yang gagal cek diulang tertarget (hanya ID itu),
-        dan batch berikutnya baru jalan bila lebih dari separuh batch ini lolos kedua lapis."""
+        """Mode gerbang ketat: yang gagal cek diulang tertarget (hanya ID itu). Batch pertama jalan sendirian sebagai
+        uji; sisanya baru jalan (paralel kecil, lihat PEKERJA_KETAT) bila uji itu lolos, dan antrean ditutup begitu
+        satu batch gagal lebih dari separuh barisnya."""
         if gerbang.get("tutup"):
             return 0, 0, "-", list(ids)
-        ok, miss, label = kerjakan(ids)
         with gerbang["kunci"]:
-            if miss * 2 > len(ids):
-                gerbang["tutup"] = True
-            else:
-                gerbang["lolos"] += 1
-                gerbang["titik"] = {"batch_lolos": gerbang["lolos"], "id_terakhir": max(ids), "waktu": time.strftime("%Y-%m-%d %H:%M:%S")}
-                return ok, miss, label, []
+            penguji = not gerbang.get("uji_mulai")
+            gerbang["uji_mulai"] = True
+        if not penguji:
+            while not gerbang["uji"].wait(0.5):
+                if BERHENTI.is_set():
+                    raise KeyboardInterrupt
+            if gerbang.get("tutup"):
+                return 0, 0, "-", list(ids)
+        try:
+            ok, miss, label = kerjakan(ids)
+            with gerbang["kunci"]:
+                if miss * 2 > len(ids):
+                    gerbang["tutup"] = True
+                else:
+                    gerbang["lolos"] += 1
+                    gerbang["titik"] = {"batch_lolos": gerbang["lolos"], "id_terakhir": max(ids), "waktu": time.strftime("%Y-%m-%d %H:%M:%S")}
+                    return ok, miss, label, []
+        finally:
+            if penguji:
+                gerbang["uji"].set()               # buka antrean (atau biarkan yang menunggu melihat gerbang tertutup)
         raise RuntimeError(f"gerbang: {miss} dari {len(ids)} baris batch tidak lolos cek format/kode setelah diulang. "
                            "Batch berikutnya ditahan; progres sebelumnya aman.")
 
@@ -1178,7 +1184,8 @@ def _terjemah(pr, paksa, alasan, lama):
         sisa_umum = []
         prog = Progres(judul, len(bs), sum(len(x) for x in bs))
         prog.mulai()
-        pool = ThreadPoolExecutor(max_workers=1 if fungsi is satu_ketat else max(1, jumlah_pekerja()))
+        pool = ThreadPoolExecutor(max_workers=min(PEKERJA_KETAT, max(1, jumlah_pekerja())) if fungsi is satu_ketat
+                                  else max(1, jumlah_pekerja()))
         try:
             futs = {pool.submit(fungsi, b): b for b in bs}
             belum = set(futs)
@@ -1218,14 +1225,20 @@ def _terjemah(pr, paksa, alasan, lama):
                     rv["ok"] = True
                     with kunci_data:
                         ids_ok = [i for i in wakil if entries[i]["translation"].strip()]
-                    try:
-                        r = revisi_analisis(pr, entries, ids_ok, bahasa)
-                    except Exception:
-                        r = None
-                    if r:
-                        konteks["t"], konteks["tokoh"] = r[0][:900], r[1]
-                        ISTILAH = baca_istilah(pr)
-                        UI.info(f"  [Analisis diperbarui di ~15%] {len(r[1])} tokoh (nama lama tetap terkunci). Berkas: {file_ringkas(pr)}")
+
+                    def revisi_latar(ids_ok=ids_ok):
+                        """Di latar: batch lain tetap berjalan & progres tetap bergerak selama AI memperbarui analisis."""
+                        global ISTILAH
+                        try:
+                            r = revisi_analisis(pr, entries, ids_ok, bahasa)
+                        except Exception:
+                            r = None
+                        if r:
+                            konteks["t"], konteks["tokoh"] = r[0][:900], r[1]
+                            ISTILAH = baca_istilah(pr)
+                            UI.info(f"  [Analisis diperbarui di ~15%] {len(r[1])} tokoh (nama lama tetap terkunci). Berkas: {file_ringkas(pr)}")
+                    rv["latar"] = threading.Thread(target=revisi_latar, daemon=True, name="revisi_analisis")
+                    rv["latar"].start()
                 if not selesai_f:
                     prog.gambar()
         except KeyboardInterrupt:
@@ -1234,6 +1247,8 @@ def _terjemah(pr, paksa, alasan, lama):
             pool.shutdown(wait=False, cancel_futures=True)
         else:
             pool.shutdown(wait=not stat["habis"], cancel_futures=stat["habis"])
+        if rv.get("latar") and rv["latar"].is_alive() and not stat["henti"]:
+            rv["latar"].join(timeout=120)              # tunggu sebentar agar ringkasan.txt tidak setengah tertulis
         prog.selesai()
         tot["ok"] += prog.st
         tot["miss"] += prog.terlewat

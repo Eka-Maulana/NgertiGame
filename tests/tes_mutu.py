@@ -164,8 +164,53 @@ jadi = sum(1 for e in data["entries"] if "kata" in e["translation"])
 assert jadi >= 1 and "Gerbang batch" in buf.getvalue() and "Batch berikutnya ditahan" in buf.getvalue(), buf.getvalue()[-800:]
 titik = json.load(open(os.path.join(pr.kerja, "gerbang_batch.json")))
 assert titik["mode"] == "ketat" and titik["batch_lolos"] == 1, titik
+# mode ketat lebih cepat: batch pertama diuji sendirian, setelah lolos sisanya paralel (maks PEKERJA_KETAT)
+import threading, time as _t
+jejak = {"aktif": 0, "puncak": 0, "puncak_uji": 0, "n": 0}
+kunci_j = threading.Lock()
+def baik(p, sistem=None, **kw):
+    if "TERJEMAHKAN:\n" not in p:
+        return "-", "tiruan", "OK"
+    with kunci_j:
+        jejak["n"] += 1
+        pertama = jejak["n"] == 1
+        jejak["aktif"] += 1
+        jejak["puncak"] = max(jejak["puncak"], jejak["aktif"])
+    _t.sleep(0.15)
+    with kunci_j:
+        if pertama:
+            jejak["puncak_uji"] = jejak["puncak"]
+        jejak["aktif"] -= 1
+    isi = p.split("TERJEMAHKAN:\n", 1)[1]
+    return "\n".join(b.split("|", 1)[0] + "|" + re.sub(r"[^\x00-\x7f{}<>]+", "kata ", b.split("|", 1)[1]).strip()
+                     for b in isi.splitlines() if "|" in b), "tiruan", "OK"
+P.SET.update({"gerbang_batch": "ketat", "pekerja": 6})
+kosongkan()
+P.panggil_ai = baik
+with contextlib.redirect_stdout(io.StringIO()):
+    P.terjemah(pr)
+assert jejak["puncak_uji"] == 1, "batch uji jalan sendirian"
+assert 2 <= jejak["puncak"] <= P.PEKERJA_KETAT, jejak
+data = P.muat_entries(pr)
+assert all("kata" in e["translation"] for e in data["entries"] if e["original"].strip() and e.get("kind", "dialog") == "dialog"
+           and not e.get("dilewati")), "semua baris tetap diterjemahkan"
+# batch uji gagal -> tidak ada batch lain yang dikirim walau pekerja banyak
+panggil.clear()
+def rusak2(p, sistem=None, **kw):
+    if "TERJEMAHKAN:\n" not in p:
+        return "-", "tiruan", "OK"
+    panggil.append(p)
+    return "maaf|tidak\nx|y", "tiruan", "OK"
+kosongkan()
+P.panggil_ai = rusak2
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.terjemah(pr)
+assert "Batch berikutnya ditahan" in buf.getvalue()
+n_uji = len(panggil)
+assert n_uji <= 3, n_uji                            # batch uji + pengulangan tertargetnya saja
 P.SET.update(lama_set)
-print("gerbang batch: longgar berhenti setelah 3 balasan rusak; ketat menahan batch berikutnya")
+print("gerbang batch: longgar berhenti setelah 3 balasan rusak; ketat menahan batch berikutnya, uji dulu lalu paralel")
 # 7. Cek mutu: semua kode peringatan punya judul (dulu tag_timpang/kode_rusak/sjis membuat ruang Cek mutu gagal)
 assert set(P.LABEL_MUTU) <= set(P.JUDUL_MUTU), set(P.LABEL_MUTU) - set(P.JUDUL_MUTU)
 data = P.muat_entries(pr)
