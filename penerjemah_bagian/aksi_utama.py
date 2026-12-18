@@ -137,7 +137,7 @@ def _aksi_ekstrak(pr):
         pr._laporan_versi = bawa_terjemahan_pindah(entries, [e for e in lama["entries"] if e.get("kind") != "lolos"], peta)
         entries.extend(dict(e) for e in lama["entries"] if e.get("kind") == "lolos")   # teks lolos dari Uji main tetap ada
         dipulihkan += pr._laporan_versi["dipindah"]
-    rapikan_kode_aset(entries)                     # terjemahan lama baris kode aset tidak ikut disuntik
+    rapikan_kode_aset(entries, pr.engine, pola_engine(pr))   # terjemahan lama baris kode aset tidak ikut disuntik
     data_baru = {"engine": pr.engine, "varian": pr.varian, "info_wajah": 1, "entries": entries}
     if pr.engine in ("MV", "MZ", "RGSS"):
         try:

@@ -59,6 +59,8 @@ ids = {e["id"] for gr in d["grup"] for e in gr["entries"]}
 assert ids == {"bin/Data/data.unity3d|b/1", "bin/Data/data.unity3d|b/3"}, ids
 e1 = next(e for e in data["entries"] if e["path"] == "b/1")
 assert e1["translation"] == CONTOH and e1["tl_sebelum_kode"].startswith("Ratu.")
+assert e1["alasan_kode"] == "aset"
+assert next(e for e in P.muat_teks(pr)["entries"] if e["path"] == "b/1")["alasan_kode"] == "aset"   # ikut tersimpan
 e2 = next(e for e in data["entries"] if e["path"] == "b/2")
 assert e2["translation"] == "Ratu: Keluar dari kastilku!" and not e2.get("dilewati")
 mt = os.path.getmtime(os.path.join(pr.dir_teks, "dilewati.json"))

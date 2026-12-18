@@ -68,6 +68,8 @@ if jalan("tes_teks_jelas.py", os.path.join(kerja, "_teks_jelas"))[0]:
     sys.exit("GAGAL: tes_teks_jelas")
 if jalan("tes_kode_aset.py", os.path.join(kerja, "_kode_aset"))[0]:
     sys.exit("GAGAL: tes_kode_aset")
+if jalan("tes_saring_engine.py", os.path.join(kerja, "_saring_engine"))[0]:
+    sys.exit("GAGAL: tes_saring_engine")
 if jalan("tes_ringkasan.py", os.path.join(kerja, "_ringkasan"))[0]:
     sys.exit("GAGAL: tes_ringkasan")
 print("LULUS")

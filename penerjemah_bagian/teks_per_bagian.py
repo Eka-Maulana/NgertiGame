@@ -18,8 +18,9 @@ INFO_JENIS = {   # jenis -> (fitur untuk menu editor, keterangan)
     "bahasa_lain": (["grup", "kembalikan_ke_bagian"], "Baris yang bukan bahasa sumber; dibiarkan apa adanya."),
     "tinjau": (["grup", "setujui", "alasan", "lokasi_rujukan"],
                "Belum diterjemahkan/disuntik sampai disetujui (\"boleh\": true)."),
-    "dilewati": (["grup"], "Hanya kode/angka/simbol, data biner, atau baris kode aset (mis. susunan potret "
-                           "BASE/HD/FC/EYE>SAD): disalin apa adanya, tidak dikirim ke AI/mesin, tidak diubah saat Inject."),
+    "dilewati": (["grup"], "Hanya kode/angka/simbol, data biner, atau baris kode game menurut saringan engine "
+                           "(susunan potret, nama file, nama variabel, potongan skrip, kode warna; lihat 'alasan_kode'): "
+                           "disalin apa adanya, tidak dikirim ke AI/mesin, tidak diubah saat Inject."),
     "tabel": (["grup", "batas_panjang"], "Tabel terjemahan bawaan game: isi satu bahasa yang ada diganti bahasa Indonesia "
               "(di dalam game pilih bahasa itu)."),
     "lolos": (["grup"], "Teks yang tampil di game tetapi tidak ikut terambil (dibuat plugin/kode game), tertangkap saat Uji main. "
@@ -96,19 +97,152 @@ def baris_kode_aset(s):
     return n >= 2 and n * 2 >= len(tok)
 
 
-def rapikan_kode_aset(entries):
-    """Tandai baris kode aset sebagai dilewati (bagian dilewati.json, teks asli dipakai). Terjemahan lama yang
-    berbeda disimpan di 'tl_sebelum_kode' agar bisa dikembalikan dari editor ('Bukan kode: terjemahkan').
-    Baris yang ditandai 'bukan_kode' di editor tidak disentuh. -> jumlah entri yang berubah."""
+# ---------- Saringan per engine ----------
+# Setiap extractor sudah memilih string yang mirip teks, tapi tabel string mentah (Unity, Godot, Wolf, GameMaker,
+# engine VN berkas biner) tetap bisa membawa nama file, pengenal, potongan kode, kode warna, hash, atau baris yang isinya
+# hanya kode tampilan. Baris seperti itu tidak perlu diterjemahkan dan bisa merusak game bila diubah, jadi dipindah ke
+# bagian Dilewati (teks asli dipakai) dengan alasannya. Semua aturan sengaja ketat: kalimat biasa hampir selalu
+# berspasi atau bertanda baca, dan editor bisa mengembalikan baris mana pun ("Bukan kode: terjemahkan").
+_EXT_ASET = ("png|jpe?g|webp|bmp|tga|gif|psd|dds|ktx|ogg|opus|wav|mp3|m4a|aac|flac|mid|midi|mp4|webm|ogv|avi|wmv|mpe?g|"
+             "mov|ttf|otf|ttc|fnt|woff2?|ks|tjs|txt|json|csv|tsv|xml|ya?ml|ini|cfg|dat|bin|ast|lua|js|rpy|rpyc|rpa|scn|psb|"
+             "pbd|tlg|tscn|scn|tres|res|gd|gdc|shader|anim|prefab|asset|mat|unity|cs|sav|ybn|ws2|mjo|ss|hcb|ani|amv|ain|"
+             "exe|dll|so|xp3|arc|pak|pck|nsa|sar|pfs|int|rvdata2?|rxdata|lmu|ldb|lsd|mps|dbtype|project|common|"
+             "efkefc|efk|spine|skel|atlas|live2d|moc3?|model3\\.json|motion3\\.json|exp3\\.json")
+_RE_S_FILE = re.compile(r"^(?:(?:res|user|uid|https?|file|ftp)://\S*|[A-Za-z]:\\\S*|"
+                        r"(?:[\w\-.\u3040-\u30ff\u3400-\u9fff]+[/\\])*[\w\-.\u3040-\u30ff\u3400-\u9fff]+\.(?:" + _EXT_ASET + r"))$",
+                        re.I)
+_RE_S_IDENT = re.compile(
+    r"_?[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+_?"          # bg_room, SE_DOOR_01, chr_haruka
+    r"|[a-z]{1,8}\d{2,}[a-z]?\d*"                          # bg01, ev012a, se03
+    r"|[a-z][a-z0-9]*(?:\.[a-z_][a-z0-9_]*){2,}"            # ui.menu.title
+    r"|[a-z]{2,}(?:[A-Z][a-z0-9]*)+"                        # playerName, onClick
+    r"|(?:[A-Z][a-z0-9]+){3,}"                             # PlayerNameText
+    r"|[A-Z][A-Za-z0-9]*(?:\.[A-Z][A-Za-z0-9]*){2,}")      # UnityEngine.UI.Text
+_RE_S_KODE_OP = re.compile(r"==|!=|&&|\|\||\+=|-=|\*=|=>|\)\s*\{|\}\s*else\b|;\s*\}")
+_RE_S_KODE_SIRI = re.compile(
+    r"^(?:var|let|const|local)\s+[A-Za-z_$][\w$]*\s*=|^(?:function|func|def)\s+[A-Za-z_]\w*\s*\(|^function\s*\("
+    r"|^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\([^()]*\)(?:\.[A-Za-z_]\w*\([^()]*\))*;?$")      # fungsi(1, 2);
+_RE_S_ISI = re.compile(r"^([^\s=]+)\s*[-+*/]?=\s*(\S+|\"[^\"]*\"|'[^']*')\s*;?$")                  # a.b = 1
+_RE_S_TJS = re.compile(r"^&?(?:f|sf|tf|mp|kag|global|game|sys)\.[\w\u3040-\u30ff\u3400-\u9fff.\[\]'\"]+")
+_RE_S_WARNA = re.compile(r"^(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(?:rgba?|hsla?)\([\d.,\s%]+\))$")
+_RE_S_HASH = re.compile(r"^(?:[0-9a-fA-F]{16,}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|"
+                        r"(?=[A-Za-z0-9+/]*\d)(?=[A-Za-z0-9+/]*[a-z])(?=[A-Za-z0-9+/]*[A-Z])[A-Za-z0-9+/]{24,}={0,2})$")
+_RE_S_TAG = re.compile(r"</?[A-Za-z][\w\-]*(?:=[^<>\s]*)?(?:\s+[\w\-:]+\s*=\s*(?:\"[^\"<>]*\"|'[^'<>]*'|[^\s<>]+))*\s*/?>")
+_RE_S_HURUF = re.compile(r"[^\W\d_]")                  # huruf aksara apa pun (Latin, Jepang, Korea, Sirilik, ...)
+_RE_S_KALIMAT = re.compile(r"[\s。、！？!?「」『』（）…―～,.]")
+_RE_S_LABEL_JP = re.compile(r"^[\w\u3040-\u30ff\u3400-\u9fff\uff10-\uff5a]+$")
+_RE_S_AWALAN = re.compile(r"^[@$%][A-Za-z_\u3040-\u30ff\u3400-\u9fff][\w.\u3040-\u30ff\u3400-\u9fff]*$")
+_RE_S_NODE = re.compile(r"^(?:\.\.?/)+[\w@%]+(?:/[\w@%]+)*$|^[A-Za-z_@%][\w@]*(?:/[A-Za-z_@%][\w@]*)+$", re.A)
+_RE_S_JALUR_UE = re.compile(r"^/(?:Game|Script|Engine|Plugins?)/\S+$")
+
+ALASAN_KODE = {
+    "aset": "susunan aset (potongan gambar/sprite)",
+    "file": "nama file atau jalur",
+    "ident": "nama variabel/pengenal",
+    "kode": "potongan kode skrip",
+    "warna": "kode warna",
+    "hash": "kode acak (hash/GUID)",
+    "angka": "angka/simbol saja",
+    "tag": "hanya kode tampilan, tanpa kata",
+    "json": "data JSON",
+    "label": "label/penanda skrip",
+    "awalan": "nama variabel/label skrip",
+    "node": "jalur node",
+}
+_S_DASAR = ("aset", "file", "warna", "hash", "angka", "tag")
+_S_TABEL = _S_DASAR + ("ident", "kode", "json", "label")
+_S_VN = _S_TABEL + ("awalan",)
+SARING_ENGINE = {
+    "UNITY": _S_TABEL, "GODOT": _S_TABEL + ("node",), "UNREAL": _S_TABEL, "GAMEMAKER": _S_TABEL,
+    "MV": _S_TABEL, "MZ": _S_TABEL, "RGSS": _S_TABEL, "RENPY": _S_TABEL, "TWINE": _S_TABEL,
+    "TYRANO": _S_VN, "KIRIKIRI": _S_VN, "WOLF": _S_VN, "RM2K": _S_DASAR + ("kode", "label", "awalan"),
+}
+for _k in ("NSCRIPTER", "ARTEMIS", "BGI", "WILLPLUS", "SIGLUS", "CATSYSTEM2", "YURIS", "FVP", "CIRCUS", "SILKY", "QLIE",
+           "MAJIRO", "SOFTPAL", "AGE", "ESCUDE", "ITUFURU", "ENTIS", "NEXAS", "HEXENHAUS"):
+    SARING_ENGINE[_k] = _S_VN
+
+
+def _cek_saring(aturan, t, pola, engine):
+    if aturan == "aset":
+        return baris_kode_aset(t)
+    if aturan == "file":
+        return bool(_RE_S_FILE.match(t) or (engine == "UNREAL" and _RE_S_JALUR_UE.match(t)))
+    if aturan == "warna":
+        return bool(_RE_S_WARNA.match(t))
+    if aturan == "hash":
+        return bool(_RE_S_HASH.match(t))
+    if aturan == "angka":
+        return not _RE_S_HURUF.search(t) and bool(re.search(r"[0-9\uff10-\uff19]", t))
+    if aturan == "tag":
+        sisa = pola.sub("", t) if pola is not None else t
+        sisa = _RE_S_TAG.sub("", sisa)
+        return sisa != t and not _RE_S_HURUF.search(sisa)
+    if aturan == "ident":
+        return t.isascii() and " " not in t and len(t) >= 4 and bool(_RE_S_IDENT.fullmatch(t))
+    if aturan == "kode":
+        if engine in ("TYRANO", "KIRIKIRI") and _RE_S_TJS.match(t):
+            return True
+        m = _RE_S_ISI.match(t)
+        if m and re.search(r"[.$\[\]_]|^[a-z]", m.group(1)) and not re.search(r"[。、！？!?「」『』（）…―～,]", m.group(1)):
+            return True                                    # penugasan variabel: f.flag = 1, $a=2, 春香_好感度=3
+        if not t.isascii():
+            return False
+        if _RE_S_KODE_SIRI.match(t):
+            return True
+        return bool(_RE_S_KODE_OP.search(t)) and not re.search(r"[A-Za-z]{2,}\s+[a-z]{2,}\s+[a-z]{2,}", t)
+    if aturan == "json":
+        if len(t) < 2 or (t[0], t[-1]) not in (("{", "}"), ("[", "]")):
+            return False
+        try:
+            return isinstance(json.loads(t), (dict, list))
+        except ValueError:
+            return False
+    if aturan == "awalan":
+        return bool(_RE_S_AWALAN.match(t)) and (t[0] != "@" or bool(re.search(r"[\d_]|[^\x00-\x7f]", t)))
+    if aturan == "label":
+        return (bool(JP.search(t)) and "_" in t and len(t) <= 40 and bool(_RE_S_LABEL_JP.match(t))
+                and not _RE_S_KALIMAT.search(t))
+    if aturan == "node":
+        return bool(_RE_S_NODE.match(t)) and (t.startswith(".") or bool(re.search(r"[a-z][A-Z]|[A-Z]{2}[a-z]|_|\d|^[@%]", t)))
+    return False
+
+
+def alasan_kode(e, engine, pola=None):
+    """-> kunci ALASAN_KODE bila baris ini kode/data menurut saringan engine-nya, atau None. Nama tokoh tidak disaring."""
+    t = (e.get("original") or "").strip()
+    if not t or e.get("kind") in ("nama", "lolos"):
+        return None
+    for a in sorted(SARING_ENGINE.get(engine, _S_TABEL), key=lambda x: x == "tag"):   # alasan khusus dulu
+        try:
+            if _cek_saring(a, t, pola, engine):
+                return a
+        except re.error:
+            continue
+    return None
+
+
+def rapikan_kode_aset(entries, engine=None, pola=None):
+    """Tandai baris kode (saringan per engine) sebagai dilewati (bagian dilewati.json, teks asli dipakai). Terjemahan
+    lama yang berbeda disimpan di 'tl_sebelum_kode' agar bisa dikembalikan dari editor ('Bukan kode: terjemahkan').
+    Baris yang ditandai 'bukan_kode' di editor dikembalikan ke bagian asalnya. -> jumlah entri yang berubah."""
     n = 0
     for e in entries:
-        if e.get("bukan_kode") or e.get("lain") or e.get("kind") == "lolos":
+        if e.get("lain") or e.get("kind") == "lolos":
+            continue
+        if e.get("bukan_kode"):
+            if e.get("kode_aset"):
+                e.pop("kode_aset", None)
+                e.pop("alasan_kode", None)
+                e.pop("dilewati", None)
+                n += 1
             continue
         o = e.get("original") or ""
-        if not baris_kode_aset(o):
+        a = alasan_kode(e, engine, pola) if engine else ("aset" if baris_kode_aset(o) else None)
+        if not a:
             continue
-        ubah = not (e.get("dilewati") and e.get("kode_aset"))
+        ubah = not (e.get("dilewati") and e.get("kode_aset") and e.get("alasan_kode") == a)
         e["dilewati"] = e["kode_aset"] = True
+        e["alasan_kode"] = a
         t = e.get("translation") or ""
         if t != o:
             if t.strip():
@@ -126,11 +260,14 @@ def tandai_dilewati(entries, pola, engine):
     for e in entries:
         e.pop("dilewati", None)
         e.pop("kode_aset", None)
+        e.pop("alasan_kode", None)
         o = e.get("original", "")
+        a = None if bukan_teks(o) or e.get("bukan_kode") else alasan_kode(e, engine, pola)
         if bukan_teks(o):
             e["dilewati"] = True
-        elif not e.get("bukan_kode") and baris_kode_aset(o):
+        elif a:
             e["dilewati"] = e["kode_aset"] = True
+            e["alasan_kode"] = a
         elif engine in ("MV", "MZ", "RGSS") and e.get("kind") in ("dialog", "pilihan", "nama"):
             v = re.sub(r"\s+", "", pola.sub("", o))
             if not HURUF.search(v) or re.fullmatch(r"[A-Za-z]?\d+[A-Za-z]{0,2}", v):
@@ -266,9 +403,15 @@ def muat_teks(pr):
     n = jurnal_terapkan(pr, entries, sumber)
     if n:
         print(f"[Info] {n} terjemahan dari proses yang terhenti dipulihkan dari jurnal; tersimpan pada simpan berikutnya.")
-    k = rapikan_kode_aset(entries)
-    if k:                                  # proyek lama: pindahkan baris kode aset ke dilewati.json sekali saja
-        print(f"[Info] {k} baris kode aset (mis. susunan potret) dipindah ke bagian Dilewati: tidak diterjemahkan, "
+    eng = data.get("engine") or getattr(pr, "engine", None)
+    try:
+        pola = pola_engine(pr)
+    except Exception:
+        pola = None
+    k = rapikan_kode_aset(entries, eng, pola)
+    if k:                                  # proyek lama: pindahkan baris kode ke dilewati.json sekali saja
+        print(f"[Info] {k} baris kode game (nama file, nama variabel, susunan aset, dll.) dipindah ke bagian Dilewati: "
+              f"tidak diterjemahkan, "
               f"teks asli dipakai. Bila keliru, buka bagian itu di editor lalu tekan 'Bukan kode: terjemahkan'.")
         simpan_teks(pr, data)
     return data
