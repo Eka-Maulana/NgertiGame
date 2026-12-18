@@ -28,6 +28,16 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## Versi 1.3.6c
+
+Perbaikan untuk 1.3.6b: bahasa sumber yang kamu atur kini selalu dihormati.
+
+| | |
+|---|---|
+| 🌐 **Bahasa lain tidak lagi salah tangkap** | Kalimat berbahasa sumber (mis. kalimat Inggris di game Unity dengan bahasa sumber Inggris) yang dulu masuk bagian "Bahasa lain" kini dikeluarkan otomatis saat editor dibuka, lalu ikut diterjemahkan. Tidak perlu Ekstrak ulang. |
+| 📦 **Engine VN berbahasa Inggris** | EntisGLS, Escu:de, AGE, NeXAS dan HexenHaus kini ikut mengambil kalimat Inggris/Spanyol bila bahasa sumber diatur ke bahasa itu. |
+| 🎮 **Uji main MV/MZ** | Pilihan bahasa sumber "otomatis" kini menebak bahasa dari teks game, jadi teks yang tertangkap saat Uji main tidak salah tersaring. |
+
 ## Versi 1.3.6b
 
 Rilis fitur untuk 1.3.6: NgertiGame kini belajar dari game yang sudah kamu terjemahkan.
