@@ -28,6 +28,17 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## Versi 1.3.6b
+
+Rilis fitur untuk 1.3.6: NgertiGame kini belajar dari game yang sudah kamu terjemahkan.
+
+| | |
+|---|---|
+| 🗣️ **Gaya bicara per tokoh** | Terjemahan dari kamus dipakai langsung hanya bila tokoh yang bicara sama. Kalimat mirip yang dikirim ke AI kini menyebut siapa tokohnya, jadi kata ganti dan nada tiap tokoh tidak tertukar. |
+| ✎ **Belajar dari koreksimu** | Suntingan yang berulang untuk satu tokoh (mis. "saya" jadi "aku") menjadi catatan gaya tokoh itu, lengkap dengan contoh kalimat yang sudah kamu periksa, lalu ikut dikirim ke AI. Penggantian kata yang muncul di beberapa game menjadi aturan umum untuk semua game. Catatannya tampil di Profil tokoh. |
+| 📚 **Game satu seri** | Tombol Ambil di Ringkasan cerita & istilah kini membawa istilah, profil tokoh, dan catatan gaya dari game sebelumnya tanpa menimpa isian game baru. Untuk game bernama mirip dengan minimal 2 tokoh yang sama, ini berjalan otomatis. |
+| 📊 **Mutu tiap model** | Model yang menerjemahkan tiap baris dicatat. Kartu Ringkasan game menampilkan berapa persen hasil tiap model yang kamu koreksi. |
+
 ## Versi 1.3.6
 
 Rilis fitur dan perbaikan untuk 1.3.5.
