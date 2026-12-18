@@ -1,7 +1,7 @@
 """Uji teks di kode Unity: (1) heap #US Assembly-CSharp*.dll (Mono): ekstrak, saringan, inject di tempat dan di blok
 baru, verifikasi & pengembalian ke asli; (3) kata UI pendek di string literal IL2CPP.
 Pakai: python tests/tes_unity_kode.py <folder_kerja>"""
-import os, sys, struct, io, contextlib, shutil
+import os, sys, struct, io, contextlib, shutil, json
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -192,4 +192,48 @@ with contextlib.redirect_stdout(buf):
     assert P.il2cpp_ekstrak(pr4) == []
 assert "IL2CPP metadata versi 35 belum didukung" in buf.getvalue()
 ok("IL2CPP metadata v24/27/29/31: ekstrak, tulis blok baru, verifikasi; versi lain dilewati dengan pesan jelas")
+
+# ---------- 5) XOR ringan ----------
+d29, _, _ = meta_buat(29, lits, 0x100)
+assert P.xor_cari_kunci(P.xor_terapkan(d29, b"abc"), b"\xaf\x1b\xb1\xfa") in (b"abc", b"abca")
+g5 = os.path.join(R, "GameXOR"); md = os.path.join(g5, "Game_Data", "il2cpp_data", "Metadata"); os.makedirs(md)
+fm = os.path.join(md, "global-metadata.dat")
+open(fm, "wb").write(P.xor_terapkan(d29, b"abc"))
+pr5 = P.Proyek(g5); pr5.root, pr5.engine, pr5.kemasan = g5, "UNITY", None
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    es5 = P.il2cpp_ekstrak(pr5)
+assert [e["original"] for e in es5] == ["OK", "Start Game", "セーブ"], es5
+enk = json.load(open(os.path.join(pr5.kerja, "enkripsi.json")))
+assert enk == {"Game_Data/il2cpp_data/Metadata/global-metadata.dat": {"jenis": "penuh", "kunci": "616263"}}, enk
+for e in es5:
+    e["translation"] = {"OK": "Ya", "Start Game": "Mulai Permainan", "セーブ": "Simpan"}[e["original"]]
+P.XOR_SESI.clear()                                                       # Inject di sesi baru: kunci dari enkripsi.json
+lap = P.Laporan()
+assert P.il2cpp_inject(pr5, es5, lap) == 1 and lap.dipakai == 3, lap.dilewati
+hasil = open(fm, "rb").read()
+assert not hasil.startswith(b"\xaf\x1b\xb1\xfa"), "file tetap terenkripsi di disk"
+_, lit5 = P.il2cpp_literal_baca(P.xor_terapkan(hasil, b"abc"))
+assert dict(lit5)[3] == "Mulai Permainan" and dict(lit5)[1] == "playerName"
+assert not any(f.endswith((".tmp", ".dec")) for _, _, fs in os.walk(g5) for f in fs), "tidak ada file terdekripsi"
+# hanya header 4..8 yang di-XOR 1 byte
+d_h = d29[:4] + bytes(b ^ 0x5A for b in d29[4:8]) + d29[8:]
+fh = os.path.join(R, "meta_h.dat"); open(fh, "wb").write(d_h)
+assert P.baca_metadata(fh)["versi"] == 29 and P.XOR_SESI[os.path.abspath(fh)] == {"jenis": "header48", "kunci": "5a"}
+P.tulis_metadata(fh, {3: "Mulai"})
+d_h2 = open(fh, "rb").read()
+assert d_h2[4:8] == d_h[4:8] and P.baca_metadata(fh)["list_literal"][3]["string"] == "Mulai"
+# bundle UnityFS di-XOR 1 byte: dikenali sebagai kandidat, dibuka di memori, ditutup lagi sama persis
+bundle = b"UnityFS\0" + struct.pack(">I", 8) + b"5.x.x\0" + b"2021.3.1f1\0" + bytes(range(256)) * 4
+gb = os.path.join(R, "GameBundle", "Game_Data", "StreamingAssets"); os.makedirs(gb)
+fb = os.path.join(gb, "teks.bundle")
+open(fb, "wb").write(P.xor_terapkan(bundle, b"\x37"))
+assert any(r.endswith("teks.bundle") for r, _ in P._unity_kandidat(os.path.join(R, "GameBundle")))
+prb = P.Proyek(os.path.join(R, "GameBundle")); prb.root = prb.folder
+dec = P.xor_buka(open(fb, "rb").read(), fb, "bundle", prb)
+assert dec == bundle and P.xor_tutup(dec, fb, prb) == open(fb, "rb").read()
+P.SET["unity_deteksi_xor"] = False
+assert P.xor_buka(open(fb, "rb").read(), fb, "bundle") != bundle
+P.SET["unity_deteksi_xor"] = True
+ok("XOR ringan: metadata (kunci 'abc', header saja) & bundle (1 byte) dibuka di memori, dienkripsi lagi saat Inject")
 print("LULUS")

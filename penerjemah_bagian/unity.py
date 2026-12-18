@@ -61,6 +61,111 @@ def unity_backend(root):
     return "?"
 
 
+# ---------- XOR ringan (kunci 1..4 byte) pada metadata IL2CPP & bundle ----------
+XOR_MAGIC = {"metadata": [b"\xaf\x1b\xb1\xfa"], "bundle": [b"UnityFS\0", b"UnityWeb\0", b"UnityRaw\0", b"UnityArchive\0"]}
+XOR_SESI = {}                                   # path game (abs) -> {"jenis": "penuh"|"header48", "kunci": hex}
+
+
+def xor_cari_kunci(data, magic, panjang_kunci_maks=4):
+    """Kunci XOR berulang 1..4 byte yang mengubah awal data menjadi magic -> bytes, atau None."""
+    if len(data) < len(magic):
+        return None
+    for n in range(1, panjang_kunci_maks + 1):
+        k = bytes(data[i] ^ magic[i] for i in range(n))
+        if all(data[i] ^ k[i % n] == magic[i] for i in range(len(magic))) and any(k):
+            return k
+    return None
+
+
+def xor_terapkan(data, kunci, mulai=0, akhir=None):
+    """XOR berulang (posisi kunci dihitung dari awal file). Cepat untuk file besar lewat bilangan bulat Python."""
+    akhir = len(data) if akhir is None else min(akhir, len(data))
+    if not kunci or akhir <= mulai:
+        return bytes(data)
+    n = akhir - mulai
+    rep = (kunci * (n // len(kunci) + 2))[mulai % len(kunci):][:n]
+    x = (int.from_bytes(data[mulai:akhir], "little") ^ int.from_bytes(rep, "little")).to_bytes(n, "little")
+    return bytes(data[:mulai]) + x + bytes(data[akhir:])
+
+
+def _file_enkripsi(pr):
+    return os.path.join(pr.kerja, "enkripsi.json")
+
+
+def _rel_game(pr, path):
+    try:
+        return os.path.relpath(os.path.abspath(path), os.path.abspath(pr.root)).replace(os.sep, "/")
+    except (ValueError, AttributeError):
+        return os.path.basename(path)
+
+
+def _il2cpp_valid(d):
+    try:
+        il2cpp_literal_baca(d)
+        return True
+    except (ValueError, struct.error):
+        return False
+
+
+def xor_buka(data, path, jenis, pr=None):
+    """Bila magic tidak cocok, cari kunci XOR ringan; data terdekripsi hanya di memori. Kunci dicatat di sesi dan,
+    bila pr ada, di _kerja/<game>/enkripsi.json (per file) agar Inject berikutnya konsisten."""
+    if not SET.get("unity_deteksi_xor", True) or not data:
+        return data
+    valid = _il2cpp_valid if jenis == "metadata" else (lambda d: d.startswith(tuple(XOR_MAGIC["bundle"])))
+    if any(data.startswith(m) for m in XOR_MAGIC[jenis]):
+        if jenis != "metadata" or valid(data) or len(data) < 8:
+            return data
+        for k in range(1, 256):                       # magic benar tetapi versi aneh: hanya header 4..8 yang di-XOR
+            d2 = bytes(data[:4]) + bytes(b ^ k for b in data[4:8]) + bytes(data[8:])
+            if valid(d2):
+                _xor_catat(pr, path, {"jenis": "header48", "kunci": f"{k:02x}"})
+                return d2
+        return data
+    for m in XOR_MAGIC[jenis]:
+        k = xor_cari_kunci(data, m)
+        if k:
+            d2 = xor_terapkan(data, k)
+            if valid(d2):
+                _xor_catat(pr, path, {"jenis": "penuh", "kunci": k.hex()})
+                return d2
+    return data
+
+
+def _xor_catat(pr, path, info):
+    XOR_SESI[os.path.abspath(path)] = info
+    if pr is None:
+        return
+    f = _file_enkripsi(pr)
+    try:
+        semua = baca_json(f) if os.path.exists(f) else {}
+    except Exception:
+        semua = {}
+    rel = _rel_game(pr, path)
+    if semua.get(rel) != info:
+        semua[rel] = info
+        os.makedirs(pr.kerja, exist_ok=True)
+        simpan_json(f, semua)
+        print(f"  [Info] {rel} di-XOR ringan oleh game (kunci {len(bytes.fromhex(info['kunci']))} byte); "
+              "dibuka di memori dan dienkripsi lagi saat Inject.")
+
+
+def xor_tutup(data, path, pr=None):
+    """Enkripsi ulang dengan kunci yang sama sebelum ditulis (kebalikan xor_buka)."""
+    info = XOR_SESI.get(os.path.abspath(path))
+    if info is None and pr is not None:
+        try:
+            info = (baca_json(_file_enkripsi(pr)) or {}).get(_rel_game(pr, path))
+        except Exception:
+            info = None
+    if not info:
+        return data
+    k = bytes.fromhex(info["kunci"])
+    if info["jenis"] == "header48":
+        return bytes(data[:4]) + bytes(b ^ k[0] for b in data[4:8]) + bytes(data[8:])
+    return xor_terapkan(data, k)
+
+
 def _unity_kandidat(root):
     """-> [(rel_utama, [path_bagian...])] file yang mungkin aset/bundle Unity (file .splitN digabung)."""
     out, pecahan = [], {}
@@ -84,7 +189,8 @@ def _unity_kandidat(root):
                     kepala = fh.read(48)
             except OSError:
                 continue
-            if kepala.startswith(TANDA_BUNDLE) or _mirip_serialized(kepala, os.path.getsize(full)):
+            if kepala.startswith(TANDA_BUNDLE) or _mirip_serialized(kepala, os.path.getsize(full)) or \
+                    (SET.get("unity_deteksi_xor", True) and any(xor_cari_kunci(kepala, m) for m in XOR_MAGIC["bundle"])):
                 out.append((rel, [full]))
     for rel, bag in pecahan.items():
         out.append((rel, [p for _, p in sorted(bag)]))
@@ -710,7 +816,7 @@ def unity_ekstrak(pr):
 
     for rel, bagian in src.daftar:
         try:
-            env = _env_dari(_gabung(src.bagian_bersih(bagian)))
+            env = _env_dari(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
         except Exception as ex:
             gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
             continue
@@ -1009,12 +1115,11 @@ def tulis_metadata(path_dat, mapping, path_baru=None):
 
 
 def il2cpp_buka(data, path=None):
-    """Kait dekripsi (lihat xor_*). Bawaan: data apa adanya."""
-    return data
+    return xor_buka(data, path or "", "metadata")
 
 
 def il2cpp_tutup(data, path=None):
-    return data
+    return xor_tutup(data, path or "")
 
 
 def il2cpp_teks_layak(t):
@@ -1030,7 +1135,7 @@ def il2cpp_ekstrak(pr):
     asli = pr._dest(meta)
     try:
         with open(asli if os.path.exists(asli) else meta, "rb") as f:
-            versi, lits = il2cpp_literal_baca(f.read())
+            versi, lits = il2cpp_literal_baca(xor_buka(f.read(), meta, "metadata", pr))
     except (OSError, ValueError) as ex:
         print(f"  [Info] Teks di kode IL2CPP tidak diambil: {ex}.")
         return []
@@ -1064,7 +1169,7 @@ def il2cpp_inject(pr, entries, lap):
     pr.cadangkan(meta)
     asli = pr._dest(meta)
     with open(asli if os.path.exists(asli) else meta, "rb") as f:
-        data = f.read()
+        data = xor_buka(f.read(), meta, "metadata", pr)
     try:
         _, lits = il2cpp_literal_baca(data)
     except ValueError as ex:
@@ -1090,7 +1195,7 @@ def il2cpp_inject(pr, entries, lap):
             lap.lewati(e, f"global-metadata.dat: verifikasi gagal ({len(salah)} literal tidak cocok) -> asli dipakai")
         return 0
     with open(meta, "wb") as f:
-        f.write(baru)
+        f.write(xor_tutup(baru, meta, pr))
     lap.dipakai += len(ganti)
     return 1
 
@@ -1182,7 +1287,7 @@ def unity_inject(pr, entries, lap):
         bagian = peta[rel]
         for p in bagian:
             pr.cadangkan(p)
-        data = _gabung(src.bagian_bersih(bagian))
+        data = xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr)
         env = _env_dari(data)
         dipakai = 0
         cek, asli_raw, dipakai_obj = {}, {}, {}
@@ -1316,10 +1421,11 @@ def unity_inject(pr, entries, lap):
                         for e, _ in es:
                             lap.lewati(e, f"{rel}: gagal disimpan/diverifikasi ({galat_file}) -> asli dipakai")
             continue
+        bundle_diubah = bundle_diubah or baru[:7] == b"UnityFS"
+        baru = xor_tutup(baru, os.path.join(pr.root, rel), pr)
         for p in _tulis_bagian(bagian, baru):
             if p not in bagian:
                 pr.catat_baru(p)
-        bundle_diubah = bundle_diubah or baru[:7] == b"UnityFS"
         lap.dipakai += dipakai
         n_file += 1
     unity_matikan_crc(pr, bundle_diubah)
