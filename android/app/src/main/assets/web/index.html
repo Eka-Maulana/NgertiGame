@@ -1683,7 +1683,8 @@ function profilTokoh(folder){
       const belum=d.pembicara.filter(p=>!T.some(t=>t.asli===p.nama));
       return '<div class="mut kecil" style="margin:0 2px 8px">AI membaca profil ini saat menerjemahkan dialog tokoh tersebut: nama terkunci, kata ganti (aku-kamu / gue-lo / saya-Anda), dan nada bicara ikut diatur.</div>'+
         '<div class="kartu">'+(T.length?T.map((t,i)=>'<button class="fol" data-ti="'+i+'" style="width:100%;text-align:left"><span class="t"><b>'+esc(t.asli)+'</b> → '+esc(t.tetap?t.asli:(t.latin||"?"))+
-          '<div class="mut kecil">'+esc([t.gender,t.gaya].filter(Boolean).join(" · ")||"belum ada gaya bicara")+(t.contoh?' · “'+esc(t.contoh.slice(0,40))+'”':'')+'</div></span></button>').join("")
+          '<div class="mut kecil">'+esc([t.gender,t.gaya].filter(Boolean).join(" · ")||"belum ada gaya bicara")+(t.contoh?' · “'+esc(t.contoh.slice(0,40))+'”':'')+'</div>'+
+          (t.pelajaran&&t.pelajaran.length?'<div class="mut kecil">Dari koreksimu: '+esc(t.pelajaran.slice(0,3).join("; "))+'</div>':'')+'</span></button>').join("")
           :'<div class="mut">Belum ada tokoh. Tambahkan dari daftar pembicara di bawah, atau buat ringkasan dengan AI.</div>')+'</div>'+
         (belum.length?'<div class="judulb"><span>Pembicara di naskah yang belum punya profil</span></div><div class="kartu">'+belum.slice(0,30).map(p=>'<button class="fol" data-tp="'+esc(p.nama)+'" style="width:100%;text-align:left"><span class="t">+ '+esc(p.nama)+'<span class="mut kecil"> · '+p.n+' baris</span></span></button>').join("")+'</div>':'')+
         '<button class="btn lebar" id="tTambah">+ Tambah tokoh</button>';
@@ -1699,6 +1700,9 @@ function profilTokoh(folder){
         '<label class="mut kecil">Gaya bicara & panggilan</label><input class="isian" id="tGaya" value="'+esc(t.gaya)+'" placeholder="mis. aku-kamu, ceria, memanggil Bob &quot;Kak&quot;" autocomplete="off">'+
         '<div class="baris" style="flex-wrap:wrap;gap:6px;margin:-2px 0 8px">'+["aku-kamu","gue-lo","saya-Anda","sopan","kasar","ceria","dingin","manja","kuno/bangsawan"].map(x=>'<button class="chip" data-g="'+x+'">'+x+'</button>').join("")+'</div>'+
         '<label class="mut kecil">Contoh ucapan dalam terjemahan (opsional, jadi patokan nada)</label><input class="isian" id="tContoh" value="'+esc(t.contoh)+'" placeholder="mis. Hehe, ayo cepat!" autocomplete="off">'+
+        ((t.pelajaran&&t.pelajaran.length)||(t.pelajaran_contoh&&t.pelajaran_contoh.length)?'<div class="pesan ok kecil"><b>Dari koreksimu</b>'+(t.pelajaran_dari?' (sebagian dibawa dari '+esc(t.pelajaran_dari)+')':'')+': '+
+          esc((t.pelajaran||[]).join("; ")||"-")+((t.pelajaran_contoh||[]).length?'<br>Contoh yang sudah kamu periksa: '+esc(t.pelajaran_contoh.join(" / ")):'')+
+          '<div class="mut kecil" style="margin-top:4px">Disusun otomatis dari suntinganmu di editor dan ikut dikirim ke AI. Untuk mengubahnya, sunting terjemahan tokoh ini.</div></div>':'')+
         '<div class="baris"><button class="btn p" id="tSimpan">Simpan</button>'+(i==null?'':'<button class="btn bahaya" id="tHapus">Hapus</button>')+'</div>',
         el=>{
           $("tTetap").onchange=function(){$("tLatin").disabled=this.checked};
@@ -1706,7 +1710,8 @@ function profilTokoh(folder){
           $("tSimpan").onclick=()=>{
             const a=$("tAsli").value.trim();if(!a){pesan("Nama asli belum diisi");return}
             if(T.some((y,j)=>j!==i&&y.asli===a)){pesan("'"+a+"' sudah ada");return}
-            const baru={asli:a,latin:$("tLatin").value.trim(),tetap:$("tTetap").checked,gender:$("tGender").value,gaya:$("tGaya").value.trim(),contoh:$("tContoh").value.trim()};
+            const baru={asli:a,latin:$("tLatin").value.trim(),tetap:$("tTetap").checked,gender:$("tGender").value,gaya:$("tGaya").value.trim(),contoh:$("tContoh").value.trim(),
+              pelajaran:t.pelajaran,pelajaran_contoh:t.pelajaran_contoh,pelajaran_dari:t.pelajaran_dari};
             const lama=T.slice();if(i==null) T.push(baru); else T[i]=baru;
             if(simpan("Profil disimpan")) buka(); else T=lama;
           };
@@ -1734,7 +1739,8 @@ function isiRingkasanGame(folder){
       kot(n(r.kode),"kode game beda",r.kode?"wr":"")+
       kot(n(r.lolos),"teks lolos",r.lolos?"am":"")+'</div>'+
       '<div class="mut kecil">'+r.tokoh+' profil tokoh · '+r.istilah+' istilah wajib'+(r.kosong?' · '+n(r.kosong)+' belum diterjemahkan':'')+(r.sama?' · '+n(r.sama)+' sama dengan asli':'')+
-      (r.uji_terakhir?' · uji main terakhir '+esc(r.uji_terakhir):'')+'</div>';
+      (r.uji_terakhir?' · uji main terakhir '+esc(r.uji_terakhir):'')+'</div>'+
+      ((r.model||[]).length?'<div class="mut kecil">Model: '+r.model.map(m=>esc(m.model)+' '+n(m.baris)+' baris, '+m.persen+'% kamu koreksi').join(" · ")+'</div>':'');
   }).catch(()=>{const el=$("wgRing");if(el) el.remove()});
 }
 function editPC(){
@@ -1987,7 +1993,8 @@ function rIstilah(s){
     (d.diekstrak?'<button class="btn" id="iUsul">Cari usulan otomatis</button>':'')+'</div>';
   if(d.diekstrak) h+='<button class="btn lebar" id="iUsulAI" style="margin-bottom:12px">'+ik("kilat",18)+'Cari usulan + isi terjemahannya dengan AI</button>';
   const lain=d.lain||[],mirip=lain.filter(x=>x.mirip);
-  if(mirip.length&&it.filter(x=>x.tl).length<5) h+='<div class="pesan ok"><b>Satu seri?</b>'+tny("seri")+' Game <b>'+esc(mirip[0].nama)+'</b> sudah punya '+mirip[0].jumlah+' istilah. Pakai juga di sini agar nama tokoh &amp; istilah sama antar game.<br><button class="btn" data-ambil="'+esc(mirip[0].nama)+'" style="margin-top:8px">Ambil istilahnya</button></div>';
+  const isiSeri=x=>[x.jumlah?x.jumlah+' istilah':'',x.tokoh?x.tokoh+' profil tokoh'+(x.sama?' ('+x.sama+' muncul di sini)':''):''].filter(Boolean).join(" dan ");
+  if(mirip.length&&(it.filter(x=>x.tl).length<5||d.tokoh<2)) h+='<div class="pesan ok"><b>Satu seri?</b>'+tny("seri")+' Game <b>'+esc(mirip[0].nama)+'</b> sudah punya '+isiSeri(mirip[0])+'. Pakai juga di sini agar nama, istilah, dan gaya bicara tokoh sama antar game.<br><button class="btn" data-ambil="'+esc(mirip[0].nama)+'" style="margin-top:8px">Ambil dari game itu</button></div>';
   h+='<div class="judulb"><span>Daftar istilah ('+it.length+')</span></div>';
   if(kosong) h+='<div class="pesan am">'+kosong+' istilah belum diisi terjemahannya (warna kuning). Yang kosong tidak dipakai sampai kamu isi.</div>';
   if(it.length>8) h+='<div class="field"><input id="iCari" placeholder="Cari istilah…" value="'+esc(S.cariIst||"")+'"></div>';
@@ -1995,8 +2002,8 @@ function rIstilah(s){
   h+='<div class="kartu" id="iDaf">'+(tampil.length?tampil.map(([x,i])=>'<div class="ist" data-i="'+i+'"><div class="t"><div class="a">'+esc(x.asli)+(x.auto?' <span class="chip">tokoh</span>':'')+'</div>'+
     (x.tl==="="?'<div class="b tetap">tetap seperti aslinya</div>':x.tl?'<div class="b">→ '+esc(x.tl)+'</div>':'<div class="b blm">belum diisi — ketuk untuk mengisi</div>')+'</div>'+ik("edit",18)+'</div>').join("")
     :'<div class="mut">'+(it.length?'Tidak ada yang cocok.':'Belum ada istilah. Tekan <b>Cari usulan otomatis</b> atau <b>+ Tambah istilah</b>.')+'</div>')+'</div>';
-  if(lain.length) h+='<div class="judulb"><span>Ambil dari game lain'+tny("seri")+'</span></div><div class="kartu">'+lain.map(x=>'<div class="ist"><div class="t"><div class="a">'+esc(x.nama)+(x.mirip?' <span class="chip ok">mirip</span>':'')+'</div><div class="b mut">'+x.jumlah+' istilah terisi</div></div><button class="btn" data-ambil="'+esc(x.nama)+'">Ambil</button></div>').join("")+
-    '<div class="mut kecil" style="margin-top:6px">Hanya istilah yang belum ada yang ditambahkan; istilah milik game ini tidak ditimpa.</div></div>';
+  if(lain.length) h+='<div class="judulb"><span>Ambil dari game lain'+tny("seri")+'</span></div><div class="kartu">'+lain.map(x=>'<div class="ist"><div class="t"><div class="a">'+esc(x.nama)+(x.mirip?' <span class="chip ok">mirip</span>':'')+'</div><div class="b mut">'+esc(isiSeri(x))+'</div></div><button class="btn" data-ambil="'+esc(x.nama)+'">Ambil</button></div>').join("")+
+    '<div class="mut kecil" style="margin-top:6px">Hanya yang belum ada yang ditambahkan: istilah dan profil tokoh milik game ini tidak ditimpa. Profil dan gaya dari koreksimu hanya dibawa untuk tokoh yang juga muncul di game ini.</div></div>';
   h+='<div class="judulb"><span>Ringkasan cerita &amp; tokoh</span></div><div class="kartu">'+
     (d.ada_ringkasan?'<div class="kecil" style="white-space:pre-wrap">'+esc(d.cerita.length>360?d.cerita.slice(0,360)+"…":d.cerita||"(ringkasan kosong)")+'</div><div class="mut kecil" style="margin-top:6px">'+d.tokoh+' tokoh tercatat. AI membaca ringkasan ini agar gaya bicara & kata ganti tiap tokoh tepat.</div>'
       :'<div class="mut kecil">Belum ada. Ringkasan dibuat otomatis oleh AI di awal terjemahan, atau tekan tombol di bawah. Isinya: inti cerita, hubungan antar tokoh, dan cara bicara tiap tokoh.</div>')+
@@ -2029,7 +2036,7 @@ function rIstilah(s){
       });
   };
   $("iTambah").onclick=()=>edit(null);
-  $("rIsi").querySelectorAll("[data-ambil]").forEach(b=>b.onclick=()=>{try{const r=oct("istilah_ambil",[s.folder,b.getAttribute("data-ambil")]);pesan(r.jumlah?r.jumlah+" istilah ditambahkan":"Tidak ada istilah baru");rRuang()}catch(e){kabar(e.message)}});
+  $("rIsi").querySelectorAll("[data-ambil]").forEach(b=>b.onclick=()=>{try{const r=oct("istilah_ambil",[s.folder,b.getAttribute("data-ambil")]);const bag=[r.jumlah?r.jumlah+" istilah":"",r.tokoh?r.tokoh+" profil tokoh":"",r.pelajaran?"gaya "+r.pelajaran+" tokoh":""].filter(Boolean);pesan(bag.length?bag.join(", ")+" ditambahkan":"Tidak ada yang baru");rRuang()}catch(e){kabar(e.message)}});
   $("rIsi").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>edit(+b.getAttribute("data-i")));
   if($("iCari")) $("iCari").oninput=function(){S.cariIst=this.value;const p=this.selectionStart;rRuang();const c=$("iCari");c.focus();c.setSelectionRange(p,p)};
   if($("iUsul")) $("iUsul").onclick=()=>jalankan("istilah",[S.game,"1"],"Cari usulan istilah");
@@ -2419,7 +2426,7 @@ const TNY={
   ekspor:["Ekspor pekerjaan","Menyimpan semua hasil kerja game ini (teks terjemahan, istilah, ringkasan cerita, kamus game) dalam <b>satu ZIP kecil</b>. File game tidak ikut.<ul><li>Untuk pindah HP, melanjutkan di PC, atau cadangan.</li><li>Di perangkat tujuan: <b>＋ Tambah game</b> atau <b>Impor</b>, pilih ZIP-nya, pilih game yang sama.</li></ul>"],
   patch:["Patch terjemahan","ZIP berisi <b>hanya file game yang sudah diterjemahkan</b>, jauh lebih kecil dari game utuh.<ul><li>Teman yang punya game yang sama tinggal memasangnya, tanpa menerjemahkan ulang.</li><li>Jalankan langkah 3 dulu agar patch berisi terjemahan terbaru.</li><li>Hanya cocok untuk versi game yang sama persis.</li></ul>"],
   impor:["Impor / pasang patch","Pilih ZIP hasil <b>Ekspor pekerjaan</b> atau <b>Buat patch</b>, lalu pilih game tujuannya (engine harus sama).<ul><li>Ekspor: teks lama dicadangkan ke <code>teks_sebelum_impor</code>, lalu jalankan langkah 3.</li><li>Patch: file asli dicadangkan dulu, bisa dibatalkan di <b>Pulihkan</b>.</li></ul>"],
-  seri:["Istilah dari game lain","Untuk game satu seri (mis. <i>GameKu</i> dan <i>GameKu 2</i>): menyalin istilah wajib dari game lain supaya nama tokoh, tempat, dan jurus sama di semua seri.<ul><li>Istilah yang sudah ada di game ini <b>tidak ditimpa</b>.</li><li>Arti yang masih kosong ikut diisi.</li><li>\"mirip\" = nama game-nya mirip.</li></ul>"]
+  seri:["Dari game lain satu seri","Untuk game satu seri (mis. <i>GameKu</i> dan <i>GameKu 2</i>): menyalin istilah wajib, profil tokoh (penulisan nama, gender, gaya bicara), dan gaya dari koreksimu supaya tokoh yang sama terdengar sama di semua seri.<ul><li>Isian game ini <b>tidak ditimpa</b>.</li><li>Profil dan gaya hanya dibawa untuk tokoh yang juga muncul di game ini.</li><li>\"mirip\" = nama game-nya mirip. Bila nama mirip dan ada 2 tokoh atau lebih yang sama, ini dilakukan otomatis saat ringkasan game baru dibuat.</li></ul>"]
 };
 function rTampil(){const t=window.tampilNow?tampilNow():{};document.querySelectorAll("#setTampil .pilih").forEach(g=>{const v=t[g.getAttribute("data-k")]||"";
   g.querySelectorAll("button").forEach(b=>{b.classList.toggle("on",b.getAttribute("data-v")===v);b.setAttribute("aria-pressed",b.getAttribute("data-v")===v)})})}

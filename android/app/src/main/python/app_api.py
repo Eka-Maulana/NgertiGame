@@ -1374,7 +1374,7 @@ def istilah_data(folder):
     cerita, tokoh = P.baca_ringkasan(pr)
     return {"item": P.istilah_daftar(pr), "file": P.file_istilah(pr), "ringkasan": f_r,
             "ada_ringkasan": os.path.exists(f_r), "cerita": cerita, "tokoh": len(tokoh),
-            "diekstrak": bool(P.ada_teks(pr)), "lain": P.istilah_game_lain(pr)}
+            "diekstrak": bool(P.ada_teks(pr)), "lain": P.seri_game_lain(pr)}
 
 
 def tokoh_data(folder):
@@ -1386,7 +1386,12 @@ def tokoh_simpan(folder, daftar, cerita=None):
 
 
 def istilah_ambil(folder, nama_lain):
-    return {"jumlah": P.istilah_ambil(_pr_data(folder), nama_lain)}
+    """Satu seri: istilah + profil tokoh + gaya dari koreksi. -> {jumlah, tokoh, pelajaran}"""
+    return P.seri_ambil(_pr_data(folder), nama_lain)
+
+
+def mutu_model(folder):
+    return P.mutu_model(_pr_data(folder))
 
 
 def istilah_simpan(folder, item):
@@ -1493,9 +1498,13 @@ def ringkasan_game(folder):
         n_ist = sum(1 for x in P.istilah_daftar(pr) if x.get("tl"))
     except Exception:
         n_ist = 0
+    try:
+        model = P.mutu_model(pr)["game"][:3]
+    except Exception:
+        model = []
     return {"jumlah": t["jumlah"], "selesai": t["selesai"], "kosong": t["kosong"], "sama": t["sama"], "kode": t["kode"],
             "cek": t["t_cek"], "dilihat": t["dilihat"], "lolos": lolos, "bagian": len(st["file"]), "bagian_ok": bagian_ok,
-            "tokoh": len(P.baca_ringkasan(pr)[1]), "istilah": n_ist, "uji_terakhir": sesi}
+            "tokoh": len(P.baca_ringkasan(pr)[1]), "istilah": n_ist, "uji_terakhir": sesi, "model": model}
 
 
 def ed_cakupan(folder, rel):
@@ -2401,7 +2410,7 @@ _BOLEH = {"porting_daftar": porting_daftar, "porting_periksa": porting_periksa, 
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
-          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
+          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 

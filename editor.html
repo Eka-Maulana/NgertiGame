@@ -542,7 +542,7 @@ var $=function(i){return document.getElementById(i)};
 var data=null,nama="translate.json",daftar=[],pos=0,awal=[],edit={},kotor=false,kunciDraf="",stat=[],jmlMasalah=0,mut=[],jmlMutu=0,istilah=[];
 // format file: "bagian" (teks/*.json per bagian, berisi grup), "datar" (translate.json lama / perlu_tinjau/skrip_dan_komentar.json)
 var asal=null,fmt="datar",fitur={},grupOf=[],awalMeta=[],ubahMeta={},kembar={};
-var KUNCI_META=["pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali","tanda","tl_kunci","catatan","dilewati","kode_aset","alasan_kode","bukan_kode","tl_sebelum_kode"];
+var KUNCI_META=["pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali","tanda","tl_kunci","catatan","dilewati","kode_aset","alasan_kode","bukan_kode","tl_sebelum_kode","model"];
 var ALASAN_KODE={aset:"susunan aset (potongan gambar/sprite)",file:"nama file atau jalur",ident:"nama variabel/pengenal",kode:"potongan kode skrip",warna:"kode warna",hash:"kode acak (hash/GUID)",angka:"angka/simbol saja",tag:"hanya kode tampilan, tanpa kata",json:"data JSON",label:"label/penanda skrip",awalan:"nama variabel/label skrip",node:"jalur node"};
 function alasanKode(e){return ALASAN_KODE[e.alasan_kode||"aset"]||"kode game"}
 var NILAI={benar:["✓ Benar","terjemahan sudah benar"],netral:["✎ Netral","sedikit kurang benar, kamu sunting"],khusus:["◆ Khusus","hanya untuk game/konteks ini"],setara:["= Setara","sama dengan teks asli"]};

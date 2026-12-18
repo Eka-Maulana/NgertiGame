@@ -72,4 +72,6 @@ if jalan("tes_saring_engine.py", os.path.join(kerja, "_saring_engine"))[0]:
     sys.exit("GAGAL: tes_saring_engine")
 if jalan("tes_ringkasan.py", os.path.join(kerja, "_ringkasan"))[0]:
     sys.exit("GAGAL: tes_ringkasan")
+if jalan("tes_belajar.py", os.path.join(kerja, "_belajar"))[0]:
+    sys.exit("GAGAL: tes_belajar")
 print("LULUS")

@@ -101,6 +101,15 @@ def profil_tokoh_data(pr):
             hitung[p] += 1
     ada = {t["asli"] for t in daf}
     pem = [{"nama": n, "n": c, "ada": n in ada} for n, c in hitung.most_common(60)]
+    try:                                           # catatan gaya dari koreksimu (hanya dibaca, dibangun ulang tiap Terjemahkan)
+        pel = pelajaran_game(pr, (data or {}).get("entries", []), simpan=False)["tokoh"]
+    except Exception:
+        pel = {}
+    for t in daf:
+        x = pel.get(t["asli"]) or {}
+        t["pelajaran"] = list(x.get("catatan") or [])
+        t["pelajaran_contoh"] = list(x.get("contoh") or [])
+        t["pelajaran_dari"] = x.get("dari") or ""
     return {"cerita": cerita, "tokoh": daf, "pembicara": pem}
 
 
@@ -269,9 +278,22 @@ def revisi_analisis(pr, entries, ids, bahasa):
     cerita0, tokoh0 = baca_ringkasan(pr)
     if not ids or (not cerita0 and not tokoh0) or cerita0.strip() == "CERITA: -":
         return None
-    pilih = ids if len(ids) <= 40 else [ids[k * len(ids) // 40] for k in range(40)]
-    contoh = "\n".join(f"{entries[i]['original'].replace(chr(10), ' ')[:90]} => {entries[i]['translation'].replace(chr(10), ' ')[:90]}"
-                       for i in pilih if entries[i].get("translation"))
+    # Utamakan baris yang sudah kamu periksa (dinilai Benar / kamu sunting): itu yang benar-benar mencerminkan gaya
+    # tokoh. Hasil AI yang baru jadi hanya pelengkap, supaya analisis tidak belajar dari tebakannya sendiri.
+    cek = [i for i, e in enumerate(entries) if e.get("pembicara") and disetujui(e)]
+    cek = cek if len(cek) <= 24 else [cek[k * len(cek) // 24] for k in range(24)]
+    sisa_n = max(16, 40 - len(cek))
+    ids = [i for i in ids if i not in set(cek)]
+    pilih = ids if len(ids) <= sisa_n else [ids[k * len(ids) // sisa_n] for k in range(sisa_n)]
+
+    def _baris(i):
+        e = entries[i]
+        pem = f"{e['pembicara']}: " if e.get("pembicara") else ""
+        return f"{pem}{e['original'].replace(chr(10), ' ')[:90]} => {e['translation'].replace(chr(10), ' ')[:90]}"
+    contoh = "\n".join(_baris(i) for i in pilih if entries[i].get("translation"))
+    if cek:
+        contoh = ("(sudah diperiksa pengguna, paling bisa dipercaya untuk gaya bicara)\n" + "\n".join(_baris(i) for i in cek)
+                  + "\n(hasil AI, belum diperiksa)\n" + contoh)
     cur = _baca(file_ringkas(pr), encoding="utf-8-sig")
     prompt = ("Berikut analisis cerita/tokoh awal sebuah game, lalu cuplikan terjemahan yang sudah jadi (asli => terjemahan).\n"
               "Perbarui analisisnya: tambahkan tokoh bernama yang BARU muncul, koreksi gender / panggilan / gaya bicara bila cuplikan "

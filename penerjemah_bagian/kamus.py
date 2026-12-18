@@ -535,13 +535,13 @@ class Kamus:
         pem = (e.get("pembicara") or "").strip()
         if len(lok) == 1 and not glo_beda(lok, glo):
             a = lok[0]
-            beda_pem = pem and a["pem"] and pem not in a["pem"] and _vis_len(e["original"]) > 6
+            beda_pem = pem and a["pem"] and pem not in a["pem"]   # tokoh lain: gaya bicara bisa beda, biar AI yang memilih
             if not a["khusus_saja"] and a["tdk"] < 2 and not beda_pem and tag_sama(e["original"], a["t"] if a["status"] != "setara" else e["original"], self.pola):
                 tl = e["original"] if a["status"] == "setara" else a["t"]
                 tl, ubah = sesuaikan_akhir(tl, e["original"], a["asli"]) if a["status"] != "setara" else (tl, False)
                 return ("langsung", tl, "kamus_lokal", ubah)
-        if not lok and len(glo) == 1:
-            a = glo[0]
+        if not lok and len(glo) == 1 and (not pem or glo[0]["status"] == "setara"):
+            a = glo[0]                                    # dialog bertokoh tidak pernah langsung dari game lain (tokohnya beda)
             if (sangat_pendek(e["original"]) and a["status"] != "lama" and a["tdk"] < 2
                     and (a["status"] in ("manual", "setara") or len(a["games"]) >= 2)):
                 tl = e["original"] if a["status"] == "setara" else a["t"]
@@ -558,13 +558,13 @@ class Kamus:
             for k, s in self.lokal.items():
                 a = self._arti_lokal(k)
                 if a:
-                    ix.tambah(_badan_mirip(k), (k, a[0]["asli"], a[0]["t"], "game ini"))
+                    ix.tambah(_badan_mirip(k), (k, a[0]["asli"], a[0]["t"], "game ini", frozenset(a[0].get("pem") or ())))
             for k, s in self.glob["isi"].items():
                 if k in self.lokal:
                     continue
                 a = self._arti_global(k)
                 if a:
-                    ix.tambah(_badan_mirip(k), (k, s["contoh"], a[0]["t"], "game lain"))
+                    ix.tambah(_badan_mirip(k), (k, s["contoh"], a[0]["t"], "game lain", frozenset()))
             self._mirip = ix
         return self._mirip
 
@@ -574,7 +574,11 @@ class Kamus:
         except (TypeError, ValueError):
             batas = 0.85
         k = kunci_setara(e["original"])
-        return [(r, v) for r, v in self._indeks().cari(_badan_mirip(k), batas, maks, kecuali=k)]
+        hasil = self._indeks().cari(_badan_mirip(k), batas, maks * 4, kecuali=k)
+        pem = (e.get("pembicara") or "").strip()
+        if pem:      # pembicara sama dulu, lalu tokoh lain di game ini, terakhir game lain (tokohnya beda)
+            hasil.sort(key=lambda h: (0 if pem in h[1][4] else 1 if h[1][3] == "game ini" else 2, -h[0]))
+        return hasil[:maks]
 
     def ringkas(self):
         n_lok = sum(len(s["arti"]) for s in self.lokal.values())
@@ -605,9 +609,15 @@ def teks_opsi(opsi, pola):
             ket.append("khusus konteks ini")
         if a["asal"] == "game lain":
             ket.append(f"game lain ({len(a.get('games') or [])})")
+        lain = a["asal"] == "game lain"
+        pems = sorted(a.get("pem") or ()) if not lain else []
+        if lain:
+            ket.append("tokoh di game lain, gaya bicaranya bisa beda")
+        elif pems:
+            ket.append("diucapkan " + ", ".join(pems[:3]) + (f" +{len(pems) - 3}" if len(pems) > 3 else ""))
         if k.get("seb"):
-            ket.append(f"konteks: \"{k['seb']}\"" + (f" — {k['pem']}" if k.get("pem") else ""))
-        elif k.get("pem"):
+            ket.append(f"konteks: \"{k['seb']}\"" + (f" — {k['pem']}" if k.get("pem") and not lain and not pems else ""))
+        elif k.get("pem") and not lain and not pems:
             ket.append(f"pembicara: {k['pem']}")
         t = re.sub(r"\s+", " ", pola.sub("", a["t"])).strip()[:140]
         baris.append(f"  {h}) {t}    [{' · '.join(ket)}]")

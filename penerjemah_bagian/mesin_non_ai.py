@@ -534,6 +534,9 @@ def _batch_cek(job):
     return ("selesai" if hasil or j.get("done") else "tunggu"), hasil
 
 
+BATCH_MODEL = ["gemini-batch"]
+
+
 def batch_langkah(pr, paket, sistem, terapkan):
     """Satu langkah mode hemat. -> "kirim" (job baru dikirim) | "tunggu" | "lanjut" (hasil diterapkan, sisa dikerjakan biasa)."""
     f = file_batch(pr)
@@ -554,6 +557,7 @@ def batch_langkah(pr, paket, sistem, terapkan):
         if keadaan == "gagal":
             print("Mode hemat: batch AI gagal/kedaluwarsa di server. Mengirim ulang...")
         else:
+            BATCH_MODEL[0] = job.get("model") or "gemini-batch"     # dicatat per baris (statistik mutu model)
             n = terapkan([(pk, hasil.get(f"p{k}", "")) for k, pk in enumerate(job["paket"])])
             print(f"Mode hemat: hasil batch diambil, {n} teks diterjemahkan.")
             return "lanjut"
