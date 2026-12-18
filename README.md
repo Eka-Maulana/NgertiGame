@@ -28,6 +28,17 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## Versi 1.3.5
+
+Rilis fitur dan perbaikan untuk 1.3.4.
+
+| | |
+|---|---|
+| 🔤 **Teks game lebih jelas** | Di Pengaturan, pilih font (asli, sans, atau piksel), perbesar teks sampai 150%, dan tebalkan garis tepi saat Uji main. Untuk RPG Maker MV/MZ dan TyranoScript; bisa juga dipasang ke APK hasil. |
+| 🖼️ **Terjemahan gambar untuk game terkemas** | Game NW.js/Electron (package.nw atau app.asar): Terjemahkan tulisan di gambar dan Penjelajah berkas kini membuka isi game di folder `_kerja`, bukan folder PC yang hanya berisi locales dan resources. |
+| ✏️ **Editor lebih rapi** | Daftar bagian tampil sebagai kartu dengan bilah progres penuh, dan menandai "selesai diperiksa" tidak lagi membuat daftar berkedip. |
+| 🤖 **Aturan penyedia lain** | Model penyedia kompatibel OpenAI (Z.ai, Cloudflare, dll.) diurutkan menurut kualitas terjemahan. GLM di Z.ai tidak berpikir dulu, dan alamat serta batas jawaban Cloudflare dibetulkan otomatis. |
+
 ## Versi 1.3.4
 
 Rilis perbaikan untuk 1.3.3.
