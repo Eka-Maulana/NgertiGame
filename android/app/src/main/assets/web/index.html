@@ -1617,7 +1617,7 @@ function keEditor(s,buka,id){
   history.replaceState(null,"","#game="+encodeURIComponent(S.game)+(S.ruangT&&S.ruangT.length?"&ruang="+S.ruangT.join(","):""));
   location.href="editor.html?teks="+encodeURIComponent(s.teks)+"&nama="+encodeURIComponent(s.nama)+"&folder="+encodeURIComponent(s.folder||S.game||"")+(buka?"&buka="+encodeURIComponent(buka)+"&id="+encodeURIComponent(id||""):"");
 }
-const JUDUL={"17":"Alat uji save","18":"Asisten QA","13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","K":"Buat APK hasil terjemahan",
+const JUDUL={"17":"Alat uji save","G":"Buka galeri","18":"Asisten QA","13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","K":"Buat APK hasil terjemahan",
   "15":"Kecilkan ukuran game","6":"Laporan lengkap","10":"Istilah wajib & cek mutu","9":"Kamus","12":"Tinjau teks berisiko","13":"Gambar berisi tulisan",
   "14":"Cari kalimat yang terlewat","4":"Pulihkan game","7":"Hapus semua terjemahan","gbr":"Terjemahkan gambar"};
 function tombolUjiMain(){return '<button class="langkah" data-uji="1"><span class="no">'+ik("kilat")+'</span><span><b>Uji main di aplikasi</b><span class="d">Mainkan game hasil terjemahan langsung di sini untuk mengecek teks, tanpa membuat APK. Kembali dua kali cepat = keluar.</span></span></button>'}
@@ -1811,6 +1811,7 @@ function rRuang(){
       h+='<div class="kartu kecil"><b>Tips</b><br>• Jalankan <b>Kecilkan ukuran</b> (simpan ke salinan) dulu agar APK jauh lebih kecil; salinan itu dipakai otomatis.<br>• Tombol kembali: RPG Maker = batal/menu, TyranoScript = tanya keluar.<br>• Save game tersimpan di dalam aplikasi, tidak ikut save versi PC.<br>• Plugin khusus PC (Steam, akses file) bisa tidak jalan.</div>';
     }
     if(s.pemutar&&s.pemutar.length) h+='<div class="judulb"><span>Mainkan dengan pemutar</span></div>'+s.pemutar.map(kartuPemutar).join("");
+    if(/^kirikiri$/i.test(s.engine)) h+=lk("G",ik("gambar"),"Buka galeri (Kirikiroid2)","Buka CG/adegan di save datasu.ksd game ini. Mainkan sekali di Kirikiroid2 dari folder ini dan tutup game dulu. Save dicadangkan.");
     h+='<div class="judulb"><span>APK hasil</span></div><div class="kartu">'+(s.hasil_apk.length?s.hasil_apk.map((a,i)=>'<div class="hasil"><div class="t"><b>'+esc(a.nama)+'</b><br><span class="mut kecil">'+esc(a.ukuran)+' · '+esc(a.waktu)+'</span></div>'+
       (/\.apk$/i.test(a.nama)?'<button class="btn p" data-pasang="'+i+'">'+ik("pasang",18)+'Pasang</button>':'')+'<button class="btn" data-bagi="'+i+'">'+ik("bagi",18)+'Bagikan</button></div>').join(""):'<div class="mut">Belum ada.</div>')+'</div>';
     h+='<div class="mut kecil">'+(s.apk?'Jika pemasangan ditolak, hapus dulu game versi asli (tanda tangannya berbeda).':'Membuat ulang (mis. setelah terjemahan diperbaiki) bisa langsung dipasang di atas versi sebelumnya; save tetap ada.')+'</div>';

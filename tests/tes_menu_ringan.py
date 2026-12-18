@@ -40,6 +40,28 @@ assert g == {"switch": [40, 41], "sumber": "manual"}, g
 assert P.galeri_web(www, "MZ")["sumber"] == "nama" and P.galeri_web(os.path.join(R, "kosong"), "MV") is None
 print("  ok: nomor switch manual")
 
+# switch dari plugin galeri MV/MZ (parameter & berkas plugin), bukan dari plugin lain / plugin mati / switch sembunyi
+MV2 = os.path.join(R, "MenuMV2")
+tulis(os.path.join(MV2, "data", "System.json"), json.dumps({"switches": ["", "Pintu", "回想01"]}, ensure_ascii=False))
+pl = [{"name": "CGGallery", "status": True, "description": "CG gallery on title",
+       "parameters": {"Switch ID": "55", "Hide Switch": "70", "Title Command Switch": "71", "Label": "12",
+                      "CG List": json.dumps([json.dumps({"Picture": "a", "Unlock Switch": "60"}),
+                                             json.dumps({"Picture": "b", "Unlock Switch": "60"})])}},
+      {"name": "RecollectionMode", "status": True, "description": "", "parameters": {}},
+      {"name": "MOG_Weather", "status": True, "description": "", "parameters": {"Switch": "80"}},
+      {"name": "Galeri_Mati", "status": False, "description": "", "parameters": {"Switch": "81"}}]
+tulis(os.path.join(MV2, "js", "plugins.js"), "// Generated\nvar $plugins =\n" + json.dumps(pl) + ";\n")
+tulis(os.path.join(MV2, "js", "plugins", "RecollectionMode.js"),
+      "var rngd_recollection_mode_settings = {\n 'rec_cg_set': {\n  1: { 'title': 'x', 'switch_id': 91 },\n"
+      "  2: { \"switch_id\": \"92\" }\n }\n};\n")
+assert P.switch_galeri_plugin_mv(MV2) == ([55, 60, 91, 92], ["CGGallery", "RecollectionMode"]), P.switch_galeri_plugin_mv(MV2)
+g2 = P.galeri_web(MV2, "MV")
+assert g2["switch"] == [2, 55, 60, 91, 92] and g2["sumber"] == "nama+plugin", g2
+assert "termasuk plugin galeri" in P.ringkas_menu_ringan({"galeri": g2})
+c2 = P.konfigurasi_menu_ringan({"menu_ringan": True}, "MZ", MV2)
+assert "plugin" not in c2["galeri"] and "contoh" not in c2["galeri"], c2
+print("  ok: switch galeri dari plugin galeri MV/MZ")
+
 # konfigurasi: mati secara bawaan, opsi menyalakan, batas FPS hanya 0/60/30 & hanya MV/MZ
 assert P.DEFAULT["apk_menu_ringan"] is False and P.konfigurasi_menu_ringan({}, "MV", www) is None
 cfg = P.konfigurasi_menu_ringan({"menu_ringan": True, "fps_batas": 30, "fps_tampil": True}, "MV", www)
@@ -68,6 +90,16 @@ assert P.cg_tyrano(TY) is None, "tanpa kode engine yang bisa dibaca, galeri Tyra
 shutil.move(os.path.join(R, "_tyrano_simpan"), os.path.join(TY, "tyrano"))
 ct = P.konfigurasi_menu_ringan({"menu_ringan": True, "fps_batas": 60}, "TYRANO", TY)
 assert not ct["gold"] and not ct["fpsCap"] and ct["capAwal"] == 0 and ct["galeri"]["cg"], ct
+tulis(os.path.join(TY, "data", "scenario", "galeri.ks"),
+      "[eval exp=\"sf.kaisou_01 = 1\"]\n[eval exp=\"sf.bgmvolume=50\"]\n[eval exp='sf.cg_02=true']\n"
+      "[iscript]\nsf[\"omake_open\"] = \"on\";\nsf.cg_03 = 0;\nf.cg_04 = 1;\nsf.cg_05 == 1;\n[endscript]\n")
+assert P.flag_galeri_tyrano(TY) == {"kaisou_01": 1, "cg_02": True, "omake_open": "on"}, P.flag_galeri_tyrano(TY)
+gt = P.galeri_web(TY, "TYRANO")
+assert gt["cg"] and gt["sf"] == {"kaisou_01": 1, "cg_02": True, "omake_open": "on"} and "galeri 3 CG + 3 flag" in \
+    P.ringkas_menu_ringan({"galeri": gt}), gt
+shutil.move(os.path.join(TY, "tyrano"), os.path.join(R, "_tyrano_simpan"))
+assert P.galeri_web(TY, "TYRANO") == {"sf": {"kaisou_01": 1, "cg_02": True, "omake_open": "on"}}
+shutil.move(os.path.join(R, "_tyrano_simpan"), os.path.join(TY, "tyrano"))
 print("  ok: galeri CG TyranoScript")
 
 # ---------- sisipan index.html: idempoten, bisa dicabut, aman dari </script> ----------
@@ -211,6 +243,12 @@ A = k.g.__OCG_MENU__;
 r = A.bukaGaleri();
 cek(r.ok && ty.TYRANO.kag.variable.sf.cg_view['b.png'] === 'on' && simpanSf === 1 && /1 CG/.test(r.pesan), 'galeri Tyrano: ' + r.pesan);
 cek(!A.tambahGold(1).ok && !A.aturCap(30).ok, 'Tyrano tanpa gold & batas FPS');
+const ty2 = { TYRANO: { kag: { variable: { sf: { kaisou_01: 1 } }, saveSystemVariable: () => { simpanSf++; } } } };
+k = konteks({ engine: 'TYRANO', gold: false, fpsCap: false, capAwal: 0, galeri: { sf: { kaisou_01: 1, cg_02: true, omake_open: 'on' } } }, ty2);
+r = k.g.__OCG_MENU__.bukaGaleri();
+const sf2 = ty2.TYRANO.kag.variable.sf;
+cek(r.ok && sf2.cg_02 === true && sf2.omake_open === 'on' && simpanSf === 2 && /2 flag galeri/.test(r.pesan), 'flag galeri Tyrano: ' + r.pesan);
+cek(/sudah terbuka/.test(k.g.__OCG_MENU__.bukaGaleri().pesan), 'flag galeri Tyrano kedua kali');
 console.log('ok');
 """
 f_js = os.path.join(R, "menu.js"); tulis(f_js, P.JS_OCG_MENU)

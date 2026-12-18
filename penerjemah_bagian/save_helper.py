@@ -841,12 +841,122 @@ def ksd_flag_galeri(obj, pola=None, nyalakan=False):
     return temuan
 
 
+# ---------- flag galeri yang DITULIS skrip game (sf.nama = 1) ----------
+# Galeri KiriKiri/Tyrano sering memakai flag sf yang baru ada di save setelah adegannya dilihat. Nama & nilainya
+# dibaca dari skrip game itu sendiri (bukan tebakan), lalu hanya nama yang cocok pola galeri yang dipakai.
+_RE_SF_SET = re.compile(
+    r"""(?<![\w.$])(?:sf|kag\s*\.\s*scflags|(?:TYRANO\s*\.\s*kag|this\s*\.\s*kag|kag)\s*\.\s*variable\s*\.\s*sf)\s*"""
+    r"""(?:\.\s*([A-Za-z_]\w{0,79})|\[\s*(["'])([A-Za-z_][\w.\-]{0,79})\2\s*\])\s*=(?!=)\s*"""
+    r"""(true|"[^"\\\n]{1,40}"|'[^'\\\n]{1,40}'|[-+]?\d{1,9}(?![\w.]))""")
+BATAS_FLAG_SKRIP = 3000
+
+
+def flag_sf_dari_teks(teks_daftar, pola=None):
+    """Daftar teks skrip -> {nama: nilai} untuk sf.nama = <nilai benar> yang namanya cocok pola galeri.
+    nilai: int (angka bukan nol), True, atau str. Nilai pertama yang ditemukan yang dipakai."""
+    rx = re.compile(pola or POLA_FLAG_GALERI, re.I)
+    hasil = {}
+    for teks in teks_daftar:
+        for m in _RE_SF_SET.finditer(teks or ""):
+            nama = m.group(1) or m.group(3)
+            if nama in hasil or not rx.search(nama) or (POLA_BUKAN_FLAG.search(nama) and not pola):
+                continue
+            v = m.group(4)
+            if v == "true":
+                nilai = True
+            elif v[0] in "\"'":
+                nilai = v[1:-1]
+                if nilai.strip().lower() in ("", "0", "false", "off", "no", "void", "null"):
+                    continue
+            else:
+                nilai = int(v)
+                if nilai == 0:
+                    continue
+            hasil[nama] = nilai
+            if len(hasil) >= BATAS_FLAG_SKRIP:
+                return hasil
+    return hasil
+
+
+def _dekode_skrip(raw):
+    b = kiri_buka_teks(raw) if raw[:2] == b"\xfe\xfe" else raw
+    enc, bom = deteksi_enc(b)
+    return b[len(bom):].decode(enc, "replace")
+
+
+def teks_skrip_kiri(root, batas=64 * 1048576):
+    """Isi semua .ks/.tjs game KiriKiri (lepas di folder + di dalam .xp3 yang tidak terenkripsi khusus), sebagai teks."""
+    out, total = [], 0
+    for r, ds, fs in os.walk(root):
+        ds[:] = [d for d in ds if not d.startswith((".", "_"))]
+        for f in sorted(fs):
+            p = os.path.join(r, f)
+            low = f.lower()
+            try:
+                if low.endswith((".ks", ".tjs")) and os.path.getsize(p) <= 8 * 1048576:
+                    raw = _baca_byte(p)
+                    out.append(_dekode_skrip(raw))
+                    total += len(raw)
+                elif low.endswith(".xp3"):
+                    with open(p, "rb") as fh:
+                        for nama, (segs, prot) in xp3_indeks(fh).items():
+                            if not nama.lower().endswith((".ks", ".tjs")) or total > batas:
+                                continue
+                            isi = xp3_baca(fh, segs)
+                            if prot or isi[:2] == b"\xfe\xfe":
+                                buka = kiri_coba_buka(isi)
+                                if buka is None:
+                                    continue
+                                isi = buka[0]
+                            out.append(_dekode_skrip(isi))
+                            total += len(isi)
+            except Exception:
+                continue
+            if total > batas:
+                return out
+    return out
+
+
+def flag_galeri_skrip_kiri(root, pola=None):
+    return flag_sf_dari_teks(teks_skrip_kiri(root), pola)
+
+
+def _tjs_literal(nilai):
+    if nilai is True:
+        return TjsMentah("1")
+    if isinstance(nilai, str):
+        return TjsStr(tjs_tulis(nilai), nilai)
+    return TjsMentah(str(int(nilai)))
+
+
+def ksd_tambah_flag(obj, flag):
+    """Isi sf dari {nama: nilai}: kunci yang belum ada ditambahkan, yang masih 0/void dinyalakan, sisanya dibiarkan.
+    -> jumlah yang berubah."""
+    if not isinstance(obj, TjsKamus):
+        return 0
+    ada = {pas[0].nilai: pas for pas in obj if isinstance(pas[0], TjsStr)}
+    n = 0
+    for nama, nilai in flag.items():
+        pas = ada.get(nama)
+        if pas is None:
+            obj.append([TjsStr(tjs_tulis(nama), nama), _tjs_literal(nilai)])
+            n += 1
+        elif _flag_mati(pas[1]):
+            pas[1] = _tjs_literal(nilai)
+            n += 1
+    return n
+
+
 def ubah_save_ksd(obj, opsi):
     ubah = []
     if opsi.get("galeri"):
         t = ksd_flag_galeri(obj, opsi.get("pola"), nyalakan=True)
         if t:
             ubah.append(f"{len(t)} flag galeri/CG/adegan dinyalakan")
+    if opsi.get("flag_skrip"):
+        n = ksd_tambah_flag(obj, opsi["flag_skrip"])
+        if n:
+            ubah.append(f"{n} flag galeri dari skrip game diisi")
     for nama, nilai in (opsi.get("set") or {}).items():
         if isinstance(obj, TjsKamus):
             for pas in obj:
@@ -910,6 +1020,57 @@ def hapus_debug_renpy(pr):
     return n
 
 
+_RE_KSD_SISTEM = re.compile(r"(su|system)\.ksd$", re.I)
+
+
+def save_sistem_kiri(pr):
+    """Berkas variabel sistem (sf) KiriKiri di folder game: datasu.ksd / <nama>su.ksd / system.ksd. Terbaru dulu."""
+    ks = [x for x in daftar_save(pr) if _RE_KSD_SISTEM.search(os.path.basename(x))]
+    return sorted(ks, key=lambda x: (not os.path.basename(x).lower().startswith("datasu"), -os.path.getmtime(x)))
+
+
+def aksi_buka_galeri_kiri(pr, yakin=None):
+    """KiriKiri / Kirikiroid2: buka galeri CG/adegan langsung di save variabel sistem (sf), tanpa APK.
+    Flag yang sudah ada di save dinyalakan, flag yang ditulis skrip game (sf.cg_xx = 1) ditambahkan."""
+    print(f"\n== BUKA GALERI (KiriKiri / Kirikiroid2): {pr.nama} ==")
+    saves = save_sistem_kiri(pr)
+    if not saves:
+        print("  Save variabel sistem (savedata/datasu.ksd) belum ada di folder game ini.\n"
+              "  Mainkan game sekali di Kirikiroid2 dari folder ini, lalu keluar lewat menu game (bukan ditutup paksa)\n"
+              "  supaya datasu.ksd tertulis. Setelah itu ulangi menu ini.")
+        return False
+    path = saves[0]
+    try:
+        obj, _b = baca_ksd(path)
+    except Exception as ex:
+        print(f"  [!] {os.path.basename(path)} tidak terbaca: {ex}")
+        return False
+    mati = ksd_flag_galeri(obj)
+    skrip = flag_galeri_skrip_kiri(getattr(pr, "root", None) or pr.folder)
+    ada = {pas[0].nilai: pas[1] for pas in obj if isinstance(pas[0], TjsStr)} if isinstance(obj, TjsKamus) else {}
+    baru = {k: v for k, v in skrip.items() if k not in ada or _flag_mati(ada[k])}
+    print(f"  Save: {os.path.relpath(path, pr.folder)}")
+    print(f"  {len(mati)} flag galeri di save masih terkunci; {len(baru)} flag galeri dari skrip game belum terisi"
+          + (" (" + ", ".join(list(baru)[:8]) + (" ..." if len(baru) > 8 else "") + ")" if baru else "") + ".")
+    if not mati and not baru:
+        print("  Tidak ada yang perlu dibuka: semua flag galeri yang dikenali sudah menyala.\n"
+              "  Bila galeri game tetap terkunci, game memakai penanda lain; coba Alat uji save > Ubah sf lain.")
+        return True
+    if yakin is None:
+        yakin = tanya("Tutup game di Kirikiroid2 dulu. Buka galeri sekarang? (y/n)", "y").lower().startswith("y")
+    if not yakin:
+        print("  Dibatalkan.")
+        return True
+    try:
+        ubah_save(pr, path, {"galeri": True, "flag_skrip": baru})
+    except Exception as ex:
+        print(f"  [!] Gagal: {ex}. Save asli tidak diubah.")
+        return False
+    print("  Selesai. Buka game lagi di Kirikiroid2 dan lihat menu galeri/回想.\n"
+          "  Bila tidak berubah, game sempat terbuka dan menimpa save saat keluar: tutup game, lalu ulangi.")
+    return True
+
+
 def aksi_save_helper(pr):
     """Menu alat uji: ubah save / debug Ren'Py."""
     print(f"\n== ALAT UJI SAVE: {pr.nama} ==")
@@ -930,7 +1091,7 @@ def aksi_save_helper(pr):
     ksd = [x for x in saves if x.lower().endswith(".ksd")]
     if ksd:
         # utamakan berkas variabel sistem (datasu/system) di atas
-        ksd.sort(key=lambda x: (not re.search(r"(datasu|system)\.ksd$", x, re.I), x))
+        ksd.sort(key=lambda x: (not _RE_KSD_SISTEM.search(os.path.basename(x)), x))
         saves = ksd + [x for x in saves if x not in ksd]
     for i, s_ in enumerate(saves, 1):
         print(f"  {i}. {os.path.relpath(s_, pr.folder)}")
@@ -957,8 +1118,18 @@ def aksi_save_helper(pr):
                 print(f"  Dengan pola itu: {len(t)} flag.")
             except re.error as ex:
                 print(f"  [!] Pola tidak sah ({ex}); dipakai pola bawaan.")
-        if t and tanya("Buka semua (jadikan 1)? (y/n)", "y").lower().startswith("y"):
+        skrip = {}
+        if _RE_KSD_SISTEM.search(os.path.basename(path)):
+            ada = {pas[0].nilai: pas[1] for pas in obj if isinstance(pas[0], TjsStr)} if isinstance(obj, TjsKamus) else {}
+            skrip = {k: v for k, v in flag_galeri_skrip_kiri(getattr(pr, "root", None) or pr.folder, opsi.get("pola")).items()
+                     if k not in ada or _flag_mati(ada[k])}
+            if skrip:
+                print(f"  {len(skrip)} flag galeri dari skrip game belum ada di save: " + ", ".join(list(skrip)[:12]) +
+                      (" ..." if len(skrip) > 12 else ""))
+        if (t or skrip) and tanya("Buka semua (jadikan 1)? (y/n)", "y").lower().startswith("y"):
             opsi["galeri"] = True
+            if skrip:
+                opsi["flag_skrip"] = skrip
         for pas in re.findall(r"([A-Za-z_]\w*)\s*=\s*(-?\d+)", tanya("Ubah sf lain, mis. clear=1, route=3 (kosong = tidak)", "")):
             opsi.setdefault("set", {})[pas[0]] = int(pas[1])
         if not opsi.get("galeri") and not opsi.get("set"):
