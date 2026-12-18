@@ -2891,7 +2891,7 @@ def aksi_apk_web(pr, opsi=None):
     if pad_cfg:
         print("Gamepad: tombol 🎮 di atas layar menyembunyikan/memunculkan pad; ✎ Posisi untuk menggeser tombol.")
     if menu_cfg is not None:
-        print("Menu ringan: tombol kecil ⚙ di pojok kiri atas, atau ketuk layar dengan 3 jari.")
+        print("Menu game: tombol kecil berlogo NgertiGame di pojok kiri atas, atau ketuk layar dengan 3 jari.")
     print(f"Nama aplikasi: {nama_app}. Data simpanan game tersimpan di dalam aplikasi ini (tidak ikut save versi PC).")
     print("Tombol kembali: RPG Maker = batal/menu (Esc); TyranoScript = tanya keluar.")
     print("Bila ada plugin khusus PC (Steam, akses file), sebagian fitur game bisa tidak jalan.")

@@ -5,7 +5,7 @@
 # APK dari game PC (RPG Maker MV/MZ, TyranoScript): MENU GAME opsional di dalam game (dulu "menu ringan" dan
 # "menu cheat" terpisah; sejak 1.3.7 satu menu). Isinya: buka galeri, tambah gold, tampilan FPS, batas FPS, cheat
 # (MV/MZ, bila apk_cheat: god mode, tembus tembok, pulihkan party, +10 level) dan pintasan Atur kontroler.
-# Tersembunyi di balik tombol kecil ⚙ (atau ketuk 3 jari), mati secara bawaan (pengaturan apk_menu_ringan; apk_cheat
+# Tersembunyi di balik tombol kecil berlogo NgertiGame (atau ketuk 3 jari), mati secara bawaan (pengaturan apk_menu_ringan; apk_cheat
 # ikut menyalakan menu). Tidak bergantung pada gamepad virtual.
 #   - MV/MZ: galeri = switch yang namanya menunjuk galeri/CG/回想 di data/System.json (atau nomor switch manual);
 #            gold = $gameParty.gainGold; batas FPS: MZ lewat PIXI ticker.maxFPS, MV lewat SceneManager.requestUpdate.
@@ -292,6 +292,77 @@ def ringkas_menu_ringan(cfg):
     return "menu game: " + ", ".join(bagian)
 
 
+# Ikon tombol menu game (logo NgertiGame putih, latar transparan, 96x96 PNG = tajam sampai layar 3x).
+IKON_MENU_GAME_B64 = (
+    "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"
+    "AAAAAElFTkSuQmCC"
+)
+
 JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tambah gold, tampilan & batas FPS, cheat (MV/MZ), atur kontroler */
 (function (G) {
   if (!G || G.__OCG_MENU_LOADED__) return;
@@ -493,9 +564,10 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
   function init() {
     var gaya = D.createElement('style');
     gaya.textContent = [
-      '#ocg-menu-btn { position: fixed; left: 6px; top: 6px; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); width: 30px; height: 30px; border-radius: 50%; background: rgba(14,18,34,0.55); color: #fff; border: 1px solid rgba(255,255,255,0.3); font-size: 16px; line-height: 28px; text-align: center; opacity: 0.35; z-index: 100010; padding: 0; font-family: sans-serif; }',
+      '#ocg-menu-btn { position: fixed; left: 6px; top: 6px; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); width: 36px; height: 36px; border-radius: 50%; background: rgba(0,0,0,0.6) url("data:image/png;base64,__OCG_IKON__") center / 30px 30px no-repeat; border: 1px solid rgba(255,255,255,0.3); opacity: 0.5; z-index: 100010; padding: 0; }',
+      '#ocg-menu-btn:active { opacity: 0.9; }',
       '#ocg-menu-btn.sembunyi { display: none; }',
-      '#ocg-fps { position: fixed; left: 42px; top: 10px; left: calc(42px + env(safe-area-inset-left)); top: calc(10px + env(safe-area-inset-top)); padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,0.55); color: #7dff9a; font: 700 12px monospace; z-index: 100010; pointer-events: none; display: none; }',
+      '#ocg-fps { position: fixed; left: 48px; top: 13px; left: calc(48px + env(safe-area-inset-left)); top: calc(13px + env(safe-area-inset-top)); padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,0.55); color: #7dff9a; font: 700 12px monospace; z-index: 100010; pointer-events: none; display: none; }',
       '#ocg-fps.on { display: block; }',
       '#ocg-menu-panel { position: fixed; inset: 0; background: rgba(6,10,24,0.72); z-index: 100011; display: none; align-items: center; justify-content: center; padding: 16px; font-family: sans-serif; }',
       '#ocg-menu-panel.on { display: flex; }',
@@ -510,7 +582,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     D.head.appendChild(gaya);
 
     var btn = D.createElement('button');
-    btn.type = 'button'; btn.id = 'ocg-menu-btn'; btn.textContent = '\u2699';
+    btn.type = 'button'; btn.id = 'ocg-menu-btn'; btn.setAttribute('aria-label', 'Menu game');
     var fpsEl = D.createElement('div');
     fpsEl.id = 'ocg-fps';
     var panel = D.createElement('div');
@@ -528,7 +600,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       '<button type="button" class="ocg-m-b" data-cap="0">Ikut layar</button><button type="button" class="ocg-m-b" data-cap="60">60</button>' +
       '<button type="button" class="ocg-m-b" data-cap="30">30</button></div>';
     h += '<div class="ocg-m-baris" id="ocg-m-pad-baris" style="display:none"><button type="button" class="ocg-m-b" id="ocg-m-pad">Atur kontroler</button></div>';
-    h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sembunyi">Sembunyikan tombol \u2699</button></div>' +
+    h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sembunyi">Sembunyikan tombol menu</button></div>' +
       '<div class="ocg-m-pesan" id="ocg-m-pesan"></div>' +
       '<div class="ocg-m-kecil">Ketuk layar dengan 3 jari untuk membuka menu ini kapan saja.</div></div>';
     panel.innerHTML = h;
@@ -624,3 +696,4 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
   D.readyState === 'loading' ? D.addEventListener('DOMContentLoaded', init) : init();
 })(typeof window !== 'undefined' ? window : this);
 """
+JS_OCG_MENU = JS_OCG_MENU.replace("__OCG_IKON__", IKON_MENU_GAME_B64)

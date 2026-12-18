@@ -649,7 +649,7 @@ Game PC berbasis HTML5 dijadikan **aplikasi Android sendiri**: ikon dan nama gam
    - File game ditulis ke APK bertahap (per 1 MB), jadi video besar tidak dimuat utuh ke memori.
 4. Hasil: `_apk_hasil/<game>_android.apk`, ditandatangani dengan kunci bersama (sama seperti menu K).
 
-**Menu game (opsional, mati bila tidak dipilih).** Menu ringan dan menu cheat kini digabung jadi satu menu. Saat membuat APK, program bertanya *Tambahkan menu game?* (bawaan: tidak), lalu untuk RPG Maker MV/MZ *Isi juga cheat di menu?* (bawaan: tidak). Game mendapat tombol kecil ⚙ di pojok kiri atas, yang juga bisa dibuka dengan mengetuk layar memakai 3 jari. Menu ini tidak butuh gamepad virtual. Bila gamepad ada, menu juga punya tombol **Atur kontroler** yang membuka panel 🕹 Atur.
+**Menu game (opsional, mati bila tidak dipilih).** Menu ringan dan menu cheat kini digabung jadi satu menu. Saat membuat APK, program bertanya *Tambahkan menu game?* (bawaan: tidak), lalu untuk RPG Maker MV/MZ *Isi juga cheat di menu?* (bawaan: tidak). Game mendapat tombol kecil bulat berlogo NgertiGame (36 px, agak transparan) di pojok kiri atas, yang juga bisa dibuka dengan mengetuk layar memakai 3 jari. Menu ini tidak butuh gamepad virtual. Bila gamepad ada, menu juga punya tombol **Atur kontroler** yang membuka panel 🕹 Atur.
 
 | | RPG Maker MV/MZ | TyranoScript |
 |---|---|---|

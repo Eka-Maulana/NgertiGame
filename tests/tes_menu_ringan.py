@@ -165,6 +165,11 @@ assert P.konfigurasi_menu_ringan({"menu_ringan": False, "cheat": False}, "MV", M
 assert P.konfigurasi_menu_ringan({"cheat": True}, "TYRANO", TY) is None
 assert P.konfigurasi_menu_ringan({"menu_ringan": True, "cheat": True}, "TYRANO", TY)["cheat"] is False
 assert "Scene_Debug" not in P.JS_OCG_MENU and "Scene_Debug" not in P.JS_OCG_GAMEPAD
+# ikon tombol menu: logo NgertiGame (PNG 96x96 transparan) tertanam sebagai data URI
+import base64 as _b64
+_ik = _b64.b64decode(P.IKON_MENU_GAME_B64)
+assert _ik[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", _ik[16:24]) == (96, 96) and len(_ik) < 8000
+assert "__OCG_IKON__" not in P.JS_OCG_MENU and ("data:image/png;base64," + P.IKON_MENU_GAME_B64) in P.JS_OCG_MENU
 print("  ok: konfigurasi menu game (cheat MV/MZ saja, tanpa Scene Debug)")
 
 # ---------- logika js/ocg_menu.js (node, objek RPG Maker tiruan) ----------
