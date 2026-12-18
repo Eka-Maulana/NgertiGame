@@ -156,4 +156,26 @@ assert n == 2 and "image/bg.png" in nama and "scenario/a.txt" in nama, nama
 open(os.path.join(g, "lepas.tlg"), "wb").write(tlg6)
 r = P.jelajah_ganti(pr, "lepas.tlg", sunting)
 assert P.tlg_baca(open(r["tujuan"], "rb").read()).size == (77, 45)
+# Game terkemas (NW.js package.nw): penjelajah & terjemahan gambar harus memakai hasil bongkaran di _kerja,
+# bukan folder game PC yang cuma berisi locales/resources/dll.
+nw = os.path.join(R, "GameNW")
+os.makedirs(os.path.join(nw, "locales"), exist_ok=True)
+os.makedirs(os.path.join(nw, "resources"), exist_ok=True)
+open(os.path.join(nw, "nw.dll"), "wb").write(b"x")
+with zipfile.ZipFile(os.path.join(nw, "package.nw"), "w") as z:
+    z.writestr("data/System.json", "{}")
+    z.writestr("js/rpg_core.js", "//")
+    z.writestr("img/pictures/judul.png", png(gambar))
+sys.path.insert(0, os.path.join(os.path.dirname(D), "android", "app", "src", "main", "python"))
+import app_api as A
+A.P = P
+pr0 = A._pr_data(nw)
+assert os.path.realpath(pr0.root) == os.path.realpath(nw), "belum dibongkar: belum ada yang dipakai"
+d = A.pj_daftar(nw, "")
+nama = {x["nama"] for x in d["isi"]}
+assert {"img", "js", "data"} <= nama and "locales" not in nama and "nw.dll" not in nama, nama
+pr1 = A._pr_data(nw)
+assert pr1.engine == "MV" and pr1.root.startswith(os.path.join(pr1.kerja, "paket")), pr1.root
+assert "img/pictures" in [x["folder"] for x in A.gbr_folder(nw)["folder"]]
+print("  ok: game terkemas memakai hasil bongkaran di _kerja")
 print("LULUS tes_jelajah")

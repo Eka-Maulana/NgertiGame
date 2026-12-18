@@ -33,6 +33,7 @@ NgertiGame berlisensi [GNU GPL v3.0](LICENSE). Aplikasi Android (APK) juga memba
 | libimagequant | 2.18.0 | GPL v3+ | https://github.com/ImageOptim/libimagequant |
 | LodePNG | cabang utama | zlib | https://github.com/lvandeve/lodepng |
 | Plus Jakarta Sans (huruf tampilan) | — | SIL Open Font License 1.1 | https://github.com/tokotype/PlusJakartaSans |
+| Pixelify Sans (font piksel "Teks game lebih jelas", dipangkas ke huruf Latin, WOFF2) | — | SIL Open Font License 1.1, © 2021 The Pixelify Sans Project Authors | https://github.com/eifetx/Pixelify-Sans |
 | Material Icons (bentuk ikon) | — | Apache 2.0 | https://github.com/google/material-design-icons |
 
 Versi paket Python yang dipasang lewat pip ditentukan saat build. Daftar pastinya bisa dilihat di log GitHub Actions setiap rilis.

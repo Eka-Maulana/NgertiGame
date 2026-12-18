@@ -93,4 +93,38 @@ for k, (h, j) in enumerate(zip(harap_vn, hasil["vn"])):
 assert hasil["ww"][0]["kotak"] == [[TL[0]]], hasil["ww"]
 assert hasil["rpgm_lama"][0]["kotak"], hasil["rpgm_lama"]
 print("  ok: pratinjau editor = hasil Inject (RPG Maker, VN, plugin word wrap); file lama tetap jalan")
+# ---------- daftar bagian: judul rapi + tanda selesai tanpa memuat ulang daftar ----------
+js2 = "function esc(s){return String(s)}\n" + potong("/** judul bagian -> nama berkas", "function daftarFile(){")
+blok_daftar = potong("function daftarFile(){", '(function(){var t=$("tl");')
+cek = blok_daftar[blok_daftar.index('closest(".cek")'):]
+cek = cek[:cek.index("return}")]
+assert "daftarFile(" not in cek and "tandaBaris(" in cek and "ringkasTanda()" in cek, "tanda selesai tidak boleh memuat ulang daftar"
+uji2 = os.path.join(R, "uji2.js")
+with open(uji2, "w", encoding="utf-8") as f:
+    f.write("""var EL={rkF:{innerHTML:''},sub:{textContent:''}};var $=function(i){return EL[i]};
+function jamTgl(t){return 'jam'}var TANDA={};
+""" + js2 + """
+var out={};
+out.j1=judulFile({judul:'Dialog - data/scenario/slg/command_morning.ks',rel:'dialog/x.json'});
+out.j2=judulFile({judul:'Pilihan jawaban',rel:'pilihan.json'});
+out.j3=judulFile({rel:'menu_sistem.json'});
+out.p=[persenFile({jumlah:8,selesai:3}),persenFile({jumlah:0}),persenFile({})];
+var kls={},lb={className:'',textContent:''};
+var tr={classList:{toggle:function(k,v){kls[k]=v}},querySelector:function(){return lb}};
+TANDA={'a.json':{s:1}};tandaBaris(tr,'a.json');out.t1=[kls.sl,lb.className,lb.textContent];
+TANDA={'a.json':{e:5}};tandaBaris(tr,'a.json');out.t2=[kls.sl,lb.className,lb.textContent];
+TANDA={};tandaBaris(tr,'a.json');out.t3=[kls.sl,lb.className,lb.textContent];
+DAF={file:[{rel:'a.json'},{rel:'b.json'},{rel:'c.json'}]};TANDA={'a.json':{s:1},'b.json':{e:2}};ringkasTanda();
+out.r=[EL.sub.textContent,EL.rkF.innerHTML.indexOf('1 selesai')>=0,EL.rkF.innerHTML.indexOf('1 belum disentuh')>=0];
+console.log(JSON.stringify(out));
+""")
+r = subprocess.run([node, uji2], capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+o = json.loads(r.stdout)
+assert o["j1"] == {"n": "command_morning.ks", "s": "Dialog · data/scenario/slg"}, o["j1"]
+assert o["j2"] == {"n": "Pilihan jawaban", "s": ""} and o["j3"]["n"] == "menu_sistem", o
+assert o["p"] == ["38%", "0%", ""], o["p"]
+assert o["t1"] == [True, "lbl2 s", "✓ Selesai diperiksa"] and o["t2"][:2] == [False, "lbl2 e"] and o["t3"] == [False, "lbl2", ""], o
+assert o["r"] == ["3 bagian · 1 selesai · ketuk untuk membuka", True, True], o["r"]
+print("  ok: daftar bagian editor rapi, tanda selesai diubah di tempat")
 print("LULUS")
