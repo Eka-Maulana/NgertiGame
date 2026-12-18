@@ -552,20 +552,12 @@ def unity_inject(pr, entries, lap):
     src = UnitySumber(pr)
     pola = KODE_UNITY
     per_berkas = {}
-    n_kode = 0
     for e in entries:
-        if (e.get("translation") or "") not in ("", e["original"]) and not e.get("bukan_kode") and \
-                (e.get("kode_aset") or alasan_kode(e, "UNITY", pola)):
-            lap.lewati(e, "sintaks/kode Unity: teks asli dipakai")      # lapis kedua: baris kode tidak pernah diubah
-            n_kode += 1
-            continue
         tl = terjemahan_valid(e, pola, lap)
         if tl is None:
             continue
         rel, pid = e["file"].rsplit("::", 1)
         per_berkas.setdefault(rel, {}).setdefault(int(pid), []).append((e, tl))
-    if n_kode:
-        print(f"[Pengaman] {n_kode} baris sintaks/kode Unity yang terjemahannya berbeda dari asli tidak disuntik (teks asli dipakai).")
     peta = dict(src.daftar)
     n_file, bundle_diubah = 0, False
     for rel, per_obj in per_berkas.items():

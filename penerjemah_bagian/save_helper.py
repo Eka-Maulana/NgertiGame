@@ -1226,6 +1226,10 @@ def aksi_inject(pr, aktif=False):
             print(f"Lebar baris dialog: {SET['mode_bungkus']} (acuan {w} kolom; tiap dialog mengikuti lebar teks aslinya)")
     lolos = [e for e in entries if e.get("kind") == "lolos"]
     entries = [e for e in entries if e.get("kind") != "lolos"]
+    entries, n_sintaks = jaga_sintaks(entries, pr.engine, pola_engine(pr), lap)
+    if n_sintaks:
+        print(f"[Pengaman] {n_sintaks} baris sintaks/kode game yang terjemahannya berbeda dari asli tidak disuntik "
+              "(teks asli dipakai).")
     if pr.engine == "TYRANO":
         n = tyrano_inject(pr, entries, lap)
     elif pr.engine in ("MV", "MZ"):

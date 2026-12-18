@@ -61,6 +61,30 @@ def terjemahan_valid(e, pola, lap):
     return tl
 
 
+# Proteksi dua lapis sintaks untuk engine yang teksnya diambil per string dari biner atau bercampur kode (Unity,
+# Godot, GameMaker, Unreal, VN biner). Engine yang sudah rapi per kotak pesan tidak diubah. Dialog biasa tidak tersentuh.
+SINTAKS_DIJAGA = {"UNITY", "GODOT", "GAMEMAKER", "UNREAL", "ARTEMIS", "BGI", "WILLPLUS", "SIGLUS", "CATSYSTEM2", "YURIS",
+                  "FVP", "CIRCUS", "SILKY", "QLIE", "MAJIRO", "SOFTPAL", "AGE", "ESCUDE", "ITUFURU", "ENTIS", "NEXAS",
+                  "HEXENHAUS"}
+
+
+def jaga_sintaks(entries, engine, pola, lap):
+    """Lapis kedua (saat Inject): baris yang menurut saringan engine adalah sintaks/kode tetapi terjemahannya berbeda
+    dari asli diganti teks asli (salinan entri; data proyek tidak diubah). -> (entries, jumlah yang dijaga)."""
+    if engine not in SINTAKS_DIJAGA:
+        return entries, 0
+    out, n = [], 0
+    for e in entries:
+        tl = e.get("translation") or ""
+        if tl.strip() and tl != e["original"] and not e.get("bukan_kode") and e.get("kind") != "lolos" and \
+                (e.get("kode_aset") or alasan_kode(e, engine, pola)):
+            lap.lewati(e, "sintaks/kode game: teks asli dipakai")
+            e = dict(e, translation=e["original"])
+            n += 1
+        out.append(e)
+    return out, n
+
+
 KEMBAR_DB = {}
 
 

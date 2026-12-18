@@ -153,11 +153,21 @@ es = [dict(P.entri("bin/Data/a::1", "b/8", "UnityEngine.Object, UnityEngine", "d
       dict(P.entri("bin/Data/a::1", "b/40", "New Text", "dialog"), translation="Teks Baru"),
       dict(P.entri("bin/Data/a::2", "b/8", "Use UnityEngine.UI.Text here.", "dialog"), translation="Pakai UnityEngine.UI.Teks di sini."),
       dict(P.entri("bin/Data/a::3", "b/8", "See you tomorrow.", "dialog"), translation="Sampai besok.")]
-P.unity_inject(pr, es, lap)
+es2, n = P.jaga_sintaks(es, "UNITY", P.KODE_UNITY, lap)
+assert n == 2 and es[0]["translation"].startswith("UnityEngine.Objek"), "data proyek tidak diubah, hanya salinan"
+P.unity_inject(pr, es2, lap)
 alasan = {f + "|" + p_: a for f, p_, a in lap.dilewati}
-assert alasan["bin/Data/a::1|b/8"].startswith("sintaks/kode Unity"), alasan
-assert alasan["bin/Data/a::1|b/40"].startswith("sintaks/kode Unity"), alasan
+assert alasan["bin/Data/a::1|b/8"].startswith("sintaks/kode game"), alasan
+assert alasan["bin/Data/a::1|b/40"].startswith("sintaks/kode game"), alasan
 assert alasan["bin/Data/a::2|b/8"] == "kode/tag game berbeda dari asli", alasan
 assert alasan["bin/Data/a::3|b/8"] == "file aset tidak ada lagi", alasan      # kalimat biasa lolos pengaman
+# engine lain yang teksnya dari biner/bercampur kode ikut dijaga; dialog tidak tersentuh; engine per kotak pesan tidak diubah
+g = [dict(P.entri("scenes/a.tscn", "n/1", "player_name_label", "dialog"), translation="label_nama_pemain"),
+     dict(P.entri("scenes/a.tscn", "n/2", "Good morning, everyone.", "dialog"), translation="Selamat pagi, semuanya.")]
+g2, n = P.jaga_sintaks(g, "GODOT", P.KODE_GODOT, P.Laporan())
+assert n == 1 and g2[0]["translation"] == "player_name_label" and g2[1]["translation"] == "Selamat pagi, semuanya."
+g2, n = P.jaga_sintaks(g, "RENPY", P.KODE_RENPY, P.Laporan())
+assert n == 0 and g2[0]["translation"] == "label_nama_pemain"
+assert "BGI" in P.SINTAKS_DIJAGA and "GAMEMAKER" in P.SINTAKS_DIJAGA and not (P.SINTAKS_DIJAGA & P.MESIN_SUDAH_PER_PESAN)
 print("  ok: proteksi dua lapis sintaks Unity (disembunyikan dari AI, dicek ulang saat Inject)")
 print("LULUS")
