@@ -650,10 +650,16 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="pilih" data-olp="apk_mode_kontrol"><button data-v="gamepad">Gamepad virtual</button><button data-v="touchscreen">Layar sentuh</button><button data-v="mati">Tanpa pad</button></div>
       <b>Bentuk arah</b>
       <div class="pilih" data-olp="apk_tipe_pad"><button data-v="dpad">D-Pad 4</button><button data-v="dpad8">D-Pad 8</button><button data-v="analog">Analog</button></div>
-      <label class="sakelar"><input type="checkbox" data-ol="apk_cheat"><span><b>Menu cheat</b><br><span class="mut kecil">God mode, tembus tembok, +100.000 gold, pulihkan party, +10 level, Scene Debug. Untuk dimainkan sendiri.</span></span></label>
-      <label class="sakelar"><input type="checkbox" data-ol="apk_menu_ringan"><span><b>Menu ringan</b><br><span class="mut kecil">Hanya buka galeri, tambah gold, tampilan FPS dan batas FPS. Tersembunyi di tombol kecil ⚙ pojok kiri atas atau ketuk 3 jari. Juga untuk TyranoScript (galeri CG & FPS).</span></span></label>
-      <label class="sakelar"><input type="checkbox" data-ol="apk_menu_fps_tampil"><span><b>Menu ringan: FPS langsung tampil</b><br><span class="mut kecil">Angka FPS muncul sejak game dibuka (bisa dimatikan dari menu).</span></span></label>
-      <b style="display:block;margin-top:10px">Menu ringan: batas FPS awal</b>
+      <b>Transparansi gamepad</b>
+      <div class="pilih" data-olp="apk_opasitas_pad"><button data-v="30">30%</button><button data-v="45">45%</button><button data-v="60">60%</button><button data-v="80">80%</button></div>
+      <div class="mut kecil" style="margin:-2px 0 8px">Makin kecil makin tembus pandang. Di dalam game, tombol 🕹 Atur membuat pemain bisa memilih jenis kontroler, transparansi, ukuran, dan membuat tombol sendiri yang meniru tombol keyboard PC (mis. Shift, Ctrl, A, F5).</div>
+      <b>Gamepad saat Uji main (MV/MZ)</b>
+      <div class="pilih" data-olp="uji_pad"><button data-v="tampil">Tampil</button><button data-v="sembunyi">Sembunyi</button><button data-v="mati">Tanpa pad</button></div>
+      <div class="mut kecil" style="margin:-2px 0 8px">Gamepad yang sama dengan APK, termasuk tombol 🕹 Atur untuk membuat tombol yang meniru keyboard PC. "Sembunyi" tetap bisa dimunculkan lewat tombol 🎮 di atas layar.</div>
+      <label class="sakelar"><input type="checkbox" data-ol="apk_menu_ringan"><span><b>Menu game</b><br><span class="mut kecil">Buka galeri, tambah gold, tampilan FPS dan batas FPS. Tersembunyi di tombol kecil ⚙ pojok kiri atas atau ketuk 3 jari. Juga untuk TyranoScript (galeri CG & FPS).</span></span></label>
+      <label class="sakelar"><input type="checkbox" data-ol="apk_cheat"><span><b>Menu game: isi cheat</b><br><span class="mut kecil">RPG Maker MV/MZ: god mode, tembus tembok, pulihkan party, +10 level di menu yang sama. Menyalakan ini ikut menyalakan menu game. Untuk dimainkan sendiri.</span></span></label>
+      <label class="sakelar"><input type="checkbox" data-ol="apk_menu_fps_tampil"><span><b>Menu game: FPS langsung tampil</b><br><span class="mut kecil">Angka FPS muncul sejak game dibuka (bisa dimatikan dari menu).</span></span></label>
+      <b style="display:block;margin-top:10px">Menu game: batas FPS awal</b>
       <div class="pilih" data-olp="apk_menu_fps_batas"><button data-v="0">Ikut layar</button><button data-v="60">60</button><button data-v="30">30</button></div>
       <label class="sakelar" style="margin-top:10px"><input type="checkbox" data-ol="apk_tanda_v1"><span><b>Bisa dipasang di Android 5 dan 6</b><br><span class="mut kecil">Tambah tanda tangan v1. Tanda tangan jadi lebih lama; HP Android 7 ke atas tidak membutuhkannya.</span></span></label>
       <div class="mut kecil" style="margin-top:6px">Ini nilai bawaan; saat membuat APK kamu tetap ditanya mode layar & kontrol.</div>
@@ -1466,6 +1472,7 @@ const GF=[
  {id:"gbr",g:"media",ik:"gambar",w:"or",n:"Terjemahkan tulisan di gambar",k:"Pilih folder → AI membaca tulisan → cek & edit terjemahannya → gambar dibuat dengan format aslinya.",kata:"gambar tulisan vision ai judul menu pindai manual",aksi:s=>{S.game=s.folder;bukaGambar()}},
  {id:"kompres",g:"media",ik:"kompres",w:"un",n:"Kecilkan ukuran game",k:"Gambar, audio, dan video dikecilkan agar ringan di HP.",kata:"kompres kecil ukuran ringan",aksi:s=>bukaRuang("kompres")},
  {id:"uji",g:"hasil",ik:"kilat",w:"hj",n:"Uji main di aplikasi",k:"Mainkan hasil terjemahan langsung di sini, tanpa membuat APK.",kata:"uji main coba mainkan test",tampil:s=>s.uji_main,aksi:s=>ujiMain(s.folder)},
+ {id:"ujiLap",g:"hasil",ik:"kilat",w:"ab",n:"Laporan uji main terakhir",k:"Buka lagi laporan sesi Uji main terakhir (baris tampil, teks lolos, kepanjangan, error).",kata:"laporan uji main terakhir debug",tampil:s=>s.uji_main&&!!lapUjiTerakhir(s.folder),aksi:s=>laporanUji(lapUjiTerakhir(s.folder),s.folder,true)},
  {id:"ujiP",g:"hasil",ik:"kilat",w:"ab",n:"Pratinjau di game (tanpa inject)",k:"Uji main dengan terjemahan terbaru di editor, tanpa Masukkan ke game dulu. File game tidak diubah.",kata:"pratinjau preview uji main tanpa inject mtool",tampil:s=>s.uji_main&&(s.engine==="MV"||s.engine==="MZ"),aksi:s=>ujiMain(s.folder,"pratinjau")},
  {id:"apk",g:"hasil",ik:"android",w:"hj",n:s=>s.apk?"Buat APK hasil terjemahan":(s.bisa_web||s.bisa_easyrpg||s.bisa_porting)?"Buat APK dari game ini":"Mainkan di HP",k:s=>s.apk?"APK baru bertanda tangan, siap dipasang.":(s.bisa_web||s.bisa_easyrpg||s.bisa_porting)?"Game PC jadi aplikasi Android sendiri, tanpa JoiPlay.":"Buka game dengan pemutar seperti JoiPlay atau Kirikiroid2.",kata:"apk android pasang",tampil:s=>s.apk||s.bisa_web||s.bisa_easyrpg||s.bisa_porting||(s.pemutar&&s.pemutar.length),aksi:s=>bukaRuang("apk")},
  {id:"patch",g:"hasil",ik:"bagi",w:"un",n:"Buat patch terjemahan",k:"Hanya file game yang diubah. Teman yang punya game aslinya tinggal memasangnya.",kata:"patch bagikan teman",tampil:s=>s.diinject,aksi:s=>jalankan("patch_buat",s.folder,"Buat patch terjemahan")},
@@ -1627,6 +1634,7 @@ async function ujiMain(folder,mode){
   catch(e){kabar(e.message)}
 }
 /** Buka Uji main; sesi dicatat agar laporannya diolah saat kembali ke aplikasi. */
+function lapUjiTerakhir(folder){try{return JSON.parse(localStorage.getItem("ujiLapTerakhir:"+folder)||"null")}catch(e){return null}}
 function bukaUji(d,folder){
   if(!OCT.ujiMain){kabar("Perbarui aplikasi untuk memakai uji main.");return}
   try{localStorage.setItem("ujiAktif",folder||S.game||"")}catch(e){}
@@ -1644,9 +1652,24 @@ async function cekSesiUji(){
   }
   laporanUji(r,f);
 }
-function laporanUji(r,f){
+/** Laporan uji main muncul hanya bila ada yang baru untuk ditindaklanjuti. Baris kepanjangan, baris yang menunggu
+ *  persetujuan dan huruf yang sudah pernah dilaporkan tidak memunculkannya lagi; laporan terakhir tetap bisa dibuka
+ *  dari "Laporan uji main terakhir". */
+function laporanUji(r,f,paksa){
+  const kunci="ujiLapor:"+f;let lama={};
+  try{lama=JSON.parse(localStorage.getItem(kunci)||"{}")||{}}catch(e){lama={}}
+  const kp=x=>"p|"+x.rel+"|"+x.id,kt=x=>"t|"+x.rel+"|"+x.id,kf=x=>"f|"+x.huruf;
+  const baruP=(r.panjang||[]).filter(x=>!lama[kp(x)]),baruT=(r.tinjau||[]).filter(x=>!lama[kt(x)]),baruF=r.font&&!lama[kf(r.font)];
+  const penting=r.ubah||(r.galat&&r.galat.length)||r.lolos_baru||baruP.length||baruT.length||baruF||(r.variabel&&r.variabel.length);
+  if(!paksa){
+    (r.panjang||[]).forEach(x=>lama[kp(x)]=1);(r.tinjau||[]).forEach(x=>lama[kt(x)]=1);if(r.font) lama[kf(r.font)]=1;
+    const ks=Object.keys(lama);if(ks.length>3000) ks.slice(0,ks.length-3000).forEach(k=>delete lama[k]);
+    try{localStorage.setItem(kunci,JSON.stringify(lama))}catch(e){}
+    if(r.dilihat||penting) try{localStorage.setItem("ujiLapTerakhir:"+f,JSON.stringify(r))}catch(e){}
+    if(!penting){if(r.dilihat) pesan("Uji main selesai: "+r.dilihat+" baris tampil, tidak ada masalah baru.");return}
+  }
   const ada=r.ubah||r.dilihat||(r.lolos&&r.lolos.length)||(r.panjang&&r.panjang.length)||r.font||(r.galat&&r.galat.length)||(r.tinjau&&r.tinjau.length)||(r.variabel&&r.variabel.length);
-  if(!ada) return;
+  if(!ada){if(paksa) pesan("Belum ada laporan uji main.");return}
   const pr=r.total?Math.round(100*(r.cakupan||0)/r.total):0;
   let h='<div class="pesan ok">👁 <b>'+r.dilihat+'</b> baris tampil di sesi ini'+(r.dilihat_baru?' (<b>'+r.dilihat_baru+'</b> baru pertama kali)':'')+'.'+(r.total?' Total yang pernah dicek di game: <b>'+(r.cakupan||0)+'</b> dari '+r.total+' baris ('+pr+'%).':'')+'</div>';
   if(r.ubah) h+='<div class="pesan">✏️ <b>'+r.ubah+'</b> teks yang kamu ubah saat main sudah masuk ke editor. Masukkan ke game lagi agar tampil di game.</div>';

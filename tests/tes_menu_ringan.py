@@ -142,23 +142,30 @@ assert pr.engine == "MV", pr.engine
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     P.aksi_apk_web(pr, {"sumber": "asli", "nama": "Uji Menu", "orientasi": "landscape", "layar": "normal",
-                        "kontrol": "mati", "menu_ringan": True, "fps_batas": 60})
+                        "kontrol": "mati", "cheat": True, "fps_batas": 60})
 log = buf.getvalue()
 hasil = P.file_apk_web(pr)
 if not os.path.exists(hasil):
     hasil = hasil[:-4] + "_belum_ditandatangani.apk"          # tanpa apksigner
 assert os.path.exists(hasil), log[-1500:]
-assert "menu ringan: galeri 8 switch, +gold, FPS, batas FPS" in log, log[-1500:]
+assert "menu game: galeri 8 switch, +gold, FPS, batas FPS, cheat" in log, log[-1500:]
 with zipfile.ZipFile(hasil) as z:
     nm = z.namelist()
     assert nm.count("assets/www/js/ocg_menu.js") == 1 and "assets/www/js/ocg_gamepad.js" not in nm
     assert z.read("assets/www/js/ocg_menu.js").decode("utf-8") == P.JS_OCG_MENU
     idx = z.read("assets/www/index.html")
     cfg_apk = json.loads(idx.split(b"window.__OCG_MENU_CFG__ = ", 1)[1].split(b";</script>", 1)[0])
-    assert cfg_apk["galeri"]["switch"] == [2, 3, 4, 5, 9, 10, 11, 13] and cfg_apk["capAwal"] == 60, cfg_apk
+    assert cfg_apk["galeri"]["switch"] == [2, 3, 4, 5, 9, 10, 11, 13] and cfg_apk["capAwal"] == 60 and cfg_apk["cheat"], cfg_apk
     atur = json.loads(z.read("assets/oct_pembungkus.json"))
-    assert atur["menu_ringan"] is True and atur["gamepad"] == "mati"
-print("  ok: APK web (menu ringan tanpa gamepad)")
+    assert atur["menu_ringan"] is True and atur["gamepad"] == "mati" and atur["cheat"] is True
+print("  ok: APK web (menu game dengan cheat tanpa gamepad)")
+# cheat hanya untuk MV/MZ; tanpa menu & tanpa cheat -> tidak ada menu
+assert P.konfigurasi_menu_ringan({"cheat": True}, "MV", MV)["cheat"] is True
+assert P.konfigurasi_menu_ringan({"menu_ringan": False, "cheat": False}, "MV", MV) is None
+assert P.konfigurasi_menu_ringan({"cheat": True}, "TYRANO", TY) is None
+assert P.konfigurasi_menu_ringan({"menu_ringan": True, "cheat": True}, "TYRANO", TY)["cheat"] is False
+assert "Scene_Debug" not in P.JS_OCG_MENU and "Scene_Debug" not in P.JS_OCG_GAMEPAD
+print("  ok: konfigurasi menu game (cheat MV/MZ saja, tanpa Scene Debug)")
 
 # ---------- logika js/ocg_menu.js (node, objek RPG Maker tiruan) ----------
 node = shutil.which("node")
@@ -249,11 +256,179 @@ r = k.g.__OCG_MENU__.bukaGaleri();
 const sf2 = ty2.TYRANO.kag.variable.sf;
 cek(r.ok && sf2.cg_02 === true && sf2.omake_open === 'on' && simpanSf === 2 && /2 flag galeri/.test(r.pesan), 'flag galeri Tyrano: ' + r.pesan);
 cek(/sudah terbuka/.test(k.g.__OCG_MENU__.bukaGaleri().pesan), 'flag galeri Tyrano kedua kali');
+// --- cheat MV: hanya di dalam game, god mode menjaga HP/MP, tembus, pulihkan, +10 level sampai batas ---
+mv = mesinRPGM('MV');
+function aktor(lv) {
+  return { hp: 5, mhp: 100, mp: 1, mmp: 50, level: lv, pulih: 0,
+           setHp(v) { this.hp = v; }, setMp(v) { this.mp = v; }, recoverAll() { this.pulih++; this.hp = this.mhp; },
+           maxLevel() { return 99; }, changeLevel(v) { this.level = v; } };
+}
+const party = [aktor(1), aktor(95)];
+mv.$gameParty.members = () => party;
+let tembusan = false;
+mv.$gamePlayer = { isThrough: () => tembusan, setThrough: (v) => { tembusan = v; } };
+k = konteks({ engine: 'MV', gold: true, fpsCap: true, capAwal: 0, cheat: true }, mv);
+A = k.g.__OCG_MENU__;
+cek(!A.aturDewa().ok && !A.dewa(), 'cheat di layar judul ditolak');
+mv.SceneManager._scene = new mv.Scene_Map();
+cek(A.aturDewa().ok && A.dewa() && party[0].hp === 100 && party[0].mp === 50, 'god mode menyala & mengisi HP/MP');
+party[0].hp = 3; A.jagaDewa(); cek(party[0].hp === 100, 'god mode menjaga HP');
+cek(A.aturDewa().ok && !A.dewa(), 'god mode mati');
+cek(A.tembus().ok && tembusan && A.tembus().ok && !tembusan, 'tembus tembok bolak-balik');
+cek(A.pulihkan().ok && party[1].pulih === 1, 'pulihkan party');
+r = A.naikLevel(10);
+cek(r.ok && party[0].level === 11 && party[1].level === 99, 'naik level: ' + r.pesan);
+party[0].level = 99; cek(!A.naikLevel(10).ok, 'level maksimal');
+k = konteks({ engine: 'MV', gold: true, fpsCap: true, capAwal: 0, cheat: false }, mv);
+cek(!k.g.__OCG_MENU__.aturDewa().ok && !k.g.__OCG_MENU__.tembus().ok, 'tanpa cheat saat build: cheat ditolak');
 console.log('ok');
 """
 f_js = os.path.join(R, "menu.js"); tulis(f_js, P.JS_OCG_MENU)
 f_uji = os.path.join(R, "uji_menu.js"); tulis(f_uji, UJI_JS)
 r = subprocess.run([node, f_uji, f_js], capture_output=True, text=True)
 assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
-print("  ok: logika js/ocg_menu.js (MV, MZ, TyranoScript)")
+print("  ok: logika js/ocg_menu.js (MV, MZ, TyranoScript, cheat)")
+
+# ---------- js/ocg_gamepad.js: tombol PC, tombol buatan pemain, transparansi ----------
+UJI_PAD = r"""
+const vm = require('vm'), fs = require('fs');
+const JS = fs.readFileSync(process.argv[2], 'utf8');
+function cek(k, p) { if (!k) { console.error('GAGAL: ' + p); process.exit(1); } }
+function konteks(cfg, toko) {
+  toko = toko || {};
+  const ev = [];
+  class KeyboardEvent { constructor(t, o) { this.type = t; Object.assign(this, o); } }
+  const g = {
+    __OCG_PAD_CFG__: cfg, setTimeout: () => 0, KeyboardEvent,
+    localStorage: { getItem: (k) => (k in toko ? toko[k] : null), setItem: (k, v) => { toko[k] = String(v); }, removeItem: (k) => { delete toko[k]; } },
+    document: { readyState: 'loading', addEventListener: () => 0, dispatchEvent: (e) => ev.push(e), querySelectorAll: () => [] },
+    Input: { _currentState: {}, keyMapper: { 16: 'shift', 90: 'ok', 88: 'escape', 13: 'ok' } },
+  };
+  g.window = g;
+  vm.createContext(g);
+  vm.runInContext(JS, g);
+  return { g, ev, toko };
+}
+let k = konteks({ controlMode: 'gamepad', controller: { type: 'analog', opacity: 0.3 } });
+const P = k.g.__OCG_PAD__;
+cek(P && P.cfg().controller.type === 'analog' && P.cfg().controller.opacity === 0.3, 'konfigurasi build dipakai');
+cek(P.cfg().buttons.length === 3 && P.cfg().buttons[2].code === 'ShiftLeft', 'tombol bawaan');
+cek(P.tombolPC(16)[0] === 'Shift' && P.tombolPC(65)[3] === 'KeyA' && P.tombolPC(116)[0] === 'F5' && P.tombolPC(17)[2] === 'Control', 'daftar tombol PC');
+P.tekan(16, true);
+cek(k.g.Input._currentState.shift === true && k.ev.length === 1 && k.ev[0].type === 'keydown' && k.ev[0].keyCode === 16 && k.ev[0].shiftKey, 'Shift ditekan');
+P.tekan(16, true); cek(k.ev.length === 1, 'tekan dua kali tidak mengulang keydown');
+P.tekan(16, false); cek(k.g.Input._currentState.shift === false && k.ev[1].type === 'keyup', 'Shift dilepas');
+P.tekan(65, true); cek(k.ev[2].key === 'a' && k.ev[2].code === 'KeyA' && k.ev[2].keyCode === 65, 'tombol A tanpa pemetaan RPG Maker tetap mengirim event keyboard');
+// tata letak pemain (v2) mengalahkan build; nilai rusak dirapikan
+const simpanan = JSON.stringify({ v: 2, controller: { type: 'dpad8', opacity: 5, scale: 1.2 }, btnScale: 1.4,
+  buttons: [{ label: 'CTRL', action: 'custom', keyCode: 17, key: 'Control', code: 'ControlLeft', x: 50, y: 40, size: 46 }, null, { label: 'X', keyCode: 'aneh', action: 'hack' }] });
+k = konteks({ controller: { type: 'analog' } }, { ocg_pad_layout_v2: simpanan });
+const c = k.g.__OCG_PAD__.cfg();
+cek(c.controller.type === 'dpad8' && c.controller.opacity === 1 && c.controller.scale === 1.2 && c.btnScale === 1.4, 'tata letak pemain dipakai & dirapikan');
+cek(c.buttons.length === 2 && c.buttons[0].label === 'CTRL' && c.buttons[1].action === 'custom' && c.buttons[1].keyCode === 0, 'tombol pemain dirapikan');
+// tata letak versi lama (v1) tetap terbaca
+k = konteks({}, { ocg_pad_layout_v1: JSON.stringify({ controller: { x: 10, y: 50 }, buttons: [{ label: 'A', action: 'ok', keyCode: 90, x: 80, y: 70 }] }) });
+cek(k.g.__OCG_PAD__.cfg().controller.x === 10 && k.g.__OCG_PAD__.cfg().buttons.length === 1, 'tata letak lama terbaca');
+console.log('ok');
+"""
+f_pad = os.path.join(R, "pad.js"); tulis(f_pad, P.JS_OCG_GAMEPAD)
+f_uji_pad = os.path.join(R, "uji_pad.js"); tulis(f_uji_pad, UJI_PAD)
+r = subprocess.run([node, f_uji_pad, f_pad], capture_output=True, text=True)
+assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
+r = subprocess.run([node, "--check", f_pad], capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+print("  ok: logika js/ocg_gamepad.js (tombol PC, tombol buatan pemain, tata letak)")
+
+# ---------- panel Atur kontroler & menu game di DOM tiruan (klik sungguhan lewat event) ----------
+DOM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dom_tiruan.js")
+UJI_PAD_DOM = r"""const vm = require('vm'), fs = require('fs'); const { buatDokumen } = require(process.argv[3]);
+const JS = fs.readFileSync(process.argv[2], 'utf8');
+function cek(k, p) { if (!k) { console.error('GAGAL: ' + p); process.exit(1); } }
+const toko = {}; const doc = buatDokumen(); let jawabPrompt = 'LARI';
+class KeyboardEvent { constructor(t, o) { this.type = t; Object.assign(this, o); } }
+const g = { __OCG_PAD_CFG__: { controlMode: 'gamepad', controller: { type: 'dpad', opacity: 0.45 } }, document: doc, KeyboardEvent,
+  setTimeout: () => 0, clearTimeout() {}, innerWidth: 800, innerHeight: 450, addEventListener() {}, prompt: () => jawabPrompt,
+  localStorage: { getItem: k => (k in toko ? toko[k] : null), setItem: (k, v) => { toko[k] = String(v); }, removeItem: k => { delete toko[k]; } },
+  Input: { _currentState: {}, keyMapper: { 16: 'shift', 90: 'ok', 88: 'escape' }, clear() {} },
+  TouchInput: { _onTouchStart() {}, _onMouseDown() {} } };
+g.window = g; vm.createContext(g); vm.runInContext(JS, g);
+const $ = id => doc.getElementById(id);
+cek($('ocg-root') && $('ocg-pad-area') && $('ocg-btn-atur') && $('ocg-btn-vis'), 'HUD terpasang');
+const area = $('ocg-pad-area');
+cek(area.querySelectorAll('.ocg-vbtn').length >= 4 + 3, 'D-Pad 4 + 3 tombol: ' + area.querySelectorAll('.ocg-vbtn').length);
+cek(String($('ocg-root').style['--op']) === '0.45', 'opasitas awal: ' + JSON.stringify(area.style));
+$('ocg-btn-atur').click();
+const atur = $('ocg-atur'); cek(atur.classList.contains('on'), 'panel atur terbuka');
+const klik = sel => { const b = atur.querySelectorAll(sel); cek(b.length, 'ada ' + sel); return b; };
+klik('[data-jenis]').find(b => b.getAttribute('data-jenis') === 'analog').click();
+cek(g.__OCG_PAD__.cfg().controller.type === 'analog' && $('ocg-analog') && $('ocg-knob'), 'ganti ke analog');
+klik('[data-op]').find(b => b.getAttribute('data-op') === '0.2').click();
+cek(g.__OCG_PAD__.cfg().controller.opacity === 0.2 && String($('ocg-root').style['--op']) === '0.2', 'opasitas 20%');
+klik('[data-skalab]').find(b => b.getAttribute('data-skalab') === '1.4').click();
+cek(g.__OCG_PAD__.cfg().btnScale === 1.4, 'ukuran tombol');
+// tambah tombol Shift... pakai Ctrl
+klik('[data-a]').find(b => b.getAttribute('data-a') === 'tambah').click();
+const kode = atur.querySelectorAll('[data-kode]'); cek(kode.length > 60, 'daftar tombol PC: ' + kode.length);
+kode.find(b => b.getAttribute('data-kode') === '17').click();
+let c = g.__OCG_PAD__.cfg(); cek(c.buttons.length === 4 && c.buttons[3].label === 'Ctrl' && c.buttons[3].code === 'ControlLeft', 'tombol Ctrl ditambah');
+// ganti tombol PC dari tombol ke-4 jadi F5, namanya ikut
+klik('[data-ganti]').find(b => b.getAttribute('data-ganti') === '3').click();
+atur.querySelectorAll('[data-kode]').find(b => b.getAttribute('data-kode') === '116').click();
+c = g.__OCG_PAD__.cfg(); cek(c.buttons[3].label === 'F5' && c.buttons[3].keyCode === 116, 'ganti ke F5');
+klik('[data-nama]').find(b => b.getAttribute('data-nama') === '3').click();
+cek(g.__OCG_PAD__.cfg().buttons[3].label === 'LARI', 'nama tombol diganti');
+const tbl = $('ocg-pad-area').querySelectorAll('.ocg-vbtn').find(b => b.getAttribute('data-kc') === '116' || b.getAttribute('data-code') === '116');
+cek(tbl, 'tombol F5 tampil di layar');
+// sentuh tombol itu -> event keyboard F5
+doc.titik = tbl; $('ocg-pad-area').fire('touchstart', { touches: [{ clientX: 1, clientY: 1 }], changedTouches: [{ identifier: 1, clientX: 1, clientY: 1 }] });
+cek(doc.ev.some(e => e.type === 'keydown' && e.keyCode === 116 && e.key === 'F5'), 'sentuh -> keydown F5: ' + JSON.stringify(doc.ev.map(e => [e.type, e.keyCode])));
+doc.titik = null; $('ocg-pad-area').fire('touchend', { touches: [], changedTouches: [{ identifier: 1 }] });
+cek(doc.ev.some(e => e.type === 'keyup' && e.keyCode === 116), 'lepas -> keyup F5');
+const simpan = JSON.parse(toko.ocg_pad_layout_v2); cek(simpan.v === 2 && simpan.buttons.length === 4 && simpan.controller.opacity === 0.2, 'tersimpan di HP');
+klik('[data-hapus]').find(b => b.getAttribute('data-hapus') === '0').click();
+cek(g.__OCG_PAD__.cfg().buttons.length === 3, 'hapus tombol');
+klik('[data-a]').find(b => b.getAttribute('data-a') === 'posisi').click();
+cek($('ocg-root').classList.contains('mode-edit') && !atur.classList.contains('on'), 'mode ubah posisi');
+$('ocg-btn-vis').click(); cek(!$('ocg-root').classList.contains('mode-edit'), 'simpan posisi');
+$('ocg-btn-atur').click(); klik('[data-a]').find(b => b.getAttribute('data-a') === 'reset').click();
+c = g.__OCG_PAD__.cfg(); cek(c.controller.type === 'dpad' && c.buttons.length === 3 && !toko.ocg_pad_layout_v2, 'kembali ke bawaan');
+klik('[data-a]').find(b => b.getAttribute('data-a') === 'tutup').click(); cek(!atur.classList.contains('on'), 'tutup');
+$('ocg-btn-vis').click(); cek($('ocg-pad-area').classList.contains('sembunyi') && toko.ocg_gamepad_visible === 'false', 'sembunyikan');
+console.log('ok');
+"""
+UJI_MENU_DOM = r"""const vm = require('vm'), fs = require('fs'); const { buatDokumen } = require(process.argv[4]);
+const PAD = fs.readFileSync(process.argv[2], 'utf8'), MENU = fs.readFileSync(process.argv[3], 'utf8');
+function cek(k, p) { if (!k) { console.error('GAGAL: ' + p); process.exit(1); } }
+const toko = {}; const doc = buatDokumen();
+class KeyboardEvent { constructor(t, o) { this.type = t; Object.assign(this, o); } }
+class Scene_Map {}
+const aktor = { hp: 1, mhp: 50, mp: 0, mmp: 9, level: 3, setHp(v) { this.hp = v; }, setMp(v) { this.mp = v; }, recoverAll() { this.hp = 50; }, maxLevel: () => 99, changeLevel(v) { this.level = v; } };
+let tembusan = false;
+const g = { __OCG_PAD_CFG__: { controlMode: 'gamepad' }, __OCG_MENU_CFG__: { engine: 'MV', gold: true, fpsCap: true, cheat: true },
+  document: doc, KeyboardEvent, Scene_Map, setTimeout: () => 0, setInterval: () => 1, clearInterval() {}, clearTimeout() {}, innerWidth: 800, innerHeight: 450, addEventListener() {},
+  localStorage: { getItem: k => (k in toko ? toko[k] : null), setItem: (k, v) => { toko[k] = String(v); }, removeItem: k => { delete toko[k]; } },
+  Input: { _currentState: {}, keyMapper: {}, clear() {} }, TouchInput: { _onTouchStart() {} },
+  SceneManager: { _scene: new Scene_Map(), _deltaTime: 1 / 60 }, $gameSwitches: { setValue() {}, value() {} },
+  $gameParty: { members: () => [aktor], gainGold() {}, gold: () => 0, maxGold: () => 99999999 },
+  $gamePlayer: { isThrough: () => tembusan, setThrough(v) { tembusan = v; } } };
+g.window = g; vm.createContext(g); vm.runInContext(PAD, g); vm.runInContext(MENU, g);
+const $ = id => doc.getElementById(id);
+cek($('ocg-menu-btn') && $('ocg-m-dewa') && $('ocg-m-pad'), 'menu game terpasang');
+$('ocg-menu-btn').click();
+cek($('ocg-menu-panel').classList.contains('on') && $('ocg-m-pad-baris').style.display === 'flex', 'tombol Atur kontroler tampil');
+$('ocg-m-dewa').click(); cek(aktor.hp === 50 && $('ocg-m-dewa').textContent === 'God mode: nyala', 'god mode dari menu: ' + $('ocg-m-pesan').textContent);
+$('ocg-m-tembus').click(); cek(tembusan && $('ocg-m-tembus').classList.contains('on'), 'tembus dari menu');
+$('ocg-m-level').click(); cek(aktor.level === 13, 'level dari menu');
+$('ocg-m-pad').click(); cek(!$('ocg-menu-panel').classList.contains('on') && $('ocg-atur').classList.contains('on'), 'menu -> panel atur kontroler');
+console.log('ok');
+"""
+f_menu = os.path.join(R, "menu.js"); tulis(f_menu, P.JS_OCG_MENU)
+f1 = os.path.join(R, "uji_pad_dom.js"); tulis(f1, UJI_PAD_DOM)
+f2 = os.path.join(R, "uji_menu_dom.js"); tulis(f2, UJI_MENU_DOM)
+r = subprocess.run([node, f1, f_pad, DOM], capture_output=True, text=True)
+assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
+print("  ok: panel Atur kontroler (jenis, transparansi, ukuran, tambah/ganti/nama/hapus tombol PC, ubah posisi, bawaan)")
+r = subprocess.run([node, f2, f_pad, f_menu, DOM], capture_output=True, text=True)
+assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
+print("  ok: menu game (cheat dari menu, tombol Atur kontroler membuka panel gamepad)")
 print("LULUS tes_menu_ringan")

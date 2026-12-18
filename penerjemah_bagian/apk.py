@@ -1861,7 +1861,7 @@ def pasang_teks_lolos(pr, entries, lap):
 
 
 
-# ---------- APK web: perbaikan garis hitam tileset, layar penuh/stretch, gamepad virtual & menu cheat ----------
+# ---------- APK web: perbaikan garis hitam tileset, layar penuh/stretch, gamepad virtual yang bisa diatur pemain ----------
 OCG_PENANDA = re.compile(rb"(?is)<!-- OCG_TILE_FIX -->.*?<!-- /OCG_TILE_FIX -->\s*|<!-- OCG_LAYAR -->.*?<!-- /OCG_LAYAR -->\s*|"
                          rb"<!-- OCG_PAD -->.*?<!-- /OCG_PAD -->\s*|<!-- OCG_MENU -->.*?<!-- /OCG_MENU -->\s*|"
                          rb"<style id=\"ocg-(?:base-touch|stretch)-style\">.*?</style>\s*|<script id=\"ocg-(?:stretch-script|pad-cfg)\">.*?</script>\s*|"
@@ -1962,6 +1962,28 @@ def _html_layar(layar):
     return h + "<!-- /OCG_LAYAR -->\n"
 
 
+OPASITAS_PAD = (30, 45, 60, 80)          # persen; pemain bisa mengubahnya lagi di dalam game (🕹 Atur)
+
+
+def opasitas_pad(opsi):
+    """Transparansi bawaan gamepad 0..1: opsi build > pengaturan apk_opasitas_pad (persen) > 45%."""
+    v = opsi.get("opasitas_pad", SET.get("apk_opasitas_pad", 45))
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        v = 45.0
+    if v <= 1:                                # nilai lama berupa pecahan (0.45)
+        v *= 100
+    return round(max(10.0, min(100.0, v)) / 100, 2)
+
+
+def blok_pad(pad_cfg):
+    """Sisipan index.html (sebelum </body>) untuk gamepad virtual: konfigurasi + js/ocg_gamepad.js."""
+    return ("<!-- OCG_PAD -->\n<script id=\"ocg-pad-cfg\">window.__OCG_PAD_CFG__ = " +
+            json.dumps(pad_cfg, ensure_ascii=True).replace("</", "<\\/") +
+            ";</script>\n<script type=\"text/javascript\" src=\"js/ocg_gamepad.js\"></script>\n<!-- /OCG_PAD -->\n").encode()
+
+
 def konfigurasi_pad(opsi):
     """Konfigurasi gamepad (window.__OCG_PAD_CFG__) dari opsi builder & pengaturan."""
     kontrol = opsi.get("kontrol") or SET.get("apk_mode_kontrol", "gamepad")
@@ -1970,14 +1992,14 @@ def konfigurasi_pad(opsi):
         "screenMode": opsi.get("layar") or SET.get("apk_mode_layar", "normal"),
         "controlMode": "touchscreen" if kontrol == "touchscreen" else "gamepad",
         "autoDash": bool(opsi.get("auto_dash", SET.get("apk_auto_dash", kontrol == "touchscreen"))),
-        "cheatEnabled": bool(opsi.get("cheat", SET.get("apk_cheat", False))),
         "controller": {"type": tipe if tipe in ("dpad", "dpad8", "analog") else "dpad", "x": 4, "y": 60,
                        "scale": float(opsi.get("skala_pad", SET.get("apk_skala_pad", 1.0)) or 1.0),
-                       "opacity": float(opsi.get("opasitas_pad", SET.get("apk_opasitas_pad", 0.45)) or 0.45)},
+                       "opacity": opasitas_pad(opsi)},
         "buttons": [
-            {"id": "btn_ok", "label": "A", "action": "ok", "keyCode": 90, "key": "z", "x": 84, "y": 72, "size": 56},
-            {"id": "btn_cancel", "label": "B", "action": "escape", "keyCode": 88, "key": "x", "x": 72, "y": 62, "size": 50},
-            {"id": "btn_shift", "label": "LARI", "action": "shift", "keyCode": 16, "key": "Shift", "x": 85, "y": 48, "size": 44}],
+            {"id": "btn_ok", "label": "A", "action": "ok", "keyCode": 90, "key": "z", "code": "KeyZ", "x": 84, "y": 72, "size": 56},
+            {"id": "btn_cancel", "label": "B", "action": "escape", "keyCode": 88, "key": "x", "code": "KeyX", "x": 72, "y": 62, "size": 50},
+            {"id": "btn_shift", "label": "LARI", "action": "shift", "keyCode": 16, "key": "Shift", "code": "ShiftLeft",
+             "x": 85, "y": 48, "size": 44}],
     }
     tambahan = opsi.get("tombol_tambahan") or SET.get("apk_tombol_tambahan") or []
     for i, b in enumerate(tambahan[:6]):
@@ -2010,9 +2032,7 @@ def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fi
                 pass
         html = (html[:m.start()] + fix + html[m.start():]) if m else html + fix
     if pad_cfg is not None:
-        tag = ("<!-- OCG_PAD -->\n<script id=\"ocg-pad-cfg\">window.__OCG_PAD_CFG__ = " +
-               json.dumps(pad_cfg, ensure_ascii=False).replace("</", "<\\/") +
-               ";</script>\n<script type=\"text/javascript\" src=\"js/ocg_gamepad.js\"></script>\n<!-- /OCG_PAD -->\n").encode()
+        tag = blok_pad(pad_cfg)
         m = None
         for m in re.finditer(rb"</body\s*>", html, re.I):
             pass
@@ -2026,44 +2046,85 @@ def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fi
     return html
 
 
-JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - gamepad virtual, layar sentuh penuh & menu cheat untuk RPG Maker MV/MZ */
+JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk RPG Maker MV/MZ: pemain memilih jenis kontroler,
+   transparansi & ukuran, dan membuat tombol sendiri yang meniru tombol keyboard PC (mis. Shift, Ctrl, A, F5). */
 (function () {
   if (window.__OCG_GAMEPAD_LOADED__) return;
   window.__OCG_GAMEPAD_LOADED__ = true;
 
+  var KUNCI = 'ocg_pad_layout_v2', KUNCI_LAMA = 'ocg_pad_layout_v1', MAKS_TOMBOL = 14;
   var DEFAULT_CFG = {
     controlMode: 'gamepad', // 'gamepad' | 'touchscreen'
     autoDash: false,
-    cheatEnabled: false,
     controller: { type: 'dpad', x: 4, y: 60, scale: 1.0, opacity: 0.45 },
+    btnScale: 1.0,
     buttons: [
-      { id: 'btn_ok',     label: 'A',    action: 'ok',     keyCode: 90, key: 'z',     x: 84, y: 72, size: 56 },
-      { id: 'btn_cancel', label: 'B',    action: 'escape', keyCode: 88, key: 'x',     x: 72, y: 62, size: 50 },
-      { id: 'btn_shift',  label: 'LARI', action: 'shift',  keyCode: 16, key: 'Shift', x: 85, y: 48, size: 44 }
+      { id: 'btn_ok',     label: 'A',    action: 'ok',     keyCode: 90, key: 'z',     code: 'KeyZ',      x: 84, y: 72, size: 56 },
+      { id: 'btn_cancel', label: 'B',    action: 'escape', keyCode: 88, key: 'x',     code: 'KeyX',      x: 72, y: 62, size: 50 },
+      { id: 'btn_shift',  label: 'LARI', action: 'shift',  keyCode: 16, key: 'Shift', code: 'ShiftLeft', x: 85, y: 48, size: 44 }
     ]
   };
 
-  var buildCfg = window.__OCG_PAD_CFG__ || DEFAULT_CFG;
-  var savedOverride = null;
-  try { savedOverride = JSON.parse(localStorage.getItem('ocg_pad_layout_v1')); } catch (e) {}
+  // Tombol keyboard PC yang bisa dipasang ke tombol layar: [nama, keyCode, key, code]
+  var GRUP_TOMBOL = [
+    ['Umum', [['Enter', 13, 'Enter', 'Enter'], ['Spasi', 32, ' ', 'Space'], ['Esc', 27, 'Escape', 'Escape'],
+              ['Shift', 16, 'Shift', 'ShiftLeft'], ['Ctrl', 17, 'Control', 'ControlLeft'], ['Alt', 18, 'Alt', 'AltLeft'],
+              ['Tab', 9, 'Tab', 'Tab'], ['Backspace', 8, 'Backspace', 'Backspace'], ['Insert', 45, 'Insert', 'Insert'],
+              ['Delete', 46, 'Delete', 'Delete'], ['Home', 36, 'Home', 'Home'], ['End', 35, 'End', 'End'],
+              ['PgUp', 33, 'PageUp', 'PageUp'], ['PgDn', 34, 'PageDown', 'PageDown']]],
+    ['Panah', [['\u2191', 38, 'ArrowUp', 'ArrowUp'], ['\u2193', 40, 'ArrowDown', 'ArrowDown'],
+               ['\u2190', 37, 'ArrowLeft', 'ArrowLeft'], ['\u2192', 39, 'ArrowRight', 'ArrowRight']]],
+    ['Huruf', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function (h) { return [h, h.charCodeAt(0), h.toLowerCase(), 'Key' + h]; })],
+    ['Angka', '0123456789'.split('').map(function (h) { return [h, 48 + Number(h), h, 'Digit' + h]; })],
+    ['F', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (n) { return ['F' + n, 111 + n, 'F' + n, 'F' + n]; })]
+  ];
+  var PILIH_OPASITAS = [0.2, 0.35, 0.45, 0.6, 0.8, 1];
+  var PILIH_UKURAN = [0.8, 1, 1.2, 1.4];
 
-  var cfg = Object.assign({}, DEFAULT_CFG, buildCfg);
-  if (savedOverride) {
-    if (savedOverride.controller) cfg.controller = Object.assign({}, cfg.controller, savedOverride.controller);
-    if (savedOverride.buttons) cfg.buttons = savedOverride.buttons;
+  function salin(o) { return JSON.parse(JSON.stringify(o)); }
+  function angka(v, bawah, atas, cadangan) { v = Number(v); return isFinite(v) ? Math.max(bawah, Math.min(atas, v)) : cadangan; }
+  function rapikanTombol(b, i) {
+    if (!b || typeof b !== 'object') return null;
+    var kode = Math.round(angka(b.keyCode, 0, 255, 0));
+    return { id: String(b.id || ('btn_u' + i)).slice(0, 20), label: String(b.label == null ? '?' : b.label).slice(0, 8),
+             action: /^(ok|escape|shift|custom)$/.test(b.action) ? b.action : 'custom', keyCode: kode,
+             key: String(b.key || '').slice(0, 14), code: String(b.code || '').slice(0, 16),
+             x: angka(b.x, 0, 95, 70), y: angka(b.y, 0, 95, 40), size: Math.round(angka(b.size, 30, 90, 48)) };
   }
 
-  // Jika mode touchscreen dipilih saat build, gamepad default tersembunyi di awal
-  var storedVis = localStorage.getItem('ocg_gamepad_visible');
-  var isVisible = storedVis !== null
-    ? (storedVis === 'true')
-    : (cfg.controlMode !== 'touchscreen');
+  var buildCfg = Object.assign({}, DEFAULT_CFG, window.__OCG_PAD_CFG__ || {});
+  buildCfg.controller = Object.assign({}, DEFAULT_CFG.controller, buildCfg.controller || {});
+  var cfg = salin(buildCfg);
+  var tersimpan = null;
+  try { tersimpan = JSON.parse(localStorage.getItem(KUNCI)); } catch (e) {}
+  if (!tersimpan) { try { tersimpan = JSON.parse(localStorage.getItem(KUNCI_LAMA)); } catch (e) {} }   // tata letak versi lama
+  if (tersimpan && typeof tersimpan === 'object') {
+    if (tersimpan.controller) cfg.controller = Object.assign({}, cfg.controller, tersimpan.controller);
+    if (Array.isArray(tersimpan.buttons)) cfg.buttons = tersimpan.buttons;
+    if (tersimpan.btnScale != null) cfg.btnScale = tersimpan.btnScale;
+  }
+  function rapikanCfg() {
+    var c = cfg.controller;
+    if (!/^(dpad|dpad8|analog)$/.test(c.type)) c.type = 'dpad';
+    c.x = angka(c.x, 0, 95, 4); c.y = angka(c.y, 0, 95, 60);
+    c.scale = angka(c.scale, 0.5, 2, 1); c.opacity = angka(c.opacity, 0.1, 1, 0.45);
+    cfg.btnScale = angka(cfg.btnScale, 0.5, 2, 1);
+    cfg.buttons = (cfg.buttons || []).map(rapikanTombol).filter(Boolean).slice(0, MAKS_TOMBOL);
+  }
+  rapikanCfg();
+  function simpanCfg() {
+    try {
+      localStorage.setItem(KUNCI, JSON.stringify({ v: 2, controller: cfg.controller, btnScale: cfg.btnScale, buttons: cfg.buttons }));
+    } catch (e) {}
+  }
 
+  // Jika mode touchscreen dipilih saat build, gamepad tersembunyi di awal
+  var storedVis = localStorage.getItem('ocg_gamepad_visible');
+  var isVisible = storedVis !== null ? (storedVis === 'true') : (cfg.controlMode !== 'touchscreen');
   var isEditMode = false;
   var activeKeys = {};
-  var godModeActive = false;
 
-  // --- PATCH AUTO-DASH & SENTUHAN RPG MAKER MV/MZ ---
+  // --- AUTO-DASH RPG MAKER MV/MZ ---
   function patchRPGMakerTouch() {
     if (!cfg.autoDash) return;
     var n = 0;
@@ -2081,60 +2142,65 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - gamepad virtual, layar 
     })();
   }
 
-  // --- EMULASI INPUT RPG MAKER + KEYBOARD EVENT ---
-  function triggerInput(actionName, keyCode, keyChar, pressed) {
+  // --- EMULASI INPUT RPG MAKER + EVENT KEYBOARD (untuk plugin yang membaca tombol PC) ---
+  function triggerInput(actionName, keyCode, keyChar, code, pressed) {
     var uid = actionName + '_' + keyCode;
     if (!!activeKeys[uid] === pressed) return;
-    activeKeys[uid] = pressed;
+    activeKeys[uid] = pressed ? { key: keyChar || '', code: code || '' } : false;
 
     if (window.Input && Input._currentState) {
       if (actionName && actionName !== 'custom') {
         Input._currentState[actionName] = pressed;
-        if (pressed) {
-          Input._latestButton = actionName;
-          Input._pressedTime = 0;
-        }
+        if (pressed) { Input._latestButton = actionName; Input._pressedTime = 0; }
       }
       var mapped = Input.keyMapper && Input.keyMapper[keyCode];
       if (mapped) {
         Input._currentState[mapped] = pressed;
-        if (pressed) {
-          Input._latestButton = mapped;
-          Input._pressedTime = 0;
-        }
+        if (pressed) { Input._latestButton = mapped; Input._pressedTime = 0; }
       }
     }
 
+    var kc = Number(keyCode) || 0;
     try {
       var ev = new KeyboardEvent(pressed ? 'keydown' : 'keyup', {
-        key: keyChar || '',
-        keyCode: Number(keyCode) || 0,
-        which: Number(keyCode) || 0,
-        bubbles: true
+        key: keyChar || '', code: code || '', keyCode: kc, which: kc, bubbles: true, cancelable: true,
+        shiftKey: kc === 16 && pressed, ctrlKey: kc === 17 && pressed, altKey: kc === 18 && pressed
       });
-      Object.defineProperty(ev, 'keyCode', { get: function () { return Number(keyCode) || 0; } });
-      Object.defineProperty(ev, 'which', { get: function () { return Number(keyCode) || 0; } });
+      Object.defineProperty(ev, 'keyCode', { get: function () { return kc; } });
+      Object.defineProperty(ev, 'which', { get: function () { return kc; } });
       document.dispatchEvent(ev);
     } catch (e) {}
   }
 
   function releaseAllInputs() {
     Object.keys(activeKeys).forEach(function (uid) {
-      if (!activeKeys[uid]) return;
+      var a = activeKeys[uid];
+      if (!a) return;
       var i = uid.lastIndexOf('_');
-      triggerInput(uid.slice(0, i), Number(uid.slice(i + 1)), '', false);
+      triggerInput(uid.slice(0, i), Number(uid.slice(i + 1)), a.key, a.code, false);
     });
     document.querySelectorAll('.ocg-vbtn.aktif').forEach(function (b) { b.classList.remove('aktif'); });
   }
 
-  // --- LOOP CHEAT GOD MODE ---
-  setInterval(function () {
-    if (!godModeActive || !window.$gameParty || !$gameParty.members) return;
-    $gameParty.members().forEach(function (actor) {
-      if (actor.hp < actor.mhp) actor.setHp(actor.mhp);
-      if (actor.mp < actor.mmp) actor.setMp(actor.mmp);
-    });
-  }, 500);
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]; });
+  }
+  function namaTombolPC(keyCode) {
+    for (var g = 0; g < GRUP_TOMBOL.length; g++) {
+      var d = GRUP_TOMBOL[g][1];
+      for (var i = 0; i < d.length; i++) if (d[i][1] === keyCode) return d[i][0];
+    }
+    return keyCode ? '#' + keyCode : '?';
+  }
+  function cariTombolPC(keyCode) {
+    for (var g = 0; g < GRUP_TOMBOL.length; g++) {
+      var d = GRUP_TOMBOL[g][1];
+      for (var i = 0; i < d.length; i++) if (d[i][1] === keyCode) return d[i];
+    }
+    return null;
+  }
+
+  var root, padArea, panel, btnVis, btnAtur;
 
   function initHUD() {
     patchRPGMakerTouch();
@@ -2148,159 +2214,121 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - gamepad virtual, layar 
       '.ocg-pill.redup { opacity: 0.35; }',
       '#ocg-pad-area { position: fixed; inset: 0; transition: opacity .2s ease; }',
       '#ocg-pad-area.sembunyi { opacity: 0; pointer-events: none; }',
-      '.ocg-item { position: fixed; pointer-events: auto; transform-origin: center; }',
+      '.ocg-item { position: fixed; pointer-events: auto; transform-origin: top left; }',
       '#ocg-root.mode-edit .ocg-item { outline: 2px dashed #5b9bff; background: rgba(91,155,255,0.15); border-radius: 16px; }',
-      /* D-Pad */
       '.ocg-dpad-box { width: 138px; height: 138px; position: relative; }',
-      '.ocg-vbtn { position: absolute; display: flex; align-items: center; justify-content: center; background: rgba(18, 24, 44, var(--op, 0.45)); border: 1.5px solid rgba(255,255,255,0.32); color: #fff; font-weight: 800; backdrop-filter: blur(2px); }',
+      '.ocg-vbtn { position: absolute; display: flex; align-items: center; justify-content: center; background: rgba(18, 24, 44, var(--op, 0.45)); border: 1.5px solid rgba(255,255,255, calc(var(--op, 0.45) * 0.7 + 0.05)); color: rgba(255,255,255, calc(var(--op, 0.45) * 0.6 + 0.4)); font-weight: 800; backdrop-filter: blur(2px); }',
       '.ocg-vbtn.aktif { background: rgba(91, 155, 255, 0.72); border-color: #fff; transform: scale(0.92); }',
       '.ocg-d-up    { top: 0;    left: 46px; width: 46px; height: 46px; border-radius: 12px 12px 4px 4px; }',
       '.ocg-d-down  { bottom: 0; left: 46px; width: 46px; height: 46px; border-radius: 4px 4px 12px 12px; }',
       '.ocg-d-left  { top: 46px; left: 0;    width: 46px; height: 46px; border-radius: 12px 4px 4px 12px; }',
       '.ocg-d-right { top: 46px; right: 0;   width: 46px; height: 46px; border-radius: 4px 12px 12px 4px; }',
       '.ocg-d-diag { width: 40px; height: 40px; border-radius: 50%; opacity: .55; }',
-      /* Analog */
-      '.ocg-analog-base { width: 130px; height: 130px; border-radius: 50%; background: rgba(18, 24, 44, var(--op, 0.4)); border: 2px solid rgba(255,255,255,0.28); position: relative; }',
-      '.ocg-analog-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,0.55); border: 2px solid #fff; position: absolute; top: 37px; left: 37px; pointer-events: none; }',
-      /* Tombol Bulat Kustom */
-      '.ocg-act-btn { border-radius: 50%; font-size: 13px; text-align: center; line-height: 1.1; }',
-      /* Modal Cheat */
-      '#ocg-cheat-modal { position: fixed; inset: 0; background: rgba(6,10,24,0.78); z-index: 100005; display: none; align-items: center; justify-content: center; pointer-events: auto; padding: 16px; }',
-      '#ocg-cheat-modal.on { display: flex; }',
-      '.ocg-cheat-card { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 18px; padding: 16px; width: 100%; max-width: 340px; }',
-      '.ocg-cheat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }',
-      '.ocg-cbtn { background: #1e2b63; border: 1px solid #394ea3; color: #fff; border-radius: 12px; padding: 10px 8px; font-size: 12px; font-weight: 700; cursor: pointer; }',
-      '.ocg-cbtn.on { background: #1f9d63; border-color: #5fd39a; }'
+      '.ocg-analog-base { width: 130px; height: 130px; border-radius: 50%; background: rgba(18, 24, 44, var(--op, 0.4)); border: 2px solid rgba(255,255,255, calc(var(--op, 0.45) * 0.6 + 0.05)); position: relative; }',
+      '.ocg-analog-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255, calc(var(--op, 0.45) * 0.8 + 0.1)); border: 2px solid #fff; position: absolute; top: 37px; left: 37px; pointer-events: none; }',
+      '.ocg-act-btn { border-radius: 50%; font-size: 13px; text-align: center; line-height: 1.1; overflow: hidden; }',
+      /* panel atur kontroler */
+      '#ocg-atur { position: fixed; inset: 0; background: rgba(6,10,24,0.78); z-index: 100012; display: none; align-items: center; justify-content: center; pointer-events: auto; padding: 12px; }',
+      '#ocg-atur.on { display: flex; }',
+      '.ocg-a-kartu { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 16px; padding: 12px; width: 100%; max-width: 420px; max-height: 92vh; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; font-size: 12px; }',
+      '.ocg-a-judul { font-size: 11px; color: #9aa6d6; margin: 10px 0 4px; }',
+      '.ocg-a-baris { display: flex; gap: 6px; flex-wrap: wrap; }',
+      '.ocg-a-b { flex: 1 1 auto; background: #1e2b63; border: 1px solid #394ea3; color: #fff; border-radius: 10px; padding: 8px 7px; font-size: 12px; font-weight: 700; }',
+      '.ocg-a-b.on { background: #1f9d63; border-color: #5fd39a; }',
+      '.ocg-a-b.hapus { flex: 0 0 auto; background: #5c2130; border-color: #a34a5e; }',
+      '.ocg-a-kecil { flex: 0 0 auto; min-width: 38px; padding: 7px 5px; }',
+      '.ocg-a-tombol { display: flex; gap: 6px; align-items: center; margin-top: 6px; }',
+      '.ocg-a-tombol .nama { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.ocg-a-ket { font-size: 11px; color: #9aa6d6; margin-top: 8px; line-height: 1.35; }'
     ].join('\n');
     document.head.appendChild(style);
 
-    var root = document.createElement('div');
+    root = document.createElement('div');
     root.id = 'ocg-root';
-    root.style.setProperty('--op', cfg.controller.opacity || 0.45);
-
-    // Bilah Atas
-    var topbarHTML = '<div id="ocg-topbar">' +
-      '<button type="button" class="ocg-pill" id="ocg-btn-vis">🎮 Sembunyikan</button>' +
-      '<button type="button" class="ocg-pill" id="ocg-btn-edit" style="display:none">✎ Posisi</button>' +
-      '<button type="button" class="ocg-pill" id="ocg-btn-reset" style="display:none">↺ Reset</button>';
-    if (cfg.cheatEnabled) {
-      topbarHTML += '<button type="button" class="ocg-pill" id="ocg-btn-cheat">⚡ Cheat</button>';
-    }
-    topbarHTML += '</div>';
-
-    // Area Gamepad
-    var c = cfg.controller;
-    var padHTML = '<div id="ocg-pad-area">' +
-      '<div class="ocg-item" id="ocg-ctrl-wrap" style="left:' + c.x + '%;top:' + c.y + '%;transform:scale(' + (c.scale || 1) + ')">';
-    if (c.type === 'analog') {
-      padHTML += '<div class="ocg-analog-base" id="ocg-analog"><div class="ocg-analog-knob" id="ocg-knob"></div></div>';
-    } else {
-      padHTML += '<div class="ocg-dpad-box">' +
-        '<div class="ocg-vbtn ocg-d-up" data-act="up" data-code="38" data-key="ArrowUp">▲</div>' +
-        '<div class="ocg-vbtn ocg-d-down" data-act="down" data-code="40" data-key="ArrowDown">▼</div>' +
-        '<div class="ocg-vbtn ocg-d-left" data-act="left" data-code="37" data-key="ArrowLeft">◀</div>' +
-        '<div class="ocg-vbtn ocg-d-right" data-act="right" data-code="39" data-key="ArrowRight">▶</div>' +
-        (c.type === 'dpad8' ?
-          '<div class="ocg-vbtn ocg-d-diag" style="top:0;left:0" data-act="up" data-code="38" data-key="ArrowUp" data-act2="left" data-code2="37"></div>' +
-          '<div class="ocg-vbtn ocg-d-diag" style="top:0;right:0" data-act="up" data-code="38" data-key="ArrowUp" data-act2="right" data-code2="39"></div>' +
-          '<div class="ocg-vbtn ocg-d-diag" style="bottom:0;left:0" data-act="down" data-code="40" data-key="ArrowDown" data-act2="left" data-code2="37"></div>' +
-          '<div class="ocg-vbtn ocg-d-diag" style="bottom:0;right:0" data-act="down" data-code="40" data-key="ArrowDown" data-act2="right" data-code2="39"></div>' : '') +
-        '</div>';
-    }
-    padHTML += '</div>';
-
-    (cfg.buttons || []).forEach(function (b, idx) {
-      var sz = b.size || 50;
-      padHTML += '<div class="ocg-item" data-bidx="' + idx + '" style="left:' + b.x + '%;top:' + b.y + '%">' +
-        '<div class="ocg-vbtn ocg-act-btn" style="position:relative;width:' + sz + 'px;height:' + sz + 'px" ' +
-        'data-act="' + (b.action || 'custom') + '" data-code="' + (b.keyCode || 0) + '" data-key="' + (b.key || '') + '">' +
-        String(b.label == null ? '' : b.label).replace(/[&<>"]/g, function (m) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]; }) + '</div></div>';
-    });
-    padHTML += '</div>';
-
-    // Modal Cheat RPG Maker
-    var cheatHTML = '';
-    if (cfg.cheatEnabled) {
-      cheatHTML = '<div id="ocg-cheat-modal"><div class="ocg-cheat-card">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center"><b>⚡ Menu Cheat RPGM</b>' +
-        '<button type="button" class="ocg-pill" id="ocg-cheat-close">Tutup ✕</button></div>' +
-        '<div class="ocg-cheat-grid">' +
-        '<button type="button" class="ocg-cbtn" id="ch-god">🛡️ God Mode: OFF</button>' +
-        '<button type="button" class="ocg-cbtn" id="ch-noclip">👻 Tembus Tembok</button>' +
-        '<button type="button" class="ocg-cbtn" id="ch-gold">💰 +100.000 Gold</button>' +
-        '<button type="button" class="ocg-cbtn" id="ch-heal">💖 Pulihkan Party</button>' +
-        '<button type="button" class="ocg-cbtn" id="ch-lvl">⬆️ +10 Level Party</button>' +
-        '<button type="button" class="ocg-cbtn" id="ch-debug">🛠️ Buka Scene Debug</button>' +
-        '</div></div></div>';
-    }
-
-    root.innerHTML = topbarHTML + padHTML + cheatHTML;
+    root.innerHTML = '<div id="ocg-topbar">' +
+      '<button type="button" class="ocg-pill" id="ocg-btn-vis">\uD83C\uDFAE Sembunyikan</button>' +
+      '<button type="button" class="ocg-pill" id="ocg-btn-atur">\uD83D\uDD79 Atur</button></div>' +
+      '<div id="ocg-pad-area"></div><div id="ocg-atur"></div>';
     document.body.appendChild(root);
     ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointerup', 'wheel']
       .forEach(function (jenis) { root.addEventListener(jenis, function (e) { e.stopPropagation(); }, { passive: false }); });
 
-    var padArea = document.getElementById('ocg-pad-area');
-    var btnVis = document.getElementById('ocg-btn-vis');
-    var btnEdit = document.getElementById('ocg-btn-edit');
-    var btnReset = document.getElementById('ocg-btn-reset');
-
-    function syncVis() {
-      padArea.classList.toggle('sembunyi', !isVisible);
-      btnVis.classList.toggle('redup', !isVisible);
-      btnVis.textContent = isVisible ? '🎮 Sembunyikan' : '🎮 Pad';
-      btnEdit.style.display = isVisible ? 'inline-block' : 'none';
-      btnReset.style.display = (isVisible && isEditMode) ? 'inline-block' : 'none';
-      if (!isVisible) {
-        isEditMode = false;
-        root.classList.remove('mode-edit');
-        btnEdit.classList.remove('aktif');
-        btnEdit.textContent = '✎ Posisi';
-        releaseAllInputs();
-      }
-    }
-    syncVis();
+    padArea = document.getElementById('ocg-pad-area');
+    panel = document.getElementById('ocg-atur');
+    btnVis = document.getElementById('ocg-btn-vis');
+    btnAtur = document.getElementById('ocg-btn-atur');
 
     btnVis.addEventListener('click', function () {
+      if (isEditMode) { selesaiEdit(); return; }
       isVisible = !isVisible;
       localStorage.setItem('ocg_gamepad_visible', isVisible ? 'true' : 'false');
       syncVis();
     });
+    btnAtur.addEventListener('click', function () { panel.classList.contains('on') ? tutupAtur() : bukaAtur(); });
+    panel.addEventListener('click', function (e) { if (e.target === panel) tutupAtur(); });
 
-    // --- MODE EDIT POSISI & RESET KE BAWAAN BUILD ---
-    btnEdit.addEventListener('click', function () {
-      isEditMode = !isEditMode;
-      root.classList.toggle('mode-edit', isEditMode);
-      btnEdit.classList.toggle('aktif', isEditMode);
-      btnEdit.textContent = isEditMode ? '✓ Simpan' : '✎ Posisi';
-      btnReset.style.display = isEditMode ? 'inline-block' : 'none';
-      releaseAllInputs();
-      if (!isEditMode) {
-        try {
-          localStorage.setItem('ocg_pad_layout_v1', JSON.stringify({
-            controller: cfg.controller,
-            buttons: cfg.buttons
-          }));
-        } catch (e) {}
-      }
+    padArea.addEventListener('touchstart', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
+    padArea.addEventListener('touchmove', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
+    padArea.addEventListener('touchend', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
+    padArea.addEventListener('touchcancel', releaseAllInputs);
+
+    renderPad();
+    syncVis();
+  }
+
+  function syncVis() {
+    padArea.classList.toggle('sembunyi', !isVisible && !isEditMode);
+    btnVis.classList.toggle('redup', !isVisible && !isEditMode);
+    btnVis.classList.toggle('aktif', isEditMode);
+    btnVis.textContent = isEditMode ? '\u2713 Simpan posisi' : (isVisible ? '\uD83C\uDFAE Sembunyikan' : '\uD83C\uDFAE Pad');
+    btnAtur.style.display = isEditMode ? 'none' : 'inline-block';
+    root.classList.toggle('mode-edit', isEditMode);
+    if (!isVisible) releaseAllInputs();
+  }
+
+  // --- GAMBAR KONTROLER & TOMBOL ---
+  function renderPad() {
+    releaseAllInputs();
+    var c = cfg.controller;
+    root.style.setProperty('--op', c.opacity);
+    var h = '<div class="ocg-item" id="ocg-ctrl-wrap" style="left:' + c.x + '%;top:' + c.y + '%;transform:scale(' + c.scale + ')">';
+    if (c.type === 'analog') {
+      h += '<div class="ocg-analog-base" id="ocg-analog"><div class="ocg-analog-knob" id="ocg-knob"></div></div>';
+    } else {
+      h += '<div class="ocg-dpad-box">' +
+        '<div class="ocg-vbtn ocg-d-up" data-act="up" data-code="38" data-key="ArrowUp" data-kc="ArrowUp">\u25B2</div>' +
+        '<div class="ocg-vbtn ocg-d-down" data-act="down" data-code="40" data-key="ArrowDown" data-kc="ArrowDown">\u25BC</div>' +
+        '<div class="ocg-vbtn ocg-d-left" data-act="left" data-code="37" data-key="ArrowLeft" data-kc="ArrowLeft">\u25C0</div>' +
+        '<div class="ocg-vbtn ocg-d-right" data-act="right" data-code="39" data-key="ArrowRight" data-kc="ArrowRight">\u25B6</div>' +
+        (c.type === 'dpad8' ?
+          '<div class="ocg-vbtn ocg-d-diag" style="top:0;left:0" data-act="up" data-code="38" data-key="ArrowUp" data-kc="ArrowUp" data-act2="left" data-code2="37" data-key2="ArrowLeft"></div>' +
+          '<div class="ocg-vbtn ocg-d-diag" style="top:0;right:0" data-act="up" data-code="38" data-key="ArrowUp" data-kc="ArrowUp" data-act2="right" data-code2="39" data-key2="ArrowRight"></div>' +
+          '<div class="ocg-vbtn ocg-d-diag" style="bottom:0;left:0" data-act="down" data-code="40" data-key="ArrowDown" data-kc="ArrowDown" data-act2="left" data-code2="37" data-key2="ArrowLeft"></div>' +
+          '<div class="ocg-vbtn ocg-d-diag" style="bottom:0;right:0" data-act="down" data-code="40" data-key="ArrowDown" data-kc="ArrowDown" data-act2="right" data-code2="39" data-key2="ArrowRight"></div>' : '') +
+        '</div>';
+    }
+    h += '</div>';
+    cfg.buttons.forEach(function (b, idx) {
+      var sz = Math.round(b.size * cfg.btnScale);
+      h += '<div class="ocg-item" data-bidx="' + idx + '" style="left:' + b.x + '%;top:' + b.y + '%">' +
+        '<div class="ocg-vbtn ocg-act-btn" style="position:relative;width:' + sz + 'px;height:' + sz + 'px;font-size:' + Math.max(10, Math.round(sz / 4)) + 'px" ' +
+        'data-act="' + esc(b.action) + '" data-code="' + b.keyCode + '" data-key="' + esc(b.key) + '" data-kc="' + esc(b.code) + '">' + esc(b.label) + '</div></div>';
     });
+    padArea.innerHTML = h;
+    pasangGeser();
+    pasangAnalog();
+  }
 
-    btnReset.addEventListener('click', function () {
-      localStorage.removeItem('ocg_pad_layout_v1');
-      location.reload();
-    });
-
-    root.querySelectorAll('.ocg-item').forEach(function (item) {
+  // --- MODE UBAH POSISI (seret) ---
+  function pasangGeser() {
+    padArea.querySelectorAll('.ocg-item').forEach(function (item) {
       var dragging = false, offX = 0, offY = 0;
       item.addEventListener('touchstart', function (e) {
         if (!isEditMode) return;
         e.preventDefault();
-        var t = e.touches[0];
-        var rect = item.getBoundingClientRect();
-        dragging = true;
-        offX = t.clientX - rect.left;
-        offY = t.clientY - rect.top;
+        var t = e.touches[0], rect = item.getBoundingClientRect();
+        dragging = true; offX = t.clientX - rect.left; offY = t.clientY - rect.top;
       }, { passive: false });
-
       item.addEventListener('touchmove', function (e) {
         if (!isEditMode || !dragging) return;
         e.preventDefault();
@@ -2310,136 +2338,213 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - gamepad virtual, layar 
         item.style.left = px.toFixed(1) + '%';
         item.style.top = py.toFixed(1) + '%';
         if (item.id === 'ocg-ctrl-wrap') {
-          cfg.controller.x = Number(px.toFixed(1));
-          cfg.controller.y = Number(py.toFixed(1));
+          cfg.controller.x = Number(px.toFixed(1)); cfg.controller.y = Number(py.toFixed(1));
         } else {
-          var idx = Number(item.getAttribute('data-bidx'));
-          if (cfg.buttons[idx]) {
-            cfg.buttons[idx].x = Number(px.toFixed(1));
-            cfg.buttons[idx].y = Number(py.toFixed(1));
-          }
+          var b = cfg.buttons[Number(item.getAttribute('data-bidx'))];
+          if (b) { b.x = Number(px.toFixed(1)); b.y = Number(py.toFixed(1)); }
         }
       }, { passive: false });
-
       item.addEventListener('touchend', function () { dragging = false; });
     });
-
-    // --- PENANGANAN ANALOG VIRTUAL ---
-    var analogEl = document.getElementById('ocg-analog');
-    var knobEl = document.getElementById('ocg-knob');
-    if (analogEl && knobEl) {
-      var analogTouchId = null;
-      function handleAnalogMove(t) {
-        var rect = analogEl.getBoundingClientRect();
-        var cx = rect.left + rect.width / 2;
-        var cy = rect.top + rect.height / 2;
-        var dx = t.clientX - cx;
-        var dy = t.clientY - cy;
-        var maxR = rect.width * 0.36;
-        var dist = Math.hypot(dx, dy);
-        if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
-        knobEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-
-        var dead = 14;
-        triggerInput('up',    38, 'ArrowUp',    dy < -dead);
-        triggerInput('down',  40, 'ArrowDown',  dy > dead);
-        triggerInput('left',  37, 'ArrowLeft',  dx < -dead);
-        triggerInput('right', 39, 'ArrowRight', dx > dead);
-      }
-      function resetAnalog() {
-        analogTouchId = null;
-        knobEl.style.transform = 'translate(0,0)';
-        triggerInput('up', 38, 'ArrowUp', false);
-        triggerInput('down', 40, 'ArrowDown', false);
-        triggerInput('left', 37, 'ArrowLeft', false);
-        triggerInput('right', 39, 'ArrowRight', false);
-      }
-      analogEl.addEventListener('touchstart', function (e) {
-        if (isEditMode || !isVisible) return;
-        e.preventDefault();
-        analogTouchId = e.changedTouches[0].identifier;
-        handleAnalogMove(e.changedTouches[0]);
-      }, { passive: false });
-      analogEl.addEventListener('touchmove', function (e) {
-        if (isEditMode || analogTouchId === null) return;
-        e.preventDefault();
-        for (var i = 0; i < e.changedTouches.length; i++) {
-          if (e.changedTouches[i].identifier === analogTouchId) handleAnalogMove(e.changedTouches[i]);
-        }
-      }, { passive: false });
-      analogEl.addEventListener('touchend', resetAnalog);
-      analogEl.addEventListener('touchcancel', resetAnalog);
-    }
-
-    // --- PENANGANAN TOMBOL MULTI-TOUCH ---
-    function syncTouches(e) {
-      if (isEditMode || !isVisible) return;
-      var hitSet = new Set();
-      for (var i = 0; i < e.touches.length; i++) {
-        var t = e.touches[i];
-        var el = document.elementFromPoint(t.clientX, t.clientY);
-        if (el && el.classList && el.classList.contains('ocg-vbtn')) hitSet.add(el);
-      }
-      var mau = {};
-      padArea.querySelectorAll('.ocg-vbtn').forEach(function (btn) {
-        var on = hitSet.has(btn);
-        btn.classList.toggle('aktif', on);
-        var k1 = btn.getAttribute('data-act') + '|' + btn.getAttribute('data-code') + '|' + (btn.getAttribute('data-key') || '');
-        mau[k1] = mau[k1] || on;
-        if (btn.getAttribute('data-act2')) {
-          var k2 = btn.getAttribute('data-act2') + '|' + btn.getAttribute('data-code2') + '|';
-          mau[k2] = mau[k2] || on;
-        }
-      });
-      Object.keys(mau).forEach(function (k) {
-        var p = k.split('|');
-        triggerInput(p[0], Number(p[1]), p[2], mau[k]);
-      });
-    }
-
-    padArea.addEventListener('touchstart', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
-    padArea.addEventListener('touchmove',  function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
-    padArea.addEventListener('touchend',   function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
-    padArea.addEventListener('touchcancel', releaseAllInputs);
-
-    // --- EVENT MENU CHEAT ---
-    var cheatBtn = document.getElementById('ocg-btn-cheat');
-    var cheatModal = document.getElementById('ocg-cheat-modal');
-    if (cheatBtn && cheatModal) {
-      cheatBtn.addEventListener('click', function () { cheatModal.classList.add('on'); });
-      document.getElementById('ocg-cheat-close').addEventListener('click', function () { cheatModal.classList.remove('on'); });
-
-      var btnGod = document.getElementById('ch-god');
-      btnGod.addEventListener('click', function () {
-        godModeActive = !godModeActive;
-        btnGod.classList.toggle('on', godModeActive);
-        btnGod.textContent = godModeActive ? '🛡️ God Mode: ON' : '🛡️ God Mode: OFF';
-      });
-
-      var btnNoclip = document.getElementById('ch-noclip');
-      btnNoclip.addEventListener('click', function () {
-        if (!window.$gamePlayer || !$gamePlayer.setThrough) return;
-        var next = !$gamePlayer.isThrough();
-        $gamePlayer.setThrough(next);
-        btnNoclip.classList.toggle('on', next);
-        btnNoclip.textContent = next ? '👻 Tembus: ON' : '👻 Tembus Tembok';
-      });
-
-      document.getElementById('ch-gold').addEventListener('click', function () {
-        if (window.$gameParty) $gameParty.gainGold(100000);
-      });
-      document.getElementById('ch-heal').addEventListener('click', function () {
-        if (window.$gameParty) $gameParty.members().forEach(function (a) { a.recoverAll(); });
-      });
-      document.getElementById('ch-lvl').addEventListener('click', function () {
-        if (window.$gameParty) $gameParty.members().forEach(function (a) { a.changeLevel(Math.min(a.maxLevel ? a.maxLevel() : 99, a.level + 10), false); });
-      });
-      document.getElementById('ch-debug').addEventListener('click', function () {
-        cheatModal.classList.remove('on');
-        if (window.SceneManager && window.Scene_Debug && window.Scene_Map && SceneManager._scene instanceof Scene_Map) SceneManager.push(Scene_Debug);
-      });
-    }
   }
+  function mulaiEdit() {
+    tutupAtur();
+    isEditMode = true;
+    releaseAllInputs();
+    syncVis();
+  }
+  function selesaiEdit() {
+    isEditMode = false;
+    simpanCfg();
+    syncVis();
+  }
+
+  // --- ANALOG VIRTUAL ---
+  function pasangAnalog() {
+    var analogEl = document.getElementById('ocg-analog'), knobEl = document.getElementById('ocg-knob');
+    if (!analogEl || !knobEl) return;
+    var analogTouchId = null;
+    function gerak(t) {
+      var rect = analogEl.getBoundingClientRect();
+      var dx = t.clientX - (rect.left + rect.width / 2), dy = t.clientY - (rect.top + rect.height / 2);
+      var maxR = rect.width * 0.36, dist = Math.hypot(dx, dy);
+      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+      knobEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      var dead = 14 * cfg.controller.scale;
+      triggerInput('up', 38, 'ArrowUp', 'ArrowUp', dy < -dead);
+      triggerInput('down', 40, 'ArrowDown', 'ArrowDown', dy > dead);
+      triggerInput('left', 37, 'ArrowLeft', 'ArrowLeft', dx < -dead);
+      triggerInput('right', 39, 'ArrowRight', 'ArrowRight', dx > dead);
+    }
+    function lepas() {
+      analogTouchId = null;
+      knobEl.style.transform = 'translate(0,0)';
+      triggerInput('up', 38, 'ArrowUp', 'ArrowUp', false);
+      triggerInput('down', 40, 'ArrowDown', 'ArrowDown', false);
+      triggerInput('left', 37, 'ArrowLeft', 'ArrowLeft', false);
+      triggerInput('right', 39, 'ArrowRight', 'ArrowRight', false);
+    }
+    analogEl.addEventListener('touchstart', function (e) {
+      if (isEditMode || !isVisible) return;
+      e.preventDefault(); e.stopPropagation();
+      analogTouchId = e.changedTouches[0].identifier;
+      gerak(e.changedTouches[0]);
+    }, { passive: false });
+    analogEl.addEventListener('touchmove', function (e) {
+      if (isEditMode || analogTouchId === null) return;
+      e.preventDefault(); e.stopPropagation();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === analogTouchId) gerak(e.changedTouches[i]);
+      }
+    }, { passive: false });
+    analogEl.addEventListener('touchend', function (e) { e.stopPropagation(); lepas(); });
+    analogEl.addEventListener('touchcancel', function (e) { e.stopPropagation(); lepas(); });
+  }
+
+  // --- TOMBOL MULTI-SENTUH ---
+  function syncTouches(e) {
+    if (isEditMode || !isVisible) return;
+    var hitSet = [];
+    for (var i = 0; i < e.touches.length; i++) {
+      var t = e.touches[i];
+      var el = document.elementFromPoint(t.clientX, t.clientY);
+      if (el && el.classList && el.classList.contains('ocg-vbtn') && hitSet.indexOf(el) < 0) hitSet.push(el);
+    }
+    var mau = {};
+    padArea.querySelectorAll('.ocg-vbtn').forEach(function (btn) {
+      var on = hitSet.indexOf(btn) >= 0;
+      btn.classList.toggle('aktif', on);
+      var k1 = btn.getAttribute('data-act') + '|' + btn.getAttribute('data-code') + '|' + (btn.getAttribute('data-key') || '') + '|' + (btn.getAttribute('data-kc') || '');
+      mau[k1] = mau[k1] || on;
+      if (btn.getAttribute('data-act2')) {
+        var k2 = btn.getAttribute('data-act2') + '|' + btn.getAttribute('data-code2') + '|' + btn.getAttribute('data-key2') + '|' + btn.getAttribute('data-key2');
+        mau[k2] = mau[k2] || on;
+      }
+    });
+    Object.keys(mau).forEach(function (k) {
+      var p = k.split('|');
+      triggerInput(p[0], Number(p[1]), p[2], p[3], mau[k]);
+    });
+  }
+
+  // --- PANEL ATUR KONTROLER ---
+  var pilihUntuk = null;    // null = tidak memilih; -1 = tombol baru; n = ganti tombol ke-n
+  function bukaAtur() { releaseAllInputs(); pilihUntuk = null; renderAtur(); panel.classList.add('on'); }
+  function tutupAtur() { panel.classList.remove('on'); pilihUntuk = null; }
+  function pilihan(nilai, kini, label, data) {
+    return '<button type="button" class="ocg-a-b' + (Math.abs(nilai - kini) < 0.001 ? ' on' : '') + '" ' + data + '="' + nilai + '">' + label + '</button>';
+  }
+  function renderAtur() {
+    var c = cfg.controller, h = '<div class="ocg-a-kartu">';
+    h += '<div style="display:flex;justify-content:space-between;align-items:center"><b>\uD83D\uDD79 Atur kontroler</b>' +
+      '<button type="button" class="ocg-a-b ocg-a-kecil" data-a="tutup">Tutup</button></div>';
+    if (pilihUntuk !== null) {
+      h += '<div class="ocg-a-judul">' + (pilihUntuk < 0 ? 'Tombol baru meniru tombol PC:' : 'Ganti tombol PC untuk "' + esc(cfg.buttons[pilihUntuk].label) + '":') + '</div>';
+      GRUP_TOMBOL.forEach(function (g) {
+        h += '<div class="ocg-a-judul">' + g[0] + '</div><div class="ocg-a-baris">';
+        g[1].forEach(function (k) { h += '<button type="button" class="ocg-a-b ocg-a-kecil" data-kode="' + k[1] + '">' + esc(k[0]) + '</button>'; });
+        h += '</div>';
+      });
+      h += '<div class="ocg-a-baris" style="margin-top:10px"><button type="button" class="ocg-a-b" data-a="batal">Batal</button></div></div>';
+      panel.innerHTML = h;
+      ikatAtur();
+      return;
+    }
+    h += '<div class="ocg-a-judul">Jenis kontroler arah</div><div class="ocg-a-baris">' +
+      ['dpad', 'dpad8', 'analog'].map(function (t, i) {
+        return '<button type="button" class="ocg-a-b' + (c.type === t ? ' on' : '') + '" data-jenis="' + t + '">' + ['D-Pad 4 arah', 'D-Pad 8 arah', 'Analog'][i] + '</button>';
+      }).join('') + '</div>';
+    h += '<div class="ocg-a-judul">Transparansi (makin kecil makin tembus pandang)</div><div class="ocg-a-baris">' +
+      PILIH_OPASITAS.map(function (o) { return pilihan(o, c.opacity, Math.round(o * 100) + '%', 'data-op'); }).join('') + '</div>';
+    h += '<div class="ocg-a-judul">Ukuran kontroler arah</div><div class="ocg-a-baris">' +
+      PILIH_UKURAN.map(function (u) { return pilihan(u, c.scale, Math.round(u * 100) + '%', 'data-skala'); }).join('') + '</div>';
+    h += '<div class="ocg-a-judul">Ukuran tombol</div><div class="ocg-a-baris">' +
+      PILIH_UKURAN.map(function (u) { return pilihan(u, cfg.btnScale, Math.round(u * 100) + '%', 'data-skalab'); }).join('') + '</div>';
+    h += '<div class="ocg-a-judul">Tombol (' + cfg.buttons.length + '/' + MAKS_TOMBOL + '). Tiap tombol meniru satu tombol keyboard PC.</div>';
+    cfg.buttons.forEach(function (b, i) {
+      h += '<div class="ocg-a-tombol"><span class="nama"><b>' + esc(b.label) + '</b> = ' + esc(namaTombolPC(b.keyCode)) + '</span>' +
+        '<button type="button" class="ocg-a-b ocg-a-kecil" data-ganti="' + i + '">Tombol PC</button>' +
+        '<button type="button" class="ocg-a-b ocg-a-kecil" data-nama="' + i + '">Nama</button>' +
+        '<button type="button" class="ocg-a-b ocg-a-kecil hapus" data-hapus="' + i + '">Hapus</button></div>';
+    });
+    h += '<div class="ocg-a-baris" style="margin-top:8px">' +
+      (cfg.buttons.length < MAKS_TOMBOL ? '<button type="button" class="ocg-a-b" data-a="tambah">+ Tambah tombol</button>' : '') +
+      '<button type="button" class="ocg-a-b" data-a="posisi">\u270E Ubah posisi</button></div>' +
+      '<div class="ocg-a-baris" style="margin-top:6px"><button type="button" class="ocg-a-b" data-a="reset">\u21BA Kembali ke bawaan</button></div>' +
+      '<div class="ocg-a-ket">Tombol baru muncul di tengah kanan layar. Pakai "Ubah posisi" untuk menyeretnya, lalu ketuk "Simpan posisi" di atas. Semua pilihan tersimpan di HP ini.</div></div>';
+    panel.innerHTML = h;
+    ikatAtur();
+  }
+  function ubahDanSimpan() { rapikanCfg(); simpanCfg(); renderPad(); syncVis(); renderAtur(); }
+  function ikatAtur() {
+    panel.querySelectorAll('[data-a]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var a = b.getAttribute('data-a');
+        if (a === 'tutup') tutupAtur();
+        else if (a === 'batal') { pilihUntuk = null; renderAtur(); }
+        else if (a === 'tambah') { pilihUntuk = -1; renderAtur(); }
+        else if (a === 'posisi') mulaiEdit();
+        else if (a === 'reset') {
+          try { localStorage.removeItem(KUNCI); localStorage.removeItem(KUNCI_LAMA); } catch (e) {}
+          cfg = salin(buildCfg); rapikanCfg(); renderPad(); syncVis(); renderAtur();
+        }
+      });
+    });
+    panel.querySelectorAll('[data-jenis]').forEach(function (b) {
+      b.addEventListener('click', function () { cfg.controller.type = b.getAttribute('data-jenis'); ubahDanSimpan(); });
+    });
+    panel.querySelectorAll('[data-op]').forEach(function (b) {
+      b.addEventListener('click', function () { cfg.controller.opacity = Number(b.getAttribute('data-op')); ubahDanSimpan(); });
+    });
+    panel.querySelectorAll('[data-skala]').forEach(function (b) {
+      b.addEventListener('click', function () { cfg.controller.scale = Number(b.getAttribute('data-skala')); ubahDanSimpan(); });
+    });
+    panel.querySelectorAll('[data-skalab]').forEach(function (b) {
+      b.addEventListener('click', function () { cfg.btnScale = Number(b.getAttribute('data-skalab')); ubahDanSimpan(); });
+    });
+    panel.querySelectorAll('[data-hapus]').forEach(function (b) {
+      b.addEventListener('click', function () { cfg.buttons.splice(Number(b.getAttribute('data-hapus')), 1); ubahDanSimpan(); });
+    });
+    panel.querySelectorAll('[data-ganti]').forEach(function (b) {
+      b.addEventListener('click', function () { pilihUntuk = Number(b.getAttribute('data-ganti')); renderAtur(); });
+    });
+    panel.querySelectorAll('[data-nama]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var t = cfg.buttons[Number(b.getAttribute('data-nama'))], baru = null;
+        try { baru = window.prompt('Nama tombol (maks. 8 huruf):', t.label); } catch (e) {}
+        if (baru != null && String(baru).trim()) { t.label = String(baru).trim().slice(0, 8); ubahDanSimpan(); }
+      });
+    });
+    panel.querySelectorAll('[data-kode]').forEach(function (b) {
+      b.addEventListener('click', function () { pasangTombolPC(Number(b.getAttribute('data-kode'))); });
+    });
+  }
+  function pasangTombolPC(keyCode) {
+    var k = cariTombolPC(keyCode);
+    if (!k) return;
+    if (pilihUntuk !== null && pilihUntuk >= 0 && cfg.buttons[pilihUntuk]) {
+      var t = cfg.buttons[pilihUntuk], namaLama = namaTombolPC(t.keyCode);
+      if (t.label === namaLama || t.label === '?') t.label = k[0];
+      t.action = 'custom'; t.keyCode = k[1]; t.key = k[2]; t.code = k[3];
+    } else if (cfg.buttons.length < MAKS_TOMBOL) {
+      var n = cfg.buttons.length, id = 'btn_u' + Date.now().toString(36);
+      cfg.buttons.push({ id: id, label: k[0], action: 'custom', keyCode: k[1], key: k[2], code: k[3],
+                         x: 62 - 9 * (n % 3), y: 30 + 10 * (Math.floor(n / 3) % 4), size: 46 });
+    }
+    pilihUntuk = null;
+    ubahDanSimpan();
+  }
+
+  window.__OCG_PAD__ = {
+    bukaAtur: function () { if (root) bukaAtur(); },
+    tampil: function (v) { if (!root) return; isVisible = !!v; localStorage.setItem('ocg_gamepad_visible', isVisible ? 'true' : 'false'); syncVis(); },
+    cfg: function () { return cfg; },
+    tombolPC: function (keyCode) { return cariTombolPC(keyCode); },
+    tekan: function (keyCode, pressed) {
+      var k = cariTombolPC(keyCode);
+      if (k) triggerInput('custom', k[1], k[2], k[3], !!pressed);
+    }
+  };
 
   document.readyState === 'loading'
     ? document.addEventListener('DOMContentLoaded', initHUD)
@@ -2634,12 +2739,15 @@ def aksi_apk_web(pr, opsi=None):
             j = tanya("Kontrol: 1 gamepad virtual di layar | 2 layar sentuh penuh (pad bisa dimunculkan) | 3 tanpa pad", bk).strip()
             kontrol = {"2": "touchscreen", "3": "mati"}.get(j, "gamepad")
         if kontrol != "mati":
-            if "cheat" not in opsi and not SET.get("apk_cheat", False):
-                opsi = dict(opsi, cheat=tanya("Tambahkan menu Cheat (god mode, tembus tembok, +gold)? (y/n)", "n").lower().startswith("y"))
             pad_cfg = konfigurasi_pad(dict(opsi, kontrol=kontrol, layar=layar))
-    if "menu_ringan" not in opsi and not SET.get("apk_menu_ringan", False):
+    # satu menu game (galeri, gold, FPS, dan cheat untuk MV/MZ). Opsi lama "cheat" saja ikut menyalakan menu.
+    if "menu_ringan" not in opsi and not SET.get("apk_menu_ringan", False) and not (rpgm and opsi.get("cheat")):
         isi_menu = "buka galeri, +gold, tampilan & batas FPS" if rpgm else "buka galeri CG, tampilan FPS"
-        opsi = dict(opsi, menu_ringan=tanya(f"Tambahkan menu ringan ({isi_menu})? (y/n)", "n").lower().startswith("y"))
+        opsi = dict(opsi, menu_ringan=tanya(f"Tambahkan menu game ({isi_menu})? (y/n)", "n").lower().startswith("y"))
+    if rpgm and "cheat" not in opsi and not SET.get("apk_cheat", False) and \
+            opsi.get("menu_ringan", SET.get("apk_menu_ringan", False)):
+        opsi = dict(opsi, cheat=tanya("Isi juga cheat di menu (god mode, tembus tembok, pulihkan party, +10 level)? (y/n)",
+                                      "n").lower().startswith("y"))
     menu_cfg = konfigurasi_menu_ringan(opsi, pr.engine, root)
     if menu_cfg and rpgm and not menu_cfg.get("galeri") and "galeri_switch" not in opsi:
         manual = tanya("Switch galeri tidak terdeteksi dari nama switch. Nomor switch galeri (mis. 21-40,55), Enter = lewati",
@@ -2739,12 +2847,12 @@ def aksi_apk_web(pr, opsi=None):
         isi.append(_entri_baru("assets/www/oct_font.js", js_teks_jelas(pr.engine, font_cfg).encode("utf-8"), 8, (33, 0)))
     atur = {"engine": pr.engine, "orientasi": o, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI,
             "layar": layar, "render": render, "gamepad": (pad_cfg or {}).get("controlMode", "mati"),
-            "cheat": bool((pad_cfg or {}).get("cheatEnabled")), "menu_ringan": menu_cfg is not None,
+            "cheat": bool((menu_cfg or {}).get("cheat")), "menu_ringan": menu_cfg is not None,
             "teks": ringkas_teks_jelas(font_cfg)}
     isi.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
     print(f"  {n_file} file game ({fmt_ukuran(total)}) · paket {paket} · layar {o} ({layar})"
           + (f" · render {render}" if fix_tile else " · tanpa perbaikan garis tileset")
-          + (f" · kontrol {pad_cfg['controlMode']}" + (" + cheat" if pad_cfg["cheatEnabled"] else "") if pad_cfg else ""))
+          + (f" · kontrol {pad_cfg['controlMode']}" if pad_cfg else ""))
     if menu_cfg is not None:
         print("  " + ringkas_menu_ringan(menu_cfg))
     if font_cfg:

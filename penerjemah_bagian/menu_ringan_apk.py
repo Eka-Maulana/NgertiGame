@@ -2,9 +2,11 @@
 # di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
 # sebelumnya langsung bisa dipakai.
 # ==========================================================
-# APK dari game PC (RPG Maker MV/MZ, TyranoScript): MENU RINGAN opsional di dalam game.
-# Isinya hanya: buka galeri, tambah gold, tampilan FPS, dan batas FPS. Tersembunyi di balik tombol kecil ⚙
-# (atau ketuk 3 jari), mati secara bawaan (pengaturan apk_menu_ringan). Tidak bergantung pada gamepad virtual.
+# APK dari game PC (RPG Maker MV/MZ, TyranoScript): MENU GAME opsional di dalam game (dulu "menu ringan" dan
+# "menu cheat" terpisah; sejak 1.3.7 satu menu). Isinya: buka galeri, tambah gold, tampilan FPS, batas FPS, cheat
+# (MV/MZ, bila apk_cheat: god mode, tembus tembok, pulihkan party, +10 level) dan pintasan Atur kontroler.
+# Tersembunyi di balik tombol kecil ⚙ (atau ketuk 3 jari), mati secara bawaan (pengaturan apk_menu_ringan; apk_cheat
+# ikut menyalakan menu). Tidak bergantung pada gamepad virtual.
 #   - MV/MZ: galeri = switch yang namanya menunjuk galeri/CG/回想 di data/System.json (atau nomor switch manual);
 #            gold = $gameParty.gainGold; batas FPS: MZ lewat PIXI ticker.maxFPS, MV lewat SceneManager.requestUpdate.
 #   - TyranoScript: galeri CG = nilai yang ditulis tag [cg] milik engine game itu sendiri (dibaca dari tyrano/*.js),
@@ -248,15 +250,16 @@ def galeri_web(root, engine, manual=""):
 def konfigurasi_menu_ringan(opsi, engine, root):
     """Konfigurasi window.__OCG_MENU_CFG__ atau None bila menu ringan tidak dipakai."""
     opsi = opsi or {}
-    if not opsi.get("menu_ringan", SET.get("apk_menu_ringan", False)) or engine not in MESIN_WEB:
-        return None
     rpgm = engine in ("MV", "MZ")
+    cheat = rpgm and bool(opsi.get("cheat", SET.get("apk_cheat", False)))
+    if not (opsi.get("menu_ringan", SET.get("apk_menu_ringan", False)) or cheat) or engine not in MESIN_WEB:
+        return None
     try:
         batas = int(opsi.get("fps_batas", SET.get("apk_menu_fps_batas", 0)) or 0)
     except (TypeError, ValueError):
         batas = 0
     galeri = galeri_web(root, engine, opsi.get("galeri_switch", SET.get("apk_menu_galeri_switch", "")))
-    cfg = {"engine": engine, "gold": rpgm, "fpsCap": rpgm,
+    cfg = {"engine": engine, "gold": rpgm, "fpsCap": rpgm, "cheat": cheat,
            "fpsAwal": bool(opsi.get("fps_tampil", SET.get("apk_menu_fps_tampil", False))),
            "capAwal": batas if rpgm and batas in FPS_PILIHAN else 0}
     if galeri:
@@ -284,11 +287,12 @@ def ringkas_menu_ringan(cfg):
                                                     (f"{len(g['sf'])} flag" if g.get("sf") else "")) if x)
     else:
         galeri = "galeri tidak terdeteksi"
-    bagian = [galeri] + (["+gold"] if cfg.get("gold") else []) + ["FPS"] + (["batas FPS"] if cfg.get("fpsCap") else [])
-    return "menu ringan: " + ", ".join(bagian)
+    bagian = [galeri] + (["+gold"] if cfg.get("gold") else []) + ["FPS"] + (["batas FPS"] if cfg.get("fpsCap") else []) \
+        + (["cheat"] if cfg.get("cheat") else [])
+    return "menu game: " + ", ".join(bagian)
 
 
-JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu ringan: buka galeri, tambah gold, tampilan & batas FPS */
+JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tambah gold, tampilan & batas FPS, cheat (MV/MZ), atur kontroler */
 (function (G) {
   if (!G || G.__OCG_MENU_LOADED__) return;
   G.__OCG_MENU_LOADED__ = true;
@@ -359,6 +363,51 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu ringan: buka galeri, tam
       return { ok: true, pesan: [n ? n + ' CG' : '', nf ? nf + ' flag galeri' : ''].filter(Boolean).join(' + ') + ' dibuka.' };
     }
     return { ok: false, pesan: 'Galeri game ini tidak terdeteksi.' };
+  }
+
+  // ---------- cheat (RPG Maker MV/MZ, bila dinyalakan saat build) ----------
+  var dewa = false;
+  function pakaiCheat() {
+    if (!cfg.cheat || !RPGM) return { ok: false, pesan: 'Cheat tidak tersedia di game ini.' };
+    if (!diDalamGame()) return { ok: false, pesan: BELUM };
+    return null;
+  }
+  function anggota() { var p = G.$gameParty; return (p && p.members) ? p.members() : []; }
+  function jagaDewa() {
+    if (!dewa || !diDalamGame()) return;
+    anggota().forEach(function (a) {
+      if (a.hp < a.mhp) a.setHp(a.mhp);
+      if (a.mp < a.mmp) a.setMp(a.mmp);
+    });
+  }
+  function aturDewa(nyala) {
+    var t = pakaiCheat(); if (t) return t;
+    dewa = nyala == null ? !dewa : !!nyala;
+    jagaDewa();
+    return { ok: true, pesan: dewa ? 'God mode menyala: HP & MP party selalu penuh.' : 'God mode mati.' };
+  }
+  function tembus() {
+    var t = pakaiCheat(); if (t) return t;
+    var p = G.$gamePlayer;
+    if (!p || !p.setThrough) return { ok: false, pesan: 'Pemain belum ada di peta.' };
+    var baru = !(p.isThrough && p.isThrough());
+    p.setThrough(baru);
+    return { ok: true, pesan: baru ? 'Tembus tembok menyala.' : 'Tembus tembok mati.' };
+  }
+  function pulihkan() {
+    var t = pakaiCheat(); if (t) return t;
+    var m = anggota();
+    m.forEach(function (a) { if (a.recoverAll) a.recoverAll(); });
+    return { ok: true, pesan: m.length + ' anggota party dipulihkan.' };
+  }
+  function naikLevel(n) {
+    var t = pakaiCheat(); if (t) return t;
+    var naik = 0;
+    anggota().forEach(function (a) {
+      var maks = a.maxLevel ? a.maxLevel() : 99, baru = Math.min(maks, a.level + n);
+      if (baru > a.level) { a.changeLevel(baru, false); naik++; }
+    });
+    return naik ? { ok: true, pesan: naik + ' anggota party naik ' + n + ' level (maks. level game).' } : { ok: false, pesan: 'Party sudah di level maksimal.' };
   }
 
   // ---------- batas FPS ----------
@@ -432,8 +481,11 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu ringan: buka galeri, tam
   }
 
   G.__OCG_MENU__ = { tambahGold: tambahGold, bukaGaleri: bukaGaleri, aturCap: aturCap, pasangCap: pasangCap,
-                     pasangHitung: pasangHitung, keadaan: st, hitung: function () { return hitung; } };
+                     pasangHitung: pasangHitung, keadaan: st, hitung: function () { return hitung; },
+                     aturDewa: aturDewa, tembus: tembus, pulihkan: pulihkan, naikLevel: naikLevel, jagaDewa: jagaDewa,
+                     dewa: function () { return dewa; } };
   pantau();
+  if (cfg.cheat && G.setInterval) G.setInterval(jagaDewa, 500);
   if (typeof G.document === 'undefined') return;
 
   // ---------- tampilan ----------
@@ -468,10 +520,14 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu ringan: buka galeri, tam
     if (cfg.galeri) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-galeri">Buka galeri</button></div>';
     if (cfg.gold) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-g1">+10.000 Gold</button>' +
       '<button type="button" class="ocg-m-b" id="ocg-m-g2">+100.000 Gold</button></div>';
+    if (cfg.cheat && RPGM) h += '<div class="ocg-m-kecil">Cheat</div><div class="ocg-m-baris">' +
+      '<button type="button" class="ocg-m-b" id="ocg-m-dewa">God mode</button><button type="button" class="ocg-m-b" id="ocg-m-tembus">Tembus tembok</button></div>' +
+      '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-pulih">Pulihkan party</button><button type="button" class="ocg-m-b" id="ocg-m-level">+10 level party</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-fps">Tampilkan FPS</button></div>';
     if (cfg.fpsCap) h += '<div class="ocg-m-kecil">Batas FPS (hemat baterai & HP tidak panas)</div><div class="ocg-m-baris">' +
       '<button type="button" class="ocg-m-b" data-cap="0">Ikut layar</button><button type="button" class="ocg-m-b" data-cap="60">60</button>' +
       '<button type="button" class="ocg-m-b" data-cap="30">30</button></div>';
+    h += '<div class="ocg-m-baris" id="ocg-m-pad-baris" style="display:none"><button type="button" class="ocg-m-b" id="ocg-m-pad">Atur kontroler</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sembunyi">Sembunyikan tombol \u2699</button></div>' +
       '<div class="ocg-m-pesan" id="ocg-m-pesan"></div>' +
       '<div class="ocg-m-kecil">Ketuk layar dengan 3 jari untuk membuka menu ini kapan saja.</div></div>';
@@ -495,6 +551,11 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu ringan: buka galeri, tam
       panel.querySelectorAll('[data-cap]').forEach(function (b) { b.classList.toggle('on', Number(b.getAttribute('data-cap')) === st.cap); });
       btn.classList.toggle('sembunyi', !st.tombol);
       fpsEl.classList.toggle('on', st.fps);
+      var dw = D.getElementById('ocg-m-dewa');
+      if (dw) { dw.classList.toggle('on', dewa); dw.textContent = dewa ? 'God mode: nyala' : 'God mode'; }
+      var tb = D.getElementById('ocg-m-tembus'), pl = G.$gamePlayer, tbOn = !!(pl && pl.isThrough && pl.isThrough());
+      if (tb) { tb.classList.toggle('on', tbOn); tb.textContent = tbOn ? 'Tembus: nyala' : 'Tembus tembok'; }
+      D.getElementById('ocg-m-pad-baris').style.display = G.__OCG_PAD__ ? 'flex' : 'none';
     }
     btn.addEventListener('click', function () { panel.classList.contains('on') ? tutup() : buka(); });
     D.getElementById('ocg-m-tutup').addEventListener('click', tutup);
@@ -515,6 +576,15 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu ringan: buka galeri, tam
     var g1 = D.getElementById('ocg-m-g1'), g2 = D.getElementById('ocg-m-g2');
     if (g1) g1.addEventListener('click', function () { pesan(tambahGold(10000)); });
     if (g2) g2.addEventListener('click', function () { pesan(tambahGold(100000)); });
+    [['ocg-m-dewa', function () { return aturDewa(); }], ['ocg-m-tembus', tembus], ['ocg-m-pulih', pulihkan],
+     ['ocg-m-level', function () { return naikLevel(10); }]].forEach(function (x) {
+      var el = D.getElementById(x[0]);
+      if (el) el.addEventListener('click', function () { pesan(x[1]()); segarkan(); });
+    });
+    D.getElementById('ocg-m-pad').addEventListener('click', function () {
+      tutup();
+      if (G.__OCG_PAD__) G.__OCG_PAD__.bukaAtur();
+    });
     D.getElementById('ocg-m-fps').addEventListener('click', function () {
       st.fps = !st.fps; tulis(); segarkan(); jalankanFps();
     });

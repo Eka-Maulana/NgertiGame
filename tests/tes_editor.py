@@ -235,6 +235,18 @@ open(os.path.join(g2, "index.html"), "w").write("<html><body><script src='js/mai
 d = A.uji_main_siap(g2, tg)
 assert os.path.exists(os.path.join(d["timpa"], "oct_debug.js"))
 assert b"oct_debug.js" in open(os.path.join(d["timpa"], "index.html"), "rb").read()
+# gamepad yang sama dengan APK ikut di Uji main (MV/MZ), bisa disembunyikan atau dimatikan dari Pengaturan
+_ih = open(os.path.join(d["timpa"], "index.html"), "rb").read()
+_pj = open(os.path.join(d["timpa"], "js", "ocg_gamepad.js"), "rb").read()
+assert b"__OCG_PAD_CFG__" in _ih and b"js/ocg_gamepad.js" in _ih and all(c < 128 for c in _pj) and b"bukaAtur" in _pj
+assert A.konfigurasi_pad_uji("TYRANO") is None and A.konfigurasi_pad_uji("MZ")["controlMode"] == "gamepad"
+P.SET["uji_pad"] = "sembunyi"; assert A.konfigurasi_pad_uji("MV")["controlMode"] == "touchscreen"
+P.SET["uji_pad"] = "mati"; assert A.konfigurasi_pad_uji("MV") is None
+_d = A.uji_main_siap(g2, tg)
+assert b"__OCG_PAD_CFG__" not in open(os.path.join(_d["timpa"], "index.html"), "rb").read()
+P.SET["uji_pad"] = "tampil"
+assert A.atur_opsi_lanjut({"apk_opasitas_pad": 60, "uji_pad": "sembunyi"})["nilai"]["uji_pad"] == "sembunyi"
+A.atur_opsi_lanjut({"apk_opasitas_pad": 45, "uji_pad": "tampil"})
 # teks game lebih jelas: oct_font.js ditulis dan disisipkan hanya bila ada pilihan yang bukan "asli"
 assert b"oct_font.js" not in open(os.path.join(d["timpa"], "index.html"), "rb").read()
 P.SET.update(teks_font="piksel", teks_ukuran=125)

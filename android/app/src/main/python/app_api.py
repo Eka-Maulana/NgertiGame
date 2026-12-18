@@ -1266,6 +1266,15 @@ def kirim_log(info_hp=None):
 
 
 # ---------------------------------------------------------------- uji main (MV/MZ/Tyrano) di dalam aplikasi
+def konfigurasi_pad_uji(engine):
+    """Gamepad untuk Uji main (MV/MZ) menurut Pengaturan › Gamepad saat Uji main; None bila mati/bukan RPG Maker."""
+    mode = P.SET.get("uji_pad", "tampil")
+    if engine not in ("MV", "MZ") or mode == "mati":
+        return None
+    return P.konfigurasi_pad({"kontrol": "touchscreen" if mode == "sembunyi" else "gamepad", "layar": "normal",
+                              "auto_dash": P.SET.get("apk_auto_dash", False)})
+
+
 def uji_main_siap(folder, target=None, mode=""):
     """Siapkan uji main game HTML5: -> {root, timpa, lapis, engine, orientasi, judul, asal}.
     `target` (dari P.target_uji): langsung lompat ke baris itu saat permainan baru dimulai.
@@ -1302,6 +1311,15 @@ def uji_main_siap(folder, target=None, mode=""):
     font_cfg = P.konfigurasi_teks_jelas(pr.engine)      # Pengaturan › Teks game: font, ukuran, garis tepi
     if font_cfg:
         html = P._sisip_skrip(html, "oct_font.js")
+    pad_cfg = konfigurasi_pad_uji(pr.engine)            # gamepad yang sama dengan APK (bisa diatur pemain)
+    if pad_cfg:
+        html = P.OCG_PENANDA.sub(b"", html)
+        m = None
+        for m in re.finditer(rb"</body\s*>", html, re.I):
+            pass
+        tag = P.blok_pad(pad_cfg)
+        html = (html[:m.start()] + tag + html[m.start():]) if m else html + tag
+        P.tulis_atomik(os.path.join(timpa, "js", "ocg_gamepad.js"), P._js_ascii(P.JS_OCG_GAMEPAD).encode("ascii"))
     P.tulis_atomik(os.path.join(timpa, "index.html"), html)
     P.tulis_atomik(os.path.join(timpa, "oct_android.js"), P._js_android(pr.engine, ada_m4a).encode("utf-8"))
     P.tulis_atomik(os.path.join(timpa, "oct_debug.js"), P._js_debug_uji(pr.engine, target).encode("utf-8"))
@@ -1652,6 +1670,7 @@ _OPSI_LANJUT = {
     "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),
+    "apk_opasitas_pad": (30, 45, 60, 80), "uji_pad": ("tampil", "sembunyi", "mati"),
     "teks_font": ("asli", "sans", "piksel"), "teks_ukuran": (100, 110, 125, 150), "teks_garis": ("asli", "tebal"),
     "apk_teks_jelas": bool,
     "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),

@@ -523,12 +523,14 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | `apk_mode_layar` | normal | `normal` (rasio asli) / `stretch` (memenuhi layar, koordinat sentuh dikoreksi). |
 | `apk_mode_kontrol` | gamepad | `gamepad` / `touchscreen` (pad tersembunyi, lari otomatis) / `mati`. |
 | `apk_tipe_pad` | dpad | `dpad` / `dpad8` / `analog`. |
-| `apk_cheat` | false | Tambahkan menu cheat ke APK RPG Maker. |
+| `apk_cheat` | false | Isi cheat di menu game APK RPG Maker MV/MZ (god mode, tembus tembok, pulihkan party, +10 level). Menyalakan menu game juga. |
+| `apk_opasitas_pad` | 45 | Transparansi awal gamepad di APK dan Uji main: `30`, `45`, `60`, `80` (persen). Pemain bisa mengubahnya lagi di 🕹 Atur. |
+| `uji_pad` | tampil | Gamepad saat Uji main MV/MZ: `tampil`, `sembunyi` (pad tersembunyi, muncul lagi lewat 🎮), `mati`. |
 | `apk_tanda_v1` | false | Tambah tanda tangan v1 (JAR) agar APK bisa dipasang di Android 5 dan 6. v2 dan v3 selalu dibuat; v1 menambah waktu tanda tangan. |
-| `apk_menu_ringan` | false | Menu W: tambahkan menu ringan (buka galeri, tambah gold, tampilkan & batasi FPS) ke APK MV/MZ/TyranoScript. Lihat bagian 13. |
-| `apk_menu_fps_tampil` | false | Menu ringan: angka FPS langsung tampil saat game dibuka. |
-| `apk_menu_fps_batas` | 0 | Menu ringan: batas FPS awal, `0` (ikut layar), `60`, atau `30`. Hanya MV/MZ. |
-| `apk_menu_galeri_switch` | "" | Menu ringan: nomor switch galeri MV/MZ bila tidak ketemu otomatis, mis. `21-40,55`. |
+| `apk_menu_ringan` | false | Menu W: tambahkan menu game (buka galeri, tambah gold, tampilkan & batasi FPS, atur kontroler, cheat bila `apk_cheat`) ke APK MV/MZ/TyranoScript. Lihat bagian 13. |
+| `apk_menu_fps_tampil` | false | Menu game: angka FPS langsung tampil saat game dibuka. |
+| `apk_menu_fps_batas` | 0 | Menu game: batas FPS awal, `0` (ikut layar), `60`, atau `30`. Hanya MV/MZ. |
+| `apk_menu_galeri_switch` | "" | Menu game: nomor switch galeri MV/MZ bila tidak ketemu otomatis, mis. `21-40,55`. |
 
 Pengaturan tersimpan di `_kerja/pengaturan.json`.
 
@@ -647,7 +649,7 @@ Game PC berbasis HTML5 dijadikan **aplikasi Android sendiri**: ikon dan nama gam
    - File game ditulis ke APK bertahap (per 1 MB), jadi video besar tidak dimuat utuh ke memori.
 4. Hasil: `_apk_hasil/<game>_android.apk`, ditandatangani dengan kunci bersama (sama seperti menu K).
 
-**Menu ringan (opsional, mati bila tidak dipilih).** Saat membuat APK, program bertanya *Tambahkan menu ringan?* (bawaan: tidak). Bila ya, game mendapat tombol kecil ⚙ di pojok kiri atas, yang juga bisa dibuka dengan mengetuk layar memakai 3 jari. Menu ini berdiri sendiri dan tidak butuh gamepad virtual atau menu cheat.
+**Menu game (opsional, mati bila tidak dipilih).** Menu ringan dan menu cheat kini digabung jadi satu menu. Saat membuat APK, program bertanya *Tambahkan menu game?* (bawaan: tidak), lalu untuk RPG Maker MV/MZ *Isi juga cheat di menu?* (bawaan: tidak). Game mendapat tombol kecil ⚙ di pojok kiri atas, yang juga bisa dibuka dengan mengetuk layar memakai 3 jari. Menu ini tidak butuh gamepad virtual. Bila gamepad ada, menu juga punya tombol **Atur kontroler** yang membuka panel 🕹 Atur.
 
 | | RPG Maker MV/MZ | TyranoScript |
 |---|---|---|
@@ -655,6 +657,7 @@ Game PC berbasis HTML5 dijadikan **aplikasi Android sendiri**: ikon dan nama gam
 | Tambah gold | +10.000 / +100.000 (hanya di dalam game, bukan di layar judul). | Tidak ada (Tyrano tidak punya gold bawaan). |
 | Tampilkan FPS | Ya | Ya |
 | Batas FPS | Ikut layar / 60 / 30. Kecepatan game tetap normal; berguna di HP 90/120 Hz agar tidak cepat panas dan hemat baterai. | Tidak ada |
+| Cheat (bila dipilih) | God mode (HP/MP party dijaga penuh), tembus tembok, pulihkan party, +10 level party. Hanya di dalam game. Scene Debug sudah dibuang. | Tidak ada |
 
 Pilihan FPS dan tombol yang disembunyikan disimpan di dalam aplikasi. Buka galeri butuh dua ketukan supaya tidak tersentuh tanpa sengaja, dan mengubah save sistem game, jadi pakai setelah membuat cadangan bila perlu. Engine lain (Godot, LÖVE, Unity, EasyRPG) belum mendapat menu ini.
 
@@ -740,7 +743,8 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 **Antrean, lanjut otomatis, uji main, dan log (1.1.2)**
 - **Antrean beberapa game**: menjalankan proses saat proses lain masih berjalan menawarkan **Masukkan ke antrean**. Antrean tampil di layar proses (✕ untuk menghapus satu) dan berjalan berurutan, juga saat aplikasi diminimalkan. **Hentikan** ikut membatalkan antrean.
 - **Lanjut otomatis saat kuota pulih** (Pengaturan › Gaya terjemahan, `lanjut_otomatis`, bawaan menyala): bila kuota AI harian habis sebelum terjemahan selesai, game itu dicatat di `_kerja/lanjut_kuota.json` beserta waktu kuota pulih (08.05 UTC = ±15.05 WIB). Saat waktunya tiba, aplikasi yang terbuka melanjutkan sendiri. Bila aplikasi tertutup, muncul notifikasi **Kuota AI sudah pulih**, dan terjemahan dilanjutkan saat aplikasi dibuka. Bila gagal lagi, dicoba keesokan harinya.
-- **Uji main di aplikasi** (RPG Maker MV/MZ, TyranoScript; ruang Terjemah dan ruang APK): game yang sudah di-Inject dimainkan langsung dari foldernya, tanpa membuat APK. Cara kerjanya sama dengan pembungkus APK. Save uji main terpisah per game. Tombol Kembali = Esc; ketuk dua kali cepat untuk keluar.
+- **Uji main di aplikasi** (RPG Maker MV/MZ, TyranoScript; ruang Terjemah dan ruang APK): game yang sudah di-Inject dimainkan langsung dari foldernya, tanpa membuat APK. Cara kerjanya sama dengan pembungkus APK. Save uji main terpisah per game. Tombol Kembali = Esc; ketuk dua kali cepat untuk keluar. MV/MZ mendapat gamepad yang sama dengan APK (🕹 Atur untuk tombol PC sendiri).
+- **Laporan sehabis Uji main** hanya muncul bila ada hal baru: teks yang kamu ubah saat main, error, teks lolos baru, atau baris kepanjangan, baris tinjau, dan huruf hilang yang belum pernah dilaporkan untuk game itu. Selain itu cukup pesan singkat "Uji main selesai". Laporan terakhir tetap bisa dibuka lewat fitur **Laporan uji main terakhir**.
 - **Kirim log** (Pengaturan): ZIP berisi info HP & versi, pengaturan (API key disembunyikan), keluaran proses terakhir, `error_aplikasi.log`, `galat_diam.log` (galat kecil yang tidak ditampilkan tetapi dicatat), dan `error.log` 5 game terakhir. Key yang terselip di log juga disensor. Hasilnya langsung bisa dibagikan.
 - Ekspor/impor pekerjaan dan pasang pekerjaan kini berjalan di latar, sehingga tampilan tidak membeku saat berkasnya besar.
 
@@ -1009,8 +1013,14 @@ Setiap fungsi punya padanan Python dengan hasil identik (`tests/tes_lanjut.py` m
 ### APK dari game PC (menu W): garis hitam tileset, layar, gamepad
 - **OCG_TILE_FIX** disisipkan sebelum `js/main.js`: `PIXI.settings.ROUND_PIXELS = true`, mode *tajam* juga `SCALE_MODE = NEAREST` + CSS `image-rendering: pixelated`, `ShaderTilemap`/`Tilemap` dipaksa `roundPixels`. Skrip menunggu PIXI dimuat (MZ memuatnya belakangan). Penyisipan idempoten: blok lama dibersihkan dulu.
 - Sebelum `</head>`: viewport terkunci & `touch-action: none` (ketuk 2 jari tidak dibajak pinch-zoom). Mode *stretch*: kanvas `100vw × 100vh` dan `Graphics.pageToCanvasX/Y` dikoreksi.
-- **Gamepad** (`js/ocg_gamepad.js`, hanya MV/MZ): D-Pad 4/8 arah atau analog, tombol A (Z/OK), B (X/batal), LARI (Shift), tombol tambahan `apk_tombol_tambahan`. Di dalam game: 🎮 sembunyikan/munculkan, ✎ Posisi untuk menggeser (disimpan di `localStorage`), ↺ Reset. Sentuhan di tombol tidak diteruskan ke `TouchInput` game. Mode *touchscreen* menyembunyikan pad di awal dan mengaktifkan lari otomatis.
-- **Menu cheat** (opsional): god mode, tembus tembok, +100.000 gold, pulihkan party, +10 level, Scene Debug (hanya di peta).
+- **Gamepad** (`js/ocg_gamepad.js`, hanya MV/MZ): bawaan D-Pad dan tombol A (Z/OK), B (X/batal), LARI (Shift), plus tombol tambahan `apk_tombol_tambahan`. Di dalam game: 🎮 sembunyikan/munculkan dan **🕹 Atur**, tempat pemain memilih:
+  - jenis kontroler arah: D-Pad 4 arah, D-Pad 8 arah, atau analog;
+  - transparansi (20 sampai 100%), ukuran kontroler arah, dan ukuran tombol;
+  - tombol sendiri (sampai 14): **+ Tambah tombol** lalu pilih tombol keyboard PC yang ditirunya (Enter, Spasi, Esc, Shift, Ctrl, Alt, Tab, panah, A sampai Z, 0 sampai 9, F1 sampai F12, dan lain-lain). Menekan tombol itu sama dengan menekan tombol PC tersebut: `Input` RPG Maker diisi lewat `Input.keyMapper` dan event `keydown`/`keyup` dikirim ke dokumen, jadi plugin yang membaca keyboard langsung juga ikut. Tiap tombol bisa diganti tombol PC-nya, diberi nama, atau dihapus;
+  - ✎ Ubah posisi (seret, lalu Simpan posisi) dan ↺ Kembali ke bawaan.
+  Semua pilihan tersimpan di `localStorage` (`ocg_pad_layout_v2`; tata letak lama `v1` tetap terbaca). Sentuhan di tombol tidak diteruskan ke `TouchInput` game. Mode *touchscreen* menyembunyikan pad di awal dan mengaktifkan lari otomatis.
+- **Cheat** kini ada di menu game (lihat bagian 13), tidak lagi di gamepad. Scene Debug dibuang.
+- **Uji main** memakai gamepad yang sama (MV/MZ), diatur di Pengaturan › *Gamepad saat Uji main* (`uji_pad`). Tata letak yang diatur pemain di Uji main tersimpan terpisah dari APK.
 - Setelah ditandatangani, APK diperiksa (`[VERIFIKASI OK]`).
 
 ### Asisten QA (menu 18, otomatis sebelum Inject)
