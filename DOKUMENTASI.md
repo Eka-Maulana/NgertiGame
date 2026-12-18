@@ -10,7 +10,7 @@ Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibe
 ## 1. Pemasangan (Termux / Linux / Windows)
 
 ```bash
-pkg install python ruby      # ruby hanya perlu untuk RPG Maker XP/VX/VX Ace
+pkg install python           # RPG Maker XP/VX/VX Ace tidak perlu Ruby lagi
 pip install -r requirements.txt   # wajib (requests)
 pip install UnityPy          # hanya untuk game Unity
 pkg install python-pillow    # hanya untuk fitur gambar (di PC: pip install pillow)
@@ -278,7 +278,7 @@ Pengaman tambahan yang selalu aktif:
 - **Nama 1 huruf** (炎, 剣, G) selalu ditahan, karena terlalu mudah cocok di mana saja.
 - **Nama kembar**: bila dua nama asli yang berbeda dalam satu kategori diterjemahkan sama (misalnya ポーション dan エーテル keduanya menjadi "Ramuan"), keduanya **tidak disuntik**. Penyebabnya, script bisa salah mengambil data.
 - Nama dan istilah dijaga tetap **satu baris**; spasi di tepi dipertahankan; terjemahan kosong ditolak.
-- **Verifikasi setelah Inject**: setiap file data yang berubah dibaca ulang. Bila strukturnya (selain teks) berbeda dari asli atau file tidak bisa dibaca, file itu **dikembalikan ke asli secara otomatis**, dan program menampilkan `[VERIFIKASI GAGAL]`. Untuk RGSS (.rvdata2/.rvdata/.rxdata), pemeriksaan ini memakai Ruby.
+- **Verifikasi setelah Inject**: setiap file data yang berubah dibaca ulang. Bila strukturnya (selain teks) berbeda dari asli atau file tidak bisa dibaca, file itu **dikembalikan ke asli secara otomatis**, dan program menampilkan `[VERIFIKASI GAGAL]`. Untuk RGSS (.rvdata2/.rvdata/.rxdata), pemeriksaan ini berjalan di Python, tanpa Ruby.
 
 Cara menyetujui nama yang ditahan: buka `perlu_tinjau/database_dirujuk.json` di editor. Lihat **"Ditemukan di"**, lalu centang **Setujui** hanya bila kamu yakin nama itu tidak dipakai sebagai pengenal. Simpan, lalu jalankan menu 2 dan menu 3.
 
@@ -568,7 +568,7 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
 | Kalimat VX Ace tidak terekstrak semua | Menu 14 (cek cakupan) membuat `cakupan.txt` berisi teks yang belum terambil. Aktifkan Pengaturan 19 untuk Comment/Script. |
 | Pembicara salah | Koreksi di editor (chip 🗣). Koreksi ini dipertahankan saat Ekstrak ulang. |
 | Ingin membatalkan semua | Menu 4 → 5. Terjemahan di `teks/` tetap aman. |
-| `Verifikasi RGSS tidak berjalan` | Ruby bermasalah: cek `ruby -v`, pasang ulang dengan `pkg install ruby`. |
+| `Verifikasi RGSS tidak berjalan` | Hanya terjadi bila Pengaturan `rgss_mesin` diubah ke `"ruby"`: cek `ruby -v`, atau kembalikan ke `"python"` (bawaan, tanpa Ruby). |
 | Model sering gagal format | Pengaturan 26 → `baris`, atau coba model lain (menu 11). |
 | Hasil kamus salah konteks | Di editor, nilai baris itu **Khusus** (lalu sunting), atau kosongkan dan nilai Khusus agar AI menerjemahkan ulang dengan konteks. |
 | Suntinganku belum menyebar ke baris lain | Di file yang sama: tombol **Terapkan ke kalimat kembar**. Di file lain: jalankan menu 2 (hanya baris yang berasal dari kamus/kembar yang diganti). |
@@ -768,7 +768,6 @@ Semua fitur penerjemah dalam satu aplikasi Android, tanpa Termux. Isinya: Python
 - **Terjemahkan gambar** memakai layar khusus 4 langkah (lihat bagian 1, "Terjemahkan tulisan di gambar").
 
 **Belum didukung di aplikasi**
-- RPG Maker XP/VX/VX Ace (`.rxdata/.rvdata/.rvdata2`) butuh Ruby. Kerjakan di PC atau Termux.
 - Bundle Unity WebGL berkompresi Brotli. Bundle LZ4 biasa didukung.
 
 **Membangun APK sendiri**: setiap push ke GitHub menjalankan workflow `.github/workflows/build.yml`.

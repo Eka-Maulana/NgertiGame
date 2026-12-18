@@ -63,6 +63,8 @@ if jalan("tes_ui_web.py", os.path.join(kerja, "_ui_web"))[0]:
     sys.exit("GAGAL: tes_ui_web")
 if jalan("tes_folder_game.py", os.path.join(kerja, "_folder_game"))[0]:
     sys.exit("GAGAL: tes_folder_game")
+if jalan("tes_rgss_tanpa_ruby.py", os.path.join(kerja, "_rgss_tanpa_ruby"))[0]:
+    sys.exit("GAGAL: tes_rgss_tanpa_ruby")
 if jalan("tes_templat_renpy.py", os.path.join(kerja, "_templat_renpy"))[0]:
     sys.exit("GAGAL: tes_templat_renpy")
 if jalan("tes_kirim_log.py", os.path.join(kerja, "_kirim_log"))[0]:

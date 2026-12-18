@@ -1,0 +1,2258 @@
+{
+"vxa/ekstrak/False": [
+{
+"path": "/1/@name",
+"original": "アレックス",
+"file": "Actors.rvdata2"
+},
+{
+"path": "/1/@nickname",
+"original": "勇者",
+"file": "Actors.rvdata2"
+},
+{
+"path": "/1/@description",
+"original": "勇敢な若者。\n村を守る。",
+"file": "Actors.rvdata2"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "共通の台詞",
+"grup": "Event umum #1 '共通'",
+"file": "CommonEvents.rvdata2"
+},
+{
+"path": "/1/@name",
+"original": "ポーション",
+"file": "Items.rvdata2"
+},
+{
+"path": "/1/@description",
+"original": "HPを回復する",
+"file": "Items.rvdata2"
+},
+{
+"path": "/@display_name",
+"original": "始まりの村",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "こんにちは、旅人さん。\n今日はいい天気ですね。",
+"wajah": 1,
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/0",
+"original": "はい",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/1",
+"original": "いいえ",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/10/scroll",
+"original": "長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/18/name",
+"original": "新しい名前",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/dialogue",
+"original": "顔なしの台詞",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@game_title",
+"original": "テストゲーム",
+"file": "System.rvdata2"
+},
+{
+"path": "/@currency_unit",
+"original": "G",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "レベル",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "Lv",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "戦う",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "逃げる",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@params/0",
+"original": "最大HP",
+"file": "System.rvdata2"
+},
+{
+"path": "/@elements/1",
+"original": "炎",
+"file": "System.rvdata2"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "戦闘開始！",
+"grup": "Troop #1 'スライム*2'",
+"file": "Troops.rvdata2"
+}
+],
+"vxa/inject/False": {
+"dipakai": 22,
+"ulang": [
+{
+"path": "/1/@name",
+"original": "TL アレックス"
+},
+{
+"path": "/1/@nickname",
+"original": "TL 勇者"
+},
+{
+"path": "/1/@description",
+"original": "TL 勇敢な若者。\n村を守る。"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "TL 共通の台詞\nbaris2\nbaris3\nbaris4",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@list/5/dialogue",
+"original": "baris5",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@name",
+"original": "TL ポーション"
+},
+{
+"path": "/1/@description",
+"original": "TL HPを回復する"
+},
+{
+"path": "/@display_name",
+"original": "TL 始まりの村"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "TL halo、旅人さん。\n今日はいい天気ですね。\nbaris2\nbaris3",
+"wajah": 1,
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/5/dialogue",
+"original": "baris4\nbaris5",
+"wajah": 1,
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/8/choices/0",
+"original": "TL はい",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/8/choices/1",
+"original": "TL いいえ",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/15/scroll",
+"original": "TL 長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/23/name",
+"original": "TL 新しい名前",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/25/dialogue",
+"original": "TL 顔なしの台詞\nbaris2\nbaris3\nbaris4",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/30/dialogue",
+"original": "baris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@game_title",
+"original": "TL テストゲーム"
+},
+{
+"path": "/@currency_unit",
+"original": "TL G"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "TL レベル"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "TL Lv"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "TL 戦う"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "TL 逃げる"
+},
+{
+"path": "/@terms/@params/0",
+"original": "TL 最大HP"
+},
+{
+"path": "/@elements/1",
+"original": "TL 炎"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "TL 戦闘開始！\nbaris2\nbaris3\nbaris4",
+"grup": "Troop #1 'スライム*2'"
+},
+{
+"path": "/1/@pages/0/@list/5/dialogue",
+"original": "baris5",
+"grup": "Troop #1 'スライム*2'"
+}
+]
+},
+"vxa/ekstrak/True": [
+{
+"path": "/1/@name",
+"original": "アレックス",
+"file": "Actors.rvdata2"
+},
+{
+"path": "/1/@nickname",
+"original": "勇者",
+"file": "Actors.rvdata2"
+},
+{
+"path": "/1/@description",
+"original": "勇敢な若者。\n村を守る。",
+"file": "Actors.rvdata2"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "共通の台詞",
+"grup": "Event umum #1 '共通'",
+"file": "CommonEvents.rvdata2"
+},
+{
+"path": "/1/@name",
+"original": "ポーション",
+"file": "Items.rvdata2"
+},
+{
+"path": "/1/@description",
+"original": "HPを回復する",
+"file": "Items.rvdata2"
+},
+{
+"path": "/@display_name",
+"original": "始まりの村",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "こんにちは、旅人さん。\n今日はいい天気ですね。",
+"wajah": 1,
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/0",
+"original": "はい",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/1",
+"original": "いいえ",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/10/scroll",
+"original": "長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/13/comment",
+"original": "ここは村の入口だ\n二行目のコメント",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/16/script_aman/0",
+"original": "魔法の言葉",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/16/script/1",
+"original": "別の文字列",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/18/name",
+"original": "新しい名前",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/dialogue",
+"original": "顔なしの台詞",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rvdata2"
+},
+{
+"path": "/@game_title",
+"original": "テストゲーム",
+"file": "System.rvdata2"
+},
+{
+"path": "/@currency_unit",
+"original": "G",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "レベル",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "Lv",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "戦う",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "逃げる",
+"file": "System.rvdata2"
+},
+{
+"path": "/@terms/@params/0",
+"original": "最大HP",
+"file": "System.rvdata2"
+},
+{
+"path": "/@elements/1",
+"original": "炎",
+"file": "System.rvdata2"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "戦闘開始！",
+"grup": "Troop #1 'スライム*2'",
+"file": "Troops.rvdata2"
+}
+],
+"vxa/inject/True": {
+"dipakai": 25,
+"ulang": [
+{
+"path": "/1/@name",
+"original": "TL アレックス"
+},
+{
+"path": "/1/@nickname",
+"original": "TL 勇者"
+},
+{
+"path": "/1/@description",
+"original": "TL 勇敢な若者。\n村を守る。"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "TL 共通の台詞\nbaris2\nbaris3\nbaris4",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@list/5/dialogue",
+"original": "baris5",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@name",
+"original": "TL ポーション"
+},
+{
+"path": "/1/@description",
+"original": "TL HPを回復する"
+},
+{
+"path": "/@display_name",
+"original": "TL 始まりの村"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "TL halo、旅人さん。\n今日はいい天気ですね。\nbaris2\nbaris3",
+"wajah": 1,
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/5/dialogue",
+"original": "baris4\nbaris5",
+"wajah": 1,
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/8/choices/0",
+"original": "TL はい",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/8/choices/1",
+"original": "TL いいえ",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/15/scroll",
+"original": "TL 長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/18/comment",
+"original": "TL ここは村の入口だ\n二行目のコメント",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/21/script_aman/0",
+"original": "TL 魔法の言葉",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/21/script/1",
+"original": "TL 別の文字列",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/23/name",
+"original": "TL 新しい名前",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/25/dialogue",
+"original": "TL 顔なしの台詞\nbaris2\nbaris3\nbaris4",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/30/dialogue",
+"original": "baris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@game_title",
+"original": "TL テストゲーム"
+},
+{
+"path": "/@currency_unit",
+"original": "TL G"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "TL レベル"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "TL Lv"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "TL 戦う"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "TL 逃げる"
+},
+{
+"path": "/@terms/@params/0",
+"original": "TL 最大HP"
+},
+{
+"path": "/@elements/1",
+"original": "TL 炎"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "TL 戦闘開始！\nbaris2\nbaris3\nbaris4",
+"grup": "Troop #1 'スライム*2'"
+},
+{
+"path": "/1/@pages/0/@list/5/dialogue",
+"original": "baris5",
+"grup": "Troop #1 'スライム*2'"
+}
+]
+},
+"vxa/cakupan": [
+[
+"Actors.rvdata2",
+"/#/@name",
+"アレックス"
+],
+[
+"Actors.rvdata2",
+"/#/@nickname",
+"勇者"
+],
+[
+"Actors.rvdata2",
+"/#/@description",
+"勇敢な若者。\n村を守る。"
+],
+[
+"CommonEvents.rvdata2",
+"/#/@list/cmd401/@parameters/#",
+"共通の台詞"
+],
+[
+"Items.rvdata2",
+"/#/@name",
+"ポーション"
+],
+[
+"Items.rvdata2",
+"/#/@description",
+"HPを回復する"
+],
+[
+"Items.rvdata2",
+"/#/@note",
+"<回復>"
+],
+[
+"Map001.rvdata2",
+"/@display_name",
+"始まりの村"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd101/@parameters/#",
+"Actor1"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"こんにちは、旅人さん。"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"今日はいい天気ですね。"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd102/@parameters/#/#",
+"はい"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd102/@parameters/#/#",
+"いいえ"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"ありがとう！"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd405/@parameters/#",
+"長い物語の始まり。"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd405/@parameters/#",
+"世界は闇に包まれた。"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd108/@parameters/#",
+"ここは村の入口だ"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd408/@parameters/#",
+"二行目のコメント"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd108/@parameters/#",
+"<タグ>"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd355/@parameters/#",
+"$game_message.texts.push(\"魔法の言葉\")"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd655/@parameters/#",
+"x = '別の文字列'"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd320/@parameters/#",
+"新しい名前"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd122/@parameters/#",
+"rand(10)"
+],
+[
+"Map001.rvdata2",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"顔なしの台詞"
+],
+[
+"Map001.rvdata2",
+"/@note",
+"<note: 村>"
+],
+[
+"Scripts.rvdata2",
+"/メイン",
+"スクリプトの文字列"
+],
+[
+"Scripts.rvdata2",
+"/メイン",
+"ok"
+],
+[
+"System.rvdata2",
+"/@game_title",
+"テストゲーム"
+],
+[
+"System.rvdata2",
+"/@currency_unit",
+"G"
+],
+[
+"System.rvdata2",
+"/@terms/@basic/#",
+"レベル"
+],
+[
+"System.rvdata2",
+"/@terms/@basic/#",
+"Lv"
+],
+[
+"System.rvdata2",
+"/@terms/@commands/#",
+"戦う"
+],
+[
+"System.rvdata2",
+"/@terms/@commands/#",
+"逃げる"
+],
+[
+"System.rvdata2",
+"/@terms/@params/#",
+"最大HP"
+],
+[
+"System.rvdata2",
+"/@elements/#",
+"炎"
+],
+[
+"System.rvdata2",
+"/@switches/#",
+"スイッチ"
+],
+[
+"Troops.rvdata2",
+"/#/@pages/#/@list/cmd401/@parameters/#",
+"戦闘開始！"
+]
+],
+"vxa/rujukan": [
+[
+"Items #1 note",
+"<回復>"
+],
+[
+"Map001 # note",
+"<note: 村>"
+],
+[
+"Map001 perintah 108",
+"ここは村の入口だ"
+],
+[
+"Map001 perintah 408",
+"二行目のコメント"
+],
+[
+"Map001 perintah 108",
+"<タグ>"
+],
+[
+"Map001 perintah 355",
+"$game_message.texts.push(\"魔法の言葉\")"
+],
+[
+"Map001 perintah 655",
+"x = '別の文字列'"
+],
+[
+"Map001 perintah 122",
+"rand(10)"
+],
+[
+"Scripts/メイン",
+"p \"スクリプトの文字列\"\nx = 'ok'"
+]
+],
+"xp/ekstrak/False": [
+{
+"path": "/1/@name",
+"original": "アレックス",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@nickname",
+"original": "勇者",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@description",
+"original": "勇敢な若者。\n村を守る。",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "共通の台詞\n共通の台詞",
+"grup": "Event umum #1 '共通'",
+"file": "CommonEvents.rxdata"
+},
+{
+"path": "/1/@name",
+"original": "ポーション",
+"file": "Items.rxdata"
+},
+{
+"path": "/1/@description",
+"original": "HPを回復する",
+"file": "Items.rxdata"
+},
+{
+"path": "/@display_name",
+"original": "始まりの村",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "勇者「こんにちは」\nこんにちは、旅人さん。\n今日はいい天気ですね。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/0",
+"original": "はい",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/1",
+"original": "いいえ",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/10/scroll",
+"original": "長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/18/name",
+"original": "新しい名前",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/dialogue",
+"original": "1行目\n顔なしの台詞",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@game_title",
+"original": "テストゲーム",
+"file": "System.rxdata"
+},
+{
+"path": "/@currency_unit",
+"original": "G",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "レベル",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "Lv",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "戦う",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "逃げる",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@params/0",
+"original": "最大HP",
+"file": "System.rxdata"
+},
+{
+"path": "/@elements/1",
+"original": "炎",
+"file": "System.rxdata"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "戦闘\n戦闘開始！",
+"grup": "Troop #1 'スライム*2'",
+"file": "Troops.rxdata"
+}
+],
+"xp/inject/False": {
+"dipakai": 22,
+"ulang": [
+{
+"path": "/1/@name",
+"original": "TL アレックス"
+},
+{
+"path": "/1/@nickname",
+"original": "TL 勇者"
+},
+{
+"path": "/1/@description",
+"original": "TL 勇敢な若者。\n村を守る。"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "TL 共通の台詞\n共通の台詞\nbaris2\nbaris3",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@list/4/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@name",
+"original": "TL ポーション"
+},
+{
+"path": "/1/@description",
+"original": "TL HPを回復する"
+},
+{
+"path": "/@display_name",
+"original": "TL 始まりの村"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "TL 勇者「halo」\nhalo、旅人さん。\n今日はいい天気ですね。\nbaris2",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/4/dialogue",
+"original": "baris3\nbaris4\nbaris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/7/choices/0",
+"original": "TL はい",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/7/choices/1",
+"original": "TL いいえ",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/14/scroll",
+"original": "TL 長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/22/name",
+"original": "TL 新しい名前",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/24/dialogue",
+"original": "TL 1行目\n顔なしの台詞\nbaris2\nbaris3",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/28/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@game_title",
+"original": "TL テストゲーム"
+},
+{
+"path": "/@currency_unit",
+"original": "TL G"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "TL レベル"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "TL Lv"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "TL 戦う"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "TL 逃げる"
+},
+{
+"path": "/@terms/@params/0",
+"original": "TL 最大HP"
+},
+{
+"path": "/@elements/1",
+"original": "TL 炎"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "TL 戦闘\n戦闘開始！\nbaris2\nbaris3",
+"grup": "Troop #1 'スライム*2'"
+},
+{
+"path": "/1/@pages/0/@list/4/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Troop #1 'スライム*2'"
+}
+]
+},
+"xp/ekstrak/True": [
+{
+"path": "/1/@name",
+"original": "アレックス",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@nickname",
+"original": "勇者",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@description",
+"original": "勇敢な若者。\n村を守る。",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "共通の台詞\n共通の台詞",
+"grup": "Event umum #1 '共通'",
+"file": "CommonEvents.rxdata"
+},
+{
+"path": "/1/@name",
+"original": "ポーション",
+"file": "Items.rxdata"
+},
+{
+"path": "/1/@description",
+"original": "HPを回復する",
+"file": "Items.rxdata"
+},
+{
+"path": "/@display_name",
+"original": "始まりの村",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "勇者「こんにちは」\nこんにちは、旅人さん。\n今日はいい天気ですね。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/0",
+"original": "はい",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/1",
+"original": "いいえ",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/10/scroll",
+"original": "長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/13/comment",
+"original": "ここは村の入口だ\n二行目のコメント",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/16/script_aman/0",
+"original": "魔法の言葉",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/16/script/1",
+"original": "別の文字列",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/18/name",
+"original": "新しい名前",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/dialogue",
+"original": "1行目\n顔なしの台詞",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@game_title",
+"original": "テストゲーム",
+"file": "System.rxdata"
+},
+{
+"path": "/@currency_unit",
+"original": "G",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "レベル",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "Lv",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "戦う",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "逃げる",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@params/0",
+"original": "最大HP",
+"file": "System.rxdata"
+},
+{
+"path": "/@elements/1",
+"original": "炎",
+"file": "System.rxdata"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "戦闘\n戦闘開始！",
+"grup": "Troop #1 'スライム*2'",
+"file": "Troops.rxdata"
+}
+],
+"xp/inject/True": {
+"dipakai": 25,
+"ulang": [
+{
+"path": "/1/@name",
+"original": "TL アレックス"
+},
+{
+"path": "/1/@nickname",
+"original": "TL 勇者"
+},
+{
+"path": "/1/@description",
+"original": "TL 勇敢な若者。\n村を守る。"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "TL 共通の台詞\n共通の台詞\nbaris2\nbaris3",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@list/4/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@name",
+"original": "TL ポーション"
+},
+{
+"path": "/1/@description",
+"original": "TL HPを回復する"
+},
+{
+"path": "/@display_name",
+"original": "TL 始まりの村"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "TL 勇者「halo」\nhalo、旅人さん。\n今日はいい天気ですね。\nbaris2",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/4/dialogue",
+"original": "baris3\nbaris4\nbaris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/7/choices/0",
+"original": "TL はい",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/7/choices/1",
+"original": "TL いいえ",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/14/scroll",
+"original": "TL 長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/17/comment",
+"original": "TL ここは村の入口だ\n二行目のコメント",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/script_aman/0",
+"original": "TL 魔法の言葉",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/script/1",
+"original": "TL 別の文字列",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/22/name",
+"original": "TL 新しい名前",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/24/dialogue",
+"original": "TL 1行目\n顔なしの台詞\nbaris2\nbaris3",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/28/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@game_title",
+"original": "TL テストゲーム"
+},
+{
+"path": "/@currency_unit",
+"original": "TL G"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "TL レベル"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "TL Lv"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "TL 戦う"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "TL 逃げる"
+},
+{
+"path": "/@terms/@params/0",
+"original": "TL 最大HP"
+},
+{
+"path": "/@elements/1",
+"original": "TL 炎"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "TL 戦闘\n戦闘開始！\nbaris2\nbaris3",
+"grup": "Troop #1 'スライム*2'"
+},
+{
+"path": "/1/@pages/0/@list/4/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Troop #1 'スライム*2'"
+}
+]
+},
+"xp/cakupan": [
+[
+"Actors.rxdata",
+"/#/@name",
+"アレックス"
+],
+[
+"Actors.rxdata",
+"/#/@nickname",
+"勇者"
+],
+[
+"Actors.rxdata",
+"/#/@description",
+"勇敢な若者。\n村を守る。"
+],
+[
+"CommonEvents.rxdata",
+"/#/@list/cmd101/@parameters/#",
+"共通の台詞"
+],
+[
+"CommonEvents.rxdata",
+"/#/@list/cmd401/@parameters/#",
+"共通の台詞"
+],
+[
+"Items.rxdata",
+"/#/@name",
+"ポーション"
+],
+[
+"Items.rxdata",
+"/#/@description",
+"HPを回復する"
+],
+[
+"Items.rxdata",
+"/#/@note",
+"<回復>"
+],
+[
+"Map001.rxdata",
+"/@display_name",
+"始まりの村"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd101/@parameters/#",
+"勇者「こんにちは」"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"こんにちは、旅人さん。"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"今日はいい天気ですね。"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd102/@parameters/#/#",
+"はい"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd102/@parameters/#/#",
+"いいえ"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"ありがとう！"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd405/@parameters/#",
+"長い物語の始まり。"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd405/@parameters/#",
+"世界は闇に包まれた。"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd108/@parameters/#",
+"ここは村の入口だ"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd408/@parameters/#",
+"二行目のコメント"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd108/@parameters/#",
+"<タグ>"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd355/@parameters/#",
+"$game_message.texts.push(\"魔法の言葉\")"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd655/@parameters/#",
+"x = '別の文字列'"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd320/@parameters/#",
+"新しい名前"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd122/@parameters/#",
+"rand(10)"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd101/@parameters/#",
+"1行目"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"顔なしの台詞"
+],
+[
+"Map001.rxdata",
+"/@note",
+"<note: 村>"
+],
+[
+"Scripts.rxdata",
+"/メイン",
+"スクリプトの文字列"
+],
+[
+"Scripts.rxdata",
+"/メイン",
+"ok"
+],
+[
+"System.rxdata",
+"/@game_title",
+"テストゲーム"
+],
+[
+"System.rxdata",
+"/@currency_unit",
+"G"
+],
+[
+"System.rxdata",
+"/@terms/@basic/#",
+"レベル"
+],
+[
+"System.rxdata",
+"/@terms/@basic/#",
+"Lv"
+],
+[
+"System.rxdata",
+"/@terms/@commands/#",
+"戦う"
+],
+[
+"System.rxdata",
+"/@terms/@commands/#",
+"逃げる"
+],
+[
+"System.rxdata",
+"/@terms/@params/#",
+"最大HP"
+],
+[
+"System.rxdata",
+"/@elements/#",
+"炎"
+],
+[
+"System.rxdata",
+"/@switches/#",
+"スイッチ"
+],
+[
+"Troops.rxdata",
+"/#/@pages/#/@list/cmd101/@parameters/#",
+"戦闘"
+],
+[
+"Troops.rxdata",
+"/#/@pages/#/@list/cmd401/@parameters/#",
+"戦闘開始！"
+]
+],
+"xp/rujukan": [
+[
+"Items #1 note",
+"<回復>"
+],
+[
+"Map001 # note",
+"<note: 村>"
+],
+[
+"Map001 perintah 108",
+"ここは村の入口だ"
+],
+[
+"Map001 perintah 408",
+"二行目のコメント"
+],
+[
+"Map001 perintah 108",
+"<タグ>"
+],
+[
+"Map001 perintah 355",
+"$game_message.texts.push(\"魔法の言葉\")"
+],
+[
+"Map001 perintah 655",
+"x = '別の文字列'"
+],
+[
+"Map001 perintah 122",
+"rand(10)"
+],
+[
+"Scripts/メイン",
+"p \"スクリプトの文字列\"\nx = 'ok'"
+]
+],
+"sj/ekstrak/False": [
+{
+"path": "/1/@name",
+"original": "アレックス",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@nickname",
+"original": "勇者",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@description",
+"original": "勇敢な若者。\n村を守る。",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "共通の台詞\n共通の台詞",
+"grup": "Event umum #1 '共通'",
+"file": "CommonEvents.rxdata"
+},
+{
+"path": "/1/@name",
+"original": "ポーション",
+"file": "Items.rxdata"
+},
+{
+"path": "/1/@description",
+"original": "HPを回復する",
+"file": "Items.rxdata"
+},
+{
+"path": "/@display_name",
+"original": "始まりの村",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "勇者「こんにちは」\nこんにちは、旅人さん。\n今日はいい天気ですね。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/0",
+"original": "はい",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/1",
+"original": "いいえ",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/10/scroll",
+"original": "長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/18/name",
+"original": "新しい名前",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/dialogue",
+"original": "1行目\n顔なしの台詞",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@game_title",
+"original": "テストゲーム",
+"file": "System.rxdata"
+},
+{
+"path": "/@currency_unit",
+"original": "G",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "レベル",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "Lv",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "戦う",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "逃げる",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@params/0",
+"original": "最大HP",
+"file": "System.rxdata"
+},
+{
+"path": "/@elements/1",
+"original": "炎",
+"file": "System.rxdata"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "戦闘\n戦闘開始！",
+"grup": "Troop #1 'スライム*2'",
+"file": "Troops.rxdata"
+}
+],
+"sj/inject/False": {
+"dipakai": 22,
+"ulang": [
+{
+"path": "/1/@name",
+"original": "TL アレックス"
+},
+{
+"path": "/1/@nickname",
+"original": "TL 勇者"
+},
+{
+"path": "/1/@description",
+"original": "TL 勇敢な若者。\n村を守る。"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "TL 共通の台詞\n共通の台詞\nbaris2\nbaris3",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@list/4/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@name",
+"original": "TL ポーション"
+},
+{
+"path": "/1/@description",
+"original": "TL HPを回復する"
+},
+{
+"path": "/@display_name",
+"original": "TL 始まりの村"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "TL 勇者「halo」\nhalo、旅人さん。\n今日はいい天気ですね。\nbaris2",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/4/dialogue",
+"original": "baris3\nbaris4\nbaris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/7/choices/0",
+"original": "TL はい",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/7/choices/1",
+"original": "TL いいえ",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/14/scroll",
+"original": "TL 長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/22/name",
+"original": "TL 新しい名前",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/24/dialogue",
+"original": "TL 1行目\n顔なしの台詞\nbaris2\nbaris3",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/28/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@game_title",
+"original": "TL テストゲーム"
+},
+{
+"path": "/@currency_unit",
+"original": "TL G"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "TL レベル"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "TL Lv"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "TL 戦う"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "TL 逃げる"
+},
+{
+"path": "/@terms/@params/0",
+"original": "TL 最大HP"
+},
+{
+"path": "/@elements/1",
+"original": "TL 炎"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "TL 戦闘\n戦闘開始！\nbaris2\nbaris3",
+"grup": "Troop #1 'スライム*2'"
+},
+{
+"path": "/1/@pages/0/@list/4/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Troop #1 'スライム*2'"
+}
+]
+},
+"sj/ekstrak/True": [
+{
+"path": "/1/@name",
+"original": "アレックス",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@nickname",
+"original": "勇者",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@description",
+"original": "勇敢な若者。\n村を守る。",
+"file": "Actors.rxdata"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "共通の台詞\n共通の台詞",
+"grup": "Event umum #1 '共通'",
+"file": "CommonEvents.rxdata"
+},
+{
+"path": "/1/@name",
+"original": "ポーション",
+"file": "Items.rxdata"
+},
+{
+"path": "/1/@description",
+"original": "HPを回復する",
+"file": "Items.rxdata"
+},
+{
+"path": "/@display_name",
+"original": "始まりの村",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "勇者「こんにちは」\nこんにちは、旅人さん。\n今日はいい天気ですね。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/0",
+"original": "はい",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/3/choices/1",
+"original": "いいえ",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/10/scroll",
+"original": "長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/13/comment",
+"original": "ここは村の入口だ\n二行目のコメント",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/16/script_aman/0",
+"original": "魔法の言葉",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/16/script/1",
+"original": "別の文字列",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/18/name",
+"original": "新しい名前",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/dialogue",
+"original": "1行目\n顔なしの台詞",
+"grup": "Event 1 'EV001'",
+"file": "Map001.rxdata"
+},
+{
+"path": "/@game_title",
+"original": "テストゲーム",
+"file": "System.rxdata"
+},
+{
+"path": "/@currency_unit",
+"original": "G",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "レベル",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "Lv",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "戦う",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "逃げる",
+"file": "System.rxdata"
+},
+{
+"path": "/@terms/@params/0",
+"original": "最大HP",
+"file": "System.rxdata"
+},
+{
+"path": "/@elements/1",
+"original": "炎",
+"file": "System.rxdata"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "戦闘\n戦闘開始！",
+"grup": "Troop #1 'スライム*2'",
+"file": "Troops.rxdata"
+}
+],
+"sj/inject/True": {
+"dipakai": 25,
+"ulang": [
+{
+"path": "/1/@name",
+"original": "TL アレックス"
+},
+{
+"path": "/1/@nickname",
+"original": "TL 勇者"
+},
+{
+"path": "/1/@description",
+"original": "TL 勇敢な若者。\n村を守る。"
+},
+{
+"path": "/1/@list/0/dialogue",
+"original": "TL 共通の台詞\n共通の台詞\nbaris2\nbaris3",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@list/4/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Event umum #1 '共通'"
+},
+{
+"path": "/1/@name",
+"original": "TL ポーション"
+},
+{
+"path": "/1/@description",
+"original": "TL HPを回復する"
+},
+{
+"path": "/@display_name",
+"original": "TL 始まりの村"
+},
+{
+"path": "/@events/1/@pages/0/@list/0/dialogue",
+"original": "TL 勇者「halo」\nhalo、旅人さん。\n今日はいい天気ですね。\nbaris2",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/4/dialogue",
+"original": "baris3\nbaris4\nbaris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/7/choices/0",
+"original": "TL はい",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/7/choices/1",
+"original": "TL いいえ",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/14/scroll",
+"original": "TL 長い物語の始まり。\n世界は闇に包まれた。",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/17/comment",
+"original": "TL ここは村の入口だ\n二行目のコメント",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/script_aman/0",
+"original": "TL 魔法の言葉",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/20/script/1",
+"original": "TL 別の文字列",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/22/name",
+"original": "TL 新しい名前",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/24/dialogue",
+"original": "TL 1行目\n顔なしの台詞\nbaris2\nbaris3",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@events/1/@pages/0/@list/28/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Event 1 'EV001'"
+},
+{
+"path": "/@game_title",
+"original": "TL テストゲーム"
+},
+{
+"path": "/@currency_unit",
+"original": "TL G"
+},
+{
+"path": "/@terms/@basic/0",
+"original": "TL レベル"
+},
+{
+"path": "/@terms/@basic/1",
+"original": "TL Lv"
+},
+{
+"path": "/@terms/@commands/0",
+"original": "TL 戦う"
+},
+{
+"path": "/@terms/@commands/1",
+"original": "TL 逃げる"
+},
+{
+"path": "/@terms/@params/0",
+"original": "TL 最大HP"
+},
+{
+"path": "/@elements/1",
+"original": "TL 炎"
+},
+{
+"path": "/1/@pages/0/@list/0/dialogue",
+"original": "TL 戦闘\n戦闘開始！\nbaris2\nbaris3",
+"grup": "Troop #1 'スライム*2'"
+},
+{
+"path": "/1/@pages/0/@list/4/dialogue",
+"original": "baris4\nbaris5",
+"grup": "Troop #1 'スライム*2'"
+}
+]
+},
+"sj/cakupan": [
+[
+"Actors.rxdata",
+"/#/@name",
+"アレックス"
+],
+[
+"Actors.rxdata",
+"/#/@nickname",
+"勇者"
+],
+[
+"Actors.rxdata",
+"/#/@description",
+"勇敢な若者。\n村を守る。"
+],
+[
+"CommonEvents.rxdata",
+"/#/@list/cmd101/@parameters/#",
+"共通の台詞"
+],
+[
+"CommonEvents.rxdata",
+"/#/@list/cmd401/@parameters/#",
+"共通の台詞"
+],
+[
+"Items.rxdata",
+"/#/@name",
+"ポーション"
+],
+[
+"Items.rxdata",
+"/#/@description",
+"HPを回復する"
+],
+[
+"Items.rxdata",
+"/#/@note",
+"<回復>"
+],
+[
+"Map001.rxdata",
+"/@display_name",
+"始まりの村"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd101/@parameters/#",
+"勇者「こんにちは」"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"こんにちは、旅人さん。"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"今日はいい天気ですね。"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd102/@parameters/#/#",
+"はい"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd102/@parameters/#/#",
+"いいえ"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"ありがとう！"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd405/@parameters/#",
+"長い物語の始まり。"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd405/@parameters/#",
+"世界は闇に包まれた。"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd108/@parameters/#",
+"ここは村の入口だ"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd408/@parameters/#",
+"二行目のコメント"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd108/@parameters/#",
+"<タグ>"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd355/@parameters/#",
+"$game_message.texts.push(\"魔法の言葉\")"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd655/@parameters/#",
+"x = '別の文字列'"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd320/@parameters/#",
+"新しい名前"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd122/@parameters/#",
+"rand(10)"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd101/@parameters/#",
+"1行目"
+],
+[
+"Map001.rxdata",
+"/@events/#/@pages/#/@list/cmd401/@parameters/#",
+"顔なしの台詞"
+],
+[
+"Map001.rxdata",
+"/@note",
+"<note: 村>"
+],
+[
+"Scripts.rxdata",
+"/メイン",
+"スクリプトの文字列"
+],
+[
+"Scripts.rxdata",
+"/メイン",
+"ok"
+],
+[
+"System.rxdata",
+"/@game_title",
+"テストゲーム"
+],
+[
+"System.rxdata",
+"/@currency_unit",
+"G"
+],
+[
+"System.rxdata",
+"/@terms/@basic/#",
+"レベル"
+],
+[
+"System.rxdata",
+"/@terms/@basic/#",
+"Lv"
+],
+[
+"System.rxdata",
+"/@terms/@commands/#",
+"戦う"
+],
+[
+"System.rxdata",
+"/@terms/@commands/#",
+"逃げる"
+],
+[
+"System.rxdata",
+"/@terms/@params/#",
+"最大HP"
+],
+[
+"System.rxdata",
+"/@elements/#",
+"炎"
+],
+[
+"System.rxdata",
+"/@switches/#",
+"スイッチ"
+],
+[
+"Troops.rxdata",
+"/#/@pages/#/@list/cmd101/@parameters/#",
+"戦闘"
+],
+[
+"Troops.rxdata",
+"/#/@pages/#/@list/cmd401/@parameters/#",
+"戦闘開始！"
+]
+],
+"sj/rujukan": [
+[
+"Items #1 note",
+"<回復>"
+],
+[
+"Map001 # note",
+"<note: 村>"
+],
+[
+"Map001 perintah 108",
+"ここは村の入口だ"
+],
+[
+"Map001 perintah 408",
+"二行目のコメント"
+],
+[
+"Map001 perintah 108",
+"<タグ>"
+],
+[
+"Map001 perintah 355",
+"$game_message.texts.push(\"魔法の言葉\")"
+],
+[
+"Map001 perintah 655",
+"x = '別の文字列'"
+],
+[
+"Map001 perintah 122",
+"rand(10)"
+],
+[
+"Scripts/メイン",
+"p \"スクリプトの文字列\"\nx = 'ok'"
+]
+]
+}

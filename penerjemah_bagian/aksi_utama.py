@@ -414,7 +414,9 @@ def verifikasi_inject(pr):
                 rusak.append((rel, f"tidak bisa dibaca ulang ({ex.__class__.__name__})"))
         elif low.endswith((".rvdata2", ".rvdata", ".rxdata")):
             rb.append([src, dst, rel])
-    if rb and cari_ruby():
+    if rb and not rgss_pakai_ruby():
+        rusak += [tuple(x) for x in rgss_verifikasi_python(rb)]
+    elif rb:
         helper = os.path.join(pr.kerja, "rgss_verifikasi.rb")
         with open(helper, "w", encoding="utf-8") as f:
             f.write(RUBY_HELPER.split("spec = JSON.parse")[0] + RUBY_VERIFIKASI)

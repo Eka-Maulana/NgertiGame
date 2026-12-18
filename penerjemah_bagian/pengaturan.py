@@ -29,6 +29,7 @@ DEFAULT = {
     "lebar_jenis": {"dialog": 0, "deskripsi": 0, "pesan": 0},  # RPG Maker: lebar per jenis teks (kolom, kanji = 2); 0 = ikut aturan biasa
     "maks_baris_kotak": 4,        # RPG Maker: maks baris per kotak dialog (kelebihan dipecah ke kotak baru)
     "buat_patch_xp3": True,       # KiriKiri: selain file .ks lepas, buat juga patch.xp3
+    "rgss_mesin": "python",   # RPG Maker XP/VX/VX Ace: "python" (bawaan, tanpa Ruby) atau "ruby" (skrip Ruby lama, perlu pkg install ruby)
     "rgss_skrip_teks": False,  # RPG Maker VX/Ace/XP: ikut ambil teks Jepang di Comment (108) dan string di Script (355) pada event
     "analisis_awal": "tanya",  # ringkasan cerita + tokoh sebelum menerjemahkan: tanya (tunjukkan, boleh diedit) | otomatis | mati (pakai glosarium biasa)
     "ekstrak_tinjau": True,   # teks berisiko (komentar/script/plugin) diekstrak ke tinjau.json untuk disetujui dulu (boleh: true) sebelum diterjemahkan & disuntik
