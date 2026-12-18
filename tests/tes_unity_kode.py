@@ -236,4 +236,69 @@ P.SET["unity_deteksi_xor"] = False
 assert P.xor_buka(open(fb, "rb").read(), fb, "bundle") != bundle
 P.SET["unity_deteksi_xor"] = True
 ok("XOR ringan: metadata (kunci 'abc', header saja) & bundle (1 byte) dibuka di memori, dienkripsi lagi saat Inject")
+# ---------- 6) TextAsset .bytes & StreamingAssets ----------
+teks_jp = "勇者よ、目を覚ませ。\nここはどこだ？\n"
+for enc_uji, data in (("utf-8", teks_jp.encode()), ("utf-8-sig", b"\xef\xbb\xbf" + teks_jp.encode()),
+                      ("utf-16-le-bom", b"\xff\xfe" + teks_jp.encode("utf-16-le")),
+                      ("utf-16-be-bom", b"\xfe\xff" + teks_jp.encode("utf-16-be")),
+                      ("utf-16-le", "Hello there, traveler.\nWelcome home.\n".encode("utf-16-le")),
+                      ("utf-16-le", teks_jp.encode("utf-16-le")), ("cp932", teks_jp.encode("cp932"))):
+    t, e = P.dekode_teks(data)
+    assert e == enc_uji and P.enkode_teks(t, e) == data, (enc_uji, e, t)
+assert P.dekode_teks(bytes(range(256)) * 3) == (None, None), "biner dilewati"
+class _TA:
+    def __init__(s, v): s.m_Script = v
+t, cara = P._skrip_ta(_TA(teks_jp.encode("utf-16-le")))
+assert t == teks_jp and cara == "bytes:utf-16-le" and P._skrip_nilai(t, cara) == teks_jp.encode("utf-16-le")
+sur = teks_jp.encode("cp932").decode("utf-8", "surrogateescape")             # bentuk str UnityPy untuk byte non-UTF-8
+t, cara = P._skrip_ta(_TA(sur))
+assert t == teks_jp and cara == "sur:cp932" and P._skrip_nilai("Bangun!\n", cara) == "Bangun!\n"
+assert P._skrip_ta(_TA("Hello there.\nGood day."))[1] == "str"
+
+g6 = os.path.join(R, "GameSA"); sa = os.path.join(g6, "Game_Data", "StreamingAssets")
+os.makedirs(os.path.join(sa, "aa")); os.makedirs(os.path.join(sa, "teks"))
+open(os.path.join(g6, "Game_Data", "globalgamemanagers"), "wb").write(b"\0" * 64)
+open(os.path.join(sa, "teks", "cerita.json"), "w", encoding="utf-8").write(
+    '{"lines": [{"name": "Rina", "text": "Good morning, everyone."}, {"id": "ev_01", "text": "The bridge is gone now."}]}')
+open(os.path.join(sa, "dialog.bytes"), "wb").write(b"\xff\xfe" + "ここはどこだ？\n誰かいるの？\n静かな夜だね。\n".encode("utf-16-le"))
+open(os.path.join(sa, "menu.csv"), "wb").write("key,ja\nstart,ゲームを始める\nquit,ゲームを終わる\n".encode("cp932"))
+open(os.path.join(sa, "ui.xml"), "w", encoding="utf-8").write(
+    '<?xml version="1.0"?>\n<menu><!-- Hidden note here -->\n<item label="Open the map">Look around the room carefully.</item>\n</menu>\n')
+open(os.path.join(sa, "data.dat"), "wb").write(bytes(range(256)) * 4)
+open(os.path.join(sa, "aa", "catalog.json"), "w").write('{"m_InternalIds": ["Hello there friend"]}')
+pr6 = P.Proyek(g6); pr6.root = pr6.folder
+ent = P.sa_ekstrak(pr6)
+asli6 = {(e["file"].split("/")[-1], e["original"]) for e in ent}
+assert ("cerita.json", "Good morning, everyone.") in asli6 and ("dialog.bytes", "誰かいるの？") in asli6, asli6
+assert ("menu.csv", "ゲームを始める") in asli6 and ("ui.xml", "Look around the room carefully.") in asli6
+assert ("ui.xml", "Open the map") in asli6 and not any(f in ("catalog.json", "data.dat") for f, _ in asli6)
+assert not any("Hidden note" in o for _, o in asli6) and all(P.sa_entri(e) for e in ent)
+assert {P.bagian_untuk(e, "UNITY")[0] for e in ent if e["file"].endswith("cerita.json")} == {"dialog/Game_Data_StreamingAssets_teks_cerita.json"}
+tl6 = {"Good morning, everyone.": "Selamat pagi, semuanya.", "誰かいるの？": "Ada orang di sana?",
+       "ゲームを始める": "Mulai permainan", "ゲームを終わる": "Keluar 😀", "Look around the room carefully.": "Lihat sekeliling kamar & teliti.",
+       "Open the map": 'Buka "peta"'}
+for e in ent:
+    e["translation"] = tl6.get(e["original"], e["original"])
+lap6 = P.Laporan()
+assert P.sa_inject(pr6, ent, lap6) == 4
+assert open(os.path.join(sa, "dialog.bytes"), "rb").read().decode("utf-16") == "ここはどこだ？\nAda orang di sana?\n静かな夜だね。\n"
+assert open(os.path.join(sa, "dialog.bytes"), "rb").read()[:2] == b"\xff\xfe"
+assert open(os.path.join(sa, "menu.csv"), "rb").read().decode("cp932") == "key,ja\nstart,Mulai permainan\nquit,ゲームを終わる\n"
+assert any("encoding cp932" in a for _, _, a in lap6.dilewati), lap6.dilewati
+assert json.load(open(os.path.join(sa, "teks", "cerita.json")))["lines"][0]["text"] == "Selamat pagi, semuanya."
+x = open(os.path.join(sa, "ui.xml"), encoding="utf-8").read()
+assert 'label="Buka &quot;peta&quot;"' in x and ">Lihat sekeliling kamar &amp; teliti.<" in x and "Hidden note" in x
+assert os.path.exists(pr6._dest(os.path.join(sa, "menu.csv"))), "asli dicadangkan"
+assert {e["original"] for e in P.sa_ekstrak(pr6)} == {e["original"] for e in ent}, "Ekstrak ulang membaca file asli"
+P.SET["unity_streaming_assets"] = False
+assert P.sa_ekstrak(pr6) == []
+P.SET["unity_streaming_assets"] = True
+# APK: isi StreamingAssets ada langsung di assets/ (bin/Data dan aa/ tidak ikut)
+ga = os.path.join(R, "GameApk", "assets"); os.makedirs(os.path.join(ga, "bin", "Data")); os.makedirs(os.path.join(ga, "aa"))
+open(os.path.join(ga, "bin", "Data", "data.json"), "w").write('{"text": "Should not be taken here."}')
+open(os.path.join(ga, "aa", "settings.json"), "w").write('{"text": "Should not be taken either."}')
+open(os.path.join(ga, "story.json"), "w").write('{"text": "Welcome to the village."}')
+pra = P.Proyek(os.path.join(R, "GameApk")); pra.root = ga
+assert [e["original"] for e in P.sa_ekstrak(pra)] == ["Welcome to the village."]
+ok("TextAsset .bytes (UTF-8/UTF-16/Shift-JIS) & StreamingAssets: diambil, ditulis balik dengan encoding yang sama")
 print("LULUS")
