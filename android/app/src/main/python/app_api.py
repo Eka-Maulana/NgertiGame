@@ -1469,7 +1469,11 @@ def ed_info(folder):
         n_uji = P.terapkan_ubah_uji(pr)
     except Exception:
         n_uji = 0
-    return {"engine": pr.engine, "ubah_uji": n_uji, "tombol_mesin": bool(P.SET.get("tombol_mesin", True)), "mesin": P.MESIN_NAMA[P.mesin_dipilih()].split(" (")[0],
+    try:
+        n_lain = P.rapikan_tanda_lain(pr)     # baris berbahasa sumber yang dulu ditandai 'bahasa lain'
+    except Exception:
+        n_lain = 0
+    return {"engine": pr.engine, "ubah_uji": n_uji, "lain_dilepas": n_lain, "tombol_mesin": bool(P.SET.get("tombol_mesin", True)), "mesin": P.MESIN_NAMA[P.mesin_dipilih()].split(" (")[0],
             "mesin_siap": P.mesin_siap(P.mesin_dipilih()), "ada_ai": bool(P.SET.get("gemini_keys") or P.SET.get("groq_keys")
                                                                         or P.SET.get("openrouter_keys") or P.SET.get("penyedia_lain")),
             "pola_lindung": open(f, encoding="utf-8-sig").read() if os.path.exists(f) else "", "file_pola": f}

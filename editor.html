@@ -1860,7 +1860,8 @@ function daftarFile(){
 var APP=!!(window.OCT&&window.OCT.panggil),Q=new URLSearchParams(location.search),DIR=Q.get("teks")||"",NAMA=Q.get("nama")||"",jalurAktif="";
 FOLDER=Q.get("folder")||"";
 if(APP&&FOLDER){try{INFO=oct("ed_info",[FOLDER])}catch(e){INFO=null}
-  if(INFO&&INFO.ubah_uji) setTimeout(function(){alert("✓ "+INFO.ubah_uji+" terjemahan yang kamu ubah di Uji main sudah dimasukkan ke editor. Masukkan ke game lagi agar tampil di game.")},300)}
+  if(INFO&&INFO.ubah_uji) setTimeout(function(){alert("✓ "+INFO.ubah_uji+" terjemahan yang kamu ubah di Uji main sudah dimasukkan ke editor. Masukkan ke game lagi agar tampil di game.")},300)
+  if(INFO&&INFO.lain_dilepas) setTimeout(function(){alert("✓ "+INFO.lain_dilepas+" baris ternyata berbahasa sumber, jadi dikeluarkan dari 'Bahasa lain'. Jalankan Terjemahkan agar baris itu ikut diterjemahkan.")},INFO.ubah_uji?900:300)}
 aturTombolBantu();
 if(APP&&DIR){
   document.body.className+=" app";
