@@ -208,6 +208,24 @@ def siapkan_game(folder):
     return pr
 
 
+def pakai_paket_kerja(pr, d):
+    """Game terkemas (package.nw / app.asar): isi game ada di hasil bongkaran _kerja/<game>/paket, bukan di folder
+    game PC (yang cuma berisi exe, locales, resources, dll.). Pakai hasil bongkaran itu sebagai akar bila sudah lengkap.
+    -> True bila akar diganti ke hasil bongkaran, None bila kemasan belum dibongkar, False bila bukan game terkemas."""
+    k = (d or {}).get("kemasan")
+    if not k or k[1] not in ("zip", "asar"):
+        return False
+    isi = os.path.join(pr.kerja, "paket")
+    if not (os.path.isdir(isi) and os.path.exists(isi + ".lengkap")):
+        return None
+    r = cari_root_paket(isi)
+    if not r:
+        return None
+    pr.engine, pr.varian, pr.root = r[0], r[1], r[2]
+    pr.kemasan = (k[0], k[1], isi)
+    return True
+
+
 def selesai_inject_kemasan(pr):
     """Jika game dari kemasan, bungkus ulang ke package.nw / app.asar."""
     if not pr.kemasan:

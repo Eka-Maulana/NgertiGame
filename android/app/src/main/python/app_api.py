@@ -1354,13 +1354,17 @@ def batal():
 
 
 # ---------------------------------------------------------------- istilah wajib, ringkasan cerita & cek mutu
-def _pr_data(folder):
-    """Proyek tanpa membongkar/menyiapkan apa pun (cukup untuk membaca/menulis file kerja)."""
+def _pr_data(folder, bongkar=False):
+    """Proyek tanpa membongkar/menyiapkan apa pun (cukup untuk membaca/menulis file kerja).
+    Game terkemas (package.nw / app.asar) memakai hasil bongkaran di _kerja bila sudah ada;
+    bongkar=True membongkar kemasannya dulu bila belum (untuk penjelajah & terjemahan gambar)."""
     d = P.deteksi_game(folder)
     if not d:
         raise ValueError("Game tidak dikenali lagi (folder dipindah atau dihapus?).")
     pr = P.Proyek(folder)
     pr.engine, pr.varian, pr.root = d["engine"], d.get("varian"), d.get("root")
+    if P.pakai_paket_kerja(pr, d) is None and bongkar:
+        pr = P.siapkan_game(folder)
     return pr
 
 
@@ -1723,13 +1727,18 @@ PENYEDIA_CONTOH = {
     "mistral": {"nama": "Mistral", "base": "https://api.mistral.ai/v1", "model": "mistral-small-latest"},
     "cerebras": {"nama": "Cerebras", "base": "https://api.cerebras.ai/v1", "model": "gpt-oss-120b"},
     "anthropic": {"nama": "Claude", "base": "https://api.anthropic.com/v1", "model": "claude-haiku-5-5"},
+    "zai": {"nama": "Z.ai", "base": "https://api.z.ai/api/paas/v4", "model": "glm-4.7-flash, glm-4.5-flash"},
+    "cloudflare": {"nama": "Cloudflare", "base": "https://api.cloudflare.com/client/v4/accounts/ID_AKUN/ai/v1",
+                   "model": "@cf/zai-org/glm-4.7-flash, @cf/google/gemma-sea-lion-v4-27b-it"},
 }
 
 
 def penyedia_lain_daftar():
     out = []
     for i, p in enumerate(P.SET.get("penyedia_lain", [])):
-        out.append({"i": i, "nama": p.get("nama", ""), "base": p.get("base", ""), "model": ", ".join(p.get("models", [])),
+        base, ms = P.rapikan_penyedia_lain(p.get("base", ""), p.get("models", []))
+        # urutan yang benar-benar dipakai saat menerjemahkan (kualitas dulu, model khusus paling belakang)
+        out.append({"i": i, "nama": p.get("nama", ""), "base": base, "model": ", ".join(P.urut_model_lain(ms)),
                     "key": [P.samarkan(k) for k in p.get("keys", [])]})
     return {"daftar": out, "contoh": PENYEDIA_CONTOH}
 
@@ -1744,9 +1753,13 @@ def penyedia_lain_tambah(nama, base, key, model):
     models = [m.strip() for m in re.split(r"[,\n]", model) if m.strip()]
     if not models:
         raise ValueError("Isi nama model (mis. deepseek-chat). Bisa beberapa, pisahkan dengan koma.")
+    if "ID_AKUN" in base:
+        raise ValueError("Ganti ID_AKUN di alamat API dengan Account ID Cloudflare kamu (ada di dasbor Cloudflare).")
+    base, models = P.rapikan_penyedia_lain(base, models)
     daftar = P.SET.setdefault("penyedia_lain", [])
     for p in daftar:
-        if p.get("base", "").rstrip("/") == base:
+        if P.rapikan_penyedia_lain(p.get("base", ""), [])[0] == base:
+            p["base"] = base
             if key not in p.setdefault("keys", []):
                 p["keys"].append(key)
             p["models"] = models
@@ -1907,7 +1920,7 @@ _MIME_J = {".png": "image/png", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".wav
 
 
 def pj_daftar(folder, rel=""):
-    d = P.jelajah_daftar(_pr_data(folder), rel or "")
+    d = P.jelajah_daftar(_pr_data(folder, bongkar=not rel), rel or "")
     for x in d["isi"]:
         if "ukuran" in x:
             x["uk"] = P.fmt_ukuran(x["ukuran"])
@@ -2032,7 +2045,7 @@ def _data_url(im, maks):
 
 
 def gbr_folder(folder):
-    pr = _pr_data(folder)
+    pr = _pr_data(folder, bongkar=True)
     st = P.gbr_status(pr)
     fl = P.gbr_folder_daftar(pr)
     return {"folder": fl, "pilihan": st.get("folder"), "otomatis": [x["folder"] for x in fl if x["saran"]],

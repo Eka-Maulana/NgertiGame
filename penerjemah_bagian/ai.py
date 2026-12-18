@@ -26,6 +26,50 @@ _GROQ_SUKA = ("kimi-k2", "gpt-oss-120b", "llama-3.3-70b", "qwen3-32b", "llama-4-
 # compound = sistem agen dengan pencarian web & alat (teks game bisa ikut dicari keluar), allam/saba = khusus bahasa Arab,
 # safeguard/prompt-guard = pengklasifikasi, playai/distil = suara
 _GROQ_HINDARI = ("compound", "allam", "saba", "safeguard", "prompt-guard", "playai", "distil")
+# Penyedia lain (kompatibel OpenAI: Z.ai, Cloudflare Workers AI, Cerebras, Mistral, NVIDIA, dst.): model yang diisi
+# pengguna diurutkan menurut kualitas terjemahan JP/EN -> ID seperti Groq/OpenRouter. Urutan isian pengguna dipakai
+# sebagai penentu bila setara. Model khusus (penglihatan, kode, embedding, dsb.) tetap dipakai tapi paling belakang.
+_LAIN_SUKA = ("deepseek-v3", "deepseek-chat", "kimi-k2", "qwen3-235b", "glm-4.7", "glm-4.6", "glm-4.5", "gpt-oss-120b",
+              "llama-4-maverick", "llama-3.3-70b", "mistral-large", "mistral-medium", "sea-lion", "gemma-3-27b",
+              "gemma-4", "mistral-small", "qwen3", "glm", "deepseek", "gpt-oss", "gemma", "llama", "qwen", "mistral")
+_LAIN_KHUSUS = re.compile(r"vision|-vl\b|ocr|embed|coder|guard|tts|audio|whisper|rerank|image|\d(?:\.\d+)?v(?:-|$)", re.I)
+
+
+def urut_model_lain(models):
+    """Model penyedia lain: kualitas dulu, model khusus paling belakang, urutan isian pengguna bila setara."""
+    asal = {}
+    for i, m in enumerate(models):
+        asal.setdefault(m, i)
+
+    def skor(m):
+        low = m.lower()
+        i = next((k for k, s_ in enumerate(_LAIN_SUKA) if s_ in low), len(_LAIN_SUKA))
+        return (bool(_LAIN_KHUSUS.search(low.rsplit("/", 1)[-1])), i, asal[m])
+    return sorted(dict.fromkeys(models), key=skor)
+
+
+def _host(base):
+    m = re.match(r"^[a-z]+://([^/:]+)", (base or "").strip().lower())
+    return m.group(1) if m else ""
+
+
+def rapikan_penyedia_lain(base, models):
+    """Betulkan alamat & nama model yang sering salah isi. -> (base, [model])
+    Cloudflare Workers AI: alamat kompatibel OpenAI adalah .../accounts/<id>/ai/v1 dan nama model berawalan @cf/."""
+    base = (base or "").strip().rstrip("/")
+    models = [str(m).strip() for m in models or [] if str(m).strip()]
+    if _host(base) == "api.cloudflare.com":
+        m = re.match(r"^(https?://api\.cloudflare\.com/client/v4/accounts/[^/]+)(?:/.*)?$", base, re.I)
+        if m:
+            base = m.group(1) + "/ai/v1"
+        models = [x if x.startswith("@") else "@cf/" + x for x in models]
+    return base, models
+
+
+def _zai(base):
+    return _host(base) in ("api.z.ai", "open.bigmodel.cn")
+
+
 KONTEKS_MIN = 16000                 # model berkonteks lebih kecil tidak muat prompt + batch + konteks cerita
 MAKS_MODEL_OTOMATIS = 12
 
@@ -89,9 +133,16 @@ class _SesiMalas:
 _http = _SesiMalas()
 
 
-def jeda_dasar_model(prov, model):
+# jarak aman awal untuk penyedia lain yang dikenal (batas gratis umum); selebihnya dipelajari dari balasan 429
+_JEDA_HOST = {"api.z.ai": 3.0, "open.bigmodel.cn": 3.0, "api.cloudflare.com": 1.5, "api.cerebras.ai": 2.1,
+              "api.mistral.ai": 1.2, "integrate.api.nvidia.com": 1.6, "api.sambanova.ai": 3.2}
+
+
+def jeda_dasar_model(prov, model, base=None):
     """Estimasi jarak aman (detik) antar request per key+model berdasarkan batas RPM umum."""
     m = model.lower()
+    if str(prov).startswith("oa:") and _host(base) in _JEDA_HOST:
+        return _JEDA_HOST[_host(base)]
     if prov == "gemini":
         if "gemma" in m:
             return 2.2   # ~27 RPM (batas gratis biasanya 30 RPM)
@@ -144,8 +195,9 @@ class Kolam:
         urut.sort(key=lambda x: x[0] != utama_set)          # penyedia utama di depan, sisanya urutan tetap
         for p in SET.get("penyedia_lain", []):           # penyedia kompatibel OpenAI (OpenRouter, Cerebras, Mistral, dst.)
             nm = re.sub(r"\W", "", p.get("nama", "lain")) or "lain"
-            urut.append((f"oa:{nm}", [(f"{nm}{n}", k, list(p.get("models", [])), p.get("base", "").rstrip("/"))
-                                      for n, k in enumerate(p.get("keys", []), 1)]))
+            base, ms = rapikan_penyedia_lain(p.get("base", ""), list(p.get("models", [])))
+            ms = urut_model_lain(ms)                         # kualitas dulu, seperti Groq/OpenRouter
+            urut.append((f"oa:{nm}", [(f"{nm}{n}", k, ms, base) for n, k in enumerate(p.get("keys", []), 1)]))
         for rank, (prov, daftar) in enumerate(urut):
             if not daftar:
                 continue
@@ -155,7 +207,7 @@ class Kolam:
                     if m not in semua_model:
                         semua_model.append(m)
             for idx_m, m in enumerate(semua_model):
-                bawaan = jeda_dasar_model(prov, m)
+                bawaan = jeda_dasar_model(prov, m, daftar[0][3])
                 belajar = self.laju.get(f"{prov}:{m}")
                 for label, key, ms, base in daftar:
                     if m in ms:
@@ -764,7 +816,8 @@ def _payload_oai(c, prompt, sistem, suhu, js):
     msgs = ([{"role": "system", "content": sistem}] if sistem else []) + [{"role": "user", "content": prompt}]
     payload = {"model": c["model"], "messages": msgs,
                "temperature": min(suhu, GROQ_SUHU_MAKS) if groq else suhu}
-    if prov in ("groq", "openrouter"):
+    if not c.get("maks_mundur"):
+        # semua penyedia: batas keluaran eksplisit (Cloudflare Workers AI bawaannya hanya 256 token -> terpotong)
         payload["max_tokens"] = MAKS_KELUAR
     if js:
         payload["response_format"] = {"type": "json_object"}
@@ -777,6 +830,8 @@ def _payload_oai(c, prompt, sistem, suhu, js):
             payload["reasoning_effort"] = "none"
         elif "gpt-oss" in c["model"].lower():
             payload["reasoning_effort"] = "low"
+        elif "glm" in c["model"].lower() and _zai(c.get("base")):
+            payload["thinking"] = {"type": "disabled"}    # GLM 4.5+ berpikir dulu secara bawaan: lambat & boros token
     if prov == "openrouter":
         cad = [m for m in c.get("cadangan") or [] if m != c["model"]]
         if cad:
@@ -1031,6 +1086,10 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             elif kode == "413":
                 return None, None, "BLOK"
             elif kode in ("400", "404"):
+                if (kode == "400" and not c.get("maks_mundur")
+                        and any(x in low for x in ("max_tokens", "max_completion_tokens", "max tokens"))):
+                    c["maks_mundur"] = True                 # penyedia menolak batas keluaran: kirim tanpa max_tokens
+                    continue
                 if "too long" in low or "context" in low or "reduce the length" in low:
                     return None, None, "BLOK"
                 if (tandai_potong and kode == "400" and not c.get("json_tolak")

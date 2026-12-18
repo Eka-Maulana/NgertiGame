@@ -310,6 +310,45 @@ finally:
     P.SET["model_groq"] = set_lama
 ok("model Groq baru disaring (agen, khusus, kecil, konteks kecil, nonaktif) dan diurutkan menurut kualitas")
 
+# ---------- penyedia lain (Z.ai, Cloudflare, dst.): aturan kualitas & parameter yang cocok ----------
+assert P.urut_model_lain(["glm-4.6v-flash", "glm-4.5-flash", "glm-4.7-flash"]) == \
+    ["glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"], "kualitas dulu, model penglihatan paling belakang"
+assert P.urut_model_lain(["@cf/google/gemma-sea-lion-v4-27b-it", "@cf/zai-org/glm-4.7-flash"])[0] == "@cf/zai-org/glm-4.7-flash"
+assert P.urut_model_lain(["model-a", "model-b", "model-a"]) == ["model-a", "model-b"], "model tak dikenal: urutan isian"
+b, ms = P.rapikan_penyedia_lain("https://api.cloudflare.com/client/v4/accounts/abc123/", ["zai-org/glm-4.7-flash", "@cf/x"])
+assert b == "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1" and ms == ["@cf/zai-org/glm-4.7-flash", "@cf/x"], (b, ms)
+assert P.rapikan_penyedia_lain("https://api.cloudflare.com/client/v4/accounts/abc123/ai/run", [])[0].endswith("/abc123/ai/v1")
+assert P.rapikan_penyedia_lain("https://api.z.ai/api/paas/v4/", ["glm-4.7-flash"]) == ("https://api.z.ai/api/paas/v4", ["glm-4.7-flash"])
+assert P.jeda_dasar_model("oa:Zai", "glm-4.7-flash", "https://api.z.ai/api/paas/v4") == 3.0
+assert P.jeda_dasar_model("oa:Lain", "m", "https://contoh.dev/v1") == float(P.SET.get("jeda_dasar_lain", 2.0))
+cz = {"prov": "oa:Zai", "model": "glm-4.7-flash", "base": "https://api.z.ai/api/paas/v4"}
+pl = P._payload_oai(cz, "halo", "sistem", 0.3, False)
+assert pl["thinking"] == {"type": "disabled"} and pl["max_tokens"] == P.MAKS_KELUAR, pl
+assert "thinking" not in P._payload_oai(dict(cz, pikir_mundur=1), "halo", None, 0.3, False)
+cf = {"prov": "oa:Cloudflare", "model": "@cf/zai-org/glm-4.7-flash", "base": "https://api.cloudflare.com/client/v4/accounts/a/ai/v1"}
+pl = P._payload_oai(cf, "halo", None, 0.3, False)
+assert pl["max_tokens"] == P.MAKS_KELUAR and "thinking" not in pl, "Cloudflare: batas keluaran eksplisit (bawaannya 256)"
+assert "max_tokens" not in P._payload_oai(dict(cf, maks_mundur=True), "halo", None, 0.3, False)
+set_lama = {k: P.SET.get(k) for k in ("gemini_keys", "groq_keys", "openrouter_keys", "penyedia_lain")}
+try:
+    P.SET.update({"gemini_keys": [], "groq_keys": [], "openrouter_keys": [], "penyedia_lain": [
+        {"nama": "Z.ai", "base": "https://api.z.ai/api/paas/v4", "keys": ["kz"],
+         "models": ["glm-4.6v-flash", "glm-4.5-flash", "glm-4.7-flash"]},
+        {"nama": "Cloudflare", "base": "https://api.cloudflare.com/client/v4/accounts/abc", "keys": ["kc"],
+         "models": ["@cf/google/gemma-sea-lion-v4-27b-it", "zai-org/glm-4.7-flash"]}]})
+    with contextlib.redirect_stdout(io.StringIO()):
+        kl = P.Kolam()
+        kl.laju = {}
+        kl.bangun()
+    zai = sorted((c for c in kl.kombinasi if c["prov"] == "oa:Zai"), key=lambda c: c["prio"])
+    assert [c["model"] for c in zai] == ["glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"], [c["model"] for c in zai]
+    cfk = sorted((c for c in kl.kombinasi if c["prov"] == "oa:Cloudflare"), key=lambda c: c["prio"])
+    assert cfk[0]["model"] == "@cf/zai-org/glm-4.7-flash" and cfk[0]["base"].endswith("/accounts/abc/ai/v1"), cfk[0]
+    assert zai[0]["jeda_dasar"] == 3.0 and cfk[0]["jeda_dasar"] == 1.5
+finally:
+    P.SET.update(set_lama)
+ok("penyedia lain: model diurutkan menurut kualitas, alamat Cloudflare dibetulkan, GLM tanpa mode berpikir")
+
 # ---------- alur Terjemahkan utuh: kuota habis di tengah jalan ----------
 pr = None
 for nama in sorted(os.listdir(R)):
