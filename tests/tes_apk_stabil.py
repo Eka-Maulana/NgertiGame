@@ -137,6 +137,44 @@ P.aksi_kompres = asli_kompres
 shutil.rmtree(os.path.join(P.DIR_ANDROID, pr.nama), ignore_errors=True)
 print("  ok: Kecilkan ukuran ditawarkan sebelum APK web, video 720p tidak mengubah pengaturan")
 
+# ---------- salinan _android (Kecilkan ukuran) dibuat SEBELUM Inject: APK tetap memakai teks hasil Inject ----------
+pr = P.siapkan_game(os.path.join(R, "AudioMZ"))
+kecil = os.path.join(P.DIR_ANDROID, pr.nama)
+tulis(os.path.join(pr.folder, "data", "Map001.json"), '{"events": ["Hello"]}')
+tulis(os.path.join(pr.folder, "img", "pictures", "Judul.png"), b"P" * 400)
+tulis(os.path.join(pr.folder, "img", "pictures", "Latar.png"), b"L" * 400)
+tulis(os.path.join(pr.folder, "js", "plugins", "Lama.js"), "// plugin yang nanti hilang")
+shutil.rmtree(kecil, ignore_errors=True)
+shutil.copytree(pr.folder, kecil)                       # potret saat dikompres: teks masih asli
+tulis(os.path.join(kecil, "img", "pictures", "Judul.png"), b"p" * 100)   # media versi kecil
+tulis(os.path.join(kecil, "img", "pictures", "Latar.png"), b"l" * 100)
+os.remove(os.path.join(pr.folder, "js", "plugins", "Lama.js"))
+for rel in ("data/Map001.json", "img/pictures/Judul.png"):          # Inject: teks & gambar terjemahan
+    pr.cadangkan(os.path.join(pr.folder, *rel.split("/")))
+tulis(os.path.join(pr.folder, "data", "Map001.json"), '{"events": ["Halo"]}')
+tulis(os.path.join(pr.folder, "img", "pictures", "Judul.png"), b"T" * 500)
+baru = os.path.join(pr.folder, "js", "plugins", "OCT_TeksLolos.js")
+tulis(baru, "// plugin terjemahan")
+pr.catat_baru(baru)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.aksi_apk_web(pr, {"sumber": "kecil", "nama": "Uji Segar", "orientasi": "landscape", "layar": "normal",
+                        "kontrol": "mati", "menu_ringan": False})
+hasil = P.file_apk_web(pr)
+if not os.path.exists(hasil):
+    hasil = hasil[:-4] + "_belum_ditandatangani.apk"
+with zipfile.ZipFile(hasil) as z:
+    nm = set(z.namelist())
+    assert z.read("assets/www/data/Map001.json") == b'{"events": ["Halo"]}', buf.getvalue()[-1500:]
+    assert z.read("assets/www/img/pictures/Judul.png") == b"T" * 500       # gambar terjemahan menang
+    assert z.read("assets/www/img/pictures/Latar.png") == b"l" * 100       # media lain tetap versi kecil
+    assert z.read("assets/www/js/plugins/OCT_TeksLolos.js") == b"// plugin terjemahan"
+assert "assets/www/js/plugins/Lama.js" not in nm and "assets/www/apk_info.json" not in nm
+assert "Teks & data diambil dari folder game" in buf.getvalue()
+shutil.rmtree(kecil, ignore_errors=True)
+pr.pulihkan_semua()
+print("  ok: APK dari salinan _android memakai teks hasil Inject terbaru (media tetap versi kecil)")
+
 # ---------- Unity: .resS/.resource/bundle tanpa kompresi, StreamingAssets ke akar assets/ ----------
 for n in ("assets/bin/Data/sharedassets0.assets.resS", "assets/bin/Data/sharedassets0.resource", "assets/hd.bundle",
           "assets/x.unity3d", "assets/bin/Data/Video.RESS"):
