@@ -107,8 +107,8 @@ def menu_pengaturan():
             v = tanya("Jumlah pekerja (0 = otomatis)", str(SET["pekerja"]))
             SET["pekerja"] = max(0, int(v)) if v.isdigit() else SET["pekerja"]
         elif p == "5":
-            v = tanya("otomatis / Jepang / Inggris / Spanyol", SET["bahasa_sumber"]).capitalize()
-            SET["bahasa_sumber"] = v if v in ("Jepang", "Inggris", "Spanyol") else "otomatis"
+            v = tanya("otomatis / " + " / ".join(BAHASA_SUMBER), SET["bahasa_sumber"]).capitalize()
+            SET["bahasa_sumber"] = v if v in BAHASA_SUMBER else "otomatis"
             if SET["bahasa_sumber"] != "otomatis":
                 SET["saring_bahasa"] = tanya(f"Bahasa selain {SET['bahasa_sumber']} dibiarkan apa adanya? (y/n)", "y").lower().startswith("y")
             else:

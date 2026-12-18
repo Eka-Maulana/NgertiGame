@@ -127,4 +127,40 @@ assert o["p"] == ["38%", "0%", ""], o["p"]
 assert o["t1"] == [True, "lbl2 s", "✓ Selesai diperiksa"] and o["t2"][:2] == [False, "lbl2 e"] and o["t3"] == [False, "lbl2", ""], o
 assert o["r"] == ["3 bagian · 1 selesai · ketuk untuk membuka", True, True], o["r"]
 print("  ok: daftar bagian editor rapi, tanda selesai diubah di tempat")
+# ---------- saring Daftar file + lompat ke bagian berikutnya yang belum dicentang ----------
+assert 'id="saringF"' in blok_daftar and 'id="fLompat"' in blok_daftar and "lompatBelum" in blok_daftar
+assert "relTerakhir" in blok_daftar and "sorotBaris(tb)" in blok_daftar, "kembali dari bagian: daftar menunjuk bagian itu"
+DOM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dom_tiruan.js")
+uji3 = os.path.join(R, "uji3.js")
+with open(uji3, "w", encoding="utf-8") as f:
+    f.write("const {El,buatDokumen}=require(" + json.dumps(DOM) + ");const document=buatDokumen();\n"
+            "var window={innerHeight:1000};var LS={};function ambil(k){return k in LS?LS[k]:null}function taruh(k,v){LS[k]=v}\n"
+            "var $=function(i){return document.getElementById(i)};var FOLDER='g',DIR='',TANDA={},DAF=null;\n"
+            "El.prototype.scrollIntoView=function(){LIHAT.push(this.getAttribute('data-rel'))};var LIHAT=[];\n"
+            "function esc(s){return String(s)}function jamTgl(){return ''}\n" + js2 + """
+var idx=new El('div');idx.id='idx';document.body.appendChild(idx);
+idx.innerHTML='<div class="saringF" id="saringF"></div><div class="dafF">'+['a:100','b:40','c:100','d:0'].map(function(x){
+  var p=x.split(':');return '<div class="fR" data-rel="'+p[0]+'" data-p="'+p[1]+'"></div>'}).join('')+
+  '</div><div class="kosongF" id="kosongF"></div><button id="fLompat"></button>';
+var rows=idx.querySelectorAll('.fR[data-rel]');rows.forEach(function(r,k){r.getBoundingClientRect=function(){return {top:k*100}}});
+function lihat(){return rows.filter(function(r){return r.style.display!=='none'}).map(function(r){return r.getAttribute('data-rel')}).join('')}
+var out={};TANDA={a:{s:1}};
+saringDaftar();out.semua=lihat();out.lompatAda=$('fLompat').style.display;
+['belum','kurang','sudah'].forEach(function(m){taruh(kunciSaring(),m);saringDaftar();out[m]=lihat()});
+taruh(kunciSaring(),'semua');saringDaftar();
+lompatBelum();lompatBelum();lompatBelum();lompatBelum();out.lompat=LIHAT.join('');
+out.sorot=idx.querySelectorAll('.fR.sorot').map(function(r){return r.getAttribute('data-rel')}).join('');
+taruh(kunciSaring(),'belum');saringDaftar();TANDA.b={s:2};saringDaftar(true);out.tetap=lihat();saringDaftar();out.lepas=lihat();
+TANDA={a:{s:1},b:{s:1},c:{s:1},d:{s:1}};saringDaftar();out.kosong=[lihat(),$('kosongF').style.display,$('fLompat').style.display];
+console.log(JSON.stringify(out));
+""")
+r = subprocess.run([node, uji3], capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+o = json.loads(r.stdout)
+assert o["semua"] == "abcd" and o["lompatAda"] == "", o
+assert o["belum"] == "bcd" and o["kurang"] == "bd" and o["sudah"] == "a", o
+assert o["lompat"] == "bcdb" and o["sorot"] == "b", o                 # berurutan, berputar ke atas di akhir
+assert o["tetap"] == "bcd" and o["lepas"] == "cd", o                  # baru dicentang: tidak langsung hilang
+assert o["kosong"] == ["", "", "none"], o
+print("  ok: saring Daftar file (belum dicentang / belum 100% / sudah) dan lompat ke yang belum dicentang")
 print("LULUS")

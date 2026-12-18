@@ -8,7 +8,7 @@
 MESIN_NAMA = {"google": "Google Translate (gratis, eksperimental)", "google_resmi": "Google Cloud Translation (key)",
               "deepl": "DeepL (key)"}
 MODE_MESIN = {"ai": "AI saja", "cadangan": "AI + cadangan Google/DeepL", "campur": "Campuran hemat"}
-KODE_BHS = {"Indonesia": "id", "Inggris": "en", "Jepang": "ja", "Spanyol": "es"}
+KODE_BHS = {"Indonesia": "id", "Inggris": "en", "Jepang": "ja", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh-CN"}
 DEEPL_TUJUAN = {"Indonesia": "ID", "Inggris": "EN-US"}
 JEDA_MESIN = {"google": (1.6, 1.4), "google_resmi": (0.25, 0.25), "deepl": (0.6, 0.4)}    # (minimum, tambahan acak) detik
 MUNDUR_MESIN = (60, 300, 1800, 7200)                     # detik berhenti setelah dibatasi ke-1, 2, 3, 4+
@@ -959,8 +959,8 @@ def perlu_ulang(e, pola):
     vo = pola.sub("", e["original"])
     if e.get("file", "").lower().endswith(".ks") and re.match(r"^\s*(?:\[|@)", e["original"]) and not re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", vo):
         return False
-    if JP.search(vo):
-        return True
+    if JP.search(vo) or AKSARA_LAIN.search(vo):
+        return True              # Jepang/Han, Hangul, Kiril, Thai, dsb.: kalau sama dengan asli berarti belum diterjemahkan
     return len(re.findall(r"[A-Za-z]{2,}", vo)) >= 2 and len(re.findall(r"[A-Za-z]", vo)) >= 8
 
 

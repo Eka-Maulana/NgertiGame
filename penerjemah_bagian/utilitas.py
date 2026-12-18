@@ -305,7 +305,17 @@ def aman_nama(n):
 
 
 JP = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
-HURUF = re.compile(r"[A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
+# Aksara non-Latin selain Jepang/Han: Yunani, Kiril, Ibrani, Arab, Thai, Hangul. Dulu tidak dihitung "huruf", jadi
+# baris Korea (dsb.) dianggap kode/simbol: disalin apa adanya dan tidak pernah diterjemahkan ulang.
+AKSARA_LAIN = re.compile(r"[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
+HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
+KANA = re.compile(r"[\u3040-\u30ff\uff66-\uff9f]")
+# huruf Han bentuk sederhana yang tidak dipakai dalam tulisan Jepang: penanda kuat teks Mandarin
+ZH_SEDERHANA = re.compile("[们这说吗么对还让给门问间时个过动开关见觉样现话谁听东车长鸟马]")
+HURUF = re.compile(r"[A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f"
+                   r"\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
+BAHASA_SUMBER = ("Jepang", "Inggris", "Spanyol", "Korea", "Mandarin")      # pilihan 'Bahasa sumber' di Pengaturan
+KODE_SUMBER = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh"}
 # kode kontrol RPG Maker, placeholder %1, tag <...>
 # <tag> sesudah \n / \nc / \nr adalah kotak nama (Yanfly/VisuStella: \n<Nama>): isinya teks tampilan, bukan kode,
 # jadi tidak dihitung kode (\n<アリス> -> \n<Alice> bukan "kode berbeda").

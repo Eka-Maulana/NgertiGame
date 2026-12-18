@@ -156,7 +156,7 @@ def _sampel_naskah(entries, bahasa, n_maks=SAMPEL_MAKS, pembicara=True):
     (maks 1/4 jatah) lalu dialog: 30% awal cerita berurutan, sisanya diambil merata sampai akhir game, supaya
     ringkasan mencakup seluruh cerita (bukan hanya bab awal) dengan prompt yang lebih pendek."""
     calon, lihat = [], set()
-    saring = SET["saring_bahasa"] and bahasa in ("Jepang", "Inggris", "Spanyol")
+    saring = SET["saring_bahasa"] and bahasa in BAHASA_SUMBER
     for e in entries:
         if e.get("dilewati") or e.get("lain") or e.get("tanda") == "kunci" or e.get("kind") == "lolos":
             continue

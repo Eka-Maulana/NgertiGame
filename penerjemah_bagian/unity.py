@@ -8,7 +8,10 @@
 # TIDAK bisa: teks yang ditulis langsung di kode (Assembly-CSharp.dll / IL2CPP).
 # Inject: file aset/bundle dibangun ulang dari salinan ASLI lewat UnityPy (kompresi bundle mengikuti asli).
 # ==========================================================
-KODE_UNITY = re.compile(r"</?[A-Za-z][^<>\n]{0,60}>|\{[^{}\n]{0,40}\}|%[-+ 0-9.]*[sdif]|\[[^\[\]\n]{0,40}\]|\\[nrt]")
+# Nama tipe .NET di tengah kalimat ("... UnityEngine.UI.Text ...") ikut dijaga seperti tag: disembunyikan dari AI
+# saat Terjemahkan dan harus tetap sama persis saat Inject (lapis kedua).
+KODE_UNITY = re.compile(r"</?[A-Za-z][^<>\n]{0,60}>|\{[^{}\n]{0,40}\}|%[-+ 0-9.]*[sdif]|\[[^\[\]\n]{0,40}\]|\\[nrt]"
+                        r"|\b(?:UnityEngine|UnityEditor|System|TMPro)(?:\.[A-Za-z_][\w`]*)+")
 TANDA_BUNDLE = (b"UnityFS", b"UnityWeb", b"UnityRaw", b"UnityArchive")
 NAMA_DATA_UNITY = ("globalgamemanagers", "globalgamemanagers.split0", "data.unity3d", "mainData", "maindata")
 KODE_BAHASA = {"en": "en", "english": "en", "eng": "en", "ja": "ja", "jp": "ja", "japanese": "ja", "日本語": "ja",
@@ -159,7 +162,7 @@ def tabel_teks_ambil(teks):
     kolom = {k: i for i, k in enumerate(kepala) if k}
     if not kolom:
         return None
-    sumber = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es"}.get(SET.get("bahasa_sumber"), "")
+    sumber = KODE_SUMBER.get(SET.get("bahasa_sumber"), "")
     pilih = sumber if sumber in kolom else ("en" if "en" in kolom else ("ja" if "ja" in kolom else sorted(kolom)[0]))
     ki = kolom[pilih]
     out = []
@@ -312,7 +315,7 @@ def _skrip_ta(d):
 
 
 def _locale_unity(daftar_loc):
-    s = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es"}.get(SET.get("bahasa_sumber"), "")
+    s = KODE_SUMBER.get(SET.get("bahasa_sumber"), "")
     if s and s in daftar_loc:
         return s
     for x in ("en", "ja"):

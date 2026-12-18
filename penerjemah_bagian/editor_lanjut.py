@@ -58,12 +58,14 @@ def _bagian_semua(pr):
 
 
 def selesai_baris(e):
-    """Baris dianggap selesai: ada terjemahan berbeda dari asli, atau memang sengaja sama (Setara / kunci / dilewati / bahasa lain)."""
+    """Baris dianggap selesai: ada terjemahan berbeda dari asli, atau memang sengaja sama (Setara / kunci / dilewati /
+    bahasa lain / tanpa huruf sama sekali, mis. '……！' yang memang disalin apa adanya)."""
     t = (e.get("translation") or "").strip()
     if not t:
         return False
-    return t != (e.get("original") or "").strip() or e.get("kamus") == "setara" or e.get("tanda") == "kunci" \
-        or bool(e.get("dilewati")) or bool(e.get("lain"))
+    o = (e.get("original") or "").strip()
+    return t != o or e.get("kamus") == "setara" or e.get("tanda") == "kunci" \
+        or bool(e.get("dilewati")) or bool(e.get("lain")) or not HURUF.search(o)
 
 
 _CACHE_STAT = {}

@@ -134,6 +134,16 @@ _RE_S_LABEL_JP = re.compile(r"^[\w\u3040-\u30ff\u3400-\u9fff\uff10-\uff5a]+$")
 _RE_S_AWALAN = re.compile(r"^[@$%][A-Za-z_\u3040-\u30ff\u3400-\u9fff][\w.\u3040-\u30ff\u3400-\u9fff]*$")
 _RE_S_NODE = re.compile(r"^(?:\.\.?/)+[\w@%]+(?:/[\w@%]+)*$|^[A-Za-z_@%][\w@]*(?:/[A-Za-z_@%][\w@]*)+$", re.A)
 _RE_S_JALUR_UE = re.compile(r"^/(?:Game|Script|Engine|Plugins?)/\S+$")
+# Unity: nama tipe/assembly .NET yang tersimpan di data MonoBehaviour ("UnityEngine.Object, UnityEngine",
+# "System.Collections.Generic.List`1[[System.String, mscorlib]]") dan teks bawaan komponen UI yang belum diganti
+# pembuat game ("New Text"). Bukan teks yang tampil ke pemain; dulu ikut dikirim ke AI dan diterjemahkan.
+_RE_S_TIPE = re.compile(
+    r"^(?:UnityEngine|UnityEditor|Unity|System|TMPro|Microsoft|Mono|Newtonsoft|Assembly-CSharp(?:-firstpass)?)"
+    r"(?:\.[A-Za-z_][\w`]*)*(?:\[\[.*\]\]|\[\])?(?:,\s*[\w.\-]+(?:,\s*(?:Version|Culture|PublicKeyToken)=[^,]*)*)?$"
+    r"|^[A-Za-z_][\w`]*(?:\.[A-Za-z_][\w`]*)+(?:\[\[.*\]\]|\[\])?,\s*(?:Assembly-CSharp(?:-firstpass)?|UnityEngine[\w.]*|"
+    r"mscorlib|netstandard|System[\w.]*|Unity\.[\w.]+)(?:,\s*(?:Version|Culture|PublicKeyToken)=[^,]*)*$")
+_TEKS_BAWAAN_UNITY = {"new text", "new game object", "gameobject", "enter text...", "option a", "option b", "option c",
+                      "text (tmp)", "text (legacy)", "button (legacy)", "new button", "new toggle"}
 
 ALASAN_KODE = {
     "aset": "susunan aset (potongan gambar/sprite)",
@@ -148,12 +158,13 @@ ALASAN_KODE = {
     "label": "label/penanda skrip",
     "awalan": "nama variabel/label skrip",
     "node": "jalur node",
+    "tipe": "nama tipe .NET atau teks bawaan Unity",
 }
 _S_DASAR = ("aset", "file", "warna", "hash", "angka", "tag")
 _S_TABEL = _S_DASAR + ("ident", "kode", "json", "label")
 _S_VN = _S_TABEL + ("awalan",)
 SARING_ENGINE = {
-    "UNITY": _S_TABEL, "GODOT": _S_TABEL + ("node",), "UNREAL": _S_TABEL, "GAMEMAKER": _S_TABEL,
+    "UNITY": _S_TABEL + ("tipe",), "GODOT": _S_TABEL + ("node",), "UNREAL": _S_TABEL, "GAMEMAKER": _S_TABEL,
     "MV": _S_TABEL, "MZ": _S_TABEL, "RGSS": _S_TABEL, "RENPY": _S_TABEL, "TWINE": _S_TABEL,
     "TYRANO": _S_VN, "KIRIKIRI": _S_VN, "WOLF": _S_VN, "RM2K": _S_DASAR + ("kode", "label", "awalan"),
 }
@@ -202,6 +213,9 @@ def _cek_saring(aturan, t, pola, engine):
     if aturan == "label":
         return (bool(JP.search(t)) and "_" in t and len(t) <= 40 and bool(_RE_S_LABEL_JP.match(t))
                 and not _RE_S_KALIMAT.search(t))
+    if aturan == "tipe":
+        return t.lower() in _TEKS_BAWAAN_UNITY or (t.isascii() and bool(_RE_S_TIPE.match(t)) and
+                                                     ("." in t or "," in t))
     if aturan == "node":
         return bool(_RE_S_NODE.match(t)) and (t.startswith(".") or bool(re.search(r"[a-z][A-Z]|[A-Z]{2}[a-z]|_|\d|^[@%]", t)))
     return False
@@ -298,6 +312,46 @@ def isi_grup(entries):
         e["grup"] = g
 
 
+MAKS_KUMPULAN_UNITY = 300      # baris per file bagian dialog Unity (satu objek tidak pernah dipecah)
+
+
+def _obj_unity(e):
+    """Objek Unity ('bundle::path_id') milik entri dialog, atau '' bila bukan."""
+    f = e.get("file") or ""
+    return f if e.get("kind") == "dialog" and "::" in f else ""
+
+
+def kelompokkan_unity(entries, engine):
+    """Unity: satu objek MonoBehaviour sering hanya berisi satu kalimat, jadi dulu tiap objek jadi satu file bagian
+    (ratusan file). Objek-objek berurutan kini dikumpulkan menjadi file 'Kumpulan' berisi kira-kira
+    MAKS_KUMPULAN_UNITY baris; satu objek tidak dipecah dan judul objek tetap tampil sebagai sub-judul (grup).
+    Penempatan dihitung dari urutan entri (deterministik), disimpan di e["kel"]. -> jumlah entri yang berubah."""
+    if engine != "UNITY":
+        return 0
+    urut = {}
+    for e in entries:
+        o = _obj_unity(e)
+        if o:
+            urut[o] = urut.get(o, 0) + 1
+    peta, no, isi, folder = {}, 0, 0, ""
+    for o, n in urut.items():
+        if not no or isi + n > MAKS_KUMPULAN_UNITY:
+            no, isi = no + 1, 0
+            folder = os.path.dirname(o.split("::")[0].replace("\\", "/"))
+        isi += n
+        peta[o] = (folder + "/" if folder else "") + f"Kumpulan {no:03d}"
+    ubah = 0
+    for e in entries:
+        k = peta.get(_obj_unity(e))
+        if k and e.get("kel") != k:
+            e["kel"] = k
+            ubah += 1
+        elif not k and "kel" in e:
+            del e["kel"]
+            ubah += 1
+    return ubah
+
+
 def bagian_untuk(e, engine, peta=None):
     """-> (file relatif di teks/, judul, jenis). Penempatan dihitung ulang setiap simpan, jadi entri pindah otomatis."""
     kind, f, p = e.get("kind", ""), e.get("file", ""), e.get("path", "")
@@ -335,6 +389,9 @@ def bagian_untuk(e, engine, peta=None):
         return f"tabel_terjemahan/{aman_file(_stem(f.split('::')[0]), 60)}.json", f"Tabel terjemahan bawaan - {f}", "tabel"
     if kind == "ui":
         return "tampilan_ui.json", "Tampilan: tombol, label, menu (scene/komponen)", "menu"
+    if kind == "dialog" and engine == "UNITY" and e.get("kel"):
+        k = e["kel"]
+        return f"dialog/{aman_file(k.replace('/', '_'), 60)}.json", f"Dialog - {k}", "dialog"
     if kind == "dialog":
         nm = aman_file(os.path.splitext(f.replace("\\", "/"))[0].replace("/", "_").replace("::", "_"), 60)
         return f"dialog/{nm}.json", f"Dialog - {f}", "dialog"
@@ -408,6 +465,8 @@ def muat_teks(pr):
         pola = pola_engine(pr)
     except Exception:
         pola = None
+    if pindah_bagian_unity(pr, data, eng):
+        simpan_teks(pr, data)
     k = rapikan_kode_aset(entries, eng, pola)
     if k:                                  # proyek lama: pindahkan baris kode ke dilewati.json sekali saja
         print(f"[Info] {k} baris kode game (nama file, nama variabel, susunan aset, dll.) dipindah ke bagian Dilewati: "
@@ -415,6 +474,86 @@ def muat_teks(pr):
               f"teks asli dipakai. Bila keliru, buka bagian itu di editor lalu tekan 'Bukan kode: terjemahkan'.")
         simpan_teks(pr, data)
     return data
+
+
+def pindah_bagian_unity(pr, data, engine):
+    """Proyek Unity lama (satu file bagian per objek): entri dikumpulkan ke file 'Kumpulan'. Tanda 'Selesai diperiksa'
+    / 'Diedit' di editor, pilihan bagian yang di-Inject, dan cakupan Uji main ikut dipindah ke file barunya.
+    -> True bila ada entri yang pindah file (pemanggil menyimpan ulang; file lama terhapus otomatis)."""
+    entries = data["entries"]
+    if engine != "UNITY" or not any(_obj_unity(e) for e in entries):
+        return False
+    kelompokkan_unity(entries, engine)
+    asal = getattr(pr, "_asal", None) or {}
+    peta = data.get("nama_peta") or {}
+    ke = {}                                     # file lama -> himpunan file baru
+    for e in entries:
+        lama = asal.get(e.get("id"))
+        if lama and _obj_unity(e):
+            baru = bagian_untuk(e, engine, peta)[0]
+            if baru != lama:
+                ke.setdefault(lama, set()).add(baru)
+    if not ke:
+        return False
+    dari = {}                                   # file baru -> file-file lama asalnya
+    for lama, bs in ke.items():
+        for b in bs:
+            dari.setdefault(b, set()).add(lama)
+    # tanda editor: baru 'selesai' hanya bila SEMUA file asalnya sudah ditandai selesai
+    f_tanda = os.path.join(pr.kerja, "tanda_editor.json")
+    try:
+        tanda = baca_json(f_tanda) if os.path.exists(f_tanda) else {}
+    except Exception:
+        tanda = {}
+    if isinstance(tanda, dict) and any(r in tanda for r in ke):
+        for b, ls in dari.items():
+            t = dict(tanda.get(b) or {})
+            ss = [(tanda.get(l) or {}).get("s") for l in ls]
+            es = [x for x in [(tanda.get(l) or {}).get("e") for l in ls] + [t.get("e")] if x]
+            if ss and all(ss):
+                t["s"] = max(ss)
+            if es:
+                t["e"] = max(es)
+            if t:
+                tanda[b] = t
+        for l in ke:
+            if l not in dari:
+                tanda.pop(l, None)
+        simpan_json(f_tanda, tanda)
+    # pilihan bagian yang dimasukkan ke game (Inject sebagian)
+    f_st = os.path.join(pr.kerja, "status_inject.json")
+    try:
+        st = baca_json(f_st) if os.path.exists(f_st) else None
+    except Exception:
+        st = None
+    if isinstance(st, dict) and isinstance(st.get("aktif"), list):
+        aktif = set(st["aktif"])
+        tambah = {b for b, ls in dari.items() if ls & aktif}
+        st["aktif"] = sorted((aktif - set(ke)) | tambah)
+        simpan_json(f_st, st)
+    # cakupan Uji main per file bagian
+    try:
+        f_cak = file_cakupan(pr)
+        cak = baca_json(f_cak) if os.path.exists(f_cak) else None
+    except Exception:
+        cak = None
+    if isinstance(cak, dict) and any(r in cak for r in ke):
+        for b, ls in dari.items():
+            ids = set(cak.get(b) or [])
+            for l in ls:
+                ids |= set(cak.get(l) or [])
+            if ids:
+                cak[b] = sorted(ids)
+        for l in ke:
+            if l not in dari:
+                cak.pop(l, None)
+        simpan_json(f_cak, cak, rapat=True)
+    for e in entries:
+        if _obj_unity(e) and e.get("id") in asal:
+            asal[e["id"]] = bagian_untuk(e, engine, peta)[0]
+    print(f"[Info] Teks Unity dirapikan: {len(ke)} file bagian (satu per objek) dikumpulkan menjadi {len(dari)} file "
+          f"'Kumpulan'. Terjemahan dan tanda di editor tetap.")
+    return True
 
 
 def simpan_teks(pr, data, ringan=False, rapat=False, ubah=None):
@@ -430,6 +569,7 @@ def simpan_teks(pr, data, ringan=False, rapat=False, ubah=None):
     if ubah is None or "_pratinjau" not in pr.__dict__:
         pr._pratinjau = info_pratinjau(pr, data)
     peta = data.get("nama_peta") or {}
+    kelompokkan_unity(entries, data.get("engine") or pr.engine)
     per = {}
     for no, e in enumerate(entries):
         e["no"] = no
