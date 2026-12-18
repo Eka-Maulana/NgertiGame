@@ -857,15 +857,26 @@ def il2cpp_cari_metadata(root):
     return None
 
 
+# Versi metadata yang tata letaknya dikenal. Il2CppGlobalMetadataHeader di semua versi ini diawali
+# sanity, version, stringLiteralOffset, stringLiteralSize (byte array Il2CppStringLiteral {uint32 length;
+# int32 dataIndex}), stringLiteralDataOffset, stringLiteralDataSize. 24 = Unity 2019 (24.0-24.5),
+# 27 = 2020 (27.0-27.2), 29 = 2021-2022 (29.0/29.1), 31 = 2022.3/2023.
+IL2CPP_VERSI_DIKENAL = {16: "5.3", 19: "5.4", 20: "5.5", 21: "5.6", 22: "2017.1", 23: "2017/2018", 24: "2019",
+                        27: "2020", 29: "2021", 31: "2022.3/2023"}
+IL2CPP_TATA_LETAK = {"tabel_offset": 8, "tabel_ukuran": 12, "data_offset": 16, "data_ukuran": 20, "entri": 8}
+
+
 def il2cpp_literal_baca(data):
     """global-metadata.dat -> (versi, [(indeks, teks)]). ValueError bila bukan metadata IL2CPP yang bisa dibaca
-    (mis. dienkripsi game). Literal yang bukan UTF-8 sah dilewati."""
+    (mis. dienkripsi game, atau versinya belum didukung). Literal yang bukan UTF-8 sah dilewati."""
     if len(data) < 32 or struct.unpack_from("<I", data, 0)[0] != IL2CPP_MAGIC:
         raise ValueError("global-metadata.dat tidak dikenali (kemungkinan dienkripsi oleh game)")
     versi = struct.unpack_from("<i", data, 4)[0]
+    if versi not in IL2CPP_VERSI_DIKENAL:
+        raise ValueError(f"IL2CPP metadata versi {versi} belum didukung")
     o_tbl, n_tbl, o_dat, n_dat = struct.unpack_from("<IIII", data, 8)
-    if not 16 <= versi <= 40 or n_tbl % 8 or o_tbl + n_tbl > len(data) or o_dat + n_dat > len(data):
-        raise ValueError(f"tata letak global-metadata.dat versi {versi} belum dikenal")
+    if n_tbl % 8 or o_tbl + n_tbl > len(data) or o_dat + n_dat > len(data) or o_tbl < 24 or o_dat < 24:
+        raise ValueError(f"tata letak global-metadata.dat versi {versi} tidak cocok (kemungkinan dimodifikasi)")
     out = []
     for i in range(n_tbl // 8):
         ln, idx = struct.unpack_from("<II", data, o_tbl + 8 * i)
@@ -962,6 +973,48 @@ def teks_kode_layak(t, kata_pendek=None):
         return True
     m = re.fullmatch(r"[\s\[(<「『【\-~*•・]*([A-Za-z][A-Za-z/' -]*?)[\s\])>」』】!?.:…\-~*]*", tanpa_tag.strip())
     return bool(m) and m.group(1).strip().lower() in KATA_UI and len(m.group(1).strip()) <= 16
+
+
+def baca_metadata(path_dat):
+    """-> {"versi", "list_literal": [{"index", "offset_di_data", "length", "string"}], "layout_header"}."""
+    with open(path_dat, "rb") as f:
+        data = il2cpp_buka(f.read(), path_dat)
+    versi, lits = il2cpp_literal_baca(data)
+    o_tbl, _, o_dat, _ = struct.unpack_from("<IIII", data, 8)
+    teks = dict(lits)
+    out = []
+    for i in sorted(teks):
+        ln, idx = struct.unpack_from("<II", data, o_tbl + 8 * i)
+        out.append({"index": i, "offset_di_data": idx, "length": ln, "string": teks[i]})
+    return {"versi": versi, "unity": IL2CPP_VERSI_DIKENAL.get(versi, "?"), "list_literal": out,
+            "layout_header": dict(IL2CPP_TATA_LETAK, tabel=o_tbl, data=o_dat)}
+
+
+def tulis_metadata(path_dat, mapping, path_baru=None):
+    """mapping {index: teks} -> tulis blok literal baru di ujung file, perbarui header & tabel, lalu verifikasi
+    literal demi literal. ValueError bila verifikasi gagal (file tidak ditulis). -> path hasil."""
+    with open(path_dat, "rb") as f:
+        mentah = f.read()
+    data = il2cpp_buka(mentah, path_dat)
+    _, lits = il2cpp_literal_baca(data)
+    baru = il2cpp_literal_tulis(data, mapping)
+    _, cek = il2cpp_literal_baca(baru)
+    cek = dict(cek)
+    salah = [i for i, t in mapping.items() if cek.get(i) != t] + [i for i, t in lits if i not in mapping and cek.get(i) != t]
+    if salah:
+        raise ValueError(f"verifikasi gagal: {len(salah)} literal tidak cocok")
+    with open(path_baru or path_dat, "wb") as f:
+        f.write(il2cpp_tutup(baru, path_dat))
+    return path_baru or path_dat
+
+
+def il2cpp_buka(data, path=None):
+    """Kait dekripsi (lihat xor_*). Bawaan: data apa adanya."""
+    return data
+
+
+def il2cpp_tutup(data, path=None):
+    return data
 
 
 def il2cpp_teks_layak(t):

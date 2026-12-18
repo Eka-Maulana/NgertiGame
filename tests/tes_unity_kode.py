@@ -142,4 +142,54 @@ P.SET["unity_ui_toolkit"] = False
 assert P.uitk_ekstrak_lepas(pr2) == []
 P.SET["unity_ui_toolkit"] = True
 ok("UI Toolkit: atribut teks UXML & string USS diambil (nama/kelas/style/font tidak), inject ber-escape XML")
+
+# ---------- 4) IL2CPP metadata v24/27/29/31 ----------
+def meta_buat(versi, lits, ukuran_header):
+    lain_a, lain_b = b"Assembly-CSharp\0UnityEngine\0" * 4, b"\x11\x22\x33\x44" * 16
+    tbl, dat = b"", b""
+    for t in lits:
+        b = t.encode(); tbl += struct.pack("<II", len(b), len(dat)); dat += b
+    o_a = ukuran_header
+    o_tbl = o_a + len(lain_a)
+    o_dat = o_tbl + len(tbl)
+    o_b = o_dat + len(dat) + (-(o_dat + len(dat)) % 4)
+    h = bytearray(ukuran_header)
+    struct.pack_into("<IiIIII", h, 0, P.IL2CPP_MAGIC, versi, o_tbl, len(tbl), o_dat, len(dat))
+    struct.pack_into("<II", h, 24, o_a, len(lain_a))                     # bagian lain (mis. string identifier)
+    struct.pack_into("<II", h, ukuran_header - 8, o_b, len(lain_b))      # bagian lain di ujung header
+    d = bytes(h) + lain_a + tbl + dat
+    return d + b"\0" * (o_b - len(d)) + lain_b, o_b, lain_b
+
+
+lits = ["OK", "playerName", "Assets/Data/foo", "Start Game", "セーブ", "1F", "spr_0001"]
+for versi, uh in ((24, 0x110), (27, 0x108), (29, 0x100), (31, 0x108)):
+    f = os.path.join(R, f"meta{versi}.dat")
+    d, o_b, lain_b = meta_buat(versi, lits, uh)
+    open(f, "wb").write(d)
+    m = P.baca_metadata(f)
+    assert m["versi"] == versi and [x["string"] for x in m["list_literal"]] == lits, m
+    assert [x["string"] for x in m["list_literal"] if P.teks_kode_layak(x["string"])] == ["OK", "Start Game", "セーブ"]
+    P.tulis_metadata(f, {0: "Ya", 3: "Mulai Permainan", 4: "Simpan"})
+    m2 = P.baca_metadata(f)
+    hasil = [x["string"] for x in m2["list_literal"]]
+    assert hasil == ["Ya", "playerName", "Assets/Data/foo", "Mulai Permainan", "Simpan", "1F", "spr_0001"], hasil
+    b2 = open(f, "rb").read()
+    assert b2[:8] == d[:8] and b2[24:uh] == d[24:uh] and b2[o_b:o_b + len(lain_b)] == lain_b, "bagian lain bergeser"
+    assert m2["layout_header"]["data"] >= len(d)                        # blok literal baru di ujung file
+for versi in (35, 99, 12):
+    f = os.path.join(R, f"meta{versi}.dat")
+    open(f, "wb").write(meta_buat(versi, lits, 0x100)[0])
+    try:
+        P.baca_metadata(f)
+        raise AssertionError("versi tak dikenal harus ditolak")
+    except ValueError as ex:
+        assert str(ex) == f"IL2CPP metadata versi {versi} belum didukung", ex
+g4 = os.path.join(R, "GameIL"); os.makedirs(os.path.join(g4, "Game_Data", "il2cpp_data", "Metadata"))
+shutil.copy(os.path.join(R, "meta35.dat"), os.path.join(g4, "Game_Data", "il2cpp_data", "Metadata", "global-metadata.dat"))
+pr4 = P.Proyek(g4); pr4.root = g4
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    assert P.il2cpp_ekstrak(pr4) == []
+assert "IL2CPP metadata versi 35 belum didukung" in buf.getvalue()
+ok("IL2CPP metadata v24/27/29/31: ekstrak, tulis blok baru, verifikasi; versi lain dilewati dengan pesan jelas")
 print("LULUS")
