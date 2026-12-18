@@ -660,8 +660,10 @@ def unity_ekstrak(pr):
         print(f"  [Info] {tanpa_tree} MonoBehaviour tanpa typetree (struktur dihapus saat build); "
               f"{tanpa_tree_ok[0]} di antaranya berisi teks yang ditemukan lewat pindai biner "
               "(panjang & padding 4-byte ditulis ulang saat Inject).")
-    if pr.unity_info["backend"] == "IL2CPP" and SET.get("unity_teks_kode", True):
-        for e in il2cpp_ekstrak(pr):
+    kode = il2cpp_ekstrak(pr) if pr.unity_info["backend"] == "IL2CPP" and SET.get("unity_teks_kode", True) else []
+    kode += mono_ekstrak(pr)
+    if kode:
+        for e in kode:
             r = aturan_unity_tolak(at, e)
             if r:
                 ditolak[r] += 1
@@ -731,15 +733,76 @@ def il2cpp_literal_tulis(data, ganti):
     return bytes(out)
 
 
+# Kata UI umum satu/dua kata yang tetap diambil dari teks di kode (IL2CPP & Mono) walau bukan kalimat.
+KATA_UI = set("""
+ok yes no cancel back next prev previous close open save load start continue quit exit shop menu settings setting
+option options help about credits credit title new delete confirm apply reset default auto skip log history play
+stop pause resume retry return name level gold coin coins item items weapon weapons armor armour skill skills magic
+hp mp sp exp atk def spd luk agi int str vit dex max min all none easy normal hard sound music voice volume language
+english japanese chinese korean indonesian text speed window full fullscreen display battle map enemy enemies player
+players boss win lose victory defeat chapter episode stage quest quests mission missions reward rewards buy sell use
+equip unequip remove drop data info information status friend friends party member members card cards deck leader on
+off male female save point accept decline ok! yes! submit send receive gallery album extra extras bonus achievement
+achievements trophy trophies ranking rankings rank score scores time timer best record records new game load game
+main menu title screen controls control keyboard gamepad mouse sensitivity graphics quality low medium high ultra
+resolution brightness gamma vsync shadow shadows texture textures effects bgm se sfx master voice volume text speed
+message speed auto mode skip mode backlog quick save quick load q.save q.load config configuration system profile
+account login logout sign in sign out register username password email guest online offline connect disconnect
+loading saving saved loaded complete completed clear cleared failed fail success error warning notice ok? sure
+equipment inventory bag storage materials material crafting craft upgrade enhance evolve fuse sell all buy all
+use all discard sort filter search select deselect select all back to title return to title to title retry stage
+next stage previous stage world area zone dungeon floor town village castle forest cave field home base camp
+hero heroine character characters chara unit units team teams squad formation lineup partner partners pet pets
+attack defend guard escape run flee item use skill use magic use special ultimate burst combo critical miss
+damage heal recover revive cure poison sleep stun paralysis burn freeze silence curse blind confuse charm
+strength defense speed luck intelligence wisdom vitality agility dexterity charisma stamina mana health energy
+level up lv lvl exp up gold up new record clear time play time total time day night morning evening noon today
+yesterday tomorrow week month year mon tue wed thu fri sat sun
+""".split()) | {"save point", "game over", "skip all", "save all", "load all", "yes/no", "new game", "load game",
+                 "main menu", "back to title", "return to title", "quick save", "quick load", "level up",
+                 "sign in", "sign out", "select all", "next stage", "play time", "auto mode", "skip mode"}
+_RE_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff66-\uff9f]")
+_KUNCI_INTERNAL = {"playername", "m_name", "m_tagstring", "m_shader", "m_methodname", "m_classname", "unityengine",
+                   "system", "untagged", "default", "maincamera", "editoronly"}
+
+
+def teks_kode_layak(t, kata_pendek=None):
+    """Saringan teks yang ditulis di kode game (string literal IL2CPP, heap #US Mono): kalimat atau label untuk
+    pemain, bukan kunci, nama file, format, GUID, SQL, versi atau nama variabel. kata_pendek: ambil juga kata UI
+    umum satu kata (OK, Cancel, Shop) dari daftar KATA_UI (bawaan SET unity_il2cpp_kata_pendek)."""
+    s = t.strip()
+    if not s or len(s) > 4000 or "\x00" in s or any(ord(c) < 32 and c not in "\n\r\t" for c in s):
+        return False
+    if kata_pendek is None:
+        kata_pendek = SET.get("unity_il2cpp_kata_pendek", True)
+    tanpa_tag = re.sub(r"</?[A-Za-z][^<>]{0,60}>", " ", s)
+    if re.search(r"\.(dll|png|jpe?g|prefab|unity|asset|wav|ogg|mp3|mp4|json|txt|bytes|anim|mat|shader|cs|xml|csv)\b", s, re.I) \
+            or re.match(r"(?i)(https?:|file:|[a-z]+://|select |insert |update |delete |create |drop )", s) \
+            or re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", s) \
+            or re.fullmatch(r"v?\d+(\.\d+)+[\w.-]*", s) or s.lower() in _KUNCI_INTERNAL \
+            or s.startswith(("m_", "UnityEngine", "System.", "Assets/", "Packages/")):
+        return False
+    if _RE_CJK.search(s):
+        return not re.fullmatch(r"[\w./\\:-]+", s) or not re.search(r"[_/\\]", s)
+    if re.search(r"[/\\]", s) and " " not in s:
+        return False                                             # jalur
+    if re.search(r"[;{}]\s*$|=>|&&|\|\||\w\(.*\)\s*;?$|^\w+\s*=[^=]", tanpa_tag) and not re.search(r"[.!?]$", s):
+        return False                                             # potongan kode
+    sisa = re.sub(r"\{[^{}]*\}|%[-+ 0-9.]*[sdifx]", " ", tanpa_tag)
+    kata = re.findall(r"[A-Za-z][A-Za-z'’-]*", sisa)
+    if len(kata) >= 2 and re.search(r"\s", sisa.strip()):
+        return True
+    if not kata_pendek:
+        return False
+    if 2 <= len(s) <= 16 and s.lower() in KATA_UI:
+        return True
+    m = re.fullmatch(r"[\s\[(<「『【\-~*•・]*([A-Za-z][A-Za-z/' -]*?)[\s\])>」』】!?.:…\-~*]*", tanpa_tag.strip())
+    return bool(m) and m.group(1).strip().lower() in KATA_UI and len(m.group(1).strip()) <= 16
+
+
 def il2cpp_teks_layak(t):
     """Literal yang tampak sebagai kalimat/label untuk pemain (bukan kunci, nama file, format, atau kode)."""
-    s = t.strip()
-    if not _teks_layak_biner(s) or _RE_LIT_KODE.match(s):
-        return False
-    if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", s):
-        return True
-    return len(s.split()) >= 2 and not re.match(r"(?i)(select |insert |update |delete |function |return |var |"
-                                                  r"https?:|file:|[a-z]+://)", s)
+    return teks_kode_layak(t)
 
 
 def il2cpp_ekstrak(pr):
@@ -878,8 +941,9 @@ def unity_inject(pr, entries, lap):
             sah.append(e)
     entries = sah
     lit = [e for e in entries if e["file"].endswith("::lit")]
-    entries = [e for e in entries if not e["file"].endswith("::lit")]
-    n_lit = il2cpp_inject(pr, lit, lap) if lit else 0
+    us = [e for e in entries if e["file"].endswith("::us")]
+    entries = [e for e in entries if not e["file"].endswith(("::lit", "::us"))]
+    n_lit = (il2cpp_inject(pr, lit, lap) if lit else 0) + (mono_inject(pr, us, lap) if us else 0)
     per_berkas = {}
     for e in entries:
         tl = terjemahan_valid(e, pola, lap)
