@@ -1,6 +1,6 @@
 # Penerjemah Game Terpadu — Dokumentasi
 
-Versi program: **2026.12.16-k** (aplikasi Android **NgertiGame** v1.3.4, sebelumnya bernama One Click Translate)
+Versi program: **2026.12.16-k** (aplikasi Android **NgertiGame** v1.3.5, sebelumnya bernama One Click Translate)
 Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**, dan 19 engine visual novel Jepang (lihat bagian 3).
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
 Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
@@ -820,6 +820,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
+- **2026.12.16-k** (aplikasi 1.3.5): pengaturan baru **Teks game lebih jelas** untuk Uji main (font asli/sans/piksel Pixelify Sans, ukuran teks 100 sampai 150%, garis tepi tebal) di RPG Maker MV/MZ dan TyranoScript, opsional juga untuk APK hasil; Penjelajah berkas dan Terjemahkan tulisan di gambar untuk game terkemas (package.nw / app.asar) kini membaca hasil bongkaran di `_kerja/<game>/paket` (dibongkar dulu bila belum); daftar bagian di editor teks jadi kartu rapi dan tanda "selesai diperiksa" tidak lagi membuat daftar berkedip; model penyedia lain (kompatibel OpenAI) diurutkan menurut kualitas, alamat Cloudflare Workers AI dibetulkan ke `/ai/v1` dengan model `@cf/`, GLM di Z.ai tanpa mode berpikir, dan `max_tokens` dikirim ke semua penyedia.
 - **2026.12.16-k** (aplikasi 1.3.4): Uji main dan APK game RPG Maker MZ tidak lagi berhenti dengan error `main.js:138` (`reading 'filename'`), karena penyesuaian Android kini melengkapi `process.mainModule`; ruang Cek mutu tidak lagi langsung keluar saat ada peringatan tag tidak berpasangan, kode kontrol rusak, atau huruf di luar Shift-JIS (ketiganya kini tampil sebagai kelompok sendiri dengan penjelasan).
 - **2026.12.16-k** (aplikasi 1.3.3): lembar Pembaruan aplikasi tidak lagi berkata "sudah versi terbaru" saat rilis baru sudah terbit tapi APK-nya belum terlampir (kini berkata APK sedang disiapkan dan mengecek lagi 15 menit kemudian); model Groq di luar daftar pengaturan disaring dan diurutkan menurut kualitas seperti OpenRouter (tanpa `groq/compound`, model khusus, model < 12B, atau konteks < 16 rb).
 - **2026.12.16-k** (aplikasi 1.3.2): pilihan di Pengaturan (mis. pengaturan lanjutan dan APK dari game PC) bisa dipilih lagi karena kini dimuat saat tab Pengaturan dibuka, setelah Python siap; panduan aplikasi dan README diperbarui untuk fitur 1.3.1 (folder `_game`, asisten QA, kompres pelan dan dingin, APK dari game PC, Ren'Py 7.4 sampai 8.5, bagian "Baru di versi 1.3.1").
