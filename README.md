@@ -30,12 +30,13 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ## Versi 1.3.6d
 
-Perbaikan untuk 1.3.6c: APK dari game PC kini memakai terjemahanmu, dan Buka galeri bekerja di lebih banyak game.
+Perbaikan untuk 1.3.6c: APK dari game PC kini memakai terjemahanmu, Buka galeri bekerja di lebih banyak game, dan kalimat yang terpecah di Unity dan engine sejenis diterjemahkan utuh.
 
 | | |
 |---|---|
 | 📦 **Buat APK RPG Maker MV/MZ dan TyranoScript** | APK yang dibangun dari salinan Kecilkan ukuran dulu masih memakai teks bahasa asli. Kini teks, data dan plugin diambil dari hasil Inject terbaru, sedangkan gambar dan audio tetap versi kecil. |
 | 🖼️ **Buka galeri** | RPG Maker MV/MZ: switch dari plugin galeri ikut dinyalakan. TyranoScript: flag galeri yang ditulis skenario ikut dibuka. KiriKiri: tombol baru **Buka galeri (Kirikiroid2)** di ruang Mainkan di HP. |
+| 🧩 **Kalimat terpecah (Unity, Godot, GameMaker, Unreal, VN biner)** | Satu kalimat yang disimpan game dalam beberapa baris kini dikenali, dan AI menerjemahkannya sebagai satu kalimat yang mengalir. Baris tetap terpisah di editor dan di game, tanpa perlu ekstrak ulang. |
 
 ## Versi 1.3.6c
 

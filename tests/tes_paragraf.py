@@ -1,0 +1,80 @@
+"""Uji baris bersambung (satu kalimat yang dipecah game ke beberapa string): deteksi per engine/struktur dan isi prompt AI
+(panggil_ai diganti tiruan). Pakai: python tests/tes_paragraf.py <folder_sampel buat_sampel.py>"""
+import os, sys, re, io, json, contextlib
+R = os.path.abspath(sys.argv[1])
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import penerjemah as P
+P.muat_pengaturan()
+P.SET["analisis_awal"] = "mati"
+
+
+def e(path, teks, pem=None, f="a", kind="dialog"):
+    x = P.entri(f, path, teks, kind)
+    if pem:
+        x["pembicara"] = pem
+    return x
+
+
+def t(*j):
+    return "t/" + json.dumps(list(j))
+
+
+# Unity MonoBehaviour: elemen daftar yang berurutan = bersebelahan; indeks loncat / daftar lain = tidak
+es = [e(t("lines", 0), "今日は学校に行って"), e(t("lines", 1), "友達に会った。"), e(t("lines", 2), "楽しかった"),
+      e(t("lines", 4), "でも疲れた"), e(t("other", 5), "それから"), e(t("lines", 6), "「ねえ"), e(t("lines", 7), "「何？」"),
+      e(t("lines", 8), "I was walking"), e(t("lines", 9), "Down the street.")]
+assert P.peta_lanjut(es, "UNITY") == {1, 8}, P.peta_lanjut(es, "UNITY")
+# TextAsset baris: baris kosong di antaranya = paragraf baru, walau tanda bahasanya kuat
+es = [e("l/5/0", "彼は言った、"), e("l/6/0", "もう帰ろう。"), e("l/8/0", "翌朝、"), e("l/10/0", "雨だった。")]
+assert P.peta_lanjut(es, "UNITY") == {1}, P.peta_lanjut(es, "UNITY")
+# pindai biner: hanya string yang benar-benar bersebelahan di berkas
+a = "長い一日が"
+o2 = 100 + 4 + len(a.encode()) + (4 - len(a.encode()) % 4) % 4
+es = [e("b/100", a), e(f"b/{o2}", "終わった。"), e(f"b/{o2 + 40}", "次の日"), e(f"b/{o2 + 400}", "朝になった")]
+assert P.peta_lanjut(es, "UNITY") == {1}, P.peta_lanjut(es, "UNITY")
+# engine lain tanpa struktur: hanya tanda kuat (kurung belum ditutup, koma, kalimat Latin berlanjut huruf kecil)
+es = [e("S1", "「ねえ、", "Ai"), e("S2", "聞いてる？」"), e("S3", "そうだね"), e("S4", "行こう"),
+      e("S5", "Well, if you want"), e("S6", "we can go later."), e("S7", "Wait,", "Ai"), e("S8", "no.", "Bo"),
+      e("S9", "まず、", f="b"), e("S10", "次に"), e("S11", "ボタン、", kind="ui"), e("S12", "決定")]
+assert P.peta_lanjut(es, "CATSYSTEM2") == {1, 5}, P.peta_lanjut(es, "CATSYSTEM2")
+# engine yang sudah per kotak pesan tidak disentuh
+assert P.peta_lanjut(es, "MV") == set() and P.peta_lanjut(es, "TYRANO") == set() and P.peta_lanjut(es, "KIRIKIRI") == set()
+assert P.rantai_lanjut([3, 4, 5, 7, 8, 10], {4, 5, 8, 9}) == [[3, 4, 5], [7, 8]]
+print("  ok: deteksi baris bersambung (Unity daftar/baris/biner, engine lain, engine per pesan)")
+
+# prompt nyata: game sampel GameMaker, entri diganti potongan kalimat
+prompt = []
+def tiruan(p, sistem=None, **kw):
+    if "TERJEMAHKAN:\n" not in p:
+        return "-", "tiruan", "OK"
+    prompt.append(p)
+    out = []
+    for b in p.split("TERJEMAHKAN:\n", 1)[1].splitlines():
+        i, _t = b.split("|", 1)
+        out.append(i + "|potongan " + i)
+    return "\n".join(out), "tiruan", "OK"
+P.panggil_ai = tiruan
+d = os.path.join(R, "GmGame")
+with contextlib.redirect_stdout(io.StringIO()):
+    pr = P.siapkan_game(d)
+    assert P.ada_teks(pr) or P.aksi_ekstrak(pr)
+data = P.muat_entries(pr)
+f = data["entries"][0]["file"]
+data["entries"] = [e("S1", "扉を開けて、", f=f), e("S2", "暗い部屋に入った。", f=f), e("S3", "誰もいない。", f=f),
+                   e("S4", "扉を開けて、", f=f), e("S5", "外に出た。", f=f), e("S6", "誰もいない。", f=f)]
+P.simpan_teks(pr, data)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.terjemah(pr)
+assert prompt, buf.getvalue()[-800:]
+semua = "\n".join(prompt)
+assert "BARIS BERSAMBUNG" in semua and "ID 0 + 1 adalah SATU kalimat" in semua and "ID 3 + 4 adalah SATU kalimat" in semua, semua[:1500]
+assert "Bersambung" in buf.getvalue(), buf.getvalue()[-800:]
+data = P.muat_entries(pr)
+tl = [x["translation"] for x in data["entries"]]
+assert tl[0] == "potongan 0" and tl[3] == "potongan 3", tl           # potongan sama di kalimat lain: diterjemahkan sendiri
+assert tl[5] == tl[2], tl                                           # kalimat utuh yang sama tetap dipakai ulang
+print("  ok: prompt AI menandai baris bersambung; potongan kembar tidak digabung")
+print("LULUS tes_paragraf")
