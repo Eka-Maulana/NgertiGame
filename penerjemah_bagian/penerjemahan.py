@@ -648,6 +648,8 @@ def _terjemah(pr, paksa, alasan, lama):
     entries = data["entries"]
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)          # + pola pelindung pengguna & alamat situs (ikut disembunyikan dari AI)
+    if pr.engine == "UNITY" and rapikan_kode_aset(entries, pr.engine, pola):
+        simpan_teks(pr, data)             # lapis pertama: baris sintaks/kode Unity tidak pernah dikirim ke AI
     if bersihkan_gema(entries, pola):
         simpan_teks(pr, data)
     bahasa = deteksi_bahasa(entries)

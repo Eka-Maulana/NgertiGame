@@ -140,4 +140,24 @@ assert d[1]["translation"] == "New Text" and d[1]["alasan_kode"] == "tipe"
 assert d[2].get("salin_ai") == 2 and d[2]["translation"] == d[2]["original"]
 assert d[3]["translation"].startswith("ID Take care")
 print("  ok: nama tipe .NET & 'New Text' dilewati; baris yang terus disalin AI tidak menguras kuota")
+# 6) proteksi dua lapis sintaks Unity
+#    lapis 1: nama tipe di tengah kalimat disembunyikan dari AI seperti tag
+m, daftar = P.lindungi("Drag the UnityEngine.UI.Text here, then press {0}.", P.KODE_UNITY)
+assert "UnityEngine" not in m and len(daftar) == 2, (m, daftar)
+#    lapis 2: saat Inject, baris sintaks yang terjemahannya berubah tidak disuntik; nama tipe di kalimat harus utuh
+class _Src:
+    def __init__(self, pr): self.daftar = []
+P.unitypy, P.UnitySumber = (lambda: None), _Src
+lap = P.Laporan()
+es = [dict(P.entri("bin/Data/a::1", "b/8", "UnityEngine.Object, UnityEngine", "dialog"), translation="UnityEngine.Objek, UnityEngine"),
+      dict(P.entri("bin/Data/a::1", "b/40", "New Text", "dialog"), translation="Teks Baru"),
+      dict(P.entri("bin/Data/a::2", "b/8", "Use UnityEngine.UI.Text here.", "dialog"), translation="Pakai UnityEngine.UI.Teks di sini."),
+      dict(P.entri("bin/Data/a::3", "b/8", "See you tomorrow.", "dialog"), translation="Sampai besok.")]
+P.unity_inject(pr, es, lap)
+alasan = {f + "|" + p_: a for f, p_, a in lap.dilewati}
+assert alasan["bin/Data/a::1|b/8"].startswith("sintaks/kode Unity"), alasan
+assert alasan["bin/Data/a::1|b/40"].startswith("sintaks/kode Unity"), alasan
+assert alasan["bin/Data/a::2|b/8"] == "kode/tag game berbeda dari asli", alasan
+assert alasan["bin/Data/a::3|b/8"] == "file aset tidak ada lagi", alasan      # kalimat biasa lolos pengaman
+print("  ok: proteksi dua lapis sintaks Unity (disembunyikan dari AI, dicek ulang saat Inject)")
 print("LULUS")
