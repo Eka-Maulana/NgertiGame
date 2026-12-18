@@ -28,6 +28,18 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## Versi 1.3.6e
+
+Gamepad yang bisa kamu atur sendiri, menu game gabungan, dan terjemahan Unity yang lebih rapi.
+
+| | |
+|---|---|
+| 🕹 **Gamepad kustom (RPG Maker MV/MZ)** | Pilih D-Pad atau analog, atur transparansi dan ukuran, lalu buat tombol sendiri yang meniru tombol keyboard PC. Berlaku di APK dan di Uji main. |
+| 🎮 **Menu game gabungan** | Menu ringan dan menu cheat jadi satu menu berlogo NgertiGame. Tombolnya bisa disembunyikan dan tetap bisa dibuka lagi. |
+| 🧩 **Unity lebih rapi** | Kalimat dikumpulkan ke file Kumpulan (±300 baris), huruf Korea dan aksara lain ikut diterjemahkan, nama tipe program seperti `UnityEngine.Object` dan teks bawaan seperti `New Text` tidak lagi diterjemahkan. |
+| 🛡 **Sintaks dijaga dua lapis** | Unity, Godot, GameMaker, Unreal dan VN biner: baris kode tidak dikirim ke AI, dan dicek lagi saat Inject. |
+| 📝 **Editor teks** | Daftar file bisa disaring (belum dicentang, belum 100%, sudah dicentang) dan ada tombol lompat ke file yang belum dicentang. |
+
 ## Versi 1.3.6d
 
 Perbaikan untuk 1.3.6c: APK dari game PC kini memakai terjemahanmu, Buka galeri bekerja di lebih banyak game, dan kalimat yang terpecah di Unity dan engine sejenis diterjemahkan utuh.
