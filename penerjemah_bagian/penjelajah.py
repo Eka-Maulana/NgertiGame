@@ -1084,6 +1084,8 @@ def jalankan_pilihan(pr, p):
         aksi_kompres(pr)
     elif p == "17":
         aksi_save_helper(pr)
+    elif p == "G" and pr.engine == "KIRIKIRI":
+        aksi_buka_galeri_kiri(pr)
     elif p == "18":
         lap = ringkas_qa_sebelum_inject(pr)
         if lap and not any(lap["ringkasan"].values()):
@@ -1157,6 +1159,8 @@ def jalankan_menu(pr):
                          if pr.engine in MESIN_WEB and not apk else []) +
                         ([("W", "Buat APK Android (plugin EasyRPG)", "", "RPG Maker 2000/2003 jadi aplikasi Android sendiri; plugin diunduh sekali.")]
                          if pr.engine == "RM2K" and not apk else []) +
+                        ([("G", "Buka galeri (Kirikiroid2)", "", "Buka CG/adegan di save datasu.ksd game ini; save dicadangkan dulu.")]
+                         if pr.engine == "KIRIKIRI" else []) +
                         [("15", "Kecilkan ukuran game (gambar/audio/video)", "", "Tanpa menghapus file; kualitas turun maks 25%.")]),
             ("Kalau ada masalah", [
                 ("4", "Pulihkan / batalkan perubahan pada game", "bahaya", "Kembalikan game ke sebelum Inject, sebagian atau semua."),

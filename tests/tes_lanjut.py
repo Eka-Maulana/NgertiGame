@@ -379,6 +379,35 @@ for mode in (None, 0, 1, 2, "utf8"):
 assert os.path.isdir(os.path.join(_PrK.asli, "saves_backup"))
 ok("KiriKiri .ksd: urai/tulis TJS, samaran 0/1/2, buka flag galeri")
 
+# flag galeri yang ditulis skrip game (lepas & di dalam .xp3) ditambahkan ke datasu.ksd lewat Buka galeri (Kirikiroid2)
+_kg = os.path.join(R, "_ksd_galeri")
+os.makedirs(os.path.join(_kg, "savedata"), exist_ok=True)
+open(os.path.join(_kg, "first.ks"), "wb").write(
+    b"\xff\xfe" + '*start\n[eval exp="sf.cg_05 = 1"]\n[eval exp="sf.scenespeed=3"]\n[eval exp="f.cg_09=1"]\n'
+                  '[eval exp="kag.scflags.recollect_2 = true"]\n'.encode("utf-16-le"))
+P.xp3_tulis(os.path.join(_kg, "data.xp3"), {"system/Gallery.tjs": 'sf["ending_true"] = 1;\nsf.omake = "open";\nsf.cg_01 = 1;\n'.encode(),
+                                             "image/x.png": b"\x89PNG"})
+assert P.flag_galeri_skrip_kiri(_kg) == {"cg_05": 1, "recollect_2": True, "ending_true": 1, "omake": "open", "cg_01": 1}, \
+    P.flag_galeri_skrip_kiri(_kg)
+class _PrG:
+    folder = root = _kg; asli = os.path.join(R, "_asli", "ksd_galeri"); engine = "KIRIKIRI"; nama = "ksd_galeri"
+with contextlib.redirect_stdout(io.StringIO()) as _o:
+    assert P.aksi_buka_galeri_kiri(_PrG, yakin=True) is False
+assert "belum ada" in _o.getvalue()
+_pk = os.path.join(_kg, "savedata", "datasu.ksd")
+open(_pk, "wb").write(b"\xff\xfe" + '%[\n "cg_01" => 0,\n "cg_05" => 1,\n "bgmvolume" => 80\n]'.encode("utf-16-le"))
+open(os.path.join(_kg, "savedata", "data0.ksd"), "wb").write(b"\xff\xfe" + "%[]".encode("utf-16-le"))
+assert P.save_sistem_kiri(_PrG) == [_pk]
+with contextlib.redirect_stdout(io.StringIO()) as _o:
+    assert P.aksi_buka_galeri_kiri(_PrG, yakin=True) is True
+_d = {k.nilai: v for k, v in P.baca_ksd(_pk)[0]}
+assert _d["cg_01"].teks == "1" and _d["cg_05"].teks == "1" and _d["bgmvolume"].teks == "80", _o.getvalue()
+assert _d["ending_true"].teks == "1" and _d["recollect_2"].teks == "1" and _d["omake"].nilai == "open" and "scenespeed" not in _d
+with contextlib.redirect_stdout(io.StringIO()) as _o:
+    P.aksi_buka_galeri_kiri(_PrG, yakin=True)
+assert "Tidak ada yang perlu dibuka" in _o.getvalue(), _o.getvalue()
+ok("KiriKiri: Buka galeri (Kirikiroid2) dengan flag dari skrip game")
+
 # ---------- Kompres anti-panas: lewati kecil/berpalet, kuantisasi di dalam proses, audio hemat, ffmpeg 2 thread ----------
 import random, shutil as _sh, subprocess as _sp
 from PIL import Image as _Im2
