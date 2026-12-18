@@ -38,7 +38,7 @@ def csx_string(d, r):
 
 
 def _csx_layak(s):
-    return bool(JP.search(s)) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
+    return teks_sumber_vn(s) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
 
 
 def csx_cek(d, isi):

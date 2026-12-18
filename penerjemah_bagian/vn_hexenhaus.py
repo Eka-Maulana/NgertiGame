@@ -143,7 +143,7 @@ def hx_ekstrak(pr):
     entries, nama_ada = [], {}
     for rel, _p, _s, _o, d in hx_sumber(pr):
         for pos, ln, t in hx_pindai(d):
-            if not JP.search(t):
+            if not teks_sumber_vn(t):
                 continue
             nm, isi = _hx_pisah(t)
             if nm and nm not in nama_ada:

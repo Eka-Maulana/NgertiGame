@@ -56,4 +56,21 @@ assert not P.adalah_bahasa_lain("It is curled up, looking sickly", "Inggris")
 lama = [{"original": "It is curled up, looking sickly", "kind": "dialog", "lain": True,
          "translation": "It is curled up, looking sickly"}]
 assert P.lepas_lain_keliru(lama, P.pola_engine(pr)) == 1 and not lama[0].get("lain")
+# 5. engine VN Jepang (EntisGLS, Escu:de, AGE, NeXAS, HexenHaus): kalimat Latin ikut diambil hanya bila bahasa
+#    sumber Inggris/Spanyol; bawaan (otomatis/Jepang) tetap hanya teks Jepang seperti sebelumnya
+P.SET["bahasa_sumber"] = "otomatis"
+assert P.teks_sumber_vn("こんにちは") and not P.teks_sumber_vn("It is curled up, looking sickly")
+P.SET["bahasa_sumber"] = "Inggris"
+assert P.teks_sumber_vn("It is curled up, looking sickly")
+for x in ("bgm/title.ogg", "chara_01", "sys_flag set", "{x}=1;", "OK", "Hello"):
+    assert not P.teks_sumber_vn(x), x
+
+# 6. Uji main (MV/MZ): 'otomatis' memakai tebakan dari teks game, bukan dianggap Jepang
+mv = P.Proyek(os.path.join(R, "GameMV"))
+mv.engine = "MV"
+P.simpan_teks(mv, {"engine": "MV", "varian": "", "entries": [
+    {"file": "data/Map001.json", "path": f"e/{i}", "original": f"Hello there, traveler number {i}.", "kind": "dialog",
+     "translation": ""} for i in range(30)]})
+P.SET["bahasa_sumber"] = "otomatis"
+assert P.bahasa_efektif(P.muat_teks(mv)["entries"]) == "Inggris"
 print("LULUS tes_bahasa_sumber")

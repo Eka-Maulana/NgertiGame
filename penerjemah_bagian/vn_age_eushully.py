@@ -125,7 +125,7 @@ def age_teks(m):
             for k, (t, v, _q) in enumerate(opr):
                 if t == 2 and v >= 0:
                     s = age_str(d, v)
-                    if JP.search(s) and not re.search(r"[\\/:.]|_[A-Za-z0-9]", s):
+                    if (JP.search(s) and not re.search(r"[\\/:.]|_[A-Za-z0-9]", s)) or (not JP.search(s) and teks_sumber_vn(s)):
                         out.append((f"L{off:x}:{k}", "L", s, [i]))
         i += 1
     return out
@@ -381,7 +381,7 @@ def age_ekstrak(pr):
                 if nm_aktif and nm_aktif not in nama_ada and JP.search(nm_aktif):
                     nama_ada[nm_aktif] = entri("nama tokoh", f"nama:{nm_aktif}", nm_aktif, "nama")
                 continue
-            if not t.strip() or not JP.search(t):
+            if not t.strip() or not teks_sumber_vn(t):
                 continue
             e = entri(rel, k, t.strip("\n"), "dialog" if j == "M" else "lainnya")
             if j == "M" and nm_aktif:

@@ -106,6 +106,18 @@ def tandai_lain(entries, pola, bahasa=None):
     return n
 
 
+def teks_sumber_vn(s):
+    """Engine VN Jepang yang memilah teks dari skrip/data biner: teks Jepang selalu diambil. Kalimat berhuruf Latin
+    (rilis resmi berbahasa Inggris/Spanyol) ikut diambil hanya bila bahasa sumber di Pengaturan Inggris/Spanyol."""
+    if JP.search(s):
+        return True
+    if SET.get("bahasa_sumber") not in ("Inggris", "Spanyol"):
+        return False
+    t = s.strip()
+    return (" " in t and len(re.findall(r"[A-Za-z\u00c0-\u00ff']{2,}", t)) >= 2
+            and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$|[{};=<>$|]|_\w", t))
+
+
 def lepas_lain_keliru(entries, pola, bahasa=None):
     """Lepas tanda 'bahasa lain' yang tidak cocok lagi dengan bahasa sumber sekarang (mis. dibuat saat bahasa sumber
     masih 'otomatis' dan salah ditebak, atau sebelum Pengaturan diubah). Bahasa sumber pilihan pengguna selalu dianggap
