@@ -10,7 +10,7 @@ Cara pakai (Termux):
 Hasil ekstrak ada di _kerja/<game>/teks/ (dipecah per bagian: dialog per peta, database, menu, bahasa_lain, ...).
 Folder game asli TIDAK diubah sebelum dicadangkan ke folder _asli/ (menu 4 = batalkan inject / riwayat / pulihkan).
 Panduan lengkap: DOKUMENTASI.md
-Perlu: pip install requests ; untuk RPG Maker XP/VX/VX Ace juga: pkg install ruby ; Unity: pip install UnityPy
+Perlu: pip install requests ; Unity: pip install UnityPy (RPG Maker XP/VX/VX Ace tidak perlu Ruby lagi)
 APK: taruh file .apk/.xapk/.apks di folder ini -> pilih dari daftar game (dicek dulu bisa/tidak).
 Membuat APK hasil: pkg install apksigner openjdk-17 ; kompres media: pkg install ffmpeg pngquant optipng
 """
@@ -47,6 +47,7 @@ BAGIAN = (
     "tyrano",
     "rpgm_mv_mz",
     "rpgm_xp_vx_ace",
+    "rgss_python",
     "ai",
     "penerjemahan",
     "renpy",

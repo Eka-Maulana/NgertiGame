@@ -848,10 +848,12 @@ File.write(f_out, JSON.generate(out), encoding: 'UTF-8')
 
 
 def _korpus_rgss(pr):
-    ruby = cari_ruby()
     data_dir = ci(pr.root, "data")
-    if not ruby or not data_dir:
+    if not data_dir:
         return []
+    if not rgss_pakai_ruby():
+        return [tuple(x) for x in rgss_rujukan_python(data_dir, os.path.join(pr.asli, os.path.relpath(data_dir, pr.folder)))]
+    ruby = cari_ruby()
     helper = os.path.join(pr.kerja, "rgss_rujukan.rb")
     with open(helper, "w", encoding="utf-8") as f:
         f.write(RUBY_HELPER.split("spec = JSON.parse")[0] + RUBY_RUJUKAN)
@@ -902,10 +904,16 @@ def nama_peta(pr):
         if not f:
             return {}
         return {str(m["id"]): str(m.get("name") or "") for m in baca_json(f) if isinstance(m, dict) and m.get("id")}
-    if pr.engine == "RGSS" and cari_ruby():
+    if pr.engine == "RGSS":
         f = next((os.path.join(data_dir, n) for n in os.listdir(data_dir) if n.lower().startswith("mapinfos.")), None)
         if not f:
             return {}
+        if not rgss_pakai_ruby():
+            try:
+                return rgss_nama_peta_python(pr.cadangkan(f))
+            except Exception:
+                catat_galat_diam()
+                return {}
         helper = os.path.join(pr.kerja, "rgss_peta.rb")
         with open(helper, "w", encoding="utf-8") as fh:
             fh.write(RUBY_HELPER.split("spec = JSON.parse")[0] + r'''

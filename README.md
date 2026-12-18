@@ -108,7 +108,7 @@ python penerjemah.py              # menu interaktif
 python penerjemah.py --game NamaGame --aksi semua
 ```
 
-Taruh `penerjemah.py`, folder `penerjemah_bagian/` dan `editor.html` di satu folder. Kebutuhan per engine (Ruby, ffmpeg, apksigner) ada di [bagian 1 dokumentasi](DOKUMENTASI.md#1-pemasangan-termux--linux--windows).
+Taruh `penerjemah.py`, folder `penerjemah_bagian/` dan `editor.html` di satu folder. Kebutuhan per engine (ffmpeg, apksigner) ada di [bagian 1 dokumentasi](DOKUMENTASI.md#1-pemasangan-termux--linux--windows).
 </details>
 
 ## Pertanyaan umum

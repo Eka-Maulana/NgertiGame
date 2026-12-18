@@ -24,7 +24,7 @@ pip install -r requirements-opsional.txt # opsional: UnityPy, zstandard
 python penerjemah.py                 # menu teks
 ```
 
-Beberapa engine butuh alat tambahan. RPG Maker XP/VX/Ace butuh Ruby, dan kompres media butuh ffmpeg. Lihat [DOKUMENTASI.md](DOKUMENTASI.md) bagian 1.
+Beberapa fitur butuh alat tambahan, misalnya kompres media butuh ffmpeg. RPG Maker XP/VX/Ace dibaca dengan Python (`rgss_python`), tanpa Ruby. Lihat [DOKUMENTASI.md](DOKUMENTASI.md) bagian 1.
 
 ### Aplikasi Android
 
@@ -82,7 +82,7 @@ Mesin penerjemah (±30.000 baris) dipecah di folder `penerjemah_bagian/`, satu b
 | `kemasan_arsip` | arsip RGSS, `package.nw`, `app.asar` |
 | `deteksi_engine` | `deteksi_game()` |
 | `pengaman_inject` | `tag_sama()`: kode game di terjemahan wajib sama dengan aslinya |
-| `tyrano`, `rpgm_mv_mz`, `rpgm_xp_vx_ace`, `rpgm_2000_2003`, `wolf_rpg` | ekstrak/inject per engine |
+| `tyrano`, `rpgm_mv_mz`, `rpgm_xp_vx_ace`, `rgss_python`, `rpgm_2000_2003`, `wolf_rpg` | ekstrak/inject per engine (`rgss_python` = RPG Maker XP/VX/Ace tanpa Ruby) |
 | `ai` | Gemini/Groq/OpenRouter, banyak key, kuota, cooldown |
 | `penerjemahan` | `terjemah()`: batch, prompt, konteks tokoh, istilah |
 | `renpy`, `kirikiri`, `vn_umum`, `vn_*`, `vn_twine` | engine VN (`vn_umum` berisi fungsi bersama); daftar di `daftar_engine_vn` (`VN_ENGINE`) |

@@ -2,7 +2,7 @@
 # di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
 # sebelumnya langsung bisa dipakai.
 # ==========================================================
-# RPG MAKER XP / VX / VX ACE  (Marshal Ruby lewat Ruby asli)
+# RPG MAKER XP / VX / VX ACE  (bawaan lewat Python di rgss_python.py; skrip Ruby di sini bila dipilih)
 # ==========================================================
 RUBY_HELPER = r'''# -*- coding: utf-8 -*-
 # Dibuat otomatis oleh penerjemah.py. Membaca/menulis file Marshal RPG Maker dengan aman.
@@ -437,21 +437,23 @@ def _layak_cakupan(t, jepang):
 def rgss_cakupan(pr):
     """Bandingkan semua string di folder Data (+ Scripts) dengan yang sudah diekstrak. Tulis cakupan.txt."""
     data_dir = ci(pr.root, "data")
-    ruby = cari_ruby()
-    if not data_dir or not ruby:
-        print("Folder Data atau Ruby tidak ditemukan.")
+    if not data_dir:
+        print("Folder Data tidak ditemukan.")
         return
-    helper = os.path.join(pr.kerja, "rgss_cakupan.rb")
-    with open(helper, "w", encoding="utf-8") as f:
-        f.write(RUBY_CAKUPAN)
-    f_out = os.path.join(pr.kerja, "_cakupan.json")
     print("Memindai semua string di folder Data (bisa agak lama)...")
-    r = subprocess.run([ruby, helper, data_dir, f_out], capture_output=True, text=True, encoding="utf-8")
-    if not os.path.exists(f_out):
-        print("Ruby gagal: " + (r.stderr or r.stdout)[:400])
-        return
-    hasil = baca_json(f_out)
-    os.remove(f_out)
+    if rgss_pakai_ruby():
+        helper = os.path.join(pr.kerja, "rgss_cakupan.rb")
+        with open(helper, "w", encoding="utf-8") as f:
+            f.write(RUBY_CAKUPAN)
+        f_out = os.path.join(pr.kerja, "_cakupan.json")
+        r = subprocess.run([cari_ruby(), helper, data_dir, f_out], capture_output=True, text=True, encoding="utf-8")
+        if not os.path.exists(f_out):
+            print("Ruby gagal: " + (r.stderr or r.stdout)[:400])
+            return
+        hasil = baca_json(f_out)
+        os.remove(f_out)
+    else:
+        hasil = rgss_cakupan_python(data_dir)
     entries = muat_teks(pr)["entries"] if ada_teks(pr) else []
     tj = muat_tinjau(pr) or {}
     sudah, di_tinjau = set(), set()
@@ -536,9 +538,10 @@ def rgss_urutan_file(data_dir, ext):
 
 
 def jalankan_ruby(pr, spec):
+    """Ekstrak/inject file data RGSS. Bawaan lewat Python (rgss_python.py, tanpa Ruby); Ruby hanya bila dipilih."""
+    if not rgss_pakai_ruby():
+        return rgss_jalankan_python(spec)
     ruby = cari_ruby()
-    if not ruby:
-        raise RuntimeError("Ruby belum terpasang. Di Termux jalankan: pkg install ruby")
     helper = os.path.join(pr.kerja, "rgss_helper.rb")
     with open(helper, "w", encoding="utf-8") as f:
         f.write(RUBY_HELPER)

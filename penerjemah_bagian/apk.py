@@ -150,7 +150,6 @@ def apk_cek(path):
     elif ada(r"game\.rgss[23]?a?d?$") or ada(r"data/.*\.(rvdata2|rvdata|rxdata)$"):
         e = "RGSS"
         hasil["status"] = "bisa"
-        ket.append("RPG Maker XP/VX/Ace perlu Ruby di Termux: pkg install ruby")
     elif ada(r"(^|/)assets/project\.binary$") or ada(r"(^|/)assets/.*\.pck$") or any("libgodot" in x for x in libs):
         e = "GODOT"
         enkrip = False

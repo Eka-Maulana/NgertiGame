@@ -251,6 +251,10 @@ class RHash(dict):
     default = None
 
 
+class RFloat(float):
+    mentah = None
+
+
 class _MarshalBaca:
     def __init__(self, data, pos=0):
         self.d, self.p, self.sym, self.obj = data, pos, [], []
@@ -289,9 +293,10 @@ class _MarshalBaca:
             return s
         if t == "I":
             s = self.symbol()
+            iv = []
             for _ in range(self.int_()):
-                self.symbol()
-                self.baca()
+                iv.append((self.symbol(), self.baca()))
+            s.iv = iv                                  # simbol non-ASCII (:E true): ditulis lagi dengan ivar yang sama
             return s
         raise ValueError(f"simbol tidak dikenal {t!r}")
 
@@ -328,8 +333,11 @@ class _MarshalBaca:
         if t == '"':
             return self.daftar(RStr(self.byt()))
         if t == "f":
-            s = self.byt().decode()
-            return self.daftar(float({"inf": "inf", "-inf": "-inf", "nan": "nan"}.get(s, s)))
+            mentah = self.byt()
+            s = mentah.split(b"\0")[0].decode()
+            f = RFloat(float({"inf": "inf", "-inf": "-inf", "nan": "nan"}.get(s, s)))
+            f.mentah = mentah                          # tulis ulang persis seperti asli (format angka tiap versi Ruby beda)
+            return self.daftar(f)
         if t == "l":
             tanda = chr(self.b())
             n = self.int_()
@@ -423,8 +431,16 @@ class _MarshalTulis:
             self.int_(self.sym[s])
             return
         self.sym[s] = len(self.sym)
+        iv = getattr(s, "iv", None)
+        if iv:
+            self.out += b"I"
         self.out += b":"
         self.byt(s.encode("utf-8"))
+        if iv:
+            self.int_(len(iv))
+            for k, v in iv:
+                self.symbol(k)
+                self.tulis(v)
 
     def link(self, o):
         if id(o) in self.obj:
@@ -459,6 +475,10 @@ class _MarshalTulis:
             if self.link(o):
                 return
             self.out += b"f"
+            m = getattr(o, "mentah", None)
+            if m is not None:
+                self.byt(m)
+                return
             s = "inf" if o == float("inf") else "-inf" if o == float("-inf") else "nan" if o != o else repr(o)
             if s.endswith(".0"):
                 s = s[:-2]
