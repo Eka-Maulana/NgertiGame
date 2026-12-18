@@ -975,6 +975,18 @@ open(os.path.join(g, "Data", "BasicData", "CDataBase.dat"), "wb").write(kp + P.w
 open(os.path.join(g, "Data", "BasicData", "Game.dat"), "wb").write(b"\0" * 8)
 open(os.path.join(g, "Game.exe"), "wb").write(b"MZ")
 
+
+# Wolf terkemas: isi Data/ yang sama dalam Data.wolf (DXA v8, kunci bawaan) lewat inti Rust (fenriir)
+_inti = P.inti_rust()
+if _inti and _inti.ada("wolf_arsip_buat"):
+    g2 = os.path.join(R, "WolfArsip"); os.makedirs(g2)
+    shutil.copy(os.path.join(g, "Game.exe"), g2)
+    _f = {}
+    for _r, _, _fs in os.walk(os.path.join(g, "Data")):
+        for _x in _fs:
+            _p = os.path.join(_r, _x)
+            _f[os.path.relpath(_p, os.path.join(g, "Data")).replace(os.sep, "/").encode()] = open(_p, "rb").read()
+    open(os.path.join(g2, "Data.wolf"), "wb").write(_inti.wolf_arsip_buat(_f, 8))
 # ---------------- Unreal Engine (.locres lepas + .pak v11 terkompres zlib)
 import hashlib as _hl, zlib
 def ue_lr(versi, isi):

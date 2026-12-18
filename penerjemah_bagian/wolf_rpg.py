@@ -4,7 +4,9 @@
 # ---------------------------------------------------------- Wolf RPG Editor (data lepas: Data/MapData/*.mps,
 # Data/BasicData/CommonEvent.dat, *DataBase.dat). Struktur diurai hanya untuk MENCARI posisi string; string lalu
 # diganti di tempat (panjang string tersimpan lokal, tidak ada offset global), sehingga bagian lain file utuh.
-# Arsip .wolf (terkemas/terenkripsi) perlu dibongkar dulu dengan alat seperti UberWolf/WolfDec.
+# Arsip .wolf (DXA v5/v6/v8, kunci bawaan Wolf) dan lapisan enkripsi/kompresi file data (2.x, 3.x LZ4, 3.x Pro)
+# dibuka lewat inti Rust (pustaka fenriir); tanpa inti Rust hanya data lepas yang bisa. Teks UTF-8 (Wolf 3.x)
+# dikenali dari byte 'U' di penanda file.
 KODE_WOLF = re.compile(r"\\(?:cself|cdb|udb|sdb|self|sys|space|ax|ay|font|img|ruby|[a-zA-Z])\[[^\]\n]*\]"
                        r"|\\[-.^|!<>_EN]|<[CLR]>|\\\\")
 WOLF_MAGIC_PETA = b"WOLFM"
@@ -215,12 +217,61 @@ def wolf_urai_db(isi, terenkripsi, enc, label):
     return r.str
 
 
+WOLF_JENIS_FENRIIR = {"ce": 1, "db": 2, "peta": 4}
+_WOLF_UTF8_INDEKS = {"peta": 16, "ce": 5, "db": 5}      # posisi byte penanda yang jadi 'U' di file UTF-8 (isi terbuka)
+
+
+def wolf_arsip(root):
+    """Arsip .wolf game: Data.wolf (2.x) atau Data/*.wolf (3.x: BasicData.wolf, MapData.wolf, ...)."""
+    out = []
+    a = ci(root, "Data.wolf")
+    if a and os.path.isfile(a):
+        out.append(a)
+    data = ci(root, "Data")
+    if data and os.path.isdir(data):
+        out += sorted(os.path.join(data, f) for f in os.listdir(data)
+                      if f.lower().endswith(".wolf") and os.path.isfile(os.path.join(data, f)))
+    return out
+
+
+def _wolf_nama(b):
+    try:
+        return b.decode("utf-8")
+    except UnicodeDecodeError:
+        return b.decode("cp932", "replace")
+
+
+def _wolf_jenis(nama):
+    low = nama.lower().replace("\\", "/")
+    if low.endswith(".mps"):
+        return "peta"
+    if low.endswith("commonevent.dat"):
+        return "ce"
+    if low.endswith("database.dat"):
+        return "db"
+    return None
+
+
+def _wolf_isi_arsip(pr, rel_arsip):
+    """Isi arsip .wolf dari salinan ASLI: {nama: (nama_bytes, isi)}; di-cache per proses."""
+    cache = pr.__dict__.setdefault("_wolf_arsip", {})
+    if rel_arsip not in cache:
+        inti = inti_rust()
+        if not (inti and inti.ada("wolf_arsip_buka")):
+            raise ValueError("arsip .wolf butuh inti Rust (ngerti_core) versi baru")
+        raw = _baca(pr.cadangkan(os.path.join(pr.root, rel_arsip)), "rb")
+        cache[rel_arsip] = {_wolf_nama(n).replace("\\", "/"): (n, isi) for n, isi in inti.wolf_arsip_buka(raw)}
+    return cache[rel_arsip]
+
+
 def wolf_dir(pr):
     data = ci(pr.root, "Data")
     return data
 
 
 def wolf_cek(d, isi):
+    if wolf_arsip(d) and (ci(d, "Game.exe") or ci(d, "GamePro.exe") or ci(d, "Config.exe") or ci(d, "Data")):
+        return True
     data = ci(d, "Data")
     if not data or not os.path.isdir(data):
         return False
@@ -229,10 +280,24 @@ def wolf_cek(d, isi):
 
 
 def wolf_file(pr):
-    """-> [(rel, jenis)] jenis: peta | ce | db"""
+    """-> [(rel, jenis)] jenis: peta | ce | db. File di arsip .wolf: rel = '<arsip>::<nama di arsip>'.
+    Bila data lepas ada, itu yang dipakai (game memuatnya lebih dulu)."""
     data = wolf_dir(pr)
     out = []
-    basic, peta = ci(data, "BasicData"), ci(data, "MapData")
+    basic, peta = (ci(data, "BasicData"), ci(data, "MapData")) if data else (None, None)
+    if not (basic and os.path.isdir(basic)):
+        for a in wolf_arsip(pr.root):
+            rel_a = os.path.relpath(a, pr.root).replace(os.sep, "/")
+            try:
+                isi = _wolf_isi_arsip(pr, rel_a)
+            except ValueError as ex:
+                print(f"  [!] {rel_a} tidak bisa dibuka: {ex}")
+                continue
+            for nama in sorted(isi):
+                j = _wolf_jenis(nama)
+                if j:
+                    out.append((f"{rel_a}::{nama}", j))
+        return out
     if basic:
         for f in sorted(os.listdir(basic)):
             low = f.lower()
@@ -248,12 +313,49 @@ def wolf_file(pr):
     return out
 
 
-def _wolf_urai(pr, rel, jenis, enc):
-    raw = _baca(pr.cadangkan(os.path.join(pr.root, rel)), "rb")
+def _wolf_raw(pr, rel):
+    if "::" in rel:
+        a, nama = rel.split("::", 1)
+        return _wolf_isi_arsip(pr, a)[nama][1]
+    return _baca(pr.cadangkan(os.path.join(pr.root, rel)), "rb")
+
+
+def _wolf_urai_isi(raw, jenis, enc):
     if jenis == "db":
         kepala, isi, kunci = wolf_buka_db(raw)
         return wolf_urai_db(isi, kunci, enc, "DB"), (kepala, isi, kunci)
     return (wolf_urai_peta if jenis == "peta" else wolf_urai_ce)(raw, enc), (b"", raw, False)
+
+
+def _wolf_urai(pr, rel, jenis, enc):
+    """-> (daftar_string, (kepala, isi, kunci), lapis). lapis = None untuk file biasa, atau
+    {"raw": file_asli, "enc": ...} bila isinya dibuka lewat fenriir (enkripsi/kompresi 3.x, teks UTF-8)."""
+    raw = _wolf_raw(pr, rel)
+    try:
+        d, x = _wolf_urai_isi(raw, jenis, enc)
+        return d, x, None
+    except (ValueError, IndexError, struct.error) as ex0:
+        inti = inti_rust()
+        if not (inti and inti.ada("wolf_data_buka")):
+            raise
+        try:
+            utf8, berlapis, isi = inti.wolf_data_buka(raw, WOLF_JENIS_FENRIIR[jenis])
+        except ValueError:
+            raise ex0
+        # fenriir melepas byte 0 di depan CE/database; pengurai Python mengharapkannya, jadi dipasang lagi sementara
+        tambah = b"\0" if jenis in ("ce", "db") and isi[:1] == b"\x57" else b""
+        buf = bytearray(tambah + isi)
+        k = _WOLF_UTF8_INDEKS[jenis] + len(tambah)
+        utf8 = utf8 or (len(buf) > k and buf[k] == 0x55)
+        normal = bytearray(buf)
+        if utf8 and normal[k] == 0x55:
+            normal[k] = 0x00                       # penanda UTF-8 -> bentuk Shift-JIS agar pengurai mengenalinya
+        enc2 = "utf-8" if utf8 else enc
+        d, (kepala, _isi_n, kunci) = _wolf_urai_isi(bytes(normal), jenis, enc2)
+        if kunci or kepala not in (b"", tambah):
+            raise ex0
+        isi_buf = bytes(buf)[len(kepala):]
+        return d, (kepala, isi_buf, False), {"raw": raw, "enc": enc2, "potong": len(tambah)}
 
 
 def _wolf_teks(t):
@@ -269,7 +371,7 @@ def wolf_ekstrak(pr):
     entries, gagal = [], []
     for rel, jenis in wolf_file(pr):
         try:
-            daftar, _ = _wolf_urai(pr, rel, jenis, enc)
+            daftar, _, _ = _wolf_urai(pr, rel, jenis, enc)
         except (ValueError, IndexError, struct.error) as ex:
             gagal.append(f"{rel} ({ex})")
             continue
@@ -295,14 +397,16 @@ def wolf_inject(pr, entries, lap):
             lap.dipakai += 1
     n = 0
     lebar = int(SET.get("wolf_lebar", 50))
+    arsip_ganti = {}                                   # rel arsip -> {nama_bytes: isi baru}
     for rel, jenis in wolf_file(pr):
         ganti = per_file.get(rel)
         if not ganti:
             continue
         try:
-            daftar, (kepala, isi, kunci) = _wolf_urai(pr, rel, jenis, enc)
+            daftar, (kepala, isi, kunci), lapis = _wolf_urai(pr, rel, jenis, enc)
         except (ValueError, IndexError, struct.error):
             continue
+        enc_f = lapis["enc"] if lapis else enc
         out, last = bytearray(), 0
         for awal, uk, t, (path, kind) in daftar:
             if path not in ganti:
@@ -312,14 +416,41 @@ def wolf_inject(pr, entries, lap):
                 tl = "\n".join(bungkus(b, lebar, satukan=False) if b.strip() else b for b in tl.split("\n"))
             if "\r\n" in t:
                 tl = tl.replace("\n", "\r\n")
-            raw = teks_sjis_aman(tl).encode(enc, "replace") + b"\0"
+            raw = (tl.encode("utf-8") if enc_f == "utf-8" else teks_sjis_aman(tl).encode(enc, "replace")) + b"\0"
             out += isi[last:awal] + struct.pack("<i", len(raw)) + raw
             last = awal + uk
         out += isi[last:]
         data = bytes(out)
         if jenis == "db":
             data = kepala + (wolf_crypt(data, [kepala[i] for i in (0, 3, 9)]) if kunci else data)
+        if lapis:
+            data = inti_rust().wolf_data_tutup(lapis["raw"], WOLF_JENIS_FENRIIR[jenis], data[lapis["potong"]:])
+        if "::" in rel:
+            a, nama = rel.split("::", 1)
+            arsip_ganti.setdefault(a, {})[_wolf_isi_arsip(pr, a)[nama][0]] = data
+            continue
         tulis_atomik(os.path.join(pr.root, rel), data)
+        n += 1
+    for a, ganti in arsip_ganti.items():
+        path = os.path.join(pr.root, a)
+        try:
+            baru = inti_rust().wolf_arsip_ganti(_baca(pr.cadangkan(path), "rb"), ganti)
+        except ValueError as ex:
+            print(f"  [!] {a} gagal dibangun ulang ({ex}); arsip asli dipakai.")
+            for e in entries:
+                if e["file"].startswith(a + "::"):
+                    lap.lewati(e, f"{a}: arsip gagal dibangun ulang -> asli dipakai")
+                    lap.dipakai -= 1
+            continue
+        cek = dict(inti_rust().wolf_arsip_buka(baru))
+        if any(cek.get(k) != v for k, v in ganti.items()):
+            print(f"  [!] {a}: isi arsip baru tidak sama setelah dibuka ulang; arsip asli dipakai.")
+            for e in entries:
+                if e["file"].startswith(a + "::"):
+                    lap.lewati(e, f"{a}: verifikasi arsip gagal -> asli dipakai")
+                    lap.dipakai -= 1
+            continue
+        tulis_atomik(path, baru)
         n += 1
     return n
 

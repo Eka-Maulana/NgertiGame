@@ -14,6 +14,8 @@ crate-type = ["cdylib", "rlib"]
 memmap2 = "0.9"
 ruzstd = "0.8"
 aho-corasick = "1.1"
+# Wolf RPG Editor: arsip DXA (.wolf, semua generasi) & enkripsi/kompresi file data 2.x/3.x. WTFPL.
+fenriir = "1.0.0"
 
 [profile.release]
 opt-level = 3

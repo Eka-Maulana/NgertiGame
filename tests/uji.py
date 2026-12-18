@@ -320,6 +320,36 @@ def cek_wolf(g, pr):
         assert len(d) == 4 and not any(jp.search(t) for _, _, t, _ in d)
 jalan("WolfGame", cek_wolf)
 
+def cek_wolf_arsip(g, pr):
+    isi = {n.decode(): b for n, b in P.inti_rust().wolf_arsip_buka(open(os.path.join(g, "Data.wolf"), "rb").read())}
+    print("   Data.wolf:", sorted(isi))
+    jp = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+    st = P.wolf_urai_peta(isi["MapData/Map001.mps"], "cp932")
+    assert len(st) == 4 and not any(jp.search(t) for _, _, t, _ in st), st
+    assert [t for _, _, t, _ in P.wolf_urai_ce(isi["BasicData/CommonEvent.dat"], "cp932")] == ["kata Indonesia"]
+    for f in ("DataBase.dat", "CDataBase.dat"):
+        k, d, kunci = P.wolf_buka_db(isi["BasicData/" + f])
+        assert not any(jp.search(t) for _, _, t, _ in P.wolf_urai_db(d, kunci, "cp932", "DB"))
+    assert "Game.dat" in [n.split("/")[-1] for n in isi], "file lain di arsip tetap ada"
+    assert not os.path.exists(os.path.join(g, "Data")), "arsip tidak dibongkar ke folder game"
+    # Wolf 3.x: penanda 'U' = teks UTF-8. Pengurai Python menolak penandanya; jalur fenriir membukanya, teks
+    # dibaca sebagai UTF-8, lalu Inject menulis UTF-8 dan lapisannya dipasang lagi.
+    ce = bytearray(isi["BasicData/CommonEvent.dat"]); ce[1 + P._WOLF_UTF8_INDEKS["ce"]] = 0x55
+    ce = bytes(ce).replace("kata Indonesia".encode("cp932"), "Kata Ünïcödé".encode("utf-8"))
+    ce = ce[:ce.index("Kata Ünïcödé".encode()) - 4] + P.struct.pack("<i", len("Kata Ünïcödé".encode()) + 1) + ce[ce.index("Kata Ünïcödé".encode()):]
+    class _Pr:
+        root = g
+        def cadangkan(self, p): return p
+    asli_raw, P._wolf_raw = P._wolf_raw, (lambda pr_, rel: ce)
+    try:
+        d, (kepala, isi_b, kunci), lapis = P._wolf_urai(_Pr(), "x", "ce", "cp932")
+    finally:
+        P._wolf_raw = asli_raw
+    assert [t for _, _, t, _ in d] == ["Kata Ünïcödé"] and lapis["enc"] == "utf-8", (d, lapis)
+    assert P.inti_rust().wolf_data_tutup(lapis["raw"], 1, isi_b[lapis["potong"]:]) == ce
+if os.path.isdir(os.path.join(R, "WolfArsip")):
+    jalan("WolfArsip", cek_wolf_arsip)
+
 def ue_teks(b):
     lr = P.ue_locres_baca(b)
     return {f"{ns}::{k}": (t, sh) for ns, _, kv in lr["ns"] for k, _, sh, t in kv}

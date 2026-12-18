@@ -61,7 +61,8 @@ def baca_json_berkas(*a, **k):
 class _IntiRust:
     FUNGSI = ("ng_xor", "ng_rgss_dekripsi", "ng_rgss_ekstrak", "ng_unity_pindai", "ng_zstd_buka", "ng_fastlz_buka",
               "ng_ac_baru", "ng_ac_cari", "ng_ac_hapus", "ng_sig_lzss_buka", "ng_sig_lzss_kemas", "ng_age_lzss",
-              "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka")
+              "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka", "ng_wolf_arsip_buka",
+              "ng_wolf_arsip_ganti", "ng_wolf_arsip_buat", "ng_wolf_data_buka", "ng_wolf_data_tutup")
 
     def __init__(self, lib, path):
         import ctypes as C
@@ -82,7 +83,12 @@ class _IntiRust:
                             ("ng_esc_lzw_buka", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_dsc_buka", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_tlg5_buka", [P, S, S, S, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
-                            ("ng_tlg6_buka", [P, S, S, S, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int)):
+                            ("ng_tlg6_buka", [P, S, S, S, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_wolf_arsip_buka", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_wolf_arsip_ganti", [P, S, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_wolf_arsip_buat", [P, S, C.c_uint32, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_wolf_data_buka", [P, S, C.c_uint32, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_wolf_data_tutup", [P, S, C.c_uint32, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int)):
             if hasattr(lib, n):
                 f = getattr(lib, n)
                 f.argtypes, f.restype = arg, res
@@ -157,6 +163,53 @@ class _IntiRust:
 
     def dsc_buka(self, data):
         return self._hasil(self.lib.ng_dsc_buka, self._buf(data), len(data))
+
+    # --- Wolf RPG lewat fenriir: arsip .wolf & lapisan file data. Galat -> ValueError berisi pesan fenriir.
+    def _wolf(self, fn, *args):
+        C = self.C
+        out, n = C.POINTER(C.c_ubyte)(), C.c_size_t()
+        r = fn(*args, C.byref(out), C.byref(n))
+        try:
+            data = C.string_at(out, n.value) if n.value else b""
+        finally:
+            self.lib.ng_bebas(C.cast(out, C.c_void_p), n.value)
+        if r != 0:
+            raise ValueError(data.decode("utf-8", "replace") or f"kode {r}")
+        return data
+
+    @staticmethod
+    def _wolf_kemas(pasangan):
+        return b"".join(struct.pack("<I", len(x)) + x for a, b in pasangan for x in (a, b))
+
+    @staticmethod
+    def _wolf_urai(data):
+        bag, p = [], 0
+        while p + 4 <= len(data):
+            n = struct.unpack_from("<I", data, p)[0]
+            bag.append(data[p + 4:p + 4 + n])
+            p += 4 + n
+        return list(zip(bag[0::2], bag[1::2]))
+
+    def wolf_arsip_buka(self, arsip):
+        """-> [(nama_bytes, isi)]"""
+        return self._wolf_urai(self._wolf(self.lib.ng_wolf_arsip_buka, self._buf(arsip), len(arsip)))
+
+    def wolf_arsip_ganti(self, arsip, ganti):
+        """ganti: {nama_bytes: isi} -> arsip baru (kunci, urutan & kompresi sama)."""
+        g = self._wolf_kemas(sorted(ganti.items()))
+        return self._wolf(self.lib.ng_wolf_arsip_ganti, self._buf(arsip), len(arsip), self._buf(g), len(g))
+
+    def wolf_arsip_buat(self, berkas, generasi=8):
+        g = self._wolf_kemas(sorted(berkas.items()))
+        return self._wolf(self.lib.ng_wolf_arsip_buat, self._buf(g), len(g), generasi)
+
+    def wolf_data_buka(self, raw, jenis):
+        """-> (utf8, berlapis, isi_terbuka). jenis: 1 CommonEvent, 2 database, 4 peta."""
+        d = self._wolf(self.lib.ng_wolf_data_buka, self._buf(raw), len(raw), jenis)
+        return bool(d[0] & 1), bool(d[0] & 2), d[1:]
+
+    def wolf_data_tutup(self, raw, jenis, isi):
+        return self._wolf(self.lib.ng_wolf_data_tutup, self._buf(raw), len(raw), jenis, self._buf(isi), len(isi))
 
     def tlg_buka(self, versi, data, p, w, h, warna):
         fn = self.lib.ng_tlg6_buka if versi == 6 else self.lib.ng_tlg5_buka
