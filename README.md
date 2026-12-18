@@ -28,6 +28,14 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
+## Versi 1.3.6d
+
+Perbaikan untuk 1.3.6c: APK dari game PC kini memakai terjemahanmu.
+
+| | |
+|---|---|
+| 📦 **Buat APK RPG Maker MV/MZ dan TyranoScript** | APK yang dibangun dari salinan Kecilkan ukuran dulu masih memakai teks bahasa asli. Kini teks, data dan plugin diambil dari hasil Inject terbaru, sedangkan gambar dan audio tetap versi kecil. |
+
 ## Versi 1.3.6c
 
 Perbaikan untuk 1.3.6b: bahasa sumber yang kamu atur kini selalu dihormati.
