@@ -542,7 +542,7 @@ var $=function(i){return document.getElementById(i)};
 var data=null,nama="translate.json",daftar=[],pos=0,awal=[],edit={},kotor=false,kunciDraf="",stat=[],jmlMasalah=0,mut=[],jmlMutu=0,istilah=[];
 // format file: "bagian" (teks/*.json per bagian, berisi grup), "datar" (translate.json lama / perlu_tinjau/skrip_dan_komentar.json)
 var asal=null,fmt="datar",fitur={},grupOf=[],awalMeta=[],ubahMeta={},kembar={};
-var KUNCI_META=["pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali","tanda","tl_kunci","catatan"];
+var KUNCI_META=["pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali","tanda","tl_kunci","catatan","dilewati","kode_aset","bukan_kode","tl_sebelum_kode"];
 var NILAI={benar:["✓ Benar","terjemahan sudah benar"],netral:["✎ Netral","sedikit kurang benar, kamu sunting"],khusus:["◆ Khusus","hanya untuk game/konteks ini"],setara:["= Setara","sama dengan teks asli"]};
 var SUMBER={ai:"🤖 dari AI",kamus_lokal:"📘 dari kamus game ini",kamus_global:"🌐 dari kamus semua game",kembar:"⧉ disalin dari kalimat kembar",manual:"✎ diketik manual",mesin:"🌐 dari mesin (Google/DeepL)",ai_bantu:"✨ dipilih dari saran AI"};
 var TANDA_B={kunci:["🔴","Jangan diterjemahkan"],ulang:["🟡","Terjemahkan ulang"],cek:["🔵","Cek nanti"],ok:["🟢","Sudah oke"]};
@@ -892,7 +892,7 @@ function tampil(){
   if(punya("wajah")&&e.wajah) m+=' <span class="chip am" title="Dialog berfoto wajah: area teks lebih sempit, baris dibungkus lebih pendek">berfoto wajah</span>';
   if(e.lain) m+=' <span class="chip am">bahasa lain</span>';
   if(CAK&&CAK[e.id]) m+=' <span class="chip" title="Baris ini pernah tampil saat Uji main">👁 sudah tampil di game</span>';
-  if(e.dilewati) m+=' <span class="chip am">dilewati</span>';
+  if(e.dilewati) m+=' <span class="chip am"'+(e.kode_aset?' title="Baris kode/susunan aset: tidak diterjemahkan"':'')+'>'+(e.kode_aset?'kode aset · dilewati':'dilewati')+'</span>';
   if(e.sumber&&SUMBER[e.sumber]) m+=' <span class="chip">'+SUMBER[e.sumber]+'</span>';
   if(e.pilih_ai) m+=' <span class="chip am">'+(e.pilih_ai==="baru"?"AI menerjemahkan baru":"AI memilih arti "+esc(e.pilih_ai))+'</span>';
   if(e.disesuaikan) m+=' <span class="chip am">tanda baca disesuaikan</span>';
@@ -942,6 +942,7 @@ function status(i){
   }else if(e.lain&&st.s!=="error"){
     b='<div class="ban nt"><span class="ic">🌐</span><div><b>Bahasa lain</b>Teks ini bukan bahasa utama game, jadi dibiarkan seperti aslinya. Bila keliru, tekan <b>Bukan bahasa lain</b> di bawah.</div></div>';
   }
+  if(e.dilewati&&e.kode_aset){b='<div class="ban nt"><span class="ic">⚙</span><div><b>Baris kode game, bukan kalimat</b>Isinya susunan aset (mis. potongan gambar wajah atau jalur file). Dibiarkan sama seperti aslinya agar game tidak rusak, dan tidak dikirim ke AI atau mesin. Bila keliru, tekan <b>Bukan kode: terjemahkan</b> di bawah.</div></div>';d=""}
   if(e.tanda==="kunci"){b='<div class="ban nt"><span class="ic">🔒</span><div><b>Ditandai: jangan diterjemahkan</b>Teks asli dipakai di game; AI dan mesin melewatinya. Untuk mengubahnya, ketuk tanda 🔴 di atas lalu pilih <b>Lepas tanda</b>.</div></div>';d=""}
   $("tl").readOnly=e.tanda==="kunci";
   $("ban").innerHTML=b;$("det").innerHTML=d;
@@ -1060,6 +1061,8 @@ function panelExtra(i){
     if(e.dirujuk&&e.dirujuk.length) h+='<span class="sv">Ditemukan di:</span><ul>'+e.dirujuk.map(function(x){return "<li>"+esc(x)+"</li>"}).join("")+'</ul>';
     if(e.boleh===true&&!(e.translation||"").trim()) h+='<span class="sv">Sudah disetujui. Isi terjemahannya di sini, atau jalankan menu 2 agar AI menerjemahkannya.</span>';
   }
+  if(e.dilewati&&e.kode_aset) h+='<div class="r"><button class="btn" id="xBukanKode">Bukan kode: terjemahkan</button><span class="sv">Baris akan kembali ke bagian asalnya dan ikut diterjemahkan.</span></div>';
+  else if(e.bukan_kode) h+='<div class="r"><span class="sv">Ditandai <b>bukan kode</b>: akan diterjemahkan.</span><button class="btn" id="xKode">Batalkan</button></div>';
   if(punya("kembalikan_ke_bagian")||e.lain||e.bukan_lain){
     if(e.lain) h+='<div class="r"><button class="btn" id="xBukanLain">Bukan bahasa lain: terjemahkan</button><span class="sv">Baris akan kembali ke bagian asalnya dan diterjemahkan di menu 2.</span></div>';
     else if(e.bukan_lain) h+='<div class="r"><span class="sv">Ditandai <b>bukan bahasa lain</b>: akan diterjemahkan.</span><button class="btn" id="xLain">Batalkan</button></div>';
@@ -1124,7 +1127,11 @@ $("ext").onclick=function(ev){
     });
     kembarBuka=-1;hitungSemua();hitungan();tandai();simpanDraf();status(i);
     $("sv").textContent=n+" kalimat kembar diperbarui · belum disimpan";return}
-  if(id==="xBukanLain") ubahMetaEntri(i,function(e){delete e.lain;e.bukan_lain=true;if((e.translation||"")===e.original) e.translation=""});
+  if(id==="xBukanKode") ubahMetaEntri(i,function(e){delete e.dilewati;delete e.kode_aset;e.bukan_kode=true;
+    if(e.tl_sebelum_kode){e.translation=e.tl_sebelum_kode;delete e.tl_sebelum_kode} else if((e.translation||"")===e.original) e.translation=""});
+  else if(id==="xKode") ubahMetaEntri(i,function(e){delete e.bukan_kode;e.dilewati=e.kode_aset=true;
+    var t=e.translation||"";if(t!==e.original){if(t.trim()) e.tl_sebelum_kode=t;e.translation=e.original}});
+  else if(id==="xBukanLain") ubahMetaEntri(i,function(e){delete e.lain;e.bukan_lain=true;if((e.translation||"")===e.original) e.translation=""});
   else if(id==="xLain") ubahMetaEntri(i,function(e){delete e.bukan_lain;e.lain=true;if(!(e.translation||"").trim()) e.translation=e.original});
 };
 $("ext").onchange=function(ev){

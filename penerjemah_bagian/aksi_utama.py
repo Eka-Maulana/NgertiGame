@@ -128,7 +128,7 @@ def _aksi_ekstrak(pr):
             if o.get("translation"):
                 e["translation"] = o["translation"]
                 dipulihkan += 1
-            for k in ("lain", "boleh", "bukan_lain", "kamus", "sumber", "tl_ai", "pilih_ai", "disesuaikan", "opsi_arti",
+            for k in ("lain", "boleh", "bukan_lain", "bukan_kode", "tl_sebelum_kode", "kamus", "sumber", "tl_ai", "pilih_ai", "disesuaikan", "opsi_arti",
                       "ui_kembali", "tanda", "tl_kunci", "catatan", "asli_lama", "tl_lama"):
                 if o.get(k) is not None:
                     e[k] = o[k]
@@ -137,6 +137,7 @@ def _aksi_ekstrak(pr):
         pr._laporan_versi = bawa_terjemahan_pindah(entries, [e for e in lama["entries"] if e.get("kind") != "lolos"], peta)
         entries.extend(dict(e) for e in lama["entries"] if e.get("kind") == "lolos")   # teks lolos dari Uji main tetap ada
         dipulihkan += pr._laporan_versi["dipindah"]
+    rapikan_kode_aset(entries)                     # terjemahan lama baris kode aset tidak ikut disuntik
     data_baru = {"engine": pr.engine, "varian": pr.varian, "info_wajah": 1, "entries": entries}
     if pr.engine in ("MV", "MZ", "RGSS"):
         try:

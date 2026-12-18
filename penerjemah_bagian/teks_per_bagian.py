@@ -18,7 +18,8 @@ INFO_JENIS = {   # jenis -> (fitur untuk menu editor, keterangan)
     "bahasa_lain": (["grup", "kembalikan_ke_bagian"], "Baris yang bukan bahasa sumber; dibiarkan apa adanya."),
     "tinjau": (["grup", "setujui", "alasan", "lokasi_rujukan"],
                "Belum diterjemahkan/disuntik sampai disetujui (\"boleh\": true)."),
-    "dilewati": (["grup"], "Hanya kode/angka/simbol atau data biner: disalin apa adanya, tidak dikirim ke AI."),
+    "dilewati": (["grup"], "Hanya kode/angka/simbol, data biner, atau baris kode aset (mis. susunan potret "
+                           "BASE/HD/FC/EYE>SAD): disalin apa adanya, tidak dikirim ke AI/mesin, tidak diubah saat Inject."),
     "tabel": (["grup", "batas_panjang"], "Tabel terjemahan bawaan game: isi satu bahasa yang ada diganti bahasa Indonesia "
               "(di dalam game pilih bahasa itu)."),
     "lolos": (["grup"], "Teks yang tampil di game tetapi tidak ikut terambil (dibuat plugin/kode game), tertangkap saat Uji main. "
@@ -65,15 +66,71 @@ def grup_dari_path(e):
     return "(umum)"
 
 
+# Baris kode aset: susunan potret/sprite, jalur sumber daya, daftar parameter yang tersimpan sebagai string biasa
+# (umum di MonoBehaviour Unity), mis. "Queen.{q_default},BASE/HD/FC+NOSE,BASE/HD/FC/EYE>SAD". Bukan kalimat: bila
+# diterjemahkan, potret/sprite gagal dimuat. Sengaja ketat: dialog normal hampir selalu berspasi/bertanda baca biasa.
+_RE_TOKEN_KODE = re.compile(r"[\w.{}\[\]/<>+\-=:#@*~$%]+", re.A)
+_RE_JALUR_BESAR = re.compile(r"(?:^|[^A-Za-z0-9_])[A-Z0-9_]{2,}(?:/[A-Za-z0-9_\-]+)+", re.A)
+
+
+def _token_kode(t):
+    """Satu potongan (dipisah koma) tampak seperti kode: jalur berhuruf besar, >=2 garis miring, '>' antar kata,
+    placeholder {nama} atau nama=nilai."""
+    return bool(_RE_JALUR_BESAR.search(t) or t.count("/") >= 2 or re.search(r"\w>\w", t)
+                or re.search(r"\{[A-Za-z_]\w*\}", t) or re.search(r"\w=\w", t))
+
+
+def baris_kode_aset(s):
+    """True bila string adalah baris kode/susunan aset (lihat di atas), bukan teks untuk pemain."""
+    s = re.sub(r"\s*([,;|])\s*", r"\1", (s or "").strip())
+    if len(s) < 6 or re.search(r"\s", s) or not s.isascii() or not re.search(r"[/>{]", s):
+        return False
+    tok = [t for t in re.split(r"[,;|]", s) if t]
+    if not tok or not all(_RE_TOKEN_KODE.fullmatch(t) for t in tok):
+        return False
+    if len(tok) == 1:                      # satu jalur: >=3 garis miring, atau >=2 ditambah operator > / +
+        t = tok[0]
+        return bool(re.fullmatch(r"[\w.\-]+(?:/[\w.\-]+){3,}", t, re.A)
+                    or (t.count("/") >= 2 and re.search(r"\w[>+]\w", t) and _RE_JALUR_BESAR.search(t)))
+    n = sum(_token_kode(t) for t in tok)
+    return n >= 2 and n * 2 >= len(tok)
+
+
+def rapikan_kode_aset(entries):
+    """Tandai baris kode aset sebagai dilewati (bagian dilewati.json, teks asli dipakai). Terjemahan lama yang
+    berbeda disimpan di 'tl_sebelum_kode' agar bisa dikembalikan dari editor ('Bukan kode: terjemahkan').
+    Baris yang ditandai 'bukan_kode' di editor tidak disentuh. -> jumlah entri yang berubah."""
+    n = 0
+    for e in entries:
+        if e.get("bukan_kode") or e.get("lain") or e.get("kind") == "lolos":
+            continue
+        o = e.get("original") or ""
+        if not baris_kode_aset(o):
+            continue
+        ubah = not (e.get("dilewati") and e.get("kode_aset"))
+        e["dilewati"] = e["kode_aset"] = True
+        t = e.get("translation") or ""
+        if t != o:
+            if t.strip():
+                e["tl_sebelum_kode"] = t
+            e["translation"] = o
+            ubah = True
+        n += ubah
+    return n
+
+
 def tandai_dilewati(entries, pola, engine):
     """Poin 11b: teks event yang isinya hanya kode/angka/simbol ("---", "???", "1F", "\\C[2]\\C[0]") dan data biner
     -> bagian dilewati.json, disalin apa adanya tanpa AI. Database & System tidak disaring."""
     n = 0
     for e in entries:
         e.pop("dilewati", None)
+        e.pop("kode_aset", None)
         o = e.get("original", "")
         if bukan_teks(o):
             e["dilewati"] = True
+        elif not e.get("bukan_kode") and baris_kode_aset(o):
+            e["dilewati"] = e["kode_aset"] = True
         elif engine in ("MV", "MZ", "RGSS") and e.get("kind") in ("dialog", "pilihan", "nama"):
             v = re.sub(r"\s+", "", pola.sub("", o))
             if not HURUF.search(v) or re.fullmatch(r"[A-Za-z]?\d+[A-Za-z]{0,2}", v):
@@ -209,6 +266,11 @@ def muat_teks(pr):
     n = jurnal_terapkan(pr, entries, sumber)
     if n:
         print(f"[Info] {n} terjemahan dari proses yang terhenti dipulihkan dari jurnal; tersimpan pada simpan berikutnya.")
+    k = rapikan_kode_aset(entries)
+    if k:                                  # proyek lama: pindahkan baris kode aset ke dilewati.json sekali saja
+        print(f"[Info] {k} baris kode aset (mis. susunan potret) dipindah ke bagian Dilewati: tidak diterjemahkan, "
+              f"teks asli dipakai. Bila keliru, buka bagian itu di editor lalu tekan 'Bukan kode: terjemahkan'.")
+        simpan_teks(pr, data)
     return data
 
 
