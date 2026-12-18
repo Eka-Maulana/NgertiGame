@@ -2534,6 +2534,48 @@ def _kompres_dulu(pr, opsi):
     return True
 
 
+def sumber_segar_android(pr, kecil):
+    """Salinan _android (hasil Kecilkan ukuran) hanya potret saat dikompres: data teks (data/*.json, js/plugins.js,
+    plugin buatan Inject) di sana bisa masih bahasa asli. -> (pilih {rel: path_folder_game}, buang set(rel)).
+    rel relatif terhadap akar folder game/salinan. Non-media selalu diambil dari folder game (hasil Inject terbaru);
+    media diambil dari folder game hanya bila Inject/terjemahan gambar mengubahnya (selain itu versi kecil dipakai).
+    File non-media yang sudah tidak ada di folder game (mis. plugin terjemahan setelah Pulihkan) tidak ikut."""
+    berubah = {r for _, _, r in file_berubah(pr)}
+    berubah |= {os.path.relpath(x, pr.folder).replace(os.sep, "/") for x in pr.daftar_dibuat() if os.path.isfile(x)}
+    bb, bd, _ = file_khusus_pc(pr)
+    pilih, buang = {}, set()
+
+    eks_media = tuple(EKS_ENKRIP_MV) + EKS_PNG_K + EKS_AUDIO_K + EKS_VIDEO_K     # yang bisa dikecilkan (menu 15)
+
+    def media(rel):
+        return rel.lower().endswith(eks_media)
+
+    for r, ds, fs in os.walk(kecil):
+        ds[:] = [x for x in ds if not x.startswith("_")]
+        for f in fs:
+            rel = os.path.relpath(os.path.join(r, f), kecil).replace(os.sep, "/")
+            g = os.path.join(pr.folder, *rel.split("/"))
+            if media(rel):
+                if rel in berubah and os.path.isfile(g):
+                    pilih[rel] = g
+            elif os.path.isfile(g):
+                pilih[rel] = g
+            elif not rel.lower().endswith(".oct_tmp"):
+                buang.add(rel)
+    for r, ds, fs in os.walk(pr.folder):
+        ds[:] = [x for x in ds if not x.startswith(("_", "."))]
+        for f in fs:
+            g = os.path.join(r, f)
+            rel = os.path.relpath(g, pr.folder).replace(os.sep, "/")
+            if rel in pilih or os.path.exists(os.path.join(kecil, *rel.split("/"))):
+                continue
+            if f == APK_INFO or rel in bb or any(rel == d or rel.startswith(d + "/") for d in bd):
+                continue
+            if not media(rel) or rel in berubah:
+                pilih[rel] = g                              # file baru sejak dikompres (mis. plugin terjemahan)
+    return pilih, buang
+
+
 def aksi_apk_web(pr, opsi=None):
     """Bangun APK Android dari game PC HTML5 (RPG Maker MV/MZ, TyranoScript) dengan templat pembungkus WebView.
     opsi (untuk uji/otomatis): {sumber: 'asli'|'kecil', nama, orientasi: landscape|portrait|sensor}."""
@@ -2628,43 +2670,66 @@ def aksi_apk_web(pr, opsi=None):
 
     ada_m4a, n_file, total = False, 0, 0
     buang_audio, hemat_audio = audio_kembar_dibuang(root, pr.engine), 0
+    berkas = []                                          # [(path_sumber, rel terhadap root)]
     for akar, ds, fs in os.walk(root):
         rel_akar = os.path.relpath(akar, root).replace(os.sep, "/")
         atas = rel_akar == "."
         ds[:] = sorted(d for d in ds if not d.startswith(".") and not (atas and d.lower() in _NWJS_DIR))
         for f in sorted(fs):
-            fl = f.lower()
-            if atas and (fl.endswith(_NWJS_EXT) or fl in _NWJS_BERKAS):
+            berkas.append((os.path.join(akar, f), f if atas else f"{rel_akar}/{f}"))
+    if sumber != pr.folder:
+        pilih, buang = sumber_segar_android(pr, sumber)
+        awal_root = os.path.relpath(root, sumber).replace(os.sep, "/")
+        awal_root = "" if awal_root == "." else awal_root + "/"
+        segar, ada = [], set()
+        for p, rel in berkas:
+            rk = awal_root + rel
+            ada.add(rk)
+            if rk in buang:
                 continue
-            if fl in (APK_INFO.lower(), "thumbs.db", "desktop.ini") or fl.endswith((".bak", ".tmp")):
-                continue
-            p = os.path.join(akar, f)
-            rel = f if atas else f"{rel_akar}/{f}"
-            if rel.lower() in buang_audio:            # kembaran format yang tidak dipakai engine di HP
-                hemat_audio += os.path.getsize(p)
-                continue
-            if fl.endswith((".m4a", ".m4a_", ".rpgmvm")):
-                ada_m4a = True
-            nama = "assets/www/" + rel
-            wkt = _dos_waktu(zipfile.ZipInfo(date_time=time.localtime(os.path.getmtime(p))[:6]))
-            if rel.lower() == "index.html":
-                html = _sisip_skrip(sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg),
-                                    "oct_android.js")
-                if font_cfg:
-                    html = _sisip_skrip(html, "oct_font.js")
-                isi.append(_entri_baru(nama, html, 8, wkt))
-            elif rel.lower() in ("js/ocg_gamepad.js", "js/ocg_menu.js", "oct_font.js"):
-                continue
-            elif rel.lower() == "js/plugins.js" and rpgm and kontrol != "gamepad":
-                data_pl, mati = matikan_plugin_mouse(_baca_byte(p))
-                if mati:
-                    print("  Plugin pemblokir sentuh dimatikan (mode layar sentuh): " + ", ".join(mati))
-                isi.append(_entri_baru(nama, data_pl, 8, wkt))
-            else:
-                m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
-                isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_dari_berkas(n, p, m, w))
-            n_file += 1
-            total += os.path.getsize(p)
+            segar.append((pilih.get(rk, p), rel))
+        for rk, g in sorted(pilih.items()):
+            if rk not in ada and rk.startswith(awal_root) and "/." not in "/" + rk:
+                segar.append((g, rk[len(awal_root):]))
+        n_segar = sum(1 for p, _ in segar if not p.startswith(sumber + os.sep))
+        berkas = segar
+        print(f"  Teks & data diambil dari folder game (hasil Inject terbaru): {n_segar} file; "
+              f"media memakai versi yang sudah dikecilkan.")
+    for p, rel in berkas:
+        f = rel.rsplit("/", 1)[-1]
+        fl = f.lower()
+        atas = "/" not in rel
+        if atas and (fl.endswith(_NWJS_EXT) or fl in _NWJS_BERKAS):
+            continue
+        if not atas and rel.split("/")[0].lower() in _NWJS_DIR:
+            continue
+        if fl in (APK_INFO.lower(), "thumbs.db", "desktop.ini") or fl.endswith((".bak", ".tmp")):
+            continue
+        if rel.lower() in buang_audio:            # kembaran format yang tidak dipakai engine di HP
+            hemat_audio += os.path.getsize(p)
+            continue
+        if fl.endswith((".m4a", ".m4a_", ".rpgmvm")):
+            ada_m4a = True
+        nama = "assets/www/" + rel
+        wkt = _dos_waktu(zipfile.ZipInfo(date_time=time.localtime(os.path.getmtime(p))[:6]))
+        if rel.lower() == "index.html":
+            html = _sisip_skrip(sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg),
+                                "oct_android.js")
+            if font_cfg:
+                html = _sisip_skrip(html, "oct_font.js")
+            isi.append(_entri_baru(nama, html, 8, wkt))
+        elif rel.lower() in ("js/ocg_gamepad.js", "js/ocg_menu.js", "oct_font.js"):
+            continue
+        elif rel.lower() == "js/plugins.js" and rpgm and kontrol != "gamepad":
+            data_pl, mati = matikan_plugin_mouse(_baca_byte(p))
+            if mati:
+                print("  Plugin pemblokir sentuh dimatikan (mode layar sentuh): " + ", ".join(mati))
+            isi.append(_entri_baru(nama, data_pl, 8, wkt))
+        else:
+            m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
+            isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_dari_berkas(n, p, m, w))
+        n_file += 1
+        total += os.path.getsize(p)
     isi.append(_entri_baru("assets/www/oct_android.js", _js_android(pr.engine, ada_m4a).encode(), 8, (33, 0)))
     if pad_cfg is not None:
         isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
