@@ -98,6 +98,7 @@ BAGIAN = (
     "gambar_pengganti",
     "teks_di_gambar",
     "analisis_awal",
+    "pelajaran",
     "kotak_dialog_rpgm",
     "tinjau",
     "teks_per_bagian",

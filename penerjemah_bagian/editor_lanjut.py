@@ -370,7 +370,7 @@ def saran_kamus(pr, teks, maks=4):
     try:
         SET["batas_mirip"] = 0.6
         for r, v in kamus.mirip(e, maks=maks):
-            _, asli, t, asal = v
+            asli, t, asal = v[1], v[2], v[3]
             if kunci_setara(t) in lihat:
                 continue
             lihat.add(kunci_setara(t))

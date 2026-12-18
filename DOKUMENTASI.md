@@ -403,7 +403,7 @@ Koreksi **pembicara** dari editor (`pembicara_manual`) selalu menang atas tebaka
 | | Kamus **lokal** (game ini) | Kamus **global** (`_kerja/kamus_global.json`) |
 |---|---|---|
 | Diisi kapan | Dibangun otomatis dari folder `teks/` game itu, sehingga selalu mengikuti suntingan dan penilaianmu | **Saat Inject**, hanya dari baris yang benar-benar tersuntik aman (bagian aktif, lolos cek kode, file lolos verifikasi; bukan bahasa lain, baris dilewati, nama ditahan, atau nama kembar) |
-| Dipakai langsung tanpa AI | Ya, bila kalimatnya **setara** dan hanya punya **1 arti** | Hanya **kata sangat pendek** (≤ 4 huruf Jepang atau 1 kata Latin, mis. はい / いいえ / Yes), dengan syarat sudah dikonfirmasi/disunting atau muncul sama di **≥ 2 game** |
+| Dipakai langsung tanpa AI | Ya, bila kalimatnya **setara**, hanya punya **1 arti**, dan (untuk dialog) **pembicaranya sama** | Hanya **kata sangat pendek** (≤ 4 huruf Jepang atau 1 kata Latin, mis. はい / いいえ / Yes), dengan syarat sudah dikonfirmasi/disunting atau muncul sama di **≥ 2 game** |
 | Selain itu | Jadi pilihan untuk AI | Jadi pilihan/referensi untuk AI, yang memilih sesuai konteks |
 
 - **Batalkan inject / lepas bagian / pulihkan** (menu 4): kontribusi game itu di kamus global **ikut ditarik**, sehingga isi global selalu sama dengan yang sedang tersuntik.
@@ -446,6 +446,16 @@ Yang **tetap dibedakan**: nada (`そう。` ≠ `そう？`), angka (`100G` ≠ 
 | ✎ Netral | manual, **menggantikan** versi yang kamu poles | versi lama tidak ditawarkan lagi |
 | ◆ Khusus | arti baru berkonteks, **lokal saja** | +1 tidak cocok konteks |
 | = Setara | pasangan asli = asli (tidak diulang di menu 2, tanpa peringatan "sama") | – |
+
+### Gaya tokoh dan belajar dari koreksimu (lintas game)
+
+- **Memori sadar pembicara.** Dialog dari kamus dipakai langsung hanya bila **pembicaranya sama** dengan baris yang dulu diterjemahkan (berlaku juga untuk kata pendek seperti はい). Tokoh lain mendapat terjemahan itu sebagai *pilihan* bertanda "diucapkan X", lalu AI menyesuaikan dengan gaya pembicara sekarang. Dari kamus **global**, dialog bertokoh tidak pernah dipakai langsung, dan nama tokoh dari game lain tidak dikirim ke AI ("tokoh di game lain, gaya bicaranya bisa beda").
+- **Kalimat mirip** (tingkat 2) mendahulukan yang diucapkan pembicara yang sama, lalu tokoh lain di game ini, terakhir game lain; label pembicaranya ikut dikirim.
+- **Pelajaran dari koreksi** (`pelajaran.py`, disimpan di `_kerja/<game>/pelajaran.json`): setiap Terjemahkan, suntinganmu atas hasil AI (`tl_ai` → terjemahan) dibandingkan per kata. Penggantian yang berulang **≥ 2 kali untuk satu tokoh** (mis. "saya" → "aku") menjadi catatan gaya tokoh itu, ditambah hingga 2 contoh ucapan yang sudah kamu nilai Benar atau sunting. Dikirim ke AI per batch sebagai **GAYA DARI KOREKSI PENGGUNA**, hanya untuk pembicara yang muncul di batch. Catatannya tampil (hanya baca) di 👥 Profil tokoh.
+- **Pilihan kata umum**: penggantian kata yang sama (bukan kata ganti) yang muncul ≥ 3 kali di beberapa tokoh atau beberapa game dikumpulkan di `_kerja/pelajaran_global.json` saat Inject, lalu dikirim ke AI di semua game (maks. 12 aturan).
+- **Revisi ringkasan** di tengah terjemahan kini mendahulukan baris yang sudah kamu periksa (dinilai Benar / disunting), bukan hanya hasil AI yang baru jadi.
+- **Satu seri**: tombol *Ambil* di Ringkasan cerita & istilah membawa istilah, **profil tokoh** (penulisan nama, gender, gaya bicara, contoh) dan **gaya dari koreksimu** dari game lain, hanya untuk tokoh yang juga muncul di game ini, tanpa menimpa isian game ini (gaya disimpan di `pelajaran_warisan.json`). Saat ringkasan game baru dibuat dan ada game bernama mirip dengan ≥ 2 tokoh yang sama, ini dilakukan otomatis; penulisan nama tokoh mengikuti game sebelumnya supaya sama di seluruh seri.
+- **Mutu model**: model yang menerjemahkan tiap baris dicatat di kolom `model`. Kartu Ringkasan game menampilkan model terbanyak beserta persentase baris yang kamu koreksi; angka semua game tersimpan di `pelajaran_global.json` saat Inject (`mutu_model` di `app_api`).
 
 ---
 
@@ -824,7 +834,7 @@ pip install -r requirements.txt pillow
 python tests/jalankan.py
 ```
 
-Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. Setelah itu `tes_mutu.py` (mutu & bahasa tujuan), `tes_ai.py` (jalur AI dengan penyedia tiruan: kuota habis, HTTP 429, key ditolak, balasan rusak), `tes_gambar.py` (tulisan di gambar) dan `tes_jelajah.py` (penjelajah berkas: TLG, XYZ, MV terenkripsi, arsip, ekspor, ganti). `tes_editor.py` memeriksa alat editor, debug & Uji main (peta, laporan sesi, teks lolos, plugin teks lolos, ganti huruf, pratinjau), profil tokoh, ringkasan game, dan server edit dari PC. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
+Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi terjemahan, inject dua kali, dan memeriksa hasilnya. Setelah itu `tes_mutu.py` (mutu & bahasa tujuan), `tes_ai.py` (jalur AI dengan penyedia tiruan: kuota habis, HTTP 429, key ditolak, balasan rusak), `tes_gambar.py` (tulisan di gambar) dan `tes_jelajah.py` (penjelajah berkas: TLG, XYZ, MV terenkripsi, arsip, ekspor, ganti). `tes_belajar.py` memeriksa memori sadar pembicara, pelajaran dari koreksi, warisan seri, dan mutu model. `tes_editor.py` memeriksa alat editor, debug & Uji main (peta, laporan sesi, teks lolos, plugin teks lolos, ganti huruf, pratinjau), profil tokoh, ringkasan game, dan server edit dari PC. GitHub Actions menjalankan uji ini di setiap push. APK hanya dibangun bila uji lulus.
 
 ## 18. Riwayat versi
 

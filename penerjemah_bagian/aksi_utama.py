@@ -129,7 +129,7 @@ def _aksi_ekstrak(pr):
                 e["translation"] = o["translation"]
                 dipulihkan += 1
             for k in ("lain", "boleh", "bukan_lain", "bukan_kode", "tl_sebelum_kode", "kamus", "sumber", "tl_ai", "pilih_ai", "disesuaikan", "opsi_arti",
-                      "ui_kembali", "tanda", "tl_kunci", "catatan", "asli_lama", "tl_lama"):
+                      "ui_kembali", "tanda", "tl_kunci", "catatan", "asli_lama", "tl_lama", "model"):
                 if o.get(k) is not None:
                     e[k] = o[k]
             if o.get("pembicara_manual"):                  # koreksi pembicara dari editor menang atas tebakan

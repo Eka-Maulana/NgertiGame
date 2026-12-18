@@ -1134,6 +1134,7 @@ def aksi_inject(pr, aktif=False):
         aman = [e for e in entri_aktif_aman(pr, data, pola_k, aktif)
                 if (e.get("file"), e.get("path")) not in lewat and os.path.basename(e.get("file", "")) not in gagal_file]
         sinkron_global(pr, aman, pola_k)
+    sinkron_pelajaran(pr, semua_entries)          # gaya tokoh & pilihan kata dari koreksimu + mutu model, untuk game berikutnya
     selesai_inject_kemasan(pr)
     print(f"{lap.dipakai} entri disuntikkan ke {n} file. File asli aman di: {pr.asli}")
     if lap.dilewati:
