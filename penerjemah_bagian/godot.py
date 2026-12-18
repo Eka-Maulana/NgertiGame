@@ -943,7 +943,8 @@ def godot_ekstrak(pr):
 
 def pilih_locale_sumber(locs):
     sumber = SET.get("bahasa_sumber", "otomatis")
-    urutan = {"Jepang": ["ja", "jp", "ja_JP"], "Inggris": ["en", "en_US", "en_GB"], "Spanyol": ["es", "es_ES"]}
+    urutan = {"Jepang": ["ja", "jp", "ja_JP"], "Inggris": ["en", "en_US", "en_GB"], "Spanyol": ["es", "es_ES"],
+              "Korea": ["ko", "ko_KR"], "Mandarin": ["zh", "zh_CN", "zh_Hans", "zh_TW", "zh_Hant"]}
     pilihan = urutan.get(sumber, []) + ["en", "en_US", "en_GB", "ja", "ja_JP", "jp"]
     for p in pilihan:
         for l in locs:

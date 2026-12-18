@@ -52,10 +52,18 @@ def salah_bahasa(teks):
 
 
 def deteksi_bahasa_teks(teks):
-    """Perkiraan bahasa satu teks: Jepang (termasuk CJK/Korea) | Inggris | Spanyol | ? (tak jelas, mis. kata tunggal)."""
+    """Perkiraan bahasa satu teks: Jepang | Korea | Mandarin | Inggris | Spanyol | lain (aksara non-Latin lain)
+    | ? (tak jelas, mis. kata tunggal). Huruf Han tanpa kana dianggap Jepang, kecuali memakai bentuk sederhana khas
+    Mandarin atau bahasa sumber di Pengaturan memang Mandarin."""
     t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
-    if JP.search(t) or re.search(r"[\uac00-\ud7af]", t):
+    if KANA.search(t):
         return "Jepang"
+    if HANGUL.search(t):
+        return "Korea"
+    if JP.search(t):
+        return "Mandarin" if SET.get("bahasa_sumber") == "Mandarin" or ZH_SEDERHANA.search(t) else "Jepang"
+    if AKSARA_LAIN.search(t):
+        return "lain"
     kata = re.findall(r"[A-Za-z\u00c0-\u00ff']+", t.lower())
     if not kata:
         return "?"
@@ -74,15 +82,15 @@ def bahasa_efektif(entries):
 
 def adalah_bahasa_lain(teks, bahasa):
     """True bila teks jelas BUKAN bahasa sumber (dicek lokal, tanpa token). Contoh: baris Inggris di game Jepang."""
-    if bahasa not in ("Jepang", "Inggris", "Spanyol"):
+    if bahasa not in BAHASA_SUMBER:
         return False
     t = re.sub(r"\{\d+\}", " ", teks)
     if not HURUF.search(t):
         return False
     d = deteksi_bahasa_teks(t)
     if bahasa == "Jepang":
-        # Kalimat Inggris di game Jepang tetap diterjemahkan ke Indonesia (kecuali saring_bahasa aktif).
-        return d != "Jepang" and not (d == "Inggris" and not SET.get("saring_bahasa"))
+        # Kalimat Inggris/Korea/Mandarin di game Jepang tetap diterjemahkan ke Indonesia (kecuali saring_bahasa aktif).
+        return d != "Jepang" and not (d in ("Inggris", "Korea", "Mandarin", "lain") and not SET.get("saring_bahasa"))
     return d not in (bahasa, "?")
 
 
@@ -150,11 +158,15 @@ def rapikan_tanda_lain(pr):
 
 def deteksi_bahasa(entries):
     pilih = SET["bahasa_sumber"]
-    if pilih in ("Jepang", "Inggris", "Spanyol"):
+    if pilih in BAHASA_SUMBER:
         return pilih
     teks = [e["original"] for e in entries if e.get("kind") in ("dialog", "database")][:400]
     if not teks:
         return "campuran"
+    ko = sum(1 for t in teks if HANGUL.search(t) and not KANA.search(t))
+    zh = sum(1 for t in teks if ZH_SEDERHANA.search(t) and not KANA.search(t))
+    if max(ko, zh) / len(teks) > 0.3:
+        return "Korea" if ko >= zh else "Mandarin"
     jp = sum(1 for t in teks if JP.search(t))
     return "Jepang" if jp / len(teks) > 0.3 else ("Inggris" if jp / len(teks) < 0.05 else "campuran Jepang/Inggris")
 
@@ -212,8 +224,10 @@ def bersihkan_sisa_jp(ori, tl, pola=None):
 
 
 def sisa_jp(e_original, tl, pola):
-    """True bila asli berbahasa Jepang tetapi terjemahan masih memuat kana/kanji (di luar kode game)."""
-    return bool(JP.search(pola.sub("", e_original)) and JP.search(pola.sub("", tl)))
+    """True bila asli berbahasa Jepang tetapi terjemahan masih memuat kana/kanji (di luar kode game).
+    Sama untuk Hangul: teks Korea yang hurufnya masih tersisa di terjemahan."""
+    o, t = pola.sub("", e_original), pola.sub("", tl)
+    return bool((JP.search(o) and JP.search(t)) or (HANGUL.search(o) and HANGUL.search(t)))
 
 
 def buang_gema(ori, tl):
@@ -301,7 +315,7 @@ def aturan_nama_kini():
     return a.replace("@@SAPAAN@@", SAPAAN_JP[bool(SET.get("pertahankan_sapaan", True))])
 
 
-BAHASA_EN = {"Jepang": "Japanese", "Inggris": "English", "Spanyol": "Spanish"}
+BAHASA_EN = {"Jepang": "Japanese", "Inggris": "English", "Spanyol": "Spanish", "Korea": "Korean", "Mandarin": "Chinese"}
 
 
 def sistem_inggris(mesin, bahasa, saring):
@@ -708,13 +722,14 @@ def _terjemah(pr, paksa, alasan, lama):
     dari_kamus = 0
     biner = 0
     topeng = {}
-    saring = SET["saring_bahasa"] and bahasa in ("Jepang", "Inggris", "Spanyol")
+    saring = SET["saring_bahasa"] and bahasa in BAHASA_SUMBER
     if SET["saring_bahasa"] and not saring:
-        print("[Info] Penyaringan bahasa butuh bahasa sumber yang dipilih (Jepang/Inggris/Spanyol), bukan 'otomatis'. Dilewati.")
+        print("[Info] Penyaringan bahasa butuh bahasa sumber yang dipilih (Jepang/Inggris/Spanyol/Korea/Mandarin), bukan 'otomatis'. Dilewati.")
     diulang = 0
     lain_lewat = 0
     lain_baru = 0
     ditahan = 0
+    salin_ai_lewat = 0
     for i, e in enumerate(entries):
         if not e["original"].strip():
             continue
@@ -764,6 +779,9 @@ def _terjemah(pr, paksa, alasan, lama):
         if e["translation"].strip():
             # masih sama dengan asli padahal kalimat -> kemungkinan gagal/ditinggal; coba terjemahkan lagi
             sama_asli = e["translation"].strip() == e["original"].strip() and perlu_ulang(e, pola)
+            if sama_asli and paksa is None and e.get("salin_ai", 0) >= 2:
+                salin_ai_lewat += 1        # AI sudah 2x menyalinnya apa adanya: jangan habiskan kuota tiap Terjemahkan
+                continue
             masih_jp = e.get("kind") in KIND_ULANG and sisa_jp(e["original"], e["translation"], pola)
             if not (sama_asli or masih_jp):
                 continue
@@ -815,6 +833,9 @@ def _terjemah(pr, paksa, alasan, lama):
         ringkas.append(f"{'Ditahan':<14}: {ditahan} nama dipakai script/plugin -> {REL_DIRUJUK} (setujui dulu)")
     if lain_lewat or lain_baru:
         ringkas.append(f"{'Bahasa lain':<14}: {lain_lewat + lain_baru} baris bukan bahasa {bahasa_ef}, dibiarkan & tidak diulang")
+    if salin_ai_lewat:
+        ringkas.append(f"{'Disalin AI':<14}: {salin_ai_lewat} baris sudah 2x disalin AI apa adanya (kemungkinan kode/nama), "
+                       "tidak dikirim lagi; isi sendiri di editor bila memang kalimat")
     if diulang and paksa is not None:
         ringkas.append(f"{'Pass kedua':<14}: {diulang} baris bermasalah diterjemahkan ulang (yang lain tidak disentuh)")
     elif diulang:
@@ -1094,6 +1115,7 @@ def _terjemah(pr, paksa, alasan, lama):
                     x = entries[k]
                     diubah.append(k)
                     _lepas_meta(x)
+                    x.pop("salin_ai", None)
                     if model:
                         x["model"] = model
                     if k == i:
@@ -1122,6 +1144,8 @@ def _terjemah(pr, paksa, alasan, lama):
         with kunci_data:
             for k in kelompok[kk(i)]:
                 entries[k]["translation"] = lama.get(k) or entries[k]["original"]
+                if i in gagal_sama and not lama.get(k):
+                    entries[k]["salin_ai"] = entries[k].get("salin_ai", 0) + 1
             simpan_ringan(kelompok[kk(i)])
         UI.info(f"  [Dilewati] #{i} {alasan}; " + ("terjemahan lama dipertahankan." if lama.get(i) else "teks asli dipakai."))
 

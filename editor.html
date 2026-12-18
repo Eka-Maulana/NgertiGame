@@ -285,6 +285,15 @@ body.app{--bg:#eef2ff;--pn:#fff;--tx:#121a36;--mut:#5c6790;--ln:#d6def6;--ac:#2f
 .rkF span{font-size:13px;border-radius:999px;padding:3px 10px;background:var(--ac2);color:var(--ac);font-weight:700}
 .rkF{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 10px}
 .rkF:empty{display:none}
+/* saring daftar bagian + tombol lompat ke bagian berikutnya yang belum dicentang */
+.saringF{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.saringF button{font:inherit;font-size:13px;border-radius:999px;padding:4px 11px;border:1px solid var(--ln);background:var(--pn);color:var(--tx);font-weight:600;cursor:pointer}
+.saringF button.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.saringF button b{font-weight:800;margin-left:3px}
+#fLompat{position:fixed;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:7;border-radius:999px;padding:10px 16px;
+  box-shadow:0 4px 14px rgba(0,0,0,.2);font-weight:700;background:var(--ac);border-color:var(--ac);color:#fff}
+.dafF .fR.sorot{outline:2px solid var(--ac);outline-offset:-2px}
+.dafF .kosongF{padding:14px 12px;color:var(--mut)}
 #bTanda{font-size:13px;padding:4px 12px;min-height:0;border-radius:999px;margin-left:auto}
 #bTanda.on{background:var(--ok);border-color:var(--ok);color:#fff}
 /* v1.0.7: ruang byte (engine berpanjang tetap), huruf & gerak halus */
@@ -543,7 +552,7 @@ var data=null,nama="translate.json",daftar=[],pos=0,awal=[],edit={},kotor=false,
 // format file: "bagian" (teks/*.json per bagian, berisi grup), "datar" (translate.json lama / perlu_tinjau/skrip_dan_komentar.json)
 var asal=null,fmt="datar",fitur={},grupOf=[],awalMeta=[],ubahMeta={},kembar={};
 var KUNCI_META=["pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali","tanda","tl_kunci","catatan","dilewati","kode_aset","alasan_kode","bukan_kode","tl_sebelum_kode","model"];
-var ALASAN_KODE={aset:"susunan aset (potongan gambar/sprite)",file:"nama file atau jalur",ident:"nama variabel/pengenal",kode:"potongan kode skrip",warna:"kode warna",hash:"kode acak (hash/GUID)",angka:"angka/simbol saja",tag:"hanya kode tampilan, tanpa kata",json:"data JSON",label:"label/penanda skrip",awalan:"nama variabel/label skrip",node:"jalur node"};
+var ALASAN_KODE={aset:"susunan aset (potongan gambar/sprite)",file:"nama file atau jalur",ident:"nama variabel/pengenal",kode:"potongan kode skrip",warna:"kode warna",hash:"kode acak (hash/GUID)",angka:"angka/simbol saja",tag:"hanya kode tampilan, tanpa kata",json:"data JSON",label:"label/penanda skrip",awalan:"nama variabel/label skrip",node:"jalur node",tipe:"nama tipe .NET atau teks bawaan Unity"};
 function alasanKode(e){return ALASAN_KODE[e.alasan_kode||"aset"]||"kode game"}
 var NILAI={benar:["✓ Benar","terjemahan sudah benar"],netral:["✎ Netral","sedikit kurang benar, kamu sunting"],khusus:["◆ Khusus","hanya untuk game/konteks ini"],setara:["= Setara","sama dengan teks asli"]};
 var SUMBER={ai:"🤖 dari AI",kamus_lokal:"📘 dari kamus game ini",kamus_global:"🌐 dari kamus semua game",kembar:"⧉ disalin dari kalimat kembar",manual:"✎ diketik manual",mesin:"🌐 dari mesin (Google/DeepL)",ai_bantu:"✨ dipilih dari saran AI"};
@@ -1809,8 +1818,9 @@ function statistikFile(){
       if(f.kode) b.push('<b class="e">✗ '+f.kode+' kode beda</b>');if(f.kosong) b.push(f.kosong+' kosong');if(f.sama) b.push(f.sama+' sama dgn asli');if(f.dilihat) b.push('👁 '+Math.round(100*f.dilihat/Math.max(1,f.jumlah))+'% dicek di game');
       ['kunci','ulang','cek','ok'].forEach(function(k){if(f["t_"+k]) b.push('<span class="tdot '+k+'"></span>'+f["t_"+k])});
       tr.querySelector(".stF").innerHTML='<div class="pbm"><i style="width:'+pr+'%"></i></div>'+(b.length?'<div class="bdg">'+b.join(" · ")+'</div>':'');
-      tr.querySelector(".n").textContent=pr+"%";
+      tr.querySelector(".n").textContent=pr+"%";tr.setAttribute("data-p",pr);
     });
+    saringDaftar(true);
   },function(){if($("totF")) $("totF").style.display="none"});
 }
 /** judul bagian -> nama berkas (tebal) + jenis & folder (kecil); judul tanpa jalur tetap utuh */
@@ -1827,6 +1837,28 @@ function ringkasTanda(){if(!DAF) return;var nS=0,nE=0;DAF.file.forEach(function(
   $("sub").textContent=DAF.file.length+" bagian"+(nS?" · "+nS+" selesai":"")+" · ketuk untuk membuka"}
 function tandaBaris(tr,rel){var t=TANDA[rel],l=labelTanda(t),e=tr.querySelector(".lbl2");
   tr.classList.toggle("sl",!!(t&&t.s));e.className="lbl2"+(l[0]?" "+l[0]:"");e.textContent=l[1]}
+/** saring Daftar file: semua | belum dicentang | belum 100% | sudah dicentang. Pilihan diingat per game. */
+var SARING_F=[["semua","Semua"],["belum","Belum dicentang"],["kurang","Belum 100%"],["sudah","Sudah dicentang"]],relTerakhir="";
+function kunciSaring(){return "oct_saringF:"+(FOLDER||DIR)}
+function cocokSaring(tr,m){var t=TANDA[tr.getAttribute("data-rel")],s=!!(t&&t.s),p=+tr.getAttribute("data-p");
+  return m==="belum"?!s:m==="sudah"?s:m==="kurang"?p<100:true}
+function saringDaftar(tetap){var m=ambil(kunciSaring())||"semua",x=$("idx").querySelectorAll(".fR[data-rel]"),n={},tampil=0;
+  SARING_F.forEach(function(a){n[a[0]]=0});
+  Array.prototype.forEach.call(x,function(tr){SARING_F.forEach(function(a){if(cocokSaring(tr,a[0])) n[a[0]]++});
+    // tetap=true (mis. baru mencentang): baris yang sudah tampil tidak langsung disembunyikan supaya posisi gulir tidak lompat
+    var ok=cocokSaring(tr,m);if(!(tetap&&tr.style.display!=="none"&&!ok)) tr.style.display=ok?"":"none";if(tr.style.display!=="none") tampil++});
+  var b=$("saringF");if(b) b.innerHTML=SARING_F.map(function(a){return '<button type="button" data-fs="'+a[0]+'"'+(a[0]===m?' class="on"':'')+'>'+a[1]+'<b>'+n[a[0]]+'</b></button>'}).join("");
+  var k=$("kosongF");if(k) k.style.display=x.length&&!tampil?"":"none";
+  var j=$("fLompat");if(j) j.style.display=n.belum?"":"none"}
+/** gulir ke bagian berikutnya (di bawah layar) yang belum dicentang; berputar ke atas bila sudah di akhir */
+function lompatBelum(){var x=Array.prototype.filter.call($("idx").querySelectorAll(".fR[data-rel]"),function(tr){
+    return tr.style.display!=="none"&&!(TANDA[tr.getAttribute("data-rel")]&&TANDA[tr.getAttribute("data-rel")].s)});
+  if(!x.length) return;var kini=$("idx").querySelector(".fR.sorot"),i=kini?x.indexOf(kini):-1,batas=window.innerHeight*0.35,t;
+  if(i>=0&&Math.abs(kini.getBoundingClientRect().top-window.innerHeight/2)<window.innerHeight/2) t=x[i+1]||x[0];
+  else t=x.find(function(tr){return tr!==kini&&tr.getBoundingClientRect().top>batas})||x[0];
+  sorotBaris(t)}
+function sorotBaris(tr){Array.prototype.forEach.call($("idx").querySelectorAll(".fR.sorot"),function(e){e.classList.remove("sorot")});
+  tr.classList.add("sorot");tr.scrollIntoView({block:"center"})}
 function daftarFile(){
   if(kotor&&!confirm("Ada perubahan yang belum disimpan. Tetap kembali ke daftar file?")) return;
   var d;try{d=oct("daftar_teks",[DIR])}catch(e){alert(e.message);return}
@@ -1838,18 +1870,29 @@ function daftarFile(){
       '<span class="cek" data-c="'+i+'" role="checkbox" aria-label="Tandai selesai diperiksa">✓</span>'+
       '<div class="fT"><span class="fN">'+esc(j.n)+'</span>'+(j.s?'<span class="fJ">'+esc(j.s)+'</span>':'')+'<span class="lbl2'+(l[0]?' '+l[0]:'')+'">'+l[1]+'</span></div>'+
       '<span class="n">'+persenFile(f)+'</span><div class="stF"></div></div>'});
+  // persen awal dari indeks (diperbarui statistikFile) untuk saring "Belum 100%"
+  d.file.forEach(function(f){f._p=f.jumlah?Math.round(100*(f.selesai||0)/f.jumlah):0});
   if(!d.file.length) h+='<div class="kosong">Belum ada file teks. Jalankan langkah 1 (Ambil teks) dulu.</div>';
   var alat=FOLDER&&d.file.length?'<div id="totF" class="totF">Menghitung progres…</div><div class="alatF"><button class="btn" id="fCari">🔎 Cari &amp; ganti di semua file</button><button class="btn" id="fUlang" style="display:none"></button><button class="btn" id="fPola">🛡 Teks yang tidak boleh diterjemahkan</button></div>':'';
-  $("idx").innerHTML=alat+h+'</div>';$("idx").style.display="block";$("hint").style.display="none";
+  var sar=d.file.length>1?'<div class="saringF" id="saringF"></div>':'';
+  $("idx").innerHTML=alat+sar+h+'<div class="kosongF" id="kosongF" style="display:none">Tidak ada bagian yang cocok dengan saringan ini.</div></div>'+
+    (d.file.length>1?'<button class="btn" id="fLompat" type="button">⤓ Yang belum dicentang</button>':'');
+  Array.prototype.forEach.call($("idx").querySelectorAll(".fR[data-k]"),function(tr){tr.setAttribute("data-p",d.file[+tr.getAttribute("data-k")]._p)});
+  $("idx").style.display="block";$("hint").style.display="none";
+  if($("saringF")){$("saringF").onclick=function(ev){var b=ev.target.closest&&ev.target.closest("[data-fs]");if(!b) return;
+      taruh(kunciSaring(),b.getAttribute("data-fs"));saringDaftar();window.scrollTo(0,$("idx").offsetTop-8)};
+    $("fLompat").onclick=lompatBelum;saringDaftar()}
   if(alat){$("fCari").onclick=function(){bukaCari()};$("fUlang").onclick=function(){$("bUlangTanda").onclick()};$("fPola").onclick=function(){$("bPola").onclick()};statistikFile()}
   $("main").className="";$("bar").style.display="none";$("nav").style.display="none";$("strip").style.display="none";$("inf").style.display="none";$("bRing").style.display="none";
   $("jud").textContent=NAMA||"Teks game";ringkasTanda();data=null;jalurAktif="";kotor=false;$("bSimpan").disabled=true;
+  // kembali dari sebuah bagian: daftar langsung menunjuk bagian itu, tidak perlu menggulir dari atas lagi
+  if(relTerakhir){var tb=barisFile(relTerakhir);if(tb&&tb.style.display!=="none") setTimeout(function(){sorotBaris(tb)},0)}
   Array.prototype.forEach.call($("idx").querySelectorAll(".fR[data-k]"),function(tr){tr.onclick=function(ev){
     var f=d.file[+tr.getAttribute("data-k")];
     // tandai/lepas tanda di tempat: daftar tidak dimuat ulang, jadi tidak berkedip dan posisi gulir tetap
-    if(ev.target.closest&&ev.target.closest(".cek")){ev.preventDefault();tandaiSelesai(f.rel,!(TANDA[f.rel]&&TANDA[f.rel].s));tandaBaris(tr,f.rel);ringkasTanda();return}
+    if(ev.target.closest&&ev.target.closest(".cek")){ev.preventDefault();tandaiSelesai(f.rel,!(TANDA[f.rel]&&TANDA[f.rel].s));tandaBaris(tr,f.rel);ringkasTanda();saringDaftar(true);return}
     try{var isi=oct("baca",[f.path])}catch(e){alert(e.message);return}
-    jalurAktif=f.path;relAktif=f.rel;muat(isi,f.rel);aturTombolTanda();window.scrollTo(0,0);
+    jalurAktif=f.path;relAktif=f.rel;relTerakhir=f.rel;muat(isi,f.rel);aturTombolTanda();window.scrollTo(0,0);
   }});
 }
 (function(){var t=$("tl");if(window.CSS&&CSS.supports&&CSS.supports("field-sizing","content")) return;

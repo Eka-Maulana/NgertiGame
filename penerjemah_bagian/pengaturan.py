@@ -10,7 +10,7 @@ DEFAULT = {
     "openrouter_keys": [],
     "penyedia_utama": "gemini",   # "gemini" | "groq" | "openrouter"
     "openrouter_gratis": True,    # OpenRouter: hanya model gratis (akhiran :free)
-    "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol"
+    "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol" | "Korea" | "Mandarin"
     "bahasa_tujuan": "Indonesia",  # "Indonesia" | "Inggris"
     "saring_bahasa": False,       # True = hanya terjemahkan bahasa_sumber; teks bahasa lain dibiarkan apa adanya
     "konfirmasi_mulai": True,     # tampilkan perkiraan pemakaian + tawaran uji 30 baris sebelum menerjemahkan

@@ -9,7 +9,7 @@ UE_LOCMETA_MAGIC = bytes.fromhex("4FEE4CA16802C94F9E2B11A4DD5E4D55")
 UE_PAK_MAGIC = 0x5A6F12E1
 UE_LEWATI_TARGET = {"engine", "editor", "editortutorials", "keywords", "category", "propertynames", "tooltips",
                     "toolbox", "enginefonts"}
-UE_BAHASA = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es"}
+UE_BAHASA = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh"}
 KODE_UE = re.compile(r"\{[^{}\n]*\}|<[^<>\n]*>|</>|\|(?:plural|gender|hpp|ordinal)\([^()]*\)|\\[nrt\"']")
 
 

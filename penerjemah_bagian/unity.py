@@ -159,7 +159,7 @@ def tabel_teks_ambil(teks):
     kolom = {k: i for i, k in enumerate(kepala) if k}
     if not kolom:
         return None
-    sumber = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es"}.get(SET.get("bahasa_sumber"), "")
+    sumber = KODE_SUMBER.get(SET.get("bahasa_sumber"), "")
     pilih = sumber if sumber in kolom else ("en" if "en" in kolom else ("ja" if "ja" in kolom else sorted(kolom)[0]))
     ki = kolom[pilih]
     out = []
@@ -312,7 +312,7 @@ def _skrip_ta(d):
 
 
 def _locale_unity(daftar_loc):
-    s = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es"}.get(SET.get("bahasa_sumber"), "")
+    s = KODE_SUMBER.get(SET.get("bahasa_sumber"), "")
     if s and s in daftar_loc:
         return s
     for x in ("en", "ja"):
