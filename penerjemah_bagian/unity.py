@@ -718,9 +718,11 @@ def unity_inject(pr, entries, lap):
         env = _env_dari(data)
         dipakai = 0
         cek, asli_raw, dipakai_obj = {}, {}, {}
+        ketemu = set()
         for obj in env.objects:
             if obj.path_id not in per_obj:
                 continue
+            ketemu.add(obj.path_id)
             daftar = per_obj[obj.path_id]
             try:
                 if not daftar[0][0]["path"].startswith("b/"):
@@ -799,6 +801,9 @@ def unity_inject(pr, entries, lap):
             except Exception as ex:
                 for e, _ in daftar:
                     lap.lewati(e, f"objek Unity gagal diubah ({str(ex)[:60]})")
+        for pid in set(per_obj) - ketemu:              # dulu terlewat diam-diam: tidak tersuntik dan tidak tercatat
+            for e, _ in per_obj[pid]:
+                lap.lewati(e, f"objek Unity tidak ditemukan di file aset (path_id {pid}); ekstrak ulang")
         if not cek:
             continue
         # Simpan lalu verifikasi per objek. Objek yang gagal diverifikasi dikembalikan ke isi aslinya dan disimpan

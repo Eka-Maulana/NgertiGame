@@ -328,13 +328,21 @@ def kelompokkan_unity(entries, engine):
     Penempatan dihitung dari urutan entri (deterministik), disimpan di e["kel"]. -> jumlah entri yang berubah."""
     if engine != "UNITY":
         return 0
-    urut = {}
+    urut, lama = {}, {}
     for e in entries:
         o = _obj_unity(e)
-        if o:
+        if o and not o.endswith("::lit"):            # teks kode IL2CPP punya bagian sendiri, bukan Kumpulan
             urut[o] = urut.get(o, 0) + 1
-    peta, no, isi, folder = {}, 0, 0, ""
+            if e.get("kel") and o not in lama:
+                lama[o] = e["kel"]
+    # Objek yang sudah punya Kumpulan tetap di sana. Dulu penempatan dihitung ulang setiap simpan, sehingga
+    # baris bisa pindah ke Kumpulan lain saat jumlah baris berubah, dan pilihan bagian Inject tidak lagi mencakupnya.
+    peta = {o: lama[o] for o in urut if o in lama}
+    nomor = [int(m.group(1)) for k in peta.values() for m in [re.search(r"Kumpulan (\d+)$", k)] if m]
+    no, isi, folder = (max(nomor), MAKS_KUMPULAN_UNITY + 1, "") if nomor else (0, 0, "")
     for o, n in urut.items():
+        if o in peta:
+            continue
         if not no or isi + n > MAKS_KUMPULAN_UNITY:
             no, isi = no + 1, 0
             folder = os.path.dirname(o.split("::")[0].replace("\\", "/"))

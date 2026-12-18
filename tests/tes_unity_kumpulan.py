@@ -234,4 +234,53 @@ open(os.path.join(md, "global-metadata.dat"), "wb").write(b"\x12\x34" * 300)
 P.shutil.rmtree(pr.asli, ignore_errors=True)
 assert P.il2cpp_ekstrak(pr) == []
 print("  ok: IL2CPP: kalimat di global-metadata.dat diambil & disuntik, bagian lain tidak bergeser, terenkripsi dilewati")
+# 9) baris yang sudah diterjemahkan harus ikut di-inject: (a) Kumpulan tidak bergeser saat jumlah baris berubah,
+#    sehingga pilihan bagian Inject tetap mencakupnya; (b) baris di bagian yang tidak dipilih dilaporkan;
+#    (c) objek yang tidak ditemukan dicatat; (d) inject_dilewati.txt lama tidak tertinggal.
+es = []
+for k in range(6):
+    es += obj("st", k, 100)
+P.kelompokkan_unity(es, "UNITY")
+awal = {e["file"]: e["kel"] for e in es}
+es = [e for e in es if not (e["file"].endswith("::0") and e["path"].endswith(" 5]"))]    # objek pertama berkurang 1 baris
+es += obj("st", 50, 120)                                                                 # objek baru
+P.kelompokkan_unity(es, "UNITY")
+assert all(e["kel"] == awal[e["file"]] for e in es if e["file"] in awal), "Kumpulan bergeser"
+baru = {e["kel"] for e in es if e["file"].endswith("::50")}
+assert len(baru) == 1 and baru.isdisjoint(awal.values()), baru
+lit = [{"file": "bin/Data/il2cpp::lit", "path": "s/1", "original": "Hello there friend", "kind": "dialog", "translation": ""}]
+P.kelompokkan_unity(lit, "UNITY")
+assert "kel" not in lit[0] and "Kumpulan" not in P.bagian_untuk(lit[0], "UNITY")[0]
+
+pr9 = P.Proyek(os.path.join(R, "GameUnity9"))
+pr9.engine, pr9.kemasan, pr9.root = "UNITY", None, pr9.folder
+es = obj("cc", 1, 3, tl="Satu") + obj("cc", 2, 3, tl="Dua")
+P.kelompokkan_unity(es, "UNITY")
+for e in es:
+    e["id"] = e["file"] + "|" + e["path"]
+es[3]["kel"] = es[4]["kel"] = es[5]["kel"] = "bin/Data/Kumpulan 099"
+P.simpan_teks(pr9, {"entries": es})
+aktif = [P.bagian_untuk(es[0], "UNITY")[0]]
+P.tulis_status_inject(pr9, {"aktif": aktif})
+open(os.path.join(pr9.kerja, "inject_dilewati.txt"), "w").write("sisa laporan lama")
+dipanggil = []
+P.reset_ke_asli = lambda pr: 0
+P.ringkas_qa_sebelum_inject = lambda pr: None
+P.verifikasi_inject = lambda pr: []
+P.simpan_titik_pulih = lambda pr, a: None
+asli_unity = P.unity_inject
+P.unity_inject = lambda pr, entries, lap: dipanggil.append([e["file"] for e in entries]) or 1
+import io, contextlib
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf):
+        P.aksi_inject(pr9)
+finally:
+    P.unity_inject = asli_unity
+out = buf.getvalue()
+assert dipanggil and all(f.endswith("::1") for f in dipanggil[0]), dipanggil
+assert "3 baris yang sudah diterjemahkan TIDAK di-inject" in out and "Kumpulan 099" in out.replace("_", " "), out
+assert pr9.hasil_inject["tidak_aktif"] == 3
+assert not os.path.exists(os.path.join(pr9.kerja, "inject_dilewati.txt")), "laporan lama tertinggal"
+print("  ok: Kumpulan tidak bergeser, baris di bagian tak terpilih dilaporkan, laporan Inject lama dihapus")
 print("LULUS")

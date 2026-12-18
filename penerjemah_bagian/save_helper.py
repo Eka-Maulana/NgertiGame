@@ -1199,8 +1199,14 @@ def aksi_inject(pr, aktif=False):
     semua_entries = data["entries"]
     peta = data.get("nama_peta") or {}
     entries = [e for e in semua_entries if aktif is None or bagian_untuk(e, pr.engine, peta)[0] in aktif]
+    tidak_aktif = []                           # baris berterjemahan yang tidak ikut karena bagiannya tidak dipilih
     if aktif is not None:
         print(f"Bagian aktif: {len(aktif)} ({', '.join(aktif[:6])}{' ...' if len(aktif) > 6 else ''})")
+        for e in semua_entries:
+            b = bagian_untuk(e, pr.engine, peta)[0]
+            if b not in aktif and (e.get("translation") or "").strip() and e["translation"] != e["original"] \
+                    and not e.get("dilewati"):
+                tidak_aktif.append((b, e))
     n_reset = reset_ke_asli(pr)
     if n_reset:
         print(f"  {n_reset} file game dikembalikan ke asli dulu (dibangun ulang dari salinan asli).")
@@ -1332,15 +1338,21 @@ def aksi_inject(pr, aktif=False):
     sinkron_pelajaran(pr, semua_entries)          # gaya tokoh & pilihan kata dari koreksimu + mutu model, untuk game berikutnya
     selesai_inject_kemasan(pr)
     print(f"{lap.dipakai} entri disuntikkan ke {n} file. File asli aman di: {pr.asli}")
+    f_lewat = os.path.join(pr.kerja, "inject_dilewati.txt")
     if lap.dilewati:
-        f = os.path.join(pr.kerja, "inject_dilewati.txt")
-        with open(f, "w", encoding="utf-8") as o:
+        with open(f_lewat, "w", encoding="utf-8") as o:
             o.write("\n".join(f"{a} | {b} | {c}" for a, b, c in lap.dilewati))
-        print(f"{len(lap.dilewati)} entri dilewati (teks asli dipakai). Rinciannya: {f}")
+        print(f"{len(lap.dilewati)} entri dilewati (teks asli dipakai). Rinciannya: {f_lewat}")
         for alasan, jml in ringkas_alasan_dilewati(lap.dilewati):
             print(f"  - {jml}x {alasan}")
+    elif os.path.exists(f_lewat):
+        os.remove(f_lewat)                     # laporan Inject sebelumnya tidak berlaku lagi (dulu tertinggal & menyesatkan)
+    if tidak_aktif:
+        print(f"[!] {len(tidak_aktif)} baris yang sudah diterjemahkan TIDAK di-inject karena bagiannya tidak dipilih: "
+              + ", ".join(sorted({b for b, _ in tidak_aktif})[:4]) + (" ..." if len({b for b, _ in tidak_aktif}) > 4 else ""))
+        print("    Pilih 'Inject SEMUA bagian' (atau tambahkan bagian itu) agar ikut masuk ke game.")
     pr.hasil_inject = {"dipakai": lap.dipakai, "file": n, "dilewati": len(lap.dilewati), "gambar": ng,
-                       "alasan": ringkas_alasan_dilewati(lap.dilewati)}
+                       "alasan": ringkas_alasan_dilewati(lap.dilewati), "tidak_aktif": len(tidak_aktif)}
     titik = simpan_titik_pulih(pr, aktif)
     st["aktif"] = aktif
     tulis_status_inject(pr, st)
