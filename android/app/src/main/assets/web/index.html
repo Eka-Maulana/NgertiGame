@@ -1008,7 +1008,8 @@ function cekSiap(){
   if(m){muatData();history.replaceState(null,"",location.pathname);S.tab="tGame";S.tumpuk=[];S.ruangT=[];bukaGame(decodeURIComponent(m[1]));
     if(m[2]) m[2].split(",").filter(r=>RUANG[r]).forEach(r=>bukaRuang(r));sambungProses();return}
   S.tumpuk=[];tampil(S.tab);kerangka(S.tab);
-  setelahLukis(()=>{muatData();render(layarAktif());tampilOnb();cekPembaruanOtomatis();sambungProses()});
+  // tampilan dibuat ulang selagi proses berjalan: layar proses dibuka dulu, daftar game dimuat sesudahnya
+  setelahLukis(()=>{sambungProses();setelahLukis(()=>{muatData();if(layarAktif()!=="sProses") render(layarAktif());tampilOnb();cekPembaruanOtomatis()})});
 }
 /** Proses yang dimulai dari editor (terjemahkan ulang bertanda, uji baris) : tampilkan kemajuannya di sini. */
 function sambungProses(){
@@ -1178,7 +1179,8 @@ function cekPembaruanOtomatis(){
 window.onAktif=function(){
   const a=document.querySelector(".layar.on");
   if(a&&a.id==="lIzin"&&OCT.izinAda()){OCT.gantiRoot(OCT.root());tampil("lMuat");setTimeout(cekSiap,300);return}
-  if(OCT.siap()==="ok"&&layarAktif()!=="sProses"){muatData();render(layarAktif())}
+  // gambar dulu, baru muat data: memuat daftar game bisa makan waktu selagi terjemahan berjalan di latar
+  if(OCT.siap()==="ok"&&layarAktif()!=="sProses") setelahLukis(()=>{if(layarAktif()!=="sProses"){muatData();render(layarAktif())}});
   setTimeout(cekLanjutKuota,1500);
   setTimeout(cekSesiUji,400);
 };

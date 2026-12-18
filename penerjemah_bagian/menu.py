@@ -266,8 +266,11 @@ def menu_pengaturan():
 _CACHE_STATUS = {}
 
 
-def status_game(pr):
-    """Baris ringkas kondisi game untuk header menu + langkah berikutnya yang disarankan."""
+def status_game(pr, ringan=False):
+    """Baris ringkas kondisi game untuk header menu + langkah berikutnya yang disarankan.
+    ringan=True (daftar game saat sebuah proses berjalan): angka terakhir yang tersimpan dipakai walau file teks sudah
+    berubah, dan teks TIDAK dimuat. Memuat semua teks bisa makan beberapa detik di HP dan menahan tampilan, sementara
+    proses terjemahan sedang menulis file yang sama."""
     if not ada_teks(pr):
         return ["Teks game belum diambil. Mulai dari langkah 1 (tanda ▶ = langkah yang disarankan)."], "1"
     mt = max([os.path.getmtime(os.path.join(r, f)) for r, _, fs in os.walk(pr.dir_teks) for f in fs] or
@@ -275,12 +278,14 @@ def status_game(pr):
     f_cache = os.path.join(pr.kerja, "status_ringkas.json")     # bertahan antar buka aplikasi
     if _CACHE_STATUS.get(pr.file_json, (None,))[0] != mt:
         try:
-            c = baca_json(f_cache)
-            if c.get("mt") == mt and c.get("versi") == 1:
-                _CACHE_STATUS[pr.file_json] = (mt, c["total"], c["isi"], c["beda"])
+            c = baca_json(f_cache) if os.path.exists(f_cache) else {}
+            if c.get("versi") == 1 and (c.get("mt") == mt or (ringan and pr.file_json not in _CACHE_STATUS)):
+                _CACHE_STATUS[pr.file_json] = (c["mt"], c["total"], c["isi"], c["beda"])
         except Exception:
             catat_galat_diam()
-    if _CACHE_STATUS.get(pr.file_json, (None,))[0] != mt:
+    if ringan and pr.file_json not in _CACHE_STATUS:
+        return ["Terjemahan  sedang diproses; persentase diperbarui setelah proses selesai."], None
+    if _CACHE_STATUS.get(pr.file_json, (None,))[0] != mt and not ringan:
         try:
             es = muat_teks(pr)["entries"]
             pola = pola_engine(pr)
@@ -356,15 +361,32 @@ def jalankan_semua(pr, tanya_kemas=True):
         print("\nDihentikan sebelum Inject. Progres terjemahan tersimpan; jalankan lagi untuk melanjutkan.")
         return
     UI.tahap(3, n, "Inject")
-    aksi_inject(pr)
-    if apk:
+    pr.hasil_inject = None
+    ok_inject = aksi_inject(pr)
+    hi = getattr(pr, "hasil_inject", None) or {}
+    gagal = None
+    if not ok_inject:
+        gagal = "Inject tidak memasukkan terjemahan ke game (lihat pesan di atas)."
+    elif not hi.get("dipakai") and not hi.get("gambar"):
+        al = "; ".join(f"{j}x {a}" for a, j in hi.get("alasan") or [])
+        gagal = (f"Inject memasukkan 0 terjemahan ke game; {hi.get('dilewati', 0)} entri dilewati"
+                 + (f" ({al})" if al else "") + ". Rinciannya di inject_dilewati.txt.")
+    if apk and not gagal:
         UI.tahap(4, n, "Kemas APK")
         if tanya_kemas and tanya("Cek hasil di editor dulu sebelum dikemas? (y = berhenti di sini, kemas nanti lewat menu K)",
                                  "n").lower().startswith("y"):
             print("Silakan cek di editor, lalu Inject (3) dan Kemas APK (K).")
-        else:
-            aksi_kemas_apk(pr)
+        elif not aksi_kemas_apk(pr):
+            gagal = "Kemas APK tidak menghasilkan APK baru (lihat pesan di atas)."
+    elif apk:
+        print(f"\nTahap 4/{n} (Kemas APK) tidak dijalankan: belum ada file game yang berubah.")
+    if gagal:
+        print(f"\n[!] BELUM SELESAI: {gagal}")
+        if os.environ.get("PENERJEMAH_APLIKASI"):
+            raise RuntimeError(gagal)            # aplikasi: proses ditandai gagal, bukan "selesai"
+        return False
     print(f"\nSemua tahap selesai dalam {fmt_waktu(time.time() - t0)}.")
+    return True
 
 
 NAMA_MESIN = {"TYRANO": "TyranoScript", "MV": "RPG Maker MV", "MZ": "RPG Maker MZ", "RGSS": "RPG Maker",

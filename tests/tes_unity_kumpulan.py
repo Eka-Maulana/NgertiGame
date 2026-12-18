@@ -170,4 +170,26 @@ g2, n = P.jaga_sintaks(g, "RENPY", P.KODE_RENPY, P.Laporan())
 assert n == 0 and g2[0]["translation"] == "label_nama_pemain"
 assert "BGI" in P.SINTAKS_DIJAGA and "GAMEMAKER" in P.SINTAKS_DIJAGA and not (P.SINTAKS_DIJAGA & P.MESIN_SUDAH_PER_PESAN)
 print("  ok: proteksi dua lapis sintaks Unity (disembunyikan dari AI, dicek ulang saat Inject)")
+# 7) MonoBehaviour biner: verifikasi setelah simpan membandingkan byte, bukan pindai ulang. Pindai ulang bisa membaca
+#    bilangan di depan string sebagai string (mis. 8) sehingga terjemahan yang tertulis benar tampak hilang, dan dulu
+#    satu objek seperti itu membatalkan SEMUA terjemahan di file aset yang sama (laporan: 0 entri tersuntik).
+import struct
+def us(t):
+    b = t.encode("utf-8"); return struct.pack("<I", len(b)) + b + b"\0" * ((4 - len(b) % 4) % 4)
+raw = b"\0" * 28 + us("Obj") + struct.pack("<I", 8) + us("日本語のテキストです")
+P._INTI["cek"], P._INTI["obj"] = True, None                 # pakai pemindai Python (sama dengan inti Rust)
+ada = {o: (u, t) for o, u, t in P.unity_pindai_biner(raw)}
+o = [k for k, v in ada.items() if v[1] == "日本語のテキストです"][0]
+baru = P.unity_ganti_biner(raw, {o: (ada[o][0], "Ini teks.")})
+assert baru[o:o + 4] == struct.pack("<I", 9) and baru[o + 4:o + 13] == b"Ini teks."
+assert "Ini teks." not in [t for _, _, t in P.unity_pindai_biner(baru, saring=False)], "pindai ulang memang salah baca"
+class Obj:
+    def __init__(s, pid, data): s.path_id, s.data = pid, data
+    def get_raw_data(s): return s.data
+class Env:
+    def __init__(s, objs): s.objects = objs
+assert P._verifikasi_unity(Env([Obj(1, baru)]), {1: ("raw", baru)}) == {}
+g = P._verifikasi_unity(Env([Obj(1, raw)]), {1: ("raw", baru), 2: ("raw", baru)})
+assert set(g) == {1, 2} and "tidak sama" in g[1] and "hilang" in g[2], g
+print("  ok: MonoBehaviour biner diverifikasi per objek dengan perbandingan byte")
 print("LULUS")
