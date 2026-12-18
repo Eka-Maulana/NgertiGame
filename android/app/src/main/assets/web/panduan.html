@@ -404,9 +404,10 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <tr><th>Pilihan</th><th>Gunanya</th></tr>
     <tr><td>Perbaiki garis hitam tileset</td><td>Menghilangkan garis hitam di antara petak peta. Pilih mode <b>Tajam</b> untuk pixel-art atau <b>Halus</b> untuk ilustrasi HD.</td></tr>
     <tr><td>Mode layar</td><td><b>Rasio asli</b> atau <b>Penuh (stretch)</b> memenuhi layar.</td></tr>
-    <tr><td>Kontrol</td><td><b>Gamepad virtual</b> (D-Pad 4/8 arah atau analog, tombol A/B/LARI, bisa digeser dan disembunyikan), <b>Layar sentuh</b> penuh dengan lari otomatis, atau tanpa pad.</td></tr>
-    <tr><td>Menu cheat</td><td>God mode, tembus tembok, tambah gold, pulihkan party, naik level, Scene Debug. Untuk dimainkan sendiri.</td></tr>
-    <tr><td>Menu ringan</td><td>Hanya buka galeri, tambah gold, tampilkan FPS, dan batasi FPS (30/60) untuk HP layar 90/120 Hz. Buka lewat tombol kecil ⚙ di pojok kiri atas atau ketuk dengan 3 jari. Juga untuk TyranoScript (galeri CG &amp; FPS).</td></tr>
+    <tr><td>Kontrol</td><td><b>Gamepad virtual</b>, <b>Layar sentuh</b> penuh dengan lari otomatis, atau tanpa pad. Di dalam game, ketuk <b>🕹 Atur</b> untuk memilih D-Pad 4 arah, D-Pad 8 arah atau analog, mengatur transparansi dan ukuran, serta membuat tombol sendiri yang meniru tombol keyboard PC (misalnya tombol bernama LARI yang sama dengan menekan Shift). Tombol bisa diganti, diberi nama, dihapus, dan digeser.</td></tr>
+    <tr><td>Transparansi gamepad</td><td>Transparansi awal (30 sampai 80%). Pemain tetap bisa mengubahnya di 🕹 Atur.</td></tr>
+    <tr><td>Menu game</td><td>Satu menu: buka galeri, tambah gold, tampilkan FPS, batasi FPS (30/60) untuk HP layar 90/120 Hz, dan Atur kontroler. Buka lewat tombol kecil ⚙ di pojok kiri atas atau ketuk dengan 3 jari. Juga untuk TyranoScript (galeri CG &amp; FPS).</td></tr>
+    <tr><td>Menu game: isi cheat</td><td>RPG Maker MV/MZ: god mode, tembus tembok, pulihkan party, +10 level. Untuk dimainkan sendiri.</td></tr>
     <tr><td>Bisa dipasang di Android 5 dan 6</td><td>Menambah tanda tangan v1. Mati secara bawaan karena HP Android 7 ke atas tidak membutuhkannya dan APK jadi lebih cepat dibuat.</td></tr>
   </table>
 </section>
@@ -534,7 +535,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
 <section id="s15">
   <h2><span class="no">15</span>Uji main pintar, profil tokoh, edit dari PC</h2>
   <h3>Uji main mencatat apa yang tampil (RPG Maker MV/MZ)</h3>
-  <p>Saat kamu memainkan game lewat <b>Uji main</b>, aplikasi mencatat setiap teks yang tampil. Setelah keluar dari game, muncul <b>Laporan uji main</b>:</p>
+  <p>Saat kamu memainkan game lewat <b>Uji main</b>, aplikasi mencatat setiap teks yang tampil. Setelah keluar dari game, <b>Laporan uji main</b> muncul bila ada hal baru (teks yang kamu ubah, error, teks lolos baru, atau baris kepanjangan dan huruf hilang yang belum pernah dilaporkan). Bila tidak ada, cukup pesan singkat. Laporan terakhir bisa dibuka lagi lewat fitur <b>Laporan uji main terakhir</b>. Isinya:</p>
   <ul>
     <li><b>👁 Sudah dicek di game</b>: berapa baris yang sudah kamu lihat sendiri. Di editor ada pilihan tampilan <b>👁 sudah tampil di game</b> dan persentase per file.</li>
     <li><b>🕳 Teks lolos</b>: teks yang tampil tetapi tidak ikut terambil (dibuat plugin atau kode game, mis. <i>"Uangmu 120 G"</i>). Teks ini masuk ke bagian <b>Teks lolos</b>; terjemahkan seperti biasa, lalu Masukkan ke game. Angka yang berubah-ubah (uang, jumlah barang) tetap dikenali.</li>
@@ -542,6 +543,8 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <li><b>🔤 Huruf hilang</b>: huruf yang tidak ada di font game (mis. … atau tanda kutip miring) tampil sebagai kotak. Satu tombol menggantinya dengan huruf aman di semua terjemahan.</li>
     <li><b>⚠ Error di game</b> beserta pesannya.</li>
   </ul>
+  <h3>Gamepad saat Uji main</h3>
+  <p>Game RPG Maker MV/MZ mendapat gamepad yang sama dengan APK, termasuk <b>🕹 Atur</b> untuk memilih jenis kontroler dan membuat tombol yang meniru tombol keyboard PC. Atur di <b>Pengaturan › Gamepad saat Uji main</b>: tampil, sembunyi (muncul lagi lewat 🎮), atau mati.</p>
   <h3>Ketuk teks → langsung ke editor</h3>
   <p>Selama dialog tampil ada tombol <b>📝</b>. Ketuk untuk memilih <b>Buka di editor</b> (game ditutup, editor terbuka tepat di baris itu) atau <b>Ubah di sini</b>. Menu 🐞 juga punya <b>Teks barusan</b> untuk memilih teks yang baru lewat.</p>
   <h3>Pratinjau tanpa memasukkan ke game</h3>
@@ -601,7 +604,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <p>Aplikasi ini dulu bernama <b>One Click Translate</b> dan kini bernama <b>NgertiGame</b>. Folder kerja lama tetap dipakai, dan pembaruan dari dalam aplikasi tetap jalan.</p>
   <div class="fit"><div class="ik">🦀</div><div><b>Inti Rust</b>Bagian berat seperti arsip RGSS, XP3, Unity dan Godot, serta pencarian istilah, kini dikerjakan pustaka Rust yang lebih cepat dan hemat memori. Bisa dimatikan di <b>Pengaturan › Inti Rust (ngerti_core)</b>; hasilnya sama karena Python dipakai sebagai cadangan.<div class="ka">Arsip AGE, Escu:de, BGI, gambar TLG, dan <code>Scene.pck</code> Siglus juga dibuka di Rust.</div></div></div>
   <div class="fit"><div class="ik o">📲</div><div><b>Porting lebih banyak engine</b>Godot 3/4, LÖVE 11, Unity Mono, Ren'Py, dan RPG Maker. Templat Unity dan Ren'Py diunduh otomatis sesuai versi game. Lihat bagian 16.</div></div>
-  <div class="fit"><div class="ik u">🎮</div><div><b>APK dari game PC lebih enak dimainkan</b>Garis hitam tileset hilang, gamepad virtual bisa digeser, menu cheat atau menu ringan opsional. Lihat bagian 8.</div></div>
+  <div class="fit"><div class="ik u">🎮</div><div><b>APK dari game PC lebih enak dimainkan</b>Garis hitam tileset hilang, gamepad virtual dengan tombol PC yang bisa diatur pemain, menu game opsional. Lihat bagian 8.</div></div>
   <div class="fit"><div class="ik m">📝</div><div><b>Terjemahan lebih rapi</b>Terjemahan VN dibungkus sesuai lebar baris asli game. Ren'Py kini ikut menerjemahkan <code>extend</code>, dialog beberapa baris, dan teks UI. Asisten QA memulihkan kode rusak sebelum Inject (bagian 7).</div></div>
   <div class="fit"><div class="ik">🧰</div><div><b>Alat bantu baru</b><b>Semua kalimat</b> (tab Periksa) menampilkan seluruh kalimat game dengan saringan dan pencarian. <b>Alat uji save</b> (ruang Lanjut) mengubah gold, switch, atau peta di save RPG Maker, membuka galeri KiriKiri, atau menyalakan console Ren'Py; save asli dicadangkan dulu. Saat Uji main, perubahan switch dan variabel muncul sebagai notifikasi.</div></div>
   <div class="fit"><div class="ik o">💾</div><div><b>Aman saat proses terhenti</b>Simpan berkala hanya menyusun ulang bagian yang berubah, dan jurnal per batch membuat terjemahan bisa dilanjutkan dari titik terakhir.</div></div>

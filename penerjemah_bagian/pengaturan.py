@@ -65,8 +65,10 @@ DEFAULT = {
     "apk_mode_layar": "normal",   # normal (rasio asli) | stretch (penuh satu layar)
     "apk_mode_kontrol": "gamepad",  # gamepad | touchscreen | mati  (RPG Maker MV/MZ)
     "apk_tipe_pad": "dpad",       # dpad | dpad8 | analog
-    "apk_cheat": False,           # tambah menu cheat di APK RPG Maker
-    "apk_menu_ringan": False,     # APK MV/MZ/Tyrano: menu ringan (buka galeri, +gold, FPS) di balik tombol kecil / ketuk 3 jari
+    "apk_opasitas_pad": 45,       # transparansi bawaan gamepad (persen: 30 | 45 | 60 | 80); pemain bisa mengubahnya di game
+    "uji_pad": "tampil",          # Uji main MV/MZ: gamepad tampil | sembunyi (bisa dimunculkan) | mati
+    "apk_cheat": False,           # APK RPG Maker: isi cheat di menu game (ikut menyalakan menu game)
+    "apk_menu_ringan": False,     # APK MV/MZ/Tyrano: menu game (buka galeri, +gold, FPS) di balik tombol kecil / ketuk 3 jari
     "apk_menu_fps_tampil": False, # menu ringan: angka FPS tampil sejak awal
     "apk_menu_fps_batas": 0,      # menu ringan MV/MZ: batas FPS awal (0 = ikut layar | 60 | 30)
     "apk_menu_galeri_switch": "", # menu ringan MV/MZ: nomor switch galeri manual (mis. "21-40,55"); kosong = deteksi nama switch

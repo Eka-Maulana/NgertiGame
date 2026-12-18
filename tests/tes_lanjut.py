@@ -231,7 +231,9 @@ html = (b"<!DOCTYPE html><html><head><meta charset='UTF-8'></head><body>"
         b"<script type='text/javascript' src='js/libs/pixi.js'></script><script type='text/javascript' src='js/main.js'></script></body></html>")
 cfg = P.konfigurasi_pad({"kontrol": "touchscreen", "tipe_pad": "analog", "cheat": True, "layar": "stretch",
                          "tombol_tambahan": [{"label": "MAP<", "keyCode": 77, "key": "m"}, {"label": "x", "keyCode": "salah"}]})
-assert cfg["controlMode"] == "touchscreen" and cfg["autoDash"] and cfg["cheatEnabled"] and len(cfg["buttons"]) == 4
+assert cfg["controlMode"] == "touchscreen" and cfg["autoDash"] and "cheatEnabled" not in cfg and len(cfg["buttons"]) == 4
+assert cfg["controller"]["opacity"] == 0.45 and P.opasitas_pad({"opasitas_pad": 80}) == 0.8 and P.opasitas_pad({"opasitas_pad": 0.3}) == 0.3
+assert P.opasitas_pad({"opasitas_pad": "x"}) == 0.45 and P.opasitas_pad({"opasitas_pad": 500}) == 1.0
 h1 = P.sisip_ocg_web(html, "MV", "tajam", "stretch", cfg)
 assert P.sisip_ocg_web(h1, "MV", "tajam", "stretch", cfg) == h1
 assert h1.index(b"OCG_TILE_FIX") < h1.index(b"js/main.js") and b"SCALE_MODES.NEAREST" in h1 and b"ocg-stretch-style" in h1
