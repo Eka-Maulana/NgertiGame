@@ -541,6 +541,8 @@ def aksi_kemas_apk(pr):
         print(f"APK asli tidak ditemukan: {apk}. Taruh lagi APK itu di tempat semula.")
         return False
     ubah = apk_berubah(pr, info)
+    if pr.engine == "RENPY" and not renpy_loader_rpyc_apk(pr, ubah):
+        return False
     kompres = getattr(pr, "kompres_apk", None)
     f_kom = os.path.join(pr.kerja, "kompres", "pakai_apk.json")
     if kompres is None and os.path.exists(f_kom):
