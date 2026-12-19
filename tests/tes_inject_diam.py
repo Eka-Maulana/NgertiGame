@@ -383,8 +383,8 @@ ok("Unity: bundle besar diinject hemat memori (node per node, blok asli disalin,
 
 # 17) Unity: kunci/variabel engine dibedakan dari kalimat (kelompok aturan bawaan yang bisa diubah)
 at0 = P.urai_aturan_unity("")
-assert {"pengaturan_engine", "id_engine", "skrip_debug", "templat", "petunjuk"} <= at0["kategori"]
-assert not {"seruan", "kredit"} & at0["kategori"]
+assert {"pengaturan_engine", "id_engine", "skrip_debug", "templat", "petunjuk", "label_ui", "kredit"} <= at0["kategori"]
+assert "seruan" not in at0["kategori"]
 at1 = P.urai_aturan_unity("skip: seruan\nambil: petunjuk\nskip: entah\n")
 assert "seruan" in at1["kategori"] and "petunjuk" not in at1["kategori"] and at1["salah"] == ["skip: entah"], at1
 assert P.periksa_aturan_unity("skip: seruan\nambil: templat\n") == (2, [])
@@ -409,11 +409,26 @@ es += [{"file": "d::5689", "path": "b/9", "original": "Continue"}, {"file": "d::
 kx = P.aturan_unity_konteks(at0, es)
 assert all(id(e) in kx for e in es[:5]) and id(es[5]) not in kx and id(es[6]) not in kx, kx
 assert P.aturan_unity_konteks(P.urai_aturan_unity("ambil: id_engine"), es) == {}
+# game Naninovel: label menu pendek di luar skrip dilewati; kalimat UI & nama tokoh tetap diambil
+ev = [{"file": "d::5689", "path": "b/9", "original": "Font size:", "vn": 1}]
+for i, t in enumerate(["Font size:", "CG GALLERY", "Q. LOAD", "Voice ( Queen Priscilla )", "Unlocked via Prince's POV",
+                       "Return to Title", "Thanks for playing! \nAnd to everyone", "You have unlocked the <b>Queen's POV</b>",
+                       "Prince Deren"]):
+    ev.append({"file": f"d::{6000 + i}", "path": "b/128", "original": t})
+ev.append({"file": "d::5719", "path": "b/1764", "original": "Prince Deren", "kelas": "CharactersConfiguration"})
+kv = P.aturan_unity_konteks(at0, ev)
+lewat = {e["original"] for e in ev if id(e) in kv}
+assert lewat == {"Font size:", "CG GALLERY", "Q. LOAD", "Voice ( Queen Priscilla )", "Unlocked via Prince's POV",
+                 "Return to Title"}, lewat
+assert id(ev[0]) not in kv                                                   # teks skrip cerita tetap diambil
+assert not [e for e in ev if id(e) in P.aturan_unity_konteks(P.urai_aturan_unity("ambil: label_ui"), ev)]
+assert not P.aturan_unity_konteks(at0, ev[1:])                              # bukan game Naninovel: label diambil
 # letak: kelas skrip & nama aset
 assert P.mb_letak_engine(None, "InputConfiguration", "Naninovel", "").startswith("pengaturan_engine")
 assert P.mb_letak_engine(None, "AudioConfiguration", "Naninovel", "")
 assert P.mb_letak_engine(None, "ManagedTextSetter", "Naninovel.UI", "")
 assert P.mb_letak_engine(None, "TextMeshProUGUI", "TMPro", "") is None
+assert P.mb_letak_engine(None, "CharactersConfiguration", "Naninovel", "") is None
 assert P.mb_letak_engine(None, "RevealableTMProText", "Naninovel.UI", "") is None
 assert P.mb_letak_engine(None, "Script", "Naninovel", "bab1", skrip_vn=True) is None
 assert P.mb_letak_engine(None, "Script", "Naninovel", "debug", skrip_vn=True).startswith("skrip_debug")

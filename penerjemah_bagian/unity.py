@@ -1197,8 +1197,11 @@ TEMPLAT_ATURAN_UNITY = """# Aturan ambil teks Unity untuk game ini. Satu aturan 
 #   [x] templat            teks contoh bawaan engine yang diganti saat main (Printed text., Choice text, Author Name,
 #                          Lorem Ipsum, Day X, Test, Memory usage text).
 #   [x] petunjuk           petunjuk ketuk/klik dan tombol prompt (Tap to proceed..., Click anywhere to..., Dismiss Prompt).
+#   [x] label_ui           khusus game Naninovel: label pendek (<= 4 kata) di luar skrip cerita, mis. "Font size:",
+#                          "CG GALLERY", "Toggle UI". Kalimat UI dan nama tokoh tetap diambil. Tulis
+#                          'ambil: label_ui' untuk menerjemahkan label menu juga.
 #   [ ] seruan             seruan/desahan saja (Hmm..., Ahh~, Grrr..., *SLURP*). Aktifkan dengan 'skip: seruan'.
-#   [ ] kredit             kredit dan hak cipta (Special Thanks, (c) Copyright). Aktifkan dengan 'skip: kredit'.
+#   [x] kredit             kredit dan hak cipta (Special Thanks, Project Coordinator, (c) Copyright).
 #
 # Contoh (hapus '#' di depan untuk memakainya):
 # skip: seruan
@@ -1403,8 +1406,9 @@ KATEGORI_UNITY = {
     "skrip_debug": (True, "skrip/aset uji pengembang dan menu debug engine"),
     "templat": (True, "teks contoh bawaan engine"),
     "petunjuk": (True, "petunjuk ketuk/klik dan tombol prompt"),
+    "label_ui": (True, "game Naninovel: label menu pendek di luar skrip cerita"),
     "seruan": (False, "seruan/desahan saja"),
-    "kredit": (False, "kredit dan hak cipta"),
+    "kredit": (True, "kredit dan hak cipta"),
 }
 KATEGORI_AKTIF_BAWAAN = frozenset(k for k, (b, _) in KATEGORI_UNITY.items() if b)
 
@@ -1412,6 +1416,8 @@ KATEGORI_AKTIF_BAWAAN = frozenset(k for k, (b, _) in KATEGORI_UNITY.items() if b
 NANI_INPUT = {"Submit", "Cancel", "Delete", "Continue", "Pause", "Skip", "ToggleSkip", "SkipMovie", "AutoPlay",
               "ToggleUI", "ShowBacklog", "Rollback", "CameraLookX", "CameraLookY", "ToggleConsole", "NavigateX",
               "NavigateY", "ScrollY", "Page", "QuickSave", "QuickLoad", "Load", "Save"}
+# kelas pengaturan yang isinya nama tampil tokoh (ditampilkan, jadi diambil)
+KELAS_NAMA_TAMPIL = {"CharactersConfiguration"}
 # kelas skrip yang isinya teks tampilan biasa (diambil seperti biasa)
 KELAS_TEKS_UI = {"TextMeshProUGUI", "TextMeshPro", "TMP_Text", "Text", "TextMesh", "InputField", "TMP_InputField"}
 _RE_KELAS_PENGATURAN = re.compile(r"(?:Configuration|Config|Settings?|Preferences|Bindings?|Input\w*|Mixer\w*)$")
@@ -1437,7 +1443,7 @@ _RE_KREDIT = re.compile(r"\u00a9|\bcopyright\b|\ball rights reserved\b|^special 
 
 def kategori_teks_unity(kat, t):
     """Kelompok yang dikenali dari teksnya saja -> alasan, atau None."""
-    t = (t or "").strip()
+    t = re.sub(r"\s+", " ", t or "").strip()
     if not t or not kat:
         return None
     if "id_engine" in kat and _RE_ID_GABUNG.fullmatch(t):
@@ -1457,6 +1463,15 @@ def kategori_teks_unity(kat, t):
 
 _CACHE_KELAS = {}
 _ATURAN_INJECT = [None]
+
+
+def label_pendek(t):
+    """Label menu/tombol: <= 4 kata dan bukan kalimat (tidak berakhir ! atau ?, tidak ada kalimat kedua)."""
+    t = re.sub(r"<[^>]+>", "", t or "").strip()
+    if not t or len(re.findall(r"[^\W_]+(?:['\u2019][^\W_]+)?", t)) > 4 or re.search(r"[!?][\s\W]*$", t) \
+            or re.search(r"[^\W\d_]{2,}[.!?]\s+\w", t):
+        return False
+    return True
 
 
 def mb_skrip_info(obj, raw):
@@ -1486,7 +1501,7 @@ def mb_letak_engine(kat, kelas, ns, nama, skrip_vn=False):
     """Seluruh isi MonoBehaviour ini kunci/pengaturan engine (bukan teks tampilan)? -> alasan atau None.
     skrip_vn: aset skrip cerita (Naninovel) -> hanya dicek namanya (skrip debug/uji)."""
     kat = KATEGORI_AKTIF_BAWAAN if kat is None else kat
-    if kelas and not skrip_vn and kelas not in KELAS_TEKS_UI and "pengaturan_engine" in kat:
+    if kelas and not skrip_vn and kelas not in KELAS_TEKS_UI | KELAS_NAMA_TAMPIL and "pengaturan_engine" in kat:
         if _RE_KELAS_PENGATURAN.search(kelas):
             return f"pengaturan_engine: aset {kelas}"
         if ns.startswith(("Naninovel", "Elringus")) and not kelas.endswith("Text"):
@@ -1500,12 +1515,22 @@ def aturan_unity_konteks(at, entries):
     """Aturan yang butuh isi satu aset sekaligus -> {id(entri): alasan}. Aset berisi 3+ nama tombol input Naninovel
     adalah daftar input: semua satu katanya nama aksi, bukan teks."""
     kat = at.get("kategori", KATEGORI_AKTIF_BAWAAN) if at else KATEGORI_AKTIF_BAWAAN
+    out = {}
+    if "label_ui" in kat and any(e.get("vn") for e in entries):
+        # game Naninovel: teks cerita ada di skrip; label pendek di luar skrip = label prefab UI yang diganti engine
+        # saat main atau isi komponen engine yang dipakai sebagai kunci. Kalimat UI (5+ kata / berakhir ! ?) dan nama
+        # tokoh (dari CharactersConfiguration) tetap diambil.
+        nama_tokoh = {(e.get("original") or "").strip() for e in entries if e.get("kelas") in KELAS_NAMA_TAMPIL}
+        for e in entries:
+            t = (e.get("original") or "").strip()
+            if not e.get("vn") and str(e.get("path", "")).startswith("b/") and \
+                    e.get("kelas") not in KELAS_NAMA_TAMPIL and t not in nama_tokoh and label_pendek(t):
+                out[id(e)] = "label_ui: label menu di luar skrip cerita Naninovel"
     if "id_engine" not in kat:
-        return {}
+        return out
     per = {}
     for e in entries:
         per.setdefault(e.get("file", ""), []).append(e)
-    out = {}
     for es in per.values():
         if sum(1 for e in es if (e.get("original") or "").strip() in NANI_INPUT) >= 3:
             for e in es:
@@ -2411,6 +2436,8 @@ def unity_ekstrak(pr):
                         e["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
                         if kelas_b:
                             e["kelas"] = kelas_b
+                        if skrip_vn:
+                            e["vn"] = 1
                         if field_b:
                             e["field"] = field_b
                         if rujuk:
