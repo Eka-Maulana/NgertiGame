@@ -1,0 +1,103 @@
+"""Inject yang berakhir diam-diam: hasil tercatat di status_inject.json, Inject tanpa satu pun terjemahan masuk ditandai
+gagal, game dari APK diingatkan untuk Kemas APK, dan tabel terjemahan Godot bahasa lain ikut diisi.
+Pakai: python tests/tes_inject_diam.py <folder_kerja>"""
+import os, sys, json, shutil, io, contextlib
+R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import penerjemah as P
+P.muat_pengaturan()
+P.SET["qa_sebelum_inject"] = False
+
+
+def ok(n):
+    print("  ok:", n)
+
+
+def jalan(fn, *a):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        hasil = fn(*a)
+    return hasil, buf.getvalue()
+
+
+# 1) Godot (file lepas, dari APK): Inject berhasil -> status_inject.json mencatat hasil, pengingat Kemas APK
+g = os.path.join(R, "GameGd_apk", "assets")
+os.makedirs(os.path.join(g, "data"))
+open(os.path.join(g, "project.binary"), "wb").write(b"ECFG\0\0\0\0")
+open(os.path.join(g, "data", "cerita.json"), "w", encoding="utf-8").write(
+    json.dumps({"lines": [{"name": "Rina", "text": "Good morning, everyone."}, {"text": "The bridge is gone now."}]}))
+pr = P.Proyek(os.path.join(R, "GameGd_apk"))
+pr.engine, pr.root, pr.kemasan = "GODOT", g, None
+open(os.path.join(pr.folder, P.APK_INFO), "w").write("{}")
+es = P.godot_ekstrak(pr)
+assert {e["original"] for e in es} >= {"Good morning, everyone.", "The bridge is gone now."}, es
+for e in es:
+    e["translation"] = {"Good morning, everyone.": "Selamat pagi, semuanya.",
+                        "The bridge is gone now.": "Jembatannya sudah hilang."}.get(e["original"], "")
+P.simpan_teks(pr, {"engine": "GODOT", "varian": "", "entries": es})
+hasil, out = jalan(P.aksi_inject, pr, None)
+assert hasil is True and "Selamat pagi" in open(os.path.join(g, "data", "cerita.json"), encoding="utf-8").read()
+st = P.baca_status_inject(pr)
+assert st["aktif"] is None and st["terakhir"]["dipakai"] == 2 and st["terakhir"]["file"] == 1, st
+assert "Jalankan Kemas APK (menu K)" in out, out
+assert P.masalah_inject(pr, hasil) is None
+ok("status_inject.json mencatat hasil Inject terakhir; game dari APK diingatkan Kemas APK")
+
+# 2) Inject yang tidak memasukkan apa pun (file game sudah tidak ada) -> masalah jelas, aplikasi menandai gagal
+os.remove(os.path.join(g, "data", "cerita.json"))
+shutil.rmtree(pr.asli, ignore_errors=True)
+pr.hasil_inject = None
+hasil, out = jalan(P.aksi_inject, pr, None)
+m = P.masalah_inject(pr, hasil)
+assert m and "0 terjemahan" in m, (m, out)
+os.environ["PENERJEMAH_APLIKASI"] = "1"
+try:
+    jalan(P.lapor_inject, pr, hasil)
+    raise AssertionError("aplikasi harus menandai gagal")
+except RuntimeError as ex:
+    assert "0 terjemahan" in str(ex)
+finally:
+    os.environ.pop("PENERJEMAH_APLIKASI", None)
+ok("Inject tanpa satu pun terjemahan masuk tidak lagi terlihat selesai; aplikasi menandai proses gagal")
+
+
+# 3) Godot: tabel terjemahan bahasa lain diisi per kunci (Translation & OptimizedTranslation)
+class _Rs:
+    def __init__(s, tipe, props):
+        s.res = [(tipe, list(props.items()))]
+
+
+def tabel_dict(loc, pasangan):
+    return _Rs("Translation", {"locale": ("s", loc), "messages": ("dict", [(("s", k), ("s", v, None, j * 10, j * 10 + 5))
+                                                                          for j, (k, v) in enumerate(pasangan)])})
+
+
+en = tabel_dict("en", [("MENU_START", "Start"), ("MENU_QUIT", "Quit"), ("HELLO", "Hello")])
+ja = tabel_dict("ja", [("HELLO", "こんにちは"), ("MENU_START", "はじめる"), ("ONLY_JA", "日本語だけ")])
+_, isi_en = P.gd_tabel_terjemahan(en)
+ganti_en = {p: {"Start": "Mulai", "Hello": "Halo"}[t] for p, t, k, _ in isi_en if t in ("Start", "Hello")}
+g_ja = P.gd_tabel_ikut(en, ganti_en, ja)
+_, isi_ja = P.gd_tabel_terjemahan(ja)
+per_kunci = {k: g_ja.get(p) for p, t, k, _ in isi_ja}
+assert per_kunci == {"HELLO": "Halo", "MENU_START": "Mulai", "ONLY_JA": None}, per_kunci
+
+
+def tabel_hash(loc, teks):
+    bts, sb = [len(teks), 7], b""
+    for i, t in enumerate(teks):
+        b = t.encode() + b"\0"
+        bts += [1000 + i, len(sb), len(b), len(b)]
+        sb += b
+    return _Rs("OptimizedTranslation", {"locale": ("s", loc), "hash_table": ("ints", [0]), "bucket_table": ("ints", bts),
+                                        "strings": ("bytes", sb)})
+
+
+h_en, h_zh = tabel_hash("en", ["Start", "Quit"]), tabel_hash("zh", ["开始", "退出"])
+_, isi_h = P.gd_tabel_terjemahan(h_en)
+g_zh = P.gd_tabel_ikut(h_en, {isi_h[0][0]: "Mulai"}, h_zh)
+_, isi_hz = P.gd_tabel_terjemahan(h_zh)
+assert g_zh == {isi_hz[0][0]: "Mulai"}, g_zh
+ok("Godot: tabel bahasa lain diisi terjemahan yang sama per kunci (game ikut bahasa HP tetap tampil terjemahan)")
+print("LULUS tes_inject_diam")

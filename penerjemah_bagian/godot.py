@@ -581,6 +581,30 @@ def gd_tabel_tulis(rs, ganti):
     return rs.sambung(gg)
 
 
+def gd_kunci_tabel(rs):
+    """Tabel terjemahan -> {id_kunci: path}. id_kunci sama untuk kalimat yang sama di tabel bahasa lain:
+    Translation biasa memakai teks kunci; OptimizedTranslation memakai posisi bucket + hash kunci (tabel semua
+    bahasa dibangun dari kunci yang sama, jadi susunannya sama)."""
+    tipe, props = rs.res[-1][0], _gd_props(rs.res[-1])
+    _, isi = gd_tabel_terjemahan(rs)
+    out = {}
+    if tipe in ("OptimizedTranslation", "PHashTranslation"):
+        bts = props["bucket_table"][1]
+        for path, _, _, (pos,) in isi:
+            out[("h", pos, bts[pos] & 0xFFFFFFFF)] = path
+    else:
+        for path, _, kunci, _ in isi:
+            if kunci:
+                out[("k", kunci)] = path
+    return out
+
+
+def gd_tabel_ikut(rs_sumber, ganti_sumber, rs_lain):
+    """Terjemahan tabel sumber -> ganti untuk tabel bahasa lain (kalimat dengan kunci yang sama). -> {path: teks}"""
+    per_id = {kid: ganti_sumber[path] for kid, path in gd_kunci_tabel(rs_sumber).items() if path in ganti_sumber}
+    return {path: per_id[kid] for kid, path in gd_kunci_tabel(rs_lain).items() if kid in per_id}
+
+
 def gd_kunci_ada(tabel_hash, s):
     """True bila s adalah KUNCI di salah satu tabel terjemahan (jangan diterjemahkan langsung di scene)."""
     for ht, bts in tabel_hash:
@@ -962,7 +986,7 @@ def godot_inject(pr, entries, lap):
         if tl is None:
             continue
         per_file.setdefault(e["file"], []).append((e, tl))
-    hasil = {}
+    hasil, tabel_sumber = {}, {}
     for rel, daftar in per_file.items():
         if rel not in src.peta:
             for e, _ in daftar:
@@ -970,11 +994,14 @@ def godot_inject(pr, entries, lap):
             continue
         data = src.baca(rel)
         low = rel.lower()
+        n_ok = len(daftar)
         try:
             if data[:4] in (b"RSRC", b"RSCC"):
                 rs = GdRes(data)
                 if rs.res and rs.res[-1][0] in ("Translation", "OptimizedTranslation", "PHashTranslation"):
-                    baru = gd_tabel_tulis(rs, {e["path"]: tl for e, tl in daftar})
+                    gg_t = {e["path"]: tl for e, tl in daftar}
+                    baru = gd_tabel_tulis(rs, gg_t)
+                    tabel_sumber[rel] = (rs, gg_t)
                 else:
                     posisi = {}
                     for x in gd_scene_teks(rs) + [(a, b, v, k, j) for a, b, v, k, j in gd_res_teks(rs)]:
@@ -987,6 +1014,7 @@ def godot_inject(pr, entries, lap):
                             continue
                         gg.append((a, posisi[a], GdRes.ustr_baru(tl)))
                     baru = rs.sambung(gg)
+                    n_ok = len(gg)
                 cek = GdRes(baru)
                 if len(cek.res) != len(rs.res):
                     raise ValueError("jumlah resource berubah")
@@ -1006,6 +1034,7 @@ def godot_inject(pr, entries, lap):
                 if len(gd_tscn_teks(baru_t)) != len(gd_tscn_teks(teks)):
                     raise ValueError("struktur resource teks berubah")
                 baru = baru_t.encode("utf-8")
+                n_ok = len(gg)
             elif low.endswith(".json"):
                 teks = data.decode("utf-8-sig")
                 posisi = {a: (b, aw) for a, b, v, j, p, aw in json_ambil(teks)}
@@ -1017,6 +1046,7 @@ def godot_inject(pr, entries, lap):
                     else:
                         lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
                 baru = json_ganti(teks, gg).encode("utf-8")
+                n_ok = len(gg)
                 if data[:3] == b"\xef\xbb\xbf":
                     baru = data[:3] + baru
             elif low.endswith(EKS_DIALOG_GODOT):
@@ -1031,15 +1061,57 @@ def godot_inject(pr, entries, lap):
                     else:
                         lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
                 baru = baris_dialog_ganti(teks, gg).encode("utf-8")
+                n_ok = len(gg)
             else:
+                for e, _ in daftar:
+                    lap.lewati(e, f"jenis file {os.path.splitext(rel)[1] or rel} belum bisa disuntik -> asli dipakai")
                 continue
         except Exception as ex:
             for e, _ in daftar:
                 lap.lewati(e, f"file {rel} gagal ditulis ulang ({str(ex)[:60]}) -> asli dipakai")
             continue
         hasil[rel] = baru
-        lap.dipakai += sum(1 for e, _ in daftar)
+        lap.dipakai += n_ok
+    if tabel_sumber and SET.get("godot_semua_bahasa", True):
+        gd_isi_bahasa_lain(src, tabel_sumber, hasil)
     return gd_tulis(pr, src, hasil)
+
+
+def gd_isi_bahasa_lain(src, tabel_sumber, hasil):
+    """Game Godot memilih tabel menurut bahasa HP (atau pilihan bahasa di game), lalu bahasa cadangan proyek. Bila
+    hanya satu bahasa yang diterjemahkan, HP berbahasa lain menampilkan tabel lain dan terjemahan tampak 'tidak masuk'
+    padahal Inject berhasil. Tabel bahasa lain diisi terjemahan yang sama per kunci. -> daftar locale yang diisi."""
+    loc_sumber = {gd_tabel_terjemahan(rs)[0] for rs, _ in tabel_sumber.values()}
+    diisi = []
+    for rel in sorted(src.peta):
+        if rel in tabel_sumber or not rel.lower().endswith(".translation"):
+            continue
+        try:
+            data = src.baca(rel)
+            if data[:4] not in (b"RSRC", b"RSCC"):
+                continue
+            rs = GdRes(data)
+            if not rs.res or rs.res[-1][0] not in ("Translation", "OptimizedTranslation", "PHashTranslation"):
+                continue
+            loc = gd_tabel_terjemahan(rs)[0]
+            if loc in loc_sumber:
+                continue
+            gg = {}
+            for rs_s, gg_s in tabel_sumber.values():
+                gg.update(gd_tabel_ikut(rs_s, gg_s, rs))
+            if not gg:
+                continue
+            baru = gd_tabel_tulis(rs, gg)
+            if len(GdRes(baru).res) != len(rs.res):
+                raise ValueError("jumlah resource berubah")
+            hasil[rel] = gd_kemas_rscc(baru) if rs.rscc else baru
+            diisi.append(f"{loc} ({len(gg)})")
+        except Exception as ex:
+            print(f"  [!] Tabel {rel} tidak ikut diisi ({str(ex)[:60]}).")
+    if diisi:
+        print(f"  Tabel bahasa lain ikut diisi terjemahanmu: {', '.join(diisi)}. Game tampil ber{nama_tujuan()} apa pun "
+              "bahasa HP atau pilihan bahasanya (matikan: SET godot_semua_bahasa false).")
+    return diisi
 
 
 def gd_tulis(pr, src, hasil):

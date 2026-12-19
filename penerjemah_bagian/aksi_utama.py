@@ -570,10 +570,12 @@ def menu_inject(pr):
         if p == "0":
             return
         if p == "1":
-            aksi_inject(pr, None)
+            pr.hasil_inject = None
+            lapor_inject(pr, aksi_inject(pr, None))
             return
         if p == "5":
-            aksi_inject(pr)
+            pr.hasil_inject = None
+            lapor_inject(pr, aksi_inject(pr))
             return
         if p in ("2", "3", "4"):
             _tampil_bagian(bag, aktif)

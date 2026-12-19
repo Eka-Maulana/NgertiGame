@@ -1355,7 +1355,13 @@ def aksi_inject(pr, aktif=False):
                        "alasan": ringkas_alasan_dilewati(lap.dilewati), "tidak_aktif": len(tidak_aktif)}
     titik = simpan_titik_pulih(pr, aktif)
     st["aktif"] = aktif
+    st["terakhir"] = {"waktu": time.strftime("%Y-%m-%d %H:%M:%S"), "engine": pr.engine, "dipakai": lap.dipakai,
+                      "file": n, "dilewati": len(lap.dilewati), "tidak_aktif": len(tidak_aktif), "gambar": ng,
+                      "verifikasi_gagal": [r for r, _ in rusak][:20]}
     tulis_status_inject(pr, st)
+    if os.path.exists(os.path.join(pr.folder, APK_INFO)) and (lap.dipakai or ng) and not getattr(pr, "_jalankan_semua", False):
+        print("[!] Game ini dari APK: terjemahan baru ada di folder kerja, BELUM di game yang terpasang di HP. "
+              "Jalankan Kemas APK (menu K), lalu pasang APK hasilnya (pemasangan pertama: uninstall game asli dulu).")
     if titik:
         print(f"Titik pulih dibuat: {titik} (menu 4 untuk membatalkan / kembali ke titik ini)")
     return True
