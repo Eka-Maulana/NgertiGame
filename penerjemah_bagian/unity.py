@@ -61,6 +61,111 @@ def unity_backend(root):
     return "?"
 
 
+# ---------- XOR ringan (kunci 1..4 byte) pada metadata IL2CPP & bundle ----------
+XOR_MAGIC = {"metadata": [b"\xaf\x1b\xb1\xfa"], "bundle": [b"UnityFS\0", b"UnityWeb\0", b"UnityRaw\0", b"UnityArchive\0"]}
+XOR_SESI = {}                                   # path game (abs) -> {"jenis": "penuh"|"header48", "kunci": hex}
+
+
+def xor_cari_kunci(data, magic, panjang_kunci_maks=4):
+    """Kunci XOR berulang 1..4 byte yang mengubah awal data menjadi magic -> bytes, atau None."""
+    if len(data) < len(magic):
+        return None
+    for n in range(1, panjang_kunci_maks + 1):
+        k = bytes(data[i] ^ magic[i] for i in range(n))
+        if all(data[i] ^ k[i % n] == magic[i] for i in range(len(magic))) and any(k):
+            return k
+    return None
+
+
+def xor_terapkan(data, kunci, mulai=0, akhir=None):
+    """XOR berulang (posisi kunci dihitung dari awal file). Cepat untuk file besar lewat bilangan bulat Python."""
+    akhir = len(data) if akhir is None else min(akhir, len(data))
+    if not kunci or akhir <= mulai:
+        return bytes(data)
+    n = akhir - mulai
+    rep = (kunci * (n // len(kunci) + 2))[mulai % len(kunci):][:n]
+    x = (int.from_bytes(data[mulai:akhir], "little") ^ int.from_bytes(rep, "little")).to_bytes(n, "little")
+    return bytes(data[:mulai]) + x + bytes(data[akhir:])
+
+
+def _file_enkripsi(pr):
+    return os.path.join(pr.kerja, "enkripsi.json")
+
+
+def _rel_game(pr, path):
+    try:
+        return os.path.relpath(os.path.abspath(path), os.path.abspath(pr.root)).replace(os.sep, "/")
+    except (ValueError, AttributeError):
+        return os.path.basename(path)
+
+
+def _il2cpp_valid(d):
+    try:
+        il2cpp_literal_baca(d)
+        return True
+    except (ValueError, struct.error):
+        return False
+
+
+def xor_buka(data, path, jenis, pr=None):
+    """Bila magic tidak cocok, cari kunci XOR ringan; data terdekripsi hanya di memori. Kunci dicatat di sesi dan,
+    bila pr ada, di _kerja/<game>/enkripsi.json (per file) agar Inject berikutnya konsisten."""
+    if not SET.get("unity_deteksi_xor", True) or not isinstance(data, (bytes, bytearray)) or not data:
+        return data
+    valid = _il2cpp_valid if jenis == "metadata" else (lambda d: d.startswith(tuple(XOR_MAGIC["bundle"])))
+    if any(data.startswith(m) for m in XOR_MAGIC[jenis]):
+        if jenis != "metadata" or valid(data) or len(data) < 8:
+            return data
+        for k in range(1, 256):                       # magic benar tetapi versi aneh: hanya header 4..8 yang di-XOR
+            d2 = bytes(data[:4]) + bytes(b ^ k for b in data[4:8]) + bytes(data[8:])
+            if valid(d2):
+                _xor_catat(pr, path, {"jenis": "header48", "kunci": f"{k:02x}"})
+                return d2
+        return data
+    for m in XOR_MAGIC[jenis]:
+        k = xor_cari_kunci(data, m)
+        if k:
+            d2 = xor_terapkan(data, k)
+            if valid(d2):
+                _xor_catat(pr, path, {"jenis": "penuh", "kunci": k.hex()})
+                return d2
+    return data
+
+
+def _xor_catat(pr, path, info):
+    XOR_SESI[os.path.abspath(path)] = info
+    if pr is None:
+        return
+    f = _file_enkripsi(pr)
+    try:
+        semua = baca_json(f) if os.path.exists(f) else {}
+    except Exception:
+        semua = {}
+    rel = _rel_game(pr, path)
+    if semua.get(rel) != info:
+        semua[rel] = info
+        os.makedirs(pr.kerja, exist_ok=True)
+        simpan_json(f, semua)
+        print(f"  [Info] {rel} di-XOR ringan oleh game (kunci {len(bytes.fromhex(info['kunci']))} byte); "
+              "dibuka di memori dan dienkripsi lagi saat Inject.")
+
+
+def xor_tutup(data, path, pr=None):
+    """Enkripsi ulang dengan kunci yang sama sebelum ditulis (kebalikan xor_buka)."""
+    info = XOR_SESI.get(os.path.abspath(path))
+    if info is None and pr is not None:
+        try:
+            info = (baca_json(_file_enkripsi(pr)) or {}).get(_rel_game(pr, path))
+        except Exception:
+            info = None
+    if not info:
+        return data
+    k = bytes.fromhex(info["kunci"])
+    if info["jenis"] == "header48":
+        return bytes(data[:4]) + bytes(b ^ k[0] for b in data[4:8]) + bytes(data[8:])
+    return xor_terapkan(data, k)
+
+
 def _unity_kandidat(root):
     """-> [(rel_utama, [path_bagian...])] file yang mungkin aset/bundle Unity (file .splitN digabung)."""
     out, pecahan = [], {}
@@ -84,7 +189,8 @@ def _unity_kandidat(root):
                     kepala = fh.read(48)
             except OSError:
                 continue
-            if kepala.startswith(TANDA_BUNDLE) or _mirip_serialized(kepala, os.path.getsize(full)):
+            if kepala.startswith(TANDA_BUNDLE) or _mirip_serialized(kepala, os.path.getsize(full)) or \
+                    (SET.get("unity_deteksi_xor", True) and any(xor_cari_kunci(kepala, m) for m in XOR_MAGIC["bundle"])):
                 out.append((rel, [full]))
     for rel, bag in pecahan.items():
         out.append((rel, [p for _, p in sorted(bag)]))
@@ -213,7 +319,7 @@ def _jelajah_tree(v, jalur, out, kunci=""):
     if isinstance(v, str):
         k = kunci.lower().lstrip("_")
         k2 = k[2:] if k.startswith("m_") else k
-        if k in KUNCI_BUKAN or k2 in KUNCI_BUKAN or k2 in KUNCI_NAMA:
+        if k in KUNCI_BUKAN or k2 in KUNCI_BUKAN or k2 in KUNCI_NAMA or kunci.lower() in FIELD_LEWATI:
             return
         if (k in KUNCI_TEKS or k2 in KUNCI_TEKS) and layak_teks_umum(v, True):
             out.append((jalur, v, "ui" if k == "m_text" else "dialog"))
@@ -243,6 +349,282 @@ def _tree_set(tree, jalur, nilai):
     tree[jalur[-1]] = nilai
 
 
+# ---------- UI Toolkit (Unity 2021+): UXML & USS ----------
+_UXML_ATTR = ("text", "title", "tooltip", "label", "placeholder-text")
+_RE_UXML = re.compile(r"(?<![\w-])(text|title|tooltip|label|placeholder-text)\s*=\s*(\"([^\"]*)\"|'([^']*)')")
+_RE_USS = re.compile(r"(?m)^\s*([-\w]+)\s*:\s*\"((?:[^\"\\\n]|\\.)*)\"")
+_XML_ESC = {"&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'", "&#39;": "'", "&#10;": "\n"}
+
+
+def _xml_buka(t):
+    return re.sub(r"&(amp|lt|gt|quot|apos|#39|#10);", lambda m: _XML_ESC[m.group(0)], t)
+
+
+def _xml_tutup(t, kutip='"'):
+    t = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "&#10;")
+    return t.replace('"', "&quot;") if kutip == '"' else t.replace("'", "&apos;")
+
+
+def uitk_layak(t):
+    t = t.strip()
+    if not t or not re.search(r"[^\W\d_]", t):
+        return False
+    if re.fullmatch(r"[a-z]+[A-Z][\w]*|[\w]*_[\w]*|[\w.-]+\.(png|uss|uxml|ttf|asset|json)|#[0-9a-fA-F]{3,8}", t):
+        return False
+    return True
+
+
+def uxml_ambil(teks):
+    """-> [(k, baris, atribut, nilai)] atribut teks di UXML (nama/kelas/style/id tidak diambil)."""
+    out = []
+    for k, m in enumerate(_RE_UXML.finditer(teks)):
+        v = _xml_buka(m.group(3) if m.group(3) is not None else m.group(4))
+        if uitk_layak(v):
+            out.append((k, teks.count("\n", 0, m.start()) + 1, m.group(1), v))
+    return out
+
+
+def uxml_ganti(teks, ganti):
+    """ganti {k: teks_baru} -> UXML baru (escaping XML sesuai jenis kutip)."""
+    def f(m, c=[-1]):
+        c[0] += 1
+        if c[0] not in ganti:
+            return m.group(0)
+        kutip = '"' if m.group(3) is not None else "'"
+        return f"{m.group(1)}={kutip}{_xml_tutup(ganti[c[0]], kutip)}{kutip}"
+    return _RE_UXML.sub(lambda m, c=[-1]: f(m, c), teks)
+
+
+def uss_ambil(teks):
+    """-> [(k, baris, properti, nilai)] nilai string di USS yang jelas teks (bukan url/resource/font/--unity-*)."""
+    out = []
+    for k, m in enumerate(_RE_USS.finditer(teks)):
+        prop, v = m.group(1), m.group(2).replace('\\"', '"')
+        if prop.startswith(("--", "-unity-")) or "font" in prop or prop in ("background-image", "cursor") or \
+                re.match(r"(?i)(url|resource)\(", v) or not uitk_layak(v):
+            continue
+        out.append((k, teks.count("\n", 0, m.start()) + 1, prop, v))
+    return out
+
+
+def uss_ganti(teks, ganti):
+    def f(m, c=[-1]):
+        c[0] += 1
+        if c[0] not in ganti:
+            return m.group(0)
+        v = ganti[c[0]].replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+        return m.group(0)[:m.start(2) - m.start(0)] + v + '"'
+    return _RE_USS.sub(lambda m, c=[-1]: f(m, c), teks)
+
+
+def uitk_jenis(teks):
+    t = teks.lstrip("\ufeff \r\n\t")
+    if re.match(r"<(\?xml[^>]*>\s*)?<?(ui:)?UXML\b", t) or re.search(r"<(ui:)?UXML[\s>]", t[:400]):
+        return "uxml"
+    if re.search(r"(?m)^\s*[.#:\w-][^{]*\{[^}]*:[^}]*\}", t[:4000]) and not t.startswith(("{", "[")):
+        return "uss"
+    return None
+
+
+def uitk_ekstrak_lepas(pr):
+    """File .uxml/.uss lepas (StreamingAssets, folder proyek) -> entri tampilan_ui."""
+    if not SET.get("unity_ui_toolkit", True):
+        return []
+    out = []
+    for r, ds, fs in os.walk(pr.root):
+        for f in sorted(fs):
+            low = f.lower()
+            if not low.endswith((".uxml", ".uss")):
+                continue
+            p = os.path.join(r, f)
+            asli = pr._dest(p)
+            try:
+                with open(asli if os.path.exists(asli) else p, encoding="utf-8-sig") as fh:
+                    teks = fh.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            rel = os.path.relpath(p, pr.root).replace(os.sep, "/")
+            jenis = "uxml" if low.endswith(".uxml") else "uss"
+            for k, baris, at, v in (uxml_ambil if jenis == "uxml" else uss_ambil)(teks):
+                e = entri(rel, f"{jenis}:{rel}:{baris}:{k}", v, "ui")
+                e["grup"] = f"UI Toolkit {os.path.basename(rel)} ({at})"
+                out.append(e)
+        if r[len(pr.root):].count(os.sep) >= 8:
+            ds[:] = []
+    if out:
+        print(f"  UI Toolkit: {len(out)} teks dari file .uxml/.uss lepas.")
+    return out
+
+
+def uitk_inject_lepas(pr, entries, lap):
+    per = {}
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_UNITY, lap)
+        if tl is not None:
+            per.setdefault(e["file"], []).append((e, tl))
+    n = 0
+    for rel, daftar in per.items():
+        p = os.path.join(pr.root, *rel.split("/"))
+        if not os.path.exists(p):
+            for e, _ in daftar:
+                lap.lewati(e, "file UI Toolkit tidak ada lagi")
+            continue
+        pr.cadangkan(p)
+        asli = pr._dest(p)
+        with open(asli if os.path.exists(asli) else p, encoding="utf-8-sig") as fh:
+            teks = fh.read()
+        jenis = "uxml" if rel.lower().endswith(".uxml") else "uss"
+        ada = {k: v for k, _, _, v in (uxml_ambil if jenis == "uxml" else uss_ambil)(teks)}
+        gg = {}
+        for e, tl in daftar:
+            k = int(e["path"].rsplit(":", 1)[1])
+            if ada.get(k) != e["original"]:
+                lap.lewati(e, "isi file UI Toolkit berubah (ekstrak ulang)")
+                continue
+            gg[k] = tl
+        if not gg:
+            continue
+        baru = (uxml_ganti if jenis == "uxml" else uss_ganti)(teks, gg)
+        cek = {k: v for k, _, _, v in (uxml_ambil if jenis == "uxml" else uss_ambil)(baru)}
+        if any(cek.get(k) != (t if jenis == "uxml" else t.replace("\n", " ")) for k, t in gg.items()):
+            for e, _ in daftar:
+                lap.lewati(e, f"{rel}: verifikasi UI Toolkit gagal -> asli dipakai")
+            continue
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write(baru)
+        lap.dipakai += len(gg)
+        n += 1
+    return n
+
+
+SA_EKSTENSI = (".txt", ".json", ".csv", ".xml", ".tsv", ".ini", ".bytes", ".dat")
+_SA_LEWATI = re.compile(r"(?i)(^|/)(aa|bin|il2cpp|managed|metadata)(/|$)|(^|/)(catalog[^/]*|settings|link|"
+                        r"buildinfo|runtimeinitializeonloads|scriptingassemblies|boot)\.(json|xml|txt|bin|hash)$|\.hash$")
+
+
+def sa_berkas(pr):
+    """-> [(rel, path)] file teks di StreamingAssets: PC di <nama>_Data/StreamingAssets, APK langsung di assets/
+    (kecuali bin/ dan aa/ Addressables). Dipakai Ekstrak dan Inject."""
+    if not SET.get("unity_streaming_assets", True):
+        return []
+    akar = []
+    for r, ds, fs in os.walk(pr.root):
+        for x in ds:
+            if x == "StreamingAssets":
+                akar.append(os.path.join(r, x))
+        ds[:] = [x for x in ds if x != "StreamingAssets" and not x.startswith("_")]
+        if r[len(pr.root):].count(os.sep) >= 2:
+            ds[:] = []
+    if not akar and os.path.isdir(os.path.join(pr.root, "bin", "Data")):
+        akar.append(pr.root)                                   # APK: isi StreamingAssets ada di assets/
+    out = []
+    for a in akar:
+        for r, ds, fs in os.walk(a):
+            ds.sort()
+            for f in sorted(fs):
+                p = os.path.join(r, f)
+                rel = os.path.relpath(p, pr.root).replace(os.sep, "/")
+                dalam = os.path.relpath(p, a).replace(os.sep, "/")
+                if not f.lower().endswith(SA_EKSTENSI) or _SA_LEWATI.search(dalam):
+                    continue
+                try:
+                    if os.path.getsize(p) > 20 * 1024 * 1024:
+                        continue
+                except OSError:
+                    continue
+                out.append((rel, p))
+            if r[len(a):].count(os.sep) >= 8:
+                ds[:] = []
+    return out
+
+
+def _sa_baca(pr, p):
+    asli = pr._dest(p)
+    with open(asli if os.path.exists(asli) else p, "rb") as fh:
+        return dekode_teks(fh.read())
+
+
+def sa_ekstrak(pr):
+    """StreamingAssets -> entri (JSON/CSV/XML/teks, encoding terdeteksi). File biner dilewati diam-diam."""
+    out, n_file, enc_dipakai = [], 0, Counter()
+    rel_sa = set()
+    for rel, p in sa_berkas(pr):
+        try:
+            teks, enc = _sa_baca(pr, p)
+        except OSError:
+            continue
+        if not teks or not teks.strip():
+            continue
+        try:
+            _, hasil = ta_ambil(teks, rel)
+        except Exception:
+            continue
+        if not hasil:
+            continue
+        n_file += 1
+        enc_dipakai[enc] += 1
+        rel_sa.add(rel)
+        for path, v, jenis, pem in hasil:
+            e = entri(rel, f"s/{path}", v, jenis)
+            e["grup"] = f"StreamingAssets {os.path.basename(rel)}"
+            if pem:
+                e["pembicara"] = pem
+            out.append(e)
+    if out:
+        print(f"  StreamingAssets: {len(out)} teks dari {n_file} file (encoding: "
+              + ", ".join(f"{k} {n}" for k, n in enc_dipakai.most_common()) + ").")
+    return out
+
+
+def sa_entri(e):
+    return "::" not in e["file"] and e.get("path", "").startswith("s/")
+
+
+def sa_inject(pr, entries, lap):
+    per = {}
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_UNITY, lap)
+        if tl is not None:
+            per.setdefault(e["file"], []).append((dict(e, path=e["path"][2:]), tl))
+    n = 0
+    for rel, daftar in per.items():
+        p = os.path.join(pr.root, *rel.split("/"))
+        if not os.path.exists(p):
+            for e, _ in daftar:
+                lap.lewati(e, "file StreamingAssets tidak ada lagi")
+            continue
+        try:
+            teks, enc = _sa_baca(pr, p)
+        except OSError as ex:
+            for e, _ in daftar:
+                lap.lewati(e, f"file StreamingAssets tak terbaca ({ex})")
+            continue
+        if teks is None:
+            for e, _ in daftar:
+                lap.lewati(e, "isi file StreamingAssets bukan teks lagi (ekstrak ulang)")
+            continue
+        baru, k = ta_ganti(teks, daftar, lap, enc)
+        if not k:
+            continue
+        try:
+            data = enkode_teks(baru, enc)
+            ok = dekode_teks(data)[0] == baru
+            if ok and baru.lstrip()[:1] in "{[" and teks.lstrip()[:1] in "{[":
+                json.loads(baru)
+        except (UnicodeEncodeError, ValueError):
+            ok = False
+        if not ok:
+            for e, _ in daftar:
+                lap.lewati(e, f"{rel}: verifikasi StreamingAssets gagal -> asli dipakai")
+            continue
+        pr.cadangkan(p)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        lap.dipakai += k
+        n += 1
+    return n
+
+
 def unity_teks_mb(tree, locale_pilih):
     """-> (jenis_sumber, [(jalur, teks, kind, pembicara)])"""
     out = []
@@ -267,6 +649,17 @@ def unity_teks_mb(tree, locale_pilih):
             if isinstance(s, str) and layak_teks_umum(s, True):
                 out.append((["m_TableData", i, "m_Localized"], s, "dialog", ""))
         return f"stringtable:{loc}", out
+    if isinstance(tree, dict) and isinstance(tree.get("m_VisualElementAssets"), list) and \
+            SET.get("unity_ui_toolkit", True):                      # UXML yang sudah diimpor (VisualTreeAsset)
+        for kunci in ("m_VisualElementAssets", "m_TemplateAssets"):
+            for i, el in enumerate(tree.get(kunci) or []):
+                props = el.get("m_Properties") if isinstance(el, dict) else None
+                if not isinstance(props, list):
+                    continue
+                for j in range(0, len(props) - 1, 2):
+                    if props[j] in _UXML_ATTR and isinstance(props[j + 1], str) and uitk_layak(props[j + 1]):
+                        out.append(([kunci, i, "m_Properties", j + 1], props[j + 1], "ui", ""))
+        return "uxml", out
     hasil = []
     _jelajah_tree(tree, [], hasil)
     return "mb", [(j, t, k, "") for j, t, k in hasil]
@@ -298,22 +691,251 @@ def _baca_obj(obj):
         return None
 
 
+# --- Teks dalam berkas: deteksi encoding & ambil/ganti satu sumber (TextAsset, .bytes, StreamingAssets) ---
+_RENTANG_WAJAR = re.compile("[\t\n\r\x20-\x7e\u00a0-\u024f\u0370-\u04ff\u2000-\u206f\u2190-\u27bf\u3000-\u30ff"
+                            "\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
+
+
+def _teks_wajar(t):
+    """Hasil decode terlihat seperti teks (bukan data biner yang kebetulan lolos decode)."""
+    if not t or "\x00" in t:
+        return False
+    return len(_RENTANG_WAJAR.findall(t)) >= 0.97 * len(t)
+
+
+def dekode_teks(b):
+    """bytes -> (teks, encoding) atau (None, None) bila biner. Urutan: BOM UTF-8/UTF-16, UTF-16 tanpa BOM (pola byte
+    nol), UTF-8, UTF-16 LE/BE, lalu Shift-JIS (cp932) / GBK bila banyak byte 0x80-0xFF. Encoding dipakai lagi saat
+    Inject agar file ditulis balik persis dalam encoding yang sama."""
+    b = bytes(b)
+    if not b:
+        return "", "utf-8"
+    calon = []
+    if b.startswith(b"\xef\xbb\xbf"):
+        calon.append("utf-8-sig")
+    elif b.startswith((b"\xff\xfe", b"\xfe\xff")):
+        calon.append("utf-16-bom")
+    else:
+        n = len(b) // 2
+        if len(b) >= 4 and len(b) % 2 == 0:
+            nol_g, nol_p = b[1::2].count(0), b[0::2].count(0)
+            if nol_g > n * 0.3 and nol_p < n * 0.05:
+                calon.append("utf-16-le")
+            elif nol_p > n * 0.3 and nol_g < n * 0.05:
+                calon.append("utf-16-be")
+        calon.append("utf-8")
+        if len(b) >= 8 and len(b) % 2 == 0:
+            # UTF-16 tanpa BOM dan tanpa ASCII: byte tinggi tiap huruf berulang (blok kana/kanji), byte rendah beragam
+            for enc, hi, lo in (("utf-16-le", b[1::2], b[0::2]), ("utf-16-be", b[0::2], b[1::2])):
+                if len(set(hi)) * 2 <= len(set(lo)):
+                    calon.append(enc)
+        if sum(1 for x in b if x >= 0x80) > len(b) * 0.05:
+            calon += ["cp932", "gbk"]
+    for enc in calon:
+        try:
+            if enc == "utf-16-bom":
+                t = b[2:].decode("utf-16-le" if b[:2] == b"\xff\xfe" else "utf-16-be")
+                enc = "utf-16-le-bom" if b[:2] == b"\xff\xfe" else "utf-16-be-bom"
+            else:
+                t = b.decode(enc)
+        except UnicodeDecodeError:
+            continue
+        if enc == "utf-8-sig":
+            t = t.lstrip("\ufeff")
+        if _teks_wajar(t):
+            return t, enc
+    return None, None
+
+
+def enkode_teks(t, enc):
+    """Kebalikan dekode_teks. UnicodeEncodeError bila ada huruf yang tidak ada di encoding itu (mis. cp932)."""
+    if enc == "utf-16-le-bom":
+        return b"\xff\xfe" + t.encode("utf-16-le")
+    if enc == "utf-16-be-bom":
+        return b"\xfe\xff" + t.encode("utf-16-be")
+    if enc == "utf-8-sig":
+        return b"\xef\xbb\xbf" + t.encode("utf-8")
+    return t.encode(enc or "utf-8")
+
+
+def bisa_dienkode(t, enc):
+    try:
+        enkode_teks(t, enc)
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+
+_RE_XML_TEKS = re.compile(r">([^<>]+)<")
+_RE_XML_ATTR = re.compile(r"(?<![\w-])(text|title|label|caption|message|description|tooltip|placeholder|value)"
+                          r"\s*=\s*(\"([^\"]*)\"|'([^']*)')", re.I)
+_RE_XML_LEWATI = re.compile(r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<!DOCTYPE[^>]*>", re.S)
+
+
+def _xml_layak(v):
+    s = v.strip()
+    return bool(s) and (bool(_RE_CJK.search(s)) or teks_kode_layak(s))
+
+
+def xml_ambil(teks):
+    """XML umum (StreamingAssets/TextAsset): isi elemen dan atribut teks. -> [(mulai, akhir, nilai, atribut)]"""
+    tutup = [(m.start(), m.end()) for m in _RE_XML_LEWATI.finditer(teks)]
+    def dalam_lewati(i):
+        return any(a <= i < b for a, b in tutup)
+    out = []
+    for m in _RE_XML_TEKS.finditer(teks):
+        a, b = m.start(1), m.end(1)
+        isi = m.group(1)
+        if dalam_lewati(a) or not isi.strip():
+            continue
+        kiri = len(isi) - len(isi.lstrip())
+        kanan = len(isi.rstrip())
+        v = _xml_buka(isi[kiri:kanan])
+        if _xml_layak(v):
+            out.append((a + kiri, a + kanan, v, ""))
+    for m in _RE_XML_ATTR.finditer(teks):
+        g = 3 if m.group(3) is not None else 4
+        if dalam_lewati(m.start()):
+            continue
+        v = _xml_buka(m.group(g))
+        if _xml_layak(v):
+            out.append((m.start(g), m.end(g), v, m.group(1)))
+    return sorted(out)
+
+
+def xml_ganti(teks, ganti):
+    """ganti: {mulai: (akhir, baru, atribut)}"""
+    bagian, i = [], 0
+    for a in sorted(ganti):
+        b, baru, at = ganti[a]
+        bagian.append(teks[i:a])
+        bagian.append(_xml_tutup(baru, teks[a - 1]) if at else _xml_tutup(baru).replace("&quot;", '"').replace("&#10;", "\n"))
+        i = b
+    bagian.append(teks[i:])
+    return "".join(bagian)
+
+
+def ta_ambil(teks, nama=""):
+    """Isi teks (TextAsset/StreamingAssets) -> (label_statistik, [(path, nilai, jenis, pembicara)]). Satu sumber
+    untuk Ekstrak dan ta_ganti saat Inject."""
+    t0 = teks.lstrip()
+    low = nama.lower()
+    hasil = []
+    jenis_ui = uitk_jenis(teks) if SET.get("unity_ui_toolkit", True) else None
+    if jenis_ui:
+        for k, baris, at, v in (uxml_ambil if jenis_ui == "uxml" else uss_ambil)(teks):
+            hasil.append((f"{'x' if jenis_ui == 'uxml' else 'y'}/{k}", v, "ui", ""))
+        return f"UI Toolkit {jenis_ui.upper()}", hasil
+    if t0[:1] in "{[":
+        for a, b, v, jenis, pem, _ in json_ambil(teks):
+            hasil.append((f"c/{a}", v, jenis, pem))
+        return "TextAsset JSON", hasil
+    if t0.startswith("<") or low.endswith(".xml"):
+        for a, b, v, at in xml_ambil(teks):
+            hasil.append((f"m/{a}", v, "ui" if at in ("label", "title", "tooltip", "placeholder", "caption") else "dialog", ""))
+        return "TextAsset XML", hasil
+    tb = tabel_teks_ambil(teks)
+    if tb:
+        for a, b, v, kutip, kunci in tb[1]:
+            hasil.append((f"c/{a}", v, "dialog", ""))
+        return f"TextAsset tabel [{tb[0]}]", hasil
+    for no, a, b, v, pem in baris_teks_ambil(teks):
+        hasil.append((f"l/{no}/{a}", v, "dialog", pem))
+    return "TextAsset teks", hasil
+
+
+def ta_ganti(teks, daftar, lap, enc=None):
+    """daftar: [(entri, terjemahan)] dengan path dari ta_ambil -> (teks_baru, jumlah_diganti). Baris yang isinya
+    sudah berubah, atau terjemahannya punya huruf yang tak ada di encoding file (mis. Shift-JIS), dilewati."""
+    sah = []
+    for e, tl in daftar:
+        if enc and not bisa_dienkode(tl, enc):
+            lap.lewati(e, f"ada huruf yang tidak bisa ditulis dalam encoding {enc} -> asli dipakai")
+        else:
+            sah.append((e, tl))
+    daftar = sah
+    if not daftar:
+        return teks, 0
+    p0 = daftar[0][0]["path"]
+    if p0.startswith(("x/", "y/")):
+        uxml = p0.startswith("x/")
+        ada = {k: v for k, _, _, v in (uxml_ambil if uxml else uss_ambil)(teks)}
+        gg = {}
+        for e, tl in daftar:
+            k = int(e["path"][2:])
+            if ada.get(k) == e["original"]:
+                gg[k] = tl
+            else:
+                lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+        return (uxml_ganti if uxml else uss_ganti)(teks, gg), len(gg)
+    if p0.startswith("m/"):
+        posisi = {a: (b, v, at) for a, b, v, at in xml_ambil(teks)}
+        gg = {}
+        for e, tl in daftar:
+            a = int(e["path"][2:])
+            if a in posisi and posisi[a][1] == e["original"]:
+                gg[a] = (posisi[a][0], tl, posisi[a][2])
+            else:
+                lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+        return xml_ganti(teks, gg), len(gg)
+    if p0.startswith("c/") and teks.lstrip()[:1] in "{[":
+        posisi = {a: (b, aw) for a, b, v, j, p, aw in json_ambil(teks)}
+        gg = {}
+        for e, tl in daftar:
+            a = int(e["path"].split("/")[1])
+            if a in posisi:
+                gg[a] = (posisi[a][0], tl, posisi[a][1])
+        return json_ganti(teks, gg), len(gg)
+    if p0.startswith("c/"):
+        tb = tabel_teks_ambil(teks)
+        posisi = {a: (b, kutip) for a, b, v, kutip, k in (tb[1] if tb else [])}
+        gg = {}
+        for e, tl in daftar:
+            a = int(e["path"].split("/")[1])
+            if a in posisi:
+                gg[a] = (posisi[a][0], tl, posisi[a][1])
+        return tabel_teks_ganti(teks, gg), len(gg)
+    ada = {(no, a): b for no, a, b, v, p in baris_teks_ambil(teks)}
+    gg = {}
+    for e, tl in daftar:
+        _, no, a = e["path"].split("/")
+        if (int(no), int(a)) in ada:
+            gg[int(no)] = (int(a), ada[(int(no), int(a))], tl)
+    return baris_dialog_ganti(teks, gg), len(gg)
+
+
 def _skrip_ta(d):
+    """-> (teks, cara). cara 'str' (UTF-8 biasa), 'bytes:<enc>' (m_Script bytes) atau 'sur:<enc>' (str dari UnityPy
+    yang menyimpan byte non-UTF-8 lewat surrogateescape). (None, None) bila isinya biner."""
     s = getattr(d, "m_Script", None)
     if s is None:
         s = getattr(d, "script", None)
     if isinstance(s, (bytes, bytearray)):
-        try:
-            return bytes(s).decode("utf-8-sig"), "bytes"
-        except UnicodeDecodeError:
-            return None, None
+        t, enc = dekode_teks(s)
+        return (t, f"bytes:{enc}") if t is not None else (None, None)
     if isinstance(s, str):
         try:
-            s.encode("utf-8")
+            raw = s.encode("utf-8", "surrogateescape")
         except UnicodeEncodeError:
-            return None, None          # data biner yang di-decode dengan surrogateescape
-        return s.lstrip("﻿"), "str"
+            return None, None
+        t, enc = dekode_teks(raw)
+        if t is None:
+            return None, None
+        return (t, "str") if enc in ("utf-8", "utf-8-sig") and t == s.lstrip("\ufeff") else (t, f"sur:{enc}")
     return None, None
+
+
+def _skrip_nilai(baru, cara):
+    """Teks hasil Inject -> nilai m_Script dalam bentuk dan encoding yang sama seperti saat dibaca."""
+    if cara.startswith("bytes:"):
+        return enkode_teks(baru, cara[6:])
+    if cara.startswith("sur:"):
+        return enkode_teks(baru, cara[4:]).decode("utf-8", "surrogateescape")
+    return baru
+
+
+def _enc_ta(cara):
+    return cara.split(":", 1)[1] if cara and ":" in cara else "utf-8"
 
 
 def _locale_unity(daftar_loc):
@@ -406,6 +1028,146 @@ TEMPLAT_ATURAN_UNITY = """# Aturan ambil teks Unity untuk game ini. Satu aturan 
 """
 
 
+# --- MonoBehaviour tanpa typetree: saringan per nama field (satu sumber untuk pindai biner bernama) ---
+FIELD_TEKS = ("m_text", "text", "displaytext", "dialogtext", "message", "labeltext", "localizedtext", "caption", "title",
+              "description", "body", "content", "subtitle", "name", "label", "header", "placeholdertext", "tooltip",
+              "tooltiptext", "info", "help", "hint", "note")
+FIELD_LEWATI = {x.lower() for x in (
+    "m_Name", "m_TagString", "m_Shader", "m_MethodName", "m_ClassName", "m_Script", "m_EditorClassIdentifier",
+    "m_EditorHideFlags", "m_ObjectHideFlags", "m_CorrespondingSourceObject", "m_PrefabInstance", "m_PrefabAsset",
+    "m_GameObject", "m_FileID", "m_PathID", "m_LocalID", "m_guid", "m_AssemblyName", "m_Namespace", "m_TypeName")}
+
+
+def field_teks_layak(nama):
+    """Nama field (daun jalur) yang boleh diambil dari MonoBehaviour biner: mengandung salah satu FIELD_TEKS
+    (tanpa beda huruf besar/kecil) dan bukan field internal Unity di FIELD_LEWATI."""
+    n = (nama or "").lower()
+    if n in FIELD_LEWATI or n.lstrip("_") in FIELD_LEWATI:
+        return False
+    return any(x in n for x in FIELD_TEKS)
+
+
+def nilai_bukan_teks(t):
+    """GUID 32-hex, jalur file atau pengenal (snake_case, camelCase, nama.dengan.titik) -> True."""
+    s = t.strip()
+    if re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", s):
+        return True
+    if _RE_CJK.search(s) or re.search(r"\s", s):
+        return bool(re.fullmatch(r"(?i)(assets|packages)/\S.*", s))
+    if re.search(r"[/\\]", s) or re.search(r"\.(png|jpe?g|wav|ogg|mp3|prefab|asset|unity|mat|anim|json|txt|bytes)$", s, re.I):
+        return True
+    return bool(re.fullmatch(r"[A-Za-z_][\w]*([.:][\w]+)+|[a-z0-9]+(_[a-z0-9]+)+|[A-Za-z0-9]*_[\w]*|[a-z]+[A-Z][A-Za-z0-9]*|\d[\w.-]*", s))
+
+
+def _pecah_paragraf(t):
+    """Teks panjang -> potongan per paragraf (pemisah ikut disimpan) agar bisa digabung lagi persis."""
+    return re.split(r"(\n[ \t]*\n+)", t)
+
+
+def _campur_jp_latin(t):
+    return bool(_RE_CJK.search(t)) and bool(re.search(r"[A-Za-z]{3,}", t))
+
+
+def _tampak_data(t):
+    s = t.lstrip()
+    return s[:1] in "{[<" or t.count("\n") >= 10 and (t.count(",") + t.count("\t")) >= t.count("\n") * 2
+
+
+def _biner_baca_di(raw, o):
+    """String serialisasi Unity tepat di offset o -> (panjang_total, teks) atau None."""
+    n = len(raw)
+    if o < 0 or o + 4 > n:
+        return None
+    ln = int.from_bytes(raw[o:o + 4], "little")
+    if o + 4 + ln > n:
+        return None
+    pad = (4 - ln % 4) % 4
+    if raw[o + 4 + ln:o + 4 + ln + pad] != b"\0" * pad:
+        return None
+    try:
+        return 4 + ln + pad, bytes(raw[o + 4:o + 4 + ln]).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def mb_biner_bernama(obj, raw, letak_mono):
+    """MonoBehaviour tanpa typetree pada game Mono -> (string, byte_array) dari mb_baca_bernama, atau None bila
+    kelas skripnya tidak bisa disusun ulang (dipakai pindai biner biasa)."""
+    if letak_mono is None:
+        return None
+    try:
+        fid, pid = struct.unpack_from("<iq", raw, 16)
+        from UnityPy.classes import PPtr
+        sk = PPtr(m_FileID=fid, m_PathID=pid, assetsfile=obj.assets_file).deref().read()
+        letak = letak_mono.letak_kelas(getattr(sk, "m_AssemblyName", ""), getattr(sk, "m_Namespace", ""),
+                                       getattr(sk, "m_ClassName", ""))
+        return mb_baca_bernama(raw, letak)
+    except Exception:
+        return None
+
+
+def mb_entri_bernama(berkas, hasil, paksa=()):
+    """(string, byte_array) bernama -> [(path, teks, jenis, field, dirujuk)]."""
+    teks, byte_arr = hasil
+    out = []
+    for o, u, t, jalur in teks:
+        daun = re.sub(r"\[\d+\]", "", jalur).split(".")[-1]
+        dipaksa = bool(_nama_field(daun) & set(paksa))
+        if not t.strip() or not (dipaksa or field_teks_layak(daun)):
+            continue
+        if not dipaksa and (nilai_bukan_teks(t) or not re.search(r"[^\W\d_]", t)):
+            continue
+        if len(t) > 2000 and _tampak_data(t):
+            if len(t.encode("utf-8")) <= 50 * 1024:
+                out.append((f"b/{o}", t, "dialog", jalur, f"data besar di field {jalur}: tinjau dulu, tidak disuntik otomatis"))
+            continue
+        if len(t) > 500 and _campur_jp_latin(t):
+            bag = _pecah_paragraf(t)
+            for k in range(0, len(bag), 2):
+                if bag[k].strip():
+                    out.append((f"b/{o}/{k}", bag[k], "dialog", jalur, ""))
+            continue
+        out.append((f"b/{o}", t, "dialog", jalur, ""))
+    for o, isi, jalur in byte_arr:
+        if not 16 <= len(isi) <= 50 * 1024:
+            continue
+        t, enc = dekode_teks(isi)
+        if t and sum(c.isalpha() for c in t) >= len(t) * 0.3:
+            out.append((f"bb/{o}", t, "dialog", jalur, f"byte[] berisi teks ({enc}) di field {jalur}: hanya untuk ditinjau"))
+    return out
+
+
+def mb_biner_ganti(raw, daftar, lap):
+    """Inject MonoBehaviour biner: path b/<offset> atau b/<offset>/<paragraf>. -> (raw_baru, jumlah)."""
+    per = {}
+    for e, tl in daftar:
+        if e["path"].startswith("bb/"):
+            lap.lewati(e, "isi byte[] hanya untuk ditinjau; tidak disuntik otomatis")
+            continue
+        bag = e["path"][2:].split("/")
+        o = int(bag[0])
+        cur = _biner_baca_di(raw, o)
+        if cur is None:
+            lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+            continue
+        if o not in per:
+            per[o] = [cur[0], _pecah_paragraf(cur[1]), cur[1], 0]
+        if len(bag) > 1:
+            k = int(bag[1])
+            if k >= len(per[o][1]) or per[o][1][k] != e["original"]:
+                lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+                continue
+            per[o][1][k] = tl
+        else:
+            if per[o][2] != e["original"]:
+                lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+                continue
+            per[o][1] = [tl]
+        per[o][3] += 1
+    gg = {o: (u, "".join(bag)) for o, (u, bag, _, n) in per.items() if n}
+    return (unity_ganti_biner(raw, gg) if gg else raw), sum(n for *_, n in per.values())
+
+
 def file_aturan_unity(pr):
     return os.path.join(pr.kerja, "aturan_unity.txt")
 
@@ -477,9 +1239,13 @@ def aturan_unity_tolak(at, e):
         kena = next((p for p in at["ignore_asset"] if any(fnmatch.fnmatchcase(c, p) for c in calon)), None)
         if kena and not any(fnmatch.fnmatchcase(c, p) for p in at["allow_asset"] for c in calon):
             return f"ignore_asset: {kena}"
-    if at["ignore_field"] and str(e.get("path", "")).startswith("t/"):
+    if at["ignore_field"] and (str(e.get("path", "")).startswith("t/") or e.get("field")):
         try:
-            kunci = set().union(*[_nama_field(k) for k in json.loads(e["path"][2:]) if isinstance(k, str)] or [set()])
+            if e.get("field"):
+                bag = re.sub(r"\[\d+\]", "", e["field"]).split(".")
+            else:
+                bag = [k for k in json.loads(e["path"][2:]) if isinstance(k, str)]
+            kunci = set().union(*[_nama_field(k) for k in bag] or [set()])
         except ValueError:
             kunci = set()
         if not (kunci & set(at["allow_field"])):
@@ -529,6 +1295,7 @@ def unity_ekstrak(pr):
     entries, gagal, statistik = [], Counter(), Counter()
     tanpa_tree, tanpa_tree_ok = 0, [0]
     pindai_b = SET.get("unity_pindai_biner", True)
+    letak_mono = tata_letak_mono(pr) if pindai_b and pr.unity_info.get("backend") == "Mono" else None
     st_locale = set()
     calon_st = []                      # StringTable ditunda: hanya locale sumber yang diterjemahkan
     buat_templat_aturan_unity(pr)
@@ -551,7 +1318,7 @@ def unity_ekstrak(pr):
 
     for rel, bagian in src.daftar:
         try:
-            env = _env_dari(_gabung(src.bagian_bersih(bagian)))
+            env = _env_dari(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
         except Exception as ex:
             gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
             continue
@@ -569,23 +1336,9 @@ def unity_ekstrak(pr):
                 nama = getattr(d, "m_Name", "") or getattr(d, "name", "")
                 if not teks or not teks.strip():
                     continue
-                hasil = []
-                t0 = teks.lstrip()
                 try:
-                    if t0[:1] in "{[":
-                        for a, b, v, jenis, pem, _ in json_ambil(teks):
-                            hasil.append((f"c/{a}", v, jenis, pem))
-                        statistik["TextAsset JSON"] += 1 if hasil else 0
-                    else:
-                        tb = tabel_teks_ambil(teks)
-                        if tb:
-                            for a, b, v, kutip, kunci in tb[1]:
-                                hasil.append((f"c/{a}", v, "dialog", ""))
-                            statistik[f"TextAsset tabel [{tb[0]}]"] += 1 if hasil else 0
-                        else:
-                            for no, a, b, v, pem in baris_teks_ambil(teks):
-                                hasil.append((f"l/{no}/{a}", v, "dialog", pem))
-                            statistik["TextAsset teks"] += 1 if hasil else 0
+                    label_st, hasil = ta_ambil(teks, _wadah_obj(obj) or nama)
+                    statistik[label_st] += 1 if hasil else 0
                 except Exception as ex:
                     gagal[f"TextAsset {nama}: {str(ex)[:40]}"] += 1
                     continue
@@ -603,15 +1356,25 @@ def unity_ekstrak(pr):
                     if not pindai_b:
                         continue
                     try:
-                        isi_b = unity_pindai_biner(obj.get_raw_data())
+                        raw_b = obj.get_raw_data()
+                        bernama = mb_biner_bernama(obj, raw_b, letak_mono)
+                        if bernama is not None:
+                            isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"])
+                            statistik["MonoBehaviour tanpa typetree (nama field dari DLL)"] += 1 if isi_b else 0
+                        else:
+                            isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)]
+                            statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1 if isi_b else 0
                     except Exception:
                         continue
                     if isi_b:
-                        statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1
                         tanpa_tree_ok[0] += 1
-                    for o, u, v in isi_b:
-                        e = entri(berkas, f"b/{o}", v, "dialog")
+                    for path_b, v, jenis_b, field_b, rujuk in isi_b:
+                        e = entri(berkas, path_b, v, jenis_b)
                         e["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
+                        if field_b:
+                            e["field"] = field_b
+                        if rujuk:
+                            e["dirujuk"] = [rujuk]
                         tambah(e, obj)
                     continue
                 if not isinstance(tree, dict):
@@ -660,8 +1423,10 @@ def unity_ekstrak(pr):
         print(f"  [Info] {tanpa_tree} MonoBehaviour tanpa typetree (struktur dihapus saat build); "
               f"{tanpa_tree_ok[0]} di antaranya berisi teks yang ditemukan lewat pindai biner "
               "(panjang & padding 4-byte ditulis ulang saat Inject).")
-    if pr.unity_info["backend"] == "IL2CPP" and SET.get("unity_teks_kode", True):
-        for e in il2cpp_ekstrak(pr):
+    kode = il2cpp_ekstrak(pr) if pr.unity_info["backend"] == "IL2CPP" and SET.get("unity_teks_kode", True) else []
+    kode += mono_ekstrak(pr) + uitk_ekstrak_lepas(pr) + sa_ekstrak(pr)
+    if kode:
+        for e in kode:
             r = aturan_unity_tolak(at, e)
             if r:
                 ditolak[r] += 1
@@ -691,15 +1456,26 @@ def il2cpp_cari_metadata(root):
     return None
 
 
+# Versi metadata yang tata letaknya dikenal. Il2CppGlobalMetadataHeader di semua versi ini diawali
+# sanity, version, stringLiteralOffset, stringLiteralSize (byte array Il2CppStringLiteral {uint32 length;
+# int32 dataIndex}), stringLiteralDataOffset, stringLiteralDataSize. 24 = Unity 2019 (24.0-24.5),
+# 27 = 2020 (27.0-27.2), 29 = 2021-2022 (29.0/29.1), 31 = 2022.3/2023.
+IL2CPP_VERSI_DIKENAL = {16: "5.3", 19: "5.4", 20: "5.5", 21: "5.6", 22: "2017.1", 23: "2017/2018", 24: "2019",
+                        27: "2020", 29: "2021", 31: "2022.3/2023"}
+IL2CPP_TATA_LETAK = {"tabel_offset": 8, "tabel_ukuran": 12, "data_offset": 16, "data_ukuran": 20, "entri": 8}
+
+
 def il2cpp_literal_baca(data):
     """global-metadata.dat -> (versi, [(indeks, teks)]). ValueError bila bukan metadata IL2CPP yang bisa dibaca
-    (mis. dienkripsi game). Literal yang bukan UTF-8 sah dilewati."""
+    (mis. dienkripsi game, atau versinya belum didukung). Literal yang bukan UTF-8 sah dilewati."""
     if len(data) < 32 or struct.unpack_from("<I", data, 0)[0] != IL2CPP_MAGIC:
         raise ValueError("global-metadata.dat tidak dikenali (kemungkinan dienkripsi oleh game)")
     versi = struct.unpack_from("<i", data, 4)[0]
+    if versi not in IL2CPP_VERSI_DIKENAL:
+        raise ValueError(f"IL2CPP metadata versi {versi} belum didukung")
     o_tbl, n_tbl, o_dat, n_dat = struct.unpack_from("<IIII", data, 8)
-    if not 16 <= versi <= 40 or n_tbl % 8 or o_tbl + n_tbl > len(data) or o_dat + n_dat > len(data):
-        raise ValueError(f"tata letak global-metadata.dat versi {versi} belum dikenal")
+    if n_tbl % 8 or o_tbl + n_tbl > len(data) or o_dat + n_dat > len(data) or o_tbl < 24 or o_dat < 24:
+        raise ValueError(f"tata letak global-metadata.dat versi {versi} tidak cocok (kemungkinan dimodifikasi)")
     out = []
     for i in range(n_tbl // 8):
         ln, idx = struct.unpack_from("<II", data, o_tbl + 8 * i)
@@ -731,15 +1507,117 @@ def il2cpp_literal_tulis(data, ganti):
     return bytes(out)
 
 
+# Kata UI umum satu/dua kata yang tetap diambil dari teks di kode (IL2CPP & Mono) walau bukan kalimat.
+KATA_UI = set("""
+ok yes no cancel back next prev previous close open save load start continue quit exit shop menu settings setting
+option options help about credits credit title new delete confirm apply reset default auto skip log history play
+stop pause resume retry return name level gold coin coins item items weapon weapons armor armour skill skills magic
+hp mp sp exp atk def spd luk agi int str vit dex max min all none easy normal hard sound music voice volume language
+english japanese chinese korean indonesian text speed window full fullscreen display battle map enemy enemies player
+players boss win lose victory defeat chapter episode stage quest quests mission missions reward rewards buy sell use
+equip unequip remove drop data info information status friend friends party member members card cards deck leader on
+off male female save point accept decline ok! yes! submit send receive gallery album extra extras bonus achievement
+achievements trophy trophies ranking rankings rank score scores time timer best record records new game load game
+main menu title screen controls control keyboard gamepad mouse sensitivity graphics quality low medium high ultra
+resolution brightness gamma vsync shadow shadows texture textures effects bgm se sfx master voice volume text speed
+message speed auto mode skip mode backlog quick save quick load q.save q.load config configuration system profile
+account login logout sign in sign out register username password email guest online offline connect disconnect
+loading saving saved loaded complete completed clear cleared failed fail success error warning notice ok? sure
+equipment inventory bag storage materials material crafting craft upgrade enhance evolve fuse sell all buy all
+use all discard sort filter search select deselect select all back to title return to title to title retry stage
+next stage previous stage world area zone dungeon floor town village castle forest cave field home base camp
+hero heroine character characters chara unit units team teams squad formation lineup partner partners pet pets
+attack defend guard escape run flee item use skill use magic use special ultimate burst combo critical miss
+damage heal recover revive cure poison sleep stun paralysis burn freeze silence curse blind confuse charm
+strength defense speed luck intelligence wisdom vitality agility dexterity charisma stamina mana health energy
+level up lv lvl exp up gold up new record clear time play time total time day night morning evening noon today
+yesterday tomorrow week month year mon tue wed thu fri sat sun
+""".split()) | {"save point", "game over", "skip all", "save all", "load all", "yes/no", "new game", "load game",
+                 "main menu", "back to title", "return to title", "quick save", "quick load", "level up",
+                 "sign in", "sign out", "select all", "next stage", "play time", "auto mode", "skip mode"}
+_RE_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff66-\uff9f]")
+_KUNCI_INTERNAL = {"playername", "m_name", "m_tagstring", "m_shader", "m_methodname", "m_classname", "unityengine",
+                   "system", "untagged", "default", "maincamera", "editoronly"}
+
+
+def teks_kode_layak(t, kata_pendek=None):
+    """Saringan teks yang ditulis di kode game (string literal IL2CPP, heap #US Mono): kalimat atau label untuk
+    pemain, bukan kunci, nama file, format, GUID, SQL, versi atau nama variabel. kata_pendek: ambil juga kata UI
+    umum satu kata (OK, Cancel, Shop) dari daftar KATA_UI (bawaan SET unity_il2cpp_kata_pendek)."""
+    s = t.strip()
+    if not s or len(s) > 4000 or "\x00" in s or any(ord(c) < 32 and c not in "\n\r\t" for c in s):
+        return False
+    if kata_pendek is None:
+        kata_pendek = SET.get("unity_il2cpp_kata_pendek", True)
+    tanpa_tag = re.sub(r"</?[A-Za-z][^<>]{0,60}>", " ", s)
+    if re.search(r"\.(dll|png|jpe?g|prefab|unity|asset|wav|ogg|mp3|mp4|json|txt|bytes|anim|mat|shader|cs|xml|csv)\b", s, re.I) \
+            or re.match(r"(?i)(https?:|file:|[a-z]+://|select |insert |update |delete |create |drop )", s) \
+            or re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", s) \
+            or re.fullmatch(r"v?\d+(\.\d+)+[\w.-]*", s) or s.lower() in _KUNCI_INTERNAL \
+            or s.startswith(("m_", "UnityEngine", "System.", "Assets/", "Packages/")):
+        return False
+    if _RE_CJK.search(s):
+        return not re.fullmatch(r"[\w./\\:-]+", s) or not re.search(r"[_/\\]", s)
+    if re.search(r"[/\\]", s) and " " not in s:
+        return False                                             # jalur
+    if re.search(r"[;{}]\s*$|=>|&&|\|\||\w\(.*\)\s*;?$|^\w+\s*=[^=]", tanpa_tag) and not re.search(r"[.!?]$", s):
+        return False                                             # potongan kode
+    sisa = re.sub(r"\{[^{}]*\}|%[-+ 0-9.]*[sdifx]", " ", tanpa_tag)
+    kata = re.findall(r"[A-Za-z][A-Za-z'’-]*", sisa)
+    if len(kata) >= 2 and re.search(r"\s", sisa.strip()):
+        return True
+    if not kata_pendek:
+        return False
+    if 2 <= len(s) <= 16 and s.lower() in KATA_UI:
+        return True
+    m = re.fullmatch(r"[\s\[(<「『【\-~*•・]*([A-Za-z][A-Za-z/' -]*?)[\s\])>」』】!?.:…\-~*]*", tanpa_tag.strip())
+    return bool(m) and m.group(1).strip().lower() in KATA_UI and len(m.group(1).strip()) <= 16
+
+
+def baca_metadata(path_dat):
+    """-> {"versi", "list_literal": [{"index", "offset_di_data", "length", "string"}], "layout_header"}."""
+    with open(path_dat, "rb") as f:
+        data = il2cpp_buka(f.read(), path_dat)
+    versi, lits = il2cpp_literal_baca(data)
+    o_tbl, _, o_dat, _ = struct.unpack_from("<IIII", data, 8)
+    teks = dict(lits)
+    out = []
+    for i in sorted(teks):
+        ln, idx = struct.unpack_from("<II", data, o_tbl + 8 * i)
+        out.append({"index": i, "offset_di_data": idx, "length": ln, "string": teks[i]})
+    return {"versi": versi, "unity": IL2CPP_VERSI_DIKENAL.get(versi, "?"), "list_literal": out,
+            "layout_header": dict(IL2CPP_TATA_LETAK, tabel=o_tbl, data=o_dat)}
+
+
+def tulis_metadata(path_dat, mapping, path_baru=None):
+    """mapping {index: teks} -> tulis blok literal baru di ujung file, perbarui header & tabel, lalu verifikasi
+    literal demi literal. ValueError bila verifikasi gagal (file tidak ditulis). -> path hasil."""
+    with open(path_dat, "rb") as f:
+        mentah = f.read()
+    data = il2cpp_buka(mentah, path_dat)
+    _, lits = il2cpp_literal_baca(data)
+    baru = il2cpp_literal_tulis(data, mapping)
+    _, cek = il2cpp_literal_baca(baru)
+    cek = dict(cek)
+    salah = [i for i, t in mapping.items() if cek.get(i) != t] + [i for i, t in lits if i not in mapping and cek.get(i) != t]
+    if salah:
+        raise ValueError(f"verifikasi gagal: {len(salah)} literal tidak cocok")
+    with open(path_baru or path_dat, "wb") as f:
+        f.write(il2cpp_tutup(baru, path_dat))
+    return path_baru or path_dat
+
+
+def il2cpp_buka(data, path=None):
+    return xor_buka(data, path or "", "metadata")
+
+
+def il2cpp_tutup(data, path=None):
+    return xor_tutup(data, path or "")
+
+
 def il2cpp_teks_layak(t):
     """Literal yang tampak sebagai kalimat/label untuk pemain (bukan kunci, nama file, format, atau kode)."""
-    s = t.strip()
-    if not _teks_layak_biner(s) or _RE_LIT_KODE.match(s):
-        return False
-    if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", s):
-        return True
-    return len(s.split()) >= 2 and not re.match(r"(?i)(select |insert |update |delete |function |return |var |"
-                                                  r"https?:|file:|[a-z]+://)", s)
+    return teks_kode_layak(t)
 
 
 def il2cpp_ekstrak(pr):
@@ -750,7 +1628,7 @@ def il2cpp_ekstrak(pr):
     asli = pr._dest(meta)
     try:
         with open(asli if os.path.exists(asli) else meta, "rb") as f:
-            versi, lits = il2cpp_literal_baca(f.read())
+            versi, lits = il2cpp_literal_baca(xor_buka(f.read(), meta, "metadata", pr))
     except (OSError, ValueError) as ex:
         print(f"  [Info] Teks di kode IL2CPP tidak diambil: {ex}.")
         return []
@@ -784,7 +1662,7 @@ def il2cpp_inject(pr, entries, lap):
     pr.cadangkan(meta)
     asli = pr._dest(meta)
     with open(asli if os.path.exists(asli) else meta, "rb") as f:
-        data = f.read()
+        data = xor_buka(f.read(), meta, "metadata", pr)
     try:
         _, lits = il2cpp_literal_baca(data)
     except ValueError as ex:
@@ -810,13 +1688,14 @@ def il2cpp_inject(pr, entries, lap):
             lap.lewati(e, f"global-metadata.dat: verifikasi gagal ({len(salah)} literal tidak cocok) -> asli dipakai")
         return 0
     with open(meta, "wb") as f:
-        f.write(baru)
+        f.write(xor_tutup(baru, meta, pr))
     lap.dipakai += len(ganti)
     return 1
 
 
 def _crc_nol(data, unicode_=False):
-    """Ganti angka m_Crc di katalog Addressables jadi 0 (panjang byte tetap sama)."""
+    """Ganti angka m_Crc di katalog Addressables jadi 0 (panjang byte tetap sama, jadi offset di
+    m_EntryDataString/m_BucketDataString/m_KeyDataString tetap benar)."""
     if unicode_:
         pola = re.compile(rb'"\x00m\x00_\x00C\x00r\x00c\x00"\x00:\x00((?:[0-9]\x00)+)')
         return pola.sub(lambda m: m.group(0)[:-len(m.group(1))] + b"0\x00" + b" \x00" * (len(m.group(1)) // 2 - 1), data)
@@ -824,36 +1703,127 @@ def _crc_nol(data, unicode_=False):
     return pola.sub(lambda m: b'"m_Crc":0' + b" " * (len(m.group(1)) - 1), data)
 
 
-def unity_matikan_crc(pr, bundle_diubah):
-    """Bundle Addressables yang diubah gagal dimuat bila katalog mengecek CRC -> CRC katalog dinolkan."""
-    if not bundle_diubah:
-        return
-    n = 0
-    for r, _, fs in os.walk(pr.root):
+def _crc_tersisa(data):
+    return bool(re.search(rb'"m_Crc":[1-9]', data) or re.search(rb'"\x00m\x00_\x00C\x00r\x00c\x00"\x00:\x00[1-9]\x00', data))
+
+
+def _bundle_katalog(pr, folder):
+    """Bundle di folder katalog (dan subfoldernya) -> [(calon_nama_bytes, ukuran_asli)]."""
+    out = []
+    for r, _, fs in os.walk(folder):
         for f in fs:
-            if f != "catalog.json" and not re.fullmatch(r"catalog.*\.json", f):
+            if not f.lower().endswith(".bundle"):
                 continue
             p = os.path.join(r, f)
+            asli = pr._dest(p)
             try:
-                with open(pr.cadangkan(p), encoding="utf-8") as fh:
-                    kat = json.load(fh)
-            except Exception:
+                uk = os.path.getsize(asli if os.path.exists(asli) else p)
+            except OSError:
                 continue
-            ex = kat.get("m_ExtraDataString")
-            if not ex:
+            dasar = f[:-7]
+            calon = {f, dasar, re.sub(r"_[0-9a-f]{32}$", "", dasar)}
+            out.append(({c.encode("utf-8") for c in calon if c}, uk))
+    return out
+
+
+def crc_katalog_bin_nol(data, bundle):
+    """Katalog biner Addressables 2.x (catalog.bin): data AssetBundleRequestOptions disimpan sebagai rangkaian u32
+    [hash][nama_bundle][crc][ukuran][umum]. Sebuah crc hanya dinolkan bila u32 sesudahnya sama dengan ukuran asli
+    sebuah bundle dan u32 sebelumnya menunjuk ke nama bundle itu di dalam katalog. -> (data_baru, jumlah)."""
+    d = bytearray(data)
+    n_d, n = len(d), 0
+    for calon, uk in bundle:
+        kunci = struct.pack("<I", uk)
+        i = d.find(kunci, 8)
+        while i != -1:
+            if i % 4 == 0:
+                ptr = struct.unpack_from("<I", d, i - 8)[0]
+                crc = struct.unpack_from("<I", d, i - 4)[0]
+                if crc and 0 < ptr < n_d and any(bytes(d[ptr + g:ptr + g + len(c)]) == c for c in calon for g in (0, 4)):
+                    struct.pack_into("<I", d, i - 4, 0)
+                    n += 1
+            i = d.find(kunci, i + 1)
+    return bytes(d), n
+
+
+def _perbarui_hash(pr, path_kat, lama, baru):
+    """catalog.hash berisi MD5 katalog: diperbarui hanya bila isinya memang MD5 katalog lama."""
+    ph = os.path.splitext(path_kat)[0] + ".hash"
+    if not os.path.exists(ph):
+        return
+    try:
+        with open(pr.cadangkan(ph), encoding="utf-8", errors="replace") as fh:
+            isi = fh.read().strip().lower()
+    except OSError:
+        return
+    if isi == hashlib.md5(lama).hexdigest():
+        with open(ph, "w", encoding="utf-8") as fh:
+            fh.write(hashlib.md5(baru).hexdigest())
+    else:
+        print(f"  [Info] {os.path.basename(ph)} tidak berisi MD5 katalog; dibiarkan.")
+
+
+def unity_matikan_crc(pr, bundle_diubah):
+    """Bundle Addressables yang diubah gagal dimuat bila katalog mengecek CRC -> CRC di semua katalog dinolkan
+    (catalog*.json termasuk varian & katalog rujukan di StreamingAssets/aa, dan catalog*.bin Addressables 2.x).
+    Setiap katalog diverifikasi ulang setelah ditulis; bila gagal, katalog asli dipakai lagi."""
+    if not bundle_diubah or not SET.get("unity_addressables_crc", True):
+        return
+    import base64
+    n, n_bin, gagal_bin = 0, 0, []
+    for r, _, fs in os.walk(pr.root):
+        for f in sorted(fs):
+            low = f.lower()
+            if not re.fullmatch(r"catalog.*\.(json|bin)", low):
                 continue
-            import base64
-            raw = base64.b64decode(ex)
-            baru = _crc_nol(_crc_nol(raw), True)
-            if baru != raw:
-                kat["m_ExtraDataString"] = base64.b64encode(baru).decode("ascii")
-                with open(p, "w", encoding="utf-8") as fh:
-                    json.dump(kat, fh, ensure_ascii=False, separators=(",", ":"))
+            p = os.path.join(r, f)
+            with open(pr.cadangkan(p), "rb") as fh:
+                lama = fh.read()
+            if low.endswith(".json"):
+                try:
+                    kat = json.loads(lama.decode("utf-8-sig"))
+                    ex = kat.get("m_ExtraDataString") if isinstance(kat, dict) else None
+                    raw = base64.b64decode(ex) if ex else b""
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                kat_baru = dict(kat)
+                if raw:
+                    raw2 = _crc_nol(_crc_nol(raw), True)
+                    kat_baru["m_ExtraDataString"] = base64.b64encode(raw2).decode("ascii")
+                teks = json.dumps(kat_baru, ensure_ascii=False, separators=(",", ":"))
+                teks = _crc_nol(teks.encode("utf-8")).decode("utf-8")          # m_Crc langsung di JSON (2.x)
+                if teks.encode("utf-8") == lama or kat_baru == kat and not _crc_tersisa(lama):
+                    continue
+                cek = json.loads(teks)
+                raw_cek = base64.b64decode(cek.get("m_ExtraDataString") or "")
+                sah = (len(raw_cek) == len(raw) and not _crc_tersisa(raw_cek) and not _crc_tersisa(teks.encode())
+                       and all(cek.get(k) == kat.get(k) for k in ("m_BucketDataString", "m_KeyDataString",
+                                                                  "m_EntryDataString", "m_InternalIds")))
+                if not sah:
+                    print(f"  [!] {f}: verifikasi katalog gagal, katalog asli dipakai.")
+                    continue
+                baru = teks.encode("utf-8")
+                with open(p, "wb") as fh:
+                    fh.write(baru)
+                _perbarui_hash(pr, p, lama, baru)
                 n += 1
-    if n:
-        print(f"  Pemeriksaan CRC bundle di {n} katalog Addressables dimatikan (bundle yang diubah tetap bisa dimuat).")
-    elif any(re.search(r"catalog.*\.bin$", f) for _, _, fs in os.walk(pr.root) for f in fs):
-        print("  [!] Katalog Addressables berformat .bin: bila game menolak bundle yang diubah, CRC belum bisa dimatikan.")
+            else:
+                baru, k = crc_katalog_bin_nol(lama, _bundle_katalog(pr, r))
+                if not k:
+                    gagal_bin.append(f)
+                    continue
+                if len(baru) != len(lama) or sum(a != b for a, b in zip(lama, baru)) > 4 * k:
+                    gagal_bin.append(f)
+                    continue
+                with open(p, "wb") as fh:
+                    fh.write(baru)
+                _perbarui_hash(pr, p, lama, baru)
+                n_bin += 1
+    if n or n_bin:
+        print(f"  Pemeriksaan CRC bundle di {n + n_bin} katalog Addressables dimatikan (bundle yang diubah tetap bisa dimuat).")
+    for f in gagal_bin:
+        print(f"  [!] {f}: katalog biner Addressables tidak bisa diurai, CRC tidak diubah. Bila game menolak bundle "
+              "yang diubah, matikan CRC lewat file katalog .json bila ada.")
 
 
 def _simpan_env(env):
@@ -878,8 +1848,13 @@ def unity_inject(pr, entries, lap):
             sah.append(e)
     entries = sah
     lit = [e for e in entries if e["file"].endswith("::lit")]
-    entries = [e for e in entries if not e["file"].endswith("::lit")]
-    n_lit = il2cpp_inject(pr, lit, lap) if lit else 0
+    us = [e for e in entries if e["file"].endswith("::us")]
+    sa = [e for e in entries if sa_entri(e)]
+    ui = [e for e in entries if "::" not in e["file"] and e["file"].lower().endswith((".uxml", ".uss")) and not sa_entri(e)]
+    id_ui = {id(e) for e in ui + sa}
+    entries = [e for e in entries if not e["file"].endswith(("::lit", "::us")) and id(e) not in id_ui]
+    n_lit = (il2cpp_inject(pr, lit, lap) if lit else 0) + (mono_inject(pr, us, lap) if us else 0) + \
+        (uitk_inject_lepas(pr, ui, lap) if ui else 0) + (sa_inject(pr, sa, lap) if sa else 0)
     per_berkas = {}
     for e in entries:
         tl = terjemahan_valid(e, pola, lap)
@@ -898,7 +1873,7 @@ def unity_inject(pr, entries, lap):
         bagian = peta[rel]
         for p in bagian:
             pr.cadangkan(p)
-        data = _gabung(src.bagian_bersih(bagian))
+        data = xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr)
         env = _env_dari(data)
         dipakai = 0
         cek, asli_raw, dipakai_obj = {}, {}, {}
@@ -916,33 +1891,9 @@ def unity_inject(pr, entries, lap):
                     teks, cara = _skrip_ta(d)
                     if teks is None:
                         raise ValueError("isi TextAsset tidak terbaca")
-                    t0 = teks.lstrip()
-                    if t0[:1] in "{[":
-                        posisi = {a: (b, aw) for a, b, v, j, p, aw in json_ambil(teks)}
-                        gg = {}
-                        for e, tl in daftar:
-                            a = int(e["path"].split("/")[1])
-                            if a in posisi:
-                                gg[a] = (posisi[a][0], tl, posisi[a][1])
-                        baru = json_ganti(teks, gg)
-                    elif daftar[0][0]["path"].startswith("c/"):
-                        tb = tabel_teks_ambil(teks)
-                        posisi = {a: (b, kutip) for a, b, v, kutip, k in (tb[1] if tb else [])}
-                        gg = {}
-                        for e, tl in daftar:
-                            a = int(e["path"].split("/")[1])
-                            if a in posisi:
-                                gg[a] = (posisi[a][0], tl, posisi[a][1])
-                        baru = tabel_teks_ganti(teks, gg)
-                    else:
-                        ada = {(no, a): b for no, a, b, v, p in baris_teks_ambil(teks)}
-                        gg = {}
-                        for e, tl in daftar:
-                            _, no, a = e["path"].split("/")
-                            if (int(no), int(a)) in ada:
-                                gg[int(no)] = (int(a), ada[(int(no), int(a))], tl)
-                        baru = baris_dialog_ganti(teks, gg)
-                    nilai = baru.encode("utf-8") if cara == "bytes" else baru
+                    baru, n_ta = ta_ganti(teks, daftar, lap, _enc_ta(cara))
+                    gg = range(n_ta)
+                    nilai = _skrip_nilai(baru, cara)
                     if hasattr(d, "m_Script"):
                         d.m_Script = nilai
                     else:
@@ -951,19 +1902,12 @@ def unity_inject(pr, entries, lap):
                     cek[obj.path_id] = ("ta", baru)
                     dipakai_obj[obj.path_id] = len(gg)
                     dipakai += len(gg)
-                elif daftar[0][0]["path"].startswith("b/"):
+                elif daftar[0][0]["path"].startswith(("b/", "bb/")):
                     raw = obj.get_raw_data()
-                    ada = {o: (u, t) for o, u, t in unity_pindai_biner(raw)}
-                    gg = {}
-                    for e, tl in daftar:
-                        o = int(e["path"][2:])
-                        if o not in ada or ada[o][1] != e["original"]:
-                            lap.lewati(e, "isi aset berubah (ekstrak ulang)")
-                            continue
-                        gg[o] = (ada[o][0], tl)
+                    baru_raw, n_b = mb_biner_ganti(raw, daftar, lap)
+                    gg = range(n_b)
                     if gg:
                         asli_raw[obj.path_id] = raw
-                        baru_raw = unity_ganti_biner(raw, gg)
                         obj.set_raw_data(baru_raw)
                         cek[obj.path_id] = ("raw", baru_raw)
                         dipakai_obj[obj.path_id] = len(gg)
@@ -1021,10 +1965,11 @@ def unity_inject(pr, entries, lap):
                         for e, _ in es:
                             lap.lewati(e, f"{rel}: gagal disimpan/diverifikasi ({galat_file}) -> asli dipakai")
             continue
+        bundle_diubah = bundle_diubah or baru[:7] == b"UnityFS"
+        baru = xor_tutup(baru, os.path.join(pr.root, rel), pr)
         for p in _tulis_bagian(bagian, baru):
             if p not in bagian:
                 pr.catat_baru(p)
-        bundle_diubah = bundle_diubah or baru[:7] == b"UnityFS"
         lap.dipakai += dipakai
         n_file += 1
     unity_matikan_crc(pr, bundle_diubah)

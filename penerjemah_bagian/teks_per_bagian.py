@@ -349,7 +349,7 @@ def kelompokkan_unity(entries, engine):
     urut, lama, wadah = {}, {}, {}
     for e in entries:
         o = _obj_unity(e)
-        if o and not o.endswith("::lit"):            # teks kode IL2CPP punya bagian sendiri, bukan Kumpulan
+        if o and not o.endswith(("::lit", "::us")):  # teks di kode IL2CPP/Mono punya bagian sendiri, bukan Kumpulan
             urut[o] = urut.get(o, 0) + 1
             wadah.setdefault(o, wadah_unity(e))
             k = e.get("kel")
@@ -432,6 +432,10 @@ def bagian_untuk(e, engine, peta=None):
         return f"tabel_terjemahan/{aman_file(_stem(f.split('::')[0]), 60)}.json", f"Tabel terjemahan bawaan - {f}", "tabel"
     if kind == "ui":
         return "tampilan_ui.json", "Tampilan: tombol, label, menu (scene/komponen)", "menu"
+    if engine == "UNITY" and f.endswith("::us"):
+        return REL_KODE_MONO, "Teks di kode (Mono)", "dialog"
+    if engine == "UNITY" and f.endswith("::lit"):
+        return "kode_il2cpp.json", "Teks di kode (IL2CPP)", "dialog"
     if kind == "dialog" and engine == "UNITY" and e.get("kel"):
         k = e["kel"]
         return f"dialog/{aman_file(k.replace('/', '_'), 60)}.json", f"Dialog - {k}", "dialog"
