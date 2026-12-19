@@ -1909,7 +1909,7 @@ def _inti_brotli():
 
 def webgl_buka(data):
     """Data .unityweb -> (data_terbuka, info) ; info None bila bukan Brotli Unity. WebGLLewati bila tak bisa."""
-    if not SET.get("unity_webgl_brotli", True) or not brotli_unity(data):
+    if not SET.get("unity_webgl_brotli", True) or not isinstance(data, (bytes, bytearray)) or not brotli_unity(data):
         return data, None
     inti = _inti_brotli()
     kep = brotli_kepala(data)
