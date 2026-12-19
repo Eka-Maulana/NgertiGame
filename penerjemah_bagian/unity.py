@@ -189,6 +189,9 @@ def _unity_kandidat(root):
                     kepala = fh.read(48)
             except OSError:
                 continue
+            if low.endswith(".unityweb") and brotli_unity(kepala) and SET.get("unity_webgl_brotli", True):
+                out.append((rel, [full]))
+                continue
             if kepala.startswith(TANDA_BUNDLE) or _mirip_serialized(kepala, os.path.getsize(full)) or \
                     (SET.get("unity_deteksi_xor", True) and any(xor_cari_kunci(kepala, m) for m in XOR_MAGIC["bundle"])):
                 out.append((rel, [full]))
@@ -1288,6 +1291,649 @@ def _wadah_obj(obj):
         return ""
 
 
+# --- TextMeshPro: cek glyph font (tidak memblokir Inject) ---
+def cek_glyph_tmp(sumber):
+    """Font asset TMP (typetree dict, atau path ke dump JSON-nya) -> set codepoint dari m_CharacterTable[].m_Unicode
+    (TMP lama: m_glyphInfoList[].id)."""
+    if isinstance(sumber, str):
+        try:
+            with open(sumber, encoding="utf-8") as fh:
+                sumber = json.load(fh)
+        except (OSError, ValueError):
+            return set()
+    if not isinstance(sumber, dict):
+        return set()
+    out = set()
+    for kunci, f in (("m_CharacterTable", "m_Unicode"), ("m_glyphInfoList", "id")):
+        for x in sumber.get(kunci) or []:
+            if isinstance(x, dict) and isinstance(x.get(f), int) and x[f] > 0:
+                out.add(x[f])
+    return out
+
+
+def _rentang(kode):
+    out = []
+    for k in sorted(kode):
+        if out and out[-1][1] == k - 1:
+            out[-1][1] = k
+        else:
+            out.append([k, k])
+    return out
+
+
+def _dari_rentang(r):
+    return {k for a, b in r for k in range(a, b + 1)}
+
+
+def font_tmp_info(tree, rel):
+    """Ringkasan font asset TMP untuk font_tmp.json."""
+    fb = []
+    for x in tree.get("m_FallbackFontAssetTable") or tree.get("fallbackFontAssets") or []:
+        if isinstance(x, dict) and x.get("m_PathID") and not x.get("m_FileID"):
+            fb.append(f"{rel}::{x['m_PathID']}")
+    return {"nama": tree.get("m_Name") or "font", "kode": _rentang(cek_glyph_tmp(tree)),
+            "dinamis": tree.get("m_AtlasPopulationMode") == 1, "fallback": fb}
+
+
+def file_font_tmp(pr):
+    return os.path.join(pr.kerja, "font_tmp.json")
+
+
+def glyph_hilang(pr, entries):
+    """-> [(entri, nama_font, [huruf])] terjemahan yang hurufnya tidak ada di font TMP-nya (atau di semua font TMP
+    statis bila font komponennya tidak diketahui). Font dinamis dianggap bisa menambah huruf sendiri."""
+    if not SET.get("unity_cek_glyph_tmp", True):
+        return []
+    try:
+        with open(file_font_tmp(pr), encoding="utf-8") as fh:
+            fonts = json.load(fh).get("fonts") or {}
+    except (OSError, ValueError):
+        return []
+    if not fonts:
+        return []
+    kode = {k: _dari_rentang(v.get("kode") or []) for k, v in fonts.items()}
+
+    def punya(k, c, jejak=()):
+        f = fonts.get(k)
+        if not f or k in jejak:
+            return False
+        if f.get("dinamis") or c in kode[k]:
+            return True
+        return any(punya(x, c, jejak + (k,)) for x in f.get("fallback") or [])
+    statis = [k for k, f in fonts.items() if not f.get("dinamis")]
+    ada_dinamis = len(statis) < len(fonts)
+    out = []
+    for e in entries:
+        tl = (e.get("translation") or "").strip()
+        if not tl or tl == e.get("original"):
+            continue
+        teks = re.sub(r"<[^<>]{1,60}>|\{\d+\}", "", tl)
+        calon = {c for c in teks if not c.isspace() and ord(c) >= 32 and c not in (e.get("original") or "")}
+        if not calon:
+            continue
+        k = e.get("font")
+        if k in fonts:
+            kurang = sorted(c for c in calon if not punya(k, ord(c)))
+            nama = fonts[k]["nama"]
+        elif statis and not ada_dinamis:
+            kurang = sorted(c for c in calon if not any(punya(x, ord(c)) for x in statis))
+            nama = "TMP (semua font game)"
+        else:
+            continue
+        if kurang:
+            out.append((e, nama, kurang))
+    return out
+
+
+def tandai_glyph_tmp(pr, hilang):
+    """Tandai baris 'cek' di editor dengan catatan huruf yang tidak ada di font. -> jumlah baris."""
+    peta = {(e.get("id") or f"{e.get('file')}|{e.get('path')}"): (nama, kurang) for e, nama, kurang in hilang}
+    n = 0
+    for rel, full in _bagian_semua(pr):
+        try:
+            d = baca_json(full)
+        except Exception:
+            continue
+        ubah = False
+        for e in _es_bagian(d):
+            x = peta.get(e.get("id") or f"{e.get('file')}|{e.get('path')}")
+            if not x:
+                continue
+            ket = f"🔤 Font {x[0]} tidak punya glyph untuk: {''.join(x[1][:20])}"
+            cat = re.sub(r"🔤 Font [^:]*tidak punya glyph untuk: \S*\s*", "", e.get("catatan") or "").strip()
+            e["catatan"] = (ket + (" " + cat if cat else "")).strip()
+            if e.get("tanda") not in ("kunci",):
+                e["tanda"] = "cek"
+            n += 1
+            ubah = True
+        if ubah:
+            _tulis_bagian_teks(full, d)
+    if n:
+        pr._cache_teks = {}
+    return n
+
+
+def laporkan_glyph_tmp(pr, entries):
+    hilang = glyph_hilang(pr, entries)
+    if not hilang:
+        return 0
+    per = defaultdict(set)
+    for _, nama, kurang in hilang:
+        per[nama].update(kurang)
+    for nama, huruf in sorted(per.items()):
+        print(f"  [!] font {nama} tidak punya glyph untuk: {' '.join(sorted(huruf)[:40])}"
+              + (" ..." if len(huruf) > 40 else ""))
+    n = tandai_glyph_tmp(pr, hilang)
+    print(f"  {len(hilang)} baris ditandai 'cek' di editor (huruf bisa tampil kotak di game). Inject tetap jalan.")
+    return n
+
+
+# --- Unity ForceText (YAML teks): .prefab/.unity/.asset yang diawali %YAML. Murni Python, tanpa PyYAML ---
+# Diurai per baris: hanya nilai string yang diganti, baris lain (termasuk komentar) tidak disentuh.
+_RE_YAML_KEY = re.compile(r"^(\s*(?:-\s+)?)([A-Za-z_][\w.]*)\s*:(?:\s+(.*))?$")
+_RE_YAML_DOK = re.compile(r"^--- !u!(\d+) &(-?\d+)")
+YAML_EKSTENSI = (".prefab", ".unity", ".asset", ".assets")
+
+
+def _yaml_dq(s):
+    out, i = [], 0
+    esc = {"n": "\n", "t": "\t", "\\": "\\", '"': '"', "/": "/", "r": "\r", "0": "\0", " ": " "}
+    while i < len(s):
+        c = s[i]
+        if c == "\\" and i + 1 < len(s):
+            d = s[i + 1]
+            if d in esc:
+                out.append(esc[d])
+                i += 2
+                continue
+            if d in "xuU":
+                n = {"x": 2, "u": 4, "U": 8}[d]
+                out.append(chr(int(s[i + 2:i + 2 + n], 16)))
+                i += 2 + n
+                continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _yaml_lipat(br):
+    """Baris lanjutan YAML -> teks: pindah baris jadi spasi, baris kosong jadi pindah baris."""
+    out = ""
+    for k, b in enumerate(br):
+        b = b.strip() if k else b.rstrip()
+        if not b:
+            out += "\n"
+        elif out and not out.endswith("\n"):
+            out += " " + b
+        else:
+            out += b
+    return out
+
+
+def _yaml_akhir_kutip(s, q):
+    """Posisi kutip penutup skalar berkutip (isi tanpa kutip pembuka) atau -1."""
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if q == "'" and c == "'":
+            if s[i + 1:i + 2] == "'":
+                i += 2
+                continue
+            return i
+        if q == '"':
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                return i
+        i += 1
+    return -1
+
+
+def yaml_unity_ambil(teks):
+    """-> [(baris_awal, baris_akhir, nilai, jalur_field, kelas_unity)] nilai string skalar di YAML ForceText."""
+    br = teks.split("\n")
+    out, tumpuk, kelas, i = [], [], 0, 0
+    while i < len(br):
+        b = br[i].rstrip("\r")
+        m = _RE_YAML_DOK.match(b)
+        if m:
+            kelas, tumpuk = int(m.group(1)), []
+            i += 1
+            continue
+        m = _RE_YAML_KEY.match(b)
+        if not m or b.lstrip().startswith("#"):
+            i += 1
+            continue
+        lekuk = len(m.group(1))
+        while tumpuk and tumpuk[-1][0] >= lekuk:
+            tumpuk.pop()
+        kunci, nilai = m.group(2), m.group(3)
+        jalur = ".".join([k for _, k in tumpuk] + [kunci])
+        if nilai is None or nilai == "":
+            tumpuk.append((lekuk, kunci))
+            i += 1
+            continue
+        akhir = i
+        v = nilai
+        if v.startswith(("'", '"')):
+            q = v[0]
+            isi = [v[1:]]
+            while _yaml_akhir_kutip("\n".join(isi), q) < 0 and akhir + 1 < len(br):
+                akhir += 1
+                isi.append(br[akhir].rstrip("\r"))
+            gabung = "\n".join(isi)
+            k = _yaml_akhir_kutip(gabung, q)
+            if k < 0:
+                i += 1
+                continue
+            v = _yaml_lipat(gabung[:k].split("\n"))
+            v = v.replace("''", "'") if q == "'" else _yaml_dq(v)
+        elif v.startswith(("{", "[", "|", ">", "&", "*", "!")):
+            i += 1
+            continue
+        else:
+            isi = [v]
+            while akhir + 1 < len(br):
+                nx = br[akhir + 1].rstrip("\r")
+                if nx.strip() and (len(nx) - len(nx.lstrip()) <= lekuk or _RE_YAML_KEY.match(nx) or
+                                   nx.lstrip().startswith(("- ", "#", "---"))):
+                    break
+                if not nx.strip() and (akhir + 2 >= len(br) or not br[akhir + 2].strip()):
+                    break
+                akhir += 1
+                isi.append(nx)
+            while len(isi) > 1 and not isi[-1].strip():
+                isi.pop()
+                akhir -= 1
+            v = _yaml_lipat(isi)
+            if re.search(r"\s#", v):
+                v = re.split(r"\s+#", v, 1)[0]
+        out.append((i, akhir, v, jalur, kelas))
+        i = akhir + 1
+    return out
+
+
+def _yaml_tulis_nilai(t):
+    s = t.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    return '"' + "".join(c if ord(c) >= 32 else f"\\x{ord(c):02x}" for c in s) + '"'
+
+
+def yaml_unity_ganti(teks, ganti):
+    """ganti: {baris_awal: teks_baru} -> teks YAML baru (nilai ditulis sebagai string berkutip ganda satu baris)."""
+    br = teks.split("\n")
+    posisi = {a: (a, b) for a, b, *_ in yaml_unity_ambil(teks)}
+    for a in sorted(ganti, reverse=True):
+        a0, b0 = posisi[a]
+        m = _RE_YAML_KEY.match(br[a0].rstrip("\r"))
+        cr = "\r" if br[b0].endswith("\r") else ""
+        br[a0:b0 + 1] = [f"{m.group(1)}{m.group(2)}: {_yaml_tulis_nilai(ganti[a])}{cr}"]
+    return "\n".join(br)
+
+
+def yaml_layak(v, jalur):
+    daun = re.sub(r"\[\d+\]", "", jalur).split(".")[-1]
+    return field_teks_layak(daun) and bool(v.strip()) and not nilai_bukan_teks(v) and bool(re.search(r"[^\W\d_]", v))
+
+
+def yaml_berkas(pr):
+    if not SET.get("unity_force_text", True):
+        return []
+    out = []
+    for r, ds, fs in os.walk(pr.root):
+        ds[:] = [x for x in ds if not x.startswith(("_", "."))]
+        for f in sorted(fs):
+            if not f.lower().endswith(YAML_EKSTENSI):
+                continue
+            p = os.path.join(r, f)
+            try:
+                with open(p, "rb") as fh:
+                    if fh.read(5) != b"%YAML":
+                        continue
+            except OSError:
+                continue
+            out.append((os.path.relpath(p, pr.root).replace(os.sep, "/"), p))
+    return out
+
+
+def _yaml_baca(pr, p):
+    asli = pr._dest(p)
+    with open(asli if os.path.exists(asli) else p, encoding="utf-8-sig", newline="") as fh:
+        return fh.read()
+
+
+def yaml_ekstrak(pr):
+    """YAML ForceText -> entri; dikumpulkan ke dialog/<file> Kumpulan NNN."""
+    out = []
+    for rel, p in yaml_berkas(pr):
+        try:
+            teks = _yaml_baca(pr, p)
+        except (OSError, UnicodeDecodeError):
+            continue
+        n = 0
+        dasar = os.path.basename(rel)
+        folder = os.path.dirname(rel)
+        for a, b, v, jalur, kelas in yaml_unity_ambil(teks):
+            if not yaml_layak(v, jalur):
+                continue
+            e = entri(rel, f"ym/{a}", v, "dialog")
+            e["field"] = jalur
+            e["grup"] = f"{dasar} ({jalur.split('.')[-1]})"
+            e["kel"] = (folder + "/" if folder else "") + f"{dasar} Kumpulan {n // MAKS_KUMPULAN_UNITY + 1:03d}"
+            out.append(e)
+            n += 1
+    if out:
+        print(f"  Unity ForceText (YAML): {len(out)} teks dari file .prefab/.unity/.asset berformat teks.")
+    return out
+
+
+def yaml_entri(e):
+    return "::" not in e["file"] and str(e.get("path", "")).startswith("ym/")
+
+
+def yaml_inject(pr, entries, lap):
+    per = {}
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_UNITY, lap)
+        if tl is not None:
+            per.setdefault(e["file"], []).append((e, tl))
+    n = 0
+    for rel, daftar in per.items():
+        p = os.path.join(pr.root, *rel.split("/"))
+        if not os.path.exists(p):
+            for e, _ in daftar:
+                lap.lewati(e, "file YAML tidak ada lagi")
+            continue
+        teks = _yaml_baca(pr, p)
+        ada = {a: v for a, b, v, *_ in yaml_unity_ambil(teks)}
+        gg = {}
+        for e, tl in daftar:
+            a = int(e["path"][3:])
+            if ada.get(a) != e["original"]:
+                lap.lewati(e, "isi file YAML berubah (ekstrak ulang)")
+                continue
+            gg[a] = tl
+        if not gg:
+            continue
+        baru = yaml_unity_ganti(teks, gg)
+        hasil = [(j, v) for a, b, v, j, k in yaml_unity_ambil(baru)]
+        harap = [(j, gg.get(a, v)) for a, b, v, j, k in yaml_unity_ambil(teks)]
+        if hasil != harap:
+            for e, _ in daftar:
+                lap.lewati(e, f"{rel}: verifikasi YAML gagal -> asli dipakai")
+            continue
+        pr.cadangkan(p)
+        with open(p, "w", encoding="utf-8", newline="") as fh:
+            fh.write(baru)
+        lap.dipakai += len(gg)
+        n += 1
+    return n
+
+
+# --- Lewati bundle tanpa teks: baca header UnityFS + block info + daftar tipe SerializedFile saja ---
+_KELAS_TANPA_TEKS = {28, 329, 83, 48, 43, 142}      # Texture2D, VideoClip, AudioClip, Shader, Mesh (+ AssetBundle)
+
+
+def _lz4_blok(src, ukuran):
+    """Dekompresi blok LZ4 (tanpa frame) murni Python."""
+    out, i, n = bytearray(), 0, len(src)
+    while i < n:
+        tok = src[i]
+        i += 1
+        lit = tok >> 4
+        if lit == 15:
+            while True:
+                b = src[i]
+                i += 1
+                lit += b
+                if b != 255:
+                    break
+        out += src[i:i + lit]
+        i += lit
+        if i >= n or len(out) >= ukuran:
+            break
+        off = src[i] | src[i + 1] << 8
+        i += 2
+        ml = tok & 15
+        if ml == 15:
+            while True:
+                b = src[i]
+                i += 1
+                ml += b
+                if b != 255:
+                    break
+        ml += 4
+        if off == 0 or off > len(out):
+            raise ValueError("LZ4 rusak")
+        for _ in range(ml):
+            out.append(out[-off])
+    return bytes(out[:ukuran])
+
+
+def _dekompres_unity(data, jenis, ukuran):
+    if jenis == 0:
+        return bytes(data[:ukuran])
+    if jenis in (2, 3):
+        return _lz4_blok(data, ukuran)
+    if jenis == 1:
+        import lzma
+        props, dsz = data[0], struct.unpack_from("<I", data, 1)[0]
+        lc, sisa = props % 9, props // 9
+        dec = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=[
+            {"id": lzma.FILTER_LZMA1, "dict_size": dsz, "lc": lc, "lp": sisa % 5, "pb": sisa // 5}])
+        return dec.decompress(bytes(data[5:]), ukuran)
+    raise ValueError(f"kompresi {jenis}")
+
+
+def _cstr(d, p):
+    e = d.index(b"\0", p)
+    return d[p:e].decode("utf-8", "replace"), e + 1
+
+
+def _kelas_serialized(d):
+    """Kepala + metadata SerializedFile (v>=17) -> set classID tipe yang dipakai, atau None bila tak pasti."""
+    if len(d) < 20:
+        return None
+    meta_sz, _, ver, _ = struct.unpack_from(">IIII", d, 0)
+    if ver < 17 or ver > 30:
+        return None
+    endian = "<" if d[16] == 0 else ">"
+    p = 20
+    if ver >= 22:
+        meta_sz = struct.unpack_from(">I", d, 20)[0]
+        p = 48
+    if len(d) < p + meta_sz:
+        return None
+    _, p = _cstr(d, p)
+    p += 4
+    tt = d[p] != 0
+    p += 1
+    n = struct.unpack_from(endian + "i", d, p)[0]
+    p += 4
+    if not 0 < n < 10000:
+        return None
+    kelas = set()
+    for _ in range(n):
+        cid = struct.unpack_from(endian + "i", d, p)[0]
+        p += 4 + 1 + 2
+        if cid == 114:
+            p += 16
+        p += 16
+        if tt:
+            nn, sb = struct.unpack_from(endian + "ii", d, p)
+            p += 8 + nn * (32 if ver >= 19 else 24) + sb
+            if ver >= 21:
+                k = struct.unpack_from(endian + "i", d, p)[0]
+                p += 4 + 4 * k
+        kelas.add(cid)
+        if p > len(d):
+            return None
+    return kelas
+
+
+def bundle_punya_teks(path):
+    """False hanya bila SEMUA aset di bundle UnityFS (v>=6) adalah Texture2D/VideoClip/AudioClip/Shader/Mesh.
+    Hanya kepala, block info dan metadata SerializedFile yang dibaca/didekompresi. True bila ragu."""
+    try:
+        with open(path, "rb") as fh:
+            kepala = fh.read(256)
+            if not kepala.startswith(b"UnityFS\0"):
+                return True
+            ver = struct.unpack_from(">I", kepala, 8)[0]
+            if ver < 6:
+                return True
+            p = 12
+            _, p = _cstr(kepala, p)
+            _, p = _cstr(kepala, p)
+            _, c_sz, u_sz, flags = struct.unpack_from(">qIII", kepala, p)
+            p += 20
+            if ver >= 7:
+                p = (p + 15) & ~15
+            fh.seek(0, 2)
+            akhir = fh.tell()
+            fh.seek(akhir - c_sz if flags & 0x80 else p)
+            info = _dekompres_unity(fh.read(c_sz), flags & 0x3F, u_sz)
+            data_mulai = p + (0 if flags & 0x80 else c_sz)
+            if flags & 0x200:
+                data_mulai = (data_mulai + 15) & ~15
+            q = 16
+            nb = struct.unpack_from(">i", info, q)[0]
+            q += 4
+            blok = []
+            for _ in range(nb):
+                u, c, f = struct.unpack_from(">IIH", info, q)
+                blok.append((u, c, f))
+                q += 10
+            nn = struct.unpack_from(">i", info, q)[0]
+            q += 4
+            node = []
+            for _ in range(nn):
+                off, sz, f = struct.unpack_from(">qqI", info, q)
+                q += 20
+                nama, q = _cstr(info, q)
+                node.append((off, sz, nama))
+            serial = [x for x in node if not x[2].lower().endswith((".ress", ".resource"))]
+            if not serial:
+                return True
+            fh.seek(data_mulai)
+            data, pos, butuh = bytearray(), 0, None
+            kelas_semua = set()
+            for off, sz, nama in sorted(serial):
+                while True:
+                    while pos < off + (butuh or 64) and blok:
+                        u, c, f = blok.pop(0)
+                        data += _dekompres_unity(fh.read(c), f & 0x3F, u)
+                        pos += u
+                    seg = bytes(data[off:off + sz])
+                    if len(seg) < 64 and pos < off + sz:
+                        return True
+                    meta = struct.unpack_from(">I", seg, 0)[0]
+                    ver_s = struct.unpack_from(">I", seg, 8)[0]
+                    if ver_s >= 22:
+                        meta = struct.unpack_from(">I", seg, 20)[0]
+                    perlu = (48 if ver_s >= 22 else 20) + meta
+                    if len(seg) >= perlu or not blok:
+                        break
+                    butuh = perlu
+                k = _kelas_serialized(seg)
+                if k is None:
+                    return True
+                kelas_semua |= k
+                butuh = None
+            return not kelas_semua <= _KELAS_TANPA_TEKS
+    except Exception:
+        return True
+
+
+# --- WebGL: .unityweb berkompresi Brotli, dibuka & dikemas ulang lewat inti Rust (ngerti_core) ---
+PESAN_BROTLI_INTI = "Brotli WebGL butuh inti Rust terbaru; perbarui aplikasi"
+
+
+class WebGLLewati(Exception):
+    pass
+
+
+def brotli_unity(data):
+    """Kepala aliran Brotli buatan Unity (.unityweb): 1E 9B / CE B2 CF 81, atau komentar '...(brotli)' di 0x20."""
+    d = bytes(data[:64])
+    return d[:2] == b"\x1e\x9b" or d[:4] == b"\xce\xb2\xcf\x81" or d[0x20:0x26] == b"brotli"
+
+
+class _Bit:
+    """Pembaca bit LSB-dulu (urutan bit Brotli)."""
+    def __init__(s, d):
+        s.d, s.p = d, 0
+
+    def baca(s, n):
+        v = 0
+        for i in range(n):
+            v |= (s.d[s.p >> 3] >> (s.p & 7) & 1) << i
+            s.p += 1
+        return v
+
+
+def brotli_kepala(data):
+    """-> (lgwin, metadata) dengan metadata = isi meta-blok metadata pertama (komentar Unity) atau b''.
+    None bila kepala tak dikenali."""
+    b = _Bit(bytes(data[:4096]))
+    try:
+        if b.baca(1) == 0:
+            lg = 16
+        else:
+            x = b.baca(3)
+            if x:
+                lg = 17 + x
+            else:
+                y = b.baca(3)
+                if y == 1:
+                    return None                      # jendela besar (bukan buatan Unity)
+                lg = 8 + y if y else 17
+        if b.baca(1) or b.baca(2) != 3:              # ISLAST, atau bukan meta-blok metadata
+            return lg, b""
+        if b.baca(1):
+            return None
+        nskip = b.baca(2)
+        panjang = (b.baca(8 * nskip) + 1) if nskip else 0
+        b.p = (b.p + 7) & ~7
+        return lg, bytes(b.d[b.p >> 3:(b.p >> 3) + panjang])
+    except IndexError:
+        return None
+
+
+def _inti_brotli():
+    inti = inti_rust()
+    if not inti or not (inti.ada("brotli_dekompres") and inti.ada("brotli_kompres")):
+        raise WebGLLewati(PESAN_BROTLI_INTI)
+    return inti
+
+
+def webgl_buka(data):
+    """Data .unityweb -> (data_terbuka, info) ; info None bila bukan Brotli Unity. WebGLLewati bila tak bisa."""
+    if not SET.get("unity_webgl_brotli", True) or not isinstance(data, (bytes, bytearray)) or not brotli_unity(data):
+        return data, None
+    inti = _inti_brotli()
+    kep = brotli_kepala(data)
+    if kep is None:
+        raise WebGLLewati("kepala Brotli .unityweb tidak dikenali")
+    try:
+        buka = inti.brotli_dekompres(data)
+    except ValueError as ex:
+        raise WebGLLewati(f"Brotli rusak ({ex})")
+    return buka, {"lgwin": kep[0], "metadata": kep[1]}
+
+
+def webgl_tutup(data, info):
+    """Kemas lagi dengan Brotli kualitas 5, jendela yang sama, dan meta-blok komentar Unity yang sama di awal
+    (dipakai loader WebGL untuk mengenali isi terkompresi). Diverifikasi dengan membuka ulang."""
+    if not info:
+        return data
+    inti = _inti_brotli()
+    baru = inti.brotli_kompres(data, 5, info["lgwin"], info.get("metadata") or b"")
+    if inti.brotli_dekompres(baru) != bytes(data) or (brotli_kepala(baru) or (0, b""))[1] != (info.get("metadata") or b""):
+        raise WebGLLewati("verifikasi Brotli gagal")
+    return baru
+
+
 def unity_ekstrak(pr):
     unitypy()
     src = UnitySumber(pr)
@@ -1316,9 +1962,19 @@ def unity_ekstrak(pr):
             return
         entries.append(e)
 
+    fonts_tmp, tanpa_teks = {}, []
     for rel, bagian in src.daftar:
+        if SET.get("unity_lewati_bundle_tanpa_teks", True) and len(bagian) == 1:
+            p_b = src.bagian_bersih(bagian)[0]
+            if not bundle_punya_teks(p_b):
+                tanpa_teks.append(rel)
+                continue
         try:
-            env = _env_dari(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
+            data_b, _ = webgl_buka(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
+            env = _env_dari(data_b)
+        except WebGLLewati as ex:
+            gagal[f"{os.path.basename(rel)}: {ex}"] += 1
+            continue
         except Exception as ex:
             gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
             continue
@@ -1380,6 +2036,14 @@ def unity_ekstrak(pr):
                 if not isinstance(tree, dict):
                     continue
                 nama = tree.get("m_Name") or ""
+                if isinstance(tree.get("m_CharacterTable") or tree.get("m_glyphInfoList"), list) and \
+                        "m_text" not in tree:
+                    if SET.get("unity_cek_glyph_tmp", True):
+                        fonts_tmp[berkas] = font_tmp_info(tree, rel)
+                    continue
+                fa = tree.get("m_fontAsset")
+                font_ref = f"{rel}::{fa['m_PathID']}" if isinstance(fa, dict) and fa.get("m_PathID") and \
+                    not fa.get("m_FileID") else None
                 if "m_TableData" in tree and "m_LocaleId" in tree:
                     loc = str((tree.get("m_LocaleId") or {}).get("m_Code", "")).lower()
                     st_locale.add(loc)
@@ -1396,6 +2060,8 @@ def unity_ekstrak(pr):
                     e = entri(berkas, "t/" + json.dumps(jalur, ensure_ascii=False), v, kind)
                     e["grup"] = (f"I2 Localization [{jenis_s[3:]}]" if jenis_s.startswith("i2") else
                                  f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})")
+                    if font_ref and "m_text" in jalur:
+                        e["font"] = font_ref
                     tambah(e, obj, nama)
     if calon_st:
         loc = _locale_unity(sorted(st_locale))
@@ -1424,7 +2090,7 @@ def unity_ekstrak(pr):
               f"{tanpa_tree_ok[0]} di antaranya berisi teks yang ditemukan lewat pindai biner "
               "(panjang & padding 4-byte ditulis ulang saat Inject).")
     kode = il2cpp_ekstrak(pr) if pr.unity_info["backend"] == "IL2CPP" and SET.get("unity_teks_kode", True) else []
-    kode += mono_ekstrak(pr) + uitk_ekstrak_lepas(pr) + sa_ekstrak(pr)
+    kode += mono_ekstrak(pr) + uitk_ekstrak_lepas(pr) + sa_ekstrak(pr) + yaml_ekstrak(pr)
     if kode:
         for e in kode:
             r = aturan_unity_tolak(at, e)
@@ -1437,6 +2103,17 @@ def unity_ekstrak(pr):
               + ", ".join(f"{n}x {a}" for a, n in ditolak.most_common(4)) + ")")
     for alasan, n in gagal.most_common(5):
         print(f"  [Dilewati] {n} file: {alasan}")
+    if tanpa_teks:
+        print(f"  [Info] {len(tanpa_teks)} bundle dilewati (tanpa teks: hanya gambar/suara/video/shader/mesh): "
+              + ", ".join(os.path.basename(x) for x in tanpa_teks[:3]) + (" ..." if len(tanpa_teks) > 3 else ""))
+    if fonts_tmp:
+        try:
+            os.makedirs(pr.kerja, exist_ok=True)
+            with open(file_font_tmp(pr), "w", encoding="utf-8") as fh:
+                json.dump({"fonts": fonts_tmp}, fh, ensure_ascii=False)
+            print(f"  Font TextMeshPro: {len(fonts_tmp)} font dicatat untuk cek huruf saat Inject.")
+        except OSError:
+            pass
     return entries
 
 
@@ -1847,14 +2524,19 @@ def unity_inject(pr, entries, lap):
         elif not r:
             sah.append(e)
     entries = sah
+    try:
+        laporkan_glyph_tmp(pr, entries)
+    except Exception as ex:
+        print(f"  [Info] Cek glyph font TMP dilewati ({ex.__class__.__name__}).")
     lit = [e for e in entries if e["file"].endswith("::lit")]
     us = [e for e in entries if e["file"].endswith("::us")]
     sa = [e for e in entries if sa_entri(e)]
+    ym = [e for e in entries if yaml_entri(e)]
     ui = [e for e in entries if "::" not in e["file"] and e["file"].lower().endswith((".uxml", ".uss")) and not sa_entri(e)]
-    id_ui = {id(e) for e in ui + sa}
+    id_ui = {id(e) for e in ui + sa + ym}
     entries = [e for e in entries if not e["file"].endswith(("::lit", "::us")) and id(e) not in id_ui]
     n_lit = (il2cpp_inject(pr, lit, lap) if lit else 0) + (mono_inject(pr, us, lap) if us else 0) + \
-        (uitk_inject_lepas(pr, ui, lap) if ui else 0) + (sa_inject(pr, sa, lap) if sa else 0)
+        (uitk_inject_lepas(pr, ui, lap) if ui else 0) + (sa_inject(pr, sa, lap) if sa else 0) + (yaml_inject(pr, ym, lap) if ym else 0)
     per_berkas = {}
     for e in entries:
         tl = terjemahan_valid(e, pola, lap)
@@ -1874,6 +2556,14 @@ def unity_inject(pr, entries, lap):
         for p in bagian:
             pr.cadangkan(p)
         data = xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr)
+        try:
+            data, info_web = webgl_buka(data)
+        except WebGLLewati as ex:
+            print(f"  [!] {rel}: {ex}. File ini dilewati.")
+            for es in per_obj.values():
+                for e, _ in es:
+                    lap.lewati(e, f"{ex} -> asli dipakai")
+            continue
         env = _env_dari(data)
         dipakai = 0
         cek, asli_raw, dipakai_obj = {}, {}, {}
@@ -1966,6 +2656,13 @@ def unity_inject(pr, entries, lap):
                             lap.lewati(e, f"{rel}: gagal disimpan/diverifikasi ({galat_file}) -> asli dipakai")
             continue
         bundle_diubah = bundle_diubah or baru[:7] == b"UnityFS"
+        try:
+            baru = webgl_tutup(baru, info_web)
+        except WebGLLewati as ex:
+            for pid, es in per_obj.items():
+                for e, _ in es:
+                    lap.lewati(e, f"{rel}: {ex} -> asli dipakai")
+            continue
         baru = xor_tutup(baru, os.path.join(pr.root, rel), pr)
         for p in _tulis_bagian(bagian, baru):
             if p not in bagian:

@@ -432,4 +432,169 @@ P.unity_matikan_crc(pr8, {"x"})
 assert b"3735928559" in base64.b64decode(json.load(open(os.path.join(g8, "catalog.json")))["m_ExtraDataString"])
 P.SET["unity_addressables_crc"] = True
 ok("Addressables: CRC dinolkan di catalog*.json (ASCII & UTF-16, varian), catalog.bin terverifikasi, catalog.hash ikut")
+# ---------- 9) Cek glyph font TextMeshPro ----------
+font_a = {"m_Name": "Pixel SDF", "m_AtlasPopulationMode": 0,
+          "m_CharacterTable": [{"m_Unicode": ord(c), "m_GlyphIndex": i} for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,!?")],
+          "m_FallbackFontAssetTable": [{"m_FileID": 0, "m_PathID": 21}]}
+font_b = {"m_Name": "Simbol SDF", "m_AtlasPopulationMode": 0, "m_glyphInfoList": [{"id": ord("é")}, {"id": ord("ñ")}]}
+open(os.path.join(R, "font.json"), "w").write(json.dumps(font_a))
+assert P.cek_glyph_tmp(os.path.join(R, "font.json")) == {ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,!?"}
+assert P.cek_glyph_tmp(font_b) == {ord("é"), ord("ñ")} and P.cek_glyph_tmp(os.path.join(R, "tidak_ada.json")) == set()
+g9 = os.path.join(R, "GameTMP"); os.makedirs(g9)
+pr9 = P.Proyek(g9); pr9.engine, pr9.root = "UNITY", pr9.folder
+os.makedirs(pr9.kerja, exist_ok=True)
+json.dump({"fonts": {"lv::20": P.font_tmp_info(font_a, "lv"), "lv::21": P.font_tmp_info(font_b, "lv")}},
+          open(P.file_font_tmp(pr9), "w"))
+es9 = [dict(P.entri("lv::5", "t/[\"m_text\"]", "Start", "ui"), translation="Mulai — café!", font="lv::20"),
+       dict(P.entri("lv::6", "t/[\"m_text\"]", "Hello", "ui"), translation="Halo", font="lv::20"),
+       dict(P.entri("lv::7", "t/[\"m_text\"]", "Bye", "ui"), translation="Dah ★", font="lv::99")]
+P.simpan_teks(pr9, {"engine": "UNITY", "varian": "", "entries": es9})
+hilang = P.glyph_hilang(pr9, es9)
+assert [(e["path"] and e["file"], n, k) for e, n, k in hilang] == [("lv::5", "Pixel SDF", ["—"]), ("lv::7", "TMP (semua font game)", ["★"])], hilang
+buf9 = io.StringIO()
+with contextlib.redirect_stdout(buf9):
+    P.laporkan_glyph_tmp(pr9, es9)
+assert "font Pixel SDF tidak punya glyph untuk: —" in buf9.getvalue(), buf9.getvalue()
+semua = {e["file"]: e for _, f in P._bagian_semua(pr9) for e in P._es_bagian(P.baca_json(f))}
+assert semua["lv::5"]["tanda"] == "cek" and "tidak punya glyph untuk: —" in semua["lv::5"]["catatan"] and not semua["lv::6"].get("tanda")
+# font dinamis: tidak dilaporkan; tanpa font_tmp.json: diam
+json.dump({"fonts": {"lv::20": dict(P.font_tmp_info(font_a, "lv"), dinamis=True)}}, open(P.file_font_tmp(pr9), "w"))
+assert P.glyph_hilang(pr9, es9) == []
+os.remove(P.file_font_tmp(pr9))
+assert P.glyph_hilang(pr9, es9) == []
+ok("TMP: huruf yang tidak ada di font (termasuk fallback) dilaporkan dan ditandai 'cek', font dinamis/tak ada dilewati")
+# ---------- 10) ForceText YAML (tanpa PyYAML) ----------
+yaml_prefab = """%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &100
+GameObject:
+  m_Name: TitleCanvas
+  m_TagString: Untagged
+--- !u!114 &200
+MonoBehaviour:
+  m_GameObject: {fileID: 100}
+  m_Script: {fileID: 11500000, guid: 0123456789abcdef0123456789abcdef, type: 3}
+  m_Name:
+  m_text: Start a new adventure
+  # komentar penulis tetap ada
+  dialogText: 'It''s a long road,
+
+    but we keep going.'
+  description: "Line one\\nLine two \\u00e9"
+  tooltip: Press the button
+    to begin the game
+  spriteName: hero_idle_01
+  lines:
+  - speaker: Rina
+    text: Good morning!
+  - speaker: Ken
+    text: "Morning."
+"""
+g10 = os.path.join(R, "GameYAML", "Game_Data", "Scenes"); os.makedirs(g10)
+open(os.path.join(g10, "Title.prefab"), "w", newline="").write(yaml_prefab)
+open(os.path.join(g10, "biner.prefab"), "wb").write(b"UnityFS\0" + b"\0" * 40)
+nilai = {j: v for a, b, v, j, k in P.yaml_unity_ambil(yaml_prefab)}
+assert nilai["MonoBehaviour.dialogText"] == "It's a long road,\nbut we keep going." and nilai["MonoBehaviour.description"] == "Line one\nLine two é"
+assert nilai["MonoBehaviour.tooltip"] == "Press the button to begin the game" and [v for a, b, v, j, k in P.yaml_unity_ambil(yaml_prefab) if j.endswith("lines.text")] == ["Good morning!", "Morning."]
+pr10 = P.Proyek(os.path.join(R, "GameYAML")); pr10.root = pr10.folder
+ent10 = P.yaml_ekstrak(pr10)
+asli10 = [e["original"] for e in ent10]
+assert asli10 == ["Start a new adventure", "It's a long road,\nbut we keep going.", "Line one\nLine two é",
+                  "Press the button to begin the game", "Good morning!", "Morning."], asli10
+assert all(P.yaml_entri(e) for e in ent10) and P.bagian_untuk(ent10[0], "UNITY")[0] == "dialog/Game_Data_Scenes_Title.prefab_Kumpulan_001.json"
+tl10 = {"Start a new adventure": "Mulai petualangan baru", "It's a long road,\nbut we keep going.": "Jalannya panjang,\n\"tapi\" kita terus.",
+        "Good morning!": "Selamat pagi!"}
+for e in ent10:
+    e["translation"] = tl10.get(e["original"], e["original"])
+lap10 = P.Laporan()
+assert P.yaml_inject(pr10, ent10, lap10) == 1 and lap10.dipakai == 3
+baru10 = open(os.path.join(g10, "Title.prefab"), newline="").read()
+assert "# komentar penulis tetap ada" in baru10 and "  - speaker: Rina\n    text: \"Selamat pagi!\"" in baru10
+assert {j: v for a, b, v, j, k in P.yaml_unity_ambil(baru10)}["MonoBehaviour.dialogText"] == 'Jalannya panjang,\n"tapi" kita terus.'
+assert "m_Script: {fileID: 11500000, guid: 0123456789abcdef0123456789abcdef, type: 3}" in baru10 and "spriteName: hero_idle_01" in baru10
+assert [e["original"] for e in P.yaml_ekstrak(pr10)] == asli10, "Ekstrak ulang membaca file asli"
+P.SET["unity_force_text"] = False
+assert P.yaml_ekstrak(pr10) == []
+P.SET["unity_force_text"] = True
+ok("ForceText YAML: teks diambil per nama field, disuntik per baris (komentar & baris lain utuh), tanpa PyYAML")
+# ---------- 11) Lewati bundle tanpa teks ----------
+def _serialized(kelas, ver=21):
+    meta = b"2021.3.1f1\0" + struct.pack("<i", 19) + b"\0" + struct.pack("<i", len(kelas))
+    for c in kelas:
+        meta += struct.pack("<ibh", c, 0, -1) + (bytes(16) if c == 114 else b"") + bytes(16)
+    meta += bytes(40)
+    if ver >= 22:
+        kep = struct.pack(">IIII", 0, 0, ver, 0) + b"\0\0\0\0" + struct.pack(">Iqqq", len(meta), 48 + len(meta) + 64, 48 + len(meta), 0)
+    else:
+        kep = struct.pack(">IIII", len(meta), 20 + len(meta) + 64, ver, 20 + len(meta)) + b"\0\0\0\0"
+    return kep + meta + bytes(64)
+
+
+def _lz4_literal(b):
+    n = len(b)
+    tok = bytes([min(n, 15) << 4])
+    ext = b""
+    if n >= 15:
+        r = n - 15
+        while r >= 255:
+            ext += b"\xff"
+            r -= 255
+        ext += bytes([r])
+    return tok + ext + b
+
+
+def _bundle(sf, kompres=0, ekstra_res=False):
+    data = _lz4_literal(sf) if kompres == 2 else sf
+    node = struct.pack(">qqI", 0, len(sf), 4) + b"CAB-abc\0"
+    if ekstra_res:
+        node += struct.pack(">qqI", len(sf), 0, 0) + b"CAB-abc.resS\0"
+    info = bytes(16) + struct.pack(">i", 1) + struct.pack(">IIH", len(sf), len(data), kompres) + \
+        struct.pack(">i", 2 if ekstra_res else 1) + node
+    kep = b"UnityFS\0" + struct.pack(">I", 7) + b"5.x.x\0" + b"2021.3.1f1\0"
+    kep += struct.pack(">qIII", 0, len(info), len(info), 0)
+    kep += b"\0" * ((-len(kep)) % 16)
+    return kep + info + data
+
+
+assert P._lz4_blok(bytes([0x32]) + b"abc" + b"\x03\x00" + b"\x10z", 10) == b"abcabcabcz"
+g11 = os.path.join(R, "GameBdl"); os.makedirs(g11)
+kasus = {"gambar.bundle": (_bundle(_serialized([28, 142])), False), "gambar_lz4.bundle": (_bundle(_serialized([28, 83, 142], 22), 2, True), False),
+         "teks.bundle": (_bundle(_serialized([28, 114, 142])), True), "ta.bundle": (_bundle(_serialized([49, 142], 22), 2), True),
+         "lama.bundle": (_bundle(_serialized([28], 15)), True), "rusak.bundle": (b"UnityFS\0" + b"\xff" * 40, True)}
+for nm, (d, harap) in kasus.items():
+    open(os.path.join(g11, nm), "wb").write(d)
+    assert P.bundle_punya_teks(os.path.join(g11, nm)) is harap, nm
+assert P.bundle_punya_teks(os.path.join(R, "font.json")) is True, "bukan bundle -> True (ragu)"
+ok("bundle_punya_teks: bundle berisi gambar/suara saja dilewati (LZ4 & tanpa kompresi), ragu/rusak/MonoBehaviour/TextAsset -> dibuka")
+# ---------- 12) Brotli WebGL lewat inti Rust ----------
+inti12 = P.inti_rust()
+if inti12 and inti12.ada("brotli_dekompres") and inti12.ada("brotli_kompres"):
+    komentar = b"UnityWeb Compressed Content (brotli)"
+    isi12 = b"UnityWebData1.0\0" + bytes(range(256)) * 200 + "セーブしますか？".encode() * 50
+    unityweb = inti12.brotli_kompres(isi12, 5, 22, komentar)          # sama seperti keluaran build WebGL Unity
+    assert P.brotli_kepala(unityweb) == (22, komentar) and P.brotli_kepala(inti12.brotli_kompres(isi12, 5, 20)) == (20, b"")
+    assert unityweb[0x20:0x26] == b"brotli" and P.brotli_unity(unityweb) and inti12.brotli_dekompres(unityweb) == isi12
+    buka, info12 = P.webgl_buka(unityweb)
+    assert buka == isi12 and info12 == {"lgwin": 22, "metadata": komentar}
+    isi_baru = isi12.replace("セーブしますか？".encode(), "Simpan sekarang?!!!!!!!".encode()[:24])
+    tutup = P.webgl_tutup(isi_baru, info12)
+    assert tutup[0x20:0x26] == b"brotli" and inti12.brotli_dekompres(tutup) == isi_baru and P.brotli_kepala(tutup) == (22, komentar)
+    g12 = os.path.join(R, "GameWeb", "Build"); os.makedirs(g12)
+    open(os.path.join(g12, "game.data.unityweb"), "wb").write(unityweb)
+    assert any(r.endswith("game.data.unityweb") for r, _ in P._unity_kandidat(os.path.join(R, "GameWeb")))
+    asli_inti = P.inti_rust
+    P.inti_rust = lambda paksa=False: None
+    try:
+        P.webgl_buka(unityweb)
+        raise AssertionError("tanpa inti harus dilewati")
+    except P.WebGLLewati as ex:
+        assert str(ex) == "Brotli WebGL butuh inti Rust terbaru; perbarui aplikasi"
+    finally:
+        P.inti_rust = asli_inti
+    P.SET["unity_webgl_brotli"] = False
+    assert P.webgl_buka(unityweb) == (unityweb, None)
+    P.SET["unity_webgl_brotli"] = True
+    ok("Brotli WebGL: .unityweb dibuka & dikemas ulang (kualitas 5, jendela & komentar Unity sama) lewat inti Rust")
+else:
+    print("  dilewati: inti Rust dengan Brotli tidak ada (uji Brotli WebGL)")
 print("LULUS")

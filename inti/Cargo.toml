@@ -16,6 +16,8 @@ ruzstd = "0.8"
 aho-corasick = "1.1"
 # Wolf RPG Editor: arsip DXA (.wolf, semua generasi) & enkripsi/kompresi file data 2.x/3.x. WTFPL.
 fenriir = "1.0.0"
+# Brotli (.unityweb WebGL): dekompresi & kompresi Rust murni. BSD-3-Clause / MIT.
+brotli = { version = "8", default-features = false, features = ["std"] }
 
 [profile.release]
 opt-level = 3
