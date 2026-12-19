@@ -2176,11 +2176,19 @@ def unity_ekstrak(pr):
             if not bundle_punya_teks(p_b):
                 tanpa_teks.append(rel)
                 continue
+        env = data_b = None                            # bundle sebelumnya dilepas dulu dari memori
+        gc.collect()
         try:
             data_b, _ = webgl_buka(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
             env = _env_dari(data_b)
+            data_b = None
         except WebGLLewati as ex:
             gagal[f"{os.path.basename(rel)}: {ex}"] += 1
+            continue
+        except MemoryError:
+            env = data_b = None
+            gc.collect()
+            gagal[f"{os.path.basename(rel)}: memori HP tidak cukup untuk membuka file ini; tutup aplikasi lain lalu coba lagi"] += 1
             continue
         except Exception as ex:
             gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
@@ -2732,6 +2740,273 @@ def _simpan_env(env):
         return f.save()
 
 
+# ---------- Bundle besar (mis. data.unity3d ratusan MB di APK): Inject hemat memori ----------
+# UnityPy membuka bundle dengan mendekompresi SEMUA blok sekaligus, lalu Inject menyimpan dan memverifikasi
+# ulang: beberapa salinan utuh di memori -> MemoryError di HP. Jalur ini hanya membuka file serial (node) yang
+# berisi objek yang diterjemahkan, satu per satu. Bundle baru ditulis langsung ke disk: semua blok asli disalin
+# apa adanya (tanpa dekompresi), node yang diubah ditambahkan di akhir aliran data, dan direktori node menunjuk ke
+# sana. Data node lama tetap ada tetapi tidak dirujuk lagi.
+UFS_BLOK = 0x20000
+UFS_FLAG_SERIAL = 4
+
+
+class UfsBundle:
+    def __init__(self, path):
+        self.path = path
+        with open(path, "rb") as fh:
+            kepala = fh.read(512)
+            if not kepala.startswith(b"UnityFS\0"):
+                raise ValueError("bukan UnityFS")
+            self.versi = struct.unpack_from(">I", kepala, 8)[0]
+            if self.versi < 6:
+                raise ValueError("versi UnityFS lama")
+            p = 12
+            self.pemain, p = _cstr(kepala, p)
+            self.mesin, p = _cstr(kepala, p)
+            self.ukuran, c_sz, u_sz, self.flags = struct.unpack_from(">qIII", kepala, p)
+            p += 20
+            if self.flags & 0x400 or self.flags & 0x1000:
+                raise ValueError("bundle terenkripsi")
+            if self.versi >= 7:
+                p = (p + 15) & ~15
+            fh.seek(0, 2)
+            akhir = fh.tell()
+            fh.seek(akhir - c_sz if self.flags & 0x80 else p)
+            info = _dekompres_unity(fh.read(c_sz), self.flags & 0x3F, u_sz)
+            mulai = p + (0 if self.flags & 0x80 else c_sz)
+            if self.flags & 0x200:
+                mulai = (mulai + 15) & ~15
+        self.hash = info[:16]
+        q = 16
+        nb = struct.unpack_from(">i", info, q)[0]
+        q += 4
+        self.blok, posisi, uoff = [], mulai, 0
+        for _ in range(nb):
+            u, c, f = struct.unpack_from(">IIH", info, q)
+            q += 10
+            self.blok.append((u, c, f, posisi, uoff))      # ukuran asli, terkompres, flag, posisi file, offset aliran
+            posisi += c
+            uoff += u
+        self.akhir_data, self.total_u = posisi, uoff
+        nn = struct.unpack_from(">i", info, q)[0]
+        q += 4
+        self.node = []
+        for _ in range(nn):
+            off, sz, f = struct.unpack_from(">qqI", info, q)
+            q += 20
+            nama, q = _cstr(info, q)
+            self.node.append([off, sz, f, nama])
+        self.mulai_data = mulai
+
+    def node_serial(self):
+        return [i for i, n in enumerate(self.node)
+                if (n[2] & UFS_FLAG_SERIAL or not n[3].lower().endswith((".ress", ".resource"))) and n[1] > 0]
+
+    def baca_node(self, i):
+        off, sz = self.node[i][0], self.node[i][1]
+        out = bytearray()
+        with open(self.path, "rb") as fh:
+            for u, c, f, pos, uo in self.blok:
+                if uo + u <= off:
+                    continue
+                if uo >= off + sz:
+                    break
+                fh.seek(pos)
+                isi = _dekompres_unity(fh.read(c), f & 0x3F, u)
+                a, b = max(off - uo, 0), min(off + sz - uo, u)
+                out += isi[a:b]
+        return bytes(out)
+
+    def tulis(self, tujuan, ganti):
+        """ganti: {indeks node: bytes baru}. Tulis bundle baru ke `tujuan` (file sementara lalu diganti)."""
+        blok = [(u, c, f) for u, c, f, _, _ in self.blok]
+        node = [list(n) for n in self.node]
+        uoff = self.total_u
+        tambahan = []
+        for i in sorted(ganti):
+            data = ganti[i]
+            node[i][0], node[i][1] = uoff, len(data)
+            for k in range(0, len(data), UFS_BLOK):
+                potong = data[k:k + UFS_BLOK]
+                blok.append((len(potong), len(potong), 0))       # tanpa kompresi: aman & cepat di HP
+                tambahan.append(potong)
+            uoff += len(data)
+        info = bytearray(self.hash)
+        info += struct.pack(">i", len(blok))
+        for u, c, f in blok:
+            info += struct.pack(">IIH", u, c, f)
+        info += struct.pack(">i", len(node))
+        for off, sz, f, nama in node:
+            info += struct.pack(">qqI", off, sz, f) + nama.encode("utf-8") + b"\0"
+        flags = (self.flags & ~0x3F & ~0x80)                      # info blok tanpa kompresi, tepat setelah kepala
+        kepala = bytearray(b"UnityFS\0" + struct.pack(">I", self.versi) + self.pemain.encode() + b"\0"
+                           + self.mesin.encode() + b"\0")
+        posisi_ukuran = len(kepala)
+        kepala += struct.pack(">qIII", 0, len(info), len(info), flags)
+        if self.versi >= 7:
+            kepala += b"\0" * ((-len(kepala)) % 16)
+        kepala += info
+        if flags & 0x200:
+            kepala += b"\0" * ((-len(kepala)) % 16)
+        total = len(kepala) + (self.akhir_data - self.mulai_data) + sum(len(x) for x in tambahan)
+        struct.pack_into(">q", kepala, posisi_ukuran, total)
+        sementara = tujuan + ".ngerti_tmp"
+        with open(sementara, "wb") as out, open(self.path, "rb") as fh:
+            out.write(kepala)
+            fh.seek(self.mulai_data)
+            sisa = self.akhir_data - self.mulai_data
+            while sisa > 0:
+                b = fh.read(min(sisa, 8 << 20))
+                if not b:
+                    raise ValueError("bundle asli terpotong")
+                out.write(b)
+                sisa -= len(b)
+            for x in tambahan:
+                out.write(x)
+        os.replace(sementara, tujuan)
+        return total
+
+
+def bundle_ringan_cocok(bagian):
+    """Bundle UnityFS satu file, tanpa XOR/terenkripsi, cukup besar untuk butuh jalur hemat memori."""
+    if len(bagian) != 1 or not SET.get("unity_inject_hemat_memori", True):
+        return False
+    try:
+        if os.path.getsize(bagian[0]) < SET.get("unity_hemat_memori_mb", 48) * 2 ** 20:
+            return False
+        with open(bagian[0], "rb") as fh:
+            return fh.read(8) == b"UnityFS\0"
+    except OSError:
+        return False
+
+
+def inject_bundle_ringan(sumber, tujuan, per_obj, lap, rel):
+    """-> jumlah entri tersuntik, atau None bila jalur ini tidak bisa dipakai (Inject biasa yang dipakai).
+    Catatan dilewati hanya masuk ke `lap` bila jalur ini berhasil."""
+    U = unitypy()
+    ub = UfsBundle(sumber)
+    lap_r = Laporan()
+    sisa = dict(per_obj)
+    ganti, total = {}, 0
+    for i in ub.node_serial():
+        if not sisa:
+            break
+        data = ub.baca_node(i)
+        try:
+            env = U.load(data)
+            ids = {o.path_id for o in env.objects}
+        except Exception:
+            data = env = None
+            gc.collect()
+            continue
+        sub = {pid: v for pid, v in sisa.items() if pid in ids}
+        if not sub:
+            data = env = None
+            gc.collect()
+            continue
+        cek, asli_raw, dipakai_obj, dipakai, ketemu = _ubah_objek_unity(env.objects, sub, lap_r)
+        for pid in ketemu:
+            sisa.pop(pid, None)
+        baru = None
+        for _ in range(3):
+            if not cek:
+                break
+            gc.collect()
+            baru = _simpan_env(env)
+            gagal = _verifikasi_unity(U.load(baru), cek)
+            if not gagal:
+                break
+            for pid, alasan in gagal.items():
+                for e, _ in sub.get(pid, []):
+                    lap_r.lewati(e, f"objek Unity gagal diverifikasi setelah disimpan ({alasan}) -> asli dipakai")
+                dipakai -= dipakai_obj.pop(pid, 0)
+                cek.pop(pid, None)
+                for obj in env.objects:
+                    if obj.path_id == pid and pid in asli_raw:
+                        obj.set_raw_data(asli_raw[pid])
+            baru = None
+        else:
+            return None
+        if cek and baru is not None:
+            ganti[i] = baru
+            total += dipakai
+        data = env = baru = None
+        gc.collect()
+    for pid, es in sisa.items():
+        for e, _ in es:
+            lap_r.lewati(e, f"objek Unity tidak ditemukan di file aset (path_id {pid}); ekstrak ulang")
+    if ganti:
+        ub.tulis(tujuan, ganti)
+        cek_ub = UfsBundle(tujuan)                     # baca ulang: node yang diganti harus persis sama
+        for i, isi in ganti.items():
+            if cek_ub.baca_node(i) != isi:
+                raise ValueError("bundle hasil tulis tidak cocok")
+        print(f"  {rel}: disimpan dengan cara hemat memori ({len(ganti)} file serial diubah, "
+              f"{os.path.getsize(tujuan) / 2**20:.0f} MB).")
+    lap.dilewati.extend(lap_r.dilewati)
+    return total
+
+
+def _ubah_objek_unity(objek, per_obj, lap):
+    """Terapkan terjemahan ke objek Unity (TextAsset / MonoBehaviour biner / typetree).
+    -> (cek, asli_raw, dipakai_obj, dipakai, ketemu)"""
+    dipakai = 0
+    cek, asli_raw, dipakai_obj = {}, {}, {}
+    ketemu = set()
+    for obj in objek:
+        if obj.path_id not in per_obj:
+            continue
+        ketemu.add(obj.path_id)
+        daftar = per_obj[obj.path_id]
+        try:
+            if not daftar[0][0]["path"].startswith("b/"):
+                asli_raw[obj.path_id] = obj.get_raw_data()
+            if obj.type.name == "TextAsset":
+                d = obj.read()
+                teks, cara = _skrip_ta(d)
+                if teks is None:
+                    raise ValueError("isi TextAsset tidak terbaca")
+                baru, n_ta = ta_ganti(teks, daftar, lap, _enc_ta(cara))
+                gg = range(n_ta)
+                nilai = _skrip_nilai(baru, cara)
+                if hasattr(d, "m_Script"):
+                    d.m_Script = nilai
+                else:
+                    d.script = nilai
+                d.save()
+                cek[obj.path_id] = ("ta", baru)
+                dipakai_obj[obj.path_id] = len(gg)
+                dipakai += len(gg)
+            elif daftar[0][0]["path"].startswith(("b/", "bb/")):
+                raw = obj.get_raw_data()
+                baru_raw, n_b = mb_biner_ganti(raw, daftar, lap)
+                gg = range(n_b)
+                if gg:
+                    asli_raw[obj.path_id] = raw
+                    obj.set_raw_data(baru_raw)
+                    cek[obj.path_id] = ("raw", baru_raw)
+                    dipakai_obj[obj.path_id] = len(gg)
+                dipakai += len(gg)
+            else:
+                tree = obj.read_typetree()
+                n0 = 0
+                for e, tl in daftar:
+                    jalur = json.loads(e["path"][2:])
+                    if _tree_ambil(tree, jalur) != e["original"]:
+                        lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+                        continue
+                    _tree_set(tree, jalur, tl)
+                    n0 += 1
+                obj.save_typetree(tree)
+                cek[obj.path_id] = ("tree", [(json.loads(e["path"][2:]), tl) for e, tl in daftar])
+                dipakai_obj[obj.path_id] = n0
+                dipakai += n0
+        except Exception as ex:
+            for e, _ in daftar:
+                lap.lewati(e, f"objek Unity gagal diubah ({str(ex)[:60]})")
+    return cek, asli_raw, dipakai_obj, dipakai, ketemu
+
+
 def unity_inject(pr, entries, lap):
     unitypy()
     src = UnitySumber(pr)
@@ -2776,6 +3051,25 @@ def unity_inject(pr, entries, lap):
         bagian = peta[rel]
         for p in bagian:
             pr.cadangkan(p)
+        bersih = src.bagian_bersih(bagian)
+        if bundle_ringan_cocok(bersih):
+            try:
+                n_r = inject_bundle_ringan(bersih[0], bagian[0], per_obj, lap, rel)
+            except Exception as ex:
+                n_r = None
+                if os.path.exists(bagian[0] + ".ngerti_tmp"):
+                    os.remove(bagian[0] + ".ngerti_tmp")
+                print(f"  [Info] {rel}: cara hemat memori gagal ({ex.__class__.__name__}: {str(ex)[:60]}); "
+                      "memakai cara biasa.")
+                if bersih[0] != bagian[0]:
+                    shutil.copyfile(bersih[0], bagian[0])     # tulisan setengah jadi dibuang
+            gc.collect()
+            if n_r is not None:
+                if n_r:
+                    lap.dipakai += n_r
+                    n_file += 1
+                    bundle_diubah = True
+                continue
         data = xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr)
         try:
             data, info_web = webgl_buka(data)
@@ -2785,61 +3079,19 @@ def unity_inject(pr, entries, lap):
                 for e, _ in es:
                     lap.lewati(e, f"{ex} -> asli dipakai")
             continue
-        env = _env_dari(data)
-        dipakai = 0
-        cek, asli_raw, dipakai_obj = {}, {}, {}
-        ketemu = set()
-        for obj in env.objects:
-            if obj.path_id not in per_obj:
-                continue
-            ketemu.add(obj.path_id)
-            daftar = per_obj[obj.path_id]
-            try:
-                if not daftar[0][0]["path"].startswith("b/"):
-                    asli_raw[obj.path_id] = obj.get_raw_data()
-                if obj.type.name == "TextAsset":
-                    d = obj.read()
-                    teks, cara = _skrip_ta(d)
-                    if teks is None:
-                        raise ValueError("isi TextAsset tidak terbaca")
-                    baru, n_ta = ta_ganti(teks, daftar, lap, _enc_ta(cara))
-                    gg = range(n_ta)
-                    nilai = _skrip_nilai(baru, cara)
-                    if hasattr(d, "m_Script"):
-                        d.m_Script = nilai
-                    else:
-                        d.script = nilai
-                    d.save()
-                    cek[obj.path_id] = ("ta", baru)
-                    dipakai_obj[obj.path_id] = len(gg)
-                    dipakai += len(gg)
-                elif daftar[0][0]["path"].startswith(("b/", "bb/")):
-                    raw = obj.get_raw_data()
-                    baru_raw, n_b = mb_biner_ganti(raw, daftar, lap)
-                    gg = range(n_b)
-                    if gg:
-                        asli_raw[obj.path_id] = raw
-                        obj.set_raw_data(baru_raw)
-                        cek[obj.path_id] = ("raw", baru_raw)
-                        dipakai_obj[obj.path_id] = len(gg)
-                    dipakai += len(gg)
-                else:
-                    tree = obj.read_typetree()
-                    n0 = 0
-                    for e, tl in daftar:
-                        jalur = json.loads(e["path"][2:])
-                        if _tree_ambil(tree, jalur) != e["original"]:
-                            lap.lewati(e, "isi aset berubah (ekstrak ulang)")
-                            continue
-                        _tree_set(tree, jalur, tl)
-                        n0 += 1
-                    obj.save_typetree(tree)
-                    cek[obj.path_id] = ("tree", [(json.loads(e["path"][2:]), tl) for e, tl in daftar])
-                    dipakai_obj[obj.path_id] = n0
-                    dipakai += n0
-            except Exception as ex:
-                for e, _ in daftar:
-                    lap.lewati(e, f"objek Unity gagal diubah ({str(ex)[:60]})")
+        try:
+            env = _env_dari(data)
+        except MemoryError:
+            data = None
+            gc.collect()
+            print(f"  [!] {rel}: memori HP tidak cukup untuk membuka file ini "
+                  f"({os.path.getsize(src.bagian_bersih(bagian)[0]) / 2**20:.0f} MB). Tutup aplikasi lain lalu coba lagi.")
+            for es in per_obj.values():
+                for e, _ in es:
+                    lap.lewati(e, f"{rel}: memori HP tidak cukup untuk membuka file aset -> asli dipakai")
+            continue
+        data = None                                    # salinan terkompres tidak dipakai lagi: lepaskan memorinya
+        cek, asli_raw, dipakai_obj, dipakai, ketemu = _ubah_objek_unity(env.objects, per_obj, lap)
         for pid in set(per_obj) - ketemu:              # dulu terlewat diam-diam: tidak tersuntik dan tidak tercatat
             for e, _ in per_obj[pid]:
                 lap.lewati(e, f"objek Unity tidak ditemukan di file aset (path_id {pid}); ekstrak ulang")
@@ -2850,8 +3102,14 @@ def unity_inject(pr, entries, lap):
         baru, galat_file = None, None
         for _ in range(3):
             try:
+                gc.collect()
                 baru = _simpan_env(env)
                 gagal_obj = _verifikasi_unity(_env_dari(baru), cek)
+            except MemoryError:
+                baru = None
+                gc.collect()
+                galat_file = "memori HP tidak cukup untuk menyimpan file aset sebesar ini"
+                break
             except Exception as ex:
                 galat_file = str(ex)[:60]
                 break

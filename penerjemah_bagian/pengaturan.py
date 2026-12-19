@@ -63,6 +63,8 @@ DEFAULT = {
     "unity_ui_toolkit": True,          # Unity UI Toolkit: teks di UXML/USS (file lepas, TextAsset, VisualTreeAsset)
     "unity_deteksi_xor": True,         # Unity: buka metadata IL2CPP / bundle yang di-XOR kunci 1..4 byte (di memori saja)
     "unity_pindai_bernama": True,      # Unity Mono: MonoBehaviour tanpa typetree dibaca per nama field dari DLL
+    "unity_inject_hemat_memori": True,  # Unity: bundle besar diinject per file serial (hindari MemoryError di HP)
+    "unity_hemat_memori_mb": 48,        # ukuran bundle (MB) mulai memakai cara hemat memori
     "unity_addressables_crc": True,    # Unity: nolkan CRC bundle di katalog Addressables (.json/.bin) saat bundle diubah
     "unity_cek_glyph_tmp": True,       # Unity: laporkan huruf terjemahan yang tidak ada di font TextMeshPro (tidak memblokir)
     "unity_force_text": True,          # Unity: .prefab/.unity/.asset berformat teks YAML (ForceText), tanpa PyYAML

@@ -295,4 +295,89 @@ catat_n = []
 P.catat_isi_aset(catat_n, "x::9", raw_n, [(f"b/{o}", t, "dialog", "", "") for o, t in pilih_n], None, alasan_n)
 assert any("CommentScriptLine" in b for b in catat_n), catat_n
 ok("Naninovel: hanya teks PrintText/AddChoice diambil (termasuk 'Yes'); komentar, perintah & id pembicara tidak")
+# 16) Bundle besar: Inject hemat memori (hanya node yang berisi objek terjemahan dibuka; blok asli disalin apa adanya)
+def ufs_buat(path, node_isi, versi=7, info_di_akhir=False, pad=True, blok=7):
+    aliran = b"".join(d for _, d in node_isi)
+    bl = [(len(aliran[k:k + blok]), len(aliran[k:k + blok]), 0x40) for k in range(0, len(aliran), blok)]
+    info = b"\0" * 16 + _st.pack(">i", len(bl)) + b"".join(_st.pack(">IIH", u, c, f) for u, c, f in bl)
+    off, nodes = 0, b""
+    for nama, d in node_isi:
+        nodes += _st.pack(">qqI", off, len(d), 4 if not nama.endswith(".resS") else 0) + nama.encode() + b"\0"
+        off += len(d)
+    info += _st.pack(">i", len(node_isi)) + nodes
+    flags = (0x80 if info_di_akhir else 0) | (0x200 if pad else 0)
+    k = b"UnityFS\0" + _st.pack(">I", versi) + b"5.x.x\0" + b"2021.3.1f1\0"
+    k += _st.pack(">qIII", 0, len(info), len(info), flags)
+    if versi >= 7:
+        k += b"\0" * ((-len(k)) % 16)
+    if not info_di_akhir:
+        k += info
+    if pad:
+        k += b"\0" * ((-len(k)) % 16)
+    isi = k + aliran + (info if info_di_akhir else b"")
+    open(path, "wb").write(isi)
+
+
+for akhir in (False, True):
+    fb = os.path.join(R, f"data{int(akhir)}.unity3d")
+    ufs_buat(fb, [("CAB-1", b"SERIAL-ASLI-111"), ("CAB-1.resS", b"TEKSTUR" * 9), ("CAB-2", b"SERIAL-DUA")],
+             info_di_akhir=akhir)
+    ub = P.UfsBundle(fb)
+    assert [n[3] for n in ub.node] == ["CAB-1", "CAB-1.resS", "CAB-2"] and ub.node_serial() == [0, 2]
+    assert ub.baca_node(0) == b"SERIAL-ASLI-111" and ub.baca_node(1) == b"TEKSTUR" * 9 and ub.baca_node(2) == b"SERIAL-DUA"
+    fb2 = fb + ".baru"
+    ub.tulis(fb2, {0: b"SERIAL-BARU-YANG-LEBIH-PANJANG-" * 3})
+    ub2 = P.UfsBundle(fb2)
+    assert ub2.baca_node(0) == b"SERIAL-BARU-YANG-LEBIH-PANJANG-" * 3 and ub2.baca_node(1) == b"TEKSTUR" * 9
+    assert ub2.baca_node(2) == b"SERIAL-DUA" and os.path.getsize(fb2) == _st.unpack_from(">q", open(fb2, "rb").read(), 29)[0]
+
+
+class _ObjR:
+    def __init__(s, pid, raw): s.path_id, s.raw, s.type = pid, raw, type("T", (), {"name": "MonoBehaviour"})()
+    def get_raw_data(s): return s.raw
+    def set_raw_data(s, b): s.raw = b
+    def read_typetree(s): raise ValueError("tanpa typetree")
+
+
+class _FileR:
+    def __init__(s, env): s.env = env
+    def save(s, packer=None): return b"OBJ" + b"".join(_st.pack("<qI", o.path_id, len(o.raw)) + o.raw for o in s.env.objects)
+
+
+class _EnvR:
+    def __init__(s, data):
+        assert data.startswith(b"OBJ")
+        s.objects, p = [], 3
+        while p < len(data):
+            pid, n = _st.unpack_from("<qI", data, p)
+            s.objects.append(_ObjR(pid, data[p + 12:p + 12 + n]))
+            p += 12 + n
+        s.file = _FileR(s)
+
+
+def ser_env(objs):
+    return b"OBJ" + b"".join(_st.pack("<qI", pid, len(r)) + r for pid, r in objs)
+
+
+raw_mb = b"\1" * 28 + ser("Bab1") + ser("Hello there, my friend.")
+fb = os.path.join(R, "besar.unity3d")
+ufs_buat(fb, [("CAB-a", ser_env([(5, b"\1" * 40)])), ("CAB-a.resS", b"X" * 64), ("CAB-b", ser_env([(9, raw_mb)]))])
+lama_u = P.unitypy
+P.unitypy = lambda: type("U", (), {"load": staticmethod(lambda d: _EnvR(bytes(d)))})
+try:
+    o_kal = [o for o, u, t in P.unity_pindai_biner(raw_mb) if t == "Hello there, my friend."][0]
+    lap9 = P.Laporan()
+    tujuan = fb + ".kerja"
+    shutil.copyfile(fb, tujuan)
+    n9 = P.inject_bundle_ringan(fb, tujuan, {9: [({"file": "x::9", "path": f"b/{o_kal}", "original": "Hello there, my friend."},
+                                                  "Halo, temanku.")],
+                                              77: [({"file": "x::77", "path": "b/32", "original": "Hilang"}, "H")]},
+                                lap9, "besar.unity3d")
+finally:
+    P.unitypy = lama_u
+assert n9 == 1, (n9, lap9.dilewati)
+ub9 = P.UfsBundle(tujuan)
+assert b"Halo, temanku." in ub9.baca_node(2) and ub9.baca_node(1) == b"X" * 64 and ub9.baca_node(0) == ser_env([(5, b"\1" * 40)])
+assert any("path_id 77" in a for _, _, a in lap9.dilewati), lap9.dilewati
+ok("Unity: bundle besar diinject hemat memori (node per node, blok asli disalin, node baru di akhir)")
 print("LULUS tes_inject_diam")

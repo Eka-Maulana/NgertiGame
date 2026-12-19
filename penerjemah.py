@@ -16,7 +16,7 @@ Membuat APK hasil: pkg install apksigner openjdk-17 ; kompres media: pkg install
 """
 import fnmatch, unicodedata
 import html as html_lib
-import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, zlib, pickle, io, copyreg, textwrap, bisect, hashlib, math
+import os, sys, re, json, time, shutil, zipfile, struct, subprocess, threading, zlib, pickle, io, copyreg, textwrap, bisect, hashlib, math, gc
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 
