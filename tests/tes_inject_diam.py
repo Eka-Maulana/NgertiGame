@@ -459,4 +459,34 @@ P._ATURAN_INJECT[0] = at0
 hasil17 = P._ubah_objek_unity([od], {3: [({"file": "x::3", "path": f"b/{o_m}", "original": "Return to menu"}, "Kembali")]}, lap17)
 assert hasil17[3] == 0 and od.raw == raw_dbg and "skrip_debug" in lap17.dilewati[0][2], (hasil17, lap17.dilewati)
 ok("Unity: kunci engine (tombol input, pengaturan, debug, templat) dibedakan dari kalimat; aturan bisa diubah")
+
+# 18) Unity IL2CPP: pesan pustaka vs dialog game; Tipe, Assembly; contoh angka prefab; seruan satu kata
+for t in ["' not found in type '", "Invalid Vector2 index!", "{0} is not blittable ({1})\n", ", PublicKeyToken=null",
+          "A Unity Runtime error occurred!", "Deferred Pass", "page down", "Sequence contains no elements",
+          "dddd, dd MMMM yyyy", "flex | none", "You must specify bindItem if makeItem is specified."]:
+    assert P.teks_kode_pesan_engine(t), t
+for t in ["I'm taking the train today to go see a friend.", "Hey, \u25cb\u25cb! You there?\nCan you come here?",
+          "Affection Lv[!v*0]", "[!v*0] days left", "Number of creampies: ", "Come visit again!", "Living Room",
+          "If you rest a bit, you'll feel better again!", "Height: [!v*0]cm", "Huh?"]:
+    assert P.teks_kode_pesan_engine(t) is None, t
+for t in ["Um\u2026\u2026", "Kyaa!!", "W-wait\u2026\u2026", "Hiya!"]:
+    assert P.teks_kode_layak(t), t
+assert not P.teks_kode_layak("null")
+for t in ["gamectrl, Assembly-CSharp", "Door1, Assembly-CSharp", "Vector4\n", "Fonts & Materials/", "Liberation Sans",
+          "Multiply with Mask"]:
+    assert P.kategori_teks_unity(at0["kategori"], t), t
+for t in ["Hello, World", "Yes, no-one knows", "Wait, Deren!"]:
+    assert P.kategori_teks_unity(at0["kategori"], t) is None, t
+e_lit = {"file": "m/global-metadata.dat::lit", "path": "s/9", "original": "Invalid index!"}
+assert P.aturan_unity_tolak(at0, e_lit).startswith("pesan_engine")
+assert P.aturan_unity_tolak(P.urai_aturan_unity("ambil: pesan_engine"), e_lit) is None
+assert P.aturan_unity_tolak(at0, {"file": "x::5", "path": "b/40", "original": "Invalid index!"}) is None
+en = [{"file": "m::lit", "path": "s/1", "original": "Affection Lv[!v*0]"},
+      {"file": "m::lit", "path": "s/2", "original": " days left"},
+      {"file": "l1::5", "path": "b/60", "original": "Affection Lv\u00a03"},
+      {"file": "l1::6", "path": "b/60", "original": "2 days left"},
+      {"file": "l1::7", "path": "b/60", "original": "Room 2"}]
+kn = P.aturan_unity_konteks(at0, en)
+assert id(en[2]) in kn and id(en[3]) in kn and id(en[4]) not in kn and id(en[0]) not in kn, kn
+ok("Unity IL2CPP: pesan pustaka dilewati, dialog & seruan satu kata diambil; nama tipe & contoh angka prefab dilewati")
 print("LULUS tes_inject_diam")

@@ -1200,6 +1200,10 @@ TEMPLAT_ATURAN_UNITY = """# Aturan ambil teks Unity untuk game ini. Satu aturan 
 #   [x] label_ui           khusus game Naninovel: label pendek (<= 4 kata) di luar skrip cerita, mis. "Font size:",
 #                          "CG GALLERY", "Toggle UI". Kalimat UI dan nama tokoh tetap diambil. Tulis
 #                          'ambil: label_ui' untuk menerjemahkan label menu juga.
+#   [x] pesan_engine       teks kode (IL2CPP/Mono): pesan galat, istilah teknis, format & potongan pesan dari pustaka
+#                          Unity/.NET ("' not found", "Invalid index!", "{0} must be..."). Dialog game tetap diambil.
+#   [x] nilai_ui           contoh angka di prefab UI yang diisi kode saat main ("Affection Lv 3", "2 days left"),
+#                          bila teks bervariabelnya ada di kode ("Affection Lv[!v*0]").
 #   [ ] seruan             seruan/desahan saja (Hmm..., Ahh~, Grrr..., *SLURP*). Aktifkan dengan 'skip: seruan'.
 #   [x] kredit             kredit dan hak cipta (Special Thanks, Project Coordinator, (c) Copyright).
 #
@@ -1230,6 +1234,11 @@ FIELD_LEWATI = {x.lower() for x in (
 _RE_KODE_UNITY_TEKS = re.compile(
     r"^@[A-Za-z_]\w*(?:\s|$)"                                          # perintah skrip VN (Naninovel @goto, @set, ...)
     r"|^[\w.`+\[\]]+,\s*[\w.]+,\s*Version=\d"                     # nama tipe .NET lengkap (assembly-qualified)
+    r"|^[\w.`+\[\]]+,\s*(?:Assembly-CSharp(?:-firstpass)?|Assembly-UnityScript\w*|UnityEngine[\w.]*|Unity\.[\w.]+"
+    r"|System[\w.]*|mscorlib|netstandard|Elringus[\w.]*|\w+(?:\.\w+)+|\w+-[\w-]+)$"               # Tipe, Assembly
+    r"|^[\w &]+/$"                                                          # folder pengaturan (Fonts & Materials/)
+    r"|^(?:Liberation Sans|Open Sans|Roboto|Arial|Lucida Grande|Noto Sans(?: \w+)?)$"     # nama font
+    r"|^(?:Multiply|Additive|Screen|Overlay|Alpha) with Mask$"                           # mode campur shader
     r"|^Lorem ipsum\b"                                                    # teks contoh
     r"|^(?:Mouse [XY]|Mouse ScrollWheel|Horizontal|Vertical|Fire[123]|Submit|Cancel|Jump)$"   # sumbu input Unity
     r"|^[A-Za-z_][\w.]*(?:==|!=|<=|>=|\+=|-=|=)[^=\s]"                 # ekspresi skrip: x=1, a==b, q="BASE+BD"
@@ -1243,6 +1252,8 @@ _RE_KODE_UNITY_TEKS = re.compile(
 def teks_kode_unity(t):
     """Teks yang jelas kode/contoh, bukan teks tampilan game: perintah skrip VN (@...), nama tipe .NET, Lorem ipsum,
     nama sumbu input Unity. Tidak diambil saat Ekstrak (terjemahannya hanya bisa merusak game)."""
+    if re.fullmatch(r"(?-i:[A-Z][A-Za-z0-9]*)\r?\n", t or ""):
+        return True                                       # nama kontrol editor + baris baru (Vector4\n, Foldout\n)
     return bool(_RE_KODE_UNITY_TEKS.search((t or "").strip()))
 
 
@@ -1407,6 +1418,8 @@ KATEGORI_UNITY = {
     "templat": (True, "teks contoh bawaan engine"),
     "petunjuk": (True, "petunjuk ketuk/klik dan tombol prompt"),
     "label_ui": (True, "game Naninovel: label menu pendek di luar skrip cerita"),
+    "pesan_engine": (True, "teks kode (IL2CPP/Mono): pesan galat, istilah teknis & potongan pesan pustaka"),
+    "nilai_ui": (True, "contoh angka di prefab UI yang diisi kode saat main (Affection Lv 3, 2 days left)"),
     "seruan": (False, "seruan/desahan saja"),
     "kredit": (True, "kredit dan hak cipta"),
 }
@@ -1430,7 +1443,7 @@ _RE_DEBUG_TEKS = re.compile(
 _RE_TEMPLAT = re.compile(
     r"^(?:Printed text|Choice text|Author name|Actor name|Character name|Confirmation message|Tip title|Tip category"
     r"|Item slot|Day X|Test|Sample text|New text|Placeholder|Enter text|Logged text|Lorem ipsum.*|\d+\.\s*Lorem ipsum.*"
-    r"|Novel engine v.*|Text printer|Message text)\W*$"
+    r"|Novel engine v.*|Text printer|Message text|Panel title|Button|New text|Label)\W*$"
     r"|^<i>\s*0 Logged text", re.I)
 _RE_PETUNJUK = re.compile(r"^(?:Tap|Click|Press|Touch)\b.{0,60}?\b(?:to|anywhere|here)\b|^Dismiss prompt$", re.I)
 _SERUAN = (r"(?:[a-z]-)?(?:[ao]+[hg]+[hg]*|u+[hg]+|e+h+|h+m+[mpfgh]*|h+n+[ngh]*|h+[aeiou]+h*[aeiou]*h*|m+"
@@ -1443,6 +1456,8 @@ _RE_KREDIT = re.compile(r"\u00a9|\bcopyright\b|\ball rights reserved\b|^special 
 
 def kategori_teks_unity(kat, t):
     """Kelompok yang dikenali dari teksnya saja -> alasan, atau None."""
+    if kat and "id_engine" in kat and t and teks_kode_unity(t):
+        return "id_engine: kode/nama tipe engine"
     t = re.sub(r"\s+", " ", t or "").strip()
     if not t or not kat:
         return None
@@ -1526,6 +1541,18 @@ def aturan_unity_konteks(at, entries):
             if not e.get("vn") and str(e.get("path", "")).startswith("b/") and \
                     e.get("kelas") not in KELAS_NAMA_TAMPIL and t not in nama_tokoh and label_pendek(t):
                 out[id(e)] = "label_ui: label menu di luar skrip cerita Naninovel"
+    if "nilai_ui" in kat:
+        # contoh angka di prefab ("Affection Lv 3", "2 days left") untuk teks yang disusun kode dari literal
+        # bervariabel ("Affection Lv[!v*0]", " days left"): yang tampil adalah hasil kode, salinan prefab hanya contoh
+        def inti(t):
+            return re.sub(r"\[!?[a-z]\*\d+\]|\{\d+[^}]*\}|[\d\s\u00a0+:%]+", "", t or "", flags=re.I).lower()
+        pola = {inti(e.get("original")) for e in entries if str(e.get("file", "")).endswith(("::lit", "::us"))
+                and re.search(r"\[!?[a-z]\*\d+\]|\{\d+[^}]*\}|[\s\u00a0:]$|^\s", e.get("original") or "", re.I)}
+        pola.discard("")
+        for e in entries:
+            t = e.get("original") or ""
+            if str(e.get("path", "")).startswith(("b/", "t/")) and re.search(r"\d", t) and inti(t) in pola:
+                out[id(e)] = "nilai_ui: contoh angka di prefab, teksnya disusun kode"
     if "id_engine" not in kat:
         return out
     per = {}
@@ -1606,9 +1633,14 @@ def aturan_unity_tolak(at, e):
     """Satu sumber untuk Ekstrak & Inject: alasan entri ditolak aturan_unity.txt, atau None."""
     if not at:
         return None
-    r = kategori_teks_unity(at.get("kategori", KATEGORI_AKTIF_BAWAAN), e.get("original") or "")
+    kat_e = at.get("kategori", KATEGORI_AKTIF_BAWAAN)
+    r = kategori_teks_unity(kat_e, e.get("original") or "")
     if r:
         return r
+    if "pesan_engine" in kat_e and str(e.get("file", "")).endswith(("::lit", "::us")):
+        r = teks_kode_pesan_engine(e.get("original") or "")
+        if r:
+            return "pesan_engine: " + r
     if not any(at[k] for k in ("ignore_asset", "ignore_field", "ignore_text")):
         return None
     if at["ignore_asset"]:
@@ -2666,6 +2698,10 @@ def teks_kode_layak(t, kata_pendek=None):
     kata = re.findall(r"[A-Za-z][A-Za-z'’-]*", sisa)
     if len(kata) >= 2 and re.search(r"\s", sisa.strip()):
         return True
+    if len(kata) == 1 and re.fullmatch(r"[\s\u2026.\-~*]*[A-Z][A-Za-z'\u2019\-]*(?:[!?\u2026~]|\.{2,})[\s!?.\u2026~\u2764]*", s) \
+            and not teks_kode_pesan_engine(s) \
+            and not re.match(r"(?i)\W*(?:error|warning|assert\w*|exception|failed|failure|null|debug|todo|test)\b", s):
+        return True                                  # seruan/dialog satu kata: Um..., Kyaa!!, W-wait..., Hiya!
     if not kata_pendek:
         return False
     if 2 <= len(s) <= 16 and s.lower() in KATA_UI:
@@ -2713,6 +2749,75 @@ def il2cpp_buka(data, path=None):
 
 def il2cpp_tutup(data, path=None):
     return xor_tutup(data, path or "")
+
+
+# ---------- Teks kode IL2CPP/Mono: pesan engine & pustaka vs teks game ----------
+# global-metadata.dat menyimpan literal SEMUA assembly (mscorlib, UnityEngine, URP, TMP, UI Toolkit dan kode game)
+# dalam satu tabel urut abjad, tanpa keterangan assembly pemakainya. Pesan galat, nama profiler, sintaks USS, format
+# tanggal, nama tipe dsb. tidak pernah tampil ke pemain; sebagian dipakai sebagai kunci (", PublicKeyToken=null").
+_RE_TAG_GAME = re.compile(r"\[!?[a-z]\*\d+\]|\u25cb\u25cb|\[[a-z]+\d*\]", re.I)        # [!v*0], ○○ (nama pemain)
+_RE_DIALOG = re.compile(r"\b(?:I|I'm|I'll|I've|I'd|you|you're|you'll|your|we|we're|we'll|let's|my|me|us)\b"
+                        r"|[!?…]\s*$|\n|\u2026", re.I)
+_KATA_TEKNIS = (
+    r"null|nullable|typeof|method|methods|parameters?|arguments?|buffers?|shaders?|textures?|texture[23]d\w*|"
+    r"render(?:er|ing|ers|graph|target|texture)?\w*|mesh(?:es)?|vert(?:ex|ices|exes)|uvs?|passes|culling|cull|"
+    r"stencil|atlas|materials?|sprites?|glyphs?|assembl(?:y|ies)|streams?|encoding|encoder|decoder|regex|"
+    r"exceptions?|indices|arrays?|generic|enums?|propert(?:y|ies)|interface|attributes?|serializ\w*|deserializ\w*|"
+    r"marshal\w*|unmarshal\w*|uri|oid|cert\w*|appdomains?|int16|int32|int64|uint\w*|datetime|timespan|timeout|jni|"
+    r"uss|uxml|callbacks?|delegates?|threads?|sockets?|http|xml|json|unity|il2cpp|constructors?|overflow|capacity|"
+    r"dictionary|pipeline|urp|hdrp|srp|tmp|toolkit|profiler|gpu|cpu|bytes|pointer|native|managed|runtime|compute|"
+    r"kernel|quaternion|matrix|vector[234]?|rect|canvas|gameobject|assets?|bundles?|addressables?|remoting|proxy|"
+    r"culture|calendar|utf-?\d+|ascii|unicode|struct|namespace|tokens?|syntax|quantifier|bones?|animator|keywords?|"
+    r"variants?|cookies?|probes?|reflection|lightmaps?|shadows?|dispatch\w*|instanc(?:e|es|ing)|batch(?:ing|es)?|"
+    r"hdr|ldr|msaa|mip\w*|srgb|sampler\w*|semaphore|mutex|async|enumerat\w*|iterator|comparer|binary|deflate|gzip|"
+    r"zlib|crypt\w*|cipher|rsa|aes|sha\d*|md5|x509|asn\.?1|base64|hexadecimal|binder|invoke|invocation|signature|"
+    r"vararg|posix|utc|gmt|ticks|blit\w*|gbuffer|dbuffer|decal|lut|luminance|albedo|metallic|frame(?:s|buffer)?|"
+    r"fps|xr|vr|oculus|adreno|mali|vulkan|opengl|gles|metal|directx|d3d\d*|wireframe|overdraw|subdivision|bricks?|"
+    r"anti-?aliasing|taa|fxaa|smaa|post[- ]?processing|bloom|tonemapping|volume profile|subsystem|descriptor|"
+    r"registry|hive|subkey|surrogate|digest|crl|smime|ssl|tls|dns|ip address|triangles|xform\w*|opacity|"
+    r"repaint|dirty|scheduled?|coroutine|rebind|raycast|wrapper|mono|blittable|rthandles?|cells?|pass|"
+    r"shadowmaps?|cameras?|gizmos|skybox|depth|scrollbar|guid|hashtable|era|tzif|handles?|collection|sequence|"
+    r"columns?|rows?|index|virtualization|offscreen|overlay|upscale|vfx|setup|debug|validation|preset|lighting|"
+    r"lights?|key usage|encipher\w*|decipher\w*|pkcs|tty|uielements|obsolete|readonly|persistent|module|"
+    r"virtual offset|tolerance|blending|transform count|iteration"
+)
+_RE_KATA_TEKNIS = re.compile(r"\b(?:" + _KATA_TEKNIS + r")\b", re.I)
+_RE_KATA_GALAT = re.compile(
+    r"\b(?:invalid|failed|failure|errors?|cannot|can't|could not|couldn't|not found|not supported|not allowed|"
+    r"not implemented|required|must|should not|unexpected|expected|illegal|malformed|unrecognized|unterminated|"
+    r"insufficient|attempted|attempting|specified|disposed|initialized|registered|ambiguous|assertion|"
+    r"unimplemented|is empty|cannot be empty|too large|too short|out of range|was not|does not|is not|are not)\b",
+    re.I)
+
+
+def teks_kode_pesan_engine(t):
+    """Literal kode (IL2CPP/Mono) yang pesan engine/pustaka, bukan teks game -> alasan, atau None."""
+    s = t or ""
+    st = s.strip()
+    if not st:
+        return None
+    if _RE_TAG_GAME.search(s):
+        return None                                                     # tag variabel game: teks game
+    teknis = _RE_KATA_TEKNIS.search(st)
+    dialog = _RE_DIALOG.search(st)
+    if re.search(r"\{\d+(?::[^}]*)?\}|%[-+ 0-9.]*[sdifx]\b", s) and (teknis or not re.search(r"!\s*$", st)):
+        return "format pesan engine ({0})"
+    if re.match(r"[\s'\"`(\[\]),.;:\-=|<]", s) and not re.match(r"\s*(?:\.{2,}|\u2026)", s):
+        return "potongan pesan engine"
+    if re.match(r"[a-z]", st) and not dialog:
+        return "pesan engine (huruf kecil)"
+    if re.search(r"['\"`(=|\t]\s*$|\t", s) or re.search(r"\s\|\s", s):
+        return "potongan/sintaks engine"
+    if re.search(r"\b\w+(?:\.|::)[A-Za-z]\w*\(|\b[a-z]+[A-Z]\w*\b|\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*\b|\w_\w|"
+                 r"\w/\w|\\\\|\w=\s*$|^[A-Z]+ [A-Z]+$", st):
+        return "nama tipe/variabel engine"
+    if teknis:
+        return "istilah teknis engine (" + teknis.group(0) + ")"
+    if _RE_KATA_GALAT.search(st) and not (dialog and re.search(r"[!?…]|\n", st)):
+        return "pesan galat engine"
+    if re.fullmatch(r"[dhmsyMHtfgzK':.,/ \-]+", st) and len(re.findall(r"dd|MM|yy|HH|hh|mm|ss|tt", st)) >= 2:
+        return "format tanggal"
+    return None
 
 
 def il2cpp_teks_layak(t):
