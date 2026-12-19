@@ -372,6 +372,62 @@ def kalimat_field_lain(tree, diambil):
     return out
 
 
+ISI_ASET_MAKS = 4 << 20
+
+
+def catat_isi_aset(daftar, berkas, raw, isi_b, bernama=None):
+    """Catat SEMUA string serialisasi di MonoBehaviour biner beserta statusnya (diambil / dilewati + alasan), untuk
+    melacak teks yang tampil di game tapi tidak ikut diterjemahkan."""
+    try:
+        diambil = {p.split("/")[1] for p, *_ in isi_b}
+        field = {}
+        if bernama:
+            for o, u, t, jalur in bernama[0]:
+                field[str(o)] = jalur
+        for o, u, t in unity_pindai_biner(raw, saring=False):
+            if not re.search(r"[^\W\d_]", t):
+                continue
+            if str(o) in diambil:
+                st = "diambil"
+            elif o == 28:
+                st = "dilewati: nama objek (m_Name)"
+            elif teks_kode_unity(t):
+                st = "dilewati: kode/teks contoh"
+            elif str(o) in field:
+                st = f"dilewati: field {field[str(o)]}"
+            elif not _teks_layak_biner(t):
+                st = "dilewati: bukan kalimat (satu kata/id/jalur)"
+            else:
+                st = "dilewati: field tidak dikenal" if bernama else "dilewati"
+            daftar.append(f"{berkas} | b/{o} | {st} | " + re.sub(r"\s+", " ", t)[:300])
+    except Exception:
+        pass
+
+
+def tulis_isi_aset(pr, daftar):
+    f = os.path.join(pr.kerja, "unity_isi_aset.txt")
+    if not daftar:
+        if os.path.exists(f):
+            os.remove(f)
+        return
+    try:
+        os.makedirs(pr.kerja, exist_ok=True)
+        tulis, n = [], 0
+        for b in daftar:
+            n += len(b.encode("utf-8")) + 1
+            if n > ISI_ASET_MAKS:
+                tulis.append(f"... dipotong: {len(daftar) - len(tulis)} baris lagi")
+                break
+            tulis.append(b)
+        with open(f, "w", encoding="utf-8") as o:
+            o.write("Semua teks di MonoBehaviour tanpa typetree (file aset::id | posisi | status | teks).\n"
+                    "Cari kalimat yang tampil di game tapi tidak terjemah untuk melihat alasannya.\n\n")
+            o.write("\n".join(tulis))
+        print(f"  Daftar semua teks yang ditemukan di aset (diambil/dilewati): {f}")
+    except OSError:
+        pass
+
+
 def lapor_field_lain(lain):
     """lain: Counter {field: [jumlah, contoh]} -> cetak saran allow_field."""
     if not lain:
@@ -1003,8 +1059,10 @@ def _teks_layak_biner(t):
         return False
     if any(ord(c) < 32 and c not in "\n\r\t" for c in t):
         return False
-    if re.fullmatch(r"[\w.\-/\\:]+", t) and not re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", t):
+    if re.fullmatch(r"[\w.\-/\\:]+", t) and not re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", t) \
+            and not re.fullmatch(r"[^\W\d_]{2,}(?:\.{1,3}|…)", t):
         return False          # satu kata tanpa spasi (nama objek, path, id) -> lewati, kecuali huruf CJK/Hangul
+                              # atau satu kata ber-titik/elipsis seperti "However..." (kalimat pendek, bukan id)
     if re.match(r"(?i)(assets/|packages/|res://|https?://|shader|hidden/)", t):
         return False
     if re.fullmatch(r"[0-9a-fA-F\-]{16,}", t):
@@ -2016,6 +2074,7 @@ def unity_ekstrak(pr):
         print(f"  [!] aturan_unity.txt: {len(at['salah'])} baris tidak dikenali, diabaikan: " + "; ".join(at["salah"][:3]))
     ditolak = Counter()
     field_lain = {}
+    isi_aset = []                      # semua string di MonoBehaviour biner + status (unity_isi_aset.txt)
 
     def tambah(e, obj, nama=""):
         w = _wadah_obj(obj)
@@ -2089,6 +2148,7 @@ def unity_ekstrak(pr):
                             statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1 if isi_b else 0
                     except Exception:
                         continue
+                    catat_isi_aset(isi_aset, berkas, raw_b, isi_b, bernama)
                     if isi_b:
                         tanpa_tree_ok[0] += 1
                     for path_b, v, jenis_b, field_b, rujuk in isi_b:
@@ -2170,6 +2230,7 @@ def unity_ekstrak(pr):
             else:
                 entries.append(e)
     lapor_field_lain(field_lain)
+    tulis_isi_aset(pr, isi_aset)
     if ditolak:
         print(f"  aturan_unity.txt: {sum(ditolak.values())} baris tidak diambil ("
               + ", ".join(f"{n}x {a}" for a, n in ditolak.most_common(4)) + ")")

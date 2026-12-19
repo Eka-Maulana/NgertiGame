@@ -1042,8 +1042,18 @@ JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics
       var r=G._canvas.getBoundingClientRect(),v=vp();if(!r||!r.width||!r.height||v[0]>=1e9)return;
       if(r.width>v[0]+2||r.height>v[1]+2){var k=Math.min(v[0]/r.width,v[1]/r.height);
         G._realScale=(G._realScale||1)*k;try{G._updateAllElements();}catch(e){}}}
-    window.__ngertiPasLayar=jaga;setInterval(jaga,700);
-    if(window.addEventListener)window.addEventListener('resize',function(){setTimeout(jaga,60);},false);
+    // Halaman game dikunci seukuran layar: tanpa ini halaman bisa lebih lebar/tinggi dari layar dan ikut tergeser
+    // (pita hitam di satu sisi, gambar terpotong di sisi lain).
+    function kunci(){try{if(!document.getElementById('ngerti-kunci-layar')){var st=document.createElement('style');
+      st.id='ngerti-kunci-layar';st.textContent='html,body{margin:0!important;padding:0!important;width:100%!important;'+
+      'height:100%!important;overflow:hidden!important;overscroll-behavior:none}body{position:fixed!important;left:0!important;'+
+      'top:0!important;right:0!important;bottom:0!important}';(document.head||document.documentElement).appendChild(st);}
+      if(window.scrollX||window.scrollY)window.scrollTo(0,0);
+      var se=document.scrollingElement;if(se&&(se.scrollLeft||se.scrollTop)){se.scrollLeft=0;se.scrollTop=0;}}catch(e){}}
+    if(typeof document!=='undefined'&&document.readyState==='loading'&&document.addEventListener)document.addEventListener('DOMContentLoaded',kunci,false);else kunci();
+    if(window.addEventListener)window.addEventListener('scroll',kunci,true);
+    window.__ngertiPasLayar=function(){kunci();jaga();};setInterval(window.__ngertiPasLayar,700);
+    if(window.addEventListener)window.addEventListener('resize',function(){setTimeout(window.__ngertiPasLayar,60);},false);
   })();"""
 
 

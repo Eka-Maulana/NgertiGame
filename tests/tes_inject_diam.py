@@ -201,4 +201,25 @@ if shutil.which("node"):
     r = subprocess.run(["node", "--check", fj], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 ok("panel debug Uji main menampilkan ukuran layar & skala game")
+# 11) Unity: semua teks di MonoBehaviour biner dicatat dengan status (diambil / dilewati + alasan)
+import struct as _st
+
+
+def ser(t):
+    b = t.encode("utf-8")
+    return _st.pack("<I", len(b)) + b + b"\0" * ((4 - len(b) % 4) % 4)
+
+
+raw = b"\0" * 28 + ser("Bab1") + ser("@goto credits") + ser("This peace was shattered.") + ser("However...")
+isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in P.unity_pindai_biner(raw)]
+catat = []
+P.catat_isi_aset(catat, "data.unity3d::7", raw, isi_b)
+st_map = {b.split(" | ")[3]: b.split(" | ")[2] for b in catat}
+assert st_map["This peace was shattered."] == "diambil" and st_map["However..."] == "diambil", catat
+assert st_map["@goto credits"].startswith("dilewati: kode") and "m_Name" in st_map["Bab1"], catat
+pr_u = P.Proyek(os.path.join(R, "GameU"))
+_, out = jalan(P.tulis_isi_aset, pr_u, catat)
+f_isi = os.path.join(pr_u.kerja, "unity_isi_aset.txt")
+assert os.path.exists(f_isi) and "This peace was shattered." in open(f_isi, encoding="utf-8").read() and "unity_isi_aset.txt" in out
+ok("Unity: semua teks aset biner dicatat di unity_isi_aset.txt beserta alasan dilewati")
 print("LULUS tes_inject_diam")
