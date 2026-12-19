@@ -18,7 +18,10 @@ pub fn unity_pindai(raw: &[u8]) -> Vec<(usize, usize, &[u8])> {
             let akhir = p + 4 + ln + pad;
             if akhir <= n && raw[p + 4 + ln..akhir].iter().all(|&b| b == 0) {
                 let isi = &raw[p + 4..p + 4 + ln];
-                if std::str::from_utf8(isi).is_ok() {
+                // byte kendali (selain tab/baris baru) = bukan teks: biasanya panjang palsu yang menelan data biner
+                // berisi string asli; dilewati agar string asli di dalamnya tetap ditemukan
+                let bersih = isi.iter().all(|&b| b >= 0x20 || b == b'\t' || b == b'\n' || b == b'\r');
+                if bersih && std::str::from_utf8(isi).is_ok() {
                     hasil.push((p, 4 + ln + pad, isi));
                     p = akhir;
                     continue;
@@ -55,5 +58,16 @@ mod uji {
         assert_eq!(h[1].0, 40);
         assert_eq!(h[1].2, "Halo, apa kabar?".as_bytes());
         assert_eq!(h[2].2, "こんにちは".as_bytes());
+    }
+
+    #[test]
+    fn panjang_palsu_tidak_menelan_string() {
+        // panjang 24 di depan data biner (ada byte 0/kendali) yang di dalamnya berisi string asli
+        let mut raw = vec![1u8; 28];
+        raw.extend(24u32.to_le_bytes());
+        raw.extend([0u8, 0, 0, 0, 2, 0, 0, 0]);
+        raw.extend(s("Once upon a"));
+        let h = unity_pindai(&raw);
+        assert!(h.iter().any(|x| x.2 == "Once upon a".as_bytes()), "{:?}", h);
     }
 }

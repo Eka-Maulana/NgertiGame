@@ -189,7 +189,8 @@ ada = {o: (u, t) for o, u, t in P.unity_pindai_biner(raw)}
 o = [k for k, v in ada.items() if v[1] == "日本語のテキストです"][0]
 baru = P.unity_ganti_biner(raw, {o: (ada[o][0], "Ini teks.")})
 assert baru[o:o + 4] == struct.pack("<I", 9) and baru[o + 4:o + 13] == b"Ini teks."
-assert "Ini teks." not in [t for _, _, t in P.unity_pindai_biner(baru, saring=False)], "pindai ulang memang salah baca"
+# (sejak string berbyte kendali ditolak, contoh ini terbaca benar; verifikasi tetap membandingkan byte)
+assert "Ini teks." in [t for _, _, t in P.unity_pindai_biner(baru, saring=False)]
 class Obj:
     def __init__(s, pid, data): s.path_id, s.data = pid, data
     def get_raw_data(s): return s.data

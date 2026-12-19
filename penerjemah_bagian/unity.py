@@ -1073,6 +1073,9 @@ def _teks_layak_biner(t):
     return huruf >= 2 and huruf >= len(t) * 0.4
 
 
+_RE_KONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
 def unity_pindai_biner(raw, mulai=None, saring=True):
     """MonoBehaviour TANPA typetree: cari string serialisasi Unity [u32 panjang][UTF-8][padding 0 ke kelipatan 4].
     -> [(offset, panjang_byte_total, teks)]. String pertama (m_Name) dilewati. Pakai modul Rust bila ada."""
@@ -1091,7 +1094,7 @@ def unity_pindai_biner(raw, mulai=None, saring=True):
                         t = isi.decode("utf-8")
                     except UnicodeDecodeError:
                         t = None
-                    if t is not None:
+                    if t is not None and not _RE_KONTROL.search(t):
                         hasil.append((p, 4 + ln + pad, t))
                         p += 4 + ln + pad
                         continue
@@ -1152,7 +1155,11 @@ _RE_KODE_UNITY_TEKS = re.compile(
     r"^@[A-Za-z_]\w*(?:\s|$)"                                          # perintah skrip VN (Naninovel @goto, @set, ...)
     r"|^[\w.`+\[\]]+,\s*[\w.]+,\s*Version=\d"                     # nama tipe .NET lengkap (assembly-qualified)
     r"|^Lorem ipsum\b"                                                    # teks contoh
-    r"|^(?:Mouse [XY]|Mouse ScrollWheel|Horizontal|Vertical|Fire[123]|Submit|Cancel|Jump)$", re.I)  # sumbu input Unity
+    r"|^(?:Mouse [XY]|Mouse ScrollWheel|Horizontal|Vertical|Fire[123]|Submit|Cancel|Jump)$"   # sumbu input Unity
+    r"|^[A-Za-z_][\w.]*(?:==|!=|<=|>=|\+=|-=|=)[^=\s]"                 # ekspresi skrip: x=1, a==b, q="BASE+BD"
+    r"|^\{[\w.]+\}$"                                                      # variabel saja: {q_default}
+    r"|^\w+(?:\.\{\w+\}|\.\w+)?(?:,[A-Z0-9_]+(?:/[A-Z0-9_]+)*(?:[>+\-][A-Z0-9_]*)?)+$",  # rupa karakter VN
+    re.I)
 
 
 def teks_kode_unity(t):
@@ -1270,6 +1277,9 @@ def mb_biner_ganti(raw, daftar, lap):
     for e, tl in daftar:
         if e["path"].startswith("bb/"):
             lap.lewati(e, "isi byte[] hanya untuk ditinjau; tidak disuntik otomatis")
+            continue
+        if teks_kode_unity(e["original"]):
+            lap.lewati(e, "kode skrip (perintah/ekspresi/rupa karakter), bukan teks tampilan: tidak disuntik")
             continue
         bag = e["path"][2:].split("/")
         o = int(bag[0])

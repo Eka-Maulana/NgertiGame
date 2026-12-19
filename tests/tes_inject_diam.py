@@ -230,4 +230,26 @@ assert h2.index(b"width=device-width") < h2.index(b"</head>")
 assert P.pasang_meta_viewport(b"<html><body></body></html>").startswith(P.META_VIEWPORT)
 assert P.pasang_meta_viewport(h2) == h2
 ok("Uji main: meta viewport MV (tanpa width, lebar 980 px) diganti lebar layar HP")
+# 13) Naninovel: ekspresi skrip & rupa karakter tidak diambil (menerjemahkannya membuat cerita macet)
+for t in ('q_default="BASE+BD,BASE-ATTR_VGNT,BASE+TTS,BASE/HD+CROWN,BASE/B_EXTRA-"', "viewMode==1", "viewMode=0",
+          'selectedClip=="cg_hug"', "correct=correct+1", "G_titjob=1", 'chapterName="Day XVI"', "{q_default}",
+          "King.{k_base},BASE/HD/FC/M>AH,BASE/HD/FC/E>ANGRY",
+          "Queen.{q_default},BASE/HD/FC+NOSE,BASE/HD/FC/EYE>SAD,BASE/HD/FC/MOUTH>HUH,BASE/HD/FC/EXTRA+SWEAT",
+          "Goblin.{o_base},BASE/FC+NOSE,BASE/FC/MOUTH>SAD_IDLE,BASE/FC/EYE>SAD,BASE-SHACKLES"):
+    assert P.teks_kode_unity(t), t
+for t in ("I want him to feel like one of us..", "The Home of the Royal Antlers, <color=#FFBB53>Hydensberg</color>...",
+          "Rape? I don’t know what that word means though", "Once upon a time...", "A few days later..."):
+    assert not P.teks_kode_unity(t), t
+# panjang palsu di depan data biner tidak lagi menelan string asli di dalamnya
+raw = b"\1" * 28 + _st.pack("<I", 24) + b"\0\0\0\0\2\0\0\0" + ser("Once upon a time...") + ser("There was once a Great Kingdom")
+temu = [t for o, u, t in P.unity_pindai_biner(raw)]
+assert "Once upon a time..." in temu and "There was once a Great Kingdom" in temu, temu
+ok("Naninovel: ekspresi @set/kondisi & rupa karakter dilewati; string asli tidak lagi tertelan panjang palsu")
+# 14) Inject Unity biner: entri lama yang ternyata kode skrip tidak disuntik walau sudah "diterjemahkan"
+raw = b"\1" * 28 + ser("viewMode==1") + ser("Hello there my friend.")
+lap6 = P.Laporan()
+es6 = [{"file": "x::1", "path": "b/28", "original": "viewMode==1"}, {"file": "x::1", "path": "b/44", "original": "Hello there my friend."}]
+baru, n6 = P.mb_biner_ganti(raw, [(es6[0], "modeTampilan==1"), (es6[1], "Halo temanku.")], lap6)
+assert n6 == 1 and b"viewMode==1" in baru and b"Halo temanku." in baru and "kode skrip" in lap6.dilewati[0][2], (n6, lap6.dilewati)
+ok("Inject Unity biner: entri lama berisi kode skrip tidak disuntik")
 print("LULUS tes_inject_diam")
