@@ -321,33 +321,68 @@ def _obj_unity(e):
     return f if e.get("kind") == "dialog" and "::" in f else ""
 
 
+_RE_KEL_LAMA = re.compile(r"(?:^|/)Kumpulan \d{3}$")       # format 1.3.6e: urutan objek lintas aset
+
+
+def wadah_unity(e):
+    """Identitas wadah asal entri Unity: jalur container UnityPy (bila ada), selain itu file aset asalnya."""
+    return e.get("wadah") or (e.get("file") or "").split("::")[0].replace("\\", "/")
+
+
+def _label_wadah(w):
+    w = w.replace("\\", "/")
+    nama = os.path.splitext(os.path.basename(w))[0] or w
+    return re.sub(r"\s+", " ", nama).strip()[:40] or "aset"
+
+
 def kelompokkan_unity(entries, engine):
     """Unity: satu objek MonoBehaviour sering hanya berisi satu kalimat, jadi dulu tiap objek jadi satu file bagian
-    (ratusan file). Objek-objek berurutan kini dikumpulkan menjadi file 'Kumpulan' berisi kira-kira
-    MAKS_KUMPULAN_UNITY baris; satu objek tidak dipecah dan judul objek tetap tampil sebagai sub-judul (grup).
-    Penempatan dihitung dari urutan entri (deterministik), disimpan di e["kel"]. -> jumlah entri yang berubah."""
+    (ratusan file). Objek-objek kini dikumpulkan menjadi file 'Kumpulan' PER WADAH ASAL (container UnityPy, atau
+    file aset .assets/level/bundle bila tak ada container): objek dari aset berbeda tidak pernah digabung, jadi
+    konteks yang dikirim ke AI tetap satu adegan/aset. Di dalam satu wadah dipecah per kira-kira
+    MAKS_KUMPULAN_UNITY baris; satu objek tidak dipecah. Disimpan di e["kel"] ("<folder>/<wadah> Kumpulan NNN").
+    Objek yang sudah punya Kumpulan format ini tetap di sana (tidak bergeser saat jumlah baris berubah); objek baru
+    masuk Kumpulan baru di wadahnya. Format lama 'Kumpulan NNN' (lintas aset) disusun ulang sekali.
+    -> jumlah entri yang berubah."""
     if engine != "UNITY":
         return 0
-    urut, lama = {}, {}
+    urut, lama, wadah = {}, {}, {}
     for e in entries:
         o = _obj_unity(e)
         if o and not o.endswith("::lit"):            # teks kode IL2CPP punya bagian sendiri, bukan Kumpulan
             urut[o] = urut.get(o, 0) + 1
-            if e.get("kel") and o not in lama:
-                lama[o] = e["kel"]
-    # Objek yang sudah punya Kumpulan tetap di sana. Dulu penempatan dihitung ulang setiap simpan, sehingga
-    # baris bisa pindah ke Kumpulan lain saat jumlah baris berubah, dan pilihan bagian Inject tidak lagi mencakupnya.
+            wadah.setdefault(o, wadah_unity(e))
+            k = e.get("kel")
+            if k and o not in lama and not _RE_KEL_LAMA.search(k):
+                lama[o] = k
+    # label tampilan per wadah; dua wadah berbeda dengan nama sama diberi nomor
+    label, dipakai = {}, {}
+    for o in urut:
+        w = wadah[o]
+        if w in label:
+            continue
+        folder = os.path.dirname(o.split("::")[0].replace("\\", "/"))
+        dasar = (folder + "/" if folder else "") + _label_wadah(w)
+        n = dipakai.get(dasar.lower(), 0)
+        dipakai[dasar.lower()] = n + 1
+        label[w] = dasar if not n else f"{dasar} ({n + 1})"
     peta = {o: lama[o] for o in urut if o in lama}
-    nomor = [int(m.group(1)) for k in peta.values() for m in [re.search(r"Kumpulan (\d+)$", k)] if m]
-    no, isi, folder = (max(nomor), MAKS_KUMPULAN_UNITY + 1, "") if nomor else (0, 0, "")
+    nomor, isi = {}, {}
+    for o, k in peta.items():                       # Kumpulan yang sudah ada per wadah
+        m = re.search(r" Kumpulan (\d+)$", k)
+        if m:
+            w = wadah[o]
+            nomor[w] = max(nomor.get(w, 0), int(m.group(1)))
+    for w in nomor:
+        isi[w] = MAKS_KUMPULAN_UNITY + 1            # objek baru di wadah lama -> Kumpulan baru
     for o, n in urut.items():
         if o in peta:
             continue
-        if not no or isi + n > MAKS_KUMPULAN_UNITY:
-            no, isi = no + 1, 0
-            folder = os.path.dirname(o.split("::")[0].replace("\\", "/"))
-        isi += n
-        peta[o] = (folder + "/" if folder else "") + f"Kumpulan {no:03d}"
+        w = wadah[o]
+        if not nomor.get(w) or isi.get(w, 0) + n > MAKS_KUMPULAN_UNITY:
+            nomor[w], isi[w] = nomor.get(w, 0) + 1, 0
+        isi[w] += n
+        peta[o] = f"{label[w]} Kumpulan {nomor[w]:03d}"
     ubah = 0
     for e in entries:
         k = peta.get(_obj_unity(e))

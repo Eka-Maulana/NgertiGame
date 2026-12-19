@@ -8,6 +8,43 @@ def tag_sama(ori, tl, pola):
     return Counter(pola.findall(ori)) == Counter(pola.findall(tl))
 
 
+_RE_TIPE_NET = re.compile(r"\b(?:UnityEngine|UnityEditor|System|TMPro)(?:\.[A-Za-z_][\w`]*)+")
+
+
+def rapikan_tipe_net(ori, tl):
+    """Nama tipe .NET dari teks asli yang di terjemahan hanya berubah spasinya di sekitar titik dipulihkan."""
+    for t in set(_RE_TIPE_NET.findall(ori)):
+        if t in tl:
+            continue
+        pola = r"\s*\.\s*".join(re.escape(x) for x in t.split("."))
+        tl = re.sub(r"\b" + pola + r"\b", lambda m: t, tl)
+    return tl
+
+
+def _jenis_tag(t):
+    if t.startswith("<"):
+        return "tag"
+    if t.startswith(("{", "%")):
+        return "placeholder"
+    if t.startswith("\\"):
+        return "kode escape"
+    if t.startswith("["):
+        return "kurung"
+    return "nama tipe"
+
+
+def beda_tag(ori, tl, pola):
+    """Rincian untuk laporan Inject: ' (tag hilang: <color=red>; placeholder berlebih: {1})'."""
+    a, b = Counter(pola.findall(ori)), Counter(pola.findall(tl))
+    bag = []
+    for judul, c in (("hilang", a - b), ("berlebih", b - a)):
+        per = {}
+        for t in c:
+            per.setdefault(_jenis_tag(t), []).append(t[:30])
+        bag += [f"{j} {judul}: {', '.join(v[:3])}" for j, v in per.items()]
+    return f" ({'; '.join(bag)})" if bag else ""
+
+
 def entri(file, path, ori, kind=""):
     e = {"file": file, "path": path, "original": ori, "translation": ""}
     if kind:
@@ -37,12 +74,14 @@ def terjemahan_valid(e, pola, lap):
     if e.get("kind") == "script_manual" and e.get("path", "").endswith("/script") and not kurung_seimbang(tl):
         lap.lewati(e, "script: kurung/kutip tidak seimbang")
         return None
+    if pola is globals().get("KODE_UNITY"):
+        tl = rapikan_tipe_net(e["original"], tl)      # "UnityEngine. UI.Text" -> "UnityEngine.UI.Text"
     if not tag_sama(e["original"], tl, pola):
         baik = perbaiki_kode_rpgm(e["original"], tl)
         if baik != tl and tag_sama(e["original"], baik, pola):
             tl = baik                                  # \N[1] yang jadi [1]/\[1] dipulihkan otomatis
         else:
-            lap.lewati(e, "kode/tag game berbeda dari asli")
+            lap.lewati(e, "kode/tag game berbeda dari asli" + beda_tag(e["original"], tl, pola))
             return None
     if e.get("dirujuk") and e.get("boleh") is not True:
         lap.lewati(e, "dipakai script/plugin (" + "; ".join(e["dirujuk"][:2]) + "): belum disetujui")
@@ -76,8 +115,10 @@ def jaga_sintaks(entries, engine, pola, lap):
     out, n = [], 0
     for e in entries:
         tl = e.get("translation") or ""
-        if tl.strip() and tl != e["original"] and not e.get("bukan_kode") and e.get("kind") != "lolos" and \
-                (e.get("kode_aset") or alasan_kode(e, engine, pola)):
+        # Unity: saringan kode hanya dijalankan saat Ekstrak/Terjemahkan (satu sumber, tanda kode_aset); Inject tidak
+        # menyaring ulang dengan regex, sehingga kalimat yang lolos ke teks/ atau ditandai 'bukan kode' tidak ditolak.
+        kode = e.get("kode_aset") or (engine != "UNITY" and alasan_kode(e, engine, pola))
+        if tl.strip() and tl != e["original"] and not e.get("bukan_kode") and e.get("kind") != "lolos" and kode:
             lap.lewati(e, "sintaks/kode game: teks asli dipakai")
             e = dict(e, translation=e["original"])
             n += 1

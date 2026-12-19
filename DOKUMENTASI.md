@@ -152,8 +152,8 @@ teks/
 ├── tabel_terjemahan/<nama>.json   ← tabel terjemahan bawaan game (Godot .translation, Unity CSV/I2/StringTable)
 ├── tampilan_ui.json               ← teks tombol/label di scene (Godot) atau komponen teks (Unity TMP)
 ├── dialog/<file>.json             ← file dialog JSON/CSV/teks, I2, Unity Localization
-├── dialog/<folder>_Kumpulan_001.json ← Unity: objek MonoBehaviour berurutan dikumpulkan (±300 baris per file,
-│                                     satu objek tidak dipecah; nama objek jadi sub-judul grup)
+├── dialog/<folder>_<aset>_Kumpulan_001.json ← Unity: objek MonoBehaviour dikumpulkan per aset asal (±300 baris per
+│                                     file, satu objek tidak dipecah; nama objek jadi sub-judul grup)
 ├── pilihan.json  nama_tokoh.json
 ```
 
@@ -626,7 +626,19 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
 - Aset `.split0/.split1/...` digabung lalu dipecah lagi dengan ukuran yang sama. Bundle (`.bundle`, Addressables) diproses; pemeriksaan CRC di catalog dimatikan otomatis bila bundle berubah.
 - **Teks di kode IL2CPP**: kalimat di tabel string literal `global-metadata.dat` ikut diambil ke bagian **Teks di kode (IL2CPP)** (hanya yang berbentuk kalimat: minimal dua kata atau berhuruf Jepang/Mandarin/Korea; nama file, kunci, format dan SQL dilewati). Inject menulis semua literal ke blok data baru di ujung file dan memperbarui header serta tabel, jadi bagian metadata lain tidak bergeser; hasilnya diperiksa literal demi literal. Metadata yang dienkripsi game dilewati. String yang dipakai game sebagai kunci bisa ikut terambil: bila perilaku game berubah, lepas bagian itu dari Inject. Mati: `SET unity_teks_kode false`.
 - **Tidak ikut**: teks di kode Mono (`Assembly-CSharp.dll`).
-- **File bagian**: banyak game Unity menyimpan satu kalimat per objek MonoBehaviour. Objek-objek berurutan dikumpulkan ke `dialog/<folder>_Kumpulan_NNN.json` (sekitar 300 baris, satu objek tidak pernah dipecah), jadi editor tidak lagi berisi ratusan file berisi satu baris. Proyek lama dipindah otomatis saat dibuka: terjemahan, tanda **Selesai diperiksa**/**Diedit**, pilihan bagian Inject, dan cakupan Uji main ikut pindah (file kumpulan baru bertanda selesai hanya bila semua file asalnya sudah selesai). Inject tetap per objek.
+- **File bagian**: banyak game Unity menyimpan satu kalimat per objek MonoBehaviour. Objek-objek dikumpulkan **per aset asal** ke `dialog/<folder>_<aset>_Kumpulan_NNN.json`. Aset asal adalah jalur container UnityPy (mis. `assets/dialog/bab1.asset`), atau file aset/level/bundle bila objek tidak punya container. Objek dari aset berbeda tidak pernah digabung, jadi kalimat sebelum dan sesudah yang dikirim ke AI tetap satu adegan. Di dalam satu aset dipecah per sekitar 300 baris, dan satu objek tidak pernah dipecah. Objek yang sudah punya Kumpulan tetap di sana walau jumlah baris berubah; objek baru masuk Kumpulan baru. Proyek lama (termasuk Kumpulan 1.3.6e yang lintas aset) disusun ulang otomatis saat dibuka: terjemahan, tanda `bukan kode`, tanda **Selesai diperiksa**/**Diedit**, pilihan bagian Inject, dan cakupan Uji main ikut pindah (file kumpulan baru bertanda selesai hanya bila semua file asalnya sudah selesai). Inject tetap per objek.
+- **Saringan kode satu sumber**: baris kode (nama tipe .NET, pengenal, jalur file, hash/GUID, teks bawaan seperti `New Text`) dipindah ke `dilewati.json` saat Ekstrak dan sebelum Terjemahkan, jadi tidak dikirim ke AI. Baris yang kamu tandai **Bukan kode: terjemahkan** di editor tidak pernah disaring lagi. Saat Inject, Unity tidak menyaring ulang dengan pola kode; yang diperiksa hanya hal yang bisa merusak game: tag (`<color=...>`), placeholder (`{0}`, `%s`), kode `\n`, kurung `[..]`, dan nama tipe .NET di tengah kalimat (spasi yang hanya bergeser di sekitar titik dipulihkan otomatis). Alasan baris yang dilewati ditulis rinci di `inject_dilewati.txt`, mis. `kode/tag game berbeda dari asli (placeholder hilang: {0})`.
+- **Aturan per game `aturan_unity.txt`** (di folder kerja game, dibuat otomatis berisi contoh dalam komentar; bisa diubah dari **Opsi & aturan ambil teks**). Satu aturan per baris, `#` = catatan. Berlaku saat Ekstrak dan Inject:
+
+  | Aturan | Arti |
+  |---|---|
+  | `ignore_asset: <pola>` | Lewati aset yang cocok (pola `*`/`?`): nama file aset, jalur container, atau nama objek (`m_Name`). |
+  | `allow_asset: <pola>` | Izinkan aset walau cocok dengan `ignore_asset`. |
+  | `ignore_field: <nama>` | MonoBehaviour bertypetree: jangan ambil field ini (mis. `speakerId`, `key`). |
+  | `allow_field: <nama>` | MonoBehaviour bertypetree: ambil semua teks di field ini walau biasanya dilewati. |
+  | `ignore_text: <regex>` | Abaikan baris yang cocok dengan regex Python. |
+
+  Baris dari ekstrak lama yang kini ditolak aturan dicatat saat Inject sebagai `diblokir aturan_unity.txt (...)` dan teks aslinya dipakai.
 
 ### APK (semua engine yang didukung)
 

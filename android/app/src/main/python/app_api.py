@@ -1586,8 +1586,16 @@ def ed_cek_baris(folder, file, path, teks, tl="", kind=""):
 
 
 def ekstrak_opsi(folder):
-    """Opsi & aturan ambil teks per game (MV/MZ)."""
+    """Opsi & aturan ambil teks per game (MV/MZ: opsi + aturan_ekstrak.txt; Unity: aturan_unity.txt)."""
     pr = _pr_data(folder)
+    if pr.engine == "UNITY":
+        try:
+            with open(P.file_aturan_unity(pr), encoding="utf-8-sig") as f:
+                aturan = f.read()
+        except OSError:
+            aturan = P.TEMPLAT_ATURAN_UNITY
+        return {"bisa": True, "unity": True, "opsi": {}, "ket": {}, "aturan": aturan, "ada_teks": P.ada_teks(pr),
+                "laporan_versi": ""}
     try:
         with open(P.file_aturan_ekstrak(pr), encoding="utf-8-sig") as f:
             aturan = f.read()
@@ -1604,11 +1612,14 @@ def ekstrak_opsi_simpan(folder, opsi=None, aturan=None):
     if opsi is not None:
         hasil["opsi"] = P.simpan_opsi_ekstrak(pr, opsi)
     if aturan is not None:
-        n, salah = P.periksa_aturan_ekstrak(aturan)
+        unity = pr.engine == "UNITY"
+        n, salah = (P.periksa_aturan_unity if unity else P.periksa_aturan_ekstrak)(aturan)
         if salah:
-            raise ValueError("Aturan tidak dikenali: " + "; ".join(salah[:3]) + ". Tulis note: NamaTag atau plugin: NamaPlugin.parameter")
+            raise ValueError("Aturan tidak dikenali: " + "; ".join(salah[:3]) + (
+                ". Tulis ignore_asset:, allow_asset:, ignore_field:, allow_field: atau ignore_text: (regex)" if unity
+                else ". Tulis note: NamaTag atau plugin: NamaPlugin.parameter"))
         os.makedirs(pr.kerja, exist_ok=True)
-        f = P.file_aturan_ekstrak(pr)
+        f = P.file_aturan_unity(pr) if unity else P.file_aturan_ekstrak(pr)
         with open(f + ".tmp", "w", encoding="utf-8") as fh:
             fh.write(str(aturan))
         os.replace(f + ".tmp", f)
