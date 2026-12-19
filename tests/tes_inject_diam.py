@@ -258,4 +258,41 @@ e7 = {"file": "x::1", "path": "b/44", "original": "Hello there my friend."}
 baru7, n7 = P.mb_biner_ganti(raw, [(e7, "Halo {teman}ku.")], lap7)
 assert n7 == 0 and "{ }" in lap7.dilewati[0][2], lap7.dilewati
 ok("Inject Unity biner: entri lama berisi kode skrip dan { } yang berubah tidak disuntik")
+# 15) Naninovel: teks dipilih menurut jenis baris/perintah skrip
+ASM = "Elringus.Naninovel.Runtime"
+
+
+def kls(nama, ns="Naninovel.Commands"):
+    return ser(nama) + ser(ns) + ser(ASM) + _st.pack("<I", 7)
+
+
+raw_n = (b"\1" * 28 + ser("prince_chapter1")
+         + kls("CommentScriptLine", "Naninovel") + ser("prince_chapter1") + ser("Close up on the Queen avoiding eye contact.")
+         + kls("PrintText") + ser("prince_chapter1") + ser("However...")
+         + kls("PrintText") + ser("prince_chapter1") + ser("Your Majesty, We have arrived..") + ser("Guard")
+         + kls("ModifyCharacter") + ser("prince_chapter1") + ser("Guard") + ser("BASE+BD,BASE/FC-")
+         + kls("SetCustomVariable") + ser("prince_chapter1") + ser('chapterName="Day I"')
+         + kls("AddChoice") + ser("prince_chapter1") + ser("Return to menu") + ser("prince_chapter1.Menu")
+         + kls("PrintText") + ser("prince_chapter1") + ser("Yes"))
+semua_n = P.unity_pindai_biner(raw_n, saring=False)
+assert P.naninovel_aset(semua_n)
+pilih_n, alasan_n = P.naninovel_pilih(semua_n)
+assert [t for _, t in pilih_n] == ["However...", "Your Majesty, We have arrived..", "Return to menu", "Yes"], pilih_n
+assert any("CommentScriptLine" in a for a in alasan_n.values()) and any("ModifyCharacter" in a for a in alasan_n.values())
+# Inject: entri lama dari baris komentar/perintah ditolak, teks dialog disuntik
+off = {t: o for o, u, t in semua_n}
+lap8 = P.Laporan()
+es8 = [({"file": "x::9", "path": f"b/{off['Close up on the Queen avoiding eye contact.']}",
+         "original": "Close up on the Queen avoiding eye contact."}, "Sorot dekat Ratu."),
+       ({"file": "x::9", "path": f"b/{off['Your Majesty, We have arrived..']}", "original": "Your Majesty, We have arrived.."},
+        "Yang Mulia, kita sudah tiba.."),
+       ({"file": "x::9", "path": f"b/{off['However...']}", "original": "However..."}, "Namun... [i]")]
+baru8, n8 = P.mb_biner_ganti(raw_n, es8, lap8)
+alasan8 = [a for _, _, a in lap8.dilewati]
+assert n8 == 1 and b"Yang Mulia" in baru8 and b"Sorot dekat" not in baru8, (n8, alasan8)
+assert any("Naninovel" in a for a in alasan8) and any("tanda skrip" in a for a in alasan8), alasan8
+catat_n = []
+P.catat_isi_aset(catat_n, "x::9", raw_n, [(f"b/{o}", t, "dialog", "", "") for o, t in pilih_n], None, alasan_n)
+assert any("CommentScriptLine" in b for b in catat_n), catat_n
+ok("Naninovel: hanya teks PrintText/AddChoice diambil (termasuk 'Yes'); komentar, perintah & id pembicara tidak")
 print("LULUS tes_inject_diam")

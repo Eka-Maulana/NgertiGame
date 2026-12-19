@@ -374,8 +374,59 @@ def kalimat_field_lain(tree, diambil):
 
 ISI_ASET_MAKS = 4 << 20
 
+# ---------- Naninovel: pilih teks menurut jenis baris/perintah skrip (bukan menebak dari bentuk teks) ----------
+# Aset skrip Naninovel (SerializeReference) menyimpan tiap baris & perintah sebagai: nama kelas, namespace
+# ("Naninovel..."), assembly ("Elringus.Naninovel.Runtime"), lalu datanya. String pertama data = nama skrip
+# (posisi putar), lalu parameter. Hanya teks yang tampil ke pemain yang diambil:
+#   PrintText (isi baris dialog/narasi), AddChoice (teks pilihan). Parameter pertama selalu diambil (juga kalimat
+#   satu kata seperti "Yes", "Wait!"); parameter berikutnya hanya bila kalimat berspasi (mis. label nama tampil),
+#   sehingga id pembicara ("Guard"), target lompat, rupa karakter, dsb. tidak tersentuh.
+# Baris perintah lain (ModifyCharacter, SetCustomVariable, Goto, ...), label dan komentar dilewati seluruhnya.
+NANI_ASSEMBLY = "Elringus.Naninovel.Runtime"
+NANI_TEKS = {"PrintText", "AddChoice"}
+_RE_ID_NANI = re.compile(r"[\w.\-]+")
 
-def catat_isi_aset(daftar, berkas, raw, isi_b, bernama=None):
+
+def naninovel_aset(semua):
+    return any(t == NANI_ASSEMBLY for _, _, t in semua)
+
+
+def naninovel_pilih(semua):
+    """semua: hasil unity_pindai_biner(saring=False) dari satu aset skrip Naninovel.
+    -> (daftar (offset, teks) yang diambil, {offset: alasan dilewati})"""
+    ambil, alasan = [], {}
+    konteks, ke, nama_skrip_dilewati = None, 0, False
+    i, n = 0, len(semua)
+    while i < n:
+        o, u, t = semua[i]
+        if i + 2 < n and semua[i + 2][2] == NANI_ASSEMBLY and semua[i + 1][2].startswith("Naninovel") \
+                and re.fullmatch(r"[A-Za-z_]\w*", t):
+            konteks, ke, nama_skrip_dilewati = t, 0, False
+            i += 3
+            continue
+        i += 1
+        if konteks is None:
+            continue
+        if not nama_skrip_dilewati and _RE_ID_NANI.fullmatch(t):
+            nama_skrip_dilewati = True                  # nama skrip / posisi putar
+            continue
+        nama_skrip_dilewati = True
+        if konteks not in NANI_TEKS:
+            if re.search(r"[^\W\d_]", t):
+                alasan[o] = f"Naninovel {konteks}: bukan teks tampilan"
+            continue
+        pertama = ke == 0
+        ke += 1
+        if not re.search(r"[^\W\d_]", t) or teks_kode_unity(t):
+            alasan[o] = f"Naninovel {konteks}: kode"
+        elif pertama or (" " in t.strip() and _teks_layak_biner(t)):
+            ambil.append((o, t))
+        else:
+            alasan[o] = f"Naninovel {konteks}: id/parameter"
+    return ambil, alasan
+
+
+def catat_isi_aset(daftar, berkas, raw, isi_b, bernama=None, alasan_lain=None):
     """Catat SEMUA string serialisasi di MonoBehaviour biner beserta statusnya (diambil / dilewati + alasan), untuk
     melacak teks yang tampil di game tapi tidak ikut diterjemahkan."""
     try:
@@ -389,6 +440,8 @@ def catat_isi_aset(daftar, berkas, raw, isi_b, bernama=None):
                 continue
             if str(o) in diambil:
                 st = "diambil"
+            elif alasan_lain and o in alasan_lain:
+                st = "dilewati: " + alasan_lain[o]
             elif o == 28:
                 continue              # nama objek (m_Name)
             elif teks_kode_unity(t):
@@ -1278,6 +1331,11 @@ def mb_entri_bernama(berkas, hasil, paksa=(), lain=None):
 def mb_biner_ganti(raw, daftar, lap):
     """Inject MonoBehaviour biner: path b/<offset> atau b/<offset>/<paragraf>. -> (raw_baru, jumlah)."""
     per = {}
+    nani_boleh = None
+    if daftar and any(e["path"].startswith("b/") for e, _ in daftar):
+        semua = unity_pindai_biner(raw, saring=False)
+        if naninovel_aset(semua):
+            nani_boleh = {o for o, _ in naninovel_pilih(semua)[0]}   # entri lama dari bagian perintah ditolak
     for e, tl in daftar:
         if e["path"].startswith("bb/"):
             lap.lewati(e, "isi byte[] hanya untuk ditinjau; tidak disuntik otomatis")
@@ -1285,10 +1343,14 @@ def mb_biner_ganti(raw, daftar, lap):
         if teks_kode_unity(e["original"]):
             lap.lewati(e, "kode skrip (perintah/ekspresi/rupa karakter), bukan teks tampilan: tidak disuntik")
             continue
-        if any(e["original"].count(c) != tl.count(c) for c in "{}"):
-            # skrip VN (mis. Naninovel) menghitung {ekspresi} di teks saat tampil: kurung kurawal yang berubah
-            # bisa membuat cerita berhenti
-            lap.lewati(e, "jumlah { } berbeda dari asli (ekspresi skrip): tidak disuntik")
+        if nani_boleh is not None and e["path"].startswith("b/") and int(e["path"][2:].split("/")[0]) not in nani_boleh:
+            lap.lewati(e, "Naninovel: bukan teks dialog/pilihan (baris perintah/komentar): tidak disuntik")
+            continue
+        beda = [c for c in ("{", "}", "[", "]", "@", "#", "\\n") if e["original"].count(c) != tl.count(c)]
+        if beda:
+            # skrip VN (mis. Naninovel) membaca {ekspresi}, [tag], @perintah, #label dan \n di teks saat tampil:
+            # tanda yang berubah bisa membuat cerita berhenti
+            lap.lewati(e, "tanda skrip berbeda dari asli (" + " ".join(beda) + "): tidak disuntik")
             continue
         bag = e["path"][2:].split("/")
         o = int(bag[0])
@@ -2156,6 +2218,7 @@ def unity_ekstrak(pr):
                     tanpa_tree += 1
                     if not pindai_b:
                         continue
+                    alasan_n = None
                     try:
                         raw_b = obj.get_raw_data()
                         bernama = mb_biner_bernama(obj, raw_b, letak_mono)
@@ -2163,11 +2226,17 @@ def unity_ekstrak(pr):
                             isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"], field_lain)
                             statistik["MonoBehaviour tanpa typetree (nama field dari DLL)"] += 1 if isi_b else 0
                         else:
-                            isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)]
-                            statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1 if isi_b else 0
+                            semua_b = unity_pindai_biner(raw_b, saring=False)
+                            if naninovel_aset(semua_b):
+                                pilih_n, alasan_n = naninovel_pilih(semua_b)
+                                isi_b = [(f"b/{o}", v, "dialog", "", "") for o, v in pilih_n]
+                                statistik["Skrip Naninovel (per jenis baris)"] += 1 if isi_b else 0
+                            else:
+                                isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)]
+                                statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1 if isi_b else 0
                     except Exception:
                         continue
-                    catat_isi_aset(isi_aset, berkas, raw_b, isi_b, bernama)
+                    catat_isi_aset(isi_aset, berkas, raw_b, isi_b, bernama, alasan_n)
                     if isi_b:
                         tanpa_tree_ok[0] += 1
                     for path_b, v, jenis_b, field_b, rujuk in isi_b:
