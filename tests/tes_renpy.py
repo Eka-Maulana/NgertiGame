@@ -229,13 +229,22 @@ for o, kv in ((pyS, dict(name=("game/a.rpy", 1, 2), filename="game/a.rpy", linen
         setattr(o, a, v)
 pyS.statement_start = pyS
 inS.statement_start = inS
+del inS.priority                                   # Ren'Py 8 tidak menyimpan nilai bawaan (priority 0)
 templat2 = os.path.join(R, "templat2.rpyc")
-tulis_rpyc(templat2, [inS])
+PyCode.__getstate__ = lambda self: (1, self.source, ("game/a.rpy", 1), "exec", 3, 12345, 4)   # Ren'Py 8 baru
+tulis_rpyc(templat2, [inS], {"version": 5003000, "key": "unlocked", "deferred_parse_errors": {"x": ["galat"]},
+                              "expressions": [("1 + 1", "eval")]})
 isi2 = P.renpy_buat_rpyc(templat2, loader, P.RPY_LOADER)
+PyCode.__getstate__ = lambda self: (1, self.source, ("game/script.rpy", 1), "exec")
 py2 = cek_loader_rpyc(isi2, InitS, PythonS)
 assert py2.statement_start is py2
+_, _, panjang2 = struct.unpack("<III", isi2[10:22])
+teks_pickle = zlib.decompress(isi2[34:34 + panjang2])
+assert P._hash32(py2.code.source).to_bytes(4, "little") in teks_pickle, "hashcode harus dihitung ulang dari kode loader"
+assert b"12345" not in teks_pickle and (12345).to_bytes(2, "little") + b"\x00\x00" not in teks_pickle
+assert P._hash32("") == 0x811c9dc5 and P._hash32("a") == 0xe40c292c
 mod.Init, mod.Python = lama
-print("  ok: node __slots__ (Ren'Py 8) tetap berbentuk sama")
+print("  ok: node __slots__ (Ren'Py 8) tetap berbentuk sama; priority bawaan diisi, hashcode dihitung ulang, data contoh tidak ikut")
 
 # alur Kemas APK: loader .rpyc ditambahkan ke daftar file yang dikemas
 for f in os.listdir(game):

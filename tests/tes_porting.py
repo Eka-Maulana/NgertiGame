@@ -136,6 +136,20 @@ if shutil.which("node"):
            "ctx.Graphics._updateRealScale();if(Math.abs(ctx.Graphics._realScale-1)>1e-9)process.exit(3);process.exit(0);")
     r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
     assert r.returncode == 0, (r.returncode, r.stderr)
+    # plugin resolusi mengganti _updateRealScale sendiri (kanvas kebesaran) -> penjaga mengecilkan skala sampai pas
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array,Math};"
+           "ctx.window=ctx;ctx.innerWidth=1640;ctx.innerHeight=900;ctx.document={documentElement:{clientWidth:1568,clientHeight:720}};"
+           "ctx.addEventListener=()=>{};ctx.AudioManager={};ctx.Utils={isNwjs:()=>false};"
+           "ctx.Graphics={_stretchEnabled:true,_width:1280,_height:720,_realScale:1,_updateAllElements(){},"
+           "_canvas:{getBoundingClientRect(){return {width:1280*ctx.Graphics._realScale,height:720*ctx.Graphics._realScale};}},"
+           "_updateRealScale(){}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "ctx.Graphics._updateRealScale=function(){this._realScale=1.6;};ctx.Graphics._updateRealScale();"
+           "ctx.__ngertiPasLayar();const s=ctx.Graphics._realScale;"
+           "if(!(1280*s<=1568+0.01&&720*s<=720+0.01&&s>0.99))process.exit(4);"
+           "ctx.__ngertiPasLayar();if(ctx.Graphics._realScale!==s)process.exit(5);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, (r.returncode, r.stderr)
 print("  ok: plugin pemblokir sentuh MV, shim process & require, skala layar MV dari area terlihat")
 
 # 7) APK LÖVE nyata

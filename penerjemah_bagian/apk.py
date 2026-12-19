@@ -1033,6 +1033,17 @@ JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics
     try{if(G._canvas){G._updateRealScale();G._updateAllElements();}}catch(e){}}
     pas();if(window.addEventListener){window.addEventListener('load',function(){pas();
       try{if(window.Graphics&&Graphics._canvas){Graphics._updateRealScale();Graphics._updateAllElements();}}catch(e){}},false);}
+    // Penjaga: plugin resolusi/layar penuh bisa mengganti _updateRealScale sendiri. Bila kanvas tetap lebih besar dari
+    // area yang terlihat, skalanya diperkecil sampai pas (berapa pun cara skala itu dihitung).
+    function vp(){var d=document.documentElement||{},w=Math.min(d.clientWidth||1e9,window.innerWidth||1e9),
+      h=Math.min(d.clientHeight||1e9,window.innerHeight||1e9),q=window.visualViewport;
+      if(q&&q.width&&q.height){w=Math.min(w,q.width);h=Math.min(h,q.height);}return [w,h];}
+    function jaga(){var G=window.Graphics;if(!G||!G._canvas||!G._updateAllElements||!G._canvas.getBoundingClientRect)return;
+      var r=G._canvas.getBoundingClientRect(),v=vp();if(!r||!r.width||!r.height||v[0]>=1e9)return;
+      if(r.width>v[0]+2||r.height>v[1]+2){var k=Math.min(v[0]/r.width,v[1]/r.height);
+        G._realScale=(G._realScale||1)*k;try{G._updateAllElements();}catch(e){}}}
+    window.__ngertiPasLayar=jaga;setInterval(jaga,700);
+    if(window.addEventListener)window.addEventListener('resize',function(){setTimeout(jaga,60);},false);
   })();"""
 
 

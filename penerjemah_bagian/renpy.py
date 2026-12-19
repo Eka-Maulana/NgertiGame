@@ -17,51 +17,57 @@ RPY_JENIS_UI = {"nama", "menu", "sistem"}     # teks di luar dialog: ditukar lew
 RPY_LOADER_ISI = '''# Dibuat otomatis oleh penerjemah.py.
 # Untuk membatalkan terjemahan: hapus file ini dan tl_indonesia.json (atau pakai menu Pulihkan).
 init -999 python:
-    import json as _tl_json
-    _tl_f = renpy.file("tl_indonesia.json")
-    try:
-        _tl_raw = _tl_f.read()
-    finally:
-        _tl_f.close()
-    if not isinstance(_tl_raw, type(u"")):
-        _tl_raw = _tl_raw.decode("utf-8")
-    _tl_data = _tl_json.loads(_tl_raw)
-    _tl_prev = config.say_menu_text_filter
-
-    def _tl_filter(s):
-        if _tl_prev is not None:
-            s = _tl_prev(s)
-        try:
-            return _tl_data.get(s, s)
-        except Exception:
-            return s
-
-    config.say_menu_text_filter = _tl_filter
-
-    # Teks UI (nama karakter, tombol & teks di screen, renpy.notify) ditukar saat ditampilkan.
-    try:
-        _tl_f = renpy.file("tl_indonesia_ui.json")
+    def _tl_pasang():
+        import json as _tl_json
+        _tl_f = renpy.file("tl_indonesia.json")
         try:
             _tl_raw = _tl_f.read()
         finally:
             _tl_f.close()
         if not isinstance(_tl_raw, type(u"")):
             _tl_raw = _tl_raw.decode("utf-8")
-        _tl_ui = _tl_json.loads(_tl_raw)
-    except Exception:
-        _tl_ui = {}
-    _tl_prev_rt = config.replace_text
+        _tl_data = _tl_json.loads(_tl_raw)
+        _tl_prev = config.say_menu_text_filter
 
-    def _tl_ganti(s):
-        if _tl_prev_rt is not None:
-            s = _tl_prev_rt(s)
+        def _tl_filter(s):
+            if _tl_prev is not None:
+                s = _tl_prev(s)
+            try:
+                return _tl_data.get(s, s)
+            except Exception:
+                return s
+
+        config.say_menu_text_filter = _tl_filter
+
+        # Teks UI (nama karakter, tombol & teks di screen, renpy.notify) ditukar saat ditampilkan.
         try:
-            return _tl_ui.get(s, s)
+            _tl_f = renpy.file("tl_indonesia_ui.json")
+            try:
+                _tl_raw = _tl_f.read()
+            finally:
+                _tl_f.close()
+            if not isinstance(_tl_raw, type(u"")):
+                _tl_raw = _tl_raw.decode("utf-8")
+            _tl_ui = _tl_json.loads(_tl_raw)
         except Exception:
-            return s
+            _tl_ui = {}
+        _tl_prev_rt = config.replace_text
 
-    if _tl_ui:
-        config.replace_text = _tl_ganti
+        def _tl_ganti(s):
+            if _tl_prev_rt is not None:
+                s = _tl_prev_rt(s)
+            try:
+                return _tl_ui.get(s, s)
+            except Exception:
+                return s
+
+        if _tl_ui:
+            config.replace_text = _tl_ganti
+
+    try:
+        _tl_pasang()
+    except Exception:
+        pass      # terjemahan gagal dimuat: game tetap jalan dengan teks asli
 '''
 
 
@@ -662,11 +668,25 @@ def _cari_templat_rpyc(root):
     return init, py
 
 
-def _ganti_state(st, ganti, diri):
+def _hash32(s):
+    """hash32 Ren'Py (FNV-1a 32-bit per code point): kunci cache bytecode PyCode di Ren'Py 8 baru."""
+    rv = 0x811c9dc5
+    for c in s:
+        rv = ((rv ^ ord(c)) * 0x01000193) & 0xFFFFFFFF
+    return rv
+
+
+def _ganti_state(st, ganti, diri, wajib=()):
     """Salin state node (dict atau tuple berisi dict) dengan nilai kunci tertentu diganti. Kunci bytes (Ren'Py 7)
-    tetap bytes. Objek lain di state (node tetangga dsb.) dikosongkan agar tidak ikut terbawa."""
+    tetap bytes. Objek lain di state (node tetangga dsb.) dikosongkan agar tidak ikut terbawa. Kunci di `wajib`
+    ditambahkan bila tidak ada di contoh (Ren'Py 8 tidak menyimpan nilai bawaan, mis. priority 0)."""
     def satu(d):
         baru = {}
+        pakai_bytes = bool(d) and all(isinstance(k, bytes) for k in d)
+        ada = {(k.decode("latin1") if isinstance(k, bytes) else k) for k in d}
+        for kk in wajib:
+            if kk not in ada:
+                baru[kk.encode("latin1") if pakai_bytes else kk] = ganti[kk]
         for k, v in d.items():
             kk = k.decode("latin1") if isinstance(k, bytes) else k
             if kk in ganti:
@@ -679,7 +699,7 @@ def _ganti_state(st, ganti, diri):
         return baru
     if isinstance(st, dict):
         return satu(st)
-    if isinstance(st, tuple):
+    if isinstance(st, tuple) and any(isinstance(x, dict) for x in st):
         return tuple(satu(x) if isinstance(x, dict) else x for x in st)
     raise ValueError("bentuk state node tidak dikenal")
 
@@ -711,6 +731,10 @@ def renpy_buat_rpyc(templat_rpyc, sumber_rpy, nama_rpy, prioritas=-999):
     lok = pc_st[2] if isinstance(pc_st[2], tuple) and len(pc_st[2]) >= 2 else (contoh_fn, 1)
     pc_st[1] = kode
     pc_st[2] = (_seperti(lok[0], "game/" + nama_rpy), baris_kode) + tuple(lok[2:])
+    if len(pc_st) >= 6:
+        pc_st[5] = _hash32(kode)       # hashcode milik contoh -> Ren'Py bisa memakai bytecode kode contoh (salah)
+    if len(pc_st) >= 7:
+        pc_st[6] = 0                   # col_offset
     pc = _kelas_keluar(t_py.__dict__["code"])()
     pc._st = tuple(pc_st)
 
@@ -723,12 +747,19 @@ def renpy_buat_rpyc(templat_rpyc, sumber_rpy, nama_rpy, prioritas=-999):
 
     py = _kelas_keluar(t_py)()
     py._st = _ganti_state(t_py._rek_st, {"code": pc, "filename": fn, "linenumber": baris_kode - 1,
-                                         "name": nama_node(2), "next": None}, py)
+                                         "name": nama_node(2), "next": None}, py,
+                          wajib=("code", "filename", "name"))
     ini = _kelas_keluar(t_init)()
     ini._st = _ganti_state(t_init._rek_st, {"block": [py], "priority": prioritas, "filename": fn,
-                                            "linenumber": baris_kode - 1, "name": nama_node(1), "next": None}, ini)
+                                            "linenumber": baris_kode - 1, "name": nama_node(1), "next": None}, ini,
+                           wajib=("block", "priority", "filename", "name"))
+    # Data file: hanya versi & kunci. Isi lain milik file contoh (galat parse tertunda, daftar ekspresi) tidak boleh
+    # ikut: Ren'Py mengompilasi ekspresi itu saat memuat skrip ini, dan bentuk tiruannya membuat game tertutup paksa.
+    data_baru = {k: v for k, v in data[0].items() if (k.decode("latin1") if isinstance(k, bytes) else k) in ("version", "key")}
+    if not any((k.decode("latin1") if isinstance(k, bytes) else k) == "version" for k in data_baru):
+        raise ValueError("versi skrip tidak ada di .rpyc game")
     buf = io.BytesIO()
-    _PicklerRpyc(buf, 2).dump((dict(data[0]), [ini]))
+    _PicklerRpyc(buf, 2).dump((data_baru, [ini]))
     isi = zlib.compress(buf.getvalue(), 9)
     kepala_rpc = b"RENPY RPC2" + struct.pack("<III", 1, 10 + 24, len(isi)) + struct.pack("<III", 0, 0, 0)
     return kepala_rpc + isi + hashlib.md5(sumber_rpy.encode("utf-8")).digest()
