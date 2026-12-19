@@ -131,4 +131,51 @@ _, out = jalan(P.gd_lapor_bahasa, src4, {"a.en.translation": (en, {})}, ["es (2)
 assert "tabel yang kamu terjemahkan [en], ikut diisi [es (2)]; bahasa cadangan proyek: es" in out, out
 assert "Skrip game mengatur bahasanya sendiri" in out and "menu.gdc" in out, out
 ok("Godot: bahasa cadangan/uji proyek dan set_locale di skrip dilaporkan saat Inject")
+# 7) Baris yang belum diterjemahkan tidak lagi diam-diam tampil dalam bahasa asli: dilaporkan saat Inject
+g2 = os.path.join(R, "GameGd2", "assets")
+os.makedirs(os.path.join(g2, "data"))
+open(os.path.join(g2, "project.binary"), "wb").write(b"ECFG\0\0\0\0")
+open(os.path.join(g2, "data", "cerita.json"), "w", encoding="utf-8").write(
+    json.dumps({"lines": [{"text": "However, the peace did not last."}, {"text": "The bridge is gone now."},
+                          {"text": "This peace was shattered by a sudden conflict..."}]}))
+pr2 = P.Proyek(os.path.join(R, "GameGd2"))
+pr2.engine, pr2.root, pr2.kemasan = "GODOT", g2, None
+es2 = P.godot_ekstrak(pr2)
+for e in es2:
+    e["translation"] = {"The bridge is gone now.": "Jembatannya sudah hilang.",
+                        "This peace was shattered by a sudden conflict...":
+                            "This peace was shattered by a sudden conflict..."}.get(e["original"], "")
+P.simpan_teks(pr2, {"engine": "GODOT", "varian": "", "entries": es2})
+hasil, out = jalan(P.aksi_inject, pr2, None)
+f_b = os.path.join(pr2.kerja, "inject_belum_diterjemahkan.txt")
+assert hasil is True and "2 baris belum diterjemahkan" in out and os.path.exists(f_b), out
+isi_b = open(f_b, encoding="utf-8").read()
+assert "However, the peace" in isi_b and "This peace was shattered" in isi_b and "bridge" not in isi_b, isi_b
+assert P.baca_status_inject(pr2)["terakhir"]["belum_diterjemahkan"] == 2
+for e in es2:
+    e["translation"] = e["translation"] if e["translation"] and e["translation"] != e["original"] else "ID " + e["original"]
+P.simpan_teks(pr2, {"engine": "GODOT", "varian": "", "entries": es2})
+hasil, out = jalan(P.aksi_inject, pr2, None)
+assert "belum diterjemahkan" not in out and not os.path.exists(f_b), out
+ok("baris yang belum diterjemahkan dilaporkan saat Inject (inject_belum_diterjemahkan.txt)")
+
+# 8) Unity: kalimat di field yang namanya tidak dikenal dilaporkan dengan saran allow_field
+tree = {"m_Name": "Bab1", "text": "Hello there, my good friend.",
+        "rows": [{"strings": ["Text", "", "However, this peace was shattered by a sudden conflict."]},
+                 {"strings": ["Text", "", "Soon after the king heard about it."]}],
+        "speaker": "The Golden King of the realm", "voicePath": "voice/bab1/a01.ogg"}
+_, isi_t = P.unity_teks_mb(tree, "en")
+diambil = {json.dumps(j, ensure_ascii=False) for j, *_ in isi_t}
+lain = P.kalimat_field_lain(tree, diambil)
+assert [f for f, _ in lain] == ["strings", "strings"], lain
+fl = {}
+for f, t in lain:
+    fl.setdefault(f, [0, t])[0] += 1
+_, out = jalan(P.lapor_field_lain, fl)
+assert "2 kalimat tidak diambil" in out and "allow_field: strings" in out and "However, this peace" in out, out
+lain_b = {}
+P.mb_entri_bernama("x::1", ([(40, 48, "This peace was shattered by a sudden conflict...", "commands[0].sentence"),
+                             (96, 20, "Hello there my friend", "text")], []), (), lain_b)
+assert list(lain_b) == ["sentence"] and lain_b["sentence"][0] == 1, lain_b
+ok("Unity: kalimat di field yang tidak dikenal dilaporkan dengan saran allow_field")
 print("LULUS tes_inject_diam")

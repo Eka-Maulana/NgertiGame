@@ -340,6 +340,52 @@ def _jelajah_tree(v, jalur, out, kunci=""):
             _jelajah_tree(x, jalur + [i], out, kunci)
 
 
+def mirip_kalimat(t):
+    """String yang jelas kalimat tampilan (>= 3 kata berhuruf, bukan id/jalur): dipakai untuk melaporkan teks
+    yang tidak diambil karena nama field-nya tidak dikenal."""
+    s = (t or "").strip()
+    if len(s) < 8 or nilai_bukan_teks(s) or RE_JALUR_FILE.search(s) or s[:1] in "{[<":
+        return False
+    kata = re.findall(r"[^\W\d_]{2,}", s)
+    return len(kata) >= 3 and sum(c.isalpha() for c in s) >= 0.5 * len(s.replace(" ", ""))
+
+
+def kalimat_field_lain(tree, diambil):
+    """MonoBehaviour typetree: kalimat di field yang tidak diambil -> [(nama_field, teks)]. diambil: set jalur json."""
+    out = []
+
+    def jalan(v, jalur, kunci):
+        if isinstance(v, str):
+            k = kunci.lower()
+            if k in FIELD_LEWATI or k in ("m_name", "m_script") or kunci.lower().lstrip("_") in KUNCI_NAMA:
+                return
+            if json.dumps(jalur, ensure_ascii=False) not in diambil and mirip_kalimat(v):
+                out.append((kunci or "?", v))
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                if k not in ("m_Script", "m_GameObject", "m_PathID", "m_FileID", "m_Name"):
+                    jalan(x, jalur + [k], k)
+        elif isinstance(v, list) and len(v) <= 20000:
+            for i, x in enumerate(v):
+                jalan(x, jalur + [i], kunci)
+    jalan(tree, [], "")
+    return out
+
+
+def lapor_field_lain(lain):
+    """lain: Counter {field: [jumlah, contoh]} -> cetak saran allow_field."""
+    if not lain:
+        return
+    urut = sorted(lain.items(), key=lambda x: -x[1][0])
+    bagian = []
+    for f, (n, contoh) in urut[:4]:
+        bagian.append('%s (%dx, mis. "%s")' % (f, n, re.sub(r"\s+", " ", contoh).strip()[:50]))
+    print(f"  [Info] {sum(v[0] for _, v in urut)} kalimat tidak diambil karena nama field-nya tidak dikenal sebagai teks: "
+          + "; ".join(bagian))
+    print(f"         Bila itu teks yang tampil di game, tambahkan 'allow_field: {urut[0][0]}' di aturan_unity.txt "
+          "(folder kerja game) lalu Ambil teks lagi.")
+
+
 def _tree_ambil(tree, jalur):
     for k in jalur:
         tree = tree[k]
@@ -1109,14 +1155,18 @@ def mb_biner_bernama(obj, raw, letak_mono):
         return None
 
 
-def mb_entri_bernama(berkas, hasil, paksa=()):
-    """(string, byte_array) bernama -> [(path, teks, jenis, field, dirujuk)]."""
+def mb_entri_bernama(berkas, hasil, paksa=(), lain=None):
+    """(string, byte_array) bernama -> [(path, teks, jenis, field, dirujuk)]. lain: dict field -> [jumlah, contoh]
+    untuk kalimat yang tidak diambil karena nama field-nya tidak dikenal."""
     teks, byte_arr = hasil
     out = []
     for o, u, t, jalur in teks:
         daun = re.sub(r"\[\d+\]", "", jalur).split(".")[-1]
         dipaksa = bool(_nama_field(daun) & set(paksa))
         if not t.strip() or not (dipaksa or field_teks_layak(daun)):
+            if lain is not None and t.strip() and daun.lower() not in FIELD_LEWATI \
+                    and daun.lower().lstrip("_") not in KUNCI_NAMA and mirip_kalimat(t):
+                lain.setdefault(daun, [0, t])[0] += 1
             continue
         if not dipaksa and (nilai_bukan_teks(t) or not re.search(r"[^\W\d_]", t)):
             continue
@@ -1949,6 +1999,7 @@ def unity_ekstrak(pr):
     if at["salah"]:
         print(f"  [!] aturan_unity.txt: {len(at['salah'])} baris tidak dikenali, diabaikan: " + "; ".join(at["salah"][:3]))
     ditolak = Counter()
+    field_lain = {}
 
     def tambah(e, obj, nama=""):
         w = _wadah_obj(obj)
@@ -2015,7 +2066,7 @@ def unity_ekstrak(pr):
                         raw_b = obj.get_raw_data()
                         bernama = mb_biner_bernama(obj, raw_b, letak_mono)
                         if bernama is not None:
-                            isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"])
+                            isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"], field_lain)
                             statistik["MonoBehaviour tanpa typetree (nama field dari DLL)"] += 1 if isi_b else 0
                         else:
                             isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)]
@@ -2054,6 +2105,10 @@ def unity_ekstrak(pr):
                     sudah = {json.dumps(j) for j, *_ in isi}
                     isi += [(j, v, "dialog", "") for j, v in _tree_field_paksa(tree, set(at["allow_field"]))
                             if json.dumps(j) not in sudah]
+                if jenis_s == "mb":
+                    diambil = {json.dumps(j, ensure_ascii=False) for j, *_ in isi}
+                    for f_l, t_l in kalimat_field_lain(tree, diambil):
+                        field_lain.setdefault(f_l, [0, t_l])[0] += 1
                 if isi:
                     statistik["I2 Localization" if jenis_s.startswith("i2") else "MonoBehaviour"] += 1
                 for jalur, v, kind, pem in isi:
@@ -2098,6 +2153,7 @@ def unity_ekstrak(pr):
                 ditolak[r] += 1
             else:
                 entries.append(e)
+    lapor_field_lain(field_lain)
     if ditolak:
         print(f"  aturan_unity.txt: {sum(ditolak.values())} baris tidak diambil ("
               + ", ".join(f"{n}x {a}" for a, n in ditolak.most_common(4)) + ")")
