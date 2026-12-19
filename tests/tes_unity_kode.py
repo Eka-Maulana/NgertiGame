@@ -463,4 +463,58 @@ assert P.glyph_hilang(pr9, es9) == []
 os.remove(P.file_font_tmp(pr9))
 assert P.glyph_hilang(pr9, es9) == []
 ok("TMP: huruf yang tidak ada di font (termasuk fallback) dilaporkan dan ditandai 'cek', font dinamis/tak ada dilewati")
+# ---------- 10) ForceText YAML (tanpa PyYAML) ----------
+yaml_prefab = """%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &100
+GameObject:
+  m_Name: TitleCanvas
+  m_TagString: Untagged
+--- !u!114 &200
+MonoBehaviour:
+  m_GameObject: {fileID: 100}
+  m_Script: {fileID: 11500000, guid: 0123456789abcdef0123456789abcdef, type: 3}
+  m_Name:
+  m_text: Start a new adventure
+  # komentar penulis tetap ada
+  dialogText: 'It''s a long road,
+
+    but we keep going.'
+  description: "Line one\\nLine two \\u00e9"
+  tooltip: Press the button
+    to begin the game
+  spriteName: hero_idle_01
+  lines:
+  - speaker: Rina
+    text: Good morning!
+  - speaker: Ken
+    text: "Morning."
+"""
+g10 = os.path.join(R, "GameYAML", "Game_Data", "Scenes"); os.makedirs(g10)
+open(os.path.join(g10, "Title.prefab"), "w", newline="").write(yaml_prefab)
+open(os.path.join(g10, "biner.prefab"), "wb").write(b"UnityFS\0" + b"\0" * 40)
+nilai = {j: v for a, b, v, j, k in P.yaml_unity_ambil(yaml_prefab)}
+assert nilai["MonoBehaviour.dialogText"] == "It's a long road,\nbut we keep going." and nilai["MonoBehaviour.description"] == "Line one\nLine two é"
+assert nilai["MonoBehaviour.tooltip"] == "Press the button to begin the game" and [v for a, b, v, j, k in P.yaml_unity_ambil(yaml_prefab) if j.endswith("lines.text")] == ["Good morning!", "Morning."]
+pr10 = P.Proyek(os.path.join(R, "GameYAML")); pr10.root = pr10.folder
+ent10 = P.yaml_ekstrak(pr10)
+asli10 = [e["original"] for e in ent10]
+assert asli10 == ["Start a new adventure", "It's a long road,\nbut we keep going.", "Line one\nLine two é",
+                  "Press the button to begin the game", "Good morning!", "Morning."], asli10
+assert all(P.yaml_entri(e) for e in ent10) and P.bagian_untuk(ent10[0], "UNITY")[0] == "dialog/Game_Data_Scenes_Title.prefab_Kumpulan_001.json"
+tl10 = {"Start a new adventure": "Mulai petualangan baru", "It's a long road,\nbut we keep going.": "Jalannya panjang,\n\"tapi\" kita terus.",
+        "Good morning!": "Selamat pagi!"}
+for e in ent10:
+    e["translation"] = tl10.get(e["original"], e["original"])
+lap10 = P.Laporan()
+assert P.yaml_inject(pr10, ent10, lap10) == 1 and lap10.dipakai == 3
+baru10 = open(os.path.join(g10, "Title.prefab"), newline="").read()
+assert "# komentar penulis tetap ada" in baru10 and "  - speaker: Rina\n    text: \"Selamat pagi!\"" in baru10
+assert {j: v for a, b, v, j, k in P.yaml_unity_ambil(baru10)}["MonoBehaviour.dialogText"] == 'Jalannya panjang,\n"tapi" kita terus.'
+assert "m_Script: {fileID: 11500000, guid: 0123456789abcdef0123456789abcdef, type: 3}" in baru10 and "spriteName: hero_idle_01" in baru10
+assert [e["original"] for e in P.yaml_ekstrak(pr10)] == asli10, "Ekstrak ulang membaca file asli"
+P.SET["unity_force_text"] = False
+assert P.yaml_ekstrak(pr10) == []
+P.SET["unity_force_text"] = True
+ok("ForceText YAML: teks diambil per nama field, disuntik per baris (komentar & baris lain utuh), tanpa PyYAML")
 print("LULUS")

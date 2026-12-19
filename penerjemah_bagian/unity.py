@@ -1425,6 +1425,248 @@ def laporkan_glyph_tmp(pr, entries):
     return n
 
 
+# --- Unity ForceText (YAML teks): .prefab/.unity/.asset yang diawali %YAML. Murni Python, tanpa PyYAML ---
+# Diurai per baris: hanya nilai string yang diganti, baris lain (termasuk komentar) tidak disentuh.
+_RE_YAML_KEY = re.compile(r"^(\s*(?:-\s+)?)([A-Za-z_][\w.]*)\s*:(?:\s+(.*))?$")
+_RE_YAML_DOK = re.compile(r"^--- !u!(\d+) &(-?\d+)")
+YAML_EKSTENSI = (".prefab", ".unity", ".asset", ".assets")
+
+
+def _yaml_dq(s):
+    out, i = [], 0
+    esc = {"n": "\n", "t": "\t", "\\": "\\", '"': '"', "/": "/", "r": "\r", "0": "\0", " ": " "}
+    while i < len(s):
+        c = s[i]
+        if c == "\\" and i + 1 < len(s):
+            d = s[i + 1]
+            if d in esc:
+                out.append(esc[d])
+                i += 2
+                continue
+            if d in "xuU":
+                n = {"x": 2, "u": 4, "U": 8}[d]
+                out.append(chr(int(s[i + 2:i + 2 + n], 16)))
+                i += 2 + n
+                continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _yaml_lipat(br):
+    """Baris lanjutan YAML -> teks: pindah baris jadi spasi, baris kosong jadi pindah baris."""
+    out = ""
+    for k, b in enumerate(br):
+        b = b.strip() if k else b.rstrip()
+        if not b:
+            out += "\n"
+        elif out and not out.endswith("\n"):
+            out += " " + b
+        else:
+            out += b
+    return out
+
+
+def _yaml_akhir_kutip(s, q):
+    """Posisi kutip penutup skalar berkutip (isi tanpa kutip pembuka) atau -1."""
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if q == "'" and c == "'":
+            if s[i + 1:i + 2] == "'":
+                i += 2
+                continue
+            return i
+        if q == '"':
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                return i
+        i += 1
+    return -1
+
+
+def yaml_unity_ambil(teks):
+    """-> [(baris_awal, baris_akhir, nilai, jalur_field, kelas_unity)] nilai string skalar di YAML ForceText."""
+    br = teks.split("\n")
+    out, tumpuk, kelas, i = [], [], 0, 0
+    while i < len(br):
+        b = br[i].rstrip("\r")
+        m = _RE_YAML_DOK.match(b)
+        if m:
+            kelas, tumpuk = int(m.group(1)), []
+            i += 1
+            continue
+        m = _RE_YAML_KEY.match(b)
+        if not m or b.lstrip().startswith("#"):
+            i += 1
+            continue
+        lekuk = len(m.group(1))
+        while tumpuk and tumpuk[-1][0] >= lekuk:
+            tumpuk.pop()
+        kunci, nilai = m.group(2), m.group(3)
+        jalur = ".".join([k for _, k in tumpuk] + [kunci])
+        if nilai is None or nilai == "":
+            tumpuk.append((lekuk, kunci))
+            i += 1
+            continue
+        akhir = i
+        v = nilai
+        if v.startswith(("'", '"')):
+            q = v[0]
+            isi = [v[1:]]
+            while _yaml_akhir_kutip("\n".join(isi), q) < 0 and akhir + 1 < len(br):
+                akhir += 1
+                isi.append(br[akhir].rstrip("\r"))
+            gabung = "\n".join(isi)
+            k = _yaml_akhir_kutip(gabung, q)
+            if k < 0:
+                i += 1
+                continue
+            v = _yaml_lipat(gabung[:k].split("\n"))
+            v = v.replace("''", "'") if q == "'" else _yaml_dq(v)
+        elif v.startswith(("{", "[", "|", ">", "&", "*", "!")):
+            i += 1
+            continue
+        else:
+            isi = [v]
+            while akhir + 1 < len(br):
+                nx = br[akhir + 1].rstrip("\r")
+                if nx.strip() and (len(nx) - len(nx.lstrip()) <= lekuk or _RE_YAML_KEY.match(nx) or
+                                   nx.lstrip().startswith(("- ", "#", "---"))):
+                    break
+                if not nx.strip() and (akhir + 2 >= len(br) or not br[akhir + 2].strip()):
+                    break
+                akhir += 1
+                isi.append(nx)
+            while len(isi) > 1 and not isi[-1].strip():
+                isi.pop()
+                akhir -= 1
+            v = _yaml_lipat(isi)
+            if re.search(r"\s#", v):
+                v = re.split(r"\s+#", v, 1)[0]
+        out.append((i, akhir, v, jalur, kelas))
+        i = akhir + 1
+    return out
+
+
+def _yaml_tulis_nilai(t):
+    s = t.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    return '"' + "".join(c if ord(c) >= 32 else f"\\x{ord(c):02x}" for c in s) + '"'
+
+
+def yaml_unity_ganti(teks, ganti):
+    """ganti: {baris_awal: teks_baru} -> teks YAML baru (nilai ditulis sebagai string berkutip ganda satu baris)."""
+    br = teks.split("\n")
+    posisi = {a: (a, b) for a, b, *_ in yaml_unity_ambil(teks)}
+    for a in sorted(ganti, reverse=True):
+        a0, b0 = posisi[a]
+        m = _RE_YAML_KEY.match(br[a0].rstrip("\r"))
+        cr = "\r" if br[b0].endswith("\r") else ""
+        br[a0:b0 + 1] = [f"{m.group(1)}{m.group(2)}: {_yaml_tulis_nilai(ganti[a])}{cr}"]
+    return "\n".join(br)
+
+
+def yaml_layak(v, jalur):
+    daun = re.sub(r"\[\d+\]", "", jalur).split(".")[-1]
+    return field_teks_layak(daun) and bool(v.strip()) and not nilai_bukan_teks(v) and bool(re.search(r"[^\W\d_]", v))
+
+
+def yaml_berkas(pr):
+    if not SET.get("unity_force_text", True):
+        return []
+    out = []
+    for r, ds, fs in os.walk(pr.root):
+        ds[:] = [x for x in ds if not x.startswith(("_", "."))]
+        for f in sorted(fs):
+            if not f.lower().endswith(YAML_EKSTENSI):
+                continue
+            p = os.path.join(r, f)
+            try:
+                with open(p, "rb") as fh:
+                    if fh.read(5) != b"%YAML":
+                        continue
+            except OSError:
+                continue
+            out.append((os.path.relpath(p, pr.root).replace(os.sep, "/"), p))
+    return out
+
+
+def _yaml_baca(pr, p):
+    asli = pr._dest(p)
+    with open(asli if os.path.exists(asli) else p, encoding="utf-8-sig", newline="") as fh:
+        return fh.read()
+
+
+def yaml_ekstrak(pr):
+    """YAML ForceText -> entri; dikumpulkan ke dialog/<file> Kumpulan NNN."""
+    out = []
+    for rel, p in yaml_berkas(pr):
+        try:
+            teks = _yaml_baca(pr, p)
+        except (OSError, UnicodeDecodeError):
+            continue
+        n = 0
+        dasar = os.path.basename(rel)
+        folder = os.path.dirname(rel)
+        for a, b, v, jalur, kelas in yaml_unity_ambil(teks):
+            if not yaml_layak(v, jalur):
+                continue
+            e = entri(rel, f"ym/{a}", v, "dialog")
+            e["field"] = jalur
+            e["grup"] = f"{dasar} ({jalur.split('.')[-1]})"
+            e["kel"] = (folder + "/" if folder else "") + f"{dasar} Kumpulan {n // MAKS_KUMPULAN_UNITY + 1:03d}"
+            out.append(e)
+            n += 1
+    if out:
+        print(f"  Unity ForceText (YAML): {len(out)} teks dari file .prefab/.unity/.asset berformat teks.")
+    return out
+
+
+def yaml_entri(e):
+    return "::" not in e["file"] and str(e.get("path", "")).startswith("ym/")
+
+
+def yaml_inject(pr, entries, lap):
+    per = {}
+    for e in entries:
+        tl = terjemahan_valid(e, KODE_UNITY, lap)
+        if tl is not None:
+            per.setdefault(e["file"], []).append((e, tl))
+    n = 0
+    for rel, daftar in per.items():
+        p = os.path.join(pr.root, *rel.split("/"))
+        if not os.path.exists(p):
+            for e, _ in daftar:
+                lap.lewati(e, "file YAML tidak ada lagi")
+            continue
+        teks = _yaml_baca(pr, p)
+        ada = {a: v for a, b, v, *_ in yaml_unity_ambil(teks)}
+        gg = {}
+        for e, tl in daftar:
+            a = int(e["path"][3:])
+            if ada.get(a) != e["original"]:
+                lap.lewati(e, "isi file YAML berubah (ekstrak ulang)")
+                continue
+            gg[a] = tl
+        if not gg:
+            continue
+        baru = yaml_unity_ganti(teks, gg)
+        hasil = [(j, v) for a, b, v, j, k in yaml_unity_ambil(baru)]
+        harap = [(j, gg.get(a, v)) for a, b, v, j, k in yaml_unity_ambil(teks)]
+        if hasil != harap:
+            for e, _ in daftar:
+                lap.lewati(e, f"{rel}: verifikasi YAML gagal -> asli dipakai")
+            continue
+        pr.cadangkan(p)
+        with open(p, "w", encoding="utf-8", newline="") as fh:
+            fh.write(baru)
+        lap.dipakai += len(gg)
+        n += 1
+    return n
+
+
 def unity_ekstrak(pr):
     unitypy()
     src = UnitySumber(pr)
@@ -1572,7 +1814,7 @@ def unity_ekstrak(pr):
               f"{tanpa_tree_ok[0]} di antaranya berisi teks yang ditemukan lewat pindai biner "
               "(panjang & padding 4-byte ditulis ulang saat Inject).")
     kode = il2cpp_ekstrak(pr) if pr.unity_info["backend"] == "IL2CPP" and SET.get("unity_teks_kode", True) else []
-    kode += mono_ekstrak(pr) + uitk_ekstrak_lepas(pr) + sa_ekstrak(pr)
+    kode += mono_ekstrak(pr) + uitk_ekstrak_lepas(pr) + sa_ekstrak(pr) + yaml_ekstrak(pr)
     if kode:
         for e in kode:
             r = aturan_unity_tolak(at, e)
@@ -2010,11 +2252,12 @@ def unity_inject(pr, entries, lap):
     lit = [e for e in entries if e["file"].endswith("::lit")]
     us = [e for e in entries if e["file"].endswith("::us")]
     sa = [e for e in entries if sa_entri(e)]
+    ym = [e for e in entries if yaml_entri(e)]
     ui = [e for e in entries if "::" not in e["file"] and e["file"].lower().endswith((".uxml", ".uss")) and not sa_entri(e)]
-    id_ui = {id(e) for e in ui + sa}
+    id_ui = {id(e) for e in ui + sa + ym}
     entries = [e for e in entries if not e["file"].endswith(("::lit", "::us")) and id(e) not in id_ui]
     n_lit = (il2cpp_inject(pr, lit, lap) if lit else 0) + (mono_inject(pr, us, lap) if us else 0) + \
-        (uitk_inject_lepas(pr, ui, lap) if ui else 0) + (sa_inject(pr, sa, lap) if sa else 0)
+        (uitk_inject_lepas(pr, ui, lap) if ui else 0) + (sa_inject(pr, sa, lap) if sa else 0) + (yaml_inject(pr, ym, lap) if ym else 0)
     per_berkas = {}
     for e in entries:
         tl = terjemahan_valid(e, pola, lap)
