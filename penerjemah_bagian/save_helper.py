@@ -1347,6 +1347,20 @@ def aksi_inject(pr, aktif=False):
             print(f"  - {jml}x {alasan}")
     elif os.path.exists(f_lewat):
         os.remove(f_lewat)                     # laporan Inject sebelumnya tidak berlaku lagi (dulu tertinggal & menyesatkan)
+    belum = [e for e in entries if not e.get("dilewati") and
+             (not (e.get("translation") or "").strip() or e["translation"] == e["original"])]
+    f_belum = os.path.join(pr.kerja, "inject_belum_diterjemahkan.txt")
+    if belum:
+        with open(f_belum, "w", encoding="utf-8") as o:
+            o.write("Baris ini belum punya terjemahan (kosong atau sama dengan asli), jadi teks asli yang tampil di game.\n"
+                    "Terjemahkan lewat editor atau jalankan Terjemahkan lagi, lalu Inject ulang.\n\n")
+            o.write("\n".join(f"{e.get('file')} | {e.get('path')} | " + re.sub(r"\s+", " ", e["original"])[:120]
+                               for e in belum))
+        contoh = "; ".join('"' + re.sub(r"\s+", " ", e["original"]).strip()[:40] + '"' for e in belum[:3])
+        print(f"[!] {len(belum)} baris belum diterjemahkan, jadi teks aslinya tetap tampil di game (mis. {contoh}). "
+              f"Daftarnya: {f_belum}")
+    elif os.path.exists(f_belum):
+        os.remove(f_belum)
     if tidak_aktif:
         print(f"[!] {len(tidak_aktif)} baris yang sudah diterjemahkan TIDAK di-inject karena bagiannya tidak dipilih: "
               + ", ".join(sorted({b for b, _ in tidak_aktif})[:4]) + (" ..." if len({b for b, _ in tidak_aktif}) > 4 else ""))
@@ -1355,7 +1369,14 @@ def aksi_inject(pr, aktif=False):
                        "alasan": ringkas_alasan_dilewati(lap.dilewati), "tidak_aktif": len(tidak_aktif)}
     titik = simpan_titik_pulih(pr, aktif)
     st["aktif"] = aktif
+    st["terakhir"] = {"waktu": time.strftime("%Y-%m-%d %H:%M:%S"), "engine": pr.engine, "dipakai": lap.dipakai,
+                      "file": n, "dilewati": len(lap.dilewati), "tidak_aktif": len(tidak_aktif), "gambar": ng,
+                      "belum_diterjemahkan": len(belum),
+                      "verifikasi_gagal": [r for r, _ in rusak][:20]}
     tulis_status_inject(pr, st)
+    if os.path.exists(os.path.join(pr.folder, APK_INFO)) and (lap.dipakai or ng) and not getattr(pr, "_jalankan_semua", False):
+        print("[!] Game ini dari APK: terjemahan baru ada di folder kerja, BELUM di game yang terpasang di HP. "
+              "Jalankan Kemas APK (menu K), lalu pasang APK hasilnya (pemasangan pertama: uninstall game asli dulu).")
     if titik:
         print(f"Titik pulih dibuat: {titik} (menu 4 untuk membatalkan / kembali ke titik ini)")
     return True

@@ -577,3 +577,189 @@ def renpy_inject(pr, entries, lap):
     print(f"  Ditulis: game/{RPY_LOADER}, game/{RPY_DATA} ({len(peta)} dialog unik)"
           + (f" dan game/{RPY_DATA_UI} ({len(peta_ui)} teks UI)" if peta_ui else "") + ". Skrip game tidak diubah.")
     return 3 if peta_ui else 2
+
+
+# ---------- loader .rpyc untuk APK ----------
+# Ren'Py di Android hanya memuat skrip .rpyc dari dalam APK: .rpy yang ada di assets dilewati (tidak dikompilasi),
+# sama seperti .rpy di dalam arsip .rpa. Loader terjemahan (.rpy) yang ikut dikemas jadi tidak pernah jalan.
+# Karena itu saat Kemas APK loader "dikompilasi" sendiri jadi .rpyc: bentuk node (Init + Python + PyCode) dan
+# data versinya disalin dari .rpyc milik game itu sendiri, jadi cocok dengan versi Ren'Py game tersebut.
+class _RekStub(_Stub):
+    """_Stub yang juga menyimpan state mentah (untuk ditiru saat membuat .rpyc baru)."""
+
+    def __setstate__(self, st):
+        self.__dict__["_rek_st"] = st
+        _Stub.__setstate__(self, st)
+
+
+class _UnpickleRek(_UnpickleRenpy):
+    _cache = {}
+
+    def _stub(self, module, name):
+        k = (module, name)
+        if k not in self._cache:
+            self._cache[k] = type(name, (_RekStub,), {"__module__": module, "_rpyc_global": (module, name)})
+        return self._cache[k]
+
+
+def _rpyc_muat_rek(path):
+    raw = _baca(path, "rb")
+    if raw[:10] == b"RENPY RPC2":
+        pos, slot_data = 10, {}
+        while True:
+            slot, start, panjang = struct.unpack("<III", raw[pos:pos + 12])
+            pos += 12
+            if slot == 0:
+                break
+            slot_data[slot] = raw[start:start + panjang]
+        raw = slot_data[1]
+    return _UnpickleRek(io.BytesIO(zlib.decompress(raw)), encoding="bytes").load()
+
+
+class _KeluarRpyc(object):
+    """Objek tiruan yang dipickle persis seperti node Ren'Py: NEWOBJ kelas modul.nama lalu BUILD state."""
+
+    def __reduce_ex__(self, proto):
+        return (copyreg.__newobj__, (type(self),), self._st)
+
+
+class _PicklerRpyc(pickle._Pickler):
+    def save_global(self, obj, name=None):
+        info = getattr(obj, "_rpyc_global", None) if isinstance(obj, type) else None
+        if info:
+            self.write(pickle.GLOBAL + (info[0] + "\n" + info[1] + "\n").encode("utf-8"))
+            self.memoize(obj)
+            return
+        return pickle._Pickler.save_global(self, obj, name)
+
+
+def _kelas_keluar(stub):
+    mod, nama = type(stub)._rpyc_global
+    return type(nama, (_KeluarRpyc,), {"_rpyc_global": (mod, nama)})
+
+
+def _cari_templat_rpyc(root):
+    """-> (node Init, node Python, PyCode) pertama di pohon .rpyc, atau None untuk yang tidak ada."""
+    init = py = None
+    tumpuk, dilihat = [root], set()
+    while tumpuk and not (init and py):
+        o = tumpuk.pop()
+        if isinstance(o, (list, tuple)):
+            tumpuk.extend(reversed(o))
+        elif isinstance(o, dict):
+            tumpuk.extend(reversed(list(o.values())))
+        elif isinstance(o, _RekStub) and id(o) not in dilihat:
+            dilihat.add(id(o))
+            kelas, d = type(o).__name__, o.__dict__
+            mod = type(o)._rpyc_global[0]
+            if mod == "renpy.ast" and "_rek_st" in d:
+                if kelas == "Init" and init is None and isinstance(d.get("block"), list):
+                    init = o
+                elif kelas == "Python" and py is None and isinstance(d.get("code"), _RekStub) \
+                        and isinstance(d["code"].__dict__.get("_rek_st"), tuple) and len(d["code"]._rek_st) >= 4:
+                    py = o
+            tumpuk.extend(reversed(list(d.values())))
+    return init, py
+
+
+def _ganti_state(st, ganti, diri):
+    """Salin state node (dict atau tuple berisi dict) dengan nilai kunci tertentu diganti. Kunci bytes (Ren'Py 7)
+    tetap bytes. Objek lain di state (node tetangga dsb.) dikosongkan agar tidak ikut terbawa."""
+    def satu(d):
+        baru = {}
+        for k, v in d.items():
+            kk = k.decode("latin1") if isinstance(k, bytes) else k
+            if kk in ganti:
+                v = ganti[kk]
+            elif kk == "statement_start":
+                v = diri
+            elif isinstance(v, _Stub) or (isinstance(v, (list, tuple, dict)) and kk not in ("name",)):
+                v = None if not isinstance(v, (list, tuple, dict)) else ({} if isinstance(v, dict) else type(v)())
+            baru[k] = v
+        return baru
+    if isinstance(st, dict):
+        return satu(st)
+    if isinstance(st, tuple):
+        return tuple(satu(x) if isinstance(x, dict) else x for x in st)
+    raise ValueError("bentuk state node tidak dikenal")
+
+
+def _seperti(contoh, teks):
+    """Teks dengan jenis yang sama dengan contoh (bytes untuk Ren'Py 7 lama, str untuk lainnya)."""
+    return teks.encode("utf-8") if isinstance(contoh, bytes) else teks
+
+
+def renpy_buat_rpyc(templat_rpyc, sumber_rpy, nama_rpy, prioritas=-999):
+    """Buat isi .rpyc berisi `init <prioritas> python:` + kode Python dari sumber_rpy (teks .rpy yang hanya berisi
+    satu blok init python). Bentuk node & data versi ditiru dari templat_rpyc (salah satu .rpyc game). -> bytes"""
+    data = _rpyc_muat_rek(templat_rpyc)
+    if not (isinstance(data, tuple) and len(data) >= 2 and isinstance(data[0], dict)):
+        raise ValueError("format .rpyc game tidak dikenal")
+    t_init, t_py = _cari_templat_rpyc(data[1])
+    if t_init is None or t_py is None:
+        raise ValueError("tidak ada blok 'init python' di skrip game untuk dijadikan contoh")
+    kepala = "init %d python:\n" % prioritas
+    if kepala not in sumber_rpy:
+        kepala = sumber_rpy.split("\n", 1)[0] + "\n"
+    kode = textwrap.dedent(sumber_rpy.split(kepala, 1)[1])
+    baris_kode = sumber_rpy.split(kepala, 1)[0].count("\n") + 2
+    contoh_fn = t_init.__dict__.get("filename") or t_py.__dict__.get("filename") or "game/x.rpy"
+    fn = _seperti(contoh_fn, "game/" + nama_rpy)
+    stamp = int(time.time())
+
+    pc_st = list(t_py.__dict__["code"]._rek_st)
+    lok = pc_st[2] if isinstance(pc_st[2], tuple) and len(pc_st[2]) >= 2 else (contoh_fn, 1)
+    pc_st[1] = kode
+    pc_st[2] = (_seperti(lok[0], "game/" + nama_rpy), baris_kode) + tuple(lok[2:])
+    pc = _kelas_keluar(t_py.__dict__["code"])()
+    pc._st = tuple(pc_st)
+
+    nama_contoh = t_py.__dict__.get("name")
+
+    def nama_node(n):
+        if isinstance(nama_contoh, tuple) and nama_contoh:
+            return (fn, stamp, n)
+        return _seperti(contoh_fn, "tl_indonesia_loader_%d_%d" % (stamp, n))
+
+    py = _kelas_keluar(t_py)()
+    py._st = _ganti_state(t_py._rek_st, {"code": pc, "filename": fn, "linenumber": baris_kode - 1,
+                                         "name": nama_node(2), "next": None}, py)
+    ini = _kelas_keluar(t_init)()
+    ini._st = _ganti_state(t_init._rek_st, {"block": [py], "priority": prioritas, "filename": fn,
+                                            "linenumber": baris_kode - 1, "name": nama_node(1), "next": None}, ini)
+    buf = io.BytesIO()
+    _PicklerRpyc(buf, 2).dump((dict(data[0]), [ini]))
+    isi = zlib.compress(buf.getvalue(), 9)
+    kepala_rpc = b"RENPY RPC2" + struct.pack("<III", 1, 10 + 24, len(isi)) + struct.pack("<III", 0, 0, 0)
+    return kepala_rpc + isi + hashlib.md5(sumber_rpy.encode("utf-8")).digest()
+
+
+def renpy_loader_rpyc_apk(pr, ubah):
+    """Kemas APK Ren'Py: tambahkan tl_indonesia_loader.rpyc di samping loader .rpy (lihat catatan di atas).
+    -> True bila tidak perlu atau berhasil, False bila gagal (APK tanpa loader .rpyc tidak akan menampilkan terjemahan)."""
+    rel_rpy = next((r for r in ubah if r.rsplit("/", 1)[-1].lower() == RPY_LOADER), None)
+    if rel_rpy is None:
+        return True
+    sumber = _baca(ubah[rel_rpy], encoding="utf-8")
+    galat = []
+    for rel, path, jenis in renpy_skrip(pr):
+        if jenis != "rpyc":
+            continue
+        try:
+            isi = renpy_buat_rpyc(path, sumber, RPY_LOADER)
+        except Exception as e:
+            galat.append(f"{rel}: {e}")
+            continue
+        out = os.path.join(pr.kerja, "_rpyc_apk", RPY_LOADER + "c")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "wb") as f:
+            f.write(isi)
+        ubah[rel_rpy + "c"] = out
+        print(f"  Ren'Py di Android hanya menjalankan skrip .rpyc: loader terjemahan dikompilasi jadi "
+              f"{RPY_LOADER}c (meniru format {rel}).")
+        return True
+    print("  [!] Loader terjemahan Ren'Py tidak bisa dikompilasi jadi .rpyc, padahal Ren'Py di Android tidak "
+          "menjalankan file .rpy. APK tidak dibuat karena terjemahannya tidak akan tampil.")
+    for g in galat[:3]:
+        print("      " + g[:200])
+    return False

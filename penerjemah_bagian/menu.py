@@ -362,15 +362,12 @@ def jalankan_semua(pr, tanya_kemas=True):
         return
     UI.tahap(3, n, "Inject")
     pr.hasil_inject = None
-    ok_inject = aksi_inject(pr)
-    hi = getattr(pr, "hasil_inject", None) or {}
-    gagal = None
-    if not ok_inject:
-        gagal = "Inject tidak memasukkan terjemahan ke game (lihat pesan di atas)."
-    elif not hi.get("dipakai") and not hi.get("gambar"):
-        al = "; ".join(f"{j}x {a}" for a, j in hi.get("alasan") or [])
-        gagal = (f"Inject memasukkan 0 terjemahan ke game; {hi.get('dilewati', 0)} entri dilewati"
-                 + (f" ({al})" if al else "") + ". Rinciannya di inject_dilewati.txt.")
+    pr._jalankan_semua = True
+    try:
+        ok_inject = aksi_inject(pr)
+    finally:
+        pr._jalankan_semua = False
+    gagal = masalah_inject(pr, ok_inject)
     if apk and not gagal:
         UI.tahap(4, n, "Kemas APK")
         if tanya_kemas and tanya("Cek hasil di editor dulu sebelum dikemas? (y = berhenti di sini, kemas nanti lewat menu K)",
@@ -387,6 +384,31 @@ def jalankan_semua(pr, tanya_kemas=True):
         return False
     print(f"\nSemua tahap selesai dalam {fmt_waktu(time.time() - t0)}.")
     return True
+
+
+def masalah_inject(pr, ok_inject):
+    """Inject yang selesai tanpa satu pun terjemahan masuk ke game -> kalimat masalah (None bila baik). Dipakai
+    Jalankan semua dan menu Inject, supaya Inject seperti itu tidak terlihat 'selesai' tanpa pesan."""
+    hi = getattr(pr, "hasil_inject", None) or {}
+    if not ok_inject:
+        return "Inject tidak memasukkan terjemahan ke game (lihat pesan di atas)."
+    if not hi.get("dipakai") and not hi.get("gambar"):
+        al = "; ".join(f"{j}x {a}" for a, j in hi.get("alasan") or [])
+        return (f"Inject memasukkan 0 terjemahan ke game; {hi.get('dilewati', 0)} entri dilewati"
+                + (f" ({al})" if al else "") + ". Rinciannya di inject_dilewati.txt.")
+    if not hi.get("file") and not hi.get("gambar"):
+        return "Inject tidak mengubah satu pun file game, jadi game tetap seperti aslinya (lihat pesan di atas)."
+    return None
+
+
+def lapor_inject(pr, ok_inject):
+    """Setelah Inject dari menu: masalah ditampilkan jelas; di aplikasi proses ditandai gagal, bukan 'selesai'."""
+    gagal = masalah_inject(pr, ok_inject)
+    if gagal:
+        print(f"\n[!] BELUM MASUK KE GAME: {gagal}")
+        if os.environ.get("PENERJEMAH_APLIKASI"):
+            raise RuntimeError(gagal)
+    return gagal
 
 
 NAMA_MESIN = {"TYRANO": "TyranoScript", "MV": "RPG Maker MV", "MZ": "RPG Maker MZ", "RGSS": "RPG Maker",

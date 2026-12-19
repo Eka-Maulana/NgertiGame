@@ -114,7 +114,29 @@ if shutil.which("node"):
            + "if(!(typeof process==='object'&&process.mainModule.filename.startsWith('/private/var')===false))throw 1;")
     r = subprocess.run(["node", "-e", uji], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-print("  ok: plugin pemblokir sentuh MV, shim process")
+    # require tiruan (seperti JoiPlay): plugin NW.js (Steamworks) tidak menghentikan game, RPG Maker tetap bukan NW.js
+    js = os.path.join(R, "oct_android.js")
+    open(js, "w", encoding="utf-8").write(P._js_android("MV", False))
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array};"
+           "ctx.window=ctx;ctx.AudioManager={};ctx.Utils={isNwjs:function(){return typeof require==='function'&&typeof process==='object';}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "vm.runInContext(\"if(Utils.isNwjs()!==false)throw 'nwjs';var gw=require('./greenworks');if(gw.initAPI()!==undefined)throw 'gw';"
+           "if(require('path').join('a','b/','c.txt')!=='a/b/c.txt')throw 'path';if(require('fs').existsSync('x'))throw 'fs';"
+           "require('nw.gui').Window.get().on('close',function(){});if((gw.getStatsInt('a')>5)!==false||String(gw)!=='')throw 'stub';"
+           "clearInterval(0);\",ctx);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    # MV: skala layar dari area yang terlihat (clientWidth/Height), bukan innerWidth/Height yang bisa lebih besar
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array,Math};"
+           "ctx.window=ctx;ctx.innerWidth=1640;ctx.innerHeight=900;ctx.document={documentElement:{clientWidth:1568,clientHeight:720}};"
+           "ctx.addEventListener=()=>{};ctx.AudioManager={};ctx.Utils={isNwjs:()=>false};"
+           "ctx.Graphics={_stretchEnabled:true,_width:1280,_height:720,_canvas:{},_updateAllElements(){},"
+           "_updateRealScale(){this._realScale=Math.min(window.innerWidth/this._width,window.innerHeight/this._height);}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "ctx.Graphics._updateRealScale();if(Math.abs(ctx.Graphics._realScale-1)>1e-9)process.exit(3);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, (r.returncode, r.stderr)
+print("  ok: plugin pemblokir sentuh MV, shim process & require, skala layar MV dari area terlihat")
 
 # 7) APK LÖVE nyata
 src = os.environ.get("NGERTI_TES_LOVE")

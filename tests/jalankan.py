@@ -65,6 +65,8 @@ if jalan("tes_folder_game.py", os.path.join(kerja, "_folder_game"))[0]:
     sys.exit("GAGAL: tes_folder_game")
 if jalan("tes_unity_kode.py", os.path.join(kerja, "_unity_kode"))[0]:
     sys.exit("GAGAL: tes_unity_kode")
+if jalan("tes_inject_diam.py", os.path.join(kerja, "_inject_diam"))[0]:
+    sys.exit("GAGAL: tes_inject_diam")
 if jalan("tes_rgss_tanpa_ruby.py", os.path.join(kerja, "_rgss_tanpa_ruby"))[0]:
     sys.exit("GAGAL: tes_rgss_tanpa_ruby")
 if jalan("tes_templat_renpy.py", os.path.join(kerja, "_templat_renpy"))[0]:

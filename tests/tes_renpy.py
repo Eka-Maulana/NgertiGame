@@ -167,4 +167,88 @@ exec(compile(kode_loader, "loader", "exec"), {"renpy": renpy_tiruan, "config": c
 assert cfg.say_menu_text_filter("Halo dari rpyc") == "ID:Halo dari rpyc"
 assert cfg.replace_text("Eileen") == "ID:Eileen" and cfg.replace_text("lain") == "lain"
 print("  ok: inject menulis peta dialog dan peta UI, loader memasang config.replace_text")
+# ---------- Kemas APK: loader .rpy dikompilasi jadi .rpyc (Ren'Py Android tidak menjalankan .rpy) ----------
+_, Init = kelas("renpy.ast", "Init", {"linenumber": 0})
+
+
+def tulis_rpyc(path, stmts, data=None):
+    isi = zlib.compress(pickle.dumps((data or {"version": 5003000, "key": "unlocked"}, stmts), 2))
+    with open(path, "wb") as f:
+        f.write(b"RENPY RPC2" + struct.pack("<III", 1, 34, len(isi)) + struct.pack("<III", 0, 0, 0) + isi)
+
+
+def cek_loader_rpyc(isi, KInit, KPython):
+    assert isi[:10] == b"RENPY RPC2", isi[:10]
+    slot, mulai, panjang = struct.unpack("<III", isi[10:22])
+    data, st = pickle.loads(zlib.decompress(isi[mulai:mulai + panjang]))
+    assert data == {"version": 5003000, "key": "unlocked"}, data
+    assert len(st) == 1 and type(st[0]) is KInit and st[0].priority == -999, st
+    py = st[0].block[0]
+    assert type(py) is KPython and py.filename == "game/" + P.RPY_LOADER and py.next is None
+    assert st[0].name != py.name and st[0].name[0] == "game/" + P.RPY_LOADER, (st[0].name, py.name)
+    assert py.store == "store" and py.hide is False
+    c2 = _Cfg()
+    exec(compile(py.code.source, "loader", "exec"), {"renpy": renpy_tiruan, "config": c2})
+    assert c2.say_menu_text_filter("Halo dari rpyc") == "ID:Halo dari rpyc"
+    return py
+
+
+templat = os.path.join(R, "templat.rpyc")
+tulis_rpyc(templat, [Init(linenumber=1, priority=0, name=("game/gui.rpy", 1, 1), filename="game/gui.rpy", next=None,
+                          block=[Python(linenumber=2, name=("game/gui.rpy", 1, 2), filename="game/gui.rpy", hide=False,
+                                        store="store", code=pycode("gui.init(1280, 720)"), next=None)])])
+isi = P.renpy_buat_rpyc(templat, loader, P.RPY_LOADER)
+py = cek_loader_rpyc(isi, sys.modules["renpy.ast"].Init, sys.modules["renpy.ast"].Python)
+with open(os.path.join(R, "baca.rpyc"), "wb") as f:
+    f.write(isi)
+assert type(P.rpyc_muat(os.path.join(R, "baca.rpyc"))[1][0]).__name__ == "Init"
+print("  ok: loader dikompilasi jadi .rpyc dengan format & versi dari .rpyc game")
+
+# node ber-__slots__ (Ren'Py 7.4+/8): state (None, {...}) ikut ditiru
+mod = sys.modules["renpy.ast"]
+lama = (mod.Init, mod.Python)
+
+
+class InitS(object):
+    __slots__ = ["name", "filename", "linenumber", "next", "statement_start", "priority", "block"]
+
+
+class PythonS(object):
+    __slots__ = ["name", "filename", "linenumber", "next", "statement_start", "hide", "code", "store"]
+
+
+for k, nm in ((InitS, "Init"), (PythonS, "Python")):
+    k.__module__, k.__name__, k.__qualname__ = "renpy.ast", nm, nm
+    setattr(mod, nm, k)
+pyS, inS = PythonS(), InitS()
+for o, kv in ((pyS, dict(name=("game/a.rpy", 1, 2), filename="game/a.rpy", linenumber=2, next=None, hide=False,
+                         code=pycode("x = 1"), store="store")),
+              (inS, dict(name=("game/a.rpy", 1, 1), filename="game/a.rpy", linenumber=1, next=None, priority=0,
+                         block=[pyS]))):
+    for a, v in kv.items():
+        setattr(o, a, v)
+pyS.statement_start = pyS
+inS.statement_start = inS
+templat2 = os.path.join(R, "templat2.rpyc")
+tulis_rpyc(templat2, [inS])
+isi2 = P.renpy_buat_rpyc(templat2, loader, P.RPY_LOADER)
+py2 = cek_loader_rpyc(isi2, InitS, PythonS)
+assert py2.statement_start is py2
+mod.Init, mod.Python = lama
+print("  ok: node __slots__ (Ren'Py 8) tetap berbentuk sama")
+
+# alur Kemas APK: loader .rpyc ditambahkan ke daftar file yang dikemas
+for f in os.listdir(game):
+    if f.endswith(".rpyc"):
+        os.remove(os.path.join(game, f))
+shutil.copy(templat, os.path.join(game, "gui.rpyc"))
+ubah = {"game/" + P.RPY_LOADER: os.path.join(game, P.RPY_LOADER), "game/" + P.RPY_DATA: os.path.join(game, P.RPY_DATA)}
+assert P.renpy_loader_rpyc_apk(pr, ubah)
+assert ("game/" + P.RPY_LOADER + "c") in ubah, ubah
+cek_loader_rpyc(open(ubah["game/" + P.RPY_LOADER + "c"], "rb").read(), sys.modules["renpy.ast"].Init, sys.modules["renpy.ast"].Python)
+os.remove(os.path.join(game, "gui.rpyc"))
+ubah = {"game/" + P.RPY_LOADER: os.path.join(game, P.RPY_LOADER)}
+assert not P.renpy_loader_rpyc_apk(pr, ubah)      # tanpa .rpyc game sebagai contoh: Kemas APK dibatalkan
+assert P.renpy_loader_rpyc_apk(pr, {"game/" + P.RPY_DATA: "x"})   # tanpa loader: tidak ada yang perlu dikompilasi
+print("  ok: Kemas APK menambah loader .rpyc, dibatalkan bila tidak bisa")
 print("LULUS")

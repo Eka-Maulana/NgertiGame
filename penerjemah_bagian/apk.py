@@ -541,6 +541,8 @@ def aksi_kemas_apk(pr):
         print(f"APK asli tidak ditemukan: {apk}. Taruh lagi APK itu di tempat semula.")
         return False
     ubah = apk_berubah(pr, info)
+    if pr.engine == "RENPY" and not renpy_loader_rpyc_apk(pr, ubah):
+        return False
     kompres = getattr(pr, "kompres_apk", None)
     f_kom = os.path.join(pr.kerja, "kompres", "pakai_apk.json")
     if kompres is None and os.path.exists(f_kom):
@@ -973,6 +975,67 @@ def audio_kembar_dibuang(root, engine):
     return {rel for stem, rel in calon if stem in ada}
 
 
+# Plugin buatan untuk versi PC (NW.js), mis. Steamworks/greenworks, memanggil require() di luar try. JoiPlay
+# menyediakan require tiruan; tanpa itu game berhenti dengan "require is not defined". Modul Node yang umum diberi
+# pengganti aman (fs selalu "tidak ada file", path, os, nw.gui), modul lain (mis. greenworks) jadi objek kosong yang
+# semua fungsinya tidak melakukan apa-apa. Supaya RPG Maker tidak mengira dirinya NW.js (lalu menyimpan save lewat
+# fs tiruan dan kehilangan save), Utils.isNwjs selalu dijawab false.
+JS_REQUIRE_ANDROID = r"""  if(typeof window.require==='undefined'){
+    var ngNol=function(){return undefined;};
+    var ngMatikanNw=function(){try{if(window.Utils&&Utils.isNwjs&&!Utils.isNwjs.__ngerti){var f=function(){return false;};f.__ngerti=1;Utils.isNwjs=f;}}catch(e){}};
+    var ngKosong=function(){var dasar=function(){};
+      if(typeof Proxy!=='function'){return {};}
+      return new Proxy(dasar,{get:function(t,k){if(k==='then'||k===Symbol.iterator)return undefined;
+        if(k===Symbol.toPrimitive)return function(h){return h==='string'?'':0;};if(k==='valueOf')return function(){return 0;};
+        if(k==='toString'||k==='toJSON')return function(){return '';};if(k==='length')return 0;return ngNol;},
+        apply:function(){return undefined;},construct:function(){return {};}});};
+    var ngPath={sep:'/',delimiter:':',
+      join:function(){return Array.prototype.slice.call(arguments).filter(function(x){return x;}).join('/').replace(/\/+/g,'/');},
+      dirname:function(p){p=String(p);var i=p.lastIndexOf('/');return i>0?p.slice(0,i):(i===0?'/':'.');},
+      basename:function(p,e){p=String(p).replace(/\/+$/,'');var b=p.slice(p.lastIndexOf('/')+1);return e&&b.slice(-e.length)===e?b.slice(0,-e.length):b;},
+      extname:function(p){var b=String(p).slice(String(p).lastIndexOf('/')+1);var i=b.lastIndexOf('.');return i>0?b.slice(i):'';},
+      resolve:function(){return ngPath.join.apply(null,arguments);},normalize:function(p){return String(p).replace(/\/+/g,'/');},
+      relative:function(a,b){return String(b);},isAbsolute:function(p){return String(p).charAt(0)==='/';}};
+    var ngTakAda=function(p){var e=new Error('ENOENT: no such file or directory, '+p);e.code='ENOENT';return e;};
+    var ngFs={existsSync:function(){return false;},readFileSync:function(p){throw ngTakAda(p);},statSync:function(p){throw ngTakAda(p);},
+      lstatSync:function(p){throw ngTakAda(p);},readdirSync:function(){return [];},writeFileSync:ngNol,appendFileSync:ngNol,
+      mkdirSync:ngNol,unlinkSync:ngNol,rmdirSync:ngNol,renameSync:ngNol,copyFileSync:ngNol,
+      readFile:function(p,o,cb){cb=typeof o==='function'?o:cb;if(cb)setTimeout(function(){cb(ngTakAda(p));},0);},
+      writeFile:function(p,d,o,cb){cb=typeof o==='function'?o:cb;if(cb)setTimeout(function(){cb(null);},0);},
+      exists:function(p,cb){if(cb)setTimeout(function(){cb(false);},0);}};
+    var ngJendela={on:ngNol,once:ngNol,removeListener:ngNol,removeAllListeners:ngNol,showDevTools:ngNol,closeDevTools:ngNol,
+      close:ngNol,focus:ngNol,show:ngNol,hide:ngNol,maximize:ngNol,minimize:ngNol,restore:ngNol,enterFullscreen:ngNol,
+      leaveFullscreen:ngNol,toggleFullscreen:ngNol,setAlwaysOnTop:ngNol,resizeTo:ngNol,moveTo:ngNol,isFullscreen:false,title:''};
+    var ngModul={fs:ngFs,path:ngPath,os:{platform:function(){return 'android';},homedir:function(){return '/';},
+      tmpdir:function(){return '/tmp';},type:function(){return 'Linux';},EOL:'\n'},
+      'nw.gui':{Window:{get:function(){return ngJendela;}},App:{quit:ngNol,argv:[],dataPath:'/'},Shell:{openExternal:function(u){try{window.open(u);}catch(e){}}}}};
+    var ngRequire=function(nama){ngMatikanNw();var k=String(nama||'').replace(/^node:/,'');return ngModul[k]||ngKosong();};
+    ngRequire.__ngerti=true;ngRequire.resolve=function(n){return String(n);};ngRequire.cache={};
+    window.require=ngRequire;
+    ngMatikanNw();
+    var ngN=0,ngT=setInterval(function(){ngMatikanNw();if(++ngN>1200)clearInterval(ngT);},50);
+    if(window.addEventListener)window.addEventListener('load',ngMatikanNw,true);
+  }"""
+
+
+# MV menghitung skala layar dari window.innerWidth/innerHeight. Di WebView dengan viewport lebar atau layar berponi,
+# nilai itu bisa lebih besar dari area yang terlihat: kanvas tergeser dan terpotong di kanan/bawah. Skala dihitung
+# dari document.documentElement.clientWidth/clientHeight (area yang benar-benar terlihat), seperti MZ di HP.
+JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics;
+    if(!G||!G._updateRealScale){if(++n<600)setTimeout(pas,100);return;}
+    if(G._updateRealScale.__ngerti)return;
+    var asli=G._updateRealScale;
+    var f=function(){if(!this._stretchEnabled||!this._width||!this._height)return asli.apply(this,arguments);
+      var d=document.documentElement,vw=d.clientWidth||window.innerWidth,vh=d.clientHeight||window.innerHeight;
+      var h=vw/this._width,v=vh/this._height;if(h>=1&&h-0.01<=1)h=1;if(v>=1&&v-0.01<=1)v=1;
+      this._realScale=Math.min(h,v);};
+    f.__ngerti=1;G._updateRealScale=f;
+    try{if(G._canvas){G._updateRealScale();G._updateAllElements();}}catch(e){}}
+    pas();if(window.addEventListener){window.addEventListener('load',function(){pas();
+      try{if(window.Graphics&&Graphics._canvas){Graphics._updateRealScale();Graphics._updateAllElements();}}catch(e){}},false);}
+  })();"""
+
+
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
     baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){",
@@ -980,6 +1043,9 @@ def _js_android(engine, ada_m4a):
              # mainModule.filename wajib ada: main.js MZ (isPathRandomized) membacanya begitu 'process' berupa objek.
              "  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android',"
              "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}"]
+    baris.append(JS_REQUIRE_ANDROID)
+    if engine == "MV":
+        baris.append(JS_MV_PAS_LAYAR)
     if engine == "MV" and not ada_m4a:
         # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
         baris.append("  if(window.AudioManager){AudioManager.audioFileExt=function(){return '.ogg';};}")
