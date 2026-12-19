@@ -1072,9 +1072,58 @@ def godot_inject(pr, entries, lap):
             continue
         hasil[rel] = baru
         lap.dipakai += n_ok
+    diisi = []
     if tabel_sumber and SET.get("godot_semua_bahasa", True):
-        gd_isi_bahasa_lain(src, tabel_sumber, hasil)
+        diisi = gd_isi_bahasa_lain(src, tabel_sumber, hasil)
+    try:
+        gd_lapor_bahasa(src, tabel_sumber, diisi)
+    except Exception:
+        catat_galat_diam()
     return gd_tulis(pr, src, hasil)
+
+
+def gd_setelan_proyek(src, kunci):
+    """Nilai String setelan di project.binary (mis. 'internationalization/locale/fallback') atau None."""
+    for rel in ("project.binary", "engine.cfb"):
+        if rel not in src.peta:
+            continue
+        try:
+            d = src.baca(rel)
+        except Exception:
+            return None
+        for k in (kunci, kunci.replace("internationalization/", "")):
+            b = k.encode()
+            i = d.find(struct.pack("<I", len(b)) + b)
+            if i < 0:
+                continue
+            p = i + 4 + len(b) + 4
+            if p + 8 <= len(d) and struct.unpack_from("<I", d, p)[0] & 0xFFFF == 4:
+                n = struct.unpack_from("<I", d, p + 4)[0]
+                return d[p + 8:p + 8 + n].decode("utf-8", "replace")
+    return None
+
+
+def gd_lapor_bahasa(src, tabel_sumber, diisi):
+    """Ringkasan bahasa yang dipakai game setelah Inject, supaya terjemahan yang tidak tampil bisa dilacak."""
+    if not tabel_sumber:
+        return
+    loc = sorted({gd_tabel_terjemahan(rs)[0] for rs, _ in tabel_sumber.values()})
+    cadangan = gd_setelan_proyek(src, "internationalization/locale/fallback") or "en"
+    uji = gd_setelan_proyek(src, "internationalization/locale/test")
+    print(f"  Bahasa game: tabel yang kamu terjemahkan [{', '.join(loc)}]"
+          + (f", ikut diisi [{', '.join(diisi)}]" if diisi else "") + f"; bahasa cadangan proyek: {cadangan}"
+          + (f"; bahasa uji dipaksa: {uji}" if uji else "") + ".")
+    skrip = [rel for rel in src.peta if rel.lower().endswith((".gd", ".gdc", ".gde"))]
+    ganti = []
+    for rel in skrip[:400]:
+        try:
+            if b"set_locale" in src.baca(rel):
+                ganti.append(rel)
+        except Exception:
+            pass
+    if ganti:
+        print(f"  [!] Skrip game mengatur bahasanya sendiri (set_locale di {', '.join(os.path.basename(x) for x in ganti[:3])}). "
+              "Bila terjemahan tidak tampil, pilih bahasa yang tabelnya diterjemahkan di menu bahasa game.")
 
 
 def gd_isi_bahasa_lain(src, tabel_sumber, hasil):
@@ -1084,7 +1133,7 @@ def gd_isi_bahasa_lain(src, tabel_sumber, hasil):
     loc_sumber = {gd_tabel_terjemahan(rs)[0] for rs, _ in tabel_sumber.values()}
     diisi = []
     for rel in sorted(src.peta):
-        if rel in tabel_sumber or not rel.lower().endswith(".translation"):
+        if rel in tabel_sumber or not rel.lower().endswith((".translation", ".res")):
             continue
         try:
             data = src.baca(rel)

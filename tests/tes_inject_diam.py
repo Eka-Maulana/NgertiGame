@@ -1,7 +1,7 @@
 """Inject yang berakhir diam-diam: hasil tercatat di status_inject.json, Inject tanpa satu pun terjemahan masuk ditandai
 gagal, game dari APK diingatkan untuk Kemas APK, dan tabel terjemahan Godot bahasa lain ikut diisi.
 Pakai: python tests/tes_inject_diam.py <folder_kerja>"""
-import os, sys, json, shutil, io, contextlib
+import os, sys, json, shutil, io, contextlib, struct
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -100,4 +100,35 @@ g_zh = P.gd_tabel_ikut(h_en, {isi_h[0][0]: "Mulai"}, h_zh)
 _, isi_hz = P.gd_tabel_terjemahan(h_zh)
 assert g_zh == {isi_hz[0][0]: "Mulai"}, g_zh
 ok("Godot: tabel bahasa lain diisi terjemahan yang sama per kunci (game ikut bahasa HP tetap tampil terjemahan)")
+
+
+# 4) Godot: setelan bahasa dibaca dari project.binary dan dilaporkan saat Inject
+def var_str(t):
+    b = t.encode()
+    return struct.pack("<II", 4, len(b)) + b + b"\0" * ((-len(b)) % 4)
+
+
+def entri_cfg(k, v):
+    kb, vb = k.encode(), var_str(v)
+    return struct.pack("<I", len(kb)) + kb + struct.pack("<I", len(vb)) + vb
+
+
+class _Src:
+    def __init__(s, isi):
+        s.peta = {k: None for k in isi}
+        s.isi = isi
+
+    def baca(s, rel):
+        return s.isi[rel]
+
+
+pb = b"ECFG" + struct.pack("<I", 2) + entri_cfg("application/config/name", "Game") + \
+    entri_cfg("internationalization/locale/fallback", "es")
+src4 = _Src({"project.binary": pb, "skrip/menu.gdc": b"\0\0set_locale\0es"})
+assert P.gd_setelan_proyek(src4, "internationalization/locale/fallback") == "es"
+assert P.gd_setelan_proyek(src4, "internationalization/locale/test") is None
+_, out = jalan(P.gd_lapor_bahasa, src4, {"a.en.translation": (en, {})}, ["es (2)"])
+assert "tabel yang kamu terjemahkan [en], ikut diisi [es (2)]; bahasa cadangan proyek: es" in out, out
+assert "Skrip game mengatur bahasanya sendiri" in out and "menu.gdc" in out, out
+ok("Godot: bahasa cadangan/uji proyek dan set_locale di skrip dilaporkan saat Inject")
 print("LULUS tes_inject_diam")
