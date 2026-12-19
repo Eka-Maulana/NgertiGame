@@ -380,4 +380,68 @@ ub9 = P.UfsBundle(tujuan)
 assert b"Halo, temanku." in ub9.baca_node(2) and ub9.baca_node(1) == b"X" * 64 and ub9.baca_node(0) == ser_env([(5, b"\1" * 40)])
 assert any("path_id 77" in a for _, _, a in lap9.dilewati), lap9.dilewati
 ok("Unity: bundle besar diinject hemat memori (node per node, blok asli disalin, node baru di akhir)")
+
+# 17) Unity: kunci/variabel engine dibedakan dari kalimat (kelompok aturan bawaan yang bisa diubah)
+at0 = P.urai_aturan_unity("")
+assert {"pengaturan_engine", "id_engine", "skrip_debug", "templat", "petunjuk"} <= at0["kategori"]
+assert not {"seruan", "kredit"} & at0["kategori"]
+at1 = P.urai_aturan_unity("skip: seruan\nambil: petunjuk\nskip: entah\n")
+assert "seruan" in at1["kategori"] and "petunjuk" not in at1["kategori"] and at1["salah"] == ["skip: entah"], at1
+assert P.periksa_aturan_unity("skip: seruan\nambil: templat\n") == (2, [])
+kat_semua = set(P.KATEGORI_UNITY)
+for t, k in [("ShowBacklog", "id_engine"), ("CameraLookX", "id_engine"), ("ToggleUI", "id_engine"),
+             ("Reset global variables", "skrip_debug"), ("SCRIPT NAVIGATOR", "skrip_debug"),
+             ("Printed text.", "templat"), ("Author Name", "templat"), ("1. Lorem Ipsum", "templat"), ("Day X", "templat"),
+             ("Tap to procced to the next variation", "petunjuk"), ("Dismiss Prompt", "petunjuk"),
+             ("Hmmff~\u2764!", "seruan"), ("*SLURP* *SLURP*", "seruan"), ("H-hmm...", "seruan"),
+             ("Special Thanks", "kredit"), ("For Adults Only / \u00a9 Copyright 2021", "kredit")]:
+    r = P.kategori_teks_unity(kat_semua, t)
+    assert r and r.startswith(k), (t, r)
+for t in ["However...", "Wait!", "Yes", "No", "Oh no.", "Deren?", "Lysa!!", "I'm here.", "Test the waters", "Tap",
+          "Press on, soldier!", "Continue", "Font size:", "Voice volume:"]:
+    assert P.kategori_teks_unity(kat_semua, t) is None, t
+assert P.kategori_teks_unity(at0["kategori"], "Hmm...") is None          # seruan tidak bawaan
+assert P.aturan_unity_tolak(at0, {"file": "a::1", "path": "b/40", "original": "ShowBacklog"}).startswith("id_engine")
+assert P.aturan_unity_tolak(P.urai_aturan_unity("ambil: id_engine"), {"file": "a::1", "path": "b/40", "original": "ShowBacklog"}) is None
+# aset tombol input: semua satu katanya nama aksi, kalimat di aset lain tetap diambil
+es = [{"file": "d::5723", "path": f"b/{i}", "original": t} for i, t in enumerate(["Continue", "Pause", "Skip", "Rollback", "Submit"])]
+es += [{"file": "d::5689", "path": "b/9", "original": "Continue"}, {"file": "d::5689", "path": "b/10", "original": "Skip"}]
+kx = P.aturan_unity_konteks(at0, es)
+assert all(id(e) in kx for e in es[:5]) and id(es[5]) not in kx and id(es[6]) not in kx, kx
+assert P.aturan_unity_konteks(P.urai_aturan_unity("ambil: id_engine"), es) == {}
+# letak: kelas skrip & nama aset
+assert P.mb_letak_engine(None, "InputConfiguration", "Naninovel", "").startswith("pengaturan_engine")
+assert P.mb_letak_engine(None, "AudioConfiguration", "Naninovel", "")
+assert P.mb_letak_engine(None, "ManagedTextSetter", "Naninovel.UI", "")
+assert P.mb_letak_engine(None, "TextMeshProUGUI", "TMPro", "") is None
+assert P.mb_letak_engine(None, "RevealableTMProText", "Naninovel.UI", "") is None
+assert P.mb_letak_engine(None, "Script", "Naninovel", "bab1", skrip_vn=True) is None
+assert P.mb_letak_engine(None, "Script", "Naninovel", "debug", skrip_vn=True).startswith("skrip_debug")
+assert P.mb_letak_engine(None, "", "", "chapter_test") and P.mb_letak_engine(None, "", "", "contest") is None
+assert P.mb_letak_engine(set(), "InputConfiguration", "Naninovel", "debug") is None
+raw_dbg = b"\0" * 28 + ser("debug") + ser("Return to menu")
+assert P.mb_skrip_info(None, raw_dbg)[2] == "debug"
+
+
+class _ObjD:
+    path_id = 3
+    type = type("T", (), {"name": "MonoBehaviour"})
+
+    def __init__(s, raw):
+        s.raw = raw
+
+    def get_raw_data(s):
+        return s.raw
+
+    def set_raw_data(s, r):
+        s.raw = r
+
+
+od = _ObjD(raw_dbg)
+o_m = [o for o, u, t in P.unity_pindai_biner(raw_dbg, saring=False) if t == "Return to menu"][0]
+lap17 = P.Laporan()
+P._ATURAN_INJECT[0] = at0
+hasil17 = P._ubah_objek_unity([od], {3: [({"file": "x::3", "path": f"b/{o_m}", "original": "Return to menu"}, "Kembali")]}, lap17)
+assert hasil17[3] == 0 and od.raw == raw_dbg and "skrip_debug" in lap17.dilewati[0][2], (hasil17, lap17.dilewati)
+ok("Unity: kunci engine (tombol input, pengaturan, debug, templat) dibedakan dari kalimat; aturan bisa diubah")
 print("LULUS tes_inject_diam")
