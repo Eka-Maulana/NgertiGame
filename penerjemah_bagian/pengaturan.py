@@ -63,6 +63,7 @@ DEFAULT = {
     "unity_ui_toolkit": True,          # Unity UI Toolkit: teks di UXML/USS (file lepas, TextAsset, VisualTreeAsset)
     "unity_deteksi_xor": True,         # Unity: buka metadata IL2CPP / bundle yang di-XOR kunci 1..4 byte (di memori saja)
     "unity_pindai_bernama": True,      # Unity Mono: MonoBehaviour tanpa typetree dibaca per nama field dari DLL
+    "unity_addressables_crc": True,    # Unity: nolkan CRC bundle di katalog Addressables (.json/.bin) saat bundle diubah
     "unity_streaming_assets": True,    # Unity: file teks di StreamingAssets (.json/.csv/.xml/.txt/.bytes/...), encoding dipertahankan
     "unity_teks_kode": True,      # Unity IL2CPP: ambil kalimat dari string literal global-metadata.dat (teks di kode)
     "verifikasi_pasca_kompilasi": True,  # cek APK hasil (perataan .so/arsc, tanda tangan) setelah dibuat

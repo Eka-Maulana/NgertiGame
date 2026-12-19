@@ -388,4 +388,48 @@ e_n = dict(P.entri("x::5", peta7["speakerName"][0], "Rina", "dialog"), field="sp
 assert P.aturan_unity_tolak(at7, e_n).lower() == "ignore_field: speakername"
 assert P.bagian_untuk(dict(e_b, dirujuk=[peta7["tabel"][2]]), "UNITY")[0] == "perlu_tinjau/database_dirujuk.json"
 ok("MonoBehaviour tanpa typetree: nama field dari DLL Mono, m_text diambil, m_Name/m_ClassName/GUID/jalur dilewati, paragraf panjang dipecah")
+# ---------- 8) CRC katalog Addressables (.json, varian, .bin, .hash) ----------
+import base64, hashlib
+g8 = os.path.join(R, "GameAA", "Game_Data", "StreamingAssets", "aa"); plat = os.path.join(g8, "StandaloneWindows64")
+os.makedirs(plat)
+nama_b = "defaultlocalgroup_assets_all_0123456789abcdef0123456789abcdef.bundle"
+open(os.path.join(plat, nama_b), "wb").write(b"UnityFS\0" + b"\1" * 300)
+opsi = (b'\x07' + b'{"m_Hash":"aa","m_Crc":3735928559,"m_Timeout":0}' + b'\x07'
+        + '{"m_Hash":"bb","m_Crc":42,"m_BundleSize":9}'.encode("utf-16-le"))
+kat = {"m_LocatorId": "AddressablesMainContentCatalog", "m_InternalIds": ["{UnityEngine.AddressableAssets.Addressables.RuntimePath}/x"],
+       "m_KeyDataString": "AQAAAA==", "m_BucketDataString": "AQAAAA==", "m_EntryDataString": "AgAAAA==",
+       "m_ExtraDataString": base64.b64encode(opsi).decode()}
+for nm in ("catalog.json", "catalog_2024.01.01.json"):
+    t = json.dumps(kat, separators=(",", ":")).encode()
+    open(os.path.join(g8, nm), "wb").write(t)
+open(os.path.join(g8, "catalog.hash"), "w").write(hashlib.md5(open(os.path.join(g8, "catalog.json"), "rb").read()).hexdigest())
+# katalog biner: [hash][nama][crc][ukuran][umum] menunjuk ke nama bundle di buffer
+ukuran = os.path.getsize(os.path.join(plat, nama_b))
+buf = bytearray(b"ADDR" + b"\0" * 60)
+p_nama = len(buf); buf += struct.pack("<I", len(nama_b) - 7) + nama_b[:-7].encode(); buf += b"\0" * ((-len(buf)) % 4)
+p_hash = len(buf); buf += b"0123456789abcdef0123456789abcdef"
+rek = len(buf); buf += struct.pack("<5I", p_hash, p_nama, 0xCAFEBABE, ukuran, 4) + struct.pack("<5I", p_hash, 12345, 777, ukuran, 4)
+open(os.path.join(g8, "catalog.bin"), "wb").write(bytes(buf))
+open(os.path.join(g8, "catalog_lain.bin"), "wb").write(b"\0" * 64)
+pr8 = P.Proyek(os.path.join(R, "GameAA")); pr8.root = pr8.folder
+buf8 = io.StringIO()
+with contextlib.redirect_stdout(buf8):
+    P.unity_matikan_crc(pr8, {"x"})
+out8 = buf8.getvalue()
+for nm in ("catalog.json", "catalog_2024.01.01.json"):
+    k2 = json.load(open(os.path.join(g8, nm)))
+    ex = base64.b64decode(k2["m_ExtraDataString"])
+    assert len(ex) == len(opsi) and b'"m_Crc":0' in ex and "\"m_Crc\":0 ".encode("utf-16-le") in ex, ex
+    assert all(k2[k] == kat[k] for k in ("m_KeyDataString", "m_BucketDataString", "m_EntryDataString", "m_InternalIds"))
+assert open(os.path.join(g8, "catalog.hash")).read() == hashlib.md5(open(os.path.join(g8, "catalog.json"), "rb").read()).hexdigest()
+b2 = open(os.path.join(g8, "catalog.bin"), "rb").read()
+assert struct.unpack_from("<5I", b2, rek) == (p_hash, p_nama, 0, ukuran, 4), "crc rekaman yang menunjuk nama bundle dinolkan"
+assert struct.unpack_from("<5I", b2, rek + 20)[2] == 777, "rekaman yang tidak terverifikasi tidak disentuh"
+assert "Pemeriksaan CRC bundle di 3 katalog" in out8 and "catalog_lain.bin: katalog biner Addressables tidak bisa diurai" in out8, out8
+P.SET["unity_addressables_crc"] = False
+open(os.path.join(g8, "catalog.json"), "wb").write(open(pr8._dest(os.path.join(g8, "catalog.json")), "rb").read())
+P.unity_matikan_crc(pr8, {"x"})
+assert b"3735928559" in base64.b64decode(json.load(open(os.path.join(g8, "catalog.json")))["m_ExtraDataString"])
+P.SET["unity_addressables_crc"] = True
+ok("Addressables: CRC dinolkan di catalog*.json (ASCII & UTF-16, varian), catalog.bin terverifikasi, catalog.hash ikut")
 print("LULUS")

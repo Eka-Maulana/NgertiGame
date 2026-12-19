@@ -1694,7 +1694,8 @@ def il2cpp_inject(pr, entries, lap):
 
 
 def _crc_nol(data, unicode_=False):
-    """Ganti angka m_Crc di katalog Addressables jadi 0 (panjang byte tetap sama)."""
+    """Ganti angka m_Crc di katalog Addressables jadi 0 (panjang byte tetap sama, jadi offset di
+    m_EntryDataString/m_BucketDataString/m_KeyDataString tetap benar)."""
     if unicode_:
         pola = re.compile(rb'"\x00m\x00_\x00C\x00r\x00c\x00"\x00:\x00((?:[0-9]\x00)+)')
         return pola.sub(lambda m: m.group(0)[:-len(m.group(1))] + b"0\x00" + b" \x00" * (len(m.group(1)) // 2 - 1), data)
@@ -1702,36 +1703,127 @@ def _crc_nol(data, unicode_=False):
     return pola.sub(lambda m: b'"m_Crc":0' + b" " * (len(m.group(1)) - 1), data)
 
 
-def unity_matikan_crc(pr, bundle_diubah):
-    """Bundle Addressables yang diubah gagal dimuat bila katalog mengecek CRC -> CRC katalog dinolkan."""
-    if not bundle_diubah:
-        return
-    n = 0
-    for r, _, fs in os.walk(pr.root):
+def _crc_tersisa(data):
+    return bool(re.search(rb'"m_Crc":[1-9]', data) or re.search(rb'"\x00m\x00_\x00C\x00r\x00c\x00"\x00:\x00[1-9]\x00', data))
+
+
+def _bundle_katalog(pr, folder):
+    """Bundle di folder katalog (dan subfoldernya) -> [(calon_nama_bytes, ukuran_asli)]."""
+    out = []
+    for r, _, fs in os.walk(folder):
         for f in fs:
-            if f != "catalog.json" and not re.fullmatch(r"catalog.*\.json", f):
+            if not f.lower().endswith(".bundle"):
                 continue
             p = os.path.join(r, f)
+            asli = pr._dest(p)
             try:
-                with open(pr.cadangkan(p), encoding="utf-8") as fh:
-                    kat = json.load(fh)
-            except Exception:
+                uk = os.path.getsize(asli if os.path.exists(asli) else p)
+            except OSError:
                 continue
-            ex = kat.get("m_ExtraDataString")
-            if not ex:
+            dasar = f[:-7]
+            calon = {f, dasar, re.sub(r"_[0-9a-f]{32}$", "", dasar)}
+            out.append(({c.encode("utf-8") for c in calon if c}, uk))
+    return out
+
+
+def crc_katalog_bin_nol(data, bundle):
+    """Katalog biner Addressables 2.x (catalog.bin): data AssetBundleRequestOptions disimpan sebagai rangkaian u32
+    [hash][nama_bundle][crc][ukuran][umum]. Sebuah crc hanya dinolkan bila u32 sesudahnya sama dengan ukuran asli
+    sebuah bundle dan u32 sebelumnya menunjuk ke nama bundle itu di dalam katalog. -> (data_baru, jumlah)."""
+    d = bytearray(data)
+    n_d, n = len(d), 0
+    for calon, uk in bundle:
+        kunci = struct.pack("<I", uk)
+        i = d.find(kunci, 8)
+        while i != -1:
+            if i % 4 == 0:
+                ptr = struct.unpack_from("<I", d, i - 8)[0]
+                crc = struct.unpack_from("<I", d, i - 4)[0]
+                if crc and 0 < ptr < n_d and any(bytes(d[ptr + g:ptr + g + len(c)]) == c for c in calon for g in (0, 4)):
+                    struct.pack_into("<I", d, i - 4, 0)
+                    n += 1
+            i = d.find(kunci, i + 1)
+    return bytes(d), n
+
+
+def _perbarui_hash(pr, path_kat, lama, baru):
+    """catalog.hash berisi MD5 katalog: diperbarui hanya bila isinya memang MD5 katalog lama."""
+    ph = os.path.splitext(path_kat)[0] + ".hash"
+    if not os.path.exists(ph):
+        return
+    try:
+        with open(pr.cadangkan(ph), encoding="utf-8", errors="replace") as fh:
+            isi = fh.read().strip().lower()
+    except OSError:
+        return
+    if isi == hashlib.md5(lama).hexdigest():
+        with open(ph, "w", encoding="utf-8") as fh:
+            fh.write(hashlib.md5(baru).hexdigest())
+    else:
+        print(f"  [Info] {os.path.basename(ph)} tidak berisi MD5 katalog; dibiarkan.")
+
+
+def unity_matikan_crc(pr, bundle_diubah):
+    """Bundle Addressables yang diubah gagal dimuat bila katalog mengecek CRC -> CRC di semua katalog dinolkan
+    (catalog*.json termasuk varian & katalog rujukan di StreamingAssets/aa, dan catalog*.bin Addressables 2.x).
+    Setiap katalog diverifikasi ulang setelah ditulis; bila gagal, katalog asli dipakai lagi."""
+    if not bundle_diubah or not SET.get("unity_addressables_crc", True):
+        return
+    import base64
+    n, n_bin, gagal_bin = 0, 0, []
+    for r, _, fs in os.walk(pr.root):
+        for f in sorted(fs):
+            low = f.lower()
+            if not re.fullmatch(r"catalog.*\.(json|bin)", low):
                 continue
-            import base64
-            raw = base64.b64decode(ex)
-            baru = _crc_nol(_crc_nol(raw), True)
-            if baru != raw:
-                kat["m_ExtraDataString"] = base64.b64encode(baru).decode("ascii")
-                with open(p, "w", encoding="utf-8") as fh:
-                    json.dump(kat, fh, ensure_ascii=False, separators=(",", ":"))
+            p = os.path.join(r, f)
+            with open(pr.cadangkan(p), "rb") as fh:
+                lama = fh.read()
+            if low.endswith(".json"):
+                try:
+                    kat = json.loads(lama.decode("utf-8-sig"))
+                    ex = kat.get("m_ExtraDataString") if isinstance(kat, dict) else None
+                    raw = base64.b64decode(ex) if ex else b""
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                kat_baru = dict(kat)
+                if raw:
+                    raw2 = _crc_nol(_crc_nol(raw), True)
+                    kat_baru["m_ExtraDataString"] = base64.b64encode(raw2).decode("ascii")
+                teks = json.dumps(kat_baru, ensure_ascii=False, separators=(",", ":"))
+                teks = _crc_nol(teks.encode("utf-8")).decode("utf-8")          # m_Crc langsung di JSON (2.x)
+                if teks.encode("utf-8") == lama or kat_baru == kat and not _crc_tersisa(lama):
+                    continue
+                cek = json.loads(teks)
+                raw_cek = base64.b64decode(cek.get("m_ExtraDataString") or "")
+                sah = (len(raw_cek) == len(raw) and not _crc_tersisa(raw_cek) and not _crc_tersisa(teks.encode())
+                       and all(cek.get(k) == kat.get(k) for k in ("m_BucketDataString", "m_KeyDataString",
+                                                                  "m_EntryDataString", "m_InternalIds")))
+                if not sah:
+                    print(f"  [!] {f}: verifikasi katalog gagal, katalog asli dipakai.")
+                    continue
+                baru = teks.encode("utf-8")
+                with open(p, "wb") as fh:
+                    fh.write(baru)
+                _perbarui_hash(pr, p, lama, baru)
                 n += 1
-    if n:
-        print(f"  Pemeriksaan CRC bundle di {n} katalog Addressables dimatikan (bundle yang diubah tetap bisa dimuat).")
-    elif any(re.search(r"catalog.*\.bin$", f) for _, _, fs in os.walk(pr.root) for f in fs):
-        print("  [!] Katalog Addressables berformat .bin: bila game menolak bundle yang diubah, CRC belum bisa dimatikan.")
+            else:
+                baru, k = crc_katalog_bin_nol(lama, _bundle_katalog(pr, r))
+                if not k:
+                    gagal_bin.append(f)
+                    continue
+                if len(baru) != len(lama) or sum(a != b for a, b in zip(lama, baru)) > 4 * k:
+                    gagal_bin.append(f)
+                    continue
+                with open(p, "wb") as fh:
+                    fh.write(baru)
+                _perbarui_hash(pr, p, lama, baru)
+                n_bin += 1
+    if n or n_bin:
+        print(f"  Pemeriksaan CRC bundle di {n + n_bin} katalog Addressables dimatikan (bundle yang diubah tetap bisa dimuat).")
+    for f in gagal_bin:
+        print(f"  [!] {f}: katalog biner Addressables tidak bisa diurai, CRC tidak diubah. Bila game menolak bundle "
+              "yang diubah, matikan CRC lewat file katalog .json bila ada.")
 
 
 def _simpan_env(env):
