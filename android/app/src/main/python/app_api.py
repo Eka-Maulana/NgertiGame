@@ -1321,11 +1321,7 @@ def uji_main_siap(folder, target=None, mode=""):
     P.tulis_peta_uji(pr, pratinjau)
     html = P._baca_byte(P.ci(lapis, "index.html") or P.ci(root, "index.html")) if lapis else P._baca_byte(P.ci(root, "index.html"))
     html = P._sisip_skrip(P._sisip_skrip(P._sisip_skrip(html, "oct_android.js"), "oct_peta.js"), "oct_debug.js")
-    if not re.search(rb"<meta[^>]+name=[\"']viewport", html, re.I):   # sama dengan APK: lebar halaman = lebar layar HP
-        m_head = re.search(rb"</head\s*>", html, re.I)
-        meta = (b'<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, '
-                b'user-scalable=no, viewport-fit=cover">\n')
-        html = (html[:m_head.start()] + meta + html[m_head.start():]) if m_head else meta + html
+    html = P.pasang_meta_viewport(html)               # sama dengan APK: lebar halaman = lebar layar HP
     font_cfg = P.konfigurasi_teks_jelas(pr.engine)      # Pengaturan › Teks game: font, ukuran, garis tepi
     if font_cfg:
         html = P._sisip_skrip(html, "oct_font.js")

@@ -1044,7 +1044,11 @@ JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics
         G._realScale=(G._realScale||1)*k;try{G._updateAllElements();}catch(e){}}}
     // Halaman game dikunci seukuran layar: tanpa ini halaman bisa lebih lebar/tinggi dari layar dan ikut tergeser
     // (pita hitam di satu sisi, gambar terpotong di sisi lain).
-    function kunci(){try{if(!document.getElementById('ngerti-kunci-layar')){var st=document.createElement('style');
+    function kunci(){try{var mv=document.querySelector&&document.querySelector('meta[name="viewport"]'),
+      isiM='width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+      if(document.head&&!mv){mv=document.createElement('meta');mv.name='viewport';document.head.appendChild(mv);}
+      if(mv&&mv.content!==isiM)mv.content=isiM;
+      if(!document.getElementById('ngerti-kunci-layar')){var st=document.createElement('style');
       st.id='ngerti-kunci-layar';st.textContent='html,body{margin:0!important;padding:0!important;width:100%!important;'+
       'height:100%!important;overflow:hidden!important;overscroll-behavior:none}body{position:fixed!important;left:0!important;'+
       'top:0!important;right:0!important;bottom:0!important}';(document.head||document.documentElement).appendChild(st);}
@@ -2022,6 +2026,21 @@ def _html_tile_fix(mode):
             "  }\n"
             "  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', meta); else meta();\n"
             "})();\n</script>\n<!-- /OCG_TILE_FIX -->\n")
+
+
+META_VIEWPORT = (b'<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, '
+                 b'user-scalable=no, viewport-fit=cover">')
+
+
+def pasang_meta_viewport(html):
+    """Lebar halaman = lebar layar HP. Meta viewport bawaan game (MV: content="user-scalable=no", tanpa width)
+    diganti: tanpa width= WebView memakai lebar bawaan 980 px, sehingga game lebih besar dari layar dan terpotong."""
+    html = re.sub(rb"<meta[^>]*name\s*=\s*[\"']?viewport[\"']?[^>]*>\s*", b"", html, flags=re.I)
+    m = re.search(rb"</head\s*>", html, re.I)
+    if not m:
+        m = re.search(rb"<head[^>]*>", html, re.I)
+        return (html[:m.end()] + META_VIEWPORT + b"\n" + html[m.end():]) if m else META_VIEWPORT + b"\n" + html
+    return html[:m.start()] + META_VIEWPORT + b"\n" + html[m.start():]
 
 
 def _html_layar(layar):

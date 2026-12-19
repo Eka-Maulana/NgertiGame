@@ -222,4 +222,12 @@ _, out = jalan(P.tulis_isi_aset, pr_u, catat)
 f_isi = os.path.join(pr_u.kerja, "unity_isi_aset.txt")
 assert os.path.exists(f_isi) and "This peace was shattered." in open(f_isi, encoding="utf-8").read() and "unity_isi_aset.txt" in out
 ok("Unity: semua teks aset biner dicatat di unity_isi_aset.txt beserta alasan dilewati")
+# 12) Uji main: meta viewport bawaan MV (tanpa width) diganti -> halaman selebar layar, bukan 980 px
+h = b'<html><head><meta charset="utf-8">\n<meta name="viewport" content="user-scalable=no">\n<title>x</title></head><body></body></html>'
+h2 = P.pasang_meta_viewport(h)
+assert h2.count(b'name="viewport"') == 1 and b"width=device-width" in h2 and b'content="user-scalable=no"' not in h2, h2
+assert h2.index(b"width=device-width") < h2.index(b"</head>")
+assert P.pasang_meta_viewport(b"<html><body></body></html>").startswith(P.META_VIEWPORT)
+assert P.pasang_meta_viewport(h2) == h2
+ok("Uji main: meta viewport MV (tanpa width, lebar 980 px) diganti lebar layar HP")
 print("LULUS tes_inject_diam")
