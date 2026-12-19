@@ -390,13 +390,15 @@ def catat_isi_aset(daftar, berkas, raw, isi_b, bernama=None):
             if str(o) in diambil:
                 st = "diambil"
             elif o == 28:
-                st = "dilewati: nama objek (m_Name)"
+                continue              # nama objek (m_Name)
             elif teks_kode_unity(t):
                 st = "dilewati: kode/teks contoh"
             elif str(o) in field:
                 st = f"dilewati: field {field[str(o)]}"
             elif not _teks_layak_biner(t):
-                st = "dilewati: bukan kalimat (satu kata/id/jalur)"
+                if " " not in t.strip():
+                    continue          # satu kata/id (nama kelas, hash, nama skrip): derau, tidak ditulis
+                st = "dilewati: bukan kalimat (id/jalur)"
             else:
                 st = "dilewati: field tidak dikenal" if bernama else "dilewati"
             daftar.append(f"{berkas} | b/{o} | {st} | " + re.sub(r"\s+", " ", t)[:300])
@@ -1158,7 +1160,9 @@ _RE_KODE_UNITY_TEKS = re.compile(
     r"|^(?:Mouse [XY]|Mouse ScrollWheel|Horizontal|Vertical|Fire[123]|Submit|Cancel|Jump)$"   # sumbu input Unity
     r"|^[A-Za-z_][\w.]*(?:==|!=|<=|>=|\+=|-=|=)[^=\s]"                 # ekspresi skrip: x=1, a==b, q="BASE+BD"
     r"|^\{[\w.]+\}$"                                                      # variabel saja: {q_default}
-    r"|^\w+(?:\.\{\w+\}|\.\w+)?(?:,[A-Z0-9_]+(?:/[A-Z0-9_]+)*(?:[>+\-][A-Z0-9_]*)?)+$",  # rupa karakter VN
+    r"|^\w+(?:\.\{\w+\}|\.\w+)?(?:,[A-Z0-9_]+(?:/[A-Z0-9_]+)*(?:[>+\-][A-Z0-9_]*)?)+,?$"  # rupa karakter VN
+    r"|^(?-i:(?=[^ ]*[,/])(?=[^ ]*[+>\-])[A-Z0-9_]+(?:/[A-Z0-9_]+)*(?:[>+\-][A-Z0-9_]*)?"  # rupa tanpa nama:
+    r"(?:,[A-Z0-9_]+(?:/[A-Z0-9_]+)*(?:[>+\-][A-Z0-9_]*)?)*,?)$",                        # BASE+BD,BASE/FC-
     re.I)
 
 
@@ -1280,6 +1284,11 @@ def mb_biner_ganti(raw, daftar, lap):
             continue
         if teks_kode_unity(e["original"]):
             lap.lewati(e, "kode skrip (perintah/ekspresi/rupa karakter), bukan teks tampilan: tidak disuntik")
+            continue
+        if any(e["original"].count(c) != tl.count(c) for c in "{}"):
+            # skrip VN (mis. Naninovel) menghitung {ekspresi} di teks saat tampil: kurung kurawal yang berubah
+            # bisa membuat cerita berhenti
+            lap.lewati(e, "jumlah { } berbeda dari asli (ekspresi skrip): tidak disuntik")
             continue
         bag = e["path"][2:].split("/")
         o = int(bag[0])

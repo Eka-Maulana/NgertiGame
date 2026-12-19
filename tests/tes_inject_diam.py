@@ -216,7 +216,7 @@ catat = []
 P.catat_isi_aset(catat, "data.unity3d::7", raw, isi_b)
 st_map = {b.split(" | ")[3]: b.split(" | ")[2] for b in catat}
 assert st_map["This peace was shattered."] == "diambil" and st_map["However..."] == "diambil", catat
-assert st_map["@goto credits"].startswith("dilewati: kode") and "m_Name" in st_map["Bab1"], catat
+assert st_map["@goto credits"].startswith("dilewati: kode") and "Bab1" not in st_map, catat
 pr_u = P.Proyek(os.path.join(R, "GameU"))
 _, out = jalan(P.tulis_isi_aset, pr_u, catat)
 f_isi = os.path.join(pr_u.kerja, "unity_isi_aset.txt")
@@ -235,10 +235,12 @@ for t in ('q_default="BASE+BD,BASE-ATTR_VGNT,BASE+TTS,BASE/HD+CROWN,BASE/B_EXTRA
           'selectedClip=="cg_hug"', "correct=correct+1", "G_titjob=1", 'chapterName="Day XVI"', "{q_default}",
           "King.{k_base},BASE/HD/FC/M>AH,BASE/HD/FC/E>ANGRY",
           "Queen.{q_default},BASE/HD/FC+NOSE,BASE/HD/FC/EYE>SAD,BASE/HD/FC/MOUTH>HUH,BASE/HD/FC/EXTRA+SWEAT",
-          "Goblin.{o_base},BASE/FC+NOSE,BASE/FC/MOUTH>SAD_IDLE,BASE/FC/EYE>SAD,BASE-SHACKLES"):
+          "Goblin.{o_base},BASE/FC+NOSE,BASE/FC/MOUTH>SAD_IDLE,BASE/FC/EYE>SAD,BASE-SHACKLES", "BASE+BD,BASE/FC-",
+          "Queen.{q_default},BASE/HD/FC+NOSE,BASE/HD/FC/EYE>SMUG,BASE/HD/FC/MOUTH>AH,BASE/HD/FC/EXTRA+BLUSH,"):
     assert P.teks_kode_unity(t), t
 for t in ("I want him to feel like one of us..", "The Home of the Royal Antlers, <color=#FFBB53>Hydensberg</color>...",
-          "Rape? I don’t know what that word means though", "Once upon a time...", "A few days later..."):
+          "Rape? I don’t know what that word means though", "Once upon a time...", "A few days later...",
+          "AH-HA!", "OK", "Yes, no-one knows", "HP/MP", "Reset global variables"):
     assert not P.teks_kode_unity(t), t
 # panjang palsu di depan data biner tidak lagi menelan string asli di dalamnya
 raw = b"\1" * 28 + _st.pack("<I", 24) + b"\0\0\0\0\2\0\0\0" + ser("Once upon a time...") + ser("There was once a Great Kingdom")
@@ -251,5 +253,9 @@ lap6 = P.Laporan()
 es6 = [{"file": "x::1", "path": "b/28", "original": "viewMode==1"}, {"file": "x::1", "path": "b/44", "original": "Hello there my friend."}]
 baru, n6 = P.mb_biner_ganti(raw, [(es6[0], "modeTampilan==1"), (es6[1], "Halo temanku.")], lap6)
 assert n6 == 1 and b"viewMode==1" in baru and b"Halo temanku." in baru and "kode skrip" in lap6.dilewati[0][2], (n6, lap6.dilewati)
-ok("Inject Unity biner: entri lama berisi kode skrip tidak disuntik")
+lap7 = P.Laporan()
+e7 = {"file": "x::1", "path": "b/44", "original": "Hello there my friend."}
+baru7, n7 = P.mb_biner_ganti(raw, [(e7, "Halo {teman}ku.")], lap7)
+assert n7 == 0 and "{ }" in lap7.dilewati[0][2], lap7.dilewati
+ok("Inject Unity biner: entri lama berisi kode skrip dan { } yang berubah tidak disuntik")
 print("LULUS tes_inject_diam")

@@ -111,7 +111,8 @@ assert "window.process" in P._js_android("MV", False)
 # main.js MZ membaca process.mainModule.filename begitu 'process' berupa objek (isPathRandomized)
 if shutil.which("node"):
     uji = ("var window=globalThis;delete globalThis.process;" + P._js_android("MZ", False)
-           + "if(!(typeof process==='object'&&process.mainModule.filename.startsWith('/private/var')===false))throw 1;")
+           + "if(!(typeof process==='object'&&process.mainModule.filename.startsWith('/private/var')===false))throw 1;"
+           + "require('process').exit(0);")      # penjaga layar memakai setInterval: node tidak keluar sendiri
     r = subprocess.run(["node", "-e", uji], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     # require tiruan (seperti JoiPlay): plugin NW.js (Steamworks) tidak menghentikan game, RPG Maker tetap bukan NW.js
@@ -148,6 +149,21 @@ if shutil.which("node"):
            "ctx.__ngertiPasLayar();const s=ctx.Graphics._realScale;"
            "if(!(1280*s<=1568+0.01&&720*s<=720+0.01&&s>0.99))process.exit(4);"
            "ctx.__ngertiPasLayar();if(ctx.Graphics._realScale!==s)process.exit(5);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, (r.returncode, r.stderr)
+    # MZ, stretch dimatikan, plugin resolusi mengganti skala setelah skrip kita (kasus ekam: 1120x630 di 820x360)
+    open(js, "w", encoding="utf-8").write(P._js_android("MZ", False))
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array,Math};"
+           "ctx.window=ctx;ctx.innerWidth=820;ctx.innerHeight=360;ctx.document={documentElement:{clientWidth:820,clientHeight:360}};"
+           "ctx.addEventListener=()=>{};ctx.AudioManager={};ctx.Utils={isNwjs:()=>false};"
+           "ctx.Graphics={_stretchEnabled:false,_width:1120,_height:630,_realScale:1,_updateAllElements(){},"
+           "_canvas:{getBoundingClientRect(){return {width:1120*ctx.Graphics._realScale,height:630*ctx.Graphics._realScale};}},"
+           "_updateRealScale(){this._realScale=1;}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "ctx.Graphics._updateRealScale=function(){this._realScale=1;};ctx.Graphics._updateRealScale();"
+           "ctx.__ngertiPasLayar();if(!ctx.Graphics._updateRealScale.__ngerti)process.exit(6);"
+           "ctx.Graphics._updateRealScale();const s=ctx.Graphics._realScale;"
+           "if(Math.abs(s-Math.min(820/1120,360/630))>1e-6)process.exit(7);process.exit(0);")
     r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
     assert r.returncode == 0, (r.returncode, r.stderr)
 print("  ok: plugin pemblokir sentuh MV, shim process & require, skala layar MV dari area terlihat")

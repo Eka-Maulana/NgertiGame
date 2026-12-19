@@ -1025,7 +1025,9 @@ JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics
     if(!G||!G._updateRealScale){if(++n<600)setTimeout(pas,100);return;}
     if(G._updateRealScale.__ngerti)return;
     var asli=G._updateRealScale;
-    var f=function(){if(!this._stretchEnabled||!this._width||!this._height)return asli.apply(this,arguments);
+    // Di HP game selalu dipaskan ke layar, juga bila "stretch" dimatikan (opsi game/plugin) atau plugin resolusi
+    // memakai skala 1: tanpa ini kanvas 1120x630 di layar 820x360 terpotong.
+    var f=function(){if(!this._width||!this._height)return asli.apply(this,arguments);
       var d=document.documentElement,vw=d.clientWidth||window.innerWidth,vh=d.clientHeight||window.innerHeight;
       var h=vw/this._width,v=vh/this._height;if(h>=1&&h-0.01<=1)h=1;if(v>=1&&v-0.01<=1)v=1;
       this._realScale=Math.min(h,v);};
@@ -1056,7 +1058,9 @@ JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics
       var se=document.scrollingElement;if(se&&(se.scrollLeft||se.scrollTop)){se.scrollLeft=0;se.scrollTop=0;}}catch(e){}}
     if(typeof document!=='undefined'&&document.readyState==='loading'&&document.addEventListener)document.addEventListener('DOMContentLoaded',kunci,false);else kunci();
     if(window.addEventListener)window.addEventListener('scroll',kunci,true);
-    window.__ngertiPasLayar=function(){kunci();jaga();};setInterval(window.__ngertiPasLayar,700);
+    window.__ngertiPasLayar=function(){kunci();var G=window.Graphics;
+      if(G&&G._updateRealScale&&!G._updateRealScale.__ngerti){pas();}   // plugin mengganti skala setelah kita: pasang lagi
+      jaga();};setInterval(window.__ngertiPasLayar,700);
     if(window.addEventListener)window.addEventListener('resize',function(){setTimeout(window.__ngertiPasLayar,60);},false);
   })();"""
 
@@ -1069,7 +1073,7 @@ def _js_android(engine, ada_m4a):
              "  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android',"
              "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}"]
     baris.append(JS_REQUIRE_ANDROID)
-    if engine == "MV":
+    if engine in ("MV", "MZ"):
         baris.append(JS_MV_PAS_LAYAR)
     if engine == "MV" and not ada_m4a:
         # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
