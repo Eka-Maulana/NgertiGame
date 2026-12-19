@@ -178,4 +178,27 @@ P.mb_entri_bernama("x::1", ([(40, 48, "This peace was shattered by a sudden conf
                              (96, 20, "Hello there my friend", "text")], []), (), lain_b)
 assert list(lain_b) == ["sentence"] and lain_b["sentence"][0] == 1, lain_b
 ok("Unity: kalimat di field yang tidak dikenal dilaporkan dengan saran allow_field")
+# 9) Unity: kode skrip VN, nama tipe .NET, Lorem ipsum & sumbu input tidak diambil
+for t in ("@showUI titleNotif", "@set selectedClip=\"cg_invite\" @goto _CLIPS", "@goto credits",
+          "Naninovel.ProjectResourceProvider, Elringus.Naninovel.Runtime, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null",
+          "Lorem ipsum dolor sit amet, consectetur adipiscing elit.", "Mouse X", "Mouse Y"):
+    assert P.teks_kode_unity(t) and not P._teks_layak_biner(t), t
+for t in ("However...", "This peace was shattered by a sudden conflict...", "Hehehe~", "Email me @ home later"):
+    assert not P.teks_kode_unity(t), t
+lain_c = {}
+hasil_c = P.mb_entri_bernama("x::2", ([(40, 48, "@goto credits", "commands[0].text"), (96, 40, "Open Sans", "m_FamilyName"),
+                                       (140, 30, "This peace was shattered.", "text")], []), (), lain_c)
+assert [h[1] for h in hasil_c] == ["This peace was shattered."], hasil_c
+ok("Unity: perintah skrip VN, nama tipe .NET, Lorem ipsum, nama font & sumbu input tidak diambil")
+
+# 10) Panel debug Uji main menampilkan ukuran layar yang dilihat game
+js_dbg = P._js_debug_uji("MV")
+assert "infoLayar" in js_dbg and "Penjaga:" in js_dbg
+if shutil.which("node"):
+    import subprocess, tempfile
+    fj = os.path.join(R, "dbg.js")
+    open(fj, "w", encoding="utf-8").write("function __cek(){\n" + js_dbg + "\n}")
+    r = subprocess.run(["node", "--check", fj], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+ok("panel debug Uji main menampilkan ukuran layar & skala game")
 print("LULUS tes_inject_diam")

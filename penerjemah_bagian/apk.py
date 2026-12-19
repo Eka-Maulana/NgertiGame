@@ -1326,6 +1326,18 @@ function menuPantau(norm,contoh){
   var l=kotak("👁 Pantau perubahan variabel",isi,[["Tutup",function(){},"#555"]]);
 }
 var tbl,tbPesan;
+/* Ukuran layar yang dilihat game: untuk melacak tampilan yang terpotong/bergeser (kirim tangkapan layar panel ini) */
+function infoLayar(){var d=document.documentElement||{},q=window.visualViewport,G=window.Graphics,r=null,o=[];
+  function b(x){return Math.round(x*10)/10}
+  o.push("Layar: inner "+innerWidth+"x"+innerHeight+", client "+d.clientWidth+"x"+d.clientHeight+
+    (q?", visual "+b(q.width)+"x"+b(q.height)+" @"+b(q.offsetLeft)+","+b(q.offsetTop):"")+", dpr "+b(window.devicePixelRatio||1)+
+    ", screen "+screen.width+"x"+screen.height);
+  if(G){try{r=G._canvas&&G._canvas.getBoundingClientRect()}catch(e){}
+    o.push("Game: "+G._width+"x"+G._height+" skala "+b(G._realScale||0)+(G._stretchEnabled===false?" (stretch mati)":"")+
+      (G._updateRealScale&&G._updateRealScale.__ngerti?" [pas]":" [skala diganti plugin]")+
+      (r?", kanvas "+b(r.left)+","+b(r.top)+" "+b(r.width)+"x"+b(r.height):""))}
+  o.push("Penjaga: "+(window.__ngertiPasLayar?"aktif":"tidak ada"));
+  return o.join("\n")}
 /* RPG Maker MV meng-nol-kan z-index semua elemen saat grafis dimulai: tombol dijaga tetap di atas kanvas */
 function jagaAtas(x){setInterval(function(){if(x.style.zIndex!=="2147483646") x.style.zIndex="2147483646"},700)}
 function tombolDebug(menu,pesanSekarang){
@@ -1333,6 +1345,7 @@ function tombolDebug(menu,pesanSekarang){
   hentikan(tbl);
   tbl.onclick=function(ev){ev.stopPropagation();var isi=el("div","");
     menu().forEach(function(m){var b=tombolMenu(m);b.onclick=function(){l.remove();m[1]()};isi.appendChild(b)});
+    isi.appendChild(el("div","font-size:11px;opacity:.8;margin-top:8px;white-space:pre-wrap;word-break:break-all",esc(infoLayar())));
     var l=kotak("🐞 Debug uji main"+(P.pratinjau?" (pratinjau)":""),isi,[["Selesai uji",function(){keluar()},"#d64545"],["Tutup",function(){},"#555"]])};
   document.body.appendChild(tbl);jagaAtas(tbl);
   if(pesanSekarang){

@@ -1009,6 +1009,8 @@ def _teks_layak_biner(t):
         return False
     if re.fullmatch(r"[0-9a-fA-F\-]{16,}", t):
         return False
+    if teks_kode_unity(t):
+        return False
     huruf = sum(c.isalpha() for c in t)
     return huruf >= 2 and huruf >= len(t) * 0.4
 
@@ -1084,7 +1086,21 @@ FIELD_TEKS = ("m_text", "text", "displaytext", "dialogtext", "message", "labelte
 FIELD_LEWATI = {x.lower() for x in (
     "m_Name", "m_TagString", "m_Shader", "m_MethodName", "m_ClassName", "m_Script", "m_EditorClassIdentifier",
     "m_EditorHideFlags", "m_ObjectHideFlags", "m_CorrespondingSourceObject", "m_PrefabInstance", "m_PrefabAsset",
-    "m_GameObject", "m_FileID", "m_PathID", "m_LocalID", "m_guid", "m_AssemblyName", "m_Namespace", "m_TypeName")}
+    "m_GameObject", "m_FileID", "m_PathID", "m_LocalID", "m_guid", "m_AssemblyName", "m_Namespace", "m_TypeName",
+    "m_FamilyName", "m_StyleName", "familyName", "styleName", "fontName", "m_FontName")}
+
+
+_RE_KODE_UNITY_TEKS = re.compile(
+    r"^@[A-Za-z_]\w*(?:\s|$)"                                          # perintah skrip VN (Naninovel @goto, @set, ...)
+    r"|^[\w.`+\[\]]+,\s*[\w.]+,\s*Version=\d"                     # nama tipe .NET lengkap (assembly-qualified)
+    r"|^Lorem ipsum\b"                                                    # teks contoh
+    r"|^(?:Mouse [XY]|Mouse ScrollWheel|Horizontal|Vertical|Fire[123]|Submit|Cancel|Jump)$", re.I)  # sumbu input Unity
+
+
+def teks_kode_unity(t):
+    """Teks yang jelas kode/contoh, bukan teks tampilan game: perintah skrip VN (@...), nama tipe .NET, Lorem ipsum,
+    nama sumbu input Unity. Tidak diambil saat Ekstrak (terjemahannya hanya bisa merusak game)."""
+    return bool(_RE_KODE_UNITY_TEKS.search((t or "").strip()))
 
 
 def field_teks_layak(nama):
@@ -1168,7 +1184,7 @@ def mb_entri_bernama(berkas, hasil, paksa=(), lain=None):
                     and daun.lower().lstrip("_") not in KUNCI_NAMA and mirip_kalimat(t):
                 lain.setdefault(daun, [0, t])[0] += 1
             continue
-        if not dipaksa and (nilai_bukan_teks(t) or not re.search(r"[^\W\d_]", t)):
+        if not dipaksa and (nilai_bukan_teks(t) or not re.search(r"[^\W\d_]", t) or teks_kode_unity(t)):
             continue
         if len(t) > 2000 and _tampak_data(t):
             if len(t.encode("utf-8")) <= 50 * 1024:
