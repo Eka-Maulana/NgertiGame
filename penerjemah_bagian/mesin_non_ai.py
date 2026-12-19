@@ -563,7 +563,14 @@ def batch_langkah(pr, paket, sistem, terapkan):
             return "lanjut"
     if len(paket) <= BATCH_SISA_BIASA:
         return "lanjut"
-    nama, model, ki = _batch_kirim(paket, sistem, f"oct {pr.nama}")
+    try:
+        nama, model, ki = _batch_kirim(paket, sistem, f"oct {pr.nama}")
+    except RuntimeError as ex:
+        # mis. HTTP 400 FAILED_PRECONDITION: key itu tidak bisa memakai Batch API. Terjemahan tidak berhenti.
+        print(f"[!] Mode hemat tidak bisa dipakai sekarang: {str(ex).split('. Mode hemat')[0]}.")
+        print("    Biasanya key Gemini gratis tidak bisa memakai Batch API. Terjemahan dilanjutkan dengan cara biasa; "
+              "matikan Mode hemat di Pengaturan agar pesan ini tidak muncul lagi.")
+        return "lanjut"
     simpan_json(f, {"nama": nama, "model": model, "key": ki, "dibuat": time.time(),
                     "paket": [{"ids": p["ids"], "asli": p["asli"], "prompt": p["prompt"] if os.environ.get("PENERJEMAH_TES") else ""} for p in paket]})
     print(f"Mode hemat: {len(paket)} permintaan dikirim sekaligus ke Gemini Batch ({model}). Biaya ±50% dari cara biasa.")

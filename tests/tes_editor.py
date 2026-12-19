@@ -366,6 +366,22 @@ with contextlib.redirect_stdout(io.StringIO()) as out:
     P.terjemah(pr2)
 assert "hasil batch diambil" in out.getvalue() and not os.path.exists(P.file_batch(pr2)), out.getvalue()[-800:]
 assert kosong() == 0, [e for e in P.muat_entries(pr2)["entries"] if not e["translation"].strip() and e.get("tanda") != "kunci"]
+# key yang tidak bisa memakai Batch API (HTTP 400 FAILED_PRECONDITION): terjemahan lanjut dengan cara biasa
+d3 = P.muat_teks(pr2)
+for e in d3["entries"]:
+    if e.get("kind") == "dialog":
+        e["translation"] = ""
+        e.pop("sumber", None)
+P.simpan_teks(pr2, d3)
+asli_kirim = P._batch_kirim
+P._batch_kirim = lambda *a: (_ for _ in ()).throw(RuntimeError(
+    'Batch tidak bisa dikirim (HTTP 400: {"error": {"status": "FAILED_PRECONDITION"}}). Mode hemat butuh key ...'))
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        P.terjemah(pr2)
+finally:
+    P._batch_kirim = asli_kirim
+assert "Mode hemat tidak bisa dipakai sekarang" in out.getvalue() and kosong() == 0, out.getvalue()[-800:]
 P.SET["mode_hemat_batch"], P.SET["gemini_keys"] = False, []
 # ---- kolaborasi: XLSX/CSV ekspor -> ubah -> impor; kamus global TMX ----
 xp, nx = P.ekspor_tabel(pr2, "xlsx")

@@ -126,7 +126,17 @@ if shutil.which("node"):
            "clearInterval(0);\",ctx);process.exit(0);")
     r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-print("  ok: plugin pemblokir sentuh MV, shim process & require")
+    # MV: skala layar dari area yang terlihat (clientWidth/Height), bukan innerWidth/Height yang bisa lebih besar
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array,Math};"
+           "ctx.window=ctx;ctx.innerWidth=1640;ctx.innerHeight=900;ctx.document={documentElement:{clientWidth:1568,clientHeight:720}};"
+           "ctx.addEventListener=()=>{};ctx.AudioManager={};ctx.Utils={isNwjs:()=>false};"
+           "ctx.Graphics={_stretchEnabled:true,_width:1280,_height:720,_canvas:{},_updateAllElements(){},"
+           "_updateRealScale(){this._realScale=Math.min(window.innerWidth/this._width,window.innerHeight/this._height);}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "ctx.Graphics._updateRealScale();if(Math.abs(ctx.Graphics._realScale-1)>1e-9)process.exit(3);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, (r.returncode, r.stderr)
+print("  ok: plugin pemblokir sentuh MV, shim process & require, skala layar MV dari area terlihat")
 
 # 7) APK LÖVE nyata
 src = os.environ.get("NGERTI_TES_LOVE")
