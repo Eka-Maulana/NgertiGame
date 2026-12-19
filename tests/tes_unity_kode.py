@@ -517,4 +517,53 @@ P.SET["unity_force_text"] = False
 assert P.yaml_ekstrak(pr10) == []
 P.SET["unity_force_text"] = True
 ok("ForceText YAML: teks diambil per nama field, disuntik per baris (komentar & baris lain utuh), tanpa PyYAML")
+# ---------- 11) Lewati bundle tanpa teks ----------
+def _serialized(kelas, ver=21):
+    meta = b"2021.3.1f1\0" + struct.pack("<i", 19) + b"\0" + struct.pack("<i", len(kelas))
+    for c in kelas:
+        meta += struct.pack("<ibh", c, 0, -1) + (bytes(16) if c == 114 else b"") + bytes(16)
+    meta += bytes(40)
+    if ver >= 22:
+        kep = struct.pack(">IIII", 0, 0, ver, 0) + b"\0\0\0\0" + struct.pack(">Iqqq", len(meta), 48 + len(meta) + 64, 48 + len(meta), 0)
+    else:
+        kep = struct.pack(">IIII", len(meta), 20 + len(meta) + 64, ver, 20 + len(meta)) + b"\0\0\0\0"
+    return kep + meta + bytes(64)
+
+
+def _lz4_literal(b):
+    n = len(b)
+    tok = bytes([min(n, 15) << 4])
+    ext = b""
+    if n >= 15:
+        r = n - 15
+        while r >= 255:
+            ext += b"\xff"
+            r -= 255
+        ext += bytes([r])
+    return tok + ext + b
+
+
+def _bundle(sf, kompres=0, ekstra_res=False):
+    data = _lz4_literal(sf) if kompres == 2 else sf
+    node = struct.pack(">qqI", 0, len(sf), 4) + b"CAB-abc\0"
+    if ekstra_res:
+        node += struct.pack(">qqI", len(sf), 0, 0) + b"CAB-abc.resS\0"
+    info = bytes(16) + struct.pack(">i", 1) + struct.pack(">IIH", len(sf), len(data), kompres) + \
+        struct.pack(">i", 2 if ekstra_res else 1) + node
+    kep = b"UnityFS\0" + struct.pack(">I", 7) + b"5.x.x\0" + b"2021.3.1f1\0"
+    kep += struct.pack(">qIII", 0, len(info), len(info), 0)
+    kep += b"\0" * ((-len(kep)) % 16)
+    return kep + info + data
+
+
+assert P._lz4_blok(bytes([0x32]) + b"abc" + b"\x03\x00" + b"\x10z", 10) == b"abcabcabcz"
+g11 = os.path.join(R, "GameBdl"); os.makedirs(g11)
+kasus = {"gambar.bundle": (_bundle(_serialized([28, 142])), False), "gambar_lz4.bundle": (_bundle(_serialized([28, 83, 142], 22), 2, True), False),
+         "teks.bundle": (_bundle(_serialized([28, 114, 142])), True), "ta.bundle": (_bundle(_serialized([49, 142], 22), 2), True),
+         "lama.bundle": (_bundle(_serialized([28], 15)), True), "rusak.bundle": (b"UnityFS\0" + b"\xff" * 40, True)}
+for nm, (d, harap) in kasus.items():
+    open(os.path.join(g11, nm), "wb").write(d)
+    assert P.bundle_punya_teks(os.path.join(g11, nm)) is harap, nm
+assert P.bundle_punya_teks(os.path.join(R, "font.json")) is True, "bukan bundle -> True (ragu)"
+ok("bundle_punya_teks: bundle berisi gambar/suara saja dilewati (LZ4 & tanpa kompresi), ragu/rusak/MonoBehaviour/TextAsset -> dibuka")
 print("LULUS")

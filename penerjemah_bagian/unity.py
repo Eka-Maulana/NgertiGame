@@ -1667,6 +1667,181 @@ def yaml_inject(pr, entries, lap):
     return n
 
 
+# --- Lewati bundle tanpa teks: baca header UnityFS + block info + daftar tipe SerializedFile saja ---
+_KELAS_TANPA_TEKS = {28, 329, 83, 48, 43, 142}      # Texture2D, VideoClip, AudioClip, Shader, Mesh (+ AssetBundle)
+
+
+def _lz4_blok(src, ukuran):
+    """Dekompresi blok LZ4 (tanpa frame) murni Python."""
+    out, i, n = bytearray(), 0, len(src)
+    while i < n:
+        tok = src[i]
+        i += 1
+        lit = tok >> 4
+        if lit == 15:
+            while True:
+                b = src[i]
+                i += 1
+                lit += b
+                if b != 255:
+                    break
+        out += src[i:i + lit]
+        i += lit
+        if i >= n or len(out) >= ukuran:
+            break
+        off = src[i] | src[i + 1] << 8
+        i += 2
+        ml = tok & 15
+        if ml == 15:
+            while True:
+                b = src[i]
+                i += 1
+                ml += b
+                if b != 255:
+                    break
+        ml += 4
+        if off == 0 or off > len(out):
+            raise ValueError("LZ4 rusak")
+        for _ in range(ml):
+            out.append(out[-off])
+    return bytes(out[:ukuran])
+
+
+def _dekompres_unity(data, jenis, ukuran):
+    if jenis == 0:
+        return bytes(data[:ukuran])
+    if jenis in (2, 3):
+        return _lz4_blok(data, ukuran)
+    if jenis == 1:
+        import lzma
+        props, dsz = data[0], struct.unpack_from("<I", data, 1)[0]
+        lc, sisa = props % 9, props // 9
+        dec = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=[
+            {"id": lzma.FILTER_LZMA1, "dict_size": dsz, "lc": lc, "lp": sisa % 5, "pb": sisa // 5}])
+        return dec.decompress(bytes(data[5:]), ukuran)
+    raise ValueError(f"kompresi {jenis}")
+
+
+def _cstr(d, p):
+    e = d.index(b"\0", p)
+    return d[p:e].decode("utf-8", "replace"), e + 1
+
+
+def _kelas_serialized(d):
+    """Kepala + metadata SerializedFile (v>=17) -> set classID tipe yang dipakai, atau None bila tak pasti."""
+    if len(d) < 20:
+        return None
+    meta_sz, _, ver, _ = struct.unpack_from(">IIII", d, 0)
+    if ver < 17 or ver > 30:
+        return None
+    endian = "<" if d[16] == 0 else ">"
+    p = 20
+    if ver >= 22:
+        meta_sz = struct.unpack_from(">I", d, 20)[0]
+        p = 48
+    if len(d) < p + meta_sz:
+        return None
+    _, p = _cstr(d, p)
+    p += 4
+    tt = d[p] != 0
+    p += 1
+    n = struct.unpack_from(endian + "i", d, p)[0]
+    p += 4
+    if not 0 < n < 10000:
+        return None
+    kelas = set()
+    for _ in range(n):
+        cid = struct.unpack_from(endian + "i", d, p)[0]
+        p += 4 + 1 + 2
+        if cid == 114:
+            p += 16
+        p += 16
+        if tt:
+            nn, sb = struct.unpack_from(endian + "ii", d, p)
+            p += 8 + nn * (32 if ver >= 19 else 24) + sb
+            if ver >= 21:
+                k = struct.unpack_from(endian + "i", d, p)[0]
+                p += 4 + 4 * k
+        kelas.add(cid)
+        if p > len(d):
+            return None
+    return kelas
+
+
+def bundle_punya_teks(path):
+    """False hanya bila SEMUA aset di bundle UnityFS (v>=6) adalah Texture2D/VideoClip/AudioClip/Shader/Mesh.
+    Hanya kepala, block info dan metadata SerializedFile yang dibaca/didekompresi. True bila ragu."""
+    try:
+        with open(path, "rb") as fh:
+            kepala = fh.read(256)
+            if not kepala.startswith(b"UnityFS\0"):
+                return True
+            ver = struct.unpack_from(">I", kepala, 8)[0]
+            if ver < 6:
+                return True
+            p = 12
+            _, p = _cstr(kepala, p)
+            _, p = _cstr(kepala, p)
+            _, c_sz, u_sz, flags = struct.unpack_from(">qIII", kepala, p)
+            p += 20
+            if ver >= 7:
+                p = (p + 15) & ~15
+            fh.seek(0, 2)
+            akhir = fh.tell()
+            fh.seek(akhir - c_sz if flags & 0x80 else p)
+            info = _dekompres_unity(fh.read(c_sz), flags & 0x3F, u_sz)
+            data_mulai = p + (0 if flags & 0x80 else c_sz)
+            if flags & 0x200:
+                data_mulai = (data_mulai + 15) & ~15
+            q = 16
+            nb = struct.unpack_from(">i", info, q)[0]
+            q += 4
+            blok = []
+            for _ in range(nb):
+                u, c, f = struct.unpack_from(">IIH", info, q)
+                blok.append((u, c, f))
+                q += 10
+            nn = struct.unpack_from(">i", info, q)[0]
+            q += 4
+            node = []
+            for _ in range(nn):
+                off, sz, f = struct.unpack_from(">qqI", info, q)
+                q += 20
+                nama, q = _cstr(info, q)
+                node.append((off, sz, nama))
+            serial = [x for x in node if not x[2].lower().endswith((".ress", ".resource"))]
+            if not serial:
+                return True
+            fh.seek(data_mulai)
+            data, pos, butuh = bytearray(), 0, None
+            kelas_semua = set()
+            for off, sz, nama in sorted(serial):
+                while True:
+                    while pos < off + (butuh or 64) and blok:
+                        u, c, f = blok.pop(0)
+                        data += _dekompres_unity(fh.read(c), f & 0x3F, u)
+                        pos += u
+                    seg = bytes(data[off:off + sz])
+                    if len(seg) < 64 and pos < off + sz:
+                        return True
+                    meta = struct.unpack_from(">I", seg, 0)[0]
+                    ver_s = struct.unpack_from(">I", seg, 8)[0]
+                    if ver_s >= 22:
+                        meta = struct.unpack_from(">I", seg, 20)[0]
+                    perlu = (48 if ver_s >= 22 else 20) + meta
+                    if len(seg) >= perlu or not blok:
+                        break
+                    butuh = perlu
+                k = _kelas_serialized(seg)
+                if k is None:
+                    return True
+                kelas_semua |= k
+                butuh = None
+            return not kelas_semua <= _KELAS_TANPA_TEKS
+    except Exception:
+        return True
+
+
 def unity_ekstrak(pr):
     unitypy()
     src = UnitySumber(pr)
@@ -1695,8 +1870,13 @@ def unity_ekstrak(pr):
             return
         entries.append(e)
 
-    fonts_tmp = {}
+    fonts_tmp, tanpa_teks = {}, []
     for rel, bagian in src.daftar:
+        if SET.get("unity_lewati_bundle_tanpa_teks", True) and len(bagian) == 1:
+            p_b = src.bagian_bersih(bagian)[0]
+            if not bundle_punya_teks(p_b):
+                tanpa_teks.append(rel)
+                continue
         try:
             env = _env_dari(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
         except Exception as ex:
@@ -1827,6 +2007,9 @@ def unity_ekstrak(pr):
               + ", ".join(f"{n}x {a}" for a, n in ditolak.most_common(4)) + ")")
     for alasan, n in gagal.most_common(5):
         print(f"  [Dilewati] {n} file: {alasan}")
+    if tanpa_teks:
+        print(f"  [Info] {len(tanpa_teks)} bundle dilewati (tanpa teks: hanya gambar/suara/video/shader/mesh): "
+              + ", ".join(os.path.basename(x) for x in tanpa_teks[:3]) + (" ..." if len(tanpa_teks) > 3 else ""))
     if fonts_tmp:
         try:
             os.makedirs(pr.kerja, exist_ok=True)
