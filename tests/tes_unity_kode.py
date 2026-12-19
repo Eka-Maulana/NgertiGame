@@ -432,4 +432,35 @@ P.unity_matikan_crc(pr8, {"x"})
 assert b"3735928559" in base64.b64decode(json.load(open(os.path.join(g8, "catalog.json")))["m_ExtraDataString"])
 P.SET["unity_addressables_crc"] = True
 ok("Addressables: CRC dinolkan di catalog*.json (ASCII & UTF-16, varian), catalog.bin terverifikasi, catalog.hash ikut")
+# ---------- 9) Cek glyph font TextMeshPro ----------
+font_a = {"m_Name": "Pixel SDF", "m_AtlasPopulationMode": 0,
+          "m_CharacterTable": [{"m_Unicode": ord(c), "m_GlyphIndex": i} for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,!?")],
+          "m_FallbackFontAssetTable": [{"m_FileID": 0, "m_PathID": 21}]}
+font_b = {"m_Name": "Simbol SDF", "m_AtlasPopulationMode": 0, "m_glyphInfoList": [{"id": ord("é")}, {"id": ord("ñ")}]}
+open(os.path.join(R, "font.json"), "w").write(json.dumps(font_a))
+assert P.cek_glyph_tmp(os.path.join(R, "font.json")) == {ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,!?"}
+assert P.cek_glyph_tmp(font_b) == {ord("é"), ord("ñ")} and P.cek_glyph_tmp(os.path.join(R, "tidak_ada.json")) == set()
+g9 = os.path.join(R, "GameTMP"); os.makedirs(g9)
+pr9 = P.Proyek(g9); pr9.engine, pr9.root = "UNITY", pr9.folder
+os.makedirs(pr9.kerja, exist_ok=True)
+json.dump({"fonts": {"lv::20": P.font_tmp_info(font_a, "lv"), "lv::21": P.font_tmp_info(font_b, "lv")}},
+          open(P.file_font_tmp(pr9), "w"))
+es9 = [dict(P.entri("lv::5", "t/[\"m_text\"]", "Start", "ui"), translation="Mulai — café!", font="lv::20"),
+       dict(P.entri("lv::6", "t/[\"m_text\"]", "Hello", "ui"), translation="Halo", font="lv::20"),
+       dict(P.entri("lv::7", "t/[\"m_text\"]", "Bye", "ui"), translation="Dah ★", font="lv::99")]
+P.simpan_teks(pr9, {"engine": "UNITY", "varian": "", "entries": es9})
+hilang = P.glyph_hilang(pr9, es9)
+assert [(e["path"] and e["file"], n, k) for e, n, k in hilang] == [("lv::5", "Pixel SDF", ["—"]), ("lv::7", "TMP (semua font game)", ["★"])], hilang
+buf9 = io.StringIO()
+with contextlib.redirect_stdout(buf9):
+    P.laporkan_glyph_tmp(pr9, es9)
+assert "font Pixel SDF tidak punya glyph untuk: —" in buf9.getvalue(), buf9.getvalue()
+semua = {e["file"]: e for _, f in P._bagian_semua(pr9) for e in P._es_bagian(P.baca_json(f))}
+assert semua["lv::5"]["tanda"] == "cek" and "tidak punya glyph untuk: —" in semua["lv::5"]["catatan"] and not semua["lv::6"].get("tanda")
+# font dinamis: tidak dilaporkan; tanpa font_tmp.json: diam
+json.dump({"fonts": {"lv::20": dict(P.font_tmp_info(font_a, "lv"), dinamis=True)}}, open(P.file_font_tmp(pr9), "w"))
+assert P.glyph_hilang(pr9, es9) == []
+os.remove(P.file_font_tmp(pr9))
+assert P.glyph_hilang(pr9, es9) == []
+ok("TMP: huruf yang tidak ada di font (termasuk fallback) dilaporkan dan ditandai 'cek', font dinamis/tak ada dilewati")
 print("LULUS")

@@ -1288,6 +1288,143 @@ def _wadah_obj(obj):
         return ""
 
 
+# --- TextMeshPro: cek glyph font (tidak memblokir Inject) ---
+def cek_glyph_tmp(sumber):
+    """Font asset TMP (typetree dict, atau path ke dump JSON-nya) -> set codepoint dari m_CharacterTable[].m_Unicode
+    (TMP lama: m_glyphInfoList[].id)."""
+    if isinstance(sumber, str):
+        try:
+            with open(sumber, encoding="utf-8") as fh:
+                sumber = json.load(fh)
+        except (OSError, ValueError):
+            return set()
+    if not isinstance(sumber, dict):
+        return set()
+    out = set()
+    for kunci, f in (("m_CharacterTable", "m_Unicode"), ("m_glyphInfoList", "id")):
+        for x in sumber.get(kunci) or []:
+            if isinstance(x, dict) and isinstance(x.get(f), int) and x[f] > 0:
+                out.add(x[f])
+    return out
+
+
+def _rentang(kode):
+    out = []
+    for k in sorted(kode):
+        if out and out[-1][1] == k - 1:
+            out[-1][1] = k
+        else:
+            out.append([k, k])
+    return out
+
+
+def _dari_rentang(r):
+    return {k for a, b in r for k in range(a, b + 1)}
+
+
+def font_tmp_info(tree, rel):
+    """Ringkasan font asset TMP untuk font_tmp.json."""
+    fb = []
+    for x in tree.get("m_FallbackFontAssetTable") or tree.get("fallbackFontAssets") or []:
+        if isinstance(x, dict) and x.get("m_PathID") and not x.get("m_FileID"):
+            fb.append(f"{rel}::{x['m_PathID']}")
+    return {"nama": tree.get("m_Name") or "font", "kode": _rentang(cek_glyph_tmp(tree)),
+            "dinamis": tree.get("m_AtlasPopulationMode") == 1, "fallback": fb}
+
+
+def file_font_tmp(pr):
+    return os.path.join(pr.kerja, "font_tmp.json")
+
+
+def glyph_hilang(pr, entries):
+    """-> [(entri, nama_font, [huruf])] terjemahan yang hurufnya tidak ada di font TMP-nya (atau di semua font TMP
+    statis bila font komponennya tidak diketahui). Font dinamis dianggap bisa menambah huruf sendiri."""
+    if not SET.get("unity_cek_glyph_tmp", True):
+        return []
+    try:
+        with open(file_font_tmp(pr), encoding="utf-8") as fh:
+            fonts = json.load(fh).get("fonts") or {}
+    except (OSError, ValueError):
+        return []
+    if not fonts:
+        return []
+    kode = {k: _dari_rentang(v.get("kode") or []) for k, v in fonts.items()}
+
+    def punya(k, c, jejak=()):
+        f = fonts.get(k)
+        if not f or k in jejak:
+            return False
+        if f.get("dinamis") or c in kode[k]:
+            return True
+        return any(punya(x, c, jejak + (k,)) for x in f.get("fallback") or [])
+    statis = [k for k, f in fonts.items() if not f.get("dinamis")]
+    ada_dinamis = len(statis) < len(fonts)
+    out = []
+    for e in entries:
+        tl = (e.get("translation") or "").strip()
+        if not tl or tl == e.get("original"):
+            continue
+        teks = re.sub(r"<[^<>]{1,60}>|\{\d+\}", "", tl)
+        calon = {c for c in teks if not c.isspace() and ord(c) >= 32 and c not in (e.get("original") or "")}
+        if not calon:
+            continue
+        k = e.get("font")
+        if k in fonts:
+            kurang = sorted(c for c in calon if not punya(k, ord(c)))
+            nama = fonts[k]["nama"]
+        elif statis and not ada_dinamis:
+            kurang = sorted(c for c in calon if not any(punya(x, ord(c)) for x in statis))
+            nama = "TMP (semua font game)"
+        else:
+            continue
+        if kurang:
+            out.append((e, nama, kurang))
+    return out
+
+
+def tandai_glyph_tmp(pr, hilang):
+    """Tandai baris 'cek' di editor dengan catatan huruf yang tidak ada di font. -> jumlah baris."""
+    peta = {(e.get("id") or f"{e.get('file')}|{e.get('path')}"): (nama, kurang) for e, nama, kurang in hilang}
+    n = 0
+    for rel, full in _bagian_semua(pr):
+        try:
+            d = baca_json(full)
+        except Exception:
+            continue
+        ubah = False
+        for e in _es_bagian(d):
+            x = peta.get(e.get("id") or f"{e.get('file')}|{e.get('path')}")
+            if not x:
+                continue
+            ket = f"🔤 Font {x[0]} tidak punya glyph untuk: {''.join(x[1][:20])}"
+            cat = re.sub(r"🔤 Font [^:]*tidak punya glyph untuk: \S*\s*", "", e.get("catatan") or "").strip()
+            e["catatan"] = (ket + (" " + cat if cat else "")).strip()
+            if e.get("tanda") not in ("kunci",):
+                e["tanda"] = "cek"
+            n += 1
+            ubah = True
+        if ubah:
+            _tulis_bagian_teks(full, d)
+    if n:
+        pr._cache_teks = {}
+    return n
+
+
+def laporkan_glyph_tmp(pr, entries):
+    hilang = glyph_hilang(pr, entries)
+    if not hilang:
+        return 0
+    per = defaultdict(set)
+    for _, nama, kurang in hilang:
+        per[nama].update(kurang)
+    for nama, huruf in sorted(per.items()):
+        print(f"  [!] font {nama} tidak punya glyph untuk: {' '.join(sorted(huruf)[:40])}"
+              + (" ..." if len(huruf) > 40 else ""))
+    n = tandai_glyph_tmp(pr, hilang)
+    print(f"  {len(hilang)} baris ditandai 'cek' di editor (huruf bisa tampil kotak di game). Inject tetap jalan.")
+    return n
+
+
 def unity_ekstrak(pr):
     unitypy()
     src = UnitySumber(pr)
@@ -1316,6 +1453,7 @@ def unity_ekstrak(pr):
             return
         entries.append(e)
 
+    fonts_tmp = {}
     for rel, bagian in src.daftar:
         try:
             env = _env_dari(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
@@ -1380,6 +1518,14 @@ def unity_ekstrak(pr):
                 if not isinstance(tree, dict):
                     continue
                 nama = tree.get("m_Name") or ""
+                if isinstance(tree.get("m_CharacterTable") or tree.get("m_glyphInfoList"), list) and \
+                        "m_text" not in tree:
+                    if SET.get("unity_cek_glyph_tmp", True):
+                        fonts_tmp[berkas] = font_tmp_info(tree, rel)
+                    continue
+                fa = tree.get("m_fontAsset")
+                font_ref = f"{rel}::{fa['m_PathID']}" if isinstance(fa, dict) and fa.get("m_PathID") and \
+                    not fa.get("m_FileID") else None
                 if "m_TableData" in tree and "m_LocaleId" in tree:
                     loc = str((tree.get("m_LocaleId") or {}).get("m_Code", "")).lower()
                     st_locale.add(loc)
@@ -1396,6 +1542,8 @@ def unity_ekstrak(pr):
                     e = entri(berkas, "t/" + json.dumps(jalur, ensure_ascii=False), v, kind)
                     e["grup"] = (f"I2 Localization [{jenis_s[3:]}]" if jenis_s.startswith("i2") else
                                  f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})")
+                    if font_ref and "m_text" in jalur:
+                        e["font"] = font_ref
                     tambah(e, obj, nama)
     if calon_st:
         loc = _locale_unity(sorted(st_locale))
@@ -1437,6 +1585,14 @@ def unity_ekstrak(pr):
               + ", ".join(f"{n}x {a}" for a, n in ditolak.most_common(4)) + ")")
     for alasan, n in gagal.most_common(5):
         print(f"  [Dilewati] {n} file: {alasan}")
+    if fonts_tmp:
+        try:
+            os.makedirs(pr.kerja, exist_ok=True)
+            with open(file_font_tmp(pr), "w", encoding="utf-8") as fh:
+                json.dump({"fonts": fonts_tmp}, fh, ensure_ascii=False)
+            print(f"  Font TextMeshPro: {len(fonts_tmp)} font dicatat untuk cek huruf saat Inject.")
+        except OSError:
+            pass
     return entries
 
 
@@ -1847,6 +2003,10 @@ def unity_inject(pr, entries, lap):
         elif not r:
             sah.append(e)
     entries = sah
+    try:
+        laporkan_glyph_tmp(pr, entries)
+    except Exception as ex:
+        print(f"  [Info] Cek glyph font TMP dilewati ({ex.__class__.__name__}).")
     lit = [e for e in entries if e["file"].endswith("::lit")]
     us = [e for e in entries if e["file"].endswith("::us")]
     sa = [e for e in entries if sa_entri(e)]
