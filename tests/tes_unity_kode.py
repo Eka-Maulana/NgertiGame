@@ -301,4 +301,91 @@ open(os.path.join(ga, "story.json"), "w").write('{"text": "Welcome to the villag
 pra = P.Proyek(os.path.join(R, "GameApk")); pra.root = ga
 assert [e["original"] for e in P.sa_ekstrak(pra)] == ["Welcome to the village."]
 ok("TextAsset .bytes (UTF-8/UTF-16/Shift-JIS) & StreamingAssets: diambil, ditulis balik dengan encoding yang sama")
+# ---------- 7) MonoBehaviour tanpa typetree: nama field dari DLL Mono ----------
+from dll_dotnet_sintetis import buat_dll_kelas
+TR = [("UnityEngine", "MonoBehaviour"), ("UnityEngine", "SerializeField"), ("System.Collections.Generic", "List`1"),
+      ("UnityEngine", "Vector3"), ("UnityEngine", "Object"), ("System", "Enum"), ("System", "Object"),
+      ("System.Collections.Generic", "Dictionary`2")]
+S_, I_, B_ = b"\x0e", b"\x08", b"\x02"
+kelas7 = [
+    ("Game", "DialogData", 0x100001, ("r", 1), [
+        ("m_text", 6, S_, False), ("count", 6, I_, False), ("aktif", 6, B_, False), ("m_ClassName", 1, S_, True),
+        ("secret", 1, S_, False), ("S", 0x16, S_, False), ("pos", 6, b"\x11" + bytes([4 << 2 | 1]), False),
+        ("face", 6, b"\x12" + bytes([3 << 2]), False), ("lines", 6, b"\x15\x12" + bytes([3 << 2 | 1]) + b"\x01\x12" + bytes([4 << 2]), False),
+        ("description", 6, b"\x1d\x0e", False), ("tabel", 6, b"\x1d\x05", False), ("body", 6, S_, False),
+        ("content", 6, S_, False), ("ns", 6, b"\x12" + bytes([5 << 2]), False), ("mood", 6, b"\x11" + bytes([6 << 2]), False),
+        ("titleGuid", 6, S_, False), ("speakerName", 6, S_, False)]),
+    ("Game", "Portrait", 0x100001, ("r", 5), []),
+    ("Game", "Line", 0x102001, ("r", 7), [("text", 6, S_, False), ("voice", 6, I_, False), ("flag", 6, B_, False)]),
+    ("Game", "NotSer", 0x100001, ("r", 7), [("text", 6, S_, False)]),
+    ("Game", "Mood", 0x101, ("r", 6), [("value__", 0x606, I_, False), ("Happy", 0x8056, b"\x11" + bytes([6 << 2]), False)]),
+    ("Game", "Broken", 0x100001, ("r", 1), [("d", 6, b"\x15\x12" + bytes([8 << 2 | 1]) + b"\x02\x0e\x0e", False)]),
+]
+g7 = os.path.join(R, "GameMB", "Game_Data", "Managed"); os.makedirs(g7)
+open(os.path.join(g7, "Assembly-CSharp.dll"), "wb").write(buat_dll_kelas(kelas7, TR))
+m7 = P.DotNetMeta(open(os.path.join(g7, "Assembly-CSharp.dll"), "rb").read())
+assert m7.nama_tipe(2, 2) == ("Game", "DialogData") and m7.atribut_field() == {4: {"SerializeField"}}
+tl7 = P.TataLetakMono(g7)
+letak = tl7.letak_kelas("Assembly-CSharp.dll", "Game", "DialogData")
+assert [n for n, _ in letak] == ["m_text", "count", "aktif", "m_ClassName", "pos", "face", "lines", "description",
+                                 "tabel", "body", "content", "mood", "titleGuid", "speakerName"], [n for n, _ in letak]
+try:
+    tl7.letak_kelas("Assembly-CSharp.dll", "Game", "Broken")
+    raise AssertionError("Dictionary tidak didukung")
+except P.TidakDidukung:
+    pass
+
+
+def _s(t):
+    b = t.encode("utf-8")
+    return struct.pack("<I", len(b)) + b + b"\0" * ((-len(b)) % 4)
+
+
+panjang = ("勇者の旅は続く。The road north is long and cold, and the old bridge has fallen. " * 4 + "\n\n"
+           + "村に戻ろう。We should rest in the village before the storm. " * 4 + "\n\n" + "終わり。The end of chapter one.")
+data_json = json.dumps({"rows": [{"id": i, "text": f"Line number {i}, spoken softly."} for i in range(60)]})
+tabel_b = json.dumps({"menu": "Open the shop"}).encode()
+raw7 = (b"\0" * 12 + b"\x01\0\0\0" + struct.pack("<iq", 0, 7) + _s("DialogBab1")
+        + _s("Press any key to continue") + struct.pack("<i", 3) + b"\x01\0\0\0" + _s("Internal.ClassName")
+        + struct.pack("<3f", 1, 2, 3) + struct.pack("<iq", 0, 99)
+        + struct.pack("<I", 2) + _s("Hello there, traveler.") + struct.pack("<i", 5) + b"\0\0\0\0"
+        + _s("セーブしますか？") + struct.pack("<i", 6) + b"\x01\0\0\0"
+        + struct.pack("<I", 2) + _s("A quiet morning in town.") + _s("Assets/UI/icon.png")
+        + struct.pack("<I", len(tabel_b)) + tabel_b + b"\0" * ((-len(tabel_b)) % 4)
+        + _s(panjang) + _s(data_json) + struct.pack("<i", 2) + _s("0123456789abcdef0123456789abcdef") + _s("Rina"))
+teks7, barr7 = P.mb_baca_bernama(raw7, letak)
+assert [j for *_, j in teks7] == ["m_text", "m_ClassName", "lines[0].text", "lines[1].text", "description[0]",
+                                  "description[1]", "body", "content", "titleGuid", "speakerName"], [j for *_, j in teks7]
+ent7 = P.mb_entri_bernama("x::5", (teks7, barr7))
+peta7 = {f: (p, t, r) for p, t, k, f, r in ent7 if not p.count("/") > 1}
+assert "m_text" in peta7 and "m_ClassName" not in peta7 and "speakerName" in peta7, sorted(peta7)
+assert "titleGuid" not in peta7 and "description[1]" not in peta7 and peta7["lines[0].text"][1] == "Hello there, traveler."
+assert peta7["content"][2].startswith("data besar") and peta7["tabel"][0].startswith("bb/") and peta7["tabel"][2]
+paragraf = [(p, t) for p, t, k, f, r in ent7 if f == "body"]
+assert len(paragraf) == 3 and all(p.count("/") == 2 for p, _ in paragraf), paragraf
+# m_Name di header tetap dilewati; data yang tak berakhir tepat di ujung -> pindai biner biasa
+try:
+    P.mb_baca_bernama(raw7 + b"\0\0\0\0", letak)
+    raise AssertionError("harus gagal")
+except P.TidakDidukung:
+    pass
+assert P.field_teks_layak("dialogText") and P.field_teks_layak("TooltipText") and not P.field_teks_layak("m_Script")
+assert not P.field_teks_layak("m_Name") and not P.field_teks_layak("spriteId")
+# Inject: kalimat utuh dan satu paragraf, sisanya tetap; byte[] tidak disuntik
+lap7 = P.Laporan()
+e_m = dict(P.entri("x::5", peta7["m_text"][0], "Press any key to continue", "dialog"))
+e_p = dict(P.entri("x::5", paragraf[1][0], paragraf[1][1], "dialog"))
+e_b = dict(P.entri("x::5", peta7["tabel"][0], peta7["tabel"][1], "dialog"))
+baru7, n7 = P.mb_biner_ganti(raw7, [(e_m, "Tekan tombol apa saja"), (e_p, "Ayo istirahat di desa."), (e_b, "x")], lap7)
+assert n7 == 2 and lap7.dilewati and "byte[]" in lap7.dilewati[0][2]
+t2, _ = P.mb_baca_bernama(baru7, letak)
+isi2 = {j: t for _, _, t, j in t2}
+assert isi2["m_text"] == "Tekan tombol apa saja" and isi2["body"].split("\n\n")[1] == "Ayo istirahat di desa."
+assert isi2["body"].split("\n\n")[0] == panjang.split("\n\n")[0] and isi2["speakerName"] == "Rina"
+# aturan_unity.txt ignore_field juga berlaku untuk nama field dari DLL
+at7 = P.urai_aturan_unity("ignore_field: speakerName\n")
+e_n = dict(P.entri("x::5", peta7["speakerName"][0], "Rina", "dialog"), field="speakerName")
+assert P.aturan_unity_tolak(at7, e_n).lower() == "ignore_field: speakername"
+assert P.bagian_untuk(dict(e_b, dirujuk=[peta7["tabel"][2]]), "UNITY")[0] == "perlu_tinjau/database_dirujuk.json"
+ok("MonoBehaviour tanpa typetree: nama field dari DLL Mono, m_text diambil, m_Name/m_ClassName/GUID/jalur dilewati, paragraf panjang dipecah")
 print("LULUS")

@@ -107,3 +107,77 @@ def buat_dll(methods, isi_reloc=True):
     head = bytes(dos) + b"PE\0\0" + coff + bytes(opt) + sek
     head += b"\0" * (0x200 - len(head))
     return head + teks + b"\0" * (raw_teks - len(teks)) + reloc + b"\0" * (raw_reloc - len(reloc))
+
+
+def _ci(n):
+    return bytes([n]) if n < 0x80 else bytes([0x80 | n >> 8, n & 0xFF])
+
+
+def buat_dll_kelas(kelas, typeref):
+    """Assembly .NET dengan kelas & field saja (tanpa method), untuk uji tata letak MonoBehaviour tanpa typetree.
+    typeref: [(namespace, nama)] -> TypeRef ke-1.. ; kelas: [(namespace, nama, flags, extends, [field])], extends
+    ('r', i) TypeRef / ('d', i) TypeDef (i mulai 1, TypeDef 1 = <Module>) / None; field: (nama, flags, sig_bytes,
+    serialize_field_bool). Atribut [SerializeField] memakai TypeRef bernama SerializeField."""
+    strings = bytearray(b"\0")
+    cache = {}
+    def s_idx(t):
+        if t not in cache:
+            cache[t] = len(strings)
+            strings.extend(t.encode() + b"\0")
+        return cache[t]
+    blob = bytearray(b"\0")
+    def b_idx(b):
+        i = len(blob)
+        blob.extend(_ci(len(b)) + b)
+        return i
+    tbl_tr = b"".join(struct.pack("<HHH", 0, s_idx(n), s_idx(ns)) for ns, n in typeref)
+    sf = next(i for i, (ns, n) in enumerate(typeref, 1) if n == "SerializeField")
+    td, fl, ca = [struct.pack("<IHHHHH", 0, s_idx("<Module>"), 0, 0, 1, 1)], [], []
+    fi = 1
+    for ns, nm, flags, ext, fields in kelas:
+        e = 0 if not ext else (ext[1] << 2 | (1 if ext[0] == "r" else 0))
+        td.append(struct.pack("<IHHHHH", flags, s_idx(nm), s_idx(ns), e, fi, 1))
+        for fn, ff, sig, attr in fields:
+            fl.append(struct.pack("<HHH", ff, s_idx(fn), b_idx(b"\x06" + sig)))
+            if attr:
+                ca.append(struct.pack("<HHH", fi << 5 | 1, 1 << 3 | 3, b_idx(b"\x01\x00\x00\x00")))
+            fi += 1
+    mr = struct.pack("<HHH", sf << 3 | 1, s_idx(".ctor"), b_idx(b"\x20\x00\x01"))
+    rows = {0: 1, 1: len(typeref), 2: len(td), 4: len(fl), 0x0A: 1, 0x0C: len(ca)}
+    rows = {k: v for k, v in rows.items() if v}
+    valid = sum(1 << t for t in rows)
+    tbl = struct.pack("<IBBBBQQ", 0, 2, 0, 0, 1, valid, 0) + b"".join(struct.pack("<I", rows[t]) for t in sorted(rows))
+    tbl += struct.pack("<HHHHH", 0, s_idx("Assembly-CSharp.dll"), 1, 0, 0) + tbl_tr + b"".join(td) + b"".join(fl)
+    tbl += mr + b"".join(ca)
+    while len(tbl) % 4:
+        tbl += b"\0"
+    while len(strings) % 4:
+        strings += b"\0"
+    while len(blob) % 4:
+        blob += b"\0"
+    streams = [("#~", tbl), ("#Strings", bytes(strings)), ("#US", b"\0\0\0\0"), ("#GUID", bytes(range(16))), ("#Blob", bytes(blob))]
+    ver = b"v4.0.30319\0\0"
+    hdr_len = 16 + len(ver) + 4 + sum(8 + ((len(n) + 4) & ~3) for n, _ in streams)
+    root = bytearray(b"BSJB" + struct.pack("<HHII", 1, 1, 0, len(ver)) + ver + struct.pack("<HH", 0, len(streams)))
+    off, isi = hdr_len, bytearray()
+    for n, d in streams:
+        root += struct.pack("<II", off, len(d)) + n.encode() + b"\0" * (4 - len(n) % 4)
+        off += len(d)
+        isi += d
+    md = bytes(root) + bytes(isi)
+    teks = struct.pack("<IHHIII", 72, 2, 5, 0x2000 + 72, len(md), 1) + b"\0" * 52 + md
+    raw_teks = len(teks) + (-len(teks)) % 0x200
+    dos = bytearray(0x80)
+    dos[:2] = b"MZ"
+    struct.pack_into("<I", dos, 0x3C, 0x80)
+    coff = struct.pack("<HHIIIHH", 0x14C, 1, 0, 0, 0, 0xE0, 0x2102)
+    opt = bytearray(struct.pack("<HBBIIIIIIIIIHHHHHHIIIIHHIIIIII", 0x10B, 8, 0, raw_teks, 0, 0, 0, 0x2000, 0,
+                                0x10000000, 0x2000, 0x200, 4, 0, 0, 0, 4, 0, 0, 0x4000 + raw_teks, 0x200, 0, 3,
+                                0x8540, 0x100000, 0x1000, 0x100000, 0x1000, 0, 16))
+    dd = bytearray(16 * 8)
+    struct.pack_into("<II", dd, 14 * 8, 0x2000, 72)
+    opt += dd
+    sek = b".text\0\0\0" + struct.pack("<IIIIIIHHI", len(teks), 0x2000, raw_teks, 0x200, 0, 0, 0, 0, 0x60000020)
+    head = bytes(dos) + b"PE\0\0" + coff + bytes(opt) + sek
+    head += b"\0" * (0x200 - len(head))
+    return head + teks + b"\0" * (raw_teks - len(teks))

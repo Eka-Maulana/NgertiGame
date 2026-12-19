@@ -319,7 +319,7 @@ def _jelajah_tree(v, jalur, out, kunci=""):
     if isinstance(v, str):
         k = kunci.lower().lstrip("_")
         k2 = k[2:] if k.startswith("m_") else k
-        if k in KUNCI_BUKAN or k2 in KUNCI_BUKAN or k2 in KUNCI_NAMA:
+        if k in KUNCI_BUKAN or k2 in KUNCI_BUKAN or k2 in KUNCI_NAMA or kunci.lower() in FIELD_LEWATI:
             return
         if (k in KUNCI_TEKS or k2 in KUNCI_TEKS) and layak_teks_umum(v, True):
             out.append((jalur, v, "ui" if k == "m_text" else "dialog"))
@@ -1028,6 +1028,146 @@ TEMPLAT_ATURAN_UNITY = """# Aturan ambil teks Unity untuk game ini. Satu aturan 
 """
 
 
+# --- MonoBehaviour tanpa typetree: saringan per nama field (satu sumber untuk pindai biner bernama) ---
+FIELD_TEKS = ("m_text", "text", "displaytext", "dialogtext", "message", "labeltext", "localizedtext", "caption", "title",
+              "description", "body", "content", "subtitle", "name", "label", "header", "placeholdertext", "tooltip",
+              "tooltiptext", "info", "help", "hint", "note")
+FIELD_LEWATI = {x.lower() for x in (
+    "m_Name", "m_TagString", "m_Shader", "m_MethodName", "m_ClassName", "m_Script", "m_EditorClassIdentifier",
+    "m_EditorHideFlags", "m_ObjectHideFlags", "m_CorrespondingSourceObject", "m_PrefabInstance", "m_PrefabAsset",
+    "m_GameObject", "m_FileID", "m_PathID", "m_LocalID", "m_guid", "m_AssemblyName", "m_Namespace", "m_TypeName")}
+
+
+def field_teks_layak(nama):
+    """Nama field (daun jalur) yang boleh diambil dari MonoBehaviour biner: mengandung salah satu FIELD_TEKS
+    (tanpa beda huruf besar/kecil) dan bukan field internal Unity di FIELD_LEWATI."""
+    n = (nama or "").lower()
+    if n in FIELD_LEWATI or n.lstrip("_") in FIELD_LEWATI:
+        return False
+    return any(x in n for x in FIELD_TEKS)
+
+
+def nilai_bukan_teks(t):
+    """GUID 32-hex, jalur file atau pengenal (snake_case, camelCase, nama.dengan.titik) -> True."""
+    s = t.strip()
+    if re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", s):
+        return True
+    if _RE_CJK.search(s) or re.search(r"\s", s):
+        return bool(re.fullmatch(r"(?i)(assets|packages)/\S.*", s))
+    if re.search(r"[/\\]", s) or re.search(r"\.(png|jpe?g|wav|ogg|mp3|prefab|asset|unity|mat|anim|json|txt|bytes)$", s, re.I):
+        return True
+    return bool(re.fullmatch(r"[A-Za-z_][\w]*([.:][\w]+)+|[a-z0-9]+(_[a-z0-9]+)+|[A-Za-z0-9]*_[\w]*|[a-z]+[A-Z][A-Za-z0-9]*|\d[\w.-]*", s))
+
+
+def _pecah_paragraf(t):
+    """Teks panjang -> potongan per paragraf (pemisah ikut disimpan) agar bisa digabung lagi persis."""
+    return re.split(r"(\n[ \t]*\n+)", t)
+
+
+def _campur_jp_latin(t):
+    return bool(_RE_CJK.search(t)) and bool(re.search(r"[A-Za-z]{3,}", t))
+
+
+def _tampak_data(t):
+    s = t.lstrip()
+    return s[:1] in "{[<" or t.count("\n") >= 10 and (t.count(",") + t.count("\t")) >= t.count("\n") * 2
+
+
+def _biner_baca_di(raw, o):
+    """String serialisasi Unity tepat di offset o -> (panjang_total, teks) atau None."""
+    n = len(raw)
+    if o < 0 or o + 4 > n:
+        return None
+    ln = int.from_bytes(raw[o:o + 4], "little")
+    if o + 4 + ln > n:
+        return None
+    pad = (4 - ln % 4) % 4
+    if raw[o + 4 + ln:o + 4 + ln + pad] != b"\0" * pad:
+        return None
+    try:
+        return 4 + ln + pad, bytes(raw[o + 4:o + 4 + ln]).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def mb_biner_bernama(obj, raw, letak_mono):
+    """MonoBehaviour tanpa typetree pada game Mono -> (string, byte_array) dari mb_baca_bernama, atau None bila
+    kelas skripnya tidak bisa disusun ulang (dipakai pindai biner biasa)."""
+    if letak_mono is None:
+        return None
+    try:
+        fid, pid = struct.unpack_from("<iq", raw, 16)
+        from UnityPy.classes import PPtr
+        sk = PPtr(m_FileID=fid, m_PathID=pid, assetsfile=obj.assets_file).deref().read()
+        letak = letak_mono.letak_kelas(getattr(sk, "m_AssemblyName", ""), getattr(sk, "m_Namespace", ""),
+                                       getattr(sk, "m_ClassName", ""))
+        return mb_baca_bernama(raw, letak)
+    except Exception:
+        return None
+
+
+def mb_entri_bernama(berkas, hasil, paksa=()):
+    """(string, byte_array) bernama -> [(path, teks, jenis, field, dirujuk)]."""
+    teks, byte_arr = hasil
+    out = []
+    for o, u, t, jalur in teks:
+        daun = re.sub(r"\[\d+\]", "", jalur).split(".")[-1]
+        dipaksa = bool(_nama_field(daun) & set(paksa))
+        if not t.strip() or not (dipaksa or field_teks_layak(daun)):
+            continue
+        if not dipaksa and (nilai_bukan_teks(t) or not re.search(r"[^\W\d_]", t)):
+            continue
+        if len(t) > 2000 and _tampak_data(t):
+            if len(t.encode("utf-8")) <= 50 * 1024:
+                out.append((f"b/{o}", t, "dialog", jalur, f"data besar di field {jalur}: tinjau dulu, tidak disuntik otomatis"))
+            continue
+        if len(t) > 500 and _campur_jp_latin(t):
+            bag = _pecah_paragraf(t)
+            for k in range(0, len(bag), 2):
+                if bag[k].strip():
+                    out.append((f"b/{o}/{k}", bag[k], "dialog", jalur, ""))
+            continue
+        out.append((f"b/{o}", t, "dialog", jalur, ""))
+    for o, isi, jalur in byte_arr:
+        if not 16 <= len(isi) <= 50 * 1024:
+            continue
+        t, enc = dekode_teks(isi)
+        if t and sum(c.isalpha() for c in t) >= len(t) * 0.3:
+            out.append((f"bb/{o}", t, "dialog", jalur, f"byte[] berisi teks ({enc}) di field {jalur}: hanya untuk ditinjau"))
+    return out
+
+
+def mb_biner_ganti(raw, daftar, lap):
+    """Inject MonoBehaviour biner: path b/<offset> atau b/<offset>/<paragraf>. -> (raw_baru, jumlah)."""
+    per = {}
+    for e, tl in daftar:
+        if e["path"].startswith("bb/"):
+            lap.lewati(e, "isi byte[] hanya untuk ditinjau; tidak disuntik otomatis")
+            continue
+        bag = e["path"][2:].split("/")
+        o = int(bag[0])
+        cur = _biner_baca_di(raw, o)
+        if cur is None:
+            lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+            continue
+        if o not in per:
+            per[o] = [cur[0], _pecah_paragraf(cur[1]), cur[1], 0]
+        if len(bag) > 1:
+            k = int(bag[1])
+            if k >= len(per[o][1]) or per[o][1][k] != e["original"]:
+                lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+                continue
+            per[o][1][k] = tl
+        else:
+            if per[o][2] != e["original"]:
+                lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+                continue
+            per[o][1] = [tl]
+        per[o][3] += 1
+    gg = {o: (u, "".join(bag)) for o, (u, bag, _, n) in per.items() if n}
+    return (unity_ganti_biner(raw, gg) if gg else raw), sum(n for *_, n in per.values())
+
+
 def file_aturan_unity(pr):
     return os.path.join(pr.kerja, "aturan_unity.txt")
 
@@ -1099,9 +1239,13 @@ def aturan_unity_tolak(at, e):
         kena = next((p for p in at["ignore_asset"] if any(fnmatch.fnmatchcase(c, p) for c in calon)), None)
         if kena and not any(fnmatch.fnmatchcase(c, p) for p in at["allow_asset"] for c in calon):
             return f"ignore_asset: {kena}"
-    if at["ignore_field"] and str(e.get("path", "")).startswith("t/"):
+    if at["ignore_field"] and (str(e.get("path", "")).startswith("t/") or e.get("field")):
         try:
-            kunci = set().union(*[_nama_field(k) for k in json.loads(e["path"][2:]) if isinstance(k, str)] or [set()])
+            if e.get("field"):
+                bag = re.sub(r"\[\d+\]", "", e["field"]).split(".")
+            else:
+                bag = [k for k in json.loads(e["path"][2:]) if isinstance(k, str)]
+            kunci = set().union(*[_nama_field(k) for k in bag] or [set()])
         except ValueError:
             kunci = set()
         if not (kunci & set(at["allow_field"])):
@@ -1151,6 +1295,7 @@ def unity_ekstrak(pr):
     entries, gagal, statistik = [], Counter(), Counter()
     tanpa_tree, tanpa_tree_ok = 0, [0]
     pindai_b = SET.get("unity_pindai_biner", True)
+    letak_mono = tata_letak_mono(pr) if pindai_b and pr.unity_info.get("backend") == "Mono" else None
     st_locale = set()
     calon_st = []                      # StringTable ditunda: hanya locale sumber yang diterjemahkan
     buat_templat_aturan_unity(pr)
@@ -1211,15 +1356,25 @@ def unity_ekstrak(pr):
                     if not pindai_b:
                         continue
                     try:
-                        isi_b = unity_pindai_biner(obj.get_raw_data())
+                        raw_b = obj.get_raw_data()
+                        bernama = mb_biner_bernama(obj, raw_b, letak_mono)
+                        if bernama is not None:
+                            isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"])
+                            statistik["MonoBehaviour tanpa typetree (nama field dari DLL)"] += 1 if isi_b else 0
+                        else:
+                            isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)]
+                            statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1 if isi_b else 0
                     except Exception:
                         continue
                     if isi_b:
-                        statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1
                         tanpa_tree_ok[0] += 1
-                    for o, u, v in isi_b:
-                        e = entri(berkas, f"b/{o}", v, "dialog")
+                    for path_b, v, jenis_b, field_b, rujuk in isi_b:
+                        e = entri(berkas, path_b, v, jenis_b)
                         e["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
+                        if field_b:
+                            e["field"] = field_b
+                        if rujuk:
+                            e["dirujuk"] = [rujuk]
                         tambah(e, obj)
                     continue
                 if not isinstance(tree, dict):
@@ -1655,19 +1810,12 @@ def unity_inject(pr, entries, lap):
                     cek[obj.path_id] = ("ta", baru)
                     dipakai_obj[obj.path_id] = len(gg)
                     dipakai += len(gg)
-                elif daftar[0][0]["path"].startswith("b/"):
+                elif daftar[0][0]["path"].startswith(("b/", "bb/")):
                     raw = obj.get_raw_data()
-                    ada = {o: (u, t) for o, u, t in unity_pindai_biner(raw)}
-                    gg = {}
-                    for e, tl in daftar:
-                        o = int(e["path"][2:])
-                        if o not in ada or ada[o][1] != e["original"]:
-                            lap.lewati(e, "isi aset berubah (ekstrak ulang)")
-                            continue
-                        gg[o] = (ada[o][0], tl)
+                    baru_raw, n_b = mb_biner_ganti(raw, daftar, lap)
+                    gg = range(n_b)
                     if gg:
                         asli_raw[obj.path_id] = raw
-                        baru_raw = unity_ganti_biner(raw, gg)
                         obj.set_raw_data(baru_raw)
                         cek[obj.path_id] = ("raw", baru_raw)
                         dipakai_obj[obj.path_id] = len(gg)
