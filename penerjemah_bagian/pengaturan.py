@@ -67,6 +67,7 @@ DEFAULT = {
     "unity_cek_glyph_tmp": True,       # Unity: laporkan huruf terjemahan yang tidak ada di font TextMeshPro (tidak memblokir)
     "unity_force_text": True,          # Unity: .prefab/.unity/.asset berformat teks YAML (ForceText), tanpa PyYAML
     "unity_lewati_bundle_tanpa_teks": True,  # Unity: bundle yang hanya berisi gambar/suara/video/shader/mesh tidak dibuka
+    "unity_webgl_brotli": True,        # Unity WebGL: .unityweb Brotli dibuka/dikemas lewat inti Rust
     "unity_streaming_assets": True,    # Unity: file teks di StreamingAssets (.json/.csv/.xml/.txt/.bytes/...), encoding dipertahankan
     "unity_teks_kode": True,      # Unity IL2CPP: ambil kalimat dari string literal global-metadata.dat (teks di kode)
     "verifikasi_pasca_kompilasi": True,  # cek APK hasil (perataan .so/arsc, tanda tangan) setelah dibuat

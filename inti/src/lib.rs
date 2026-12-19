@@ -141,6 +141,32 @@ pub unsafe extern "C" fn ng_zstd_buka(p: *const u8, n: usize, batas: usize, out:
     })
 }
 
+/// Brotli (.unityweb WebGL): buka. `batas` = ukuran hasil maksimum yang diizinkan.
+#[no_mangle]
+pub unsafe extern "C" fn ng_brotli_dekompres(p: *const u8, n: usize, batas: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| match kompresi::brotli_buka(irisan(p, n), batas) {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(_) => -2,
+    })
+}
+
+/// Brotli: kemas dengan kualitas 0..11 (Unity WebGL: 5), jendela `lgwin` (10..24; 0 = 22) dan meta-blok
+/// metadata opsional di awal (`m`, `mn`; komentar Unity).
+#[no_mangle]
+pub unsafe extern "C" fn ng_brotli_kompres(p: *const u8, n: usize, kualitas: u32, lgwin: u32, m: *const u8, mn: usize,
+                                           out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| match kompresi::brotli_kemas(irisan(p, n), kualitas, lgwin, irisan(m, mn)) {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(_) => -2,
+    })
+}
+
 /// FastLZ level 1/2 (resource Godot RSCC mode 0). `ukuran` = ukuran hasil yang diharapkan.
 #[no_mangle]
 pub unsafe extern "C" fn ng_fastlz_buka(p: *const u8, n: usize, ukuran: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {

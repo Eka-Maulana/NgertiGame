@@ -566,4 +566,35 @@ for nm, (d, harap) in kasus.items():
     assert P.bundle_punya_teks(os.path.join(g11, nm)) is harap, nm
 assert P.bundle_punya_teks(os.path.join(R, "font.json")) is True, "bukan bundle -> True (ragu)"
 ok("bundle_punya_teks: bundle berisi gambar/suara saja dilewati (LZ4 & tanpa kompresi), ragu/rusak/MonoBehaviour/TextAsset -> dibuka")
+# ---------- 12) Brotli WebGL lewat inti Rust ----------
+inti12 = P.inti_rust()
+if inti12 and inti12.ada("brotli_dekompres") and inti12.ada("brotli_kompres"):
+    komentar = b"UnityWeb Compressed Content (brotli)"
+    isi12 = b"UnityWebData1.0\0" + bytes(range(256)) * 200 + "セーブしますか？".encode() * 50
+    unityweb = inti12.brotli_kompres(isi12, 5, 22, komentar)          # sama seperti keluaran build WebGL Unity
+    assert P.brotli_kepala(unityweb) == (22, komentar) and P.brotli_kepala(inti12.brotli_kompres(isi12, 5, 20)) == (20, b"")
+    assert unityweb[0x20:0x26] == b"brotli" and P.brotli_unity(unityweb) and inti12.brotli_dekompres(unityweb) == isi12
+    buka, info12 = P.webgl_buka(unityweb)
+    assert buka == isi12 and info12 == {"lgwin": 22, "metadata": komentar}
+    isi_baru = isi12.replace("セーブしますか？".encode(), "Simpan sekarang?!!!!!!!".encode()[:24])
+    tutup = P.webgl_tutup(isi_baru, info12)
+    assert tutup[0x20:0x26] == b"brotli" and inti12.brotli_dekompres(tutup) == isi_baru and P.brotli_kepala(tutup) == (22, komentar)
+    g12 = os.path.join(R, "GameWeb", "Build"); os.makedirs(g12)
+    open(os.path.join(g12, "game.data.unityweb"), "wb").write(unityweb)
+    assert any(r.endswith("game.data.unityweb") for r, _ in P._unity_kandidat(os.path.join(R, "GameWeb")))
+    asli_inti = P.inti_rust
+    P.inti_rust = lambda paksa=False: None
+    try:
+        P.webgl_buka(unityweb)
+        raise AssertionError("tanpa inti harus dilewati")
+    except P.WebGLLewati as ex:
+        assert str(ex) == "Brotli WebGL butuh inti Rust terbaru; perbarui aplikasi"
+    finally:
+        P.inti_rust = asli_inti
+    P.SET["unity_webgl_brotli"] = False
+    assert P.webgl_buka(unityweb) == (unityweb, None)
+    P.SET["unity_webgl_brotli"] = True
+    ok("Brotli WebGL: .unityweb dibuka & dikemas ulang (kualitas 5, jendela & komentar Unity sama) lewat inti Rust")
+else:
+    print("  dilewati: inti Rust dengan Brotli tidak ada (uji Brotli WebGL)")
 print("LULUS")

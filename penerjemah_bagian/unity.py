@@ -189,6 +189,9 @@ def _unity_kandidat(root):
                     kepala = fh.read(48)
             except OSError:
                 continue
+            if low.endswith(".unityweb") and brotli_unity(kepala) and SET.get("unity_webgl_brotli", True):
+                out.append((rel, [full]))
+                continue
             if kepala.startswith(TANDA_BUNDLE) or _mirip_serialized(kepala, os.path.getsize(full)) or \
                     (SET.get("unity_deteksi_xor", True) and any(xor_cari_kunci(kepala, m) for m in XOR_MAGIC["bundle"])):
                 out.append((rel, [full]))
@@ -1842,6 +1845,95 @@ def bundle_punya_teks(path):
         return True
 
 
+# --- WebGL: .unityweb berkompresi Brotli, dibuka & dikemas ulang lewat inti Rust (ngerti_core) ---
+PESAN_BROTLI_INTI = "Brotli WebGL butuh inti Rust terbaru; perbarui aplikasi"
+
+
+class WebGLLewati(Exception):
+    pass
+
+
+def brotli_unity(data):
+    """Kepala aliran Brotli buatan Unity (.unityweb): 1E 9B / CE B2 CF 81, atau komentar '...(brotli)' di 0x20."""
+    d = bytes(data[:64])
+    return d[:2] == b"\x1e\x9b" or d[:4] == b"\xce\xb2\xcf\x81" or d[0x20:0x26] == b"brotli"
+
+
+class _Bit:
+    """Pembaca bit LSB-dulu (urutan bit Brotli)."""
+    def __init__(s, d):
+        s.d, s.p = d, 0
+
+    def baca(s, n):
+        v = 0
+        for i in range(n):
+            v |= (s.d[s.p >> 3] >> (s.p & 7) & 1) << i
+            s.p += 1
+        return v
+
+
+def brotli_kepala(data):
+    """-> (lgwin, metadata) dengan metadata = isi meta-blok metadata pertama (komentar Unity) atau b''.
+    None bila kepala tak dikenali."""
+    b = _Bit(bytes(data[:4096]))
+    try:
+        if b.baca(1) == 0:
+            lg = 16
+        else:
+            x = b.baca(3)
+            if x:
+                lg = 17 + x
+            else:
+                y = b.baca(3)
+                if y == 1:
+                    return None                      # jendela besar (bukan buatan Unity)
+                lg = 8 + y if y else 17
+        if b.baca(1) or b.baca(2) != 3:              # ISLAST, atau bukan meta-blok metadata
+            return lg, b""
+        if b.baca(1):
+            return None
+        nskip = b.baca(2)
+        panjang = (b.baca(8 * nskip) + 1) if nskip else 0
+        b.p = (b.p + 7) & ~7
+        return lg, bytes(b.d[b.p >> 3:(b.p >> 3) + panjang])
+    except IndexError:
+        return None
+
+
+def _inti_brotli():
+    inti = inti_rust()
+    if not inti or not (inti.ada("brotli_dekompres") and inti.ada("brotli_kompres")):
+        raise WebGLLewati(PESAN_BROTLI_INTI)
+    return inti
+
+
+def webgl_buka(data):
+    """Data .unityweb -> (data_terbuka, info) ; info None bila bukan Brotli Unity. WebGLLewati bila tak bisa."""
+    if not SET.get("unity_webgl_brotli", True) or not brotli_unity(data):
+        return data, None
+    inti = _inti_brotli()
+    kep = brotli_kepala(data)
+    if kep is None:
+        raise WebGLLewati("kepala Brotli .unityweb tidak dikenali")
+    try:
+        buka = inti.brotli_dekompres(data)
+    except ValueError as ex:
+        raise WebGLLewati(f"Brotli rusak ({ex})")
+    return buka, {"lgwin": kep[0], "metadata": kep[1]}
+
+
+def webgl_tutup(data, info):
+    """Kemas lagi dengan Brotli kualitas 5, jendela yang sama, dan meta-blok komentar Unity yang sama di awal
+    (dipakai loader WebGL untuk mengenali isi terkompresi). Diverifikasi dengan membuka ulang."""
+    if not info:
+        return data
+    inti = _inti_brotli()
+    baru = inti.brotli_kompres(data, 5, info["lgwin"], info.get("metadata") or b"")
+    if inti.brotli_dekompres(baru) != bytes(data) or (brotli_kepala(baru) or (0, b""))[1] != (info.get("metadata") or b""):
+        raise WebGLLewati("verifikasi Brotli gagal")
+    return baru
+
+
 def unity_ekstrak(pr):
     unitypy()
     src = UnitySumber(pr)
@@ -1878,7 +1970,11 @@ def unity_ekstrak(pr):
                 tanpa_teks.append(rel)
                 continue
         try:
-            env = _env_dari(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
+            data_b, _ = webgl_buka(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
+            env = _env_dari(data_b)
+        except WebGLLewati as ex:
+            gagal[f"{os.path.basename(rel)}: {ex}"] += 1
+            continue
         except Exception as ex:
             gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
             continue
@@ -2460,6 +2556,14 @@ def unity_inject(pr, entries, lap):
         for p in bagian:
             pr.cadangkan(p)
         data = xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr)
+        try:
+            data, info_web = webgl_buka(data)
+        except WebGLLewati as ex:
+            print(f"  [!] {rel}: {ex}. File ini dilewati.")
+            for es in per_obj.values():
+                for e, _ in es:
+                    lap.lewati(e, f"{ex} -> asli dipakai")
+            continue
         env = _env_dari(data)
         dipakai = 0
         cek, asli_raw, dipakai_obj = {}, {}, {}
@@ -2552,6 +2656,13 @@ def unity_inject(pr, entries, lap):
                             lap.lewati(e, f"{rel}: gagal disimpan/diverifikasi ({galat_file}) -> asli dipakai")
             continue
         bundle_diubah = bundle_diubah or baru[:7] == b"UnityFS"
+        try:
+            baru = webgl_tutup(baru, info_web)
+        except WebGLLewati as ex:
+            for pid, es in per_obj.items():
+                for e, _ in es:
+                    lap.lewati(e, f"{rel}: {ex} -> asli dipakai")
+            continue
         baru = xor_tutup(baru, os.path.join(pr.root, rel), pr)
         for p in _tulis_bagian(bagian, baru):
             if p not in bagian:

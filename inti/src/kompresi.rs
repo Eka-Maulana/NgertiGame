@@ -1,4 +1,4 @@
-//! Dekompresi: Zstd (lewat ruzstd, Rust murni) dan FastLZ level 1/2.
+//! Dekompresi: Zstd (lewat ruzstd, Rust murni), Brotli (crate brotli, Rust murni) dan FastLZ level 1/2.
 
 use std::io::Read;
 
@@ -92,5 +92,77 @@ mod uji {
         // literal "abc" lalu salin 6 byte dari jarak 3 -> "abcabcabc"
         let src = [2u8, b'a', b'b', b'c', (4 << 5), 2];
         assert_eq!(fastlz_buka(&src, 9).unwrap(), b"abcabcabc");
+    }
+}
+
+/// Brotli: buka (.unityweb WebGL). `batas` = ukuran hasil maksimum yang diizinkan.
+pub fn brotli_buka(data: &[u8], batas: usize) -> Result<Vec<u8>, String> {
+    let mut dec = brotli::Decompressor::new(data, 64 * 1024);
+    let mut out = Vec::new();
+    (&mut dec).take(batas as u64 + 1).read_to_end(&mut out).map_err(|e| e.to_string())?;
+    if out.len() > batas {
+        return Err("hasil melebihi batas".into());
+    }
+    Ok(out)
+}
+
+/// Brotli: kemas dengan kualitas `kualitas` (0..11; Unity WebGL memakai 5 agar cepat) dan jendela `lgwin` bit.
+/// `metadata` (boleh kosong) ditulis sebagai meta-blok metadata di awal aliran, seperti komentar
+/// "UnityWeb Compressed Content (brotli)" yang dipakai loader WebGL Unity untuk mengenali isi terkompresi.
+pub fn brotli_kemas(data: &[u8], kualitas: u32, lgwin: u32, metadata: &[u8]) -> Result<Vec<u8>, String> {
+    use brotli::enc::encode::{BrotliEncoderOperation as Op, BrotliEncoderParameter as Par, BrotliEncoderStateStruct};
+    use brotli::enc::{interface, StandardAlloc};
+    let lgwin = if lgwin == 0 { 22 } else { lgwin.clamp(10, 24) };
+    let mut st = BrotliEncoderStateStruct::new(StandardAlloc::default());
+    st.set_parameter(Par::BROTLI_PARAM_QUALITY, kualitas.min(11));
+    st.set_parameter(Par::BROTLI_PARAM_LGWIN, lgwin);
+    let mut nop = |_d: &mut interface::PredictionModeContextMap<interface::InputReferenceMut>,
+                   _c: &mut [interface::StaticCommand],
+                   _m: interface::InputPair,
+                   _a: &mut StandardAlloc| ();
+    let mut out = Vec::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = None;
+    let mut jalan = |st: &mut BrotliEncoderStateStruct<StandardAlloc>, op: Op, masuk: &[u8], out: &mut Vec<u8>,
+                     selesai: &dyn Fn(&BrotliEncoderStateStruct<StandardAlloc>, usize) -> bool| -> Result<(), String> {
+        let mut sisa = masuk.len();
+        let mut posisi = 0usize;
+        loop {
+            let mut avail_out = buf.len();
+            let mut off_out = 0usize;
+            let ok = st.compress_stream(op, &mut sisa, masuk, &mut posisi, &mut avail_out, &mut buf, &mut off_out,
+                                        &mut total, &mut nop);
+            out.extend_from_slice(&buf[..off_out]);
+            if !ok {
+                return Err("kompresi Brotli gagal".into());
+            }
+            if selesai(st, sisa) {
+                return Ok(());
+            }
+        }
+    };
+    if !metadata.is_empty() {
+        if metadata.len() > 1 << 24 {
+            return Err("metadata terlalu besar".into());
+        }
+        jalan(&mut st, Op::BROTLI_OPERATION_EMIT_METADATA, metadata, &mut out,
+              &|st, sisa| sisa == 0 && !st.has_more_output())?;
+    }
+    jalan(&mut st, Op::BROTLI_OPERATION_FINISH, data, &mut out, &|st, _| st.is_finished())?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod uji_brotli {
+    #[test]
+    fn bolak_balik() {
+        let teks: Vec<u8> = (0..20000u32).flat_map(|i| format!("baris {} teks Unity\n", i % 97).into_bytes()).collect();
+        let k = super::brotli_kemas(&teks, 5, 0, b"").unwrap();
+        assert!(k.len() < teks.len() / 4);
+        assert_eq!(super::brotli_buka(&k, teks.len()).unwrap(), teks);
+        assert!(super::brotli_buka(&k, 10).is_err());
+        let km = super::brotli_kemas(&teks, 5, 22, b"UnityWeb Compressed Content (brotli)").unwrap();
+        assert_eq!(&km[0x20..0x26], b"brotli");
+        assert_eq!(super::brotli_buka(&km, teks.len()).unwrap(), teks);
     }
 }
