@@ -111,6 +111,25 @@ try:
     assert ("kr1", "b/m2:free") not in kiriman, kiriman                # dimatikan tanpa sempat dicoba
     ok("kuota habis: kombinasi dimatikan, pindah key/model; semua habis -> HABIS cepat; 402 & kuota :free OpenRouter")
 
+    # ---------- kolam dikosongkan di tengah batch (proses baru dimulai / key diubah): batch tetap jalan ----------
+    k = kolam(("G1", "gemini", "kg1", "gemini-2.5-flash"))
+
+    def kosongkan(key, model, js):
+        P.KOLAM = None                                                   # seperti app_api.mulai() di tengah jalan
+        return gemini_ok("1|Halo")
+    HttpPalsu.jawab = kosongkan
+    (teks, label, st), log = panggil()
+    assert (teks, st) == ("1|Halo", "OK") and k.kombinasi[0]["busy"] == 0, (teks, st, k.kombinasi[0]["busy"])
+    bangun_lama = P.Kolam.bangun
+    P.Kolam.bangun = lambda self: self.kombinasi.append(dict(k.kombinasi[0]))
+    try:
+        HttpPalsu.jawab = lambda key, model, js: gemini_ok("1|Halo")
+        (teks, label, st), log = panggil()                                # KOLAM None -> dibangun lagi, bukan 'pilih'
+        assert (teks, st) == ("1|Halo", "OK") and P.KOLAM is not None and P.KOLAM is not k
+    finally:
+        P.Kolam.bangun = bangun_lama
+    ok("kolam AI dikosongkan di tengah batch: rujukan dipegang sampai selesai, kolam baru dibangun otomatis")
+
     # ---------- HTTP 429 limit per menit: istirahat sesuai retry-after, backoff bila berulang, tidak dimatikan ----------
     k = kolam(("G1", "gemini", "kg1", "gemini-2.5-flash"), ("G2", "gemini", "kg2", "gemini-2.5-flash"))
     hit = {"kg1": 0}

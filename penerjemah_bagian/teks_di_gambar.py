@@ -212,12 +212,13 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt):
         return _vision_palsu(gambar_bytes), "OK"
     import base64
     siapkan_kolam()
+    kolam = ambil_kolam()
     b64 = base64.b64encode(gambar_bytes).decode("ascii")
     hindari = {"groq", "openrouter"}
     for _ in range(12):
         if BERHENTI.is_set():
             raise KeyboardInterrupt
-        c, tunggu = KOLAM.pilih(hindari)
+        c, tunggu = kolam.pilih(hindari)
         if c is None:
             if tunggu is None:
                 return None, "HABIS"
@@ -235,10 +236,10 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt):
             r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
                            headers={"x-goog-api-key": c["key"]}, timeout=120)
         except Exception:
-            KOLAM.dingin(c, 10)
+            kolam.dingin(c, 10)
             continue
         finally:
-            KOLAM.lepas(c)
+            kolam.lepas(c)
         if r.status_code == 200:
             j = r.json()
             catat_pakai(c, (j.get("usageMetadata") or {}).get("totalTokenCount"))
@@ -246,20 +247,20 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt):
                 teks = "".join(p.get("text", "") for p in j["candidates"][0]["content"]["parts"] if not p.get("thought"))
                 m = re.search(r"\[.*\]", teks, re.S)
                 data = json.loads(m.group(0)) if m else []
-                KOLAM.sukses(c)
+                kolam.sukses(c)
                 return [x for x in data if isinstance(x, dict)], "OK"
             except Exception:
-                KOLAM.dingin(c, 5)
+                kolam.dingin(c, 5)
                 continue
         low = r.text.lower()
         if r.status_code == 429 and any(x in low for x in ("perday", "per day", "daily", "limit: 0")):
-            KOLAM.matikan(c)
+            kolam.matikan(c)
         elif r.status_code in (400, 404) and ("image" in low or "modality" in low or "not supported" in low):
-            KOLAM.matikan(c)                                   # model ini tidak bisa melihat gambar
+            kolam.matikan(c)                                   # model ini tidak bisa melihat gambar
         elif r.status_code in (401, 403):
-            KOLAM.matikan_key(c)
+            kolam.matikan_key(c)
         else:
-            KOLAM.dingin(c, tunggu_dari(low) or 20)
+            kolam.dingin(c, tunggu_dari(low) or 20)
     return None, "GAGAL"
 
 

@@ -1019,13 +1019,30 @@ def jumlah_pekerja():
     return n
 
 
+_KUNCI_KOLAM = threading.Lock()
+
+
+def ambil_kolam():
+    """Kolam key/model AI yang sedang berlaku; dibangun bila belum ada (atau baru dikosongkan karena pengaturan
+    berubah). Pemanggil memegang rujukan ini sampai selesai, jadi kolam yang diganti di tengah jalan tidak membuat
+    batch yang sedang berjalan gagal ('NoneType' object has no attribute 'pilih'/'lepas')."""
+    global KOLAM
+    k = KOLAM
+    if k is None:
+        with _KUNCI_KOLAM:
+            if KOLAM is None:
+                baru = Kolam()
+                baru.bangun()
+                KOLAM = baru
+            k = KOLAM
+    return k
+
+
 def siapkan_kolam():
     """Pastikan kolam key/model AI sudah dibangun (dipakai menu di luar 'Terjemahkan')."""
-    global KOLAM
     BERHENTI.clear()
-    if KOLAM is None and not os.environ.get("PENERJEMAH_TES"):
-        KOLAM = Kolam()
-        KOLAM.bangun()
+    if not os.environ.get("PENERJEMAH_TES"):
+        ambil_kolam()
 
 
 def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False):
@@ -1039,10 +1056,11 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
     hindari = set(hindari or ())
     blok, percobaan, mulai_tunggu = False, 0, None
     henti = BERHENTI
+    kolam = ambil_kolam()
     while percobaan < 40:
         if henti.is_set():
             raise KeyboardInterrupt
-        c, tunggu = KOLAM.pilih(hindari)
+        c, tunggu = kolam.pilih(hindari)
         if c is None and tunggu is None:
             return None, None, ("BLOK" if blok else "HABIS")
         if c is None:                                   # semua kombinasi cooldown/sibuk: menunggu BUKAN percobaan
@@ -1057,14 +1075,14 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         try:
             teks, st = _kirim(c, prompt, sistem, suhu, terjemah=tandai_potong)
         finally:
-            KOLAM.lepas(c)
+            kolam.lepas(c)
         if st == "OK":
             if _tolak(teks, baris):
                 blok = True
                 if c["prov"] == "gemini":
                     hindari.add("gemini")
                 continue
-            KOLAM.sukses(c)
+            kolam.sukses(c)
             if teks.endswith(POTONG) and not tandai_potong:
                 teks = teks[:-len(POTONG)]
             return teks, c["id"], "OK"
@@ -1074,26 +1092,26 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 hindari.add("gemini")
             continue
         if st == "KOSONG":
-            KOLAM.dingin(c, 5)
+            kolam.dingin(c, 5)
         elif st.startswith("ERR:"):
             c["err_n"] = c.get("err_n", 0) + 1
-            KOLAM.dingin(c, min(60, 5 * c["err_n"]))
+            kolam.dingin(c, min(60, 5 * c["err_n"]))
         else:
             kode, isi = st[5:8], st[9:]
             low = isi.lower()
             if kode in ("429", "402"):
                 if kode == "402" or "limit: 0" in low or any(x in low for x in ("perday", "per day", "per-day", "daily", "credit", "balance")):
                     UI.info(f"  [Kuota habis] {c['id']} dinonaktifkan untuk sesi ini; pindah ke model/AI berikutnya.")
-                    KOLAM.matikan(c)
+                    kolam.matikan(c)
                     if c.get("prov") == "openrouter" and "free-models-per-day" in low:   # kuota gratis harian per akun
-                        for c2 in KOLAM.kombinasi:
+                        for c2 in kolam.kombinasi:
                             if c2["key"] == c["key"] and c2["model"].endswith(":free"):
-                                KOLAM.matikan(c2)
+                                kolam.matikan(c2)
                     _catat_harian(c, habis=time.strftime("%H:%M"), habis_model=c.get("model", ""))
                 elif kebesaran(low):
                     return None, None, "BLOK"          # batch kebesaran untuk model ini: pemanggil membelahnya
                 else:                                   # limit per menit: naikkan fase jeda KOMBINASI INI saja
-                    n = KOLAM.kena_limit(c)
+                    n = kolam.kena_limit(c)
                     _catat_harian(c, limit_t=int(time.time()))
                     fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
                     ra = tunggu_dari(low)
@@ -1102,15 +1120,15 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                         w = min(120.0, max(ra, ra * (2 ** min(n - 1, 4)) if n > 1 else ra))
                     if n >= 6:                          # limit berturut-turut: istirahatkan lebih lama
                         w = max(w, 90)
-                    KOLAM.dingin(c, w)
+                    kolam.dingin(c, w)
                     if n in (1, 6):
                         UI.info(f"  [Limit/menit] {c['id']} istirahat ~{int(w)} dtk; pekerja memakai model lain.")
             elif kode in ("500", "502", "503", "504"):
                 c["err_n"] = c.get("err_n", 0) + 1
-                KOLAM.dingin(c, min(90, 8 * c["err_n"]))
+                kolam.dingin(c, min(90, 8 * c["err_n"]))
             elif kode in ("401", "403") or "api key" in low or "api_key" in low or "leaked" in low:
                 UI.info(f"  [Key ditolak] {c['label']} ({kode}): {isi[:90]}")
-                KOLAM.matikan_key(c)
+                kolam.matikan_key(c)
                 _catat_harian(c, ditolak=time.strftime("%H:%M"))
             elif kode == "413":
                 return None, None, "BLOK"
@@ -1128,9 +1146,9 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 if kode == "400" and ("thinking" in low or "reasoning" in low) and c.get("pikir_mundur", 0) < 2:
                     c["pikir_mundur"] = c.get("pikir_mundur", 0) + 1      # model menolak pengaturan berpikir: longgarkan, coba lagi
                     continue
-                KOLAM.matikan(c)
+                kolam.matikan(c)
             else:
-                KOLAM.dingin(c, 10)
+                kolam.dingin(c, 10)
     return None, None, ("BLOK" if blok else "HABIS")
 
 
