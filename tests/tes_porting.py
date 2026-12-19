@@ -114,7 +114,19 @@ if shutil.which("node"):
            + "if(!(typeof process==='object'&&process.mainModule.filename.startsWith('/private/var')===false))throw 1;")
     r = subprocess.run(["node", "-e", uji], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-print("  ok: plugin pemblokir sentuh MV, shim process")
+    # require tiruan (seperti JoiPlay): plugin NW.js (Steamworks) tidak menghentikan game, RPG Maker tetap bukan NW.js
+    js = os.path.join(R, "oct_android.js")
+    open(js, "w", encoding="utf-8").write(P._js_android("MV", False))
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array};"
+           "ctx.window=ctx;ctx.AudioManager={};ctx.Utils={isNwjs:function(){return typeof require==='function'&&typeof process==='object';}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "vm.runInContext(\"if(Utils.isNwjs()!==false)throw 'nwjs';var gw=require('./greenworks');if(gw.initAPI()!==undefined)throw 'gw';"
+           "if(require('path').join('a','b/','c.txt')!=='a/b/c.txt')throw 'path';if(require('fs').existsSync('x'))throw 'fs';"
+           "require('nw.gui').Window.get().on('close',function(){});if((gw.getStatsInt('a')>5)!==false||String(gw)!=='')throw 'stub';"
+           "clearInterval(0);\",ctx);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+print("  ok: plugin pemblokir sentuh MV, shim process & require")
 
 # 7) APK LÖVE nyata
 src = os.environ.get("NGERTI_TES_LOVE")
