@@ -1975,6 +1975,279 @@ def _entri_tambal(n, path, metode, tambal, wkt=(33, 0)):
     return (n, 8, crc & 0xFFFFFFFF, pos, bytes(keluar), wkt)
 
 
+# ---------- Data PC -> HP: daftar API grafis, bundle, katalog Addressables, lokasi simpanan ----------
+# BuildSettings.m_GraphicsAPIs (globalgamemanagers) = API grafis yang dipakai pemutar. Data PC berisi Direct3D saja,
+# sehingga pemutar Android jatuh ke GLES2 (shader bawaan templat tidak punya GLES2 -> layar pink) dan menampilkan
+# "Your device does not match the hardware requirements of this application".
+UNITY_API_ANDROID = (11, 21)                       # OpenGLES3, Vulkan (seperti templat 2021)
+UNITY_KELAS_BUILDSETTINGS = 141
+
+
+def unity_objek_serial(data):
+    """SerializedFile utuh (bytes) tanpa typetree, format >= 17 -> {path_id: (class_id, awal_abs, ukuran)}.
+    None bila format tidak didukung."""
+    lt = unity_letak_target(data[:256], len(data))
+    if not lt:
+        return None
+    off, _t, en = lt
+    ver = struct.unpack_from(">I", data, 8)[0]
+    doff = struct.unpack_from(">Q", data, 32)[0] if ver >= 22 else struct.unpack_from(">I", data, 12)[0]
+    if ver < 17:
+        return None
+    p = off + 4
+    if data[p]:                                    # typetree aktif: tidak diurai di sini
+        return None
+    p += 1
+    n_tipe = struct.unpack_from(en + "i", data, p)[0]
+    p += 4
+    kelas = []
+    for _ in range(n_tipe):
+        cid = struct.unpack_from(en + "i", data, p)[0]
+        p += 4 + 1 + 2
+        if cid == 114:
+            p += 16
+        p += 16
+        kelas.append(cid)
+    n_obj = struct.unpack_from(en + "i", data, p)[0]
+    p += 4
+    out = {}
+    for _ in range(n_obj):
+        p += (-p) % 4
+        pid = struct.unpack_from(en + "q", data, p)[0]
+        p += 8
+        if ver >= 22:
+            awal = struct.unpack_from(en + "q", data, p)[0]
+            p += 8
+        else:
+            awal = struct.unpack_from(en + "I", data, p)[0]
+            p += 4
+        uk, ti = struct.unpack_from(en + "Ii", data, p)
+        p += 8
+        out[pid] = (kelas[ti] if 0 <= ti < len(kelas) else -1, doff + awal, uk)
+    return out
+
+
+def unity_tambal_api_grafis(data):
+    """globalgamemanagers (bytes) -> {offset: bytes} yang mengganti BuildSettings.m_GraphicsAPIs dengan API Android
+    (ukuran tetap: jumlah entri sama). {} bila sudah berisi API Android atau tidak terbaca."""
+    try:
+        obj = unity_objek_serial(data)
+        if not obj:
+            return {}
+        en = unity_letak_target(data[:256], len(data))[2]
+        for cid, awal, uk in obj.values():
+            if cid != UNITY_KELAS_BUILDSETTINGS or uk < 8:
+                continue
+            for n in range(1, 9):
+                p = awal + uk - 4 * n - 4
+                if p < awal or struct.unpack_from(en + "i", data, p)[0] != n:
+                    continue
+                api = struct.unpack_from(en + f"{n}i", data, p + 4)
+                if not all(0 <= a <= 40 for a in api):
+                    continue
+                if any(a in (8, 11, 21) for a in api):
+                    return {}
+                baru = (list(UNITY_API_ANDROID) + [UNITY_API_ANDROID[0]] * n)[:n]
+                return {p + 4: struct.pack(en + f"{n}i", *baru)}
+    except (struct.error, IndexError, ValueError):
+        pass
+    return {}
+
+
+def ufs_tambal_target(sumber, tujuan):
+    """Bundle UnityFS bertarget PC -> salinan di `tujuan` dengan target tiap file serial = Android. Blok yang memuat
+    kepala file serial ditulis ulang tanpa kompresi, blok lain disalin apa adanya. -> jumlah file serial diubah
+    (0 = tidak ada yang perlu diubah; `tujuan` tidak dibuat)."""
+    b = UfsBundle(sumber)
+    tambal = {}
+    for i in b.node_serial():
+        off, sz = b.node[i][0], b.node[i][1]
+        kepala = bytearray()
+        with open(b.path, "rb") as fh:
+            for u, c, f, pos, uo in b.blok:
+                if uo + u <= off:
+                    continue
+                if uo >= off + min(sz, 256) or len(kepala) >= 256:
+                    break
+                fh.seek(pos)
+                isi = _dekompres_unity(fh.read(c), f & 0x3F, u)
+                kepala += isi[max(off - uo, 0):min(off + sz - uo, u)]
+        lt = unity_letak_target(bytes(kepala[:256]), sz)
+        if lt and lt[1] in UNITY_TARGET_PC:
+            tambal[off + lt[0]] = struct.pack(lt[2] + "i", UNITY_TARGET_ANDROID)
+    if not tambal:
+        return 0
+    blok = []
+    with open(b.path, "rb") as fh:
+        for u, c, f, pos, uo in b.blok:
+            kena = {o - uo: v for o, v in tambal.items() if uo <= o < uo + u}
+            if not kena:
+                blok.append((u, c, f, pos, None))
+                continue
+            fh.seek(pos)
+            isi = bytearray(_dekompres_unity(fh.read(c), f & 0x3F, u))
+            for k, v in kena.items():
+                isi[k:k + len(v)] = v
+            blok.append((u, u, f & ~0x3F, pos, bytes(isi)))
+    info = bytearray(b.hash) + struct.pack(">i", len(blok))
+    for u, c, f, _p, _d in blok:
+        info += struct.pack(">IIH", u, c, f)
+    info += struct.pack(">i", len(b.node))
+    for off, sz, f, nama in b.node:
+        info += struct.pack(">qqI", off, sz, f) + nama.encode("utf-8") + b"\0"
+    flags = b.flags & ~0x3F & ~0x80
+    kepala = bytearray(b"UnityFS\0" + struct.pack(">I", b.versi) + b.pemain.encode() + b"\0" + b.mesin.encode() + b"\0")
+    posisi_ukuran = len(kepala)
+    kepala += struct.pack(">qIII", 0, len(info), len(info), flags)
+    if b.versi >= 7:
+        kepala += b"\0" * ((-len(kepala)) % 16)
+    kepala += info
+    if flags & 0x200:
+        kepala += b"\0" * ((-len(kepala)) % 16)
+    total = len(kepala) + sum(c for _u, c, _f, _p, _d in blok)
+    struct.pack_into(">q", kepala, posisi_ukuran, total)
+    with open(tujuan, "wb") as out, open(b.path, "rb") as fh:
+        out.write(kepala)
+        for u, c, f, pos, isi in blok:
+            if isi is None:
+                fh.seek(pos)
+                out.write(fh.read(c))
+            else:
+                out.write(isi)
+    return len(tambal)
+
+
+RUNTIME_AA = "{UnityEngine.AddressableAssets.Addressables.RuntimePath}"
+
+
+def unity_katalog_android(teks, akar_game, folder_data):
+    """catalog.json Addressables dari build PC -> (teks_baru, {nama_di_apk: path_sumber}, [catatan]) atau None.
+    - ID bundle relatif (mis. DlcBundles\\StandaloneWindows64\\x.bundle, dimuat dari folder game di PC) ->
+      {RuntimePath}/DlcBundles/StandaloneWindows64/x.bundle; berkasnya ikut ke assets/aa/.
+    - Pemisah '\\' pada ID {RuntimePath} diganti '/'.
+    - CRC bundle dinolkan (bundle diubah targetnya, jadi CRC lama tidak cocok)."""
+    import base64
+    try:
+        kat = json.loads(teks)
+        ids = list(kat["m_InternalIds"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    pref = kat.get("m_InternalIdPrefixes") or []
+    if pref:
+        def luaskan(s):
+            m = re.match(r"(\d+)#(.*)$", s, re.S)
+            return pref[int(m.group(1))] + m.group(2) if m and int(m.group(1)) < len(pref) else s
+        ids = [luaskan(s) for s in ids]
+        kat["m_InternalIdPrefixes"] = []
+    salin, catatan = {}, []
+    for i, s in enumerate(ids):
+        if s.startswith(RUNTIME_AA) and "\\" in s:
+            ids[i] = s.replace("\\", "/")
+            continue
+        if not s.lower().endswith(".bundle") or "{" in s or "://" in s or s.startswith(("/", "\\")) or re.match(r"[A-Za-z]:", s):
+            continue
+        rel = s.replace("\\", "/").lstrip("./")
+        sumber = next((os.path.join(d, *rel.split("/")) for d in (akar_game, folder_data)
+                       if os.path.isfile(os.path.join(d, *rel.split("/")))), None)
+        if not sumber:
+            catatan.append(f"bundle tidak ditemukan: {rel}")
+            continue
+        ids[i] = f"{RUNTIME_AA}/{rel}"
+        salin["assets/aa/" + rel] = sumber
+    kat["m_InternalIds"] = ids
+    ex = kat.get("m_ExtraDataString")
+    if ex:
+        try:
+            kat["m_ExtraDataString"] = base64.b64encode(_crc_nol(_crc_nol(base64.b64decode(ex)), True)).decode("ascii")
+        except ValueError:
+            catatan.append("data CRC katalog tidak terbaca")
+    hasil = json.dumps(kat, ensure_ascii=False, separators=(",", ":"))
+    return _crc_nol(hasil.encode("utf-8")).decode("utf-8"), salin, catatan
+
+
+def dotnet_tambah_string(data, teks):
+    """Pastikan `teks` ada di heap #Strings -> (data_baru, indeks). Bila belum ada, metadata disalin ke ujung section
+    terakhir dengan #Strings yang diperpanjang (indeks lama tetap). ValueError bila tidak bisa."""
+    pe = DotNetMeta(data)
+    b = teks.encode("utf-8") + b"\0"
+    h = pe.h_str
+    i = h.find(b)
+    while i != -1:
+        if i == 0 or h[i - 1] == 0:
+            return data, i
+        i = h.find(b, i + 1)
+    hp, so, ss = pe.stream["#Strings"]
+    baru_idx = ss
+    tambah = b + b"\0" * ((-(ss + len(b))) % 4)
+    if not pe.heapsz & 1 and ss + len(tambah) >= 0x10000:
+        raise ValueError("heap #Strings akan melebihi 64 KB")
+    out = bytearray(data)
+    md_lama = bytes(out[pe.md:pe.md + pe.md_size])
+    md_baru = bytearray(md_lama) + md_lama[so:so + ss] + tambah
+    struct.pack_into("<II", md_baru, hp - pe.md, len(md_lama), ss + len(tambah))
+    md_baru += b"\0" * ((-len(md_baru)) % 4)
+    sek = max(pe.sek, key=lambda s_: s_[3])
+    so_h, va, vsize, rptr, rsize = sek
+    akhir_data = rptr + max(rsize, 0)
+    out = out[:akhir_data] + b"\0" * max(0, akhir_data - len(out))
+    pos = akhir_data + ((-akhir_data) % 4)
+    out += b"\0" * (pos - len(out))
+    md_rva_baru = va + (pos - rptr)
+    out += md_baru
+    rsize_baru = len(out) - rptr
+    rsize_baru += (-rsize_baru) % pe.file_align
+    out += b"\0" * (rptr + rsize_baru - len(out))
+    vsize_baru = max(vsize, len(md_baru) + (pos - rptr))
+    struct.pack_into("<I", out, so_h + 8, vsize_baru)
+    struct.pack_into("<I", out, so_h + 16, rsize_baru)
+    ukuran_img = va + vsize_baru
+    ukuran_img += (-ukuran_img) % pe.sek_align
+    struct.pack_into("<I", out, pe.opt + 56, max(struct.unpack_from("<I", out, pe.opt + 56)[0], ukuran_img))
+    struct.pack_into("<II", out, pe.md_rva_pos, md_rva_baru, len(md_baru))
+    return bytes(out), baru_idx
+
+
+def unity_datapath_ke_persistent(data):
+    """Application.dataPath di Android = berkas APK (tidak bisa ditulis): game yang menyimpan ke dataPath/Save gagal
+    (UnauthorizedAccessException). Rujukan get_dataPath() di assembly game diarahkan ke get_persistentDataPath()
+    (tanda tangan sama: static string ()). -> (data_baru, jumlah rujukan diubah)."""
+    try:
+        m = DotNetMeta(data)
+    except (ValueError, struct.error, IndexError):
+        return data, 0
+    rows = []
+    for i, r in enumerate(m.tabel.get(0x0A, []), 1):
+        try:
+            tab, idx = m.kode("MemberRefParent", r[0])
+            if (tab == 1 and m.s(r[1]) == "get_dataPath" and m.nama_tipe(1, idx) == ("UnityEngine", "Application")
+                    and m.blob(r[2]) == b"\x00\x00\x0e"):
+                rows.append(i)
+        except (IndexError, ValueError, struct.error):
+            continue
+    if not rows:
+        return data, 0
+    try:
+        data2, idx = dotnet_tambah_string(data, "get_persistentDataPath")
+        m2 = DotNetMeta(data2)
+    except (ValueError, struct.error, IndexError):
+        return data, 0
+    awal, n_baris, kol = m2.posisi_tabel[0x0A]
+    lebar = kol[1]
+    if lebar == 2 and idx >= 0x10000:
+        return data, 0
+    out = bytearray(data2)
+    for i in rows:
+        p = awal + n_baris * (i - 1) + kol[0]
+        struct.pack_into("<H" if lebar == 2 else "<I", out, p, idx)
+    try:
+        m3 = DotNetMeta(bytes(out))
+        if any(m3.s(m3.tabel[0x0A][i - 1][1]) != "get_persistentDataPath" for i in rows):
+            return data, 0
+    except (ValueError, struct.error, IndexError):
+        return data, 0
+    return bytes(out), len(rows)
+
+
 def ikon_dari_exe(path):
     """Ikon utama aplikasi Windows (.exe) -> (bytes, '.png'|'.ico') atau None. Unity menulis ikon game (Player
     Settings) ke dalam .exe; ukuran terbesar dipilih (256 px biasanya PNG, ukuran lain BMP -> dibungkus .ico)."""
@@ -2156,6 +2429,19 @@ def unity_lewati_quit_steam(data):
     return (bytes(baru), sorted(set(diubah))) if diubah else (data, [])
 
 
+def _bundle_android(p, rel, sementara, ok, gagal):
+    """Bundle UnityFS -> path versi bertarget Android (salinan di `sementara`), atau `p` bila tidak perlu/gagal."""
+    try:
+        os.makedirs(sementara, exist_ok=True)
+        tujuan = os.path.join(sementara, f"{len(ok) + len(gagal):05d}_" + os.path.basename(p))
+        if ufs_tambal_target(p, tujuan):
+            ok.append(rel)
+            return tujuan
+    except (ValueError, OSError, struct.error, IndexError) as e:
+        gagal.append(f"{rel} ({str(e)[:40]})")
+    return p
+
+
 def aksi_apk_unity(folder, opsi=None):
     """Unity Mono (PC) -> APK: data game (<Game>_Data) dipindah ke assets/bin/Data templat Unity versi sama.
     Berkas bawaan Unity (unity default resources, unity_builtin_extra) memakai versi Android dari templat."""
@@ -2213,7 +2499,10 @@ def aksi_apk_unity(folder, opsi=None):
     tambah, dipakai, n, total = [], set(), 0, 0
     dari_tpl, khusus_pc, managed_apk, steam = [], [], set(managed_tpl), []
     boot_game = sa_game = None
-    target_asal, bundle = {}, []
+    target_asal, bundle, bundle_gagal, simpan_dll = {}, [], [], []
+    luar_aa, catatan_aa, katalog_aa = {}, [], []
+    sementara_u = os.path.join(dir_cepat(os.path.join(DIR_APK_HASIL, "_sementara"), 64 * 1048576), "unity_bundle")
+    shutil.rmtree(sementara_u, ignore_errors=True)
     for akar, ds, fs in os.walk(data):
         rel_akar = os.path.relpath(akar, data).replace(os.sep, "/")
         if rel_akar.split("/")[0] in ("Plugins", "MonoBleedingEdge", "Mono", "il2cpp_data", "UnitySubsystems"):
@@ -2240,47 +2529,94 @@ def aksi_apk_unity(folder, opsi=None):
                     khusus_pc.append(f)
                     continue
                 managed_apk.add(f)
-                if opsi.get("steam_quit", True):
-                    with open(p, "rb") as fh:
-                        isi = fh.read()
-                    if b"Steam" in isi and b"Quit" in isi:
-                        isi_baru, ubah = unity_lewati_quit_steam(isi)
-                        if ubah:
-                            steam += ubah
-                            tambah.append(_entri_baru(nm, isi_baru, _metode_zip_apk(nm, 8), (33, 0)))
-                            dipakai.add(nm)
-                            n += 1
-                            total += len(isi_baru)
-                            continue
+                with open(p, "rb") as fh:
+                    isi = fh.read()
+                isi_baru = isi
+                if opsi.get("steam_quit", True) and b"Steam" in isi and b"Quit" in isi:
+                    isi_baru, ubah = unity_lewati_quit_steam(isi_baru)
+                    steam += ubah
+                if opsi.get("simpan_persistent", True) and b"get_dataPath" in isi:
+                    isi_baru, k = unity_datapath_ke_persistent(isi_baru)
+                    if k:
+                        simpan_dll.append(f)
+                if isi_baru is not isi and isi_baru != isi:
+                    tambah.append(_entri_baru(nm, isi_baru, _metode_zip_apk(nm, 8), (33, 0)))
+                    dipakai.add(nm)
+                    n += 1
+                    total += len(isi_baru)
+                    continue
+            if re.fullmatch(r"(?i)streamingassets/aa/catalog[^/]*\.json", rel):
+                hasil_kat = unity_katalog_android(open(p, encoding="utf-8-sig", errors="replace").read(),
+                                                  os.path.dirname(data) if data.endswith("_Data") else data, data)
+                if hasil_kat:
+                    teks_kat, salin, cat_kat = hasil_kat
+                    tambah.append(_entri_baru(nm, teks_kat.encode("utf-8"), _metode_zip_apk(nm, 8), (33, 0)))
+                    dipakai.add(nm)
+                    n += 1
+                    total += len(teks_kat)
+                    luar_aa.update(salin)
+                    catatan_aa.extend(cat_kat)
+                    katalog_aa.append(rel)
+                    continue
             if rel_akar != "Managed":
                 try:
                     with open(p, "rb") as fh:
-                        kepala = fh.read(128)
+                        kepala = fh.read(256)
                 except OSError:
                     kepala = b""
+                if kepala[:8] == b"UnityFS\0":
+                    pb = _bundle_android(p, rel, sementara_u, bundle, bundle_gagal)
+                    if pb != p:
+                        tambah.append(lambda nm=nm, pb=pb: _entri_dari_berkas(nm, pb, _metode_zip_apk(nm, 8)))
+                        dipakai.add(nm)
+                        n += 1
+                        total += os.path.getsize(pb)
+                        continue
                 letak = unity_letak_target(kepala, os.path.getsize(p))
                 if letak and letak[1] != UNITY_TARGET_ANDROID:
                     off_t, asal, en = letak
                     target_asal[asal] = target_asal.get(asal, 0) + 1
                     if asal in UNITY_TARGET_PC:
-                        tambah.append(lambda nm=nm, p=p, o=off_t, en=en: _entri_tambal(
-                            nm, p, _metode_zip_apk(nm, 8), {o: struct.pack(en + "i", UNITY_TARGET_ANDROID)}))
+                        tb = {off_t: struct.pack(en + "i", UNITY_TARGET_ANDROID)}
+                        if rel == "globalgamemanagers":
+                            with open(p, "rb") as fh:
+                                api = unity_tambal_api_grafis(fh.read())
+                            if api:
+                                tb.update(api)
+                                print("  Daftar API grafis game diganti ke Android (OpenGL ES 3 / Vulkan).")
+                        tambah.append(lambda nm=nm, p=p, tb=tb: _entri_tambal(nm, p, _metode_zip_apk(nm, 8), tb))
                         dipakai.add(nm)
                         n += 1
                         total += os.path.getsize(p)
                         continue
-                elif kepala[:7] == b"UnityFS":
-                    bundle.append(rel)
             tambah.append(lambda nm=nm, p=p: _entri_dari_berkas(nm, p, _metode_zip_apk(nm, 8)))
             dipakai.add(nm)
             n += 1
             total += os.path.getsize(p)
+    # bundle Addressables yang di PC dimuat dari folder game (di luar <Game>_Data), mis. DlcBundles/StandaloneWindows64
+    for nm, p in sorted(luar_aa.items()):
+        if nm in dipakai:
+            continue
+        pb = _bundle_android(p, nm[len("assets/aa/"):], sementara_u, bundle, bundle_gagal)
+        tambah.append(lambda nm=nm, pb=pb: _entri_dari_berkas(nm, pb, _metode_zip_apk(nm, 8)))
+        dipakai.add(nm)
+        n += 1
+        total += os.path.getsize(pb)
     if target_asal:
         print("  Target data game diubah ke Android: " + ", ".join(
             f"{v} berkas {UNITY_TARGET_PC.get(k, f'target {k} (tidak diubah)')}" for k, v in sorted(target_asal.items())))
     if bundle:
-        print("  [!] Asset bundle dibuat untuk PC dan mungkin ditolak di HP: " + ", ".join(bundle[:4])
-              + ("..." if len(bundle) > 4 else ""))
+        print(f"  Target {len(bundle)} asset bundle diubah ke Android.")
+    if bundle_gagal:
+        print("  [!] Asset bundle tidak bisa disesuaikan (mungkin ditolak di HP): " + ", ".join(bundle_gagal[:4])
+              + ("..." if len(bundle_gagal) > 4 else ""))
+    if katalog_aa:
+        print(f"  Katalog Addressables disesuaikan ({', '.join(katalog_aa[:2])}): {len(luar_aa)} bundle dari folder game ikut,"
+              " CRC bundle dimatikan.")
+        for c_ in catatan_aa[:5]:
+            print("  [!] Addressables: " + c_)
+    if simpan_dll:
+        print("  Lokasi simpanan: Application.dataPath diarahkan ke folder data aplikasi (" + ", ".join(simpan_dll[:3]) + ").")
     if boot_game is not None or boot_tpl:
         boot, boot_buang = unity_gabung_boot_config(boot_game or "", boot_tpl)
         tambah.append(_entri_baru("assets/bin/Data/boot.config", boot.encode(), 8, (33, 0)))
@@ -2313,6 +2649,7 @@ def aksi_apk_unity(folder, opsi=None):
                             info_cetak=f"  {n} file game ({fmt_ukuran(total)}) · Unity {lap['versi']} · paket {paket}"
                             + (f" · {len(dari_tpl)} DLL mesin memakai versi Android" if dari_tpl else ""),
                             ganti_lain=ganti_lain)
+    shutil.rmtree(sementara_u, ignore_errors=True)
     if ok:
         print("Uji di HP: bila layar hitam/pink, shader game tidak punya versi Android (lihat catatan pemeriksaan).")
     return ok

@@ -514,14 +514,16 @@ class DotNetMeta(DotNetPE):
                 return 4 if rows.get(k[1], 0) >= 0x10000 else 2
             bits, ts = _MD_KODE[k[1]]
             return 4 if max(rows.get(t, 0) for t in ts if t is not None) >= (1 << (16 - bits)) else 2
-        self.tabel = {}
+        self.tabel, self.posisi_tabel = {}, {}
         for t in sorted(rows):
             kol = [lebar(k) for k in _MD_SKEMA[t]]
             fmt = "<" + "".join("H" if w == 2 else "I" for w in kol)
             n = struct.calcsize(fmt)
             self.tabel[t] = [struct.unpack_from(fmt, d, p + n * i) for i in range(rows[t])]
+            self.posisi_tabel[t] = (p, n, kol)
             p += n * rows[t]
         self.h_str, self.h_blob = self.heap("#Strings"), self.heap("#Blob")
+        self.heapsz = heapsz
 
     def s(self, i):
         e = self.h_str.find(b"\0", i)

@@ -41,7 +41,7 @@ def buat_arsc(paket, teks):
     return struct.pack("<HHII", 0x0002, 12, 12 + len(glob) + len(pk), 1) + glob + pk
 
 
-def buat_dll_steam():
+def buat_dll_steam(datapath=False):
     strings = bytearray(b"\0")
     cache = {}
 
@@ -58,6 +58,7 @@ def buat_dll_steam():
         return i
     sig_void, sig_int = b(b"\x00\x00\x01"), b(b"\x00\x01\x01\x08")
     sig_m = b(b"\x20\x00\x01")
+    sig_str = b(b"\x00\x00\x0e")
     tok_q, tok_qi = 0x0A000001, 0x0A000002
     call_q, call_qi = b"\x28" + struct.pack("<I", tok_q), b"\x28" + struct.pack("<I", tok_qi)
     kode = {"Awake": b"\x17\x26" + call_q + b"\x16" + call_qi + b"\x2a",
@@ -80,7 +81,9 @@ def buat_dll_steam():
     td += struct.pack("<IHHHHH", 0x100001, s("MenuUtama"), s("Game"), (2 << 2) | 1, 1, 3)
     md = b"".join(struct.pack("<IHHHHH", rva[i], 0, 0x86, s(m), sig_m, 1) for i, (_k, m) in enumerate(urutan))
     mr = struct.pack("<HHH", (1 << 3) | 1, s("Quit"), sig_void) + struct.pack("<HHH", (1 << 3) | 1, s("Quit"), sig_int)
-    rows = {0: 1, 1: 2, 2: 3, 6: 3, 0x0A: 2}
+    if datapath:
+        mr += struct.pack("<HHH", (1 << 3) | 1, s("get_dataPath"), sig_str)
+    rows = {0: 1, 1: 2, 2: 3, 6: 3, 0x0A: 3 if datapath else 2}
     valid = sum(1 << t for t in rows)
     tbl = struct.pack("<IBBBBQQ", 0, 2, 0, 0, 1, valid, 0) + b"".join(struct.pack("<I", rows[t]) for t in sorted(rows))
     tbl += struct.pack("<HHHHH", 0, s("Assembly-CSharp.dll"), 1, 0, 0) + tr + td + md + mr
@@ -177,3 +180,56 @@ def buat_exe_ikon(ikon):
     head = bytes(dos) + b"PE\0\0" + coff + bytes(opt) + sek
     head += b"\0" * (0x200 - len(head))
     return head + rs + b"\0" * (raw - len(rs))
+
+
+def buat_serialized_objek(target, objek, unity="2021.3.17f1"):
+    """SerializedFile format 22 tanpa typetree dengan objek [(class_id, data)] (path_id 1, 2, ...)."""
+    tipe = []
+    for cid, _d in objek:
+        if cid not in tipe:
+            tipe.append(cid)
+    meta = unity.encode() + b"\0" + struct.pack("<i", target) + b"\0" + struct.pack("<i", len(tipe))
+    for cid in tipe:
+        meta += struct.pack("<iBh", cid, 0, -1) + (b"\0" * 16 if cid == 114 else b"") + b"\0" * 16
+    meta += struct.pack("<i", len(objek))
+    isi, posisi = bytearray(), []
+    for cid, d in objek:
+        isi += b"\0" * ((-len(isi)) % 8)
+        posisi.append(len(isi))
+        isi += d
+    for k, (cid, d) in enumerate(objek):
+        while (48 + len(meta)) % 4:
+            meta += b"\0"
+        meta += struct.pack("<qqIi", k + 1, posisi[k], len(d), tipe.index(cid))
+    meta += struct.pack("<iii", 0, 0, 0) + b"\0"
+    doff = 48 + len(meta)
+    doff += (-doff) % 16
+    total = doff + len(isi)
+    kepala = struct.pack(">IIII", 0, 0, 22, 0) + b"\0\0\0\0" + struct.pack(">IQQQ", len(meta), total, doff, 0)
+    return kepala + meta + b"\0" * (doff - 48 - len(meta)) + bytes(isi)
+
+
+def buat_ufs(nodes, lz4=None):
+    """Bundle UnityFS (format 6) dengan node [(nama, data, flags)]. Aliran data dipotong per 64 KB; lz4 = fungsi
+    kompresi blok (None = tanpa kompresi). Info blok tanpa kompresi, tepat setelah kepala."""
+    aliran, node_info, off = bytearray(), [], 0
+    for nama, d, fl in nodes:
+        node_info.append((off, len(d), fl, nama))
+        aliran += d
+        off += len(d)
+    blok, data = [], bytearray()
+    for k in range(0, len(aliran), 0x10000):
+        potong = bytes(aliran[k:k + 0x10000])
+        if lz4:
+            c = lz4(potong)
+            blok.append((len(potong), len(c), 2))
+            data += c
+        else:
+            blok.append((len(potong), len(potong), 0))
+            data += potong
+    info = b"\0" * 16 + struct.pack(">i", len(blok)) + b"".join(struct.pack(">IIH", *x) for x in blok)
+    info += struct.pack(">i", len(node_info)) + b"".join(struct.pack(">qqI", o, z, f) + n.encode() + b"\0"
+                                                         for o, z, f, n in node_info)
+    kepala = b"UnityFS\0" + struct.pack(">I", 6) + b"5.x.x\0" + b"2021.3.17f1\0"
+    total = len(kepala) + 20 + len(info) + len(data)
+    return kepala + struct.pack(">qIII", total, len(info), len(info), 0x40) + info + bytes(data)
