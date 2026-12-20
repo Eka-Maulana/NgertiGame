@@ -2054,6 +2054,33 @@ def unity_tambal_api_grafis(data):
     return {}
 
 
+UNITY_KELAS_PLAYERSETTINGS = 129
+UNITY_ORIENTASI_LANDSCAPE = 3                      # ScreenOrientation.LandscapeLeft
+
+
+def unity_tambal_orientasi(data, nilai=UNITY_ORIENTASI_LANDSCAPE):
+    """globalgamemanagers (bytes) -> {offset: bytes} yang mengganti PlayerSettings.defaultScreenOrientation.
+    Data PC biasanya AutoRotation dengan semua arah diizinkan, sehingga game tampil tegak di HP. Kolom ini ada di
+    offset 20 objek (productGUID 16 byte + 3 bool + perataan); dicek dulu sebelum diubah. {} bila tidak cocok."""
+    try:
+        obj = unity_objek_serial(data)
+        if not obj:
+            return {}
+        en = unity_letak_target(data[:256], len(data))[2]
+        for cid, awal, uk in obj.values():
+            if cid != UNITY_KELAS_PLAYERSETTINGS or uk < 40:
+                continue
+            if any(b > 1 for b in data[awal + 16:awal + 19]) or data[awal + 19] != 0:
+                return {}
+            lama = struct.unpack_from(en + "i", data, awal + 20)[0]
+            if not 0 <= lama <= 4 or lama == nilai:
+                return {}
+            return {awal + 20: struct.pack(en + "i", nilai)}
+    except (struct.error, IndexError, ValueError):
+        pass
+    return {}
+
+
 def ufs_tambal_target(sumber, tujuan):
     """Bundle UnityFS bertarget PC -> salinan di `tujuan` dengan target tiap file serial = Android. Blok yang memuat
     kepala file serial ditulis ulang tanpa kompresi, blok lain disalin apa adanya. -> jumlah file serial diubah
@@ -2478,6 +2505,11 @@ def aksi_apk_unity(folder, opsi=None):
     paket_asli = _axml_paket(man) or pk_lama
     man = axml_ganti_string(man, peta_ganti_paket(axml_string(man), paket_asli, paket))
     man = axml_atur_label(man, nama_app)
+    if opsi.get("landscape", True):                # game PC selalu mendatar
+        try:
+            man = axml_atur_nilai(man, "com.unity3d.player.UnityPlayerActivity", AXML_ATTR_ORIENTASI, 6)  # sensorLandscape
+        except (ValueError, struct.error, IndexError):
+            pass
     pertahankan = {"unity default resources", "unity_builtin_extra"}
     with zipfile.ZipFile(tpl) as z:
         nama_tpl = set(z.namelist())
@@ -2584,6 +2616,9 @@ def aksi_apk_unity(folder, opsi=None):
                             if api:
                                 tb.update(api)
                                 print("  Daftar API grafis game diganti ke Android (OpenGL ES 3 / Vulkan).")
+                            if opsi.get("landscape", True):
+                                with open(p, "rb") as fh:
+                                    tb.update(unity_tambal_orientasi(fh.read()))
                         tambah.append(lambda nm=nm, p=p, tb=tb: _entri_tambal(nm, p, _metode_zip_apk(nm, 8), tb))
                         dipakai.add(nm)
                         n += 1

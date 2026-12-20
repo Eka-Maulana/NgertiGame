@@ -311,7 +311,8 @@ gu = os.path.join(R, "_u", "PanasUnity"); gd = os.path.join(gu, "PanasUnity_Data
 for sub in ("Managed", "Plugins/x86_64", "Resources", "UnitySubsystems/OpenVR", "StreamingAssets"):
     os.makedirs(os.path.join(gd, sub))
 bs_u = struct.pack("<i", 1) + b"\0" * 40 + struct.pack("<ii", 1, 2)          # BuildSettings: ..., m_GraphicsAPIs [Direct3D11]
-ggm_u = US.buat_serialized_objek(19, [(129, b"\1" * 24), (141, bs_u), (30, b"\2" * 12)])
+ps_u = bytes(range(16)) + b"\0\1\0\0" + struct.pack("<i", 4) + b"\0" * 20      # PlayerSettings: GUID, 3 bool, orientasi Auto
+ggm_u = US.buat_serialized_objek(19, [(129, ps_u), (141, bs_u), (30, b"\2" * 12)])
 open(os.path.join(gd, "globalgamemanagers"), "wb").write(ggm_u)
 ser_b = US.buat_serialized_objek(19, [(28, b"t" * 70000)])
 os.makedirs(os.path.join(gd, "StreamingAssets", "aa", "StandaloneWindows64"))
@@ -399,7 +400,9 @@ with zipfile.ZipFile(apk_u) as z:
     _c, aw_, uk_ = P.unity_objek_serial(g_)[2]
     assert _c == 141 and g_[aw_ + uk_ - 4:aw_ + uk_] == struct.pack("<i", 11)
     assert len(g_) == len(ggm_u) and g_[60:64] == struct.pack("<i", 13)
-    assert sum(a_ != b_ for a_, b_ in zip(g_, ggm_u)) == 2, "hanya target & API yang berubah"
+    _c, aw_, _u = P.unity_objek_serial(g_)[1]
+    assert _c == 129 and g_[aw_ + 20:aw_ + 24] == struct.pack("<i", 3), "orientasi mendatar (LandscapeLeft)"
+    assert sum(a_ != b_ for a_, b_ in zip(g_, ggm_u)) == 3, "hanya target, API & orientasi yang berubah"
     # bundle (StreamingAssets/aa dan DlcBundles di folder game) bertarget Android, katalog menunjuk ke assets/aa
     for nb in ("assets/aa/StandaloneWindows64/a.bundle", "assets/aa/DlcBundles/StandaloneWindows64/dlc.bundle"):
         pb_ = os.path.join(R, "_bundle_uji.bundle")
@@ -439,6 +442,36 @@ assert "Target 2 asset bundle" in keluar_u.getvalue(), keluar_u.getvalue()
 assert P.unity_tambal_api_grafis(US.buat_serialized_objek(13, [(141, b"\0" * 8 + struct.pack("<iii", 2, 21, 11))])) == {}
 assert P.unity_datapath_ke_persistent(US.buat_dll_steam())[1] == 0
 assert P.unity_katalog_android("bukan json", R, R) is None
+assert P.unity_tambal_orientasi(US.buat_serialized_objek(13, [(129, b"\1" * 44)])) == {}      # bukan pola PlayerSettings
+
+# 7d3) nama scene & alamat Addressables tidak ikut diterjemahkan di teks kode (dulu "Title" -> "Judul":
+# "Scene 'Judul' couldn't be loaded")
+def _st(t):
+    b_ = t.encode()
+    return struct.pack("<i", len(b_)) + b_ + b"\0" * ((-len(b_)) % 4)
+gk = os.path.join(R, "_u", "KunciUnity", "Kunci_Data")
+os.makedirs(os.path.join(gk, "StreamingAssets", "aa"))
+open(os.path.join(gk, "globalgamemanagers"), "wb").write(US.buat_serialized_objek(19, [
+    (129, b"\0" * 40), (141, struct.pack("<i", 2) + _st("Assets/Scenes/Title.unity") + _st("Assets/Scenes/Main.unity")
+                         + b"\0" * 20 + struct.pack("<ii", 1, 2))]))
+open(os.path.join(gk, "StreamingAssets", "aa", "catalog.json"), "w").write(json.dumps({
+    "m_InternalIds": ["Assets/Scenes/Ending.unity", "{x}/a.bundle"],
+    "m_KeyDataString": base64.b64encode(b"\x02\0\0\0\0\x07\0\0\0Gallery").decode()}))
+kunci_u = P.unity_nama_kunci(os.path.dirname(gk))
+assert {"Title", "Main", "Ending", "Assets/Scenes/Title.unity", "Gallery"} <= kunci_u, kunci_u
+ent_u = [{"file": "Kunci_Data/Managed/Assembly-CSharp.dll::us", "path": "us/1", "original": "Title"},
+         {"file": "Kunci_Data/Managed/Assembly-CSharp.dll::us", "path": "us/2", "original": "Title Screen"},
+         {"file": "level0::b", "path": "b/1", "original": "Title"},
+         {"file": "x::lit", "path": "s/1", "original": "Gallery"}]
+kunci_u2, scene_u = P.unity_nama_kunci(os.path.dirname(gk), dengan_scene=True)
+assert kunci_u2 == kunci_u and "Title" in scene_u and "Gallery" not in scene_u
+ent_u.append({"file": "level0::b", "path": "b/2", "original": "Gallery"})
+at_u = {"kategori": P.KATEGORI_AKTIF_BAWAAN, "nama_kunci": kunci_u, "nama_scene": scene_u}
+ko_u = P.aturan_unity_konteks(at_u, ent_u)
+# kode: scene & alamat; aset: hanya nama scene (label "Gallery" di aset tetap diterjemahkan)
+assert set(ko_u) == {id(ent_u[0]), id(ent_u[2]), id(ent_u[3])} and all("nama_scene" in v for v in ko_u.values()), ko_u
+assert P.aturan_unity_konteks(dict(at_u, kategori=P.KATEGORI_AKTIF_BAWAAN - {"nama_scene"}), ent_u) == {}
+print("  ok: nama scene & alamat Addressables dilindungi dari terjemahan teks kode")
 assert P.unity_letak_target(b"UnityFS" + b"\0" * 100) is None and P.unity_letak_target(b"\0" * 128) is None
 assert P.unity_letak_target(US.buat_serialized(19)[:128], 999) is None          # ukuran tidak cocok: bukan data Unity
 assert P.unity_letak_target(US.buat_serialized(13, 17)[:128])[1] == 13
@@ -450,7 +483,7 @@ d_log = P.diagnosa_log("E AndroidRuntime: FATAL EXCEPTION: main\nCaused by: andr
                        "String resource ID #0x0\n\tat com.unity3d.player.UnityPlayer.GetGlViewContentDescription\n")
 assert any("Resource aplikasi" in j for j, _s, _b in d_log), d_log
 assert any("CRASH_NATIVE" in j or "native" in j for j, _s, _b in P.diagnosa_log("Keluar: x · Alasan keluar: CRASH_NATIVE (crash native)"))
-print("  ok: APK Unity (API grafis, bundle & katalog Addressables, simpanan, ikon dari .exe, target data Android, paket resources.arsc, DLL paket dari game, boot.config, Steam Quit)")
+print("  ok: APK Unity (orientasi mendatar, API grafis, bundle & katalog Addressables, simpanan, ikon dari .exe, target data Android, paket resources.arsc, DLL paket dari game, boot.config, Steam Quit)")
 
 # 7e) pembaca log porting (aturan lokal; AI tidak dipanggil di tes)
 log = ("I/Unity ( 1): Initialize engine version: 2019.4.31f1\nE/Unity ( 1): DllNotFoundException: steam_api64\n"

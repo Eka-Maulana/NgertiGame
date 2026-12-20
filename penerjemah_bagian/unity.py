@@ -1428,6 +1428,7 @@ KATEGORI_UNITY = {
     "nilai_ui": (True, "contoh angka di prefab UI yang diisi kode saat main (Affection Lv 3, 2 days left)"),
     "seruan": (False, "seruan/desahan saja"),
     "kredit": (True, "kredit dan hak cipta"),
+    "nama_scene": (True, "teks kode yang sama dengan nama scene / alamat Addressables (dipakai sebagai kunci)"),
 }
 KATEGORI_AKTIF_BAWAAN = frozenset(k for k, (b, _) in KATEGORI_UNITY.items() if b)
 
@@ -1567,6 +1568,16 @@ def aturan_unity_konteks(at, entries):
     adalah daftar input: semua satu katanya nama aksi, bukan teks."""
     kat = at.get("kategori", KATEGORI_AKTIF_BAWAAN) if at else KATEGORI_AKTIF_BAWAAN
     out = {}
+    kunci = (at or {}).get("nama_kunci") or set()
+    scene = (at or {}).get("nama_scene") or set()
+    if "nama_scene" in kat and (kunci or scene):
+        for e in entries:
+            t = (e.get("original") or "").strip()
+            if t in scene:
+                # nama scene juga dipakai sebagai isi field komponen (mis. scene berikutnya setelah logo)
+                out[id(e)] = "nama_scene: nama scene yang dipakai game sebagai kunci"
+            elif t in kunci and str(e.get("file", "")).endswith(("::lit", "::us")):
+                out[id(e)] = "nama_scene: alamat Addressables yang dipakai kode sebagai kunci"
     if "label_ui" in kat and any(e.get("vn") for e in entries):
         # game Naninovel: teks cerita ada di skrip; label pendek di luar skrip = label prefab UI yang diganti engine
         # saat main atau isi komponen engine yang dipakai sebagai kunci. Kalimat UI (5+ kata / berakhir ! ?) dan nama
@@ -1649,9 +1660,85 @@ def urai_aturan_unity(teks):
 def baca_aturan_unity(pr):
     try:
         with open(file_aturan_unity(pr), encoding="utf-8-sig") as f:
-            return urai_aturan_unity(f.read())
+            at = urai_aturan_unity(f.read())
     except OSError:
-        return urai_aturan_unity("")
+        at = urai_aturan_unity("")
+    try:
+        at["nama_kunci"], at["nama_scene"] = unity_nama_kunci(pr.root, dengan_scene=True)
+    except Exception:
+        catat_galat_diam()
+        at["nama_kunci"], at["nama_scene"] = set(), set()
+    return at
+
+
+def _scene_buildsettings(data):
+    """BuildSettings.scenes (kolom pertama: daftar path scene) dari globalgamemanagers -> [path]."""
+    out = []
+    obj = unity_objek_serial(data)
+    if not obj:
+        return out
+    en = unity_letak_target(data[:256], len(data))[2]
+    for cid, awal, uk in obj.values():
+        if cid != 141:
+            continue
+        p, akhir = awal, awal + uk
+        n = struct.unpack_from(en + "i", data, p)[0]
+        p += 4
+        if not 0 <= n <= 4096:
+            return out
+        for _ in range(n):
+            k = struct.unpack_from(en + "i", data, p)[0]
+            if not 0 <= k <= 1024 or p + 4 + k > akhir:
+                return out
+            out.append(data[p + 4:p + 4 + k].decode("utf-8", "replace"))
+            p += 4 + k
+            p += (-(p - awal)) % 4
+    return out
+
+
+def unity_nama_kunci(root, dengan_scene=False):
+    """Nama yang dipakai kode Unity sebagai kunci, bukan teks tampilan: nama scene (BuildSettings & katalog
+    Addressables, dengan dan tanpa path/.unity) dan alamat Addressables. SceneManager.LoadScene("Title") gagal bila
+    "Title" di kode ikut diterjemahkan ("Scene 'Judul' couldn't be loaded")."""
+    import base64
+    out, scene = set(), set()
+
+    def tambah_scene(pth):
+        pth = pth.replace("\\", "/")
+        dasar = pth.rsplit("/", 1)[-1]
+        calon = {pth, dasar}
+        if dasar.lower().endswith(".unity"):
+            calon |= {dasar[:-6], pth[:-6]}
+        scene.update(calon)
+        out.update(calon)
+    for r, ds, fs in os.walk(root):
+        if r[len(root):].count(os.sep) >= 6:
+            ds[:] = []
+        for f in fs:
+            p = os.path.join(r, f)
+            if f == "globalgamemanagers":
+                try:
+                    with open(p, "rb") as fh:
+                        for sc in _scene_buildsettings(fh.read(64 * 1048576)):
+                            tambah_scene(sc)
+                except (OSError, struct.error, IndexError, ValueError):
+                    pass
+            elif re.fullmatch(r"(?i)catalog[^/]*\.json", f):
+                try:
+                    with open(p, encoding="utf-8-sig", errors="replace") as fh:
+                        kat = json.load(fh)
+                    for s_ in kat.get("m_InternalIds") or []:
+                        if isinstance(s_, str) and s_.lower().endswith(".unity"):
+                            tambah_scene(re.sub(r"^\d+#", "", s_))
+                    raw = base64.b64decode(kat.get("m_KeyDataString") or "")
+                    for m in re.finditer(rb"[\x20-\x7e]{2,}", raw):
+                        k = m.group().decode()
+                        if not re.fullmatch(r"[0-9a-f]{32}", k):
+                            out.add(k)
+                except (OSError, ValueError, AttributeError):
+                    pass
+    out = {x for x in out if x.strip()}
+    return (out, {x for x in scene if x.strip()}) if dengan_scene else out
 
 
 def periksa_aturan_unity(teks):
