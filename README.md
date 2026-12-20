@@ -28,13 +28,14 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di 1.3.6f
+## ✨ Baru di 1.3.6g
 
-- 🗡 **RPG Maker XP / VX / VX Ace di aplikasi**: Ekstrak, Inject dan pemeriksaan setelahnya tidak lagi butuh Ruby dari Termux.
-- 🧩 **Unity IL2CPP**: kalimat yang tertulis di kode game (`global-metadata.dat`) ikut diterjemahkan.
-- 🐺 **Wolf RPG `.wolf`**: game yang datanya terbungkus arsip `.wolf` dan file data Wolf 3.x kini bisa diterjemahkan.
-- 📦 **APK Unity**: Inject tidak lagi gagal "0 entri", dan bila tak ada yang disuntik prosesnya bilang belum selesai beserta alasannya.
-- 📱 **Tidak blank lagi** saat kembali ke aplikasi ketika terjemahan berjalan.
+- 🧩 **Unity dari APK lebih lengkap**: kalimat dengan karakter tak biasa atau letak tak rata ikut diambil, termasuk yang dulu tertelan angka di depannya (mis. Naninovel).
+- 📦 **APK hasil terjemahan MV/MZ dan Tyrano dari APK** ikut diberi gamepad, tombol 🕹 Atur dan menu game.
+- 🖱 **Gamepad meniru mouse**: klik kiri, kanan, tengah dan scroll wheel; bar 🕹 Atur bisa digeser agar tidak menutupi menu game.
+- 📌 **Penanda di editor teks**: tandai sampai mana kamu mengedit dan lanjutkan dari sana.
+- 🎮 **MV/MZ di aplikasi**: plugin versi PC tidak lagi menghentikan game dan layar selalu pas.
+- 🚫 **Porting Unity dan Unreal Engine dihapus** karena hasilnya tidak andal di HP.
 
 [Semua riwayat versi →](DOKUMENTASI.md#18-riwayat-versi)
 
