@@ -1364,16 +1364,22 @@ def mb_biner_ganti(raw, daftar, lap):
     """Inject MonoBehaviour biner: path b/<offset> atau b/<offset>/<paragraf>. -> (raw_baru, jumlah)."""
     per = {}
     nani_boleh = None
+    arg_ev = set()
     if daftar and any(e["path"].startswith("b/") for e, _ in daftar):
         semua = unity_pindai_biner(raw, saring=False)
         if naninovel_aset(semua):
             nani_boleh = {o for o, _ in naninovel_pilih(semua)[0]}   # entri lama dari bagian perintah ditolak
+        else:
+            arg_ev = unity_event_argumen(raw, semua)
     for e, tl in daftar:
         if e["path"].startswith("bb/"):
             lap.lewati(e, "isi byte[] hanya untuk ditinjau; tidak disuntik otomatis")
             continue
         if teks_kode_unity(e["original"]):
             lap.lewati(e, "kode skrip (perintah/ekspresi/rupa karakter), bukan teks tampilan: tidak disuntik")
+            continue
+        if arg_ev and e["path"].startswith("b/") and int(e["path"][2:].split("/")[0]) in arg_ev:
+            lap.lewati(e, "argumen UnityEvent (dipakai kode, mis. nama scene): tidak disuntik")
             continue
         if nani_boleh is not None and e["path"].startswith("b/") and int(e["path"][2:].split("/")[0]) not in nani_boleh:
             lap.lewati(e, "Naninovel: bukan teks dialog/pilihan (baris perintah/komentar): tidak disuntik")
@@ -1510,6 +1516,36 @@ def mb_skrip_info(obj, raw):
     except Exception:
         pass
     return kelas, ns, nama
+
+
+_RE_TIPE_ASSEMBLY = re.compile(r"[\w.`+\[\]]+,\s*[\w.\-]+(?:,\s*Version=.*)?")
+
+
+def unity_event_argumen(raw, semua):
+    """MonoBehaviour biner: offset m_StringArgument tiap panggilan UnityEvent (tombol, dsb.). Urutan datanya:
+    m_TargetAssemblyTypeName, m_MethodName, m_Mode, m_ObjectArgument (PPtr), m_ObjectArgumentAssemblyTypeName,
+    m_IntArgument, m_FloatArgument, m_StringArgument. Argumen teks dipakai kode (mis. nama scene untuk
+    LoadScene), jadi tidak boleh diterjemahkan."""
+    out = set()
+    for o, _, t in semua:
+        if not _RE_TIPE_ASSEMBLY.fullmatch(t or ""):
+            continue
+        try:
+            a = _biner_baca_di(raw, o)
+            m = _biner_baca_di(raw, o + a[0])
+            if not m or not re.fullmatch(r"[A-Za-z_]\w*", m[1]):
+                continue
+            q = o + a[0] + m[0] + 4 + 12
+            ot = _biner_baca_di(raw, q)
+            if ot is None or (ot[1] and not _RE_TIPE_ASSEMBLY.fullmatch(ot[1])):
+                continue
+            q += ot[0] + 8
+            arg = _biner_baca_di(raw, q)
+            if arg and arg[1].strip():
+                out.add(q)
+        except (TypeError, IndexError):
+            continue
+    return out
 
 
 def mb_letak_engine(kat, kelas, ns, nama, skrip_vn=False):
@@ -2449,7 +2485,11 @@ def unity_ekstrak(pr):
                                 isi_b = [(f"b/{o}", v, "dialog", "", "") for o, v in pilih_n]
                                 statistik["Skrip Naninovel (per jenis baris)"] += 1 if isi_b else 0
                             else:
-                                isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)]
+                                arg_ev = unity_event_argumen(raw_b, semua_b)
+                                isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)
+                                         if o not in arg_ev]
+                                if arg_ev:
+                                    alasan_n = {o: "argumen UnityEvent (dipakai kode, mis. nama scene)" for o in arg_ev}
                                 statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1 if isi_b else 0
                         r_letak = mb_letak_engine(at["kategori"], kelas_b, ns_b, nama_b, skrip_vn)
                         if r_letak and isi_b:
@@ -2786,7 +2826,8 @@ _RE_KATA_GALAT = re.compile(
     r"\b(?:invalid|failed|failure|errors?|cannot|can't|could not|couldn't|not found|not supported|not allowed|"
     r"not implemented|required|must|should not|unexpected|expected|illegal|malformed|unrecognized|unterminated|"
     r"insufficient|attempted|attempting|specified|disposed|initialized|registered|ambiguous|assertion|"
-    r"unimplemented|is empty|cannot be empty|too large|too short|out of range|was not|does not|is not|are not)\b",
+    r"unimplemented|is empty|cannot be empty|too large|too short|out of range|was not|does not|is not|are not|"
+    r"timed out|canceled|cancelled|denied|corrupt(?:ed)?|overrun|exceeded|unknown|incompatible|unsupported)\b",
     re.I)
 
 

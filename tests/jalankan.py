@@ -87,6 +87,8 @@ if jalan("tes_bahasa_sumber.py", os.path.join(kerja, "_bahasa_sumber"))[0]:
     sys.exit("GAGAL: tes_bahasa_sumber")
 if jalan("tes_unity_kumpulan.py", os.path.join(kerja, "_unity_kumpulan"))[0]:
     sys.exit("GAGAL: tes_unity_kumpulan")
+if jalan("tes_unity_jenis.py", os.path.join(kerja, "_unity_jenis"))[0]:
+    sys.exit("GAGAL: tes_unity_jenis")
 if jalan("tes_layar_kosong.py", os.path.join(kerja, "_layar_kosong"))[0]:
     sys.exit("GAGAL: tes_layar_kosong")
 print("LULUS")
