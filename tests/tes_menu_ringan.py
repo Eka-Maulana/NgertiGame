@@ -391,6 +391,21 @@ klik('[data-op]').find(b => b.getAttribute('data-op') === '0.2').click();
 cek(g.__OCG_PAD__.cfg().controller.opacity === 0.2 && String($('ocg-root').style['--op']) === '0.2', 'opasitas 20%');
 klik('[data-skalab]').find(b => b.getAttribute('data-skalab') === '1.4').click();
 cek(g.__OCG_PAD__.cfg().btnScale === 1.4, 'ukuran tombol');
+// bar tombol (Atur/Sembunyikan) bisa dipindah agar tidak menutupi menu game; letaknya tersimpan
+cek($('ocg-btn-geser'), 'pegangan geser bar');
+klik('[data-bar]').find(b => b.getAttribute('data-bar') === '2').click();
+cek(JSON.parse(toko.ocg_topbar_pos).y === 90 && String($('ocg-topbar').style.top) === '90%', 'bar dipindah ke bawah: ' + toko.ocg_topbar_pos);
+klik('[data-bar]').find(b => b.getAttribute('data-bar') === '0').click();
+cek(!toko.ocg_topbar_pos && !$('ocg-topbar').style.top, 'bar kembali ke atas tengah');
+// seret lewat pegangan: letak baru tersimpan (rect tiruan: kiri 0, lebar 100 -> pusat 50 px + geser)
+const bar = $('ocg-topbar'), pg = $('ocg-btn-geser');
+bar.fire('touchstart', { target: pg, touches: [{ clientX: 50, clientY: 10 }] });
+bar.fire('touchmove', { target: pg, touches: [{ clientX: 450, clientY: 210 }] });
+cek(bar.classList.contains('seret') && String(bar.style.left) === '56.25%', 'bar ikut diseret: ' + bar.style.left);
+bar.fire('touchend', { target: pg, touches: [], changedTouches: [{ clientX: 450, clientY: 210 }] });
+cek(toko.ocg_topbar_pos && !bar.classList.contains('seret'), 'letak seretan tersimpan: ' + toko.ocg_topbar_pos);
+toko.ocg_topbar_pos && delete toko.ocg_topbar_pos;
+klik('[data-bar]').find(b => b.getAttribute('data-bar') === '1').click();
 // tambah tombol Shift... pakai Ctrl
 klik('[data-a]').find(b => b.getAttribute('data-a') === 'tambah').click();
 const kode = atur.querySelectorAll('[data-kode]'); cek(kode.length > 60, 'daftar tombol PC: ' + kode.length);
@@ -417,6 +432,7 @@ cek($('ocg-root').classList.contains('mode-edit') && !atur.classList.contains('o
 $('ocg-btn-vis').click(); cek(!$('ocg-root').classList.contains('mode-edit'), 'simpan posisi');
 $('ocg-btn-atur').click(); klik('[data-a]').find(b => b.getAttribute('data-a') === 'reset').click();
 c = g.__OCG_PAD__.cfg(); cek(c.controller.type === 'dpad' && c.buttons.length === 3 && !toko.ocg_pad_layout_v2, 'kembali ke bawaan');
+cek(!toko.ocg_topbar_pos, 'letak bar ikut kembali ke bawaan');
 klik('[data-a]').find(b => b.getAttribute('data-a') === 'tutup').click(); cek(!atur.classList.contains('on'), 'tutup');
 $('ocg-btn-vis').click(); cek($('ocg-pad-area').classList.contains('sembunyi') && toko.ocg_gamepad_visible === 'false', 'sembunyikan');
 console.log('ok');
@@ -471,7 +487,7 @@ f1 = os.path.join(R, "uji_pad_dom.js"); tulis(f1, UJI_PAD_DOM)
 f2 = os.path.join(R, "uji_menu_dom.js"); tulis(f2, UJI_MENU_DOM)
 r = subprocess.run([node, f1, f_pad, DOM], capture_output=True, text=True)
 assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
-print("  ok: panel Atur kontroler (jenis, transparansi, ukuran, tambah/ganti/nama/hapus tombol PC, ubah posisi, bawaan)")
+print("  ok: panel Atur kontroler (jenis, transparansi, ukuran, letak bar tombol, tambah/ganti/nama/hapus tombol PC, ubah posisi, bawaan)")
 r = subprocess.run([node, f2, f_pad, f_menu, DOM], capture_output=True, text=True)
 assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
 print("  ok: menu game (cheat, Atur kontroler, tombol menu disembunyikan tetap bisa dibuka lagi)")

@@ -2436,6 +2436,8 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       '.ocg-pill { background: rgba(14, 18, 34, 0.55); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 700; backdrop-filter: blur(4px); cursor: pointer; }',
       '.ocg-pill.aktif { background: #2f6bea; border-color: #8cb8ff; }',
       '.ocg-pill.redup { opacity: 0.35; }',
+      '.ocg-pill.ocg-geser { padding: 5px 8px; letter-spacing: -1px; touch-action: none; }',
+      '#ocg-topbar.seret .ocg-pill { background: #2f6bea; }',
       '#ocg-pad-area { position: fixed; inset: 0; transition: opacity .2s ease; }',
       '#ocg-pad-area.sembunyi { opacity: 0; pointer-events: none; }',
       '.ocg-item { position: fixed; pointer-events: auto; transform-origin: top left; }',
@@ -2470,6 +2472,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     root = document.createElement('div');
     root.id = 'ocg-root';
     root.innerHTML = '<div id="ocg-topbar">' +
+      '<button type="button" class="ocg-pill ocg-geser" id="ocg-btn-geser" title="Seret untuk memindah bar ini">\u283F</button>' +
       '<button type="button" class="ocg-pill" id="ocg-btn-menu" style="display:none">\u2630 Menu</button>' +
       '<button type="button" class="ocg-pill" id="ocg-btn-vis">\uD83C\uDFAE Sembunyikan</button>' +
       '<button type="button" class="ocg-pill" id="ocg-btn-atur">\uD83D\uDD79 Atur</button></div>' +
@@ -2492,6 +2495,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     btnAtur.addEventListener('click', function () { panel.classList.contains('on') ? tutupAtur() : bukaAtur(); });
     btnMenu = document.getElementById('ocg-btn-menu');
     btnMenu.addEventListener('click', function () { if (bukaMenu) { tutupAtur(); bukaMenu(); } });
+    pasangGeserBar();
     // menu game (js/ocg_menu.js) bisa dimuat lebih dulu atau sesudah gamepad
     if (!bukaMenu && window.__OCG_MENU__ && window.__OCG_MENU__.buka) bukaMenu = window.__OCG_MENU__.buka;
     syncMenu();
@@ -2504,6 +2508,59 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
 
     renderPad();
     syncVis();
+  }
+
+  // --- BAR TOMBOL (Atur / Sembunyikan / Menu) BISA DIGESER: tidak menutupi tombol menu game. Letak tersimpan di HP. ---
+  var KUNCI_BAR = 'ocg_topbar_pos', LETAK_BAR = [['Atas tengah', 50, 1], ['Atas kanan', 78, 1], ['Bawah tengah', 50, 90], ['Kiri tengah', 10, 45]];
+  function letakBar(pos) {
+    var bar = document.getElementById('ocg-topbar');
+    if (!bar) return;
+    if (!pos) { bar.style.left = ''; bar.style.top = ''; return; }
+    bar.style.left = angka(pos.x, 3, 97, 50) + '%';
+    bar.style.top = angka(pos.y, 0, 94, 1) + '%';
+  }
+  function simpanBar(pos) {
+    try { if (pos) localStorage.setItem(KUNCI_BAR, JSON.stringify(pos)); else localStorage.removeItem(KUNCI_BAR); } catch (e) {}
+    letakBar(pos);
+  }
+  function pasangGeserBar() {
+    var bar = document.getElementById('ocg-topbar'), mulai = null, geser = false, abaikanKlik = false;
+    try { letakBar(JSON.parse(localStorage.getItem(KUNCI_BAR))); } catch (e) {}
+    function titikDari(e) { var t = e.touches && e.touches.length ? e.touches[0] : (e.changedTouches && e.changedTouches[0]) || e; return t; }
+    function awal(e) {
+      var t = titikDari(e), r = bar.getBoundingClientRect ? bar.getBoundingClientRect() : { left: 0, top: 0, width: 0 };
+      mulai = { x: t.clientX, y: t.clientY, cx: r.left + r.width / 2, ty: r.top, grip: !!(e.target && e.target.id === 'ocg-btn-geser') };
+      geser = false;
+    }
+    function gerak(e) {
+      if (!mulai) return;
+      var t = titikDari(e), dx = t.clientX - mulai.x, dy = t.clientY - mulai.y;
+      if (!geser && (mulai.grip ? Math.abs(dx) + Math.abs(dy) > 3 : Math.abs(dx) + Math.abs(dy) > 14)) { geser = true; bar.classList.add('seret'); }
+      if (!geser) return;
+      if (e.preventDefault) e.preventDefault();
+      var W = window.innerWidth || 800, H = window.innerHeight || 450;
+      letakBar({ x: 100 * (mulai.cx + dx) / W, y: 100 * (mulai.ty + dy) / H });
+    }
+    function akhir() {
+      if (!mulai) return;
+      if (geser) {
+        abaikanKlik = true; setTimeout(function () { abaikanKlik = false; }, 350);
+        var W = window.innerWidth || 800, H = window.innerHeight || 450, r = bar.getBoundingClientRect ? bar.getBoundingClientRect() : null;
+        if (r) simpanBar({ x: 100 * (r.left + r.width / 2) / W, y: 100 * r.top / H });
+      }
+      bar.classList.remove('seret'); mulai = null; geser = false;
+    }
+    bar.addEventListener('touchstart', awal, { passive: true });
+    bar.addEventListener('touchmove', gerak, { passive: false });
+    bar.addEventListener('touchend', akhir);
+    bar.addEventListener('touchcancel', akhir);
+    bar.addEventListener('mousedown', awal);
+    document.addEventListener('mousemove', gerak);
+    document.addEventListener('mouseup', akhir);
+    // klik sesudah menyeret tidak dihitung sebagai tekan tombol
+    bar.addEventListener('click', function (e) {
+      if (abaikanKlik || (e.target && e.target.id === 'ocg-btn-geser')) { e.stopPropagation(); if (e.preventDefault) e.preventDefault(); }
+    }, true);
   }
 
   function syncVis() {
@@ -2691,6 +2748,8 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       PILIH_UKURAN.map(function (u) { return pilihan(u, c.scale, Math.round(u * 100) + '%', 'data-skala'); }).join('') + '</div>';
     h += '<div class="ocg-a-judul">Ukuran tombol</div><div class="ocg-a-baris">' +
       PILIH_UKURAN.map(function (u) { return pilihan(u, cfg.btnScale, Math.round(u * 100) + '%', 'data-skalab'); }).join('') + '</div>';
+    h += '<div class="ocg-a-judul">Letak bar tombol ini (Atur, Sembunyikan). Bisa juga diseret lewat \u283F.</div><div class="ocg-a-baris">' +
+      LETAK_BAR.map(function (l, i) { return '<button type="button" class="ocg-a-b" data-bar="' + i + '">' + l[0] + '</button>'; }).join('') + '</div>';
     h += '<div class="ocg-a-judul">Tombol (' + cfg.buttons.length + '/' + MAKS_TOMBOL + '). Tiap tombol meniru satu tombol keyboard PC atau mouse (klik &amp; scroll).</div>';
     cfg.buttons.forEach(function (b, i) {
       h += '<div class="ocg-a-tombol"><span class="nama"><b>' + esc(b.label) + '</b> = ' + esc(namaTombolPC(b.keyCode)) + '</span>' +
@@ -2717,9 +2776,13 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
         else if (a === 'posisi') mulaiEdit();
         else if (a === 'reset') {
           try { localStorage.removeItem(KUNCI); localStorage.removeItem(KUNCI_LAMA); } catch (e) {}
+          simpanBar(null);
           cfg = salin(buildCfg); rapikanCfg(); renderPad(); syncVis(); renderAtur();
         }
       });
+    });
+    panel.querySelectorAll('[data-bar]').forEach(function (b) {
+      b.addEventListener('click', function () { var l = LETAK_BAR[Number(b.getAttribute('data-bar'))]; simpanBar(l[1] === 50 && l[2] === 1 ? null : { x: l[1], y: l[2] }); });
     });
     panel.querySelectorAll('[data-jenis]').forEach(function (b) {
       b.addEventListener('click', function () { cfg.controller.type = b.getAttribute('data-jenis'); ubahDanSimpan(); });
