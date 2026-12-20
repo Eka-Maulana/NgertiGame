@@ -388,56 +388,11 @@ def unity_versi(root):
     return ""
 
 
-def _unity_folder_data(root):
-    ur = unity_root(root) or root
-    try:
-        for f in os.listdir(ur):
-            p = os.path.join(ur, f)
-            if f.endswith("_Data") and os.path.isdir(p):
-                return p
-    except OSError:
-        pass
-    return ur
-
-
-def _versi_tuple(s):
-    return tuple(int(x) for x in re.findall(r"\d+", s.split("f")[0].split("p")[0])[:3]) if s else ()
-
-
 def _periksa_unity(lap, root):
     lap["versi"] = unity_versi(root)
-    lap["jalur"], lap["plugin"] = "unity", "unity"
-    lap["kontrol"] = "Sentuh = klik mouse + gamepad fisik (game khusus keyboard tidak bisa diberi tombol layar)"
-    data = _unity_folder_data(root)
-    backend = unity_backend(os.path.dirname(data) if data.endswith("_Data") else data)
-    if backend == "IL2CPP" or os.path.isfile(os.path.join(os.path.dirname(data), "GameAssembly.dll")):
-        lap["alasan"].append("Unity IL2CPP: kode game sudah jadi kode mesin Windows (GameAssembly.dll), tidak bisa dipindah.")
-        return
-    if backend != "Mono":
-        lap["alasan"].append("Kode game Unity (Managed/Assembly-CSharp.dll) tidak ditemukan.")
-        return
-    v = _versi_tuple(lap["versi"])
-    if not v:
-        lap["peringatan"].append("Versi Unity tidak terbaca: templat harus dicocokkan manual.")
-    elif v < (5, 0, 0):
-        lap["alasan"].append(f"Unity {lap['versi']} terlalu lama untuk HP Android sekarang.")
-        return
-    elif v < (2017, 4, 0):
-        lap["peringatan"].append("Unity sebelum 2017.4 hanya bisa jadi APK 32-bit (sebagian HP baru tidak bisa memasangnya).")
-    elif v < (2022, 3, 56):
-        lap["info"].append("Unity sebelum 2022.3.56 belum siap HP berhalaman 16 KB (Android 15+ tertentu).")
-    plug = os.path.join(data, "Plugins")
-    native = []
-    if os.path.isdir(plug):
-        for akar, ds, fs in os.walk(plug):
-            native += [f for f in fs if f.lower().endswith(".dll") and not f.lower().startswith("steam_api")]
-    if native:
-        lap["peringatan"].append("Plugin native Windows (" + ", ".join(native[:3]) + ") tidak punya versi Android: fitur itu mati/error.")
-    lap["peringatan"].append("Shader PC (DirectX) belum tentu tampil di HP: shader bawaan diganti versi Android dari templat, "
-                             "tetapi shader buatan game bisa tampil hitam/pink. Game 2D/visual novel peluangnya paling besar.")
-    lap["putusan"] = "bersyarat"
-    lap["info"].append(f"Butuh templat: APK proyek Unity KOSONG versi {lap['versi'] or 'yang sama'} (Mono, ARM64) yang Anda "
-                       "buat sendiri di Unity Hub. Templat Unity tidak boleh disebarkan, jadi tidak bisa diunduh otomatis.")
+    lap["alasan"].append("Porting game Unity tidak tersedia: shader DirectX dan plugin Windows game PC membuat hasilnya "
+                         "tidak bisa diandalkan di HP (layar pink, tulisan hilang, crash). Terjemahkan versi APK/Android "
+                         "game-nya bila ada, atau mainkan di PC.")
 
 
 # ----- LÖVE -----
@@ -525,7 +480,7 @@ def _periksa_love(lap, folder):
 
 def periksa_porting(folder):
     """Pemeriksa kelayakan porting ke Android (gerbang sebelum membuat APK). Tidak mengubah apa pun.
-    -> laporan dict: putusan bisa/bersyarat/tidak, jalur (web/easyrpg/love/godot/unity/pemutar), alasan, peringatan."""
+    -> laporan dict: putusan bisa/bersyarat/tidak, jalur (web/easyrpg/love/godot/renpy/pemutar), alasan, peringatan."""
     folder = os.path.abspath(folder)
     r = cek_root(folder)
     if not r and os.path.isfile(os.path.join(folder, APK_INFO)):
@@ -569,6 +524,9 @@ def periksa_porting(folder):
             _periksa_love(lap, folder)
         elif engine == "GAMEMAKER":
             _periksa_gamemaker(lap, root)
+        elif engine == "UNREAL":
+            lap["alasan"].append("Porting game Unreal Engine tidak tersedia: game Unreal PC adalah program Windows asli "
+                                 "(kode mesin dan shader DirectX), tidak bisa dipindah ke Android.")
         elif engine == "?":
             lap["alasan"].append("Engine game tidak dikenali.")
         else:
@@ -605,7 +563,7 @@ def cetak_laporan_porting(lap):
 
 
 JALUR_PORTING = {"web": "APK web (WebView)", "easyrpg": "APK EasyRPG", "love": "APK LÖVE", "godot": "APK Godot",
-                 "unity": "APK Unity (templat sendiri)", "renpy": "APK Ren'Py (templat per versi)", "pemutar": "aplikasi pemutar"}
+                 "renpy": "APK Ren'Py (templat per versi)", "pemutar": "aplikasi pemutar"}
 
 
 def gerbang_porting(folder, jalur):
@@ -1083,7 +1041,6 @@ TATA_PAD_BAWAAN = {
     ]}
 
 
-
 def _angka_batas(v, bawah, atas, cadang):
     try:
         v = float(v)
@@ -1544,88 +1501,12 @@ def aksi_apk_love(folder, opsi=None):
     return ok
 
 
-# ---------- Unity (Mono): templat = APK proyek Unity KOSONG buatan pengguna (versi sama) ----------
-def _unity_versi_apk(z):
-    for n in z.namelist():
-        if n.startswith("assets/bin/Data/") and os.path.basename(n) in NAMA_DATA_UNITY:
-            with z.open(n) as fh:
-                m = RE_VERSI_UNITY.search(fh.read(512))
-            if m:
-                return m.group(1).decode()
-    for n in z.namelist():
-        if n.endswith("libunity.so"):
-            with z.open(n) as fh:
-                m = RE_VERSI_UNITY.search(fh.read())
-            if m:
-                return m.group(1).decode()
-    return ""
-
-
-def cek_templat_unity(path, versi_game=""):
-    """-> (ok, pesan, info). Templat sah: APK Unity Mono (libmonobdwgc/libmono), ARM, versi sama dengan game."""
-    try:
-        with zipfile.ZipFile(path) as z:
-            nama = z.namelist()
-            libs = [n for n in nama if n.startswith("lib/") and n.endswith(".so")]
-            if not any(n.endswith("libunity.so") for n in libs):
-                return False, "bukan APK Unity (libunity.so tidak ada)", {}
-            if any(n.endswith("libil2cpp.so") for n in libs):
-                return False, "templat memakai IL2CPP; buat ulang dengan Scripting Backend = Mono", {}
-            if not any(re.search(r"libmono(bdwgc-2\.0)?\.so$", n) for n in libs):
-                return False, "pustaka Mono tidak ada di templat", {}
-            v = _unity_versi_apk(z)
-            abi = sorted({n.split("/")[1] for n in libs})
-    except (zipfile.BadZipFile, OSError) as e:
-        return False, f"bukan APK yang valid ({e})", {}
-    if versi_game and v and v != versi_game:
-        return False, f"versi templat {v} berbeda dengan game {versi_game} (harus sama persis)", {"versi": v}
-    return True, f"Unity {v or '?'} Mono · {', '.join(abi)}", {"versi": v, "abi": abi}
-
-
+# ---------- unduhan templat dari rilis GitHub (dipakai templat Ren'Py) ----------
 REPO_NGERTI = "Eka-Maulana/NgertiGame"
-URL_TEMPLAT_UNITY = "https://github.com/" + REPO_NGERTI + "/releases/download/templat-unity/unity-{v}-mono.apk"
-URL_ALUR_TEMPLAT_UNITY = "https://github.com/" + REPO_NGERTI + "/actions/workflows/templat-unity.yml"
 
 
 class TemplatBelumAda(RuntimeError):
     pass
-
-
-def _dir_templat_unity(versi):
-    if not re.fullmatch(r"\d{4}\.\d+\.\d+[abfp]\d+", versi or ""):
-        raise ValueError(f"Versi Unity tidak sah: {versi!r}")
-    return os.path.join(DIR_PLUGIN, "unity", versi)
-
-
-def templat_unity_terpasang(versi):
-    try:
-        d = _dir_templat_unity(versi)
-    except ValueError:
-        return None
-    p = os.path.join(d, "templat.apk")
-    m = baca_json(os.path.join(d, "plugin.json")) if os.path.exists(os.path.join(d, "plugin.json")) else None
-    return p if m and os.path.isfile(p) and os.path.getsize(p) == m.get("ukuran") else None
-
-
-def daftar_templat_unity():
-    d = os.path.join(DIR_PLUGIN, "unity")
-    out = []
-    if os.path.isdir(d):
-        for v in sorted(os.listdir(d)):
-            p = os.path.join(d, v, "templat.apk")
-            if os.path.isfile(p):
-                out.append((v, os.path.getsize(p)))
-    return out
-
-
-def cara_templat_unity(versi):
-    """Langkah membuat templat lewat GitHub Actions (alur templat-unity.yml)."""
-    return [f"Templat Unity {versi} belum dibuat. Buat sekali lewat GitHub (±20 menit, tanpa PC untuk build):",
-            f"  1. Buka {URL_ALUR_TEMPLAT_UNITY}",
-            f"  2. Run workflow, isi versi: {versi}, lalu tunggu sampai selesai (centang hijau).",
-            "  3. Kembali ke sini dan tekan Buat APK lagi: templat diunduh otomatis.",
-            "  Sekali saja: secret UNITY_LICENSE, UNITY_EMAIL, UNITY_PASSWORD harus sudah diisi di repo (lihat DOKUMENTASI.md bagian 20).",
-            "  Atau pilih berkas APK templat buatanmu sendiri (proyek kosong, Mono, versi sama)."]
 
 
 def _unduh_templat_rilis(url, tmp, judul, cara):
@@ -1665,44 +1546,6 @@ def _sha256_berkas(path):
     return h.hexdigest()
 
 
-def pasang_templat_unity(versi, sumber=None):
-    """Templat Unity versi `versi`: diunduh dari rilis templat-unity (dibuat alur GitHub Actions) atau disalin dari `sumber`.
-    -> path templat. TemplatBelumAda bila versi itu belum pernah dibuat."""
-    d = _dir_templat_unity(versi)
-    os.makedirs(d, exist_ok=True)
-    tujuan = os.path.join(d, "templat.apk")
-    tmp = tujuan + ".unduh"
-    if sumber:
-        shutil.copyfile(sumber, tmp)
-    else:
-        _unduh_templat_rilis(URL_TEMPLAT_UNITY.format(v=versi), tmp, f"Templat Unity {versi}",
-                             lambda: "\n".join(cara_templat_unity(versi)))
-    ok, pesan, _info = cek_templat_unity(tmp, versi)
-    if not ok:
-        os.remove(tmp)
-        raise RuntimeError(f"Templat Unity ditolak: {pesan}.")
-    os.replace(tmp, tujuan)
-    h = hashlib.sha256()
-    with open(tujuan, "rb") as f:
-        for blok in iter(lambda: f.read(1 << 20), b""):
-            h.update(blok)
-    simpan_json(os.path.join(d, "plugin.json"), {"id": "unity", "versi": versi, "berkas": "templat.apk",
-                                                 "ukuran": os.path.getsize(tujuan), "sha256": h.hexdigest(),
-                                                 "pencatat": _templat_ada_pencatat(tujuan),
-                                                 "dipasang": time.strftime("%Y-%m-%d %H:%M")})
-    _PLUGIN_CACHE["data"] = None
-    print(f"Templat Unity {versi} terpasang ({fmt_ukuran(os.path.getsize(tujuan))}): {pesan}.")
-    return tujuan
-
-
-def _templat_ada_pencatat(path):
-    try:
-        with zipfile.ZipFile(path) as z:
-            return b"ngertipencatat" in z.read("AndroidManifest.xml") or "ngertipencatat" in "".join(axml_string(z.read("AndroidManifest.xml")))
-    except (zipfile.BadZipFile, KeyError, OSError, ValueError, struct.error):
-        return False
-
-
 # ---------- Pembaca log error porting (aturan lokal + penjelasan AI) ----------
 # (pola, judul, saran). {1} diganti tangkapan pertama.
 ATURAN_LOG = [
@@ -1711,16 +1554,17 @@ ATURAN_LOG = [
      "tapi game bisa tetap jalan; bila itu bagian inti (fisika, video, audio khusus), game tidak bisa diporting tanpa versi Android pustakanya."),
     (r"(?i)steam_?api|steamworks|SteamAPI", "Game memakai Steam",
      "Steam tidak ada di Android. Biasanya hanya pencapaian/simpan awan yang gagal; bila game menolak jalan tanpa Steam, porting tidak bisa."),
-    (r"(MissingMethodException|MissingFieldException|TypeLoadException)[^\n]*", "Versi DLL tidak cocok",
-     "Ada DLL game yang dibuat untuk versi Unity/mesin lain. Pastikan templat versi PERSIS sama dengan game, lalu buat ulang APK."),
-    (r"(?i)(Invalid serialized file|SerializedFile.*(version|corrupt)|The file .* is corrupted)", "Data game tidak cocok dengan templat",
-     "Berkas data game dibaca dengan versi Unity yang berbeda. Periksa ulang versi game, unduh templat versi yang tepat."),
     (r"(?i)(No supported (sub)?shader|shader [^\n]* (is )?not supported|WARNING: Shader Unsupported|Shader .* failed to compile)", "Shader tidak didukung HP",
      "Shader game hanya dibuat untuk DirectX (PC). Tampilan bisa pink/hitam; tidak bisa diperbaiki tanpa proyek asli game."),
     (r"(?i)(OutOfMemory|Could not allocate memory|failed to allocate)", "Memori HP tidak cukup",
      "Game butuh RAM lebih besar dari yang tersedia. Tutup aplikasi lain, kecilkan tekstur (Kompres), atau coba di HP dengan RAM lebih besar."),
-    (r"(?i)(FATAL EXCEPTION|SIGSEGV|signal 11|Fatal signal|backtrace:)", "Game tertutup paksa (crash)",
-     "Crash di dalam mesin. Penyebab umum: templat beda versi, HP 64-bit tanpa dukungan 32-bit (templat Mono hanya ARMv7), atau DLL native Windows."),
+    (r"Alasan keluar: CRASH_NATIVE", "Crash native (catatan Android)",
+     "Proses mati di kode native (mesin game atau pustaka). Lihat bagian 'tombstone' di log: nama pustaka dan fungsi "
+     "terakhir menunjukkan bagian yang gagal. Penyebab umum: templat beda versi, pustaka Windows, memori."),
+    (r"Alasan keluar: LOW_MEMORY", "Ditutup Android karena memori habis",
+     "Game butuh RAM lebih besar. Tutup aplikasi lain, kecilkan tekstur (Kompres), atau coba di HP dengan RAM lebih besar."),
+    (r"(?i)(FATAL EXCEPTION|SIGSEGV|signal 11|Fatal signal|backtrace:|== CRASH Java)", "Game tertutup paksa (crash)",
+     "Crash di dalam mesin. Penyebab umum: templat beda versi, HP tanpa dukungan arsitektur pustakanya, atau DLL native Windows."),
     (r"(?i)(UnauthorizedAccessException|DirectoryNotFoundException|IOException)[^\n]*([A-Z]:\\|\\\\)", "Game memakai alamat folder Windows",
      "Kode game menulis/membaca alamat seperti C:\\... yang tidak ada di Android (biasanya simpanan/konfigurasi). Perlu perbaikan di kode game."),
     (r"(?i)(user32|kernel32|System\.Windows\.Forms|gdi32)", "Game memanggil API Windows",
@@ -1819,92 +1663,77 @@ def baca_log_porting(path, folder=None, pakai_ai=True):
     return {"aturan": [{"judul": j, "saran": s_, "baris": b} for j, s_, b in aturan], "ai": jawab.strip()}
 
 
-def nama_apk_unity(rel):
-    """Path berkas di <Game>_Data (PC) -> nama entri di APK. StreamingAssets di Android dibaca dari
-    jar:file://<apk>!/assets (Application.streamingAssetsPath), jadi isinya ke akar assets/, bukan ke bin/Data.
-    Nama yang bentrok dengan berkas mesin (bin/, oct_pembungkus.json) tetap di tempat lama."""
-    bagian = rel.split("/", 1)
-    if len(bagian) == 2 and bagian[0].lower() == "streamingassets" and bagian[1]:
-        isi = bagian[1]
-        if not (isi.lower().startswith("bin/") or isi.lower() == "oct_pembungkus.json"):
-            return "assets/" + isi
-    return "assets/bin/Data/" + rel
+# Pembaca kepala & tabel objek SerializedFile Unity (dipakai pelindung nama scene di unity.py).
+def unity_letak_target(kepala, ukuran_berkas=None):
+    """Kepala SerializedFile Unity (>= 64 byte awal berkas) -> (offset_int_target, nilai, '<'|'>') atau None bila
+    bukan SerializedFile yang dikenali (berkas biasa, .resS, bundle UnityFS, format < 9)."""
+    if len(kepala) < 48 or kepala[:7] == b"UnityFS" or kepala[:8] in (b"UnityWeb", b"UnityRaw"):
+        return None
+    meta, fsize, ver, doff = struct.unpack_from(">IIII", kepala, 0)
+    if not 9 <= ver <= 40:
+        return None
+    endian = "<" if kepala[16] == 0 else ">"
+    if kepala[16] not in (0, 1):
+        return None
+    if ver >= 22:
+        meta = struct.unpack_from(">I", kepala, 20)[0]
+        fsize, doff = struct.unpack_from(">QQ", kepala, 24)
+        p = 48
+    else:
+        p = 20
+    if not meta or doff < p or (ukuran_berkas is not None and fsize != ukuran_berkas):
+        return None
+    akhir = kepala.find(b"\0", p, p + 40)
+    if akhir < 0 or not re.fullmatch(rb"\d{1,4}\.\d+\.\d+[a-z]*\d*[\w.]*", kepala[p:akhir]):
+        return None
+    off = akhir + 1
+    if off + 4 > len(kepala):
+        return None
+    return off, struct.unpack_from(endian + "i", kepala, off)[0], endian
 
 
-def aksi_apk_unity(folder, opsi=None):
-    """Unity Mono (PC) -> APK: data game (<Game>_Data) dipindah ke assets/bin/Data templat Unity versi sama.
-    Berkas bawaan Unity (unity default resources, unity_builtin_extra) memakai versi Android dari templat."""
-    opsi = opsi or {}
-    lap = gerbang_porting(folder, "unity")
-    if not lap:
-        return False
-    tpl = opsi.get("templat") or templat_unity_terpasang(lap["versi"])
-    if not tpl and lap["versi"]:
-        if opsi.get("unduh", True if opsi else tanya(f"Unduh templat Unity {lap['versi']}? (y/n)", "y").lower().startswith("y")):
-            try:
-                tpl = pasang_templat_unity(lap["versi"])
-            except TemplatBelumAda as e:
-                print(str(e))
-            except (RuntimeError, OSError) as e:
-                print(f"[!] {e}")
-    if not tpl and not opsi:
-        tpl = tanya("Atau tulis path APK templat buatanmu sendiri (Enter = batal)", "").strip()
-    if not tpl or not os.path.isfile(tpl):
-        if not lap["versi"]:
-            print("Versi Unity game tidak terbaca: pilih APK templat buatanmu sendiri (proyek kosong, Mono, versi sama).")
-        return False
-    ok, pesan, tinfo = cek_templat_unity(tpl, lap["versi"])
-    print(f"  Templat: {pesan}")
-    if not ok:
-        return False
-    data = _unity_folder_data(folder)
-    print(f"\n== BUAT APK (Unity {lap['versi']}) : {lap['nama']} ==")
-    nama_app = _nama_app_porting(opsi, lap["nama"].replace("_", " "))
-    paket = nama_paket_game(lap["nama"])
-    with zipfile.ZipFile(tpl) as z:
-        man = z.read("AndroidManifest.xml")
-        pk_lama = next((s for s in axml_string(man) if re.fullmatch(r"[a-z][\w]*(\.[a-z][\w]*)+", s)), "")
-    paket_asli = _axml_paket(man) or pk_lama
-    man = axml_ganti_string(man, peta_ganti_paket(axml_string(man), paket_asli, paket))
-    man = axml_atur_label(man, nama_app)
-    pertahankan = {"unity default resources", "unity_builtin_extra"}
-    with zipfile.ZipFile(tpl) as z:
-        managed_tpl = {os.path.basename(n) for n in z.namelist() if n.startswith("assets/bin/Data/Managed/") and n.endswith(".dll")}
-    tambah, dipakai, n, total, dilewati = [], set(), 0, 0, 0
-    for akar, ds, fs in os.walk(data):
-        rel_akar = os.path.relpath(akar, data).replace(os.sep, "/")
-        if rel_akar.split("/")[0] in ("Plugins", "MonoBleedingEdge", "Mono", "il2cpp_data"):
-            ds[:] = []
-            continue
-        for f in fs:
-            rel = f if rel_akar == "." else f"{rel_akar}/{f}"
-            if f in pertahankan or f.lower().endswith((".pdb", ".exe", ".dll.mdb")):
-                continue
-            # DLL mesin & pustaka sistem (UnityEngine*, mscorlib, System*) dibuat per platform: pakai versi Android templat
-            if rel_akar == "Managed" and f in managed_tpl and not f.startswith("Assembly-"):
-                dilewati += 1
-                continue
-            nm = nama_apk_unity(rel)
-            p = os.path.join(akar, f)
-            tambah.append(lambda nm=nm, p=p: _entri_dari_berkas(nm, p, _metode_zip_apk(nm, 8)))
-            dipakai.add(nm)
-            n += 1
-            total += os.path.getsize(p)
-
-    def buang(nm):
-        if nm in dipakai:
-            return True
-        if not nm.startswith("assets/bin/Data/") or nm.startswith("assets/bin/Data/Managed/"):
-            return False
-        return os.path.basename(nm) not in pertahankan     # data proyek kosong templat (level0, sharedassets0, ...)
-    atur = {"engine": "UNITY", "versi_unity": lap["versi"], "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI}
-    tambah.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode(), 8, (33, 0)))
-    ok = _rakit_apk_templat(tpl, man, nama_app, _ikon_dari_folder(data, folder), tambah, file_apk_porting(folder), buang=buang,
-                            info_cetak=f"  {n} file game ({fmt_ukuran(total)}) · Unity {lap['versi']} · paket {paket}"
-                            + (f" · {dilewati} DLL mesin memakai versi Android" if dilewati else ""))
-    if ok:
-        print("Uji di HP: bila layar hitam/pink, shader game tidak punya versi Android (lihat catatan pemeriksaan).")
-    return ok
+def unity_objek_serial(data):
+    """SerializedFile utuh (bytes) tanpa typetree, format >= 17 -> {path_id: (class_id, awal_abs, ukuran)}.
+    None bila format tidak didukung."""
+    lt = unity_letak_target(data[:256], len(data))
+    if not lt:
+        return None
+    off, _t, en = lt
+    ver = struct.unpack_from(">I", data, 8)[0]
+    doff = struct.unpack_from(">Q", data, 32)[0] if ver >= 22 else struct.unpack_from(">I", data, 12)[0]
+    if ver < 17:
+        return None
+    p = off + 4
+    if data[p]:                                    # typetree aktif: tidak diurai di sini
+        return None
+    p += 1
+    n_tipe = struct.unpack_from(en + "i", data, p)[0]
+    p += 4
+    kelas = []
+    for _ in range(n_tipe):
+        cid = struct.unpack_from(en + "i", data, p)[0]
+        p += 4 + 1 + 2
+        if cid == 114:
+            p += 16
+        p += 16
+        kelas.append(cid)
+    n_obj = struct.unpack_from(en + "i", data, p)[0]
+    p += 4
+    out = {}
+    for _ in range(n_obj):
+        p += (-p) % 4
+        pid = struct.unpack_from(en + "q", data, p)[0]
+        p += 8
+        if ver >= 22:
+            awal = struct.unpack_from(en + "q", data, p)[0]
+            p += 8
+        else:
+            awal = struct.unpack_from(en + "I", data, p)[0]
+            p += 4
+        uk, ti = struct.unpack_from(en + "Ii", data, p)
+        p += 8
+        out[pid] = (kelas[ti] if 0 <= ti < len(kelas) else -1, doff + awal, uk)
+    return out
 
 
 # ---------- Ren'Py: APK mandiri dari templat per versi (alur GitHub Actions templat-renpy) ----------
@@ -2265,8 +2094,6 @@ def aksi_porting(folder, jalur=None, opsi=None):
         return aksi_apk_love(folder, opsi)
     if jalur == "godot":
         return aksi_apk_godot(folder, opsi)
-    if jalur == "unity":
-        return aksi_apk_unity(folder, opsi)
     if jalur == "renpy":
         return aksi_apk_renpy(folder, opsi)
     if jalur in ("web", "easyrpg"):

@@ -493,7 +493,7 @@ def status(folder):
             "mesin": P.NAMA_MESIN.get(pr.engine, pr.engine), "apk": P.dari_apk(pr), "baris": baris,
             "bisa_web": pr.engine in P.MESIN_WEB and not P.dari_apk(pr), "uji_main": pr.engine in P.MESIN_WEB, "templat_web": bool(P.templat_pembungkus()),
             "bisa_easyrpg": pr.engine == "RM2K" and not P.dari_apk(pr),
-            "bisa_porting": pr.engine in ("GODOT", "UNITY") and not P.dari_apk(pr), "plugin_easyrpg": P.plugin_terpasang("easyrpg") is not None,
+            "bisa_porting": pr.engine == "GODOT" and not P.dari_apk(pr), "plugin_easyrpg": P.plugin_terpasang("easyrpg") is not None,
             "pemutar": _pemutar_untuk(pr.engine),
             "sorot": sorot, "persen": persen, "diekstrak": bool(P.ada_teks(pr)), "teks": pr.dir_teks,
             "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
@@ -1321,6 +1321,7 @@ def uji_main_siap(folder, target=None, mode=""):
     P.tulis_peta_uji(pr, pratinjau)
     html = P._baca_byte(P.ci(lapis, "index.html") or P.ci(root, "index.html")) if lapis else P._baca_byte(P.ci(root, "index.html"))
     html = P._sisip_skrip(P._sisip_skrip(P._sisip_skrip(html, "oct_android.js"), "oct_peta.js"), "oct_debug.js")
+    html = P.pasang_meta_viewport(html)               # sama dengan APK: lebar halaman = lebar layar HP
     font_cfg = P.konfigurasi_teks_jelas(pr.engine)      # Pengaturan › Teks game: font, ukuran, garis tepi
     if font_cfg:
         html = P._sisip_skrip(html, "oct_font.js")
@@ -2410,7 +2411,7 @@ def plugin_daftar(segarkan=False):
         p = P.plugin_terpasang(v["id"])
         x["ukuran"] = P.fmt_ukuran(os.path.getsize(p)) if p else ""
         if v.get("jenis") == "templat_versi":
-            tv = {"unity": P.daftar_templat_unity, "renpy": P.daftar_templat_renpy}.get(v["id"], P.daftar_templat_godot)()
+            tv = {"renpy": P.daftar_templat_renpy}.get(v["id"], P.daftar_templat_godot)()
             x["versi_terpasang"] = [a for a, _b in tv]
             x["terpasang"] = bool(tv)
             x["ukuran"] = P.fmt_ukuran(sum(b for _a, b in tv)) if tv else ""

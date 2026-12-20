@@ -33,18 +33,25 @@ for n, (e, put, jal) in hasil.items():
         assert jal == "pemutar", (n, jal)
     if e in ("NSCRIPTER", "SIGLUS", "BGI", "UNREAL"):
         assert put == "tidak", (n, put)
+    if e == "UNREAL":
+        assert "Unreal Engine tidak tersedia" in P.periksa_porting(os.path.join(R, n))["alasan"][0], n
 print(f"  ok: {len(hasil)} sampel diperiksa ({sum(1 for v in hasil.values() if v[1] != 'tidak')} bisa/bersyarat)")
 
-# 2) Unity: Mono -> bersyarat (versi terbaca), IL2CPP -> tidak; GameMaker YYC -> tidak; LÖVE versi 0.10 -> tidak
+# 2) Unity (Mono & IL2CPP) -> tidak (porting Unity dihapus); GameMaker YYC -> tidak; LÖVE versi 0.10 -> tidak
 u = os.path.join(R, "_u", "UjiUnity"); os.makedirs(os.path.join(u, "Uji_Data", "Managed"))
 with open(os.path.join(u, "Uji_Data", "globalgamemanagers"), "wb") as f:
     f.write(b"\0" * 20 + b"2019.4.31f1\0" + b"\0" * 64)
 open(os.path.join(u, "Uji_Data", "Managed", "Assembly-CSharp.dll"), "wb").write(b"MZ")
 lap = P.periksa_porting(u)
-assert lap["engine"] == "UNITY" and lap["versi"] == "2019.4.31f1" and lap["putusan"] == "bersyarat" and lap["jalur"] == "unity", lap
+# porting Unity dihapus (shader DirectX & plugin Windows membuat hasilnya tidak andal): selalu "tidak" dengan alasan
+assert lap["engine"] == "UNITY" and lap["versi"] == "2019.4.31f1" and lap["putusan"] == "tidak" and lap["jalur"] == "", lap
+assert "Porting game Unity tidak tersedia" in lap["alasan"][0], lap
 open(os.path.join(u, "GameAssembly.dll"), "wb").write(b"MZ")
 assert P.periksa_porting(u)["putusan"] == "tidak"
 assert P.gerbang_porting(u, "unity") is None
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_porting(u, "unity") is False
+assert not hasattr(P, "aksi_apk_unity") and "unity" not in P.JALUR_PORTING and "unity" not in P.daftar_plugin()
 g = os.path.join(R, "_u", "UjiGM"); os.makedirs(g)
 with open(os.path.join(g, "data.win"), "wb") as f:
     isi = b"GEN8" + struct.pack("<I", 4) + b"\0" * 4 + b"CODE" + struct.pack("<I", 0) + b"STRG" + struct.pack("<I", 4) + b"\0" * 4
@@ -61,7 +68,7 @@ lv0 = os.path.join(R, "_u", "Love010"); os.makedirs(lv0)
 open(os.path.join(lv0, "main.lua"), "w").write("x=1\n")
 open(os.path.join(lv0, "conf.lua"), "w").write('function love.conf(t) t.version = "0.10.2" end\n')
 assert P.periksa_porting(lv0)["putusan"] == "tidak"
-print("  ok: Unity Mono/IL2CPP, GameMaker YYC, LÖVE 11/0.10")
+print("  ok: Unity tidak bisa diporting, GameMaker YYC, LÖVE 11/0.10")
 
 # 3) ELF 16 KB
 def elf(align):
@@ -111,10 +118,62 @@ assert "window.process" in P._js_android("MV", False)
 # main.js MZ membaca process.mainModule.filename begitu 'process' berupa objek (isPathRandomized)
 if shutil.which("node"):
     uji = ("var window=globalThis;delete globalThis.process;" + P._js_android("MZ", False)
-           + "if(!(typeof process==='object'&&process.mainModule.filename.startsWith('/private/var')===false))throw 1;")
+           + "if(!(typeof process==='object'&&process.mainModule.filename.startsWith('/private/var')===false))throw 1;"
+           + "require('process').exit(0);")      # penjaga layar memakai setInterval: node tidak keluar sendiri
     r = subprocess.run(["node", "-e", uji], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-print("  ok: plugin pemblokir sentuh MV, shim process")
+    # require tiruan (seperti JoiPlay): plugin NW.js (Steamworks) tidak menghentikan game, RPG Maker tetap bukan NW.js
+    js = os.path.join(R, "oct_android.js")
+    open(js, "w", encoding="utf-8").write(P._js_android("MV", False))
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array};"
+           "ctx.window=ctx;ctx.AudioManager={};ctx.Utils={isNwjs:function(){return typeof require==='function'&&typeof process==='object';}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "vm.runInContext(\"if(Utils.isNwjs()!==false)throw 'nwjs';var gw=require('./greenworks');if(gw.initAPI()!==undefined)throw 'gw';"
+           "if(require('path').join('a','b/','c.txt')!=='a/b/c.txt')throw 'path';if(require('fs').existsSync('x'))throw 'fs';"
+           "require('nw.gui').Window.get().on('close',function(){});if((gw.getStatsInt('a')>5)!==false||String(gw)!=='')throw 'stub';"
+           "clearInterval(0);\",ctx);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    # MV: skala layar dari area yang terlihat (clientWidth/Height), bukan innerWidth/Height yang bisa lebih besar
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array,Math};"
+           "ctx.window=ctx;ctx.innerWidth=1640;ctx.innerHeight=900;ctx.document={documentElement:{clientWidth:1568,clientHeight:720}};"
+           "ctx.addEventListener=()=>{};ctx.AudioManager={};ctx.Utils={isNwjs:()=>false};"
+           "ctx.Graphics={_stretchEnabled:true,_width:1280,_height:720,_canvas:{},_updateAllElements(){},"
+           "_updateRealScale(){this._realScale=Math.min(window.innerWidth/this._width,window.innerHeight/this._height);}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "ctx.Graphics._updateRealScale();if(Math.abs(ctx.Graphics._realScale-1)>1e-9)process.exit(3);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, (r.returncode, r.stderr)
+    # plugin resolusi mengganti _updateRealScale sendiri (kanvas kebesaran) -> penjaga mengecilkan skala sampai pas
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array,Math};"
+           "ctx.window=ctx;ctx.innerWidth=1640;ctx.innerHeight=900;ctx.document={documentElement:{clientWidth:1568,clientHeight:720}};"
+           "ctx.addEventListener=()=>{};ctx.AudioManager={};ctx.Utils={isNwjs:()=>false};"
+           "ctx.Graphics={_stretchEnabled:true,_width:1280,_height:720,_realScale:1,_updateAllElements(){},"
+           "_canvas:{getBoundingClientRect(){return {width:1280*ctx.Graphics._realScale,height:720*ctx.Graphics._realScale};}},"
+           "_updateRealScale(){}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "ctx.Graphics._updateRealScale=function(){this._realScale=1.6;};ctx.Graphics._updateRealScale();"
+           "ctx.__ngertiPasLayar();const s=ctx.Graphics._realScale;"
+           "if(!(1280*s<=1568+0.01&&720*s<=720+0.01&&s>0.99))process.exit(4);"
+           "ctx.__ngertiPasLayar();if(ctx.Graphics._realScale!==s)process.exit(5);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, (r.returncode, r.stderr)
+    # MZ, stretch dimatikan, plugin resolusi mengganti skala setelah skrip kita (kasus ekam: 1120x630 di 820x360)
+    open(js, "w", encoding="utf-8").write(P._js_android("MZ", False))
+    uji = ("const vm=require('vm');const ctx={setTimeout,setInterval,clearInterval,Proxy,Symbol,Error,String,Array,Math};"
+           "ctx.window=ctx;ctx.innerWidth=820;ctx.innerHeight=360;ctx.document={documentElement:{clientWidth:820,clientHeight:360}};"
+           "ctx.addEventListener=()=>{};ctx.AudioManager={};ctx.Utils={isNwjs:()=>false};"
+           "ctx.Graphics={_stretchEnabled:false,_width:1120,_height:630,_realScale:1,_updateAllElements(){},"
+           "_canvas:{getBoundingClientRect(){return {width:1120*ctx.Graphics._realScale,height:630*ctx.Graphics._realScale};}},"
+           "_updateRealScale(){this._realScale=1;}};"
+           "vm.createContext(ctx);vm.runInContext(require('fs').readFileSync(process.argv[1],'utf8'),ctx);"
+           "ctx.Graphics._updateRealScale=function(){this._realScale=1;};ctx.Graphics._updateRealScale();"
+           "ctx.__ngertiPasLayar();if(!ctx.Graphics._updateRealScale.__ngerti)process.exit(6);"
+           "ctx.Graphics._updateRealScale();const s=ctx.Graphics._realScale;"
+           "if(Math.abs(s-Math.min(820/1120,360/630))>1e-6)process.exit(7);process.exit(0);")
+    r = subprocess.run(["node", "-e", uji, js], capture_output=True, text=True)
+    assert r.returncode == 0, (r.returncode, r.stderr)
+print("  ok: plugin pemblokir sentuh MV, shim process & require, skala layar MV dari area terlihat")
 
 # 7) APK LÖVE nyata
 src = os.environ.get("NGERTI_TES_LOVE")
@@ -163,46 +222,66 @@ assert c("{i}あ{/i}{w}", "{i}a{/i}{w}") == [] and c("あ", "ok ✓", True) == [
 assert "kode_rusak" in P.LABEL_MUTU and "sjis" in P.LABEL_MUTU and "RM2K" in P.MESIN_SJIS
 print("  ok: pemeriksa ketat")
 
-# 7d) templat Unity per versi (alur GitHub Actions): pasang dari berkas, unduh 404 -> langkah membuat, berkas alur ada
-fake = os.path.join(R, "_tpl_unity.apk")
-with zipfile.ZipFile(fake, "w") as z:
-    z.writestr("AndroidManifest.xml", b"\x03\x00\x08\x00" + b"ngertipencatat")
-    z.writestr("classes.dex", b"dex\n035")
-    z.writestr("lib/armeabi-v7a/libunity.so", b"\x7fELF" + b"\0" * 64 + b"2019.4.31f1_abc")
-    z.writestr("lib/armeabi-v7a/libmonobdwgc-2.0.so", b"\x7fELF")
-    z.writestr("assets/bin/Data/Managed/mscorlib.dll", b"MZ")
-assert P.cek_templat_unity(fake, "2019.4.31f1")[0], P.cek_templat_unity(fake, "2019.4.31f1")
-assert not P.cek_templat_unity(fake, "2020.3.1f1")[0]
-tp = P.pasang_templat_unity("2019.4.31f1", fake)
-assert P.templat_unity_terpasang("2019.4.31f1") == tp and P.daftar_templat_unity()[0][0] == "2019.4.31f1"
-assert P.templat_unity_terpasang("2021.3.1f1") is None and P.templat_unity_terpasang("../../x") is None
-class _R404:
-    status_code = 404
-    headers = {}
-lama_get = P._http.get
-P._http.get = lambda *a, **k: _R404()
-try:
-    P.pasang_templat_unity("2021.3.1f1")
-    raise AssertionError("harus TemplatBelumAda")
-except P.TemplatBelumAda as e:
-    assert "templat-unity.yml" in str(e) and "2021.3.1f1" in str(e)
-finally:
-    P._http.get = lama_get
-assert P.daftar_plugin()["unity"]["jenis"] == "templat_versi"
-alur = os.path.join(os.path.dirname(D), ".github", "workflows", "templat-unity.yml")
-isi_alur = open(alur, encoding="utf-8").read()
-assert "NgertiTemplat.Bangun" in isi_alur and "UNITY_LICENSE" in isi_alur and "--prerelease" in isi_alur
-assert "aktivasi_unity.sh" in isi_alur and "UNITY_LICENSE_AKTIF" in isi_alur and "uji_aktivasi_saja" in isi_alur
-sk = os.path.join(os.path.dirname(D), "templat", "aktivasi_unity.sh")
-assert subprocess.run(["bash", "-n", sk]).returncode == 0
-cs = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "Assets", "Editor", "NgertiTemplat.cs"), encoding="utf-8").read()
-assert "Mono2x" in cs and "public static void Bangun()" in cs and "-keluaran" in cs
-assert "add-mask" in isi_alur and "MethodParameters" in isi_alur and "_templat_ada_pencatat(f)" in isi_alur
-# Pencatat tanpa kelas anonim/lambda: D8 Unity 2019.x crash pada MethodParameters tanpa nama.
-pj = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "pencatat", "src", "id", "ngertigame",
-                       "catat", "Pencatat.java"), encoding="utf-8").read()
-assert not re.search(r"new\s+[\w.]+\s*\([^;{]*\)\s*\{", pj) and "->" not in pj and "::" not in pj
-print("  ok: templat Unity per versi")
+
+def axml_mini(strings):
+    isi, offs = bytearray(), []
+    for s_ in strings:
+        offs.append(len(isi))
+        b = s_.encode("utf-8")
+        isi += bytes([len(s_), len(b)]) + b + b"\0"
+    while len(isi) % 4:
+        isi += b"\0"
+    s_start = 28 + 4 * len(strings)
+    pool = struct.pack("<HHIIIIII", 0x0001, 28, s_start + len(isi), len(strings), 0, 0x100, s_start, 0) + \
+        struct.pack(f"<{len(strings)}I", *offs) + bytes(isi)
+    elemen = b""
+    for el, attr in (("manifest", [("package", 2)]), ("application", [("label", len(strings) - 1)])):
+        if el not in strings:
+            continue
+        ext = struct.pack("<IIHHHHHH", 0xFFFFFFFF, strings.index(el), 20, 20, len(attr), 0, 0, 0)
+        for an, v in attr:
+            ext += struct.pack("<IIIHBBI", 0xFFFFFFFF, strings.index(an), v, 8, 0, 0x03, v)
+        elemen += struct.pack("<HHIII", 0x0102, 16, 16 + len(ext), 1, 0xFFFFFFFF) + ext
+    return struct.pack("<HHI", 0x0003, 8, 8 + len(pool) + len(elemen)) + pool + elemen
+
+
+sys.path.insert(0, D)
+import apk_unity_sintetis as US
+import base64
+
+# 7d3) nama scene & alamat Addressables tidak ikut diterjemahkan di teks kode (dulu "Title" -> "Judul":
+# "Scene 'Judul' couldn't be loaded")
+def _st(t):
+    b_ = t.encode()
+    return struct.pack("<i", len(b_)) + b_ + b"\0" * ((-len(b_)) % 4)
+gk = os.path.join(R, "_u", "KunciUnity", "Kunci_Data")
+os.makedirs(os.path.join(gk, "StreamingAssets", "aa"))
+open(os.path.join(gk, "globalgamemanagers"), "wb").write(US.buat_serialized_objek(19, [
+    (129, b"\0" * 40), (141, struct.pack("<i", 2) + _st("Assets/Scenes/Title.unity") + _st("Assets/Scenes/Main.unity")
+                         + b"\0" * 20 + struct.pack("<ii", 1, 2))]))
+open(os.path.join(gk, "StreamingAssets", "aa", "catalog.json"), "w").write(json.dumps({
+    "m_InternalIds": ["Assets/Scenes/Ending.unity", "{x}/a.bundle"],
+    "m_KeyDataString": base64.b64encode(b"\x02\0\0\0\0\x07\0\0\0Gallery").decode()}))
+kunci_u = P.unity_nama_kunci(os.path.dirname(gk))
+assert {"Title", "Main", "Ending", "Assets/Scenes/Title.unity", "Gallery"} <= kunci_u, kunci_u
+ent_u = [{"file": "Kunci_Data/Managed/Assembly-CSharp.dll::us", "path": "us/1", "original": "Title"},
+         {"file": "Kunci_Data/Managed/Assembly-CSharp.dll::us", "path": "us/2", "original": "Title Screen"},
+         {"file": "level0::b", "path": "b/1", "original": "Title"},
+         {"file": "x::lit", "path": "s/1", "original": "Gallery"}]
+kunci_u2, scene_u = P.unity_nama_kunci(os.path.dirname(gk), dengan_scene=True)
+assert kunci_u2 == kunci_u and "Title" in scene_u and "Gallery" not in scene_u
+ent_u.append({"file": "level0::b", "path": "b/2", "original": "Gallery"})
+at_u = {"kategori": P.KATEGORI_AKTIF_BAWAAN, "nama_kunci": kunci_u, "nama_scene": scene_u}
+ko_u = P.aturan_unity_konteks(at_u, ent_u)
+# kode: scene & alamat; aset: hanya nama scene (label "Gallery" di aset tetap diterjemahkan)
+assert set(ko_u) == {id(ent_u[0]), id(ent_u[2]), id(ent_u[3])} and all("nama_scene" in v for v in ko_u.values()), ko_u
+assert P.aturan_unity_konteks(dict(at_u, kategori=P.KATEGORI_AKTIF_BAWAAN - {"nama_scene"}), ent_u) == {}
+print("  ok: nama scene & alamat Addressables dilindungi dari terjemahan teks kode")
+assert P.unity_letak_target(b"UnityFS" + b"\0" * 100) is None and P.unity_letak_target(b"\0" * 128) is None
+assert P.unity_letak_target(US.buat_serialized(19)[:128], 999) is None          # ukuran tidak cocok: bukan data Unity
+assert P.unity_letak_target(US.buat_serialized(13, 17)[:128])[1] == 13
+assert any("CRASH_NATIVE" in j or "native" in j for j, _s, _b in P.diagnosa_log("Keluar: x · Alasan keluar: CRASH_NATIVE (crash native)"))
+print("  ok: pembaca kepala data Unity, alasan keluar CRASH_NATIVE")
 
 # 7e) pembaca log porting (aturan lokal; AI tidak dipanggil di tes)
 log = ("I/Unity ( 1): Initialize engine version: 2019.4.31f1\nE/Unity ( 1): DllNotFoundException: steam_api64\n"
@@ -210,11 +289,11 @@ log = ("I/Unity ( 1): Initialize engine version: 2019.4.31f1\nE/Unity ( 1): DllN
        "F/libc ( 1): Fatal signal 11 (SIGSEGV)\nI/Unity ( 1): Loading libunity.so\n")
 judul = [j for j, _s, _b in P.diagnosa_log(log)]
 assert judul[0] == "Pustaka Windows tidak ada: steam_api64" and "Game memakai Steam" in judul
-assert "Versi DLL tidak cocok" in judul and "Shader tidak didukung HP" in judul and "Game tertutup paksa (crash)" in judul
+assert "Shader tidak didukung HP" in judul and "Game tertutup paksa (crash)" in judul
 assert P.diagnosa_log("I/Unity: Loading libunity.so\nI/Unity: ok") == []
 f_log = os.path.join(R, "log_uji.txt"); open(f_log, "w", encoding="utf-8").write(log)
 h = P.baca_log_porting(f_log, pakai_ai=False)
-assert len(h["aturan"]) == 5 and h["ai"] == ""
+assert len(h["aturan"]) == 4 and h["ai"] == ""
 print("  ok: pembaca log porting")
 
 # 7f) Ren'Py: pemilihan templat, pemeriksa templat, ganti paket di resources.arsc, perakit APK

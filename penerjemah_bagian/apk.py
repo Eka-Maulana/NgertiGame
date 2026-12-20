@@ -527,6 +527,56 @@ def apk_berubah(pr, info):
     return ubah
 
 
+def lapisan_apk_web(pr, ubah, opsi=None):
+    """Game web (RPG Maker MV/MZ, TyranoScript) dari APK: pasang lapisan yang sama dengan APK dari game PC
+    (gamepad virtual + tombol Atur, menu game, perbaikan garis tileset, mode layar) ke index.html game.
+    -> {rel: path berkas hasil} untuk ikut dikemas. Pengaturan "APK dari game PC" dipakai; {} bila tidak dipasang."""
+    opsi = opsi or {}
+    if pr.engine not in MESIN_WEB or not getattr(pr, "root", None):
+        return {}
+    rel_root = os.path.relpath(pr.root, pr.folder).replace(os.sep, "/")
+    rel_root = "" if rel_root == "." else rel_root + "/"
+    rel_html = next((r for r in ([rel_root + "index.html"] + [k for k in ubah if k.lower() == (rel_root + "index.html").lower()])
+                     if os.path.isfile(os.path.join(pr.folder, *r.split("/")))), None)
+    if not rel_html:
+        return {}
+    rpgm = pr.engine in ("MV", "MZ")
+    pasang = opsi.get("lapisan")
+    if pasang is None:
+        isi = "gamepad virtual + tombol Atur, menu game" if rpgm else "menu game (galeri CG, FPS)"
+        pasang = tanya(f"Pasang lapisan NgertiGame ({isi}) seperti APK dari game PC? (y/n)", "y").lower().startswith("y")
+    if not pasang:
+        return {}
+    layar = opsi.get("layar") or SET.get("apk_mode_layar", "normal")
+    render = opsi.get("render") or SET.get("mode_render_apk", "tajam")
+    fix_tile = SET.get("fix_garis_hitam_webview", True)
+    kontrol = opsi.get("kontrol") or SET.get("apk_mode_kontrol", "gamepad")
+    pad_cfg = konfigurasi_pad(dict(opsi, kontrol=kontrol, layar=layar)) if rpgm and kontrol != "mati" else None
+    menu_cfg = konfigurasi_menu_ringan(dict({"menu_ringan": True}, **opsi), pr.engine, pr.root)
+    asal = ubah.get(rel_html) or os.path.join(pr.folder, *rel_html.split("/"))
+    html = sisip_ocg_web(_baca_byte(asal), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg)
+    d = os.path.join(pr.kerja, "_lapisan_apk")
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    out = {}
+
+    def simpan(rel, data):
+        f = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, "wb") as fh:
+            fh.write(data)
+        out[rel] = f
+    simpan(rel_html, html)
+    if pad_cfg is not None:
+        simpan(rel_root + "js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"))
+    if menu_cfg is not None:
+        simpan(rel_root + "js/ocg_menu.js", JS_OCG_MENU.encode("utf-8"))
+    print("  Lapisan NgertiGame dipasang: " + ", ".join(
+        x for x in ((f"gamepad ({pad_cfg['controlMode']}) + tombol Atur" if pad_cfg else ""),
+                    ringkas_menu_ringan(menu_cfg), (f"render {render}" if fix_tile else ""), f"layar {layar}") if x))
+    return out
+
+
 def aksi_kemas_apk(pr):
     """Bangun APK baru (atau .apks + OBB) dari APK asli + file yang diubah, lalu tanda tangani."""
     f_info = os.path.join(pr.folder, APK_INFO)
@@ -541,6 +591,8 @@ def aksi_kemas_apk(pr):
         print(f"APK asli tidak ditemukan: {apk}. Taruh lagi APK itu di tempat semula.")
         return False
     ubah = apk_berubah(pr, info)
+    if pr.engine == "RENPY" and not renpy_loader_rpyc_apk(pr, ubah):
+        return False
     kompres = getattr(pr, "kompres_apk", None)
     f_kom = os.path.join(pr.kerja, "kompres", "pakai_apk.json")
     if kompres is None and os.path.exists(f_kom):
@@ -548,6 +600,7 @@ def aksi_kemas_apk(pr):
         if kompres:
             print(f"  Memakai {len(kompres)} file media hasil kompres sebelumnya.")
     kompres = kompres or {}
+    ubah.update(lapisan_apk_web(pr, ubah))
     if not ubah and not kompres:
         print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).")
         return False
@@ -973,6 +1026,96 @@ def audio_kembar_dibuang(root, engine):
     return {rel for stem, rel in calon if stem in ada}
 
 
+# Plugin buatan untuk versi PC (NW.js), mis. Steamworks/greenworks, memanggil require() di luar try. JoiPlay
+# menyediakan require tiruan; tanpa itu game berhenti dengan "require is not defined". Modul Node yang umum diberi
+# pengganti aman (fs selalu "tidak ada file", path, os, nw.gui), modul lain (mis. greenworks) jadi objek kosong yang
+# semua fungsinya tidak melakukan apa-apa. Supaya RPG Maker tidak mengira dirinya NW.js (lalu menyimpan save lewat
+# fs tiruan dan kehilangan save), Utils.isNwjs selalu dijawab false.
+JS_REQUIRE_ANDROID = r"""  if(typeof window.require==='undefined'){
+    var ngNol=function(){return undefined;};
+    var ngMatikanNw=function(){try{if(window.Utils&&Utils.isNwjs&&!Utils.isNwjs.__ngerti){var f=function(){return false;};f.__ngerti=1;Utils.isNwjs=f;}}catch(e){}};
+    var ngKosong=function(){var dasar=function(){};
+      if(typeof Proxy!=='function'){return {};}
+      return new Proxy(dasar,{get:function(t,k){if(k==='then'||k===Symbol.iterator)return undefined;
+        if(k===Symbol.toPrimitive)return function(h){return h==='string'?'':0;};if(k==='valueOf')return function(){return 0;};
+        if(k==='toString'||k==='toJSON')return function(){return '';};if(k==='length')return 0;return ngNol;},
+        apply:function(){return undefined;},construct:function(){return {};}});};
+    var ngPath={sep:'/',delimiter:':',
+      join:function(){return Array.prototype.slice.call(arguments).filter(function(x){return x;}).join('/').replace(/\/+/g,'/');},
+      dirname:function(p){p=String(p);var i=p.lastIndexOf('/');return i>0?p.slice(0,i):(i===0?'/':'.');},
+      basename:function(p,e){p=String(p).replace(/\/+$/,'');var b=p.slice(p.lastIndexOf('/')+1);return e&&b.slice(-e.length)===e?b.slice(0,-e.length):b;},
+      extname:function(p){var b=String(p).slice(String(p).lastIndexOf('/')+1);var i=b.lastIndexOf('.');return i>0?b.slice(i):'';},
+      resolve:function(){return ngPath.join.apply(null,arguments);},normalize:function(p){return String(p).replace(/\/+/g,'/');},
+      relative:function(a,b){return String(b);},isAbsolute:function(p){return String(p).charAt(0)==='/';}};
+    var ngTakAda=function(p){var e=new Error('ENOENT: no such file or directory, '+p);e.code='ENOENT';return e;};
+    var ngFs={existsSync:function(){return false;},readFileSync:function(p){throw ngTakAda(p);},statSync:function(p){throw ngTakAda(p);},
+      lstatSync:function(p){throw ngTakAda(p);},readdirSync:function(){return [];},writeFileSync:ngNol,appendFileSync:ngNol,
+      mkdirSync:ngNol,unlinkSync:ngNol,rmdirSync:ngNol,renameSync:ngNol,copyFileSync:ngNol,
+      readFile:function(p,o,cb){cb=typeof o==='function'?o:cb;if(cb)setTimeout(function(){cb(ngTakAda(p));},0);},
+      writeFile:function(p,d,o,cb){cb=typeof o==='function'?o:cb;if(cb)setTimeout(function(){cb(null);},0);},
+      exists:function(p,cb){if(cb)setTimeout(function(){cb(false);},0);}};
+    var ngJendela={on:ngNol,once:ngNol,removeListener:ngNol,removeAllListeners:ngNol,showDevTools:ngNol,closeDevTools:ngNol,
+      close:ngNol,focus:ngNol,show:ngNol,hide:ngNol,maximize:ngNol,minimize:ngNol,restore:ngNol,enterFullscreen:ngNol,
+      leaveFullscreen:ngNol,toggleFullscreen:ngNol,setAlwaysOnTop:ngNol,resizeTo:ngNol,moveTo:ngNol,isFullscreen:false,title:''};
+    var ngModul={fs:ngFs,path:ngPath,os:{platform:function(){return 'android';},homedir:function(){return '/';},
+      tmpdir:function(){return '/tmp';},type:function(){return 'Linux';},EOL:'\n'},
+      'nw.gui':{Window:{get:function(){return ngJendela;}},App:{quit:ngNol,argv:[],dataPath:'/'},Shell:{openExternal:function(u){try{window.open(u);}catch(e){}}}}};
+    var ngRequire=function(nama){ngMatikanNw();var k=String(nama||'').replace(/^node:/,'');return ngModul[k]||ngKosong();};
+    ngRequire.__ngerti=true;ngRequire.resolve=function(n){return String(n);};ngRequire.cache={};
+    window.require=ngRequire;
+    ngMatikanNw();
+    var ngN=0,ngT=setInterval(function(){ngMatikanNw();if(++ngN>1200)clearInterval(ngT);},50);
+    if(window.addEventListener)window.addEventListener('load',ngMatikanNw,true);
+  }"""
+
+
+# MV menghitung skala layar dari window.innerWidth/innerHeight. Di WebView dengan viewport lebar atau layar berponi,
+# nilai itu bisa lebih besar dari area yang terlihat: kanvas tergeser dan terpotong di kanan/bawah. Skala dihitung
+# dari document.documentElement.clientWidth/clientHeight (area yang benar-benar terlihat), seperti MZ di HP.
+JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics;
+    if(!G||!G._updateRealScale){if(++n<600)setTimeout(pas,100);return;}
+    if(G._updateRealScale.__ngerti)return;
+    var asli=G._updateRealScale;
+    // Di HP game selalu dipaskan ke layar, juga bila "stretch" dimatikan (opsi game/plugin) atau plugin resolusi
+    // memakai skala 1: tanpa ini kanvas 1120x630 di layar 820x360 terpotong.
+    var f=function(){if(!this._width||!this._height)return asli.apply(this,arguments);
+      var d=document.documentElement,vw=d.clientWidth||window.innerWidth,vh=d.clientHeight||window.innerHeight;
+      var h=vw/this._width,v=vh/this._height;if(h>=1&&h-0.01<=1)h=1;if(v>=1&&v-0.01<=1)v=1;
+      this._realScale=Math.min(h,v);};
+    f.__ngerti=1;G._updateRealScale=f;
+    try{if(G._canvas){G._updateRealScale();G._updateAllElements();}}catch(e){}}
+    pas();if(window.addEventListener){window.addEventListener('load',function(){pas();
+      try{if(window.Graphics&&Graphics._canvas){Graphics._updateRealScale();Graphics._updateAllElements();}}catch(e){}},false);}
+    // Penjaga: plugin resolusi/layar penuh bisa mengganti _updateRealScale sendiri. Bila kanvas tetap lebih besar dari
+    // area yang terlihat, skalanya diperkecil sampai pas (berapa pun cara skala itu dihitung).
+    function vp(){var d=document.documentElement||{},w=Math.min(d.clientWidth||1e9,window.innerWidth||1e9),
+      h=Math.min(d.clientHeight||1e9,window.innerHeight||1e9),q=window.visualViewport;
+      if(q&&q.width&&q.height){w=Math.min(w,q.width);h=Math.min(h,q.height);}return [w,h];}
+    function jaga(){var G=window.Graphics;if(!G||!G._canvas||!G._updateAllElements||!G._canvas.getBoundingClientRect)return;
+      var r=G._canvas.getBoundingClientRect(),v=vp();if(!r||!r.width||!r.height||v[0]>=1e9)return;
+      if(r.width>v[0]+2||r.height>v[1]+2){var k=Math.min(v[0]/r.width,v[1]/r.height);
+        G._realScale=(G._realScale||1)*k;try{G._updateAllElements();}catch(e){}}}
+    // Halaman game dikunci seukuran layar: tanpa ini halaman bisa lebih lebar/tinggi dari layar dan ikut tergeser
+    // (pita hitam di satu sisi, gambar terpotong di sisi lain).
+    function kunci(){try{var mv=document.querySelector&&document.querySelector('meta[name="viewport"]'),
+      isiM='width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+      if(document.head&&!mv){mv=document.createElement('meta');mv.name='viewport';document.head.appendChild(mv);}
+      if(mv&&mv.content!==isiM)mv.content=isiM;
+      if(!document.getElementById('ngerti-kunci-layar')){var st=document.createElement('style');
+      st.id='ngerti-kunci-layar';st.textContent='html,body{margin:0!important;padding:0!important;width:100%!important;'+
+      'height:100%!important;overflow:hidden!important;overscroll-behavior:none}body{position:fixed!important;left:0!important;'+
+      'top:0!important;right:0!important;bottom:0!important}';(document.head||document.documentElement).appendChild(st);}
+      if(window.scrollX||window.scrollY)window.scrollTo(0,0);
+      var se=document.scrollingElement;if(se&&(se.scrollLeft||se.scrollTop)){se.scrollLeft=0;se.scrollTop=0;}}catch(e){}}
+    if(typeof document!=='undefined'&&document.readyState==='loading'&&document.addEventListener)document.addEventListener('DOMContentLoaded',kunci,false);else kunci();
+    if(window.addEventListener)window.addEventListener('scroll',kunci,true);
+    window.__ngertiPasLayar=function(){kunci();var G=window.Graphics;
+      if(G&&G._updateRealScale&&!G._updateRealScale.__ngerti){pas();}   // plugin mengganti skala setelah kita: pasang lagi
+      jaga();};setInterval(window.__ngertiPasLayar,700);
+    if(window.addEventListener)window.addEventListener('resize',function(){setTimeout(window.__ngertiPasLayar,60);},false);
+  })();"""
+
+
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
     baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){",
@@ -980,6 +1123,9 @@ def _js_android(engine, ada_m4a):
              # mainModule.filename wajib ada: main.js MZ (isPathRandomized) membacanya begitu 'process' berupa objek.
              "  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android',"
              "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}"]
+    baris.append(JS_REQUIRE_ANDROID)
+    if engine in ("MV", "MZ"):
+        baris.append(JS_MV_PAS_LAYAR)
     if engine == "MV" and not ada_m4a:
         # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
         baris.append("  if(window.AudioManager){AudioManager.audioFileExt=function(){return '.ogg';};}")
@@ -1249,6 +1395,18 @@ function menuPantau(norm,contoh){
   var l=kotak("👁 Pantau perubahan variabel",isi,[["Tutup",function(){},"#555"]]);
 }
 var tbl,tbPesan;
+/* Ukuran layar yang dilihat game: untuk melacak tampilan yang terpotong/bergeser (kirim tangkapan layar panel ini) */
+function infoLayar(){var d=document.documentElement||{},q=window.visualViewport,G=window.Graphics,r=null,o=[];
+  function b(x){return Math.round(x*10)/10}
+  o.push("Layar: inner "+innerWidth+"x"+innerHeight+", client "+d.clientWidth+"x"+d.clientHeight+
+    (q?", visual "+b(q.width)+"x"+b(q.height)+" @"+b(q.offsetLeft)+","+b(q.offsetTop):"")+", dpr "+b(window.devicePixelRatio||1)+
+    ", screen "+screen.width+"x"+screen.height);
+  if(G){try{r=G._canvas&&G._canvas.getBoundingClientRect()}catch(e){}
+    o.push("Game: "+G._width+"x"+G._height+" skala "+b(G._realScale||0)+(G._stretchEnabled===false?" (stretch mati)":"")+
+      (G._updateRealScale&&G._updateRealScale.__ngerti?" [pas]":" [skala diganti plugin]")+
+      (r?", kanvas "+b(r.left)+","+b(r.top)+" "+b(r.width)+"x"+b(r.height):""))}
+  o.push("Penjaga: "+(window.__ngertiPasLayar?"aktif":"tidak ada"));
+  return o.join("\n")}
 /* RPG Maker MV meng-nol-kan z-index semua elemen saat grafis dimulai: tombol dijaga tetap di atas kanvas */
 function jagaAtas(x){setInterval(function(){if(x.style.zIndex!=="2147483646") x.style.zIndex="2147483646"},700)}
 function tombolDebug(menu,pesanSekarang){
@@ -1256,6 +1414,7 @@ function tombolDebug(menu,pesanSekarang){
   hentikan(tbl);
   tbl.onclick=function(ev){ev.stopPropagation();var isi=el("div","");
     menu().forEach(function(m){var b=tombolMenu(m);b.onclick=function(){l.remove();m[1]()};isi.appendChild(b)});
+    isi.appendChild(el("div","font-size:11px;opacity:.8;margin-top:8px;white-space:pre-wrap;word-break:break-all",esc(infoLayar())));
     var l=kotak("🐞 Debug uji main"+(P.pratinjau?" (pratinjau)":""),isi,[["Selesai uji",function(){keluar()},"#d64545"],["Tutup",function(){},"#555"]])};
   document.body.appendChild(tbl);jagaAtas(tbl);
   if(pesanSekarang){
@@ -1924,6 +2083,21 @@ def _html_tile_fix(mode):
             "})();\n</script>\n<!-- /OCG_TILE_FIX -->\n")
 
 
+META_VIEWPORT = (b'<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, '
+                 b'user-scalable=no, viewport-fit=cover">')
+
+
+def pasang_meta_viewport(html):
+    """Lebar halaman = lebar layar HP. Meta viewport bawaan game (MV: content="user-scalable=no", tanpa width)
+    diganti: tanpa width= WebView memakai lebar bawaan 980 px, sehingga game lebih besar dari layar dan terpotong."""
+    html = re.sub(rb"<meta[^>]*name\s*=\s*[\"']?viewport[\"']?[^>]*>\s*", b"", html, flags=re.I)
+    m = re.search(rb"</head\s*>", html, re.I)
+    if not m:
+        m = re.search(rb"<head[^>]*>", html, re.I)
+        return (html[:m.end()] + META_VIEWPORT + b"\n" + html[m.end():]) if m else META_VIEWPORT + b"\n" + html
+    return html[:m.start()] + META_VIEWPORT + b"\n" + html[m.start():]
+
+
 def _html_layar(layar):
     """Sebelum </head>: anti-zoom sentuh (selalu, agar ketuk 2 jari = batal/menu tidak dibajak pinch-zoom) dan,
     untuk layar 'stretch', kanvas memenuhi layar + koreksi koordinat sentuh."""
@@ -2003,10 +2177,12 @@ def konfigurasi_pad(opsi):
     tambahan = opsi.get("tombol_tambahan") or SET.get("apk_tombol_tambahan") or []
     for i, b in enumerate(tambahan[:6]):
         try:
-            kode = max(0, min(255, int(b.get("keyCode", 0))))
+            kode = int(b.get("keyCode", 0))
+            kode = kode if 1001 <= kode <= 1005 else max(0, min(255, kode))      # 1001..1005 = klik & scroll mouse
         except (TypeError, ValueError, AttributeError):
             continue
-        cfg["buttons"].append({"id": f"btn_x{i}", "label": str(b.get("label", "?"))[:6], "action": "custom",
+        cfg["buttons"].append({"id": f"btn_x{i}", "label": str(b.get("label", "?"))[:6],
+                               "action": "mouse" if kode > 1000 else "custom",
                                "keyCode": kode, "key": str(b.get("key", ""))[:12],
                                "x": float(b.get("x", 74 - 10 * (i % 2))), "y": float(b.get("y", 40 - 9 * (i // 2))),
                                "size": int(b.get("size", 44))})
@@ -2075,8 +2251,13 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
                ['\u2190', 37, 'ArrowLeft', 'ArrowLeft'], ['\u2192', 39, 'ArrowRight', 'ArrowRight']]],
     ['Huruf', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function (h) { return [h, h.charCodeAt(0), h.toLowerCase(), 'Key' + h]; })],
     ['Angka', '0123456789'.split('').map(function (h) { return [h, 48 + Number(h), h, 'Digit' + h]; })],
-    ['F', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (n) { return ['F' + n, 111 + n, 'F' + n, 'F' + n]; })]
+    ['F', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (n) { return ['F' + n, 111 + n, 'F' + n, 'F' + n]; })],
+    // mouse: kode 1001..1005 (di luar kode keyboard). Klik di titik terakhir yang kamu sentuh di layar game.
+    ['Mouse (klik & scroll)', [['Mouse L', 1001, '', 'kiri'], ['Mouse R', 1002, '', 'kanan'], ['Mouse M', 1003, '', 'tengah'],
+                               ['Gulir \u25B2', 1004, '', 'gulir_atas'], ['Gulir \u25BC', 1005, '', 'gulir_bawah']]]
   ];
+  var KODE_MOUSE = { 1001: 0, 1002: 2, 1003: 1 };     // kode -> MouseEvent.button
+  function kodeMouse(k) { return k >= 1001 && k <= 1005; }
   var PILIH_OPASITAS = [0.2, 0.35, 0.45, 0.6, 0.8, 1];
   var PILIH_UKURAN = [0.8, 1, 1.2, 1.4];
 
@@ -2084,9 +2265,10 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
   function angka(v, bawah, atas, cadangan) { v = Number(v); return isFinite(v) ? Math.max(bawah, Math.min(atas, v)) : cadangan; }
   function rapikanTombol(b, i) {
     if (!b || typeof b !== 'object') return null;
-    var kode = Math.round(angka(b.keyCode, 0, 255, 0));
+    var kode = Math.round(Number(b.keyCode));
+    if (!kodeMouse(kode)) kode = Math.round(angka(b.keyCode, 0, 255, 0));
     return { id: String(b.id || ('btn_u' + i)).slice(0, 20), label: String(b.label == null ? '?' : b.label).slice(0, 8),
-             action: /^(ok|escape|shift|custom)$/.test(b.action) ? b.action : 'custom', keyCode: kode,
+             action: kodeMouse(kode) ? 'mouse' : /^(ok|escape|shift|custom)$/.test(b.action) ? b.action : 'custom', keyCode: kode,
              key: String(b.key || '').slice(0, 14), code: String(b.code || '').slice(0, 16),
              x: angka(b.x, 0, 95, 70), y: angka(b.y, 0, 95, 40), size: Math.round(angka(b.size, 30, 90, 48)) };
   }
@@ -2142,10 +2324,52 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
   }
 
   // --- EMULASI INPUT RPG MAKER + EVENT KEYBOARD (untuk plugin yang membaca tombol PC) ---
+  // --- EMULASI MOUSE: klik kiri/kanan/tengah & scroll wheel di titik terakhir yang disentuh pemain ---
+  var titikX = -1, titikY = -1, gulirT = 0;
+  function catatTitik(e) {
+    var t = e.touches && e.touches.length ? e.touches[0] : e;
+    if (!t || t.clientX == null) return;
+    var el = e.target;
+    if (el && el.closest && el.closest('.ocg-item, #ocg-topbar, #ocg-atur, #ocg-menu-btn, #ocg-menu-panel')) return;   // sentuhan di tombol pad/menu
+    titikX = t.clientX; titikY = t.clientY;
+  }
+  function titik() {
+    var x = titikX, y = titikY;
+    if (x < 0) { x = (window.innerWidth || 800) / 2; y = (window.innerHeight || 600) / 2; }
+    return { x: x, y: y };
+  }
+  function kirimMouse(jenis, tombol, p) {
+    var target = (document.elementFromPoint && document.elementFromPoint(p.x, p.y)) || document.querySelector('canvas') || document.body;
+    try {
+      var ev = new MouseEvent(jenis, { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y,
+                                       screenX: p.x, screenY: p.y, button: tombol, buttons: jenis === 'mouseup' || jenis === 'click' || jenis === 'contextmenu' ? 0 : (tombol === 2 ? 2 : tombol === 1 ? 4 : 1) });
+      target.dispatchEvent(ev);
+    } catch (e) {}
+  }
+  function gulir(arah) {
+    var p = titik(), target = (document.elementFromPoint && document.elementFromPoint(p.x, p.y)) || document.querySelector('canvas') || document.body;
+    try {
+      target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y,
+                                                     deltaY: arah * 100, deltaMode: 0 }));
+    } catch (e) {}
+  }
+  function mouseInput(kode, pressed) {
+    clearInterval(gulirT); gulirT = 0;
+    if (kode === 1004 || kode === 1005) {                    // scroll: sekali saat ditekan, lalu berulang selama ditahan
+      if (pressed) { var arah = kode === 1004 ? -1 : 1; gulir(arah); gulirT = setInterval(function () { gulir(arah); }, 150); }
+      return;
+    }
+    var tombol = KODE_MOUSE[kode], p = titik();
+    if (pressed) { kirimMouse('mousedown', tombol, p); return; }
+    kirimMouse('mouseup', tombol, p);
+    kirimMouse(tombol === 2 ? 'contextmenu' : 'click', tombol, p);
+  }
+
   function triggerInput(actionName, keyCode, keyChar, code, pressed) {
     var uid = actionName + '_' + keyCode;
     if (!!activeKeys[uid] === pressed) return;
     activeKeys[uid] = pressed ? { key: keyChar || '', code: code || '' } : false;
+    if (kodeMouse(Number(keyCode))) { mouseInput(Number(keyCode), pressed); return; }
 
     if (window.Input && Input._currentState) {
       if (actionName && actionName !== 'custom') {
@@ -2184,6 +2408,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]; });
   }
+  ['touchstart', 'mousedown', 'pointerdown'].forEach(function (n) { document.addEventListener(n, catatTitik, true); });
   function namaTombolPC(keyCode) {
     for (var g = 0; g < GRUP_TOMBOL.length; g++) {
       var d = GRUP_TOMBOL[g][1];
@@ -2211,6 +2436,8 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       '.ocg-pill { background: rgba(14, 18, 34, 0.55); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 700; backdrop-filter: blur(4px); cursor: pointer; }',
       '.ocg-pill.aktif { background: #2f6bea; border-color: #8cb8ff; }',
       '.ocg-pill.redup { opacity: 0.35; }',
+      '.ocg-pill.ocg-geser { padding: 5px 8px; letter-spacing: -1px; touch-action: none; }',
+      '#ocg-topbar.seret .ocg-pill { background: #2f6bea; }',
       '#ocg-pad-area { position: fixed; inset: 0; transition: opacity .2s ease; }',
       '#ocg-pad-area.sembunyi { opacity: 0; pointer-events: none; }',
       '.ocg-item { position: fixed; pointer-events: auto; transform-origin: top left; }',
@@ -2245,6 +2472,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     root = document.createElement('div');
     root.id = 'ocg-root';
     root.innerHTML = '<div id="ocg-topbar">' +
+      '<button type="button" class="ocg-pill ocg-geser" id="ocg-btn-geser" title="Seret untuk memindah bar ini">\u283F</button>' +
       '<button type="button" class="ocg-pill" id="ocg-btn-menu" style="display:none">\u2630 Menu</button>' +
       '<button type="button" class="ocg-pill" id="ocg-btn-vis">\uD83C\uDFAE Sembunyikan</button>' +
       '<button type="button" class="ocg-pill" id="ocg-btn-atur">\uD83D\uDD79 Atur</button></div>' +
@@ -2267,6 +2495,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     btnAtur.addEventListener('click', function () { panel.classList.contains('on') ? tutupAtur() : bukaAtur(); });
     btnMenu = document.getElementById('ocg-btn-menu');
     btnMenu.addEventListener('click', function () { if (bukaMenu) { tutupAtur(); bukaMenu(); } });
+    pasangGeserBar();
     // menu game (js/ocg_menu.js) bisa dimuat lebih dulu atau sesudah gamepad
     if (!bukaMenu && window.__OCG_MENU__ && window.__OCG_MENU__.buka) bukaMenu = window.__OCG_MENU__.buka;
     syncMenu();
@@ -2279,6 +2508,59 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
 
     renderPad();
     syncVis();
+  }
+
+  // --- BAR TOMBOL (Atur / Sembunyikan / Menu) BISA DIGESER: tidak menutupi tombol menu game. Letak tersimpan di HP. ---
+  var KUNCI_BAR = 'ocg_topbar_pos', LETAK_BAR = [['Atas tengah', 50, 1], ['Atas kanan', 78, 1], ['Bawah tengah', 50, 90], ['Kiri tengah', 10, 45]];
+  function letakBar(pos) {
+    var bar = document.getElementById('ocg-topbar');
+    if (!bar) return;
+    if (!pos) { bar.style.left = ''; bar.style.top = ''; return; }
+    bar.style.left = angka(pos.x, 3, 97, 50) + '%';
+    bar.style.top = angka(pos.y, 0, 94, 1) + '%';
+  }
+  function simpanBar(pos) {
+    try { if (pos) localStorage.setItem(KUNCI_BAR, JSON.stringify(pos)); else localStorage.removeItem(KUNCI_BAR); } catch (e) {}
+    letakBar(pos);
+  }
+  function pasangGeserBar() {
+    var bar = document.getElementById('ocg-topbar'), mulai = null, geser = false, abaikanKlik = false;
+    try { letakBar(JSON.parse(localStorage.getItem(KUNCI_BAR))); } catch (e) {}
+    function titikDari(e) { var t = e.touches && e.touches.length ? e.touches[0] : (e.changedTouches && e.changedTouches[0]) || e; return t; }
+    function awal(e) {
+      var t = titikDari(e), r = bar.getBoundingClientRect ? bar.getBoundingClientRect() : { left: 0, top: 0, width: 0 };
+      mulai = { x: t.clientX, y: t.clientY, cx: r.left + r.width / 2, ty: r.top, grip: !!(e.target && e.target.id === 'ocg-btn-geser') };
+      geser = false;
+    }
+    function gerak(e) {
+      if (!mulai) return;
+      var t = titikDari(e), dx = t.clientX - mulai.x, dy = t.clientY - mulai.y;
+      if (!geser && (mulai.grip ? Math.abs(dx) + Math.abs(dy) > 3 : Math.abs(dx) + Math.abs(dy) > 14)) { geser = true; bar.classList.add('seret'); }
+      if (!geser) return;
+      if (e.preventDefault) e.preventDefault();
+      var W = window.innerWidth || 800, H = window.innerHeight || 450;
+      letakBar({ x: 100 * (mulai.cx + dx) / W, y: 100 * (mulai.ty + dy) / H });
+    }
+    function akhir() {
+      if (!mulai) return;
+      if (geser) {
+        abaikanKlik = true; setTimeout(function () { abaikanKlik = false; }, 350);
+        var W = window.innerWidth || 800, H = window.innerHeight || 450, r = bar.getBoundingClientRect ? bar.getBoundingClientRect() : null;
+        if (r) simpanBar({ x: 100 * (r.left + r.width / 2) / W, y: 100 * r.top / H });
+      }
+      bar.classList.remove('seret'); mulai = null; geser = false;
+    }
+    bar.addEventListener('touchstart', awal, { passive: true });
+    bar.addEventListener('touchmove', gerak, { passive: false });
+    bar.addEventListener('touchend', akhir);
+    bar.addEventListener('touchcancel', akhir);
+    bar.addEventListener('mousedown', awal);
+    document.addEventListener('mousemove', gerak);
+    document.addEventListener('mouseup', akhir);
+    // klik sesudah menyeret tidak dihitung sebagai tekan tombol
+    bar.addEventListener('click', function (e) {
+      if (abaikanKlik || (e.target && e.target.id === 'ocg-btn-geser')) { e.stopPropagation(); if (e.preventDefault) e.preventDefault(); }
+    }, true);
   }
 
   function syncVis() {
@@ -2466,7 +2748,9 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       PILIH_UKURAN.map(function (u) { return pilihan(u, c.scale, Math.round(u * 100) + '%', 'data-skala'); }).join('') + '</div>';
     h += '<div class="ocg-a-judul">Ukuran tombol</div><div class="ocg-a-baris">' +
       PILIH_UKURAN.map(function (u) { return pilihan(u, cfg.btnScale, Math.round(u * 100) + '%', 'data-skalab'); }).join('') + '</div>';
-    h += '<div class="ocg-a-judul">Tombol (' + cfg.buttons.length + '/' + MAKS_TOMBOL + '). Tiap tombol meniru satu tombol keyboard PC.</div>';
+    h += '<div class="ocg-a-judul">Letak bar tombol ini (Atur, Sembunyikan). Bisa juga diseret lewat \u283F.</div><div class="ocg-a-baris">' +
+      LETAK_BAR.map(function (l, i) { return '<button type="button" class="ocg-a-b" data-bar="' + i + '">' + l[0] + '</button>'; }).join('') + '</div>';
+    h += '<div class="ocg-a-judul">Tombol (' + cfg.buttons.length + '/' + MAKS_TOMBOL + '). Tiap tombol meniru satu tombol keyboard PC atau mouse (klik &amp; scroll).</div>';
     cfg.buttons.forEach(function (b, i) {
       h += '<div class="ocg-a-tombol"><span class="nama"><b>' + esc(b.label) + '</b> = ' + esc(namaTombolPC(b.keyCode)) + '</span>' +
         '<button type="button" class="ocg-a-b ocg-a-kecil" data-ganti="' + i + '">Tombol PC</button>' +
@@ -2492,9 +2776,13 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
         else if (a === 'posisi') mulaiEdit();
         else if (a === 'reset') {
           try { localStorage.removeItem(KUNCI); localStorage.removeItem(KUNCI_LAMA); } catch (e) {}
+          simpanBar(null);
           cfg = salin(buildCfg); rapikanCfg(); renderPad(); syncVis(); renderAtur();
         }
       });
+    });
+    panel.querySelectorAll('[data-bar]').forEach(function (b) {
+      b.addEventListener('click', function () { var l = LETAK_BAR[Number(b.getAttribute('data-bar'))]; simpanBar(l[1] === 50 && l[2] === 1 ? null : { x: l[1], y: l[2] }); });
     });
     panel.querySelectorAll('[data-jenis]').forEach(function (b) {
       b.addEventListener('click', function () { cfg.controller.type = b.getAttribute('data-jenis'); ubahDanSimpan(); });
@@ -2531,10 +2819,10 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     if (pilihUntuk !== null && pilihUntuk >= 0 && cfg.buttons[pilihUntuk]) {
       var t = cfg.buttons[pilihUntuk], namaLama = namaTombolPC(t.keyCode);
       if (t.label === namaLama || t.label === '?') t.label = k[0];
-      t.action = 'custom'; t.keyCode = k[1]; t.key = k[2]; t.code = k[3];
+      t.action = kodeMouse(k[1]) ? 'mouse' : 'custom'; t.keyCode = k[1]; t.key = k[2]; t.code = k[3];
     } else if (cfg.buttons.length < MAKS_TOMBOL) {
       var n = cfg.buttons.length, id = 'btn_u' + Date.now().toString(36);
-      cfg.buttons.push({ id: id, label: k[0], action: 'custom', keyCode: k[1], key: k[2], code: k[3],
+      cfg.buttons.push({ id: id, label: k[0], action: kodeMouse(k[1]) ? 'mouse' : 'custom', keyCode: k[1], key: k[2], code: k[3],
                          x: 62 - 9 * (n % 3), y: 30 + 10 * (Math.floor(n / 3) % 4), size: 46 });
     }
     pilihUntuk = null;
@@ -2757,7 +3045,7 @@ def aksi_apk_web(pr, opsi=None):
     # satu menu game (galeri, gold, FPS, dan cheat untuk MV/MZ). Opsi lama "cheat" saja ikut menyalakan menu.
     if "menu_ringan" not in opsi and not SET.get("apk_menu_ringan", False) and not (rpgm and opsi.get("cheat")):
         isi_menu = "buka galeri, +gold, tampilan & batas FPS" if rpgm else "buka galeri CG, tampilan FPS"
-        opsi = dict(opsi, menu_ringan=tanya(f"Tambahkan menu game ({isi_menu})? (y/n)", "n").lower().startswith("y"))
+        opsi = dict(opsi, menu_ringan=tanya(f"Tambahkan menu game ({isi_menu})? (y/n)", "y").lower().startswith("y"))
     if rpgm and "cheat" not in opsi and not SET.get("apk_cheat", False) and \
             opsi.get("menu_ringan", SET.get("apk_menu_ringan", False)):
         opsi = dict(opsi, cheat=tanya("Isi juga cheat di menu (god mode, tembus tembok, pulihkan party, +10 level)? (y/n)",

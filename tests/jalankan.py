@@ -57,6 +57,8 @@ if jalan("tes_mv_wordwrap.py", os.path.join(kerja, "_mv_wordwrap"))[0]:
     sys.exit("GAGAL: tes_mv_wordwrap")
 if jalan("tes_pratinjau_editor.py", os.path.join(kerja, "_pratinjau_editor"))[0]:
     sys.exit("GAGAL: tes_pratinjau_editor")
+if jalan("tes_penanda_editor.py", os.path.join(kerja, "_penanda_editor"))[0]:
+    sys.exit("GAGAL: tes_penanda_editor")
 if jalan("tes_js_plugin.py", os.path.join(kerja, "_js_plugin"))[0]:
     sys.exit("GAGAL: tes_js_plugin")
 if jalan("tes_ui_web.py", os.path.join(kerja, "_ui_web"))[0]:
@@ -65,6 +67,8 @@ if jalan("tes_folder_game.py", os.path.join(kerja, "_folder_game"))[0]:
     sys.exit("GAGAL: tes_folder_game")
 if jalan("tes_unity_kode.py", os.path.join(kerja, "_unity_kode"))[0]:
     sys.exit("GAGAL: tes_unity_kode")
+if jalan("tes_inject_diam.py", os.path.join(kerja, "_inject_diam"))[0]:
+    sys.exit("GAGAL: tes_inject_diam")
 if jalan("tes_rgss_tanpa_ruby.py", os.path.join(kerja, "_rgss_tanpa_ruby"))[0]:
     sys.exit("GAGAL: tes_rgss_tanpa_ruby")
 if jalan("tes_templat_renpy.py", os.path.join(kerja, "_templat_renpy"))[0]:
@@ -85,6 +89,8 @@ if jalan("tes_bahasa_sumber.py", os.path.join(kerja, "_bahasa_sumber"))[0]:
     sys.exit("GAGAL: tes_bahasa_sumber")
 if jalan("tes_unity_kumpulan.py", os.path.join(kerja, "_unity_kumpulan"))[0]:
     sys.exit("GAGAL: tes_unity_kumpulan")
+if jalan("tes_unity_jenis.py", os.path.join(kerja, "_unity_jenis"))[0]:
+    sys.exit("GAGAL: tes_unity_jenis")
 if jalan("tes_layar_kosong.py", os.path.join(kerja, "_layar_kosong"))[0]:
     sys.exit("GAGAL: tes_layar_kosong")
 print("LULUS")

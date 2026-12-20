@@ -36,11 +36,6 @@ PLUGIN_BAWAAN = {
         "nama": "Templat Android Godot", "jenis": "templat_versi", "engine": ["GODOT"], "status": "siap",
         "fungsi": "Templat resmi per versi Godot (3.x/4.x), diambil otomatis saat membuat APK (hanya bagian Android, ±90 MB).",
         "lisensi": "MIT", "sumber": "https://github.com/godotengine/godot-builds"},
-    "unity": {
-        "nama": "Templat Unity per versi", "jenis": "templat_versi", "engine": ["UNITY"], "status": "siap",
-        "fungsi": "Unity Mono: APK proyek kosong versi yang sama, dibuat otomatis oleh GitHub Actions (alur Templat Unity) "
-                  "lalu diunduh saat Porting. Bisa juga memakai templat buatan sendiri.",
-        "sumber": "https://github.com/Eka-Maulana/NgertiGame/actions/workflows/templat-unity.yml"},
     "mkxpz": {
         "nama": "mkxp-z (Android)", "jenis": "pemutar_luar", "engine": ["RGSS"], "status": "siap",
         "paket": "com.hatkid.mkxpz", "url": "https://github.com/BookerRues9/mkxp-z-android-reworked/releases",

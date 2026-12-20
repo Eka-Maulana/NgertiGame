@@ -63,12 +63,15 @@ DEFAULT = {
     "unity_ui_toolkit": True,          # Unity UI Toolkit: teks di UXML/USS (file lepas, TextAsset, VisualTreeAsset)
     "unity_deteksi_xor": True,         # Unity: buka metadata IL2CPP / bundle yang di-XOR kunci 1..4 byte (di memori saja)
     "unity_pindai_bernama": True,      # Unity Mono: MonoBehaviour tanpa typetree dibaca per nama field dari DLL
+    "unity_inject_hemat_memori": True,  # Unity: bundle besar diinject per file serial (hindari MemoryError di HP)
+    "unity_hemat_memori_mb": 48,        # ukuran bundle (MB) mulai memakai cara hemat memori
     "unity_addressables_crc": True,    # Unity: nolkan CRC bundle di katalog Addressables (.json/.bin) saat bundle diubah
     "unity_cek_glyph_tmp": True,       # Unity: laporkan huruf terjemahan yang tidak ada di font TextMeshPro (tidak memblokir)
     "unity_force_text": True,          # Unity: .prefab/.unity/.asset berformat teks YAML (ForceText), tanpa PyYAML
     "unity_lewati_bundle_tanpa_teks": True,  # Unity: bundle yang hanya berisi gambar/suara/video/shader/mesh tidak dibuka
     "unity_webgl_brotli": True,        # Unity WebGL: .unityweb Brotli dibuka/dikemas lewat inti Rust
     "unity_streaming_assets": True,    # Unity: file teks di StreamingAssets (.json/.csv/.xml/.txt/.bytes/...), encoding dipertahankan
+    "godot_semua_bahasa": True,        # Godot: tabel terjemahan bahasa lain ikut diisi (game ikut bahasa HP / pilihan bahasa)
     "unity_teks_kode": True,      # Unity IL2CPP: ambil kalimat dari string literal global-metadata.dat (teks di kode)
     "verifikasi_pasca_kompilasi": True,  # cek APK hasil (perataan .so/arsc, tanda tangan) setelah dibuat
     "batas_ruang_kosong_gb": 2.0,  # peringatan bila sisa ruang setelah proses besar di bawah angka ini (GB)

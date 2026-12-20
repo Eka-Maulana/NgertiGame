@@ -46,8 +46,14 @@ class UjiMain : Activity() {
         requestedOrientation = if (i.getStringExtra("orientasi") == "portrait")
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (Build.VERSION.SDK_INT >= 28) window.attributes.layoutInDisplayCutoutMode =
-            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.also {
+            it.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        // Tanpa ini Android 11+ tetap menyisakan area poni/kamera & bilah navigasi untuk isi (pita hitam di tepi),
+        // sementara game menghitung ukuran layar penuh -> gambar tergeser dan terpotong di kanan/bawah.
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
 
         val w = WebView(this)
         web = w
