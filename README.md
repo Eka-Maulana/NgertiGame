@@ -61,7 +61,7 @@ Aplikasi mengenali jenis game sendiri. Dialog, pilihan, nama tokoh, menu dan ite
 | ✍️ **Editor & cek mutu** | Betulkan hasil AI per kalimat dengan pratinjau kotak dialog; kalimat mencurigakan dikumpulkan per kelompok. |
 | 🛡️ **Aman** | File asli dicadangkan, kode game dijaga, dan setiap Inject bisa dibatalkan. |
 | 📱 **APK masuk, APK keluar** | Game Android dibongkar, diterjemahkan, dikemas dan ditandatangani ulang. |
-| 🎮 **Game PC jadi APK** | RPG Maker MV/MZ dan TyranoScript jadi aplikasi sendiri dengan gamepad kustom; Godot, LÖVE, Unity Mono, Ren'Py dan RPG Maker 2000/2003 lewat **Porting**. |
+| 🎮 **Game PC jadi APK** | RPG Maker MV/MZ dan TyranoScript jadi aplikasi sendiri dengan gamepad kustom; Godot, LÖVE, Ren'Py dan RPG Maker 2000/2003 lewat **Porting**. |
 | 🖼️ **Tulisan di gambar** | AI membaca dan menggambar ulang tulisan di judul, menu dan gambar cerita. |
 | 🗜️ **Kecilkan ukuran** | Gambar, audio dan video dikompres agar game PC ringan di HP. |
 | 🔁 **Lanjut kapan saja** | Kuota habis atau proses dihentikan? Lanjutkan dari posisi terakhir. |
@@ -179,6 +179,6 @@ Berlisensi [GNU GPL v3.0](LICENSE): boleh dipakai, diubah dan dibagikan asalkan 
 - Workflow: **extract** text → **translate** with Gemini, Groq, OpenRouter, or any OpenAI-compatible API (free tiers work) → **inject** back into the game, with backups and one-tap restore. Games from APKs are repacked and signed automatically.
 - Heavy work (archive decryption/extraction, binary scanning, zstd/FastLZ, glossary matching) runs in a small Rust core (`inti/`, C ABI via ctypes) with an identical pure-Python fallback.
 - Built-in editor, glossary, translation memory, quality checks, in-app play-testing (MV/MZ, TyranoScript), image text translation (Gemini Vision), and media compression for Android.
-- Porting PC games to standalone Android APKs: RPG Maker MV/MZ and TyranoScript (with a customizable virtual gamepad that maps on-screen buttons to PC keys, and an optional in-game menu), plus Godot 3/4, LÖVE 11, Unity Mono and Ren'Py using per-version templates built by GitHub Actions.
+- Porting PC games to standalone Android APKs: RPG Maker MV/MZ and TyranoScript (with a customizable virtual gamepad that maps on-screen buttons to PC keys, and an optional in-game menu), plus Godot 3/4, LÖVE 11 and Ren'Py (per-version templates built by GitHub Actions). Unity and Unreal PC games are not ported.
 
 The app UI and documentation are in Indonesian, but contributions in English are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) (code map, build, tests), [SECURITY.md](SECURITY.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Please only translate games you legally own, and respect the original creators' rights when sharing translations (patches are preferred over full games).

@@ -33,18 +33,25 @@ for n, (e, put, jal) in hasil.items():
         assert jal == "pemutar", (n, jal)
     if e in ("NSCRIPTER", "SIGLUS", "BGI", "UNREAL"):
         assert put == "tidak", (n, put)
+    if e == "UNREAL":
+        assert "Unreal Engine tidak tersedia" in P.periksa_porting(os.path.join(R, n))["alasan"][0], n
 print(f"  ok: {len(hasil)} sampel diperiksa ({sum(1 for v in hasil.values() if v[1] != 'tidak')} bisa/bersyarat)")
 
-# 2) Unity: Mono -> bersyarat (versi terbaca), IL2CPP -> tidak; GameMaker YYC -> tidak; LÖVE versi 0.10 -> tidak
+# 2) Unity (Mono & IL2CPP) -> tidak (porting Unity dihapus); GameMaker YYC -> tidak; LÖVE versi 0.10 -> tidak
 u = os.path.join(R, "_u", "UjiUnity"); os.makedirs(os.path.join(u, "Uji_Data", "Managed"))
 with open(os.path.join(u, "Uji_Data", "globalgamemanagers"), "wb") as f:
     f.write(b"\0" * 20 + b"2019.4.31f1\0" + b"\0" * 64)
 open(os.path.join(u, "Uji_Data", "Managed", "Assembly-CSharp.dll"), "wb").write(b"MZ")
 lap = P.periksa_porting(u)
-assert lap["engine"] == "UNITY" and lap["versi"] == "2019.4.31f1" and lap["putusan"] == "bersyarat" and lap["jalur"] == "unity", lap
+# porting Unity dihapus (shader DirectX & plugin Windows membuat hasilnya tidak andal): selalu "tidak" dengan alasan
+assert lap["engine"] == "UNITY" and lap["versi"] == "2019.4.31f1" and lap["putusan"] == "tidak" and lap["jalur"] == "", lap
+assert "Porting game Unity tidak tersedia" in lap["alasan"][0], lap
 open(os.path.join(u, "GameAssembly.dll"), "wb").write(b"MZ")
 assert P.periksa_porting(u)["putusan"] == "tidak"
 assert P.gerbang_porting(u, "unity") is None
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_porting(u, "unity") is False
+assert not hasattr(P, "aksi_apk_unity") and "unity" not in P.JALUR_PORTING and "unity" not in P.daftar_plugin()
 g = os.path.join(R, "_u", "UjiGM"); os.makedirs(g)
 with open(os.path.join(g, "data.win"), "wb") as f:
     isi = b"GEN8" + struct.pack("<I", 4) + b"\0" * 4 + b"CODE" + struct.pack("<I", 0) + b"STRG" + struct.pack("<I", 4) + b"\0" * 4
@@ -61,7 +68,7 @@ lv0 = os.path.join(R, "_u", "Love010"); os.makedirs(lv0)
 open(os.path.join(lv0, "main.lua"), "w").write("x=1\n")
 open(os.path.join(lv0, "conf.lua"), "w").write('function love.conf(t) t.version = "0.10.2" end\n')
 assert P.periksa_porting(lv0)["putusan"] == "tidak"
-print("  ok: Unity Mono/IL2CPP, GameMaker YYC, LÖVE 11/0.10")
+print("  ok: Unity tidak bisa diporting, GameMaker YYC, LÖVE 11/0.10")
 
 # 3) ELF 16 KB
 def elf(align):
@@ -215,51 +222,6 @@ assert c("{i}あ{/i}{w}", "{i}a{/i}{w}") == [] and c("あ", "ok ✓", True) == [
 assert "kode_rusak" in P.LABEL_MUTU and "sjis" in P.LABEL_MUTU and "RM2K" in P.MESIN_SJIS
 print("  ok: pemeriksa ketat")
 
-# 7d) templat Unity per versi (alur GitHub Actions): pasang dari berkas, unduh 404 -> langkah membuat, berkas alur ada
-fake = os.path.join(R, "_tpl_unity.apk")
-with zipfile.ZipFile(fake, "w") as z:
-    z.writestr("AndroidManifest.xml", b"\x03\x00\x08\x00" + b"ngertipencatat")
-    z.writestr("classes.dex", b"dex\n035")
-    z.writestr("lib/armeabi-v7a/libunity.so", b"\x7fELF" + b"\0" * 64 + b"2019.4.31f1_abc")
-    z.writestr("lib/armeabi-v7a/libmonobdwgc-2.0.so", b"\x7fELF")
-    z.writestr("assets/bin/Data/Managed/mscorlib.dll", b"MZ")
-assert P.cek_templat_unity(fake, "2019.4.31f1")[0], P.cek_templat_unity(fake, "2019.4.31f1")
-assert not P.cek_templat_unity(fake, "2020.3.1f1")[0]
-tp = P.pasang_templat_unity("2019.4.31f1", fake)
-assert P.templat_unity_terpasang("2019.4.31f1") == tp and P.daftar_templat_unity()[0][0] == "2019.4.31f1"
-assert P.templat_unity_terpasang("2021.3.1f1") is None and P.templat_unity_terpasang("../../x") is None
-class _R404:
-    status_code = 404
-    headers = {}
-lama_get = P._http.get
-P._http.get = lambda *a, **k: _R404()
-try:
-    P.pasang_templat_unity("2021.3.1f1")
-    raise AssertionError("harus TemplatBelumAda")
-except P.TemplatBelumAda as e:
-    assert "templat-unity.yml" in str(e) and "2021.3.1f1" in str(e)
-finally:
-    P._http.get = lama_get
-assert P.daftar_plugin()["unity"]["jenis"] == "templat_versi"
-alur = os.path.join(os.path.dirname(D), ".github", "workflows", "templat-unity.yml")
-isi_alur = open(alur, encoding="utf-8").read()
-assert "NgertiTemplat.Bangun" in isi_alur and "UNITY_LICENSE" in isi_alur and "--prerelease" in isi_alur
-assert "aktivasi_unity.sh" in isi_alur and "UNITY_LICENSE_AKTIF" in isi_alur and "uji_aktivasi_saja" in isi_alur
-sk = os.path.join(os.path.dirname(D), "templat", "aktivasi_unity.sh")
-assert subprocess.run(["bash", "-n", sk]).returncode == 0
-cs = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "Assets", "Editor", "NgertiTemplat.cs"), encoding="utf-8").read()
-assert "Mono2x" in cs and "public static void Bangun()" in cs and "-keluaran" in cs
-assert "add-mask" in isi_alur and "MethodParameters" in isi_alur and "_templat_ada_pencatat(f)" in isi_alur
-# Pencatat tanpa kelas anonim/lambda: D8 Unity 2019.x crash pada MethodParameters tanpa nama.
-pj = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "pencatat", "src", "id", "ngertigame",
-                       "catat", "Pencatat.java"), encoding="utf-8").read()
-assert not re.search(r"new\s+[\w.]+\s*\([^;{]*\)\s*\{", pj) and "->" not in pj and "::" not in pj
-# Pencatat menangkap crash yang mematikan proses seketika: tulis segera, penjaga crash Java, alasan keluar Android
-# (tombstone crash native di Android 12) pada jalan berikutnya.
-assert "setDefaultUncaughtExceptionHandler" in pj and "getHistoricalProcessExitReasons" in pj and "getTraceInputStream" in pj
-assert "Thread.sleep(1500)" not in pj and "Alasan keluar: " in pj and "SDK_INT >= 30" in pj
-print("  ok: templat Unity per versi")
-
 
 def axml_mini(strings):
     isi, offs = bytearray(), []
@@ -283,166 +245,9 @@ def axml_mini(strings):
     return struct.pack("<HHI", 0x0003, 8, 8 + len(pool) + len(elemen)) + pool + elemen
 
 
-# 7d2) APK Unity dari templat: nama paket resources.arsc ikut diganti (UnityPlayer memanggil
-# getIdentifier("game_view_content_description", "string", getPackageName()); dulu id 0 -> game tertutup saat dibuka),
-# DLL paket dari game, modul khusus PC & UnitySubsystems tidak dibawa, boot.config & ScriptingAssemblies.json
-# disesuaikan, Application.Quit di kelas Steam dilewati.
 sys.path.insert(0, D)
 import apk_unity_sintetis as US
-PK_TPL = "com.ngertigame.templatunity"
-tpl_u = os.path.join(R, "_tpl_unity_2021.apk")
-with zipfile.ZipFile(tpl_u, "w") as z:
-    z.writestr("AndroidManifest.xml", axml_mini(["manifest", "package", PK_TPL, PK_TPL + ".ngertipencatat", "application", "label",
-                                                  "com.unity3d.player.UnityPlayerActivity", "Templat Unity"]))
-    z.writestr("resources.arsc", US.buat_arsc(PK_TPL, {"app_name": "Templat Unity", "game_view_content_description": "Game view"}))
-    z.writestr("classes.dex", b"dex\n035")
-    z.writestr("lib/armeabi-v7a/libunity.so", b"\x7fELF" + b"\0" * 64 + b"2021.3.17f1_abc")
-    z.writestr("lib/armeabi-v7a/libmonobdwgc-2.0.so", b"\x7fELF")
-    z.writestr("assets/bin/Data/boot.config", "wait-for-native-debugger=0\nandroidStartInFullscreen=1\ngc-max-time-slice=3\n")
-    z.writestr("assets/bin/Data/ScriptingAssemblies.json", json.dumps({
-        "names": ["UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.AndroidJNIModule.dll", "UnityEngine.UI.dll",
-                  "Unity.TextMeshPro.dll", "Unity.Services.Core.dll"], "types": [2, 2, 2, 16, 16, 16]}))
-    for f in ("unity default resources", "Resources/unity_builtin_extra", "level0", "unity_app_guid"):
-        z.writestr("assets/bin/Data/" + f, b"tpl")
-    for f in ("UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.AndroidJNIModule.dll", "UnityEngine.UI.dll",
-              "Unity.TextMeshPro.dll", "Unity.Services.Core.dll", "mscorlib.dll", "System.Core.dll"):
-        z.writestr("assets/bin/Data/Managed/" + f, b"MZtpl")
-gu = os.path.join(R, "_u", "PanasUnity"); gd = os.path.join(gu, "PanasUnity_Data")
-for sub in ("Managed", "Plugins/x86_64", "Resources", "UnitySubsystems/OpenVR", "StreamingAssets"):
-    os.makedirs(os.path.join(gd, sub))
-bs_u = struct.pack("<i", 1) + b"\0" * 40 + struct.pack("<ii", 1, 2)          # BuildSettings: ..., m_GraphicsAPIs [Direct3D11]
-ps_u = bytes(range(16)) + b"\0\1\0\0" + struct.pack("<i", 4) + b"\0" * 20      # PlayerSettings: GUID, 3 bool, orientasi Auto
-ggm_u = US.buat_serialized_objek(19, [(129, ps_u), (141, bs_u), (30, b"\2" * 12)])
-open(os.path.join(gd, "globalgamemanagers"), "wb").write(ggm_u)
-ser_b = US.buat_serialized_objek(19, [(28, b"t" * 70000)])
-os.makedirs(os.path.join(gd, "StreamingAssets", "aa", "StandaloneWindows64"))
-open(os.path.join(gd, "StreamingAssets", "aa", "StandaloneWindows64", "a.bundle"), "wb").write(US.buat_ufs([("CAB-a", ser_b, 4)]))
-os.makedirs(os.path.join(gu, "DlcBundles", "StandaloneWindows64"))
-open(os.path.join(gu, "DlcBundles", "StandaloneWindows64", "dlc.bundle"), "wb").write(US.buat_ufs([("CAB-d", ser_b, 4)]))
 import base64
-ex_u = base64.b64encode(b"\x07xx" + b'{"m_Hash":"ab","m_Crc":3735928559,"m_BundleSize":9}').decode()
-open(os.path.join(gd, "StreamingAssets", "aa", "catalog.json"), "w").write(json.dumps({
-    "m_LocatorId": "AddressablesMainContentCatalog", "m_InternalIdPrefixes": [],
-    "m_InternalIds": ["{UnityEngine.AddressableAssets.Addressables.RuntimePath}\\StandaloneWindows64\\a.bundle",
-                      "DlcBundles\\StandaloneWindows64\\dlc.bundle", "Assets/Scenes/Judul.unity",
-                      "DlcBundles\\StandaloneWindows64\\hilang.bundle"],
-    "m_ExtraDataString": ex_u, "m_EntryDataString": "AAAA"}))
-open(os.path.join(gd, "level0"), "wb").write(US.buat_serialized(5, 17, isi=b"game-level0"))
-open(os.path.join(gd, "sharedassets0.resS"), "wb").write(b"\x13\0\0\0tekstur mentah")
-os.makedirs(os.path.join(gd, "StreamingAssets", "aa"), exist_ok=True)
-open(os.path.join(gd, "StreamingAssets", "aa", "x.bundle"), "wb").write(b"UnityFS\0" + b"\0" * 64)
-open(os.path.join(gd, "boot.config"), "w").write("gfx-enable-gfx-jobs=1\ngfx-enable-native-gfx-jobs=1\n"
-                                                 "wait-for-native-debugger=1\nvr-enabled=0\nbuild-guid=abc123\n")
-open(os.path.join(gd, "ScriptingAssemblies.json"), "w").write(json.dumps({
-    "names": ["UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.NVIDIAModule.dll", "UnityEngine.UI.dll",
-              "Unity.TextMeshPro.dll", "com.rlabrecque.steamworks.net.dll", "Assembly-CSharp.dll"],
-    "types": [2, 2, 2, 16, 16, 16, 16]}))
-for f in ("UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.NVIDIAModule.dll", "UnityEngine.UI.dll",
-          "Unity.TextMeshPro.dll", "com.rlabrecque.steamworks.net.dll", "mscorlib.dll"):
-    open(os.path.join(gd, "Managed", f), "wb").write(b"MZgame")
-dll_steam = US.buat_dll_steam(datapath=True)
-open(os.path.join(gd, "Managed", "Assembly-CSharp.dll"), "wb").write(dll_steam)
-open(os.path.join(gd, "Plugins", "x86_64", "steam_api64.dll"), "wb").write(b"MZ")
-open(os.path.join(gd, "UnitySubsystems", "OpenVR", "UnitySubsystemsManifest.json"), "w").write("{}")
-open(os.path.join(gd, "Resources", "unity default resources"), "wb").write(b"pc")
-open(os.path.join(gd, "StreamingAssets", "data.txt"), "w").write("x")
-# ikon game PC: dari <Game>.exe (PNG 256 px dipilih), cadangan Resources/UnityPlayer.png
-png_ikon = b"\x89PNG\r\n\x1a\n" + b"ikon-besar" * 20
-dib_ikon = struct.pack("<IiiHHIIiiII", 40, 16, 32, 1, 32, 0, 0, 0, 0, 0, 0) + b"\0" * (16 * 16 * 4 + 64)
-open(os.path.join(gd, "Resources", "UnityPlayer.png"), "wb").write(b"\x89PNG\r\n\x1a\n" + b"cadangan" * 20)
-assert P.ikon_unity(gd, gu).endswith("UnityPlayer.png")
-open(os.path.join(gu, "PanasUnity.exe"), "wb").write(US.buat_exe_ikon([(32, 32, 32, dib_ikon), (0, 0, 32, png_ikon)]))
-open(os.path.join(gu, "UnityCrashHandler64.exe"), "wb").write(b"MZ")
-ik_u = P.ikon_unity(gd, gu)
-assert ik_u.endswith(".png") and open(ik_u, "rb").read() == png_ikon, ik_u
-ico_u = P.ikon_dari_exe(os.path.join(gu, "PanasUnity.exe").replace("PanasUnity.exe", "PanasUnity.exe"))
-assert ico_u == (png_ikon, ".png")
-open(os.path.join(R, "_ikon_dib.exe"), "wb").write(US.buat_exe_ikon([(16, 16, 32, dib_ikon)]))
-ico_d = P.ikon_dari_exe(os.path.join(R, "_ikon_dib.exe"))
-assert ico_d[1] == ".ico" and ico_d[0][:6] == struct.pack("<HHH", 0, 1, 1) and ico_d[0].endswith(dib_ikon)
-assert P.ikon_dari_exe(os.path.join(gu, "UnityCrashHandler64.exe")) is None
-lama_tt = P._tandatangani
-P._tandatangani = lambda p: True
-try:
-    with contextlib.redirect_stdout(io.StringIO()) as keluar_u:
-        assert P.aksi_apk_unity(gu, {"templat": tpl_u, "nama": "Panas"}), "APK Unity gagal dibuat"
-finally:
-    P._tandatangani = lama_tt
-apk_u = P.file_apk_porting(gu)
-with zipfile.ZipFile(apk_u) as z:
-    nm_u = set(z.namelist())
-    arsc_u = z.read("resources.arsc")
-    paket_u = P.nama_paket_game("PanasUnity")
-    assert [n for _i, n in P.arsc_paket(arsc_u)] == [paket_u], P.arsc_paket(arsc_u)
-    assert P.arsc_cari_id(arsc_u, paket_u, "string", "game_view_content_description") == 0x7F010001
-    assert P.arsc_cari_id(z.read("resources.arsc"), PK_TPL, "string", "game_view_content_description") == 0
-    assert z.getinfo("resources.arsc").compress_type == 0
-    assert paket_u in P.axml_string(z.read("AndroidManifest.xml"))
-    md = "assets/bin/Data/Managed/"
-    # mesin & pustaka sistem: versi Android templat; paket & kode game: versi game
-    for f in ("UnityEngine.dll", "UnityEngine.CoreModule.dll", "mscorlib.dll", "UnityEngine.AndroidJNIModule.dll", "System.Core.dll"):
-        assert z.read(md + f) == b"MZtpl", f
-    for f in ("UnityEngine.UI.dll", "Unity.TextMeshPro.dll", "com.rlabrecque.steamworks.net.dll"):
-        assert z.read(md + f) == b"MZgame", f
-    assert md + "UnityEngine.NVIDIAModule.dll" not in nm_u
-    assert sum(1 for n in z.namelist() if n == md + "UnityEngine.UI.dll") == 1
-    assert not any("UnitySubsystems" in n or "steam_api" in n or "Plugins/" in n for n in nm_u)
-    assert z.read("assets/data.txt") == b"x" and z.read("assets/bin/Data/sharedassets0.resS") == b"\x13\0\0\0tekstur mentah"
-    # target platform data PC (19 / 5) -> Android (13); isi lain tidak berubah
-    for f, asli in (("globalgamemanagers", ggm_u), ("level0", US.buat_serialized(5, 17, isi=b"game-level0"))):
-        b_ = z.read("assets/bin/Data/" + f)
-        lt = P.unity_letak_target(b_[:128], len(b_))
-        assert lt and lt[1] == 13 and len(b_) == len(asli), (f, lt)
-        if f == "level0":
-            assert b_[:lt[0]] == asli[:lt[0]] and b_[lt[0] + 4:] == asli[lt[0] + 4:]
-    # BuildSettings.m_GraphicsAPIs Direct3D11 -> OpenGL ES 3; isi lain sama
-    g_ = z.read("assets/bin/Data/globalgamemanagers")
-    _c, aw_, uk_ = P.unity_objek_serial(g_)[2]
-    assert _c == 141 and g_[aw_ + uk_ - 4:aw_ + uk_] == struct.pack("<i", 11)
-    assert len(g_) == len(ggm_u) and g_[60:64] == struct.pack("<i", 13)
-    _c, aw_, _u = P.unity_objek_serial(g_)[1]
-    assert _c == 129 and g_[aw_ + 20:aw_ + 24] == struct.pack("<i", 3), "orientasi mendatar (LandscapeLeft)"
-    assert sum(a_ != b_ for a_, b_ in zip(g_, ggm_u)) == 3, "hanya target, API & orientasi yang berubah"
-    # bundle (StreamingAssets/aa dan DlcBundles di folder game) bertarget Android, katalog menunjuk ke assets/aa
-    for nb in ("assets/aa/StandaloneWindows64/a.bundle", "assets/aa/DlcBundles/StandaloneWindows64/dlc.bundle"):
-        pb_ = os.path.join(R, "_bundle_uji.bundle")
-        open(pb_, "wb").write(z.read(nb))
-        ub_ = P.UfsBundle(pb_)
-        nd_ = ub_.baca_node(0)
-        assert P.unity_letak_target(nd_[:256], len(nd_))[1] == 13 and nd_[64:] == ser_b[64:], nb
-        assert z.getinfo(nb).compress_type == 0
-    kat_u = json.loads(z.read("assets/aa/catalog.json"))
-    assert kat_u["m_InternalIds"][:3] == ["{UnityEngine.AddressableAssets.Addressables.RuntimePath}/StandaloneWindows64/a.bundle",
-                                          "{UnityEngine.AddressableAssets.Addressables.RuntimePath}/DlcBundles/StandaloneWindows64/dlc.bundle",
-                                          "Assets/Scenes/Judul.unity"], kat_u["m_InternalIds"]
-    ex2_u = base64.b64decode(kat_u["m_ExtraDataString"])
-    assert len(ex2_u) == len(base64.b64decode(ex_u)) and b'"m_Crc":0 ' in ex2_u and b"3735928559" not in ex2_u
-    assert kat_u["m_EntryDataString"] == "AAAA"
-    # Application.dataPath -> persistentDataPath di assembly game (simpanan bisa ditulis)
-    m_dp = P.DotNetMeta(z.read(md + "Assembly-CSharp.dll"))
-    assert [m_dp.s(r_[1]) for r_ in m_dp.tabel[0x0A]] == ["Quit", "Quit", "get_persistentDataPath"]
-    assert z.read("assets/bin/Data/unity default resources") == b"tpl"
-    boot_u = z.read("assets/bin/Data/boot.config").decode()
-    assert "androidStartInFullscreen=1" in boot_u and "build-guid=abc123" in boot_u and "wait-for-native-debugger=0" in boot_u
-    assert "gfx-enable" not in boot_u and "vr-enabled" not in boot_u
-    sa_u = json.loads(z.read("assets/bin/Data/ScriptingAssemblies.json"))
-    assert "UnityEngine.NVIDIAModule.dll" not in sa_u["names"] and "UnityEngine.AndroidJNIModule.dll" in sa_u["names"]
-    assert "Assembly-CSharp.dll" in sa_u["names"] and "Unity.Services.Core.dll" not in sa_u["names"]
-    assert len(sa_u["names"]) == len(sa_u["types"]) and sa_u["types"][sa_u["names"].index("Assembly-CSharp.dll")] == 16
-    # Application.Quit() di SteamManager.Awake jadi NOP, Quit(int) jadi pop+NOP; kelas lain & OnApplicationQuit tetap
-    cs_u = z.read(md + "Assembly-CSharp.dll")
-    assert len(cs_u) > len(dll_steam)
-    badan = [cs_u[o:o + l] for o, l in P.DotNetMeta(cs_u).badan_method()]
-    assert badan[0] == bytes.fromhex("1726") + b"\0" * 5 + bytes.fromhex("1626") + b"\0" * 4 + b"\x2a", badan[0].hex()
-    assert badan[1] == badan[2] == bytes.fromhex("280100000a2a")
-assert "SteamManager.Awake" in keluar_u.getvalue() and "NVIDIAModule" in keluar_u.getvalue()
-assert "Target data game diubah ke Android" in keluar_u.getvalue() and "aa/x.bundle" in keluar_u.getvalue()
-assert "hilang.bundle" in keluar_u.getvalue() and "API grafis" in keluar_u.getvalue() and "Lokasi simpanan" in keluar_u.getvalue()
-assert "Target 2 asset bundle" in keluar_u.getvalue(), keluar_u.getvalue()
-assert P.unity_tambal_api_grafis(US.buat_serialized_objek(13, [(141, b"\0" * 8 + struct.pack("<iii", 2, 21, 11))])) == {}
-assert P.unity_datapath_ke_persistent(US.buat_dll_steam())[1] == 0
-assert P.unity_katalog_android("bukan json", R, R) is None
-assert P.unity_tambal_orientasi(US.buat_serialized_objek(13, [(129, b"\1" * 44)])) == {}      # bukan pola PlayerSettings
 
 # 7d3) nama scene & alamat Addressables tidak ikut diterjemahkan di teks kode (dulu "Title" -> "Judul":
 # "Scene 'Judul' couldn't be loaded")
@@ -475,15 +280,8 @@ print("  ok: nama scene & alamat Addressables dilindungi dari terjemahan teks ko
 assert P.unity_letak_target(b"UnityFS" + b"\0" * 100) is None and P.unity_letak_target(b"\0" * 128) is None
 assert P.unity_letak_target(US.buat_serialized(19)[:128], 999) is None          # ukuran tidak cocok: bukan data Unity
 assert P.unity_letak_target(US.buat_serialized(13, 17)[:128])[1] == 13
-assert P.unity_lewati_quit_steam(b"MZ bukan dll") == (b"MZ bukan dll", [])
-assert P.unity_lewati_quit_steam(P.unity_lewati_quit_steam(dll_steam)[0])[1] == []      # sudah dilewati: tidak berubah lagi
-assert P.unity_gabung_scripting_assemblies("bukan json", "", set()) is None
-assert P.unity_gabung_boot_config("a=1\nhdr-display-enabled=1\n", "hdr-display-enabled=0\n")[0] == "hdr-display-enabled=0\na=1\n"
-d_log = P.diagnosa_log("E AndroidRuntime: FATAL EXCEPTION: main\nCaused by: android.content.res.Resources$NotFoundException: "
-                       "String resource ID #0x0\n\tat com.unity3d.player.UnityPlayer.GetGlViewContentDescription\n")
-assert any("Resource aplikasi" in j for j, _s, _b in d_log), d_log
 assert any("CRASH_NATIVE" in j or "native" in j for j, _s, _b in P.diagnosa_log("Keluar: x · Alasan keluar: CRASH_NATIVE (crash native)"))
-print("  ok: APK Unity (orientasi mendatar, API grafis, bundle & katalog Addressables, simpanan, ikon dari .exe, target data Android, paket resources.arsc, DLL paket dari game, boot.config, Steam Quit)")
+print("  ok: pembaca kepala data Unity, alasan keluar CRASH_NATIVE")
 
 # 7e) pembaca log porting (aturan lokal; AI tidak dipanggil di tes)
 log = ("I/Unity ( 1): Initialize engine version: 2019.4.31f1\nE/Unity ( 1): DllNotFoundException: steam_api64\n"
@@ -491,11 +289,11 @@ log = ("I/Unity ( 1): Initialize engine version: 2019.4.31f1\nE/Unity ( 1): DllN
        "F/libc ( 1): Fatal signal 11 (SIGSEGV)\nI/Unity ( 1): Loading libunity.so\n")
 judul = [j for j, _s, _b in P.diagnosa_log(log)]
 assert judul[0] == "Pustaka Windows tidak ada: steam_api64" and "Game memakai Steam" in judul
-assert "Versi DLL tidak cocok" in judul and "Shader tidak didukung HP" in judul and "Game tertutup paksa (crash)" in judul
+assert "Shader tidak didukung HP" in judul and "Game tertutup paksa (crash)" in judul
 assert P.diagnosa_log("I/Unity: Loading libunity.so\nI/Unity: ok") == []
 f_log = os.path.join(R, "log_uji.txt"); open(f_log, "w", encoding="utf-8").write(log)
 h = P.baca_log_porting(f_log, pakai_ai=False)
-assert len(h["aturan"]) == 5 and h["ai"] == ""
+assert len(h["aturan"]) == 4 and h["ai"] == ""
 print("  ok: pembaca log porting")
 
 # 7f) Ren'Py: pemilihan templat, pemeriksa templat, ganti paket di resources.arsc, perakit APK

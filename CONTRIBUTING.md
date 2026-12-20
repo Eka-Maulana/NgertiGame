@@ -64,7 +64,6 @@ python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 | `android/alat/` | `pngkecil.c` dan skrip build ffmpeg. |
 | `inti/` | Inti Rust `ngerti_core` (C ABI): `arsip.rs` (RGSS), `biner.rs` (XOR, pindai Unity), `kompresi.rs` (zstd, FastLZ), `glosarium.rs` (Aho-Corasick). Setiap fungsi wajib punya padanan Python yang hasilnya identik (`tests/tes_lanjut.py`). |
 | `tests/` | Uji regresi. |
-| `templat/unity_kosong/` | Proyek Unity kosong (skrip `NgertiTemplat.cs`) dan pencatat log Java; dibangun alur `.github/workflows/templat-unity.yml`. |
 | `templat/bangun_renpy.sh` | Membangun templat APK Ren'Py per versi dengan RAPT (headless); dipakai alur `.github/workflows/templat-renpy.yml`. |
 | `templat/gradle/cermin_maven.gradle` | Init script Gradle: Maven Central lewat cermin Google, dipakai `bangun_renpy.sh` selama build. |
 

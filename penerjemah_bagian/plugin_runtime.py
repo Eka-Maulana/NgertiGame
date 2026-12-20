@@ -36,11 +36,6 @@ PLUGIN_BAWAAN = {
         "nama": "Templat Android Godot", "jenis": "templat_versi", "engine": ["GODOT"], "status": "siap",
         "fungsi": "Templat resmi per versi Godot (3.x/4.x), diambil otomatis saat membuat APK (hanya bagian Android, ±90 MB).",
         "lisensi": "MIT", "sumber": "https://github.com/godotengine/godot-builds"},
-    "unity": {
-        "nama": "Templat Unity per versi", "jenis": "templat_versi", "engine": ["UNITY"], "status": "siap",
-        "fungsi": "Unity Mono: APK proyek kosong versi yang sama, dibuat otomatis oleh GitHub Actions (alur Templat Unity) "
-                  "lalu diunduh saat Porting. Bisa juga memakai templat buatan sendiri.",
-        "sumber": "https://github.com/Eka-Maulana/NgertiGame/actions/workflows/templat-unity.yml"},
     "mkxpz": {
         "nama": "mkxp-z (Android)", "jenis": "pemutar_luar", "engine": ["RGSS"], "status": "siap",
         "paket": "com.hatkid.mkxpz", "url": "https://github.com/BookerRues9/mkxp-z-android-reworked/releases",
@@ -324,70 +319,6 @@ def arsc_berkas_res(arsc, resid):
                 q += sz2
         pos += sz
     return out
-
-
-def arsc_paket(arsc):
-    """[(id_paket, nama_paket)] semua chunk paket di resources.arsc."""
-    out = []
-    if len(arsc) < 12 or struct.unpack_from("<H", arsc, 0)[0] != 0x0002:
-        return out
-    pos = struct.unpack_from("<H", arsc, 2)[0]
-    while pos + 8 <= len(arsc):
-        t, h, sz = struct.unpack_from("<HHI", arsc, pos)
-        if sz < 8:
-            break
-        if t == 0x0200 and pos + 12 + 256 <= len(arsc):
-            nama = arsc[pos + 12:pos + 12 + 256].decode("utf-16-le", "replace").split("\0", 1)[0]
-            out.append((struct.unpack_from("<I", arsc, pos + 8)[0], nama))
-        pos += sz
-    return out
-
-
-def arsc_cari_id(arsc, paket, tipe, nama):
-    """Tiruan Resources.getIdentifier(nama, tipe, paket) -> id resource, atau 0 bila tidak ada (untuk uji)."""
-    if len(arsc) < 12 or struct.unpack_from("<H", arsc, 0)[0] != 0x0002:
-        return 0
-    pos = struct.unpack_from("<H", arsc, 2)[0]
-    while pos + 8 <= len(arsc):
-        t, h, sz = struct.unpack_from("<HHI", arsc, pos)
-        if sz < 8:
-            break
-        if t == 0x0200:
-            pk = struct.unpack_from("<I", arsc, pos + 8)[0]
-            nm = arsc[pos + 12:pos + 268].decode("utf-16-le", "replace").split("\0", 1)[0]
-            tipe_off, _lt, kunci_off = struct.unpack_from("<III", arsc, pos + 268)
-            if nm == paket:
-                tipe_pool, kunci_pool = _pool_teks(arsc, pos + tipe_off), _pool_teks(arsc, pos + kunci_off)
-                q = pos + h
-                while q + 8 <= pos + sz:
-                    t2, h2, sz2 = struct.unpack_from("<HHI", arsc, q)
-                    if sz2 < 8:
-                        break
-                    if t2 == 0x0201 and arsc[q + 8] - 1 < len(tipe_pool) and tipe_pool[arsc[q + 8] - 1] == tipe:
-                        ty, flags = arsc[q + 8], arsc[q + 9]
-                        n_ent, e_awal = struct.unpack_from("<II", arsc, q + 12)
-                        tabel = q + h2
-                        for en in range(n_ent):
-                            if flags & 0x01:                      # sparse: (idx u16, off/4 u16)
-                                if en >= n_ent:
-                                    break
-                                i_, o_ = struct.unpack_from("<HH", arsc, tabel + 4 * en)
-                                idx, off = i_, o_ * 4
-                            elif flags & 0x02:                    # offset 16-bit
-                                o_ = struct.unpack_from("<H", arsc, tabel + 2 * en)[0]
-                                idx, off = en, (None if o_ == 0xFFFF else o_ * 4)
-                            else:
-                                o_ = struct.unpack_from("<I", arsc, tabel + 4 * en)[0]
-                                idx, off = en, (None if o_ == 0xFFFFFFFF else o_)
-                            if off is None:
-                                continue
-                            e = q + e_awal + off
-                            kunci = struct.unpack_from("<I", arsc, e + 4)[0]
-                            if kunci < len(kunci_pool) and kunci_pool[kunci] == nama:
-                                return pk << 24 | ty << 16 | idx
-                    q += sz2
-        pos += sz
-    return 0
 
 
 def arsc_atur_bool(arsc, nama, nilai):
