@@ -527,6 +527,56 @@ def apk_berubah(pr, info):
     return ubah
 
 
+def lapisan_apk_web(pr, ubah, opsi=None):
+    """Game web (RPG Maker MV/MZ, TyranoScript) dari APK: pasang lapisan yang sama dengan APK dari game PC
+    (gamepad virtual + tombol Atur, menu game, perbaikan garis tileset, mode layar) ke index.html game.
+    -> {rel: path berkas hasil} untuk ikut dikemas. Pengaturan "APK dari game PC" dipakai; {} bila tidak dipasang."""
+    opsi = opsi or {}
+    if pr.engine not in MESIN_WEB or not getattr(pr, "root", None):
+        return {}
+    rel_root = os.path.relpath(pr.root, pr.folder).replace(os.sep, "/")
+    rel_root = "" if rel_root == "." else rel_root + "/"
+    rel_html = next((r for r in ([rel_root + "index.html"] + [k for k in ubah if k.lower() == (rel_root + "index.html").lower()])
+                     if os.path.isfile(os.path.join(pr.folder, *r.split("/")))), None)
+    if not rel_html:
+        return {}
+    rpgm = pr.engine in ("MV", "MZ")
+    pasang = opsi.get("lapisan")
+    if pasang is None:
+        isi = "gamepad virtual + tombol Atur, menu game" if rpgm else "menu game (galeri CG, FPS)"
+        pasang = tanya(f"Pasang lapisan NgertiGame ({isi}) seperti APK dari game PC? (y/n)", "y").lower().startswith("y")
+    if not pasang:
+        return {}
+    layar = opsi.get("layar") or SET.get("apk_mode_layar", "normal")
+    render = opsi.get("render") or SET.get("mode_render_apk", "tajam")
+    fix_tile = SET.get("fix_garis_hitam_webview", True)
+    kontrol = opsi.get("kontrol") or SET.get("apk_mode_kontrol", "gamepad")
+    pad_cfg = konfigurasi_pad(dict(opsi, kontrol=kontrol, layar=layar)) if rpgm and kontrol != "mati" else None
+    menu_cfg = konfigurasi_menu_ringan(dict({"menu_ringan": True}, **opsi), pr.engine, pr.root)
+    asal = ubah.get(rel_html) or os.path.join(pr.folder, *rel_html.split("/"))
+    html = sisip_ocg_web(_baca_byte(asal), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg)
+    d = os.path.join(pr.kerja, "_lapisan_apk")
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    out = {}
+
+    def simpan(rel, data):
+        f = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, "wb") as fh:
+            fh.write(data)
+        out[rel] = f
+    simpan(rel_html, html)
+    if pad_cfg is not None:
+        simpan(rel_root + "js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"))
+    if menu_cfg is not None:
+        simpan(rel_root + "js/ocg_menu.js", JS_OCG_MENU.encode("utf-8"))
+    print("  Lapisan NgertiGame dipasang: " + ", ".join(
+        x for x in ((f"gamepad ({pad_cfg['controlMode']}) + tombol Atur" if pad_cfg else ""),
+                    ringkas_menu_ringan(menu_cfg), (f"render {render}" if fix_tile else ""), f"layar {layar}") if x))
+    return out
+
+
 def aksi_kemas_apk(pr):
     """Bangun APK baru (atau .apks + OBB) dari APK asli + file yang diubah, lalu tanda tangani."""
     f_info = os.path.join(pr.folder, APK_INFO)
@@ -550,6 +600,7 @@ def aksi_kemas_apk(pr):
         if kompres:
             print(f"  Memakai {len(kompres)} file media hasil kompres sebelumnya.")
     kompres = kompres or {}
+    ubah.update(lapisan_apk_web(pr, ubah))
     if not ubah and not kompres:
         print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).")
         return False
@@ -2880,7 +2931,7 @@ def aksi_apk_web(pr, opsi=None):
     # satu menu game (galeri, gold, FPS, dan cheat untuk MV/MZ). Opsi lama "cheat" saja ikut menyalakan menu.
     if "menu_ringan" not in opsi and not SET.get("apk_menu_ringan", False) and not (rpgm and opsi.get("cheat")):
         isi_menu = "buka galeri, +gold, tampilan & batas FPS" if rpgm else "buka galeri CG, tampilan FPS"
-        opsi = dict(opsi, menu_ringan=tanya(f"Tambahkan menu game ({isi_menu})? (y/n)", "n").lower().startswith("y"))
+        opsi = dict(opsi, menu_ringan=tanya(f"Tambahkan menu game ({isi_menu})? (y/n)", "y").lower().startswith("y"))
     if rpgm and "cheat" not in opsi and not SET.get("apk_cheat", False) and \
             opsi.get("menu_ringan", SET.get("apk_menu_ringan", False)):
         opsi = dict(opsi, cheat=tanya("Isi juga cheat di menu (god mode, tembus tembok, pulihkan party, +10 level)? (y/n)",

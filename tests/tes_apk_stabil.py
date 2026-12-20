@@ -175,6 +175,40 @@ shutil.rmtree(kecil, ignore_errors=True)
 pr.pulihkan_semua()
 print("  ok: APK dari salinan _android memakai teks hasil Inject terbaru (media tetap versi kecil)")
 
+# ---------- APK hasil terjemahan (RPG Maker MV/MZ, Tyrano dari APK) memakai lapisan yang sama dengan APK dari game PC ----------
+apk_mv = os.path.join(R, "GameMvAndroid.apk")
+with zipfile.ZipFile(apk_mv, "w") as z:
+    z.writestr("AndroidManifest.xml", axml_mini(["manifest", "com.contoh.mv", "Game"]))
+    z.writestr("classes.dex", b"dex\n035\0")
+    z.writestr("assets/www/index.html", "<!DOCTYPE html><html><head></head><body><script src='js/main.js'></script></body></html>")
+    z.writestr("assets/www/js/main.js", "")
+    z.writestr("assets/www/js/plugins.js", "var $plugins = [];")
+    z.writestr("assets/www/js/rpg_managers.js", INTI_MV)
+    z.writestr("assets/www/data/System.json", '{"gameTitle": "Uji APK", "switches": ["", "CG Galeri 1"]}')
+f_mv = os.path.join(R, "GameMvAndroid_apk")
+P.apk_bongkar(apk_mv, f_mv)
+pr = P.siapkan_game(f_mv)
+assert pr.engine == "MV", pr.engine
+P.SET.update(apk_mode_kontrol="gamepad", apk_cheat=True)
+buf = io.StringIO()
+stdin_lama, sys.stdin = sys.stdin, io.StringIO("")            # semua pertanyaan memakai jawaban bawaan
+try:
+    with contextlib.redirect_stdout(buf):
+        assert P.aksi_kemas_apk(pr), buf.getvalue()[-1500:]
+finally:
+    sys.stdin = stdin_lama
+assert "Lapisan NgertiGame dipasang: gamepad (gamepad) + tombol Atur, menu game" in buf.getvalue(), buf.getvalue()[-1500:]
+with zipfile.ZipFile(os.path.join(P.DIR_APK_HASIL, "GameMvAndroid_id.apk")) as z:
+    html_k = z.read("assets/www/index.html")
+    assert b"<!-- OCG_PAD -->" in html_k and b"<!-- OCG_MENU -->" in html_k and b'"cheat": true' in html_k
+    assert z.read("assets/www/js/ocg_gamepad.js") == P.JS_OCG_GAMEPAD.encode() and z.read("assets/www/js/ocg_menu.js")
+    assert z.read("assets/www/js/main.js") == b""
+assert open(os.path.join(f_mv, "www", "index.html"), "rb").read().count(b"OCG_") == 0      # folder game tidak diubah
+assert P.lapisan_apk_web(pr, {}, {"lapisan": False}) == {}
+assert set(P.lapisan_apk_web(pr, {}, {"lapisan": True, "kontrol": "mati"})) == {"www/index.html", "www/js/ocg_menu.js"}
+P.SET.update(apk_cheat=False)
+print("  ok: Buat APK hasil terjemahan (MV dari APK) memasang gamepad, tombol Atur dan menu game")
+
 # ---------- Unity: .resS/.resource/bundle tanpa kompresi ----------
 for n in ("assets/bin/Data/sharedassets0.assets.resS", "assets/bin/Data/sharedassets0.resource", "assets/hd.bundle",
           "assets/x.unity3d", "assets/bin/Data/Video.RESS"):
