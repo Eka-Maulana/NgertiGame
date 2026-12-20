@@ -436,8 +436,9 @@ def _periksa_unity(lap, root):
     lap["peringatan"].append("Shader PC (DirectX) belum tentu tampil di HP: shader bawaan diganti versi Android dari templat, "
                              "tetapi shader buatan game bisa tampil hitam/pink. Game 2D/visual novel peluangnya paling besar.")
     lap["putusan"] = "bersyarat"
-    lap["info"].append(f"Butuh templat: APK proyek Unity KOSONG versi {lap['versi'] or 'yang sama'} (Mono, ARM64) yang Anda "
-                       "buat sendiri di Unity Hub. Templat Unity tidak boleh disebarkan, jadi tidak bisa diunduh otomatis.")
+    lap["info"].append(f"Butuh templat: APK proyek Unity kosong versi {lap['versi'] or 'yang sama'} (Mono). Diunduh otomatis "
+                       "bila sudah dibuat lewat alur GitHub 'Templat Unity'. Unity Mono di HP hanya 32-bit (ARMv7): "
+                       "HP tanpa dukungan aplikasi 32-bit tidak bisa memasang hasilnya.")
 
 
 # ----- LÖVE -----
@@ -1719,7 +1720,20 @@ ATURAN_LOG = [
      "Shader game hanya dibuat untuk DirectX (PC). Tampilan bisa pink/hitam; tidak bisa diperbaiki tanpa proyek asli game."),
     (r"(?i)(OutOfMemory|Could not allocate memory|failed to allocate)", "Memori HP tidak cukup",
      "Game butuh RAM lebih besar dari yang tersedia. Tutup aplikasi lain, kecilkan tekstur (Kompres), atau coba di HP dengan RAM lebih besar."),
-    (r"(?i)(FATAL EXCEPTION|SIGSEGV|signal 11|Fatal signal|backtrace:)", "Game tertutup paksa (crash)",
+    (r"Resources\$NotFoundException: String resource ID #0x0", "Resource aplikasi tidak ditemukan saat dibuka",
+     "Pemutar Unity mencari teks resource menurut nama paket, tetapi nama paket di resources.arsc masih milik templat. "
+     "APK ini dibuat NgertiGame versi lama: perbarui NgertiGame, lalu buat ulang APK game lewat Porting."),
+    (r"Alasan keluar: CRASH_NATIVE", "Crash native (catatan Android)",
+     "Proses mati di kode native (libunity/libmono/plugin). Lihat bagian 'tombstone' di log: nama pustaka dan fungsi "
+     "terakhir menunjukkan bagian yang gagal. Penyebab umum: templat beda versi, data game tidak cocok, memori."),
+    (r"Alasan keluar: EXIT_SELF", "Game menutup dirinya sendiri",
+     "Game memanggil Application.Quit (sering pemeriksaan Steam/DRM). NgertiGame melewati Quit di kelas Steam; "
+     "bila tetap tertutup, pemeriksaan ada di bagian lain kode game."),
+    (r"Alasan keluar: LOW_MEMORY", "Ditutup Android karena memori habis",
+     "Game butuh RAM lebih besar. Tutup aplikasi lain, kecilkan tekstur (Kompres), atau coba di HP dengan RAM lebih besar."),
+    (r"\[Steamworks\.NET\][^\n]*(Could not load|SteamAPI_Init|RestartAppIfNecessary)", "Steam tidak tersedia",
+     "Game mencoba memuat Steam. Bila game lalu tertutup, buat ulang APK dengan NgertiGame terbaru (Quit di kelas Steam dilewati)."),
+    (r"(?i)(FATAL EXCEPTION|SIGSEGV|signal 11|Fatal signal|backtrace:|== CRASH Java)", "Game tertutup paksa (crash)",
      "Crash di dalam mesin. Penyebab umum: templat beda versi, HP 64-bit tanpa dukungan 32-bit (templat Mono hanya ARMv7), atau DLL native Windows."),
     (r"(?i)(UnauthorizedAccessException|DirectoryNotFoundException|IOException)[^\n]*([A-Z]:\\|\\\\)", "Game memakai alamat folder Windows",
      "Kode game menulis/membaca alamat seperti C:\\... yang tidak ada di Android (biasanya simpanan/konfigurasi). Perlu perbaikan di kode game."),
@@ -1831,6 +1845,160 @@ def nama_apk_unity(rel):
     return "assets/bin/Data/" + rel
 
 
+# DLL yang dibuat per platform oleh mesin Unity (pengikat ke libunity & pustaka kelas Mono): pakai versi Android
+# dari templat. DLL paket (UnityEngine.UI, Unity.TextMeshPro, Unity.Timeline, Newtonsoft.Json, ...) mengikuti
+# versi paket GAME, bukan versi bawaan proyek kosong: tata letak data MonoBehaviour game ditulis menurut DLL itu,
+# jadi DLL paket selalu diambil dari game.
+RE_DLL_MESIN_UNITY = re.compile(r"(?i)^(UnityEngine(\.\w+Module)?|mscorlib|netstandard|System(\.[\w.]+)?|Mono\.[\w.]+|"
+                                r"Microsoft\.[\w.]+)\.dll$")
+RE_MODUL_MESIN_UNITY = re.compile(r"(?i)^UnityEngine\.\w+Module\.dll$")
+# Kunci boot.config yang khusus PC (grafis DirectX, VR, jendela, debugger) tidak dibawa ke HP.
+_BOOT_KHUSUS_PC = ("gfx-", "vr-", "xr-", "hdr-", "wait-for-native-debugger", "player-connection", "single-instance",
+                   "window-", "force-", "headless", "android")
+
+
+def unity_dll_dari_templat(nama, managed_tpl):
+    """True bila DLL Managed ini memakai versi Android dari templat (mesin & pustaka sistem yang ada di templat)."""
+    return nama in managed_tpl and bool(RE_DLL_MESIN_UNITY.match(nama))
+
+
+def unity_dll_khusus_pc(nama, managed_tpl):
+    """Modul mesin yang hanya ada di build PC (mis. UnityEngine.NVIDIAModule.dll): tidak punya pasangan di libunity HP."""
+    return nama not in managed_tpl and bool(RE_MODUL_MESIN_UNITY.match(nama))
+
+
+def unity_gabung_boot_config(teks_game, teks_tpl):
+    """boot.config untuk HP: kunci templat (Android) menang; kunci game ikut kecuali yang khusus PC.
+    -> (teks, [kunci game yang dibuang])."""
+    def urai(t):
+        out = {}
+        for b in (t or "").splitlines():
+            if "=" in b and b.strip():
+                k, v = b.split("=", 1)
+                out[k.strip()] = v.strip()
+        return out
+    tpl, game = urai(teks_tpl), urai(teks_game)
+    hasil, dibuang = dict(tpl), []
+    for k, v in game.items():
+        if k in tpl:
+            continue
+        if k.lower().startswith(_BOOT_KHUSUS_PC):
+            dibuang.append(k)
+            continue
+        hasil[k] = v
+    return "".join(f"{k}={v}\n" for k, v in hasil.items()), dibuang
+
+
+def unity_gabung_scripting_assemblies(teks_game, teks_tpl, ada):
+    """ScriptingAssemblies.json untuk HP: daftar game, tanpa DLL yang tidak ikut ke APK (modul khusus PC),
+    ditambah modul mesin Android dari templat yang tidak ada di daftar game (mis. AndroidJNIModule).
+    `ada` = nama DLL yang ada di Managed APK. -> teks JSON, atau None bila daftar game tidak terbaca."""
+    try:
+        g = json.loads(teks_game)
+        names, types = list(g["names"]), list(g["types"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    try:
+        t = json.loads(teks_tpl) if teks_tpl else {}
+        t_names, t_types = list(t.get("names", [])), list(t.get("types", []))
+    except (ValueError, AttributeError, TypeError):
+        t_names, t_types = [], []
+    out_n, out_t = [], []
+    for i, n in enumerate(names):
+        if n in ada and n not in out_n:
+            out_n.append(n)
+            out_t.append(types[i] if i < len(types) else 2)
+    for i, n in enumerate(t_names):
+        if n not in out_n and n in ada and RE_DLL_MESIN_UNITY.match(n):
+            out_n.append(n)
+            out_t.append(t_types[i] if i < len(t_types) else 2)
+    return json.dumps({"names": out_n, "types": out_t}, separators=(",", ":"))
+
+
+def _il_jalan(d, mulai, panjang):
+    """Instruksi IL satu badan method -> [(posisi, opcode, panjang_instruksi)]. ValueError bila tak terbaca pasti."""
+    out, p, akhir = [], mulai, mulai + panjang
+    while p < akhir:
+        op = d[p]
+        if op == 0xFE:
+            n = _IL2.get(d[p + 1])
+            if n is None:
+                raise ValueError(f"opcode IL FE {d[p + 1]:02X} tidak dikenal")
+            out.append((p, 0xFE00 | d[p + 1], 2 + n))
+            p += 2 + n
+            continue
+        if op == 0x45:
+            k = struct.unpack_from("<I", d, p + 1)[0]
+            out.append((p, op, 5 + 4 * k))
+            p += 5 + 4 * k
+            continue
+        n = _IL1.get(op)
+        if n is None:
+            raise ValueError(f"opcode IL {op:02X} tidak dikenal")
+        out.append((p, op, 1 + n))
+        p += 1 + n
+    if p != akhir:
+        raise ValueError("badan method tidak berakhir di batas instruksi")
+    return out
+
+
+def unity_lewati_quit_steam(data):
+    """Game PC dengan Steamworks.NET (SteamManager) memanggil Application.Quit() bila steam_api tidak bisa dimuat,
+    jadi di HP game langsung menutup diri. Panggilan Application.Quit() di dalam kelas bernama *Steam* diganti NOP
+    (Quit(int) -> pop + NOP), selain itu tidak ada yang berubah (ukuran & offset tetap).
+    -> (data_baru, ['Kelas.Method', ...]); data tidak berubah bila tidak ada yang cocok/terbaca."""
+    try:
+        m = DotNetMeta(data)
+    except (ValueError, struct.error, IndexError):
+        return data, []
+    quit_tok = {}
+    for i, r in enumerate(m.tabel.get(0x0A, []), 1):
+        try:
+            tab, idx = m.kode("MemberRefParent", r[0])
+            if tab != 1 or m.s(r[1]) != "Quit" or m.nama_tipe(1, idx) != ("UnityEngine", "Application"):
+                continue
+            sig = m.blob(r[2])
+        except (IndexError, ValueError, struct.error):
+            continue
+        if sig == b"\x00\x00\x01":
+            quit_tok[0x0A000000 | i] = b"\x00" * 5                      # call Quit()      -> 5x nop
+        elif sig == b"\x00\x01\x01\x08":
+            quit_tok[0x0A000000 | i] = b"\x26" + b"\x00" * 4            # call Quit(int)   -> pop + 4x nop
+    if not quit_tok:
+        return data, []
+    td, md = m.tabel.get(2, []), m.tabel.get(6, [])
+    baru, diubah = bytearray(data), []
+    for ti, r in enumerate(td, 1):
+        ns, nm = m.nama_tipe(2, ti)
+        if "steam" not in f"{ns}.{nm}".lower():
+            continue
+        awal = r[5]
+        akhir = td[ti][5] if ti < len(td) else len(md) + 1
+        for mi in range(awal, min(akhir, len(md) + 1)):
+            rva, nama_m = md[mi - 1][0], m.s(md[mi - 1][3])
+            if not rva or re.search(r"(?i)quit|exit", nama_m):
+                continue
+            try:
+                o = m.off(rva)
+                h = data[o]
+                if h & 3 == 2:
+                    mulai, panjang = o + 1, h >> 2
+                elif h & 3 == 3:
+                    mulai, panjang = o + (struct.unpack_from("<H", data, o)[0] >> 12) * 4, struct.unpack_from("<I", data, o + 4)[0]
+                else:
+                    continue
+                ins = _il_jalan(data, mulai, panjang)
+            except (ValueError, struct.error, IndexError):
+                continue
+            for p, op, n in ins:
+                if op == 0x28 and n == 5:
+                    tok = struct.unpack_from("<I", data, p + 1)[0]
+                    if tok in quit_tok:
+                        baru[p:p + 5] = quit_tok[tok]
+                        diubah.append(f"{nm}.{nama_m}")
+    return (bytes(baru), sorted(set(diubah))) if diubah else (data, [])
+
+
 def aksi_apk_unity(folder, opsi=None):
     """Unity Mono (PC) -> APK: data game (<Game>_Data) dipindah ke assets/bin/Data templat Unity versi sama.
     Berkas bawaan Unity (unity default resources, unity_builtin_extra) memakai versi Android dari templat."""
@@ -1869,27 +2037,82 @@ def aksi_apk_unity(folder, opsi=None):
     man = axml_atur_label(man, nama_app)
     pertahankan = {"unity default resources", "unity_builtin_extra"}
     with zipfile.ZipFile(tpl) as z:
-        managed_tpl = {os.path.basename(n) for n in z.namelist() if n.startswith("assets/bin/Data/Managed/") and n.endswith(".dll")}
-    tambah, dipakai, n, total, dilewati = [], set(), 0, 0, 0
+        nama_tpl = set(z.namelist())
+        managed_tpl = {os.path.basename(n) for n in nama_tpl if n.startswith("assets/bin/Data/Managed/") and n.endswith(".dll")}
+        baca_tpl = lambda n: z.read(n).decode("utf-8", "replace") if n in nama_tpl else ""
+        boot_tpl = baca_tpl("assets/bin/Data/boot.config")
+        sa_tpl = baca_tpl("assets/bin/Data/ScriptingAssemblies.json")
+        arsc = z.read("resources.arsc") if "resources.arsc" in nama_tpl else b""
+    # UnityPlayer mencari string resource menurut nama dengan getPackageName(): nama paket tabel resource harus
+    # ikut diganti, kalau tidak game tertutup saat dibuka (Resources$NotFoundException: String resource ID #0x0).
+    # (Sama seperti porting Ren'Py.)
+    ganti_lain = {}
+    if arsc:
+        try:
+            ganti_lain["resources.arsc"] = arsc_ganti_paket(arsc, paket_asli, paket)
+        except (ValueError, struct.error) as e:
+            print(f"  [!] resources.arsc templat tidak bisa disesuaikan ({e}); paket di tabel: "
+                  + (", ".join(nm_ for _i, nm_ in arsc_paket(arsc)) or "-"))
+    tambah, dipakai, n, total = [], set(), 0, 0
+    dari_tpl, khusus_pc, managed_apk, steam = [], [], set(managed_tpl), []
+    boot_game = sa_game = None
     for akar, ds, fs in os.walk(data):
         rel_akar = os.path.relpath(akar, data).replace(os.sep, "/")
-        if rel_akar.split("/")[0] in ("Plugins", "MonoBleedingEdge", "Mono", "il2cpp_data"):
+        if rel_akar.split("/")[0] in ("Plugins", "MonoBleedingEdge", "Mono", "il2cpp_data", "UnitySubsystems"):
             ds[:] = []
             continue
         for f in fs:
             rel = f if rel_akar == "." else f"{rel_akar}/{f}"
+            p = os.path.join(akar, f)
             if f in pertahankan or f.lower().endswith((".pdb", ".exe", ".dll.mdb")):
                 continue
-            # DLL mesin & pustaka sistem (UnityEngine*, mscorlib, System*) dibuat per platform: pakai versi Android templat
-            if rel_akar == "Managed" and f in managed_tpl and not f.startswith("Assembly-"):
-                dilewati += 1
+            if rel == "boot.config":
+                boot_game = open(p, encoding="utf-8", errors="replace").read()
+                continue
+            if rel == "ScriptingAssemblies.json":
+                sa_game = open(p, encoding="utf-8", errors="replace").read()
                 continue
             nm = nama_apk_unity(rel)
-            p = os.path.join(akar, f)
+            if rel_akar == "Managed" and f.lower().endswith(".dll"):
+                # DLL mesin & pustaka sistem dibuat per platform: pakai versi Android templat. DLL paket & kode game dari game.
+                if unity_dll_dari_templat(f, managed_tpl):
+                    dari_tpl.append(f)
+                    continue
+                if unity_dll_khusus_pc(f, managed_tpl):
+                    khusus_pc.append(f)
+                    continue
+                managed_apk.add(f)
+                if opsi.get("steam_quit", True):
+                    with open(p, "rb") as fh:
+                        isi = fh.read()
+                    if b"Steam" in isi and b"Quit" in isi:
+                        isi_baru, ubah = unity_lewati_quit_steam(isi)
+                        if ubah:
+                            steam += ubah
+                            tambah.append(_entri_baru(nm, isi_baru, _metode_zip_apk(nm, 8), (33, 0)))
+                            dipakai.add(nm)
+                            n += 1
+                            total += len(isi_baru)
+                            continue
             tambah.append(lambda nm=nm, p=p: _entri_dari_berkas(nm, p, _metode_zip_apk(nm, 8)))
             dipakai.add(nm)
             n += 1
             total += os.path.getsize(p)
+    if boot_game is not None or boot_tpl:
+        boot, boot_buang = unity_gabung_boot_config(boot_game or "", boot_tpl)
+        tambah.append(_entri_baru("assets/bin/Data/boot.config", boot.encode(), 8, (33, 0)))
+        dipakai.add("assets/bin/Data/boot.config")
+        if boot_buang:
+            print("  boot.config: pengaturan khusus PC tidak dibawa (" + ", ".join(boot_buang[:6]) + ")")
+    if sa_game is not None:
+        sa = unity_gabung_scripting_assemblies(sa_game, sa_tpl, managed_apk)
+        if sa is not None:
+            tambah.append(_entri_baru("assets/bin/Data/ScriptingAssemblies.json", sa.encode(), 8, (33, 0)))
+            dipakai.add("assets/bin/Data/ScriptingAssemblies.json")
+        else:
+            print("  [!] ScriptingAssemblies.json game tidak terbaca: dipakai apa adanya.")
+            tambah.append(_entri_baru("assets/bin/Data/ScriptingAssemblies.json", sa_game.encode(), 8, (33, 0)))
+            dipakai.add("assets/bin/Data/ScriptingAssemblies.json")
 
     def buang(nm):
         if nm in dipakai:
@@ -1899,9 +2122,14 @@ def aksi_apk_unity(folder, opsi=None):
         return os.path.basename(nm) not in pertahankan     # data proyek kosong templat (level0, sharedassets0, ...)
     atur = {"engine": "UNITY", "versi_unity": lap["versi"], "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI}
     tambah.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode(), 8, (33, 0)))
+    if khusus_pc:
+        print("  Modul mesin khusus PC tidak dibawa: " + ", ".join(khusus_pc[:5]) + ("..." if len(khusus_pc) > 5 else ""))
+    if steam:
+        print("  Steam: Application.Quit di " + ", ".join(steam[:4]) + " dilewati (game tidak menutup diri karena Steam tidak ada di HP).")
     ok = _rakit_apk_templat(tpl, man, nama_app, _ikon_dari_folder(data, folder), tambah, file_apk_porting(folder), buang=buang,
                             info_cetak=f"  {n} file game ({fmt_ukuran(total)}) · Unity {lap['versi']} · paket {paket}"
-                            + (f" · {dilewati} DLL mesin memakai versi Android" if dilewati else ""))
+                            + (f" · {len(dari_tpl)} DLL mesin memakai versi Android" if dari_tpl else ""),
+                            ganti_lain=ganti_lain)
     if ok:
         print("Uji di HP: bila layar hitam/pink, shader game tidak punya versi Android (lihat catatan pemeriksaan).")
     return ok

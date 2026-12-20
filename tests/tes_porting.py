@@ -254,7 +254,130 @@ assert "add-mask" in isi_alur and "MethodParameters" in isi_alur and "_templat_a
 pj = open(os.path.join(os.path.dirname(D), "templat", "unity_kosong", "pencatat", "src", "id", "ngertigame",
                        "catat", "Pencatat.java"), encoding="utf-8").read()
 assert not re.search(r"new\s+[\w.]+\s*\([^;{]*\)\s*\{", pj) and "->" not in pj and "::" not in pj
+# Pencatat menangkap crash yang mematikan proses seketika: tulis segera, penjaga crash Java, alasan keluar Android
+# (tombstone crash native di Android 12) pada jalan berikutnya.
+assert "setDefaultUncaughtExceptionHandler" in pj and "getHistoricalProcessExitReasons" in pj and "getTraceInputStream" in pj
+assert "Thread.sleep(1500)" not in pj and "Alasan keluar: " in pj and "SDK_INT >= 30" in pj
 print("  ok: templat Unity per versi")
+
+
+def axml_mini(strings):
+    isi, offs = bytearray(), []
+    for s_ in strings:
+        offs.append(len(isi))
+        b = s_.encode("utf-8")
+        isi += bytes([len(s_), len(b)]) + b + b"\0"
+    while len(isi) % 4:
+        isi += b"\0"
+    s_start = 28 + 4 * len(strings)
+    pool = struct.pack("<HHIIIIII", 0x0001, 28, s_start + len(isi), len(strings), 0, 0x100, s_start, 0) + \
+        struct.pack(f"<{len(strings)}I", *offs) + bytes(isi)
+    elemen = b""
+    for el, attr in (("manifest", [("package", 2)]), ("application", [("label", len(strings) - 1)])):
+        if el not in strings:
+            continue
+        ext = struct.pack("<IIHHHHHH", 0xFFFFFFFF, strings.index(el), 20, 20, len(attr), 0, 0, 0)
+        for an, v in attr:
+            ext += struct.pack("<IIIHBBI", 0xFFFFFFFF, strings.index(an), v, 8, 0, 0x03, v)
+        elemen += struct.pack("<HHIII", 0x0102, 16, 16 + len(ext), 1, 0xFFFFFFFF) + ext
+    return struct.pack("<HHI", 0x0003, 8, 8 + len(pool) + len(elemen)) + pool + elemen
+
+
+# 7d2) APK Unity dari templat: nama paket resources.arsc ikut diganti (UnityPlayer memanggil
+# getIdentifier("game_view_content_description", "string", getPackageName()); dulu id 0 -> game tertutup saat dibuka),
+# DLL paket dari game, modul khusus PC & UnitySubsystems tidak dibawa, boot.config & ScriptingAssemblies.json
+# disesuaikan, Application.Quit di kelas Steam dilewati.
+sys.path.insert(0, D)
+import apk_unity_sintetis as US
+PK_TPL = "com.ngertigame.templatunity"
+tpl_u = os.path.join(R, "_tpl_unity_2021.apk")
+with zipfile.ZipFile(tpl_u, "w") as z:
+    z.writestr("AndroidManifest.xml", axml_mini(["manifest", "package", PK_TPL, PK_TPL + ".ngertipencatat", "application", "label",
+                                                  "com.unity3d.player.UnityPlayerActivity", "Templat Unity"]))
+    z.writestr("resources.arsc", US.buat_arsc(PK_TPL, {"app_name": "Templat Unity", "game_view_content_description": "Game view"}))
+    z.writestr("classes.dex", b"dex\n035")
+    z.writestr("lib/armeabi-v7a/libunity.so", b"\x7fELF" + b"\0" * 64 + b"2021.3.17f1_abc")
+    z.writestr("lib/armeabi-v7a/libmonobdwgc-2.0.so", b"\x7fELF")
+    z.writestr("assets/bin/Data/boot.config", "wait-for-native-debugger=0\nandroidStartInFullscreen=1\ngc-max-time-slice=3\n")
+    z.writestr("assets/bin/Data/ScriptingAssemblies.json", json.dumps({
+        "names": ["UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.AndroidJNIModule.dll", "UnityEngine.UI.dll",
+                  "Unity.TextMeshPro.dll", "Unity.Services.Core.dll"], "types": [2, 2, 2, 16, 16, 16]}))
+    for f in ("unity default resources", "Resources/unity_builtin_extra", "level0", "unity_app_guid"):
+        z.writestr("assets/bin/Data/" + f, b"tpl")
+    for f in ("UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.AndroidJNIModule.dll", "UnityEngine.UI.dll",
+              "Unity.TextMeshPro.dll", "Unity.Services.Core.dll", "mscorlib.dll", "System.Core.dll"):
+        z.writestr("assets/bin/Data/Managed/" + f, b"MZtpl")
+gu = os.path.join(R, "_u", "PanasUnity"); gd = os.path.join(gu, "PanasUnity_Data")
+for sub in ("Managed", "Plugins/x86_64", "Resources", "UnitySubsystems/OpenVR", "StreamingAssets"):
+    os.makedirs(os.path.join(gd, sub))
+open(os.path.join(gd, "globalgamemanagers"), "wb").write(b"\0" * 20 + b"2021.3.17f1\0" + b"\0" * 64)
+open(os.path.join(gd, "level0"), "wb").write(b"game-level0")
+open(os.path.join(gd, "boot.config"), "w").write("gfx-enable-gfx-jobs=1\ngfx-enable-native-gfx-jobs=1\n"
+                                                 "wait-for-native-debugger=1\nvr-enabled=0\nbuild-guid=abc123\n")
+open(os.path.join(gd, "ScriptingAssemblies.json"), "w").write(json.dumps({
+    "names": ["UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.NVIDIAModule.dll", "UnityEngine.UI.dll",
+              "Unity.TextMeshPro.dll", "com.rlabrecque.steamworks.net.dll", "Assembly-CSharp.dll"],
+    "types": [2, 2, 2, 16, 16, 16, 16]}))
+for f in ("UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.NVIDIAModule.dll", "UnityEngine.UI.dll",
+          "Unity.TextMeshPro.dll", "com.rlabrecque.steamworks.net.dll", "mscorlib.dll"):
+    open(os.path.join(gd, "Managed", f), "wb").write(b"MZgame")
+dll_steam = US.buat_dll_steam()
+open(os.path.join(gd, "Managed", "Assembly-CSharp.dll"), "wb").write(dll_steam)
+open(os.path.join(gd, "Plugins", "x86_64", "steam_api64.dll"), "wb").write(b"MZ")
+open(os.path.join(gd, "UnitySubsystems", "OpenVR", "UnitySubsystemsManifest.json"), "w").write("{}")
+open(os.path.join(gd, "Resources", "unity default resources"), "wb").write(b"pc")
+open(os.path.join(gd, "StreamingAssets", "data.txt"), "w").write("x")
+lama_tt = P._tandatangani
+P._tandatangani = lambda p: True
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as keluar_u:
+        assert P.aksi_apk_unity(gu, {"templat": tpl_u, "nama": "Panas"}), "APK Unity gagal dibuat"
+finally:
+    P._tandatangani = lama_tt
+apk_u = P.file_apk_porting(gu)
+with zipfile.ZipFile(apk_u) as z:
+    nm_u = set(z.namelist())
+    arsc_u = z.read("resources.arsc")
+    paket_u = P.nama_paket_game("PanasUnity")
+    assert [n for _i, n in P.arsc_paket(arsc_u)] == [paket_u], P.arsc_paket(arsc_u)
+    assert P.arsc_cari_id(arsc_u, paket_u, "string", "game_view_content_description") == 0x7F010001
+    assert P.arsc_cari_id(z.read("resources.arsc"), PK_TPL, "string", "game_view_content_description") == 0
+    assert z.getinfo("resources.arsc").compress_type == 0
+    assert paket_u in P.axml_string(z.read("AndroidManifest.xml"))
+    md = "assets/bin/Data/Managed/"
+    # mesin & pustaka sistem: versi Android templat; paket & kode game: versi game
+    for f in ("UnityEngine.dll", "UnityEngine.CoreModule.dll", "mscorlib.dll", "UnityEngine.AndroidJNIModule.dll", "System.Core.dll"):
+        assert z.read(md + f) == b"MZtpl", f
+    for f in ("UnityEngine.UI.dll", "Unity.TextMeshPro.dll", "com.rlabrecque.steamworks.net.dll"):
+        assert z.read(md + f) == b"MZgame", f
+    assert md + "UnityEngine.NVIDIAModule.dll" not in nm_u
+    assert sum(1 for n in z.namelist() if n == md + "UnityEngine.UI.dll") == 1
+    assert not any("UnitySubsystems" in n or "steam_api" in n or "Plugins/" in n for n in nm_u)
+    assert z.read("assets/bin/Data/level0") == b"game-level0" and z.read("assets/data.txt") == b"x"
+    assert z.read("assets/bin/Data/unity default resources") == b"tpl"
+    boot_u = z.read("assets/bin/Data/boot.config").decode()
+    assert "androidStartInFullscreen=1" in boot_u and "build-guid=abc123" in boot_u and "wait-for-native-debugger=0" in boot_u
+    assert "gfx-enable" not in boot_u and "vr-enabled" not in boot_u
+    sa_u = json.loads(z.read("assets/bin/Data/ScriptingAssemblies.json"))
+    assert "UnityEngine.NVIDIAModule.dll" not in sa_u["names"] and "UnityEngine.AndroidJNIModule.dll" in sa_u["names"]
+    assert "Assembly-CSharp.dll" in sa_u["names"] and "Unity.Services.Core.dll" not in sa_u["names"]
+    assert len(sa_u["names"]) == len(sa_u["types"]) and sa_u["types"][sa_u["names"].index("Assembly-CSharp.dll")] == 16
+    # Application.Quit() di SteamManager.Awake jadi NOP, Quit(int) jadi pop+NOP; kelas lain & OnApplicationQuit tetap
+    cs_u = z.read(md + "Assembly-CSharp.dll")
+    assert len(cs_u) == len(dll_steam) and cs_u != dll_steam
+    badan = [cs_u[o:o + l] for o, l in P.DotNetMeta(cs_u).badan_method()]
+    assert badan[0] == bytes.fromhex("1726") + b"\0" * 5 + bytes.fromhex("1626") + b"\0" * 4 + b"\x2a", badan[0].hex()
+    assert badan[1] == badan[2] == bytes.fromhex("280100000a2a")
+assert "SteamManager.Awake" in keluar_u.getvalue() and "NVIDIAModule" in keluar_u.getvalue()
+assert P.unity_lewati_quit_steam(b"MZ bukan dll") == (b"MZ bukan dll", [])
+assert P.unity_lewati_quit_steam(P.unity_lewati_quit_steam(dll_steam)[0])[1] == []      # sudah dilewati: tidak berubah lagi
+assert P.unity_gabung_scripting_assemblies("bukan json", "", set()) is None
+assert P.unity_gabung_boot_config("a=1\nhdr-display-enabled=1\n", "hdr-display-enabled=0\n")[0] == "hdr-display-enabled=0\na=1\n"
+d_log = P.diagnosa_log("E AndroidRuntime: FATAL EXCEPTION: main\nCaused by: android.content.res.Resources$NotFoundException: "
+                       "String resource ID #0x0\n\tat com.unity3d.player.UnityPlayer.GetGlViewContentDescription\n")
+assert any("Resource aplikasi" in j for j, _s, _b in d_log), d_log
+assert any("CRASH_NATIVE" in j or "native" in j for j, _s, _b in P.diagnosa_log("Keluar: x · Alasan keluar: CRASH_NATIVE (crash native)"))
+print("  ok: APK Unity (paket resources.arsc, DLL paket dari game, boot.config, Steam Quit)")
 
 # 7e) pembaca log porting (aturan lokal; AI tidak dipanggil di tes)
 log = ("I/Unity ( 1): Initialize engine version: 2019.4.31f1\nE/Unity ( 1): DllNotFoundException: steam_api64\n"
