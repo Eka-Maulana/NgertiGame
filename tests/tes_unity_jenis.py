@@ -113,4 +113,14 @@ es_c = [{"file": "l1::6", "path": f"b/{o_tmp}", "original": "Open the shop"},
 diambil_c = [e["original"] for e in saring(es_c)]
 assert diambil_c == ["Open the shop", "Room 2", "Affection Lv[!v*0]"], diambil_c
 ok("Game C (UI biner): teks TMP diambil; argumen UnityEvent (nama scene), nama tipe, contoh angka prefab dilewati")
+
+# ---------- kalimat pendek yang dulu terlewat ----------
+for t in ["B-but...", "M-mother...", "Hmm....", "However...", "Done."]:
+    assert P._teks_layak_biner(t), t
+for t in ["x-axis", "level_2", "Y-yes", "OnClick"]:
+    assert not P._teks_layak_biner(t), t
+for t in ["Um\u2026\u2026", "Kyaa!!", "W-wait\u2026\u2026", "Hiya!", "B-but..."]:
+    assert P.teks_kode_layak(t), t
+assert "Text" in P.KELAS_TEKS_UI and "TextMeshProUGUI" in P.KELAS_TEKS_UI
+ok("Kalimat pendek: gagap & seruan satu kata (B-but..., Kyaa!!, Um……) diambil, id satu kata tetap dilewati")
 print("LULUS tes_unity_jenis")

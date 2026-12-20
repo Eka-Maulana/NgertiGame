@@ -1115,9 +1115,9 @@ def _teks_layak_biner(t):
     if any(ord(c) < 32 and c not in "\n\r\t" for c in t):
         return False
     if re.fullmatch(r"[\w.\-/\\:]+", t) and not re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", t) \
-            and not re.fullmatch(r"[^\W\d_]{2,}(?:\.{1,3}|…)", t):
+            and not re.fullmatch(r"(?:[^\W\d_]-)?[^\W\d_]{2,}(?:\.+|…+)", t):
         return False          # satu kata tanpa spasi (nama objek, path, id) -> lewati, kecuali huruf CJK/Hangul
-                              # atau satu kata ber-titik/elipsis seperti "However..." (kalimat pendek, bukan id)
+                              # atau satu kata ber-titik/elipsis seperti "However...", "B-but..." (kalimat pendek)
     if re.match(r"(?i)(assets/|packages/|res://|https?://|shader|hidden/)", t):
         return False
     if re.fullmatch(r"[0-9a-fA-F\-]{16,}", t):
@@ -1438,7 +1438,7 @@ NANI_INPUT = {"Submit", "Cancel", "Delete", "Continue", "Pause", "Skip", "Toggle
 # kelas pengaturan yang isinya nama tampil tokoh (ditampilkan, jadi diambil)
 KELAS_NAMA_TAMPIL = {"CharactersConfiguration"}
 # kelas skrip yang isinya teks tampilan biasa (diambil seperti biasa)
-KELAS_TEKS_UI = {"TextMeshProUGUI", "TextMeshPro", "TMP_Text", "Text", "TextMesh", "InputField", "TMP_InputField"}
+KELAS_TEKS_UI = {"TextMeshProUGUI", "TextMeshPro", "TMP_Text", "Text", "TextMesh"}
 _RE_KELAS_PENGATURAN = re.compile(r"(?:Configuration|Config|Settings?|Preferences|Bindings?|Input\w*|Mixer\w*)$")
 _RE_NAMA_DEV = re.compile(r"^(?:debug|test|tests|dev|sandbox|playground|prototype)(?:[\s_\-.].*)?$"
                           r"|[\s_\-.](?:debug|test|prototype)$", re.I)
@@ -2484,6 +2484,13 @@ def unity_ekstrak(pr):
                                 pilih_n, alasan_n = naninovel_pilih(semua_b)
                                 isi_b = [(f"b/{o}", v, "dialog", "", "") for o, v in pilih_n]
                                 statistik["Skrip Naninovel (per jenis baris)"] += 1 if isi_b else 0
+                            elif kelas_b in KELAS_TEKS_UI:
+                                # komponen teks UI (TextMeshPro, UI.Text): string selain m_Name adalah teks tampilan,
+                                # jadi label satu kata ("Start", "Options") juga diambil
+                                isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in semua_b
+                                         if o != 28 and re.search(r"[^\W\d_]", v) and not teks_kode_unity(v)
+                                         and not _RE_KONTROL.search(v)]
+                                statistik["Teks UI tanpa typetree (TextMeshPro/UI.Text)"] += 1 if isi_b else 0
                             else:
                                 arg_ev = unity_event_argumen(raw_b, semua_b)
                                 isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)
