@@ -1180,6 +1180,39 @@ def _teks_longgar(isi):
     return t if _kalimat_longgar(t) else None
 
 
+def _string_sah(raw, q):
+    """String serialisasi sah yang mulai di q -> (panjang_total, teks) atau None."""
+    if q + 4 > len(raw):
+        return None
+    ln = int.from_bytes(raw[q:q + 4], "little")
+    pad = (4 - ln % 4) % 4
+    if not 1 <= ln <= 16384 or q + 4 + ln + pad > len(raw) or any(raw[q + 4 + ln:q + 4 + ln + pad]):
+        return None
+    try:
+        t = bytes(raw[q + 4:q + 4 + ln]).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return None if _RE_KONTROL.search(t) else (4 + ln + pad, t)
+
+
+def _betulkan_string_pendek(raw, hasil):
+    """Angka kecil (mis. jumlah = 1) tepat sebelum panjang string yang bytenya huruf (')' = 41) terbaca sebagai string
+    1-3 huruf, lalu panjang aslinya tertelan dan kalimat sesudahnya hilang ("There's still another one alive in here!"
+    di The Queen). Bila tepat sesudah string pendek itu ada string sah yang lebih panjang, string itulah yang benar."""
+    out, lewati_sampai = [], -1
+    for o, u, t in hasil:
+        if o < lewati_sampai:
+            continue
+        if len(t.encode("utf-8")) <= 3 and u == 8:
+            s2 = _string_sah(raw, o + 4)
+            if s2 and o + 4 + s2[0] > o + 8 and len(s2[1].encode("utf-8")) >= 4:
+                out.append((o + 4, s2[0], s2[1]))
+                lewati_sampai = o + 4 + s2[0]
+                continue
+        out.append((o, u, t))
+    return out
+
+
 def _pindai_biner_longgar(raw, hasil):
     """Celah di antara string hasil pindai ketat: cari kalimat yang pindai ketat lewatkan, yaitu
     (1) string yang mulai TIDAK di kelipatan 4 (field 1 byte sebelumnya, mis. bool, tanpa perataan; padding tetap
@@ -1247,7 +1280,7 @@ def unity_pindai_biner(raw, mulai=None, saring=True):
                         p += 4 + ln + pad
                         continue
             p += 4
-    hasil = _pindai_biner_longgar(raw, hasil)
+    hasil = _pindai_biner_longgar(raw, _betulkan_string_pendek(raw, hasil))
     awal = 28 if mulai is None else mulai               # PPtr GameObject(12) + enabled(4) + PPtr Script(12) = m_Name
     if not saring:
         return list(hasil)

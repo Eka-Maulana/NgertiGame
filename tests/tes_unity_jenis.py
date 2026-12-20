@@ -108,6 +108,24 @@ assert len(hex_d) == 1 and bytes.fromhex(hex_d[0].rsplit(" | ", 1)[1]).endswith(
 assert any("diambil | Halo semua di sini" in x for x in log_d), log_d
 ok("catatan aset: PrintText tanpa kalimat ditulis beserta byte mentahnya")
 
+# Byte asli The Queen (catatan aset uji.206): sesudah nama skrip ada int 61 dan int 1, lalu panjang 41 (byte 0x29 = ')')
+# dan kalimatnya. Pindai lama membaca [1][')' + padding] sebagai string ")" sehingga panjang asli tertelan dan kalimat
+# Guard tidak pernah diambil.
+hx = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "the_queen_printtext_guard.hex")).read().strip()
+asli_q = bytes.fromhex(hx)[4:]                       # mulai di panjang string "Guard" (parameter Spawn)
+raw_q = b"\0" * 28 + ser("bab1") + ser("Spawn") + ser("Naninovel.Commands") + ser("Elringus.Naninovel.Runtime") \
+    + ser("prince_chapter1") + ser("ShakeCharacter") + asli_q + ser("Guard")
+semua_q = P.unity_pindai_biner(raw_q, saring=False)
+pilih_q, alasan_q = P.naninovel_pilih(semua_q)
+assert [t for _, t in pilih_q] == [" There's still another one alive in here!"], (pilih_q, alasan_q)
+o_q, u_q = next((o, u) for o, u, t in semua_q if "alive" in t)
+raw_q2 = P.unity_ganti_biner(raw_q, {o_q: (u_q, " Masih ada satu yang hidup di sini!")})
+assert [t for _, t in P.naninovel_pilih(P.unity_pindai_biner(raw_q2, saring=False))[0]] == [" Masih ada satu yang hidup di sini!"]
+assert raw_q2[o_q - 8:o_q] == raw_q[o_q - 8:o_q]                    # int 61 & 1 sebelum kalimat tidak tersentuh
+# string satu huruf sungguhan tetap terbaca
+assert [t for _, _, t in P.unity_pindai_biner(b"\0" * 28 + ser("A") + ser("Halo dunia ini"), saring=False)] == ["A", "Halo dunia ini"]
+ok("Naninovel The Queen: kalimat sesudah angka kecil tidak lagi tertelan string palsu satu huruf")
+
 # ---------- (B) IL2CPP: dialog di kode bercampur pesan pustaka ----------
 def meta_buat(lits, versi=29):
     tbl, dat = b"", b""
