@@ -435,8 +435,13 @@ def catat_isi_aset(daftar, berkas, raw, isi_b, bernama=None, alasan_lain=None):
         if bernama:
             for o, u, t, jalur in bernama[0]:
                 field[str(o)] = jalur
-        for o, u, t in unity_pindai_biner(raw, saring=False):
+        semua = unity_pindai_biner(raw, saring=False)
+        for o, u, t in semua:
             if not re.search(r"[^\W\d_]", t):
+                if alasan_lain and o in alasan_lain and alasan_lain[o].startswith("Naninovel P"):
+                    # parameter PrintText/AddChoice tanpa huruf: ditulis lengkap (byte kendali terlihat) untuk dilacak
+                    daftar.append(f"{berkas} | b/{o}{'*' if o % 4 else ''} | dilewati: {alasan_lain[o]} | "
+                                  + json.dumps(t, ensure_ascii=True)[1:-1][:300])
                 continue
             if str(o) in diambil:
                 st = "diambil"
@@ -455,6 +460,20 @@ def catat_isi_aset(daftar, berkas, raw, isi_b, bernama=None, alasan_lain=None):
             else:
                 st = "dilewati: field tidak dikenal" if bernama else "dilewati"
             daftar.append(f"{berkas} | b/{o}{'*' if o % 4 else ''} | {st} | " + re.sub(r"\s+", " ", t)[:300])
+        # PrintText yang pembicaranya terbaca tetapi kalimatnya tidak ditemukan: tulis byte mentah sebelumnya (hex)
+        # supaya bentuk penyimpanan kalimat itu bisa dilihat.
+        if alasan_lain:
+            ambil_o = sorted(int(x) for x in diambil if x.isdigit())
+            n_hex = 0
+            for o in sorted(alasan_lain):
+                if alasan_lain[o] != "Naninovel PrintText: id/parameter" or n_hex >= 30:
+                    continue
+                awal = max(0, o - 300)
+                if any(awal <= a_ < o for a_ in ambil_o):
+                    continue
+                n_hex += 1
+                daftar.append(f"{berkas} | b/{o} | periksa: PrintText tanpa kalimat, hex {o - awal} byte sebelumnya | "
+                              + bytes(raw[awal:o]).hex())
     except Exception:
         pass
 

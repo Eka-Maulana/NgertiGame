@@ -95,6 +95,19 @@ for baru in ("Masih ada satu yang hidup di sini!", "Ada lagi!", "Masih ada satu 
     assert [t for _, t in P.naninovel_pilih(P.unity_pindai_biner(raw_tr2, saring=False))[0]] == [baru, "Your Highness!"], baru
 ok("Naninovel: kalimat yang mulai tidak di kelipatan 4 ikut diambil dan disuntik dengan perataan yang benar")
 
+# catatan aset: parameter PrintText tanpa huruf ditulis apa adanya, dan PrintText tanpa kalimat diberi hex byte mentah
+raw_d = b"\0" * 28 + ser("bab1") + nani_b("PrintText", "\u2026\u2026!?".encode()) + nani_b("PrintText", "Halo semua di sini".encode())
+semua_d = P.unity_pindai_biner(raw_d, saring=False)
+pilih_d, alasan_d = P.naninovel_pilih(semua_d)
+isi_d = [(f"b/{o}", v, "dialog", "", "") for o, v in pilih_d]
+log_d = []
+P.catat_isi_aset(log_d, "data::7", raw_d, isi_d, None, alasan_d)
+assert any("Naninovel PrintText: kode" in x and "\\u2026" in x for x in log_d), log_d
+hex_d = [x for x in log_d if "periksa: PrintText tanpa kalimat" in x]
+assert len(hex_d) == 1 and bytes.fromhex(hex_d[0].rsplit(" | ", 1)[1]).endswith(b"\0" * 52), hex_d
+assert any("diambil | Halo semua di sini" in x for x in log_d), log_d
+ok("catatan aset: PrintText tanpa kalimat ditulis beserta byte mentahnya")
+
 # ---------- (B) IL2CPP: dialog di kode bercampur pesan pustaka ----------
 def meta_buat(lits, versi=29):
     tbl, dat = b"", b""
