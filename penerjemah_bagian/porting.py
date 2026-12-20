@@ -1915,6 +1915,163 @@ def unity_gabung_scripting_assemblies(teks_game, teks_tpl, ada):
     return json.dumps({"names": out_n, "types": out_t}, separators=(",", ":"))
 
 
+# Target platform di kepala SerializedFile (BuildTarget): pemutar Android menolak berkas data yang dibuat untuk
+# target lain ("The file can not be loaded because it was created for another build target ... File's Build target
+# is: 19") lalu menampilkan "Unable to initialize the Unity Engine". Berkas data PC diberi target Android (13).
+UNITY_TARGET_ANDROID = 13
+UNITY_TARGET_PC = {2: "macOS", 5: "Windows", 17: "Linux", 19: "Windows 64-bit", 24: "Linux 64-bit", 25: "Linux", 27: "macOS"}
+
+
+def unity_letak_target(kepala, ukuran_berkas=None):
+    """Kepala SerializedFile Unity (>= 64 byte awal berkas) -> (offset_int_target, nilai, '<'|'>') atau None bila
+    bukan SerializedFile yang dikenali (berkas biasa, .resS, bundle UnityFS, format < 9)."""
+    if len(kepala) < 48 or kepala[:7] == b"UnityFS" or kepala[:8] in (b"UnityWeb", b"UnityRaw"):
+        return None
+    meta, fsize, ver, doff = struct.unpack_from(">IIII", kepala, 0)
+    if not 9 <= ver <= 40:
+        return None
+    endian = "<" if kepala[16] == 0 else ">"
+    if kepala[16] not in (0, 1):
+        return None
+    if ver >= 22:
+        meta = struct.unpack_from(">I", kepala, 20)[0]
+        fsize, doff = struct.unpack_from(">QQ", kepala, 24)
+        p = 48
+    else:
+        p = 20
+    if not meta or doff < p or (ukuran_berkas is not None and fsize != ukuran_berkas):
+        return None
+    akhir = kepala.find(b"\0", p, p + 40)
+    if akhir < 0 or not re.fullmatch(rb"\d{1,4}\.\d+\.\d+[a-z]*\d*[\w.]*", kepala[p:akhir]):
+        return None
+    off = akhir + 1
+    if off + 4 > len(kepala):
+        return None
+    return off, struct.unpack_from(endian + "i", kepala, off)[0], endian
+
+
+def _entri_tambal(n, path, metode, tambal, wkt=(33, 0)):
+    """Entri zip dari berkas di disk dengan beberapa byte diganti ({offset: bytes}), dibaca per 1 MB
+    (berkas data ratusan MB tidak dimuat utuh ke memori bila dikompresi)."""
+    crc, c, keluar, pos = 0, zlib.compressobj(6, zlib.DEFLATED, -15), bytearray(), 0
+    utuh = bytearray() if metode == 0 else None
+    with open(path, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            b = bytearray(blok)
+            for o, isi in tambal.items():
+                if pos <= o < pos + len(b):
+                    k = o - pos
+                    b[k:k + len(isi)] = isi
+            blok = bytes(b)
+            pos += len(blok)
+            crc = zlib.crc32(blok, crc)
+            if utuh is not None:
+                utuh += blok
+            else:
+                keluar += c.compress(blok)
+    if utuh is not None:
+        return (n, 0, crc & 0xFFFFFFFF, len(utuh), bytes(utuh), wkt)
+    keluar += c.flush()
+    return (n, 8, crc & 0xFFFFFFFF, pos, bytes(keluar), wkt)
+
+
+def ikon_dari_exe(path):
+    """Ikon utama aplikasi Windows (.exe) -> (bytes, '.png'|'.ico') atau None. Unity menulis ikon game (Player
+    Settings) ke dalam .exe; ukuran terbesar dipilih (256 px biasanya PNG, ukuran lain BMP -> dibungkus .ico)."""
+    try:
+        with open(path, "rb") as f:
+            d = f.read(64 * 1048576)
+        if d[:2] != b"MZ":
+            return None
+        pe = struct.unpack_from("<I", d, 0x3C)[0]
+        if d[pe:pe + 4] != b"PE\0\0":
+            return None
+        n_sek, opt_uk = struct.unpack_from("<H", d, pe + 6)[0], struct.unpack_from("<H", d, pe + 20)[0]
+        opt = pe + 24
+        magic = struct.unpack_from("<H", d, opt)[0]
+        dd = opt + (96 if magic == 0x10B else 112 if magic == 0x20B else -1)
+        if dd < opt:
+            return None
+        rsrc_rva = struct.unpack_from("<I", d, dd + 2 * 8)[0]
+        if not rsrc_rva:
+            return None
+        sek = [struct.unpack_from("<IIII", d, opt + opt_uk + 40 * i + 8) for i in range(n_sek)]
+
+        def off(rva):
+            for vsize, va, rsize, rptr in sek:
+                if va <= rva < va + max(vsize, rsize):
+                    return rva - va + rptr
+            raise ValueError("RVA di luar section")
+        akar = off(rsrc_rva)
+
+        def entri(o):
+            n_nama, n_id = struct.unpack_from("<HH", d, o + 12)
+            return [struct.unpack_from("<II", d, o + 16 + 8 * i) for i in range(n_nama + n_id)]
+
+        def daun(o):
+            """Turun sampai data pertama (bahasa apa pun) -> bytes."""
+            for _ in range(3):
+                if o & 0x80000000:
+                    o = entri(akar + (o & 0x7FFFFFFF))[0][1]
+                else:
+                    break
+            rva, uk = struct.unpack_from("<II", d, akar + o)
+            p = off(rva)
+            return d[p:p + uk]
+        jenis = {}
+        for nm, o in entri(akar):
+            if not nm & 0x80000000 and nm in (3, 14) and o & 0x80000000:
+                jenis[nm] = [(i, o2) for i, o2 in entri(akar + (o & 0x7FFFFFFF))]
+        if 3 not in jenis or 14 not in jenis:
+            return None
+        ikon = {i: o2 for i, o2 in jenis[3] if not i & 0x80000000}
+        grup = daun(jenis[14][0][1])
+        n = struct.unpack_from("<H", grup, 4)[0]
+        calon = []
+        for k in range(n):
+            w, h, cc, _r, planes, bits, uk, iid = struct.unpack_from("<BBBBHHIH", grup, 6 + 14 * k)
+            if iid in ikon:
+                calon.append(((w or 256) * (h or 256), bits, w, h, cc, planes, iid))
+        if not calon:
+            return None
+        _l, bits, w, h, cc, planes, iid = max(calon)
+        data = daun(ikon[iid])
+        if data[:8] == b"\x89PNG\r\n\x1a\n":
+            return data, ".png"
+        ico = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", w, h, cc, 0, planes or 1, bits, len(data), 22) + data
+        return ico, ".ico"
+    except (OSError, ValueError, struct.error, IndexError):
+        return None
+
+
+def ikon_unity(data, folder):
+    """Ikon game Unity PC -> path berkas gambar, atau None. Urutan: ikon di <Game>.exe (sama dengan ikon di PC),
+    <Game>_Data/Resources/UnityPlayer.png, lalu icon.png di folder game."""
+    akar = os.path.dirname(data) if data.endswith("_Data") else data
+    exe = []
+    if data.endswith("_Data"):
+        exe.append(os.path.join(akar, os.path.basename(data)[:-5] + ".exe"))
+    try:
+        exe += sorted(os.path.join(akar, f) for f in os.listdir(akar)
+                      if f.lower().endswith(".exe") and not f.lower().startswith(("unitycrashhandler", "unins")))
+    except OSError:
+        pass
+    for p in dict.fromkeys(exe):
+        if os.path.isfile(p):
+            hasil = ikon_dari_exe(p)
+            if hasil:
+                tujuan = os.path.join(dir_cepat(os.path.join(DIR_APK_HASIL, "_sementara"), 1048576),
+                                      "ikon_" + aman_nama(os.path.basename(akar)) + hasil[1])
+                os.makedirs(os.path.dirname(tujuan), exist_ok=True)
+                with open(tujuan, "wb") as f:
+                    f.write(hasil[0])
+                return tujuan
+    p = os.path.join(data, "Resources", "UnityPlayer.png")
+    if os.path.isfile(p) and os.path.getsize(p) > 100:
+        return p
+    return _ikon_dari_folder(data, folder)
+
+
 def _il_jalan(d, mulai, panjang):
     """Instruksi IL satu badan method -> [(posisi, opcode, panjang_instruksi)]. ValueError bila tak terbaca pasti."""
     out, p, akhir = [], mulai, mulai + panjang
@@ -2056,6 +2213,7 @@ def aksi_apk_unity(folder, opsi=None):
     tambah, dipakai, n, total = [], set(), 0, 0
     dari_tpl, khusus_pc, managed_apk, steam = [], [], set(managed_tpl), []
     boot_game = sa_game = None
+    target_asal, bundle = {}, []
     for akar, ds, fs in os.walk(data):
         rel_akar = os.path.relpath(akar, data).replace(os.sep, "/")
         if rel_akar.split("/")[0] in ("Plugins", "MonoBleedingEdge", "Mono", "il2cpp_data", "UnitySubsystems"):
@@ -2094,10 +2252,35 @@ def aksi_apk_unity(folder, opsi=None):
                             n += 1
                             total += len(isi_baru)
                             continue
+            if rel_akar != "Managed":
+                try:
+                    with open(p, "rb") as fh:
+                        kepala = fh.read(128)
+                except OSError:
+                    kepala = b""
+                letak = unity_letak_target(kepala, os.path.getsize(p))
+                if letak and letak[1] != UNITY_TARGET_ANDROID:
+                    off_t, asal, en = letak
+                    target_asal[asal] = target_asal.get(asal, 0) + 1
+                    if asal in UNITY_TARGET_PC:
+                        tambah.append(lambda nm=nm, p=p, o=off_t, en=en: _entri_tambal(
+                            nm, p, _metode_zip_apk(nm, 8), {o: struct.pack(en + "i", UNITY_TARGET_ANDROID)}))
+                        dipakai.add(nm)
+                        n += 1
+                        total += os.path.getsize(p)
+                        continue
+                elif kepala[:7] == b"UnityFS":
+                    bundle.append(rel)
             tambah.append(lambda nm=nm, p=p: _entri_dari_berkas(nm, p, _metode_zip_apk(nm, 8)))
             dipakai.add(nm)
             n += 1
             total += os.path.getsize(p)
+    if target_asal:
+        print("  Target data game diubah ke Android: " + ", ".join(
+            f"{v} berkas {UNITY_TARGET_PC.get(k, f'target {k} (tidak diubah)')}" for k, v in sorted(target_asal.items())))
+    if bundle:
+        print("  [!] Asset bundle dibuat untuk PC dan mungkin ditolak di HP: " + ", ".join(bundle[:4])
+              + ("..." if len(bundle) > 4 else ""))
     if boot_game is not None or boot_tpl:
         boot, boot_buang = unity_gabung_boot_config(boot_game or "", boot_tpl)
         tambah.append(_entri_baru("assets/bin/Data/boot.config", boot.encode(), 8, (33, 0)))
@@ -2126,7 +2309,7 @@ def aksi_apk_unity(folder, opsi=None):
         print("  Modul mesin khusus PC tidak dibawa: " + ", ".join(khusus_pc[:5]) + ("..." if len(khusus_pc) > 5 else ""))
     if steam:
         print("  Steam: Application.Quit di " + ", ".join(steam[:4]) + " dilewati (game tidak menutup diri karena Steam tidak ada di HP).")
-    ok = _rakit_apk_templat(tpl, man, nama_app, _ikon_dari_folder(data, folder), tambah, file_apk_porting(folder), buang=buang,
+    ok = _rakit_apk_templat(tpl, man, nama_app, ikon_unity(data, folder), tambah, file_apk_porting(folder), buang=buang,
                             info_cetak=f"  {n} file game ({fmt_ukuran(total)}) · Unity {lap['versi']} · paket {paket}"
                             + (f" · {len(dari_tpl)} DLL mesin memakai versi Android" if dari_tpl else ""),
                             ganti_lain=ganti_lain)

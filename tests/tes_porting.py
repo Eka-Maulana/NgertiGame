@@ -310,8 +310,11 @@ with zipfile.ZipFile(tpl_u, "w") as z:
 gu = os.path.join(R, "_u", "PanasUnity"); gd = os.path.join(gu, "PanasUnity_Data")
 for sub in ("Managed", "Plugins/x86_64", "Resources", "UnitySubsystems/OpenVR", "StreamingAssets"):
     os.makedirs(os.path.join(gd, sub))
-open(os.path.join(gd, "globalgamemanagers"), "wb").write(b"\0" * 20 + b"2021.3.17f1\0" + b"\0" * 64)
-open(os.path.join(gd, "level0"), "wb").write(b"game-level0")
+open(os.path.join(gd, "globalgamemanagers"), "wb").write(US.buat_serialized(19, 22, isi=b"ggm" * 1000))
+open(os.path.join(gd, "level0"), "wb").write(US.buat_serialized(5, 17, isi=b"game-level0"))
+open(os.path.join(gd, "sharedassets0.resS"), "wb").write(b"\x13\0\0\0tekstur mentah")
+os.makedirs(os.path.join(gd, "StreamingAssets", "aa"))
+open(os.path.join(gd, "StreamingAssets", "aa", "x.bundle"), "wb").write(b"UnityFS\0" + b"\0" * 64)
 open(os.path.join(gd, "boot.config"), "w").write("gfx-enable-gfx-jobs=1\ngfx-enable-native-gfx-jobs=1\n"
                                                  "wait-for-native-debugger=1\nvr-enabled=0\nbuild-guid=abc123\n")
 open(os.path.join(gd, "ScriptingAssemblies.json"), "w").write(json.dumps({
@@ -327,6 +330,21 @@ open(os.path.join(gd, "Plugins", "x86_64", "steam_api64.dll"), "wb").write(b"MZ"
 open(os.path.join(gd, "UnitySubsystems", "OpenVR", "UnitySubsystemsManifest.json"), "w").write("{}")
 open(os.path.join(gd, "Resources", "unity default resources"), "wb").write(b"pc")
 open(os.path.join(gd, "StreamingAssets", "data.txt"), "w").write("x")
+# ikon game PC: dari <Game>.exe (PNG 256 px dipilih), cadangan Resources/UnityPlayer.png
+png_ikon = b"\x89PNG\r\n\x1a\n" + b"ikon-besar" * 20
+dib_ikon = struct.pack("<IiiHHIIiiII", 40, 16, 32, 1, 32, 0, 0, 0, 0, 0, 0) + b"\0" * (16 * 16 * 4 + 64)
+open(os.path.join(gd, "Resources", "UnityPlayer.png"), "wb").write(b"\x89PNG\r\n\x1a\n" + b"cadangan" * 20)
+assert P.ikon_unity(gd, gu).endswith("UnityPlayer.png")
+open(os.path.join(gu, "PanasUnity.exe"), "wb").write(US.buat_exe_ikon([(32, 32, 32, dib_ikon), (0, 0, 32, png_ikon)]))
+open(os.path.join(gu, "UnityCrashHandler64.exe"), "wb").write(b"MZ")
+ik_u = P.ikon_unity(gd, gu)
+assert ik_u.endswith(".png") and open(ik_u, "rb").read() == png_ikon, ik_u
+ico_u = P.ikon_dari_exe(os.path.join(gu, "PanasUnity.exe").replace("PanasUnity.exe", "PanasUnity.exe"))
+assert ico_u == (png_ikon, ".png")
+open(os.path.join(R, "_ikon_dib.exe"), "wb").write(US.buat_exe_ikon([(16, 16, 32, dib_ikon)]))
+ico_d = P.ikon_dari_exe(os.path.join(R, "_ikon_dib.exe"))
+assert ico_d[1] == ".ico" and ico_d[0][:6] == struct.pack("<HHH", 0, 1, 1) and ico_d[0].endswith(dib_ikon)
+assert P.ikon_dari_exe(os.path.join(gu, "UnityCrashHandler64.exe")) is None
 lama_tt = P._tandatangani
 P._tandatangani = lambda p: True
 try:
@@ -353,7 +371,14 @@ with zipfile.ZipFile(apk_u) as z:
     assert md + "UnityEngine.NVIDIAModule.dll" not in nm_u
     assert sum(1 for n in z.namelist() if n == md + "UnityEngine.UI.dll") == 1
     assert not any("UnitySubsystems" in n or "steam_api" in n or "Plugins/" in n for n in nm_u)
-    assert z.read("assets/bin/Data/level0") == b"game-level0" and z.read("assets/data.txt") == b"x"
+    assert z.read("assets/data.txt") == b"x" and z.read("assets/bin/Data/sharedassets0.resS") == b"\x13\0\0\0tekstur mentah"
+    # target platform data PC (19 / 5) -> Android (13); isi lain tidak berubah
+    for f, asli in (("globalgamemanagers", US.buat_serialized(19, 22, isi=b"ggm" * 1000)),
+                    ("level0", US.buat_serialized(5, 17, isi=b"game-level0"))):
+        b_ = z.read("assets/bin/Data/" + f)
+        lt = P.unity_letak_target(b_[:128], len(b_))
+        assert lt and lt[1] == 13 and len(b_) == len(asli), (f, lt)
+        assert b_[:lt[0]] == asli[:lt[0]] and b_[lt[0] + 4:] == asli[lt[0] + 4:]
     assert z.read("assets/bin/Data/unity default resources") == b"tpl"
     boot_u = z.read("assets/bin/Data/boot.config").decode()
     assert "androidStartInFullscreen=1" in boot_u and "build-guid=abc123" in boot_u and "wait-for-native-debugger=0" in boot_u
@@ -369,6 +394,10 @@ with zipfile.ZipFile(apk_u) as z:
     assert badan[0] == bytes.fromhex("1726") + b"\0" * 5 + bytes.fromhex("1626") + b"\0" * 4 + b"\x2a", badan[0].hex()
     assert badan[1] == badan[2] == bytes.fromhex("280100000a2a")
 assert "SteamManager.Awake" in keluar_u.getvalue() and "NVIDIAModule" in keluar_u.getvalue()
+assert "Target data game diubah ke Android" in keluar_u.getvalue() and "aa/x.bundle" in keluar_u.getvalue()
+assert P.unity_letak_target(b"UnityFS" + b"\0" * 100) is None and P.unity_letak_target(b"\0" * 128) is None
+assert P.unity_letak_target(US.buat_serialized(19)[:128], 999) is None          # ukuran tidak cocok: bukan data Unity
+assert P.unity_letak_target(US.buat_serialized(13, 17)[:128])[1] == 13
 assert P.unity_lewati_quit_steam(b"MZ bukan dll") == (b"MZ bukan dll", [])
 assert P.unity_lewati_quit_steam(P.unity_lewati_quit_steam(dll_steam)[0])[1] == []      # sudah dilewati: tidak berubah lagi
 assert P.unity_gabung_scripting_assemblies("bukan json", "", set()) is None
@@ -377,7 +406,7 @@ d_log = P.diagnosa_log("E AndroidRuntime: FATAL EXCEPTION: main\nCaused by: andr
                        "String resource ID #0x0\n\tat com.unity3d.player.UnityPlayer.GetGlViewContentDescription\n")
 assert any("Resource aplikasi" in j for j, _s, _b in d_log), d_log
 assert any("CRASH_NATIVE" in j or "native" in j for j, _s, _b in P.diagnosa_log("Keluar: x · Alasan keluar: CRASH_NATIVE (crash native)"))
-print("  ok: APK Unity (paket resources.arsc, DLL paket dari game, boot.config, Steam Quit)")
+print("  ok: APK Unity (ikon dari .exe, target data Android, paket resources.arsc, DLL paket dari game, boot.config, Steam Quit)")
 
 # 7e) pembaca log porting (aturan lokal; AI tidak dipanggil di tes)
 log = ("I/Unity ( 1): Initialize engine version: 2019.4.31f1\nE/Unity ( 1): DllNotFoundException: steam_api64\n"

@@ -117,3 +117,63 @@ def buat_dll_steam():
     head = bytes(dos) + b"PE\0\0" + coff + bytes(opt) + sek
     head += b"\0" * (0x200 - len(head))
     return head + teks + b"\0" * (raw_teks - len(teks))
+
+
+def buat_serialized(target, format_=22, unity="2021.3.17f1", isi=b"data-game"):
+    """Kepala SerializedFile Unity (format 17 atau 22) + isi; target = BuildTarget (19 = Windows 64-bit)."""
+    meta = unity.encode() + b"\0" + struct.pack("<i", target) + b"\0" + b"\0" * 8
+    if format_ >= 22:
+        doff = 48 + len(meta)
+        total = doff + len(isi)
+        kepala = struct.pack(">IIII", 0, 0, format_, 0) + b"\0\0\0\0" + struct.pack(">IQQQ", len(meta), total, doff, 0)
+    else:
+        doff = 20 + len(meta)
+        total = doff + len(isi)
+        kepala = struct.pack(">IIII", len(meta), total, format_, doff) + b"\0\0\0\0"
+    return kepala + meta + isi
+
+
+def buat_exe_ikon(ikon):
+    """.exe PE32 kecil dengan satu grup ikon. ikon = [(lebar, tinggi, bit, data)] (data PNG atau DIB)."""
+    va = 0x1000
+    # tata letak .rsrc: dir akar (2 jenis) | dir jenis 3 | dir jenis 14 | dir nama per ikon | dir bahasa | data entry | data
+    def dir_(entri):
+        return struct.pack("<IIHHHH", 0, 0, 0, 0, 0, len(entri)) + b"".join(struct.pack("<II", a, b) for a, b in entri)
+    n = len(ikon)
+    grp = struct.pack("<HHH", 0, 1, n) + b"".join(
+        struct.pack("<BBBBHHIH", w & 0xFF, h & 0xFF, 0, 0, 1, bit, len(dt), i + 1) for i, (w, h, bit, dt) in enumerate(ikon))
+    daun = [dt for _w, _h, _b, dt in ikon] + [grp]          # ikon 1..n lalu grup
+    uk_dir = lambda k: 16 + 8 * k
+    o_akar = 0
+    o_t3 = o_akar + uk_dir(2)
+    o_t14 = o_t3 + uk_dir(n)
+    o_nama = o_t14 + uk_dir(1)                                  # n+1 dir bahasa (1 entri)
+    o_de = o_nama + (n + 1) * uk_dir(1)
+    o_data = o_de + 16 * (n + 1)
+    data, rva_d = b"", []
+    for dt in daun:
+        while len(data) % 4:
+            data += b"\0"
+        rva_d.append(va + o_data + len(data))
+        data += dt
+    rs = dir_([(3, 0x80000000 | o_t3), (14, 0x80000000 | o_t14)])
+    rs += dir_([(i + 1, 0x80000000 | (o_nama + uk_dir(1) * i)) for i in range(n)])
+    rs += dir_([(1, 0x80000000 | (o_nama + uk_dir(1) * n))])
+    rs += b"".join(dir_([(0x409, o_de + 16 * i)]) for i in range(n + 1))
+    rs += b"".join(struct.pack("<IIII", rva_d[i], len(daun[i]), 0, 0) for i in range(n + 1))
+    rs += data
+    raw = len(rs) + (-len(rs)) % 0x200
+    dos = bytearray(0x80)
+    dos[:2] = b"MZ"
+    struct.pack_into("<I", dos, 0x3C, 0x80)
+    coff = struct.pack("<HHIIIHH", 0x14C, 1, 0, 0, 0, 0xE0, 0x0102)
+    opt = bytearray(struct.pack("<HBBIIIIIIIIIHHHHHHIIIIHHIIIIII", 0x10B, 8, 0, 0, raw, 0, 0, 0, 0,
+                                0x400000, 0x1000, 0x200, 4, 0, 0, 0, 4, 0, 0, 0x1000 + raw + 0x1000, 0x200, 0, 2,
+                                0x8540, 0x100000, 0x1000, 0x100000, 0x1000, 0, 16))
+    dd = bytearray(16 * 8)
+    struct.pack_into("<II", dd, 2 * 8, va, len(rs))
+    opt += dd
+    sek = b".rsrc\0\0\0" + struct.pack("<IIIIIIHHI", len(rs), va, raw, 0x200, 0, 0, 0, 0, 0x40000040)
+    head = bytes(dos) + b"PE\0\0" + coff + bytes(opt) + sek
+    head += b"\0" * (0x200 - len(head))
+    return head + rs + b"\0" * (raw - len(rs))
