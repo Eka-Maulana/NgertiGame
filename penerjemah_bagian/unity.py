@@ -1131,6 +1131,62 @@ def _teks_layak_biner(t):
 _RE_KONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
+_KONTROL_JADI = {"\x0b": "\n", "\x0c": "\n"}
+
+
+import codecs
+
+
+def _galat_cp1252(e):
+    return e.object[e.start:e.end].decode("cp1252", "replace"), e.end
+
+
+codecs.register_error("ngerti_cp1252", _galat_cp1252)
+
+
+def _teks_longgar(isi):
+    """Isi string yang ditolak pindai ketat (byte kendali / UTF-8 rusak) -> teks bila jelas kalimat, atau None.
+    Kalimat yang ditempel dari pengolah kata sering membawa \v (ganti baris manual) atau tanda kutip Windows-1252:
+    pemindai ketat melewatinya, sehingga satu baris dialog tidak ikut diterjemahkan."""
+    if b"\0" in isi:
+        return None
+    t = isi.decode("utf-8", "ngerti_cp1252")              # byte rusak dibaca sebagai Windows-1252 (kutip 0x92, ...)
+    kendali = sum(1 for c in t if ord(c) < 32 and c not in "\n\r\t")
+    rusak = t.count("\ufffd")
+    if kendali + rusak > max(2, len(t) // 20):
+        return None
+    t = "".join(_KONTROL_JADI.get(c, " ") if ord(c) < 32 and c not in "\n\r\t" else c for c in t)
+    huruf = sum(c.isalpha() for c in t)
+    if " " not in t.strip() or huruf < 4 or (huruf + t.count(" ")) < len(t) * 0.6:
+        return None
+    return t
+
+
+def _pindai_biner_longgar(raw, hasil):
+    """Celah di antara string hasil pindai ketat: cari string yang strukturnya sah (panjang, padding 0) tetapi isinya
+    berbyte kendali/UTF-8 rusak, dan masih jelas kalimat. Tidak pernah menimpa string yang sudah ditemukan."""
+    if len(raw) > (8 << 20):
+        return hasil
+    tambah, n, p, celah = [], len(raw), 0, sorted((o, o + u) for o, u, _t in hasil) + [(len(raw), len(raw))]
+    for a, b in celah:
+        q = p + (-p) % 4
+        while q + 4 <= a:
+            ln = int.from_bytes(raw[q:q + 4], "little")
+            pad = (4 - ln % 4) % 4
+            akhir = q + 4 + ln + pad
+            if 8 <= ln <= 4096 and akhir <= a and raw[q + 4 + ln:akhir] == b"\0" * pad:
+                t = _teks_longgar(bytes(raw[q + 4:q + 4 + ln]))
+                if t is not None:
+                    tambah.append((q, 4 + ln + pad, t))
+                    q = akhir
+                    continue
+            q += 4
+        p = max(p, b)
+    if not tambah:
+        return hasil
+    return sorted(list(hasil) + tambah)
+
+
 def unity_pindai_biner(raw, mulai=None, saring=True):
     """MonoBehaviour TANPA typetree: cari string serialisasi Unity [u32 panjang][UTF-8][padding 0 ke kelipatan 4].
     -> [(offset, panjang_byte_total, teks)]. String pertama (m_Name) dilewati. Pakai modul Rust bila ada."""
@@ -1154,6 +1210,7 @@ def unity_pindai_biner(raw, mulai=None, saring=True):
                         p += 4 + ln + pad
                         continue
             p += 4
+    hasil = _pindai_biner_longgar(raw, hasil)
     awal = 28 if mulai is None else mulai               # PPtr GameObject(12) + enabled(4) + PPtr Script(12) = m_Name
     if not saring:
         return list(hasil)

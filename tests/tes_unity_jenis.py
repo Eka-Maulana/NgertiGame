@@ -47,6 +47,32 @@ diambil_a = [e["original"] for e in saring(es_a)]
 assert diambil_a == ["Wait!", "However...", "Go to the castle", "Thanks for playing! See you next time!"], diambil_a
 ok("Game A (Naninovel): dialog & pilihan diambil; tombol input, label menu, petunjuk, teks contoh dilewati")
 
+# Kalimat dialog berbyte aneh (ganti baris manual \v dari pengolah kata, kutip Windows-1252 0x92) dulu dilewati
+# pemindai, sehingga satu baris tetap berbahasa asli di game ("There's still another one alive in here!").
+def ser_b(b):
+    return struct.pack("<I", len(b)) + b + b"\0" * ((-len(b)) % 4)
+
+
+def nani_b(kelas, isi):
+    return ser(kelas) + ser("Naninovel.Commands") + ser("Elringus.Naninovel.Runtime") + ser("bab1") + struct.pack("<ii", 7, 0) \
+        + ser_b(isi) + b"\0" * 52 + ser("Guard")
+
+
+raw_aneh = b"\0" * 28 + ser("bab1") + nani("Spawn", "ShakeCharacter", "Guard") \
+    + nani_b("PrintText", b"There\x92s still another one alive in here!") \
+    + nani_b("PrintText", b"Halt!\x0bWho goes there?") + nani_b("PrintText", "Your Highness!".encode()) \
+    + b"\x05\0\0\0\x01\x02\x03\x04\x05\0\0\0"                                 # data biner: bukan teks
+semua = P.unity_pindai_biner(raw_aneh, saring=False)
+dipilih = [t for _, t in P.naninovel_pilih(semua)[0]]
+assert dipilih == ["There\u2019s still another one alive in here!", "Halt!\nWho goes there?", "Your Highness!"], dipilih
+o_aneh = next(o for o, t in P.naninovel_pilih(semua)[0] if t.startswith("There"))
+u_aneh = next(u for o, u, t in semua if o == o_aneh)
+raw_baru = P.unity_ganti_biner(raw_aneh, {o_aneh: (u_aneh, "Masih ada satu yang hidup di sini!")})
+dipilih2 = [t for _, t in P.naninovel_pilih(P.unity_pindai_biner(raw_baru, saring=False))[0]]
+assert dipilih2 == ["Masih ada satu yang hidup di sini!", "Halt!\nWho goes there?", "Your Highness!"], dipilih2
+assert P._teks_longgar(b"\x01\x02\x03ab\x04\x05\x06 c") is None and P._teks_longgar(b"Halo\0dunia ini") is None
+ok("Naninovel: kalimat berbyte kendali/kutip Windows-1252 ikut diambil dan bisa disuntik")
+
 # ---------- (B) IL2CPP: dialog di kode bercampur pesan pustaka ----------
 def meta_buat(lits, versi=29):
     tbl, dat = b"", b""
