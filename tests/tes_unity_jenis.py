@@ -73,6 +73,28 @@ assert dipilih2 == ["Masih ada satu yang hidup di sini!", "Halt!\nWho goes there
 assert P._teks_longgar(b"\x01\x02\x03ab\x04\x05\x06 c") is None and P._teks_longgar(b"Halo\0dunia ini") is None
 ok("Naninovel: kalimat berbyte kendali/kutip Windows-1252 ikut diambil dan bisa disuntik")
 
+# String yang mulai tidak di kelipatan 4 (field 1 byte tanpa perataan sebelumnya): pindai ketat melompatinya
+def nani_tak_rata(kelas, isi):
+    b_ = isi.encode()
+    awal = ser(kelas) + ser("Naninovel.Commands") + ser("Elringus.Naninovel.Runtime") + ser("bab1") + struct.pack("<ii", 7, 0) + b"\x01"
+    s_ = struct.pack("<I", len(b_)) + b_
+    return awal + s_ + b"\0" * ((-(len(awal) + len(s_))) % 4) + b"\0" * 52 + ser("Guard")
+
+
+raw_tr = b"\0" * 28 + ser("bab1") + nani("Spawn", "ShakeCharacter", "Guard") \
+    + nani_tak_rata("PrintText", "There\u2019s still another one alive in here!") + nani_b("PrintText", "Your Highness!".encode())
+assert len(raw_tr) % 4 == 0
+semua = P.unity_pindai_biner(raw_tr, saring=False)
+pilih_tr = P.naninovel_pilih(semua)[0]
+assert [t for _, t in pilih_tr] == ["There\u2019s still another one alive in here!", "Your Highness!"], pilih_tr
+o_tr, u_tr = next((o, u) for o, u, t in semua if t.startswith("There"))
+assert o_tr % 4 == 1
+for baru in ("Masih ada satu yang hidup di sini!", "Ada lagi!", "Masih ada satu lagi yang hidup!!"):
+    raw_tr2 = P.unity_ganti_biner(raw_tr, {o_tr: (u_tr, baru)})
+    assert len(raw_tr2) % 4 == 0
+    assert [t for _, t in P.naninovel_pilih(P.unity_pindai_biner(raw_tr2, saring=False))[0]] == [baru, "Your Highness!"], baru
+ok("Naninovel: kalimat yang mulai tidak di kelipatan 4 ikut diambil dan disuntik dengan perataan yang benar")
+
 # ---------- (B) IL2CPP: dialog di kode bercampur pesan pustaka ----------
 def meta_buat(lits, versi=29):
     tbl, dat = b"", b""

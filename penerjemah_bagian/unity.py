@@ -454,7 +454,7 @@ def catat_isi_aset(daftar, berkas, raw, isi_b, bernama=None, alasan_lain=None):
                 st = "dilewati: bukan kalimat (id/jalur)"
             else:
                 st = "dilewati: field tidak dikenal" if bernama else "dilewati"
-            daftar.append(f"{berkas} | b/{o} | {st} | " + re.sub(r"\s+", " ", t)[:300])
+            daftar.append(f"{berkas} | b/{o}{'*' if o % 4 else ''} | {st} | " + re.sub(r"\s+", " ", t)[:300])
     except Exception:
         pass
 
@@ -476,7 +476,9 @@ def tulis_isi_aset(pr, daftar):
             tulis.append(b)
         with open(f, "w", encoding="utf-8") as o:
             o.write("Semua teks di MonoBehaviour tanpa typetree (file aset::id | posisi | status | teks).\n"
-                    "Cari kalimat yang tampil di game tapi tidak terjemah untuk melihat alasannya.\n\n")
+                    "Cari kalimat yang tampil di game tapi tidak terjemah untuk melihat alasannya.\n"
+                    f"Ditulis NgertiGame {VERSI} saat Ambil teks, {time.strftime('%Y-%m-%d %H:%M:%S')}. "
+                    "Posisi bertanda * = kalimat yang mulai tidak di kelipatan 4 byte.\n\n")
             o.write("\n".join(tulis))
         print(f"  Daftar semua teks yang ditemukan di aset (diambil/dilewati): {f}")
     except OSError:
@@ -1156,35 +1158,51 @@ def _teks_longgar(isi):
     if kendali + rusak > max(2, len(t) // 20):
         return None
     t = "".join(_KONTROL_JADI.get(c, " ") if ord(c) < 32 and c not in "\n\r\t" else c for c in t)
-    huruf = sum(c.isalpha() for c in t)
-    if " " not in t.strip() or huruf < 4 or (huruf + t.count(" ")) < len(t) * 0.6:
-        return None
-    return t
+    return t if _kalimat_longgar(t) else None
 
 
 def _pindai_biner_longgar(raw, hasil):
-    """Celah di antara string hasil pindai ketat: cari string yang strukturnya sah (panjang, padding 0) tetapi isinya
-    berbyte kendali/UTF-8 rusak, dan masih jelas kalimat. Tidak pernah menimpa string yang sudah ditemukan."""
+    """Celah di antara string hasil pindai ketat: cari kalimat yang pindai ketat lewatkan, yaitu
+    (1) string yang mulai TIDAK di kelipatan 4 (field 1 byte sebelumnya, mis. bool, tanpa perataan; padding tetap
+        meratakan akhirnya ke kelipatan 4 dari awal data), atau
+    (2) string berbyte kendali / UTF-8 rusak.
+    Hanya kalimat yang jelas (berspasi, cukup huruf) yang diambil; string yang sudah ditemukan tidak pernah ditimpa."""
     if len(raw) > (8 << 20):
         return hasil
-    tambah, n, p, celah = [], len(raw), 0, sorted((o, o + u) for o, u, _t in hasil) + [(len(raw), len(raw))]
+    tambah, p, celah = [], 0, sorted((o, o + u) for o, u, _t in hasil) + [(len(raw), len(raw))]
     for a, b in celah:
-        q = p + (-p) % 4
+        q = p
         while q + 4 <= a:
-            ln = int.from_bytes(raw[q:q + 4], "little")
-            pad = (4 - ln % 4) % 4
-            akhir = q + 4 + ln + pad
-            if 8 <= ln <= 4096 and akhir <= a and raw[q + 4 + ln:akhir] == b"\0" * pad:
-                t = _teks_longgar(bytes(raw[q + 4:q + 4 + ln]))
+            if raw[q + 3] or raw[q + 2] > 0x0f:               # panjang > 4095: bukan kalimat yang dicari
+                q += 1
+                continue
+            ln = raw[q] | (raw[q + 1] << 8) | (raw[q + 2] << 16)
+            akhir_isi = q + 4 + ln
+            akhir = akhir_isi + (-akhir_isi) % 4
+            if 8 <= ln and akhir <= a and not any(raw[akhir_isi:akhir]):
+                isi = bytes(raw[q + 4:akhir_isi])
+                try:
+                    t = isi.decode("utf-8")
+                    if _RE_KONTROL.search(t):
+                        t = _teks_longgar(isi)
+                    elif q % 4 == 0 or not _kalimat_longgar(t):
+                        t = None                                  # rata & bersih: pindai ketat sudah menilainya
+                except UnicodeDecodeError:
+                    t = _teks_longgar(isi)
                 if t is not None:
-                    tambah.append((q, 4 + ln + pad, t))
+                    tambah.append((q, akhir - q, t))
                     q = akhir
                     continue
-            q += 4
+            q += 1
         p = max(p, b)
     if not tambah:
         return hasil
     return sorted(list(hasil) + tambah)
+
+
+def _kalimat_longgar(t):
+    huruf = sum(c.isalpha() for c in t)
+    return " " in t.strip() and huruf >= 4 and (huruf + t.count(" ")) >= len(t) * 0.6
 
 
 def unity_pindai_biner(raw, mulai=None, saring=True):
@@ -1223,7 +1241,8 @@ def unity_ganti_biner(raw, ganti):
     for o in sorted(ganti):
         u, tl = ganti[o]
         b = tl.encode("utf-8")
-        out += raw[p:o] + struct.pack("<I", len(b)) + b + b"\0" * ((4 - len(b) % 4) % 4)
+        out += raw[p:o] + struct.pack("<I", len(b)) + b
+        out += b"\0" * ((-len(out)) % 4)              # rata ke kelipatan 4 dari awal data (juga string yang mulai tak rata)
         p = o + u
     out += raw[p:]
     return bytes(out)

@@ -57,6 +57,8 @@ if jalan("tes_mv_wordwrap.py", os.path.join(kerja, "_mv_wordwrap"))[0]:
     sys.exit("GAGAL: tes_mv_wordwrap")
 if jalan("tes_pratinjau_editor.py", os.path.join(kerja, "_pratinjau_editor"))[0]:
     sys.exit("GAGAL: tes_pratinjau_editor")
+if jalan("tes_penanda_editor.py", os.path.join(kerja, "_penanda_editor"))[0]:
+    sys.exit("GAGAL: tes_penanda_editor")
 if jalan("tes_js_plugin.py", os.path.join(kerja, "_js_plugin"))[0]:
     sys.exit("GAGAL: tes_js_plugin")
 if jalan("tes_ui_web.py", os.path.join(kerja, "_ui_web"))[0]:

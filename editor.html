@@ -396,6 +396,14 @@ body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-se
     <button class="btn" data-tnd=""><span class="tdot" style="border:1px solid var(--ln)"></span><span><b>Lepas tanda</b></span></button>
   </div><label class="ck" id="tndSemuaL" style="display:none"><input type="checkbox" id="tndSemua"> <span id="tndSemuaT"></span></label></div>
 </div></div>
+<div id="mPen" class="modal tmod"><div class="mbox" style="max-width:440px">
+  <div class="mhead"><b>📌 Penanda</b><button class="btn" id="mPenTutup">✕ Tutup</button></div>
+  <div class="mbody"><div class="mut" id="penInfo" style="margin-bottom:8px"></div><div class="pil">
+    <button class="btn" id="penKe"><span>➡</span><span><b id="penKeT">Ke penanda</b><small>Lanjutkan mengedit dari baris yang kamu tandai.</small></span></button>
+    <button class="btn" id="penPasang"><span>📌</span><span><b id="penPasangT">Pasang penanda di baris ini</b><small>Tandai sampai mana kamu mengedit file ini. Satu penanda per file, tersimpan walau aplikasi ditutup.</small></span></button>
+    <button class="btn" id="penHapus"><span>✕</span><span><b>Hapus penanda</b></span></button>
+  </div></div>
+</div></div>
 <div id="cg" class="modal tmod"><div class="mbox">
   <div class="mhead"><b>🔎 Cari &amp; ganti di semua file</b><button class="btn" id="cgTutup">✕ Tutup</button></div>
   <div class="mbody">
@@ -541,6 +549,7 @@ body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-se
 <nav id="nav" style="display:none">
   <button class="btn" id="bPrev" title="Baris sebelumnya (Alt+←)">◀<span> Sebelumnya</span></button>
   <button class="btn" id="bMas" title="Lompat ke baris berikutnya yang harus diperbaiki / perlu dicek">⚠<span> Masalah</span></button>
+  <button class="btn" id="bPen" title="Penanda: tandai sampai mana kamu mengedit, lalu lompat ke sana lain kali">📌<span> Penanda</span></button>
   <div class="pos"><span class="bk">Baris </span><input id="no" type="number" min="1" inputmode="numeric"> dari <span id="tot"></span></div>
   <button class="btn p" id="bNext" title="Baris berikutnya (Alt+→)"><span>Berikutnya </span>▶</button>
 </nav>
@@ -881,7 +890,7 @@ function tampilAsli(e,st){
   return out+esc(sumber.slice(idx));
 }
 function tampil(){
-  $("tot").textContent=daftar.length;
+  $("tot").textContent=daftar.length;aturTombolPenanda();
   $("dif").className="";$("bDif").textContent="Lihat perubahan";
   if(!daftar.length){
     $("ori").textContent="Tidak ada baris yang cocok. Ganti pilihan \"Tampilkan\" atau kosongkan kotak pencarian.";$("tl").value="";$("tl").disabled=true;
@@ -1266,6 +1275,8 @@ function muat(teks,n){flushDraf();
   $("hint").style.display="none";$("bar").style.display="flex";$("strip").style.display="flex";$("nav").style.display="flex";$("bRing").style.display="";$("main").className="on";
   $("bSimpan").disabled=!kotor;$("sv").textContent=kotor?"draf dipulihkan":"";
   pos=0;susun();
+  var pnd=penandaAmbil();
+  if(pnd!==null&&pnd>0) $("sv").textContent=($("sv").textContent?$("sv").textContent+" · ":"")+"📌 penanda di baris "+(pnd+1)+": ketuk 📌 untuk lanjut";
 }
 $("bBuka").onclick=function(){$("f").click()};
 $("bBuka2").onclick=function(){$("f").click()};
@@ -1290,7 +1301,7 @@ var BANTU='<h3>Cara kerja singkat</h3><p>Program penerjemah mengambil teks dari 
  '<dt>Pembicara</dt><dd>Tokoh yang mengucapkan kalimat. Ketuk chip 🗣 untuk membetulkan; dipakai AI untuk menyesuaikan gaya bicara.</dd>'+
  '<dt>Teks menu kepanjangan</dt><dd>Kotak menu di game sempit. Bila terjemahan terlalu panjang, program memakai teks asli. Tulis versi yang lebih pendek bila mau.</dd>'+
  '<dt>Ditahan / Setujui</dt><dd>Nama yang dipakai bagian dalam game tidak diterjemahkan, kecuali kamu setujui.</dd></dl>'+
- '<h3>Tips</h3><ul><li>Pilih <b>Tampilkan: ✗ Harus diperbaiki</b> untuk melihat baris yang perlu dibetulkan saja.</li><li>Tombol <b>⚠ Masalah</b> melompat ke masalah berikutnya.</li><li>Tombol <b>📋 Ringkasan</b> berisi daftar semua yang kamu ubah.</li><li>Pintasan: Alt+← / Alt+→ pindah baris, Ctrl+S simpan.</li><li>Perubahan disimpan otomatis sebagai draf di peramban ini.</li></ul>';
+ '<h3>Tips</h3><ul><li>Pilih <b>Tampilkan: ✗ Harus diperbaiki</b> untuk melihat baris yang perlu dibetulkan saja.</li><li>Tombol <b>⚠ Masalah</b> melompat ke masalah berikutnya.</li><li>Tombol <b>📌 Penanda</b> menandai sampai mana kamu mengedit file ini; lain kali ketuk lagi lalu pilih <b>Ke penanda</b> untuk lanjut dari sana.</li><li>Tombol <b>📋 Ringkasan</b> berisi daftar semua yang kamu ubah.</li><li>Pintasan: Alt+← / Alt+→ pindah baris, Ctrl+S simpan.</li><li>Perubahan disimpan otomatis sebagai draf di peramban ini.</li></ul>';
 $("bBantu").onclick=function(){$("bantuIsi").innerHTML=BANTU;$("bantu").className="modal on"};
 var TNY={
   pv:'<h3>🖼 Pratinjau dialog</h3><p>Perkiraan tampilan terjemahan di kotak dialog game (RPG Maker dan game VN): baris dibungkus sesuai lebar kotak, warna mengikuti kode <code>\\C[n]</code>, dan <code>\\N[n]</code> ditampilkan sebagai nama.</p><ul><li>Peringatan <b>"jadi 2 kotak"</b> (atau lebih) berarti kalimat terlalu panjang untuk satu kotak; coba persingkat.</li><li>Lebar, cara membungkus, dan jumlah baris per kotak sama dengan saat langkah Inject (file bagian dari versi terbaru membawa ukurannya). Ukuran huruf asli game bisa sedikit berbeda.</li><li>Untuk game VN (NScripter, Siglus, BGI, dll.) baris dibungkus di spasi, kata tidak dipotong.</li><li>Tekan lagi tombolnya untuk menyembunyikan.</li></ul>',
@@ -1483,6 +1494,32 @@ function lompat(i){
   $("flt").value="all";$("q").value="";susun(i);
   pos=daftar.indexOf(i);if(pos<0)pos=0;tampil();$("ov").className="";
 }
+// ---- penanda: satu per file, menandai sampai mana proses edit (aplikasi: tanda_editor.json, peramban: localStorage) ----
+function kunciPenanda(){return "oct_penanda:"+(kunciDraf||nama)}
+function penandaAmbil(){
+  if(!data) return null;var v=null;
+  if(relAktif){var t=TANDA[relAktif];v=t&&typeof t.b==="number"?t.b:null}
+  else{var x=ambil(kunciPenanda());v=x!==null&&x!==""?parseInt(x,10):null}
+  return v!==null&&v>=0&&v<data.entries.length?v:null}
+function penandaSimpan(i){
+  if(relAktif){var t=TANDA[relAktif]||(TANDA[relAktif]={});if(i===null){delete t.b;delete t.bt;if(!t.e&&!t.s) delete TANDA[relAktif]}else{t.b=i;t.bt=Date.now()}simpanTanda()}
+  else{try{if(i===null) localStorage.removeItem(kunciPenanda());else localStorage.setItem(kunciPenanda(),String(i))}catch(e){}}
+  aturTombolPenanda()}
+function aturTombolPenanda(){var b=$("bPen");if(!b) return;var v=penandaAmbil();
+  b.classList.toggle("p",v!==null&&(!daftar.length||daftar[pos]!==v));
+  b.innerHTML="📌<span>"+(v!==null?" Baris "+(v+1):" Penanda")+"</span>"}
+$("bPen").onclick=function(){
+  if(!data) return;var v=penandaAmbil(),cur=daftar.length?daftar[pos]:-1;
+  $("penInfo").textContent=v===null?"Belum ada penanda di file ini.":"Penanda ada di baris "+(v+1)+" dari "+data.entries.length+(v===cur?" (baris ini).":".");
+  $("penKe").style.display=v!==null&&v!==cur?"":"none";$("penKeT").textContent="Ke penanda (baris "+(v===null?"":v+1)+")";
+  $("penPasang").style.display=cur>=0&&v!==cur?"":"none";
+  $("penPasangT").textContent=v===null?"Pasang penanda di baris "+(cur+1):"Pindahkan penanda ke baris "+(cur+1);
+  $("penHapus").style.display=v!==null?"":"none";
+  $("mPen").className="modal tmod on"};
+$("mPenTutup").onclick=function(){$("mPen").className="modal tmod"};
+$("penKe").onclick=function(){var v=penandaAmbil();$("mPen").className="modal tmod";if(v!==null){lompat(v);aturTombolPenanda()}};
+$("penPasang").onclick=function(){var cur=daftar.length?daftar[pos]:-1;$("mPen").className="modal tmod";if(cur>=0){penandaSimpan(cur);$("sv").textContent="📌 penanda dipasang di baris "+(cur+1)}};
+$("penHapus").onclick=function(){$("mPen").className="modal tmod";penandaSimpan(null);$("sv").textContent="penanda dihapus"};
 $("bMas").onclick=function(){
   if(!data) return;
   var cur=daftar.length?daftar[pos]:-1,n=data.entries.length;
@@ -1797,7 +1834,7 @@ function simpanTanda(){try{oct("tulis",[fTanda,JSON.stringify(TANDA,null,1)])}ca
 function jamTgl(t){var d=new Date(t),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):d.toLocaleDateString("id-ID",{day:"numeric",month:"short"})}
 function aturTombolTanda(){var b=$("bTanda");if(!b) return;var s=!!(TANDA[relAktif]&&TANDA[relAktif].s);
   b.className="btn"+(s?" on":"");b.textContent=s?"✓ Selesai diperiksa":"Tandai selesai";b.style.display=relAktif?"":"none"}
-function tandaiSelesai(rel,nilai){var t=TANDA[rel]||(TANDA[rel]={});if(nilai) t.s=Date.now();else delete t.s;if(!t.e&&!t.s) delete TANDA[rel];simpanTanda()}
+function tandaiSelesai(rel,nilai){var t=TANDA[rel]||(TANDA[rel]={});if(nilai) t.s=Date.now();else delete t.s;if(!t.e&&!t.s&&typeof t.b!=="number") delete TANDA[rel];simpanTanda()}
 function simpanKeHP(){
   try{oct("tulis",[jalurAktif,teksSimpan()])}catch(e){alert("Gagal menyimpan: "+e.message);return}
   if(relAktif){(TANDA[relAktif]||(TANDA[relAktif]={})).e=Date.now();simpanTanda()}
@@ -1829,7 +1866,8 @@ function judulFile(f){var j=f.judul||f.rel.replace(/\.json$/,""),m=/^(.+?) - (.+
   return {n:j,s:""}}
 function persenFile(f){return f.jumlah?Math.round(100*(f.selesai||0)/f.jumlah)+"%":(f.jumlah===0?"0%":"")}
 function barisFile(rel){var x=$("idx").querySelectorAll(".fR[data-rel]");for(var i=0;i<x.length;i++) if(x[i].getAttribute("data-rel")===rel) return x[i];return null}
-function labelTanda(t){return t&&t.s?['s','✓ Selesai diperiksa']:t&&t.e?['e','✏️ Diedit '+jamTgl(t.e)]:['','']}
+function labelTanda(t){var l=t&&t.s?['s','✓ Selesai diperiksa']:t&&t.e?['e','✏️ Diedit '+jamTgl(t.e)]:['',''];
+  if(t&&typeof t.b==="number") l=[l[0],(l[1]?l[1]+' · ':'')+'📌 baris '+(t.b+1)];return l}
 var DAF=null;
 /** ringkasan atas + judul halaman, dihitung dari TANDA (dipanggil lagi setelah menandai, tanpa memuat ulang daftar) */
 function ringkasTanda(){if(!DAF) return;var nS=0,nE=0;DAF.file.forEach(function(f){var t=TANDA[f.rel];if(t&&t.s) nS++;else if(t&&t.e) nE++});
