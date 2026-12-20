@@ -2177,10 +2177,12 @@ def konfigurasi_pad(opsi):
     tambahan = opsi.get("tombol_tambahan") or SET.get("apk_tombol_tambahan") or []
     for i, b in enumerate(tambahan[:6]):
         try:
-            kode = max(0, min(255, int(b.get("keyCode", 0))))
+            kode = int(b.get("keyCode", 0))
+            kode = kode if 1001 <= kode <= 1005 else max(0, min(255, kode))      # 1001..1005 = klik & scroll mouse
         except (TypeError, ValueError, AttributeError):
             continue
-        cfg["buttons"].append({"id": f"btn_x{i}", "label": str(b.get("label", "?"))[:6], "action": "custom",
+        cfg["buttons"].append({"id": f"btn_x{i}", "label": str(b.get("label", "?"))[:6],
+                               "action": "mouse" if kode > 1000 else "custom",
                                "keyCode": kode, "key": str(b.get("key", ""))[:12],
                                "x": float(b.get("x", 74 - 10 * (i % 2))), "y": float(b.get("y", 40 - 9 * (i // 2))),
                                "size": int(b.get("size", 44))})
@@ -2249,8 +2251,13 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
                ['\u2190', 37, 'ArrowLeft', 'ArrowLeft'], ['\u2192', 39, 'ArrowRight', 'ArrowRight']]],
     ['Huruf', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function (h) { return [h, h.charCodeAt(0), h.toLowerCase(), 'Key' + h]; })],
     ['Angka', '0123456789'.split('').map(function (h) { return [h, 48 + Number(h), h, 'Digit' + h]; })],
-    ['F', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (n) { return ['F' + n, 111 + n, 'F' + n, 'F' + n]; })]
+    ['F', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (n) { return ['F' + n, 111 + n, 'F' + n, 'F' + n]; })],
+    // mouse: kode 1001..1005 (di luar kode keyboard). Klik di titik terakhir yang kamu sentuh di layar game.
+    ['Mouse (klik & scroll)', [['Mouse L', 1001, '', 'kiri'], ['Mouse R', 1002, '', 'kanan'], ['Mouse M', 1003, '', 'tengah'],
+                               ['Gulir \u25B2', 1004, '', 'gulir_atas'], ['Gulir \u25BC', 1005, '', 'gulir_bawah']]]
   ];
+  var KODE_MOUSE = { 1001: 0, 1002: 2, 1003: 1 };     // kode -> MouseEvent.button
+  function kodeMouse(k) { return k >= 1001 && k <= 1005; }
   var PILIH_OPASITAS = [0.2, 0.35, 0.45, 0.6, 0.8, 1];
   var PILIH_UKURAN = [0.8, 1, 1.2, 1.4];
 
@@ -2258,9 +2265,10 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
   function angka(v, bawah, atas, cadangan) { v = Number(v); return isFinite(v) ? Math.max(bawah, Math.min(atas, v)) : cadangan; }
   function rapikanTombol(b, i) {
     if (!b || typeof b !== 'object') return null;
-    var kode = Math.round(angka(b.keyCode, 0, 255, 0));
+    var kode = Math.round(Number(b.keyCode));
+    if (!kodeMouse(kode)) kode = Math.round(angka(b.keyCode, 0, 255, 0));
     return { id: String(b.id || ('btn_u' + i)).slice(0, 20), label: String(b.label == null ? '?' : b.label).slice(0, 8),
-             action: /^(ok|escape|shift|custom)$/.test(b.action) ? b.action : 'custom', keyCode: kode,
+             action: kodeMouse(kode) ? 'mouse' : /^(ok|escape|shift|custom)$/.test(b.action) ? b.action : 'custom', keyCode: kode,
              key: String(b.key || '').slice(0, 14), code: String(b.code || '').slice(0, 16),
              x: angka(b.x, 0, 95, 70), y: angka(b.y, 0, 95, 40), size: Math.round(angka(b.size, 30, 90, 48)) };
   }
@@ -2316,10 +2324,52 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
   }
 
   // --- EMULASI INPUT RPG MAKER + EVENT KEYBOARD (untuk plugin yang membaca tombol PC) ---
+  // --- EMULASI MOUSE: klik kiri/kanan/tengah & scroll wheel di titik terakhir yang disentuh pemain ---
+  var titikX = -1, titikY = -1, gulirT = 0;
+  function catatTitik(e) {
+    var t = e.touches && e.touches.length ? e.touches[0] : e;
+    if (!t || t.clientX == null) return;
+    var el = e.target;
+    if (el && el.closest && el.closest('.ocg-item, #ocg-topbar, #ocg-atur, #ocg-menu-btn, #ocg-menu-panel')) return;   // sentuhan di tombol pad/menu
+    titikX = t.clientX; titikY = t.clientY;
+  }
+  function titik() {
+    var x = titikX, y = titikY;
+    if (x < 0) { x = (window.innerWidth || 800) / 2; y = (window.innerHeight || 600) / 2; }
+    return { x: x, y: y };
+  }
+  function kirimMouse(jenis, tombol, p) {
+    var target = (document.elementFromPoint && document.elementFromPoint(p.x, p.y)) || document.querySelector('canvas') || document.body;
+    try {
+      var ev = new MouseEvent(jenis, { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y,
+                                       screenX: p.x, screenY: p.y, button: tombol, buttons: jenis === 'mouseup' || jenis === 'click' || jenis === 'contextmenu' ? 0 : (tombol === 2 ? 2 : tombol === 1 ? 4 : 1) });
+      target.dispatchEvent(ev);
+    } catch (e) {}
+  }
+  function gulir(arah) {
+    var p = titik(), target = (document.elementFromPoint && document.elementFromPoint(p.x, p.y)) || document.querySelector('canvas') || document.body;
+    try {
+      target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y,
+                                                     deltaY: arah * 100, deltaMode: 0 }));
+    } catch (e) {}
+  }
+  function mouseInput(kode, pressed) {
+    clearInterval(gulirT); gulirT = 0;
+    if (kode === 1004 || kode === 1005) {                    // scroll: sekali saat ditekan, lalu berulang selama ditahan
+      if (pressed) { var arah = kode === 1004 ? -1 : 1; gulir(arah); gulirT = setInterval(function () { gulir(arah); }, 150); }
+      return;
+    }
+    var tombol = KODE_MOUSE[kode], p = titik();
+    if (pressed) { kirimMouse('mousedown', tombol, p); return; }
+    kirimMouse('mouseup', tombol, p);
+    kirimMouse(tombol === 2 ? 'contextmenu' : 'click', tombol, p);
+  }
+
   function triggerInput(actionName, keyCode, keyChar, code, pressed) {
     var uid = actionName + '_' + keyCode;
     if (!!activeKeys[uid] === pressed) return;
     activeKeys[uid] = pressed ? { key: keyChar || '', code: code || '' } : false;
+    if (kodeMouse(Number(keyCode))) { mouseInput(Number(keyCode), pressed); return; }
 
     if (window.Input && Input._currentState) {
       if (actionName && actionName !== 'custom') {
@@ -2358,6 +2408,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]; });
   }
+  ['touchstart', 'mousedown', 'pointerdown'].forEach(function (n) { document.addEventListener(n, catatTitik, true); });
   function namaTombolPC(keyCode) {
     for (var g = 0; g < GRUP_TOMBOL.length; g++) {
       var d = GRUP_TOMBOL[g][1];
@@ -2640,7 +2691,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       PILIH_UKURAN.map(function (u) { return pilihan(u, c.scale, Math.round(u * 100) + '%', 'data-skala'); }).join('') + '</div>';
     h += '<div class="ocg-a-judul">Ukuran tombol</div><div class="ocg-a-baris">' +
       PILIH_UKURAN.map(function (u) { return pilihan(u, cfg.btnScale, Math.round(u * 100) + '%', 'data-skalab'); }).join('') + '</div>';
-    h += '<div class="ocg-a-judul">Tombol (' + cfg.buttons.length + '/' + MAKS_TOMBOL + '). Tiap tombol meniru satu tombol keyboard PC.</div>';
+    h += '<div class="ocg-a-judul">Tombol (' + cfg.buttons.length + '/' + MAKS_TOMBOL + '). Tiap tombol meniru satu tombol keyboard PC atau mouse (klik &amp; scroll).</div>';
     cfg.buttons.forEach(function (b, i) {
       h += '<div class="ocg-a-tombol"><span class="nama"><b>' + esc(b.label) + '</b> = ' + esc(namaTombolPC(b.keyCode)) + '</span>' +
         '<button type="button" class="ocg-a-b ocg-a-kecil" data-ganti="' + i + '">Tombol PC</button>' +
@@ -2705,10 +2756,10 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     if (pilihUntuk !== null && pilihUntuk >= 0 && cfg.buttons[pilihUntuk]) {
       var t = cfg.buttons[pilihUntuk], namaLama = namaTombolPC(t.keyCode);
       if (t.label === namaLama || t.label === '?') t.label = k[0];
-      t.action = 'custom'; t.keyCode = k[1]; t.key = k[2]; t.code = k[3];
+      t.action = kodeMouse(k[1]) ? 'mouse' : 'custom'; t.keyCode = k[1]; t.key = k[2]; t.code = k[3];
     } else if (cfg.buttons.length < MAKS_TOMBOL) {
       var n = cfg.buttons.length, id = 'btn_u' + Date.now().toString(36);
-      cfg.buttons.push({ id: id, label: k[0], action: 'custom', keyCode: k[1], key: k[2], code: k[3],
+      cfg.buttons.push({ id: id, label: k[0], action: kodeMouse(k[1]) ? 'mouse' : 'custom', keyCode: k[1], key: k[2], code: k[3],
                          x: 62 - 9 * (n % 3), y: 30 + 10 * (Math.floor(n / 3) % 4), size: 46 });
     }
     pilihUntuk = null;

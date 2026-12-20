@@ -303,10 +303,15 @@ function konteks(cfg, toko) {
   toko = toko || {};
   const ev = [];
   class KeyboardEvent { constructor(t, o) { this.type = t; Object.assign(this, o); } }
+  class MouseEvent { constructor(t, o) { this.type = t; Object.assign(this, o); } }
+  class WheelEvent { constructor(t, o) { this.type = t; Object.assign(this, o); } }
+  const kanvas = { dispatchEvent: (e) => ev.push(e) }, dengar = {};
   const g = {
-    __OCG_PAD_CFG__: cfg, setTimeout: () => 0, KeyboardEvent,
+    __OCG_PAD_CFG__: cfg, setTimeout: () => 0, setInterval: () => 7, clearInterval() {}, KeyboardEvent, MouseEvent, WheelEvent,
+    innerWidth: 800, innerHeight: 450,
     localStorage: { getItem: (k) => (k in toko ? toko[k] : null), setItem: (k, v) => { toko[k] = String(v); }, removeItem: (k) => { delete toko[k]; } },
-    document: { readyState: 'loading', addEventListener: () => 0, dispatchEvent: (e) => ev.push(e), querySelectorAll: () => [] },
+    document: { readyState: 'loading', addEventListener: (t, f) => { dengar[t] = f; }, dispatchEvent: (e) => ev.push(e), querySelectorAll: () => [],
+                elementFromPoint: () => kanvas, querySelector: () => kanvas, dengar },
     Input: { _currentState: {}, keyMapper: { 16: 'shift', 90: 'ok', 88: 'escape', 13: 'ok' } },
   };
   g.window = g;
@@ -324,13 +329,28 @@ cek(k.g.Input._currentState.shift === true && k.ev.length === 1 && k.ev[0].type 
 P.tekan(16, true); cek(k.ev.length === 1, 'tekan dua kali tidak mengulang keydown');
 P.tekan(16, false); cek(k.g.Input._currentState.shift === false && k.ev[1].type === 'keyup', 'Shift dilepas');
 P.tekan(65, true); cek(k.ev[2].key === 'a' && k.ev[2].code === 'KeyA' && k.ev[2].keyCode === 65, 'tombol A tanpa pemetaan RPG Maker tetap mengirim event keyboard');
+// tombol mouse: klik kiri/kanan di titik terakhir yang disentuh, scroll wheel
+cek(P.tombolPC(1001)[0] === 'Mouse L' && P.tombolPC(1005)[3] === 'gulir_bawah', 'daftar tombol mouse');
+k.g.document.dengar.touchstart({ touches: [{ clientX: 300, clientY: 200 }], target: { closest: () => null } });
+let n0 = k.ev.length; P.tekan(1001, true); P.tekan(1001, false);
+let me = k.ev.slice(n0);
+cek(me.map(e => e.type).join() === 'mousedown,mouseup,click' && me.every(e => e.button === 0 && e.clientX === 300 && e.clientY === 200), 'klik kiri: ' + JSON.stringify(me.map(e => [e.type, e.button, e.clientX, e.clientY])));
+k.g.document.dengar.touchstart({ touches: [{ clientX: 5, clientY: 5 }], target: { closest: () => ({}) } });   // sentuhan di tombol pad tidak dicatat
+n0 = k.ev.length; P.tekan(1002, true); P.tekan(1002, false); me = k.ev.slice(n0);
+cek(me.map(e => e.type).join() === 'mousedown,mouseup,contextmenu' && me.every(e => e.button === 2 && e.clientX === 300), 'klik kanan: ' + JSON.stringify(me.map(e => [e.type, e.button, e.clientX])));
+n0 = k.ev.length; P.tekan(1005, true); P.tekan(1005, false); me = k.ev.slice(n0);
+cek(me.length === 1 && me[0].type === 'wheel' && me[0].deltaY === 100, 'scroll turun: ' + JSON.stringify(me.map(e => [e.type, e.deltaY])));
+n0 = k.ev.length; P.tekan(1004, true); me = k.ev.slice(n0); P.tekan(1004, false);
+cek(me.length === 1 && me[0].deltaY === -100, 'scroll naik');
 // tata letak pemain (v2) mengalahkan build; nilai rusak dirapikan
 const simpanan = JSON.stringify({ v: 2, controller: { type: 'dpad8', opacity: 5, scale: 1.2 }, btnScale: 1.4,
-  buttons: [{ label: 'CTRL', action: 'custom', keyCode: 17, key: 'Control', code: 'ControlLeft', x: 50, y: 40, size: 46 }, null, { label: 'X', keyCode: 'aneh', action: 'hack' }] });
+  buttons: [{ label: 'CTRL', action: 'custom', keyCode: 17, key: 'Control', code: 'ControlLeft', x: 50, y: 40, size: 46 }, null, { label: 'X', keyCode: 'aneh', action: 'hack' },
+            { label: 'Gulir', action: 'custom', keyCode: 1004, x: 60, y: 40 }, { label: 'Y', keyCode: 999, action: 'mouse' }] });
 k = konteks({ controller: { type: 'analog' } }, { ocg_pad_layout_v2: simpanan });
 const c = k.g.__OCG_PAD__.cfg();
 cek(c.controller.type === 'dpad8' && c.controller.opacity === 1 && c.controller.scale === 1.2 && c.btnScale === 1.4, 'tata letak pemain dipakai & dirapikan');
-cek(c.buttons.length === 2 && c.buttons[0].label === 'CTRL' && c.buttons[1].action === 'custom' && c.buttons[1].keyCode === 0, 'tombol pemain dirapikan');
+cek(c.buttons.length === 4 && c.buttons[0].label === 'CTRL' && c.buttons[1].action === 'custom' && c.buttons[1].keyCode === 0, 'tombol pemain dirapikan');
+cek(c.buttons[2].keyCode === 1004 && c.buttons[2].action === 'mouse' && c.buttons[3].keyCode === 255 && c.buttons[3].action === 'custom', 'tombol mouse tersimpan, kode lain dibatasi');
 // tata letak versi lama (v1) tetap terbaca
 k = konteks({}, { ocg_pad_layout_v1: JSON.stringify({ controller: { x: 10, y: 50 }, buttons: [{ label: 'A', action: 'ok', keyCode: 90, x: 80, y: 70 }] }) });
 cek(k.g.__OCG_PAD__.cfg().controller.x === 10 && k.g.__OCG_PAD__.cfg().buttons.length === 1, 'tata letak lama terbaca');
@@ -342,7 +362,7 @@ r = subprocess.run([node, f_uji_pad, f_pad], capture_output=True, text=True)
 assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
 r = subprocess.run([node, "--check", f_pad], capture_output=True, text=True)
 assert r.returncode == 0, r.stderr
-print("  ok: logika js/ocg_gamepad.js (tombol PC, tombol buatan pemain, tata letak)")
+print("  ok: logika js/ocg_gamepad.js (tombol PC, klik & scroll mouse, tombol buatan pemain, tata letak)")
 
 # ---------- panel Atur kontroler & menu game di DOM tiruan (klik sungguhan lewat event) ----------
 DOM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dom_tiruan.js")
