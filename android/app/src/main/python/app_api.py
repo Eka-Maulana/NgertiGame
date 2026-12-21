@@ -2139,7 +2139,16 @@ def gbr_ubah(folder, rel, i=None, ubah=None):
     ubah = ubah or {}
     v = P.gbr_ubah(_pr_data(folder), rel, i, terjemahan=ubah.get("terjemahan"), aktif=ubah.get("aktif"),
                    arah=ubah.get("arah"), lewati=ubah.get("lewati"))
-    return {"blok": v["blok"], "lewati": bool(v.get("lewati"))}
+    blok = [dict(b, arah=P.arah_efektif(b, v.get("ukuran"))) for b in v["blok"]]
+    return {"blok": blok, "lewati": bool(v.get("lewati"))}
+
+
+def gbr_hapus(folder, rels, hapus=True):
+    """Keluarkan gambar dari daftar terjemahan gambar (tidak dipindai, dibuat, atau dipasang saat Inject) atau
+    kembalikan. -> {"berubah": n, "dihapus": [rel, ...]}"""
+    pr = _pr_data(folder)
+    n = P.gbr_hapus(pr, list(rels or []), bool(hapus))
+    return {"berubah": n, "dihapus": P.gbr_status(pr).get("dihapus") or []}
 
 
 def gbr_reset(folder, rel, i):
@@ -2448,7 +2457,7 @@ _BOLEH = {"porting_daftar": porting_daftar, "porting_periksa": porting_periksa, 
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "penyedia_lain_daftar": penyedia_lain_daftar,
           "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
-          "gbr_daftar": gbr_daftar, "gbr_pratinjau": gbr_pratinjau, "gbr_ubah": gbr_ubah, "gbr_reset": gbr_reset,
+          "gbr_daftar": gbr_daftar, "gbr_pratinjau": gbr_pratinjau, "gbr_ubah": gbr_ubah, "gbr_reset": gbr_reset, "gbr_hapus": gbr_hapus,
           "aktivitas_data": aktivitas_data, "aktivitas_hapus_riwayat": aktivitas_hapus_riwayat, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
           "pj_ekspor_folder": pj_ekspor_folder, "pj_ganti": pj_ganti, "pj_batal": pj_batal, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
           "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,

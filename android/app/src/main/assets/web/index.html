@@ -2924,7 +2924,13 @@ async function gbCek(tok){
     try{g.daftar=await octLatar("gbr_daftar",[g.game])}catch(e){$("gbIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
     if(tok!==g.tok) return}
   const d=g.daftar,L=d.gambar;
-  const info=(d.kosong?d.kosong+' gambar tanpa tulisan':'')+(d.gagal?(d.kosong?' · ':'')+d.gagal+' gagal dipindai':'');
+  if(g.kelola){gbKelola();return}
+  const nHapus=(d.dihapus||[]).length;
+  const info=(d.kosong?d.kosong+' gambar tanpa tulisan':'')+(d.gagal?(d.kosong?' · ':'')+d.gagal+' gagal dipindai':'')+
+    (nHapus?((d.kosong||d.gagal)?' · ':'')+nHapus+' gambar dihapus dari daftar (tidak dibuat dan tidak dipasang saat Inject)':'');
+  if(!L.length&&nHapus){
+    $("gbIsi").innerHTML=kosongHtml("gambar","Semua gambar dihapus dari daftar",info+".",'<button class="btn p" id="gbKel0">Kelola daftar</button>');
+    $("gbKel0").onclick=()=>{g.kelola=true;gbCek(g.tok)};$("gbBawah").innerHTML="";return}
   if(!L.length){
     $("gbIsi").innerHTML=kosongHtml("gambar","Belum ada tulisan ditemukan",(info?info+". ":"")+"Pilih folder lain atau pindai dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>');
     $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};$("gbBawah").innerHTML="";return}
@@ -2940,7 +2946,8 @@ async function gbCek(tok){
       '<div class="pilih" data-arah="'+i+'">'+ARAH_NM.map(([k,n])=>'<button data-v="'+k+'"'+(k===arah?' class="on"':'')+(b.aktif?'':' disabled')+'>'+n+'</button>').join("")+'</div>'+
       '<div class="baris" style="align-items:center;margin-top:4px"><label class="sakelar" style="flex:1;margin:6px 0 0"><input type="checkbox" data-akt="'+i+'"'+(b.aktif?' checked':'')+'><span>'+(b.aktif?'Diterjemahkan':'Dibiarkan asli')+'</span></label>'+
       (b.tl_ai&&b.tl_ai!==b.terjemahan?'<button class="btn kecil" data-rst="'+i+'" style="flex:none;min-width:0;padding:6px 10px">↺ Hasil AI</button>':'')+'</div></div>'});
-  h+='<div class="baris" style="margin-top:12px"><button class="btn" id="gbUlang">↻ Pindai ulang</button><button class="btn" id="gbLewati">'+(x.lewati?'Pakai gambar ini':'Lewati gambar')+'</button></div></div>';
+  h+='<div class="baris" style="margin-top:12px"><button class="btn" id="gbUlang">↻ Pindai ulang</button><button class="btn" id="gbLewati">'+(x.lewati?'Pakai gambar ini':'Lewati gambar')+'</button></div>'+
+    '<div class="baris" style="margin-top:8px"><button class="btn" id="gbHapus">✕ Hapus dari daftar</button><button class="btn" id="gbKelola">☰ Kelola daftar ('+L.length+(nHapus?' + '+nHapus+' dihapus':'')+')</button></div></div>';
   h+='<div class="mut kecil" style="margin:2px 2px 10px">Mendatar = tulisan biasa. <b>Diputar</b> = tulisan mendatar diputar 90° (dibaca dari atas), cocok untuk kotak sempit tinggi. <b>Menurun</b> = huruf ditumpuk ke bawah seperti tulisan Jepang.'+(info?'<br>'+info+'.':'')+'</div>';
   $("gbIsi").innerHTML=h;
   const siap=L.filter(y=>y.siap&&!y.dibuat).length,total=L.filter(y=>y.siap).length;
@@ -2953,6 +2960,9 @@ async function gbCek(tok){
     x.blok=r.blok;x.lewati=r.lewati;x.dibuat=false;x.siap=!x.lewati&&x.blok.some(b=>b.aktif&&b.terjemahan);
     if(ulangRender) gbCek(g.tok); else gbPrev(x);};
   $("gbLewati").onclick=()=>ubah(null,{lewati:!x.lewati},true);
+  $("gbHapus").onclick=()=>{let r;try{r=oct("gbr_hapus",[g.game,[x.rel],true])}catch(e){pesan(e.message);return}
+    L.splice(g.idx,1);d.dihapus=r.dihapus;g.data=null;pesan("Dihapus dari daftar: tidak dibuat dan tidak dipasang saat Inject");gbCek(g.tok)};
+  $("gbKelola").onclick=()=>{g.kelola=true;gbCek(g.tok)};
   $("gbIsi").querySelectorAll("[data-tl]").forEach(t=>t.oninput=()=>{clearTimeout(g.tT);const i=+t.getAttribute("data-tl");g.tT=setTimeout(()=>ubah(i,{terjemahan:t.value}),700)});
   $("gbIsi").querySelectorAll("[data-arah] button").forEach(b=>b.onclick=()=>{const i=+b.parentNode.getAttribute("data-arah");ubah(i,{arah:b.getAttribute("data-v")},true)});
   $("gbIsi").querySelectorAll("[data-akt]").forEach(c=>c.onchange=()=>ubah(+c.getAttribute("data-akt"),{aktif:c.checked},true));
@@ -2963,6 +2973,30 @@ async function gbCek(tok){
   isi.ontouchend=ev=>{if(x0==null) return;const dx=ev.changedTouches[0].clientX-x0,dy=ev.changedTouches[0].clientY-y0;x0=null;if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5) pindah(g.idx+(dx<0?1:-1))};
   if(!g.asli[x.rel]) octLatar("gbr_kecil",[g.game,x.rel,720]).then(u=>{g.asli[x.rel]=u;const a=$("gbA");if(a&&L[g.idx]===x){const im=document.createElement("img");im.src=u;a.replaceWith(im)}}).catch(()=>{});
   gbPrev(x);
+}
+function gbKelola(){
+  // semua gambar bertulisan + yang sudah dihapus; centang = ikut diterjemahkan & dipasang
+  const g=S.gb,d=g.daftar,hapus=new Set(d.dihapus||[]);
+  const semua=[...d.gambar.map(y=>y.rel),...(d.dihapus||[])].sort();
+  if(!g.kelPilih) g.kelPilih=new Set(semua.filter(r=>!hapus.has(r)));
+  const P_=g.kelPilih;
+  let h='<div class="pesan ok">Centang gambar yang ingin diterjemahkan. Gambar yang tidak dicentang dihapus dari daftar: tidak dipindai, tidak dibuat, dan saat Inject game memakai gambar aslinya.</div>'+
+    '<div class="baris" style="margin-bottom:8px"><button class="btn" id="gbKSemua">Centang semua</button><button class="btn" id="gbKKosong">Kosongkan</button></div><div class="grupK">';
+  semua.forEach((r,i)=>{h+='<label class="gbF"><input type="checkbox" data-ki="'+i+'"'+(P_.has(r)?' checked':'')+'><span class="t"><b style="overflow-wrap:anywhere">'+esc(r.split("/").pop().split("::").pop())+'</b><span>'+esc(nmFolder(r.includes("/")?r.slice(0,r.lastIndexOf("/")):""))+(hapus.has(r)?' · dihapus':'')+'</span></span>'+
+    '<span class="th">'+(g.th[r]?'<img src="'+g.th[r]+'" alt="">':'<i class="sk" data-th="'+esc(r)+'"></i>')+'</span></label>'});
+  h+='</div>';
+  $("gbIsi").innerHTML=h;
+  const hitung=()=>{$("gbBawah").innerHTML='<div class="mut kecil" style="flex:1 1 100%;margin-bottom:6px">'+P_.size+' dari '+semua.length+' gambar dipakai · '+(semua.length-P_.size)+' dihapus dari daftar</div>'+
+      '<button class="btn" id="gbKBatal">Batal</button><button class="btn p" id="gbKSimpan">Simpan</button>';
+    $("gbKBatal").onclick=()=>{g.kelola=false;g.kelPilih=null;gbCek(g.tok)};
+    $("gbKSimpan").onclick=()=>{const keluar=semua.filter(r=>!P_.has(r)&&!hapus.has(r)),masuk=semua.filter(r=>P_.has(r)&&hapus.has(r));
+      try{if(keluar.length) oct("gbr_hapus",[g.game,keluar,true]);if(masuk.length) oct("gbr_hapus",[g.game,masuk,false])}catch(e){pesan(e.message);return}
+      g.kelola=false;g.kelPilih=null;g.daftar=null;g.data=null;g.idx=0;
+      pesan(keluar.length||masuk.length?(keluar.length?keluar.length+' gambar dihapus dari daftar':'')+(keluar.length&&masuk.length?', ':'')+(masuk.length?masuk.length+' dikembalikan':''):'Tidak ada perubahan');gbCek(g.tok)}};
+  $("gbIsi").querySelectorAll("[data-ki]").forEach(c=>c.onchange=()=>{const r=semua[+c.getAttribute("data-ki")];if(c.checked) P_.add(r);else P_.delete(r);hitung()});
+  $("gbKSemua").onclick=()=>{semua.forEach(r=>P_.add(r));gbKelola()};
+  $("gbKKosong").onclick=()=>{P_.clear();gbKelola()};
+  hitung();gbThumb();
 }
 function gbPrev(x){
   const g=S.gb,n=g.prevN=(g.prevN||0)+1;
