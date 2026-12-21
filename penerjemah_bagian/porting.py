@@ -1083,139 +1083,103 @@ def cek_tata_pad(tata, rasio=16 / 9):
                 pesan.append(f"Tombol {a} dan {b} bertumpuk.")
     return pesan
 
-GD_PAD_4 = r'''# NgertiGame: tombol layar sentuh (disisipkan otomatis, tidak mengubah skrip game)
-extends CanvasLayer
-var tata = __TATA__
-var tombol = []
-var sentuh = {}
-var tampil = true
-var ukuran_layar = Vector2.ZERO
-
-func _ready():
-	layer = 128
-	process_mode = Node.PROCESS_MODE_ALWAYS
-	tampil = DisplayServer.is_touchscreen_available() and Input.get_connected_joypads().is_empty()
-	var kanvas = Control.new()
-	kanvas.name = "Kanvas"
-	kanvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	kanvas.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(kanvas)
-	kanvas.draw.connect(_gambar.bind(kanvas))
-	for t in tata["tombol"]:
-		var aksi = []
-		for a in t["aksi"]:
-			if InputMap.has_action(a):
-				aksi.append(a)
-		tombol.append({"t": t, "aksi": aksi, "tekan": false})
-
-func _process(_d):
-	var u = get_viewport().get_visible_rect().size
-	if u != ukuran_layar:
-		ukuran_layar = u
-		get_node("Kanvas").queue_redraw()
-
-func _pusat(t):
-	return Vector2(t["x"], t["y"]) * ukuran_layar
-
-func _jari():
-	return min(ukuran_layar.x, ukuran_layar.y) * tata["ukuran"] * 0.5
-
-func _kena(p):
-	var r = _jari() * 1.25
-	for i in tombol.size():
-		if p.distance_to(_pusat(tombol[i]["t"])) <= r:
-			return i
-	return -1
-
-func _atur(i, tekan):
-	if i < 0 or tombol[i]["tekan"] == tekan:
-		return
-	tombol[i]["tekan"] = tekan
-	for a in tombol[i]["aksi"]:
-		if tekan:
-			Input.action_press(a)
-		else:
-			Input.action_release(a)
-		var ev = InputEventAction.new()
-		ev.action = a
-		ev.pressed = tekan
-		Input.parse_input_event(ev)
-	get_node("Kanvas").queue_redraw()
-
-func _input(e):
-	if e is InputEventJoypadButton and tampil:
-		tampil = false
-		get_node("Kanvas").queue_redraw()
-	if not (e is InputEventScreenTouch or e is InputEventScreenDrag):
-		return
-	if e is InputEventScreenTouch and e.pressed and e.position.x < ukuran_layar.x * 0.08 and e.position.y < ukuran_layar.y * 0.1:
-		tampil = not tampil
-		get_node("Kanvas").queue_redraw()
-		get_viewport().set_input_as_handled()
-		return
-	if not tampil:
-		return
-	var lama = sentuh.get(e.index, -1)
-	var i = _kena(e.position)
-	if e is InputEventScreenTouch and not e.pressed:
-		_atur(lama, false)
-		sentuh.erase(e.index)
-		if lama >= 0:
-			get_viewport().set_input_as_handled()
-		return
-	if i != lama:
-		_atur(lama, false)
-		_atur(i, true)
-		if i >= 0:
-			sentuh[e.index] = i
-		else:
-			sentuh.erase(e.index)
-	if i >= 0 or lama >= 0:
-		get_viewport().set_input_as_handled()
-
-func _gambar(k):
-	if ukuran_layar.y >= 40:
-		k.draw_string(ThemeDB.fallback_font, Vector2(8, 22), "PAD", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.5))
-	var r = _jari()
-	if not tampil or r < 4:
-		return
-	for b in tombol:
-		var c = _pusat(b["t"])
-		k.draw_circle(c, r, Color(1, 1, 1, (0.55 if b["tekan"] else tata["transparan"])))
-		k.draw_string(ThemeDB.fallback_font, c + Vector2(-r * 0.35, r * 0.25), b["t"]["label"], HORIZONTAL_ALIGNMENT_LEFT, -1, int(r * 0.7), Color(0, 0, 0, 0.7))
-'''
-
-GD_PAD_3 = r'''# NgertiGame: tombol layar sentuh (disisipkan otomatis, tidak mengubah skrip game)
-extends CanvasLayer
-var tata = __TATA__
+_GD_PAD_INTI = r'''var tata = __TATA__
+var bawaan = __TATA__
 var tombol = []
 var sentuh = {}
 var tampil = true
 var ukuran_layar = Vector2.ZERO
 var kanvas
+var mode_atur = false
+var pilih = -1
+var seret = {}
+var bar = Vector2(0.5, 0.0)
+var jari_bar = -1
+var geser_bar = Vector2.ZERO
+var titik = Vector2(-1, -1)
+var gulir = {}
+var jeda_gulir = 0.0
+var pilihan = []
+const SIMPAN = "user://ngerti_pad.json"
+const SEL = [["Ukuran -", "uk-"], ["Ukuran +", "uk+"], ["Jelas -", "tr-"], ["Jelas +", "tr+"], ["+ Tombol", "tambah"], ["Ganti fungsi", "ganti"], ["Hapus tombol", "hapus"], ["Reset", "reset"], ["Selesai", "selesai"]]
 
-func _ready():
-	layer = 128
-	pause_mode = Node.PAUSE_MODE_PROCESS
-	tampil = OS.has_touchscreen_ui_hint() and Input.get_connected_joypads().empty()
-	kanvas = Control.new()
-	kanvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	kanvas.anchor_right = 1
-	kanvas.anchor_bottom = 1
-	add_child(kanvas)
-	kanvas.connect("draw", self, "_gambar")
+func _siapkan_tombol():
+	pilihan = [["Mouse kiri", "mouse:1"], ["Mouse kanan", "mouse:2"], ["Mouse tengah", "mouse:3"], ["Gulir atas", "gulir:4"], ["Gulir bawah", "gulir:5"]]
+	for a in InputMap.get_actions():
+		var s = str(a)
+		if not s.begins_with("ui_text") and not s.begins_with("ui_graph") and not s.begins_with("ui_filedialog") and not s.begins_with("ui_swap") and not s.begins_with("ui_colorpicker") and not s.begins_with("spatial_editor"):
+			pilihan.append([s, "aksi:" + s])
+	tombol = []
 	for t in tata["tombol"]:
-		var aksi = []
-		for a in t["aksi"]:
+		_tambah_tombol(t)
+
+func _tambah_tombol(t):
+	var aksi = []
+	var f = str(t.get("fungsi", ""))
+	if f.begins_with("aksi:"):
+		if InputMap.has_action(f.substr(5)):
+			aksi.append(f.substr(5))
+	elif not f.begins_with("mouse:") and not f.begins_with("gulir:"):
+		for a in t.get("aksi", []):
 			if InputMap.has_action(a):
 				aksi.append(a)
-		tombol.append({"t": t, "aksi": aksi, "tekan": false})
+	tombol.append({"t": t, "aksi": aksi, "fungsi": f, "tekan": false})
 
-func _process(_d):
+func _muat():
+	var s = _baca_teks(SIMPAN)
+	if s == "":
+		return
+	var d = _json_baca(s)
+	if typeof(d) != TYPE_DICTIONARY:
+		return
+	tata["ukuran"] = clamp(float(d.get("ukuran", tata["ukuran"])), 0.06, 0.25)
+	tata["transparan"] = clamp(float(d.get("transparan", tata["transparan"])), 0.1, 0.9)
+	var b = d.get("bar", [])
+	if typeof(b) == TYPE_ARRAY and b.size() == 2:
+		bar = Vector2(clamp(float(b[0]), 0.0, 1.0), clamp(float(b[1]), 0.0, 1.0))
+	var per_id = {}
+	for t in tata["tombol"]:
+		per_id[str(t["id"])] = t
+	var baru = []
+	for u in d.get("tombol", []):
+		if typeof(u) != TYPE_DICTIONARY:
+			continue
+		var id = str(u.get("id", ""))
+		var t
+		if per_id.has(id):
+			t = per_id[id].duplicate()
+		elif id.begins_with("c") and str(u.get("fungsi", "")) != "":
+			t = {"id": id, "label": str(u.get("label", "?")).substr(0, 4), "fungsi": str(u.get("fungsi", "")), "aksi": []}
+		else:
+			continue
+		t["x"] = clamp(float(u.get("x", t.get("x", 0.5))), 0.0, 1.0)
+		t["y"] = clamp(float(u.get("y", t.get("y", 0.5))), 0.0, 1.0)
+		baru.append(t)
+	if baru.size() > 0:
+		tata["tombol"] = baru
+
+func _simpan():
+	var arr = []
+	for b in tombol:
+		var t = b["t"]
+		var u = {"id": t["id"], "x": t["x"], "y": t["y"], "label": t["label"]}
+		if b["fungsi"] != "":
+			u["fungsi"] = b["fungsi"]
+		arr.append(u)
+	_tulis_teks(SIMPAN, _json_tulis({"ukuran": tata["ukuran"], "transparan": tata["transparan"], "bar": [bar.x, bar.y], "tombol": arr}))
+
+func _process(d):
 	var u = get_viewport().get_visible_rect().size
 	if u != ukuran_layar:
 		ukuran_layar = u
-		kanvas.update()
+		_gambar_ulang()
+	if gulir.size() > 0:
+		jeda_gulir -= d
+		if jeda_gulir <= 0.0:
+			jeda_gulir = 0.15
+			for k in gulir.keys():
+				_klik_mouse(int(k), true)
+				_klik_mouse(int(k), false)
 
 func _pusat(t):
 	return Vector2(t["x"], t["y"]) * ukuran_layar
@@ -1230,10 +1194,65 @@ func _kena(p):
 			return i
 	return -1
 
+func _tinggi_bar():
+	return max(26.0, ukuran_layar.y * 0.055)
+
+func _kotak_bar():
+	var h = _tinggi_bar()
+	var w = h * 6.5
+	var x = clamp(bar.x * ukuran_layar.x - w * 0.5, 0.0, max(0.0, ukuran_layar.x - w))
+	var y = clamp(bar.y * ukuran_layar.y, 0.0, max(0.0, ukuran_layar.y - h))
+	return Rect2(x, y, w, h)
+
+func _bagian_bar(p):
+	var r = _kotak_bar()
+	if not r.has_point(p):
+		return ""
+	var h = r.size.y
+	if p.x < r.position.x + h:
+		return "geser"
+	if p.x < r.position.x + h * 3.5:
+		return "atur"
+	return "tampil"
+
+func _kotak_sel(i):
+	var w = min(ukuran_layar.x * 0.2, 260.0)
+	var h = max(30.0, min(ukuran_layar.y * 0.085, 70.0))
+	var x0 = ukuran_layar.x * 0.5 - w * 1.5
+	var y0 = _kotak_bar().end.y + h * 0.9 + 6.0
+	if y0 + h * 3.0 > ukuran_layar.y:
+		y0 = max(0.0, ukuran_layar.y - h * 3.0)
+	return Rect2(x0 + (i % 3) * w + 2.0, y0 + int(i / 3) * h + 2.0, w - 4.0, h - 4.0)
+
+func _sel_kena(p):
+	for i in range(SEL.size()):
+		if _kotak_sel(i).has_point(p):
+			return i
+	return -1
+
+func _klik_mouse(no, tekan):
+	if titik.x < 0:
+		titik = ukuran_layar * 0.5
+	var ev = InputEventMouseButton.new()
+	ev.button_index = no
+	ev.pressed = tekan
+	ev.position = titik
+	ev.global_position = titik
+	Input.parse_input_event(ev)
+
 func _atur(i, tekan):
 	if i < 0 or tombol[i]["tekan"] == tekan:
 		return
 	tombol[i]["tekan"] = tekan
+	var f = tombol[i]["fungsi"]
+	if f.begins_with("mouse:"):
+		_klik_mouse(int(f.substr(6)), tekan)
+	elif f.begins_with("gulir:"):
+		if tekan:
+			gulir[f.substr(6)] = true
+			jeda_gulir = 0.0
+		else:
+			gulir.erase(f.substr(6))
 	for a in tombol[i]["aksi"]:
 		if tekan:
 			Input.action_press(a)
@@ -1243,28 +1262,176 @@ func _atur(i, tekan):
 		ev.action = a
 		ev.pressed = tekan
 		Input.parse_input_event(ev)
-	kanvas.update()
+	_gambar_ulang()
+
+func _lepas_semua():
+	for i in range(tombol.size()):
+		_atur(i, false)
+	sentuh = {}
+
+func _jalankan_sel(k):
+	if k == "uk-" or k == "uk+":
+		tata["ukuran"] = clamp(tata["ukuran"] + (0.01 if k == "uk+" else -0.01), 0.06, 0.25)
+	elif k == "tr-" or k == "tr+":
+		tata["transparan"] = clamp(tata["transparan"] + (0.05 if k == "tr+" else -0.05), 0.1, 0.9)
+	elif k == "tambah":
+		var n = 1
+		var ada = true
+		while ada:
+			ada = false
+			for b in tombol:
+				if str(b["t"]["id"]) == "c" + str(n):
+					ada = true
+			if ada:
+				n += 1
+		var t = {"id": "c" + str(n), "label": "M1", "fungsi": "mouse:1", "aksi": [], "x": 0.5, "y": 0.5}
+		_tambah_tombol(t)
+		pilih = tombol.size() - 1
+	elif k == "ganti":
+		if pilih >= 0 and str(tombol[pilih]["t"]["id"]).begins_with("c"):
+			var j = 0
+			for q in range(pilihan.size()):
+				if pilihan[q][1] == tombol[pilih]["fungsi"]:
+					j = (q + 1) % pilihan.size()
+			_pasang_fungsi(pilih, j)
+	elif k == "hapus":
+		if pilih >= 0 and str(tombol[pilih]["t"]["id"]).begins_with("c"):
+			var sisa = []
+			for q in range(tombol.size()):
+				if q != pilih:
+					sisa.append(tombol[q])
+			tombol = sisa
+			pilih = -1
+	elif k == "reset":
+		tata = bawaan.duplicate(true)
+		bar = Vector2(0.5, 0.0)
+		pilih = -1
+		_siapkan_tombol()
+	elif k == "selesai":
+		mode_atur = false
+		pilih = -1
+	_simpan()
+	_gambar_ulang()
+
+func _pasang_fungsi(i, j):
+	var nama = pilihan[j][0]
+	var f = pilihan[j][1]
+	var t = tombol[i]["t"]
+	t["fungsi"] = f
+	if f.begins_with("mouse:"):
+		t["label"] = ["", "M1", "M2", "M3"][int(f.substr(6))]
+	elif f.begins_with("gulir:"):
+		t["label"] = "G+" if f.substr(6) == "4" else "G-"
+	else:
+		t["label"] = nama.substr(0, 4)
+	tombol[i]["fungsi"] = f
+	tombol[i]["aksi"] = [f.substr(5)] if f.begins_with("aksi:") else []
+
+func _nama_fungsi(b):
+	var f = b["fungsi"]
+	for q in pilihan:
+		if q[1] == f:
+			return q[0]
+	if b["aksi"].size() > 0:
+		return str(b["aksi"][0])
+	return "-"
+
+func _sentuh_atur(e):
+	if e is InputEventScreenTouch and e.pressed:
+		var s = _sel_kena(e.position)
+		if s >= 0:
+			_jalankan_sel(SEL[s][1])
+			return
+		var bg = _bagian_bar(e.position)
+		if bg == "atur":
+			_jalankan_sel("selesai")
+			return
+		if bg == "geser":
+			jari_bar = e.index
+			geser_bar = e.position - _kotak_bar().position
+			return
+		var i = _kena(e.position)
+		pilih = i
+		if i >= 0:
+			seret[e.index] = [i, e.position - _pusat(tombol[i]["t"])]
+		_gambar_ulang()
+	elif e is InputEventScreenDrag:
+		if e.index == jari_bar:
+			_pindah_bar(e.position)
+		elif seret.has(e.index):
+			var i = seret[e.index][0]
+			if i < tombol.size():
+				var p = e.position - seret[e.index][1]
+				tombol[i]["t"]["x"] = clamp(p.x / max(1.0, ukuran_layar.x), 0.0, 1.0)
+				tombol[i]["t"]["y"] = clamp(p.y / max(1.0, ukuran_layar.y), 0.0, 1.0)
+				_gambar_ulang()
+	elif e is InputEventScreenTouch and not e.pressed:
+		if e.index == jari_bar:
+			jari_bar = -1
+			_simpan()
+		if seret.has(e.index):
+			seret.erase(e.index)
+			_simpan()
+
+func _pindah_bar(p):
+	var r = _kotak_bar()
+	var kiri = p - geser_bar
+	bar = Vector2(clamp((kiri.x + r.size.x * 0.5) / max(1.0, ukuran_layar.x), 0.0, 1.0), clamp(kiri.y / max(1.0, ukuran_layar.y), 0.0, 1.0))
+	_gambar_ulang()
 
 func _input(e):
 	if e is InputEventJoypadButton and tampil:
 		tampil = false
-		kanvas.update()
+		_lepas_semua()
+		_gambar_ulang()
 	if not (e is InputEventScreenTouch or e is InputEventScreenDrag):
 		return
-	if e is InputEventScreenTouch and e.pressed and e.position.x < ukuran_layar.x * 0.08 and e.position.y < ukuran_layar.y * 0.1:
-		tampil = not tampil
-		kanvas.update()
-		get_tree().set_input_as_handled()
+	if mode_atur:
+		_sentuh_atur(e)
+		_tandai()
+		return
+	if e is InputEventScreenTouch and e.pressed:
+		var bg = _bagian_bar(e.position)
+		if bg != "":
+			if bg == "geser":
+				jari_bar = e.index
+				geser_bar = e.position - _kotak_bar().position
+			elif bg == "atur":
+				_lepas_semua()
+				mode_atur = true
+				tampil = true
+				pilih = -1
+			else:
+				tampil = not tampil
+				_lepas_semua()
+			_gambar_ulang()
+			_tandai()
+			return
+		if e.position.x < ukuran_layar.x * 0.08 and e.position.y < ukuran_layar.y * 0.1:
+			tampil = not tampil
+			_lepas_semua()
+			_gambar_ulang()
+			_tandai()
+			return
+	if e.index == jari_bar:
+		if e is InputEventScreenDrag:
+			_pindah_bar(e.position)
+		elif not e.pressed:
+			jari_bar = -1
+			_simpan()
+		_tandai()
 		return
 	if not tampil:
 		return
 	var lama = sentuh.get(e.index, -1)
 	var i = _kena(e.position)
+	if i < 0 and lama < 0:
+		titik = e.position
 	if e is InputEventScreenTouch and not e.pressed:
 		_atur(lama, false)
 		sentuh.erase(e.index)
 		if lama >= 0:
-			get_tree().set_input_as_handled()
+			_tandai()
 		return
 	if i != lama:
 		_atur(lama, false)
@@ -1274,23 +1441,249 @@ func _input(e):
 		else:
 			sentuh.erase(e.index)
 	if i >= 0 or lama >= 0:
-		get_tree().set_input_as_handled()
+		_tandai()
+
+func _label(c, r, s, w):
+	var k = r * 0.45
+	if s == "▲":
+		kanvas.draw_colored_polygon([c + Vector2(0, -k), c + Vector2(k, k * 0.7), c + Vector2(-k, k * 0.7)], w)
+	elif s == "▼":
+		kanvas.draw_colored_polygon([c + Vector2(0, k), c + Vector2(-k, -k * 0.7), c + Vector2(k, -k * 0.7)], w)
+	elif s == "◀":
+		kanvas.draw_colored_polygon([c + Vector2(-k, 0), c + Vector2(k * 0.7, -k), c + Vector2(k * 0.7, k)], w)
+	elif s == "▶":
+		kanvas.draw_colored_polygon([c + Vector2(k, 0), c + Vector2(-k * 0.7, k), c + Vector2(-k * 0.7, -k)], w)
+	elif s == "≡":
+		for j in range(3):
+			kanvas.draw_rect(Rect2(c.x - k, c.y - k * 0.7 + j * k * 0.6, k * 2.0, k * 0.22), w)
+	else:
+		_teks(c + Vector2(-r * 0.22 * min(4, s.length()), r * 0.22), s, r * 0.6, w)
 
 func _gambar():
-	var r = _jari()
-	if not tampil or r < 4:
+	if ukuran_layar.y < 40:
 		return
-	for b in tombol:
-		var c = _pusat(b["t"])
-		kanvas.draw_circle(c, r, Color(1, 1, 1, (0.55 if b["tekan"] else tata["transparan"])))
+	var rb = _kotak_bar()
+	var h = rb.size.y
+	kanvas.draw_rect(rb, Color(0, 0, 0, 0.45))
+	_teks(Vector2(rb.position.x + h * 0.25, rb.position.y + h * 0.72), "::", h * 0.5, Color(1, 1, 1, 0.8))
+	_teks(Vector2(rb.position.x + h * 1.2, rb.position.y + h * 0.72), ("SELESAI" if mode_atur else "ATUR"), h * 0.45, Color(1, 1, 1, 0.9))
+	_teks(Vector2(rb.position.x + h * 3.8, rb.position.y + h * 0.72), ("SEMBUNYI" if tampil else "TAMPIL"), h * 0.45, Color(1, 1, 1, 0.9))
+	var r = _jari()
+	if (tampil or mode_atur) and r >= 4:
+		for i in range(tombol.size()):
+			var b = tombol[i]
+			var c = _pusat(b["t"])
+			var a = 0.55 if b["tekan"] else tata["transparan"]
+			if mode_atur:
+				a = max(a, 0.5)
+			kanvas.draw_circle(c, r, Color(1, 1, 1, a))
+			if mode_atur and i == pilih:
+				kanvas.draw_arc(c, r + 3.0, 0.0, 6.2832, 32, Color(1, 0.8, 0.1, 1), 3.0)
+			_label(c, r, str(b["t"]["label"]), Color(0, 0, 0, 0.75))
+	if mode_atur:
+		var info = "Seret tombol untuk memindah. Ketuk tombol untuk memilih."
+		if pilih >= 0 and pilih < tombol.size():
+			info = "Dipilih: " + _nama_fungsi(tombol[pilih])
+		var k0 = _kotak_sel(0)
+		kanvas.draw_rect(Rect2(k0.position.x - 2.0, k0.position.y - k0.size.y * 0.9, k0.size.x * 3.0 + 4.0, k0.size.y * 0.9), Color(0, 0, 0, 0.75))
+		_teks(Vector2(k0.position.x + 6.0, k0.position.y - k0.size.y * 0.3), info, k0.size.y * 0.36, Color(1, 1, 1, 1))
+		for i in range(SEL.size()):
+			var k = _kotak_sel(i)
+			kanvas.draw_rect(k, Color(0.16, 0.16, 0.16, 0.92))
+			_teks(Vector2(k.position.x + 8.0, k.position.y + k.size.y * 0.66), SEL[i][0], k.size.y * 0.42, Color(1, 1, 1, 1))
 '''
+
+_GD_PAD_V4 = r'''func _ready():
+	layer = 128
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	tampil = DisplayServer.is_touchscreen_available() and Input.get_connected_joypads().size() == 0
+	kanvas = Control.new()
+	kanvas.name = "Kanvas"
+	kanvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kanvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(kanvas)
+	kanvas.draw.connect(_gambar)
+	_muat()
+	_siapkan_tombol()
+
+func _gambar_ulang():
+	if kanvas:
+		kanvas.queue_redraw()
+
+func _tandai():
+	get_viewport().set_input_as_handled()
+
+func _teks(pos, s, ukuran, warna):
+	kanvas.draw_string(ThemeDB.fallback_font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, max(8, int(ukuran)), warna)
+
+func _baca_teks(p):
+	if not FileAccess.file_exists(p):
+		return ""
+	var f = FileAccess.open(p, FileAccess.READ)
+	if f == null:
+		return ""
+	return f.get_as_text()
+
+func _tulis_teks(p, s):
+	var f = FileAccess.open(p, FileAccess.WRITE)
+	if f != null:
+		f.store_string(s)
+
+func _json_baca(s):
+	return JSON.parse_string(s)
+
+func _json_tulis(d):
+	return JSON.stringify(d)
+'''
+
+_GD_PAD_V3 = r'''var huruf
+
+func _ready():
+	layer = 128
+	pause_mode = Node.PAUSE_MODE_PROCESS
+	tampil = OS.has_touchscreen_ui_hint() and Input.get_connected_joypads().size() == 0
+	kanvas = Control.new()
+	kanvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kanvas.anchor_right = 1
+	kanvas.anchor_bottom = 1
+	add_child(kanvas)
+	kanvas.connect("draw", self, "_gambar")
+	huruf = kanvas.get_font("font")
+	_muat()
+	_siapkan_tombol()
+
+func _gambar_ulang():
+	if kanvas:
+		kanvas.update()
+
+func _tandai():
+	get_tree().set_input_as_handled()
+
+func _teks(pos, s, ukuran, warna):
+	if huruf == null:
+		return
+	var sk = max(0.5, ukuran / max(1.0, huruf.get_height()))
+	kanvas.draw_set_transform(pos, 0.0, Vector2(sk, sk))
+	kanvas.draw_string(huruf, Vector2.ZERO, s, warna)
+	kanvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2(1, 1))
+
+func _baca_teks(p):
+	var f = File.new()
+	if not f.file_exists(p):
+		return ""
+	if f.open(p, File.READ) != OK:
+		return ""
+	var s = f.get_as_text()
+	f.close()
+	return s
+
+func _tulis_teks(p, s):
+	var f = File.new()
+	if f.open(p, File.WRITE) == OK:
+		f.store_string(s)
+		f.close()
+
+func _json_baca(s):
+	var r = JSON.parse(s)
+	if r.error != OK:
+		return null
+	return r.result
+
+func _json_tulis(d):
+	return to_json(d)
+'''
+
+_GD_PAD_KEPALA = '''# NgertiGame: tombol layar sentuh + panel ATUR (disisipkan otomatis, tidak mengubah skrip game)
+extends CanvasLayer
+'''
+GD_PAD_4 = _GD_PAD_KEPALA + _GD_PAD_INTI + "\n" + _GD_PAD_V4
+GD_PAD_3 = _GD_PAD_KEPALA + _GD_PAD_INTI + "\n" + _GD_PAD_V3
 
 
 # ---------- LÖVE ----------
-LUA_PAD = r'''-- NgertiGame: tombol layar sentuh untuk game LÖVE (disisipkan otomatis; game asli tidak diubah)
+LUA_PAD = r'''-- NgertiGame: tombol layar sentuh + panel ATUR untuk game LÖVE (disisipkan otomatis; game asli tidak diubah)
 local tata = __TATA__
-local pad = {tekan = {}, jari = {}, tampil = true}
-local tombol = tata.tombol
+local bawaan = __TATA__
+local pad = {tekan = {}, jari = {}, tampil = true, atur = false, pilih = nil, seret = {}, bar = {0.5, 0}, jari_bar = nil,
+             geser_bar = {0, 0}, titik = nil, gulir = {}, jeda = 0, mouse = {}}
+local tombol = {}
+local SIMPAN = "ngerti_pad_atur.dat"   -- jangan .lua: folder simpan didahulukan saat require("ngerti_pad")
+local SEL = {{"Ukuran -", "uk-"}, {"Ukuran +", "uk+"}, {"Jelas -", "tr-"}, {"Jelas +", "tr+"}, {"+ Tombol", "tambah"},
+             {"Ganti fungsi", "ganti"}, {"Hapus tombol", "hapus"}, {"Reset", "reset"}, {"Selesai", "selesai"}}
+local PILIHAN = {{"Mouse kiri", "mouse:1", "M1"}, {"Mouse kanan", "mouse:2", "M2"}, {"Mouse tengah", "mouse:3", "M3"},
+                 {"Gulir atas", "gulir:1", "G+"}, {"Gulir bawah", "gulir:-1", "G-"}}
+for _, k in ipairs({"space", "return", "escape", "z", "x", "c", "v", "a", "s", "d", "w", "q", "e", "r", "f",
+                    "lshift", "lctrl", "lalt", "tab", "backspace", "up", "down", "left", "right", "1", "2", "3", "4", "5",
+                    "p", "m", "i"}) do
+  PILIHAN[#PILIHAN + 1] = {"Tombol " .. k, "kunci:" .. k, (#k <= 3 and k or k:sub(1, 3))}
+end
+
+local function salin(t)
+  if type(t) ~= "table" then return t end
+  local o = {}
+  for k, v in pairs(t) do o[k] = salin(v) end
+  return o
+end
+
+local function batas(v, a, b, c)
+  v = tonumber(v)
+  if not v or v ~= v then return c end
+  return math.min(b, math.max(a, v))
+end
+
+local function siapkan()
+  tombol = {}
+  for _, t in ipairs(tata.tombol) do
+    if t.fungsi == nil then t.fungsi = "kunci:" .. t.kunci end
+    tombol[#tombol + 1] = t
+  end
+end
+
+local function serial(x)
+  if type(x) == "table" then
+    local o = {}
+    for k, v in pairs(x) do o[#o + 1] = "[" .. serial(k) .. "]=" .. serial(v) end
+    return "{" .. table.concat(o, ",") .. "}"
+  elseif type(x) == "string" then
+    return string.format("%q", x)
+  end
+  return tostring(x)
+end
+
+local function simpan()
+  local arr = {}
+  for _, t in ipairs(tombol) do arr[#arr + 1] = {id = t.id, x = t.x, y = t.y, label = t.label, fungsi = t.fungsi} end
+  pcall(love.filesystem.write, SIMPAN, "return " .. serial({ukuran = tata.ukuran, transparan = tata.transparan,
+                                                            bar = pad.bar, tombol = arr}))
+end
+
+local function muat()
+  local ok, f = pcall(love.filesystem.load, SIMPAN)
+  if not ok or not f then return end
+  local ok2, d = pcall(setfenv and setfenv(f, {}) or f)
+  if not ok2 or type(d) ~= "table" then return end
+  tata.ukuran = batas(d.ukuran, 0.06, 0.25, tata.ukuran)
+  tata.transparan = batas(d.transparan, 0.1, 0.9, tata.transparan)
+  if type(d.bar) == "table" then pad.bar = {batas(d.bar[1], 0, 1, 0.5), batas(d.bar[2], 0, 1, 0)} end
+  local per_id = {}
+  for _, t in ipairs(tata.tombol) do per_id[t.id] = t end
+  local baru = {}
+  for _, u in ipairs(type(d.tombol) == "table" and d.tombol or {}) do
+    if type(u) == "table" and type(u.id) == "string" then
+      local t
+      if per_id[u.id] then
+        t = salin(per_id[u.id])
+      elseif u.id:sub(1, 1) == "c" and type(u.fungsi) == "string" then
+        t = {id = u.id, label = tostring(u.label or "?"):sub(1, 4), fungsi = u.fungsi}
+      end
+      if t then
+        t.x, t.y = batas(u.x, 0, 1, t.x or 0.5), batas(u.y, 0, 1, t.y or 0.5)
+        baru[#baru + 1] = t
+      end
+    end
+  end
+  if #baru > 0 then tata.tombol = baru end
+end
 
 local function ukuran()
   local w, h = love.graphics.getDimensions()
@@ -1305,28 +1698,149 @@ local function kena(x, y)
   end
 end
 
+local function kotak_bar()
+  local w, h = love.graphics.getDimensions()
+  local bh = math.max(26, h * 0.055)
+  local bw = bh * 6.5
+  local x = math.min(math.max(pad.bar[1] * w - bw * 0.5, 0), math.max(0, w - bw))
+  local y = math.min(math.max(pad.bar[2] * h, 0), math.max(0, h - bh))
+  return x, y, bw, bh
+end
+
+local function bagian_bar(px, py)
+  local x, y, bw, bh = kotak_bar()
+  if px < x or py < y or px > x + bw or py > y + bh then return nil end
+  if px < x + bh then return "geser" end
+  if px < x + bh * 3.5 then return "atur" end
+  return "tampil"
+end
+
+local function kotak_sel(i)
+  local w, h = love.graphics.getDimensions()
+  local cw = math.min(w * 0.2, 260)
+  local ch = math.max(30, math.min(h * 0.085, 70))
+  local _, by, _, bh = kotak_bar()
+  local y0 = by + bh + ch * 0.9 + 6
+  if y0 + ch * 3 > h then y0 = math.max(0, h - ch * 3) end
+  local x0 = w * 0.5 - cw * 1.5
+  local k = i - 1
+  return x0 + (k % 3) * cw + 2, y0 + math.floor(k / 3) * ch + 2, cw - 4, ch - 4
+end
+
+local function sel_kena(px, py)
+  for i = 1, #SEL do
+    local x, y, cw, ch = kotak_sel(i)
+    if px >= x and py >= y and px <= x + cw and py <= y + ch then return i end
+  end
+end
+
 local function di_sudut(x, y)
   local w, h = love.graphics.getDimensions()
   return x < w * 0.08 and y < h * 0.1
 end
 
+local function mouse(no, nyala)
+  local w, h = love.graphics.getDimensions()
+  local x, y = (pad.titik or {w * 0.5, h * 0.5})[1], (pad.titik or {w * 0.5, h * 0.5})[2]
+  pad.mouse[no] = nyala or nil
+  love.event.push(nyala and "mousepressed" or "mousereleased", x, y, no, false, 1)
+end
+
 local function atur(i, nyala)
-  if not i then return end
+  if not i or not tombol[i] then return end
   local t = tombol[i]
-  if (pad.tekan[t.kunci] or false) == nyala then return end
-  pad.tekan[t.kunci] = nyala or nil
-  love.event.push(nyala and "keypressed" or "keyreleased", t.kunci, t.kunci, false)
+  if (pad.tekan[i] or false) == nyala then return end
+  pad.tekan[i] = nyala or nil
+  local f = t.fungsi or ""
+  if f:sub(1, 6) == "mouse:" then
+    mouse(tonumber(f:sub(7)) or 1, nyala)
+  elseif f:sub(1, 6) == "gulir:" then
+    pad.gulir[i] = nyala and (tonumber(f:sub(7)) or 1) or nil
+    pad.jeda = 0
+  else
+    local k = f:sub(7)
+    love.event.push(nyala and "keypressed" or "keyreleased", k, k, false)
+  end
+end
+
+local function kunci_ditekan(k)
+  for i, t in ipairs(tombol) do
+    if pad.tekan[i] and t.fungsi == "kunci:" .. k then return true end
+  end
 end
 
 local asliIsDown = love.keyboard.isDown
 love.keyboard.isDown = function(...)
-  for _, k in ipairs({...}) do if pad.tekan[k] then return true end end
+  for _, k in ipairs({...}) do if kunci_ditekan(k) then return true end end
   return asliIsDown(...)
 end
 local asliScan = love.keyboard.isScancodeDown
 love.keyboard.isScancodeDown = function(...)
-  for _, k in ipairs({...}) do if pad.tekan[k] then return true end end
+  for _, k in ipairs({...}) do if kunci_ditekan(k) then return true end end
   return asliScan(...)
+end
+local asliMouse = love.mouse.isDown
+love.mouse.isDown = function(...)
+  for _, b in ipairs({...}) do if pad.mouse[b] then return true end end
+  return asliMouse(...)
+end
+
+local function lepas_semua()
+  for i in pairs(pad.tekan) do atur(i, false) end
+  pad.jari = {}
+end
+
+local function nama_fungsi(t)
+  for _, q in ipairs(PILIHAN) do if q[2] == t.fungsi then return q[1] end end
+  return t.fungsi or "-"
+end
+
+local function jalankan(k)
+  if k == "uk-" or k == "uk+" then
+    tata.ukuran = batas(tata.ukuran + (k == "uk+" and 0.01 or -0.01), 0.06, 0.25, tata.ukuran)
+  elseif k == "tr-" or k == "tr+" then
+    tata.transparan = batas(tata.transparan + (k == "tr+" and 0.05 or -0.05), 0.1, 0.9, tata.transparan)
+  elseif k == "tambah" then
+    local n, ada = 1, true
+    while ada do
+      ada = false
+      for _, t in ipairs(tombol) do if t.id == "c" .. n then ada = true end end
+      if ada then n = n + 1 end
+    end
+    tombol[#tombol + 1] = {id = "c" .. n, label = "M1", fungsi = "mouse:1", x = 0.5, y = 0.5}
+    tata.tombol = tombol
+    pad.pilih = #tombol
+  elseif k == "ganti" then
+    local t = pad.pilih and tombol[pad.pilih]
+    if t and t.id:sub(1, 1) == "c" then
+      local j = 1
+      for q, p in ipairs(PILIHAN) do if p[2] == t.fungsi then j = q % #PILIHAN + 1 end end
+      t.fungsi, t.label = PILIHAN[j][2], PILIHAN[j][3]
+    end
+  elseif k == "hapus" then
+    local t = pad.pilih and tombol[pad.pilih]
+    if t and t.id:sub(1, 1) == "c" then
+      table.remove(tombol, pad.pilih)
+      tata.tombol = tombol
+      pad.pilih = nil
+    end
+  elseif k == "reset" then
+    tata = salin(bawaan)
+    pad.bar = {0.5, 0}
+    pad.pilih = nil
+    siapkan()
+  elseif k == "selesai" then
+    pad.atur = false
+    pad.pilih = nil
+  end
+  simpan()
+end
+
+local function pindah_bar(x, y)
+  local w, h = love.graphics.getDimensions()
+  local _, _, bw = kotak_bar()
+  local kx, ky = x - pad.geser_bar[1], y - pad.geser_bar[2]
+  pad.bar = {batas((kx + bw * 0.5) / w, 0, 1, 0.5), batas(ky / h, 0, 1, 0)}
 end
 
 local function bungkus(nama, f)
@@ -1338,51 +1852,171 @@ local function bungkus(nama, f)
 end
 
 bungkus("touchpressed", function(id, x, y)
-  if di_sudut(x, y) then pad.tampil = not pad.tampil; return true end
+  if pad.atur then
+    local s = sel_kena(x, y)
+    if s then jalankan(SEL[s][2]); return true end
+    local b = bagian_bar(x, y)
+    if b == "atur" then jalankan("selesai"); return true end
+    if b == "geser" then
+      local bx, by = kotak_bar()
+      pad.jari_bar, pad.geser_bar = id, {x - bx, y - by}
+      return true
+    end
+    local i = kena(x, y)
+    pad.pilih = i
+    if i then
+      local w, h = love.graphics.getDimensions()
+      pad.seret[id] = {i, x - tombol[i].x * w, y - tombol[i].y * h}
+    end
+    return true
+  end
+  local b = bagian_bar(x, y)
+  if b == "geser" then
+    local bx, by = kotak_bar()
+    pad.jari_bar, pad.geser_bar = id, {x - bx, y - by}
+    return true
+  elseif b == "atur" then
+    lepas_semua(); pad.atur, pad.tampil, pad.pilih = true, true, nil
+    return true
+  elseif b == "tampil" then
+    pad.tampil = not pad.tampil; lepas_semua()
+    return true
+  end
+  if di_sudut(x, y) then pad.tampil = not pad.tampil; lepas_semua(); return true end
   if not pad.tampil then return false end
   local i = kena(x, y)
   if i then pad.jari[id] = i; atur(i, true); return true end
+  pad.titik = {x, y}
 end)
 bungkus("touchmoved", function(id, x, y)
+  if id == pad.jari_bar then pindah_bar(x, y); return true end
+  if pad.atur then
+    local s = pad.seret[id]
+    if s and tombol[s[1]] then
+      local w, h = love.graphics.getDimensions()
+      tombol[s[1]].x = batas((x - s[2]) / w, 0, 1, 0.5)
+      tombol[s[1]].y = batas((y - s[3]) / h, 0, 1, 0.5)
+    end
+    return true
+  end
   local lama = pad.jari[id]
-  if not lama or not pad.tampil then return false end
+  if not lama or not pad.tampil then pad.titik = {x, y}; return false end
   local i = kena(x, y)
   if i ~= lama then atur(lama, false); if i then atur(i, true) end; pad.jari[id] = i end
   return true
 end)
 bungkus("touchreleased", function(id, x, y)
+  if id == pad.jari_bar then pad.jari_bar = nil; simpan(); return true end
+  if pad.atur then
+    if pad.seret[id] then pad.seret[id] = nil; simpan() end
+    return true
+  end
   local lama = pad.jari[id]
   if not lama then return false end
   atur(lama, false); pad.jari[id] = nil
   return true
 end)
 local function telan_mouse(x, y, b, istouch)
-  return istouch and pad.tampil and (kena(x, y) ~= nil or di_sudut(x, y))
+  return istouch and (pad.atur or bagian_bar(x, y) ~= nil or di_sudut(x, y) or (pad.tampil and kena(x, y) ~= nil))
 end
 bungkus("mousepressed", telan_mouse)
 bungkus("mousereleased", telan_mouse)
-bungkus("joystickadded", function() pad.tampil = false end)
+bungkus("joystickadded", function() pad.tampil = false; lepas_semua() end)
+
+local asliTimer = love.timer.step
+love.timer.step = function(...)
+  local dt = asliTimer(...)
+  if next(pad.gulir) then
+    pad.jeda = pad.jeda - (dt or 0)
+    if pad.jeda <= 0 then
+      pad.jeda = 0.15
+      for _, arah in pairs(pad.gulir) do love.event.push("wheelmoved", 0, arah) end
+    end
+  end
+  return dt
+end
+
+local huruf = {}
+local function tulis(s, x, y, ukur)
+  ukur = math.max(8, math.floor(ukur))
+  if not huruf[ukur] then huruf[ukur] = love.graphics.newFont(ukur) end
+  love.graphics.setFont(huruf[ukur])
+  love.graphics.print(s, x, y)
+end
+
+local function label(s, cx, cy, r)
+  local k = r * 0.45
+  if s == "▲" then love.graphics.polygon("fill", cx, cy - k, cx + k, cy + k * 0.7, cx - k, cy + k * 0.7)
+  elseif s == "▼" then love.graphics.polygon("fill", cx, cy + k, cx - k, cy - k * 0.7, cx + k, cy - k * 0.7)
+  elseif s == "◀" then love.graphics.polygon("fill", cx - k, cy, cx + k * 0.7, cy - k, cx + k * 0.7, cy + k)
+  elseif s == "▶" then love.graphics.polygon("fill", cx + k, cy, cx - k * 0.7, cy + k, cx - k * 0.7, cy - k)
+  elseif s == "≡" then
+    for j = 0, 2 do love.graphics.rectangle("fill", cx - k, cy - k * 0.7 + j * k * 0.6, k * 2, k * 0.22) end
+  else
+    local ukur = math.max(8, math.floor(r * 0.6))
+    if not huruf[ukur] then huruf[ukur] = love.graphics.newFont(ukur) end
+    love.graphics.setFont(huruf[ukur])
+    love.graphics.printf(s, cx - r, cy - huruf[ukur]:getHeight() * 0.5, r * 2, "center")
+  end
+end
 
 local asliPresent = love.graphics.present
 love.graphics.present = function(...)
-  if pad.tampil and love.graphics.isActive() then
+  if love.graphics.isActive() then
     love.graphics.push("all")
     love.graphics.origin()
     love.graphics.setCanvas()
     love.graphics.setShader()
     love.graphics.setScissor()
     local w, h, r = ukuran()
-    for _, t in ipairs(tombol) do
-      local a = pad.tekan[t.kunci] and 0.55 or tata.transparan
-      love.graphics.setColor(1, 1, 1, a)
-      love.graphics.circle("fill", t.x * w, t.y * h, r)
-      love.graphics.setColor(0, 0, 0, 0.7)
-      love.graphics.printf(t.label, t.x * w - r, t.y * h - 7, r * 2, "center")
+    local bx, by, bw, bh = kotak_bar()
+    love.graphics.setColor(0, 0, 0, 0.45)
+    love.graphics.rectangle("fill", bx, by, bw, bh)
+    love.graphics.setColor(1, 1, 1, 0.9)
+    tulis("::", bx + bh * 0.25, by + bh * 0.2, bh * 0.5)
+    tulis(pad.atur and "SELESAI" or "ATUR", bx + bh * 1.2, by + bh * 0.25, bh * 0.45)
+    tulis(pad.tampil and "SEMBUNYI" or "TAMPIL", bx + bh * 3.8, by + bh * 0.25, bh * 0.45)
+    if pad.tampil or pad.atur then
+      for i, t in ipairs(tombol) do
+        local a = pad.tekan[i] and 0.55 or tata.transparan
+        if pad.atur then a = math.max(a, 0.5) end
+        love.graphics.setColor(1, 1, 1, a)
+        love.graphics.circle("fill", t.x * w, t.y * h, r)
+        if pad.atur and pad.pilih == i then
+          love.graphics.setColor(1, 0.8, 0.1, 1)
+          love.graphics.setLineWidth(3)
+          love.graphics.circle("line", t.x * w, t.y * h, r + 3)
+        end
+        love.graphics.setColor(0, 0, 0, 0.75)
+        label(t.label or "?", t.x * w, t.y * h, r)
+      end
+    end
+    if pad.atur then
+      local x0, y0, cw, ch = kotak_sel(1)
+      love.graphics.setColor(0, 0, 0, 0.75)
+      love.graphics.rectangle("fill", x0 - 2, y0 - ch * 0.9, cw * 3 + 4, ch * 0.9)
+      love.graphics.setColor(1, 1, 1, 1)
+      local info = "Seret tombol untuk memindah. Ketuk tombol untuk memilih."
+      local t = pad.pilih and tombol[pad.pilih]
+      if t then info = "Dipilih: " .. nama_fungsi(t) end
+      tulis(info, x0 + 6, y0 - ch * 0.75, ch * 0.36)
+      for i, s in ipairs(SEL) do
+        local x, y, sw, sh = kotak_sel(i)
+        love.graphics.setColor(0.16, 0.16, 0.16, 0.92)
+        love.graphics.rectangle("fill", x, y, sw, sh)
+        love.graphics.setColor(1, 1, 1, 1)
+        tulis(s[1], x + 8, y + sh * 0.25, sh * 0.42)
+      end
     end
     love.graphics.pop()
   end
   return asliPresent(...)
 end
+
+muat()
+siapkan()
+pad.uji = {jalankan = jalankan, atur = atur, tombol = function() return tombol end, tata = function() return tata end,
+           kotak_bar = kotak_bar, kotak_sel = kotak_sel, kena = kena, simpan = simpan, muat = muat}
 return pad
 '''
 
@@ -2042,6 +2676,22 @@ def aksi_apk_renpy(folder, opsi=None):
             dipakai.add(nm)
             n += 1
             total += os.path.getsize(p)
+    menu_info = ""
+    if opsi.get("menu_renpy", True if opsi else tanya("Pasang menu NgertiGame (Buka galeri)? (y/n)", "y").lower().startswith("y")):
+        contoh = []
+        for akar, ds, fs in os.walk(game):
+            ds[:] = sorted(d for d in ds if d.lower() not in _RENPY_BUANG_DIR | {"tl", "cache"} and not d.startswith("."))
+            for f in sorted(fs):
+                if f.lower().endswith(".rpyc") and f.lower() not in (RPY_LOADER + "c", RPY_MENU + "c"):
+                    contoh.append((os.path.relpath(os.path.join(akar, f), game).replace(os.sep, "/"), os.path.join(akar, f)))
+        isi_menu, ket = renpy_menu_rpyc(contoh[:40])
+        if isi_menu is None:
+            print(f"  [!] Menu NgertiGame tidak bisa dikompilasi ({ket[:200]}); APK dibuat tanpa menu.")
+        else:
+            nm_menu = _nama_aset_renpy(RPY_MENU + "c")
+            tambah.append(_entri_baru(nm_menu, isi_menu, 8, (33, 0)))
+            dipakai.add(nm_menu)
+            menu_info = " · menu NgertiGame (Buka galeri)"
     loader_tpl = _nama_aset_renpy(RPY_LOADER + "c")
 
     def buang(nm):
@@ -2055,7 +2705,7 @@ def aksi_apk_renpy(folder, opsi=None):
     ok = _rakit_apk_templat(tpl, man, nama_app, _ikon_renpy(root, game), tambah, file_apk_porting(folder), buang=buang,
                             ganti_lain=ganti,
                             info_cetak=f"  {n} file game ({fmt_ukuran(total)}) · Ren'Py {tinfo.get('versi') or '?'} · paket {paket}"
-                            + (" · loader terjemahan" if pakai_loader else ""))
+                            + (" · loader terjemahan" if pakai_loader else "") + menu_info)
     if ok:
         print("Uji di HP: pembukaan pertama agak lama (mesin Ren'Py diekstrak sekali).")
     return ok

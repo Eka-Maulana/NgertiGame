@@ -260,4 +260,93 @@ ubah = {"game/" + P.RPY_LOADER: os.path.join(game, P.RPY_LOADER)}
 assert not P.renpy_loader_rpyc_apk(pr, ubah)      # tanpa .rpyc game sebagai contoh: Kemas APK dibatalkan
 assert P.renpy_loader_rpyc_apk(pr, {"game/" + P.RPY_DATA: "x"})   # tanpa loader: tidak ada yang perlu dikompilasi
 print("  ok: Kemas APK menambah loader .rpyc, dibatalkan bila tidak bisa")
+
+# ---------- menu NgertiGame (Buka galeri) ----------
+isi_m = P.renpy_buat_rpyc(templat, P.RPY_MENU_ISI, P.RPY_MENU, prioritas=999)
+_, _, pj = struct.unpack("<III", isi_m[10:22])
+_, st_m = pickle.loads(zlib.decompress(isi_m[34:34 + pj]))
+pym = st_m[0].block[0]
+assert st_m[0].priority == 999 and pym.filename == "game/" + P.RPY_MENU and st_m[0].name[0] == "game/" + P.RPY_MENU
+kode_menu = pym.code.source
+compile(kode_menu, "menu", "exec")
+
+
+class _Pers(object):
+    def __getattr__(self, k):
+        if k.startswith("__"):
+            raise AttributeError(k)
+        return None
+
+
+class _Kat(dict):
+    pass
+
+
+def _env(always):
+    gp = types.SimpleNamespace(_seen_images={("bg", "kamar"): True}, _seen_ever={"start": True})
+    layar, catat = {}, []
+    rp = types.SimpleNamespace(
+        game=types.SimpleNamespace(persistent=gp),
+        display=types.SimpleNamespace(image=types.SimpleNamespace(images={("bg", "kamar"): 1, ("cg", "satu"): 1, ("cg", "dua"): 1})),
+        get_all_labels=lambda: ["start", "cg_satu_replay", "akhir"],
+        define_screen=lambda nama, f, **kw: layar.__setitem__(nama, (f, kw)),
+        get_screen=lambda n: n in catat, show_screen=lambda n: catat.append(n),
+        notify=lambda s: catat.append(("notify", s)), restart_interaction=lambda: None, save_persistent=lambda: None)
+    cfg = types.SimpleNamespace(interact_callbacks=[], after_load_callbacks=[])
+    if always:
+        cfg.always_shown_screens = []
+    panggil = []
+
+    class UI(object):
+        def __getattr__(self, n):
+            return lambda *a, **k: panggil.append((n, a, k))
+    Gallery = type("Gallery", (object,), {})
+    g = Gallery()
+    img = types.SimpleNamespace(conditions=["persistent.cg1"])
+    g.buttons = {"cg1": types.SimpleNamespace(conditions=["x"], images=[img])}
+    env = {"renpy": rp, "config": cfg, "persistent": _Pers(), "ui": UI(), "Solid": lambda c: ("solid", c),
+           "Show": lambda n: ("show", n), "Hide": lambda n: ("hide", n), "Function": lambda f: ("fn", f), "g_galeri": g}
+    return env, rp, cfg, layar, catat, panggil, g, img
+
+
+for always in (False, True):
+    env, rp, cfg, layar, catat, panggil, g, img = _env(always)
+    exec(compile(kode_menu, "menu", "exec"), env)
+    assert set(layar) == {"ngerti_tombol", "ngerti_panel"} and layar["ngerti_panel"][1]["modal"] == "True"
+    if always:
+        assert cfg.always_shown_screens == ["ngerti_tombol"] and not cfg.interact_callbacks
+    else:
+        cfg.interact_callbacks[0]()
+        assert catat == ["ngerti_tombol"]
+    assert len(cfg.after_load_callbacks) == 1 and g.buttons["cg1"].conditions == ["x"]   # belum dibuka: galeri utuh
+    layar["ngerti_tombol"][0]()
+    layar["ngerti_panel"][0]()
+    teks = [c[1][0] for c in panggil if c[0] in ("textbutton", "text")]
+    assert "Buka galeri" in teks and "Menu NgertiGame" in teks and "\u2261" in teks, teks
+    buka = next(c[2]["clicked"][1] for c in panggil if c[0] == "textbutton" and c[1][0] == "Buka galeri")
+    buka()
+    assert rp.game.persistent._seen_images == {("bg", "kamar"): True, ("cg", "satu"): True, ("cg", "dua"): True}
+    assert all(rp.game.persistent._seen_ever.get(l) for l in ("start", "cg_satu_replay", "akhir"))
+    assert g.buttons["cg1"].conditions == [] and img.conditions == []
+    assert env["persistent"]._ngm_galeri is True
+    assert any(isinstance(c, tuple) and "2 gambar baru, 1 galeri" in c[1] for c in catat), catat
+    pindah = next(c[2]["clicked"][1] for c in panggil if c[0] == "textbutton" and c[1][0].startswith("Pindah"))
+    pindah()
+    assert env["persistent"]._ngm_letak == 1
+# setelah dibuka, galeri yang dibuat ulang ikut terbuka saat memuat save
+img.conditions = ["y"]
+cfg.after_load_callbacks[0]()
+assert img.conditions == []
+# kode menu yang rusak tidak menghentikan game
+env, *_ = _env(False)
+env["renpy"].define_screen = None
+exec(compile(kode_menu, "menu", "exec"), env)
+# Kemas APK: ngerti_menu.rpyc ikut, tanpa .rpyc contoh dilewati tanpa membatalkan
+shutil.copy(templat, os.path.join(game, "gui.rpyc"))
+ubah = {}
+assert P.renpy_menu_apk(pr, ubah, {"menu_renpy": True}) and ubah.get("game/" + P.RPY_MENU + "c"), ubah
+assert not P.renpy_menu_apk(pr, {}, {"menu_renpy": False})
+os.remove(os.path.join(game, "gui.rpyc"))
+assert not P.renpy_menu_apk(pr, {}, {"menu_renpy": True})
+print("  ok: menu NgertiGame (Buka galeri) dikompilasi .rpyc, membuka gambar, replay & syarat Gallery")
 print("LULUS")
