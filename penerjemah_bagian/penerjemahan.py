@@ -168,6 +168,10 @@ def deteksi_bahasa(entries):
     if max(ko, zh) / len(teks) > 0.3:
         return "Korea" if ko >= zh else "Mandarin"
     jp = sum(1 for t in teks if JP.search(t))
+    if jp / len(teks) < 0.05:
+        kal = [t for t in teks if len(re.findall(r"[A-Za-z']+", t)) >= 4]
+        if kal and sum(1 for t in kal if terlihat_indonesia(t)) / len(kal) > 0.5:
+            return "Indonesia"                     # game aslinya sudah berbahasa Indonesia: cukup dipoles
     return "Jepang" if jp / len(teks) > 0.3 else ("Inggris" if jp / len(teks) < 0.05 else "campuran Jepang/Inggris")
 
 
@@ -556,6 +560,8 @@ def _bersebelahan(a, b):
     if m_a and m_b:
         return int(m_b.group(1)) == int(m_a.group(1)) + 1
     m_a, m_b = re.fullmatch(r"b/(\d+)", pa), re.fullmatch(r"b/(\d+)", pb)
+    if m_a and m_b and a.get("vn") and b.get("vn"):
+        return None              # skrip VN (Naninovel): baris berurutan dipisah perintah lain, urutan entri = urutan cerita
     if m_a and m_b:
         n = len(a["original"].encode("utf-8"))
         return int(m_b.group(1)) == int(m_a.group(1)) + 4 + n + (4 - n % 4) % 4
@@ -688,8 +694,10 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
     hitung = Counter((e.get("pembicara") or "").strip() for e in entries
                      if e.get("kind") == "dialog" and (e.get("pembicara") or "").strip())
     ada = {a for a, _ in baca_istilah(pr)} | {t[0] for t in (tokoh_ring or ())}
+    latin = bahasa == "Inggris" and not tujuan_en()      # id pembicara Inggris (Naninovel: Queen, Guard, Priscilla)
     calon = [n for n, k in hitung.most_common(80)
-             if n not in ada and HURUF.search(n) and not n.isascii() and len(n) <= 16]
+             if n not in ada and HURUF.search(n) and len(n) <= 16
+             and (not n.isascii() or (latin and re.fullmatch(r"[A-Z][A-Za-z_\- ]{1,15}", n)))]
     if not calon:
         return 0
     if tujuan_en():
@@ -700,7 +708,9 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
         perintah = (f"Tulis setiap nama pembicara di bawah dengan huruf Latin untuk terjemahan ke {nama_tujuan()}. "
                     "Nama orang Jepang: Romaji Hepburn tanpa makron (Yūki -> Yuki), jangan diartikan. Jabatan/sebutan yang "
                     "dipakai sebagai nama pembicara (先生, 店員, 謎の声) diterjemahkan singkat (Guru, Pelayan, Suara misterius). "
-                    + SAPAAN_JP[bool(SET.get("pertahankan_sapaan", True))])
+                    + SAPAAN_JP[bool(SET.get("pertahankan_sapaan", True))]
+                    + (" Nama Inggris: nama orang tetap (Priscilla -> Priscilla); jabatan/sebutan diterjemahkan singkat "
+                       "(Queen -> Ratu, Guard -> Penjaga, Prince -> Pangeran)." if latin else ""))
     prompt = (perintah + f" Bahasa sumber: {bahasa}.\nBalas HANYA 'nomor|hasil', satu baris per nama.\n\n"
               + "\n".join(f"{k}|{n}" for k, n in enumerate(calon)))
     try:
@@ -787,8 +797,9 @@ def _terjemah(pr, paksa, alasan, lama):
     bahasa = deteksi_bahasa(entries)
     bahasa_ef = "Jepang" if bahasa.startswith("campuran") else bahasa
     if bahasa == bahasa_tujuan():
-        print(f"Teks game ini sudah ber{nama_tujuan()}; tidak ada yang perlu diterjemahkan. "
-              "Ganti 'Bahasa tujuan' di Pengaturan bila ingin menerjemahkan ke bahasa lain.")
+        print(f"Teks game ini sudah ber{nama_tujuan()}; tidak ada yang perlu diterjemahkan (kuota AI tidak dipakai).\n"
+              "Pakai **Poles terjemahan** untuk merapikan salah ketik, kalimat janggal, dan istilah yang tidak konsisten. "
+              "Ganti 'Bahasa tujuan'/'Bahasa sumber' di Pengaturan bila deteksi ini keliru.")
         return
     f_tuj = os.path.join(pr.kerja, "bahasa_tujuan.txt")
     lama_tuj = _baca(f_tuj, encoding="utf-8").strip() if os.path.exists(f_tuj) else ""
@@ -1401,8 +1412,8 @@ def _terjemah(pr, paksa, alasan, lama):
     if n_ist:
         ISTILAH = baca_istilah(pr)
         ringkas.append(f"{'Istilah nama':<14}: {n_ist} nama database ditambahkan ke istilah wajib")
-    if (pr.engine in MESIN_SUDAH_PER_PESAN or pr.engine in VN_ENGINE) and paksa is None and \
-            SET.get("nama_pembicara_istilah", True):
+    if (pr.engine in MESIN_SUDAH_PER_PESAN or pr.engine in VN_ENGINE or any(e.get("vn") for e in entries)) \
+            and paksa is None and SET.get("nama_pembicara_istilah", True):
         n_pem = istilah_dari_pembicara(pr, entries, konteks["tokoh"], bahasa_ef)
         if n_pem:
             ISTILAH = baca_istilah(pr)

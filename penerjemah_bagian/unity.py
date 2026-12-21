@@ -391,11 +391,13 @@ def naninovel_aset(semua):
     return any(t == NANI_ASSEMBLY for _, _, t in semua)
 
 
-def naninovel_pilih(semua):
+def naninovel_pilih(semua, pembicara=None):
     """semua: hasil unity_pindai_biner(saring=False) dari satu aset skrip Naninovel.
-    -> (daftar (offset, teks) yang diambil, {offset: alasan dilewati})"""
+    -> (daftar (offset, teks) yang diambil, {offset: alasan dilewati})
+    pembicara (dict, opsional) diisi {offset kalimat PrintText: id pembicara} (parameter id sesudah kalimatnya)."""
     ambil, alasan = [], {}
     konteks, ke, nama_skrip_dilewati = None, 0, False
+    teks_kini = None
     i, n = 0, len(semua)
     while i < n:
         o, u, t = semua[i]
@@ -421,8 +423,12 @@ def naninovel_pilih(semua):
             alasan[o] = f"Naninovel {konteks}: kode"
         elif pertama or (" " in t.strip() and _teks_layak_biner(t)):
             ambil.append((o, t))
+            teks_kini = o if pertama and konteks == "PrintText" else None
         else:
             alasan[o] = f"Naninovel {konteks}: id/parameter"
+            if pembicara is not None and teks_kini is not None and ke == 2 and _RE_ID_NANI.fullmatch(t):
+                pembicara[teks_kini] = t                 # id pembicara: dipakai sebagai konteks & istilah, tidak diubah
+                teks_kini = None
     return ambil, alasan
 
 
@@ -2696,7 +2702,8 @@ def unity_ekstrak(pr):
                             semua_b = unity_pindai_biner(raw_b, saring=False)
                             if naninovel_aset(semua_b):
                                 skrip_vn = True
-                                pilih_n, alasan_n = naninovel_pilih(semua_b)
+                                pem_n = {}
+                                pilih_n, alasan_n = naninovel_pilih(semua_b, pem_n)
                                 isi_b = [(f"b/{o}", v, "dialog", "", "") for o, v in pilih_n]
                                 statistik["Skrip Naninovel (per jenis baris)"] += 1 if isi_b else 0
                             elif kelas_b in KELAS_TEKS_UI:
@@ -2732,6 +2739,9 @@ def unity_ekstrak(pr):
                             e["kelas"] = kelas_b
                         if skrip_vn:
                             e["vn"] = 1
+                            pem = pem_n.get(int(path_b.split("/")[1]))
+                            if pem:
+                                e["pembicara"] = pem
                         if field_b:
                             e["field"] = field_b
                         if rujuk:

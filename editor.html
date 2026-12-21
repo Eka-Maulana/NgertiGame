@@ -477,6 +477,7 @@ body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-se
       <option value="n_khusus">Dinilai: Khusus</option>
       <option value="n_setara">Dinilai: Setara</option>
       <option value="dari_mesin">Dari mesin (Google/DeepL)</option>
+      <option value="dipoles">Dipoles (belum diterima)</option>
     </optgroup>
   </select>
   <button class="btn kecil" id="bKtk" style="display:none" title="Hanya baris dari tempat yang sama. Ketuk untuk membatalkan."></button>
@@ -560,11 +561,11 @@ var $=function(i){return document.getElementById(i)};
 var data=null,nama="translate.json",daftar=[],pos=0,awal=[],edit={},kotor=false,kunciDraf="",stat=[],jmlMasalah=0,mut=[],jmlMutu=0,istilah=[];
 // format file: "bagian" (teks/*.json per bagian, berisi grup), "datar" (translate.json lama / perlu_tinjau/skrip_dan_komentar.json)
 var asal=null,fmt="datar",fitur={},grupOf=[],awalMeta=[],ubahMeta={},kembar={};
-var KUNCI_META=["pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali","tanda","tl_kunci","catatan","dilewati","kode_aset","alasan_kode","bukan_kode","tl_sebelum_kode","model"];
+var KUNCI_META=["poles","pembicara","pembicara_manual","boleh","lain","bukan_lain","kamus","sumber","tl_ai","disesuaikan","pilih_ai","ui_kembali","tanda","tl_kunci","catatan","dilewati","kode_aset","alasan_kode","bukan_kode","tl_sebelum_kode","model"];
 var ALASAN_KODE={aset:"susunan aset (potongan gambar/sprite)",file:"nama file atau jalur",ident:"nama variabel/pengenal",kode:"potongan kode skrip",warna:"kode warna",hash:"kode acak (hash/GUID)",angka:"angka/simbol saja",tag:"hanya kode tampilan, tanpa kata",json:"data JSON",label:"label/penanda skrip",awalan:"nama variabel/label skrip",node:"jalur node",tipe:"nama tipe .NET atau teks bawaan Unity"};
 function alasanKode(e){return ALASAN_KODE[e.alasan_kode||"aset"]||"kode game"}
 var NILAI={benar:["✓ Benar","terjemahan sudah benar"],netral:["✎ Netral","sedikit kurang benar, kamu sunting"],khusus:["◆ Khusus","hanya untuk game/konteks ini"],setara:["= Setara","sama dengan teks asli"]};
-var SUMBER={ai:"🤖 dari AI",kamus_lokal:"📘 dari kamus game ini",kamus_global:"🌐 dari kamus semua game",kembar:"⧉ disalin dari kalimat kembar",manual:"✎ diketik manual",mesin:"🌐 dari mesin (Google/DeepL)",ai_bantu:"✨ dipilih dari saran AI"};
+var SUMBER={ai:"🤖 dari AI",kamus_lokal:"📘 dari kamus game ini",kamus_global:"🌐 dari kamus semua game",kembar:"⧉ disalin dari kalimat kembar",manual:"✎ diketik manual",mesin:"🌐 dari mesin (Google/DeepL)",ai_bantu:"✨ dipilih dari saran AI",poles:"🪄 dipoles"};
 var TANDA_B={kunci:["🔴","Jangan diterjemahkan"],ulang:["🟡","Terjemahkan ulang"],cek:["🔵","Cek nanti"],ok:["🟢","Sudah oke"]};
 var unik=false,wakil={},jmlSama={},saringKtk="",FOLDER="",INFO=null,bantuD={i:-1};
 var JENIS={dialog:"💬 Percakapan",pilihan:"🔀 Pilihan",database:"🎒 Data game",sistem:"⚙ Menu sistem",menu:"⚙ Menu",nama:"👤 Nama",ui:"🖥 Tampilan layar",tabel:"🗂 Tabel bahasa",tombol:"🖥 Tombol/teks layar",lainnya:"📄 Lainnya"};
@@ -859,6 +860,7 @@ function lolos(i){
   if(f==="t_ada"&&!e.tanda) return false;
   if(f.indexOf("t_")===0&&f!=="t_ada"&&e.tanda!==f.slice(2)) return false;
   if(f==="dari_mesin"&&e.sumber!=="mesin") return false;
+  if(f==="dipoles"&&!e.poles) return false;
   if(saringKtk&&kunciTempat(e)!==saringKtk) return false;
   if(unik&&wakil[e.original]!==undefined&&wakil[e.original]!==i) return false;
   var g=$("grp").value;if(g&&grupOf[i]!==g) return false;
@@ -1072,8 +1074,15 @@ function panelDebug(i){
   if(bisaUjiDiGame(e)) h+='<div class="r"><button class="btn" id="xUjiBaris" title="Simpan, masukkan ke game, lalu buka Uji main langsung di baris ini">🐞 Uji baris ini di game</button></div>';
   return h;
 }
+var JENIS_POLES={ketik:"salah ketik/ejaan",janggal:"kalimat janggal",istilah:"istilah tidak konsisten"};
+function panelPoles(i){
+  var e=data.entries[i];if(!e.poles) return "";
+  return '<div class="ops"><span class="sv"><b>🪄 Dipoles</b> ('+esc(JENIS_POLES[e.poles.jenis]||e.poles.jenis||"")+')'+(e.poles.alasan?': '+esc(e.poles.alasan):'')+'</span>'+
+    '<span class="sv">Sebelumnya: <b>'+esc(e.poles.lama||"")+'</b></span>'+
+    '<div class="nilai"><button class="btn" id="xPolesTerima">✓ Terima</button><button class="btn" id="xPolesBatal">↺ Batalkan</button></div></div>';
+}
 function panelExtra(i){
-  var e=data.entries[i],h=panelKamus(i)+panelDebug(i);
+  var e=data.entries[i],h=panelPoles(i)+panelKamus(i)+panelDebug(i);
   if(punya("setujui")&&(e.boleh!==undefined||e.dirujuk||e.alasan)){
     h+='<label class="sw"><input type="checkbox" id="xSetuju"'+(e.boleh===true?" checked":"")+'> Setujui: terjemahkan &amp; suntik baris ini</label>';
     if(e.alasan) h+='<span class="sv">Jenis: <b>'+esc(e.alasan)+'</b>'+(e.saran?' · saran: '+esc(e.saran):'')+'</span>';
@@ -1120,6 +1129,8 @@ $("ext").onclick=function(ev){
   if(t.getAttribute&&t.getAttribute("data-opsi")!==null&&t.getAttribute("data-opsi")!==undefined&&t.hasAttribute("data-opsi")){
     var o=data.entries[i].opsi_arti[parseInt(t.getAttribute("data-opsi"),10)];
     ubahMetaEntri(i,function(e){if(awal[i]) e.tl_ai=awal[i];e.translation=o.t;e.kamus="benar";e.sumber="manual"});return}
+  if(id==="xPolesTerima"){ubahMetaEntri(i,function(e){delete e.poles});return}
+  if(id==="xPolesBatal"){ubahMetaEntri(i,function(e){var p=e.poles||{};e.translation=p.lama!==undefined&&p.lama!==e.original?p.lama:(p.sumber_lama?p.lama:"");e.sumber=p.sumber_lama||"manual";delete e.poles});return}
   if(id==="xPakaiAI"){var ai=data.entries[i].tl_ai||"";$("tl").value=ai;$("tl").oninput();return}
   if(id==="xFixKutip"){var fe=data.entries[i],fx=perbaikiKutip(fe.original,fe.translation||"");if(fx!==null){$("tl").value=fx;$("tl").oninput()}return}
   if(id==="xCekKode"){var ce=data.entries[i];t.disabled=true;t.textContent="Mencari di kode game…";

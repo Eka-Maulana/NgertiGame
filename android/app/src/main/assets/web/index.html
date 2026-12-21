@@ -597,6 +597,10 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     </div>
     <div class="judulb"><span>Gaya terjemahan</span></div>
     <div class="kartu">
+      <b>Bahasa sumber (bahasa asli game)</b><div class="mut kecil" style="margin:2px 0 8px">Otomatis mengenali bahasanya sendiri, termasuk game yang aslinya sudah berbahasa Indonesia. Pilih <b>Indonesia</b> untuk game berbahasa Indonesia: tidak diterjemahkan (kuota AI tidak dipakai), cukup dipoles lewat <b>Poles terjemahan</b>.</div>
+      <div class="pilih" id="sumberBhs"><button data-v="otomatis">Otomatis</button><button data-v="Jepang">Jepang</button><button data-v="Inggris">Inggris</button><button data-v="Korea">Korea</button><button data-v="Mandarin">Mandarin</button><button data-v="Spanyol">Spanyol</button><button data-v="Indonesia">Indonesia</button></div>
+    </div>
+    <div class="kartu">
       <b>Bahasa tujuan</b><div class="mut kecil" style="margin:2px 0 8px">Hasil terjemahan ditulis dalam bahasa ini. Kamus global dipisah per bahasa supaya tidak tercampur.</div>
       <div class="pilih" id="tujuanBhs"><button data-v="Indonesia">Indonesia</button><button data-v="Inggris">Inggris (English)</button></div>
     </div>
@@ -1469,6 +1473,7 @@ const RUANG={
 const GRUP_G=[["periksa","Periksa & perbaiki"],["media","Gambar & berkas game"],["hasil","Hasil & bagikan"],["pulih","Pemulihan"]];
 const GF=[
  {id:"1",g:"kerja",ik:"teks",w:"",n:"Ambil teks dari game",k:"Membaca semua kalimat. Aman, game belum diubah.",kata:"ekstrak ambil teks",aksi:s=>jalankanP(s,"1")},
+ {id:"P",g:"periksa",ik:"terjemah",w:"hj",n:"Poles terjemahan",k:"Rapikan salah ketik, kalimat janggal, dan istilah yang tidak konsisten tanpa menerjemahkan ulang. Juga untuk game yang aslinya berbahasa Indonesia.",kata:"poles rapikan typo salah ketik ejaan janggal konsisten indonesia",tampil:s=>s.diekstrak,aksi:s=>jalankanP(s,"P")},
  {id:"2",g:"kerja",ik:"terjemah",w:"",n:"Terjemahkan dengan AI",k:"Bisa dihentikan kapan saja; jalankan lagi untuk melanjutkan.",kata:"terjemah ai gemini groq",aksi:s=>jalankanP(s,"2")},
  {id:"3",g:"kerja",ik:"pasang",w:"",n:"Masukkan ke game (Inject)",k:"File asli dicadangkan dulu; bisa dibatalkan di Pemulihan.",kata:"inject masukkan pasang",aksi:s=>jalankanP(s,"3")},
  {id:"3G",g:"media",ik:"pasang",w:"or",n:"Masukkan gambar saja",k:"Pasang gambar hasil terjemahan tanpa mengulang teks yang sudah dimasukkan.",kata:"inject gambar saja pasang gambar",tampil:s=>s.ada_pengganti||!!(s.gbr&&s.gbr.dibuat),aksi:s=>jalankanP(s,"3G")},
@@ -1641,7 +1646,7 @@ function keEditor(s,buka,id){
   history.replaceState(null,"","#game="+encodeURIComponent(S.game)+(S.ruangT&&S.ruangT.length?"&ruang="+S.ruangT.join(","):""));
   location.href="editor.html?teks="+encodeURIComponent(s.teks)+"&nama="+encodeURIComponent(s.nama)+"&folder="+encodeURIComponent(s.folder||S.game||"")+(buka?"&buka="+encodeURIComponent(buka)+"&id="+encodeURIComponent(id||""):"");
 }
-const JUDUL={"17":"Alat uji save","G":"Buka galeri","18":"Asisten QA","13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","3G":"Masukkan gambar saja","K":"Buat APK hasil terjemahan",
+const JUDUL={"17":"Alat uji save","G":"Buka galeri","18":"Asisten QA","13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","3G":"Masukkan gambar saja","P":"Poles terjemahan","K":"Buat APK hasil terjemahan",
   "15":"Kecilkan ukuran game","6":"Laporan lengkap","10":"Istilah wajib & cek mutu","9":"Kamus","12":"Tinjau teks berisiko","13":"Gambar berisi tulisan",
   "14":"Cari kalimat yang terlewat","4":"Pulihkan game","7":"Hapus semua terjemahan","gbr":"Terjemahkan gambar"};
 function tombolUjiMain(){return '<button class="langkah" data-uji="1"><span class="no">'+ik("kilat")+'</span><span><b>Uji main di aplikasi</b><span class="d">Mainkan game hasil terjemahan langsung di sini untuk mengecek teks, tanpa membuat APK. Kembali dua kali cepat = keluar.</span></span></button>'}
@@ -2202,7 +2207,7 @@ function daftarKey(el,jenis,keys,pakai){
 }
 function rSet(){
   let a;try{a=oct("pengaturan_ai")}catch(e){pesan(e.message);return}
-  const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter);$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
+  const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter);$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");rSumber(a.bahasa_sumber);$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
   $("pilUtama").value=a.utama;
   rLain();rMesin();muatOpsiLanjut();
   $("setRoot").textContent=S.root||OCT.root();
@@ -2273,6 +2278,9 @@ $("simpanDeepl").onclick=()=>{try{oct("atur_mesin",[{deepl_key:$("inDeepl").valu
 $("simpanGkey").onclick=()=>{try{oct("atur_mesin",[{google_key:$("inGkey").value}]);$("inGkey").value="";pesan("Key Google tersimpan");rMesin()}catch(e){kabar(e.message)}};
 $("ambilDeepl").onclick=()=>OCT.bukaTautan("https://www.deepl.com/pro-api");
 function rTujuan(v){S.tujuan=v;$("tujuanBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===v))}
+function rSumber(v){$("sumberBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===(v||"otomatis")))}
+$("sumberBhs").querySelectorAll("button").forEach(b=>b.onclick=()=>{const v=b.getAttribute("data-v");
+  try{oct("atur_bahasa_sumber",[v]);rSumber(v);pesan(v==="Indonesia"?"Bahasa sumber Indonesia: game hanya dipoles, tidak diterjemahkan":"Bahasa sumber: "+v)}catch(e){pesan(e.message)}});
 $("tujuanBhs").querySelectorAll("button").forEach(b=>b.onclick=()=>{const v=b.getAttribute("data-v");
   try{oct("atur_bahasa_tujuan",[v]);rTujuan(v);pesan("Hasil terjemahan: bahasa "+(v==="Inggris"?"Inggris":"Indonesia"))}catch(e){pesan(e.message)}});
 $("sapaanJp").onchange=function(){try{oct("atur_sapaan",[this.checked]);pesan(this.checked?"Sapaan Jepang dipertahankan":"Sapaan diganti padanan bahasa tujuan")}catch(e){pesan(e.message)}};

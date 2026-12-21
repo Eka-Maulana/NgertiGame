@@ -209,6 +209,15 @@ def atur_sapaan(nyala):
     return {"aktif": bool(nyala)}
 
 
+def atur_bahasa_sumber(v):
+    v = str(v or "").strip().capitalize()
+    P.SET["bahasa_sumber"] = v if v in P.BAHASA_SUMBER else "otomatis"
+    if P.SET["bahasa_sumber"] == "otomatis":
+        P.SET["saring_bahasa"] = False
+    P.simpan_pengaturan()
+    return {"bahasa_sumber": P.SET["bahasa_sumber"]}
+
+
 def atur_bahasa_tujuan(v):
     P.SET["bahasa_tujuan"] = "Inggris" if str(v).lower() in ("inggris", "english", "en") else "Indonesia"
     P.simpan_pengaturan()
@@ -237,7 +246,7 @@ def pengaturan_ai():
     return {**out,
             "or_gratis": bool(S.get("openrouter_gratis", True)),
             "hemat_daya": bool(S.get("hemat_daya", True)),
-            "sapaan": bool(S.get("pertahankan_sapaan", True)), "bahasa_tujuan": P.bahasa_tujuan(),
+            "sapaan": bool(S.get("pertahankan_sapaan", True)), "bahasa_tujuan": P.bahasa_tujuan(), "bahasa_sumber": S.get("bahasa_sumber", "otomatis"),
             "lanjut_otomatis": bool(S.get("lanjut_otomatis", True)),
             "utama": S.get("penyedia_utama", "gemini"),
             "lain": len(S.get("penyedia_lain", []))}
@@ -2468,7 +2477,7 @@ _BOLEH = {"porting_daftar": porting_daftar, "porting_periksa": porting_periksa, 
           "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "penyedia_lain_daftar": penyedia_lain_daftar,
-          "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
+          "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "atur_bahasa_sumber": atur_bahasa_sumber, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
           "gbr_daftar": gbr_daftar, "gbr_pratinjau": gbr_pratinjau, "gbr_ubah": gbr_ubah, "gbr_reset": gbr_reset, "gbr_hapus": gbr_hapus,
           "aktivitas_data": aktivitas_data, "aktivitas_hapus_riwayat": aktivitas_hapus_riwayat, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
           "pj_ekspor_folder": pj_ekspor_folder, "pj_ganti": pj_ganti, "pj_batal": pj_batal, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
