@@ -1643,7 +1643,10 @@ def ed_pola_simpan(folder, teks):
 
 # ---------------------------------------------------------------- pengaturan mesin non-AI (Google / DeepL)
 def mesin_info():
-    return P.mesin_status()
+    m = P.mesin_status()
+    m["cek_kualitas"] = str(P.SET.get("cek_kualitas", "otomatis")) != "mati"
+    m["kuota_tunggu"] = P.SET.get("kuota_habis", "pindah") == "tunggu"
+    return m
 
 
 def atur_mesin(opsi):
@@ -1662,6 +1665,10 @@ def atur_mesin(opsi):
         S["tombol_mesin"] = bool(o["tombol"])
     if "hemat" in o:
         S["mode_hemat_batch"] = bool(o["hemat"])
+    if "cek_kualitas" in o:
+        S["cek_kualitas"] = "otomatis" if o["cek_kualitas"] else "mati"
+    if "kuota_tunggu" in o:
+        S["kuota_habis"] = "tunggu" if o["kuota_tunggu"] else "pindah"
     for k in ("deepl_key", "google_key"):
         if k in o:
             v = P.bersihkan_key(o[k] or "")
@@ -1682,7 +1689,7 @@ def atur_mesin(opsi):
         st["blok"].pop(o["lepas_jeda"], None)
         P._mesin_simpan(st)
     P.simpan_pengaturan()
-    return P.mesin_status()
+    return mesin_info()
 
 
 # ---------------------------------------------------------------- pengaturan lanjutan (inti Rust, verifikasi, penyimpanan, APK web)

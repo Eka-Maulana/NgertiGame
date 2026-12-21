@@ -106,6 +106,7 @@ BAGIAN = (
     "teks_per_bagian",
     "aksi_utama",
     "qa_lokal",
+    "cek_kualitas",
     "save_helper",
     "menu",
     "penjelajah",

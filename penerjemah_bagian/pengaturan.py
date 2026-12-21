@@ -19,8 +19,8 @@ DEFAULT = {
     "pekerja": 0,                 # request paralel; 0 = otomatis (3 per API key, maks 16)
     "hemat_daya": True,           # Android: kurangi pekerja saat baterai <= 20% (tidak dicas) atau HP panas (>= 42 C)
     "maks_karakter_batch": 6500,
-    "maks_baris_batch": 75,
-    "jumlah_konteks": 3,
+    "maks_baris_batch": 50,       # 75 -> 50: lebih jarang ID tertukar/terlewat, permintaan tetap hemat
+    "jumlah_konteks": 6,          # baris sebelumnya yang ikut dikirim sebagai konteks
     "rapikan_paragraf": True,     # RPG Maker: baris-baris satu dialog disatukan lalu diisi penuh sampai batas lebar sebelum pindah baris
     "faktor_px": 0.97,           # mode piksel (kotak dibaca dari file game): batas dikali faktor ini sebagai sisa aman
     "faktor_lebar": 0.8,         # mode otomatis: lebar batas = lebar baris asli x faktor ini (huruf Latin biasanya lebih lebar dari kolom kanji; turunkan bila teks masih melebar)
@@ -37,6 +37,13 @@ DEFAULT = {
     "pertahankan_sapaan": True,  # sapaan Jepang setelah nama dipertahankan: Sakura-chan, Tanaka-senpai (False = Kak/Pak/Bu)
     "lanjut_otomatis": True,      # aplikasi Android: kuota AI habis -> terjemahan dilanjutkan sendiri setelah kuota pulih
     "gambar_ukuran": "pad",  # gambar pengganti beda ukuran dari asli: pad (rasio tetap, bingkai transparan) | crop | resize/paksa (bisa melar) | otomatis (hanya bila rasio sama) | mati
+    "cek_kualitas": "otomatis",   # proses 2 setelah Terjemahkan: pengecek AI berbukti per bab, hanya baris salah diulang | mati
+    "kuota_habis": "pindah",      # semua key model utama habis: pindah = model terdekat berikutnya | tunggu = berhenti, lanjut setelah pulih
+    "satu_model": True,           # model yang sama di semua key dipakai dulu (gaya terjemahan tidak berganti-ganti)
+    "rantai_berurutan": True,     # tiap pekerja mengerjakan satu potongan cerita bersambung, batch demi batch
+    "suhu_terjemah": 0.15,
+    "maks_kalimat_mirip": 5,      # contoh kalimat mirip per batch (hanya dari game ini)
+    "cek_selaras": True,          # tolak & ulang terjemahan yang panjangnya jauh beda / tanya hilang / istilah wajib hilang
     "mode_hemat_batch": False,    # Gemini Batch API: semua permintaan dikirim sekaligus, biaya ±50%, hasil diambil belakangan (s/d 24 jam)
     "mode_mesin": "ai",           # ai | cadangan (sisa yang gagal/kuota habis diisi Google/DeepL) | campur (teks pendek menu/item lewat Google/DeepL)
     "mesin_bantu": "google",      # mesin non-AI: google (gratis, eksperimental) | google_resmi (key) | deepl (key)

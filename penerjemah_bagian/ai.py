@@ -338,14 +338,28 @@ class Kolam:
             print(f"  [Info] Gagal cek model OpenRouter ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
         return pilihan, False
 
-    def pilih(self, hindari):
-        """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used),
-        agar beban menyebar rata ke seluruh key dan model cepat tanpa menumpuk di 1 model."""
+    def model_utama(self):
+        """(penyedia, model) teratas di kolam ini (penyedia utama, model pertama), atau None."""
+        if not self.kombinasi:
+            return None
+        c = min(self.kombinasi, key=lambda x: x["prio"])
+        return c["prov"], c["model"]
+
+    def pilih(self, hindari, hanya=None):
+        """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used).
+        satu_model (bawaan): model yang sama di semua key dipakai dulu; model berikutnya hanya bila model itu habis
+        kuotanya atau terlalu lama menunggu. kuota_habis="tunggu": tidak pernah pindah model, kuota habis = berhenti
+        (dilanjutkan otomatis setelah pulih). hanya={"prov:model"}: pakai model itu saja (pengecek proses 2)."""
         sekarang = time.time()
         fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
         with _kunci:
             ada = [c for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
                    and c["prov"] not in hindari and not ("kecil" in hindari and model_kecil(c["model"]))]
+            if hanya is not None:
+                ada = [c for c in ada if f"{c['prov']}:{c['model']}" in hanya]
+            elif SET.get("kuota_habis", "pindah") == "tunggu" and self.model_utama():
+                pu, mu = self.model_utama()
+                ada = [c for c in ada if c["prov"] == pu and c["model"] == mu]
             if not ada:
                 return None, None
             par = max(1, int(SET.get("paralel_model", 2) or 1))
@@ -354,6 +368,18 @@ class Kolam:
                 if c["busy"] < par and self.cooldown.get(c["id"], 0) <= sekarang and c["next"] <= sekarang
             ]
             utama = min(c["prio"] // 1000 for c in ada)
+            siap_top = []
+            if hanya is None and SET.get("satu_model", True):
+                c0 = min(ada, key=lambda x: x["prio"])
+                top = (c0["prov"], c0["model"])
+                siap_top = [c for c in siap if (c["prov"], c["model"]) == top]
+                if not siap_top:
+                    # model teratas masih punya kuota (di key mana pun), hanya menjaga jarak/limit per menit:
+                    # tunggu sebentar, jangan langsung pindah model (gaya terjemahan tetap sama)
+                    t_top = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+                                for c in ada if (c["prov"], c["model"]) == top) - sekarang
+                    if t_top <= float(SET.get("tunggu_model", 30)):
+                        return None, max(0.2, t_top)
             if siap and min(c["prio"] // 1000 for c in siap) > utama:
                 # penyedia utama hanya sedang menjaga jarak / sibuk sebentar: tunggu, jangan tumpah ke penyedia lain
                 t_utama = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
@@ -363,7 +389,7 @@ class Kolam:
             if siap:
                 # Penyedia utama dulu; di dalamnya beberapa model teratas bergiliran agar beban terbagi rata
                 min_prio = min(c["prio"] for c in siap)
-                kandidat = [c for c in siap if c["prio"] <= min_prio + 3]
+                kandidat = siap_top or [c for c in siap if c["prio"] <= min_prio + 3]
                 c = min(kandidat, key=lambda x: (x["fase"], x["busy"], x["last_used"]))
                 c["busy"] += 1
                 c["last_used"] = sekarang
@@ -740,10 +766,12 @@ def json_ke_baris(teks):
     return "\n".join(out) if out else None
 
 
-def _kirim(c, prompt, sistem, suhu, terjemah=False):
+def _kirim(c, prompt, sistem, suhu, terjemah=False, skema=None):
     """Satu permintaan. -> (teks|None, status) ; status: OK | BLOK | HTTP_xxx:isi | ERR:nama
     Bila balasan terpotong karena batas token, teks diberi akhiran POTONG (baris terakhirnya tidak dipercaya).
     terjemah=True: permintaan terjemahan batch; balasan JSON (bila dipakai) diubah jadi baris 'ID|teks'."""
+    if skema is not None:                        # balasan JSON dengan skema sendiri (mis. pengecek proses 2)
+        return _kirim_mentah(c, prompt, sistem, suhu, skema if pakai_json(c) else False)
     js = terjemah and pakai_json(c)
     if js:
         prompt = prompt + INSTRUKSI_JSON
@@ -788,7 +816,7 @@ def _payload_gemini(c, prompt, sistem, suhu, js):
         cfg["thinkingConfig"] = {"thinkingLevel": _tingkat_pikir(c)}
     if js:
         cfg["responseMimeType"] = "application/json"
-        cfg["responseSchema"] = SKEMA_GEMINI
+        cfg["responseSchema"] = js if isinstance(js, dict) else SKEMA_GEMINI
     payload = {"generationConfig": cfg, "safetySettings": SAFETY}
     if m.startswith("gemma"):                       # Gemma tidak mengenal systemInstruction
         payload["contents"] = [{"role": "user", "parts": [{"text": f"{sistem}\n\n{prompt}" if sistem else prompt}]}]
@@ -1045,7 +1073,7 @@ def siapkan_kolam():
         ambil_kolam()
 
 
-def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False):
+def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False, hanya=None, skema=None):
     """-> (teks, label, status) ; status OK | BLOK | HABIS. Ganti key/model/penyedia otomatis.
     tandai_potong=True: balasan terpotong tetap dikembalikan dengan akhiran POTONG (untuk parse_balasan)."""
     if os.environ.get("PENERJEMAH_TES"):
@@ -1060,7 +1088,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
     while percobaan < 40:
         if henti.is_set():
             raise KeyboardInterrupt
-        c, tunggu = kolam.pilih(hindari)
+        c, tunggu = kolam.pilih(hindari, hanya)
         if c is None and tunggu is None:
             return None, None, ("BLOK" if blok else "HABIS")
         if c is None:                                   # semua kombinasi cooldown/sibuk: menunggu BUKAN percobaan
@@ -1073,7 +1101,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         percobaan += 1
         JEDA.tunggu()
         try:
-            teks, st = _kirim(c, prompt, sistem, suhu, terjemah=tandai_potong)
+            teks, st = _kirim(c, prompt, sistem, suhu, terjemah=tandai_potong, skema=skema)
         finally:
             kolam.lepas(c)
         if st == "OK":

@@ -95,4 +95,6 @@ if jalan("tes_layar_kosong.py", os.path.join(kerja, "_layar_kosong"))[0]:
     sys.exit("GAGAL: tes_layar_kosong")
 if jalan("tes_kirikiri_kag.py", os.path.join(kerja, "_kirikiri_kag"))[0]:
     sys.exit("GAGAL: tes_kirikiri_kag")
+if jalan("tes_cek_kualitas.py", os.path.join(kerja, "_cek_kualitas"))[0]:
+    sys.exit("GAGAL: tes_cek_kualitas")
 print("LULUS")

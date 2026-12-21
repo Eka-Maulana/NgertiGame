@@ -569,6 +569,10 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div id="mStatus" style="margin-top:8px"></div>
       <label class="sakelar"><input type="checkbox" id="mTombol"><span>Tombol 🌐 di editor (terjemahan mesin per kalimat)</span></label>
       <label class="sakelar"><input type="checkbox" id="mHemat"><span>Mode hemat AI (Gemini Batch): biaya ±50%, hasil diambil belakangan</span></label>
+      <label class="sakelar"><input type="checkbox" id="mCek"><span>Cek kualitas setelah Terjemahkan (proses 2)</span></label>
+      <div class="mut kecil">AI pengecek terbaik yang lolos bab uji membaca hasil per bab dan menandai baris yang salah dengan bukti; hanya baris itu yang diterjemahkan ulang. Memakai kuota tambahan (±1 permintaan per 100 baris).</div>
+      <label class="sakelar"><input type="checkbox" id="mTunggu"><span>Kuota habis: tunggu, jangan pindah model</span></label>
+      <div class="mut kecil">Aktif: bila kuota model utama di semua key habis, terjemahan berhenti dan dilanjutkan otomatis setelah kuota pulih, jadi gaya bahasanya tetap sama. Mati: pindah ke model terdekat berikutnya.</div>
       <div class="mut kecil" id="mHematKet">Semua permintaan dikirim sekaligus ke Google. Hasil biasanya siap dalam beberapa jam (paling lama 24 jam); jalankan <b>Terjemahkan</b> lagi untuk mengambilnya. Cocok untuk key Gemini berbayar.</div>
       <div class="mut kecil" style="margin-top:6px">Pengaman: hasil disimpan (kalimat sama tidak diminta dua kali), ada jeda acak antar permintaan, batas karakter per hari, dan bila Google membatasi, mesin otomatis berhenti sementara (1 menit, 5 menit, 30 menit, 2 jam) lalu kembali ke AI. Tidak ada cara mengakali blokir.</div>
     </div>
@@ -2237,7 +2241,7 @@ const KET_MODE={ai:"Semua kalimat diterjemahkan AI (seperti biasa). Tombol 🌐 
 function rMesin(){
   let m;try{m=oct("mesin_info")}catch(e){return}
   $("mMode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===m.mode));
-  $("mModeKet").innerHTML=KET_MODE[m.mode]||"";$("mPilih").value=m.mesin;$("mTombol").checked=m.tombol;$("mHemat").checked=!!m.hemat;$("mHemat").disabled=!m.ada_gemini&&!m.hemat;
+  $("mModeKet").innerHTML=KET_MODE[m.mode]||"";$("mPilih").value=m.mesin;$("mTombol").checked=m.tombol;$("mHemat").checked=!!m.hemat;$("mCek").checked=m.cek_kualitas!==false;$("mTunggu").checked=!!m.kuota_tunggu;$("mHemat").disabled=!m.ada_gemini&&!m.hemat;
   $("mKeyDeepl").style.display=m.mesin==="deepl"?"":"none";$("mKeyGoogle").style.display=m.mesin==="google_resmi"?"":"none";
   $("inDeepl").placeholder=m.deepl_key?"Key tersimpan: "+m.deepl_key+" (tempel untuk mengganti)":"Tempel key DeepL (…:fx)";
   $("inGkey").placeholder=m.google_key?"Key tersimpan: "+m.google_key+" (tempel untuk mengganti)":"Tempel key Google Cloud";
@@ -2251,6 +2255,8 @@ function rMesin(){
 }
 $("mMode").querySelectorAll("button").forEach(b=>b.onclick=()=>{try{oct("atur_mesin",[{mode:b.getAttribute("data-v")}]);rMesin();pesan("Disimpan: "+b.textContent)}catch(e){pesan(e.message)}});
 $("mPilih").onchange=function(){try{oct("atur_mesin",[{mesin:this.value}]);rMesin()}catch(e){pesan(e.message)}};
+$("mCek").onchange=function(){try{oct("atur_mesin",[{cek_kualitas:this.checked}]);pesan(this.checked?"Cek kualitas aktif":"Cek kualitas mati")}catch(e){pesan(e.message)}};
+$("mTunggu").onchange=function(){try{oct("atur_mesin",[{kuota_tunggu:this.checked}]);pesan(this.checked?"Kuota habis: menunggu pulih":"Kuota habis: pindah model")}catch(e){pesan(e.message)}};
 $("mHemat").onchange=function(){try{oct("atur_mesin",[{hemat:this.checked}]);pesan(this.checked?"Mode hemat aktif: hasil AI diambil belakangan":"Mode hemat mati")}catch(e){pesan(e.message)}};
 $("mTombol").onchange=function(){try{oct("atur_mesin",[{tombol:this.checked}]);pesan(this.checked?"Tombol 🌐 tampil di editor":"Tombol 🌐 disembunyikan")}catch(e){pesan(e.message)}};
 $("simpanDeepl").onclick=()=>{try{oct("atur_mesin",[{deepl_key:$("inDeepl").value}]);$("inDeepl").value="";pesan("Key DeepL tersimpan");rMesin()}catch(e){kabar(e.message)}};

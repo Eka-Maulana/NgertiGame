@@ -1,0 +1,263 @@
+"""Uji mutu terjemahan cerita panjang: cek selaras per baris, rantai batch berurutan per pekerja, satu model dulu /
+tunggu kuota, dan proses 2 (pengecek berbukti per bab, bab uji kesalahan tanaman, pilih pengecek & jumlahnya,
+mode hemat Batch). Tanpa internet: AI tiruan. Pakai: python tests/tes_cek_kualitas.py <folder_kerja>"""
+import os, sys, shutil, io, contextlib, re, time, threading, json
+R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import penerjemah as P
+P.muat_pengaturan()
+
+
+def ok(t):
+    print("  ok:", t)
+
+
+# 1) cek selaras per baris (tanpa AI)
+P.SET["cek_selaras"] = True
+pas = {i: ("「今日はいい天気ですね、散歩に行こう」", f"Hari ini cerah, ayo jalan-jalan {i}.") for i in range(1, 7)}
+pas[7] = ("「今日はいい天気ですね、散歩に行こう」", "Ya.")                                       # terlalu pendek: bergeser/terpotong
+pas[8] = ("「本当に行くの？」", "Kamu benar-benar pergi.")                                             # tanda tanya hilang
+pas[9] = ("アリスが来た。", "Arisa datang.")                                                           # istilah wajib tidak dipakai
+r = P.cek_selaras_batch(pas, [("アリス", "Alice")])
+assert set(r) == {7, 8, 9}, r
+assert P.cek_selaras_batch({1: ("「本当に行くの？」", "Kamu benar-benar pergi?")}, []) == {}
+ok("cek selaras: panjang jauh beda, tanda tanya hilang, istilah wajib hilang -> ditolak & diulang")
+
+# 2) rantai batch berurutan per pekerja: urutan kirim berselang-seling, tiap potongan menunggu batch sebelumnya
+bs = [[k] for k in range(10)]
+urut = P.urut_rantai(bs, 3)
+assert [b[0][0] for b in urut] == [0, 4, 8, 1, 5, 9, 2, 6, 3, 7], [b[0][0] for b in urut]
+selesai, kunci = [], threading.Lock()
+
+
+def kerja(b):
+    time.sleep(0.01 * (3 - b[0] % 3))
+    with kunci:
+        selesai.append(b[0])
+    return 1, 0, "-", []
+
+
+from concurrent.futures import ThreadPoolExecutor
+with ThreadPoolExecutor(max_workers=3) as ex:
+    list(ex.map(lambda x: P._rantai_jalan(kerja, *x), urut))
+for pot in ([0, 1, 2, 3], [4, 5, 6, 7], [8, 9]):
+    pos = [selesai.index(k) for k in pot]
+    assert pos == sorted(pos), (pot, selesai)
+ok("rantai: tiap pekerja mengerjakan potongan cerita bersambung secara berurutan, tanpa macet")
+
+
+# 3) satu model dulu, tunggu model teratas, mode tunggu kuota
+def kolam(*kom):
+    k = P.Kolam()
+    for n, (label, prov, key, model, prio) in enumerate(kom):
+        k.kombinasi.append({"id": f"{label}:{model}", "prov": prov, "key": key, "label": label, "model": model, "base": None,
+                            "cadangan": [], "prio": prio, "jeda_dasar": 0.0, "jeda_bawah": 0.0, "awal": [], "limit_t": 0.0,
+                            "fase": 0, "lancar": 0, "next": 0.0, "last_used": 0.0, "busy": 0})
+    return k
+
+
+k = kolam(("G1", "gemini", "k1", "gemini-2.5-flash", 0), ("G2", "gemini", "k2", "gemini-2.5-flash", 0),
+          ("G1", "gemini", "k1", "gemini-2.5-flash-lite", 1), ("G2", "gemini", "k2", "gemini-2.5-flash-lite", 1))
+P.SET["satu_model"], P.SET["kuota_habis"] = True, "pindah"
+dipakai = set()
+for _ in range(6):
+    c, t = k.pilih(set())
+    dipakai.add(c["model"])
+    k.lepas(c)
+    c["next"] = 0
+assert dipakai == {"gemini-2.5-flash"}, dipakai                  # dulu berselang-seling dengan flash-lite
+for c in k.kombinasi[:2]:
+    k.cooldown[c["id"]] = time.time() + 10                          # limit per menit sebentar: tunggu, jangan pindah
+c, t = k.pilih(set())
+assert c is None and 0 < t <= 10.5
+for c in k.kombinasi[:2]:
+    k.mati.add(c["id"])                                             # kuota harian habis di semua key
+c, t = k.pilih(set())
+assert c and c["model"] == "gemini-2.5-flash-lite"                 # mode pindah: model terdekat berikutnya
+k.lepas(c)
+P.SET["kuota_habis"] = "tunggu"
+assert k.pilih(set()) == (None, None)                               # mode tunggu: berhenti (HABIS) -> lanjut otomatis nanti
+c, t = k.pilih(set(), hanya={"gemini:gemini-2.5-flash-lite"})      # pengecek: model tertentu tetap bisa dipakai
+assert c and c["model"] == "gemini-2.5-flash-lite"
+P.SET["kuota_habis"] = "pindah"
+ok("kolam: model sama di semua key dulu, limit sebentar ditunggu, kuota habis -> pindah atau tunggu sesuai setelan")
+
+# 4) bukti temuan pengecek
+baris = [(1, "アリス", "今日は学校に行かない。", "Hari ini aku pergi ke sekolah."),
+         (2, "", "アリスが来た。", "Alice datang.")]
+tm = P.saring_temuan([
+    {"id": 1, "kategori": "salah_arti", "kutipan_asli": "行かない", "kutipan_terjemahan": "aku pergi", "alasan": "negasi hilang"},
+    {"id": 2, "kategori": "salah_arti", "kutipan_asli": "来なかった", "kutipan_terjemahan": "datang", "alasan": "dikarang"},
+    {"id": 2, "kategori": "nama_istilah", "kutipan_asli": "アリス", "kutipan_terjemahan": "Alice", "alasan": "?"},
+    {"id": 3, "kategori": "salah_arti", "kutipan_asli": "x", "kutipan_terjemahan": "y", "alasan": "id lain"},
+    {"id": 1, "kategori": "bebas", "kutipan_asli": "学校", "kutipan_terjemahan": "sekolah", "alasan": "kategori asing"},
+], baris, [("アリス", "Alice")])
+assert tm == {1: ("salah_arti", "negasi hilang")}, tm
+assert P.urai_temuan('```json\n{"temuan": [{"id": 1}]}\n```') == [{"id": 1}] and P.urai_temuan("bukan json") == []
+ok("bukti: kutipan harus ada di baris itu, kategori tetap, istilah yang sudah benar bukan temuan")
+
+# 5) game KAG 150 baris -> ekstrak, isi terjemahan, satu baris dikarang AI
+g = os.path.join(R, "CekGame"); os.makedirs(os.path.join(g, "scenario"))
+open(os.path.join(g, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+naskah = ["*bab1|第一章"]
+for n in range(150):
+    if n == 75:
+        naskah.append("*bab2|第二章")
+    naskah.append(f"[nm t=\"アリス\"]「今日は{n}番目の話だよ、聞いてくれる？」[p]" if n % 2 else f"静かな朝が{n}回目に来た。[p]")
+open(os.path.join(g, "scenario", "first.ks"), "wb").write(b"\xff\xfe" + "\r\n".join(naskah).encode("utf-16-le"))
+pr = P.siapkan_game(g)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr)
+data = P.muat_entries(pr)
+es = data["entries"]
+dlg = [i for i, e in enumerate(es) if e.get("kind") == "dialog"]
+assert len(dlg) == 150
+for i in dlg:
+    n = int(re.search(r"(\d+)", es[i]["original"]).group(1))
+    es[i]["translation"] = (f"「Ini cerita ke-{n}, mau dengar, kan?」[p]" if "番目" in es[i]["original"]
+                            else f"Pagi yang tenang datang untuk ke-{n} kalinya.[p]")
+salah = dlg[40]
+es[salah]["translation"] = es[salah]["translation"].replace("[p]", " Lalu semua pergi ke pasar membeli ikan.[p]")
+P.simpan_teks(pr, data)
+assert P.perlu_cek_otomatis(pr)
+
+# 6) bab uji: kesalahan ditanam kode, pengecek sempurna dapat skor 100, pengecek buta 0
+pola = P.pola_engine(pr)
+bu, tanam = P.buat_bab_uji(es, pola)
+assert len(bu) == 100 and 15 <= len(tanam) <= 20, (len(bu), len(tanam))
+asli_tl = {k + 1: P._bersih(es[i]["translation"], pola) for k, i in enumerate([i for i in dlg if P.baris_dicek(es[i])][25:125])}
+
+
+def pengecek_sempurna(bar):
+    out = []
+    for i, p, a, tl in bar:
+        if tl != asli_tl.get(i):
+            kat = tanam.get(i, "salah_arti")
+            out.append({"id": i, "kategori": kat, "kutipan_asli": a[:4], "kutipan_terjemahan": tl[:6], "alasan": "uji"})
+    return out
+
+
+tm = P.saring_temuan(pengecek_sempurna(bu), bu)
+assert P.skor_uji(tm, tanam, len(bu)) == 100, P.skor_uji(tm, tanam, len(bu))
+assert P.skor_uji({}, tanam, len(bu)) == 0
+assert P.skor_uji({i: 1 for i in range(1, 101)}, tanam, len(bu)) < 10          # menandai semua: skor rendah
+ok(f"bab uji: {len(tanam)} kesalahan ditanam di 100 baris, skor = tertangkap - tanda palsu")
+
+# 7) pilih pengecek: tabel mutu -> bab uji -> lolos dalam 10 poin -> jumlah sesuai kebutuhan
+P.KOLAM = kolam(("G1", "gemini", "k1", "gemini-2.5-pro", 0), ("G1", "gemini", "k1", "gemini-2.5-flash", 1),
+                ("Q1", "groq", "q1", "llama-3.3-70b-versatile", 1000), ("Q1", "groq", "q1", "llama-3.1-8b-instant", 1001))
+assert P.calon_pengecek()[0] == "gemini:gemini-2.5-pro" and P.calon_pengecek()[-1] == "groq:llama-3.1-8b-instant"
+assert P.calon_pengecek(batch=True) == ["gemini:gemini-2.5-pro", "gemini:gemini-2.5-flash"]
+skor_palsu = {"gemini:gemini-2.5-pro": 85, "gemini:gemini-2.5-flash": 78, "groq:llama-3.3-70b-versatile": 70,
+              "groq:llama-3.1-8b-instant": 30}
+asli_uji = P.uji_pengecek
+P.uji_pengecek = lambda pr_, es_, pola_, kandidat, bahasa: {p: skor_palsu[p] for p in kandidat}
+try:
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 40, "Jepang")
+    assert pilih == ["gemini:gemini-2.5-pro"], pilih                       # jatah pro (50) cukup untuk 40 permintaan
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 120, "Jepang")
+    assert pilih == ["gemini:gemini-2.5-pro", "gemini:gemini-2.5-flash"], pilih    # 70b tertinggal 15 poin: tidak lolos
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 5000, "Jepang")
+    assert pilih == ["gemini:gemini-2.5-pro", "gemini:gemini-2.5-flash"] and "hari" in pesan, pesan
+finally:
+    P.uji_pengecek = asli_uji
+ok("pilih pengecek: urut tabel mutu, lolos bila <= 10 poin dari terbaik, jumlah dari kebutuhan & jatah harian")
+
+# 8) proses 2 utuh: hanya baris yang ditandai dengan bukti yang diterjemahkan ulang; satu bab = satu pengecek
+panggilan = []
+asli_panggil = P.panggil_ai
+
+
+def ai_palsu(prompt, sistem=None, *a, **kw):
+    if kw.get("hanya"):
+        pid = next(iter(kw["hanya"]))
+        bar = [(int(m.group(1)), m.group(2), m.group(3), m.group(4))
+               for m in re.finditer(r"^(\d+) \| (.*?) \| (.*?) \| (.*)$", prompt, re.M)]
+        panggilan.append((pid, bar[0][0], bar[-1][0]))
+        temuan = [{"id": i, "kategori": "tambahan", "kutipan_asli": "", "kutipan_terjemahan": "pergi ke pasar",
+                   "alasan": "isi dikarang"} for i, p, a_, tl in bar if "pasar" in tl]
+        temuan += [{"id": bar[1][0], "kategori": "salah_arti", "kutipan_asli": "tidak ada di teks",
+                    "kutipan_terjemahan": "juga tidak ada", "alasan": "tanpa bukti"}]
+        return json.dumps({"temuan": temuan}), pid, "OK"
+    return asli_panggil(prompt, sistem, *a, **kw)
+
+
+P.panggil_ai = ai_palsu
+P.uji_pengecek = lambda pr_, es_, pola_, kandidat, bahasa: {p: skor_palsu[p] for p in kandidat}
+pr._tes_cek = True
+try:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        hasil = P.cek_kualitas(pr)
+    out = buf.getvalue()
+    assert hasil["ulang"] == 1 and hasil["ditandai"] == 1, (hasil, out[-800:])
+    es2 = P.muat_entries(pr)["entries"]
+    assert "pasar" not in es2[salah]["translation"] and es2[salah]["translation"].startswith("(TL)"), es2[salah]["translation"]
+    assert all(es2[i]["translation"] == es[i]["translation"] for i in dlg if i != salah)
+    per_bab = {}
+    for pid, a_, b_ in panggilan:
+        bab = "bab1" if a_ <= dlg[74] else "bab2"
+        per_bab.setdefault(bab, set()).add(pid)
+    assert all(len(v) == 1 for v in per_bab.values()), per_bab
+    n0 = len(panggilan)
+    with contextlib.redirect_stdout(io.StringIO()):
+        h2 = P.cek_kualitas(pr)                                       # hanya potongan yang barisnya diulang dicek lagi
+    assert h2["ditandai"] == 0 and len(panggilan) - n0 == 1, (h2, panggilan[n0:])
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.cek_kualitas(pr) == {"potongan": 0}
+    ok("proses 2: 1 baris dikarang ditandai dengan bukti & diulang, temuan tanpa bukti dibuang, baris lain utuh, "
+       "bab yang sudah dicek tidak diulang (kecuali potongan yang barisnya baru diterjemahkan ulang)")
+
+    # rem 30%: pengecek yang menandai terlalu banyak -> potongan ditahan, tidak diterjemahkan ulang
+    data = P.muat_entries(pr)
+    for i in dlg:
+        data["entries"][i]["translation"] = data["entries"][i]["translation"].replace("[p]", " Lalu pergi ke pasar.[p]") \
+            if "pasar" not in data["entries"][i]["translation"] else data["entries"][i]["translation"]
+    P.simpan_teks(pr, data)
+    with contextlib.redirect_stdout(io.StringIO()) as b3:
+        hasil = P.cek_kualitas(pr)
+    assert hasil["ulang"] == 0 and hasil["ditahan"] >= 1 and "DITAHAN" in b3.getvalue(), hasil
+    ok("rem: potongan dengan > 30% baris ditandai ditahan untuk diperiksa sendiri")
+
+    # mode hemat AI (Batch): pengecek hanya Gemini, dikirim sebagai satu pekerjaan Batch lalu hasilnya diambil
+    P.SET["mode_hemat_batch"], P.SET["gemini_keys"] = True, ["kunci-uji"]
+    P.BATCH_SISA_BIASA = 0
+    os.remove(P._file_cek(pr))
+    with contextlib.redirect_stdout(io.StringIO()) as b4:
+        h1 = P.cek_kualitas(pr)
+    assert h1.get("batch") == "kirim" and os.path.exists(P._file_batch_cek(pr)), (h1, b4.getvalue())
+    with contextlib.redirect_stdout(io.StringIO()):
+        h2 = P.cek_kualitas(pr)
+    assert not os.path.exists(P._file_batch_cek(pr)) and "ulang" in h2, h2
+    P.SET["mode_hemat_batch"] = False
+    ok("mode hemat AI: cek dikirim sebagai pekerjaan Batch Gemini, hasil diambil di jalan berikutnya")
+finally:
+    P.panggil_ai = asli_panggil
+    P.uji_pengecek = asli_uji
+# 9) Terjemahkan utuh (AI tiruan, 3 pekerja, batch kecil): rantai berurutan dipakai, semua baris jadi, tidak macet
+P.KOLAM = None
+g2 = os.path.join(R, "RantaiGame"); os.makedirs(os.path.join(g2, "scenario"))
+open(os.path.join(g2, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g2, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+open(os.path.join(g2, "scenario", "a.ks"), "wb").write(
+    b"\xff\xfe" + "\r\n".join(f"「これは{n}番目の台詞です」[p]" for n in range(120)).encode("utf-16-le"))
+pr2 = P.siapkan_game(g2)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr2)
+P.SET.update({"maks_baris_batch": 10, "pekerja": 3, "konfirmasi_mulai": False, "analisis_awal": "mati", "pakai_kamus": False})
+log = os.path.join(R, "prompt.log")
+os.environ["PENERJEMAH_TES_LOG"] = log
+t0 = time.time()
+with contextlib.redirect_stdout(io.StringIO()):
+    P.terjemah(pr2)
+del os.environ["PENERJEMAH_TES_LOG"]
+es3 = P.muat_entries(pr2)["entries"]
+assert all(e["translation"].startswith("(TL)") for e in es3 if e.get("kind") == "dialog"), [e["translation"] for e in es3][:3]
+isi = open(log, encoding="utf-8").read()
+assert isi.count("=====PROMPT=====") >= 12 and time.time() - t0 < 120
+assert "'asli => terjemahan'" in isi and "(TL)" in isi.split("KONTEKS SEBELUMNYA")[2]   # konteks berisi terjemahan jadi
+ok("Terjemahkan utuh dengan 3 pekerja: potongan bersambung, konteks sebelumnya berisi terjemahan yang sudah jadi")
+print("LULUS tes_cek_kualitas")
