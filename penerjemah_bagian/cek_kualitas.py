@@ -62,8 +62,13 @@ def _file_cek(pr):
     return os.path.join(pr.kerja, "cek_kualitas.json")
 
 
-def _file_uji():
-    return os.path.join(KERJA, "pengecek_uji.json")
+def _file_uji(pr=None):
+    """Skor bab uji disimpan per game (diuji dengan baris game itu sendiri)."""
+    return os.path.join(pr.kerja if pr is not None else KERJA, "pengecek_uji.json")
+
+
+def _file_awal(pr):
+    return os.path.join(pr.kerja, "pengecek_awal.json")
 
 
 def _norm(t):
@@ -264,7 +269,7 @@ def uji_pengecek(pr, es, pola, kandidat, bahasa):
     """Skor bab uji tiap calon (1 permintaan per model, disimpan 3 hari). -> {pid: skor} (yang gagal dipanggil: tidak ada)."""
     simpan = {}
     try:
-        simpan = baca_json(_file_uji()) if os.path.exists(_file_uji()) else {}
+        simpan = baca_json(_file_uji(pr)) if os.path.exists(_file_uji(pr)) else {}
     except Exception:
         simpan = {}
     baris, ditanam = buat_bab_uji(es, pola)
@@ -285,7 +290,7 @@ def uji_pengecek(pr, es, pola, kandidat, bahasa):
         print(f"  [Cek] bab uji {pid}: skor {out[pid]} ({simpan[pid]['tangkap']}/{len(ditanam)} kesalahan tertangkap, "
               f"{simpan[pid]['palsu']} tanda palsu)")
     try:
-        simpan_json(_file_uji(), simpan)
+        simpan_json(_file_uji(pr), simpan)
     except OSError:
         pass
     return out
@@ -339,6 +344,80 @@ def pilih_pengecek(pr, es, pola, butuh, bahasa, batch=False):
         hari = -(-butuh // max(1, jatah))
         pesan = f"jatah harian pengecek ~{jatah} permintaan, butuh ~{butuh}: cek selesai dalam ~{hari} hari (dilanjutkan otomatis)"
     return pilih, skor, pesan
+
+
+# ---------- pengecek dipilih di AWAL proses 1 ----------
+def cek_aktif():
+    return str(SET.get("cek_kualitas", "otomatis")).lower() not in ("mati", "false", "0", "off")
+
+
+def blok_uji_awal(es, n=100, lewati=5):
+    """Baris dialog/pilihan di awal cerita (bukan menu, nama item, atau baris sistem) untuk bab uji awal.
+    Beberapa baris paling awal dilewati (sering judul/prolog sistem). -> [id] ([] bila dialognya < 40 baris)."""
+    ids = [i for i, e in enumerate(es) if e.get("kind") in ("dialog", "pilihan") and (e.get("original") or "").strip()
+           and not e.get("dilewati") and e.get("tanda") != "kunci" and not (e.get("dirujuk") and not e.get("boleh"))]
+    if len(ids) < 40:
+        return []
+    mulai = min(lewati, max(0, len(ids) - n))
+    return ids[mulai:mulai + n]
+
+
+def perkiraan_permintaan_cek(es):
+    n = sum(1 for e in es if e.get("kind") in ("dialog", "pilihan") and (e.get("original") or "").strip()
+            and not e.get("dilewati"))
+    pot = -(-n // CEK_UKURAN)
+    return pot + max(1, pot // 6)
+
+
+def _pid(c):
+    return f"{c['prov']}:{c['model']}"
+
+
+def sisihkan_pengecek(pr, es, pola, bahasa):
+    """Dipanggil setelah blok dialog awal diterjemahkan: bab uji dari baris itu memilih pengecek, lalu model pengecek
+    disisihkan dari proses 1 agar kuotanya tersisa untuk proses 2. Pengecek berkuota besar (jauh di atas kebutuhan
+    cek, mis. Gemma) tetap boleh ikut menerjemahkan. -> daftar pid pengecek ([] bila tidak bisa dipilih)."""
+    if KOLAM is None or not KOLAM.kombinasi:
+        return []
+    awal = [es[i] for i in blok_uji_awal(es)]
+    butuh = perkiraan_permintaan_cek(es)
+    pilih, skor, pesan = pilih_pengecek(pr, awal, pola, butuh, bahasa)
+    if not pilih:
+        print(f"  [Cek] pengecek belum bisa dipilih di awal: {pesan or 'bab uji gagal'}; dipilih lagi saat proses 2.")
+        return []
+    per = max(1, -(-butuh // len(pilih)))
+    cadang = {p for p in pilih if jatah_model(p) < 3 * per + 100}
+    longgar = [p for p in pilih if p not in cadang]
+    tersisa = [c for c in KOLAM.kombinasi if _pid(c) not in cadang and c["id"] not in KOLAM.mati
+               and c["key"] not in KOLAM.key_mati]
+    if cadang and not tersisa:
+        print("  [Cek] semua model AI terpilih jadi pengecek: tidak disisihkan agar terjemahan tetap jalan.")
+        cadang = set()
+    KOLAM.cadangan_cek = set(cadang)
+    try:
+        simpan_json(_file_awal(pr), {"pilih": pilih, "skor": {p: skor.get(p) for p in pilih}, "cadang": sorted(cadang),
+                                     "butuh": butuh, "waktu": time.strftime("%Y-%m-%d %H:%M:%S")})
+    except OSError:
+        pass
+    print("  [Cek] pengecek dipilih dari " + str(len(awal)) + " baris dialog awal: "
+          + ", ".join(f"{p} (skor {skor.get(p)})" for p in pilih)
+          + (f"; disisihkan dari terjemahan: {', '.join(sorted(cadang))}" if cadang else "")
+          + (f"; tetap ikut menerjemahkan (kuota besar): {', '.join(longgar)}" if longgar else "")
+          + (f"; {pesan}" if pesan else ""))
+    return pilih
+
+
+def pengecek_tersimpan(pr, batch=False):
+    """Pengecek yang dipilih di awal proses 1 (masih ada di kolam). -> (pilih, skor) atau ([], {})."""
+    try:
+        d = baca_json(_file_awal(pr)) if os.path.exists(_file_awal(pr)) else None
+    except Exception:
+        d = None
+    if not d:
+        return [], {}
+    ada = set(calon_pengecek(batch))
+    pilih = [p for p in d.get("pilih", []) if p in ada]
+    return pilih, (d.get("skor") or {})
 
 
 # ---------- unit (bab) & potongan ----------
@@ -419,7 +498,15 @@ def cek_kualitas(pr, paksa_ulang=False):
     ist = ISTILAH or baca_istilah(pr)
     if batch and len(potongan) > BATCH_SISA_BIASA:
         return _cek_batch(pr, es, pola, potongan, cerita, tokoh, ist, bahasa, st)
-    pilih, skor, pesan = pilih_pengecek(pr, es, pola, butuh, bahasa, batch=batch)
+    pilih, skor = pengecek_tersimpan(pr, batch)
+    pesan = ""
+    if pilih:
+        jatah = sum(jatah_model(p) for p in pilih)
+        if jatah < butuh:
+            pesan = (f"jatah harian pengecek ~{jatah} permintaan, butuh ~{butuh}: cek selesai dalam "
+                     f"~{-(-butuh // max(1, jatah))} hari (dilanjutkan otomatis)")
+    else:
+        pilih, skor, pesan = pilih_pengecek(pr, es, pola, butuh, bahasa, batch=batch)
     pilih = [p for p in pilih if p not in st["dihentikan"]]
     if not pilih:
         print(f"  [Cek] dilewati: {pesan or 'semua pengecek dihentikan karena terlalu banyak tanda palsu'}.")

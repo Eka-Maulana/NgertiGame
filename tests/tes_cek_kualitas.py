@@ -260,4 +260,66 @@ isi = open(log, encoding="utf-8").read()
 assert isi.count("=====PROMPT=====") >= 12 and time.time() - t0 < 120
 assert "'asli => terjemahan'" in isi and "(TL)" in isi.split("KONTEKS SEBELUMNYA")[2]   # konteks berisi terjemahan jadi
 ok("Terjemahkan utuh dengan 3 pekerja: potongan bersambung, konteks sebelumnya berisi terjemahan yang sudah jadi")
+# 10) pengecek dipilih di AWAL proses 1 dari baris dialog awal game ini, lalu disisihkan dari sisa terjemahan
+g3 = os.path.join(R, "AwalGame"); os.makedirs(os.path.join(g3, "scenario"))
+open(os.path.join(g3, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g3, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+open(os.path.join(g3, "scenario", "a.ks"), "wb").write(
+    b"\xff\xfe" + "\r\n".join(f"\"This is line number {n} of the long story, right?\"[p]" for n in range(260)).encode("utf-16-le"))
+pr3 = P.siapkan_game(g3)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr3)
+es4 = P.muat_entries(pr3)["entries"]
+blok = P.blok_uji_awal(es4)
+dlg4 = [i for i, e in enumerate(es4) if e.get("kind") == "dialog"]
+assert blok == dlg4[5:105], (blok[:3], dlg4[:7])
+P.KOLAM = kolam(("G1", "gemini", "k1", "gemini-3.8-flash", 0), ("G1", "gemini", "k1", "gemma-4-31b-it", 1),
+                ("Q1", "groq", "q1", "openai/gpt-oss-120b", 1000))
+dilihat = {}
+
+
+def uji_awal(pr_, es_, pola_, kandidat, bahasa):
+    dilihat["n"] = len(es_)
+    dilihat["terjemah"] = all(e["translation"].startswith("(TL)") for e in es_)
+    return {p: {"gemini:gemini-3.8-flash": 88, "gemini:gemma-4-31b-it": 84, "groq:openai/gpt-oss-120b": 60}[p] for p in kandidat}
+
+
+asli_uji, asli_cek = P.uji_pengecek, P.cek_kualitas
+P.uji_pengecek, P.cek_kualitas = uji_awal, (lambda pr_, paksa_ulang=False: dilihat.setdefault("proses2", True))
+pr3._tes_cek = True
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as b5:
+        P.terjemah(pr3)
+finally:
+    P.uji_pengecek, P.cek_kualitas = asli_uji, asli_cek
+out5 = b5.getvalue()
+assert dilihat.get("n") == 100 and dilihat.get("terjemah"), (dilihat, out5[-600:])     # bab uji dari 100 baris awal yang sudah jadi
+d = P.baca_json(P._file_awal(pr3))
+assert d["pilih"] == ["gemini:gemini-3.8-flash"] and d["cadang"] == ["gemini:gemini-3.8-flash"], d
+assert P.KOLAM.cadangan_cek == {"gemini:gemini-3.8-flash"}
+for _ in range(4):                                                     # sisa proses 1 tidak memakai pengecek
+    c, t = P.KOLAM.pilih(set())
+    assert c is None or c["model"] != "gemini-3.8-flash", c
+    if c:
+        P.KOLAM.lepas(c)
+        c["next"] = 0
+assert P.KOLAM.model_utama() == ("gemini", "gemma-4-31b-it")
+c, t = P.KOLAM.pilih(set(), hanya={"gemini:gemini-3.8-flash"})        # pengecek tetap bisa dipanggil untuk cek
+assert c and c["model"] == "gemini-3.8-flash"
+P.KOLAM.lepas(c)
+assert all(e["translation"].startswith("(TL)") for e in P.muat_entries(pr3)["entries"] if e.get("kind") == "dialog")
+assert dilihat.get("proses2") and "pengecek dipilih dari 100 baris dialog awal" in out5, out5[-500:]
+assert P.pengecek_tersimpan(pr3)[0] == ["gemini:gemini-3.8-flash"]     # proses 2 memakai pengecek yang sama
+# pengecek berkuota besar (Gemma 14.400/hari) tetap boleh ikut menerjemahkan
+P.KOLAM.cadangan_cek = set()
+P.uji_pengecek = lambda pr_, es_, pola_, kandidat, bahasa: {p: (90 if "gemma" in p else 50) for p in kandidat}
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        P.sisihkan_pengecek(pr3, P.muat_entries(pr3)["entries"], P.pola_engine(pr3), "Jepang")
+finally:
+    P.uji_pengecek = asli_uji
+assert P.baca_json(P._file_awal(pr3))["pilih"] == ["gemini:gemma-4-31b-it"] and not P.KOLAM.cadangan_cek
+P.KOLAM = None
+ok("pengecek dipilih dari 100 baris dialog awal game ini yang diterjemahkan lebih dulu; pengecek berkuota kecil "
+   "disisihkan dari sisa proses 1 (berkuota besar tetap ikut), proses 2 memakai pengecek yang sama")
 print("LULUS tes_cek_kualitas")

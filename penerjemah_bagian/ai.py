@@ -189,6 +189,7 @@ class Kolam:
         self.putar = 0
         self.key_mati = set()
         self.key_next = {}          # jarak per akun (lintas model satu key), lihat jeda_akun()
+        self.cadangan_cek = set()   # "prov:model" yang disisihkan untuk cek kualitas (proses 2), tidak dipakai menerjemahkan
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
         self._simpan_laju_t = 0.0
 
@@ -360,9 +361,10 @@ class Kolam:
 
     def model_utama(self):
         """(penyedia, model) teratas di kolam ini (penyedia utama, model pertama), atau None."""
-        if not self.kombinasi:
+        ks = [x for x in self.kombinasi if f"{x['prov']}:{x['model']}" not in self.cadangan_cek] or self.kombinasi
+        if not ks:
             return None
-        c = min(self.kombinasi, key=lambda x: x["prio"])
+        c = min(ks, key=lambda x: x["prio"])
         return c["prov"], c["model"]
 
     def pilih(self, hindari, hanya=None):
@@ -381,6 +383,8 @@ class Kolam:
                    and c["prov"] not in hindari and not ("kecil" in hindari and model_kecil(c["model"]))]
             if hanya is not None:
                 ada = [c for c in ada if f"{c['prov']}:{c['model']}" in hanya]
+            elif self.cadangan_cek:
+                ada = [c for c in ada if f"{c['prov']}:{c['model']}" not in self.cadangan_cek]
             elif SET.get("kuota_habis", "pindah") == "tunggu" and self.model_utama():
                 pu, mu = self.model_utama()
                 ada = [c for c in ada if c["prov"] == pu and c["model"] == mu]

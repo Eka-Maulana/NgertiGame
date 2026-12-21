@@ -1644,7 +1644,33 @@ def _terjemah(pr, paksa, alasan, lama):
         return sisa_umum
 
     gagal_batch = 0
-    sisa1 = jalankan("Menerjemahkan", batches, satu_ketat if mode_gerbang == "ketat" else satu_kali)
+    fungsi1 = satu_ketat if mode_gerbang == "ketat" else satu_kali
+    sisa_awal = []
+    if (paksa is None and not getattr(pr, "_proxy", False) and cek_aktif() and SET.get("pengecek_awal", True)
+            and not batch_hemat_aktif() and (not os.environ.get("PENERJEMAH_TES") or getattr(pr, "_tes_cek", False))):
+        # Pengecek proses 2 dipilih di AWAL: blok dialog awal cerita diterjemahkan dulu, bab uji dibuat dari baris itu,
+        # lalu model pengecek disisihkan dari sisa proses 1 agar kuotanya tidak habis untuk menerjemahkan.
+        blok = set(blok_uji_awal(entries))
+        b_awal = [b for b in batches if blok & set(b)]
+        if blok and len(b_awal) < len(batches):
+            print(f"Menerjemahkan {sum(len(b) for b in b_awal)} baris dialog awal dulu untuk memilih model pengecek...")
+            sisa_awal = jalankan("Menerjemahkan", b_awal, fungsi1)
+            batches = [b for b in batches if not (blok & set(b))]
+            if not (stat["henti"] or stat["habis"] or stat.get("gerbang")):
+                jadi = sum(1 for i in blok if entries[i]["translation"].strip())
+                if jadi < 30 and sisa_awal:            # bab uji butuh >= 30 baris jadi: perbaiki sisa blok ini dulu
+                    jalankan("Perbaikan", list(buat_batch(sorted(set(sisa_awal)))), sampai_tuntas)
+                    sisa_awal = []
+                with kunci_data:
+                    simpan_teks(pr, data)
+                try:
+                    sisihkan_pengecek(pr, entries, pola, bahasa_ef)
+                except Exception as ex:
+                    print(f"  [Cek] pemilihan pengecek awal dilewati: {ex.__class__.__name__}: {str(ex)[:100]}")
+    if stat["henti"] or stat["habis"] or stat.get("gerbang"):
+        sisa1 = sisa_awal
+    else:
+        sisa1 = sisa_awal + jalankan("Menerjemahkan", batches, fungsi1)
     if not stat.get("gerbang") and os.path.exists(os.path.join(pr.kerja, "gerbang_batch.json")):
         try:
             os.remove(os.path.join(pr.kerja, "gerbang_batch.json"))
