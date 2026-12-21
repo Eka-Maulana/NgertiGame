@@ -99,4 +99,6 @@ if jalan("tes_cek_kualitas.py", os.path.join(kerja, "_cek_kualitas"))[0]:
     sys.exit("GAGAL: tes_cek_kualitas")
 if jalan("tes_daftar_model.py", os.path.join(kerja, "_daftar_model"))[0]:
     sys.exit("GAGAL: tes_daftar_model")
+if jalan("tes_jeda_pulih.py", os.path.join(kerja, "_jeda_pulih"))[0]:
+    sys.exit("GAGAL: tes_jeda_pulih")
 print("LULUS")

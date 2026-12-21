@@ -89,6 +89,7 @@ DEFAULT = {
     "apk_mode_layar": "normal",   # normal (rasio asli) | stretch (penuh satu layar)
     "apk_mode_kontrol": "gamepad",  # gamepad | touchscreen | mati  (RPG Maker MV/MZ)
     "apk_tipe_pad": "dpad",       # dpad | dpad8 | analog
+    "apk_preset_pad": "xbox",     # tata letak tombol gamepad: xbox | ps | switch | retro | klasik (A, B, LARI)
     "apk_opasitas_pad": 45,       # transparansi bawaan gamepad (persen: 30 | 45 | 60 | 80); pemain bisa mengubahnya di game
     "uji_pad": "tampil",          # Uji main MV/MZ: gamepad tampil | sembunyi (bisa dimunculkan) | mati
     "apk_cheat": False,           # APK RPG Maker: isi cheat di menu game (ikut menyalakan menu game)

@@ -497,7 +497,7 @@ def status(folder):
             "pemutar": _pemutar_untuk(pr.engine),
             "sorot": sorot, "persen": persen, "diekstrak": bool(P.ada_teks(pr)), "teks": pr.dir_teks,
             "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
-            "diinject": bool(P.daftar_titik(pr)), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
+            "diinject": P.sudah_terpasang(pr), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
             "ada_pengganti": _ada_berkas(P.folder_gambar(pr)), "rgss": pr.engine == "RGSS" or bool(re.search(r"xp|vx", pr.varian or "", re.I)),
             "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr), "gbr": _gbr_ringkas(pr)}
 
@@ -1038,6 +1038,9 @@ def _tugas(jenis, arg):
         return {}
     if jenis == "cek_ai":
         P.cek_ai()
+        return {}
+    if jenis == "uji_mutu_ai":
+        P.uji_mutu_ai()
         return {}
     if jenis == "istilah":                # satu aksi di ruang Istilah / Cek mutu, lalu kembali ke ruangnya
         folder, p = arg[0], str(arg[1])
@@ -1701,7 +1704,7 @@ _OPSI_LANJUT = {
     "gerbang_batch": ("longgar", "ketat", "mati"),
     "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
-    "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"),
+    "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"), "apk_preset_pad": ("xbox", "ps", "switch", "retro", "klasik"),
     "apk_opasitas_pad": (30, 45, 60, 80), "uji_pad": ("tampil", "sembunyi", "mati"),
     "teks_font": ("asli", "sans", "piksel"), "teks_ukuran": (100, 110, 125, 150), "teks_garis": ("asli", "tebal"),
     "apk_teks_jelas": bool,

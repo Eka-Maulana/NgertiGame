@@ -144,13 +144,17 @@ def jeda_dasar_model(prov, model, base=None):
     if str(prov).startswith("oa:") and _host(base) in _JEDA_HOST:
         return _JEDA_HOST[_host(base)]
     if prov == "gemini":
+        # batas gratis per MODEL per project Google (laporan Okt 2026): Gemma 30, 3.x Flash-Lite 15,
+        # 2.5 Flash-Lite 10, Flash (3.8/3.6/3/2.5) 5 permintaan per menit
         if "gemma" in m:
-            return 2.2   # ~27 RPM (batas gratis biasanya 30 RPM)
-        if "lite" in m or "2.0-flash" in m:
-            return 4.2   # ~14 RPM (batas gratis umumnya 15 RPM)
+            return 2.2   # ~27 RPM
+        if "2.5-flash-lite" in m:
+            return 6.2   # ~9-10 RPM
+        if "lite" in m:
+            return 4.2   # ~14 RPM
         if "flash" in m:
-            return 6.2   # ~9-10 RPM (batas gratis umumnya 10 RPM)
-        return 12.0      # model Pro / eksperimental (~5 RPM)
+            return 12.5  # ~4-5 RPM
+        return 12.5      # model Pro / eksperimental (~5 RPM)
     if prov == "openrouter":
         return 3.2       # model gratis: 20 request/menit per akun
     if prov == "groq":
@@ -158,6 +162,21 @@ def jeda_dasar_model(prov, model, base=None):
             return 2.1   # ~28-30 RPM
         return 2.5       # ~24-30 RPM (70b / 120b / qwen)
     return float(SET.get("jeda_dasar_lain", 2.0))
+
+
+# Batas per AKUN (semua model satu key berbagi): OpenRouter :free 20 permintaan/menit per akun, Z.ai model gratis
+# membatasi permintaan serentak, Cloudflare membagi jatah neuron per akun.
+_JEDA_AKUN = {"openrouter": 3.1}
+_JEDA_AKUN_HOST = {"api.z.ai": 1.5, "open.bigmodel.cn": 1.5, "api.cloudflare.com": 0.8}
+
+
+def jeda_akun(prov, base=None):
+    """Jarak minimal (detik) antar permintaan ke SATU key, lintas model. 0 = tidak dibatasi per akun."""
+    if prov in _JEDA_AKUN:
+        return _JEDA_AKUN[prov]
+    if str(prov).startswith("oa:"):
+        return _JEDA_AKUN_HOST.get(_host(base), 0.0)
+    return 0.0
 
 
 class Kolam:
@@ -169,6 +188,7 @@ class Kolam:
         self.mati = set()
         self.putar = 0
         self.key_mati = set()
+        self.key_next = {}          # jarak per akun (lintas model satu key), lihat jeda_akun()
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
         self._simpan_laju_t = 0.0
 
@@ -352,6 +372,10 @@ class Kolam:
         (dilanjutkan otomatis setelah pulih). hanya={"prov:model"}: pakai model itu saja (pengecek proses 2)."""
         sekarang = time.time()
         fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
+        kn = self.key_next
+
+        def nx(c):
+            return max(c["next"], kn.get(c["key"], 0.0))
         with _kunci:
             ada = [c for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
                    and c["prov"] not in hindari and not ("kecil" in hindari and model_kecil(c["model"]))]
@@ -365,7 +389,7 @@ class Kolam:
             par = max(1, int(SET.get("paralel_model", 2) or 1))
             siap = [
                 c for c in ada
-                if c["busy"] < par and self.cooldown.get(c["id"], 0) <= sekarang and c["next"] <= sekarang
+                if c["busy"] < par and self.cooldown.get(c["id"], 0) <= sekarang and nx(c) <= sekarang
             ]
             utama = min(c["prio"] // 1000 for c in ada)
             siap_top = []
@@ -376,13 +400,13 @@ class Kolam:
                 if not siap_top:
                     # model teratas masih punya kuota (di key mana pun), hanya menjaga jarak/limit per menit:
                     # tunggu sebentar, jangan langsung pindah model (gaya terjemahan tetap sama)
-                    t_top = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+                    t_top = min(max(self.cooldown.get(c["id"], 0), nx(c), sekarang + (0.3 if c["busy"] >= par else 0))
                                 for c in ada if (c["prov"], c["model"]) == top) - sekarang
                     if t_top <= float(SET.get("tunggu_model", 30)):
                         return None, max(0.2, t_top)
             if siap and min(c["prio"] // 1000 for c in siap) > utama:
                 # penyedia utama hanya sedang menjaga jarak / sibuk sebentar: tunggu, jangan tumpah ke penyedia lain
-                t_utama = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+                t_utama = min(max(self.cooldown.get(c["id"], 0), nx(c), sekarang + (0.3 if c["busy"] >= par else 0))
                               for c in ada if c["prio"] // 1000 == utama) - sekarang
                 if t_utama <= float(SET.get("tunggu_utama", 10)):
                     return None, max(0.2, t_utama)
@@ -396,8 +420,11 @@ class Kolam:
                 c["awal"] = [t for t in c["awal"] if t > sekarang - 60] + [sekarang]
                 jeda = c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)]
                 c["next"] = max(c["next"], sekarang + jeda)
+                ja = jeda_akun(c["prov"], c.get("base"))
+                if ja:
+                    kn[c["key"]] = max(kn.get(c["key"], 0.0), sekarang + ja)
                 return c, None
-            tunggu = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+            tunggu = min(max(self.cooldown.get(c["id"], 0), nx(c), sekarang + (0.3 if c["busy"] >= par else 0))
                          for c in ada) - sekarang
             return None, max(0.2, tunggu)
 

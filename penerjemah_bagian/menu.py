@@ -41,7 +41,8 @@ def menu_pengaturan():
                 ("3", "Lihat / hapus API key"),
                 ("6", f"Penyedia utama: {SET['penyedia_utama']}", "", "AI yang dicoba lebih dulu; yang lain jadi cadangan"),
                 ("24", f"Penyedia lain (kompatibel OpenAI): {len(SET['penyedia_lain'])} terpasang"),
-                ("15", "Cek AI", "", "Uji key, model yang bisa dipakai, dan sisa kuota")]),
+                ("15", "Cek AI", "", "Uji key, model yang bisa dipakai, dan sisa kuota"),
+                ("34", "Uji mutu AI", "", "Satu terjemahan kecil per penyedia: balasan lengkap & kode game utuh")]),
             ("Penerjemahan", [
                 ("5", f"Bahasa sumber: {SET['bahasa_sumber']}"),
                 ("41", f"Bahasa tujuan: {bahasa_tujuan()}", "", "Indonesia | Inggris (hasil terjemahan)"),
@@ -154,6 +155,8 @@ def menu_pengaturan():
                 print("Berisiko kecil: string di Script kadang bukan teks tampilan. Periksa hasilnya di editor sebelum Inject.")
         elif p == "15":
             cek_ai()
+        elif p == "34":
+            uji_mutu_ai()
         elif p == "16":
             SET["konfirmasi_mulai"] = not SET["konfirmasi_mulai"]
         elif p == "42":

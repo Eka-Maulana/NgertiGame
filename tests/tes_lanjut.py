@@ -231,7 +231,10 @@ html = (b"<!DOCTYPE html><html><head><meta charset='UTF-8'></head><body>"
         b"<script type='text/javascript' src='js/libs/pixi.js'></script><script type='text/javascript' src='js/main.js'></script></body></html>")
 cfg = P.konfigurasi_pad({"kontrol": "touchscreen", "tipe_pad": "analog", "cheat": True, "layar": "stretch",
                          "tombol_tambahan": [{"label": "MAP<", "keyCode": 77, "key": "m"}, {"label": "x", "keyCode": "salah"}]})
-assert cfg["controlMode"] == "touchscreen" and cfg["autoDash"] and "cheatEnabled" not in cfg and len(cfg["buttons"]) == 4
+assert cfg["controlMode"] == "touchscreen" and cfg["autoDash"] and "cheatEnabled" not in cfg and "buttons" not in cfg
+assert cfg["preset"] == "xbox" and len(cfg["extraButtons"]) == 1 and cfg["extraButtons"][0]["keyCode"] == 77
+_k = P.konfigurasi_pad({"preset_pad": "klasik", "tombol_tambahan": [{"label": "M", "keyCode": 77}]})
+assert "preset" not in _k and len(_k["buttons"]) == 4
 assert cfg["controller"]["opacity"] == 0.45 and P.opasitas_pad({"opasitas_pad": 80}) == 0.8 and P.opasitas_pad({"opasitas_pad": 0.3}) == 0.3
 assert P.opasitas_pad({"opasitas_pad": "x"}) == 0.45 and P.opasitas_pad({"opasitas_pad": 500}) == 1.0
 h1 = P.sisip_ocg_web(html, "MV", "tajam", "stretch", cfg)

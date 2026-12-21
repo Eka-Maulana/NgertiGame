@@ -500,6 +500,26 @@ def pulihkan_titik(pr, nama):
     return n
 
 
+def lapor_titik(pr, nama):
+    """Cek ulang setelah kembali ke titik pulih: file game = salinan di titik itu."""
+    m = baca_json(os.path.join(pr.dir_riwayat, nama, "manifest.json"))
+    beda = []
+    for rel in m.get("file", []) + m.get("dibuat", []):
+        src = os.path.join(pr.dir_riwayat, nama, "file", *rel.split("/"))
+        dst = os.path.join(pr.folder, *rel.split("/"))
+        if os.path.exists(src) and not _sama_isi(src, dst):
+            beda.append(rel)
+    ak = m.get("aktif")
+    print(f"\n--- HASIL PULIHKAN: titik {m.get('waktu')} ---")
+    if beda:
+        print(f"✗ {len(beda)} file belum sama dengan titik itu: " + ", ".join(beda[:6]))
+    else:
+        print(f"✓ Terverifikasi: {len(m.get('file', [])) + len(m.get('dibuat', []))} file sama dengan titik pulih itu.")
+    print("  Bagian aktif sekarang: " + ("semua" if ak is None else (", ".join(ak[:6]) + (" ..." if len(ak) > 6 else "")
+                                                                   if ak else "tidak ada (game asli)")))
+    return beda
+
+
 def daftar_bagian(pr, data):
     """[(rel, judul, jumlah, selesai)] semua bagian yang bisa di-inject (+ tinjau & gambar)."""
     per = {}
@@ -563,6 +583,7 @@ def menu_inject(pr):
             ("3", "Tambah bagian ke yang aktif"),
             ("4", "Lepas bagian dari yang aktif"),
             ("5", "Inject ulang dengan pilihan sekarang (mis. setelah mengedit terjemahan)"),
+            ("6", "Inject gambar saja (teks yang sudah masuk tidak diulang)"),
             ("0", "Kembali")])],
             status=["Aktif sekarang: " + ("SEMUA bagian" if aktif is None else f"{len(aktif)} dari {len(bag)} bagian"),
                     "Setiap Inject = file asli + bagian aktif, lalu diverifikasi & dibuat titik pulih."])
@@ -576,6 +597,9 @@ def menu_inject(pr):
         if p == "5":
             pr.hasil_inject = None
             lapor_inject(pr, aksi_inject(pr))
+            return
+        if p == "6":
+            inject_gambar(pr)
             return
         if p in ("2", "3", "4"):
             _tampil_bagian(bag, aktif)
@@ -627,6 +651,10 @@ def menu_pulihkan(pr):
                 sinkron_dari_status(pr)
                 print(f"Itu inject pertama: game dikembalikan ke asli ({n} file). Bagian aktif dikosongkan.")
             shutil.rmtree(os.path.join(pr.dir_riwayat, terakhir), ignore_errors=True)
+            if len(titik) >= 2:
+                lapor_titik(pr, titik[-2][0])
+            else:
+                lapor_pulih(pr, "batalkan inject pertama")
         elif p == "2":
             if not titik:
                 print("Belum ada riwayat inject.")
@@ -639,6 +667,7 @@ def menu_pulihkan(pr):
             if v.isdigit() and 1 <= int(v) <= len(titik):
                 n = pulihkan_titik(pr, titik[int(v) - 1][0])
                 print(f"Game kini seperti sesudah inject {titik[int(v) - 1][1].get('waktu')} ({n} file).")
+                lapor_titik(pr, titik[int(v) - 1][0])
         elif p == "3":
             data = muat_entries(pr)
             if not data:
@@ -667,6 +696,9 @@ def menu_pulihkan(pr):
                     else:
                         shutil.copy2(s_, d)
                     print(f"  {r} dikembalikan.")
+            sisa = len(file_berubah(pr)) + sum(1 for x in pr.daftar_dibuat() if os.path.isfile(x))
+            print("✓ Semua file game kini sama dengan asli: langkah 'Masukkan ke game' kembali ke Belum." if not sisa else
+                  f"Masih ada {sisa} file yang berbeda dari asli, jadi game tetap dihitung sudah dimasukkan (sebagian).")
         elif p == "5":
             if tanya("Kembalikan SEMUA file game ke asli? (y/n)", "n").lower().startswith("y"):
                 aksi_pulihkan(pr)

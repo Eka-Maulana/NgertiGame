@@ -354,6 +354,15 @@ cek(c.buttons[2].keyCode === 1004 && c.buttons[2].action === 'mouse' && c.button
 // tata letak versi lama (v1) tetap terbaca
 k = konteks({}, { ocg_pad_layout_v1: JSON.stringify({ controller: { x: 10, y: 50 }, buttons: [{ label: 'A', action: 'ok', keyCode: 90, x: 80, y: 70 }] }) });
 cek(k.g.__OCG_PAD__.cfg().controller.x === 10 && k.g.__OCG_PAD__.cfg().buttons.length === 1, 'tata letak lama terbaca');
+// build baru: preset dari aplikasi (+ tombol tambahan); Switch: A di kanan = konfirmasi
+k = konteks({ preset: 'switch', extraButtons: [{ label: 'M', action: 'custom', keyCode: 77, key: 'm', x: 50, y: 30 }] }, {});
+let cp = k.g.__OCG_PAD__.cfg();
+cek(cp.preset === 'switch' && cp.buttons.length === 11 && cp.buttons[0].label === 'A' && cp.buttons[0].keyCode === 90 && cp.buttons[0].x === 90
+    && cp.buttons[1].label === 'B' && cp.buttons[1].keyCode === 88 && cp.buttons[10].label === 'M', 'preset switch: ' + JSON.stringify(cp.buttons.map(b => b.label)));
+k = konteks({ preset: 'retro' }, {}); cp = k.g.__OCG_PAD__.cfg();
+cek(cp.buttons.map(b => b.label).join() === 'A,B,Start,Select', 'preset retro');
+k = konteks({ preset: 'xbox', buttons: [{ label: 'Z', action: 'ok', keyCode: 90 }] }, {});
+cek(k.g.__OCG_PAD__.cfg().buttons.length === 1, 'build lama dengan daftar tombol tetap dipakai');
 console.log('ok');
 """
 f_pad = os.path.join(R, "pad.js"); tulis(f_pad, P.JS_OCG_GAMEPAD)
@@ -433,6 +442,22 @@ $('ocg-btn-vis').click(); cek(!$('ocg-root').classList.contains('mode-edit'), 's
 $('ocg-btn-atur').click(); klik('[data-a]').find(b => b.getAttribute('data-a') === 'reset').click();
 c = g.__OCG_PAD__.cfg(); cek(c.controller.type === 'dpad' && c.buttons.length === 3 && !toko.ocg_pad_layout_v2, 'kembali ke bawaan');
 cek(!toko.ocg_topbar_pos, 'letak bar ikut kembali ke bawaan');
+// preset tata letak di panel Atur
+klik('[data-preset]').find(b => b.getAttribute('data-preset') === 'xbox').click();
+c = g.__OCG_PAD__.cfg();
+cek(c.preset === 'xbox' && c.buttons.length === 10 && c.buttons[0].label === 'A' && c.buttons[0].keyCode === 90 && c.buttons[4].label === 'LB', 'preset xbox');
+cek(JSON.parse(toko.ocg_pad_layout_v2).preset === 'xbox', 'preset tersimpan');
+klik('[data-ganti]').find(b => b.getAttribute('data-ganti') === '3').click();
+atur.querySelectorAll('[data-kode]').find(b => b.getAttribute('data-kode') === '116').click();
+klik('[data-preset]').find(b => b.getAttribute('data-preset') === 'ps').click();
+c = g.__OCG_PAD__.cfg();
+cek(c.buttons[0].label === '\u2715' && c.buttons[3].label === '\u25B3' && c.buttons[3].keyCode === 116, 'ps: simbol berganti, tombol PC yang diatur tetap');
+klik('[data-preset]').find(b => b.getAttribute('data-preset') === 'switch').click();
+c = g.__OCG_PAD__.cfg();
+cek(c.buttons[0].label === 'A' && c.buttons[0].action === 'ok' && c.buttons[1].label === 'B' && c.buttons[1].action === 'escape', 'switch: A konfirmasi di kanan');
+klik('[data-preset]').find(b => b.getAttribute('data-preset') === 'retro').click();
+cek(g.__OCG_PAD__.cfg().buttons.length === 4 && $('ocg-pad-area').querySelectorAll('.ocg-act-btn').length === 4, 'retro: 4 tombol tampil');
+klik('[data-a]').find(b => b.getAttribute('data-a') === 'reset').click();
 klik('[data-a]').find(b => b.getAttribute('data-a') === 'tutup').click(); cek(!atur.classList.contains('on'), 'tutup');
 $('ocg-btn-vis').click(); cek($('ocg-pad-area').classList.contains('sembunyi') && toko.ocg_gamepad_visible === 'false', 'sembunyikan');
 console.log('ok');

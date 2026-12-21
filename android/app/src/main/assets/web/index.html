@@ -200,7 +200,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 .sheet.besar{max-height:90vh}
 .sheet:before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--ln);margin:0 auto 10px}
 .sjudul{display:flex;align-items:center;gap:8px;margin:0 0 6px}
-.sjudul b{flex:1;font-size:18px}
+.sjudul b{flex:1;min-width:0;font-size:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.sjudul>.btn{flex:none}
 .stat{font-size:14px;color:var(--mut);margin:0 0 8px;white-space:pre-wrap}
 .tanya{font-weight:600;margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .pilihan{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
@@ -547,6 +547,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="field"><select id="pilUtama"><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select></div>
       <div class="mut kecil">Dipakai lebih dulu. Bila kuotanya habis, penyedia lain dipakai otomatis.</div>
       <button class="btn lebar" id="setCek" style="margin-top:10px">Cek apakah key berfungsi</button>
+      <button class="btn lebar" id="setMutu" style="margin-top:8px">Uji mutu terjemahan AI</button>
       <div class="mut kecil" style="margin-top:8px">Angka "hari ini" di bawah tiap key direset sekitar pukul 15.00 WIB (tengah malam waktu Amerika), sama seperti kuota gratis Gemini/Groq.<span class="tny" data-tny="kuota" role="button" aria-label="Apa ini?">?</span></div>
       <div id="setNotif"></div>
     </div>
@@ -657,6 +658,8 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="pilih" data-olp="apk_mode_kontrol"><button data-v="gamepad">Gamepad virtual</button><button data-v="touchscreen">Layar sentuh</button><button data-v="mati">Tanpa pad</button></div>
       <b>Bentuk arah</b>
       <div class="pilih" data-olp="apk_tipe_pad"><button data-v="dpad">D-Pad 4</button><button data-v="dpad8">D-Pad 8</button><button data-v="analog">Analog</button></div>
+      <b>Tata letak tombol</b>
+      <div class="pilih" data-olp="apk_preset_pad"><button data-v="xbox">Xbox</button><button data-v="ps">PlayStation</button><button data-v="switch">Switch</button><button data-v="retro">Retro</button><button data-v="klasik">A, B, Lari</button></div>
       <b>Transparansi gamepad</b>
       <div class="pilih" data-olp="apk_opasitas_pad"><button data-v="30">30%</button><button data-v="45">45%</button><button data-v="60">60%</button><button data-v="80">80%</button></div>
       <div class="mut kecil" style="margin:-2px 0 8px">Makin kecil makin tembus pandang. Di dalam game, tombol 🕹 Atur membuat pemain bisa memilih jenis kontroler, transparansi, ukuran, dan membuat tombol sendiri yang meniru tombol keyboard PC (mis. Shift, Ctrl, A, F5).</div>
@@ -943,6 +946,7 @@ const FITUR=[
  {id:"porting",ik:"android",w:"hj",nama:"Porting game PC ke Android",jalur:"Pengaturan",ket:"Periksa apakah game Godot, LÖVE, Ren'Py, RPG Maker, dll. bisa jadi APK, lalu buat APK dengan tombol layar.",kata:"porting android apk godot love love2d renpy ren'py visual novel pc tombol layar kontrol",aksi:()=>bukaPorting()},
  {id:"kunci",ik:"kunci",w:"or",nama:"API key AI",jalur:"Pengaturan",ket:"Tempel key Gemini, Groq, atau OpenRouter (gratis).",kata:"api key gemini groq openrouter kunci",aksi:()=>keTab("tSet")},
  {id:"cek",ik:"sinyal",w:"hj",nama:"Cek koneksi AI",jalur:"Pengaturan",ket:"Uji apakah key dan model AI berfungsi.",kata:"cek koneksi kuota model",aksi:()=>jalankan("cek_ai",null,"Cek koneksi AI")},
+ {id:"mutu",ik:"sinyal",w:"hj",nama:"Uji mutu AI",jalur:"Pengaturan",ket:"Satu terjemahan kecil per penyedia: cek balasan lengkap dan kode game utuh.",kata:"uji mutu kualitas penyedia",aksi:()=>jalankan("uji_mutu_ai",null,"Uji mutu AI")},
  {id:"panduan",ik:"help",w:"ab",nama:"Panduan pemula",jalur:"Pengaturan",ket:"Penjelasan cara memakai langkah demi langkah.",kata:"panduan bantuan help cara",aksi:()=>bukaPanduan()}
 ];
 const GRUP=[["Mulai: tambah game",["tambah","folder","massal"]],["Kerjakan & periksa",["terjemah","periksa","kamusg","pc"]],["Gambar & berkas game",["gambar","berkas","lanjut"]],["Hasil & bagikan",["apk","porting","kompres"]],["Pemulihan & penyimpanan",["pulih","ruang"]],["AI & bantuan",["kunci","cek","panduan"]]];
@@ -1467,6 +1471,7 @@ const GF=[
  {id:"1",g:"kerja",ik:"teks",w:"",n:"Ambil teks dari game",k:"Membaca semua kalimat. Aman, game belum diubah.",kata:"ekstrak ambil teks",aksi:s=>jalankanP(s,"1")},
  {id:"2",g:"kerja",ik:"terjemah",w:"",n:"Terjemahkan dengan AI",k:"Bisa dihentikan kapan saja; jalankan lagi untuk melanjutkan.",kata:"terjemah ai gemini groq",aksi:s=>jalankanP(s,"2")},
  {id:"3",g:"kerja",ik:"pasang",w:"",n:"Masukkan ke game (Inject)",k:"File asli dicadangkan dulu; bisa dibatalkan di Pemulihan.",kata:"inject masukkan pasang",aksi:s=>jalankanP(s,"3")},
+ {id:"3G",g:"media",ik:"pasang",w:"or",n:"Masukkan gambar saja",k:"Pasang gambar hasil terjemahan tanpa mengulang teks yang sudah dimasukkan.",kata:"inject gambar saja pasang gambar",tampil:s=>s.ada_pengganti||!!(s.gbr&&s.gbr.dibuat),aksi:s=>jalankanP(s,"3G")},
  {id:"A",g:"kerja",ik:"kilat",w:"",n:"Kerjakan semua otomatis",k:"Ambil teks → terjemahkan → masukkan ke game sekaligus.",kata:"otomatis satu klik semua",aksi:s=>jalankanP(s,"A")},
  {id:"terbaik",g:"kerja",ik:"bintang",w:"un",n:"Terjemahkan ulang bagian tertentu (model terbaik)",k:"Bagian penting diperhalus oleh AI terkuat, terjemahan lama jadi acuan.",kata:"ulang terbaik perhalus mutu",tampil:s=>s.diekstrak,aksi:s=>pilihBagianTerbaik(s)},
  {id:"editor",g:"periksa",ik:"edit",w:"hj",n:"Buka editor terjemahan",k:"Teks asli di atas, terjemahan di bawah. Ketik untuk membetulkan.",kata:"editor perbaiki edit baca",tampil:s=>s.diekstrak,aksi:s=>keEditor(s)},
@@ -1539,7 +1544,7 @@ function rRuangGame(){
   const g={folder:s.folder,nama:s.nama},cari=(S.cariGF||"").toLowerCase(),tab=S.gTab||"kerja";
   $("wgNama").textContent=s.nama;$("wgSub").textContent=s.mesin+(s.varian?" ("+s.varian+")":"");
   let h='<div class="gtabs">'+GTAB.map(([k,n])=>'<button data-gt="'+k+'"'+(k===tab&&!cari?' class="on"':'')+'>'+n+(k==="media"&&s.gbr&&s.gbr.teks?'<span class="n">'+s.gbr.teks+'</span>':'')+'</button>').join("")+'</div>';
-  const grup=(k,judul,kecuali)=>{const f=GF.filter(x=>x.g===k&&gfBoleh(x,s)&&x.id!==kecuali);return f.length?(judul?'<div class="judulb"><span>'+judul+'</span></div>':'')+'<div class="grupK">'+f.map(x=>gfLi(x,s)).join("")+'</div>':""};
+  const grup=(k,judul,kecuali)=>{const f=GF.filter(x=>x.g===k&&gfBoleh(x,s)&&![].concat(kecuali).includes(x.id));return f.length?(judul?'<div class="judulb"><span>'+judul+'</span></div>':'')+'<div class="grupK">'+f.map(x=>gfLi(x,s)).join("")+'</div>':""};
   if(cari){
     const f=GF.filter(x=>gfBoleh(x,s)&&(gfTeks(x,"n",s)+" "+gfTeks(x,"k",s)+" "+x.kata).toLowerCase().includes(cari));
     h+=f.length?'<div class="grupK">'+f.map(x=>gfLi(x,s)).join(""):kosongHtml("cari","Tidak ditemukan","Coba kata lain, misalnya “gambar”, “apk”, atau “istilah”.");
@@ -1563,8 +1568,8 @@ function rRuangGame(){
     h+='<div class="kartu"><div class="hero"><span class="ikon or" style="width:52px;height:52px">'+ik("gambar")+'</span><div class="t"><b style="font-size:16px">Terjemahkan tulisan di gambar</b><div class="mut kecil">'+
       (b.teks?b.teks+' gambar bertulisan · '+b.dibuat+' sudah dibuat':'Pilih folder → AI membaca tulisan → kamu cek &amp; edit → gambar dibuat dengan format aslinya.')+'</div></div></div>'+
       '<button class="btn p lebar" id="wgGbr" style="margin-top:12px">'+ik("gambar",18)+(b.dipindai?'Lanjutkan':'Mulai')+'</button>'+
-      (b.dibuat?'<div class="mut kecil" style="margin-top:8px">Gambar hasil dipasang ke game saat <b>Masukkan ke game</b> (langkah 3).</div>':'')+'</div>';
-    h+=grup("media","Lainnya","gbr");
+      (b.dibuat||s.ada_pengganti?'<button class="btn lebar" id="wgInjG" style="margin-top:8px">'+ik("pasang",18)+'Masukkan gambar saja ke game</button><div class="mut kecil" style="margin-top:6px">Hanya gambar yang dipasang; teks yang sudah dimasukkan tidak diulang. <b>Masukkan ke game</b> (langkah 3) juga ikut memasang gambar.</div>':'')+'</div>';
+    h+=grup("media","Lainnya",["gbr","3G"]);
   }else if(tab==="hasil"){
     h+=grup("hasil");
     if((s.hasil_apk||[]).length) h+='<div class="judulb"><span>APK hasil</span></div><div class="kartu">'+s.hasil_apk.map((a,i)=>'<div class="hasil"><div class="t"><b>'+esc(a.nama)+'</b><br><span class="mut kecil">'+esc(a.ukuran)+' · '+esc(a.waktu)+'</span></div>'+
@@ -1576,6 +1581,7 @@ function rRuangGame(){
   if($("wgRing")) isiRingkasanGame(s.folder);
   $("wgIsi").querySelectorAll("[data-gt]").forEach(b=>b.onclick=()=>{S.gTab=b.getAttribute("data-gt");S.cariGF="";getar("tik");rRuangGame()});
   if($("wgGbr")) $("wgGbr").onclick=()=>bukaGambar();
+  if($("wgInjG")) $("wgInjG").onclick=()=>jalankanP(s,"3G");
   $("wgIsi").querySelectorAll("[data-pasang]").forEach(b=>b.onclick=()=>{const g2=OCT.pasang(s.hasil_apk[+b.getAttribute("data-pasang")].path);if(g2) pesan(g2)});
   $("wgIsi").querySelectorAll("[data-bagi]").forEach(b=>b.onclick=()=>{const g2=OCT.bagikan(s.hasil_apk[+b.getAttribute("data-bagi")].path);if(g2) pesan(g2)});
   $("gfCari").oninput=e=>{S.cariGF=e.target.value;clearTimeout(S.gfT);S.gfT=setTimeout(()=>{rRuangGame();const c=$("gfCari");c.focus();c.setSelectionRange(c.value.length,c.value.length)},250)};
@@ -1635,7 +1641,7 @@ function keEditor(s,buka,id){
   history.replaceState(null,"","#game="+encodeURIComponent(S.game)+(S.ruangT&&S.ruangT.length?"&ruang="+S.ruangT.join(","):""));
   location.href="editor.html?teks="+encodeURIComponent(s.teks)+"&nama="+encodeURIComponent(s.nama)+"&folder="+encodeURIComponent(s.folder||S.game||"")+(buka?"&buka="+encodeURIComponent(buka)+"&id="+encodeURIComponent(id||""):"");
 }
-const JUDUL={"17":"Alat uji save","G":"Buka galeri","18":"Asisten QA","13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","K":"Buat APK hasil terjemahan",
+const JUDUL={"17":"Alat uji save","G":"Buka galeri","18":"Asisten QA","13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","3G":"Masukkan gambar saja","K":"Buat APK hasil terjemahan",
   "15":"Kecilkan ukuran game","6":"Laporan lengkap","10":"Istilah wajib & cek mutu","9":"Kamus","12":"Tinjau teks berisiko","13":"Gambar berisi tulisan",
   "14":"Cari kalimat yang terlewat","4":"Pulihkan game","7":"Hapus semua terjemahan","gbr":"Terjemahkan gambar"};
 function tombolUjiMain(){return '<button class="langkah" data-uji="1"><span class="no">'+ik("kilat")+'</span><span><b>Uji main di aplikasi</b><span class="d">Mainkan game hasil terjemahan langsung di sini untuk mengecek teks, tanpa membuat APK. Kembali dua kali cepat = keluar.</span></span></button>'}
@@ -2218,6 +2224,7 @@ $("ambilGemini").onclick=()=>OCT.bukaTautan("https://aistudio.google.com/apikey"
 $("ambilGroq").onclick=()=>OCT.bukaTautan("https://console.groq.com/keys");
 $("pilUtama").onchange=function(){try{oct("atur_penyedia",[this.value]);pesan("Penyedia utama disimpan")}catch(e){pesan(e.message)}};
 $("setCek").onclick=()=>jalankan("cek_ai",null,"Cek koneksi AI");
+$("setMutu").onclick=()=>jalankan("uji_mutu_ai",null,"Uji mutu AI");
 function infoLanjut(){const e=$("lanjutKet");let d=null;try{d=oct("lanjut_kuota_info")}catch(x){}
   if(!d){e.style.display="none";return}
   e.style.display="";e.innerHTML="Tertunda: <b>"+esc(d.nama)+"</b>, lanjut ±"+esc(d.jam)+' · <a href="#" id="lanjutBatal">batalkan</a>';

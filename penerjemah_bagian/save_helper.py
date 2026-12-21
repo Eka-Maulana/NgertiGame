@@ -1382,6 +1382,48 @@ def aksi_inject(pr, aktif=False):
     return True
 
 
+EKS_MEDIA_GANTI = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tlg", ".rpgmvp", ".png_", ".ogv", ".webm", ".mp4")
+
+
+def inject_gambar(pr):
+    """Pasang gambar pengganti SAJA: teks yang sudah dimasukkan tidak dibangun ulang. Gambar game yang pernah diganti
+    dikembalikan ke asli dulu (agar gambar yang dikeluarkan dari daftar ikut batal), lalu gambar hasil disalin."""
+    print(f"\n== INJECT GAMBAR SAJA: {pr.nama} ==")
+    sumber = folder_gambar(pr)
+    if not (os.path.isdir(sumber) and any(fs for _, _, fs in os.walk(sumber))):
+        print("Belum ada gambar hasil/pengganti. Buat dulu di ruang Gambar (Terjemahkan tulisan di gambar).")
+        return False
+    if pr.engine == "TYRANO" and getattr(pr, "bayangan", None) and not pr.kemasan:
+        print("Game ini memakai kemasan berdampingan yang harus dibungkus ulang bersama teks: Inject lengkap dijalankan.")
+        st = baca_status_inject(pr)
+        ak = st.get("aktif")
+        return aksi_inject(pr, None if ak is None else list(dict.fromkeys(list(ak or []) + ["gambar"])))
+    n_balik = 0
+    for src, dst, rel in file_berubah(pr):                  # gambar lama dikembalikan; file teks tidak disentuh
+        if rel.lower().endswith(EKS_MEDIA_GANTI) and not rel.startswith("_paket"):
+            shutil.copy2(src, dst)
+            n_balik += 1
+    ng, masalah = salin_gambar(pr)
+    print(f"{ng} berkas gambar pengganti dipasang dari {sumber}" + (f" ({n_balik} gambar lama dikembalikan dulu)" if n_balik else ""))
+    for rel, ket in masalah:
+        print(f"  [Gambar dilewati] {rel}: {ket}")
+    selesai_inject_kemasan(pr)
+    st = baca_status_inject(pr)
+    ak = st.get("aktif")
+    if ak is not None:
+        ak = list(dict.fromkeys(list(ak or []) + ["gambar"]))   # inject teks berikutnya ikut memasang gambar
+    titik = simpan_titik_pulih(pr, ak)
+    st["aktif"] = ak
+    st.setdefault("terakhir", {})["gambar"] = ng
+    tulis_status_inject(pr, st)
+    print("Teks yang sudah dimasukkan sebelumnya tetap; hanya gambar yang diperbarui.")
+    if os.path.exists(os.path.join(pr.folder, APK_INFO)) and ng:
+        print("[!] Game ini dari APK: jalankan Kemas APK (menu K) agar gambar baru ikut ke APK.")
+    if titik:
+        print(f"Titik pulih dibuat: {titik}")
+    return ng > 0
+
+
 def ringkas_alasan_dilewati(dilewati, maks=3):
     """Alasan entri dilewati Inject, dikelompokkan (rincian dalam kurung & nama file di depan dibuang)
     -> [(alasan, jumlah)] terbanyak dulu."""
@@ -1402,16 +1444,78 @@ def sinkron_dari_status(pr):
     sinkron_global(pr, entri_aktif_aman(pr, muat_teks(pr), pola), pola, tampil=False)
 
 
+def sudah_terpasang(pr):
+    """Apakah terjemahan benar-benar sedang terpasang di game: ada file game yang berbeda dari cadangan asli,
+    atau file buatan program masih ada. (Riwayat titik pulih saja tidak cukup: tetap ada setelah Pulihkan.)"""
+    if any(os.path.isfile(x) for x in pr.daftar_dibuat()):
+        return True
+    return bool(file_berubah(pr))
+
+
+def _sama_isi(a, b, batas=32 * 1048576):
+    """Bandingkan isi byte (file besar: cukup ukuran + waktu, sama seperti saat inject)."""
+    try:
+        sa, sb = os.path.getsize(a), os.path.getsize(b)
+    except OSError:
+        return False
+    if sa != sb:
+        return False
+    if sa > batas:
+        return _sama_file(a, b)
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        while True:
+            x, y = fa.read(1048576), fb.read(1048576)
+            if x != y:
+                return False
+            if not x:
+                return True
+
+
+def verifikasi_asli(pr):
+    """Cek ulang setelah Pulihkan semua: -> {"dicek", "beda": [rel], "hilang": [rel], "buatan": [rel]}"""
+    beda, hilang, dicek = [], [], 0
+    for src, dst, rel in _pasangan_asli(pr):
+        if rel.lower().endswith(EKS_ARSIP) and not os.path.exists(dst):
+            continue                                       # arsip RGSS yang sudah dibongkar memang tidak dikembalikan
+        dicek += 1
+        if not os.path.exists(dst):
+            hilang.append(rel)
+        elif not _sama_isi(src, dst):
+            beda.append(rel)
+    buatan = [os.path.relpath(x, pr.folder).replace(os.sep, "/") for x in pr.daftar_dibuat() if os.path.isfile(x)]
+    return {"dicek": dicek, "beda": beda, "hilang": hilang, "buatan": buatan}
+
+
+def lapor_pulih(pr, judul):
+    """Laporan jelas sesudah Pulihkan: hasil cek berkas + langkah progress yang kini berlaku."""
+    v = verifikasi_asli(pr)
+    masalah = v["beda"] + v["hilang"] + v["buatan"]
+    print(f"\n--- HASIL PULIHKAN: {judul} ---")
+    if not masalah:
+        print(f"✓ Terverifikasi: {v['dicek']} file game sama persis dengan cadangan asli, tidak ada file buatan tersisa.")
+        print("  Langkah 'Masukkan ke game' kembali ke Belum. Teks & terjemahan tetap tersimpan; Inject lagi kapan saja.")
+        if dari_apk(pr):
+            print("  APK hasil sebelumnya di tab Hasil tidak dihapus; buat APK lagi setelah Inject ulang.")
+    else:
+        print(f"✗ Belum sepenuhnya asli: {len(v['beda'])} file masih berbeda, {len(v['hilang'])} hilang, "
+              f"{len(v['buatan'])} file buatan masih ada.")
+        for r in masalah[:8]:
+            print(f"   - {r}")
+        print("  Coba Pulihkan > Kembalikan SEMUA ke asli sekali lagi; bila tetap, file itu mungkin sedang dipakai/terkunci.")
+    return v
+
+
 def aksi_pulihkan(pr):
     n = pr.pulihkan_semua()
     st = baca_status_inject(pr)
     st["aktif"] = []
     tulis_status_inject(pr, st)
     sinkron_dari_status(pr)
-    if n == 0:
+    if n == 0 and not os.path.isdir(pr.asli):
         print("Tidak ada yang perlu dipulihkan (game belum diubah).")
-    else:
-        print(f"{n} file dikembalikan/dihapus ke kondisi asli. Hasil terjemahan (folder teks/) tetap ada; Inject lagi kapan saja.")
+        return
+    print(f"{n} file dikembalikan/dihapus ke kondisi asli.")
+    lapor_pulih(pr, "semua ke asli")
 
 
 def aksi_status(pr):

@@ -2157,10 +2157,17 @@ def blok_pad(pad_cfg):
             ";</script>\n<script type=\"text/javascript\" src=\"js/ocg_gamepad.js\"></script>\n<!-- /OCG_PAD -->\n").encode()
 
 
+# Preset tata letak controller gamepad virtual (lihat TATA di JS_OCG_GAMEPAD). klasik = A, B, LARI saja.
+PRESET_PAD = ("xbox", "ps", "switch", "retro", "klasik")
+
+
 def konfigurasi_pad(opsi):
     """Konfigurasi gamepad (window.__OCG_PAD_CFG__) dari opsi builder & pengaturan."""
     kontrol = opsi.get("kontrol") or SET.get("apk_mode_kontrol", "gamepad")
     tipe = opsi.get("tipe_pad") or SET.get("apk_tipe_pad", "dpad")
+    preset = str(opsi.get("preset_pad") or SET.get("apk_preset_pad", "xbox") or "xbox").lower()
+    if preset not in PRESET_PAD:
+        preset = "xbox"
     cfg = {
         "screenMode": opsi.get("layar") or SET.get("apk_mode_layar", "normal"),
         "controlMode": "touchscreen" if kontrol == "touchscreen" else "gamepad",
@@ -2186,6 +2193,9 @@ def konfigurasi_pad(opsi):
                                "keyCode": kode, "key": str(b.get("key", ""))[:12],
                                "x": float(b.get("x", 74 - 10 * (i % 2))), "y": float(b.get("y", 40 - 9 * (i // 2))),
                                "size": int(b.get("size", 44))})
+    if preset != "klasik":
+        cfg["preset"] = preset                      # tombol diambil dari preset di js/ocg_gamepad.js
+        cfg["extraButtons"] = cfg.pop("buttons")[3:]
     return cfg
 
 
@@ -2240,6 +2250,45 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     ]
   };
 
+  // Preset tata letak controller. Xbox = bawaan; PlayStation & Switch = tata letak sama dengan simbol berbeda
+  // (Switch: A/B dan X/Y bertukar tempat); Retro = ringkas ala SNES/NES. Semua tombol tetap bisa diganti tombol PC.
+  // [label per preset {xbox, ps, switch}, aksi, keyCode, key, code, x, y, ukuran]
+  var FUNGSI = {
+    ok:     ['ok', 90, 'z', 'KeyZ'],         batal: ['escape', 88, 'x', 'KeyX'],
+    lari:   ['shift', 16, 'Shift', 'ShiftLeft'], menu: ['custom', 27, 'Escape', 'Escape'],
+    hlmKiri: ['custom', 81, 'q', 'KeyQ'],    hlmKanan: ['custom', 87, 'w', 'KeyW'],
+    ctrl:   ['custom', 17, 'Control', 'ControlLeft'], spasi: ['custom', 32, ' ', 'Space'],
+    tab:    ['custom', 9, 'Tab', 'Tab']
+  };
+  // posisi (persen layar): wajah = berlian kanan, bahu = pojok atas, start/select = bawah tengah
+  var POS = { bawah: [84, 70, 52], kanan: [90, 57, 52], kiri: [77, 57, 52], atas: [84, 44, 52],
+              lt: [3, 8, 42], lb: [3, 20, 42], rt: [89, 8, 42], rb: [89, 20, 42], start: [56, 88, 38], select: [40, 88, 38] };
+  var TATA = {
+    xbox:   [['A', 'bawah', 'ok'], ['B', 'kanan', 'batal'], ['X', 'kiri', 'lari'], ['Y', 'atas', 'menu'],
+             ['LB', 'lb', 'hlmKiri'], ['RB', 'rb', 'hlmKanan'], ['LT', 'lt', 'ctrl'], ['RT', 'rt', 'spasi'],
+             ['Start', 'start', 'menu'], ['Back', 'select', 'tab']],
+    ps:     [['\u2715', 'bawah', 'ok'], ['\u25CB', 'kanan', 'batal'], ['\u25A1', 'kiri', 'lari'], ['\u25B3', 'atas', 'menu'],
+             ['L1', 'lb', 'hlmKiri'], ['R1', 'rb', 'hlmKanan'], ['L2', 'lt', 'ctrl'], ['R2', 'rt', 'spasi'],
+             ['Options', 'start', 'menu'], ['Share', 'select', 'tab']],
+    // Switch: A di kanan (konfirmasi), B di bawah (batal), Y di kiri, X di atas
+    'switch': [['A', 'kanan', 'ok'], ['B', 'bawah', 'batal'], ['Y', 'kiri', 'lari'], ['X', 'atas', 'menu'],
+               ['L', 'lb', 'hlmKiri'], ['R', 'rb', 'hlmKanan'], ['ZL', 'lt', 'ctrl'], ['ZR', 'rt', 'spasi'],
+               ['+', 'start', 'menu'], ['\u2212', 'select', 'tab']],
+    retro:  [['A', 'kanan', 'ok'], ['B', 'bawah', 'batal'], ['Start', 'start', 'menu'], ['Select', 'select', 'lari']]
+  };
+  var NAMA_PRESET = { xbox: 'Xbox', ps: 'PlayStation', 'switch': 'Switch', retro: 'Retro' };
+  function tombolPreset(nama) {
+    var t = TATA[nama];
+    if (!t) return null;
+    return t.map(function (d, i) {
+      var f = FUNGSI[d[2]], p = POS[d[1]];
+      var x = p[0], y = p[1], sz = p[2];
+      if (nama === 'retro' && d[1] === 'kanan') { x = 89; y = 64; sz = 58; }
+      if (nama === 'retro' && d[1] === 'bawah') { x = 79; y = 72; sz = 58; }
+      return { id: 'btn_' + nama + i, label: d[0], action: f[0], keyCode: f[1], key: f[2], code: f[3], x: x, y: y, size: sz };
+    });
+  }
+
   // Tombol keyboard PC yang bisa dipasang ke tombol layar: [nama, keyCode, key, code]
   var GRUP_TOMBOL = [
     ['Umum', [['Enter', 13, 'Enter', 'Enter'], ['Spasi', 32, ' ', 'Space'], ['Esc', 27, 'Escape', 'Escape'],
@@ -2275,6 +2324,12 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
 
   var buildCfg = Object.assign({}, DEFAULT_CFG, window.__OCG_PAD_CFG__ || {});
   buildCfg.controller = Object.assign({}, DEFAULT_CFG.controller, buildCfg.controller || {});
+  var asalBuild = window.__OCG_PAD_CFG__ || {};
+  if (asalBuild.preset && TATA[asalBuild.preset] && !Array.isArray(asalBuild.buttons)) {
+    // build baru: tombol dari preset + tombol tambahan dari pengaturan aplikasi
+    buildCfg.buttons = tombolPreset(asalBuild.preset).concat(Array.isArray(asalBuild.extraButtons) ? asalBuild.extraButtons : []);
+  }
+  buildCfg.preset = TATA[buildCfg.preset] ? buildCfg.preset : '';
   var cfg = salin(buildCfg);
   var tersimpan = null;
   try { tersimpan = JSON.parse(localStorage.getItem(KUNCI)); } catch (e) {}
@@ -2283,6 +2338,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     if (tersimpan.controller) cfg.controller = Object.assign({}, cfg.controller, tersimpan.controller);
     if (Array.isArray(tersimpan.buttons)) cfg.buttons = tersimpan.buttons;
     if (tersimpan.btnScale != null) cfg.btnScale = tersimpan.btnScale;
+    if (tersimpan.preset != null) cfg.preset = TATA[tersimpan.preset] ? tersimpan.preset : '';
   }
   function rapikanCfg() {
     var c = cfg.controller;
@@ -2295,7 +2351,8 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
   rapikanCfg();
   function simpanCfg() {
     try {
-      localStorage.setItem(KUNCI, JSON.stringify({ v: 2, controller: cfg.controller, btnScale: cfg.btnScale, buttons: cfg.buttons }));
+      localStorage.setItem(KUNCI, JSON.stringify({ v: 2, controller: cfg.controller, btnScale: cfg.btnScale, buttons: cfg.buttons,
+                                                   preset: cfg.preset || '' }));
     } catch (e) {}
   }
 
@@ -2738,6 +2795,10 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       ikatAtur();
       return;
     }
+    h += '<div class="ocg-a-judul">Preset tata letak controller (tombolnya tetap bisa diganti tombol PC di bawah)</div><div class="ocg-a-baris">' +
+      ['xbox', 'ps', 'switch', 'retro'].map(function (n) {
+        return '<button type="button" class="ocg-a-b' + (cfg.preset === n ? ' on' : '') + '" data-preset="' + n + '">' + NAMA_PRESET[n] + '</button>';
+      }).join('') + '</div>';
     h += '<div class="ocg-a-judul">Jenis kontroler arah</div><div class="ocg-a-baris">' +
       ['dpad', 'dpad8', 'analog'].map(function (t, i) {
         return '<button type="button" class="ocg-a-b' + (c.type === t ? ' on' : '') + '" data-jenis="' + t + '">' + ['D-Pad 4 arah', 'D-Pad 8 arah', 'Analog'][i] + '</button>';
@@ -2783,6 +2844,27 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     });
     panel.querySelectorAll('[data-bar]').forEach(function (b) {
       b.addEventListener('click', function () { var l = LETAK_BAR[Number(b.getAttribute('data-bar'))]; simpanBar(l[1] === 50 && l[2] === 1 ? null : { x: l[1], y: l[2] }); });
+    });
+    panel.querySelectorAll('[data-preset]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var n = b.getAttribute('data-preset'), baru = tombolPreset(n);
+        if (!baru || cfg.preset === n) return;
+        var ok = true;
+        if (!cfg.preset && cfg.buttons.length) {
+          try { ok = typeof window.confirm !== 'function' || window.confirm('Tombol yang kamu atur sekarang diganti tombol preset ' + NAMA_PRESET[n] + '. Lanjut?'); } catch (e) { ok = true; }
+        }
+        if (!ok) return;
+        if (cfg.preset && TATA[cfg.preset]) {
+          // Xbox <-> PlayStation: hanya simbol yang berganti, tombol PC yang sudah kamu atur per posisi tetap dipakai
+          var lama = {};
+          cfg.buttons.forEach(function (t) { lama[t.x + ',' + t.y] = t; });
+          baru.forEach(function (t) {
+            var l = lama[t.x + ',' + t.y];
+            if (l && /^(xbox|ps)$/.test(n) && /^(xbox|ps)$/.test(cfg.preset)) { t.keyCode = l.keyCode; t.key = l.key; t.code = l.code; t.action = l.action; }
+          });
+        }
+        cfg.preset = n; cfg.buttons = baru; ubahDanSimpan();
+      });
     });
     panel.querySelectorAll('[data-jenis]').forEach(function (b) {
       b.addEventListener('click', function () { cfg.controller.type = b.getAttribute('data-jenis'); ubahDanSimpan(); });
@@ -2841,6 +2923,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     tampilMenu: function (v) { menuTampil = !!v; syncMenu(); },
     tampil: function (v) { if (!root) return; isVisible = !!v; localStorage.setItem('ocg_gamepad_visible', isVisible ? 'true' : 'false'); syncVis(); },
     cfg: function () { return cfg; },
+    preset: function (n) { return tombolPreset(n); },
     tombolPC: function (keyCode) { return cariTombolPC(keyCode); },
     tekan: function (keyCode, pressed) {
       var k = cariTombolPC(keyCode);

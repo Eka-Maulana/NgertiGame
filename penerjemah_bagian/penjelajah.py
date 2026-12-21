@@ -1074,6 +1074,10 @@ def jalankan_pilihan(pr, p):
         menu_inject(pr)
         if dari_apk(pr) and tanya("Kemas APK sekarang? (y/n)", "n").lower().startswith("y"):
             aksi_kemas_apk(pr)
+    elif p == "3G":
+        inject_gambar(pr)
+        if dari_apk(pr) and tanya("Kemas APK sekarang? (y/n)", "n").lower().startswith("y"):
+            aksi_kemas_apk(pr)
     elif p == "K" and dari_apk(pr):
         aksi_kemas_apk(pr)
     elif p == "W" and pr.engine in MESIN_WEB and not dari_apk(pr):
