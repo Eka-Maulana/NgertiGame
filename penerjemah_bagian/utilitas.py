@@ -383,7 +383,9 @@ KODE_SUMBER = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es", "Korea": "ko", 
 # <tag> sesudah \n / \nc / \nr adalah kotak nama (Yanfly/VisuStella: \n<Nama>): isinya teks tampilan, bukan kode,
 # jadi tidak dihitung kode (\n<アリス> -> \n<Alice> bukan "kode berbeda").
 KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|\\[nN][cCrR](?=<)|%\d+|(?<!\\[nN])(?<!\\[nN][cCrR])<[A-Za-z/][^<>\n]{0,40}>")
-KODE_TYRANO = re.compile(r"\[(?:[^\[\]\n\"']|\"[^\"\n]*\"|'[^'\n]*'|\[[^\[\]\n]*\])*\]|%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*")
+KODE_TYRANO = re.compile(r"\[(?:[^\[\]\n\"']|\"[^\"\n]*\"|'[^'\n]*'|\[[^\[\]\n]*\])*\]|"
+                         r"\[\w+(?:[^\[\]\n]|\[[^\[\]\n]*\])*\]|"   # tag berkutip ganjil (KiriKiri): kutip = huruf biasa
+                         r"%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*")
 
 
 def lindungi(teks, pola):

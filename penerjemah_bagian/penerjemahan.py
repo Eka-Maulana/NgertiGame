@@ -602,6 +602,55 @@ def rantai_lanjut(ids, lanjut):
     return out
 
 
+_RE_NAMA_LATIN_OK = re.compile(r"^[A-Za-z\u00c0-\u024f][A-Za-z\u00c0-\u024f0-9 .'\-]{0,29}$")
+
+
+def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
+    """Nama pembicara visual novel (mis. 【アリス】 / [nm t="アリス"]) dieja Latin SEKALI lewat satu permintaan AI, lalu
+    jadi istilah wajib. Tanpa ini tiap batch (yang jalan paralel) menebak ejaannya sendiri: Arisu / Alice / Arisu-chan.
+    Nama yang sudah ada di istilah.txt atau di profil tokoh ringkasan tidak disentuh. -> jumlah nama baru."""
+    hitung = Counter((e.get("pembicara") or "").strip() for e in entries
+                     if e.get("kind") == "dialog" and (e.get("pembicara") or "").strip())
+    ada = {a for a, _ in baca_istilah(pr)} | {t[0] for t in (tokoh_ring or ())}
+    calon = [n for n, k in hitung.most_common(80)
+             if n not in ada and HURUF.search(n) and not n.isascii() and len(n) <= 16]
+    if not calon:
+        return 0
+    if tujuan_en():
+        perintah = ("Write each character name below in Latin letters for an English translation. Japanese personal "
+                    "names: Hepburn romaji without macrons (Yūki -> Yuki). Titles/roles used as a speaker name "
+                    "(先生, 店員, 謎の声) are translated briefly. Keep honorific suffixes as -san/-chan/-kun.")
+    else:
+        perintah = (f"Tulis setiap nama pembicara di bawah dengan huruf Latin untuk terjemahan ke {nama_tujuan()}. "
+                    "Nama orang Jepang: Romaji Hepburn tanpa makron (Yūki -> Yuki), jangan diartikan. Jabatan/sebutan yang "
+                    "dipakai sebagai nama pembicara (先生, 店員, 謎の声) diterjemahkan singkat (Guru, Pelayan, Suara misterius). "
+                    + SAPAAN_JP[bool(SET.get("pertahankan_sapaan", True))])
+    prompt = (perintah + f" Bahasa sumber: {bahasa}.\nBalas HANYA 'nomor|hasil', satu baris per nama.\n\n"
+              + "\n".join(f"{k}|{n}" for k, n in enumerate(calon)))
+    try:
+        teks, _label, st = panggil_ai(prompt, suhu=0.1, baris=len(calon))
+    except Exception:
+        return 0
+    if st != "OK" or not teks:
+        return 0
+    baru = []
+    for b in teks.splitlines():
+        m = re.match(r"^\s*(\d+)\s*\|\s*(.+?)\s*$", b)
+        if not m or int(m.group(1)) >= len(calon):
+            continue
+        t = m.group(2).strip().strip('"')
+        if not _RE_NAMA_LATIN_OK.match(t):              # masih huruf Jepang / berisi penjelasan: lewati
+            continue
+        baru.append(f"{calon[int(m.group(1))]} = {t}")
+    if not baru:
+        return 0
+    f = file_istilah(pr)
+    with open(f, "a", encoding="utf-8") as fh:
+        fh.write("\n# otomatis dari nama pembicara (ejaan dipakai sama di semua baris; boleh diedit/dihapus)\n"
+                 + "\n".join(dict.fromkeys(baru)) + "\n")
+    return len(baru)
+
+
 def terjemah(pr, paksa=None, alasan=None):
     """paksa=None: terjemahkan yang kosong (menu 2). paksa=set(id): terjemahkan ulang HANYA entri itu (pass kedua);
     bila gagal, terjemahan lama dipertahankan. alasan={id: [kode mutu]} dikirim sebagai petunjuk ke AI."""
@@ -978,7 +1027,8 @@ def _terjemah(pr, paksa, alasan, lama):
             if ono:
                 t += ("ONOMATOPE (padanan Indonesia yang lazim; sesuaikan konteks, jangan ditulis Romaji):\n"
                       + "\n".join(f"{a} = {b}" for a, b in ono) + "\n\n")
-        ist = istilah_relevan(" ".join(entries[i]["original"] for i in ids), ISTILAH)
+        ist = istilah_relevan(" ".join(entries[i]["original"] + " " + (entries[i].get("pembicara") or "") for i in ids),
+                              ISTILAH)
         if ist:
             t += "ISTILAH WAJIB (pakai persis terjemahan ini):\n" + "\n".join(f"{a} = {tr}" for a, tr in ist) + "\n\n"
         if konteks["tokoh"]:
@@ -1239,6 +1289,12 @@ def _terjemah(pr, paksa, alasan, lama):
     if n_ist:
         ISTILAH = baca_istilah(pr)
         ringkas.append(f"{'Istilah nama':<14}: {n_ist} nama database ditambahkan ke istilah wajib")
+    if (pr.engine in MESIN_SUDAH_PER_PESAN or pr.engine in VN_ENGINE) and paksa is None and \
+            SET.get("nama_pembicara_istilah", True):
+        n_pem = istilah_dari_pembicara(pr, entries, konteks["tokoh"], bahasa_ef)
+        if n_pem:
+            ISTILAH = baca_istilah(pr)
+            ringkas.append(f"{'Nama pembicara':<14}: {n_pem} nama dieja sekali & dikunci (istilah wajib) agar sama di semua baris")
     if not wakil:
         simpan_teks(pr, data)
         UI.kotak("Terjemahkan", ringkas)

@@ -93,4 +93,6 @@ if jalan("tes_unity_jenis.py", os.path.join(kerja, "_unity_jenis"))[0]:
     sys.exit("GAGAL: tes_unity_jenis")
 if jalan("tes_layar_kosong.py", os.path.join(kerja, "_layar_kosong"))[0]:
     sys.exit("GAGAL: tes_layar_kosong")
+if jalan("tes_kirikiri_kag.py", os.path.join(kerja, "_kirikiri_kag"))[0]:
+    sys.exit("GAGAL: tes_kirikiri_kag")
 print("LULUS")
