@@ -118,19 +118,60 @@ DEFAULT = {
     "tingkat_kompres": "sedang",  # Kompres untuk Android: ringan | sedang (85%) | kuat (75%)
     "format_balasan": "otomatis",  # otomatis = minta balasan JSON terstruktur bila model mendukung | baris = 'ID|teks' saja
     "sertakan_js": True,          # RPG Maker MV/MZ: ikut ekstrak teks di plugins.js & js/plugins/*.js
-    "model_gemini": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
-                     "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-3-flash-preview",
-                     "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemma-4-31b-it", "gemma-4-26b-a4b-it"],
-    "model_groq": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3-32b", "openai/gpt-oss-20b",
-                   "meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct",
-                   "llama-3.1-8b-instant"],
+    "model_gemini": ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                     "gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemma-4-31b-it",
+                     "gemma-4-26b-a4b-it"],
+    "model_groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b",
+                   "minimaxai/minimax-m2.7", "meta-models/muse-spark-open", "llama-3.1-8b-instant"],
     # OpenRouter: urutan pilihan; daftar model gratis yang aktif diambil otomatis dari openrouter.ai/api/v1/models
-    "model_openrouter": ["deepseek/deepseek-chat-v3.1:free", "deepseek/deepseek-chat-v3-0324:free",
-                         "qwen/qwen3-235b-a22b:free", "openai/gpt-oss-120b:free",
-                         "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free",
-                         "mistralai/mistral-small-3.2-24b-instruct:free", "openai/gpt-oss-20b:free"],
+    "model_openrouter": ["qwen/qwen3.8-27b:free", "google/gemma-4-31b-it:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
+                         "nvidia/nemotron-3-super-120b-a12b:free", "google/gemma-4-26b-a4b-it:free",
+                         "thinkingmachines/inkling:free"],
 }
 SET = {}
+
+
+# Model yang sudah dimatikan/tidak gratis lagi (dicek Des 2026). Daftar model tersimpan yang isinya hanya model
+# bawaan lama diganti daftar bawaan baru; daftar yang diubah pengguna hanya dibuang model matinya.
+MODEL_USANG = {
+    "gemini-4-hydrogen", "gemini-3.1-flash-lite-preview", "gemini-2.0-flash", "gemini-2.0-flash-lite",
+    "gemini-1.5-flash", "gemini-1.5-flash-8b",
+    "qwen/qwen3-32b", "meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct",
+    "moonshotai/kimi-k2-instruct", "moonshotai/kimi-k2-instruct-0905", "qwen/qwen3.6-27b",
+    "deepseek/deepseek-chat-v3.1:free", "deepseek/deepseek-chat-v3-0324:free", "qwen/qwen3-235b-a22b:free",
+    "openai/gpt-oss-120b:free", "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free",
+    "mistralai/mistral-small-3.2-24b-instruct:free", "openai/gpt-oss-20b:free",
+}
+GANTI_MODEL_ID = {"@cf/google/gemma-sea-lion-v4-27b-it": "@cf/aisingapore/gemma-sea-lion-v4-27b-it"}
+
+
+def perbarui_daftar_model(st):
+    """Bersihkan model usang dari pengaturan tersimpan. Hasil: True bila ada yang berubah."""
+    ubah = False
+    for kunci in ("model_gemini", "model_groq", "model_openrouter"):
+        lama = [str(m) for m in (st.get(kunci) or [])]
+        baru_bawaan = DEFAULT[kunci]
+        if lama and all(m in MODEL_USANG or m in baru_bawaan for m in lama):
+            baru = list(baru_bawaan)                      # daftar bawaan lama -> bawaan baru
+        else:
+            baru = [m for m in lama if m not in MODEL_USANG] or list(baru_bawaan)
+        if baru != lama:
+            st[kunci] = baru
+            ubah = True
+    for pv in st.get("penyedia_lain") or []:
+        if not isinstance(pv, dict):
+            continue
+        for k in ("model", "models"):
+            v = pv.get(k)
+            if isinstance(v, str) and any(a in v for a in GANTI_MODEL_ID):
+                for a, b in GANTI_MODEL_ID.items():
+                    v = v.replace(a, b)
+                pv[k] = v
+                ubah = True
+            elif isinstance(v, list) and any(m in GANTI_MODEL_ID for m in v):
+                pv[k] = [GANTI_MODEL_ID.get(m, m) for m in v]
+                ubah = True
+    return ubah
 
 
 def muat_pengaturan():
@@ -142,6 +183,9 @@ def muat_pengaturan():
                 SET.update(json.load(f))
         except Exception as e:
             print(f"[Peringatan] pengaturan.json rusak ({e}), memakai bawaan.")
+    if os.path.exists(FILE_SET) and perbarui_daftar_model(SET):
+        print("[Info] Daftar model diperbarui: model yang sudah dimatikan atau tidak gratis lagi dibuang.")
+        simpan_json(FILE_SET, SET)
     if SET.get("db_mode") in ("lewati", "nama"):       # pengaturan versi lama -> mode aman per kolom
         print(f"[Info] db_mode '{SET['db_mode']}' diganti 'aman': deskripsi & pesan diterjemahkan, nama yang dipakai "
               "script/plugin ditahan otomatis. Ubah di Pengaturan 17 bila perlu.")

@@ -16,13 +16,17 @@ SKEMA_CEK = {"type": "OBJECT", "properties": {"temuan": {"type": "ARRAY", "items
 PERINGKAT_MODEL = [
     (r"(?:^|/)gemini-[\d.]+-pro|gemini-pro", 95), (r"gemini-3[\w.-]*flash(?!-lite)", 90),
     (r"(?:^|[-/_])(?:[1-9]|1[0-4])b\b|instant|nano|-mini\b", 40), (r"flash-lite", 74),
-    (r"gemini-[\d.]+-flash", 86), (r"deepseek", 86), (r"gpt-oss-120b|kimi-k2|qwen3-235b|llama-4-maverick", 82),
-    (r"llama-3\.3-70b|qwen3-32b|llama-4-scout|gpt-oss-20b|70b", 76), (r"gemma", 55),
+    (r"gemini-[\d.]+-flash", 86), (r"deepseek", 86), (r"glm-5", 84),
+    (r"gpt-oss-120b|kimi-k2|qwen3-235b|llama-4-maverick|nemotron-3-ultra|minimax-m2", 82),
+    (r"qwen3\.8|glm-4\.[67]|nemotron-3-super|muse-spark|inkling", 78),
+    (r"llama-3\.3-70b|qwen3-32b|llama-4-scout|gpt-oss-20b|70b", 76), (r"gemma-4-31b", 66), (r"gemma", 55),
 ]
 # Perkiraan batas permintaan per hari per key untuk tingkat gratis (sering berubah; bisa diganti lewat pengaturan
-# "batas_harian_model": {"gemini-2.5-flash": 250, ...}). Dikoreksi sendiri saat server menolak (kuota habis).
-BATAS_HARIAN_AI = [(r"gemini-[\d.]+-pro", 50), (r"flash-lite", 1000), (r"gemini[\w.-]*flash", 250), (r"gemma", 14400),
-                (r"", 500)]
+# "batas_harian_model": {"gemini-3.8-flash": 20, ...}). Dikoreksi sendiri saat server menolak (kuota habis).
+# Gemini (laporan Okt 2026): flash 20, flash-lite 500, gemma 14400; kuota Gemini dihitung per project Google, jadi
+# beberapa key dari project yang sama berbagi jatah. OpenRouter :free: 50/hari (1000 bila pernah beli kredit >= $10).
+BATAS_HARIAN_AI = [(r"gemini-[\d.]+-pro", 50), (r"flash-lite", 500), (r"gemini[\w.-]*flash", 20), (r"gemma", 14400),
+                (r":free$", 50), (r"", 500)]
 CEK_UKURAN = 100            # baris per permintaan pengecek
 CEK_UNIT_MAKS = 1000        # satu unit (bab) paling panjang; engine tanpa bab dipotong per 1000 baris berurutan
 CEK_BATAS_TANDA = 0.30      # > 30% baris satu potongan ditandai -> pengecek dicurigai, potongan ditahan

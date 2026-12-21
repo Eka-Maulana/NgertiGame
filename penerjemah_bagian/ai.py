@@ -14,14 +14,14 @@ BASE_OPENROUTER = "https://openrouter.ai/api/v1"
 PENYEDIA = {"gemini": ("gemini_keys", "G", "Gemini"), "groq": ("groq_keys", "Q", "Groq"),
             "openrouter": ("openrouter_keys", "R", "OpenRouter")}
 # urutan kesukaan model gratis OpenRouter (kualitas terjemahan JP/EN -> ID); sisanya diurutkan menurut konteks
-_OR_SUKA = ("deepseek-chat", "deepseek-v3", "deepseek", "qwen3-235b", "kimi-k2", "glm-4", "gpt-oss-120b",
-            "llama-4-maverick", "llama-3.3-70b", "gemma-4", "gemma-3-27b", "mistral-small", "qwen3", "gpt-oss",
+_OR_SUKA = ("deepseek-chat", "deepseek-v3", "deepseek", "qwen3-235b", "kimi-k2", "glm-5", "glm-4", "gpt-oss-120b",
+            "qwen3.8", "gemma-4-31b", "nemotron-3-ultra", "nemotron-3-super", "inkling", "llama-4-maverick", "llama-3.3-70b", "gemma-4", "gemma-3-27b", "mistral-small", "qwen3", "gpt-oss",
             "nemotron", "gemma", "llama", "qwen", "mistral")
 _OR_HINDARI = ("vision", "-vl", "coder", "math", "embed", "guard", "audio", "image", "tts", "ocr", "r1-distill",
-               "toolcall", "tool-call", "function", "reasoning", "router", "auto")
+               "toolcall", "tool-call", "function", "reasoning", "router", "auto", "safety")
 # Groq: aturan yang sama dengan OpenRouter (kualitas dulu) untuk model yang ditemukan otomatis di luar daftar pengaturan.
 # Urutan kesukaan untuk terjemahan JP/EN -> ID; model yang tidak dikenal diurutkan menurut konteks.
-_GROQ_SUKA = ("kimi-k2", "gpt-oss-120b", "llama-3.3-70b", "qwen3-32b", "llama-4-maverick", "deepseek", "qwen3",
+_GROQ_SUKA = ("kimi-k2", "gpt-oss-120b", "qwen3.8", "llama-3.3-70b", "minimax-m2", "muse-spark", "qwen3-32b", "llama-4-maverick", "deepseek", "qwen3",
               "gpt-oss-20b", "llama-4-scout", "gpt-oss", "llama", "qwen", "gemma", "mistral")
 # compound = sistem agen dengan pencarian web & alat (teks game bisa ikut dicari keluar), allam/saba = khusus bahasa Arab,
 # safeguard/prompt-guard = pengklasifikasi, playai/distil = suara
@@ -29,8 +29,8 @@ _GROQ_HINDARI = ("compound", "allam", "saba", "safeguard", "prompt-guard", "play
 # Penyedia lain (kompatibel OpenAI: Z.ai, Cloudflare Workers AI, Cerebras, Mistral, NVIDIA, dst.): model yang diisi
 # pengguna diurutkan menurut kualitas terjemahan JP/EN -> ID seperti Groq/OpenRouter. Urutan isian pengguna dipakai
 # sebagai penentu bila setara. Model khusus (penglihatan, kode, embedding, dsb.) tetap dipakai tapi paling belakang.
-_LAIN_SUKA = ("deepseek-v3", "deepseek-chat", "kimi-k2", "qwen3-235b", "glm-4.7", "glm-4.6", "glm-4.5", "gpt-oss-120b",
-              "llama-4-maverick", "llama-3.3-70b", "mistral-large", "mistral-medium", "sea-lion", "gemma-3-27b",
+_LAIN_SUKA = ("deepseek-v3", "deepseek-chat", "kimi-k2", "qwen3-235b", "glm-5", "glm-4.7", "glm-4.6", "glm-4.5", "gpt-oss-120b",
+              "qwen3.8", "llama-4-maverick", "llama-3.3-70b", "mistral-large", "mistral-medium", "sea-lion", "gemma-3-27b",
               "gemma-4", "mistral-small", "qwen3", "glm", "deepseek", "gpt-oss", "gemma", "llama", "qwen", "mistral")
 _LAIN_KHUSUS = re.compile(r"vision|-vl\b|ocr|embed|coder|guard|tts|audio|whisper|rerank|image|\d(?:\.\d+)?v(?:-|$)", re.I)
 

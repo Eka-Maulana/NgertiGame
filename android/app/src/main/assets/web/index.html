@@ -53,7 +53,7 @@ header .sub{font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellips
 .isi{padding:2px 16px}
 .kartu{background:var(--pn);border:1px solid var(--ln);border-radius:var(--rad);box-shadow:var(--bay);padding:14px;margin:0 0 12px}
 .judulb{font-size:15px;font-weight:700;margin:16px 2px 8px;display:flex;align-items:center;gap:8px}
-.judulb span{flex:1}
+.judulb span{flex:1;min-width:0;overflow-wrap:anywhere}
 #setCariW{padding:4px 0 6px}
 #setLompat{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}#setLompat::-webkit-scrollbar{display:none}
 #setLompat button{flex:none;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--ln);background:var(--pn);color:var(--tx);cursor:pointer}
@@ -156,7 +156,8 @@ nav#nav button.on .bg{background:var(--ac2)}
 .pilih.warna button{flex:none;width:42px;height:42px;min-height:0;padding:0;border-radius:50%;background:var(--w);border:3px solid var(--pn);box-shadow:0 0 0 1px var(--ln)}
 .pilih.warna button.on{background:var(--w);border-color:var(--pn);box-shadow:0 0 0 3px var(--w)}
 .pilih.warna button.on::after{content:"✓";color:#fff;font-weight:800;font-size:17px}
-.chip{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--ac2);color:var(--ac);margin:2px 4px 2px 0}
+.chip{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--ac2);color:var(--ac);margin:2px 4px 2px 0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;vertical-align:top}
+.chip.panjang{border-radius:10px}
 .chip.am{background:var(--am2);color:var(--am)}.chip.ok{background:var(--ok2);color:var(--ok)}
 .status{font-size:13.5px;margin:8px 0 0;padding:0;list-style:none;color:var(--mut)}
 .status li.s{color:var(--ac);font-weight:600}
@@ -242,7 +243,9 @@ textarea.isian{min-height:40vh;resize:vertical;font:14px/1.5 ui-monospace,monosp
 .cek{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;font-size:14px}.cek input{margin-top:3px;width:18px;height:18px}
 .field input,.field select{flex:1;min-width:0;font:inherit;padding:12px;border-radius:14px;border:1px solid var(--ln);background:var(--bg);color:var(--tx)}
 .keyb{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--ln);font:14px ui-monospace,monospace}
-.keyb span{flex:1}.keyb .pk{font:12.5px system-ui,sans-serif;margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.keyb .pk span{flex:none}
+.keyb>span{flex:1;min-width:0;overflow-wrap:anywhere}.keyb>.ib{flex:none}.keyb .pk{font:12.5px system-ui,sans-serif;margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.keyb .pk span{flex:0 1 auto;min-width:0}
+.keyb .nw{display:inline-block;max-width:100%;overflow-wrap:anywhere}.keyb .url{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kartu,.pesan{overflow-wrap:break-word}input{text-overflow:ellipsis}
 .chip.wr{background:var(--wr2);color:var(--wr)}
 .fol{display:flex;align-items:center;gap:10px;padding:11px 4px;border-top:1px solid var(--ln);cursor:pointer}
 button.fol{background:none;border-left:0;border-right:0;border-bottom:0;font:inherit;color:inherit}
@@ -2181,7 +2184,7 @@ function infoPakai(p){
   if(!p) return '<div class="pk mut">Hari ini: belum dipakai</div>';
   let h='<div class="pk"><span class="mut">Hari ini: '+p.req+' permintaan'+(p.token?' · ±'+fmtRb(p.token)+' token':'')+(p.gagal?' · '+p.gagal+' gagal/limit':'')+'</span>';
   if(p.ditolak) h+=' <span class="chip wr">key ditolak '+esc(p.ditolak)+'</span>';
-  if(p.habis) h+=' <span class="chip wr">kuota harian habis'+(p.habis_model.length?': '+esc(p.habis_model.map(m=>m.split("/").pop()).join(", ")):'')+'</span>';
+  if(p.habis) h+=' <span class="chip wr'+(p.habis_model.length>1?' panjang':'')+'">kuota harian habis'+(p.habis_model.length?': '+esc(p.habis_model.map(m=>m.split("/").pop()).join(", ")):'')+'</span>';
   else if(p.limit_baru) h+=' <span class="chip am">sempat dibatasi per menit</span>';
   else if(!p.ditolak) h+=' <span class="chip ok">lancar</span>';
   return h+'</div>';
@@ -2229,7 +2232,7 @@ function rLain(){
   let d;try{d=oct("penyedia_lain_daftar")}catch(e){return}
   PL_CONTOH=d.contoh||{};
   if($("plContoh").options.length<2) Object.keys(PL_CONTOH).forEach(k=>{const o=document.createElement("option");o.value=k;o.textContent=PL_CONTOH[k].nama;$("plContoh").appendChild(o)});
-  $("dafLain").innerHTML=d.daftar.length?d.daftar.map(p=>'<div class="keyb"><span><b>'+esc(p.nama)+'</b> · '+esc(p.model)+'<br><span class="mut kecil">'+esc(p.base)+' · '+p.key.length+' key</span></span><button class="ib" data-pl="'+p.i+'" title="Hapus penyedia" aria-label="Hapus penyedia '+esc(p.nama)+'">'+ik("hapus",20)+'</button></div>').join(""):'<div class="mut kecil" style="margin:6px 0">Belum ada.</div>';
+  $("dafLain").innerHTML=d.daftar.length?d.daftar.map(p=>'<div class="keyb"><span><b>'+esc(p.nama)+'</b> · '+String(p.model||"").split(/\s*,\s*/).filter(Boolean).map(m=>'<span class="nw">'+esc(m)+'</span>').join(", ")+'<span class="mut kecil url" title="'+esc(p.base)+'">'+esc(p.base)+'</span><span class="mut kecil" style="display:block">'+p.key.length+' key</span></span><button class="ib" data-pl="'+p.i+'" title="Hapus penyedia" aria-label="Hapus penyedia '+esc(p.nama)+'">'+ik("hapus",20)+'</button></div>').join(""):'<div class="mut kecil" style="margin:6px 0">Belum ada.</div>';
   $("dafLain").querySelectorAll("[data-pl]").forEach(b=>b.onclick=async()=>{if(!await tanya("Hapus penyedia ini beserta key-nya?",{ok:"Hapus",bahaya:true})) return;try{oct("penyedia_lain_hapus",[+b.getAttribute("data-pl")]);rLain()}catch(e){pesan(e.message)}});
 }
 $("plContoh").onchange=function(){const c=PL_CONTOH[this.value];if(!c) return;$("plNama").value=c.nama;$("plBase").value=c.base;$("plModel").value=c.model;$("plKey").focus()};

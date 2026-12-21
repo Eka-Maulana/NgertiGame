@@ -1793,7 +1793,9 @@ PENYEDIA_CONTOH = {
     "anthropic": {"nama": "Claude", "base": "https://api.anthropic.com/v1", "model": "claude-haiku-5-5"},
     "zai": {"nama": "Z.ai", "base": "https://api.z.ai/api/paas/v4", "model": "glm-4.7-flash, glm-4.5-flash"},
     "cloudflare": {"nama": "Cloudflare", "base": "https://api.cloudflare.com/client/v4/accounts/ID_AKUN/ai/v1",
-                   "model": "@cf/zai-org/glm-4.7-flash, @cf/google/gemma-sea-lion-v4-27b-it"},
+                   "model": "@cf/zai-org/glm-5.3, @cf/openai/gpt-oss-120b, @cf/qwen/qwen3.8-27b, "
+                            "@cf/zai-org/glm-4.7-flash, @cf/google/gemma-4-26b-a4b-it, "
+                            "@cf/aisingapore/gemma-sea-lion-v4-27b-it"},
 }
 
 
