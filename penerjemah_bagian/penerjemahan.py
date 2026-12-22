@@ -749,13 +749,6 @@ def terjemah(pr, paksa=None, alasan=None):
             print(f"[Mesin] dilewati: {ex}")
     try:
         _terjemah(pr, paksa, alasan, lama)
-        if paksa is None and not getattr(pr, "_proxy", False) and not BERHENTI.is_set() and perlu_cek_otomatis(pr):
-            try:
-                cek_kualitas(pr)          # proses 2: cek berbukti per bab, hanya baris yang salah diterjemahkan ulang
-            except KeyboardInterrupt:
-                raise
-            except Exception as ex:
-                print(f"[Cek kualitas] dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
     finally:
         simpan_pakai_harian(paksa=True)
         if lama and ada_teks(pr):
@@ -776,6 +769,14 @@ def terjemah(pr, paksa=None, alasan=None):
             isi_dengan_mesin(pr)              # sisa yang gagal / kuota AI habis -> Google/DeepL (ditandai 'dari mesin')
         except Exception as ex:
             print(f"[Mesin] dilewati: {ex}")
+    # proses 2 sesudah mesin mengisi sisa baris: hasil Google/DeepL ikut dicek, dan dialog tidak lagi kosong
+    if paksa is None and not getattr(pr, "_proxy", False) and not BERHENTI.is_set() and perlu_cek_otomatis(pr):
+        try:
+            cek_kualitas(pr)          # proses 2: cek berbukti per bab, hanya baris yang salah diterjemahkan ulang
+        except KeyboardInterrupt:
+            raise
+        except Exception as ex:
+            print(f"[Cek kualitas] dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
     if paksa is None and not getattr(pr, "_proxy", False):
         terjemah_tinjau(pr)            # entri tinjau.json yang sudah disetujui (boleh: true)
 

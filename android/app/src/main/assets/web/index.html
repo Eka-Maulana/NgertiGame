@@ -2274,7 +2274,7 @@ $("mCek").onchange=function(){try{oct("atur_mesin",[{cek_kualitas:this.checked}]
 $("mTunggu").onchange=function(){try{oct("atur_mesin",[{kuota_tunggu:this.checked}]);pesan(this.checked?"Kuota habis: menunggu pulih":"Kuota habis: pindah model")}catch(e){pesan(e.message)}};
 $("mHemat").onchange=function(){try{oct("atur_mesin",[{hemat:this.checked}]);pesan(this.checked?"Mode hemat aktif: hasil AI diambil belakangan":"Mode hemat mati")}catch(e){pesan(e.message)}};
 $("mTombol").onchange=function(){try{oct("atur_mesin",[{tombol:this.checked}]);pesan(this.checked?"Tombol 🌐 tampil di editor":"Tombol 🌐 disembunyikan")}catch(e){pesan(e.message)}};
-$("simpanDeepl").onclick=()=>{try{oct("atur_mesin",[{deepl_key:$("inDeepl").value}]);$("inDeepl").value="";pesan("Key DeepL tersimpan");rMesin()}catch(e){kabar(e.message)}};
+$("simpanDeepl").onclick=()=>{try{const r=oct("atur_mesin",[{deepl_key:$("inDeepl").value}]);$("inDeepl").value="";const c=r&&r.cek_deepl;if(c&&!c.ok) kabar(c.pesan); else pesan(c?c.pesan:"Key DeepL tersimpan");rMesin()}catch(e){kabar(e.message)}};
 $("simpanGkey").onclick=()=>{try{oct("atur_mesin",[{google_key:$("inGkey").value}]);$("inGkey").value="";pesan("Key Google tersimpan");rMesin()}catch(e){kabar(e.message)}};
 $("ambilDeepl").onclick=()=>OCT.bukaTautan("https://www.deepl.com/pro-api");
 function rTujuan(v){S.tujuan=v;$("tujuanBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===v))}

@@ -1687,6 +1687,7 @@ def atur_mesin(opsi):
             if v and len(v) < 20:
                 raise ValueError("Itu bukan API key (terlalu pendek). Salin seluruh key lalu tempel.")
             S[k] = v
+    cek_deepl = P.deepl_cek_key() if o.get("deepl_key") else None
     if "batas" in o:
         b = dict(S.get("mesin_batas_harian") or {})
         for m, v in (o["batas"] or {}).items():
@@ -1701,7 +1702,10 @@ def atur_mesin(opsi):
         st["blok"].pop(o["lepas_jeda"], None)
         P._mesin_simpan(st)
     P.simpan_pengaturan()
-    return mesin_info()
+    info = mesin_info()
+    if cek_deepl:
+        info["cek_deepl"] = cek_deepl
+    return info
 
 
 # ---------------------------------------------------------------- pengaturan lanjutan (inti Rust, verifikasi, penyimpanan, APK web)

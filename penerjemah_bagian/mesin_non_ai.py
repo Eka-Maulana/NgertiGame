@@ -10,6 +10,9 @@ MESIN_NAMA = {"google": "Google Translate (gratis, eksperimental)", "google_resm
 MODE_MESIN = {"ai": "AI saja", "cadangan": "AI + cadangan Google/DeepL", "campur": "Campuran hemat"}
 KODE_BHS = {"Indonesia": "id", "Inggris": "en", "Jepang": "ja", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh-CN"}
 DEEPL_TUJUAN = {"Indonesia": "ID", "Inggris": "EN-US"}
+DEEPL_SUMBER = {"ja": "JA", "en": "EN", "es": "ES", "ko": "KO", "zh-CN": "ZH", "id": "ID"}   # kode bahasa asal versi DeepL
+MAKS_KELOMPOK = {"google": (8, 700), "google_resmi": (40, 4000), "deepl": (50, 20000)}     # (teks, karakter) per permintaan
+JENIS_PENDEK = ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
 JEDA_MESIN = {"google": (1.6, 1.4), "google_resmi": (0.25, 0.25), "deepl": (0.6, 0.4)}    # (minimum, tambahan acak) detik
 MUNDUR_MESIN = (60, 300, 1800, 7200)                     # detik berhenti setelah dibatasi ke-1, 2, 3, 4+
 BATAS_HARIAN = {"google": 150000, "google_resmi": 450000, "deepl": 450000}    # karakter per hari (bawaan)
@@ -141,16 +144,21 @@ def _dibatasi(m, st, alasan):
                       f"{menit} menit; sementara itu pakai AI.")
 
 
-def _kirim_mesin(m, teks_list, sl, tl):
-    """Satu permintaan ke mesin. -> list hasil (urutan sama). MesinGagal bila ditolak/dibatasi."""
+def _kirim_mesin(m, teks_list, sl, tl, konteks=""):
+    """Satu permintaan ke mesin. -> list hasil (urutan sama). MesinGagal bila ditolak/dibatasi.
+    Google gratis: beberapa baris dikirim sekaligus, dipisah pindah baris; bila jumlah baris balasan tidak sama,
+    -> (None, "pisah") dan pemanggil mengirim ulang satu per satu."""
     if os.environ.get("PENERJEMAH_TES"):
         if os.environ.get("PENERJEMAH_TES_MESIN_BLOK"):
             return None, "HTTP 429"
+        if m == "google" and len(teks_list) > 1 and os.environ.get("PENERJEMAH_TES_MESIN_GABUNG_RUSAK"):
+            return None, "pisah"
+        TES_MESIN_KIRIM.append((m, list(teks_list), sl, konteks))
         return ["[MT] " + JP.sub("a", t) for t in teks_list], ""     # uji: huruf Jepang diganti (kode tetap)
     try:
         if m == "google":
             r = _http.get("https://translate.googleapis.com/translate_a/single",
-                          params={"client": "gtx", "sl": sl, "tl": tl, "dt": "t", "q": teks_list[0]},
+                          params={"client": "gtx", "sl": sl, "tl": tl, "dt": "t", "q": "\n".join(teks_list)},
                           headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"},
                           timeout=20, allow_redirects=False)
             if r.status_code in (302, 429, 503) or "google.com/sorry" in (r.headers.get("Location") or "") or "/sorry/" in r.text[:600]:
@@ -158,7 +166,11 @@ def _kirim_mesin(m, teks_list, sl, tl):
             if r.status_code != 200:
                 return None, f"gagal HTTP {r.status_code}"
             j = r.json()
-            return ["".join(seg[0] for seg in (j[0] or []) if seg and seg[0])], ""
+            utuh = "".join(seg[0] for seg in (j[0] or []) if seg and seg[0])
+            if len(teks_list) == 1:
+                return [utuh], ""
+            bag = utuh.split("\n")
+            return (bag, "") if len(bag) == len(teks_list) else (None, "pisah")
         if m == "google_resmi":
             r = _http.post("https://translation.googleapis.com/language/translate/v2",
                            params={"key": SET.get("google_key", "").strip()},
@@ -172,8 +184,10 @@ def _kirim_mesin(m, teks_list, sl, tl):
         base = "https://api-free.deepl.com" if key.endswith(":fx") else "https://api.deepl.com"
         body = {"text": teks_list, "target_lang": DEEPL_TUJUAN.get(bahasa_tujuan(), "ID"), "tag_handling": "xml",
                 "ignore_tags": ["x"], "preserve_formatting": True}
-        if sl != "auto":
-            body["source_lang"] = sl.upper()
+        if sl != "auto" and sl in DEEPL_SUMBER:
+            body["source_lang"] = DEEPL_SUMBER[sl]
+        if konteks:
+            body["context"] = konteks          # DeepL: petunjuk tambahan, tidak ikut diterjemahkan/dihitung karakter
         r = _http.post(base + "/v2/translate", json=body, headers={"Authorization": f"DeepL-Auth-Key {key}"}, timeout=30)
         if r.status_code == 456:
             return None, "kuota DeepL bulan ini habis"
@@ -190,14 +204,26 @@ def _kirim_mesin(m, teks_list, sl, tl):
         return None, f"gagal: {ex.__class__.__name__}"
 
 
-def mesin_terjemah(teks_list, mesin=None, sumber=None):
+TES_MESIN_KIRIM = []      # uji: catatan permintaan tiruan (mesin, teks, bahasa asal, konteks)
+
+
+def kode_sumber_mesin(sumber=None):
+    """Nama bahasa asal ('Jepang', ..) -> kode mesin; 'auto' bila tidak diketahui. Teks pendek berhuruf kanji saja
+    mudah dikira Mandarin oleh deteksi otomatis (手紙 = surat di Jepang, tisu toilet di Mandarin), jadi bahasa asal
+    game selalu dikirim bila diketahui."""
+    s = sumber or SET.get("bahasa_sumber") or ""
+    s = "Jepang" if str(s).startswith("campuran") else s
+    return KODE_BHS.get(s, "auto")
+
+
+def mesin_terjemah(teks_list, mesin=None, sumber=None, konteks=""):
     """Terjemahkan daftar teks (sudah bertopeng) dengan mesin non-AI. Hasil disimpan di cache: teks sama tidak diminta 2x.
     -> list hasil. MesinGagal bila belum siap / dibatasi / batas harian tercapai."""
     m = mesin or mesin_dipilih()
     alasan = mesin_siap(m)
     if alasan:
         raise MesinGagal(alasan)
-    sl = KODE_BHS.get(sumber or SET.get("bahasa_sumber") or "", "auto")
+    sl = kode_sumber_mesin(sumber)
     tl = KODE_BHS[bahasa_tujuan()]
     cache = _cache_mesin()
     hasil = [None] * len(teks_list)
@@ -222,21 +248,33 @@ def mesin_terjemah(teks_list, mesin=None, sumber=None):
     if st["karakter"].get(m, 0) + jml > batas_harian(m):
         raise MesinGagal(f"Batas harian {MESIN_NAMA[m].split(' (')[0]} ({batas_harian(m):,} karakter) tercapai. "
                          "Lanjut besok, atau naikkan batasnya di Pengaturan.".replace(",", "."))
-    # kelompokkan: Google gratis satu per satu; DeepL/Google resmi maks 40 teks / 4000 karakter per permintaan
+    # kelompokkan per permintaan (MAKS_KELOMPOK). Google gratis: hanya teks satu baris yang digabung (dipisah
+    # pindah baris); teks berpindah baris dikirim sendiri agar baris balasan bisa dicocokkan.
+    maks_n, maks_k = MAKS_KELOMPOK[m]
     kel, cur, n = [], [], 0
     for i in perlu:
-        if cur and (m == "google" or len(cur) >= 40 or n + len(teks_list[i]) > 4000):
+        t = teks_list[i]
+        sendiri = m == "google" and ("\n" in t or len(t) > maks_k)
+        if cur and (sendiri or len(cur) >= maks_n or n + len(t) > maks_k):
             kel.append(cur)
             cur, n = [], 0
         cur.append(i)
-        n += len(teks_list[i])
+        n += len(t)
+        if sendiri:
+            kel.append(cur)
+            cur, n = [], 0
     if cur:
         kel.append(cur)
     try:
-        for g in kel:
+        antre = list(kel)
+        while antre:
+            g = antre.pop(0)
             _jaga_laju(m)
-            out, gagal = _kirim_mesin(m, [teks_list[i] for i in g], sl, tl)
+            out, gagal = _kirim_mesin(m, [teks_list[i] for i in g], sl, tl, konteks)
             st["req"][m] = st["req"].get(m, 0) + 1
+            if out is None and gagal == "pisah":         # baris balasan tidak cocok: kirim ulang satu per satu
+                antre[:0] = [[i] for i in g]
+                continue
             if out is None:
                 if gagal.startswith("HTTP") or "kuota" in gagal:
                     raise _dibatasi(m, st, gagal)
@@ -253,8 +291,58 @@ def mesin_terjemah(teks_list, mesin=None, sumber=None):
     return hasil
 
 
-def _topeng_mesin(teks, pola, m):
+def kunci_istilah(teks, daftar, ist):
+    """Istilah/nama tokoh yang muncul di teks diganti token {n} bernilai terjemahan wajibnya, jadi mesin tidak
+    mengeja ulang nama dengan cara lain. Istilah panjang lebih dulu; istilah berupa angka/simbol saja dilewati."""
+    if not ist:
+        return teks
+    for a, t in istilah_relevan(teks, ist, 40):
+        if not HURUF.search(a) or not str(t).strip():
+            continue
+        if re.search(r"[A-Za-z0-9]", a):
+            r = re.compile(r"(?<![A-Za-z0-9{])" + re.escape(a) + r"(?![A-Za-z0-9}])", re.I)
+        else:
+            r = re.compile(re.escape(a))
+
+        def ganti(_m, t=t):
+            daftar.append(t)
+            return "{%d}" % len(daftar)
+        teks = r.sub(ganti, teks)
+    return teks
+
+
+def deepl_cek_key(key=None):
+    """Periksa key DeepL lewat /v2/usage (tidak memakai kuota). -> {"ok", "jenis" Free/Pro, "pakai", "batas", "pesan"}.
+    Key berakhiran ':fx' = DeepL API Free (api-free.deepl.com), selain itu Pro (api.deepl.com)."""
+    key = (key if key is not None else SET.get("deepl_key", "")).strip()
+    if not key:
+        return {"ok": False, "pesan": "Key DeepL belum diisi."}
+    jenis = "Free" if key.endswith(":fx") else "Pro"
+    base = "https://api-free.deepl.com" if jenis == "Free" else "https://api.deepl.com"
+    if os.environ.get("PENERJEMAH_TES"):
+        j, kode = {"character_count": 1200, "character_limit": 500000}, 200
+    else:
+        try:
+            r = _http.get(base + "/v2/usage", headers={"Authorization": f"DeepL-Auth-Key {key}"}, timeout=10)
+        except Exception as ex:
+            return {"ok": False, "jenis": jenis, "pesan": f"Key DeepL tersimpan, tapi belum bisa diperiksa ({ex.__class__.__name__})."}
+        kode = r.status_code
+        j = r.json() if kode == 200 else {}
+    if kode == 403:
+        salah = "Pro" if jenis == "Free" else "Free"
+        return {"ok": False, "jenis": jenis, "pesan": f"Key DeepL ditolak. Pastikan key-nya lengkap; key {jenis} tidak bisa "
+                                                      f"dipakai di layanan {salah}."}
+    if kode != 200:
+        return {"ok": False, "jenis": jenis, "pesan": f"Key DeepL tersimpan, tapi pemeriksaan gagal (HTTP {kode})."}
+    pakai, batas = int(j.get("character_count") or 0), int(j.get("character_limit") or 0)
+    sisa = max(0, batas - pakai)
+    return {"ok": True, "jenis": jenis, "pakai": pakai, "batas": batas,
+            "pesan": f"Key DeepL {jenis} aktif: sisa {sisa:,} dari {batas:,} karakter bulan ini.".replace(",", ".")}
+
+
+def _topeng_mesin(teks, pola, m, ist=None):
     m_teks, daftar = lindungi(teks, pola)
+    m_teks = kunci_istilah(m_teks, daftar, ist)
     if m == "deepl":
         m_teks = re.sub(r"\{(\d+)\}", r'<x id="\1"/>', m_teks)
     return m_teks, daftar
@@ -263,21 +351,110 @@ def _topeng_mesin(teks, pola, m):
 def _buka_topeng_mesin(hasil, daftar, m):
     if m == "deepl":
         hasil = re.sub(r'<x\s+id="(\d+)"\s*/>', r"{\1}", hasil)
-    hasil = perbaiki_token(html_lib.unescape(hasil) if m == "google_resmi" else hasil)
+    hasil = html_lib.unescape(hasil) if m == "google_resmi" else hasil
+    hasil = hasil.translate(str.maketrans("０１２３４５６７８９", "0123456789"))
+    hasil = perbaiki_token(re.sub(r"[(（]\s*\{(\d+)\}\s*[)）]", r"{\1}", hasil))     # '({2})' -> '{2}'
     return pulihkan(hasil, daftar)
 
 
-def terjemah_mesin_teks(teks_list, pola, mesin=None):
-    """Teks asli (berkode game) -> [(terjemahan, kode_ok)] lewat mesin non-AI; kode game dilindungi."""
+def _cjk(s):
+    return bool(JP.search(s) or HANGUL.search(s))
+
+
+def gabung_baris(teks):
+    """Satu kalimat yang dipotong pindah baris (bungkus kotak pesan) disatukan sebelum dikirim ke mesin: mesin
+    menerjemahkan per baris, jadi kalimat terpotong jadi kacau. -> (teks, jumlah_baris) atau (teks, 1) bila
+    tidak disatukan (baris kosong di tengah = paragraf terpisah)."""
+    if "\n" not in teks.strip("\n") or "\n\n" in teks.strip("\n"):
+        return teks, 1
+    baris = [b.strip() for b in teks.strip("\n").split("\n")]
+    if any(not b for b in baris):
+        return teks, 1
+    sambung = "" if _cjk(teks) else " "
+    return sambung.join(baris), len(baris)
+
+
+def bagi_kata(teks, bobot):
+    """Bagi teks hasil terjemahan menjadi len(bobot) potong di batas spasi, sebanding dengan panjang bagian aslinya.
+    -> list atau None bila katanya kurang."""
+    n = len(bobot)
+    if n <= 1:
+        return [teks]
+    kata = teks.split()
+    if len(kata) < n:
+        return None
+    pj = [len(w) + 1 for w in kata]
+    total, tot_b = sum(pj), (sum(bobot) or n)
+    out, mulai = [], 0
+    for k in range(n - 1):
+        target = total * sum(bobot[:k + 1]) / tot_b
+        c, best = sum(pj[:mulai]), None
+        for j in range(mulai + 1, len(kata) - (n - 1 - k) + 1):
+            c += pj[j - 1]
+            d = abs(c - target)
+            if best is None or d < best[0]:
+                best = (d, j)
+        out.append(" ".join(kata[mulai:best[1]]))
+        mulai = best[1]
+    out.append(" ".join(kata[mulai:]))
+    return out
+
+
+def bungkus_ulang(asli, tl):
+    """Terjemahan kalimat yang tadinya dipotong beberapa baris dibungkus lagi ke jumlah baris yang sama."""
+    baris = asli.strip("\n").split("\n")
+    bag = bagi_kata(tl.strip(), [max(1, len(b.strip())) for b in baris])
+    return "\n".join(bag) if bag else tl
+
+
+def _rapikan_pendek(asli, tl):
+    """Menu/item pendek dari bahasa berhuruf kanji/hangul: huruf pertama kapital, tanpa titik di akhir bila
+    aslinya tidak bertitik."""
+    if not tl or not _cjk(asli):
+        return tl
+    if tl[0].islower():
+        tl = tl[0].upper() + tl[1:]
+    if tl.endswith(".") and not re.search(r"[。.．]\s*$", asli):
+        tl = tl[:-1]
+    return tl
+
+
+def terjemah_mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jenis=None, konteks=""):
+    """Teks asli (berkode game) -> [(terjemahan, kode_ok)] lewat mesin non-AI; kode game dilindungi, istilah wajib
+    dikunci (ist), kalimat yang dibungkus beberapa baris disatukan lalu dibungkus lagi (bila tanpa kode game).
+    jenis: daftar kind per teks (opsional) untuk merapikan menu/item pendek."""
     m = mesin or mesin_dipilih()
-    tp = [_topeng_mesin(t, pola, m) for t in teks_list]
-    out = mesin_terjemah([x[0] for x in tp], m)
+    kirim, info = [], []
+    for k, t in enumerate(teks_list):
+        mt, daftar = _topeng_mesin(t, pola, m, ist)
+        n_br = 1
+        if not lindungi(t, pola)[1]:                     # tanpa kode game: aman disatukan & dibungkus ulang
+            mt, n_br = gabung_baris(mt)
+        kirim.append(mt)
+        info.append((daftar, n_br))
+    out = mesin_terjemah(kirim, m, sumber, konteks)
     hasil = []
-    for (mt, daftar), h, asli in zip(tp, out, teks_list):
+    for k, ((daftar, n_br), h, asli) in enumerate(zip(info, out, teks_list)):
         t, ok = _buka_topeng_mesin(h or "", daftar, m)
         t = t.strip("\n") if not asli.endswith("\n") else t
+        if n_br > 1:
+            t = bungkus_ulang(asli, t)
+        kd = (jenis or [None] * len(teks_list))[k]
+        if kd in JENIS_PENDEK and "\n" not in asli.strip():
+            t = _rapikan_pendek(asli, t)
         hasil.append((t, ok and tag_sama(asli, t, pola)))
     return hasil
+
+
+def hasil_mesin_layak(asli, tl, sumber):
+    """Saringan hasil mesin sebelum disimpan: kosong, sama persis dengan asli, atau masih berhuruf Jepang/Korea
+    (bahasa asal Jepang/Korea) = ditolak, baris dibiarkan untuk AI."""
+    t = (tl or "").strip()
+    if not t or (t == asli.strip() and HURUF.search(asli)):
+        return False
+    if sumber in ("Jepang", "Korea", "Mandarin") and (JP.search(t) or HANGUL.search(t)):
+        return False
+    return True
 
 
 # ---- pola pelindung buatan pengguna (H2): bagian teks yang tidak boleh diterjemahkan ----
@@ -336,8 +513,27 @@ def bantu_mesin(pr, teks, mesin=None):
     if not teks.strip():
         raise ValueError("Teks asli kosong.")
     m = mesin or mesin_dipilih()
-    (t, ok), = terjemah_mesin_teks([teks], pola_plus(pr, pola_engine(pr)), m)
+    (t, ok), = terjemah_mesin_teks([teks], pola_plus(pr, pola_engine(pr)), m,
+                                   ist=baca_istilah(pr) if pr is not None else None, sumber=bahasa_proyek_mesin(pr))
     return {"t": t, "kode_ok": ok, "mesin": MESIN_NAMA[m].split(" (")[0]}
+
+
+_BAHASA_PROYEK = {}
+
+
+def bahasa_proyek_mesin(pr):
+    """Bahasa asal game (deteksi dari seluruh teks, disimpan sementara) untuk tombol 🌐 per baris."""
+    if pr is None:
+        return None
+    if SET.get("bahasa_sumber") in KODE_BHS:
+        return SET["bahasa_sumber"]
+    if pr.kerja not in _BAHASA_PROYEK:
+        try:
+            data = muat_entries(pr)
+            _BAHASA_PROYEK[pr.kerja] = deteksi_bahasa(data["entries"]) if data else None
+        except Exception:
+            _BAHASA_PROYEK[pr.kerja] = None
+    return _BAHASA_PROYEK[pr.kerja]
 
 
 def bantu_ai(pr, teks, konteks=None):
@@ -424,33 +620,67 @@ def isi_dengan_mesin(pr, kind_pendek=False):
     if not pilih:
         return 0
     m = mesin_dipilih()
+    sumber = SET.get("bahasa_sumber") if SET.get("bahasa_sumber") in KODE_BHS else deteksi_bahasa(es)
+    sumber = "Jepang" if str(sumber).startswith("campuran") else sumber
+    if sumber == bahasa_tujuan():
+        return 0
+    ist = baca_istilah(pr)
+    # kalimat yang dipecah ke beberapa entri berurutan (tanpa kode game) dikirim sebagai satu kalimat, lalu dibagi
+    # lagi sebanding panjang tiap bagian aslinya
+    lanjut = peta_lanjut(es, pr.engine) if not kind_pendek else set()
+    unit, grup = [], []
+    for i in pilih:                                  # semua baris terpilih, yang bersambung dijadikan satu kelompok
+        if grup and i == grup[-1][-1] + 1 and i in lanjut:
+            grup[-1].append(i)
+        else:
+            grup.append([i])
+    for g in grup:
+        if len(g) > 1 and all(not lindungi(es[i]["original"], pola_l)[1] and "\n" not in es[i]["original"].strip()
+                              for i in g):
+            unit.append(g)
+        else:
+            unit.extend([i] for i in g)
+    sambung = "" if sumber in ("Jepang", "Mandarin") else " "
     print(f"{len(pilih)} baris {'pendek (menu/item/skill) ' if kind_pendek else 'yang belum diterjemahkan AI '}"
           f"diterjemahkan dengan {MESIN_NAMA[m].split(' (')[0]}...")
-    n = 0
-    bar = Progres(MESIN_NAMA[m].split(" (")[0], (len(pilih) + 39) // 40, len(pilih)) if len(pilih) >= 20 else None
+    n = tolak = 0
+    bar = Progres(MESIN_NAMA[m].split(" (")[0], (len(unit) + 39) // 40, len(pilih)) if len(pilih) >= 20 else None
     if bar:
         bar.mulai()
     try:
-        for k in range(0, len(pilih), 40):
-            ids = pilih[k:k + 40]
+        for k in range(0, len(unit), 40):
+            us = unit[k:k + 40]
+            teks = [sambung.join(es[i]["original"].strip() for i in u) if len(u) > 1 else es[u[0]]["original"] for u in us]
+            jenis = [es[u[0]].get("kind") for u in us]
+            konteks = "Short labels from a video game menu (items, skills, commands)." if kind_pendek else ""
             try:
-                hasil = terjemah_mesin_teks([es[i]["original"] for i in ids], pola_l, m)
+                hasil = terjemah_mesin_teks(teks, pola_l, m, ist=ist, sumber=sumber, jenis=jenis, konteks=konteks)
             except MesinGagal as ex:
                 print(f"  {ex}")
                 break
-            for i, (t, ok) in zip(ids, hasil):
-                if t.strip() and ok:
-                    es[i]["translation"] = t
+            for u, src, (t, ok) in zip(us, teks, hasil):
+                if not ok or not hasil_mesin_layak(src, t, sumber):
+                    tolak += len(u)
+                    continue
+                bag = [t] if len(u) == 1 else bagi_kata(t, [max(1, len(es[i]["original"].strip())) for i in u])
+                if not bag:
+                    tolak += len(u)
+                    continue
+                for i, b in zip(u, bag):
+                    es[i]["translation"] = b
                     es[i]["sumber"] = "mesin"
                     n += 1
             if bar:
-                bar.tambah(ok=len(ids))
+                bar.tambah(ok=sum(len(u) for u in us))
             if n and k % 400 == 0:
                 simpan_teks(pr, data, ringan=True)
     finally:
         if bar:
             bar.selesai()
         simpan_teks(pr, data)
+    if tolak:
+        print(f"  {tolak} baris hasil mesin ditolak (kode game berubah, masih berhuruf asli, atau sama dengan aslinya); "
+              "dibiarkan untuk AI.")
     print(f"  {n} baris diisi mesin (label '🌐 dari mesin' di editor; sebaiknya dicek).")
     return n
 
