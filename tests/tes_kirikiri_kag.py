@@ -119,4 +119,62 @@ try:
     assert P.istilah_dari_pembicara(pr, es) == 0      # sudah semua: tidak ada permintaan AI baru yang berguna
 finally:
     P.panggil_ai = asli
+
+# 8) game yang sudah punya patch milik sendiri (mis. terjemahan Inggris dari penggemar): sumber teks bisa dipilih,
+#    patch itu tidak diubah, hasil ditulis ke patch2.xp3, dan Pulihkan hanya menghapus patch buatan kita
+g2 = os.path.join(R, "KagPatch"); os.makedirs(g2)
+open(os.path.join(g2, "krkr.exe"), "wb").write(b"MZ")
+ks = lambda baris: b"\xff\xfe" + "\r\n".join(baris).encode("utf-16-le")
+P.xp3_tulis(os.path.join(g2, "data.xp3"), {"scenario/first.ks": ks(["*start", "「おはよう」[p]"]), "image/bg.png": b"\x89PNG"})
+P.xp3_tulis(os.path.join(g2, "patch.xp3"), {"scenario/first.ks": ks(["*start", "\"Good morning.\"[p]"])})
+patch_asli = open(os.path.join(g2, "patch.xp3"), "rb").read()
+pr2 = P.siapkan_game(g2)
+assert pr2.engine == "KIRIKIRI" and P.kiri_patch_luar(pr2) == ["patch.xp3"]
+jawab, ditanya = ["1"], []
+tanya_asli = P.tanya
+def _tanya(t, d=""):
+    ditanya.append(t)
+    return jawab[0]
+P.tanya = _tanya
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.aksi_ekstrak(pr2)
+    org = [e["original"] for e in P.muat_entries(pr2)["entries"] if e.get("kind") == "dialog"]
+    assert org == ['"Good morning."[p]'], org            # patch dibaca sesudah data.xp3 (dulu salinan data.xp3 menutupinya)
+    assert len(ditanya) == 1 and P.kiri_baca_pilihan_sumber(pr2) == "patch"
+    jawab[0] = "2"
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.aksi_ekstrak(pr2)
+    data2 = P.muat_entries(pr2)
+    org = [e["original"] for e in data2["entries"] if e.get("kind") == "dialog"]
+    assert org == ["「おはよう」[p]"], org                 # sumber asli: patch milik game diabaikan
+    assert P.kiri_baca_pilihan_sumber(pr2) == "asli"
+    pr2._otomatis = True                                  # Terjemahkan otomatis: pilihan yang tersimpan dipakai tanpa bertanya
+    n_tanya = len(ditanya)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.aksi_ekstrak(pr2)
+    assert len(ditanya) == n_tanya
+    pr2._otomatis = False
+finally:
+    P.tanya = tanya_asli
+data2 = P.muat_entries(pr2)
+for e in data2["entries"]:
+    if e.get("kind") == "dialog":
+        e["translation"] = e["original"].replace("おはよう", "Selamat pagi")
+P.simpan_teks(pr2, data2)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.aksi_inject(pr2, None)
+assert open(os.path.join(g2, "patch.xp3"), "rb").read() == patch_asli, "patch milik game tidak boleh diubah"
+p2 = os.path.join(g2, "patch2.xp3")
+assert os.path.exists(p2) and "patch2.xp3 dibuat" in buf.getvalue(), buf.getvalue()[-800:]
+with open(p2, "rb") as fh:
+    idx = P.xp3_indeks(fh)
+    isi = P.xp3_baca(fh, idx["scenario/first.ks"][0]).decode("utf-16-le", "replace")
+assert "Selamat pagi" in isi, isi
+assert P.kiri_nama_patch(pr2) == "patch2.xp3"             # Inject ulang menulis ke patch yang sama
+pr2.hapus_buatan()
+assert not os.path.exists(p2) and open(os.path.join(g2, "patch.xp3"), "rb").read() == patch_asli
+# tanpa patch milik game: tetap patch.xp3 seperti dulu
+assert P.kiri_nama_patch(pr) == "patch.xp3" and P.kiri_patch_luar(pr) == []
 print("LULUS tes_kirikiri_kag")

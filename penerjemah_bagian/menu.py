@@ -357,6 +357,7 @@ def jalankan_semua(pr, tanya_kemas=True):
     apk = dari_apk(pr)
     n = 4 if apk else 3
     UI.tahap(1, n, "Ekstrak")
+    pr._otomatis = True                         # pertanyaan yang sudah pernah dijawab tidak diulang
     if not aksi_ekstrak(pr):
         return
     UI.tahap(2, n, "Terjemahkan")

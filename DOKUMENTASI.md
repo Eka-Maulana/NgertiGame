@@ -1,6 +1,6 @@
 # Penerjemah Game Terpadu — Dokumentasi
 
-Versi program: **2026.12.22-q** (aplikasi Android **NgertiGame** v1.4.1, sebelumnya bernama One Click Translate)
+Versi program: **2026.12.22-r** (aplikasi Android **NgertiGame** v1.4.1, sebelumnya bernama One Click Translate)
 Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**, dan 19 engine visual novel Jepang (lihat bagian 3).
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
 Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
@@ -174,7 +174,7 @@ teks/
 | BGI / Ethornell | `.arc` (PackFile / BURIKO ARC20, kompresi DSC) | String baru ditaruh di ujung skrip dan penunjuknya dialihkan → tidak ada lompatan yang bergeser; arsip dibangun ulang |
 | WillPlus / AdvHD | `Rio.arc` dll. (`.ws2`, polos atau diputar 2 bit) atau `.ws2` lepas | Disassembler 3 generasi opcode; teks boleh berubah panjang karena semua alamat lompatan dihitung ulang |
 | SiglusEngine | `Scene.pck` (LZSS + XOR, kunci exe opsional) | Kunci exe **dicari otomatis** dari isi Scene.pck (atau tulis ke `siglus_kunci.txt` di folder game: 16 byte hex / teks 暗号); string UTF-16 diganti, Scene.pck dibangun ulang |
-| KiriKiri Z `.scn` | `.ks.scn` (PSB, boleh dibungkus `mdf`) di `.xp3` atau lepas | Ikut engine KiriKiri: hasil masuk `patch.xp3` bersama `.ks` |
+| KiriKiri Z `.scn` | `.ks.scn` (PSB, boleh dibungkus `mdf`) di `.xp3` atau lepas | Ikut engine KiriKiri: hasil masuk `patch.xp3` (atau `patch2.xp3` dst. bila game sudah punya patch) bersama `.ks` |
 | CatSystem2 | `scene.int` (KIF, polos atau terenkripsi Blowfish) → `.cst` (zlib) | Password arsip **dibaca otomatis** dari resource exe (V_CODE2/KEY_CODE), atau tulis ke `cs2_password.txt` di folder game; `.cst` baru ditaruh di ujung arsip, indeks dienkripsi ulang |
 | Yu-Ris | `pac/ysbin.ypf` → `yst*.ybn` (YSTB) | Kunci XOR skrip dicari otomatis; teks boleh berubah panjang (offset argumen digeser), checksum YPF (adler32/murmur2/crc32) dihitung ulang |
 | FVP / Favorite | `*.hcb` | Teks `pushstring` diganti; semua alamat lompatan, panggilan, ThreadStart dan alamat awal dihitung ulang |
@@ -868,6 +868,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
+- **2026.12.22-r** (rilis berikutnya): **KiriKiri: game yang sudah punya patch** (mis. terjemahan Inggris dari penggemar, `patch.xp3`). Saat *Ambil teks*, aplikasi bertanya sumber teksnya: dari patch yang sudah ada, atau dari skrip asli di `data.xp3` (patch itu diabaikan); pilihan disimpan per game (`kiri_sumber.json`) dan tidak ditanyakan lagi saat *Terjemahkan otomatis*. Hasil Inject kini ditulis ke nomor patch kosong berikutnya (`patch2.xp3`, `patch3.xp3`, ...), yang dibaca game sesudah patch miliknya; patch milik game tidak pernah diubah, dan Pulihkan hanya menghapus patch buatan NgertiGame. Dulu, bila game sudah punya `patch.xp3`, patch terjemahan tidak dibuat sama sekali (hanya file `.ks` lepas). **Perbaikan**: skrip di patch yang namanya sama dengan skrip di `data.xp3` dulu tidak pernah terbaca, karena salinan dari `data.xp3` yang lebih dulu dibongkar menutupinya; kini tiap arsip dibongkar ke foldernya sendiri di `_kerja/<game>/xp3/`.
 - **2026.12.22-q** (aplikasi 1.4.1): **Rilis aplikasi 1.4.1**: semua isi 1.4.0 ditambah menu game untuk Ren'Py, Godot dan LÖVE. Panduan *Apa yang baru* untuk rilis ini (khusus kali ini) menggabungkan isi 1.4.0 dan 1.4.1, dan muncul sekali setelah memperbarui ke 1.4.1 resmi.
 - **2026.12.21-a** (aplikasi 1.4.1): **Panel ATUR di dalam game** untuk APK Godot 3/4 dan LÖVE (Porting): bar `:: ATUR SEMBUNYI` yang bisa digeser, seret tombol, ukuran, tembus pandang, tombol buatan dengan aksi game/tombol keyboard, klik mouse kiri/kanan/tengah dan gulir; tersimpan di HP. Label panah dan menu digambar sebagai bentuk (huruf bawaan mesin tidak punya ▲▼◀▶≡). **Buat APK hasil terjemahan Godot dari APK** ikut diberi tombol layar + panel ATUR. **Ren'Py**: menu NgertiGame (tombol ≡) dengan **Buka galeri** (gambar CG, replay adegan, syarat `Gallery`) di APK Porting dan APK hasil terjemahan dari APK.
 - **2026.12.22-p** (aplikasi 1.4.0): **Rilis aplikasi 1.4.0.** **Peringatan untuk engine yang teksnya bercampur kode** (Unity, Godot, GameMaker, Unreal, dan VN biner seperti Artemis, BGI, Siglus, CatSystem2, YU-RIS, QLIE, Majiro, NeXAS, dll., yaitu engine yang dijaga sintaksnya saat Inject): sebelum *Ambil teks*, *Terjemahkan* atau *Terjemahkan otomatis*, aplikasi memberi tahu bahwa penyaringan kalimatnya belum sempurna dan hasilnya perlu diperiksa di editor serta dicoba main sebelum dibagikan; bisa dilanjutkan atau dibatalkan, dan muncul sekali per game. Panduan *Apa yang baru* diperbarui untuk rilis ini (muncul sekali setelah memperbarui ke 1.4.0 resmi).
