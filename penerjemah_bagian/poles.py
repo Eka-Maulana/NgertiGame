@@ -210,6 +210,10 @@ def poles_terjemahan(pr, paksa_ulang=False):
         simpan_json(_file_poles(pr), st)
     except OSError:
         pass
+    if gagal:
+        print(f"[!] {gagal} dari {len(todo)} permintaan Poles tidak mendapat balasan: semua model AI sedang habis kuota "
+              "atau dibatasi. Jalankan Cek AI untuk melihat model yang siap, lalu coba lagi nanti; bagian yang sudah "
+              "selesai tidak diulang.")
     print(f"Selesai: {len(hasil)} baris dipoles" + (" (" + ", ".join(f"{n} {JENIS_POLES[j]}" for j, n in per_jenis.most_common())
                                                  + ")" if hasil else "") + ".")
     if hasil:

@@ -190,6 +190,7 @@ class Kolam:
         self.key_mati = set()
         self.key_next = {}          # jarak per akun (lintas model satu key), lihat jeda_akun()
         self.cadangan_cek = set()   # "prov:model" yang disisihkan untuk cek kualitas (proses 2), tidak dipakai menerjemahkan
+        self.prov_gagal = {}        # penyedia -> [gagal beruntun, waktu gagal terakhir]: penyedia macet tidak ditunggu
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
         self._simpan_laju_t = 0.0
 
@@ -367,6 +368,19 @@ class Kolam:
         c = min(ks, key=lambda x: x["prio"])
         return c["prov"], c["model"]
 
+    def gagal_prov(self, c):
+        with _kunci:
+            g = self.prov_gagal.setdefault(c["prov"], [0, 0.0])
+            g[0] += 1
+            g[1] = time.time()
+
+    def prov_macet(self, prov):
+        """Penyedia yang gagal >= PROV_MACET kali beruntun (limit, sibuk, galat) tanpa satu pun berhasil, dalam
+        5 menit terakhir: jangan ditunggu lagi, biarkan penyedia/model lain bekerja. Sebelumnya aplikasi terus
+        menunggu penyedia utama yang selalu 'hampir siap' dan tidak pernah pindah ke Groq/OpenRouter."""
+        g = self.prov_gagal.get(prov)
+        return bool(g) and g[0] >= PROV_MACET and time.time() - g[1] < 300
+
     def pilih(self, hindari, hanya=None):
         """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used).
         satu_model (bawaan): model yang sama di semua key dipakai dulu; model berikutnya hanya bila model itu habis
@@ -401,14 +415,15 @@ class Kolam:
                 c0 = min(ada, key=lambda x: x["prio"])
                 top = (c0["prov"], c0["model"])
                 siap_top = [c for c in siap if (c["prov"], c["model"]) == top]
-                if not siap_top:
+                if not siap_top and not self.prov_macet(c0["prov"]):
                     # model teratas masih punya kuota (di key mana pun), hanya menjaga jarak/limit per menit:
                     # tunggu sebentar, jangan langsung pindah model (gaya terjemahan tetap sama)
                     t_top = min(max(self.cooldown.get(c["id"], 0), nx(c), sekarang + (0.3 if c["busy"] >= par else 0))
                                 for c in ada if (c["prov"], c["model"]) == top) - sekarang
                     if t_top <= float(SET.get("tunggu_model", 30)):
                         return None, max(0.2, t_top)
-            if siap and min(c["prio"] // 1000 for c in siap) > utama:
+            prov_utama = next(c["prov"] for c in ada if c["prio"] // 1000 == utama)
+            if siap and min(c["prio"] // 1000 for c in siap) > utama and not self.prov_macet(prov_utama):
                 # penyedia utama hanya sedang menjaga jarak / sibuk sebentar: tunggu, jangan tumpah ke penyedia lain
                 t_utama = min(max(self.cooldown.get(c["id"], 0), nx(c), sekarang + (0.3 if c["busy"] >= par else 0))
                               for c in ada if c["prio"] // 1000 == utama) - sekarang
@@ -439,6 +454,7 @@ class Kolam:
     def sukses(self, c):
         """Lancar: fase turun cepat; lama tanpa limit: jeda dasar ikut dipersingkat sedikit demi sedikit."""
         with _kunci:
+            self.prov_gagal.pop(c["prov"], None)
             c["lim_n"] = 0
             c["err_n"] = 0
             c["lancar"] += 1
@@ -1104,6 +1120,9 @@ def siapkan_kolam():
         ambil_kolam()
 
 
+PROV_MACET = 4        # gagal beruntun sebelum penyedia utama tidak lagi ditunggu (lihat Kolam.prov_macet)
+
+
 def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False, hanya=None, skema=None):
     """-> (teks, label, status) ; status OK | BLOK | HABIS. Ganti key/model/penyedia otomatis.
     tandai_potong=True: balasan terpotong tetap dikembalikan dengan akhiran POTONG (untuk parse_balasan)."""
@@ -1135,6 +1154,9 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             teks, st = _kirim(c, prompt, sistem, suhu, terjemah=tandai_potong, skema=skema)
         finally:
             kolam.lepas(c)
+        if st != "OK" or _tolak(teks, baris):
+            if hasattr(kolam, "gagal_prov"):
+                kolam.gagal_prov(c)
         if st == "OK":
             if _tolak(teks, baris):
                 blok = True

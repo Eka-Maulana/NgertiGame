@@ -284,6 +284,27 @@ try:
     assert hasil == {1: "Halo", 2: "Dunia", 3: "Tiga<BR>baris kedua"}, hasil
     assert P.parse_balasan("7|semua\n8|nyasar", {1, 2}) == {}
     ok("balasan rusak: bukan JSON, kosong, diblok, terpotong, menolak, JSON setengah jadi, komentar AI, ID karangan AI")
+
+    # ---------- penyedia utama macet (limit per menit terus-menerus): tidak ditunggu selamanya, pindah ke Groq ----------
+    k = kolam(*[(f"G{n}", "gemini", f"kg{n}", "gemini-2.5-flash") for n in range(1, 5)],
+              ("Q1", "groq", "kq1", "llama-3.3-70b-versatile"))
+    HttpPalsu.jawab = lambda key, model, js: (
+        Jawab(429, {"error": {"code": 429, "message": "Resource exhausted. Please retry in 1s."}})
+        if key.startswith("kg") else oai_ok("1|Halo"))
+    jeda_lama = P.SET.get("fase_jeda")
+    P.SET["fase_jeda"] = [0, 0, 0, 0, 0, 0]
+    t0 = time.time()
+    try:
+        (teks, label, st), log = panggil()
+    finally:
+        P.SET["fase_jeda"] = jeda_lama
+    n_gemini = sum(1 for key, _m in kiriman if key.startswith("kg"))
+    assert st == "OK" and label.startswith("Q1"), (st, label, kiriman)
+    assert n_gemini <= P.PROV_MACET and time.time() - t0 < 60, (n_gemini, time.time() - t0)
+    assert k.prov_macet("gemini") and not k.prov_macet("groq")
+    k.sukses(k.kombinasi[0])
+    assert not k.prov_macet("gemini")                 # satu yang berhasil: penyedia utama dipakai lagi
+    ok("penyedia utama yang terus dibatasi tidak ditunggu terus: pindah ke penyedia lain")
 finally:
     P._http = http_lama
     os.environ["PENERJEMAH_TES"] = tes_lama
