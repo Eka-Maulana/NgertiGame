@@ -487,6 +487,15 @@ def cek_kualitas(pr, paksa_ulang=False):
     st.setdefault("selesai", {})
     st.setdefault("palsu", {})
     st.setdefault("dihentikan", [])
+    # temuan dari cek yang terhenti sebelum sempat diterapkan (Hentikan, aplikasi ditutup): dulu hilang, padahal
+    # potongannya sudah tercatat selesai, jadi baris yang ditandai salah tidak pernah diterjemahkan ulang
+    st.setdefault("temuan", {})
+    per_kunci = {_kunci_baris(e): i for i, e in enumerate(es)}
+    tertunda = {}
+    for k, t in list(st["temuan"].items()):
+        i = per_kunci.get(k)
+        if i is not None and t.get("sidik") == _sidik_baris(es[i].get("translation")) and t.get("kat") in KATEGORI_CEK:
+            tertunda[i] = (t["kat"], t.get("al", ""), t.get("pid", ""))
     units = unit_cek(es)
     potongan = []
     for kunci, ids in units:
@@ -497,6 +506,13 @@ def cek_kualitas(pr, paksa_ulang=False):
                 continue
             potongan.append((kunci, kp, pot))
     if not potongan:
+        if tertunda:
+            print(f"  [Cek] menerapkan {len(tertunda)} temuan dari cek sebelumnya yang terhenti.")
+            r = _terapkan_temuan(pr, es, tertunda, [], set(), st)
+            st["temuan"] = {}
+            simpan_json(_file_cek(pr), st)
+            r["potongan"] = 0
+            return r
         print("  [Cek] semua bab sudah dicek.")
         return {"potongan": 0}
     # baris yang ditandai di proses 1 (tidak selaras) didahulukan
@@ -552,7 +568,7 @@ def cek_kualitas(pr, paksa_ulang=False):
         if kunci not in per_unit:
             per_unit[kunci] = max(sisa, key=lambda p: sisa[p])
         sisa[per_unit[kunci]] -= 1
-    hasil, ditahan, habis, pindah = {}, [], set(), []
+    hasil, ditahan, habis, pindah = dict(tertunda), [], set(), []
     kunci_st = threading.Lock()
     kunci_uji = threading.Lock()
     uji_tambah = {"sudah": False}
@@ -629,6 +645,8 @@ def cek_kualitas(pr, paksa_ulang=False):
                 else:
                     for i, (kat, al) in temuan.items():
                         hasil[i] = (kat, al, pid)
+                        st["temuan"][_kunci_baris(es[i])] = {"kat": kat, "al": al, "pid": pid,
+                                                             "sidik": _sidik_baris(es[i].get("translation"))}
                 st["selesai"][kp] = _sidik_potongan(es, pot)
                 simpan_json(_file_cek(pr), st)
                 ket()
@@ -661,7 +679,11 @@ def cek_kualitas(pr, paksa_ulang=False):
             else:
                 es[i].pop("belum_dicek", None)
     simpan_teks(pr, data)
+    if tertunda:
+        print(f"  [Cek] {len(tertunda)} temuan dari cek sebelumnya yang terhenti ikut diterapkan.")
     r = _terapkan_temuan(pr, es, hasil, ditahan, habis, st)
+    st["temuan"] = {}                                 # sudah diterapkan
+    simpan_json(_file_cek(pr), st)
     # ringkasan akhir yang rapi
     n_dicek = n_baris - len(id_belum)
     berat = sum(1 for k, _a, _p in hasil.values() if KATEGORI_CEK[k] == "berat")
