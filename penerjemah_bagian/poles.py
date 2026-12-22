@@ -143,6 +143,55 @@ def _muat_status_poles(pr, es, ids, sumber_tujuan):
     return st
 
 
+def urut_model_poles(pr, kolam):
+    """Urutan model untuk Poles, terbaik dulu. -> [(pid, skor, asal)]
+    1. Model yang punya skor bab uji game ini (masih berlaku, lolos minimal): skor tertinggi dulu. Bab uji menanam
+       kesalahan di baris game ini lalu menghitung berapa yang tertangkap, jadi paling cocok untuk Poles.
+    2. Model lain menurut tabel mutu (lintas penyedia, bukan penyedia utama dulu).
+    3. Model yang skor bab ujinya rendah paling belakang. Semua model tetap jadi cadangan bila yang di depan habis."""
+    if kolam is None or not kolam.kombinasi:
+        return []
+    uji, kini = {}, time.time()
+    try:
+        if os.path.exists(_file_uji(pr)):
+            for pid, v in (baca_json(_file_uji(pr)) or {}).items():
+                if isinstance(v, dict) and kini - float(v.get("waktu", 0) or 0) < UJI_BERLAKU and v.get("skor") is not None:
+                    uji[pid] = int(v["skor"])
+    except (OSError, ValueError, TypeError):
+        uji = {}
+    awal = {}
+    for c in kolam.kombinasi:
+        if c["id"] in kolam.mati or c["key"] in kolam.key_mati:
+            continue
+        pid = f"{c['prov']}:{c['model']}"
+        awal[pid] = min(awal.get(pid, c.get("prio", 0)), c.get("prio", 0))
+
+    def kunci(pid):
+        if pid in uji:
+            lolos = uji[pid] >= CEK_SKOR_MIN
+            return (0 if lolos else 2, -uji[pid], awal[pid])
+        return (1, -skor_tabel(pid.split(":", 1)[1]), awal[pid])
+    return [(pid, uji.get(pid, skor_tabel(pid.split(":", 1)[1])), "bab uji" if pid in uji else "tabel")
+            for pid in sorted(awal, key=kunci)]
+
+
+def pasang_urutan_poles(kolam, urutan):
+    """Model terbaik dipakai dulu: tiap model jadi tingkat sendiri (prio), jadi model berikutnya baru dipakai bila
+    model di depannya habis kuota, macet, atau terlalu lama menunggu. -> prio lama (untuk dikembalikan)."""
+    lama = {id(c): c.get("prio", 0) for c in kolam.kombinasi}
+    pos = {pid: n for n, (pid, _s, _a) in enumerate(urutan)}
+    for c in kolam.kombinasi:
+        pid = f"{c['prov']}:{c['model']}"
+        c["prio"] = pos.get(pid, len(pos)) * 1000 + c.get("prio", 0) % 1000
+    return lama
+
+
+def kembalikan_urutan(kolam, lama):
+    for c in kolam.kombinasi:
+        if id(c) in lama:
+            c["prio"] = lama[id(c)]
+
+
 def poles_terjemahan(pr, paksa_ulang=False):
     """Poles semua baris dialog/pilihan yang sudah berbahasa tujuan. Progres disimpan per baris selama proses berjalan,
     jadi Poles yang terhenti melanjutkan dari baris yang belum dipoles. -> ringkasan dict atau None."""
@@ -211,6 +260,21 @@ def poles_terjemahan(pr, paksa_ulang=False):
         if not os.environ.get("PENERJEMAH_TES"):
             KOLAM = Kolam()
             KOLAM.bangun()
+    kol = KOLAM
+    urutan = urut_model_poles(pr, kol)
+    prio_lama = pasang_urutan_poles(kol, urutan) if urutan else None
+    if urutan:
+        print("Model Poles, terbaik dulu: " + ", ".join(
+            f"{pid.split(':', 1)[1]} ({'skor bab uji' if a == 'bab uji' else 'tabel mutu'} {sk})"
+            for pid, sk, a in urutan[:4]) + (f", lalu {len(urutan) - 4} model cadangan" if len(urutan) > 4 else ""))
+    try:
+        return _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujuan, ada_asli)
+    finally:
+        if prio_lama:
+            kembalikan_urutan(kol, prio_lama)
+
+
+def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujuan, ada_asli):
     cerita, _tokoh = baca_ringkasan(pr)
     cerita = "" if cerita.strip() == "CERITA: -" else cerita
     ist = baca_istilah(pr)

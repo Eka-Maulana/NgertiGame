@@ -212,4 +212,43 @@ es5 = [{"file": "data.unity3d::1", "path": f"b/{o}", "original": t, "translation
         "pembicara": pem[o]} for o, t in ambil]
 assert P.peta_lanjut(es5, "UNITY") == {1}                       # kalimat terbelah dikirim bersama sebagai konteks
 ok("Naninovel: id pembicara (Queen, King) dicatat sebagai pembicara tanpa diubah; kalimat terbelah dikenali bersambung")
+# 6) Urutan model Poles: skor bab uji game ini dulu (terbaik dulu), lalu tabel mutu lintas penyedia,
+#    skor bab uji rendah paling belakang; prio kolam dikembalikan setelah Poles
+k6 = P.Kolam()
+def kombi(prov, label, model, prio):
+    return {"id": f"{label}:{model}", "prov": prov, "key": label, "label": label, "model": model, "prio": prio,
+            "busy": 0, "next": 0.0, "fase": 0, "jeda_dasar": 0.0, "last_used": 0.0, "awal": [], "base": None}
+k6.kombinasi = [kombi("gemini", "G1", "gemma-4-31b-it", 0), kombi("gemini", "G1", "gemini-3.6-flash", 1),
+                kombi("groq", "Q1", "llama-3.3-70b-versatile", 1000), kombi("groq", "Q1", "kimi-k2-instruct", 1001),
+                kombi("openrouter", "R1", "deepseek/deepseek-chat:free", 2000),
+                kombi("openrouter", "R1", "qwen/qwen3-32b:free", 2001)]
+pr6 = pr
+kini6 = __import__("time").time()
+json.dump({"groq:kimi-k2-instruct": {"skor": 91, "waktu": kini6}, "gemini:gemma-4-31b-it": {"skor": 70, "waktu": kini6},
+           "openrouter:qwen/qwen3-32b:free": {"skor": 20, "waktu": kini6},
+           "gemini:gemini-3.6-flash": {"skor": 99, "waktu": kini6 - 5 * 86400}},     # kedaluwarsa: diabaikan
+          open(P._file_uji(pr6), "w"))
+u6 = P.urut_model_poles(pr6, k6)
+assert [p for p, _s, _a in u6] == ["groq:kimi-k2-instruct", "gemini:gemma-4-31b-it", "gemini:gemini-3.6-flash",
+                                    "openrouter:deepseek/deepseek-chat:free", "groq:llama-3.3-70b-versatile",
+                                    "openrouter:qwen/qwen3-32b:free"], u6
+assert u6[0][2] == "bab uji" and u6[2][2] == "tabel"
+lama6 = P.pasang_urutan_poles(k6, u6)
+c0 = min(k6.kombinasi, key=lambda c: c["prio"])
+assert c0["model"] == "kimi-k2-instruct" and len({c["prio"] // 1000 for c in k6.kombinasi}) == 6
+P.SET["satu_model"] = True
+c, _t = k6.pilih(set())
+assert c["model"] == "kimi-k2-instruct", c                    # model terbaik dipakai dulu
+k6.lepas(c)
+k6.mati.add("Q1:kimi-k2-instruct")                             # kuota habis -> model berikutnya
+c, _t = k6.pilih(set())
+assert c["model"] == "gemma-4-31b-it", c
+P.kembalikan_urutan(k6, lama6)
+assert [c["prio"] for c in k6.kombinasi] == [0, 1, 1000, 1001, 2000, 2001]
+os.remove(P._file_uji(pr6))
+k6.mati.clear()
+assert [p for p, _s, _a in P.urut_model_poles(pr6, k6)] == [   # tanpa bab uji: tabel mutu, lintas penyedia
+    "gemini:gemini-3.6-flash", "openrouter:deepseek/deepseek-chat:free", "groq:kimi-k2-instruct",
+    "groq:llama-3.3-70b-versatile", "openrouter:qwen/qwen3-32b:free", "gemini:gemma-4-31b-it"]
+ok("urutan model Poles: skor bab uji dulu, lalu tabel mutu; model berikutnya dipakai bila yang terbaik habis")
 print("LULUS")
