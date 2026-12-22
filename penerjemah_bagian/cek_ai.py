@@ -49,9 +49,10 @@ def cek_ai():
             _t, st = _kirim(c, "Balas hanya dengan kata: OK", None, 0.0)
             if not st.startswith("ERR:"):
                 break
-        if _klasifikasi(st)[0] == "LIMIT":                # batas per menit: tunggu sebentar lalu coba sekali lagi
-            t = tunggu_dari(st.lower()) or jeda_dasar_model(c["prov"], c["model"], c.get("base"))
-            time.sleep(min(12.0, max(1.0, float(t))))
+        kd0 = _klasifikasi(st)[0]
+        if kd0 in ("LIMIT", "SERVER"):                    # batas per menit / server sibuk: tunggu sebentar, coba sekali lagi
+            t = tunggu_dari(st.lower()) or (4.0 if kd0 == "SERVER" else jeda_dasar_model(c["prov"], c["model"], c.get("base")))
+            time.sleep(min(12.0, max(1.0, float(t))) if CEK_AI_JEDA is None else CEK_AI_JEDA)
             _t, st2 = _kirim(c, "Balas hanya dengan kata: OK", None, 0.0)
             if not st2.startswith("ERR:"):
                 st = st2
@@ -74,23 +75,7 @@ def cek_ai():
         for hasil_key in pool.map(uji_key, per_kunci.values()):
             for c, st in hasil_key:
                 hasil[c["id"]] = (c, *_klasifikasi(st))
-    # laporan per key
-    per_key = {}
-    for c, kode, ket in hasil.values():
-        per_key.setdefault(c["label"], []).append((c["model"], kode, ket))
-    total_ok = 0
-    for label in sorted(per_key):
-        daftar = per_key[label]
-        ok = [m for m, kd, _ in daftar if kd == "OK"]
-        total_ok += len(ok)
-        kk = next((v[0] for v in PENYEDIA.values() if v[1] == label[:1]), None)
-        try:
-            kunci = SET[kk][int(label[1:]) - 1]
-        except (KeyError, ValueError, IndexError, TypeError):
-            kunci = ""
-        print(f"\n[{label}] key {samarkan(kunci)}: {len(ok)} dari {len(daftar)} model bisa dipakai")
-        for m, kd, ket in daftar:
-            print(f"   {'✓' if kd == 'OK' else '✗'} {m}: {ket}")
+    total_ok = sum(1 for _c, kd, _k in hasil.values() if kd == "OK")
     kodes = Counter(kd for _, kd, _ in hasil.values())
     dibatasi = kodes.get("LIMIT", 0)
     print("\n--- KESIMPULAN ---")
@@ -116,7 +101,57 @@ def cek_ai():
         if kodes.get("WILAYAH"):
             print("  - Dibatasi wilayah: coba penyedia lain (Groq) atau VPN yang diizinkan.")
     print("(Hasil ini kondisi saat ini; kuota bisa berubah selama menerjemahkan.)")
-    print("Uji mutu terjemahan per penyedia ada di tombol tersendiri (Uji mutu AI).")
+    lapor_rincian_cek(hasil)
+    gemma = [kd for c, kd, _k in hasil.values() if c["prov"] == "gemini" and c["model"].lower().startswith("gemma")]
+    if gemma and gemma.count("SERVER") * 2 >= len(gemma):
+        print("\nCatatan Gemma: server Google untuk Gemma di Gemini API sering penuh (error 503), terutama di tingkat gratis. "
+              "Ini dari sisi Google, bukan dari key-mu. Saat menerjemahkan, model yang sibuk diistirahatkan sebentar lalu "
+              "dicoba lagi otomatis, dan model lain dipakai dulu. Gemma juga tersedia gratis di OpenRouter "
+              "(google/gemma-4-31b-it:free) dan Cloudflare (@cf/google/gemma-4-26b-a4b-it).")
+    print("\nUji mutu terjemahan per penyedia ada di tombol tersendiri (Uji mutu AI).")
+
+
+# Kelompok hasil Cek AI (urutan tampil): judul ringkas, model ditulis berderet agar mudah dibaca di HP.
+KELOMPOK_CEK = [("OK", "✓ Siap dipakai"), ("LIMIT", "⏳ Dibatasi per menit, bisa dipakai lagi setelah jeda"),
+                ("SERVER", "⏳ Server penyedia sedang sibuk, coba lagi nanti"), ("HARIAN", "⛔ Kuota harian habis"),
+                ("MODEL", "✗ Tidak tersedia untuk key ini"), ("WILAYAH", "✗ Tidak diizinkan untuk key atau wilayah ini"),
+                ("KEY", "✗ Key ditolak, periksa key-nya"), ("JARINGAN", "✗ Gagal terhubung"), ("LAIN", "✗ Galat lain")]
+
+
+def _nama_key(label):
+    kk = next((v[0] for v in PENYEDIA.values() if v[1] == label[:1]), None)
+    try:
+        return samarkan(SET[kk][int(label[1:]) - 1])
+    except (KeyError, ValueError, IndexError, TypeError):
+        return ""
+
+
+def lapor_rincian_cek(hasil):
+    """Rincian per key: model dikelompokkan menurut hasilnya (siap / dibatasi / sibuk / tidak tersedia ...), satu baris
+    per kelompok. Key yang hasilnya persis sama (mis. beberapa key dari satu project Google) digabung jadi satu blok."""
+    per_key = {}
+    for c, kode, ket in hasil.values():
+        per_key.setdefault(c["label"], []).append((c["model"], kode, ket))
+    blok = {}
+    for label in sorted(per_key, key=lambda x: (x[:1], int(re.sub(r"\D", "", x) or 0), x)):
+        sidik = tuple(sorted(per_key[label]))
+        blok.setdefault(sidik, []).append(label)
+    print("\n--- RINCIAN PER KEY ---")
+    for sidik, labels in blok.items():
+        daftar = list(sidik)
+        ok = sum(1 for _m, kd, _k in daftar if kd == "OK")
+        nama = ", ".join(labels) if len(labels) > 1 else f"{labels[0]} {_nama_key(labels[0])}".strip()
+        print(f"\n[{nama}] {ok} dari {len(daftar)} model siap" + (" (hasil semua key ini sama)" if len(labels) > 1 else ""))
+        for kode, judul in KELOMPOK_CEK:
+            ms = [(m, k) for m, kd, k in daftar if kd == kode]
+            if not ms:
+                continue
+            if kode in ("LAIN", "SERVER", "KEY", "JARINGAN") and len({k for _m, k in ms}) > 1:
+                print(f"  {judul} ({len(ms)}):")
+                for m, k in ms:
+                    print(f"     · {m}: {k}")
+            else:
+                print(f"  {judul} ({len(ms)}): " + ", ".join(m for m, _k in ms))
 
 
 CEK_AI_JEDA = None      # tes: paksa jarak antar model satu key (detik); None = jeda_akun()

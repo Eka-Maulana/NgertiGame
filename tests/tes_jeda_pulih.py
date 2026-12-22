@@ -47,7 +47,7 @@ ok("OpenRouter: model lain di key yang sama menunggu jarak per akun (20 perminta
 
 # 3) Cek AI: per key bergantian, coba ulang sekali saat dibatasi, kesimpulan memisahkan 'dibatasi', tanpa uji mutu
 del os.environ["PENERJEMAH_TES"]
-P.SET["gemini_keys"] = ["G" * 39]
+P.SET["gemini_keys"] = ["G" * 39, "H" * 39, "I" * 39]
 P.SET["openrouter_keys"] = ["sk-or-" + "x" * 30]
 waktu, kunci_jalan, serentak = [], {}, []
 gembok = threading.Lock()
@@ -57,7 +57,9 @@ coba = {}
 class KolamPalsu:
     def __init__(self):
         self.kombinasi = [komb("openrouter", "kunciB", f"m{i}:free", i) for i in range(4)] + \
-                         [dict(komb("gemini", "kunciG", "gemini-3.8-flash", 1000), label="G1")]
+                         [dict(komb("gemini", "kunciG", "gemini-3.8-flash", 1000), label="G1"),
+                          dict(komb("gemini", "kunciG2", "gemini-3.8-flash", 1000), label="G2"),
+                          dict(komb("gemini", "kunciG3", "gemma-4-26b-a4b-it", 1001), label="G3")]
 
     def bangun(self):
         pass
@@ -77,6 +79,8 @@ def kirim_palsu(c, prompt, sistem, suhu, terjemah=False, skema=None):
         return None, "HTTP 429 rate limit, retry in 1s"
     if c["model"] == "m2:free":
         return None, "HTTP 429 rate limit per minute"
+    if c["model"] == "gemma-4-26b-a4b-it":
+        return None, "HTTP_503:The model is overloaded"
     return "OK", "OK"
 
 
@@ -92,7 +96,11 @@ finally:
 o = keluar.getvalue()
 assert max(serentak) == 1, serentak                                     # satu key tidak pernah dites serentak
 assert coba["kunciB:m1:free"] == 2 and coba["kunciB:m2:free"] == 2      # dibatasi -> dicoba ulang sekali
-assert "4 dari 5 kombinasi siap" in o and "1 kombinasi lain sedang dibatasi" in o, o
+assert "5 dari 7 kombinasi siap" in o and "1 kombinasi lain sedang dibatasi" in o, o
+assert o.index("--- KESIMPULAN ---") < o.index("--- RINCIAN PER KEY ---"), o
+assert "[G1, G2] 1 dari 1 model siap (hasil semua key ini sama)" in o, o
+assert coba["kunciG3:gemma-4-26b-a4b-it"] == 2 and "Catatan Gemma" in o and "Server penyedia sedang sibuk" in o, o
+assert "✓ Siap dipakai (3): m0:free, m1:free, m3:free" in o and "⏳ Dibatasi per menit, bisa dipakai lagi setelah jeda (1): m2:free" in o, o
 assert "UJI MUTU" not in o and "Uji mutu AI" in o
 ok("Cek AI: model satu key dites bergantian, dibatasi dicoba ulang sekali, 'dibatasi' dipisah, uji mutu tidak ikut")
 os.environ["PENERJEMAH_TES"] = "1"
