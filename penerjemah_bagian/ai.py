@@ -1167,6 +1167,29 @@ def _lapor_kuota_habis(kolam, c):
         UI.info(f"  [Kuota habis] {c['id']}; model ini dicoba di {len(hidup)} key lain.")
 
 
+def _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti):
+    """_kirim di thread pembantu: tombol Hentikan tidak perlu menunggu jawaban server (bisa sampai 2 menit).
+    Saat dihentikan, permintaan itu dibiarkan selesai sendiri di latar dan hasilnya dibuang."""
+    if henti.is_set():
+        raise KeyboardInterrupt
+    hasil = {}
+
+    def kerja():
+        try:
+            hasil["v"] = _kirim(c, prompt, sistem, suhu, terjemah=tandai_potong, skema=skema)
+        except BaseException as ex:            # diteruskan ke pemanggil
+            hasil["e"] = ex
+    t = threading.Thread(target=kerja, daemon=True, name="kirim-ai")
+    t.start()
+    while t.is_alive():
+        t.join(0.3)
+        if henti.is_set() and t.is_alive():
+            raise KeyboardInterrupt
+    if "e" in hasil:
+        raise hasil["e"]
+    return hasil["v"]
+
+
 PROV_MACET = 4        # gagal beruntun sebelum penyedia utama tidak lagi ditunggu (lihat Kolam.prov_macet)
 
 
@@ -1208,7 +1231,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         percobaan += 1
         JEDA.tunggu()
         try:
-            teks, st = _kirim(c, prompt, sistem, suhu, terjemah=tandai_potong, skema=skema)
+            teks, st = _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti)
         finally:
             kolam.lepas(c)
         if st != "OK" or _tolak(teks, baris):

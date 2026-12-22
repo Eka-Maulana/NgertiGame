@@ -3,7 +3,7 @@ retry-after, backoff, permintaan kebesaran), key ditolak, galat jaringan, dan ba
 (bukan JSON, kosong, terpotong, menolak, JSON setengah jadi). Terakhir alur Terjemahkan utuh: kuota habis di tengah
 jalan -> berhenti rapi, progres batch yang lolos tersimpan, jadwal lanjut otomatis dicatat.
 Pakai: python tests/tes_ai.py <folder_sampel>"""
-import os, sys, io, re, json, time, contextlib
+import os, sys, io, re, json, time, contextlib, threading
 R = os.path.abspath(sys.argv[1])
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -323,6 +323,21 @@ try:
         P.SET["fase_jeda"] = jeda_lama
     assert st == "HABIS" and len(kiriman) <= 3 and time.time() - t0 < 60, (st, kiriman, time.time() - t0)
     ok("pengecek yang terus dibatasi: diserahkan ke pengecek lain setelah 3 kali, tidak menunggu lama")
+
+    # Hentikan saat permintaan AI sedang berjalan: tidak menunggu jawaban server
+    k = kolam(("G1", "gemini", "kg1", "gemini-2.5-flash"))
+    HttpPalsu.jawab = lambda key, model, js: (time.sleep(6), gemini_ok("1|Halo"))[1]
+    threading.Timer(0.5, P.BERHENTI.set).start()
+    t0 = time.time()
+    try:
+        panggil()
+        raise AssertionError("seharusnya dihentikan")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        P.BERHENTI.clear()
+    assert time.time() - t0 < 3, time.time() - t0
+    ok("Hentikan: permintaan AI yang sedang berjalan tidak ditunggu")
 finally:
     P._http = http_lama
     os.environ["PENERJEMAH_TES"] = tes_lama

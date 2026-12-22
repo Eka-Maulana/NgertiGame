@@ -175,9 +175,13 @@ def poles_terjemahan(pr, paksa_ulang=False):
             return pot, None
         return pot, saring_poles(urai_temuan(teks), lama, pola)
 
+    ex = ThreadPoolExecutor(max_workers=max(1, min(len(todo), jumlah_pekerja())))
     try:
-        with ThreadPoolExecutor(max_workers=max(1, min(len(todo), jumlah_pekerja()))) as ex:
-            for pot, h in ex.map(kerja, todo):
+        futs = [ex.submit(kerja, p) for p in todo]
+        while futs:                                   # menunggu bertahap: Hentikan langsung terasa
+            selesai_f, futs = wait(futs, timeout=0.5)
+            for f in selesai_f:
+                pot, h = f.result()
                 if h is None:
                     gagal += 1
                     prog.tambah(miss=len(pot))
@@ -186,8 +190,12 @@ def poles_terjemahan(pr, paksa_ulang=False):
                     hasil.update(h)
                     st["selesai"][f"{pot[0]}-{pot[-1]}"] = None    # diisi sidik sesudah perubahan diterapkan
                 prog.tambah(ok=len(pot))
+            if BERHENTI.is_set():
+                raise KeyboardInterrupt
+        ex.shutdown(wait=True)
     except KeyboardInterrupt:
         BERHENTI.set()
+        ex.shutdown(wait=False, cancel_futures=True)      # hasil yang sudah masuk tetap disimpan di bawah
     prog.selesai()
     per_jenis = Counter()
     for i, (baru, jenis, alasan) in hasil.items():

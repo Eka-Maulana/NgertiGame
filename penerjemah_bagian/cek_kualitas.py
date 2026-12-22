@@ -635,9 +635,20 @@ def cek_kualitas(pr, paksa_ulang=False):
             prog.tambah(ok=len(pot), label=pid)
 
     n_pek = max(1, min(len(urutan_unit), len(pilih) * 2, jumlah_pekerja()))
+    ex = ThreadPoolExecutor(max_workers=n_pek)
     try:
-        with ThreadPoolExecutor(max_workers=n_pek) as ex:
-            list(ex.map(kerja_unit, urutan_unit))
+        futs = [ex.submit(kerja_unit, k) for k in urutan_unit]
+        while futs:                                  # menunggu bertahap: Hentikan langsung terasa
+            selesai_f, futs = wait(futs, timeout=0.5)
+            for f in selesai_f:
+                f.result()
+            if BERHENTI.is_set():
+                raise KeyboardInterrupt
+        ex.shutdown(wait=True)
+    except BaseException:
+        BERHENTI.set()
+        ex.shutdown(wait=False, cancel_futures=True)  # pekerja yang sedang menunggu ikut berhenti; progres cek sudah tersimpan
+        raise
     finally:
         prog.selesai()
     # tanda "belum dicek" untuk editor: potongan yang tertunda (kuota pengecek habis / dihentikan)
