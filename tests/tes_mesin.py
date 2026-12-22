@@ -83,6 +83,18 @@ P.SET["deepl_key"] = "x" * 30 + ":fx"
 c = P.deepl_cek_key()
 assert c["ok"] and c["jenis"] == "Free" and "498.800" in c["pesan"], c
 assert P.deepl_cek_key("y" * 30)["jenis"] == "Pro"
+P.deepl_cek_key()
+st_m = P.mesin_status()
+assert st_m["deepl_akun"]["ok"] and st_m["deepl_akun"]["jenis"] == "Free" and "sisa 498.800" in st_m["deepl_akun"]["pesan"], st_m
+for kode, kata in (("403", "ditolak"), ("456", "habis")):
+    os.environ["PENERJEMAH_TES_DEEPL_KODE"] = kode
+    c = P.deepl_cek_key()
+    assert not c["ok"] and kata in c["pesan"] and kode in c["pesan"], c
+    assert kata in P.mesin_status()["deepl_akun"]["pesan"]
+del os.environ["PENERJEMAH_TES_DEEPL_KODE"]
+P.SET["deepl_key"] = "z" * 30 + ":fx"                                  # key lain: hasil key lama tidak ditampilkan
+assert "deepl_akun" not in P.mesin_status()
+P.SET["deepl_key"] = "x" * 30 + ":fx"
 assert not P.deepl_cek_key("")["ok"]
 K.clear()
 P.terjemah_mesin_teks(["回復"], pola, "deepl", sumber="Jepang", jenis=["database"], konteks="menu")

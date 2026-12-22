@@ -6,7 +6,7 @@
 # Tidak ada rotasi IP / proxy: bila dibatasi, mesin berhenti sementara lalu pindah ke AI.
 # ==========================================================
 MESIN_NAMA = {"google": "Google Translate (gratis, eksperimental)", "google_resmi": "Google Cloud Translation (key)",
-              "deepl": "DeepL (key)"}
+              "deepl": "DeepL (key API)"}
 MODE_MESIN = {"ai": "AI saja", "cadangan": "AI + cadangan Google/DeepL", "campur": "Campuran hemat"}
 KODE_BHS = {"Indonesia": "id", "Inggris": "en", "Jepang": "ja", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh-CN"}
 DEEPL_TUJUAN = {"Indonesia": "ID", "Inggris": "EN-US"}
@@ -96,7 +96,7 @@ def batas_harian(m):
 def mesin_siap(m):
     """-> '' bila siap, atau alasan belum bisa dipakai."""
     if m == "deepl" and not (SET.get("deepl_key") or "").strip():
-        return "Key DeepL belum diisi (gratis di deepl.com/pro-api, 500.000 karakter/bulan)."
+        return "Key DeepL belum diisi (buat key API di deepl.com/pro-api; akun gratis punya batas karakter)."
     if m == "google_resmi" and not (SET.get("google_key") or "").strip():
         return "Key Google Cloud Translation belum diisi."
     return ""
@@ -109,6 +109,10 @@ def mesin_status():
     out = {"mesin": mesin_dipilih(), "mode": SET.get("mode_mesin", "ai") if SET.get("mode_mesin") in MODE_MESIN else "ai",
            "tombol": bool(SET.get("tombol_mesin", True)), "hemat": bool(SET.get("mode_hemat_batch")), "ada_gemini": bool(SET.get("gemini_keys")), "deepl_key": samarkan(SET.get("deepl_key") or "") if SET.get("deepl_key") else "",
            "google_key": samarkan(SET.get("google_key") or "") if SET.get("google_key") else "", "daftar": []}
+    akun = st.get("deepl_akun") or {}
+    key = (SET.get("deepl_key") or "").strip()
+    if key and akun.get("sidik") == hashlib.sha1(key.encode()).hexdigest()[:10]:
+        out["deepl_akun"] = {k: akun.get(k) for k in ("ok", "jenis", "pakai", "batas", "pesan", "waktu")}
     for m, nama in MESIN_NAMA.items():
         sampai = float(st["blok"].get(m) or 0)
         out["daftar"].append({"id": m, "nama": nama, "siap": mesin_siap(m), "karakter": st["karakter"].get(m, 0),
@@ -190,7 +194,7 @@ def _kirim_mesin(m, teks_list, sl, tl, konteks=""):
             body["context"] = konteks          # DeepL: petunjuk tambahan, tidak ikut diterjemahkan/dihitung karakter
         r = _http.post(base + "/v2/translate", json=body, headers={"Authorization": f"DeepL-Auth-Key {key}"}, timeout=30)
         if r.status_code == 456:
-            return None, "kuota DeepL bulan ini habis"
+            return None, "kuota karakter akun DeepL habis"
         if r.status_code in (429, 529):
             return None, f"HTTP {r.status_code}"
         if r.status_code == 403:
@@ -276,6 +280,12 @@ def mesin_terjemah(teks_list, mesin=None, sumber=None, konteks=""):
                 antre[:0] = [[i] for i in g]
                 continue
             if out is None:
+                if m == "deepl" and "kuota" in gagal:      # 456: batas akun habis, mundur bertingkat tidak berguna
+                    st["blok"][m] = time.time() + 24 * 3600
+                    st["alasan"][m] = gagal
+                    _mesin_simpan(st)
+                    raise MesinGagal("Kuota karakter akun DeepL habis. Cek sisa kuota di akun DeepL-mu; sementara itu "
+                                     "dipakai AI atau Google Translate.")
                 if gagal.startswith("HTTP") or "kuota" in gagal:
                     raise _dibatasi(m, st, gagal)
                 _mesin_simpan(st)
@@ -312,32 +322,52 @@ def kunci_istilah(teks, daftar, ist):
 
 
 def deepl_cek_key(key=None):
-    """Periksa key DeepL lewat /v2/usage (tidak memakai kuota). -> {"ok", "jenis" Free/Pro, "pakai", "batas", "pesan"}.
-    Key berakhiran ':fx' = DeepL API Free (api-free.deepl.com), selain itu Pro (api.deepl.com)."""
+    """Periksa key DeepL lewat /v2/usage (tidak memakai kuota). Hasil disimpan di mesin_status.json (ditampilkan di
+    kartu Mesin). -> {"ok", "jenis" Free/Pro, "pakai", "batas", "pesan", "waktu"}.
+    Key berakhiran ':fx' = DeepL API Free (api-free.deepl.com), selain itu Pro (api.deepl.com). Batas akun bisa
+    bulanan atau seumur akun (akun baru), jadi tidak disebut 'bulan ini'."""
     key = (key if key is not None else SET.get("deepl_key", "")).strip()
     if not key:
         return {"ok": False, "pesan": "Key DeepL belum diisi."}
     jenis = "Free" if key.endswith(":fx") else "Pro"
     base = "https://api-free.deepl.com" if jenis == "Free" else "https://api.deepl.com"
     if os.environ.get("PENERJEMAH_TES"):
-        j, kode = {"character_count": 1200, "character_limit": 500000}, 200
+        kode = int(os.environ.get("PENERJEMAH_TES_DEEPL_KODE") or 200)
+        j = {"character_count": 1200, "character_limit": 500000}
     else:
         try:
             r = _http.get(base + "/v2/usage", headers={"Authorization": f"DeepL-Auth-Key {key}"}, timeout=10)
+            kode = r.status_code
+            j = r.json() if kode == 200 else {}
         except Exception as ex:
-            return {"ok": False, "jenis": jenis, "pesan": f"Key DeepL tersimpan, tapi belum bisa diperiksa ({ex.__class__.__name__})."}
-        kode = r.status_code
-        j = r.json() if kode == 200 else {}
-    if kode == 403:
+            kode, j = None, {"galat": ex.__class__.__name__}
+    if kode == 200:
+        pakai, batas = int(j.get("character_count") or 0), int(j.get("character_limit") or 0)
+        sisa = max(0, batas - pakai)
+        f = lambda n: f"{n:,}".replace(",", ".")
+        h = {"ok": True, "jenis": jenis, "pakai": pakai, "batas": batas,
+             "pesan": f"DeepL {jenis} aktif: terpakai {f(pakai)} dari {f(batas)} karakter, sisa {f(sisa)}."
+             if batas else f"DeepL {jenis} aktif."}
+        if batas and sisa <= 0:
+            h.update(ok=False, pesan=f"Kuota karakter akun DeepL {jenis} habis ({f(pakai)} dari {f(batas)}).")
+    elif kode == 403:
         salah = "Pro" if jenis == "Free" else "Free"
-        return {"ok": False, "jenis": jenis, "pesan": f"Key DeepL ditolak. Pastikan key-nya lengkap; key {jenis} tidak bisa "
-                                                      f"dipakai di layanan {salah}."}
-    if kode != 200:
-        return {"ok": False, "jenis": jenis, "pesan": f"Key DeepL tersimpan, tapi pemeriksaan gagal (HTTP {kode})."}
-    pakai, batas = int(j.get("character_count") or 0), int(j.get("character_limit") or 0)
-    sisa = max(0, batas - pakai)
-    return {"ok": True, "jenis": jenis, "pakai": pakai, "batas": batas,
-            "pesan": f"Key DeepL {jenis} aktif: sisa {sisa:,} dari {batas:,} karakter bulan ini.".replace(",", ".")}
+        h = {"ok": False, "jenis": jenis, "pesan": f"Key DeepL ditolak (403). Pastikan key-nya lengkap; key {jenis} "
+                                                   f"tidak bisa dipakai di layanan {salah}."}
+    elif kode == 456:
+        h = {"ok": False, "jenis": jenis, "pesan": "Kuota karakter akun DeepL habis (456)."}
+    elif kode is None:
+        h = {"ok": False, "jenis": jenis, "pesan": f"DeepL belum bisa diperiksa ({j.get('galat')}); periksa internet lalu coba lagi."}
+    else:
+        h = {"ok": False, "jenis": jenis, "pesan": f"Pemeriksaan key DeepL gagal (HTTP {kode})."}
+    h["waktu"] = int(time.time())
+    try:
+        st = _mesin_st()
+        st["deepl_akun"] = dict(h, sidik=hashlib.sha1(key.encode()).hexdigest()[:10])
+        _mesin_simpan(st)
+    except Exception:
+        pass
+    return h
 
 
 def _topeng_mesin(teks, pola, m, ist=None):

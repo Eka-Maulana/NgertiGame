@@ -1700,7 +1700,6 @@ def atur_mesin(opsi):
             if v and len(v) < 20:
                 raise ValueError("Itu bukan API key (terlalu pendek). Salin seluruh key lalu tempel.")
             S[k] = v
-    cek_deepl = P.deepl_cek_key() if o.get("deepl_key") else None
     if "batas" in o:
         b = dict(S.get("mesin_batas_harian") or {})
         for m, v in (o["batas"] or {}).items():
@@ -1715,10 +1714,12 @@ def atur_mesin(opsi):
         st["blok"].pop(o["lepas_jeda"], None)
         P._mesin_simpan(st)
     P.simpan_pengaturan()
-    info = mesin_info()
-    if cek_deepl:
-        info["cek_deepl"] = cek_deepl
-    return info
+    return mesin_info()
+
+
+def deepl_periksa():
+    """Periksa key DeepL tersimpan (jenis Free/Pro, sisa karakter, atau galat 403/456). Dijalankan di latar."""
+    return {"cek": P.deepl_cek_key(), "info": mesin_info()}
 
 
 # ---------------------------------------------------------------- pengaturan lanjutan (inti Rust, verifikasi, penyimpanan, APK web)
@@ -2249,7 +2250,7 @@ _BOLEH_LATAR = ("porting_daftar", "porting_periksa", "plugin_daftar", "daftar_ka
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
-                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda")
+                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa")
 
 
 def latar_mulai(nama, args=None):
@@ -2493,7 +2494,7 @@ def plugin_hapus(pid):
 _BOLEH = {"porting_daftar": porting_daftar, "porting_periksa": porting_periksa, "plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
           "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
-          "mesin_info": mesin_info, "atur_mesin": atur_mesin, "penyedia_lain_daftar": penyedia_lain_daftar,
+          "mesin_info": mesin_info, "atur_mesin": atur_mesin, "deepl_periksa": deepl_periksa, "penyedia_lain_daftar": penyedia_lain_daftar,
           "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "atur_bahasa_sumber": atur_bahasa_sumber, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
           "gbr_daftar": gbr_daftar, "gbr_pratinjau": gbr_pratinjau, "gbr_ubah": gbr_ubah, "gbr_reset": gbr_reset, "gbr_hapus": gbr_hapus,
           "aktivitas_data": aktivitas_data, "aktivitas_hapus_riwayat": aktivitas_hapus_riwayat, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
