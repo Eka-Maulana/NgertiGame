@@ -577,6 +577,43 @@ def lapisan_apk_web(pr, ubah, opsi=None):
     return out
 
 
+def lapisan_apk_godot(pr, ubah, opsi=None):
+    """Game Godot dari APK (file lepas di assets/): pasang tombol layar NgertiGame + panel ATUR (autoload NgertiPad),
+    sama dengan APK hasil Porting. Game yang datanya di .pck dilewati. -> {rel: path} untuk ikut dikemas."""
+    opsi = opsi or {}
+    if pr.engine != "GODOT" or not getattr(pr, "root", None) or not gd_folder_lepas(pr.root):
+        return {}
+    rel_root = os.path.relpath(pr.root, pr.folder).replace(os.sep, "/")
+    rel_root = "" if rel_root == "." else rel_root + "/"
+    rel_pb = rel_root + "project.binary"
+    asal = ubah.get(rel_pb) or os.path.join(pr.root, "project.binary")
+    if not os.path.isfile(asal):
+        return {}
+    pasang = opsi.get("pad_godot")
+    if pasang is None:
+        pasang = tanya("Pasang tombol layar NgertiGame (gamepad + panel ATUR) di APK Godot? (y/n)", "y").lower().startswith("y")
+    if not pasang:
+        return {}
+    versi = GdSumber(pr, bersih=False).versi
+    try:
+        pb = godot_ecfg_tambah(_baca_byte(asal), "autoload/NgertiPad", "*res://ngerti_pad.gd", versi)
+    except (ValueError, struct.error) as e:
+        print(f"  [i] Tombol layar Godot dilewati: {e}")
+        return {}
+    skrip = (GD_PAD_4 if versi >= 4 else GD_PAD_3).replace("__TATA__", json.dumps(rapikan_tata(opsi.get("tata_letak"))))
+    d = os.path.join(pr.kerja, "_lapisan_apk_godot")
+    shutil.rmtree(d, ignore_errors=True)
+    out = {}
+    for rel, data in ((rel_pb, pb), (rel_root + "ngerti_pad.gd", skrip.encode("utf-8"))):
+        f = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, "wb") as fh:
+            fh.write(data)
+        out[rel] = f
+    print(f"  Tombol layar NgertiGame dipasang (Godot {versi}): gamepad + panel ATUR di dalam game.")
+    return out
+
+
 def aksi_kemas_apk(pr):
     """Bangun APK baru (atau .apks + OBB) dari APK asli + file yang diubah, lalu tanda tangani."""
     f_info = os.path.join(pr.folder, APK_INFO)
@@ -593,6 +630,8 @@ def aksi_kemas_apk(pr):
     ubah = apk_berubah(pr, info)
     if pr.engine == "RENPY" and not renpy_loader_rpyc_apk(pr, ubah):
         return False
+    if pr.engine == "RENPY":
+        renpy_menu_apk(pr, ubah)
     kompres = getattr(pr, "kompres_apk", None)
     f_kom = os.path.join(pr.kerja, "kompres", "pakai_apk.json")
     if kompres is None and os.path.exists(f_kom):
@@ -601,6 +640,7 @@ def aksi_kemas_apk(pr):
             print(f"  Memakai {len(kompres)} file media hasil kompres sebelumnya.")
     kompres = kompres or {}
     ubah.update(lapisan_apk_web(pr, ubah))
+    ubah.update(lapisan_apk_godot(pr, ubah))
     if not ubah and not kompres:
         print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).")
         return False

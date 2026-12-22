@@ -71,6 +71,125 @@ init -999 python:
 '''
 
 
+RPY_MENU = "ngerti_menu.rpy"
+# Menu NgertiGame untuk APK Ren'Py (Porting & APK hasil terjemahan): tombol kecil di pojok layar -> panel berisi
+# Buka galeri (gambar CG, replay adegan, syarat Gallery) dan pindah letak tombol. Ditulis kompatibel Ren'Py 7
+# (Python 2) dan 8 (Python 3); dikompilasi jadi .rpyc saat APK dibuat karena Ren'Py Android tidak membaca .rpy.
+RPY_MENU_ISI = u"""# Dibuat otomatis oleh NgertiGame: menu kecil (Buka galeri). Hapus file ini untuk melepasnya.
+init 999 python:
+    _NGM_LETAK = [(1.0, 0.0), (0.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.5, 0.0)]
+    _NGM_HURUF = "DejaVuSans.ttf"
+
+    def _ngm_buka_galeri():
+        n = 0
+        try:
+            dilihat = renpy.game.persistent._seen_images
+            for k in list(renpy.display.image.images.keys()):
+                if not dilihat.get(k):
+                    dilihat[k] = True
+                    n += 1
+        except Exception:
+            pass
+        try:
+            label = renpy.game.persistent._seen_ever
+            for l in renpy.get_all_labels():
+                if isinstance(l, (str, type(u""))) and not label.get(l):
+                    label[l] = True
+        except Exception:
+            pass
+        g = 0
+        try:
+            for v in list(globals().values()):
+                tombol = getattr(v, "buttons", None)
+                if type(v).__name__ != "Gallery" or not isinstance(tombol, dict):
+                    continue
+                g += 1
+                for b in tombol.values():
+                    if isinstance(getattr(b, "conditions", None), list):
+                        b.conditions = []
+                    for i in getattr(b, "images", None) or []:
+                        if isinstance(getattr(i, "conditions", None), list):
+                            i.conditions = []
+        except Exception:
+            pass
+        return n, g
+
+    def _ngm_buka():
+        n, g = _ngm_buka_galeri()
+        persistent._ngm_galeri = True
+        try:
+            renpy.save_persistent()
+        except Exception:
+            pass
+        renpy.notify(u"Galeri dibuka (%d gambar baru%s)" % (n, u", %d galeri" % g if g else u""))
+        renpy.restart_interaction()
+
+    def _ngm_pindah():
+        persistent._ngm_letak = ((persistent._ngm_letak or 0) + 1) % len(_NGM_LETAK)
+        renpy.restart_interaction()
+
+    def _ngm_tombol_teks(teks, aksi, besar=26):
+        ui.textbutton(teks, clicked=aksi, xminimum=360, xpadding=18, ypadding=10, background=Solid("#2a2a2aee"),
+                      hover_background=Solid("#4a6ea8ee"), text_font=_NGM_HURUF, text_size=besar,
+                      text_color="#ffffff", text_hover_color="#ffffff", text_xalign=0.5)
+
+    def _ngm_layar_tombol(**kw):
+        xa, ya = _NGM_LETAK[(persistent._ngm_letak or 0) % len(_NGM_LETAK)]
+        ui.textbutton(u"\\u2261", clicked=Show("ngerti_panel"), xalign=xa, yalign=ya, xoffset=-8 if xa == 1.0 else 8,
+                      yoffset=-8 if ya == 1.0 else 8, xpadding=14, ypadding=2, background=Solid("#00000077"),
+                      hover_background=Solid("#4a6ea8aa"), text_font=_NGM_HURUF, text_size=30,
+                      text_color="#ffffffcc", text_hover_color="#ffffff")
+
+    def _ngm_layar_panel(**kw):
+        ui.button(clicked=Hide("ngerti_panel"), background=Solid("#00000088"), hover_background=Solid("#00000088"),
+                  xfill=True, yfill=True)
+        ui.null()
+        ui.frame(xalign=0.5, yalign=0.5, background=Solid("#111111f2"), xpadding=34, ypadding=26)
+        ui.vbox(spacing=12)
+        ui.text(u"Menu NgertiGame", font=_NGM_HURUF, size=30, color="#ffffff", xalign=0.5)
+        if persistent._ngm_galeri:
+            ui.text(u"Galeri sudah dibuka", font=_NGM_HURUF, size=18, color="#9fd49f", xalign=0.5)
+        _ngm_tombol_teks(u"Buka galeri", Function(_ngm_buka))
+        _ngm_tombol_teks(u"Pindah letak tombol \\u2261", Function(_ngm_pindah))
+        _ngm_tombol_teks(u"Tutup", Hide("ngerti_panel"))
+        ui.close()
+
+    def _ngm_jaga():
+        try:
+            if not renpy.get_screen("ngerti_tombol"):
+                renpy.show_screen("ngerti_tombol")
+        except Exception:
+            pass
+
+    def _ngm_setelah_muat():
+        if persistent._ngm_galeri:
+            _ngm_buka_galeri()
+
+    try:
+        renpy.define_screen("ngerti_tombol", _ngm_layar_tombol, zorder="1000")
+        renpy.define_screen("ngerti_panel", _ngm_layar_panel, modal="True", zorder="1001")
+        if isinstance(getattr(config, "always_shown_screens", None), list):
+            config.always_shown_screens.append("ngerti_tombol")
+        else:
+            config.interact_callbacks.append(_ngm_jaga)
+        config.after_load_callbacks.append(_ngm_setelah_muat)
+        _ngm_setelah_muat()
+    except Exception:
+        pass      # menu gagal dipasang: game tetap jalan tanpa menu
+"""
+
+
+def renpy_menu_rpyc(templat_list):
+    """Kompilasi RPY_MENU_ISI jadi .rpyc dengan format salah satu .rpyc game. -> (bytes, rel_contoh) atau (None, galat)."""
+    galat = []
+    for rel, path in templat_list:
+        try:
+            return renpy_buat_rpyc(path, RPY_MENU_ISI, RPY_MENU, prioritas=999), rel
+        except Exception as e:
+            galat.append(f"{rel}: {e}")
+    return None, "; ".join(galat[:3]) or "tidak ada .rpyc game"
+
+
 # ---------- arsip RPA ----------
 def _codecs_encode(s, enc="utf-8"):
     return s.encode(enc)
@@ -743,7 +862,7 @@ def renpy_buat_rpyc(templat_rpyc, sumber_rpy, nama_rpy, prioritas=-999):
     def nama_node(n):
         if isinstance(nama_contoh, tuple) and nama_contoh:
             return (fn, stamp, n)
-        return _seperti(contoh_fn, "tl_indonesia_loader_%d_%d" % (stamp, n))
+        return _seperti(contoh_fn, "%s_%d_%d" % (os.path.splitext(nama_rpy)[0], stamp, n))
 
     py = _kelas_keluar(t_py)()
     py._st = _ganti_state(t_py._rek_st, {"code": pc, "filename": fn, "linenumber": baris_kode - 1,
@@ -794,3 +913,28 @@ def renpy_loader_rpyc_apk(pr, ubah):
     for g in galat[:3]:
         print("      " + g[:200])
     return False
+
+
+def renpy_menu_apk(pr, ubah, opsi=None):
+    """Kemas APK Ren'Py: tambahkan menu NgertiGame (Buka galeri) sebagai ngerti_menu.rpyc di folder game/.
+    Ditanya sekali (bawaan ya). Gagal dikompilasi = APK tetap dibuat tanpa menu."""
+    opsi = opsi or {}
+    pasang = opsi.get("menu_renpy")
+    if pasang is None:
+        pasang = tanya("Pasang menu NgertiGame (Buka galeri) di APK? (y/n)", "y").lower().startswith("y")
+    if not pasang:
+        return False
+    contoh = [(rel, path) for rel, path, jenis in renpy_skrip(pr) if jenis == "rpyc"]
+    isi, ket = renpy_menu_rpyc(contoh)
+    if isi is None:
+        print(f"  [!] Menu NgertiGame tidak bisa dikompilasi ({ket[:200]}); APK dibuat tanpa menu.")
+        return False
+    game = ci(pr.root, "game")
+    rel_game = os.path.relpath(game, pr.folder).replace(os.sep, "/")
+    out = os.path.join(pr.kerja, "_rpyc_apk", RPY_MENU + "c")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "wb") as f:
+        f.write(isi)
+    ubah[rel_game + "/" + RPY_MENU + "c"] = out
+    print(f"  Menu NgertiGame dipasang: tombol ≡ di pojok layar, isi Buka galeri (format {ket}).")
+    return True
