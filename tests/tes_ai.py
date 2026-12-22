@@ -535,6 +535,8 @@ assert "Traceback" not in out and "AI habis/tak bisa dipakai: progres aman" in o
 unik = {e["original"] for e in jadi}                                # 2 batch x 2 teks unik (baris kembar ikut terisi)
 assert len(unik) == 4 and any(not e["translation"] for e in data["entries"] if e["original"].strip()), len(unik)
 assert batch["n"] == 3, batch                                       # berhenti setelah kuota habis, tidak terus mengirim
+assert P.AKHIR_TL.get("habis") and P.AKHIR_TL.get("kosong", 0) > 0 and P.AKHIR_TL.get("ok", 0) > 0 \
+    and not P.AKHIR_TL.get("tanpa_hasil"), (P.AKHIR_TL, out[-1800:])  # bahan notifikasi akhir
 assert P.baca_lanjut_kuota() and os.path.exists(P.file_lanjut_kuota()) and "Lanjut nanti" in out, out[-1500:]
 log = os.path.join(pr.kerja, "error.log")
 assert not os.path.exists(log) or "habis" in open(log, encoding="utf-8").read()

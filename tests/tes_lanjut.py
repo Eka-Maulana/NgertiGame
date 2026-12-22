@@ -562,6 +562,67 @@ while _t.time() < _batas and not _K.selesai:
     _t.sleep(0.05)
 ok("antrean: tugas berikutnya jalan setelah tugas 1 selesai; status 'berjalan' yang tertinggal dibetulkan")
 
+# notifikasi akhir: dihitung app_api (JSON asli lewat panggil), sesuai hasil sebenarnya
+_tunggu = _t.time() + 10
+while _t.time() < _tunggu and not (_K.selesai and not _K.pindah):
+    _t.sleep(0.05)
+_K.antre, _K.batal, _K.pindah, _K.selesai = [], False, False, True
+_K.judul, _K.galat = "Game A", None
+P.AKHIR_TL.clear()
+P.hapus_lanjut_kuota()
+_K.t_mulai = _t.time()
+_r = json.loads(_A.panggil("ringkas_proses"))
+assert _r["ok"] and _r["hasil"]["galat"] is None, _r          # None tetap null (dulu terbaca teks "None" = "Ada masalah")
+assert _r["hasil"]["akhir"] == {"jenis": "ok", "atas": "Selesai ✓ Game A", "bawah": "Ketuk untuk melihat hasilnya."}, _r
+_K.galat = "dibatalkan"
+assert _A.pesan_akhir()["jenis"] == "henti"
+_K.galat = "ValueError: list index out of range\nTraceback ..."
+_pa = _A.pesan_akhir()
+assert _pa["jenis"] == "gagal" and "tak terduga (ValueError)" in _pa["bawah"] and "Traceback" not in _pa["bawah"], _pa
+_K.galat = "[ERROR] Folder game tidak ditemukan."
+assert _A.pesan_akhir()["bawah"] == "Folder game tidak ditemukan."
+_K.galat = None
+P.AKHIR_TL.update({"ok": 0, "kosong": 50, "tanpa_hasil": True, "sebab": "dibatasi per menit"})
+_pa = _A.pesan_akhir()
+assert _pa["jenis"] == "tanpa_hasil" and "dibatasi per menit" in _pa["bawah"], _pa
+P.AKHIR_TL.update({"ok": 40, "kosong": 10, "tanpa_hasil": False})
+assert _A.pesan_akhir()["jenis"] == "catatan" and "10 teks" in _A.pesan_akhir()["bawah"]
+# catatan lanjut-kuota LAMA (proses lain) tidak membuat proses yang berhasil tampak "kuota habis"
+class _PrL:
+    folder = os.path.join(R, "_lanjut_notif"); nama = "Game A"
+os.makedirs(_PrL.folder, exist_ok=True)
+_lo = P.SET.get("lanjut_otomatis", True)
+P.SET["lanjut_otomatis"] = True
+try:
+    P.catat_lanjut_kuota(_PrL)
+    _lama = _t.time() - 3600
+    os.utime(P.file_lanjut_kuota(), (_lama, _lama))
+    P.AKHIR_TL.update({"ok": 50, "kosong": 0})
+    assert _A.pesan_akhir()["jenis"] == "ok", _A.pesan_akhir()
+    P.catat_lanjut_kuota(_PrL)                                   # dibuat proses ini, terjemahan beres -> cek tertunda
+    _pa = _A.pesan_akhir()
+    assert _pa["jenis"] == "catatan" and "belum dicek" in _pa["bawah"], _pa
+    P.AKHIR_TL.update({"ok": 20, "kosong": 30})
+    _pa = _A.pesan_akhir()
+    assert _pa["jenis"] == "kuota" and _pa["atas"] == "Kuota AI habis: Game A", _pa
+finally:
+    P.hapus_lanjut_kuota()
+    P.SET["lanjut_otomatis"] = _lo
+    P.AKHIR_TL.clear()
+# thread proses baru yang belum start() bukan "berhenti tanpa kabar"
+_K.selesai, _K.galat = False, None
+_K.thread = threading.Thread(target=lambda: None)
+_A._pulihkan_status()
+assert not _K.selesai and _K.galat is None, _K.galat
+_K.selesai = True
+# sys.exit() / sys.exit(0) di dalam proses = selesai biasa
+_K.selesai, _K.galat = False, None
+def _keluar_biasa():
+    sys.exit(0)
+_A._jalankan(_keluar_biasa)
+assert _K.selesai and _K.galat is None, _K.galat
+ok("notifikasi akhir: selesai/catatan/kuota/tanpa hasil/gagal sesuai hasil; None bukan galat; lanjut-kuota lama diabaikan")
+
 # ---------- Indeks SQLite proyek.db + halaman ----------
 class _PrDb:
     engine, nama, varian = "MV", "DB", ""

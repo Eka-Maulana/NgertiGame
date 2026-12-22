@@ -874,6 +874,7 @@ MAKS_KELUAR = 8192                  # batas token keluaran eksplisit (Gemini, Op
 GROQ_SUHU_MAKS = 0.2                # Groq: suhu 0-0.2 agar struktur balasan konsisten
 CONTOH_JSON_OAI = (' Balas sebagai JSON, contoh: {"hasil": [{"id": 1, "t": "terjemahan baris 1"}, '
                    '{"id": 2, "t": "terjemahan baris 2"}]}')
+AKHIR_TL = {}   # hasil Terjemahkan terakhir untuk notifikasi akhir: {"ok", "kosong", "tanpa_hasil", "sebab", "habis"}
 RUTE = {"model": Counter(), "provider": Counter(), "turun": Counter()}     # OpenRouter: model & provider yang SEBENARNYA melayani
 _kunci_rute = threading.Lock()
 

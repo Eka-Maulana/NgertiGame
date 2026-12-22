@@ -780,6 +780,7 @@ class _Kerja:
         self.diambil = threading.Event()   # tampilan sudah membaca akhir proses (sebelum antrean lanjut)
         self.pindah = False            # sedang berpindah ke pekerjaan antrean berikutnya
         self.log = []                  # keluaran terakhir semua proses (untuk "Kirim log")
+        self.t_mulai = 0.0             # waktu proses terakhir dimulai (catatan lanjut-kuota milik proses ini?)
 
 
 K = _Kerja()
@@ -963,7 +964,8 @@ def _jalankan(fn, *args):
         K.galat = "dibatalkan"
         print("\n(dibatalkan)")
     except SystemExit as e:
-        K.galat = str(e) or "berhenti"
+        if e.code not in (None, 0):            # sys.exit() / sys.exit(0) = selesai biasa, bukan masalah
+            K.galat = str(e) or "berhenti"
     except RuntimeError as e:                 # masalah yang sudah dijelaskan program: cukup pesannya
         K.galat = str(e)
         print(f"\n[ERROR] {e}")
@@ -1026,7 +1028,10 @@ def _pulihkan_status():
     pernah selesai -> status dibetulkan dan antrean dilanjutkan, jadi tugas baru tidak tertahan selamanya."""
     mulai_antre = False
     with K.kunci:
-        if not K.selesai and K.thread is not None and not K.thread.is_alive():
+        t = K.thread
+        # ident None = thread proses baru belum sempat start(): bukan thread yang mati. Dulu jeda sesaat antara
+        # 'selesai = False' dan start() di mulai() bisa terbaca sebagai "proses berhenti tanpa kabar".
+        if not K.selesai and t is not None and t.ident is not None and not t.is_alive():
             K.selesai = True
             K.galat = K.galat or "proses berhenti tanpa kabar"
             K.tanya = None
@@ -1185,11 +1190,17 @@ def mulai(jenis, arg=None, judul="", _antre=False):
         K.keluaran, K.tanya, K.jawaban, K.hasil, K.galat, K.batal = [], None, None, None, None, False
         K.menu, K.progres, K.status, K.sejak = None, None, "", []
         K.judul, K.baris_akhir = str(judul or ""), ""
+        K.t_mulai = time.time()
+        try:
+            P.AKHIR_TL.clear()
+        except AttributeError:
+            pass
+        t = threading.Thread(target=_jalankan, args=(_tugas, jenis, arg), daemon=True, name="kerja")
+        K.thread = t                     # dipasang bersama 'selesai = False' (lihat _pulihkan_status)
         K.selesai = False
     P.BERHENTI = threading.Event()       # baru tiap proses: sisa pekerja proses lama tidak ikut terhenti/terlepas
     P.KOLAM = None                       # key / penyedia utama yang baru diubah langsung terpakai
-    K.thread = threading.Thread(target=_jalankan, args=(_tugas, jenis, arg), daemon=True, name="kerja")
-    K.thread.start()
+    t.start()
     return True
 
 
@@ -1210,6 +1221,62 @@ def ambil():
 def _mnt(d):
     d = int(d or 0)
     return f"{d // 60} mnt" if d >= 90 else f"{d} dtk"
+
+
+def _galat_ramah(g):
+    """Galat untuk notifikasi: satu kalimat yang bisa dibaca, bukan jejak teknis."""
+    baris = [x.strip() for x in str(g or "").splitlines() if x.strip()]
+    t = re.sub(r"^\[ERROR\]\s*", "", baris[0]) if baris else ""
+    if not t:
+        return "Proses berhenti. Buka aplikasi untuk melihat rinciannya."
+    if t == "proses berhenti tanpa kabar":
+        return "Proses berhenti tanpa kabar. Buka aplikasi untuk melihat lognya."
+    m = re.match(r"^([A-Z][A-Za-z]*(?:Error|Exception|Interrupt|Exit))\b:?\s*(.*)$", t)
+    if m:                                       # pengecualian tak terduga (bukan pesan yang sudah dijelaskan program)
+        return f"Terjadi kesalahan tak terduga ({m.group(1)}). Buka aplikasi untuk melihat rinciannya."
+    return t if len(t) <= 220 else t[:217].rstrip() + "…"
+
+
+def _lanjut_dari_proses_ini():
+    """Jam lanjut otomatis bila catatan lanjut-kuota DIBUAT oleh proses yang baru selesai, selain itu None.
+    Catatan lama (proses lain/kemarin) tidak boleh membuat proses yang berhasil tampak 'kuota habis'."""
+    try:
+        d = lanjut_kuota_info()
+        if not d or os.path.getmtime(P.file_lanjut_kuota()) < (K.t_mulai or 0) - 1:
+            return None
+        return d.get("jam") or ""
+    except Exception:
+        return None
+
+
+def pesan_akhir():
+    """Isi notifikasi saat proses selesai: {"jenis": ok|catatan|kuota|tanpa_hasil|henti|gagal, "atas", "bawah"}.
+    Dihitung di sini (satu sumber) supaya notifikasi sama dengan hasil yang tampil di aplikasi."""
+    judul = K.judul or "Proses"
+    g = (K.galat or "").strip()
+    if g == "dibatalkan":
+        return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": "Jalankan lagi untuk melanjutkan dari posisi terakhir."}
+    if g:
+        return {"jenis": "gagal", "atas": f"Ada masalah: {judul}", "bawah": _galat_ramah(g)}
+    a = dict(getattr(P, "AKHIR_TL", None) or {})
+    if a.get("dihentikan"):
+        return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": "Jalankan lagi untuk melanjutkan dari posisi terakhir."}
+    if a.get("tanpa_hasil"):
+        sebab = f": sebagian besar permintaan {a['sebab']}" if a.get("sebab") else ""
+        return {"jenis": "tanpa_hasil", "atas": f"Selesai tanpa hasil: {judul}",
+                "bawah": f"Tidak ada baris yang berhasil diterjemahkan{sebab}. Buka aplikasi untuk melihat sarannya."}
+    jam = _lanjut_dari_proses_ini()
+    if jam is not None and "kosong" in a and not a["kosong"]:      # terjemahan beres, cek kualitas yang tertunda
+        return {"jenis": "catatan", "atas": f"Selesai dengan catatan: {judul}",
+                "bawah": "Semua teks sudah diterjemahkan. Sebagian belum dicek kualitasnya karena kuota AI habis; "
+                         "pengecekan dilanjutkan otomatis setelah kuota pulih" + (f" (±{jam})." if jam else ".")}
+    if jam is not None:
+        return {"jenis": "kuota", "atas": f"Kuota AI habis: {judul}",
+                "bawah": "Progres aman. Sisanya dilanjutkan otomatis setelah kuota pulih" + (f" (±{jam})." if jam else ".")}
+    if a.get("kosong"):
+        return {"jenis": "catatan", "atas": f"Selesai dengan catatan: {judul}",
+                "bawah": f"{a['kosong']} teks belum diterjemahkan. Jalankan lagi untuk melanjutkan."}
+    return {"jenis": "ok", "atas": f"Selesai ✓ {judul}", "bawah": "Ketuk untuk melihat hasilnya."}
 
 
 def ringkas_proses():
@@ -1233,6 +1300,11 @@ def ringkas_proses():
             r["teks"] = (r["teks"] + " · " if r["teks"] else "") + st
         if not r["teks"]:
             r["teks"] = K.baris_akhir
+        if r["selesai"]:
+            try:
+                r["akhir"] = pesan_akhir()
+            except Exception:
+                pass
         if r["persen"] is None and not K.selesai:          # mis. kompres: "  500/1609  (01:17)"
             m = re.match(r"\s*(\d+)/(\d+)\b", K.baris_akhir or "")
             if m and int(m.group(2)) > 0:

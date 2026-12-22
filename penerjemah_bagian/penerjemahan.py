@@ -1474,6 +1474,7 @@ def _terjemah(pr, paksa, alasan, lama):
     stat = {"gagal": 0, "henti": False, "habis": False}
     tot = {"ok": 0, "miss": 0, "model": Counter()}
     rv = {"ok": False}
+    terisi_awal = sum(1 for e in entries if e["original"].strip() and e["translation"].strip())
 
     mode_gerbang = str(SET.get("gerbang_batch", "longgar") or "mati").lower()
     gerbang = {"beruntun": 0, "lolos": 0, "kunci": threading.Lock(), "uji": threading.Event()}
@@ -1724,6 +1725,11 @@ def _terjemah(pr, paksa, alasan, lama):
     laporan_periksa(pr, entries, pola)
     kosong = sum(1 for e in entries if e["original"].strip() and not e["translation"].strip()
                  and not (e.get("dirujuk") and not e.get("boleh")))
+    # baris yang benar-benar terisi selama proses ini: hitungan batch bisa kurang bila kuota habis memutus
+    # pengumpulan hasil sebelum batch yang sudah jadi sempat dihitung (dulu bisa tampil "Selesai tanpa hasil")
+    terisi_baru = sum(1 for e in entries if e["original"].strip() and e["translation"].strip()) - terisi_awal
+    if terisi_baru > tot["ok"]:
+        tot["ok"] = terisi_baru
     akhir = [f"{'Durasi':<14}: {fmt_waktu(time.time() - t_awal)}",
              f"{'Diterjemahkan':<14}: {tot['ok']} teks" + (f"  |  terlewat: {tot['miss']}" if tot["miss"] else "")]
     if tot["model"]:
@@ -1758,6 +1764,9 @@ def _terjemah(pr, paksa, alasan, lama):
         akhir.insert(0, "Tidak ada baris yang berhasil diterjemahkan" + (f": sebagian besar permintaan {sebab}." if sebab else ".")
                      + " Jalankan Cek AI untuk melihat model yang siap, tambah key penyedia lain, atau coba lagi nanti.")
     UI.kotak("Dihentikan" if dihentikan else ("Selesai tanpa hasil" if tanpa_hasil else "Selesai"), akhir)
+    AKHIR_TL.clear()
+    AKHIR_TL.update({"ok": tot["ok"], "kosong": kosong, "tanpa_hasil": tanpa_hasil, "habis": bool(stat["habis"]),
+                     "dihentikan": bool(dihentikan), "sebab": galat_utama() if tanpa_hasil else ""})
 
 
 def pilih_sampel(wakil, entries, topeng_dari, n=30):
