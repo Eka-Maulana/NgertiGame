@@ -166,6 +166,7 @@ def _pasang_tampilan():
         m = re.search(r"\[Limit/menit\]\s*(\S+?):(\S+) istirahat ~(\d+)", str(pesan))
         if m:                                   # tidak membanjiri layar: jadi status singkat di kartu progres
             K.status = f"{m.group(2).split('/')[-1]} sedang dibatasi ~{m.group(3)} dtk, model lain dipakai"
+            K.status_t = time.time()
             return
         info_asli(pesan)
 
@@ -1159,16 +1160,18 @@ def ringkas_proses():
     """Ringkasan TANPA mengambil keluaran (untuk notifikasi di latar belakang)."""
     with K.kunci:
         pg, st = K.progres, K.status
+        if st and time.time() - getattr(K, "status_t", 0) > 90:   # pesan limit lama tidak menempel selamanya
+            st = ""
         r = {"judul": K.judul, "selesai": K.selesai and not K.pindah, "tanya": K.tanya is not None, "berhenti": bool(K.batal),
              "nomor": K.nomor, "belum_diambil": K.selesai and not K.diambil.is_set(),
              "antre": len(K.antre),
              "galat": K.galat if K.selesai else None, "persen": None, "teks": ""}
         if pg:
             r["persen"] = int(pg.get("persen") or 0)
-            t = f"{pg.get('teks', 0)}/{pg.get('total', 0)} teks"
+            t = f"{pg.get('teks', 0)}/{pg.get('total', 0)} {pg.get('satuan') or 'teks'}"
             if pg.get("sisa") is not None:
                 t += f" · sisa ±{_mnt(pg['sisa'])}"
-            r["teks"] = (pg.get("judul") or "") + (": " if pg.get("judul") else "") + t
+            r["teks"] = (pg.get("judul") or "") + (": " if pg.get("judul") else "") + t + (f" · {pg['ket']}" if pg.get("ket") else "")
         if st:
             r["teks"] = (r["teks"] + " · " if r["teks"] else "") + st
         if not r["teks"]:

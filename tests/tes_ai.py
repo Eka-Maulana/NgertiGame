@@ -310,6 +310,19 @@ try:
     k.sukses(k.kombinasi[0])
     assert not k.prov_macet("gemini") and not k.semua_macet()                 # satu yang berhasil: penyedia utama dipakai lagi
     ok("penyedia utama yang terus dibatasi tidak ditunggu terus: pindah ke penyedia lain")
+
+    # satu model saja (pengecek) yang terus dibatasi: berhenti setelah 3 kali, tidak berputar 40 kali (bisa 1,5 jam)
+    k = kolam(("O1", "openrouter", "ko1", "z-ai/glm-5.3:free"), ("Q1", "groq", "kq1", "llama-3.3-70b-versatile"))
+    HttpPalsu.jawab = lambda key, model, js: Jawab(429, {"error": {"message": "Rate limit exceeded. Please retry in 1s."}})
+    jeda_lama = P.SET.get("fase_jeda")
+    P.SET["fase_jeda"] = [0, 0, 0, 0, 0, 0]
+    t0 = time.time()
+    try:
+        (teks, label, st), log = panggil(hanya={"openrouter:z-ai/glm-5.3:free"})
+    finally:
+        P.SET["fase_jeda"] = jeda_lama
+    assert st == "HABIS" and len(kiriman) <= 3 and time.time() - t0 < 60, (st, kiriman, time.time() - t0)
+    ok("pengecek yang terus dibatasi: diserahkan ke pengecek lain setelah 3 kali, tidak menunggu lama")
 finally:
     P._http = http_lama
     os.environ["PENERJEMAH_TES"] = tes_lama

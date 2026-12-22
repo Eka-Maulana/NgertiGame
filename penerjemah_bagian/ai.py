@@ -1180,11 +1180,18 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         return t, "TES", "OK"
     hindari = set(hindari or ())
     blok, percobaan, mulai_tunggu = False, 0, None
+    gagal_beruntun, mulai_panggil = 0, time.time()
     henti = BERHENTI
     kolam = ambil_kolam()
     while percobaan < 40:
         if henti.is_set():
             raise KeyboardInterrupt
+        if hanya is not None and gagal_beruntun >= SET.get("maks_gagal_hanya", 3):
+            # satu model saja (pengecek): terus dibatasi/gagal -> serahkan ke pemanggil (ganti pengecek), jangan
+            # menunggu sampai 40 percobaan (bisa 1,5 jam bila tiap limit ~150 dtk)
+            return None, None, ("BLOK" if blok else "HABIS")
+        if time.time() - mulai_panggil > SET.get("maks_panggil", 900):
+            return None, None, ("BLOK" if blok else "HABIS")
         c, tunggu = kolam.pilih(hindari, hanya)
         if c is None and tunggu is None:
             return None, None, ("BLOK" if blok else "HABIS")
@@ -1205,6 +1212,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         finally:
             kolam.lepas(c)
         if st != "OK" or _tolak(teks, baris):
+            gagal_beruntun += 1
             if hasattr(kolam, "gagal_prov"):
                 kolam.gagal_prov(c)
         if st == "OK":
