@@ -111,8 +111,41 @@ def _sidik_poles(es, ids, sumber_tujuan):
                         .encode("utf-8")).hexdigest()[:12]
 
 
+def _kunci_baris(e):
+    return str(e.get("id") or f"{e.get('file', '')}|{e.get('path', '')}")
+
+
+def _sidik_baris(teks):
+    return hashlib.sha1(str(teks or "").encode("utf-8")).hexdigest()[:10]
+
+
+def _muat_status_poles(pr, es, ids, sumber_tujuan):
+    """Status per baris {kunci: sidik teks saat terakhir dipoles}. Dulu dicatat per potongan ("i0-iN") dan hanya di akhir
+    proses, jadi Poles yang terhenti (aplikasi ditutup, dimatikan sistem) mulai lagi dari awal, dan batas potongan bergeser
+    begitu ada baris baru yang diterjemahkan. Catatan lama diubah otomatis."""
+    try:
+        st = baca_json(_file_poles(pr)) if os.path.exists(_file_poles(pr)) else {}
+    except Exception:
+        st = {}
+    if not isinstance(st.get("baris"), dict):
+        st["baris"] = {}
+    lama = st.pop("selesai", None)
+    if isinstance(lama, dict):
+        for k, sidik in lama.items():
+            try:
+                a, b = (int(x) for x in k.split("-"))
+            except ValueError:
+                continue
+            pot = [i for i in ids if a <= i <= b]
+            if pot and sidik and sidik == _sidik_poles(es, pot, sumber_tujuan):
+                for i in pot:
+                    st["baris"][_kunci_baris(es[i])] = _sidik_baris(baris_dipoles(es[i], sumber_tujuan))
+    return st
+
+
 def poles_terjemahan(pr, paksa_ulang=False):
-    """Poles semua baris dialog/pilihan yang sudah berbahasa tujuan. -> ringkasan dict atau None."""
+    """Poles semua baris dialog/pilihan yang sudah berbahasa tujuan. Progres disimpan per baris selama proses berjalan,
+    jadi Poles yang terhenti melanjutkan dari baris yang belum dipoles. -> ringkasan dict atau None."""
     global KOLAM
     data = muat_entries(pr)
     if not data:
@@ -121,19 +154,40 @@ def poles_terjemahan(pr, paksa_ulang=False):
     es = data["entries"]
     pola = pola_engine(pr)
     sumber_tujuan = sumber_setara_tujuan(es)
-    st = {}
-    try:
-        st = baca_json(_file_poles(pr)) if os.path.exists(_file_poles(pr)) and not paksa_ulang else {}
-    except Exception:
-        st = {}
-    st.setdefault("selesai", {})
     ids = [i for i, e in enumerate(es) if baris_dipoles(e, sumber_tujuan)]
     if not ids:
         print("Belum ada teks berbahasa " + nama_tujuan() + " yang bisa dipoles. Terjemahkan dulu, atau pilih "
               "bahasa sumber Indonesia di Pengaturan bila game ini aslinya sudah berbahasa Indonesia.")
         return {"potongan": 0, "dipoles": 0}
+    st = _muat_status_poles(pr, es, ids, sumber_tujuan)
+    sudah = lambda i: st["baris"].get(_kunci_baris(es[i])) == _sidik_baris(baris_dipoles(es[i], sumber_tujuan))
+    n_sudah = sum(1 for i in ids if sudah(i))
+    if paksa_ulang:
+        st["baris"], n_sudah = {}, 0
+    elif n_sudah:
+        sisa = len(ids) - n_sudah
+        print()
+        if sisa:
+            UI.menu("Poles terjemahan", [(None, [
+                ("1", f"Lanjutkan ({sisa} baris lagi)", "", "Baris yang sudah dipoles tidak diulang."),
+                ("2", "Mulai ulang dari awal", "", "Semua baris dipoles lagi; hasil poles sebelumnya tetap bisa dibatalkan di editor."),
+                ("0", "Batal")])],
+                status=[f"Sudah dipoles: {n_sudah} dari {len(ids)} baris ({100 * n_sudah // len(ids)}%)."])
+            j = tanya("Pilih", "1").strip()
+        else:
+            UI.menu("Poles terjemahan", [(None, [
+                ("2", "Mulai ulang dari awal", "", "Semua baris dipoles lagi."),
+                ("0", "Kembali")])],
+                status=[f"Semua {len(ids)} baris sudah dipoles. Baris yang terjemahannya berubah akan dipoles lagi otomatis."])
+            j = tanya("Pilih", "0").strip()
+        if j == "0" or (not sisa and j != "2"):
+            print("Semua baris sudah dipoles." if not sisa else "Dibatalkan.")
+            return {"potongan": 0, "dipoles": 0}
+        if j == "2":
+            st["baris"], n_sudah = {}, 0
+    todo_baris = [i for i in ids if not sudah(i)]
     potongan, kini, kunci = [], [], None
-    for i in ids:
+    for i in todo_baris:
         k = es[i].get("grup") or es[i].get("file") or ""
         if kini and (k != kunci or len(kini) >= POLES_UKURAN):
             potongan.append(kini)
@@ -142,12 +196,13 @@ def poles_terjemahan(pr, paksa_ulang=False):
         kini.append(i)
     if kini:
         potongan.append(kini)
-    todo = [p for p in potongan if st["selesai"].get(f"{p[0]}-{p[-1]}") != _sidik_poles(es, p, sumber_tujuan)]
+    todo = potongan
     if not todo:
-        print("Semua baris sudah dipoles. Ubah terjemahan atau pilih Poles ulang semua untuk memoles lagi.")
+        print("Semua baris sudah dipoles.")
         return {"potongan": 0, "dipoles": 0}
     ada_asli = not sumber_tujuan
     print(f"\n== POLES TERJEMAHAN: {pr.nama} ==\n{len(ids)} baris, {len(todo)} permintaan"
+          + (f" (lanjut: {n_sudah} baris sudah dipoles sebelumnya)" if n_sudah else "")
           + (" (game berbahasa " + nama_tujuan() + ": dipoles tanpa teks sumber, arti tidak diubah)" if sumber_tujuan
              else " (teks asli dipakai sebagai acuan arti)"))
     if os.environ.get("PENERJEMAH_TES") and not getattr(pr, "_tes_poles", False):
@@ -159,11 +214,48 @@ def poles_terjemahan(pr, paksa_ulang=False):
     cerita, _tokoh = baca_ringkasan(pr)
     cerita = "" if cerita.strip() == "CERITA: -" else cerita
     ist = baca_istilah(pr)
-    hasil, gagal = {}, 0
+    gagal, n_dipoles = 0, 0
+    per_jenis = Counter()
     BERHENTI.clear()
     prog = Progres("Memoles", len(todo), sum(len(p) for p in todo))
+    prog.satuan, prog.satuan_batch = "baris", "permintaan"
+    if n_sudah:
+        prog.ket = f"lanjut dari {n_sudah}/{len(ids)} baris"
     prog.mulai()
-    kunci_st = threading.Lock()
+    simpan_t = [time.time(), False]
+
+    def simpan(paksa=False):
+        """Simpan teks & status poles bertahap: hasil yang sudah jadi tidak hilang bila proses terhenti."""
+        if not simpan_t[1] or (not paksa and time.time() - simpan_t[0] < 15):
+            return
+        try:
+            simpan_teks(pr, data)
+            simpan_json(_file_poles(pr), st)
+            simpan_t[0], simpan_t[1] = time.time(), False
+        except OSError:
+            pass
+
+    def terapkan(pot, h):
+        nonlocal n_dipoles
+        for i, (baru, jenis, alasan) in h.items():
+            e = es[i]
+            sebelumnya = e.get("translation") or ""
+            sumber_lama = e.get("sumber") or ""
+            pl = e.get("poles") if isinstance(e.get("poles"), dict) else None
+            e["poles"] = {"jenis": jenis, "alasan": alasan,
+                          # dipoles lagi: 'lama' tetap teks sebelum poles pertama, jadi Batalkan kembali ke teks semula
+                          "lama": pl["lama"] if pl and e.get("sumber") == "poles" else
+                          (sebelumnya if sebelumnya.strip() else e.get("original", "")),
+                          "sumber_lama": pl.get("sumber_lama", "") if pl and e.get("sumber") == "poles" else sumber_lama}
+            e["translation"] = baru
+            e["sumber"] = "poles"
+            if sebelumnya.strip():
+                catat_riwayat(e, sebelumnya, sumber_lama)        # bisa dikembalikan lewat 🕘 Riwayat di editor juga
+            per_jenis[jenis] += 1
+            n_dipoles += 1
+        for i in pot:
+            st["baris"][_kunci_baris(es[i])] = _sidik_baris(baris_dipoles(es[i], sumber_tujuan))
+        simpan_t[1] = True
 
     def kerja(pot):
         lama = {i: baris_dipoles(es[i], sumber_tujuan) for i in pot}
@@ -186,47 +278,30 @@ def poles_terjemahan(pr, paksa_ulang=False):
                     gagal += 1
                     prog.tambah(miss=len(pot))
                     continue
-                with kunci_st:
-                    hasil.update(h)
-                    st["selesai"][f"{pot[0]}-{pot[-1]}"] = None    # diisi sidik sesudah perubahan diterapkan
+                terapkan(pot, h)                      # langsung di sini (satu thread): aman dan tersimpan bertahap
                 prog.tambah(ok=len(pot))
+            simpan()
             if BERHENTI.is_set():
                 raise KeyboardInterrupt
         ex.shutdown(wait=True)
     except KeyboardInterrupt:
         BERHENTI.set()
         ex.shutdown(wait=False, cancel_futures=True)      # hasil yang sudah masuk tetap disimpan di bawah
-    prog.selesai()
-    per_jenis = Counter()
-    for i, (baru, jenis, alasan) in hasil.items():
-        e = es[i]
-        sebelumnya = e.get("translation") or ""
-        sumber_lama = e.get("sumber") or ""
-        e["poles"] = {"jenis": jenis, "alasan": alasan, "lama": sebelumnya if sebelumnya.strip() else e.get("original", ""),
-                      "sumber_lama": sumber_lama}
-        e["translation"] = baru
-        e["sumber"] = "poles"
-        if sebelumnya.strip():
-            catat_riwayat(e, sebelumnya, sumber_lama)        # bisa dikembalikan lewat 🕘 Riwayat di editor juga
-        per_jenis[jenis] += 1
-    simpan_teks(pr, data)
-    for p in potongan:
-        k = f"{p[0]}-{p[-1]}"
-        if k in st["selesai"]:
-            st["selesai"][k] = _sidik_poles(es, p, sumber_tujuan)
-    try:
-        simpan_json(_file_poles(pr), st)
-    except OSError:
-        pass
+    finally:
+        prog.selesai()
+        simpan_t[1] = True
+        simpan(paksa=True)
+    total_sudah = sum(1 for i in ids if sudah(i))
     if gagal:
         print(f"[!] {gagal} dari {len(todo)} permintaan Poles tidak mendapat balasan: semua model AI sedang habis kuota "
               "atau dibatasi. Jalankan Cek AI untuk melihat model yang siap, lalu coba lagi nanti; bagian yang sudah "
               "selesai tidak diulang.")
-    print(f"Selesai: {len(hasil)} baris dipoles" + (" (" + ", ".join(f"{n} {JENIS_POLES[j]}" for j, n in per_jenis.most_common())
-                                                 + ")" if hasil else "") + ".")
-    if hasil:
+    print(f"Selesai: {n_dipoles} baris dipoles" + (" (" + ", ".join(f"{n} {JENIS_POLES[j]}" for j, n in per_jenis.most_common())
+                                                 + ")" if n_dipoles else "") + ".")
+    print(f"Progres poles: {total_sudah} dari {len(ids)} baris sudah diperiksa"
+          + ("." if total_sudah >= len(ids) else "; jalankan Poles lagi untuk melanjutkan dari sini."))
+    if n_dipoles:
         print("Di editor, pilih tampilan 'Dipoles' untuk melihat sebelum/sesudahnya; tiap baris bisa diterima atau dibatalkan.")
         print("Masukkan ke game (Inject) lagi agar hasil poles tampil di game.")
-    if gagal:
-        print(f"{gagal} permintaan gagal (kuota/AI tidak tersedia); jalankan Poles lagi untuk melanjutkan.")
-    return {"potongan": len(todo), "dipoles": len(hasil), "gagal": gagal, "jenis": dict(per_jenis)}
+    return {"potongan": len(todo), "dipoles": n_dipoles, "gagal": gagal, "jenis": dict(per_jenis),
+            "sudah": total_sudah, "total": len(ids)}

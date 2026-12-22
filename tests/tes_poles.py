@@ -105,6 +105,70 @@ assert "今日は" in prompt_dilihat[0][0] and "acuan arti" in prompt_dilihat[0]
 assert r2 == {"potongan": 0, "dipoles": 0}                                                       # sudah dipoles: tidak diulang
 ok("poles: hanya baris yang perlu diubah, sebelumnya tersimpan (riwayat & tanda dipoles), teks asli jadi acuan, tidak diulang")
 
+# 3b) Poles yang terhenti melanjutkan dari baris yang belum dipoles; progres tersimpan selama proses; bisa mulai ulang
+pr_l = game_kag("GameLanjut", [f"「話{n}」[p]" for n in range(130)])
+dl = P.muat_entries(pr_l)
+for e in dl["entries"]:
+    if e.get("kind") == "dialog":
+        e["translation"] = "「Cerita " + re.search(r"(\d+)", e["original"]).group(1) + " ini tau.」[p]"
+P.simpan_teks(pr_l, dl)
+dikirim, putus = [], [False]
+
+
+def ai_lanjut(prompt, sistem=None, *a, **k):
+    ids = [int(m.group(1)) for m in re.finditer(r"^(\d+) \|", prompt, re.M)]
+    dikirim.append(ids)
+    if putus[0] and len(dikirim) > 1:
+        return None, None, "LIMIT"                        # permintaan berikutnya gagal: seperti proses terhenti
+    es_ = P.muat_entries(pr_l)["entries"]
+    return json.dumps({"perbaikan": [{"id": i, "teks": es_[i]["translation"].replace(" tau.", " tahu."), "jenis": "ketik"}
+                                      for i in ids]}), "TES", "OK"
+
+
+pr_l._tes_poles = True
+P.panggil_ai = ai_lanjut
+asli_tanya, jawab = P.tanya, []
+P.tanya = lambda t, d="": jawab.pop(0) if jawab else d
+asli_pekerja = P.jumlah_pekerja
+P.jumlah_pekerja = lambda *a, **k: 1                      # berurutan, supaya urutan permintaan pasti
+try:
+    putus[0] = True
+    with contextlib.redirect_stdout(io.StringIO()):
+        ra = P.poles_terjemahan(pr_l)
+    assert ra["dipoles"] == 60 and ra["gagal"] == 2 and ra["sudah"] == 60 and ra["total"] == 130, ra
+    st = json.load(open(os.path.join(pr_l.kerja, "poles.json"), encoding="utf-8"))
+    assert len(st["baris"]) == 60 and "selesai" not in st     # tersimpan per baris
+    esl = P.muat_entries(pr_l)["entries"]
+    assert sum(1 for e in esl if e.get("sumber") == "poles") == 60
+    putus[0], pertama = False, len(dikirim)
+    with contextlib.redirect_stdout(io.StringIO()) as o:
+        rb = P.poles_terjemahan(pr_l)                     # pilihan bawaan: lanjutkan
+    terkirim = sorted(i for ids in dikirim[pertama:] for i in ids)
+    assert rb["dipoles"] == 70 and len(terkirim) == 70 and not set(terkirim) & set(dikirim[0]), (rb, len(terkirim))
+    assert "lanjut: 60 baris sudah dipoles sebelumnya" in o.getvalue() and rb["sudah"] == 130, o.getvalue()[-500:]
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.poles_terjemahan(pr_l) == {"potongan": 0, "dipoles": 0}    # semua sudah: tidak diulang
+    # catatan lama (per potongan, sebelum versi ini) diubah otomatis, tidak mengulang dari awal
+    esl = P.muat_entries(pr_l)["entries"]
+    ids_l = [i for i, e in enumerate(esl) if P.baris_dipoles(e, False)]
+    json.dump({"selesai": {f"{ids_l[0]}-{ids_l[59]}": P._sidik_poles(esl, ids_l[:60], False)}},
+              open(os.path.join(pr_l.kerja, "poles.json"), "w"))
+    n0 = len(dikirim)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = P.poles_terjemahan(pr_l)
+    assert sorted(i for ids in dikirim[n0:] for i in ids) == ids_l[60:], rc
+    # mulai ulang dari awal: semua dikirim lagi; 'lama' tetap teks sebelum poles pertama (Batalkan kembali ke semula)
+    jawab[:] = ["2"]
+    n0 = len(dikirim)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rd = P.poles_terjemahan(pr_l)
+    assert sum(len(x) for x in dikirim[n0:]) == 130, rd
+    esl = P.muat_entries(pr_l)["entries"]
+    assert all(e["poles"]["lama"].endswith(" tau.」[p]") for e in esl if e.get("sumber") == "poles")
+finally:
+    P.panggil_ai, P.tanya, P.jumlah_pekerja = asli_ai, asli_tanya, asli_pekerja
+ok("poles: progres tersimpan per baris selama berjalan, terhenti -> lanjut dari baris berikutnya, catatan lama dibaca, bisa mulai ulang")
+
 # 4) game berbahasa Indonesia: dipoles tanpa teks sumber, hasil jadi terjemahan (masuk ke game saat Inject)
 dlg_id = [i for i, e in enumerate(P.muat_entries(pr_id)["entries"]) if e.get("kind") == "dialog"]
 target = dlg_id[2]
