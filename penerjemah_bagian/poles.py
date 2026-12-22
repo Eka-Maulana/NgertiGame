@@ -143,6 +143,9 @@ def _muat_status_poles(pr, es, ids, sumber_tujuan):
     return st
 
 
+MODE_LANJUT = [False]     # True saat dijalankan dari tombol Lanjutkan di aplikasi: menu lanjut/ulang tidak ditanyakan
+
+
 def urut_model_poles(pr, kolam):
     """Urutan model untuk Poles, terbaik dulu. -> [(pid, skor, asal)]
     1. Model yang punya skor bab uji game ini (masih berlaku, lolos minimal): skor tertinggi dulu. Bab uji menanam
@@ -216,7 +219,12 @@ def poles_terjemahan(pr, paksa_ulang=False):
     elif n_sudah:
         sisa = len(ids) - n_sudah
         print()
-        if sisa:
+        if not sisa and MODE_LANJUT[0]:
+            j = "0"
+        elif sisa and MODE_LANJUT[0]:
+            print(f"Melanjutkan Poles: {n_sudah} dari {len(ids)} baris sudah dipoles, {sisa} baris lagi.")
+            j = "1"
+        elif sisa:
             UI.menu("Poles terjemahan", [(None, [
                 ("1", f"Lanjutkan ({sisa} baris lagi)", "", "Baris yang sudah dipoles tidak diulang."),
                 ("2", "Mulai ulang dari awal", "", "Semua baris dipoles lagi; hasil poles sebelumnya tetap bisa dibatalkan di editor."),
@@ -294,6 +302,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
             return
         try:
             simpan_teks(pr, data)
+            st["total"], st["sudah"] = len(ids), sum(1 for i in ids if sudah(i))   # untuk tombol Lanjutkan
             simpan_json(_file_poles(pr), st)
             simpan_t[0], simpan_t[1] = time.time(), False
         except OSError:

@@ -140,9 +140,17 @@ try:
     assert len(st["baris"]) == 60 and "selesai" not in st     # tersimpan per baris
     esl = P.muat_entries(pr_l)["entries"]
     assert sum(1 for e in esl if e.get("sumber") == "poles") == 60
+    assert st["total"] == 130 and st["sudah"] == 60, st.get("total")     # untuk keterangan tombol Lanjutkan
     putus[0], pertama = False, len(dikirim)
-    with contextlib.redirect_stdout(io.StringIO()) as o:
-        rb = P.poles_terjemahan(pr_l)                     # pilihan bawaan: lanjutkan
+    jawab[:] = ["0"]                                      # dari tombol Lanjutkan: menu tidak ditanyakan (bukan Batal)
+    P.MODE_LANJUT[0] = True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            rb = P.poles_terjemahan(pr_l)
+    finally:
+        P.MODE_LANJUT[0] = False
+    assert jawab == ["0"]
+    jawab[:] = []
     terkirim = sorted(i for ids in dikirim[pertama:] for i in ids)
     assert rb["dipoles"] == 70 and len(terkirim) == 70 and not set(terkirim) & set(dikirim[0]), (rb, len(terkirim))
     assert "lanjut: 60 baris sudah dipoles sebelumnya" in o.getvalue() and rb["sudah"] == 130, o.getvalue()[-500:]

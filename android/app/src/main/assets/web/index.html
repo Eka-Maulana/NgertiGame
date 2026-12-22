@@ -849,6 +849,7 @@ const P={
  set:"M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",
  add:"M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
  cari:"M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
+ main:"M8 5v14l11-7z",
  segar:"M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.74 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z",
  urut:"M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z",
  back:"M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
@@ -1058,9 +1059,9 @@ const BARU=[
   {j:"Mode terjemahan",t:"Pengaturan yang dulu terpisah (gerbang validasi, kapan Google/DeepL dipakai, Gemini Batch, cek kualitas) kini jadi satu pilihan di Pengaturan:",l:["<b>Cepat</b>: hanya AI, tanpa cek kualitas. Untuk mencoba game dengan cepat.","<b>Seimbang</b> (bawaan): AI + cek kualitas; kalimat pendek kembar dan baris yang gagal dibantu Google/DeepL lalu ikut dicek.","<b>Teliti</b>: gerbang Ketat, tanpa Google/DeepL. Untuk game yang kodenya rumit.","<b>Hemat kuota</b>: menu dan kalimat kembar lewat Google/DeepL, sisanya lewat Gemini Batch."],k:"Isian gerbang dan cek kualitas masih bisa diubah di bagian Lanjutan."},
   {j:"Cek kualitas lebih pintar",t:"Setelah menerjemahkan, AI pengecek membaca hasil per bab dan hanya baris yang salah yang diterjemahkan ulang.",l:["Sekitar 100 baris dialog awal diterjemahkan dulu untuk memilih model pengecek terbaik.","Model pengecek disisihkan supaya kuotanya tidak habis untuk menerjemahkan.","Hasil Google/DeepL ikut dicek, dan dialog dari mesin disesuaikan dengan pembicara dan konteksnya."]},
   {j:"Google Translate & DeepL",t:"Mesin terjemahan non-AI kini lebih rapi:",l:["Nama tokoh dan istilah wajib tidak dieja ulang oleh mesin.","Kalimat yang terpotong beberapa baris disatukan dulu, lalu dibungkus lagi.","Kalimat pendek yang muncul berkali-kali cukup diterjemahkan sekali lalu disalin.","Kartu Mesin menampilkan jenis akun DeepL (Free/Pro) dan sisa karakternya; tombol <b>Periksa</b> mengecek ulang."]},
-  {j:"Poles terjemahan",t:"Untuk game yang sudah berbahasa Indonesia, atau terjemahan yang tinggal dirapikan.",l:["Merapikan salah ketik, kalimat janggal, dan istilah yang tidak konsisten.","Bisa dengan atau tanpa teks asli.","Setiap usulan bisa diterima atau dibatalkan per baris di editor.","<b>Indonesia</b> kini ada di pilihan bahasa asal, dan terdeteksi otomatis."]},
+  {j:"Poles terjemahan",t:"Untuk game yang sudah berbahasa Indonesia, atau terjemahan yang tinggal dirapikan.",l:["Merapikan salah ketik, kalimat janggal, dan istilah yang tidak konsisten.","Bisa dengan atau tanpa teks asli.","Setiap usulan bisa diterima atau dibatalkan per baris di editor.","Model terbaik dipakai dulu: yang skor bab ujinya tertinggi untuk game ini, lalu menurut tabel mutu.","<b>Indonesia</b> kini ada di pilihan bahasa asal, dan terdeteksi otomatis."]},
   {j:"Cek AI & model",t:"Daftar model gratis diperbarui, dan jeda tiap model diatur sesuai batasnya.",l:["Hasil Cek AI kini ringkas: kesimpulan di atas, lalu model dikelompokkan per key dan per alasan.","Model yang servernya sibuk dicoba ulang sekali.","Uji mutu AI punya tombol sendiri."]},
-  {j:"Lebih andal",t:"Proses panjang kini lebih mudah dikendalikan:",l:["<b>Hentikan</b> langsung berhenti, tidak menunggu jawaban AI yang sedang berjalan.","Antrean tugas berlanjut sendiri setelah tugas pertama selesai.","Cek kualitas punya bar progres, dan pengecek cadangan mengambil alih bila kuotanya habis.","Notifikasi selesai sesuai hasilnya (selesai, ada catatan, kuota habis, atau ada masalah) dan memakai logo NgertiGame."]},
+  {j:"Lebih andal",t:"Proses panjang kini lebih mudah dikendalikan:",l:["<b>Hentikan</b> langsung berhenti, tidak menunggu jawaban AI yang sedang berjalan.","Proses yang terhenti di tengah punya tombol <b>Lanjutkan</b> di halaman game dan tab Aktivitas, lengkap dengan progresnya. Proses yang memang mulai dari awal (Ambil teks, Masukkan, Buat APK) diberi tombol <b>Ulangi</b>.","Poles dan cek kualitas yang terhenti melanjutkan dari baris terakhir, tidak dari awal.","Antrean tugas berlanjut sendiri setelah tugas pertama selesai.","Cek kualitas punya bar progres, dan pengecek cadangan mengambil alih bila kuotanya habis.","Notifikasi selesai sesuai hasilnya (selesai, ada catatan, kuota habis, atau ada masalah) dan memakai logo NgertiGame."]},
   {j:"Peringatan untuk Unity dan sejenisnya",t:"Di Unity, Godot, GameMaker, Unreal dan visual novel berformat biner, kalimat tersimpan bercampur dengan kode game.",l:["Sebelum mengambil teks atau menerjemahkan game seperti ini, aplikasi memberi tahu dulu bahwa hasilnya belum bisa sepenuhnya otomatis.","Periksa hasilnya di editor teks sebelum memasukkan ke game, lalu coba mainkan dulu.","Peringatan muncul sekali untuk tiap game."]},
   {j:"Menu game untuk Ren'Py, Godot dan LÖVE",t:"APK hasil Porting kini punya menu di dalam game:",l:["<b>Godot dan LÖVE</b>: panel <b>ATUR</b> untuk menggeser tombol layar, mengubah ukuran dan tembus pandang, serta menambah tombol keyboard, klik mouse atau gulir.","Bar <b>:: ATUR SEMBUNYI</b> bisa digeser agar tidak menutupi menu game.","<b>Ren'Py</b>: tombol <b>≡</b> berisi <b>Buka galeri</b>, yang membuka gambar CG dan replay adegan.","APK hasil terjemahan Godot dari APK ikut diberi gamepad yang sama."]},
   {j:"Lainnya",t:"Perbaikan lain sejak rilis sebelumnya:",l:["Kirikiri: hanya teks dialog yang diambil, terjemahan lebih konsisten.","Inject untuk gambar saja.","Preset kontroler di game (Xbox, PlayStation, Switch, Retro).","Pulihkan memeriksa berkas dan mengulang langkah progres.","Nama pembicara Naninovel bisa diterjemahkan.","Game bisa dihapus dari daftar, dan teks panjang tidak lagi keluar layar."]}
@@ -1599,6 +1600,7 @@ function rRuangGame(){
   $("wgNama").textContent=s.nama;$("wgSub").textContent=s.mesin+(s.varian?" ("+s.varian+")":"");
   let h='<div class="gtabs">'+GTAB.map(([k,n])=>'<button data-gt="'+k+'"'+(k===tab&&!cari?' class="on"':'')+'>'+n+(k==="media"&&s.gbr&&s.gbr.teks?'<span class="n">'+s.gbr.teks+'</span>':'')+'</button>').join("")+'</div>';
   const grup=(k,judul,kecuali)=>{const f=GF.filter(x=>x.g===k&&gfBoleh(x,s)&&![].concat(kecuali).includes(x.id));return f.length?(judul?'<div class="judulb"><span>'+judul+'</span></div>':'')+'<div class="grupK">'+f.map(x=>gfLi(x,s)).join("")+'</div>':""};
+  if(!cari&&(s.terhenti||[]).length) h+='<div id="wgTh">'+terhentiHtml(s.terhenti)+'</div>';
   if(cari){
     const f=GF.filter(x=>gfBoleh(x,s)&&(gfTeks(x,"n",s)+" "+gfTeks(x,"k",s)+" "+x.kata).toLowerCase().includes(cari));
     h+=f.length?'<div class="grupK">'+f.map(x=>gfLi(x,s)).join(""):kosongHtml("cari","Tidak ditemukan","Coba kata lain, misalnya “gambar”, “apk”, atau “istilah”.");
@@ -1632,6 +1634,7 @@ function rRuangGame(){
   h+='<div class="cari" style="margin:16px 0 4px"><span>'+ik("cari")+'</span><input id="gfCari" placeholder="Cari fitur untuk game ini…" value="'+esc(S.cariGF||"")+'" autocomplete="off"></div>';
   $("wgIsi").innerHTML=h;
   pasangGf($("wgIsi"),s);
+  if($("wgTh")) pasangTerhenti($("wgTh"),s.terhenti);
   if($("wgRing")) isiRingkasanGame(s.folder);
   $("wgIsi").querySelectorAll("[data-gt]").forEach(b=>b.onclick=()=>{S.gTab=b.getAttribute("data-gt");S.cariGF="";getar("tik");rRuangGame()});
   if($("wgGbr")) $("wgGbr").onclick=()=>bukaGambar();
@@ -1659,9 +1662,36 @@ function menuGame(s){
       else if(m==="folder") lembar("Folder game ini",'<div class="kartu">'+(s.folder_info||[]).map(f=>'<div class="fold"><span class="ikon ab" style="width:36px;height:36px;border-radius:10px">'+ik("folder",18)+'</span><div class="t"><b>'+esc(f.nama)+'</b><div class="mut kecil">'+esc(f.ket)+'</div><code>'+esc(f.path)+'</code></div><button class="ib" data-salin="'+esc(f.path)+'" title="Salin alamat">'+ik("salin",20)+'</button></div>').join("")+'</div>',r=>pasangSalin(r));
     }));
 }
+/** Proses yang terhenti di tengah: tombol Lanjutkan (bagian yang sudah selesai tidak diulang) atau Ulangi
+ *  (proses yang memang mulai dari awal), dengan progres dan sebabnya. */
+function terhentiHtml(daftar){
+  return (daftar||[]).map((t,i)=>{const l=t.mode==="lanjut";
+    return '<div class="kartu terhentiK"><div class="hero"><span class="ikon or" style="width:44px;height:44px">'+ik(l?"main":"segar")+'</span><div class="t"><b>'+esc(t.judul)+' terhenti</b><div class="mut kecil">'+esc(t.ket)+'</div></div></div>'+
+      '<div class="baris" style="margin-top:10px"><button class="btn p" data-th="'+i+'">'+ik(l?"main":"segar",18)+esc(t.tombol)+'</button><button class="btn" data-thx="'+i+'">Tutup</button></div>'+
+      '<div class="mut kecil" style="margin-top:6px">'+esc(t.catatan)+'</div></div>'}).join("");
+}
+function pasangTerhenti(root,daftar,segar){
+  root.querySelectorAll("[data-th]").forEach(b=>b.onclick=()=>{const t=daftar[+b.getAttribute("data-th")];if(t) lanjutkanTerhenti(t)});
+  root.querySelectorAll("[data-thx]").forEach(b=>b.onclick=()=>{const t=daftar[+b.getAttribute("data-thx")];if(!t) return;
+    try{oct("terhenti_lupakan",[t.folder,t.kunci])}catch(e){}b.closest(".terhentiK").remove();if(segar) segar()});
+}
+async function lanjutkanTerhenti(t){
+  if(layarAktif()==="sProses"){$("pSelesai").click()}
+  if(t.folder) S.game=t.folder;
+  await jalankan("lanjut",[t.folder,t.kunci],t.judul_penuh);
+  if(S.akhir&&S.akhir[0]==="lanjut") S.akhirAsli=[t.jenis,t.arg,t.judul_penuh];
+}
+/** Layar proses: proses yang baru berakhir belum tuntas -> kartu Lanjutkan/Ulangi di atas langkah berikutnya. */
+function kartuTerhentiAkhir(){
+  let t=null;try{t=oct("terhenti_akhir")}catch(e){}
+  S._th=t;if(!t) return false;
+  $("pLanjut").insertAdjacentHTML("afterbegin",terhentiHtml([t]));
+  pasangTerhenti($("pLanjut"),[t]);
+  return true;
+}
 /** Kartu "Langkah berikutnya" setelah proses selesai: fitur yang biasanya dibutuhkan sesudahnya, tanpa bolak-balik. */
 function kartuLanjut(){
-  const a=S.akhir;$("pLanjut").innerHTML="";if(!a) return false;
+  const a=S.akhir&&S.akhir[0]==="lanjut"?S.akhirAsli:S.akhir;$("pLanjut").innerHTML="";if(!a) return false;
   let folder=null,p=null;
   if(a[0]==="gambar_pindai"){
     $("pLanjut").innerHTML='<div class="kartu lanjutK"><b>Langkah berikutnya</b><div class="mut kecil" style="margin:2px 0 10px">Baca tulisan yang ditemukan dan betulkan terjemahannya sebelum gambar dibuat.</div><button class="li utamaL" id="lnGbr"><span class="ikon or">'+ik("edit")+'</span><span class="t"><b>Cek &amp; edit hasil</b><span>Asli dan pratinjau berdampingan; ubah teks, arah tulisan, atau biarkan asli.</span></span>'+ik("kanan")+'</button></div>';
@@ -2621,11 +2651,12 @@ function kartuGalat(g){
   const akhir=teksKonsol().slice(-60).join("\n"),r=galatRamah(g,teksKonsol().slice(-15).join("\n"));
   const det="Galat: "+g+"\nProses: "+(S.akhir?S.akhir[2]||S.akhir[0]:"")+"\nAplikasi: "+(OCT.versi?OCT.versi():"")+" · penerjemah "+(S.info?S.info.versi:"")+" · Android "+(OCT.versiAndroid?OCT.versiAndroid():"")+"\n\n"+akhir;
   $("pGalat").innerHTML='<div class="kartu"><div class="jdl"><span class="ik">'+ik("info")+'</span><div><b>'+esc(r[0])+'</b><div class="mut kecil" style="margin-top:2px">'+esc(r[1])+'</div></div></div>'+
-    '<div class="baris" style="margin-top:12px">'+(S.akhir?'<button class="btn p" id="gUlang">'+ik("segar",18)+' Coba lagi</button>':'')+'<button class="btn" id="gSalin">'+ik("salin",18)+' Salin detail</button></div>'+
+    '<div class="baris" style="margin-top:12px">'+(S._th?'<button class="btn p" id="gUlang">'+ik(S._th.mode==="lanjut"?"main":"segar",18)+' '+esc(S._th.tombol)+'</button>':S.akhir?'<button class="btn p" id="gUlang">'+ik("segar",18)+' Coba lagi</button>':'')+'<button class="btn" id="gSalin">'+ik("salin",18)+' Salin detail</button></div>'+
     '<button class="btn lebar" id="gLihat" style="margin-top:8px;background:transparent;border-color:transparent;color:var(--mut)">Lihat detail teknis</button><div class="detailG" id="gDetail"></div></div>';
   $("gDetail").textContent=det;
   $("gSalin").onclick=()=>{if(OCT.salin) OCT.salin(det);pesan("Detail galat disalin")};
   $("gLihat").onclick=()=>{const d=$("gDetail");d.classList.toggle("on");$("gLihat").textContent=d.classList.contains("on")?"Sembunyikan detail":"Lihat detail teknis"};
+  if($("gUlang")&&S._th){const t=S._th;$("gDetail").insertAdjacentHTML("beforebegin",'<div class="mut kecil" style="margin-top:6px">'+esc(t.ket)+'. '+esc(t.catatan)+'</div>');$("gUlang").onclick=()=>lanjutkanTerhenti(t);return}
   if($("gUlang")) $("gUlang").onclick=()=>{const a=S.akhir;S.tumpuk.pop();jalankan(a[0],a[1],a[2]);if(layarAktif()!=="sProses"){const id=layarAktif();tampil(id);render(id)}};
 }
 /** Ringkasan setelah Inject: angka penting + jalan pintas ke editor & cek mutu. */
@@ -2690,7 +2721,7 @@ function lukisKonsol(){
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&layarAktif()==="sProses") lukisKonsol()});
 async function jalankan(jenis,arg,judul){
   const nmGame=(S.st&&S.game&&S.st.folder===S.game)?S.st.nama:"";
-  const jdl=(judul||"Proses")+(nmGame?" · "+nmGame:"");
+  const jdl=(judul||"Proses")+(nmGame&&!String(judul||"").endsWith(" · "+nmGame)?" · "+nmGame:"");
   try{oct("mulai",[jenis,arg,jdl])}catch(e){
     if(/Masih ada proses/.test(e.message)&&jenis!=="pengaturan"&&jenis!=="panduan"){
       if(await tanya("Masih ada proses yang berjalan.\n\nMasukkan \""+jdl+"\" ke antrean? Proses ini dimulai otomatis setelah yang sekarang selesai.",{ok:"Masukkan antrean"})){
@@ -2750,9 +2781,12 @@ function selesai(r){
   if(OCT.layarNyala) OCT.layarNyala(false);
   $("pBatal").style.display="none";$("pJawab").style.display="none";$("pSelesai").style.display="";
   $("pkBar").parentNode.classList.remove("jalan");
-  if(r.galat==="dibatalkan"){$("pJudul").textContent="Dihentikan";$("pSub").textContent="Jalankan lagi untuk melanjutkan dari posisi terakhir.";ikonProses("henti");getar("tik")}
-  else if(r.galat){$("pJudul").textContent="Ada masalah";$("pSub").textContent=r.galat;ikonProses("gagal");getar("gagal");kartuGalat(r.galat)}
-  else{$("pJudul").textContent="Selesai";$("pSub").textContent="Tekan Selesai untuk kembali.";ikonProses("ok");getar("ok");const kr=kartuRingkas(),kl=kartuLanjut();if(kr||kl){window.scrollTo(0,0);S._ringkas=true}}
+  $("pLanjut").innerHTML="";
+  if(r.galat==="dibatalkan"){$("pJudul").textContent="Dihentikan";ikonProses("henti");getar("tik");
+    const th=kartuTerhentiAkhir();$("pSub").textContent=th?(S._th.mode==="lanjut"?"Tekan Lanjutkan untuk meneruskan dari posisi terakhir.":"Tekan Ulangi untuk menjalankan lagi dari awal."):"Jalankan lagi untuk melanjutkan dari posisi terakhir.";
+    if(th){window.scrollTo(0,0);S._ringkas=true}}
+  else if(r.galat){$("pJudul").textContent="Ada masalah";$("pSub").textContent=r.galat;ikonProses("gagal");getar("gagal");let t=null;try{t=oct("terhenti_akhir")}catch(e){}S._th=t;kartuGalat(r.galat)}
+  else{$("pJudul").textContent="Selesai";$("pSub").textContent="Tekan Selesai untuk kembali.";ikonProses("ok");getar("ok");const kr=kartuRingkas(),kl=kartuLanjut(),th=kartuTerhentiAkhir();if(kr||kl||th){window.scrollTo(0,0);S._ringkas=true}}
   if(r.hasil&&r.hasil.folder&&S.tumpuk.length===1&&!S.game){S.game=r.hasil.folder}
   S._hasil=r.hasil;
   if(!r.galat&&r.hasil&&r.hasil.uji&&OCT.ujiMain) bukaUji(r.hasil.uji,r.hasil.folder);
@@ -2892,6 +2926,8 @@ async function rAktif(){
     h+='<button class="li utamaL" id="aLihat"><span class="ikon '+(S.prosesHasil==="ok"?"hj":"mr")+'">'+ik(S.prosesHasil==="ok"?"cekmutu":"info")+'</span><span class="t"><b>'+esc(S.miniJudul||"Proses")+'</b><span>'+(S.prosesHasil==="ok"?"Baru selesai. Lihat hasil dan langkah berikutnya.":"Berhenti. Lihat detailnya.")+'</span></span>'+ik("kanan")+'</button>';
   }
   let ant=[];try{ant=oct("antre_daftar")}catch(e){}
+  let th=[];if(!jalan){try{th=oct("terhenti",[null])||[]}catch(e){}}
+  if(th.length) h+='<div class="judulb"><span>Terhenti di tengah ('+th.length+')</span></div><div id="aTh">'+th.map((t,i)=>terhentiHtml([t]).replace(/data-th(x?)="0"/g,'data-th$1="'+i+'"').replace('<b>'+esc(t.judul)+' terhenti</b>','<b>'+esc(t.judul_penuh)+'</b>')).join("")+'</div>';
   if(ant.length) h+='<div class="judulb"><span>Antrean ('+ant.length+')</span></div><div class="kartu">'+ant.map((t,i)=>'<div class="hasil"><div class="t">'+(i+1)+'. '+esc(t)+'</div><button class="ib" data-ah="'+i+'" aria-label="Hapus dari antrean">✕</button></div>').join("")+'</div>';
   el.innerHTML=h+'<div class="skLi sk"></div><div class="skLi sk"></div>';
   let d;try{d=await octLatar("aktivitas_data")}catch(e){el.innerHTML=h+'<div class="pesan wr">'+esc(e.message)+'</div>';return}
@@ -2905,6 +2941,7 @@ async function rAktif(){
   if($("aLihat")) $("aLihat").onclick=bukaProses;
   if($("aHenti")) $("aHenti").onclick=async()=>{if(await tanya("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan.",{ok:"Hentikan",batal:"Lanjutkan proses",bahaya:true})){try{oct("batal")}catch(e){}pesan("Menghentikan…")}};
   if($("aHapusR")) $("aHapusR").onclick=()=>{try{oct("aktivitas_hapus_riwayat")}catch(e){}rAktif()};
+  if($("aTh")) pasangTerhenti($("aTh"),th,()=>{if(!$("aTh").children.length) rAktif()});
   el.querySelectorAll("[data-ah]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-ah");try{oct("antre_hapus",[i,ant[i]])}catch(x){}rAktif()});
   el.querySelectorAll("[data-pasang]").forEach(b=>b.onclick=()=>{const g=OCT.pasang(d.hasil[+b.getAttribute("data-pasang")].path);if(g) pesan(g)});
   el.querySelectorAll("[data-bagi]").forEach(b=>b.onclick=()=>{const g=OCT.bagikan(d.hasil[+b.getAttribute("data-bagi")].path);if(g) pesan(g)});

@@ -1,0 +1,138 @@
+"""Uji tombol Lanjutkan / Ulangi untuk proses yang terhenti di tengah (aplikasi Android).
+Tanpa internet: pekerjaan tiruan. Pakai: python tests/tes_terhenti.py <folder_kerja>"""
+import os, sys, json, shutil, time
+R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+import penerjemah as P
+P.muat_pengaturan()
+sys.path.insert(0, os.path.join(REPO, "android", "app", "src", "main", "python"))
+import app_api as A
+A.P = P
+A.siapkan(R)
+P = A.P
+K = A.K
+
+
+def ok(t):
+    print("  ok:", t)
+
+
+def tunggu_selesai(jawab=None, batas=15):
+    """Tunggu proses selesai; jawab pertanyaan dengan isi daftar 'jawab' bila ditanya."""
+    jawab = list(jawab or [])
+    ditanya = []
+    akhir = time.time() + batas
+    while time.time() < akhir:
+        r = A.ambil()
+        if r["tanya"] and r["tanya"]["id"] not in [d["id"] for d in ditanya]:
+            ditanya.append(r["tanya"])
+            A.jawab(jawab.pop(0) if jawab else "")
+        if r["selesai"] and not K.pindah:
+            return r, ditanya
+        time.sleep(0.05)
+    raise AssertionError("proses tidak selesai")
+
+
+game = os.path.join(R, "GameUji")
+os.makedirs(os.path.join(game, "scenario"))
+open(os.path.join(game, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(game, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+open(os.path.join(game, "scenario", "a.ks"), "wb").write(b"\xff\xfe" + "\r\n".join(
+    f"Teks uji nomor {n}.[p]" for n in range(10)).encode("utf-16-le"))
+
+# 1) pembagian proses: bisa dilanjutkan vs dimulai dari awal vs tanpa tombol
+assert A._jenis_terhenti("pilihan", [game, "2"]) == ("pilihan:2", game, "lanjut")
+assert A._jenis_terhenti("pilihan", [game, "P"])[2] == "lanjut"
+assert A._jenis_terhenti("pilihan", [game, "15"])[2] == "lanjut"
+assert A._jenis_terhenti("gambar_pindai", [game, None, True, None]) == ("gambar_pindai", game, "lanjut")
+assert A._jenis_terhenti("pilihan", [game, "1"])[2] == "ulang"
+assert A._jenis_terhenti("pilihan", [game, "3"])[2] == "ulang"
+assert A._jenis_terhenti("cek_ai", None) == ("cek_ai", "", "ulang")
+assert A._jenis_terhenti("pilihan", [game, "6"]) is None and A._jenis_terhenti("pengaturan", None) is None
+ok("pembagian: Terjemahkan/Poles/Kecilkan/Pindai gambar dilanjutkan; Ambil teks/Masukkan/Cek AI diulang; menu biasa tanpa tombol")
+
+# 2) Kecilkan ukuran dihentikan di tengah: tombol Lanjutkan dengan progres, jawaban aman dicatat
+asli = P.jalankan_pilihan
+catat = {"n": 0, "lanjut": [], "jawab": []}
+
+
+def palsu(pr, p):
+    catat["n"] += 1
+    catat["lanjut"].append(P.MODE_LANJUT[0])
+    if p == "15":
+        catat["jawab"].append(input("Tingkat: 1 ringan | 2 sedang | 3 kuat"))
+        catat["jawab"].append(input("Yakin menimpa file media asli? Ketik YA"))
+        pg = P.Progres("Mengecilkan", 10, 10)
+        pg.satuan = "file"
+        pg.mulai()
+        pg.tambah(ok=3)
+        if catat["n"] == 1:
+            raise KeyboardInterrupt                 # Hentikan di tengah
+        pg.tambah(ok=7)
+        pg.selesai()
+        return None
+    if p == "1":
+        raise KeyboardInterrupt
+    return None
+
+
+P.jalankan_pilihan = palsu
+try:
+    A.mulai("pilihan", [game, "15"], "Kecilkan ukuran game · GameUji")
+    r, ditanya = tunggu_selesai(["2", "YA"])
+    assert r["galat"] == "dibatalkan" and len(ditanya) == 2, (r, ditanya, "".join(K.log[-20:]) if isinstance(K.log, list) else "")
+    th = A.terhenti(game)
+    assert len(th) == 1 and th[0]["tombol"] == "Lanjutkan" and th[0]["mode"] == "lanjut", th
+    assert "3 dari 10 file" in th[0]["ket"] and "dihentikan" in th[0]["ket"], th[0]["ket"]
+    assert th[0]["judul"] == "Kecilkan ukuran game" and "tidak diulang" in th[0]["catatan"]
+    akhir = A.terhenti_akhir()
+    assert akhir and akhir["kunci"] == "pilihan:15"
+    assert "Lanjutkan" in A.pesan_akhir()["bawah"]
+    simpan = json.load(open(A._file_terhenti()))
+    jw = simpan[game]["pilihan:15"]["jawaban"]
+    assert [x["a"] for x in jw] == ["2"], jw                 # konfirmasi "Ketik YA" tidak dicatat
+    ok("Kecilkan dihentikan: tombol Lanjutkan dengan progres (3 dari 10 file), notifikasi menyebut Lanjutkan")
+
+    # 3) Lanjutkan: jawaban tingkat dipakai lagi tanpa ditanya, konfirmasi berbahaya tetap ditanyakan; tuntas -> hilang
+    A.mulai("lanjut", [game, "pilihan:15"], th[0]["judul_penuh"])
+    r, ditanya = tunggu_selesai(["YA"])
+    assert r["galat"] is None and catat["lanjut"][-1] is True and P.MODE_LANJUT[0] is False
+    assert [d["teks"] for d in ditanya] == ["Yakin menimpa file media asli? Ketik YA"], ditanya
+    assert catat["jawab"][-2:] == ["2", "YA"]
+    assert A.terhenti(game) == [] and A.terhenti_akhir() is None
+    ok("Lanjutkan: jawaban sebelumnya dipakai lagi (konfirmasi tetap ditanyakan), mode lanjut aktif, tuntas -> tombol hilang")
+
+    # 4) Ambil teks dihentikan: tombol Ulangi dengan keterangan dimulai dari awal; Tutup menghapusnya
+    A.mulai("pilihan", [game, "1"], "Ambil teks dari game · GameUji")
+    r, _ = tunggu_selesai()
+    th = A.terhenti(game)
+    assert th and th[0]["tombol"] == "Ulangi" and "dimulai dari awal" in th[0]["catatan"], th
+    assert "Ulangi" in A.pesan_akhir()["bawah"]
+    A.terhenti_lupakan(game, "pilihan:1")
+    assert A.terhenti(game) == []
+    ok("Ambil teks dihentikan: tombol Ulangi (dimulai dari awal), bisa ditutup")
+
+    # 5) aplikasi ditutup paksa saat berjalan: catatan 'berjalan' dari sesi lain -> tombol muncul
+    d = json.load(open(A._file_terhenti())) if os.path.exists(A._file_terhenti()) else {}
+    d.setdefault(game, {})["pilihan:15"] = {"kunci": "pilihan:15", "folder": game, "jenis": "pilihan", "arg": [game, "15"],
+                                            "judul": "Kecilkan ukuran game · GameUji", "mode": "lanjut", "status": "berjalan",
+                                            "sesi": "sesi-lama", "waktu": int(time.time()),
+                                            "progres": {"teks": 1240, "total": 5300, "satuan": "file"}}
+    json.dump(d, open(A._file_terhenti(), "w"))
+    th = A.terhenti(None)
+    assert th and "1.240 dari 5.300 file" in th[0]["ket"] and "aplikasi tertutup" in th[0]["ket"], th
+    assert A.status(game)["terhenti"][0]["kunci"] == "pilihan:15"
+    ok("aplikasi ditutup paksa: tombol Lanjutkan tetap muncul dengan progres terakhir (1.240 dari 5.300)")
+finally:
+    P.jalankan_pilihan = asli
+
+# 6) tampilan memasang tombolnya
+W = open(os.path.join(REPO, "android", "app", "src", "main", "assets", "web", "index.html"), encoding="utf-8").read()
+for k in ('function terhentiHtml', 'oct("terhenti_akhir")', 'jalankan("lanjut"', 'id="wgTh"', 'oct("terhenti",[null])',
+          'terhenti_lupakan'):
+    assert k in W, k
+ok("tampilan: kartu Lanjutkan/Ulangi di halaman game, layar proses, dan tab Aktivitas")
+print("LULUS")

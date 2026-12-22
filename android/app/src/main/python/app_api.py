@@ -151,6 +151,10 @@ def _pasang_tampilan():
                      "waktu": int(time.time() - self.mulai_t), "sisa": int(e) if e is not None else None,
                      "satuan": getattr(self, "satuan", "teks"), "satuan_batch": getattr(self, "satuan_batch", "bagian"),
                      "ket": getattr(self, "ket", "")}
+        try:
+            _rekam_progres(K.progres)
+        except Exception:
+            pass
 
     def selesai(self):
         gambar(self)
@@ -512,7 +516,8 @@ def status(folder):
             "hasil_apk": hasil, "periksa": os.path.exists(pr.file_periksa),
             "diinject": P.sudah_terpasang(pr), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
             "ada_pengganti": _ada_berkas(P.folder_gambar(pr)), "rgss": pr.engine == "RGSS" or bool(re.search(r"xp|vx", pr.varian or "", re.I)),
-            "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr), "gbr": _gbr_ringkas(pr)}
+            "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr), "gbr": _gbr_ringkas(pr),
+            "terhenti": _terhenti_aman(folder)}
 
 
 def _gbr_ringkas(pr):
@@ -782,6 +787,11 @@ class _Kerja:
         self.pindah = False            # sedang berpindah ke pekerjaan antrean berikutnya
         self.log = []                  # keluaran terakhir semua proses (untuk "Kirim log")
         self.t_mulai = 0.0             # waktu proses terakhir dimulai (catatan lanjut-kuota milik proses ini?)
+        self.rekam = None              # catatan proses ini di proses_terhenti.json (tombol Lanjutkan/Ulangi)
+        self.rekam_t = 0.0
+        self.jawab_log = []            # jawaban pengguna di proses ini (diputar lagi saat Lanjutkan)
+        self.putar = []                # jawaban yang sedang diputar ulang
+        self.terhenti_akhir = None     # (folder, kunci) bila proses terakhir terhenti
 
 
 K = _Kerja()
@@ -935,6 +945,17 @@ def _input(prompt=""):
     if prompt:
         sys.stdout.write(str(prompt))
     rahasia = bool(re.search(r"api key|token|sandi|password", str(prompt), re.I))
+    judul_menu = (menu or {}).get("judul", "")
+    putar = getattr(K, "putar", None) or []
+    for n, x in enumerate(putar):          # Lanjutkan: jawaban yang sama untuk pertanyaan yang sama dipakai lagi
+        if x.get("p") == str(prompt) and x.get("m", "") == judul_menu and not rahasia:
+            putar.pop(n)
+            j = str(x.get("a") or "")
+            sys.stdout.write(j + "  (jawaban sebelumnya)\n")
+            K.jawab_log.append({"p": str(prompt), "m": judul_menu, "a": j})
+            with K.kunci:
+                K.sejak = []
+            return j
     with K.kunci:
         K.no_tanya += 1
         K.tanya = {"teks": str(prompt), "id": K.no_tanya, "menu": menu, "rahasia": rahasia, "hasil": hasil}
@@ -946,6 +967,11 @@ def _input(prompt=""):
         j = K.jawaban or ""
         K.tanya = None
     sys.stdout.write(("•" * min(len(j), 12) if rahasia and j else j) + "\n")   # key tidak ditampilkan di layar
+    if not rahasia and not _JAWAB_TIDAK_DIULANG.search(str(prompt)):
+        try:
+            K.jawab_log.append({"p": str(prompt), "m": judul_menu, "a": j})
+        except AttributeError:
+            K.jawab_log = [{"p": str(prompt), "m": judul_menu, "a": j}]
     with K.kunci:
         K.sejak = []
     return j
@@ -1006,6 +1032,10 @@ def _akhiri(lama_out, lama_err, lama_in, t_mulai):
             continue
     try:
         _catat_riwayat()
+    except BaseException:
+        pass
+    try:
+        _rekam_akhir()
     except BaseException:
         pass
     lanjut = False
@@ -1095,6 +1125,8 @@ def _pr(folder):
 
 
 def _tugas(jenis, arg):
+    if jenis == "lanjut":                 # tombol Lanjutkan / Ulangi untuk proses yang terhenti: [folder, kunci]
+        return _tugas_lanjut(str(arg[0] or ""), str(arg[1]))
     if jenis == "pilihan":
         folder, p = arg
         pr = _pr(folder)
@@ -1192,6 +1224,7 @@ def mulai(jenis, arg=None, judul="", _antre=False):
         K.menu, K.progres, K.status, K.sejak = None, None, "", []
         K.judul, K.baris_akhir = str(judul or ""), ""
         K.t_mulai = time.time()
+        K.jawab_log, K.putar, K.rekam, K.terhenti_akhir = [], [], None, None
         try:
             P.AKHIR_TL.clear()
         except AttributeError:
@@ -1201,6 +1234,11 @@ def mulai(jenis, arg=None, judul="", _antre=False):
         K.selesai = False
     P.BERHENTI = threading.Event()       # baru tiap proses: sisa pekerja proses lama tidak ikut terhenti/terlepas
     P.KOLAM = None                       # key / penyedia utama yang baru diubah langsung terpakai
+    if jenis != "lanjut":                # "lanjut" dicatat di _tugas_lanjut (jenis & arg aslinya)
+        try:
+            _rekam_mulai(jenis, arg, K.judul)
+        except Exception:
+            K.rekam = None
     t.start()
     return True
 
@@ -1255,13 +1293,21 @@ def pesan_akhir():
     Dihitung di sini (satu sumber) supaya notifikasi sama dengan hasil yang tampil di aplikasi."""
     judul = K.judul or "Proses"
     g = (K.galat or "").strip()
+    th = None
+    try:
+        th = terhenti_akhir()
+    except Exception:
+        pass
+    henti = ("Buka aplikasi lalu tekan Lanjutkan; bagian yang sudah selesai tidak diulang." if th and th["mode"] == "lanjut"
+             else "Buka aplikasi lalu tekan Ulangi; prosesnya dimulai dari awal." if th
+             else "Jalankan lagi untuk melanjutkan dari posisi terakhir.")
     if g == "dibatalkan":
-        return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": "Jalankan lagi untuk melanjutkan dari posisi terakhir."}
+        return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": henti}
     if g:
         return {"jenis": "gagal", "atas": f"Ada masalah: {judul}", "bawah": _galat_ramah(g)}
     a = dict(getattr(P, "AKHIR_TL", None) or {})
     if a.get("dihentikan"):
-        return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": "Jalankan lagi untuk melanjutkan dari posisi terakhir."}
+        return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": henti}
     if a.get("tanpa_hasil"):
         sebab = f": sebagian besar permintaan {a['sebab']}" if a.get("sebab") else ""
         return {"jenis": "tanpa_hasil", "atas": f"Selesai tanpa hasil: {judul}",
@@ -1311,6 +1357,280 @@ def ringkas_proses():
             if m and int(m.group(2)) > 0:
                 r["persen"] = min(100, int(m.group(1)) * 100 // int(m.group(2)))
     return r
+
+
+# ---------------------------------------------------------------- proses yang terhenti: tombol Lanjutkan / Ulangi
+# Proses yang bisa dilanjutkan dari posisi terakhir (bagian yang sudah selesai tidak diulang) dan proses yang memang
+# dimulai dari awal bila dijalankan lagi. Proses lain (menu, pengaturan, panduan, alat kecil) tidak diberi tombol.
+_PILIHAN_LANJUT = {"2", "A", "P", "15"}
+_PILIHAN_ULANG = {"1", "3", "3G", "K", "W", "4", "11", "13a", "18"}
+_JENIS_LANJUT = {"gambar_pindai", "isi_mesin"}
+_JENIS_ULANG = {"apk", "porting", "cek_ai", "uji_mutu_ai", "pindah_versi", "patch_buat", "patch_pasang", "gambar_buat",
+                "ulang_terbaik", "ulang_tanda"}
+_TERHENTI_BERLAKU = 14 * 86400
+# jawaban yang TIDAK diputar ulang saat Lanjutkan: konfirmasi berbahaya, membuat APK, rahasia
+_JAWAB_TIDAK_DIULANG = re.compile(r"yakin|timpa|hapus|ketik ya|tidak bisa dibatalkan|kemas apk|\(y/n\)|api key|token|sandi|"
+                                  r"password", re.I)
+_SESI = f"{os.getpid()}-{time.time():.0f}"      # aplikasi dibuka ulang = sesi baru: catatan 'berjalan' lama = tertutup
+
+
+def _file_terhenti():
+    return os.path.join(P.KERJA, "proses_terhenti.json")
+
+
+def _baca_terhenti():
+    try:
+        d = P.baca_json(_file_terhenti()) if os.path.exists(_file_terhenti()) else {}
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _simpan_terhenti(d):
+    try:
+        P.simpan_json(_file_terhenti(), {f: v for f, v in d.items() if v})
+    except Exception:
+        pass
+
+
+def _jenis_terhenti(jenis, arg):
+    """-> (kunci, folder, mode 'lanjut'/'ulang') atau None bila proses ini tidak diberi tombol."""
+    if jenis == "pilihan" and isinstance(arg, (list, tuple)) and len(arg) >= 2:
+        p = str(arg[1]).strip().upper() if str(arg[1]).strip().upper() != "13A" else "13a"
+        if p in _PILIHAN_LANJUT:
+            return f"pilihan:{p}", str(arg[0]), "lanjut"
+        if p in _PILIHAN_ULANG:
+            return f"pilihan:{p}", str(arg[0]), "ulang"
+        return None
+    if jenis in _JENIS_LANJUT or jenis in _JENIS_ULANG:
+        if isinstance(arg, (list, tuple)):
+            folder = str(arg[0]) if arg and isinstance(arg[0], str) else ""
+        else:
+            folder = str(arg) if isinstance(arg, str) else ""
+        if jenis == "apk":
+            folder = ""                     # APK dari file APK: bukan game di daftar
+        return jenis, folder, ("lanjut" if jenis in _JENIS_LANJUT else "ulang")
+    return None
+
+
+def _rekam_mulai(jenis, arg, judul, lanjut=False):
+    """Dipanggil saat proses dimulai: dicatat 'berjalan', jadi aplikasi yang ditutup paksa tetap meninggalkan tombol."""
+    K.rekam = None
+    j = _jenis_terhenti(jenis, arg)
+    if not j:
+        return
+    kunci, folder, mode = j
+    d = _baca_terhenti()
+    lama = (d.get(folder) or {}).get(kunci) or {}
+    e = {"kunci": kunci, "folder": folder, "jenis": jenis, "arg": arg, "judul": str(judul or ""), "mode": mode,
+         "status": "berjalan", "sesi": _SESI, "waktu": int(time.time()), "progres": lama.get("progres"),
+         "jawaban": lama.get("jawaban") or [], "lanjut": bool(lanjut)}
+    d.setdefault(folder, {})[kunci] = e
+    _simpan_terhenti(d)
+    K.rekam = e
+    K.rekam_t = 0.0
+
+
+def _rekam_progres(pg):
+    """Progres terakhir ikut disimpan (paling sering tiap 20 dtk) untuk keterangan tombol bila aplikasi ditutup paksa."""
+    e = getattr(K, "rekam", None)
+    if not e or not pg:
+        return
+    e["progres"] = {"teks": pg.get("teks"), "total": pg.get("total"), "satuan": pg.get("satuan") or "teks",
+                    "judul": pg.get("judul") or ""}
+    if time.time() - getattr(K, "rekam_t", 0.0) >= 20:
+        K.rekam_t = time.time()
+        d = _baca_terhenti()
+        if e["kunci"] in (d.get(e["folder"]) or {}):
+            d[e["folder"]][e["kunci"]]["progres"] = e["progres"]
+            _simpan_terhenti(d)
+
+
+def _poles_hitung(folder):
+    try:
+        pr = P.Proyek(folder) if os.path.isdir(folder) else None
+        st = P.baca_json(P._file_poles(pr)) if pr and os.path.exists(P._file_poles(pr)) else {}
+        if st.get("total"):
+            return int(st.get("sudah", len(st.get("baris") or {}))), int(st["total"])
+    except Exception:
+        pass
+    return None
+
+
+def _tl_hitung(folder):
+    try:
+        d = P.deteksi_game(folder)
+        if not d:
+            return None
+        pr = P.Proyek(folder)
+        pr.engine, pr.varian, pr.root = d["engine"], d.get("varian"), d.get("root")
+        if not P.ada_teks(pr):
+            return None
+        P.status_game(pr, ringan=True)
+        c = P._CACHE_STATUS.get(pr.file_json)
+        if c and c[1]:
+            return int(c[2]), int(c[1])
+    except Exception:
+        pass
+    return None
+
+
+def _angka(n):
+    return f"{int(n):,}".replace(",", ".")
+
+
+def _rekam_akhir():
+    """Penutup proses: proses yang tuntas menghapus catatannya; yang terhenti/gagal/belum tuntas disimpan dengan sebabnya."""
+    e = getattr(K, "rekam", None)
+    K.rekam = None
+    K.terhenti_akhir = None
+    if not e:
+        return
+    g = (K.galat or "").strip()
+    a = dict(getattr(P, "AKHIR_TL", None) or {})
+    sebab = ""
+    if g == "dibatalkan" or a.get("dihentikan"):
+        sebab = "dihentikan"
+    elif g:
+        sebab = "ada masalah"
+    elif e["mode"] == "lanjut":
+        jam = _lanjut_dari_proses_ini()
+        if jam is not None:
+            sebab = "kuota AI habis" + (f", dilanjutkan otomatis ±{jam}" if jam else "")
+        elif a.get("kosong"):
+            sebab = f"{_angka(a['kosong'])} teks belum diterjemahkan"
+        elif e["kunci"] == "pilihan:P":
+            h = _poles_hitung(e["folder"])
+            if h and h[0] < h[1]:
+                sebab = "belum semua baris dipoles"
+    d = _baca_terhenti()
+    per = d.setdefault(e["folder"], {})
+    if not sebab:
+        per.pop(e["kunci"], None)
+    else:
+        e = dict(e)
+        e.update(status="terhenti", sebab=sebab, waktu=int(time.time()), sesi=_SESI)
+        log = [x for x in (getattr(K, "jawab_log", None) or []) if x.get("a") is not None]
+        if log:
+            e["jawaban"] = log[:20]
+        per[e["kunci"]] = e
+        K.terhenti_akhir = (e["folder"], e["kunci"])
+    _simpan_terhenti(d)
+
+
+def _ket_terhenti(e):
+    """-> dict untuk tampilan: judul, ket (progres + sebab), tombol, catatan."""
+    folder, kunci = e.get("folder") or "", e.get("kunci") or ""
+    sebab = e.get("sebab") or ""
+    if e.get("status") == "berjalan":
+        sebab = "proses berhenti sebelum selesai" if e.get("sesi") == _SESI else "aplikasi tertutup sebelum selesai"
+    bagian = []
+    if e.get("mode") == "lanjut":
+        h = None
+        if kunci in ("pilihan:2", "pilihan:A", "isi_mesin") and folder:
+            h = _tl_hitung(folder)
+            if h:
+                bagian.append(f"{_angka(h[0])} dari {_angka(h[1])} baris sudah diterjemahkan")
+        elif kunci == "pilihan:P" and folder:
+            h = _poles_hitung(folder)
+            if h:
+                bagian.append(f"{_angka(h[0])} dari {_angka(h[1])} baris sudah dipoles")
+        if not h:
+            pg = e.get("progres") or {}
+            if pg.get("total"):
+                bagian.append(f"{_angka(pg.get('teks') or 0)} dari {_angka(pg['total'])} {pg.get('satuan') or 'teks'}")
+    if sebab:
+        bagian.append(sebab)
+    bagian.append(time.strftime("%d-%m %H.%M", time.localtime(e.get("waktu") or time.time())))
+    judul = (e.get("judul") or "Proses").split(" · ")[0]
+    lanjut = e.get("mode") == "lanjut"
+    return {"kunci": kunci, "folder": folder, "judul": judul, "judul_penuh": e.get("judul") or judul,
+            "mode": e.get("mode"), "tombol": "Lanjutkan" if lanjut else "Ulangi", "ket": " · ".join(bagian),
+            "catatan": ("Bagian yang sudah selesai tidak diulang." if lanjut else "Prosesnya dimulai dari awal."),
+            "sebab": sebab, "waktu": e.get("waktu") or 0, "jenis": e.get("jenis"), "arg": e.get("arg")}
+
+
+def _masih_relevan(e):
+    if time.time() - (e.get("waktu") or 0) > _TERHENTI_BERLAKU:
+        return False
+    folder, kunci = e.get("folder") or "", e.get("kunci") or ""
+    if folder and not os.path.isdir(folder):
+        return False
+    if e.get("mode") == "lanjut" and kunci in ("pilihan:2", "pilihan:A", "isi_mesin") and folder:
+        h = _tl_hitung(folder)
+        if h and h[0] >= h[1]:
+            return "kuota" in (e.get("sebab") or "")     # semua baris terisi: hanya tersisa cek kualitas yang tertunda
+    if kunci == "pilihan:P" and folder:
+        h = _poles_hitung(folder)
+        if h and h[0] >= h[1]:
+            return False
+    return True
+
+
+def terhenti(folder=None):
+    """Proses yang terhenti di tengah: [{judul, ket, tombol 'Lanjutkan'/'Ulangi', catatan, kunci, folder}], terbaru dulu.
+    folder=None: semua (tab Aktivitas); folder="": proses tanpa game (Cek AI, APK dari berkas)."""
+    d = _baca_terhenti()
+    out, ubah = [], False
+    for f, per in list(d.items()):
+        if folder is not None and f != folder:
+            continue
+        for k, e in list((per or {}).items()):
+            if e.get("status") == "berjalan" and e.get("sesi") == _SESI and not K.selesai:
+                continue                                # sedang berjalan sekarang
+            if not _masih_relevan(e):
+                per.pop(k, None)
+                ubah = True
+                continue
+            out.append(_ket_terhenti(e))
+    if ubah:
+        _simpan_terhenti(d)
+    return sorted(out, key=lambda x: -x["waktu"])
+
+
+def _terhenti_aman(folder):
+    try:
+        return terhenti(folder)
+    except Exception:
+        return []
+
+
+def terhenti_akhir():
+    """Tombol untuk proses yang BARU berakhir (layar proses), atau None bila prosesnya tuntas."""
+    t = getattr(K, "terhenti_akhir", None)
+    if not t:
+        return None
+    e = (_baca_terhenti().get(t[0]) or {}).get(t[1])
+    return _ket_terhenti(e) if e else None
+
+
+def terhenti_lupakan(folder, kunci):
+    d = _baca_terhenti()
+    if (d.get(folder) or {}).pop(kunci, None) is not None:
+        _simpan_terhenti(d)
+    return True
+
+
+def _tugas_lanjut(folder, kunci):
+    """Jalankan lagi proses yang terhenti. Mode lanjut: menu 'Lanjutkan/Mulai ulang' langsung memilih Lanjutkan dan
+    jawaban pertanyaan sebelumnya (mis. tingkat kecilkan ukuran) dipakai lagi, kecuali konfirmasi berbahaya."""
+    e = (_baca_terhenti().get(folder) or {}).get(kunci)
+    if not e:
+        raise RuntimeError("Catatan proses ini sudah tidak ada. Jalankan lagi dari halaman game.")
+    jenis, arg = e["jenis"], e["arg"]
+    if jenis == "gambar_pindai" and isinstance(arg, list) and len(arg) > 2:
+        arg = list(arg)
+        arg[2] = False                               # pindai ulang semua -> lanjut dari gambar yang belum
+    lanjut = e.get("mode") == "lanjut"
+    _rekam_mulai(jenis, arg, e.get("judul") or K.judul, lanjut=lanjut)
+    if lanjut:
+        K.putar = [x for x in (e.get("jawaban") or []) if not _JAWAB_TIDAK_DIULANG.search(x.get("p", ""))]
+        P.MODE_LANJUT[0] = True
+    try:
+        return _tugas(jenis, arg)
+    finally:
+        P.MODE_LANJUT[0] = False
+        K.putar = []
 
 
 def antre_tambah(jenis, arg=None, judul=""):

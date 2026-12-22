@@ -105,6 +105,8 @@ if jalan("tes_jeda_pulih.py", os.path.join(kerja, "_jeda_pulih"))[0]:
     sys.exit("GAGAL: tes_jeda_pulih")
 if jalan("tes_poles.py", os.path.join(kerja, "_poles"))[0]:
     sys.exit("GAGAL: tes_poles")
+if jalan("tes_terhenti.py", os.path.join(kerja, "_terhenti"))[0]:
+    sys.exit("GAGAL: tes_terhenti")
 if jalan("tes_mesin.py", os.path.join(kerja, "_mesin"))[0]:
     sys.exit("GAGAL: tes_mesin")
 print("LULUS")
