@@ -15,6 +15,11 @@ assert "function dialog(" in kode and "const tanya=" in kode and "const kabar=" 
 assert 'id="dlg" role="alertdialog"' in html
 assert "if(dlgTerbuka())" in kode, "tombol kembali Android harus menutup dialog"
 print("  ok: alert/confirm diganti dialog bertema; tombol kembali menutupnya")
+# "Apa yang baru": sekali setelah memperbarui ke rilis resmi, tidak di versi uji, bisa dibuka lagi dari Pengaturan
+assert 'id="setBaru"' in html and '$("setBaru").onclick=bukaBaru' in kode
+assert "function tampilBaru(" in kode and "/uji/i.test(v)" in kode and "tampilOnb();tampilBaru();" in kode
+assert 'lsSet("baru_dilihat",BARU_ID)' in kode and "if(onbTerbuka())" in kode
+print("  ok: panduan Apa yang baru (sekali, bukan versi uji, bisa dibuka lagi)")
 
 # tombol statis (HTML) yang tidak berisi teks harus punya aria-label
 badan = re.sub(r"<script.*?</script>|<style.*?</style>", "", html, flags=re.S)

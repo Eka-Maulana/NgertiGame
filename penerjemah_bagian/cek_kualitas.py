@@ -97,8 +97,9 @@ def sistem_cek(bahasa):
             '"kutipan_terjemahan": "...", "alasan": "singkat"}]}. Bila tidak ada kesalahan: {"temuan": []}.')
 
 
-def prompt_cek(baris, cerita="", tokoh=(), istilah=()):
-    """baris: [(id, pembicara, asli, terjemahan)] (kode game sudah dibuang)."""
+def prompt_cek(baris, cerita="", tokoh=(), istilah=(), draf=()):
+    """baris: [(id, pembicara, asli, terjemahan)] (kode game sudah dibuang). draf: id baris yang terjemahannya draf
+    mesin (Google/DeepL): diminta diperiksa juga gaya bicara & sapaan menurut pembicara dan konteks."""
     teks = " ".join(b[2] for b in baris)
     t = ""
     if cerita:
@@ -109,8 +110,13 @@ def prompt_cek(baris, cerita="", tokoh=(), istilah=()):
     ist = istilah_relevan(teks + " " + " ".join(b[1] for b in baris), list(istilah)) if istilah else []
     if ist:
         t += "ISTILAH WAJIB:\n" + "\n".join(f"{a} = {tr}" for a, tr in ist) + "\n\n"
+    draf = set(draf or ())
+    if draf & {b[0] for b in baris}:
+        t += ("Baris bertanda (draf mesin) diterjemahkan mesin tanpa konteks: periksa juga apakah kata ganti, sapaan, "
+              "dan gaya bicaranya cocok dengan pembicara dan baris di sekitarnya; bila tidak, laporkan sebagai "
+              "kata_ganti atau kaku.\n\n")
     return t + "BARIS (id | pembicara | asli | terjemahan):\n" + "\n".join(
-        f"{i} | {p or '-'} | {a} | {tl}" for i, p, a, tl in baris)
+        f"{i} | {p or '-'}{' (draf mesin)' if i in draf else ''} | {a} | {tl}" for i, p, a, tl in baris)
 
 
 def urai_temuan(teks):
@@ -168,9 +174,9 @@ def saring_temuan(temuan, baris, istilah=()):
     return out
 
 
-def panggil_pengecek(pid, baris, cerita="", tokoh=(), istilah=(), bahasa="Jepang"):
+def panggil_pengecek(pid, baris, cerita="", tokoh=(), istilah=(), bahasa="Jepang", draf=()):
     """Satu permintaan ke pengecek pid ("prov:model"). -> ({id: (kategori, alasan)}, status)."""
-    teks, _label, st = panggil_ai(prompt_cek(baris, cerita, tokoh, istilah), sistem_cek(bahasa), suhu=0.0,
+    teks, _label, st = panggil_ai(prompt_cek(baris, cerita, tokoh, istilah, draf), sistem_cek(bahasa), suhu=0.0,
                                   baris=len(baris), hanya={pid}, skema=SKEMA_CEK)
     if st != "OK":
         return {}, st
@@ -534,7 +540,8 @@ def cek_kualitas(pr, paksa_ulang=False):
                 return
             baris = [(i, (es[i].get("pembicara") or "").strip(), _bersih(es[i]["original"], pola),
                       _bersih(es[i]["translation"], pola)) for i in pot]
-            temuan, s = panggil_pengecek(pid, baris, cerita, tokoh, ist, bahasa)
+            temuan, s = panggil_pengecek(pid, baris, cerita, tokoh, ist, bahasa,
+                                         draf=[i for i in pot if es[i].get("draf_mesin")])
             if s != "OK":
                 habis.add(pid)               # kuota habis/ditolak: bab ini dilanjutkan pengecek yang sama nanti
                 return
@@ -559,7 +566,7 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
     import difflib
     ulang, alasan, ringan = set(), {}, 0
     for i, (kat, al, pid) in hasil.items():
-        if KATEGORI_CEK[kat] == "ringan":
+        if KATEGORI_CEK[kat] == "ringan" and not es[i].get("draf_mesin"):   # draf mesin yang kaku: diulang juga
             es[i]["cek_saran"] = al or "terlalu harfiah/kaku"
             ringan += 1
             continue
@@ -637,7 +644,8 @@ def _cek_batch(pr, es, pola, potongan, cerita, tokoh, ist, bahasa, st):
     for kunci, kp, pot in potongan:
         baris = [(i, (es[i].get("pembicara") or "").strip(), _bersih(es[i]["original"], pola),
                   _bersih(es[i]["translation"], pola)) for i in pot]
-        paket.append({"kp": kp, "baris": baris, "prompt": prompt_cek(baris, cerita, tokoh, ist) + "\n\n" + sistem_cek(bahasa)})
+        paket.append({"kp": kp, "baris": baris, "prompt": prompt_cek(baris, cerita, tokoh, ist, [i for i, *_r in baris if es[i].get("draf_mesin")])
+                      + "\n\n" + sistem_cek(bahasa)})
     try:
         nama, model, ki = _batch_kirim(paket, None, f"oct cek {pr.nama}")
     except RuntimeError as ex:

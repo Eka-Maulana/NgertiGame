@@ -37,6 +37,7 @@ DEFAULT = {
     "pertahankan_sapaan": True,  # sapaan Jepang setelah nama dipertahankan: Sakura-chan, Tanaka-senpai (False = Kak/Pak/Bu)
     "lanjut_otomatis": True,      # aplikasi Android: kuota AI habis -> terjemahan dilanjutkan sendiri setelah kuota pulih
     "gambar_ukuran": "pad",  # gambar pengganti beda ukuran dari asli: pad (rasio tetap, bingkai transparan) | crop | resize/paksa (bisa melar) | otomatis (hanya bila rasio sama) | mati
+    "mode_terjemahan": "seimbang",  # cepat | seimbang | teliti | hemat: mengatur gerbang, mesin, Gemini Batch & cek sekaligus
     "cek_kualitas": "otomatis",   # proses 2 setelah Terjemahkan: pengecek AI berbukti per bab, hanya baris salah diulang | mati
     "kuota_habis": "pindah",      # semua key model utama habis: pindah = model terdekat berikutnya | tunggu = berhenti, lanjut setelah pulih
     "satu_model": True,           # model yang sama di semua key dipakai dulu (gaya terjemahan tidak berganti-ganti)
@@ -175,15 +176,79 @@ def perbarui_daftar_model(st):
     return ubah
 
 
+# ---------- Mode terjemahan: satu pilihan yang mengatur setelan yang saling terkait, jadi tidak pernah bentrok ----------
+MODE_TL = {
+    "cepat": {"gerbang_batch": "longgar", "mode_mesin": "ai", "mode_hemat_batch": False, "cek_kualitas": "mati",
+              "pengecek_awal": False},
+    "seimbang": {"gerbang_batch": "longgar", "mode_mesin": "cadangan", "mode_hemat_batch": False,
+                 "cek_kualitas": "otomatis", "pengecek_awal": True},
+    "teliti": {"gerbang_batch": "ketat", "mode_mesin": "ai", "mode_hemat_batch": False, "cek_kualitas": "otomatis",
+               "pengecek_awal": True},
+    "hemat": {"gerbang_batch": "longgar", "mode_mesin": "campur", "mode_hemat_batch": True, "cek_kualitas": "otomatis",
+              "pengecek_awal": True},
+}
+KET_MODE_TL = {
+    "cepat": "Hanya AI, tanpa uji awal dan tanpa cek kualitas. Untuk mencoba game dengan cepat.",
+    "seimbang": "Uji ~100 baris awal untuk memilih pengecek, lalu cek kualitas. Kalimat pendek kembar dan baris yang "
+                "gagal diisi Google/DeepL lebih dulu, lalu ikut dicek AI.",
+    "teliti": "Seperti Seimbang tapi gerbang Ketat dan tanpa Google/DeepL. Untuk game yang kodenya rumit.",
+    "hemat": "Menu/item pendek dan kalimat kembar lewat Google/DeepL; blok awal diterjemahkan biasa untuk memilih "
+             "pengecek, sisanya lewat Gemini Batch (bila ada key Gemini) lalu dicek.",
+}
+NAMA_MODE_TL = {"cepat": "Cepat", "seimbang": "Seimbang", "teliti": "Teliti", "hemat": "Hemat kuota"}
+# yang boleh diubah sendiri di bagian Lanjutan (label mode jadi "(diubah)"); sisanya selalu ikut mode
+LANJUTAN_TL = ("gerbang_batch", "cek_kualitas")
+
+
+def tebak_mode_tl(lama):
+    """Pengaturan versi lama (tanpa mode_terjemahan) -> mode terdekat."""
+    if lama.get("mode_hemat_batch") or lama.get("mode_mesin") == "campur":
+        return "hemat"
+    if str(lama.get("cek_kualitas", "otomatis")).lower() == "mati":
+        return "cepat"
+    if lama.get("gerbang_batch") == "ketat" and lama.get("mode_mesin", "ai") == "ai":
+        return "teliti"
+    return "seimbang"
+
+
+def terapkan_mode_tl(mode):
+    """Pilih mode: semua setelan terkait diisi sesuai mode (isian Lanjutan ikut dikembalikan)."""
+    if mode not in MODE_TL:
+        raise ValueError("Mode terjemahan tidak dikenal.")
+    SET["mode_terjemahan"] = mode
+    SET.update(MODE_TL[mode])
+
+
+def mode_tl_info():
+    mode = SET.get("mode_terjemahan") if SET.get("mode_terjemahan") in MODE_TL else "seimbang"
+    pre = MODE_TL[mode]
+    diubah = [k for k in LANJUTAN_TL if str(SET.get(k)) != str(pre[k])]
+    return {"mode": mode, "nama": NAMA_MODE_TL[mode] + (" (diubah)" if diubah else ""), "diubah": diubah,
+            "gerbang": SET.get("gerbang_batch", pre["gerbang_batch"]),
+            "cek": str(SET.get("cek_kualitas", "otomatis")).lower() != "mati"}
+
+
 def muat_pengaturan():
     global SET
     SET = json.loads(json.dumps(DEFAULT))
+    mentah = {}
     if os.path.exists(FILE_SET):
         try:
             with open(FILE_SET, encoding="utf-8") as f:
-                SET.update(json.load(f))
+                mentah = json.load(f)
+                SET.update(mentah)
         except Exception as e:
             print(f"[Peringatan] pengaturan.json rusak ({e}), memakai bawaan.")
+    if "mode_terjemahan" not in mentah:          # pertama kali / versi lama: pindah ke mode terdekat
+        terapkan_mode_tl(tebak_mode_tl(mentah))
+        if mentah:
+            simpan_json(FILE_SET, SET)
+    else:                                        # setelan yang dikunci mode selalu ikut mode (bukan Lanjutan)
+        m = SET["mode_terjemahan"] if SET["mode_terjemahan"] in MODE_TL else "seimbang"
+        SET["mode_terjemahan"] = m
+        for k, v in MODE_TL[m].items():
+            if k not in LANJUTAN_TL:
+                SET[k] = v
     if os.path.exists(FILE_SET) and perbarui_daftar_model(SET):
         print("[Info] Daftar model diperbarui: model yang sudah dimatikan atau tidak gratis lagi dibuang.")
         simpan_json(FILE_SET, SET)

@@ -11,13 +11,16 @@ os.makedirs(os.path.join(g, "data"), exist_ok=True)
 json.dump({"gameTitle": "テスト", "currencyUnit": "G", "terms": {"basic": [], "commands": [], "params": [], "messages": {}},
            "elements": [], "skillTypes": [], "weaponTypes": [], "armorTypes": [], "equipTypes": []},
           open(os.path.join(g, "data", "System.json"), "w"), ensure_ascii=False)
-json.dump([None, {"id": 1, "name": "手紙", "description": "", "note": ""}],
+json.dump([None, {"id": 1, "name": "手紙", "description": "", "note": ""},
+           {"id": 2, "name": "薬草", "description": "", "note": ""}, {"id": 3, "name": "薬草", "description": "", "note": ""}],
           open(os.path.join(g, "data", "Items.json"), "w"), ensure_ascii=False)
 json.dump([None, {"id": 1, "name": "MAP001", "parent": 0}], open(os.path.join(g, "data", "MapInfos.json"), "w"))
 lst = [{"code": 101, "parameters": ["", 0, 0, 2, "アリス"]}, {"code": 401, "parameters": ["アリスは今日も"]},
        {"code": 401, "parameters": ["元気です。"]},
        {"code": 101, "parameters": ["", 0, 0, 2, ""]}, {"code": 401, "parameters": ["静かな夜だ、"]},
        {"code": 101, "parameters": ["", 0, 0, 2, ""]}, {"code": 401, "parameters": ["星がきれい。"]},
+       {"code": 101, "parameters": ["", 0, 0, 2, "ボブ"]}, {"code": 401, "parameters": ["はい。"]},
+       {"code": 101, "parameters": ["", 0, 0, 2, "アリス"]}, {"code": 401, "parameters": ["はい"]},
        {"code": 0, "parameters": []}]
 json.dump({"displayName": "", "events": [None, {"id": 1, "name": "EV001", "pages": [{"list": lst}]}]},
           open(os.path.join(g, "data", "Map001.json"), "w"), ensure_ascii=False)
@@ -85,6 +88,25 @@ K.clear()
 P.terjemah_mesin_teks(["回復"], pola, "deepl", sumber="Jepang", jenis=["database"], konteks="menu")
 assert K[-1][0] == "deepl" and K[-1][3] == "menu", K
 
+# 5b. kalimat pendek kembar: mesin sekali, disalin; dialog jadi draf, menu langsung dipakai
+K.clear()
+with contextlib.redirect_stdout(io.StringIO()):
+    n_menu, n_draf = P.kembar_dengan_mesin(pr)
+es = P.muat_entries(pr)["entries"]
+hai = [e for e in es if e["original"] in ("はい。", "はい")]
+yak = [e for e in es if e["original"] == "薬草"]
+assert n_menu >= 2 and n_draf == 2, (n_menu, n_draf)
+assert all(e["sumber"] == "mesin" and e.get("draf_mesin") and e["translation"] for e in hai), hai
+assert all(e["sumber"] == "mesin" and not e.get("draf_mesin") and e["translation"].startswith("[MT]") for e in yak), yak
+dikirim = [x for k in K for x in k[1]]
+assert dikirim.count("薬草") == 1 and len([x for x in dikirim if x.startswith("はい")]) == 1, dikirim
+assert not any(e["translation"] for e in es if e["original"] == "手紙")     # tidak kembar: tidak disentuh di sini
+# proses 2: baris draf diberi tanda untuk pengecek
+pc = P.prompt_cek([(7, "ボブ", "はい。", "Ya."), (8, "", "x", "y")], draf=[7])
+assert "7 | ボブ (draf mesin) |" in pc and "8 | - |" in pc and "gaya bicaranya" in pc, pc
+e0 = dict(hai[0]); P._lepas_meta(e0)
+assert "draf_mesin" not in e0                    # diterjemahkan ulang AI: tanda draf dilepas
+
 # 6. isi_dengan_mesin: kalimat terbelah antar-entri dikirim sekali lalu dibagi; nama dikunci; menu pendek
 open(P.file_istilah(pr), "w", encoding="utf-8").write("アリス = Alice\n")
 es = P.muat_entries(pr)["entries"]
@@ -120,4 +142,27 @@ finally:
     P.isi_dengan_mesin, P.cek_kualitas, P.perlu_cek_otomatis = asli_isi, asli_cek, asli_perlu
     P.SET["mode_mesin"] = "ai"
 assert urutan == ["mesin", "cek"], urutan
+
+# 8. Mode terjemahan: satu pilihan, setelan terkait selalu cocok; Lanjutan -> "(diubah)"; pindah dari versi lama
+assert P.tebak_mode_tl({}) == "seimbang" and P.tebak_mode_tl({"mode_hemat_batch": True}) == "hemat"
+assert P.tebak_mode_tl({"cek_kualitas": "mati"}) == "cepat" and P.tebak_mode_tl({"gerbang_batch": "ketat"}) == "teliti"
+P.terapkan_mode_tl("teliti")
+assert P.SET["gerbang_batch"] == "ketat" and P.SET["mode_mesin"] == "ai" and P.mode_tl_info()["nama"] == "Teliti"
+P.SET["gerbang_batch"] = "longgar"
+assert P.mode_tl_info()["nama"] == "Teliti (diubah)" and P.mode_tl_info()["diubah"] == ["gerbang_batch"]
+P.terapkan_mode_tl("hemat")
+assert P.SET["mode_mesin"] == "campur" and P.SET["mode_hemat_batch"] and P.SET["cek_kualitas"] == "otomatis"
+P.terapkan_mode_tl("cepat")
+assert P.SET["cek_kualitas"] == "mati" and not P.SET["pengecek_awal"]
+json.dump({"mode_hemat_batch": True, "gerbang_batch": "mati"}, open(P.FILE_SET, "w"))
+with contextlib.redirect_stdout(io.StringIO()):
+    P.muat_pengaturan()
+assert P.SET["mode_terjemahan"] == "hemat" and P.SET["mode_mesin"] == "campur", P.SET["mode_terjemahan"]
+assert json.load(open(P.FILE_SET))["mode_terjemahan"] == "hemat"
+json.dump({"mode_terjemahan": "teliti", "mode_mesin": "cadangan", "mode_hemat_batch": True, "gerbang_batch": "mati"},
+          open(P.FILE_SET, "w"))
+with contextlib.redirect_stdout(io.StringIO()):
+    P.muat_pengaturan()
+assert P.SET["mode_mesin"] == "ai" and not P.SET["mode_hemat_batch"], P.SET["mode_mesin"]   # dikunci mode
+assert P.SET["gerbang_batch"] == "mati" and P.mode_tl_info()["nama"] == "Teliti (diubah)"     # isian Lanjutan tetap
 print("LULUS")

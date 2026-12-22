@@ -51,8 +51,8 @@ def menu_pengaturan():
                 ("16", f"Perkiraan + uji 30 baris: {yt(SET['konfirmasi_mulai'])}", "", "Tampilkan perkiraan waktu dan tawarkan uji coba sebelum mulai"),
                 ("18", f"Analisis awal cerita & tokoh: {SET['analisis_awal']}", "", "tanya | otomatis | mati"),
                 ("26", f"Format balasan AI: {SET['format_balasan']}", "", "otomatis = JSON bila model mendukung; baris = cara lama"),
-                ("33", f"Mode hemat (Gemini Batch): {yt(SET.get('mode_hemat_batch', False))}", "", "Biaya ±50%, hasil diambil belakangan (s/d 24 jam)"),
-                ("42", f"Gerbang validasi batch: {SET.get('gerbang_batch', 'longgar')}", "", "longgar = paralel, berhenti bila format rusak beruntun | ketat = batch pertama diuji dulu, lalu paralel kecil | mati"),
+                ("33", f"Mode terjemahan: {mode_tl_info()['nama']}", "", "cepat | seimbang | teliti | hemat kuota: mengatur gerbang, mesin Google/DeepL, Gemini Batch & cek kualitas sekaligus"),
+                ("42", f"Lanjutan: gerbang validasi batch: {SET.get('gerbang_batch', 'longgar')}", "", "longgar = paralel, berhenti bila format rusak beruntun | ketat = batch pertama diuji dulu, lalu paralel kecil | mati"),
                 ("43", f"OpenRouter tanpa penyimpanan data: {yt(SET.get('openrouter_tanpa_log', True))}", "", "data_collection: deny"),
                 ("20", f"Nama diri: {SET['aturan_nama']}", "", "romaji = nama orang/tempat/item tidak diartikan, Jepang ditulis Romaji; bebas = ikut glosarium")]),
             ("Kamus & istilah", [
@@ -185,9 +185,10 @@ def menu_pengaturan():
             if v.isdigit():
                 SET["toleransi_ui"] = max(100, min(250, int(v))) / 100
         elif p == "33":
-            SET["mode_hemat_batch"] = not SET.get("mode_hemat_batch", False)
-            print("Mode hemat aktif: Terjemahkan mengirim semua permintaan sekaligus ke Gemini Batch API (biaya ±50%). "
-                  "Jalankan Terjemahkan lagi nanti untuk mengambil hasilnya." if SET["mode_hemat_batch"] else "Mode hemat mati: cara biasa.")
+            urut = list(MODE_TL)
+            m = SET.get("mode_terjemahan", "seimbang")
+            terapkan_mode_tl(urut[(urut.index(m) + 1) % len(urut)] if m in urut else "seimbang")
+            print(f"Mode terjemahan: {mode_tl_info()['nama']}. " + KET_MODE_TL[SET["mode_terjemahan"]])
         elif p == "32":
             print("Angka = huruf Latin per baris (huruf Jepang dihitung 2). 0 = ikut aturan biasa.")
             print("  dialog    : menggantikan 'Bungkus baris dialog' untuk semua dialog")

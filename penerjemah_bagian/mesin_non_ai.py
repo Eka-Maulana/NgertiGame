@@ -684,6 +684,89 @@ def isi_dengan_mesin(pr, kind_pendek=False):
     print(f"  {n} baris diisi mesin (label '🌐 dari mesin' di editor; sebaiknya dicek).")
     return n
 
+KEMBAR_PENDEK_MENU = 24        # lebar terlihat maks. teks menu/item/sistem yang dianggap pendek
+KEMBAR_PENDEK_DIALOG = 30      # lebar terlihat maks. dialog pendek (huruf Jepang dihitung 2)
+
+
+def kembar_dengan_mesin(pr):
+    """Sebelum AI: kalimat pendek yang muncul lebih dari sekali (di file mana pun) diterjemahkan mesin SEKALI lalu
+    disalin ke semua kembarannya.
+    - menu/item/sistem/nama: hasil mesin dipakai langsung (sumber 'mesin').
+    - dialog/pilihan pendek: hasil mesin hanya DRAF (draf_mesin): proses 2 memeriksa tiap salinan menurut konteks dan
+      pembicaranya; salinan yang tidak cocok diterjemahkan ulang sendiri tanpa mengubah salinan lain.
+    -> (jumlah menu, jumlah draf dialog)"""
+    data = muat_entries(pr)
+    if not data:
+        return 0, 0
+    es = data["entries"]
+    pola = pola_engine(pr)
+    pola_l = pola_plus(pr, pola)
+    kel = {}
+    for i, e in enumerate(es):
+        o = e.get("original") or ""
+        if not o.strip() or (e.get("translation") or "").strip() or e.get("dilewati") or e.get("lain") \
+                or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
+                or "\n" in o.strip():
+            continue
+        kd = e.get("kind")
+        if kd in JENIS_PENDEK and _vis_len(o) <= KEMBAR_PENDEK_MENU:
+            jenis = "menu"
+        elif kd in ("dialog", "pilihan") and _vis_len(o) <= KEMBAR_PENDEK_DIALOG:
+            jenis = "dialog"
+        else:
+            continue
+        mt = lindungi(o, pola_l)[0]
+        if not HURUF.search(re.sub(r"\{\d+\}", "", mt)):
+            continue
+        kel.setdefault((jenis, kunci_setara(o)), []).append(i)
+    kel = {k: v for k, v in kel.items() if len(v) >= 2}
+    if not kel:
+        return 0, 0
+    sumber = SET.get("bahasa_sumber") if SET.get("bahasa_sumber") in KODE_BHS else deteksi_bahasa(es)
+    sumber = "Jepang" if str(sumber).startswith("campuran") else sumber
+    if sumber == bahasa_tujuan():
+        return 0, 0
+    m = mesin_dipilih()
+    ist = baca_istilah(pr)
+    daftar = list(kel.items())
+    n_baris = sum(len(v) for _k, v in daftar)
+    print(f"{len(daftar)} kalimat pendek kembar ({n_baris} baris) diterjemahkan {MESIN_NAMA[m].split(' (')[0]} sekali "
+          "lalu disalin ke kembarannya...")
+    n_menu = n_draf = 0
+    try:
+        for k in range(0, len(daftar), 40):
+            pot = daftar[k:k + 40]
+            wakil = [v[0] for _k, v in pot]
+            try:
+                hasil = terjemah_mesin_teks([es[i]["original"] for i in wakil], pola_l, m, ist=ist, sumber=sumber,
+                                            jenis=[es[i].get("kind") for i in wakil])
+            except MesinGagal as ex:
+                print(f"  {ex}")
+                break
+            for ((jenis, _ks), ids), w, (t, ok) in zip(pot, wakil, hasil):
+                if not ok or not hasil_mesin_layak(es[w]["original"], t, sumber):
+                    continue
+                for i in ids:
+                    x = es[i]
+                    if (x.get("translation") or "").strip():
+                        continue
+                    tl = t if i == w else sesuaikan_akhir(t, x["original"], es[w]["original"])[0]
+                    if not tag_sama(x["original"], tl, pola):
+                        continue
+                    x["translation"], x["sumber"] = tl, "mesin"
+                    if jenis == "dialog":
+                        x["draf_mesin"] = True
+                        n_draf += 1
+                    else:
+                        n_menu += 1
+    finally:
+        simpan_teks(pr, data)
+    if n_menu or n_draf:
+        print(f"  {n_menu} baris menu/item langsung dipakai, {n_draf} baris dialog jadi draf "
+              "(disesuaikan dengan pembicara & konteks saat cek kualitas).")
+    return n_menu, n_draf
+
+
 # ---------- mode hemat: Gemini Batch API (biaya ±50%, hasil siap dalam hitungan menit s/d 24 jam) ----------
 BATCH_SISA_BIASA = 3            # sisa sedikit setelah batch selesai -> dikerjakan langsung dengan cara biasa
 

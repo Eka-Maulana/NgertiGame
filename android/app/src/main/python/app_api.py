@@ -1656,6 +1656,8 @@ def ed_pola_simpan(folder, teks):
 # ---------------------------------------------------------------- pengaturan mesin non-AI (Google / DeepL)
 def mesin_info():
     m = P.mesin_status()
+    m["mode_tl"] = P.mode_tl_info()
+    m["mode_tl_ket"] = P.KET_MODE_TL
     m["cek_kualitas"] = str(P.SET.get("cek_kualitas", "otomatis")) != "mati"
     m["kuota_tunggu"] = P.SET.get("kuota_habis", "pindah") == "tunggu"
     return m
@@ -1673,6 +1675,15 @@ def atur_mesin(opsi):
         if o["mode"] not in P.MODE_MESIN:
             raise ValueError("Mode tidak dikenal.")
         S["mode_mesin"] = o["mode"]
+    if "mode_terjemahan" in o:
+        P.terapkan_mode_tl(o["mode_terjemahan"])
+    if "gerbang" in o:                   # Lanjutan: "ikut" = kembali ke isian mode
+        g = o["gerbang"]
+        if g == "ikut":
+            g = P.MODE_TL[P.mode_tl_info()["mode"]]["gerbang_batch"]
+        if g not in ("longgar", "ketat", "mati"):
+            raise ValueError("Gerbang tidak dikenal.")
+        S["gerbang_batch"] = g
     if "tombol" in o:
         S["tombol_mesin"] = bool(o["tombol"])
     if "hemat" in o:

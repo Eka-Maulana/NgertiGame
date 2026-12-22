@@ -519,7 +519,7 @@ def catat_riwayat(e, lama, sumber=""):
 
 
 def _lepas_meta(e):
-    for k in ("sumber", "pilih_ai", "disesuaikan", "opsi_arti", "ui_kembali", "model"):
+    for k in ("sumber", "pilih_ai", "disesuaikan", "opsi_arti", "ui_kembali", "model", "draf_mesin"):
         e.pop(k, None)
 
 
@@ -742,6 +742,11 @@ def terjemah(pr, paksa=None, alasan=None):
     bila gagal, terjemahan lama dipertahankan. alasan={id: [kode mutu]} dikirim sebagai petunjuk ke AI."""
     lama = {}
     mode_m = SET.get("mode_mesin", "ai") if paksa is None and not getattr(pr, "_proxy", False) and ada_teks(pr) else "ai"
+    if mode_m in ("cadangan", "campur"):
+        try:
+            kembar_dengan_mesin(pr)       # kalimat pendek kembar: mesin sekali, disalin; dialog = draf untuk proses 2
+        except Exception as ex:
+            print(f"[Mesin] kalimat kembar dilewati: {ex}")
     if mode_m == "campur":
         try:
             isi_dengan_mesin(pr, kind_pendek=True)
@@ -1464,31 +1469,6 @@ def _terjemah(pr, paksa, alasan, lama):
                 print("Semua sudah selesai.")
                 return
             print(f"Sisa: {len(wakil)} teks, {len(batches)} request.")
-    if batch_hemat_aktif() and paksa is None:
-        # --- mode hemat: semua batch dikirim sekaligus ke Gemini Batch API (biaya ±50%), hasil diambil belakangan ---
-        def terapkan_batch(balasan):
-            n_ok = 0
-            for paket, teks in balasan:
-                ids = [i for i, o in zip(paket["ids"], paket["asli"]) if i < len(entries) and entries[i]["original"] == o
-                       and not entries[i]["translation"].strip()]
-                if not ids or not teks:
-                    continue
-                if teks.lstrip().startswith(("[", "{", "```")):
-                    teks = json_ke_baris(teks) or teks
-                pil = {}
-                n_ok += len(simpan_hasil(ids, parse_balasan(teks, set(ids), br_asli(ids), pil), pil, BATCH_MODEL[0]))
-            return n_ok
-        st_b = batch_langkah(pr, [{"ids": b, "asli": [entries[i]["original"] for i in b], "prompt": prompt_untuk(b)} for b in batches],
-                             sistem_kini(), terapkan_batch)
-        simpan_teks(pr, data)
-        if st_b != "lanjut":
-            return
-        wakil = [i for i in wakil if not entries[i]["translation"].strip()]
-        batches = list(buat_batch())
-        if not batches:
-            print("Semua sudah selesai.")
-            return
-        print(f"Sisa {len(wakil)} teks ({len(batches)} request) dikerjakan dengan cara biasa.")
     stat = {"gagal": 0, "henti": False, "habis": False}
     tot = {"ok": 0, "miss": 0, "model": Counter()}
     rv = {"ok": False}
@@ -1659,7 +1639,7 @@ def _terjemah(pr, paksa, alasan, lama):
     fungsi1 = satu_ketat if mode_gerbang == "ketat" else satu_kali
     sisa_awal = []
     if (paksa is None and not getattr(pr, "_proxy", False) and cek_aktif() and SET.get("pengecek_awal", True)
-            and not batch_hemat_aktif() and (not os.environ.get("PENERJEMAH_TES") or getattr(pr, "_tes_cek", False))):
+            and (not os.environ.get("PENERJEMAH_TES") or getattr(pr, "_tes_cek", False))):
         # Pengecek proses 2 dipilih di AWAL: blok dialog awal cerita diterjemahkan dulu, bab uji dibuat dari baris itu,
         # lalu model pengecek disisihkan dari sisa proses 1 agar kuotanya tidak habis untuk menerjemahkan.
         blok = set(blok_uji_awal(entries))
@@ -1679,6 +1659,35 @@ def _terjemah(pr, paksa, alasan, lama):
                     sisihkan_pengecek(pr, entries, pola, bahasa_ef)
                 except Exception as ex:
                     print(f"  [Cek] pemilihan pengecek awal dilewati: {ex.__class__.__name__}: {str(ex)[:100]}")
+    if batch_hemat_aktif() and paksa is None and not (stat["henti"] or stat["habis"] or stat.get("gerbang")):
+        # blok dialog awal (pemilihan pengecek) sudah dikerjakan cara biasa di atas; sisanya lewat Batch
+        wakil = [i for i in wakil if not entries[i]["translation"].strip()]
+        batches = list(buat_batch())
+        # --- mode hemat: semua batch dikirim sekaligus ke Gemini Batch API (biaya ±50%), hasil diambil belakangan ---
+        def terapkan_batch(balasan):
+            n_ok = 0
+            for paket, teks in balasan:
+                ids = [i for i, o in zip(paket["ids"], paket["asli"]) if i < len(entries) and entries[i]["original"] == o
+                       and not entries[i]["translation"].strip()]
+                if not ids or not teks:
+                    continue
+                if teks.lstrip().startswith(("[", "{", "```")):
+                    teks = json_ke_baris(teks) or teks
+                pil = {}
+                n_ok += len(simpan_hasil(ids, parse_balasan(teks, set(ids), br_asli(ids), pil), pil, BATCH_MODEL[0]))
+            return n_ok
+        st_b = batch_langkah(pr, [{"ids": b, "asli": [entries[i]["original"] for i in b], "prompt": prompt_untuk(b)} for b in batches],
+                             sistem_kini(), terapkan_batch) if batches else "lanjut"
+        with kunci_data:
+            simpan_teks(pr, data)
+        if st_b != "lanjut":
+            return
+        wakil = [i for i in wakil if not entries[i]["translation"].strip()]
+        batches = list(buat_batch())
+        if not batches:
+            print("Semua sudah selesai.")
+            return
+        print(f"Sisa {len(wakil)} teks ({len(batches)} request) dikerjakan dengan cara biasa.")
     if stat["henti"] or stat["habis"] or stat.get("gerbang"):
         sisa1 = sisa_awal
     else:

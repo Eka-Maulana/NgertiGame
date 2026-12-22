@@ -561,23 +561,29 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="field"><input id="plModel" placeholder="Model (pisahkan koma bila lebih dari satu)" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
       <div class="field"><input id="plKey" type="password" placeholder="Tempel API key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="plSimpan">Tambah</button></div>
     </div>
+    <div class="judulb"><span>Mode terjemahan</span></div>
+    <div class="kartu" id="setModeTl">
+      <div class="pilih" id="mModeTl" style="margin:2px 0 6px"><button data-v="cepat">Cepat</button><button data-v="seimbang">Seimbang</button><button data-v="teliti">Teliti</button><button data-v="hemat">Hemat kuota</button></div>
+      <div class="mut kecil" id="mModeTlKet"></div>
+      <details style="margin-top:10px"><summary><b>Lanjutan</b> <span class="mut kecil" id="mLanjutKet"></span></summary>
+        <b style="display:block;margin-top:8px">Gerbang validasi batch</b>
+        <div class="pilih" id="mGerbang" style="margin:6px 0"><button data-v="ikut">Ikut mode</button><button data-v="longgar">Longgar</button><button data-v="ketat">Ketat</button><button data-v="mati">Mati</button></div>
+        <div class="mut kecil">Tiap batch dicek: format balasan lengkap lalu kode/tag game utuh; hanya baris yang gagal yang diulang. <b>Longgar</b>: batch paralel, berhenti bila balasan rusak beberapa kali beruntun. <b>Ketat</b>: batch pertama diuji sendirian; bila lolos, sisanya jalan 3 sekaligus, dan berhenti bila ada batch yang gagal. <b>Mati</b>: baris tetap dicek, tapi penerjemahan tidak dihentikan.</div>
+        <label class="sakelar"><input type="checkbox" id="mCek"><span>Cek kualitas setelah Terjemahkan (proses 2)</span></label>
+        <div class="mut kecil">AI pengecek terbaik yang lolos bab uji membaca hasil per bab dan menandai baris yang salah dengan bukti; hanya baris itu yang diterjemahkan ulang. Memakai kuota tambahan (±1 permintaan per 100 baris).</div>
+        <button class="btn lebar" id="mModeAsli" style="margin-top:8px">Kembalikan isian mode</button>
+      </details>
+    </div>
     <div class="judulb"><span>Mesin terjemahan (Google / DeepL)</span></div>
     <div class="kartu" id="setMesin">
-      <b>Kapan dipakai</b>
-      <div class="pilih" id="mMode" style="margin:6px 0"><button data-v="ai">AI saja</button><button data-v="cadangan">AI + cadangan</button><button data-v="campur">Campuran hemat</button></div>
-      <div class="mut kecil" id="mModeKet"></div>
-      <b style="display:block;margin-top:12px">Mesin</b>
+      <b>Mesin</b>
       <div class="field"><select id="mPilih"><option value="google">Google Translate (gratis, eksperimental)</option><option value="deepl">DeepL (key gratis 500.000 karakter/bulan)</option><option value="google_resmi">Google Cloud Translation (key resmi)</option></select></div>
       <div id="mKeyDeepl"><div class="field"><input id="inDeepl" type="password" placeholder="Tempel key DeepL (…:fx)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanDeepl">Simpan</button></div><button class="btn lebar" id="ambilDeepl">Dapatkan key DeepL gratis ↗</button></div>
       <div id="mKeyGoogle"><div class="field"><input id="inGkey" type="password" placeholder="Tempel key Google Cloud" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanGkey">Simpan</button></div></div>
       <div id="mStatus" style="margin-top:8px"></div>
       <label class="sakelar"><input type="checkbox" id="mTombol"><span>Tombol 🌐 di editor (terjemahan mesin per kalimat)</span></label>
-      <label class="sakelar"><input type="checkbox" id="mHemat"><span>Mode hemat AI (Gemini Batch): biaya ±50%, hasil diambil belakangan</span></label>
-      <label class="sakelar"><input type="checkbox" id="mCek"><span>Cek kualitas setelah Terjemahkan (proses 2)</span></label>
-      <div class="mut kecil">AI pengecek terbaik yang lolos bab uji membaca hasil per bab dan menandai baris yang salah dengan bukti; hanya baris itu yang diterjemahkan ulang. Memakai kuota tambahan (±1 permintaan per 100 baris).</div>
       <label class="sakelar"><input type="checkbox" id="mTunggu"><span>Kuota habis: tunggu, jangan pindah model</span></label>
       <div class="mut kecil">Aktif: bila kuota model utama di semua key habis, terjemahan berhenti dan dilanjutkan otomatis setelah kuota pulih, jadi gaya bahasanya tetap sama. Mati: pindah ke model terdekat berikutnya.</div>
-      <div class="mut kecil" id="mHematKet">Semua permintaan dikirim sekaligus ke Google. Hasil biasanya siap dalam beberapa jam (paling lama 24 jam); jalankan <b>Terjemahkan</b> lagi untuk mengambilnya. Cocok untuk key Gemini berbayar.</div>
       <div class="mut kecil" style="margin-top:6px">Pengaman: hasil disimpan (kalimat sama tidak diminta dua kali), ada jeda acak antar permintaan, batas karakter per hari, dan bila Google membatasi, mesin otomatis berhenti sementara (1 menit, 5 menit, 30 menit, 2 jam) lalu kembali ke AI. Tidak ada cara mengakali blokir.</div>
     </div>
     <div class="judulb"><span>Tampilan</span></div>
@@ -633,9 +639,6 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     </div>
     <div class="judulb"><span>Jalur AI</span></div>
     <div class="kartu" id="setRute">
-      <b style="display:block">Gerbang validasi batch</b>
-      <div class="pilih" data-olp="gerbang_batch"><button data-v="longgar">Longgar (cepat)</button><button data-v="ketat">Ketat (diuji dulu)</button><button data-v="mati">Mati</button></div>
-      <div class="mut kecil" style="margin-top:4px">Tiap batch dicek: format balasan lengkap (lapis 1) lalu kode/tag game utuh (lapis 2); hanya baris yang gagal yang diulang. <b>Longgar</b>: batch paralel, berhenti bila balasan rusak beberapa kali beruntun. <b>Ketat</b>: batch pertama diuji sendirian; bila lolos, sisanya jalan 3 sekaligus dengan pengulangan tertarget, dan langsung berhenti bila ada batch yang gagal.</div>
       <label class="sakelar"><input type="checkbox" data-ol="openrouter_tanpa_log"><span><b>OpenRouter: hanya provider tanpa penyimpanan data</b><br><span class="mut kecil">Teks game tidak dikirim ke provider yang menyimpan/melatih data. Bila sebuah model tak punya provider seperti itu, model itu otomatis memakai provider biasa.</span></span></label>
     </div>
     <div class="judulb"><span>Teks game lebih jelas (Uji main)</span></div>
@@ -687,6 +690,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <button class="li" id="setLanjut"><span class="ikon ab" data-ik="tune"></span><span class="t"><b>Pengaturan lanjutan</b><span>Cara bungkus baris, kamus, bahasa sumber, dll. Untuk pengguna mahir.</span></span></button>
     <button class="li" id="setUpdate"><span class="ikon hj" data-ik="pasang"></span><span class="t"><b>Pembaruan aplikasi</b><span id="setUpdateKet">Cek versi terbaru dan pasang langsung dari aplikasi.</span></span></button>
     <button class="li" id="setLog"><span class="ikon ab" data-ik="bagi"></span><span class="t"><b>Kirim log</b><span>Kumpulkan catatan error untuk laporan masalah (API key tidak ikut), lalu bagikan.</span></span></button>
+    <button class="li" id="setBaru"><span class="ikon hj" data-ik="info"></span><span class="t"><b>Apa yang baru</b><span>Perubahan fitur di rilis terbaru dan cara memakainya.</span></span></button>
     <button class="li" id="setPanduan"><span class="ikon hj" data-ik="help"></span><span class="t"><b>Panduan untuk pemula</b><span>Panduan bergambar: fitur, fungsi, dan cara memakainya.</span></span></button>
     <button class="li" id="setLisensi"><span class="ikon ab" data-ik="info"></span><span class="t"><b>Lisensi sumber terbuka</b><span>Aplikasi ini sumber terbuka (GPL v3). Daftar komponen pihak ketiga dan lisensinya.</span></span></button>
     <div class="kartu kecil mut" id="setTentang" style="margin-top:8px"></div>
@@ -1024,7 +1028,7 @@ function cekSiap(){
     if(m[2]) m[2].split(",").filter(r=>RUANG[r]).forEach(r=>bukaRuang(r));sambungProses();return}
   S.tumpuk=[];tampil(S.tab);kerangka(S.tab);
   // tampilan dibuat ulang selagi proses berjalan: layar proses dibuka dulu, daftar game dimuat sesudahnya
-  setelahLukis(()=>{sambungProses();setelahLukis(()=>{muatData();if(layarAktif()!=="sProses") render(layarAktif());tampilOnb();cekPembaruanOtomatis()})});
+  setelahLukis(()=>{sambungProses();setelahLukis(()=>{muatData();if(layarAktif()!=="sProses") render(layarAktif());tampilOnb();tampilBaru();cekPembaruanOtomatis()})});
 }
 /** Proses yang dimulai dari editor (terjemahkan ulang bertanda, uji baris) : tampilkan kemajuannya di sini. */
 function sambungProses(){
@@ -1047,6 +1051,34 @@ function tampilOnb(){
   g.onscroll=atur;atur();
   $("onbLanjut").onclick=()=>{getar("tik");if(i>=titik.length-1){tutupOnb();return}g.scrollTo({left:(i+1)*g.clientWidth,behavior:"smooth"})};
   $("onbLewat").onclick=tutupOnb;
+}
+// ---- "Apa yang baru": muncul sekali setelah memperbarui ke rilis resmi (bukan versi uji), bisa dibuka lagi di Pengaturan ----
+const BARU_ID="rilis-2026-12";      // ganti bila isi panduan diganti untuk rilis berikutnya
+const BARU=[
+  {j:"Mode terjemahan",t:"Pengaturan yang dulu terpisah (gerbang validasi, kapan Google/DeepL dipakai, Gemini Batch, cek kualitas) kini jadi satu pilihan di Pengaturan:",l:["<b>Cepat</b>: hanya AI, tanpa cek kualitas. Untuk mencoba game dengan cepat.","<b>Seimbang</b> (bawaan): AI + cek kualitas; kalimat pendek kembar dan baris yang gagal dibantu Google/DeepL lalu ikut dicek.","<b>Teliti</b>: gerbang Ketat, tanpa Google/DeepL. Untuk game yang kodenya rumit.","<b>Hemat kuota</b>: menu dan kalimat kembar lewat Google/DeepL, sisanya lewat Gemini Batch."],k:"Isian gerbang dan cek kualitas masih bisa diubah di bagian Lanjutan."},
+  {j:"Cek kualitas lebih pintar",t:"Setelah menerjemahkan, AI pengecek membaca hasil per bab dan hanya baris yang salah yang diterjemahkan ulang.",l:["Sekitar 100 baris dialog awal diterjemahkan dulu untuk memilih model pengecek terbaik.","Model pengecek disisihkan supaya kuotanya tidak habis untuk menerjemahkan.","Hasil Google/DeepL ikut dicek, dan dialog dari mesin disesuaikan dengan pembicara dan konteksnya."]},
+  {j:"Google Translate & DeepL",t:"Mesin terjemahan non-AI kini lebih rapi:",l:["Nama tokoh dan istilah wajib tidak dieja ulang oleh mesin.","Kalimat yang terpotong beberapa baris disatukan dulu, lalu dibungkus lagi.","Kalimat pendek yang muncul berkali-kali cukup diterjemahkan sekali lalu disalin.","Key DeepL langsung diperiksa saat disimpan: jenisnya (Free/Pro) dan sisa karakter bulan ini."]},
+  {j:"Poles terjemahan",t:"Untuk game yang sudah berbahasa Indonesia, atau terjemahan yang tinggal dirapikan.",l:["Merapikan salah ketik, kalimat janggal, dan istilah yang tidak konsisten.","Bisa dengan atau tanpa teks asli.","Setiap usulan bisa diterima atau dibatalkan per baris di editor.","<b>Indonesia</b> kini ada di pilihan bahasa asal, dan terdeteksi otomatis."]},
+  {j:"Cek AI & model",t:"Daftar model gratis diperbarui, dan jeda tiap model diatur sesuai batasnya.",l:["Hasil Cek AI kini ringkas: kesimpulan di atas, lalu model dikelompokkan per key dan per alasan.","Model yang servernya sibuk dicoba ulang sekali.","Uji mutu AI punya tombol sendiri."]},
+  {j:"Lainnya",t:"Perbaikan lain sejak rilis sebelumnya:",l:["Kirikiri: hanya teks dialog yang diambil, terjemahan lebih konsisten.","Inject untuk gambar saja.","Preset kontroler di game (Xbox, PlayStation, Switch, Retro).","Pulihkan memeriksa berkas dan mengulang langkah progres.","Nama pembicara Naninovel bisa diterjemahkan.","Game bisa dihapus dari daftar, dan teks panjang tidak lagi keluar layar."]}
+];
+function bukaBaru(){
+  let i=0;
+  const lukis=()=>{const h=BARU[i];
+    lembar("Apa yang baru",'<div class="mut kecil">'+(i+1)+' dari '+BARU.length+'</div><h3 style="margin:6px 0">'+esc(h.j)+'</h3><p>'+esc(h.t)+'</p><ul>'+h.l.map(x=>'<li style="margin:4px 0">'+x+'</li>').join("")+'</ul>'+(h.k?'<p class="mut kecil">'+esc(h.k)+'</p>':'')+
+      '<div class="field" style="margin-top:12px">'+(i>0?'<button class="btn" id="baruKembali">Kembali</button>':'<button class="btn" id="baruLewat">Lewati</button>')+'<button class="btn p" id="baruLanjut">'+(i>=BARU.length-1?"Selesai":"Lanjut")+'</button></div>',el=>{
+      const k=el.querySelector("#baruKembali"),w=el.querySelector("#baruLewat");
+      if(k) k.onclick=()=>{i--;lukis()};
+      if(w) w.onclick=()=>{lsSet("baru_dilihat",BARU_ID);$("lTutup").click()};
+      el.querySelector("#baruLanjut").onclick=()=>{if(i>=BARU.length-1){lsSet("baru_dilihat",BARU_ID);$("lTutup").click();return}i++;lukis()}})};
+  lsSet("baru_dilihat",BARU_ID);lukis();
+}
+function tampilBaru(){
+  if(ls("baru_dilihat","")===BARU_ID) return;
+  if(onbTerbuka()){lsSet("baru_dilihat",BARU_ID);return}          // pengguna baru: tidak perlu daftar perubahan
+  const v=OCT.versi?String(OCT.versi()||""):"";
+  if(!v||/uji/i.test(v)) return;                                      // versi uji tidak menampilkan panduan otomatis
+  bukaBaru();
 }
 function tutupOnb(){const o=$("onb");lsSet("onb1",true);o.classList.add("tutup");setTimeout(()=>{o.style.display="none"},380)}
 function onbTerbuka(){return $("onb").style.display!=="none"&&!$("onb").classList.contains("tutup")}
@@ -2250,13 +2282,14 @@ function rLain(){
 $("plContoh").onchange=function(){const c=PL_CONTOH[this.value];if(!c) return;$("plNama").value=c.nama;$("plBase").value=c.base;$("plModel").value=c.model;$("plKey").focus()};
 $("plSimpan").onclick=()=>{try{oct("penyedia_lain_tambah",[$("plNama").value,$("plBase").value,$("plKey").value,$("plModel").value]);$("plKey").value="";pesan("Penyedia tersimpan");rLain();muatData()}catch(e){kabar(e.message)}};
 // ---- mesin terjemahan non-AI ----
-const KET_MODE={ai:"Semua kalimat diterjemahkan AI (seperti biasa). Tombol 🌐 di editor tetap bisa dipakai untuk membantu.",
-  cadangan:"Kalimat yang gagal atau tersisa karena kuota AI habis diisi Google/DeepL, lalu diberi label <b>🌐 dari mesin</b> agar mudah dicek di editor.",
-  campur:"Teks pendek (menu, item, skill) memakai Google/DeepL agar kuota AI hemat; dialog dan cerita tetap AI. Sisa yang gagal juga diisi mesin."};
 function rMesin(){
   let m;try{m=oct("mesin_info")}catch(e){return}
-  $("mMode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===m.mode));
-  $("mModeKet").innerHTML=KET_MODE[m.mode]||"";$("mPilih").value=m.mesin;$("mTombol").checked=m.tombol;$("mHemat").checked=!!m.hemat;$("mCek").checked=m.cek_kualitas!==false;$("mTunggu").checked=!!m.kuota_tunggu;$("mHemat").disabled=!m.ada_gemini&&!m.hemat;
+  const t=m.mode_tl||{};
+  $("mModeTl").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===t.mode));
+  $("mModeTlKet").innerHTML=esc((m.mode_tl_ket||{})[t.mode]||"")+(t.mode==="hemat"&&!m.ada_gemini?'<br><b>Gemini Batch dilewati: belum ada key Gemini.</b>':'')+(t.diubah&&t.diubah.length?'<br><b>'+esc(t.nama)+'</b>: ada isian Lanjutan yang berbeda dari mode.':'');
+  $("mLanjutKet").textContent=t.diubah&&t.diubah.length?"(diubah)":"";
+  $("mGerbang").querySelectorAll("button").forEach(b=>{const v=b.getAttribute("data-v");b.classList.toggle("on",t.diubah&&t.diubah.includes("gerbang_batch")?v===t.gerbang:v==="ikut")});
+  $("mPilih").value=m.mesin;$("mTombol").checked=m.tombol;$("mCek").checked=m.cek_kualitas!==false;$("mTunggu").checked=!!m.kuota_tunggu;
   $("mKeyDeepl").style.display=m.mesin==="deepl"?"":"none";$("mKeyGoogle").style.display=m.mesin==="google_resmi"?"":"none";
   $("inDeepl").placeholder=m.deepl_key?"Key tersimpan: "+m.deepl_key+" (tempel untuk mengganti)":"Tempel key DeepL (…:fx)";
   $("inGkey").placeholder=m.google_key?"Key tersimpan: "+m.google_key+" (tempel untuk mengganti)":"Tempel key Google Cloud";
@@ -2268,11 +2301,12 @@ function rMesin(){
     const bt={};bt[id]=v.trim()?v.replace(/\D/g,""):"";try{oct("atur_mesin",[{batas:bt}]);rMesin()}catch(e){pesan(e.message)}});
   $("mStatus").querySelectorAll("[data-mj]").forEach(b=>b.onclick=()=>{try{oct("atur_mesin",[{lepas_jeda:b.getAttribute("data-mj")}]);rMesin();pesan("Jeda dilepas. Jangan terlalu sering agar tidak dibatasi lebih lama.")}catch(e){pesan(e.message)}});
 }
-$("mMode").querySelectorAll("button").forEach(b=>b.onclick=()=>{try{oct("atur_mesin",[{mode:b.getAttribute("data-v")}]);rMesin();pesan("Disimpan: "+b.textContent)}catch(e){pesan(e.message)}});
+$("mModeTl").querySelectorAll("button").forEach(b=>b.onclick=()=>{try{oct("atur_mesin",[{mode_terjemahan:b.getAttribute("data-v")}]);rMesin();pesan("Mode terjemahan: "+b.textContent)}catch(e){pesan(e.message)}});
+$("mGerbang").querySelectorAll("button").forEach(b=>b.onclick=()=>{try{oct("atur_mesin",[{gerbang:b.getAttribute("data-v")}]);rMesin();pesan("Gerbang: "+b.textContent)}catch(e){pesan(e.message)}});
+$("mModeAsli").onclick=()=>{try{const t=oct("mesin_info").mode_tl;oct("atur_mesin",[{mode_terjemahan:t.mode}]);rMesin();pesan("Isian mode dikembalikan")}catch(e){pesan(e.message)}};
 $("mPilih").onchange=function(){try{oct("atur_mesin",[{mesin:this.value}]);rMesin()}catch(e){pesan(e.message)}};
-$("mCek").onchange=function(){try{oct("atur_mesin",[{cek_kualitas:this.checked}]);pesan(this.checked?"Cek kualitas aktif":"Cek kualitas mati")}catch(e){pesan(e.message)}};
+$("mCek").onchange=function(){try{oct("atur_mesin",[{cek_kualitas:this.checked}]);rMesin();pesan(this.checked?"Cek kualitas aktif":"Cek kualitas mati")}catch(e){pesan(e.message)}};
 $("mTunggu").onchange=function(){try{oct("atur_mesin",[{kuota_tunggu:this.checked}]);pesan(this.checked?"Kuota habis: menunggu pulih":"Kuota habis: pindah model")}catch(e){pesan(e.message)}};
-$("mHemat").onchange=function(){try{oct("atur_mesin",[{hemat:this.checked}]);pesan(this.checked?"Mode hemat aktif: hasil AI diambil belakangan":"Mode hemat mati")}catch(e){pesan(e.message)}};
 $("mTombol").onchange=function(){try{oct("atur_mesin",[{tombol:this.checked}]);pesan(this.checked?"Tombol 🌐 tampil di editor":"Tombol 🌐 disembunyikan")}catch(e){pesan(e.message)}};
 $("simpanDeepl").onclick=()=>{try{const r=oct("atur_mesin",[{deepl_key:$("inDeepl").value}]);$("inDeepl").value="";const c=r&&r.cek_deepl;if(c&&!c.ok) kabar(c.pesan); else pesan(c?c.pesan:"Key DeepL tersimpan");rMesin()}catch(e){kabar(e.message)}};
 $("simpanGkey").onclick=()=>{try{oct("atur_mesin",[{google_key:$("inGkey").value}]);$("inGkey").value="";pesan("Key Google tersimpan");rMesin()}catch(e){kabar(e.message)}};
@@ -2304,6 +2338,7 @@ $("setLisensi").onclick=bukaLisensi;
 $("setLanjut").onclick=()=>jalankan("pengaturan",null,"Pengaturan lanjutan");
 function bukaPanduan(){history.replaceState(null,"",location.pathname);location.href="panduan.html"}
 $("setPanduan").onclick=bukaPanduan;
+$("setBaru").onclick=bukaBaru;
 $("setKamus").onclick=()=>dorong("sKamus");
 $("setRuang").onclick=()=>bukaBersih();
 /** Pengaturan lanjutan: inti Rust, verifikasi, penyimpanan, bawaan APK web. Dipanggil setiap tab Pengaturan dibuka (rSet). */
