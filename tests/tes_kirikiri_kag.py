@@ -175,6 +175,44 @@ assert "Selamat pagi" in isi, isi
 assert P.kiri_nama_patch(pr2) == "patch2.xp3"             # Inject ulang menulis ke patch yang sama
 pr2.hapus_buatan()
 assert not os.path.exists(p2) and open(os.path.join(g2, "patch.xp3"), "rb").read() == patch_asli
+# rantai patch KAG3: patch2.xp3 dst. dimuat berurutan sampai nomor pertama yang hilang -> patch kita di nomor kosong pertama
+open(os.path.join(g2, "patch3.xp3"), "wb").write(open(os.path.join(g2, "patch.xp3"), "rb").read())
+assert P.kiri_nama_patch(pr2) == "patch2.xp3"             # patch3.xp3 (sesudah celah) tidak dimuat game
+os.remove(os.path.join(g2, "patch3.xp3"))
+# skrip awal game: memuat patch2.xp3 dst.?
+assert P.kiri_muat_patch_bernomor(pr2) is None            # tidak ada Initialize.tjs/startup.tjs yang terbaca
+os.makedirs(os.path.join(g2, "system"), exist_ok=True)
+with open(os.path.join(g2, "system", "Initialize.tjs"), "w", encoding="utf-8") as f:
+    f.write('useArchiveIfExists("patch.xp3");\n')
+assert P.kiri_muat_patch_bernomor(pr2) is False
+with open(os.path.join(g2, "system", "Initialize.tjs"), "a", encoding="utf-8") as f:
+    f.write('for(var i = 2; ; i++) { if(Storages.isExistentStorage(System.exePath + "patch" + i + ".xp3")) break; }\n')
+assert P.kiri_muat_patch_bernomor(pr2) is True
+shutil.rmtree(os.path.join(g2, "system"))
+# enkoding: KiriKiri membaca teks tanpa BOM sebagai Shift-JIS
+assert P.kiri_enc_tulis(("utf-8", b""), ["Hello."], ["Halo."]) == ("utf-8", b"")              # ASCII saja: tetap
+assert P.kiri_enc_tulis(("utf-8", b""), ["Hello."], ["Halo…"]) == ("cp932", b"")             # dulu UTF-8 tanpa BOM
+assert P.kiri_enc_tulis(("utf-8", b""), ["Hello."], ["Café"]) == ("utf-16-le", b"\xff\xfe")  # tak ada di Shift-JIS
+assert P.kiri_enc_tulis(("cp932", b""), ["こんにちは"], ["Hai, Café"]) == ("utf-16-le", b"\xff\xfe")   # dulu jadi '?'
+assert P.kiri_enc_tulis(("cp932", b""), ["こんにちは"], ["Hai…"]) == ("cp932", b"")
+assert P.kiri_enc_tulis(("utf-8", b""), ["你好"], ["Halo…"]) == ("utf-8", b"")               # game memang UTF-8
+assert P.kiri_enc_tulis(("utf-16-le", b"\xff\xfe"), ["x"], ["é"]) == ("utf-16-le", b"\xff\xfe")
+g3 = os.path.join(R, "KagSjis"); os.makedirs(os.path.join(g3, "scenario"))
+open(os.path.join(g3, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g3, "data.xp3"), {"image/bg.png": b"\x89PNG"})
+open(os.path.join(g3, "scenario", "a.ks"), "wb").write("*start\r\n\"Hello there.\"[p]\r\n".encode("ascii"))
+pr3 = P.siapkan_game(g3)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr3)
+d3 = P.muat_entries(pr3)
+for e in d3["entries"]:
+    if e.get("kind") == "dialog":
+        e["translation"] = '"Halo, Café…"[p]'
+P.simpan_teks(pr3, d3)
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_inject(pr3, None)
+raw = open(os.path.join(g3, "scenario", "a.ks"), "rb").read()
+assert raw.startswith(b"\xff\xfe") and '"Halo, Café…"[p]' in raw[2:].decode("utf-16-le"), raw[:80]
 # tanpa patch milik game: tetap patch.xp3 seperti dulu
 assert P.kiri_nama_patch(pr) == "patch.xp3" and P.kiri_patch_luar(pr) == []
 print("LULUS tes_kirikiri_kag")
