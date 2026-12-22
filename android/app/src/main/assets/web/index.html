@@ -2286,7 +2286,7 @@ function rMesin(){
   let m;try{m=oct("mesin_info")}catch(e){return}
   const t=m.mode_tl||{};
   $("mModeTl").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===t.mode));
-  $("mModeTlKet").innerHTML=esc((m.mode_tl_ket||{})[t.mode]||"")+(t.mode==="hemat"&&!m.ada_gemini?'<br><b>Gemini Batch dilewati: belum ada key Gemini.</b>':'')+(t.diubah&&t.diubah.length?'<br><b>'+esc(t.nama)+'</b>: ada isian Lanjutan yang berbeda dari mode.':'');
+  $("mModeTlKet").innerHTML=esc((m.mode_tl_ket||{})[t.mode]||"")+(t.mode==="hemat"&&!m.ada_gemini?'<br><b>Gemini Batch dilewati: belum ada key Gemini.</b>':'')+(t.mode==="hemat"&&m.batch_ditolak?'<br><b>Gemini Batch dilewati: key Gemini-mu menolak Batch API (biasanya key gratis), jadi dipakai cara biasa.</b>':'')+(t.diubah&&t.diubah.length?'<br><b>'+esc(t.nama)+'</b>: ada isian Lanjutan yang berbeda dari mode.':'');
   $("mLanjutKet").textContent=t.diubah&&t.diubah.length?"(diubah)":"";
   $("mGerbang").querySelectorAll("button").forEach(b=>{const v=b.getAttribute("data-v");b.classList.toggle("on",t.diubah&&t.diubah.includes("gerbang_batch")?v===t.gerbang:v==="ikut")});
   $("mPilih").value=m.mesin;$("mTombol").checked=m.tombol;$("mCek").checked=m.cek_kualitas!==false;$("mTunggu").checked=!!m.kuota_tunggu;

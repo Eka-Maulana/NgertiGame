@@ -266,6 +266,24 @@ try:
     with contextlib.redirect_stdout(io.StringIO()):
         h2 = P.cek_kualitas(pr)
     assert not os.path.exists(P._file_batch_cek(pr)) and "ulang" in h2, h2
+    # key menolak Batch API (mis. key gratis): cek tetap jalan dengan cara biasa, Batch tidak dicoba lagi untuk key ini
+    asli_kirim = P._batch_kirim
+
+    def kirim_tolak(*a_, **k_):
+        raise RuntimeError("Batch tidak bisa dikirim (HTTP 400: FAILED_PRECONDITION). Mode hemat butuh key Gemini yang mendukung Batch API.")
+    P._batch_kirim = kirim_tolak
+    os.remove(P._file_cek(pr))
+    n_sebelum = len(panggilan)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as b7:
+            h7 = P.cek_kualitas(pr)
+    finally:
+        P._batch_kirim = asli_kirim
+    assert h7 and "batch" not in h7 and len(panggilan) > n_sebelum and "cara biasa" in b7.getvalue(), (h7, b7.getvalue()[-600:])
+    assert not P.batch_hemat_aktif() and P.SET["batch_gagal"]["keys"] == P._sidik_keys_gemini()
+    P.SET["gemini_keys"] = ["kunci-uji-lain"]
+    assert P.batch_hemat_aktif()                       # key lain: dicoba lagi
+    P.SET.pop("batch_gagal", None)
     P.SET["mode_hemat_batch"] = False
     ok("mode hemat AI: cek dikirim sebagai pekerjaan Batch Gemini, hasil diambil di jalan berikutnya")
 finally:
@@ -330,7 +348,8 @@ out5 = b5.getvalue()
 assert dilihat.get("n") == 100 and dilihat.get("terjemah"), (dilihat, out5[-600:])     # bab uji dari 100 baris awal yang sudah jadi
 d = P.baca_json(P._file_awal(pr3))
 assert d["pilih"] == ["gemini:gemini-3.8-flash"] and d["cadang"] == ["gemini:gemini-3.8-flash"], d
-assert P.KOLAM.cadangan_cek == {"gemini:gemini-3.8-flash"}
+assert P.KOLAM.cadangan_cek == set()                 # penyisihan dilepas setelah Terjemahkan (Poles/editor boleh memakai)
+P.KOLAM.cadangan_cek = set(d["cadang"])               # selama proses 1: pengecek tidak dipakai menerjemahkan
 for _ in range(4):                                                     # sisa proses 1 tidak memakai pengecek
     c, t = P.KOLAM.pilih(set())
     assert c is None or c["model"] != "gemini-3.8-flash", c

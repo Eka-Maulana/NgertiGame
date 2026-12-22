@@ -107,7 +107,8 @@ def mesin_status():
     st = _mesin_st()
     now = time.time()
     out = {"mesin": mesin_dipilih(), "mode": SET.get("mode_mesin", "ai") if SET.get("mode_mesin") in MODE_MESIN else "ai",
-           "tombol": bool(SET.get("tombol_mesin", True)), "hemat": bool(SET.get("mode_hemat_batch")), "ada_gemini": bool(SET.get("gemini_keys")), "deepl_key": samarkan(SET.get("deepl_key") or "") if SET.get("deepl_key") else "",
+           "tombol": bool(SET.get("tombol_mesin", True)), "hemat": bool(SET.get("mode_hemat_batch")),
+           "batch_ditolak": bool(SET.get("mode_hemat_batch") and SET.get("gemini_keys") and not batch_hemat_aktif()), "ada_gemini": bool(SET.get("gemini_keys")), "deepl_key": samarkan(SET.get("deepl_key") or "") if SET.get("deepl_key") else "",
            "google_key": samarkan(SET.get("google_key") or "") if SET.get("google_key") else "", "daftar": []}
     akun = st.get("deepl_akun") or {}
     key = (SET.get("deepl_key") or "").strip()
@@ -801,8 +802,28 @@ def kembar_dengan_mesin(pr):
 BATCH_SISA_BIASA = 3            # sisa sedikit setelah batch selesai -> dikerjakan langsung dengan cara biasa
 
 
+BATCH_GAGAL_HARI = 7          # key yang menolak Batch API (mis. key gratis): Batch tidak dicoba lagi selama ini
+
+
 def batch_hemat_aktif():
-    return bool(SET.get("mode_hemat_batch")) and bool(SET.get("gemini_keys"))
+    if not (SET.get("mode_hemat_batch") and SET.get("gemini_keys")):
+        return False
+    g = SET.get("batch_gagal") or {}
+    return not (g.get("keys") == _sidik_keys_gemini() and time.time() - float(g.get("waktu") or 0) < BATCH_GAGAL_HARI * 86400)
+
+
+def _sidik_keys_gemini():
+    return hashlib.sha1("|".join(SET.get("gemini_keys") or []).encode()).hexdigest()[:10]
+
+
+def catat_batch_gagal(ex=None):
+    """Key Gemini menolak Batch API: catat (per set key) agar mode Hemat kuota memakai cara biasa tanpa mencoba lagi
+    tiap kali. Key baru = dicoba lagi."""
+    SET["batch_gagal"] = {"keys": _sidik_keys_gemini(), "waktu": int(time.time()), "alasan": str(ex or "")[:160]}
+    try:
+        simpan_pengaturan()
+    except Exception:
+        pass
 
 
 def file_batch(pr):
@@ -843,8 +864,7 @@ def _batch_kirim(paket, sistem, nama):
         if r.status_code == 200 and (r.json() or {}).get("name"):
             return r.json()["name"], model, ki
         galat = f"HTTP {r.status_code}: {r.text[:300]}"
-    raise RuntimeError("Batch tidak bisa dikirim (" + galat + "). Mode hemat butuh key Gemini yang mendukung Batch API; "
-                       "matikan Mode hemat di Pengaturan untuk memakai cara biasa.")
+    raise RuntimeError("Batch tidak bisa dikirim (" + galat + "). Mode hemat butuh key Gemini yang mendukung Batch API.")
 
 
 def _batch_cek(job):
@@ -894,7 +914,7 @@ def batch_langkah(pr, paket, sistem, terapkan):
         umur = (time.time() - job.get("dibuat", time.time())) / 3600
         if keadaan == "tunggu":
             print(f"Mode hemat: batch AI masih diproses Google ({umur:.1f} jam). Hasil biasanya siap dalam beberapa jam, paling lama 24 jam.")
-            print("Jalankan Terjemahkan lagi nanti untuk mengambil hasilnya. Matikan Mode hemat bila ingin cara biasa sekarang.")
+            print("Jalankan Terjemahkan lagi nanti untuk mengambil hasilnya. Pilih mode Seimbang bila ingin cara biasa sekarang.")
             return "tunggu"
         os.remove(f)
         if keadaan == "gagal":
@@ -910,9 +930,10 @@ def batch_langkah(pr, paket, sistem, terapkan):
         nama, model, ki = _batch_kirim(paket, sistem, f"oct {pr.nama}")
     except RuntimeError as ex:
         # mis. HTTP 400 FAILED_PRECONDITION: key itu tidak bisa memakai Batch API. Terjemahan tidak berhenti.
-        print(f"[!] Mode hemat tidak bisa dipakai sekarang: {str(ex).split('. Mode hemat')[0]}.")
-        print("    Biasanya key Gemini gratis tidak bisa memakai Batch API. Terjemahan dilanjutkan dengan cara biasa; "
-              "matikan Mode hemat di Pengaturan agar pesan ini tidak muncul lagi.")
+        catat_batch_gagal(ex)
+        print(f"[!] Gemini Batch tidak bisa dipakai: {str(ex).split('. Mode hemat')[0]}.")
+        print(f"    Biasanya key Gemini gratis tidak bisa memakai Batch API. Terjemahan dilanjutkan dengan cara biasa, dan "
+              f"Batch tidak dicoba lagi {BATCH_GAGAL_HARI} hari untuk key ini (mode Hemat kuota tetap memakai Google/DeepL).")
         return "lanjut"
     simpan_json(f, {"nama": nama, "model": model, "key": ki, "dibuat": time.time(),
                     "paket": [{"ids": p["ids"], "asli": p["asli"], "prompt": p["prompt"] if os.environ.get("PENERJEMAH_TES") else ""} for p in paket]})

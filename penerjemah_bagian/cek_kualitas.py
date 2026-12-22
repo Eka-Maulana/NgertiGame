@@ -513,7 +513,10 @@ def cek_kualitas(pr, paksa_ulang=False):
         cerita = ""
     ist = ISTILAH or baca_istilah(pr)
     if batch and len(potongan) > BATCH_SISA_BIASA:
-        return _cek_batch(pr, es, pola, potongan, cerita, tokoh, ist, bahasa, st)
+        r_b = _cek_batch(pr, es, pola, potongan, cerita, tokoh, ist, bahasa, st)
+        if r_b is not None:
+            return r_b
+        batch = False                     # Batch ditolak key ini: cek biasa, jangan dilewati
     pilih, skor = pengecek_tersimpan(pr, batch)
     pesan = ""
     if pilih:
@@ -761,8 +764,10 @@ def _cek_batch(pr, es, pola, potongan, cerita, tokoh, ist, bahasa, st):
     try:
         nama, model, ki = _batch_kirim(paket, None, f"oct cek {pr.nama}")
     except RuntimeError as ex:
-        print(f"  [Cek kualitas] Batch tidak bisa dipakai ({str(ex)[:120]}); cek dilewati, matikan Mode hemat untuk cek biasa.")
-        return {"potongan": 0}
+        catat_batch_gagal(ex)
+        print(f"  [Cek kualitas] Gemini Batch tidak bisa dipakai ({str(ex).split('. Mode hemat')[0][:120]}); "
+              "cek dilanjutkan dengan cara biasa.")
+        return None
     simpan_json(f, {"nama": nama, "model": model, "key": ki, "dibuat": time.time(),
                     "paket": [{"kp": p["kp"], "baris": p["baris"], "prompt": p["prompt"] if os.environ.get("PENERJEMAH_TES") else ""}
                               for p in paket]})

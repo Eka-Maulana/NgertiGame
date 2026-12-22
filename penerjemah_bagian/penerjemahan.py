@@ -784,6 +784,8 @@ def terjemah(pr, paksa=None, alasan=None):
             print(f"[Cek kualitas] dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
     if paksa is None and not getattr(pr, "_proxy", False):
         terjemah_tinjau(pr)            # entri tinjau.json yang sudah disetujui (boleh: true)
+    if paksa is None and KOLAM is not None:
+        KOLAM.cadangan_cek = set()     # penyisihan pengecek hanya untuk proses ini; Poles & bantu editor boleh memakainya
 
 
 def _terjemah(pr, paksa, alasan, lama):

@@ -381,8 +381,10 @@ try:
         P.terjemah(pr2)
 finally:
     P._batch_kirim = asli_kirim
-assert "Mode hemat tidak bisa dipakai sekarang" in out.getvalue() and kosong() == 0, out.getvalue()[-800:]
+assert "Gemini Batch tidak bisa dipakai" in out.getvalue() and kosong() == 0, out.getvalue()[-800:]
+assert not P.batch_hemat_aktif()                       # penolakan diingat: Batch tidak dicoba lagi untuk key ini
 P.SET["mode_hemat_batch"], P.SET["gemini_keys"] = False, []
+P.SET.pop("batch_gagal", None)
 # ---- kolaborasi: XLSX/CSV ekspor -> ubah -> impor; kamus global TMX ----
 xp, nx = P.ekspor_tabel(pr2, "xlsx")
 rows = P.baca_xlsx(xp)
