@@ -28,14 +28,16 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di 1.3.6g
+## ✨ Baru di 1.4.0
 
-- 🧩 **Unity dari APK lebih lengkap**: kalimat dengan karakter tak biasa atau letak tak rata ikut diambil, termasuk yang dulu tertelan angka di depannya (mis. Naninovel).
-- 📦 **APK hasil terjemahan MV/MZ dan Tyrano dari APK** ikut diberi gamepad, tombol 🕹 Atur dan menu game.
-- 🖱 **Gamepad meniru mouse**: klik kiri, kanan, tengah dan scroll wheel; bar 🕹 Atur bisa digeser agar tidak menutupi menu game.
-- 📌 **Penanda di editor teks**: tandai sampai mana kamu mengedit dan lanjutkan dari sana.
-- 🎮 **MV/MZ di aplikasi**: plugin versi PC tidak lagi menghentikan game dan layar selalu pas.
-- 🚫 **Porting Unity dan Unreal Engine dihapus** karena hasilnya tidak andal di HP.
+- 🎚 **Mode terjemahan**: satu pilihan (Cepat, Seimbang, Teliti, Hemat kuota) menggantikan setelan yang bisa saling bentrok.
+- 🔎 **Cek kualitas lebih pintar**: pengecek dipilih dari ±100 dialog awal, hanya baris yang salah diterjemahkan ulang, ada bar progres dan pengecek cadangan.
+- 🌐 **Google Translate & DeepL lebih rapi**: nama tokoh tidak dieja ulang, kalimat pendek kembar cukup diterjemahkan sekali, status akun DeepL tampil di kartu Mesin.
+- 🪄 **Poles terjemahan** untuk merapikan hasil (salah ketik, kalimat janggal, istilah tak konsisten); **Indonesia** kini bisa jadi bahasa asal.
+- 🤖 **Model AI gratis terbaru** (Des 2026), jeda per model sesuai batasnya, dan hasil Cek AI yang ringkas.
+- 📜 **KiriKiri** hanya mengambil teks dialog dan nama pembicara konsisten; **gamepad** MV/MZ punya preset Xbox, PlayStation, Switch dan Retro.
+- ⚠️ **Peringatan untuk Unity dan sejenisnya**: sebelum menerjemahkan game yang teksnya bercampur kode, aplikasi mengingatkan bahwa hasilnya perlu diperiksa dulu.
+- 🛠 **Lebih andal**: Hentikan langsung berhenti, antrean tugas tidak macet, notifikasi selesai sesuai hasilnya dan memakai logo NgertiGame.
 
 [Semua riwayat versi →](DOKUMENTASI.md#18-riwayat-versi)
 

@@ -1074,6 +1074,12 @@ def jalankan_pilihan(pr, p):
         menu_inject(pr)
         if dari_apk(pr) and tanya("Kemas APK sekarang? (y/n)", "n").lower().startswith("y"):
             aksi_kemas_apk(pr)
+    elif p == "P":
+        poles_terjemahan(pr)
+    elif p == "3G":
+        inject_gambar(pr)
+        if dari_apk(pr) and tanya("Kemas APK sekarang? (y/n)", "n").lower().startswith("y"):
+            aksi_kemas_apk(pr)
     elif p == "K" and dari_apk(pr):
         aksi_kemas_apk(pr)
     elif p == "W" and pr.engine in MESIN_WEB and not dari_apk(pr):
@@ -1141,6 +1147,7 @@ def jalankan_menu(pr):
             ("Langkah utama", [
                 ("1", "Ambil teks dari game (Ekstrak)", "", "Membaca semua kalimat game ke folder teks/. Aman, game belum diubah."),
                 ("2", "Terjemahkan dengan AI", "", "Bisa dihentikan kapan saja (Ctrl+C); lanjut lagi dari posisi terakhir."),
+                ("P", "Poles terjemahan", "", "Rapikan salah ketik, kalimat janggal & istilah tanpa menerjemahkan ulang."),
                 ("3", "Masukkan terjemahan ke game (Inject)", "", "File asli dicadangkan dulu; bisa dibatalkan lewat menu 4."),
                 ("A", "Kerjakan semua otomatis (1 -> 2 -> 3" + (" -> K)" if apk else ")"))]),
             ("Periksa hasil", [

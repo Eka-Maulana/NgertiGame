@@ -231,7 +231,10 @@ html = (b"<!DOCTYPE html><html><head><meta charset='UTF-8'></head><body>"
         b"<script type='text/javascript' src='js/libs/pixi.js'></script><script type='text/javascript' src='js/main.js'></script></body></html>")
 cfg = P.konfigurasi_pad({"kontrol": "touchscreen", "tipe_pad": "analog", "cheat": True, "layar": "stretch",
                          "tombol_tambahan": [{"label": "MAP<", "keyCode": 77, "key": "m"}, {"label": "x", "keyCode": "salah"}]})
-assert cfg["controlMode"] == "touchscreen" and cfg["autoDash"] and "cheatEnabled" not in cfg and len(cfg["buttons"]) == 4
+assert cfg["controlMode"] == "touchscreen" and cfg["autoDash"] and "cheatEnabled" not in cfg and "buttons" not in cfg
+assert cfg["preset"] == "xbox" and len(cfg["extraButtons"]) == 1 and cfg["extraButtons"][0]["keyCode"] == 77
+_k = P.konfigurasi_pad({"preset_pad": "klasik", "tombol_tambahan": [{"label": "M", "keyCode": 77}]})
+assert "preset" not in _k and len(_k["buttons"]) == 4
 assert cfg["controller"]["opacity"] == 0.45 and P.opasitas_pad({"opasitas_pad": 80}) == 0.8 and P.opasitas_pad({"opasitas_pad": 0.3}) == 0.3
 assert P.opasitas_pad({"opasitas_pad": "x"}) == 0.45 and P.opasitas_pad({"opasitas_pad": 500}) == 1.0
 h1 = P.sisip_ocg_web(html, "MV", "tajam", "stretch", cfg)
@@ -495,6 +498,130 @@ assert _A._url_gambar(_f, 64).startswith("data:image/")
 if _cache_lama:
     os.environ["NGERTI_CACHE"] = _cache_lama
 ok("WebP untuk engine web, area kerja internal, gambar tampilan sebagai berkas cache")
+
+# antrean tugas: pekerjaan yang gagal dimulai dilewati (antrean tetap lanjut), hapus memakai judul, Hentikan saat pindah
+_K = _A.K
+_mulai_asli = _A.mulai
+_dimulai = []
+def _mulai_palsu(jenis, arg=None, judul="", _antre=False):
+    if judul == "rusak":
+        raise ValueError("folder game hilang")
+    _dimulai.append(judul)
+_A.mulai = _mulai_palsu
+try:
+    _K.antre = [{"jenis": "pilihan", "arg": ["x", "2"], "judul": "rusak"}, {"jenis": "pilihan", "arg": ["y", "2"], "judul": "B"},
+                {"jenis": "pilihan", "arg": ["z", "2"], "judul": "C"}]
+    _K.batal, _K.selesai, _K.pindah = False, True, True
+    _K.diambil.set()
+    _A._antre_berikut()
+    assert _dimulai == ["B"] and [x["judul"] for x in _K.antre] == ["C"] and not _K.pindah, (_dimulai, _K.antre)
+    assert any("dilewati" in t for t in _K.keluaran)
+    _K.antre = [{"jenis": "a", "arg": 1, "judul": "D"}, {"jenis": "b", "arg": 2, "judul": "E"}]
+    assert _A.antre_hapus(0, "E") == ["D"]                       # indeks lama: yang dihapus tetap yang diketuk
+    _K.antre = [{"jenis": "a", "arg": 1, "judul": "F"}]
+    _K.pindah, _K.selesai = True, True
+    assert _A.batal() and _K.antre == []                         # Hentikan saat pindah: antrean dibatalkan
+    _K.antre = [{"jenis": "a", "arg": 1, "judul": "G"}]
+    _dimulai.clear()
+    _A._antre_berikut()
+    assert _dimulai == [], _dimulai                              # pekerjaan yang sudah terambil tidak dimulai
+finally:
+    _A.mulai = _mulai_asli
+    _K.antre, _K.pindah, _K.keluaran = [], False, []
+ok("antrean: pekerjaan yang gagal dimulai dilewati, hapus sesuai judul, Hentikan saat pindah menghentikan antrean")
+
+# antrean macet: tugas 1 selesai -> tugas berikutnya jalan; Hentikan terlambat di penutup tidak membuat status
+# 'masih berjalan' tertinggal; thread mati tanpa kabar dibetulkan otomatis
+import time as _t
+_A.P = _A.P or P
+_K.selesai, _K.pindah, _K.batal, _K.antre = True, False, False, []
+_n0 = _K.nomor
+_A.mulai("tak_dikenal_1", None, "Tugas 1")
+_A.antre_tambah("tak_dikenal_2", None, "Tugas 2")
+_batas = _t.time() + 20
+while _t.time() < _batas and not (_K.selesai and not _K.pindah and _K.nomor >= _n0 + 2):
+    _K.diambil.set()
+    _t.sleep(0.1)
+assert _K.nomor == _n0 + 2 and _K.selesai and not _K.pindah and _K.judul == "Tugas 2", (_K.nomor, _n0, _K.judul)
+_log_asli = _A.LOG.ringkasan
+def _log_putus(*a_, **k_):
+    raise KeyboardInterrupt
+_A.LOG.ringkasan = _log_putus
+try:
+    _A.mulai("tak_dikenal_3", None, "Tugas 3")
+    _batas = _t.time() + 10
+    while _t.time() < _batas and _K.thread.is_alive():
+        _t.sleep(0.05)
+    assert _K.selesai, "Hentikan di penutup membuat status tertinggal 'berjalan'"
+finally:
+    _A.LOG.ringkasan = _log_asli
+_K.selesai = False                                   # thread sudah mati tapi status masih 'berjalan'
+assert _A.mulai("tak_dikenal_4", None, "Tugas 4")    # dibetulkan otomatis, tugas baru langsung mulai
+_batas = _t.time() + 10
+while _t.time() < _batas and not _K.selesai:
+    _t.sleep(0.05)
+ok("antrean: tugas berikutnya jalan setelah tugas 1 selesai; status 'berjalan' yang tertinggal dibetulkan")
+
+# notifikasi akhir: dihitung app_api (JSON asli lewat panggil), sesuai hasil sebenarnya
+_tunggu = _t.time() + 10
+while _t.time() < _tunggu and not (_K.selesai and not _K.pindah):
+    _t.sleep(0.05)
+_K.antre, _K.batal, _K.pindah, _K.selesai = [], False, False, True
+_K.judul, _K.galat = "Game A", None
+P.AKHIR_TL.clear()
+P.hapus_lanjut_kuota()
+_K.t_mulai = _t.time()
+_r = json.loads(_A.panggil("ringkas_proses"))
+assert _r["ok"] and _r["hasil"]["galat"] is None, _r          # None tetap null (dulu terbaca teks "None" = "Ada masalah")
+assert _r["hasil"]["akhir"] == {"jenis": "ok", "atas": "Selesai ✓ Game A", "bawah": "Ketuk untuk melihat hasilnya."}, _r
+_K.galat = "dibatalkan"
+assert _A.pesan_akhir()["jenis"] == "henti"
+_K.galat = "ValueError: list index out of range\nTraceback ..."
+_pa = _A.pesan_akhir()
+assert _pa["jenis"] == "gagal" and "tak terduga (ValueError)" in _pa["bawah"] and "Traceback" not in _pa["bawah"], _pa
+_K.galat = "[ERROR] Folder game tidak ditemukan."
+assert _A.pesan_akhir()["bawah"] == "Folder game tidak ditemukan."
+_K.galat = None
+P.AKHIR_TL.update({"ok": 0, "kosong": 50, "tanpa_hasil": True, "sebab": "dibatasi per menit"})
+_pa = _A.pesan_akhir()
+assert _pa["jenis"] == "tanpa_hasil" and "dibatasi per menit" in _pa["bawah"], _pa
+P.AKHIR_TL.update({"ok": 40, "kosong": 10, "tanpa_hasil": False})
+assert _A.pesan_akhir()["jenis"] == "catatan" and "10 teks" in _A.pesan_akhir()["bawah"]
+# catatan lanjut-kuota LAMA (proses lain) tidak membuat proses yang berhasil tampak "kuota habis"
+class _PrL:
+    folder = os.path.join(R, "_lanjut_notif"); nama = "Game A"
+os.makedirs(_PrL.folder, exist_ok=True)
+_lo = P.SET.get("lanjut_otomatis", True)
+P.SET["lanjut_otomatis"] = True
+try:
+    P.catat_lanjut_kuota(_PrL)
+    _lama = _t.time() - 3600
+    os.utime(P.file_lanjut_kuota(), (_lama, _lama))
+    P.AKHIR_TL.update({"ok": 50, "kosong": 0})
+    assert _A.pesan_akhir()["jenis"] == "ok", _A.pesan_akhir()
+    P.catat_lanjut_kuota(_PrL)                                   # dibuat proses ini, terjemahan beres -> cek tertunda
+    _pa = _A.pesan_akhir()
+    assert _pa["jenis"] == "catatan" and "belum dicek" in _pa["bawah"], _pa
+    P.AKHIR_TL.update({"ok": 20, "kosong": 30})
+    _pa = _A.pesan_akhir()
+    assert _pa["jenis"] == "kuota" and _pa["atas"] == "Kuota AI habis: Game A", _pa
+finally:
+    P.hapus_lanjut_kuota()
+    P.SET["lanjut_otomatis"] = _lo
+    P.AKHIR_TL.clear()
+# thread proses baru yang belum start() bukan "berhenti tanpa kabar"
+_K.selesai, _K.galat = False, None
+_K.thread = threading.Thread(target=lambda: None)
+_A._pulihkan_status()
+assert not _K.selesai and _K.galat is None, _K.galat
+_K.selesai = True
+# sys.exit() / sys.exit(0) di dalam proses = selesai biasa
+_K.selesai, _K.galat = False, None
+def _keluar_biasa():
+    sys.exit(0)
+_A._jalankan(_keluar_biasa)
+assert _K.selesai and _K.galat is None, _K.galat
+ok("notifikasi akhir: selesai/catatan/kuota/tanpa hasil/gagal sesuai hasil; None bukan galat; lanjut-kuota lama diabaikan")
 
 # ---------- Indeks SQLite proyek.db + halaman ----------
 class _PrDb:

@@ -220,12 +220,13 @@ def kiri_ekstrak(pr):
             continue
         pem = pembicara_per_baris(baris)
         lbl = label_per_baris(baris)
-        for it in klasifikasi_ks(baris, hash_nama=False, tag_attr={}):
+        for it in klasifikasi_ks(baris, hash_nama=False, tag_attr={}, kag=True):
             if it[0] == "teks":
                 entries.append(entri(rel, f"L{it[1]}-{it[2]}", "\n".join(baris[it[1]:it[2] + 1]), "dialog"))
                 entries[-1]["grup"] = f"{rel} {lbl[it[1]]}"
-                if pem[it[1]]:
-                    entries[-1]["pembicara"] = pem[it[1]]
+                p_ = next((pem[j] for j in range(it[1], it[2] + 1) if pem[j]), "")   # 【nama】 bisa di baris ke-2
+                if p_:
+                    entries[-1]["pembicara"] = p_
     return entries + list(nama_ada.values())
 
 

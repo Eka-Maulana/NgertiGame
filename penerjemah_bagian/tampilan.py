@@ -133,6 +133,7 @@ class Progres:
         self.model = Counter()
         self._putar = 0
         self._persen_cetak = -1
+        self.satuan, self.satuan_batch, self.ket = "teks", "batch", ""   # label angka & keterangan (mis. pengecek aktif)
 
     def mulai(self):
         UI.bar = self
@@ -166,15 +167,16 @@ class Progres:
             if not UI.tty:                      # log biasa: tiap 10% saja
                 if p // 10 != self._persen_cetak // 10 or p == 100:
                     if p != self._persen_cetak:
-                        print(f"{self.judul}: {p}% ({self.st + self.terlewat}/{self.tt} teks, {self.sb}/{self.tb} batch)")
+                        print(f"{self.judul}: {p}% ({self.st + self.terlewat}/{self.tt} {self.satuan}, "
+                              f"{self.sb}/{self.tb} {self.satuan_batch})" + (f" · {self.ket}" if self.ket else ""))
                 self._persen_cetak = p
                 return
             self._putar = (self._putar + 1) % 4
             spin = "|/-\\"[self._putar] if not UI.unicode else "⠋⠙⠹⠸"[self._putar]
             e = self.eta()
             bagian = {
-                "pct": f"{p}%", "batch": f"{self.sb}/{self.tb} batch",
-                "teks": f"{self.st + self.terlewat}/{self.tt} teks",
+                "pct": f"{p}%", "batch": f"{self.sb}/{self.tb} {self.satuan_batch}",
+                "teks": f"{self.st + self.terlewat}/{self.tt} {self.satuan}",
                 "waktu": f"⏱ {fmt_waktu(time.time() - self.mulai_t)}" if UI.unicode else fmt_waktu(time.time() - self.mulai_t),
                 "sisa": f"sisa ~{fmt_waktu(e)}" if e is not None else "sisa ~--:--",
                 "warn": f"⚠ {self.terlewat}" if (self.terlewat or self.gagal) else None,

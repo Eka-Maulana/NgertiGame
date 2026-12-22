@@ -5,7 +5,11 @@
 # TYRANOSCRIPT
 # ==========================================================
 TAG_ATTR = {"glink": ("text",), "ptext": ("text",), "mtext": ("text",), "chara_new": ("jname",), "dialog": ("text",)}
-RE_TAG = re.compile(r"\[(\w+)((?:[^\[\]\n\"']|\"[^\"\n]*\"|'[^'\n]*'|\[[^\[\]\n]*\])*)\]")
+# Isi tag: cara ketat (kutipan berpasangan) dulu; bila kutipnya ganjil (mis. exp="obj[0].Destruction()"" di game
+# KiriKiri), cara longgar: kutip dianggap huruf biasa, kurung siku bersarang satu tingkat tetap dikenali. Tanpa cara
+# longgar, [0] di dalamnya dianggap tag dan sisa perintah ikut diambil sebagai kalimat.
+_ISI_TAG = r"""(?:[^\[\]\n"']|"[^"\n]*"|'[^'\n]*'|\[[^\[\]\n]*\])*|(?:[^\[\]\n]|\[[^\[\]\n]*\])*"""
+RE_TAG = re.compile(r"\[(\w+)(" + _ISI_TAG + r")\]")
 RE_TAG_AT = re.compile(r"^(\s*@)(\w+)(.*)$")
 RE_AKHIR_P = re.compile(r"\[p(\s[^\]]*)?\]\s*$")
 RE_TUTUP_SCRIPT = re.compile(r"\[(?:endscript|/iscript)\]|^@(?:endscript|/iscript)", re.I)
@@ -139,9 +143,38 @@ def tulis_ks(path, baris, meta, nl):
         f.write(bom + teks.encode(enc, errors="replace"))
 
 
-def klasifikasi_ks(baris, hash_nama=True, tag_attr=None):
+# Sisa baris (setelah tag dibuang) yang berupa potongan perintah/skrip, bukan kalimat: obj.Fungsi(), a[0], exp="..",
+# ..."] (ekor tag yang rusak). Hanya bila tidak ada huruf Jepang/CJK dan tidak tampak seperti kalimat biasa.
+_RE_SISA_KODE = re.compile(r"""\w\.\w+\s*\(|\w\[\d+\]|\b[A-Za-z_]\w*\s*=\s*["'\w&%]|["']\s*\]\s*$|^\s*\]|\(\s*\)\s*;""")
+_RE_KATA_KALIMAT = re.compile(r"(?<![\w.])[A-Za-z][a-z']+(?![\w.(])")
+# KAG/KiriKiri: tag yang menutup satu pesan (pindah halaman / kotak pesan dibersihkan)
+RE_AKHIR_PESAN_KAG = re.compile(r"\[(?:p|pg|np|pcm|cm|er|ct)(?:\s[^\]]*)?\]\s*$", re.I)
+_RE_AKHIR_KALIMAT_KAG = re.compile(r"[。．！？!?」』）)…―～♪]\s*$")
+
+
+def sisa_kode_ks(sisa):
+    """True bila sisa baris .ks (tanpa tag) adalah potongan kode/perintah, bukan teks yang tampil ke pemain."""
+    t = sisa.strip()
+    if not t or JP.search(t) or re.search(r"[\u3400-\u9fff\uac00-\ud7af]", t):
+        return False
+    if not _RE_SISA_KODE.search(t):
+        return False
+    return len(_RE_KATA_KALIMAT.findall(t)) < 3
+
+
+def teks_baris_ks(b):
+    """Bagian baris .ks yang tampil ke pemain (tag dibuang), atau '' bila baris itu hanya tag/kode."""
+    t = RE_TAG.sub("", b.strip())
+    if not HURUF.search(t) or sisa_kode_ks(t):
+        return ""
+    return t
+
+
+def klasifikasi_ks(baris, hash_nama=True, tag_attr=None, kag=False):
+    """Menghasilkan daftar item: ('teks', a, b) | ('nama', i) | ('attr', i, tag, attr, k).
+    kag=True (KiriKiri): satu pesan berakhir di [p]/[pg]/[np]/[cm]/[er]; tanpa itu, kelompok dipotong di akhir
+    kalimat setelah 8 baris (paling banyak 16), bukan di tengah kalimat."""
     tag_attr = tag_attr_efektif() if tag_attr is None else tag_attr
-    """Menghasilkan daftar item: ('teks', a, b) | ('nama', i) | ('attr', i, tag, attr, k)."""
     item = []
     in_script = in_html = in_komen = False
     grup = []
@@ -200,11 +233,15 @@ def klasifikasi_ks(baris, hash_nama=True, tag_attr=None):
             if HURUF.search(s[1:]):
                 item.append(("nama", i))
             continue
-        tanpa_tag = RE_TAG.sub("", s)
+        tanpa_tag = teks_baris_ks(s)
         atribut(i, raw)
-        if HURUF.search(tanpa_tag):
+        if tanpa_tag:
             grup.append(i)
-            if RE_AKHIR_P.search(s) or len(grup) >= 8:
+            if kag:
+                if (RE_AKHIR_PESAN_KAG.search(s) or len(grup) >= 16 or
+                        (len(grup) >= 8 and _RE_AKHIR_KALIMAT_KAG.search(RE_TAG.sub("", s)))):
+                    flush()
+            elif RE_AKHIR_P.search(s) or len(grup) >= 8:
                 flush()
         else:
             flush()
@@ -212,8 +249,11 @@ def klasifikasi_ks(baris, hash_nama=True, tag_attr=None):
     return item
 
 
-RE_PEM_KS = re.compile(r"""\[(?:chara_ptext|nm|name|ns)\s+(?:name|t|text)\s*=\s*["']?([^"'\]\s]+)""", re.I)
-RE_PEM_KS_AT = re.compile(r"""^@(?:chara_ptext|nm|name|ns)\s+(?:name|t|text)\s*=\s*["']?([^"'\s]+)""", re.I)
+RE_PEM_KS = re.compile(r"""\[(?:chara_ptext|nm|name|ns|cn|speaker|talk)\s+(?:[^\]]*?\s)?(?:name|t|text|n|chara)\s*=\s*["']?([^"'\]\s]+)""", re.I)
+RE_PEM_KS_AT = re.compile(r"""^@(?:chara_ptext|nm|name|ns|cn|speaker|talk)\s+(?:.*?\s)?(?:name|t|text|n|chara)\s*=\s*["']?([^"'\s]+)""", re.I)
+# KiriKiri: nama di awal baris teks, 【アリス】「…」 / ［アリス］, atau makro bernama tokoh tanpa atribut: [アリス]「…」
+RE_PEM_KURUNG = re.compile(r"^(?:\[[^\]]*\])*\s*[【［]([^】］\n]{1,16})[】］]")
+RE_PEM_TAG_NAMA = re.compile(r"^\s*\[([\u3040-\u30ff\u3400-\u9fff][\w\u3040-\u30ff\u3400-\u9fff]{0,11})\]")
 
 
 def label_per_baris(baris):
@@ -239,6 +279,11 @@ def pembicara_per_baris(baris):
             m = RE_PEM_KS.search(s_) or RE_PEM_KS_AT.match(s_)
             if m:
                 cur = m.group(1).strip()
+            else:
+                m = RE_PEM_KURUNG.match(s_) or RE_PEM_TAG_NAMA.match(s_)
+                if m and HURUF.search(m.group(1)):     # hanya untuk baris itu (narasi sesudahnya tanpa pembicara)
+                    out.append(m.group(1).strip())
+                    continue
         out.append(cur)
     return out
 
@@ -312,6 +357,11 @@ def ks_terapkan(baris, daftar, lap):
             ganti_attr.setdefault(int(i), {})[(tag, a, int(k))] = tl.replace("\n", " ")
         else:
             a, b = p[1:].split("-")
+            if not any(teks_baris_ks(x) for x in e["original"].split("\n")):
+                # entri lama dari Ekstrak versi sebelumnya yang isinya hanya tag/perintah ([eval exp=...]):
+                # jangan pernah ditulis ke game, perintah engine bisa rusak
+                lap.lewati(e, "hanya tag/perintah engine, bukan teks (Ambil teks ulang untuk membersihkannya)")
+                continue
             ganti_grup[int(a)] = (int(b), tl.split("\n"))
         lap.dipakai += 1
     hasil, i = [], 0

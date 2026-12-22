@@ -14,14 +14,14 @@ BASE_OPENROUTER = "https://openrouter.ai/api/v1"
 PENYEDIA = {"gemini": ("gemini_keys", "G", "Gemini"), "groq": ("groq_keys", "Q", "Groq"),
             "openrouter": ("openrouter_keys", "R", "OpenRouter")}
 # urutan kesukaan model gratis OpenRouter (kualitas terjemahan JP/EN -> ID); sisanya diurutkan menurut konteks
-_OR_SUKA = ("deepseek-chat", "deepseek-v3", "deepseek", "qwen3-235b", "kimi-k2", "glm-4", "gpt-oss-120b",
-            "llama-4-maverick", "llama-3.3-70b", "gemma-4", "gemma-3-27b", "mistral-small", "qwen3", "gpt-oss",
+_OR_SUKA = ("deepseek-chat", "deepseek-v3", "deepseek", "qwen3-235b", "kimi-k2", "glm-5", "glm-4", "gpt-oss-120b",
+            "qwen3.8", "gemma-4-31b", "nemotron-3-ultra", "nemotron-3-super", "inkling", "llama-4-maverick", "llama-3.3-70b", "gemma-4", "gemma-3-27b", "mistral-small", "qwen3", "gpt-oss",
             "nemotron", "gemma", "llama", "qwen", "mistral")
 _OR_HINDARI = ("vision", "-vl", "coder", "math", "embed", "guard", "audio", "image", "tts", "ocr", "r1-distill",
-               "toolcall", "tool-call", "function", "reasoning", "router", "auto")
+               "toolcall", "tool-call", "function", "reasoning", "router", "auto", "safety")
 # Groq: aturan yang sama dengan OpenRouter (kualitas dulu) untuk model yang ditemukan otomatis di luar daftar pengaturan.
 # Urutan kesukaan untuk terjemahan JP/EN -> ID; model yang tidak dikenal diurutkan menurut konteks.
-_GROQ_SUKA = ("kimi-k2", "gpt-oss-120b", "llama-3.3-70b", "qwen3-32b", "llama-4-maverick", "deepseek", "qwen3",
+_GROQ_SUKA = ("kimi-k2", "gpt-oss-120b", "qwen3.8", "llama-3.3-70b", "minimax-m2", "muse-spark", "qwen3-32b", "llama-4-maverick", "deepseek", "qwen3",
               "gpt-oss-20b", "llama-4-scout", "gpt-oss", "llama", "qwen", "gemma", "mistral")
 # compound = sistem agen dengan pencarian web & alat (teks game bisa ikut dicari keluar), allam/saba = khusus bahasa Arab,
 # safeguard/prompt-guard = pengklasifikasi, playai/distil = suara
@@ -29,8 +29,8 @@ _GROQ_HINDARI = ("compound", "allam", "saba", "safeguard", "prompt-guard", "play
 # Penyedia lain (kompatibel OpenAI: Z.ai, Cloudflare Workers AI, Cerebras, Mistral, NVIDIA, dst.): model yang diisi
 # pengguna diurutkan menurut kualitas terjemahan JP/EN -> ID seperti Groq/OpenRouter. Urutan isian pengguna dipakai
 # sebagai penentu bila setara. Model khusus (penglihatan, kode, embedding, dsb.) tetap dipakai tapi paling belakang.
-_LAIN_SUKA = ("deepseek-v3", "deepseek-chat", "kimi-k2", "qwen3-235b", "glm-4.7", "glm-4.6", "glm-4.5", "gpt-oss-120b",
-              "llama-4-maverick", "llama-3.3-70b", "mistral-large", "mistral-medium", "sea-lion", "gemma-3-27b",
+_LAIN_SUKA = ("deepseek-v3", "deepseek-chat", "kimi-k2", "qwen3-235b", "glm-5", "glm-4.7", "glm-4.6", "glm-4.5", "gpt-oss-120b",
+              "qwen3.8", "llama-4-maverick", "llama-3.3-70b", "mistral-large", "mistral-medium", "sea-lion", "gemma-3-27b",
               "gemma-4", "mistral-small", "qwen3", "glm", "deepseek", "gpt-oss", "gemma", "llama", "qwen", "mistral")
 _LAIN_KHUSUS = re.compile(r"vision|-vl\b|ocr|embed|coder|guard|tts|audio|whisper|rerank|image|\d(?:\.\d+)?v(?:-|$)", re.I)
 
@@ -144,13 +144,17 @@ def jeda_dasar_model(prov, model, base=None):
     if str(prov).startswith("oa:") and _host(base) in _JEDA_HOST:
         return _JEDA_HOST[_host(base)]
     if prov == "gemini":
+        # batas gratis per MODEL per project Google (laporan Okt 2026): Gemma 30, 3.x Flash-Lite 15,
+        # 2.5 Flash-Lite 10, Flash (3.8/3.6/3/2.5) 5 permintaan per menit
         if "gemma" in m:
-            return 2.2   # ~27 RPM (batas gratis biasanya 30 RPM)
-        if "lite" in m or "2.0-flash" in m:
-            return 4.2   # ~14 RPM (batas gratis umumnya 15 RPM)
+            return 2.2   # ~27 RPM
+        if "2.5-flash-lite" in m:
+            return 6.2   # ~9-10 RPM
+        if "lite" in m:
+            return 4.2   # ~14 RPM
         if "flash" in m:
-            return 6.2   # ~9-10 RPM (batas gratis umumnya 10 RPM)
-        return 12.0      # model Pro / eksperimental (~5 RPM)
+            return 12.5  # ~4-5 RPM
+        return 12.5      # model Pro / eksperimental (~5 RPM)
     if prov == "openrouter":
         return 3.2       # model gratis: 20 request/menit per akun
     if prov == "groq":
@@ -158,6 +162,21 @@ def jeda_dasar_model(prov, model, base=None):
             return 2.1   # ~28-30 RPM
         return 2.5       # ~24-30 RPM (70b / 120b / qwen)
     return float(SET.get("jeda_dasar_lain", 2.0))
+
+
+# Batas per AKUN (semua model satu key berbagi): OpenRouter :free 20 permintaan/menit per akun, Z.ai model gratis
+# membatasi permintaan serentak, Cloudflare membagi jatah neuron per akun.
+_JEDA_AKUN = {"openrouter": 3.1}
+_JEDA_AKUN_HOST = {"api.z.ai": 1.5, "open.bigmodel.cn": 1.5, "api.cloudflare.com": 0.8}
+
+
+def jeda_akun(prov, base=None):
+    """Jarak minimal (detik) antar permintaan ke SATU key, lintas model. 0 = tidak dibatasi per akun."""
+    if prov in _JEDA_AKUN:
+        return _JEDA_AKUN[prov]
+    if str(prov).startswith("oa:"):
+        return _JEDA_AKUN_HOST.get(_host(base), 0.0)
+    return 0.0
 
 
 class Kolam:
@@ -169,6 +188,9 @@ class Kolam:
         self.mati = set()
         self.putar = 0
         self.key_mati = set()
+        self.key_next = {}          # jarak per akun (lintas model satu key), lihat jeda_akun()
+        self.cadangan_cek = set()   # "prov:model" yang disisihkan untuk cek kualitas (proses 2), tidak dipakai menerjemahkan
+        self.prov_gagal = {}        # penyedia -> [gagal beruntun, waktu gagal terakhir]: penyedia macet tidak ditunggu
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
         self._simpan_laju_t = 0.0
 
@@ -338,40 +360,96 @@ class Kolam:
             print(f"  [Info] Gagal cek model OpenRouter ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
         return pilihan, False
 
-    def pilih(self, hindari):
-        """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used),
-        agar beban menyebar rata ke seluruh key dan model cepat tanpa menumpuk di 1 model."""
+    def model_utama(self):
+        """(penyedia, model) teratas di kolam ini (penyedia utama, model pertama), atau None."""
+        ks = [x for x in self.kombinasi if f"{x['prov']}:{x['model']}" not in self.cadangan_cek] or self.kombinasi
+        if not ks:
+            return None
+        c = min(ks, key=lambda x: x["prio"])
+        return c["prov"], c["model"]
+
+    def gagal_prov(self, c):
+        with _kunci:
+            g = self.prov_gagal.setdefault(c["prov"], [0, 0.0])
+            g[0] += 1
+            g[1] = time.time()
+
+    def prov_macet(self, prov):
+        """Penyedia yang gagal >= PROV_MACET kali beruntun (limit, sibuk, galat) tanpa satu pun berhasil, dalam
+        5 menit terakhir: jangan ditunggu lagi, biarkan penyedia/model lain bekerja. Sebelumnya aplikasi terus
+        menunggu penyedia utama yang selalu 'hampir siap' dan tidak pernah pindah ke Groq/OpenRouter."""
+        g = self.prov_gagal.get(prov)
+        return bool(g) and g[0] >= PROV_MACET and time.time() - g[1] < 300
+
+    def semua_macet(self, hanya=None):
+        """True bila setiap penyedia yang masih hidup sedang macet (gagal beruntun): menunggu lama tidak ada gunanya."""
+        prov = {c["prov"] for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
+                and (hanya is None or f"{c['prov']}:{c['model']}" in hanya)}
+        return bool(prov) and all(self.prov_macet(p) for p in prov)
+
+    def pilih(self, hindari, hanya=None):
+        """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used).
+        satu_model (bawaan): model yang sama di semua key dipakai dulu; model berikutnya hanya bila model itu habis
+        kuotanya atau terlalu lama menunggu. kuota_habis="tunggu": tidak pernah pindah model, kuota habis = berhenti
+        (dilanjutkan otomatis setelah pulih). hanya={"prov:model"}: pakai model itu saja (pengecek proses 2)."""
         sekarang = time.time()
         fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
+        kn = self.key_next
+
+        def nx(c):
+            return max(c["next"], kn.get(c["key"], 0.0))
         with _kunci:
             ada = [c for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
                    and c["prov"] not in hindari and not ("kecil" in hindari and model_kecil(c["model"]))]
+            if hanya is not None:
+                ada = [c for c in ada if f"{c['prov']}:{c['model']}" in hanya]
+            elif self.cadangan_cek:
+                ada = [c for c in ada if f"{c['prov']}:{c['model']}" not in self.cadangan_cek]
+            elif SET.get("kuota_habis", "pindah") == "tunggu" and self.model_utama():
+                pu, mu = self.model_utama()
+                ada = [c for c in ada if c["prov"] == pu and c["model"] == mu]
             if not ada:
                 return None, None
             par = max(1, int(SET.get("paralel_model", 2) or 1))
             siap = [
                 c for c in ada
-                if c["busy"] < par and self.cooldown.get(c["id"], 0) <= sekarang and c["next"] <= sekarang
+                if c["busy"] < par and self.cooldown.get(c["id"], 0) <= sekarang and nx(c) <= sekarang
             ]
             utama = min(c["prio"] // 1000 for c in ada)
-            if siap and min(c["prio"] // 1000 for c in siap) > utama:
+            siap_top = []
+            if hanya is None and SET.get("satu_model", True):
+                c0 = min(ada, key=lambda x: x["prio"])
+                top = (c0["prov"], c0["model"])
+                siap_top = [c for c in siap if (c["prov"], c["model"]) == top]
+                if not siap_top and not self.prov_macet(c0["prov"]):
+                    # model teratas masih punya kuota (di key mana pun), hanya menjaga jarak/limit per menit:
+                    # tunggu sebentar, jangan langsung pindah model (gaya terjemahan tetap sama)
+                    t_top = min(max(self.cooldown.get(c["id"], 0), nx(c), sekarang + (0.3 if c["busy"] >= par else 0))
+                                for c in ada if (c["prov"], c["model"]) == top) - sekarang
+                    if t_top <= float(SET.get("tunggu_model", 30)):
+                        return None, max(0.2, t_top)
+            prov_utama = next(c["prov"] for c in ada if c["prio"] // 1000 == utama)
+            if siap and min(c["prio"] // 1000 for c in siap) > utama and not self.prov_macet(prov_utama):
                 # penyedia utama hanya sedang menjaga jarak / sibuk sebentar: tunggu, jangan tumpah ke penyedia lain
-                t_utama = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+                t_utama = min(max(self.cooldown.get(c["id"], 0), nx(c), sekarang + (0.3 if c["busy"] >= par else 0))
                               for c in ada if c["prio"] // 1000 == utama) - sekarang
                 if t_utama <= float(SET.get("tunggu_utama", 10)):
                     return None, max(0.2, t_utama)
             if siap:
                 # Penyedia utama dulu; di dalamnya beberapa model teratas bergiliran agar beban terbagi rata
                 min_prio = min(c["prio"] for c in siap)
-                kandidat = [c for c in siap if c["prio"] <= min_prio + 3]
+                kandidat = siap_top or [c for c in siap if c["prio"] <= min_prio + 3]
                 c = min(kandidat, key=lambda x: (x["fase"], x["busy"], x["last_used"]))
                 c["busy"] += 1
                 c["last_used"] = sekarang
                 c["awal"] = [t for t in c["awal"] if t > sekarang - 60] + [sekarang]
                 jeda = c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)]
                 c["next"] = max(c["next"], sekarang + jeda)
+                ja = jeda_akun(c["prov"], c.get("base"))
+                if ja:
+                    kn[c["key"]] = max(kn.get(c["key"], 0.0), sekarang + ja)
                 return c, None
-            tunggu = min(max(self.cooldown.get(c["id"], 0), c["next"], sekarang + (0.3 if c["busy"] >= par else 0))
+            tunggu = min(max(self.cooldown.get(c["id"], 0), nx(c), sekarang + (0.3 if c["busy"] >= par else 0))
                          for c in ada) - sekarang
             return None, max(0.2, tunggu)
 
@@ -382,6 +460,7 @@ class Kolam:
     def sukses(self, c):
         """Lancar: fase turun cepat; lama tanpa limit: jeda dasar ikut dipersingkat sedikit demi sedikit."""
         with _kunci:
+            self.prov_gagal.pop(c["prov"], None)
             c["lim_n"] = 0
             c["err_n"] = 0
             c["lancar"] += 1
@@ -453,7 +532,7 @@ def ada_model_besar():
 
 KOLAM = None
 MODE_TERBAIK = False                # True selama 'terjemahkan ulang dengan model terbaik'
-PEMAKAIAN = {"req": Counter(), "token": Counter(), "gagal": Counter()}   # per penyedia, direset tiap Terjemahkan
+PEMAKAIAN = {"req": Counter(), "token": Counter(), "gagal": Counter(), "jenis": Counter()}   # per penyedia, direset tiap Terjemahkan
 _kunci_pakai = threading.Lock()
 
 
@@ -586,6 +665,30 @@ def catat_pakai(c, token=None, ok=True):
         if not ok:
             PEMAKAIAN["gagal"][nama] += 1
     _catat_harian(c, req=1, token=token or 0, gagal=0 if ok else 1)
+
+
+def catat_galat(c, jenis):
+    """Jenis kegagalan per penyedia (dibatasi per menit, server sibuk, kuota harian habis, ...) untuk ringkasan akhir."""
+    nama = PENYEDIA[c["prov"]][2] if c.get("prov") in PENYEDIA else str(c.get("prov", "lain")).replace("oa:", "")
+    with _kunci_pakai:
+        PEMAKAIAN["jenis"][(nama, jenis)] += 1
+
+
+def ringkas_galat(maks=4):
+    """'Gemini: 40 dibatasi per menit, 21 server sibuk; Groq: 2 kuota harian habis' atau ''"""
+    with _kunci_pakai:
+        per = {}
+        for (nama, jenis), n in PEMAKAIAN["jenis"].most_common():
+            per.setdefault(nama, []).append(f"{n} {jenis}")
+    return "; ".join(f"{nama}: {', '.join(x[:maks])}" for nama, x in per.items())
+
+
+def galat_utama():
+    with _kunci_pakai:
+        c = Counter()
+        for (_nama, jenis), n in PEMAKAIAN["jenis"].items():
+            c[jenis] += n
+    return c.most_common(1)[0][0] if c else ""
 
 
 def ringkas_pakai():
@@ -740,10 +843,12 @@ def json_ke_baris(teks):
     return "\n".join(out) if out else None
 
 
-def _kirim(c, prompt, sistem, suhu, terjemah=False):
+def _kirim(c, prompt, sistem, suhu, terjemah=False, skema=None):
     """Satu permintaan. -> (teks|None, status) ; status: OK | BLOK | HTTP_xxx:isi | ERR:nama
     Bila balasan terpotong karena batas token, teks diberi akhiran POTONG (baris terakhirnya tidak dipercaya).
     terjemah=True: permintaan terjemahan batch; balasan JSON (bila dipakai) diubah jadi baris 'ID|teks'."""
+    if skema is not None:                        # balasan JSON dengan skema sendiri (mis. pengecek proses 2)
+        return _kirim_mentah(c, prompt, sistem, suhu, skema if pakai_json(c) else False)
     js = terjemah and pakai_json(c)
     if js:
         prompt = prompt + INSTRUKSI_JSON
@@ -769,6 +874,7 @@ MAKS_KELUAR = 8192                  # batas token keluaran eksplisit (Gemini, Op
 GROQ_SUHU_MAKS = 0.2                # Groq: suhu 0-0.2 agar struktur balasan konsisten
 CONTOH_JSON_OAI = (' Balas sebagai JSON, contoh: {"hasil": [{"id": 1, "t": "terjemahan baris 1"}, '
                    '{"id": 2, "t": "terjemahan baris 2"}]}')
+AKHIR_TL = {}   # hasil Terjemahkan terakhir untuk notifikasi akhir: {"ok", "kosong", "tanpa_hasil", "sebab", "habis"}
 RUTE = {"model": Counter(), "provider": Counter(), "turun": Counter()}     # OpenRouter: model & provider yang SEBENARNYA melayani
 _kunci_rute = threading.Lock()
 
@@ -788,7 +894,7 @@ def _payload_gemini(c, prompt, sistem, suhu, js):
         cfg["thinkingConfig"] = {"thinkingLevel": _tingkat_pikir(c)}
     if js:
         cfg["responseMimeType"] = "application/json"
-        cfg["responseSchema"] = SKEMA_GEMINI
+        cfg["responseSchema"] = js if isinstance(js, dict) else SKEMA_GEMINI
     payload = {"generationConfig": cfg, "safetySettings": SAFETY}
     if m.startswith("gemma"):                       # Gemma tidak mengenal systemInstruction
         payload["contents"] = [{"role": "user", "parts": [{"text": f"{sistem}\n\n{prompt}" if sistem else prompt}]}]
@@ -1045,7 +1151,50 @@ def siapkan_kolam():
         ambil_kolam()
 
 
-def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False):
+_KUOTA_DILAPOR = set()
+
+
+def _lapor_kuota_habis(kolam, c):
+    """Pesan kuota harian habis yang tidak berulang: sekali saat key pertama habis, sekali lagi saat model itu habis
+    di semua key (dulu satu baris merah per key)."""
+    sama = [x for x in getattr(kolam, "kombinasi", []) if x.get("prov") == c.get("prov") and x.get("model") == c.get("model")]
+    hidup = [x for x in sama if x["id"] not in getattr(kolam, "mati", set()) and x.get("key") not in getattr(kolam, "key_mati", set())]
+    k = (id(kolam), c.get("prov"), c.get("model"))
+    if not hidup:
+        UI.info(f"  [Kuota habis] {c.get('model')} habis di semua key ({len(sama) or 1}); pindah ke model/AI berikutnya.")
+        _KUOTA_DILAPOR.discard(k)
+    elif k not in _KUOTA_DILAPOR:
+        _KUOTA_DILAPOR.add(k)
+        UI.info(f"  [Kuota habis] {c['id']}; model ini dicoba di {len(hidup)} key lain.")
+
+
+def _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti):
+    """_kirim di thread pembantu: tombol Hentikan tidak perlu menunggu jawaban server (bisa sampai 2 menit).
+    Saat dihentikan, permintaan itu dibiarkan selesai sendiri di latar dan hasilnya dibuang."""
+    if henti.is_set():
+        raise KeyboardInterrupt
+    hasil = {}
+
+    def kerja():
+        try:
+            hasil["v"] = _kirim(c, prompt, sistem, suhu, terjemah=tandai_potong, skema=skema)
+        except BaseException as ex:            # diteruskan ke pemanggil
+            hasil["e"] = ex
+    t = threading.Thread(target=kerja, daemon=True, name="kirim-ai")
+    t.start()
+    while t.is_alive():
+        t.join(0.3)
+        if henti.is_set() and t.is_alive():
+            raise KeyboardInterrupt
+    if "e" in hasil:
+        raise hasil["e"]
+    return hasil["v"]
+
+
+PROV_MACET = 4        # gagal beruntun sebelum penyedia utama tidak lagi ditunggu (lihat Kolam.prov_macet)
+
+
+def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False, hanya=None, skema=None):
     """-> (teks, label, status) ; status OK | BLOK | HABIS. Ganti key/model/penyedia otomatis.
     tandai_potong=True: balasan terpotong tetap dikembalikan dengan akhiran POTONG (untuk parse_balasan)."""
     if os.environ.get("PENERJEMAH_TES"):
@@ -1055,17 +1204,27 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         return t, "TES", "OK"
     hindari = set(hindari or ())
     blok, percobaan, mulai_tunggu = False, 0, None
+    gagal_beruntun, mulai_panggil = 0, time.time()
     henti = BERHENTI
     kolam = ambil_kolam()
     while percobaan < 40:
         if henti.is_set():
             raise KeyboardInterrupt
-        c, tunggu = kolam.pilih(hindari)
+        if hanya is not None and gagal_beruntun >= SET.get("maks_gagal_hanya", 3):
+            # satu model saja (pengecek): terus dibatasi/gagal -> serahkan ke pemanggil (ganti pengecek), jangan
+            # menunggu sampai 40 percobaan (bisa 1,5 jam bila tiap limit ~150 dtk)
+            return None, None, ("BLOK" if blok else "HABIS")
+        if time.time() - mulai_panggil > SET.get("maks_panggil", 900):
+            return None, None, ("BLOK" if blok else "HABIS")
+        c, tunggu = kolam.pilih(hindari, hanya)
         if c is None and tunggu is None:
             return None, None, ("BLOK" if blok else "HABIS")
         if c is None:                                   # semua kombinasi cooldown/sibuk: menunggu BUKAN percobaan
             mulai_tunggu = mulai_tunggu or time.time()
-            if time.time() - mulai_tunggu > SET.get("maks_tunggu", 1200):
+            maks = SET.get("maks_tunggu", 1200)
+            if hasattr(kolam, "semua_macet") and kolam.semua_macet(hanya):
+                maks = min(maks, SET.get("maks_tunggu_macet", 180))   # semua penyedia terus gagal: jangan menunggu 20 menit
+            if time.time() - mulai_tunggu > maks:
                 return None, None, ("BLOK" if blok else "HABIS")
             henti.wait(min(tunggu, 2))
             continue
@@ -1073,11 +1232,16 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         percobaan += 1
         JEDA.tunggu()
         try:
-            teks, st = _kirim(c, prompt, sistem, suhu, terjemah=tandai_potong)
+            teks, st = _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti)
         finally:
             kolam.lepas(c)
+        if st != "OK" or _tolak(teks, baris):
+            gagal_beruntun += 1
+            if hasattr(kolam, "gagal_prov"):
+                kolam.gagal_prov(c)
         if st == "OK":
             if _tolak(teks, baris):
+                catat_galat(c, "menolak menerjemahkan")
                 blok = True
                 if c["prov"] == "gemini":
                     hindari.add("gemini")
@@ -1087,13 +1251,16 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 teks = teks[:-len(POTONG)]
             return teks, c["id"], "OK"
         if st == "BLOK":
+            catat_galat(c, "diblok filter keamanan")
             blok = True
             if c["prov"] == "gemini":
                 hindari.add("gemini")
             continue
         if st == "KOSONG":
+            catat_galat(c, "balasan kosong")
             kolam.dingin(c, 5)
         elif st.startswith("ERR:"):
+            catat_galat(c, "gangguan jaringan")
             c["err_n"] = c.get("err_n", 0) + 1
             kolam.dingin(c, min(60, 5 * c["err_n"]))
         else:
@@ -1101,8 +1268,9 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             low = isi.lower()
             if kode in ("429", "402"):
                 if kode == "402" or "limit: 0" in low or any(x in low for x in ("perday", "per day", "per-day", "daily", "credit", "balance")):
-                    UI.info(f"  [Kuota habis] {c['id']} dinonaktifkan untuk sesi ini; pindah ke model/AI berikutnya.")
+                    catat_galat(c, "kuota harian habis")
                     kolam.matikan(c)
+                    _lapor_kuota_habis(kolam, c)
                     if c.get("prov") == "openrouter" and "free-models-per-day" in low:   # kuota gratis harian per akun
                         for c2 in kolam.kombinasi:
                             if c2["key"] == c["key"] and c2["model"].endswith(":free"):
@@ -1111,6 +1279,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 elif kebesaran(low):
                     return None, None, "BLOK"          # batch kebesaran untuk model ini: pemanggil membelahnya
                 else:                                   # limit per menit: naikkan fase jeda KOMBINASI INI saja
+                    catat_galat(c, "dibatasi per menit")
                     n = kolam.kena_limit(c)
                     _catat_harian(c, limit_t=int(time.time()))
                     fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
@@ -1124,9 +1293,11 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     if n in (1, 6):
                         UI.info(f"  [Limit/menit] {c['id']} istirahat ~{int(w)} dtk; pekerja memakai model lain.")
             elif kode in ("500", "502", "503", "504"):
+                catat_galat(c, "server sibuk")
                 c["err_n"] = c.get("err_n", 0) + 1
                 kolam.dingin(c, min(90, 8 * c["err_n"]))
             elif kode in ("401", "403") or "api key" in low or "api_key" in low or "leaked" in low:
+                catat_galat(c, "key ditolak")
                 UI.info(f"  [Key ditolak] {c['label']} ({kode}): {isi[:90]}")
                 kolam.matikan_key(c)
                 _catat_harian(c, ditolak=time.strftime("%H:%M"))
@@ -1138,6 +1309,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     c["maks_mundur"] = True                 # penyedia menolak batas keluaran: kirim tanpa max_tokens
                     continue
                 if "too long" in low or "context" in low or "reduce the length" in low:
+                    catat_galat(c, "permintaan kepanjangan")
                     return None, None, "BLOK"
                 if (tandai_potong and kode == "400" and not c.get("json_tolak")
                         and any(x in low for x in ("json", "response_format", "schema", "mime"))):
@@ -1146,8 +1318,10 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 if kode == "400" and ("thinking" in low or "reasoning" in low) and c.get("pikir_mundur", 0) < 2:
                     c["pikir_mundur"] = c.get("pikir_mundur", 0) + 1      # model menolak pengaturan berpikir: longgarkan, coba lagi
                     continue
+                catat_galat(c, "model menolak permintaan")
                 kolam.matikan(c)
             else:
+                catat_galat(c, f"galat HTTP {kode}")
                 kolam.dingin(c, 10)
     return None, None, ("BLOK" if blok else "HABIS")
 

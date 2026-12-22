@@ -10,7 +10,7 @@ DEFAULT = {
     "openrouter_keys": [],
     "penyedia_utama": "gemini",   # "gemini" | "groq" | "openrouter"
     "openrouter_gratis": True,    # OpenRouter: hanya model gratis (akhiran :free)
-    "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol" | "Korea" | "Mandarin"
+    "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol" | "Korea" | "Mandarin" | "Indonesia" (poles saja)
     "bahasa_tujuan": "Indonesia",  # "Indonesia" | "Inggris"
     "saring_bahasa": False,       # True = hanya terjemahkan bahasa_sumber; teks bahasa lain dibiarkan apa adanya
     "konfirmasi_mulai": True,     # tampilkan perkiraan pemakaian + tawaran uji 30 baris sebelum menerjemahkan
@@ -19,8 +19,8 @@ DEFAULT = {
     "pekerja": 0,                 # request paralel; 0 = otomatis (3 per API key, maks 16)
     "hemat_daya": True,           # Android: kurangi pekerja saat baterai <= 20% (tidak dicas) atau HP panas (>= 42 C)
     "maks_karakter_batch": 6500,
-    "maks_baris_batch": 75,
-    "jumlah_konteks": 3,
+    "maks_baris_batch": 50,       # 75 -> 50: lebih jarang ID tertukar/terlewat, permintaan tetap hemat
+    "jumlah_konteks": 6,          # baris sebelumnya yang ikut dikirim sebagai konteks
     "rapikan_paragraf": True,     # RPG Maker: baris-baris satu dialog disatukan lalu diisi penuh sampai batas lebar sebelum pindah baris
     "faktor_px": 0.97,           # mode piksel (kotak dibaca dari file game): batas dikali faktor ini sebagai sisa aman
     "faktor_lebar": 0.8,         # mode otomatis: lebar batas = lebar baris asli x faktor ini (huruf Latin biasanya lebih lebar dari kolom kanji; turunkan bila teks masih melebar)
@@ -37,6 +37,14 @@ DEFAULT = {
     "pertahankan_sapaan": True,  # sapaan Jepang setelah nama dipertahankan: Sakura-chan, Tanaka-senpai (False = Kak/Pak/Bu)
     "lanjut_otomatis": True,      # aplikasi Android: kuota AI habis -> terjemahan dilanjutkan sendiri setelah kuota pulih
     "gambar_ukuran": "pad",  # gambar pengganti beda ukuran dari asli: pad (rasio tetap, bingkai transparan) | crop | resize/paksa (bisa melar) | otomatis (hanya bila rasio sama) | mati
+    "mode_terjemahan": "seimbang",  # cepat | seimbang | teliti | hemat: mengatur gerbang, mesin, Gemini Batch & cek sekaligus
+    "cek_kualitas": "otomatis",   # proses 2 setelah Terjemahkan: pengecek AI berbukti per bab, hanya baris salah diulang | mati
+    "kuota_habis": "pindah",      # semua key model utama habis: pindah = model terdekat berikutnya | tunggu = berhenti, lanjut setelah pulih
+    "satu_model": True,           # model yang sama di semua key dipakai dulu (gaya terjemahan tidak berganti-ganti)
+    "rantai_berurutan": True,     # tiap pekerja mengerjakan satu potongan cerita bersambung, batch demi batch
+    "suhu_terjemah": 0.15,
+    "maks_kalimat_mirip": 5,      # contoh kalimat mirip per batch (hanya dari game ini)
+    "cek_selaras": True,          # tolak & ulang terjemahan yang panjangnya jauh beda / tanya hilang / istilah wajib hilang
     "mode_hemat_batch": False,    # Gemini Batch API: semua permintaan dikirim sekaligus, biaya ±50%, hasil diambil belakangan (s/d 24 jam)
     "mode_mesin": "ai",           # ai | cadangan (sisa yang gagal/kuota habis diisi Google/DeepL) | campur (teks pendek menu/item lewat Google/DeepL)
     "mesin_bantu": "google",      # mesin non-AI: google (gratis, eksperimental) | google_resmi (key) | deepl (key)
@@ -82,6 +90,7 @@ DEFAULT = {
     "apk_mode_layar": "normal",   # normal (rasio asli) | stretch (penuh satu layar)
     "apk_mode_kontrol": "gamepad",  # gamepad | touchscreen | mati  (RPG Maker MV/MZ)
     "apk_tipe_pad": "dpad",       # dpad | dpad8 | analog
+    "apk_preset_pad": "xbox",     # tata letak tombol gamepad: xbox | ps | switch | retro | klasik (A, B, LARI)
     "apk_opasitas_pad": 45,       # transparansi bawaan gamepad (persen: 30 | 45 | 60 | 80); pemain bisa mengubahnya di game
     "uji_pad": "tampil",          # Uji main MV/MZ: gamepad tampil | sembunyi (bisa dimunculkan) | mati
     "apk_cheat": False,           # APK RPG Maker: isi cheat di menu game (ikut menyalakan menu game)
@@ -111,30 +120,138 @@ DEFAULT = {
     "tingkat_kompres": "sedang",  # Kompres untuk Android: ringan | sedang (85%) | kuat (75%)
     "format_balasan": "otomatis",  # otomatis = minta balasan JSON terstruktur bila model mendukung | baris = 'ID|teks' saja
     "sertakan_js": True,          # RPG Maker MV/MZ: ikut ekstrak teks di plugins.js & js/plugins/*.js
-    "model_gemini": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
-                     "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-3-flash-preview",
-                     "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemma-4-31b-it", "gemma-4-26b-a4b-it"],
-    "model_groq": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3-32b", "openai/gpt-oss-20b",
-                   "meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct",
-                   "llama-3.1-8b-instant"],
+    "model_gemini": ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                     "gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemma-4-31b-it",
+                     "gemma-4-26b-a4b-it"],
+    "model_groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b",
+                   "minimaxai/minimax-m2.7", "meta-models/muse-spark-open", "llama-3.1-8b-instant"],
     # OpenRouter: urutan pilihan; daftar model gratis yang aktif diambil otomatis dari openrouter.ai/api/v1/models
-    "model_openrouter": ["deepseek/deepseek-chat-v3.1:free", "deepseek/deepseek-chat-v3-0324:free",
-                         "qwen/qwen3-235b-a22b:free", "openai/gpt-oss-120b:free",
-                         "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free",
-                         "mistralai/mistral-small-3.2-24b-instruct:free", "openai/gpt-oss-20b:free"],
+    "model_openrouter": ["qwen/qwen3.8-27b:free", "google/gemma-4-31b-it:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
+                         "nvidia/nemotron-3-super-120b-a12b:free", "google/gemma-4-26b-a4b-it:free",
+                         "thinkingmachines/inkling:free"],
 }
 SET = {}
+
+
+# Model yang sudah dimatikan/tidak gratis lagi (dicek Des 2026). Daftar model tersimpan yang isinya hanya model
+# bawaan lama diganti daftar bawaan baru; daftar yang diubah pengguna hanya dibuang model matinya.
+MODEL_USANG = {
+    "gemini-4-hydrogen", "gemini-3.1-flash-lite-preview", "gemini-2.0-flash", "gemini-2.0-flash-lite",
+    "gemini-1.5-flash", "gemini-1.5-flash-8b",
+    "qwen/qwen3-32b", "meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct",
+    "moonshotai/kimi-k2-instruct", "moonshotai/kimi-k2-instruct-0905", "qwen/qwen3.6-27b",
+    "deepseek/deepseek-chat-v3.1:free", "deepseek/deepseek-chat-v3-0324:free", "qwen/qwen3-235b-a22b:free",
+    "openai/gpt-oss-120b:free", "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free",
+    "mistralai/mistral-small-3.2-24b-instruct:free", "openai/gpt-oss-20b:free",
+}
+GANTI_MODEL_ID = {"@cf/google/gemma-sea-lion-v4-27b-it": "@cf/aisingapore/gemma-sea-lion-v4-27b-it"}
+
+
+def perbarui_daftar_model(st):
+    """Bersihkan model usang dari pengaturan tersimpan. Hasil: True bila ada yang berubah."""
+    ubah = False
+    for kunci in ("model_gemini", "model_groq", "model_openrouter"):
+        lama = [str(m) for m in (st.get(kunci) or [])]
+        baru_bawaan = DEFAULT[kunci]
+        if lama and all(m in MODEL_USANG or m in baru_bawaan for m in lama):
+            baru = list(baru_bawaan)                      # daftar bawaan lama -> bawaan baru
+        else:
+            baru = [m for m in lama if m not in MODEL_USANG] or list(baru_bawaan)
+        if baru != lama:
+            st[kunci] = baru
+            ubah = True
+    for pv in st.get("penyedia_lain") or []:
+        if not isinstance(pv, dict):
+            continue
+        for k in ("model", "models"):
+            v = pv.get(k)
+            if isinstance(v, str) and any(a in v for a in GANTI_MODEL_ID):
+                for a, b in GANTI_MODEL_ID.items():
+                    v = v.replace(a, b)
+                pv[k] = v
+                ubah = True
+            elif isinstance(v, list) and any(m in GANTI_MODEL_ID for m in v):
+                pv[k] = [GANTI_MODEL_ID.get(m, m) for m in v]
+                ubah = True
+    return ubah
+
+
+# ---------- Mode terjemahan: satu pilihan yang mengatur setelan yang saling terkait, jadi tidak pernah bentrok ----------
+MODE_TL = {
+    "cepat": {"gerbang_batch": "longgar", "mode_mesin": "ai", "mode_hemat_batch": False, "cek_kualitas": "mati",
+              "pengecek_awal": False},
+    "seimbang": {"gerbang_batch": "longgar", "mode_mesin": "cadangan", "mode_hemat_batch": False,
+                 "cek_kualitas": "otomatis", "pengecek_awal": True},
+    "teliti": {"gerbang_batch": "ketat", "mode_mesin": "ai", "mode_hemat_batch": False, "cek_kualitas": "otomatis",
+               "pengecek_awal": True},
+    "hemat": {"gerbang_batch": "longgar", "mode_mesin": "campur", "mode_hemat_batch": True, "cek_kualitas": "otomatis",
+              "pengecek_awal": True},
+}
+KET_MODE_TL = {
+    "cepat": "Hanya AI, tanpa uji awal dan tanpa cek kualitas. Untuk mencoba game dengan cepat.",
+    "seimbang": "Uji ~100 baris awal untuk memilih pengecek, lalu cek kualitas. Kalimat pendek kembar dan baris yang "
+                "gagal diisi Google/DeepL lebih dulu, lalu ikut dicek AI.",
+    "teliti": "Seperti Seimbang tapi gerbang Ketat dan tanpa Google/DeepL. Untuk game yang kodenya rumit.",
+    "hemat": "Menu/item pendek dan kalimat kembar lewat Google/DeepL; blok awal diterjemahkan biasa untuk memilih "
+             "pengecek, sisanya lewat Gemini Batch (bila ada key Gemini) lalu dicek.",
+}
+NAMA_MODE_TL = {"cepat": "Cepat", "seimbang": "Seimbang", "teliti": "Teliti", "hemat": "Hemat kuota"}
+# yang boleh diubah sendiri di bagian Lanjutan (label mode jadi "(diubah)"); sisanya selalu ikut mode
+LANJUTAN_TL = ("gerbang_batch", "cek_kualitas")
+
+
+def tebak_mode_tl(lama):
+    """Pengaturan versi lama (tanpa mode_terjemahan) -> mode terdekat."""
+    if lama.get("mode_hemat_batch") or lama.get("mode_mesin") == "campur":
+        return "hemat"
+    if str(lama.get("cek_kualitas", "otomatis")).lower() == "mati":
+        return "cepat"
+    if lama.get("gerbang_batch") == "ketat" and lama.get("mode_mesin", "ai") == "ai":
+        return "teliti"
+    return "seimbang"
+
+
+def terapkan_mode_tl(mode):
+    """Pilih mode: semua setelan terkait diisi sesuai mode (isian Lanjutan ikut dikembalikan)."""
+    if mode not in MODE_TL:
+        raise ValueError("Mode terjemahan tidak dikenal.")
+    SET["mode_terjemahan"] = mode
+    SET.update(MODE_TL[mode])
+
+
+def mode_tl_info():
+    mode = SET.get("mode_terjemahan") if SET.get("mode_terjemahan") in MODE_TL else "seimbang"
+    pre = MODE_TL[mode]
+    diubah = [k for k in LANJUTAN_TL if str(SET.get(k)) != str(pre[k])]
+    return {"mode": mode, "nama": NAMA_MODE_TL[mode] + (" (diubah)" if diubah else ""), "diubah": diubah,
+            "gerbang": SET.get("gerbang_batch", pre["gerbang_batch"]),
+            "cek": str(SET.get("cek_kualitas", "otomatis")).lower() != "mati"}
 
 
 def muat_pengaturan():
     global SET
     SET = json.loads(json.dumps(DEFAULT))
+    mentah = {}
     if os.path.exists(FILE_SET):
         try:
             with open(FILE_SET, encoding="utf-8") as f:
-                SET.update(json.load(f))
+                mentah = json.load(f)
+                SET.update(mentah)
         except Exception as e:
             print(f"[Peringatan] pengaturan.json rusak ({e}), memakai bawaan.")
+    if "mode_terjemahan" not in mentah:          # pertama kali / versi lama: pindah ke mode terdekat
+        terapkan_mode_tl(tebak_mode_tl(mentah))
+        if mentah:
+            simpan_json(FILE_SET, SET)
+    else:                                        # setelan yang dikunci mode selalu ikut mode (bukan Lanjutan)
+        m = SET["mode_terjemahan"] if SET["mode_terjemahan"] in MODE_TL else "seimbang"
+        SET["mode_terjemahan"] = m
+        for k, v in MODE_TL[m].items():
+            if k not in LANJUTAN_TL:
+                SET[k] = v
+    if os.path.exists(FILE_SET) and perbarui_daftar_model(SET):
+        print("[Info] Daftar model diperbarui: model yang sudah dimatikan atau tidak gratis lagi dibuang.")
+        simpan_json(FILE_SET, SET)
     if SET.get("db_mode") in ("lewati", "nama"):       # pengaturan versi lama -> mode aman per kolom
         print(f"[Info] db_mode '{SET['db_mode']}' diganti 'aman': deskripsi & pesan diterjemahkan, nama yang dipakai "
               "script/plugin ditahan otomatis. Ubah di Pengaturan 17 bila perlu.")
