@@ -499,6 +499,69 @@ if _cache_lama:
     os.environ["NGERTI_CACHE"] = _cache_lama
 ok("WebP untuk engine web, area kerja internal, gambar tampilan sebagai berkas cache")
 
+# antrean tugas: pekerjaan yang gagal dimulai dilewati (antrean tetap lanjut), hapus memakai judul, Hentikan saat pindah
+_K = _A.K
+_mulai_asli = _A.mulai
+_dimulai = []
+def _mulai_palsu(jenis, arg=None, judul="", _antre=False):
+    if judul == "rusak":
+        raise ValueError("folder game hilang")
+    _dimulai.append(judul)
+_A.mulai = _mulai_palsu
+try:
+    _K.antre = [{"jenis": "pilihan", "arg": ["x", "2"], "judul": "rusak"}, {"jenis": "pilihan", "arg": ["y", "2"], "judul": "B"},
+                {"jenis": "pilihan", "arg": ["z", "2"], "judul": "C"}]
+    _K.batal, _K.selesai, _K.pindah = False, True, True
+    _K.diambil.set()
+    _A._antre_berikut()
+    assert _dimulai == ["B"] and [x["judul"] for x in _K.antre] == ["C"] and not _K.pindah, (_dimulai, _K.antre)
+    assert any("dilewati" in t for t in _K.keluaran)
+    _K.antre = [{"jenis": "a", "arg": 1, "judul": "D"}, {"jenis": "b", "arg": 2, "judul": "E"}]
+    assert _A.antre_hapus(0, "E") == ["D"]                       # indeks lama: yang dihapus tetap yang diketuk
+    _K.antre = [{"jenis": "a", "arg": 1, "judul": "F"}]
+    _K.pindah, _K.selesai = True, True
+    assert _A.batal() and _K.antre == []                         # Hentikan saat pindah: antrean dibatalkan
+    _K.antre = [{"jenis": "a", "arg": 1, "judul": "G"}]
+    _dimulai.clear()
+    _A._antre_berikut()
+    assert _dimulai == [], _dimulai                              # pekerjaan yang sudah terambil tidak dimulai
+finally:
+    _A.mulai = _mulai_asli
+    _K.antre, _K.pindah, _K.keluaran = [], False, []
+ok("antrean: pekerjaan yang gagal dimulai dilewati, hapus sesuai judul, Hentikan saat pindah menghentikan antrean")
+
+# antrean macet: tugas 1 selesai -> tugas berikutnya jalan; Hentikan terlambat di penutup tidak membuat status
+# 'masih berjalan' tertinggal; thread mati tanpa kabar dibetulkan otomatis
+import time as _t
+_A.P = _A.P or P
+_K.selesai, _K.pindah, _K.batal, _K.antre = True, False, False, []
+_n0 = _K.nomor
+_A.mulai("tak_dikenal_1", None, "Tugas 1")
+_A.antre_tambah("tak_dikenal_2", None, "Tugas 2")
+_batas = _t.time() + 20
+while _t.time() < _batas and not (_K.selesai and not _K.pindah and _K.nomor >= _n0 + 2):
+    _K.diambil.set()
+    _t.sleep(0.1)
+assert _K.nomor == _n0 + 2 and _K.selesai and not _K.pindah and _K.judul == "Tugas 2", (_K.nomor, _n0, _K.judul)
+_log_asli = _A.LOG.ringkasan
+def _log_putus(*a_, **k_):
+    raise KeyboardInterrupt
+_A.LOG.ringkasan = _log_putus
+try:
+    _A.mulai("tak_dikenal_3", None, "Tugas 3")
+    _batas = _t.time() + 10
+    while _t.time() < _batas and _K.thread.is_alive():
+        _t.sleep(0.05)
+    assert _K.selesai, "Hentikan di penutup membuat status tertinggal 'berjalan'"
+finally:
+    _A.LOG.ringkasan = _log_asli
+_K.selesai = False                                   # thread sudah mati tapi status masih 'berjalan'
+assert _A.mulai("tak_dikenal_4", None, "Tugas 4")    # dibetulkan otomatis, tugas baru langsung mulai
+_batas = _t.time() + 10
+while _t.time() < _batas and not _K.selesai:
+    _t.sleep(0.05)
+ok("antrean: tugas berikutnya jalan setelah tugas 1 selesai; status 'berjalan' yang tertinggal dibetulkan")
+
 # ---------- Indeks SQLite proyek.db + halaman ----------
 class _PrDb:
     engine, nama, varian = "MV", "DB", ""

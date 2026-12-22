@@ -2725,7 +2725,7 @@ function tampilAntre(a){
   a=a||[];e.style.display=a.length?"":"none";
   const k=a.join("\u0001");if(e._k===k) return;e._k=k;
   e.innerHTML='<b>Antrean ('+a.length+')</b>'+a.map((t,i)=>'<div class="baris" style="justify-content:space-between;margin-top:4px"><span class="kecil">'+(i+1)+'. '+esc(t)+'</span><button class="ib" data-ah="'+i+'" aria-label="Hapus dari antrean">✕</button></div>').join("");
-  e.querySelectorAll("[data-ah]").forEach(b=>b.onclick=()=>{try{tampilAntre(oct("antre_hapus",[+b.getAttribute("data-ah")]))}catch(x){pesan(x.message)}});
+  e.querySelectorAll("[data-ah]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-ah");try{tampilAntre(oct("antre_hapus",[i,a[i]]))}catch(x){pesan(x.message)}});
 }
 function selesai(r){
   jalan=false;S.prosesBaru=layarAktif()!=="sProses";S.prosesHasil=r.galat?(r.galat==="dibatalkan"?"henti":"gagal"):"ok";tanyaNow=null;tutupTanya();tampilAntre([]);
@@ -2888,7 +2888,7 @@ async function rAktif(){
   if($("aLihat")) $("aLihat").onclick=bukaProses;
   if($("aHenti")) $("aHenti").onclick=async()=>{if(await tanya("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan.",{ok:"Hentikan",batal:"Lanjutkan proses",bahaya:true})){try{oct("batal")}catch(e){}pesan("Menghentikan…")}};
   if($("aHapusR")) $("aHapusR").onclick=()=>{try{oct("aktivitas_hapus_riwayat")}catch(e){}rAktif()};
-  el.querySelectorAll("[data-ah]").forEach(b=>b.onclick=()=>{try{oct("antre_hapus",[+b.getAttribute("data-ah")])}catch(x){}rAktif()});
+  el.querySelectorAll("[data-ah]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-ah");try{oct("antre_hapus",[i,ant[i]])}catch(x){}rAktif()});
   el.querySelectorAll("[data-pasang]").forEach(b=>b.onclick=()=>{const g=OCT.pasang(d.hasil[+b.getAttribute("data-pasang")].path);if(g) pesan(g)});
   el.querySelectorAll("[data-bagi]").forEach(b=>b.onclick=()=>{const g=OCT.bagikan(d.hasil[+b.getAttribute("data-bagi")].path);if(g) pesan(g)});
   el.querySelectorAll("[data-rw]").forEach(b=>b.onclick=()=>{const x=d.riwayat[+b.getAttribute("data-rw")];if(x.folder&&S.games.some(g=>g.folder===x.folder)){S.tab="tGame";S.tumpuk=[];tampil("tGame");bukaGame(x.folder)}});

@@ -977,24 +977,68 @@ def _jalankan(fn, *args):
         print(f"\n[ERROR] {e.__class__.__name__}: {e}")
         print("".join(traceback.format_exc().splitlines(True)[-6:]))
     finally:
+        _akhiri(lama_out, lama_err, lama_in, t_mulai)
+
+
+def _akhiri(lama_out, lama_err, lama_in, t_mulai):
+    """Penutup proses. Tahan terhadap Hentikan yang terlambat: KeyboardInterrupt yang dikirim ke thread ini bisa
+    tiba di tengah penutup dan dulu membatalkan 'K.selesai = True', sehingga aplikasi mengira proses masih jalan:
+    antrean tidak lanjut dan setiap tugas baru ikut masuk antrean."""
+    try:                                       # buang Hentikan yang masih tertunda untuk thread ini
+        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(threading.get_ident()), None)
+    except Exception:
+        pass
+    for langkah in (lambda: P.simpan_pakai_harian(paksa=True),
+                    lambda: LOG.ringkasan(K.judul, t_mulai, K.galat, K.hasil)):
         try:
-            P.simpan_pakai_harian(paksa=True)
-        except Exception:
+            langkah()
+        except BaseException:
             pass
+    for _ in range(5):
         try:
-            LOG.ringkasan(K.judul, t_mulai, K.galat, K.hasil)
-        except Exception:
-            pass
-        sys.stdout, sys.stderr, builtins.input = lama_out, lama_err, lama_in
-        P.LANJUT_PILIHAN[0] = None
+            sys.stdout, sys.stderr, builtins.input = lama_out, lama_err, lama_in
+            P.LANJUT_PILIHAN[0] = None
+            break
+        except BaseException:
+            continue
+    try:
         _catat_riwayat()
-        with K.kunci:
-            lanjut = bool(K.antre) and not K.batal
-            K.pindah = lanjut
+    except BaseException:
+        pass
+    lanjut = False
+    for _ in range(5):
+        try:
+            with K.kunci:
+                lanjut = bool(K.antre) and not K.batal
+                K.pindah = lanjut
+                K.pindah_t = time.time()
+                K.selesai = True
+                K.tanya = None
+            break
+        except BaseException:
+            continue
+    if lanjut:
+        threading.Thread(target=_antre_berikut, daemon=True, name="antrean").start()
+
+
+def _pulihkan_status():
+    """Jaring pengaman: thread proses sudah mati tetapi status masih 'berjalan', atau perpindahan antrean tidak
+    pernah selesai -> status dibetulkan dan antrean dilanjutkan, jadi tugas baru tidak tertahan selamanya."""
+    mulai_antre = False
+    with K.kunci:
+        if not K.selesai and K.thread is not None and not K.thread.is_alive():
             K.selesai = True
+            K.galat = K.galat or "proses berhenti tanpa kabar"
             K.tanya = None
-        if lanjut:
-            threading.Thread(target=_antre_berikut, daemon=True, name="antrean").start()
+            if K.antre and not K.batal:
+                K.pindah, K.pindah_t, mulai_antre = True, time.time(), True
+        elif K.pindah and time.time() - getattr(K, "pindah_t", 0) > 20:
+            K.pindah = bool(K.antre) and not K.batal
+            K.pindah_t = time.time()
+            mulai_antre = K.pindah
+    if mulai_antre:
+        K.diambil.set()
+        threading.Thread(target=_antre_berikut, daemon=True, name="antrean").start()
 
 
 def _file_riwayat():
@@ -1017,16 +1061,25 @@ def _catat_riwayat():
 
 
 def _antre_berikut():
-    """Pekerjaan berikutnya di antrean dimulai setelah tampilan sempat membaca akhir proses sebelumnya."""
+    """Pekerjaan berikutnya di antrean dimulai setelah tampilan sempat membaca akhir proses sebelumnya.
+    Bila satu pekerjaan tidak bisa dimulai, pekerjaan itu dilewati (dicatat) dan antrean tetap lanjut; dulu antrean
+    berhenti diam-diam dan tampilan menunggu 'antrean berikutnya' selamanya."""
     K.diambil.wait(4)
     time.sleep(0.3)
     try:
-        with K.kunci:
-            item = K.antre.pop(0) if K.antre and not K.batal else None
-        if item:
-            mulai(item["jenis"], item["arg"], item["judul"], _antre=True)
-    except Exception:
-        pass
+        while True:
+            with K.kunci:
+                item = K.antre.pop(0) if K.antre and not K.batal and not getattr(K, "henti_antre", False) else None
+                K.henti_antre = False
+            if not item:
+                break
+            try:
+                mulai(item["jenis"], item["arg"], item["judul"], _antre=True)
+                break
+            except Exception as ex:
+                with K.kunci:
+                    K.keluaran.append(f"\n[Antrean] \"{item['judul']}\" dilewati: {ex}\n")
+                    K.antre_gagal = getattr(K, "antre_gagal", []) + [item["judul"]]
     finally:
         K.pindah = False
 
@@ -1122,6 +1175,8 @@ def _tugas(jenis, arg):
 
 
 def mulai(jenis, arg=None, judul="", _antre=False):
+    if not _antre:
+        _pulihkan_status()
     if not K.selesai or (K.pindah and not _antre):
         raise RuntimeError("Masih ada proses yang berjalan.")
     with K.kunci:
@@ -1139,6 +1194,7 @@ def mulai(jenis, arg=None, judul="", _antre=False):
 
 
 def ambil():
+    _pulihkan_status()
     with K.kunci:
         teks = "".join(K.keluaran)
         K.keluaran = []
@@ -1158,6 +1214,7 @@ def _mnt(d):
 
 def ringkas_proses():
     """Ringkasan TANPA mengambil keluaran (untuk notifikasi di latar belakang)."""
+    _pulihkan_status()
     with K.kunci:
         pg, st = K.progres, K.status
         if st and time.time() - getattr(K, "status_t", 0) > 90:   # pesan limit lama tidak menempel selamanya
@@ -1185,6 +1242,7 @@ def ringkas_proses():
 
 def antre_tambah(jenis, arg=None, judul=""):
     """Masukkan pekerjaan ke antrean; langsung dimulai bila tidak ada proses yang berjalan."""
+    _pulihkan_status()
     if K.selesai and not K.pindah and not K.antre:
         mulai(jenis, arg, judul)
         return {"mulai": True, "posisi": 0}
@@ -1200,10 +1258,15 @@ def antre_daftar():
         return [x["judul"] for x in K.antre]
 
 
-def antre_hapus(i):
+def antre_hapus(i, judul=None):
+    """Hapus pekerjaan dari antrean. judul (dari tampilan) dipakai untuk memastikan yang dihapus memang pekerjaan
+    yang diketuk: antrean bisa sudah maju satu langkah sejak daftar ditampilkan."""
     with K.kunci:
-        if 0 <= int(i) < len(K.antre):
-            K.antre.pop(int(i))
+        i = int(i)
+        if judul is not None and not (0 <= i < len(K.antre) and K.antre[i]["judul"] == judul):
+            i = next((k for k, x in enumerate(K.antre) if x["judul"] == judul), -1)
+        if 0 <= i < len(K.antre):
+            K.antre.pop(i)
         return [x["judul"] for x in K.antre]
 
 
@@ -1390,11 +1453,16 @@ def bebaskan_memori(level=0):
         return gc.collect()
 
 def batal():
+    with K.kunci:
+        ada_antre = bool(K.antre)
+        K.antre = []                     # Hentikan = hentikan juga antrean (juga saat sedang pindah ke pekerjaan berikutnya)
     if K.selesai or not K.thread:
-        return False
+        if K.pindah:
+            K.henti_antre = True         # Hentikan tepat saat pindah: pekerjaan berikutnya tidak dimulai
+        return ada_antre or K.pindah
     K.batal = True
     with K.kunci:
-        K.antre = []                     # Hentikan = hentikan juga antrean
+        K.antre = []
     P.BERHENTI.set()                     # pekerja AI yang sedang menunggu giliran langsung berhenti
     tid = K.thread.ident
     if tid:
