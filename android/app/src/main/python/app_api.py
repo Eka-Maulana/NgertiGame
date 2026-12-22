@@ -148,11 +148,13 @@ def _pasang_tampilan():
         e = self.eta()
         K.progres = {"judul": self.judul, "persen": self.persen, "teks": self.st + self.terlewat, "total": self.tt,
                      "batch": self.sb, "total_batch": self.tb, "lewat": self.terlewat,
-                     "waktu": int(time.time() - self.mulai_t), "sisa": int(e) if e is not None else None}
+                     "waktu": int(time.time() - self.mulai_t), "sisa": int(e) if e is not None else None,
+                     "satuan": getattr(self, "satuan", "teks"), "satuan_batch": getattr(self, "satuan_batch", "bagian"),
+                     "ket": getattr(self, "ket", "")}
 
     def selesai(self):
         gambar(self)
-        print(f"{self.judul}: {self.persen}% ({self.st + self.terlewat}/{self.tt} teks)")
+        print(f"{self.judul}: {self.persen}% ({self.st + self.terlewat}/{self.tt} {getattr(self, 'satuan', 'teks')})")
         P.UI.bar = None
         K.progres = None
 

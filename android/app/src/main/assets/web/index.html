@@ -734,7 +734,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <div class="kartu" id="pKartu">
       <div class="atas"><b id="pkJudul"></b><span class="besar" id="pkPersen">0%</span></div>
       <div class="pb"><i id="pkBar" style="width:0"></i></div>
-      <div class="mut kecil" id="pkAngka"></div>
+      <div class="mut kecil" id="pkAngka" style="white-space:pre-line"></div>
       <div class="mut kecil" id="pkWaktu"></div>
       <div id="pStatus"></div>
     </div>
@@ -2563,7 +2563,8 @@ function kartuProgres(r){
   if(!p){if(kt.style.display!=="none"){kt.style.display="none";ruangBawah()}return}
   kt.style.display="block";
   $("pkJudul").textContent=p.judul;tweenPersen(p.persen);$("pkBar").style.width=p.persen+"%";
-  $("pkAngka").textContent=p.teks+" / "+p.total+" teks · bagian "+p.batch+" / "+p.total_batch+(p.lewat?" · "+p.lewat+" dilewati":"");
+  const sb=p.satuan_batch&&p.satuan_batch!=="batch"?p.satuan_batch:"bagian";
+  $("pkAngka").textContent=p.teks+" / "+p.total+" "+(p.satuan||"teks")+" · "+sb+" "+p.batch+" / "+p.total_batch+(p.lewat?" · "+p.lewat+" dilewati":"")+(p.ket?"\n"+p.ket:"");
   $("pkWaktu").textContent="Berjalan "+mmss(p.waktu)+(p.persen<100?" · perkiraan sisa "+mmss(p.sisa):"");
   if(r.status&&r.status!==statusLama){statusLama=r.status;statusT=Date.now()}
   const st=$("pStatus"),baru=statusLama&&Date.now()-statusT<45000&&p.persen<100;

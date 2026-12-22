@@ -222,6 +222,40 @@ try:
     assert hasil["ulang"] == 0 and hasil["ditahan"] >= 1 and "DITAHAN" in b3.getvalue(), hasil
     ok("rem: potongan dengan > 30% baris ditandai ditahan untuk diperiksa sendiri")
 
+    # pengecek kena limit/kuota habis: bab dipindah ke pengecek lain; semua habis -> 'belum dicek' + lanjut otomatis
+    def ai_habis(mati):
+        def f(prompt, sistem=None, *a, **kw):
+            if kw.get("hanya") and next(iter(kw["hanya"])) in mati:
+                panggilan.append((next(iter(kw["hanya"])), -1, -1))
+                return None, None, "HABIS"
+            return ai_palsu(prompt, sistem, *a, **kw)
+        return f
+    os.remove(P._file_cek(pr))
+    P.panggil_ai = ai_habis({"gemini:gemini-2.5-pro"})
+    P.SET["lanjut_otomatis"] = True
+    with contextlib.redirect_stdout(io.StringIO()) as b5:
+        h5 = P.cek_kualitas(pr)
+    o5 = b5.getvalue()
+    assert h5.get("belum") == 0 and "Diganti" in o5 and "2.5-pro -> gemini-2.5-flash" in o5, o5[-900:]
+    assert "Cek kualitas: " in o5 and "baris dicek" in o5, o5[-900:]           # bar progres cek (log biasa)
+    os.remove(P._file_cek(pr))
+    P.panggil_ai = ai_habis(set(skor_palsu))
+    with contextlib.redirect_stdout(io.StringIO()) as b6:
+        h6 = P.cek_kualitas(pr)
+    o6 = b6.getvalue()
+    es6 = P.muat_entries(pr)["entries"]
+    assert h6["belum"] > 0 and all(es6[i].get("belum_dicek") for i in dlg), (h6, o6[-900:])
+    assert "Belum dicek" in o6 and P.baca_lanjut_kuota(), o6[-900:]
+    P.panggil_ai = ai_palsu
+    os.remove(P._file_cek(pr))
+    with contextlib.redirect_stdout(io.StringIO()):
+        P.cek_kualitas(pr)
+    assert not any(e.get("belum_dicek") for e in P.muat_entries(pr)["entries"])     # sudah dicek: tanda dilepas
+    P.hapus_lanjut_kuota()
+    ed = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "editor.html"), encoding="utf-8").read()
+    assert 'value="belum_dicek"' in ed and "e.belum_dicek" in ed
+    ok("pengecek kena limit: bab dipindah ke pengecek lain; semua habis -> baris ditandai 'belum dicek' & lanjut otomatis")
+
     # mode hemat AI (Batch): pengecek hanya Gemini, dikirim sebagai satu pekerjaan Batch lalu hasilnya diambil
     P.SET["mode_hemat_batch"], P.SET["gemini_keys"] = True, ["kunci-uji"]
     P.BATCH_SISA_BIASA = 0

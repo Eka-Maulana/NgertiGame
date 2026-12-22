@@ -478,6 +478,7 @@ body.app{font-family:"Jakarta",system-ui,-apple-system,"Segoe UI",Roboto,sans-se
       <option value="n_setara">Dinilai: Setara</option>
       <option value="dari_mesin">Dari mesin (Google/DeepL)</option>
       <option value="dipoles">Dipoles (belum diterima)</option>
+      <option value="belum_dicek">Belum dicek (cek kualitas tertunda)</option>
     </optgroup>
   </select>
   <button class="btn kecil" id="bKtk" style="display:none" title="Hanya baris dari tempat yang sama. Ketuk untuk membatalkan."></button>
@@ -861,6 +862,7 @@ function lolos(i){
   if(f.indexOf("t_")===0&&f!=="t_ada"&&e.tanda!==f.slice(2)) return false;
   if(f==="dari_mesin"&&e.sumber!=="mesin") return false;
   if(f==="dipoles"&&!e.poles) return false;
+  if(f==="belum_dicek"&&!e.belum_dicek) return false;
   if(saringKtk&&kunciTempat(e)!==saringKtk) return false;
   if(unik&&wakil[e.original]!==undefined&&wakil[e.original]!==i) return false;
   var g=$("grp").value;if(g&&grupOf[i]!==g) return false;

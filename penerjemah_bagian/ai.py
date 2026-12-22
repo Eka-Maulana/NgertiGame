@@ -1150,6 +1150,23 @@ def siapkan_kolam():
         ambil_kolam()
 
 
+_KUOTA_DILAPOR = set()
+
+
+def _lapor_kuota_habis(kolam, c):
+    """Pesan kuota harian habis yang tidak berulang: sekali saat key pertama habis, sekali lagi saat model itu habis
+    di semua key (dulu satu baris merah per key)."""
+    sama = [x for x in getattr(kolam, "kombinasi", []) if x.get("prov") == c.get("prov") and x.get("model") == c.get("model")]
+    hidup = [x for x in sama if x["id"] not in getattr(kolam, "mati", set()) and x.get("key") not in getattr(kolam, "key_mati", set())]
+    k = (id(kolam), c.get("prov"), c.get("model"))
+    if not hidup:
+        UI.info(f"  [Kuota habis] {c.get('model')} habis di semua key ({len(sama) or 1}); pindah ke model/AI berikutnya.")
+        _KUOTA_DILAPOR.discard(k)
+    elif k not in _KUOTA_DILAPOR:
+        _KUOTA_DILAPOR.add(k)
+        UI.info(f"  [Kuota habis] {c['id']}; model ini dicoba di {len(hidup)} key lain.")
+
+
 PROV_MACET = 4        # gagal beruntun sebelum penyedia utama tidak lagi ditunggu (lihat Kolam.prov_macet)
 
 
@@ -1220,8 +1237,8 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             if kode in ("429", "402"):
                 if kode == "402" or "limit: 0" in low or any(x in low for x in ("perday", "per day", "per-day", "daily", "credit", "balance")):
                     catat_galat(c, "kuota harian habis")
-                    UI.info(f"  [Kuota habis] {c['id']} dinonaktifkan untuk sesi ini; pindah ke model/AI berikutnya.")
                     kolam.matikan(c)
+                    _lapor_kuota_habis(kolam, c)
                     if c.get("prov") == "openrouter" and "free-models-per-day" in low:   # kuota gratis harian per akun
                         for c2 in kolam.kombinasi:
                             if c2["key"] == c["key"] and c2["model"].endswith(":free"):

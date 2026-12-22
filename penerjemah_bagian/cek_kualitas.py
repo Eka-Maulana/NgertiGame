@@ -282,19 +282,28 @@ def uji_pengecek(pr, es, pola, kandidat, bahasa):
     if not baris:
         return {}
     out, kini = {}, time.time()
+    prog = Progres("Memilih pengecek", len(kandidat), len(kandidat))
+    prog.satuan, prog.satuan_batch = "model diuji", "model"
+    prog.mulai()
     for pid in kandidat:
         lama = simpan.get(pid)
         if lama and kini - lama.get("waktu", 0) < UJI_BERLAKU:
             out[pid] = lama["skor"]
+            prog.tambah(ok=1)
             continue
+        prog.ket = f"Menguji {pid.split(':', 1)[-1]} dengan bab uji"
+        prog.gambar(paksa=True)
         temuan, st = panggil_pengecek(pid, baris, istilah=ISTILAH or (), bahasa=bahasa)
         if st != "OK":
+            prog.tambah(miss=1)
             continue
+        prog.tambah(ok=1)
         out[pid] = skor_uji(temuan, ditanam, len(baris))
         simpan[pid] = {"skor": out[pid], "waktu": kini, "tangkap": sum(1 for i in ditanam if i in temuan),
                        "tanam": len(ditanam), "palsu": sum(1 for i in temuan if i not in ditanam)}
         print(f"  [Cek] bab uji {pid}: skor {out[pid]} ({simpan[pid]['tangkap']}/{len(ditanam)} kesalahan tertangkap, "
               f"{simpan[pid]['palsu']} tanda palsu)")
+    prog.selesai()
     try:
         simpan_json(_file_uji(pr), simpan)
     except OSError:
@@ -517,9 +526,22 @@ def cek_kualitas(pr, paksa_ulang=False):
     pilih = [p for p in pilih if p not in st["dihentikan"]]
     if not pilih:
         print(f"  [Cek] dilewati: {pesan or 'semua pengecek dihentikan karena terlalu banyak tanda palsu'}.")
-        return {"potongan": 0, "pesan": pesan}
-    print(f"  [Cek kualitas] {len(potongan)} potongan ({sum(len(p[2]) for p in potongan)} baris), pengecek: "
+        for _k, _kp, pot in potongan:                # editor: baris ini belum diperiksa pengecek
+            for i in pot:
+                es[i]["belum_dicek"] = True
+        simpan_teks(pr, data)
+        return {"potongan": 0, "pesan": pesan, "belum": sum(len(p[2]) for p in potongan)}
+    n_baris = sum(len(p[2]) for p in potongan)
+    print(f"  [Cek kualitas] {len(potongan)} potongan ({n_baris} baris), pengecek: "
           + ", ".join(f"{p} (skor {skor.get(p)})" for p in pilih) + (f"; {pesan}" if pesan else ""))
+    # cadangan: model lain yang lolos bab uji (dipakai bila pengecek terpilih kena limit / kuota habis)
+    skor = dict(skor or {})
+    if skor:
+        ambang = max(CEK_SKOR_MIN, max(v for v in skor.values() if v is not None) - CEK_SELISIH)
+        cadangan = [p for p in sorted(skor, key=lambda p: -(skor[p] or 0))
+                    if p not in pilih and (skor[p] or 0) >= ambang and p not in st["dihentikan"]]
+    else:
+        cadangan = []
     # satu unit (bab) selalu satu pengecek; unit dibagi menurut sisa jatah
     sisa = {p: jatah_model(p) for p in pilih}
     per_unit = {}
@@ -527,25 +549,77 @@ def cek_kualitas(pr, paksa_ulang=False):
         if kunci not in per_unit:
             per_unit[kunci] = max(sisa, key=lambda p: sisa[p])
         sisa[per_unit[kunci]] -= 1
-    hasil, ditahan, habis = {}, [], set()
+    hasil, ditahan, habis, pindah = {}, [], set(), []
     kunci_st = threading.Lock()
+    kunci_uji = threading.Lock()
+    uji_tambah = {"sudah": False}
     urutan_unit = []
     for kunci, kp, pot in potongan:
         if kunci not in urutan_unit:
             urutan_unit.append(kunci)
+    prog = Progres("Cek kualitas", len(potongan), n_baris)
+    prog.satuan, prog.satuan_batch = "baris dicek", "potongan"
+
+    def ket():
+        aktif = [p.split(":", 1)[-1] for p in pilih if p not in habis]
+        prog.ket = (("Pengecek: " + ", ".join(aktif)) if aktif else "Mencari pengecek pengganti") + f" · ditandai {len(hasil)}"
+    ket()
+    prog.mulai()
+
+    def ganti(lama):
+        """Pengecek 'lama' kena limit/kuota habis: pakai pengecek lain yang lolos bab uji. Bila semua habis, uji
+        singkat sekali beberapa model yang belum pernah diuji. -> pid baru atau None."""
+        with kunci_st:
+            habis.add(lama)
+            kand = [p for p in pilih + cadangan if p not in habis and p not in st["dihentikan"]]
+        if not kand:
+            with kunci_uji:
+                if not uji_tambah["sudah"]:
+                    uji_tambah["sudah"] = True
+                    baru_c = [p for p in calon_pengecek() if p not in skor and p not in habis][:2]
+                    if baru_c:
+                        UI.info("  [Cek] semua pengecek kena limit; menguji model lain: " + ", ".join(baru_c))
+                        s2 = uji_pengecek(pr, es, pola, baru_c, bahasa)
+                        with kunci_st:
+                            for p, v in s2.items():
+                                skor[p] = v
+                                if v >= CEK_SKOR_MIN:
+                                    cadangan.append(p)
+            with kunci_st:
+                kand = [p for p in pilih + cadangan if p not in habis and p not in st["dihentikan"]]
+        with kunci_st:
+            if not kand:
+                ket()
+                return None
+            baru = max(kand, key=lambda p: (p in pilih, sisa.get(p, jatah_model(p))))
+            if baru not in pilih:
+                pilih.append(baru)
+                sisa[baru] = jatah_model(baru)
+            pindah.append((lama, baru))
+            ket()
+        UI.info(f"  [Cek] {lama.split(':', 1)[-1]} kena limit/kuota habis; bab berikutnya dicek {baru.split(':', 1)[-1]}.")
+        return baru
 
     def kerja_unit(kunci):
         pid = per_unit[kunci]
         for _k, kp, pot in [x for x in potongan if x[0] == kunci]:
-            if pid in habis or BERHENTI.is_set():
-                return
-            baris = [(i, (es[i].get("pembicara") or "").strip(), _bersih(es[i]["original"], pola),
-                      _bersih(es[i]["translation"], pola)) for i in pot]
-            temuan, s = panggil_pengecek(pid, baris, cerita, tokoh, ist, bahasa,
-                                         draf=[i for i in pot if es[i].get("draf_mesin")])
-            if s != "OK":
-                habis.add(pid)               # kuota habis/ditolak: bab ini dilanjutkan pengecek yang sama nanti
-                return
+            while True:
+                if BERHENTI.is_set():
+                    return
+                if pid in habis:
+                    pid = ganti(pid)
+                    if pid is None:
+                        return
+                baris = [(i, (es[i].get("pembicara") or "").strip(), _bersih(es[i]["original"], pola),
+                          _bersih(es[i]["translation"], pola)) for i in pot]
+                temuan, s = panggil_pengecek(pid, baris, cerita, tokoh, ist, bahasa,
+                                             draf=[i for i in pot if es[i].get("draf_mesin")])
+                if s != "OK":
+                    pid = ganti(pid)
+                    if pid is None:
+                        return
+                    continue
+                break
             with kunci_st:
                 if len(temuan) > CEK_BATAS_TANDA * len(pot):
                     ditahan.append((kp, pid, len(temuan)))
@@ -554,11 +628,50 @@ def cek_kualitas(pr, paksa_ulang=False):
                         hasil[i] = (kat, al, pid)
                 st["selesai"][kp] = _sidik_potongan(es, pot)
                 simpan_json(_file_cek(pr), st)
+                ket()
+            prog.tambah(ok=len(pot), label=pid)
 
     n_pek = max(1, min(len(urutan_unit), len(pilih) * 2, jumlah_pekerja()))
-    with ThreadPoolExecutor(max_workers=n_pek) as ex:
-        list(ex.map(kerja_unit, urutan_unit))
-    return _terapkan_temuan(pr, es, hasil, ditahan, habis, st)
+    try:
+        with ThreadPoolExecutor(max_workers=n_pek) as ex:
+            list(ex.map(kerja_unit, urutan_unit))
+    finally:
+        prog.selesai()
+    # tanda "belum dicek" untuk editor: potongan yang tertunda (kuota pengecek habis / dihentikan)
+    belum = [kp_pot for kp_pot in potongan if st["selesai"].get(kp_pot[1]) != _sidik_potongan(es, kp_pot[2])]
+    id_belum = {i for _k, _kp, pot in belum for i in pot}
+    for _k, _kp, pot in potongan:
+        for i in pot:
+            if i in id_belum:
+                es[i]["belum_dicek"] = True
+            else:
+                es[i].pop("belum_dicek", None)
+    simpan_teks(pr, data)
+    r = _terapkan_temuan(pr, es, hasil, ditahan, habis, st)
+    # ringkasan akhir yang rapi
+    n_dicek = n_baris - len(id_belum)
+    berat = sum(1 for k, _a, _p in hasil.values() if KATEGORI_CEK[k] == "berat")
+    sedang = sum(1 for k, _a, _p in hasil.values() if KATEGORI_CEK[k] == "sedang")
+    ringan = len(hasil) - berat - sedang
+    baris_r = [f"{'Dicek':<14}: {len(potongan) - len(belum)}/{len(potongan)} potongan ({n_dicek}/{n_baris} baris)",
+               f"{'Pengecek':<14}: " + ", ".join(f"{p.split(':', 1)[-1]} (skor {skor.get(p)})" for p in pilih)]
+    if pindah:
+        baris_r.append(f"{'Diganti':<14}: " + "; ".join(f"{a.split(':', 1)[-1]} -> {b.split(':', 1)[-1]}" for a, b in pindah))
+    baris_r.append(f"{'Ditandai':<14}: {len(hasil)} baris (berat {berat}, sedang {sedang}, ringan {ringan})")
+    baris_r.append(f"{'Diulang':<14}: {r.get('ulang', 0)} baris diterjemahkan ulang")
+    if ditahan:
+        baris_r.append(f"{'Ditahan':<14}: {len(ditahan)} potongan terlalu banyak tanda, periksa sendiri di editor")
+    if id_belum:
+        teks_b = f"{'Belum dicek':<14}: {len(id_belum)} baris (filter 'Belum dicek' di editor)"
+        if habis and not BERHENTI.is_set() and SET.get("lanjut_otomatis", True):
+            w = catat_lanjut_kuota(pr)
+            teks_b += f"; lanjut otomatis ±{time.strftime('%H:%M', time.localtime(w))} setelah kuota pulih"
+        elif habis:
+            teks_b += "; jalankan Terjemahkan lagi setelah kuota pulih"
+        baris_r.append(teks_b)
+    UI.kotak("Cek kualitas", baris_r)
+    r["belum"] = len(id_belum)
+    return r
 
 
 def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
@@ -609,8 +722,6 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
     simpan_json(_file_cek(pr), st)
     for kp, pid, n in ditahan:
         print(f"  [Cek] potongan {kp} DITAHAN: {pid} menandai {n} baris (> 30%). Tidak diterjemahkan ulang; periksa sendiri.")
-    if habis:
-        print("  [Cek] kuota pengecek " + ", ".join(sorted(habis)) + " habis; sisa bab dilanjutkan setelah kuota pulih.")
     return {"ditandai": len(hasil), "ulang": len(ulang), "ringan": ringan, "ditahan": len(ditahan), "habis": sorted(habis)}
 
 
