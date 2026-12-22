@@ -20,8 +20,8 @@ assert 'id="setBaru"' in html and '$("setBaru").onclick=bukaBaru' in kode
 assert "function tampilBaru(" in kode and "/uji/i.test(v)" in kode and "tampilOnb();tampilBaru();" in kode
 assert 'lsSet("baru_dilihat",BARU_ID)' in kode and "if(onbTerbuka())" in kode
 print("  ok: panduan Apa yang baru (sekali, bukan versi uji, bisa dibuka lagi)")
-# rilis 1.4.0: isi panduan untuk rilis ini; peringatan sebelum Ambil teks/Terjemahkan di engine yang teksnya bercampur kode
-assert 'const BARU_ID="rilis-1.4.0"' in kode and 'j:"Lebih andal"' in kode and 'j:"Peringatan untuk Unity dan sejenisnya"' in kode
+# rilis 1.4.1: isi panduan untuk rilis ini (gabungan 1.4.0 + 1.4.1); peringatan sebelum Ambil teks/Terjemahkan di engine yang teksnya bercampur kode
+assert 'const BARU_ID="rilis-1.4.1"' in kode and 'j:"Menu game untuk Ren\'Py, Godot dan LÖVE"' in kode and 'j:"Lebih andal"' in kode and 'j:"Peringatan untuk Unity dan sejenisnya"' in kode
 assert "async function peringatanSulit(s,p)" in kode and "if(!await peringatanSulit(s,p)) return;" in kode
 assert '!s.perlu_cek||!["1","2","A"].includes(p)' in kode and 'lsSet("sulitOk:"+s.folder,true)' in kode
 api = open(os.path.join(AKAR, "android", "app", "src", "main", "python", "app_api.py"), encoding="utf-8").read()
