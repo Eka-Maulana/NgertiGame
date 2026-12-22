@@ -1728,6 +1728,8 @@ def _terjemah(pr, paksa, alasan, lama):
         akhir.append(f"{'Model':<14}: " + ", ".join(f"{m} ({n})" for m, n in tot["model"].most_common(3)))
     if ringkas_pakai():
         akhir.append(f"{'Pemakaian AI':<14}: {ringkas_pakai()}")
+    if ringkas_galat():
+        akhir.append(f"{'Jenis gagal':<14}: {ringkas_galat()}")
     if RUTE["provider"]:
         akhir.append(f"{'OpenRouter':<14}: dilayani " + ", ".join(f"{p_} ({n})" for p_, n in RUTE["provider"].most_common(3))
                      + (f" | {sum(RUTE['turun'].values())}x model di luar daftar" if RUTE["turun"] else ""))
@@ -1748,7 +1750,12 @@ def _terjemah(pr, paksa, alasan, lama):
         akhir.append(f"{'UI kepanjangan':<14}: {n_ui} teks menu/nama terlalu lebar -> teks asli dipakai "
                      "(terjemahan AI ada di editor, filter 'UI dikembalikan ke asli')")
     akhir.append(f"{'Belum selesai':<14}: {kosong}" + ("  -> jalankan menu 2 lagi" if kosong else "  (semua beres)"))
-    UI.kotak("Selesai" if not dihentikan else "Dihentikan", akhir)
+    tanpa_hasil = not dihentikan and tot["ok"] == 0 and kosong > 0
+    if tanpa_hasil:                   # jangan tampak "selesai" padahal tidak ada yang diterjemahkan
+        sebab = galat_utama()
+        akhir.insert(0, "Tidak ada baris yang berhasil diterjemahkan" + (f": sebagian besar permintaan {sebab}." if sebab else ".")
+                     + " Jalankan Cek AI untuk melihat model yang siap, tambah key penyedia lain, atau coba lagi nanti.")
+    UI.kotak("Dihentikan" if dihentikan else ("Selesai tanpa hasil" if tanpa_hasil else "Selesai"), akhir)
 
 
 def pilih_sampel(wakil, entries, topeng_dari, n=30):

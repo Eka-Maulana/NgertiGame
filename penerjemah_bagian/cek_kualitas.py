@@ -396,8 +396,9 @@ def sisihkan_pengecek(pr, es, pola, bahasa):
     longgar = [p for p in pilih if p not in cadang]
     tersisa = [c for c in KOLAM.kombinasi if _pid(c) not in cadang and c["id"] not in KOLAM.mati
                and c["key"] not in KOLAM.key_mati]
-    if cadang and not tersisa:
-        print("  [Cek] semua model AI terpilih jadi pengecek: tidak disisihkan agar terjemahan tetap jalan.")
+    if cadang and len({_pid(c) for c in tersisa}) < 2:
+        print("  [Cek] model AI yang tersisa untuk menerjemahkan terlalu sedikit: pengecek tidak disisihkan agar "
+              "terjemahan tetap lancar.")
         cadang = set()
     KOLAM.cadangan_cek = set(cadang)
     try:

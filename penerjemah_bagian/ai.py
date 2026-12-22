@@ -381,6 +381,12 @@ class Kolam:
         g = self.prov_gagal.get(prov)
         return bool(g) and g[0] >= PROV_MACET and time.time() - g[1] < 300
 
+    def semua_macet(self, hanya=None):
+        """True bila setiap penyedia yang masih hidup sedang macet (gagal beruntun): menunggu lama tidak ada gunanya."""
+        prov = {c["prov"] for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
+                and (hanya is None or f"{c['prov']}:{c['model']}" in hanya)}
+        return bool(prov) and all(self.prov_macet(p) for p in prov)
+
     def pilih(self, hindari, hanya=None):
         """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used).
         satu_model (bawaan): model yang sama di semua key dipakai dulu; model berikutnya hanya bila model itu habis
@@ -526,7 +532,7 @@ def ada_model_besar():
 
 KOLAM = None
 MODE_TERBAIK = False                # True selama 'terjemahkan ulang dengan model terbaik'
-PEMAKAIAN = {"req": Counter(), "token": Counter(), "gagal": Counter()}   # per penyedia, direset tiap Terjemahkan
+PEMAKAIAN = {"req": Counter(), "token": Counter(), "gagal": Counter(), "jenis": Counter()}   # per penyedia, direset tiap Terjemahkan
 _kunci_pakai = threading.Lock()
 
 
@@ -659,6 +665,30 @@ def catat_pakai(c, token=None, ok=True):
         if not ok:
             PEMAKAIAN["gagal"][nama] += 1
     _catat_harian(c, req=1, token=token or 0, gagal=0 if ok else 1)
+
+
+def catat_galat(c, jenis):
+    """Jenis kegagalan per penyedia (dibatasi per menit, server sibuk, kuota harian habis, ...) untuk ringkasan akhir."""
+    nama = PENYEDIA[c["prov"]][2] if c.get("prov") in PENYEDIA else str(c.get("prov", "lain")).replace("oa:", "")
+    with _kunci_pakai:
+        PEMAKAIAN["jenis"][(nama, jenis)] += 1
+
+
+def ringkas_galat(maks=4):
+    """'Gemini: 40 dibatasi per menit, 21 server sibuk; Groq: 2 kuota harian habis' atau ''"""
+    with _kunci_pakai:
+        per = {}
+        for (nama, jenis), n in PEMAKAIAN["jenis"].most_common():
+            per.setdefault(nama, []).append(f"{n} {jenis}")
+    return "; ".join(f"{nama}: {', '.join(x[:maks])}" for nama, x in per.items())
+
+
+def galat_utama():
+    with _kunci_pakai:
+        c = Counter()
+        for (_nama, jenis), n in PEMAKAIAN["jenis"].items():
+            c[jenis] += n
+    return c.most_common(1)[0][0] if c else ""
 
 
 def ringkas_pakai():
@@ -1143,7 +1173,10 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             return None, None, ("BLOK" if blok else "HABIS")
         if c is None:                                   # semua kombinasi cooldown/sibuk: menunggu BUKAN percobaan
             mulai_tunggu = mulai_tunggu or time.time()
-            if time.time() - mulai_tunggu > SET.get("maks_tunggu", 1200):
+            maks = SET.get("maks_tunggu", 1200)
+            if hasattr(kolam, "semua_macet") and kolam.semua_macet(hanya):
+                maks = min(maks, SET.get("maks_tunggu_macet", 180))   # semua penyedia terus gagal: jangan menunggu 20 menit
+            if time.time() - mulai_tunggu > maks:
                 return None, None, ("BLOK" if blok else "HABIS")
             henti.wait(min(tunggu, 2))
             continue
@@ -1159,6 +1192,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 kolam.gagal_prov(c)
         if st == "OK":
             if _tolak(teks, baris):
+                catat_galat(c, "menolak menerjemahkan")
                 blok = True
                 if c["prov"] == "gemini":
                     hindari.add("gemini")
@@ -1168,13 +1202,16 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 teks = teks[:-len(POTONG)]
             return teks, c["id"], "OK"
         if st == "BLOK":
+            catat_galat(c, "diblok filter keamanan")
             blok = True
             if c["prov"] == "gemini":
                 hindari.add("gemini")
             continue
         if st == "KOSONG":
+            catat_galat(c, "balasan kosong")
             kolam.dingin(c, 5)
         elif st.startswith("ERR:"):
+            catat_galat(c, "gangguan jaringan")
             c["err_n"] = c.get("err_n", 0) + 1
             kolam.dingin(c, min(60, 5 * c["err_n"]))
         else:
@@ -1182,6 +1219,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             low = isi.lower()
             if kode in ("429", "402"):
                 if kode == "402" or "limit: 0" in low or any(x in low for x in ("perday", "per day", "per-day", "daily", "credit", "balance")):
+                    catat_galat(c, "kuota harian habis")
                     UI.info(f"  [Kuota habis] {c['id']} dinonaktifkan untuk sesi ini; pindah ke model/AI berikutnya.")
                     kolam.matikan(c)
                     if c.get("prov") == "openrouter" and "free-models-per-day" in low:   # kuota gratis harian per akun
@@ -1192,6 +1230,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 elif kebesaran(low):
                     return None, None, "BLOK"          # batch kebesaran untuk model ini: pemanggil membelahnya
                 else:                                   # limit per menit: naikkan fase jeda KOMBINASI INI saja
+                    catat_galat(c, "dibatasi per menit")
                     n = kolam.kena_limit(c)
                     _catat_harian(c, limit_t=int(time.time()))
                     fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
@@ -1205,9 +1244,11 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     if n in (1, 6):
                         UI.info(f"  [Limit/menit] {c['id']} istirahat ~{int(w)} dtk; pekerja memakai model lain.")
             elif kode in ("500", "502", "503", "504"):
+                catat_galat(c, "server sibuk")
                 c["err_n"] = c.get("err_n", 0) + 1
                 kolam.dingin(c, min(90, 8 * c["err_n"]))
             elif kode in ("401", "403") or "api key" in low or "api_key" in low or "leaked" in low:
+                catat_galat(c, "key ditolak")
                 UI.info(f"  [Key ditolak] {c['label']} ({kode}): {isi[:90]}")
                 kolam.matikan_key(c)
                 _catat_harian(c, ditolak=time.strftime("%H:%M"))
@@ -1219,6 +1260,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     c["maks_mundur"] = True                 # penyedia menolak batas keluaran: kirim tanpa max_tokens
                     continue
                 if "too long" in low or "context" in low or "reduce the length" in low:
+                    catat_galat(c, "permintaan kepanjangan")
                     return None, None, "BLOK"
                 if (tandai_potong and kode == "400" and not c.get("json_tolak")
                         and any(x in low for x in ("json", "response_format", "schema", "mime"))):
@@ -1227,8 +1269,10 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 if kode == "400" and ("thinking" in low or "reasoning" in low) and c.get("pikir_mundur", 0) < 2:
                     c["pikir_mundur"] = c.get("pikir_mundur", 0) + 1      # model menolak pengaturan berpikir: longgarkan, coba lagi
                     continue
+                catat_galat(c, "model menolak permintaan")
                 kolam.matikan(c)
             else:
+                catat_galat(c, f"galat HTTP {kode}")
                 kolam.dingin(c, 10)
     return None, None, ("BLOK" if blok else "HABIS")
 

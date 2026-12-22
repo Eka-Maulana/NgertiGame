@@ -293,6 +293,7 @@ try:
         if key.startswith("kg") else oai_ok("1|Halo"))
     jeda_lama = P.SET.get("fase_jeda")
     P.SET["fase_jeda"] = [0, 0, 0, 0, 0, 0]
+    P.PEMAKAIAN["jenis"].clear()
     t0 = time.time()
     try:
         (teks, label, st), log = panggil()
@@ -302,8 +303,12 @@ try:
     assert st == "OK" and label.startswith("Q1"), (st, label, kiriman)
     assert n_gemini <= P.PROV_MACET and time.time() - t0 < 60, (n_gemini, time.time() - t0)
     assert k.prov_macet("gemini") and not k.prov_macet("groq")
+    assert "Gemini:" in P.ringkas_galat() and "dibatasi per menit" in P.ringkas_galat(), P.ringkas_galat()
+    assert P.galat_utama() == "dibatasi per menit" and not k.semua_macet()      # Groq masih lancar
+    k.gagal_prov(k.kombinasi[-1]); k.prov_gagal["groq"][0] = P.PROV_MACET
+    assert k.semua_macet()                            # semua penyedia macet: tunggu dipersingkat
     k.sukses(k.kombinasi[0])
-    assert not k.prov_macet("gemini")                 # satu yang berhasil: penyedia utama dipakai lagi
+    assert not k.prov_macet("gemini") and not k.semua_macet()                 # satu yang berhasil: penyedia utama dipakai lagi
     ok("penyedia utama yang terus dibatasi tidak ditunggu terus: pindah ke penyedia lain")
 finally:
     P._http = http_lama
