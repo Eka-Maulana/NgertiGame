@@ -1053,13 +1053,15 @@ function tampilOnb(){
   $("onbLewat").onclick=tutupOnb;
 }
 // ---- "Apa yang baru": muncul sekali setelah memperbarui ke rilis resmi (bukan versi uji), bisa dibuka lagi di Pengaturan ----
-const BARU_ID="rilis-2026-12";      // ganti bila isi panduan diganti untuk rilis berikutnya
+const BARU_ID="rilis-1.4.0";      // ganti bila isi panduan diganti untuk rilis berikutnya
 const BARU=[
   {j:"Mode terjemahan",t:"Pengaturan yang dulu terpisah (gerbang validasi, kapan Google/DeepL dipakai, Gemini Batch, cek kualitas) kini jadi satu pilihan di Pengaturan:",l:["<b>Cepat</b>: hanya AI, tanpa cek kualitas. Untuk mencoba game dengan cepat.","<b>Seimbang</b> (bawaan): AI + cek kualitas; kalimat pendek kembar dan baris yang gagal dibantu Google/DeepL lalu ikut dicek.","<b>Teliti</b>: gerbang Ketat, tanpa Google/DeepL. Untuk game yang kodenya rumit.","<b>Hemat kuota</b>: menu dan kalimat kembar lewat Google/DeepL, sisanya lewat Gemini Batch."],k:"Isian gerbang dan cek kualitas masih bisa diubah di bagian Lanjutan."},
   {j:"Cek kualitas lebih pintar",t:"Setelah menerjemahkan, AI pengecek membaca hasil per bab dan hanya baris yang salah yang diterjemahkan ulang.",l:["Sekitar 100 baris dialog awal diterjemahkan dulu untuk memilih model pengecek terbaik.","Model pengecek disisihkan supaya kuotanya tidak habis untuk menerjemahkan.","Hasil Google/DeepL ikut dicek, dan dialog dari mesin disesuaikan dengan pembicara dan konteksnya."]},
-  {j:"Google Translate & DeepL",t:"Mesin terjemahan non-AI kini lebih rapi:",l:["Nama tokoh dan istilah wajib tidak dieja ulang oleh mesin.","Kalimat yang terpotong beberapa baris disatukan dulu, lalu dibungkus lagi.","Kalimat pendek yang muncul berkali-kali cukup diterjemahkan sekali lalu disalin.","Key DeepL langsung diperiksa saat disimpan: jenisnya (Free/Pro) dan sisa karakter bulan ini."]},
+  {j:"Google Translate & DeepL",t:"Mesin terjemahan non-AI kini lebih rapi:",l:["Nama tokoh dan istilah wajib tidak dieja ulang oleh mesin.","Kalimat yang terpotong beberapa baris disatukan dulu, lalu dibungkus lagi.","Kalimat pendek yang muncul berkali-kali cukup diterjemahkan sekali lalu disalin.","Kartu Mesin menampilkan jenis akun DeepL (Free/Pro) dan sisa karakternya; tombol <b>Periksa</b> mengecek ulang."]},
   {j:"Poles terjemahan",t:"Untuk game yang sudah berbahasa Indonesia, atau terjemahan yang tinggal dirapikan.",l:["Merapikan salah ketik, kalimat janggal, dan istilah yang tidak konsisten.","Bisa dengan atau tanpa teks asli.","Setiap usulan bisa diterima atau dibatalkan per baris di editor.","<b>Indonesia</b> kini ada di pilihan bahasa asal, dan terdeteksi otomatis."]},
   {j:"Cek AI & model",t:"Daftar model gratis diperbarui, dan jeda tiap model diatur sesuai batasnya.",l:["Hasil Cek AI kini ringkas: kesimpulan di atas, lalu model dikelompokkan per key dan per alasan.","Model yang servernya sibuk dicoba ulang sekali.","Uji mutu AI punya tombol sendiri."]},
+  {j:"Lebih andal",t:"Proses panjang kini lebih mudah dikendalikan:",l:["<b>Hentikan</b> langsung berhenti, tidak menunggu jawaban AI yang sedang berjalan.","Antrean tugas berlanjut sendiri setelah tugas pertama selesai.","Cek kualitas punya bar progres, dan pengecek cadangan mengambil alih bila kuotanya habis.","Notifikasi selesai sesuai hasilnya (selesai, ada catatan, kuota habis, atau ada masalah) dan memakai logo NgertiGame."]},
+  {j:"Peringatan untuk Unity dan sejenisnya",t:"Di Unity, Godot, GameMaker, Unreal dan visual novel berformat biner, kalimat tersimpan bercampur dengan kode game.",l:["Sebelum mengambil teks atau menerjemahkan game seperti ini, aplikasi memberi tahu dulu bahwa hasilnya belum bisa sepenuhnya otomatis.","Periksa hasilnya di editor teks sebelum memasukkan ke game, lalu coba mainkan dulu.","Peringatan muncul sekali untuk tiap game."]},
   {j:"Lainnya",t:"Perbaikan lain sejak rilis sebelumnya:",l:["Kirikiri: hanya teks dialog yang diambil, terjemahan lebih konsisten.","Inject untuk gambar saja.","Preset kontroler di game (Xbox, PlayStation, Switch, Retro).","Pulihkan memeriksa berkas dan mengulang langkah progres.","Nama pembicara Naninovel bisa diterjemahkan.","Game bisa dihapus dari daftar, dan teks panjang tidak lagi keluar layar."]}
 ];
 function bukaBaru(){
@@ -1542,8 +1544,22 @@ const gfBoleh=(f,s)=>f&&(!f.tampil||f.tampil(s));
 function gfLi(f,s,utama){return '<button class="li'+(utama?' utamaL':'')+'" data-gf="'+f.id+'"><span class="ikon '+f.w+'">'+ik(f.ik)+'</span><span class="t"><b>'+esc(gfTeks(f,"n",s))+'</b><span>'+esc(gfTeks(f,"k",s))+'</span></span>'+ik("kanan")+'</button>'}
 function pasangGf(root,s){root.querySelectorAll("[data-gf]").forEach(b=>b.onclick=()=>{const f=gf(b.getAttribute("data-gf"));if(f) f.aksi(s,b)})}
 /** Menjalankan menu penerjemah untuk game ini (dengan pemeriksaan sebelum Inject / hapus). */
+/** Engine yang teksnya bercampur kode (Unity, Godot, GameMaker, Unreal, VN biner): sebelum Ambil teks / Terjemahkan /
+ *  otomatis, beri tahu sekali per game bahwa hasilnya belum bisa sepenuhnya otomatis. -> true bila boleh lanjut. */
+async function peringatanSulit(s,p){
+  if(!s||!s.perlu_cek||!["1","2","A"].includes(p)||ls("sulitOk:"+s.folder,false)) return true;
+  const ok=await tanya("Game "+(s.mesin||"ini")+" belum bisa diterjemahkan sepenuhnya otomatis.\n\n"+
+    "Di engine ini kalimat tersimpan bercampur dengan kode game, jadi penyaringannya belum sempurna:\n"+
+    "• sebagian kalimat bisa terlewat, atau kode game ikut terambil\n"+
+    "• periksa hasilnya di editor teks (baris bertanda dan bagian Dilewati) sebelum memasukkan ke game\n"+
+    "• coba mainkan dulu sebelum membagikan hasilnya\n\n"+
+    "Lanjutkan?",{ok:"Saya mengerti, lanjut",batal:"Batal"});
+  if(ok) lsSet("sulitOk:"+s.folder,true);
+  return ok;
+}
 async function jalankanP(s,p){
   if(p==="7"&&!await tanya("Semua terjemahan game ini akan dihapus. Lanjutkan?",{ok:"Hapus semua",bahaya:true})) return;
+  if(!await peringatanSulit(s,p)) return;
   if(p==="3"){
     if(S._cekInj) return;S._cekInj=1;pesan("Memeriksa kode game…");
     octLatar("cek_inject",[s.folder]).catch(()=>({kode:0})).then(async r=>{S._cekInj=0;const n=(r&&r.kode)||0;
