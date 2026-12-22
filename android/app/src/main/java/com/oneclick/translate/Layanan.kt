@@ -83,7 +83,10 @@ class Layanan : Service() {
         var waktuNotif = 0L
         while (jalan) {
             val r = try {
-                JSONObject(Python.getInstance().getModule("app_api").callAttr("ringkas_proses").toString())
+                // lewat panggil(): JSON asli. Dulu repr dict Python dibaca sebagai JSON, sehingga None menjadi teks
+                // "None" dan proses yang berhasil tampil di notifikasi sebagai "Ada masalah" (keterangan: None).
+                JSONObject(Python.getInstance().getModule("app_api").callAttr("panggil", "ringkas_proses", "[]").toString())
+                    .optJSONObject("hasil") ?: JSONObject().put("selesai", true)
             } catch (_: Throwable) { JSONObject().put("selesai", true) }
             if (r.optBoolean("selesai", true)) {
                 selesai(r)
@@ -116,15 +119,17 @@ class Layanan : Service() {
         jalan = false
         lepas()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        val jamLanjut = try { PenerimaLanjut.jadwalkan(this) } catch (_: Throwable) { "" }
+        try { PenerimaLanjut.jadwalkan(this) } catch (_: Throwable) { }
         if (!Aplikasi.terlihat && izinNotif()) {          // hanya bila pengguna tidak sedang melihat aplikasinya
-            val galat = r.optString("galat")
+            // Isi notifikasi dihitung app_api.pesan_akhir() (sama dengan hasil di aplikasi). Cadangan bila tidak ada:
+            // catatan lanjut-kuota lama tidak dipakai di sini, supaya proses yang berhasil tidak tampak "kuota habis".
+            val akhir = r.optJSONObject("akhir")
+            val galat = if (r.isNull("galat")) "" else r.optString("galat").takeUnless { it == "None" || it == "null" }.orEmpty()
             val judul = r.optString("judul").ifEmpty { "Proses" }
             val (atas, bawah) = when {
-                jamLanjut.isNotEmpty() && galat.isEmpty() -> "Kuota AI habis: $judul" to
-                    "Progres aman. Terjemahan dilanjutkan otomatis setelah kuota pulih (±$jamLanjut)."
+                akhir != null && akhir.optString("atas").isNotEmpty() -> akhir.optString("atas") to akhir.optString("bawah")
                 galat == "dibatalkan" -> "Dihentikan: $judul" to "Jalankan lagi untuk melanjutkan dari posisi terakhir."
-                galat.isNotEmpty() -> "Ada masalah: $judul" to galat
+                galat.isNotEmpty() -> "Ada masalah: $judul" to galat.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(220)
                 else -> "Selesai ✓ $judul" to "Ketuk untuk melihat hasilnya."
             }
             val n = NotificationCompat.Builder(this, SALURAN_SELESAI)

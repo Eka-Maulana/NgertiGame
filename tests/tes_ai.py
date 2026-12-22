@@ -3,7 +3,7 @@ retry-after, backoff, permintaan kebesaran), key ditolak, galat jaringan, dan ba
 (bukan JSON, kosong, terpotong, menolak, JSON setengah jadi). Terakhir alur Terjemahkan utuh: kuota habis di tengah
 jalan -> berhenti rapi, progres batch yang lolos tersimpan, jadwal lanjut otomatis dicatat.
 Pakai: python tests/tes_ai.py <folder_sampel>"""
-import os, sys, io, re, json, time, contextlib
+import os, sys, io, re, json, time, contextlib, threading
 R = os.path.abspath(sys.argv[1])
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -284,6 +284,60 @@ try:
     assert hasil == {1: "Halo", 2: "Dunia", 3: "Tiga<BR>baris kedua"}, hasil
     assert P.parse_balasan("7|semua\n8|nyasar", {1, 2}) == {}
     ok("balasan rusak: bukan JSON, kosong, diblok, terpotong, menolak, JSON setengah jadi, komentar AI, ID karangan AI")
+
+    # ---------- penyedia utama macet (limit per menit terus-menerus): tidak ditunggu selamanya, pindah ke Groq ----------
+    k = kolam(*[(f"G{n}", "gemini", f"kg{n}", "gemini-2.5-flash") for n in range(1, 5)],
+              ("Q1", "groq", "kq1", "llama-3.3-70b-versatile"))
+    HttpPalsu.jawab = lambda key, model, js: (
+        Jawab(429, {"error": {"code": 429, "message": "Resource exhausted. Please retry in 1s."}})
+        if key.startswith("kg") else oai_ok("1|Halo"))
+    jeda_lama = P.SET.get("fase_jeda")
+    P.SET["fase_jeda"] = [0, 0, 0, 0, 0, 0]
+    P.PEMAKAIAN["jenis"].clear()
+    t0 = time.time()
+    try:
+        (teks, label, st), log = panggil()
+    finally:
+        P.SET["fase_jeda"] = jeda_lama
+    n_gemini = sum(1 for key, _m in kiriman if key.startswith("kg"))
+    assert st == "OK" and label.startswith("Q1"), (st, label, kiriman)
+    assert n_gemini <= P.PROV_MACET and time.time() - t0 < 60, (n_gemini, time.time() - t0)
+    assert k.prov_macet("gemini") and not k.prov_macet("groq")
+    assert "Gemini:" in P.ringkas_galat() and "dibatasi per menit" in P.ringkas_galat(), P.ringkas_galat()
+    assert P.galat_utama() == "dibatasi per menit" and not k.semua_macet()      # Groq masih lancar
+    k.gagal_prov(k.kombinasi[-1]); k.prov_gagal["groq"][0] = P.PROV_MACET
+    assert k.semua_macet()                            # semua penyedia macet: tunggu dipersingkat
+    k.sukses(k.kombinasi[0])
+    assert not k.prov_macet("gemini") and not k.semua_macet()                 # satu yang berhasil: penyedia utama dipakai lagi
+    ok("penyedia utama yang terus dibatasi tidak ditunggu terus: pindah ke penyedia lain")
+
+    # satu model saja (pengecek) yang terus dibatasi: berhenti setelah 3 kali, tidak berputar 40 kali (bisa 1,5 jam)
+    k = kolam(("O1", "openrouter", "ko1", "z-ai/glm-5.3:free"), ("Q1", "groq", "kq1", "llama-3.3-70b-versatile"))
+    HttpPalsu.jawab = lambda key, model, js: Jawab(429, {"error": {"message": "Rate limit exceeded. Please retry in 1s."}})
+    jeda_lama = P.SET.get("fase_jeda")
+    P.SET["fase_jeda"] = [0, 0, 0, 0, 0, 0]
+    t0 = time.time()
+    try:
+        (teks, label, st), log = panggil(hanya={"openrouter:z-ai/glm-5.3:free"})
+    finally:
+        P.SET["fase_jeda"] = jeda_lama
+    assert st == "HABIS" and len(kiriman) <= 3 and time.time() - t0 < 60, (st, kiriman, time.time() - t0)
+    ok("pengecek yang terus dibatasi: diserahkan ke pengecek lain setelah 3 kali, tidak menunggu lama")
+
+    # Hentikan saat permintaan AI sedang berjalan: tidak menunggu jawaban server
+    k = kolam(("G1", "gemini", "kg1", "gemini-2.5-flash"))
+    HttpPalsu.jawab = lambda key, model, js: (time.sleep(6), gemini_ok("1|Halo"))[1]
+    threading.Timer(0.5, P.BERHENTI.set).start()
+    t0 = time.time()
+    try:
+        panggil()
+        raise AssertionError("seharusnya dihentikan")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        P.BERHENTI.clear()
+    assert time.time() - t0 < 3, time.time() - t0
+    ok("Hentikan: permintaan AI yang sedang berjalan tidak ditunggu")
 finally:
     P._http = http_lama
     os.environ["PENERJEMAH_TES"] = tes_lama
@@ -481,6 +535,8 @@ assert "Traceback" not in out and "AI habis/tak bisa dipakai: progres aman" in o
 unik = {e["original"] for e in jadi}                                # 2 batch x 2 teks unik (baris kembar ikut terisi)
 assert len(unik) == 4 and any(not e["translation"] for e in data["entries"] if e["original"].strip()), len(unik)
 assert batch["n"] == 3, batch                                       # berhenti setelah kuota habis, tidak terus mengirim
+assert P.AKHIR_TL.get("habis") and P.AKHIR_TL.get("kosong", 0) > 0 and P.AKHIR_TL.get("ok", 0) > 0 \
+    and not P.AKHIR_TL.get("tanpa_hasil"), (P.AKHIR_TL, out[-1800:])  # bahan notifikasi akhir
 assert P.baca_lanjut_kuota() and os.path.exists(P.file_lanjut_kuota()) and "Lanjut nanti" in out, out[-1500:]
 log = os.path.join(pr.kerja, "error.log")
 assert not os.path.exists(log) or "habis" in open(log, encoding="utf-8").read()

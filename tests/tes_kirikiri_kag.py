@@ -1,0 +1,122 @@
+"""Uji skrip KAG (KiriKiri .ks): perintah engine ([eval exp=...] berkutip ganjil, [if], potongan TJS) tidak ikut
+diambil sebagai kalimat, tag tetap terlindungi saat Inject, pembicara 【nama】/[nm t=]/[アリス] dikenali, satu pesan
+dikelompokkan sampai [p] (tanpa [p]: dipotong di akhir kalimat), dan nama pembicara dikunci sebagai istilah wajib.
+Pakai: python tests/tes_kirikiri_kag.py <folder_kerja>"""
+import os, sys, shutil, io, contextlib
+R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import penerjemah as P
+P.muat_pengaturan()
+
+EVAL = '\t[eval exp="global.character_move_object[0].Destruction()""]'      # bentuk dari tangkapan layar pengguna
+SKRIP = [
+    "*start|始まり",
+    "[cm]",
+    EVAL,
+    '\t[eval exp="global.character_move_object[1].Destruction()"]',
+    '[if exp="f.flag[2]==1"]',
+    '[eval exp="kag.fore.layers[0].visible = true"]',
+    'exp="global.obj[3].Destruction()""]',                                  # ekor tag yang terbelah ke baris sendiri
+    "【アリス】「おはよう[r]元気？」[p]",
+    "ねえ、聞いてる？[l][r]",
+    "[ア]「うん」[p]",
+    '[nm t="ユキ"]「さようなら」[p]',
+    "[endif]",
+    "@cm",
+    '[ruby text="かんじ"]漢字の[font color=0xff0000]テスト[resetfont]だよ。[p]',
+]
+
+# 1) klasifikasi: hanya kalimat, bukan perintah
+items = P.klasifikasi_ks(SKRIP, hash_nama=False, tag_attr={}, kag=True)
+grup = [SKRIP[a:b + 1] for k, a, b, *_ in [(it[0], it[1], it[2]) for it in items if it[0] == "teks"]]
+semua = "\n".join("\n".join(g) for g in grup)
+assert "eval" not in semua and "Destruction" not in semua and "if exp" not in semua, grup
+assert len(grup) == 4, grup
+assert grup[0] == ["【アリス】「おはよう[r]元気？」[p]"]
+assert grup[1] == ["ねえ、聞いてる？[l][r]", "[ア]「うん」[p]"]
+
+# 2) pembicara
+pem = P.pembicara_per_baris(SKRIP)
+assert pem[SKRIP.index("【アリス】「おはよう[r]元気？」[p]")] == "アリス"
+assert pem[SKRIP.index("[ア]「うん」[p]")] == "ア"
+assert pem[SKRIP.index('[nm t="ユキ"]「さようなら」[p]')] == "ユキ"
+assert pem[SKRIP.index("ねえ、聞いてる？[l][r]")] == "", "narasi sesudah 【nama】 tidak boleh ikut ber-pembicara"
+
+# 3) pola pelindung: seluruh tag [eval ...] jadi satu token, bukan [0] saja
+m = [x.group(0) for x in P.KODE_TYRANO.finditer(EVAL)]
+assert m == [EVAL.strip()], m
+topeng, daftar = P.lindungi(EVAL.strip(), P.KODE_TYRANO)
+assert not P.HURUF.search(topeng.replace("{1}", "")), topeng
+# tag lama berkutip pasangan tetap dikenali sama persis seperti sebelumnya
+for t in ('[glink text="Go [now]" target=*a]', "[ruby text='a]b']", '[font color="0xff0000"]', "[r]", "[p]"):
+    assert [x.group(0) for x in P.KODE_TYRANO.finditer("x" + t + "y")] == [t], t
+    assert [x.group(0) for x in P.RE_TAG.finditer("x" + t + "y")] == [t], t
+
+# 4) kalimat biasa (termasuk Inggris berlambang) tidak dianggap kode
+for t in ("Wait... what?!", "Is 1 + 1 = 2? Yes.", "Hello(world) haha", "I'm learning C++ now.", "「おはよう」",
+          "Press [Z] to continue", "He said \"yes\"; she said \"no\".", "The end.", "Mr. Smith arrived."):
+    assert P.teks_baris_ks(t), t
+for t in ('exp="global.obj[3].Destruction()""]', "kag.fore.layers[0].visible = true", 'storage="bg01.png"]'):
+    assert not P.teks_baris_ks(t), t
+
+# 5) tanpa [p]: dipotong di akhir kalimat setelah 8 baris, bukan di baris ke-8 yang menggantung
+panjang = [f"文{i}は、" + ("続く[r]" if i != 9 else "終わり。[l]") for i in range(12)]
+it = [x for x in P.klasifikasi_ks(panjang, hash_nama=False, tag_attr={}, kag=True) if x[0] == "teks"]
+assert it[0][1:] == (0, 9), it
+# Tyrano (kag=False) tidak berubah: tetap per 8 baris
+it2 = [x for x in P.klasifikasi_ks(panjang, hash_nama=False, tag_attr={}) if x[0] == "teks"]
+assert it2[0][1:] == (0, 7), it2
+
+# 6) alur penuh: Ekstrak -> isi terjemahan -> Inject; perintah engine di file hasil persis sama
+g = os.path.join(R, "KagGame"); os.makedirs(os.path.join(g, "scenario"))
+open(os.path.join(g, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+with open(os.path.join(g, "scenario", "first.ks"), "wb") as f:
+    f.write(b"\xff\xfe" + "\r\n".join(SKRIP).encode("utf-16-le"))
+pr = P.siapkan_game(g)
+assert pr.engine == "KIRIKIRI", pr.engine
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr)
+data = P.muat_entries(pr)
+dlg = [e for e in data["entries"] if e.get("kind") == "dialog"]
+assert all("eval" not in e["original"] and "Destruction" not in e["original"] for e in dlg), [e["original"] for e in dlg]
+assert {e.get("pembicara") for e in dlg} >= {"アリス", "ア", "ユキ"}, [e.get("pembicara") for e in dlg]
+for e in dlg:
+    e["translation"] = e["original"].replace("おはよう", "selamat pagi").replace("さようなら", "sampai jumpa") \
+        .replace("うん", "iya").replace("ねえ、聞いてる？", "Hei, dengar?").replace("元気？", "sehat?")
+# entri lama dari versi sebelumnya (hanya perintah) yang "diterjemahkan" AI: tidak boleh ditulis ke game
+i_eval = SKRIP.index(EVAL)
+data["entries"].append({"file": dlg[0]["file"], "path": f"L{i_eval}-{i_eval}", "original": EVAL,
+                        "translation": EVAL.replace("Destruction", "Penghancuran"), "kind": "dialog"})
+P.simpan_teks(pr, data)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.aksi_inject(pr, None)
+hasil = open(os.path.join(g, "scenario", "first.ks"), "rb").read()
+teks = hasil[2:].decode("utf-16-le").split("\r\n")
+assert teks[i_eval] == EVAL, teks[i_eval]
+for b in SKRIP:
+    if "eval" in b or "if exp" in b or b.startswith(("*", "@", "[cm]", "[endif]")):
+        assert b in teks, b
+assert "【アリス】「selamat pagi[r]sehat?」[p]" in teks, teks
+assert '[nm t="ユキ"]「sampai jumpa」[p]' in teks, teks
+
+# 7) nama pembicara dikunci sekali sebagai istilah wajib
+asli = P.panggil_ai
+P.panggil_ai = lambda prompt, *a, **k: ("\n".join(f"{n}|" + {"アリス": "Arisu", "ユキ": "Yuki", "ア": "A"}.get(x, "?")
+                                                  for n, x in (l.split("|", 1) for l in prompt.splitlines()
+                                                               if "|" in l and l.split("|", 1)[0].isdigit())), "TES", "OK")
+try:
+    es = [{"kind": "dialog", "pembicara": p, "original": "x"} for p in ("アリス", "アリス", "ユキ", "Bob", "ア")]
+    with open(P.file_istilah(pr), "w", encoding="utf-8") as f:
+        f.write("ユキ = Yukki\n")                            # suntingan pengguna tidak ditimpa
+    n = P.istilah_dari_pembicara(pr, es, tokoh_ring=[("ア", "=", "")])
+    ist = dict(P.baca_istilah(pr))
+    assert n == 1 and ist.get("アリス") == "Arisu" and ist.get("ユキ") == "Yukki" and "Bob" not in ist and "ア" not in ist, ist
+    assert P.istilah_dari_pembicara(pr, es) == 1      # 'ア' (tidak ada di profil lagi) baru sekarang ditambahkan
+    assert P.istilah_dari_pembicara(pr, es) == 0      # sudah semua: tidak ada permintaan AI baru yang berguna
+finally:
+    P.panggil_ai = asli
+print("LULUS tes_kirikiri_kag")

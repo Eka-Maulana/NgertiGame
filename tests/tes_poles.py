@@ -1,0 +1,151 @@
+"""Uji Poles terjemahan, bahasa sumber Indonesia, dan Naninovel (id pembicara + baris bersambung).
+Tanpa internet: AI tiruan. Pakai: python tests/tes_poles.py <folder_kerja>"""
+import os, sys, shutil, io, contextlib, json, re
+R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import penerjemah as P
+P.muat_pengaturan()
+
+
+def ok(t):
+    print("  ok:", t)
+
+
+def game_kag(nama, baris):
+    g = os.path.join(R, nama); os.makedirs(os.path.join(g, "scenario"))
+    open(os.path.join(g, "krkr.exe"), "wb").write(b"MZ")
+    P.xp3_tulis(os.path.join(g, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+    open(os.path.join(g, "scenario", "a.ks"), "wb").write(b"\xff\xfe" + "\r\n".join(baris).encode("utf-16-le"))
+    pr = P.siapkan_game(g)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.aksi_ekstrak(pr)
+    return pr
+
+
+# 1) bahasa sumber Indonesia: dikenali otomatis, Terjemahkan tidak memakai kuota, menyarankan Poles
+id_baris = [f"Aku tidak tahu kenapa dia pergi ke pasar itu lagi, mungkin dia sedang mencari sesuatu {n}.[p]" for n in range(40)]
+pr_id = game_kag("GameIndo", id_baris)
+es = P.muat_entries(pr_id)["entries"]
+assert P.deteksi_bahasa(es) == "Indonesia" and P.sumber_setara_tujuan(es)
+assert "Indonesia" in P.BAHASA_SUMBER
+asli_ai = P.panggil_ai
+dipanggil = []
+P.panggil_ai = lambda *a, **k: (dipanggil.append(1), (None, None, "HABIS"))[1]
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as o:
+        P.terjemah(pr_id)
+finally:
+    P.panggil_ai = asli_ai
+assert not dipanggil and "Poles terjemahan" in o.getvalue(), o.getvalue()[-300:]
+assert all(not e["translation"].strip() for e in P.muat_entries(pr_id)["entries"] if e.get("kind") == "dialog")
+en = P.muat_entries(game_kag("GameEng", [f"\"I do not know why she went to that market again, line {n}.\"[p]" for n in range(40)]))["entries"]
+assert P.deteksi_bahasa(en) == "Inggris"
+P.SET["bahasa_sumber"] = "Indonesia"
+assert P.deteksi_bahasa(en) == "Indonesia"
+P.SET["bahasa_sumber"] = "otomatis"
+ok("bahasa sumber Indonesia: dikenali otomatis (atau dipilih), Terjemahkan tidak memanggil AI dan menyarankan Poles")
+
+# 2) saring_poles: hanya perbaikan kecil yang aman
+pola = P.pola_engine(pr_id)
+lama = {1: "Aku tidak tau kenapa dia pergi.[p]", 2: "Dia makan nasi.[p]", 3: "Kamu yakin?[p]", 4: "Halo semua.[p]"}
+h = P.saring_poles([
+    {"id": 1, "teks": "Aku tidak tahu kenapa dia pergi.[p]", "jenis": "ketik", "alasan": "tau -> tahu"},
+    {"id": 2, "teks": "Dia makan nasi.", "jenis": "ketik"},                                       # tag [p] hilang
+    {"id": 3, "teks": "Apakah kau sungguh-sungguh yakin dengan keputusan besarmu itu?[p]", "jenis": "janggal"},   # ditulis ulang
+    {"id": 4, "teks": "Halo semua.[p]", "jenis": "ketik"},                                         # sama saja
+    {"id": 99, "teks": "x", "jenis": "ketik"}], lama, pola)
+assert set(h) == {1} and h[1][1] == "ketik", h
+ok("saring poles: kode/tag harus utuh, tidak boleh menulis ulang jauh, id asing & tanpa perubahan dibuang")
+
+# 3) poles terjemahan pada game yang sudah diterjemahkan: hanya baris yang diperbaiki berubah, lama tersimpan
+tl_baris = [f"「今日は{n}番目の話だよ」[p]" for n in range(30)]
+pr = game_kag("GamePoles", tl_baris)
+data = P.muat_entries(pr)
+for e in data["entries"]:
+    if e.get("kind") == "dialog":
+        n = re.search(r"(\d+)", e["original"]).group(1)
+        e["translation"] = f"「Ini cerita yang ke-{n}, kamu tau kan?」[p]" if n == "7" else f"「Ini cerita yang ke-{n}, kamu tahu kan?」[p]"
+        e["sumber"] = "ai"
+P.simpan_teks(pr, data)
+dlg = [i for i, e in enumerate(data["entries"]) if e.get("kind") == "dialog"]
+salah = dlg[7]
+prompt_dilihat = []
+
+
+def ai_poles(prompt, sistem=None, *a, **k):
+    prompt_dilihat.append((prompt, sistem))
+    ids = [int(m.group(1)) for m in re.finditer(r"^(\d+) \|", prompt, re.M)]
+    out = []
+    for i in ids:
+        if i == salah:
+            out.append({"id": i, "teks": "「Ini cerita yang ke-7, kamu tahu kan?」[p]", "jenis": "ketik", "alasan": "tau -> tahu"})
+        elif i == dlg[3]:
+            out.append({"id": i, "teks": "Ini cerita ke-3", "jenis": "janggal"})          # kode hilang: ditolak
+    return json.dumps({"perbaikan": out}), "TES", "OK"
+
+
+pr._tes_poles = True
+P.panggil_ai = ai_poles
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as o:
+        r1 = P.poles_terjemahan(pr)
+    with contextlib.redirect_stdout(io.StringIO()) as o2:
+        r2 = P.poles_terjemahan(pr)
+finally:
+    P.panggil_ai = asli_ai
+assert r1["dipoles"] == 1 and r1["jenis"] == {"ketik": 1}, (r1, o.getvalue()[-400:])
+es2 = P.muat_entries(pr)["entries"]
+e7 = es2[salah]
+assert e7["translation"].endswith("kamu tahu kan?」[p]") and e7["sumber"] == "poles"
+assert e7["poles"]["lama"].endswith("kamu tau kan?」[p]") and e7["poles"]["sumber_lama"] == "ai" and e7["riwayat"][0]["t"] == e7["poles"]["lama"]
+assert all(es2[i]["translation"] == data["entries"][i]["translation"] for i in dlg if i != salah)
+assert "今日は" in prompt_dilihat[0][0] and "acuan arti" in prompt_dilihat[0][1], prompt_dilihat[0][0][:500]           # teks asli sebagai acuan
+assert r2 == {"potongan": 0, "dipoles": 0}                                                       # sudah dipoles: tidak diulang
+ok("poles: hanya baris yang perlu diubah, sebelumnya tersimpan (riwayat & tanda dipoles), teks asli jadi acuan, tidak diulang")
+
+# 4) game berbahasa Indonesia: dipoles tanpa teks sumber, hasil jadi terjemahan (masuk ke game saat Inject)
+dlg_id = [i for i, e in enumerate(P.muat_entries(pr_id)["entries"]) if e.get("kind") == "dialog"]
+target = dlg_id[2]
+prompt_dilihat.clear()
+
+
+def ai_poles_id(prompt, sistem=None, *a, **k):
+    prompt_dilihat.append((prompt, sistem))
+    ids = [int(m.group(1)) for m in re.finditer(r"^(\d+) \|", prompt, re.M)]
+    out = [{"id": target, "teks": P.muat_entries(pr_id)["entries"][target]["original"].replace("Aku tidak tahu", "Aku tak tahu"),
+            "jenis": "janggal", "alasan": "lebih wajar"}] if target in ids else []
+    return json.dumps({"perbaikan": out}), "TES", "OK"
+
+
+pr_id._tes_poles = True
+P.panggil_ai = ai_poles_id
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        r3 = P.poles_terjemahan(pr_id)
+finally:
+    P.panggil_ai = asli_ai
+es3 = P.muat_entries(pr_id)["entries"]
+assert r3["dipoles"] == 1 and es3[target]["translation"].startswith("Aku tak tahu") and es3[target]["poles"]["lama"] == es3[target]["original"]
+assert all(not es3[i]["translation"].strip() for i in dlg_id if i != target)
+assert "Tidak ada teks sumber" in prompt_dilihat[0][1] and "| 今日" not in prompt_dilihat[0][0]
+ok("game berbahasa Indonesia: dipoles tanpa teks sumber, baris yang berubah disimpan sebagai terjemahan")
+
+# 5) Naninovel: id pembicara PrintText dicatat (tidak diambil sebagai teks), baris bersambung dikenali
+A = P.NANI_ASSEMBLY
+semua = []
+for k, (teks, pem) in enumerate([("The royal family has just", "Queen"), ("eaten their afternoon feast.", "Queen"),
+                                 ("Guards, open the gate!", "King")]):
+    o = 100 * k
+    semua += [(o, 0, "PrintText"), (o + 10, 0, "Naninovel.Commands"), (o + 20, 0, A), (o + 30, 0, f"Script.{k}"),
+              (o + 40, 0, teks), (o + 50, 0, pem)]
+pem = {}
+ambil, alasan = P.naninovel_pilih(semua, pem)
+assert [t for _, t in ambil] == ["The royal family has just", "eaten their afternoon feast.", "Guards, open the gate!"]
+assert pem == {40: "Queen", 140: "Queen", 240: "King"} and alasan[50].endswith("id/parameter"), (pem, alasan)
+es5 = [{"file": "data.unity3d::1", "path": f"b/{o}", "original": t, "translation": "", "kind": "dialog", "vn": 1,
+        "pembicara": pem[o]} for o, t in ambil]
+assert P.peta_lanjut(es5, "UNITY") == {1}                       # kalimat terbelah dikirim bersama sebagai konteks
+ok("Naninovel: id pembicara (Queen, King) dicatat sebagai pembicara tanpa diubah; kalimat terbelah dikenali bersambung")
+print("LULUS")

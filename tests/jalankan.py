@@ -95,4 +95,16 @@ if jalan("tes_unity_jenis.py", os.path.join(kerja, "_unity_jenis"))[0]:
     sys.exit("GAGAL: tes_unity_jenis")
 if jalan("tes_layar_kosong.py", os.path.join(kerja, "_layar_kosong"))[0]:
     sys.exit("GAGAL: tes_layar_kosong")
+if jalan("tes_kirikiri_kag.py", os.path.join(kerja, "_kirikiri_kag"))[0]:
+    sys.exit("GAGAL: tes_kirikiri_kag")
+if jalan("tes_cek_kualitas.py", os.path.join(kerja, "_cek_kualitas"))[0]:
+    sys.exit("GAGAL: tes_cek_kualitas")
+if jalan("tes_daftar_model.py", os.path.join(kerja, "_daftar_model"))[0]:
+    sys.exit("GAGAL: tes_daftar_model")
+if jalan("tes_jeda_pulih.py", os.path.join(kerja, "_jeda_pulih"))[0]:
+    sys.exit("GAGAL: tes_jeda_pulih")
+if jalan("tes_poles.py", os.path.join(kerja, "_poles"))[0]:
+    sys.exit("GAGAL: tes_poles")
+if jalan("tes_mesin.py", os.path.join(kerja, "_mesin"))[0]:
+    sys.exit("GAGAL: tes_mesin")
 print("LULUS")

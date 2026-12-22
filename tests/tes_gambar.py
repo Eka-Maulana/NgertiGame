@@ -53,4 +53,36 @@ P.gbr_ubah(pr, "img/titles1/Title.png", lewati=True); P.gbr_buat(pr)
 assert os.path.exists(t_path)
 os.remove(t_path); P.gbr_ubah(pr, "img/titles1/Title.png", lewati=False)
 assert P.gbr_buat(pr) == 1 and Image.open(t_path).getpixel((5, 5)) != (9, 9, 9)
+
+# --- tombol kecil vertikal (50x200, gaya はじめから): tulisan ditumpuk, bukan mendatar kecil berantakan ---
+blk = {"box_2d": [50, 100, 950, 900], "teks": "はじめから", "terjemahan": "DARI AWAL"}
+assert P.arah_bawaan(blk, (50, 200)) == "menurun"
+assert P.arah_bawaan(dict(blk, terjemahan="Mulai permainan dari awal sekali"), (50, 200)) == "putar"
+assert P.arah_bawaan(blk, (400, 100)) == "mendatar"
+assert P.arah_efektif(dict(blk, arah="mendatar"), (50, 200)) == "menurun"                     # hasil pindai lama
+assert P.arah_efektif(dict(blk, arah="mendatar", arah_dipilih=True), (50, 200)) == "mendatar"  # pilihan sendiri menang
+assert P._gbr_rapikan([dict(blk, arah="menurun")], (50, 200))[0]["arah"] == "menurun"
+tombol = Image.new("RGB", (50, 200), (0, 0, 0))
+hasil_t = P.gambar_tulis_ulang(tombol, [dict(blk, aktif=True, warna="#ffffff", arah="menurun")])
+px = hasil_t.load()
+kolom_isi = [x for x in range(50) if any(px[x, y] == (255, 255, 255) for y in range(200))]
+baris_isi = [y for y in range(200) if any(px[x, y] == (255, 255, 255) for x in range(50))]
+assert kolom_isi and max(kolom_isi) - min(kolom_isi) < 35, kolom_isi                       # satu kolom di tengah
+assert baris_isi and max(baris_isi) - min(baris_isi) > 120, (min(baris_isi), max(baris_isi))   # memanjang ke bawah
+f_jarak = sorted(set(baris_isi))
+assert any(b - a >= 6 for a, b in zip(f_jarak, f_jarak[1:])), "celah antar kata"
+
+# --- hapus dari daftar: tidak dipindai, tidak dibuat, pengganti buatan kita dihapus; bisa dikembalikan ---
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Judul lagi"); assert P.gbr_buat(pr) >= 1
+assert os.path.exists(t_path)
+assert P.gbr_hapus(pr, ["img/titles1/Title.png"]) == 1
+assert not os.path.exists(t_path)                                                           # Inject berikutnya: gambar asli
+d = P.gbr_daftar(pr)
+assert "img/titles1/Title.png" not in {x["rel"] for x in d["gambar"]} and d["dihapus"] == ["img/titles1/Title.png"]
+assert P.gbr_buat(pr) == 0 and not os.path.exists(t_path)
+assert P.gbr_pindai(pr, file=["img/titles1/Title.png"], ulang=True) == 0                     # tidak dipindai ulang
+assert all(x["jumlah"] == 1 for x in P.gbr_folder_daftar(pr) if x["folder"] == "img/titles1")
+assert P.gbr_hapus(pr, ["img/titles1/Title.png"], hapus=False) == 1
+assert "img/titles1/Title.png" in {x["rel"] for x in P.gbr_daftar(pr)["gambar"]}
+assert P.gbr_buat(pr) == 1 and os.path.exists(t_path)
 print("LULUS tes_gambar")
