@@ -2968,7 +2968,9 @@ async function rGbr(){
     $("gbWz").innerHTML="";$("gbIsi").innerHTML='<div class="skLi sk"></div><div class="skLi sk"></div><div class="skLi sk"></div>';$("gbBawah").innerHTML="";
     try{g.data=await octLatar("gbr_folder",[g.game])}catch(e){$("gbIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
     if(tok!==g.tok) return;
-    g.pilih=new Set(g.data.pilihan||g.data.otomatis);
+    // folder yang sudah selesai dipindai tidak ikut tercentang lagi: memilih folder berikutnya tidak mencampur yang lama
+    const blm=(g.data.pilihan||[]).filter(f=>g.data.folder.some(x=>x.folder===f&&x.dipindai<x.jumlah));
+    g.pilih=new Set(g.data.pilihan?blm:g.data.otomatis);
     if(!g.langkah) g.langkah=g.data.bertulisan?3:1;
   }
   gbWz();
@@ -2988,6 +2990,7 @@ function gbPilih(){
   const g=S.gb,d=g.data,fl=d.folder;
   let h='<div class="pilih" id="gbMode" style="margin-bottom:12px"><button data-v="oto"'+(g.mode==="oto"?' class="on"':'')+'>⚡ Otomatis</button><button data-v="pilih"'+(g.mode==="pilih"?' class="on"':'')+'>☑ Pilih sendiri</button></div>';
   if(d.bertulisan) h+='<button class="li utamaL" id="gbKeCek"><span class="ikon or">'+ik("edit")+'</span><span class="t"><b>Sudah ada hasil pindai</b><span>'+d.bertulisan+' gambar bertulisan. Lanjut cek &amp; edit tanpa memindai lagi.</span></span>'+ik("kanan")+'</button>';
+  if(g.mode==="pilih"&&d.dipindai) h+='<div class="mut kecil" style="margin:0 2px 10px">Hasil folder yang sudah dipindai dan diedit tetap tersimpan. Di Cek &amp; edit hanya folder yang dipilih yang tampil; folder lain bisa dibuka lewat pilihan folder di sana.</div>';
   const baris=(x,i,cek)=>{
     return '<label class="gbF'+(cek&&x.folder.split(/\/|::/).length>2?' anak':'')+'">'+(cek?'<input type="checkbox" data-fi="'+i+'"'+(g.pilih.has(x.folder)?' checked':'')+'>':'')+
       '<span class="t"><b>'+esc(nmFolder(x.folder))+'</b><span>'+x.jumlah+' gambar'+(x.dipindai?' · '+x.dipindai+' sudah dipindai':'')+(x.bertulisan?' · '+x.bertulisan+' bertulisan':'')+'</span><br>'+
@@ -2997,6 +3000,7 @@ function gbPilih(){
   else if(g.mode==="oto"){
     const sar=fl.filter(x=>x.saran);
     h+='<div class="pesan ok">Folder yang biasanya berisi tulisan (judul, menu, sistem, gambar cerita) dipilih otomatis.'+(sar.length?'':' <b>Tidak ada folder seperti itu di game ini</b>: pilih sendiri.')+'</div>';
+    if(sar.length&&sar.every(x=>x.dipindai>=x.jumlah)&&fl.some(x=>x.dipindai<x.jumlah)) h+='<div class="pesan am">Semua folder yang disarankan sudah dipindai. Untuk memindai folder lain satu per satu, pilih <b>☑ Pilih sendiri</b> di atas.</div>';
     if(sar.length) h+='<div class="grupK">'+sar.map(x=>baris(x,fl.indexOf(x),false)).join("")+'</div>';
   }else{
     h+='<div class="baris" style="margin-bottom:8px"><button class="btn" id="gbSemua">Centang semua</button><button class="btn" id="gbSaran">Hanya yang disarankan</button></div>';
@@ -3004,7 +3008,7 @@ function gbPilih(){
   }
   $("gbIsi").innerHTML=h;
   $("gbMode").querySelectorAll("button").forEach(b=>b.onclick=()=>{g.mode=b.getAttribute("data-v");const m=ls("gbMode",{});m[g.game]=g.mode;lsSet("gbMode",m);gbPilih()});
-  if($("gbKeCek")) $("gbKeCek").onclick=()=>{g.langkah=3;g.daftar=null;rGbr()};
+  if($("gbKeCek")) $("gbKeCek").onclick=()=>{g.langkah=3;g.daftar=null;g.lihat="semua";g.idx=0;rGbr()};
   const cb=[...$("gbIsi").querySelectorAll("[data-fi]")];
   cb.forEach(c=>c.onchange=()=>{const f=fl[+c.getAttribute("data-fi")].folder,on=c.checked;
     fl.forEach(x=>{if(x.folder===f||(f&&(x.folder.startsWith(f+"/")||x.folder.startsWith(f+"::")))){if(on) g.pilih.add(x.folder);else g.pilih.delete(x.folder)}});
@@ -3019,7 +3023,7 @@ function gbHitung(){
   $("gbBawah").innerHTML='<div class="mut kecil" style="flex:1 1 100%;margin-bottom:6px">'+x.length+' folder · '+n+' gambar'+(n?' ≈ '+perlu+' permintaan Gemini'+(perlu<n?' ('+(n-perlu)+' sudah dipindai)':''):'')+'</div>'+
     (n&&!perlu?'<button class="btn p" id="gbLanjut">Cek &amp; edit →</button>':'<button class="btn p" id="gbMulai"'+(n?'':' disabled')+'>Pindai tulisan →</button>');
   if($("gbMulai")) $("gbMulai").onclick=()=>gbPindai();
-  if($("gbLanjut")) $("gbLanjut").onclick=()=>{g.langkah=3;g.daftar=null;rGbr()};
+  if($("gbLanjut")) $("gbLanjut").onclick=()=>{try{oct("gbr_pilih",[g.game,pil])}catch(e){}g.langkah=3;g.daftar=null;g.lihat=null;g.idx=0;rGbr()};
 }
 async function gbThumb(){
   const g=S.gb,tok=g.tok;
@@ -3034,14 +3038,14 @@ async function gbPindai(files,ulang){
   const g=S.gb;
   if(!files){const pil=gbPilihan();if(!pil.length){pesan("Pilih minimal satu folder");return}try{oct("gbr_pilih",[g.game,pil])}catch(e){}
     if(!(S.info&&S.info.ada_key)&&!await tanya("Belum ada API key AI. Pindai tulisan memakai Gemini (gratis), jadi isi key di Pengaturan dulu agar pindaian berhasil.",{ok:"Tetap lanjut"})) return;
-    g.langkah=3;g.data=null;g.daftar=null;jalankan("gambar_pindai",[g.game,pil,false,null],"Pindai tulisan di gambar");return}
+    g.langkah=3;g.data=null;g.daftar=null;g.lihat=null;g.idx=0;jalankan("gambar_pindai",[g.game,pil,false,null],"Pindai tulisan di gambar");return}
   g.daftar=null;g.data=null;jalankan("gambar_pindai",[g.game,null,!!ulang,files],"Pindai ulang gambar");
 }
 function gbBuat(){const g=S.gb;g.daftar=null;g.data=null;jalankan("gambar_buat",g.game,"Buat gambar terjemahan")}
 async function gbCek(tok){
   const g=S.gb;
   if(!g.daftar){$("gbIsi").innerHTML='<div class="skLi sk" style="height:220px"></div><div class="skLi sk"></div>';$("gbBawah").innerHTML="";
-    try{g.daftar=await octLatar("gbr_daftar",[g.game])}catch(e){$("gbIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+    try{g.daftar=await octLatar("gbr_daftar",[g.game,g.lihat||null])}catch(e){$("gbIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
     if(tok!==g.tok) return}
   const d=g.daftar,L=d.gambar;
   if(g.kelola){gbKelola();return}
@@ -3051,11 +3055,15 @@ async function gbCek(tok){
   if(!L.length&&nHapus){
     $("gbIsi").innerHTML=kosongHtml("gambar","Semua gambar dihapus dari daftar",info+".",'<button class="btn p" id="gbKel0">Kelola daftar</button>');
     $("gbKel0").onclick=()=>{g.kelola=true;gbCek(g.tok)};$("gbBawah").innerHTML="";return}
+  if(!L.length&&d.tampil&&(d.per_folder||[]).length){
+    $("gbIsi").innerHTML=gbPilihFolder(d)+kosongHtml("gambar","Folder ini belum punya gambar bertulisan",(info?info+". ":"")+"Pilih folder lain di atas, atau pindai folder ini dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>');
+    $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};pasangPilihFolder();$("gbBawah").innerHTML="";return}
   if(!L.length){
     $("gbIsi").innerHTML=kosongHtml("gambar","Belum ada tulisan ditemukan",(info?info+". ":"")+"Pilih folder lain atau pindai dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>');
     $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};$("gbBawah").innerHTML="";return}
   g.idx=Math.max(0,Math.min(g.idx||0,L.length-1));const x=L[g.idx],nm=x.rel.split("/").pop().split("::").pop();
-  let h='<div class="gbNav"><button class="ib" id="gbPrev" title="Gambar sebelumnya" aria-label="Gambar sebelumnya"'+(g.idx?'':' disabled')+'>'+ik("kiri")+'</button><select id="gbLoncat">'+L.map((y,i)=>'<option value="'+i+'"'+(i===g.idx?' selected':'')+'>'+(i+1)+'/'+L.length+' · '+esc(y.rel.split("/").pop().split("::").pop())+(y.lewati?' (dilewati)':y.dibuat?' ✓':'')+'</option>').join("")+'</select><button class="ib" id="gbNext" title="Gambar berikutnya" aria-label="Gambar berikutnya"'+(g.idx<L.length-1?'':' disabled')+'>'+ik("kanan")+'</button></div>';
+  let h=gbPilihFolder(d);
+  h+='<div class="gbNav"><button class="ib" id="gbPrev" title="Gambar sebelumnya" aria-label="Gambar sebelumnya"'+(g.idx?'':' disabled')+'>'+ik("kiri")+'</button><select id="gbLoncat">'+L.map((y,i)=>'<option value="'+i+'"'+(i===g.idx?' selected':'')+'>'+(i+1)+'/'+L.length+' · '+esc(y.rel.split("/").pop().split("::").pop())+(y.lewati?' (dilewati)':y.dibuat?' ✓':'')+'</option>').join("")+'</select><button class="ib" id="gbNext" title="Gambar berikutnya" aria-label="Gambar berikutnya"'+(g.idx<L.length-1?'':' disabled')+'>'+ik("kanan")+'</button></div>';
   h+='<div class="kartu"><b style="overflow-wrap:anywhere">'+esc(nm)+'</b> '+(x.lewati?'<span class="chip am">dilewati</span>':x.dibuat?'<span class="chip ok">sudah dibuat</span>':'')+'<div class="mut kecil" style="overflow-wrap:anywhere">'+esc(nmFolder(x.folder))+(x.ukuran?' · '+x.ukuran[0]+'×'+x.ukuran[1]:'')+'</div>'+
     '<div class="gbDua"><figure>'+(g.asli[x.rel]?'<img src="'+g.asli[x.rel]+'" alt="">':'<div class="kos sk" id="gbA"></div>')+'<figcaption>Asli</figcaption></figure><figure><div class="kos sk" id="gbH"></div><figcaption>Pratinjau</figcaption></figure></div>'+
     '<div class="mut kecil" style="text-align:center">Gambar '+(g.idx+1)+' dari '+L.length+' · geser untuk pindah</div>';
@@ -3072,7 +3080,7 @@ async function gbCek(tok){
   $("gbIsi").innerHTML=h;
   const siap=L.filter(y=>y.siap&&!y.dibuat).length,total=L.filter(y=>y.siap).length;
   $("gbBawah").innerHTML='<button class="btn" id="gbKe1b">Pilih folder</button><button class="btn p" id="gbBuat"'+(total?'':' disabled')+'>Buat '+(siap||total)+' gambar</button>';
-  $("gbKe1b").onclick=()=>{g.langkah=1;rGbr()};$("gbBuat").onclick=gbBuat;
+  $("gbKe1b").onclick=()=>{g.langkah=1;rGbr()};$("gbBuat").onclick=gbBuat;pasangPilihFolder();
   const pindah=k=>{if(k<0||k>=L.length) return;g.idx=k;gbCek(g.tok);window.scrollTo(0,0)};
   $("gbPrev").onclick=()=>pindah(g.idx-1);$("gbNext").onclick=()=>pindah(g.idx+1);$("gbLoncat").onchange=e=>pindah(+e.target.value);
   $("gbUlang").onclick=()=>gbPindai([x.rel],true);
@@ -3093,6 +3101,19 @@ async function gbCek(tok){
   isi.ontouchend=ev=>{if(x0==null) return;const dx=ev.changedTouches[0].clientX-x0,dy=ev.changedTouches[0].clientY-y0;x0=null;if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5) pindah(g.idx+(dx<0?1:-1))};
   if(!g.asli[x.rel]) octLatar("gbr_kecil",[g.game,x.rel,720]).then(u=>{g.asli[x.rel]=u;const a=$("gbA");if(a&&L[g.idx]===x){const im=document.createElement("img");im.src=u;a.replaceWith(im)}}).catch(()=>{});
   gbPrev(x);
+}
+/** Pilihan folder di Cek & edit: folder yang dipilih terakhir tampil sendiri, folder lain tetap bisa dibuka. */
+function gbPilihFolder(d){
+  const pf=d.per_folder||[];if(pf.length<2&&!d.tampil) return "";
+  const kini=d.tampil&&d.tampil.length===1?d.tampil[0]:(d.tampil?null:"semua");
+  return '<div class="baris" style="align-items:center;margin-bottom:10px"><span class="mut kecil" style="flex:none">Folder</span><select id="gbFolder" style="flex:1;min-width:0">'+
+    (d.tampil&&d.tampil.length>1?'<option value="" selected>'+d.tampil.length+' folder terpilih</option>':'')+
+    pf.map(f=>'<option value="f:'+esc(f.folder)+'"'+(kini!=="semua"&&f.folder===kini?' selected':'')+'>'+esc(nmFolder(f.folder))+' · '+f.jumlah+' gambar'+(f.dibuat?', '+f.dibuat+' dibuat':'')+'</option>').join("")+
+    '<option value="semua"'+(kini==="semua"?' selected':'')+'>Semua folder</option></select></div>';
+}
+function pasangPilihFolder(){
+  const e=$("gbFolder"),g=S.gb;if(!e) return;
+  e.onchange=()=>{const v=e.value;if(!v) return;g.lihat=v==="semua"?"semua":[v.slice(2)];g.idx=0;g.daftar=null;gbCek(g.tok)};
 }
 function gbKelola(){
   // semua gambar bertulisan + yang sudah dihapus; centang = ikut diterjemahkan & dipasang

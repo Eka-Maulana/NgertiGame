@@ -2627,8 +2627,9 @@ def gbr_pilih(folder, pilihan):
     return True
 
 
-def gbr_daftar(folder):
-    d = P.gbr_daftar(_pr_data(folder))
+def gbr_daftar(folder, lihat=None):
+    """lihat: None = folder yang terakhir dipilih/dipindai, "semua", atau nama satu folder."""
+    d = P.gbr_daftar(_pr_data(folder), folder=lihat or "aktif")
     d["arah"] = P.ARAH_TULISAN
     return d
 

@@ -413,9 +413,26 @@ def gbr_pilih_otomatis(pr):
     return [x["folder"] for x in gbr_folder_daftar(pr) if x["saran"]]
 
 
+def _gbr_data_asli(pr, rel):
+    """Isi gambar ASLI game. Setelah Inject, berkas di folder game sudah berisi gambar terjemahan; aslinya ada di
+    cadangan _asli. Dulu editor membaca berkas yang sudah diganti, jadi gambar yang pernah di-inject tampil (dan
+    dipindai/dibuat ulang) dari hasil terjemahannya sendiri."""
+    try:
+        p, dalam = _jelajah_path(pr, rel)
+        if dalam is None and hasattr(pr, "_dest"):
+            for cad in {pr._dest(p), pr._dest(os.path.join(os.path.abspath(pr.folder),
+                                                           os.path.relpath(p, os.path.realpath(pr.folder))))}:
+                if os.path.isfile(cad):
+                    with open(cad, "rb") as f:
+                        return f.read()
+    except (ValueError, OSError):
+        pass
+    return jelajah_data(pr, rel)
+
+
 def _gbr_buka(pr, rel):
-    """-> (bytes asli, hasil jelajah_urai) untuk gambar game."""
-    asli = jelajah_data(pr, rel)
+    """-> (bytes asli, hasil jelajah_urai) untuk gambar game (dari cadangan asli bila gambarnya sudah diganti)."""
+    asli = _gbr_data_asli(pr, rel)
     h = jelajah_urai(pr, rel.rsplit("/", 1)[-1].split(PEMISAH_ARSIP)[-1], asli)
     if h.get("gambar") is None:
         raise ValueError(h.get("catatan") or "bukan gambar yang terbaca")
@@ -814,23 +831,50 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
     return n_teks
 
 
-def gbr_daftar(pr):
-    """Gambar bertulisan untuk dicek, dikelompokkan per folder (urut nama). Gambar yang dihapus dari daftar
-    tidak ikut, tetapi namanya dikembalikan di 'dihapus' agar bisa dipulihkan."""
+def gbr_folder_dari(rel):
+    """Folder sebuah gambar dengan kunci yang sama seperti _gbr_semua ('img/a' atau 'data.rpa::images/bg')."""
+    if PEMISAH_ARSIP in rel:
+        luar, _, dalam = rel.partition(PEMISAH_ARSIP)
+        return luar + PEMISAH_ARSIP + (dalam.rsplit("/", 1)[0] if "/" in dalam else "")
+    return rel.rsplit("/", 1)[0] if "/" in rel else ""
+
+
+def gbr_daftar(pr, folder="semua"):
+    """Gambar bertulisan untuk dicek (urut nama). Gambar yang dihapus dari daftar tidak ikut, tetapi namanya
+    dikembalikan di 'dihapus' agar bisa dipulihkan.
+    folder: "semua" (bawaan), "aktif" (folder yang terakhir dipilih untuk dipindai; semua bila folder itu belum punya
+    gambar bertulisan) atau daftar folder. Suntingan folder lain tetap tersimpan, hanya tidak ditampilkan.
+    'per_folder' berisi semua folder yang punya gambar bertulisan, untuk pilihan folder di editor."""
     st = gbr_status(pr)
     dihapus = set(st.get("dihapus") or ())
-    out = []
+    semua = []
     for rel, v in sorted(st["hasil"].items()):
         if v.get("status") != "teks" or rel in dihapus:
             continue
         uk = v.get("ukuran")
         blok = [dict(b, arah=arah_efektif(b, uk)) for b in v["blok"]]     # arah yang benar-benar dipakai saat dibuat
-        out.append({"rel": rel, "folder": rel.rsplit("/", 1)[0] if "/" in rel else "", "blok": blok,
-                    "ukuran": v.get("ukuran"), "lewati": bool(v.get("lewati")), "dibuat": bool(v.get("dibuat")),
-                    "siap": not v.get("lewati") and any(b.get("aktif") and b.get("terjemahan") for b in v["blok"])})
-    kosong = sum(1 for v in st["hasil"].values() if v.get("status") == "kosong")
-    gagal = sum(1 for v in st["hasil"].values() if v.get("status") == "gagal")
-    return {"gambar": out, "kosong": kosong, "gagal": gagal, "folder": st.get("folder"), "dihapus": sorted(dihapus)}
+        semua.append({"rel": rel, "folder": gbr_folder_dari(rel), "blok": blok,
+                      "ukuran": v.get("ukuran"), "lewati": bool(v.get("lewati")), "dibuat": bool(v.get("dibuat")),
+                      "siap": not v.get("lewati") and any(b.get("aktif") and b.get("terjemahan") for b in v["blok"])})
+    per = {}
+    for x in semua:
+        p_ = per.setdefault(x["folder"], {"folder": x["folder"], "jumlah": 0, "dibuat": 0})
+        p_["jumlah"] += 1
+        p_["dibuat"] += 1 if x["dibuat"] else 0
+    pilih = None
+    if folder == "aktif":
+        pilih = [f for f in (st.get("folder") or []) if f in per] or None
+    elif isinstance(folder, (list, tuple)):
+        pilih = [str(f) for f in folder]
+    elif isinstance(folder, str) and folder != "semua":
+        pilih = [folder]
+    out = [x for x in semua if pilih is None or x["folder"] in pilih]
+    hapus_l = sorted(r for r in dihapus if pilih is None or gbr_folder_dari(r) in pilih)
+    hasil = [v for r, v in st["hasil"].items() if pilih is None or gbr_folder_dari(r) in pilih]
+    kosong = sum(1 for v in hasil if v.get("status") == "kosong")
+    gagal = sum(1 for v in hasil if v.get("status") == "gagal")
+    return {"gambar": out, "kosong": kosong, "gagal": gagal, "folder": st.get("folder"), "dihapus": hapus_l,
+            "tampil": pilih, "per_folder": sorted(per.values(), key=lambda x: x["folder"].lower())}
 
 
 def gbr_hapus(pr, rels, hapus=True):

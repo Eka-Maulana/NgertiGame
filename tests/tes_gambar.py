@@ -31,6 +31,13 @@ assert P.gbr_pilih_otomatis(pr) == ["img/titles1"]
 assert P.gbr_pindai(pr, folder=["img/characters"]) == 1                                     # pilih sendiri folder lain
 d = P.gbr_daftar(pr)
 assert {g["rel"] for g in d["gambar"]} == {"img/titles1/Title.png", "img/titles1/Logo.png", "img/characters/Actor.png"}
+# editor per folder: folder yang terakhir dipindai tampil sendiri, suntingan folder lain tetap tersimpan
+da = P.gbr_daftar(pr, folder="aktif")
+assert [g["rel"] for g in da["gambar"]] == ["img/characters/Actor.png"] and da["tampil"] == ["img/characters"], da["tampil"]
+assert [(x["folder"], x["jumlah"]) for x in da["per_folder"]] == [("img/characters", 1), ("img/titles1", 2)]
+assert {g["rel"] for g in P.gbr_daftar(pr, folder=["img/titles1"])["gambar"]} == {"img/titles1/Title.png", "img/titles1/Logo.png"}
+assert P.gbr_folder_dari("data.rpa::images/bg/a.png") == "data.rpa::images/bg" and P.gbr_folder_dari("x.rpa::a.png") == "x.rpa::"
+assert P.gbr_folder_dari("img/titles1/Title.png") == "img/titles1" and P.gbr_folder_dari("a.png") == ""
 assert not os.path.exists(os.path.join(P.folder_gambar(pr), "img", "characters", "Actor.png"))   # pindai belum mengubah gambar
 P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Mulai", arah="menurun")
 for arah in ("mendatar", "putar", "menurun"):
@@ -85,4 +92,13 @@ assert all(x["jumlah"] == 1 for x in P.gbr_folder_daftar(pr) if x["folder"] == "
 assert P.gbr_hapus(pr, ["img/titles1/Title.png"], hapus=False) == 1
 assert "img/titles1/Title.png" in {x["rel"] for x in P.gbr_daftar(pr)["gambar"]}
 assert P.gbr_buat(pr) == 1 and os.path.exists(t_path)
+# setelah Inject: gambar di folder game sudah terjemahan; editor tetap membaca gambar ASLI dari cadangan
+asli_t = open(os.path.join(g, "img/titles1/Title.png"), "rb").read()
+import contextlib as _cl, io as _io
+with _cl.redirect_stdout(_io.StringIO()):
+    P.inject_gambar(pr)
+assert open(os.path.join(g, "img/titles1/Title.png"), "rb").read() != asli_t      # game sudah memakai gambar terjemahan
+assert P._gbr_data_asli(pr, "img/titles1/Title.png") == asli_t
+_, h_ = P._gbr_buka(pr, "img/titles1/Title.png")
+assert any(px[0] > 200 and px[1] > 200 and px[2] < 100 for px in h_["gambar"].convert("RGB").getdata())   # tulisan asli
 print("LULUS tes_gambar")

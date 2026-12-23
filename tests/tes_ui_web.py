@@ -100,4 +100,9 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(hasil).map(([k,v])=
     assert h["sama"][:2] == [False, False] and h["uji"][:2] == [False, False], h
     assert "u.tungguApk" in kode and "UPD.tungguApk) cekPembaruan(true)" in kode
     print("  ok: rilis baru yang APK-nya belum siap ditampilkan sebagai 'sedang disiapkan', bukan 'sudah versi terbaru'")
+# editor gambar per folder: Cek & edit memuat folder yang dipilih, ada pilihan folder, pilihan baru tidak mencampur
+for k in ('octLatar("gbr_daftar",[g.game,g.lihat||null])', "function gbPilihFolder", "x.dipindai<x.jumlah))",
+          'oct("gbr_pilih",[g.game,pil])}catch(e){}g.langkah=3'):
+    assert k in html, k
+print("  ok: editor gambar: satu folder tampil, folder lain lewat pilihan folder, folder yang selesai tidak ikut tercentang")
 print("LULUS")
