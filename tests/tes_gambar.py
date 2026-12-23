@@ -166,10 +166,12 @@ os.makedirs(os.path.join(g, "img/pictures"), exist_ok=True)
 for n in range(4):
     Image.new("RGB", (300, 200), (10 * n, 40, 90)).save(os.path.join(g, "img/pictures", f"s{n}.png"))
 B_ = lambda t: [{"box_2d": [100, 100, 300, 900], "teks": t, "terjemahan": t.upper()}]
-antre, dipanggil = [], []
-def ai_urut(b, m, pr_, kuat=False):
+antre, dipanggil, tanpa_l, prompt_l = [], [], [], []
+def ai_urut(b, m, pr_, kuat=False, tanpa=()):
     model, hasil_ = antre.pop(0)
     dipanggil.append(kuat)
+    tanpa_l.append(list(tanpa))
+    prompt_l.append(pr_)
     if hasil_ == "HABIS":
         return None, "HABIS"
     if hasil_ == "GAGAL":
@@ -204,13 +206,25 @@ try:
     assert all(hs[f"img/pictures/s{n}.png"]["status"] == "teks" for n in range(4)), o_.getvalue()[-500:]
     assert hs["img/pictures/s0.png"]["blok"][0]["teks"] == "あ" and "tetap dipakai" in o_.getvalue()
     assert hs["img/pictures/s3.png"]["blok"][0]["teks"] == "新"                   # pindai ulang yang menemukan tulisan: diganti
+    # gambar yang "tanpa tulisan": pindai berikutnya memakai model LAIN dan perintah memeriksa lebih teliti
+    st_ = P.gbr_status(pr)
+    st_["hasil"]["img/pictures/s1.png"] = {"status": "kosong", "blok": [], "v": P.GBR_VERSI_HASIL,
+                                           "model": "gemini-3.8-flash", "dicoba": ["gemini-3.8-flash"]}
+    P.gbr_simpan(pr, st_)
+    antre[:] = [("gemini-3.6-flash", [])]
+    tanpa_l.clear(); prompt_l.clear()
+    with _cl.redirect_stdout(_io.StringIO()):
+        P.gbr_pindai(pr, file=["img/pictures/s1.png"], ulang=True)
+    assert tanpa_l == [["gemini-3.8-flash"]] and P.PROMPT_GAMBAR_TELITI in prompt_l[0]
+    assert P.gbr_status(pr)["hasil"]["img/pictures/s1.png"]["dicoba"] == ["gemini-3.8-flash", "gemini-3.6-flash"]
     # daftar diagnosa untuk tampilan: gambar tanpa tulisan / gagal dengan modelnya
     st_ = P.gbr_status(pr)
     st_["hasil"]["img/pictures/s1.png"] = {"status": "kosong", "blok": [], "v": P.GBR_VERSI_HASIL, "model": "gemma-4-31b-it",
                                            "lemah": True}
     P.gbr_simpan(pr, st_)
     tn = P.gbr_daftar(pr, folder=["img/pictures"])["tanpa"]
-    assert tn == [{"rel": "img/pictures/s1.png", "status": "kosong", "model": "gemma-4-31b-it", "lemah": True, "galat": ""}]
+    assert tn == [{"rel": "img/pictures/s1.png", "status": "kosong", "model": "gemma-4-31b-it", "lemah": True, "galat": "",
+                  "dicoba": []}]
     # hasil "tanpa tulisan" versi lama dipindai lagi otomatis, yang baru (model kuat) tidak
     st_ = P.gbr_status(pr)
     st_["hasil"]["img/pictures/s1.png"] = {"status": "kosong", "blok": []}
@@ -222,4 +236,26 @@ try:
     assert "1 gambar dipindai" in o_.getvalue() and not antre, o_.getvalue()[-400:]
 finally:
     P.panggil_gemini_gambar = asli_v
+# PNG transparan dengan tulisan gelap: dikirim di atas latar terang (dulu jadi hitam di atas hitam)
+tr = Image.new("RGBA", (200, 80), (0, 0, 0, 0)); ImageDraw.Draw(tr).rectangle((20, 20, 180, 60), fill=(10, 10, 10, 255))
+k_ = P._gbr_siapkan_kirim(tr)
+assert k_.mode == "RGB" and k_.getpixel((5, 5)) == (255, 255, 255) and k_.getpixel((100, 40)) == (10, 10, 10)
+tr2 = Image.new("RGBA", (200, 80), (0, 0, 0, 0)); ImageDraw.Draw(tr2).rectangle((20, 20, 180, 60), fill=(250, 250, 250, 255))
+assert P._gbr_siapkan_kirim(tr2).getpixel((5, 5)) == (40, 40, 40)                         # tulisan terang: latar gelap
+# gambar sangat tinggi dipotong; kotak dari potongan dipetakan kembali ke gambar utuh
+pot = P._gbr_potongan((800, 6000))
+assert len(pot) > 3 and pot[0][1] == 0 and pot[-1][3] == 6000 and all(b[1] < a[3] for a, b in zip(pot, pot[1:]))
+assert P._gbr_potongan((816, 624)) == [(0, 0, 816, 624)]
+tinggi = Image.new("RGB", (800, 6000), (90, 90, 90))
+def ai_pot(b, m, pr_, kuat=False, tanpa=()):
+    P._GBR_MODEL["id"] = "G1:gemini-3.8-flash"
+    return [{"box_2d": [0, 0, 1000, 1000], "teks": "x" + str(len(b)), "terjemahan": "y"}], "OK"
+asli_v = P.panggil_gemini_gambar
+P.panggil_gemini_gambar = ai_pot
+try:
+    bk, stt, mdl = P.gbr_pindai_gambar(tinggi, "p")
+finally:
+    P.panggil_gemini_gambar = asli_v
+assert stt == "OK" and mdl == "gemini-3.8-flash" and len(bk) >= 1
+assert abs(bk[0]["box_2d"][0]) < 1e-6 and bk[0]["box_2d"][2] < 1000 and bk[0]["box_2d"][3] == 1000.0
 print("LULUS tes_gambar")

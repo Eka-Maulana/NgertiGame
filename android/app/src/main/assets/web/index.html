@@ -3049,8 +3049,8 @@ async function gbPindai(files,ulang){
 /** Daftar gambar yang dianggap tanpa tulisan atau gagal dibaca, dengan model yang memindainya: bisa dipindai ulang. */
 function gbLihatTanpa(d){
   const g=S.gb,T=d.tanpa||[];
-  const ket=t=>t.status==="gagal"?"Gagal dibaca"+(t.galat?": "+t.galat:""):"Tanpa tulisan menurut "+(t.model||"AI")+(t.lemah?" (model ringan, dipindai lagi otomatis)":"");
-  lembar("Tanpa tulisan atau gagal",'<div class="mut kecil" style="margin-bottom:8px">Pindai ulang memakai model Gemini terkuat yang masih punya kuota. Hasil yang sudah bertulisan tidak akan hilang.</div><div class="grupK">'+
+  const ket=t=>t.status==="gagal"?"Gagal dibaca"+(t.galat?": "+t.galat:""):"Tanpa tulisan menurut "+((t.dicoba||[]).length>1?t.dicoba.join(", "):(t.model||"AI"))+(t.lemah?" (model ringan, dipindai lagi otomatis)":"");
+  lembar("Tanpa tulisan atau gagal",'<div class="mut kecil" style="margin-bottom:8px">Pindai ulang memakai model Gemini kuat yang <b>belum</b> mencoba gambar itu, dengan perintah memeriksa lebih teliti. Hasil yang sudah bertulisan tidak akan hilang.</div><div class="grupK">'+
     T.map((t,i)=>'<div class="gbF"><span class="t"><b style="overflow-wrap:anywhere">'+esc(t.rel.split("/").pop().split("::").pop())+'</b><span>'+esc(ket(t))+'</span></span>'+
       '<span class="th">'+(g.th[t.rel]?'<img src="'+g.th[t.rel]+'" alt="">':'<i class="sk" data-tht="'+i+'"></i>')+'</span><button class="btn kecil" data-tpu="'+i+'" style="flex:none;min-width:0;padding:6px 10px">↻ Pindai ulang</button></div>').join("")+'</div>'+
     '<button class="btn p lebar" id="gbTanpaS" style="margin-top:10px">↻ Pindai ulang semua ('+T.length+')</button>',root=>{

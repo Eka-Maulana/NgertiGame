@@ -343,10 +343,11 @@ def _gbr_model_lemah(cid):
     return m.startswith("gemma") or "lite" in m
 
 
-def panggil_gemini_gambar(gambar_bytes, mime, prompt, kuat=False):
+def panggil_gemini_gambar(gambar_bytes, mime, prompt, kuat=False, tanpa=()):
     """-> (daftar_blok | None, status). Hanya penyedia Gemini (punya kemampuan melihat gambar).
     status: OK | HABIS (tidak ada model yang bisa dipakai lagi) | GAGAL (gambar ini gagal dibaca setelah dicoba ulang).
-    kuat=True: hanya model Gemini yang bukan Gemma/lite (untuk memeriksa ulang gambar yang dianggap tanpa tulisan)."""
+    kuat=True: hanya model Gemini yang bukan Gemma/lite. tanpa: nama model yang dilewati (sudah mencoba gambar ini dan
+    tidak menemukan tulisan), selama masih ada model kuat lain."""
     if os.environ.get("PENERJEMAH_TES"):
         _GBR_MODEL["id"] = "TES"
         return _vision_palsu(gambar_bytes), "OK"
@@ -361,6 +362,9 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt, kuat=False):
                  and c["id"] not in kolam.mati and c["key"] not in kolam.key_mati and not _gbr_model_lemah(c["model"])}
         if not hanya:
             return None, "HABIS"
+        lain = {h for h in hanya if h.split(":", 1)[1] not in set(tanpa or ())}
+        if lain:
+            hanya = lain                              # model kuat lain dulu: model yang sama memberi jawaban yang sama
     for _ in range(12):
         if BERHENTI.is_set():
             raise KeyboardInterrupt
@@ -846,6 +850,100 @@ def pindai_atlas(im, kotak, prompt):
     return semua, "OK"
 
 
+PROMPT_GAMBAR_TELITI = ("\nPEMERIKSAAN ULANG: pemindaian sebelumnya tidak menemukan tulisan di gambar ini, padahal "
+                        "kemungkinan besar ada. Periksa dengan teliti seluruh gambar, termasuk tulisan kecil, tipis, miring, "
+                        "melengkung, bergaya (huruf hias, kaligrafi), tulisan tangan, tulisan menurun, dan tulisan berwarna "
+                        "samar di atas latar ramai.")
+GBR_SISI_KIRIM = 1536
+
+
+def _gbr_siapkan_kirim(im):
+    """Gambar -> RGB untuk dikirim ke AI. Bagian transparan diberi latar yang KONTRAS dengan tulisannya: dulu
+    convert('RGB') membuat latar transparan jadi hitam, jadi tulisan gelap di PNG transparan tidak terlihat sama sekali."""
+    from PIL import Image, ImageStat
+    if im.mode == "P" and "transparency" in im.info:
+        im = im.convert("RGBA")
+    if im.mode in ("RGBA", "LA"):
+        im = im.convert("RGBA")
+        a = im.getchannel("A")
+        if a.getextrema()[0] < 250:
+            rgb = im.convert("RGB")
+            terang = ImageStat.Stat(rgb, mask=a.point(lambda v: 255 if v >= 128 else 0)).mean if a.getextrema()[1] >= 128 else [128] * 3
+            lum = 0.299 * terang[0] + 0.587 * terang[1] + 0.114 * terang[2]
+            latar = Image.new("RGB", im.size, (255, 255, 255) if lum < 128 else (40, 40, 40))
+            latar.paste(rgb, mask=a)
+            return latar
+    return im.convert("RGB")
+
+
+def _gbr_potongan(ukuran, sisi=GBR_SISI_KIRIM):
+    """Gambar sangat tinggi/lebar (mis. lembar komik, banner) dipotong searah sisi panjangnya dengan tumpang tindih,
+    supaya tulisan tidak mengecil terlalu jauh saat dikirim. -> [(x0, y0, x1, y1)] ([kotak penuh] bila tidak perlu)."""
+    W, H = ukuran
+    panjang, pendek = max(W, H), min(W, H)
+    if panjang <= sisi or panjang < 2.2 * pendek:
+        return [(0, 0, W, H)]
+    langkah = max(pendek, int(min(sisi, 1.3 * pendek)))
+    tumpang = langkah // 6
+    out, a = [], 0
+    while True:
+        b = min(panjang, a + langkah)
+        out.append((0, a, W, b) if H >= W else (a, 0, b, H))
+        if b >= panjang:
+            break
+        a = b - tumpang
+    return out
+
+
+def _gbr_kirim_satu(im, prompt, kuat=True, tanpa=()):
+    """Satu gambar (atau potongan) -> (blok berkoordinat 0-1000 gambar itu | None, status)."""
+    from PIL import Image
+    kirim = _gbr_siapkan_kirim(im)
+    if max(kirim.size) > GBR_SISI_KIRIM:
+        kirim.thumbnail((GBR_SISI_KIRIM, GBR_SISI_KIRIM))
+    elif max(kirim.size) < 512:                   # tombol kecil (mis. 50x200): perbesar agar AI membacanya jelas;
+        s_ = 512.0 / max(kirim.size)              # kotak AI berskala 0-1000, jadi tidak perlu dipetakan ulang
+        kirim = kirim.resize((max(1, int(kirim.width * s_)), max(1, int(kirim.height * s_))), Image.LANCZOS)
+    buf = io.BytesIO()
+    kirim.save(buf, "JPEG", quality=90)
+    return panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt, kuat=kuat, tanpa=tanpa)
+
+
+def gbr_pindai_gambar(im, prompt, tanpa=()):
+    """Pindai satu gambar: model kuat dulu (selain 'tanpa'), model ringan hanya bila yang kuat habis; gambar sangat
+    tinggi/lebar dipindai per potongan lalu kotaknya dipetakan kembali. -> (blok | None, status, model)"""
+    W, H = im.size
+    semua, model = [], ""
+    for (x0, y0, x1, y1) in _gbr_potongan((W, H)):
+        pot = im if (x0, y0, x1, y1) == (0, 0, W, H) else im.crop((x0, y0, x1, y1))
+        _GBR_MODEL["id"] = ""
+        blok, status = _gbr_kirim_satu(pot, prompt, True, tanpa)
+        if blok is None and status == "HABIS":
+            blok, status = _gbr_kirim_satu(pot, prompt, False, tanpa)
+        if blok is None:
+            if semua:                                 # sebagian potongan sudah terbaca: pakai yang ada
+                break
+            return None, status, ""
+        model = model or (_GBR_MODEL["id"] or "").split(":", 1)[-1]
+        pw, ph = x1 - x0, y1 - y0
+        for b in blok:
+            try:
+                ya, xa, yb, xb = [float(v) for v in b["box_2d"]][:4]
+            except Exception:
+                continue
+            b = dict(b)
+            b["box_2d"] = [(y0 + ya * ph / 1000.0) * 1000.0 / H, (x0 + xa * pw / 1000.0) * 1000.0 / W,
+                           (y0 + yb * ph / 1000.0) * 1000.0 / H, (x0 + xb * pw / 1000.0) * 1000.0 / W]
+            sama = next((c for c in semua if c.get("teks") == b.get("teks") and _tumpang(c["box_2d"], b["box_2d"])), None)
+            if not sama:                              # tulisan di daerah tumpang tindih cukup sekali
+                semua.append(b)
+    return semua, "OK", model
+
+
+def _tumpang(a, b):
+    return not (a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1])
+
+
 def gbr_pindai(pr, folder=None, file=None, ulang=False):
     """Kirim gambar ke AI untuk dibaca tulisannya + diterjemahkan. Gambar BELUM diubah.
     folder: daftar folder (None = pilihan terakhir / otomatis); file: daftar rel tertentu. -> jumlah gambar bertulisan baru"""
@@ -885,25 +983,16 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                     bar.tambah(ok=1)
                     continue
                 kotak = atlas_kotak(pr, rel, im) if SET.get("atlas_otomatis", True) else []
+                _m = None
                 if kotak:
                     blok, status = pindai_atlas(im, kotak, prompt)
                 else:
-                    kirim = im.convert("RGB")
-                    if max(kirim.size) > 1536:
-                        kirim.thumbnail((1536, 1536))
-                    elif max(kirim.size) < 512:           # tombol kecil (mis. 50x200): perbesar agar AI membacanya jelas;
-                        s_ = 512.0 / max(kirim.size)      # kotak AI berskala 0-1000, jadi tidak perlu dipetakan ulang
-                        kirim = kirim.resize((max(1, int(kirim.width * s_)), max(1, int(kirim.height * s_))), Image.LANCZOS)
-                    buf = io.BytesIO()
-                    kirim.save(buf, "JPEG", quality=88)
-                    # model Gemini yang kuat (flash/pro) dulu. Model ringan (Gemma/lite) hanya bila yang kuat habis kuota;
-                    # "tanpa tulisan" dari model ringan tidak dianggap pasti (dipindai lagi nanti). Dulu urutan model
-                    # mengikuti Terjemahkan: setelah kuota harian Flash (~20 per project) habis, pindai berikutnya
-                    # memakai model lite yang sering melewatkan tulisan dan MENIMPA hasil yang tadinya bertulisan.
-                    _GBR_MODEL["id"] = ""
-                    blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt, kuat=True)
-                    if blok is None and status == "HABIS":
-                        blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt)
+                    # model kuat dulu; model yang sudah tidak menemukan tulisan di gambar ini dilewati, dan gambar yang
+                    # sebelumnya "tanpa tulisan" dipindai dengan perintah memeriksa lebih teliti
+                    lama0 = st["hasil"].get(rel, {})
+                    tanpa = list(lama0.get("dicoba") or []) if lama0.get("status") == "kosong" else []
+                    pr_ = prompt + (PROMPT_GAMBAR_TELITI if lama0.get("status") == "kosong" else "")
+                    blok, status, _m = gbr_pindai_gambar(im, pr_, tanpa)
                 if blok is None and status == "GAGAL":
                     st["hasil"][rel] = {"status": "gagal", "blok": [], "galat": "balasan AI tidak terbaca setelah dicoba ulang"}
                     n_gagal += 1
@@ -919,7 +1008,7 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                     break
                 blok = _gbr_rapikan(blok, im.size)
                 lama = st["hasil"].get(rel, {})
-                model = (_GBR_MODEL["id"] or "").split(":", 1)[-1]
+                model = _m if _m is not None else (_GBR_MODEL["id"] or "").split(":", 1)[-1]
                 lemah = _gbr_model_lemah(model)
                 if not blok and lama.get("status") == "teks":
                     # pindai ulang tidak pernah menghapus hasil yang tadinya bertulisan
@@ -928,9 +1017,13 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                     bar.tambah(ok=1)
                     gbr_simpan(pr, st)
                     continue
+                dicoba = [] if blok else list(dict.fromkeys((lama.get("dicoba") or [] if lama.get("status") == "kosong"
+                                                             else []) + ([model] if model else [])))
                 st["hasil"][rel] = {"status": "teks" if blok else "kosong", "blok": blok, "ukuran": list(im.size),
                                     "lewati": False, "dibuat": False, "tertulis": bool(lama.get("tertulis")),
                                     "waktu": int(time.time()), "v": GBR_VERSI_HASIL, "model": model}
+                if dicoba:
+                    st["hasil"][rel]["dicoba"] = dicoba       # model berikutnya untuk gambar ini memakai model lain
                 if not blok and lemah:
                     st["hasil"][rel]["lemah"] = True       # belum pasti: dipindai lagi saat model kuat tersedia
                 if kotak:
@@ -1014,7 +1107,7 @@ def gbr_daftar(pr, folder="semua"):
     kosong = sum(1 for v in hasil if v.get("status") == "kosong")
     gagal = sum(1 for v in hasil if v.get("status") == "gagal")
     tanpa = [{"rel": r, "status": v.get("status"), "model": v.get("model") or "", "lemah": bool(v.get("lemah")),
-              "galat": v.get("galat") or ""}
+              "galat": v.get("galat") or "", "dicoba": list(v.get("dicoba") or [])}
              for r, v in sorted(st["hasil"].items()) if v.get("status") in ("kosong", "gagal") and r not in dihapus
              and (pilih is None or gbr_folder_dari(r) in pilih)]
     return {"gambar": out, "kosong": kosong, "gagal": gagal, "folder": st.get("folder"), "dihapus": hapus_l,
