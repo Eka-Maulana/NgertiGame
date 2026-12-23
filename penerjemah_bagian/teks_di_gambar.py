@@ -484,7 +484,8 @@ def _gbr_semua(pr):
 
 def _gbr_perlu_ulang(v):
     """Hasil pindai yang dipindai lagi otomatis: gagal, atau 'tanpa tulisan' dari versi lama yang bisa salah."""
-    return v.get("status") == "gagal" or (v.get("status") == "kosong" and v.get("v", 1) < GBR_VERSI_HASIL)
+    return v.get("status") == "gagal" or (v.get("status") == "kosong" and (v.get("v", 1) < GBR_VERSI_HASIL
+                                                                           or v.get("lemah")))
 
 
 def gbr_folder_daftar(pr):
@@ -895,12 +896,14 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                         kirim = kirim.resize((max(1, int(kirim.width * s_)), max(1, int(kirim.height * s_))), Image.LANCZOS)
                     buf = io.BytesIO()
                     kirim.save(buf, "JPEG", quality=88)
-                    blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt)
-                    if blok == [] and _gbr_model_lemah(_GBR_MODEL["id"]):
-                        # model ringan (Gemma/lite) bilang tanpa tulisan: periksa sekali lagi dengan model yang lebih kuat
-                        b2, s2 = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt, kuat=True)
-                        if b2:
-                            blok = b2
+                    # model Gemini yang kuat (flash/pro) dulu. Model ringan (Gemma/lite) hanya bila yang kuat habis kuota;
+                    # "tanpa tulisan" dari model ringan tidak dianggap pasti (dipindai lagi nanti). Dulu urutan model
+                    # mengikuti Terjemahkan: setelah kuota harian Flash (~20 per project) habis, pindai berikutnya
+                    # memakai model lite yang sering melewatkan tulisan dan MENIMPA hasil yang tadinya bertulisan.
+                    _GBR_MODEL["id"] = ""
+                    blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt, kuat=True)
+                    if blok is None and status == "HABIS":
+                        blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt)
                 if blok is None and status == "GAGAL":
                     st["hasil"][rel] = {"status": "gagal", "blok": [], "galat": "balasan AI tidak terbaca setelah dicoba ulang"}
                     n_gagal += 1
@@ -916,16 +919,29 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                     break
                 blok = _gbr_rapikan(blok, im.size)
                 lama = st["hasil"].get(rel, {})
+                model = (_GBR_MODEL["id"] or "").split(":", 1)[-1]
+                lemah = _gbr_model_lemah(model)
+                if not blok and lama.get("status") == "teks":
+                    # pindai ulang tidak pernah menghapus hasil yang tadinya bertulisan
+                    print(f"  [{i}/{len(calon)}] {rel}: {model or 'AI'} tidak menemukan tulisan; hasil sebelumnya "
+                          f"({len(lama.get('blok') or [])} tulisan) tetap dipakai")
+                    bar.tambah(ok=1)
+                    gbr_simpan(pr, st)
+                    continue
                 st["hasil"][rel] = {"status": "teks" if blok else "kosong", "blok": blok, "ukuran": list(im.size),
                                     "lewati": False, "dibuat": False, "tertulis": bool(lama.get("tertulis")),
-                                    "waktu": int(time.time()), "v": GBR_VERSI_HASIL}
+                                    "waktu": int(time.time()), "v": GBR_VERSI_HASIL, "model": model}
+                if not blok and lemah:
+                    st["hasil"][rel]["lemah"] = True       # belum pasti: dipindai lagi saat model kuat tersedia
                 if kotak:
                     st["hasil"][rel]["atlas"] = len(kotak)
                 if blok:
                     n_teks += 1
-                    print(f"  [{i}/{len(calon)}] {rel}: " + " | ".join(f"{b['teks']} -> {b['terjemahan']}" for b in blok)[:160])
+                    print(f"  [{i}/{len(calon)}] {rel} ({model or 'AI'}): "
+                          + " | ".join(f"{b['teks']} -> {b['terjemahan']}" for b in blok)[:160])
                 else:
-                    print(f"  [{i}/{len(calon)}] {rel}: tidak ada tulisan")
+                    print(f"  [{i}/{len(calon)}] {rel}: tidak ada tulisan menurut {model or 'AI'}"
+                          + (" (model ringan, dipindai lagi saat model kuat tersedia)" if lemah else ""))
             except KeyboardInterrupt:
                 raise
             except Exception as ex:
@@ -945,8 +961,13 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
           f"Dari {len(calon)} gambar: {sum(1 for v in hs.values() if v == 'teks')} bertulisan, "
           f"{sum(1 for v in hs.values() if v == 'kosong')} tanpa tulisan, {sum(1 for v in hs.values() if v == 'gagal')} gagal"
           + (f", {n_belum} belum dipindai" if n_belum else "") + ". Cek & edit terjemahannya, lalu Buat gambar.")
+    n_lemah = sum(1 for r in pilihan if st["hasil"].get(r, {}).get("lemah"))
+    if n_lemah:
+        print(f"  {n_lemah} gambar dianggap tanpa tulisan oleh model ringan karena kuota model Gemini Flash habis; "
+              "gambar itu dipindai lagi otomatis saat Pindai dijalankan setelah kuota pulih.")
     if any(v == "kosong" for v in hs.values()):
-        print("  Gambar yang dianggap tanpa tulisan padahal bertulisan bisa dipindai lagi dengan Pindai ulang (gambar atau folder).")
+        print("  Gambar yang dianggap tanpa tulisan padahal bertulisan bisa dipindai lagi dengan Pindai ulang (gambar atau folder);"
+              " hasil yang sudah bertulisan tidak akan hilang.")
     return n_teks
 
 
@@ -992,7 +1013,12 @@ def gbr_daftar(pr, folder="semua"):
     hasil = [v for r, v in st["hasil"].items() if pilih is None or gbr_folder_dari(r) in pilih]
     kosong = sum(1 for v in hasil if v.get("status") == "kosong")
     gagal = sum(1 for v in hasil if v.get("status") == "gagal")
+    tanpa = [{"rel": r, "status": v.get("status"), "model": v.get("model") or "", "lemah": bool(v.get("lemah")),
+              "galat": v.get("galat") or ""}
+             for r, v in sorted(st["hasil"].items()) if v.get("status") in ("kosong", "gagal") and r not in dihapus
+             and (pilih is None or gbr_folder_dari(r) in pilih)]
     return {"gambar": out, "kosong": kosong, "gagal": gagal, "folder": st.get("folder"), "dihapus": hapus_l,
+            "tanpa": tanpa,
             "tampil": pilih, "per_folder": sorted(per.values(), key=lambda x: x["folder"].lower())}
 
 

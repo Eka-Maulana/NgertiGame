@@ -160,35 +160,66 @@ assert P.urai_blok_gambar('{"blok": [{"box_2d": [1, 2, 3, 4]}]}') == [{"box_2d":
 potong = '[{"box_2d": [1, 2, 3, 4], "teks": "A", "terjemahan": "a"}, {"box_2d": [5, 6, 7, 8], "teks": "B", "terj'
 assert [b["teks"] for b in P.urai_blok_gambar(potong)] == ["A"]                      # objek lengkap diselamatkan
 assert P.urai_blok_gambar("") is None and P.urai_blok_gambar("Tidak ada tulisan.") is None
-# folder 4 gambar bertulisan: model ringan bilang kosong -> diperiksa model kuat; satu gagal -> dilanjutkan, bukan berhenti
+# folder 4 gambar bertulisan: model kuat dulu; model ringan hanya bila yang kuat habis, dan "tanpa tulisan" darinya
+# tidak pasti; satu gambar gagal -> pindai lanjut; pindai ulang tidak menghapus hasil yang tadinya bertulisan
 os.makedirs(os.path.join(g, "img/pictures"), exist_ok=True)
 for n in range(4):
     Image.new("RGB", (300, 200), (10 * n, 40, 90)).save(os.path.join(g, "img/pictures", f"s{n}.png"))
-urutan = iter([("lemah", []), ("kuat", [{"box_2d": [100, 100, 300, 900], "teks": "あ", "terjemahan": "A"}]),
-               ("x", None, "GAGAL"), ("x", [{"box_2d": [100, 100, 300, 900], "teks": "い", "terjemahan": "B"}]),
-               ("x", [{"box_2d": [100, 100, 300, 900], "teks": "う", "terjemahan": "C"}])])
-dipanggil = []
+B_ = lambda t: [{"box_2d": [100, 100, 300, 900], "teks": t, "terjemahan": t.upper()}]
+antre, dipanggil = [], []
 def ai_urut(b, m, pr_, kuat=False):
-    k = next(urutan)
+    model, hasil_ = antre.pop(0)
     dipanggil.append(kuat)
-    P._GBR_MODEL["id"] = "G1:gemma-3-27b-it" if k[0] == "lemah" else "G1:gemini-3.6-flash"
-    return (k[1], k[2] if len(k) > 2 else "OK")
+    if hasil_ == "HABIS":
+        return None, "HABIS"
+    if hasil_ == "GAGAL":
+        return None, "GAGAL"
+    P._GBR_MODEL["id"] = "G1:" + model
+    return hasil_, "OK"
 asli_v = P.panggil_gemini_gambar
 P.panggil_gemini_gambar = ai_urut
 try:
+    antre[:] = [("x", "HABIS"), ("gemini-3.1-flash-lite", []),          # s0: kuat habis -> lite bilang kosong
+                ("x", "GAGAL"),                                        # s1: gagal dibaca
+                ("gemini-3.8-flash", B_("い")), ("gemini-3.8-flash", B_("う"))]
     with _cl.redirect_stdout(_io.StringIO()) as o_:
         P.gbr_pindai(pr, folder=["img/pictures"])
+    hs = P.gbr_status(pr)["hasil"]
+    assert [hs[f"img/pictures/s{n}.png"]["status"] for n in range(4)] == ["kosong", "gagal", "teks", "teks"], o_.getvalue()[-600:]
+    assert dipanggil == [True, False, True, True, True] and hs["img/pictures/s0.png"]["lemah"]
+    assert hs["img/pictures/s2.png"]["model"] == "gemini-3.8-flash" and "1 gagal" in o_.getvalue()
+    assert "model ringan" in o_.getvalue()
+    # Pindai berikutnya: hanya yang belum pasti (kosong dari model ringan) dan yang gagal
+    antre[:] = [("gemini-3.8-flash", B_("あ")), ("gemini-3.8-flash", B_("え"))]
+    with _cl.redirect_stdout(_io.StringIO()) as o_:
+        P.gbr_pindai(pr, folder=["img/pictures"])
+    hs = P.gbr_status(pr)["hasil"]
+    assert all(hs[f"img/pictures/s{n}.png"]["status"] == "teks" for n in range(4)) and not antre
+    # pindai ulang folder dengan model yang tidak menemukan tulisan: hasil bertulisan tetap
+    P.gbr_ubah(pr, "img/pictures/s3.png", 0, terjemahan="Suntingan")
+    antre[:] = [("gemini-3.8-flash", [])] * 2 + [("gemini-3.8-flash", B_("新"))] * 2
+    with _cl.redirect_stdout(_io.StringIO()) as o_:
+        P.gbr_pindai(pr, folder=["img/pictures"], ulang=True)
+    hs = P.gbr_status(pr)["hasil"]
+    assert all(hs[f"img/pictures/s{n}.png"]["status"] == "teks" for n in range(4)), o_.getvalue()[-500:]
+    assert hs["img/pictures/s0.png"]["blok"][0]["teks"] == "あ" and "tetap dipakai" in o_.getvalue()
+    assert hs["img/pictures/s3.png"]["blok"][0]["teks"] == "新"                   # pindai ulang yang menemukan tulisan: diganti
+    # daftar diagnosa untuk tampilan: gambar tanpa tulisan / gagal dengan modelnya
+    st_ = P.gbr_status(pr)
+    st_["hasil"]["img/pictures/s1.png"] = {"status": "kosong", "blok": [], "v": P.GBR_VERSI_HASIL, "model": "gemma-4-31b-it",
+                                           "lemah": True}
+    P.gbr_simpan(pr, st_)
+    tn = P.gbr_daftar(pr, folder=["img/pictures"])["tanpa"]
+    assert tn == [{"rel": "img/pictures/s1.png", "status": "kosong", "model": "gemma-4-31b-it", "lemah": True, "galat": ""}]
+    # hasil "tanpa tulisan" versi lama dipindai lagi otomatis, yang baru (model kuat) tidak
+    st_ = P.gbr_status(pr)
+    st_["hasil"]["img/pictures/s1.png"] = {"status": "kosong", "blok": []}
+    st_["hasil"]["img/pictures/s2.png"] = {"status": "kosong", "blok": [], "v": P.GBR_VERSI_HASIL, "model": "gemini-3.8-flash"}
+    P.gbr_simpan(pr, st_)
+    antre[:] = [("gemini-3.8-flash", B_("お"))]
+    with _cl.redirect_stdout(_io.StringIO()) as o_:
+        P.gbr_pindai(pr, folder=["img/pictures"])
+    assert "1 gambar dipindai" in o_.getvalue() and not antre, o_.getvalue()[-400:]
 finally:
     P.panggil_gemini_gambar = asli_v
-hs = P.gbr_status(pr)["hasil"]
-assert [hs[f"img/pictures/s{n}.png"]["status"] for n in range(4)] == ["teks", "gagal", "teks", "teks"], o_.getvalue()[-600:]
-assert dipanggil == [False, True, False, False, False] and "1 gagal" in o_.getvalue()
-# hasil "tanpa tulisan" versi lama dipindai lagi otomatis, yang baru tidak
-st_ = P.gbr_status(pr)
-st_["hasil"]["img/pictures/s1.png"] = {"status": "kosong", "blok": []}                  # catatan versi lama
-st_["hasil"]["img/pictures/s2.png"] = {"status": "kosong", "blok": [], "v": P.GBR_VERSI_HASIL}
-P.gbr_simpan(pr, st_)
-with _cl.redirect_stdout(_io.StringIO()) as o_:
-    P.gbr_pindai(pr, folder=["img/pictures"])
-assert "1 gambar dipindai" in o_.getvalue(), o_.getvalue()[-400:]
 print("LULUS tes_gambar")

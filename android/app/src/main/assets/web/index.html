@@ -3046,6 +3046,21 @@ async function gbPindai(files,ulang){
     g.langkah=3;g.data=null;g.daftar=null;g.lihat=null;g.idx=0;jalankan("gambar_pindai",[g.game,pil,false,null],"Pindai tulisan di gambar");return}
   g.daftar=null;g.data=null;jalankan("gambar_pindai",[g.game,null,!!ulang,files],"Pindai ulang gambar");
 }
+/** Daftar gambar yang dianggap tanpa tulisan atau gagal dibaca, dengan model yang memindainya: bisa dipindai ulang. */
+function gbLihatTanpa(d){
+  const g=S.gb,T=d.tanpa||[];
+  const ket=t=>t.status==="gagal"?"Gagal dibaca"+(t.galat?": "+t.galat:""):"Tanpa tulisan menurut "+(t.model||"AI")+(t.lemah?" (model ringan, dipindai lagi otomatis)":"");
+  lembar("Tanpa tulisan atau gagal",'<div class="mut kecil" style="margin-bottom:8px">Pindai ulang memakai model Gemini terkuat yang masih punya kuota. Hasil yang sudah bertulisan tidak akan hilang.</div><div class="grupK">'+
+    T.map((t,i)=>'<div class="gbF"><span class="t"><b style="overflow-wrap:anywhere">'+esc(t.rel.split("/").pop().split("::").pop())+'</b><span>'+esc(ket(t))+'</span></span>'+
+      '<span class="th">'+(g.th[t.rel]?'<img src="'+g.th[t.rel]+'" alt="">':'<i class="sk" data-tht="'+i+'"></i>')+'</span><button class="btn kecil" data-tpu="'+i+'" style="flex:none;min-width:0;padding:6px 10px">↻ Pindai ulang</button></div>').join("")+'</div>'+
+    '<button class="btn p lebar" id="gbTanpaS" style="margin-top:10px">↻ Pindai ulang semua ('+T.length+')</button>',root=>{
+      root.querySelectorAll("[data-tpu]").forEach(b=>b.onclick=()=>{tutupLembar();gbPindai([T[+b.getAttribute("data-tpu")].rel],true)});
+      $("gbTanpaS").onclick=()=>{tutupLembar();gbPindai(T.map(t=>t.rel),true)};
+      root.querySelectorAll("[data-tht]").forEach(async e=>{const r=T[+e.getAttribute("data-tht")].rel;
+        if(g.th[r]===undefined){try{g.th[r]=await octLatar("gbr_kecil",[g.game,r,96])}catch(x){g.th[r]=""}}
+        if(g.th[r]){const im=document.createElement("img");im.src=g.th[r];e.replaceWith(im)}else e.classList.remove("sk")});
+    });
+}
 /** Pindai ulang semua gambar di folder terpilih (hasil edit folder itu diganti hasil baru, folder lain tidak). */
 async function gbPindaiUlangFolder(folders){
   const g=S.gb;folders=(folders||[]).filter(f=>f!=null);if(!folders.length){pesan("Pilih minimal satu folder");return}
@@ -3072,8 +3087,8 @@ async function gbCek(tok){
     $("gbIsi").innerHTML=gbPilihFolder(d)+kosongHtml("gambar","Folder ini belum punya gambar bertulisan",(info?info+". ":"")+"Pilih folder lain di atas, atau pindai folder ini dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>');
     $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};pasangPilihFolder();$("gbBawah").innerHTML="";return}
   if(!L.length){
-    $("gbIsi").innerHTML=kosongHtml("gambar","Belum ada tulisan ditemukan",(info?info+". ":"")+"Pilih folder lain atau pindai dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>');
-    $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};$("gbBawah").innerHTML="";return}
+    $("gbIsi").innerHTML=kosongHtml("gambar","Belum ada tulisan ditemukan",(info?info+". ":"")+"Pilih folder lain atau pindai dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>'+((d.tanpa||[]).length?'<button class="btn" id="gbTanpa0" style="margin-top:8px">Lihat '+d.tanpa.length+' gambar tanpa tulisan</button>':''));
+    $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};if($("gbTanpa0")) $("gbTanpa0").onclick=()=>gbLihatTanpa(d);$("gbBawah").innerHTML="";return}
   g.idx=Math.max(0,Math.min(g.idx||0,L.length-1));const x=L[g.idx],nm=x.rel.split("/").pop().split("::").pop();
   let h=gbPilihFolder(d);
   h+='<div class="gbNav"><button class="ib" id="gbPrev" title="Gambar sebelumnya" aria-label="Gambar sebelumnya"'+(g.idx?'':' disabled')+'>'+ik("kiri")+'</button><select id="gbLoncat">'+L.map((y,i)=>'<option value="'+i+'"'+(i===g.idx?' selected':'')+'>'+(i+1)+'/'+L.length+' · '+esc(y.rel.split("/").pop().split("::").pop())+(y.lewati?' (dilewati)':y.dibuat?' ✓':'')+'</option>').join("")+'</select><button class="ib" id="gbNext" title="Gambar berikutnya" aria-label="Gambar berikutnya"'+(g.idx<L.length-1?'':' disabled')+'>'+ik("kanan")+'</button></div>';
@@ -3092,6 +3107,7 @@ async function gbCek(tok){
       (b.asal?'<button class="btn kecil" data-pis="'+i+'" style="flex:none;min-width:0;padding:6px 10px">⤒ Pisahkan lagi</button>':'')+'</div></div>'});
   h+='<div class="baris" style="margin-top:12px"><button class="btn" id="gbUlang">↻ Pindai ulang gambar ini</button><button class="btn" id="gbUlangF">↻ Pindai ulang folder</button></div><div class="baris" style="margin-top:8px"><button class="btn" id="gbLewati">'+(x.lewati?'Pakai gambar ini':'Lewati gambar')+'</button></div>'+
     '<div class="baris" style="margin-top:8px"><button class="btn" id="gbHapus">✕ Hapus dari daftar</button><button class="btn" id="gbKelola">☰ Kelola daftar ('+L.length+(nHapus?' + '+nHapus+' dihapus':'')+')</button></div></div>';
+  if((d.tanpa||[]).length) h+='<button class="li" id="gbTanpa"><span class="ikon or">'+ik("info")+'</span><span class="t"><b>'+d.tanpa.length+' gambar tanpa tulisan atau gagal</b><span>Lihat model yang memindainya, lalu pindai ulang yang sebenarnya bertulisan.</span></span>'+ik("kanan")+'</button>';
   h+='<div class="mut kecil" style="margin:2px 2px 10px">Mendatar = tulisan biasa. <b>Diputar</b> = tulisan mendatar diputar 90° (dibaca dari atas), cocok untuk kotak sempit tinggi. <b>Menurun</b> = huruf ditumpuk ke bawah seperti tulisan Jepang.'+(info?'<br>'+info+'.':'')+'</div>';
   $("gbIsi").innerHTML=h;
   const siap=L.filter(y=>y.siap&&!y.dibuat).length,total=L.filter(y=>y.siap).length;
@@ -3108,6 +3124,7 @@ async function gbCek(tok){
   $("gbHapus").onclick=()=>{let r;try{r=oct("gbr_hapus",[g.game,[x.rel],true])}catch(e){pesan(e.message);return}
     L.splice(g.idx,1);d.dihapus=r.dihapus;g.data=null;pesan("Dihapus dari daftar: tidak dibuat dan tidak dipasang saat Inject");gbCek(g.tok)};
   $("gbKelola").onclick=()=>{g.kelola=true;gbCek(g.tok)};
+  if($("gbTanpa")) $("gbTanpa").onclick=()=>gbLihatTanpa(d);
   $("gbIsi").querySelectorAll("[data-tl]").forEach(t=>t.oninput=()=>{clearTimeout(g.tT);const i=+t.getAttribute("data-tl");g.tT=setTimeout(()=>ubah(i,{terjemahan:t.value}),700)});
   $("gbIsi").querySelectorAll("[data-arah] button").forEach(b=>b.onclick=()=>{const i=+b.parentNode.getAttribute("data-arah");ubah(i,{arah:b.getAttribute("data-v")},true)});
   $("gbIsi").querySelectorAll("[data-akt]").forEach(c=>c.onchange=()=>ubah(+c.getAttribute("data-akt"),{aktif:c.checked},true));
