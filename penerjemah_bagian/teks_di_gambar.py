@@ -207,8 +207,28 @@ def _lapis_menurun(lebar, tinggi, tl, warna, tepi):
     return lap
 
 
-def _gambar_teks(kerja, kotak, tl, warna, tepi, arah="mendatar"):
+SKALA_HURUF = (50, 200)    # ukuran huruf yang bisa dipilih di editor, persen dari ukuran otomatis
+
+
+def skala_huruf(b):
+    """Ukuran huruf pilihan pengguna (persen dari otomatis), 100 bila belum dipilih."""
+    try:
+        v = int(round(float(b.get("skala") or 100)))
+    except (TypeError, ValueError):
+        return 100
+    return max(SKALA_HURUF[0], min(SKALA_HURUF[1], v))
+
+
+def _gambar_teks(kerja, kotak, tl, warna, tepi, arah="mendatar", skala=100):
+    """skala != 100: tulisan digambar pada kotak yang diperbesar/diperkecil dari titik tengah kotak asli, jadi huruf
+    ikut membesar/mengecil (boleh melewati kotak tulisan asli, terpotong di tepi gambar)."""
     x0, y0, x1, y1 = kotak
+    if skala != 100:
+        f = skala / 100.0
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        w2, h2 = max(4, int((x1 - x0) * f)), max(4, int((y1 - y0) * f))
+        x0, y0 = int(round(cx - w2 / 2.0)), int(round(cy - h2 / 2.0))
+        x1, y1 = x0 + w2, y0 + h2
     lebar, tinggi = x1 - x0, y1 - y0
     if arah == "putar":
         lap = _lapis_mendatar(tinggi, lebar, tl, warna, tepi).rotate(-90, expand=True)
@@ -216,7 +236,11 @@ def _gambar_teks(kerja, kotak, tl, warna, tepi, arah="mendatar"):
         lap = _lapis_menurun(lebar, tinggi, tl, warna, tepi)
     else:
         lap = _lapis_mendatar(lebar, tinggi, tl, warna, tepi)
-    kerja.alpha_composite(lap, (x0, y0))
+    W, H = kerja.size
+    sx, sy = max(0, -x0), max(0, -y0)
+    if sx >= lap.width or sy >= lap.height or x0 >= W or y0 >= H:
+        return
+    kerja.alpha_composite(lap, (max(0, x0), max(0, y0)), (sx, sy))
 
 
 def gambar_tulis_ulang(im, blok):
@@ -243,7 +267,10 @@ def gambar_tulis_ulang(im, blok):
         reg = kerja.crop(kotak)
         alpha = reg.getchannel("A")
         transparan = sum(1 for a in alpha.getdata() if a < 128) / max(1, reg.width * reg.height)
-        if transparan > 0.3:
+        latar_pilih = _warna(b.get("latar"), None)
+        if latar_pilih:                                                         # warna latar pilihan pengguna: kotak rata
+            isi = Image.new("RGBA", reg.size, latar_pilih + (255,))
+        elif transparan > 0.3:
             isi = Image.new("RGBA", reg.size, (0, 0, 0, 0))                       # tulisan di atas latar transparan
         else:
             # cincin di luar kotak = warna latar; seragam -> isi rata, ramai -> kaburkan
@@ -261,7 +288,7 @@ def gambar_tulis_ulang(im, blok):
         latar = tuple(int(v) for v in ImageStat.Stat(isi.convert("RGB")).median)
         warna = _warna(b.get("warna"), _kontras(latar))
         tepi = _warna(b.get("tepi"), None) if b.get("tepi") else None
-        _gambar_teks(kerja, kotak, tl, warna, tepi, arah_efektif(b, (W, H)))
+        _gambar_teks(kerja, kotak, tl, warna, tepi, arah_efektif(b, (W, H)), skala_huruf(b))
     if mode in ("RGBA", "LA", "PA") or (mode == "P" and "transparency" in im.info):
         return kerja
     return kerja.convert("RGB") if mode != "L" else kerja.convert("L")
@@ -451,7 +478,7 @@ def _gbr_rapikan(blok, ukuran=None):
         menurun = str(b.get("arah", "")).lower() in ("menurun", "vertikal", "vertical")
         tl = str(b.get("terjemahan") or "").strip()
         nb = {"box_2d": box, "teks": str(b.get("teks") or ""), "terjemahan": tl, "tl_ai": tl,
-              "warna": b.get("warna"), "tepi": b.get("tepi"), "tebal": b.get("tebal", True),
+              "warna": b.get("warna"), "warna_ai": b.get("warna"), "tepi": b.get("tepi"), "tebal": b.get("tebal", True),
               "asli_menurun": menurun, "arah": "mendatar", "aktif": bool(tl)}
         nb["arah"] = arah_bawaan(nb, ukuran)
         out.append(nb)
@@ -908,8 +935,19 @@ def gbr_hapus(pr, rels, hapus=True):
     return n
 
 
-def gbr_ubah(pr, rel, i=None, terjemahan=None, aktif=None, arah=None, lewati=None):
-    """Ubah satu tulisan (i) atau satu gambar (lewati). Mengubah = gambar perlu dibuat ulang."""
+def _hex_atau_kosong(v, nama):
+    v = str(v or "").strip()
+    if not v:
+        return None
+    if not re.fullmatch(r"#?[0-9a-fA-F]{6}", v):
+        raise ValueError(f"{nama} harus kode warna seperti #ffcc00")
+    return "#" + v.lstrip("#").lower()
+
+
+def gbr_ubah(pr, rel, i=None, terjemahan=None, aktif=None, arah=None, lewati=None, warna=None, latar=None, skala=None):
+    """Ubah satu tulisan (i) atau satu gambar (lewati). Mengubah = gambar perlu dibuat ulang.
+    warna: warna huruf ('' = kembali ke warna yang dibaca AI), latar: warna latar kotak tulisan ('' = otomatis dari
+    warna sekitar), skala: ukuran huruf dalam persen dari ukuran otomatis (100 = otomatis)."""
     st = gbr_status(pr)
     v = st["hasil"].get(rel)
     if not v:
@@ -927,6 +965,66 @@ def gbr_ubah(pr, rel, i=None, terjemahan=None, aktif=None, arah=None, lewati=Non
                 raise ValueError("arah tidak dikenal")
             b["arah"] = arah
             b["arah_dipilih"] = True
+        if warna is not None:
+            b.setdefault("warna_ai", b.get("warna"))
+            b["warna"] = _hex_atau_kosong(warna, "Warna huruf") or b.get("warna_ai")
+        if latar is not None:
+            b["latar"] = _hex_atau_kosong(latar, "Warna latar")
+        if skala is not None:
+            b["skala"] = skala_huruf({"skala": skala})
+    v["dibuat"] = False
+    gbr_simpan(pr, st)
+    return v
+
+
+def _gabung_teks(a, b):
+    a, b = str(a or "").strip(), str(b or "").strip()
+    if not a or not b:
+        return a or b
+    cjk = r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+    return a + ("" if re.search(cjk + "$", a) and re.match(cjk, b) else " ") + b
+
+
+def gbr_gabung(pr, rel, i):
+    """Gabungkan tulisan i dengan tulisan berikutnya (pindai kadang memecah satu kalimat jadi beberapa baris).
+    Kotaknya disatukan, teks & terjemahan disambung; asal keduanya disimpan agar bisa dipisah lagi."""
+    st = gbr_status(pr)
+    v = st["hasil"].get(rel)
+    if not v:
+        raise ValueError("gambar belum dipindai")
+    i = int(i)
+    if not (0 <= i < len(v["blok"]) - 1):
+        raise ValueError("tidak ada tulisan berikutnya untuk digabung")
+    a, b = v["blok"][i], v["blok"][i + 1]
+    ka, kb = [float(x) for x in a["box_2d"]], [float(x) for x in b["box_2d"]]
+    g = dict(a)
+    g["box_2d"] = [min(ka[0], kb[0]), min(ka[1], kb[1]), max(ka[2], kb[2]), max(ka[3], kb[3])]
+    g["teks"] = _gabung_teks(a.get("teks"), b.get("teks"))
+    g["terjemahan"] = _gabung_teks(a.get("terjemahan") if a.get("aktif", True) else "",
+                                   b.get("terjemahan") if b.get("aktif", True) else "")
+    g["tl_ai"] = _gabung_teks(a.get("tl_ai"), b.get("tl_ai"))
+    g["aktif"] = bool(g["terjemahan"])
+    g["asal"] = [a, b]
+    if not a.get("arah_dipilih"):
+        g["arah"] = "mendatar"
+        g["arah"] = arah_bawaan(g, v.get("ukuran"))
+    v["blok"][i:i + 2] = [g]
+    v["dibuat"] = False
+    gbr_simpan(pr, st)
+    return v
+
+
+def gbr_pisah(pr, rel, i):
+    """Batalkan gabungan: tulisan i kembali menjadi tulisan-tulisan asalnya."""
+    st = gbr_status(pr)
+    v = st["hasil"].get(rel)
+    if not v:
+        raise ValueError("gambar belum dipindai")
+    i = int(i)
+    asal = v["blok"][i].get("asal") if 0 <= i < len(v["blok"]) else None
+    if not asal:
+        raise ValueError("tulisan ini bukan hasil gabungan")
+    v["blok"][i:i + 1] = asal
     v["dibuat"] = False
     gbr_simpan(pr, st)
     return v

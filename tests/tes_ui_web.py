@@ -105,4 +105,7 @@ for k in ('octLatar("gbr_daftar",[g.game,g.lihat||null])', "function gbPilihFold
           'oct("gbr_pilih",[g.game,pil])}catch(e){}g.langkah=3'):
     assert k in html, k
 print("  ok: editor gambar: satu folder tampil, folder lain lewat pilihan folder, folder yang selesai tidak ikut tercentang")
+for k in ('data-gab=', 'data-pis=', '"gbr_gabung"', '"gbr_pisah"', "function gbGaya", "data-wh=", "data-lt=", "data-uk=", "function gbPindaiUlangFolder", 'id="gbUlangF"', 'id="gbUlangP"'):
+    assert k in html, k
+print("  ok: editor gambar: warna huruf, warna latar, ukuran huruf, pindai ulang folder")
 print("LULUS")

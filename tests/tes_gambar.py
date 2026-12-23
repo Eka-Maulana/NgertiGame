@@ -101,4 +101,56 @@ assert open(os.path.join(g, "img/titles1/Title.png"), "rb").read() != asli_t    
 assert P._gbr_data_asli(pr, "img/titles1/Title.png") == asli_t
 _, h_ = P._gbr_buka(pr, "img/titles1/Title.png")
 assert any(px[0] > 200 and px[1] > 200 and px[2] < 100 for px in h_["gambar"].convert("RGB").getdata())   # tulisan asli
+# warna huruf, warna latar, ukuran huruf per tulisan
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Mulai", aktif=True, arah="mendatar")
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, warna="#ff0000", latar="00ff00", skala=60)
+b0 = P.gbr_status(pr)["hasil"]["img/titles1/Title.png"]["blok"][0]
+assert b0["warna"] == "#ff0000" and b0["latar"] == "#00ff00" and b0["skala"] == 60
+im_c, _ = P.gbr_render(pr, "img/titles1/Title.png")
+px_ = list(im_c.convert("RGB").getdata())
+assert (0, 255, 0) in px_ and any(p_[0] > 200 and p_[1] < 60 and p_[2] < 60 for p_ in px_)      # latar hijau, huruf merah
+def lebar_merah(im_):
+    xs = [i % im_.width for i, p_ in enumerate(im_.convert("RGB").getdata()) if p_[0] > 200 and p_[1] < 60 and p_[2] < 60]
+    return max(xs) - min(xs)
+w60 = lebar_merah(im_c)
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, skala=150)
+w150 = lebar_merah(P.gbr_render(pr, "img/titles1/Title.png")[0])
+assert w150 > w60 * 1.5, (w60, w150)                                                          # huruf membesar
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, skala=999)
+assert P.gbr_status(pr)["hasil"]["img/titles1/Title.png"]["blok"][0]["skala"] == 200            # dibatasi 200%
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, warna="", latar="", skala=100)
+b0 = P.gbr_status(pr)["hasil"]["img/titles1/Title.png"]["blok"][0]
+assert b0["warna"] == b0.get("warna_ai") and b0["latar"] is None and b0["skala"] == 100        # kembali ke asli/otomatis
+try:
+    P.gbr_ubah(pr, "img/titles1/Title.png", 0, warna="merah")
+    raise AssertionError("warna tidak sah diterima")
+except ValueError:
+    pass
+# pindai ulang satu folder: folder itu saja yang dipindai lagi (hasil edit diganti), folder lain tetap
+P.gbr_ubah(pr, "img/characters/Actor.png", 0, terjemahan="Tokoh")
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Judul saya")
+with _cl.redirect_stdout(_io.StringIO()):
+    P.gbr_pindai(pr, folder=["img/titles1"], ulang=True)
+hs = P.gbr_status(pr)["hasil"]
+assert hs["img/titles1/Title.png"]["blok"][0]["terjemahan"] != "Judul saya"
+assert hs["img/characters/Actor.png"]["blok"][0]["terjemahan"] == "Tokoh"
+# gabung dua baris tulisan yang dipecah pindai, lalu pisahkan lagi
+st_ = P.gbr_status(pr)
+v_ = st_["hasil"]["img/titles1/Title.png"]
+b_a = dict(v_["blok"][0], box_2d=[400, 200, 450, 800], teks="テスト", terjemahan="Mulai", tl_ai="Mulai", aktif=True)
+b_b = dict(v_["blok"][0], box_2d=[460, 220, 520, 780], teks="ゲーム", terjemahan="permainan", tl_ai="permainan", aktif=True)
+v_["blok"] = [b_a, b_b]
+P.gbr_simpan(pr, st_)
+vg = P.gbr_gabung(pr, "img/titles1/Title.png", 0)
+assert len(vg["blok"]) == 1 and vg["blok"][0]["teks"] == "テストゲーム" and vg["blok"][0]["terjemahan"] == "Mulai permainan"
+assert vg["blok"][0]["box_2d"] == [400, 200, 520, 800] and len(vg["blok"][0]["asal"]) == 2 and not vg["dibuat"]
+P.gbr_render(pr, "img/titles1/Title.png")
+try:
+    P.gbr_gabung(pr, "img/titles1/Title.png", 0)
+    raise AssertionError("tulisan terakhir tidak boleh digabung")
+except ValueError:
+    pass
+vp = P.gbr_pisah(pr, "img/titles1/Title.png", 0)
+assert [b["teks"] for b in vp["blok"]] == ["テスト", "ゲーム"] and "asal" not in vp["blok"][0]
+assert P._gabung_teks("Start", "game") == "Start game"
 print("LULUS tes_gambar")

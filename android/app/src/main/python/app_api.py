@@ -2642,7 +2642,8 @@ def gbr_pratinjau(folder, rel, maks=720):
 def gbr_ubah(folder, rel, i=None, ubah=None):
     ubah = ubah or {}
     v = P.gbr_ubah(_pr_data(folder), rel, i, terjemahan=ubah.get("terjemahan"), aktif=ubah.get("aktif"),
-                   arah=ubah.get("arah"), lewati=ubah.get("lewati"))
+                   arah=ubah.get("arah"), lewati=ubah.get("lewati"), warna=ubah.get("warna"),
+                   latar=ubah.get("latar"), skala=ubah.get("skala"))
     blok = [dict(b, arah=P.arah_efektif(b, v.get("ukuran"))) for b in v["blok"]]
     return {"blok": blok, "lewati": bool(v.get("lewati"))}
 
@@ -2653,6 +2654,20 @@ def gbr_hapus(folder, rels, hapus=True):
     pr = _pr_data(folder)
     n = P.gbr_hapus(pr, list(rels or []), bool(hapus))
     return {"berubah": n, "dihapus": P.gbr_status(pr).get("dihapus") or []}
+
+
+def _gbr_blok_tampil(v):
+    return {"blok": [dict(b, arah=P.arah_efektif(b, v.get("ukuran"))) for b in v["blok"]], "lewati": bool(v.get("lewati"))}
+
+
+def gbr_gabung(folder, rel, i):
+    """Gabung tulisan i dengan tulisan berikutnya."""
+    return _gbr_blok_tampil(P.gbr_gabung(_pr_data(folder), rel, i))
+
+
+def gbr_pisah(folder, rel, i):
+    """Pisahkan lagi tulisan hasil gabungan."""
+    return _gbr_blok_tampil(P.gbr_pisah(_pr_data(folder), rel, i))
 
 
 def gbr_reset(folder, rel, i):

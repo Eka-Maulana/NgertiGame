@@ -226,6 +226,10 @@ nav#nav button.on .bg{background:var(--ac2)}
 .kaki{font-size:13px;color:var(--mut);margin:4px 2px 10px}
 .field{display:flex;gap:8px;margin:8px 0}
 .hasilT{display:none;margin:0 0 10px;border:1px solid var(--ln);border-radius:12px;background:var(--bg);padding:8px 10px;font:12.5px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto}
+.gbGaya{margin-top:8px;display:flex;flex-direction:column;gap:6px}.gbBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.gbBar>.mut{min-width:84px}.gbSw{width:26px;height:26px;border-radius:50%;border:1px solid var(--ln);padding:0;flex:none}
+.gbSw.on{outline:3px solid var(--ac);outline-offset:1px}.gbHex{width:92px;flex:none;padding:6px 8px;font-size:13px}
+.gbBar .btn.kecil{flex:none;min-width:0;padding:6px 10px}.gbBar .btn.on{border-color:var(--ac);color:var(--ac)}
 .hasilT:before{content:"Hasil terakhir";display:block;font:700 11px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:4px}
 .ist{display:flex;align-items:center;gap:10px;padding:11px 2px;border-top:1px solid var(--ln);cursor:pointer}
 .ist:first-child{border-top:0}.ist:active{background:var(--ac2)}
@@ -3021,8 +3025,9 @@ function gbHitung(){
   const g=S.gb,fl=g.data.folder,pil=gbPilihan(),x=fl.filter(f=>pil.includes(f.folder));
   const n=x.reduce((a,f)=>a+f.jumlah,0),perlu=x.reduce((a,f)=>a+f.jumlah-f.dipindai,0);
   $("gbBawah").innerHTML='<div class="mut kecil" style="flex:1 1 100%;margin-bottom:6px">'+x.length+' folder · '+n+' gambar'+(n?' ≈ '+perlu+' permintaan Gemini'+(perlu<n?' ('+(n-perlu)+' sudah dipindai)':''):'')+'</div>'+
-    (n&&!perlu?'<button class="btn p" id="gbLanjut">Cek &amp; edit →</button>':'<button class="btn p" id="gbMulai"'+(n?'':' disabled')+'>Pindai tulisan →</button>');
+    (n&&!perlu?'<button class="btn" id="gbUlangP">↻ Pindai ulang</button><button class="btn p" id="gbLanjut">Cek &amp; edit →</button>':'<button class="btn p" id="gbMulai"'+(n?'':' disabled')+'>Pindai tulisan →</button>');
   if($("gbMulai")) $("gbMulai").onclick=()=>gbPindai();
+  if($("gbUlangP")) $("gbUlangP").onclick=()=>gbPindaiUlangFolder(pil);
   if($("gbLanjut")) $("gbLanjut").onclick=()=>{try{oct("gbr_pilih",[g.game,pil])}catch(e){}g.langkah=3;g.daftar=null;g.lihat=null;g.idx=0;rGbr()};
 }
 async function gbThumb(){
@@ -3040,6 +3045,14 @@ async function gbPindai(files,ulang){
     if(!(S.info&&S.info.ada_key)&&!await tanya("Belum ada API key AI. Pindai tulisan memakai Gemini (gratis), jadi isi key di Pengaturan dulu agar pindaian berhasil.",{ok:"Tetap lanjut"})) return;
     g.langkah=3;g.data=null;g.daftar=null;g.lihat=null;g.idx=0;jalankan("gambar_pindai",[g.game,pil,false,null],"Pindai tulisan di gambar");return}
   g.daftar=null;g.data=null;jalankan("gambar_pindai",[g.game,null,!!ulang,files],"Pindai ulang gambar");
+}
+/** Pindai ulang semua gambar di folder terpilih (hasil edit folder itu diganti hasil baru, folder lain tidak). */
+async function gbPindaiUlangFolder(folders){
+  const g=S.gb;folders=(folders||[]).filter(f=>f!=null);if(!folders.length){pesan("Pilih minimal satu folder");return}
+  const nm=folders.length===1?nmFolder(folders[0]):folders.length+" folder";
+  if(!await tanya("Pindai ulang semua gambar di "+nm+"?\n\nTerjemahan, warna, dan ukuran huruf yang sudah kamu ubah di folder ini diganti hasil pindai baru. Folder lain tidak berubah. Setiap gambar memakai satu permintaan Gemini.",{ok:"Pindai ulang"})) return;
+  try{oct("gbr_pilih",[g.game,folders])}catch(e){}
+  g.langkah=3;g.data=null;g.daftar=null;g.lihat=null;g.idx=0;jalankan("gambar_pindai",[g.game,folders,true,null],"Pindai ulang folder gambar");
 }
 function gbBuat(){const g=S.gb;g.daftar=null;g.data=null;jalankan("gambar_buat",g.game,"Buat gambar terjemahan")}
 async function gbCek(tok){
@@ -3072,9 +3085,12 @@ async function gbCek(tok){
     h+='<div class="gbB'+(b.aktif?'':' mati')+'"><div class="o">'+(i+1)+'. '+esc(b.teks||"(tulisan)")+(b.asli_menurun?' <span class="chip am">asli menurun</span>':'')+'</div>'+
       '<textarea class="isian" rows="2" data-tl="'+i+'" placeholder="Terjemahan"'+(b.aktif?'':' disabled')+'>'+esc(b.terjemahan)+'</textarea>'+
       '<div class="pilih" data-arah="'+i+'">'+ARAH_NM.map(([k,n])=>'<button data-v="'+k+'"'+(k===arah?' class="on"':'')+(b.aktif?'':' disabled')+'>'+n+'</button>').join("")+'</div>'+
+      (b.aktif?gbGaya(b,i):'')+
       '<div class="baris" style="align-items:center;margin-top:4px"><label class="sakelar" style="flex:1;margin:6px 0 0"><input type="checkbox" data-akt="'+i+'"'+(b.aktif?' checked':'')+'><span>'+(b.aktif?'Diterjemahkan':'Dibiarkan asli')+'</span></label>'+
-      (b.tl_ai&&b.tl_ai!==b.terjemahan?'<button class="btn kecil" data-rst="'+i+'" style="flex:none;min-width:0;padding:6px 10px">↺ Hasil AI</button>':'')+'</div></div>'});
-  h+='<div class="baris" style="margin-top:12px"><button class="btn" id="gbUlang">↻ Pindai ulang</button><button class="btn" id="gbLewati">'+(x.lewati?'Pakai gambar ini':'Lewati gambar')+'</button></div>'+
+      (b.tl_ai&&b.tl_ai!==b.terjemahan?'<button class="btn kecil" data-rst="'+i+'" style="flex:none;min-width:0;padding:6px 10px">↺ Hasil AI</button>':'')+'</div>'+
+      '<div class="baris" style="margin-top:6px">'+(i<x.blok.length-1?'<button class="btn kecil" data-gab="'+i+'" style="flex:none;min-width:0;padding:6px 10px">⤓ Gabung dengan '+(i+2)+'</button>':'')+
+      (b.asal?'<button class="btn kecil" data-pis="'+i+'" style="flex:none;min-width:0;padding:6px 10px">⤒ Pisahkan lagi</button>':'')+'</div></div>'});
+  h+='<div class="baris" style="margin-top:12px"><button class="btn" id="gbUlang">↻ Pindai ulang gambar ini</button><button class="btn" id="gbUlangF">↻ Pindai ulang folder</button></div><div class="baris" style="margin-top:8px"><button class="btn" id="gbLewati">'+(x.lewati?'Pakai gambar ini':'Lewati gambar')+'</button></div>'+
     '<div class="baris" style="margin-top:8px"><button class="btn" id="gbHapus">✕ Hapus dari daftar</button><button class="btn" id="gbKelola">☰ Kelola daftar ('+L.length+(nHapus?' + '+nHapus+' dihapus':'')+')</button></div></div>';
   h+='<div class="mut kecil" style="margin:2px 2px 10px">Mendatar = tulisan biasa. <b>Diputar</b> = tulisan mendatar diputar 90° (dibaca dari atas), cocok untuk kotak sempit tinggi. <b>Menurun</b> = huruf ditumpuk ke bawah seperti tulisan Jepang.'+(info?'<br>'+info+'.':'')+'</div>';
   $("gbIsi").innerHTML=h;
@@ -3084,6 +3100,7 @@ async function gbCek(tok){
   const pindah=k=>{if(k<0||k>=L.length) return;g.idx=k;gbCek(g.tok);window.scrollTo(0,0)};
   $("gbPrev").onclick=()=>pindah(g.idx-1);$("gbNext").onclick=()=>pindah(g.idx+1);$("gbLoncat").onchange=e=>pindah(+e.target.value);
   $("gbUlang").onclick=()=>gbPindai([x.rel],true);
+  $("gbUlangF").onclick=()=>gbPindaiUlangFolder(d.tampil&&d.tampil.length?d.tampil:[x.folder]);
   const ubah=(i,o,ulangRender)=>{let r;try{r=oct("gbr_ubah",[g.game,x.rel,i,o])}catch(e){pesan(e.message);return}
     x.blok=r.blok;x.lewati=r.lewati;x.dibuat=false;x.siap=!x.lewati&&x.blok.some(b=>b.aktif&&b.terjemahan);
     if(ulangRender) gbCek(g.tok); else gbPrev(x);};
@@ -3094,6 +3111,18 @@ async function gbCek(tok){
   $("gbIsi").querySelectorAll("[data-tl]").forEach(t=>t.oninput=()=>{clearTimeout(g.tT);const i=+t.getAttribute("data-tl");g.tT=setTimeout(()=>ubah(i,{terjemahan:t.value}),700)});
   $("gbIsi").querySelectorAll("[data-arah] button").forEach(b=>b.onclick=()=>{const i=+b.parentNode.getAttribute("data-arah");ubah(i,{arah:b.getAttribute("data-v")},true)});
   $("gbIsi").querySelectorAll("[data-akt]").forEach(c=>c.onchange=()=>ubah(+c.getAttribute("data-akt"),{aktif:c.checked},true));
+  $("gbIsi").querySelectorAll("[data-wh]").forEach(b=>b.onclick=()=>ubah(+b.getAttribute("data-wh"),{warna:b.getAttribute("data-c")},true));
+  $("gbIsi").querySelectorAll("[data-lt]").forEach(b=>b.onclick=()=>ubah(+b.getAttribute("data-lt"),{latar:b.getAttribute("data-c")},true));
+  const hex=(el,kunci)=>el.onchange=()=>{const v=el.value.trim();if(v&&!/^#?[0-9a-f]{6}$/i.test(v)){pesan("Tulis kode warna seperti #ffcc00");return}
+    ubah(+el.getAttribute(kunci==="warna"?"data-whx":"data-ltx"),{[kunci]:v&&!v.startsWith("#")?"#"+v:v},true)};
+  $("gbIsi").querySelectorAll("[data-whx]").forEach(el=>hex(el,"warna"));
+  $("gbIsi").querySelectorAll("[data-ltx]").forEach(el=>hex(el,"latar"));
+  $("gbIsi").querySelectorAll("[data-uk]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-uk"),dd=+b.getAttribute("data-d"),sk=x.blok[i].skala||100;
+    ubah(i,{skala:dd?Math.max(50,Math.min(200,sk+dd)):100},true)});
+  const gabPis=(fn,i)=>{let r;try{r=oct(fn,[g.game,x.rel,i])}catch(e){pesan(e.message);return}
+    x.blok=r.blok;x.dibuat=false;x.siap=!x.lewati&&x.blok.some(b=>b.aktif&&b.terjemahan);gbCek(g.tok)};
+  $("gbIsi").querySelectorAll("[data-gab]").forEach(b=>b.onclick=()=>gabPis("gbr_gabung",+b.getAttribute("data-gab")));
+  $("gbIsi").querySelectorAll("[data-pis]").forEach(b=>b.onclick=()=>gabPis("gbr_pisah",+b.getAttribute("data-pis")));
   $("gbIsi").querySelectorAll("[data-rst]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-rst");try{const r=oct("gbr_reset",[g.game,x.rel,i]);x.blok=r.blok}catch(e){pesan(e.message)}gbCek(g.tok)});
   // geser kiri/kanan untuk pindah gambar
   const isi=$("gbIsi");let x0=null,y0=null;
@@ -3114,6 +3143,20 @@ function gbPilihFolder(d){
 function pasangPilihFolder(){
   const e=$("gbFolder"),g=S.gb;if(!e) return;
   e.onchange=()=>{const v=e.value;if(!v) return;g.lihat=v==="semua"?"semua":[v.slice(2)];g.idx=0;g.daftar=null;gbCek(g.tok)};
+}
+/** Warna huruf, warna latar kotak tulisan, dan ukuran huruf untuk satu tulisan di Cek & edit. */
+const GB_WARNA=["#ffffff","#000000","#ffeb3b","#ff5252","#4fc3f7","#69f0ae","#9e9e9e"];
+function gbGaya(b,i){
+  const w=(b.warna||"").toLowerCase(),l=(b.latar||"").toLowerCase(),sk=b.skala||100;
+  const sw=(attr,c,on)=>'<button class="gbSw'+(on?' on':'')+'" data-'+attr+'="'+i+'" data-c="'+c+'" title="'+c+'" aria-label="'+c+'" style="background:'+c+'"></button>';
+  return '<div class="gbGaya"><div class="gbBar"><span class="mut kecil">Warna huruf</span>'+GB_WARNA.map(c=>sw("wh",c,c===w)).join("")+
+      '<input class="isian gbHex" data-whx="'+i+'" maxlength="7" placeholder="#rrggbb" value="'+esc(w)+'" aria-label="Kode warna huruf">'+
+      (b.warna_ai&&w!==String(b.warna_ai).toLowerCase()?'<button class="btn kecil" data-wh="'+i+'" data-c="">↺ Asli</button>':'')+'</div>'+
+    '<div class="gbBar"><span class="mut kecil">Latar</span><button class="btn kecil'+(l?'':' on')+'" data-lt="'+i+'" data-c="">Otomatis</button>'+GB_WARNA.map(c=>sw("lt",c,c===l)).join("")+
+      '<input class="isian gbHex" data-ltx="'+i+'" maxlength="7" placeholder="#rrggbb" value="'+esc(l)+'" aria-label="Kode warna latar"></div>'+
+    '<div class="gbBar"><span class="mut kecil">Ukuran huruf</span><button class="btn kecil" data-uk="'+i+'" data-d="-10"'+(sk<=50?' disabled':'')+'>A−</button>'+
+      '<b style="min-width:52px;text-align:center">'+(sk===100?'Otomatis':sk+'%')+'</b><button class="btn kecil" data-uk="'+i+'" data-d="10"'+(sk>=200?' disabled':'')+'>A+</button>'+
+      (sk!==100?'<button class="btn kecil" data-uk="'+i+'" data-d="0">Otomatis</button>':'')+'</div></div>';
 }
 function gbKelola(){
   // semua gambar bertulisan + yang sudah dihapus; centang = ikut diterjemahkan & dipasang
