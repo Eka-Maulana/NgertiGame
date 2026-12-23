@@ -135,4 +135,16 @@ for k in ('function terhentiHtml', 'oct("terhenti_akhir")', 'jalankan("lanjut"',
           'terhenti_lupakan'):
     assert k in W, k
 ok("tampilan: kartu Lanjutkan/Ulangi di halaman game, layar proses, dan tab Aktivitas")
+# setiap fungsi yang dipanggil halaman (oct/octLatar) boleh dipanggil lewat jembatan; dulu Tutup di kartu terhenti
+# memanggil terhenti_lupakan yang tidak terdaftar, galatnya tertelan, dan kartunya muncul lagi
+import re as _re
+_html = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "android", "app", "src", "main",
+                          "assets", "web", "index.html"), encoding="utf-8").read()
+_nama = set(_re.findall(r'\boct(?:Latar)?\(\s*"([A-Za-z_0-9]+)"', _html))
+_kurang = sorted(n for n in _nama if n not in A._BOLEH and n not in ("latar_mulai", "latar_ambil"))
+assert not _kurang, _kurang
+import json as _json
+A.panggil("terhenti", "[]")
+assert _json.loads(A.panggil("terhenti_lupakan", _json.dumps(["x", "y"])))["ok"]
+print("  ok: semua panggilan halaman terdaftar (Tutup di kartu terhenti benar-benar menghapus)")
 print("LULUS")

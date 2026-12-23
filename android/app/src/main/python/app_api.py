@@ -2991,6 +2991,9 @@ _BOLEH = {"porting_daftar": porting_daftar, "porting_periksa": porting_periksa, 
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
+_BOLEH.update(terhenti=terhenti, terhenti_akhir=terhenti_akhir, terhenti_lupakan=terhenti_lupakan)  # kartu Lanjutkan/Ulangi
+
+
 def panggil(nama, args_json="[]"):
     try:
         fn = _BOLEH.get(nama)
