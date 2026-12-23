@@ -299,19 +299,72 @@ def _vision_palsu(gambar_bytes):
     return [{"box_2d": [400, 200, 600, 800], "teks": "テスト", "terjemahan": "Mulai permainan baru", "warna": "#ffffff"}]
 
 
-def panggil_gemini_gambar(gambar_bytes, mime, prompt):
-    """-> (daftar_blok | None, status). Hanya penyedia Gemini (punya kemampuan melihat gambar)."""
+GBR_VERSI_HASIL = 2           # hasil pindai "tanpa tulisan" dari versi sebelum ini dipindai lagi otomatis
+GBR_MAKS_KELUAR = 8192         # token keluaran pindai gambar (dulu 4096: gambar penuh tulisan terpotong)
+_GBR_MODEL = {"id": ""}        # model yang membaca gambar terakhir (untuk memutuskan perlu diulang model lain)
+
+
+def urai_blok_gambar(teks):
+    """Balasan AI pindai gambar -> (daftar blok | None). None = bukan JSON yang bisa dibaca (BUKAN 'tanpa tulisan').
+    Balasan terpotong: objek yang sudah lengkap tetap diambil."""
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(teks or "").strip(), flags=re.I)
+    if not t:
+        return None
+    try:
+        d = json.loads(t)
+        if isinstance(d, dict):
+            d = next((v for v in d.values() if isinstance(v, list)), None)
+        if isinstance(d, list):
+            return [x for x in d if isinstance(x, dict)]
+    except ValueError:
+        pass
+    m = re.search(r"\[.*\]", t, re.S)
+    if m:
+        try:
+            d = json.loads(m.group(0))
+            if isinstance(d, list):
+                return [x for x in d if isinstance(x, dict)]
+        except ValueError:
+            pass
+    out, dec, i = [], json.JSONDecoder(), t.find("{")
+    while i >= 0:                                     # selamatkan objek lengkap dari balasan yang terpotong
+        try:
+            o, j = dec.raw_decode(t, i)
+            if isinstance(o, dict) and "box_2d" in o:
+                out.append(o)
+            i = t.find("{", j)
+        except ValueError:
+            i = t.find("{", i + 1)
+    return out or None
+
+
+def _gbr_model_lemah(cid):
+    m = (cid or "").split(":", 1)[-1].lower()
+    return m.startswith("gemma") or "lite" in m
+
+
+def panggil_gemini_gambar(gambar_bytes, mime, prompt, kuat=False):
+    """-> (daftar_blok | None, status). Hanya penyedia Gemini (punya kemampuan melihat gambar).
+    status: OK | HABIS (tidak ada model yang bisa dipakai lagi) | GAGAL (gambar ini gagal dibaca setelah dicoba ulang).
+    kuat=True: hanya model Gemini yang bukan Gemma/lite (untuk memeriksa ulang gambar yang dianggap tanpa tulisan)."""
     if os.environ.get("PENERJEMAH_TES"):
+        _GBR_MODEL["id"] = "TES"
         return _vision_palsu(gambar_bytes), "OK"
     import base64
     siapkan_kolam()
     kolam = ambil_kolam()
     b64 = base64.b64encode(gambar_bytes).decode("ascii")
     hindari = {"groq", "openrouter"}
+    hanya = None
+    if kuat:
+        hanya = {f"{c['prov']}:{c['model']}" for c in kolam.kombinasi if c["prov"] == "gemini"
+                 and c["id"] not in kolam.mati and c["key"] not in kolam.key_mati and not _gbr_model_lemah(c["model"])}
+        if not hanya:
+            return None, "HABIS"
     for _ in range(12):
         if BERHENTI.is_set():
             raise KeyboardInterrupt
-        c, tunggu = kolam.pilih(hindari)
+        c, tunggu = kolam.pilih(hindari, hanya)
         if c is None:
             if tunggu is None:
                 return None, "HABIS"
@@ -319,12 +372,15 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt):
             continue
         try:
             JEDA.tunggu()
-            cfg = {"temperature": 0.2, "maxOutputTokens": 4096, "responseMimeType": "application/json"}
-            if "2.5" in c["model"] and "pro" not in c["model"]:
+            m = c["model"].lower()
+            cfg = {"temperature": 0.2, "maxOutputTokens": GBR_MAKS_KELUAR, "responseMimeType": "application/json"}
+            if "2.5" in m and "pro" not in m:
                 cfg["thinkingConfig"] = {"thinkingBudget": 0}
+            elif _tingkat_pikir(c):                   # Gemini 3+: berpikir seminimal mungkin agar token tak habis
+                cfg["thinkingConfig"] = {"thinkingLevel": _tingkat_pikir(c)}
             payload = {"generationConfig": cfg, "safetySettings": SAFETY,
                        "contents": [{"parts": [{"inline_data": {"mime_type": mime, "data": b64}}, {"text": prompt}]}]}
-            if c["model"].startswith("gemma"):
+            if m.startswith("gemma"):
                 payload["generationConfig"].pop("responseMimeType", None)
             r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
                            headers={"x-goog-api-key": c["key"]}, timeout=120)
@@ -334,17 +390,24 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt):
         finally:
             kolam.lepas(c)
         if r.status_code == 200:
-            j = r.json()
-            catat_pakai(c, (j.get("usageMetadata") or {}).get("totalTokenCount"))
             try:
-                teks = "".join(p.get("text", "") for p in j["candidates"][0]["content"]["parts"] if not p.get("thought"))
-                m = re.search(r"\[.*\]", teks, re.S)
-                data = json.loads(m.group(0)) if m else []
-                kolam.sukses(c)
-                return [x for x in data if isinstance(x, dict)], "OK"
-            except Exception:
+                j = r.json()
+            except ValueError:
                 kolam.dingin(c, 5)
                 continue
+            catat_pakai(c, (j.get("usageMetadata") or {}).get("totalTokenCount"))
+            cands = j.get("candidates") or []
+            fr = cands[0].get("finishReason") if cands else None
+            teks = "".join(p.get("text", "") for p in ((cands[0].get("content") or {}).get("parts") or [])
+                           if not p.get("thought")) if cands else ""
+            data = urai_blok_gambar(teks)
+            if data is None or (fr and fr not in ("STOP", "MAX_TOKENS")):
+                catat_galat(c, "balasan pindai gambar tidak terbaca" + (f" ({fr})" if fr else ""))
+                kolam.dingin(c, 5)                     # balasan kosong/terpotong/diblok: coba lagi (model lain), bukan "tanpa tulisan"
+                continue
+            kolam.sukses(c)
+            _GBR_MODEL["id"] = c["id"]
+            return data, "OK"
         low = r.text.lower()
         if r.status_code == 429 and any(x in low for x in ("perday", "per day", "daily", "limit: 0")):
             kolam.matikan(c)
@@ -419,6 +482,11 @@ def _gbr_semua(pr):
     return out
 
 
+def _gbr_perlu_ulang(v):
+    """Hasil pindai yang dipindai lagi otomatis: gagal, atau 'tanpa tulisan' dari versi lama yang bisa salah."""
+    return v.get("status") == "gagal" or (v.get("status") == "kosong" and v.get("v", 1) < GBR_VERSI_HASIL)
+
+
 def gbr_folder_daftar(pr):
     """Folder gambar untuk dipilih. -> [{"folder", "jumlah", "saran", "contoh": [rel x3], "dipindai", "bertulisan"}]"""
     st = gbr_status(pr)
@@ -430,7 +498,7 @@ def gbr_folder_daftar(pr):
         if not fs:
             continue
         out.append({"folder": d, "jumlah": len(fs), "saran": gbr_saran(d), "contoh": fs[:3],
-                    "dipindai": sum(1 for f in fs if f in hasil),
+                    "dipindai": sum(1 for f in fs if f in hasil and not _gbr_perlu_ulang(hasil[f])),
                     "bertulisan": sum(1 for f in fs if hasil.get(f, {}).get("status") == "teks")})
     out.sort(key=lambda x: (not x["saran"], x["folder"].lower()))
     return out
@@ -793,8 +861,10 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
         st["folder"] = list(folder)
         file = [f for d in folder for f in semua.get(d, [])]
     dihapus = set(st.get("dihapus") or ())
+    # "tanpa tulisan" dari versi lama (sebelum v2) dipindai lagi: dulu balasan AI yang terpotong/rusak dicatat sebagai
+    # tanpa tulisan, sehingga hanya sebagian gambar di folder penuh tulisan yang terbaca
     calon = [f for f in file if f not in dihapus and
-             (ulang or f not in st["hasil"] or st["hasil"][f].get("status") == "gagal")]
+             (ulang or f not in st["hasil"] or _gbr_perlu_ulang(st["hasil"][f]))]
     gbr_simpan(pr, st)
     if not calon:
         print("  Semua gambar terpilih sudah dipindai. Lanjut ke Cek & edit.")
@@ -803,14 +873,14 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
     prompt = PROMPT_GAMBAR.format(istilah=_istilah_gambar(pr), tujuan=nama_tujuan())
     bar = Progres("Pindai tulisan", len(calon), len(calon))
     bar.mulai()
-    n_teks = 0
+    n_teks, n_gagal = 0, 0
     try:
         for i, rel in enumerate(calon, 1):
             try:
                 asli, h = _gbr_buka(pr, rel)
                 im = h["gambar"]
                 if min(im.size) < 24:
-                    st["hasil"][rel] = {"status": "kosong", "blok": [], "ukuran": list(im.size)}
+                    st["hasil"][rel] = {"status": "kosong", "blok": [], "ukuran": list(im.size), "v": GBR_VERSI_HASIL}
                     bar.tambah(ok=1)
                     continue
                 kotak = atlas_kotak(pr, rel, im) if SET.get("atlas_otomatis", True) else []
@@ -826,15 +896,29 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                     buf = io.BytesIO()
                     kirim.save(buf, "JPEG", quality=88)
                     blok, status = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt)
+                    if blok == [] and _gbr_model_lemah(_GBR_MODEL["id"]):
+                        # model ringan (Gemma/lite) bilang tanpa tulisan: periksa sekali lagi dengan model yang lebih kuat
+                        b2, s2 = panggil_gemini_gambar(buf.getvalue(), "image/jpeg", prompt, kuat=True)
+                        if b2:
+                            blok = b2
+                if blok is None and status == "GAGAL":
+                    st["hasil"][rel] = {"status": "gagal", "blok": [], "galat": "balasan AI tidak terbaca setelah dicoba ulang"}
+                    n_gagal += 1
+                    print(f"  [!] [{i}/{len(calon)}] {rel}: gagal dibaca AI; dicoba lagi saat Pindai dijalankan lagi.")
+                    bar.tambah(miss=1)
+                    gbr_simpan(pr, st)
+                    continue
                 if blok is None:
-                    print(f"  [!] AI gambar tidak tersedia ({status}). Perlu key Gemini dengan kuota tersisa. "
-                          f"Jalankan lagi nanti untuk melanjutkan; yang sudah dipindai tersimpan.")
+                    n_sisa = len(calon) - i + 1
+                    print(f"  [!] AI gambar tidak tersedia ({status}): kuota Gemini habis atau semua model sedang dibatasi. "
+                          f"{n_sisa} gambar belum dipindai; jalankan lagi nanti (tombol Lanjutkan) untuk melanjutkan, "
+                          f"yang sudah dipindai tersimpan.")
                     break
                 blok = _gbr_rapikan(blok, im.size)
                 lama = st["hasil"].get(rel, {})
                 st["hasil"][rel] = {"status": "teks" if blok else "kosong", "blok": blok, "ukuran": list(im.size),
                                     "lewati": False, "dibuat": False, "tertulis": bool(lama.get("tertulis")),
-                                    "waktu": int(time.time())}
+                                    "waktu": int(time.time()), "v": GBR_VERSI_HASIL}
                 if kotak:
                     st["hasil"][rel]["atlas"] = len(kotak)
                 if blok:
@@ -854,7 +938,15 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
         bar.selesai()
         bebaskan_memori()
     total = sum(1 for v in st["hasil"].values() if v.get("status") == "teks")
-    print(f"  Selesai: {n_teks} gambar bertulisan ditemukan (total {total}). Cek & edit terjemahannya, lalu Buat gambar.")
+    pilihan = set(calon)
+    hs = {r: st["hasil"].get(r, {}).get("status") for r in pilihan}
+    n_belum = sum(1 for v in hs.values() if v is None)
+    print(f"  Selesai: {n_teks} gambar bertulisan ditemukan (total {total}). "
+          f"Dari {len(calon)} gambar: {sum(1 for v in hs.values() if v == 'teks')} bertulisan, "
+          f"{sum(1 for v in hs.values() if v == 'kosong')} tanpa tulisan, {sum(1 for v in hs.values() if v == 'gagal')} gagal"
+          + (f", {n_belum} belum dipindai" if n_belum else "") + ". Cek & edit terjemahannya, lalu Buat gambar.")
+    if any(v == "kosong" for v in hs.values()):
+        print("  Gambar yang dianggap tanpa tulisan padahal bertulisan bisa dipindai lagi dengan Pindai ulang (gambar atau folder).")
     return n_teks
 
 

@@ -153,4 +153,42 @@ except ValueError:
 vp = P.gbr_pisah(pr, "img/titles1/Title.png", 0)
 assert [b["teks"] for b in vp["blok"]] == ["テスト", "ゲーム"] and "asal" not in vp["blok"][0]
 assert P._gabung_teks("Start", "game") == "Start game"
+# balasan AI pindai gambar: terpotong/rusak bukan berarti "tanpa tulisan"
+assert P.urai_blok_gambar("[]") == []
+assert P.urai_blok_gambar('```json\n[{"box_2d": [1, 2, 3, 4], "teks": "A"}]\n```')[0]["teks"] == "A"
+assert P.urai_blok_gambar('{"blok": [{"box_2d": [1, 2, 3, 4]}]}') == [{"box_2d": [1, 2, 3, 4]}]
+potong = '[{"box_2d": [1, 2, 3, 4], "teks": "A", "terjemahan": "a"}, {"box_2d": [5, 6, 7, 8], "teks": "B", "terj'
+assert [b["teks"] for b in P.urai_blok_gambar(potong)] == ["A"]                      # objek lengkap diselamatkan
+assert P.urai_blok_gambar("") is None and P.urai_blok_gambar("Tidak ada tulisan.") is None
+# folder 4 gambar bertulisan: model ringan bilang kosong -> diperiksa model kuat; satu gagal -> dilanjutkan, bukan berhenti
+os.makedirs(os.path.join(g, "img/pictures"), exist_ok=True)
+for n in range(4):
+    Image.new("RGB", (300, 200), (10 * n, 40, 90)).save(os.path.join(g, "img/pictures", f"s{n}.png"))
+urutan = iter([("lemah", []), ("kuat", [{"box_2d": [100, 100, 300, 900], "teks": "あ", "terjemahan": "A"}]),
+               ("x", None, "GAGAL"), ("x", [{"box_2d": [100, 100, 300, 900], "teks": "い", "terjemahan": "B"}]),
+               ("x", [{"box_2d": [100, 100, 300, 900], "teks": "う", "terjemahan": "C"}])])
+dipanggil = []
+def ai_urut(b, m, pr_, kuat=False):
+    k = next(urutan)
+    dipanggil.append(kuat)
+    P._GBR_MODEL["id"] = "G1:gemma-3-27b-it" if k[0] == "lemah" else "G1:gemini-3.6-flash"
+    return (k[1], k[2] if len(k) > 2 else "OK")
+asli_v = P.panggil_gemini_gambar
+P.panggil_gemini_gambar = ai_urut
+try:
+    with _cl.redirect_stdout(_io.StringIO()) as o_:
+        P.gbr_pindai(pr, folder=["img/pictures"])
+finally:
+    P.panggil_gemini_gambar = asli_v
+hs = P.gbr_status(pr)["hasil"]
+assert [hs[f"img/pictures/s{n}.png"]["status"] for n in range(4)] == ["teks", "gagal", "teks", "teks"], o_.getvalue()[-600:]
+assert dipanggil == [False, True, False, False, False] and "1 gagal" in o_.getvalue()
+# hasil "tanpa tulisan" versi lama dipindai lagi otomatis, yang baru tidak
+st_ = P.gbr_status(pr)
+st_["hasil"]["img/pictures/s1.png"] = {"status": "kosong", "blok": []}                  # catatan versi lama
+st_["hasil"]["img/pictures/s2.png"] = {"status": "kosong", "blok": [], "v": P.GBR_VERSI_HASIL}
+P.gbr_simpan(pr, st_)
+with _cl.redirect_stdout(_io.StringIO()) as o_:
+    P.gbr_pindai(pr, folder=["img/pictures"])
+assert "1 gambar dipindai" in o_.getvalue(), o_.getvalue()[-400:]
 print("LULUS tes_gambar")
