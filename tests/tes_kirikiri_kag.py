@@ -215,4 +215,21 @@ raw = open(os.path.join(g3, "scenario", "a.ks"), "rb").read()
 assert raw.startswith(b"\xff\xfe") and '"Halo, Café…"[p]' in raw[2:].decode("utf-16-le"), raw[:80]
 # tanpa patch milik game: tetap patch.xp3 seperti dulu
 assert P.kiri_nama_patch(pr) == "patch.xp3" and P.kiri_patch_luar(pr) == []
+# 9) gambar pengganti ikut masuk patch buatan kita (KiriKiri/Kirikiroid2 membaca patch lebih dulu daripada berkas lepas)
+os.makedirs(os.path.join(g3, "bgimage"))
+open(os.path.join(g3, "bgimage", "judul.png"), "wb").write(b"\x89PNG-asli")
+gb = os.path.join(P.folder_gambar(pr3), "bgimage"); os.makedirs(gb, exist_ok=True)
+open(os.path.join(gb, "judul.png"), "wb").write(b"\x89PNG-terjemahan")
+with contextlib.redirect_stdout(io.StringIO()) as o9:
+    P.inject_gambar(pr3)
+with open(os.path.join(g3, "patch.xp3"), "rb") as f:
+    idx9 = P.xp3_indeks(f)
+    assert P.xp3_baca(f, idx9["bgimage/judul.png"][0]) == b"\x89PNG-terjemahan", sorted(idx9)
+    assert "scenario/a.ks" in idx9 and P.xp3_baca(f, idx9["scenario/a.ks"][0]).startswith(b"\xff\xfe")   # skrip tetap ada
+assert "1 gambar" in o9.getvalue(), o9.getvalue()[-300:]
+with contextlib.redirect_stdout(io.StringIO()):                 # Inject lengkap berikutnya: skrip + gambar tetap di patch
+    P.aksi_inject(pr3, None)
+with open(os.path.join(g3, "patch.xp3"), "rb") as f:
+    idx9 = P.xp3_indeks(f)
+assert "bgimage/judul.png" in idx9 and "scenario/a.ks" in idx9, sorted(idx9)
 print("LULUS tes_kirikiri_kag")

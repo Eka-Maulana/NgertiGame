@@ -1324,6 +1324,8 @@ def aksi_inject(pr, aktif=False):
         print(f"{len(gbr_perlu_dibuat(pr))} gambar yang sudah diedit belum dibuat: dibuat dulu sebelum dipasang.")
         gbr_buat(pr)
     ng, masalah_g = salin_gambar(pr) if INJEK["gambar"] else (0, [])
+    if ng and pr.engine == "KIRIKIRI" and SET.get("buat_patch_xp3", True):
+        kiri_tulis_patch(pr)                          # gambar juga masuk patch: dibaca lebih dulu oleh KiriKiri
     if ng or masalah_g:
         print(f"{ng} berkas gambar pengganti disalin dari {folder_gambar(pr)}")
         for rel, ket in masalah_g:
@@ -1412,6 +1414,8 @@ def inject_gambar(pr):
             shutil.copy2(src, dst)
             n_balik += 1
     ng, masalah = salin_gambar(pr)
+    if pr.engine == "KIRIKIRI" and SET.get("buat_patch_xp3", True):
+        kiri_tulis_patch(pr)                          # gambar juga masuk patch: dibaca lebih dulu oleh KiriKiri
     print(f"{ng} berkas gambar pengganti dipasang dari {sumber}" + (f" ({n_balik} gambar lama dikembalikan dulu)" if n_balik else ""))
     for rel, ket in masalah:
         print(f"  [Gambar dilewati] {rel}: {ket}")
