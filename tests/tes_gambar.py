@@ -50,16 +50,21 @@ assert os.path.exists(os.path.join(P.folder_gambar(pr), "img", "characters", "Ac
 assert not os.path.exists(os.path.join(hasil, "Logo.png"))                                  # dimatikan -> pengganti dihapus
 P.gbr_ubah(pr, "img/characters/Actor.png", lewati=True); P.gbr_buat(pr)
 assert not os.path.exists(os.path.join(P.folder_gambar(pr), "img", "characters", "Actor.png"))
-# file yang diganti sendiri tidak ditimpa / dihapus
+# file yang diganti sendiri tidak ditimpa / dihapus, KECUALI gambar itu diedit lagi di editor setelahnya
+import time as _tm
 t_path = os.path.join(hasil, "Title.png")
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Judul")
+_tm.sleep(0.02)
 Image.new("RGB", (816, 624), (9, 9, 9)).save(t_path)
-P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Judul baru")
 P.gbr_buat(pr)
-assert Image.open(t_path).getpixel((5, 5)) == (9, 9, 9)
+assert Image.open(t_path).getpixel((5, 5)) == (9, 9, 9)                                  # ditaruh setelah edit: tetap
 P.gbr_ubah(pr, "img/titles1/Title.png", lewati=True); P.gbr_buat(pr)
-assert os.path.exists(t_path)
-os.remove(t_path); P.gbr_ubah(pr, "img/titles1/Title.png", lewati=False)
+assert os.path.exists(t_path)                                                             # lewati: file sendiri tidak dihapus
+P.gbr_ubah(pr, "img/titles1/Title.png", lewati=False)
+_tm.sleep(0.02)
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Judul baru")                      # diedit lagi setelah file ditaruh
 assert P.gbr_buat(pr) == 1 and Image.open(t_path).getpixel((5, 5)) != (9, 9, 9)
+assert os.path.isfile(os.path.join(P._gbr_dir(pr)[0], "cadangan_manual", "img", "titles1", "Title.png"))
 
 # --- tombol kecil vertikal (50x200, gaya はじめから): tulisan ditumpuk, bukan mendatar kecil berantakan ---
 blk = {"box_2d": [50, 100, 950, 900], "teks": "はじめから", "terjemahan": "DARI AWAL"}
@@ -258,4 +263,29 @@ finally:
     P.panggil_gemini_gambar = asli_v
 assert stt == "OK" and mdl == "gemini-3.8-flash" and len(bk) >= 1
 assert abs(bk[0]["box_2d"][0]) < 1e-6 and bk[0]["box_2d"][2] < 1000 and bk[0]["box_2d"][3] == 1000.0
+# huruf diperbesar: latar pilihan ikut melebar menutup tulisannya; mode baris; arah tidak berubah sendiri
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, terjemahan="Mulai", aktif=True, arah="mendatar", latar="#00ff00", skala=100)
+im100, _ = P.gbr_render(pr, "img/titles1/Title.png")
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, skala=180)
+im180, _ = P.gbr_render(pr, "img/titles1/Title.png")
+hijau = lambda im_: sum(1 for p_ in im_.convert("RGB").getdata() if p_ == (0, 255, 0))
+assert hijau(im180) > hijau(im100) * 1.5, (hijau(im100), hijau(im180))
+P.gbr_ubah(pr, "img/titles1/Title.png", 0, baris="satu", skala=100, latar="")
+assert P.gbr_status(pr)["hasil"]["img/titles1/Title.png"]["blok"][0]["baris"] == "satu"
+P.gbr_render(pr, "img/titles1/Title.png")
+try:
+    P.gbr_ubah(pr, "img/titles1/Title.png", 0, baris="acak")
+    raise AssertionError("mode baris tidak sah diterima")
+except ValueError:
+    pass
+bt = {"box_2d": [50, 100, 950, 900], "teks": "はじめから", "terjemahan": "DARI AWAL", "arah": "mendatar", "arah_tetap": True}
+assert P.arah_efektif(bt, (50, 200)) == "mendatar"                    # arah tetap: tidak berubah sendiri
+assert P.arah_efektif(dict(bt, arah_tetap=False), (50, 200)) == "menurun"   # data lama: dihitung dari kotak
+# Inject gambar saja: editan yang belum dibuat (Buat belum ditekan) ikut dibuat dan terpasang
+P.gbr_ubah(pr, "img/pictures/s0.png", 0, terjemahan="Diedit lagi", aktif=True)
+assert "img/pictures/s0.png" in P.gbr_perlu_dibuat(pr)
+with _cl.redirect_stdout(_io.StringIO()) as o_:
+    P.inject_gambar(pr)
+assert "belum dibuat: dibuat dulu" in o_.getvalue() and "img/pictures/s0.png" not in P.gbr_perlu_dibuat(pr)
+assert open(os.path.join(g, "img/pictures/s0.png"), "rb").read() != P._gbr_data_asli(pr, "img/pictures/s0.png")   # terpasang
 print("LULUS tes_gambar")

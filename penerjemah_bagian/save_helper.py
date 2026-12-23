@@ -1319,6 +1319,10 @@ def aksi_inject(pr, aktif=False):
         else:
             print(f"[!] Ada {os.path.basename(path)} di samping folder ini; engine bisa memakainya dan mengabaikan folder yang diubah.")
             print(f"    (folder {pr.root} tidak berisi index.html/package.json/data, jadi tidak dibungkus otomatis)")
+    if INJEK["gambar"] and gbr_perlu_dibuat(pr):
+        # editan di editor gambar yang belum dibuat (Buat belum ditekan) ikut dibuat dulu, supaya Inject memasangnya
+        print(f"{len(gbr_perlu_dibuat(pr))} gambar yang sudah diedit belum dibuat: dibuat dulu sebelum dipasang.")
+        gbr_buat(pr)
     ng, masalah_g = salin_gambar(pr) if INJEK["gambar"] else (0, [])
     if ng or masalah_g:
         print(f"{ng} berkas gambar pengganti disalin dari {folder_gambar(pr)}")
@@ -1389,6 +1393,10 @@ def inject_gambar(pr):
     """Pasang gambar pengganti SAJA: teks yang sudah dimasukkan tidak dibangun ulang. Gambar game yang pernah diganti
     dikembalikan ke asli dulu (agar gambar yang dikeluarkan dari daftar ikut batal), lalu gambar hasil disalin."""
     print(f"\n== INJECT GAMBAR SAJA: {pr.nama} ==")
+    if gbr_perlu_dibuat(pr):
+        # editan di editor gambar yang belum dibuat (Buat belum ditekan) ikut dibuat dulu, supaya terpasang
+        print(f"{len(gbr_perlu_dibuat(pr))} gambar yang sudah diedit belum dibuat: dibuat dulu sebelum dipasang.")
+        gbr_buat(pr)
     sumber = folder_gambar(pr)
     if not (os.path.isdir(sumber) and any(fs for _, _, fs in os.walk(sumber))):
         print("Belum ada gambar hasil/pengganti. Buat dulu di ruang Gambar (Terjemahkan tulisan di gambar).")

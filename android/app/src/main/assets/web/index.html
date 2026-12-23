@@ -3134,6 +3134,7 @@ async function gbCek(tok){
     ubah(+el.getAttribute(kunci==="warna"?"data-whx":"data-ltx"),{[kunci]:v&&!v.startsWith("#")?"#"+v:v},true)};
   $("gbIsi").querySelectorAll("[data-whx]").forEach(el=>hex(el,"warna"));
   $("gbIsi").querySelectorAll("[data-ltx]").forEach(el=>hex(el,"latar"));
+  $("gbIsi").querySelectorAll("[data-brs]").forEach(b=>b.onclick=()=>ubah(+b.getAttribute("data-brs"),{baris:b.getAttribute("data-v")},true));
   $("gbIsi").querySelectorAll("[data-uk]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-uk"),dd=+b.getAttribute("data-d"),sk=x.blok[i].skala||100;
     ubah(i,{skala:dd?Math.max(50,Math.min(200,sk+dd)):100},true)});
   const gabPis=(fn,i)=>{let r;try{r=oct(fn,[g.game,x.rel,i])}catch(e){pesan(e.message);return}
@@ -3173,7 +3174,8 @@ function gbGaya(b,i){
       '<input class="isian gbHex" data-ltx="'+i+'" maxlength="7" placeholder="#rrggbb" value="'+esc(l)+'" aria-label="Kode warna latar"></div>'+
     '<div class="gbBar"><span class="mut kecil">Ukuran huruf</span><button class="btn kecil" data-uk="'+i+'" data-d="-10"'+(sk<=50?' disabled':'')+'>A−</button>'+
       '<b style="min-width:52px;text-align:center">'+(sk===100?'Otomatis':sk+'%')+'</b><button class="btn kecil" data-uk="'+i+'" data-d="10"'+(sk>=200?' disabled':'')+'>A+</button>'+
-      (sk!==100?'<button class="btn kecil" data-uk="'+i+'" data-d="0">Otomatis</button>':'')+'</div></div>';
+      (sk!==100?'<button class="btn kecil" data-uk="'+i+'" data-d="0">Otomatis</button>':'')+'</div>'+
+    ((b.arah||"mendatar")!=="menurun"?'<div class="gbBar"><span class="mut kecil">Baris</span>'+[["otomatis","Otomatis"],["satu","Satu baris"],["bungkus","Pindah baris"]].map(([k,n])=>'<button class="btn kecil'+((b.baris||"otomatis")===k?' on':'')+'" data-brs="'+i+'" data-v="'+k+'">'+n+'</button>').join("")+'</div>':'')+'</div>';
 }
 function gbKelola(){
   // semua gambar bertulisan + yang sudah dihapus; centang = ikut diterjemahkan & dipasang

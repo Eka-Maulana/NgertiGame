@@ -2643,7 +2643,7 @@ def gbr_ubah(folder, rel, i=None, ubah=None):
     ubah = ubah or {}
     v = P.gbr_ubah(_pr_data(folder), rel, i, terjemahan=ubah.get("terjemahan"), aktif=ubah.get("aktif"),
                    arah=ubah.get("arah"), lewati=ubah.get("lewati"), warna=ubah.get("warna"),
-                   latar=ubah.get("latar"), skala=ubah.get("skala"))
+                   latar=ubah.get("latar"), skala=ubah.get("skala"), baris=ubah.get("baris"))
     blok = [dict(b, arah=P.arah_efektif(b, v.get("ukuran"))) for b in v["blok"]]
     return {"blok": blok, "lewati": bool(v.get("lewati"))}
 

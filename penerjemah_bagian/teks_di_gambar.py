@@ -98,22 +98,35 @@ def arah_bawaan(b, ukuran=None):
 
 
 def arah_efektif(b, ukuran=None):
-    """Arah yang dipakai saat menggambar: pilihan pengguna menang; hasil pindai lama (selalu 'mendatar') diperiksa
-    ulang dari bentuk kotaknya."""
+    """Arah yang dipakai saat menggambar: pilihan pengguna atau arah yang sudah ditetapkan saat pindai/edit menang.
+    Hasil pindai lama (selalu 'mendatar', tanpa penanda tetap) diperiksa ulang dari bentuk kotaknya. Dulu arah
+    'mendatar' dihitung ulang tiap kali digambar dari panjang terjemahan, jadi tulisan bisa tiba-tiba menurun/diputar
+    sendiri setelah terjemahannya diubah."""
     a = b.get("arah") or "mendatar"
-    if b.get("arah_dipilih") or a != "mendatar":
+    if b.get("arah_dipilih") or b.get("arah_tetap") or a != "mendatar":
         return a
     return arah_bawaan(b, ukuran)
 
 
-def _teks_pas(d, tl, lw, lh, satu_boleh=True):
-    """Cari ukuran huruf terbesar agar tl muat di kotak lw x lh. -> (font, baris, tinggi_baris, jarak, total)"""
+BARIS_TULISAN = {"otomatis": "Otomatis", "satu": "Satu baris", "bungkus": "Bungkus"}
+
+
+def _teks_pas(d, tl, lw, lh, satu_boleh=True, mode="otomatis"):
+    """Cari ukuran huruf terbesar agar tl muat di kotak lw x lh. -> (font, baris, tinggi_baris, jarak, total)
+    mode: otomatis (kotak lebar: satu baris dulu), satu (selalu satu baris, huruf mengecil), bungkus (selalu boleh
+    pindah baris)."""
     uk = max(8, int(lh * 0.85))
-    satu = satu_boleh and "\n" not in tl and lw > 3 * lh                    # kotak lebar: utamakan satu baris
+    if mode == "satu":
+        tl = tl.replace("\n", " ")
+        satu = True
+    elif mode == "bungkus":
+        satu = False
+    else:
+        satu = satu_boleh and "\n" not in tl and lw > 3 * lh                # kotak lebar: utamakan satu baris
     while True:
         f = _font_gambar(uk)
         baris = [tl] if satu else _bungkus_px(d, tl, f, lw)
-        if satu and d.textlength(tl, font=f) > lw and uk <= max(8, int(lh * 0.5)):
+        if mode != "satu" and satu and d.textlength(tl, font=f) > lw and uk <= max(8, int(lh * 0.5)):
             satu = False                                      # terlalu kecil bila satu baris: boleh dibungkus
             uk = max(8, int(lh * 0.85))
             continue
@@ -125,13 +138,13 @@ def _teks_pas(d, tl, lw, lh, satu_boleh=True):
         uk -= 1
 
 
-def _lapis_mendatar(lebar, tinggi, tl, warna, tepi):
+def _lapis_mendatar(lebar, tinggi, tl, warna, tepi, mode="otomatis"):
     """Lapisan transparan lebar x tinggi berisi tl mendatar, di tengah."""
     from PIL import Image, ImageDraw
     lap = Image.new("RGBA", (max(1, lebar), max(1, tinggi)), (0, 0, 0, 0))
     d = ImageDraw.Draw(lap)
     lw, lh = lebar - 2, tinggi - 2
-    f, baris, _tb, jarak, total, uk = _teks_pas(d, tl, lw, lh)
+    f, baris, _tb, jarak, total, uk = _teks_pas(d, tl, lw, lh, mode=mode)
     y = (tinggi - total) // 2 - (f.getbbox("Ag")[1] if hasattr(f, "getbbox") else 0)
     sw = max(1, uk // 12) if tepi else 0
     for x in baris:
@@ -219,23 +232,29 @@ def skala_huruf(b):
     return max(SKALA_HURUF[0], min(SKALA_HURUF[1], v))
 
 
-def _gambar_teks(kerja, kotak, tl, warna, tepi, arah="mendatar", skala=100):
+def _kotak_skala(kotak, skala=100):
+    """Kotak yang diperbesar/diperkecil dari titik tengahnya (ukuran huruf pilihan pengguna)."""
+    x0, y0, x1, y1 = kotak
+    if skala == 100:
+        return kotak
+    f = skala / 100.0
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    w2, h2 = max(4, int((x1 - x0) * f)), max(4, int((y1 - y0) * f))
+    x0, y0 = int(round(cx - w2 / 2.0)), int(round(cy - h2 / 2.0))
+    return x0, y0, x0 + w2, y0 + h2
+
+
+def _gambar_teks(kerja, kotak, tl, warna, tepi, arah="mendatar", skala=100, mode="otomatis"):
     """skala != 100: tulisan digambar pada kotak yang diperbesar/diperkecil dari titik tengah kotak asli, jadi huruf
     ikut membesar/mengecil (boleh melewati kotak tulisan asli, terpotong di tepi gambar)."""
-    x0, y0, x1, y1 = kotak
-    if skala != 100:
-        f = skala / 100.0
-        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-        w2, h2 = max(4, int((x1 - x0) * f)), max(4, int((y1 - y0) * f))
-        x0, y0 = int(round(cx - w2 / 2.0)), int(round(cy - h2 / 2.0))
-        x1, y1 = x0 + w2, y0 + h2
+    x0, y0, x1, y1 = _kotak_skala(kotak, skala)
     lebar, tinggi = x1 - x0, y1 - y0
     if arah == "putar":
-        lap = _lapis_mendatar(tinggi, lebar, tl, warna, tepi).rotate(-90, expand=True)
+        lap = _lapis_mendatar(tinggi, lebar, tl, warna, tepi, mode).rotate(-90, expand=True)
     elif arah == "menurun":
         lap = _lapis_menurun(lebar, tinggi, tl, warna, tepi)
     else:
-        lap = _lapis_mendatar(lebar, tinggi, tl, warna, tepi)
+        lap = _lapis_mendatar(lebar, tinggi, tl, warna, tepi, mode)
     W, H = kerja.size
     sx, sy = max(0, -x0), max(0, -y0)
     if sx >= lap.width or sy >= lap.height or x0 >= W or y0 >= H:
@@ -263,6 +282,11 @@ def gambar_tulis_ulang(im, blok):
         x0, y0, x1, y1 = max(0, x0 - pad), max(0, y0 - pad), min(W, x1 + pad), min(H, y1 + pad)
         if x1 - x0 < 4 or y1 - y0 < 4:
             continue
+        kotak_teks = (x0, y0, x1, y1)
+        sk = skala_huruf(b)
+        if sk > 100:                                  # huruf diperbesar: latar ikut melebar sampai menutup tulisannya
+            ex0, ey0, ex1, ey1 = _kotak_skala(kotak_teks, sk)
+            x0, y0, x1, y1 = max(0, min(x0, ex0)), max(0, min(y0, ey0)), min(W, max(x1, ex1)), min(H, max(y1, ey1))
         kotak = (x0, y0, x1, y1)
         reg = kerja.crop(kotak)
         alpha = reg.getchannel("A")
@@ -288,7 +312,7 @@ def gambar_tulis_ulang(im, blok):
         latar = tuple(int(v) for v in ImageStat.Stat(isi.convert("RGB")).median)
         warna = _warna(b.get("warna"), _kontras(latar))
         tepi = _warna(b.get("tepi"), None) if b.get("tepi") else None
-        _gambar_teks(kerja, kotak, tl, warna, tepi, arah_efektif(b, (W, H)), skala_huruf(b))
+        _gambar_teks(kerja, kotak_teks, tl, warna, tepi, arah_efektif(b, (W, H)), sk, b.get("baris") or "otomatis")
     if mode in ("RGBA", "LA", "PA") or (mode == "P" and "transparency" in im.info):
         return kerja
     return kerja.convert("RGB") if mode != "L" else kerja.convert("L")
@@ -554,6 +578,7 @@ def _gbr_rapikan(blok, ukuran=None):
               "warna": b.get("warna"), "warna_ai": b.get("warna"), "tepi": b.get("tepi"), "tebal": b.get("tebal", True),
               "asli_menurun": menurun, "arah": "mendatar", "aktif": bool(tl)}
         nb["arah"] = arah_bawaan(nb, ukuran)
+        nb["arah_tetap"] = True                      # tidak berubah sendiri saat terjemahannya diubah
         out.append(nb)
     return out
 
@@ -1155,7 +1180,8 @@ def _hex_atau_kosong(v, nama):
     return "#" + v.lstrip("#").lower()
 
 
-def gbr_ubah(pr, rel, i=None, terjemahan=None, aktif=None, arah=None, lewati=None, warna=None, latar=None, skala=None):
+def gbr_ubah(pr, rel, i=None, terjemahan=None, aktif=None, arah=None, lewati=None, warna=None, latar=None, skala=None,
+             baris=None):
     """Ubah satu tulisan (i) atau satu gambar (lewati). Mengubah = gambar perlu dibuat ulang.
     warna: warna huruf ('' = kembali ke warna yang dibaca AI), latar: warna latar kotak tulisan ('' = otomatis dari
     warna sekitar), skala: ukuran huruf dalam persen dari ukuran otomatis (100 = otomatis)."""
@@ -1167,6 +1193,13 @@ def gbr_ubah(pr, rel, i=None, terjemahan=None, aktif=None, arah=None, lewati=Non
         v["lewati"] = bool(lewati)
     if i is not None:
         b = v["blok"][int(i)]
+        if not (b.get("arah_dipilih") or b.get("arah_tetap")):
+            b["arah"] = arah_efektif(b, v.get("ukuran"))      # arah yang tampil sekarang ditetapkan sebelum diubah
+            b["arah_tetap"] = True
+        if baris is not None:
+            if baris not in BARIS_TULISAN:
+                raise ValueError("pilihan baris tidak dikenal")
+            b["baris"] = baris
         if terjemahan is not None:
             b["terjemahan"] = str(terjemahan).strip()
         if aktif is not None:
@@ -1184,6 +1217,7 @@ def gbr_ubah(pr, rel, i=None, terjemahan=None, aktif=None, arah=None, lewati=Non
         if skala is not None:
             b["skala"] = skala_huruf({"skala": skala})
     v["dibuat"] = False
+    v["ubah_t"] = time.time()
     gbr_simpan(pr, st)
     return v
 
@@ -1276,6 +1310,14 @@ def gbr_buat(pr, rel_pilih=None):
         pakai = not v.get("lewati") and any(b.get("aktif") and b.get("terjemahan") for b in v["blok"])
         # file pengganti yang ditaruh/diubah sendiri oleh pengguna (atau lewat Penjelajah › Ganti) tidak disentuh
         manual = os.path.isfile(tujuan) and (not v.get("tertulis") or (v.get("sidik") and v["sidik"] != _gbr_sidik(tujuan)))
+        if manual and pakai and float(v.get("ubah_t") or 0) > os.path.getmtime(tujuan):
+            # gambar ini diedit di editor SETELAH file pengganti ditaruh/diubah sendiri: hasil editor yang dipakai,
+            # file lama disimpan sebagai cadangan (dulu editan baru tidak pernah masuk ke game)
+            cad = os.path.join(_gbr_dir(pr)[0], "cadangan_manual", *jelajah_tujuan_ganti(pr, rel).split("/"))
+            os.makedirs(os.path.dirname(cad), exist_ok=True)
+            shutil.copy2(tujuan, cad)
+            print(f"  [Gambar] {rel}: file pengganti lama diganti hasil editor (cadangan di {cad}).")
+            manual = False
         if manual:
             print(f"  [Gambar] {rel}: file pengganti sudah kamu ubah/taruh sendiri, tidak ditimpa. Hapus file itu bila ingin dibuat ulang.")
             v["dibuat"] = False
@@ -1288,7 +1330,7 @@ def gbr_buat(pr, rel_pilih=None):
             v["dibuat"] = v["tertulis"] = False
             v.pop("sidik", None)
             continue
-        if v.get("dibuat") and os.path.isfile(tujuan):
+        if v.get("dibuat") and os.path.isfile(tujuan) and (not v.get("sidik") or v["sidik"] == _gbr_sidik(tujuan)):
             continue
         try:
             asli, h = _gbr_buka(pr, rel)
@@ -1305,6 +1347,17 @@ def gbr_buat(pr, rel_pilih=None):
           (f", {n_manual} dilewati karena sudah kamu ganti sendiri" if n_manual else "") +
           f". Hasil di {folder_gambar(pr)}; dipasang ke game saat Inject.")
     return n
+
+
+def gbr_perlu_dibuat(pr):
+    """Gambar yang sudah diedit/siap di editor tetapi belum dibuat ulang (Buat belum ditekan). -> [rel]"""
+    if not os.path.exists(_gbr_w_file(pr)):
+        return []
+    st = gbr_status(pr)
+    dihapus = set(st.get("dihapus") or ())
+    return [rel for rel, v in st["hasil"].items() if v.get("status") == "teks" and rel not in dihapus
+            and not v.get("dibuat") and not v.get("lewati")
+            and any(b.get("aktif") and b.get("terjemahan") for b in v.get("blok") or [])]
 
 
 def gambar_ai(pr, kata=None, maks=None):
