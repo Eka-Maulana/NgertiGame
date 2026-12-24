@@ -881,7 +881,15 @@ def _ra(r):
     return f"retry-after={ra} " if ra else ""
 
 
-def _tolak(teks, jumlah_baris):
+def _tolak(teks, jumlah_baris, berskema=False):
+    """Balasan berupa penolakan AI. berskema=True: permintaan berskema JSON sendiri (Poles, cek kualitas): balasannya memang
+    tidak memakai format 'id|teks', jadi hanya kalimat penolakan di luar JSON yang dihitung. Dulu balasan JSON yang
+    benar ({"perbaikan": []}) dianggap menolak, sehingga sebagian besar permintaan Poles/cek gagal dan harus diulang."""
+    if berskema:
+        t = (teks or "").strip()
+        if t.startswith(("{", "[", "```")):
+            return False
+        return any(p in t.lower() for p in POLA_TOLAK)
     if "|" not in teks and any(p in teks.lower() for p in POLA_TOLAK):
         return True
     return jumlah_baris >= 2 and "|" not in teks
@@ -1345,12 +1353,12 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             teks, st = _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti)
         finally:
             kolam.lepas(c)
-        if st != "OK" or _tolak(teks, baris):
+        if st != "OK" or _tolak(teks, baris, skema is not None):
             gagal_beruntun += 1
             if hasattr(kolam, "gagal_prov"):
                 kolam.gagal_prov(c)
         if st == "OK":
-            if _tolak(teks, baris):
+            if _tolak(teks, baris, skema is not None):
                 catat_galat(c, "menolak menerjemahkan")
                 blok = True
                 if c["prov"] == "gemini":

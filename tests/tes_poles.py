@@ -328,4 +328,26 @@ k10.cooldown.clear()
 k10.dingin_or(k10.kombinasi[0], "akun", 15)
 assert set(k10.cooldown) == {"R1:a:free", "R1:b:free"} and k10.key_next["R1"] > _t.time() + 10
 ok("jeda Poles: jatah token per menit dijaga, batas Gemini tidak dipercepat, OpenRouter (hulu/akun) diistirahatkan tepat, berkas kecil digabung")
+# 8) Poles selesai dalam satu kali jalan: balasan JSON yang benar bukan "menolak"; permintaan gagal diulang di proses yang sama
+assert not P._tolak('{"perbaikan": []}', 30, True) and not P._tolak('[{"id": 1}]', 5, True)
+assert P._tolak('{"perbaikan": []}', 30) and P._tolak("I'm sorry, but I can't help with that.", 30, True)
+d9 = P.muat_entries(pr9)
+if os.path.exists(P._file_poles(pr9)):
+    os.remove(P._file_poles(pr9))
+asli_ai, n_pgl = P.panggil_ai, [0]
+def ai_sekali_gagal(prompt, sistem=None, **k):
+    n_pgl[0] += 1
+    if n_pgl[0] == 1:
+        return None, None, "BLOK"                                   # permintaan pertama gagal
+    return '{"perbaikan": []}', "TES", "OK"
+P.panggil_ai = ai_sekali_gagal
+pr9._tes_poles = True
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as o10:
+        r10 = P.poles_terjemahan(pr9)
+finally:
+    P.panggil_ai = asli_ai
+assert r10, o10.getvalue()[-600:]
+assert r10["sudah"] == r10["total"] == 90 and r10["gagal"] == 0 and n_pgl[0] >= 3, (r10, n_pgl, o10.getvalue()[-300:])
+ok("Poles selesai dalam satu kali jalan: balasan JSON tidak dianggap menolak, permintaan gagal dibelah & diulang")
 print("LULUS")

@@ -339,25 +339,40 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         teks, _label, s = panggil_ai(prompt_poles(baris, ada_asli, ist, cerita), sistem_poles(ada_asli), suhu=0.2,
                                      baris=len(pot), skema=SKEMA_POLES)
         if s != "OK":
-            return pot, None
-        return pot, saring_poles(urai_temuan(teks), lama, pola)
+            return pot, None, s
+        return pot, saring_poles(urai_temuan(teks), lama, pola), s
 
     ex = ThreadPoolExecutor(max_workers=max(1, min(len(todo), jumlah_pekerja())))
     try:
-        futs = [ex.submit(kerja, p) for p in todo]
-        while futs:                                   # menunggu bertahap: Hentikan langsung terasa
-            selesai_f, futs = wait(futs, timeout=0.5)
-            for f in selesai_f:
-                pot, h = f.result()
-                if h is None:
-                    gagal += 1
-                    prog.tambah(miss=len(pot))
-                    continue
-                terapkan(pot, h)                      # langsung di sini (satu thread): aman dan tersimpan bertahap
-                prog.tambah(ok=len(pot))
-            simpan()
-            if BERHENTI.is_set():
-                raise KeyboardInterrupt
+        antre, putaran = list(todo), 0
+        while antre:
+            futs = [ex.submit(kerja, p) for p in antre]
+            ulang, habis = [], False
+            while futs:                                   # menunggu bertahap: Hentikan langsung terasa
+                selesai_f, futs = wait(futs, timeout=0.5)
+                for f in selesai_f:
+                    pot, h, s = f.result()
+                    if h is None:
+                        habis = habis or s == "HABIS"
+                        if s == "BLOK" and len(pot) > 4:  # kebesaran/diblok: belah dua, kirim lagi
+                            ulang += [pot[:len(pot) // 2], pot[len(pot) // 2:]]
+                        else:
+                            ulang.append(pot)
+                        continue
+                    terapkan(pot, h)                      # langsung di sini (satu thread): aman dan tersimpan bertahap
+                    prog.tambah(ok=len(pot))
+                simpan()
+                if BERHENTI.is_set():
+                    raise KeyboardInterrupt
+            putaran += 1
+            # permintaan yang gagal dicoba lagi di proses yang sama (dulu harus menjalankan Poles berkali-kali);
+            # berhenti bila semua model memang habis kuota (HABIS) atau sudah 3 putaran
+            if not ulang or putaran >= 3 or habis:
+                gagal += len(ulang)
+                prog.tambah(miss=sum(len(p) for p in ulang))
+                break
+            antre = ulang
+            prog.ket = f"mengulang {sum(len(p) for p in ulang)} baris yang tadi gagal"
         ex.shutdown(wait=True)
     except KeyboardInterrupt:
         BERHENTI.set()
