@@ -3258,6 +3258,9 @@ def aksi_apk_web(pr, opsi=None):
     kecil = os.path.join(DIR_ANDROID, pr.nama)
     terkemas = not cek_root(pr.folder) and paket_terbongkar(pr.folder)
     if terkemas:
+        k = cari_kemasan(pr.folder)
+        if k and k[1] == "zip":
+            rapikan_nama_paket(pr, k[0], os.path.join(pr.kerja, "paket"))
         # game terkemas (package.nw / app.asar): isi game = hasil bongkaran (sudah berisi terjemahan setelah Inject)
         sumber = terkemas[2]
         print("  Sumber: isi kemasan game yang sudah dibongkar (Kecilkan ukuran dilewati untuk game terkemas).")
@@ -3337,6 +3340,7 @@ def aksi_apk_web(pr, opsi=None):
     isi = _bangun_wadah(z, ganti, {})
 
     ada_m4a, n_file, total = False, 0, 0
+    nama_www = []
     buang_audio, hemat_audio = audio_kembar_dibuang(root, pr.engine), 0
     berkas = []                                          # [(path_sumber, rel terhadap root)]
     for akar, ds, fs in os.walk(root):
@@ -3398,9 +3402,20 @@ def aksi_apk_web(pr, opsi=None):
         else:
             m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
             isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_dari_berkas(n, p, m, w))
+        nama_www.append(rel)
         n_file += 1
         total += os.path.getsize(p)
     isi.append(_entri_baru("assets/www/oct_android.js", _js_android(pr.engine, ada_m4a).encode(), 8, (33, 0)))
+    # game PC dibuat di Windows (nama file tidak membedakan huruf besar/kecil): pembungkus mencari lewat daftar ini
+    # bila "Title.png" diminta tetapi file bernama "title.png" (dulu: 404, latar hitam)
+    peta_nama, ganda = {}, set()
+    for rel in nama_www:
+        k = unicodedata.normalize("NFC", rel).lower()
+        if k in peta_nama and peta_nama[k] != rel:
+            ganda.add(k)
+        peta_nama[k] = rel
+    peta_nama = {k: v for k, v in peta_nama.items() if k not in ganda and k != v}
+    isi.append(_entri_baru("assets/oct_nama.json", json.dumps(peta_nama, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
     if pad_cfg is not None:
         isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
     if menu_cfg is not None:

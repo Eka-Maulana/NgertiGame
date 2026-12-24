@@ -174,9 +174,43 @@ public class Utama extends Activity {
     /** Sajikan assets/www/<path>; 404 bila tidak ada (game memang sering mencoba beberapa nama file).
      *  Media (video/audio) mendukung permintaan Range -> 206 Partial Content, agar cutscene bisa diputar,
      *  dilompati dan diulang (Chromium meminta potongan file, termasuk "bytes=-N" untuk ekor mp4). */
+    /** Nama asli aset bila game meminta dengan huruf besar/kecil berbeda (game PC dibuat di Windows, yang tidak
+     *  membedakannya). Daftar assets/oct_nama.json: nama huruf kecil (NFC) -> nama sebenarnya. */
+    private Map<String, String> petaNama;
+
+    private String namaAsli(String path) {
+        if (petaNama == null) {
+            petaNama = new HashMap<>();
+            try (InputStream i = getAssets().open("oct_nama.json")) {
+                JSONObject o = new JSONObject(new String(bacaSemua(i), "UTF-8"));
+                java.util.Iterator<String> k = o.keys();
+                while (k.hasNext()) {
+                    String a = k.next();
+                    petaNama.put(a, o.getString(a));
+                }
+            } catch (Exception ignored) { }
+        }
+        String p = path.startsWith("/") ? path.substring(1) : path;
+        String kunci = java.text.Normalizer.normalize(p, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+        String asli = petaNama.get(kunci);
+        return asli != null ? asli : kunci;
+    }
+
+    private static boolean adaAset(android.content.res.AssetManager am, String rel) {
+        try (InputStream i = am.open(rel)) {
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private WebResourceResponse berkas(String path, Map<String, String> minta) {
         if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
         String rel = "www" + path;
+        if (!adaAset(getAssets(), rel)) {
+            String lain = "www/" + namaAsli(path);
+            if (!lain.equals(rel) && adaAset(getAssets(), lain)) rel = lain;
+        }
         Map<String, String> kepala = new HashMap<>();
         kepala.put("Access-Control-Allow-Origin", "*");
         kepala.put("Cache-Control", "no-cache");

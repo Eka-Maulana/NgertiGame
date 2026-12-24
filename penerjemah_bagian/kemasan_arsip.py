@@ -116,14 +116,60 @@ def path_aman(akar, nama):
     return os.path.join(akar, *bagian)
 
 
+def nama_zip_benar(m):
+    """Nama entri zip yang benar. Zip buatan Windows Jepang (package.nw/app.nw) sering menyimpan nama berhuruf Jepang
+    dalam Shift-JIS tanpa tanda UTF-8; Python membacanya sebagai cp437 sehingga jadi huruf acak dan file yang dipakai
+    game (latar judul, CG) 'hilang'. Dicoba UTF-8 lalu Shift-JIS (cp932); selain itu nama dibiarkan."""
+    n = m.filename
+    if m.flag_bits & 0x800 or n.isascii():
+        return n
+    try:
+        mentah = n.encode("cp437")
+    except UnicodeEncodeError:
+        return n
+    for kode in ("utf-8", "cp932"):
+        try:
+            return mentah.decode(kode)
+        except UnicodeDecodeError:
+            pass
+    return n
+
+
 def buka_zip(path, tujuan):
+    dasar = os.path.abspath(tujuan)
     with zipfile.ZipFile(path) as z:
         for m in z.infolist():
-            alvo = os.path.normpath(os.path.join(tujuan, m.filename))
-            if not alvo.startswith(os.path.abspath(tujuan)):
+            nama = nama_zip_benar(m)
+            alvo = os.path.normpath(os.path.join(dasar, nama))
+            if not alvo.startswith(dasar + os.sep):
                 continue   # cegah path berbahaya
-            z.extract(m, tujuan)
+            if nama.endswith("/"):
+                os.makedirs(alvo, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(alvo), exist_ok=True)
+            with z.open(m) as src, open(alvo, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
     return True
+
+
+def perbaiki_nama_paket(zip_path, isi):
+    """Hasil bongkaran lama (sebelum nama Shift-JIS dibaca benar): ganti nama file berhuruf acak ke nama aslinya,
+    di tempat, tanpa membongkar ulang (file yang sudah di-inject tetap). -> jumlah file yang diganti namanya."""
+    n = 0
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            for m in z.infolist():
+                benar = nama_zip_benar(m)
+                if benar == m.filename or benar.endswith("/"):
+                    continue
+                salah = os.path.join(isi, *m.filename.rstrip("/").split("/"))
+                tepat = os.path.join(isi, *benar.split("/"))
+                if os.path.isfile(salah) and not os.path.exists(tepat):
+                    os.renames(salah, tepat)
+                    n += 1
+    except (OSError, zipfile.BadZipFile):
+        catat_galat_diam()
+    return n
 
 
 def buat_zip(sumber, path):

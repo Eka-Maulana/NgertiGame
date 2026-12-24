@@ -1,6 +1,6 @@
 """Uji perbaikan APK web supaya lebih ringan: audio kembar yang tidak dipakai engine di HP tidak ikut ke APK.
 Pakai: python tests/tes_apk_stabil.py <folder_kerja>"""
-import os, sys, io, struct, zipfile, shutil, contextlib
+import os, sys, io, json, struct, zipfile, shutil, contextlib
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -390,4 +390,52 @@ with zipfile.ZipFile(hasil) as z:
     ik = Image.open(io.BytesIO(z.read("res/drawable-nodpi-v4/ikon.png"))).convert("RGBA")
 assert ik.getpixel((256, 256))[:3] == (200, 30, 30), ik.getpixel((256, 256))
 print("  ok: ikon APK diambil dari .exe game PC bila game tidak punya icon.png")
+# ---------- zip Windows Jepang (nama Shift-JIS tanpa tanda UTF-8) & nama beda huruf besar/kecil ----------
+sj = os.path.join(R, "TyranoSJIS")
+os.makedirs(sj, exist_ok=True)
+nama_jp = "data/bgimage/タイトル背景.png"
+asli_enc = zipfile.ZipInfo._encodeFilenameFlags
+def enc_sjis(self):
+    try:
+        return self.filename.encode("ascii"), self.flag_bits
+    except UnicodeEncodeError:
+        return self.filename.encode("cp932"), self.flag_bits & ~0x800
+zipfile.ZipInfo._encodeFilenameFlags = enc_sjis
+try:
+    with zipfile.ZipFile(os.path.join(sj, "package.nw"), "w") as z:
+        z.writestr("index.html", "<!DOCTYPE html><html><head></head><body></body></html>")
+        z.writestr("data/scenario/first.ks", "[bg storage=タイトル背景.png]")
+        z.writestr("tyrano/tyrano.js", "//")
+        z.writestr(nama_jp, b"\x89PNG" + b"y" * 500)
+        z.writestr("data/fgimage/Title.PNG", b"\x89PNG" + b"z" * 500)
+finally:
+    zipfile.ZipInfo._encodeFilenameFlags = asli_enc
+with zipfile.ZipFile(os.path.join(sj, "package.nw")) as z:
+    m = [x for x in z.infolist() if not x.filename.isascii()][0]
+    assert not (m.flag_bits & 0x800) and P.nama_zip_benar(m) == nama_jp
+# hasil bongkaran versi lama (nama acak cp437) dibetulkan di tempat, tanpa membongkar ulang
+prs = P.Proyek(sj)
+isi_lama = os.path.join(prs.kerja, "paket")
+with zipfile.ZipFile(os.path.join(sj, "package.nw")) as z:
+    z.extractall(isi_lama)                                # cara lama: nama Jepang jadi huruf acak
+open(isi_lama + ".lengkap", "w").write("package.nw")
+assert not os.path.exists(os.path.join(isi_lama, *nama_jp.split("/")))
+prs = P.siapkan_game(sj)
+assert os.path.isfile(os.path.join(isi_lama, *nama_jp.split("/"))), os.listdir(os.path.join(isi_lama, "data", "bgimage"))
+assert "nama-v2" in open(isi_lama + ".lengkap").read()
+# bongkar baru: nama langsung benar
+shutil.rmtree(isi_lama); os.remove(isi_lama + ".lengkap")
+prs = P.siapkan_game(sj)
+assert os.path.isfile(os.path.join(isi_lama, *nama_jp.split("/")))
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_apk_web(prs, {"nama": "Uji SJIS", "orientasi": "landscape", "layar": "normal", "menu_ringan": False})
+hasil = P.file_apk_web(prs)
+if not os.path.exists(hasil):
+    hasil = hasil[:-4] + "_belum_ditandatangani.apk"
+with zipfile.ZipFile(hasil) as z:
+    nm = set(z.namelist())
+    peta = json.loads(z.read("assets/oct_nama.json"))
+assert "assets/www/" + nama_jp in nm, sorted(nm)
+assert peta.get("data/fgimage/title.png") == "data/fgimage/Title.PNG", peta
+print("  ok: nama file Jepang di package.nw (Shift-JIS) terbaca benar; daftar nama untuk huruf besar/kecil")
 print("LULUS tes_apk_stabil")
