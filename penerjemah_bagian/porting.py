@@ -485,6 +485,10 @@ def periksa_porting(folder):
     r = cek_root(folder)
     if not r and os.path.isfile(os.path.join(folder, APK_INFO)):
         r = cari_root_dalam(folder)
+    terkemas = None
+    if not r:
+        terkemas = cari_kemasan(folder)
+        r = paket_terbongkar(folder, terkemas) if terkemas else None
     if not r:
         if love_sumber(folder):
             r = ("LOVE", "", folder)
@@ -527,6 +531,9 @@ def periksa_porting(folder):
         elif engine == "UNREAL":
             lap["alasan"].append("Porting game Unreal Engine tidak tersedia: game Unreal PC adalah program Windows asli "
                                  "(kode mesin dan shader DirectX), tidak bisa dipindah ke Android.")
+        elif engine == "?" and terkemas:
+            lap["alasan"].append("Game ini masih terkemas (" + os.path.basename(terkemas[0]) + "). Jalankan Ambil teks "
+                                 "sekali (kemasan dibongkar otomatis), lalu periksa lagi.")
         elif engine == "?":
             lap["alasan"].append("Engine game tidak dikenali.")
         else:
@@ -975,6 +982,7 @@ def aksi_apk_godot(folder, opsi=None):
         with open(p_ikon, "wb") as f:
             f.write(pk.baca(pk.daftar()["icon.png"]))
         ikon_src = p_ikon
+    ikon_src = ikon_atau_exe(ikon_src, folder, Proyek(folder).kerja)      # ikon .exe game PC bila tidak ada
     akhir = file_apk_porting(folder)
     ok = _rakit_apk_templat(tpl, man, nama_app, ikon_src, tambah, akhir,
                             buang=lambda nm: nm.startswith("assets/") and not nm.startswith("assets/dexopt/"),
@@ -2122,7 +2130,8 @@ def aksi_apk_love(folder, opsi=None):
         root = src[1] if src[0] == "folder" else os.path.dirname(src[1])
         if not n_embed and "MainActivity" not in "".join(axml_string(man)):
             print("  [!] Penanda 'embed' tidak ditemukan di templat LÖVE: game.love mungkin tidak terbaca.")
-        ok = _rakit_apk_templat(tpl, man, nama_app, _ikon_dari_folder(root, folder), tambah, file_apk_porting(folder),
+        ok = _rakit_apk_templat(tpl, man, nama_app, ikon_atau_exe(_ikon_dari_folder(root, folder), folder, Proyek(folder).kerja), tambah,
+                                file_apk_porting(folder),
                                 info_cetak=f"  {n} file game · game.love {fmt_ukuran(os.path.getsize(gl))} · paket {paket}",
                                 ganti_lain={"resources.arsc": arsc} if n_embed else None)
     finally:
@@ -2702,7 +2711,7 @@ def aksi_apk_renpy(folder, opsi=None):
         return nm.startswith("assets/x-game/") or nm.endswith(".keystore") or nm == "assets/ngerti_templat.json"
     atur = {"engine": "RENPY", "versi_renpy": tinfo.get("versi", ""), "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI}
     tambah.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode(), 8, (33, 0)))
-    ok = _rakit_apk_templat(tpl, man, nama_app, _ikon_renpy(root, game), tambah, file_apk_porting(folder), buang=buang,
+    ok = _rakit_apk_templat(tpl, man, nama_app, ikon_atau_exe(_ikon_renpy(root, game), folder, Proyek(folder).kerja), tambah, file_apk_porting(folder), buang=buang,
                             ganti_lain=ganti,
                             info_cetak=f"  {n} file game ({fmt_ukuran(total)}) · Ren'Py {tinfo.get('versi') or '?'} · paket {paket}"
                             + (" · loader terjemahan" if pakai_loader else "") + menu_info)

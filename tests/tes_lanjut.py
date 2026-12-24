@@ -244,6 +244,10 @@ assert h1.index(b"ocg-base-touch-style") < h1.index(b"</head>") and h1.index(b"o
 h2 = P.sisip_ocg_web(h1, "MZ", "halus", "normal", None)
 assert b"pixelated" not in h2 and b"ocg_gamepad" not in h2 and b"ocg-stretch" not in h2 and h2.count(b"OCG_TILE_FIX -->") == 2
 assert "__OCG_GAMEPAD_LOADED__" in P.JS_OCG_GAMEPAD and "stopPropagation" in P.JS_OCG_GAMEPAD
+# TyranoScript: tanpa gaya tileset (latar hitam <body> menutupi video [bgmovie]); latar hitam hanya di <html>
+h3 = P.sisip_ocg_web(html, "TYRANO", "halus", "stretch", None)
+assert b"OCG_TILE_FIX" not in h3 and b"html { background: #000 !important; }" in h3
+assert b"background-color: #000000" not in h3 and b"overflow: hidden !important; background" not in h3
 ok("APK web: perbaikan tileset, layar & gamepad")
 
 # ---------- kode \N[1] rusak: dipulihkan otomatis ----------

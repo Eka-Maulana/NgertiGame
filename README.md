@@ -59,7 +59,7 @@ Aplikasi mengenali jenis game sendiri. Dialog, pilihan, nama tokoh, menu dan ite
 
 | | |
 |---|---|
-| ⚡ **Satu ketukan** | *Terjemahkan otomatis* menjalankan semua langkah di latar belakang, kemajuannya tampil di notifikasi. |
+| ⚡ **Satu ketukan** | *Terjemahkan otomatis* menjalankan semua langkah di latar belakang: ambil teks → catat istilah → ringkasan cerita & tokoh → istilah diterjemahkan dan dikunci → terjemahkan → masukkan. Ringkasan dan istilah yang sudah ada dilewati. Kemajuannya tampil di notifikasi. |
 | 🧠 **Terjemahan yang nyambung** | AI membaca ringkasan cerita, pembicara dan kalimat sekitar, lalu belajar dari koreksimu per tokoh. |
 | 🎚 **Mode terjemahan** | Pilih Cepat, Seimbang, Teliti atau Hemat kuota; Google Translate dan DeepL bisa membantu kalimat pendek supaya kuota AI awet. |
 | 🔎 **Cek kualitas otomatis** | AI pengecek membaca hasil per bab dan hanya menerjemahkan ulang baris yang salah, dengan bar progres. |

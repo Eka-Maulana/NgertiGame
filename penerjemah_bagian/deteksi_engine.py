@@ -139,8 +139,24 @@ def deteksi_game(folder):
         return {"engine": "RGSS", "varian": "ARSIP", "root": folder, "kemasan": (ar, "rgss")}
     k = cari_kemasan(folder)
     if k:
+        # sudah pernah dibongkar (Ambil teks): engine aslinya diketahui dari hasil bongkaran di _kerja/<game>/paket.
+        # Dulu tetap "?" sehingga Buat APK / Porting / Uji main tidak ditawarkan walau terjemahan jalan.
+        r = paket_terbongkar(folder, k)
+        if r:
+            return {"engine": r[0], "varian": r[1], "root": r[2], "kemasan": k}
         return {"engine": "?", "varian": "KEMASAN", "root": folder, "kemasan": k}
     return None
+
+
+def paket_terbongkar(folder, k=None):
+    """(engine, varian, root) dari hasil bongkaran kemasan package.nw / app.asar yang sudah lengkap, atau None."""
+    k = k or cari_kemasan(folder)
+    if not k or k[1] not in ("zip", "asar"):
+        return None
+    isi = os.path.join(KERJA, aman_nama(os.path.basename(folder.rstrip("/\\"))), "paket")
+    if not (os.path.isdir(isi) and os.path.exists(isi + ".lengkap")):
+        return None
+    return cari_root_paket(isi)
 
 
 def daftar_game():
@@ -188,7 +204,9 @@ def siapkan_game(folder):
                 (buka_zip if tipe == "zip" else buka_asar)(path, sementara)
                 os.replace(sementara, isi)
                 with open(tanda, "w", encoding="utf-8") as f:
-                    f.write(os.path.basename(path))
+                    f.write(os.path.basename(path) + "\nnama-v2")
+            elif tipe == "zip":
+                rapikan_nama_paket(pr, path, isi)
             pr.kemasan = (path, tipe, isi)
             d = cari_root_paket(isi)
             if not d:
@@ -208,6 +226,24 @@ def siapkan_game(folder):
     return pr
 
 
+def rapikan_nama_paket(pr, path, isi):
+    """Sekali per bongkaran: nama file Jepang yang dulu terbongkar jadi huruf acak dibetulkan (dari kemasan asli)."""
+    tanda = isi + ".lengkap"
+    try:
+        with open(tanda, encoding="utf-8") as f:
+            if "nama-v2" in f.read():
+                return 0
+    except OSError:
+        return 0
+    asli = pr._dest(path)
+    n = perbaiki_nama_paket(asli if os.path.isfile(asli) else path, isi)
+    if n:
+        print(f"  {n} file berhuruf Jepang di hasil bongkaran kemasan dibetulkan namanya.")
+    with open(tanda, "a", encoding="utf-8") as f:
+        f.write("\nnama-v2")
+    return n
+
+
 def pakai_paket_kerja(pr, d):
     """Game terkemas (package.nw / app.asar): isi game ada di hasil bongkaran _kerja/<game>/paket, bukan di folder
     game PC (yang cuma berisi exe, locales, resources, dll.). Pakai hasil bongkaran itu sebagai akar bila sudah lengkap.
@@ -221,6 +257,8 @@ def pakai_paket_kerja(pr, d):
     r = cari_root_paket(isi)
     if not r:
         return None
+    if k[1] == "zip":
+        rapikan_nama_paket(pr, k[0], isi)
     pr.engine, pr.varian, pr.root = r[0], r[1], r[2]
     pr.kemasan = (k[0], k[1], isi)
     return True

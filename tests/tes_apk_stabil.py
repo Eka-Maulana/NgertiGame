@@ -1,6 +1,6 @@
 """Uji perbaikan APK web supaya lebih ringan: audio kembar yang tidak dipakai engine di HP tidak ikut ke APK.
 Pakai: python tests/tes_apk_stabil.py <folder_kerja>"""
-import os, sys, io, struct, zipfile, shutil, contextlib
+import os, sys, io, json, struct, zipfile, shutil, contextlib
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -315,4 +315,127 @@ P.kompres_satu, P.PANAS_CEK = asli_satu, asli_cek
 print("  ok: mode hemat daya kompres (1 proses, ffmpeg 1 thread, jeda tiap file)")
 print("  ok: kompres berhenti saat HP panas dan lanjut saat dingin; tanpa data daya tidak berhenti")
 
+# ---------- game TyranoScript terkemas (app.nw): APK berisi hasil bongkaran saja, tanpa kemasan & file PC ----------
+ty = os.path.join(R, "TyranoNW")
+os.makedirs(ty, exist_ok=True)
+tulis(os.path.join(ty, "Game.exe"), b"x" * 5000)
+tulis(os.path.join(ty, "nw.dll"), b"x" * 5000)
+with zipfile.ZipFile(os.path.join(ty, "app.nw"), "w") as z:
+    z.writestr("index.html", "<!DOCTYPE html><html><head></head><body></body></html>")
+    z.writestr("data/scenario/first.ks", "Halo[p]")
+    z.writestr("data/system/Config.tjs", ";title=Uji Tyrano")
+    z.writestr("tyrano/tyrano.js", "//")
+    z.writestr("data/bgimage/bg.png", b"\x89PNG" + b"x" * 3000)
+prt = P.siapkan_game(ty)
+assert prt.engine == "TYRANO"
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_apk_web(prt, {"nama": "Uji Tyrano", "orientasi": "landscape", "layar": "normal", "menu_ringan": False})
+hasil = P.file_apk_web(prt)
+if not os.path.exists(hasil):
+    hasil = hasil[:-4] + "_belum_ditandatangani.apk"
+with zipfile.ZipFile(hasil) as z:
+    nm = set(z.namelist())
+assert {"assets/www/index.html", "assets/www/data/scenario/first.ks", "assets/www/tyrano/tyrano.js",
+        "assets/www/data/bgimage/bg.png"} <= nm, sorted(nm)
+assert not any(n.endswith(("app.nw", "Game.exe", "nw.dll")) for n in nm), sorted(nm)
+print("  ok: APK dari game Tyrano terkemas: isi hasil bongkaran saja, tanpa kemasan app.nw dan file PC")
+# ---------- ikon game diambil dari .exe game PC bila game tidak punya icon.png ----------
+def pe_dengan_ikon(png_besar, png_kecil):
+    """PE32 kecil dengan resource GROUP_ICON (id 1) berisi 2 ikon (16px dan 256px PNG)."""
+    RVA, OFF = 0x1000, 0x200
+    ikon = [(1, 16, png_kecil), (2, 0, png_besar)]
+    # tata letak .rsrc: root(2 jenis) -> jenis 3 (2 nama) & 14 (1 nama) -> bahasa -> data
+    def dirhdr(n):
+        return struct.pack("<IIHHHH", 0, 0, 0, 0, 0, n)
+    root = dirhdr(2) + struct.pack("<II", 3, 0x80000000 | 0x20) + struct.pack("<II", 14, 0x80000000 | 0x40)
+    root = root.ljust(0x20, b"\0")
+    t3 = (dirhdr(2) + struct.pack("<II", 1, 0x80000000 | 0x60) + struct.pack("<II", 2, 0x80000000 | 0x78)).ljust(0x20, b"\0")
+    t14 = (dirhdr(1) + struct.pack("<II", 1, 0x80000000 | 0x90)).ljust(0x20, b"\0")
+    lang = b""
+    for k in range(3):                                    # 0x60, 0x78, 0x90: masing-masing 1 entri bahasa
+        lang += (dirhdr(1) + struct.pack("<II", 0x409, 0xA8 + 16 * k)).ljust(0x18, b"\0")
+    grp = struct.pack("<HHH", 0, 1, 2) + b"".join(struct.pack("<BBBBHHIH", w, w, 0, 0, 1, 32, len(d), nid) for nid, w, d in ikon)
+    datas = [png_kecil, png_besar, grp]
+    pos = 0xD8
+    ent, blob = b"", b""
+    for d in datas:
+        ent += struct.pack("<IIII", RVA + pos + len(blob), len(d), 0, 0)
+        blob += d + b"\0" * (-len(d) % 4)
+    rsrc = root + t3 + t14 + lang
+    rsrc = rsrc.ljust(0xA8, b"\0") + ent
+    rsrc = rsrc.ljust(0xD8, b"\0") + blob
+    pe = 0x40
+    opt = struct.pack("<H", 0x10B).ljust(96, b"\0") + b"\0" * 16 + struct.pack("<II", RVA, len(rsrc)) + b"\0" * 112
+    sek = b".rsrc\0\0\0" + struct.pack("<IIII", len(rsrc), RVA, len(rsrc), OFF) + b"\0" * 16
+    hdr = b"MZ".ljust(0x3C, b"\0") + struct.pack("<I", pe) + b"PE\0\0" + struct.pack("<HHIIIHH", 0x14C, 1, 0, 0, 0, len(opt), 0) + opt + sek
+    return hdr.ljust(OFF, b"\0") + rsrc
+
+
+from PIL import Image
+def png_warna(w, c):
+    b = io.BytesIO(); Image.new("RGBA", (w, w), c).save(b, "PNG"); return b.getvalue()
+besar = png_warna(256, (200, 30, 30, 255))
+tulis(os.path.join(ty, "Yoake.exe"), pe_dengan_ikon(besar, png_warna(16, (0, 0, 255, 255))))
+assert P.ikon_exe(os.path.join(ty, "Yoake.exe")) == besar
+assert [os.path.basename(x) for x in P._exe_game(ty)] == ["Game.exe", "Yoake.exe"]      # Game.exe tanpa ikon dilewati
+pk = P.ikon_atau_exe(None, ty, prt.kerja)
+assert pk and open(pk, "rb").read() == besar
+assert P.ikon_atau_exe(os.path.join(ty, "nw.dll"), ty, prt.kerja).endswith("nw.dll")     # ikon yang sudah ada tetap dipakai
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_apk_web(prt, {"nama": "Uji Tyrano", "orientasi": "landscape", "layar": "normal", "menu_ringan": False})
+hasil = P.file_apk_web(prt)
+if not os.path.exists(hasil):
+    hasil = hasil[:-4] + "_belum_ditandatangani.apk"
+with zipfile.ZipFile(hasil) as z:
+    ik = Image.open(io.BytesIO(z.read("res/drawable-nodpi-v4/ikon.png"))).convert("RGBA")
+assert ik.getpixel((256, 256))[:3] == (200, 30, 30), ik.getpixel((256, 256))
+print("  ok: ikon APK diambil dari .exe game PC bila game tidak punya icon.png")
+# ---------- zip Windows Jepang (nama Shift-JIS tanpa tanda UTF-8) & nama beda huruf besar/kecil ----------
+sj = os.path.join(R, "TyranoSJIS")
+os.makedirs(sj, exist_ok=True)
+nama_jp = "data/bgimage/タイトル背景.png"
+asli_enc = zipfile.ZipInfo._encodeFilenameFlags
+def enc_sjis(self):
+    try:
+        return self.filename.encode("ascii"), self.flag_bits
+    except UnicodeEncodeError:
+        return self.filename.encode("cp932"), self.flag_bits & ~0x800
+zipfile.ZipInfo._encodeFilenameFlags = enc_sjis
+try:
+    with zipfile.ZipFile(os.path.join(sj, "package.nw"), "w") as z:
+        z.writestr("index.html", "<!DOCTYPE html><html><head></head><body></body></html>")
+        z.writestr("data/scenario/first.ks", "[bg storage=タイトル背景.png]")
+        z.writestr("tyrano/tyrano.js", "//")
+        z.writestr(nama_jp, b"\x89PNG" + b"y" * 500)
+        z.writestr("data/fgimage/Title.PNG", b"\x89PNG" + b"z" * 500)
+finally:
+    zipfile.ZipInfo._encodeFilenameFlags = asli_enc
+with zipfile.ZipFile(os.path.join(sj, "package.nw")) as z:
+    m = [x for x in z.infolist() if not x.filename.isascii()][0]
+    assert not (m.flag_bits & 0x800) and P.nama_zip_benar(m) == nama_jp
+# hasil bongkaran versi lama (nama acak cp437) dibetulkan di tempat, tanpa membongkar ulang
+prs = P.Proyek(sj)
+isi_lama = os.path.join(prs.kerja, "paket")
+with zipfile.ZipFile(os.path.join(sj, "package.nw")) as z:
+    z.extractall(isi_lama)                                # cara lama: nama Jepang jadi huruf acak
+open(isi_lama + ".lengkap", "w").write("package.nw")
+assert not os.path.exists(os.path.join(isi_lama, *nama_jp.split("/")))
+prs = P.siapkan_game(sj)
+assert os.path.isfile(os.path.join(isi_lama, *nama_jp.split("/"))), os.listdir(os.path.join(isi_lama, "data", "bgimage"))
+assert "nama-v2" in open(isi_lama + ".lengkap").read()
+# bongkar baru: nama langsung benar
+shutil.rmtree(isi_lama); os.remove(isi_lama + ".lengkap")
+prs = P.siapkan_game(sj)
+assert os.path.isfile(os.path.join(isi_lama, *nama_jp.split("/")))
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_apk_web(prs, {"nama": "Uji SJIS", "orientasi": "landscape", "layar": "normal", "menu_ringan": False})
+hasil = P.file_apk_web(prs)
+if not os.path.exists(hasil):
+    hasil = hasil[:-4] + "_belum_ditandatangani.apk"
+with zipfile.ZipFile(hasil) as z:
+    nm = set(z.namelist())
+    peta = json.loads(z.read("assets/oct_nama.json"))
+assert "assets/www/" + nama_jp in nm, sorted(nm)
+assert peta.get("data/fgimage/title.png") == "data/fgimage/Title.PNG", peta
+print("  ok: nama file Jepang di package.nw (Shift-JIS) terbaca benar; daftar nama untuk huruf besar/kecil")
 print("LULUS tes_apk_stabil")

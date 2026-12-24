@@ -735,11 +735,12 @@ TEMPLAT_PEMBUNGKUS = ""              # aplikasi Android: path assets/pembungkus.
 MESIN_WEB = ("MV", "MZ", "TYRANO")
 PAKET_TEMPLAT = "com.oneclick.gamepembungkus"
 LABEL_TEMPLAT = "Game Android One Click Translate"   # penanda internal di templat pembungkus (bukan nama yang terlihat; diganti nama game)
-_WEB_SIMPAN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ogg", ".m4a", ".mp3", ".opus", ".webm", ".mp4", ".ogv",
+_WEB_SIMPAN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ogg", ".m4a", ".mp3", ".opus", ".webm", ".mp4", ".ogv", ".m4v", ".mov",
                ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_", ".m4a_", ".woff", ".woff2", ".zip", ".7z"}
 _NWJS_EXT = (".exe", ".dll", ".pak", ".dat", ".bin", ".nexe", ".so", ".dylib", ".lnk")
 _NWJS_DIR = {"locales", "swiftshader", "pnacl", "save", "lib", "__macosx"}
-_NWJS_BERKAS = {"credits.html", "nw_100_percent.pak", "notification_helper.exe", "d3dcompiler_47.dll"}
+_NWJS_BERKAS = {"credits.html", "nw_100_percent.pak", "notification_helper.exe", "d3dcompiler_47.dll",
+                "package.nw", "app.nw", "app.asar"}          # kemasan game PC: isinya sudah ikut sebagai file lepas
 
 
 def templat_pembungkus():
@@ -920,8 +921,112 @@ def info_game_web(root, engine):
     return judul, w, h
 
 
-def _ikon_game_web(root, folder):
-    """Path ikon game (icon/icon.png atau ikon jendela NW.js di package.json), atau None."""
+def ikon_exe(path):
+    """Ikon terbesar dari program Windows (.exe): bytes PNG atau berkas .ico satu gambar, atau None.
+    Hanya membaca bagian header & resource (exe NW.js bisa ratusan MB)."""
+    try:
+        with open(path, "rb") as f:
+            def baca(off, n):
+                f.seek(off)
+                b = f.read(n)
+                if len(b) < n:
+                    raise ValueError("pendek")
+                return b
+            if baca(0, 2) != b"MZ":
+                return None
+            pe = struct.unpack("<I", baca(0x3C, 4))[0]
+            if baca(pe, 4) != b"PE\0\0":
+                return None
+            n_sek, _, _, _, uk_opt = struct.unpack("<HIIIH", baca(pe + 6, 16))
+            opt = pe + 24
+            magic = struct.unpack("<H", baca(opt, 2))[0]
+            dd = opt + (96 if magic == 0x10B else 112)
+            rva_res = struct.unpack("<I", baca(dd + 16, 4))[0]
+            if not rva_res:
+                return None
+            seksi = []
+            for i in range(n_sek):
+                s = baca(opt + uk_opt + 40 * i, 40)
+                vs, va, rs, ro = struct.unpack("<IIII", s[8:24])
+                seksi.append((va, max(vs, rs), ro))
+
+            def off(rva):
+                for va, uk, ro in seksi:
+                    if va <= rva < va + uk:
+                        return rva - va + ro
+                raise ValueError("rva")
+            dasar = off(rva_res)
+
+            def entri(o):
+                nn, ni = struct.unpack("<HH", baca(o + 12, 4))
+                out = []
+                for i in range(nn + ni):
+                    nm, isi = struct.unpack("<II", baca(o + 16 + 8 * i, 8))
+                    out.append((None if nm & 0x80000000 else nm, isi))
+                return out
+
+            def data_dari(isi):                       # turun sampai entri data (jenis -> nama -> bahasa)
+                while isi & 0x80000000:
+                    e = entri(dasar + (isi & 0x7FFFFFFF))
+                    if not e:
+                        return None
+                    isi = e[0][1]
+                rva, uk = struct.unpack("<II", baca(dasar + isi, 8))
+                return baca(off(rva), uk) if uk < 16 * 1048576 else None
+            jenis = dict((nm, isi) for nm, isi in entri(dasar) if nm is not None)
+            if 14 not in jenis or 3 not in jenis:
+                return None
+            grp = data_dari(jenis[14])
+            ikon = {nm: isi for nm, isi in entri(dasar + (jenis[3] & 0x7FFFFFFF)) if nm is not None}
+            n = struct.unpack("<H", grp[4:6])[0]
+            pilih = None
+            for i in range(n):
+                w, h, _, _, _, bit, uk, nid = struct.unpack("<BBBBHHIH", grp[6 + 14 * i: 20 + 14 * i])
+                kunci = ((w or 256) * (h or 256), bit)
+                if nid in ikon and (pilih is None or kunci > pilih[0]):
+                    pilih = (kunci, w, h, bit, nid)
+            if not pilih:
+                return None
+            data = data_dari(ikon[pilih[4]])
+            if not data:
+                return None
+            if data[:8] == b"\x89PNG\r\n\x1a\n":
+                return data
+            _, w, h, bit, _ = pilih
+            return struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", w, h, 0, 0, 1, bit, len(data), 22) + data
+    except (OSError, ValueError, struct.error, IndexError, KeyError):
+        return None
+
+
+def _exe_game(folder):
+    """Program game Windows di folder game PC, terbesar dulu (pembantu NW.js/Electron/penginstal dilewati)."""
+    try:
+        exe = [os.path.join(folder, f) for f in os.listdir(folder)
+               if f.lower().endswith(".exe") and f.lower() not in _NWJS_BERKAS
+               and not re.search(r"unins|setup|helper|crash|update|nwjc|payload", f, re.I)]
+    except OSError:
+        return None
+    return sorted((p for p in exe if os.path.isfile(p)), key=os.path.getsize, reverse=True)
+
+
+def ikon_atau_exe(src, folder, simpan):
+    """Ikon yang sudah ditemukan, atau ikon program .exe game PC (ditulis ke simpan/ikon_exe.*) bila belum ada."""
+    if src and os.path.isfile(src):
+        return src
+    data = next((d for d in map(ikon_exe, _exe_game(folder) if folder else []) if d and len(d) > 100), None)
+    if not data:
+        return src
+    p = os.path.join(simpan, "ikon_exe" + (".png" if data[:4] == b"\x89PNG" else ".ico"))
+    os.makedirs(simpan, exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(data)
+    return p
+
+
+def _ikon_game_web(root, folder, folder_pc=None, simpan=None):
+    """Path ikon game (icon/icon.png, ikon jendela NW.js di package.json, atau ikon .exe game PC), atau None.
+    folder_pc: folder game PC asli (game terkemas: exe-nya di sana, isi game di hasil bongkaran).
+    simpan: folder untuk menulis ikon yang diambil dari .exe."""
     calon = [os.path.join(root, "icon", "icon.png"), os.path.join(folder, "icon", "icon.png")]
     for d in (root, os.path.dirname(root), folder):
         pj = ci(d, "package.json")
@@ -932,9 +1037,15 @@ def _ikon_game_web(root, folder):
                     calon.append(os.path.join(d, ik))
             except (ValueError, AttributeError):
                 pass
-    calon += [os.path.join(root, "favicon.ico"), os.path.join(root, "tyrano", "images", "system", "icon.png")]
     for p in calon:
         if p and os.path.isfile(p) and os.path.getsize(p) > 100:
+            return p
+    if simpan:
+        p = ikon_atau_exe(None, folder_pc or folder, simpan)
+        if p:
+            return p
+    for p in (os.path.join(root, "favicon.ico"), os.path.join(root, "tyrano", "images", "system", "icon.png")):
+        if os.path.isfile(p) and os.path.getsize(p) > 100:
             return p
     return None
 
@@ -1156,16 +1267,55 @@ JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics
   })();"""
 
 
+# TyranoScript versi PC sering memakai configSave=file (simpanan lewat fs milik NW.js/Electron). Di WebView tidak ada fs:
+# muncul "セーブデータが壊れている…" lalu "この環境はセーブ機能を利用できません". Simpanan "file" dialihkan ke localStorage.
+# Dipasang saat DOMContentLoaded (pendengar ini terdaftar lebih dulu dari jQuery, jadi jalan sebelum game dimulai).
+JS_TYRANO_SIMPAN = r"""  var ngTySimpan=function(){var $=window.jQuery;if(!$||typeof $.getStorage!=='function'||$.getStorage.__ngerti)return false;
+    var web=function(t){return (t==='file'||t==='File')?'webstorage':t;};
+    var g=$.getStorage,s=$.setStorage;
+    $.getStorage=function(k,t){return g.call(this,k,web(t));};$.getStorage.__ngerti=1;
+    if(typeof s==='function'){$.setStorage=function(k,v,t){return s.call(this,k,v,web(t));};}
+    try{if(window.TYRANO&&TYRANO.kag&&TYRANO.kag.config&&TYRANO.kag.config.configSave==='file')TYRANO.kag.config.configSave='webstorage';}catch(e){}
+    return true;};
+  if(document.addEventListener)document.addEventListener('DOMContentLoaded',ngTySimpan,true);
+  var ngTyN=0,ngTyT=setInterval(function(){if(ngTySimpan()||++ngTyN>400)clearInterval(ngTyT);},25);"""
+
+
+# Catatan masalah dari dalam APK (galat JS, file gagal dimuat, keadaan video), dikirim ke pembungkus (OCTAPK.catat)
+# dan bisa dibagikan dari menu NgertiGame "Kirim catatan masalah". Tidak melakukan apa pun tanpa pembungkus.
+JS_CATAT_APK = r"""  var ngLapor=function(s){try{if(window.OCTAPK&&OCTAPK.catat)OCTAPK.catat(String(s).slice(0,600));}catch(e){}};
+  if(window.addEventListener&&typeof document!=='undefined'&&document.addEventListener){
+    window.addEventListener('error',function(e){var t=e&&e.target;
+      if(t&&t!==window&&t.tagName){ngLapor('gagal memuat '+t.tagName+' '+(t.currentSrc||t.src||t.href||'')+(t.error&&t.error.code?' kode '+t.error.code+' '+(t.error.message||''):''));}
+      else if(e){ngLapor('galat '+(e.message||'')+' @'+String(e.filename||'').replace(location.origin,'')+':'+(e.lineno||''));}},true);
+    window.addEventListener('unhandledrejection',function(e){try{ngLapor('promise ditolak: '+((e.reason&&(e.reason.stack||e.reason.message))||e.reason));}catch(x){}});
+    var ngVideo=function(j){return function(e){var t=e.target;if(!t||t.tagName!=='VIDEO')return;
+      var r=t.getBoundingClientRect(),cs=window.getComputedStyle?getComputedStyle(t):{};
+      var atas=document.elementFromPoint?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;
+      ngLapor('video '+j+' '+String(t.currentSrc||t.src||'').replace(location.origin,'')+' '+t.videoWidth+'x'+t.videoHeight+
+        ' kotak='+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+'x'+Math.round(r.height)+
+        ' tampil='+cs.display+'/'+cs.visibility+'/'+cs.opacity+' z='+cs.zIndex+' error='+(t.error?t.error.code:'-')+
+        ' paling atas='+(atas?(atas.tagName+'#'+(atas.id||'')+'.'+String(atas.className||'').slice(0,60)):'-'));};};
+    ['playing','error','stalled','emptied'].forEach(function(j){document.addEventListener(j,ngVideo(j),true);});
+    document.addEventListener('playing',function(e){var t=e.target;if(t&&t.tagName==='VIDEO')setTimeout(function(){ngVideo('1dtk')({target:t});},1000);},true);
+  }"""
+
+
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
-    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){",
-             # plugin yang membaca process.versions sebelum mengecek NW.js (mis. SRD_TranslationEngine) tidak crash.
-             # mainModule.filename wajib ada: main.js MZ (isPathRandomized) membacanya begitu 'process' berupa objek.
-             "  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android',"
-             "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}"]
-    baris.append(JS_REQUIRE_ANDROID)
+    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){", JS_CATAT_APK]
     if engine in ("MV", "MZ"):
+        # Khusus RPG Maker: process & require tiruan agar plugin versi PC (NW.js) tidak menghentikan game.
+        # TyranoScript TIDAK boleh mendapatkannya: dengan require tiruan Tyrano mengira berjalan di NW.js/Electron
+        # (simpanan & jalur file lewat fs) dan berhenti di layar hitam.
+        # plugin yang membaca process.versions sebelum mengecek NW.js (mis. SRD_TranslationEngine) tidak crash.
+        # mainModule.filename wajib ada: main.js MZ (isPathRandomized) membacanya begitu 'process' berupa objek.
+        baris.append("  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android',"
+                     "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}")
+        baris.append(JS_REQUIRE_ANDROID)
         baris.append(JS_MV_PAS_LAYAR)
+    if engine == "TYRANO":
+        baris.append(JS_TYRANO_SIMPAN)
     if engine == "MV" and not ada_m4a:
         # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
         baris.append("  if(window.AudioManager){AudioManager.audioFileExt=function(){return '.ogg';};}")
@@ -2150,7 +2300,7 @@ def _html_layar(layar):
     if layar == "stretch":
         h += ('<style id="ocg-stretch-style">\n'
               "  html, body { margin: 0 !important; padding: 0 !important; width: 100vw !important; height: 100vh !important;"
-              " overflow: hidden !important; background: #000 !important; }\n"
+              " overflow: hidden !important; }\n  html { background: #000 !important; }\n"
               "  #GameCanvas, #UpperCanvas, #GameVideo, #gameCanvas { position: fixed !important; inset: 0 !important;"
               " width: 100vw !important; height: 100vh !important; margin: 0 !important; object-fit: fill !important; }\n"
               "</style>\n"
@@ -2248,8 +2398,10 @@ def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fi
         html = html[:m_head.start()] + blok_head + html[m_head.start():]
     else:
         html = blok_head + html
-    if fix_tile:
-        fix = _html_tile_fix(render if engine in ("MV", "MZ") else "halus").encode()
+    if fix_tile and engine in ("MV", "MZ"):
+        # Hanya RPG Maker (PIXI). Di TyranoScript gaya ini memberi <body> latar hitam yang menutupi video
+        # [bgmovie] (z-index negatif): latar judul jadi hitam, gambar latar lama tertinggal.
+        fix = _html_tile_fix(render).encode()
         m = re.search(rb"<script[^>]*src=[\"'][^\"']*js/main\.js[\"'][^>]*>", html, re.I)
         if not m:
             m = None
@@ -3126,7 +3278,15 @@ def aksi_apk_web(pr, opsi=None):
     print(f"\n== BUAT APK DARI GAME PC: {pr.nama} ==")
     sumber = pr.folder
     kecil = os.path.join(DIR_ANDROID, pr.nama)
-    if os.path.isdir(kecil) and cek_root(kecil):
+    terkemas = not cek_root(pr.folder) and paket_terbongkar(pr.folder)
+    if terkemas:
+        k = cari_kemasan(pr.folder)
+        if k and k[1] == "zip":
+            rapikan_nama_paket(pr, k[0], os.path.join(pr.kerja, "paket"))
+        # game terkemas (package.nw / app.asar): isi game = hasil bongkaran (sudah berisi terjemahan setelah Inject)
+        sumber = terkemas[2]
+        print("  Sumber: isi kemasan game yang sudah dibongkar (Kecilkan ukuran dilewati untuk game terkemas).")
+    elif os.path.isdir(kecil) and cek_root(kecil):
         pakai = opsi.get("sumber")
         if pakai is None:
             pakai = "kecil" if tanya("Pakai salinan hasil Kecilkan ukuran (APK lebih kecil)? (y/n)", "y").lower().startswith("y") else "asli"
@@ -3194,7 +3354,7 @@ def aksi_apk_web(pr, opsi=None):
         print("  [!] Templat pembungkus tidak cocok (nama paket templat tidak ditemukan).")
         return False
     ganti = {"AndroidManifest.xml": man}
-    ikon = buat_ikon_apk(_ikon_game_web(root, sumber), nama_app)
+    ikon = buat_ikon_apk(_ikon_game_web(root, sumber, pr.folder, pr.kerja), nama_app)
     if ikon:
         png = [n for n in z.namelist() if n.startswith("res/") and n.lower().endswith(".png")]
         for n in [n for n in png if os.path.basename(n).lower() == "ikon.png"] or png:   # templat: res/drawable-nodpi*/ikon.png
@@ -3202,6 +3362,7 @@ def aksi_apk_web(pr, opsi=None):
     isi = _bangun_wadah(z, ganti, {})
 
     ada_m4a, n_file, total = False, 0, 0
+    nama_www = []
     buang_audio, hemat_audio = audio_kembar_dibuang(root, pr.engine), 0
     berkas = []                                          # [(path_sumber, rel terhadap root)]
     for akar, ds, fs in os.walk(root):
@@ -3210,7 +3371,7 @@ def aksi_apk_web(pr, opsi=None):
         ds[:] = sorted(d for d in ds if not d.startswith(".") and not (atas and d.lower() in _NWJS_DIR))
         for f in sorted(fs):
             berkas.append((os.path.join(akar, f), f if atas else f"{rel_akar}/{f}"))
-    if sumber != pr.folder:
+    if sumber != pr.folder and not terkemas:      # salinan Kecilkan ukuran: teks/data terbaru dari folder game
         pilih, buang = sumber_segar_android(pr, sumber)
         awal_root = os.path.relpath(root, sumber).replace(os.sep, "/")
         awal_root = "" if awal_root == "." else awal_root + "/"
@@ -3235,6 +3396,8 @@ def aksi_apk_web(pr, opsi=None):
         if atas and (fl.endswith(_NWJS_EXT) or fl in _NWJS_BERKAS):
             continue
         if not atas and rel.split("/")[0].lower() in _NWJS_DIR:
+            continue
+        if rel.lower() in ("resources/app.asar", "resources/app.nw"):
             continue
         if fl in (APK_INFO.lower(), "thumbs.db", "desktop.ini") or fl.endswith((".bak", ".tmp")):
             continue
@@ -3261,9 +3424,20 @@ def aksi_apk_web(pr, opsi=None):
         else:
             m = 0 if os.path.splitext(fl)[1] in _WEB_SIMPAN else 8
             isi.append(lambda n=nama, p=p, m=m, w=wkt: _entri_dari_berkas(n, p, m, w))
+        nama_www.append(rel)
         n_file += 1
         total += os.path.getsize(p)
     isi.append(_entri_baru("assets/www/oct_android.js", _js_android(pr.engine, ada_m4a).encode(), 8, (33, 0)))
+    # game PC dibuat di Windows (nama file tidak membedakan huruf besar/kecil): pembungkus mencari lewat daftar ini
+    # bila "Title.png" diminta tetapi file bernama "title.png" (dulu: 404, latar hitam)
+    peta_nama, ganda = {}, set()
+    for rel in nama_www:
+        k = unicodedata.normalize("NFC", rel).lower()
+        if k in peta_nama and peta_nama[k] != rel:
+            ganda.add(k)
+        peta_nama[k] = rel
+    peta_nama = {k: v for k, v in peta_nama.items() if k not in ganda and k != v}
+    isi.append(_entri_baru("assets/oct_nama.json", json.dumps(peta_nama, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
     if pad_cfg is not None:
         isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
     if menu_cfg is not None:

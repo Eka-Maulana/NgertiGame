@@ -15,6 +15,8 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -48,6 +50,49 @@ public class Utama extends Activity {
     /** Waktu (uptime) mesin tampilan WebView mati; dipakai agar tidak memuat ulang tanpa henti. */
     private final long[] matiTerakhir = new long[3];
     private int matiKe;
+    /** Catatan masalah dari dalam game (galat JS, file tidak ada, video gagal); dibagikan dari menu NgertiGame. */
+    private final java.util.ArrayDeque<String> catatan = new java.util.ArrayDeque<>();
+    private final java.util.HashSet<String> takAda = new java.util.HashSet<>();
+
+    private void catat(String s) {
+        if (s == null) return;
+        synchronized (catatan) {
+            if (catatan.size() >= 400) catatan.pollFirst();
+            catatan.addLast(new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new java.util.Date()) + " " + s);
+        }
+    }
+
+    /** Jembatan untuk menu NgertiGame: kirim catatan game lewat Bagikan (mis. ke aplikasi chat atau file). */
+    private final class Jembatan {
+        @JavascriptInterface
+        public void catat(String s) {
+            if (s != null && s.length() < 4000) Utama.this.catat("[js] " + s);
+        }
+
+        @JavascriptInterface
+        public void bagikanLog() {
+            final StringBuilder b = new StringBuilder();
+            b.append("Catatan game NgertiGame · ").append(getPackageName()).append(" · engine ").append(engine)
+                    .append(" · Android ").append(Build.VERSION.RELEASE).append(" · ").append(Build.MODEL).append("\n");
+            try {
+                b.append("WebView ").append(getPackageManager().getPackageInfo("com.google.android.webview", 0).versionName).append("\n");
+            } catch (Exception ignored) { }
+            synchronized (catatan) {
+                for (String s : catatan) b.append(s).append("\n");
+            }
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("text/plain");
+                    i.putExtra(Intent.EXTRA_SUBJECT, "Catatan game " + getPackageName());
+                    i.putExtra(Intent.EXTRA_TEXT, b.toString());
+                    startActivity(Intent.createChooser(i, "Kirim catatan game"));
+                } catch (Exception e) {
+                    Toast.makeText(Utama.this, "Tidak bisa membagikan catatan", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
 
     @Override
     protected void onCreate(Bundle simpanan) {
@@ -94,7 +139,17 @@ public class Utama extends Activity {
         s.setBuiltInZoomControls(false);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
 
-        web.setWebChromeClient(new WebChromeClient());
+        web.addJavascriptInterface(new Jembatan(), "OCTAPK");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
+                    String sumber = m.sourceId() == null ? "" : m.sourceId().replace(AWAL, "");
+                    catat("[" + m.messageLevel().name().toLowerCase(Locale.ROOT) + "] " + m.message() + " (" + sumber + ":" + m.lineNumber() + ")");
+                }
+                return false;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -174,9 +229,43 @@ public class Utama extends Activity {
     /** Sajikan assets/www/<path>; 404 bila tidak ada (game memang sering mencoba beberapa nama file).
      *  Media (video/audio) mendukung permintaan Range -> 206 Partial Content, agar cutscene bisa diputar,
      *  dilompati dan diulang (Chromium meminta potongan file, termasuk "bytes=-N" untuk ekor mp4). */
+    /** Nama asli aset bila game meminta dengan huruf besar/kecil berbeda (game PC dibuat di Windows, yang tidak
+     *  membedakannya). Daftar assets/oct_nama.json: nama huruf kecil (NFC) -> nama sebenarnya. */
+    private Map<String, String> petaNama;
+
+    private String namaAsli(String path) {
+        if (petaNama == null) {
+            petaNama = new HashMap<>();
+            try (InputStream i = getAssets().open("oct_nama.json")) {
+                JSONObject o = new JSONObject(new String(bacaSemua(i), "UTF-8"));
+                java.util.Iterator<String> k = o.keys();
+                while (k.hasNext()) {
+                    String a = k.next();
+                    petaNama.put(a, o.getString(a));
+                }
+            } catch (Exception ignored) { }
+        }
+        String p = path.startsWith("/") ? path.substring(1) : path;
+        String kunci = java.text.Normalizer.normalize(p, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+        String asli = petaNama.get(kunci);
+        return asli != null ? asli : kunci;
+    }
+
+    private static boolean adaAset(android.content.res.AssetManager am, String rel) {
+        try (InputStream i = am.open(rel)) {
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private WebResourceResponse berkas(String path, Map<String, String> minta) {
         if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
         String rel = "www" + path;
+        if (!adaAset(getAssets(), rel)) {
+            String lain = "www/" + namaAsli(path);
+            if (!lain.equals(rel) && adaAset(getAssets(), lain)) rel = lain;
+        }
         Map<String, String> kepala = new HashMap<>();
         kepala.put("Access-Control-Allow-Origin", "*");
         kepala.put("Cache-Control", "no-cache");
@@ -188,12 +277,18 @@ public class Utama extends Activity {
         }
         try {
             InputStream i = getAssets().open(rel, android.content.res.AssetManager.ACCESS_STREAMING);
+            // TyranoScript: [bgmovie] (video latar judul/adegan) tidak tampil bila dijawab 206 Partial Content dari sini;
+            // dijawab utuh (200) seperti Uji main di aplikasi, yang memutarnya dengan benar.
+            if ("TYRANO".equals(engine)) range = null;
             if (range == null || !range.startsWith("bytes=")) {
-                if (media(path)) kepala.put("Accept-Ranges", "bytes");
+                if (media(path) && !"TYRANO".equals(engine)) kepala.put("Accept-Ranges", "bytes");
                 return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);
             }
-            long total = panjang(rel, i);
-            if (total <= 0) return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);
+            long total = panjang(rel);
+            if (total <= 0) {   // aset terkompresi: panjangnya tidak diketahui pasti -> kirim utuh (200), bukan potongan salah
+                if (media(path)) kepala.put("Accept-Ranges", "none");
+                return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);
+            }
             String spek = range.substring(6).split(",")[0].trim();
             long awal, akhir;
             int strip = spek.indexOf('-');
@@ -231,6 +326,9 @@ public class Utama extends Activity {
             kepala.put("Content-Length", String.valueOf(n));
             return new WebResourceResponse(jenis(path), null, 206, "Partial Content", kepala, new Terbatas(j, n));
         } catch (Exception e) {
+            boolean baru;
+            synchronized (takAda) { baru = takAda.size() < 300 && takAda.add(path); }
+            if (baru && !path.endsWith("favicon.ico")) catat("[404] " + path);
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", kepala,
                     new ByteArrayInputStream(new byte[0]));
         }
@@ -241,16 +339,12 @@ public class Utama extends Activity {
         return t.startsWith("video/") || t.startsWith("audio/");
     }
 
-    /** Ukuran aset: dari descriptor (aset tanpa kompresi) atau sisa stream. */
-    private long panjang(String rel, InputStream i) {
+    /** Ukuran aset tanpa kompresi (dari descriptor); -1 untuk aset terkompresi (available() bukan ukuran utuh). */
+    private long panjang(String rel) {
         try (android.content.res.AssetFileDescriptor fd = getAssets().openFd(rel)) {
             return fd.getLength();
         } catch (Exception ignored) { }
-        try {
-            return i.available();
-        } catch (Exception e) {
-            return -1;
-        }
+        return -1;
     }
 
     /** Stream yang berhenti setelah n byte (badan respons 206). */
@@ -296,7 +390,8 @@ public class Utama extends Activity {
             case "mp3": return "audio/mpeg";
             case "wav": return "audio/wav";
             case "opus": return "audio/ogg";
-            case "mp4": return "video/mp4";
+            case "mp4": case "m4v": return "video/mp4";
+            case "mov": return "video/quicktime";
             case "webm": return "video/webm";
             case "ogv": return "video/ogg";
             case "wasm": return "application/wasm";

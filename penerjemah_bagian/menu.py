@@ -355,17 +355,22 @@ def dari_apk(pr):
 def jalankan_semua(pr, tanya_kemas=True):
     t0 = time.time()
     apk = dari_apk(pr)
-    n = 4 if apk else 3
+    n = 5 if apk else 4
     UI.tahap(1, n, "Ekstrak")
     pr._otomatis = True                         # pertanyaan yang sudah pernah dijawab tidak diulang
     if not aksi_ekstrak(pr):
         return
-    UI.tahap(2, n, "Terjemahkan")
+    UI.tahap(2, n, "Istilah & ringkasan cerita")
+    siapkan_istilah_ringkasan(pr)               # dilewati bila ringkasan sudah ada dan semua istilah sudah dikunci
+    if BERHENTI.is_set():
+        print("\nDihentikan sebelum menerjemahkan.")
+        return
+    UI.tahap(3, n, "Terjemahkan")
     terjemah(pr)
     if BERHENTI.is_set():                       # dihentikan pengguna: jangan lanjut Inject setengah jadi
         print("\nDihentikan sebelum Inject. Progres terjemahan tersimpan; jalankan lagi untuk melanjutkan.")
         return
-    UI.tahap(3, n, "Inject")
+    UI.tahap(4, n, "Inject")
     pr.hasil_inject = None
     pr._jalankan_semua = True
     try:
@@ -374,14 +379,14 @@ def jalankan_semua(pr, tanya_kemas=True):
         pr._jalankan_semua = False
     gagal = masalah_inject(pr, ok_inject)
     if apk and not gagal:
-        UI.tahap(4, n, "Kemas APK")
+        UI.tahap(5, n, "Kemas APK")
         if tanya_kemas and tanya("Cek hasil di editor dulu sebelum dikemas? (y = berhenti di sini, kemas nanti lewat menu K)",
                                  "n").lower().startswith("y"):
             print("Silakan cek di editor, lalu Inject (3) dan Kemas APK (K).")
         elif not aksi_kemas_apk(pr):
             gagal = "Kemas APK tidak menghasilkan APK baru (lihat pesan di atas)."
     elif apk:
-        print(f"\nTahap 4/{n} (Kemas APK) tidak dijalankan: belum ada file game yang berubah.")
+        print(f"\nTahap 5/{n} (Kemas APK) tidak dijalankan: belum ada file game yang berubah.")
     if gagal:
         print(f"\n[!] BELUM SELESAI: {gagal}")
         if os.environ.get("PENERJEMAH_APLIKASI"):

@@ -100,7 +100,19 @@ assert gt["cg"] and gt["sf"] == {"kaisou_01": 1, "cg_02": True, "omake_open": "o
 shutil.move(os.path.join(TY, "tyrano"), os.path.join(R, "_tyrano_simpan"))
 assert P.galeri_web(TY, "TYRANO") == {"sf": {"kaisou_01": 1, "cg_02": True, "omake_open": "on"}}
 shutil.move(os.path.join(R, "_tyrano_simpan"), os.path.join(TY, "tyrano"))
-print("  ok: galeri CG TyranoScript")
+# TyranoBuilder: makro tb_replay / tb_cg menulis sf.replay_id / sf.cg_id
+TB = os.path.join(R, "TyranoBuilder")
+tulis(os.path.join(TB, "data", "scenario", "system", "builder.ks"),
+      "[macro name=\"tb_replay\"]\n[iscript]\nsf.replay_id[mp.id] = \"on\";\n[endscript]\n[endmacro]\n"
+      "[macro name=\"tb_cg\"]\n[iscript]\nsf.cg_id[mp.id] = \"on\";\n[endscript]\n[endmacro]\n")
+tulis(os.path.join(TB, "data", "scenario", "replay1.ks"),
+      "[tb_replay_image_button  graphic=\"a.png\"  storage=\"scene1_1.ks\"  id=\"scene1\"  ]\n"
+      "[tb_replay_image_button  graphic=\"b.png\"  storage=\"scene2_1.ks\"  id=\"scene2\"  ]\n")
+tulis(os.path.join(TB, "data", "scenario", "scene1_1.ks"), "[tb_replay_start  ]\n[tb_replay  id=\"scene1\"  ]\n[tb_cg id=\"cg01\"]\n")
+assert P.galeri_builder_tyrano(TB) == {"cg_id": {"cg01": "on"}, "replay_id": {"scene1": "on", "scene2": "on"}}, P.galeri_builder_tyrano(TB)
+assert "2 replay" in P.ringkas_menu_ringan({"galeri": P.galeri_web(TB, "TYRANO")})
+assert P.galeri_builder_tyrano(TY) == {}
+print("  ok: galeri CG TyranoScript (juga replay/CG TyranoBuilder)")
 
 # ---------- sisipan index.html: idempoten, bisa dicabut, aman dari </script> ----------
 html = open(os.path.join(www, "index.html"), "rb").read()
@@ -261,6 +273,12 @@ r = k.g.__OCG_MENU__.bukaGaleri();
 const sf2 = ty2.TYRANO.kag.variable.sf;
 cek(r.ok && sf2.cg_02 === true && sf2.omake_open === 'on' && simpanSf === 2 && /2 flag galeri/.test(r.pesan), 'flag galeri Tyrano: ' + r.pesan);
 cek(/sudah terbuka/.test(k.g.__OCG_MENU__.bukaGaleri().pesan), 'flag galeri Tyrano kedua kali');
+// TyranoBuilder: sf.replay_id / sf.cg_id = {id: "on"}
+const ty3 = { TYRANO: { kag: { variable: { sf: { replay_id: { scene1: 'on' } } }, saveSystemVariable: () => { simpanSf++; } } } };
+k = konteks({ engine: 'TYRANO', gold: false, fpsCap: false, capAwal: 0, galeri: { peta: { replay_id: { scene1: 'on', scene2: 'on' }, cg_id: { cg1: 'on' } } } }, ty3);
+r = k.g.__OCG_MENU__.bukaGaleri();
+const sf3 = ty3.TYRANO.kag.variable.sf;
+cek(r.ok && sf3.replay_id.scene2 === 'on' && sf3.cg_id.cg1 === 'on' && /2 replay\/CG/.test(r.pesan), 'TyranoBuilder replay: ' + r.pesan);
 // --- cheat MV: hanya di dalam game, god mode menjaga HP/MP, tembus, pulihkan, +10 level sampai batas ---
 mv = mesinRPGM('MV');
 function aktor(lv) {

@@ -110,6 +110,8 @@ def siapkan(root, dir_bin="", penanda=None):
     _pasang_tampilan()
     os.makedirs(P.KERJA, exist_ok=True)
     P.muat_pengaturan()
+    if P.SET.get("bahasa_sumber") in P.BAHASA_SUMBER and not P.SET.get("saring_bahasa"):
+        P.SET["saring_bahasa"] = True          # bahasa asal yang dipilih sebelum penyaringan ikut menyala di aplikasi
     if not os.path.exists(P.FILE_SET):
         P.simpan_pengaturan()
     global _PINDAH_GAME
@@ -219,8 +221,9 @@ def atur_sapaan(nyala):
 def atur_bahasa_sumber(v):
     v = str(v or "").strip().capitalize()
     P.SET["bahasa_sumber"] = v if v in P.BAHASA_SUMBER else "otomatis"
-    if P.SET["bahasa_sumber"] == "otomatis":
-        P.SET["saring_bahasa"] = False
+    # bahasa asal dipilih = hanya bahasa itu yang diterjemahkan; teks berbahasa lain (mis. sisa kalimat Jepang di game
+    # Inggris) dibiarkan apa adanya. Dulu pilihan ini di aplikasi tidak menyalakan penyaringan.
+    P.SET["saring_bahasa"] = P.SET["bahasa_sumber"] != "otomatis"
     P.simpan_pengaturan()
     return {"bahasa_sumber": P.SET["bahasa_sumber"]}
 
@@ -1748,7 +1751,75 @@ def kirim_log(info_hp=None):
             pass
         for _, g, e in sorted(logs, reverse=True)[:5]:
             z.writestr(f"game/{g}/error.log", sensor(P._baca(e, encoding="utf-8", errors="replace")[-100000:]))
+        try:
+            _laporan_game_terakhir(z, sensor)
+        except Exception:
+            P.catat_galat_diam()
     return {"path": path, "ukuran": os.path.getsize(path)}
+
+
+def _laporan_game_terakhir(z, sensor):
+    """Untuk game yang terakhir dikerjakan: daftar file isi game (nama & ukuran), file yang diminta game tetapi
+    tidak ada saat Uji main, dan skrip pembuka (game HTML5). Membantu mencari layar/gambar hitam."""
+    calon = []
+    for nama, folder, d in P.daftar_game():
+        kerja = os.path.join(P.KERJA, P.aman_nama(nama))
+        try:
+            calon.append((os.path.getmtime(kerja), nama, folder, d))
+        except OSError:
+            pass
+    if not calon:
+        return
+    _, nama, folder, d = max(calon, key=lambda x: x[0])
+    root = d.get("root") or folder
+    akar = f"game_terakhir/{P.aman_nama(nama)}"
+    baris, n = [f"# {nama} · engine {d.get('engine')} · akar {os.path.relpath(root, P.KERJA) if root.startswith(P.KERJA) else 'folder game'}"], 0
+    for a, ds, fs in os.walk(root):
+        ds[:] = sorted(x for x in ds if not x.startswith(("_", ".")))
+        for f in sorted(fs):
+            p = os.path.join(a, f)
+            try:
+                baris.append(f"{os.path.relpath(p, root).replace(os.sep, '/')}\t{os.path.getsize(p)}")
+            except OSError:
+                continue
+            n += 1
+            if n >= 20000:
+                break
+        if n >= 20000:
+            baris.append("... (dipotong)")
+            break
+    z.writestr(f"{akar}/daftar_file.txt", "\n".join(baris))
+    ta = os.path.join(P.KERJA, P.aman_nama(nama), "_uji_main", "tidak_ada.txt")
+    if os.path.isfile(ta):
+        z.writestr(f"{akar}/uji_main_tidak_ada.txt", P._baca(ta, encoding="utf-8", errors="replace")[-100000:])
+    if d.get("engine") in P.MESIN_WEB:
+        ambil = ["index.html", "data/system/Config.tjs", "data/scenario/first.ks", "data/scenario/title.ks",
+                 "data/scenario/title_screen.ks", "data/scenario/make.ks", "js/plugins.js", "data/System.json"]
+        for rel in ambil:
+            p = root
+            for bag in rel.split("/"):
+                p = P.ci(p, bag) if p else None
+            if p and os.path.isfile(p) and os.path.getsize(p) < 300000:
+                z.writestr(f"{akar}/{rel}", sensor(P._baca(p, encoding="utf-8", errors="replace")))
+    if d.get("engine") == "TYRANO":                  # semua skenario & pengaturan (nama file judul tiap game berbeda)
+        total = 0
+        for sub in ("data/scenario", "data/system"):
+            dd = root
+            for bag in sub.split("/"):
+                dd = P.ci(dd, bag) if dd else None
+            if not dd or not os.path.isdir(dd):
+                continue
+            for a, ds, fs in os.walk(dd):
+                ds.sort()
+                for f in sorted(fs):
+                    if not f.lower().endswith((".ks", ".tjs")):
+                        continue
+                    p = os.path.join(a, f)
+                    rel = os.path.relpath(p, root).replace(os.sep, "/")
+                    if rel in ambil or total > 3 * 1048576:
+                        continue
+                    total += os.path.getsize(p)
+                    z.writestr(f"{akar}/{rel}", sensor(P._baca(p, encoding="utf-8", errors="replace")))
 
 
 # ---------------------------------------------------------------- uji main (MV/MZ/Tyrano) di dalam aplikasi
@@ -1769,7 +1840,7 @@ def uji_main_siap(folder, target=None, mode=""):
     pr = _pr_data(folder)
     if pr.engine not in P.MESIN_WEB:
         raise RuntimeError("Uji main hanya untuk RPG Maker MV/MZ dan TyranoScript.")
-    r = P.cek_root(pr.folder)
+    r = P.cek_root(pr.folder) or P.paket_terbongkar(pr.folder)       # game terkemas: isi hasil bongkaran
     root = r[2] if r and r[0] == pr.engine else None
     if not root or not P.ci(root, "index.html"):
         raise RuntimeError("index.html game tidak ditemukan (game mungkin masih terkemas).")
@@ -1781,6 +1852,10 @@ def uji_main_siap(folder, target=None, mode=""):
             break
     timpa = os.path.join(pr.kerja, "_uji_main")
     os.makedirs(timpa, exist_ok=True)
+    try:
+        os.remove(os.path.join(timpa, "tidak_ada.txt"))     # daftar file yang tidak ada: hanya sesi ini
+    except OSError:
+        pass
     pratinjau = mode == "pratinjau"
     try:
         P.proses_sesi_uji(pr)                         # sisa sesi sebelumnya yang belum diolah
@@ -2161,9 +2236,13 @@ def atur_mesin(opsi):
     for k in ("deepl_key", "google_key"):
         if k in o:
             v = P.bersihkan_key(o[k] or "")
-            if v and len(v) < 20:
+            if not v:                                   # dulu kolom kosong + Simpan diam-diam menghapus key
+                raise ValueError("Tempel key dulu. Untuk menghapus key yang tersimpan, tekan Hapus key.")
+            if len(v) < 20:
                 raise ValueError("Itu bukan API key (terlalu pendek). Salin seluruh key lalu tempel.")
             S[k] = v
+    if o.get("hapus_key") in ("deepl_key", "google_key"):
+        S[o["hapus_key"]] = ""
     if "batas" in o:
         b = dict(S.get("mesin_batas_harian") or {})
         for m, v in (o["batas"] or {}).items():

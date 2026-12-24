@@ -473,8 +473,22 @@ def terjemah_mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jeni
         kd = (jenis or [None] * len(teks_list))[k]
         if kd in JENIS_PENDEK and "\n" not in asli.strip():
             t = _rapikan_pendek(asli, t)
+        # diperiksa seperti hasil AI: istilah wajib yang muncul di asli harus ada di hasil (token istilah yang
+        # dibuang/diubah mesin, atau istilah yang tidak terkunci karena terpotong kode) -> ditolak, baris diserahkan ke AI
+        if ok and ist and istilah_mesin_hilang(asli, t, ist):
+            ok = False
         hasil.append((t, ok and tag_sama(asli, t, pola)))
     return hasil
+
+
+def istilah_mesin_hilang(asli, tl, ist):
+    """Istilah wajib yang muncul di teks asli tetapi terjemahannya (atau teks aslinya bila 'tetap') tidak ada di hasil."""
+    lo = (tl or "").lower()
+    for a, t in istilah_relevan(asli, ist, 40):
+        t = (t or "").strip()
+        if len(a.strip()) >= 2 and t and t.lower() not in lo:
+            return a
+    return None
 
 
 def hasil_mesin_layak(asli, tl, sumber):
@@ -638,11 +652,13 @@ def isi_dengan_mesin(pr, kind_pendek=False):
     es = data["entries"]
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)
+    ist_utuh = baca_istilah(pr)
     pilih = []
     for i, e in enumerate(es):
         o = e.get("original") or ""
         if not o.strip() or (e.get("translation") or "").strip() or e.get("dilewati") or e.get("lain") \
-                or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o):
+                or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
+                or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
             continue
         if kind_pendek and not (e.get("kind") in ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
                                 and _vis_len(o) <= 24 and "\n" not in o.strip()):
@@ -732,12 +748,13 @@ def kembar_dengan_mesin(pr):
     es = data["entries"]
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)
+    ist_utuh = baca_istilah(pr)
     kel = {}
     for i, e in enumerate(es):
         o = e.get("original") or ""
         if not o.strip() or (e.get("translation") or "").strip() or e.get("dilewati") or e.get("lain") \
                 or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
-                or "\n" in o.strip():
+                or "\n" in o.strip() or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
             continue
         kd = e.get("kind")
         if kd in JENIS_PENDEK and _vis_len(o) <= KEMBAR_PENDEK_MENU:
@@ -1444,6 +1461,102 @@ def ringkas_mutu(entries, istilah, pola, sjis=False):
     return hasil
 
 
+def istilah_kosong(pr):
+    """Istilah di istilah.txt yang terjemahannya belum diisi (baris 'asli =' kosong)."""
+    p = file_istilah(pr)
+    if not os.path.exists(p):
+        return []
+    out = []
+    with open(p, encoding="utf-8-sig") as f:
+        for b in f.read().splitlines():
+            if "=" in b and not b.strip().startswith("#"):
+                a, t = b.split("=", 1)
+                if a.strip() and not t.strip():
+                    out.append(a.strip())
+    return out
+
+
+def terjemahkan_istilah_kosong(pr, pola, cerita=""):
+    """Isi istilah yang masih kosong dengan AI, memakai ringkasan cerita & tokoh sebagai konteks (siapa tokoh perempuan,
+    apa sebuah item), lalu tulis ke istilah.txt (baris lain tidak diubah). -> jumlah yang terisi."""
+    kosong = istilah_kosong(pr)
+    if not kosong:
+        return 0
+    isi = {}
+    for mulai in range(0, len(kosong), 80):
+        bagian = kosong[mulai:mulai + 80]
+        ids = {n + 1: o for n, o in enumerate(bagian)}
+        prompt = ((("RINGKASAN CERITA & TOKOH (konteks):\n" + cerita[:1500] + "\n\n") if cerita else "")
+                  + f"Terjemahkan nama/istilah game berikut ke {nama_tujuan()} singkat. Nama orang ditulis Latin/Romaji, "
+                  "jangan diartikan; nama yang memang dibiarkan persis seperti aslinya ditulis '='. Kata biasa, nama "
+                  "item, skill, status, dan menu (mis. Attack, Defense, Poison) DITERJEMAHKAN, jangan disalin. "
+                  "Balas HANYA 'ID|terjemahan', satu baris per ID.\n\n"
+                  + "\n".join(f"{n}|{o}" for n, o in ids.items()))
+        siapkan_kolam()
+        teks, _label, st = panggil_ai(prompt, suhu=0.2)
+        if st != "OK":
+            print("[Info] AI tidak tersedia; istilah yang belum terisi dibiarkan kosong untuk kamu isi.")
+            break
+        for n, tl in parse_balasan(teks, set(ids)).items():
+            tl = tl.strip()
+            if tl == "=" or (tl and tl != ids[n].strip() and tag_sama(ids[n], tl, pola)):
+                isi[ids[n]] = tl
+    if not isi:
+        return 0
+    p = file_istilah(pr)
+    with open(p, encoding="utf-8-sig") as f:
+        baris = f.read().splitlines()
+    for k, b in enumerate(baris):
+        if "=" in b and not b.strip().startswith("#"):
+            a, t = b.split("=", 1)
+            if a.strip() in isi and not t.strip():
+                baris[k] = f"{a.strip()} = {isi[a.strip()]}"
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("\n".join(baris) + "\n")
+    return len(isi)
+
+
+def siapkan_istilah_ringkasan(pr):
+    """Alur otomatis (Jalankan semua): sebelum menerjemahkan,
+    1) daftar istilah diambil (teks asli saja), 2) ringkasan cerita & tokoh dibuat dengan daftar itu sebagai bahan,
+    3) istilah diterjemahkan dengan ringkasan sebagai konteks lalu dikunci (atau dibiarkan seperti aslinya).
+    Langkah yang sudah ada dilewati: ringkasan yang sudah dibuat tidak diulang, istilah yang sudah terisi tidak diubah.
+    Bila ringkasan sudah ada dan semua istilah sudah terisi, langsung ke terjemahan. -> ringkasan teks per langkah."""
+    data = muat_entries(pr)
+    if not data:
+        return []
+    es, pola = data["entries"], pola_engine(pr)
+    bahasa = bahasa_efektif(es)
+    if bahasa == bahasa_tujuan():
+        return []                                      # bahasa asal = tujuan (cukup dipoles): tidak ada istilah/ringkasan
+    ada_ring = os.path.exists(file_ringkas(pr))
+    if ada_ring and os.path.exists(file_istilah(pr)) and baca_istilah(pr) and not istilah_kosong(pr):
+        print("Ringkasan cerita & istilah wajib sudah lengkap: langsung menerjemahkan.")
+        return ["ringkasan & istilah sudah lengkap, dilewati"]
+    hasil = []
+    n_usul, _ = usulkan_istilah(pr, es, pola, pakai_ai=False)
+    if n_usul:
+        print(f"Istilah: {n_usul} nama/item/skill dicatat (teks asli; diterjemahkan setelah ringkasan).")
+        hasil.append(f"{n_usul} istilah baru dicatat")
+    if not ada_ring and SET.get("analisis_awal", "tanya") != "mati":
+        siapkan_kolam()
+        bahan = [a for a, _t in baca_istilah(pr)] + istilah_kosong(pr)
+        if analisis_awal(pr, es, bahasa, "otomatis", istilah_bahan=bahan):
+            hasil.append("ringkasan cerita & tokoh dibuat")
+    elif ada_ring:
+        hasil.append("ringkasan sudah ada, dipakai")
+    if istilah_kosong(pr):
+        siapkan_kolam()
+        cerita, _tokoh = baca_ringkasan(pr)
+        n = terjemahkan_istilah_kosong(pr, pola, "" if (cerita or "").strip() == "CERITA: -" else cerita)
+        sisa = len(istilah_kosong(pr))
+        print(f"Istilah: {n} diterjemahkan dengan konteks ringkasan dan dikunci"
+              + (f"; {sisa} belum terisi (isi sendiri di Istilah wajib)." if sisa else "."))
+        if n:
+            hasil.append(f"{n} istilah diterjemahkan & dikunci")
+    return hasil
+
+
 def usulkan_istilah(pr, entries, pola, pakai_ai=False):
     """Tambahkan usulan istilah (nama tokoh/item/skill, teks pendek) ke istilah.txt tanpa menghapus isi lama."""
     ada = {a.lower() for a, _ in baca_istilah(pr)}
@@ -1462,6 +1575,10 @@ def usulkan_istilah(pr, entries, pola, pakai_ai=False):
             continue
         if not HURUF.search(o) or bukan_teks(o) or pola.sub("", o).strip() == "":
             continue
+        # bukan istilah: pesan/kalimat (berkode %1, \\V[1], berakhiran tanda seru/titik/tanya) atau teks berbahasa lain
+        # (mis. sisa pesan Jepang 'は%1を唱えた！' di game Inggris). Dulu ikut diusulkan lalu dikunci seluruh barisnya.
+        if re.search(r"%\d|\\[A-Za-z]+\[|[!！?？。]\s*$|\.\s*$", o) or bukan_bahasa_sumber(pola.sub(" ", o)):
+            continue
         if o.lower() in ada or o in kandidat:
             continue
         t = e["translation"].strip()
@@ -1477,7 +1594,9 @@ def usulkan_istilah(pr, entries, pola, pakai_ai=False):
             bagian = kosong[mulai:mulai + 80]
             ids = {n + 1: o for n, o in enumerate(bagian)}
             prompt = (f"Terjemahkan nama/istilah game berikut ke {nama_tujuan()} singkat. Nama orang ditulis Latin/Romaji, "
-                      "jangan diartikan. Balas HANYA 'ID|terjemahan', satu baris per ID.\n\n"
+                      "jangan diartikan; nama yang memang dibiarkan persis seperti aslinya ditulis '='. Kata biasa, nama "
+                      "item, skill, status, dan menu (mis. Attack, Defense, Poison) DITERJEMAHKAN, jangan disalin. "
+                      "Balas HANYA 'ID|terjemahan', satu baris per ID.\n\n"
                       + "\n".join(f"{n}|{o}" for n, o in ids.items()))
             siapkan_kolam()
             teks, _label, st = panggil_ai(prompt, suhu=0.2)
@@ -1485,9 +1604,16 @@ def usulkan_istilah(pr, entries, pola, pakai_ai=False):
                 print("[Info] AI tidak tersedia; sisanya dibiarkan kosong untuk kamu isi.")
                 break
             for n, tl in parse_balasan(teks, set(ids)).items():
-                if tag_sama(ids[n], tl, pola):
+                tl = tl.strip()
+                if tl == "=":
+                    kandidat[ids[n]] = "="               # AI sengaja membiarkan nama ini
+                    isi_ai += 1
+                elif tl and tl != ids[n].strip() and tag_sama(ids[n], tl, pola):
                     kandidat[ids[n]] = tl
                     isi_ai += 1
+                # salinan persis teks asli (model cadangan yang hanya menyalin) tidak dianggap 'tetap seperti aslinya':
+                # dibiarkan kosong agar kata biasa tidak ikut terkunci
+
     if not lama:
         lama = KEPALA_ISTILAH + "\n"
     with open(p, "w", encoding="utf-8") as f:

@@ -248,7 +248,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     </div>
     <div class="hp">
       <div class="jd">GameKu</div>
-      <div class="kr ut tanda" data-t="2"><span class="bl">⚡</span><span><b>Terjemahkan otomatis</b><small>ambil teks → terjemahkan → masukkan</small></span></div>
+      <div class="kr ut tanda" data-t="2"><span class="bl">⚡</span><span><b>Terjemahkan otomatis</b><small>ambil teks → istilah &amp; ringkasan → terjemahkan → masukkan</small></span></div>
       <div class="kr" style="display:block"><b>Menerjemahkan dengan AI</b>
         <div class="pb"><i></i></div><small>62% · 620/1000 teks · sisa ±4 menit</small></div>
       <div style="display:flex;gap:6px"><span class="tb r tanda" data-t="!" style="flex:1;text-align:center">Hentikan</span></div>
@@ -352,10 +352,21 @@ details p{margin:8px 0 0 18px;font-size:15px}
         <li>Ketuk istilah yang berwarna kuning untuk mengisi terjemahannya. Atau pakai <b>Cari usulan + isi dengan AI</b>.</li>
         <li>Centang <b>Biarkan persis seperti aslinya</b> untuk nama yang tidak boleh diubah.</li>
         <li>Ketuk istilah untuk mengubah atau <b>Hapus</b>.</li>
+        <li>Tekan <b>Pilih beberapa</b> untuk memilih banyak istilah sekaligus (ada <b>Pilih semua</b>), lalu <b>Samakan dengan asli</b> atau <b>Hapus</b>.</li>
       </ol>
     </div>
   </div>
   <p><b>Ringkasan cerita &amp; tokoh</b> (di bawah daftar istilah) dibuat AI di awal: inti cerita, hubungan tokoh, dan cara bicara tiap tokoh (aku-kamu atau saya-Anda). AI membacanya saat menerjemahkan supaya gaya bicara tokoh konsisten. Kamu bisa membacanya dan mengubahnya.</p>
+  <h3>Urutan di Terjemahkan otomatis</h3>
+  <ol class="lk">
+    <li><b>Ambil teks</b> dari file game.</li>
+    <li><b>Catat istilah</b>: nama tokoh, item, dan skill dimasukkan ke daftar, masih dalam bahasa aslinya.</li>
+    <li><b>Buat ringkasan cerita &amp; tokoh</b>, dengan daftar istilah tadi sebagai bahan.</li>
+    <li><b>Terjemahkan istilah</b> dengan ringkasan sebagai konteks (misalnya siapa tokoh perempuan, apa sebuah item), lalu <b>kunci</b>. Nama yang dibiarkan seperti aslinya ikut dikunci.</li>
+    <li><b>Terjemahkan</b> semua kalimat dan periksa hasilnya, lalu <b>Masukkan ke game</b>.</li>
+  </ol>
+  <p>Kalau ringkasan sudah kamu buat dan semua istilah sudah terisi, langkah 2 sampai 4 dilewati dan aplikasi langsung menerjemahkan. Ringkasan yang sudah ada tidak diulang, dan istilah yang sudah terisi tidak diubah; yang masih kosong saja yang diisi. Cara manual (langkah 1, 2, 3 satu per satu) tetap seperti biasa.</p>
+  <p>Istilah yang dikunci <b>tetap seperti aslinya</b> benar-benar dipertahankan: kalimat yang memuatnya diperiksa, dan baris yang seluruhnya berupa istilah itu tidak dikirim ke AI atau Google/DeepL. Bila <b>Bahasa asal</b> dipilih di Pengaturan (bukan Otomatis), teks berbahasa lain dibiarkan apa adanya.</p>
   <h3>Cek mutu</h3>
   <p>Aplikasi memeriksa semua kalimat dan mengelompokkan yang mencurigakan:</p>
   <table>
