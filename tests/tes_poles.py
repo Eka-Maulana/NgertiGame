@@ -318,5 +318,14 @@ with contextlib.redirect_stdout(io.StringIO()) as o9:
     P.poles_terjemahan(pr9)
 m9 = re.search(r"(\d+) baris, (\d+) permintaan", o9.getvalue())
 assert m9 and int(m9.group(1)) == 90 and int(m9.group(2)) <= 2, o9.getvalue()[:400]
-ok("jeda Poles: jatah token per menit dijaga, batas Gemini tidak dipercepat, berkas kecil digabung jadi sedikit permintaan")
+# OpenRouter: hulu penuh -> model itu di semua key istirahat; batas akun -> semua model key itu istirahat
+k10 = P.Kolam()
+k10.kombinasi = [kombi("openrouter", "R1", "a:free", 0), kombi("openrouter", "R1", "b:free", 1),
+                 kombi("openrouter", "R2", "a:free", 2)]
+k10.dingin_or(k10.kombinasi[0], "model", 25)
+assert set(k10.cooldown) == {"R1:a:free", "R2:a:free"}
+k10.cooldown.clear()
+k10.dingin_or(k10.kombinasi[0], "akun", 15)
+assert set(k10.cooldown) == {"R1:a:free", "R1:b:free"} and k10.key_next["R1"] > _t.time() + 10
+ok("jeda Poles: jatah token per menit dijaga, batas Gemini tidak dipercepat, OpenRouter (hulu/akun) diistirahatkan tepat, berkas kecil digabung")
 print("LULUS")

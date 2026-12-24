@@ -597,6 +597,17 @@ class Kolam:
                 self.cooldown[c["id"]] = max(self.cooldown.get(c["id"], 0),
                                              sekarang + max(5.0, _durasi(h.get("x-ratelimit-reset-requests"))))
 
+    def dingin_or(self, c, lingkup, detik):
+        """OpenRouter: 'model' = model ini di semua key istirahat (hulunya penuh); 'akun' = semua model key ini."""
+        with _kunci:
+            t = time.time() + detik
+            for x in self.kombinasi:
+                if x["prov"] == c["prov"] and ((lingkup == "model" and x["model"] == c["model"])
+                                               or (lingkup == "akun" and x["key"] == c["key"])):
+                    self.cooldown[x["id"]] = max(self.cooldown.get(x["id"], 0), t)
+            if lingkup == "akun":
+                self.key_next[c["key"]] = max(self.key_next.get(c["key"], 0.0), t)
+
     def dingin(self, c, detik):
         with _kunci:
             self.cooldown[c["id"]] = time.time() + detik
@@ -1381,6 +1392,17 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     return None, None, "BLOK"          # batch kebesaran untuk model ini: pemanggil membelahnya
                 else:                                   # limit per menit: naikkan fase jeda KOMBINASI INI saja
                     catat_galat(c, "dibatasi per menit")
+                    if c.get("prov") == "openrouter" and hasattr(kolam, "dingin_or"):
+                        # OpenRouter gratis: batas 20 permintaan/menit per AKUN (semua model satu key), atau model
+                        # gratis yang dibatasi penyedia hulunya (bukan salah laju kita): istirahatkan yang tepat, model
+                        # lain tetap jalan, dan jeda yang dipelajari tidak diperlambat untuk seterusnya
+                        ra = tunggu_dari(low)
+                        if "upstream" in low:
+                            kolam.dingin_or(c, "model", max(ra or 0, 25.0))
+                            continue
+                        if "per-min" in low or "per min" in low or "requests per minute" in low:
+                            kolam.dingin_or(c, "akun", max(ra or 0, 15.0))
+                            continue
                     soal_token = bool(re.search(r"tokens? per minute|\btpm\b|input_token|token_count|tokens_per", low))
                     if soal_token and hasattr(kolam, "ajari_tpm"):
                         m_lim = (re.search(r"tokens? per minute[^0-9]{0,40}?limit\W{0,3}(\d{3,})", low)
