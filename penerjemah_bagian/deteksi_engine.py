@@ -139,8 +139,24 @@ def deteksi_game(folder):
         return {"engine": "RGSS", "varian": "ARSIP", "root": folder, "kemasan": (ar, "rgss")}
     k = cari_kemasan(folder)
     if k:
+        # sudah pernah dibongkar (Ambil teks): engine aslinya diketahui dari hasil bongkaran di _kerja/<game>/paket.
+        # Dulu tetap "?" sehingga Buat APK / Porting / Uji main tidak ditawarkan walau terjemahan jalan.
+        r = paket_terbongkar(folder, k)
+        if r:
+            return {"engine": r[0], "varian": r[1], "root": r[2], "kemasan": k}
         return {"engine": "?", "varian": "KEMASAN", "root": folder, "kemasan": k}
     return None
+
+
+def paket_terbongkar(folder, k=None):
+    """(engine, varian, root) dari hasil bongkaran kemasan package.nw / app.asar yang sudah lengkap, atau None."""
+    k = k or cari_kemasan(folder)
+    if not k or k[1] not in ("zip", "asar"):
+        return None
+    isi = os.path.join(KERJA, aman_nama(os.path.basename(folder.rstrip("/\\"))), "paket")
+    if not (os.path.isdir(isi) and os.path.exists(isi + ".lengkap")):
+        return None
+    return cari_root_paket(isi)
 
 
 def daftar_game():

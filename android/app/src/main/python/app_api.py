@@ -1772,7 +1772,7 @@ def uji_main_siap(folder, target=None, mode=""):
     pr = _pr_data(folder)
     if pr.engine not in P.MESIN_WEB:
         raise RuntimeError("Uji main hanya untuk RPG Maker MV/MZ dan TyranoScript.")
-    r = P.cek_root(pr.folder)
+    r = P.cek_root(pr.folder) or P.paket_terbongkar(pr.folder)       # game terkemas: isi hasil bongkaran
     root = r[2] if r and r[0] == pr.engine else None
     if not root or not P.ci(root, "index.html"):
         raise RuntimeError("index.html game tidak ditemukan (game mungkin masih terkemas).")

@@ -3126,7 +3126,12 @@ def aksi_apk_web(pr, opsi=None):
     print(f"\n== BUAT APK DARI GAME PC: {pr.nama} ==")
     sumber = pr.folder
     kecil = os.path.join(DIR_ANDROID, pr.nama)
-    if os.path.isdir(kecil) and cek_root(kecil):
+    terkemas = not cek_root(pr.folder) and paket_terbongkar(pr.folder)
+    if terkemas:
+        # game terkemas (package.nw / app.asar): isi game = hasil bongkaran (sudah berisi terjemahan setelah Inject)
+        sumber = terkemas[2]
+        print("  Sumber: isi kemasan game yang sudah dibongkar (Kecilkan ukuran dilewati untuk game terkemas).")
+    elif os.path.isdir(kecil) and cek_root(kecil):
         pakai = opsi.get("sumber")
         if pakai is None:
             pakai = "kecil" if tanya("Pakai salinan hasil Kecilkan ukuran (APK lebih kecil)? (y/n)", "y").lower().startswith("y") else "asli"

@@ -485,6 +485,10 @@ def periksa_porting(folder):
     r = cek_root(folder)
     if not r and os.path.isfile(os.path.join(folder, APK_INFO)):
         r = cari_root_dalam(folder)
+    terkemas = None
+    if not r:
+        terkemas = cari_kemasan(folder)
+        r = paket_terbongkar(folder, terkemas) if terkemas else None
     if not r:
         if love_sumber(folder):
             r = ("LOVE", "", folder)
@@ -527,6 +531,9 @@ def periksa_porting(folder):
         elif engine == "UNREAL":
             lap["alasan"].append("Porting game Unreal Engine tidak tersedia: game Unreal PC adalah program Windows asli "
                                  "(kode mesin dan shader DirectX), tidak bisa dipindah ke Android.")
+        elif engine == "?" and terkemas:
+            lap["alasan"].append("Game ini masih terkemas (" + os.path.basename(terkemas[0]) + "). Jalankan Ambil teks "
+                                 "sekali (kemasan dibongkar otomatis), lalu periksa lagi.")
         elif engine == "?":
             lap["alasan"].append("Engine game tidak dikenali.")
         else:

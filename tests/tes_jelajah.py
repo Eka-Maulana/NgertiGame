@@ -178,4 +178,24 @@ pr1 = A._pr_data(nw)
 assert pr1.engine == "MV" and pr1.root.startswith(os.path.join(pr1.kerja, "paket")), pr1.root
 assert "img/pictures" in [x["folder"] for x in A.gbr_folder(nw)["folder"]]
 print("  ok: game terkemas memakai hasil bongkaran di _kerja")
+# Setelah dibongkar, engine game terkemas dikenali (dulu tetap "?" sehingga Buat APK/Porting tidak ditawarkan)
+dk = P.deteksi_game(nw)
+assert dk["engine"] == "MV" and dk["kemasan"] and dk["root"].startswith(os.path.join(pr1.kerja, "paket")), dk
+st = A.status(nw)
+assert st["engine"] == "MV" and st["bisa_web"], (st["engine"], st["bisa_web"])
+assert A._info_game(nw, dk)["web"]
+lap = P.periksa_porting(nw)
+assert lap["jalur"] == "web" and "Engine game tidak dikenali." not in lap["alasan"], lap
+# TyranoScript dalam app.nw, belum dibongkar: porting menjelaskan cara membongkarnya
+ty = os.path.join(R, "GameTyrano")
+os.makedirs(ty, exist_ok=True)
+with zipfile.ZipFile(os.path.join(ty, "app.nw"), "w") as z:
+    z.writestr("index.html", "<html></html>")
+    z.writestr("data/scenario/first.ks", "Halo[p]")
+    z.writestr("tyrano/tyrano.js", "//")
+assert P.deteksi_game(ty)["engine"] == "?"
+assert any("terkemas" in x for x in P.periksa_porting(ty)["alasan"])
+P.siapkan_game(ty)
+assert P.deteksi_game(ty)["engine"] == "TYRANO" and A.status(ty)["bisa_web"]
+print("  ok: game terkemas (MV / TyranoScript) dikenali setelah dibongkar: Buat APK & Porting tersedia")
 print("LULUS tes_jelajah")
