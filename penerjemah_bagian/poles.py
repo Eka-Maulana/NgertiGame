@@ -50,6 +50,9 @@ def sistem_poles(ada_asli):
             "Aturan: jangan mengubah arti, isi, nama tokoh, atau gaya bicara tokoh (aku/kamu, gue/lo, formal). "
             "Jangan menambah atau membuang informasi. Semua kode, tag, dan simbol khusus (mis. \\N[1], [p], <color>, {0}) "
             "harus tetap persis sama dan di tempat yang sama. Baris yang sudah baik JANGAN disertakan."
+            + (" Sufiks sapaan setelah nama (-san, -chan, -kun, -sama, -senpai, -sensei, -dono) dan sapaan di depan nama "
+               "(Mr., Mrs., Ms., Miss, Dr.) SENGAJA dipertahankan: jangan dibuang, jangan diganti Kak/Pak/Bu/Tuan/Nona, "
+               "dan jangan dianggap salah ketik." if SET.get("pertahankan_sapaan", True) else "")
             + (" Kolom 'asli' adalah teks sumber: pakai hanya sebagai acuan arti." if ada_asli else
                " Tidak ada teks sumber: karena itu ubah sesedikit mungkin dan jangan menebak arti.")
             + "\nBalas JSON: {\"perbaikan\": [{\"id\": n, \"teks\": \"versi yang sudah dipoles\", "
@@ -96,6 +99,8 @@ def saring_poles(perbaikan, lama, pola):
             continue                                  # baris kotak dialog harus tetap sama jumlahnya
         if not tag_sama(a, baru, pola):
             continue
+        if sapaan_hilang(a, baru):
+            continue                                  # -san/-chan/Mr./Ms. dibuang atau diganti: bukan memoles
         n_a, n_b = len(a.strip()), len(baru.strip())
         if n_a >= 8 and not (0.6 * n_a <= n_b <= 1.6 * n_a + 6):
             continue

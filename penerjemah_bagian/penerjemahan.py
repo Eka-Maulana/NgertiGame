@@ -274,7 +274,8 @@ SAPAAN_JP = {
     True: ("Sufiks sapaan setelah nama WAJIB dipertahankan agar tetap natural: さん -> -san, くん/君 -> -kun, ちゃん -> -chan, "
            "様 -> -sama, 殿 -> -dono, 先輩 -> -senpai, 先生 -> -sensei (mis. 桜ちゃん -> Sakura-chan, 田中先輩 -> Tanaka-senpai). "
            "Jangan diganti Kak/Bu/Pak/Tuan dan jangan dibuang. Sapaan keluarga tanpa nama (お兄ちゃん, お母さん) tetap diterjemahkan "
-           "(Kakak, Ibu)."),
+           "(Kakak, Ibu). Sapaan Inggris di depan nama (Mr., Mrs., Ms., Miss, Dr.) juga dipertahankan seperti aslinya "
+           "(Mr. Smith tetap Mr. Smith, bukan Tuan Smith)."),
     False: "Sufiks sapaan (さん/くん/ちゃん/様/先輩/先生) diterjemahkan ke sapaan Indonesia yang sesuai (Kak, Pak, Bu, Tuan, Nona).",
 }
 
@@ -296,6 +297,30 @@ SAPAAN_JP_EN = {
     False: "Honorific suffixes (さん/くん/ちゃん/様/先輩/先生) are rendered as natural English (dropped, or Mr./Ms./Lord/Senpai when needed).",
 }
 NAMA_TUJUAN = {"Indonesia": "bahasa Indonesia", "Inggris": "bahasa Inggris"}
+
+# Sapaan yang dijaga (pengaturan 'pertahankan_sapaan'): sufiks Jepang setelah nama (Sakura-chan) dan gelar Inggris di depan
+# nama (Mr. Smith). Poles dan penyempurnaan (terjemah ulang hasil cek kualitas) tidak boleh membuang atau menggantinya.
+RE_SUFIKS_SAPAAN = re.compile(r"(?<=[^\W\d_])-(san|chan|kun|sama|senpai|sensei|dono|tan|chin|senpai|nee|nii|neesan|niisan)\b",
+                              re.I)
+RE_GELAR_SAPAAN = re.compile(r"\b(Mr|Mrs|Ms|Mx|Miss|Dr)\b\.?(?=\s+[A-Z])")
+
+
+def hitung_sapaan(teks):
+    """Counter sapaan di teks: {'-chan': 2, 'mr': 1}."""
+    c = Counter()
+    for m in RE_SUFIKS_SAPAAN.finditer(teks or ""):
+        c["-" + m.group(1).lower()] += 1
+    for m in RE_GELAR_SAPAAN.finditer(teks or ""):
+        c[m.group(1).lower()] += 1
+    return c
+
+
+def sapaan_hilang(lama, baru):
+    """True bila 'baru' membuang/mengganti sapaan yang ada di 'lama' (hanya saat sapaan dipertahankan)."""
+    if not SET.get("pertahankan_sapaan", True):
+        return False
+    a, b = hitung_sapaan(lama), hitung_sapaan(baru)
+    return any(b.get(k, 0) < n for k, n in a.items())
 
 
 def bahasa_tujuan():

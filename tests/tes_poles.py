@@ -350,4 +350,45 @@ finally:
 assert r10, o10.getvalue()[-600:]
 assert r10["sudah"] == r10["total"] == 90 and r10["gagal"] == 0 and n_pgl[0] >= 3, (r10, n_pgl, o10.getvalue()[-300:])
 ok("Poles selesai dalam satu kali jalan: balasan JSON tidak dianggap menolak, permintaan gagal dibelah & diulang")
+# 9) Sapaan -san/-chan/Mr./Ms. dijaga di Poles dan penyempurnaan (terjemah ulang hasil cek kualitas)
+assert P.hitung_sapaan("Sakura-chan dan Mr. Smith, juga Tanaka-SAN.") == {"-chan": 1, "mr": 1, "-san": 1}
+assert not P.hitung_sapaan("Dia sangat senang-senang saja. Mrs bukan gelar") and P.sapaan_hilang("Halo, Sakura-chan.", "Halo, Kak Sakura.")
+assert not P.sapaan_hilang("Halo, Sakura-chan.", "Halo, Sakura-chan!")
+h9 = P.saring_poles([{"id": 1, "teks": "Halo, Kak Sakura.", "jenis": "janggal"},
+                     {"id": 2, "teks": "Tuan Smith datang besok pagi.", "jenis": "janggal"},
+                     {"id": 3, "teks": "Mr. Smith datang besok pagi.", "jenis": "ketik"}],
+                    {1: "Halo, Sakura-chan.", 2: "Mr. Smith datang besok pagi", 3: "Mr. Smith datang bseok pagi."}, pola)
+assert set(h9) == {3}, h9
+assert "-san" in P.sistem_poles(False) and "Mr." in P.SAPAAN_JP[True] and "-chan" in P.sistem_cek("Jepang")
+P.SET["pertahankan_sapaan"] = False
+assert "-san" not in P.sistem_poles(False) and not P.sapaan_hilang("Halo, Sakura-chan.", "Halo, Kak Sakura.")
+P.SET["pertahankan_sapaan"] = True
+t9 = P.saring_temuan([
+    {"id": 1, "kategori": "kata_ganti", "kutipan_asli": "桜ちゃん", "kutipan_terjemahan": "Sakura-chan", "alasan": "sebaiknya Kak Sakura"},
+    {"id": 2, "kategori": "kaku", "kutipan_asli": "スミスさん", "kutipan_terjemahan": "Mr. Smith", "alasan": "gelar Inggris"},
+    {"id": 3, "kategori": "salah_arti", "kutipan_asli": "明日", "kutipan_terjemahan": "kemarin", "alasan": "harusnya besok"}],
+    [(1, "", "桜ちゃん、おはよう", "Selamat pagi, Sakura-chan"), (2, "", "スミスさんは明日来る", "Mr. Smith datang"),
+     (3, "", "明日来る", "Datang kemarin")])
+assert set(t9) == {3}, t9
+d10 = P.muat_entries(pr9)
+es10 = d10["entries"]
+i10 = next(k for k, e in enumerate(es10) if e.get("kind") == "dialog")
+es10[i10]["translation"] = "Selamat pagi, Sakura-chan.[p]"
+P.simpan_teks(pr9, d10)
+asli_tl = P.terjemah
+def tl_buang(pr, paksa=None, alasan=None):
+    assert any("sapaan" in a for a in alasan[i10]), alasan
+    d = P.muat_entries(pr)
+    d["entries"][i10]["translation"] = "Selamat pagi, Kak Sakura.[p]"
+    P.simpan_teks(pr, d)
+P.terjemah = tl_buang
+try:
+    st10 = {"palsu": {}, "dihentikan": []}
+    with contextlib.redirect_stdout(io.StringIO()) as o11:
+        P._terapkan_temuan(pr9, P.muat_entries(pr9)["entries"], {i10: ("salah_arti", "x", "gemini:m")}, [], set(), st10)
+finally:
+    P.terjemah = asli_tl
+assert P.muat_entries(pr9)["entries"][i10]["translation"] == "Selamat pagi, Sakura-chan.[p]", o11.getvalue()[-300:]
+assert "membuang sapaan" in o11.getvalue()
+ok("sapaan -san/-chan/Mr./Ms. dijaga: Poles menolak membuangnya, pengecek tidak menandainya, terjemah ulang yang membuangnya dibatalkan")
 print("LULUS")
