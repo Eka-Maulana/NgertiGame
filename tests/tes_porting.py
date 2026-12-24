@@ -117,6 +117,18 @@ assert P.matikan_plugin_mouse(b"var $plugins = [];")[1] == []
 assert "window.process" in P._js_android("MV", False)
 # TyranoScript: tanpa require/process tiruan (dengan itu Tyrano mengira berjalan di NW.js dan layar tetap hitam)
 assert "window.require" not in P._js_android("TYRANO", False) and "window.process" not in P._js_android("TYRANO", False)
+assert "ngTySimpan" in P._js_android("TYRANO", False) and "ngTySimpan" not in P._js_android("MV", False)
+if shutil.which("node"):
+    # simpanan "file" (NW.js) dialihkan ke localStorage sebelum game memakainya
+    uji = ("var dl=[];var document={addEventListener:function(n,f){dl.push(f);}};var window=globalThis;"
+           + P._js_android("TYRANO", False) +
+           ";var dipakai=[];window.jQuery={getStorage:function(k,t){dipakai.push('g:'+t);return null;},"
+           "setStorage:function(k,v,t){dipakai.push('s:'+t);}};dl.forEach(function(f){f();});"
+           "jQuery.getStorage('a','file');jQuery.setStorage('a',1,'file');jQuery.getStorage('b','webstorage_compress');"
+           "if(dipakai.join()!=='g:webstorage,s:webstorage,g:webstorage_compress')throw new Error(dipakai.join());"
+           "console.log('TY_OK');process.exit(0);")
+    out = subprocess.run(["node", "-e", uji], capture_output=True, text=True, timeout=30)
+    assert "TY_OK" in out.stdout, out.stderr[-800:]
 # main.js MZ membaca process.mainModule.filename begitu 'process' berupa objek (isPathRandomized)
 if shutil.which("node"):
     uji = ("var window=globalThis;delete globalThis.process;" + P._js_android("MZ", False)

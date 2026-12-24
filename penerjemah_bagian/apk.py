@@ -1267,6 +1267,20 @@ JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics
   })();"""
 
 
+# TyranoScript versi PC sering memakai configSave=file (simpanan lewat fs milik NW.js/Electron). Di WebView tidak ada fs:
+# muncul "セーブデータが壊れている…" lalu "この環境はセーブ機能を利用できません". Simpanan "file" dialihkan ke localStorage.
+# Dipasang saat DOMContentLoaded (pendengar ini terdaftar lebih dulu dari jQuery, jadi jalan sebelum game dimulai).
+JS_TYRANO_SIMPAN = r"""  var ngTySimpan=function(){var $=window.jQuery;if(!$||typeof $.getStorage!=='function'||$.getStorage.__ngerti)return false;
+    var web=function(t){return (t==='file'||t==='File')?'webstorage':t;};
+    var g=$.getStorage,s=$.setStorage;
+    $.getStorage=function(k,t){return g.call(this,k,web(t));};$.getStorage.__ngerti=1;
+    if(typeof s==='function'){$.setStorage=function(k,v,t){return s.call(this,k,v,web(t));};}
+    try{if(window.TYRANO&&TYRANO.kag&&TYRANO.kag.config&&TYRANO.kag.config.configSave==='file')TYRANO.kag.config.configSave='webstorage';}catch(e){}
+    return true;};
+  if(document.addEventListener)document.addEventListener('DOMContentLoaded',ngTySimpan,true);
+  var ngTyN=0,ngTyT=setInterval(function(){if(ngTySimpan()||++ngTyN>400)clearInterval(ngTyT);},25);"""
+
+
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
     baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){"]
@@ -1280,6 +1294,8 @@ def _js_android(engine, ada_m4a):
                      "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}")
         baris.append(JS_REQUIRE_ANDROID)
         baris.append(JS_MV_PAS_LAYAR)
+    if engine == "TYRANO":
+        baris.append(JS_TYRANO_SIMPAN)
     if engine == "MV" and not ada_m4a:
         # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
         baris.append("  if(window.AudioManager){AudioManager.audioFileExt=function(){return '.ogg';};}")
