@@ -28,17 +28,16 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di 1.4.1
+## ✨ Baru di 1.4.2
 
-- 🎚 **Mode terjemahan**: satu pilihan (Cepat, Seimbang, Teliti, Hemat kuota) menggantikan setelan yang bisa saling bentrok.
-- 🔎 **Cek kualitas lebih pintar**: pengecek dipilih dari ±100 dialog awal, hanya baris yang salah diterjemahkan ulang, ada bar progres dan pengecek cadangan.
-- 🌐 **Google Translate & DeepL lebih rapi**: nama tokoh tidak dieja ulang, kalimat pendek kembar cukup diterjemahkan sekali, status akun DeepL tampil di kartu Mesin.
-- 🪄 **Poles terjemahan** untuk merapikan hasil (salah ketik, kalimat janggal, istilah tak konsisten); **Indonesia** kini bisa jadi bahasa asal.
-- 🤖 **Model AI gratis terbaru** (Des 2026), jeda per model sesuai batasnya, dan hasil Cek AI yang ringkas.
-- 📜 **KiriKiri** hanya mengambil teks dialog dan nama pembicara konsisten; **gamepad** MV/MZ punya preset Xbox, PlayStation, Switch dan Retro.
-- ⚠️ **Peringatan untuk Unity dan sejenisnya**: sebelum menerjemahkan game yang teksnya bercampur kode, aplikasi mengingatkan bahwa hasilnya perlu diperiksa dulu.
-- 🕹 **Menu game untuk Ren'Py, Godot dan LÖVE**: APK Godot dan LÖVE punya panel ATUR untuk mengatur tombol layar; APK Ren'Py punya tombol ≡ dengan **Buka galeri**.
-- 🛠 **Lebih andal**: Hentikan langsung berhenti, antrean tugas tidak macet, notifikasi selesai sesuai hasilnya dan memakai logo NgertiGame.
+- ⚡ **Terjemahkan otomatis lebih lengkap**: istilah dicatat, ringkasan cerita dibuat, istilah diterjemahkan dan dikunci, baru kemudian menerjemahkan. Langkah yang sudah ada dilewati.
+- 🔒 **Istilah wajib dijaga**: istilah "tetap seperti aslinya" tidak diterjemahkan, termasuk oleh Google/DeepL dan Poles; daftar istilah bisa dipilih, disamakan dan dihapus sekaligus.
+- 🌍 **Bahasa asal**: bila dipilih, kalimat berbahasa lain dibiarkan apa adanya.
+- 🪄 **Poles lebih andal**: selesai sekali jalan, bisa dilanjutkan, jarang kena limit, dan menjaga sapaan -san/-chan/Mr./Ms.
+- 🖼 **Editor gambar per folder** dengan warna huruf, latar dan ukuran tulisan.
+- 📦 **Game HTML5 terkemas** (app.nw, package.nw, app.asar) dikenali; APK-nya ramping, ikon dari .exe, nama file Jepang aman.
+- 🎮 **APK TyranoScript** tidak lagi berlayar hitam, bisa menyimpan, menampilkan video latar, dan Buka galeri membuka replay TyranoBuilder.
+- 🛠 **Lainnya**: Ren'Py tidak melewatkan kalimat, patch KiriKiri membawa gambar pengganti, gamepad layar Artemis, key DeepL bisa dihapus, log proses ringkas.
 
 [Semua riwayat versi →](DOKUMENTASI.md#18-riwayat-versi)
 
