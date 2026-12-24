@@ -2280,7 +2280,7 @@ def _html_layar(layar):
     if layar == "stretch":
         h += ('<style id="ocg-stretch-style">\n'
               "  html, body { margin: 0 !important; padding: 0 !important; width: 100vw !important; height: 100vh !important;"
-              " overflow: hidden !important; background: #000 !important; }\n"
+              " overflow: hidden !important; }\n  html { background: #000 !important; }\n"
               "  #GameCanvas, #UpperCanvas, #GameVideo, #gameCanvas { position: fixed !important; inset: 0 !important;"
               " width: 100vw !important; height: 100vh !important; margin: 0 !important; object-fit: fill !important; }\n"
               "</style>\n"
@@ -2378,8 +2378,10 @@ def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fi
         html = html[:m_head.start()] + blok_head + html[m_head.start():]
     else:
         html = blok_head + html
-    if fix_tile:
-        fix = _html_tile_fix(render if engine in ("MV", "MZ") else "halus").encode()
+    if fix_tile and engine in ("MV", "MZ"):
+        # Hanya RPG Maker (PIXI). Di TyranoScript gaya ini memberi <body> latar hitam yang menutupi video
+        # [bgmovie] (z-index negatif): latar judul jadi hitam, gambar latar lama tertinggal.
+        fix = _html_tile_fix(render).encode()
         m = re.search(rb"<script[^>]*src=[\"'][^\"']*js/main\.js[\"'][^>]*>", html, re.I)
         if not m:
             m = None

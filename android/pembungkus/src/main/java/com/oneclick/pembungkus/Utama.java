@@ -222,6 +222,9 @@ public class Utama extends Activity {
         }
         try {
             InputStream i = getAssets().open(rel, android.content.res.AssetManager.ACCESS_STREAMING);
+            // TyranoScript: [bgmovie] (video latar judul/adegan) tidak tampil bila dijawab 206 Partial Content dari sini;
+            // dijawab utuh (200) seperti Uji main di aplikasi, yang memutarnya dengan benar.
+            if ("TYRANO".equals(engine)) range = null;
             if (range == null || !range.startsWith("bytes=")) {
                 if (media(path)) kepala.put("Accept-Ranges", "bytes");
                 return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);

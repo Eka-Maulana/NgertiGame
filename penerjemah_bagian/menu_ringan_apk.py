@@ -223,6 +223,48 @@ def flag_galeri_tyrano(root):
     return flag_sf_dari_teks(teks)
 
 
+# TyranoBuilder: makro tb_cg / tb_replay (system/builder.ks) menulis sf.cg_id[id] = "on" dan sf.replay_id[id] = "on";
+# tombol galeri/replay (tb_cg_image_button / tb_replay_image_button) terbuka bila id-nya ada di sana.
+_RE_TB_ID = re.compile(r"""\[\s*tb_(cg|replay)(?:_image_button)?\b[^\]]*?\bid\s*=\s*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s\]"']+))""", re.I)
+
+
+def galeri_builder_tyrano(root):
+    """-> {"cg_id": {id: "on"}, "replay_id": {id: "on"}} dari skenario TyranoBuilder, atau {} bila bukan."""
+    sc = _cari_jalur(root, "data", "scenario")
+    if not sc or not os.path.isdir(sc):
+        return {}
+    teks, makro = [], ""
+    for akar, _ds, fs in os.walk(sc):
+        for f in sorted(fs):
+            if not f.lower().endswith(".ks"):
+                continue
+            try:
+                with open(os.path.join(akar, f), "rb") as fh:
+                    raw = fh.read()
+            except OSError:
+                continue
+            enc, bom = deteksi_enc(raw)
+            t = raw[len(bom):].decode(enc, "replace")
+            if f.lower() == "builder.ks":
+                makro = t
+            teks.append(t)
+    hasil = {}
+    for jenis, wadah in (("cg", "cg_id"), ("replay", "replay_id")):
+        if f"sf.{wadah}[mp.id]" not in makro:
+            continue                                  # makro game ini lain: jangan menebak
+        ids = {}
+        for t in teks:
+            for m in _RE_TB_ID.finditer(t):
+                if m.group(1).lower() != jenis:
+                    continue
+                i = (m.group(2) or m.group(3) or m.group(4) or "").strip()
+                if i and "&" not in i and "%" not in i:
+                    ids[i] = "on"
+        if ids:
+            hasil[wadah] = dict(list(ids.items())[:2000])
+    return hasil
+
+
 def galeri_web(root, engine, manual=""):
     """Data galeri untuk menu ringan. MV/MZ: {"switch": [..], "sumber": "nama"|"manual"}; Tyrano: cg_tyrano(); None bila tidak ada."""
     if engine in ("MV", "MZ"):
@@ -243,6 +285,9 @@ def galeri_web(root, engine, manual=""):
         sf = flag_galeri_tyrano(root)
         if sf:
             g["sf"] = sf
+        peta = galeri_builder_tyrano(root)
+        if peta:
+            g["peta"] = peta
         return g or None
     return None
 
@@ -282,9 +327,12 @@ def ringkas_menu_ringan(cfg):
     if "switch" in g:
         galeri = f"galeri {len(g['switch'])} switch" + (" (manual)" if g.get("sumber") == "manual" else
                                                           " (termasuk plugin galeri)" if "plugin" in str(g.get("sumber")) else "")
-    elif "cg" in g or "sf" in g:
+    elif "cg" in g or "sf" in g or "peta" in g:
+        pt = g.get("peta") or {}
         galeri = "galeri " + " + ".join(x for x in ((f"{len(g['cg'])} CG" if g.get("cg") else ""),
-                                                    (f"{len(g['sf'])} flag" if g.get("sf") else "")) if x)
+                                                    (f"{len(g['sf'])} flag" if g.get("sf") else ""),
+                                                    (f"{len(pt['cg_id'])} CG TyranoBuilder" if pt.get("cg_id") else ""),
+                                                    (f"{len(pt['replay_id'])} replay" if pt.get("replay_id") else "")) if x)
     else:
         galeri = "galeri tidak terdeteksi"
     bagian = [galeri] + (["+gold"] if cfg.get("gold") else []) + ["FPS"] + (["batas FPS"] if cfg.get("fpsCap") else []) \
@@ -414,14 +462,23 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       }
       return { ok: true, pesan: n ? n + ' switch galeri dinyalakan. Simpan game supaya tetap terbuka.' : 'Semua switch galeri sudah menyala.' };
     }
-    if (g.cg || g.sf) {
+    if (g.cg || g.sf || g.peta) {
       var kag = G.TYRANO && G.TYRANO.kag;
       if (!kag || !kag.variable || !kag.variable.sf) return { ok: false, pesan: 'Game belum siap, coba lagi sebentar.' };
-      var sf = kag.variable.sf, nf = 0, k;
+      var sf = kag.variable.sf, nf = 0, np = 0, k;
       if (g.cg) {
         if (!sf[g.var] || typeof sf[g.var] !== 'object') sf[g.var] = {};
         for (i = 0; i < g.cg.length; i++) {
           if (sf[g.var][g.cg[i]] !== g.nilai) { sf[g.var][g.cg[i]] = g.nilai; n++; }
+        }
+      }
+      if (g.peta) {                                  // TyranoBuilder: sf.cg_id / sf.replay_id = {id: "on"}
+        for (k in g.peta) {
+          if (!Object.prototype.hasOwnProperty.call(g.peta, k)) continue;
+          if (!sf[k] || typeof sf[k] !== 'object') sf[k] = {};
+          for (var id in g.peta[k]) {
+            if (Object.prototype.hasOwnProperty.call(g.peta[k], id) && sf[k][id] !== g.peta[k][id]) { sf[k][id] = g.peta[k][id]; np++; }
+          }
         }
       }
       if (g.sf) {
@@ -430,8 +487,9 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
         }
       }
       try { if (kag.saveSystemVariable) kag.saveSystemVariable(); } catch (e) {}
-      if (!n && !nf) return { ok: true, pesan: 'Semua CG & adegan galeri sudah terbuka.' };
-      return { ok: true, pesan: [n ? n + ' CG' : '', nf ? nf + ' flag galeri' : ''].filter(Boolean).join(' + ') + ' dibuka.' };
+      if (!n && !nf && !np) return { ok: true, pesan: 'Semua CG & adegan galeri sudah terbuka.' };
+      return { ok: true, pesan: [n ? n + ' CG' : '', np ? np + ' replay/CG' : '', nf ? nf + ' flag galeri' : '']
+        .filter(Boolean).join(' + ') + ' dibuka. Kembali ke judul lalu buka lagi menunya.' };
     }
     return { ok: false, pesan: 'Galeri game ini tidak terdeteksi.' };
   }
