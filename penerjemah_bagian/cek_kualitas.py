@@ -90,7 +90,10 @@ def sistem_cek(bahasa):
             "- nama_istilah: nama/istilah tidak sesuai daftar ISTILAH atau ejaannya beda.\n"
             "- kata_ganti: kata ganti/sapaan tidak sesuai tokoh dan lawan bicaranya.\n"
             "- kaku: terlalu harfiah/kaku (hanya bila jelas mengganggu).\n"
-            "Setiap temuan WAJIB menyertakan kutipan persis: kutipan_asli (potongan dari teks ASLI baris itu) dan "
+            + ("Sufiks sapaan Jepang setelah nama (-san, -chan, -kun, -sama, -senpai, -sensei) dan sapaan Mr./Mrs./Ms./Miss "
+               "di depan nama SENGAJA dipertahankan dari teks asli: itu BUKAN kesalahan, jangan dilaporkan.\n"
+               if SET.get("pertahankan_sapaan", True) else "")
+            + "Setiap temuan WAJIB menyertakan kutipan persis: kutipan_asli (potongan dari teks ASLI baris itu) dan "
             "kutipan_terjemahan (potongan dari TERJEMAHAN baris itu). Untuk terlewat cukup kutipan_asli; untuk tambahan "
             "cukup kutipan_terjemahan. Jangan mengutip dari baris lain. Bila ragu, jangan dilaporkan.\n"
             'Balas HANYA JSON: {"temuan": [{"id": nomor, "kategori": "...", "kutipan_asli": "...", '
@@ -139,6 +142,9 @@ def urai_temuan(teks):
     return [x for x in (j or []) if isinstance(x, dict)]
 
 
+RE_KELUH_SAPAAN = re.compile(r"sapaan|honorif|sufiks|-san|-chan|-kun|-sama|senpai|sensei|\bmr\.?\b|\bms\.?\b|\bmiss\b", re.I)
+
+
 def saring_temuan(temuan, baris, istilah=()):
     """Buang temuan tanpa bukti: id bukan di potongan ini, kategori tak dikenal, kutipan tidak ada di teks baris itu,
     atau 'nama_istilah' padahal semua istilah wajib baris itu sudah dipakai. -> {id: (kategori, alasan)}"""
@@ -166,6 +172,9 @@ def saring_temuan(temuan, baris, istilah=()):
             dipakai = [(a, tr) for a, tr in istilah if tr and istilah_cocok(a, asli)]
             if dipakai and all(tr.lower() in tl.lower() for _, tr in dipakai):
                 sah = False                         # istilah sudah dipakai benar: tanda palsu
+        if sah and kat in ("kata_ganti", "kaku") and SET.get("pertahankan_sapaan", True) and hitung_sapaan(tl) \
+                and (hitung_sapaan(x.get("kutipan_terjemahan") or "") or RE_KELUH_SAPAAN.search(str(x.get("alasan") or ""))):
+            sah = False                             # sapaan -san/-chan/Mr. yang sengaja dipertahankan, bukan kesalahan
         if not sah:
             continue
         lama = out.get(i)
@@ -487,6 +496,15 @@ def cek_kualitas(pr, paksa_ulang=False):
     st.setdefault("selesai", {})
     st.setdefault("palsu", {})
     st.setdefault("dihentikan", [])
+    # temuan dari cek yang terhenti sebelum sempat diterapkan (Hentikan, aplikasi ditutup): dulu hilang, padahal
+    # potongannya sudah tercatat selesai, jadi baris yang ditandai salah tidak pernah diterjemahkan ulang
+    st.setdefault("temuan", {})
+    per_kunci = {_kunci_baris(e): i for i, e in enumerate(es)}
+    tertunda = {}
+    for k, t in list(st["temuan"].items()):
+        i = per_kunci.get(k)
+        if i is not None and t.get("sidik") == _sidik_baris(es[i].get("translation")) and t.get("kat") in KATEGORI_CEK:
+            tertunda[i] = (t["kat"], t.get("al", ""), t.get("pid", ""))
     units = unit_cek(es)
     potongan = []
     for kunci, ids in units:
@@ -497,6 +515,13 @@ def cek_kualitas(pr, paksa_ulang=False):
                 continue
             potongan.append((kunci, kp, pot))
     if not potongan:
+        if tertunda:
+            print(f"  [Cek] menerapkan {len(tertunda)} temuan dari cek sebelumnya yang terhenti.")
+            r = _terapkan_temuan(pr, es, tertunda, [], set(), st)
+            st["temuan"] = {}
+            simpan_json(_file_cek(pr), st)
+            r["potongan"] = 0
+            return r
         print("  [Cek] semua bab sudah dicek.")
         return {"potongan": 0}
     # baris yang ditandai di proses 1 (tidak selaras) didahulukan
@@ -552,7 +577,7 @@ def cek_kualitas(pr, paksa_ulang=False):
         if kunci not in per_unit:
             per_unit[kunci] = max(sisa, key=lambda p: sisa[p])
         sisa[per_unit[kunci]] -= 1
-    hasil, ditahan, habis, pindah = {}, [], set(), []
+    hasil, ditahan, habis, pindah = dict(tertunda), [], set(), []
     kunci_st = threading.Lock()
     kunci_uji = threading.Lock()
     uji_tambah = {"sudah": False}
@@ -629,6 +654,8 @@ def cek_kualitas(pr, paksa_ulang=False):
                 else:
                     for i, (kat, al) in temuan.items():
                         hasil[i] = (kat, al, pid)
+                        st["temuan"][_kunci_baris(es[i])] = {"kat": kat, "al": al, "pid": pid,
+                                                             "sidik": _sidik_baris(es[i].get("translation"))}
                 st["selesai"][kp] = _sidik_potongan(es, pot)
                 simpan_json(_file_cek(pr), st)
                 ket()
@@ -661,7 +688,11 @@ def cek_kualitas(pr, paksa_ulang=False):
             else:
                 es[i].pop("belum_dicek", None)
     simpan_teks(pr, data)
+    if tertunda:
+        print(f"  [Cek] {len(tertunda)} temuan dari cek sebelumnya yang terhenti ikut diterapkan.")
     r = _terapkan_temuan(pr, es, hasil, ditahan, habis, st)
+    st["temuan"] = {}                                 # sudah diterapkan
+    simpan_json(_file_cek(pr), st)
     # ringkasan akhir yang rapi
     n_dicek = n_baris - len(id_belum)
     berat = sum(1 for k, _a, _p in hasil.values() if KATEGORI_CEK[k] == "berat")
@@ -710,8 +741,21 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
     lama = {i: es[i]["translation"] for i in ulang}
     if ulang:
         print(f"  [Cek kualitas] {len(ulang)} baris diterjemahkan ulang (ditandai berat/sedang dengan bukti).")
+        for i in ulang:
+            if SET.get("pertahankan_sapaan", True) and hitung_sapaan(lama[i]):
+                alasan.setdefault(i, []).append("pertahankan sufiks sapaan (-san/-chan/-kun) dan Mr./Ms. seperti "
+                                                "terjemahan sebelumnya: " + ", ".join(sorted(hitung_sapaan(lama[i]))))
         terjemah(pr, paksa=set(ulang), alasan=alasan)
-        baru = muat_entries(pr)["entries"]
+        d_baru = muat_entries(pr)
+        baru = d_baru["entries"]
+        dijaga = [i for i in ulang if i < len(baru) and sapaan_hilang(lama[i], baru[i].get("translation") or "")]
+        for i in dijaga:                              # terjemahan ulang membuang -san/-chan/Mr.: pakai yang lama
+            baru[i]["translation"] = lama[i]
+            baru[i]["cek_saran"] = "terjemahan ulang membuang sapaan (-san/-chan/Mr.), terjemahan lama dipertahankan"
+        if dijaga:
+            simpan_teks(pr, d_baru)
+            print(f"  [Cek kualitas] {len(dijaga)} baris tetap memakai terjemahan lama karena terjemahan ulangnya "
+                  "membuang sapaan (-san/-chan/Mr./Ms.).")
         for i, (kat, al, pid) in hasil.items():
             if i not in lama or KATEGORI_CEK[kat] == "ringan":
                 continue

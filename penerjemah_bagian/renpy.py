@@ -391,7 +391,9 @@ def rpyc_kumpulkan(obj, nama, hasil, seen):
     kelas = type(obj).__name__
     d = obj.__dict__
     baris = d.get("linenumber", 0) or 0
-    if kelas == "Say":
+    if kelas in ("Say", "TranslateSay"):     # Ren'Py 8.1+/7.6+: baris tanpa suara/perintah lain disimpan sebagai TranslateSay
+        if kelas == "TranslateSay" and d.get("language") not in (None, b"None"):
+            return                              # terjemahan bahasa lain bawaan game
         what = _s(d.get("what"))
         if what and layak_teks(what):
             e = entri(nama, f"L{baris}", what, "dialog")
@@ -409,7 +411,7 @@ def rpyc_kumpulkan(obj, nama, hasil, seen):
                 if len(it) > 2:
                     rpyc_kumpulkan(it[2], nama, hasil, seen)
         return
-    for kunci in ("block", "entries", "items", "_items"):
+    for kunci in ("block", "entries", "items", "_items", "code_block"):
         if kunci in d:
             rpyc_kumpulkan(d[kunci], nama, hasil, seen)
 
@@ -491,7 +493,7 @@ def rpyc_kumpulkan_ui(root, nama, hasil):
         elif isinstance(o, _Stub) and id(o) not in dilihat:
             dilihat.add(id(o))
             kelas, d = type(o).__name__, o.__dict__
-            if kelas == "Say":
+            if kelas in ("Say", "TranslateSay"):
                 continue
             if kelas == "SLDisplayable":
                 nm = getattr(d.get("displayable"), "__name__", "")
@@ -511,7 +513,7 @@ RPY_KATA_KUNCI = {"define", "default", "image", "show", "hide", "scene", "play",
 RPY_BLOK_LEWAT = {"init", "python", "screen", "style", "transform", "image", "translate", "layeredimage", "define",
                   "default", "camera", "show", "scene", "hide", "early"}
 RE_RPY = re.compile(
-    r"""^(?:(?P<who>[A-Za-z_]\w*(?:\s+(?:@\s*)?[A-Za-z_]\w*)*)\s+|(?P<whos>""" + RPY_STR + r""")\s+)?(?P<s>""" + RPY_STR + r""")"""
+    r"""^(?:(?P<who>[A-Za-z_]\w*(?:\s+(?:@\s*)?-?[A-Za-z_][\w-]*)*)\s+|(?P<whos>""" + RPY_STR + r""")\s+)?(?P<s>""" + RPY_STR + r""")"""
     r"""(?P<rest>(?:\s+(?:with\s+.+?|nointeract|if\s+.+?|id\s+\S+))?\s*(?:\(.*\))?\s*:?)\s*$""", re.S)
 
 

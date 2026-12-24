@@ -151,24 +151,176 @@ def kiri_coba_buka(data):
     return None
 
 
+RE_PATCH_XP3 = re.compile(r"^patch(\d*)\.xp3$", re.I)
+
+
+def _urut_xp3(f):
+    """Urutan baca KiriKiri: arsip biasa dulu, lalu patch.xp3, patch2.xp3, patch3.xp3, ... (yang belakangan menang)."""
+    m = RE_PATCH_XP3.match(f)
+    return (1, int(m.group(1) or 1), f.lower()) if m else (0, 0, f.lower())
+
+
+def kiri_patch_luar(pr):
+    """patch*.xp3 di folder game yang BUKAN buatan NgertiGame (mis. patch terjemahan Inggris dari penggemar)."""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    try:
+        isi = os.listdir(pr.root)
+    except OSError:
+        return []
+    return sorted((f for f in isi if RE_PATCH_XP3.match(f) and os.path.abspath(os.path.join(pr.root, f)) not in dibuat),
+                  key=_urut_xp3)
+
+
+def _file_pilihan_sumber(pr):
+    return os.path.join(pr.kerja, "kiri_sumber.json")
+
+
+def kiri_baca_pilihan_sumber(pr):
+    """'patch' (teks dari patch yang sudah ada, bawaan) atau 'asli' (skrip asli di data.xp3, patch lain diabaikan)."""
+    f = _file_pilihan_sumber(pr)
+    d = baca_json(f) if os.path.exists(f) else {}
+    return d.get("sumber") if d.get("sumber") in ("patch", "asli") else None
+
+
+def kiri_pilih_sumber(pr, tanya_lagi=True):
+    """Bila game punya patch yang bukan buatan kita: tanya sumber teksnya (sekali; diulang saat Ekstrak biasa,
+    tidak saat Terjemahkan otomatis). -> 'patch' | 'asli' | None (tidak ada patch luar)."""
+    luar = kiri_patch_luar(pr)
+    if not luar:
+        return None
+    lama = kiri_baca_pilihan_sumber(pr)
+    if lama and not tanya_lagi:
+        print(f"  [Info] Sumber teks: {'patch yang sudah ada (' + ', '.join(luar) + ')' if lama == 'patch' else 'skrip asli (patch yang sudah ada diabaikan)'}.")
+        return lama
+    print()
+    UI.menu("Sumber teks KiriKiri", [(None, [
+        ("1", f"Ambil dari patch yang sudah ada ({', '.join(luar)})", "", "Mis. terjemahan Inggris dari penggemar; biasanya lebih rapi."),
+        ("2", "Ambil dari skrip asli (data.xp3)", "", "Biasanya Jepang; lebih dekat ke arti aslinya.")])],
+        status=["Game ini sudah punya patch yang bukan buatan NgertiGame.",
+                "Hasil terjemahan ditulis ke patch bernomor berikutnya, jadi patch itu tidak diubah.",
+                "Mengganti sumber setelah menerjemahkan membuat baris yang berbeda perlu diterjemahkan lagi."])
+    j = tanya("Pilih", "2" if lama == "asli" else "1").strip()
+    sumber = "asli" if j == "2" else "patch"
+    try:
+        os.makedirs(pr.kerja, exist_ok=True)
+        simpan_json(_file_pilihan_sumber(pr), {"sumber": sumber})
+    except OSError:
+        pass
+    return sumber
+
+
+def _rantai_patch(pr):
+    """Patch yang benar-benar dimuat KAG3 (system/Initialize.tjs): patch.xp3, lalu patch2.xp3, patch3.xp3, ... berurutan
+    sampai nomor pertama yang tidak ada (nomor sesudah celah tidak pernah dimuat). Yang dimuat belakangan menang."""
+    ada = {f.lower(): f for f in os.listdir(pr.root)}
+    rantai = [ada["patch.xp3"]] if "patch.xp3" in ada else []
+    i = 2
+    while f"patch{i}.xp3" in ada:
+        rantai.append(ada[f"patch{i}.xp3"])
+        i += 1
+    return rantai, i
+
+
+def kiri_nama_patch(pr):
+    """Nama patch buatan kita: patch.xp3 bila game tidak punya patch sendiri; bila punya, nomor kosong pertama di ujung
+    rantai patch2.xp3, patch3.xp3, ... supaya dimuat PALING AKHIR (menang atas patch milik game, yang tidak diubah)."""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    milik = lambda f: os.path.abspath(os.path.join(pr.root, f)) in dibuat
+    rantai, berikut = _rantai_patch(pr)
+    if rantai and milik(rantai[-1]):
+        return rantai[-1]
+    if not kiri_patch_luar(pr):
+        return "patch.xp3"
+    for f in rantai:                     # patch lama buatan kita yang kini tidak lagi dimuat paling akhir
+        if milik(f):
+            try:
+                os.remove(os.path.join(pr.root, f))
+            except OSError:
+                pass
+            rantai, berikut = _rantai_patch(pr)
+            break
+    return f"patch{berikut}.xp3"
+
+
+RE_MUAT_PATCH_NOMOR = re.compile(r"""["']patch["']\s*\+|patch%d|patch\$\{|patch\d\.xp3""", re.I)
+
+
+def kiri_muat_patch_bernomor(pr):
+    """Apakah skrip awal game (Initialize.tjs / startup.tjs) memuat patch2.xp3 dst.? -> True, False, atau None (tak terbaca,
+    mis. terenkripsi). KAG3 standar memuatnya; game dengan skrip awal buatan sendiri bisa tidak."""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    ditemukan = False
+    def cek(isi):
+        try:
+            b = kiri_buka_teks(isi)
+            enc, bom = deteksi_enc(b)
+            return bool(RE_MUAT_PATCH_NOMOR.search(b[len(bom):].decode(enc, errors="replace")))
+        except Exception:
+            return False
+    for r, _ds, fs in os.walk(pr.root):
+        for f in fs:
+            if f.lower() in ("initialize.tjs", "startup.tjs"):
+                ditemukan = True
+                if cek(_baca(os.path.join(r, f), "rb")):
+                    return True
+    for f in sorted(os.listdir(pr.root), key=_urut_xp3):
+        p = os.path.join(pr.root, f)
+        if not f.lower().endswith(".xp3") or os.path.abspath(p) in dibuat:
+            continue
+        try:
+            with open(p, "rb") as fh:
+                for nama, (segs, prot) in xp3_indeks(fh).items():
+                    if nama.lower().rsplit("/", 1)[-1] in ("initialize.tjs", "startup.tjs") and not prot:
+                        ditemukan = True
+                        if cek(xp3_baca(fh, segs)):
+                            return True
+        except Exception:
+            continue
+    return False if ditemukan else None
+
+
+def kiri_enc_tulis(meta, baris_asli, baris_baru):
+    """KiriKiri/Kirikiroid2 membaca teks tanpa BOM sebagai Shift-JIS. Skrip asli tanpa BOM yang hanya berisi ASCII
+    (mis. patch Inggris) terbaca 'UTF-8', sehingga huruf non-ASCII terjemahan (…, é, tanda kutip miring) dulu ditulis
+    UTF-8 tanpa BOM dan tampil rusak di game. -> meta (encoding, bom) yang aman."""
+    enc, bom = meta
+    if bom:
+        return meta
+    teks = "\n".join(baris_baru)
+    if all(ord(c) < 128 for c in teks):
+        return meta
+    if enc == "utf-8" and any(ord(c) >= 128 for c in "\n".join(baris_asli)):
+        return meta                      # asli memang UTF-8 bernon-ASCII tanpa BOM: game sudah diatur membacanya begitu
+    try:
+        teks.encode("cp932")
+        return ("cp932", b"")
+    except UnicodeEncodeError:
+        return ("utf-16-le", b"\xff\xfe")
+
+
 def kiri_sumber(pr):
-    """-> {nama_kecil: (nama_relatif, path_sumber_bersih)} untuk semua .ks. Loose asli > patch*.xp3 > xp3 lain."""
+    """-> {nama_kecil: (nama_relatif, path_sumber_bersih)} untuk semua .ks. Loose asli > patch*.xp3 > xp3 lain.
+    Bila sumber dipilih 'asli', patch milik game (mis. terjemahan Inggris) tidak dibaca."""
     dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
     hasil, terenkripsi, dibuka_xor = {}, 0, 0
     f_kunci = os.path.join(pr.kerja, "xp3_kunci.json")
     kunci_xor = baca_json(f_kunci) if os.path.exists(f_kunci) else {}
-    xp3 = sorted((f for f in os.listdir(pr.root) if f.lower().endswith(".xp3")),
-                 key=lambda f: (f.lower().startswith("patch"), f.lower()))
+    abaikan = set(kiri_patch_luar(pr)) if kiri_baca_pilihan_sumber(pr) == "asli" else set()
+    rantai = set(_rantai_patch(pr)[0])
+    abaikan |= {f for f in kiri_patch_luar(pr) if f not in rantai}     # sesudah celah nomor: tidak dimuat game
+    xp3 = sorted((f for f in os.listdir(pr.root) if f.lower().endswith(".xp3")), key=_urut_xp3)
     for f in xp3:
         p = os.path.join(pr.root, f)
-        if os.path.abspath(p) in dibuat:
+        if os.path.abspath(p) in dibuat or f in abaikan:
             continue
         try:
             with open(p, "rb") as fh:
                 for nama, (segs, prot) in xp3_indeks(fh).items():
                     if not nama.lower().endswith((".ks", ".scn")) or ".." in nama.split("/"):
                         continue
-                    dst = os.path.join(pr.kerja, "xp3", *nama.split("/"))
+                    # per arsip: dulu satu folder untuk semua arsip, jadi skrip patch yang namanya sama dengan
+                    # skrip di data.xp3 tidak pernah dibaca (salinan data.xp3 yang lebih dulu ditulis menutupinya)
+                    dst = os.path.join(pr.kerja, "xp3", os.path.splitext(f)[0], *nama.split("/"))
                     if not os.path.exists(dst):
                         isi = xp3_baca(fh, segs)
                         if prot or isi[:2] == b"\xfe\xfe":
@@ -205,6 +357,7 @@ def kiri_sumber(pr):
 
 
 def kiri_ekstrak(pr):
+    kiri_pilih_sumber(pr, tanya_lagi=not getattr(pr, "_otomatis", False))
     entries, nama_ada = [], {}
     for key, (rel, src) in sorted(kiri_sumber(pr).items()):
         if key.endswith(".scn"):
@@ -228,6 +381,84 @@ def kiri_ekstrak(pr):
                 if p_:
                     entries[-1]["pembicara"] = p_
     return entries + list(nama_ada.values())
+
+
+def kiri_gambar_terpasang(pr):
+    """Gambar pengganti yang sudah dipasang di folder game -> {jalur di game (relatif root): isi}. Isinya dibaca dari
+    berkas yang terpasang (sudah disesuaikan ukuran/formatnya)."""
+    sumber = folder_gambar(pr)
+    if not os.path.isdir(sumber):
+        return {}
+    indeks = {}
+    for r, ds, fs in os.walk(pr.root):
+        ds[:] = [d for d in ds if d not in ("_asli", "_kerja", "__pycache__")]
+        for f in fs:
+            indeks.setdefault(f.lower(), []).append(os.path.join(r, f))
+    out = {}
+    for r, _, fs in os.walk(sumber):
+        for f in sorted(fs):
+            rel = os.path.relpath(os.path.join(r, f), sumber).replace("\\", "/")
+            cur = pr.root
+            for bagian in rel.split("/"):
+                cur = ci(cur, bagian) if cur else None
+            if not (cur and os.path.isfile(cur)):
+                cand = indeks.get(f.lower(), [])
+                cur = cand[0] if len(cand) == 1 else None
+            if cur and os.path.isfile(cur):
+                rg = os.path.relpath(cur, pr.root).replace("\\", "/")
+                out[rg] = _baca(cur, "rb")
+                if rg.lower().startswith("data/"):      # game lepas dengan folder data/: nama di arsip tanpa awalan itu
+                    out.setdefault(rg[5:], out[rg])
+    return out
+
+
+def kiri_tulis_patch(pr, ks_rel=None):
+    """Tulis patch XP3 buatan kita: skrip .ks/.scn terjemahan + gambar pengganti yang terpasang. KiriKiri (dan
+    Kirikiroid2) mengambil berkas dari patch lebih dulu daripada data.xp3 maupun berkas lepas, jadi gambar pengganti
+    yang hanya ditaruh lepas di folder game bisa tidak pernah dibaca; di dalam patch gambar itu pasti dipakai.
+    ks_rel None = daftar skrip dari patch terakhir. -> nama patch, atau None bila tidak ada isi."""
+    f_isi = os.path.join(pr.kerja, "kiri_patch_isi.json")
+    try:
+        isi_lama = baca_json(f_isi) if os.path.exists(f_isi) else {}
+    except Exception:
+        isi_lama = {}
+    if ks_rel is None:
+        ks_rel = list(isi_lama.get("ks") or [])
+    files = {}
+    for rel in ks_rel:
+        p_ = os.path.join(pr.root, *rel.split("/"))
+        if os.path.isfile(p_):
+            files[rel] = _baca(p_, "rb")
+    gbr = kiri_gambar_terpasang(pr)
+    files.update(gbr)
+    if not files:
+        return None
+    nama_patch = kiri_nama_patch(pr)                  # patch milik game (mis. Inggris) tidak pernah diubah
+    patch = os.path.join(pr.root, nama_patch)
+    luar = kiri_patch_luar(pr)
+    if luar:
+        print(f"  [Info] Patch milik game ({', '.join(luar)}) tidak diubah; terjemahan ditulis ke {nama_patch}, "
+              "yang dibaca game sesudahnya.")
+        if nama_patch != "patch.xp3" and kiri_muat_patch_bernomor(pr) is False:
+            print(f"  [Peringatan] Skrip awal game ini tidak tampak memuat {nama_patch}, jadi terjemahan mungkin tidak "
+                  "tampil. Bila begitu, pilih sumber teks 'skrip asli' lalu pindahkan patch milik game keluar folder, "
+                  "atau pakai file .ks lepas yang juga sudah ditulis.")
+    f_kunci = os.path.join(pr.kerja, "xp3_kunci.json")
+    kunci = baca_json(f_kunci) if os.path.exists(f_kunci) else {}
+    kunci_sama = set(kunci.values())
+    isi = files
+    if kunci and len(kunci_sama) == 1:               # filter XOR konstan arsip game juga dipakai saat membaca patch
+        k = kunci_sama.pop()
+        isi = {n: bytes(x ^ k for x in d) for n, d in files.items()}
+    xp3_tulis(patch, isi)
+    pr.catat_baru(patch)
+    try:
+        simpan_json(f_isi, {"ks": ks_rel, "gambar": sorted(gbr), "patch": nama_patch})
+    except OSError:
+        pass
+    print(f"  {nama_patch} dibuat ({len(ks_rel)} skrip" + (f", {len(gbr)} gambar" if gbr else "") +
+          "). File .ks lepas juga ditulis di folder game.")
+    return nama_patch
 
 
 def kiri_inject(pr, entries, lap):
@@ -272,24 +503,12 @@ def kiri_inject(pr, entries, lap):
         tujuan = os.path.join(pr.root, *rel.split("/"))
         baru = not os.path.exists(tujuan)
         os.makedirs(os.path.dirname(tujuan), exist_ok=True)
-        tulis_ks(tujuan, hasil, meta, nl)
+        tulis_ks(tujuan, hasil, kiri_enc_tulis(meta, baris, hasil), nl)
         if baru:
             pr.catat_baru(tujuan)
         ditulis[rel] = _baca(tujuan, "rb")
-    patch = os.path.join(pr.root, "patch.xp3")
     if ditulis and SET["buat_patch_xp3"]:
-        if os.path.exists(patch) and os.path.abspath(patch) not in {os.path.abspath(p) for p in pr.daftar_dibuat()}:
-            print("  [Info] Game sudah punya patch.xp3 sendiri, jadi patch.xp3 baru tidak dibuat (file .ks lepas tetap ditulis).")
-        else:
-            f_kunci = os.path.join(pr.kerja, "xp3_kunci.json")
-            kunci = baca_json(f_kunci) if os.path.exists(f_kunci) else {}
-            kunci_sama = set(kunci.values())
-            if kunci and len(kunci_sama) == 1:       # filter XOR konstan arsip game juga dipakai saat membaca patch.xp3
-                k = kunci_sama.pop()
-                ditulis = {n: bytes(x ^ k for x in d) for n, d in ditulis.items()}
-            xp3_tulis(patch, ditulis)
-            pr.catat_baru(patch)
-            print(f"  patch.xp3 dibuat ({len(ditulis)} file). File .ks lepas juga ditulis di folder game.")
+        kiri_tulis_patch(pr, list(ditulis))
     return len(ditulis)
 
 

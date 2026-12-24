@@ -248,12 +248,44 @@ def buang_gema(ori, tl):
     return r if r else tl
 
 
+def _inti_teks(t, pola=None):
+    """Huruf & angka saja (tanpa tag, [variabel], {kode}, tanda baca, spasi), huruf kecil: untuk membandingkan isi."""
+    t = pola.sub(" ", t) if pola is not None else t
+    t = re.sub(r"\{[^{}]*\}|\[[^\[\]]*\]|<[^<>]*>", " ", t)
+    return re.sub(r"[\W_]+", "", t).lower()
+
+
+def buang_pipa(ori, tl, pembicara="", pola=None):
+    """AI kadang menyalin format baris yang dikirim ('nama | asli | terjemahan') ke dalam terjemahan, mis.
+    'Mia | Say no more. | Tak perlu banyak bicara.'. Bagian depan yang berupa nama pembicara, salinan teks asli, nomor,
+    atau kosong dibuang; terjemahan di bagian terakhir disisakan. Teks asli yang memang berisi '|' tidak disentuh."""
+    if "|" not in (tl or "") or "|" in (ori or ""):
+        return tl
+    bagian = tl.split("|")
+    inti_o, inti_p = _inti_teks(ori, pola), _inti_teks(pembicara or "")
+    dibuang = 0
+    import difflib
+    while len(bagian) > 1:
+        b = bagian[0].strip()
+        ib = _inti_teks(b, pola)
+        if (not ib or re.fullmatch(r"\d+", ib) or (inti_p and ib == inti_p)
+                or (inti_o and len(ib) >= 2 and (ib == inti_o or difflib.SequenceMatcher(None, ib, inti_o).ratio() >= 0.75))):
+            bagian.pop(0)
+            dibuang += 1
+            continue
+        break
+    if not dibuang:
+        return tl
+    return "|".join(bagian).strip()
+
+
 def bersihkan_gema(entries, pola=None):
     n = 0
     for e in entries:
         tl = e.get("translation", "")
         if tl.strip():
-            b = bersihkan_sisa_jp(e["original"], buang_gema(e["original"], rapikan_br(e["original"], tl)), pola)
+            b = bersihkan_sisa_jp(e["original"], buang_pipa(e["original"], buang_gema(e["original"], rapikan_br(e["original"], tl)),
+                                                            e.get("pembicara") or "", pola), pola)
             if b != tl:
                 e["translation"] = b
                 n += 1
@@ -274,7 +306,8 @@ SAPAAN_JP = {
     True: ("Sufiks sapaan setelah nama WAJIB dipertahankan agar tetap natural: さん -> -san, くん/君 -> -kun, ちゃん -> -chan, "
            "様 -> -sama, 殿 -> -dono, 先輩 -> -senpai, 先生 -> -sensei (mis. 桜ちゃん -> Sakura-chan, 田中先輩 -> Tanaka-senpai). "
            "Jangan diganti Kak/Bu/Pak/Tuan dan jangan dibuang. Sapaan keluarga tanpa nama (お兄ちゃん, お母さん) tetap diterjemahkan "
-           "(Kakak, Ibu)."),
+           "(Kakak, Ibu). Sapaan Inggris di depan nama (Mr., Mrs., Ms., Miss, Dr.) juga dipertahankan seperti aslinya "
+           "(Mr. Smith tetap Mr. Smith, bukan Tuan Smith)."),
     False: "Sufiks sapaan (さん/くん/ちゃん/様/先輩/先生) diterjemahkan ke sapaan Indonesia yang sesuai (Kak, Pak, Bu, Tuan, Nona).",
 }
 
@@ -296,6 +329,30 @@ SAPAAN_JP_EN = {
     False: "Honorific suffixes (さん/くん/ちゃん/様/先輩/先生) are rendered as natural English (dropped, or Mr./Ms./Lord/Senpai when needed).",
 }
 NAMA_TUJUAN = {"Indonesia": "bahasa Indonesia", "Inggris": "bahasa Inggris"}
+
+# Sapaan yang dijaga (pengaturan 'pertahankan_sapaan'): sufiks Jepang setelah nama (Sakura-chan) dan gelar Inggris di depan
+# nama (Mr. Smith). Poles dan penyempurnaan (terjemah ulang hasil cek kualitas) tidak boleh membuang atau menggantinya.
+RE_SUFIKS_SAPAAN = re.compile(r"(?<=[^\W\d_])-(san|chan|kun|sama|senpai|sensei|dono|tan|chin|senpai|nee|nii|neesan|niisan)\b",
+                              re.I)
+RE_GELAR_SAPAAN = re.compile(r"\b(Mr|Mrs|Ms|Mx|Miss|Dr)\b\.?(?=\s+[A-Z])")
+
+
+def hitung_sapaan(teks):
+    """Counter sapaan di teks: {'-chan': 2, 'mr': 1}."""
+    c = Counter()
+    for m in RE_SUFIKS_SAPAAN.finditer(teks or ""):
+        c["-" + m.group(1).lower()] += 1
+    for m in RE_GELAR_SAPAAN.finditer(teks or ""):
+        c[m.group(1).lower()] += 1
+    return c
+
+
+def sapaan_hilang(lama, baru):
+    """True bila 'baru' membuang/mengganti sapaan yang ada di 'lama' (hanya saat sapaan dipertahankan)."""
+    if not SET.get("pertahankan_sapaan", True):
+        return False
+    a, b = hitung_sapaan(lama), hitung_sapaan(baru)
+    return any(b.get(k, 0) < n for k, n in a.items())
 
 
 def bahasa_tujuan():
@@ -1249,7 +1306,8 @@ def _terjemah(pr, paksa, alasan, lama):
         with kunci_data:
             for i, tl in hasil.items():
                 teks, daftar = topeng_dari(i)
-                bersih = bersihkan_sisa_jp(teks, perbaiki_token(buang_gema(teks, rapikan_br(teks, tl))))
+                bersih = bersihkan_sisa_jp(teks, perbaiki_token(buang_pipa(teks, buang_gema(teks, rapikan_br(teks, tl)),
+                                                                           entries[i].get("pembicara") or "")))
                 jadi, ok = pulihkan(bersih, daftar)
                 if not ok:
                     gagal_token.add(i)

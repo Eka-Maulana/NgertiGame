@@ -105,6 +105,78 @@ assert "今日は" in prompt_dilihat[0][0] and "acuan arti" in prompt_dilihat[0]
 assert r2 == {"potongan": 0, "dipoles": 0}                                                       # sudah dipoles: tidak diulang
 ok("poles: hanya baris yang perlu diubah, sebelumnya tersimpan (riwayat & tanda dipoles), teks asli jadi acuan, tidak diulang")
 
+# 3b) Poles yang terhenti melanjutkan dari baris yang belum dipoles; progres tersimpan selama proses; bisa mulai ulang
+pr_l = game_kag("GameLanjut", [f"「話{n}」[p]" for n in range(130)])
+dl = P.muat_entries(pr_l)
+for e in dl["entries"]:
+    if e.get("kind") == "dialog":
+        e["translation"] = "「Cerita " + re.search(r"(\d+)", e["original"]).group(1) + " ini tau.」[p]"
+P.simpan_teks(pr_l, dl)
+dikirim, putus = [], [False]
+
+
+def ai_lanjut(prompt, sistem=None, *a, **k):
+    ids = [int(m.group(1)) for m in re.finditer(r"^(\d+) \|", prompt, re.M)]
+    dikirim.append(ids)
+    if putus[0] and len(dikirim) > 1:
+        return None, None, "LIMIT"                        # permintaan berikutnya gagal: seperti proses terhenti
+    es_ = P.muat_entries(pr_l)["entries"]
+    return json.dumps({"perbaikan": [{"id": i, "teks": es_[i]["translation"].replace(" tau.", " tahu."), "jenis": "ketik"}
+                                      for i in ids]}), "TES", "OK"
+
+
+pr_l._tes_poles = True
+P.panggil_ai = ai_lanjut
+asli_tanya, jawab = P.tanya, []
+P.tanya = lambda t, d="": jawab.pop(0) if jawab else d
+asli_pekerja = P.jumlah_pekerja
+P.jumlah_pekerja = lambda *a, **k: 1                      # berurutan, supaya urutan permintaan pasti
+try:
+    putus[0] = True
+    with contextlib.redirect_stdout(io.StringIO()):
+        ra = P.poles_terjemahan(pr_l)
+    assert ra["dipoles"] == 60 and ra["gagal"] == 2 and ra["sudah"] == 60 and ra["total"] == 130, ra
+    st = json.load(open(os.path.join(pr_l.kerja, "poles.json"), encoding="utf-8"))
+    assert len(st["baris"]) == 60 and "selesai" not in st     # tersimpan per baris
+    esl = P.muat_entries(pr_l)["entries"]
+    assert sum(1 for e in esl if e.get("sumber") == "poles") == 60
+    assert st["total"] == 130 and st["sudah"] == 60, st.get("total")     # untuk keterangan tombol Lanjutkan
+    putus[0], pertama = False, len(dikirim)
+    jawab[:] = ["0"]                                      # dari tombol Lanjutkan: menu tidak ditanyakan (bukan Batal)
+    P.MODE_LANJUT[0] = True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            rb = P.poles_terjemahan(pr_l)
+    finally:
+        P.MODE_LANJUT[0] = False
+    assert jawab == ["0"]
+    jawab[:] = []
+    terkirim = sorted(i for ids in dikirim[pertama:] for i in ids)
+    assert rb["dipoles"] == 70 and len(terkirim) == 70 and not set(terkirim) & set(dikirim[0]), (rb, len(terkirim))
+    assert "lanjut: 60 baris sudah dipoles sebelumnya" in o.getvalue() and rb["sudah"] == 130, o.getvalue()[-500:]
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.poles_terjemahan(pr_l) == {"potongan": 0, "dipoles": 0}    # semua sudah: tidak diulang
+    # catatan lama (per potongan, sebelum versi ini) diubah otomatis, tidak mengulang dari awal
+    esl = P.muat_entries(pr_l)["entries"]
+    ids_l = [i for i, e in enumerate(esl) if P.baris_dipoles(e, False)]
+    json.dump({"selesai": {f"{ids_l[0]}-{ids_l[59]}": P._sidik_poles(esl, ids_l[:60], False)}},
+              open(os.path.join(pr_l.kerja, "poles.json"), "w"))
+    n0 = len(dikirim)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = P.poles_terjemahan(pr_l)
+    assert sorted(i for ids in dikirim[n0:] for i in ids) == ids_l[60:], rc
+    # mulai ulang dari awal: semua dikirim lagi; 'lama' tetap teks sebelum poles pertama (Batalkan kembali ke semula)
+    jawab[:] = ["2"]
+    n0 = len(dikirim)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rd = P.poles_terjemahan(pr_l)
+    assert sum(len(x) for x in dikirim[n0:]) == 130, rd
+    esl = P.muat_entries(pr_l)["entries"]
+    assert all(e["poles"]["lama"].endswith(" tau.」[p]") for e in esl if e.get("sumber") == "poles")
+finally:
+    P.panggil_ai, P.tanya, P.jumlah_pekerja = asli_ai, asli_tanya, asli_pekerja
+ok("poles: progres tersimpan per baris selama berjalan, terhenti -> lanjut dari baris berikutnya, catatan lama dibaca, bisa mulai ulang")
+
 # 4) game berbahasa Indonesia: dipoles tanpa teks sumber, hasil jadi terjemahan (masuk ke game saat Inject)
 dlg_id = [i for i, e in enumerate(P.muat_entries(pr_id)["entries"]) if e.get("kind") == "dialog"]
 target = dlg_id[2]
@@ -148,4 +220,214 @@ es5 = [{"file": "data.unity3d::1", "path": f"b/{o}", "original": t, "translation
         "pembicara": pem[o]} for o, t in ambil]
 assert P.peta_lanjut(es5, "UNITY") == {1}                       # kalimat terbelah dikirim bersama sebagai konteks
 ok("Naninovel: id pembicara (Queen, King) dicatat sebagai pembicara tanpa diubah; kalimat terbelah dikenali bersambung")
+# 6) Urutan model Poles: skor bab uji game ini dulu (terbaik dulu), lalu tabel mutu lintas penyedia,
+#    skor bab uji rendah paling belakang; prio kolam dikembalikan setelah Poles
+k6 = P.Kolam()
+def kombi(prov, label, model, prio):
+    return {"id": f"{label}:{model}", "prov": prov, "key": label, "label": label, "model": model, "prio": prio,
+            "busy": 0, "next": 0.0, "fase": 0, "jeda_dasar": 0.0, "last_used": 0.0, "awal": [], "base": None}
+k6.kombinasi = [kombi("gemini", "G1", "gemma-4-31b-it", 0), kombi("gemini", "G1", "gemini-3.6-flash", 1),
+                kombi("groq", "Q1", "llama-3.3-70b-versatile", 1000), kombi("groq", "Q1", "kimi-k2-instruct", 1001),
+                kombi("openrouter", "R1", "deepseek/deepseek-chat:free", 2000),
+                kombi("openrouter", "R1", "qwen/qwen3-32b:free", 2001)]
+pr6 = pr
+kini6 = __import__("time").time()
+json.dump({"groq:kimi-k2-instruct": {"skor": 91, "waktu": kini6}, "gemini:gemma-4-31b-it": {"skor": 70, "waktu": kini6},
+           "openrouter:qwen/qwen3-32b:free": {"skor": 20, "waktu": kini6},
+           "gemini:gemini-3.6-flash": {"skor": 99, "waktu": kini6 - 5 * 86400}},     # kedaluwarsa: diabaikan
+          open(P._file_uji(pr6), "w"))
+u6 = P.urut_model_poles(pr6, k6)
+assert [p for p, _s, _a in u6] == ["groq:kimi-k2-instruct", "gemini:gemma-4-31b-it", "gemini:gemini-3.6-flash",
+                                    "openrouter:deepseek/deepseek-chat:free", "groq:llama-3.3-70b-versatile",
+                                    "openrouter:qwen/qwen3-32b:free"], u6
+assert u6[0][2] == "bab uji" and u6[2][2] == "tabel"
+lama6 = P.pasang_urutan_poles(k6, u6)
+c0 = min(k6.kombinasi, key=lambda c: c["prio"])
+assert c0["model"] == "kimi-k2-instruct" and len({c["prio"] // 1000 for c in k6.kombinasi}) == 6
+P.SET["satu_model"] = True
+c, _t = k6.pilih(set())
+assert c["model"] == "kimi-k2-instruct", c                    # model terbaik dipakai dulu
+k6.lepas(c)
+k6.mati.add("Q1:kimi-k2-instruct")                             # kuota habis -> model berikutnya
+c, _t = k6.pilih(set())
+assert c["model"] == "gemma-4-31b-it", c
+P.kembalikan_urutan(k6, lama6)
+assert [c["prio"] for c in k6.kombinasi] == [0, 1, 1000, 1001, 2000, 2001]
+os.remove(P._file_uji(pr6))
+k6.mati.clear()
+assert [p for p, _s, _a in P.urut_model_poles(pr6, k6)] == [   # tanpa bab uji: tabel mutu, lintas penyedia
+    "gemini:gemini-3.6-flash", "openrouter:deepseek/deepseek-chat:free", "groq:kimi-k2-instruct",
+    "groq:llama-3.3-70b-versatile", "openrouter:qwen/qwen3-32b:free", "gemini:gemma-4-31b-it"]
+ok("urutan model Poles: skor bab uji dulu, lalu tabel mutu; model berikutnya dipakai bila yang terbaik habis")
+# 7) Jeda Poles/perbaikan: jatah TOKEN per menit dijaga (permintaan besar), batas Gemini tidak dipercepat, berkas kecil digabung
+import time as _t
+k7 = P.Kolam()
+c7 = kombi("groq", "Q1", "llama-3.3-70b-versatile", 0)
+c7.update(tpm=1000, tokw=[], cooldown=0)
+k7.kombinasi = [c7]
+a, w = k7.pilih(set(), token=600)
+assert a is c7 and w is None
+k7.lepas(c7)
+a, w = k7.pilih(set(), token=600)                                  # 600 + 600 > 90% x 1000: tunggu jendela 1 menit
+assert a is None and 55 < w <= 61, w
+k7.token_nyata(100)                                                 # balasan ternyata kecil: perkiraan dikoreksi
+c7["tokw"][0][1] = 100
+a, w = k7.pilih(set(), token=600)
+assert a is c7, w
+k7.lepas(c7)
+jd = c7["jeda_dasar"]
+c7["awal"] = [_t.time() - 5, _t.time() - 3]
+k7.kena_limit(c7, token=True)                                       # habis jatah token: jeda antar permintaan tetap
+assert c7["jeda_dasar"] == jd and sum(x[1] for x in c7["tokw"]) >= 1000
+k7.laju = {}
+k7._simpan_laju = lambda paksa=False: None
+k7.ajari_tpm(c7, "12000")
+assert c7["tpm"] == 12000 and k7.laju["tpm:groq:llama-3.3-70b-versatile"] == 12000
+assert P.tpm_dasar("gemini", "gemma-4-31b-it") == 15000 and P.tpm_dasar("groq", "qwen/qwen3-32b") == 6000
+assert P.taksir_token_kirim("a" * 360) in (100, 101) and P.taksir_token_kirim("あ" * 50) == 51
+k8 = P.Kolam()
+asli_set = {x: P.SET.get(x) for x in ("gemini_keys", "groq_keys", "openrouter_keys", "penyedia_lain")}
+P.SET.update(gemini_keys=["kG"], groq_keys=["kQ"], openrouter_keys=[], penyedia_lain=[])
+k8._daftar_model = lambda: {("gemini", "kG"): ["gemini-3.6-flash"], ("groq", "kQ"): ["llama-3.3-70b-versatile"]}
+k8.laju = {"gemini:gemini-3.6-flash": 3.0}                          # hasil belajar lama yang terlalu cepat
+with contextlib.redirect_stdout(io.StringIO()):
+    k8.bangun()
+P.SET.update(asli_set)
+g8 = next(c for c in k8.kombinasi if c["prov"] == "gemini")
+assert g8["jeda_bawah"] == g8["jeda_dasar"] == P.jeda_dasar_model("gemini", "gemini-3.6-flash"), g8
+assert g8["tpm"] == 250000 and next(c for c in k8.kombinasi if c["prov"] == "groq")["tpm"] == 12000
+for _ in range(10):                                                 # lancar lama: tetap tidak lebih cepat dari 5 RPM
+    g8["limit_t"], g8["lancar"] = 0.0, 4
+    k8.sukses(g8)
+assert g8["jeda_dasar"] == g8["jeda_bawah"]
+# berkas kecil digabung: 30 berkas x 3 baris = 1-2 permintaan, bukan 30
+g9 = os.path.join(R, "KagBanyak"); os.makedirs(os.path.join(g9, "scenario"))
+open(os.path.join(g9, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g9, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+for n in range(30):
+    open(os.path.join(g9, "scenario", f"b{n:02d}.ks"), "wb").write(b"\xff\xfe" + "\r\n".join(
+        f"Aku tidak tahu kenapa dia pergi ke pasar itu lagi, berkas {n} baris {m}.[p]" for m in range(3)).encode("utf-16-le"))
+pr9 = P.siapkan_game(g9)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr9)
+d9 = P.muat_entries(pr9)
+for e in d9["entries"]:
+    e["translation"] = e["original"]
+P.simpan_teks(pr9, d9)
+with contextlib.redirect_stdout(io.StringIO()) as o9:
+    P.poles_terjemahan(pr9)
+m9 = re.search(r"(\d+) baris, (\d+) permintaan", o9.getvalue())
+assert m9 and int(m9.group(1)) == 90 and int(m9.group(2)) <= 2, o9.getvalue()[:400]
+# OpenRouter: hulu penuh -> model itu di semua key istirahat; batas akun -> semua model key itu istirahat
+k10 = P.Kolam()
+k10.kombinasi = [kombi("openrouter", "R1", "a:free", 0), kombi("openrouter", "R1", "b:free", 1),
+                 kombi("openrouter", "R2", "a:free", 2)]
+k10.dingin_or(k10.kombinasi[0], "model", 25)
+assert set(k10.cooldown) == {"R1:a:free", "R2:a:free"}
+k10.cooldown.clear()
+k10.dingin_or(k10.kombinasi[0], "akun", 15)
+assert set(k10.cooldown) == {"R1:a:free", "R1:b:free"} and k10.key_next["R1"] > _t.time() + 10
+ok("jeda Poles: jatah token per menit dijaga, batas Gemini tidak dipercepat, OpenRouter (hulu/akun) diistirahatkan tepat, berkas kecil digabung")
+# 8) Poles selesai dalam satu kali jalan: balasan JSON yang benar bukan "menolak"; permintaan gagal diulang di proses yang sama
+assert not P._tolak('{"perbaikan": []}', 30, True) and not P._tolak('[{"id": 1}]', 5, True)
+assert P._tolak('{"perbaikan": []}', 30) and P._tolak("I'm sorry, but I can't help with that.", 30, True)
+d9 = P.muat_entries(pr9)
+if os.path.exists(P._file_poles(pr9)):
+    os.remove(P._file_poles(pr9))
+asli_ai, n_pgl = P.panggil_ai, [0]
+def ai_sekali_gagal(prompt, sistem=None, **k):
+    n_pgl[0] += 1
+    if n_pgl[0] == 1:
+        return None, None, "BLOK"                                   # permintaan pertama gagal
+    return '{"perbaikan": []}', "TES", "OK"
+P.panggil_ai = ai_sekali_gagal
+pr9._tes_poles = True
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as o10:
+        r10 = P.poles_terjemahan(pr9)
+finally:
+    P.panggil_ai = asli_ai
+assert r10, o10.getvalue()[-600:]
+assert r10["sudah"] == r10["total"] == 90 and r10["gagal"] == 0 and n_pgl[0] >= 3, (r10, n_pgl, o10.getvalue()[-300:])
+ok("Poles selesai dalam satu kali jalan: balasan JSON tidak dianggap menolak, permintaan gagal dibelah & diulang")
+# 9) Sapaan -san/-chan/Mr./Ms. dijaga di Poles dan penyempurnaan (terjemah ulang hasil cek kualitas)
+assert P.hitung_sapaan("Sakura-chan dan Mr. Smith, juga Tanaka-SAN.") == {"-chan": 1, "mr": 1, "-san": 1}
+assert not P.hitung_sapaan("Dia sangat senang-senang saja. Mrs bukan gelar") and P.sapaan_hilang("Halo, Sakura-chan.", "Halo, Kak Sakura.")
+assert not P.sapaan_hilang("Halo, Sakura-chan.", "Halo, Sakura-chan!")
+h9 = P.saring_poles([{"id": 1, "teks": "Halo, Kak Sakura.", "jenis": "janggal"},
+                     {"id": 2, "teks": "Tuan Smith datang besok pagi.", "jenis": "janggal"},
+                     {"id": 3, "teks": "Mr. Smith datang besok pagi.", "jenis": "ketik"}],
+                    {1: "Halo, Sakura-chan.", 2: "Mr. Smith datang besok pagi", 3: "Mr. Smith datang bseok pagi."}, pola)
+assert set(h9) == {3}, h9
+assert "-san" in P.sistem_poles(False) and "Mr." in P.SAPAAN_JP[True] and "-chan" in P.sistem_cek("Jepang")
+P.SET["pertahankan_sapaan"] = False
+assert "-san" not in P.sistem_poles(False) and not P.sapaan_hilang("Halo, Sakura-chan.", "Halo, Kak Sakura.")
+P.SET["pertahankan_sapaan"] = True
+t9 = P.saring_temuan([
+    {"id": 1, "kategori": "kata_ganti", "kutipan_asli": "桜ちゃん", "kutipan_terjemahan": "Sakura-chan", "alasan": "sebaiknya Kak Sakura"},
+    {"id": 2, "kategori": "kaku", "kutipan_asli": "スミスさん", "kutipan_terjemahan": "Mr. Smith", "alasan": "gelar Inggris"},
+    {"id": 3, "kategori": "salah_arti", "kutipan_asli": "明日", "kutipan_terjemahan": "kemarin", "alasan": "harusnya besok"}],
+    [(1, "", "桜ちゃん、おはよう", "Selamat pagi, Sakura-chan"), (2, "", "スミスさんは明日来る", "Mr. Smith datang"),
+     (3, "", "明日来る", "Datang kemarin")])
+assert set(t9) == {3}, t9
+d10 = P.muat_entries(pr9)
+es10 = d10["entries"]
+i10 = next(k for k, e in enumerate(es10) if e.get("kind") == "dialog")
+es10[i10]["translation"] = "Selamat pagi, Sakura-chan.[p]"
+P.simpan_teks(pr9, d10)
+asli_tl = P.terjemah
+def tl_buang(pr, paksa=None, alasan=None):
+    assert any("sapaan" in a for a in alasan[i10]), alasan
+    d = P.muat_entries(pr)
+    d["entries"][i10]["translation"] = "Selamat pagi, Kak Sakura.[p]"
+    P.simpan_teks(pr, d)
+P.terjemah = tl_buang
+try:
+    st10 = {"palsu": {}, "dihentikan": []}
+    with contextlib.redirect_stdout(io.StringIO()) as o11:
+        P._terapkan_temuan(pr9, P.muat_entries(pr9)["entries"], {i10: ("salah_arti", "x", "gemini:m")}, [], set(), st10)
+finally:
+    P.terjemah = asli_tl
+assert P.muat_entries(pr9)["entries"][i10]["translation"] == "Selamat pagi, Sakura-chan.[p]", o11.getvalue()[-300:]
+assert "membuang sapaan" in o11.getvalue()
+ok("sapaan -san/-chan/Mr./Ms. dijaga: Poles menolak membuangnya, pengecek tidak menandainya, terjemah ulang yang membuangnya dibatalkan")
+# 10) Sisa format AI 'nama | asli | terjemahan' dibersihkan (terjemah, Poles, Inject) dan ditandai di Mutu
+contoh = [("[name] probably fantasized about this day.", "Students | [name] mungkin berfantasi tentang hari ini.", "Students",
+           "[name] mungkin berfantasi tentang hari ini."),
+          ("I have to dissapear,{w=0.15} and the only way I know is to timetravel away.",
+           "I have to dissapear, and the only way I know is to timetravel away. | Aku harus menghilang,{w=0.15} dan cuma itu caraku.",
+           "", "Aku harus menghilang,{w=0.15} dan cuma itu caraku."),
+          (".{w=0.1}.{w=0.1}. hey...[name].", "Mia | ... hey.... | .{w=0.1}.{w=0.1}. hei... [name].", "Mia",
+           ".{w=0.1}.{w=0.1}. hei... [name]."),
+          ("Say no more [name].", "Mia | Say no more . | Tak perlu banyak bicara, [name].", "Mia", "Tak perlu banyak bicara, [name].")]
+for o, t, pem, harap in contoh:
+    assert P.buang_pipa(o, t, pem) == harap, (t, P.buang_pipa(o, t, pem))
+    assert "sisa_ai" in P.cek_mutu({"original": o, "translation": t}, [], pola), t
+    assert "sisa_ai" not in P.cek_mutu({"original": o, "translation": harap}, [], pola), harap
+assert P.buang_pipa("A | B", "x | y") == "x | y" and P.buang_pipa("Hello there friend.", "Halo | kawan") == "Halo | kawan"
+es12 = [{"original": "Say no more [name].", "translation": "Mia | Say no more . | Tak perlu banyak bicara, [name].",
+         "pembicara": "Mia", "kind": "dialog"}]
+assert P.bersihkan_gema(es12) == 1 and es12[0]["translation"] == "Tak perlu banyak bicara, [name]."
+h12 = P.saring_poles([{"id": 1, "teks": "Mia | Say no more. | Tak perlu banyak omong, [name].", "jenis": "janggal"}],
+                     {1: "Tak perlu banyak bicara, [name]."}, pola, {1: "Say no more [name]."}, {1: "Mia"})
+assert h12[1][0] == "Tak perlu banyak omong, [name].", h12
+assert "tanda '|'" in P.sistem_poles(True)
+ok("sisa format AI 'nama | asli | terjemahan' dibersihkan saat terjemah, Poles & Inject, dan ditandai di Mutu")
+# 11) Ringkasan cerita & tokoh: balasan bergaya lain tetap terbaca, yang tak terbaca diminta ulang (dulu langsung dilewati)
+c11, t11 = P._urai_balasan_analisis("## Ringkasan\n**CERITA:** Gadis pelayan di penjara emas.\n**HUBUNGAN:** -\n**TOKOH:**\n"
+                                    "1. アル -> Aru | perempuan | santai\n- リア → Ria | perempuan | sopan")
+assert "Gadis pelayan" in c11 and [a for a, _, _ in t11] == ["アル", "リア"], (c11, t11)
+assert P._urai_balasan_analisis("CERITA: hanya cerita, tanpa tokoh bernama.")[1] == []
+assert P._urai_balasan_analisis("TOKOH: アル -> Aru | L")[1] == [("アル", "Aru", "L")]
+assert P._urai_balasan_analisis("Maaf, saya tidak bisa.") == (None, None)
+jawab11 = iter([("Maaf, saya tidak bisa.", "G1:x", "OK"),
+                ("CERITA: Seorang pelayan.\nHUBUNGAN: -\nTOKOH:\nアル -> Aru | perempuan | santai", "Q1:y", "OK")])
+P.panggil_ai = lambda *a, **k: next(jawab11)
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as o12:
+        assert P.analisis_awal(pr9, P.muat_entries(pr9)["entries"], "Indonesia", mode="otomatis"), o12.getvalue()
+finally:
+    P.panggil_ai = asli_ai
+assert "Seorang pelayan" in P.baca_ringkasan(pr9)[0]
+ok("ringkasan cerita & tokoh: markdown/judul lain/daftar bernomor terbaca, balasan tak terbaca diminta ulang")
 print("LULUS")
