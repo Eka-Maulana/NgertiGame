@@ -658,6 +658,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       '<button type="button" class="ocg-m-b" data-cap="0">Ikut layar</button><button type="button" class="ocg-m-b" data-cap="60">60</button>' +
       '<button type="button" class="ocg-m-b" data-cap="30">30</button></div>';
     h += '<div class="ocg-m-baris" id="ocg-m-pad-baris" style="display:none"><button type="button" class="ocg-m-b" id="ocg-m-pad">Atur kontroler</button></div>';
+    if (G.OCTAPK && G.OCTAPK.bagikanLog) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-log">Kirim catatan masalah</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sembunyi">Sembunyikan tombol menu</button></div>' +
       '<div class="ocg-m-pesan" id="ocg-m-pesan"></div>' +
       '<div class="ocg-m-kecil">Walau tombolnya disembunyikan, menu ini tetap bisa dibuka: ketuk pojok kiri atas (tempat tombol tadi), ketuk layar dengan 3 jari, atau ketuk \u2630 Menu di bar gamepad.</div></div>';
@@ -713,6 +714,8 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       var el = D.getElementById(x[0]);
       if (el) el.addEventListener('click', function () { pesan(x[1]()); segarkan(); });
     });
+    var logEl = D.getElementById('ocg-m-log');
+    if (logEl) logEl.addEventListener('click', function () { try { G.OCTAPK.bagikanLog(); } catch (e) {} });
     D.getElementById('ocg-m-pad').addEventListener('click', function () {
       tutup();
       if (G.__OCG_PAD__) G.__OCG_PAD__.bukaAtur();

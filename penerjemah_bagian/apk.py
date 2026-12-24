@@ -1281,9 +1281,29 @@ JS_TYRANO_SIMPAN = r"""  var ngTySimpan=function(){var $=window.jQuery;if(!$||ty
   var ngTyN=0,ngTyT=setInterval(function(){if(ngTySimpan()||++ngTyN>400)clearInterval(ngTyT);},25);"""
 
 
+# Catatan masalah dari dalam APK (galat JS, file gagal dimuat, keadaan video), dikirim ke pembungkus (OCTAPK.catat)
+# dan bisa dibagikan dari menu NgertiGame "Kirim catatan masalah". Tidak melakukan apa pun tanpa pembungkus.
+JS_CATAT_APK = r"""  var ngLapor=function(s){try{if(window.OCTAPK&&OCTAPK.catat)OCTAPK.catat(String(s).slice(0,600));}catch(e){}};
+  if(window.addEventListener&&typeof document!=='undefined'&&document.addEventListener){
+    window.addEventListener('error',function(e){var t=e&&e.target;
+      if(t&&t!==window&&t.tagName){ngLapor('gagal memuat '+t.tagName+' '+(t.currentSrc||t.src||t.href||'')+(t.error&&t.error.code?' kode '+t.error.code+' '+(t.error.message||''):''));}
+      else if(e){ngLapor('galat '+(e.message||'')+' @'+String(e.filename||'').replace(location.origin,'')+':'+(e.lineno||''));}},true);
+    window.addEventListener('unhandledrejection',function(e){try{ngLapor('promise ditolak: '+((e.reason&&(e.reason.stack||e.reason.message))||e.reason));}catch(x){}});
+    var ngVideo=function(j){return function(e){var t=e.target;if(!t||t.tagName!=='VIDEO')return;
+      var r=t.getBoundingClientRect(),cs=window.getComputedStyle?getComputedStyle(t):{};
+      var atas=document.elementFromPoint?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;
+      ngLapor('video '+j+' '+String(t.currentSrc||t.src||'').replace(location.origin,'')+' '+t.videoWidth+'x'+t.videoHeight+
+        ' kotak='+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+'x'+Math.round(r.height)+
+        ' tampil='+cs.display+'/'+cs.visibility+'/'+cs.opacity+' z='+cs.zIndex+' error='+(t.error?t.error.code:'-')+
+        ' paling atas='+(atas?(atas.tagName+'#'+(atas.id||'')+'.'+String(atas.className||'').slice(0,60)):'-'));};};
+    ['playing','error','stalled','emptied'].forEach(function(j){document.addEventListener(j,ngVideo(j),true);});
+    document.addEventListener('playing',function(e){var t=e.target;if(t&&t.tagName==='VIDEO')setTimeout(function(){ngVideo('1dtk')({target:t});},1000);},true);
+  }"""
+
+
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
-    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){"]
+    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){", JS_CATAT_APK]
     if engine in ("MV", "MZ"):
         # Khusus RPG Maker: process & require tiruan agar plugin versi PC (NW.js) tidak menghentikan game.
         # TyranoScript TIDAK boleh mendapatkannya: dengan require tiruan Tyrano mengira berjalan di NW.js/Electron
