@@ -146,8 +146,19 @@ class UjiMain : Activity() {
             val utf8 = if (rel.startsWith("oct_")) "utf-8" else null
             WebResourceResponse(jenis(path), utf8, 200, "OK", kepala, FileInputStream(f))
         } catch (_: Exception) {
+            catatTakAda(rel)
             WebResourceResponse("text/plain", "utf-8", 404, "Not Found", kepala, ByteArrayInputStream(ByteArray(0)))
         }
+    }
+
+    /** File yang diminta game tetapi tidak ada (untuk laporan masalah: gambar/latar hitam). Tiap nama sekali. */
+    private val takAda = HashSet<String>()
+    private fun catatTakAda(rel: String) {
+        if (timpa.path.isEmpty() || rel.isEmpty() || rel == "favicon.ico") return
+        synchronized(takAda) {
+            if (takAda.size >= 500 || !takAda.add(rel)) return
+        }
+        try { File(timpa, "tidak_ada.txt").appendText(rel + "\n", Charsets.UTF_8) } catch (_: Exception) { }
     }
 
     private fun jenis(p: String): String = when (p.substringAfterLast('.', "").lowercase(Locale.ROOT)) {

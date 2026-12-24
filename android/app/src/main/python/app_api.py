@@ -1751,7 +1751,56 @@ def kirim_log(info_hp=None):
             pass
         for _, g, e in sorted(logs, reverse=True)[:5]:
             z.writestr(f"game/{g}/error.log", sensor(P._baca(e, encoding="utf-8", errors="replace")[-100000:]))
+        try:
+            _laporan_game_terakhir(z, sensor)
+        except Exception:
+            P.catat_galat_diam()
     return {"path": path, "ukuran": os.path.getsize(path)}
+
+
+def _laporan_game_terakhir(z, sensor):
+    """Untuk game yang terakhir dikerjakan: daftar file isi game (nama & ukuran), file yang diminta game tetapi
+    tidak ada saat Uji main, dan skrip pembuka (game HTML5). Membantu mencari layar/gambar hitam."""
+    calon = []
+    for nama, folder, d in P.daftar_game():
+        kerja = os.path.join(P.KERJA, P.aman_nama(nama))
+        try:
+            calon.append((os.path.getmtime(kerja), nama, folder, d))
+        except OSError:
+            pass
+    if not calon:
+        return
+    _, nama, folder, d = max(calon, key=lambda x: x[0])
+    root = d.get("root") or folder
+    akar = f"game_terakhir/{P.aman_nama(nama)}"
+    baris, n = [f"# {nama} · engine {d.get('engine')} · akar {os.path.relpath(root, P.KERJA) if root.startswith(P.KERJA) else 'folder game'}"], 0
+    for a, ds, fs in os.walk(root):
+        ds[:] = sorted(x for x in ds if not x.startswith(("_", ".")))
+        for f in sorted(fs):
+            p = os.path.join(a, f)
+            try:
+                baris.append(f"{os.path.relpath(p, root).replace(os.sep, '/')}\t{os.path.getsize(p)}")
+            except OSError:
+                continue
+            n += 1
+            if n >= 20000:
+                break
+        if n >= 20000:
+            baris.append("... (dipotong)")
+            break
+    z.writestr(f"{akar}/daftar_file.txt", "\n".join(baris))
+    ta = os.path.join(P.KERJA, P.aman_nama(nama), "_uji_main", "tidak_ada.txt")
+    if os.path.isfile(ta):
+        z.writestr(f"{akar}/uji_main_tidak_ada.txt", P._baca(ta, encoding="utf-8", errors="replace")[-100000:])
+    if d.get("engine") in P.MESIN_WEB:
+        ambil = ["index.html", "data/system/Config.tjs", "data/scenario/first.ks", "data/scenario/title.ks",
+                 "data/scenario/title_screen.ks", "data/scenario/make.ks", "js/plugins.js", "data/System.json"]
+        for rel in ambil:
+            p = root
+            for bag in rel.split("/"):
+                p = P.ci(p, bag) if p else None
+            if p and os.path.isfile(p) and os.path.getsize(p) < 300000:
+                z.writestr(f"{akar}/{rel}", sensor(P._baca(p, encoding="utf-8", errors="replace")))
 
 
 # ---------------------------------------------------------------- uji main (MV/MZ/Tyrano) di dalam aplikasi
@@ -1784,6 +1833,10 @@ def uji_main_siap(folder, target=None, mode=""):
             break
     timpa = os.path.join(pr.kerja, "_uji_main")
     os.makedirs(timpa, exist_ok=True)
+    try:
+        os.remove(os.path.join(timpa, "tidak_ada.txt"))     # daftar file yang tidak ada: hanya sesi ini
+    except OSError:
+        pass
     pratinjau = mode == "pratinjau"
     try:
         P.proses_sesi_uji(pr)                         # sisa sesi sebelumnya yang belum diolah
