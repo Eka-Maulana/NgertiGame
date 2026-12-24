@@ -391,4 +391,26 @@ finally:
 assert P.muat_entries(pr9)["entries"][i10]["translation"] == "Selamat pagi, Sakura-chan.[p]", o11.getvalue()[-300:]
 assert "membuang sapaan" in o11.getvalue()
 ok("sapaan -san/-chan/Mr./Ms. dijaga: Poles menolak membuangnya, pengecek tidak menandainya, terjemah ulang yang membuangnya dibatalkan")
+# 10) Sisa format AI 'nama | asli | terjemahan' dibersihkan (terjemah, Poles, Inject) dan ditandai di Mutu
+contoh = [("[name] probably fantasized about this day.", "Students | [name] mungkin berfantasi tentang hari ini.", "Students",
+           "[name] mungkin berfantasi tentang hari ini."),
+          ("I have to dissapear,{w=0.15} and the only way I know is to timetravel away.",
+           "I have to dissapear, and the only way I know is to timetravel away. | Aku harus menghilang,{w=0.15} dan cuma itu caraku.",
+           "", "Aku harus menghilang,{w=0.15} dan cuma itu caraku."),
+          (".{w=0.1}.{w=0.1}. hey...[name].", "Mia | ... hey.... | .{w=0.1}.{w=0.1}. hei... [name].", "Mia",
+           ".{w=0.1}.{w=0.1}. hei... [name]."),
+          ("Say no more [name].", "Mia | Say no more . | Tak perlu banyak bicara, [name].", "Mia", "Tak perlu banyak bicara, [name].")]
+for o, t, pem, harap in contoh:
+    assert P.buang_pipa(o, t, pem) == harap, (t, P.buang_pipa(o, t, pem))
+    assert "sisa_ai" in P.cek_mutu({"original": o, "translation": t}, [], pola), t
+    assert "sisa_ai" not in P.cek_mutu({"original": o, "translation": harap}, [], pola), harap
+assert P.buang_pipa("A | B", "x | y") == "x | y" and P.buang_pipa("Hello there friend.", "Halo | kawan") == "Halo | kawan"
+es12 = [{"original": "Say no more [name].", "translation": "Mia | Say no more . | Tak perlu banyak bicara, [name].",
+         "pembicara": "Mia", "kind": "dialog"}]
+assert P.bersihkan_gema(es12) == 1 and es12[0]["translation"] == "Tak perlu banyak bicara, [name]."
+h12 = P.saring_poles([{"id": 1, "teks": "Mia | Say no more. | Tak perlu banyak omong, [name].", "jenis": "janggal"}],
+                     {1: "Tak perlu banyak bicara, [name]."}, pola, {1: "Say no more [name]."}, {1: "Mia"})
+assert h12[1][0] == "Tak perlu banyak omong, [name].", h12
+assert "tanda '|'" in P.sistem_poles(True)
+ok("sisa format AI 'nama | asli | terjemahan' dibersihkan saat terjemah, Poles & Inject, dan ditandai di Mutu")
 print("LULUS")

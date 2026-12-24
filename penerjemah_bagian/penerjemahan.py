@@ -248,12 +248,44 @@ def buang_gema(ori, tl):
     return r if r else tl
 
 
+def _inti_teks(t, pola=None):
+    """Huruf & angka saja (tanpa tag, [variabel], {kode}, tanda baca, spasi), huruf kecil: untuk membandingkan isi."""
+    t = pola.sub(" ", t) if pola is not None else t
+    t = re.sub(r"\{[^{}]*\}|\[[^\[\]]*\]|<[^<>]*>", " ", t)
+    return re.sub(r"[\W_]+", "", t).lower()
+
+
+def buang_pipa(ori, tl, pembicara="", pola=None):
+    """AI kadang menyalin format baris yang dikirim ('nama | asli | terjemahan') ke dalam terjemahan, mis.
+    'Mia | Say no more. | Tak perlu banyak bicara.'. Bagian depan yang berupa nama pembicara, salinan teks asli, nomor,
+    atau kosong dibuang; terjemahan di bagian terakhir disisakan. Teks asli yang memang berisi '|' tidak disentuh."""
+    if "|" not in (tl or "") or "|" in (ori or ""):
+        return tl
+    bagian = tl.split("|")
+    inti_o, inti_p = _inti_teks(ori, pola), _inti_teks(pembicara or "")
+    dibuang = 0
+    import difflib
+    while len(bagian) > 1:
+        b = bagian[0].strip()
+        ib = _inti_teks(b, pola)
+        if (not ib or re.fullmatch(r"\d+", ib) or (inti_p and ib == inti_p)
+                or (inti_o and len(ib) >= 2 and (ib == inti_o or difflib.SequenceMatcher(None, ib, inti_o).ratio() >= 0.75))):
+            bagian.pop(0)
+            dibuang += 1
+            continue
+        break
+    if not dibuang:
+        return tl
+    return "|".join(bagian).strip()
+
+
 def bersihkan_gema(entries, pola=None):
     n = 0
     for e in entries:
         tl = e.get("translation", "")
         if tl.strip():
-            b = bersihkan_sisa_jp(e["original"], buang_gema(e["original"], rapikan_br(e["original"], tl)), pola)
+            b = bersihkan_sisa_jp(e["original"], buang_pipa(e["original"], buang_gema(e["original"], rapikan_br(e["original"], tl)),
+                                                            e.get("pembicara") or "", pola), pola)
             if b != tl:
                 e["translation"] = b
                 n += 1
@@ -1274,7 +1306,8 @@ def _terjemah(pr, paksa, alasan, lama):
         with kunci_data:
             for i, tl in hasil.items():
                 teks, daftar = topeng_dari(i)
-                bersih = bersihkan_sisa_jp(teks, perbaiki_token(buang_gema(teks, rapikan_br(teks, tl))))
+                bersih = bersihkan_sisa_jp(teks, perbaiki_token(buang_pipa(teks, buang_gema(teks, rapikan_br(teks, tl)),
+                                                                           entries[i].get("pembicara") or "")))
                 jadi, ok = pulihkan(bersih, daftar)
                 if not ok:
                     gagal_token.add(i)

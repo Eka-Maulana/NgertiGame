@@ -55,6 +55,7 @@ def sistem_poles(ada_asli):
                "dan jangan dianggap salah ketik." if SET.get("pertahankan_sapaan", True) else "")
             + (" Kolom 'asli' adalah teks sumber: pakai hanya sebagai acuan arti." if ada_asli else
                " Tidak ada teks sumber: karena itu ubah sesedikit mungkin dan jangan menebak arti.")
+            + "\nIsi 'teks' HANYA teks yang sudah dipoles untuk baris itu: tanpa nomor, nama pembicara, teks asli, atau tanda '|'."
             + "\nBalas JSON: {\"perbaikan\": [{\"id\": n, \"teks\": \"versi yang sudah dipoles\", "
             "\"jenis\": \"ketik|janggal|istilah\", \"alasan\": \"singkat\"}]}. Bila tidak ada yang perlu diperbaiki: "
             "{\"perbaikan\": []}.")
@@ -75,7 +76,7 @@ def prompt_poles(baris, ada_asli, istilah=(), cerita=""):
     return "\n\n".join(h)
 
 
-def saring_poles(perbaikan, lama, pola):
+def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None):
     """Validasi tiap perbaikan dari AI -> {id: (teks_baru, jenis, alasan)}. Ditolak bila: id tak dikenal, sama saja,
     kode/tag berubah, panjang berubah jauh, atau isinya berubah terlalu banyak (bukan lagi memoles)."""
     import difflib
@@ -87,7 +88,9 @@ def saring_poles(perbaikan, lama, pola):
             continue
         if i not in lama:
             continue
-        baru = str(x.get("teks") or "")
+        baru = buang_pipa(a_asli.get(i, "") if a_asli else "", str(x.get("teks") or ""), (pem or {}).get(i, ""))
+        if "|" in baru and "|" not in lama[i]:
+            continue                                  # masih berisi salinan format baris ('nama | asli | teks')
         jenis = str(x.get("jenis") or "").strip().lower()
         jenis = jenis if jenis in JENIS_POLES else "janggal"
         a = lama[i]
@@ -345,7 +348,8 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
                                      baris=len(pot), skema=SKEMA_POLES)
         if s != "OK":
             return pot, None, s
-        return pot, saring_poles(urai_temuan(teks), lama, pola), s
+        return pot, saring_poles(urai_temuan(teks), lama, pola, {i: es[i].get("original", "") for i in pot},
+                                 {i: (es[i].get("pembicara") or "").strip() for i in pot}), s
 
     ex = ThreadPoolExecutor(max_workers=max(1, min(len(todo), jumlah_pekerja())))
     try:

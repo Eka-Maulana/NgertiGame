@@ -1403,6 +1403,9 @@ def cek_mutu(e, istilah, pola, sjis=False):
         f.append("terpotong")
     if ((re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", t) and not re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", o))
             or re.search(r"^\s*\d+\s*\|", t, re.M)
+            or ("|" in t and "|" not in o)                     # salinan format baris AI: 'nama | asli | terjemahan'
+            or (len(_inti_teks(o)) >= 12 and not JP.search(o) and _inti_teks(o) in _inti_teks(t)
+                and len(_inti_teks(t)) > len(_inti_teks(o)) * 1.3)      # teks asli ikut tersalin di terjemahan
             or re.match(r"(?i)\s*(berikut|terjemahan\s*:|translation\s*:|here is)", t)
             or (re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
         f.append("sisa_ai")
