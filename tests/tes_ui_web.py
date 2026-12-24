@@ -108,4 +108,9 @@ print("  ok: editor gambar: satu folder tampil, folder lain lewat pilihan folder
 for k in ("data-brs=", "function gbLihatTanpa", 'id="gbTanpa"', 'data-gab=', 'data-pis=', '"gbr_gabung"', '"gbr_pisah"', "function gbGaya", "data-wh=", "data-lt=", "data-uk=", "function gbPindaiUlangFolder", 'id="gbUlangF"', 'id="gbUlangP"'):
     assert k in html, k
 print("  ok: editor gambar: warna huruf, warna latar, ukuran huruf, pindai ulang folder")
+# Istilah wajib: pilih beberapa / pilih semua, lalu samakan dengan asli atau hapus sekaligus
+for k in ('id="iPilih"', "Pilih beberapa", 'id="iSemua"', "Pilih semua (", 'id="iSama"', "Samakan dengan asli",
+          'id="iHapusB"', "tl:\"=\"", "S.istMode"):
+    assert k in html, k
+print("  ok: istilah wajib: pilih beberapa / pilih semua, samakan dengan asli atau hapus sekaligus")
 print("LULUS")

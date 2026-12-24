@@ -413,4 +413,21 @@ h12 = P.saring_poles([{"id": 1, "teks": "Mia | Say no more. | Tak perlu banyak o
 assert h12[1][0] == "Tak perlu banyak omong, [name].", h12
 assert "tanda '|'" in P.sistem_poles(True)
 ok("sisa format AI 'nama | asli | terjemahan' dibersihkan saat terjemah, Poles & Inject, dan ditandai di Mutu")
+# 11) Ringkasan cerita & tokoh: balasan bergaya lain tetap terbaca, yang tak terbaca diminta ulang (dulu langsung dilewati)
+c11, t11 = P._urai_balasan_analisis("## Ringkasan\n**CERITA:** Gadis pelayan di penjara emas.\n**HUBUNGAN:** -\n**TOKOH:**\n"
+                                    "1. アル -> Aru | perempuan | santai\n- リア → Ria | perempuan | sopan")
+assert "Gadis pelayan" in c11 and [a for a, _, _ in t11] == ["アル", "リア"], (c11, t11)
+assert P._urai_balasan_analisis("CERITA: hanya cerita, tanpa tokoh bernama.")[1] == []
+assert P._urai_balasan_analisis("TOKOH: アル -> Aru | L")[1] == [("アル", "Aru", "L")]
+assert P._urai_balasan_analisis("Maaf, saya tidak bisa.") == (None, None)
+jawab11 = iter([("Maaf, saya tidak bisa.", "G1:x", "OK"),
+                ("CERITA: Seorang pelayan.\nHUBUNGAN: -\nTOKOH:\nアル -> Aru | perempuan | santai", "Q1:y", "OK")])
+P.panggil_ai = lambda *a, **k: next(jawab11)
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as o12:
+        assert P.analisis_awal(pr9, P.muat_entries(pr9)["entries"], "Indonesia", mode="otomatis"), o12.getvalue()
+finally:
+    P.panggil_ai = asli_ai
+assert "Seorang pelayan" in P.baca_ringkasan(pr9)[0]
+ok("ringkasan cerita & tokoh: markdown/judul lain/daftar bernomor terbaca, balasan tak terbaca diminta ulang")
 print("LULUS")

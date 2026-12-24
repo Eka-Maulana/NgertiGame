@@ -235,6 +235,8 @@ nav#nav button.on .bg{background:var(--ac2)}
 .ist:first-child{border-top:0}.ist:active{background:var(--ac2)}
 .ist .t{flex:1;min-width:0;overflow-wrap:anywhere}.ist .a{font-weight:700}.ist .b{font-size:14px}
 .ist .b.blm{color:var(--am)}.ist .b.tetap{color:var(--mut);font-style:italic}
+.ist .pil{width:20px;height:20px;flex:none;margin:0}
+.istBar{position:sticky;top:0;z-index:3;background:var(--bg);padding:8px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .mkel{padding:0;overflow:hidden}.mkel summary{list-style:none;display:flex;gap:10px;align-items:center;padding:13px 14px;cursor:pointer}
 .mkel summary::-webkit-details-marker{display:none}.mkel summary .t{flex:1;min-width:0}
 .mkel .n{min-width:34px;height:28px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;padding:0 8px;background:var(--am2);color:var(--am)}
@@ -2128,8 +2130,17 @@ function rIstilah(s){
   if(kosong) h+='<div class="pesan am">'+kosong+' istilah belum diisi terjemahannya (warna kuning). Yang kosong tidak dipakai sampai kamu isi.</div>';
   if(it.length>8) h+='<div class="field"><input id="iCari" placeholder="Cari istilah…" value="'+esc(S.cariIst||"")+'"></div>';
   const tampil=it.map((x,i)=>[x,i]).filter(([x])=>!cari||(x.asli+" "+x.tl).toLowerCase().includes(cari));
-  h+='<div class="kartu" id="iDaf">'+(tampil.length?tampil.map(([x,i])=>'<div class="ist" data-i="'+i+'"><div class="t"><div class="a">'+esc(x.asli)+(x.auto?' <span class="chip">tokoh</span>':'')+'</div>'+
-    (x.tl==="="?'<div class="b tetap">tetap seperti aslinya</div>':x.tl?'<div class="b">→ '+esc(x.tl)+'</div>':'<div class="b blm">belum diisi — ketuk untuk mengisi</div>')+'</div>'+ik("edit",18)+'</div>').join("")
+  // pilih banyak: Pilih semua (yang tampil, mengikuti pencarian) lalu Samakan dengan asli / Hapus sekaligus
+  const pil=S.istPilih instanceof Set?S.istPilih:(S.istPilih=new Set()),mode=!!S.istMode&&it.length>0;
+  for(const k of [...pil]) if(!it.some(x=>x.asli===k)) pil.delete(k);
+  if(it.length) h+=mode?'<div class="istBar"><button class="btn" id="iSemua">'+(tampil.length&&tampil.every(([x])=>pil.has(x.asli))?'Batal pilih semua':'Pilih semua ('+tampil.length+')')+'</button>'+
+      '<span class="mut kecil" id="iJml">'+pil.size+' dipilih</span>'+
+      '<button class="btn p" id="iSama"'+(pil.size?'':' disabled')+'>Samakan dengan asli</button>'+
+      '<button class="btn bahaya" id="iHapusB"'+(pil.size?'':' disabled')+'>'+ik("hapus",18)+'Hapus</button>'+
+      '<button class="btn" id="iSelesai">Selesai</button></div>'
+    :'<div class="baris" style="margin-bottom:8px"><button class="btn" id="iPilih">Pilih beberapa</button></div>';
+  h+='<div class="kartu" id="iDaf">'+(tampil.length?tampil.map(([x,i])=>'<div class="ist" data-i="'+i+'">'+(mode?'<input type="checkbox" class="pil"'+(pil.has(x.asli)?' checked':'')+' tabindex="-1">':'')+'<div class="t"><div class="a">'+esc(x.asli)+(x.auto?' <span class="chip">tokoh</span>':'')+'</div>'+
+    (x.tl==="="?'<div class="b tetap">tetap seperti aslinya</div>':x.tl?'<div class="b">→ '+esc(x.tl)+'</div>':'<div class="b blm">belum diisi — ketuk untuk mengisi</div>')+'</div>'+(mode?'':ik("edit",18))+'</div>').join("")
     :'<div class="mut">'+(it.length?'Tidak ada yang cocok.':'Belum ada istilah. Tekan <b>Cari usulan otomatis</b> atau <b>+ Tambah istilah</b>.')+'</div>')+'</div>';
   if(lain.length) h+='<div class="judulb"><span>Ambil dari game lain'+tny("seri")+'</span></div><div class="kartu">'+lain.map(x=>'<div class="ist"><div class="t"><div class="a">'+esc(x.nama)+(x.mirip?' <span class="chip ok">mirip</span>':'')+'</div><div class="b mut">'+esc(isiSeri(x))+'</div></div><button class="btn" data-ambil="'+esc(x.nama)+'">Ambil</button></div>').join("")+
     '<div class="mut kecil" style="margin-top:6px">Hanya yang belum ada yang ditambahkan: istilah dan profil tokoh milik game ini tidak ditimpa. Profil dan gaya dari koreksimu hanya dibawa untuk tokoh yang juga muncul di game ini.</div></div>';
@@ -2166,7 +2177,22 @@ function rIstilah(s){
   };
   $("iTambah").onclick=()=>edit(null);
   $("rIsi").querySelectorAll("[data-ambil]").forEach(b=>b.onclick=()=>{try{const r=oct("istilah_ambil",[s.folder,b.getAttribute("data-ambil")]);const bag=[r.jumlah?r.jumlah+" istilah":"",r.tokoh?r.tokoh+" profil tokoh":"",r.pelajaran?"gaya "+r.pelajaran+" tokoh":""].filter(Boolean);pesan(bag.length?bag.join(", ")+" ditambahkan":"Tidak ada yang baru");rRuang()}catch(e){kabar(e.message)}});
-  $("rIsi").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>edit(+b.getAttribute("data-i")));
+  $("rIsi").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-i");
+    if(!mode){edit(i);return}
+    const k=it[i].asli;if(pil.has(k)) pil.delete(k);else pil.add(k);
+    const c=b.querySelector(".pil");if(c) c.checked=pil.has(k);
+    $("iJml").textContent=pil.size+" dipilih";$("iSama").disabled=$("iHapusB").disabled=!pil.size;
+    $("iSemua").textContent=tampil.every(([x])=>pil.has(x.asli))?"Batal pilih semua":"Pilih semua ("+tampil.length+")"});
+  if($("iPilih")) $("iPilih").onclick=()=>{S.istMode=true;pil.clear();rRuang()};
+  if($("iSelesai")) $("iSelesai").onclick=()=>{S.istMode=false;pil.clear();rRuang()};
+  if($("iSemua")) $("iSemua").onclick=()=>{const semua=tampil.every(([x])=>pil.has(x.asli));tampil.forEach(([x])=>semua?pil.delete(x.asli):pil.add(x.asli));rRuang()};
+  const simpanBanyak=(baru,psn)=>{try{oct("istilah_simpan",[s.folder,baru]);pil.clear();S.istMode=false;pesan(psn);rRuang()}catch(e){kabar(e.message)}};
+  if($("iSama")) $("iSama").onclick=async()=>{const n=pil.size;if(!n) return;
+    if(!await tanya(n+" istilah dibiarkan persis seperti aslinya (tidak diterjemahkan)? Terjemahan yang sudah diisi untuk istilah itu diganti.",{ok:"Samakan"})) return;
+    simpanBanyak(it.map(x=>pil.has(x.asli)?{...x,tl:"="}:x),n+" istilah disamakan dengan asli")};
+  if($("iHapusB")) $("iHapusB").onclick=async()=>{const n=pil.size;if(!n) return;
+    if(!await tanya("Hapus "+n+" istilah dari daftar?",{ok:"Hapus",bahaya:true})) return;
+    simpanBanyak(it.filter(x=>!pil.has(x.asli)),n+" istilah dihapus")};
   if($("iCari")) $("iCari").oninput=function(){S.cariIst=this.value;const p=this.selectionStart;rRuang();const c=$("iCari");c.focus();c.setSelectionRange(p,p)};
   if($("iUsul")) $("iUsul").onclick=()=>jalankan("istilah",[S.game,"1"],"Cari usulan istilah");
   if($("iUsulAI")) $("iUsulAI").onclick=()=>jalankan("istilah",[S.game,"2"],"Usulan istilah + AI");
