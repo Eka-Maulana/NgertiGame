@@ -537,6 +537,7 @@ def aksi_apk_easyrpg(pr, opsi=None):
             man = axml_atur_label(man, nama_app)
             ganti = {"AndroidManifest.xml": man}
             ikon_src = next((os.path.join(root, f) for f in os.listdir(root) if f.lower() in ("icon.png", "ikon.png")), None)
+            ikon_src = ikon_atau_exe(ikon_src, root, pr.kerja)             # RPG_RT.exe: ikon game PC
             ikon = buat_ikon_apk(ikon_src, nama_app)
             if ikon:
                 try:

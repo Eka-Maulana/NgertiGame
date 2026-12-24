@@ -921,8 +921,112 @@ def info_game_web(root, engine):
     return judul, w, h
 
 
-def _ikon_game_web(root, folder):
-    """Path ikon game (icon/icon.png atau ikon jendela NW.js di package.json), atau None."""
+def ikon_exe(path):
+    """Ikon terbesar dari program Windows (.exe): bytes PNG atau berkas .ico satu gambar, atau None.
+    Hanya membaca bagian header & resource (exe NW.js bisa ratusan MB)."""
+    try:
+        with open(path, "rb") as f:
+            def baca(off, n):
+                f.seek(off)
+                b = f.read(n)
+                if len(b) < n:
+                    raise ValueError("pendek")
+                return b
+            if baca(0, 2) != b"MZ":
+                return None
+            pe = struct.unpack("<I", baca(0x3C, 4))[0]
+            if baca(pe, 4) != b"PE\0\0":
+                return None
+            n_sek, _, _, _, uk_opt = struct.unpack("<HIIIH", baca(pe + 6, 16))
+            opt = pe + 24
+            magic = struct.unpack("<H", baca(opt, 2))[0]
+            dd = opt + (96 if magic == 0x10B else 112)
+            rva_res = struct.unpack("<I", baca(dd + 16, 4))[0]
+            if not rva_res:
+                return None
+            seksi = []
+            for i in range(n_sek):
+                s = baca(opt + uk_opt + 40 * i, 40)
+                vs, va, rs, ro = struct.unpack("<IIII", s[8:24])
+                seksi.append((va, max(vs, rs), ro))
+
+            def off(rva):
+                for va, uk, ro in seksi:
+                    if va <= rva < va + uk:
+                        return rva - va + ro
+                raise ValueError("rva")
+            dasar = off(rva_res)
+
+            def entri(o):
+                nn, ni = struct.unpack("<HH", baca(o + 12, 4))
+                out = []
+                for i in range(nn + ni):
+                    nm, isi = struct.unpack("<II", baca(o + 16 + 8 * i, 8))
+                    out.append((None if nm & 0x80000000 else nm, isi))
+                return out
+
+            def data_dari(isi):                       # turun sampai entri data (jenis -> nama -> bahasa)
+                while isi & 0x80000000:
+                    e = entri(dasar + (isi & 0x7FFFFFFF))
+                    if not e:
+                        return None
+                    isi = e[0][1]
+                rva, uk = struct.unpack("<II", baca(dasar + isi, 8))
+                return baca(off(rva), uk) if uk < 16 * 1048576 else None
+            jenis = dict((nm, isi) for nm, isi in entri(dasar) if nm is not None)
+            if 14 not in jenis or 3 not in jenis:
+                return None
+            grp = data_dari(jenis[14])
+            ikon = {nm: isi for nm, isi in entri(dasar + (jenis[3] & 0x7FFFFFFF)) if nm is not None}
+            n = struct.unpack("<H", grp[4:6])[0]
+            pilih = None
+            for i in range(n):
+                w, h, _, _, _, bit, uk, nid = struct.unpack("<BBBBHHIH", grp[6 + 14 * i: 20 + 14 * i])
+                kunci = ((w or 256) * (h or 256), bit)
+                if nid in ikon and (pilih is None or kunci > pilih[0]):
+                    pilih = (kunci, w, h, bit, nid)
+            if not pilih:
+                return None
+            data = data_dari(ikon[pilih[4]])
+            if not data:
+                return None
+            if data[:8] == b"\x89PNG\r\n\x1a\n":
+                return data
+            _, w, h, bit, _ = pilih
+            return struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", w, h, 0, 0, 1, bit, len(data), 22) + data
+    except (OSError, ValueError, struct.error, IndexError, KeyError):
+        return None
+
+
+def _exe_game(folder):
+    """Program game Windows di folder game PC, terbesar dulu (pembantu NW.js/Electron/penginstal dilewati)."""
+    try:
+        exe = [os.path.join(folder, f) for f in os.listdir(folder)
+               if f.lower().endswith(".exe") and f.lower() not in _NWJS_BERKAS
+               and not re.search(r"unins|setup|helper|crash|update|nwjc|payload", f, re.I)]
+    except OSError:
+        return None
+    return sorted((p for p in exe if os.path.isfile(p)), key=os.path.getsize, reverse=True)
+
+
+def ikon_atau_exe(src, folder, simpan):
+    """Ikon yang sudah ditemukan, atau ikon program .exe game PC (ditulis ke simpan/ikon_exe.*) bila belum ada."""
+    if src and os.path.isfile(src):
+        return src
+    data = next((d for d in map(ikon_exe, _exe_game(folder) if folder else []) if d and len(d) > 100), None)
+    if not data:
+        return src
+    p = os.path.join(simpan, "ikon_exe" + (".png" if data[:4] == b"\x89PNG" else ".ico"))
+    os.makedirs(simpan, exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(data)
+    return p
+
+
+def _ikon_game_web(root, folder, folder_pc=None, simpan=None):
+    """Path ikon game (icon/icon.png, ikon jendela NW.js di package.json, atau ikon .exe game PC), atau None.
+    folder_pc: folder game PC asli (game terkemas: exe-nya di sana, isi game di hasil bongkaran).
+    simpan: folder untuk menulis ikon yang diambil dari .exe."""
     calon = [os.path.join(root, "icon", "icon.png"), os.path.join(folder, "icon", "icon.png")]
     for d in (root, os.path.dirname(root), folder):
         pj = ci(d, "package.json")
@@ -933,9 +1037,15 @@ def _ikon_game_web(root, folder):
                     calon.append(os.path.join(d, ik))
             except (ValueError, AttributeError):
                 pass
-    calon += [os.path.join(root, "favicon.ico"), os.path.join(root, "tyrano", "images", "system", "icon.png")]
     for p in calon:
         if p and os.path.isfile(p) and os.path.getsize(p) > 100:
+            return p
+    if simpan:
+        p = ikon_atau_exe(None, folder_pc or folder, simpan)
+        if p:
+            return p
+    for p in (os.path.join(root, "favicon.ico"), os.path.join(root, "tyrano", "images", "system", "icon.png")):
+        if os.path.isfile(p) and os.path.getsize(p) > 100:
             return p
     return None
 
@@ -3200,7 +3310,7 @@ def aksi_apk_web(pr, opsi=None):
         print("  [!] Templat pembungkus tidak cocok (nama paket templat tidak ditemukan).")
         return False
     ganti = {"AndroidManifest.xml": man}
-    ikon = buat_ikon_apk(_ikon_game_web(root, sumber), nama_app)
+    ikon = buat_ikon_apk(_ikon_game_web(root, sumber, pr.folder, pr.kerja), nama_app)
     if ikon:
         png = [n for n in z.namelist() if n.startswith("res/") and n.lower().endswith(".png")]
         for n in [n for n in png if os.path.basename(n).lower() == "ikon.png"] or png:   # templat: res/drawable-nodpi*/ikon.png
