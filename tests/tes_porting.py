@@ -115,6 +115,8 @@ data, mati = P.matikan_plugin_mouse(pj)
 assert mati == ["DisableMouse"] and b'"name": "YEP_Core", "status": true' in data and b'"status": false' in data, data
 assert P.matikan_plugin_mouse(b"var $plugins = [];")[1] == []
 assert "window.process" in P._js_android("MV", False)
+# TyranoScript: tanpa require/process tiruan (dengan itu Tyrano mengira berjalan di NW.js dan layar tetap hitam)
+assert "window.require" not in P._js_android("TYRANO", False) and "window.process" not in P._js_android("TYRANO", False)
 # main.js MZ membaca process.mainModule.filename begitu 'process' berupa objek (isPathRandomized)
 if shutil.which("node"):
     uji = ("var window=globalThis;delete globalThis.process;" + P._js_android("MZ", False)

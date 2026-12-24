@@ -1269,13 +1269,16 @@ JS_MV_PAS_LAYAR = r"""  (function(){var n=0;function pas(){var G=window.Graphics
 
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
-    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){",
-             # plugin yang membaca process.versions sebelum mengecek NW.js (mis. SRD_TranslationEngine) tidak crash.
-             # mainModule.filename wajib ada: main.js MZ (isPathRandomized) membacanya begitu 'process' berupa objek.
-             "  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android',"
-             "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}"]
-    baris.append(JS_REQUIRE_ANDROID)
+    baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){"]
     if engine in ("MV", "MZ"):
+        # Khusus RPG Maker: process & require tiruan agar plugin versi PC (NW.js) tidak menghentikan game.
+        # TyranoScript TIDAK boleh mendapatkannya: dengan require tiruan Tyrano mengira berjalan di NW.js/Electron
+        # (simpanan & jalur file lewat fs) dan berhenti di layar hitam.
+        # plugin yang membaca process.versions sebelum mengecek NW.js (mis. SRD_TranslationEngine) tidak crash.
+        # mainModule.filename wajib ada: main.js MZ (isPathRandomized) membacanya begitu 'process' berupa objek.
+        baris.append("  if(typeof window.process==='undefined'){window.process={versions:{},env:{},argv:[],platform:'android',"
+                     "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}")
+        baris.append(JS_REQUIRE_ANDROID)
         baris.append(JS_MV_PAS_LAYAR)
     if engine == "MV" and not ada_m4a:
         # MV di HP mencari audio .m4a; build PC biasanya hanya berisi .ogg (WebView Android bisa memutar ogg)
