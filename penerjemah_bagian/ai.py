@@ -164,6 +164,33 @@ def jeda_dasar_model(prov, model, base=None):
     return float(SET.get("jeda_dasar_lain", 2.0))
 
 
+def tpm_dasar(prov, model):
+    """Batas token per menit (TPM) tingkat gratis yang umum, atau None bila longgar/tidak diketahui. Angka dari server
+    (header x-ratelimit-limit-tokens atau pesan 429 'Limit N') menggantikannya dan diingat untuk sesi berikutnya."""
+    m = (model or "").lower()
+    if prov == "gemini":
+        return 15000 if "gemma" in m else 250000
+    if prov == "groq":
+        for kunci, n in (("scout", 30000), ("70b", 12000), ("kimi", 10000), ("gpt-oss", 8000), ("compound", 70000),
+                         ("8b", 6000), ("qwen", 6000), ("maverick", 6000)):
+            if kunci in m:
+                return n
+        return 6000
+    return None
+
+
+def taksir_token_kirim(*teks):
+    """Perkiraan kasar jumlah token: huruf Latin ±3,6 per token, huruf Jepang/Tionghoa/Korea ±1 per token."""
+    n = 0.0
+    for t in teks:
+        if not t:
+            continue
+        t = str(t)
+        lain = sum(1 for ch in t if ord(ch) > 0x2E7F)
+        n += (len(t) - lain) / 3.6 + lain
+    return int(n) + 1
+
+
 # Batas per AKUN (semua model satu key berbagi): OpenRouter :free 20 permintaan/menit per akun, Z.ai model gratis
 # membatasi permintaan serentak, Cloudflare membagi jatah neuron per akun.
 _JEDA_AKUN = {"openrouter": 3.1}
@@ -193,6 +220,7 @@ class Kolam:
         self.prov_gagal = {}        # penyedia -> [gagal beruntun, waktu gagal terakhir]: penyedia macet tidak ditunggu
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
         self._simpan_laju_t = 0.0
+        self._lok = threading.local()
 
     def _simpan_laju(self, paksa=False):
         if paksa or time.time() - self._simpan_laju_t > 30:
@@ -257,7 +285,9 @@ class Kolam:
                         semua_model.append(m)
             for idx_m, m in enumerate(semua_model):
                 bawaan = jeda_dasar_model(prov, m, daftar[0][3])
+                bawah = bawaan * (1.0 if prov == "gemini" else 0.85 if prov == "groq" else 0.7)
                 belajar = self.laju.get(f"{prov}:{m}")
+                tpm = self.laju.get(f"tpm:{prov}:{m}") or tpm_dasar(prov, m)
                 for label, key, ms, base in daftar:
                     if m in ms:
                         self.kombinasi.append({
@@ -270,8 +300,12 @@ class Kolam:
                             # OpenRouter: model cadangan di array "models" (fallback di sisi server, satu request)
                             "cadangan": [x for x in semua_model if x != m][:2] if prov == "openrouter" else [],
                             "prio": rank * 1000 + idx_m,      # penyedia utama SELALU didahulukan
-                            "jeda_dasar": max(bawaan * 0.7, min(60.0, float(belajar))) if belajar else bawaan,
-                            "jeda_bawah": bawaan * 0.7,
+                            # Gemini: batas per menit tetap (5 RPM untuk Flash), jadi jeda tidak dipercepat di bawah
+                            # batas itu; dulu bisa turun ke 70% lalu kena limit lagi berulang-ulang
+                            "jeda_dasar": max(bawah, min(60.0, float(belajar))) if belajar else bawaan,
+                            "jeda_bawah": bawah,
+                            "tpm": tpm,                      # batas token per menit (None = tidak dijaga)
+                            "tokw": [],                      # [waktu, token] permintaan 60 dtk terakhir
                             "awal": [],                      # waktu awal request (60 dtk terakhir)
                             "limit_t": 0.0,
                             "fase": 0,
@@ -387,7 +421,25 @@ class Kolam:
                 and (hanya is None or f"{c['prov']}:{c['model']}" in hanya)}
         return bool(prov) and all(self.prov_macet(p) for p in prov)
 
-    def pilih(self, hindari, hanya=None):
+    @staticmethod
+    def _siap_token(c, token, sekarang):
+        """Detik sampai jatah token per menit kombinasi ini cukup untuk permintaan sebesar `token` (0 = siap)."""
+        tpm = c.get("tpm")
+        if not tpm or not token:
+            return 0.0
+        w = [x for x in c.get("tokw") or [] if x[0] > sekarang - 60]
+        c["tokw"] = w
+        batas = tpm * 0.9
+        pakai = sum(x[1] for x in w)
+        if not w or pakai + token <= batas:
+            return 0.0                    # jendela kosong: permintaan besar tetap boleh jalan sendirian
+        for t, n in sorted(w, key=lambda x: x[0]):
+            pakai -= n
+            if pakai + token <= batas or pakai <= 0:
+                return max(0.0, t + 60.2 - sekarang)
+        return 0.0
+
+    def pilih(self, hindari, hanya=None, token=0):
         """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used).
         satu_model (bawaan): model yang sama di semua key dipakai dulu; model berikutnya hanya bila model itu habis
         kuotanya atau terlalu lama menunggu. kuota_habis="tunggu": tidak pernah pindah model, kuota habis = berhenti
@@ -397,7 +449,7 @@ class Kolam:
         kn = self.key_next
 
         def nx(c):
-            return max(c["next"], kn.get(c["key"], 0.0))
+            return max(c["next"], kn.get(c["key"], 0.0), sekarang + self._siap_token(c, token, sekarang))
         with _kunci:
             ada = [c for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
                    and c["prov"] not in hindari and not ("kecil" in hindari and model_kecil(c["model"]))]
@@ -443,6 +495,11 @@ class Kolam:
                 c["busy"] += 1
                 c["last_used"] = sekarang
                 c["awal"] = [t for t in c["awal"] if t > sekarang - 60] + [sekarang]
+                if c.get("tpm") and token:
+                    rek = [sekarang, int(token)]
+                    c.setdefault("tokw", []).append(rek)
+                    if getattr(self, "_lok", None) is not None:
+                        self._lok.rek = rek   # dikoreksi dengan ukuran balasan sebenarnya (token_nyata)
                 jeda = c["jeda_dasar"] + fs[min(c["fase"], len(fs) - 1)]
                 c["next"] = max(c["next"], sekarang + jeda)
                 ja = jeda_akun(c["prov"], c.get("base"))
@@ -474,14 +531,47 @@ class Kolam:
                 self.laju[f"{c['prov']}:{c['model']}"] = round(c["jeda_dasar"], 2)
                 self._simpan_laju()
 
-    def kena_limit(self, c):
+    def token_nyata(self, n):
+        """Ganti perkiraan token permintaan terakhir di thread ini dengan angka sebenarnya."""
+        lok = getattr(self, "_lok", None)
+        rek = getattr(lok, "rek", None) if lok is not None else None
+        if rek is not None and n:
+            with _kunci:
+                rek[1] = int(n)
+        if lok is not None:
+            lok.rek = None
+
+    def ajari_tpm(self, c, tpm):
+        """Batas token per menit dari server: dipakai semua key model itu dan diingat untuk sesi berikutnya."""
+        try:
+            tpm = int(tpm)
+        except (TypeError, ValueError):
+            return
+        if tpm < 500:
+            return
+        with _kunci:
+            for x in self.kombinasi:
+                if x["prov"] == c["prov"] and x["model"] == c["model"]:
+                    x["tpm"] = tpm
+            k = f"tpm:{c['prov']}:{c['model']}"
+            if self.laju.get(k) != tpm:
+                self.laju[k] = tpm
+                self._simpan_laju(paksa=True)
+
+    def kena_limit(self, c, token=False):
         """Limit per menit: naikkan fase untuk kombinasi INI saja, dan pelajari laju sebenarnya
-        dari jumlah request yang lolos dalam 60 detik terakhir (diingat untuk sesi berikutnya)."""
+        dari jumlah request yang lolos dalam 60 detik terakhir (diingat untuk sesi berikutnya).
+        token=True: yang habis jatah TOKEN per menit (permintaan besar seperti Poles/cek kualitas), bukan jumlah
+        permintaan: jendela token dianggap penuh, tapi jeda antar permintaan tidak diperlambat untuk seterusnya."""
         with _kunci:
             sekarang = time.time()
             c["lancar"] = 0
             c["lim_n"] = c.get("lim_n", 0) + 1
             c["limit_t"] = sekarang
+            if token:
+                if c.get("tpm"):
+                    c.setdefault("tokw", []).append([sekarang, int(c["tpm"])])
+                return c["lim_n"]
             c["fase"] = min(c["fase"] + 1, len(SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])) - 1)
             lolos = len([t for t in c["awal"] if t > sekarang - 60]) - 1
             target = 60.0 / lolos if lolos >= 2 else c["jeda_dasar"] * 1.25
@@ -497,11 +587,26 @@ class Kolam:
                 c["tok"] = max(int(token), int(c.get("tok", 0) * 0.7))
             sekarang = time.time()
             sisa_tok, sisa_req = _angka_f(h.get("x-ratelimit-remaining-tokens")), _angka_f(h.get("x-ratelimit-remaining-requests"))
+            lim_tok = _angka_f(h.get("x-ratelimit-limit-tokens"))
+            if lim_tok and lim_tok >= 500 and c.get("tpm") != int(lim_tok):
+                c["tpm"] = int(lim_tok)
+                self.laju[f"tpm:{c['prov']}:{c['model']}"] = int(lim_tok)
             if sisa_tok is not None and c.get("tok") and sisa_tok < c["tok"] * 1.2:
                 c["next"] = max(c["next"], sekarang + min(60.0, _durasi(h.get("x-ratelimit-reset-tokens")) + 0.3))
             if sisa_req is not None and sisa_req <= 0:
                 self.cooldown[c["id"]] = max(self.cooldown.get(c["id"], 0),
                                              sekarang + max(5.0, _durasi(h.get("x-ratelimit-reset-requests"))))
+
+    def dingin_or(self, c, lingkup, detik):
+        """OpenRouter: 'model' = model ini di semua key istirahat (hulunya penuh); 'akun' = semua model key ini."""
+        with _kunci:
+            t = time.time() + detik
+            for x in self.kombinasi:
+                if x["prov"] == c["prov"] and ((lingkup == "model" and x["model"] == c["model"])
+                                               or (lingkup == "akun" and x["key"] == c["key"])):
+                    self.cooldown[x["id"]] = max(self.cooldown.get(x["id"], 0), t)
+            if lingkup == "akun":
+                self.key_next[c["key"]] = max(self.key_next.get(c["key"], 0.0), t)
 
     def dingin(self, c, detik):
         with _kunci:
@@ -776,7 +881,15 @@ def _ra(r):
     return f"retry-after={ra} " if ra else ""
 
 
-def _tolak(teks, jumlah_baris):
+def _tolak(teks, jumlah_baris, berskema=False):
+    """Balasan berupa penolakan AI. berskema=True: permintaan berskema JSON sendiri (Poles, cek kualitas): balasannya memang
+    tidak memakai format 'id|teks', jadi hanya kalimat penolakan di luar JSON yang dihitung. Dulu balasan JSON yang
+    benar ({"perbaikan": []}) dianggap menolak, sehingga sebagian besar permintaan Poles/cek gagal dan harus diulang."""
+    if berskema:
+        t = (teks or "").strip()
+        if t.startswith(("{", "[", "```")):
+            return False
+        return any(p in t.lower() for p in POLA_TOLAK)
     if "|" not in teks and any(p in teks.lower() for p in POLA_TOLAK):
         return True
     return jumlah_baris >= 2 and "|" not in teks
@@ -1207,6 +1320,8 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
     gagal_beruntun, mulai_panggil = 0, time.time()
     henti = BERHENTI
     kolam = ambil_kolam()
+    tok_masuk = taksir_token_kirim(prompt, sistem)
+    tok_taksir = tok_masuk + max(150, int(tok_masuk * 0.4))
     while percobaan < 40:
         if henti.is_set():
             raise KeyboardInterrupt
@@ -1216,7 +1331,10 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             return None, None, ("BLOK" if blok else "HABIS")
         if time.time() - mulai_panggil > SET.get("maks_panggil", 900):
             return None, None, ("BLOK" if blok else "HABIS")
-        c, tunggu = kolam.pilih(hindari, hanya)
+        try:
+            c, tunggu = kolam.pilih(hindari, hanya, token=tok_taksir)
+        except TypeError:                               # kolam tiruan di tes tanpa argumen token
+            c, tunggu = kolam.pilih(hindari, hanya)
         if c is None and tunggu is None:
             return None, None, ("BLOK" if blok else "HABIS")
         if c is None:                                   # semua kombinasi cooldown/sibuk: menunggu BUKAN percobaan
@@ -1235,18 +1353,20 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             teks, st = _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti)
         finally:
             kolam.lepas(c)
-        if st != "OK" or _tolak(teks, baris):
+        if st != "OK" or _tolak(teks, baris, skema is not None):
             gagal_beruntun += 1
             if hasattr(kolam, "gagal_prov"):
                 kolam.gagal_prov(c)
         if st == "OK":
-            if _tolak(teks, baris):
+            if _tolak(teks, baris, skema is not None):
                 catat_galat(c, "menolak menerjemahkan")
                 blok = True
                 if c["prov"] == "gemini":
                     hindari.add("gemini")
                 continue
             kolam.sukses(c)
+            if hasattr(kolam, "token_nyata"):
+                kolam.token_nyata(tok_masuk + taksir_token_kirim(teks))
             if teks.endswith(POTONG) and not tandai_potong:
                 teks = teks[:-len(POTONG)]
             return teks, c["id"], "OK"
@@ -1280,7 +1400,27 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     return None, None, "BLOK"          # batch kebesaran untuk model ini: pemanggil membelahnya
                 else:                                   # limit per menit: naikkan fase jeda KOMBINASI INI saja
                     catat_galat(c, "dibatasi per menit")
-                    n = kolam.kena_limit(c)
+                    if c.get("prov") == "openrouter" and hasattr(kolam, "dingin_or"):
+                        # OpenRouter gratis: batas 20 permintaan/menit per AKUN (semua model satu key), atau model
+                        # gratis yang dibatasi penyedia hulunya (bukan salah laju kita): istirahatkan yang tepat, model
+                        # lain tetap jalan, dan jeda yang dipelajari tidak diperlambat untuk seterusnya
+                        ra = tunggu_dari(low)
+                        if "upstream" in low:
+                            kolam.dingin_or(c, "model", max(ra or 0, 25.0))
+                            continue
+                        if "per-min" in low or "per min" in low or "requests per minute" in low:
+                            kolam.dingin_or(c, "akun", max(ra or 0, 15.0))
+                            continue
+                    soal_token = bool(re.search(r"tokens? per minute|\btpm\b|input_token|token_count|tokens_per", low))
+                    if soal_token and hasattr(kolam, "ajari_tpm"):
+                        m_lim = (re.search(r"tokens? per minute[^0-9]{0,40}?limit\W{0,3}(\d{3,})", low)
+                                 or re.search(r"quotavalue\"?\W{0,4}(\d{3,})", low))
+                        if m_lim:
+                            kolam.ajari_tpm(c, m_lim.group(1))
+                    try:
+                        n = kolam.kena_limit(c, token=soal_token)
+                    except TypeError:
+                        n = kolam.kena_limit(c)
                     _catat_harian(c, limit_t=int(time.time()))
                     fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
                     ra = tunggu_dari(low)

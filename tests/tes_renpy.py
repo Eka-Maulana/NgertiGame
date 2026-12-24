@@ -24,6 +24,7 @@ screen hud():
 label start:
     e "Halo semua, apa kabar?"
     extend " Semoga baik."
+    e -senyum marah "Aku menolak."
     "Narator" "Hari mulai gelap."
     e "Kalimat ini panjang
        dan berlanjut ke baris berikutnya."
@@ -38,7 +39,7 @@ hasil = P.rpy_ekstrak_teks(RPY, "script.rpy")
 per_teks = {e["original"]: e for e in hasil}
 dialog = [e["original"] for e in hasil if e.get("kind") == "dialog"]
 for t in ("Halo semua, apa kabar?", " Semoga baik.", "Hari mulai gelap.",
-          "Kalimat ini panjang dan berlanjut ke baris berikutnya."):
+          "Kalimat ini panjang dan berlanjut ke baris berikutnya.", "Aku menolak."):
     assert t in dialog, (t, dialog)
 assert per_teks["Hari mulai gelap."]["pembicara"] == "Narator", per_teks["Hari mulai gelap."]
 assert per_teks[" Semoga baik."]["pembicara"] == "", per_teks[" Semoga baik."]
@@ -100,6 +101,8 @@ def pycode(src):
 
 _, Say = kelas("renpy.ast", "Say", {"who": None, "what": "", "linenumber": 0})
 _, Define = kelas("renpy.ast", "Define", {"linenumber": 0})
+_, TranslateSay = kelas("renpy.ast", "TranslateSay", {"who": None, "what": "", "linenumber": 0, "language": None})
+_, Translate = kelas("renpy.ast", "Translate", {"linenumber": 0, "language": None})
 _, Python = kelas("renpy.ast", "Python", {"linenumber": 0})
 _, Screen = kelas("renpy.ast", "Screen", {"linenumber": 0})
 _, Label = kelas("renpy.ast", "Label", {"linenumber": 0})
@@ -117,6 +120,9 @@ stmts = [
     ])),
     Label(linenumber=10, name="start", block=[
         Say(linenumber=11, who="e", what="Halo dari rpyc"),
+        TranslateSay(linenumber=13, who="mc", what="I refuse.", identifier="start_abc"),       # Ren'Py 8.1+
+        TranslateSay(linenumber=14, who="mc", what="Aku menolak.", language="indonesian"),     # tl bawaan game
+        Translate(linenumber=15, block=[Say(linenumber=15, who="e", what="Dengan suara")]),
         Python(linenumber=12, code=pycode('renpy.notify("Tersimpan")')),
     ]),
 ]
@@ -131,7 +137,8 @@ hasil_c = []
 P.rpyc_kumpulkan(data[1], "script.rpy", hasil_c, set())
 P.rpyc_kumpulkan_ui(data[1], "script.rpy", hasil_c)
 k_c = {e["original"]: e.get("kind") for e in hasil_c}
-for t, k in {"Halo dari rpyc": "dialog", "Eileen": "nama", "Skor kamu": "menu", "Lanjutkan": "menu", "Tersimpan": "sistem"}.items():
+assert "Aku menolak." not in k_c, k_c
+for t, k in {"I refuse.": "dialog", "Dengan suara": "dialog", "Halo dari rpyc": "dialog", "Eileen": "nama", "Skor kamu": "menu", "Lanjutkan": "menu", "Tersimpan": "sistem"}.items():
     assert k_c.get(t) == k, (t, k, k_c)
 assert "[nilai] poin" not in k_c, k_c
 print("  ok: .rpyc nama Character, notify, text/textbutton di screen")

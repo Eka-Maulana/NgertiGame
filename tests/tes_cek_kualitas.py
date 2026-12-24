@@ -189,10 +189,30 @@ P.panggil_ai = ai_palsu
 P.uji_pengecek = lambda pr_, es_, pola_, kandidat, bahasa: {p: skor_palsu[p] for p in kandidat}
 pr._tes_cek = True
 try:
+    # cek terhenti sesudah semua bab dicek tapi sebelum temuan diterapkan (Hentikan / aplikasi ditutup): temuannya
+    # tersimpan, dan Terjemahkan berikutnya menerapkannya tanpa mengecek ulang (dulu hilang dan tidak pernah diulang)
+    asli_terapkan = P._terapkan_temuan
+    def _putus(*a_, **k_):
+        raise KeyboardInterrupt
+    P._terapkan_temuan = _putus
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            P.cek_kualitas(pr)
+        raise AssertionError("seharusnya terhenti")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        P._terapkan_temuan = asli_terapkan
+        P.BERHENTI.clear()
+    st_cek = json.load(open(os.path.join(pr.kerja, "cek_kualitas.json"), encoding="utf-8"))
+    assert list(st_cek["temuan"].values())[0]["kat"] == "tambahan" and len(st_cek["temuan"]) == 1, st_cek["temuan"]
+    n_sebelum = len(panggilan)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         hasil = P.cek_kualitas(pr)
     out = buf.getvalue()
+    assert len(panggilan) == n_sebelum and "temuan dari cek sebelumnya" in out, out[-600:]    # tidak dicek ulang
+    assert not json.load(open(os.path.join(pr.kerja, "cek_kualitas.json"), encoding="utf-8"))["temuan"]
     assert hasil["ulang"] == 1 and hasil["ditandai"] == 1, (hasil, out[-800:])
     es2 = P.muat_entries(pr)["entries"]
     assert "pasar" not in es2[salah]["translation"] and es2[salah]["translation"].startswith("(TL)"), es2[salah]["translation"]
@@ -208,7 +228,8 @@ try:
     assert h2["ditandai"] == 0 and len(panggilan) - n0 == 1, (h2, panggilan[n0:])
     with contextlib.redirect_stdout(io.StringIO()):
         assert P.cek_kualitas(pr) == {"potongan": 0}
-    ok("proses 2: 1 baris dikarang ditandai dengan bukti & diulang, temuan tanpa bukti dibuang, baris lain utuh, "
+    ok("proses 2: 1 baris dikarang ditandai dengan bukti & diulang (juga bila cek terhenti sebelum diterapkan), "
+       "temuan tanpa bukti dibuang, baris lain utuh, "
        "bab yang sudah dicek tidak diulang (kecuali potongan yang barisnya baru diterjemahkan ulang)")
 
     # rem 30%: pengecek yang menandai terlalu banyak -> potongan ditahan, tidak diterjemahkan ulang

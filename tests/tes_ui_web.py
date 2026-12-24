@@ -20,8 +20,8 @@ assert 'id="setBaru"' in html and '$("setBaru").onclick=bukaBaru' in kode
 assert "function tampilBaru(" in kode and "/uji/i.test(v)" in kode and "tampilOnb();tampilBaru();" in kode
 assert 'lsSet("baru_dilihat",BARU_ID)' in kode and "if(onbTerbuka())" in kode
 print("  ok: panduan Apa yang baru (sekali, bukan versi uji, bisa dibuka lagi)")
-# rilis 1.4.0: isi panduan untuk rilis ini; peringatan sebelum Ambil teks/Terjemahkan di engine yang teksnya bercampur kode
-assert 'const BARU_ID="rilis-1.4.0"' in kode and 'j:"Lebih andal"' in kode and 'j:"Peringatan untuk Unity dan sejenisnya"' in kode
+# rilis 1.4.1: isi panduan untuk rilis ini (gabungan 1.4.0 + 1.4.1); peringatan sebelum Ambil teks/Terjemahkan di engine yang teksnya bercampur kode
+assert 'const BARU_ID="rilis-1.4.1"' in kode and 'j:"Menu game untuk Ren\'Py, Godot dan LÖVE"' in kode and 'j:"Lebih andal"' in kode and 'j:"Peringatan untuk Unity dan sejenisnya"' in kode
 assert "async function peringatanSulit(s,p)" in kode and "if(!await peringatanSulit(s,p)) return;" in kode
 assert '!s.perlu_cek||!["1","2","A"].includes(p)' in kode and 'lsSet("sulitOk:"+s.folder,true)' in kode
 api = open(os.path.join(AKAR, "android", "app", "src", "main", "python", "app_api.py"), encoding="utf-8").read()
@@ -100,4 +100,17 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(hasil).map(([k,v])=
     assert h["sama"][:2] == [False, False] and h["uji"][:2] == [False, False], h
     assert "u.tungguApk" in kode and "UPD.tungguApk) cekPembaruan(true)" in kode
     print("  ok: rilis baru yang APK-nya belum siap ditampilkan sebagai 'sedang disiapkan', bukan 'sudah versi terbaru'")
+# editor gambar per folder: Cek & edit memuat folder yang dipilih, ada pilihan folder, pilihan baru tidak mencampur
+for k in ('octLatar("gbr_daftar",[g.game,g.lihat||null])', "function gbPilihFolder", "x.dipindai<x.jumlah))",
+          'oct("gbr_pilih",[g.game,pil])}catch(e){}g.langkah=3'):
+    assert k in html, k
+print("  ok: editor gambar: satu folder tampil, folder lain lewat pilihan folder, folder yang selesai tidak ikut tercentang")
+for k in ("data-brs=", "function gbLihatTanpa", 'id="gbTanpa"', 'data-gab=', 'data-pis=', '"gbr_gabung"', '"gbr_pisah"', "function gbGaya", "data-wh=", "data-lt=", "data-uk=", "function gbPindaiUlangFolder", 'id="gbUlangF"', 'id="gbUlangP"'):
+    assert k in html, k
+print("  ok: editor gambar: warna huruf, warna latar, ukuran huruf, pindai ulang folder")
+# Istilah wajib: pilih beberapa / pilih semua, lalu samakan dengan asli atau hapus sekaligus
+for k in ('id="iPilih"', "Pilih beberapa", 'id="iSemua"', "Pilih semua (", 'id="iSama"', "Samakan dengan asli",
+          'id="iHapusB"', "tl:\"=\"", "S.istMode"):
+    assert k in html, k
+print("  ok: istilah wajib: pilih beberapa / pilih semua, samakan dengan asli atau hapus sekaligus")
 print("LULUS")

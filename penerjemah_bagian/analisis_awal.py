@@ -8,7 +8,7 @@ def file_ringkas(pr):
     return os.path.join(pr.kerja, "ringkasan.txt")
 
 
-_RE_TOKOH = re.compile(r"^\s*[-*•]?\s*(.+?)\s*(?:->|=>|=)\s*(.+?)\s*$")
+_RE_TOKOH = re.compile(r"^\s*[-*•]?\s*(.+?)\s*(?:->|=>|→|=)\s*(.+?)\s*$")
 
 
 def baca_ringkasan(pr):
@@ -193,12 +193,26 @@ def _sampel_naskah(entries, bahasa, n_maks=SAMPEL_MAKS, pembicara=True):
     return "\n".join(out)[:n_maks]
 
 
+_RE_KEPALA_TOKOH = re.compile(r"(?im)^[ \t]*(?:TOKOH(?:[ \t-]+TOKOH)?|KARAKTER|CHARACTERS?|DAFTAR[ \t]+TOKOH)\b[^:\n]{0,40}:?[ \t]*")
+
+
 def _urai_balasan_analisis(teks):
-    """Ambil CERITA/HUBUNGAN dan TOKOH dari balasan AI. -> (cerita, tokoh) atau (None, None) bila bentuknya tak dikenali."""
-    teks = re.sub(r"```\w*", "", teks).strip()
-    if not re.search(r"^\s*TOKOH\s*:?\s*$", teks, re.I | re.M):
+    """Ambil CERITA/HUBUNGAN dan TOKOH dari balasan AI. -> (cerita, tokoh) atau (None, None) bila bentuknya tak dikenali.
+    Longgar terhadap gaya balasan model: markdown (**TOKOH:**, ## Tokoh), judul berbahasa Inggris, daftar tokoh yang
+    dimulai di baris judulnya sendiri, atau tanpa daftar tokoh sama sekali (ringkasan cerita tetap dipakai)."""
+    teks = re.sub(r"```\w*", "", teks or "")
+    teks = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]*", "", teks)              # judul markdown
+    teks = re.sub(r"\*\*|__", "", teks)                             # tebal markdown
+    teks = re.sub(r"(?im)^[ \t]*(STORY|SUMMARY|RINGKASAN(?:[ \t]+CERITA)?)[ \t]*:", "CERITA:", teks)
+    teks = re.sub(r"(?im)^[ \t]*(RELATIONSHIPS?|RELASI)[ \t]*:", "HUBUNGAN:", teks)
+    teks = teks.strip()
+    m = _RE_KEPALA_TOKOH.search(teks)
+    if not m:
+        if re.search(r"(?im)^[ \t]*CERITA[ \t]*:", teks):
+            cerita = "\n".join(x.strip() for x in teks.splitlines() if x.strip())
+            return (cerita, []) if cerita else (None, None)
         return None, None
-    awal, sisa = re.split(r"(?im)^\s*TOKOH\s*:?\s*$", teks, maxsplit=1)
+    awal, sisa = teks[:m.start()], teks[m.end():]
     tokoh = []
     for b in sisa.splitlines():
         m = _RE_TOKOH.match(b)
@@ -206,6 +220,7 @@ def _urai_balasan_analisis(teks):
             continue
         asli, rest = m.group(1).strip(), m.group(2).strip()
         latin, _, ket = rest.partition("|")
+        asli = re.sub(r"^\d+[.)][ \t]*", "", asli).strip()            # daftar bernomor: '1. 桜 -> Sakura'
         if asli and latin.strip():
             tokoh.append((asli, latin.strip(), ket.strip()))
     cerita = "\n".join(x.strip() for x in awal.splitlines() if x.strip())
@@ -239,13 +254,26 @@ def analisis_awal(pr, entries, bahasa, mode="tanya"):
               "nama asli -> penulisan Latin (Romaji Hepburn tanpa makron, JANGAN diartikan: 桜 -> Sakura) | gender | panggilan & gaya bicara (aku-kamu / gue-lo / formal; sifat singkat)\n"
               "(satu baris per tokoh bernama, maks 25. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
               "Tanpa basa-basi, tanpa markdown.\n\n" + ringkasan)
-    teks, label, st = panggil_ai(prompt, suhu=0.2)
-    if st != "OK":
+    cerita = tokoh = label = None
+    for coba in range(3):          # balasan tak terbaca (model lain menulis gaya berbeda/terpotong): minta sekali-dua lagi
+        teks, label, st = panggil_ai(prompt if not coba else prompt + "\n\nPENTING: balasan sebelumnya tidak sesuai format. "
+                                     "Tulis baris 'CERITA:' lalu 'HUBUNGAN:' lalu baris 'TOKOH:' sendiri diikuti satu tokoh "
+                                     "per baris 'asli -> Latin | gender | gaya'. Tanpa markdown.", suhu=0.2)
+        if st != "OK":
+            break
+        cerita, tokoh = _urai_balasan_analisis(teks)
+        if cerita is not None:
+            break
+    if st != "OK" and cerita is None:
         print("[Info] Analisis awal dilewati (AI tidak tersedia). Glosarium biasa dipakai.")
         return False
-    cerita, tokoh = _urai_balasan_analisis(teks)
     if cerita is None:
-        print("[Info] Balasan analisis tak terbaca; dilewati. Glosarium biasa dipakai.")
+        try:                                          # simpan balasan terakhir untuk laporan (Kirim laporan)
+            with open(os.path.join(pr.kerja, "analisis_tak_terbaca.txt"), "w", encoding="utf-8") as f:
+                f.write(f"{label}\n{(teks or '')[:4000]}")
+        except OSError:
+            pass
+        print(f"[Info] Balasan analisis tak terbaca ({label}); dilewati. Glosarium biasa dipakai.")
         return False
     if os.path.exists(file_ringkas(pr)):
         shutil.copy2(file_ringkas(pr), file_ringkas(pr) + ".bak")
