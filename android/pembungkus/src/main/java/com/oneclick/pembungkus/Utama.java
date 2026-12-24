@@ -226,8 +226,11 @@ public class Utama extends Activity {
                 if (media(path)) kepala.put("Accept-Ranges", "bytes");
                 return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);
             }
-            long total = panjang(rel, i);
-            if (total <= 0) return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);
+            long total = panjang(rel);
+            if (total <= 0) {   // aset terkompresi: panjangnya tidak diketahui pasti -> kirim utuh (200), bukan potongan salah
+                if (media(path)) kepala.put("Accept-Ranges", "none");
+                return new WebResourceResponse(jenis(path), null, 200, "OK", kepala, i);
+            }
             String spek = range.substring(6).split(",")[0].trim();
             long awal, akhir;
             int strip = spek.indexOf('-');
@@ -275,16 +278,12 @@ public class Utama extends Activity {
         return t.startsWith("video/") || t.startsWith("audio/");
     }
 
-    /** Ukuran aset: dari descriptor (aset tanpa kompresi) atau sisa stream. */
-    private long panjang(String rel, InputStream i) {
+    /** Ukuran aset tanpa kompresi (dari descriptor); -1 untuk aset terkompresi (available() bukan ukuran utuh). */
+    private long panjang(String rel) {
         try (android.content.res.AssetFileDescriptor fd = getAssets().openFd(rel)) {
             return fd.getLength();
         } catch (Exception ignored) { }
-        try {
-            return i.available();
-        } catch (Exception e) {
-            return -1;
-        }
+        return -1;
     }
 
     /** Stream yang berhenti setelah n byte (badan respons 206). */
@@ -330,7 +329,8 @@ public class Utama extends Activity {
             case "mp3": return "audio/mpeg";
             case "wav": return "audio/wav";
             case "opus": return "audio/ogg";
-            case "mp4": return "video/mp4";
+            case "mp4": case "m4v": return "video/mp4";
+            case "mov": return "video/quicktime";
             case "webm": return "video/webm";
             case "ogv": return "video/ogg";
             case "wasm": return "application/wasm";

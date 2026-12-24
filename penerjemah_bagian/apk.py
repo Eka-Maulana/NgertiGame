@@ -735,7 +735,7 @@ TEMPLAT_PEMBUNGKUS = ""              # aplikasi Android: path assets/pembungkus.
 MESIN_WEB = ("MV", "MZ", "TYRANO")
 PAKET_TEMPLAT = "com.oneclick.gamepembungkus"
 LABEL_TEMPLAT = "Game Android One Click Translate"   # penanda internal di templat pembungkus (bukan nama yang terlihat; diganti nama game)
-_WEB_SIMPAN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ogg", ".m4a", ".mp3", ".opus", ".webm", ".mp4", ".ogv",
+_WEB_SIMPAN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ogg", ".m4a", ".mp3", ".opus", ".webm", ".mp4", ".ogv", ".m4v", ".mov",
                ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_", ".m4a_", ".woff", ".woff2", ".zip", ".7z"}
 _NWJS_EXT = (".exe", ".dll", ".pak", ".dat", ".bin", ".nexe", ".so", ".dylib", ".lnk")
 _NWJS_DIR = {"locales", "swiftshader", "pnacl", "save", "lib", "__macosx"}

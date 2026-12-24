@@ -1801,6 +1801,25 @@ def _laporan_game_terakhir(z, sensor):
                 p = P.ci(p, bag) if p else None
             if p and os.path.isfile(p) and os.path.getsize(p) < 300000:
                 z.writestr(f"{akar}/{rel}", sensor(P._baca(p, encoding="utf-8", errors="replace")))
+    if d.get("engine") == "TYRANO":                  # semua skenario & pengaturan (nama file judul tiap game berbeda)
+        total = 0
+        for sub in ("data/scenario", "data/system"):
+            dd = root
+            for bag in sub.split("/"):
+                dd = P.ci(dd, bag) if dd else None
+            if not dd or not os.path.isdir(dd):
+                continue
+            for a, ds, fs in os.walk(dd):
+                ds.sort()
+                for f in sorted(fs):
+                    if not f.lower().endswith((".ks", ".tjs")):
+                        continue
+                    p = os.path.join(a, f)
+                    rel = os.path.relpath(p, root).replace(os.sep, "/")
+                    if rel in ambil or total > 3 * 1048576:
+                        continue
+                    total += os.path.getsize(p)
+                    z.writestr(f"{akar}/{rel}", sensor(P._baca(p, encoding="utf-8", errors="replace")))
 
 
 # ---------------------------------------------------------------- uji main (MV/MZ/Tyrano) di dalam aplikasi
