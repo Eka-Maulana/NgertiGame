@@ -94,6 +94,21 @@ def adalah_bahasa_lain(teks, bahasa):
     return d not in (bahasa, "?")
 
 
+def bukan_bahasa_sumber(teks_bertopeng):
+    """True bila bahasa asal dipilih (penyaringan aktif) dan teks ini jelas berbahasa lain: dibiarkan apa adanya."""
+    b = SET.get("bahasa_sumber")
+    if not SET.get("saring_bahasa") or b not in BAHASA_SUMBER or b == bahasa_tujuan():
+        return False
+    return deteksi_bahasa_teks(teks_bertopeng) not in (b, "?")
+
+
+def istilah_tetap_utuh(asli, istilah):
+    """True bila seluruh teks (tanpa spasi tepi) adalah istilah wajib yang dibiarkan seperti aslinya ('X = ='):
+    baris itu tidak dikirim ke AI/mesin sama sekali."""
+    o = (asli or "").strip()
+    return bool(o) and any(t == a and a.strip() == o for a, t in istilah or ())
+
+
 def tandai_lain(entries, pola, bahasa=None):
     """Tandai entri yang terjemahannya masih sama dengan asli DAN berbahasa lain (bukan bahasa sumber).
     Entri bertanda 'lain' tidak diulang di menu 2 dan tidak dihitung 'sama dengan asli'.
@@ -735,8 +750,11 @@ def cek_selaras_batch(pasangan, istilah=()):
             out[i] = "kalimat tanya kehilangan tanda tanya"
             continue
         for a, tr in istilah or ():
-            if tr and tr != a and len(a) >= 2 and istilah_cocok(a, o) and tr.lower() not in t.lower():
-                out[i] = f"istilah wajib {a} = {tr} tidak dipakai"
+            # termasuk istilah yang dikunci 'tetap seperti aslinya' (tr == a): dulu tidak diperiksa, jadi AI bebas
+            # menerjemahkannya (Attack -> Serang) walau sudah dikunci
+            if tr and len(a) >= 2 and istilah_cocok(a, o) and tr.lower() not in t.lower():
+                out[i] = (f"istilah wajib {a} harus tetap {a} (tidak diterjemahkan)" if tr == a
+                          else f"istilah wajib {a} = {tr} tidak dipakai")
                 break
     return out
 
@@ -973,6 +991,12 @@ def _terjemah(pr, paksa, alasan, lama):
                 e["translation"] = e["original"]
                 auto += 1
             continue
+        if istilah_tetap_utuh(e["original"], ISTILAH):   # seluruh baris dikunci 'tetap seperti aslinya' di Istilah wajib
+            if e["translation"] != e["original"]:
+                e["translation"] = e["original"]
+                e["sumber"] = "istilah"
+            auto += 1
+            continue
         if paksa is not None:
             if i not in paksa:
                 continue
@@ -1185,7 +1209,9 @@ def _terjemah(pr, paksa, alasan, lama):
         ist = istilah_relevan(" ".join(entries[i]["original"] + " " + (entries[i].get("pembicara") or "") for i in ids),
                               ISTILAH)
         if ist:
-            t += "ISTILAH WAJIB (pakai persis terjemahan ini):\n" + "\n".join(f"{a} = {tr}" for a, tr in ist) + "\n\n"
+            t += ("ISTILAH WAJIB (pakai persis terjemahan ini; yang bertanda 'TETAP' ditulis persis seperti aslinya, "
+                  "jangan diterjemahkan):\n" + "\n".join(f"{a} = {tr}" + (" (TETAP)" if tr == a else "") for a, tr in ist)
+                  + "\n\n")
         if konteks["tokoh"]:
             tk = tokoh_relevan(" ".join(entries[i]["original"] for i in ids), konteks["tokoh"],
                                [entries[i].get("pembicara") for i in ids])

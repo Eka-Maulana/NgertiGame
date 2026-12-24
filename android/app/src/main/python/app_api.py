@@ -110,6 +110,8 @@ def siapkan(root, dir_bin="", penanda=None):
     _pasang_tampilan()
     os.makedirs(P.KERJA, exist_ok=True)
     P.muat_pengaturan()
+    if P.SET.get("bahasa_sumber") in P.BAHASA_SUMBER and not P.SET.get("saring_bahasa"):
+        P.SET["saring_bahasa"] = True          # bahasa asal yang dipilih sebelum penyaringan ikut menyala di aplikasi
     if not os.path.exists(P.FILE_SET):
         P.simpan_pengaturan()
     global _PINDAH_GAME
@@ -219,8 +221,9 @@ def atur_sapaan(nyala):
 def atur_bahasa_sumber(v):
     v = str(v or "").strip().capitalize()
     P.SET["bahasa_sumber"] = v if v in P.BAHASA_SUMBER else "otomatis"
-    if P.SET["bahasa_sumber"] == "otomatis":
-        P.SET["saring_bahasa"] = False
+    # bahasa asal dipilih = hanya bahasa itu yang diterjemahkan; teks berbahasa lain (mis. sisa kalimat Jepang di game
+    # Inggris) dibiarkan apa adanya. Dulu pilihan ini di aplikasi tidak menyalakan penyaringan.
+    P.SET["saring_bahasa"] = P.SET["bahasa_sumber"] != "otomatis"
     P.simpan_pengaturan()
     return {"bahasa_sumber": P.SET["bahasa_sumber"]}
 

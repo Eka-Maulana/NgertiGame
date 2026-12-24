@@ -227,7 +227,7 @@ def _urai_balasan_analisis(teks):
     return (cerita, tokoh) if (cerita or tokoh) else (None, None)
 
 
-def analisis_awal(pr, entries, bahasa, mode="tanya"):
+def analisis_awal(pr, entries, bahasa, mode="tanya", istilah_bahan=None):
     """Satu kali per game: ringkasan cerita + daftar tokoh (ringkasan.txt). Nama tokoh jadi istilah wajib.
     mode: 'tanya' (tunjukkan hasil, tawarkan edit) | 'otomatis' (langsung pakai). -> True bila ringkasan.txt dibuat."""
     if mode == "tanya" and sys.stdin.isatty() and not os.environ.get("PENERJEMAH_TES"):
@@ -253,7 +253,10 @@ def analisis_awal(pr, entries, bahasa, mode="tanya"):
               "TOKOH:\n"
               "nama asli -> penulisan Latin (Romaji Hepburn tanpa makron, JANGAN diartikan: 桜 -> Sakura) | gender | panggilan & gaya bicara (aku-kamu / gue-lo / formal; sifat singkat)\n"
               "(satu baris per tokoh bernama, maks 25. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
-              "Tanpa basa-basi, tanpa markdown.\n\n" + ringkasan)
+              "Tanpa basa-basi, tanpa markdown.\n\n"
+              + (("DAFTAR ISTILAH GAME (nama/item/skill asli, bahan untuk mengenali tokoh & istilah; belum diterjemahkan):\n"
+                  + ", ".join(istilah_bahan[:150]) + "\n\n") if istilah_bahan else "")
+              + ringkasan)
     cerita = tokoh = label = None
     for coba in range(3):          # balasan tak terbaca (model lain menulis gaya berbeda/terpotong): minta sekali-dua lagi
         teks, label, st = panggil_ai(prompt if not coba else prompt + "\n\nPENTING: balasan sebelumnya tidak sesuai format. "

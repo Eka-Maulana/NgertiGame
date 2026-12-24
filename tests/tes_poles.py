@@ -430,4 +430,65 @@ finally:
     P.panggil_ai = asli_ai
 assert "Seorang pelayan" in P.baca_ringkasan(pr9)[0]
 ok("ringkasan cerita & tokoh: markdown/judul lain/daftar bernomor terbaca, balasan tak terbaca diminta ulang")
+# 12) Bahasa asal & istilah terkunci (mode Seimbang), usulan istilah, dan alur otomatis istilah -> ringkasan -> istilah dikunci
+P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = "Inggris", True
+assert P.bukan_bahasa_sumber("は%1を唱えた！") and not P.bukan_bahasa_sumber("Attack Power")
+P.SET["saring_bahasa"] = False
+assert not P.bukan_bahasa_sumber("は%1を唱えた！")
+P.SET["bahasa_sumber"] = "otomatis"
+ist12 = [("は%1を唱えた！", "は%1を唱えた！"), ("Attack", "Attack"), ("Potion", "Ramuan")]
+assert P.istilah_tetap_utuh(" は%1を唱えた！", ist12) and not P.istilah_tetap_utuh("Attack Power", ist12)
+sel = P.cek_selaras_batch({1: ("Attack Power", "Kekuatan Serang"), 2: ("Attack Power", "Attack Power naik"),
+                           3: ("Drink a Potion", "Minum Potion")}, ist12)
+assert 1 in sel and "tetap Attack" in sel[1] and 2 not in sel and 3 in sel, sel
+# usulan istilah: pesan/kalimat & teks berbahasa lain tidak diusulkan; salinan persis dari AI tidak mengunci kata biasa
+g12 = os.path.join(R, "KagEn12"); os.makedirs(os.path.join(g12, "scenario"))
+open(os.path.join(g12, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g12, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+open(os.path.join(g12, "scenario", "a.ks"), "wb").write(b"\xff\xfe" + "\r\n".join(
+    f"\"Alice said that the weather was nice today, line {n}.\"[p]" for n in range(30)).encode("utf-16-le"))
+pr12 = P.siapkan_game(g12)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr12)
+es12b = [{"original": o, "translation": "", "kind": "database"} for o in
+         ("Attack", "Potion", "Attack!", "は%1を唱えた！", "%1 dodged the attack!", "Alice")]
+P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = "Inggris", True
+P.panggil_ai = lambda *a, **k: ("1|Attack\n2|Ramuan\n3|=", "TES", "OK")
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        n12, ai12 = P.usulkan_istilah(pr12, es12b, P.pola_engine(pr12), pakai_ai=True)
+finally:
+    P.panggil_ai = asli_ai
+isi12 = dict(l.split(" = ", 1) for l in open(P.file_istilah(pr12), encoding="utf-8").read().splitlines()
+             if " = " in l and not l.startswith("#"))
+assert set(isi12) == {"Attack", "Potion", "Alice"}, isi12
+assert isi12["Attack"].strip() == "" and isi12["Potion"] == "Ramuan" and isi12["Alice"] == "=", isi12
+# alur otomatis: istilah kosong -> ringkasan (dengan daftar istilah sebagai bahan) -> istilah diterjemahkan pakai ringkasan
+os.remove(P.file_istilah(pr12))
+open(P.file_istilah(pr12), "w", encoding="utf-8").write("Alice =\nAttack =\n")
+dikirim = []
+def ai12(prompt, sistem=None, **k):
+    dikirim.append(prompt)
+    if "berkas analisis PADAT" in prompt:
+        return "CERITA: Alice, seorang ksatria perempuan.\nHUBUNGAN: -\nTOKOH:\nAlice -> = | perempuan | santai", "TES", "OK"
+    return "1|=\n2|Serang", "TES", "OK"
+P.panggil_ai = ai12
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as o13:
+        langkah = P.siapkan_istilah_ringkasan(pr12)
+finally:
+    P.panggil_ai = asli_ai
+assert "DAFTAR ISTILAH GAME" in dikirim[0] and "Alice" in dikirim[0], dikirim[:1]
+assert "RINGKASAN CERITA" in dikirim[-1] and "ksatria perempuan" in dikirim[-1]
+assert dict(P.baca_istilah(pr12)) == {"Alice": "Alice", "Attack": "Serang"}, P.baca_istilah(pr12)
+assert any("dikunci" in x for x in langkah), langkah
+with contextlib.redirect_stdout(io.StringIO()) as o14:       # semua sudah ada: langsung terjemah, tanpa AI
+    P.panggil_ai = lambda *a, **k: (_ for _ in ()).throw(AssertionError("AI tidak boleh dipanggil"))
+    try:
+        assert P.siapkan_istilah_ringkasan(pr12) == ["ringkasan & istilah sudah lengkap, dilewati"]
+    finally:
+        P.panggil_ai = asli_ai
+assert "langsung menerjemahkan" in o14.getvalue()
+P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = "otomatis", False
+ok("bahasa asal disaring, istilah 'tetap' ditegakkan, usulan istilah tanpa kalimat/salinan, alur otomatis istilah->ringkasan->kunci")
 print("LULUS")

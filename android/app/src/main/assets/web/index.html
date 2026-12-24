@@ -734,6 +734,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <div id="pLanjut"></div>
     <div class="kartu" id="pAntre" style="display:none"></div>
     <div id="pRingkas"></div>
+    <div class="baris kecil" id="kRingkasBar" style="justify-content:space-between;align-items:center;margin:0 2px 6px"><span class="mut" id="kTersembunyi"></span><button class="btn" id="kLengkap" style="padding:6px 12px">Lihat log lengkap</button></div>
     <div id="konsol"></div>
   </div>
   <div class="bawah" id="pBawah">
@@ -2725,6 +2726,23 @@ function tambahTeks(t){
 /* Konsol digambar BERTAHAP: baris yang sudah tetap hanya ditambahkan sekali; hanya baris terakhir (bisa berubah
    karena \r) yang diganti. Tidak digambar selama layar proses tidak terlihat (hemat CPU/baterai). */
 let konsolN=0,konsolKotor=false,konsolKosong=false;
+/* Log ringkas (bawaan): rincian per langkah (persen tiap 10%, baris yang dilewati, model yang dibatasi/dicoba di key
+   lain, catatan [Info], baris menjorok di luar kotak ringkasan) disembunyikan; judul langkah, ringkasan, peringatan dan
+   galat tetap tampil. "Lihat log lengkap" menampilkan semuanya; laporan (Kirim laporan) selalu memuat log lengkap. */
+let logLengkap=false,konsolKotak=false,konsolSembunyi=0;
+const LOG_PENTING=/\[!\]|\[(Peringatan|ERROR|galat|Batch gagal|Key ditolak|VERIFIKASI|SKIP)|GAGAL|habis di semua|Selesai|Hasil:|Siap:/i;
+const LOG_RINCI=/^\s*\[(Dilewati|Limit\/menit|Info|Cek)\]|^\s*\[Kuota habis\].*dicoba di|^[^:\n]{1,80}: \d{1,2}% \(|^\s+\S/;
+function barisRinci(x){
+  if(logLengkap) return false;
+  if(/^■ /.test(x)||/^==/.test(x)){konsolKotak=/^■ /.test(x);return false}
+  if(!x||x==="\u0000"){konsolKotak=false;return false}
+  if(LOG_PENTING.test(x)) return false;
+  if(konsolKotak&&/^\s{2}\S/.test(x)) return false;          // isi kotak ringkasan di bawah judul ■
+  konsolKotak=false;
+  return LOG_RINCI.test(x);
+}
+function aturTombolLog(){const b=$("kLengkap");if(!b) return;b.textContent=logLengkap?"Ringkas":"Lihat log lengkap";
+  $("kTersembunyi").textContent=!logLengkap&&konsolSembunyi?konsolSembunyi+" baris rincian disembunyikan":""}
 function htmlBaris(x){x=x==="\u0000"?"":x;
   if(/^■ /.test(x)) return '<span class="kj">'+esc(x.slice(2))+'</span>';
   if(/^\s*\[(Batch gagal|ERROR|galat|Key ditolak|Kuota habis)/i.test(x)) return '<span class="er">'+esc(x.trim())+'</span>';
@@ -2735,19 +2753,22 @@ function lukisKonsol(){
   const k=$("konsol"),bawah=window.innerHeight+window.scrollY>=document.body.scrollHeight-80;
   let ekor=k._ekor;
   if(konsolN<0||konsolN>garis.length||!ekor||ekor.parentNode!==k){
-    k.textContent="";ekor=document.createElement("span");k.appendChild(ekor);k._ekor=ekor;konsolN=0;konsolKosong=false}
+    k.textContent="";ekor=document.createElement("span");k.appendChild(ekor);k._ekor=ekor;konsolN=0;konsolKosong=false;konsolKotak=false;konsolSembunyi=0}
   const tetap=garis.length-1;
   if(konsolN<tetap){
     let h="";
     for(let i=konsolN;i<tetap;i++){const x=garis[i];if(SEMBUNYI.test(x)) continue;
+      if(barisRinci(x)){konsolSembunyi++;continue}
       const kosong=!x||x==="\u0000";if(kosong&&konsolKosong) continue;konsolKosong=kosong;h+=htmlBaris(x)+"\n"}
     if(h) ekor.insertAdjacentHTML("beforebegin",h);
     konsolN=tetap;
   }
   const akhir=garis[tetap];
-  ekor.innerHTML=SEMBUNYI.test(akhir)?"":htmlBaris(akhir);
+  const kk=konsolKotak;ekor.innerHTML=SEMBUNYI.test(akhir)||barisRinci(akhir)?"":htmlBaris(akhir);konsolKotak=kk;
+  aturTombolLog();
   if(bawah) window.scrollTo(0,document.body.scrollHeight);
 }
+$("kLengkap").onclick=()=>{logLengkap=!logLengkap;konsolN=-1;konsolKotor=true;lukisKonsol();aturTombolLog()};
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&layarAktif()==="sProses") lukisKonsol()});
 async function jalankan(jenis,arg,judul){
   const nmGame=(S.st&&S.game&&S.st.folder===S.game)?S.st.nama:"";
@@ -2764,7 +2785,7 @@ async function jalankan(jenis,arg,judul){
 }
 /** Tampilan proses untuk pekerjaan yang SUDAH dimulai (oleh jalankan, antrean, atau lanjut kuota). */
 function pasangProses(judul){
-  garis=[""];$("konsol").textContent="";$("konsol")._ekor=null;konsolN=0;konsolKotor=false;jalan=true;statusLama="";$("pKartu").style.display="none";tanyaNow=null;tanyaId=0;
+  garis=[""];$("konsol").textContent="";$("konsol")._ekor=null;konsolN=0;konsolSembunyi=0;konsolKotak=false;konsolKotor=false;jalan=true;statusLama="";$("pKartu").style.display="none";tanyaNow=null;tanyaId=0;
   persenTampil=0;$("pkPersen").textContent="0%";$("pkBar").style.width="0";$("pkBar").parentNode.classList.add("jalan");
   $("pGalat").innerHTML="";$("pRingkas").innerHTML="";$("pLanjut").innerHTML="";ikonProses("jalan");
   $("pJudul").textContent=judul||"Sedang bekerja…";$("pSub").textContent="Boleh ditinggal: proses tetap jalan di latar belakang, kemajuannya tampil di notifikasi.";
