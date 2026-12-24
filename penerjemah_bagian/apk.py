@@ -739,7 +739,8 @@ _WEB_SIMPAN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ogg", ".m4a", ".mp3",
                ".rpgmvp", ".rpgmvo", ".rpgmvm", ".png_", ".ogg_", ".m4a_", ".woff", ".woff2", ".zip", ".7z"}
 _NWJS_EXT = (".exe", ".dll", ".pak", ".dat", ".bin", ".nexe", ".so", ".dylib", ".lnk")
 _NWJS_DIR = {"locales", "swiftshader", "pnacl", "save", "lib", "__macosx"}
-_NWJS_BERKAS = {"credits.html", "nw_100_percent.pak", "notification_helper.exe", "d3dcompiler_47.dll"}
+_NWJS_BERKAS = {"credits.html", "nw_100_percent.pak", "notification_helper.exe", "d3dcompiler_47.dll",
+                "package.nw", "app.nw", "app.asar"}          # kemasan game PC: isinya sudah ikut sebagai file lepas
 
 
 def templat_pembungkus():
@@ -3215,7 +3216,7 @@ def aksi_apk_web(pr, opsi=None):
         ds[:] = sorted(d for d in ds if not d.startswith(".") and not (atas and d.lower() in _NWJS_DIR))
         for f in sorted(fs):
             berkas.append((os.path.join(akar, f), f if atas else f"{rel_akar}/{f}"))
-    if sumber != pr.folder:
+    if sumber != pr.folder and not terkemas:      # salinan Kecilkan ukuran: teks/data terbaru dari folder game
         pilih, buang = sumber_segar_android(pr, sumber)
         awal_root = os.path.relpath(root, sumber).replace(os.sep, "/")
         awal_root = "" if awal_root == "." else awal_root + "/"
@@ -3240,6 +3241,8 @@ def aksi_apk_web(pr, opsi=None):
         if atas and (fl.endswith(_NWJS_EXT) or fl in _NWJS_BERKAS):
             continue
         if not atas and rel.split("/")[0].lower() in _NWJS_DIR:
+            continue
+        if rel.lower() in ("resources/app.asar", "resources/app.nw"):
             continue
         if fl in (APK_INFO.lower(), "thumbs.db", "desktop.ini") or fl.endswith((".bak", ".tmp")):
             continue

@@ -315,4 +315,28 @@ P.kompres_satu, P.PANAS_CEK = asli_satu, asli_cek
 print("  ok: mode hemat daya kompres (1 proses, ffmpeg 1 thread, jeda tiap file)")
 print("  ok: kompres berhenti saat HP panas dan lanjut saat dingin; tanpa data daya tidak berhenti")
 
+# ---------- game TyranoScript terkemas (app.nw): APK berisi hasil bongkaran saja, tanpa kemasan & file PC ----------
+ty = os.path.join(R, "TyranoNW")
+os.makedirs(ty, exist_ok=True)
+tulis(os.path.join(ty, "Game.exe"), b"x" * 5000)
+tulis(os.path.join(ty, "nw.dll"), b"x" * 5000)
+with zipfile.ZipFile(os.path.join(ty, "app.nw"), "w") as z:
+    z.writestr("index.html", "<!DOCTYPE html><html><head></head><body></body></html>")
+    z.writestr("data/scenario/first.ks", "Halo[p]")
+    z.writestr("data/system/Config.tjs", ";title=Uji Tyrano")
+    z.writestr("tyrano/tyrano.js", "//")
+    z.writestr("data/bgimage/bg.png", b"\x89PNG" + b"x" * 3000)
+prt = P.siapkan_game(ty)
+assert prt.engine == "TYRANO"
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_apk_web(prt, {"nama": "Uji Tyrano", "orientasi": "landscape", "layar": "normal", "menu_ringan": False})
+hasil = P.file_apk_web(prt)
+if not os.path.exists(hasil):
+    hasil = hasil[:-4] + "_belum_ditandatangani.apk"
+with zipfile.ZipFile(hasil) as z:
+    nm = set(z.namelist())
+assert {"assets/www/index.html", "assets/www/data/scenario/first.ks", "assets/www/tyrano/tyrano.js",
+        "assets/www/data/bgimage/bg.png"} <= nm, sorted(nm)
+assert not any(n.endswith(("app.nw", "Game.exe", "nw.dll")) for n in nm), sorted(nm)
+print("  ok: APK dari game Tyrano terkemas: isi hasil bongkaran saja, tanpa kemasan app.nw dan file PC")
 print("LULUS tes_apk_stabil")
