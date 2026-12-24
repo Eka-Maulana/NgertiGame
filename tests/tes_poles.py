@@ -259,4 +259,64 @@ assert [p for p, _s, _a in P.urut_model_poles(pr6, k6)] == [   # tanpa bab uji: 
     "gemini:gemini-3.6-flash", "openrouter:deepseek/deepseek-chat:free", "groq:kimi-k2-instruct",
     "groq:llama-3.3-70b-versatile", "openrouter:qwen/qwen3-32b:free", "gemini:gemma-4-31b-it"]
 ok("urutan model Poles: skor bab uji dulu, lalu tabel mutu; model berikutnya dipakai bila yang terbaik habis")
+# 7) Jeda Poles/perbaikan: jatah TOKEN per menit dijaga (permintaan besar), batas Gemini tidak dipercepat, berkas kecil digabung
+import time as _t
+k7 = P.Kolam()
+c7 = kombi("groq", "Q1", "llama-3.3-70b-versatile", 0)
+c7.update(tpm=1000, tokw=[], cooldown=0)
+k7.kombinasi = [c7]
+a, w = k7.pilih(set(), token=600)
+assert a is c7 and w is None
+k7.lepas(c7)
+a, w = k7.pilih(set(), token=600)                                  # 600 + 600 > 90% x 1000: tunggu jendela 1 menit
+assert a is None and 55 < w <= 61, w
+k7.token_nyata(100)                                                 # balasan ternyata kecil: perkiraan dikoreksi
+c7["tokw"][0][1] = 100
+a, w = k7.pilih(set(), token=600)
+assert a is c7, w
+k7.lepas(c7)
+jd = c7["jeda_dasar"]
+c7["awal"] = [_t.time() - 5, _t.time() - 3]
+k7.kena_limit(c7, token=True)                                       # habis jatah token: jeda antar permintaan tetap
+assert c7["jeda_dasar"] == jd and sum(x[1] for x in c7["tokw"]) >= 1000
+k7.laju = {}
+k7._simpan_laju = lambda paksa=False: None
+k7.ajari_tpm(c7, "12000")
+assert c7["tpm"] == 12000 and k7.laju["tpm:groq:llama-3.3-70b-versatile"] == 12000
+assert P.tpm_dasar("gemini", "gemma-4-31b-it") == 15000 and P.tpm_dasar("groq", "qwen/qwen3-32b") == 6000
+assert P.taksir_token_kirim("a" * 360) in (100, 101) and P.taksir_token_kirim("あ" * 50) == 51
+k8 = P.Kolam()
+asli_set = {x: P.SET.get(x) for x in ("gemini_keys", "groq_keys", "openrouter_keys", "penyedia_lain")}
+P.SET.update(gemini_keys=["kG"], groq_keys=["kQ"], openrouter_keys=[], penyedia_lain=[])
+k8._daftar_model = lambda: {("gemini", "kG"): ["gemini-3.6-flash"], ("groq", "kQ"): ["llama-3.3-70b-versatile"]}
+k8.laju = {"gemini:gemini-3.6-flash": 3.0}                          # hasil belajar lama yang terlalu cepat
+with contextlib.redirect_stdout(io.StringIO()):
+    k8.bangun()
+P.SET.update(asli_set)
+g8 = next(c for c in k8.kombinasi if c["prov"] == "gemini")
+assert g8["jeda_bawah"] == g8["jeda_dasar"] == P.jeda_dasar_model("gemini", "gemini-3.6-flash"), g8
+assert g8["tpm"] == 250000 and next(c for c in k8.kombinasi if c["prov"] == "groq")["tpm"] == 12000
+for _ in range(10):                                                 # lancar lama: tetap tidak lebih cepat dari 5 RPM
+    g8["limit_t"], g8["lancar"] = 0.0, 4
+    k8.sukses(g8)
+assert g8["jeda_dasar"] == g8["jeda_bawah"]
+# berkas kecil digabung: 30 berkas x 3 baris = 1-2 permintaan, bukan 30
+g9 = os.path.join(R, "KagBanyak"); os.makedirs(os.path.join(g9, "scenario"))
+open(os.path.join(g9, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g9, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+for n in range(30):
+    open(os.path.join(g9, "scenario", f"b{n:02d}.ks"), "wb").write(b"\xff\xfe" + "\r\n".join(
+        f"Aku tidak tahu kenapa dia pergi ke pasar itu lagi, berkas {n} baris {m}.[p]" for m in range(3)).encode("utf-16-le"))
+pr9 = P.siapkan_game(g9)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr9)
+d9 = P.muat_entries(pr9)
+for e in d9["entries"]:
+    e["translation"] = e["original"]
+P.simpan_teks(pr9, d9)
+with contextlib.redirect_stdout(io.StringIO()) as o9:
+    P.poles_terjemahan(pr9)
+m9 = re.search(r"(\d+) baris, (\d+) permintaan", o9.getvalue())
+assert m9 and int(m9.group(1)) == 90 and int(m9.group(2)) <= 2, o9.getvalue()[:400]
+ok("jeda Poles: jatah token per menit dijaga, batas Gemini tidak dipercepat, berkas kecil digabung jadi sedikit permintaan")
 print("LULUS")

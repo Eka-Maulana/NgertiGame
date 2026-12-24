@@ -246,7 +246,9 @@ def poles_terjemahan(pr, paksa_ulang=False):
     potongan, kini, kunci = [], [], None
     for i in todo_baris:
         k = es[i].get("grup") or es[i].get("file") or ""
-        if kini and (k != kunci or len(kini) >= POLES_UKURAN):
+        # berkas/grup kecil digabung sampai ±60 baris per permintaan: dulu tiap berkas kecil jadi satu permintaan sendiri,
+        # jadi game dengan banyak berkas pendek mengirim ratusan permintaan kecil dan cepat kena batas per menit
+        if kini and (len(kini) >= POLES_UKURAN or (k != kunci and len(kini) >= POLES_UKURAN * 3 // 4)):
             potongan.append(kini)
             kini = []
         kunci = k
