@@ -9,6 +9,7 @@ os.environ["PENERJEMAH_TES"] = "1"
 D = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(D))
 import penerjemah as P
+P.muat_pengaturan()
 DATA = os.path.join(D, "data", "pad_engine")
 tata = json.dumps(P.rapikan_tata(None))
 
@@ -84,4 +85,86 @@ if exe:
     print("  ok: LÖVE asli menjalankan tombol layar + panel ATUR (tombol keyboard, mouse kanan, gulir)")
 else:
     print("  [lewat] LÖVE: NGERTI_LOVE tidak diisi")
+
+# ---------- Artemis: gamepad layar ikut arsip patch saat Inject ----------
+import hashlib, io, contextlib, re
+sys.path.insert(0, D)
+
+
+def pf8(files):
+    names = [(k, k.replace("/", "\\").encode()) for k in files]
+    isz = 4 + sum(4 + len(n) + 12 for _, n in names)
+    pos, idx = 7 + isz, bytearray(struct.pack("<I", len(names)))
+    for k, n in names:
+        idx += struct.pack("<I", len(n)) + n + struct.pack("<III", 0, pos, len(files[k])); pos += len(files[k])
+    key = hashlib.sha1(bytes(idx)).digest()
+    out = bytearray(b"pf8" + struct.pack("<I", isz) + idx)
+    for k, _ in names:
+        out += bytes(b ^ key[i % 20] for i, b in enumerate(files[k]))
+    return bytes(out)
+
+
+AST = 'astver = 2.0\nast = {\n\tblock_00000 = {\n\t\ttext = { ja = { { name = {"春香"}, "おはよう、先輩！" } } },\n\t},\n}\n'
+INIT = b"\xef\xbb\xbfgame_init = (game_init or 0) + 1\nfunction game_frame() game_n = (game_n or 0) + 1 end\ne:setEventHandler{onEnterFrame = \"game_frame\"}\n"
+g = os.path.join(R, "ArtPad")
+os.makedirs(g)
+open(os.path.join(g, "root.pfs"), "wb").write(pf8({"script/main.ast": AST.encode(), "system/init.lua": INIT,
+                                                    "system.ini": b"CAPTION=x\r\nWIDTH=1920\r\nHEIGHT=1080\r\n"}))
+open(os.path.join(g, "Artemis.exe"), "wb").write(b"MZ")
+pr = P.siapkan_game(g)
+assert pr.engine == "ARTEMIS", pr.engine
+assert P.art_ukuran_layar(pr) == (1920, 1080)
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_ekstrak(pr)
+data = P.muat_entries(pr)
+for e in data["entries"]:
+    e["translation"] = re.sub(r"[^\x00-\x7f]+", "kata", e["original"])
+P.simpan_teks(pr, data)
+for putaran in (1, 2):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        P.aksi_inject(pr, None)
+    assert "Gamepad layar NgertiGame ikut dipasang" in buf.getvalue(), buf.getvalue()[-2000:]
+patch = os.path.join(g, "root.pfs.000")
+assert os.path.exists(patch) and not os.path.exists(os.path.join(g, "root.pfs.001")), sorted(os.listdir(g))
+ver, ents, key = P.pfs_indeks(patch)
+isi = {n: P.pfs_baca(patch, off, size, key) for n, off, size in ents}
+assert "script/main.ast" in isi and "system/init.lua" in isi, sorted(isi)
+pngs = [n for n in isi if n.startswith("system/ngerti_pad/")]
+assert len(pngs) == len(P.ART_PAD_TOMBOL) and all(isi[n][:8] == b"\x89PNG\r\n\x1a\n" for n in pngs), pngs
+init = isi["system/init.lua"]
+assert init.startswith(b"\xef\xbb\xbf-- NgertiGame") and init.endswith(INIT[3:]) and init.count(b"ngerti_pad_bingkai") >= 2
+assert b"x = 1747" in init or b"x = 1728" in init        # posisi tombol mengikuti lebar 1920
+print("  ok: Inject Artemis menambah gamepad layar ke arsip patch (init.lua asli tetap jalan sesudahnya)")
+
+lua = shutil.which("lua5.1") or shutil.which("luajit")
+if lua:
+    f_init = os.path.join(R, "art_init.lua")
+    open(f_init, "wb").write(init[3:])
+    uji = os.path.join(R, "art_uji.lua")
+    open(uji, "w").write(r"""
+local log, mx, my, down, edge, handler = {}, 0, 0, false, false, nil
+local E = {}
+function E:tag(t) log[#log + 1] = t[1] end
+function E:overrideKey(t) log[#log + 1] = "ovr:" .. t.key .. ":" .. t.status end
+function E:getMousePoint() return mx, my end
+function E:isDown(k) return k == 1 and down end
+function E:isDownEdge(k) return k == 1 and edge end
+function E:setEventHandler(t) if t.onEnterFrame then handler = t.onEnterFrame end end
+e = setmetatable({}, {__index = E})
+assert(loadfile(arg[1]))()
+assert(handler == "ngerti_pad_bingkai" and game_init == 1, tostring(handler))
+_G[handler]()
+mx, my, down, edge = 1728, 842, true, true; _G[handler](); edge = false
+down = false; _G[handler]()
+local s = table.concat(log, " ")
+assert(s:find("ovr:13:46") and s:find("ovr:13:16") and s:find("lyc"), s)
+assert(game_n == 3, game_n)
+print("LUA_OK")
+""")
+    r = subprocess.run([lua, uji, f_init], capture_output=True, text=True)
+    assert "LUA_OK" in r.stdout, r.stdout + r.stderr
+    print("  ok: gamepad Artemis di Lua 5.1 (tiruan mesin): tombol OK meniru Enter, frame game tetap dipanggil")
+else:
+    print("  [lewat] gamepad Artemis di Lua: lua5.1/luajit tidak ada")
 print("LULUS")

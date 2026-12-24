@@ -434,6 +434,15 @@ def art_inject(pr, entries, lap):
             ganti_file[rel] = None
             continue
         per_dasar.setdefault(dasar, {})[rel] = (data_baru, src[5])
+    if per_dasar and SET.get("artemis_gamepad", True):
+        try:
+            pad, dasar_pad = art_pad_berkas(pr)
+        except Exception as e:
+            pad, dasar_pad = {}, None
+            print(f"  [i] Gamepad layar Artemis dilewati: {e}")
+        if pad:
+            per_dasar.setdefault(dasar_pad, {}).update(pad)
+            print("  Gamepad layar NgertiGame ikut dipasang (panah, OK, batal, lewati; ketuk pojok kiri atas = sembunyikan).")
     for dasar, files in per_dasar.items():
         nomor = [no for d, no, _f, _p in art_arsip(pr) if d == dasar]
         no = max(nomor + [-1]) + 1
@@ -443,7 +452,237 @@ def art_inject(pr, entries, lap):
         pfs_tulis(tujuan, {k: v[0] for k, v in files.items()}, ver)
         pr.catat_baru(tujuan)
         print(f"  Arsip patch {nama_patch} dibuat ({len(files)} skrip). Arsip asli tidak diubah.")
-        ganti_file.update(files)
+        ganti_file.update({k: v for k, v in files.items() if not (k.startswith("system/ngerti_pad/") or k == "system/init.lua")})
     return len(ganti_file)
 
 
+
+
+# ---------------------------------------------------------- Artemis: gamepad layar (ikut arsip patch saat Inject)
+# Mesin Artemis memuat system/init.lua lebih dulu. Skrip ngerti_pad.lua dipasang di awal init.lua (di arsip patch,
+# arsip asli tidak diubah): ia menggambar tombol sebagai layer, membaca sentuhan tiap frame (onEnterFrame milik game
+# tetap dipanggil), lalu meniru tombol keyboard lewat e:overrideKey (fungsi resmi mesin; berlaku satu frame).
+# Kode tombol = kode keyboard Windows: Enter 13, panah 37-40, Ctrl 17 (lewati); mouse kanan 2 (batal/menu).
+ART_PAD_LUA = r'''-- NgertiGame: gamepad layar (dipasang saat Inject; hapus arsip patch untuk melepasnya)
+do
+  local ok_ngpad, galat_ngpad = pcall(function()
+    local W, H, R = __W__, __H__, __R__
+    local TOMBOL = __TOMBOL__
+    local asli_e = e
+    if asli_e == nil then return end
+    local pad = {tampil = true, aktif = nil, tahan_tap = false, dibuat = false, nama_frame = nil}
+
+    local function tag(t) pcall(function() asli_e:tag(t) end) end
+    local function override(k, s) pcall(function() asli_e:overrideKey{key = k, status = s} end) end
+    local function lid(i) return "9999.ngpad." .. i end
+
+    local function gambar()
+      for i, b in ipairs(TOMBOL) do
+        if not pad.dibuat then tag({"lyc", id = lid(i), file = b.file}) end
+        tag({"lyprop", id = lid(i), left = tostring(math.floor(b.x - R)), top = tostring(math.floor(b.y - R)),
+             alpha = pad.tampil and (pad.aktif == i and "235" or "150") or "0", visible = pad.tampil and "1" or "0"})
+      end
+      pad.dibuat = true
+    end
+
+    local function titik()
+      local a, b = asli_e:getMousePoint()
+      if type(a) == "table" then return tonumber(a.x or a[1]) or -1, tonumber(a.y or a[2]) or -1 end
+      return tonumber(a) or -1, tonumber(b) or -1
+    end
+
+    local function kena(x, y)
+      for i, b in ipairs(TOMBOL) do
+        local dx, dy = x - b.x, y - b.y
+        if dx * dx + dy * dy <= (R * 1.25) ^ 2 then return i end
+      end
+    end
+
+    local function bingkai()
+      local turun = asli_e:isDown(1)
+      local awal = asli_e:isDownEdge(1)
+      local x, y = titik()
+      local ubah = not pad.dibuat
+      if awal then
+        if x >= 0 and x < W * 0.08 and y >= 0 and y < H * 0.1 then
+          pad.tampil = not pad.tampil
+          pad.tahan_tap, ubah = true, true
+        elseif pad.tampil then
+          local i = kena(x, y)
+          if i then
+            pad.aktif, pad.tahan_tap, ubah = i, true, true
+            override(TOMBOL[i].key, 2 + 4 + 8 + 32)
+          end
+        end
+      elseif turun and pad.aktif then
+        override(TOMBOL[pad.aktif].key, 2 + 4)
+      end
+      if not turun and pad.aktif then
+        override(TOMBOL[pad.aktif].key, 16)
+        pad.aktif, ubah = nil, true
+      end
+      if pad.tahan_tap then                     -- sentuhan di tombol tidak ikut jadi klik di game
+        override(1, 0)
+        override(138, 0)
+        if not turun then pad.tahan_tap = false end
+      end
+      if ubah then gambar() end
+    end
+
+    local function cari(nama)
+      local v = _G
+      for bagian in string.gmatch(nama, "[^%.]+") do
+        if type(v) ~= "table" then return nil end
+        v = v[bagian]
+      end
+      return v
+    end
+
+    _G.ngerti_pad_bingkai = function(...)
+      pcall(bingkai)
+      if pad.nama_frame then
+        local f = cari(pad.nama_frame)
+        if type(f) == "function" then return f(...) end
+      end
+    end
+
+    local wakil = setmetatable({}, {__index = function(_, k)
+      local v = asli_e[k]
+      if type(v) == "function" or type(v) == "userdata" then
+        return function(self, ...)
+          if self == _G.e then return asli_e[k](asli_e, ...) end
+          return v(self, ...)
+        end
+      end
+      return v
+    end})
+    rawset(wakil, "setEventHandler", function(self, t)
+      if type(t) == "table" and t.onEnterFrame and t.onEnterFrame ~= "ngerti_pad_bingkai" then
+        pad.nama_frame = t.onEnterFrame
+        t.onEnterFrame = "ngerti_pad_bingkai"
+      end
+      return asli_e:setEventHandler(t)
+    end)
+    asli_e:setEventHandler{onEnterFrame = "ngerti_pad_bingkai"}
+    e = wakil
+  end)
+  if not ok_ngpad then pcall(function() e:debug("ngerti_pad: " .. tostring(galat_ngpad)) end) end
+end
+'''
+
+# (id, kode tombol, x, y relatif, bentuk)
+ART_PAD_TOMBOL = [("up", 38, 0.12, 0.62, "atas"), ("down", 40, 0.12, 0.88, "bawah"), ("left", 37, 0.05, 0.75, "kiri"),
+                  ("right", 39, 0.19, 0.75, "kanan"), ("ok", 13, 0.90, 0.78, "ok"), ("batal", 2, 0.80, 0.88, "silang"),
+                  ("lewati", 17, 0.93, 0.56, "lewati")]
+
+
+def _png_rgba(w, h, piksel):
+    """PNG RGBA tanpa pustaka gambar. piksel: bytes/bytearray panjang w*h*4."""
+    baris = b"".join(b"\x00" + bytes(piksel[y * w * 4:(y + 1) * w * 4]) for y in range(h))
+
+    def potong(jenis, data):
+        return struct.pack(">I", len(data)) + jenis + data + struct.pack(">I", zlib.crc32(jenis + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + potong(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + potong(b"IDAT", zlib.compress(baris, 9)) + potong(b"IEND", b""))
+
+
+def _di_segitiga(px, py, a, b, c):
+    def s(p1, p2, p3):
+        return (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1])
+    d1, d2, d3 = s((px, py), a, b), s((px, py), b, c), s((px, py), c, a)
+    neg = d1 < 0 or d2 < 0 or d3 < 0
+    pos = d1 > 0 or d2 > 0 or d3 > 0
+    return not (neg and pos)
+
+
+def _art_bentuk(bentuk, u, v):
+    """Titik (u, v) di -1..1 masuk simbol tombol?"""
+    k = 0.42
+    tri = {"atas": ((0, -k), (k, k * 0.7), (-k, k * 0.7)), "bawah": ((0, k), (-k, -k * 0.7), (k, -k * 0.7)),
+           "kiri": ((-k, 0), (k * 0.7, -k), (k * 0.7, k)), "kanan": ((k, 0), (-k * 0.7, k), (-k * 0.7, -k))}
+    if bentuk in tri:
+        return _di_segitiga(u, v, *tri[bentuk])
+    if bentuk == "ok":
+        r = (u * u + v * v) ** 0.5
+        return 0.24 <= r <= 0.40
+    if bentuk == "silang":
+        return (abs(u - v) < 0.11 or abs(u + v) < 0.11) and abs(u) < 0.36 and abs(v) < 0.36
+    if bentuk == "lewati":
+        return (_di_segitiga(u, v, (-0.05, 0), (-0.45, -0.32), (-0.45, 0.32))
+                or _di_segitiga(u, v, (0.40, 0), (0.0, -0.32), (0.0, 0.32)))
+    return False
+
+
+def art_png_tombol(bentuk, d):
+    """Gambar tombol bulat putih tembus pandang dengan simbol gelap, d x d piksel (dihaluskan 3x3)."""
+    px = bytearray(d * d * 4)
+    for y in range(d):
+        for x in range(d):
+            luar = simbol = 0
+            for sy in (0.17, 0.5, 0.83):
+                for sx in (0.17, 0.5, 0.83):
+                    u, v = (x + sx) / d * 2 - 1, (y + sy) / d * 2 - 1
+                    if u * u + v * v <= 0.94:
+                        luar += 1
+                        if _art_bentuk(bentuk, u, v):
+                            simbol += 1
+            if luar:
+                i = (y * d + x) * 4
+                g = 255 - int(215 * simbol / luar)
+                px[i:i + 4] = bytes((g, g, g, int(210 * luar / 9)))
+    return _png_rgba(d, d, px)
+
+
+def _art_baca_file(pr, nama):
+    """Isi berkas di arsip PFS (versi terakhir menang) -> (bytes, dasar, versi_pfs) atau (None, None, None)."""
+    hasil = (None, None, None)
+    for dasar, _no, f, p in art_arsip(pr):
+        try:
+            ver, ents, kunci = pfs_indeks(p)
+        except Exception:
+            continue
+        for n, off, size in ents:
+            if n.lower() == nama.lower():
+                hasil = (pfs_baca(p, off, size, kunci), dasar, ver)
+    return hasil
+
+
+def art_ukuran_layar(pr):
+    """(lebar, tinggi) dari system.ini (WIDTH / HEIGHT); bawaan 1280x720."""
+    raw, _d, _v = _art_baca_file(pr, "system.ini")
+    w = h = None
+    if raw:
+        teks = raw.decode("utf-8", "replace") if raw[:3] != b"\xef\xbb\xbf" else raw[3:].decode("utf-8", "replace")
+        for baris in teks.splitlines():
+            m = re.match(r"\s*(WIDTH|HEIGHT)\s*=\s*(\d+)", baris, re.I)
+            if m:
+                if m.group(1).upper() == "WIDTH":
+                    w = int(m.group(2))
+                else:
+                    h = int(m.group(2))
+    return (w or 1280, h or 720)
+
+
+def art_pad_berkas(pr):
+    """Berkas gamepad untuk arsip patch: {nama: (bytes, versi_pfs)}, dasar arsip init.lua. ({}, None) bila tidak bisa."""
+    raw, dasar, ver = _art_baca_file(pr, "system/init.lua")
+    if raw is None:
+        return {}, None
+    if raw[:4] == b"\x1bLua":
+        print("  [i] system/init.lua game ini berbentuk bytecode Lua: gamepad layar tidak bisa disisipkan.")
+        return {}, None
+    if b"ngerti_pad_bingkai" in raw:
+        return {}, None                          # sudah terpasang (arsip lama buatan pengguna)
+    w, h = art_ukuran_layar(pr)
+    r = max(24, int(min(w, h) * 0.065))
+    tombol, files = [], {}
+    for tid, kunci, x, y, bentuk in ART_PAD_TOMBOL:
+        nama = f"system/ngerti_pad/{tid}.png"
+        files[nama] = (art_png_tombol(bentuk, 2 * r), ver)
+        tombol.append('{key = %d, x = %d, y = %d, file = "%s"}' % (kunci, int(x * w), int(y * h), nama))
+    lua = (ART_PAD_LUA.replace("__W__", str(w)).replace("__H__", str(h)).replace("__R__", str(r))
+           .replace("__TOMBOL__", "{" + ", ".join(tombol) + "}"))
+    bom = b"\xef\xbb\xbf" if raw[:3] == b"\xef\xbb\xbf" else b""
+    isi = raw[len(bom):]
+    files["system/init.lua"] = (bom + lua.encode("ascii") + b"\n" + isi, ver)
+    return files, dasar
