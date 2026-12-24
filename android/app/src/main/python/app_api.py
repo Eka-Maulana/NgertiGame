@@ -2164,9 +2164,13 @@ def atur_mesin(opsi):
     for k in ("deepl_key", "google_key"):
         if k in o:
             v = P.bersihkan_key(o[k] or "")
-            if v and len(v) < 20:
+            if not v:                                   # dulu kolom kosong + Simpan diam-diam menghapus key
+                raise ValueError("Tempel key dulu. Untuk menghapus key yang tersimpan, tekan Hapus key.")
+            if len(v) < 20:
                 raise ValueError("Itu bukan API key (terlalu pendek). Salin seluruh key lalu tempel.")
             S[k] = v
+    if o.get("hapus_key") in ("deepl_key", "google_key"):
+        S[o["hapus_key"]] = ""
     if "batas" in o:
         b = dict(S.get("mesin_batas_harian") or {})
         for m, v in (o["batas"] or {}).items():

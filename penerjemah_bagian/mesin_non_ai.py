@@ -473,8 +473,22 @@ def terjemah_mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jeni
         kd = (jenis or [None] * len(teks_list))[k]
         if kd in JENIS_PENDEK and "\n" not in asli.strip():
             t = _rapikan_pendek(asli, t)
+        # diperiksa seperti hasil AI: istilah wajib yang muncul di asli harus ada di hasil (token istilah yang
+        # dibuang/diubah mesin, atau istilah yang tidak terkunci karena terpotong kode) -> ditolak, baris diserahkan ke AI
+        if ok and ist and istilah_mesin_hilang(asli, t, ist):
+            ok = False
         hasil.append((t, ok and tag_sama(asli, t, pola)))
     return hasil
+
+
+def istilah_mesin_hilang(asli, tl, ist):
+    """Istilah wajib yang muncul di teks asli tetapi terjemahannya (atau teks aslinya bila 'tetap') tidak ada di hasil."""
+    lo = (tl or "").lower()
+    for a, t in istilah_relevan(asli, ist, 40):
+        t = (t or "").strip()
+        if len(a.strip()) >= 2 and t and t.lower() not in lo:
+            return a
+    return None
 
 
 def hasil_mesin_layak(asli, tl, sumber):

@@ -65,9 +65,12 @@ def prompt_poles(baris, ada_asli, istilah=(), cerita=""):
     h = []
     if cerita:
         h.append("RINGKASAN CERITA:\n" + cerita[:600])
-    ist = [f"{a} = {b}" for a, b in (istilah or ())][:40]
+    # hanya istilah yang muncul di baris permintaan ini (dulu 40 istilah pertama, belum tentu yang dipakai)
+    teks_semua = " ".join(f"{pem} {asli} {teks}" for _i, pem, asli, teks in baris)
+    ist = [f"{a} = {b}" + (" (TETAP, jangan diterjemahkan)" if b == a else "")
+           for a, b in istilah_relevan(teks_semua, list(istilah or ()), 40)]
     if ist:
-        h.append("ISTILAH WAJIB:\n" + "\n".join(ist))
+        h.append("ISTILAH WAJIB (harus tetap dipakai persis; jangan diganti sinonim):\n" + "\n".join(ist))
     kepala = "id | pembicara | asli | teks" if ada_asli else "id | pembicara | teks"
     isi = [kepala]
     for i, pem, asli, teks in baris:
@@ -76,7 +79,17 @@ def prompt_poles(baris, ada_asli, istilah=(), cerita=""):
     return "\n\n".join(h)
 
 
-def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None):
+def istilah_hilang(lama_tl, baru_tl, istilah):
+    """Istilah wajib (terjemahannya) yang ada di terjemahan lama tetapi hilang dari hasil Poles, atau None."""
+    lo, bo = (lama_tl or "").lower(), (baru_tl or "").lower()
+    for a, t in istilah or ():
+        t = (t or "").strip()
+        if len(t) >= 2 and t.lower() in lo and t.lower() not in bo:
+            return a
+    return None
+
+
+def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None):
     """Validasi tiap perbaikan dari AI -> {id: (teks_baru, jenis, alasan)}. Ditolak bila: id tak dikenal, sama saja,
     kode/tag berubah, panjang berubah jauh, atau isinya berubah terlalu banyak (bukan lagi memoles)."""
     import difflib
@@ -104,6 +117,8 @@ def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None):
             continue
         if sapaan_hilang(a, baru):
             continue                                  # -san/-chan/Mr./Ms. dibuang atau diganti: bukan memoles
+        if istilah and istilah_hilang(a, baru, istilah):
+            continue                                  # istilah wajib (mis. Tidur) dibuang/diganti sinonim: ditolak
         n_a, n_b = len(a.strip()), len(baru.strip())
         if n_a >= 8 and not (0.6 * n_a <= n_b <= 1.6 * n_a + 6):
             continue
@@ -349,7 +364,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         if s != "OK":
             return pot, None, s
         return pot, saring_poles(urai_temuan(teks), lama, pola, {i: es[i].get("original", "") for i in pot},
-                                 {i: (es[i].get("pembicara") or "").strip() for i in pot}), s
+                                 {i: (es[i].get("pembicara") or "").strip() for i in pot}, ist), s
 
     ex = ThreadPoolExecutor(max_workers=max(1, min(len(todo), jumlah_pekerja())))
     try:

@@ -584,8 +584,8 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <div class="kartu" id="setMesin">
       <b>Mesin</b>
       <div class="field"><select id="mPilih"><option value="google">Google Translate (gratis, eksperimental)</option><option value="deepl">DeepL (key API, akun gratis ada batasnya)</option><option value="google_resmi">Google Cloud Translation (key resmi)</option></select></div>
-      <div id="mKeyDeepl"><div class="field"><input id="inDeepl" type="password" placeholder="Tempel key DeepL (…:fx)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanDeepl">Simpan</button></div><button class="btn lebar" id="ambilDeepl">Dapatkan key DeepL gratis ↗</button></div>
-      <div id="mKeyGoogle"><div class="field"><input id="inGkey" type="password" placeholder="Tempel key Google Cloud" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanGkey">Simpan</button></div></div>
+      <div id="mKeyDeepl"><div class="field"><input id="inDeepl" type="password" placeholder="Tempel key DeepL (…:fx)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanDeepl">Simpan</button></div><button class="btn lebar" id="hapusDeepl" style="display:none">Hapus key DeepL</button><button class="btn lebar" id="ambilDeepl">Dapatkan key DeepL gratis ↗</button></div>
+      <div id="mKeyGoogle"><div class="field"><input id="inGkey" type="password" placeholder="Tempel key Google Cloud" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanGkey">Simpan</button></div><button class="btn lebar" id="hapusGkey" style="display:none">Hapus key Google Cloud</button></div>
       <div id="mStatus" style="margin-top:8px"></div>
       <label class="sakelar"><input type="checkbox" id="mTombol"><span>Tombol 🌐 di editor (terjemahan mesin per kalimat)</span></label>
       <label class="sakelar"><input type="checkbox" id="mTunggu"><span>Kuota habis: tunggu, jangan pindah model</span></label>
@@ -2370,6 +2370,7 @@ function rMesin(){
   $("mPilih").value=m.mesin;$("mTombol").checked=m.tombol;$("mCek").checked=m.cek_kualitas!==false;$("mTunggu").checked=!!m.kuota_tunggu;
   $("mKeyDeepl").style.display=m.mesin==="deepl"?"":"none";$("mKeyGoogle").style.display=m.mesin==="google_resmi"?"":"none";
   $("inDeepl").placeholder=m.deepl_key?"Key tersimpan: "+m.deepl_key+" (tempel untuk mengganti)":"Tempel key DeepL (…:fx)";
+  $("hapusDeepl").style.display=m.deepl_key?"":"none";$("hapusGkey").style.display=m.google_key?"":"none";
   $("inGkey").placeholder=m.google_key?"Key tersimpan: "+m.google_key+" (tempel untuk mengganti)":"Tempel key Google Cloud";
   $("mStatus").innerHTML=m.daftar.filter(x=>x.id===m.mesin||x.karakter||x.jeda_detik).map(x=>'<div class="keyb"><span><b>'+esc(x.nama.split(" (")[0])+'</b><br><span class="mut kecil">Hari ini: '+x.karakter.toLocaleString("id-ID")+' / '+x.batas.toLocaleString("id-ID")+' karakter · '+x.req+' permintaan'+
     (x.jeda_detik?'<br><b style="color:var(--wr)">Dijeda '+Math.ceil(x.jeda_detik/60)+' menit lagi</b> ('+esc(x.alasan||"dibatasi")+')':'')+
@@ -2394,6 +2395,10 @@ let deeplJalan=false,deeplOtomatis=false;
 function periksaDeepl(beritahu){if(deeplJalan) return;deeplJalan=true;
   octLatar("deepl_periksa",[]).then(r=>{deeplJalan=false;const c=r&&r.cek;if(beritahu&&c){if(c.ok) pesan(c.pesan);else kabar(c.pesan)}rMesin()}).catch(e=>{deeplJalan=false;if(beritahu) kabar(e.message)})}
 $("simpanGkey").onclick=()=>{try{oct("atur_mesin",[{google_key:$("inGkey").value}]);$("inGkey").value="";pesan("Key Google tersimpan");rMesin()}catch(e){kabar(e.message)}};
+async function hapusKeyMesin(k,nama){if(!await tanya("Hapus key "+nama+" yang tersimpan?",{ok:"Hapus",bahaya:true})) return;
+  try{oct("atur_mesin",[{hapus_key:k}]);pesan("Key "+nama+" dihapus");rMesin()}catch(e){kabar(e.message)}}
+$("hapusDeepl").onclick=()=>hapusKeyMesin("deepl_key","DeepL");
+$("hapusGkey").onclick=()=>hapusKeyMesin("google_key","Google Cloud");
 $("ambilDeepl").onclick=()=>OCT.bukaTautan("https://www.deepl.com/pro-api");
 function rTujuan(v){S.tujuan=v;$("tujuanBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===v))}
 function rSumber(v){$("sumberBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===(v||"otomatis")))}

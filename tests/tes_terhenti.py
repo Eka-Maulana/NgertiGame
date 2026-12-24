@@ -147,4 +147,14 @@ import json as _json
 A.panggil("terhenti", "[]")
 assert _json.loads(A.panggil("terhenti_lupakan", _json.dumps(["x", "y"])))["ok"]
 print("  ok: semua panggilan halaman terdaftar (Tutup di kartu terhenti benar-benar menghapus)")
+# key DeepL / Google Cloud bisa dihapus; kolom kosong + Simpan tidak lagi diam-diam menghapus
+P.SET["deepl_key"] = "a" * 36 + ":fx"
+try:
+    A.atur_mesin({"deepl_key": ""})
+    raise AssertionError("kolom kosong seharusnya ditolak")
+except ValueError:
+    pass
+assert P.SET["deepl_key"] == "a" * 36 + ":fx"
+assert A.atur_mesin({"hapus_key": "deepl_key"})["deepl_key"] == "" and P.SET["deepl_key"] == ""
+print("  ok: key DeepL bisa dihapus lewat Hapus key; kolom kosong tidak menghapus diam-diam")
 print("LULUS")

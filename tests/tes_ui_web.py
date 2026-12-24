@@ -118,4 +118,7 @@ for k in ('id="kLengkap"', "Lihat log lengkap", "function barisRinci", "LOG_RINC
     assert k in html, k
 assert 'P.SET["saring_bahasa"] = P.SET["bahasa_sumber"] != "otomatis"' in api
 print("  ok: log proses ringkas dengan Lihat log lengkap; memilih bahasa asal menyaring bahasa lain")
+for k in ('id="hapusDeepl"', 'id="hapusGkey"', "function hapusKeyMesin", "hapus_key:k"):
+    assert k in html, k
+print("  ok: tombol Hapus key DeepL / Google Cloud")
 print("LULUS")

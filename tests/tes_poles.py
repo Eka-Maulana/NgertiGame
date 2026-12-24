@@ -491,4 +491,31 @@ with contextlib.redirect_stdout(io.StringIO()) as o14:       # semua sudah ada: 
 assert "langsung menerjemahkan" in o14.getvalue()
 P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = "otomatis", False
 ok("bahasa asal disaring, istilah 'tetap' ditegakkan, usulan istilah tanpa kalimat/salinan, alur otomatis istilah->ringkasan->kunci")
+# 13) Poles menjaga istilah wajib: hanya istilah yang muncul di baris dikirim, hasil yang membuangnya ditolak
+ist13 = [("Sleep", "Tidur"), ("Attack", "Attack"), ("Potion", "Ramuan")] + [(f"Kata{n}", f"K{n}") for n in range(60)]
+pr13 = P.prompt_poles([(1, "", "Put to Sleep", "Buat Tidur"), (2, "", "Attack!", "Attack!")], True, ist13)
+assert "Sleep = Tidur" in pr13 and "Attack = Attack (TETAP" in pr13 and "Kata0" not in pr13 and "Potion" not in pr13, pr13
+h13 = P.saring_poles([{"id": 1, "teks": "Membuat terlelap.", "jenis": "janggal"},
+                      {"id": 2, "teks": "Membuat tertidur.", "jenis": "janggal"},
+                      {"id": 3, "teks": "Serang!", "jenis": "janggal"}],
+                     {1: "Membuat tidur.", 2: "Membuat tidur.", 3: "Attack!"}, pola, istilah=ist13)
+assert set(h13) == {2}, h13
+ok("Poles menjaga istilah wajib: istilah yang muncul saja dikirim, hasil yang membuang istilah (atau sinonimnya) ditolak")
+# 14) Google/DeepL: istilah dikunci jadi token sebelum dikirim; hasil yang kehilangan istilah ditolak (diserahkan ke AI)
+asli_mt = P.mesin_terjemah
+dikirim_m = []
+def mt_palsu(teks_list, m=None, sumber=None, konteks=""):
+    dikirim_m.extend(teks_list)
+    return [t.replace("Put to", "Membuat").replace("Drink", "Minum") if "{" in t else "Minum ramuan penyembuh" for t in teks_list]
+P.mesin_terjemah = mt_palsu
+try:
+    h14 = P.terjemah_mesin_teks(["Put to Sleep", "Drink a Potion"], pola, "google",
+                                ist=[("Sleep", "Tidur"), ("Potion", "Ramuan Hijau")], sumber="Inggris")
+finally:
+    P.mesin_terjemah = asli_mt
+assert "Sleep" not in dikirim_m[0] and "{" in dikirim_m[0], dikirim_m
+assert h14[0] == ("Membuat Tidur", True), h14
+assert P.istilah_mesin_hilang("Drink a Potion", "Minum ramuan penyembuh", [("Potion", "Ramuan Hijau")]) == "Potion"
+assert not P.istilah_mesin_hilang("Attack!", "Attack!", [("Attack", "Attack")])
+ok("Google/DeepL: istilah dikunci sebagai token, hasil yang kehilangan istilah wajib ditolak dan diserahkan ke AI")
 print("LULUS")
