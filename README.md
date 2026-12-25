@@ -32,7 +32,7 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 - ⚡ **Terjemahkan otomatis lebih lengkap**: istilah dicatat, ringkasan cerita dibuat, istilah diterjemahkan dan dikunci, baru kemudian menerjemahkan. Langkah yang sudah ada dilewati.
 - 🔒 **Istilah wajib dijaga**: istilah "tetap seperti aslinya" tidak diterjemahkan, termasuk oleh Google/DeepL dan Poles; daftar istilah bisa dipilih, disamakan dan dihapus sekaligus.
-- 🌍 **Bahasa asal**: bila dipilih, kalimat berbahasa lain dibiarkan apa adanya.
+- 🌍 **Bahasa sumber**: bila dipilih, kalimat berbahasa lain dibiarkan apa adanya.
 - 🪄 **Poles lebih andal**: selesai sekali jalan, bisa dilanjutkan, jarang kena limit, dan menjaga sapaan -san/-chan/Mr./Ms.
 - 🖼 **Editor gambar per folder** dengan warna huruf, latar dan ukuran tulisan.
 - 📦 **Game HTML5 terkemas** (app.nw, package.nw, app.asar) dikenali; APK-nya ramping, ikon dari .exe, nama file Jepang aman.
@@ -46,13 +46,14 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 ```mermaid
 flowchart LR
     A["📦 Game<br><sub>APK · ZIP · folder</sub>"] --> B["🔍 Ambil teks"]
-    B --> C["🤖 Terjemahkan<br><sub>Gemini · Groq · OpenRouter</sub>"]
+    B --> B2["📚 Istilah & ringkasan<br><sub>dikunci sebelum menerjemahkan</sub>"]
+    B2 --> C["🤖 Terjemahkan<br><sub>Gemini · Groq · OpenRouter</sub>"]
     C --> D["✍️ Periksa<br><sub>editor & cek mutu</sub>"]
     D --> E["🎮 Masukkan ke game"]
     E --> F["📱 APK siap pasang"]
 ```
 
-Aplikasi mengenali jenis game sendiri. Dialog, pilihan, nama tokoh, menu dan item diambil, diterjemahkan AI dengan menjaga kode warna dan variabel, lalu dimasukkan kembali. Kamu tidak perlu paham pemrograman.
+Aplikasi mengenali jenis game sendiri. Dialog, pilihan, nama tokoh, menu dan item diambil. Nama dan istilah penting dicatat dan dikunci lebih dulu, lalu kalimat diterjemahkan AI dengan menjaga kode warna dan variabel, dan dimasukkan kembali. Kamu tidak perlu paham pemrograman.
 
 ## Fitur unggulan
 
@@ -63,11 +64,11 @@ Aplikasi mengenali jenis game sendiri. Dialog, pilihan, nama tokoh, menu dan ite
 | 🎚 **Mode terjemahan** | Pilih Cepat, Seimbang, Teliti atau Hemat kuota; Google Translate dan DeepL bisa membantu kalimat pendek supaya kuota AI awet. |
 | 🔎 **Cek kualitas otomatis** | AI pengecek membaca hasil per bab dan hanya menerjemahkan ulang baris yang salah, dengan bar progres. |
 | 🪄 **Poles terjemahan** | Rapikan salah ketik, kalimat janggal dan istilah yang tidak konsisten, termasuk game yang sudah berbahasa Indonesia. |
-| 📚 **Istilah & kamus** | Nama tokoh, tempat dan jurus selalu sama, bisa dibagi ke game satu seri. |
+| 📚 **Istilah & kamus** | Nama tokoh, tempat dan jurus selalu sama. Istilah yang dikunci tidak diubah oleh AI, Google/DeepL maupun Poles, dan bisa dibagi ke game satu seri. |
 | ✍️ **Editor & cek mutu** | Betulkan hasil AI per kalimat dengan pratinjau kotak dialog; kalimat mencurigakan dikumpulkan per kelompok. |
 | 🛡️ **Aman** | File asli dicadangkan, kode game dijaga, dan setiap Inject bisa dibatalkan. |
 | 📱 **APK masuk, APK keluar** | Game Android dibongkar, diterjemahkan, dikemas dan ditandatangani ulang. |
-| 🎮 **Game PC jadi APK** | RPG Maker MV/MZ dan TyranoScript jadi aplikasi sendiri dengan gamepad kustom; Godot, LÖVE, Ren'Py dan RPG Maker 2000/2003 lewat **Porting**, lengkap dengan panel ATUR (Godot, LÖVE) atau menu Buka galeri (Ren'Py). |
+| 🎮 **Game PC jadi APK** | RPG Maker MV/MZ dan TyranoScript (juga yang terkemas `package.nw`, `app.nw`, `app.asar`) jadi aplikasi sendiri dengan gamepad kustom, ikon dari `.exe` dan tombol **Kirim catatan masalah** di menu game; Godot, LÖVE, Ren'Py dan RPG Maker 2000/2003 lewat **Porting**, lengkap dengan panel ATUR (Godot, LÖVE) atau menu Buka galeri (Ren'Py). |
 | 🖼️ **Tulisan di gambar** | AI membaca dan menggambar ulang tulisan di judul, menu dan gambar cerita. |
 | 🗜️ **Kecilkan ukuran** | Gambar, audio dan video dikompres agar game PC ringan di HP. |
 | 🔁 **Lanjut kapan saja** | Kuota habis atau proses dihentikan? Lanjutkan dari posisi terakhir. |
@@ -95,10 +96,12 @@ Semuanya bisa dari **folder game PC** maupun **APK Android**. Di Unity, Godot, G
    - [Google Gemini](https://aistudio.google.com/apikey) (disarankan)
    - [Groq](https://console.groq.com/keys) (cepat)
    - [OpenRouter](https://openrouter.ai/settings/keys) (puluhan model gratis)
+
+   Google Translate atau key DeepL boleh ditambahkan di **Pengaturan › Mesin terjemahan** untuk membantu kalimat pendek.
 4. Tab **Game** › **＋** › pilih APK, ZIP atau folder game.
 5. Ketuk gamenya, lalu **⚡ Terjemahkan otomatis**. Selesai!
 
-Mode **Seimbang** (bawaan) sudah cocok untuk kebanyakan game. Mode lain bisa dipilih di **Pengaturan › Mode terjemahan**.
+Mode **Seimbang** (bawaan) sudah cocok untuk kebanyakan game. Mode lain (**Cepat**, **Teliti**, **Hemat kuota**) bisa dipilih di **Pengaturan › Mode terjemahan**. Untuk game yang sudah berbahasa Indonesia, pilih **Indonesia** di **Pengaturan › Gaya terjemahan › Bahasa sumber**, lalu pakai **Poles terjemahan**.
 
 Bila kuota satu penyedia habis, aplikasi pindah sendiri ke key, model atau penyedia lain. Key hanya disimpan di HP-mu. Baru pertama kali? Ikuti [**panduan pemula bergambar (PDF)**](docs/Panduan_Pemula_NgertiGame.pdf); panduan yang sama ada di dalam aplikasi, dan versi baru bisa dipasang dari **Pengaturan › Pembaruan aplikasi**.
 
@@ -146,6 +149,18 @@ Tanda tangannya berbeda dari game asli. Hapus dulu game aslinya (cadangkan save 
 </details>
 
 <details>
+<summary><b>APK game PC berlayar hitam atau ada yang tidak jalan?</b></summary>
+
+Di dalam game, buka menu NgertiGame (tombol kecil di pojok kiri atas atau ketuk 3 jari), tekan **Kirim catatan masalah**, lalu kirim berkasnya lewat [Lapor masalah](https://github.com/Eka-Maulana/NgertiGame/issues/new/choose). Untuk masalah di aplikasinya sendiri, pakai **Pengaturan › Kirim log** (API key tidak ikut).
+</details>
+
+<details>
+<summary><b>Bagaimana menghapus API key?</b></summary>
+
+Key Gemini, Groq dan OpenRouter dihapus dengan ikon tempat sampah di sebelah key. Key DeepL dan Google Cloud dihapus di **Pengaturan › Mesin terjemahan** dengan tombol **Hapus key**.
+</details>
+
+<details>
 <summary><b>Mau mengganti gambar atau video sendiri?</b></summary>
 
 Buka tab **Gambar** › **Penjelajah berkas game**, simpan gambarnya, edit di aplikasi lain, lalu **Ganti dengan suntinganku**. Bisa juga taruh file di `_kerja/<NamaGame>/gambar/` dengan jalur yang sama seperti di game. Rinciannya di [bagian 16 dokumentasi](DOKUMENTASI.md#16-penjelajah-berkas-game-menu-16).
@@ -184,10 +199,10 @@ Berlisensi [GNU GPL v3.0](LICENSE): boleh dipakai, diubah dan dibagikan asalkan 
 **NgertiGame** is a free, open-source (GPL-3.0) tool that translates games into **Indonesian** (or English) using AI, directly on an Android phone, or from Termux/PC with `penerjemah.py`.
 
 - Supports 30+ engines: RPG Maker XP/VX/Ace/MV/MZ/2000/2003, Ren'Py, TyranoScript, KiriKiri, Unity, Godot, Unreal, GameMaker, Wolf RPG, Twine, and many Japanese visual-novel engines.
-- Workflow: **extract** text → **translate** with Gemini, Groq, OpenRouter, or any OpenAI-compatible API (free tiers work), optionally helped by Google Translate or DeepL → **inject** back into the game, with backups and one-tap restore. Games from APKs are repacked and signed automatically.
+- Workflow: **extract** text → collect and lock glossary terms with a story summary → **translate** with Gemini, Groq, OpenRouter, or any OpenAI-compatible API (free tiers work), optionally helped by Google Translate or DeepL → **inject** back into the game, with backups and one-tap restore. Games from APKs are repacked and signed automatically.
 - Translation modes (Fast, Balanced, Thorough, Quota saver), an automatic AI quality check that re-translates only flagged lines, and a polish-only pass for text that is already in Indonesian.
 - Heavy work (archive decryption/extraction, binary scanning, zstd/FastLZ, glossary matching) runs in a small Rust core (`inti/`, C ABI via ctypes) with an identical pure-Python fallback.
 - Built-in editor, glossary, translation memory, quality checks, in-app play-testing (MV/MZ, TyranoScript), image text translation (Gemini Vision), and media compression for Android.
-- Porting PC games to standalone Android APKs: RPG Maker MV/MZ and TyranoScript (with a customizable virtual gamepad that maps on-screen buttons to PC keys, and an optional in-game menu), plus Godot 3/4 and LÖVE 11 (with an in-game button editor) and Ren'Py (with a gallery-unlock menu), using per-version templates built by GitHub Actions. Unity and Unreal PC games are not ported.
+- Porting PC games to standalone Android APKs: RPG Maker MV/MZ and TyranoScript, including packaged NW.js/Electron games (`package.nw`, `app.nw`, `app.asar`) with the icon taken from the `.exe` and an in-game "send problem log" button (with a customizable virtual gamepad that maps on-screen buttons to PC keys, and an optional in-game menu), plus Godot 3/4 and LÖVE 11 (with an in-game button editor) and Ren'Py (with a gallery-unlock menu), using per-version templates built by GitHub Actions. Unity and Unreal PC games are not ported.
 
 The app UI and documentation are in Indonesian, but contributions in English are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) (code map, build, tests), [SECURITY.md](SECURITY.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Please only translate games you legally own, and respect the original creators' rights when sharing translations (patches are preferred over full games).
