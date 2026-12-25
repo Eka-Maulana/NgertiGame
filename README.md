@@ -28,7 +28,14 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di 1.4.2
+## ✨ Baru di 1.4.2b
+
+- 📲 **Porting langsung dari file asli**: tidak perlu Ambil teks atau terjemahan dulu. Game yang dikunci pembuatnya tetap bisa dijadikan APK, termasuk yang terbungkus `package.nw`, `app.nw`, `app.asar` atau satu `.exe` NW.js.
+- 🧹 **Sisa nama tokoh dibersihkan**: tulisan seperti `Enomoto | 「…」` di kotak dialog dibuang saat terjemah, Poles dan Inject.
+- 📖 **README dan panduan pemula** (juga PDF) diperbarui: mode terjemahan, Poles, mesin Google/DeepL, dan catatan masalah dari dalam game.
+
+<details>
+<summary><b>Baru di 1.4.2</b></summary>
 
 - ⚡ **Terjemahkan otomatis lebih lengkap**: istilah dicatat, ringkasan cerita dibuat, istilah diterjemahkan dan dikunci, baru kemudian menerjemahkan. Langkah yang sudah ada dilewati.
 - 🔒 **Istilah wajib dijaga**: istilah "tetap seperti aslinya" tidak diterjemahkan, termasuk oleh Google/DeepL dan Poles; daftar istilah bisa dipilih, disamakan dan dihapus sekaligus.
@@ -38,6 +45,8 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 - 📦 **Game HTML5 terkemas** (app.nw, package.nw, app.asar) dikenali; APK-nya ramping, ikon dari .exe, nama file Jepang aman.
 - 🎮 **APK TyranoScript** tidak lagi berlayar hitam, bisa menyimpan, menampilkan video latar, dan Buka galeri membuka replay TyranoBuilder.
 - 🛠 **Lainnya**: Ren'Py tidak melewatkan kalimat, patch KiriKiri membawa gambar pengganti, gamepad layar Artemis, key DeepL bisa dihapus, log proses ringkas.
+
+</details>
 
 [Semua riwayat versi →](DOKUMENTASI.md#18-riwayat-versi)
 
