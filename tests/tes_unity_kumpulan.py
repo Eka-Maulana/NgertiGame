@@ -196,9 +196,9 @@ class Obj:
     def get_raw_data(s): return s.data
 class Env:
     def __init__(s, objs): s.objects = objs
-assert P._verifikasi_unity(Env([Obj(1, baru)]), {1: ("raw", baru)}) == {}
-g = P._verifikasi_unity(Env([Obj(1, raw)]), {1: ("raw", baru), 2: ("raw", baru)})
-assert set(g) == {1, 2} and "tidak sama" in g[1] and "hilang" in g[2], g
+assert P._verifikasi_unity(Env([Obj(1, baru)]), {("", 1): ("raw", baru)}) == {}
+g = P._verifikasi_unity(Env([Obj(1, raw)]), {("", 1): ("raw", baru), ("", 2): ("raw", baru)})
+assert set(g) == {("", 1), ("", 2)} and "tidak sama" in g[("", 1)] and "hilang" in g[("", 2)], g
 print("  ok: MonoBehaviour biner diverifikasi per objek dengan perbandingan byte")
 # 8) IL2CPP: kalimat di string literal global-metadata.dat diambil dan disuntik (data baru di ujung file)
 def meta_buat(lits, versi=29):

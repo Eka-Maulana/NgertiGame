@@ -2630,6 +2630,9 @@ def unity_ekstrak(pr):
         if not k:
             return
         e["ai_kunci"] = k
+        sfn = nama_sf(obj)
+        if sfn and not sfn.isdigit():
+            e["sf"] = sfn
         w = _wadah_obj(obj)
         if w:
             e["wadah"] = w
@@ -2639,6 +2642,9 @@ def unity_ekstrak(pr):
             calon_ai.append(e)
 
     def tambah(e, obj, nama=""):
+        sfn = nama_sf(obj)
+        if sfn and not sfn.isdigit():                  # nama node bundle (stabil); nama hash berkas lepas tidak disimpan
+            e["sf"] = sfn
         w = _wadah_obj(obj)
         if w:
             e["wadah"] = w
@@ -2788,7 +2794,7 @@ def unity_ekstrak(pr):
                 if "m_TableData" in tree and "m_LocaleId" in tree:
                     loc = str((tree.get("m_LocaleId") or {}).get("m_Code", "")).lower()
                     st_locale.add(loc)
-                    calon_st.append((loc, berkas, nama, rel, tree))
+                    calon_st.append((loc, berkas, nama, rel, tree, nama_sf(obj)))
                     continue
                 jenis_s, isi = unity_teks_mb(tree, _locale_unity(["en", "ja"]))
                 if at["allow_field"] and jenis_s == "mb":
@@ -2823,7 +2829,7 @@ def unity_ekstrak(pr):
                     tambah(e, obj, nama)
     if calon_st:
         loc = _locale_unity(sorted(st_locale))
-        for l, berkas, nama, rel, tree in calon_st:
+        for l, berkas, nama, rel, tree, sfn in calon_st:
             if l != loc:
                 continue
             _, isi = unity_teks_mb(tree, loc)
@@ -2833,6 +2839,8 @@ def unity_ekstrak(pr):
                 e["grup"] = f"Tabel {nama} [{loc}]"
                 if nama:
                     e["nama_aset"] = nama
+                if sfn and not sfn.isdigit():
+                    e["sf"] = sfn
                 r = aturan_unity_tolak(at, e)
                 if r:
                     ditolak[r] += 1
@@ -3527,7 +3535,8 @@ def inject_bundle_ringan(sumber, tujuan, per_obj, lap, rel):
             data = env = None
             gc.collect()
             continue
-        cek, asli_raw, dipakai_obj, dipakai, ketemu = _ubah_objek_unity(env.objects, sub, lap_r)
+        nama_node = ub.node[i][3]
+        cek, asli_raw, dipakai_obj, dipakai, ketemu, dipasang = _ubah_objek_unity(env.objects, sub, lap_r, nama_node)
         for pid in ketemu:
             sisa.pop(pid, None)
         baru = None
@@ -3536,17 +3545,15 @@ def inject_bundle_ringan(sumber, tujuan, per_obj, lap, rel):
                 break
             gc.collect()
             baru = _simpan_env(env)
-            gagal = _verifikasi_unity(U.load(baru), cek)
+            gagal = _verifikasi_unity(U.load(baru), cek, nama_node)
             if not gagal:
                 break
-            for pid, alasan in gagal.items():
-                for e, _ in sub.get(pid, []):
+            for kunci, alasan in gagal.items():
+                for e, _ in dipasang.get(kunci, []):
                     lap_r.lewati(e, f"objek Unity gagal diverifikasi setelah disimpan ({alasan}) -> asli dipakai")
-                dipakai -= dipakai_obj.pop(pid, 0)
-                cek.pop(pid, None)
-                for obj in env.objects:
-                    if obj.path_id == pid and pid in asli_raw:
-                        obj.set_raw_data(asli_raw[pid])
+                dipakai -= dipakai_obj.pop(kunci, 0)
+                cek.pop(kunci, None)
+                _kembalikan_objek(env.objects, kunci, asli_raw, nama_node)
             baru = None
         else:
             return None
@@ -3570,20 +3577,80 @@ def inject_bundle_ringan(sumber, tujuan, per_obj, lap, rel):
     return total
 
 
-def _ubah_objek_unity(objek, per_obj, lap):
+_PATH_TA = ("l/", "c/", "m/", "x/", "y/")
+
+
+def nama_sf(obj, tetap=None):
+    """Nama file serial pemilik objek (di dalam bundle = nama node, stabil). path_id hanya unik PER file serial:
+    satu bundle (mis. data.unity3d Android) bisa berisi beberapa file dengan path_id yang sama."""
+    if tetap:
+        return tetap
+    try:
+        return str(getattr(obj.assets_file, "name", "") or "")
+    except Exception:
+        return ""
+
+
+def _jenis_cocok(obj, e):
+    p = str(e.get("path", ""))
+    tn = getattr(obj.type, "name", "")
+    if tn == "TextAsset":
+        return p.startswith(_PATH_TA)
+    if tn == "MonoBehaviour":
+        return p.startswith(("t/", "b/", "bb/"))
+    return False
+
+
+def _pasangkan_objek(objek, per_obj, lap, sf_tetap=None):
+    """-> [(obj, kunci (file_serial, path_id), daftar)] tanpa salah pasang antar file serial yang path_id-nya sama.
+    Entri lama tanpa nama file serial ('sf') di path_id ganda dipakai hanya bila tepat satu objek cocok jenisnya;
+    selain itu dilewati (Ambil teks ulang) supaya tidak ada objek lain yang tertimpa."""
+    per_pid = {}
+    for obj in objek:
+        if obj.path_id in per_obj:
+            per_pid.setdefault(obj.path_id, []).append(obj)
+    out, terpakai = [], set()
+    for pid, objs in per_pid.items():
+        semua = per_obj[pid]
+        for obj in objs:
+            sfn = nama_sf(obj, sf_tetap)
+            cocok = [x for x in semua if _jenis_cocok(obj, x[0])]
+            if len(objs) > 1:
+                pilih = []
+                for x in cocok:
+                    sf_e = x[0].get("sf")
+                    if sf_e:
+                        if sf_e == sfn:
+                            pilih.append(x)
+                    elif sum(1 for o in objs if _jenis_cocok(o, x[0])) == 1:
+                        pilih.append(x)
+                cocok = pilih
+            elif cocok and any(x[0].get("sf") and x[0]["sf"] != sfn for x in cocok) and sf_tetap is None:
+                cocok = [x for x in cocok if not x[0].get("sf") or x[0]["sf"] == sfn] or cocok
+            if cocok:
+                out.append((obj, (sfn, pid), cocok))
+                terpakai |= {id(x[0]) for x in cocok}
+        for e, _ in semua:
+            if id(e) not in terpakai:
+                lap.lewati(e, f"path_id {pid} dipakai beberapa objek di file aset ini dan baris ini tidak bisa "
+                              "dipastikan pemiliknya; Ambil teks ulang lalu Inject lagi")
+    return out
+
+
+def _ubah_objek_unity(objek, per_obj, lap, sf_tetap=None):
     """Terapkan terjemahan ke objek Unity (TextAsset / MonoBehaviour biner / typetree).
-    -> (cek, asli_raw, dipakai_obj, dipakai, ketemu)"""
+    Semua kunci hasil = (nama file serial, path_id). -> (cek, asli_raw, dipakai_obj, dipakai, ketemu, dipasang)"""
     dipakai = 0
-    cek, asli_raw, dipakai_obj = {}, {}, {}
+    cek, asli_raw, dipakai_obj, dipasang = {}, {}, {}, {}
     ketemu = set()
     for obj in objek:
-        if obj.path_id not in per_obj:
-            continue
-        ketemu.add(obj.path_id)
-        daftar = per_obj[obj.path_id]
+        if obj.path_id in per_obj:
+            ketemu.add(obj.path_id)
+    for obj, kunci, daftar in _pasangkan_objek(objek, per_obj, lap, sf_tetap):
+        dipasang[kunci] = daftar
         try:
             if not daftar[0][0]["path"].startswith("b/"):
-                asli_raw[obj.path_id] = obj.get_raw_data()
+                asli_raw[kunci] = obj.get_raw_data()
             if obj.type.name == "TextAsset":
                 d = obj.read()
                 teks, cara = _skrip_ta(d)
@@ -3597,8 +3664,8 @@ def _ubah_objek_unity(objek, per_obj, lap):
                 else:
                     d.script = nilai
                 d.save()
-                cek[obj.path_id] = ("ta", baru)
-                dipakai_obj[obj.path_id] = len(gg)
+                cek[kunci] = ("ta", baru)
+                dipakai_obj[kunci] = len(gg)
                 dipakai += len(gg)
             elif daftar[0][0]["path"].startswith(("b/", "bb/")):
                 raw = obj.get_raw_data()
@@ -3615,10 +3682,10 @@ def _ubah_objek_unity(objek, per_obj, lap):
                 baru_raw, n_b = mb_biner_ganti(raw, daftar, lap)
                 gg = range(n_b)
                 if gg:
-                    asli_raw[obj.path_id] = raw
+                    asli_raw[kunci] = raw
                     obj.set_raw_data(baru_raw)
-                    cek[obj.path_id] = ("raw", baru_raw)
-                    dipakai_obj[obj.path_id] = len(gg)
+                    cek[kunci] = ("raw", baru_raw)
+                    dipakai_obj[kunci] = len(gg)
                 dipakai += len(gg)
             else:
                 tree = obj.read_typetree()
@@ -3631,13 +3698,27 @@ def _ubah_objek_unity(objek, per_obj, lap):
                     _tree_set(tree, jalur, tl)
                     n0 += 1
                 obj.save_typetree(tree)
-                cek[obj.path_id] = ("tree", [(json.loads(e["path"][2:]), tl) for e, tl in daftar])
-                dipakai_obj[obj.path_id] = n0
+                cek[kunci] = ("tree", [(json.loads(e["path"][2:]), tl) for e, tl in daftar])
+                dipakai_obj[kunci] = n0
                 dipakai += n0
         except Exception as ex:
+            if kunci in asli_raw:                       # objek setengah diubah: kembalikan ke isi aslinya
+                try:
+                    obj.set_raw_data(asli_raw[kunci])
+                except Exception:
+                    pass
+            cek.pop(kunci, None)
+            dipakai_obj.pop(kunci, None)
             for e, _ in daftar:
                 lap.lewati(e, f"objek Unity gagal diubah ({str(ex)[:60]})")
-    return cek, asli_raw, dipakai_obj, dipakai, ketemu
+    return cek, asli_raw, dipakai_obj, dipakai, ketemu, dipasang
+
+
+def _kembalikan_objek(objek, kunci, asli_raw, sf_tetap=None):
+    """Kembalikan SATU objek (file serial + path_id) ke isi aslinya."""
+    for obj in objek:
+        if obj.path_id == kunci[1] and nama_sf(obj, sf_tetap) == kunci[0] and kunci in asli_raw:
+            obj.set_raw_data(asli_raw[kunci])
 
 
 def unity_inject(pr, entries, lap, _uji_muat=True):
@@ -3728,7 +3809,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
                     lap.lewati(e, f"{rel}: memori HP tidak cukup untuk membuka file aset -> asli dipakai")
             continue
         data = None                                    # salinan terkompres tidak dipakai lagi: lepaskan memorinya
-        cek, asli_raw, dipakai_obj, dipakai, ketemu = _ubah_objek_unity(env.objects, per_obj, lap)
+        cek, asli_raw, dipakai_obj, dipakai, ketemu, dipasang = _ubah_objek_unity(env.objects, per_obj, lap)
         for pid in set(per_obj) - ketemu:              # dulu terlewat diam-diam: tidak tersuntik dan tidak tercatat
             for e, _ in per_obj[pid]:
                 lap.lewati(e, f"objek Unity tidak ditemukan di file aset (path_id {pid}); ekstrak ulang")
@@ -3752,24 +3833,21 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
                 break
             if not gagal_obj:
                 break
-            for pid, alasan in gagal_obj.items():
-                for e, _ in per_obj.get(pid, []):
+            for kunci, alasan in gagal_obj.items():
+                for e, _ in dipasang.get(kunci, []):
                     lap.lewati(e, f"objek Unity gagal diverifikasi setelah disimpan ({alasan}) -> asli dipakai")
-                dipakai -= dipakai_obj.pop(pid, 0)
-                cek.pop(pid, None)
-                for obj in env.objects:
-                    if obj.path_id == pid and pid in asli_raw:
-                        obj.set_raw_data(asli_raw[pid])
+                dipakai -= dipakai_obj.pop(kunci, 0)
+                cek.pop(kunci, None)
+                _kembalikan_objek(env.objects, kunci, asli_raw)
             if not cek:
                 break
         else:
             galat_file = "verifikasi tetap gagal setelah objek bermasalah dikembalikan"
         if galat_file or not cek:
             if galat_file:
-                for pid, es in per_obj.items():
-                    if pid in cek:
-                        for e, _ in es:
-                            lap.lewati(e, f"{rel}: gagal disimpan/diverifikasi ({galat_file}) -> asli dipakai")
+                for kunci in cek:
+                    for e, _ in dipasang.get(kunci, []):
+                        lap.lewati(e, f"{rel}: gagal disimpan/diverifikasi ({galat_file}) -> asli dipakai")
             continue
         bundle_diubah = bundle_diubah or baru[:7] == b"UnityFS"
         try:
@@ -3801,31 +3879,33 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
     return n_file + n_lit
 
 
-def _verifikasi_unity(env2, cek):
+def _verifikasi_unity(env2, cek, sf_tetap=None):
     """Muat ulang hasil simpan dan bandingkan isi tiap objek yang diubah -> {path_id: alasan} untuk yang tidak cocok.
     MonoBehaviour biner dibandingkan byte demi byte dengan data yang ditulis (pindai ulang bisa salah membaca
     bilangan di depan string sebagai string, sehingga terjemahan yang benar tampak hilang)."""
     gagal = {}
+    ada = set()
     for obj in env2.objects:
-        if obj.path_id not in cek:
+        kunci = (nama_sf(obj, sf_tetap), obj.path_id)
+        if kunci not in cek:
             continue
-        jenis, isi = cek[obj.path_id]
+        ada.add(kunci)
+        jenis, isi = cek[kunci]
         try:
             if jenis == "ta":
                 if _skrip_ta(obj.read())[0] != isi.lstrip("\ufeff"):
-                    gagal[obj.path_id] = "isi TextAsset tidak sama"
+                    gagal[kunci] = "isi TextAsset tidak sama"
             elif jenis == "raw":
                 if obj.get_raw_data() != isi:
-                    gagal[obj.path_id] = "isi MonoBehaviour biner tidak sama"
+                    gagal[kunci] = "isi MonoBehaviour biner tidak sama"
             else:
                 t = obj.read_typetree()
                 if any(_tree_ambil(t, jalur) != tl for jalur, tl in isi):
-                    gagal[obj.path_id] = "isi MonoBehaviour tidak sama"
+                    gagal[kunci] = "isi MonoBehaviour tidak sama"
         except Exception as ex:
-            gagal[obj.path_id] = f"tidak terbaca: {str(ex)[:40]}"
-    hilang = set(cek) - {o.path_id for o in env2.objects}
-    for pid in hilang:
-        gagal[pid] = "objek hilang setelah disimpan"
+            gagal[kunci] = f"tidak terbaca: {str(ex)[:40]}"
+    for kunci in set(cek) - ada:
+        gagal[kunci] = "objek hilang setelah disimpan"
     return gagal
 
 

@@ -448,4 +448,132 @@ assert P.ulang_pilihan(prk, ["x2", "tidak-ada"]) == 1
 P.terjemah = asli_terjemah
 assert dipanggil == [[[e["id"] for e in d].index("x2")]], dipanggil
 ok("Cek mutu pilih banyak: biarkan asli (+kamus) dan terjemahkan ulang hanya baris terpilih")
+
+# ---------- path_id sama di dua file serial dalam satu bundle (penyebab force close game RH2) ----------
+class SF:
+    def __init__(self, n):
+        self.name = n
+
+
+class TaObj:
+    def __init__(self, pid, sf, teks):
+        self.path_id, self.assets_file, self.type = pid, SF(sf), Tipe("TextAsset")
+        self.raw = b"TA:" + teks.encode()
+        self.m_Script = teks
+
+    def read(self):
+        return self
+
+    def save(self):
+        self.raw = b"TA:" + self.m_Script.encode()
+
+    def get_raw_data(self):
+        return self.raw
+
+    def set_raw_data(self, r):
+        self.raw = r
+
+
+class MbObj:
+    def __init__(self, pid, sf, raw):
+        self.path_id, self.assets_file, self.type, self.raw = pid, SF(sf), Tipe("MonoBehaviour"), raw
+
+    def get_raw_data(self):
+        return self.raw
+
+    def set_raw_data(self, r):
+        self.raw = r
+
+    def read_typetree(self):
+        raise ValueError("tanpa typetree")
+
+
+teks_ta = '{"lines": [{"text": "Hello there, my friend."}, {"text": "Good night, see you soon."}]}'
+ta = TaObj(44, "sharedassets0.assets", teks_ta)
+mb_raw = bytes(range(256)) * 4
+mb = MbObj(44, "level0", mb_raw)
+baris = P.ta_ambil(teks_ta)[1]
+assert baris, baris
+es = []
+for path, v, jenis, _ in baris:
+    x = P.entri("bin/Data/data.unity3d::44", path, v, jenis)
+    x["sf"] = "sharedassets0.assets"
+    es.append((x, "Halo semua." if "Hello" in v else "Selamat malam."))
+lap = P.Laporan()
+P._ATURAN_INJECT[0] = P.urai_aturan_unity("")
+cek, asli, dob, n, ketemu, dipasang = P._ubah_objek_unity([mb, ta], {44: es}, lap)
+assert mb.raw == mb_raw, "MonoBehaviour dengan path_id sama tidak boleh tersentuh"
+assert "Halo semua." in ta.m_Script and list(cek) == [("sharedassets0.assets", 44)], (cek, lap.dilewati)
+P._kembalikan_objek([mb, ta], ("sharedassets0.assets", 44), asli)
+assert mb.raw == mb_raw and ta.raw == b"TA:" + teks_ta.encode(), "batal hanya mengembalikan objek miliknya"
+# entri lama tanpa 'sf': jenis TextAsset hanya cocok ke satu objek -> tetap dipasang dengan benar
+ta2 = TaObj(44, "sharedassets0.assets", teks_ta)
+mb2 = MbObj(44, "level0", mb_raw)
+es2 = [(dict(x, sf=None), t) for x, t in es]
+cek2 = P._ubah_objek_unity([mb2, ta2], {44: es2}, P.Laporan())[0]
+assert mb2.raw == mb_raw and list(cek2) == [("sharedassets0.assets", 44)]
+# dua TextAsset ber-path_id sama tanpa 'sf': tidak bisa dipastikan -> dilewati, tidak ada yang tertimpa
+ta3, ta4 = TaObj(44, "a.assets", teks_ta), TaObj(44, "b.assets", teks_ta)
+lap3 = P.Laporan()
+cek3 = P._ubah_objek_unity([ta3, ta4], {44: es2}, lap3)[0]
+assert not cek3 and ta3.m_Script == teks_ta == ta4.m_Script and "Ambil teks ulang" in lap3.dilewati[0][2]
+ok("Unity: objek ber-path_id sama di file serial berbeda tidak lagi tertukar saat Inject maupun saat batal")
+
+# ---------- Godot: cakupan lebih luas (item menu, judul tab, skrip .gd) ----------
+g2 = os.path.join(R, "GameGd2")
+os.makedirs(os.path.join(g2, "ui"))
+open(os.path.join(g2, "project.binary"), "wb").write(b"ECFG\0\0\0\0")
+MENU2 = """[gd_scene format=3]
+
+[node name="Pilih" type="OptionButton" parent="."]
+item_count = 2
+popup/item_0/text = "Easy mode"
+popup/item_1/text = "Hard mode"
+
+[node name="Tabs" type="TabContainer" parent="."]
+tab_0/title = "Inventory items"
+
+[node name="Lama" type="PopupMenu" parent="."]
+items = ["Save game", null, 0, false, false, 0, 0, null, "", false]
+"""
+SKRIP = """extends Node
+const SCENE = "res://ui/menu.tscn"
+var lines = [
+    "Hello there, traveler.",
+    "The bridge is gone now.",
+]
+func _ready():
+    $Label.text = "Press start to begin"
+    var t = tr("Game over, try again")
+    if mode == "story mode":
+        print("debug only text")
+"""
+open(os.path.join(g2, "ui", "menu.tscn"), "w", encoding="utf-8").write(MENU2)
+open(os.path.join(g2, "ui", "main.gd"), "w", encoding="utf-8").write(SKRIP)
+pr4 = P.Proyek(g2)
+pr4.engine, pr4.root, pr4.kemasan = "GODOT", g2, None
+J1.clear()
+J2.clear()
+J1.update({"Godot:skrip:isi:lines": ("kalimat", 96)})
+es4 = P.godot_ekstrak(pr4)
+o4 = {x["original"]: x for x in es4}
+for t in ("Easy mode", "Hard mode", "Inventory items", "Save game", "Press start to begin", "Game over, try again",
+          "Hello there, traveler.", "The bridge is gone now."):
+    assert t in o4, (t, sorted(o4))
+assert not any(t in o4 for t in ("res://ui/menu.tscn", "story mode", "debug only text"))
+assert o4["Hello there, traveler."].get("ai_pilah") == "Godot:skrip:isi:lines"
+ok("Godot: item OptionButton/PopupMenu, judul tab, dan teks di skrip .gd ikut diambil (path/print/perbandingan tidak)")
+tl4 = {"Easy mode": "Mode mudah", "Hard mode": "Mode sulit", "Inventory items": "Barang", "Save game": "Simpan",
+       "Press start to begin": "Tekan mulai", "Game over, try again": 'Kalah, "coba" lagi',
+       "Hello there, traveler.": "Halo,\npengembara.", "The bridge is gone now.": "Jembatannya hilang."}
+for x in es4:
+    x["translation"] = tl4[x["original"]]
+lap4 = P.Laporan()
+assert P.godot_inject(pr4, es4, lap4) == 2, lap4.dilewati
+gd = open(os.path.join(g2, "ui", "main.gd"), encoding="utf-8").read()
+assert '$Label.text = "Tekan mulai"' in gd and 'tr("Kalah, \\"coba\\" lagi")' in gd and '"Halo,\\npengembara.",' in gd, gd
+assert 'const SCENE = "res://ui/menu.tscn"' in gd and 'mode == "story mode"' in gd
+m2 = open(os.path.join(g2, "ui", "menu.tscn"), encoding="utf-8").read()
+assert 'popup/item_1/text = "Mode sulit"' in m2 and 'tab_0/title = "Barang"' in m2 and '["Simpan", null' in m2, m2
+ok("Godot Inject: item menu, tab dan skrip .gd ditulis dengan escape yang benar; path & perbandingan tetap")
 print("LULUS tes_ai_pilah")
