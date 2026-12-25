@@ -624,6 +624,150 @@ def mv_js_inject(pr, daftar, lap):
                 f.write(baru)
 
 
+# ---------- file bahasa CSV (plugin Chimaki_Lang dan sejenisnya): dialog di event hanya kunci \T[kunci] ----------
+# Kalimat aslinya ada di csv/<nama>.csv: kolom pertama kunci, lalu satu kolom per bahasa (tw, cn, en, ja ...).
+# Terjemahan ditulis ke semua kolom bahasa, jadi game tampil berbahasa Indonesia apa pun bahasa yang dipilih pemain.
+RE_KUNCI_LANG = re.compile(r"\\T\[[^\]\n]*\]", re.I)
+LANG_CSV_KODE = {"Inggris": ("en",), "Jepang": ("ja", "jp"), "Korea": ("ko", "kr"), "Mandarin": ("cn", "tw", "zh", "sc", "tc"),
+                 "Spanyol": ("es",)}
+LANG_CSV_UMUM = ("tw", "cn", "zh", "sc", "tc", "en", "ja", "jp", "ko", "kr", "ru", "th", "es", "fr", "de", "vi", "id", "pt")
+
+
+def _daftar_param(s):
+    return [x.strip() for x in re.findall(r"""['"]([^'"]+)['"]""", str(s or "")) if x.strip()]
+
+
+def info_lang_csv(pr):
+    """Plugin bahasa CSV aktif (mis. utils/Chimaki_Lang) -> {plugin, langs, default, files[(nama, path)]} atau None."""
+    js = ci(pr.root, "js")
+    pj = ci(js, "plugins.js") if js else None
+    if not pj:
+        return None
+    try:
+        _, arr, _ = plugins_js_baca(pr.cadangkan(pj))
+    except Exception:
+        return None
+    for p in arr:
+        nama = str(p.get("name", ""))
+        if not p.get("status") or not nama.split("/")[-1].lower().startswith("chimaki_lang"):
+            continue
+        par = p.get("parameters") or {}
+        langs = [x.lower() for x in _daftar_param(par.get("allLang"))]
+        nama_file = _daftar_param(par.get("loadfileName"))
+        folder = ci(pr.root, "csv")
+        files = []
+        for n in nama_file:
+            f = ci(folder, n + ".csv") if folder else None
+            if f and os.path.isfile(f):
+                files.append((n, f))
+        if not files:
+            return None
+        return {"plugin": nama, "langs": langs, "default": str(par.get("defaultLang") or "").strip().lower(), "files": files}
+    return None
+
+
+def _baca_csv_lang(path):
+    """-> (baris, info tulis) ; info = (bom, akhir_baris)."""
+    import csv, io as _io
+    raw = open(path, "rb").read()
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    teks = raw.decode("utf-8-sig")
+    akhir = "\r\n" if "\r\n" in teks[:20000] else ("\r" if "\r" in teks[:20000] and "\n" not in teks[:20000] else "\n")
+    return list(csv.reader(_io.StringIO(teks, newline=""))), (bom, akhir)
+
+
+def _tulis_csv_lang(path, baris, info):
+    import csv, io as _io
+    bom, akhir = info
+    buf = _io.StringIO(newline="")
+    w = csv.writer(buf, lineterminator=akhir, quoting=csv.QUOTE_MINIMAL)
+    w.writerows(baris)
+    data = buf.getvalue().encode("utf-8")
+    tulis_atomik(path, (b"\xef\xbb\xbf" if bom else b"") + data)
+
+
+def _kolom_lang(header, info):
+    """-> (kolom sumber, [semua kolom bahasa])"""
+    kenal = set(info["langs"]) or set(LANG_CSV_UMUM)
+    kol = [i for i, h in enumerate(header) if i > 0 and h.strip().lower() in kenal]
+    if not kol:
+        return None, []
+    nama = {header[i].strip().lower(): i for i in kol}
+    for k in LANG_CSV_KODE.get(SET.get("bahasa_sumber"), ()):
+        if k in nama:
+            return nama[k], kol
+    if info["default"] in nama:
+        return nama[info["default"]], kol
+    return kol[0], kol
+
+
+def mv_lang_csv_ekstrak(pr, info=None):
+    info = info or info_lang_csv(pr)
+    hasil = []
+    if not info:
+        return hasil
+    for _, f in info["files"]:
+        try:
+            baris, _ = _baca_csv_lang(pr.cadangkan(f))
+        except Exception as e:
+            print(f"[SKIP] {pr.rel(f)}: {e}")
+            continue
+        if not baris:
+            continue
+        src, _ = _kolom_lang(baris[0], info)
+        if src is None:
+            print(f"  [Peringatan] {pr.rel(f)}: kolom bahasa tidak ditemukan, file dilewati.")
+            continue
+        for i, r in enumerate(baris[1:], 1):
+            kunci = r[0].strip() if r else ""
+            teks = r[src] if len(r) > src else ""
+            if not kunci or not teks.strip() or not re.search(r"[^\W\d_]", teks):
+                continue
+            e = entri(pr.rel(f), f"r{i}", teks, "nama" if kunci.lower().startswith("name_") else "dialog")
+            e["kunci"] = kunci
+            e["grup"] = "File bahasa (csv)"
+            hasil.append(e)
+    if hasil:
+        print(f"  {len(hasil)} teks dari file bahasa csv ({info['plugin']}).")
+    return hasil
+
+
+def mv_lang_csv_inject(pr, daftar, lap):
+    info = info_lang_csv(pr) or {"langs": [], "default": ""}
+    per_file = {}
+    for e, tl in daftar:
+        per_file.setdefault(e["file"], []).append((e, tl))
+    for nama, lst in per_file.items():
+        tujuan = os.path.join(pr.root, nama)
+        try:
+            baris, tulis = _baca_csv_lang(pr.cadangkan(tujuan))
+        except Exception as x:
+            for e, _ in lst:
+                lap.lewati(e, f"{nama} gagal dibaca: {x}")
+            continue
+        src, kol = _kolom_lang(baris[0], info) if baris else (None, [])
+        for e, tl in lst:
+            try:
+                i = int(e["path"][1:])
+                r = baris[i]
+            except (ValueError, IndexError):
+                lap.lewati(e, "baris csv tidak ditemukan")
+                continue
+            if src is None or len(r) <= src or r[src] != e["original"] or (r[0].strip() != e.get("kunci", r[0].strip())):
+                lap.lewati(e, "isi file csv berubah")
+                continue
+            while len(r) <= max(kol):
+                r.append("")
+            for k in kol:
+                r[k] = tl
+            lap.dipakai += 1
+        _tulis_csv_lang(tujuan, baris, tulis)
+
+
+def hanya_kunci_lang(s):
+    return isinstance(s, str) and bool(RE_KUNCI_LANG.search(s)) and not RE_KUNCI_LANG.sub("", s).strip()
+
+
 # ---------- aturan ekstrak buatan pengguna (MV/MZ): notetag & parameter plugin; opsi ekstrak per game ----------
 OPSI_EKSTRAK = {"komentar": True, "script": True, "plugin": True, "js": True, "notetag_umum": False}
 KET_OPSI_EKSTRAK = {"komentar": "Komentar event (Comment)", "script": "Script call di event", "plugin": "Parameter plugin (plugins.js)",
@@ -818,6 +962,13 @@ def mv_ekstrak(pr):
                 entries += mv_note_semua(nama, data, aturan["note"], opsi["notetag_umum"])
         except Exception as e:
             print(f"[SKIP] {nama}: {e}")
+    info_csv = info_lang_csv(pr)
+    if info_csv:
+        n0 = len(entries)
+        entries = [e for e in entries if not hanya_kunci_lang(e.get("original"))]
+        if n0 - len(entries):
+            print(f"  {n0 - len(entries)} baris event hanya berisi kunci \\T[...]; kalimatnya diambil dari file bahasa csv.")
+        entries += mv_lang_csv_ekstrak(pr, info_csv)
     if SET["sertakan_js"]:
         entries += mv_js_ekstrak(pr, deteksi_bahasa(entries), tinjau, aturan["plugin"])
     if tinjau is not None:
@@ -840,7 +991,7 @@ def mv_inject(pr, entries, lap):
     if MV_BUNGKUS_PLUGIN["nama"]:
         print(f"  Plugin {MV_BUNGKUS_PLUGIN['nama']} sudah membungkus baris dialog; terjemahan tidak dibungkus atau dipecah lagi.")
     per_file = {}
-    js_daftar = []
+    js_daftar, csv_daftar = [], []
     # file sensitif: kembalikan ke asli (bila pernah disuntik versi lama) dan jangan disentuh lagi
     for n in mv_urutan_file(data_dir):
         if file_dilewati(n):
@@ -856,6 +1007,8 @@ def mv_inject(pr, entries, lap):
             continue
         if e["file"].startswith("js"):
             js_daftar.append((e, tl))
+        elif e["file"].lower().startswith("csv/"):
+            csv_daftar.append((e, tl))
         else:
             per_file.setdefault(e["file"], []).append((e, tl))
     for nama, lst in per_file.items():
@@ -865,6 +1018,8 @@ def mv_inject(pr, entries, lap):
         simpan_json(tujuan, data, rapat=True)
     if js_daftar:
         mv_js_inject(pr, js_daftar, lap)
-    return len(per_file) + len({e["file"] for e, _ in js_daftar})
+    if csv_daftar:
+        mv_lang_csv_inject(pr, csv_daftar, lap)
+    return len(per_file) + len({e["file"] for e, _ in js_daftar}) + len({e["file"] for e, _ in csv_daftar})
 
 

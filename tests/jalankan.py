@@ -49,6 +49,8 @@ if jalan("tes_porting_asli.py", os.path.join(kerja, "_porting_asli"))[0]:
     sys.exit("GAGAL: tes_porting_asli")
 if jalan("tes_gambar_besar.py", os.path.join(kerja, "_gambar_besar"))[0]:
     sys.exit("GAGAL: tes_gambar_besar")
+if jalan("tes_lang_csv.py", os.path.join(kerja, "_lang_csv"))[0]:
+    sys.exit("GAGAL: tes_lang_csv")
 if jalan("tes_inti_vn.py", os.path.join(kerja, "_inti_vn"))[0]:
     sys.exit("GAGAL: tes_inti_vn")
 if jalan("tes_renpy.py", os.path.join(kerja, "_renpy"))[0]:
