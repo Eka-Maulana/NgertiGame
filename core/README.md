@@ -1,4 +1,62 @@
-# core/ — modul inti NgertiGame (teks polos, arsip polos, integrasi)
+# core/
+
+Modul Python murni (tanpa dependensi luar, Python 3.11+). Di aplikasi Android keduanya berjalan lewat Python
+bawaan aplikasi (Chaquopy), sama seperti `penerjemah_bagian/`; build Android menyalin `core/` ke APK.
+
+## project_packer/
+
+Mengemas folder proyek game **milikmu sendiri** menjadi arsip/build siap distribusi.
+
+```python
+from core.project_packer import pack, build_manifest
+
+man = build_manifest("ProyekSaya")          # engine, daftar file + ukuran + sha256
+man = pack("ProyekSaya", "dist/ProyekSaya.zip", {"encrypt_audio": True})
+print(man.summary, man.to_json())
+```
+
+| Engine | Deteksi | Hasil |
+|---|---|---|
+| RPG Maker MV | `data/System.json` + `js/rpg_core.js` atau `*.rpgproject` | zip/folder; `img/`, `audio/` `.png/.ogg/.m4a` dienkripsi dengan `encryptionKey` proyek ke `.rpgmvp/.rpgmvo/.rpgmvm` |
+| RPG Maker MZ | `data/System.json` + `js/rmmz_core.js` atau `*.rmmzproject` | sama, ekstensi bawaan `.png_/.ogg_/.m4a_` (yang dibaca engine MZ); `encrypted_ext_style="mv"` untuk `.rpgmv*` |
+| Godot | `project.godot` | `.pck` lewat `godotpcktool` yang kamu sediakan, atau `.pck` polos dari penulis bawaan |
+| APK milikmu | folder APK dibongkar (`AndroidManifest.xml` + `classes.dex`/`resources.arsc`) | `.apk` rata zipalign, tanda tangan lama dibuang, ditandatangani keystore lokalmu |
+| Loose | lainnya | zip polos |
+
+Catatan:
+- Proyek sumber tidak diubah. `System.json` di hasil kemas diberi `hasEncryptedImages`/`hasEncryptedAudio`.
+- Tanpa `encryptionKey` di `System.json`, pack berhenti dengan galat, kecuali `generate_key=True`.
+- Yang tidak ikut: `.git`, file tersembunyi, `save/`, file proyek editor (`*.rpgproject`, `*.rmmzproject`),
+  `.godot/editor`, `.godot/shader_cache`, `export_presets.cfg`, plus pola `exclude` milikmu.
+- Godot: `godot_writer` = `auto` (godotpcktool bila ada, selain itu penulis bawaan), `tool`, atau `builtin`.
+  Penulis bawaan membuat .pck polos format 1 (Godot 3) atau 2 (Godot 4). Key enkripsi opsional hanya dari
+  konfigurasi proyekmu (`encryption_key`, atau `encryption_key_file` yang tidak ikut terkemas) dan hanya lewat
+  godotpcktool; nama argumennya diatur `godot_key_flag` (bawaan `--encryption-key`). Bila godotpcktool tidak
+  menyebutnya di `--help`, pack berhenti dengan galat, tidak diam-diam tanpa enkripsi.
+- Godot dikemas dari file proyek apa adanya (termasuk `.godot/imported`); ini bukan pengganti Export Godot.
+- APK: `keystore`, `key_alias`, `keystore_password` (atau `keystore_password_env`). Di aplikasi Android
+  ditandatangani apksig bawaan aplikasi (keystore PKCS12, satu sandi); di PC/Termux lewat `apksigner`, sandi
+  dikirim lewat variabel lingkungan. `finalize_apk(apk_masuk, apk_keluar, options)` melakukan zipalign +
+  tanda tangan ulang untuk file .apk milikmu.
+- Modul ini hanya mengemas. Tidak ada fungsi untuk membaca, membuka, atau mendekripsi arsip.
+
+## external_tool_runner.py
+
+Menjalankan program CLI yang kamu sediakan, berdasarkan `profiles/*.toml` yang kamu tulis
+(format: `profiles/README.md`). Hanya mencocokkan ekstensi, memanggil subprocess tanpa shell,
+menangkap stdout/stderr dan timeout, lalu mengembalikan `Result(ok, exitCode, log, elapsedMs)`. Profil TOML/JSON,
+folder bin privat (chmod 755), folder yang diizinkan, dan `workDir` dijelaskan di sana.
+Tidak ada logika kriptografi atau parsing format di dalamnya.
+
+## Uji
+
+```
+python tests/tes_project_packer.py /tmp/uji_packer
+python tests/tes_external_tool_runner.py /tmp/uji_runner
+```
+Keduanya juga dijalankan oleh `tests/jalankan.py`.
+
+## Pipeline teks polos, arsip polos, integrasi, text_clean
 
 Paket Python biasa (bisa di-`import`), berjalan di HP lewat Chaquopy (Python 3.11, ikut dikemas ke APK oleh
 `android/app/build.gradle.kts`) dan di PC/Termux. Tanpa subprocess/.exe, tanpa pustaka wajib di luar Python standar
@@ -8,7 +66,7 @@ Paket Python biasa (bisa di-`import`), berjalan di HP lewat Chaquopy (Python 3.1
 pencari kunci atau brute force. Arsip/berkas dengan tanda enkripsi dikembalikan sebagai `ENCRYPTED_UNSUPPORTED`
 dan tidak diproses. Konfigurasi integrasi yang memuat nama seperti `key`, `aes`, `secret`, `decrypt` ditolak.
 
-## Susunan
+### Susunan
 
 | Berkas | Isi |
 |---|---|
@@ -28,7 +86,7 @@ dan tidak diproses. Konfigurasi integrasi yang memuat nama seperti `key`, `aes`,
 | `workspace.py` | `NgertiGame/_game/<id>/` untuk input `.apk/.xapk/.apks`; folder dipakai langsung |
 | `preview.py` | `preview_project()` untuk UI (dipanggil `app_api.core_pratinjau`) |
 
-## Format teks polos
+### Format teks polos
 
 | Format | Diambil | Catatan |
 |---|---|---|
@@ -41,7 +99,7 @@ dan tidak diproses. Konfigurasi integrasi yang memuat nama seperti `key`, `aes`,
 | GameMaker `strings.txt` | baris yang lolos filter | identifier GML/obj_/spr_/path dibuang |
 | `.po` `.csv` `.json` `.ini` | msgid/msgstr, kolom sumber CSV, nilai JSON/INI | CSV: kolom `id`/`translation` diisi bila ada; Unreal `.locres` lewat ekspor CSV/PO |
 
-## Alur
+### Alur
 
 ```python
 from core.detectors import detect_project
@@ -69,7 +127,7 @@ Penerapan selalu memakai **salinan asli** di `.backup` (sesi tertua) sebagai das
 terjemahan bertambah tidak menumpuk terjemahan dan kunci segmen tetap sama. `restore_backup(<folder sesi>)`
 mengembalikan file sesi itu.
 
-## Aturan per engine (`text_clean`)
+### Aturan per engine (`text_clean`)
 
 Bawaan ada di `text_clean/default_rules.py`. Pengguna bisa menimpa dengan `<akar NgertiGame>/rules/<engine>.toml`
 (`export_rules()` menulis templatnya). Kunci: `field_whitelist`, `field_blacklist`, `protect`, `strip`, `reject`,
@@ -80,7 +138,7 @@ String yang ditolak tetap bisa dilihat: `extract_segments(..., skipped_jsonl=...
 `simbol_angka`, `field_blacklist`, `field_tidak_di_whitelist`, `aturan_reject:...`). Kandidat itu tidak ditulis balik
 kecuali `apply_translation(..., options={"allow_candidates": True})`.
 
-## Arsip polos & integrasi
+### Arsip polos & integrasi
 
 - `archive_plain`: Ren'Py `.rpa` (2.0/3.0/3.2), KiriKiri `.xp3` (tanpa filter; flag protected, tabel nama ter-hash,
   atau checksum tak cocok = `ENCRYPTED_UNSUPPORTED`), Godot `.pck` v1–v3 (juga tertanam di .exe), `.asar`,
@@ -90,7 +148,7 @@ kecuali `apply_translation(..., options={"allow_candidates": True})`.
   `.rpa`), GameMaker (chunk FORM/GEN8/STRG). Dependensi tidak ada → `DEPENDENCY_MISSING`.
   Konfigurasi: `<akar>/integrations.json` atau env `NGERTIGAME_INTEGRATIONS`.
 
-## Uji
+### Uji
 
 ```
 python -m unittest discover -s tests/core -t .
