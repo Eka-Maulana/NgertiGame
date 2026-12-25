@@ -1,0 +1,8 @@
+# Contoh skema profil (FIKTIF, hanya untuk dokumentasi format; tidak ada program sungguhan di path ini).
+# Salin ke profiles/<nama>.toml dan ganti isinya dengan tool yang kamu sediakan sendiri.
+name = "external_tool_contoh"
+category = "vn_archive"
+executable = "C:/tools/nama_tool/nama_tool.exe"
+args_template = ["-x", "{input}", "-o", "{output}"]
+extensions = [".xp3", ".arc"]
+timeout_sec = 300

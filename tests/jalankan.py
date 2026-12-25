@@ -109,4 +109,8 @@ if jalan("tes_terhenti.py", os.path.join(kerja, "_terhenti"))[0]:
     sys.exit("GAGAL: tes_terhenti")
 if jalan("tes_mesin.py", os.path.join(kerja, "_mesin"))[0]:
     sys.exit("GAGAL: tes_mesin")
+if jalan("tes_project_packer.py", os.path.join(kerja, "_project_packer"))[0]:
+    sys.exit("GAGAL: tes_project_packer")
+if jalan("tes_external_tool_runner.py", os.path.join(kerja, "_external_tool_runner"))[0]:
+    sys.exit("GAGAL: tes_external_tool_runner")
 print("LULUS")
