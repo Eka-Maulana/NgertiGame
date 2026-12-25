@@ -627,9 +627,13 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       '#ocg-menu-btn.sembunyi { opacity: 0 !important; background: none; border-color: transparent; }',
       '#ocg-fps { position: fixed; left: 48px; top: 13px; left: calc(48px + env(safe-area-inset-left)); top: calc(13px + env(safe-area-inset-top)); padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,0.55); color: #7dff9a; font: 700 12px monospace; z-index: 100010; pointer-events: none; display: none; }',
       '#ocg-fps.on { display: block; }',
-      '#ocg-menu-panel { position: fixed; inset: 0; background: rgba(6,10,24,0.72); z-index: 100011; display: none; align-items: center; justify-content: center; padding: 16px; font-family: sans-serif; }',
+      '#ocg-menu-panel { position: fixed; inset: 0; background: rgba(6,10,24,0.72); z-index: 100011; display: none; align-items: center; justify-content: center; padding: 16px; padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); box-sizing: border-box; font-family: sans-serif; }',
       '#ocg-menu-panel.on { display: flex; }',
-      '.ocg-m-kartu { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 16px; padding: 14px; width: 100%; max-width: 320px; }',
+      '.ocg-m-kartu { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 16px; padding: 14px; width: 100%; max-width: 320px; max-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }',
+      /* kepala (judul + Tutup) tetap terlihat; isi menu bisa digulir bila lebih tinggi dari layar */
+      '.ocg-m-kepala { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; }',
+      '.ocg-m-isi { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin: 0 -4px; padding: 0 4px 2px; }',
+      '@media (max-height: 520px) { .ocg-m-kartu { max-width: 560px; padding: 10px 12px; } .ocg-m-baris { margin-top: 6px; } .ocg-m-b { padding: 7px 8px; } }',
       '.ocg-m-baris { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }',
       '.ocg-m-b { flex: 1 1 auto; background: #1e2b63; border: 1px solid #394ea3; color: #fff; border-radius: 10px; padding: 9px 8px; font-size: 12px; font-weight: 700; }',
       '.ocg-m-b.on { background: #1f9d63; border-color: #5fd39a; }',
@@ -645,8 +649,8 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     fpsEl.id = 'ocg-fps';
     var panel = D.createElement('div');
     panel.id = 'ocg-menu-panel';
-    var h = '<div class="ocg-m-kartu"><div style="display:flex;justify-content:space-between;align-items:center"><b>Menu</b>' +
-      '<button type="button" class="ocg-m-b" style="flex:0 0 auto" id="ocg-m-tutup">Tutup</button></div>';
+    var h = '<div class="ocg-m-kartu"><div class="ocg-m-kepala"><b>Menu</b>' +
+      '<button type="button" class="ocg-m-b" style="flex:0 0 auto" id="ocg-m-tutup">Tutup</button></div><div class="ocg-m-isi" id="ocg-m-isi">';
     if (cfg.galeri) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-galeri">Buka galeri</button></div>';
     if (cfg.gold) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-g1">+10.000 Gold</button>' +
       '<button type="button" class="ocg-m-b" id="ocg-m-g2">+100.000 Gold</button></div>';
@@ -661,7 +665,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     if (G.OCTAPK && G.OCTAPK.bagikanLog) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-log">Kirim catatan masalah</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sembunyi">Sembunyikan tombol menu</button></div>' +
       '<div class="ocg-m-pesan" id="ocg-m-pesan"></div>' +
-      '<div class="ocg-m-kecil">Walau tombolnya disembunyikan, menu ini tetap bisa dibuka: ketuk pojok kiri atas (tempat tombol tadi), ketuk layar dengan 3 jari, atau ketuk \u2630 Menu di bar gamepad.</div></div>';
+      '<div class="ocg-m-kecil">Walau tombolnya disembunyikan, menu ini tetap bisa dibuka: ketuk pojok kiri atas (tempat tombol tadi), ketuk layar dengan 3 jari, atau ketuk \u2630 Menu di bar gamepad.</div></div></div>';
     panel.innerHTML = h;
     [btn, panel].forEach(function (el) {
       ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointerup', 'wheel']
@@ -673,7 +677,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
 
     var pesanEl = D.getElementById('ocg-m-pesan');
     function pesan(r) { pesanEl.textContent = r.pesan; pesanEl.style.color = r.ok ? '#9ff0b8' : '#ffc38a'; }
-    function buka() { panel.classList.add('on'); segarkan(); }
+    function buka() { panel.classList.add('on'); segarkan(); var isi = D.getElementById('ocg-m-isi'); if (isi) isi.scrollTop = 0; }
     function tutup() { panel.classList.remove('on'); pesanEl.textContent = ''; }
     function segarkan() {
       var f = D.getElementById('ocg-m-fps');
