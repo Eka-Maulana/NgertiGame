@@ -1301,6 +1301,41 @@ JS_CATAT_APK = r"""  var ngLapor=function(s){try{if(window.OCTAPK&&OCTAPK.catat)
   }"""
 
 
+# Gambar lebih besar dari batas tekstur GPU HP (mis. peta satu gambar/parallax ribuan piksel) tidak tergambar di
+# WebGL: layar gelap padahal file ada. Gambar seperti itu diperkecil saat dimuat; ukuran logisnya tetap sama
+# (lebar/tinggi Bitmap & tekstur), jadi letak di peta tidak berubah, hanya ketajamannya turun.
+JS_MV_GAMBAR_BESAR = r"""  (function(){var n=0,maks=0,dicatat=0;
+    function batas(){if(maks)return maks;var m=0;
+      try{var R=window.Graphics&&Graphics._renderer,gl=R&&R.gl;if(gl)m=gl.getParameter(gl.MAX_TEXTURE_SIZE)||0;}catch(e){}
+      if(!m){try{var c=document.createElement('canvas'),g=c.getContext('webgl')||c.getContext('experimental-webgl');
+        if(g){m=g.getParameter(g.MAX_TEXTURE_SIZE)||0;var x=g.getExtension('WEBGL_lose_context');if(x)x.loseContext();}}catch(e){}}
+      maks=m>0?m:4096;return maks;}
+    function catat(s){try{if(typeof ngLapor==='function')ngLapor(s);}catch(e){}
+      try{if(window.OCTUJI&&OCTUJI.lapor&&dicatat<20){dicatat++;OCTUJI.lapor(JSON.stringify({j:'galat',p:s}));}}catch(e){}}
+    function pasang(){var B=window.Bitmap;if(!B||!B.prototype||!B.prototype._createBaseTexture){if(++n<600)setTimeout(pasang,50);return;}
+      if(B.prototype._createBaseTexture.__ngerti)return;
+      var asli=B.prototype._createBaseTexture;
+      // Hanya tekstur yang diperkecil; this._image tetap gambar asli, jadi lebar/tinggi Bitmap tidak berubah.
+      var f=function(src){var w0=0;
+        try{var w=src&&(src.naturalWidth||src.width),h=src&&(src.naturalHeight||src.height);
+          if(w&&h&&src.tagName==='IMG'){var m=batas(),k=Math.min(1,m/w,m/h,Math.sqrt(24000000/(w*h)));
+            if(k<0.999){var c=document.createElement('canvas');c.width=Math.max(1,Math.floor(w*k));c.height=Math.max(1,Math.floor(h*k));
+              var x=c.getContext('2d');x.imageSmoothingEnabled=true;x.drawImage(src,0,0,c.width,c.height);
+              w0=w;src=c;
+              catat('Gambar terlalu besar untuk HP ('+w+'x'+h+', batas '+m+'), diperkecil ke '+c.width+'x'+c.height+': '+
+                decodeURIComponent(String(this._url||'')).replace(location.origin,'').slice(-120));}}}catch(e){}
+        var r=asli.call(this,src);
+        try{if(w0&&this._baseTexture){var bt=this._baseTexture,res=src.width/w0;
+          if(bt.setRealSize){bt.setRealSize(src.width,src.height,res);}
+          else{bt.resolution=res;if(bt.update)bt.update();}}}catch(e){}
+        return r;};
+      f.__ngerti=1;B.prototype._createBaseTexture=f;}
+    pasang();
+    if(typeof document!=='undefined'&&document.addEventListener)
+      document.addEventListener('webglcontextlost',function(){catat('Konteks WebGL hilang (memori GPU HP habis?): layar bisa jadi gelap.');},true);
+  })();"""
+
+
 def _js_android(engine, ada_m4a):
     """Skrip kecil yang disisipkan ke index.html: penyesuaian game PC agar jalan di Android."""
     baris = ["/* NgertiGame: penyesuaian game PC untuk Android */", "(function(){", JS_CATAT_APK]
@@ -1314,6 +1349,7 @@ def _js_android(engine, ada_m4a):
                      "mainModule:{filename:'/android/index.html'},execPath:'',cwd:function(){return '';}};}")
         baris.append(JS_REQUIRE_ANDROID)
         baris.append(JS_MV_PAS_LAYAR)
+        baris.append(JS_MV_GAMBAR_BESAR)
     if engine == "TYRANO":
         baris.append(JS_TYRANO_SIMPAN)
     if engine == "MV" and not ada_m4a:
