@@ -412,6 +412,22 @@ h12 = P.saring_poles([{"id": 1, "teks": "Mia | Say no more. | Tak perlu banyak o
                      {1: "Tak perlu banyak bicara, [name]."}, pola, {1: "Say no more [name]."}, {1: "Mia"})
 assert h12[1][0] == "Tak perlu banyak omong, [name].", h12
 assert "tanda '|'" in P.sistem_poles(True)
+# pembicara berhuruf Jepang (Tyrano '#榎本') yang ditulis AI dengan ejaan Latin di depan kalimat: 'Enomoto | 「...」'
+o10b, t10b = "「近いうちにまた連絡するよ…」", "Enomoto | 「Sepertinya aku akan menghubungi kalian lagi dalam waktu dekat...」"
+assert P.buang_pipa(o10b, t10b, "榎本") == t10b                       # tanpa daftar nama: tidak ditebak
+assert P.buang_pipa(o10b, t10b, "榎本", nama={"Enomoto"}) == t10b.split(" | ", 1)[1]
+assert P.buang_pipa("Hello there friend.", "Halo | kawan", nama={"Enomoto"}) == "Halo | kawan"
+P.istilah_tulis(pr, [{"asli": a, "tl": b} for a, b in P.baca_istilah(pr)] + [{"asli": "榎本", "tl": "Enomoto"}])
+es10b = [{"original": o10b, "translation": t10b, "pembicara": "榎本", "kind": "dialog"},
+         {"original": "「ただいま」", "translation": "Enomoto | 「Aku pulang」", "pembicara": "", "kind": "dialog"}]
+nm10b = P.nama_tokoh(pr, es10b)
+assert "Enomoto" in nm10b and "榎本" in nm10b, nm10b
+assert P.bersihkan_gema(es10b, pola, nm10b) == 2 and es10b[0]["translation"].startswith("「Sepertinya") \
+    and es10b[1]["translation"] == "「Aku pulang」", es10b
+h10b = P.saring_poles([{"id": 1, "teks": "Enomoto | 「Sepertinya aku akan segera menghubungi kalian lagi...」", "jenis": "janggal"}],
+                      {1: "「Sepertinya aku akan menghubungi kalian lagi dalam waktu dekat...」"}, pola, {1: o10b}, {1: "榎本"},
+                      nama={"Enomoto"})
+assert h10b[1][0].startswith("「Sepertinya aku akan segera"), h10b
 ok("sisa format AI 'nama | asli | terjemahan' dibersihkan saat terjemah, Poles & Inject, dan ditandai di Mutu")
 # 11) Ringkasan cerita & tokoh: balasan bergaya lain tetap terbaca, yang tak terbaca diminta ulang (dulu langsung dilewati)
 c11, t11 = P._urai_balasan_analisis("## Ringkasan\n**CERITA:** Gadis pelayan di penjara emas.\n**HUBUNGAN:** -\n**TOKOH:**\n"

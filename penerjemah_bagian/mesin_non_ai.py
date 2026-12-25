@@ -1684,7 +1684,7 @@ def istilah_opsi(pr, p, data=None, pilih=None):
     es = data["entries"]
     pola = pola_engine(pr)
     if p == "4":
-        n = bersihkan_gema(es, pola)
+        n = bersihkan_gema(es, pola, nama_tokoh(pr, es))
         if n:
             simpan_teks(pr, data)
         print(f"{n} entri dibersihkan." + (" Buka ulang file bagian di editor." if n else ""))

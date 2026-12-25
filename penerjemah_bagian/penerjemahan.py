@@ -270,20 +270,22 @@ def _inti_teks(t, pola=None):
     return re.sub(r"[\W_]+", "", t).lower()
 
 
-def buang_pipa(ori, tl, pembicara="", pola=None):
+def buang_pipa(ori, tl, pembicara="", pola=None, nama=()):
     """AI kadang menyalin format baris yang dikirim ('nama | asli | terjemahan') ke dalam terjemahan, mis.
-    'Mia | Say no more. | Tak perlu banyak bicara.'. Bagian depan yang berupa nama pembicara, salinan teks asli, nomor,
-    atau kosong dibuang; terjemahan di bagian terakhir disisakan. Teks asli yang memang berisi '|' tidak disentuh."""
+    'Mia | Say no more. | Tak perlu banyak bicara.'. Bagian depan yang berupa nama pembicara, nama tokoh di `nama`
+    (mis. ejaan Latin 'Enomoto' untuk pembicara 榎本), salinan teks asli, nomor, atau kosong dibuang; terjemahan di bagian terakhir
+    disisakan. Teks asli yang memang berisi '|' tidak disentuh."""
     if "|" not in (tl or "") or "|" in (ori or ""):
         return tl
     bagian = tl.split("|")
     inti_o, inti_p = _inti_teks(ori, pola), _inti_teks(pembicara or "")
+    inti_n = {x for x in (_inti_teks(n or "") for n in nama) if x}
     dibuang = 0
     import difflib
     while len(bagian) > 1:
         b = bagian[0].strip()
         ib = _inti_teks(b, pola)
-        if (not ib or re.fullmatch(r"\d+", ib) or (inti_p and ib == inti_p)
+        if (not ib or re.fullmatch(r"\d+", ib) or (inti_p and ib == inti_p) or ib in inti_n
                 or (inti_o and len(ib) >= 2 and (ib == inti_o or difflib.SequenceMatcher(None, ib, inti_o).ratio() >= 0.75))):
             bagian.pop(0)
             dibuang += 1
@@ -294,13 +296,34 @@ def buang_pipa(ori, tl, pembicara="", pola=None):
     return "|".join(bagian).strip()
 
 
-def bersihkan_gema(entries, pola=None):
+def nama_tokoh(pr, entries=()):
+    """Semua nama tokoh yang bisa disalin AI di depan terjemahan ('Enomoto | ...'): nama pembicara di naskah, ejaan
+    Latin/terjemahannya di istilah wajib, dan nama di profil tokoh ringkasan."""
+    pem = {(e.get("pembicara") or "").strip() for e in entries or ()} - {""}
+    nama = set(pem)
+    try:
+        for a, tr in baca_istilah(pr):
+            if a in pem and tr:
+                nama.add(tr)
+    except Exception:
+        catat_galat_diam()
+    try:
+        for a, l, _s in baca_ringkasan(pr)[1]:
+            nama.add(a)
+            if l and l != "=":
+                nama.add(l)
+    except Exception:
+        catat_galat_diam()
+    return {n for n in nama if n and len(n) <= 40}
+
+
+def bersihkan_gema(entries, pola=None, nama=()):
     n = 0
     for e in entries:
         tl = e.get("translation", "")
         if tl.strip():
             b = bersihkan_sisa_jp(e["original"], buang_pipa(e["original"], buang_gema(e["original"], rapikan_br(e["original"], tl)),
-                                                            e.get("pembicara") or "", pola), pola)
+                                                            e.get("pembicara") or "", pola, nama), pola)
             if b != tl:
                 e["translation"] = b
                 n += 1
@@ -875,7 +898,8 @@ def _terjemah(pr, paksa, alasan, lama):
     pola_l = pola_plus(pr, pola)          # + pola pelindung pengguna & alamat situs (ikut disembunyikan dari AI)
     if pr.engine in SINTAKS_DIJAGA and rapikan_kode_aset(entries, pr.engine, pola):
         simpan_teks(pr, data)             # lapis pertama: baris sintaks/kode tidak pernah dikirim ke AI
-    if bersihkan_gema(entries, pola):
+    nama_pem = nama_tokoh(pr, entries)
+    if bersihkan_gema(entries, pola, nama_pem):
         simpan_teks(pr, data)
     bahasa = deteksi_bahasa(entries)
     bahasa_ef = "Jepang" if bahasa.startswith("campuran") else bahasa
@@ -1216,7 +1240,8 @@ def _terjemah(pr, paksa, alasan, lama):
             tk = tokoh_relevan(" ".join(entries[i]["original"] for i in ids), konteks["tokoh"],
                                [entries[i].get("pembicara") for i in ids])
             if tk:
-                t += "TOKOH DI BATCH INI (asli -> penulisan | gender | gaya bicara; patuhi):\n" + "\n".join(tk) + "\n\n"
+                t += ("TOKOH DI BATCH INI (asli -> penulisan | gender | gaya bicara; patuhi, tapi jangan salin nama tokoh "
+                      "atau tanda '|' ke depan terjemahan):\n") + "\n".join(tk) + "\n\n"
         if pem and pel["tokoh"]:
             gk = pelajaran_baris_prompt(pel, [p for _, p in pem])
             if gk:
@@ -1333,7 +1358,8 @@ def _terjemah(pr, paksa, alasan, lama):
             for i, tl in hasil.items():
                 teks, daftar = topeng_dari(i)
                 bersih = bersihkan_sisa_jp(teks, perbaiki_token(buang_pipa(teks, buang_gema(teks, rapikan_br(teks, tl)),
-                                                                           entries[i].get("pembicara") or "")))
+                                                                           entries[i].get("pembicara") or "",
+                                                                           nama=nama_pem)))
                 jadi, ok = pulihkan(bersih, daftar)
                 if not ok:
                     gagal_token.add(i)
@@ -1509,6 +1535,7 @@ def _terjemah(pr, paksa, alasan, lama):
         n_pem = istilah_dari_pembicara(pr, entries, konteks["tokoh"], bahasa_ef)
         if n_pem:
             ISTILAH = baca_istilah(pr)
+            nama_pem = nama_tokoh(pr, entries)        # ejaan Latin baru ikut dikenali saat membersihkan 'Nama | ...'
             ringkas.append(f"{'Nama pembicara':<14}: {n_pem} nama dieja sekali & dikunci (istilah wajib) agar sama di semua baris")
     if not wakil:
         simpan_teks(pr, data)
