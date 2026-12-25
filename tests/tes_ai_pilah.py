@@ -117,6 +117,8 @@ assert n_awal == 2 and PANGGIL[1][0], "satu panggilan penilai pertama + satu pan
 assert "Dlg:lines[].text" not in PANGGIL[1][1], "kelompok yakin tidak dikirim ke penilai kedua"
 ok("teks lama teknis dibuang, kalimat field baru ditambah, nama/ragu dilewati, pencilan disaring")
 
+kel = open(os.path.join(pr.kerja, "ai_pilah_kelompok.txt"), encoding="utf-8").read()
+assert "lewati | ai | diambil | 6 | teknis 90% (model-a) | teknis 80% (model-b) | Dlg:lines[].id" in kel, kel
 jt = open(P.file_jangan_terjemah(pr), encoding="utf-8").read()
 assert "field: Dlg:lines[].id" in jt and "field: Quest:cmd" in jt and "field: Dlg:lines[].mood" not in jt
 assert P.AWAL_JT in jt and P.AKHIR_JT in jt
@@ -196,6 +198,17 @@ P.mb_entri_bernama("f::1", ([(8, 8, "Bring the key back", "items[0].lore"), (40,
                    (), None, cal)
 assert cal == [("b/8", "Bring the key back", "items[0].lore")], cal
 ok("string di field yang tidak diambil dikumpulkan sebagai calon (id/jalur tidak)")
+
+# [SerializeReference] (perintah skrip Naninovel 1.19+): kelas objek masuk kunci, jadi dialog dan goto terpisah
+tree_n = {"m_Name": "Bab1", "references": {"version": 2, "RefIds": [
+    {"rid": 1, "type": {"class": "PrintText", "ns": "Naninovel.Commands", "asm": "Elringus.Naninovel.Runtime"},
+     "data": {"Text": {"value": "Proceed to the next room"}}},
+    {"rid": 2, "type": {"class": "Goto", "ns": "Naninovel.Commands", "asm": "Elringus.Naninovel.Runtime"},
+     "data": {"Path": {"value": "H scene third meetup"}}}]}}
+kn = {P.kunci_tree("Script", tree_n, j) for j, _ in P.calon_tree(tree_n, set())}
+assert kn == {"Script:references.RefIds[PrintText].data.Text.value", "Script:references.RefIds[Goto].data.Path.value"}, kn
+assert P.kunci_tree("", {"a": [{"b": "x"}]}, ["a", 0, "b"]) == "MonoBehaviour:a[].b"
+ok("SerializeReference: kelas perintah masuk kunci kelompok (PrintText terpisah dari Goto)")
 
 # ---------- uji muat setelah Inject + batal otomatis ----------
 game = os.path.join(R, "GameA")

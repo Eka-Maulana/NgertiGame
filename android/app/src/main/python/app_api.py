@@ -1789,6 +1789,12 @@ def _laporan_game_terakhir(z, sensor):
             baris.append("... (dipotong)")
             break
     z.writestr(f"{akar}/daftar_file.txt", "\n".join(baris))
+    kerja = os.path.join(P.KERJA, P.aman_nama(nama))
+    for f, maks in (("ai_pilah_kelompok.txt", 200000), ("jangan_terjemah.txt", 50000), ("inject_dilewati.txt", 200000),
+                    ("status_inject.json", 50000), ("aturan_unity.txt", 50000), ("unity_isi_aset.txt", 300000)):
+        p = os.path.join(kerja, f)               # diagnosis ekstrak/inject (isi teks game sendiri, tanpa key)
+        if os.path.isfile(p):
+            z.writestr(f"{akar}/{f}", sensor(P._baca(p, encoding="utf-8", errors="replace")[:maks]))
     ta = os.path.join(P.KERJA, P.aman_nama(nama), "_uji_main", "tidak_ada.txt")
     if os.path.isfile(ta):
         z.writestr(f"{akar}/uji_main_tidak_ada.txt", P._baca(ta, encoding="utf-8", errors="replace")[-100000:])

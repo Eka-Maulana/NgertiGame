@@ -209,6 +209,24 @@ def unity_kunci_field(e):
     return None
 
 
+def kunci_tree(kelas, tree, jalur):
+    """Kunci kelompok dari typetree: seperti _jalur_umum, tetapi elemen [SerializeReference] (RefIds[i] dengan
+    type.class, mis. perintah skrip Naninovel 1.19+) diberi nama kelasnya: references.RefIds[PrintText].data.Text.value.
+    Tanpa ini semua perintah (dialog, goto, set variabel) jatuh ke satu kelompok campur dan AI ragu."""
+    out, node = "", tree
+    for k in jalur:
+        if isinstance(k, int):
+            el = node[k] if isinstance(node, list) and 0 <= k < len(node) else None
+            t = el.get("type") if isinstance(el, dict) else None
+            nama = t.get("class") if isinstance(t, dict) else None
+            out += f"[{nama}]" if isinstance(nama, str) and nama else "[]"
+            node = el
+        else:
+            out += ("." if out else "") + str(k)
+            node = node.get(k) if isinstance(node, dict) else None
+    return f"{kelas or 'MonoBehaviour'}:{out}"
+
+
 def kelas_tree(obj, tree):
     """Nama kelas skrip MonoBehaviour bertypetree (dari m_Script lewat MonoScript), kosong bila tidak terbaca."""
     s = tree.get("m_Script") if isinstance(tree, dict) else None
@@ -279,7 +297,8 @@ def contoh_kelompok(es, n=AI_PILAH_CONTOH):
 
 
 # ---------------- penilai AI ----------------
-KET_KUNCI = {"Unity": "jalur field (Kelas:jalur)",
+KET_KUNCI = {"Unity": "jalur field (Kelas:jalur; nama di dalam [..] adalah kelas objek di larik itu, mis. perintah "
+                      "skrip visual novel seperti PrintText atau Goto)",
              "Godot": "jalur properti (Godot:Tipe node atau resource:properti, '?' = tipe tidak diketahui)"}
 
 
@@ -502,6 +521,7 @@ def ai_pilah(pr, entries, calon, engine="Unity"):
             hasil.append(e)
             n_tambah += 1
     hit = Counter(keputusan.values())
+    tulis_kelompok_ai(pr, per_lama, per_calon, keputusan, sumber, cache)
     try:
         os.makedirs(pr.kerja, exist_ok=True)
         simpan_json(file_ai_pilah(pr), {"versi": 1, "kelompok": cache,
@@ -516,6 +536,27 @@ def ai_pilah(pr, entries, calon, engine="Unity"):
         print(f"  [AI pilah] {len(keputusan)} kelompok field: {n_tambah} baris ditambah dari field baru, "
               f"{n_buang} baris teknis dibuang, {hit.get('ragu', 0)} kelompok ragu dilewati.")
     return hasil
+
+
+def tulis_kelompok_ai(pr, per_lama, per_calon, keputusan, sumber, cache):
+    """ai_pilah_kelompok.txt: semua kelompok field + keputusan + contoh (ikut laporan masalah, untuk diagnosis)."""
+    def v(j):
+        return f"{j[0]} {j[1]}% ({j[2]})" if j else "-"
+    baris = ["# keputusan | sumber | asal | jumlah | penilai 1 | penilai 2 | kunci | contoh"]
+    semua = list(per_lama) + [k for k in per_calon if k not in per_lama]
+    semua.sort(key=lambda k: -len(per_lama.get(k) or per_calon.get(k) or []))
+    for k in semua:
+        es = per_lama.get(k) or per_calon[k]
+        c = cache.get(k) or {}
+        cth = " ¦ ".join(re.sub(r"\s+", " ", x)[:60] for x in contoh_kelompok(es, 4))
+        baris.append(" | ".join([keputusan.get(k, "belum dinilai"), sumber.get(k, "-"),
+                                 "diambil" if k in per_lama else "calon", str(len(es)), v(c.get("j1")), v(c.get("j2")),
+                                 k, cth]))
+    try:
+        with open(os.path.join(pr.kerja, "ai_pilah_kelompok.txt"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(baris) + "\n")
+    except OSError:
+        pass
 
 
 def ai_pilah_ringkas(pr):

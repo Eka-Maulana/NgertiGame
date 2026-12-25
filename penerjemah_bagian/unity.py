@@ -2626,7 +2626,7 @@ def unity_ekstrak(pr):
     calon_ai = []                      # string di field yang tidak diambil: dinilai AI per jalur field
 
     def tambah_calon(e, obj, nama=""):
-        k = unity_kunci_field(e)
+        k = e.get("ai_kunci") or unity_kunci_field(e)
         if not k:
             return
         e["ai_kunci"] = k
@@ -2806,6 +2806,7 @@ def unity_ekstrak(pr):
                             e_c["grup"] = f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})"
                             if kelas_t:
                                 e_c["kelas"] = kelas_t
+                            e_c["ai_kunci"] = kunci_tree(kelas_t, tree, jalur_c)
                             tambah_calon(e_c, obj, nama)
                 if isi:
                     statistik["I2 Localization" if jenis_s.startswith("i2") else "MonoBehaviour"] += 1
@@ -2817,6 +2818,8 @@ def unity_ekstrak(pr):
                         e["font"] = font_ref
                     if kelas_t:
                         e["kelas"] = kelas_t
+                    if ai_pilah_on and jenis_s == "mb":
+                        e["ai_kunci"] = kunci_tree(kelas_t, tree, jalur)
                     tambah(e, obj, nama)
     if calon_st:
         loc = _locale_unity(sorted(st_locale))
