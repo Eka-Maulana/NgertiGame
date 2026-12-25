@@ -89,7 +89,7 @@ def istilah_hilang(lama_tl, baru_tl, istilah):
     return None
 
 
-def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None):
+def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nama=()):
     """Validasi tiap perbaikan dari AI -> {id: (teks_baru, jenis, alasan)}. Ditolak bila: id tak dikenal, sama saja,
     kode/tag berubah, panjang berubah jauh, atau isinya berubah terlalu banyak (bukan lagi memoles)."""
     import difflib
@@ -101,7 +101,8 @@ def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None):
             continue
         if i not in lama:
             continue
-        baru = buang_pipa(a_asli.get(i, "") if a_asli else "", str(x.get("teks") or ""), (pem or {}).get(i, ""))
+        baru = buang_pipa(a_asli.get(i, "") if a_asli else "", str(x.get("teks") or ""), (pem or {}).get(i, ""),
+                          nama=nama)
         if "|" in baru and "|" not in lama[i]:
             continue                                  # masih berisi salinan format baris ('nama | asli | teks')
         jenis = str(x.get("jenis") or "").strip().lower()
@@ -311,6 +312,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
     cerita, _tokoh = baca_ringkasan(pr)
     cerita = "" if cerita.strip() == "CERITA: -" else cerita
     ist = baca_istilah(pr)
+    nama_p = nama_tokoh(pr, es)
     gagal, n_dipoles = 0, 0
     per_jenis = Counter()
     BERHENTI.clear()
@@ -364,7 +366,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         if s != "OK":
             return pot, None, s
         return pot, saring_poles(urai_temuan(teks), lama, pola, {i: es[i].get("original", "") for i in pot},
-                                 {i: (es[i].get("pembicara") or "").strip() for i in pot}, ist), s
+                                 {i: (es[i].get("pembicara") or "").strip() for i in pot}, ist, nama_p), s
 
     ex = ThreadPoolExecutor(max_workers=max(1, min(len(todo), jumlah_pekerja())))
     try:
