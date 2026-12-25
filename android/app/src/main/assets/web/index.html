@@ -1061,10 +1061,11 @@ function tampilOnb(){
   $("onbLewat").onclick=tutupOnb;
 }
 // ---- "Apa yang baru": muncul sekali setelah memperbarui ke rilis resmi (bukan versi uji), bisa dibuka lagi di Pengaturan ----
-const BARU_ID="rilis-1.4.2b";      // ganti bila isi panduan diganti untuk rilis berikutnya
+const BARU_ID="rilis-1.4.3";      // ganti bila isi panduan diganti untuk rilis berikutnya
 const BARU=[
-  {j:"Porting langsung dari file asli",t:"Game PC bisa dijadikan APK tanpa Ambil teks atau terjemahan dulu:",l:["Game yang dikunci pembuatnya (Ambil teks gagal) tetap bisa diporting; game itu sendiri yang membuka filenya saat dimainkan.","Game terkemas (<b>package.nw</b>, <b>app.nw</b>, <b>app.asar</b>) yang belum pernah dibongkar langsung bisa dibuat APK.","Game NW.js yang dikemas jadi satu <b>.exe</b> kini dikenali.","Game yang dibungkus Enigma Virtual Box tidak dibuka; Porting menjelaskan alasannya."]},
-  {j:"Perbaikan lain",t:"Juga di versi ini:",l:["Sisa nama tokoh di depan kalimat, seperti <b>Enomoto | 「…」</b>, dibersihkan saat terjemah, Poles dan Inject. Jalankan Inject lagi untuk terjemahan lama.","Panduan pemula (juga PDF) dan README diperbarui: mode terjemahan, Poles, mesin Google/DeepL, dan catatan masalah dari dalam game."]},
+  {j:"Menu dalam game muat di layar",t:"Di game hasil porting:",l:["Menu NgertiGame tidak lagi lebih tinggi dari layar, misalnya saat HP dalam posisi landscape.","Isi menu bisa digulir, dan tombol <b>Tutup</b> selalu terlihat di atas.","Panel <b>Atur kontroler</b> juga dibetulkan.","Buat ulang APK game-nya agar perbaikan ini ikut."]},
+  {j:"Porting langsung dari file asli",t:"Sejak 1.4.2b, game PC bisa dijadikan APK tanpa Ambil teks atau terjemahan dulu:",l:["Game yang dikunci pembuatnya (Ambil teks gagal) tetap bisa diporting; game itu sendiri yang membuka filenya saat dimainkan.","Game terkemas (<b>package.nw</b>, <b>app.nw</b>, <b>app.asar</b>) yang belum pernah dibongkar langsung bisa dibuat APK.","Game NW.js yang dikemas jadi satu <b>.exe</b> kini dikenali.","Game yang dibungkus Enigma Virtual Box tidak dibuka; Porting menjelaskan alasannya."]},
+  {j:"Perbaikan lain",t:"Dari versi 1.4.2b:",l:["Sisa nama tokoh di depan kalimat, seperti <b>Enomoto | 「…」</b>, dibersihkan saat terjemah, Poles dan Inject. Jalankan Inject lagi untuk terjemahan lama.","Panduan pemula (juga PDF) dan README diperbarui: mode terjemahan, Poles, mesin Google/DeepL, dan catatan masalah dari dalam game."]},
   {j:"Sebelumnya di 1.4.2",t:"Bila kamu memperbarui dari versi lebih lama:",l:["Terjemahkan otomatis mencatat istilah, membuat ringkasan cerita, lalu mengunci istilah sebelum menerjemahkan.","Istilah <b>tetap seperti aslinya</b> dijaga, juga oleh Google/DeepL dan Poles.","Poles lebih andal dan menjaga sapaan -san/-chan/Mr./Ms.","Game HTML5 terkemas dikenali; APK TyranoScript bisa menyimpan, menampilkan video latar dan membuka galeri TyranoBuilder."]}
 ];
 function bukaBaru(){

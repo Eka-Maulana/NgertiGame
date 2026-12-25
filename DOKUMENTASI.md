@@ -1,6 +1,6 @@
 # Penerjemah Game Terpadu — Dokumentasi
 
-Versi program: **2026.12.25-d** (aplikasi Android **NgertiGame** v1.4.2b, sebelumnya bernama One Click Translate)
+Versi program: **2026.12.25-e** (aplikasi Android **NgertiGame** v1.4.3, sebelumnya bernama One Click Translate)
 Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**, dan 19 engine visual novel Jepang (lihat bagian 3).
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
 Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
@@ -868,6 +868,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
+- **2026.12.25-e** (aplikasi 1.4.3): **Rilis aplikasi 1.4.3**: perbaikan menu dalam game di bawah ini. Panduan *Apa yang baru* diganti untuk rilis ini dan muncul sekali setelah memperbarui ke 1.4.3 resmi.
 - **2026.12.25-d**: menu NgertiGame di dalam game hasil porting tidak lagi melewati tinggi layar (misalnya HP dalam posisi landscape). Tinggi kartunya dibatasi setinggi layar, isinya bisa digulir, dan baris judul dengan tombol **Tutup** selalu terlihat. Panel *Atur kontroler* juga menjaga tombol Tutup tetap di atas saat digulir. Buat ulang APK game-nya agar perbaikan ini ikut.
 - **2026.12.25-c** (aplikasi 1.4.2b): **Rilis aplikasi 1.4.2b**: perubahan sejak 1.4.2 di bawah ini, plus README dan panduan pemula (juga PDF) yang diperbarui untuk 1.4.2. Fondasi baru di `core/` (pipeline teks dan arsip polos, pengemas proyek sendiri, runner tool CLI) ikut di APK tetapi belum dipakai layar aplikasi. Panduan *Apa yang baru* diganti untuk rilis ini dan muncul sekali setelah memperbarui ke 1.4.2b resmi.
 - **2026.12.25-b** (aplikasi 1.4.2b): **Porting langsung dari file game asli.** Game terkemas (`package.nw`, `app.nw`, `app.asar`) yang belum pernah dibongkar dulu ditolak pemeriksa porting dengan suruhan Ambil teks, sehingga game yang dikunci pembuatnya (Ambil teks gagal) tidak bisa diporting. Kini engine dibaca dari daftar isi kemasan tanpa membongkarnya (`intip_kemasan`), dan kemasan dibongkar ke folder kerja saat Buat APK. **Game NW.js satu .exe** (zip isi game ditempel di belakang program) dikenali sebagai kemasan `zipexe`: bisa diporting dan diterjemahkan; bungkus ulang saat Inject menjaga bagian program (`bungkus_kemasan`). `.exe` Enigma Virtual Box tidak dibuka; pemeriksa porting menjelaskan alasannya. Data dan gambar MV/MZ terenkripsi dibawa apa adanya; arsip RGSS tidak disentuh saat porting.
