@@ -182,6 +182,45 @@ def buat_zip(sumber, path):
     os.replace(tmp, path)
 
 
+def awal_zip_exe(path):
+    """Letak awal zip yang ditempel di belakang program .exe (NW.js: 'copy /b nw.exe+package.nw game.exe'), atau 0."""
+    with zipfile.ZipFile(path) as z:
+        return min((m.header_offset for m in z.infolist()), default=0)
+
+
+def buat_zip_exe(sumber, path):
+    """Bungkus ulang game NW.js satu .exe: bagian program aslinya tetap, zip isi game di belakangnya diganti."""
+    awal = awal_zip_exe(path)
+    with open(path, "rb") as f:
+        program = f.read(awal)
+    tmp_zip = path + ".zip.tmp"
+    buat_zip(sumber, tmp_zip)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as out, open(tmp_zip, "rb") as z:
+        out.write(program)
+        shutil.copyfileobj(z, out, 1 << 20)
+    os.remove(tmp_zip)
+    os.replace(tmp, path)
+
+
+def bungkus_kemasan(sumber, path, tipe):
+    """Tulis ulang kemasan dari folder: package.nw/app.nw (zip), app.asar (asar), atau .exe NW.js berisi zip (zipexe)."""
+    if tipe == "zipexe":
+        buat_zip_exe(sumber, path)
+    elif tipe == "zip":
+        buat_zip(sumber, path)
+    else:
+        buat_asar(sumber, path)
+
+
+def nama_isi_kemasan(path, tipe):
+    """Daftar nama berkas di dalam kemasan (pemisah '/'), tanpa membongkar."""
+    if tipe in ("zip", "zipexe"):
+        with zipfile.ZipFile(path) as z:
+            return [nama_zip_benar(m) for m in z.infolist()]
+    return sorted(daftar_asar(path))
+
+
 def buka_asar(path, tujuan):
     with open(path, "rb") as f:
         head = f.read(16)

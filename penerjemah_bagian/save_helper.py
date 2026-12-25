@@ -1313,7 +1313,7 @@ def aksi_inject(pr, aktif=False):
                 print(f"    Bungkus ulang akan merusak game, jadi dilewati. Bongkar ulang {os.path.basename(path)} utuh ke folder itu dulu.")
             else:
                 pr.cadangkan(path)
-                (buat_zip if tipe == "zip" else buat_asar)(pr.root, path)
+                bungkus_kemasan(pr.root, path, tipe)
                 print(f"{os.path.basename(path)} ada di samping folder hasil bongkaran, dan engine memakai kemasan itu lebih dulu.")
                 print(f"  -> sudah dibungkus ulang dari folder hasil bongkaran (asli aman di _asli/).")
         else:

@@ -110,6 +110,63 @@ def cari_kemasan(d):
                 break
         if ok and os.path.isfile(p):
             return p, tipe
+    p = exe_nwjs(d)
+    return (p, "zipexe") if p else None
+
+
+def exe_nwjs(d):
+    """Game NW.js yang dikemas jadi satu .exe (zip isi game ditempel di belakang program). Zip biasa, tidak dienkripsi;
+    yang dibungkus Enigma Virtual Box atau sejenisnya tidak terbaca di sini. -> path .exe atau None."""
+    try:
+        isi = sorted(os.listdir(d))
+    except OSError:
+        return None
+    for f in isi:
+        p = os.path.join(d, f)
+        if not (f.lower().endswith(".exe") and os.path.isfile(p)) or not zipfile.is_zipfile(p):
+            continue
+        try:
+            with zipfile.ZipFile(p) as z:
+                nm = {n.lower() for n in z.namelist()}
+        except (zipfile.BadZipFile, OSError, ValueError):
+            continue
+        if "package.json" in nm and ("index.html" in nm or "www/index.html" in nm) and "main.lua" not in nm:
+            return p
+    return None
+
+
+def exe_enigma(d):
+    """Nama .exe yang dibungkus Enigma Virtual Box (seluruh isi game di dalam satu program), atau None."""
+    try:
+        isi = sorted(os.listdir(d))
+    except OSError:
+        return None
+    for f in isi:
+        if f.lower().endswith(".exe"):
+            try:
+                with open(os.path.join(d, f), "rb") as fh:
+                    kepala = fh.read(4096)
+            except OSError:
+                continue
+            if kepala[:2] == b"MZ" and b".enigma1" in kepala:
+                return f
+    return None
+
+
+def intip_kemasan(path, tipe):
+    """Engine di dalam kemasan (package.nw / app.asar / .exe NW.js) tanpa membongkarnya: ('MV'|'MZ'|'TYRANO', '') atau None."""
+    try:
+        nama = [n.replace("\\", "/") for n in nama_isi_kemasan(path, tipe)]
+    except Exception:
+        catat_galat_diam()
+        return None
+    kecil = {n.lower().lstrip("/") for n in nama}
+    for n in kecil:
+        if n.endswith("data/system.json"):
+            awal = n[:-len("data/system.json")]
+            return ("MZ" if awal + "js/rmmz_core.js" in kecil else "MV"), ""
+    if any(n.endswith(".ks") and "data/scenario/" in n for n in kecil) or any(n.startswith("tyrano/") or "/tyrano/" in n for n in kecil):
+        return "TYRANO", ""
     return None
 
 
@@ -151,7 +208,7 @@ def deteksi_game(folder):
 def paket_terbongkar(folder, k=None):
     """(engine, varian, root) dari hasil bongkaran kemasan package.nw / app.asar yang sudah lengkap, atau None."""
     k = k or cari_kemasan(folder)
-    if not k or k[1] not in ("zip", "asar"):
+    if not k or k[1] not in ("zip", "zipexe", "asar"):
         return None
     isi = os.path.join(KERJA, aman_nama(os.path.basename(folder.rstrip("/\\"))), "paket")
     if not (os.path.isdir(isi) and os.path.exists(isi + ".lengkap")):
@@ -201,11 +258,11 @@ def siapkan_game(folder):
                 sementara = isi + ".sementara"
                 shutil.rmtree(sementara, ignore_errors=True)
                 os.makedirs(sementara, exist_ok=True)
-                (buka_zip if tipe == "zip" else buka_asar)(path, sementara)
+                (buka_asar if tipe == "asar" else buka_zip)(path, sementara)
                 os.replace(sementara, isi)
                 with open(tanda, "w", encoding="utf-8") as f:
                     f.write(os.path.basename(path) + "\nnama-v2")
-            elif tipe == "zip":
+            elif tipe in ("zip", "zipexe"):
                 rapikan_nama_paket(pr, path, isi)
             pr.kemasan = (path, tipe, isi)
             d = cari_root_paket(isi)
@@ -249,7 +306,7 @@ def pakai_paket_kerja(pr, d):
     game PC (yang cuma berisi exe, locales, resources, dll.). Pakai hasil bongkaran itu sebagai akar bila sudah lengkap.
     -> True bila akar diganti ke hasil bongkaran, None bila kemasan belum dibongkar, False bila bukan game terkemas."""
     k = (d or {}).get("kemasan")
-    if not k or k[1] not in ("zip", "asar"):
+    if not k or k[1] not in ("zip", "zipexe", "asar"):
         return False
     isi = os.path.join(pr.kerja, "paket")
     if not (os.path.isdir(isi) and os.path.exists(isi + ".lengkap")):
@@ -257,7 +314,7 @@ def pakai_paket_kerja(pr, d):
     r = cari_root_paket(isi)
     if not r:
         return None
-    if k[1] == "zip":
+    if k[1] in ("zip", "zipexe"):
         rapikan_nama_paket(pr, k[0], isi)
     pr.engine, pr.varian, pr.root = r[0], r[1], r[2]
     pr.kemasan = (k[0], k[1], isi)
@@ -269,7 +326,7 @@ def selesai_inject_kemasan(pr):
     if not pr.kemasan:
         return
     path, tipe, isi = pr.kemasan
-    (buat_zip if tipe == "zip" else buat_asar)(isi, path)
+    bungkus_kemasan(isi, path, tipe)
     print(f"Kemasan dibungkus ulang: {os.path.basename(path)} (asli aman di _asli/)")
 
 
