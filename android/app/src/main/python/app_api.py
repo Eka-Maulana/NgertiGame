@@ -2278,7 +2278,7 @@ _OPSI_LANJUT = {
     "apk_opasitas_pad": (30, 45, 60, 80), "uji_pad": ("tampil", "sembunyi", "mati"),
     "teks_font": ("asli", "sans", "piksel"), "teks_ukuran": (100, 110, 125, 150), "teks_garis": ("asli", "tebal"),
     "apk_teks_jelas": bool,
-    "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
+    "apk_menu_ringan": bool, "apk_tl_main": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
 }
 
 

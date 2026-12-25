@@ -85,6 +85,7 @@ BAGIAN = (
     "unity_dotnet",
     "apk",
     "menu_ringan_apk",
+    "terjemah_main_apk",
     "teks_jelas",
     "plugin_runtime",
     "porting",
