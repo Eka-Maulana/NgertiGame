@@ -28,9 +28,18 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di 1.4.3
+## ✨ Baru di 1.4.4
+
+- 🗂 **File bahasa CSV**: game RPG Maker MZ/MV yang dialognya hanya kunci seperti `\T[w1_con_1083]` (plugin Chimaki_Lang) kini bisa diterjemahkan. Kalimatnya diambil dari file `csv/*.csv`, dan terjemahan tampil apa pun bahasa yang dipilih di game.
+- 🗣 **Suara tokoh di APK porting**: plugin yang mencari daftar suara di folder `audio/voice` kini menemukan isinya di HP.
+- 🗺 **Peta satu gambar yang sangat besar** tidak lagi gelap di Uji main dan APK: gambar yang melebihi batas GPU HP diperkecil saat dimuat.
+
+<details>
+<summary><b>Baru di 1.4.3</b></summary>
 
 - 📱 **Menu dalam game muat di layar**: di game hasil porting, menu NgertiGame tidak lagi lebih tinggi dari layar (misalnya HP landscape). Isinya bisa digulir dan tombol **Tutup** selalu terlihat. Panel *Atur kontroler* juga. Buat ulang APK game-nya agar perbaikan ini ikut.
+
+</details>
 
 <details>
 <summary><b>Baru di 1.4.2b</b></summary>
