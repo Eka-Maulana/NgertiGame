@@ -3300,6 +3300,84 @@ def _perbarui_hash(pr, path_kat, lama, baru):
         print(f"  [Info] {os.path.basename(ph)} tidak berisi MD5 katalog; dibiarkan.")
 
 
+def ufs_crc_aliran(path):
+    """CRC-32 isi bundle UnityFS yang belum terkompres (seluruh aliran blok setelah dibuka), dihitung blok per
+    blok supaya bundle ratusan MB tidak dimuat utuh ke memori. -> int, atau None bila bukan UnityFS biasa."""
+    try:
+        ub = UfsBundle(path)
+    except (ValueError, OSError, struct.error):
+        return None
+    crc = 0
+    with open(path, "rb") as fh:
+        for u, c, f, pos, _ in ub.blok:
+            fh.seek(pos)
+            crc = zlib.crc32(_dekompres_unity(fh.read(c), f & 0x3F, u), crc)
+    return crc & 0xFFFFFFFF
+
+
+_RE_CRC_MANIFEST = re.compile(r"^(CRC:[ \t]*)(\d+)[ \t]*\r?$", re.M)
+_UFS_TAMBAHAN = {}          # bundle hasil Inject hemat memori -> posisi awal data tambahan (tanpa kompresi) di akhir file
+UFS_CRC_PENUH_MAKS = 64 * 2 ** 20
+
+
+def _crc_ekor(path, mulai, crc):
+    with open(path, "rb") as fh:
+        fh.seek(mulai)
+        while True:
+            b = fh.read(8 << 20)
+            if not b:
+                break
+            crc = zlib.crc32(b, crc)
+    return crc & 0xFFFFFFFF
+
+
+def unity_perbarui_crc_manifest(pr, berkas):
+    """Bundle yang diubah dan punya <bundle>.manifest (berkas teks hasil build Unity berisi 'CRC: n'): game yang
+    memuat bundle dengan CRC dari berkas itu menolak bundle hasil Inject, lalu macet di layar memuat.
+    CRC Unity dihitung dari isi bundle yang sudah dibuka (seluruh aliran blok). Inject hemat memori tidak mengubah
+    blok asli dan hanya menambah blok tanpa kompresi di akhir, jadi CRC baru = CRC asli dilanjutkan dengan data
+    tambahan itu (tanpa membuka ratusan MB lagi). Bundle kecil dihitung penuh, dan hanya ditulis bila CRC bundle
+    ASLI terbukti sama dengan angka di manifest. -> jumlah manifest diperbarui."""
+    if not SET.get("unity_crc_manifest", True):
+        return 0
+    n = 0
+    for p in dict.fromkeys(berkas):
+        m = p + ".manifest"
+        if not os.path.isfile(m):
+            continue
+        try:
+            with open(pr.cadangkan(m), encoding="utf-8", errors="strict", newline="") as fh:
+                teks = fh.read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        cocok = _RE_CRC_MANIFEST.search(teks)
+        if not cocok:
+            continue
+        nama = os.path.basename(p)
+        crc_tulis = int(cocok.group(2))
+        if p in _UFS_TAMBAHAN:
+            crc_baru = _crc_ekor(p, _UFS_TAMBAHAN[p], crc_tulis)
+        else:
+            asli = pr.cadangkan(p)
+            if max(os.path.getsize(asli), os.path.getsize(p)) > UFS_CRC_PENUH_MAKS:
+                continue
+            if ufs_crc_aliran(asli) != crc_tulis:
+                print(f"  [Info] {nama}.manifest: CRC di manifest tidak cocok dengan bundle aslinya; dibiarkan.")
+                continue
+            crc_baru = ufs_crc_aliran(p)
+            if crc_baru is None:
+                continue
+        baru = teks[:cocok.start(2)] + str(crc_baru) + teks[cocok.end(2):]
+        if baru != teks:
+            sementara = m + ".ngerti_tmp"
+            with open(sementara, "w", encoding="utf-8", newline="") as fh:
+                fh.write(baru)
+            os.replace(sementara, m)
+        n += 1
+        print(f"  {nama}.manifest: CRC bundle diperbarui (game yang mengecek CRC tetap bisa memuat bundle ini).")
+    return n
+
+
 def unity_matikan_crc(pr, bundle_diubah):
     """Bundle Addressables yang diubah gagal dimuat bila katalog mengecek CRC -> CRC di semua katalog dinolkan
     (catalog*.json termasuk varian & katalog rujukan di StreamingAssets/aa, dan catalog*.bin Addressables 2.x).
@@ -3481,6 +3559,7 @@ class UfsBundle:
             kepala += b"\0" * ((-len(kepala)) % 16)
         total = len(kepala) + (self.akhir_data - self.mulai_data) + sum(len(x) for x in tambahan)
         struct.pack_into(">q", kepala, posisi_ukuran, total)
+        self.awal_tambahan = len(kepala) + (self.akhir_data - self.mulai_data)
         sementara = tujuan + ".ngerti_tmp"
         with open(sementara, "wb") as out, open(self.path, "rb") as fh:
             out.write(kepala)
@@ -3565,8 +3644,10 @@ def inject_bundle_ringan(sumber, tujuan, per_obj, lap, rel):
     for pid, es in sisa.items():
         for e, _ in es:
             lap_r.lewati(e, f"objek Unity tidak ditemukan di file aset (path_id {pid}); ekstrak ulang")
+    _UFS_TAMBAHAN.pop(tujuan, None)
     if ganti:
         ub.tulis(tujuan, ganti)
+        _UFS_TAMBAHAN[tujuan] = ub.awal_tambahan
         cek_ub = UfsBundle(tujuan)                     # baca ulang: node yang diganti harus persis sama
         for i, isi in ganti.items():
             if cek_ub.baca_node(i) != isi:
@@ -3688,6 +3769,13 @@ def _ubah_objek_unity(objek, per_obj, lap, sf_tetap=None):
                     dipakai_obj[kunci] = len(gg)
                 dipakai += len(gg)
             else:
+                d0 = obj.save_typetree(obj.read_typetree())   # simpan ulang tanpa perubahan harus sama persis
+                if isinstance(d0, (bytes, bytearray)) and kunci in asli_raw and bytes(d0) != asli_raw[kunci]:
+                    obj.set_raw_data(asli_raw[kunci])
+                    for e, _ in daftar:
+                        lap.lewati(e, "objek Unity tidak bisa disimpan ulang persis seperti aslinya (struktur "
+                                      "tidak didukung) -> asli dipakai")
+                    continue
                 tree = obj.read_typetree()
                 n0 = 0
                 for e, tl in daftar:
@@ -3759,7 +3847,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
         rel, pid = e["file"].rsplit("::", 1)
         per_berkas.setdefault(rel, {}).setdefault(int(pid), []).append((e, tl))
     peta = dict(src.daftar)
-    n_file, bundle_diubah = 0, False
+    n_file, bundle_diubah, bundle_tulis = 0, False, []
     for rel, per_obj in per_berkas.items():
         if rel not in peta:
             for es in per_obj.values():
@@ -3769,6 +3857,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
         bagian = peta[rel]
         for p in bagian:
             pr.cadangkan(p)
+            _UFS_TAMBAHAN.pop(p, None)
         bersih = src.bagian_bersih(bagian)
         if bundle_ringan_cocok(bersih):
             try:
@@ -3787,6 +3876,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
                     lap.dipakai += n_r
                     n_file += 1
                     bundle_diubah = True
+                    bundle_tulis.append(bagian[0])
                 continue
         data = xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr)
         try:
@@ -3857,13 +3947,22 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
                 for e, _ in es:
                     lap.lewati(e, f"{rel}: {ex} -> asli dipakai")
             continue
+        polos = baru[:8] == b"UnityFS\0"
         baru = xor_tutup(baru, os.path.join(pr.root, rel), pr)
         for p in _tulis_bagian(bagian, baru):
             if p not in bagian:
                 pr.catat_baru(p)
+        if polos and len(bagian) == 1 and baru[:8] == b"UnityFS\0":
+            bundle_tulis.append(bagian[0])
+        baru = None
         lap.dipakai += dipakai
         n_file += 1
     unity_matikan_crc(pr, bundle_diubah)
+    try:
+        unity_perbarui_crc_manifest(pr, bundle_tulis)
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] CRC manifest bundle tidak diperbarui ({ex.__class__.__name__}).")
     if _uji_muat and any(e.get("ai_pilah") for e in entries):
         try:
             n_batal, lolos = unity_uji_muat(pr, entries, lap, lambda es, lp: unity_inject(pr, es, lp, _uji_muat=False))
