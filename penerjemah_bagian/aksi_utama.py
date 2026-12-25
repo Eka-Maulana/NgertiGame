@@ -94,6 +94,8 @@ def _aksi_ekstrak(pr):
     else:
         print("Engine belum didukung.")
         return False
+    if entries:
+        entries, _ = saring_jangan_terjemah(pr, entries)       # kamus jangan diterjemahkan dicek paling awal
     if not entries:
         print("Tidak ada teks yang ditemukan.")
         return False

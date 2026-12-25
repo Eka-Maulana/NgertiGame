@@ -1459,15 +1459,18 @@ def mb_biner_bernama(obj, raw, letak_mono):
         return None
 
 
-def mb_entri_bernama(berkas, hasil, paksa=(), lain=None):
+def mb_entri_bernama(berkas, hasil, paksa=(), lain=None, calon=None):
     """(string, byte_array) bernama -> [(path, teks, jenis, field, dirujuk)]. lain: dict field -> [jumlah, contoh]
-    untuk kalimat yang tidak diambil karena nama field-nya tidak dikenal."""
+    untuk kalimat yang tidak diambil karena nama field-nya tidak dikenal. calon: list penampung (path, teks, field)
+    string di field yang tidak diambil, untuk dinilai AI per jalur field (unity_ai_pilah)."""
     teks, byte_arr = hasil
     out = []
     for o, u, t, jalur in teks:
         daun = re.sub(r"\[\d+\]", "", jalur).split(".")[-1]
         dipaksa = bool(_nama_field(daun) & set(paksa))
         if not t.strip() or not (dipaksa or field_teks_layak(daun)):
+            if calon is not None and daun.lower() not in FIELD_LEWATI and nilai_calon_layak(t):
+                calon.append((f"b/{o}", t, jalur))
             if lain is not None and t.strip() and daun.lower() not in FIELD_LEWATI \
                     and daun.lower().lstrip("_") not in KUNCI_NAMA and mirip_kalimat(t):
                 lain.setdefault(daun, [0, t])[0] += 1
@@ -2619,6 +2622,21 @@ def unity_ekstrak(pr):
     _CACHE_KELAS.clear()
     field_lain = {}
     isi_aset = []                      # semua string di MonoBehaviour biner + status (unity_isi_aset.txt)
+    ai_pilah = bool(SET.get("unity_ai_pilah", True))
+    calon_ai = []                      # string di field yang tidak diambil: dinilai AI per jalur field
+
+    def tambah_calon(e, obj, nama=""):
+        k = unity_kunci_field(e)
+        if not k:
+            return
+        e["ai_kunci"] = k
+        w = _wadah_obj(obj)
+        if w:
+            e["wadah"] = w
+        if nama:
+            e["nama_aset"] = nama
+        if not aturan_unity_tolak(at, e):
+            calon_ai.append(e)
 
     def tambah(e, obj, nama=""):
         w = _wadah_obj(obj)
@@ -2696,7 +2714,15 @@ def unity_ekstrak(pr):
                         bernama = mb_biner_bernama(obj, raw_b, letak_mono)
                         skrip_vn = False
                         if bernama is not None:
-                            isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"], field_lain)
+                            calon_b = [] if ai_pilah else None
+                            isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"], field_lain, calon_b)
+                            for path_c, v_c, field_c in calon_b or ():
+                                e_c = entri(berkas, path_c, v_c, "dialog")
+                                e_c["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
+                                e_c["field"] = field_c
+                                if kelas_b:
+                                    e_c["kelas"] = kelas_b
+                                tambah_calon(e_c, obj)
                             statistik["MonoBehaviour tanpa typetree (nama field dari DLL)"] += 1 if isi_b else 0
                         else:
                             semua_b = unity_pindai_biner(raw_b, saring=False)
@@ -2769,10 +2795,18 @@ def unity_ekstrak(pr):
                     sudah = {json.dumps(j) for j, *_ in isi}
                     isi += [(j, v, "dialog", "") for j, v in _tree_field_paksa(tree, set(at["allow_field"]))
                             if json.dumps(j) not in sudah]
+                kelas_t = kelas_tree(obj, tree) if ai_pilah and jenis_s == "mb" else ""
                 if jenis_s == "mb":
                     diambil = {json.dumps(j, ensure_ascii=False) for j, *_ in isi}
                     for f_l, t_l in kalimat_field_lain(tree, diambil):
                         field_lain.setdefault(f_l, [0, t_l])[0] += 1
+                    if ai_pilah:
+                        for jalur_c, v_c in calon_tree(tree, diambil):
+                            e_c = entri(berkas, "t/" + json.dumps(jalur_c, ensure_ascii=False), v_c, "dialog")
+                            e_c["grup"] = f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})"
+                            if kelas_t:
+                                e_c["kelas"] = kelas_t
+                            tambah_calon(e_c, obj, nama)
                 if isi:
                     statistik["I2 Localization" if jenis_s.startswith("i2") else "MonoBehaviour"] += 1
                 for jalur, v, kind, pem in isi:
@@ -2781,6 +2815,8 @@ def unity_ekstrak(pr):
                                  f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})")
                     if font_ref and "m_text" in jalur:
                         e["font"] = font_ref
+                    if kelas_t:
+                        e["kelas"] = kelas_t
                     tambah(e, obj, nama)
     if calon_st:
         loc = _locale_unity(sorted(st_locale))
@@ -2823,6 +2859,18 @@ def unity_ekstrak(pr):
             if id(e) in konteks:
                 ditolak[konteks[id(e)]] += 1
         entries = [e for e in entries if id(e) not in konteks]
+    if ai_pilah or calon_ai:
+        try:
+            entries = unity_ai_pilah(pr, entries, calon_ai)
+        except KeyboardInterrupt:
+            raise
+        except Exception as ex:
+            catat_galat_diam()
+            print(f"  [AI pilah] dilewati ({ex.__class__.__name__}); hasil memakai aturan lama.")
+            for e in entries:
+                e.pop("ai_kunci", None)
+        for d in getattr(pr, "_ai_pilah_daun", ()):     # field yang sudah diputuskan AI tidak disarankan lagi
+            field_lain.pop(d, None)
     lapor_field_lain(field_lain)
     tulis_isi_aset(pr, isi_aset)
     if ditolak:
@@ -3589,7 +3637,7 @@ def _ubah_objek_unity(objek, per_obj, lap):
     return cek, asli_raw, dipakai_obj, dipakai, ketemu
 
 
-def unity_inject(pr, entries, lap):
+def unity_inject(pr, entries, lap, _uji_muat=True):
     unitypy()
     src = UnitySumber(pr)
     pola = KODE_UNITY
@@ -3598,8 +3646,9 @@ def unity_inject(pr, entries, lap):
     _CACHE_KELAS.clear()
     sah = []
     konteks = aturan_unity_konteks(at, entries)
+    jt = baca_jangan_terjemah(pr)
     for e in entries:
-        r = aturan_unity_tolak(at, e) or konteks.get(id(e))
+        r = aturan_unity_tolak(at, e) or konteks.get(id(e)) or jangan_terjemah_tolak(jt, e)
         if r and (e.get("translation") or "").strip() and e["translation"] != e["original"]:
             lap.lewati(e, f"diblokir aturan_unity.txt ({r}) -> asli dipakai")
         elif not r:
@@ -3734,6 +3783,18 @@ def unity_inject(pr, entries, lap):
         lap.dipakai += dipakai
         n_file += 1
     unity_matikan_crc(pr, bundle_diubah)
+    if _uji_muat and any(e.get("ai_pilah") for e in entries):
+        try:
+            n_batal, lolos = unity_uji_muat(pr, entries, lap, lambda es, lp: unity_inject(pr, es, lp, _uji_muat=False))
+            if lolos:
+                pustaka_terbukti(pr, lolos)
+            if not n_batal:
+                print("  Uji muat: file aset berisi teks tambahan AI terbaca normal.")
+        except KeyboardInterrupt:
+            raise
+        except Exception as ex:
+            catat_galat_diam()
+            print(f"  [Info] Uji muat dilewati ({ex.__class__.__name__}).")
     return n_file + n_lit
 
 

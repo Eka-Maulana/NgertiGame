@@ -1408,21 +1408,41 @@ function pilihBagianTerbaik(s){
     });
 }
 
-/** Opsi jenis teks yang diambil + aturan notetag/plugin (MV/MZ). */
+/** Opsi jenis teks yang diambil + aturan notetag/plugin (MV/MZ) / aturan Unity + AI pilah (Unity) + kamus jangan diterjemahkan (semua engine). */
 function bukaOpsiEkstrak(s){
   let d;try{d=oct("ekstrak_opsi",[s.folder])}catch(e){pesan(e.message);return}
-  const k=Object.keys(d.ket);
+  const k=d.bisa?Object.keys(d.ket||{}):[], aturanAda=d.unity||s.engine==="MV"||s.engine==="MZ";
+  const JK={kalimat:"kalimat",nama:"nama",ui:"label UI",teknis:"teknis"}, KP={ambil:"diambil",lewati:"dilewati",ragu:"ragu, dilewati",tetap:"ikut aturan"};
+  const vonis=v=>v?(JK[v[0]]||v[0])+" "+v[1]+"%":"";
+  let ai="";
+  if(d.unity){
+    const r=(d.ai&&d.ai.ringkas)||{}, g=(d.ai&&d.ai.kelompok)||[];
+    ai='<h4 style="margin:14px 2px 6px">AI memilah teks</h4>'+
+      '<label class="fol"><input type="checkbox" id="aiAktif"'+(d.ai_aktif?' checked':'')+' style="width:20px;height:20px"><span class="t"><b>AI menilai per jalur field mana kalimat dan mana kode</b><div class="mut kecil">Saat Ambil teks. Dua model berbeda harus sepakat sebelum field baru diambil atau field lama dibuang. Kalau ragu, field dilewati, jadi game tetap aman. Butuh key AI.</div></span></label>'+
+      (g.length?'<div class="mut kecil" style="margin:6px 2px">Ambil teks terakhir: '+(r.ditambah||0)+' baris ditambah dari field baru, '+(r.dibuang||0)+' baris teknis dibuang, '+(r.ragu||0)+' kelompok ragu dilewati.</div>'+
+        '<details style="margin:4px 2px"><summary class="mut kecil">Lihat '+d.ai.jumlah+' keputusan per field</summary>'+
+        g.map(x=>'<div class="fol"><span class="t"><b>'+esc(x.kunci)+'</b> <span class="chip'+(x.keputusan==="ambil"?' ok':'')+'">'+esc(KP[x.keputusan]||x.keputusan||"")+'</span><div class="mut kecil">'+(x.n||0)+' string · '+esc([vonis(x.j1),vonis(x.j2)].filter(Boolean).join(" / "))+(x.contoh&&x.contoh.length?' · mis. '+esc(x.contoh.slice(0,2).map(c=>'"'+String(c).slice(0,50)+'"').join(", ")):'')+'</div></span></div>').join("")+
+        '<button class="btn lebar" id="aiUlang" style="margin-top:8px">Nilai ulang saat Ambil teks berikutnya</button></details>':
+        '<div class="mut kecil" style="margin:6px 2px">Belum ada keputusan. Jalankan <b>1 Ambil teks</b>.</div>');
+  }
   lembar("Opsi & aturan ambil teks",
     (d.unity?'<div class="pesan">Aturan Unity untuk game ini (<code>aturan_unity.txt</code>). Baris yang ditolak aturan tidak diambil, dan saat Inject teks aslinya dipakai.</div>':
-    '<div class="pesan">Teks berisiko (komentar, script, plugin) tetap masuk <b>Tinjau teks berisiko</b> dan baru diterjemahkan bila kamu setujui. Hilangkan centang untuk tidak mengambilnya sama sekali.</div>')+
+    (aturanAda?'<div class="pesan">Teks berisiko (komentar, script, plugin) tetap masuk <b>Tinjau teks berisiko</b> dan baru diterjemahkan bila kamu setujui. Hilangkan centang untuk tidak mengambilnya sama sekali.</div>':''))+
     k.map(x=>'<label class="fol"><input type="checkbox" data-o="'+x+'"'+(d.opsi[x]?' checked':'')+' style="width:20px;height:20px"><span class="t"><b>'+esc(d.ket[x])+'</b>'+(x==="notetag_umum"?'<div class="mut kecil">Mati = aman (bawaan). Nyalakan bila deskripsi/teks game ada di notetag.</div>':'')+'</span></label>').join("")+
-    (d.unity?'<div class="mut kecil" style="margin:0 2px 6px">Satu per baris, berlaku saat Ambil teks dan Inject. <code>ignore_asset: *_config*</code> = lewati aset · <code>allow_asset:</code> = izinkan walau cocok · <code>ignore_field: speakerId</code> = jangan ambil field itu · <code>allow_field: description</code> = paksa ambil · <code>ignore_text: ^[A-Z_]+$</code> = abaikan baris (regex).</div>':
+    (!aturanAda?'':(d.unity?'<div class="mut kecil" style="margin:0 2px 6px">Satu per baris, berlaku saat Ambil teks dan Inject. <code>ignore_asset: *_config*</code> = lewati aset · <code>allow_asset:</code> = izinkan walau cocok · <code>ignore_field: speakerId</code> = jangan ambil field itu · <code>allow_field: description</code> = paksa ambil · <code>ignore_text: ^[A-Z_]+$</code> = abaikan baris (regex).</div>':
     '<h4 style="margin:14px 2px 6px">Aturan tambahan</h4><div class="mut kecil" style="margin:0 2px 6px">Satu per baris. <code>note: Help Description</code> = ambil isi notetag itu · <code>plugin: NamaPlugin.parameter</code> = parameter plugin langsung diterjemahkan (<code>.*</code> = semua).</div>')+
-    '<textarea id="aeTeks" rows="8" style="width:100%;font-family:monospace;font-size:13px">'+esc(d.aturan)+'</textarea>'+
+    '<textarea id="aeTeks" rows="8" style="width:100%;font-family:monospace;font-size:13px">'+esc(d.aturan)+'</textarea>')+
+    ai+
+    '<h4 style="margin:14px 2px 6px">Kamus jangan diterjemahkan</h4><div class="mut kecil" style="margin:0 2px 6px">Dicek paling awal saat Ambil teks, jadi isinya tidak pernah dikirim ke penerjemah. Satu per baris: teks persis · <code>/regex/</code> · <code>field: Kelas:jalur</code> (Unity). Field yang dinilai AI sebagai kode masuk ke blok otomatis. Hapus barisnya bila ternyata teks yang tampil, dan AI tidak menulisnya lagi.</div>'+
+    '<textarea id="jtTeks" rows="7" style="width:100%;font-family:monospace;font-size:13px">'+esc(d.jt||"")+'</textarea>'+
+    '<details style="margin:8px 2px"><summary class="mut kecil">Kamus bersama (berlaku untuk semua game)</summary><textarea id="jtBersama" rows="6" style="width:100%;font-family:monospace;font-size:13px;margin-top:6px">'+esc(d.jt_bersama||"")+'</textarea></details>'+
     '<button class="btn p lebar" id="aeSimpan" style="margin-top:10px">Simpan</button><div class="mut kecil" style="margin:8px 2px">Jalankan <b>1 Ambil teks</b> lagi agar berlaku. Terjemahan yang sudah ada tidak hilang.</div>',
-    el=>{$("aeSimpan").onclick=()=>{
+    el=>{
+      if($("aiUlang"))$("aiUlang").onclick=()=>{try{oct("ai_pilah_lupakan",[s.folder]);pesan("Keputusan AI dihapus. Jalankan Ambil teks agar dinilai ulang.")}catch(e){pesan(e.message)}};
+      $("aeSimpan").onclick=()=>{
       const o={};el.querySelectorAll("[data-o]").forEach(c=>o[c.getAttribute("data-o")]=c.checked);
-      try{const r=oct("ekstrak_opsi_simpan",[s.folder,o,$("aeTeks").value]);pesan("Tersimpan"+(r.aturan?" · "+r.aturan+" aturan":"")+". Jalankan Ambil teks lagi.")}catch(e){pesan(e.message)}
+      try{const r=oct("ekstrak_opsi_simpan",[s.folder,k.length?o:null,aturanAda?$("aeTeks").value:null,$("jtTeks").value,$("jtBersama").value,$("aiAktif")?$("aiAktif").checked:null]);
+        pesan("Tersimpan"+(r.aturan?" · "+r.aturan+" aturan":"")+(r.jt?" · kamus "+r.jt+" isi":"")+". Jalankan Ambil teks lagi.")}catch(e){pesan(e.message)}
     }});
 }
 /** Game diperbarui pembuatnya: ambil teks dari versi baru dan bawa terjemahan lama. */
@@ -1525,7 +1545,7 @@ const GF=[
  {id:"istilah",g:"periksa",ik:"buku",w:"hj",n:"Ringkasan cerita & istilah wajib",k:"Nama tokoh, tempat, item yang harus selalu sama, dan ringkasan cerita untuk AI.",kata:"istilah nama tokoh ringkasan cerita glosarium",aksi:s=>bukaRuang("istilah")},
  {id:"9",g:"periksa",ik:"lib",w:"ab",n:"Kamus",k:"Terjemahan yang dipakai ulang antar kalimat dan antar game.",kata:"kamus memori",aksi:s=>jalankanP(s,"9")},
  {id:"12",g:"periksa",ik:"info",w:"am",n:"Tinjau teks berisiko",k:"Komentar/script/plugin: setujui dulu sebelum diterjemahkan.",kata:"tinjau risiko script plugin komentar",tampil:s=>s.diekstrak,aksi:s=>jalankanP(s,"12")},
- {id:"opsiEks",g:"periksa",ik:"tune",w:"ab",n:"Opsi & aturan ambil teks",k:"Pilih jenis teks yang diambil, tambah notetag (mis. <Help Description>) dan parameter plugin sendiri.",kata:"opsi aturan ekstrak notetag plugin komentar script unity aset field ignore",tampil:s=>s.engine==="MV"||s.engine==="MZ"||s.engine==="UNITY",aksi:s=>bukaOpsiEkstrak(s)},
+ {id:"opsiEks",g:"periksa",ik:"tune",w:"ab",n:"Opsi & aturan ambil teks",k:"Jenis teks yang diambil, aturan per game, AI pemilah teks Unity, dan kamus teks yang tidak boleh diterjemahkan.",kata:"opsi aturan ekstrak notetag plugin komentar script unity aset field ignore kamus jangan diterjemahkan kode syntax ai pilah",tampil:s=>!!s.engine,aksi:s=>bukaOpsiEkstrak(s)},
  {id:"pindah",g:"periksa",ik:"pulih",w:"am",n:"Pindah ke versi baru game",k:"Game diperbarui pembuatnya? Terjemahan lama dibawa, lalu dilaporkan baris baru, berubah, dan hilang.",kata:"update versi baru pindah perbarui patch game",tampil:s=>s.diekstrak,aksi:s=>pindahVersi(s)},
  {id:"6",g:"periksa",ik:"daftar",w:"ab",n:"Laporan lengkap",k:"Kemajuan dan hasil per bagian.",kata:"laporan status kemajuan",aksi:s=>jalankanP(s,"6")},
  {id:"14",g:"periksa",ik:"cari",w:"ab",n:"Cari kalimat yang terlewat",k:"Khusus RPG Maker XP/VX/Ace.",kata:"terlewat cakupan rgss",tampil:s=>s.rgss,aksi:s=>jalankanP(s,"14")},
