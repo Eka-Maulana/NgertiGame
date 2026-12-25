@@ -617,7 +617,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
   </table>
   <h3>Engine yang didukung</h3>
   <ul>
-    <li><b>RPG Maker MV/MZ, TyranoScript</b>: APK web (sama dengan tombol Buat APK), termasuk game yang terbungkus <code>package.nw</code>, <code>app.nw</code> atau <code>app.asar</code>.</li>
+    <li><b>RPG Maker MV/MZ, TyranoScript</b>: APK web (sama dengan tombol Buat APK), termasuk game yang terbungkus <code>package.nw</code>, <code>app.nw</code>, <code>app.asar</code> atau satu <code>.exe</code> NW.js. Kemasannya dibongkar ke folder kerja saat Buat APK, tanpa perlu Ambil teks.</li>
     <li><b>RPG Maker 2000/2003</b>: memakai plugin EasyRPG.</li>
     <li><b>LÖVE (Love2D) 11.x</b>: plugin LÖVE (±7 MB) diunduh sekali.</li>
     <li>Ikon APK diambil dari ikon game, atau dari <code>.exe</code> game bila tidak ada.</li>
@@ -626,6 +626,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <li><b>Ren'Py</b> (7.4 sampai 8.5): butuh <b>templat</b> Ren'Py versi yang sama atau terdekat. Tekan <b>Buat APK (unduh templat otomatis)</b>; templat dibuat di GitHub (Actions › <b>Templat Ren'Py</b>), tanpa akun tambahan. Hanya skrip <code>.rpyc</code> yang terbaca di Android; bila game hanya berisi <code>.rpy</code>, mainkan lewat JoiPlay.</li>
     <li><b>RPG Maker XP/VX/Ace, KiriKiri</b>: dimainkan lewat pemutar (mkxp-z, JoiPlay, Kirikiroid2).</li>
   </ul>
+  <div class="kotak ok"><b>Tidak perlu diterjemahkan dulu</b>Porting memakai file game asli apa adanya. Game yang datanya atau gambarnya dikunci pembuatnya (misalnya Ambil teks gagal) tetap bisa dijadikan APK, karena game itu sendiri yang membuka filenya saat dimainkan; NgertiGame tidak membuka atau melepas kuncinya. Yang tidak bisa: game yang seluruh isinya dibungkus di dalam satu <code>.exe</code> dengan Enigma Virtual Box, dan PCK Godot yang dienkripsi.</div>
   <h3>Tombol layar</h3>
   <p>APK Godot dan LÖVE diberi tombol arah, A, B, dan menu. Ketuk <b>pojok kiri atas</b> untuk menyembunyikan/memunculkan; gamepad fisik menyembunyikannya otomatis. Atur posisinya di <b>Porting › Atur tata letak tombol layar</b>: seret tombol, ketuk dua kali untuk menyembunyikan, coba pratinjau layar 16:9, 20:9 (poni), atau 4:3. Aplikasi memberi tahu bila tombol terlalu kecil, bertumpuk, atau terpotong.</p>
   <p>Di dalam game, bar kecil <b>:: ATUR SEMBUNYI</b> di atas layar membuka panel <b>ATUR</b>: seret tombol untuk memindah, ubah ukuran dan tembus pandang, tambah tombol buatan yang meniru aksi game, tombol keyboard, klik mouse, atau gulir. Geser barnya lewat pegangan <b>::</b> bila menutupi menu game. Pengaturan tersimpan di HP. APK Ren'Py tidak diberi gamepad, tetapi punya tombol <b>≡</b> berisi <b>Buka galeri</b> (gambar CG dan replay adegan).</p>

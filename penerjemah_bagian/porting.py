@@ -501,6 +501,13 @@ def periksa_porting(folder):
                 isi = []
             if any(f in GM_NAMA_DATA for f in isi):
                 r = ("GAMEMAKER", "", folder)
+    belum_dibongkar = False
+    if not r and terkemas:
+        # game terkemas yang belum pernah dibongkar: engine dibaca dari daftar isi kemasan; kemasan dibongkar ke folder
+        # kerja saat Buat APK (tanpa Ambil teks atau terjemahan dulu)
+        e = intip_kemasan(*terkemas)
+        if e:
+            r, belum_dibongkar = (e[0], e[1], folder), True
     engine, varian, root = r if r else ("?", "", folder)
     nama_e = "LÖVE (Love2D)" if engine == "LOVE" else NAMA_MESIN.get(engine, engine if engine != "?" else "Tidak dikenali")
     lap = _laporan_porting(folder, engine, nama_e)
@@ -510,7 +517,13 @@ def periksa_porting(folder):
     pindai = _pindai_ringan(root)
     lap["ukuran"] = pindai["ukuran"]
     try:
-        if engine in MESIN_WEB:
+        if engine in MESIN_WEB and belum_dibongkar:
+            lap["jalur"], lap["putusan"] = "web", "bisa"
+            lap["kontrol"] = ("Gamepad virtual / layar sentuh / gamepad fisik" if engine in ("MV", "MZ")
+                              else "Sentuh (ketuk = klik)")
+            lap["info"].append(f"Game terkemas ({os.path.basename(terkemas[0])}): isinya dibongkar ke folder kerja saat "
+                               "Buat APK, tanpa perlu Ambil teks atau terjemahan. File game asli tidak diubah.")
+        elif engine in MESIN_WEB:
             _periksa_web(lap, root, engine)
         elif engine == "RM2K":
             _periksa_rm2k(lap, root)
@@ -532,8 +545,12 @@ def periksa_porting(folder):
             lap["alasan"].append("Porting game Unreal Engine tidak tersedia: game Unreal PC adalah program Windows asli "
                                  "(kode mesin dan shader DirectX), tidak bisa dipindah ke Android.")
         elif engine == "?" and terkemas:
-            lap["alasan"].append("Game ini masih terkemas (" + os.path.basename(terkemas[0]) + "). Jalankan Ambil teks "
-                                 "sekali (kemasan dibongkar otomatis), lalu periksa lagi.")
+            lap["alasan"].append("Isi kemasan " + os.path.basename(terkemas[0]) + " bukan game RPG Maker MV/MZ atau "
+                                 "TyranoScript yang dikenali.")
+        elif engine == "?" and exe_enigma(folder):
+            lap["alasan"].append(f"Seluruh isi game dibungkus di dalam {exe_enigma(folder)} (Enigma Virtual Box). "
+                                 "Isinya tidak bisa dibaca tanpa membuka pembungkus itu, dan NgertiGame tidak membukanya. "
+                                 "Porting butuh file game yang terpisah (mis. folder www atau data).")
         elif engine == "?":
             lap["alasan"].append("Engine game tidak dikenali.")
         else:

@@ -186,7 +186,7 @@ assert st["engine"] == "MV" and st["bisa_web"], (st["engine"], st["bisa_web"])
 assert A._info_game(nw, dk)["web"]
 lap = P.periksa_porting(nw)
 assert lap["jalur"] == "web" and "Engine game tidak dikenali." not in lap["alasan"], lap
-# TyranoScript dalam app.nw, belum dibongkar: porting menjelaskan cara membongkarnya
+# TyranoScript dalam app.nw, belum dibongkar: porting langsung 'bisa' (dibongkar saat Buat APK, tanpa Ambil teks)
 ty = os.path.join(R, "GameTyrano")
 os.makedirs(ty, exist_ok=True)
 with zipfile.ZipFile(os.path.join(ty, "app.nw"), "w") as z:
@@ -194,7 +194,8 @@ with zipfile.ZipFile(os.path.join(ty, "app.nw"), "w") as z:
     z.writestr("data/scenario/first.ks", "Halo[p]")
     z.writestr("tyrano/tyrano.js", "//")
 assert P.deteksi_game(ty)["engine"] == "?"
-assert any("terkemas" in x for x in P.periksa_porting(ty)["alasan"])
+lt = P.periksa_porting(ty)
+assert lt["putusan"] == "bisa" and lt["engine"] == "TYRANO" and any("tanpa perlu Ambil teks" in x for x in lt["info"]), lt
 P.siapkan_game(ty)
 assert P.deteksi_game(ty)["engine"] == "TYRANO" and A.status(ty)["bisa_web"]
 print("  ok: game terkemas (MV / TyranoScript) dikenali setelah dibongkar: Buat APK & Porting tersedia")

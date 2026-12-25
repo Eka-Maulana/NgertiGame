@@ -3281,7 +3281,7 @@ def aksi_apk_web(pr, opsi=None):
     terkemas = not cek_root(pr.folder) and paket_terbongkar(pr.folder)
     if terkemas:
         k = cari_kemasan(pr.folder)
-        if k and k[1] == "zip":
+        if k and k[1] in ("zip", "zipexe"):
             rapikan_nama_paket(pr, k[0], os.path.join(pr.kerja, "paket"))
         # game terkemas (package.nw / app.asar): isi game = hasil bongkaran (sudah berisi terjemahan setelah Inject)
         sumber = terkemas[2]
