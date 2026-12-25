@@ -3378,6 +3378,158 @@ def unity_perbarui_crc_manifest(pr, berkas):
     return n
 
 
+def ganti_ukuran_biner(raw, pasangan):
+    """Ganti angka ukuran lama -> baru di data biner (int64 lalu int32, little-endian, rata 4 byte). -> (data, n)."""
+    b, n = bytearray(raw), 0
+    for lama, baru in pasangan:
+        pola = [(struct.pack("<q", lama), struct.pack("<q", baru))]
+        if lama < 2 ** 31 and baru < 2 ** 31:
+            pola.append((struct.pack("<i", lama), struct.pack("<i", baru)))
+        for cari, isi in pola:
+            i = b.find(cari)
+            while i >= 0:
+                if i % 4 == 0:
+                    b[i:i + len(isi)] = isi
+                    n += 1
+                i = b.find(cari, i + 1)
+    return bytes(b), n
+
+
+def hitung_movz_movk(data, nilai, akhir=True):
+    """Jumlah pasangan instruksi ARM64 MOVZ/MOVK (register X atau W) yang membentuk `nilai` 32 bit di `data`.
+    Bila akhir=False, cocokan di 32 byte terakhir tidak dihitung (dibaca lagi di potongan berikutnya)."""
+    if nilai >> 32:
+        return 0
+    lo, hi = nilai & 0xFFFF, (nilai >> 16) & 0xFFFF
+    batas = len(data) if akhir else len(data) - 32
+    n = 0
+    for movz, movk in ((0xD2800000, 0xF2A00000), (0x52800000, 0x72A00000)):
+        for rd in range(31):
+            cari = struct.pack("<I", movz | (lo << 5) | rd)
+            k = struct.pack("<I", movk | (hi << 5) | rd)
+            i = data.find(cari)
+            while 0 <= i < batas:
+                if i % 4 == 0 and k in data[max(0, i - 16):i + 24]:
+                    n += 1
+                i = data.find(cari, i + 1)
+    return n
+
+
+def _hitung_movz_movk(path_zip, nama, nilai):
+    """Laporan saja: angka ukuran yang tertanam di kode game (.so di dalam APK) tidak diubah."""
+    n, sisa = 0, b""
+    with zipfile.ZipFile(path_zip) as z, z.open(nama) as fh:
+        while True:
+            blok = fh.read(8 << 20)
+            data = sisa + blok
+            n += hitung_movz_movk(data, nilai, akhir=not blok)
+            if not blok:
+                break
+            sisa = data[-32:]
+    return n
+
+
+def unity_sesuaikan_ukuran(pr, src, peta, ukuran, dilewati=()):
+    """Bundle yang ukurannya berubah: sebagian game menyalin bundle dari APK lalu membandingkan hasil salinannya dengan
+    ukuran aslinya (mis. 'Content unpack was incomplete') dan macet di layar memuat. Angka ukuran asli dicari di
+    data game (MonoBehaviour di file aset kecil, berkas teks) dan diganti dengan ukuran baru. Kode game
+    (global-metadata.dat, libil2cpp.so) hanya diperiksa untuk laporan. -> jumlah angka yang diganti."""
+    if not ukuran or not SET.get("unity_sesuaikan_ukuran", True):
+        return 0
+    pasangan = [(lama, baru) for _, lama, baru in ukuran]
+    for nama, lama, baru in ukuran:
+        print(f"  {nama}: ukuran berubah {lama:,} -> {baru:,} byte.".replace(",", "."))
+    n_data, n_teks = 0, 0
+    U = unitypy() if peta else None
+    for rel, bagian in peta.items():
+        if any(p in dilewati for p in bagian):
+            continue
+        try:
+            if sum(os.path.getsize(p) for p in bagian) > 64 * 2 ** 20:
+                continue
+            data = xor_buka(_gabung(bagian), os.path.join(pr.root, rel), "bundle", pr)
+            env = U.load(data)
+            ubah = {}
+            for obj in env.objects:
+                if getattr(obj.type, "name", "") != "MonoBehaviour":
+                    continue
+                raw = obj.get_raw_data()
+                baru_raw, k = ganti_ukuran_biner(raw, pasangan)
+                if k:
+                    obj.set_raw_data(baru_raw)
+                    ubah[(nama_sf(obj), obj.path_id)] = (baru_raw, k)
+            if not ubah:
+                continue
+            simpan = _simpan_env(env)
+            cek = {(nama_sf(o), o.path_id): o.get_raw_data() for o in U.load(simpan).objects}
+            if any(cek.get(kk) != v[0] for kk, v in ubah.items()):
+                print(f"  [!] {rel}: angka ukuran bundle tidak bisa diganti (verifikasi gagal); dibiarkan.")
+                continue
+            for p in bagian:
+                pr.cadangkan(p)
+            simpan = xor_tutup(simpan, os.path.join(pr.root, rel), pr)
+            for p in _tulis_bagian(bagian, simpan):
+                if p not in bagian:
+                    pr.catat_baru(p)
+            k = sum(v[1] for v in ubah.values())
+            n_data += k
+            print(f"  {rel}: {k} angka ukuran bundle di data game diperbarui.")
+        except Exception as ex:
+            catat_galat_diam()
+            print(f"  [Info] {rel}: pemeriksaan angka ukuran dilewati ({ex.__class__.__name__}).")
+    for r, _, fs in os.walk(pr.root):
+        for f in fs:
+            if not f.lower().endswith((".json", ".txt", ".xml", ".cfg", ".ini", ".yaml", ".yml", ".csv")):
+                continue
+            pf = os.path.join(r, f)
+            try:
+                if os.path.getsize(pf) > 2 ** 20:
+                    continue
+                with open(pf, "rb") as fh:
+                    isi = fh.read()
+                isi2 = isi
+                for lama, baru in pasangan:
+                    isi2 = re.sub(rb"(?<![0-9])%d(?![0-9])" % lama, str(baru).encode(), isi2)
+                if isi2 != isi and f != APK_INFO:
+                    with open(pr.cadangkan(pf), "rb") as fh:
+                        if fh.read() != isi:
+                            continue                  # berkas sudah diubah hal lain; jangan ditimpa
+                    with open(pf, "wb") as fh:
+                        fh.write(isi2)
+                    n_teks += 1
+                    print(f"  {os.path.relpath(pf, pr.root)}: angka ukuran bundle diperbarui.")
+            except OSError:
+                continue
+    if n_data or n_teks:
+        return n_data + n_teks
+    lapor = []
+    for r, _, fs in os.walk(pr.root):
+        if "global-metadata.dat" in fs:
+            try:
+                with open(os.path.join(r, "global-metadata.dat"), "rb") as fh:
+                    meta = fh.read()
+                k = sum(meta.count(struct.pack("<q", lama)) + meta.count(str(lama).encode()) for lama, _ in pasangan)
+                lapor.append(f"global-metadata.dat {k}x")
+            except OSError:
+                pass
+            break
+    try:
+        info = baca_json(os.path.join(pr.folder, APK_INFO)) if os.path.exists(os.path.join(pr.folder, APK_INFO)) else None
+        apk = info.get("apk") if info else None
+        if apk and os.path.exists(apk) and zipfile.is_zipfile(apk):
+            with zipfile.ZipFile(apk) as z:
+                so = sorted((n for n in z.namelist() if n.endswith("/libil2cpp.so")), key=lambda n: "arm64" not in n)
+            if so:
+                k = sum(_hitung_movz_movk(apk, so[0], lama) for lama, _ in pasangan)
+                lapor.append(f"kode game (libil2cpp.so) {k}x")
+    except Exception as ex:
+        catat_galat_diam()
+        lapor.append(f"kode game tidak terbaca ({ex.__class__.__name__})")
+    print("  [!] Angka ukuran asli bundle tidak ditemukan di data game" + (f" (diperiksa: {', '.join(lapor)})" if lapor else "")
+          + ". Bila game macet di layar memuat, game itu memeriksa ukuran bundle di kodenya sendiri.")
+    return 0
+
+
 def unity_matikan_crc(pr, bundle_diubah):
     """Bundle Addressables yang diubah gagal dimuat bila katalog mengecek CRC -> CRC di semua katalog dinolkan
     (catalog*.json termasuk varian & katalog rujukan di StreamingAssets/aa, dan catalog*.bin Addressables 2.x).
@@ -3958,6 +4110,16 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
         lap.dipakai += dipakai
         n_file += 1
     unity_matikan_crc(pr, bundle_diubah)
+    try:
+        ukuran = []
+        for p in dict.fromkeys(bundle_tulis):
+            asli = pr.cadangkan(p)
+            if asli != p and os.path.getsize(asli) != os.path.getsize(p):
+                ukuran.append((os.path.basename(p), os.path.getsize(asli), os.path.getsize(p)))
+        unity_sesuaikan_ukuran(pr, src, peta, ukuran, set(bundle_tulis))
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Pemeriksaan ukuran bundle dilewati ({ex.__class__.__name__}).")
     try:
         unity_perbarui_crc_manifest(pr, bundle_tulis)
     except Exception as ex:

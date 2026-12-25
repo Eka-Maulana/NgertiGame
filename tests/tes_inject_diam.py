@@ -444,6 +444,39 @@ for ubah in (True, False):
         assert cek_t and o_t.disetel == b"Hello wide world." and not lap_t.dilewati, lap_t.dilewati
 ok("Unity: objek yang tidak bisa disimpan ulang persis seperti aslinya dibiarkan (asli dipakai)")
 
+# 16d) bundle yang berubah ukuran: angka ukuran asli di data game diganti; kode game hanya dilaporkan
+raw_u = b"\0" * 4 + _st.pack("<q", 519725416) + b"\1" * 4 + _st.pack("<i", 519725416) + b"\2" * 3 + _st.pack("<i", 519725416)
+baru_u, n_u = P.ganti_ukuran_biner(raw_u, [(519725416, 519800000)])
+assert n_u == 2 and baru_u[4:12] == _st.pack("<q", 519800000) and baru_u[16:20] == _st.pack("<i", 519800000), n_u
+assert baru_u[23:27] == _st.pack("<i", 519725416)            # tidak rata 4 byte: bukan angka, dibiarkan
+kode = (_st.pack("<I", 0xD2800000 | (0x6168 << 5) | 3) + _st.pack("<I", 0xF2A00000 | (0x1EFA << 5) | 3)
+        + _st.pack("<I", 0x52800000 | (0x6168 << 5) | 1) + b"\0" * 4)
+assert P.hitung_movz_movk(b"\0" * 64 + kode, 519725416) == 1
+kerja_u = os.path.join(R, "ukuran_game")
+os.makedirs(os.path.join(kerja_u, "aa"), exist_ok=True)
+open(os.path.join(kerja_u, "aa", "info.json"), "w").write('{"size": 519725416, "lain": 1519725416}')
+
+
+class _PrU:
+    root = folder = kerja_u
+    def __init__(s): s.asli = {}
+    def cadangkan(s, p):
+        d = p + ".asli"
+        if not os.path.exists(d):
+            shutil.copyfile(p, d)
+        return d
+
+
+with contextlib.redirect_stdout(io.StringIO()) as out_u:
+    assert P.unity_sesuaikan_ukuran(_PrU(), None, {}, [("rh2-native.bundle", 519725416, 519800000)]) == 1
+assert open(os.path.join(kerja_u, "aa", "info.json")).read() == '{"size": 519800000, "lain": 1519725416}'
+assert "519.725.416 -> 519.800.000" in out_u.getvalue(), out_u.getvalue()
+os.remove(os.path.join(kerja_u, "aa", "info.json"))
+with contextlib.redirect_stdout(io.StringIO()) as out_u:
+    assert P.unity_sesuaikan_ukuran(_PrU(), None, {}, [("rh2-native.bundle", 519725416, 519800000)]) == 0
+assert "tidak ditemukan di data game" in out_u.getvalue(), out_u.getvalue()
+ok("Unity: angka ukuran asli bundle di data game ikut diganti; bila tidak ada, laporan menyebut kode game")
+
 # 17) Unity: kunci/variabel engine dibedakan dari kalimat (kelompok aturan bawaan yang bisa diubah)
 at0 = P.urai_aturan_unity("")
 assert {"pengaturan_engine", "id_engine", "skrip_debug", "templat", "petunjuk", "label_ui", "kredit"} <= at0["kategori"]
