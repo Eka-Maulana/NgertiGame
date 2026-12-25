@@ -1154,6 +1154,10 @@ def _tugas(jenis, arg):
         pr = _pr(folder)
         P.istilah_opsi(pr, p, pilih=pilih)
         return {}
+    if jenis == "ulang_pilihan":          # Cek mutu: baris yang dipilih (pilih banyak / pilih semua)
+        folder, ids = arg
+        P.ulang_pilihan(_pr(folder), ids or [])
+        return {"folder": folder}
     if jenis == "ulang_tanda":            # baris bertanda kuning di editor
         P.ulang_bertanda(_pr(arg))
         return {"folder": arg}
@@ -2008,6 +2012,12 @@ def mutu_data(folder):
         raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
     h["teks"] = pr.dir_teks
     return h
+
+
+def mutu_biarkan(folder, ids):
+    """Cek mutu: baris terpilih dibiarkan asli + masuk kamus jangan diterjemahkan."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return P.biarkan_asli_pilihan(_pr_data(folder), ids or [])
 
 
 def cek_inject(folder):
@@ -3119,7 +3129,7 @@ _BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "p
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
-          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
+          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "mutu_biarkan": mutu_biarkan, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 

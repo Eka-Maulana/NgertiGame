@@ -419,4 +419,33 @@ rs_r = RsTiruan([("QuestData", [("script", sv("res://q.gd", 0)), ("summary", sv(
 assert [x[3] for x in P.gd_res_semua(rs_r)] == ["Godot:QuestData:summary", "Godot:QuestData:data.hint",
                                               "Godot:QuestData:tags[]"]
 ok("Godot biner: semua string scene/resource dengan kunci Godot:Tipe:properti (script tidak ikut)")
+
+# ---------- bahasa asal Jepang: label Latin bukan bahasa sumber ----------
+for t in ("Q.SAVE", "SETTINGS", "Extra Large", "Default", "EXTERNAL SCRIPTS"):
+    assert P.jelas_bukan_sumber(t, "Jepang"), t
+    assert not P.jelas_bukan_sumber(t, "Inggris"), t
+assert not P.jelas_bukan_sumber("セーブ", "Jepang") and not P.jelas_bukan_sumber("OKボタン", "Jepang")
+assert P.jelas_bukan_sumber("설정", "Jepang") and not P.jelas_bukan_sumber("설정", "Korea")
+ok("bahasa asal Jepang/Korea/Mandarin: teks hanya huruf Latin dianggap bahasa lain (Q.SAVE, Extra Large)")
+
+# ---------- Cek mutu: pilih banyak -> biarkan asli / terjemahkan ulang ----------
+prk = P.Proyek(os.path.join(R, "GamePilih"))
+prk.engine = "MV"
+es = [dict(P.entri("data/System.json", f"p{i}", t), translation=tl, kind="ui", id=f"x{i}")
+      for i, (t, tl) in enumerate([("Q.SAVE", "CEPAT"), ("Extra Large", "San"), ("こんにちは", "Halo")])]
+P.simpan_teks(prk, {"engine": "MV", "varian": "", "entries": es})
+r = P.biarkan_asli_pilihan(prk, ["x0", "x1"])
+assert r == {"baris": 2, "kamus": 2}, r
+d = P.muat_entries(prk)["entries"]
+byid = {e["id"]: e for e in d}
+assert byid["x0"]["translation"] == "Q.SAVE" and byid["x0"]["tanda"] == "kunci" and byid["x2"]["translation"] == "Halo"
+kam = open(P.file_jangan_terjemah(prk), encoding="utf-8").read()
+assert "Q.SAVE" in kam and "Extra Large" in kam
+dipanggil = []
+asli_terjemah = P.terjemah
+P.terjemah = lambda pr, paksa=None, alasan=None: dipanggil.append(sorted(paksa))
+assert P.ulang_pilihan(prk, ["x2", "tidak-ada"]) == 1
+P.terjemah = asli_terjemah
+assert dipanggil == [[[e["id"] for e in d].index("x2")]], dipanggil
+ok("Cek mutu pilih banyak: biarkan asli (+kamus) dan terjemahkan ulang hanya baris terpilih")
 print("LULUS tes_ai_pilah")

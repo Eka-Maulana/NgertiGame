@@ -659,6 +659,11 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
   - **Uji muat setelah Inject**: file aset yang berisi terjemahan dari field tambahan AI dibuka lagi dari disk (XOR/WebGL dibuka, UnityPy memuat ulang) dan tiap objek yang diubah dibaca. Bila gagal, file disuntik ulang dari salinan asli tanpa field tambahan itu, field-nya ditandai `lewati` dan masuk kamus. Game tidak dijalankan: memutar game Unity di latar belakang HP tidak bisa dilakukan, jadi yang diuji adalah pembacaan aset seperti saat dimuat.
   - **Pustaka bersama** (`_kerja/_pustaka/unity_field.json`): field yang disepakati dua model sebagai `teknis`, dan field tambahan AI yang lolos Inject dan uji muat, dipakai untuk game lain dengan kelas skrip yang sama tanpa bertanya ke AI. Kelompok tanpa kelas skrip (`MonoBehaviour:`) tidak dibagi.
 
+### Bahasa asal dan Cek mutu pilih banyak
+
+- Dengan bahasa asal dipilih (penyaringan aktif), baris yang jelas bukan bahasa itu dibiarkan asli. Untuk bahasa asal beraksara sendiri (Jepang, Korea, Mandarin), teks yang hanya berhuruf Latin juga dianggap bahasa lain, termasuk label pendek seperti `Q.SAVE`, `SETTINGS`, `Extra Large` yang dulu terdeteksi "tidak jelas" lalu ikut diterjemahkan. Terjemahan lama baris seperti itu dikembalikan ke teks asli saat Terjemahkan berikutnya. Suntingan manual dan baris yang ditandai **Bukan bahasa lain** tidak disentuh.
+- **Cek mutu**: tiap kelompok punya **Pilih beberapa** → centang kalimat atau **Pilih semua** (kalimat yang tampil, maks 80 per kelompok), lalu **Terjemahkan ulang** atau **Biarkan asli**. Biarkan asli menandai baris "jangan diterjemahkan" dan menambahkan teksnya ke kamus jangan diterjemahkan game ini.
+
 ### Kamus jangan diterjemahkan (semua engine)
 
 `jangan_terjemah.txt` di folder kerja game, ditambah kamus bersama `_kerja/_pustaka/jangan_terjemah.txt` untuk semua game. Dicek paling awal saat Ekstrak: yang cocok tidak diambil, jadi tidak pernah dikirim ke penerjemah. Untuk Unity dan Godot juga diblokir saat Inject. Satu isi per baris, `#` = catatan:

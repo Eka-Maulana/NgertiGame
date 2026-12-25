@@ -1725,6 +1725,7 @@ function kartuLanjut(){
   if(a[0]==="gambar_buat"){folder=a[1];p="gbuat"}
   else if(a[0]==="pilihan"&&Array.isArray(a[1])){folder=a[1][0];p=a[1][1]}
   else if(a[0]==="ulang_terbaik"&&Array.isArray(a[1])){folder=a[1][0];p="ulang"}
+  else if(a[0]==="ulang_pilihan"&&Array.isArray(a[1])){folder=a[1][0];p="ulang"}
   if(!folder||!SARAN_PROSES[p]) return false;
   let s;try{s=oct("status",[folder])}catch(e){return false}
   const f=[...new Set(SARAN_PROSES[p](s))].map(gf).filter(x=>gfBoleh(x,s)).slice(0,4);
@@ -2243,7 +2244,8 @@ function tampilMutu(s,d){
   d.kelompok.forEach((g,gi)=>{
     h+='<details class="kartu mkel'+(g.kode==="kode"?" wr":"")+'" data-kk="'+esc(g.kode)+'"'+(d.kelompok.length===1||(S.mutuBuka||{})[g.kode]?" open":"")+'><summary><span class="n">'+g.jumlah+'</span><span class="t"><b>'+esc(g.judul)+'</b><div class="mut kecil">'+esc(g.ket)+'</div></span>'+ik("kanan",18)+'</summary><div class="isi">'+
       (ulang(g.kode)?'<button class="btn lebar" data-ulang="'+esc(g.kode)+'" style="margin-bottom:6px">'+ik("kilat",18)+'Terjemahkan ulang '+g.jumlah+' kalimat ini dengan AI</button>':'')+
-      g.item.map((x,i)=>'<div class="mbar" data-g="'+gi+'" data-i="'+i+'"><div class="o">'+esc(x.asli)+'</div><div class="tl">→ '+esc(x.tl||"(kosong)")+'</div>'+(x.cat?'<div class="c">'+esc(x.cat)+'</div>':'')+'</div>').join("")+
+      '<div class="baris mpilih" data-pb="'+gi+'" style="margin-bottom:6px"><button class="btn" data-pmode="'+gi+'">Pilih beberapa</button></div>'+
+      g.item.map((x,i)=>'<div class="mbar" data-g="'+gi+'" data-i="'+i+'"><div class="o"><input type="checkbox" class="mcek" data-cg="'+gi+'" data-ci="'+i+'" style="display:none;width:20px;height:20px;vertical-align:middle;margin:0 8px 0 0">'+esc(x.asli)+'</div><div class="tl">→ '+esc(x.tl||"(kosong)")+'</div>'+(x.cat?'<div class="c">'+esc(x.cat)+'</div>':'')+'</div>').join("")+
       (g.jumlah>g.item.length?'<div class="mut kecil" style="padding-top:8px">…dan '+(g.jumlah-g.item.length)+' lainnya. Betulkan yang ini dulu lalu buka lagi.</div>':'')+'</div></details>';
   });
   h+='<div class="judulb"><span>Perbaikan cepat</span></div>';
@@ -2252,7 +2254,30 @@ function tampilMutu(s,d){
   h+='<div class="mut kecil">Kelompok <b>Kode game berbeda</b> harus dibetulkan sendiri di editor: kode seperti <code>\\C[2]</code> atau <code>\\N[1]</code> harus sama persis dengan teks asli.</div>';
   $("rIsi").innerHTML='<div id="mutuIsi" data-game="'+esc(S.game)+'">'+h+'</div>';
   $("rIsi").querySelectorAll("details[data-kk]").forEach(el=>el.ontoggle=()=>{S.mutuBuka=S.mutuBuka||{};S.mutuBuka[el.getAttribute("data-kk")]=el.open});
-  $("rIsi").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const g=d.kelompok[+b.getAttribute("data-g")];editCepat(s,g,g.item[+b.getAttribute("data-i")])});
+  /* pilih banyak / pilih semua per kelompok: terjemahkan ulang atau biarkan asli sekaligus */
+  const mode={};
+  const terpilih=gi=>[...$("rIsi").querySelectorAll('.mcek[data-cg="'+gi+'"]:checked')].map(c=>d.kelompok[gi].item[+c.getAttribute("data-ci")]);
+  const barPilih=gi=>{
+    const el=$("rIsi").querySelector('[data-pb="'+gi+'"]'),g=d.kelompok[gi];
+    $("rIsi").querySelectorAll('.mcek[data-cg="'+gi+'"]').forEach(c=>{c.style.display=mode[gi]?"inline-block":"none";if(!mode[gi]) c.checked=false});
+    if(!mode[gi]){el.innerHTML='<button class="btn" data-pmode="'+gi+'">Pilih beberapa</button>';el.querySelector("[data-pmode]").onclick=ev=>{ev.stopPropagation();mode[gi]=true;barPilih(gi)};return}
+    const n=terpilih(gi).length,semua=n===g.item.length;
+    el.innerHTML='<button class="btn" data-psemua>'+(semua?"Batal pilih semua":"Pilih semua ("+g.item.length+")")+'</button>'+
+      (ulang(g.kode)?'<button class="btn p" data-pulang'+(n?'':' disabled')+'>'+ik("kilat",18)+'Terjemahkan ulang ('+n+')</button>':'')+
+      '<button class="btn" data-pasli'+(n?'':' disabled')+'>Biarkan asli ('+n+')</button><button class="btn" data-ptutup>Selesai</button>'+
+      (g.jumlah>g.item.length?'<div class="mut kecil" style="width:100%">Pilih semua hanya mencakup '+g.item.length+' kalimat yang tampil. Untuk semua '+g.jumlah+', pakai tombol Terjemahkan ulang di atas.</div>':'');
+    el.querySelector("[data-psemua]").onclick=ev=>{ev.stopPropagation();$("rIsi").querySelectorAll('.mcek[data-cg="'+gi+'"]').forEach(c=>c.checked=!semua);barPilih(gi)};
+    el.querySelector("[data-ptutup]").onclick=ev=>{ev.stopPropagation();mode[gi]=false;barPilih(gi)};
+    if(el.querySelector("[data-pulang]")) el.querySelector("[data-pulang]").onclick=ev=>{ev.stopPropagation();const x=terpilih(gi);if(x.length) jalankan("ulang_pilihan",[S.game,x.map(y=>y.id)],"Terjemahkan ulang "+x.length+" kalimat terpilih")};
+    el.querySelector("[data-pasli]").onclick=async ev=>{ev.stopPropagation();const x=terpilih(gi);if(!x.length) return;
+      if(!await tanya(x.length+" kalimat dibiarkan seperti aslinya dan masuk kamus jangan diterjemahkan game ini (tidak diambil lagi saat Ambil teks berikutnya).",{ok:"Biarkan asli"})) return;
+      try{const r=oct("mutu_biarkan",[S.game,x.map(y=>y.id)]);pesan(r.baris+" kalimat dibiarkan asli"+(r.kamus?", "+r.kamus+" masuk kamus":"")+". Jalankan langkah 3 agar masuk ke game.");rRuang()}catch(e){kabar(e.message)}};
+  };
+  $("rIsi").querySelectorAll("[data-pmode]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();const gi=+b.getAttribute("data-pmode");mode[gi]=true;barPilih(gi)});
+  $("rIsi").querySelectorAll(".mcek").forEach(c=>c.onclick=ev=>{ev.stopPropagation();barPilih(+c.getAttribute("data-cg"))});
+  $("rIsi").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const gi=+b.getAttribute("data-g");
+    if(mode[gi]){const c=b.querySelector(".mcek");c.checked=!c.checked;barPilih(gi);return}
+    const g=d.kelompok[gi];editCepat(s,g,g.item[+b.getAttribute("data-i")])});
   $("rIsi").querySelectorAll("[data-ulang]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();const k=b.getAttribute("data-ulang");jalankan("istilah",[S.game,"5",[k]],"Terjemahkan ulang: "+d.kelompok.find(g=>g.kode===k).judul)});
   $("rIsi").querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{
     const p=b.getAttribute("data-p");
