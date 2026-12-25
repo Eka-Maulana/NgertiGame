@@ -28,11 +28,18 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di 1.4.2b
+## ✨ Baru di 1.4.3
+
+- 📱 **Menu dalam game muat di layar**: di game hasil porting, menu NgertiGame tidak lagi lebih tinggi dari layar (misalnya HP landscape). Isinya bisa digulir dan tombol **Tutup** selalu terlihat. Panel *Atur kontroler* juga. Buat ulang APK game-nya agar perbaikan ini ikut.
+
+<details>
+<summary><b>Baru di 1.4.2b</b></summary>
 
 - 📲 **Porting langsung dari file asli**: tidak perlu Ambil teks atau terjemahan dulu. Game yang dikunci pembuatnya tetap bisa dijadikan APK, termasuk yang terbungkus `package.nw`, `app.nw`, `app.asar` atau satu `.exe` NW.js.
 - 🧹 **Sisa nama tokoh dibersihkan**: tulisan seperti `Enomoto | 「…」` di kotak dialog dibuang saat terjemah, Poles dan Inject.
 - 📖 **README dan panduan pemula** (juga PDF) diperbarui: mode terjemahan, Poles, mesin Google/DeepL, dan catatan masalah dari dalam game.
+
+</details>
 
 <details>
 <summary><b>Baru di 1.4.2</b></summary>
