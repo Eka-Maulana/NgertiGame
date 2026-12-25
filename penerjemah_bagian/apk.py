@@ -2703,9 +2703,11 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       '.ocg-analog-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255, calc(var(--op, 0.45) * 0.8 + 0.1)); border: 2px solid #fff; position: absolute; top: 37px; left: 37px; pointer-events: none; }',
       '.ocg-act-btn { border-radius: 50%; font-size: 13px; text-align: center; line-height: 1.1; overflow: hidden; }',
       /* panel atur kontroler */
-      '#ocg-atur { position: fixed; inset: 0; background: rgba(6,10,24,0.78); z-index: 100012; display: none; align-items: center; justify-content: center; pointer-events: auto; padding: 12px; }',
+      '#ocg-atur { position: fixed; inset: 0; background: rgba(6,10,24,0.78); z-index: 100012; display: none; align-items: center; justify-content: center; pointer-events: auto; padding: 12px; box-sizing: border-box; }',
       '#ocg-atur.on { display: flex; }',
-      '.ocg-a-kartu { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 16px; padding: 12px; width: 100%; max-width: 420px; max-height: 92vh; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; font-size: 12px; }',
+      '.ocg-a-kartu { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 16px; padding: 12px; width: 100%; max-width: 420px; max-height: 92vh; max-height: 100%; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; font-size: 12px; }',
+      /* baris judul + Tutup menempel di atas saat isi digulir */
+      '.ocg-a-kartu > .ocg-a-kepala { position: sticky; top: -12px; margin: -12px -12px 0; padding: 12px 12px 6px; background: #141d45; z-index: 1; border-radius: 16px 16px 0 0; }',
       '.ocg-a-judul { font-size: 11px; color: #9aa6d6; margin: 10px 0 4px; }',
       '.ocg-a-baris { display: flex; gap: 6px; flex-wrap: wrap; }',
       '.ocg-a-b { flex: 1 1 auto; background: #1e2b63; border: 1px solid #394ea3; color: #fff; border-radius: 10px; padding: 8px 7px; font-size: 12px; font-weight: 700; }',
@@ -2973,7 +2975,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
   }
   function renderAtur() {
     var c = cfg.controller, h = '<div class="ocg-a-kartu">';
-    h += '<div style="display:flex;justify-content:space-between;align-items:center"><b>\uD83D\uDD79 Atur kontroler</b>' +
+    h += '<div class="ocg-a-kepala" style="display:flex;justify-content:space-between;align-items:center"><b>\uD83D\uDD79 Atur kontroler</b>' +
       '<button type="button" class="ocg-a-b ocg-a-kecil" data-a="tutup">Tutup</button></div>';
     if (pilihUntuk !== null) {
       h += '<div class="ocg-a-judul">' + (pilihUntuk < 0 ? 'Tombol baru meniru tombol PC:' : 'Ganti tombol PC untuk "' + esc(cfg.buttons[pilihUntuk].label) + '":') + '</div>';

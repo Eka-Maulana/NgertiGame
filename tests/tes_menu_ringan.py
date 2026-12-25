@@ -512,6 +512,11 @@ $('ocg-menu-btn').click(); $('ocg-m-sembunyi').click();
 cek($('ocg-menu-btn').classList.contains('sembunyi') && $('ocg-m-sembunyi').textContent === 'Tampilkan tombol menu', 'tombol menu disembunyikan');
 cek(/pojok kiri atas/.test($('ocg-m-pesan').textContent) && JSON.parse(toko.ocg_menu_v1).tombol === false, 'pesan cara membuka lagi');
 cek($('ocg-btn-menu').style.display === 'inline-block', 'tombol Menu muncul di bar gamepad');
+// menu lebih tinggi dari layar (landscape): tinggi kartu dibatasi, isi bisa digulir, Tutup di luar bagian yang digulir
+const gayaMenu = doc.head.children.map(x => x.textContent || '').join('\n');
+cek(/\.ocg-m-kartu \{[^}]*max-height: 100%[^}]*flex-direction: column/.test(gayaMenu) && /\.ocg-m-isi \{[^}]*overflow-y: auto/.test(gayaMenu), 'kartu menu dibatasi setinggi layar dan isinya bisa digulir');
+cek(/\.ocg-a-kartu \{[^}]*max-height: 100%/.test(gayaMenu) && /\.ocg-a-kepala \{[^}]*position: sticky/.test(gayaMenu), 'panel atur kontroler: Tutup menempel di atas');
+cek(/ocg-m-kepala[\s\S]*ocg-m-tutup[\s\S]*ocg-m-isi/.test(MENU), 'tombol Tutup di kepala menu, di luar isi yang digulir');
 $('ocg-m-tutup').click(); cek(!$('ocg-menu-panel').classList.contains('on'), 'menu ditutup');
 $('ocg-menu-btn').click(); cek($('ocg-menu-panel').classList.contains('on'), 'pojok kiri atas tetap membuka menu');
 $('ocg-m-tutup').click();
