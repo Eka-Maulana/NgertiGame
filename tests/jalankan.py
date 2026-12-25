@@ -113,4 +113,10 @@ if jalan("tes_project_packer.py", os.path.join(kerja, "_project_packer"))[0]:
     sys.exit("GAGAL: tes_project_packer")
 if jalan("tes_external_tool_runner.py", os.path.join(kerja, "_external_tool_runner"))[0]:
     sys.exit("GAGAL: tes_external_tool_runner")
+# modul core/ (pipeline teks polos, arsip polos, integrasi, text_clean): unittest dengan fixture dummy
+r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", os.path.join("tests", "core"), "-t", "."],
+                   cwd=os.path.dirname(D), capture_output=True, text=True)
+print((r.stdout + r.stderr)[-6000:])
+if r.returncode:
+    sys.exit("GAGAL: tests/core")
 print("LULUS")
