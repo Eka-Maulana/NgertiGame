@@ -590,6 +590,8 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
   - Teks scene yang ternyata kunci tabel (mis. `MENU_START`) tidak diterjemahkan dua kali; isinya diterjemahkan lewat tabel.
 - **Tidak ikut**: teks yang ditulis langsung di skrip `.gd/.gdc`, dan pck terenkripsi atau resource terkompresi (RSCC).
 - **Inject**: pck dibangun ulang dari salinan asli di `_asli/`. Pulihkan (menu 4) mengembalikan pck asli.
+- **AI memilah teks per properti** (`ai_pilah`, sama dengan Unity di bagian 13): string scene dan resource (`.tscn/.tres`, `.scn/.res`) dikelompokkan per `Godot:<tipe node atau resource>:<properti>` (mis. `Godot:Label:text`, `Godot:QuestData:lines.hint`; tipe resource memakai `script_class` bila ada, `?` untuk node turunan). Prinsip dua penilai, kalau ragu lewati, cache per game, pustaka bersama dan kamus jangan diterjemahkan sama persis dengan Unity. Tabel terjemahan, JSON dan file dialog tidak dinilai. Uji muat: file hasil Inject dibaca ulang dan tiap terjemahan dari properti tambahan AI harus terbaca kembali. Bila gagal, file ditulis tanpa kelompok AI itu (terjemahan lain di file yang sama tetap masuk) dan kelompoknya masuk kamus.
+- **GameMaker dan Unreal tidak dinilai AI per field**: tabel teks GameMaker (STRG) tidak menyimpan nama field atau objek pemakainya, jadi tidak ada kelompok untuk dinilai. `.locres` Unreal berisi teks tampilan saja. Kamus jangan diterjemahkan tetap berlaku untuk keduanya.
 
 ---
 
@@ -648,18 +650,18 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
   | `ignore_text: <regex>` | Abaikan baris yang cocok dengan regex Python. |
 
   Baris dari ekstrak lama yang kini ditolak aturan dicatat saat Inject sebagai `diblokir aturan_unity.txt (...)` dan teks aslinya dipakai.
-- **AI memilah teks per jalur field** (`unity_ai_pilah`, bawaan aktif, butuh key AI). Saat Ekstrak, teks MonoBehaviour dikelompokkan per jalur field `Kelas:jalur` (mis. `DialogueData:lines[].text`; kelas dari MonoScript, indeks larik disamakan). AI menilai tiap kelompok dari 8 contoh nilainya: `kalimat`, `nama`, `ui`, atau `teknis`, dengan tingkat yakin. AI tidak pernah melihat byte aset, dan satu keputusan berlaku untuk seluruh kelompok. Yang dinilai: field yang sudah diambil aturan lama, dan field yang aturan lama lewati tapi isinya berbentuk kalimat (ada spasi atau berhuruf Jepang/Cina/Korea; id, jalur, GUID dan kode tidak ikut). Tabel lokalisasi, skrip Naninovel, komponen teks UI, teks di kode dan TextAsset tidak dinilai.
-  - Field baru diambil hanya bila penilai pertama yakin `kalimat` (>= `unity_ai_yakin`, bawaan 80) atau dua model berbeda sama-sama menilai `kalimat`. Nama dan label tidak pernah ditambah otomatis karena sering dipakai kode sebagai kunci. Selain itu field dilewati.
+- **AI memilah teks per jalur field** (`ai_pilah`, bawaan aktif, butuh key AI; juga untuk Godot, lihat bagian 11). Saat Ekstrak, teks MonoBehaviour dikelompokkan per jalur field `Kelas:jalur` (mis. `DialogueData:lines[].text`; kelas dari MonoScript, indeks larik disamakan). AI menilai tiap kelompok dari 8 contoh nilainya: `kalimat`, `nama`, `ui`, atau `teknis`, dengan tingkat yakin. AI tidak pernah melihat byte aset, dan satu keputusan berlaku untuk seluruh kelompok. Yang dinilai: field yang sudah diambil aturan lama, dan field yang aturan lama lewati tapi isinya berbentuk kalimat (ada spasi atau berhuruf Jepang/Cina/Korea; id, jalur, GUID dan kode tidak ikut). Tabel lokalisasi, skrip Naninovel, komponen teks UI, teks di kode dan TextAsset tidak dinilai.
+  - Field baru diambil hanya bila penilai pertama yakin `kalimat` (>= `ai_pilah_yakin`, bawaan 80) atau dua model berbeda sama-sama menilai `kalimat`. Nama dan label tidak pernah ditambah otomatis karena sering dipakai kode sebagai kunci. Selain itu field dilewati.
   - Field yang sudah diambil dibuang hanya bila dua model sama-sama menilai `teknis`. Kalau ragu, keputusan aturan lama dipakai.
   - Di dalam kelompok yang diambil, nilai yang berupa jalur, GUID atau kode tetap disaring.
   - Tanpa key AI atau bila AI gagal, hasil sama persis dengan tanpa fitur ini. Waktu tunggu limit AI saat Ekstrak dibatasi sekitar 2 menit per permintaan.
-  - Keputusan disimpan di `unity_ai_pilah.json` (folder kerja game), jadi Ambil teks berikutnya tidak memakai kuota lagi. **Nilai ulang** di Opsi & aturan ambil teks menghapusnya.
+  - Keputusan disimpan di `ai_pilah.json` (folder kerja game), jadi Ambil teks berikutnya tidak memakai kuota lagi. **Nilai ulang** di Opsi & aturan ambil teks menghapusnya.
   - **Uji muat setelah Inject**: file aset yang berisi terjemahan dari field tambahan AI dibuka lagi dari disk (XOR/WebGL dibuka, UnityPy memuat ulang) dan tiap objek yang diubah dibaca. Bila gagal, file disuntik ulang dari salinan asli tanpa field tambahan itu, field-nya ditandai `lewati` dan masuk kamus. Game tidak dijalankan: memutar game Unity di latar belakang HP tidak bisa dilakukan, jadi yang diuji adalah pembacaan aset seperti saat dimuat.
   - **Pustaka bersama** (`_kerja/_pustaka/unity_field.json`): field yang disepakati dua model sebagai `teknis`, dan field tambahan AI yang lolos Inject dan uji muat, dipakai untuk game lain dengan kelas skrip yang sama tanpa bertanya ke AI. Kelompok tanpa kelas skrip (`MonoBehaviour:`) tidak dibagi.
 
 ### Kamus jangan diterjemahkan (semua engine)
 
-`jangan_terjemah.txt` di folder kerja game, ditambah kamus bersama `_kerja/_pustaka/jangan_terjemah.txt` untuk semua game. Dicek paling awal saat Ekstrak: yang cocok tidak diambil, jadi tidak pernah dikirim ke penerjemah. Untuk Unity juga diblokir saat Inject. Satu isi per baris, `#` = catatan:
+`jangan_terjemah.txt` di folder kerja game, ditambah kamus bersama `_kerja/_pustaka/jangan_terjemah.txt` untuk semua game. Dicek paling awal saat Ekstrak: yang cocok tidak diambil, jadi tidak pernah dikirim ke penerjemah. Untuk Unity dan Godot juga diblokir saat Inject. Satu isi per baris, `#` = catatan:
 
 | Isi | Arti |
 |---|---|

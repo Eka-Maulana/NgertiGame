@@ -81,8 +81,8 @@ DEFAULT = {
     "unity_streaming_assets": True,    # Unity: file teks di StreamingAssets (.json/.csv/.xml/.txt/.bytes/...), encoding dipertahankan
     "godot_semua_bahasa": True,        # Godot: tabel terjemahan bahasa lain ikut diisi (game ikut bahasa HP / pilihan bahasa)
     "unity_teks_kode": True,      # Unity IL2CPP: ambil kalimat dari string literal global-metadata.dat (teks di kode)
-    "unity_ai_pilah": True,       # Unity: AI menilai per jalur field mana kalimat & mana kode (dua penilai, ragu = lewati)
-    "unity_ai_yakin": 80,         # Unity AI pilah: batas yakin (0-100) penilai pertama sebelum minta pendapat model kedua
+    "ai_pilah": True,             # Unity & Godot: AI menilai per jalur field mana kalimat & mana kode (dua penilai, ragu = lewati)
+    "ai_pilah_yakin": 80,         # AI pilah: batas yakin (0-100) penilai pertama sebelum minta pendapat model kedua
     "verifikasi_pasca_kompilasi": True,  # cek APK hasil (perataan .so/arsc, tanda tangan) setelah dibuat
     "batas_ruang_kosong_gb": 2.0,  # peringatan bila sisa ruang setelah proses besar di bawah angka ini (GB)
     "auto_arsip_proyek_hari": 30,  # proyek tidak disentuh lebih dari N hari dengan progres < 10% = terbengkalai

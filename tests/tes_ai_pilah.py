@@ -1,6 +1,6 @@
-"""Uji AI pemilah teks Unity per jalur field + kamus jangan diterjemahkan + uji muat setelah Inject.
+"""Uji AI pemilah teks per jalur field (Unity & Godot) + kamus jangan diterjemahkan + uji muat setelah Inject.
 AI ditiru (tanpa internet): penilai pertama dan kedua menjawab dari tabel di bawah.
-Pakai: python tests/tes_unity_ai_pilah.py <folder_kerja>"""
+Pakai: python tests/tes_ai_pilah.py <folder_kerja>"""
 import os, sys, json, shutil
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
@@ -111,7 +111,7 @@ assert "Go to the bakery today" in asli, "dua model sepakat kalimat"
 assert "Assets/Art/x.png" not in asli, "pencilan jalur file tidak ikut"
 assert "idle loop" not in asli and "Old Man" not in asli and "goto scene two" not in asli
 assert all(x.get("ai_pilah") for x in hasil if x["file"].endswith("::20"))
-assert not any("ai_kunci" in x for x in hasil)
+assert all(P.kunci_ai(x) or x["file"].endswith("::11") for x in hasil)
 n_awal = len(PANGGIL)
 assert n_awal == 2 and PANGGIL[1][0], "satu panggilan penilai pertama + satu panggilan penilai kedua"
 assert "Dlg:lines[].text" not in PANGGIL[1][1], "kelompok yakin tidak dikirim ke penilai kedua"
@@ -288,8 +288,122 @@ ori = sorted(x["original"] for x in hasilU)
 assert ori == ["An old tale of kings", "Hello there friend", "See you tomorrow", "The river runs east"], ori
 assert all(x.get("kelas") == "BabScript" for x in hasilU)
 assert {x.get("ai_pilah") for x in hasilU} == {None, "BabScript:lines[].lore"}
-P.SET["unity_ai_pilah"] = False
+P.SET["ai_pilah"] = False
 assert sorted(x["original"] for x in P.unity_ekstrak(prU)) == ["Hello there friend", "See you tomorrow"]
-P.SET["unity_ai_pilah"] = True
+P.SET["ai_pilah"] = True
 ok("Ambil teks Unity: field 'lore' ditambah AI, 'voice' (teknis) tidak; dimatikan = seperti dulu")
-print("LULUS tes_unity_ai_pilah")
+
+# ---------- Godot: resource teks (.tscn / .tres) di folder lepas ----------
+g = os.path.join(R, "GameGd")
+os.makedirs(os.path.join(g, "scenes"))
+os.makedirs(os.path.join(g, "data"))
+open(os.path.join(g, "project.binary"), "wb").write(b"ECFG\0\0\0\0")
+MENU = """[gd_scene load_steps=2 format=3]
+
+[node name="Root" type="Control"]
+
+[node name="Title" type="Label" parent="."]
+text = "Welcome to the village"
+
+[node name="Npc" type="Node2D" parent="."]
+anim_name = "walk cycle left"
+metadata/bio = "A quiet farmer who loves rain"
+"""
+QUEST = """[gd_resource type="Resource" script_class="QuestData" load_steps=2 format=3]
+
+[resource]
+title_key = "quest_01"
+summary = "Bring three apples to the mayor"
+lines = {"hint": "Look near the old well", "sfx": "door creak loud"}
+"""
+open(os.path.join(g, "scenes", "menu.tscn"), "w", encoding="utf-8").write(MENU)
+open(os.path.join(g, "data", "quest.tres"), "w", encoding="utf-8").write(QUEST)
+kunci = {x[3] for x in P.gd_tscn_semua(QUEST)} | {x[3] for x in P.gd_tscn_semua(MENU)}
+assert {"Godot:QuestData:summary", "Godot:QuestData:lines.hint", "Godot:Label:text", "Godot:Node2D:anim_name",
+        "Godot:Node2D:metadata/bio"} <= kunci, kunci
+prg = P.Proyek(g)
+prg.engine, prg.root, prg.kemasan = "GODOT", g, None
+J1.clear()
+J2.clear()
+J1.update({"Godot:Label:text": ("ui", 95), "Godot:QuestData:summary": ("kalimat", 96),
+           "Godot:QuestData:lines.hint": ("kalimat", 90), "Godot:Node2D:metadata/bio": ("kalimat", 94),
+           "Godot:Node2D:anim_name": ("teknis", 97), "Godot:QuestData:lines.sfx": ("teknis", 70)})
+J2.update({"Godot:QuestData:lines.sfx": ("teknis", 80)})
+PANGGIL.clear()
+es = P.godot_ekstrak(prg)
+ori = {x["original"]: x for x in es}
+assert set(ori) == {"Welcome to the village", "Bring three apples to the mayor", "Look near the old well",
+                    "A quiet farmer who loves rain"}, set(ori)
+assert ori["A quiet farmer who loves rain"].get("ai_pilah") == "Godot:Node2D:metadata/bio"
+assert any("Godot" in p for _, p in PANGGIL)
+jt_g = open(P.file_jangan_terjemah(prg), encoding="utf-8").read()
+assert "field: Godot:Node2D:anim_name" in jt_g and "field: Godot:QuestData:lines.sfx" in jt_g
+ok("Godot: properti kalimat ditambah AI (metadata/bio), properti teknis (anim_name, sfx) masuk kamus")
+
+tl = {"Welcome to the village": "Selamat datang di desa", "Bring three apples to the mayor": "Bawa tiga apel ke wali kota",
+      "Look near the old well": "Cari di dekat sumur tua", "A quiet farmer who loves rain": "Petani pendiam pencinta hujan"}
+for x in es:
+    x["translation"] = tl[x["original"]]
+lap = P.Laporan()
+n = P.godot_inject(prg, es, lap)
+menu = open(os.path.join(g, "scenes", "menu.tscn"), encoding="utf-8").read()
+assert n == 2 and "Petani pendiam pencinta hujan" in menu and "Selamat datang di desa" in menu, menu
+assert 'anim_name = "walk cycle left"' in menu
+assert json.load(open(P.file_pustaka_field(), encoding="utf-8"))["Godot:Node2D:metadata/bio"]["keputusan"] == "ambil"
+ok("Godot Inject: teks tambahan AI masuk, lolos uji muat, jadi pustaka terbukti")
+
+# uji muat gagal hanya bila ada teks AI -> file tetap ditulis tanpa kelompok AI
+for p_, isi in (("scenes/menu.tscn", MENU), ("data/quest.tres", QUEST)):
+    open(os.path.join(g, *p_.split("/")), "w", encoding="utf-8").write(isi)
+asli_bangun = P._gd_bangun
+
+
+def bangun_rusak(rel, data, daftar, lap, tabel):
+    if any(e.get("ai_pilah") for e, _ in daftar):
+        raise ValueError("uji muat: tiruan rusak")
+    return asli_bangun(rel, data, daftar, lap, tabel)
+
+
+P._gd_bangun = bangun_rusak
+lap = P.Laporan()
+P.godot_inject(prg, es, lap)
+P._gd_bangun = asli_bangun
+menu = open(os.path.join(g, "scenes", "menu.tscn"), encoding="utf-8").read()
+assert "Selamat datang di desa" in menu and "A quiet farmer who loves rain" in menu, menu
+assert any("kelompok AI dibatalkan" in x[2] for x in lap.dilewati)
+c = json.load(open(P.file_ai_pilah(prg), encoding="utf-8"))["kelompok"]["Godot:Node2D:metadata/bio"]
+assert c["keputusan"] == "lewati" and c["sumber"] == "uji_muat"
+ok("Godot: uji muat gagal -> kelompok AI dibatalkan, terjemahan lain di file yang sama tetap masuk")
+
+# kamus berlaku saat Inject Godot juga
+P.simpan_jangan_terjemah(P.file_jangan_terjemah(prg), "Welcome to the village\n")
+open(os.path.join(g, "scenes", "menu.tscn"), "w", encoding="utf-8").write(MENU)
+lap = P.Laporan()
+P.godot_inject(prg, [x for x in es if x["file"] == "scenes/menu.tscn"], lap)
+assert "Welcome to the village" in open(os.path.join(g, "scenes", "menu.tscn"), encoding="utf-8").read()
+assert any("kamus jangan diterjemahkan" in x[2] for x in lap.dilewati)
+ok("Godot Inject: teks di kamus jangan diterjemahkan diblokir")
+
+# Godot biner: PackedScene + resource lain (struktur tiruan seperti hasil GdRes)
+class RsTiruan:
+    def __init__(self, res):
+        self.res = res
+
+
+def sv(t, a):
+    return ("s", t, 0, a + len(t), a)
+
+
+bundled = ("dict", [(("s", "names"), ("sarr", [sv("Npc", 0), sv("Label", 0), sv("text", 0), sv("anim", 0)])),
+                    (("s", "variants"), ("arr", [sv("Hello friend", 10), sv("walk loop", 40)])),
+                    (("s", "nodes"), ("ints", [-1, -1, 1, 0, -1, 2, 2, 0, 3, 1, 0])),
+                    (("s", "node_count"), ("int", 1))])
+rs_s = RsTiruan([("PackedScene", [("_bundled", bundled)], "")])
+assert P.gd_scene_semua(rs_s) == [(10, 22, "Hello friend", "Godot:Label:text"), (40, 49, "walk loop", "Godot:Label:anim")]
+rs_r = RsTiruan([("QuestData", [("script", sv("res://q.gd", 0)), ("summary", sv("Bring it home", 1)),
+                                ("data", ("dict", [(("s", "hint"), sv("Near the well", 30))])),
+                                ("tags", ("sarr", [sv("red fox", 50)]))], "")])
+assert [x[3] for x in P.gd_res_semua(rs_r)] == ["Godot:QuestData:summary", "Godot:QuestData:data.hint",
+                                              "Godot:QuestData:tags[]"]
+ok("Godot biner: semua string scene/resource dengan kunci Godot:Tipe:properti (script tidak ikut)")
+print("LULUS tes_ai_pilah")

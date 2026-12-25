@@ -1,10 +1,11 @@
-# Bagian dari penerjemah.py (unity_ai_pilah). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
+# Bagian dari penerjemah.py (ai_pilah). Jangan diimpor sendiri: penerjemah.py menjalankan semua berkas
 # di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
 # sebelumnya langsung bisa dipakai.
 # ==========================================================
-# UNITY: AI MEMILAH TEKS PER JALUR FIELD + KAMUS JANGAN DITERJEMAHKAN
+# AI MEMILAH TEKS PER JALUR FIELD (Unity, Godot) + KAMUS JANGAN DITERJEMAHKAN (semua engine)
 # ==========================================================
-# Teks MonoBehaviour dikelompokkan per jalur field (Kelas:jalur, mis. DialogueData:lines[].text). AI menilai
+# Teks dikelompokkan per jalur field: Unity "Kelas:jalur" (mis. DialogueData:lines[].text), Godot
+# "Godot:Tipe:properti" (mis. Godot:Label:text, Godot:Resource:lines.text). AI menilai
 # KELOMPOK dari beberapa contoh nilainya (kalimat / nama / ui / teknis), bukan baris satu per satu, lalu satu
 # keputusan berlaku untuk semua isi kelompok. AI tidak pernah melihat byte aset.
 #
@@ -15,10 +16,10 @@
 #  - kelompok yang SUDAH diambil aturan lama: dibuang hanya bila dua model sama-sama menilai "teknis". Kalau ragu,
 #    keputusan aturan lama dipakai (tidak mengurangi teks yang sekarang sudah diterjemahkan).
 #  - tanpa key AI / AI gagal: hasil sama persis dengan sebelum fitur ini ada.
-# Keputusan disimpan per game (unity_ai_pilah.json) dan, bila terbukti, di pustaka bersama untuk game lain.
+# Keputusan disimpan per game (ai_pilah.json) dan, bila terbukti, di pustaka bersama untuk game lain.
 # Field yang dinilai teknis ditulis ke kamus jangan diterjemahkan (jangan_terjemah.txt) yang bisa diedit.
 KAT_AI = ("kalimat", "nama", "ui", "teknis")
-REL_AI_PILAH = "unity_ai_pilah.json"
+REL_AI_PILAH = "ai_pilah.json"
 DIR_PUSTAKA = os.path.join(KERJA, "_pustaka")
 AI_PILAH_BATCH = 20
 AI_PILAH_MAKS_KELOMPOK = 400
@@ -113,7 +114,7 @@ def jangan_terjemah_tolak(jt, e, kunci=None):
         if rx.search(asli):
             return f"kamus jangan diterjemahkan ({pola[:40]})"
     if jt["field"]:
-        k = kunci if kunci is not None else unity_kunci_field(e)
+        k = kunci if kunci is not None else kunci_ai(e)
         if k and k in jt["field"]:
             return f"kamus jangan diterjemahkan (field {k})"
     return None
@@ -179,6 +180,11 @@ def _jalur_umum(jalur):
         else:
             out += ("." if out else "") + str(k)
     return out
+
+
+def kunci_ai(e):
+    """Kunci kelompok entri: diisi engine saat Ekstrak (ai_kunci, mis. Godot) atau dihitung (Unity)."""
+    return e.get("ai_kunci") or unity_kunci_field(e)
 
 
 def unity_kunci_field(e):
@@ -256,7 +262,7 @@ def kelompokkan_field(entries):
     """-> {kunci: [entri]} untuk entri yang punya kunci field."""
     per = {}
     for e in entries:
-        k = e.get("ai_kunci") or unity_kunci_field(e)
+        k = kunci_ai(e)
         if k:
             per.setdefault(k, []).append(e)
     return per
@@ -273,15 +279,19 @@ def contoh_kelompok(es, n=AI_PILAH_CONTOH):
 
 
 # ---------------- penilai AI ----------------
-def _prompt_pilah(kelompok, bahasa):
+KET_KUNCI = {"Unity": "jalur field (Kelas:jalur)",
+             "Godot": "jalur properti (Godot:Tipe node atau resource:properti, '?' = tipe tidak diketahui)"}
+
+
+def _prompt_pilah(kelompok, bahasa, engine="Unity"):
     baris = []
     for i, (k, n, contoh) in enumerate(kelompok, 1):
         baris.append(f"{i}| {k} | {n} string")
         for c in contoh:
             c = re.sub(r"\s+", " ", c).strip()
             baris.append("   - " + json.dumps(c[:120] + ("…" if len(c) > 120 else ""), ensure_ascii=False))
-    return ("Kamu memeriksa isi field di aset game Unity sebelum diterjemahkan. Tiap kelompok berisi jalur field "
-            "(Kelas:jalur), jumlah string, dan contoh nilainya. Tentukan jenis kelompok:\n"
+    return (f"Kamu memeriksa isi field di aset game {engine} sebelum diterjemahkan. Tiap kelompok berisi "
+            f"{KET_KUNCI.get(engine, 'jalur field')}, jumlah string, dan contoh nilainya. Tentukan jenis kelompok:\n"
             "kalimat = dialog, cerita, deskripsi, pesan, atau teks lain yang dibaca pemain\n"
             "nama = nama tokoh, benda, atau tempat yang tampil di layar\n"
             "ui = label tombol atau menu yang tampil di layar\n"
@@ -308,14 +318,14 @@ def ada_key_ai():
                 or SET.get("openrouter_keys") or SET.get("penyedia_lain"))
 
 
-def nilai_kelompok_ai(kelompok, bahasa, hindari=None):
+def nilai_kelompok_ai(kelompok, bahasa, hindari=None, engine="Unity"):
     """kelompok: [(kunci, jumlah, contoh)] -> ({kunci: (jenis, yakin, model)}, model_terpakai). Gagal -> {}.
     Waktu tunggu limit dibatasi pendek: Ambil teks tidak boleh tertahan lama hanya karena kuota AI sedang penuh."""
     hasil, dipakai = {}, set()
     lama = {k: SET.get(k) for k in ("maks_panggil", "maks_tunggu", "maks_tunggu_macet")}
     SET.update({"maks_panggil": 150, "maks_tunggu": 90, "maks_tunggu_macet": 60})
     try:
-        return _nilai_kelompok_ai(kelompok, bahasa, hindari, hasil, dipakai)
+        return _nilai_kelompok_ai(kelompok, bahasa, hindari, hasil, dipakai, engine)
     finally:
         for k, v in lama.items():
             if v is None:
@@ -324,11 +334,11 @@ def nilai_kelompok_ai(kelompok, bahasa, hindari=None):
                 SET[k] = v
 
 
-def _nilai_kelompok_ai(kelompok, bahasa, hindari, hasil, dipakai):
+def _nilai_kelompok_ai(kelompok, bahasa, hindari, hasil, dipakai, engine="Unity"):
     for a in range(0, len(kelompok), AI_PILAH_BATCH):
         pot = kelompok[a:a + AI_PILAH_BATCH]
         try:
-            teks, label, st = panggil_ai(_prompt_pilah(pot, bahasa), suhu=0.1, baris=len(pot),
+            teks, label, st = panggil_ai(_prompt_pilah(pot, bahasa, engine), suhu=0.1, baris=len(pot),
                                          hindari=set(hindari or ()))
         except KeyboardInterrupt:
             raise
@@ -378,8 +388,8 @@ def _ap_baca_json(path, bawaan):
 
 
 def _kunci_bersama(k):
-    """Kunci yang aman dipakai game lain: kelas skrip diketahui (bukan nama umum MonoBehaviour)."""
-    return bool(k) and not k.startswith("MonoBehaviour:")
+    """Kunci yang aman dipakai game lain: kelas skrip / tipe diketahui (bukan MonoBehaviour umum atau '?')."""
+    return bool(k) and not k.startswith(("MonoBehaviour:", "Godot:?:"))
 
 
 def _nama_game(pr):
@@ -387,6 +397,10 @@ def _nama_game(pr):
 
 
 def unity_ai_pilah(pr, entries, calon):
+    return ai_pilah(pr, entries, calon, "Unity")
+
+
+def ai_pilah(pr, entries, calon, engine="Unity"):
     """entries: hasil aturan lama; calon: entri dari field yang tidak diambil (bertanda ai_kunci).
     -> entries baru (kelompok teknis dibuang, kelompok kalimat dari calon ditambahkan)."""
     jt = baca_jangan_terjemah(pr)
@@ -395,7 +409,7 @@ def unity_ai_pilah(pr, entries, calon):
     simpan = _ap_baca_json(file_ai_pilah(pr), {})
     cache = simpan.get("kelompok") if isinstance(simpan.get("kelompok"), dict) else {}
     pustaka = _ap_baca_json(file_pustaka_field(), {})
-    ambang = int(SET.get("unity_ai_yakin", 80))
+    ambang = int(SET.get("ai_pilah_yakin", 80))
     per_lama = kelompokkan_field(entries)
     per_calon = kelompokkan_field(calon)
     keputusan, sumber = {}, {}
@@ -424,16 +438,16 @@ def unity_ai_pilah(pr, entries, calon):
               "aturan lama.")
         perlu = perlu[:AI_PILAH_MAKS_KELOMPOK]
     nilai1, nilai2 = {}, {}
-    if perlu and SET.get("unity_ai_pilah", True) and ada_key_ai():
+    if perlu and SET.get("ai_pilah", True) and ada_key_ai():
         bahasa = SET.get("bahasa_sumber", "Jepang")
         daftar = [(k, len(per_lama.get(k) or per_calon[k]), contoh_kelompok(per_lama.get(k) or per_calon[k]))
                   for k in perlu]
-        print(f"  [AI pilah] menilai {len(daftar)} kelompok field Unity...")
-        nilai1, model1 = nilai_kelompok_ai(daftar, bahasa)
+        print(f"  [AI pilah] menilai {len(daftar)} kelompok field {engine}...")
+        nilai1, model1 = nilai_kelompok_ai(daftar, bahasa, engine=engine)
         kedua = [x for x in daftar if x[0] in nilai1 and putuskan_kelompok(
             nilai1[x[0]], None, "diambil" if x[0] in per_lama else "calon", ambang) is None]
         if kedua:
-            nilai2, _ = nilai_kelompok_ai(kedua, bahasa, hindari=model1)
+            nilai2, _ = nilai_kelompok_ai(kedua, bahasa, hindari=model1, engine=engine)
         for k in perlu:
             if k not in nilai1:
                 continue                                # AI tidak menjawab: tidak disimpan, dicoba lagi lain kali
@@ -476,7 +490,7 @@ def unity_ai_pilah(pr, entries, calon):
                          if k in per_calon and kp in ("ambil", "lewati")}
     # terapkan
     buang = {k for k, kp in keputusan.items() if kp == "lewati" and k in per_lama}
-    hasil = [e for e in entries if not (unity_kunci_field(e) in buang)]
+    hasil = [e for e in entries if not (kunci_ai(e) in buang)]
     n_tambah = 0
     for k, es in per_calon.items():
         if keputusan.get(k) != "ambil" or k in per_lama:
@@ -487,8 +501,6 @@ def unity_ai_pilah(pr, entries, calon):
             e["ai_pilah"] = k
             hasil.append(e)
             n_tambah += 1
-    for e in hasil:
-        e.pop("ai_kunci", None)
     hit = Counter(keputusan.values())
     try:
         os.makedirs(pr.kerja, exist_ok=True)
@@ -496,7 +508,7 @@ def unity_ai_pilah(pr, entries, calon):
                                          "ringkas": {"ambil": hit.get("ambil", 0), "lewati": hit.get("lewati", 0),
                                                      "ragu": hit.get("ragu", 0), "tetap": hit.get("tetap", 0),
                                                      "ditambah": n_tambah, "dibuang": len(entries) - len(
-                                                         [e for e in entries if unity_kunci_field(e) not in buang])}})
+                                                         [e for e in entries if kunci_ai(e) not in buang])}})
     except OSError:
         pass
     if keputusan:

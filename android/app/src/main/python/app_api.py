@@ -2156,9 +2156,9 @@ def _kamus_jt(pr):
         except OSError:
             return ""
     d = {"jt": baca(P.file_jangan_terjemah(pr)) or P.KEPALA_JT, "jt_bersama": baca(P.file_jangan_terjemah_bersama()) or P.KEPALA_JT}
-    if pr.engine == "UNITY":
+    if pr.engine in ("UNITY", "GODOT"):
         d["ai"] = P.ai_pilah_ringkas(pr)
-        d["ai_aktif"] = bool(P.SET.get("unity_ai_pilah", True))
+        d["ai_aktif"] = bool(P.SET.get("ai_pilah", True))
     return d
 
 
@@ -2198,7 +2198,7 @@ def ekstrak_opsi_simpan(folder, opsi=None, aturan=None, jt=None, jt_bersama=None
     if jt_bersama is not None:
         hasil["jt_bersama"] = P.simpan_jangan_terjemah(P.file_jangan_terjemah_bersama(), jt_bersama)
     if ai_aktif is not None:
-        P.SET["unity_ai_pilah"] = bool(ai_aktif)
+        P.SET["ai_pilah"] = bool(ai_aktif)
         P.simpan_pengaturan()
     if opsi is not None:
         hasil["opsi"] = P.simpan_opsi_ekstrak(pr, opsi)

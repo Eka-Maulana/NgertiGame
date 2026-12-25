@@ -1415,7 +1415,7 @@ function bukaOpsiEkstrak(s){
   const JK={kalimat:"kalimat",nama:"nama",ui:"label UI",teknis:"teknis"}, KP={ambil:"diambil",lewati:"dilewati",ragu:"ragu, dilewati",tetap:"ikut aturan"};
   const vonis=v=>v?(JK[v[0]]||v[0])+" "+v[1]+"%":"";
   let ai="";
-  if(d.unity){
+  if(d.ai){
     const r=(d.ai&&d.ai.ringkas)||{}, g=(d.ai&&d.ai.kelompok)||[];
     ai='<h4 style="margin:14px 2px 6px">AI memilah teks</h4>'+
       '<label class="fol"><input type="checkbox" id="aiAktif"'+(d.ai_aktif?' checked':'')+' style="width:20px;height:20px"><span class="t"><b>AI menilai per jalur field mana kalimat dan mana kode</b><div class="mut kecil">Saat Ambil teks. Dua model berbeda harus sepakat sebelum field baru diambil atau field lama dibuang. Kalau ragu, field dilewati, jadi game tetap aman. Butuh key AI.</div></span></label>'+

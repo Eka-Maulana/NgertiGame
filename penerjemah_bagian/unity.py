@@ -2622,7 +2622,7 @@ def unity_ekstrak(pr):
     _CACHE_KELAS.clear()
     field_lain = {}
     isi_aset = []                      # semua string di MonoBehaviour biner + status (unity_isi_aset.txt)
-    ai_pilah = bool(SET.get("unity_ai_pilah", True))
+    ai_pilah_on = bool(SET.get("ai_pilah", True))
     calon_ai = []                      # string di field yang tidak diambil: dinilai AI per jalur field
 
     def tambah_calon(e, obj, nama=""):
@@ -2714,7 +2714,7 @@ def unity_ekstrak(pr):
                         bernama = mb_biner_bernama(obj, raw_b, letak_mono)
                         skrip_vn = False
                         if bernama is not None:
-                            calon_b = [] if ai_pilah else None
+                            calon_b = [] if ai_pilah_on else None
                             isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"], field_lain, calon_b)
                             for path_c, v_c, field_c in calon_b or ():
                                 e_c = entri(berkas, path_c, v_c, "dialog")
@@ -2795,12 +2795,12 @@ def unity_ekstrak(pr):
                     sudah = {json.dumps(j) for j, *_ in isi}
                     isi += [(j, v, "dialog", "") for j, v in _tree_field_paksa(tree, set(at["allow_field"]))
                             if json.dumps(j) not in sudah]
-                kelas_t = kelas_tree(obj, tree) if ai_pilah and jenis_s == "mb" else ""
+                kelas_t = kelas_tree(obj, tree) if ai_pilah_on and jenis_s == "mb" else ""
                 if jenis_s == "mb":
                     diambil = {json.dumps(j, ensure_ascii=False) for j, *_ in isi}
                     for f_l, t_l in kalimat_field_lain(tree, diambil):
                         field_lain.setdefault(f_l, [0, t_l])[0] += 1
-                    if ai_pilah:
+                    if ai_pilah_on:
                         for jalur_c, v_c in calon_tree(tree, diambil):
                             e_c = entri(berkas, "t/" + json.dumps(jalur_c, ensure_ascii=False), v_c, "dialog")
                             e_c["grup"] = f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})"
@@ -2859,7 +2859,7 @@ def unity_ekstrak(pr):
             if id(e) in konteks:
                 ditolak[konteks[id(e)]] += 1
         entries = [e for e in entries if id(e) not in konteks]
-    if ai_pilah or calon_ai:
+    if ai_pilah_on or calon_ai:
         try:
             entries = unity_ai_pilah(pr, entries, calon_ai)
         except KeyboardInterrupt:
