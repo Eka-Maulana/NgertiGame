@@ -94,6 +94,7 @@ DEFAULT = {
     "apk_opasitas_pad": 45,       # transparansi bawaan gamepad (persen: 30 | 45 | 60 | 80); pemain bisa mengubahnya di game
     "uji_pad": "tampil",          # Uji main MV/MZ: gamepad tampil | sembunyi (bisa dimunculkan) | mati
     "apk_cheat": False,           # APK RPG Maker: isi cheat di menu game (ikut menyalakan menu game)
+    "apk_tl_main": True,          # APK MV/MZ dari game PC: pasang Terjemah saat main bila game belum diterjemahkan (belum Inject)
     "apk_menu_ringan": False,     # APK MV/MZ/Tyrano: menu game (buka galeri, +gold, FPS) di balik tombol kecil / ketuk 3 jari
     "apk_menu_fps_tampil": False, # menu ringan: angka FPS tampil sejak awal
     "apk_menu_fps_batas": 0,      # menu ringan MV/MZ: batas FPS awal (0 = ikut layar | 60 | 30)

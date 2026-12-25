@@ -3333,6 +3333,9 @@ def aksi_apk_web(pr, opsi=None):
             opsi.get("menu_ringan", SET.get("apk_menu_ringan", False)):
         opsi = dict(opsi, cheat=tanya("Isi juga cheat di menu (god mode, tembus tembok, pulihkan party, +10 level)? (y/n)",
                                       "n").lower().startswith("y"))
+    tl_cfg = konfigurasi_tl_main(pr, opsi)          # terjemah saat main (MV/MZ belum diterjemahkan): diatur di menu game
+    if tl_cfg and not (opsi.get("menu_ringan", SET.get("apk_menu_ringan", False)) or opsi.get("cheat")):
+        opsi = dict(opsi, menu_ringan=True)
     menu_cfg = konfigurasi_menu_ringan(opsi, pr.engine, root)
     if menu_cfg and rpgm and not menu_cfg.get("galeri") and "galeri_switch" not in opsi:
         manual = tanya("Switch galeri tidak terdeteksi dari nama switch. Nomor switch galeri (mis. 21-40,55), Enter = lewati",
@@ -3409,12 +3412,12 @@ def aksi_apk_web(pr, opsi=None):
         nama = "assets/www/" + rel
         wkt = _dos_waktu(zipfile.ZipInfo(date_time=time.localtime(os.path.getmtime(p))[:6]))
         if rel.lower() == "index.html":
-            html = _sisip_skrip(sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg),
-                                "oct_android.js")
+            html = _sisip_skrip(sisip_tl_main(sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile,
+                                                            menu_cfg), tl_cfg), "oct_android.js")
             if font_cfg:
                 html = _sisip_skrip(html, "oct_font.js")
             isi.append(_entri_baru(nama, html, 8, wkt))
-        elif rel.lower() in ("js/ocg_gamepad.js", "js/ocg_menu.js", "oct_font.js"):
+        elif rel.lower() in ("js/ocg_gamepad.js", "js/ocg_menu.js", "js/ocg_tl.js", "oct_font.js"):
             continue
         elif rel.lower() == "js/plugins.js" and rpgm and kontrol != "gamepad":
             data_pl, mati = matikan_plugin_mouse(_baca_byte(p))
@@ -3442,11 +3445,13 @@ def aksi_apk_web(pr, opsi=None):
         isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
     if menu_cfg is not None:
         isi.append(_entri_baru("assets/www/js/ocg_menu.js", JS_OCG_MENU.encode("utf-8"), 8, (33, 0)))
+    if tl_cfg:
+        isi.append(_entri_baru("assets/www/js/ocg_tl.js", JS_OCG_TL.encode("utf-8"), 8, (33, 0)))
     if font_cfg:
         isi.append(_entri_baru("assets/www/oct_font.js", js_teks_jelas(pr.engine, font_cfg).encode("utf-8"), 8, (33, 0)))
     atur = {"engine": pr.engine, "orientasi": o, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI,
             "layar": layar, "render": render, "gamepad": (pad_cfg or {}).get("controlMode", "mati"),
-            "cheat": bool((menu_cfg or {}).get("cheat")), "menu_ringan": menu_cfg is not None,
+            "cheat": bool((menu_cfg or {}).get("cheat")), "menu_ringan": menu_cfg is not None, "tl_main": bool(tl_cfg),
             "teks": ringkas_teks_jelas(font_cfg)}
     isi.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
     print(f"  {n_file} file game ({fmt_ukuran(total)}) · paket {paket} · layar {o} ({layar})"
@@ -3454,6 +3459,9 @@ def aksi_apk_web(pr, opsi=None):
           + (f" · kontrol {pad_cfg['controlMode']}" if pad_cfg else ""))
     if menu_cfg is not None:
         print("  " + ringkas_menu_ringan(menu_cfg))
+    if tl_cfg:
+        print(f"  Terjemah saat main: tersedia (ke {tl_cfg['bahasa']}). Nyalakan di menu NgertiGame di dalam game "
+              "dengan key AI milik pemain; key tidak ikut di dalam APK.")
     if font_cfg:
         print("  Teks: " + ringkas_teks_jelas(font_cfg))
     if buang_audio:

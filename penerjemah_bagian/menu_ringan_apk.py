@@ -658,6 +658,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       '<button type="button" class="ocg-m-b" data-cap="0">Ikut layar</button><button type="button" class="ocg-m-b" data-cap="60">60</button>' +
       '<button type="button" class="ocg-m-b" data-cap="30">30</button></div>';
     h += '<div class="ocg-m-baris" id="ocg-m-pad-baris" style="display:none"><button type="button" class="ocg-m-b" id="ocg-m-pad">Atur kontroler</button></div>';
+    h += '<div class="ocg-m-baris" id="ocg-m-tl-baris" style="display:none"><button type="button" class="ocg-m-b" id="ocg-m-tl">Terjemah saat main</button></div>';
     if (G.OCTAPK && G.OCTAPK.bagikanLog) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-log">Kirim catatan masalah</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sembunyi">Sembunyikan tombol menu</button></div>' +
       '<div class="ocg-m-pesan" id="ocg-m-pesan"></div>' +
@@ -689,6 +690,9 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       var tb = D.getElementById('ocg-m-tembus'), pl = G.$gamePlayer, tbOn = !!(pl && pl.isThrough && pl.isThrough());
       if (tb) { tb.classList.toggle('on', tbOn); tb.textContent = tbOn ? 'Tembus: nyala' : 'Tembus tembok'; }
       D.getElementById('ocg-m-pad-baris').style.display = G.__OCG_PAD__ ? 'flex' : 'none';
+      var tlb = D.getElementById('ocg-m-tl'), tl = G.__OCG_TL__;
+      D.getElementById('ocg-m-tl-baris').style.display = tl ? 'flex' : 'none';
+      if (tl && tlb) { tlb.classList.toggle('on', !!tl.keadaan.aktif); tlb.textContent = 'Terjemah saat main: ' + (tl.keadaan.aktif ? 'nyala' : 'mati'); }
     }
     btn.addEventListener('click', function () { panel.classList.contains('on') ? tutup() : buka(); });
     D.getElementById('ocg-m-tutup').addEventListener('click', tutup);
@@ -719,6 +723,10 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     D.getElementById('ocg-m-pad').addEventListener('click', function () {
       tutup();
       if (G.__OCG_PAD__) G.__OCG_PAD__.bukaAtur();
+    });
+    D.getElementById('ocg-m-tl').addEventListener('click', function () {
+      tutup();
+      if (G.__OCG_TL__) G.__OCG_TL__.bukaAtur();
     });
     D.getElementById('ocg-m-fps').addEventListener('click', function () {
       st.fps = !st.fps; tulis(); segarkan(); jalankanFps();

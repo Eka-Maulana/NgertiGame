@@ -62,8 +62,65 @@ public class Utama extends Activity {
         }
     }
 
+    /** Host penyedia AI yang boleh dihubungi fitur Terjemah saat main (js/ocg_tl.js). */
+    private static final String[] HOST_AI = {"generativelanguage.googleapis.com", "api.groq.com", "openrouter.ai"};
+
+    /** Permintaan HTTPS POST ke penyedia AI di utas latar, lalu jawaban dikirim ke window.__ocgTlJawab(id, kode, teks).
+     *  Lewat Java (bukan fetch) agar tidak terhalang CORS. Hanya host di HOST_AI. */
+    private void mintaAi(final String id, final String alamat, final String kepala, final String isi) {
+        new Thread(() -> {
+            int kode = 0;
+            String teks;
+            java.net.HttpURLConnection c = null;
+            try {
+                java.net.URL u = new java.net.URL(alamat);
+                boolean boleh = "https".equals(u.getProtocol());
+                if (boleh) {
+                    boleh = false;
+                    for (String h : HOST_AI) if (h.equalsIgnoreCase(u.getHost())) boleh = true;
+                }
+                if (!boleh) throw new SecurityException("alamat tidak diizinkan");
+                c = (java.net.HttpURLConnection) u.openConnection();
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(20000);
+                c.setReadTimeout(90000);
+                c.setDoOutput(true);
+                JSONObject k = new JSONObject(kepala == null ? "{}" : kepala);
+                java.util.Iterator<String> it = k.keys();
+                while (it.hasNext()) {
+                    String n = it.next();
+                    c.setRequestProperty(n, k.optString(n));
+                }
+                byte[] data = (isi == null ? "" : isi).getBytes("UTF-8");
+                c.getOutputStream().write(data);
+                kode = c.getResponseCode();
+                InputStream in = kode >= 400 ? c.getErrorStream() : c.getInputStream();
+                ByteArrayOutputStream b = new ByteArrayOutputStream();
+                if (in != null) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && b.size() < 4_000_000) b.write(buf, 0, n);
+                    in.close();
+                }
+                teks = b.toString("UTF-8");
+            } catch (Exception e) {
+                teks = String.valueOf(e.getMessage());
+            } finally {
+                if (c != null) c.disconnect();
+            }
+            final String js = "window.__ocgTlJawab&&window.__ocgTlJawab(" + JSONObject.quote(id) + "," + kode + ","
+                    + JSONObject.quote(teks) + ")";
+            runOnUiThread(() -> { if (web != null) web.evaluateJavascript(js, null); });
+        }).start();
+    }
+
     /** Jembatan untuk menu NgertiGame: kirim catatan game lewat Bagikan (mis. ke aplikasi chat atau file). */
     private final class Jembatan {
+        @JavascriptInterface
+        public void minta(String id, String alamat, String kepala, String isi) {
+            mintaAi(id, alamat, kepala, isi);
+        }
+
         @JavascriptInterface
         public void catat(String s) {
             if (s != null && s.length() < 4000) Utama.this.catat("[js] " + s);

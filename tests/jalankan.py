@@ -45,6 +45,8 @@ if jalan("tes_menu_ringan.py", os.path.join(kerja, "_menu"))[0]:
     sys.exit("GAGAL: tes_menu_ringan")
 if jalan("tes_apk_stabil.py", os.path.join(kerja, "_apk_stabil"))[0]:
     sys.exit("GAGAL: tes_apk_stabil")
+if jalan("tes_tl_main.py", os.path.join(kerja, "_tl_main"))[0]:
+    sys.exit("GAGAL: tes_tl_main")
 if jalan("tes_inti_vn.py", os.path.join(kerja, "_inti_vn"))[0]:
     sys.exit("GAGAL: tes_inti_vn")
 if jalan("tes_renpy.py", os.path.join(kerja, "_renpy"))[0]:
