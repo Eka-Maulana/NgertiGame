@@ -1197,10 +1197,34 @@ JS_REQUIRE_ANDROID = r"""  if(typeof window.require==='undefined'){
       basename:function(p,e){p=String(p).replace(/\/+$/,'');var b=p.slice(p.lastIndexOf('/')+1);return e&&b.slice(-e.length)===e?b.slice(0,-e.length):b;},
       extname:function(p){var b=String(p).slice(String(p).lastIndexOf('/')+1);var i=b.lastIndexOf('.');return i>0?b.slice(i):'';},
       resolve:function(){return ngPath.join.apply(null,arguments);},normalize:function(p){return String(p).replace(/\/+/g,'/');},
-      relative:function(a,b){return String(b);},isAbsolute:function(p){return String(p).charAt(0)==='/';}};
+      relative:function(a,b){var x=String(a).replace(/\/+$/,'').split('/').filter(function(s){return s&&s!=='.';}),
+        y=String(b).replace(/\/+$/,'').split('/').filter(function(s){return s&&s!=='.';}),i=0;
+        while(i<x.length&&i<y.length&&x[i]===y[i])i++;
+        return x.slice(i).map(function(){return '..';}).concat(y.slice(i)).join('/');},isAbsolute:function(p){return String(p).charAt(0)==='/';}};
     var ngTakAda=function(p){var e=new Error('ENOENT: no such file or directory, '+p);e.code='ENOENT';return e;};
-    var ngFs={existsSync:function(){return false;},readFileSync:function(p){throw ngTakAda(p);},statSync:function(p){throw ngTakAda(p);},
-      lstatSync:function(p){throw ngTakAda(p);},readdirSync:function(){return [];},writeFileSync:ngNol,appendFileSync:ngNol,
+    // Daftar folder game (oct_daftar.json, dibuat saat Buat APK / Uji main): plugin yang memindai folder lewat fs
+    // (mis. daftar suara voice/) tetap mendapat isinya. Hanya FOLDER yang dikenali existsSync; file tetap "tidak ada"
+    // agar plugin tidak beralih ke readFileSync (tidak tersedia di HP).
+    var ngDaftar=null;
+    var ngMuatDaftar=function(){if(ngDaftar)return ngDaftar;ngDaftar={d:{'':{}},f:{}};
+      try{var x=new XMLHttpRequest();x.open('GET','oct_daftar.json',false);x.send(null);
+        if(x.status===200||(x.status===0&&x.responseText)){var a=JSON.parse(x.responseText)||[];
+          for(var i=0;i<a.length;i++){var s=String(a[i]).split('/'),jalur='';
+            for(var j=0;j<s.length;j++){var nm=s[j],k=(jalur?jalur+'/':'')+nm.toLowerCase();
+              if(!ngDaftar.d[jalur])ngDaftar.d[jalur]={};ngDaftar.d[jalur][nm]=1;
+              if(j===s.length-1)ngDaftar.f[k]=1;else if(!ngDaftar.d[k])ngDaftar.d[k]={};jalur=k;}}}}catch(e){}
+      return ngDaftar;};
+    var ngRel=function(p){p=String(p==null?'':p).replace(/\\/g,'/');try{p=decodeURIComponent(p);}catch(e){}
+      if(typeof location!=='undefined'&&location.origin&&p.indexOf(location.origin)===0)p=p.slice(location.origin.length);
+      p=p.replace(/^file:\/\//,'').replace(/^\/android(\/|$)/,'/').replace(/^(\.\/)+/,'').replace(/^\/+/,'').replace(/\/+$/,'');
+      return p.replace(/\/+/g,'/').toLowerCase();};
+    var ngFolder=function(p){var D=ngMuatDaftar(),r=ngRel(p);return D.d[r]?r:null;};
+    var ngStat=function(dir){return {isDirectory:function(){return dir;},isFile:function(){return !dir;},isSymbolicLink:function(){return false;},
+      size:0,mtime:new Date(0),ctime:new Date(0),atime:new Date(0),birthtime:new Date(0),mtimeMs:0};};
+    var ngFs={existsSync:function(p){return ngFolder(p)!==null;},readFileSync:function(p){throw ngTakAda(p);},
+      statSync:function(p){if(ngFolder(p)!==null)return ngStat(true);if(ngMuatDaftar().f[ngRel(p)])return ngStat(false);throw ngTakAda(p);},
+      lstatSync:function(p){return ngFs.statSync(p);},
+      readdirSync:function(p){var r=ngFolder(p);return r===null?[]:Object.keys(ngMuatDaftar().d[r]);},writeFileSync:ngNol,appendFileSync:ngNol,
       mkdirSync:ngNol,unlinkSync:ngNol,rmdirSync:ngNol,renameSync:ngNol,copyFileSync:ngNol,
       readFile:function(p,o,cb){cb=typeof o==='function'?o:cb;if(cb)setTimeout(function(){cb(ngTakAda(p));},0);},
       writeFile:function(p,d,o,cb){cb=typeof o==='function'?o:cb;if(cb)setTimeout(function(){cb(null);},0);},
@@ -1334,6 +1358,11 @@ JS_MV_GAMBAR_BESAR = r"""  (function(){var n=0,maks=0,dicatat=0;
     if(typeof document!=='undefined'&&document.addEventListener)
       document.addEventListener('webglcontextlost',function(){catat('Konteks WebGL hilang (memori GPU HP habis?): layar bisa jadi gelap.');},true);
   })();"""
+
+
+def daftar_file_web(nama):
+    """Daftar file game (relatif, '/') untuk fs tiruan di HP: tanpa file buatan NgertiGame."""
+    return sorted({unicodedata.normalize("NFC", n) for n in nama if n and not n.lower().startswith(("oct_", "js/ocg_"))})
 
 
 def _js_android(engine, ada_m4a):
@@ -3476,6 +3505,9 @@ def aksi_apk_web(pr, opsi=None):
         peta_nama[k] = rel
     peta_nama = {k: v for k, v in peta_nama.items() if k not in ganda and k != v}
     isi.append(_entri_baru("assets/oct_nama.json", json.dumps(peta_nama, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
+    if pr.engine in ("MV", "MZ"):
+        isi.append(_entri_baru("assets/www/oct_daftar.json", json.dumps(daftar_file_web(nama_www), ensure_ascii=False,
+                                                                        separators=(",", ":")).encode("utf-8"), 8, (33, 0)))
     if pad_cfg is not None:
         isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
     if menu_cfg is not None:

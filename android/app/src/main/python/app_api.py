@@ -1884,6 +1884,14 @@ def uji_main_siap(folder, target=None, mode=""):
         P.tulis_atomik(os.path.join(timpa, "js", "ocg_gamepad.js"), P._js_ascii(P.JS_OCG_GAMEPAD).encode("ascii"))
     P.tulis_atomik(os.path.join(timpa, "index.html"), html)
     P.tulis_atomik(os.path.join(timpa, "oct_android.js"), P._js_android(pr.engine, ada_m4a).encode("utf-8"))
+    if pr.engine in ("MV", "MZ"):                     # fs tiruan: isi folder game (mis. daftar suara voice/)
+        semua = []
+        for akar, ds, fs in os.walk(root):
+            ds[:] = [x for x in ds if not x.startswith(".")]
+            r_akar = os.path.relpath(akar, root).replace(os.sep, "/")
+            semua += [f if r_akar == "." else r_akar + "/" + f for f in fs]
+        P.tulis_atomik(os.path.join(timpa, "oct_daftar.json"),
+                       json.dumps(P.daftar_file_web(semua), ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     P.tulis_atomik(os.path.join(timpa, "oct_debug.js"), P._js_debug_uji(pr.engine, target).encode("utf-8"))
     P.tulis_atomik(os.path.join(timpa, "oct_font.js"), P.js_teks_jelas(pr.engine, font_cfg).encode("utf-8"))
     import hashlib
