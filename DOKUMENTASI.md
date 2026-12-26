@@ -1434,6 +1434,13 @@ Pengaturan: `unity_ukuran_sama` (bawaan aktif).
 - **Nama file di patch.xp3.** KiriKiri memasang patch sebagai `patch.xp3>` dan mencari file menurut namanya di akar
   arsip. Tiap file di subfolder (mis. `scenario/a.ks`) kini juga didaftarkan tanpa folder (`a.ks`), menunjuk isi yang
   sama, sehingga game benar-benar memakai terjemahannya dan tidak lagi membaca isi `data.xp3`.
+- **Peringatan file terkunci + saran bahasa sumber (Unity).** Bila pemuat game dikenali memeriksa isi bundle (pustaka
+  penanda atau hasil pemulih), Ambil teks menghitung kalimat bahasa sumber yang berada di bundle itu. Bila sebagian
+  besar terkunci, layar game menampilkan kartu peringatan: berapa kalimat tidak akan tampil dan berapa yang bisa. Bila
+  game punya bahasa lain yang kalimatnya ada di file aman (mis. RH2: Jepang di `data.unity3d`), kartu menyarankan
+  tombol "Ganti ke <bahasa>"; sesudah Terjemahkan, pilih bahasa itu di setelan game agar teks Indonesia tampil. Game
+  satu bahasa diberi tahu bahwa bagian itu tetap berbahasa asli, sementara menu dan teks di file lain tetap
+  diterjemahkan.
 - **Diagnosis AI di tombol Game macet.** Bila aturan bawaan tidak mengenali log, NgertiGame lebih dulu memeriksa
   perbaikan yang sudah terbukti di game lain (pustaka `aturan_belajar`). Bila belum ada, AI membaca log, daftar file
   yang diubah, dan perlindungan yang sudah aktif, lalu memilih SATU tindakan dari daftar yang bisa dijalankan aplikasi:

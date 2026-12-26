@@ -389,7 +389,10 @@ def simpan_cek_bahasa(pr, entries=None):
         if entries is None:
             entries = muat_entries(pr)["entries"]
         h = cek_bahasa_sumber(entries)
+        if not h:
+            h = cek_file_terkunci(pr, entries)          # Unity: teks sumber di bundle yang isinya diperiksa game
     except Exception:
+        catat_galat_diam()
         return None
     if h:
         simpan_json(f, h)

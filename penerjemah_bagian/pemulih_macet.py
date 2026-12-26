@@ -501,13 +501,16 @@ def _idx_langkah(es, langkah):
     return out
 
 
+_RE_DATA_UTAMA = re.compile(r"(?:^|/)(?:bin/)?(?:Data|[^/]+_Data)/(?:data\.unity3d|globalgamemanagers|level\d+|"
+                            r"sharedassets|resources\.assets|Managed/)")
+
+
 def _bundle_berubah(pr):
     """Bundle Unity terpisah (bukan data utama game di Data/ atau *_Data/) yang diubah Inject -> [rel]."""
     out = []
     for p, _a in berkas_diubah(pr):
         r = os.path.relpath(p, pr.folder).replace("\\", "/")
-        if re.search(r"(?:^|/)(?:bin/)?(?:Data|[^/]+_Data)/(?:data\.unity3d|globalgamemanagers|level\d+|sharedassets|"
-                     r"resources\.assets)", r):
+        if _RE_DATA_UTAMA.search(r):
             continue
         try:
             with open(p, "rb") as fh:
@@ -517,6 +520,74 @@ def _bundle_berubah(pr):
             continue
         out.append(r)
     return out
+
+
+NAMA_BAHASA_GAME = {"Jepang": "日本語 / Japanese", "Mandarin": "中文 / Chinese", "Korea": "한국어 / Korean",
+                    "Inggris": "English", "Indonesia": "Bahasa Indonesia"}
+
+
+def _kalimat(o):
+    """Teks yang jelas kalimat (bukan nama variabel/aset) -> True."""
+    o = (o or "").strip()
+    if not o or tampak_pengenal(o):
+        return False
+    return bool(JP.search(o) or HANGUL.search(o)) or len(re.findall(r"[A-Za-z']+", o)) >= 3
+
+
+def cek_file_terkunci(pr, entries, bahasa=None):
+    """Unity: kalimat bahasa sumber yang berada di file yang tidak boleh diubah (pemuat game memeriksa isi bundle, atau
+    file_asli dari pemulih). Bila sebagian besar terkunci -> {"pilih", "saran", "pesan", "judul", "catatan", ...}
+    dengan saran bahasa lain yang kalimatnya ada di file aman (slot bahasa itu diisi teks Indonesia). None bila aman."""
+    if getattr(pr, "engine", "") != "UNITY" or not entries:
+        return None
+    at = aturan_aman(pr)
+    fa = set(at.get("file_asli") or [])
+    try:
+        cek_isi = unity_penanda_cek_isi(pr)
+    except Exception:
+        cek_isi = bool(at.get("cek_isi"))
+    if not fa and not cek_isi:
+        return None
+    pilih_set = SET.get("bahasa_sumber")
+    pilih = bahasa or (pilih_set if pilih_set in BAHASA_SUMBER else deteksi_bahasa(entries))
+    hit, file_kunci = {}, Counter()
+    for e in entries:
+        if e.get("tanda") == "kunci" or e.get("kind") == "lolos" or not _kalimat(e.get("original")):
+            continue
+        rel = (e.get("file") or "").split("::", 1)[0].replace("\\", "/")
+        if not rel:
+            continue
+        kunci = rel in fa or (cek_isi and not _RE_DATA_UTAMA.search(rel) and
+                              not rel.endswith(("global-metadata.dat", ".dll")))
+        b = deteksi_bahasa_teks(e["original"])
+        if b == "?":
+            continue
+        h = hit.setdefault(b, [0, 0])
+        h[0 if kunci else 1] += 1
+        if kunci and b == pilih:
+            file_kunci[rel] += 1
+    t, b_ = hit.get(pilih, [0, 0])
+    if t < 20 or t < b_:
+        if t:
+            print(f"  [Info] {t} kalimat {pilih} ada di file yang isinya diperiksa game "
+                  f"({', '.join(f for f, _ in file_kunci.most_common(2))}); file itu tetap memakai aslinya.")
+        return None
+    lain = sorted(((v[1], k) for k, v in hit.items() if k != pilih and k in BAHASA_SUMBER), reverse=True)
+    saran = lain[0][1] if lain and lain[0][0] >= max(20, t // 2) else None
+    files = ", ".join(os.path.basename(f) for f, _ in file_kunci.most_common(2))
+    pesan = (f"{t} kalimat {pilih} ada di file yang isinya diperiksa game ({files}); file itu harus tetap asli, jadi "
+             f"kalimat tersebut tidak akan tampil terjemahannya. Hanya {b_} kalimat {pilih} yang bisa masuk ke game.")
+    if saran:
+        pesan += (f" Game ini juga punya teks {saran} ({lain[0][0]} kalimat) di file yang aman: ganti Bahasa sumber ke "
+                  f"{saran}, terjemahkan, lalu di setelan game pilih bahasa {NAMA_BAHASA_GAME.get(saran, saran)}. "
+                  "Teks Indonesia akan tampil di slot bahasa itu.")
+    else:
+        pesan += " Game tidak punya bahasa lain di file yang aman, jadi bagian ini tetap berbahasa asli."
+    return {"pilih": pilih_set, "bahasa": pilih, "saran": saran, "pesan": pesan, "terkunci": t, "bisa": b_,
+            "judul": "Sebagian besar teks ada di file yang dikunci game",
+            "catatan": (f"Sesudah diganti, tekan Terjemahkan lagi, lalu pilih bahasa "
+                        f"{NAMA_BAHASA_GAME.get(saran, saran)} di setelan game." if saran else
+                        "Menu dan teks di file lain tetap diterjemahkan.")}
 
 
 def _sidik_terjemahan(es):

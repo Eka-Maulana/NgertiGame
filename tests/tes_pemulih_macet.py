@@ -237,4 +237,31 @@ assert P._parse_ai_macet("TINDAKAN: rm -rf /\nARGUMEN: x")["TINDAKAN"] == ""
 assert P._pola_layak("0x0000007a 0x00ff12", "0x0000007a 0x00ff12") is None and P._pola_layak("tidak ada di log sama sekali", "x") is None
 os.environ.pop("PENERJEMAH_TES_MACET")
 print("  ok: AI memilih tindakan aman dari log tak dikenal; perbaikan yang terbukti dipakai ulang di game lain tanpa AI")
+
+# 7) peringatan file terkunci + saran bahasa sumber (Unity, pemuat memeriksa isi bundle)
+g5 = os.path.join(R, "Multi"); os.makedirs(g5)
+pr5 = P.Proyek(g5); pr5.engine = "UNITY"
+P.aturan_aman_ubah(pr5, cek_isi=True, cek_isi_dicek=True)
+en = [{"file": "Bundles/story.bundle::5", "path": f"s{i}", "kind": "dialog",
+       "original": f"Another day, another pile of paperwork number {i}."} for i in range(30)]
+en += [{"file": "bin/Data/data.unity3d::1", "path": f"m{i}", "kind": "dialog", "original": f"Open the main menu now {i}"}
+       for i in range(5)]
+jp = [{"file": "bin/Data/data.unity3d::2", "path": f"j{i}", "kind": "dialog", "original": f"また書類の山だ…その{i}"}
+      for i in range(40)]
+P.SET["bahasa_sumber"] = "Inggris"
+with contextlib.redirect_stdout(io.StringIO()):
+    h7 = P.cek_file_terkunci(pr5, en + jp)
+assert h7 and h7["saran"] == "Jepang" and h7["terkunci"] == 30 and h7["bisa"] == 5, h7
+assert "日本語" in h7["pesan"] and h7["judul"] and h7["pilih"] == "Inggris"
+with contextlib.redirect_stdout(io.StringIO()):
+    h8 = P.cek_file_terkunci(pr5, en)                                 # game satu bahasa
+assert h8 and h8["saran"] is None and "tidak punya bahasa lain" in h8["pesan"], h8
+with contextlib.redirect_stdout(io.StringIO()):
+    P.simpan_cek_bahasa(pr5, en + jp)
+assert P.baca_json(os.path.join(pr5.kerja, "cek_bahasa.json"))["saran"] == "Jepang"
+P.SET["bahasa_sumber"] = "Jepang"
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.cek_file_terkunci(pr5, en + jp) is None                  # sumber sudah di file aman
+P.SET["bahasa_sumber"] = "otomatis"
+print("  ok: teks sumber di bundle yang dikunci game -> peringatan + saran slot bahasa lain yang aman")
 print("LULUS tes_pemulih_macet")
