@@ -63,7 +63,7 @@ class _IntiRust:
               "ng_ac_baru", "ng_ac_cari", "ng_ac_hapus", "ng_sig_lzss_buka", "ng_sig_lzss_kemas", "ng_age_lzss",
               "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka", "ng_wolf_arsip_buka",
               "ng_wolf_arsip_ganti", "ng_wolf_arsip_buat", "ng_wolf_data_buka", "ng_wolf_data_tutup",
-              "ng_brotli_dekompres", "ng_brotli_kompres")
+              "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari")
 
     def __init__(self, lib, path):
         import ctypes as C
@@ -91,7 +91,9 @@ class _IntiRust:
                             ("ng_wolf_arsip_ganti", [P, S, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_wolf_arsip_buat", [P, S, C.c_uint32, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_wolf_data_buka", [P, S, C.c_uint32, C.POINTER(U8), C.POINTER(S)], C.c_int),
-                            ("ng_wolf_data_tutup", [P, S, C.c_uint32, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int)):
+                            ("ng_wolf_data_tutup", [P, S, C.c_uint32, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_kunci_aes_cari", [P, S, C.POINTER(C.c_uint64), S, S, C.c_uint32, P, S, S,
+                                                   C.POINTER(C.c_uint64), C.POINTER(C.c_uint64)], C.c_int)):
             if hasattr(lib, n):
                 f = getattr(lib, n)
                 f.argtypes, f.restype = arg, res
@@ -115,6 +117,17 @@ class _IntiRust:
             return C.string_at(out, n.value) if n.value else b""
         finally:
             self.lib.ng_bebas(C.cast(out, C.c_void_p), n.value)
+
+    def kunci_aes_cari(self, raw, rentang, langkah, mode, blok, batas=0):
+        """-> (posisi kunci atau None, jumlah kandidat diuji). raw tidak disalin."""
+        C = self.C
+        r = (C.c_uint64 * max(1, 2 * len(rentang)))(*[x for ab in rentang for x in ab])
+        pos, n = C.c_uint64(), C.c_uint64()
+        kode = self.lib.ng_kunci_aes_cari(bytes(raw), len(raw), r, len(rentang), langkah, mode, bytes(blok), len(blok),
+                                          batas, C.byref(pos), C.byref(n))
+        if kode < 0:
+            raise ValueError(f"inti Rust gagal (kode {kode})")
+        return (pos.value if kode == 0 else None), n.value
 
     def xor(self, data, kunci):
         b = self._buf(data)

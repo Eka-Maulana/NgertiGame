@@ -206,19 +206,87 @@ class _UnpickleRPA(pickle.Unpickler):
         raise pickle.UnpicklingError(f"objek tak diizinkan di indeks RPA: {module}.{name}")
 
 
-def rpa_indeks(path):
-    with open(path, "rb") as f:
-        kepala = f.readline().decode("latin1").split()
-        if not kepala or not kepala[0].startswith("RPA-"):
-            raise ValueError("bukan arsip RPA")
-        off, key = int(kepala[1], 16), 0
-        if kepala[0].startswith("RPA-3.2"):
-            for k in kepala[3:]:
-                key ^= int(k, 16)
-        elif kepala[0].startswith("RPA-3"):
-            key = int(kepala[2], 16)
-        f.seek(off)
+RPA_ALT_XOR = 0xDABE8DF0
+
+
+def _rpa_indeks_di(f, off, ukuran):
+    if not 0 < off < ukuran:
+        return None
+    f.seek(off)
+    if f.read(1) != b"\x78":
+        return None
+    f.seek(off)
+    try:
         idx = _UnpickleRPA(io.BytesIO(zlib.decompress(f.read())), encoding="bytes").load()
+    except Exception:
+        return None
+    return idx if isinstance(idx, dict) else None
+
+
+def _rpa_masuk_akal(idx, key, awal, akhir):
+    n = 0
+    for ents in idx.values():
+        for e in ents:
+            if not isinstance(e, (tuple, list)) or len(e) < 2 or not isinstance(e[0], int) or not isinstance(e[1], int):
+                return False
+            o, l = e[0] ^ key, e[1] ^ key
+            if o < awal or l < 0 or o + l > akhir:
+                return False
+            n += 1
+    return n > 0
+
+
+def rpa_kepala_tebak(path):
+    """Offset indeks & kunci arsip RPA, termasuk header yang diubah game (ALT-1.0, magic diganti, urutan kolom lain).
+    -> {"magic", "offset", "kunci", "standar"} ; ValueError bila tidak bisa ditebak. Kunci non-standar diuji: semua
+    entri harus berada di antara header dan indeks."""
+    ukuran = os.path.getsize(path)
+    with open(path, "rb") as f:
+        baris = f.readline(512)
+        kep = baris.decode("latin1").split()
+        if not kep:
+            raise ValueError("bukan arsip RPA")
+        magic = kep[0]
+        hexs = []
+        for t in kep[1:]:
+            try:
+                hexs.append(int(t, 16))
+            except ValueError:
+                pass
+        std = None
+        if magic.startswith("RPA-3.2") and len(kep) >= 4:
+            key = 0
+            for k in kep[3:]:
+                key ^= int(k, 16)
+            std = (int(kep[1], 16), key)
+        elif magic.startswith("RPA-3") and len(kep) >= 3:
+            std = (int(kep[1], 16), int(kep[2], 16))
+        elif magic.startswith("RPA-2") and len(kep) >= 2:
+            std = (int(kep[1], 16), 0)
+        if std:
+            idx = _rpa_indeks_di(f, std[0], ukuran)
+            if idx is not None:
+                return {"magic": magic, "offset": std[0], "kunci": std[1], "standar": True, "_idx": idx}
+        for i, off in enumerate(hexs):
+            idx = _rpa_indeks_di(f, off, ukuran)
+            if idx is None:
+                continue
+            lain = hexs[:i] + hexs[i + 1:]
+            x = 0
+            for v in lain:
+                x ^= v
+            calon = [0, x] + lain
+            for k in list(calon):
+                calon.append(k ^ RPA_ALT_XOR)
+            for k in dict.fromkeys(calon):
+                if _rpa_masuk_akal(idx, k & 0xFFFFFFFFFFFFFFFF, len(baris), off):
+                    return {"magic": magic, "offset": off, "kunci": k, "standar": False, "_idx": idx}
+    raise ValueError(f"header '{magic[:16]}' tidak dikenal")
+
+
+def rpa_indeks(path):
+    info = rpa_kepala_tebak(path)
+    idx, key = info["_idx"], info["kunci"]
     hasil = {}
     for nama, ents in idx.items():
         if isinstance(nama, bytes):

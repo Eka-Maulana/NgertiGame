@@ -78,6 +78,7 @@ def menu_pengaturan():
                 ("44", f"Plugin engine tambahan: {sum(1 for v in daftar_plugin().values() if v.get('terpasang'))} terpasang", "",
                  "EasyRPG, LÖVE, templat Godot, mkxp-z, JoiPlay, Kirikiroid2; diunduh hanya bila dipakai"),
                 ("45", "Porting game PC ke Android", "", "periksa kelayakan lalu buat APK (Godot, LÖVE, Unity Mono, RPG Maker, dll.)"),
+                ("46", "Pencari Kunci enkripsi game", "", "cari & uji kunci semua engine; mode mendalam memecah kunci AES Godot/Unreal dari exe"),
                 ("21", f"Ukuran gambar pengganti: {SET['gambar_ukuran']}", "", "pad | crop | resize | otomatis | mati"),
                 ("27", f"Titik pulih Inject disimpan: {SET['riwayat_maks']}"),
                 ("31", f"Tingkat kompres Android: {SET.get('tingkat_kompres', 'sedang')}", "", "ringan | sedang 85% | kuat 75%"),
@@ -169,6 +170,8 @@ def menu_pengaturan():
             menu_plugin()
         elif p == "45":
             menu_porting()
+        elif p == "46":
+            menu_pencari_kunci()
         elif p == "26":
             SET["format_balasan"] = "baris" if SET["format_balasan"] == "otomatis" else "otomatis"
             print("otomatis: AI diminta membalas JSON terstruktur (lebih rapi, tidak ada baris hilang/komentar); "

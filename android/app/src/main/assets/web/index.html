@@ -694,6 +694,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     </div>
     <div class="judulb"><span>Lainnya</span></div>
     <button class="li" id="setPorting"><span class="ikon hj" data-ik="android"></span><span class="t"><b>Porting game PC ke Android</b><span>Periksa dulu apakah game (Godot, LÖVE, Ren'Py, RPG Maker, dll.) bisa dijadikan APK, lalu buat APK-nya dengan tombol layar.</span></span></button>
+    <button class="li" id="setKunci"><span class="ikon ab" data-ik="kunci"></span><span class="t"><b>Pencari Kunci enkripsi</b><span>Cari dan uji kunci enkripsi game (RPG Maker, Ren'Py, Unity, KiriKiri, Siglus, CatSystem2, Godot, Unreal, dll.). Hanya membaca file.</span></span></button>
     <button class="li" id="setPlugin"><span class="ikon hj" data-ik="android"></span><span class="t"><b>Plugin engine tambahan</b><span>Pemutar engine lain (EasyRPG, JoiPlay, Kirikiroid2) diunduh hanya bila dipakai, jadi aplikasi tetap ringan.</span></span></button>
     <button class="li" id="setProyek"><span class="ikon ab" data-ik="folder"></span><span class="t"><b>Kelola proyek</b><span>Ukuran, progres dan proyek terbengkalai. Hapus proyek yang sudah selesai.</span></span></button>
     <button class="li" id="setKamus"><span class="ikon hj" data-ik="buku"></span><span class="t"><b>Kamus global</b><span>Terjemahan yang dibagi antar semua game: lihat, ubah, hapus.</span></span></button>
@@ -969,6 +970,7 @@ const FITUR=[
  {id:"pc",ik:"edit",w:"ab",nama:"Edit terjemahan dari PC (Wi‑Fi)",jalur:"Alat",ket:"Buka editor di browser laptop/PC yang terhubung ke Wi‑Fi yang sama: layar besar dan keyboard, perubahan langsung tersimpan di HP.",kata:"pc laptop komputer wifi browser editor keyboard",aksi:()=>editPC()},
  {id:"kamusg",ik:"buku",w:"hj",nama:"Kamus global",jalur:"Alat",ket:"Lihat, cari, ubah, atau hapus terjemahan yang dibagi antar semua game.",kata:"kamus global memori terjemahan edit ubah hapus",aksi:()=>dorong("sKamus")},
  {id:"ruang",ik:"hapus",w:"mr",nama:"Bersihkan ruang penyimpanan",jalur:"Alat",ket:"Lihat apa yang memakan ruang (cache kompres, sisa proses, APK lama) lalu hapus yang tidak perlu.",kata:"bersihkan ruang penyimpanan cache hapus memori sampah sisa penuh",aksi:()=>bukaBersih()},
+ {id:"kunci",ik:"kunci",w:"ab",nama:"Pencari Kunci enkripsi",jalur:"Pengaturan",ket:"Cari & uji kunci enkripsi game; mode mendalam memecah kunci AES Godot/Unreal dari exe.",kata:"kunci key enkripsi encryption dekripsi decrypt aes xor rpa unity godot unreal kirikiri xp3 siglus catsystem rpg maker sandi password",aksi:()=>bukaKunci()},
  {id:"porting",ik:"android",w:"hj",nama:"Porting game PC ke Android",jalur:"Pengaturan",ket:"Periksa apakah game Godot, LÖVE, Ren'Py, RPG Maker, dll. bisa jadi APK, lalu buat APK dengan tombol layar.",kata:"porting android apk godot love love2d renpy ren'py visual novel pc tombol layar kontrol",aksi:()=>bukaPorting()},
  {id:"kunci",ik:"kunci",w:"or",nama:"API key AI",jalur:"Pengaturan",ket:"Tempel key Gemini, Groq, atau OpenRouter (gratis).",kata:"api key gemini groq openrouter kunci",aksi:()=>keTab("tSet")},
  {id:"cek",ik:"sinyal",w:"hj",nama:"Cek koneksi AI",jalur:"Pengaturan",ket:"Uji apakah key dan model AI berfungsi.",kata:"cek koneksi kuota model",aksi:()=>jalankan("cek_ai",null,"Cek koneksi AI")},
@@ -2566,6 +2568,34 @@ async function bukaPlugin(segar){
     try{pesan(oct("plugin_hapus",[b.dataset.hapus])+" lega");bukaPlugin()}catch(e){pesan(e.message)}});
 }
 $("setPlugin").onclick=()=>bukaPlugin();
+const STATUS_K={terverifikasi:"ok",kandidat:"",bawaan:"mut",polos:"mut",gagal:"mr"};
+async function bukaKunci(){
+  lembar("Pencari Kunci",'<div class="mut">Mencari game…</div>');
+  let ds;try{ds=await octLatar("porting_daftar")}catch(e){$("lIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+  let h='<div class="mut kecil" style="margin-bottom:8px">Pilih folder game. Aplikasi mencari kunci enkripsinya dan <b>mengujinya pada data game</b> (tidak mengubah file apa pun). Kunci yang lolos uji ditandai <b>Terverifikasi</b>.</div>';
+  h+='<label class="sakelar" style="margin-bottom:8px"><input type="checkbox" id="kDalam"><span><b>Mode mendalam</b><br><span class="mut kecil">Pindai exe untuk memecah kunci AES-256 Godot (.pck) dan Unreal (.pak). Bisa beberapa menit dan membuat HP hangat.</span></span></label>';
+  h+=ds.length?ds.map((g,i)=>'<button class="li" data-kg="'+i+'"><span class="t"><b>'+esc(g.nama)+'</b><span>'+esc(g.mesin||"Engine belum dikenali")+'</span></span></button>').join(""):'<div class="mut">Belum ada folder game di folder kerja.</div>';
+  $("lIsi").innerHTML=h;
+  $("lIsi").querySelectorAll("[data-kg]").forEach(b=>b.onclick=()=>periksaKunci(ds[+b.dataset.kg],$("kDalam").checked));
+}
+async function periksaKunci(g,dalam){
+  lembar("Kunci: "+g.nama,'<div class="mut" id="kTunggu">Menganalisis '+esc(g.nama)+(dalam?' (mode mendalam)…':'…')+'</div>');
+  let r;try{r=await octLatar("kunci_cari",[g.path,!!dalam],d=>{const t=$("kTunggu");if(t) t.textContent="Menganalisis… "+d+" detik"})}catch(e){$("lIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+  let h='<div class="mut kecil" style="margin-bottom:6px">Engine: <b>'+esc(r.nama_engine)+'</b></div>';
+  h+=(r.hasil||[]).map((x,i)=>'<div class="kartu" style="margin-bottom:8px"><div class="baris" style="align-items:center"><b style="flex:1">'+esc(x.jenis)+'</b><span class="lenc '+(STATUS_K[x.status]||"")+'">'+esc(x.status_nama)+'</span></div>'+
+    (x.kunci?'<div style="font-family:monospace;word-break:break-all;margin:4px 0">'+esc(x.kunci)+'</div>':'')+
+    (x.sumber?'<div class="mut kecil">Sumber: '+esc(x.sumber)+'</div>':'')+(x.catatan?'<div class="kecil" style="margin-top:4px">'+esc(x.catatan)+'</div>':'')+
+    (x.jumlah_file?'<details style="margin-top:4px"><summary class="mut kecil">'+x.jumlah_file+' file</summary><div class="mut kecil">'+x.file.map(esc).join("<br>")+(x.jumlah_file>x.file.length?'<br>…':'')+'</div></details>':'')+
+    (x.kunci&&x.kunci!=="bawaan"&&x.kunci!=="otomatis"?'<div class="baris" style="margin-top:6px"><button class="btn kecil" data-ks="'+i+'">Salin kunci</button></div>':'')+'</div>').join("");
+  h+=(r.catatan||[]).map(c=>'<div class="pesan am">'+esc(c)+'</div>').join("");
+  h+='<div class="baris" style="margin-top:8px"><button class="btn kecil" id="kLap">Salin laporan</button>'+(dalam?'':'<button class="btn kecil" id="kDalam2">Ulangi (mode mendalam)</button>')+'<button class="btn kecil" id="kKembali">Kembali</button></div>';
+  $("lIsi").innerHTML=h;
+  $("lIsi").querySelectorAll("[data-ks]").forEach(b=>b.onclick=()=>{const x=r.hasil[+b.dataset.ks];if(OCT.salin) OCT.salin(x.isian||x.kunci);pesan("Kunci disalin")});
+  $("kLap").onclick=()=>{if(OCT.salin) OCT.salin(r.teks);pesan("Laporan disalin")};
+  if($("kDalam2")) $("kDalam2").onclick=()=>periksaKunci(g,true);
+  $("kKembali").onclick=bukaKunci;
+}
+$("setKunci").onclick=()=>bukaKunci();
 const PUTUSAN={bisa:["ok","Bisa dibuat APK"],bersyarat:["","Bisa, dengan syarat"],tidak:["mr","Belum bisa"]};
 async function bukaPorting(){
   lembar("Porting ke Android",'<div class="mut">Mencari game…</div>');
