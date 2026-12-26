@@ -208,6 +208,20 @@ assert P.lapisan_apk_web(pr, {}, {"lapisan": False}) == {}
 assert set(P.lapisan_apk_web(pr, {}, {"lapisan": True, "kontrol": "mati"})) == {"www/index.html", "www/js/ocg_menu.js"}
 P.SET.update(apk_cheat=False)
 print("  ok: Buat APK hasil terjemahan (MV dari APK) memasang gamepad, tombol Atur dan menu game")
+# Tes APK tanpa terjemahan: isi APK asli saja (tanpa Pulihkan/Inject, tanpa lapisan), nama file terpisah
+open(os.path.join(f_mv, "www", "data", "System.json"), "w").write('{"gameTitle": "Diterjemahkan"}')
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    assert P.aksi_kemas_apk(pr, uji_asli=True), buf.getvalue()[-1500:]
+with zipfile.ZipFile(apk_mv) as za, zipfile.ZipFile(os.path.join(P.DIR_APK_HASIL, "GameMvAndroid_id.uji_asli.apk")) as zu:
+    for n in za.namelist():
+        if not n.startswith(("META-INF/", "AndroidManifest", "classes")):
+            assert zu.read(n) == za.read(n), n
+    assert "assets/www/js/ocg_menu.js" not in zu.namelist()
+assert os.path.exists(os.path.join(P.DIR_APK_HASIL, "GameMvAndroid_id.apk"))      # APK terjemahan tidak tertimpa
+with contextlib.redirect_stdout(io.StringIO()):
+    pr.pulihkan_semua()
+print("  ok: Tes APK tanpa terjemahan: APK asli dikemas ulang saja, tanpa Pulihkan/Inject")
 
 # ---------- Unity: .resS/.resource/bundle tanpa kompresi ----------
 for n in ("assets/bin/Data/sharedassets0.assets.resS", "assets/bin/Data/sharedassets0.resource", "assets/hd.bundle",

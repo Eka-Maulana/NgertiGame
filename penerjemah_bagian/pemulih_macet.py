@@ -377,6 +377,10 @@ def _rel_berubah(pr, akhiran):
 
 def _kembalikan(es, idx, alasan):
     for i in idx:
+        lama = es[i].get("translation") or ""
+        if lama.strip() and lama != es[i]["original"]:
+            es[i]["tl_sebelum_aman"] = lama               # bisa dikembalikan: batalkan_langkah_aman
+            catat_riwayat(es[i], lama, "sebelum pemulih")
         es[i]["translation"] = es[i]["original"]
         es[i]["tanda"] = "kunci"
         es[i]["aman_asli"] = alasan
@@ -418,7 +422,8 @@ def _idx_langkah(es, langkah):
         t, o = (e.get("translation") or ""), (e.get("original") or "")
         if not t.strip() or t == o or e.get("sumber") == "manual":
             continue
-        dialog = (e.get("kind") or "") in ("dialog", "dialogue", "scroll", "choices")
+        dialog = ((e.get("kind") or "") in ("dialog", "dialogue", "scroll", "choices")
+                  or bool(re.search(r"[.!?…。！？」』\"]\s*$", o.strip())) or o.strip().count(" ") >= 3)   # kalimat
         if langkah == "label" and not dialog and len(o.strip()) <= 30 and o.count(" ") <= 2:
             out.append(i)
         elif langkah == "ai_pilah" and e.get("ai_pilah"):
@@ -426,6 +431,38 @@ def _idx_langkah(es, langkah):
         elif langkah == "non_dialog" and not dialog:
             out.append(i)
     return out
+
+
+def log_ke_asli(teks, es):
+    """Teks terjemahan yang muncul di log (mis. pesan galat game sendiri yang ikut diterjemahkan:
+    'Ekstraksi konten tidak lengkap') dikembalikan ke aslinya ('Content unpack was incomplete'), supaya aturan
+    pemulih tetap mengenali penyebabnya."""
+    ganti = {}
+    for e in es:
+        t, o = (e.get("translation") or "").strip(), (e.get("original") or "").strip()
+        if len(t) >= 8 and t != o and "\n" not in t and t in teks:
+            ganti[t] = o
+    for t in sorted(ganti, key=len, reverse=True):
+        teks = teks.replace(t, ganti[t] + " [diterjemahkan: " + t + "]")
+    return teks
+
+
+def batalkan_langkah_aman(pr):
+    """Kembalikan terjemahan yang dulu diganti teks asli oleh pemulih (langkah aman / teks kunci) -> jumlah."""
+    data = muat_entries(pr)
+    n = 0
+    for e in data["entries"]:
+        if e.get("aman_asli") and e.get("tanda") == "kunci":
+            e.pop("tanda", None)
+            e.pop("aman_asli", None)
+            e["translation"] = e.pop("tl_sebelum_aman", "") or ""   # kosong = diterjemahkan lagi oleh Terjemahkan
+            n += 1
+    if n:
+        simpan_teks(pr, data)
+    aturan_aman_ubah(pr, langkah_aman=None)
+    print(f"{n} baris yang dikembalikan pemulih dibuka lagi (terjemahan lama dipulihkan bila tersimpan; "
+          "yang kosong ikut diterjemahkan saat Terjemahkan). Jalankan Inject lagi.")
+    return n
 
 
 def pulihkan_dari_log(pr, path=None, kemas=True):
@@ -450,6 +487,7 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
         return hasil
     data = muat_entries(pr)
     es = data["entries"] if data else []
+    teks = log_ke_asli(teks, es)          # pesan galat game yang ikut diterjemahkan -> teks aslinya
     temuan = diagnosa_macet(teks)
     for kid, judul, m in temuan:
         hasil["temuan"].append(judul)

@@ -1206,6 +1206,9 @@ def _tugas(jenis, arg):
         opsi = {k: v for k, v in opsi.items() if k in ("templat", "nama", "orientasi", "pad", "unduh", "tata_letak")}
         P.aksi_porting(folder, jalur, opsi)
         return {"folder": folder}
+    if jenis == "batal_aman":             # [folder]: buka lagi baris yang dikembalikan pemulih
+        P.batalkan_langkah_aman(_pr(arg[0]))
+        return {"folder": arg[0]}
     if jenis == "pulih_macet":            # [folder, path log atau ""]: baca log game, perbaiki, Inject & kemas ulang
         folder = arg[0]
         path = _dalam_root(arg[1]) if len(arg) > 1 and arg[1] else None
@@ -1387,7 +1390,7 @@ def ringkas_proses():
 # Proses yang bisa dilanjutkan dari posisi terakhir (bagian yang sudah selesai tidak diulang) dan proses yang memang
 # dimulai dari awal bila dijalankan lagi. Proses lain (menu, pengaturan, panduan, alat kecil) tidak diberi tombol.
 _PILIHAN_LANJUT = {"2", "A", "P", "15"}
-_PILIHAN_ULANG = {"1", "3", "3G", "K", "W", "4", "11", "13a", "18"}
+_PILIHAN_ULANG = {"1", "3", "3G", "K", "KU", "W", "4", "11", "13a", "18"}
 _JENIS_LANJUT = {"gambar_pindai", "isi_mesin"}
 _JENIS_ULANG = {"apk", "porting", "cek_ai", "uji_mutu_ai", "pindah_versi", "patch_buat", "patch_pasang", "gambar_buat",
                 "ulang_terbaik", "ulang_tanda"}

@@ -620,8 +620,10 @@ def lapisan_apk_godot(pr, ubah, opsi=None):
     return out
 
 
-def aksi_kemas_apk(pr):
-    """Bangun APK baru (atau .apks + OBB) dari APK asli + file yang diubah, lalu tanda tangani."""
+def aksi_kemas_apk(pr, uji_asli=False):
+    """Bangun APK baru (atau .apks + OBB) dari APK asli + file yang diubah, lalu tanda tangani.
+    uji_asli=True: APK uji TANPA terjemahan (isi persis APK asli, hanya dikemas & ditandatangani ulang + pencatat log),
+    untuk memastikan game memang mau jalan setelah dikemas ulang. Tidak perlu Pulihkan/Inject; hasil: <nama>_id.uji_asli.apk."""
     f_info = os.path.join(pr.folder, APK_INFO)
     if not os.path.exists(f_info):
         print("Game ini tidak berasal dari APK (apk_info.json tidak ada).")
@@ -633,6 +635,8 @@ def aksi_kemas_apk(pr):
     if not os.path.exists(apk):
         print(f"APK asli tidak ditemukan: {apk}. Taruh lagi APK itu di tempat semula.")
         return False
+    if uji_asli:
+        return _kemas_apk_uji_asli(pr, info, apk)
     ubah = apk_berubah(pr, info)
     if pr.engine == "RENPY" and not renpy_loader_rpyc_apk(pr, ubah):
         return False
@@ -648,10 +652,29 @@ def aksi_kemas_apk(pr):
     ubah.update(lapisan_apk_web(pr, ubah))
     ubah.update(lapisan_apk_godot(pr, ubah))
     if not ubah and not kompres:
-        print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).")
+        print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).\n"
+              "Untuk menguji apakah game mau jalan setelah dikemas ulang tanpa terjemahan, pakai "
+              "'Tes APK tanpa terjemahan' (Pemulihan).")
         return False
     if not cek_ruang(pr.kerja, os.path.getsize(apk), 2.2, "Kemas APK"):
         return False
+    return _kemas_apk_bangun(pr, info, apk, ubah, kompres)
+
+
+def _kemas_apk_uji_asli(pr, info, apk):
+    print("Tes APK tanpa terjemahan: isi APK asli dikemas & ditandatangani ulang (+ pencatat log), tanpa file terjemahan.")
+    if not cek_ruang(pr.kerja, os.path.getsize(apk), 2.2, "Kemas APK"):
+        return False
+    ok = _kemas_apk_bangun(pr, info, apk, {}, {}, akhiran="_id.uji_asli")
+    if ok:
+        print("Pasang APK ini (hapus dulu versi terpasang bila tanda tangannya beda), lalu buka game-nya:\n"
+              "  - jalan normal  -> penyebab macet ada di terjemahan/bundle yang diubah; pakai 'Game macet / crash?'.\n"
+              "  - tetap macet   -> game menolak APK yang dikemas ulang (bukan karena terjemahan); kirim log di "
+              "Download/NgertiGame ke pengembang.")
+    return ok
+
+
+def _kemas_apk_bangun(pr, info, apk, ubah, kompres, akhiran="_id"):
     alat = alat_tanda_tangan()
     print(f"\n== KEMAS APK: {os.path.basename(apk)} ==  ({len(ubah)} file berubah/baru)")
     peta = info["peta"]
@@ -714,10 +737,10 @@ def aksi_kemas_apk(pr):
                 if bertanda:
                     return False
     if len(hasil_apk) == 1 and sum(1 for _, _, j in wadah if j == "apk") == 1:
-        akhir = os.path.join(DIR_APK_HASIL, f"{stem}_id.apk")
+        akhir = os.path.join(DIR_APK_HASIL, f"{stem}{akhiran}.apk")
         shutil.move(hasil_apk[0], akhir)
     else:
-        akhir = os.path.join(DIR_APK_HASIL, f"{stem}_id.apks")
+        akhir = os.path.join(DIR_APK_HASIL, f"{stem}{akhiran}.apks")
         with zipfile.ZipFile(akhir, "w", zipfile.ZIP_STORED) as zo:
             for p in hasil_apk:
                 zo.write(p, os.path.basename(p))

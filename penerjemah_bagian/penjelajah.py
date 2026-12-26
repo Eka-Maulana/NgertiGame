@@ -1082,6 +1082,8 @@ def jalankan_pilihan(pr, p):
             aksi_kemas_apk(pr)
     elif p == "K" and dari_apk(pr):
         aksi_kemas_apk(pr)
+    elif p == "KU" and dari_apk(pr):
+        aksi_kemas_apk(pr, uji_asli=True)
     elif p == "W" and pr.engine in MESIN_WEB and not dari_apk(pr):
         aksi_apk_web(pr)
     elif p == "W" and pr.engine == "RM2K" and not dari_apk(pr):
@@ -1175,6 +1177,8 @@ def jalankan_menu(pr):
             ("Kalau ada masalah", [
                 ("4", "Pulihkan / batalkan perubahan pada game", "bahaya", "Kembalikan game ke sebelum Inject, sebagian atau semua."),
                 ("M", "Game macet / crash? Baca log & perbaiki otomatis", "", "Log ditulis APK hasil sendiri ke Download/NgertiGame."),
+            ] + ([("KU", "Tes APK tanpa terjemahan", "", "APK asli dikemas ulang saja: game macet karena terjemahan atau karena dikemas ulang?")]
+                 if apk else []) + [
                 ("7", "Hapus semua terjemahan (mulai ulang)", "bahaya")]),
             ("Lainnya", [("5", "Pengaturan (API key AI, dll)"), ("11", "Cek koneksi AI (key, model, kuota)"),
                          ("?", "Panduan singkat untuk pemula"), ("8", "Ganti game"), ("0", "Keluar")]),

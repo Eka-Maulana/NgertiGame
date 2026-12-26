@@ -106,6 +106,11 @@ es = [{"original": "Default", "translation": "Bawaan"}, {"original": "Settings",
 assert P._entri_dipakai_sebagai_kunci(es, LOG) == [0]
 assert P._entri_dipakai_sebagai_kunci(es, "E/x: Failed to load: img/pictures/latar_1.png") == [2]
 assert P.diagnosa_macet('  File "game/script.rpy", line 12, in script\nException: x')[0][0] == "renpy"
+# pesan galat game yang ikut diterjemahkan tetap dikenali (log RH2: 'Ekstraksi konten tidak lengkap')
+es_t = [{"original": "Content unpack was incomplete", "translation": "Ekstraksi konten tidak lengkap"}]
+log_t = "E Unity   : IOException: Ekstraksi konten tidak lengkap\n  at RH2BundleResourceProvider.EnsureBundle ()"
+assert not P.diagnosa_macet(log_t) and P.diagnosa_macet(P.log_ke_asli(log_t, es_t))[0][0] == "ukuran"
+assert P.teks_kode_pesan_engine("Content unpack was incomplete")
 print("  ok: log dikenali (ukuran bundle, teks dipakai sebagai kunci, nama file, baris Ren'Py)")
 
 # 4) alur pemulih: log otomatis dari Download/NgertiGame -> aturan ketat + penanda bersama + teks kunci dikembalikan
@@ -145,6 +150,10 @@ with open(os.path.join(P.folder_log_hp(), f"log_{paket}.txt"), "w") as f:
 with contextlib.redirect_stdout(io.StringIO()):
     h2 = P.pulihkan_dari_log(pr)
 assert P.aturan_aman(pr).get("langkah_aman") == len(P._LANGKAH_AMAN) and not h2["tindakan"], (h2, P.aturan_aman(pr))
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.batalkan_langkah_aman(pr) >= 1
+e = P.muat_entries(pr)["entries"][0]
+assert e.get("tanda") != "kunci" and "Bawaan" in e["translation"], e
 print("  ok: tombol Game macet membaca log sendiri, menjaga ukuran, menyimpan penanda, mengembalikan teks kunci & Inject ulang")
 
 # 5) game lain dengan pemuat yang sama otomatis 'ketat'

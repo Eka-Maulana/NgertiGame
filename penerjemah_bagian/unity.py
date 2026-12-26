@@ -3153,6 +3153,7 @@ _KATA_TEKNIS = (
 _RE_KATA_TEKNIS = re.compile(r"\b(?:" + _KATA_TEKNIS + r")\b", re.I)
 _RE_KATA_GALAT = re.compile(
     r"\b(?:invalid|failed|failure|errors?|cannot|can't|could not|couldn't|not found|not supported|not allowed|"
+    r"incomplete|corrupt(?:ed)?|mismatch(?:ed)?|missing|unable|timed out|timeout|denied|exception|aborted|"
     r"not implemented|required|must|should not|unexpected|expected|illegal|malformed|unrecognized|unterminated|"
     r"insufficient|attempted|attempting|specified|disposed|initialized|registered|ambiguous|assertion|"
     r"unimplemented|is empty|cannot be empty|too large|too short|out of range|was not|does not|is not|are not|"
