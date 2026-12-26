@@ -182,4 +182,17 @@ pr2 = P.Proyek(g2)
 with contextlib.redirect_stdout(io.StringIO()):
     assert P.unity_penanda_ketat(pr2) is True
 assert P.aturan_aman(pr2)["ukuran_ketat"] is True
+assert "RH2BundleResourceProvider" in P.pustaka_macet().get("penanda_cek_isi", [])
+g3 = os.path.join(R, "Lain2"); os.makedirs(os.path.join(g3, "Data", "Managed"))
+open(os.path.join(g3, "Data", "Managed", "Assembly-CSharp.dll"), "wb").write(b"MZ..RH2BundleResourceProvider..")
+pr3 = P.Proyek(g3)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.unity_penanda_cek_isi(pr3) is True
+b3 = os.path.join(g3, "Bundles", "ui.bundle"); os.makedirs(os.path.dirname(b3))
+open(b3, "wb").write(b"UnityFS\0asli"); pr3.cadangkan(b3); open(b3, "wb").write(b"UnityFS\0ubah")
+pr3.engine = "UNITY"
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.terapkan_file_asli(pr3) == 1
+assert open(b3, "rb").read() == b"UnityFS\0asli" and "Bundles/ui.bundle" in P.aturan_aman(pr3)["file_asli"]
+print("  ok: pemuat yang memeriksa isi bundle dikenali di game lain -> bundle terpisah otomatis memakai asli")
 print("LULUS tes_pemulih_macet")

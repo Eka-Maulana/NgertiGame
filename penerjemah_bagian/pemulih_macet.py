@@ -224,13 +224,24 @@ def file_pustaka_macet():
     return os.path.join(DIR_PUSTAKA, "pemulih_macet.json")
 
 
+# Pemuat bundle yang sudah terbukti (dari laporan pengguna) memeriksa ukuran / isi bundle. Berlaku untuk semua game
+# yang kodenya memuat nama kelas ini; pustaka di perangkat menambah sendiri dari log macet berikutnya.
+PUSTAKA_MACET_BAWAAN = {
+    "penanda_ukuran": ["RH2BundleResourceProvider"],
+    "penanda_cek_isi": ["RH2BundleResourceProvider"],     # Rural Homecoming 2 (port HAJQK): "Content unpack was incomplete"
+}
+
+
 def pustaka_macet():
     try:
         with open(file_pustaka_macet(), encoding="utf-8") as f:
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
+        d = d if isinstance(d, dict) else {}
     except (OSError, ValueError):
-        return {}
+        d = {}
+    for k, v in PUSTAKA_MACET_BAWAAN.items():
+        d[k] = list(dict.fromkeys(list(d.get(k) or []) + v))
+    return d
 
 
 def pustaka_macet_tambah(kunci, nilai):
@@ -245,8 +256,19 @@ def pustaka_macet_tambah(kunci, nilai):
 
 
 def terapkan_file_asli(pr):
-    """File game yang terbukti membuat game macet tetap memakai versi asli (dipanggil di akhir Inject)."""
+    """File game yang terbukti membuat game macet tetap memakai versi asli (dipanggil di akhir Inject).
+    Unity dengan pemuat yang memeriksa isi bundle (proyek ini atau dikenali dari game lain): bundle terpisah yang
+    diubah otomatis ikut memakai file asli."""
     n = 0
+    if getattr(pr, "engine", "") == "UNITY":
+        try:
+            if unity_penanda_cek_isi(pr):
+                fa0 = aturan_aman(pr).get("file_asli") or []
+                baru = [r for r in _bundle_berubah(pr) if r not in fa0]
+                if baru:
+                    aturan_aman_ubah(pr, file_asli=fa0 + baru)
+        except Exception:
+            catat_galat_diam()
     for rel in aturan_aman(pr).get("file_asli") or []:
         for r in (rel, rel + ".manifest"):            # CRC di <bundle>.manifest ikut kembali ke aslinya
             p = os.path.join(pr.folder, r)
@@ -257,6 +279,47 @@ def terapkan_file_asli(pr):
                     n += 1
                     print(f"  {rel}: memakai file asli (pernah membuat game macet).")
     return n
+
+
+def _kelas_pemuat(teks):
+    """Nama kelas pemuat bundle buatan game di jejak galat log (mis. RH2BundleResourceProvider)."""
+    return list(dict.fromkeys(re.findall(r"at\s+([A-Za-z_]\w*(?:BundleResourceProvider|Bundle\w*Loader|"
+                                         r"ResourceProvider|AssetLoader|BundleManager|ContentProvider|"
+                                         r"ContentLoader))[.+]", teks)))
+
+
+def _kode_memuat(pr, penanda):
+    """Ada penanda (nama kelas) di kode game (global-metadata.dat / *.dll)? -> nama penanda pertama atau None."""
+    penanda = [p for p in penanda if p]
+    if not penanda:
+        return None
+    cari = [p.encode() for p in penanda]
+    for r, _, fs in os.walk(pr.folder):
+        for f in fs:
+            if f == "global-metadata.dat" or f.lower().endswith(".dll"):
+                try:
+                    with open(os.path.join(r, f), "rb") as fh:
+                        isi = fh.read(64 << 20)
+                except OSError:
+                    continue
+                for p, b in zip(penanda, cari):
+                    if b in isi:
+                        return p
+    return None
+
+
+def unity_penanda_cek_isi(pr):
+    """Game memakai pemuat yang di game lain terbukti memeriksa ISI bundle (bukan hanya ukurannya) -> True.
+    Hasilnya diingat di aturan aman proyek (cek_isi)."""
+    at = aturan_aman(pr)
+    if "cek_isi" in at or at.get("cek_isi_dicek"):
+        return bool(at.get("cek_isi"))
+    kena = _kode_memuat(pr, pustaka_macet().get("penanda_cek_isi", []))
+    aturan_aman_ubah(pr, cek_isi_dicek=True, **({"cek_isi": True} if kena else {}))
+    if kena:
+        print(f"  Game ini memakai pemuat '{kena}' yang memeriksa isi bundle (dikenali dari game lain): bundle terpisah "
+              "memakai file asli, teks di data utama game tetap diterjemahkan.")
+    return bool(kena)
 
 
 def unity_penanda_ketat(pr):
@@ -535,12 +598,15 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
                 # bundle yang dibongkar pemuat itu memakai file asli (teks di data utama game tetap diterjemahkan)
                 fa0 = aturan_aman(pr).get("file_asli") or []
                 baru = [r for r in _bundle_berubah(pr) if r not in fa0]
+                aturan_aman_ubah(pr, cek_isi=True)
+                for kls in _kelas_pemuat(teks):
+                    if pustaka_macet_tambah("penanda_cek_isi", kls):
+                        print(f"      Penanda '{kls}' disimpan: game lain dengan pemuat yang sama otomatis memakai bundle asli.")
                 if baru:
                     aturan_aman_ubah(pr, file_asli=list(dict.fromkeys(fa0 + baru)))
                     hasil["tindakan"].append("game memeriksa isi bundle, bukan hanya ukurannya: " + ", ".join(baru[:4]) +
                                              " memakai file asli")
-            for kls in dict.fromkeys(re.findall(r"at\s+([A-Za-z_]\w*(?:BundleResourceProvider|Bundle\w*Loader|"
-                                                r"ResourceProvider|AssetLoader|BundleManager))[.+]", teks)):
+            for kls in _kelas_pemuat(teks):
                 if pustaka_macet_tambah("penanda_ukuran", kls):
                     print(f"      Penanda '{kls}' disimpan: game lain dengan pemuat yang sama otomatis dijaga.")
         elif kid == "bundle":

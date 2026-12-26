@@ -1417,3 +1417,13 @@ Pengaturan: `unity_ukuran_sama` (bawaan aktif).
   dan yang tersisa hanya nama variabel), atau teks yang tersisa hampir semuanya kode, muncul kartu
   **Bahasa sumber kemungkinan keliru** di layar game dengan tombol **Ganti ke <bahasa>** / **Pakai otomatis**.
   Teks berhuruf Han tanpa kana di seluruh game dianggap Mandarin. Hasilnya di `kerja/<game>/cek_bahasa.json`.
+
+- **Pemuat yang memeriksa isi bundle (berlaku untuk semua game Unity).** Bila log macet berisi pesan ukuran/isi
+  (mis. "Content unpack was incomplete") padahal ukuran bundle sudah dijaga sama, pemuat game itu memeriksa ISI bundle.
+  Bundle terpisah yang diubah (beserta `.manifest`-nya) memakai file asli; teks di data utama game (`data.unity3d`)
+  tetap diterjemahkan. Nama kelas pemuatnya (mis. `RH2BundleResourceProvider`) disimpan di pustaka bersama, jadi game
+  lain yang kodenya memakai pemuat yang sama langsung dilindungi saat Inject tanpa harus macet dulu. Pesan galat yang
+  ikut diterjemahkan dikembalikan ke aslinya sebelum log dibaca, dan langkah aman dimulai lagi bila terjemahan berubah.
+- **KiriKiri XP3 bersamaran per file.** Bila tiap skrip di arsip game disamarkan XOR dengan kunci berbeda,
+  `patch.xp3` disamarkan dengan kunci dan nilai `adlr` file aslinya (dicatat saat Ambil teks), sehingga game
+  membukanya dengan aturan yang sama. Game seperti ini di Kirikiroid2 tetap butuh `xp3filter.tjs` khusus gamenya.
