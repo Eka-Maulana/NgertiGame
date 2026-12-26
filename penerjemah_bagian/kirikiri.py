@@ -62,10 +62,14 @@ def xp3_baca(f, segs):
     return bytes(out)
 
 
-def xp3_tulis(path, files, adler=None):
+def xp3_tulis(path, files, adler=None, akar=False):
     """Tulis arsip XP3 sederhana (tanpa enkripsi). files: {nama: bytes}. adler: {nama: nilai adlr} yang dipakai
-    menggantikan checksum isi (untuk file yang disamarkan dengan kunci turunan adlr file aslinya)."""
+    menggantikan checksum isi (untuk file yang disamarkan dengan kunci turunan adlr file aslinya).
+    akar=True (patch): file di subfolder juga didaftarkan dengan nama tanpa folder, menunjuk isi yang sama. KiriKiri
+    memasang patch sebagai 'patch.xp3>' dan mencari file menurut namanya di akar arsip, jadi 'scenario/a.ks' saja
+    tidak pernah ditemukan dan game tetap memakai isi data.xp3. -> jumlah nama yang bentrok (tidak didaftarkan)."""
     adler = adler or {}
+    bentrok = 0
     tmp = path + ".tmp"
     with open(tmp, "wb") as o:
         o.write(XP3_MAGIC + b"\0" * 8)
@@ -74,6 +78,17 @@ def xp3_tulis(path, files, adler=None):
             off = o.tell()
             o.write(data)
             daftar.append((nama, off, len(data), adler.get(nama, zlib.adler32(data) & 0xFFFFFFFF)))
+        if akar:
+            ada = {n.lower() for n, *_ in daftar}
+            for nama, off, n, ad in list(daftar):
+                dasar = nama.replace("\\", "/").rsplit("/", 1)[-1]
+                if dasar == nama:
+                    continue
+                if dasar.lower() in ada:
+                    bentrok += 1
+                    continue
+                ada.add(dasar.lower())
+                daftar.append((dasar, off, n, ad))
         idx = b""
         for nama, off, n, ad in daftar:
             nb = nama.encode("utf-16-le")
@@ -88,6 +103,7 @@ def xp3_tulis(path, files, adler=None):
         o.seek(11)
         o.write(struct.pack("<Q", ioff))
     os.replace(tmp, path)
+    return bentrok
 
 
 def kiri_buka_teks(raw):
@@ -308,6 +324,64 @@ def kiri_enc_tulis(meta, baris_asli, baris_baru):
         return ("utf-16-le", b"\xff\xfe")
 
 
+# Aturan samaran XP3 yang umum (sama dengan filter di koleksi xp3filter.tjs Kirikiroid2): kunci XOR 1 byte per file
+# diturunkan dari checksum adlr file. Dikenali dari pasangan (kunci, adlr) yang tercatat saat Ambil teks.
+ATURAN_XP3FILTER = (
+    ("xor_hash", lambda h: h & 0xFF, "b.xor(0,l,h);"),
+    ("xor_hash_rshift_3", lambda h: (h >> 3) & 0xFF, "b.xor(0,l,h>>3);"),
+    ("xor_hash_rshift_5", lambda h: (h >> 5) & 0xFF, "b.xor(0,l,h>>5);"),
+    ("xor_hash_addrev", lambda h: (~(h + 1)) & 0xFF, "b.xor(0,l,~(h+1));"),
+)
+
+
+def kiri_kenali_samaran(kunci, adler):
+    """{nama: kunci} + {nama: adlr} -> (nama_aturan, isi_xp3filter, fungsi_kunci_atau_None) atau None.
+    Kunci sama di semua file = XOR konstan; selain itu dicocokkan ke aturan turunan adlr (semua file harus cocok)."""
+    if not kunci:
+        return None
+    nilai = set(kunci.values())
+    if len(nilai) == 1:
+        k = nilai.pop()
+        return f"xor_{k:02x}", f"b.xor(0,l,0x{k:02X});", (lambda h, k=k: k)
+    pas = [(k, adler[n]) for n, k in kunci.items() if n in adler]
+    if len(pas) < 3:
+        return None
+    for nama, f, isi in ATURAN_XP3FILTER:
+        if all(f(h) == k for k, h in pas):
+            return nama, isi, f
+    return None
+
+
+def kiri_pasang_xp3filter(pr):
+    """Samaran arsip game dikenali -> tulis xp3filter.tjs di folder game supaya Kirikiroid2 bisa membuka arsipnya
+    (game PC tidak memakai berkas ini). Berkas milik pengguna tidak ditimpa. -> nama aturan atau None."""
+    f_kunci, f_adler = os.path.join(pr.kerja, "xp3_kunci.json"), os.path.join(pr.kerja, "xp3_adler.json")
+    kunci = baca_json(f_kunci) if os.path.exists(f_kunci) else {}
+    adler = baca_json(f_adler) if os.path.exists(f_adler) else {}
+    hasil = kiri_kenali_samaran(kunci, adler)
+    if not hasil:
+        return None
+    nama, isi, _f = hasil
+    try:
+        simpan_json(os.path.join(pr.kerja, "xp3_aturan.json"), {"aturan": nama, "filter": isi})
+    except OSError:
+        pass
+    teks = "Storages.setXP3ArchiveExtractionFilter(function(h,o,b,l){" + isi + "});"
+    tujuan = os.path.join(pr.root, "xp3filter.tjs")
+    if os.path.exists(tujuan):
+        if _baca(tujuan, encoding="utf-8", errors="replace").strip() != teks and \
+                os.path.abspath(tujuan) not in {os.path.abspath(x) for x in pr.daftar_dibuat()}:
+            print(f"  [Info] Samaran arsip dikenali ({nama}), tetapi xp3filter.tjs milik Anda sudah ada dan tidak diubah.")
+            return nama
+    else:
+        pr.catat_baru(tujuan)
+    with open(tujuan, "w", encoding="utf-8", newline="") as fh:
+        fh.write(teks)
+    print(f"  Samaran arsip XP3 dikenali ({nama}): xp3filter.tjs dibuat di folder game supaya bisa dimainkan di "
+          "Kirikiroid2.")
+    return nama
+
+
 def kiri_sumber(pr):
     """-> {nama_kecil: (nama_relatif, path_sumber_bersih)} untuk semua .ks. Loose asli > patch*.xp3 > xp3 lain.
     Bila sumber dipilih 'asli', patch milik game (mis. terjemahan Inggris) tidak dibaca."""
@@ -364,6 +438,10 @@ def kiri_sumber(pr):
     if kunci_xor:
         simpan_json(f_kunci, kunci_xor)
         simpan_json(f_adler, {n: a for n, a in adler_xor.items() if n in kunci_xor})
+        try:
+            kiri_pasang_xp3filter(pr)
+        except Exception:
+            catat_galat_diam()
     if dibuka_xor:
         print(f"  [Info] {dibuka_xor} skrip XP3 tersamar XOR berhasil dibuka; patch.xp3 akan disamarkan dengan kunci yang sama.")
     if terenkripsi:
@@ -466,6 +544,16 @@ def kiri_tulis_patch(pr, ks_rel=None):
     if kunci and len(kunci_sama) == 1:               # filter XOR konstan arsip game juga dipakai saat membaca patch
         k = kunci_sama.pop()
         isi = {n: bytes(x ^ k for x in d) for n, d in files.items()}
+    elif kunci and (aturan := kiri_kenali_samaran(kunci, baca_json(os.path.join(pr.kerja, "xp3_adler.json"))
+                                                 if os.path.exists(os.path.join(pr.kerja, "xp3_adler.json")) else {})):
+        # aturan samaran dikenali (kunci = f(adlr)): semua file patch, termasuk gambar baru, disamarkan dengan kunci
+        # dari checksum isinya sendiri, persis seperti cara game (dan xp3filter.tjs) membukanya
+        f_k = aturan[2]
+        isi = {}
+        for n, d in files.items():
+            ad = zlib.adler32(d) & 0xFFFFFFFF
+            isi[n] = bytes(x ^ f_k(ad) for x in d)
+            adler_tulis[n] = ad
     elif kunci:
         # kunci beda tiap file (mis. diturunkan dari checksum adlr file asli): filter game juga membuka patch.xp3,
         # jadi tiap file disamarkan dengan kunci file aslinya dan memakai nilai adlr aslinya. Dulu ditulis polos,
@@ -488,7 +576,9 @@ def kiri_tulis_patch(pr, ks_rel=None):
         if polos:
             print(f"  [Peringatan] {len(polos)} file di patch tanpa kunci samaran yang diketahui (mis. {polos[0]}); "
                   "game bisa salah membacanya.")
-    xp3_tulis(patch, isi, adler_tulis)
+    bentrok = xp3_tulis(patch, isi, adler_tulis, akar=True)
+    if bentrok:
+        print(f"  [Peringatan] {bentrok} file di patch punya nama sama di folder berbeda; hanya yang pertama dibaca game.")
     pr.catat_baru(patch)
     try:
         simpan_json(f_isi, {"ks": ks_rel, "gambar": sorted(gbr), "patch": nama_patch})

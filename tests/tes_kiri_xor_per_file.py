@@ -58,4 +58,39 @@ with open(patch, "rb") as f:
         polos = bytes(b ^ kunci_dari(adl[n]) for b in raw).decode("cp932")     # cara game membuka arsip
         assert "Terjemahan" in polos and "おはよう" not in polos and "どこへ" not in polos, (n, polos)
 print("  ok: patch.xp3 disamarkan dengan kunci & adlr tiap file asli (dibuka game dengan aturan yang sama)")
+assert not os.path.exists(os.path.join(g, "xp3filter.tjs"))       # aturan tak dikenal: tidak menebak filter
+
+# aturan umum xor_hash (kunci = adlr & 0xFF, mis. Kagachi-sama): xp3filter.tjs dibuat otomatis, patch ikut aturannya
+kunci_dari = lambda adl: adl & 0xFF
+g2 = os.path.join(R, "KagHash"); os.makedirs(g2)
+open(os.path.join(g2, "Kagachi.exe"), "wb").write(b"MZ")
+skrip["scenario/c.ks"] = "*start\r\n[cm]\r\nありがとう。[p]\r\nまた明日ね。[p]\r\n"
+xp3_samar(os.path.join(g2, "data.xp3"), {n: t.encode("cp932") for n, t in skrip.items()})
+pr2 = P.siapkan_game(g2)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr2)
+flt = os.path.join(g2, "xp3filter.tjs")
+assert open(flt).read() == "Storages.setXP3ArchiveExtractionFilter(function(h,o,b,l){b.xor(0,l,h);});", open(flt).read()
+assert P.baca_json(os.path.join(pr2.kerja, "xp3_aturan.json"))["aturan"] == "xor_hash"
+d2 = P.muat_entries(pr2)
+for e in d2["entries"]:
+    e["translation"] = "Terjemahan " + str(len(e["original"])) + "[p]" if e["original"].endswith("[p]") else e["original"]
+P.simpan_teks(pr2, d2)
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_inject(pr2)
+assert open(flt).read().startswith("Storages.")                   # tetap ada setelah Inject
+patch2 = os.path.join(g2, "patch.xp3")
+with open(patch2, "rb") as f:
+    adl2 = {}
+    idx2 = P.xp3_indeks(f, adler=adl2)
+    for n, (segs, _p) in idx2.items():
+        polos = bytes(b ^ (adl2[n] & 0xFF) for b in P.xp3_baca(f, segs)).decode("cp932")   # = isi xp3filter.tjs
+        assert "Terjemahan" in polos, (n, polos)
+        assert zlib.adler32(polos.encode("cp932")) & 0xFFFFFFFF == adl2[n]
+    nama2 = set(idx2)
+assert {"a.ks", "b.ks", "c.ks"} <= nama2 and "scenario/a.ks" in nama2, nama2      # dicari game di akar 'patch.xp3>'
+assert P.kiri_kenali_samaran({"a": 1, "b": 2, "c": 3}, {"a": 8, "b": 16, "c": 24})[0] == "xor_hash_rshift_3"
+assert P.kiri_kenali_samaran({"a": 7, "b": 7}, {})[0] == "xor_07"
+assert P.kiri_kenali_samaran({"a": 1, "b": 9}, {"a": 1, "b": 9}) is None
+print("  ok: aturan samaran umum dikenali -> xp3filter.tjs dibuat otomatis, patch.xp3 cocok dengan filternya")
 print("LULUS tes_kiri_xor_per_file")

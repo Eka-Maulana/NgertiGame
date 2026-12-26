@@ -195,4 +195,46 @@ with contextlib.redirect_stdout(io.StringIO()):
     assert P.terapkan_file_asli(pr3) == 1
 assert open(b3, "rb").read() == b"UnityFS\0asli" and "Bundles/ui.bundle" in P.aturan_aman(pr3)["file_asli"]
 print("  ok: pemuat yang memeriksa isi bundle dikenali di game lain -> bundle terpisah otomatis memakai asli")
+
+# 6) galat yang tidak dikenal aturan bawaan: AI memilih tindakan dari daftar -> dijalankan; terbukti berhasil
+#    (pola galat hilang di log berikutnya) -> disimpan di pustaka, game lain langsung diperbaiki tanpa AI
+LOG_AI = "E Unity   : InvalidDataException: Hash128 does not match for ui_assets.bundle\n  at Foo.Loader.Check ()\n"
+ub = os.path.join(g, "aa", "ui_assets.bundle"); os.makedirs(os.path.dirname(ub))
+open(ub, "wb").write(b"UnityFS\0asli"); pr.cadangkan(ub); open(ub, "wb").write(b"UnityFS\0ubah")
+f_log = os.path.join(P.folder_log_hp(), f"log_{paket}.txt")
+open(f_log, "w").write(LOG_AI)
+os.environ["PENERJEMAH_TES_MACET"] = ("PENYEBAB: Game memeriksa hash bundle UI.\nTINDAKAN: FILE_ASLI\nARGUMEN: aa/ui_assets.bundle\n"
+                                      "POLA: Hash128 does not match for ui_assets.bundle\nPENJELASAN: Pakai bundle asli.")
+with contextlib.redirect_stdout(io.StringIO()):
+    h4 = P.pulihkan_dari_log(pr)
+assert h4["ai"] and h4["ai"]["tindakan"] == "FILE_ASLI", h4
+assert "aa/ui_assets.bundle" in P.aturan_aman(pr)["file_asli"] and open(ub, "rb").read() == b"UnityFS\0asli"
+assert P.aturan_aman(pr)["riwayat_ai"][-1]["hasil"] == "dicoba"
+open(f_log, "w").write("I Unity : loading...\n")                    # game jalan lagi: galat itu hilang
+os.environ["PENERJEMAH_TES_MACET"] = ""
+with contextlib.redirect_stdout(io.StringIO()):
+    P.pulihkan_dari_log(pr)
+assert P.aturan_aman(pr)["riwayat_ai"][-1]["hasil"] == "berhasil"
+bel = P.pustaka_macet()["aturan_belajar"]
+assert bel[-1]["pola"] == "Hash128 does not match for ui_assets.bundle" and bel[-1]["tindakan"] == "FILE_ASLI", bel
+g4 = os.path.join(R, "Lain3"); os.makedirs(os.path.join(g4, "aa"))
+pr4 = P.Proyek(g4); pr4.engine = pr.engine
+u4 = os.path.join(g4, "aa", "ui_assets.bundle")
+open(u4, "wb").write(b"UnityFS\0asli"); pr4.cadangkan(u4); open(u4, "wb").write(b"UnityFS\0ubah")
+h5 = {"temuan": [], "tindakan": []}
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P._diagnosa_belajar(pr4, [], LOG_AI, h5) is True       # tanpa AI (jawaban AI kosong)
+assert P.aturan_aman(pr4)["file_asli"] == ["aa/ui_assets.bundle"], P.aturan_aman(pr4)
+# tindakan yang gagal (pola masih ada) tidak diulang; saran tanpa mengubah file tidak Inject ulang
+h6 = {"temuan": [], "tindakan": []}
+with contextlib.redirect_stdout(io.StringIO()):
+    P._diagnosa_belajar(pr4, [], LOG_AI, h6)
+assert P.aturan_aman(pr4)["riwayat_ai"][-1]["hasil"] == "gagal"
+os.environ["PENERJEMAH_TES_MACET"] = "PENYEBAB: Simpanan lama rusak.\nTINDAKAN: HAPUS_DATA\nARGUMEN: -\nPOLA: -\nPENJELASAN: -"
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P._diagnosa_belajar(pr4, [], "E Unity : SerializationException: save corrupted xyz\n", {"temuan": [], "tindakan": []}) is False
+assert P._parse_ai_macet("TINDAKAN: rm -rf /\nARGUMEN: x")["TINDAKAN"] == ""
+assert P._pola_layak("0x0000007a 0x00ff12", "0x0000007a 0x00ff12") is None and P._pola_layak("tidak ada di log sama sekali", "x") is None
+os.environ.pop("PENERJEMAH_TES_MACET")
+print("  ok: AI memilih tindakan aman dari log tak dikenal; perbaikan yang terbukti dipakai ulang di game lain tanpa AI")
 print("LULUS tes_pemulih_macet")

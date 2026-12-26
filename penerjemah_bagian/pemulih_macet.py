@@ -562,6 +562,201 @@ def batalkan_langkah_aman(pr):
     return n
 
 
+# ---- Diagnosis AI: dipakai bila aturan bawaan tidak mengenali log. AI hanya MEMILIH dari tindakan yang bisa
+# dijalankan aplikasi (tidak menulis kode / file sendiri). Tindakan yang terbukti berhasil (pola lognya hilang setelah
+# diperbaiki) disimpan di pustaka bersama, jadi game lain dengan galat yang sama langsung diperbaiki tanpa AI.
+TINDAKAN_AI = {
+    "UKURAN_KETAT": "jaga ukuran tiap file/bundle sama persis dengan aslinya (untuk pemuat yang memeriksa ukuran/CRC)",
+    "BUNDLE_ASLI": "semua bundle Unity terpisah yang diubah memakai file asli (teks di data utama game tetap diterjemahkan)",
+    "FILE_ASLI": "satu file game memakai versi asli; argumen = jalur file dari DAFTAR FILE DIUBAH",
+    "TEKS_ASLI": "kembalikan teks yang dipakai kode game sebagai nama/kunci; argumen = teks asli PERSIS seperti di log",
+    "LANGKAH_AMAN": "penyebab tidak jelas: kembalikan teks bertahap (label/nama dulu, lalu teks bukan dialog)",
+    "HAPUS_DATA": "bukan karena terjemahan: data/simpanan lama game rusak; pengguna menghapus data game lalu membuka lagi",
+    "TIDAK_BISA": "tidak bisa diperbaiki dari terjemahan (mis. game asli juga gagal, butuh perangkat/versi lain)",
+}
+_TANPA_INJECT = ("HAPUS_DATA", "TIDAK_BISA", "LANGKAH_AMAN")
+_TANDA_PROMPT_MACET = "Kamu mendiagnosis game yang macet/crash setelah diterjemahkan NgertiGame."
+
+
+def _pola_layak(pola, teks):
+    """Pola yang diusulkan AI dipakai hanya bila potongan PERSIS dari log dan cukup khas (bukan alamat/angka)."""
+    pola = (pola or "").strip().strip("`'\"")
+    if not 12 <= len(pola) <= 160 or pola not in teks:
+        return None
+    if len(re.sub(r"[0-9a-fA-Fx:.\s-]", "", pola)) < 8:
+        return None
+    return pola
+
+
+def _parse_ai_macet(jawab):
+    out = {}
+    for b in (jawab or "").splitlines():
+        m = re.match(r"\s*(PENYEBAB|TINDAKAN|ARGUMEN|POLA|PENJELASAN)\s*:\s*(.*)$", b, re.I)
+        if m:
+            out.setdefault(m.group(1).upper(), m.group(2).strip())
+    t = (out.get("TINDAKAN") or "").upper().split()
+    out["TINDAKAN"] = t[0] if t and t[0] in TINDAKAN_AI else ""
+    return out
+
+
+def _jalankan_tindakan(pr, es, kode, arg, teks, hasil):
+    """Tindakan dari daftar TINDAKAN_AI -> True bila ada yang diubah (perlu Inject ulang)."""
+    at = aturan_aman(pr)
+    fa0 = at.get("file_asli") or []
+    if kode == "UKURAN_KETAT":
+        if not at.get("ukuran_ketat"):
+            aturan_aman_ubah(pr, ukuran_ketat=True)
+            hasil["tindakan"].append("ukuran file dijaga sama persis dengan aslinya")
+            return True
+        kode = "BUNDLE_ASLI"                                # sudah dijaga: naik satu tingkat
+    if kode == "BUNDLE_ASLI":
+        baru = [r for r in _bundle_berubah(pr) if r not in fa0]
+        if baru:
+            aturan_aman_ubah(pr, file_asli=fa0 + baru, cek_isi=True)
+            hasil["tindakan"].append("bundle terpisah yang diubah memakai file asli: " + ", ".join(baru[:4]))
+            return True
+        return False
+    if kode == "FILE_ASLI" and arg:
+        rel = _rel_berubah(pr, arg.strip().lstrip("/")) or _rel_berubah(pr, os.path.basename(arg.strip()))
+        if rel and rel not in fa0:
+            aturan_aman_ubah(pr, file_asli=fa0 + [rel])
+            hasil["tindakan"].append(f"{rel} memakai file asli")
+            return True
+        return False
+    if kode == "TEKS_ASLI" and arg and es:
+        arg = arg.strip().strip("'\"")
+        if len(arg) >= 2 and arg in teks:
+            idx = [i for i, e in enumerate(es) if (e.get("original") or "").strip() == arg
+                   and (e.get("translation") or "").strip() not in ("", arg)]
+            if idx:
+                _kembalikan(es, idx, "kunci")
+                hasil["tindakan"].append(f"{len(idx)} teks '{arg[:30]}' (dipakai kode game) dikembalikan ke asli")
+                return True
+    return False
+
+
+def _daftar_diubah(pr, maks=40):
+    out = []
+    for p, a in berkas_diubah(pr):
+        try:
+            out.append(f"{os.path.relpath(p, pr.folder)} ({fmt_ukuran(os.path.getsize(a))} -> "
+                       f"{fmt_ukuran(os.path.getsize(p))})")
+        except OSError:
+            out.append(os.path.relpath(p, pr.folder))
+    return out[:maks]
+
+
+def _tanya_ai_macet(pr, teks, riwayat):
+    inti = ringkas_log(teks, 9000) if "ringkas_log" in globals() else teks[-9000:]
+    if not inti.strip():
+        return {}
+    at = aturan_aman(pr)
+    keadaan = ", ".join(k for k in ("ukuran_ketat", "cek_isi") if at.get(k)) or "-"
+    if at.get("file_asli"):
+        keadaan += "; file asli: " + ", ".join(at["file_asli"][:8])
+    gagal = "".join(f"- {r['tindakan']} {r.get('argumen', '')} (pola '{r.get('pola', '')[:60]}') -> game TETAP macet\n"
+                    for r in riwayat if r.get("hasil") == "gagal") or "- (belum ada)\n"
+    menu = "".join(f"- {k}: {v}\n" for k, v in TINDAKAN_AI.items())
+    prompt = (_TANDA_PROMPT_MACET + " Pesan galat yang ikut diterjemahkan sudah dikembalikan ke aslinya.\n"
+              f"Engine: {pr.engine}\nPerlindungan yang sudah aktif: {keadaan}\n"
+              "DAFTAR FILE DIUBAH (ukuran asli -> sekarang):\n" + ("\n".join(_daftar_diubah(pr)) or "-") +
+              "\nTindakan yang sudah dicoba:\n" + gagal +
+              "\nPilih SATU tindakan yang paling mungkin memperbaiki, HANYA dari daftar ini:\n" + menu +
+              "\nJawab persis 5 baris, tanpa teks lain:\nPENYEBAB: <1 kalimat bahasa Indonesia sederhana>\n"
+              "TINDAKAN: <kode dari daftar>\nARGUMEN: <jalur file / teks asli, atau ->\n"
+              "POLA: <potongan PERSIS dari log (12-160 huruf) yang khas untuk galat ini, tanpa alamat memori/angka acak>\n"
+              "PENJELASAN: <cara menanggulangi, maks 2 kalimat>\n"
+              "Jangan memilih tindakan yang sudah gagal. Jangan mengarang nama file yang tidak ada di daftar.\n\nLOG:\n" + inti)
+    try:
+        siapkan_kolam()
+        jawab, _label, st = panggil_ai(prompt, suhu=0.1)
+    except Exception:
+        catat_galat_diam()
+        return {}
+    return _parse_ai_macet(jawab) if st == "OK" else {}
+
+
+def _diagnosa_belajar(pr, es, teks, hasil):
+    """Aturan hasil belajar (pustaka bersama), lalu AI. -> True bila ada perubahan yang perlu Inject ulang;
+    None bila tidak ada keputusan (lanjut ke langkah aman)."""
+    at = aturan_aman(pr)
+    riwayat = list(at.get("riwayat_ai") or [])
+    # 1) tindakan sebelumnya: pola galatnya hilang -> terbukti, simpan untuk semua game; masih ada -> gagal
+    for r in riwayat:
+        if r.get("hasil") == "dicoba":
+            r["hasil"] = "gagal" if r.get("pola") and r["pola"] in teks else "berhasil"
+            if r["hasil"] == "berhasil" and r.get("pola") and r["tindakan"] not in _TANPA_INJECT[1:]:
+                d = pustaka_macet()
+                d_ai = [x for x in d.get("aturan_belajar") or [] if x.get("pola") != r["pola"]]
+                d_ai.append({k: r.get(k) for k in ("pola", "tindakan", "argumen", "penyebab", "engine")})
+                d["aturan_belajar"] = d_ai[-200:]
+                os.makedirs(os.path.dirname(file_pustaka_macet()), exist_ok=True)
+                simpan_json(file_pustaka_macet(), d)
+                print(f"  Perbaikan sebelumnya berhasil ({r['tindakan']}): disimpan, game lain dengan galat yang sama "
+                      "langsung diperbaiki.")
+    gagal = {(r["tindakan"], r.get("argumen") or "") for r in riwayat if r.get("hasil") == "gagal"}
+    # 2) aturan yang sudah terbukti di game lain
+    for a in reversed(pustaka_macet().get("aturan_belajar") or []):
+        if a.get("pola") and a["pola"] in teks and (a.get("engine") in (None, pr.engine)) and \
+                (a["tindakan"], a.get("argumen") or "") not in gagal:
+            arg = a.get("argumen") or ""
+            print(f"  [!] Dikenali dari perbaikan yang berhasil sebelumnya: {a.get('penyebab') or a['pola'][:80]}")
+            if _jalankan_tindakan(pr, es, a["tindakan"], os.path.basename(arg) if a["tindakan"] == "FILE_ASLI" else arg,
+                                  teks, hasil):
+                riwayat.append(dict(a, hasil="dicoba", sumber="pustaka"))
+                aturan_aman_ubah(pr, riwayat_ai=riwayat[-30:])
+                hasil["temuan"].append(a.get("penyebab") or "galat yang pernah diperbaiki")
+                return True
+    # 3) tanya AI (sekali per galat; jawaban yang sama tidak diulang)
+    if not ada_key_ai():
+        aturan_aman_ubah(pr, riwayat_ai=riwayat[-30:])
+        return None
+    print("  Aturan bawaan tidak mengenali log ini: AI membaca log & mencari penyebabnya…")
+    j = _tanya_ai_macet(pr, teks, riwayat)
+    kode, arg = j.get("TINDAKAN", ""), (j.get("ARGUMEN") or "").strip()
+    if arg in ("-", "—"):
+        arg = ""
+    if not kode:
+        print("  [Info] AI tidak memberi jawaban yang bisa dipakai; lanjut ke langkah aman.")
+        aturan_aman_ubah(pr, riwayat_ai=riwayat[-30:])
+        return None
+    pola = _pola_layak(j.get("POLA"), teks)
+    hasil["ai"] = {"penyebab": j.get("PENYEBAB", ""), "tindakan": kode, "argumen": arg, "penjelasan": j.get("PENJELASAN", "")}
+    hasil["temuan"].append("AI: " + (j.get("PENYEBAB") or kode))
+    print(f"  [AI] Penyebab: {j.get('PENYEBAB') or '-'}\n       Tindakan: {kode}{' ' + arg if arg else ''}")
+    if j.get("PENJELASAN"):
+        print(f"       {j['PENJELASAN']}")
+    catat = {"pola": pola, "tindakan": kode, "argumen": arg, "penyebab": j.get("PENYEBAB", ""), "engine": pr.engine,
+             "hasil": "dicoba", "sumber": "ai"}
+    if (kode, arg) in gagal:
+        print("  [Info] Tindakan itu sudah pernah dicoba dan gagal; lanjut ke langkah aman.")
+        aturan_aman_ubah(pr, riwayat_ai=riwayat[-30:])
+        return None
+    if kode in ("HAPUS_DATA", "TIDAK_BISA"):
+        riwayat.append(catat)
+        aturan_aman_ubah(pr, riwayat_ai=riwayat[-30:])
+        hasil["saran"] = kode
+        if kode == "HAPUS_DATA":
+            print("  Saran: hapus data game (Setelan HP > Aplikasi > game > Penyimpanan > Hapus data), lalu buka lagi. "
+                  "File game tidak diubah.")
+        else:
+            print("  Masalah ini tidak bisa diperbaiki lewat terjemahan. Coba 'Tes APK tanpa terjemahan': bila game asli "
+                  "juga gagal, penyebabnya di port/perangkat.")
+        return False
+    if kode == "LANGKAH_AMAN":
+        aturan_aman_ubah(pr, riwayat_ai=riwayat[-30:])
+        return None
+    if _jalankan_tindakan(pr, es, kode, arg, teks, hasil):
+        riwayat.append(catat)
+        aturan_aman_ubah(pr, riwayat_ai=riwayat[-30:])
+        return True
+    print("  [Info] Tindakan AI tidak bisa dijalankan di proyek ini (file/teks tidak ada); lanjut ke langkah aman.")
+    catat["hasil"] = "gagal"
+    riwayat.append(catat)
+    aturan_aman_ubah(pr, riwayat_ai=riwayat[-30:])
+    return None
+
+
 def pulihkan_dari_log(pr, path=None, kemas=True):
     """Tombol 'Game macet / crash': baca log game, kenali penyebabnya, perbaiki tanpa ditanya, lalu Inject ulang
     (dan kemas APK bila game dari APK). -> {"log", "temuan", "tindakan", "langkah_aman"}."""
@@ -577,7 +772,7 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
             print(f"  Log dibaca: {p}")
         except OSError:
             continue
-    hasil = {"log": logs[:2], "temuan": [], "tindakan": [], "langkah_aman": None}
+    hasil = {"log": logs[:2], "temuan": [], "tindakan": [], "langkah_aman": None, "ai": None, "saran": None}
     if not teks.strip():
         print("  Log game belum ada. Buka gamenya sekali sampai macet/crash (APK dari NgertiGame menulis lognya sendiri ke "
               f"{folder_log_hp()}), lalu tekan tombol ini lagi. Atau pilih file log sendiri.")
@@ -646,6 +841,14 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
                 jalur = es[i].get("path") or ""
                 if re.search(r"[A-Za-z_]\w+\.[A-Za-z_]\w+", jalur) and not jalur.startswith(("m_", "b/")):
                     pustaka_macet_tambah("field_kunci", jalur)      # field kelas yang jelas: berlaku juga di game lain
+    if not hasil["tindakan"]:                         # aturan bawaan tak kenal: pustaka hasil belajar, lalu AI
+        try:
+            putus = _diagnosa_belajar(pr, es, teks, hasil)
+        except Exception:
+            catat_galat_diam()
+            putus = None
+        if putus is False:                            # saran tanpa mengubah file (hapus data / tidak bisa)
+            return hasil
     if not hasil["tindakan"]:                         # penyebab tidak terbaca di log: mundur bertahap, yang paling berisiko dulu
         at = aturan_aman(pr)
         k = int(at.get("langkah_aman", 0))

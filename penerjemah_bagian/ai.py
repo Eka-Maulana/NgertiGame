@@ -1183,6 +1183,8 @@ def _tes_palsu(prompt, sistem=None):
     if os.environ.get("PENERJEMAH_TES_LOG"):
         with open(os.environ["PENERJEMAH_TES_LOG"], "a", encoding="utf-8") as lf:
             lf.write("=====SISTEM=====\n" + (sistem or "") + "\n=====PROMPT=====\n" + prompt + "\n")
+    if "Kamu mendiagnosis game yang macet/crash" in prompt:
+        return os.environ.get("PENERJEMAH_TES_MACET", "")
     if "berkas analisis PADAT" in prompt:
         return "CERITA: Alice adalah gadis ceria.\nHUBUNGAN: Alice dan Bob bersahabat.\nTOKOH:\nアリス -> Alice | perempuan | aku-kamu, lembut\nボブ -> = | laki-laki | gue-lo"
     if "Perbarui analisisnya" in prompt:

@@ -1427,3 +1427,18 @@ Pengaturan: `unity_ukuran_sama` (bawaan aktif).
 - **KiriKiri XP3 bersamaran per file.** Bila tiap skrip di arsip game disamarkan XOR dengan kunci berbeda,
   `patch.xp3` disamarkan dengan kunci dan nilai `adlr` file aslinya (dicatat saat Ambil teks), sehingga game
   membukanya dengan aturan yang sama. Game seperti ini di Kirikiroid2 tetap butuh `xp3filter.tjs` khusus gamenya.
+- **xp3filter.tjs otomatis (Kirikiroid2).** Saat Ambil teks, kunci samaran tiap skrip dicocokkan dengan aturan umum
+  koleksi filter Kirikiroid2 (`xor_hash`, `xor_hash_rshift_3`, `xor_hash_rshift_5`, `xor_hash_addrev`, atau XOR
+  konstan). Bila semua file cocok, `xp3filter.tjs` ditulis di folder game (file milik pengguna tidak ditimpa) dan
+  `patch.xp3`, termasuk gambar baru, disamarkan dengan aturan yang sama. Contoh: Kagachi-sama (ORCSOFT) = `xor_hash`.
+- **Nama file di patch.xp3.** KiriKiri memasang patch sebagai `patch.xp3>` dan mencari file menurut namanya di akar
+  arsip. Tiap file di subfolder (mis. `scenario/a.ks`) kini juga didaftarkan tanpa folder (`a.ks`), menunjuk isi yang
+  sama, sehingga game benar-benar memakai terjemahannya dan tidak lagi membaca isi `data.xp3`.
+- **Diagnosis AI di tombol Game macet.** Bila aturan bawaan tidak mengenali log, NgertiGame lebih dulu memeriksa
+  perbaikan yang sudah terbukti di game lain (pustaka `aturan_belajar`). Bila belum ada, AI membaca log, daftar file
+  yang diubah, dan perlindungan yang sudah aktif, lalu memilih SATU tindakan dari daftar yang bisa dijalankan aplikasi:
+  `UKURAN_KETAT`, `BUNDLE_ASLI`, `FILE_ASLI <file>`, `TEKS_ASLI <teks>`, `LANGKAH_AMAN`, `HAPUS_DATA`, `TIDAK_BISA`.
+  AI tidak menulis kode atau file sendiri; nama file dan teks yang diusulkan harus benar-benar ada di proyek/log.
+  Tindakan dijalankan, lalu Inject ulang. Saat tombol ditekan lagi: bila pola galatnya hilang dari log, perbaikan itu
+  disimpan di pustaka dan game lain dengan galat sama langsung diperbaiki tanpa AI; bila masih ada, ditandai gagal dan
+  tidak diulang. Tanpa key AI, pemulih langsung memakai langkah aman bertahap.
