@@ -103,6 +103,8 @@ if jalan("tes_ai_pilah.py", os.path.join(kerja, "_ai_pilah"))[0]:
     sys.exit("GAGAL: tes_ai_pilah")
 if jalan("tes_baca_menyeluruh.py", os.path.join(kerja, "_baca_menyeluruh"))[0]:
     sys.exit("GAGAL: tes_baca_menyeluruh")
+if jalan("tes_alat_berkas.py", os.path.join(kerja, "_alat_berkas"))[0]:
+    sys.exit("GAGAL: tes_alat_berkas")
 if jalan("tes_layar_kosong.py", os.path.join(kerja, "_layar_kosong"))[0]:
     sys.exit("GAGAL: tes_layar_kosong")
 if jalan("tes_kirikiri_kag.py", os.path.join(kerja, "_kirikiri_kag"))[0]:

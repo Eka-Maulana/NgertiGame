@@ -1301,3 +1301,27 @@ Cek mutu kini juga memberi peringatan (tidak memblokir Inject):
 portify (MIT, ide gerbang & daftar jebakan), LÖVE (zlib), Godot Engine (MIT), Ren'Py & RAPT (MIT), mkxp-z Android (GPL), EasyRPG Player (GPL-3.0). Semua diunduh dari sumber resmi saat dipakai, tidak dibundel di NgertiGame.
 
 Uji: `tests/tes_porting.py` (pemeriksa semua sampel, Unity & Unreal ditolak, GameMaker YYC, LÖVE, ELF 16 KB, `project.binary` & `_cl_` Godot, `game.love` + sintaks Lua, tata letak, pemeriksa ketat; opsional APK LÖVE/Godot nyata dengan `NGERTI_TES_UNDUH=1`/`NGERTI_TES_GODOT`).
+
+## Alat berkas (Semua alat > Alat berkas)
+
+Lima alat yang hanya membaca file game (kecuali Bandingkan folder yang menyalin ke folder pilihan pengguna).
+Kode: `penerjemah_bagian/alat_berkas.py`, API `alat_*` di `app_api.py`, layar `sAlat` di `index.html`,
+uji `tests/tes_alat_berkas.py` (ikut `tests/jalankan.py`, jadi juga jalan di GitHub Actions). Laporan tiap alat
+disimpan di `_kerja/_alat/` dan bisa disalin dari layar.
+
+- **Periksa file & folder**: format dari tanda tangan isi (bukan ekstensi), engine, SHA-256, entropi, isi arsip
+  (XP3, PCK, PAK, UnityFS, RPA, data.win GameMaker, metadata IL2CPP), arsip rusak/terpotong, berkas yang ditandai
+  terenkripsi (hanya dikenali dan disebut, tidak dibuka), encoding teks dan tanda salah kode (mojibake). Folder:
+  ringkasan format, ekstensi, berkas terbesar, dan daftar yang perlu dilihat. Tombol "Uji format ini".
+- **Uji format**: bongkar isi arsip, kemas ulang memakai penulis yang sama dengan Inject (`xp3_tulis`,
+  `Pck.tulis_ulang`, `ue_pak_tulis`, `UfsBundle.tulis`), bongkar lagi, bandingkan SHA-256 per file dan cek kepala
+  arsip baru. Pilihan satu / beberapa acak (seed sama = pilihan sama) / semua / nama file, dan batas ukuran.
+  Folder: semua arsip yang didukung diuji.
+- **Pindai terjemahan**: kode game berubah, baris lebih panjang dari batas (30/40/50/60), kosong, sama dengan asli,
+  teks asli sama yang diterjemahkan berbeda. Batas yang dipilih disimpan ke `pindai_batas_baris`, lalu Cek mutu
+  (`audit_qa_lokal`) ikut menandai `BARIS_TERLALU_PANJANG` dan `TERJEMAHAN_TIDAK_SAMA`.
+- **Bandingkan folder**: berubah / baru / hilang (ukuran lalu SHA-256), pola abaikan, salin berubah + baru ke
+  folder lain sebagai patch (folder tujuan harus beda dari kedua folder).
+- **Penampil hex**: 512 byte per halaman per 16 byte, cari maju/mundur dalam UTF-8, Shift-JIS, UTF-16, atau byte hex.
+
+Tidak ada pencari kunci enkripsi dan tidak ada pembuka data terenkripsi.

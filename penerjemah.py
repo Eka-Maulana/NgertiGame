@@ -85,6 +85,7 @@ BAGIAN = (
     "unity_dotnet",
     "ai_pilah",
     "baca_menyeluruh",
+    "alat_berkas",
     "apk",
     "menu_ringan_apk",
     "teks_jelas",

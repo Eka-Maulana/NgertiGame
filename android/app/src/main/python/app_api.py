@@ -2870,11 +2870,126 @@ def core_pratinjau(path, kandidat=False):
     return preview_project(_dalam_root(path), include_candidates=bool(kandidat))
 
 
+# ---------- lima alat berkas (Semua alat > Alat berkas) ----------
+def alat_jelajah(path=""):
+    """Isi folder untuk pemilih berkas/folder alat: subfolder dan berkas beserta ukurannya."""
+    awal = "/storage/emulated/0"
+    path = os.path.realpath(path) if path and os.path.exists(path) else _ROOT
+    if os.path.isfile(path):
+        path = os.path.dirname(path)
+    try:
+        isi = sorted(os.listdir(path), key=str.lower)
+    except OSError as e:
+        raise ValueError(f"Folder tidak bisa dibuka: {e}")
+    folder, berkas = [], []
+    for x in isi[:1500]:
+        if x.startswith("."):
+            continue
+        p = os.path.join(path, x)
+        if os.path.isdir(p):
+            folder.append({"nama": x, "path": p})
+        else:
+            try:
+                berkas.append({"nama": x, "path": p, "ukuran": P.fmt_ukuran(os.path.getsize(p))})
+            except OSError:
+                pass
+    induk = os.path.dirname(path)
+    if not path.startswith(awal) or path == awal:
+        induk = awal if path != awal and os.path.isdir(awal) else ""
+    return {"path": path, "induk": induk, "root": _ROOT, "folder": folder, "berkas": berkas}
+
+
+def _hasil_alat(nama, baris, **lain):
+    return dict(lain, teks="\n".join(baris), laporan=P.simpan_laporan_alat(nama, baris))
+
+
+def alat_periksa(path):
+    path = os.path.realpath(path)
+    if os.path.isdir(path):
+        r, detail = P.periksa_folder(path)
+        return _hasil_alat("periksa_folder", P.laporan_periksa_folder(r, detail), ujiable=[])
+    if not os.path.isfile(path):
+        raise ValueError("Berkas atau folder tidak ditemukan")
+    h = P.periksa_berkas(path)
+    return _hasil_alat("periksa_berkas", P.laporan_periksa_berkas(h), ujiable=[path] if h["format"] in P.FORMAT_UJI else [])
+
+
+def alat_uji_format(path, mode="satu", n=5, nama="", batas_kb=4096, seed=""):
+    path = os.path.realpath(path)
+    daftar = []
+    if os.path.isdir(path):                       # folder: uji setiap arsip yang formatnya didukung
+        for r_, ds, fs in os.walk(path):
+            ds[:] = [d for d in ds if not d.startswith(".")]
+            for f in fs:
+                p = os.path.join(r_, f)
+                try:
+                    if P.kenali_format(p)[0] in P.FORMAT_UJI:
+                        daftar.append(p)
+                except OSError:
+                    pass
+        if not daftar:
+            raise ValueError("Tidak ada arsip XP3, PCK, PAK, atau UnityFS di folder ini")
+    else:
+        daftar = [path]
+    baris, total = [], {"cocok": 0, "beda": 0, "gagal": 0}
+    for p in daftar[:200]:
+        try:
+            r, isi = P.uji_format(p, mode, n, nama or None, batas_kb, seed)
+            total["cocok"] += r["cocok"]
+            total["beda"] += r["beda"]
+            baris += P.laporan_uji_format(p, r, isi) + [""]
+        except Exception as e:
+            total["gagal"] += 1
+            baris += [f"Uji format: {p}", f"Tidak bisa diuji: {e}", ""]
+    kepala = [f"{len(daftar)} arsip · {total['cocok']} berkas cocok · {total['beda']} beda · {total['gagal']} arsip tidak bisa diuji", ""]
+    return _hasil_alat("uji_format", kepala + baris, **total)
+
+
+def alat_pindai(folder, batas=40):
+    pr = _pr(folder)
+    h = P.pindai_terjemahan(pr, int(batas or 0))
+    if int(batas or 0) != int(P.SET.get("pindai_batas_baris", 0) or 0):   # Cek mutu ikut memakai batas ini
+        P.SET["pindai_batas_baris"] = int(batas or 0)
+        P.simpan_pengaturan()
+    P.simpan_json(os.path.join(pr.kerja, "pindai_terjemahan.json"),
+                  {k: [x[0] for x in v] for k, v in h["kategori"].items()})
+    return _hasil_alat("pindai_terjemahan", P.laporan_pindai_terjemahan(pr, h),
+                       jumlah={k: len(v) for k, v in h["kategori"].items()})
+
+
+def alat_bandingkan(asli, ubah, abaikan="", salin_ke=""):
+    asli, ubah = os.path.realpath(asli), os.path.realpath(ubah)
+    if not (os.path.isdir(asli) and os.path.isdir(ubah)):
+        raise ValueError("Pilih dua folder untuk dibandingkan")
+    if salin_ke:
+        salin_ke = os.path.realpath(salin_ke)
+    h = P.bandingkan_folder(asli, ubah, abaikan, salin_ke or None)
+    return _hasil_alat("bandingkan_folder", P.laporan_bandingkan(asli, ubah, h, salin_ke or None),
+                       jumlah={k: len(h[k]) for k in ("berubah", "baru", "hilang")}, disalin=h["disalin"])
+
+
+def alat_hex(path, offset=0, panjang=512):
+    return P.hex_lihat(os.path.realpath(path), offset, panjang)
+
+
+def alat_hex_cari(path, kueri, mode="utf8", mulai=0, mundur=False):
+    return P.hex_cari(os.path.realpath(path), kueri, mode, mulai, bool(mundur))
+
+
+def alat_laporan_salin(path):
+    """Isi laporan alat untuk disalin ke papan klip."""
+    path = os.path.realpath(path)
+    if not path.startswith(os.path.realpath(P.dir_alat())):
+        raise ValueError("Laporan tidak dikenal")
+    return P._baca(path, encoding="utf-8")
+
+
 _BOLEH_LATAR = ("core_pratinjau", "porting_daftar", "porting_periksa", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
-                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa")
+                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa",
+                "alat_periksa", "alat_uji_format", "alat_pindai", "alat_bandingkan", "alat_hex_cari")
 
 
 def latar_mulai(nama, args=None):
@@ -3135,6 +3250,8 @@ _BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "p
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
+_BOLEH.update(alat_jelajah=alat_jelajah, alat_periksa=alat_periksa, alat_uji_format=alat_uji_format, alat_pindai=alat_pindai,
+              alat_bandingkan=alat_bandingkan, alat_hex=alat_hex, alat_hex_cari=alat_hex_cari, alat_laporan_salin=alat_laporan_salin)
 _BOLEH.update(terhenti=terhenti, terhenti_akhir=terhenti_akhir, terhenti_lupakan=terhenti_lupakan)  # kartu Lanjutkan/Ulangi
 
 
