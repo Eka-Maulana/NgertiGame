@@ -143,6 +143,16 @@ assert P.samakan_kembar(es6, {0: "Baik."}) == 1
 assert es6[1]["translation"] == "Ya, Tuan." and es6[2]["translation"] == "Baik." and es6[3]["translation"] == "Baik."
 es7 = [{"original": "【Ria】\n“......Ah......Umm”", "translation": "......Ah......Umm"}]
 assert P.jaga_kotak_nama(es7) == 1 and es7[0]["translation"] == "【Ria】\n“......Ah......Umm”", es7
+# kotak nama yang sudah diterjemahkan tidak ditempeli kotak asli lagi (dulu: '【少女】\n「【Gadis】\n「…」」')
+es7b = [{"original": "【少女】\n「……あの……」", "translation": "【Gadis】\n「......Anu......」"},
+        {"original": "【少女】\n「……え？」", "translation": "「......Eh?」"},
+        {"original": "【ミア】\n「……うん」", "translation": "「......Iya」"},
+        {"original": "【ミア】\n「……ねえ」", "translation": "  【Mia】「......Hei」"}]
+assert P.jaga_kotak_nama(es7b, istilah=[("ミア", "Mia")]) == 2, es7b
+assert es7b[0]["translation"] == "【Gadis】\n「......Anu......」", es7b[0]
+assert es7b[1]["translation"] == "【Gadis】\n「......Eh?」", es7b[1]            # nama terjemahan dari baris lain
+assert es7b[2]["translation"] == "【Mia】\n「......Iya」", es7b[2]              # nama terjemahan dari Istilah wajib
+assert es7b[3]["translation"] == "  【Mia】「......Hei」", es7b[3]               # sudah berkotak (satu baris): dibiarkan
 print("  ok: salinan kalimat ikut terjemahan ulang; kotak nama 【Ria】 dipulihkan")
 # 7. mode Hemat: Batch dikirim bergelombang; batch berikutnya ikut sesudah baris sebelumnya diterjemahkan
 es8 = [{"file": "a", "original": f"x{i}", "translation": ""} for i in range(16)]

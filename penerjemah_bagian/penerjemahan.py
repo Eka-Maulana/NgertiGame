@@ -133,24 +133,50 @@ RE_KOTAK_AWAL = re.compile(r"^(\s*(?:【[^】\n]{1,30}】|［[^］\n]{1,30}］)[
 _KUTIP = {"“": "”", "「": "」", "『": "』", '"': '"', "«": "»"}
 
 
-def jaga_kotak_nama(entries):
+def _peta_kotak_nama(entries, istilah=()):
+    """Kotak nama asli -> kotak terjemahannya. Diambil dari baris lain yang kotaknya sama dan sudah diterjemahkan
+    dengan kotak (pilihan terbanyak), lalu dari Istilah wajib untuk nama di dalam kotak."""
+    hitung = {}
+    for e in entries:
+        mo, mt = RE_KOTAK_AWAL.match(e.get("original") or ""), RE_KOTAK_AWAL.match(e.get("translation") or "")
+        if mo and mt:
+            ko, kt = mo.group(1).strip(), mt.group(1).strip()
+            hitung.setdefault(ko, {}).setdefault(kt, 0)
+            hitung[ko][kt] += 1
+    peta = {ko: max(v, key=v.get) for ko, v in hitung.items()}
+    for a, tr in istilah or ():
+        if a and tr:
+            for buka, tutup in (("【", "】"), ("［", "］")):
+                peta.setdefault(buka + a + tutup, buka + tr + tutup)
+    return peta
+
+
+def jaga_kotak_nama(entries, istilah=None):
     """Baris yang diawali kotak nama di teksnya sendiri ('【Ria】' lalu pindah baris) wajib tetap memakainya di
     terjemahan, begitu juga tanda kutip pembuka/penutupnya. Kadang AI/kamus hanya membalas isinya ('......Ah......Umm'),
-    sehingga nama hilang di game. -> jumlah baris yang dipulihkan."""
+    sehingga nama hilang di game. Terjemahan yang sudah diawali kotak nama apa pun (mis. nama yang diterjemahkan:
+    【少女】 -> 【Gadis】) dibiarkan. Kotak yang hilang dipulihkan dengan nama terjemahannya bila diketahui (baris lain
+    atau Istilah wajib), baru nama asli bila tidak ada. -> jumlah baris yang dipulihkan."""
+    if istilah is None:
+        istilah = globals().get("ISTILAH") or ()
+    peta = None
     n = 0
     for e in entries:
         o, tl = e.get("original") or "", e.get("translation") or ""
         m = RE_KOTAK_AWAL.match(o)
         if not m or not tl.strip() or tl.strip() == o.strip() or e.get("sumber") == "manual":
             continue
+        if RE_KOTAK_AWAL.match(tl) or re.match(r"\s*(?:【[^】\n]{1,30}】|［[^］\n]{1,30}］)", tl):
+            continue                                   # sudah ada kotak nama (asli atau terjemahan)
+        if peta is None:
+            peta = _peta_kotak_nama(entries, istilah)
         kotak = m.group(1).strip()
-        if tl.lstrip().startswith(kotak):
-            continue
+        kotak_baru = peta.get(kotak, kotak)
         isi_o, isi_t = o[m.end():].strip(), tl.strip()
         buka = isi_o[:1]
         if buka in _KUTIP and isi_o.endswith(_KUTIP[buka]) and isi_t[:1] not in _KUTIP and isi_t[:1] not in "“”「」『』\"'":
             isi_t = buka + isi_t + _KUTIP[buka]
-        e["translation"] = m.group(1) + isi_t
+        e["translation"] = m.group(1).replace(kotak, kotak_baru, 1) + isi_t
         n += 1
     return n
 
