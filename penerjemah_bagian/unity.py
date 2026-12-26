@@ -500,7 +500,8 @@ def tulis_isi_aset(pr, daftar):
                 break
             tulis.append(b)
         with open(f, "w", encoding="utf-8") as o:
-            o.write("Semua teks di MonoBehaviour tanpa typetree (file aset::id | posisi | status | teks).\n"
+            o.write("Peta teks: semua string di MonoBehaviour, bertypetree (posisi t/jalur) maupun tanpa typetree "
+                    "(posisi b/offset): file aset::id | posisi | status | teks [| kelas].\n"
                     "Cari kalimat yang tampil di game tapi tidak terjemah untuk melihat alasannya.\n"
                     f"Ditulis NgertiGame {VERSI} saat Ambil teks, {time.strftime('%Y-%m-%d %H:%M:%S')}. "
                     "Posisi bertanda * = kalimat yang mulai tidak di kelipatan 4 byte.\n\n")
@@ -2806,14 +2807,18 @@ def unity_ekstrak(pr):
                     diambil = {json.dumps(j, ensure_ascii=False) for j, *_ in isi}
                     for f_l, t_l in kalimat_field_lain(tree, diambil):
                         field_lain.setdefault(f_l, [0, t_l])[0] += 1
+                    calon_j = set()
                     if ai_pilah_on:
                         for jalur_c, v_c in calon_tree(tree, diambil):
+                            calon_j.add(json.dumps(jalur_c, ensure_ascii=False))
                             e_c = entri(berkas, "t/" + json.dumps(jalur_c, ensure_ascii=False), v_c, "dialog")
                             e_c["grup"] = f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})"
                             if kelas_t:
                                 e_c["kelas"] = kelas_t
                             e_c["ai_kunci"] = kunci_tree(kelas_t, tree, jalur_c)
                             tambah_calon(e_c, obj, nama)
+                    if SET.get("unity_peta_lengkap", True):
+                        catat_tree_aset(isi_aset, berkas, tree, diambil, calon_j, kelas_t or nama)
                 if isi:
                     statistik["I2 Localization" if jenis_s.startswith("i2") else "MonoBehaviour"] += 1
                 for jalur, v, kind, pem in isi:
@@ -2884,6 +2889,22 @@ def unity_ekstrak(pr):
             field_lain.pop(d, None)
     lapor_field_lain(field_lain)
     tulis_isi_aset(pr, isi_aset)
+    n_peta, st_peta = ringkas_peta(isi_aset)
+    if n_peta:
+        print(f"  Pembacaan menyeluruh: {n_peta} string berhuruf di MonoBehaviour; diambil {st_peta['diambil']}, "
+              f"calon AI {st_peta['calon AI']}, dilewati {st_peta['dilewati']} (alasannya di unity_isi_aset.txt).")
+    try:
+        cek_integritas_unity(pr, src)
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Pemeriksaan bawaan game dilewati ({ex.__class__.__name__}).")
+    try:
+        rel_teks = list(dict.fromkeys(e["file"].split("::")[0] for e in entries if "::" in e["file"]
+                                      and not e["file"].endswith(("::lit", "::us"))))
+        simpan_json(os.path.join(pr.kerja, "uji_kemas_ulang.json"), uji_kemas_ulang_unity(pr, src, rel_teks))
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Uji kemas ulang dilewati ({ex.__class__.__name__}).")
     if ditolak:
         print(f"  aturan_unity.txt: {sum(ditolak.values())} baris tidak diambil ("
               + ", ".join(f"{n}x {a}" for a, n in ditolak.most_common(4)) + ")")
@@ -4000,6 +4021,15 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
         per_berkas.setdefault(rel, {}).setdefault(int(pid), []).append((e, tl))
     peta = dict(src.daftar)
     n_file, bundle_diubah, bundle_tulis = 0, False, []
+    try:
+        f_uji = os.path.join(pr.kerja, "uji_kemas_ulang.json")
+        uji_gagal = baca_json(f_uji) if os.path.exists(f_uji) else {}
+    except Exception:
+        uji_gagal = {}
+    for rel in per_berkas:
+        if rel in (uji_gagal or {}):
+            print(f"  [!] {rel}: saat Ambil teks file ini tidak bisa dibuka-simpan tanpa perubahan ({uji_gagal[rel]}); "
+                  "objek yang tidak lolos verifikasi tetap memakai isi asli.")
     for rel, per_obj in per_berkas.items():
         if rel not in peta:
             for es in per_obj.values():
