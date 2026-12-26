@@ -1,6 +1,6 @@
 # Penerjemah Game Terpadu — Dokumentasi
 
-Versi program: **2026.12.26-b** (aplikasi Android **NgertiGame** v1.4.4, sebelumnya bernama One Click Translate)
+Versi program: **2026.12.26-c** (aplikasi Android **NgertiGame** v1.4.4, sebelumnya bernama One Click Translate)
 Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**, dan 19 engine visual novel Jepang (lihat bagian 3).
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
 Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
@@ -868,6 +868,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
+- **2026.12.26-c**: game Jepang yang sebagian teksnya sudah berbahasa Inggris (mis. pesan sistem RPG Maker `%1 takes %2 damage!`, `Obtained %1!`, nama perintah `Attack`) tidak lagi dibiarkan Inggris. Teks Latin pendek yang bahasanya tak jelas tidak lagi dianggap **bahasa lain** bila Penyaringan bahasa mati, jadi salinan AI apa adanya dicoba ulang, dan pesan berformat `%1` dihitung kalimat walau hanya satu kata. Di mode Seimbang/Hemat, baris yang tetap disalin AI diisi Google/DeepL, dan baris berhuruf Latin di game Jepang/Korea/Mandarin dikirim ke mesin sebagai bahasa Inggris (sebelumnya sebagai Jepang, sehingga kembali tanpa diterjemahkan). Tanda 'bahasa lain' lama yang keliru dilepas saat Terjemahkan, dan barisnya diterjemahkan lagi. Istilah yang dikunci `X = =` tetap dibiarkan.
 - **2026.12.26-b**: **pesan pertempuran RPG Maker MV/MZ** kini diterjemahkan sesuai cara game memakainya. Pesan skill/item/status yang ditempel langsung setelah nama (mis. `の攻撃！`, `Defeated!`) dikirim ke AI dengan petunjuk agar ditulis sebagai lanjutan kalimat (`menyerang!`, `dikalahkan!`), tidak lagi diisi Google/DeepL tanpa konteks di mode Seimbang/Hemat, ditandai **Pesan pertempuran** di Cek mutu bila masih berbentuk perintah (`Serang!`), dan saat Inject diberi spasi pemisah (`Ria menyerang!`, bukan `RiaSerang!`). Pesan berformat `%1`/`%2` diberi penjelasan isinya. Menu NgertiGame di dalam game dibuat lebih ringkas: tombol lebih kecil, dan di layar mendatar isinya dua kolom.
 - **2026.12.26-a**: bar tombol gamepad di game hasil porting (Atur / Sembunyikan) tidak lagi pindah sendiri ke tempat yang diketuk. Bar kini hanya bisa digeser lewat pegangan ⠿; ketukan biasa dan mouse tiruan yang dibuat HP sesudah sentuhan diabaikan, dan seretan selalu berhenti saat jari atau tombol mouse dilepas. Buat ulang APK game-nya agar perbaikan ini ikut.
 - **2026.12.25-h** (aplikasi 1.4.4): **Rilis aplikasi 1.4.4**: dua perbaikan di bawah ini (file bahasa CSV dan gambar besar). Panduan *Apa yang baru* diganti untuk rilis ini dan muncul sekali setelah memperbarui ke 1.4.4 resmi.

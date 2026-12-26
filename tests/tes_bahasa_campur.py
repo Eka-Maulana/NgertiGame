@@ -1,0 +1,109 @@
+"""Uji game Jepang dengan baris Inggris (rilis campuran, mis. RPG Maker MV): pesan sistem "%1 takes %2 damage!",
+"Attack", "Obtained %1!" tidak boleh dianggap 'bahasa lain' lalu dibiarkan Inggris. Bila AI menyalinnya apa adanya,
+mode Seimbang mengisinya lewat mesin dengan bahasa sumber Inggris. Tanpa internet: AI & mesin tiruan.
+Pakai: python tests/tes_bahasa_campur.py <folder_kerja>"""
+import os, sys, io, json, shutil, contextlib
+R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
+os.environ["PENERJEMAH_ROOT"] = R
+os.environ["PENERJEMAH_TES"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import penerjemah as P
+P.muat_pengaturan()
+P.SET["analisis_awal"] = "mati"
+P.terapkan_mode_tl("seimbang")
+P.SET["cek_kualitas"], P.SET["pengecek_awal"] = "mati", False
+P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = "otomatis", False
+
+# 1. teks Latin yang tak jelas bahasanya bukan bukti "bahasa lain" (kecuali penyaringan bahasa aktif)
+for t in ("Attack", "{1} takes {2} damage!", "Critical Hit!!", "Obtained {1}!"):
+    assert P.deteksi_bahasa_teks(t) == "?", t
+    assert not P.adalah_bahasa_lain(t, "Jepang"), t
+P.SET["saring_bahasa"] = True
+assert P.adalah_bahasa_lain("Attack", "Jepang")
+P.SET["saring_bahasa"] = False
+pola = P.re.compile(r"\\[A-Za-z]+\[\d+\]")
+for o in ("Obtained %1!", "%1 wins!", "%1 takes %2 damage!"):
+    assert P.perlu_ulang({"kind": "sistem", "original": o}, pola), o
+assert not P.perlu_ulang({"kind": "database", "original": "Attack"}, pola)
+assert P.baris_latin_di_cjk("{1} takes {2} damage!", "Jepang") and not P.baris_latin_di_cjk("「やあ」", "Jepang")
+assert not P.baris_latin_di_cjk("Hello there", "Inggris")
+print("  ok: teks Latin pendek tidak lagi dianggap bahasa lain; pesan %1 dihitung kalimat")
+
+# 2. game MV tiruan: sebagian besar Jepang, pesan sistem Inggris
+g = os.path.join(R, "Game")
+d = os.path.join(g, "www", "data")
+os.makedirs(d)
+os.makedirs(os.path.join(g, "www", "js"))
+open(os.path.join(g, "Game.exe"), "wb").write(b"MZ")
+open(os.path.join(g, "www", "js", "rpg_core.js"), "w").write("//")
+msgs = {"actorDamage": "%1 takes %2 damage!", "enemyDamage": "%1 takes %2 damage!", "obtainItem": "Obtained %1!",
+        "victory": "%1 wins!", "actorNoDamage": "Did not cause any damage to %1!"}
+json.dump({"gameTitle": "Uji", "equipTypes": ["", "Weapon"],
+           "terms": {"basic": ["Level"], "commands": ["Fight", "Escape", "Attack"], "params": ["Max HP"],
+                     "messages": msgs}}, open(os.path.join(d, "System.json"), "w"))
+lst = []
+for n in range(12):
+    lst += [{"code": 101, "parameters": ["", 0, 0, 2]}, {"code": 401, "parameters": [f"「おはよう、ご主人様。今日も頑張ろう{n}」"]}]
+json.dump([None, {"id": 1, "name": "a", "list": lst + [{"code": 0, "parameters": []}]}],
+          open(os.path.join(d, "CommonEvents.json"), "w"))
+for f in ("Actors", "Items", "Weapons", "Armors", "Enemies", "States", "Classes", "Skills", "Troops", "MapInfos",
+          "Animations", "Tilesets"):
+    json.dump([None], open(os.path.join(d, f + ".json"), "w"))
+
+dikirim, mesin = [], []
+salin = {"aktif": True}
+
+
+def ai(p, sistem=None, **kw):
+    if "TERJEMAHKAN:\n" not in p:
+        return "-", "tiruan", "OK"
+    out = []
+    for b in p.split("TERJEMAHKAN:\n", 1)[1].splitlines():
+        if "|" not in b:
+            continue
+        i, t = b.split("|", 1)
+        dikirim.append(t)
+        jp = P.JP.search(t)
+        out.append(i + "|" + ("Selamat pagi, Tuan." if jp else (t if salin["aktif"] else "ID " + t)))
+    return "\n".join(out), "tiruan", "OK"
+
+
+def mesin_palsu(kirim, m, sumber, konteks=""):
+    mesin.append((sumber, list(kirim)))
+    return [k if sumber == "Jepang" else "MESIN " + k for k in kirim]   # "dari Jepang": kalimat Inggris kembali apa adanya
+
+
+P.panggil_ai = ai
+P.mesin_terjemah = mesin_palsu
+P.mesin_dipilih = lambda: "google"
+pr = P.siapkan_game(g)
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_ekstrak(pr)
+    open(os.path.join(pr.kerja, "istilah.txt"), "w", encoding="utf-8").write("Escape = =\n")
+    P.terjemah(pr)
+es = {e["path"]: e for e in P.muat_entries(pr)["entries"]}
+for k in ("actorDamage", "enemyDamage", "obtainItem", "victory", "actorNoDamage"):
+    e = es["terms/messages/" + k]
+    assert e["translation"].startswith("MESIN "), (k, e)
+    assert not e.get("lain"), e
+assert es["terms/commands/1"]["translation"] == "Escape", "istilah 'tetap' tetap dibiarkan"
+assert any(s == "Inggris" and any("takes" in t for t in ts) for s, ts in mesin), mesin
+assert not any(e.get("lain") for e in es.values()), [p for p, e in es.items() if e.get("lain")]
+print("  ok: AI menyalin pesan Inggris -> diisi mesin dengan sumber Inggris; tidak ada yang ditandai 'bahasa lain'")
+
+# 3. proyek lama: tanda 'bahasa lain' keliru pada teks pendek dilepas dan dikirim lagi ke AI
+data = P.muat_teks(pr)
+for e in data["entries"]:
+    if e["path"].startswith("terms/messages/") or e["path"] == "terms/commands/2":
+        e["translation"], e["lain"], e["sumber"] = e["original"], True, "ai"
+        e.pop("salin_ai", None)
+P.simpan_teks(pr, data)
+salin["aktif"], dikirim[:] = False, []
+with contextlib.redirect_stdout(io.StringIO()):
+    P.terjemah(pr)
+es = {e["path"]: e for e in P.muat_entries(pr)["entries"]}
+assert es["terms/commands/2"].get("tl_ai") == "ID Attack" or es["terms/commands/2"]["translation"] == "ID Attack", es["terms/commands/2"]
+assert es["terms/messages/victory"]["translation"] == "ID %1 wins!", es["terms/messages/victory"]
+assert "Attack" in dikirim and not any(e.get("lain") for e in es.values())
+print("  ok: tanda lama yang keliru dilepas, teksnya diterjemahkan lagi")
+print("LULUS tes_bahasa_campur")

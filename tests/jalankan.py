@@ -55,6 +55,8 @@ if jalan("tes_lang_csv.py", os.path.join(kerja, "_lang_csv"))[0]:
     sys.exit("GAGAL: tes_lang_csv")
 if jalan("tes_pesan_tempur.py", os.path.join(kerja, "_pesan_tempur"))[0]:
     sys.exit("GAGAL: tes_pesan_tempur")
+if jalan("tes_bahasa_campur.py", os.path.join(kerja, "_bahasa_campur"))[0]:
+    sys.exit("GAGAL: tes_bahasa_campur")
 if jalan("tes_inti_vn.py", os.path.join(kerja, "_inti_vn"))[0]:
     sys.exit("GAGAL: tes_inti_vn")
 if jalan("tes_renpy.py", os.path.join(kerja, "_renpy"))[0]:

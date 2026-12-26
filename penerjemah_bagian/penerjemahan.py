@@ -88,6 +88,10 @@ def adalah_bahasa_lain(teks, bahasa):
     if not HURUF.search(t):
         return False
     d = deteksi_bahasa_teks(t)
+    if d == "?":
+        # tak jelas (kata tunggal, nama, "Attack", "%1 wins!"): bukan bukti bahasa lain, kecuali penyaringan bahasa
+        # aktif di game Jepang/Korea/Mandarin (teks berhuruf Latin saja di sana memang bukan bahasa sumber)
+        return bool(SET.get("saring_bahasa")) and bahasa in ("Jepang", "Korea", "Mandarin")
     if bahasa == "Jepang":
         # Kalimat Inggris/Korea/Mandarin di game Jepang tetap diterjemahkan ke Indonesia (kecuali saring_bahasa aktif).
         return d != "Jepang" and not (d in ("Inggris", "Korea", "Mandarin", "lain") and not SET.get("saring_bahasa"))
@@ -920,8 +924,8 @@ def _terjemah(pr, paksa, alasan, lama):
         return
     if not sudah or not lama_tuj:
         tulis_atomik(f_tuj, bahasa_tujuan().encode("utf-8"))
-    if tandai_lain(entries, pola, bahasa_ef):
-        simpan_teks(pr, data)
+    if lepas_lain_keliru(entries, pola, bahasa_ef) + tandai_lain(entries, pola, bahasa_ef):
+        simpan_teks(pr, data)     # tanda lama yang keliru dilepas + terjemahan salinan dikosongkan: diterjemahkan lagi
     pasang_batas_ui(entries, pr.engine)
     n_sebar, konflik_nilai = sebar_nilai(entries)
     if n_sebar:

@@ -463,7 +463,18 @@ def terjemah_mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jeni
             mt, n_br = gabung_baris(mt)
         kirim.append(mt)
         info.append((daftar, n_br))
-    out = mesin_terjemah(kirim, m, sumber, konteks)
+    latin = [k for k, t in enumerate(teks_list) if baris_latin_di_cjk(t, sumber, pola)]
+    if latin:
+        # game Jepang/Korea/Mandarin dengan baris Inggris (rilis campuran): baris itu dikirim sebagai bahasa Inggris,
+        # karena mesin yang diberi tahu "dari Jepang" sering mengembalikan kalimat Inggris apa adanya
+        out = [None] * len(kirim)
+        sisa = [k for k in range(len(kirim)) if k not in set(latin)]
+        for idx, sb in ((sisa, sumber), (latin, "Inggris")):
+            if idx:
+                for k, h in zip(idx, mesin_terjemah([kirim[k] for k in idx], m, sb, konteks)):
+                    out[k] = h
+    else:
+        out = mesin_terjemah(kirim, m, sumber, konteks)
     hasil = []
     for k, ((daftar, n_br), h, asli) in enumerate(zip(info, out, teks_list)):
         t, ok = _buka_topeng_mesin(h or "", daftar, m)
@@ -479,6 +490,15 @@ def terjemah_mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jeni
             ok = False
         hasil.append((t, ok and tag_sama(asli, t, pola)))
     return hasil
+
+
+def baris_latin_di_cjk(teks, sumber, pola=None):
+    """True bila bahasa sumber Jepang/Korea/Mandarin tetapi baris ini berhuruf Latin saja (mis. "%1 takes %2 damage!")."""
+    if sumber not in ("Jepang", "Korea", "Mandarin") or bahasa_tujuan() == "Inggris":
+        return False
+    t = lindungi(teks, pola)[0] if pola is not None else teks
+    t = re.sub(r"\{\d+\}", " ", t)
+    return not (JP.search(t) or HANGUL.search(t) or AKSARA_LAIN.search(t)) and len(re.findall(r"[A-Za-z]", t)) >= 2
 
 
 def istilah_mesin_hilang(asli, tl, ist):
@@ -656,7 +676,10 @@ def isi_dengan_mesin(pr, kind_pendek=False):
     pilih = []
     for i, e in enumerate(es):
         o = e.get("original") or ""
-        if not o.strip() or (e.get("translation") or "").strip() or e.get("dilewati") or e.get("lain") \
+        tl = (e.get("translation") or "").strip()
+        # baris yang AI salin apa adanya (belum diterjemahkan) juga diisi mesin pada mode cadangan
+        salinan = not kind_pendek and tl and tl == o.strip() and e.get("salin_ai") and perlu_ulang(e, pola)
+        if not o.strip() or (tl and not salinan) or e.get("dilewati") or e.get("lain") \
                 or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
                 or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
             continue
@@ -717,6 +740,7 @@ def isi_dengan_mesin(pr, kind_pendek=False):
                 for i, b in zip(u, bag):
                     es[i]["translation"] = b
                     es[i]["sumber"] = "mesin"
+                    es[i].pop("salin_ai", None)
                     n += 1
             if bar:
                 bar.tambah(ok=sum(len(u) for u in us))
@@ -1352,6 +1376,8 @@ def perlu_ulang(e, pola):
         return False
     if JP.search(vo) or AKSARA_LAIN.search(vo):
         return True              # Jepang/Han, Hangul, Kiril, Thai, dsb.: kalau sama dengan asli berarti belum diterjemahkan
+    if re.search(r"%\d", e["original"]) and re.search(r"[A-Za-z]{3,}", re.sub(r"%\d", " ", vo)):
+        return True              # pesan berpola ("Obtained %1!", "%1 wins!"): kalimat walau hanya satu kata
     return len(re.findall(r"[A-Za-z]{2,}", vo)) >= 2 and len(re.findall(r"[A-Za-z]", vo)) >= 8
 
 
