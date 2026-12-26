@@ -75,4 +75,20 @@ with contextlib.redirect_stdout(io.StringIO()):
     P.simpan_cek_bahasa(pr)
 assert not os.path.exists(f_cek)
 print("  ok: Ambil teks memberi peringatan + saran; Terjemahkan membiarkan path/nama file asli")
+# kurung/kutip Jepang yang hilang, diganti, atau tergeser huruf sampah oleh AI (laporan pengguna, game KAG)
+for asli, tl, hasil in [
+        ("[「]Ah…… that's…… itchy……but…… nfuuuuu」", "[「]Ah... itu... gatal... tapi... nfuuuuu", "[「]Ah... itu... gatal... tapi... nfuuuuu」"),
+        ("[「]Hagieeeeee」", "[「]Hagieeeeee", "[「]Hagieeeeee」"),
+        ("she cums softly…….", "dengan lembut…….KU", "dengan lembut……."),
+        ("left the guest room as well…….", "keluar dari kamar tamu pula…….y", "keluar dari kamar tamu pula……."),
+        ("「おはよう」[p]", "Selamat pagi」[p]", "「Selamat pagi」[p]"),
+        ("「おはよう」[p]", "「Selamat pagi\"[p]", "「Selamat pagi」[p]"),
+        ("「Hi.」[r]「Bye.」", "「Hai.」[r]「Dah.", "「Hai.」[r]「Dah.」"),
+        ("Press OK", "Tekan OK", "Tekan OK"), ("Wow!", "Wah! Hm", "Wah! Hm"), ("I see…", "Begitu…ya", "Begitu…ya"),
+        ("He said 「hi」 to me.", "Dia bilang 「hai」 padaku.", "Dia bilang 「hai」 padaku.")]:
+    assert P.jaga_kurung_jp(asli, tl) == hasil, (asli, tl, P.jaga_kurung_jp(asli, tl))
+lap = P.Laporan()
+assert P.terjemahan_valid({"file": "a", "path": "1", "original": "[「]Hagieeee」", "translation": "[「]Hagieeee"},
+                          P.pola_engine(pr), lap) == "[「]Hagieeee」"
+print("  ok: 「」 yang hilang/diganti dan huruf sampah di ujung kalimat dipulihkan (Terjemahkan & Inject)")
 print("LULUS tes_bahasa_ketat")

@@ -74,6 +74,7 @@ def terjemahan_valid(e, pola, lap):
     if e.get("kind") == "script_manual" and e.get("path", "").endswith("/script") and not kurung_seimbang(tl):
         lap.lewati(e, "script: kurung/kutip tidak seimbang")
         return None
+    tl = jaga_kurung_jp(e["original"], tl)            # 「」 hilang / diganti huruf sampah oleh AI
     if pola is globals().get("KODE_UNITY"):
         tl = rapikan_tipe_net(e["original"], tl)      # "UnityEngine. UI.Text" -> "UnityEngine.UI.Text"
     if not tag_sama(e["original"], tl, pola):

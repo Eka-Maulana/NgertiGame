@@ -141,6 +141,40 @@ def tampak_pengenal(teks):
     return False
 
 
+PASANGAN_KURUNG = {"「": "」", "『": "』", "【": "】", "（": "）", "《": "》", "〈": "〉", "“": "”", "«": "»"}
+_TUTUP_KURUNG = "".join(PASANGAN_KURUNG.values())
+_RE_KODE_TEPI = r"(?:\[[^\[\]\n]{0,24}\]|\\[A-Za-z]+(?:\[[^\]\n]*\])?|\\.|<[^<>\n]{0,40}>|\{\d+\}|\s)*"
+_RE_EKOR_KURUNG = re.compile(_RE_KODE_TEPI + r"$")
+_RE_KEPALA_KURUNG = re.compile(r"^" + _RE_KODE_TEPI)
+_RE_SAMPAH_EKOR = re.compile(r"([.…!?。！？~～—\-\"'』」]+)([A-Za-z]{1,3})$")
+
+
+def jaga_kurung_jp(asli, tl):
+    """Pulihkan kurung/kutip pembuka-penutup ala Jepang (「」『』【】（）“” ...) yang hilang, diganti tanda lain, atau
+    tergeser huruf sampah di ujung kalimat oleh AI: '[「]Ah... nfuuuu' -> '[「]Ah... nfuuuu」',
+    '...dengan lembut…….KU' -> '...dengan lembut…….'. Kode/tag di tepi kalimat (mis. [r], [p], \\C[2]) tidak
+    disentuh. Kalimat yang memang berbeda bentuk dibiarkan."""
+    if not tl or not asli or tl == asli:
+        return tl
+    ea, et = _RE_EKOR_KURUNG.search(asli), _RE_EKOR_KURUNG.search(tl)
+    inti_a, inti_t, ekor_t = asli[:ea.start()], tl[:et.start()], tl[et.start():]
+    if not inti_t.strip():
+        return tl
+    # huruf Latin pendek di ujung yang tidak ada di asli (mis. "pula…….y", "lembut…….KU")
+    m = _RE_SAMPAH_EKOR.search(inti_t)
+    g = m.group(2) if m else ""
+    if m and not re.search(r"[A-Za-z]$", inti_a.rstrip()) and (len(g) == 1 or (g.isupper() and not inti_t[:m.start()].isupper())):
+        inti_t = inti_t[:m.end(1)].rstrip()
+    tutup = inti_a[-1:] if inti_a[-1:] in _TUTUP_KURUNG else ""
+    if tutup and not inti_t.endswith(tutup) and inti_t.count(tutup) < inti_a.count(tutup):
+        inti_t = re.sub(r"[」』】）》〉”»\"']$", "", inti_t.rstrip()) + tutup      # tanda penutup yang salah diganti
+    ka, kt = _RE_KEPALA_KURUNG.match(inti_a), _RE_KEPALA_KURUNG.match(inti_t)
+    buka_a, sisa_t = inti_a[ka.end():ka.end() + 1], inti_t[kt.end():]
+    if buka_a in PASANGAN_KURUNG and not sisa_t.startswith(buka_a) and inti_t.count(buka_a) < inti_a.count(buka_a):
+        inti_t = inti_t[:kt.end()] + buka_a + re.sub(r"^[「『【（《〈“«\"']", "", sisa_t)
+    return inti_t + ekor_t
+
+
 def bukan_bahasa_sumber(teks_bertopeng):
     """True bila teks ini dibiarkan apa adanya: bentuknya pengenal kode (semua bahasa, `saring_pengenal`), atau
     bahasa asal dipilih (penyaringan aktif) dan teks ini jelas berbahasa lain."""
@@ -1226,6 +1260,7 @@ def _terjemah(pr, paksa, alasan, lama):
     salin_ai_lewat = 0
     dikembalikan_lain = 0
     pengenal = 0
+    kurung = 0
     for i, e in enumerate(entries):
         if not e["original"].strip():
             continue
@@ -1286,6 +1321,11 @@ def _terjemah(pr, paksa, alasan, lama):
             diulang += 1
             topeng[i] = lindungi(e["original"], pola_l)
             continue
+        if e["translation"].strip() and e["translation"] != e["original"]:
+            b = jaga_kurung_jp(e["original"], e["translation"])
+            if b != e["translation"]:
+                e["translation"] = b                  # 「」 yang hilang/diganti AI dipulihkan tanpa memanggil AI
+                kurung += 1
         if e.get("lain") and e["translation"].strip():
             lain_lewat += 1
             continue
@@ -1337,13 +1377,15 @@ def _terjemah(pr, paksa, alasan, lama):
     n_ui = terapkan_batas_ui(entries)
     if n_ui:
         ringkas.append(f"{'UI kepanjangan':<14}: {n_ui} teks menu/nama dari kamus terlalu lebar -> dikembalikan ke asli")
-    if auto or dibiarkan or dari_kamus or biner or diperbarui or n_ui or dikembalikan_lain or pengenal:
+    if auto or dibiarkan or dari_kamus or biner or diperbarui or n_ui or dikembalikan_lain or pengenal or kurung:
         simpan_teks(pr, data)
         ringkas.append(f"{'Tanpa AI':<14}: {auto} otomatis (kode/angka/kembar), {dari_kamus} dari kamus")
         if biner:
             ringkas.append(f"{'Dilewati':<14}: {biner} data biner (bukan teks)")
         if dibiarkan:
             ringkas.append(f"{'Dibiarkan':<14}: {dibiarkan} bukan berbahasa {bahasa}")
+        if kurung:
+            ringkas.append(f"{'Kurung 「」':<14}: {kurung} tanda kurung/kutip yang hilang atau diganti AI dipulihkan")
         if pengenal:
             ringkas.append(f"{'Kode/variabel':<14}: {pengenal} nama variabel/path/kunci dibiarkan asli "
                            "(buka tanda 'bukan bahasa lain' di editor bila ternyata kalimat)")
