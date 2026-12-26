@@ -291,6 +291,49 @@ def ulang_bertanda(pr):
     return n
 
 
+def _indeks_id(data, ids):
+    want = {str(x) for x in ids or ()}
+    return {i for i, e in enumerate(data["entries"]) if str(e.get("id", "")) in want and e["original"].strip()}
+
+
+def ulang_pilihan(pr, ids):
+    """Terjemahkan ulang baris yang dipilih di daftar Cek mutu (pilih banyak / pilih semua). -> jumlah baris."""
+    data = muat_entries(pr)
+    if not data:
+        print("Hasil ekstrak (folder teks/) belum ada. Jalankan Ambil teks dulu.")
+        return 0
+    idx = _indeks_id(data, ids)
+    if not idx:
+        print("Tidak ada baris terpilih yang ditemukan (ambil teks ulang?).")
+        return 0
+    print(f"{len(idx)} baris terpilih diterjemahkan ulang. Kalau gagal, terjemahan lama tetap dipakai.")
+    terjemah(pr, paksa=set(idx), alasan={i: ["dipilih"] for i in idx})
+    return len(idx)
+
+
+def biarkan_asli_pilihan(pr, ids, ke_kamus=True):
+    """Baris terpilih dibiarkan seperti aslinya: tanda 'jangan diterjemahkan' (kunci) + teksnya masuk kamus jangan
+    diterjemahkan game ini (tidak diambil lagi saat Ambil teks berikutnya). -> {"baris", "kamus"}."""
+    data = muat_entries(pr)
+    if not data:
+        raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    idx = _indeks_id(data, ids)
+    teks = []
+    for i in idx:
+        e = data["entries"][i]
+        e["translation"] = e["original"]
+        e["tanda"] = "kunci"
+        teks.append(e["original"].strip())
+    if idx:
+        simpan_teks(pr, data)
+    n_k = 0
+    if ke_kamus and teks:
+        baris = [(t, "dipilih di Cek mutu") for t in dict.fromkeys(teks) if t and "\n" not in t
+                 and not (len(t) > 2 and t.startswith("/") and t.endswith("/")) and not t.lower().startswith("field:")]
+        n_k = tambah_jangan_terjemah(file_jangan_terjemah(pr), baris)
+    return {"baris": len(idx), "kamus": n_k}
+
+
 # ---- konteks rinci (alamat teks di game) ----
 _JENIS_PERINTAH = {"dialogue": "Tampilkan Teks", "scroll": "Teks Gulir", "choices": "Pilihan", "speaker": "Kotak nama",
                    "name": "Ubah Nama", "nickname": "Ubah Julukan", "profile": "Ubah Profil", "comment": "Komentar",

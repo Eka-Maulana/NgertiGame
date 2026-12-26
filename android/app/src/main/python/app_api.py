@@ -1154,6 +1154,10 @@ def _tugas(jenis, arg):
         pr = _pr(folder)
         P.istilah_opsi(pr, p, pilih=pilih)
         return {}
+    if jenis == "ulang_pilihan":          # Cek mutu: baris yang dipilih (pilih banyak / pilih semua)
+        folder, ids = arg
+        P.ulang_pilihan(_pr(folder), ids or [])
+        return {"folder": folder}
     if jenis == "ulang_tanda":            # baris bertanda kuning di editor
         P.ulang_bertanda(_pr(arg))
         return {"folder": arg}
@@ -1789,6 +1793,13 @@ def _laporan_game_terakhir(z, sensor):
             baris.append("... (dipotong)")
             break
     z.writestr(f"{akar}/daftar_file.txt", "\n".join(baris))
+    kerja = os.path.join(P.KERJA, P.aman_nama(nama))
+    for f, maks in (("ai_pilah_kelompok.txt", 200000), ("jangan_terjemah.txt", 50000), ("inject_dilewati.txt", 200000),
+                    ("status_inject.json", 50000), ("aturan_unity.txt", 50000), ("unity_isi_aset.txt", 300000),
+                    ("integritas.txt", 50000), ("uji_kemas_ulang.json", 20000), ("cakupan_teks.txt", 200000)):
+        p = os.path.join(kerja, f)               # diagnosis ekstrak/inject (isi teks game sendiri, tanpa key)
+        if os.path.isfile(p):
+            z.writestr(f"{akar}/{f}", sensor(P._baca(p, encoding="utf-8", errors="replace")[:maks]))
     ta = os.path.join(P.KERJA, P.aman_nama(nama), "_uji_main", "tidak_ada.txt")
     if os.path.isfile(ta):
         z.writestr(f"{akar}/uji_main_tidak_ada.txt", P._baca(ta, encoding="utf-8", errors="replace")[-100000:])
@@ -2004,6 +2015,12 @@ def mutu_data(folder):
     return h
 
 
+def mutu_biarkan(folder, ids):
+    """Cek mutu: baris terpilih dibiarkan asli + masuk kamus jangan diterjemahkan."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return P.biarkan_asli_pilihan(_pr_data(folder), ids or [])
+
+
 def cek_inject(folder):
     pr = _pr_data(folder)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -2147,9 +2164,31 @@ def ed_cek_baris(folder, file, path, teks, tl="", kind=""):
             "uji": pr.engine in P.MESIN_WEB, "sintaks_py": P.cek_sintaks_py(teks, tl) if pr.engine == "RENPY" else ""}
 
 
+def _kamus_jt(pr):
+    """Kamus jangan diterjemahkan (per game + bersama) dan, untuk Unity, keputusan AI per jalur field."""
+    def baca(f):
+        try:
+            with open(f, encoding="utf-8-sig") as fh:
+                return fh.read()
+        except OSError:
+            return ""
+    d = {"jt": baca(P.file_jangan_terjemah(pr)) or P.KEPALA_JT, "jt_bersama": baca(P.file_jangan_terjemah_bersama()) or P.KEPALA_JT}
+    if pr.engine in ("UNITY", "GODOT"):
+        d["ai"] = P.ai_pilah_ringkas(pr)
+        d["ai_aktif"] = bool(P.SET.get("ai_pilah", True))
+    return d
+
+
 def ekstrak_opsi(folder):
-    """Opsi & aturan ambil teks per game (MV/MZ: opsi + aturan_ekstrak.txt; Unity: aturan_unity.txt)."""
+    """Opsi & aturan ambil teks per game (MV/MZ: opsi + aturan_ekstrak.txt; Unity: aturan_unity.txt) + kamus jangan
+    diterjemahkan (semua engine)."""
     pr = _pr_data(folder)
+    d = _ekstrak_opsi(pr)
+    d.update(_kamus_jt(pr))
+    return d
+
+
+def _ekstrak_opsi(pr):
     if pr.engine == "UNITY":
         try:
             with open(P.file_aturan_unity(pr), encoding="utf-8-sig") as f:
@@ -2168,12 +2207,19 @@ def ekstrak_opsi(folder):
             "aturan": aturan, "ada_teks": P.ada_teks(pr), "laporan_versi": lap if os.path.exists(lap) else ""}
 
 
-def ekstrak_opsi_simpan(folder, opsi=None, aturan=None):
+def ekstrak_opsi_simpan(folder, opsi=None, aturan=None, jt=None, jt_bersama=None, ai_aktif=None):
     pr = _pr_data(folder)
     hasil = {}
+    if jt is not None:
+        hasil["jt"] = P.simpan_jangan_terjemah(P.file_jangan_terjemah(pr), jt)
+    if jt_bersama is not None:
+        hasil["jt_bersama"] = P.simpan_jangan_terjemah(P.file_jangan_terjemah_bersama(), jt_bersama)
+    if ai_aktif is not None:
+        P.SET["ai_pilah"] = bool(ai_aktif)
+        P.simpan_pengaturan()
     if opsi is not None:
         hasil["opsi"] = P.simpan_opsi_ekstrak(pr, opsi)
-    if aturan is not None:
+    if aturan is not None and pr.engine in ("UNITY", "MV", "MZ"):
         unity = pr.engine == "UNITY"
         n, salah = (P.periksa_aturan_unity if unity else P.periksa_aturan_ekstrak)(aturan)
         if salah:
@@ -2187,6 +2233,11 @@ def ekstrak_opsi_simpan(folder, opsi=None, aturan=None):
         os.replace(f + ".tmp", f)
         hasil["aturan"] = n
     return hasil
+
+
+def ai_pilah_lupakan(folder):
+    """Keputusan AI per jalur field game ini dihapus: dinilai ulang saat Ambil teks berikutnya (kamus tidak disentuh)."""
+    return {"ok": P.ai_pilah_lupakan(_pr_data(folder))}
 
 
 def ed_pola_simpan(folder, teks):
@@ -3065,7 +3116,7 @@ def plugin_hapus(pid):
 
 
 _BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "porting_periksa": porting_periksa, "plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
-          "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
+          "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ai_pilah_lupakan": ai_pilah_lupakan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "deepl_periksa": deepl_periksa, "penyedia_lain_daftar": penyedia_lain_daftar,
           "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "atur_bahasa_sumber": atur_bahasa_sumber, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
@@ -3079,7 +3130,7 @@ _BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "p
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
-          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
+          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "mutu_biarkan": mutu_biarkan, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 

@@ -83,6 +83,8 @@ BAGIAN = (
     "godot",
     "unity",
     "unity_dotnet",
+    "ai_pilah",
+    "baca_menyeluruh",
     "apk",
     "menu_ringan_apk",
     "teks_jelas",
