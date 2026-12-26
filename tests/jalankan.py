@@ -47,6 +47,8 @@ if jalan("tes_apk_stabil.py", os.path.join(kerja, "_apk_stabil"))[0]:
     sys.exit("GAGAL: tes_apk_stabil")
 if jalan("tes_porting_asli.py", os.path.join(kerja, "_porting_asli"))[0]:
     sys.exit("GAGAL: tes_porting_asli")
+if jalan("tes_godot_pck_tambahan.py", os.path.join(kerja, "_godot_pck"))[0]:
+    sys.exit("GAGAL: tes_godot_pck_tambahan")
 if jalan("tes_gambar_besar.py", os.path.join(kerja, "_gambar_besar"))[0]:
     sys.exit("GAGAL: tes_gambar_besar")
 if jalan("tes_lang_csv.py", os.path.join(kerja, "_lang_csv"))[0]:
