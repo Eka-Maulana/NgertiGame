@@ -4,7 +4,8 @@
 # ==========================================================
 # GODOT 3.x / 4.x  (.pck, .pck di dalam .exe, atau file lepas di folder assets APK)
 # Teks: tabel terjemahan bawaan (.translation), scene (.scn/.tscn), resource (.res/.tres), file dialog
-# (Dialogic .dtl/.json, Dialogue Manager .dialogue, Ink .json, JSON lain). Skrip (.gd/.gdc) TIDAK disentuh.
+# (Dialogic .dtl/.json, Dialogue Manager .dialogue, Ink .json, JSON lain), skrip .gd teks (string di tr(), properti
+# teks, add_item, kunci kamus teks; string lain dinilai AI pemilah). Skrip terkompilasi (.gdc) tidak disentuh.
 # Inject: file pengganti dimasukkan ke .pck yang dibangun ulang dari salinan ASLI (atau file lepas ditimpa).
 # ==========================================================
 KODE_GODOT = re.compile(r"\[/?[A-Za-z_][^\[\]\n]{0,80}\]|\{\{?[^{}\n]{0,60}\}?\}|%[-+ 0-9.]*[sdifcxXo]|%%|\$\w+")
@@ -12,6 +13,13 @@ GD_MAGIC = b"GDPC"
 PROP_UI_GODOT = {"text", "tooltip_text", "hint_tooltip", "placeholder_text", "dialog_text", "window_title", "title",
                  "bbcode_text", "ok_button_text", "cancel_button_text"}
 EKS_DIALOG_GODOT = (".dtl", ".dialogue")
+RE_PROP_ITEM_GODOT = re.compile(r"(?:popup/)?item_\d+/text|tab_\d+/title|items")
+
+
+def gd_prop_ui(prop):
+    """Properti node yang berisi teks tampilan: text, tooltip, judul, plus item OptionButton/ItemList/PopupMenu
+    (Godot 4: popup/item_N/text, item_N/text; Godot 3: larik items) dan judul tab (tab_N/title)."""
+    return prop in PROP_UI_GODOT or bool(RE_PROP_ITEM_GODOT.fullmatch(prop or ""))
 
 _SMAZ = (' |the|e|t|a|of|o|and|i|n|s|e |r| th| t|in|he|th|h|he |to|\r\n|l|s |d| a|an|er|c| o|d |on| of|re|of '
          '|t |, |is|u|at|   |n |or|which|f|m|as|it|that|\n|was|en|  | w|es| an| i|\r|f |g|p|nd| s|nd |ed |w|e'
@@ -645,10 +653,16 @@ def gd_scene_teks(rs):
                     pn, pv = nodes[idx] & 0x3FFFFFFF, nodes[idx + 1]
                     idx += 2
                     prop = names[pn] if pn < len(names) else ""
-                    if prop in PROP_UI_GODOT and pv < len(varian) and varian[pv][0] == "s" and pv not in sudah:
+                    if gd_prop_ui(prop) and pv < len(varian) and pv not in sudah:
                         v = varian[pv]
-                        sudah.add(pv)
-                        out.append((v[4], v[3], v[1], nama_node, prop))
+                        if v[0] == "s":
+                            sudah.add(pv)
+                            out.append((v[4], v[3], v[1], nama_node, prop))
+                        elif v[0] in ("arr", "sarr") and prop == "items":     # Godot 3: [teks, ikon, ...] per item
+                            sudah.add(pv)
+                            for x in v[1]:
+                                if x[0] == "s" and layak_teks_umum(x[1], True):
+                                    out.append((x[4], x[3], x[1], nama_node, prop))
                 idx += 1 + nodes[idx]
         except (IndexError, ValueError):
             pass
@@ -682,6 +696,73 @@ def gd_res_teks(rs):
             if nm in ("script", "resource_name", "resource_path", "metadata/_custom_type_script"):
                 continue
             jelajah(v, nm, tipe)
+    return out
+
+
+GD_PROP_LEWATI_AI = {"script", "resource_name", "resource_path", "metadata/_custom_type_script", "resource_local_to_scene"}
+
+
+def gd_scene_semua(rs):
+    """PackedScene biner -> semua properti node bernilai string: [(mulai, akhir, teks, kunci_ai)].
+    kunci_ai = 'Godot:<tipe node>:<properti>' (tipe '?' untuk node turunan/instance)."""
+    out = []
+    for tipe, props, _ in rs.res:
+        if tipe != "PackedScene":
+            continue
+        b = _gd_props((tipe, props)).get("_bundled")
+        if not b or b[0] != "dict":
+            continue
+        d = {k[1]: v for k, v in b[1] if k[0] in ("s", "sn")}
+        names = [x[1] for x in d.get("names", ("sarr", []))[1]] if d.get("names", ("",))[0] == "sarr" else []
+        varian = d.get("variants", ("arr", []))[1]
+        nodes = d.get("nodes", ("ints", []))[1]
+        nc = d.get("node_count", ("int", 0))[1]
+        idx, sudah = 0, set()
+        try:
+            for _ in range(nc):
+                _, _, tp, _, _ = nodes[idx:idx + 5]
+                idx += 5
+                tipe_n = names[tp] if 0 <= tp < len(names) else "?"
+                n_prop = nodes[idx]
+                idx += 1
+                for _ in range(n_prop):
+                    pn, pv = nodes[idx] & 0x3FFFFFFF, nodes[idx + 1]
+                    idx += 2
+                    prop = names[pn] if pn < len(names) else ""
+                    if prop and prop not in GD_PROP_LEWATI_AI and pv < len(varian) and varian[pv][0] == "s" \
+                            and pv not in sudah:
+                        v = varian[pv]
+                        sudah.add(pv)
+                        out.append((v[4], v[3], v[1], f"Godot:{tipe_n}:{prop}"))
+                idx += 1 + nodes[idx]
+        except (IndexError, ValueError, TypeError):
+            pass
+    return out
+
+
+def gd_res_semua(rs):
+    """Resource biner selain scene/tabel terjemahan -> semua string: [(mulai, akhir, teks, kunci_ai)].
+    kunci_ai = 'Godot:<tipe resource>:<properti>[.<kunci kamus>]'."""
+    out = []
+
+    def jelajah(v, jalur, tipe):
+        if v[0] == "s":
+            out.append((v[4], v[3], v[1], f"Godot:{tipe}:{jalur}"))
+        elif v[0] == "sarr":
+            for x in v[1]:
+                out.append((x[4], x[3], x[1], f"Godot:{tipe}:{jalur}[]"))
+        elif v[0] == "arr":
+            for x in v[1]:
+                jelajah(x, jalur + "[]", tipe)
+        elif v[0] == "dict":
+            for k, x in v[1]:
+                jelajah(x, jalur + "." + str(k[1]) if k[0] in ("s", "sn") else jalur + ".?", tipe)
+    for tipe, props, _ in rs.res:
+        if tipe in ("PackedScene", "Translation", "OptimizedTranslation", "PHashTranslation"):
+            continue
+        for nm, v in props:
+            if nm not in GD_PROP_LEWATI_AI:
+                jelajah(v, nm, tipe)
     return out
 
 
@@ -757,13 +838,160 @@ def gd_tscn_teks(teks):
     return out
 
 
+def gd_tscn_semua(teks):
+    """Resource teks -> semua string (selain kunci kamus, StringName &"..", NodePath ^".."):
+    [(mulai, akhir, teks, kunci_ai)] dengan kunci_ai 'Godot:<tipe>:<properti>[.<kunci kamus>]' atau None
+    (bagian gd_scene/ext_resource/connection)."""
+    m = re.search(r'^\[gd_resource\b([^\]]*)\]', teks, re.M)
+    utama = ""
+    if m:
+        t = re.search(r'\bscript_class="([^"]+)"', m.group(1)) or re.search(r'\btype="([^"]+)"', m.group(1))
+        utama = t.group(1) if t else ""
+    out = []
+    for a, b, v, bag, prop, kunci in gd_tscn_teks(teks):
+        if bag.startswith(("gd_scene", "ext_resource", "connection", "editable", "gd_resource")) or \
+                prop in GD_PROP_LEWATI_AI or not prop:
+            out.append((a, b, v, None))
+            continue
+        if bag.startswith("resource"):
+            tipe = utama or "Resource"
+        else:
+            t = re.search(r'\btype="([^"]+)"', bag)
+            tipe = t.group(1) if t else "?"
+        out.append((a, b, v, f"Godot:{tipe}:{prop}" + (f".{kunci}" if kunci else "")))
+    return out
+
+
+# ---------- skrip GDScript teks (.gd) ----------
+RE_GD_LEWATI_PANGGIL = re.compile(
+    r"\b(?:preload|load|get_node|get_node_or_null|has_node|find_node|find_child|connect|disconnect|emit_signal|"
+    r"is_connected|has_signal|has_method|call|call_deferred|callv|get|set|set_meta|get_meta|has_meta|print|prints|"
+    r"printt|printerr|print_debug|push_error|push_warning|assert|change_scene|change_scene_to_file|play|"
+    r"is_action_pressed|is_action_just_pressed|is_action_just_released|get_action_strength|is_in_group|add_to_group|"
+    r"get_nodes_in_group|ResourceLoader\.\w+|FileAccess\.\w+|File\.\w+|DirAccess\.\w+|OS\.\w+|"
+    r"ProjectSettings\.\w+|Input\.\w+|InputMap\.\w+|ClassDB\.\w+|JSON\.\w+|str2var|parse_json|match|"
+    r"get_setting|set_setting|has_setting)\s*\((?:[^()]*,)?\s*$")
+RE_GD_PROP_TEKS = re.compile(r"(?:^|[.\s])(text|bbcode_text|dialog_text|placeholder_text|tooltip_text|hint_tooltip|"
+                             r"title|window_title|ok_button_text|cancel_button_text)\s*\+?=\s*$")
+RE_GD_SETTER = re.compile(r"\b(set_text|add_item|add_check_item|add_radio_check_item|add_icon_item|set_item_text|"
+                          r"set_tab_title|set_tooltip|set_tooltip_text|add_tab|set_title|add_button|set_placeholder)"
+                          r"\s*\((?:[^()]*,)?\s*$")
+RE_GD_TR = re.compile(r"\b(?:tr|tr_n|atr|atr_n|TranslationServer\.translate)\s*\(\s*$")
+
+
+def gd_skrip_str(teks):
+    """Semua string literal GDScript (selain komentar, StringName &".." dan NodePath ^"..") ->
+    [(mulai, akhir, nilai, awalan_baris, panggilan_terbuka)]. awalan_baris = teks baris sebelum string;
+    panggilan_terbuka = nama variabel/kunci dari larik/kamus yang belum ditutup (konteks baris lanjutan)."""
+    out, i, n = [], 0, len(teks)
+    awal_baris, konteks, kedalaman = 0, [], 0
+    while i < n:
+        c = teks[i]
+        if c == "\n":
+            awal_baris = i + 1
+            i += 1
+            continue
+        if c == "#":
+            j = teks.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c in "([{":
+            pre = teks[awal_baris:i]
+            m = re.search(r"([A-Za-z_]\w*)\s*[:+]?=\s*$|[\"']?([A-Za-z_]\w*)[\"']?\s*:\s*$|([A-Za-z_][\w.]*)\s*$", pre)
+            konteks.append((m.group(1) or m.group(2) or m.group(3)) if m else "")
+            kedalaman += 1
+            i += 1
+            continue
+        if c in ")]}":
+            if konteks:
+                konteks.pop()
+            kedalaman = max(0, kedalaman - 1)
+            i += 1
+            continue
+        if c in "\"'":
+            awalan = teks[i - 1] if i > 0 and teks[i - 1] in "&^rR" and (i < 2 or not (teks[i - 2].isalnum() or teks[i - 2] == "_")) else ""
+            q3 = teks.startswith(c * 3, i)
+            q = c * 3 if q3 else c
+            j = i + len(q)
+            while j < n:
+                if teks[j] == "\\" and awalan not in ("r", "R"):
+                    j += 2
+                    continue
+                if teks.startswith(q, j):
+                    break
+                if not q3 and teks[j] == "\n":
+                    break
+                j += 1
+            akhir = min(n, j + len(q))
+            isi = teks[i + len(q):j]
+            if awalan not in ("&", "^"):
+                nilai = isi if awalan in ("r", "R") else gd_teks_buka(isi)
+                mulai = i - (1 if awalan else 0)
+                out.append((mulai, akhir, nilai, teks[awal_baris:mulai], next((k for k in reversed(konteks) if k), "")))
+            i = akhir
+            continue
+        i += 1
+    return out
+
+
+def gd_skrip_tutup(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r") + '"'
+
+
+def gd_skrip_ambil(teks):
+    """-> (diambil [(mulai, akhir, nilai, konteks, kunci_ai)], calon [(mulai, akhir, nilai, kunci_ai)]).
+    Diambil (aturan): string di tr()/tr_n(), nilai properti teks (text = ..., .dialog_text = ...), argumen
+    set_text/add_item/set_tab_title, dan nilai kunci kamus bernama teks ("text": ...). Calon AI: string lain yang
+    berbentuk kalimat, dikelompokkan per variabel/fungsi pemakainya. Argumen load/get_node/connect/print/
+    perbandingan (== "...") tidak pernah diambil."""
+    diambil, calon = [], []
+    for a, b, v, pre, terbuka in gd_skrip_str(teks):
+        if not v.strip() or not HURUF.search(v):
+            continue
+        p = pre.rstrip()
+        if RE_GD_LEWATI_PANGGIL.search(pre) or re.search(r"(?:==|!=|\bin|\bis|\bmatch)\s*$", p) or \
+                re.search(r"^\s*(?:extends|class_name|signal|enum|@export\w*|export\w*|@onready)\b", pre):
+            continue
+        if RE_GD_TR.search(pre):
+            if layak_teks_umum(v):
+                diambil.append((a, b, v, "tr", "Godot:skrip:tr"))
+            continue
+        m = RE_GD_PROP_TEKS.search(pre) or RE_GD_SETTER.search(pre)
+        if m:
+            if layak_teks_umum(v, True):
+                diambil.append((a, b, v, m.group(1), f"Godot:skrip:{m.group(1)}"))
+            continue
+        mk = re.search(r"[\"']?([A-Za-z_]\w*)[\"']?\s*:\s*$", pre)
+        if mk and mk.group(1).lower() in KUNCI_TEKS:
+            if layak_teks_umum(v, True):
+                diambil.append((a, b, v, mk.group(1), f"Godot:skrip:kunci:{mk.group(1)}"))
+            continue
+        if mk and mk.group(1).lower() in KUNCI_BUKAN | KUNCI_NAMA:
+            continue
+        mc = re.search(r"([A-Za-z_][\w.]*)\s*\((?:[^()]*,)?\s*$", pre)
+        mv = re.search(r"(?:var\s+|const\s+|\.)?([A-Za-z_]\w*)\s*[:+]?=\s*$", pre)
+        if mk:
+            ktx = "kunci:" + mk.group(1)
+        elif mc:
+            ktx = "panggil:" + mc.group(1).split(".")[-1]
+        elif mv:
+            ktx = "var:" + mv.group(1)
+        elif terbuka:
+            ktx = "isi:" + terbuka.split(".")[-1]
+        else:
+            ktx = "?"
+        if ktx != "?" and nilai_calon_layak(v):
+            calon.append((a, b, v, f"Godot:skrip:{ktx}"))
+    return diambil, calon
+
+
 def gd_tscn_ambil(teks):
     """-> [(mulai, akhir, teks, konteks, jenis, prop)]"""
     out = []
     for a, b, v, bag, prop, kunci in gd_tscn_teks(teks):
         if bag.startswith("node"):
             m = re.search(r'name="([^"]*)"', bag)
-            if prop in PROP_UI_GODOT and not kunci and layak_teks_umum(v, True):
+            if gd_prop_ui(prop) and not kunci and layak_teks_umum(v, True):
                 out.append((a, b, v, m.group(1) if m else "node", "ui", prop))
             continue
         if bag.startswith(("gd_scene", "ext_resource", "connection", "editable")):
@@ -878,15 +1106,34 @@ def godot_ekstrak(pr):
         if p.terenkripsi:
             print(f"  [!] {os.path.basename(p.lokasi)}: daftar file PCK terenkripsi -> tidak bisa dibaca tanpa kunci game.")
     entries = []
+    ai_on = bool(SET.get("ai_pilah", True))
+    calon = []                   # string di properti yang tidak diambil: dinilai AI per jalur properti
+
+    def kunci_dan_calon(rel, tampil, awalan, es_file, semua):
+        """Isi ai_kunci entri file ini dari daftar semua string, lalu kumpulkan string lain sebagai calon AI."""
+        if not ai_on:
+            return
+        peta = {a: k for a, _, _, k in semua}
+        for e in es_file:
+            k = peta.get(int(e["path"].split("/")[1]))
+            if k:
+                e["ai_kunci"] = k
+        diambil = {int(e["path"].split("/")[1]) for e in es_file}
+        for a, _, v, k in semua:
+            if k and a not in diambil and nilai_calon_layak(v):
+                c = entri(rel, f"{awalan}/{a}", v, "dialog")
+                c["grup"] = f"{tampil} • {k.split(':')[1]}"
+                c["ai_kunci"] = k
+                calon.append(c)
     tabel = {}                   # locale -> [(rel, rs, isi)]
     tabel_hash = []
     gagal = Counter()
     skrip = 0
     for rel in sorted(src.peta):
         low = rel.lower()
-        if low.endswith((".gd", ".gdc", ".gde", ".cs")):
+        if low.endswith((".gdc", ".gde", ".cs")):
             skrip += 1
-        if not low.endswith((".translation", ".res", ".scn", ".tres", ".tscn", ".json", ".dtl", ".dialogue")):
+        if not low.endswith((".translation", ".res", ".scn", ".tres", ".tscn", ".json", ".dtl", ".dialogue", ".gd")):
             continue
         if low.startswith((".godot/imported/", ".import/")) and not low.endswith((".translation", ".res", ".tres")):
             continue
@@ -906,20 +1153,42 @@ def godot_ekstrak(pr):
                     if p.get("hash_table") and p.get("bucket_table"):
                         tabel_hash.append((p["hash_table"][1], p["bucket_table"][1]))
                     continue
+                es_file = []
                 for a, b, v, node, prop in gd_scene_teks(rs):
                     pr_e = entri(rel, f"o/{a}", v, "ui")
                     pr_e["grup"] = f"{tampil} • {node}" + ("" if prop == "text" else f" ({prop})")
-                    entries.append(pr_e)
+                    es_file.append(pr_e)
                 for a, b, v, ktx, jenis in gd_res_teks(rs):
                     e = entri(rel, f"o/{a}", v, jenis)
                     e["grup"] = f"{tampil} • {ktx}"
-                    entries.append(e)
+                    es_file.append(e)
+                if ai_on:
+                    kunci_dan_calon(rel, tampil, "o", es_file, gd_scene_semua(rs) + gd_res_semua(rs))
+                entries.extend(es_file)
             elif low.endswith((".tscn", ".tres")):
                 teks = data.decode("utf-8-sig")
+                es_file = []
                 for a, b, v, ktx, jenis, prop in gd_tscn_ambil(teks):
                     e = entri(rel, f"c/{a}", v, jenis)
                     e["grup"] = f"{tampil} • {ktx}" + ("" if prop in ("text", "") else f" ({prop})")
-                    entries.append(e)
+                    es_file.append(e)
+                if ai_on:
+                    kunci_dan_calon(rel, tampil, "c", es_file, gd_tscn_semua(teks))
+                entries.extend(es_file)
+            elif low.endswith(".gd"):
+                if data[:4] == b"GDSC" or b"\0" in data[:4096]:
+                    skrip += 1                               # skrip terkompilasi / token biner: tidak disentuh
+                    continue
+                teks = data.decode("utf-8-sig")
+                diambil, calon_s = gd_skrip_ambil(teks)
+                es_file = []
+                for a, b, v, ktx, k in diambil:
+                    e = entri(rel, f"s/{a}", v, "dialog")
+                    e["grup"] = f"{tampil} • skrip ({ktx})"
+                    es_file.append(e)
+                if ai_on:
+                    kunci_dan_calon(rel, tampil, "s", es_file, [(a, b, v, k) for a, b, v, _, k in diambil] + calon_s)
+                entries.extend(es_file)
             elif low.endswith(".json"):
                 teks = data.decode("utf-8-sig")
                 for a, b, v, jenis, pem, _ in json_ambil(teks):
@@ -955,11 +1224,21 @@ def godot_ekstrak(pr):
     # teks scene yang sebenarnya KUNCI tabel terjemahan tidak diterjemahkan langsung
     if tabel_hash:
         sebelum = len(entries)
-        entries = [e for e in entries if e.get("kind") != "ui" or not gd_kunci_ada(tabel_hash, e["original"])]
+        entries = [e for e in entries if (e.get("kind") != "ui" and not str(e.get("path", "")).startswith("s/"))
+                   or not gd_kunci_ada(tabel_hash, e["original"])]
         if len(entries) < sebelum:
             print(f"  {sebelum - len(entries)} teks scene adalah kunci tabel terjemahan -> diterjemahkan lewat tabelnya.")
+    if ai_on or calon:
+        try:
+            entries = ai_pilah(pr, entries, calon, "Godot")
+        except KeyboardInterrupt:
+            raise
+        except Exception as ex:
+            catat_galat_diam()
+            print(f"  [AI pilah] dilewati ({ex.__class__.__name__}); hasil memakai aturan lama.")
     if skrip:
-        print(f"  {skrip} file skrip (.gd/.gdc) tidak disentuh; teks yang ditulis langsung di skrip tidak ikut.")
+        print(f"  {skrip} file skrip terkompilasi (.gdc/.gde/.cs) tidak disentuh; teks yang ditulis langsung di skrip itu "
+              "tidak ikut. Skrip .gd teks diperiksa.")
     for alasan, n in gagal.most_common(5):
         print(f"  [Dilewati] {n} file: {alasan}")
     return entries
@@ -977,100 +1256,180 @@ def pilih_locale_sumber(locs):
     return sorted(locs)[0]
 
 
+def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
+    """Satu file Godot + [(entri, terjemahan)] -> (data_baru, jumlah dipakai), None bila jenis file tidak didukung.
+    Entri tambahan AI pemilah (ai_pilah) boleh berada di posisi string mana pun; hasilnya dibaca ulang dan tiap
+    terjemahan AI harus terbaca kembali (uji muat), kalau tidak -> ValueError."""
+    low = rel.lower()
+    ada_ai = any(e.get("ai_pilah") for e, _ in daftar)
+    if data[:4] in (b"RSRC", b"RSCC"):
+        rs = GdRes(data)
+        if rs.res and rs.res[-1][0] in ("Translation", "OptimizedTranslation", "PHashTranslation"):
+            gg_t = {e["path"]: tl for e, tl in daftar}
+            baru = gd_tabel_tulis(rs, gg_t)
+            tabel_sumber[rel] = (rs, gg_t)
+            n_ok = len(daftar)
+        else:
+            posisi = {}
+            for x in gd_scene_teks(rs) + [(a, b, v, k, j) for a, b, v, k, j in gd_res_teks(rs)]:
+                posisi[x[0]] = x[1]
+            if ada_ai:
+                for a, b, _, _ in gd_scene_semua(rs) + gd_res_semua(rs):
+                    posisi.setdefault(a, b)
+            gg = []
+            for e, tl in daftar:
+                a = int(e["path"].split("/")[1])
+                if a not in posisi:
+                    lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
+                    continue
+                gg.append((a, posisi[a], GdRes.ustr_baru(tl)))
+            baru = rs.sambung(gg)
+            n_ok = len(gg)
+        cek = GdRes(baru)
+        if len(cek.res) != len(rs.res):
+            raise ValueError("jumlah resource berubah")
+        if ada_ai:
+            terbaca = {v for _, _, v, _ in gd_scene_semua(cek) + gd_res_semua(cek)}
+            hilang = [tl for e, tl in daftar if e.get("ai_pilah") and tl not in terbaca]
+            if hilang:
+                raise ValueError(f"uji muat: {len(hilang)} terjemahan tambahan AI tidak terbaca ulang")
+        if rs.rscc:
+            baru = gd_kemas_rscc(baru)       # tetap terkompresi seperti aslinya (mode Deflate)
+        return baru, n_ok
+    if low.endswith((".tscn", ".tres")):
+        teks = data.decode("utf-8-sig")
+        posisi = {a: b for a, b, *_ in gd_tscn_ambil(teks)}
+        if ada_ai:
+            for a, b, *_ in gd_tscn_teks(teks):
+                posisi.setdefault(a, b)
+        gg = {}
+        for e, tl in daftar:
+            a = int(e["path"].split("/")[1])
+            if a in posisi:
+                gg[a] = (posisi[a], tl)
+            else:
+                lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
+        baru_t = gd_tscn_ganti(teks, gg)
+        hasil_baca = gd_tscn_teks(baru_t)
+        if len(hasil_baca) != len(gd_tscn_teks(teks)):
+            raise ValueError("struktur resource teks berubah")
+        if ada_ai:
+            terbaca = {x[2] for x in hasil_baca}
+            hilang = [tl for e, tl in daftar if e.get("ai_pilah") and tl not in terbaca]
+            if hilang:
+                raise ValueError(f"uji muat: {len(hilang)} terjemahan tambahan AI tidak terbaca ulang")
+        return baru_t.encode("utf-8"), len(gg)
+    if low.endswith(".gd"):
+        teks = data.decode("utf-8-sig")
+        posisi = {a: (b, v) for a, b, v, _, _ in gd_skrip_str(teks)}
+        gg = {}
+        for e, tl in daftar:
+            a = int(e["path"].split("/")[1])
+            if a in posisi and posisi[a][1] == e["original"]:
+                gg[a] = (posisi[a][0], tl)
+            else:
+                lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
+        bagian, i = [], 0
+        for a in sorted(gg):
+            b, baru = gg[a]
+            bagian += [teks[i:a], gd_skrip_tutup(baru)]
+            i = b
+        bagian.append(teks[i:])
+        baru_t = "".join(bagian)
+        cek = gd_skrip_str(baru_t)                      # uji muat: string skrip terbaca ulang, jumlahnya sama
+        if len(cek) != len(gd_skrip_str(teks)):
+            raise ValueError("struktur skrip berubah")
+        terbaca = {x[2] for x in cek}
+        if any(tl not in terbaca for _, tl in gg.values()):
+            raise ValueError("terjemahan skrip tidak terbaca ulang")
+        baru = baru_t.encode("utf-8")
+        if data[:3] == b"\xef\xbb\xbf":
+            baru = data[:3] + baru
+        return baru, len(gg)
+    if low.endswith(".json"):
+        teks = data.decode("utf-8-sig")
+        posisi = {a: (b, aw) for a, b, v, j, p, aw in json_ambil(teks)}
+        gg = {}
+        for e, tl in daftar:
+            a = int(e["path"].split("/")[1])
+            if a in posisi:
+                gg[a] = (posisi[a][0], tl, posisi[a][1])
+            else:
+                lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
+        baru = json_ganti(teks, gg).encode("utf-8")
+        if data[:3] == b"\xef\xbb\xbf":
+            baru = data[:3] + baru
+        return baru, len(gg)
+    if low.endswith(EKS_DIALOG_GODOT):
+        teks = data.decode("utf-8-sig")
+        ada = {(no, a): b for no, a, b, *_ in baris_dialog_ambil(teks, "dtl" if low.endswith(".dtl") else "dialogue")}
+        gg = {}
+        for e, tl in daftar:
+            _, no, a = e["path"].split("/")
+            no, a = int(no), int(a)
+            if (no, a) in ada:
+                gg[no] = (a, ada[(no, a)], tl)
+            else:
+                lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
+        return baris_dialog_ganti(teks, gg).encode("utf-8"), len(gg)
+    return None
+
+
 def godot_inject(pr, entries, lap):
     src = GdSumber(pr)
     pola = KODE_GODOT
+    jt = baca_jangan_terjemah(pr)
     per_file = {}
     for e in entries:
+        r = jangan_terjemah_tolak(jt, e)
+        if r:
+            if (e.get("translation") or "").strip() and e["translation"] != e["original"]:
+                lap.lewati(e, f"diblokir {r} -> asli dipakai")
+            continue
         tl = terjemahan_valid(e, pola, lap)
         if tl is None:
             continue
         per_file.setdefault(e["file"], []).append((e, tl))
     hasil, tabel_sumber = {}, {}
+    ai_lolos = set()
     for rel, daftar in per_file.items():
         if rel not in src.peta:
             for e, _ in daftar:
                 lap.lewati(e, "file tidak ada lagi di game")
             continue
         data = src.baca(rel)
-        low = rel.lower()
-        n_ok = len(daftar)
         try:
-            if data[:4] in (b"RSRC", b"RSCC"):
-                rs = GdRes(data)
-                if rs.res and rs.res[-1][0] in ("Translation", "OptimizedTranslation", "PHashTranslation"):
-                    gg_t = {e["path"]: tl for e, tl in daftar}
-                    baru = gd_tabel_tulis(rs, gg_t)
-                    tabel_sumber[rel] = (rs, gg_t)
-                else:
-                    posisi = {}
-                    for x in gd_scene_teks(rs) + [(a, b, v, k, j) for a, b, v, k, j in gd_res_teks(rs)]:
-                        posisi[x[0]] = x[1]
-                    gg = []
-                    for e, tl in daftar:
-                        a = int(e["path"].split("/")[1])
-                        if a not in posisi:
-                            lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
-                            continue
-                        gg.append((a, posisi[a], GdRes.ustr_baru(tl)))
-                    baru = rs.sambung(gg)
-                    n_ok = len(gg)
-                cek = GdRes(baru)
-                if len(cek.res) != len(rs.res):
-                    raise ValueError("jumlah resource berubah")
-                if rs.rscc:
-                    baru = gd_kemas_rscc(baru)       # tetap terkompresi seperti aslinya (mode Deflate)
-            elif low.endswith((".tscn", ".tres")):
-                teks = data.decode("utf-8-sig")
-                posisi = {a: b for a, b, *_ in gd_tscn_ambil(teks)}
-                gg = {}
-                for e, tl in daftar:
-                    a = int(e["path"].split("/")[1])
-                    if a in posisi:
-                        gg[a] = (posisi[a], tl)
-                    else:
-                        lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
-                baru_t = gd_tscn_ganti(teks, gg)
-                if len(gd_tscn_teks(baru_t)) != len(gd_tscn_teks(teks)):
-                    raise ValueError("struktur resource teks berubah")
-                baru = baru_t.encode("utf-8")
-                n_ok = len(gg)
-            elif low.endswith(".json"):
-                teks = data.decode("utf-8-sig")
-                posisi = {a: (b, aw) for a, b, v, j, p, aw in json_ambil(teks)}
-                gg = {}
-                for e, tl in daftar:
-                    a = int(e["path"].split("/")[1])
-                    if a in posisi:
-                        gg[a] = (posisi[a][0], tl, posisi[a][1])
-                    else:
-                        lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
-                baru = json_ganti(teks, gg).encode("utf-8")
-                n_ok = len(gg)
-                if data[:3] == b"\xef\xbb\xbf":
-                    baru = data[:3] + baru
-            elif low.endswith(EKS_DIALOG_GODOT):
-                teks = data.decode("utf-8-sig")
-                ada = {(no, a): b for no, a, b, *_ in baris_dialog_ambil(teks, "dtl" if low.endswith(".dtl") else "dialogue")}
-                gg = {}
-                for e, tl in daftar:
-                    _, no, a = e["path"].split("/")
-                    no, a = int(no), int(a)
-                    if (no, a) in ada:
-                        gg[no] = (a, ada[(no, a)], tl)
-                    else:
-                        lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
-                baru = baris_dialog_ganti(teks, gg).encode("utf-8")
-                n_ok = len(gg)
+            r = _gd_bangun(rel, data, daftar, lap, tabel_sumber)
+        except Exception as ex:
+            ai = [(e, tl) for e, tl in daftar if e.get("ai_pilah")]
+            r = None
+            if ai:
+                # uji muat / tulis gagal dengan teks tambahan AI: batalkan kelompok AI, coba lagi tanpa itu
+                kunci = {e["ai_pilah"] for e, _ in ai}
+                print(f"  [!] {rel}: gagal dengan teks tambahan AI ({str(ex)[:60]}); {len(kunci)} kelompok dibatalkan.")
+                for e, _ in ai:
+                    lap.lewati(e, f"uji muat gagal ({str(ex)[:50]}) -> kelompok AI dibatalkan, asli dipakai")
+                tandai_ai_gagal(pr, kunci, str(ex))
+                sisa = [(e, tl) for e, tl in daftar if not e.get("ai_pilah")]
+                try:
+                    r = _gd_bangun(rel, data, sisa, lap, tabel_sumber) if sisa else None
+                except Exception as ex2:
+                    for e, _ in sisa:
+                        lap.lewati(e, f"file {rel} gagal ditulis ulang ({str(ex2)[:60]}) -> asli dipakai")
+                    continue
+                if r is None:
+                    continue
             else:
                 for e, _ in daftar:
-                    lap.lewati(e, f"jenis file {os.path.splitext(rel)[1] or rel} belum bisa disuntik -> asli dipakai")
+                    lap.lewati(e, f"file {rel} gagal ditulis ulang ({str(ex)[:60]}) -> asli dipakai")
                 continue
-        except Exception as ex:
+        else:
+            ai_lolos |= {e["ai_pilah"] for e, _ in daftar if e.get("ai_pilah")}
+        if r is None:
             for e, _ in daftar:
-                lap.lewati(e, f"file {rel} gagal ditulis ulang ({str(ex)[:60]}) -> asli dipakai")
+                lap.lewati(e, f"jenis file {os.path.splitext(rel)[1] or rel} belum bisa disuntik -> asli dipakai")
             continue
-        hasil[rel] = baru
+        hasil[rel], n_ok = r
         lap.dipakai += n_ok
     diisi = []
     if tabel_sumber and SET.get("godot_semua_bahasa", True):
@@ -1079,7 +1438,14 @@ def godot_inject(pr, entries, lap):
         gd_lapor_bahasa(src, tabel_sumber, diisi)
     except Exception:
         catat_galat_diam()
-    return gd_tulis(pr, src, hasil)
+    n = gd_tulis(pr, src, hasil)
+    if ai_lolos:
+        try:
+            pustaka_terbukti(pr, ai_lolos)
+            print("  Uji muat: file berisi teks tambahan AI terbaca normal.")
+        except Exception:
+            catat_galat_diam()
+    return n
 
 
 def gd_setelan_proyek(src, kunci):

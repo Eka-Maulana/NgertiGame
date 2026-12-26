@@ -98,12 +98,28 @@ def adalah_bahasa_lain(teks, bahasa):
     return d not in (bahasa, "?")
 
 
+_RE_LATIN = re.compile(r"[A-Za-z\u00c0-\u024f]")
+
+
+def jelas_bukan_sumber(teks, bahasa):
+    """Teks jelas bukan bahasa sumber. Selain hasil deteksi yang berbeda, bahasa sumber beraksara sendiri (Jepang,
+    Korea, Mandarin) tidak mungkin ditulis hanya dengan huruf Latin: label pendek Inggris seperti 'Q.SAVE',
+    'SETTINGS', 'Extra Large' (dulu terdeteksi '?' lalu ikut diterjemahkan) dianggap bahasa lain."""
+    d = deteksi_bahasa_teks(teks)
+    if d not in (bahasa, "?"):
+        return True
+    if d == "?" and bahasa in ("Jepang", "Korea", "Mandarin"):
+        t = re.sub(r"\{\d+\}", " ", teks)
+        return bool(_RE_LATIN.search(t)) and not (JP.search(t) or HANGUL.search(t) or KANA.search(t))
+    return False
+
+
 def bukan_bahasa_sumber(teks_bertopeng):
     """True bila bahasa asal dipilih (penyaringan aktif) dan teks ini jelas berbahasa lain: dibiarkan apa adanya."""
     b = SET.get("bahasa_sumber")
     if not SET.get("saring_bahasa") or b not in BAHASA_SUMBER or b == bahasa_tujuan():
         return False
-    return deteksi_bahasa_teks(teks_bertopeng) not in (b, "?")
+    return jelas_bukan_sumber(teks_bertopeng, b)
 
 
 def istilah_tetap_utuh(asli, istilah):
@@ -1077,6 +1093,7 @@ def _terjemah(pr, paksa, alasan, lama):
     lain_baru = 0
     ditahan = 0
     salin_ai_lewat = 0
+    dikembalikan_lain = 0
     for i, e in enumerate(entries):
         if not e["original"].strip():
             continue
@@ -1109,6 +1126,16 @@ def _terjemah(pr, paksa, alasan, lama):
             if not e["translation"].strip():
                 e["translation"] = e["original"]
                 auto += 1
+            continue
+        if (saring and paksa is None and e["translation"].strip() and e["translation"] != e["original"]
+                and e.get("sumber") != "manual" and not e.get("bukan_lain")
+                and jelas_bukan_sumber(lindungi(e["original"], pola_l)[0], bahasa)):
+            # terjemahan lama (sebelum penyaringan ini) dari baris yang bukan bahasa sumber: kembali ke asli
+            e["translation"] = e["original"]
+            _lepas_meta(e)
+            if e.get("kind") in KIND_ULANG:
+                e["lain"] = True
+            dikembalikan_lain += 1
             continue
         if istilah_tetap_utuh(e["original"], ISTILAH):   # seluruh baris dikunci 'tetap seperti aslinya' di Istilah wajib
             if e["translation"] != e["original"]:
@@ -1150,7 +1177,7 @@ def _terjemah(pr, paksa, alasan, lama):
         if not HURUF.search(re.sub(r"\{\d+\}", "", m)):
             e["translation"] = e["original"]
             auto += 1
-        elif saring and not e.get("bukan_lain") and deteksi_bahasa_teks(m) not in (bahasa, "?"):
+        elif saring and not e.get("bukan_lain") and jelas_bukan_sumber(m, bahasa):
             e["translation"] = e["original"]
             if e.get("kind") in KIND_ULANG:
                 e["lain"] = True
@@ -1174,13 +1201,16 @@ def _terjemah(pr, paksa, alasan, lama):
     n_ui = terapkan_batas_ui(entries)
     if n_ui:
         ringkas.append(f"{'UI kepanjangan':<14}: {n_ui} teks menu/nama dari kamus terlalu lebar -> dikembalikan ke asli")
-    if auto or dibiarkan or dari_kamus or biner or diperbarui or n_ui:
+    if auto or dibiarkan or dari_kamus or biner or diperbarui or n_ui or dikembalikan_lain:
         simpan_teks(pr, data)
         ringkas.append(f"{'Tanpa AI':<14}: {auto} otomatis (kode/angka/kembar), {dari_kamus} dari kamus")
         if biner:
             ringkas.append(f"{'Dilewati':<14}: {biner} data biner (bukan teks)")
         if dibiarkan:
             ringkas.append(f"{'Dibiarkan':<14}: {dibiarkan} bukan berbahasa {bahasa}")
+        if dikembalikan_lain:
+            ringkas.append(f"{'Dikembalikan':<14}: {dikembalikan_lain} terjemahan lama baris bukan bahasa {bahasa} "
+                           "kembali ke teks asli (suntingan manual tetap)")
 
     if ditahan:
         ringkas.append(f"{'Ditahan':<14}: {ditahan} nama dipakai script/plugin -> {REL_DIRUJUK} (setujui dulu)")

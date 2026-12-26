@@ -1154,6 +1154,10 @@ def _tugas(jenis, arg):
         pr = _pr(folder)
         P.istilah_opsi(pr, p, pilih=pilih)
         return {}
+    if jenis == "ulang_pilihan":          # Cek mutu: baris yang dipilih (pilih banyak / pilih semua)
+        folder, ids = arg
+        P.ulang_pilihan(_pr(folder), ids or [])
+        return {"folder": folder}
     if jenis == "ulang_tanda":            # baris bertanda kuning di editor
         P.ulang_bertanda(_pr(arg))
         return {"folder": arg}
@@ -1789,6 +1793,13 @@ def _laporan_game_terakhir(z, sensor):
             baris.append("... (dipotong)")
             break
     z.writestr(f"{akar}/daftar_file.txt", "\n".join(baris))
+    kerja = os.path.join(P.KERJA, P.aman_nama(nama))
+    for f, maks in (("ai_pilah_kelompok.txt", 200000), ("jangan_terjemah.txt", 50000), ("inject_dilewati.txt", 200000),
+                    ("status_inject.json", 50000), ("aturan_unity.txt", 50000), ("unity_isi_aset.txt", 300000),
+                    ("integritas.txt", 50000), ("uji_kemas_ulang.json", 20000), ("cakupan_teks.txt", 200000)):
+        p = os.path.join(kerja, f)               # diagnosis ekstrak/inject (isi teks game sendiri, tanpa key)
+        if os.path.isfile(p):
+            z.writestr(f"{akar}/{f}", sensor(P._baca(p, encoding="utf-8", errors="replace")[:maks]))
     ta = os.path.join(P.KERJA, P.aman_nama(nama), "_uji_main", "tidak_ada.txt")
     if os.path.isfile(ta):
         z.writestr(f"{akar}/uji_main_tidak_ada.txt", P._baca(ta, encoding="utf-8", errors="replace")[-100000:])
@@ -2004,6 +2015,12 @@ def mutu_data(folder):
     return h
 
 
+def mutu_biarkan(folder, ids):
+    """Cek mutu: baris terpilih dibiarkan asli + masuk kamus jangan diterjemahkan."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return P.biarkan_asli_pilihan(_pr_data(folder), ids or [])
+
+
 def cek_inject(folder):
     pr = _pr_data(folder)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -2147,9 +2164,31 @@ def ed_cek_baris(folder, file, path, teks, tl="", kind=""):
             "uji": pr.engine in P.MESIN_WEB, "sintaks_py": P.cek_sintaks_py(teks, tl) if pr.engine == "RENPY" else ""}
 
 
+def _kamus_jt(pr):
+    """Kamus jangan diterjemahkan (per game + bersama) dan, untuk Unity, keputusan AI per jalur field."""
+    def baca(f):
+        try:
+            with open(f, encoding="utf-8-sig") as fh:
+                return fh.read()
+        except OSError:
+            return ""
+    d = {"jt": baca(P.file_jangan_terjemah(pr)) or P.KEPALA_JT, "jt_bersama": baca(P.file_jangan_terjemah_bersama()) or P.KEPALA_JT}
+    if pr.engine in ("UNITY", "GODOT"):
+        d["ai"] = P.ai_pilah_ringkas(pr)
+        d["ai_aktif"] = bool(P.SET.get("ai_pilah", True))
+    return d
+
+
 def ekstrak_opsi(folder):
-    """Opsi & aturan ambil teks per game (MV/MZ: opsi + aturan_ekstrak.txt; Unity: aturan_unity.txt)."""
+    """Opsi & aturan ambil teks per game (MV/MZ: opsi + aturan_ekstrak.txt; Unity: aturan_unity.txt) + kamus jangan
+    diterjemahkan (semua engine)."""
     pr = _pr_data(folder)
+    d = _ekstrak_opsi(pr)
+    d.update(_kamus_jt(pr))
+    return d
+
+
+def _ekstrak_opsi(pr):
     if pr.engine == "UNITY":
         try:
             with open(P.file_aturan_unity(pr), encoding="utf-8-sig") as f:
@@ -2168,12 +2207,19 @@ def ekstrak_opsi(folder):
             "aturan": aturan, "ada_teks": P.ada_teks(pr), "laporan_versi": lap if os.path.exists(lap) else ""}
 
 
-def ekstrak_opsi_simpan(folder, opsi=None, aturan=None):
+def ekstrak_opsi_simpan(folder, opsi=None, aturan=None, jt=None, jt_bersama=None, ai_aktif=None):
     pr = _pr_data(folder)
     hasil = {}
+    if jt is not None:
+        hasil["jt"] = P.simpan_jangan_terjemah(P.file_jangan_terjemah(pr), jt)
+    if jt_bersama is not None:
+        hasil["jt_bersama"] = P.simpan_jangan_terjemah(P.file_jangan_terjemah_bersama(), jt_bersama)
+    if ai_aktif is not None:
+        P.SET["ai_pilah"] = bool(ai_aktif)
+        P.simpan_pengaturan()
     if opsi is not None:
         hasil["opsi"] = P.simpan_opsi_ekstrak(pr, opsi)
-    if aturan is not None:
+    if aturan is not None and pr.engine in ("UNITY", "MV", "MZ"):
         unity = pr.engine == "UNITY"
         n, salah = (P.periksa_aturan_unity if unity else P.periksa_aturan_ekstrak)(aturan)
         if salah:
@@ -2187,6 +2233,11 @@ def ekstrak_opsi_simpan(folder, opsi=None, aturan=None):
         os.replace(f + ".tmp", f)
         hasil["aturan"] = n
     return hasil
+
+
+def ai_pilah_lupakan(folder):
+    """Keputusan AI per jalur field game ini dihapus: dinilai ulang saat Ambil teks berikutnya (kamus tidak disentuh)."""
+    return {"ok": P.ai_pilah_lupakan(_pr_data(folder))}
 
 
 def ed_pola_simpan(folder, teks):
@@ -2819,11 +2870,126 @@ def core_pratinjau(path, kandidat=False):
     return preview_project(_dalam_root(path), include_candidates=bool(kandidat))
 
 
+# ---------- lima alat berkas (Semua alat > Alat berkas) ----------
+def alat_jelajah(path=""):
+    """Isi folder untuk pemilih berkas/folder alat: subfolder dan berkas beserta ukurannya."""
+    awal = "/storage/emulated/0"
+    path = os.path.realpath(path) if path and os.path.exists(path) else _ROOT
+    if os.path.isfile(path):
+        path = os.path.dirname(path)
+    try:
+        isi = sorted(os.listdir(path), key=str.lower)
+    except OSError as e:
+        raise ValueError(f"Folder tidak bisa dibuka: {e}")
+    folder, berkas = [], []
+    for x in isi[:1500]:
+        if x.startswith("."):
+            continue
+        p = os.path.join(path, x)
+        if os.path.isdir(p):
+            folder.append({"nama": x, "path": p})
+        else:
+            try:
+                berkas.append({"nama": x, "path": p, "ukuran": P.fmt_ukuran(os.path.getsize(p))})
+            except OSError:
+                pass
+    induk = os.path.dirname(path)
+    if not path.startswith(awal) or path == awal:
+        induk = awal if path != awal and os.path.isdir(awal) else ""
+    return {"path": path, "induk": induk, "root": _ROOT, "folder": folder, "berkas": berkas}
+
+
+def _hasil_alat(nama, baris, **lain):
+    return dict(lain, teks="\n".join(baris), laporan=P.simpan_laporan_alat(nama, baris))
+
+
+def alat_periksa(path):
+    path = os.path.realpath(path)
+    if os.path.isdir(path):
+        r, detail = P.periksa_folder(path)
+        return _hasil_alat("periksa_folder", P.laporan_periksa_folder(r, detail), ujiable=[])
+    if not os.path.isfile(path):
+        raise ValueError("Berkas atau folder tidak ditemukan")
+    h = P.periksa_berkas(path)
+    return _hasil_alat("periksa_berkas", P.laporan_periksa_berkas(h), ujiable=[path] if h["format"] in P.FORMAT_UJI else [])
+
+
+def alat_uji_format(path, mode="satu", n=5, nama="", batas_kb=4096, seed=""):
+    path = os.path.realpath(path)
+    daftar = []
+    if os.path.isdir(path):                       # folder: uji setiap arsip yang formatnya didukung
+        for r_, ds, fs in os.walk(path):
+            ds[:] = [d for d in ds if not d.startswith(".")]
+            for f in fs:
+                p = os.path.join(r_, f)
+                try:
+                    if P.kenali_format(p)[0] in P.FORMAT_UJI:
+                        daftar.append(p)
+                except OSError:
+                    pass
+        if not daftar:
+            raise ValueError("Tidak ada arsip XP3, PCK, PAK, UnityFS, atau Wolf di folder ini")
+    else:
+        daftar = [path]
+    baris, total = [], {"cocok": 0, "beda": 0, "gagal": 0}
+    for p in daftar[:200]:
+        try:
+            r, isi = P.uji_format(p, mode, n, nama or None, batas_kb, seed)
+            total["cocok"] += r["cocok"]
+            total["beda"] += r["beda"]
+            baris += P.laporan_uji_format(p, r, isi) + [""]
+        except Exception as e:
+            total["gagal"] += 1
+            baris += [f"Uji format: {p}", f"Tidak bisa diuji: {e}", ""]
+    kepala = [f"{len(daftar)} arsip · {total['cocok']} berkas cocok · {total['beda']} beda · {total['gagal']} arsip tidak bisa diuji", ""]
+    return _hasil_alat("uji_format", kepala + baris, **total)
+
+
+def alat_pindai(folder, batas=40):
+    pr = _pr(folder)
+    h = P.pindai_terjemahan(pr, int(batas or 0))
+    if int(batas or 0) != int(P.SET.get("pindai_batas_baris", 0) or 0):   # Cek mutu ikut memakai batas ini
+        P.SET["pindai_batas_baris"] = int(batas or 0)
+        P.simpan_pengaturan()
+    P.simpan_json(os.path.join(pr.kerja, "pindai_terjemahan.json"),
+                  {k: [x[0] for x in v] for k, v in h["kategori"].items()})
+    return _hasil_alat("pindai_terjemahan", P.laporan_pindai_terjemahan(pr, h),
+                       jumlah={k: len(v) for k, v in h["kategori"].items()})
+
+
+def alat_bandingkan(asli, ubah, abaikan="", salin_ke=""):
+    asli, ubah = os.path.realpath(asli), os.path.realpath(ubah)
+    if not (os.path.isdir(asli) and os.path.isdir(ubah)):
+        raise ValueError("Pilih dua folder untuk dibandingkan")
+    if salin_ke:
+        salin_ke = os.path.realpath(salin_ke)
+    h = P.bandingkan_folder(asli, ubah, abaikan, salin_ke or None)
+    return _hasil_alat("bandingkan_folder", P.laporan_bandingkan(asli, ubah, h, salin_ke or None),
+                       jumlah={k: len(h[k]) for k in ("berubah", "baru", "hilang")}, disalin=h["disalin"])
+
+
+def alat_hex(path, offset=0, panjang=512):
+    return P.hex_lihat(os.path.realpath(path), offset, panjang)
+
+
+def alat_hex_cari(path, kueri, mode="utf8", mulai=0, mundur=False):
+    return P.hex_cari(os.path.realpath(path), kueri, mode, mulai, bool(mundur))
+
+
+def alat_laporan_salin(path):
+    """Isi laporan alat untuk disalin ke papan klip."""
+    path = os.path.realpath(path)
+    if not path.startswith(os.path.realpath(P.dir_alat())):
+        raise ValueError("Laporan tidak dikenal")
+    return P._baca(path, encoding="utf-8")
+
+
 _BOLEH_LATAR = ("core_pratinjau", "porting_daftar", "porting_periksa", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
-                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa")
+                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa",
+                "alat_periksa", "alat_uji_format", "alat_pindai", "alat_bandingkan", "alat_hex_cari")
 
 
 def latar_mulai(nama, args=None):
@@ -3065,7 +3231,7 @@ def plugin_hapus(pid):
 
 
 _BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "porting_periksa": porting_periksa, "plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
-          "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
+          "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ai_pilah_lupakan": ai_pilah_lupakan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "deepl_periksa": deepl_periksa, "penyedia_lain_daftar": penyedia_lain_daftar,
           "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "atur_bahasa_sumber": atur_bahasa_sumber, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
@@ -3079,11 +3245,13 @@ _BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "p
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
-          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
+          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "mutu_biarkan": mutu_biarkan, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
+_BOLEH.update(alat_jelajah=alat_jelajah, alat_periksa=alat_periksa, alat_uji_format=alat_uji_format, alat_pindai=alat_pindai,
+              alat_bandingkan=alat_bandingkan, alat_hex=alat_hex, alat_hex_cari=alat_hex_cari, alat_laporan_salin=alat_laporan_salin)
 _BOLEH.update(terhenti=terhenti, terhenti_akhir=terhenti_akhir, terhenti_lupakan=terhenti_lupakan)  # kartu Lanjutkan/Ulangi
 
 
