@@ -168,6 +168,18 @@ pub unsafe extern "C" fn ng_brotli_kompres(p: *const u8, n: usize, kualitas: u32
     })
 }
 
+/// LZ4 blok (bundle UnityFS) tanpa kepala ukuran.
+#[no_mangle]
+pub unsafe extern "C" fn ng_lz4_kompres(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| match kompresi::lz4_kemas(irisan(p, n)) {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(_) => -2,
+    })
+}
+
 /// FastLZ level 1/2 (resource Godot RSCC mode 0). `ukuran` = ukuran hasil yang diharapkan.
 #[no_mangle]
 pub unsafe extern "C" fn ng_fastlz_buka(p: *const u8, n: usize, ukuran: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {

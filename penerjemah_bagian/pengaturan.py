@@ -72,6 +72,9 @@ DEFAULT = {
     "unity_ui_toolkit": True,          # Unity UI Toolkit: teks di UXML/USS (file lepas, TextAsset, VisualTreeAsset)
     "unity_deteksi_xor": True,         # Unity: buka metadata IL2CPP / bundle yang di-XOR kunci 1..4 byte (di memori saja)
     "unity_pindai_bernama": True,      # Unity Mono: MonoBehaviour tanpa typetree dibaca per nama field dari DLL
+    "unity_ukuran_sama": True,          # Unity: bundle hasil Inject dibuat berukuran sama persis dengan aslinya
+    "pencatat_log": True,               # APK hasil: game menulis log crash/macet ke Download/NgertiGame sendiri
+    "jaga_otomatis": True,              # Terjemahkan otomatis: perbaiki mutu & periksa bentuk sendiri, lalu ringkasan
     "unity_inject_hemat_memori": True,  # Unity: bundle besar diinject per file serial (hindari MemoryError di HP)
     "unity_hemat_memori_mb": 48,        # ukuran bundle (MB) mulai memakai cara hemat memori
     "unity_addressables_crc": True,    # Unity: nolkan CRC bundle di katalog Addressables (.json/.bin) saat bundle diubah

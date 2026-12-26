@@ -1104,6 +1104,9 @@ def jalankan_pilihan(pr, p):
         tampil_panduan_editor(pr)
     elif p == "A":
         jalankan_semua(pr)
+    elif p == "M":
+        path = tanya("Path file log (kosong = cari otomatis di Download/NgertiGame)", "").strip().strip('"')
+        pulihkan_dari_log(pr, path or None)
     elif p == "4":
         menu_pulihkan(pr)
     elif p == "5":
@@ -1171,6 +1174,7 @@ def jalankan_menu(pr):
                         [("15", "Kecilkan ukuran game (gambar/audio/video)", "", "Tanpa menghapus file; kualitas turun maks 25%.")]),
             ("Kalau ada masalah", [
                 ("4", "Pulihkan / batalkan perubahan pada game", "bahaya", "Kembalikan game ke sebelum Inject, sebagian atau semua."),
+                ("M", "Game macet / crash? Baca log & perbaiki otomatis", "", "Log ditulis APK hasil sendiri ke Download/NgertiGame."),
                 ("7", "Hapus semua terjemahan (mulai ulang)", "bahaya")]),
             ("Lainnya", [("5", "Pengaturan (API key AI, dll)"), ("11", "Cek koneksi AI (key, model, kuota)"),
                          ("?", "Panduan singkat untuk pemula"), ("8", "Ganti game"), ("0", "Keluar")]),

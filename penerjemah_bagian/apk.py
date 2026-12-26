@@ -369,7 +369,13 @@ def _dos_waktu(info):
 
 
 def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
-    """Isi zip baru dari zip lama: entri di 'ganti' {nama: bytes} diganti, 'tambah' {nama: bytes} ditambahkan."""
+    """Isi zip baru dari zip lama: entri di 'ganti' {nama: bytes} diganti, 'tambah' {nama: bytes} ditambahkan.
+    APK utama (manifest + classes.dex) otomatis diberi pencatat log crash/macet (lihat pasang_pencatat)."""
+    ganti, tambah = dict(ganti), dict(tambah)
+    try:
+        pasang_pencatat(z, ganti, tambah)
+    except Exception:
+        catat_galat_diam()
     isi, sudah = [], set()
     for info in z.infolist():
         n = info.filename

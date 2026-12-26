@@ -1194,6 +1194,11 @@ def _tugas(jenis, arg):
         opsi = {k: v for k, v in opsi.items() if k in ("templat", "nama", "orientasi", "pad", "unduh", "tata_letak")}
         P.aksi_porting(folder, jalur, opsi)
         return {"folder": folder}
+    if jenis == "pulih_macet":            # [folder, path log atau ""]: baca log game, perbaiki, Inject & kemas ulang
+        folder = arg[0]
+        path = _dalam_root(arg[1]) if len(arg) > 1 and arg[1] else None
+        P.pulihkan_dari_log(_pr(folder), path)
+        return {"folder": folder}
     if jenis == "porting_log":            # [path log yang dipilih, folder game atau ""]: diagnosis + penjelasan AI
         folder = arg[1] if len(arg) > 1 and arg[1] else None
         P.baca_log_porting(_dalam_root(arg[0]), folder)

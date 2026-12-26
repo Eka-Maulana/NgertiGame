@@ -17,6 +17,7 @@ NgertiGame berlisensi [GNU GPL v3.0](LICENSE). Aplikasi Android (APK) juga memba
 | brotli, brotli-decompressor, alloc-no-stdlib, alloc-stdlib (di inti Rust `ngerti_core`) | 8.0 / 5.0 / 2.0 / 0.2 | BSD-3-Clause atau MIT, © Dropbox Inc. | https://github.com/dropbox/rust-brotli |
 | fenriir (di inti Rust `ngerti_core`) | 1.0.0 | WTFPL; sebagian port dari UberWolf & WolfSave (MIT, © Sinflower) | https://github.com/RPG-Maker-Translation-Tools/fenriir |
 | aes, cipher, crypto-common, inout, cpufeatures, generic-array, typenum (di inti Rust `ngerti_core`, Pencari Kunci) | 0.8 / 0.4 / 0.1 / 0.1 / 0.2 / 0.14 / 1.x | MIT atau Apache-2.0, © RustCrypto Developers (typenum: © Paho Lurie-Gregg & Andre Bogus) | https://github.com/RustCrypto/block-ciphers |
+| lz4_flex (di inti Rust `ngerti_core`: Inject Unity ukuran sama, arsip Wolf) | 0.14 | MIT, © Pascal Seitz & kontributor | https://github.com/PSeitz/lz4_flex |
 | requests | terbaru saat build | Apache 2.0 | https://github.com/psf/requests |
 | urllib3 | terbaru saat build | MIT | https://github.com/urllib3/urllib3 |
 | idna | terbaru saat build | BSD 3-Clause | https://github.com/kjd/idna |

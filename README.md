@@ -94,6 +94,7 @@ Aplikasi mengenali jenis game sendiri. Dialog, pilihan, nama tokoh, menu dan ite
 | 🛡️ **Aman** | File asli dicadangkan, kode game dijaga, dan setiap Inject bisa dibatalkan. |
 | 📱 **APK masuk, APK keluar** | Game Android dibongkar, diterjemahkan, dikemas dan ditandatangani ulang. |
 | 🎮 **Game PC jadi APK** | RPG Maker MV/MZ dan TyranoScript (juga yang terkemas `package.nw`, `app.nw`, `app.asar`) jadi aplikasi sendiri dengan gamepad kustom, ikon dari `.exe` dan tombol **Kirim catatan masalah** di menu game; Godot, LÖVE, Ren'Py dan RPG Maker 2000/2003 lewat **Porting**, lengkap dengan panel ATUR (Godot, LÖVE) atau menu Buka galeri (Ren'Py). |
+| 🛟 **Game macet / crash?** | APK hasil NgertiGame menulis log crash/macet sendiri ke `Download/NgertiGame` (tanpa adb). Satu tombol membaca log itu, memperbaiki penyebabnya (ukuran bundle, teks yang dipakai sebagai kunci, baris rusak), lalu memasukkan dan mengemas ulang. Bundle Unity hasil Inject dibuat berukuran sama persis dengan aslinya. |
 | 🔑 **Pencari Kunci** | Cari dan uji kunci enkripsi game semua engine (RPG Maker, Ren'Py termasuk header RPA yang diubah, Unity XOR/byte sampah, KiriKiri, Siglus, CatSystem2, dll.); mode mendalam memecah kunci AES-256 Godot dan Unreal dari exe. Tidak membobol DRM. |
 | 🖼️ **Tulisan di gambar** | AI membaca dan menggambar ulang tulisan di judul, menu dan gambar cerita. |
 | 🗜️ **Kecilkan ukuran** | Gambar, audio dan video dikompres agar game PC ringan di HP. |

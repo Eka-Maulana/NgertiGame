@@ -183,6 +183,7 @@ dependencies = [
  "aho-corasick",
  "brotli",
  "fenriir",
+ "lz4_flex",
  "memmap2",
  "ruzstd",
 ]

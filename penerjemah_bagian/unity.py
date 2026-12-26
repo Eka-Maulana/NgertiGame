@@ -3766,6 +3766,185 @@ class UfsBundle:
         os.replace(sementara, tujuan)
         return total
 
+    # ---- ukuran sama persis (T1): sebagian game menyalin bundle dari APK lalu membandingkan ukurannya dengan
+    # angka yang tertanam di kodenya ('Content unpack was incomplete') dan macet di layar memuat. Bundle baru dibuat
+    # dengan ukuran file yang sama persis: blok yang tidak menyentuh node yang diganti disalin apa adanya, data lama
+    # node yang diganti dinolkan (nol hampir tidak memakan tempat setelah dikompres), node baru dikompres dengan
+    # codec bundle itu sendiri, lalu sisa ruang diisi blok pengisi yang tidak dirujuk node mana pun.
+    def _kepala(self, blok, node, flags, total):
+        info = bytearray(self.hash)
+        info += struct.pack(">i", len(blok))
+        for u, c, f in blok:
+            info += struct.pack(">IIH", u, c, f)
+        info += struct.pack(">i", len(node))
+        for off, sz, f, nama in node:
+            info += struct.pack(">qqI", off, sz, f) + nama.encode("utf-8") + b"\0"
+        kepala = bytearray(b"UnityFS\0" + struct.pack(">I", self.versi) + self.pemain.encode() + b"\0"
+                           + self.mesin.encode() + b"\0")
+        kepala += struct.pack(">qIII", total, len(info), len(info), flags)
+        if self.versi >= 7:
+            kepala += b"\0" * ((-len(kepala)) % 16)
+        kepala += info
+        if flags & 0x200:
+            kepala += b"\0" * ((-len(kepala)) % 16)
+        return kepala
+
+    def codec_utama(self):
+        hitung = {}
+        for u, c, f, _, _ in self.blok:
+            hitung[f & 0x3F] = hitung.get(f & 0x3F, 0) + u
+        return max(hitung, key=hitung.get) if hitung else 0
+
+    def tulis_padat(self, tujuan, ganti, target=None, codec=None):
+        """ganti: {indeks node: bytes baru}. Tulis bundle ke `tujuan`; dengan `target` ukuran file dibuat persis
+        sama (blok pengisi). -> ukuran file, atau None bila tidak muat dalam `target` (tidak ada yang ditulis)."""
+        codec = self.codec_utama() if codec is None else codec
+        mati = []                                      # rentang aliran milik node yang diganti: dibuang
+        for a, b in sorted((self.node[i][0], self.node[i][0] + self.node[i][1]) for i in ganti):
+            if mati and a <= mati[-1][1]:
+                mati[-1][1] = max(mati[-1][1], b)
+            else:
+                mati.append([a, b])
+        flags = self.flags & ~0x3F & ~0x80
+        sementara = tujuan + ".ngerti_data"
+        blok, node = [], [list(n) for n in self.node]
+        for i, n in enumerate(node):                   # node lain bergeser sebanyak data mati di depannya
+            if i not in ganti:
+                if any(a < n[0] + n[1] and b > n[0] for a, b in mati if n[1]):
+                    raise ValueError("node bertumpang tindih dengan node yang diganti")
+                n[0] -= sum(b - a for a, b in mati if b <= n[0])
+        try:
+            with open(sementara, "wb") as out, open(self.path, "rb") as fh:
+                for u, c, f, pos, uo in self.blok:
+                    kena = [(max(a, uo) - uo, min(b, uo + u) - uo) for a, b in mati if a < uo + u and b > uo]
+                    if not kena:
+                        fh.seek(pos)
+                        mentah = fh.read(c)
+                        if len(mentah) != c:
+                            raise ValueError("bundle asli terpotong")
+                        out.write(mentah)
+                        blok.append((u, c, f))
+                        continue
+                    if sum(b - a for a, b in kena) == u:
+                        continue                       # blok seluruhnya milik node lama: dibuang
+                    fh.seek(pos)
+                    isi = _dekompres_unity(fh.read(c), f & 0x3F, u)
+                    hidup, p0 = bytearray(), 0
+                    for a, b in kena:
+                        hidup += isi[p0:a]
+                        p0 = b
+                    hidup += isi[p0:]
+                    k, ff = _kompres_unity(bytes(hidup), codec)
+                    out.write(k)
+                    blok.append((len(hidup), len(k), ff))
+                uoff = sum(x[0] for x in blok)
+                for i in sorted(ganti):
+                    data = ganti[i]
+                    node[i][0], node[i][1] = uoff, len(data)
+                    for j in range(0, len(data), UFS_BLOK):
+                        potong = data[j:j + UFS_BLOK]
+                        k, ff = _kompres_unity(potong, codec)
+                        out.write(k)
+                        blok.append((len(potong), len(k), ff))
+                    uoff += len(data)
+            n_data = os.path.getsize(sementara)
+            isi_pad = []
+            if target is not None:
+                isi_pad = _bagi_pengisi(lambda nb: len(self._kepala(blok + [(1, 1, 0)] * nb, node, flags, 0)),
+                                        target - n_data)
+                if isi_pad is None:
+                    return None
+            blok_akhir = blok + [(n, n, 0) for n in isi_pad]
+            total = len(self._kepala(blok_akhir, node, flags, 0)) + n_data + sum(isi_pad)
+            kepala = self._kepala(blok_akhir, node, flags, total)
+            akhir = tujuan + ".ngerti_tmp"
+            with open(akhir, "wb") as out, open(sementara, "rb") as src:
+                out.write(kepala)
+                shutil.copyfileobj(src, out, 8 << 20)
+                for n in isi_pad:
+                    out.write(bytes(n))
+            os.replace(akhir, tujuan)
+            return total
+        finally:
+            if os.path.exists(sementara):
+                os.remove(sementara)
+
+
+def _kompres_unity(data, codec):
+    """-> (bytes terkompres, flag blok). LZ4: pustaka C (mode HC) bila ada, lalu inti Rust, lalu cadangan Python.
+    Hasil yang tidak lebih kecil disimpan tanpa kompresi."""
+    k = None
+    if codec in (2, 3):
+        try:
+            import lz4.block as _l
+            cadangan = "_cadangan" in (getattr(_l, "__file__", "") or "")    # versi murni Python (Android): lambat
+        except ImportError:
+            _l, cadangan = None, True
+        if _l is not None and not cadangan:
+            try:
+                k = _l.compress(data, mode="high_compression", compression=12, store_size=False)
+            except TypeError:
+                k = _l.compress(data, store_size=False)
+        if k is None and inti_rust() is not None and hasattr(inti_rust(), "lz4_kompres"):
+            k = inti_rust().lz4_kompres(data)
+        if k is None and _l is not None:
+            k = _l.compress(data, store_size=False)
+    elif codec == 1:
+        import lzma
+        dsz = 1 << 21
+        k = struct.pack("<BI", (2 * 5 + 0) * 9 + 3, dsz) + lzma.compress(data, format=lzma.FORMAT_RAW, filters=[
+            {"id": lzma.FILTER_LZMA1, "dict_size": dsz, "lc": 3, "lp": 0, "pb": 2, "preset": 6}])
+    if k is None or len(k) >= len(data):
+        return bytes(data), 0
+    return k, codec
+
+
+def _bagi_pengisi(len_kepala, sisa):
+    """Ukuran blok pengisi agar kepala + data + pengisi = target. len_kepala(nb) = panjang kepala dengan nb blok
+    pengisi; sisa = target - panjang data. -> daftar ukuran blok (bisa kosong) atau None bila tidak muat."""
+    if sisa < len_kepala(0):
+        return None
+    kira = max(0, (sisa - len_kepala(0)) // UFS_BLOK)
+    for nb in range(max(0, kira - 2), kira + 4):
+        pad = sisa - len_kepala(nb)
+        if (nb == 0 and pad == 0) or (nb > 0 and nb <= pad <= nb * UFS_BLOK):
+            return [pad // nb + (1 if j < pad % nb else 0) for j in range(nb)]
+    return None
+
+
+def ufs_samakan_ukuran(asli, baru, target=None, codec=None):
+    """Bundle `baru` (hasil simpan) dibuat ulang dari bundle `asli` (UnityFS polos, satu file) dengan ukuran file
+    sama persis dengan `target` (bawaan: ukuran `asli`). Hanya node yang isinya berubah yang diganti.
+    codec: daftar codec yang dicoba (bawaan: codec bundle itu sendiri saja; LZMA=1 lebih rapat tetapi lebih lambat).
+    -> True bila `baru` sekarang berukuran target, False bila tidak muat (file `baru` tidak diubah)."""
+    target = os.path.getsize(asli) if target is None else target
+    if os.path.getsize(baru) == target:
+        return True
+    ua, ub = UfsBundle(asli), UfsBundle(baru)
+    nama_a = {n[3]: i for i, n in enumerate(ua.node)}
+    serial_b = set(ub.node_serial())
+    ganti = {}
+    for j, n in enumerate(ub.node):
+        i = nama_a.get(n[3])
+        if i is None:
+            raise ValueError(f"node {n[3]} tidak ada di bundle asli")
+        if ua.node[i][1] != n[1] or (j in serial_b and ua.baca_node(i) != ub.baca_node(j)):
+            ganti[i] = ub.baca_node(j)
+    if len(ganti) == 0 and len(ub.node) == len(ua.node):
+        shutil.copyfile(asli, baru)
+        return True
+    for c in dict.fromkeys(codec or (ua.codec_utama(),)):
+        if ua.tulis_padat(baru + ".ngerti_sama", ganti, target, c) is not None:
+            cek = UfsBundle(baru + ".ngerti_sama")
+            nama_c = {n[3]: i for i, n in enumerate(cek.node)}
+            for i, isi in ganti.items():
+                if cek.baca_node(nama_c[ua.node[i][3]]) != isi:
+                    os.remove(baru + ".ngerti_sama")
+                    raise ValueError("bundle ukuran sama tidak cocok saat dibaca ulang")
+            os.replace(baru + ".ngerti_sama", baru)
+            return True
+    return False
+
 
 def bundle_ringan_cocok(bagian):
     """Bundle UnityFS satu file, tanpa XOR/terenkripsi, cukup besar untuk butuh jalur hemat memori."""
@@ -4009,8 +4188,10 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
     sah = []
     konteks = aturan_unity_konteks(at, entries)
     jt = baca_jangan_terjemah(pr)
+    kunci_macet = set(pustaka_macet().get("field_kunci", []))
     for e in entries:
-        r = aturan_unity_tolak(at, e) or konteks.get(id(e)) or jangan_terjemah_tolak(jt, e)
+        r = aturan_unity_tolak(at, e) or konteks.get(id(e)) or jangan_terjemah_tolak(jt, e) or \
+            ("pernah membuat game lain macet" if e.get("path") and e["path"] in kunci_macet else None)
         if r and (e.get("translation") or "").strip() and e["translation"] != e["original"]:
             lap.lewati(e, f"diblokir aturan_unity.txt ({r}) -> asli dipakai")
         elif not r:
@@ -4037,7 +4218,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
         rel, pid = e["file"].rsplit("::", 1)
         per_berkas.setdefault(rel, {}).setdefault(int(pid), []).append((e, tl))
     peta = dict(src.daftar)
-    n_file, bundle_diubah, bundle_tulis = 0, False, []
+    n_file, bundle_diubah, bundle_tulis, entri_bundle = 0, False, [], {}
     try:
         f_uji = os.path.join(pr.kerja, "uji_kemas_ulang.json")
         uji_gagal = baca_json(f_uji) if os.path.exists(f_uji) else {}
@@ -4076,6 +4257,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
                     n_file += 1
                     bundle_diubah = True
                     bundle_tulis.append(bagian[0])
+                    entri_bundle[bagian[0]] = [e for es in per_obj.values() for e, _ in es]
                 continue
         data = xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr)
         try:
@@ -4153,10 +4335,16 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
                 pr.catat_baru(p)
         if polos and len(bagian) == 1 and baru[:8] == b"UnityFS\0":
             bundle_tulis.append(bagian[0])
+            entri_bundle[bagian[0]] = [e for es in per_obj.values() for e, _ in es]
         baru = None
         lap.dipakai += dipakai
         n_file += 1
     unity_matikan_crc(pr, bundle_diubah)
+    try:
+        unity_ukuran_sama(pr, bundle_tulis, entri_bundle, lap)
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Penyamaan ukuran bundle dilewati ({ex.__class__.__name__}: {str(ex)[:60]}).")
     try:
         ukuran = []
         for p in dict.fromkeys(bundle_tulis):
@@ -4185,6 +4373,59 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
             catat_galat_diam()
             print(f"  [Info] Uji muat dilewati ({ex.__class__.__name__}).")
     return n_file + n_lit
+
+
+def unity_ukuran_sama(pr, bundle_tulis, entri_bundle, lap):
+    """T1: bundle hasil Inject dibuat berukuran sama persis dengan aslinya (bawaan; lihat UfsBundle.tulis_padat).
+    Bila tidak muat dan proyek ini tahu gamenya memeriksa ukuran (aturan aman 'ukuran_ketat', mis. dari pembaca log
+    macet), bundle dikembalikan ke asli dan barisnya dilaporkan; bila tidak, bundle yang lebih besar tetap dipakai.
+    -> jumlah bundle yang disamakan."""
+    if not SET.get("unity_ukuran_sama", True):
+        return 0
+    ketat = aturan_aman(pr).get("ukuran_ketat")
+    if not ketat and bundle_tulis:
+        try:
+            ketat = unity_penanda_ketat(pr)
+        except Exception:
+            catat_galat_diam()
+    n = 0
+    for p in dict.fromkeys(bundle_tulis):
+        asli = pr.cadangkan(p)
+        if asli == p or not os.path.exists(asli):
+            continue
+        ua, ub = os.path.getsize(asli), os.path.getsize(p)
+        if ua == ub:
+            continue
+        with open(asli, "rb") as fh:
+            if fh.read(8) != b"UnityFS\0":
+                continue
+        nama = os.path.basename(p)
+        try:
+            ok = ufs_samakan_ukuran(asli, p)
+            if not ok and ketat:                       # game terbukti memeriksa ukuran: coba kompresi LZMA yang lebih rapat
+                ok = ufs_samakan_ukuran(asli, p, codec=(1,))
+        except Exception as ex:
+            catat_galat_diam()
+            ok = None
+            print(f"  [Info] {nama}: ukuran tidak bisa disamakan ({ex.__class__.__name__}: {str(ex)[:50]}).")
+        if ok:
+            _UFS_TAMBAHAN.pop(p, None)
+            n += 1
+            print(f"  {nama}: ukuran disamakan dengan aslinya ({ua:,} byte).".replace(",", "."))
+            continue
+        if ketat:
+            shutil.copyfile(asli, p)
+            _UFS_TAMBAHAN.pop(p, None)
+            es = entri_bundle.get(p, [])
+            for e in es:
+                lap.lewati(e, f"{nama}: game ini memeriksa ukuran bundle dan terjemahan tidak muat -> asli dipakai")
+            lap.dipakai = max(0, lap.dipakai - len(es))
+            print(f"  [!] {nama}: terjemahan tidak muat dalam ukuran aslinya; game ini memeriksa ukuran, jadi file "
+                  "ini dikembalikan ke asli.")
+        else:
+            print(f"  [Info] {nama}: terjemahan tidak muat dalam ukuran aslinya ({ua:,} -> {ub:,} byte); bundle yang "
+                  "lebih besar dipakai.".replace(",", "."))
+    return n
 
 
 def _verifikasi_unity(env2, cek, sf_tetap=None):

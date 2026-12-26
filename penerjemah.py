@@ -86,6 +86,8 @@ BAGIAN = (
     "ai_pilah",
     "baca_menyeluruh",
     "alat_berkas",
+    "pemulih_macet",
+    "jaga_otomatis",
     "apk",
     "menu_ringan_apk",
     "teks_jelas",

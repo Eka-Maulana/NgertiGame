@@ -166,3 +166,24 @@ mod uji_brotli {
         assert_eq!(super::brotli_buka(&km, teks.len()).unwrap(), teks);
     }
 }
+
+
+/// LZ4 blok tanpa kepala ukuran (blok bundle UnityFS). Hasil dibaca balik untuk memastikan benar.
+pub fn lz4_kemas(data: &[u8]) -> Result<Vec<u8>, String> {
+    let k = lz4_flex::block::compress(data);
+    match lz4_flex::block::decompress(&k, data.len()) {
+        Ok(v) if v == data => Ok(k),
+        _ => Err("lz4 tidak cocok saat dibaca balik".into()),
+    }
+}
+
+#[cfg(test)]
+mod uji_lz4 {
+    #[test]
+    fn lz4_bolak_balik() {
+        let d: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8 ^ ((i / 1000) as u8)).collect();
+        let k = super::lz4_kemas(&d).unwrap();
+        assert!(k.len() < d.len());
+        assert_eq!(lz4_flex::block::decompress(&k, d.len()).unwrap(), d);
+    }
+}

@@ -1359,3 +1359,49 @@ Mode mendalam memakai inti Rust `ngerti_core` (`ng_kunci_aes_cari`, AES dari Rus
 Batas: kunci yang disamarkan atau dirakit saat game berjalan (cxdec, Unity AES buatan game, exe yang dikemas/terlindungi) tidak bisa dipecah dari file. Pencari Kunci **tidak** membobol DRM, lisensi/aktivasi, atau perlindungan online.
 
 Uji: `tests/tes_pencari_kunci.py` (vektor AES FIPS-197, jalur Rust = jalur Python, pindai 4 MB derau dengan Rust, MV dengan System.json palsu, RPA standar/ALT-1.0/magic diganti, XP3 XOR, Unity 5 varian bolak-balik buka/tutup, Godot PCK terenkripsi, Unreal .pak terenkripsi).
+
+## 22. Terjemahkan otomatis tanpa repot: ukuran sama, jaga otomatis, pemulih game macet
+
+Tujuannya: pengguna cukup menekan **Terjemahkan otomatis** lalu menerima hasilnya, tanpa memeriksa hasil ekstraksi
+satu per satu dan tanpa adb.
+
+**1. Bundle Unity berukuran sama persis (bawaan).** Sebagian game menyalin bundle dari APK lalu membandingkan
+ukurannya dengan angka di kodenya; bila beda, game macet di layar memuat (log: `Content unpack was incomplete`).
+Sekarang bundle hasil Inject dibuat berukuran **sama persis** dengan aslinya: blok yang tidak berubah disalin apa
+adanya, data lama dari bagian yang diterjemahkan dibuang, bagian baru dikompres dengan kompresi bundle itu sendiri
+(LZ4 lewat inti Rust di HP, atau LZMA), lalu sisa ruang diisi blok pengisi yang tidak dirujuk. Hasilnya dibaca ulang
+untuk verifikasi. Bila terjemahan tidak muat, bundle yang lebih besar dipakai, kecuali game ini terbukti memeriksa
+ukuran (lihat poin 3): maka dicoba LZMA, dan bila tetap tidak muat bundle itu dikembalikan ke asli dan dilaporkan.
+Pengaturan: `unity_ukuran_sama` (bawaan aktif).
+
+**2. Jaga otomatis di "Kerjakan semua otomatis" (A).** Pengaturan `jaga_otomatis` (bawaan aktif).
+- Sebelum Inject: baris yang ditandai Cek mutu (kode berbeda/rusak, tag timpang, sisa format AI, salah bahasa,
+  terlalu pendek, terpotong, masih Jepang) diterjemahkan ulang sekali dengan petunjuk masalahnya. Yang masih
+  berbahaya bagi game (kode/tag/sisa AI/salah bahasa, dan label pendek yang terlalu pendek seperti `Q.SAVE -> CEPAT`)
+  dikembalikan ke teks asli dan dikunci.
+- Sesudah Inject: tiap file game yang berubah dibaca ulang dan kerangkanya dibandingkan dengan aslinya: urutan
+  tag/perintah KAG/Tyrano (tag pindah baris dari word wrap boleh bertambah), kerangka baris Ren'Py di luar string
+  (kutip yang tidak di-escape ketahuan), JSON/XML harus terbaca, kolom CSV tetap. Baris penyebabnya dikembalikan ke
+  asli lalu Inject diulang; bila penyebabnya tidak bisa dipastikan, file itu dikembalikan ke asli.
+- Ringkasan akhir dicetak dan disimpan di `kerja/<game>/laporan_otomatis.json`.
+
+**3. Game macet / crash? (Pemulihan › Game macet / crash, menu teks `M`).**
+- **APK hasil NgertiGame menulis lognya sendiri.** Semua APK yang dibuat atau dikemas ulang NgertiGame (Kemas APK dari
+  APK game, Porting Godot/LÖVE/Ren'Py/mkxp/Unity, EasyRPG, APK game web) diberi pencatat kecil (`Pencatat`,
+  ContentProvider di modul pembungkus; untuk APK lain ditambahkan sebagai `classesN.dex` + `<provider>` di manifest).
+  Saat game dibuka, logcat milik game itu sendiri disimpan terus ke `Download/NgertiGame/log_<paket>.txt` (log
+  peluncuran sebelumnya: `log_<paket>_sebelumnya.txt`). Tanpa izin tambahan, tanpa adb, dan tetap ada walau game
+  macet tanpa crash. Pengaturan: `pencatat_log` (bawaan aktif).
+- Tombol **Game macet / crash?** membaca log itu, mengenali penyebabnya, memperbaikinya, lalu Inject dan Kemas APK
+  ulang sendiri:
+  - ukuran/CRC bundle diperiksa game -> aturan aman `ukuran_ketat` untuk game ini, dan nama kelas pemuatnya
+    (mis. `RH2BundleResourceProvider`) disimpan di pustaka bersama `pustaka/pemulih_macet.json`; game lain yang
+    memakai pemuat yang sama otomatis dijaga ketat sejak Inject pertama;
+  - bundle yang gagal dibuka / JSON rusak -> file itu memakai versi asli di setiap Inject berikutnya;
+  - galat Ren'Py di `game/x.rpy` baris N -> baris terjemahan di sana dikembalikan ke asli;
+  - teks terjemahan yang muncul di baris galat (dalam kutip atau sebagai nama file) -> dipakai kode game sebagai
+    nama/kunci, dikembalikan ke asli dan dikunci; field Unity-nya disimpan di pustaka bersama;
+  - penyebab tidak terbaca -> mundur bertahap: label menu pendek, lalu teks dari AI pemilah, lalu semua teks
+    selain dialog dikembalikan ke asli (satu langkah per tekan).
+- Aturan per game disimpan di `kerja/<game>/aturan_aman.json` dan dipakai otomatis oleh Inject berikutnya.
+- Log dari tempat lain (mis. adb) tetap bisa dipilih lewat **Game macet: pilih file log sendiri**.

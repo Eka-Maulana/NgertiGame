@@ -1331,6 +1331,10 @@ def aksi_inject(pr, aktif=False):
         for rel, ket in masalah_g:
             print(f"  [Gambar dilewati] {rel}: {ket}")
     rusak = verifikasi_inject(pr)
+    try:
+        terapkan_file_asli(pr)                    # file yang terbukti membuat game macet (pemulih macet): tetap asli
+    except Exception:
+        catat_galat_diam()
     for rel, alasan in rusak:
         print(f"  [VERIFIKASI GAGAL] {rel}: {alasan} -> file ini dikembalikan ke asli.")
     if SET.get("pakai_kamus", True) and SET.get("kamus_global", True):

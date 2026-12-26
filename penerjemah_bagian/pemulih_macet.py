@@ -1,0 +1,536 @@
+# ---------- Aturan aman per proyek + pemulih game macet/crash (T3) ----------
+# Aturan aman: hal yang sudah terbukti untuk game ini (mis. "game memeriksa ukuran bundle") disimpan di
+# kerja/aturan_aman.json dan dipakai otomatis oleh Inject berikutnya, jadi pengguna tidak perlu mengatur apa pun.
+
+
+def _file_aturan_aman(pr):
+    return os.path.join(pr.kerja, "aturan_aman.json")
+
+
+def aturan_aman(pr):
+    try:
+        with open(_file_aturan_aman(pr), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def aturan_aman_ubah(pr, **ubah):
+    d = aturan_aman(pr)
+    for k, v in ubah.items():
+        if v is None:
+            d.pop(k, None)
+        else:
+            d[k] = v
+    os.makedirs(pr.kerja, exist_ok=True)
+    sementara = _file_aturan_aman(pr) + ".tmp"
+    with open(sementara, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(sementara, _file_aturan_aman(pr))
+    return d
+
+
+# ---- Pencatat log di APK hasil (T3): game menulis lognya sendiri ke Download/NgertiGame tanpa adb ----
+# Kelas Pencatat (ContentProvider, lihat android/pembungkus) ada di classes.dex templat pembungkus. Untuk APK lain
+# (APK game yang dikemas ulang, templat Porting, EasyRPG) dex itu ditambahkan sebagai classesN.dex dan <provider>
+# disisipkan ke manifest biner. Provider dibuat Android sebelum Activity pertama, jadi log mulai sejak game dibuka.
+KELAS_PENCATAT = "com.oneclick.pembungkus.Pencatat"
+_ATTR_PROVIDER = ((0x01010003, "name"), (0x01010010, "exported"), (0x01010018, "authorities"), (0x0101001A, "initOrder"))
+ANDROID_NS = "http://schemas.android.com/apk/res/android"
+_DEX_PENCATAT = {}
+
+
+def dex_pencatat():
+    """classes.dex templat pembungkus yang berisi Pencatat, atau None (templat lama / tidak ada)."""
+    p = templat_pembungkus()
+    if not p:
+        return None
+    kunci = (p, os.path.getmtime(p))
+    if kunci not in _DEX_PENCATAT:
+        dex = None
+        try:
+            with zipfile.ZipFile(p) as z:
+                d = z.read("classes.dex")
+            if b"Lcom/oneclick/pembungkus/Pencatat;" in d:
+                dex = d
+        except (OSError, KeyError, zipfile.BadZipFile):
+            dex = None
+        _DEX_PENCATAT.clear()
+        _DEX_PENCATAT[kunci] = dex
+    return _DEX_PENCATAT[kunci]
+
+
+def _axml_cari_chunk(data, tipe):
+    pos = 8 + struct.unpack_from("<I", data, 12)[0]
+    while pos + 8 <= len(data):
+        t, h, sz = struct.unpack_from("<HHI", data, pos)
+        if sz < 8:
+            break
+        if t == tipe:
+            return pos, h, sz
+        pos += sz
+    return None
+
+
+def _axml_geser_indeks(data, mulai, geser):
+    """Semua rujukan string di chunk XML (>= mulai) digeser `geser` (string baru disisipkan di indeks mulai)."""
+    out = bytearray(data)
+
+    def g(p):
+        v = struct.unpack_from("<I", out, p)[0]
+        if v != 0xFFFFFFFF and v >= mulai:
+            struct.pack_into("<I", out, p, v + geser)
+    pos = 8 + struct.unpack_from("<I", out, 12)[0]
+    while pos + 8 <= len(out):
+        t, h, sz = struct.unpack_from("<HHI", out, pos)
+        if sz < 8:
+            break
+        if t in (0x0100, 0x0101, 0x0102, 0x0103, 0x0104):
+            g(pos + 12)                                          # komentar
+            if t in (0x0100, 0x0101, 0x0103):
+                g(pos + 16), g(pos + 20)
+            elif t == 0x0104:
+                g(pos + 16)
+                if out[pos + 23] == 0x03:
+                    g(pos + 24)
+            else:
+                g(pos + 16), g(pos + 20)
+                a_awal, a_uk, n_attr = struct.unpack_from("<HHH", out, pos + 24)
+                for k in range(n_attr):
+                    a = pos + 16 + a_awal + k * a_uk
+                    g(a), g(a + 4)
+                    if struct.unpack_from("<I", out, a + 8)[0] != 0xFFFFFFFF:
+                        g(a + 8)
+                    if out[a + 15] == 0x03:
+                        g(a + 16)
+        pos += sz
+    return bytes(out)
+
+
+def axml_sisip_provider(man, kelas, authority, init_order=1000):
+    """Sisipkan <provider android:name=kelas android:authorities=authority android:exported=false
+    android:initOrder=...> di akhir <application>. -> manifest baru."""
+    daftar = list(_axml_pool(man)[4])
+    rm = _axml_cari_chunk(man, 0x0180)
+    if not rm:
+        raise ValueError("resource map manifest tidak ada")
+    pos, h, sz = rm
+    resmap = list(struct.unpack_from(f"<{(sz - h) // 4}I", man, pos + h))
+    hilang = [(rid, nm) for rid, nm in _ATTR_PROVIDER if rid not in resmap]
+    if hilang:                                    # nama atribut baru harus berada di bagian awal pool yang terpetakan
+        n_res = len(resmap)
+        man = _axml_geser_indeks(man, n_res, len(hilang))
+        resmap += [rid for rid, _ in hilang]
+        pos, h, sz = _axml_cari_chunk(man, 0x0180)
+        chunk = struct.pack("<HHI", 0x0180, h, h + 4 * len(resmap)) + bytes(man[pos + 8:pos + h]) + \
+            struct.pack(f"<{len(resmap)}I", *resmap)
+        man = man[:pos] + chunk + man[pos + sz:]
+        daftar = daftar[:n_res] + [nm for _, nm in hilang] + daftar[n_res:]
+    def si(s):
+        if s not in daftar[len(resmap):]:
+            daftar.append(s)
+            return len(daftar) - 1
+        return daftar.index(s, len(resmap))
+    i_el, i_kelas, i_auth = si("provider"), si(kelas), si(authority)
+    i_ns = daftar.index(ANDROID_NS) if ANDROID_NS in daftar else None
+    if i_ns is None:
+        raise ValueError("namespace android tidak ada di manifest")
+    man = bytearray(_axml_tulis_pool(man, daftar))
+    if hilang:
+        struct.pack_into("<I", man, 4, len(man))
+    attr_idx = {rid: resmap.index(rid) for rid, _ in _ATTR_PROVIDER}
+    nilai = {0x01010003: (i_kelas, 0x03, i_kelas), 0x01010010: (0xFFFFFFFF, 0x12, 0),
+             0x01010018: (i_auth, 0x03, i_auth), 0x0101001A: (0xFFFFFFFF, 0x10, init_order)}
+    attrs = b"".join(struct.pack("<IIIHBBI", i_ns, attr_idx[rid], nilai[rid][0], 8, 0, nilai[rid][1], nilai[rid][2])
+                     for rid, _ in _ATTR_PROVIDER)
+    # cari </application>
+    p = 8 + struct.unpack_from("<I", man, 12)[0]
+    akhir_app, baris = None, 0
+    while p + 8 <= len(man):
+        t, hh, s2 = struct.unpack_from("<HHI", man, p)
+        if s2 < 8:
+            break
+        if t == 0x0103 and struct.unpack_from("<I", man, p + 20)[0] < len(daftar) and \
+                daftar[struct.unpack_from("<I", man, p + 20)[0]] == "application":
+            akhir_app, baris = p, struct.unpack_from("<I", man, p + 8)[0]
+            break
+        p += s2
+    if akhir_app is None:
+        raise ValueError("</application> tidak ditemukan")
+    n = len(_ATTR_PROVIDER)
+    buka = struct.pack("<HHIII", 0x0102, 16, 36 + 20 * n, baris, 0xFFFFFFFF) + \
+        struct.pack("<IIHHHHHH", 0xFFFFFFFF, i_el, 20, 20, n, 0, 0, 0) + attrs
+    tutup = struct.pack("<HHIII", 0x0103, 16, 24, baris, 0xFFFFFFFF) + struct.pack("<II", 0xFFFFFFFF, i_el)
+    hasil = bytearray(man[:akhir_app]) + buka + tutup + man[akhir_app:]
+    struct.pack_into("<I", hasil, 4, len(hasil))
+    return bytes(hasil)
+
+
+def axml_paket(man):
+    try:
+        return _axml_paket(man)
+    except Exception:
+        return ""
+
+
+def pasang_pencatat(z, ganti, tambah):
+    """Dipanggil _bangun_wadah untuk APK utama (berisi manifest + classes.dex): pasang Pencatat bila belum ada.
+    ganti/tambah diubah di tempat. -> True bila dipasang."""
+    if not SET.get("pencatat_log", True):
+        return False
+    try:
+        nama = [i.filename for i in z.infolist()]
+    except Exception:
+        return False
+    if "AndroidManifest.xml" not in nama or "classes.dex" not in nama:
+        return False
+    man = ganti.get("AndroidManifest.xml")
+    if man is None:
+        man = z.read("AndroidManifest.xml")
+    try:
+        strings = axml_string(man)
+    except Exception:
+        return False
+    paket = axml_paket(man)
+    if not paket:
+        return False
+    authority = paket + ".ngertilog"
+    if KELAS_PENCATAT in strings or ".Pencatat" in strings:   # templat pembungkus: authority disesuaikan paketnya
+        lama = [s for s in strings if s.endswith(".ngertilog") and s != authority]
+        if lama:
+            ganti["AndroidManifest.xml"] = axml_ganti_string(man, {lama[0]: authority})
+        return False
+    dex = dex_pencatat()
+    if not dex:
+        return False
+    try:
+        man_baru = axml_sisip_provider(man, KELAS_PENCATAT, authority)
+    except (ValueError, struct.error, IndexError) as ex:
+        print(f"  [Info] Pencatat log tidak dipasang ({ex}).")
+        return False
+    ada = {n for n in nama + list(tambah) if re.fullmatch(r"classes\d*\.dex", n)}
+    k = 2
+    while f"classes{k}.dex" in ada:
+        k += 1
+    ganti["AndroidManifest.xml"] = man_baru
+    tambah[f"classes{k}.dex"] = dex
+    print(f"  Pencatat log dipasang: bila game crash/macet, lognya ada di Download/NgertiGame/log_{paket}.txt.")
+    return True
+
+
+# ---- Pemulih game macet / crash: baca log, kenali penyebabnya, perbaiki, Inject (dan kemas APK) ulang ----
+def file_pustaka_macet():
+    return os.path.join(DIR_PUSTAKA, "pemulih_macet.json")
+
+
+def pustaka_macet():
+    try:
+        with open(file_pustaka_macet(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def pustaka_macet_tambah(kunci, nilai):
+    d = pustaka_macet()
+    daftar = d.setdefault(kunci, [])
+    if nilai and nilai not in daftar:
+        daftar.append(nilai)
+        os.makedirs(os.path.dirname(file_pustaka_macet()), exist_ok=True)
+        simpan_json(file_pustaka_macet(), d)
+        return True
+    return False
+
+
+def terapkan_file_asli(pr):
+    """File game yang terbukti membuat game macet tetap memakai versi asli (dipanggil di akhir Inject)."""
+    n = 0
+    for rel in aturan_aman(pr).get("file_asli") or []:
+        p = os.path.join(pr.folder, rel)
+        a = pr._dest(p)
+        if os.path.isfile(a) and os.path.isfile(p) and (os.path.getsize(a) != os.path.getsize(p) or _isi_beda(p, a)):
+            shutil.copyfile(a, p)
+            n += 1
+            print(f"  {rel}: memakai file asli (pernah membuat game macet).")
+    return n
+
+
+def unity_penanda_ketat(pr):
+    """Kode game memuat penanda pemeriksa ukuran yang sudah dikenal dari game lain (pustaka bersama) -> True.
+    Hasilnya diingat di aturan aman proyek."""
+    at = aturan_aman(pr)
+    if "ukuran_ketat" in at or at.get("penanda_dicek"):
+        return bool(at.get("ukuran_ketat"))
+    penanda = [p.encode() for p in pustaka_macet().get("penanda_ukuran", []) if p]
+    kena = False
+    if penanda:
+        for r, _, fs in os.walk(pr.folder):
+            for f in fs:
+                if f == "global-metadata.dat" or f.lower().endswith(".dll"):
+                    try:
+                        with open(os.path.join(r, f), "rb") as fh:
+                            isi = fh.read(64 << 20)
+                    except OSError:
+                        continue
+                    if any(p in isi for p in penanda):
+                        kena = True
+                        break
+            if kena:
+                break
+    aturan_aman_ubah(pr, penanda_dicek=True, **({"ukuran_ketat": True} if kena else {}))
+    if kena:
+        print("  Game ini memakai pemuat yang memeriksa ukuran file (dikenali dari game lain): ukuran dijaga ketat.")
+    return kena
+
+
+def folder_log_hp():
+    dasar = os.environ.get("EXTERNAL_STORAGE") or "/storage/emulated/0"
+    return os.path.join(dasar, "Download", "NgertiGame")
+
+
+def paket_game(pr):
+    """Nama paket Android game ini (APK asli yang dikemas ulang, atau APK hasil Porting/pembungkus)."""
+    out = []
+    f_info = os.path.join(pr.folder, APK_INFO)
+    if os.path.isfile(f_info):
+        try:
+            with zipfile.ZipFile(baca_json(f_info)["apk"]) as z:
+                p = axml_paket(z.read("AndroidManifest.xml"))
+                if p:
+                    out.append(p)
+        except Exception:
+            pass
+    try:
+        out.append(nama_paket_game(pr.nama))
+    except Exception:
+        pass
+    return list(dict.fromkeys(out))
+
+
+def cari_log_game(pr, folder=None):
+    """-> daftar path log terbaru untuk game ini (log sekarang dulu, lalu log peluncuran sebelumnya)."""
+    calon = []
+    for d in [folder or folder_log_hp()] + [os.path.join(os.path.dirname(os.path.dirname(folder_log_hp())),
+                                                         "Android", "data", p, "files") for p in paket_game(pr)]:
+        try:
+            for f in os.listdir(d):
+                if f.startswith("log_") and f.endswith(".txt"):
+                    calon.append(os.path.join(d, f))
+        except OSError:
+            continue
+    paket = paket_game(pr)
+    cocok = [p for p in calon if any(os.path.basename(p).startswith(f"log_{k}") for k in paket)]
+    if not cocok and calon:
+        baru = max(calon, key=os.path.getmtime)
+        if time.time() - os.path.getmtime(baru) < 86400:
+            cocok = [baru]
+    return sorted(cocok, key=lambda p: ("_sebelumnya" in p, -os.path.getmtime(p)))
+
+
+def _baca_log(path, maks=3 << 20):
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        n = f.tell()
+        f.seek(max(0, n - maks))
+        return f.read().decode("utf-8", "replace")
+
+
+_RE_BARIS_GALAT = re.compile(r"(?:\s[EF]\s|Exception|Error|error|FATAL|failed|Failed|not found|Not Found|Cannot|Could not)")
+_RE_KUTIP_LOG = re.compile(r"'([^'\n]{2,120})'|\"([^\"\n]{2,120})\"|`([^`\n]{2,120})`")
+
+
+def _entri_dipakai_sebagai_kunci(es, teks):
+    """Terjemahan yang muncul utuh di baris galat log (dalam kutip atau sebagai nama file) -> [indeks entri]."""
+    peta = {}
+    for i, e in enumerate(es):
+        t = (e.get("translation") or "").strip()
+        if len(t) >= 2 and t != (e.get("original") or "").strip() and "\n" not in t:
+            for k in dict.fromkeys((t, _tanpa_tag(t))):
+                if len(k) >= 2:
+                    peta.setdefault(k, []).append(i)
+    if not peta:
+        return []
+    kena = set()
+    for b in teks.splitlines():
+        if not _RE_BARIS_GALAT.search(b):
+            continue
+        for m in _RE_KUTIP_LOG.finditer(b):
+            k = next(x for x in m.groups() if x)
+            for kand in (k, os.path.splitext(os.path.basename(k))[0]):
+                kena.update(peta.get(kand.strip(), []))
+        for m in re.finditer(r"[\w./\\-]+\.(?:png|jpg|ogg|m4a|wav|json|txt|ks|rpy|asset|prefab|bundle)\b", b):
+            kena.update(peta.get(os.path.splitext(os.path.basename(m.group(0)))[0], []))
+    return sorted(kena)
+
+
+def _rel_berubah(pr, akhiran):
+    """File game hasil Inject yang namanya berakhiran `akhiran` -> jalur relatif terhadap folder game."""
+    akhiran = akhiran.replace("\\", "/")
+    for p, _a in berkas_diubah(pr):
+        r = os.path.relpath(p, pr.folder).replace("\\", "/")
+        if r == akhiran or r.endswith("/" + akhiran):
+            return r
+    return None
+
+
+def _kembalikan(es, idx, alasan):
+    for i in idx:
+        es[i]["translation"] = es[i]["original"]
+        es[i]["tanda"] = "kunci"
+        es[i]["aman_asli"] = alasan
+
+
+ATURAN_MACET = (
+    ("ukuran", r"Content unpack was incomplete|unpack(?:ed)? size mismatch|[Ss]ize mismatch|file size (?:does not match|mismatch)",
+     "Game memeriksa ukuran file bundle yang berubah setelah diterjemahkan"),
+    ("crc", r"CRC [Mm]ismatch|CRC (?:check )?failed",
+     "Game memeriksa CRC (sidik jari) bundle"),
+    ("bundle", r"Unable to read header from archive file|Failed to decompress data for the AssetBundle|"
+               r"Failed to read data for the AssetBundle|The AssetBundle '[^']*' can't be loaded",
+     "Bundle Unity hasil terjemahan tidak bisa dibuka game"),
+    ("renpy", r'File "game/([^"]+\.rpy)", line (\d+)', "Skrip Ren'Py galat di baris yang diterjemahkan"),
+    ("json", r"SyntaxError: (?:Unexpected token|JSON\.parse|Unexpected end of JSON)", "File data JSON rusak"),
+)
+
+
+def diagnosa_macet(teks):
+    """-> [(id, judul, cocokan pertama)] urut kemunculan."""
+    out = []
+    for kid, pola, judul in ATURAN_MACET:
+        m = re.search(pola, teks)
+        if m:
+            out.append((kid, judul, m))
+    return sorted(out, key=lambda x: x[2].start())
+
+
+_LANGKAH_AMAN = (
+    ("label", "label menu/tombol pendek di luar dialog"),
+    ("ai_pilah", "teks yang diambil dari field tambahan (AI pemilah)"),
+    ("non_dialog", "semua teks selain dialog cerita"),
+)
+
+
+def _idx_langkah(es, langkah):
+    out = []
+    for i, e in enumerate(es):
+        t, o = (e.get("translation") or ""), (e.get("original") or "")
+        if not t.strip() or t == o or e.get("sumber") == "manual":
+            continue
+        dialog = (e.get("kind") or "") in ("dialog", "dialogue", "scroll", "choices")
+        if langkah == "label" and not dialog and len(o.strip()) <= 30 and o.count(" ") <= 2:
+            out.append(i)
+        elif langkah == "ai_pilah" and e.get("ai_pilah"):
+            out.append(i)
+        elif langkah == "non_dialog" and not dialog:
+            out.append(i)
+    return out
+
+
+def pulihkan_dari_log(pr, path=None, kemas=True):
+    """Tombol 'Game macet / crash': baca log game, kenali penyebabnya, perbaiki tanpa ditanya, lalu Inject ulang
+    (dan kemas APK bila game dari APK). -> {"log", "temuan", "tindakan", "langkah_aman"}."""
+    print(f"\n== PEMULIH GAME MACET: {pr.nama} ==")
+    if path:
+        logs = [path]
+    else:
+        logs = cari_log_game(pr)
+    teks = ""
+    for p in logs[:2]:
+        try:
+            teks += _baca_log(p) + "\n"
+            print(f"  Log dibaca: {p}")
+        except OSError:
+            continue
+    hasil = {"log": logs[:2], "temuan": [], "tindakan": [], "langkah_aman": None}
+    if not teks.strip():
+        print("  Log game belum ada. Buka gamenya sekali sampai macet/crash (APK dari NgertiGame menulis lognya sendiri ke "
+              f"{folder_log_hp()}), lalu tekan tombol ini lagi. Atau pilih file log sendiri.")
+        return hasil
+    data = muat_entries(pr)
+    es = data["entries"] if data else []
+    temuan = diagnosa_macet(teks)
+    for kid, judul, m in temuan:
+        hasil["temuan"].append(judul)
+        print(f"  [!] {judul}\n      Baris log: {teks[max(0, m.start() - 0):m.end() + 60].splitlines()[0][:160]}")
+        if kid in ("ukuran", "crc"):
+            if not aturan_aman(pr).get("ukuran_ketat"):
+                aturan_aman_ubah(pr, ukuran_ketat=True)
+                hasil["tindakan"].append("ukuran file dijaga sama persis dengan aslinya")
+            for kls in dict.fromkeys(re.findall(r"at\s+([A-Za-z_]\w*(?:BundleResourceProvider|Bundle\w*Loader|"
+                                                r"ResourceProvider|AssetLoader|BundleManager))[.+]", teks)):
+                if pustaka_macet_tambah("penanda_ukuran", kls):
+                    print(f"      Penanda '{kls}' disimpan: game lain dengan pemuat yang sama otomatis dijaga.")
+        elif kid == "bundle":
+            nm = re.search(r"AssetBundle '([^']+)'", m.group(0))
+            if nm:
+                rel = _rel_berubah(pr, os.path.basename(nm.group(1)))
+                if rel:
+                    fa = list(dict.fromkeys((aturan_aman(pr).get("file_asli") or []) + [rel]))
+                    aturan_aman_ubah(pr, file_asli=fa)
+                    hasil["tindakan"].append(f"{rel} memakai file asli")
+            if not aturan_aman(pr).get("ukuran_ketat"):
+                aturan_aman_ubah(pr, ukuran_ketat=True)
+                hasil["tindakan"].append("ukuran file dijaga sama persis dengan aslinya")
+        elif kid == "renpy" and es:
+            rel_rpy, no = "game/" + m.group(1), int(m.group(2))
+            p = os.path.join(pr.folder, rel_rpy)
+            baris = (_teks(p) or "").splitlines() if os.path.isfile(p) else []
+            if 0 < no <= len(baris):
+                idx = _entri_di_baris(es, pr.rel(p), [baris[no - 1]])
+                if idx:
+                    _kembalikan(es, idx, "macet")
+                    hasil["tindakan"].append(f"{len(idx)} baris di {rel_rpy}:{no} dikembalikan ke asli")
+        elif kid == "json":
+            for rel_j in dict.fromkeys(re.findall(r"data/\w+\.json", teks)):
+                rel = _rel_berubah(pr, rel_j)
+                if rel:
+                    fa = list(dict.fromkeys((aturan_aman(pr).get("file_asli") or []) + [rel]))
+                    aturan_aman_ubah(pr, file_asli=fa)
+                    hasil["tindakan"].append(f"{rel} memakai file asli")
+    idx = _entri_dipakai_sebagai_kunci(es, teks) if es else []
+    if idx:
+        _kembalikan(es, idx, "kunci")
+        contoh = ", ".join(f"'{es[i]['original'][:20]}'" for i in idx[:4])
+        hasil["tindakan"].append(f"{len(idx)} teks yang ternyata dipakai kode game sebagai nama/kunci dikembalikan ke asli ({contoh})")
+        if pr.engine == "UNITY":
+            for i in idx:
+                jalur = es[i].get("path") or ""
+                if re.search(r"[A-Za-z_]\w+\.[A-Za-z_]\w+", jalur) and not jalur.startswith(("m_", "b/")):
+                    pustaka_macet_tambah("field_kunci", jalur)      # field kelas yang jelas: berlaku juga di game lain
+    if not hasil["tindakan"]:                         # penyebab tidak terbaca di log: mundur bertahap, yang paling berisiko dulu
+        at = aturan_aman(pr)
+        k = int(at.get("langkah_aman", 0))
+        while k < len(_LANGKAH_AMAN):
+            langkah, ket = _LANGKAH_AMAN[k]
+            k += 1
+            idx = _idx_langkah(es, langkah)
+            if idx:
+                _kembalikan(es, idx, "macet_" + langkah)
+                hasil["tindakan"].append(f"{len(idx)} {ket} dikembalikan ke asli (langkah aman {k}/{len(_LANGKAH_AMAN)})")
+                hasil["langkah_aman"] = k
+                break
+        aturan_aman_ubah(pr, langkah_aman=k)
+        if not hasil["tindakan"]:
+            print("  Penyebab tidak ditemukan dan semua langkah aman sudah dicoba. Kirim log ini lewat menu Kirim log, "
+                  "atau buka Baca log Porting untuk penjelasan AI.")
+            return hasil
+    if es:
+        simpan_teks(pr, data)
+    print("  Tindakan:")
+    for t in hasil["tindakan"]:
+        print(f"   - {t}")
+    print("  Inject ulang…")
+    pr._jalankan_semua = True
+    try:
+        ok = aksi_inject(pr)
+    finally:
+        pr._jalankan_semua = False
+    if ok and kemas and dari_apk(pr):
+        print("  Kemas APK ulang…")
+        aksi_kemas_apk(pr)
+        print("  Pasang APK hasilnya, lalu buka gamenya lagi. Bila masih macet, tekan tombol ini sekali lagi.")
+    elif ok:
+        print("  Selesai. Buat ulang APK-nya (menu Porting / Buat APK) lalu coba lagi. Bila masih macet, tekan tombol ini lagi.")
+    return hasil
