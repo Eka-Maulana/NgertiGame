@@ -95,6 +95,8 @@ if jalan("tes_belajar.py", os.path.join(kerja, "_belajar"))[0]:
     sys.exit("GAGAL: tes_belajar")
 if jalan("tes_bahasa_sumber.py", os.path.join(kerja, "_bahasa_sumber"))[0]:
     sys.exit("GAGAL: tes_bahasa_sumber")
+if jalan("tes_pencari_kunci.py", os.path.join(kerja, "_pencari_kunci"))[0]:
+    sys.exit("GAGAL: tes_pencari_kunci")
 if jalan("tes_unity_kumpulan.py", os.path.join(kerja, "_unity_kumpulan"))[0]:
     sys.exit("GAGAL: tes_unity_kumpulan")
 if jalan("tes_unity_jenis.py", os.path.join(kerja, "_unity_jenis"))[0]:

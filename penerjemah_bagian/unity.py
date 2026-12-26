@@ -129,6 +129,15 @@ def xor_buka(data, path, jenis, pr=None):
             if valid(d2):
                 _xor_catat(pr, path, {"jenis": "penuh", "kunci": k.hex()})
                 return d2
+    if jenis == "bundle":                             # kunci 5..12 byte dan/atau byte sampah sebelum UnityFS
+        t = unity_tebak_kunci(bytes(data[:65600]))
+        if t:
+            k, awal = t
+            d2 = xor_terapkan(bytes(data[awal:]), k) if k else bytes(data[awal:])
+            if valid(d2):
+                _xor_catat(pr, path, {"jenis": "awal" if awal else "penuh", "kunci": k.hex(), "awal": awal,
+                                      "sampah": bytes(data[:awal]).hex()} if awal else {"jenis": "penuh", "kunci": k.hex()})
+                return d2
     return data
 
 
@@ -161,6 +170,8 @@ def xor_tutup(data, path, pr=None):
     if not info:
         return data
     k = bytes.fromhex(info["kunci"])
+    if info["jenis"] == "awal":
+        return bytes.fromhex(info["sampah"]) + (xor_terapkan(data, k) if k else bytes(data))
     if info["jenis"] == "header48":
         return bytes(data[:4]) + bytes(b ^ k[0] for b in data[4:8]) + bytes(data[8:])
     return xor_terapkan(data, k)
@@ -195,6 +206,12 @@ def _unity_kandidat(root):
             if kepala.startswith(TANDA_BUNDLE) or _mirip_serialized(kepala, os.path.getsize(full)) or \
                     (SET.get("unity_deteksi_xor", True) and any(xor_cari_kunci(kepala, m) for m in XOR_MAGIC["bundle"])):
                 out.append((rel, [full]))
+                continue
+            if SET.get("unity_deteksi_xor", True) and (low.endswith((".bundle", ".unity3d", ".ab", ".assetbundle"))
+                                                       or "streamingassets/" in rel.lower()):
+                with open(full, "rb") as fh:
+                    if unity_tebak_kunci(fh.read(65600)):
+                        out.append((rel, [full]))
     for rel, bag in pecahan.items():
         out.append((rel, [p for _, p in sorted(bag)]))
     return sorted(out)

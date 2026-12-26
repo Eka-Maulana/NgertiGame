@@ -1263,3 +1263,30 @@ Cek mutu kini juga memberi peringatan (tidak memblokir Inject):
 portify (MIT, ide gerbang & daftar jebakan), LÖVE (zlib), Godot Engine (MIT), Ren'Py & RAPT (MIT), mkxp-z Android (GPL), EasyRPG Player (GPL-3.0). Semua diunduh dari sumber resmi saat dipakai, tidak dibundel di NgertiGame.
 
 Uji: `tests/tes_porting.py` (pemeriksa semua sampel, Unity & Unreal ditolak, GameMaker YYC, LÖVE, ELF 16 KB, `project.binary` & `_cl_` Godot, `game.love` + sintaks Lua, tata letak, pemeriksa ketat; opsional APK LÖVE/Godot nyata dengan `NGERTI_TES_UNDUH=1`/`NGERTI_TES_GODOT`).
+
+## 21. Pencari Kunci enkripsi
+
+Menu **Pengaturan › Pencari Kunci enkripsi** (atau cari "kunci"; Termux: Pengaturan › 46). Pilih folder game: aplikasi mencari kunci enkripsinya lalu **mengujinya pada data game**. Tidak ada file yang diubah. Hasil per kunci: jenis, kunci (tombol **Salin kunci**), sumber, status, dan daftar file yang memakainya (50 pertama). **Salin laporan** menyalin semuanya sebagai teks.
+
+Status: **Terverifikasi** (kunci membuka datanya), **Kandidat** (belum bisa diuji), **Kunci bawaan** (kunci tetap engine yang sudah dikenal), **Tidak terenkripsi**, **Belum ditemukan** (disertai alasannya).
+
+| Engine | Yang dicari |
+|---|---|
+| RPG Maker MV/MZ | `encryptionKey` di System.json; bila kosong atau palsu, kunci dipulihkan dari kepala PNG terenkripsi (teks-diketahui) |
+| RPG Maker XP/VX/Ace | kunci RGSSAD v1 (bawaan) / RGSS3A (dari header), indeks arsip diuji |
+| Ren'Py | kunci indeks RPA di header; header yang diubah game (`ALT-1.0`, magic diganti, urutan kolom lain) ditebak `kunci@offset` dan diuji pada semua entri. Ambil teks kini ikut membaca arsip seperti itu |
+| KiriKiri | kunci XOR 1 byte entri `protected`; enkripsi cxdec / plugin `.dll` dilaporkan (kuncinya baru ada saat game berjalan) |
+| Unity | bundle di-XOR berulang 1–12 byte dan/atau diawali byte sampah sebelum `UnityFS` (`a5`, `1f2e3d4c`, `@128`, `a5@16`); `global-metadata.dat` IL2CPP. Ambil teks/Inject kini membuka dan mengenkripsi ulang bundle seperti itu otomatis |
+| SiglusEngine | kunci exe 16 byte dipulihkan dari Scene.pck (atau `siglus_kunci.txt`) |
+| CatSystem2 | password arsip `.int` dari resource exe V_CODE2 (atau `cs2_password.txt`) |
+| QLIE, Artemis, Yu-Ris, Wolf | kunci dari `key.fkey`/resource exe, SHA-1 indeks, akhiran nama, kunci DXA bawaan; semuanya diuji dengan membuka arsip |
+| Godot | **Mode mendalam**: kunci AES-256 PCK (`script_encryption_key`) dicari di bagian data exe dan diuji pada indeks/file PCK terenkripsi (AES-CFB) |
+| Unreal Engine | **Mode mendalam**: kunci AES-256 `.pak` dicari di exe (32 byte utuh atau dirakit instruksi `mov`) dan diuji pada indeks `.pak`; ditampilkan dalam format `0x…` untuk FModel/repak |
+| NScripter, BGI, WillPlus, FVP, Circus, Silky's, Majiro, Softpal, AGE, Escu:de, Itufuru, EntisGLS, NeXAS, HexenHaus | kunci bawaan engine, tidak ada yang perlu diisi |
+| TyranoScript, Twine, RPG Maker 2000/2003, GameMaker, LÖVE | tidak mengenkripsi teks |
+
+Mode mendalam memakai inti Rust `ngerti_core` (`ng_kunci_aes_cari`, AES dari RustCrypto yang memakai instruksi AES prosesor bila ada): ±8 juta kandidat/detik di PC, jadi exe besar selesai dalam hitungan detik juga di HP. Bila inti Rust tidak ada atau dimatikan, dipakai jalur AES murni Python dengan hasil sama (±20 ribu kandidat/detik di PC, bisa beberapa menit di HP).
+
+Batas: kunci yang disamarkan atau dirakit saat game berjalan (cxdec, Unity AES buatan game, exe yang dikemas/terlindungi) tidak bisa dipecah dari file. Pencari Kunci **tidak** membobol DRM, lisensi/aktivasi, atau perlindungan online.
+
+Uji: `tests/tes_pencari_kunci.py` (vektor AES FIPS-197, jalur Rust = jalur Python, pindai 4 MB derau dengan Rust, MV dengan System.json palsu, RPA standar/ALT-1.0/magic diganti, XP3 XOR, Unity 5 varian bolak-balik buka/tutup, Godot PCK terenkripsi, Unreal .pak terenkripsi).

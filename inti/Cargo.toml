@@ -18,6 +18,8 @@ aho-corasick = "1.1"
 fenriir = "1.0.0"
 # Brotli (.unityweb WebGL): dekompresi & kompresi Rust murni. BSD-3-Clause / MIT.
 brotli = { version = "8", default-features = false, features = ["std"] }
+# Pencari Kunci: AES-256 (uji kandidat kunci Godot/Unreal). MIT / Apache-2.0.
+aes = "0.8"
 
 [profile.release]
 opt-level = 3

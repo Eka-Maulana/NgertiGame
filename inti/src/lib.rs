@@ -11,6 +11,7 @@ pub mod arsip;
 pub mod biner;
 pub mod glosarium;
 pub mod kompresi;
+pub mod kunci;
 pub mod tlg;
 pub mod vn;
 pub mod wolf;
@@ -324,4 +325,37 @@ pub unsafe extern "C" fn ng_wolf_data_buka(p: *const u8, n: usize, jenis: u32, o
 pub unsafe extern "C" fn ng_wolf_data_tutup(p: *const u8, n: usize, jenis: u32, isi: *const u8, isi_n: usize,
                                             out: *mut *mut u8, out_n: *mut usize) -> c_int {
     aman(|| kirim_wolf(wolf::data_tutup(irisan(p, n), jenis, irisan(isi, isi_n)), out, out_n))
+}
+
+// ---------------------------------------------------------------- Pencari Kunci (AES-256)
+
+/// Cari kunci AES-256 di rentang `rentang` (pasangan u64 awal/akhir, `nr` pasang) dari `raw`.
+/// mode 1 = indeks PCK Godot, 2 = file PCK Godot (blok = iv16 + sandi16), 3 = indeks .pak Unreal (blok = sandi16).
+/// -> 0 + `out_pos` = posisi kunci; 1 = tidak ditemukan; negatif = galat. `out_n` = jumlah kandidat yang diuji.
+#[no_mangle]
+pub unsafe extern "C" fn ng_kunci_aes_cari(
+    p: *const u8, n: usize, rentang: *const u64, nr: usize, langkah: usize, mode: u32, blok: *const u8, nblok: usize,
+    batas: usize, out_pos: *mut u64, out_n: *mut u64,
+) -> c_int {
+    aman(|| {
+        let raw = irisan(p, n);
+        let b = irisan(blok, nblok);
+        if (mode == kunci::UNREAL && b.len() < 16) || (mode != kunci::UNREAL && b.len() < 32) {
+            return -1;
+        }
+        let r: Vec<(usize, usize)> = if rentang.is_null() || nr == 0 {
+            vec![(0, raw.len())]
+        } else {
+            std::slice::from_raw_parts(rentang, nr * 2).chunks(2).map(|c| (c[0] as usize, c[1] as usize)).collect()
+        };
+        let (pos, diuji) = kunci::cari(raw, &r, langkah, mode, b, if batas == 0 { usize::MAX } else { batas });
+        *out_n = diuji as u64;
+        match pos {
+            Some(i) => {
+                *out_pos = i as u64;
+                0
+            }
+            None => 1,
+        }
+    })
 }

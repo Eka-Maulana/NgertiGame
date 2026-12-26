@@ -109,6 +109,7 @@ BAGIAN = (
     "cek_kualitas",
     "poles",
     "save_helper",
+    "pencari_kunci",
     "menu",
     "penjelajah",
 )
