@@ -381,6 +381,102 @@ assert b"Halo, temanku." in ub9.baca_node(2) and ub9.baca_node(1) == b"X" * 64 a
 assert any("path_id 77" in a for _, _, a in lap9.dilewati), lap9.dilewati
 ok("Unity: bundle besar diinject hemat memori (node per node, blok asli disalin, node baru di akhir)")
 
+# 16b) CRC di <bundle>.manifest ikut diperbarui: hemat memori = CRC asli dilanjutkan dengan data tambahan
+class _PrCrc:
+    def __init__(s, asli): s.asli = asli
+    def cadangkan(s, p): return s.asli.get(p, p)
+
+
+fa = os.path.join(R, "crc_asli.bundle")
+ufs_buat(fa, [("CAB-c", b"SERIAL-CRC-" * 40), ("CAB-c.resS", b"R" * 50)], blok=64)
+crc_a = P.ufs_crc_aliran(fa)
+assert crc_a == (__import__("zlib").crc32(b"SERIAL-CRC-" * 40 + b"R" * 50) & 0xFFFFFFFF), crc_a
+fk = os.path.join(R, "kerja", "rh.bundle")
+os.makedirs(os.path.dirname(fk), exist_ok=True)
+man = "ManifestFileVersion: 0\r\nCRC: %d\r\nHashes:\r\n  AssetFileHash:\r\n" % crc_a
+open(fa + ".manifest", "w", newline="").write(man)
+open(fk + ".manifest", "w", newline="").write(man)
+ub_c = P.UfsBundle(fa)
+ub_c.tulis(fk, {0: b"SERIAL-BARU-" * 50})
+P._UFS_TAMBAHAN[fk] = ub_c.awal_tambahan
+prc = _PrCrc({fk: fa, fk + ".manifest": fa + ".manifest"})
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.unity_perbarui_crc_manifest(prc, [fk]) == 1
+m_baru = open(fk + ".manifest", newline="").read()
+assert m_baru == man.replace(str(crc_a), str(P.ufs_crc_aliran(fk))) and P.ufs_crc_aliran(fk) != crc_a, m_baru
+# bundle kecil lewat cara biasa: dihitung penuh, dan manifest yang CRC-nya tidak cocok dengan bundle asli dibiarkan
+P._UFS_TAMBAHAN.pop(fk, None)
+open(fk + ".manifest", "w", newline="").write(man.replace(str(crc_a), "123"))
+open(fa + ".manifest", "w", newline="").write(man.replace(str(crc_a), "123"))
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.unity_perbarui_crc_manifest(prc, [fk]) == 0
+assert "CRC: 123" in open(fk + ".manifest").read()
+open(fa + ".manifest", "w", newline="").write(man)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.unity_perbarui_crc_manifest(prc, [fk]) == 1
+assert ("CRC: %d" % P.ufs_crc_aliran(fk)) in open(fk + ".manifest").read()
+ok("Unity: CRC di berkas .manifest bundle diperbarui setelah Inject (dicek dulu dengan bundle asli)")
+
+
+# 16c) objek bertypetree yang tidak bisa disimpan ulang persis seperti aslinya tidak diubah
+class _ObjT:
+    def __init__(s, pid, raw, ubah):
+        s.path_id, s.raw, s.ubah, s.disetel = pid, raw, ubah, None
+        s.type = type("T", (), {"name": "MonoBehaviour"})()
+        s.assets_file = type("F", (), {"name": "CAB-t"})()
+    def get_raw_data(s): return s.raw
+    def set_raw_data(s, b): s.disetel = b
+    def read_typetree(s): return {"m_Text": "Halo dunia yang luas."}
+    def save_typetree(s, t):
+        d = (s.raw + b"!" if s.ubah else s.raw) if t["m_Text"] == "Halo dunia yang luas." else t["m_Text"].encode()
+        s.disetel = d
+        return d
+
+
+for ubah in (True, False):
+    lap_t = P.Laporan()
+    o_t = _ObjT(3, b"ASLI", ubah)
+    et = {"file": "x::3", "path": "t/" + json.dumps(["m_Text"]), "original": "Halo dunia yang luas.", "sf": "CAB-t"}
+    cek_t = P._ubah_objek_unity([o_t], {3: [(et, "Hello wide world.")]}, lap_t)[0]
+    if ubah:
+        assert not cek_t and o_t.disetel == b"ASLI" and any("persis" in a for _, _, a in lap_t.dilewati), lap_t.dilewati
+    else:
+        assert cek_t and o_t.disetel == b"Hello wide world." and not lap_t.dilewati, lap_t.dilewati
+ok("Unity: objek yang tidak bisa disimpan ulang persis seperti aslinya dibiarkan (asli dipakai)")
+
+# 16d) bundle yang berubah ukuran: angka ukuran asli di data game diganti; kode game hanya dilaporkan
+raw_u = b"\0" * 4 + _st.pack("<q", 519725416) + b"\1" * 4 + _st.pack("<i", 519725416) + b"\2" * 3 + _st.pack("<i", 519725416)
+baru_u, n_u = P.ganti_ukuran_biner(raw_u, [(519725416, 519800000)])
+assert n_u == 2 and baru_u[4:12] == _st.pack("<q", 519800000) and baru_u[16:20] == _st.pack("<i", 519800000), n_u
+assert baru_u[23:27] == _st.pack("<i", 519725416)            # tidak rata 4 byte: bukan angka, dibiarkan
+kode = (_st.pack("<I", 0xD2800000 | (0x6168 << 5) | 3) + _st.pack("<I", 0xF2A00000 | (0x1EFA << 5) | 3)
+        + _st.pack("<I", 0x52800000 | (0x6168 << 5) | 1) + b"\0" * 4)
+assert P.hitung_movz_movk(b"\0" * 64 + kode, 519725416) == 1
+kerja_u = os.path.join(R, "ukuran_game")
+os.makedirs(os.path.join(kerja_u, "aa"), exist_ok=True)
+open(os.path.join(kerja_u, "aa", "info.json"), "w").write('{"size": 519725416, "lain": 1519725416}')
+
+
+class _PrU:
+    root = folder = kerja_u
+    def __init__(s): s.asli = {}
+    def cadangkan(s, p):
+        d = p + ".asli"
+        if not os.path.exists(d):
+            shutil.copyfile(p, d)
+        return d
+
+
+with contextlib.redirect_stdout(io.StringIO()) as out_u:
+    assert P.unity_sesuaikan_ukuran(_PrU(), None, {}, [("rh2-native.bundle", 519725416, 519800000)]) == 1
+assert open(os.path.join(kerja_u, "aa", "info.json")).read() == '{"size": 519800000, "lain": 1519725416}'
+assert "519.725.416 -> 519.800.000" in out_u.getvalue(), out_u.getvalue()
+os.remove(os.path.join(kerja_u, "aa", "info.json"))
+with contextlib.redirect_stdout(io.StringIO()) as out_u:
+    assert P.unity_sesuaikan_ukuran(_PrU(), None, {}, [("rh2-native.bundle", 519725416, 519800000)]) == 0
+assert "tidak ditemukan di data game" in out_u.getvalue(), out_u.getvalue()
+ok("Unity: angka ukuran asli bundle di data game ikut diganti; bila tidak ada, laporan menyebut kode game")
+
 # 17) Unity: kunci/variabel engine dibedakan dari kalimat (kelompok aturan bawaan yang bisa diubah)
 at0 = P.urai_aturan_unity("")
 assert {"pengaturan_engine", "id_engine", "skrip_debug", "templat", "petunjuk", "label_ui", "kredit"} <= at0["kategori"]

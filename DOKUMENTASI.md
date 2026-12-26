@@ -1,6 +1,6 @@
 # Penerjemah Game Terpadu — Dokumentasi
 
-Versi program: **2026.12.25-h** (aplikasi Android **NgertiGame** v1.4.4, sebelumnya bernama One Click Translate)
+Versi program: **2026.12.26-f** (aplikasi Android **NgertiGame** v1.4.4, sebelumnya bernama One Click Translate)
 Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**, dan 19 engine visual novel Jepang (lihat bagian 3).
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
 Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
@@ -588,8 +588,12 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
   - Teks di scene dan resource (`text`, `tooltip_text`, `placeholder_text`, `dialog_text`, `title`, dan sejenisnya), baik `.tscn/.tres` maupun `.scn/.res` biner.
   - File dialog: JSON, CSV, `.dtl` (Dialogic), `.dialogue` (Dialogue Manager), dan file teks.
   - Teks scene yang ternyata kunci tabel (mis. `MENU_START`) tidak diterjemahkan dua kali; isinya diterjemahkan lewat tabel.
-- **Tidak ikut**: teks yang ditulis langsung di skrip `.gd/.gdc`, dan pck terenkripsi atau resource terkompresi (RSCC).
+  - Item OptionButton/ItemList/PopupMenu (`popup/item_N/text`, `item_N/text`, larik `items` Godot 3) dan judul tab (`tab_N/title`).
+  - Skrip `.gd` berbentuk teks: string di `tr()`/`tr_n()`, nilai properti teks (`$Label.text = "..."`), argumen `set_text`/`add_item`/`set_tab_title`, dan nilai kunci kamus bernama teks (`"text": "..."`). String lain berbentuk kalimat dinilai AI pemilah per variabel atau fungsi pemakainya (`Godot:skrip:isi:lines`, `Godot:skrip:panggil:say`). Argumen `load`/`get_node`/`connect`/`print`, perbandingan (`== "..."`), StringName dan NodePath tidak pernah diambil. Saat Inject, string ditulis ulang dengan escape GDScript, lalu skrip dibaca ulang; bila jumlah string berubah, file itu tidak diubah.
+- **Tidak ikut**: skrip terkompilasi `.gdc` (termasuk token biner Godot 4.3+), pck terenkripsi atau resource terkompresi (RSCC).
 - **Inject**: pck dibangun ulang dari salinan asli di `_asli/`. Pulihkan (menu 4) mengembalikan pck asli.
+- **AI memilah teks per properti** (`ai_pilah`, sama dengan Unity di bagian 13): string scene dan resource (`.tscn/.tres`, `.scn/.res`) dikelompokkan per `Godot:<tipe node atau resource>:<properti>` (mis. `Godot:Label:text`, `Godot:QuestData:lines.hint`; tipe resource memakai `script_class` bila ada, `?` untuk node turunan). Prinsip dua penilai, kalau ragu lewati, cache per game, pustaka bersama dan kamus jangan diterjemahkan sama persis dengan Unity. Tabel terjemahan, JSON dan file dialog tidak dinilai. Uji muat: file hasil Inject dibaca ulang dan tiap terjemahan dari properti tambahan AI harus terbaca kembali. Bila gagal, file ditulis tanpa kelompok AI itu (terjemahan lain di file yang sama tetap masuk) dan kelompoknya masuk kamus.
+- **GameMaker dan Unreal tidak dinilai AI per field**: tabel teks GameMaker (STRG) tidak menyimpan nama field atau objek pemakainya, jadi tidak ada kelompok untuk dinilai. `.locres` Unreal berisi teks tampilan saja. Kamus jangan diterjemahkan tetap berlaku untuk keduanya.
 
 ---
 
@@ -648,6 +652,40 @@ Laju tiap model dipelajari dari limit yang pernah terjadi dan disimpan di `_kerj
   | `ignore_text: <regex>` | Abaikan baris yang cocok dengan regex Python. |
 
   Baris dari ekstrak lama yang kini ditolak aturan dicatat saat Inject sebagai `diblokir aturan_unity.txt (...)` dan teks aslinya dipakai.
+- **path_id ganda dalam satu bundle**: `data.unity3d` (Android) berisi beberapa file serial dan path_id hanya unik per file. Sejak versi ini tiap baris menyimpan nama file serialnya (`sf`) dan Inject, verifikasi serta pembatalan objek memakai pasangan (file serial, path_id). Dulu objek lain dengan path_id sama bisa ikut tertimpa, dan saat verifikasi gagal isi satu objek dipakai untuk mengembalikan objek lain, sehingga TextAsset rusak dan game tertutup saat dibuka. Baris lama tanpa `sf` di path_id ganda hanya dipasang bila tepat satu objek cocok jenisnya; selain itu dilewati dengan pesan "Ambil teks ulang".
+- **CRC di `<bundle>.manifest`**: sebagian game memuat bundle dengan CRC yang tertulis di berkas teks `.manifest` hasil build. Bundle yang diubah lalu ditolak dan game macet di layar memuat. Setelah Inject, angka `CRC:` di manifest ikut diperbarui. Cara hemat memori tidak mengubah blok asli dan hanya menambah blok tanpa kompresi di akhir, jadi CRC baru = CRC asli dilanjutkan dengan data tambahan itu. Bundle kecil (≤ 64 MB) dihitung penuh, dan manifest hanya ditulis bila CRC bundle asli sama dengan angka di manifest asli. Pengaturan `unity_crc_manifest` (bawaan aktif).
+- **Simpan ulang harus persis**: sebelum objek bertypetree diubah, objek itu disimpan ulang tanpa perubahan. Bila hasilnya tidak sama persis dengan aslinya (struktur yang tidak didukung UnityPy), objek dibiarkan dan barisnya masuk daftar dilewati.
+- **Ukuran bundle diperiksa game**: sebagian game (mis. port Android yang menyalin bundle dari APK ke penyimpanan HP) membandingkan salinan dengan ukuran bundle aslinya dan menolak bundle hasil Inject ("Content unpack was incomplete"), lalu macet di layar memuat. Bila ukuran bundle berubah, Inject mencetak ukuran lama dan baru, mencari angka ukuran asli di data game (MonoBehaviour di file aset ≤ 64 MB, int64/int32 rata 4 byte; berkas teks .json/.txt/.xml/...) dan menggantinya dengan ukuran baru. Bila tidak ada di data, global-metadata.dat dan libil2cpp.so (pasangan instruksi MOVZ/MOVK) hanya diperiksa untuk laporan; kode game tidak diubah. Pengaturan `unity_sesuaikan_ukuran` (bawaan aktif).
+- **Pembacaan menyeluruh (Ambil teks)**: tiga tahap. (1) Baca semua: setiap string berhuruf di setiap MonoBehaviour, bertypetree (`t/jalur`) maupun biner (`b/offset`), dicatat ke peta teks `unity_isi_aset.txt` dengan asal (file::path_id, kelas) dan status diambil / calon AI / dilewati + alasan, lalu diringkas di log ("Pembacaan menyeluruh: ..."). (2) Pilah: aturan engine, kamus jangan diterjemahkan dan AI pemilah. (3) Kemas ulang aman: file aset berisi teks dibuka-simpan-buka tanpa perubahan; semua objek harus sama (`uji_kemas_ulang.json`, file yang gagal diberi peringatan saat Inject). Pemeriksaan bawaan game dicatat di `integritas.txt`: katalog Addressables, CRC di `.manifest`, berkas `.hash`, angka ukuran bundle ≥ 4 MB di data/kode game, dan pesan pemeriksaan di tabel string IL2CPP. Pengaturan `unity_peta_lengkap`, `unity_uji_kemas_ulang`, `unity_cek_integritas`, `unity_cek_ukuran_bundle` (bawaan aktif). Batas: data terenkripsi tidak dibuka; teks di kode IL2CPP hanya lewat tabel string literal; angka ukuran/CRC di kode game hanya dilaporkan.
+- **Inti bersama untuk engine lain** (`baca_menyeluruh.py`): setelah Ambil teks, semua file game selain gambar/suara/video/pustaka (≤ 256 MB per file, ≤ 1 GB total) dibaca mentah; kalimat yang terlihat (UTF-8, UTF-16LE, Shift-JIS) dibandingkan dengan teks yang diambil engine, lalu ditulis ke `cakupan_teks.txt` per file (terlihat / belum + contoh). File terkompresi/terenkripsi (entropi tinggi) dicatat tanpa dibuka. Berlaku untuk semua engine kecuali Unity (punya peta sendiri) dan game web (MV/MZ/Tyrano). Setelah Inject, berkas indeks kecil (.json/.txt/.xml/.md5/...) yang berisi hash MD5/SHA1/SHA256 berkas game asli yang berubah diganti ke hash berkas baru; angka ukuran (≥ 100000) hanya diganti di berkas yang juga menyebut nama berkasnya. Pengaturan `pindai_cakupan`, `perbarui_integritas` (bawaan aktif).
+- **Pembaca arsip per engine**: peta cakupan juga membaca ISI arsip lewat pembaca engine: Godot PCK (termasuk resource RSCC terkompresi), Kirikiri XP3 (skrip .ks/.tjs/.csv, samaran teks dibuka), Wolf RPG .wolf (butuh inti Rust), Unreal .pak (zlib/gzip; Oodle dan AES dilewati). Arsip itu tidak dipindai mentah lagi supaya tidak terhitung dua kali.
+- **Uji kemas ulang per engine** (saat Ambil teks, `uji_kemas_ulang.json`): Godot: PCK dibangun ulang tanpa perubahan lalu semua berkas dibandingkan (PCK ≤ 512 MB dan ruang cukup). Kirikiri: patch .xp3 ditulis dari skrip asli lalu dibaca lagi. Wolf: arsip dibangun ulang lewat inti Rust lalu dibuka lagi. Unreal: setiap .locres ditulis ulang dan dibaca lagi, patch .pak ditulis lalu dibaca. GameMaker: data.win dicek berakhir di chunk terakhir (syarat terjemahan yang lebih panjang) dan penunjuk STRG sah. Pengaturan `uji_kemas_ulang`.
+- **Aturan bawaan & skema engine untuk AI**: aturan bawaan jangan diterjemahkan (semua engine, `jangan_terjemah_bawaan`): nama bahasa di pemilih bahasa ("日本語", "English", ...), akun media sosial (@nama), kode bahasa (ja-JP). Skema engine (`ai_pilah_skema`): jalur field yang sifatnya pasti diputuskan tanpa AI, misalnya Naninovel PrintText.Text/AddChoice/ManagedTextProvider.defaultValue = teks, CommentScriptLine/LabelScriptLine/Goto/Path/AuthorId = teknis, UnityEvent = teknis; Godot text/tooltip_text kontrol UI = teks, name/animation/script/*_path = teknis. Petunjuk skema ikut dikirim ke AI untuk kelompok lain. Kamus jangan diterjemahkan dan keputusan pengguna tetap menang.
+- **AI memilah teks per jalur field** (`ai_pilah`, bawaan aktif, butuh key AI; juga untuk Godot, lihat bagian 11). Saat Ekstrak, teks MonoBehaviour dikelompokkan per jalur field `Kelas:jalur` (mis. `DialogueData:lines[].text`; kelas dari MonoScript, indeks larik disamakan). AI menilai tiap kelompok dari 8 contoh nilainya: `kalimat`, `nama`, `ui`, atau `teknis`, dengan tingkat yakin. AI tidak pernah melihat byte aset, dan satu keputusan berlaku untuk seluruh kelompok. Yang dinilai: field yang sudah diambil aturan lama, dan field yang aturan lama lewati tapi isinya berbentuk kalimat (ada spasi atau berhuruf Jepang/Cina/Korea; id, jalur, GUID dan kode tidak ikut). Tabel lokalisasi, skrip Naninovel, komponen teks UI, teks di kode dan TextAsset tidak dinilai.
+  - Field baru diambil hanya bila penilai pertama yakin `kalimat` (>= `ai_pilah_yakin`, bawaan 80) atau dua model berbeda sama-sama menilai `kalimat`. Nama dan label tidak pernah ditambah otomatis karena sering dipakai kode sebagai kunci. Selain itu field dilewati.
+  - Field yang sudah diambil dibuang hanya bila dua model sama-sama menilai `teknis`. Kalau ragu, keputusan aturan lama dipakai.
+  - Di dalam kelompok yang diambil, nilai yang berupa jalur, GUID atau kode tetap disaring.
+  - Tanpa key AI atau bila AI gagal, hasil sama persis dengan tanpa fitur ini. Waktu tunggu limit AI saat Ekstrak dibatasi sekitar 2 menit per permintaan.
+  - Keputusan disimpan di `ai_pilah.json` (folder kerja game), jadi Ambil teks berikutnya tidak memakai kuota lagi. **Nilai ulang** di Opsi & aturan ambil teks menghapusnya.
+  - **Uji muat setelah Inject**: file aset yang berisi terjemahan dari field tambahan AI dibuka lagi dari disk (XOR/WebGL dibuka, UnityPy memuat ulang) dan tiap objek yang diubah dibaca. Bila gagal, file disuntik ulang dari salinan asli tanpa field tambahan itu, field-nya ditandai `lewati` dan masuk kamus. Game tidak dijalankan: memutar game Unity di latar belakang HP tidak bisa dilakukan, jadi yang diuji adalah pembacaan aset seperti saat dimuat.
+  - **Pustaka bersama** (`_kerja/_pustaka/unity_field.json`): field yang disepakati dua model sebagai `teknis`, dan field tambahan AI yang lolos Inject dan uji muat, dipakai untuk game lain dengan kelas skrip yang sama tanpa bertanya ke AI. Kelompok tanpa kelas skrip (`MonoBehaviour:`) tidak dibagi.
+
+### Bahasa asal dan Cek mutu pilih banyak
+
+- Dengan bahasa asal dipilih (penyaringan aktif), baris yang jelas bukan bahasa itu dibiarkan asli. Untuk bahasa asal beraksara sendiri (Jepang, Korea, Mandarin), teks yang hanya berhuruf Latin juga dianggap bahasa lain, termasuk label pendek seperti `Q.SAVE`, `SETTINGS`, `Extra Large` yang dulu terdeteksi "tidak jelas" lalu ikut diterjemahkan. Terjemahan lama baris seperti itu dikembalikan ke teks asli saat Terjemahkan berikutnya. Suntingan manual dan baris yang ditandai **Bukan bahasa lain** tidak disentuh.
+- **Cek mutu**: tiap kelompok punya **Pilih beberapa** → centang kalimat atau **Pilih semua** (kalimat yang tampil, maks 80 per kelompok), lalu **Terjemahkan ulang** atau **Biarkan asli**. Biarkan asli menandai baris "jangan diterjemahkan" dan menambahkan teksnya ke kamus jangan diterjemahkan game ini.
+
+### Kamus jangan diterjemahkan (semua engine)
+
+`jangan_terjemah.txt` di folder kerja game, ditambah kamus bersama `_kerja/_pustaka/jangan_terjemah.txt` untuk semua game. Dicek paling awal saat Ekstrak: yang cocok tidak diambil, jadi tidak pernah dikirim ke penerjemah. Untuk Unity dan Godot juga diblokir saat Inject. Satu isi per baris, `#` = catatan:
+
+| Isi | Arti |
+|---|---|
+| `teks biasa` | baris yang isinya persis ini (huruf besar/kecil dibedakan) |
+| `/regex/` | baris yang cocok dengan regex Python |
+| `field: Kelas:jalur` | (Unity) semua teks di field itu |
+
+Field yang dinilai AI sebagai kode/teknis ditulis ke blok otomatis (`# --- otomatis ... ---`). Hapus barisnya bila ternyata itu teks yang tampil di game: keputusan itu diingat dan baris tersebut tidak ditulis lagi. Kedua kamus bisa diubah dari **Opsi & aturan ambil teks** (kini tampil untuk semua engine).
 
 ### APK (semua engine yang didukung)
 
@@ -868,6 +906,12 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
+- **2026.12.26-f**: **dua jenis kunci istilah.** `X = =` kini *kunci label* (tetap asli di menu, perintah, nama item, dan bila disebut sebagai menu dalam kalimat seperti `[Escape]`; di dialog diterjemahkan sesuai konteks) atau *kunci penuh* (selalu persis, untuk nama). Nama pembicara, nama aktor, dan tokoh ringkasan otomatis kunci penuh; istilah lain kunci label. Format baru (lama tetap berlaku): `X = = [penuh]`, `X = = [label]`, dan padanan untuk kalimat `X = = | kabur/lari` (AI memilih yang cocok, Google/DeepL memakai yang pertama). Layar Istilah menampilkan jenis kunci, bisa diganti, dan padanannya bisa diisi. AI diberi tahu mana LABEL dan mana TETAP; pemeriksaan hasil, cek kualitas, Cek mutu (tanda baru *Istilah label di dialog*), dan Google/DeepL mengikuti jenis kunci. *Seimbang*: menu, nama item, dan teks sistem pendek lewat Google/DeepL dengan istilah dilindungi; dialog AI; cek kualitas **selektif** (hasil mesin, hasil kamus, baris yang lolos dengan catatan, dan baris bertanda Cek mutu, masing-masing dengan 2 baris konteks). *Hemat kuota*: cek selektif juga. *Teliti*: cek semua dialog. Jalur paralel dipotong di pergantian bab/file. Terjemahan ulang hanya disalin ke kalimat kembar di adegan yang mirip. Mesin tidak mengisi teks pendek sebelum bahasa tujuan dicatat (mencegah penolakan 'sudah diterjemahkan ke bahasa lain').
+- **2026.12.26-e**: semua mode memakai alur terjemahan yang sama dengan sebelum ada mode (konteks berurutan, ringkasan cerita & tokoh, kata ganti, istilah, koreksi pengguna); bedanya hanya pemeriksaan & cara kirimnya. *Hemat kuota* dengan Gemini Batch kini mengirim cerita dalam beberapa gelombang (sekitar 4): gelombang berikutnya dibuat sesudah hasil gelombang sebelumnya diambil, jadi tiap bagian membawa terjemahan bagian sebelumnya dan kata ganti tokoh seperti alur biasa (dulu semuanya dikirim sekaligus tanpa konteks terjemahan). Gelombang yang tidak menghasilkan apa-apa tidak dikirim ulang; sisanya dikerjakan biasa. Dengan Batch, menu/item ikut AI; tanpa Batch, menu/item pendek lewat Google/DeepL.
+- **2026.12.26-d**: **logika mode terjemahan dirapikan agar hasilnya kembali seperti sebelum ada mode.** (1) Istilah Latin yang diawali huruf besar (`Escape = =`, `Attack = Serangan`) hanya dipaksakan bila di kalimat juga ditulis berhuruf besar; kata biasa di tengah kalimat (`wanted to escape`) tidak lagi dipaksa tetap Inggris atau diganti istilah, dan tidak lagi memicu terjemah ulang berulang (boros token). Berlaku untuk petunjuk ke AI, pemeriksaan hasil, cek kualitas, dan Google/DeepL. (2) *Seimbang*: semua teks diterjemahkan AI dengan konteks; Google/DeepL hanya mengisi baris yang tetap gagal. Kalimat dialog kembar tidak lagi dibuat draf mesin di mode mana pun. *Hemat kuota*: hanya menu/nama pendek yang lewat Google/DeepL. *Cepat* dan *Teliti* tidak berubah. (3) Baris yang diterjemahkan ulang oleh cek kualitas ikut dipakai salinannya (kalimat & pembicara sama), jadi satu kalimat tidak lagi punya dua terjemahan berbeda. (4) Kotak nama di awal teks (`【Ria】` lalu pindah baris) yang hilang dari terjemahan dipulihkan otomatis.
+- **2026.12.26-c**: game Jepang yang sebagian teksnya sudah berbahasa Inggris (mis. pesan sistem RPG Maker `%1 takes %2 damage!`, `Obtained %1!`, nama perintah `Attack`) tidak lagi dibiarkan Inggris. Teks Latin pendek yang bahasanya tak jelas tidak lagi dianggap **bahasa lain** bila Penyaringan bahasa mati, jadi salinan AI apa adanya dicoba ulang, dan pesan berformat `%1` dihitung kalimat walau hanya satu kata. Di mode Seimbang/Hemat, baris yang tetap disalin AI diisi Google/DeepL, dan baris berhuruf Latin di game Jepang/Korea/Mandarin dikirim ke mesin sebagai bahasa Inggris (sebelumnya sebagai Jepang, sehingga kembali tanpa diterjemahkan). Tanda 'bahasa lain' lama yang keliru dilepas saat Terjemahkan, dan barisnya diterjemahkan lagi. Istilah yang dikunci `X = =` tetap dibiarkan.
+- **2026.12.26-b**: **pesan pertempuran RPG Maker MV/MZ** kini diterjemahkan sesuai cara game memakainya. Pesan skill/item/status yang ditempel langsung setelah nama (mis. `の攻撃！`, `Defeated!`) dikirim ke AI dengan petunjuk agar ditulis sebagai lanjutan kalimat (`menyerang!`, `dikalahkan!`), tidak lagi diisi Google/DeepL tanpa konteks di mode Seimbang/Hemat, ditandai **Pesan pertempuran** di Cek mutu bila masih berbentuk perintah (`Serang!`), dan saat Inject diberi spasi pemisah (`Ria menyerang!`, bukan `RiaSerang!`). Pesan berformat `%1`/`%2` diberi penjelasan isinya. Menu NgertiGame di dalam game dibuat lebih ringkas: tombol lebih kecil, dan di layar mendatar isinya dua kolom.
+- **2026.12.26-a**: bar tombol gamepad di game hasil porting (Atur / Sembunyikan) tidak lagi pindah sendiri ke tempat yang diketuk. Bar kini hanya bisa digeser lewat pegangan ⠿; ketukan biasa dan mouse tiruan yang dibuat HP sesudah sentuhan diabaikan, dan seretan selalu berhenti saat jari atau tombol mouse dilepas. Buat ulang APK game-nya agar perbaikan ini ikut.
 - **2026.12.25-h** (aplikasi 1.4.4): **Rilis aplikasi 1.4.4**: dua perbaikan di bawah ini (file bahasa CSV dan gambar besar). Panduan *Apa yang baru* diganti untuk rilis ini dan muncul sekali setelah memperbarui ke 1.4.4 resmi.
 - **2026.12.25-g**: game RPG Maker MZ/MV dengan **file bahasa CSV** (plugin Chimaki_Lang): dialog di event hanya kunci seperti `\\T[w1_con_1083]`, kalimat aslinya di `csv/*.csv` (kolom per bahasa). Ambil teks kini mengambil kolom bahasa sumber dari file csv yang dipakai plugin (Bahasa sumber di Pengaturan, atau bahasa bawaan plugin), baris event yang hanya kunci dilewati, dan Inject menulis terjemahan ke semua kolom bahasa sehingga game tampil berbahasa Indonesia apa pun bahasa yang dipilih. Di Uji main dan APK porting, plugin yang memindai isi folder game lewat fs (mis. daftar suara `audio/voice`) kini mendapat isi foldernya dari daftar file `oct_daftar.json`; file tetap tidak dibaca lewat fs. `path.relative` tiruan kini menghasilkan jalur relatif yang benar.
 - **2026.12.25-f**: game RPG Maker MV/MZ dengan gambar yang lebih besar dari batas tekstur GPU HP (misalnya peta satu gambar/parallax ribuan piksel) tidak lagi gelap di Uji main dan APK hasil porting: gambar seperti itu diperkecil saat dimuat, letaknya di peta tetap sama, hanya ketajamannya turun. Tiap gambar yang diperkecil, dan konteks WebGL yang hilang, dicatat di laporan masalah.
@@ -1264,6 +1308,31 @@ portify (MIT, ide gerbang & daftar jebakan), LÖVE (zlib), Godot Engine (MIT), R
 
 Uji: `tests/tes_porting.py` (pemeriksa semua sampel, Unity & Unreal ditolak, GameMaker YYC, LÖVE, ELF 16 KB, `project.binary` & `_cl_` Godot, `game.love` + sintaks Lua, tata letak, pemeriksa ketat; opsional APK LÖVE/Godot nyata dengan `NGERTI_TES_UNDUH=1`/`NGERTI_TES_GODOT`).
 
+## Alat berkas (Semua alat > Alat berkas)
+
+Lima alat yang hanya membaca file game (kecuali Bandingkan folder yang menyalin ke folder pilihan pengguna).
+Kode: `penerjemah_bagian/alat_berkas.py`, API `alat_*` di `app_api.py`, layar `sAlat` di `index.html`,
+uji `tests/tes_alat_berkas.py` (ikut `tests/jalankan.py`, jadi juga jalan di GitHub Actions). Laporan tiap alat
+disimpan di `_kerja/_alat/` dan bisa disalin dari layar.
+
+- **Periksa file & folder**: format dari tanda tangan isi (bukan ekstensi), engine, SHA-256, entropi, isi arsip
+  (XP3, PCK, PAK, UnityFS, RPA, data.win GameMaker, metadata IL2CPP), arsip rusak/terpotong, berkas yang ditandai
+  terenkripsi (hanya dikenali dan disebut, tidak dibuka), encoding teks dan tanda salah kode (mojibake). Folder:
+  ringkasan format, ekstensi, berkas terbesar, dan daftar yang perlu dilihat. Tombol "Uji format ini".
+- **Uji format**: bongkar isi arsip, kemas ulang memakai penulis yang sama dengan Inject (`xp3_tulis`,
+  `Pck.tulis_ulang`, `ue_pak_tulis`, `UfsBundle.tulis`, `wolf_arsip_ganti` di inti Rust), bongkar lagi, bandingkan SHA-256 per file dan cek kepala
+  arsip baru. Pilihan satu / beberapa acak (seed sama = pilihan sama) / semua / nama file, dan batas ukuran.
+  Folder: semua arsip yang didukung diuji. data.win GameMaker bukan arsip berisi file; kemas ulangnya dicek otomatis
+  saat Ekstrak (`uji_kemas_ulang_engine`).
+- **Pindai terjemahan**: kode game berubah, baris lebih panjang dari batas (30/40/50/60), kosong, sama dengan asli,
+  teks asli sama yang diterjemahkan berbeda. Batas yang dipilih disimpan ke `pindai_batas_baris`, lalu Cek mutu
+  (`audit_qa_lokal`) ikut menandai `BARIS_TERLALU_PANJANG` dan `TERJEMAHAN_TIDAK_SAMA`.
+- **Bandingkan folder**: berubah / baru / hilang (ukuran lalu SHA-256), pola abaikan, salin berubah + baru ke
+  folder lain sebagai patch (folder tujuan harus beda dari kedua folder).
+- **Penampil hex**: 512 byte per halaman per 16 byte, cari maju/mundur dalam UTF-8, Shift-JIS, UTF-16, atau byte hex.
+
+Alat berkas tidak membuka data terenkripsi; untuk mencari dan menguji kunci enkripsi game pakai **Pencari Kunci enkripsi** (bagian 21).
+
 ## 21. Pencari Kunci enkripsi
 
 Menu **Pengaturan › Pencari Kunci enkripsi** (atau cari "kunci"; Termux: Pengaturan › 46). Pilih folder game: aplikasi mencari kunci enkripsinya lalu **mengujinya pada data game**. Tidak ada file yang diubah. Hasil per kunci: jenis, kunci (tombol **Salin kunci**), sumber, status, dan daftar file yang memakainya (50 pertama). **Salin laporan** menyalin semuanya sebagai teks.
@@ -1290,3 +1359,61 @@ Mode mendalam memakai inti Rust `ngerti_core` (`ng_kunci_aes_cari`, AES dari Rus
 Batas: kunci yang disamarkan atau dirakit saat game berjalan (cxdec, Unity AES buatan game, exe yang dikemas/terlindungi) tidak bisa dipecah dari file. Pencari Kunci **tidak** membobol DRM, lisensi/aktivasi, atau perlindungan online.
 
 Uji: `tests/tes_pencari_kunci.py` (vektor AES FIPS-197, jalur Rust = jalur Python, pindai 4 MB derau dengan Rust, MV dengan System.json palsu, RPA standar/ALT-1.0/magic diganti, XP3 XOR, Unity 5 varian bolak-balik buka/tutup, Godot PCK terenkripsi, Unreal .pak terenkripsi).
+
+## 22. Terjemahkan otomatis tanpa repot: ukuran sama, jaga otomatis, pemulih game macet
+
+Tujuannya: pengguna cukup menekan **Terjemahkan otomatis** lalu menerima hasilnya, tanpa memeriksa hasil ekstraksi
+satu per satu dan tanpa adb.
+
+**1. Bundle Unity berukuran sama persis (bawaan).** Sebagian game menyalin bundle dari APK lalu membandingkan
+ukurannya dengan angka di kodenya; bila beda, game macet di layar memuat (log: `Content unpack was incomplete`).
+Sekarang bundle hasil Inject dibuat berukuran **sama persis** dengan aslinya: blok yang tidak berubah disalin apa
+adanya, data lama dari bagian yang diterjemahkan dibuang, bagian baru dikompres dengan kompresi bundle itu sendiri
+(LZ4 lewat inti Rust di HP, atau LZMA), lalu sisa ruang diisi blok pengisi yang tidak dirujuk. Hasilnya dibaca ulang
+untuk verifikasi. Bila terjemahan tidak muat, bundle yang lebih besar dipakai, kecuali game ini terbukti memeriksa
+ukuran (lihat poin 3): maka dicoba LZMA, dan bila tetap tidak muat bundle itu dikembalikan ke asli dan dilaporkan.
+Pengaturan: `unity_ukuran_sama` (bawaan aktif).
+
+**2. Jaga otomatis di "Kerjakan semua otomatis" (A).** Pengaturan `jaga_otomatis` (bawaan aktif).
+- Sebelum Inject: baris yang ditandai Cek mutu (kode berbeda/rusak, tag timpang, sisa format AI, salah bahasa,
+  terlalu pendek, terpotong, masih Jepang) diterjemahkan ulang sekali dengan petunjuk masalahnya. Yang masih
+  berbahaya bagi game (kode/tag/sisa AI/salah bahasa, dan label pendek yang terlalu pendek seperti `Q.SAVE -> CEPAT`)
+  dikembalikan ke teks asli dan dikunci.
+- Sesudah Inject: tiap file game yang berubah dibaca ulang dan kerangkanya dibandingkan dengan aslinya: urutan
+  tag/perintah KAG/Tyrano (tag pindah baris dari word wrap boleh bertambah), kerangka baris Ren'Py di luar string
+  (kutip yang tidak di-escape ketahuan), JSON/XML harus terbaca, kolom CSV tetap. Baris penyebabnya dikembalikan ke
+  asli lalu Inject diulang; bila penyebabnya tidak bisa dipastikan, file itu dikembalikan ke asli.
+- Ringkasan akhir dicetak dan disimpan di `kerja/<game>/laporan_otomatis.json`.
+
+**3. Game macet / crash? (Pemulihan › Game macet / crash, menu teks `M`).**
+- **APK hasil NgertiGame menulis lognya sendiri.** Semua APK yang dibuat atau dikemas ulang NgertiGame (Kemas APK dari
+  APK game, Porting Godot/LÖVE/Ren'Py/mkxp/Unity, EasyRPG, APK game web) diberi pencatat kecil (`Pencatat`,
+  ContentProvider di modul pembungkus; untuk APK lain ditambahkan sebagai `classesN.dex` + `<provider>` di manifest).
+  Saat game dibuka, logcat milik game itu sendiri disimpan terus ke `Download/NgertiGame/log_<paket>.txt` (log
+  peluncuran sebelumnya: `log_<paket>_sebelumnya.txt`). Tanpa izin tambahan, tanpa adb, dan tetap ada walau game
+  macet tanpa crash. Pengaturan: `pencatat_log` (bawaan aktif).
+- Tombol **Game macet / crash?** membaca log itu, mengenali penyebabnya, memperbaikinya, lalu Inject dan Kemas APK
+  ulang sendiri:
+  - ukuran/CRC bundle diperiksa game -> aturan aman `ukuran_ketat` untuk game ini, dan nama kelas pemuatnya
+    (mis. `RH2BundleResourceProvider`) disimpan di pustaka bersama `pustaka/pemulih_macet.json`; game lain yang
+    memakai pemuat yang sama otomatis dijaga ketat sejak Inject pertama;
+  - bundle yang gagal dibuka / JSON rusak -> file itu memakai versi asli di setiap Inject berikutnya;
+  - galat Ren'Py di `game/x.rpy` baris N -> baris terjemahan di sana dikembalikan ke asli;
+  - teks terjemahan yang muncul di baris galat (dalam kutip atau sebagai nama file) -> dipakai kode game sebagai
+    nama/kunci, dikembalikan ke asli dan dikunci; field Unity-nya disimpan di pustaka bersama;
+  - penyebab tidak terbaca -> mundur bertahap: label menu pendek, lalu teks dari AI pemilah, lalu semua teks
+    selain dialog dikembalikan ke asli (satu langkah per tekan).
+- Aturan per game disimpan di `kerja/<game>/aturan_aman.json` dan dipakai otomatis oleh Inject berikutnya.
+- Log dari tempat lain (mis. adb) tetap bisa dipilih lewat **Game macet: pilih file log sendiri**.
+
+**4. Filter ketat semua bahasa + peringatan bahasa sumber keliru.**
+- Teks satu kata yang bentuknya pengenal kode tidak pernah diterjemahkan, apa pun bahasa sumbernya (juga
+  'otomatis'): path/nama file (`UI/BacklogUI`, `bg_01.png`), `snake_case`, `camelCase`/`BacklogUI`, `a.b`/`Q.SAVE`,
+  `$var`, `key=value`, hash/GUID, huruf+angka (`Map001`). Terjemahan lama baris seperti ini dikembalikan ke asli
+  (suntingan manual tetap). Kata dan kalimat biasa (`Default`, `Attack`, `Extra Large`) tetap diterjemahkan.
+  Bila ternyata kalimat, beri tanda "bukan bahasa lain" di editor. Pengaturan: `saring_pengenal` (bawaan aktif).
+- Sesudah **Ambil teks** dan sebelum **Terjemahkan**, aplikasi memeriksa apakah Bahasa sumber cocok dengan teks game.
+  Bila sebagian besar teks berbahasa lain (mis. sumber Inggris padahal dialognya Mandarin, sehingga dialog terbuang
+  dan yang tersisa hanya nama variabel), atau teks yang tersisa hampir semuanya kode, muncul kartu
+  **Bahasa sumber kemungkinan keliru** di layar game dengan tombol **Ganti ke <bahasa>** / **Pakai otomatis**.
+  Teks berhuruf Han tanpa kana di seluruh game dianggap Mandarin. Hasilnya di `kerja/<game>/cek_bahasa.json`.

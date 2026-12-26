@@ -63,7 +63,7 @@ class _IntiRust:
               "ng_ac_baru", "ng_ac_cari", "ng_ac_hapus", "ng_sig_lzss_buka", "ng_sig_lzss_kemas", "ng_age_lzss",
               "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka", "ng_wolf_arsip_buka",
               "ng_wolf_arsip_ganti", "ng_wolf_arsip_buat", "ng_wolf_data_buka", "ng_wolf_data_tutup",
-              "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari")
+              "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari", "ng_lz4_kompres")
 
     def __init__(self, lib, path):
         import ctypes as C
@@ -78,6 +78,7 @@ class _IntiRust:
                             ("ng_fastlz_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_brotli_dekompres", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_brotli_kompres", [P, S, C.c_uint32, C.c_uint32, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_lz4_kompres", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_ac_baru", [P, S], P), ("ng_ac_cari", [P, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_ac_hapus", [P], None),
                             ("ng_sig_lzss_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
@@ -164,6 +165,12 @@ class _IntiRust:
     def brotli_kompres(self, data, kualitas=5, lgwin=0, metadata=b""):
         return self._hasil(self.lib.ng_brotli_kompres, self._buf(data), len(data), kualitas, lgwin,
                            self._buf(metadata), len(metadata))
+
+    def lz4_kompres(self, data):
+        try:
+            return self._hasil(self.lib.ng_lz4_kompres, self._buf(data), len(data))
+        except (ValueError, AttributeError):
+            return None
 
     def fastlz_buka(self, data, ukuran):
         return self._hasil(self.lib.ng_fastlz_buka, self._buf(data), len(data), ukuran)

@@ -432,6 +432,31 @@ cek(bar.classList.contains('seret') && String(bar.style.left) === '56.25%', 'bar
 bar.fire('touchend', { target: pg, touches: [], changedTouches: [{ clientX: 450, clientY: 210 }] });
 cek(toko.ocg_topbar_pos && !bar.classList.contains('seret'), 'letak seretan tersimpan: ' + toko.ocg_topbar_pos);
 toko.ocg_topbar_pos && delete toko.ocg_topbar_pos;
+// ketuk tombol bar (bukan pegangan) lalu ketuk di tempat lain: bar TIDAK ikut pindah (mouse tiruan sesudah sentuhan,
+// mouseup yang tertahan lapisan gamepad, dan seretan dari tombol selain pegangan diabaikan)
+const kiriAwal = String(bar.style.left), vis = $('ocg-btn-vis');
+const docFire = (t, ev) => (doc.ls[t] || []).forEach(f => f(Object.assign({ type: t, target: doc, preventDefault() {}, stopPropagation() {} }, ev)));
+bar.fire('touchstart', { target: vis, touches: [{ clientX: 60, clientY: 10 }] });
+bar.fire('touchend', { target: vis, touches: [], changedTouches: [{ clientX: 60, clientY: 10 }] });
+bar.fire('mousedown', { target: vis, clientX: 60, clientY: 10, button: 0, buttons: 1 });
+docFire('mousemove', { clientX: 700, clientY: 400, buttons: 0 });
+docFire('mousemove', { clientX: 700, clientY: 400, buttons: 1 });
+cek(String(bar.style.left) === kiriAwal && !bar.classList.contains('seret') && !toko.ocg_topbar_pos, 'ketukan biasa tidak memindah bar: ' + bar.style.left);
+bar.fire('touchstart', { target: vis, touches: [{ clientX: 60, clientY: 10 }] });
+bar.fire('touchmove', { target: vis, touches: [{ clientX: 400, clientY: 300 }] });
+bar.fire('touchend', { target: vis, touches: [], changedTouches: [{ clientX: 400, clientY: 300 }] });
+cek(String(bar.style.left) === kiriAwal && !toko.ocg_topbar_pos, 'seret dari tombol selain pegangan tidak memindah bar');
+// mouse sungguhan (tanpa sentuhan): seret lewat pegangan tetap bisa, dan berhenti saat tombol mouse dilepas
+vm.runInContext('var __dn = Date.now; Date.now = function () { return __dn() + 5000; };', g);
+bar.fire('mousedown', { target: pg, clientX: 50, clientY: 10, button: 0, buttons: 1 });
+docFire('mousemove', { clientX: 250, clientY: 110, buttons: 1 });
+cek(bar.classList.contains('seret'), 'mouse menyeret lewat pegangan');
+docFire('mouseup', { clientX: 250, clientY: 110, button: 0 });
+const kiriMouse = String(bar.style.left);
+docFire('mousemove', { clientX: 700, clientY: 400, buttons: 0 });
+cek(!bar.classList.contains('seret') && String(bar.style.left) === kiriMouse && toko.ocg_topbar_pos, 'seretan mouse berhenti saat dilepas');
+vm.runInContext('Date.now = __dn;', g);
+toko.ocg_topbar_pos && delete toko.ocg_topbar_pos;
 klik('[data-bar]').find(b => b.getAttribute('data-bar') === '1').click();
 // tambah tombol Shift... pakai Ctrl
 klik('[data-a]').find(b => b.getAttribute('data-a') === 'tambah').click();

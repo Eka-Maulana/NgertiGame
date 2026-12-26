@@ -369,7 +369,13 @@ def _dos_waktu(info):
 
 
 def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
-    """Isi zip baru dari zip lama: entri di 'ganti' {nama: bytes} diganti, 'tambah' {nama: bytes} ditambahkan."""
+    """Isi zip baru dari zip lama: entri di 'ganti' {nama: bytes} diganti, 'tambah' {nama: bytes} ditambahkan.
+    APK utama (manifest + classes.dex) otomatis diberi pencatat log crash/macet (lihat pasang_pencatat)."""
+    ganti, tambah = dict(ganti), dict(tambah)
+    try:
+        pasang_pencatat(z, ganti, tambah)
+    except Exception:
+        catat_galat_diam()
     isi, sudah = [], set()
     for info in z.infolist():
         n = info.filename
@@ -2840,16 +2846,25 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     letakBar(pos);
   }
   function pasangGeserBar() {
-    var bar = document.getElementById('ocg-topbar'), mulai = null, geser = false, abaikanKlik = false;
+    var bar = document.getElementById('ocg-topbar'), mulai = null, geser = false, abaikanKlik = false, sentuhTerakhir = 0;
     try { letakBar(JSON.parse(localStorage.getItem(KUNCI_BAR))); } catch (e) {}
     function titikDari(e) { var t = e.touches && e.touches.length ? e.touches[0] : (e.changedTouches && e.changedTouches[0]) || e; return t; }
+    // Bar hanya bisa digeser lewat pegangan \u283F. Di HP, ketukan juga memicu mousedown/mousemove tiruan; tanpa
+    // penyaring ini bar bisa "menempel" di jari dan pindah ke tempat ketukan berikutnya.
     function awal(e) {
+      var sentuh = e.type === 'touchstart';
+      if (sentuh) sentuhTerakhir = Date.now();
+      else if (Date.now() - sentuhTerakhir < 1200 || (e.button !== undefined && e.button !== 0)) return;
+      if (!(e.target && e.target.id === 'ocg-btn-geser')) { mulai = null; return; }
       var t = titikDari(e), r = bar.getBoundingClientRect ? bar.getBoundingClientRect() : { left: 0, top: 0, width: 0 };
-      mulai = { x: t.clientX, y: t.clientY, cx: r.left + r.width / 2, ty: r.top, grip: !!(e.target && e.target.id === 'ocg-btn-geser') };
+      mulai = { x: t.clientX, y: t.clientY, cx: r.left + r.width / 2, ty: r.top, grip: true, mouse: !sentuh };
       geser = false;
     }
     function gerak(e) {
       if (!mulai) return;
+      var mouse = e.type === 'mousemove';
+      if (mouse !== mulai.mouse) return;
+      if (mouse && !(e.buttons & 1)) { akhir(); return; }
       var t = titikDari(e), dx = t.clientX - mulai.x, dy = t.clientY - mulai.y;
       if (!geser && (mulai.grip ? Math.abs(dx) + Math.abs(dy) > 3 : Math.abs(dx) + Math.abs(dy) > 14)) { geser = true; bar.classList.add('seret'); }
       if (!geser) return;
@@ -2857,8 +2872,9 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       var W = window.innerWidth || 800, H = window.innerHeight || 450;
       letakBar({ x: 100 * (mulai.cx + dx) / W, y: 100 * (mulai.ty + dy) / H });
     }
-    function akhir() {
+    function akhir(e) {
       if (!mulai) return;
+      if (e && e.type && (e.type === 'mouseup') !== mulai.mouse) return;
       if (geser) {
         abaikanKlik = true; setTimeout(function () { abaikanKlik = false; }, 350);
         var W = window.innerWidth || 800, H = window.innerHeight || 450, r = bar.getBoundingClientRect ? bar.getBoundingClientRect() : null;
@@ -2871,8 +2887,9 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     bar.addEventListener('touchend', akhir);
     bar.addEventListener('touchcancel', akhir);
     bar.addEventListener('mousedown', awal);
-    document.addEventListener('mousemove', gerak);
-    document.addEventListener('mouseup', akhir);
+    // tahap capture: lapisan gamepad menghentikan mouseup di jalan, sehingga dulu seretan tidak pernah berakhir
+    document.addEventListener('mousemove', gerak, true);
+    document.addEventListener('mouseup', akhir, true);
     // klik sesudah menyeret tidak dihitung sebagai tekan tombol
     bar.addEventListener('click', function (e) {
       if (abaikanKlik || (e.target && e.target.id === 'ocg-btn-geser')) { e.stopPropagation(); if (e.preventDefault) e.preventDefault(); }

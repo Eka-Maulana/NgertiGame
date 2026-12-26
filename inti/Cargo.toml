@@ -20,6 +20,8 @@ fenriir = "1.0.0"
 brotli = { version = "8", default-features = false, features = ["std"] }
 # Pencari Kunci: AES-256 (uji kandidat kunci Godot/Unreal). MIT / Apache-2.0.
 aes = "0.8"
+# Inject Unity ukuran sama: kompresi blok LZ4 bundle UnityFS. MIT.
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 
 [profile.release]
 opt-level = 3

@@ -291,24 +291,98 @@ def _periksa_gamemaker(lap, root):
 
 
 # ----- Godot -----
-def gd_info_porting(root):
-    """-> dict(versi (mj,mn,pt), pck, terenkripsi, mono, ekstensi[], steam)."""
-    info = {"versi": None, "pck": None, "terenkripsi": False, "mono": False, "ekstensi": [], "steam": False, "lepas": gd_folder_lepas(root)}
+GD_EKS_SUARA = (".oggvorbisstr", ".oggstr", ".mp3str", ".sample", ".ogg", ".wav", ".mp3", ".opus", ".flac")
+_EKS_SUARA_LUAR = (".ogg", ".wav", ".mp3", ".opus", ".flac", ".m4a")
+
+
+def gd_pck_porting(root):
+    """Pilih PCK untuk Porting. -> (utama, tambahan, lain).
+    utama = (path, Pck) yang berisi project.binary (data game); bila ada beberapa, yang tertanam di executable
+    didahulukan (urutan muat mesin Godot), lalu yang namanya sama dengan executable.
+    tambahan = [(path, Pck)] PCK lain tanpa project.binary dengan versi mayor sama: biasanya paket suara/musik/DLC
+    yang dimuat skrip game lewat ProjectSettings.load_resource_pack() dari folder samping .exe. Di APK folder itu
+    tidak ada, jadi isinya digabung ke assets/ (file tambahan menimpa file utama, sama seperti load_resource_pack).
+    lain = [path] PCK berisi project.binary juga (salinan/versi lain) yang tidak dipakai."""
+    semua = []
     for p in gd_cari_pck(root):
         try:
-            pk = Pck(p)
+            semua.append((p, Pck(p)))
         except (ValueError, OSError, struct.error):
             continue
-        info["versi"], info["pck"], info["terenkripsi"] = pk.godot, p, pk.terenkripsi
-        for n in pk.files:
-            nl = n.lower()
-            if nl.endswith((".gdextension", ".gdnlib", ".gdns")):
-                info["ekstensi"].append(Pck.rel(n))
-                if "steam" in nl:
-                    info["steam"] = True
-            if nl.endswith((".cs", ".csproj")) or "/.mono/" in nl:
-                info["mono"] = True
-        break
+    if not semua:
+        return None, [], []
+    exe = {os.path.splitext(os.path.basename(p))[0].lower() for p, _ in semua if not p.lower().endswith(".pck")}
+
+    def ada_pb(pk):
+        return not pk.terenkripsi and ("project.binary" in pk.daftar() or "engine.cfb" in pk.daftar())
+
+    calon = [x for x in semua if ada_pb(x[1])] or [x for x in semua if x[1].terenkripsi]
+    if calon:
+        calon.sort(key=lambda x: (x[0].lower().endswith(".pck"),
+                                  os.path.splitext(os.path.basename(x[0]))[0].lower() not in exe))
+        utama = calon[0]
+    else:
+        utama = semua[0]
+    mj = utama[1].godot[0]
+    tambahan = [x for x in semua if x is not utama and not x[1].terenkripsi and not ada_pb(x[1]) and x[1].godot[0] == mj]
+    lain = [x[0] for x in semua if x is not utama and x not in tambahan]
+    return utama, tambahan, lain
+
+
+_EKS_BUKAN_DATA = (".exe", ".dll", ".pck", ".so", ".x86_64", ".x86_32", ".64", ".32", ".arm64", ".pdb", ".lib", ".exp",
+                   ".url", ".lnk", ".md", ".pdf", ".log", ".sh", ".bat", ".cmd", ".desktop", ".app", ".dylib")
+_NAMA_BUKAN_DATA = re.compile(r"^(readme|license|licence|copying|credits|changelog|eula|third.?party|steam_appid|"
+                              r"unins\d*|override\.cfg)", re.I)
+
+
+def gd_file_luar(root, batas=5000):
+    """File data lepas di folder game (di luar .pck): suara, video, gambar, teks, dll. yang dibuka skrip game dari
+    folder samping .exe. File mesin (.exe/.dll/.pck), dokumen (readme/license) dan override.cfg tidak dihitung. -> [rel]."""
+    out = []
+    for d, sub, files in os.walk(root):
+        sub[:] = [x for x in sub if not x.startswith((".", "_"))]
+        if os.path.relpath(d, root).count(os.sep) >= 3:
+            sub[:] = []
+        for f in files:
+            low = f.lower()
+            if low.endswith(_EKS_BUKAN_DATA) or _NAMA_BUKAN_DATA.match(low):
+                continue
+            out.append(os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/"))
+            if len(out) >= batas:
+                return sorted(out)
+    return sorted(out)
+
+
+def gd_suara_luar(root, batas=2000):
+    """File suara lepas di folder game (di luar .pck), misalnya folder music/ di samping .exe. -> [rel]."""
+    return [r for r in gd_file_luar(root) if r.lower().endswith(_EKS_SUARA_LUAR)][:batas]
+
+
+def gd_info_porting(root):
+    """-> dict(versi (mj,mn,pt), pck, terenkripsi, mono, ekstensi[], steam)."""
+    info = {"versi": None, "pck": None, "terenkripsi": False, "mono": False, "ekstensi": [], "steam": False,
+            "lepas": gd_folder_lepas(root), "pck_tambahan": [], "pck_lain": [], "suara_pck": 0, "suara_luar": [],
+            "file_luar": [], "override": None}
+    utama, tambahan, lain = gd_pck_porting(root)
+    if utama:
+        pk = utama[1]
+        info["versi"], info["pck"], info["terenkripsi"] = pk.godot, utama[0], pk.terenkripsi
+        info["pck_tambahan"], info["pck_lain"] = [p for p, _ in tambahan], lain
+        for _p, pk_ in [utama] + tambahan:
+            for n in pk_.files:
+                nl = n.lower()
+                if nl.endswith((".gdextension", ".gdnlib", ".gdns")):
+                    info["ekstensi"].append(Pck.rel(n))
+                    if "steam" in nl:
+                        info["steam"] = True
+                if nl.endswith((".cs", ".csproj")) or "/.mono/" in nl:
+                    info["mono"] = True
+                if nl.endswith(GD_EKS_SUARA):
+                    info["suara_pck"] += 1
+    info["file_luar"] = gd_file_luar(root)
+    info["suara_luar"] = [r for r in info["file_luar"] if r.lower().endswith(_EKS_SUARA_LUAR)]
+    oc = os.path.join(root, "override.cfg")
+    info["override"] = oc if os.path.isfile(oc) else None
     try:
         for f in os.listdir(root):
             p = os.path.join(root, f)
@@ -351,6 +425,22 @@ def _periksa_godot(lap, root):
         lap["alasan"].append("Game memakai ekstensi native khusus Windows (" + ", ".join(lain[:3]) + "): tidak ada versi Android-nya.")
     if gi["steam"]:
         lap["peringatan"].append("GodotSteam terdeteksi: fitur Steam mati. Bila skrip game wajib memanggil Steam, game bisa error di awal.")
+    if gi["pck_tambahan"]:
+        lap["info"].append("PCK tambahan ikut dikemas ke APK (suara/musik/DLC): " +
+                           ", ".join(os.path.basename(p) for p in gi["pck_tambahan"][:4]) + ".")
+    if gi["pck_lain"]:
+        lap["peringatan"].append("PCK lain tidak dipakai (salinan data game atau terenkripsi): " +
+                                 ", ".join(os.path.basename(p) for p in gi["pck_lain"][:4]) + ".")
+    if gi["suara_luar"] and not gi["suara_pck"]:
+        lap["peringatan"].append(f"Suara game ada di luar .pck ({len(gi['suara_luar'])} file, mis. {gi['suara_luar'][0]}) "
+                                 "dan dimuat dari folder samping .exe: di APK suara bisa tidak terdengar.")
+    lain_luar = [r for r in gi["file_luar"] if r not in gi["suara_luar"]]
+    if lain_luar or (gi["suara_luar"] and gi["suara_pck"]):
+        semua_luar = (gi["suara_luar"] if gi["suara_pck"] else []) + lain_luar
+        lap["peringatan"].append(f"Ada {len(semua_luar)} file data di luar .pck (mis. {', '.join(semua_luar[:3])}): "
+                                 "bila game membukanya dari folder samping .exe, file itu tidak ada di APK.")
+    if gi["override"]:
+        lap["info"].append("override.cfg (pengaturan tambahan di samping .exe) ikut dikemas ke APK.")
     if not lap["alasan"]:
         lap["putusan"] = "bersyarat" if gi["steam"] else "bisa"
         sudah = templat_godot_terpasang(gi["versi"]) is not None
@@ -981,13 +1071,34 @@ def aksi_apk_godot(folder, opsi=None):
         pass
     pad = _godot_pad_entri(pk, gi["versi"], opsi.get("tata_letak")) if opsi.get("pad", True) else []
     diganti = {e[0] for e in pad}
-    tambah, n, total = [], 0, 0
-    for rel, asli in sorted(pk.daftar().items()):
-        if rel.startswith("/") or ".." in rel.split("/") or "assets/" + rel in diganti:
-            continue
-        tambah.append(lambda nm="assets/" + rel, a=asli: _entri_baru(nm, pk.baca(a), _metode_zip_apk(nm, 8), (33, 0)))
+    # isi PCK utama lalu PCK tambahan (paket suara/DLC); file dari PCK tambahan menimpa yang sama namanya
+    sumber = {}
+    for pk_ in [pk] + [Pck(p) for p in gi.get("pck_tambahan", [])]:
+        for rel, asli in pk_.daftar().items():
+            if rel.startswith("/") or ".." in rel.split("/") or "assets/" + rel in diganti:
+                continue
+            sumber[rel] = (pk_, asli)
+    tambah, n, total, n_suara = [], 0, 0, 0
+    for rel, (pk_, asli) in sorted(sumber.items()):
+        tambah.append(lambda nm="assets/" + rel, p_=pk_, a=asli: _entri_baru(nm, p_.baca(a), _metode_zip_apk(nm, 8), (33, 0)))
         n += 1
-        total += pk.files[asli][1]
+        total += pk_.files[asli][1]
+        n_suara += rel.lower().endswith(GD_EKS_SUARA)
+    if gi.get("override") and "override.cfg" not in sumber:
+        with open(gi["override"], "rb") as f:
+            tambah.append(_entri_baru("assets/override.cfg", f.read(), 8, (33, 0)))
+        n += 1
+        print("  override.cfg ikut dikemas.")
+    for p in gi.get("pck_tambahan", []):
+        print(f"  PCK tambahan ikut dikemas: {os.path.basename(p)}")
+    luar = [r for r in gi.get("file_luar", []) if not (n_suara == 0 and r in gi.get("suara_luar", []))]
+    if luar:
+        print(f"  [i] {len(luar)} file data di luar .pck tidak ikut (mis. {', '.join(luar[:3])}); "
+              "bila game membukanya dari folder samping .exe, file itu tidak ada di APK.")
+    if not n_suara:
+        print("  [!] Tidak ada file suara di data game (.pck)." +
+              (f" Suara game ada di luar .pck ({len(gi['suara_luar'])} file, mis. {gi['suara_luar'][0]}),"
+               " dimuat dari folder samping .exe: di APK suara bisa tidak terdengar." if gi.get("suara_luar") else ""))
     tambah.append(_entri_baru("assets/_cl_", _cl_godot(["--xr_mode_regular", "--use_immersive"]), 0, (33, 0)))
     atur = {"engine": "GODOT", "versi_godot": vt, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI}
     tambah.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode(), 8, (33, 0)))
@@ -1003,7 +1114,7 @@ def aksi_apk_godot(folder, opsi=None):
     akhir = file_apk_porting(folder)
     ok = _rakit_apk_templat(tpl, man, nama_app, ikon_src, tambah, akhir,
                             buang=lambda nm: nm.startswith("assets/") and not nm.startswith("assets/dexopt/"),
-                            info_cetak=f"  {n} file game ({fmt_ukuran(total)}) · Godot {vt} · paket {paket} · {orient}")
+                            info_cetak=f"  {n} file game ({fmt_ukuran(total)}, {n_suara} file suara) · Godot {vt} · paket {paket} · {orient}")
     if ok:
         print(f"Nama aplikasi: {nama_app}. Dijalankan oleh mesin Godot {vt} resmi (MIT).")
     return ok

@@ -16,6 +16,10 @@ LABEL_MUTU = {
     "kode_rusak": "kode kontrol rusak (mis. '\\ C[2]', 'C[2]' tanpa \\, atau ￥/＼ lebar): game bisa menampilkannya mentah",
     "tag_timpang": "tag pembuka/penutup tidak seimbang (mis. <b> tanpa </b>, {i} tanpa {/i}) padahal di asli seimbang",
     "sjis": "ada huruf yang tidak ada di Shift-JIS (mis. emoji, ✓, —): di game ini akan tampil sebagai '?'",
+    "pesan_tempel": "pesan pertempuran ditempel langsung setelah nama (mis. 'Ria' + pesan): tulis sebagai lanjutan "
+                    "kalimat berhuruf kecil, mis. 'menyerang!' atau 'dikalahkan!', bukan 'Serang!'",
+    "istilah_label": "kalimat dialog diisi Google/DeepL dan memuat istilah berkunci label tanpa padanan: periksa kata itu "
+                     "sesuai konteks, atau isi padanannya di Istilah (mis. 'Escape = = | kabur')",
 }
 ISTILAH = []
 
@@ -49,6 +53,13 @@ def istilah_daftar(pr):
         a, t = s.split("=", 1)
         if a.strip():
             out.append({"asli": a.strip(), "tl": t.strip(), "auto": auto})
+    baca_istilah(pr)                   # jenis kunci (penuh/label) & nama tokoh terbaru
+    for x in out:
+        tetap = urai_istilah_tetap(x["tl"])
+        if tetap is not None:
+            x["kunci"] = jenis_istilah(x["asli"])
+            x["kunci_pilih"] = tetap[0] or ""
+            x["padanan"] = tetap[1]
     return out
 
 
@@ -146,6 +157,10 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
     "sjis": ("Huruf tak didukung game", "Game ini hanya bisa menampilkan huruf Shift-JIS. Emoji, ✓ atau — akan tampil "
              "sebagai '?'. Ganti dengan huruf biasa."),
     "ui": ("Teks menu terlalu lebar", "Kata di menu/tombol lebih lebar dari kotaknya. Isi versi yang lebih pendek."),
+    "pesan_tempel": ("Pesan pertempuran", "Game menempelkan pesan ini langsung setelah nama tokoh/musuh. Tulis lanjutan "
+                     "kalimatnya dengan huruf kecil, mis. 'menyerang!' atau 'dikalahkan!', agar tampil 'Ria menyerang!'."),
+    "istilah_label": ("Istilah label di dialog", "Kalimat ini diisi Google/DeepL dan memuat istilah berkunci label. Pastikan "
+                      "kata itu diterjemahkan sesuai konteks, atau isi padanannya di Istilah (mis. kabur/lari)."),
 }
 
 

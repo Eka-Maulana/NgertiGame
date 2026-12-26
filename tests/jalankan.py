@@ -47,10 +47,16 @@ if jalan("tes_apk_stabil.py", os.path.join(kerja, "_apk_stabil"))[0]:
     sys.exit("GAGAL: tes_apk_stabil")
 if jalan("tes_porting_asli.py", os.path.join(kerja, "_porting_asli"))[0]:
     sys.exit("GAGAL: tes_porting_asli")
+if jalan("tes_godot_pck_tambahan.py", os.path.join(kerja, "_godot_pck"))[0]:
+    sys.exit("GAGAL: tes_godot_pck_tambahan")
 if jalan("tes_gambar_besar.py", os.path.join(kerja, "_gambar_besar"))[0]:
     sys.exit("GAGAL: tes_gambar_besar")
 if jalan("tes_lang_csv.py", os.path.join(kerja, "_lang_csv"))[0]:
     sys.exit("GAGAL: tes_lang_csv")
+if jalan("tes_pesan_tempur.py", os.path.join(kerja, "_pesan_tempur"))[0]:
+    sys.exit("GAGAL: tes_pesan_tempur")
+if jalan("tes_bahasa_campur.py", os.path.join(kerja, "_bahasa_campur"))[0]:
+    sys.exit("GAGAL: tes_bahasa_campur")
 if jalan("tes_inti_vn.py", os.path.join(kerja, "_inti_vn"))[0]:
     sys.exit("GAGAL: tes_inti_vn")
 if jalan("tes_renpy.py", os.path.join(kerja, "_renpy"))[0]:
@@ -97,10 +103,19 @@ if jalan("tes_bahasa_sumber.py", os.path.join(kerja, "_bahasa_sumber"))[0]:
     sys.exit("GAGAL: tes_bahasa_sumber")
 if jalan("tes_pencari_kunci.py", os.path.join(kerja, "_pencari_kunci"))[0]:
     sys.exit("GAGAL: tes_pencari_kunci")
+for _t in ("tes_ukuran_sama", "tes_jaga_otomatis", "tes_pemulih_macet", "tes_bahasa_ketat"):
+    if jalan(_t + ".py", os.path.join(kerja, "_" + _t))[0]:
+        sys.exit("GAGAL: " + _t)
 if jalan("tes_unity_kumpulan.py", os.path.join(kerja, "_unity_kumpulan"))[0]:
     sys.exit("GAGAL: tes_unity_kumpulan")
 if jalan("tes_unity_jenis.py", os.path.join(kerja, "_unity_jenis"))[0]:
     sys.exit("GAGAL: tes_unity_jenis")
+if jalan("tes_ai_pilah.py", os.path.join(kerja, "_ai_pilah"))[0]:
+    sys.exit("GAGAL: tes_ai_pilah")
+if jalan("tes_baca_menyeluruh.py", os.path.join(kerja, "_baca_menyeluruh"))[0]:
+    sys.exit("GAGAL: tes_baca_menyeluruh")
+if jalan("tes_alat_berkas.py", os.path.join(kerja, "_alat_berkas"))[0]:
+    sys.exit("GAGAL: tes_alat_berkas")
 if jalan("tes_layar_kosong.py", os.path.join(kerja, "_layar_kosong"))[0]:
     sys.exit("GAGAL: tes_layar_kosong")
 if jalan("tes_kirikiri_kag.py", os.path.join(kerja, "_kirikiri_kag"))[0]:

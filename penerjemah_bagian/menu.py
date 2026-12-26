@@ -373,13 +373,31 @@ def jalankan_semua(pr, tanya_kemas=True):
     if BERHENTI.is_set():                       # dihentikan pengguna: jangan lanjut Inject setengah jadi
         print("\nDihentikan sebelum Inject. Progres terjemahan tersimpan; jalankan lagi untuk melanjutkan.")
         return
+    mutu_oto = bentuk_oto = None
+    if SET.get("jaga_otomatis", True):
+        try:
+            mutu_oto = perbaiki_mutu_otomatis(pr)
+        except Exception as ex:
+            catat_galat_diam()
+            print(f"  [Info] Perbaikan mutu otomatis dilewati ({ex.__class__.__name__}).")
     UI.tahap(4, n, "Inject")
     pr.hasil_inject = None
     pr._jalankan_semua = True
     try:
         ok_inject = aksi_inject(pr)
+        if ok_inject and SET.get("jaga_otomatis", True):
+            try:
+                bentuk_oto = periksa_bentuk(pr)
+            except Exception as ex:
+                catat_galat_diam()
+                print(f"  [Info] Pemeriksaan bentuk dilewati ({ex.__class__.__name__}).")
     finally:
         pr._jalankan_semua = False
+    if SET.get("jaga_otomatis", True):
+        try:
+            laporan_otomatis(pr, mutu_oto, bentuk_oto)
+        except Exception:
+            catat_galat_diam()
     gagal = masalah_inject(pr, ok_inject)
     if apk and not gagal:
         UI.tahap(5, n, "Kemas APK")

@@ -185,6 +185,7 @@ def ai_palsu(prompt, sistem=None, *a, **kw):
     return asli_panggil(prompt, sistem, *a, **kw)
 
 
+P.SET["cek_pilih"] = False          # mekanisme cek penuh (mode Teliti); cek selektif diuji di tes_bahasa_campur
 P.panggil_ai = ai_palsu
 P.uji_pengecek = lambda pr_, es_, pola_, kandidat, bahasa: {p: skor_palsu[p] for p in kandidat}
 pr._tes_cek = True

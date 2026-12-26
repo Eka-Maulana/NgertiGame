@@ -56,6 +56,7 @@ public class Utama extends Activity {
 
     private void catat(String s) {
         if (s == null) return;
+        android.util.Log.w("NgertiGame", s);          // ikut tercatat Pencatat (Download/NgertiGame/log_<paket>.txt)
         synchronized (catatan) {
             if (catatan.size() >= 400) catatan.pollFirst();
             catatan.addLast(new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new java.util.Date()) + " " + s);

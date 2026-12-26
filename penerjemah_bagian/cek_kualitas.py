@@ -112,7 +112,11 @@ def prompt_cek(baris, cerita="", tokoh=(), istilah=(), draf=()):
         t += "TOKOH (asli -> penulisan | gender | gaya bicara):\n" + "\n".join(tk) + "\n\n"
     ist = istilah_relevan(teks + " " + " ".join(b[1] for b in baris), list(istilah)) if istilah else []
     if ist:
-        t += "ISTILAH WAJIB:\n" + "\n".join(f"{a} = {tr}" for a, tr in ist) + "\n\n"
+        t += ("ISTILAH WAJIB (LABEL = nama menu/perintah: di dialog boleh diterjemahkan sesuai konteks, jangan "
+              "dilaporkan):\n" + "\n".join(
+                  f"{a} = {tr}" if tr != a or jenis_istilah(a) == "penuh"
+                  else f"{a} (LABEL" + (f"; padanan: {' / '.join(padanan_istilah(a))}" if padanan_istilah(a) else "") + ")"
+                  for a, tr in ist) + "\n\n")
     draf = set(draf or ())
     if draf & {b[0] for b in baris}:
         t += ("Baris bertanda (draf mesin) diterjemahkan mesin tanpa konteks: periksa juga apakah kata ganti, sapaan, "
@@ -169,9 +173,11 @@ def saring_temuan(temuan, baris, istilah=()):
         else:
             sah = ok_a and ok_t
         if sah and kat == "nama_istilah":
-            dipakai = [(a, tr) for a, tr in istilah if tr and istilah_cocok(a, asli)]
+            dipakai = [(a, tr) for a, tr in istilah if tr and istilah_dipaksa(a, tr, asli, "dialog")]
             if dipakai and all(tr.lower() in tl.lower() for _, tr in dipakai):
                 sah = False                         # istilah sudah dipakai benar: tanda palsu
+            elif not dipakai and any(tr == a and istilah_cocok(a, asli) for a, tr in istilah):
+                sah = False                         # kunci label yang memang boleh diterjemahkan di dialog
         if sah and kat in ("kata_ganti", "kaku") and SET.get("pertahankan_sapaan", True) and hitung_sapaan(tl) \
                 and (hitung_sapaan(x.get("kutipan_terjemahan") or "") or RE_KELUH_SAPAAN.search(str(x.get("alasan") or ""))):
             sah = False                             # sapaan -san/-chan/Mr. yang sengaja dipertahankan, bukan kesalahan
@@ -448,16 +454,44 @@ def pengecek_tersimpan(pr, batch=False):
 # ---------- unit (bab) & potongan ----------
 def baris_dicek(e):
     t = (e.get("translation") or "").strip()
-    return (e.get("kind") in ("dialog", "pilihan") and t and t != (e.get("original") or "").strip()
+    # dialog/pilihan, ditambah teks menu/sistem pendek yang diisi Google/DeepL (ditandai 'dari mesin')
+    return ((e.get("kind") in ("dialog", "pilihan") or (e.get("sumber") == "mesin" and e.get("kind") in JENIS_PENDEK))
+            and t and t != (e.get("original") or "").strip()
             and not e.get("dilewati") and e.get("tanda") not in ("kunci", "ok") and not disetujui(e)
             and not e.get("dirujuk"))
 
 
-def unit_cek(es):
-    """Bab/adegan berurutan: 'grup' dari Ekstrak, atau file; lebih dari 1000 baris dipotong. -> [(kunci, [id])]"""
+SUMBER_CURIGA = ("mesin", "kamus_global", "kamus_lokal")
+
+
+def baris_curiga(e, ist=(), pola=None):
+    """Cek kualitas selektif: baris yang perlu dibaca pengecek AI. Hasil mesin, hasil kamus tanpa konteks, draf,
+    baris yang lolos dengan catatan di proses 1 (tidak selaras), dan baris yang ditandai aturan Cek mutu."""
+    if e.get("sumber") in SUMBER_CURIGA or e.get("draf_mesin") or e.get("cek_selaras") or e.get("disesuaikan"):
+        return True
+    if pola is not None:
+        try:
+            return bool(cek_mutu(e, ist or (), pola))
+        except Exception:
+            return False
+    return False
+
+
+def unit_cek(es, pilih=False, ist=(), pola=None):
+    """Bab/adegan berurutan: 'grup' dari Ekstrak, atau file; lebih dari 1000 baris dipotong. -> [(kunci, [id])]
+    pilih=True (cek selektif, mode Seimbang/Hemat): hanya baris curiga, masing-masing bersama 2 baris sebelum &
+    sesudahnya di adegan yang sama sebagai konteks; baris yang bersih tidak dikirim ke pengecek (hemat token)."""
+    ikut = None
+    if pilih:
+        ikut = set()
+        for i, e in enumerate(es):
+            if baris_dicek(e) and baris_curiga(e, ist, pola):
+                for j in range(max(0, i - 2), min(len(es), i + 3)):
+                    if es[j].get("file") == e.get("file") and baris_dicek(es[j]):
+                        ikut.add(j)
     unit, kini, kunci = [], [], None
     for i, e in enumerate(es):
-        if not baris_dicek(e):
+        if not baris_dicek(e) or (ikut is not None and i not in ikut):
             continue
         k = e.get("grup") or e.get("file") or ""
         if kini and (k != kunci or len(kini) >= CEK_UNIT_MAKS):
@@ -505,7 +539,13 @@ def cek_kualitas(pr, paksa_ulang=False):
         i = per_kunci.get(k)
         if i is not None and t.get("sidik") == _sidik_baris(es[i].get("translation")) and t.get("kat") in KATEGORI_CEK:
             tertunda[i] = (t["kat"], t.get("al", ""), t.get("pid", ""))
-    units = unit_cek(es)
+    ist0 = ISTILAH or baca_istilah(pr)
+    units = unit_cek(es, bool(SET.get("cek_pilih")), ist0, pola)
+    if SET.get("cek_pilih"):
+        n_semua = sum(1 for e in es if baris_dicek(e))
+        n_cek = sum(len(ids) for _k, ids in units)
+        if n_semua:
+            print(f"  [Cek kualitas] selektif: {n_cek} dari {n_semua} baris dibaca pengecek (baris curiga + konteksnya).")
     potongan = []
     for kunci, ids in units:
         for k in range(0, len(ids), CEK_UKURAN):
@@ -756,6 +796,10 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
             simpan_teks(pr, d_baru)
             print(f"  [Cek kualitas] {len(dijaga)} baris tetap memakai terjemahan lama karena terjemahan ulangnya "
                   "membuang sapaan (-san/-chan/Mr./Ms.).")
+        n_kembar = samakan_kembar(baru, {i: lama[i] for i in ulang})
+        if n_kembar:
+            simpan_teks(pr, d_baru)
+            print(f"  [Cek kualitas] {n_kembar} baris kembar (kalimat & pembicara sama) ikut memakai terjemahan ulangnya.")
         for i, (kat, al, pid) in hasil.items():
             if i not in lama or KATEGORI_CEK[kat] == "ringan":
                 continue
@@ -781,6 +825,56 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
     for kp, pid, n in ditahan:
         print(f"  [Cek] potongan {kp} DITAHAN: {pid} menandai {n} baris (> 30%). Tidak diterjemahkan ulang; periksa sendiri.")
     return {"ditandai": len(hasil), "ulang": len(ulang), "ringan": ringan, "ditahan": len(ditahan), "habis": sorted(habis)}
+
+
+def _tetangga(es, k, arah):
+    f = es[k].get("file")
+    for j in range(k + arah, k + 4 * arah, arah):
+        if not 0 <= j < len(es) or es[j].get("file") != f:
+            return ""
+        if (es[j].get("original") or "").strip():
+            return es[j]["original"].strip()
+    return ""
+
+
+def adegan_mirip(es, i, j):
+    """Dua salinan kalimat yang sama berada di adegan serupa: satu bab/grup yang sama, berdekatan di file yang sama,
+    atau baris sebelum/sesudahnya sama. Salinan di adegan lain dibiarkan (arti & nadanya bisa beda)."""
+    a, b = es[i], es[j]
+    if a.get("grup") and a.get("grup") == b.get("grup") and a.get("file") == b.get("file"):
+        return True
+    if a.get("file") == b.get("file") and abs(i - j) <= 40:
+        return True
+    sb, ss = _tetangga(es, i, -1), _tetangga(es, i, 1)
+    return bool((sb and sb == _tetangga(es, j, -1)) or (ss and ss == _tetangga(es, j, 1)))
+
+
+def samakan_kembar(es, lama):
+    """Terjemahan ulang satu baris (cek kualitas / pass kedua) ikut dipakai salinannya: kalimat asli & pembicara sama
+    dan terjemahannya masih versi lama yang sama. Dulu hanya baris yang ditandai yang berubah, jadi kalimat yang sama
+    tampil dengan dua terjemahan (aku/Anda bercampur). Suntingan manual & baris yang dinilai tidak disentuh. -> jumlah"""
+    n = 0
+    kunci = lambda x: (x["original"].strip(), (x.get("pembicara") or "").strip())
+    dicari = {kunci(es[i]) for i in lama if i < len(es)}
+    peta = {}
+    for j, x in enumerate(es):
+        if j not in lama and kunci(x) in dicari:
+            peta.setdefault(kunci(x), []).append(j)
+    for i, tl_lama in lama.items():
+        if i >= len(es):
+            continue
+        e = es[i]
+        baru = (e.get("translation") or "").strip()
+        if not baru or baru == (tl_lama or "").strip():
+            continue
+        for j in peta.get(kunci(e), ()):
+            x = es[j]
+            if (x.get("translation") or "").strip() != (tl_lama or "").strip() or x.get("sumber") == "manual" \
+                    or x.get("kamus") or x.get("tanda") in ("kunci", "ok") or not adegan_mirip(es, i, j):
+                continue
+            x["translation"], x["sumber"] = e["translation"], "kembar"
+            n += 1
+    return n
 
 
 def _file_batch_cek(pr):

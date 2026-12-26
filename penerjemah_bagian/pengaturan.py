@@ -44,6 +44,7 @@ DEFAULT = {
     "rantai_berurutan": True,     # tiap pekerja mengerjakan satu potongan cerita bersambung, batch demi batch
     "suhu_terjemah": 0.15,
     "maks_kalimat_mirip": 5,      # contoh kalimat mirip per batch (hanya dari game ini)
+    "cek_pilih": True,            # cek kualitas selektif: pengecek hanya membaca baris curiga + konteksnya (Teliti: semua)
     "cek_selaras": True,          # tolak & ulang terjemahan yang panjangnya jauh beda / tanya hilang / istilah wajib hilang
     "mode_hemat_batch": False,    # Gemini Batch API: semua permintaan dikirim sekaligus, biaya ±50%, hasil diambil belakangan (s/d 24 jam)
     "mode_mesin": "ai",           # ai | cadangan (sisa yang gagal/kuota habis diisi Google/DeepL) | campur (teks pendek menu/item lewat Google/DeepL)
@@ -71,6 +72,10 @@ DEFAULT = {
     "unity_ui_toolkit": True,          # Unity UI Toolkit: teks di UXML/USS (file lepas, TextAsset, VisualTreeAsset)
     "unity_deteksi_xor": True,         # Unity: buka metadata IL2CPP / bundle yang di-XOR kunci 1..4 byte (di memori saja)
     "unity_pindai_bernama": True,      # Unity Mono: MonoBehaviour tanpa typetree dibaca per nama field dari DLL
+    "unity_ukuran_sama": True,          # Unity: bundle hasil Inject dibuat berukuran sama persis dengan aslinya
+    "pencatat_log": True,               # APK hasil: game menulis log crash/macet ke Download/NgertiGame sendiri
+    "jaga_otomatis": True,              # Terjemahkan otomatis: perbaiki mutu & periksa bentuk sendiri, lalu ringkasan
+    "saring_pengenal": True,            # nama variabel/path/kunci (UI/BacklogUI, bg_01, playerName) tidak pernah diterjemahkan
     "unity_inject_hemat_memori": True,  # Unity: bundle besar diinject per file serial (hindari MemoryError di HP)
     "unity_hemat_memori_mb": 48,        # ukuran bundle (MB) mulai memakai cara hemat memori
     "unity_addressables_crc": True,    # Unity: nolkan CRC bundle di katalog Addressables (.json/.bin) saat bundle diubah
@@ -81,6 +86,8 @@ DEFAULT = {
     "unity_streaming_assets": True,    # Unity: file teks di StreamingAssets (.json/.csv/.xml/.txt/.bytes/...), encoding dipertahankan
     "godot_semua_bahasa": True,        # Godot: tabel terjemahan bahasa lain ikut diisi (game ikut bahasa HP / pilihan bahasa)
     "unity_teks_kode": True,      # Unity IL2CPP: ambil kalimat dari string literal global-metadata.dat (teks di kode)
+    "ai_pilah": True,             # Unity & Godot: AI menilai per jalur field mana kalimat & mana kode (dua penilai, ragu = lewati)
+    "ai_pilah_yakin": 80,         # AI pilah: batas yakin (0-100) penilai pertama sebelum minta pendapat model kedua
     "verifikasi_pasca_kompilasi": True,  # cek APK hasil (perataan .so/arsc, tanda tangan) setelah dibuat
     "batas_ruang_kosong_gb": 2.0,  # peringatan bila sisa ruang setelah proses besar di bawah angka ini (GB)
     "auto_arsip_proyek_hari": 30,  # proyek tidak disentuh lebih dari N hari dengan progres < 10% = terbengkalai
@@ -179,21 +186,23 @@ def perbarui_daftar_model(st):
 # ---------- Mode terjemahan: satu pilihan yang mengatur setelan yang saling terkait, jadi tidak pernah bentrok ----------
 MODE_TL = {
     "cepat": {"gerbang_batch": "longgar", "mode_mesin": "ai", "mode_hemat_batch": False, "cek_kualitas": "mati",
-              "pengecek_awal": False},
+              "pengecek_awal": False, "cek_pilih": False},
     "seimbang": {"gerbang_batch": "longgar", "mode_mesin": "cadangan", "mode_hemat_batch": False,
-                 "cek_kualitas": "otomatis", "pengecek_awal": True},
+                 "cek_kualitas": "otomatis", "pengecek_awal": True, "cek_pilih": True},
     "teliti": {"gerbang_batch": "ketat", "mode_mesin": "ai", "mode_hemat_batch": False, "cek_kualitas": "otomatis",
-               "pengecek_awal": True},
+               "pengecek_awal": True, "cek_pilih": False},
     "hemat": {"gerbang_batch": "longgar", "mode_mesin": "campur", "mode_hemat_batch": True, "cek_kualitas": "otomatis",
-              "pengecek_awal": True},
+              "pengecek_awal": True, "cek_pilih": True},
 }
 KET_MODE_TL = {
     "cepat": "Hanya AI, tanpa uji awal dan tanpa cek kualitas. Untuk mencoba game dengan cepat.",
-    "seimbang": "Uji ~100 baris awal untuk memilih pengecek, lalu cek kualitas. Kalimat pendek kembar dan baris yang "
-                "gagal diisi Google/DeepL lebih dulu, lalu ikut dicek AI.",
-    "teliti": "Seperti Seimbang tapi gerbang Ketat dan tanpa Google/DeepL. Untuk game yang kodenya rumit.",
-    "hemat": "Menu/item pendek dan kalimat kembar lewat Google/DeepL; blok awal diterjemahkan biasa untuk memilih "
-             "pengecek, sisanya lewat Gemini Batch (bila ada key Gemini) lalu dicek.",
+    "seimbang": "Dialog diterjemahkan AI dengan konteks. Menu, nama item, dan teks sistem pendek lewat Google/DeepL "
+                "dengan istilah dilindungi. Lalu cek kualitas selektif: hasil mesin & baris curiga dibaca pengecek AI.",
+    "teliti": "Semua teks lewat AI dengan gerbang Ketat, lalu semua dialog dicek. Tanpa Google/DeepL. Paling teliti, "
+              "paling boros kuota.",
+    "hemat": "Dengan key Gemini yang mendukung Batch: semua teks lewat Gemini Batch (biaya ±50%) dalam beberapa "
+             "gelombang agar konteks tetap terbawa, lalu dicek; hasil bisa baru siap beberapa jam. Tanpa Batch: menu/item "
+             "pendek lewat Google/DeepL, dialog tetap AI.",
 }
 NAMA_MODE_TL = {"cepat": "Cepat", "seimbang": "Seimbang", "teliti": "Teliti", "hemat": "Hemat kuota"}
 # yang boleh diubah sendiri di bagian Lanjutan (label mode jadi "(diubah)"); sisanya selalu ikut mode
