@@ -189,10 +189,10 @@ MODE_TL = {
 }
 KET_MODE_TL = {
     "cepat": "Hanya AI, tanpa uji awal dan tanpa cek kualitas. Untuk mencoba game dengan cepat.",
-    "seimbang": "Uji ~100 baris awal untuk memilih pengecek, lalu cek kualitas. Kalimat pendek kembar dan baris yang "
-                "gagal diisi Google/DeepL lebih dulu, lalu ikut dicek AI.",
+    "seimbang": "Semua teks diterjemahkan AI dengan konteks, lalu cek kualitas. Google/DeepL hanya mengisi baris yang "
+                "tetap gagal diterjemahkan AI (mis. kuota habis), lalu ikut dicek.",
     "teliti": "Seperti Seimbang tapi gerbang Ketat dan tanpa Google/DeepL. Untuk game yang kodenya rumit.",
-    "hemat": "Menu/item pendek dan kalimat kembar lewat Google/DeepL; blok awal diterjemahkan biasa untuk memilih "
+    "hemat": "Menu/item pendek lewat Google/DeepL; dialog tetap AI. Blok awal diterjemahkan biasa untuk memilih "
              "pengecek, sisanya lewat Gemini Batch (bila ada key Gemini) lalu dicek.",
 }
 NAMA_MODE_TL = {"cepat": "Cepat", "seimbang": "Seimbang", "teliti": "Teliti", "hemat": "Hemat kuota"}

@@ -310,10 +310,7 @@ def kunci_istilah(teks, daftar, ist):
     for a, t in istilah_relevan(teks, ist, 40):
         if not HURUF.search(a) or not str(t).strip():
             continue
-        if re.search(r"[A-Za-z0-9]", a):
-            r = re.compile(r"(?<![A-Za-z0-9{])" + re.escape(a) + r"(?![A-Za-z0-9}])", re.I)
-        else:
-            r = re.compile(re.escape(a))
+        r = pola_istilah(a, kurung=True) if re.search(r"[A-Za-z0-9]", a) else re.compile(re.escape(a))
 
         def ganti(_m, t=t):
             daftar.append(t)
@@ -786,9 +783,9 @@ def kembar_dengan_mesin(pr):
             continue
         if kd in JENIS_PENDEK and _vis_len(o) <= KEMBAR_PENDEK_MENU:
             jenis = "menu"
-        elif kd in ("dialog", "pilihan") and _vis_len(o) <= KEMBAR_PENDEK_DIALOG:
-            jenis = "dialog"
         else:
+            # dialog/pilihan tidak lagi dibuat draf mesin: tanpa konteks & pembicara hasilnya kaku dan kata gantinya
+            # bertabrakan dengan baris sekitarnya; AI sendiri sudah menerjemahkan kalimat kembar sekali lalu menyalinnya
             continue
         mt = lindungi(o, pola_l)[0]
         if not HURUF.search(re.sub(r"\{\d+\}", "", mt)):
@@ -1284,14 +1281,28 @@ def istilah_cocok(a, teks):
     a = (a or "").strip()
     if not a or (len(a) == 1 and JP.search(a)):
         return False
-    r = _RE_ISTILAH.get(a)
+    return pola_istilah(a).search(teks) is not None
+
+
+def pola_istilah(a, kurung=False):
+    """Regex satu istilah. Istilah Latin berhuruf besar di depan (nama, item, skill: 'Escape', 'Attack') hanya cocok
+    bila ditulis berhuruf besar juga ('Escape'/'ESCAPE'), bukan kata biasa di tengah kalimat ('wanted to escape'):
+    dulu dicocokkan tanpa memedulikan huruf besar, jadi kata biasa ikut dipaksa 'tetap seperti aslinya' atau diganti
+    terjemahan istilah. kurung=True: '{'/'}' juga dianggap batas (token mesin)."""
+    k = (a, kurung)
+    r = _RE_ISTILAH.get(k)
     if r is None:
         if re.search(r"[A-Za-z0-9]", a):
-            r = re.compile(r"(?<![A-Za-z0-9])" + re.escape(a) + r"(?![A-Za-z0-9])", re.I)
+            kiri, kanan = ("(?<![A-Za-z0-9{])", "(?![A-Za-z0-9}])") if kurung else ("(?<![A-Za-z0-9])", "(?![A-Za-z0-9])")
+            if re.match(r"[A-Z]", a) and not a.isupper():
+                inti = "(?:" + re.escape(a[0]) + "(?i:" + re.escape(a[1:]) + ")|" + re.escape(a.upper()) + ")"
+                r = re.compile(kiri + inti + kanan)
+            else:
+                r = re.compile(kiri + re.escape(a) + kanan, re.I)
         else:
             r = re.compile(re.escape(a), re.I)
-        _RE_ISTILAH[a] = r
-    return r.search(teks) is not None
+        _RE_ISTILAH[k] = r
+    return r
 
 
 _AC_CACHE = {}

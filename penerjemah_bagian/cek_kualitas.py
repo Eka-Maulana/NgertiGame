@@ -756,6 +756,10 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
             simpan_teks(pr, d_baru)
             print(f"  [Cek kualitas] {len(dijaga)} baris tetap memakai terjemahan lama karena terjemahan ulangnya "
                   "membuang sapaan (-san/-chan/Mr./Ms.).")
+        n_kembar = samakan_kembar(baru, {i: lama[i] for i in ulang})
+        if n_kembar:
+            simpan_teks(pr, d_baru)
+            print(f"  [Cek kualitas] {n_kembar} baris kembar (kalimat & pembicara sama) ikut memakai terjemahan ulangnya.")
         for i, (kat, al, pid) in hasil.items():
             if i not in lama or KATEGORI_CEK[kat] == "ringan":
                 continue
@@ -781,6 +785,34 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
     for kp, pid, n in ditahan:
         print(f"  [Cek] potongan {kp} DITAHAN: {pid} menandai {n} baris (> 30%). Tidak diterjemahkan ulang; periksa sendiri.")
     return {"ditandai": len(hasil), "ulang": len(ulang), "ringan": ringan, "ditahan": len(ditahan), "habis": sorted(habis)}
+
+
+def samakan_kembar(es, lama):
+    """Terjemahan ulang satu baris (cek kualitas / pass kedua) ikut dipakai salinannya: kalimat asli & pembicara sama
+    dan terjemahannya masih versi lama yang sama. Dulu hanya baris yang ditandai yang berubah, jadi kalimat yang sama
+    tampil dengan dua terjemahan (aku/Anda bercampur). Suntingan manual & baris yang dinilai tidak disentuh. -> jumlah"""
+    n = 0
+    kunci = lambda x: (x["original"].strip(), (x.get("pembicara") or "").strip())
+    dicari = {kunci(es[i]) for i in lama if i < len(es)}
+    peta = {}
+    for j, x in enumerate(es):
+        if j not in lama and kunci(x) in dicari:
+            peta.setdefault(kunci(x), []).append(j)
+    for i, tl_lama in lama.items():
+        if i >= len(es):
+            continue
+        e = es[i]
+        baru = (e.get("translation") or "").strip()
+        if not baru or baru == (tl_lama or "").strip():
+            continue
+        for j in peta.get(kunci(e), ()):
+            x = es[j]
+            if (x.get("translation") or "").strip() != (tl_lama or "").strip() or x.get("sumber") == "manual" \
+                    or x.get("kamus") or x.get("tanda") in ("kunci", "ok"):
+                continue
+            x["translation"], x["sumber"] = e["translation"], "kembar"
+            n += 1
+    return n
 
 
 def _file_batch_cek(pr):

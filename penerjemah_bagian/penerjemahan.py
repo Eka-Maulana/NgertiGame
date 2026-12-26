@@ -113,6 +113,32 @@ def istilah_tetap_utuh(asli, istilah):
     return bool(o) and any(t == a and a.strip() == o for a, t in istilah or ())
 
 
+RE_KOTAK_AWAL = re.compile(r"^(\s*(?:【[^】\n]{1,30}】|［[^］\n]{1,30}］)[ \t]*\n)")
+_KUTIP = {"“": "”", "「": "」", "『": "』", '"': '"', "«": "»"}
+
+
+def jaga_kotak_nama(entries):
+    """Baris yang diawali kotak nama di teksnya sendiri ('【Ria】' lalu pindah baris) wajib tetap memakainya di
+    terjemahan, begitu juga tanda kutip pembuka/penutupnya. Kadang AI/kamus hanya membalas isinya ('......Ah......Umm'),
+    sehingga nama hilang di game. -> jumlah baris yang dipulihkan."""
+    n = 0
+    for e in entries:
+        o, tl = e.get("original") or "", e.get("translation") or ""
+        m = RE_KOTAK_AWAL.match(o)
+        if not m or not tl.strip() or tl.strip() == o.strip() or e.get("sumber") == "manual":
+            continue
+        kotak = m.group(1).strip()
+        if tl.lstrip().startswith(kotak):
+            continue
+        isi_o, isi_t = o[m.end():].strip(), tl.strip()
+        buka = isi_o[:1]
+        if buka in _KUTIP and isi_o.endswith(_KUTIP[buka]) and isi_t[:1] not in _KUTIP and isi_t[:1] not in "“”「」『』\"'":
+            isi_t = buka + isi_t + _KUTIP[buka]
+        e["translation"] = m.group(1) + isi_t
+        n += 1
+    return n
+
+
 def tandai_lain(entries, pola, bahasa=None):
     """Tandai entri yang terjemahannya masih sama dengan asli DAN berbahasa lain (bukan bahasa sumber).
     Entri bertanda 'lain' tidak diulang di menu 2 dan tidak dihitung 'sama dengan asli'.
@@ -846,9 +872,9 @@ def terjemah(pr, paksa=None, alasan=None):
     bila gagal, terjemahan lama dipertahankan. alasan={id: [kode mutu]} dikirim sebagai petunjuk ke AI."""
     lama = {}
     mode_m = SET.get("mode_mesin", "ai") if paksa is None and not getattr(pr, "_proxy", False) and ada_teks(pr) else "ai"
-    if mode_m in ("cadangan", "campur"):
+    if mode_m == "campur":
         try:
-            kembar_dengan_mesin(pr)       # kalimat pendek kembar: mesin sekali, disalin; dialog = draf untuk proses 2
+            kembar_dengan_mesin(pr)       # Hemat kuota: menu/item pendek kembar lewat mesin sekali, lalu disalin
         except Exception as ex:
             print(f"[Mesin] kalimat kembar dilewati: {ex}")
     if mode_m == "campur":
@@ -888,6 +914,12 @@ def terjemah(pr, paksa=None, alasan=None):
             print(f"[Cek kualitas] dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
     if paksa is None and not getattr(pr, "_proxy", False):
         terjemah_tinjau(pr)            # entri tinjau.json yang sudah disetujui (boleh: true)
+    if ada_teks(pr) and not getattr(pr, "_proxy", False):
+        data = muat_teks(pr)
+        n_kotak = jaga_kotak_nama(data["entries"])
+        if n_kotak:
+            simpan_teks(pr, data)
+            print(f"[Info] {n_kotak} baris yang kehilangan kotak nama (【Nama】) dipulihkan.")
     if paksa is None and KOLAM is not None:
         KOLAM.cadangan_cek = set()     # penyisihan pengecek hanya untuk proses ini; Poles & bantu editor boleh memakainya
 

@@ -106,4 +106,42 @@ assert es["terms/commands/2"].get("tl_ai") == "ID Attack" or es["terms/commands/
 assert es["terms/messages/victory"]["translation"] == "ID %1 wins!", es["terms/messages/victory"]
 assert "Attack" in dikirim and not any(e.get("lain") for e in es.values())
 print("  ok: tanda lama yang keliru dilepas, teksnya diterjemahkan lagi")
+# 4. istilah berhuruf besar hanya cocok bila ditulis berhuruf besar: kata biasa di kalimat tidak dipaksa
+ist = [("Escape", "Escape"), ("Attack", "Serangan"), ("kun", "kun")]
+assert P.istilah_cocok("Escape", "Escape") and not P.istilah_cocok("Escape", "Ria wanted to escape.")
+assert P.istilah_cocok("Escape", "ESCAPE!") and P.istilah_cocok("kun", "Taro-kun")
+assert not P.istilah_relevan("Ria wanted to escape from the attack.", ist)
+assert P.cek_selaras_batch({1: ("Ria wanted to escape.", "Ria ingin kabur.")}, ist) == {}
+assert P.cek_selaras_batch({1: ("Use Escape now.", "Pakai Kabur sekarang.")}, ist), "istilah tetap berhuruf besar tetap dijaga"
+assert P.kunci_istilah("Ria wanted to escape. Escape!", [], ist) == "Ria wanted to escape. {1}!"
+print("  ok: istilah 'Escape = =' tidak lagi memaksa kata biasa 'escape' tetap Inggris")
+
+# 5. mode Seimbang: kalimat dialog kembar tidak lagi diisi mesin sebelum AI (konteks & kata ganti dari AI)
+assert P.MODE_TL["seimbang"]["mode_mesin"] == "cadangan"
+d5 = os.path.join(R, "Game5", "www", "data")
+shutil.copytree(os.path.join(R, "Game"), os.path.join(R, "Game5"), ignore=shutil.ignore_patterns("_*"))
+ce = [None, {"id": 1, "name": "a", "list": [{"code": 101, "parameters": ["", 0, 0, 2]},
+                                           {"code": 401, "parameters": ["「はい」"]},
+                                           {"code": 101, "parameters": ["", 0, 0, 2]},
+                                           {"code": 401, "parameters": ["「はい」"]}, {"code": 0, "parameters": []}]}]
+json.dump(ce, open(os.path.join(d5, "CommonEvents.json"), "w"))
+mesin[:] = []
+salin["aktif"] = False
+pr5 = P.siapkan_game(os.path.join(R, "Game5"))
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_ekstrak(pr5)
+    P.terjemah(pr5)
+assert not any("「はい」" in t for _s, ts in mesin for t in ts), mesin
+print("  ok: dialog kembar diterjemahkan AI, bukan draf Google/DeepL")
+
+# 6. terjemahan ulang cek kualitas dipakai juga oleh salinannya; kotak nama yang hilang dipulihkan
+es6 = [{"original": "「はい」", "pembicara": "Ria", "translation": "Ya, Tuan."},
+       {"original": "「はい」", "pembicara": "Ria", "translation": "Baik."},
+       {"original": "「はい」", "pembicara": "Aru", "translation": "Baik."},
+       {"original": "「はい」", "pembicara": "Ria", "translation": "Baik.", "sumber": "manual"}]
+assert P.samakan_kembar(es6, {0: "Baik."}) == 1
+assert es6[1]["translation"] == "Ya, Tuan." and es6[2]["translation"] == "Baik." and es6[3]["translation"] == "Baik."
+es7 = [{"original": "【Ria】\n“......Ah......Umm”", "translation": "......Ah......Umm"}]
+assert P.jaga_kotak_nama(es7) == 1 and es7[0]["translation"] == "【Ria】\n“......Ah......Umm”", es7
+print("  ok: salinan kalimat ikut terjemahan ulang; kotak nama 【Ria】 dipulihkan")
 print("LULUS tes_bahasa_campur")

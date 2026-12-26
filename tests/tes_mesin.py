@@ -100,23 +100,23 @@ K.clear()
 P.terjemah_mesin_teks(["回復"], pola, "deepl", sumber="Jepang", jenis=["database"], konteks="menu")
 assert K[-1][0] == "deepl" and K[-1][3] == "menu", K
 
-# 5b. kalimat pendek kembar: mesin sekali, disalin; dialog jadi draf, menu langsung dipakai
+# 5b. kalimat pendek kembar (mode Hemat): menu mesin sekali lalu disalin; dialog TIDAK dibuat draf mesin (dikerjakan AI)
 K.clear()
 with contextlib.redirect_stdout(io.StringIO()):
     n_menu, n_draf = P.kembar_dengan_mesin(pr)
 es = P.muat_entries(pr)["entries"]
 hai = [e for e in es if e["original"] in ("はい。", "はい")]
 yak = [e for e in es if e["original"] == "薬草"]
-assert n_menu >= 2 and n_draf == 2, (n_menu, n_draf)
-assert all(e["sumber"] == "mesin" and e.get("draf_mesin") and e["translation"] for e in hai), hai
+assert n_menu >= 2 and n_draf == 0, (n_menu, n_draf)
+assert all(not e["translation"] and not e.get("draf_mesin") for e in hai), hai
 assert all(e["sumber"] == "mesin" and not e.get("draf_mesin") and e["translation"].startswith("[MT]") for e in yak), yak
 dikirim = [x for k in K for x in k[1]]
-assert dikirim.count("薬草") == 1 and len([x for x in dikirim if x.startswith("はい")]) == 1, dikirim
+assert dikirim.count("薬草") == 1 and not [x for x in dikirim if x.startswith("はい")], dikirim
 assert not any(e["translation"] for e in es if e["original"] == "手紙")     # tidak kembar: tidak disentuh di sini
 # proses 2: baris draf diberi tanda untuk pengecek
 pc = P.prompt_cek([(7, "ボブ", "はい。", "Ya."), (8, "", "x", "y")], draf=[7])
 assert "7 | ボブ (draf mesin) |" in pc and "8 | - |" in pc and "gaya bicaranya" in pc, pc
-e0 = dict(hai[0]); P._lepas_meta(e0)
+e0 = dict(hai[0], draf_mesin=True); P._lepas_meta(e0)
 assert "draf_mesin" not in e0                    # diterjemahkan ulang AI: tanda draf dilepas
 
 # 6. isi_dengan_mesin: kalimat terbelah antar-entri dikirim sekali lalu dibagi; nama dikunci; menu pendek
