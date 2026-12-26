@@ -660,8 +660,9 @@ def isi_dengan_mesin(pr, kind_pendek=False):
                 or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
                 or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
             continue
-        if kind_pendek and not (e.get("kind") in ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
-                                and _vis_len(o) <= 24 and "\n" not in o.strip()):
+        if kind_pendek and (pesan_tempur_mv(e) or not (e.get("kind") in ("database", "sistem", "nama", "ui", "menu", "tabel",
+                                                                                "tombol")
+                                                       and _vis_len(o) <= 24 and "\n" not in o.strip())):
             continue
         pilih.append(i)
     if not pilih:
@@ -757,6 +758,8 @@ def kembar_dengan_mesin(pr):
                 or "\n" in o.strip() or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
             continue
         kd = e.get("kind")
+        if pesan_tempur_mv(e):           # pesan pertempuran butuh konteks (ditempel ke nama): dikerjakan AI
+            continue
         if kd in JENIS_PENDEK and _vis_len(o) <= KEMBAR_PENDEK_MENU:
             jenis = "menu"
         elif kd in ("dialog", "pilihan") and _vis_len(o) <= KEMBAR_PENDEK_DIALOG:
@@ -1433,6 +1436,8 @@ def cek_mutu(e, istilah, pola, sjis=False):
             f.append("inggris")
     elif terlihat_inggris(st) and not (terlihat_inggris(so) and not JP.search(so) and perlu_ulang(e, pola) is False):
         f.append("inggris")
+    if pesan_tempur_mv(e) == "tempel" and re.match(r"\s*[A-ZÀ-Ý]", t):
+        f.append("pesan_tempel")
     n = 0
     for a, tr in istilah:
         if istilah_cocok(a, o) and tr.strip() and not istilah_cocok(tr, t) and tr.strip().lower() not in t.lower():

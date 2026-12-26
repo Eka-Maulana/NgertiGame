@@ -587,7 +587,9 @@ HINT_MUTU = {"halus": "perhalus agar lebih natural & tepat konteks",
              "terpotong": "akhir kalimat terpotong; selesaikan kalimatnya",
              "sisa_ai": "jangan menambah komentar, nomor, atau format",
              "sama": "belum diterjemahkan",
-             "istilah": "pakai istilah wajib persis"}
+             "istilah": "pakai istilah wajib persis",
+             "pesan_tempel": "pesan ini ditempel langsung setelah nama tokoh/musuh: tulis lanjutan kalimat berhuruf "
+                             "kecil, mis. 'menyerang!', 'dikalahkan!', 'terkena racun!' (bukan 'Serang!')"}
 
 
 def kunci_kembar(e):
@@ -1256,6 +1258,18 @@ def _terjemah(pr, paksa, alasan, lama):
             t += ("TERJEMAHAN SEBELUMNYA BERMASALAH, perbaiki (ID: masalah):\n" +
                   "\n".join(f"{i}: " + "; ".join(HINT_MUTU.get(k.split(":")[0], k) for k in alasan[i])
                             for i in ids if i in alasan and i not in halus) + "\n\n")
+        tempel = [i for i in ids if pesan_tempur_mv(entries[i]) == "tempel"]
+        pola_t = [i for i in ids if pesan_tempur_mv(entries[i]) == "pola"]
+        if tempel:
+            t += ("PESAN PERTEMPURAN (ID " + ", ".join(map(str, tempel)) + "): game menempelkan teks ini LANGSUNG di "
+                  "belakang nama tokoh/musuh (Ria + pesan). Tulis sebagai lanjutan kalimat: kata kerja/keterangan "
+                  "berhuruf kecil, sesuai subjek di depannya. Contoh: 'Attack!' / 'の攻撃！' -> 'menyerang!', 'Defeated!' "
+                  "/ 'は倒れた！' -> 'dikalahkan!', 'Poisoned!' -> 'terkena racun!'. Jangan tulis perintah ('Serang!') "
+                  "atau nama.\n\n")
+        if pola_t:
+            t += ("PESAN SISTEM/PERTEMPURAN (ID " + ", ".join(map(str, pola_t)) + "): %1 = nama tokoh/musuh, %2/%3 = angka "
+                  "atau istilah (HP, MP). Terjemahkan jadi kalimat utuh yang wajar dan salin %1 %2 %3 persis, mis. "
+                  "'%1 takes %2 damage!' -> '%1 menerima %2 kerusakan!', '%1の反撃！' -> '%1 melakukan serangan balik!'.\n\n")
         if any(entries[i].get("kind") in KIND_TINJAU_AI for i in ids):
             t += ("CATATAN: sebagian baris berasal dari komentar, kode skrip, atau parameter plugin. Terjemahkan HANYA kata yang tampil ke pemain; "
                   "jangan ubah nama fungsi/variabel, angka, tanda kurung, titik koma, atau tanda kutip.\n\n")

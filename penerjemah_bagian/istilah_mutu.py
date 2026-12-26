@@ -16,6 +16,8 @@ LABEL_MUTU = {
     "kode_rusak": "kode kontrol rusak (mis. '\\ C[2]', 'C[2]' tanpa \\, atau ￥/＼ lebar): game bisa menampilkannya mentah",
     "tag_timpang": "tag pembuka/penutup tidak seimbang (mis. <b> tanpa </b>, {i} tanpa {/i}) padahal di asli seimbang",
     "sjis": "ada huruf yang tidak ada di Shift-JIS (mis. emoji, ✓, —): di game ini akan tampil sebagai '?'",
+    "pesan_tempel": "pesan pertempuran ditempel langsung setelah nama (mis. 'Ria' + pesan): tulis sebagai lanjutan "
+                    "kalimat berhuruf kecil, mis. 'menyerang!' atau 'dikalahkan!', bukan 'Serang!'",
 }
 ISTILAH = []
 
@@ -146,6 +148,8 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
     "sjis": ("Huruf tak didukung game", "Game ini hanya bisa menampilkan huruf Shift-JIS. Emoji, ✓ atau — akan tampil "
              "sebagai '?'. Ganti dengan huruf biasa."),
     "ui": ("Teks menu terlalu lebar", "Kata di menu/tombol lebih lebar dari kotaknya. Isi versi yang lebih pendek."),
+    "pesan_tempel": ("Pesan pertempuran", "Game menempelkan pesan ini langsung setelah nama tokoh/musuh. Tulis lanjutan "
+                     "kalimatnya dengan huruf kecil, mis. 'menyerang!' atau 'dikalahkan!', agar tampil 'Ria menyerang!'."),
 }
 
 

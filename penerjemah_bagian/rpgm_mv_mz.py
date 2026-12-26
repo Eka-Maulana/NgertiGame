@@ -9,6 +9,34 @@ FILE_DB = ["Actors", "Classes", "Skills", "Items", "Weapons", "Armors", "Enemies
 ABAIKAN_JSON = {"animations.json", "mapinfos.json", "tilesets.json"}
 
 
+RE_PESAN_TEMPEL = re.compile(r"^\d+/message[1-4]$")
+
+
+def pesan_tempur_mv(e):
+    """Pesan pertempuran RPG Maker MV/MZ:
+    'tempel' = message1/2 skill & item, message1-4 status TANPA %1: game menempelkannya langsung di belakang nama
+               (Ria + 'の攻撃！'), jadi terjemahan harus lanjutan kalimat berawalan spasi (' menyerang!');
+    'pola'   = pesan berformat %1/%2 (System.json terms/messages, atau skill/status MZ): kalimat utuh dengan %n.
+    None untuk teks lain."""
+    f = (e.get("file") or "").rsplit("/", 1)[-1].lower()
+    p = str(e.get("path") or "")
+    o = e.get("original") or ""
+    if f in ("skills.json", "items.json", "states.json") and RE_PESAN_TEMPEL.match(p) \
+            and (f == "states.json" or p.endswith(("message1", "message2"))):
+        return "pola" if re.search(r"%\d", o) else "tempel"
+    if f == "system.json" and p.startswith("terms/messages/") and re.search(r"%\d", o):
+        return "pola"
+    return None
+
+
+def rapikan_pesan_tempel(e, tl):
+    """Pesan 'tempel' ditaruh langsung setelah nama: pastikan ada spasi pemisah ('Ria menyerang!', bukan 'RiaSerang!')."""
+    if isinstance(tl, str) and tl and pesan_tempur_mv(e) == "tempel" and not tl[0].isspace() \
+            and tl[0] not in ",.!?'’:;、。…-—~" and not (e.get("original") or "")[:1].isspace():
+        return " " + tl
+    return tl
+
+
 def layak_teks(s):
     t = s.strip()
     return bool(t) and not t.isdigit() and bool(HURUF.search(t))
@@ -1005,6 +1033,7 @@ def mv_inject(pr, entries, lap):
         tl = terjemahan_valid(e, KODE_RPGM, lap)
         if tl is None:
             continue
+        tl = rapikan_pesan_tempel(e, tl)
         if e["file"].startswith("js"):
             js_daftar.append((e, tl))
         elif e["file"].lower().startswith("csv/"):

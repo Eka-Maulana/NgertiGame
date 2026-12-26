@@ -1,6 +1,6 @@
 # Penerjemah Game Terpadu — Dokumentasi
 
-Versi program: **2026.12.26-a** (aplikasi Android **NgertiGame** v1.4.4, sebelumnya bernama One Click Translate)
+Versi program: **2026.12.26-b** (aplikasi Android **NgertiGame** v1.4.4, sebelumnya bernama One Click Translate)
 Engine yang didukung: RPG Maker XP / VX / VX Ace / MV / MZ, TyranoScript, Ren'Py, KiriKiri, **Godot**, **Unity**, dan 19 engine visual novel Jepang (lihat bagian 3).
 Juga bisa langsung dari berkas **APK / APKS / XAPK** (Android) untuk semua engine di atas.
 Penyedia AI: Gemini, Groq, OpenRouter (bawaan), dan penyedia lain yang kompatibel dengan OpenAI. Semua penyedia dipakai untuk semua engine, termasuk RPG Maker.
@@ -868,6 +868,7 @@ Skrip membuat game sintetis untuk semua engine, lalu menjalankan ekstrak, isi te
 
 ## 18. Riwayat versi
 
+- **2026.12.26-b**: **pesan pertempuran RPG Maker MV/MZ** kini diterjemahkan sesuai cara game memakainya. Pesan skill/item/status yang ditempel langsung setelah nama (mis. `の攻撃！`, `Defeated!`) dikirim ke AI dengan petunjuk agar ditulis sebagai lanjutan kalimat (`menyerang!`, `dikalahkan!`), tidak lagi diisi Google/DeepL tanpa konteks di mode Seimbang/Hemat, ditandai **Pesan pertempuran** di Cek mutu bila masih berbentuk perintah (`Serang!`), dan saat Inject diberi spasi pemisah (`Ria menyerang!`, bukan `RiaSerang!`). Pesan berformat `%1`/`%2` diberi penjelasan isinya. Menu NgertiGame di dalam game dibuat lebih ringkas: tombol lebih kecil, dan di layar mendatar isinya dua kolom.
 - **2026.12.26-a**: bar tombol gamepad di game hasil porting (Atur / Sembunyikan) tidak lagi pindah sendiri ke tempat yang diketuk. Bar kini hanya bisa digeser lewat pegangan ⠿; ketukan biasa dan mouse tiruan yang dibuat HP sesudah sentuhan diabaikan, dan seretan selalu berhenti saat jari atau tombol mouse dilepas. Buat ulang APK game-nya agar perbaikan ini ikut.
 - **2026.12.25-h** (aplikasi 1.4.4): **Rilis aplikasi 1.4.4**: dua perbaikan di bawah ini (file bahasa CSV dan gambar besar). Panduan *Apa yang baru* diganti untuk rilis ini dan muncul sekali setelah memperbarui ke 1.4.4 resmi.
 - **2026.12.25-g**: game RPG Maker MZ/MV dengan **file bahasa CSV** (plugin Chimaki_Lang): dialog di event hanya kunci seperti `\\T[w1_con_1083]`, kalimat aslinya di `csv/*.csv` (kolom per bahasa). Ambil teks kini mengambil kolom bahasa sumber dari file csv yang dipakai plugin (Bahasa sumber di Pengaturan, atau bahasa bawaan plugin), baris event yang hanya kunci dilewati, dan Inject menulis terjemahan ke semua kolom bahasa sehingga game tampil berbahasa Indonesia apa pun bahasa yang dipilih. Di Uji main dan APK porting, plugin yang memindai isi folder game lewat fs (mis. daftar suara `audio/voice`) kini mendapat isi foldernya dari daftar file `oct_daftar.json`; file tetap tidak dibaca lewat fs. `path.relative` tiruan kini menghasilkan jalur relatif yang benar.

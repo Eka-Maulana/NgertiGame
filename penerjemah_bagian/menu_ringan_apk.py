@@ -629,17 +629,22 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       '#ocg-fps.on { display: block; }',
       '#ocg-menu-panel { position: fixed; inset: 0; background: rgba(6,10,24,0.72); z-index: 100011; display: none; align-items: center; justify-content: center; padding: 16px; padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); box-sizing: border-box; font-family: sans-serif; }',
       '#ocg-menu-panel.on { display: flex; }',
-      '.ocg-m-kartu { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 16px; padding: 14px; width: 100%; max-width: 320px; max-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }',
+      '.ocg-m-kartu { background: #141d45; color: #fff; border: 1px solid #2e408a; border-radius: 14px; padding: 10px 12px; width: 100%; max-width: 300px; max-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }',
       /* kepala (judul + Tutup) tetap terlihat; isi menu bisa digulir bila lebih tinggi dari layar */
       '.ocg-m-kepala { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; }',
       '.ocg-m-isi { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin: 0 -4px; padding: 0 4px 2px; }',
-      '@media (max-height: 520px) { .ocg-m-kartu { max-width: 560px; padding: 10px 12px; } .ocg-m-baris { margin-top: 6px; } .ocg-m-b { padding: 7px 8px; } }',
-      '.ocg-m-baris { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }',
-      '.ocg-m-b { flex: 1 1 auto; background: #1e2b63; border: 1px solid #394ea3; color: #fff; border-radius: 10px; padding: 9px 8px; font-size: 12px; font-weight: 700; }',
+      '.ocg-m-baris { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }',
+      '.ocg-m-b { flex: 1 1 auto; background: #1e2b63; border: 1px solid #394ea3; color: #fff; border-radius: 8px; padding: 6px 7px; font-size: 11.5px; font-weight: 700; line-height: 1.2; }',
       '.ocg-m-b.on { background: #1f9d63; border-color: #5fd39a; }',
       '.ocg-m-b.awas { background: #a3541f; border-color: #f0a060; }',
-      '.ocg-m-pesan { min-height: 16px; margin-top: 10px; font-size: 12px; color: #c9d4ff; }',
-      '.ocg-m-kecil { font-size: 11px; color: #9aa6d6; margin-top: 8px; }'
+      '.ocg-m-pesan { margin-top: 5px; font-size: 11.5px; color: #c9d4ff; }',
+      '.ocg-m-pesan:empty { display: none; }',
+      '.ocg-m-kecil { font-size: 10.5px; color: #9aa6d6; margin-top: 6px; line-height: 1.3; }',
+      /* layar mendatar/pendek: kartu lebih lebar, isi dua kolom agar menu muat tanpa banyak menggulir */
+      '@media (orientation: landscape), (max-height: 520px) { .ocg-m-kartu { max-width: 560px; }'
+        + ' .ocg-m-isi { display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 8px; }'
+        + ' .ocg-m-isi > .ocg-m-baris { flex: 1 1 calc(50% - 8px); min-width: 0; }'
+        + ' .ocg-m-isi > .ocg-m-kecil, .ocg-m-isi > .ocg-m-pesan, .ocg-m-isi > .ocg-m-lebar { flex: 1 1 100%; } }'
     ].join('\n');
     D.head.appendChild(gaya);
 
@@ -658,14 +663,14 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       '<button type="button" class="ocg-m-b" id="ocg-m-dewa">God mode</button><button type="button" class="ocg-m-b" id="ocg-m-tembus">Tembus tembok</button></div>' +
       '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-pulih">Pulihkan party</button><button type="button" class="ocg-m-b" id="ocg-m-level">+10 level party</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-fps">Tampilkan FPS</button></div>';
-    if (cfg.fpsCap) h += '<div class="ocg-m-kecil">Batas FPS (hemat baterai & HP tidak panas)</div><div class="ocg-m-baris">' +
+    if (cfg.fpsCap) h += '<div class="ocg-m-kecil">Batas FPS (hemat baterai & HP tidak panas)</div><div class="ocg-m-baris ocg-m-lebar">' +
       '<button type="button" class="ocg-m-b" data-cap="0">Ikut layar</button><button type="button" class="ocg-m-b" data-cap="60">60</button>' +
       '<button type="button" class="ocg-m-b" data-cap="30">30</button></div>';
     h += '<div class="ocg-m-baris" id="ocg-m-pad-baris" style="display:none"><button type="button" class="ocg-m-b" id="ocg-m-pad">Atur kontroler</button></div>';
     if (G.OCTAPK && G.OCTAPK.bagikanLog) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-log">Kirim catatan masalah</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sembunyi">Sembunyikan tombol menu</button></div>' +
       '<div class="ocg-m-pesan" id="ocg-m-pesan"></div>' +
-      '<div class="ocg-m-kecil">Walau tombolnya disembunyikan, menu ini tetap bisa dibuka: ketuk pojok kiri atas (tempat tombol tadi), ketuk layar dengan 3 jari, atau ketuk \u2630 Menu di bar gamepad.</div></div></div>';
+      '<div class="ocg-m-kecil">Tombol tersembunyi? Buka menu lewat pojok kiri atas, ketuk 3 jari, atau \u2630 Menu di bar gamepad.</div></div></div>';
     panel.innerHTML = h;
     [btn, panel].forEach(function (el) {
       ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointerup', 'wheel']
