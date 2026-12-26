@@ -51,6 +51,18 @@ lap3 = P.periksa_porting(g3)
 assert any("music/lagu.ogg" in x for x in lap3["peringatan"]), lap3["peringatan"]
 print("  ok: suara di luar .pck diperingatkan")
 
+# file data lain di luar .pck diperingatkan; override.cfg ikut; file mesin/dokumen tidak dihitung
+fx.write(os.path.join(g3, "video", "op.ogv"), b"x")
+fx.write(os.path.join(g3, "override.cfg"), b"[display]\n")
+fx.write(os.path.join(g3, "README.txt"), b"x")
+fx.write(os.path.join(g3, "steam_api64.dll"), b"x")
+gi3 = P.gd_info_porting(g3)
+assert gi3["file_luar"] == ["music/lagu.ogg", "video/op.ogv"] and gi3["override"], gi3
+lap3 = P.periksa_porting(g3)
+assert any("video/op.ogv" in x for x in lap3["peringatan"]), lap3["peringatan"]
+assert any("override.cfg" in x for x in lap3["info"]), lap3["info"]
+print("  ok: file data di luar .pck diperingatkan, override.cfg dikenali")
+
 tpl = os.environ.get("NGERTI_TES_GODOT_TPL")
 if tpl:
     P.pasang_templat_godot(gi["versi"], tpl)
@@ -64,4 +76,11 @@ if tpl:
         assert z.read("assets/sfx/klik.wav.import") == b"[remap]\nbaru\n"
         assert nm.count("assets/sfx/klik.wav.import") == 1 and "assets/main.tscn" in nm and "assets/a" not in nm
     print("  ok: APK nyata membawa isi PCK tambahan")
+    P.aksi_apk_godot(g3, {"nama": "Game Luar", "orientasi": "landscape", "unduh": False})
+    f = P.file_apk_porting(g3)
+    if not os.path.exists(f):
+        f = f[:-4] + "_belum_ditandatangani.apk"
+    with zipfile.ZipFile(f) as z:
+        assert z.read("assets/override.cfg") == b"[display]\n"
+    print("  ok: APK nyata membawa override.cfg")
 print("LULUS tes_godot_pck_tambahan")
