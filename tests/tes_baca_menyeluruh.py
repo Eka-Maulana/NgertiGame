@@ -116,4 +116,70 @@ assert f"({ukuran} byte) tercatat di: info.json" in teks, teks
 assert os.path.isfile(os.path.join(_Pr2.kerja, "integritas.txt"))
 assert P.cari_rujukan_ukuran(_Pr2(), None, [ukuran + 1])[ukuran + 1] == []
 ok("pemeriksaan bawaan game dicatat: CRC katalog & manifest, hash, angka ukuran bundle di data game")
+
+# ---------- 4) inti bersama engine lain: peta cakupan dari data mentah ----------
+g3 = os.path.join(R, "game3")
+os.makedirs(os.path.join(g3, "data"))
+skrip = ("\x00\x01Hello traveler, welcome to our village.\x00\x02".encode()
+         + "The old bridge was washed away last night.\x00".encode()
+         + "\u3053\u3093\u306b\u3061\u306f\u3001\u5143\u6c17\u3067\u3059\u304b".encode("cp932") + b"\x00"
+         + "Where did you put the key?".encode("utf-16-le") + b"\x00\x00" + b"img/bg_01.png\x00")
+open(os.path.join(g3, "data", "script.dat"), "wb").write(skrip)
+open(os.path.join(g3, "data", "pic.png"), "wb").write(b"\x89PNG" + b"Hello traveler, this is inside a picture." * 3)
+open(os.path.join(g3, "data", "padat.arc"), "wb").write(os.urandom(2 ** 20 + 10))
+
+
+class _Pr3:
+    engine = "GODOT"
+    folder = root = g3
+    kerja = os.path.join(R, "kerja3")
+    asli = os.path.join(R, "asli3")
+
+
+es3 = [{"original": "Hello traveler, welcome to our village."}, {"original": "Where did you put the key?"}]
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    hasil3 = P.peta_cakupan_umum(_Pr3(), es3)
+assert hasil3 == (4, 2, 2), (hasil3, out.getvalue())
+isi3 = open(os.path.join(_Pr3.kerja, "cakupan_teks.txt"), encoding="utf-8").read()
+assert "The old bridge was washed away last night." in isi3 and "padat.arc" in isi3 and "pic.png" not in isi3, isi3
+assert "\u3053\u3093\u306b\u3061\u306f" in isi3, isi3
+assert "1 file terkompresi" in out.getvalue(), out.getvalue()
+_Pr3.engine = "UNITY"
+assert P.peta_cakupan_umum(_Pr3(), es3) is None
+ok("inti bersama: semua file game dibaca (UTF-8/UTF-16/Shift-JIS), kalimat yang belum diambil dan file terkompresi dicatat")
+
+# ---------- 5) inti bersama: hash/ukuran berkas yang berubah di berkas indeks ----------
+import hashlib
+g4 = os.path.join(R, "game4")
+asli4 = os.path.join(R, "asli4")
+os.makedirs(os.path.join(g4, "data"))
+os.makedirs(os.path.join(asli4, "data"))
+lama4 = b"A" * 150000
+baru4 = b"B" * 150123
+open(os.path.join(asli4, "data", "story.pak"), "wb").write(lama4)
+open(os.path.join(g4, "data", "story.pak"), "wb").write(baru4)
+md5l, md5b = hashlib.md5(lama4).hexdigest(), hashlib.md5(baru4).hexdigest()
+open(os.path.join(g4, "files.json"), "w").write('{"story.pak": {"md5": "%s", "size": 150000}, "n": 1500000}' % md5l.upper())
+
+
+class _Pr4:
+    engine = "KIRIKIRI"
+    folder = root = g4
+    kerja = os.path.join(R, "kerja4")
+    asli = asli4
+    def _dest(s, p): return os.path.join(asli4, os.path.relpath(p, g4))
+    def cadangkan(s, p):
+        d = s._dest(p)
+        if not os.path.exists(d):
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.copyfile(p, d)
+        return d
+
+
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.perbarui_integritas_umum(_Pr4()) == 1
+assert open(os.path.join(g4, "files.json")).read() == \
+    '{"story.pak": {"md5": "%s", "size": 150123}, "n": 1500000}' % md5b.upper()
+assert os.path.exists(os.path.join(asli4, "files.json"))       # berkas indeks dicadangkan sebelum diubah
+ok("inti bersama: hash MD5/SHA dan ukuran berkas asli di berkas indeks diganti ke milik berkas baru")
 print("LULUS tes_baca_menyeluruh")

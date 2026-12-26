@@ -169,6 +169,11 @@ def _aksi_ekstrak(pr):
         print(f"  Pembicara dikenali: {n_pem} dari {n_dlg} dialog (dipakai AI untuk gaya bicara per tokoh)")
     if dipulihkan:
         print(f"  {dipulihkan} terjemahan lama dipertahankan (cadangan folder: teks.bak)")
+    try:
+        peta_cakupan_umum(pr, entries)              # baca semua file game: kalimat yang belum ikut diambil
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Pembacaan menyeluruh dilewati ({ex.__class__.__name__}).")
     return True
 
 def bawa_terjemahan_pindah(entries, lama_entries, peta_persis):

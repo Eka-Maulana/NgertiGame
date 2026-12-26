@@ -285,3 +285,225 @@ def cek_integritas_unity(pr, src):
     except OSError:
         pass
     return temuan
+
+
+# ---------- inti bersama untuk engine lain: peta cakupan & pemeriksaan bawaan game ----------
+# Engine yang punya pembaca khusus menyeluruh sendiri (Unity) atau berbasis teks biasa (web) tidak dipindai ulang.
+ENGINE_TANPA_PINDAI_UMUM = ("UNITY", "MV", "MZ", "TYRANO")
+EKS_TANPA_TEKS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tga", ".dds", ".ktx", ".ktx2", ".astc", ".pvr",
+                  ".ogg", ".mp3", ".wav", ".m4a", ".opus", ".flac", ".aac", ".mp4", ".webm", ".ogv", ".avi", ".mkv",
+                  ".wmv", ".mpg", ".usm", ".ttf", ".otf", ".woff", ".woff2", ".so", ".dll", ".exe", ".dylib", ".jar",
+                  ".dex", ".apk", ".obb", ".zip", ".7z", ".rar", ".gz", ".bz2", ".xz", ".ress", ".ress", ".bank",
+                  ".fsb", ".wem", ".bnk", ".awb", ".acb", ".mo", ".pyc", ".rpgmvp", ".rpgmvo", ".png_", ".ogg_")
+CAKUPAN_MAKS_FILE = 256 * 2 ** 20
+CAKUPAN_MAKS_TOTAL = 1024 * 2 ** 20
+REL_CAKUPAN = "cakupan_teks.txt"
+_RE_UTF8_RUN = re.compile(rb"(?:[\x20-\x7e]|[\xc2-\xf4][\x80-\xbf]{1,3}){8,}")
+_RE_U16_RUN = re.compile(rb"(?:[\x20-\x7e]\x00){8,}")
+_RE_KANA = re.compile(r"[\u3041-\u3096\u30a1-\u30fa]")
+_RE_SJIS_RUN = re.compile(rb"(?:[\x81-\x9f\xe0-\xef][\x40-\x7e\x80-\xfc]|[\x20-\x7e]){6,}")
+
+
+def _norm_cakupan(t):
+    return re.sub(r"\s+", " ", t or "").strip()
+
+
+def _kalimat_terlihat(t):
+    """String di dalam file yang jelas berbentuk kalimat tampilan (Latin >= 3 kata, atau >= 4 huruf Jepang/Cina)."""
+    if len(JP.findall(t)) >= 4:
+        return not re.search(r"[\\/]\w+\.\w{2,4}\b", t)
+    return mirip_kalimat(t)
+
+
+def _entropi(b):
+    if not b:
+        return 0.0
+    c = Counter(b)
+    n = len(b)
+    return -sum(k / n * math.log2(k / n) for k in c.values())
+
+
+def kalimat_di_data(data):
+    """Kalimat yang terbaca dari data mentah (UTF-8, UTF-16LE, Shift-JIS) -> set teks."""
+    out = set()
+    for m in _RE_UTF8_RUN.finditer(data):
+        t = m.group().decode("utf-8", "ignore")
+        if _kalimat_terlihat(t):
+            out.add(_norm_cakupan(t))
+    for m in _RE_U16_RUN.finditer(data):
+        t = m.group().decode("utf-16-le", "ignore")
+        if _kalimat_terlihat(t):
+            out.add(_norm_cakupan(t))
+    if re.search(rb"[\x81-\x9f\xe0-\xef][\x40-\xfc]", data):
+        for m in _RE_SJIS_RUN.finditer(data):
+            try:
+                t = m.group().decode("cp932")
+            except UnicodeDecodeError:
+                continue
+            if len(JP.findall(t)) >= 4 and len(_RE_KANA.findall(t)) >= 2 and _kalimat_terlihat(t):
+                out.add(_norm_cakupan(t))
+    return out
+
+
+def _indeks_diambil(entries):
+    utuh, awal = set(), set()
+    for e in entries:
+        for t in [e.get("original") or ""] + (e.get("original") or "").split("\n"):
+            n = _norm_cakupan(t)
+            if len(n) >= 4:
+                utuh.add(n)
+                awal.add(n[:24])
+    return utuh, awal
+
+
+def peta_cakupan_umum(pr, entries):
+    """Baca semua file game (selain gambar/suara/video/pustaka), kumpulkan kalimat yang terlihat di data mentahnya,
+    lalu bandingkan dengan teks yang diambil engine. Hanya membaca. -> (terlihat, diambil, belum)"""
+    if pr.engine in ENGINE_TANPA_PINDAI_UMUM or not SET.get("pindai_cakupan", True):
+        return None
+    utuh, awal = _indeks_diambil(entries)
+    per_file, padat, total_baca, n_file = [], [], 0, 0
+    akar = pr.folder
+    for r, ds, fs in os.walk(akar):
+        ds[:] = [d for d in ds if not d.startswith(("_ngerti", ".")) and os.path.join(r, d) not in (pr.kerja, pr.asli)]
+        for f in sorted(fs):
+            low = f.lower()
+            pf = os.path.join(r, f)
+            if low.endswith(EKS_TANPA_TEKS) or f == APK_INFO:
+                continue
+            try:
+                ukuran = os.path.getsize(pf)
+            except OSError:
+                continue
+            if ukuran < 16 or ukuran > CAKUPAN_MAKS_FILE or total_baca + ukuran > CAKUPAN_MAKS_TOTAL:
+                continue
+            total_baca += ukuran
+            n_file += 1
+            terlihat, sisa = set(), b""
+            try:
+                with open(pf, "rb") as fh:
+                    if ukuran >= 2 ** 20 and _entropi(fh.read(65536)) > 7.5:
+                        padat.append(os.path.relpath(pf, akar))      # terkompresi/terenkripsi: tidak dipindai
+                        continue
+                    fh.seek(0)
+                    while True:
+                        blok = fh.read(8 << 20)
+                        if not blok:
+                            break
+                        data = sisa + blok
+                        terlihat |= kalimat_di_data(data)
+                        sisa = data[-4096:]
+            except OSError:
+                continue
+            if not terlihat:
+                continue
+            belum = sorted(t for t in terlihat if t not in utuh and t[:24] not in awal)
+            per_file.append((os.path.relpath(pf, akar), len(terlihat), belum))
+    n_lihat = sum(x[1] for x in per_file)
+    n_belum = sum(len(x[2]) for x in per_file)
+    f_out = os.path.join(pr.kerja, REL_CAKUPAN)
+    try:
+        os.makedirs(pr.kerja, exist_ok=True)
+        with open(f_out, "w", encoding="utf-8") as o:
+            o.write("Peta cakupan: kalimat yang terbaca langsung dari data mentah file game, dibandingkan dengan teks yang "
+                    "diambil.\nKalimat 'belum' bisa berupa dialog yang terlewat, atau teks yang memang tidak tampil "
+                    "(komentar, nama file, teks pustaka).\n"
+                    f"Ditulis NgertiGame {VERSI} saat Ambil teks, {time.strftime('%Y-%m-%d %H:%M:%S')}.\n\n")
+            for rel, n, belum in sorted(per_file, key=lambda x: -len(x[2])):
+                o.write(f"{rel} | terlihat {n} | belum {len(belum)}\n")
+                for t in belum[:8]:
+                    o.write(f"    - {t[:160]}\n")
+            if padat:
+                o.write("\nTerkompresi/terenkripsi (tidak bisa dibaca langsung): " + ", ".join(padat[:40]) + "\n")
+    except OSError:
+        pass
+    print(f"  Pembacaan menyeluruh: {n_file} file game dibaca, {n_lihat} kalimat terlihat di data mentah; "
+          f"{n_lihat - n_belum} sudah ikut diambil, {n_belum} belum (lihat {REL_CAKUPAN}).")
+    if padat:
+        print(f"  [Info] {len(padat)} file terkompresi/terenkripsi tidak bisa dibaca langsung "
+              f"(mis. {', '.join(os.path.basename(x) for x in padat[:3])}).")
+    return n_lihat, n_lihat - n_belum, n_belum
+
+
+_RE_HEX_DIGEST = re.compile(rb"(?<![0-9a-fA-F])(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{40}|[0-9a-fA-F]{32})(?![0-9a-fA-F])")
+EKS_INDEKS = (".json", ".txt", ".xml", ".ini", ".cfg", ".csv", ".yaml", ".yml", ".lst", ".list", ".md5", ".sha1",
+              ".sha256", ".crc", ".hash", ".sig", ".info", ".dat_list")
+
+
+def _sidik(path):
+    md5, sha1, sha256, crc = hashlib.md5(), hashlib.sha1(), hashlib.sha256(), 0
+    with open(path, "rb") as fh:
+        for b in iter(lambda: fh.read(4 << 20), b""):
+            md5.update(b)
+            sha1.update(b)
+            sha256.update(b)
+            crc = zlib.crc32(b, crc)
+    return {"md5": md5.hexdigest(), "sha1": sha1.hexdigest(), "sha256": sha256.hexdigest(),
+            "crc32": "%08x" % (crc & 0xFFFFFFFF)}
+
+
+def perbarui_integritas_umum(pr):
+    """Setelah Inject (semua engine): berkas indeks kecil yang berisi hash (MD5/SHA1/SHA256) atau ukuran (>= 6 digit)
+    berkas game ASLI yang sekarang berubah diperbarui ke nilai berkas baru, supaya pemeriksaan bawaan game tidak
+    menolak hasil Inject. Hanya angka/hash yang persis sama dengan milik berkas asli yang diganti. -> jumlah berkas."""
+    if not SET.get("perbarui_integritas", True):
+        return 0
+    indeks = []
+    for r, ds, fs in os.walk(pr.folder):
+        ds[:] = [d for d in ds if not d.startswith(".") and os.path.join(r, d) not in (pr.kerja, pr.asli)]
+        for f in fs:
+            pf = os.path.join(r, f)
+            try:
+                if f.lower().endswith(EKS_INDEKS) and os.path.getsize(pf) <= 2 ** 20 and f != APK_INFO:
+                    indeks.append(pf)
+            except OSError:
+                continue
+    if not indeks:
+        return 0
+    isi = {}
+    for pf in indeks:
+        try:
+            with open(pf, "rb") as fh:
+                isi[pf] = fh.read()
+        except OSError:
+            continue
+    ada_hex = any(_RE_HEX_DIGEST.search(b) for b in isi.values())
+    ganti = []
+    for src, dst, rel in _pasangan_asli(pr):
+        if not os.path.isfile(dst) or dst in isi or _sama_file(src, dst):
+            continue
+        try:
+            ua, ub = os.path.getsize(src), os.path.getsize(dst)
+            if ada_hex and max(ua, ub) <= 1024 * 2 ** 20:
+                sa, sb = _sidik(src), _sidik(dst)
+                if sa["md5"] == sb["md5"]:
+                    continue
+                for k in ("sha256", "sha1", "md5"):
+                    ganti.append((re.compile(rb"(?<![0-9a-fA-F])" + sa[k].encode() + rb"(?![0-9a-fA-F])", re.I),
+                                  sb[k], None))
+            if ua != ub and ua >= 100000:                # angka ukuran hanya di berkas yang juga menyebut nama berkasnya
+                ganti.append((re.compile(rb"(?<![0-9])%d(?![0-9])" % ua), str(ub),
+                              os.path.basename(dst).encode("utf-8")))
+        except OSError:
+            continue
+    if not ganti:
+        return 0
+    n = 0
+    for pf, lama in isi.items():
+        baru = lama
+        for pola, nilai, nama in ganti:
+            if nama is not None and nama not in baru:
+                continue
+
+            def ke(m, nilai=nilai):
+                s = m.group().decode("ascii")
+                return (nilai.upper() if s.isupper() else nilai).encode("ascii")
+            baru = pola.sub(ke, baru)
+        if baru != lama:
+            pr.cadangkan(pf)
+            with open(pf, "wb") as fh:
+                fh.write(baru)
+            n += 1
+            print(f"  {os.path.relpath(pf, pr.folder)}: hash/ukuran berkas game yang berubah diperbarui "
+                  "(pemeriksaan bawaan game tetap lolos).")
+    return n

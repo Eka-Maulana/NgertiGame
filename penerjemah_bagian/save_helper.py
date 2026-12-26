@@ -1343,6 +1343,11 @@ def aksi_inject(pr, aktif=False):
         sinkron_global(pr, aman, pola_k)
     sinkron_pelajaran(pr, semua_entries)          # gaya tokoh & pilihan kata dari koreksimu + mutu model, untuk game berikutnya
     selesai_inject_kemasan(pr)
+    try:
+        perbarui_integritas_umum(pr)              # hash/ukuran berkas yang berubah di berkas indeks bawaan game
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Pembaruan hash/ukuran berkas dilewati ({ex.__class__.__name__}).")
     print(f"{lap.dipakai} entri disuntikkan ke {n} file. File asli aman di: {pr.asli}")
     f_lewat = os.path.join(pr.kerja, "inject_dilewati.txt")
     if lap.dilewati:
