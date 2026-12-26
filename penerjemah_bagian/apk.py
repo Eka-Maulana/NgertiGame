@@ -1369,18 +1369,22 @@ JS_MV_GAMBAR_BESAR = r"""  (function(){var n=0,maks=0,dicatat=0;
       if(B.prototype._createBaseTexture.__ngerti)return;
       var asli=B.prototype._createBaseTexture;
       // Hanya tekstur yang diperkecil; this._image tetap gambar asli, jadi lebar/tinggi Bitmap tidak berubah.
-      var f=function(src){var w0=0;
+      var f=function(src){var w0=0,h0=0,k0=1;
         try{var w=src&&(src.naturalWidth||src.width),h=src&&(src.naturalHeight||src.height);
           if(w&&h&&src.tagName==='IMG'){var m=batas(),k=Math.min(1,m/w,m/h,Math.sqrt(24000000/(w*h)));
-            if(k<0.999){var c=document.createElement('canvas');c.width=Math.max(1,Math.floor(w*k));c.height=Math.max(1,Math.floor(h*k));
+            if(k<0.999||w>m||h>m){h0=h;var c=document.createElement('canvas');
+              // dibulatkan ke ATAS (maks batas GPU): dibulatkan ke bawah, ukuran logis jadi kurang < 1 px dari aslinya
+              // (mis. 3359.53 dari 3360) dan pixi menolak frame selebar gambar: "frame does not fit inside the base Texture"
+              c.width=Math.max(1,Math.min(m,Math.ceil(w*k-1e-6)));c.height=Math.max(1,Math.min(m,Math.ceil(h*k-1e-6)));
               var x=c.getContext('2d');x.imageSmoothingEnabled=true;x.drawImage(src,0,0,c.width,c.height);
-              w0=w;src=c;
+              w0=w;k0=k;src=c;
               catat('Gambar terlalu besar untuk HP ('+w+'x'+h+', batas '+m+'), diperkecil ke '+c.width+'x'+c.height+': '+
                 decodeURIComponent(String(this._url||'')).replace(location.origin,'').slice(-120));}}}catch(e){}
         var r=asli.call(this,src);
-        try{if(w0&&this._baseTexture){var bt=this._baseTexture,res=src.width/w0;
+        try{if(w0&&this._baseTexture){var bt=this._baseTexture,res=k0;
           if(bt.setRealSize){bt.setRealSize(src.width,src.height,res);}
-          else{bt.resolution=res;if(bt.update)bt.update();}}}catch(e){}
+          else{bt.resolution=res;if(bt.update)bt.update();}
+          bt.width=w0;bt.height=h0;}}catch(e){}         // ukuran logis persis sama dengan gambar asli
         return r;};
       f.__ngerti=1;B.prototype._createBaseTexture=f;}
     pasang();

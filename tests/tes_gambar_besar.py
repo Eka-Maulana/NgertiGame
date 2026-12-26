@@ -41,7 +41,15 @@ for (const [nama, BT] of [['MV', BT4], ['MZ', BT5]]) {
   besar._createBaseTexture(besar._image);
   const bt = besar._baseTexture;
   if (!(besar._sumber.tagName === 'CANVAS' && besar._sumber.width <= 4096 && besar._sumber.height <= 4096)) throw nama + ': tekstur tidak diperkecil';
-  if (Math.abs(bt.width - 10000) > 1 || Math.abs(bt.height - 3000) > 2) throw nama + ': ukuran logis tekstur berubah ' + bt.width + 'x' + bt.height;
+  if (bt.width !== 10000 || bt.height !== 3000) throw nama + ': ukuran logis tekstur berubah ' + bt.width + 'x' + bt.height;
+  // 5760x3360 (laporan pengguna): tinggi dulu jadi 3359.53 -> pixi "frame does not fit inside the base Texture"
+  for (const [w, h] of [[5760, 3360], [4097, 3001], [8191, 4095], [5000, 7777]]) {
+    const b = new g.Bitmap(); b._image = gambar(w, h); b._createBaseTexture(b._image);
+    const t = b._baseTexture, sw = b._sumber.width, sh = b._sumber.height;
+    if (t.width !== w || t.height !== h) throw nama + ': ' + w + 'x' + h + ' -> logis ' + t.width + 'x' + t.height;
+    if (sw > 4096 || sh > 4096) throw nama + ': ' + w + 'x' + h + ' melebihi batas ' + sw + 'x' + sh;
+    if (sw < w * t.resolution - 1e-6 || sh < h * t.resolution - 1e-6) throw nama + ': tekstur kurang dari frame ' + sw + 'x' + sh;
+  }
   if (besar.width !== 10000 || besar._image.tagName !== 'IMG') throw nama + ': ukuran Bitmap berubah';
   const kecil = new g.Bitmap(); kecil._image = gambar(816, 624); kecil._createBaseTexture(kecil._image);
   if (kecil._sumber !== kecil._image || kecil._baseTexture.width !== 816) throw nama + ': gambar kecil ikut diubah';
