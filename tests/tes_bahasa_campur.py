@@ -155,4 +155,40 @@ for b in g1:
 sisa = [b for b in bs8 if b not in g1]
 assert P.gelombang_hemat(es8, sisa, 4) == [[2, 3], [10, 11]]
 print("  ok: Hemat kuota mengirim Batch bergelombang (konteks bagian sebelumnya sudah diterjemahkan)")
+# 8. kunci label/penuh dan padanan
+P.ISTILAH_INFO.clear(); P.NAMA_KUNCI_PENUH.clear()
+assert P.urai_istilah_tetap("=") == (None, []) and P.urai_istilah_tetap("= [penuh]") == ("penuh", [])
+assert P.urai_istilah_tetap("= | kabur/lari") == ("label", ["kabur", "lari"]) and P.urai_istilah_tetap("Serangan") is None
+open(P.file_istilah(pr), "w", encoding="utf-8").write("Escape = = | kabur/lari\nRia = =\nGold = =\nHoly = = [penuh]\n")
+P.catat_nama_kunci(pr, [{"kind": "dialog", "pembicara": "Ria", "original": "x", "file": "a"}])
+ist9 = P.baca_istilah(pr)
+assert P.jenis_istilah("Ria") == "penuh" and P.jenis_istilah("Escape") == "label" and P.jenis_istilah("Gold") == "label"
+assert P.jenis_istilah("Holy") == "penuh"
+assert P.istilah_dipaksa("Escape", "Escape", "Escape", "sistem")                       # menu: tetap
+assert not P.istilah_dipaksa("Escape", "Escape", "Then I chose Escape.", "dialog")    # dialog: sesuai konteks
+assert P.istilah_dipaksa("Escape", "Escape", "Choose [Escape] to run.", "dialog")     # sebutan menu
+assert P.istilah_dipaksa("Ria", "Ria", "Ria smiled.", "dialog")                        # nama: kunci penuh
+assert P.kunci_istilah("Then I chose Escape.", [], ist9, "dialog") == "Then I chose {1}."
+d9 = []
+assert P.kunci_istilah("Then I chose Escape.", d9, ist9, "dialog") and d9 == ["kabur"]
+assert P.cek_selaras_batch({1: ("Then I chose Escape.", "Lalu aku memilih kabur.")}, ist9, {1: "dialog"}) == {}
+assert P.cek_selaras_batch({1: ("Ria chose Escape.", "Dia memilih kabur.")}, ist9, {1: "dialog"})
+dft = {x["asli"]: x for x in P.istilah_daftar(pr)}
+assert dft["Escape"]["kunci"] == "label" and dft["Escape"]["padanan"] == ["kabur", "lari"] and dft["Ria"]["kunci"] == "penuh"
+print("  ok: kunci label (menu/sebutan tetap, dialog sesuai konteks + padanan) dan kunci penuh (nama tokoh)")
+
+# 9. cek kualitas selektif: hanya baris curiga + 2 tetangganya
+es10 = [{"file": "a", "kind": "dialog", "original": f"o{i}", "translation": f"t{i}", "sumber": "ai"} for i in range(12)]
+es10[6]["sumber"] = "mesin"
+u = P.unit_cek(es10, True, [], None)
+assert [i for _k, ids in u for i in ids] == [4, 5, 6, 7, 8], u
+assert sum(len(ids) for _k, ids in P.unit_cek(es10)) == 12
+print("  ok: cek kualitas selektif membaca hasil mesin & baris curiga bersama konteksnya saja")
+
+# 10. jalur paralel per bab
+bs = [[k] for k in range(12)]
+bab = lambda b: "A" if b[0] < 3 else ("B" if b[0] < 9 else "C")
+jl = P.potong_per_bab(bs, 3, bab)
+assert sorted(len(j) for j in jl) == [3, 3, 6] and all(len({bab(b) for b in j}) == 1 for j in jl), jl
+print("  ok: jalur paralel dipotong di pergantian bab")
 print("LULUS tes_bahasa_campur")

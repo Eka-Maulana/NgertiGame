@@ -236,8 +236,8 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <table>
     <tr><th>Mode</th><th>Cara kerjanya</th></tr>
     <tr><td>Cepat</td><td>Hanya AI, tanpa cek kualitas. Paling cepat selesai.</td></tr>
-    <tr><td>Seimbang</td><td>AI menerjemahkan semua teks dengan konteks, lalu AI pengecek memeriksa hasilnya. Google/DeepL hanya mengisi baris yang tetap gagal diterjemahkan AI.</td></tr>
-    <tr><td>Teliti</td><td>Pemeriksaan paling ketat, tanpa Google/DeepL. Lebih lama dan lebih boros kuota.</td></tr>
+    <tr><td>Seimbang</td><td>Dialog diterjemahkan AI dengan konteks. Menu, nama item, dan teks sistem pendek lewat Google/DeepL dengan istilah dilindungi. AI pengecek lalu membaca hasil mesin dan baris yang mencurigakan saja, jadi lebih hemat kuota.</td></tr>
+    <tr><td>Teliti</td><td>Semua teks lewat AI dan semua dialog dicek pengecek. Tanpa Google/DeepL. Lebih lama dan lebih boros kuota.</td></tr>
     <tr><td>Hemat kuota</td><td>Dengan key Gemini yang mendukung Batch, semua teks dikirim ke Gemini Batch (biaya kira-kira separuh) dalam beberapa gelombang, supaya tiap bagian tetap membawa terjemahan bagian sebelumnya. Tiap gelombang bisa baru siap beberapa menit sampai beberapa jam; jalankan Terjemahkan lagi untuk mengambilnya dan mengirim gelombang berikutnya. Tanpa Batch, menu dan nama item pendek lewat Google/DeepL, dialog tetap AI.</td></tr>
   </table>
   <p class="kecil mut">Bahasa asli game diatur di <b>Pengaturan › Gaya terjemahan › Bahasa sumber</b>. Biarkan <b>Otomatis</b> bila ragu. Pilih <b>Indonesia</b> untuk game yang sudah berbahasa Indonesia: game hanya dipoles, tidak diterjemahkan.</p>
@@ -384,6 +384,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <li><b>Terjemahkan</b> semua kalimat dan periksa hasilnya, lalu <b>Masukkan ke game</b>.</li>
   </ol>
   <p>Kalau ringkasan sudah kamu buat dan semua istilah sudah terisi, langkah 2 sampai 4 dilewati dan aplikasi langsung menerjemahkan. Ringkasan yang sudah ada tidak diulang, dan istilah yang sudah terisi tidak diubah; yang masih kosong saja yang diisi. Cara manual (langkah 1, 2, 3 satu per satu) tetap seperti biasa.</p>
+  <p>Istilah <b>tetap seperti aslinya</b> punya dua jenis kunci. <b>Kunci penuh</b> selalu ditulis persis di mana pun, cocok untuk nama tokoh; nama pembicara dan nama aktor otomatis memakai kunci ini. <b>Kunci label</b> hanya tetap asli di menu, perintah, nama item, atau bila disebut sebagai menu di kalimat (mis. <i>pilih [Escape]</i>); di dialog katanya diterjemahkan sesuai konteks. Istilah lain otomatis memakai kunci label. Untuk kunci label kamu bisa mengisi <b>padanan di kalimat</b>, mis. <i>kabur/lari</i>: AI memilih yang paling cocok, Google/DeepL memakai yang pertama. Ganti jenis kunci dan padanannya dengan mengetuk istilahnya. Huruf besar diperhatikan: istilah <i>Escape</i> tidak mengunci kata <i>escape</i> di tengah kalimat.</p>
   <p>Istilah yang dikunci <b>tetap seperti aslinya</b> benar-benar dipertahankan: kalimat yang memuatnya diperiksa, dan baris yang seluruhnya berupa istilah itu tidak dikirim ke AI atau Google/DeepL. Google/DeepL dan Poles juga dijaga: bila hasilnya membuang istilah wajib, hasil itu ditolak dan barisnya dikerjakan AI. Bila <b>Bahasa sumber</b> dipilih di Pengaturan (bukan Otomatis), teks berbahasa lain dibiarkan apa adanya.</p>
   <h3>Cek mutu</h3>
   <p>Aplikasi memeriksa semua kalimat dan mengelompokkan yang mencurigakan:</p>
@@ -398,6 +399,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <tr><td>Sisa format AI</td><td>Ada tulisan tambahan dari AI, misalnya <code>&lt;br&gt;</code>, nomor <code>ID|</code>, "Berikut terjemahan" atau "nama | asli | terjemahan".</td></tr>
     <tr><td>Kode kontrol rusak</td><td>Kode seperti <code>\C[2]</code> berubah (spasi setelah <code>\</code> atau garis miringnya hilang).</td></tr>
     <tr><td>Tag tidak berpasangan</td><td>Tag pembuka atau penutup seperti <code>&lt;b&gt;…&lt;/b&gt;</code> tidak lengkap.</td></tr>
+    <tr><td>Istilah label di dialog</td><td>Kalimat dialog diisi Google/DeepL dan memuat istilah berkunci label tanpa padanan. Pastikan katanya diterjemahkan sesuai konteks, atau isi padanannya di Istilah.</td></tr>
     <tr><td>Pesan pertempuran</td><td>RPG Maker menempelkan pesan ini langsung setelah nama (Ria + pesan). Tulis lanjutan kalimatnya dengan huruf kecil, mis. <i>menyerang!</i> atau <i>dikalahkan!</i>, agar tampil "Ria menyerang!".</td></tr>
     <tr><td>Huruf tak didukung game</td><td>Game Jepang lama tidak bisa menampilkan emoji, ✓ atau —; hurufnya akan jadi <code>?</code>.</td></tr>
     <tr><td>Teks menu terlalu lebar</td><td>Kata di menu atau tombol lebih lebar dari kotaknya.</td></tr>

@@ -144,7 +144,7 @@ assert by["手紙"]["sumber"] == "mesin" and all(k[2] == "ja" for k in K), K
 # 7. alur Terjemahkan: proses 2 jalan SESUDAH mesin mengisi (mode cadangan)
 urutan = []
 asli_isi, asli_cek, asli_perlu = P.isi_dengan_mesin, P.cek_kualitas, P.perlu_cek_otomatis
-P.isi_dengan_mesin = lambda pr, kind_pendek=False: urutan.append("mesin") or 0
+P.isi_dengan_mesin = lambda pr, kind_pendek=False: urutan.append("pendek" if kind_pendek else "mesin") or 0
 P.cek_kualitas = lambda pr, *a, **k: urutan.append("cek")
 P.perlu_cek_otomatis = lambda pr: True
 try:
@@ -153,7 +153,7 @@ try:
 finally:
     P.isi_dengan_mesin, P.cek_kualitas, P.perlu_cek_otomatis = asli_isi, asli_cek, asli_perlu
     P.SET["mode_mesin"] = "ai"
-assert urutan == ["mesin", "cek"], urutan
+assert urutan == ["pendek", "mesin", "cek"], urutan   # Seimbang: menu/sistem pendek lewat mesin dulu, dialog AI, sisa mesin, cek
 
 # 8. Mode terjemahan: satu pilihan, setelan terkait selalu cocok; Lanjutan -> "(diubah)"; pindah dari versi lama
 assert P.tebak_mode_tl({}) == "seimbang" and P.tebak_mode_tl({"mode_hemat_batch": True}) == "hemat"

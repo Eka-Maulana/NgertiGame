@@ -2138,7 +2138,7 @@ function rIstilah(s){
       '<button class="btn" id="iSelesai">Selesai</button></div>'
     :'<div class="baris" style="margin-bottom:8px"><button class="btn" id="iPilih">Pilih beberapa</button></div>';
   h+='<div class="kartu" id="iDaf">'+(tampil.length?tampil.map(([x,i])=>'<div class="ist" data-i="'+i+'">'+(mode?'<input type="checkbox" class="pil"'+(pil.has(x.asli)?' checked':'')+' tabindex="-1">':'')+'<div class="t"><div class="a">'+esc(x.asli)+(x.auto?' <span class="chip">tokoh</span>':'')+'</div>'+
-    (x.tl==="="?'<div class="b tetap">tetap seperti aslinya</div>':x.tl?'<div class="b">→ '+esc(x.tl)+'</div>':'<div class="b blm">belum diisi — ketuk untuk mengisi</div>')+'</div>'+(mode?'':ik("edit",18))+'</div>').join("")
+    (x.kunci?'<div class="b tetap">'+(x.kunci==="penuh"?'tetap seperti aslinya · kunci penuh':'tetap di menu/sistem · kunci label'+(x.padanan&&x.padanan.length?' (di kalimat: '+esc(x.padanan.join(" / "))+')':''))+'</div>':x.tl?'<div class="b">→ '+esc(x.tl)+'</div>':'<div class="b blm">belum diisi — ketuk untuk mengisi</div>')+'</div>'+(mode?'':ik("edit",18))+'</div>').join("")
     :'<div class="mut">'+(it.length?'Tidak ada yang cocok.':'Belum ada istilah. Tekan <b>Cari usulan otomatis</b> atau <b>+ Tambah istilah</b>.')+'</div>')+'</div>';
   if(lain.length) h+='<div class="judulb"><span>Ambil dari game lain'+tny("seri")+'</span></div><div class="kartu">'+lain.map(x=>'<div class="ist"><div class="t"><div class="a">'+esc(x.nama)+(x.mirip?' <span class="chip ok">mirip</span>':'')+'</div><div class="b mut">'+esc(isiSeri(x))+'</div></div><button class="btn" data-ambil="'+esc(x.nama)+'">Ambil</button></div>').join("")+
     '<div class="mut kecil" style="margin-top:6px">Hanya yang belum ada yang ditambahkan: istilah dan profil tokoh milik game ini tidak ditimpa. Profil dan gaya dari koreksimu hanya dibawa untuk tokoh yang juga muncul di game ini.</div></div>';
@@ -2150,16 +2150,24 @@ function rIstilah(s){
   $("rIsi").innerHTML=h;
   const simpan=(baru,psn)=>{try{oct("istilah_simpan",[s.folder,baru]);pesan(psn);tutupLembar();rRuang()}catch(e){kabar(e.message)}};
   const edit=i=>{
-    const x=i==null?{asli:"",tl:"",auto:false}:it[i],tetap=x.tl==="=";
+    const x=i==null?{asli:"",tl:"",auto:false}:it[i],tetap=!!x.kunci||x.tl==="=",penuh=x.kunci==="penuh";
     lembar(i==null?"Tambah istilah":"Ubah istilah",
       '<label class="mut kecil">Teks asli di game (persis, misalnya huruf Jepang)</label><input class="isian" id="eAsli" value="'+esc(x.asli)+'" autocomplete="off">'+
       '<label class="mut kecil">Terjemahan yang wajib dipakai</label><input class="isian" id="eTl" value="'+esc(tetap?"":x.tl)+'" autocomplete="off"'+(tetap?' disabled':'')+'>'+
       '<label class="cek"><input type="checkbox" id="eTetap"'+(tetap?' checked':'')+'><span>Biarkan persis seperti aslinya (tidak diterjemahkan), cocok untuk nama yang sudah berhuruf Latin.</span></label>'+
+      '<div id="eKunci"'+(tetap?'':' style="display:none"')+'><div class="pilih" id="eJenis" style="margin:4px 0 6px"><button data-v="label"'+(penuh?'':' class="on"')+'>Kunci label</button><button data-v="penuh"'+(penuh?' class="on"':'')+'>Kunci penuh</button></div>'+
+      '<div class="mut kecil" id="eKet"></div>'+
+      '<div id="ePadBox"><label class="mut kecil">Padanan di kalimat (opsional, pisahkan dengan /)</label><input class="isian" id="ePad" value="'+esc((x.padanan||[]).join("/"))+'" placeholder="mis. kabur/lari" autocomplete="off"></div></div>'+
       '<div class="baris"><button class="btn p" id="eSimpan">Simpan</button>'+(i==null?'':'<button class="btn bahaya" id="eHapus">'+ik("hapus",18)+'Hapus</button>')+'</div>',
       el=>{
-        $("eTetap").onchange=function(){$("eTl").disabled=this.checked};
+        let jenis=penuh?"penuh":"label";
+        const ketJenis=()=>{$("eKet").textContent=jenis==="penuh"?"Selalu ditulis persis di mana pun, termasuk di dialog. Cocok untuk nama tokoh.":"Tetap asli di menu, perintah, dan nama item, atau bila disebut sebagai menu (mis. [Escape]). Di dialog diterjemahkan sesuai konteks.";$("ePadBox").style.display=jenis==="penuh"?"none":"";$("eJenis").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===jenis))};
+        ketJenis();
+        $("eJenis").querySelectorAll("button").forEach(b=>b.onclick=()=>{jenis=b.getAttribute("data-v");ketJenis()});
+        $("eTetap").onchange=function(){$("eTl").disabled=this.checked;$("eKunci").style.display=this.checked?"":"none"};
         $("eSimpan").onclick=async()=>{
-          const a=$("eAsli").value.trim(),t=$("eTetap").checked?"=":$("eTl").value.trim();
+          const pad=$("ePad").value.split("/").map(v=>v.trim()).filter(Boolean).join("/");
+          const a=$("eAsli").value.trim(),t=$("eTetap").checked?("= ["+jenis+"]"+(jenis==="label"&&pad?" | "+pad:"")):$("eTl").value.trim();
           if(!a){pesan("Teks asli belum diisi");return}
           if(a.includes("=")){pesan("Teks asli tidak boleh memuat tanda =");return}
           if(it.some((y,j)=>j!==i&&y.asli.toLowerCase()===a.toLowerCase())&&!await tanya("'"+a+"' sudah ada di daftar. Ganti yang lama?",{ok:"Ganti"})) return;

@@ -53,7 +53,8 @@ def audit_qa_lokal(pr, tulis=True, maks=2000):
                   "Terjemahan masih sama dengan teks asli." if t.strip() == o.strip() else "Masih ada huruf Jepang/Korea/Kiril.")
             continue
         for a, tr in ist:
-            if tr.strip() and istilah_cocok(a, o) and not istilah_cocok(tr, t) and tr.strip().lower() not in t.lower():
+            if tr.strip() and istilah_dipaksa(a, tr, o, e.get("kind")) and not istilah_cocok(tr, t) \
+                    and tr.strip().lower() not in t.lower():
                 catat(i, e, QA_SARAN, "ISTILAH_TIDAK_KONSISTEN", f"Istilah '{a}' seharusnya '{tr}'.")
                 break
     lap = {"waktu_audit": time.strftime("%Y-%m-%dT%H:%M:%S"),
