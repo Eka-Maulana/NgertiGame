@@ -174,6 +174,8 @@ def _aksi_ekstrak(pr):
     except Exception as ex:
         catat_galat_diam()
         print(f"  [Info] Pembacaan menyeluruh dilewati ({ex.__class__.__name__}).")
+    if pr.engine in ("GODOT", "KIRIKIRI", "WOLF", "UNREAL", "GAMEMAKER"):
+        simpan_json(os.path.join(pr.kerja, "uji_kemas_ulang.json"), uji_kemas_ulang_engine(pr))
     return True
 
 def bawa_terjemahan_pindah(entries, lama_entries, peta_persis):

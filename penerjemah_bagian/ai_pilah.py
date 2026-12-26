@@ -103,11 +103,45 @@ def baca_jangan_terjemah(pr=None):
     return a
 
 
+# Aturan bawaan (semua engine, selalu aktif, bisa dimatikan lewat pengaturan jangan_terjemah_bawaan): teks yang
+# dipakai game sebagai nilai tetap. Pelajaran dari game nyata: nama bahasa di pemilih bahasa ("日本語", "English")
+# dicocokkan kode dengan daftar bahasanya; akun media sosial dan kode bahasa bukan teks cerita (alamat web dan
+# email sudah ditandai sebagai kunci oleh aturan lain).
+NAMA_BAHASA_BAWAAN = {
+    "English", "Japanese", "Chinese", "Korean", "Russian", "German", "French", "Spanish", "Italian", "Portuguese",
+    "Indonesian", "Thai", "Vietnamese", "Polish", "Turkish", "Arabic", "Ukrainian", "Dutch", "Czech",
+    "日本語", "简体中文", "繁體中文", "繁体中文", "中文", "한국어", "Русский", "Deutsch", "Français", "Español",
+    "Italiano", "Português", "Português (Brasil)", "Bahasa Indonesia", "ภาษาไทย", "Tiếng Việt", "Polski", "Türkçe",
+    "العربية", "Українська", "Nederlands", "Čeština", "English (US)", "English (UK)", "Simplified Chinese",
+    "Traditional Chinese", "Chinese (Simplified)", "Chinese (Traditional)"}
+_RE_JT_BAWAAN = [
+    ("akun media sosial", re.compile(r"^\s*@[A-Za-z0-9_.]{2,30}\s*$")),
+    ("kode bahasa", re.compile(r"^\s*[a-z]{2,3}([-_][A-Za-z]{2,4})?\s*$")),
+]
+
+
+def jangan_terjemah_bawaan(asli):
+    """Alasan teks ditolak aturan bawaan, atau None."""
+    if not SET.get("jangan_terjemah_bawaan", True):
+        return None
+    t = (asli or "").strip()
+    if t in NAMA_BAHASA_BAWAAN:
+        return "nama bahasa (dipakai pemilih bahasa game)"
+    if len(t) <= 80:
+        for nama, rx in _RE_JT_BAWAAN:
+            if rx.match(t) and (nama != "kode bahasa" or "-" in t or "_" in t):
+                return nama
+    return None
+
+
 def jangan_terjemah_tolak(jt, e, kunci=None):
     """Alasan entri ditolak kamus jangan diterjemahkan, atau None."""
+    asli = e.get("original") or ""
+    r = jangan_terjemah_bawaan(asli)
+    if r:
+        return f"aturan bawaan: {r}"
     if not jt:
         return None
-    asli = e.get("original") or ""
     if asli.strip() in jt["persis"]:
         return "kamus jangan diterjemahkan (teks persis)"
     for pola, rx in jt["regex"]:
@@ -123,8 +157,6 @@ def jangan_terjemah_tolak(jt, e, kunci=None):
 def saring_jangan_terjemah(pr, entries):
     """Buang entri yang ada di kamus jangan diterjemahkan. -> (entries, jumlah dibuang)."""
     jt = baca_jangan_terjemah(pr)
-    if not (jt["persis"] or jt["regex"] or jt["field"]):
-        return entries, 0
     sisa = [e for e in entries if not jangan_terjemah_tolak(jt, e)]
     n = len(entries) - len(sisa)
     if n:
@@ -297,6 +329,54 @@ def contoh_kelompok(es, n=AI_PILAH_CONTOH):
 
 
 # ---------------- penilai AI ----------------
+# Skema engine: pola jalur field yang sifatnya sudah pasti dari cara engine bekerja, diputuskan tanpa AI (lebih cepat
+# dan tidak bergantung kuota). Kamus jangan diterjemahkan dan keputusan pengguna tetap menang. Petunjuk skema juga
+# dikirim ke AI untuk kelompok lain. Pelajaran dari game nyata: perintah Naninovel dibedakan per kelas
+# [SerializeReference]; ChoiceSummary pilihan dan defaultValue ManagedTextProvider adalah teks tampilan.
+SKEMA_ENGINE = {
+    "Unity": [
+        (r"\[PrintText\]\.data\.Text\.value$", "kalimat", "Naninovel PrintText: dialog"),
+        (r"\[AddChoice\]\.data\.(ChoiceSummary|Summary)\.value$", "kalimat", "Naninovel AddChoice: teks pilihan"),
+        (r"^ManagedTextProvider:defaultValue$", "kalimat", "teks UI bawaan Naninovel"),
+        (r"\[(CommentScriptLine|LabelScriptLine|DefineScriptLine)\]", "teknis", "komentar/label skrip Naninovel"),
+        (r"\[(Goto|Gosub|Return|Stop|Wait|Jump|SetCustomVariable|Lipsync)\]", "teknis", "perintah alur Naninovel"),
+        (r"\.(Path|ScriptPath|Label|AuthorId|SpeakerId|Id|Key|Tint|Appearance|Pose)\.value$", "teknis",
+         "parameter perintah (jalur/id/kunci)"),
+        (r":(m_ObjectArgumentAssemblyTypeName|m_TargetAssemblyTypeName|m_MethodName|m_StringArgument)$", "teknis",
+         "UnityEvent (dipanggil kode)"),
+        (r":(dateFormat|timeFormat|m_PathName|m_SceneName|sceneName|scenePath|resourcePath|assetPath)$", "teknis",
+         "format/jalur yang dibaca kode"),
+    ],
+    "Godot": [
+        (r":(name|animation|autoplay|script|resource_path|resource_name|scene_file_path|unique_name_in_owner|"
+         r"theme_type_variation|layout_mode|process_mode)$", "teknis", "properti node yang dibaca engine"),
+        (r"_path$|:path$|:file$", "teknis", "jalur file"),
+        (r"^Godot:(Label|Button|RichTextLabel|LineEdit|TextEdit|CheckBox|CheckButton|LinkButton|MenuButton|"
+         r"OptionButton|Label3D):(text|placeholder_text|tooltip_text|bbcode_text)$", "kalimat", "teks kontrol UI"),
+    ],
+}
+_SKEMA_RX = {}
+
+
+def skema_engine(engine, kunci):
+    """-> (jenis 'kalimat'|'teknis', catatan) bila jalur field cocok skema engine, atau None."""
+    if not SET.get("ai_pilah_skema", True):
+        return None
+    for pola, jenis, cat in SKEMA_ENGINE.get(engine, ()):
+        rx = _SKEMA_RX.get(pola) or _SKEMA_RX.setdefault(pola, re.compile(pola))
+        if rx.search(kunci or ""):
+            return jenis, cat
+    return None
+
+
+SKEMA_PETUNJUK = {
+    "Unity": "Petunjuk engine: pada skrip Naninovel, PrintText.Text adalah dialog dan AddChoice adalah pilihan; "
+             "CommentScriptLine, LabelScriptLine, Goto, Path, AuthorId dan Id adalah teknis. Nama di field yang "
+             "dibandingkan kode (pembicara, kunci warna, nama file) adalah teknis.",
+    "Godot": "Petunjuk engine: text/tooltip_text pada kontrol UI adalah teks tampilan; name, animation, script, "
+             "dan properti *_path adalah teknis. Item menu (item_N/text) dan judul tab tampil di layar.",
+}
+
 KET_KUNCI = {"Unity": "jalur field (Kelas:jalur; nama di dalam [..] adalah kelas objek di larik itu, mis. perintah "
                       "skrip visual novel seperti PrintText atau Goto)",
              "Godot": "jalur properti (Godot:Tipe node atau resource:properti, '?' = tipe tidak diketahui)"}
@@ -317,7 +397,8 @@ def _prompt_pilah(kelompok, bahasa, engine="Unity"):
             "teknis = id, kunci, nama file/aset/scene/animasi/suara, perintah skrip, nama variabel, atau nilai lain "
             "yang dibaca kode (mengubahnya bisa merusak game)\n"
             "Nilai jalur field dan bentuk contohnya. Bila ragu, beri yakin rendah.\n"
-            f"Bahasa sumber game: {bahasa}.\n"
+            + (SKEMA_PETUNJUK[engine] + "\n" if engine in SKEMA_PETUNJUK else "")
+            + f"Bahasa sumber game: {bahasa}.\n"
             "Balas HANYA satu baris per kelompok dengan format nomor|jenis|yakin (yakin 0-100), tanpa penjelasan.\n\n"
             + "\n".join(baris))
 
@@ -440,6 +521,14 @@ def ai_pilah(pr, entries, calon, engine="Unity"):
             continue
         if c.get("ditulis") and k not in jt_game["field"]:
             keputusan[k], sumber[k] = "ambil" if k in per_calon else "tetap", "pengguna"   # baris otomatis dihapus
+            continue
+        sk = skema_engine(engine, k)
+        if sk:
+            if sk[0] == "teknis":
+                keputusan[k] = "lewati"
+            else:
+                keputusan[k] = "tetap" if k in per_lama else "ambil"
+            sumber[k] = "skema"
             continue
         p = pustaka.get(k) or {}
         if p.get("ditulis") and k not in jt_bersama["field"] and p.get("keputusan") == "lewati":

@@ -1,7 +1,7 @@
 """Uji pembacaan menyeluruh Unity: peta teks semua string, uji kemas ulang (buka-simpan-buka tanpa perubahan),
 dan catatan pemeriksaan bawaan game (CRC katalog/manifest, hash, angka ukuran bundle).
 Pakai: python tests/tes_baca_menyeluruh.py <folder_kerja>"""
-import os, sys, json, shutil, io, contextlib, struct
+import os, sys, json, shutil, io, contextlib, struct, hashlib
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -182,4 +182,80 @@ assert open(os.path.join(g4, "files.json")).read() == \
     '{"story.pak": {"md5": "%s", "size": 150123}, "n": 1500000}' % md5b.upper()
 assert os.path.exists(os.path.join(asli4, "files.json"))       # berkas indeks dicadangkan sebelum diubah
 ok("inti bersama: hash MD5/SHA dan ukuran berkas asli di berkas indeks diganti ke milik berkas baru")
+
+# ---------- 6) arsip per engine: Godot PCK & Kirikiri XP3 dibaca isinya dan diuji kemas ulang ----------
+def pck_v1(path, files):
+    kepala = b"GDPC" + struct.pack("<4I", 1, 3, 5, 0) + b"\0" * 64 + struct.pack("<I", len(files))
+    entri, data = b"", b""
+    ukuran_dir = sum(4 + len(n.encode()) + 32 for n in files)
+    dasar = len(kepala) + ukuran_dir
+    for n, d in files.items():
+        nb = n.encode()
+        entri += struct.pack("<I", len(nb)) + nb + struct.pack("<QQ", dasar + len(data), len(d)) + hashlib.md5(d).digest()
+        data += d
+    open(path, "wb").write(kepala + entri + data)
+
+
+g5 = os.path.join(R, "game5")
+os.makedirs(g5)
+pck_v1(os.path.join(g5, "game.pck"), {
+    "res://scenes/intro.tscn": b'[node name="L" type="Label"]\ntext = "The rain kept falling all night long."\n',
+    "res://icon.png": b"\x89PNG" + b"x" * 40})
+
+
+class _Pr5:
+    engine = "GODOT"
+    folder = root = g5
+    kerja = os.path.join(R, "kerja5")
+    asli = os.path.join(R, "asli5")
+    def _dest(s, p): return os.path.join(s.asli, os.path.relpath(p, g5))
+    def cadangkan(s, p): return p
+
+
+isi5 = dict(P.isi_arsip_engine(_Pr5()))
+assert list(isi5) == ["game.pck::scenes/intro.tscn"], list(isi5)
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    assert P.uji_kemas_ulang_engine(_Pr5()) == {}
+assert "Uji kemas ulang (GODOT): 1 lolos" in out.getvalue(), out.getvalue()
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    P.peta_cakupan_umum(_Pr5(), [])
+assert "The rain kept falling all night long." in open(os.path.join(_Pr5.kerja, "cakupan_teks.txt"), encoding="utf-8").read()
+
+g6 = os.path.join(R, "game6")
+os.makedirs(g6)
+ks = "*start\n[cm]\nThe lantern flickered in the cold wind.[p]\n".encode("cp932")
+P.xp3_tulis(os.path.join(g6, "data.xp3"), {"scenario/first.ks": ks, "image/bg.png": b"\x89PNG"})
+
+
+class _Pr6(_Pr5):
+    engine = "KIRIKIRI"
+    folder = root = g6
+    kerja = os.path.join(R, "kerja6")
+    asli = os.path.join(R, "asli6")
+    def _dest(s, p): return os.path.join(s.asli, os.path.relpath(p, g6))
+
+
+isi6 = dict(P.isi_arsip_engine(_Pr6()))
+assert list(isi6) == ["data.xp3::scenario/first.ks"] and b"lantern flickered" in isi6["data.xp3::scenario/first.ks"]
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    assert P.uji_kemas_ulang_engine(_Pr6()) == {}
+assert "Uji kemas ulang (KIRIKIRI): 1 lolos" in out.getvalue(), out.getvalue()
+assert not os.path.exists(os.path.join(_Pr6.kerja, "_uji_kemas"))
+ok("arsip per engine: isi Godot PCK & Kirikiri XP3 ikut dipindai; arsip dibangun ulang tanpa perubahan dan dicek")
+
+# ---------- 7) aturan bawaan & skema engine untuk AI ----------
+assert P.jangan_terjemah_bawaan("日本語") and P.jangan_terjemah_bawaan("English")
+assert P.jangan_terjemah_bawaan("@suamaamano") and P.jangan_terjemah_bawaan("ja-JP")
+assert P.jangan_terjemah_bawaan("Hello there.") is None and P.jangan_terjemah_bawaan("ok") is None
+assert P.jangan_terjemah_tolak(None, {"original": "简体中文"}).startswith("aturan bawaan")
+sk = P.skema_engine
+assert sk("Unity", "Script:references.RefIds[PrintText].data.Text.value")[0] == "kalimat"
+assert sk("Unity", "Script:references.RefIds[AddChoice].data.ChoiceSummary.value")[0] == "kalimat"
+assert sk("Unity", "Script:references.RefIds[CommentScriptLine].data.commentText")[0] == "teknis"
+assert sk("Unity", "Script:references.RefIds[PrintText].data.AuthorId.value")[0] == "teknis"
+assert sk("Unity", "ManagedTextProvider:defaultValue")[0] == "kalimat"
+assert sk("Unity", "DialogueData:lines[].text") is None
+assert sk("Godot", "Godot:Label:text")[0] == "kalimat" and sk("Godot", "Godot:AnimationPlayer:autoplay")[0] == "teknis"
+assert "Naninovel" in P._prompt_pilah([("X:y", 2, ["a"])], "Inggris", "Unity")
+ok("aturan bawaan (nama bahasa, akun media sosial, kode bahasa) dan skema engine untuk AI pemilah")
 print("LULUS tes_baca_menyeluruh")

@@ -298,6 +298,7 @@ EKS_TANPA_TEKS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tga", ".dd
 CAKUPAN_MAKS_FILE = 256 * 2 ** 20
 CAKUPAN_MAKS_TOTAL = 1024 * 2 ** 20
 REL_CAKUPAN = "cakupan_teks.txt"
+ARSIP_DIBACA_ENGINE = {"GODOT": (".pck",), "KIRIKIRI": (".xp3",), "WOLF": (".wolf",), "UNREAL": (".pak",)}
 _RE_UTF8_RUN = re.compile(rb"(?:[\x20-\x7e]|[\xc2-\xf4][\x80-\xbf]{1,3}){8,}")
 _RE_U16_RUN = re.compile(rb"(?:[\x20-\x7e]\x00){8,}")
 _RE_KANA = re.compile(r"[\u3041-\u3096\u30a1-\u30fa]")
@@ -369,8 +370,8 @@ def peta_cakupan_umum(pr, entries):
         for f in sorted(fs):
             low = f.lower()
             pf = os.path.join(r, f)
-            if low.endswith(EKS_TANPA_TEKS) or f == APK_INFO:
-                continue
+            if low.endswith(EKS_TANPA_TEKS) or f == APK_INFO or low.endswith(ARSIP_DIBACA_ENGINE.get(pr.engine, ())):
+                continue                               # arsip yang isinya dibaca pembaca engine di bawah
             try:
                 ukuran = os.path.getsize(pf)
             except OSError:
@@ -399,6 +400,20 @@ def peta_cakupan_umum(pr, entries):
                 continue
             belum = sorted(t for t in terlihat if t not in utuh and t[:24] not in awal)
             per_file.append((os.path.relpath(pf, akar), len(terlihat), belum))
+    n_arsip = 0
+    try:
+        for nama, data in isi_arsip_engine(pr):
+            if total_baca + len(data) > CAKUPAN_MAKS_TOTAL:
+                break
+            total_baca += len(data)
+            n_arsip += 1
+            terlihat = kalimat_di_data(data)
+            if terlihat:
+                belum = sorted(t for t in terlihat if t not in utuh and t[:24] not in awal)
+                per_file.append((nama, len(terlihat), belum))
+    except Exception:
+        catat_galat_diam()
+    n_file += n_arsip
     n_lihat = sum(x[1] for x in per_file)
     n_belum = sum(len(x[2]) for x in per_file)
     f_out = os.path.join(pr.kerja, REL_CAKUPAN)
@@ -507,3 +522,235 @@ def perbarui_integritas_umum(pr):
             print(f"  {os.path.relpath(pf, pr.folder)}: hash/ukuran berkas game yang berubah diperbarui "
                   "(pemeriksaan bawaan game tetap lolos).")
     return n
+
+
+# ---------- pembaca isi arsip per engine (peta cakupan) & uji kemas ulang per engine ----------
+EKS_TEKS_KIRI = (".ks", ".tjs", ".csv", ".txt", ".ini", ".asd", ".func", ".sli")
+EKS_TEKS_UE = (".locres", ".uasset", ".json", ".csv", ".txt", ".ini", ".umap")
+ARSIP_MAKS_ENTRI = 20000
+
+
+def _cari_berkas(root, akhiran, kedalaman=4):
+    out = []
+    for r, ds, fs in os.walk(root):
+        if r[len(root):].count(os.sep) >= kedalaman:
+            ds[:] = []
+        ds[:] = [d for d in ds if not d.startswith(("_", "."))]
+        out += [os.path.join(r, f) for f in sorted(fs) if f.lower().endswith(akhiran)]
+    return out
+
+
+def _teks_kiri_utf8(raw):
+    b = kiri_buka_teks(raw)
+    if b[:2] == b"\xff\xfe":
+        return b[2:].decode("utf-16-le", "replace").encode("utf-8")
+    if b[:3] == b"\xef\xbb\xbf":
+        return b[3:]
+    try:
+        return b.decode("utf-8").encode("utf-8")
+    except UnicodeDecodeError:
+        return b.decode("cp932", "replace").encode("utf-8")
+
+
+def isi_arsip_engine(pr):
+    """Isi arsip yang dibuka pembaca engine -> iterator (nama 'arsip::isi', bytes). Data terenkripsi dilewati."""
+    e, n = pr.engine, 0
+    if e == "GODOT":
+        src = GdSumber(pr)
+        for rel, (jenis, pk, nama) in src.peta.items():
+            if jenis != "pck" or rel.lower().endswith(EKS_TANPA_TEKS + (".ctex", ".stex", ".import", ".oggvorbisstr",
+                                                                         ".sample", ".mp3str", ".md5")):
+                continue
+            try:
+                d = pk.baca(nama)
+                if d[:4] == b"RSCC":
+                    d = gd_buka_rscc(d)
+            except Exception:
+                continue
+            n += 1
+            yield f"{os.path.basename(pk.lokasi)}::{rel}", d
+            if n >= ARSIP_MAKS_ENTRI:
+                return
+    elif e == "KIRIKIRI":
+        for p in _cari_berkas(pr.root, (".xp3",)):
+            try:
+                with open(pr.cadangkan(p) if os.path.exists(pr._dest(p)) else p, "rb") as f:
+                    for nama, (segs, prot) in xp3_indeks(f).items():
+                        if prot or not nama.lower().endswith(EKS_TEKS_KIRI):
+                            continue
+                        try:
+                            d = _teks_kiri_utf8(xp3_baca(f, segs))
+                        except Exception:
+                            continue
+                        n += 1
+                        yield f"{os.path.basename(p)}::{nama}", d
+            except (OSError, ValueError, zlib.error):
+                continue
+    elif e == "WOLF":
+        for a in wolf_arsip(pr.root):
+            rel_a = os.path.relpath(a, pr.root).replace(os.sep, "/")
+            try:
+                isi = _wolf_isi_arsip(pr, rel_a)
+            except Exception:
+                continue
+            for nama, (_, d) in isi.items():
+                n += 1
+                yield f"{os.path.basename(a)}::{nama}", d
+    elif e == "UNREAL":
+        for akar, f in _ue_jalan(pr.root):
+            if not f.lower().endswith((".pak", ".pak.octref")) or "_oct_p.pak" in f.lower():
+                continue
+            try:
+                j = _ue_buka(pr, os.path.join(akar, f))
+            except Exception:
+                continue
+            try:
+                pk = UePak(j, f)
+                for path in list(pk.entri):
+                    if not path.lower().endswith(EKS_TEKS_UE):
+                        continue
+                    try:
+                        d = pk.baca(path)
+                    except Exception:
+                        continue
+                    n += 1
+                    yield f"{f}::{path}", d
+                    if n >= ARSIP_MAKS_ENTRI:
+                        return
+            except Exception:
+                pass
+            finally:
+                try:
+                    j.tutup()
+                except Exception:
+                    pass
+
+
+def _sama(a, b):
+    return hashlib.md5(a).digest() == hashlib.md5(b).digest()
+
+
+def uji_kemas_ulang_engine(pr):
+    """Tahap kemas ulang aman untuk engine selain Unity: bangun ulang arsip/berkas TANPA perubahan memakai penulis
+    yang dipakai Inject, buka lagi, dan bandingkan isinya. -> {nama: alasan} untuk yang gagal (lainnya lolos)."""
+    if not SET.get("uji_kemas_ulang", True):
+        return {}
+    e, gagal, lolos, lewat = pr.engine, {}, [], []
+    tmp_dir = os.path.join(pr.kerja, "_uji_kemas")
+    try:
+        if e == "GODOT":
+            src = GdSumber(pr)
+            for pk in src.pck:
+                nama = os.path.basename(pk.lokasi)
+                if pk.terenkripsi:
+                    lewat.append(f"{nama} (terenkripsi)")
+                    continue
+                besar = os.path.getsize(pk.path)
+                if besar > 512 * 2 ** 20 or (ruang_bebas(pr.kerja) or 0) < besar * 1.5:
+                    lewat.append(f"{nama} (besar)")
+                    continue
+                os.makedirs(tmp_dir, exist_ok=True)
+                t = os.path.join(tmp_dir, "uji.pck")
+                pk.tulis_ulang(t, {})
+                baru = Pck(t)
+                a, b = pk.daftar(), baru.daftar()
+                if set(a) != set(b):
+                    gagal[nama] = f"jumlah berkas berubah ({len(a)} -> {len(b)})"
+                elif any(not _sama(pk.baca(a[r]), baru.baca(b[r])) for r in a):
+                    gagal[nama] = "isi berkas berubah setelah dibangun ulang"
+                else:
+                    lolos.append(nama)
+                os.remove(t)
+        elif e == "KIRIKIRI":
+            os.makedirs(tmp_dir, exist_ok=True)
+            contoh = {}
+            for nama, d in isi_arsip_engine(pr):
+                if len(contoh) < 30:
+                    contoh[nama.split("::", 1)[1]] = d
+            if contoh:
+                t = os.path.join(tmp_dir, "uji.xp3")
+                xp3_tulis(t, contoh)
+                with open(t, "rb") as f:
+                    idx = xp3_indeks(f)
+                    beda = [k for k, d in contoh.items() if k not in idx or not _sama(xp3_baca(f, idx[k][0]), d)]
+                os.remove(t)
+                if beda:
+                    gagal["patch .xp3"] = f"{len(beda)} berkas tidak sama setelah ditulis ulang"
+                else:
+                    lolos.append("patch .xp3")
+        elif e == "WOLF":
+            inti = inti_rust()
+            for a in wolf_arsip(pr.root):
+                nama = os.path.basename(a)
+                if not (inti and inti.ada("wolf_arsip_ganti")):
+                    lewat.append(f"{nama} (butuh inti Rust)")
+                    continue
+                raw = _baca(pr.cadangkan(a), "rb")
+                try:
+                    asli = dict(inti.wolf_arsip_buka(raw))
+                    baru = dict(inti.wolf_arsip_buka(inti.wolf_arsip_ganti(raw, {})))
+                except ValueError as ex:
+                    lewat.append(f"{nama} ({str(ex)[:40]})")
+                    continue
+                if set(asli) != set(baru) or any(not _sama(asli[k], baru[k]) for k in asli):
+                    gagal[nama] = "isi arsip berubah setelah dibangun ulang"
+                else:
+                    lolos.append(nama)
+        elif e == "UNREAL":
+            locres = {}
+            for nama, d in isi_arsip_engine(pr):
+                if nama.lower().endswith(".locres"):
+                    locres[nama] = d
+            for akar, f in _ue_jalan(pr.root):
+                if f.lower().endswith(".locres"):
+                    p = os.path.join(akar, f)
+                    locres[os.path.relpath(p, pr.root)] = _baca(p, "rb")
+            for nama, d in list(locres.items())[:40]:
+                try:
+                    lr = ue_locres_baca(d)
+                    d2 = ue_locres_tulis(lr)
+                    if ue_locres_baca(d2) != lr:
+                        gagal[nama] = "isi .locres berubah setelah ditulis ulang"
+                    else:
+                        lolos.append(os.path.basename(nama.split("::")[-1]))
+                except Exception as ex:
+                    gagal[nama] = f"tidak bisa ditulis ulang ({ex.__class__.__name__})"
+            if locres:
+                os.makedirs(tmp_dir, exist_ok=True)
+                t = os.path.join(tmp_dir, "uji_P.pak")
+                isi = {f"uji/{i}.locres": d for i, d in enumerate(list(locres.values())[:10])}
+                ue_pak_tulis(t, "../../../", isi)
+                with open(t, "rb") as fh:
+                    pk = UePak(_UeJendela(fh, 0, os.path.getsize(t)), "uji_P.pak")
+                    beda = [k for k, d in isi.items() if not _sama(pk.baca(k), d)]
+                os.remove(t)
+                if beda:
+                    gagal["patch .pak"] = f"{len(beda)} berkas tidak sama setelah ditulis"
+                else:
+                    lolos.append("patch .pak")
+        elif e == "GAMEMAKER":
+            p = gm_file(pr.root)
+            if p:
+                b = _baca(pr.cadangkan(p), "rb")
+                ch, urut = gm_chunk(b)
+                aw, uk = ch[urut[-1]]
+                rusak = [i for i, ptr, _ in gm_teks(b) if ptr + 4 > len(b)]
+                if aw + uk != len(b):
+                    gagal[os.path.basename(p)] = ("data tidak berakhir di chunk terakhir: terjemahan yang lebih panjang "
+                                                  "dari aslinya tidak bisa ditambahkan")
+                elif rusak:
+                    gagal[os.path.basename(p)] = f"{len(rusak)} penunjuk STRG di luar file"
+                else:
+                    lolos.append(os.path.basename(p))
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Uji kemas ulang {e} dilewati ({ex.__class__.__name__}).")
+        return {}
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    if lolos or gagal:
+        print(f"  Uji kemas ulang ({e}): {len(lolos)} lolos" + (f"; {len(gagal)} TIDAK: " + "; ".join(
+            f"{k} ({v})" for k, v in list(gagal.items())[:3]) if gagal else "") + ".")
+    if lewat:
+        print(f"  [Info] Uji kemas ulang dilewati: {', '.join(lewat[:4])}.")
+    return gagal
