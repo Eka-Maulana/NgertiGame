@@ -2928,7 +2928,7 @@ def alat_uji_format(path, mode="satu", n=5, nama="", batas_kb=4096, seed=""):
                 except OSError:
                     pass
         if not daftar:
-            raise ValueError("Tidak ada arsip XP3, PCK, PAK, atau UnityFS di folder ini")
+            raise ValueError("Tidak ada arsip XP3, PCK, PAK, UnityFS, atau Wolf di folder ini")
     else:
         daftar = [path]
     baris, total = [], {"cocok": 0, "beda": 0, "gagal": 0}

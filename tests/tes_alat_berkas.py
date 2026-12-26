@@ -88,6 +88,22 @@ rr, baris = P.uji_format(os.path.join(g, "game.pck"), mode="semua")
 assert rr["berkas_sama_persis"] in (True, False), rr   # dilaporkan; perataan bisa beda dari pembuat aslinya
 rr, baris = P.uji_format(os.path.join(g, "data.xp3"), mode="semua", batas_kb=0.2)
 assert all(b[1] <= 205 for b in baris), baris
+# Wolf: inti Rust tiruan (arsip = nama\0isi per baris), kemas ulang lewat wolf_arsip_ganti
+class _IntiWolf:
+    def ada(s, n): return True
+    def wolf_arsip_buka(s, raw): return [tuple(x.split(b"\0", 1)) for x in raw.split(b"\n") if x]
+    def wolf_arsip_ganti(s, raw, ganti):
+        isi = dict(s.wolf_arsip_buka(raw)); isi.update(ganti)
+        return b"\n".join(k + b"\0" + v for k, v in isi.items())
+fw = os.path.join(R, "Data.wolf")
+open(fw, "wb").write(b"BasicData\\Game.dat\0DATA1\nMapData\\Map001.mps\0MAPISI")
+lama_inti = P.inti_rust
+P.inti_rust = lambda: _IntiWolf()
+try:
+    rr, baris = P.uji_format(fw, mode="semua")
+finally:
+    P.inti_rust = lama_inti
+assert rr["format"] == "Arsip Wolf" and rr["diuji"] == 2 and rr["beda"] == 0, (rr, baris)
 try:
     P.uji_format(os.path.join(g, "acak.bin"))
     raise AssertionError("format tak dikenal harus ditolak")
@@ -95,7 +111,7 @@ except ValueError:
     pass
 assert "cocok" in "\n".join(P.laporan_uji_format("x", rr, baris))
 assert not os.path.exists(os.path.join(P.KERJA, "_alat", "_uji_format"))
-ok("uji format: XP3, PCK, PAK, UnityFS dibongkar-dikemas-dibandingkan SHA-256; satu/acak (seed sama = pilihan sama)/nama/batas ukuran")
+ok("uji format: XP3, PCK, PAK, UnityFS, Wolf dibongkar-dikemas-dibandingkan SHA-256; satu/acak (seed sama = pilihan sama)/nama/batas ukuran")
 
 
 # ---------- 3) pindai terjemahan ----------

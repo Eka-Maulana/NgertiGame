@@ -281,7 +281,7 @@ def laporan_periksa_folder(r, detail):
 
 
 # ---------- uji format: bongkar -> kemas -> bongkar -> bandingkan ----------
-FORMAT_UJI = ("Arsip XP3", "Arsip PCK", "PCK Godot tertanam", "Arsip PAK", "Bundle UnityFS")
+FORMAT_UJI = ("Arsip XP3", "Arsip PCK", "PCK Godot tertanam", "Arsip PAK", "Bundle UnityFS", "Arsip Wolf")
 
 
 def _pilih_sampel(nama_nama, mode, n, nama, seed):
@@ -299,7 +299,7 @@ def uji_format(path, mode="satu", n=5, nama=None, batas_kb=4096, seed=None):
     sha_hasil, cocok)])."""
     fmt, eng = kenali_format(path)
     if fmt not in FORMAT_UJI:
-        raise ValueError(f"format '{fmt}' belum bisa diuji kemas ulang (yang bisa: XP3, PCK, PAK, UnityFS)")
+        raise ValueError(f"format '{fmt}' belum bisa diuji kemas ulang (yang bisa: XP3, PCK, PAK, UnityFS, Wolf)")
     seed = int(seed) if seed not in (None, "") else random.randrange(1, 10 ** 6)
     batas = int(float(batas_kb or 0) * 1024)
     tmp = os.path.join(dir_alat(), "_uji_format")
@@ -360,6 +360,20 @@ def uji_format(path, mode="satu", n=5, nama=None, batas_kb=4096, seed=None):
                     d2 = baru.baca(k) if k in baru.entri else b""
                     baris.append((k, len(d), sha(d), sha(d2), d == d2))
             kenal = kenali_format(t)[0] == "Arsip PAK"
+        elif fmt == "Arsip Wolf":                       # lewat inti Rust, sama seperti Inject
+            inti = inti_rust()
+            if not (inti and inti.ada("wolf_arsip_ganti")):
+                raise ValueError("arsip .wolf butuh inti Rust versi baru")
+            raw = _baca(path, "rb")
+            isi = {_wolf_nama(n).replace("\\", "/"): (n, d) for n, d in inti.wolf_arsip_buka(raw)}
+            nama_nama = [k for k, (_, d) in isi.items() if not batas or len(d) <= batas]
+            pilih = _pilih_sampel(nama_nama, mode, n, nama, seed)
+            baru = {_wolf_nama(n_).replace("\\", "/"): d for n_, d in
+                    inti.wolf_arsip_buka(inti.wolf_arsip_ganti(raw, {isi[k][0]: isi[k][1] for k in pilih}))}
+            for k in pilih:
+                d, d2 = isi[k][1], baru.get(k, b"")
+                baris.append((k, len(d), sha(d), sha(d2), d == d2))
+            kenal = True
         else:                                           # UnityFS: node file serial ditulis ulang lewat UfsBundle
             ub = UfsBundle(path)
             nama_nama = [ub.node[i][3] for i in ub.node_serial() if not batas or ub.node[i][1] <= batas]

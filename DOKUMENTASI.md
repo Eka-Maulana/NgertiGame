@@ -1314,9 +1314,10 @@ disimpan di `_kerja/_alat/` dan bisa disalin dari layar.
   terenkripsi (hanya dikenali dan disebut, tidak dibuka), encoding teks dan tanda salah kode (mojibake). Folder:
   ringkasan format, ekstensi, berkas terbesar, dan daftar yang perlu dilihat. Tombol "Uji format ini".
 - **Uji format**: bongkar isi arsip, kemas ulang memakai penulis yang sama dengan Inject (`xp3_tulis`,
-  `Pck.tulis_ulang`, `ue_pak_tulis`, `UfsBundle.tulis`), bongkar lagi, bandingkan SHA-256 per file dan cek kepala
+  `Pck.tulis_ulang`, `ue_pak_tulis`, `UfsBundle.tulis`, `wolf_arsip_ganti` di inti Rust), bongkar lagi, bandingkan SHA-256 per file dan cek kepala
   arsip baru. Pilihan satu / beberapa acak (seed sama = pilihan sama) / semua / nama file, dan batas ukuran.
-  Folder: semua arsip yang didukung diuji.
+  Folder: semua arsip yang didukung diuji. data.win GameMaker bukan arsip berisi file; kemas ulangnya dicek otomatis
+  saat Ekstrak (`uji_kemas_ulang_engine`).
 - **Pindai terjemahan**: kode game berubah, baris lebih panjang dari batas (30/40/50/60), kosong, sama dengan asli,
   teks asli sama yang diterjemahkan berbeda. Batas yang dipilih disimpan ke `pindai_batas_baris`, lalu Cek mutu
   (`audit_qa_lokal`) ikut menandai `BARIS_TERLALU_PANJANG` dan `TERJEMAHAN_TIDAK_SAMA`.
