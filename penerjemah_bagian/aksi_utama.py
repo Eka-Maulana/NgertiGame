@@ -169,6 +169,7 @@ def _aksi_ekstrak(pr):
         print(f"  Pembicara dikenali: {n_pem} dari {n_dlg} dialog (dipakai AI untuk gaya bicara per tokoh)")
     if dipulihkan:
         print(f"  {dipulihkan} terjemahan lama dipertahankan (cadangan folder: teks.bak)")
+    simpan_cek_bahasa(pr, entries)                   # Bahasa sumber di Pengaturan cocok dengan teks game ini?
     try:
         peta_cakupan_umum(pr, entries)              # baca semua file game: kalimat yang belum ikut diambil
     except Exception as ex:

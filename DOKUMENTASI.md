@@ -1405,3 +1405,15 @@ Pengaturan: `unity_ukuran_sama` (bawaan aktif).
     selain dialog dikembalikan ke asli (satu langkah per tekan).
 - Aturan per game disimpan di `kerja/<game>/aturan_aman.json` dan dipakai otomatis oleh Inject berikutnya.
 - Log dari tempat lain (mis. adb) tetap bisa dipilih lewat **Game macet: pilih file log sendiri**.
+
+**4. Filter ketat semua bahasa + peringatan bahasa sumber keliru.**
+- Teks satu kata yang bentuknya pengenal kode tidak pernah diterjemahkan, apa pun bahasa sumbernya (juga
+  'otomatis'): path/nama file (`UI/BacklogUI`, `bg_01.png`), `snake_case`, `camelCase`/`BacklogUI`, `a.b`/`Q.SAVE`,
+  `$var`, `key=value`, hash/GUID, huruf+angka (`Map001`). Terjemahan lama baris seperti ini dikembalikan ke asli
+  (suntingan manual tetap). Kata dan kalimat biasa (`Default`, `Attack`, `Extra Large`) tetap diterjemahkan.
+  Bila ternyata kalimat, beri tanda "bukan bahasa lain" di editor. Pengaturan: `saring_pengenal` (bawaan aktif).
+- Sesudah **Ambil teks** dan sebelum **Terjemahkan**, aplikasi memeriksa apakah Bahasa sumber cocok dengan teks game.
+  Bila sebagian besar teks berbahasa lain (mis. sumber Inggris padahal dialognya Mandarin, sehingga dialog terbuang
+  dan yang tersisa hanya nama variabel), atau teks yang tersisa hampir semuanya kode, muncul kartu
+  **Bahasa sumber kemungkinan keliru** di layar game dengan tombol **Ganti ke <bahasa>** / **Pakai otomatis**.
+  Teks berhuruf Han tanpa kana di seluruh game dianggap Mandarin. Hasilnya di `kerja/<game>/cek_bahasa.json`.

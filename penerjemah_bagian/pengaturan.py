@@ -75,6 +75,7 @@ DEFAULT = {
     "unity_ukuran_sama": True,          # Unity: bundle hasil Inject dibuat berukuran sama persis dengan aslinya
     "pencatat_log": True,               # APK hasil: game menulis log crash/macet ke Download/NgertiGame sendiri
     "jaga_otomatis": True,              # Terjemahkan otomatis: perbaiki mutu & periksa bentuk sendiri, lalu ringkasan
+    "saring_pengenal": True,            # nama variabel/path/kunci (UI/BacklogUI, bg_01, playerName) tidak pernah diterjemahkan
     "unity_inject_hemat_memori": True,  # Unity: bundle besar diinject per file serial (hindari MemoryError di HP)
     "unity_hemat_memori_mb": 48,        # ukuran bundle (MB) mulai memakai cara hemat memori
     "unity_addressables_crc": True,    # Unity: nolkan CRC bundle di katalog Addressables (.json/.bin) saat bundle diubah

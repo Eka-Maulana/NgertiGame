@@ -1639,6 +1639,7 @@ function rRuangGame(){
   let h='<div class="gtabs">'+GTAB.map(([k,n])=>'<button data-gt="'+k+'"'+(k===tab&&!cari?' class="on"':'')+'>'+n+(k==="media"&&s.gbr&&s.gbr.teks?'<span class="n">'+s.gbr.teks+'</span>':'')+'</button>').join("")+'</div>';
   const grup=(k,judul,kecuali)=>{const f=GF.filter(x=>x.g===k&&gfBoleh(x,s)&&![].concat(kecuali).includes(x.id));return f.length?(judul?'<div class="judulb"><span>'+judul+'</span></div>':'')+'<div class="grupK">'+f.map(x=>gfLi(x,s)).join("")+'</div>':""};
   if(!cari&&(s.terhenti||[]).length) h+='<div id="wgTh">'+terhentiHtml(s.terhenti)+'</div>';
+  if(!cari&&s.cek_bahasa) h+=cekBahasaHtml(s.cek_bahasa);
   if(cari){
     const f=GF.filter(x=>gfBoleh(x,s)&&(gfTeks(x,"n",s)+" "+gfTeks(x,"k",s)+" "+x.kata).toLowerCase().includes(cari));
     h+=f.length?'<div class="grupK">'+f.map(x=>gfLi(x,s)).join(""):kosongHtml("cari","Tidak ditemukan","Coba kata lain, misalnya “gambar”, “apk”, atau “istilah”.");
@@ -1673,6 +1674,7 @@ function rRuangGame(){
   $("wgIsi").innerHTML=h;
   pasangGf($("wgIsi"),s);
   if($("wgTh")) pasangTerhenti($("wgTh"),s.terhenti);
+  pasangCekBahasa();
   if($("wgRing")) isiRingkasanGame(s.folder);
   $("wgIsi").querySelectorAll("[data-gt]").forEach(b=>b.onclick=()=>{S.gTab=b.getAttribute("data-gt");S.cariGF="";getar("tik");rRuangGame()});
   if($("wgGbr")) $("wgGbr").onclick=()=>bukaGambar();
@@ -1702,6 +1704,17 @@ function menuGame(s){
 }
 /** Proses yang terhenti di tengah: tombol Lanjutkan (bagian yang sudah selesai tidak diulang) atau Ulangi
  *  (proses yang memang mulai dari awal), dengan progres dan sebabnya. */
+function cekBahasaHtml(c){
+  return '<div class="kartu terhentiK" id="cbK"><div class="hero"><span class="ikon am" style="width:44px;height:44px">'+ik("info")+'</span><div class="t"><b>Bahasa sumber kemungkinan keliru</b><div class="mut kecil">'+esc(c.pesan)+'</div></div></div>'+
+    '<div class="baris" style="margin-top:10px">'+(c.saran?'<button class="btn p" id="cbGanti" data-v="'+esc(c.saran)+'">Ganti ke '+esc(c.saran)+'</button>':'')+
+    '<button class="btn" id="cbAuto">Pakai otomatis</button><button class="btn" id="cbTutup">Biarkan</button></div>'+
+    '<div class="mut kecil" style="margin-top:6px">Sesudah diganti, tekan Terjemahkan lagi: kalimat yang tadi terlewat ikut diterjemahkan, nama variabel tetap dibiarkan.</div></div>'}
+function pasangCekBahasa(){
+  const set=v=>{try{oct("atur_bahasa_sumber",[v]);pesan("Bahasa sumber: "+v);rRuangGame()}catch(e){pesan(e.message)}};
+  if($("cbGanti")) $("cbGanti").onclick=()=>set($("cbGanti").dataset.v);
+  if($("cbAuto")) $("cbAuto").onclick=()=>set("otomatis");
+  if($("cbTutup")) $("cbTutup").onclick=()=>{const k=$("cbK");if(k) k.remove()};
+}
 function terhentiHtml(daftar){
   return (daftar||[]).map((t,i)=>{const l=t.mode==="lanjut";
     return '<div class="kartu terhentiK"><div class="hero"><span class="ikon or" style="width:44px;height:44px">'+ik(l?"main":"segar")+'</span><div class="t"><b>'+esc(t.judul)+' terhenti</b><div class="mut kecil">'+esc(t.ket)+'</div></div></div>'+

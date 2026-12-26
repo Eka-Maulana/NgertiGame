@@ -520,7 +520,19 @@ def status(folder):
             "diinject": P.sudah_terpasang(pr), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
             "ada_pengganti": _ada_berkas(P.folder_gambar(pr)), "rgss": pr.engine == "RGSS" or bool(re.search(r"xp|vx", pr.varian or "", re.I)),
             "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr), "gbr": _gbr_ringkas(pr),
-            "terhenti": _terhenti_aman(folder)}
+            "terhenti": _terhenti_aman(folder), "cek_bahasa": _cek_bahasa(pr)}
+
+
+def _cek_bahasa(pr):
+    """Peringatan 'Bahasa sumber keliru' terakhir (kerja/cek_bahasa.json), hanya bila pengaturannya belum diubah."""
+    f = os.path.join(pr.kerja, "cek_bahasa.json")
+    if not os.path.exists(f):
+        return None
+    try:
+        h = P.baca_json(f)
+    except Exception:
+        return None
+    return h if h.get("pilih") == P.SET.get("bahasa_sumber") else None
 
 
 def _gbr_ringkas(pr):

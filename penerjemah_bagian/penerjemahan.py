@@ -114,8 +114,38 @@ def jelas_bukan_sumber(teks, bahasa):
     return False
 
 
+_RE_EKST_BERKAS = re.compile(
+    r"\.(?:png|jpe?g|webp|gif|bmp|tga|psd|ogg|wav|mp3|m4a|aac|mp4|webm|ogv|json|txt|csv|tsv|xml|ya?ml|ini|cfg|dat"
+    r"|prefab|asset|unity|mat|shader|bundle|ab|dll|so|cs|js|lua|rb|py|rpy|rpyc|ks|tjs|scn|ttf|otf|fnt|atlas|anim"
+    r"|controller|spine|skel|bytes|lang|po|mo)$", re.I)
+
+
+def tampak_pengenal(teks):
+    """True bila teks (sesudah kode dilindungi jadi {0}) berupa SATU kata tanpa spasi yang bentuknya pengenal
+    kode/aset, bukan kata bahasa manusia: nama file/path (`UI/BacklogUI`, `bg_01.png`), `snake_case`, `camelCase`,
+    `a.b`/`Q.SAVE`, `$var`, `key=value`, hash/GUID, atau huruf+angka seperti `Map001`. Berlaku untuk semua bahasa
+    sumber: teks seperti ini hampir selalu dipakai kode game dan membuatnya macet bila diterjemahkan."""
+    t = re.sub(r"\{\d+\}", " ", teks or "").strip()
+    if len(t) < 3 or re.search(r"\s", t) or not re.search(r"[A-Za-z]", t):
+        return False
+    if _RE_EKST_BERKAS.search(t) or re.search(r"[_/\\|]|::|->|=>|\w=\w|\(\)|^[$#@%&]\w|\w\[\w*\]", t):
+        return True
+    if re.search(r"[A-Za-z]\.[A-Za-z]", t) and not re.fullmatch(r"(?:[A-Za-z]\.){2,}", t):
+        return True                                   # a.b, Q.SAVE, Assets.Main; bukan singkatan "U.S.A."
+    if re.search(r"[a-z][A-Z]|[A-Z]{2}[a-z]", t) and not re.fullmatch(r"(?:Mc|Mac)[A-Z][a-z]+[!?.,]*", t):
+        return True                                   # BacklogUI, playerName, UIManager
+    if re.fullmatch(r"[0-9a-fA-F-]{12,}", t) and re.search(r"\d", t) and re.search(r"[A-Fa-f]", t):
+        return True                                   # hash / GUID
+    if re.search(r"[A-Za-z]\d{2,}|\d{2,}[A-Za-z]{2,}", t) and not re.fullmatch(r"\d+(?:st|nd|rd|th)[!?.,]*", t, re.I):
+        return True                                   # Map001, bg01, se12
+    return False
+
+
 def bukan_bahasa_sumber(teks_bertopeng):
-    """True bila bahasa asal dipilih (penyaringan aktif) dan teks ini jelas berbahasa lain: dibiarkan apa adanya."""
+    """True bila teks ini dibiarkan apa adanya: bentuknya pengenal kode (semua bahasa, `saring_pengenal`), atau
+    bahasa asal dipilih (penyaringan aktif) dan teks ini jelas berbahasa lain."""
+    if SET.get("saring_pengenal", True) and tampak_pengenal(teks_bertopeng):
+        return True
     b = SET.get("bahasa_sumber")
     if not SET.get("saring_bahasa") or b not in BAHASA_SUMBER or b == bahasa_tujuan():
         return False
@@ -260,6 +290,79 @@ def deteksi_bahasa(entries):
         if kal and sum(1 for t in kal if terlihat_indonesia(t)) / len(kal) > 0.5:
             return "Indonesia"                     # game aslinya sudah berbahasa Indonesia: cukup dipoles
     return "Jepang" if jp / len(teks) > 0.3 else ("Inggris" if jp / len(teks) < 0.05 else "campuran Jepang/Inggris")
+
+
+def cek_bahasa_sumber(entries, bahasa=None):
+    """Periksa apakah 'Bahasa sumber' di Pengaturan cocok dengan teks game. None bila cocok / tidak bisa dinilai.
+    Bila keliru -> {"pilih", "saran", "persen_lain", "persen_kode", "pesan"}: mis. sumber Inggris padahal dialognya
+    Mandarin, sehingga dialog terbuang oleh penyaringan dan yang tersisa hanya nama variabel/aset."""
+    pilih = bahasa or SET.get("bahasa_sumber")
+    if pilih not in BAHASA_SUMBER or pilih == "Indonesia":
+        return None
+    hit, kode, sisa, n, han, ada_kana = Counter(), 0, 0, 0, 0, False
+    for e in entries:
+        if e.get("tanda") == "kunci" or e.get("dilewati") or e.get("kind") == "lolos":
+            continue
+        o = (e.get("original") or "").strip()
+        if not o or not HURUF.search(o):
+            continue
+        n += 1
+        d = deteksi_bahasa_teks(o)
+        bobot = 3 if e.get("kind") == "dialog" else 1
+        if KANA.search(o):
+            ada_kana = True
+        elif d == "Jepang":
+            han += bobot                          # huruf Han tanpa kana: Jepang atau Mandarin, diputus di akhir
+            if pilih != "Jepang":
+                continue
+        if d not in ("?", pilih):
+            hit[d] += bobot
+            continue
+        sisa += 1
+        if tampak_pengenal(o):
+            kode += 1
+        elif d == pilih:
+            hit[pilih] += bobot
+    if n < 15:
+        return None
+    if han and pilih != "Jepang":
+        hit["Jepang" if ada_kana else "Mandarin"] += han     # dialog Jepang hampir selalu memakai kana
+    elif han and not ada_kana and han >= 10:
+        hit["Mandarin"] += han
+        hit["Jepang"] = max(0, hit["Jepang"] - han)
+    total = sum(hit.values())
+    lain = [(b, v) for b, v in hit.most_common() if b != pilih and b in BAHASA_SUMBER]
+    saran = lain[0][0] if lain else None
+    p_lain = round(100 * sum(v for b, v in hit.items() if b != pilih) / total) if total else 0
+    p_kode = round(100 * kode / sisa) if sisa else 0
+    if total and saran and hit[saran] >= 2 * hit[pilih] and p_lain >= 50:
+        pesan = (f"Bahasa sumber diset {pilih}, tetapi {p_lain}% teks game ini berbahasa lain (terbanyak {saran}). "
+                 f"Kalimat {saran} itu tidak akan diterjemahkan. Ganti Bahasa sumber ke {saran} di Pengaturan.")
+    elif sisa >= 15 and p_kode >= 60 and hit[pilih] < max(5, sisa // 5):
+        pesan = (f"Bahasa sumber diset {pilih}, tetapi {p_kode}% teks yang tersisa tampak seperti kode/nama variabel, "
+                 f"bukan kalimat. Dialog game kemungkinan memakai bahasa lain"
+                 + (f" ({saran}). Ganti Bahasa sumber ke {saran}." if saran else
+                    ", atau belum ikut terbaca. Pilih bahasa sumber 'otomatis' lalu Ambil teks lagi."))
+    else:
+        return None
+    return {"pilih": pilih, "saran": saran, "persen_lain": p_lain, "persen_kode": p_kode, "pesan": pesan}
+
+
+def simpan_cek_bahasa(pr, entries=None):
+    """Simpan hasil cek_bahasa_sumber ke kerja/cek_bahasa.json (dibaca layar game di aplikasi), cetak peringatan."""
+    f = os.path.join(pr.kerja, "cek_bahasa.json")
+    try:
+        if entries is None:
+            entries = muat_entries(pr)["entries"]
+        h = cek_bahasa_sumber(entries)
+    except Exception:
+        return None
+    if h:
+        simpan_json(f, h)
+        print("[Peringatan] " + h["pesan"])
+    elif os.path.exists(f):
+        os.remove(f)
+    return h
 
 
 def buat_glosarium(pr, entries, bahasa):
@@ -1040,6 +1143,8 @@ def _terjemah(pr, paksa, alasan, lama):
         simpan_teks(pr, data)
     bahasa = deteksi_bahasa(entries)
     bahasa_ef = "Jepang" if bahasa.startswith("campuran") else bahasa
+    if paksa is None:
+        simpan_cek_bahasa(pr, entries)        # bahasa sumber keliru: dialog akan terbuang oleh penyaringan
     if bahasa == bahasa_tujuan():
         print(f"Teks game ini sudah ber{nama_tujuan()}; tidak ada yang perlu diterjemahkan (kuota AI tidak dipakai).\n"
               "Pakai **Poles terjemahan** untuk merapikan salah ketik, kalimat janggal, dan istilah yang tidak konsisten. "
@@ -1120,6 +1225,7 @@ def _terjemah(pr, paksa, alasan, lama):
     ditahan = 0
     salin_ai_lewat = 0
     dikembalikan_lain = 0
+    pengenal = 0
     for i, e in enumerate(entries):
         if not e["original"].strip():
             continue
@@ -1153,9 +1259,10 @@ def _terjemah(pr, paksa, alasan, lama):
                 e["translation"] = e["original"]
                 auto += 1
             continue
-        if (saring and paksa is None and e["translation"].strip() and e["translation"] != e["original"]
+        if (paksa is None and e["translation"].strip() and e["translation"] != e["original"]
                 and e.get("sumber") != "manual" and not e.get("bukan_lain")
-                and jelas_bukan_sumber(lindungi(e["original"], pola_l)[0], bahasa)):
+                and ((SET.get("saring_pengenal", True) and tampak_pengenal(lindungi(e["original"], pola_l)[0]))
+                     or (saring and jelas_bukan_sumber(lindungi(e["original"], pola_l)[0], bahasa)))):
             # terjemahan lama (sebelum penyaringan ini) dari baris yang bukan bahasa sumber: kembali ke asli
             e["translation"] = e["original"]
             _lepas_meta(e)
@@ -1203,6 +1310,9 @@ def _terjemah(pr, paksa, alasan, lama):
         if not HURUF.search(re.sub(r"\{\d+\}", "", m)):
             e["translation"] = e["original"]
             auto += 1
+        elif SET.get("saring_pengenal", True) and not e.get("bukan_lain") and tampak_pengenal(m):
+            e["translation"] = e["original"]          # nama variabel / path / kunci: tidak pernah diterjemahkan
+            pengenal += 1
         elif saring and not e.get("bukan_lain") and jelas_bukan_sumber(m, bahasa):
             e["translation"] = e["original"]
             if e.get("kind") in KIND_ULANG:
@@ -1227,15 +1337,18 @@ def _terjemah(pr, paksa, alasan, lama):
     n_ui = terapkan_batas_ui(entries)
     if n_ui:
         ringkas.append(f"{'UI kepanjangan':<14}: {n_ui} teks menu/nama dari kamus terlalu lebar -> dikembalikan ke asli")
-    if auto or dibiarkan or dari_kamus or biner or diperbarui or n_ui or dikembalikan_lain:
+    if auto or dibiarkan or dari_kamus or biner or diperbarui or n_ui or dikembalikan_lain or pengenal:
         simpan_teks(pr, data)
         ringkas.append(f"{'Tanpa AI':<14}: {auto} otomatis (kode/angka/kembar), {dari_kamus} dari kamus")
         if biner:
             ringkas.append(f"{'Dilewati':<14}: {biner} data biner (bukan teks)")
         if dibiarkan:
             ringkas.append(f"{'Dibiarkan':<14}: {dibiarkan} bukan berbahasa {bahasa}")
+        if pengenal:
+            ringkas.append(f"{'Kode/variabel':<14}: {pengenal} nama variabel/path/kunci dibiarkan asli "
+                           "(buka tanda 'bukan bahasa lain' di editor bila ternyata kalimat)")
         if dikembalikan_lain:
-            ringkas.append(f"{'Dikembalikan':<14}: {dikembalikan_lain} terjemahan lama baris bukan bahasa {bahasa} "
+            ringkas.append(f"{'Dikembalikan':<14}: {dikembalikan_lain} terjemahan lama baris bukan bahasa {bahasa} / kode "
                            "kembali ke teks asli (suntingan manual tetap)")
 
     if ditahan:
