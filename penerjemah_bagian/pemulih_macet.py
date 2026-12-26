@@ -396,6 +396,9 @@ ATURAN_MACET = (
      "Bundle Unity hasil terjemahan tidak bisa dibuka game"),
     ("renpy", r'File "game/([^"]+\.rpy)", line (\d+)', "Skrip Ren'Py galat di baris yang diterjemahkan"),
     ("json", r"SyntaxError: (?:Unexpected token|JSON\.parse|Unexpected end of JSON)", "File data JSON rusak"),
+    ("unity_mulai", r"NullReferenceException[\s\S]{0,400}?at Naninovel\.\w+\.(?:LoadServiceState|InitializeService|"
+     r"PerformPostEngineInitialization)\w*",
+     "Naninovel gagal mulai (error saat engine memuat layanannya, layar 'Preparing the game' tidak selesai)"),
 )
 
 
@@ -431,6 +434,17 @@ def _idx_langkah(es, langkah):
         elif langkah == "non_dialog" and not dialog:
             out.append(i)
     return out
+
+
+def _sidik_terjemahan(es):
+    """Sidik singkat isi terjemahan proyek, untuk tahu apakah terjemahan berubah sejak langkah aman terakhir."""
+    import hashlib
+    h = hashlib.sha1()
+    for e in es:
+        t = e.get("translation") or ""
+        if t and t != e.get("original"):
+            h.update(f"{e.get('file')}|{e.get('path')}|{t}\n".encode("utf-8", "replace"))
+    return h.hexdigest()[:16]
 
 
 def log_ke_asli(teks, es):
@@ -540,6 +554,10 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
     if not hasil["tindakan"]:                         # penyebab tidak terbaca di log: mundur bertahap, yang paling berisiko dulu
         at = aturan_aman(pr)
         k = int(at.get("langkah_aman", 0))
+        sidik = _sidik_terjemahan(es)
+        if k and at.get("sidik_aman") and at.get("sidik_aman") != sidik:
+            k = 0                                     # terjemahan sudah berubah (diterjemahkan ulang / ganti bahasa sumber)
+            print("  Terjemahan sudah berubah sejak pemulih terakhir: langkah aman dimulai lagi dari awal.")
         while k < len(_LANGKAH_AMAN):
             langkah, ket = _LANGKAH_AMAN[k]
             k += 1
@@ -549,7 +567,7 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
                 hasil["tindakan"].append(f"{len(idx)} {ket} dikembalikan ke asli (langkah aman {k}/{len(_LANGKAH_AMAN)})")
                 hasil["langkah_aman"] = k
                 break
-        aturan_aman_ubah(pr, langkah_aman=k)
+        aturan_aman_ubah(pr, langkah_aman=k, sidik_aman=_sidik_terjemahan(es))
         if not hasil["tindakan"]:
             print("  Penyebab tidak ditemukan dan semua langkah aman sudah dicoba. Kirim log ini lewat menu Kirim log, "
                   "atau buka Baca log Porting untuk penjelasan AI.")

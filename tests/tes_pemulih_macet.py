@@ -111,6 +111,12 @@ es_t = [{"original": "Content unpack was incomplete", "translation": "Ekstraksi 
 log_t = "E Unity   : IOException: Ekstraksi konten tidak lengkap\n  at RH2BundleResourceProvider.EnsureBundle ()"
 assert not P.diagnosa_macet(log_t) and P.diagnosa_macet(P.log_ke_asli(log_t, es_t))[0][0] == "ukuran"
 assert P.teks_kode_pesan_engine("Content unpack was incomplete")
+log_n = ("E Unity   : UnobservedTaskException:System.NullReferenceException: Object reference not set to an instance of an object.\n"
+         "E Unity   :   at Naninovel.CameraManager.LoadServiceStateAsync (Naninovel.SettingsStateMap stateMap) [0x00000]")
+assert [k for k, _, _ in P.diagnosa_macet(log_n)] == ["unity_mulai"]
+es_s = [{"file": "a", "path": "1", "original": "x", "translation": "y"}]
+s1 = P._sidik_terjemahan(es_s); es_s[0]["translation"] = "z"
+assert s1 != P._sidik_terjemahan(es_s)
 print("  ok: log dikenali (ukuran bundle, teks dipakai sebagai kunci, nama file, baris Ren'Py)")
 
 # 4) alur pemulih: log otomatis dari Download/NgertiGame -> aturan ketat + penanda bersama + teks kunci dikembalikan
