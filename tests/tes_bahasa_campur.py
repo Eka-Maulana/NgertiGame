@@ -144,4 +144,15 @@ assert es6[1]["translation"] == "Ya, Tuan." and es6[2]["translation"] == "Baik."
 es7 = [{"original": "【Ria】\n“......Ah......Umm”", "translation": "......Ah......Umm"}]
 assert P.jaga_kotak_nama(es7) == 1 and es7[0]["translation"] == "【Ria】\n“......Ah......Umm”", es7
 print("  ok: salinan kalimat ikut terjemahan ulang; kotak nama 【Ria】 dipulihkan")
+# 7. mode Hemat: Batch dikirim bergelombang; batch berikutnya ikut sesudah baris sebelumnya diterjemahkan
+es8 = [{"file": "a", "original": f"x{i}", "translation": ""} for i in range(16)]
+bs8 = [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11], [12, 13], [14, 15]]
+g1 = P.gelombang_hemat(es8, bs8, 4)
+assert g1 == [[0, 1], [8, 9]], g1
+for b in g1:
+    for i in b:
+        es8[i]["translation"] = "t"
+sisa = [b for b in bs8 if b not in g1]
+assert P.gelombang_hemat(es8, sisa, 4) == [[2, 3], [10, 11]]
+print("  ok: Hemat kuota mengirim Batch bergelombang (konteks bagian sebelumnya sudah diterjemahkan)")
 print("LULUS tes_bahasa_campur")

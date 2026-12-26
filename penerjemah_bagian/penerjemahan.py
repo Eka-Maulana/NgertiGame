@@ -872,12 +872,15 @@ def terjemah(pr, paksa=None, alasan=None):
     bila gagal, terjemahan lama dipertahankan. alasan={id: [kode mutu]} dikirim sebagai petunjuk ke AI."""
     lama = {}
     mode_m = SET.get("mode_mesin", "ai") if paksa is None and not getattr(pr, "_proxy", False) and ada_teks(pr) else "ai"
-    if mode_m == "campur":
+    # Hemat kuota tanpa Gemini Batch: menu/item pendek lewat mesin agar kuota AI tersisa untuk dialog. Dengan Batch
+    # (biaya ±50%), menu ikut AI seperti alur biasa supaya mutunya tidak turun.
+    pendek_mesin = mode_m == "campur" and not batch_hemat_aktif()
+    if pendek_mesin:
         try:
             kembar_dengan_mesin(pr)       # Hemat kuota: menu/item pendek kembar lewat mesin sekali, lalu disalin
         except Exception as ex:
             print(f"[Mesin] kalimat kembar dilewati: {ex}")
-    if mode_m == "campur":
+    if pendek_mesin:
         try:
             isi_dengan_mesin(pr, kind_pendek=True)
         except Exception as ex:
@@ -1840,10 +1843,27 @@ def _terjemah(pr, paksa, alasan, lama):
                 pil = {}
                 n_ok += len(simpan_hasil(ids, parse_balasan(teks, set(ids), br_asli(ids), pil), pil, BATCH_MODEL[0]))
             return n_ok
-        st_b = batch_langkah(pr, [{"ids": b, "asli": [entries[i]["original"] for i in b], "prompt": prompt_untuk(b)} for b in batches],
-                             sistem_kini(), terapkan_batch) if batches else "lanjut"
+        def paket_dari(bs):
+            return [{"ids": b, "asli": [entries[i]["original"] for i in b], "prompt": prompt_untuk(b)} for b in bs]
+
+        # dikirim bergelombang (bukan semuanya sekaligus): tiap gelombang dibuat sesudah hasil gelombang sebelumnya
+        # diambil, jadi konteks sebelumnya, kata ganti, dan ringkasan sama seperti alur biasa
+        st_b = batch_langkah(pr, paket_dari(gelombang_hemat(entries, batches)), sistem_kini(), terapkan_batch) \
+            if batches else "lanjut"
         with kunci_data:
             simpan_teks(pr, data)
+        if st_b == "diambil":
+            n_sebelum = len(wakil)
+            wakil = [i for i in wakil if not entries[i]["translation"].strip()]
+            batches = list(buat_batch())
+            berikut = gelombang_hemat(entries, batches)
+            # gelombang tadi tidak menghasilkan apa-apa (balasan kosong/rusak): sisanya dikerjakan biasa, tidak dikirim ulang
+            if len(wakil) < n_sebelum and len(berikut) > BATCH_SISA_BIASA:
+                print(f"Mode hemat: gelombang berikutnya ({len(berikut)} dari {len(batches)} permintaan) dikirim dengan "
+                      "terjemahan bagian sebelumnya sebagai konteks.")
+                st_b = batch_langkah(pr, paket_dari(berikut), sistem_kini(), terapkan_batch)
+            else:
+                st_b = "lanjut"
         if st_b != "lanjut":
             return
         wakil = [i for i in wakil if not entries[i]["translation"].strip()]

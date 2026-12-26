@@ -941,8 +941,29 @@ def _batch_cek(job):
 BATCH_MODEL = ["gemini-batch"]
 
 
+HEMAT_GELOMBANG = 4          # mode hemat: cerita dikirim ke Batch dalam 4 gelombang agar tiap bagian membawa terjemahan bagian sebelumnya
+
+
+def gelombang_hemat(entries, batches, n=HEMAT_GELOMBANG):
+    """Pilih batch untuk satu kiriman Gemini Batch tanpa kehilangan konteks: batch yang baris sebelumnya sudah
+    diterjemahkan (atau awal file) selalu ikut, selebihnya hanya tiap ke-n batch berurutan (awal rantai). Kiriman
+    berikutnya dibuat sesudah hasil ini diambil, jadi KONTEKS SEBELUMNYA & kata ganti tokoh sudah berisi terjemahan,
+    seperti alur biasa. Seluruh cerita selesai dalam kira-kira n kiriman."""
+    pilih, jeda = [], n
+    for b in batches:
+        p = b[0] - 1
+        siap = p < 0 or entries[p].get("file") != entries[b[0]].get("file") or bool((entries[p].get("translation") or "").strip())
+        if siap or jeda >= n - 1:
+            pilih.append(b)
+            jeda = 0
+        else:
+            jeda += 1
+    return pilih
+
+
 def batch_langkah(pr, paket, sistem, terapkan):
-    """Satu langkah mode hemat. -> "kirim" (job baru dikirim) | "tunggu" | "lanjut" (hasil diterapkan, sisa dikerjakan biasa)."""
+    """Satu langkah mode hemat. -> "kirim" (job baru dikirim) | "tunggu" | "diambil" (hasil job sebelumnya diterapkan)
+    | "lanjut" (tidak ada yang dikirim: sisa dikerjakan biasa)."""
     f = file_batch(pr)
     job = None
     if os.path.exists(f):
@@ -964,7 +985,7 @@ def batch_langkah(pr, paket, sistem, terapkan):
             BATCH_MODEL[0] = job.get("model") or "gemini-batch"     # dicatat per baris (statistik mutu model)
             n = terapkan([(pk, hasil.get(f"p{k}", "")) for k, pk in enumerate(job["paket"])])
             print(f"Mode hemat: hasil batch diambil, {n} teks diterjemahkan.")
-            return "lanjut"
+            return "diambil"
     if len(paket) <= BATCH_SISA_BIASA:
         return "lanjut"
     try:
