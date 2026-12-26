@@ -248,12 +248,14 @@ def terapkan_file_asli(pr):
     """File game yang terbukti membuat game macet tetap memakai versi asli (dipanggil di akhir Inject)."""
     n = 0
     for rel in aturan_aman(pr).get("file_asli") or []:
-        p = os.path.join(pr.folder, rel)
-        a = pr._dest(p)
-        if os.path.isfile(a) and os.path.isfile(p) and (os.path.getsize(a) != os.path.getsize(p) or _isi_beda(p, a)):
-            shutil.copyfile(a, p)
-            n += 1
-            print(f"  {rel}: memakai file asli (pernah membuat game macet).")
+        for r in (rel, rel + ".manifest"):            # CRC di <bundle>.manifest ikut kembali ke aslinya
+            p = os.path.join(pr.folder, r)
+            a = pr._dest(p)
+            if os.path.isfile(a) and os.path.isfile(p) and (os.path.getsize(a) != os.path.getsize(p) or _isi_beda(p, a)):
+                shutil.copyfile(a, p)
+                if r == rel:
+                    n += 1
+                    print(f"  {rel}: memakai file asli (pernah membuat game macet).")
     return n
 
 
@@ -436,6 +438,24 @@ def _idx_langkah(es, langkah):
     return out
 
 
+def _bundle_berubah(pr):
+    """Bundle Unity terpisah (bukan data utama game di Data/ atau *_Data/) yang diubah Inject -> [rel]."""
+    out = []
+    for p, _a in berkas_diubah(pr):
+        r = os.path.relpath(p, pr.folder).replace("\\", "/")
+        if re.search(r"(?:^|/)(?:bin/)?(?:Data|[^/]+_Data)/(?:data\.unity3d|globalgamemanagers|level\d+|sharedassets|"
+                     r"resources\.assets)", r):
+            continue
+        try:
+            with open(p, "rb") as fh:
+                if fh.read(8) != b"UnityFS\0":
+                    continue
+        except OSError:
+            continue
+        out.append(r)
+    return out
+
+
 def _sidik_terjemahan(es):
     """Sidik singkat isi terjemahan proyek, untuk tahu apakah terjemahan berubah sejak langkah aman terakhir."""
     import hashlib
@@ -510,6 +530,15 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
             if not aturan_aman(pr).get("ukuran_ketat"):
                 aturan_aman_ubah(pr, ukuran_ketat=True)
                 hasil["tindakan"].append("ukuran file dijaga sama persis dengan aslinya")
+            else:
+                # ukuran sudah dijaga sama tetapi game tetap menolak: pemuatnya memeriksa isi bundle (hash), jadi
+                # bundle yang dibongkar pemuat itu memakai file asli (teks di data utama game tetap diterjemahkan)
+                fa0 = aturan_aman(pr).get("file_asli") or []
+                baru = [r for r in _bundle_berubah(pr) if r not in fa0]
+                if baru:
+                    aturan_aman_ubah(pr, file_asli=list(dict.fromkeys(fa0 + baru)))
+                    hasil["tindakan"].append("game memeriksa isi bundle, bukan hanya ukurannya: " + ", ".join(baru[:4]) +
+                                             " memakai file asli")
             for kls in dict.fromkeys(re.findall(r"at\s+([A-Za-z_]\w*(?:BundleResourceProvider|Bundle\w*Loader|"
                                                 r"ResourceProvider|AssetLoader|BundleManager))[.+]", teks)):
                 if pustaka_macet_tambah("penanda_ukuran", kls):

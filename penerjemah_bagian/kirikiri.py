@@ -7,7 +7,9 @@
 XP3_MAGIC = b"XP3\r\n \n\x1a\x8b\x67\x01"
 
 
-def xp3_indeks(f):
+def xp3_indeks(f, adler=None):
+    """-> {nama: (segmen, protected)}. adler (dict, opsional) diisi {nama: nilai adlr di indeks}: game yang
+    menyamarkan isi arsip per file sering menurunkan kuncinya dari nilai ini."""
     f.seek(0)
     if f.read(11) != XP3_MAGIC:
         raise ValueError("bukan arsip XP3")
@@ -40,8 +42,14 @@ def xp3_indeks(f):
             elif t2 == b"segm":
                 for i in range(0, len(c2) - 27, 28):
                     segs.append(struct.unpack("<IQQQ", c2[i:i + 28]))
+            elif t2 == b"adlr" and len(c2) >= 4 and adler is not None:
+                adler["_"] = struct.unpack("<I", c2[:4])[0]
         if nama:
             files[nama] = (segs, prot)
+            if adler is not None and "_" in adler:
+                adler[nama] = adler.pop("_")
+        elif adler is not None:
+            adler.pop("_", None)
     return files
 
 
@@ -54,8 +62,10 @@ def xp3_baca(f, segs):
     return bytes(out)
 
 
-def xp3_tulis(path, files):
-    """Tulis arsip XP3 sederhana (tanpa enkripsi). files: {nama: bytes}"""
+def xp3_tulis(path, files, adler=None):
+    """Tulis arsip XP3 sederhana (tanpa enkripsi). files: {nama: bytes}. adler: {nama: nilai adlr} yang dipakai
+    menggantikan checksum isi (untuk file yang disamarkan dengan kunci turunan adlr file aslinya)."""
+    adler = adler or {}
     tmp = path + ".tmp"
     with open(tmp, "wb") as o:
         o.write(XP3_MAGIC + b"\0" * 8)
@@ -63,7 +73,7 @@ def xp3_tulis(path, files):
         for nama, data in files.items():
             off = o.tell()
             o.write(data)
-            daftar.append((nama, off, len(data), zlib.adler32(data) & 0xFFFFFFFF))
+            daftar.append((nama, off, len(data), adler.get(nama, zlib.adler32(data) & 0xFFFFFFFF)))
         idx = b""
         for nama, off, n, ad in daftar:
             nb = nama.encode("utf-16-le")
@@ -144,7 +154,7 @@ def kiri_coba_buka(data):
         contoh = data[:4096]
         def skor(k):           # skrip KAG penuh dengan [ ] @ * ; dan baris baru
             return sum(contoh.count(c ^ k) for c in b"[]@*;\n\r")
-        for k in sorted(range(1, 256), key=skor, reverse=True)[:4]:
+        for k in sorted(range(1, 256), key=skor, reverse=True)[:16]:
             polos = bytes(x ^ k for x in data)
             if _ks_masuk_akal(polos):
                 return polos, k
@@ -305,6 +315,8 @@ def kiri_sumber(pr):
     hasil, terenkripsi, dibuka_xor = {}, 0, 0
     f_kunci = os.path.join(pr.kerja, "xp3_kunci.json")
     kunci_xor = baca_json(f_kunci) if os.path.exists(f_kunci) else {}
+    f_adler = os.path.join(pr.kerja, "xp3_adler.json")
+    adler_xor = baca_json(f_adler) if os.path.exists(f_adler) else {}
     abaikan = set(kiri_patch_luar(pr)) if kiri_baca_pilihan_sumber(pr) == "asli" else set()
     rantai = set(_rantai_patch(pr)[0])
     abaikan |= {f for f in kiri_patch_luar(pr) if f not in rantai}     # sesudah celah nomor: tidak dimuat game
@@ -315,9 +327,12 @@ def kiri_sumber(pr):
             continue
         try:
             with open(p, "rb") as fh:
-                for nama, (segs, prot) in xp3_indeks(fh).items():
+                adl = {}
+                for nama, (segs, prot) in xp3_indeks(fh, adl).items():
                     if not nama.lower().endswith((".ks", ".scn")) or ".." in nama.split("/"):
                         continue
+                    if nama in adl:
+                        adler_xor.setdefault(nama, adl[nama])
                     # per arsip: dulu satu folder untuk semua arsip, jadi skrip patch yang namanya sama dengan
                     # skrip di data.xp3 tidak pernah dibaca (salinan data.xp3 yang lebih dulu ditulis menutupinya)
                     dst = os.path.join(pr.kerja, "xp3", os.path.splitext(f)[0], *nama.split("/"))
@@ -348,6 +363,7 @@ def kiri_sumber(pr):
                 hasil[rel.lower()] = (rel, pr.cadangkan(full))
     if kunci_xor:
         simpan_json(f_kunci, kunci_xor)
+        simpan_json(f_adler, {n: a for n, a in adler_xor.items() if n in kunci_xor})
     if dibuka_xor:
         print(f"  [Info] {dibuka_xor} skrip XP3 tersamar XOR berhasil dibuka; patch.xp3 akan disamarkan dengan kunci yang sama.")
     if terenkripsi:
@@ -446,11 +462,33 @@ def kiri_tulis_patch(pr, ks_rel=None):
     f_kunci = os.path.join(pr.kerja, "xp3_kunci.json")
     kunci = baca_json(f_kunci) if os.path.exists(f_kunci) else {}
     kunci_sama = set(kunci.values())
-    isi = files
+    isi, adler_tulis = files, {}
     if kunci and len(kunci_sama) == 1:               # filter XOR konstan arsip game juga dipakai saat membaca patch
         k = kunci_sama.pop()
         isi = {n: bytes(x ^ k for x in d) for n, d in files.items()}
-    xp3_tulis(patch, isi)
+    elif kunci:
+        # kunci beda tiap file (mis. diturunkan dari checksum adlr file asli): filter game juga membuka patch.xp3,
+        # jadi tiap file disamarkan dengan kunci file aslinya dan memakai nilai adlr aslinya. Dulu ditulis polos,
+        # sehingga game membuka-samarkan teks polos dan skripnya rusak.
+        f_adl = os.path.join(pr.kerja, "xp3_adler.json")
+        adl = baca_json(f_adl) if os.path.exists(f_adl) else {}
+        isi, polos = {}, []
+        for n, d in files.items():
+            k = kunci.get(n)
+            if k is None:
+                isi[n] = d
+                polos.append(n)
+                continue
+            isi[n] = bytes(x ^ k for x in d)
+            if n in adl:
+                adler_tulis[n] = adl[n]
+        if len(adler_tulis) < len(files) - len(polos):
+            print("  [Peringatan] Checksum asli sebagian skrip belum tercatat; jalankan Ambil teks sekali lagi lalu Inject "
+                  "supaya patch.xp3 disamarkan persis seperti arsip game.")
+        if polos:
+            print(f"  [Peringatan] {len(polos)} file di patch tanpa kunci samaran yang diketahui (mis. {polos[0]}); "
+                  "game bisa salah membacanya.")
+    xp3_tulis(patch, isi, adler_tulis)
     pr.catat_baru(patch)
     try:
         simpan_json(f_isi, {"ks": ks_rel, "gambar": sorted(gbr), "patch": nama_patch})

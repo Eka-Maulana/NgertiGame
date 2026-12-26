@@ -117,6 +117,7 @@ assert [k for k, _, _ in P.diagnosa_macet(log_n)] == ["unity_mulai"]
 es_s = [{"file": "a", "path": "1", "original": "x", "translation": "y"}]
 s1 = P._sidik_terjemahan(es_s); es_s[0]["translation"] = "z"
 assert s1 != P._sidik_terjemahan(es_s)
+assert P._bundle_berubah.__doc__
 print("  ok: log dikenali (ukuran bundle, teks dipakai sebagai kunci, nama file, baris Ren'Py)")
 
 # 4) alur pemulih: log otomatis dari Download/NgertiGame -> aturan ketat + penanda bersama + teks kunci dikembalikan
@@ -160,6 +161,18 @@ with contextlib.redirect_stdout(io.StringIO()):
     assert P.batalkan_langkah_aman(pr) >= 1
 e = P.muat_entries(pr)["entries"][0]
 assert e.get("tanda") != "kunci" and "Bawaan" in e["translation"], e
+# ukuran sudah dijaga tetapi game tetap menolak (RH2: pemuat memeriksa isi bundle): bundle + manifest memakai asli
+b = os.path.join(g, "rh2", "rh2-native.bundle"); os.makedirs(os.path.dirname(b))
+open(b, "wb").write(b"UnityFS\0asli-asli"); open(b + ".manifest", "w").write("CRC: 111\n")
+pr.cadangkan(b); pr.cadangkan(b + ".manifest")
+open(b, "wb").write(b"UnityFS\0ubah-ubah"); open(b + ".manifest", "w").write("CRC: 222\n")
+assert P._bundle_berubah(pr) == ["rh2/rh2-native.bundle"]
+with open(os.path.join(P.folder_log_hp(), f"log_{paket}.txt"), "w") as f:
+    f.write("E Unity   : IOException: Content unpack was incomplete\n  at RH2BundleResourceProvider.EnsureBundle () [0x0]\n")
+with contextlib.redirect_stdout(io.StringIO()):
+    h3 = P.pulihkan_dari_log(pr)
+assert "rh2/rh2-native.bundle" in P.aturan_aman(pr).get("file_asli", []), (h3, P.aturan_aman(pr))
+assert open(b, "rb").read() == b"UnityFS\0asli-asli" and open(b + ".manifest").read() == "CRC: 111\n"
 print("  ok: tombol Game macet membaca log sendiri, menjaga ukuran, menyimpan penanda, mengembalikan teks kunci & Inject ulang")
 
 # 5) game lain dengan pemuat yang sama otomatis 'ketat'
