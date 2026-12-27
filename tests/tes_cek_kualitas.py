@@ -426,5 +426,12 @@ assert "geser" in P.ringkas_mutu(es, [], P.KODE_UNITY)[12]
 P.SET["cek_geser"] = False
 assert not P.baris_bergeser(es)
 P.SET["cek_geser"] = True
+# percakapan Jepang santai tanpa tanda baca di akhir (わ/の/よ) + terjemahan bertitik: benar, tidak boleh ditandai
+_a2 = ["もしもし、栞？", "うん、私よ", "突然僕の携帯が鳴った……", "食事は終わったわ", "そうか…", "今はもうホテルの部屋にいるの",
+       "何か困ってることはないか?", "平気よ", "明日は早いから、もう寝るね", "わかった、おやすみ"]
+_t2 = ["Halo, Shiori?", "Iya, ini aku.", "Tiba-tiba ponselku berdering……", "Makan malamnya sudah selesai.",
+       "Begitu ya...", "Sekarang aku sudah ada di kamar hotel.", "Ada sesuatu yang membuatmu kesulitan?",
+       "Aku baik-baik saja kok.", "Besok aku harus bangun pagi, jadi aku tidur dulu ya.", "Baiklah, selamat malam."]
+assert P.deteksi_geser(list(zip(range(len(_a2)), _a2, _t2))) == {}, P.deteksi_geser(list(zip(range(len(_a2)), _a2, _t2)))
 ok("terjemahan yang bergeser ke kotak sebelah ditandai (batch AI diulang, Cek mutu 'Terjemahan bergeser'); yang benar tidak")
 print("LULUS tes_cek_kualitas")

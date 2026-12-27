@@ -1106,10 +1106,28 @@ def _ujung_kalimat(s):
     return "akhir" if s and s[-1] in "。．.！!？?…～~♪♡☆❤" else "potong"
 
 
-def _cocok_baris(o, t, med):
+_RE_SAMBUNG_JP = re.compile(r"(?:[、，,]|て|で|が|を|に|は|と|も|へ|や|けど|けれど|けれども|から|ので|のに|し|ながら|たり|つつ|ず"
+                            r"|との|での|への|からの|までの|しか|まで|より|ような|ように|という|といった|ための|において)$")
+
+
+def _ujung_asli(o):
+    """Akhir kalimat asli: 'akhir' (。！？… dsb.), 'potong' (、 atau partikel sambung て/が/を/けど/から...), atau '?' untuk
+    kalimat Jepang tanpa tanda baca (食事は終わったわ, 部屋にいるの, 平気よ): bahasa Jepang santai sering selesai tanpa
+    tanda baca, jadi tidak boleh dianggap terpotong (dulu membuat baris benar ditandai bergeser)."""
+    if _ujung_kalimat(o) == "akhir":
+        return "akhir"
+    s = re.sub(r"(\{\d+\}|<BR>)+$", "", (o or "").rstrip()).rstrip(_TUTUP_UJUNG)
+    if not JP.search(s) and not HANGUL.search(s):
+        return "potong"
+    return "potong" if _RE_SAMBUNG_JP.search(s) else "?"
+
+
+def _cocok_baris(o, t, med, ujung=True):
     """Skor kecocokan murah antara kalimat asli dan sebuah terjemahan: sama-sama selesai/terpotong, tanda tanya,
-    seru, tilde, dan rasio panjang (dibanding median baris lain)."""
-    sk = 1.2 if _ujung_kalimat(o) == _ujung_kalimat(t) else -1.2
+    seru, tilde, dan rasio panjang (dibanding median baris lain). ujung=False: akhir kalimat tidak dinilai (dipakai bila
+    salah satu kalimat yang dibandingkan akhirnya tidak pasti, supaya penilaian tetap seimbang)."""
+    ua = _ujung_asli(o)
+    sk = 0.0 if not ujung or ua == "?" else 1.2 if ua == _ujung_kalimat(t) else -1.2
     for f, w in ((lambda s: bool(_RE_TANYA_AKHIR.search(s.strip())), 1.0), (lambda s: bool(_RE_SERU.search(s)), 0.5),
                  (lambda s: bool(_RE_TILDE.search(s)), 0.5)):
         x, y = f(o), f(t)
@@ -1145,8 +1163,11 @@ def deteksi_geser(urut):
         d = []
         for k in range(n):
             j = k + arah
-            d.append(_cocok_baris(p[j][1], p[k][2], med) - _cocok_baris(p[k][1], p[k][2], med)
-                     if 0 <= j < n and p[k][2].strip() else -9)
+            if not (0 <= j < n and p[k][2].strip()):
+                d.append(-9)
+                continue
+            uj = _ujung_asli(p[j][1]) != "?" and _ujung_asli(p[k][1]) != "?"
+            d.append(_cocok_baris(p[j][1], p[k][2], med, uj) - _cocok_baris(p[k][1], p[k][2], med, uj))
         kl = []
         for k in range(n):
             if d[k] >= 0.8:
