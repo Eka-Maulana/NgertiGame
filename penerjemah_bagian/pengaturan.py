@@ -83,6 +83,7 @@ DEFAULT = {
     "unity_cek_glyph_tmp": True,       # Unity: laporkan huruf terjemahan yang tidak ada di font TextMeshPro (tidak memblokir)
     "unity_force_text": True,          # Unity: .prefab/.unity/.asset berformat teks YAML (ForceText), tanpa PyYAML
     "unity_lewati_bundle_tanpa_teks": True,  # Unity: bundle yang hanya berisi gambar/suara/video/shader/mesh tidak dibuka
+    "unity_baca_per_bagian": True,  # Unity: bundle yang lebih besar dari memori HP dibaca per file aset di dalamnya
     "unity_cek_memori": True,    # Unity: bundle yang jelas melebihi memori HP saat ini dilewati (dilaporkan), proses tidak tertutup
     "unity_cache_baca": True,    # Unity: hasil baca bundle disimpan (_cache_unity); Ambil teks ulang melewati bundle yang tidak berubah
     "unity_webgl_brotli": True,        # Unity WebGL: .unityweb Brotli dibuka/dikemas lewat inti Rust

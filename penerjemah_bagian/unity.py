@@ -116,6 +116,57 @@ def cek_memori_bundle(paths):
     return (butuh, ada) if butuh > ada else None
 
 
+class _EnvPerNode:
+    """Pengganti Environment UnityPy untuk bundle yang lebih besar dari memori HP: file aset (node serial) di dalam
+    bundle dibuka satu per satu dari blok-bloknya (UfsBundle), node .resS/.resource (gambar, suara) tidak dibuka.
+    Objek dari node yang sudah lewat dilepas sebelum node berikutnya dibaca. Inject memakai jalur yang sama
+    (inject_bundle_ringan), jadi kunci entri (rel::path_id) cocok."""
+    def __init__(self, ub, rel, gagal):
+        self.ub, self.rel, self.gagal, self.terlewat = ub, rel, gagal, 0
+        self.serial = ub.node_serial()
+        self.n_node = len(self.serial)
+
+    @property
+    def objects(self):
+        U = unitypy()
+        for i in self.serial:
+            sz = self.ub.node[i][1]
+            gc.collect()
+            ada = memori_tersedia() if SET.get("unity_cek_memori", True) else None
+            if ada is not None and sz * 2 + (16 << 20) > ada:
+                self.terlewat += 1
+                self.gagal[f"{os.path.basename(self.rel)}/{self.ub.node[i][3]}: bagian ini sendiri terlalu besar untuk "
+                           f"memori HP saat ini (butuh ±{fmt_ukuran(sz * 2)}, tersedia ±{fmt_ukuran(ada)})"] += 1
+                continue
+            try:
+                env = U.load(self.ub.baca_node(i))
+                objs = list(env.objects)
+            except MemoryError:
+                env = objs = None
+                gc.collect()
+                self.terlewat += 1
+                self.gagal[f"{os.path.basename(self.rel)}/{self.ub.node[i][3]}: memori HP tidak cukup untuk membuka "
+                           "bagian ini; tutup aplikasi lain lalu Ambil teks lagi"] += 1
+                continue
+            except Exception as ex:
+                env = objs = None
+                self.gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
+                continue
+            yield from objs
+            env = objs = None
+
+
+def _env_per_node(paths, rel, gagal):
+    """-> _EnvPerNode bila bundle UnityFS polos satu file bisa dibaca per node, selain itu None."""
+    if len(paths) != 1 or not SET.get("unity_baca_per_bagian", True):
+        return None
+    try:
+        ub = UfsBundle(paths[0])
+    except Exception:
+        return None
+    return _EnvPerNode(ub, rel, gagal) if ub.node_serial() else None
+
+
 def unity_root(d):
     """Folder data Unity di d (d sendiri, <nama>_Data, atau bin/Data di APK) atau None."""
     def ada(x):
@@ -2996,14 +3047,23 @@ def unity_ekstrak(pr):
         isi_c = None
         gc.collect()
         kurang = cek_memori_bundle(src.bagian_bersih(bagian))
+        per_node = None
         if kurang:
-            gagal[f"{os.path.basename(rel)}: terlalu besar untuk memori HP saat ini (butuh ±{fmt_ukuran(kurang[0])}, "
-                  f"tersedia ±{fmt_ukuran(kurang[1])}); tutup aplikasi lain lalu Ambil teks lagi"] += 1
-            continue
+            per_node = _env_per_node(src.bagian_bersih(bagian), rel, gagal)
+            if per_node is None:
+                gagal[f"{os.path.basename(rel)}: terlalu besar untuk memori HP saat ini (butuh ±{fmt_ukuran(kurang[0])}, "
+                      f"tersedia ±{fmt_ukuran(kurang[1])}); tutup aplikasi lain lalu Ambil teks lagi"] += 1
+                continue
+            print(f"  [Info] {os.path.basename(rel)} ({fmt_ukuran(kurang[0])} bila dibuka utuh) lebih besar dari memori HP: "
+                  f"dibaca per bagian ({per_node.n_node} file aset di dalamnya), gambar & suara tidak dibuka.")
         try:
-            data_b, _ = webgl_buka(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
-            env = _env_dari(data_b)
-            data_b = None
+            if per_node is not None:
+                env = per_node
+            else:
+                data_b, _ = webgl_buka(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel),
+                                                "bundle", pr))
+                env = _env_dari(data_b)
+            data_b = per_node = None
         except WebGLLewati as ex:
             gagal[f"{os.path.basename(rel)}: {ex}"] += 1
             continue
@@ -3187,7 +3247,7 @@ def unity_ekstrak(pr):
             gc.collect()
             gagal[f"{os.path.basename(rel)}: memori HP tidak cukup untuk membaca isinya; sebagian teks bundle ini "
                   "tidak terambil. Tutup aplikasi lain lalu Ambil teks lagi"] += 1
-        if kurang_mem:
+        if kurang_mem or getattr(env, "terlewat", 0):
             tertunda[0] = None                          # hasil tidak lengkap: tidak disimpan ke cache
     simpan_tertunda()
     if n_cache[0]:

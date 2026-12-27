@@ -381,6 +381,51 @@ assert b"Halo, temanku." in ub9.baca_node(2) and ub9.baca_node(1) == b"X" * 64 a
 assert any("path_id 77" in a for _, _, a in lap9.dilewati), lap9.dilewati
 ok("Unity: bundle besar diinject hemat memori (node per node, blok asli disalin, node baru di akhir)")
 
+# 16a) Ambil teks: bundle yang lebih besar dari memori HP dibaca per file aset di dalamnya (bukan dilewati)
+class _TipeP:
+    def __init__(s, n): s.name = n
+class _MBP:
+    def __init__(s, pid, tree): s.path_id, s.tree, s.type = pid, tree, _TipeP("MonoBehaviour")
+    def read_typetree(s): return s.tree
+class _EnvP:
+    def __init__(s, objs): s.objects = objs
+dimuat = []
+def _muat_p(d):
+    d = bytes(d)
+    dimuat.append(d[:6])
+    assert d.startswith(b"OBJ"), "node .resS tidak dibuka"
+    pid = _st.unpack_from("<q", d, 3)[0]
+    return _EnvP([_MBP(pid, {"m_Name": f"Bab{pid}", "text": f"Line number {pid} of the story."})])
+class _SrcP:
+    def __init__(s, pr): s.daftar = [("assets/android.ab", [fb])]
+    def bagian_bersih(s, b): return b
+lama_p = (P.UnitySumber, P.unitypy, P.cek_memori_bundle, P.memori_tersedia)
+P.UnitySumber = _SrcP
+P.unitypy = lambda: type("U", (), {"load": staticmethod(_muat_p)})
+P.cek_memori_bundle = lambda paths: (5 << 30, 3 << 30)
+P.memori_tersedia = lambda: 4 << 30
+pp = P.Proyek(os.path.join(R, "GamePerNode"))
+pp.engine, pp.root, pp.kemasan = "UNITY", R, None
+os.makedirs(pp.folder, exist_ok=True)
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as kel:
+        hasil_p = P.unity_ekstrak(pp)
+    asli_p = {e["original"]: e["file"] for e in hasil_p}
+    assert asli_p.get("Line number 9 of the story.") == "assets/android.ab::9", asli_p
+    assert asli_p.get("Line number 5 of the story.") == "assets/android.ab::5", asli_p
+    assert dimuat[:2] == [b"OBJ\x05\0\0", b"OBJ\t\0\0"] and "dibaca per bagian (2 file aset" in kel.getvalue(), dimuat
+    #   satu node yang sendiri pun melebihi memori dilewati dengan keterangan; node lain tetap dibaca
+    P.memori_tersedia = lambda: 60
+    g = __import__("collections").Counter()
+    ep = P._env_per_node([fb], "assets/android.ab", g)
+    assert list(ep.objects) == [] and ep.terlewat == 2 and all("bagian ini sendiri terlalu besar" in k for k in g), g
+    P.SET["unity_baca_per_bagian"] = False
+    assert P._env_per_node([fb], "x", g) is None
+finally:
+    P.SET["unity_baca_per_bagian"] = True
+    P.UnitySumber, P.unitypy, P.cek_memori_bundle, P.memori_tersedia = lama_p
+ok("Unity: Ambil teks membaca bundle yang lebih besar dari memori HP per file aset di dalamnya (gambar/suara tidak dibuka)")
+
 # 16b) CRC di <bundle>.manifest ikut diperbarui: hemat memori = CRC asli dilanjutkan dengan data tambahan
 class _PrCrc:
     def __init__(s, asli): s.asli = asli
