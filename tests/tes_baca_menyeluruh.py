@@ -58,6 +58,13 @@ assert P._uji_env(U_tiru, isi) is None
 _Env.rusak = True
 assert "jumlah objek" in P._uji_env(U_tiru, isi)
 _Env.rusak = False
+# file aset lepas (nama hash) yang dibuka lagi dari bytes mendapat nama file serial lain: bukan "objek berubah"
+_Env.ganti_nama = True
+_simpan_asli = _Env.save
+_Env.save = lambda s, packer=None: json.dumps([("bawaan_" + o.assets_file.name, o.path_id, o.type.name, o.raw)
+                                              for o in s.objects]).encode()
+assert P._uji_env(U_tiru, isi) is None, P._uji_env(U_tiru, isi)
+_Env.save = _simpan_asli
 game = os.path.join(R, "game")
 os.makedirs(game)
 open(os.path.join(game, "data.unity3d"), "wb").write(isi)

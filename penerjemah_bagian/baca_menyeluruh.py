@@ -75,12 +75,15 @@ def ringkas_peta(daftar):
 
 
 def _hash_objek(env):
-    out = {}
+    """{(urutan file serial, path_id): md5}. Urutan, bukan nama: file aset lepas (nama hash, bukan bundle) yang dibuka
+    lagi dari bytes mendapat nama bawaan lain, sehingga dulu semua objeknya dianggap berbeda ("9 -> 9")."""
+    out, urut = {}, {}
     for o in env.objects:
+        k = (urut.setdefault(nama_sf(o), len(urut)), o.path_id)
         try:
-            out[(nama_sf(o), o.path_id)] = hashlib.md5(o.get_raw_data()).digest()
+            out[k] = hashlib.md5(o.get_raw_data()).digest()
         except Exception:
-            out[(nama_sf(o), o.path_id)] = None
+            out[k] = None
     return out
 
 
