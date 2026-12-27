@@ -435,7 +435,7 @@ _TANPA_UBAH = {"daftar", "info", "sampul", "sampul_banyak", "status", "latar_amb
                "baca", "atur_lebar", "jelajah", "aktivitas_data", "ruang_data", "crash_daftar", "plugin_daftar",
                "kamus_global_data", "istilah_data", "mutu_data", "tokoh_data", "ringkasan_game", "ed_info", "ed_statistik",
                "ed_cakupan", "ed_cari", "gbr_daftar", "gbr_kecil", "gbr_pratinjau", "gbr_folder", "pj_daftar", "pj_buka",
-               "porting_daftar", "kunci_daftar", "core_pratinjau"}
+               "porting_daftar", "kunci_daftar", "core_pratinjau", "asisten_daftar"}
 
 
 def daftar_basi():
@@ -1226,6 +1226,10 @@ def _pr(folder):
 def _tugas(jenis, arg):
     if jenis == "lanjut":                 # tombol Lanjutkan / Ulangi untuk proses yang terhenti: [folder, kunci]
         return _tugas_lanjut(str(arg[0] or ""), str(arg[1]))
+    if jenis == "asisten_resep":          # panel Asisten perbaikan: coba satu resep aman lewat Ambil teks
+        folder, kode = arg[0], str(arg[1])
+        P.asisten_coba_resep(_pr(folder), kode)
+        return {"folder": folder}
     if jenis == "pilihan":
         folder, p = arg
         pr = _pr(folder)
@@ -1366,6 +1370,7 @@ def ambil():
                 "id": K.nomor, "judul": K.judul, "antre": [x["judul"] for x in K.antre],
                 "lanjut": K.selesai and bool(K.antre) and not K.batal,
                 "hasil": K.hasil if K.selesai else None,
+                "asisten": _asisten_hitung_aman() if K.selesai else ({"jalan": True} if P.ASISTEN_JALAN[0] else None),
                 "galat": K.galat if K.selesai else None}
 
 
@@ -1413,10 +1418,17 @@ def pesan_akhir():
     henti = ("Buka aplikasi lalu tekan Lanjutkan; bagian yang sudah selesai tidak diulang." if th and th["mode"] == "lanjut"
              else "Buka aplikasi lalu tekan Ulangi; prosesnya dimulai dari awal." if th
              else "Jalankan lagi untuk melanjutkan dari posisi terakhir.")
+    ak = P.ASISTEN_AKHIR[0]
+    if ak and ak.get("t", 0) < (K.t_mulai or 0) - 1:
+        ak = None                               # catatan asisten dari proses lain
     if g == "dibatalkan":
         return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": henti}
     if g:
-        return {"jenis": "gagal", "atas": f"Ada masalah: {judul}", "bawah": _galat_ramah(g)}
+        return {"jenis": "gagal", "atas": f"Ada masalah: {judul}", "bawah": _galat_ramah(g)
+                + (" Asisten mencatat letak masalahnya: ketuk ikon asisten." if ak else "")}
+    if ak and ak.get("status") == "perlu":
+        return {"jenis": "catatan", "atas": f"Selesai dengan catatan: {judul}",
+                "bawah": f"Asisten: {ak.get('judul', '')}. Ketuk ikon asisten untuk rinciannya."}
     a = dict(getattr(P, "AKHIR_TL", None) or {})
     if a.get("dihentikan"):
         return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": henti}
@@ -1435,7 +1447,51 @@ def pesan_akhir():
     if a.get("kosong"):
         return {"jenis": "catatan", "atas": f"Selesai dengan catatan: {judul}",
                 "bawah": f"{a['kosong']} teks belum diterjemahkan. Jalankan lagi untuk melanjutkan."}
+    if ak and ak.get("status") == "diperbaiki":
+        return {"jenis": "ok", "atas": f"Selesai ✓ {judul}", "bawah": f"{ak.get('judul', '')}: {ak.get('ringkas', '')}"[:220]}
     return {"jenis": "ok", "atas": f"Selesai ✓ {judul}", "bawah": "Ketuk untuk melihat hasilnya."}
+
+
+# ---------------------------------------------------------------- Asisten perbaikan (ikon mengambang)
+def _asisten_hitung_aman():
+    try:
+        return P.asisten_hitung()
+    except Exception:
+        return None
+
+
+def asisten_daftar():
+    """Kartu catatan Asisten perbaikan untuk ikon mengambang & panelnya (baca saja, murah)."""
+    kartu = []
+    for k in P.asisten_kartu_daftar():
+        k = dict(k)
+        k.pop("sidik", None)
+        k["saran"] = [{x: s.get(x, "") for x in ("kode", "judul", "ket")} for s in k.get("saran") or ()]
+        kartu.append(k)
+    return {"mode": P.set_asli("asisten_mode", "otomatis"), "ikon": P.set_asli("asisten_ikon", "catatan"),
+            "jalan": bool(P.ASISTEN_JALAN[0]), "baru": P.asisten_hitung(), "kartu": kartu}
+
+
+def asisten_baca(ids):
+    P.asisten_tandai_baca(list(ids or []))
+    return asisten_daftar()
+
+
+def asisten_hapus(kid):
+    P.asisten_hapus_kartu(str(kid))
+    return asisten_daftar()
+
+
+def asisten_resep_batal(folder):
+    """Resep game ini dihapus: Ambil teks/Inject berikutnya memakai cara bawaan lagi."""
+    pr = _pr(folder)
+    P.hapus_resep_game(pr)
+    daf = P.asisten_kartu_daftar()
+    for k in daf:
+        if k.get("folder") == pr.folder:
+            k["resep_aktif"] = []
+    P._kartu_simpan(daf)
+    return asisten_daftar()
 
 
 def ringkas_proses():
@@ -1909,7 +1965,8 @@ def _laporan_game_terakhir(z, sensor):
     kerja = os.path.join(P.KERJA, P.aman_nama(nama))
     for f, maks in (("ai_pilah_kelompok.txt", 200000), ("jangan_terjemah.txt", 50000), ("inject_dilewati.txt", 200000),
                     ("status_inject.json", 50000), ("aturan_unity.txt", 50000), ("unity_isi_aset.txt", 300000),
-                    ("integritas.txt", 50000), ("uji_kemas_ulang.json", 20000), ("cakupan_teks.txt", 200000)):
+                    ("integritas.txt", 50000), ("uji_kemas_ulang.json", 20000), ("cakupan_teks.txt", 200000),
+                    ("asisten/jejak_ekstrak.json", 60000), ("asisten/jejak_inject.json", 60000), ("asisten/resep.json", 20000)):
         p = os.path.join(kerja, f)               # diagnosis ekstrak/inject (isi teks game sendiri, tanpa key)
         if os.path.isfile(p):
             z.writestr(f"{akar}/{f}", sensor(P._baca(p, encoding="utf-8", errors="replace")[:maks]))
@@ -2481,13 +2538,14 @@ _OPSI_LANJUT = {
     "teks_font": ("asli", "sans", "piksel"), "teks_ukuran": (100, 110, 125, 150), "teks_garis": ("asli", "tebal"),
     "apk_teks_jelas": bool,
     "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
+    "asisten_mode": ("otomatis", "beritahu", "mati"), "asisten_ikon": ("selalu", "catatan", "mati"),
 }
 
 
 def opsi_lanjut():
     """Nilai pengaturan lanjutan + status inti Rust (untuk lencana di Pengaturan)."""
     S = P.SET
-    return {"nilai": {k: S.get(k, P.DEFAULT.get(k)) for k in _OPSI_LANJUT}, "inti": P.status_inti(),
+    return {"nilai": {k: P.set_asli(k, P.DEFAULT.get(k)) for k in _OPSI_LANJUT}, "inti": P.status_inti(),
             "bebas": P.fmt_ukuran(P.ruang_bebas(P.KERJA) or 0)}
 
 
@@ -3136,7 +3194,7 @@ def alat_laporan_salin(path):
     return P._baca(path, encoding="utf-8")
 
 
-_BOLEH_LATAR = ("core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "kunci_daftar", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+_BOLEH_LATAR = ("asisten_daftar", "asisten_baca", "asisten_hapus", "asisten_resep_batal", "core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "kunci_daftar", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
@@ -3407,7 +3465,8 @@ def plugin_hapus(pid):
     return P.fmt_ukuran(P.hapus_plugin(pid))
 
 
-_BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "porting_periksa": porting_periksa, "kunci_cari": kunci_cari, "kunci_daftar": kunci_daftar, "plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
+_BOLEH = {"asisten_daftar": asisten_daftar, "asisten_baca": asisten_baca, "asisten_hapus": asisten_hapus,
+          "asisten_resep_batal": asisten_resep_batal, "core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "porting_periksa": porting_periksa, "kunci_cari": kunci_cari, "kunci_daftar": kunci_daftar, "plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
           "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ai_pilah_lupakan": ai_pilah_lupakan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "deepl_periksa": deepl_periksa, "penyedia_lain_daftar": penyedia_lain_daftar,

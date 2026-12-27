@@ -88,7 +88,7 @@ def _aksi_ekstrak(pr):
     elif pr.engine == "GODOT":
         entries = godot_ekstrak(pr)
     elif pr.engine == "UNITY":
-        entries = unity_ekstrak(pr)
+        entries = asisten_jalankan_ekstrak(pr, unity_ekstrak)
     elif pr.engine in VN_ENGINE:
         entries = VN_ENGINE[pr.engine]["ekstrak"](pr)
     else:

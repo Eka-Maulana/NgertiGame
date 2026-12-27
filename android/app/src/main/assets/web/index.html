@@ -515,6 +515,29 @@ body.adaBawah #mini{bottom:calc(84px + env(safe-area-inset-bottom))}
 #mini .ok.gagal{background:var(--wr)}
 #mini .pct{font-weight:800;font-size:15px;flex:none}
 body.adaMini .layar{padding-bottom:170px}
+/* asisten perbaikan: ikon mengambang (hanya di dalam aplikasi) */
+#asIkon{position:fixed;left:0;top:0;z-index:17;width:46px;height:46px;border-radius:50%;display:none;align-items:center;justify-content:center;background:var(--pn);border:1px solid var(--ln);box-shadow:var(--bay2);touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;transition:left .28s var(--ease),top .28s var(--ease),opacity .25s,transform .2s,background .25s}
+#asIkon.on{display:flex}
+#asIkon.seret{transition:none;transform:scale(1.08)}
+#asIkon.diam{opacity:.55;transform:scale(.86)}#asIkon.diam.seret{opacity:.9}
+#asIkon .asI svg{width:24px;height:24px;fill:var(--mut)}
+#asIkon.jalan{border-color:var(--ac)}#asIkon.jalan .asI svg{fill:var(--ac)}
+#asIkon.jalan:after{content:"";position:absolute;inset:-4px;border-radius:50%;border:3px solid transparent;border-top-color:var(--ac);animation:p .9s linear infinite}
+body.app-hidden #asIkon.jalan:after{animation:none}
+#asIkon.ok{background:var(--ok);border-color:var(--ok)}#asIkon.perlu{background:var(--wr);border-color:var(--wr)}
+#asIkon.ok .asI svg,#asIkon.perlu .asI svg{fill:#fff}
+#asIkon .asN{position:absolute;top:-5px;right:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#151d42;color:#fff;font-size:12px;font-weight:800;line-height:1;display:none;align-items:center;justify-content:center;border:2px solid var(--pn)}
+#asIkon .asN.on{display:flex}
+#asGel{position:fixed;left:0;top:0;z-index:17;max-width:min(260px,68vw);background:#151d42;color:#fff;padding:9px 12px;border-radius:14px;font-size:13px;font-weight:600;line-height:1.35;box-shadow:var(--bay2);opacity:0;visibility:hidden;transform:scale(.92);transition:opacity .25s,transform .3s var(--pegas),visibility 0s .3s;cursor:pointer}
+#asGel.on{opacity:1;visibility:visible;transform:none;transition:opacity .25s,transform .3s var(--pegas)}
+#asGel small{display:block;font-weight:500;opacity:.8;margin-top:2px}
+.asK{border-left:4px solid var(--ln)}.asK.perlu{border-left-color:var(--wr)}.asK.diperbaiki{border-left-color:var(--ok)}.asK.info{border-left-color:var(--ac)}
+.asK h4{margin:4px 0 2px;font-size:15px}.asK p{margin:2px 0 8px}
+.asTh{display:grid;gap:4px;margin:6px 0 8px}.asT{display:flex;gap:8px;align-items:flex-start;font-size:13.5px}.asT .l{flex:none;width:18px;text-align:center}
+.asT.belum{opacity:.6}.asT .k{display:block;color:var(--mut);font-size:12px;overflow-wrap:anywhere}
+.asTm{margin:4px 0 8px;padding-left:20px;font-size:13.5px}.asTm li{margin:2px 0;overflow-wrap:anywhere}
+.asS{display:flex;flex-direction:column;align-items:flex-start;text-align:left;width:100%;margin:6px 0 0;gap:2px}.asS .mut{font-weight:500}
+.asK .baris{flex-wrap:wrap;gap:6px;margin-top:10px}
 body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMini.tanpaNav .toast{bottom:calc(96px + env(safe-area-inset-bottom))}
 .wz{display:flex;align-items:flex-start;margin:2px 0 14px}
 .wz .gr{flex:0 0 8px;height:2px;background:var(--ln);margin-top:15px}
@@ -701,6 +724,17 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <label class="sakelar" style="margin:0"><input type="checkbox" id="hematDaya"><span><b>Hemat baterai</b><br><span class="mut kecil">Saat baterai 20% ke bawah (tidak dicas) atau HP panas, terjemahan memakai 2 pekerja dan kompres 1 proses. Bila HP terlalu panas, kompres berhenti sebentar sampai dingin.</span></span></label>
       <label class="sakelar"><input type="checkbox" data-ol="kompres_hemat"><span><b>Kompres pelan dan dingin</b><br><span class="mut kecil">Kecilkan ukuran selalu memakai 1 proses dan jeda di antara file. Lebih lama, tapi HP tidak cepat panas.</span></span></label>
     </div>
+    <div class="judulb" id="setAsisten"><span>Asisten perbaikan</span></div>
+    <div class="kartu">
+      <div class="mut kecil" style="margin-bottom:8px">Untuk engine sulit (Unity). Bila Ambil teks atau Inject bermasalah, asisten melihat tahap mana yang gagal dan mencoba perbaikan yang aman: hanya membaca file, tidak mengubah file game, dan tidak memakai kuota AI.</div>
+      <b style="display:block">Mode</b>
+      <div class="pilih" data-olp="asisten_mode"><button data-v="otomatis">Otomatis</button><button data-v="beritahu">Hanya beri tahu</button><button data-v="mati">Mati</button></div>
+      <div class="mut kecil" style="margin-top:4px">Otomatis: coba perbaikan aman sendiri, lalu beri tahu bila tetap gagal. Hanya beri tahu: tunjukkan tahap yang gagal tanpa mencoba apa pun.</div>
+      <b style="display:block;margin-top:10px">Ikon mengambang</b>
+      <div class="pilih" data-olp="asisten_ikon"><button data-v="selalu">Selalu tampil</button><button data-v="catatan">Saat ada catatan</button><button data-v="mati">Mati</button></div>
+      <div class="mut kecil" style="margin-top:4px">Ikon bisa digeser. Tekan lama untuk menyembunyikannya sampai ada catatan baru.</div>
+      <button class="btn lebar" id="setAsistenBuka" style="margin-top:10px">Buka catatan asisten</button>
+    </div>
     <div class="judulb"><span>Mesin pemroses</span></div>
     <div class="kartu" id="setInti">
       <label class="sakelar" style="margin:0"><input type="checkbox" data-ol="gunakan_rust_core"><span><b>Inti Rust (ngerti_core)</b> <span class="lenc" id="intiLencana"></span><br><span class="mut kecil">Dekripsi RGSS/XP3, pindai Unity, zstd/FastLZ Godot dan pencarian istilah memakai pustaka Rust yang jauh lebih cepat dan hemat memori. Bila mati atau tidak ada, dipakai Python (hasil sama).</span></span></label>
@@ -847,6 +881,8 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
 </section>
 
 <div id="mini" role="button" aria-label="Buka proses"></div>
+<div id="asIkon" role="button" tabindex="0" aria-label="Asisten perbaikan"><span class="asI"></span><span class="asN" id="asN"></span></div>
+<div id="asGel" role="status" aria-live="polite"></div>
 <nav id="nav"><span id="navPil"></span>
   <button data-tab="tGame"><span class="bg" data-ik="lib"></span>Game</button>
   <button data-tab="tAktif"><span class="bg" data-ik="aktif"></span>Aktivitas</button>
@@ -983,7 +1019,8 @@ const P={
  more:"M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
  aktif:"M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z",
  kiri:"M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z",
- info:"M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"
+ info:"M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z",
+ asisten:"M7.5 5.6 10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5zm-7.63 5.29a.996.996 0 0 0-1.41 0L1.29 18.96a.996.996 0 0 0 0 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05a.996.996 0 0 0 0-1.41l-2.33-2.35zm-1.03 5.49-2.12-2.12 2.44-2.44 2.12 2.12-2.44 2.44z"
 };
 const ik=(n,w)=>'<svg class="i" aria-hidden="true" focusable="false" viewBox="0 0 24 24"'+(w?' style="width:'+w+'px;height:'+w+'px"':'')+'><path d="'+(P[n]||P.info)+'"/></svg>';
 /** Tombol yang hanya berisi ikon diberi nama untuk TalkBack: dari title, atau dari nama ikonnya. */
@@ -1072,7 +1109,7 @@ let bukaKelSet=()=>{},kelSetBuka=()=>-1,tandaKelSet=()=>{};
 /** Ikon & ringkasan tiap kelompok Pengaturan (kosong = diambil otomatis dari nama pilihan di dalamnya). */
 const KEL_SET=[["API key","kunci","Gemini · Groq · OpenRouter · penyedia lain"],["Mode terjemahan","terjemah","Cepat · Seimbang · Teliti · Hemat kuota"],
   ["Mesin terjemahan","kilat","Google Translate · DeepL · Google Cloud"],["Tampilan","tune","Mode gelap · Warna aksen · Ukuran huruf"],["Folder","folder","Folder kerja & lokasi game"],
-  ["Gaya terjemahan","edit",""],["Daya","sinyal",""],["Mesin pemroses","tool",""],["Jalur AI","daftar",""],["Teks game lebih jelas","teks","Font, ukuran & garis tepi teks saat Uji main"],
+  ["Gaya terjemahan","edit",""],["Daya","sinyal",""],["Asisten perbaikan","asisten",""],["Mesin pemroses","tool",""],["Jalur AI","daftar",""],["Teks game lebih jelas","teks","Font, ukuran & garis tepi teks saat Uji main"],
   ["APK dari game PC","android","Tileset, layar, gamepad & menu game di APK"],["Lainnya","more",""]];
 if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",siapCariSet); else siapCariSet();
 function pasangIkon(root){(root||document).querySelectorAll("[data-ik]").forEach(e=>{e.innerHTML=ik(e.getAttribute("data-ik"))})}
@@ -1097,6 +1134,7 @@ const FITUR=[
  {id:"kunci",ik:"kunci",w:"ab",nama:"Pencari Kunci enkripsi",jalur:"Pengaturan",ket:"Cari & uji kunci enkripsi game; mode mendalam memecah kunci AES Godot/Unreal dari exe.",kata:"kunci key enkripsi encryption dekripsi decrypt aes xor rpa unity godot unreal kirikiri xp3 siglus catsystem rpg maker sandi password",aksi:()=>bukaKunci()},
  {id:"porting",ik:"android",w:"hj",nama:"Porting game PC ke Android",jalur:"Pengaturan",ket:"Periksa apakah game Godot, LÖVE, Ren'Py, RPG Maker, dll. bisa jadi APK, lalu buat APK dengan tombol layar.",kata:"porting android apk godot love love2d renpy ren'py visual novel pc tombol layar kontrol",aksi:()=>bukaPorting()},
  {id:"kunci",ik:"kunci",w:"or",nama:"API key AI",jalur:"Pengaturan",ket:"Tempel key Gemini, Groq, atau OpenRouter (gratis).",kata:"api key gemini groq openrouter kunci",aksi:()=>{keTab("tSet");bukaKelSet(0,true)}},
+ {id:"asisten",ik:"asisten",w:"hj",nama:"Asisten perbaikan",jalur:"Pengaturan",ket:"Catatan asisten untuk engine sulit (Unity): tahap yang gagal, perbaikan yang dicoba, dan sarannya.",kata:"asisten perbaikan galat error gagal ekstrak inject unity tahap resep ikon mengambang",aksi:()=>asBuka()},
  {id:"lapor",ik:"info",w:"hj",nama:"Laporkan kendala",jalur:"Pengaturan",ket:"Buat laporan masalah di GitHub NgertiGame; versi, HP, dan crash terakhir sudah terisi.",kata:"lapor laporan bug kendala masalah error crash github issue keluhan",aksi:()=>bukaLapor()},
  {id:"cek",ik:"sinyal",w:"hj",nama:"Cek koneksi AI",jalur:"Pengaturan",ket:"Uji apakah key dan model AI berfungsi.",kata:"cek koneksi kuota model",aksi:()=>jalankan("cek_ai",null,"Cek koneksi AI")},
  {id:"mutu",ik:"sinyal",w:"hj",nama:"Uji mutu AI",jalur:"Pengaturan",ket:"Satu terjemahan kecil per penyedia: cek balasan lengkap dan kode game utuh.",kata:"uji mutu kualitas penyedia",aksi:()=>jalankan("uji_mutu_ai",null,"Uji mutu AI")},
@@ -1109,6 +1147,8 @@ let FAV=ls("fav",["tambah","terjemah","periksa","kompres"]);
 // ---------------- status aplikasi ----------------
 const S={games:[],lain:[],apks:[],root:"",info:null,tab:"tGame",tumpuk:[],game:null,st:null,ruang:null,urut:ls("urut","nama"),cariG:""};
 const SAMPUL={};
+// asisten perbaikan (ikon mengambang): dipakai juga oleh tampil()/lembar(), jadi dideklarasikan di awal
+const AS={d:null,muat:null,sembunyi:false,panel:false,kenal:ls("asKenal",[]),pos:ls("asPos",{sisi:"kanan",y:.62}),tGel:0,tLukis:0};
 
 // ---------------- navigasi ----------------
 const TABS=["tGame","tAktif","tSet"];
@@ -1174,6 +1214,7 @@ function lanjut(){
   return _lanjut;
 }
 function bukaOpsiEkstrak(...a){return lanjut().bukaOpsiEkstrak(...a)}
+function asPanel(...a){return lanjut().asPanel(...a)}
 function bukaPlugin(...a){return lanjut().bukaPlugin(...a)}
 function bukaTataPad(...a){return lanjut().bukaTataPad(...a)}
 function gbCek(...a){return lanjut().gbCek(...a)}
@@ -1250,7 +1291,7 @@ function tampilBaru(){
   if(!v||/uji/i.test(v)) return;                                      // versi uji tidak menampilkan panduan otomatis
   bukaBaru();
 }
-function tutupOnb(){const o=$("onb");lsSet("onb1",true);o.classList.add("tutup");setTimeout(()=>{o.style.display="none"},380)}
+function tutupOnb(){const o=$("onb");lsSet("onb1",true);o.classList.add("tutup");setTimeout(()=>{o.style.display="none";asLukis()},380)}
 function onbTerbuka(){return $("onb").style.display!=="none"&&!$("onb").classList.contains("tutup")}
 window.onSiap=()=>cekSiap();
 
@@ -1387,6 +1428,7 @@ function cekLanjutKuota(){
 setInterval(cekLanjutKuota,60000);
 function cekPembaruanOtomatis(){
   setTimeout(cekLanjutKuota,4000);
+  setTimeout(asMuat,1800);          // catatan asisten perbaikan (ikon mengambang)
   setTimeout(cekCrash,1500);
   UPD=ls("updTerakhir",null);
   if(UPD){const lebih=bandingVersi(UPD.versi,versiKini())>0;UPD.baru=lebih&&!!UPD.aset;UPD.tungguApk=lebih&&!UPD.aset}
@@ -1401,6 +1443,7 @@ window.onAktif=function(){
   if(OCT.siap()==="ok"&&layarAktif()!=="sProses") setelahLukis(()=>{if(layarAktif()!=="sProses") muatDataLatar(true,()=>{const l=layarAktif();if(l!=="sProses"&&l!=="tGame") render(l)})});
   setTimeout(cekLanjutKuota,1500);
   setTimeout(cekSesiUji,400);
+  setTimeout(asMuat,1200);
 };
 $("izinIkon").innerHTML=ik("folder",44);
 $("bIzin").onclick=()=>OCT.mintaIzin();
@@ -2376,12 +2419,13 @@ function urlLapor(o){
     log:infoLapor(o.info)+"\n\n(Lampirkan di sini file ZIP dari Kirim log.)"});
   return REPO+"/issues/new?"+q.toString();
 }
-function bukaLapor(){
-  const g=(S.games||[]).slice().sort((a,b)=>(b.folder===S.game)-(a.folder===S.game));
+function bukaLapor(o){
+  o=o&&!(o instanceof Event)?o:{};const pilih=o.folder||S.game;
+  const g=(S.games||[]).slice().sort((a,b)=>(b.folder===pilih)-(a.folder===pilih));
   lembar("Laporkan kendala",'<div class="pesan am">Laporan dibuat di halaman GitHub NgertiGame dan <b>bisa dibaca semua orang</b>. Perlu akun GitHub (gratis). Jangan menulis API key, email, atau data pribadi.</div>'+
     '<label class="mut kecil">Game (bila terkait)</label><select class="isian" id="lpGame"><option value="">Tidak terkait game tertentu</option>'+
-      g.map(x=>'<option value="'+esc(x.nama+(x.engine?" · "+x.engine:""))+'"'+(x.folder===S.game?" selected":"")+'>'+esc(x.nama)+'</option>').join("")+'</select>'+
-    '<label class="mut kecil">Apa yang terjadi?</label><textarea class="isian" id="lpTeks" style="min-height:96px;font:15px/1.5 inherit;font-family:inherit" placeholder="1. Tekan Terjemahkan&#10;2. Proses berhenti di 40%&#10;3. Muncul pesan &quot;…&quot;"></textarea>'+
+      g.map(x=>'<option value="'+esc(x.nama+(x.engine?" · "+x.engine:""))+'"'+(x.folder===pilih?" selected":"")+'>'+esc(x.nama)+'</option>').join("")+'</select>'+
+    '<label class="mut kecil">Apa yang terjadi?</label><textarea class="isian" id="lpTeks" style="min-height:96px;font:15px/1.5 inherit;font-family:inherit" placeholder="1. Tekan Terjemahkan&#10;2. Proses berhenti di 40%&#10;3. Muncul pesan &quot;…&quot;">'+esc(o.teks||"")+'</textarea>'+
     '<label class="sakelar"><input type="checkbox" id="lpInfo" checked><span>Sertakan info HP &amp; crash terakhir</span></label>'+
     '<div class="mut kecil" id="lpPratinjau" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 10px"></div>'+
     '<div class="mut kecil" style="margin-bottom:8px">Log membantu menemukan penyebabnya: tekan <b>Simpan log</b> dan simpan ZIP-nya di HP, lalu lampirkan di kolom Log pada formulir.</div>'+
@@ -2391,7 +2435,8 @@ function bukaLapor(){
       el.querySelector("#lpLog").onclick=()=>kirimLog();
       el.querySelector("#lpBuka").onclick=()=>{const u=urlLapor({game:el.querySelector("#lpGame").value,teks:el.querySelector("#lpTeks").value.trim(),info:el.querySelector("#lpInfo").checked});
         if(OCT.bukaTautan) OCT.bukaTautan(u); else window.open(u,"_blank")}})}
-$("setLapor").onclick=bukaLapor;
+$("setLapor").onclick=bukaLapor;     // argumen event diabaikan bukaLapor(o)
+$("setAsistenBuka").onclick=()=>asBuka();
 /** Aplikasi tertutup tiba-tiba di sesi lalu (CatatanCrash.kt mencatatnya): tawarkan kirim catatan, sekali per kejadian. */
 const JENIS_CRASH={aplikasi:"galat aplikasi",native:"crash di kode native",python:"crash di mesin Python",tampilan:"tampilan (WebView) berhenti",
   macet:"aplikasi tidak merespons",memori:"memori HP penuh",daya:"pemakaian daya berlebihan",gagalmulai:"gagal memulai"};
@@ -2501,6 +2546,7 @@ function muatOpsiLanjut(d){
   document.querySelectorAll("[data-olp]").forEach(g=>{const k=g.dataset.olp;
     g.querySelectorAll("button").forEach(b=>{b.classList.toggle("on",String(v[k])===b.dataset.v||(+v[k]===+b.dataset.v&&b.dataset.v!==""&&!isNaN(+b.dataset.v)));
       b.onclick=()=>{const nilai=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;try{muatOpsiLanjut(oct("atur_opsi_lanjut",[{[k]:nilai}]))}catch(e){pesan(e.message)}}})});
+  if(v.asisten_mode!==undefined) asOpsi(v.asisten_mode,v.asisten_ikon);
   const l=$("intiLencana");
   if(l){l.textContent=it.aktif?"Aktif":it.ada?"Ada, dimatikan":"Tidak tersedia";l.className="lenc "+(it.aktif?"ok":"mut");l.title=it.info||""}
   if($("intiBebas")) $("intiBebas").textContent="Ruang kosong sekarang: "+(d.bebas||"?")+". Proses besar (ekstrak arsip, kemas APK) dicegah bila ruang tidak cukup.";
@@ -2608,8 +2654,8 @@ function tny(k){return TNY[k]?'<span class="tny" data-tny="'+k+'" role="button" 
 function bukaTny(k){const t=TNY[k];if(!t) return;let el=$("tny");if(!el){el=document.createElement("div");el.id="tny";document.body.appendChild(el);el.onclick=ev=>{if(ev.target===el||ev.target.closest("[data-tutup]")) el.classList.remove("on")}}
   el.innerHTML='<div class="kt"><h3>'+t[0]+'</h3>'+t[1]+'<button class="btn lebar" data-tutup>Mengerti</button></div>';requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add("on")))}
 document.addEventListener("click",ev=>{const t=ev.target.closest&&ev.target.closest("[data-tny]");if(!t) return;ev.preventDefault();ev.stopPropagation();bukaTny(t.getAttribute("data-tny"))},true);
-function lembar(judul,html,pasang){$("lJudul").textContent=judul;$("lIsi").innerHTML=html;if(pasang) pasang($("lIsi"));$("lembar").classList.add("on");bukaTirai()}
-function tutupLembar(){$("lembar").classList.remove("on");if(!$("mFolder").classList.contains("on")&&!$("sheet").classList.contains("on")) $("tirai").classList.remove("on")}
+function lembar(judul,html,pasang){AS.panel=false;$("lJudul").textContent=judul;$("lIsi").innerHTML=html;if(pasang) pasang($("lIsi"));$("lembar").classList.add("on");bukaTirai()}
+function tutupLembar(){AS.panel=false;$("lembar").classList.remove("on");if(!$("mFolder").classList.contains("on")&&!$("sheet").classList.contains("on")) $("tirai").classList.remove("on")}
 $("lTutup").onclick=tutupLembar;
 $("tirai").onclick=()=>{tutupLembar();tutupFolder();if($("sheet").classList.contains("on")) tutupTanya()};
 
@@ -2885,6 +2931,7 @@ function tarik(){
   try{r=oct("ambil")}catch(e){tambahTeks("\n[galat] "+e.message+"\n");r={selesai:true,teks:""}}
   if(r.teks) tambahTeks(r.teks);
   if(layarAktif()==="sProses"||!r.progres) kartuProgres(r);S.miniR=r;miniAtur();
+  if(r.asisten&&r.asisten.jalan&&AS.d&&!AS.d.jalan){AS.d.jalan=true;asLukis()}
   if(r.tanya&&r.tanya.id!==tanyaId){tanyaId=r.tanya.id;tanyaNow=r.tanya;if(layarAktif()==="sProses") bukaTanya(r.tanya);else{getar("tik");pesan("Proses menunggu jawabanmu")}}
   if(!r.tanya&&tanyaNow){tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
   tampilAntre(r.antre);
@@ -2911,6 +2958,7 @@ function tampilAntre(a){
   e.querySelectorAll("[data-ah]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-ah");try{tampilAntre(oct("antre_hapus",[i,a[i]]))}catch(x){pesan(x.message)}});
 }
 function selesai(r){
+  setTimeout(asMuat,400);           // catatan asisten dari proses ini (bila ada) -> ikon & gelembung
   jalan=false;S.prosesBaru=layarAktif()!=="sProses";S.prosesHasil=r.galat?(r.galat==="dibatalkan"?"henti":"gagal"):"ok";tanyaNow=null;tutupTanya();tampilAntre([]);
   try{if(OCT.jadwalLanjut){const j=OCT.jadwalLanjut();if(j) tambahTeks("\n■ Lanjut otomatis setelah kuota AI pulih, ±"+j+"\n")}}catch(e){}
   if(OCT.layarNyala) OCT.layarNyala(false);
@@ -3030,7 +3078,108 @@ function kecilkanProses(){
   S.tumpuk.pop();arahNav="mundur";const id=layarAktif();tampil(id);render(id);pesan("Proses tetap berjalan. Ketuk bilah di bawah untuk melihatnya.");
 }
 function bukaProses(){if(layarAktif()==="sProses") return;dorong("sProses");tarikSegera();if(tanyaNow) bukaTanya(tanyaNow)}
+// ---------------- asisten perbaikan: ikon mengambang + gelembung ----------------
+// Data diambil Python di latar (octLatar) hanya saat aplikasi mulai, kembali aktif, proses selesai, dan setelah aksi
+// di panel: tanpa polling. Panel rincian (asPanel) ada di lanjut.js dan hanya digambar saat dibuka.
+function asMuat(){
+  if(!ADA||OCT.siap()!=="ok") return Promise.resolve(null);
+  if(AS.muat) return AS.muat;
+  AS.muat=octLatar("asisten_daftar",[]).then(d=>{AS.muat=null;asTerapkan(d);return d}).catch(()=>{AS.muat=null;return null});
+  return AS.muat;
+}
+/** Data baru dari Python: kartu yang belum pernah dilihat memunculkan gelembung (sekali per kartu) dan ikon yang
+ *  disembunyikan (tekan lama) muncul lagi. Panel yang sedang terbuka digambar ulang. */
+function asTerapkan(d){
+  AS.d=d||null;
+  const baru=((d&&d.kartu)||[]).filter(k=>!k.dibaca&&AS.kenal.indexOf(k.id)<0);
+  if(baru.length){AS.sembunyi=false;AS.kenal=AS.kenal.concat(baru.map(k=>k.id)).slice(-80);lsSet("asKenal",AS.kenal)}
+  asLukis();
+  if(baru.length&&d.mode!=="mati") asGelembung(baru[0],baru.length);
+  if(AS.panel) asPanel();
+}
+function asHitung(){
+  const d=AS.d||{},ks=d.kartu||[];let perlu=0,ok=0;
+  ks.forEach(k=>{if(k.dibaca) return;if(k.status==="perlu") perlu++;else if(k.status==="diperbaiki") ok++});
+  if(d.baru){perlu=+d.baru.perlu||0;ok=+d.baru.diperbaiki||0}
+  return {perlu,ok,jalan:!!d.jalan};
+}
+function asTampak(){
+  const d=AS.d;if(!d||d.mode==="mati"||d.ikon==="mati"||AS.sembunyi) return false;
+  if(/^l(Muat|Izin)/.test(layarAktif())||!document.querySelector(".layar.on")||onbTerbuka()) return false;
+  const h=asHitung();return d.ikon==="selalu"||!!(h.perlu||h.ok||h.jalan);
+}
+/** Batas atas/bawah ikon: tidak menutupi kepala layar, bilah tab bawah, bilah proses mini, dan tombol bawah layar. */
+function asBatas(){
+  let atas=64,bawah=window.innerHeight-12;
+  const cek=el=>{if(!el) return;const r=el.getBoundingClientRect();if(r.height&&r.top<window.innerHeight&&r.top>window.innerHeight*.4) bawah=Math.min(bawah,r.top-10)};
+  const nav=$("nav");if(nav&&nav.classList.contains("on")&&getComputedStyle(nav).flexDirection!=="column") cek(nav);
+  const m=$("mini");if(m&&m.classList.contains("on")) cek(m);
+  const lyr=document.querySelector(".layar.on");if(lyr) cek(lyr.querySelector(".bawah"));
+  return {atas,bawah};
+}
+function asLetak(x,y){
+  const el=$("asIkon"),w=el.offsetWidth||46,b=asBatas(),lb=window.innerWidth;
+  const yy=Math.max(b.atas,Math.min(b.bawah-w,y));
+  const xx=x==null?(AS.pos.sisi==="kiri"?10:lb-w-10):Math.max(4,Math.min(lb-w-4,x));
+  el.style.left=xx+"px";el.style.top=yy+"px";return {x:xx,y:yy};
+}
+function asLukis(){
+  const el=$("asIkon");if(!el) return;
+  const t=asTampak(),baruTampak=t&&!el.classList.contains("on");el.classList.toggle("on",t);if(!t){asGelTutup();return}
+  const h=asHitung(),n=h.perlu||h.ok;
+  el.classList.toggle("perlu",h.perlu>0);el.classList.toggle("ok",!h.perlu&&h.ok>0);
+  el.classList.toggle("jalan",h.jalan);el.classList.toggle("diam",!h.perlu&&!h.ok&&!h.jalan);
+  if(!el._ik){el.querySelector(".asI").innerHTML=ik("asisten");el._ik=1}
+  const nb=$("asN");nb.textContent=n>9?"9+":String(n);nb.classList.toggle("on",n>0);
+  el.setAttribute("aria-label","Asisten perbaikan"+(h.perlu?": "+h.perlu+" perlu keputusanmu":h.ok?": "+h.ok+" berhasil diperbaiki":h.jalan?": sedang mencoba perbaikan":""));
+  if(el.classList.contains("seret")) return;
+  if(baruTampak) el.style.transition="none";      // baru muncul: langsung di tempatnya, tidak meluncur dari pojok
+  asLetak(null,AS.pos.y*window.innerHeight);
+  if(baruTampak){void el.offsetWidth;el.style.transition=""}
+}
+function asGelembung(k,n){
+  const g=$("asGel"),el=$("asIkon");
+  if(!asTampak()){pesan("Asisten: "+k.judul);return}
+  g.innerHTML=esc(k.judul)+'<small>'+esc(k.game||"")+(n>1?" · +"+(n-1)+" catatan lain":"")+' · ketuk untuk melihat</small>';
+  // letak tujuan ikon (bukan posisinya saat sedang bergeser/animasi)
+  const x=parseFloat(el.style.left)||0,y=parseFloat(el.style.top)||0,w=el.offsetWidth||46;g.classList.add("on");
+  const gw=g.offsetWidth,gh=g.offsetHeight,kiri=x+w/2<window.innerWidth/2;
+  g.style.left=Math.max(6,kiri?x+w+8:x-gw-8)+"px";g.style.top=Math.max(8,y+w/2-gh/2)+"px";
+  clearTimeout(AS.tGel);AS.tGel=setTimeout(asGelTutup,5500);
+}
+function asGelTutup(){const g=$("asGel");if(g) g.classList.remove("on");clearTimeout(AS.tGel)}
+$("asGel").onclick=()=>{asGelTutup();asBuka()};
+/** Buka panel rincian. Kartu yang belum dibaca ditandai dibaca di Python (label "Baru" tetap tampil selama panel terbuka). */
+function asBuka(){
+  asGelTutup();
+  const buka=()=>{const ks=(AS.d&&AS.d.kartu)||[],ids=ks.filter(k=>!k.dibaca).map(k=>k.id);AS.baruPanel=ids;asPanel();
+    if(ids.length) octLatar("asisten_baca",[ids]).then(asTerapkan).catch(()=>{})};
+  if(AS.d) buka();else asMuat().then(buka);
+}
+function asOpsi(mode,ikon){if(AS.d){AS.d.mode=mode;if(ikon!==undefined) AS.d.ikon=ikon;AS.sembunyi=false;asLukis()}else asMuat()}
+(function(){
+  const el=$("asIkon");let mulai=null,tekan=0,geser=false,lama=false;
+  el.addEventListener("pointerdown",ev=>{if(ev.button>0) return;const r=el.getBoundingClientRect();
+    mulai={x:ev.clientX,y:ev.clientY,dx:ev.clientX-r.left,dy:ev.clientY-r.top};geser=false;lama=false;
+    try{el.setPointerCapture(ev.pointerId)}catch(e){}
+    clearTimeout(tekan);tekan=setTimeout(()=>{if(geser||!mulai) return;lama=true;mulai=null;getar("tik");
+      AS.sembunyi=true;asLukis();pesan("Ikon asisten disembunyikan sampai ada catatan baru")},650)});
+  el.addEventListener("pointermove",ev=>{if(!mulai) return;
+    if(!geser&&Math.hypot(ev.clientX-mulai.x,ev.clientY-mulai.y)<8) return;
+    if(!geser){geser=true;clearTimeout(tekan);el.classList.add("seret");asGelTutup()}
+    asLetak(ev.clientX-mulai.dx,ev.clientY-mulai.dy)});
+  const lepas=ev=>{clearTimeout(tekan);if(!mulai){mulai=null;return}const m=mulai;mulai=null;
+    if(geser){el.classList.remove("seret");const r=el.getBoundingClientRect();
+      AS.pos={sisi:r.left+r.width/2<window.innerWidth/2?"kiri":"kanan",y:Math.max(0,Math.min(1,r.top/window.innerHeight))};
+      lsSet("asPos",AS.pos);asLukis();return}
+    if(!lama&&ev.type==="pointerup"){getar("tik");asBuka()}};
+  el.addEventListener("pointerup",lepas);el.addEventListener("pointercancel",lepas);
+  el.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();asBuka()}});
+  el.addEventListener("contextmenu",ev=>ev.preventDefault());
+  window.addEventListener("resize",()=>asLukis());
+})();
 function miniAtur(){
+  clearTimeout(AS.tLukis);AS.tLukis=setTimeout(asLukis,0);
   const el=$("mini");if(!el) return;
   const tampak=(jalan||S.prosesBaru)&&layarAktif()!=="sProses"&&!/^l(Muat|Izin)$/.test(layarAktif());
   el.classList.toggle("on",!!tampak);document.body.classList.toggle("adaMini",!!tampak);

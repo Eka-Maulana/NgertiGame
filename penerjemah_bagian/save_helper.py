@@ -1269,7 +1269,7 @@ def aksi_inject(pr, aktif=False):
     elif pr.engine == "GODOT":
         n = godot_inject(pr, entries, lap)
     elif pr.engine == "UNITY":
-        n = unity_inject(pr, entries, lap)
+        n = asisten_jalankan_inject(pr, entries, lap, unity_inject)
     elif pr.engine in VN_ENGINE:
         entries, lebar = bungkus_vn(entries, pr.engine)
         if lebar:

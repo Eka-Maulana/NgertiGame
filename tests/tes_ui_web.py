@@ -161,4 +161,19 @@ print("  ok: log proses ringkas dengan Lihat log lengkap; memilih bahasa asal me
 for k in ('id="hapusDeepl"', 'id="hapusGkey"', "function hapusKeyMesin", "hapus_key:k"):
     assert k in html or k in lanjut, k
 print("  ok: tombol Hapus key DeepL / Google Cloud")
+# Asisten perbaikan: ikon mengambang + gelembung + panel rincian (lanjut.js) + pengaturan; data lewat octLatar, tanpa polling
+for k in ('id="asIkon"', 'id="asGel"', "function asMuat", "function asLukis", "function asBuka", "function asGelembung",
+          'octLatar("asisten_daftar",[])', 'octLatar("asisten_baca",[ids])', "setPointerCapture", 'lsSet("asPos"',
+          'data-olp="asisten_mode"', 'data-olp="asisten_ikon"', 'id="setAsisten"', 'id="setAsistenBuka"',
+          "function asPanel(...a){return lanjut().asPanel(...a)}", "setTimeout(asMuat,1200)", "setTimeout(asMuat,400)"):
+    assert k in html, k
+for k in ("function asPanel()", '"asisten_hapus",[k.id]', '"asisten_resep_batal",[k.folder]',
+          'jalankan("asisten_resep",[k.folder,x.kode],"Asisten: "+x.judul)', "jalankan(l.jenis,l.arg,l.judul)",
+          "bukaLapor({folder:k.folder,teks})", "Kembali ke cara bawaan", "Lanjut dari tahap ini",
+          "Asisten bekerja otomatis untuk engine sulit (Unity)."):
+    assert k in lanjut, k
+assert "({asPanel," in lanjut
+assert not re.search(r"setInterval\([^)]*as[A-Z]", html + lanjut), "asisten tidak boleh polling"
+assert 'oct("asisten_daftar"' not in html + lanjut, "asisten_daftar harus lewat octLatar (UI tidak macet)"
+print("  ok: asisten perbaikan: ikon mengambang (geser, tempel pinggir, tekan lama sembunyi), gelembung, panel, pengaturan; tanpa polling")
 print("LULUS")

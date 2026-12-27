@@ -2046,6 +2046,9 @@ def baca_aturan_unity(pr):
     except Exception:
         catat_galat_diam()
         at["nama_kunci"], at["nama_scene"] = set(), set()
+    for f in SET.get("unity_field_tambahan") or ():   # resep Asisten perbaikan: field berisi kalimat yang ikut diambil
+        if isinstance(f, str) and f.strip() and f.strip().lower() not in at["allow_field"]:
+            at["allow_field"].append(f.strip().lower())
     return at
 
 
@@ -2931,10 +2934,13 @@ def _st_ringkas(tree):
 
 
 def unity_ekstrak(pr):
+    pr._tahap = "cari"                 # tahap yang sedang jalan (Asisten perbaikan: letak galat bila proses berhenti)
     unitypy()
     src = UnitySumber(pr)
     pr.unity_info = {"backend": unity_backend(os.path.dirname(pr.root) if os.path.basename(pr.root) == "Data" else pr.root)}
     entries, gagal, statistik = [], Counter(), Counter()
+    jj = {"berkas": len(src.daftar), "kunci": 0, "dibuka": 0, "per_bagian": 0, "cache": 0, "obj_baca": 0}
+    pr._jejak_unity = jj               # dibaca Asisten perbaikan (juga bila proses berhenti di tengah)
     tanpa_tree, tanpa_tree_ok = 0, [0]
     pindai_b = SET.get("unity_pindai_biner", True)
     letak_mono = tata_letak_mono(pr) if pindai_b and pr.unity_info.get("backend") == "Mono" else None
@@ -3024,11 +3030,12 @@ def unity_ekstrak(pr):
         tanpa_tree += isi["tanpa_tree"]
         tanpa_tree_ok[0] += isi["tanpa_tree_ok"]
 
-    obj = tree = d = raw_b = isi_c = None
+    obj = tree = d = raw_b = isi_c = data_x = None
     for rel, bagian in src.daftar:
         # bundle sebelumnya dilepas dulu (variabel objek terakhirnya ikut menahannya), baru cache-nya ditulis
-        env = data_b = obj = tree = d = raw_b = isi_c = None
+        env = data_b = data_x = obj = tree = d = raw_b = isi_c = None
         simpan_tertunda()
+        pr._tahap = "bungkus"
         if SET.get("unity_lewati_bundle_tanpa_teks", True) and len(bagian) == 1:
             p_b = src.bagian_bersih(bagian)[0]
             if not bundle_punya_teks(p_b):
@@ -3047,36 +3054,57 @@ def unity_ekstrak(pr):
         isi_c = None
         gc.collect()
         kurang = cek_memori_bundle(src.bagian_bersih(bagian))
+        if not kurang and SET.get("unity_paksa_per_bagian") and len(bagian) == 1:
+            try:                                       # resep Asisten: bundle besar selalu dibaca per bagian
+                ukuran_b = os.path.getsize(src.bagian_bersih(bagian)[0])
+            except OSError:
+                ukuran_b = 0
+            if ukuran_b > 128 << 20:
+                kurang = (ukuran_b, memori_tersedia() or 0)
         per_node = None
         if kurang:
             per_node = _env_per_node(src.bagian_bersih(bagian), rel, gagal)
             if per_node is None:
                 gagal[f"{os.path.basename(rel)}: terlalu besar untuk memori HP saat ini (butuh ±{fmt_ukuran(kurang[0])}, "
                       f"tersedia ±{fmt_ukuran(kurang[1])}); tutup aplikasi lain lalu Ambil teks lagi"] += 1
+                jj.setdefault("gagal_berkas", []).append([rel, "memori", "bungkus"])
                 continue
             print(f"  [Info] {os.path.basename(rel)} ({fmt_ukuran(kurang[0])} bila dibuka utuh) lebih besar dari memori HP: "
                   f"dibaca per bagian ({per_node.n_node} file aset di dalamnya), gambar & suara tidak dibuka.")
         try:
             if per_node is not None:
                 env = per_node
+                jj["per_bagian"] += 1
             else:
-                data_b, _ = webgl_buka(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel),
-                                                "bundle", pr))
-                env = _env_dari(data_b)
+                pr._tahap = "kunci"
+                data_b = _gabung(src.bagian_bersih(bagian))
+                data_x = xor_buka(data_b, os.path.join(pr.root, rel), "bundle", pr)
+                if data_x is not data_b:
+                    jj["kunci"] += 1
+                data_x, _ = webgl_buka(data_x)
+                pr._tahap = "bungkus"
+                data_b = None
+                env = _env_dari(data_x)
+                data_x = None
             data_b = per_node = None
+            jj["dibuka"] += 1
         except WebGLLewati as ex:
             gagal[f"{os.path.basename(rel)}: {ex}"] += 1
+            jj.setdefault("gagal_berkas", []).append([rel, "webgl", pr._tahap])
             continue
         except MemoryError:
-            env = data_b = None
+            env = data_b = data_x = None
             gc.collect()
             gagal[f"{os.path.basename(rel)}: memori HP tidak cukup untuk membuka file ini; tutup aplikasi lain lalu coba lagi"] += 1
+            jj.setdefault("gagal_berkas", []).append([rel, "memori", pr._tahap])
             continue
         except Exception as ex:
             gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
+            jj.setdefault("gagal_berkas", []).append([rel, ex.__class__.__name__, pr._tahap])
             continue
         tertunda[0] = (rel, kunci_c, dict(potret(), t=t_buka))
         kurang_mem = False
+        pr._tahap = "isi"
         try:
             for obj in env.objects:
                 tn = obj.type.name
@@ -3090,7 +3118,11 @@ def unity_ekstrak(pr):
                         continue
                     teks, _ = _skrip_ta(d)
                     nama = getattr(d, "m_Name", "") or getattr(d, "name", "")
+                    jj["ta"] = jj.get("ta", 0) + 1
                     if not teks or not teks.strip():
+                        if teks is None:               # isi biner (bukan teks): dicatat untuk Asisten perbaikan
+                            isi_s = getattr(d, "m_Script", None) or getattr(d, "script", None) or b""
+                            jj.setdefault("ta_biner", []).append([nama or berkas, len(isi_s)])
                         continue
                     try:
                         label_st, hasil = ta_ambil(teks, _wadah_obj(obj) or nama)
@@ -3107,6 +3139,7 @@ def unity_ekstrak(pr):
                 else:
                     try:
                         tree = obj.read_typetree()
+                        jj["obj_baca"] += 1
                     except MemoryError:
                         # memori penuh BUKAN berarti tanpa typetree: dulu jatuh ke pindai biner dan yang terambil
                         # hanya string kode. Lepas memori lalu coba sekali lagi; gagal lagi = bundle ditandai kurang memori
@@ -3250,6 +3283,8 @@ def unity_ekstrak(pr):
         if kurang_mem or getattr(env, "terlewat", 0):
             tertunda[0] = None                          # hasil tidak lengkap: tidak disimpan ke cache
     simpan_tertunda()
+    pr._tahap = "teks"
+    jj["cache"] = n_cache[0]
     if n_cache[0]:
         print(f"  [Info] {n_cache[0]} bundle tidak berubah sejak Ambil teks sebelumnya: hasilnya dipakai ulang (tidak dibuka lagi).")
     if calon_st:
@@ -3343,6 +3378,10 @@ def unity_ekstrak(pr):
     if tanpa_teks:
         print(f"  [Info] {len(tanpa_teks)} bundle dilewati (tanpa teks: hanya gambar/suara/video/shader/mesh): "
               + ", ".join(os.path.basename(x) for x in tanpa_teks[:3]) + (" ..." if len(tanpa_teks) > 3 else ""))
+    jj.update(gagal=dict(gagal), tanpa_teks=list(tanpa_teks), tanpa_tree=tanpa_tree, tanpa_tree_ok=tanpa_tree_ok[0],
+              statistik=dict(statistik), field_lain={k: v for k, v in sorted(field_lain.items(), key=lambda x: -x[1][0])[:8]},
+              n_kode=len(kode), backend=pr.unity_info.get("backend"), ditolak=sum(ditolak.values()))
+    pr._jejak_unity = jj                 # ringkasan per tahap untuk Asisten perbaikan (dibaca asisten_jalankan_ekstrak)
     if fonts_tmp:
         try:
             os.makedirs(pr.kerja, exist_ok=True)
@@ -4673,6 +4712,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
                     bundle_tulis.append(bagian[0])
                     entri_bundle[bagian[0]] = [e for es in per_obj.values() for e, _ in es]
                 continue
+        pr._tahap = "kunci"
         data = xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr)
         try:
             data, info_web = webgl_buka(data)
@@ -4682,6 +4722,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
                 for e, _ in es:
                     lap.lewati(e, f"{ex} -> asli dipakai")
             continue
+        pr._tahap = "bungkus"
         try:
             env = _env_dari(data)
         except MemoryError:
@@ -4694,6 +4735,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
                     lap.lewati(e, f"{rel}: memori HP tidak cukup untuk membuka file aset -> asli dipakai")
             continue
         data = None                                    # salinan terkompres tidak dipakai lagi: lepaskan memorinya
+        pr._tahap = "masuk"
         cek, asli_raw, dipakai_obj, dipakai, ketemu, dipasang = _ubah_objek_unity(env.objects, per_obj, lap)
         for pid in set(per_obj) - ketemu:              # dulu terlewat diam-diam: tidak tersuntik dan tidak tercatat
             for e, _ in per_obj[pid]:
@@ -4703,6 +4745,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
         # Simpan lalu verifikasi per objek. Objek yang gagal diverifikasi dikembalikan ke isi aslinya dan disimpan
         # ulang, jadi satu objek bermasalah tidak lagi membatalkan semua terjemahan di file aset yang sama.
         baru, galat_file = None, None
+        pr._tahap = "kemas"
         for _ in range(3):
             try:
                 gc.collect()
@@ -4753,6 +4796,7 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
         baru = None
         lap.dipakai += dipakai
         n_file += 1
+    pr._tahap = "kemas"
     unity_matikan_crc(pr, bundle_diubah)
     try:
         unity_ukuran_sama(pr, bundle_tulis, entri_bundle, lap)

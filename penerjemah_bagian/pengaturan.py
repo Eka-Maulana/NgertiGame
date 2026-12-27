@@ -88,6 +88,11 @@ DEFAULT = {
     "bak_lama_hari": 14,          # ... yang sudah sekian hari tidak dipakai (cadangannya pun setua itu)
     "poles_baris_manual": False,  # Poles: ikut memoles baris yang sudah kamu betulkan sendiri (sumber manual)
     "unity_baca_per_bagian": True,  # Unity: bundle yang lebih besar dari memori HP dibaca per file aset di dalamnya
+    "asisten_mode": "otomatis",  # Asisten perbaikan (engine sulit): otomatis (coba resep aman sendiri) / beritahu / mati
+    "asisten_ikon": "catatan",   # ikon mengambang asisten: selalu / catatan (hanya saat ada catatan) / mati
+    "asisten_maks_coba": 2,      # resep aman yang dicoba otomatis per Ambil teks (tiap coba membaca ulang bundle yang gagal)
+    "unity_paksa_per_bagian": False,  # resep Asisten: bundle Unity besar (>128 MB) selalu dibaca per bagian
+    "unity_field_tambahan": [],   # resep Asisten: nama field MonoBehaviour tambahan yang berisi kalimat (seperti allow_field)
     "unity_cek_memori": True,    # Unity: bundle yang jelas melebihi memori HP saat ini dilewati (dilaporkan), proses tidak tertutup
     "unity_cache_baca": True,    # Unity: hasil baca bundle disimpan (_cache_unity); Ambil teks ulang melewati bundle yang tidak berubah
     "unity_webgl_brotli": True,        # Unity WebGL: .unityweb Brotli dibuka/dikemas lewat inti Rust
@@ -293,7 +298,28 @@ def muat_pengaturan():
         SET["openrouter_keys"] = [bersihkan_key(v) for k, v in sorted(os.environ.items()) if k.startswith("OPENROUTER_API_KEY") and v.strip()]
 
 
+_TIMPA_SET = {}          # nilai asli pengaturan yang sedang ditimpa sementara (resep Asisten perbaikan saat proses jalan)
+_TANPA_NILAI = object()
+
+
+def set_asli(k, bawaan=None):
+    """Nilai pengaturan pilihan pengguna (bukan timpaan sementara resep Asisten)."""
+    if k in _TIMPA_SET:
+        v = _TIMPA_SET[k]
+        return bawaan if v is _TANPA_NILAI else v
+    return SET.get(k, bawaan)
+
+
 def simpan_pengaturan():
+    if _TIMPA_SET:               # timpaan sementara tidak ikut tersimpan permanen
+        d = dict(SET)
+        for k, v in _TIMPA_SET.items():
+            if v is _TANPA_NILAI:
+                d.pop(k, None)
+            else:
+                d[k] = v
+        simpan_json(FILE_SET, d)
+        return
     simpan_json(FILE_SET, SET)
 
 
