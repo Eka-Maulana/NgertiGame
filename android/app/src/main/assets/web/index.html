@@ -183,7 +183,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 #konsol .er{color:var(--wr);font-weight:600}
 #pBawah{flex-wrap:wrap}#pKartu{display:none!important;flex:1 1 100%;margin:0 0 8px;padding:12px 14px}
 /* Tampilan proses ringkas: cincin progres, langkah, catatan penting; log teknis di "Lihat detail proses" */
-#pHero{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:center;padding:18px;position:relative;overflow:hidden}
+#pHero{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;align-items:center;padding:18px;position:relative;overflow:hidden}
 #pHero:before{content:"";position:absolute;inset:-40% -20% auto auto;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,var(--ac2),transparent 70%);opacity:.9;animation:apung 6s ease-in-out infinite;pointer-events:none}
 #pHero .cincin{position:relative;width:104px;height:104px;flex:none}
 #pHero svg{width:104px;height:104px;transform:rotate(-90deg)}
@@ -197,33 +197,34 @@ nav#nav button.on .bg{background:var(--ac2)}
 #pHero .hTengah b{font-size:24px;font-weight:800;letter-spacing:-.5px;color:var(--tx)}
 #pHero .hTengah svg{width:38px;height:38px;transform:none}
 #pHero .hInfo{display:flex;flex-direction:column;gap:3px;min-width:0;position:relative}
-#pHero .hInfo b{font-size:17px;line-height:1.3}#pHero #hAngka{font-size:14px}
+#pHero .hInfo b{font-size:17px;line-height:1.3}#pHero #hAngka{font-size:14px}#pHero .hInfo>*{overflow-wrap:anywhere;word-break:break-word}#pHero #hJudul,#pHero #hAngka{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}#pLangkah .lk span:not(.tt){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#pCatatan .cat span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 #pHero .hStatus{display:none;margin-top:4px;font-size:12.5px;padding:4px 10px;border-radius:999px;background:var(--am2);color:var(--am);width:max-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pHero .hAktif{grid-column:1/-1;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px;position:relative;min-height:18px}
 #pHero .hAktif:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ac);margin-right:8px;vertical-align:1px;animation:kilau .9s ease-in-out infinite alternate}
 #pHero.selesai .hAktif:before{display:none}
-#pHero .hAktif span{display:inline-block;animation:naik .3s var(--ease)}
+#pHero .hAktif{display:flex;align-items:center}#pHero .hAktif:before{flex:none}#pHero .hAktif span{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;animation:naik .3s var(--ease)}
 #pLangkah{padding:6px 14px}
 #pLangkah .lk{display:flex;align-items:center;gap:12px;padding:9px 0;position:relative}#pLangkah .lk.baru{animation:naik .35s var(--ease) backwards}
 #pLangkah .lk+.lk:before{content:"";position:absolute;left:10px;top:-9px;height:18px;width:2px;background:var(--ln)}
 #pLangkah .tt{width:22px;height:22px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:var(--ok2);color:var(--ok);position:relative;z-index:1}
 #pLangkah .lk.aktif .tt{background:var(--ac);color:var(--actx);box-shadow:0 0 0 0 var(--ac2);animation:denyut 1.6s ease-out infinite}
 #pLangkah .lk.gagal .tt{background:var(--wr2);color:var(--wr)}
-#pLangkah .lk span{font-size:14px;line-height:1.35}
+#pLangkah .lk span:not(.tt){font-size:14px;line-height:1.35;flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word}
 #pLangkah .lk.aktif span{font-weight:700}
 #pLangkah .lk.selesai span{color:var(--mut)}
 #pLangkah .lebih{font-size:12.5px;color:var(--mut);padding:4px 0 6px 34px}
 @keyframes denyut{0%{box-shadow:0 0 0 0 var(--ac2)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}
 #pCatatan .cat{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:14px;margin:0 0 8px;font-size:13px;line-height:1.4}#pCatatan .cat.baru{animation:naik .35s var(--ease) backwards}
 #pCatatan .cat.am{background:var(--am2);color:var(--tx)}#pCatatan .cat.wr{background:var(--wr2);color:var(--tx)}
-#pCatatan .cat i{font-style:normal;font-weight:800;flex:none}#pCatatan .cat.am i{color:var(--am)}#pCatatan .cat.wr i{color:var(--wr)}
+#pCatatan .cat span{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word}#pCatatan .cat i{font-style:normal;font-weight:800;flex:none}#pCatatan .cat.am i{color:var(--am)}#pCatatan .cat.wr i{color:var(--wr)}
 #pDetailBtn{background:transparent;border-color:transparent;color:var(--mut);font-weight:600;margin:2px 0 4px}
 #pDetail{display:none}#pDetail.on{display:block}
 #sProses #pIkon{display:none}
 #pHero .hTengah svg{width:46px;height:46px}#pHero .hTengah .lg{fill:none;stroke:currentColor;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
 #pHero .hTengah .lgb{display:none}#pHero .hTengah .lgc{stroke-dasharray:40;stroke-dashoffset:40;animation:gambar .45s .15s var(--ease) forwards}
 #pHero.ok .hTengah{color:var(--ok)}#pHero.gagal .hTengah{color:var(--wr)}#pHero.henti .hTengah{color:var(--am)}
-#pHero.selesai .hAktif{display:none}#pHero.ok .cincin{animation:muncul .4s var(--ease)}
+#pHero.selesai .hAktif{display:none}
+@media (max-width:380px){#pHero{padding:14px;gap:6px 12px}#pHero .cincin,#pHero svg{width:86px;height:86px}#pHero .hTengah b{font-size:20px}#pHero .hInfo b{font-size:15.5px}#pHero #hAngka{font-size:13px}}#pHero.ok .cincin{animation:muncul .4s var(--ease)}
 #pKartu .atas{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 #pKartu .besar{font-size:28px;font-weight:800;color:var(--ac);line-height:1}
 #pKartu .pb{height:10px;border-radius:5px;margin:10px 0 8px}
@@ -297,6 +298,11 @@ textarea.isian{min-height:40vh;resize:vertical;font:14px/1.5 ui-monospace,monosp
 .field input,.field select{flex:1;min-width:0;font:inherit;padding:12px;border-radius:14px;border:1px solid var(--ln);background:var(--bg);color:var(--tx)}
 .keyb{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--ln);font:14px ui-monospace,monospace}
 .keyb>span{flex:1;min-width:0;overflow-wrap:anywhere}.keyb>.ib{flex:none}.keyb .pk{font:12.5px system-ui,sans-serif;margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.keyb .pk span{flex:0 1 auto;min-width:0}
+.kKepala{display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px}.kKepala .chip{margin:0}.kRing{margin-left:auto;font-size:12px;color:var(--mut);font-weight:600}
+.keyb{padding:7px 0}.keyb .kBaris{display:flex;align-items:center;gap:8px;min-width:0}.keyb .kBaris code{flex:0 0 auto;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:13.5px ui-monospace,monospace;background:none;padding:0}
+.keyb .kBaris .chip{margin:0 0 0 auto;flex:0 1 auto;min-width:0;font:700 11.5px system-ui,sans-serif;padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.keyb .pk{margin-top:2px}.keyb .kModel{font:12px system-ui,sans-serif;color:var(--mut);margin-top:3px;overflow-wrap:anywhere}
+.keyb .chip.ketuk{cursor:pointer}.kLebih{background:none;border:0;color:var(--ac);font-weight:700;font-size:13px;padding:8px 0 2px;cursor:pointer}
+.btn.lebar.tautan,.btn.tautan{background:none;border:0;box-shadow:none;color:var(--ac);font-size:13px;padding:8px 0 0;width:auto;min-height:0;display:inline-block}
 .keyb .nw{display:inline-block;max-width:100%;overflow-wrap:anywhere}.keyb .url{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kartu,.pesan{overflow-wrap:break-word}input{text-overflow:ellipsis}
 .chip.wr{background:var(--wr2);color:var(--wr)}
@@ -574,21 +580,21 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <nav id="setLompat" aria-label="Kelompok pengaturan"></nav></div>
     <p class="mut" id="setKosong" role="status">Tidak ada pengaturan yang cocok.</p>
     <div class="judulb"><span>API key AI</span></div>
-    <div class="pesan ok">API key itu seperti kata sandi untuk memakai AI penerjemah. <b>Gratis</b>: daftar dengan akun Google (Gemini), email (Groq), atau akun OpenRouter, salin key-nya, lalu tempel di sini. Satu key sudah cukup.</div>
+    <div class="pesan ok" id="keyIntro">API key itu seperti kata sandi untuk memakai AI penerjemah. <b>Gratis</b>: daftar dengan akun Google (Gemini), email (Groq), atau akun OpenRouter, salin key-nya, lalu tempel di sini. Satu key sudah cukup.</div>
     <div class="kartu">
-      <b>Google Gemini</b> <span class="chip">disarankan</span>
+      <div class="kKepala"><b>Google Gemini</b> <span class="chip">disarankan</span><span class="kRing" id="rGemini"></span></div>
       <div id="dafGemini"></div>
       <div class="field"><input id="inGemini" type="password" placeholder="Tempel key Gemini (AQ.… / AIza…)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanGemini">Simpan</button></div>
       <button class="btn lebar" id="ambilGemini">Dapatkan key Gemini gratis ↗</button>
     </div>
     <div class="kartu">
-      <b>Groq</b> <span class="chip">cadangan</span>
+      <div class="kKepala"><b>Groq</b> <span class="chip">cadangan</span><span class="kRing" id="rGroq"></span></div>
       <div id="dafGroq"></div>
       <div class="field"><input id="inGroq" type="password" placeholder="Tempel key Groq (gsk_…)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanGroq">Simpan</button></div>
       <button class="btn lebar" id="ambilGroq">Dapatkan key Groq gratis ↗</button>
     </div>
     <div class="kartu">
-      <b>OpenRouter</b> <span class="chip">banyak model gratis</span>
+      <div class="kKepala"><b>OpenRouter</b> <span class="chip">banyak model gratis</span><span class="kRing" id="rOr"></span></div>
       <div class="mut kecil" style="margin:4px 0 2px">Satu key untuk puluhan model (DeepSeek, Qwen, Llama, Gemma…). Dipakai untuk semua jenis game, termasuk RPG Maker.</div>
       <div id="dafOr"></div>
       <div class="field"><input id="inOr" type="password" placeholder="Tempel key OpenRouter (sk-or-…)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn p" id="simpanOr">Simpan</button></div>
@@ -2435,23 +2441,41 @@ function editCepat(s,g,x){
 
 // ---------------- PENGATURAN ----------------
 function fmtRb(n){return n>=1e6?(n/1e6).toFixed(1).replace(".",",")+" jt":n>=1000?Math.round(n/1000)+" rb":String(n)}
-function infoPakai(p){
-  if(!p) return '<div class="pk mut">Hari ini: belum dipakai</div>';
-  let h='<div class="pk"><span class="mut">Hari ini: '+p.req+' permintaan'+(p.token?' · ±'+fmtRb(p.token)+' token':'')+(p.gagal?' · '+p.gagal+' gagal/limit':'')+'</span>';
-  if(p.ditolak) h+=' <span class="chip wr">key ditolak '+esc(p.ditolak)+'</span>';
-  if(p.habis) h+=' <span class="chip wr'+(p.habis_model.length>1?' panjang':'')+'">kuota harian habis'+(p.habis_model.length?': '+esc(p.habis_model.map(m=>m.split("/").pop()).join(", ")):'')+'</span>';
-  else if(p.limit_baru) h+=' <span class="chip am">sempat dibatasi per menit</span>';
-  else if(!p.ditolak) h+=' <span class="chip ok">lancar</span>';
-  return h+'</div>';
+function statusKey(p){
+  if(!p) return ["mut","belum dipakai"];
+  if(p.ditolak) return ["wr","ditolak"];
+  if(p.habis) return ["wr","kuota habis"+(p.habis_model.length>1?" · "+p.habis_model.length+" model":"")];
+  if(p.limit_baru) return ["am","dibatasi/menit"];
+  return ["ok","lancar"];
 }
-function daftarKey(el,jenis,keys,pakai){
+function infoPakai(p){
+  if(!p||!p.req) return "";
+  return '<div class="pk mut">'+p.req+' permintaan'+(p.token?' · ±'+fmtRb(p.token)+' token':'')+(p.gagal?' · '+p.gagal+' gagal':'')+'</div>';
+}
+/** Daftar key ringkas: satu baris per key (key + status), angka pemakaian di bawahnya; nama model yang habis
+    baru tampil saat statusnya diketuk; lebih dari 3 key dilipat. */
+const KEY_TERBUKA={};
+function daftarKey(el,jenis,keys,pakai,ring){
   pakai=pakai||[];
-  $(el).innerHTML=keys.length?keys.map((k,i)=>'<div class="keyb"><span>'+esc(k)+infoPakai(pakai[i])+'</span><button class="ib" data-h="'+i+'" title="Hapus key" aria-label="Hapus key">'+ik("hapus",20)+'</button></div>').join(""):'<div class="mut kecil" style="margin:6px 0">Belum ada key.</div>';
+  const st=keys.map((k,i)=>statusKey(pakai[i])),habis=st.filter(x=>x[0]==="wr").length,bisa=keys.length-habis;
+  if(ring) $(ring).textContent=keys.length?(keys.length+" key"+(habis?" · "+bisa+" siap, "+habis+" habis/ditolak":" · semua siap")):"";
+  const buka=KEY_TERBUKA[jenis]||keys.length<=3,tampil=buka?keys:keys.slice(0,3);
+  let h=tampil.map((k,i)=>{const p=pakai[i],s=st[i],ada=p&&(p.habis_model||[]).length;
+    return '<div class="keyb"><span><div class="kBaris"><code>'+esc(k)+'</code><span class="chip '+s[0]+(ada?' ketuk':'')+'"'+(ada?' data-m="'+i+'" role="button" aria-label="Lihat model yang habis"':'')+'>'+esc(s[1])+'</span></div>'+infoPakai(p)+
+      (ada?'<div class="kModel" id="km_'+jenis+i+'" hidden>Habis hari ini: '+esc(p.habis_model.map(m=>m.split("/").pop()).join(", "))+'</div>':'')+
+      (p&&p.ditolak?'<div class="kModel">'+esc(p.ditolak)+'</div>':'')+
+      '</span><button class="ib" data-h="'+i+'" title="Hapus key" aria-label="Hapus key">'+ik("hapus",20)+'</button></div>'}).join("");
+  if(keys.length>3) h+='<button class="kLebih" data-l="1">'+(buka?"Ringkas daftar":"Tampilkan "+(keys.length-3)+" key lain")+'</button>';
+  $(el).innerHTML=keys.length?h:'<div class="mut kecil" style="margin:6px 0">Belum ada key.</div>';
   $(el).querySelectorAll("[data-h]").forEach(b=>b.onclick=async()=>{if(!await tanya("Hapus key ini?",{ok:"Hapus",bahaya:true})) return;try{oct("hapus_key",[jenis,+b.getAttribute("data-h")]);rSet()}catch(e){pesan(e.message)}});
+  $(el).querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{const m=$("km_"+jenis+b.dataset.m);if(m) m.hidden=!m.hidden});
+  const l=$(el).querySelector("[data-l]");if(l) l.onclick=()=>{KEY_TERBUKA[jenis]=!buka;daftarKey(el,jenis,keys,pakai,ring)};
 }
 function rSet(){
   let a;try{a=oct("pengaturan_ai")}catch(e){pesan(e.message);return}
-  const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini);daftarKey("dafGroq","groq",a.groq,pk.groq);daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter);$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");rSumber(a.bahasa_sumber);$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
+  const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini,"rGemini");daftarKey("dafGroq","groq",a.groq,pk.groq,"rGroq");daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter,"rOr");
+  const adaKey=a.gemini.length+a.groq.length+(a.openrouter||[]).length>0;$("keyIntro").style.display=adaKey?"none":"";
+  [["ambilGemini",a.gemini],["ambilGroq",a.groq],["ambilOr",a.openrouter||[]]].forEach(x=>$(x[0]).classList.toggle("tautan",x[1].length>0));$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");rSumber(a.bahasa_sumber);$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
   $("pilUtama").value=a.utama;
   rLain();rMesin();muatOpsiLanjut();
   $("setRoot").textContent=S.root||OCT.root();
@@ -2643,10 +2667,12 @@ $("setPlugin").onclick=()=>bukaPlugin();
 const STATUS_K={terverifikasi:"ok",kandidat:"",bawaan:"mut",polos:"mut",gagal:"mr"};
 async function bukaKunci(){
   lembar("Pencari Kunci",'<div class="mut">Mencari game…</div>');
-  let ds;try{ds=await octLatar("porting_daftar")}catch(e){$("lIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
+  let ds;try{ds=await octLatar("kunci_daftar")}catch(e){$("lIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
   let h='<div class="mut kecil" style="margin-bottom:8px">Pilih folder game. Aplikasi mencari kunci enkripsinya dan <b>mengujinya pada data game</b> (tidak mengubah file apa pun). Kunci yang lolos uji ditandai <b>Terverifikasi</b>.</div>';
   h+='<label class="sakelar" style="margin-bottom:8px"><input type="checkbox" id="kDalam"><span><b>Mode mendalam</b><br><span class="mut kecil">Pindai exe untuk memecah kunci AES-256 Godot (.pck) dan Unreal (.pak). Bisa beberapa menit dan membuat HP hangat.</span></span></label>';
-  h+=ds.length?ds.map((g,i)=>'<button class="li" data-kg="'+i+'"><span class="t"><b>'+esc(g.nama)+'</b><span>'+esc(g.mesin||"Engine belum dikenali")+'</span></span></button>').join(""):'<div class="mut">Belum ada folder game di folder kerja.</div>';
+  const siap=ds.filter(g=>!g.mentah),mentah=ds.filter(g=>g.mentah);
+  h+=siap.length?siap.map(g=>'<button class="li" data-kg="'+ds.indexOf(g)+'"><span class="t"><b>'+esc(g.nama)+'</b><span>'+esc(g.mesin||"Engine belum dikenali")+'</span></span></button>').join(""):'<div class="mut">Belum ada folder game di folder kerja.</div>';
+  if(mentah.length) h+='<div class="mut kecil" style="margin:12px 4px 6px">APK belum diekstrak (buka dulu dari daftar game agar bisa diperiksa):</div>'+mentah.map(g=>'<div class="li" style="opacity:.6"><span class="t"><b>'+esc(g.nama)+'</b><span>'+esc(g.mesin)+'</span></span></div>').join("");
   $("lIsi").innerHTML=h;
   $("lIsi").querySelectorAll("[data-kg]").forEach(b=>b.onclick=()=>periksaKunci(ds[+b.dataset.kg],$("kDalam").checked));
 }
@@ -2895,15 +2921,17 @@ const SEMBUNYI=/ResourceWarning|tracemalloc|Ctrl\+C untuk berhenti|^\s*warnings\
 function mmss(d){if(d==null) return "--:--";d=Math.max(0,Math.round(d));const j=Math.floor(d/3600),m=Math.floor(d%3600/60),s=d%60;return (j?j+":"+String(m).padStart(2,"0"):m)+":"+String(s).padStart(2,"0")}
 /* ---- Tampilan proses ringkas: cincin progres + langkah + catatan penting (log teknis di "Lihat detail proses") ---- */
 const KELILING=326.7;
+/** Path panjang diringkas jadi nama file saja di tampilan ringkas (log lengkap tetap utuh di detail proses). */
+const pendek=t=>String(t==null?"":t).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/]+){2,}[\\/]([^\s\\/]+)/g,"…/$1");
 let pantauN=0,langkah=[],catatan=[],aktifTeks="",heroKotor=false,adaProgres=false,hasilAkhir="";
 const CAT_WR=/^\s*\[(ERROR|galat|Batch gagal|Key ditolak)\]|GAGAL|habis di semua/i,CAT_AM=/^\s*\[(!|Peringatan|SKIP|VERIFIKASI[^\]]*)\]/i;
-function tambahCat(j,x){const t=x.replace(/^\s*\[[^\]]{1,24}\]\s*/,"").trim().slice(0,220);
+function tambahCat(j,x){const t=pendek(x).replace(/^\s*\[[^\]]{1,24}\]\s*/,"").trim().slice(0,220);
   if(!t||catatan.some(c=>c[1]===t)) return;catatan.push([j,t]);if(catatan.length>40) catatan.shift()}
 /** Baca baris baru keluaran proses (sekali per baris): judul langkah (■), catatan penting, dan kegiatan terakhir. */
 function pantau(){
   const tetap=garis.length-1;
   for(let i=pantauN;i<tetap;i++){const x=garis[i];if(!x||x==="\u0000"||SEMBUNYI.test(x)) continue;
-    if(/^■ /.test(x)){langkah.push(x.slice(2).trim());continue}
+    if(/^■ /.test(x)){langkah.push(pendek(x.slice(2).trim()));continue}
     if(CAT_WR.test(x)) tambahCat("wr",x);else if(CAT_AM.test(x)) tambahCat("am",x);
     if(!/^==/.test(x)&&x.trim()) aktifTeks=x.trim()}
   pantauN=tetap;
@@ -2913,7 +2941,7 @@ function pantau(){
 function lukisHero(){
   if(!heroKotor) return;heroKotor=false;
   if(!adaProgres&&jalan) $("hJudul").textContent=langkah.length?langkah[langkah.length-1]:(S.miniJudul||"Sedang bekerja…");
-  const a=$("hAktif"),t=jalan?(aktifTeks.replace(/^\s*\[[^\]]{1,24}\]\s*/,"").slice(0,160)||"Sedang bekerja…"):"";
+  const a=$("hAktif"),t=jalan?(pendek(aktifTeks).replace(/^\s*\[[^\]]{1,24}\]\s*/,"").slice(0,160)||"Sedang bekerja…"):"";
   if(a._t!==t){a._t=t;a.innerHTML=t?'<span>'+esc(t)+'</span>':""}
   const L=$("pLangkah"),n=langkah.length;
   if(!n){L.style.display="none"}else{
@@ -2948,8 +2976,8 @@ function kartuProgres(r){
   if(!p){if(jalan&&!c.classList.contains("putar")){c.classList.add("putar");$("hBusur").style.strokeDashoffset="";$("hPersen").textContent="";$("hAngka").textContent="";$("hWaktu").textContent=""}
     heroKotor=true;lukisHero();return}
   c.classList.remove("putar");$("hBusur").style.strokeDashoffset=String(KELILING*(1-Math.min(100,Math.max(0,p.persen))/100));
-  $("hJudul").textContent=p.judul;tweenPersen(p.persen);
-  $("hAngka").textContent=(+p.teks).toLocaleString("id")+" / "+(+p.total).toLocaleString("id")+" "+(p.satuan||"teks")+(p.lewat?" · "+p.lewat+" dilewati":"")+(p.ket?" · "+p.ket:"");
+  $("hJudul").textContent=pendek(p.judul);tweenPersen(p.persen);
+  $("hAngka").textContent=(+p.teks).toLocaleString("id")+" / "+(+p.total).toLocaleString("id")+" "+(p.satuan||"teks")+(p.lewat?" · "+p.lewat+" dilewati":"")+(p.ket?" · "+pendek(p.ket):"");
   $("hWaktu").textContent="Berjalan "+mmss(p.waktu)+(p.persen<100?" · sisa ±"+mmss(p.sisa):"");
   if(r.status&&r.status!==statusLama){statusLama=r.status;statusT=Date.now()}
   const st=$("hStatus"),baru=statusLama&&Date.now()-statusT<45000&&p.persen<100;

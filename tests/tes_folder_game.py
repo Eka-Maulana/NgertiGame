@@ -131,4 +131,17 @@ if node:
     assert json.loads(out.stdout) == ["/r/_game/A", "/r/_game/A/www", "/r/AB", "/x", ""], out.stdout + out.stderr
     assert "sesuaikanPindah(d.pindah)" in html
     print("  ok: tampilan menyesuaikan path game terakhir & riwayat dibuka")
+
+# ---- Pencari Kunci memuat SEMUA game, termasuk hasil ekstrak APK (daftar Porting sengaja membuangnya) ----
+dari_apk = game_mv(os.path.join(P.DIR_GAME, "Porting_apk", "assets", "www"))
+with open(os.path.join(P.DIR_GAME, "Porting_apk", P.APK_INFO), "w") as f:
+    f.write("{}")
+kd = A.kunci_daftar()
+pk = [g for g in kd if g["path"] == os.path.join(P.DIR_GAME, "Porting_apk")]
+assert pk and "dari APK" in pk[0]["mesin"] and not pk[0].get("mentah"), kd
+assert not any(g["path"] == os.path.join(P.DIR_GAME, "Porting_apk") for g in A.porting_daftar()), "Porting tetap tanpa game APK"
+assert any(g["nama"] == "Catatan" for g in kd), "folder yang belum dikenali tetap bisa diperiksa"
+lap = A.kunci_cari(pk[0]["path"])
+assert lap["engine"] in ("MV", "MZ"), lap
+print("  ok: Pencari Kunci memuat game hasil APK dan folder lain; Porting tetap tanpa game APK")
 print("LULUS")
