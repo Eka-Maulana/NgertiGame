@@ -181,7 +181,49 @@ nav#nav button.on .bg{background:var(--ac2)}
 #konsol .kj{display:block;color:var(--ac);font-weight:700;font-size:15px;margin-top:8px}
 #konsol .tg{color:var(--mut);font-size:12.5px}
 #konsol .er{color:var(--wr);font-weight:600}
-#pBawah{flex-wrap:wrap}#pKartu{display:none;flex:1 1 100%;margin:0 0 8px;padding:12px 14px}
+#pBawah{flex-wrap:wrap}#pKartu{display:none!important;flex:1 1 100%;margin:0 0 8px;padding:12px 14px}
+/* Tampilan proses ringkas: cincin progres, langkah, catatan penting; log teknis di "Lihat detail proses" */
+#pHero{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:center;padding:18px;position:relative;overflow:hidden}
+#pHero:before{content:"";position:absolute;inset:-40% -20% auto auto;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,var(--ac2),transparent 70%);opacity:.9;animation:apung 6s ease-in-out infinite;pointer-events:none}
+#pHero .cincin{position:relative;width:104px;height:104px;flex:none}
+#pHero svg{width:104px;height:104px;transform:rotate(-90deg)}
+#pHero circle{fill:none;stroke-width:10;stroke-linecap:round}
+#pHero .jalur{stroke:var(--ac2)}
+#pHero .busur{stroke:var(--ac);stroke-dasharray:326.7;stroke-dashoffset:326.7;transition:stroke-dashoffset .6s var(--ease),stroke .3s}
+#pHero .cincin.putar svg{animation:p 1.4s linear infinite}
+#pHero .cincin.putar .busur{stroke-dashoffset:245}
+#pHero.ok .busur{stroke:var(--ok)}#pHero.gagal .busur{stroke:var(--wr)}#pHero.henti .busur{stroke:var(--am)}
+#pHero .hTengah{position:absolute;inset:0;min-height:0;padding:0;display:flex;align-items:center;justify-content:center;flex-direction:column}
+#pHero .hTengah b{font-size:24px;font-weight:800;letter-spacing:-.5px;color:var(--tx)}
+#pHero .hTengah svg{width:38px;height:38px;transform:none}
+#pHero .hInfo{display:flex;flex-direction:column;gap:3px;min-width:0;position:relative}
+#pHero .hInfo b{font-size:17px;line-height:1.3}#pHero #hAngka{font-size:14px}
+#pHero .hStatus{display:none;margin-top:4px;font-size:12.5px;padding:4px 10px;border-radius:999px;background:var(--am2);color:var(--am);width:max-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pHero .hAktif{grid-column:1/-1;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px;position:relative;min-height:18px}
+#pHero .hAktif:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ac);margin-right:8px;vertical-align:1px;animation:kilau .9s ease-in-out infinite alternate}
+#pHero.selesai .hAktif:before{display:none}
+#pHero .hAktif span{display:inline-block;animation:naik .3s var(--ease)}
+#pLangkah{padding:6px 14px}
+#pLangkah .lk{display:flex;align-items:center;gap:12px;padding:9px 0;position:relative}#pLangkah .lk.baru{animation:naik .35s var(--ease) backwards}
+#pLangkah .lk+.lk:before{content:"";position:absolute;left:10px;top:-9px;height:18px;width:2px;background:var(--ln)}
+#pLangkah .tt{width:22px;height:22px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:var(--ok2);color:var(--ok);position:relative;z-index:1}
+#pLangkah .lk.aktif .tt{background:var(--ac);color:var(--actx);box-shadow:0 0 0 0 var(--ac2);animation:denyut 1.6s ease-out infinite}
+#pLangkah .lk.gagal .tt{background:var(--wr2);color:var(--wr)}
+#pLangkah .lk span{font-size:14px;line-height:1.35}
+#pLangkah .lk.aktif span{font-weight:700}
+#pLangkah .lk.selesai span{color:var(--mut)}
+#pLangkah .lebih{font-size:12.5px;color:var(--mut);padding:4px 0 6px 34px}
+@keyframes denyut{0%{box-shadow:0 0 0 0 var(--ac2)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}
+#pCatatan .cat{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:14px;margin:0 0 8px;font-size:13px;line-height:1.4}#pCatatan .cat.baru{animation:naik .35s var(--ease) backwards}
+#pCatatan .cat.am{background:var(--am2);color:var(--tx)}#pCatatan .cat.wr{background:var(--wr2);color:var(--tx)}
+#pCatatan .cat i{font-style:normal;font-weight:800;flex:none}#pCatatan .cat.am i{color:var(--am)}#pCatatan .cat.wr i{color:var(--wr)}
+#pDetailBtn{background:transparent;border-color:transparent;color:var(--mut);font-weight:600;margin:2px 0 4px}
+#pDetail{display:none}#pDetail.on{display:block}
+#sProses #pIkon{display:none}
+#pHero .hTengah svg{width:46px;height:46px}#pHero .hTengah .lg{fill:none;stroke:currentColor;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+#pHero .hTengah .lgb{display:none}#pHero .hTengah .lgc{stroke-dasharray:40;stroke-dashoffset:40;animation:gambar .45s .15s var(--ease) forwards}
+#pHero.ok .hTengah{color:var(--ok)}#pHero.gagal .hTengah{color:var(--wr)}#pHero.henti .hTengah{color:var(--am)}
+#pHero.selesai .hAktif{display:none}#pHero.ok .cincin{animation:muncul .4s var(--ease)}
 #pKartu .atas{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 #pKartu .besar{font-size:28px;font-weight:800;color:var(--ac);line-height:1}
 #pKartu .pb{height:10px;border-radius:5px;margin:10px 0 8px}
@@ -744,8 +786,20 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <div id="pLanjut"></div>
     <div class="kartu" id="pAntre" style="display:none"></div>
     <div id="pRingkas"></div>
-    <div class="baris kecil" id="kRingkasBar" style="justify-content:space-between;align-items:center;margin:0 2px 6px"><span class="mut" id="kTersembunyi"></span><button class="btn" id="kLengkap" style="padding:6px 12px">Lihat log lengkap</button></div>
-    <div id="konsol"></div>
+    <div class="kartu" id="pHero">
+      <div class="cincin" id="hCincin"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="jalur" cx="60" cy="60" r="52"/><circle class="busur" id="hBusur" cx="60" cy="60" r="52"/></svg>
+        <div class="hTengah"><b id="hPersen"></b><span id="hIkon"></span></div></div>
+      <div class="hInfo"><b id="hJudul">Menyiapkan…</b><span class="mut" id="hAngka"></span><span class="mut kecil" id="hWaktu"></span>
+        <div class="hStatus" id="hStatus"></div></div>
+      <div class="hAktif" id="hAktif"></div>
+    </div>
+    <div class="kartu" id="pLangkah" style="display:none"></div>
+    <div id="pCatatan"></div>
+    <button class="btn lebar" id="pDetailBtn"><span>Lihat detail proses</span></button>
+    <div id="pDetail">
+      <div class="baris kecil" id="kRingkasBar" style="justify-content:space-between;align-items:center;margin:8px 2px 6px"><span class="mut" id="kTersembunyi"></span><button class="btn" id="kLengkap" style="padding:6px 12px">Lihat log lengkap</button></div>
+      <div id="konsol"></div>
+    </div>
   </div>
   <div class="bawah" id="pBawah">
     <div class="kartu" id="pKartu">
@@ -2839,24 +2893,74 @@ function lihatHex(){if(!A.hex){pesan("Pilih file dulu");return}
 let garis=[""],jalan=false,tanyaNow=null,tanyaId=0,timer=null,statusLama="",statusT=0;
 const SEMBUNYI=/ResourceWarning|tracemalloc|Ctrl\+C untuk berhenti|^\s*warnings\.warn|^\/data\/.*\.py:\d+: \w*Warning/;
 function mmss(d){if(d==null) return "--:--";d=Math.max(0,Math.round(d));const j=Math.floor(d/3600),m=Math.floor(d%3600/60),s=d%60;return (j?j+":"+String(m).padStart(2,"0"):m)+":"+String(s).padStart(2,"0")}
+/* ---- Tampilan proses ringkas: cincin progres + langkah + catatan penting (log teknis di "Lihat detail proses") ---- */
+const KELILING=326.7;
+let pantauN=0,langkah=[],catatan=[],aktifTeks="",heroKotor=false,adaProgres=false,hasilAkhir="";
+const CAT_WR=/^\s*\[(ERROR|galat|Batch gagal|Key ditolak)\]|GAGAL|habis di semua/i,CAT_AM=/^\s*\[(!|Peringatan|SKIP|VERIFIKASI[^\]]*)\]/i;
+function tambahCat(j,x){const t=x.replace(/^\s*\[[^\]]{1,24}\]\s*/,"").trim().slice(0,220);
+  if(!t||catatan.some(c=>c[1]===t)) return;catatan.push([j,t]);if(catatan.length>40) catatan.shift()}
+/** Baca baris baru keluaran proses (sekali per baris): judul langkah (■), catatan penting, dan kegiatan terakhir. */
+function pantau(){
+  const tetap=garis.length-1;
+  for(let i=pantauN;i<tetap;i++){const x=garis[i];if(!x||x==="\u0000"||SEMBUNYI.test(x)) continue;
+    if(/^■ /.test(x)){langkah.push(x.slice(2).trim());continue}
+    if(CAT_WR.test(x)) tambahCat("wr",x);else if(CAT_AM.test(x)) tambahCat("am",x);
+    if(!/^==/.test(x)&&x.trim()) aktifTeks=x.trim()}
+  pantauN=tetap;
+  const a=garis[tetap];if(a&&a!=="\u0000"&&a.trim()&&!SEMBUNYI.test(a)&&!/^==|^■ /.test(a)) aktifTeks=a.trim();
+  heroKotor=true;
+}
+function lukisHero(){
+  if(!heroKotor) return;heroKotor=false;
+  if(!adaProgres&&jalan) $("hJudul").textContent=langkah.length?langkah[langkah.length-1]:(S.miniJudul||"Sedang bekerja…");
+  const a=$("hAktif"),t=jalan?(aktifTeks.replace(/^\s*\[[^\]]{1,24}\]\s*/,"").slice(0,160)||"Sedang bekerja…"):"";
+  if(a._t!==t){a._t=t;a.innerHTML=t?'<span>'+esc(t)+'</span>':""}
+  const L=$("pLangkah"),n=langkah.length;
+  if(!n){L.style.display="none"}else{
+    L.style.display="";const mulai=Math.max(0,n-6);
+    let h=mulai?'<div class="lebih">'+mulai+' langkah sebelumnya selesai</div>':'';
+    for(let i=mulai;i<n;i++){const akhir=i===n-1,kls=akhir?(jalan?"aktif":hasilAkhir==="gagal"?"gagal":"selesai"):"selesai";
+      h+='<div class="lk '+kls+(akhir&&L._n!==n?' baru':'')+'"><span class="tt">'+(kls==="aktif"?i+1:kls==="gagal"?"!":"✓")+'</span><span>'+esc(langkah[i])+'</span></div>'}
+    if(L._h!==h.replace(/ baru/g,"")){L._h=h.replace(/ baru/g,"");L.innerHTML=h;L._n=n}}
+  const C=$("pCatatan"),tc=catatan.slice(-3);
+  let hc=tc.map((c,i)=>'<div class="cat '+c[0]+'"><i>'+(c[0]==="wr"?"✕":"!")+'</i><span>'+esc(c[1])+'</span></div>').join("");
+  if(catatan.length>3) hc+='<div class="mut kecil" style="margin:-2px 4px 10px">+'+(catatan.length-3)+' catatan lain di detail proses</div>';
+  if(C._h!==hc){const baru=catatan.length!==C._n;C._h=hc;C.innerHTML=hc;C._n=catatan.length;
+    if(baru&&tc.length){const el=C.querySelectorAll(".cat");el[el.length-1].classList.add("baru")}}
+}
+function heroAwal(judul){
+  const H=$("pHero");H.className="kartu";$("hCincin").classList.add("putar");$("hBusur").style.strokeDashoffset="";
+  $("hPersen").textContent="";$("hIkon").innerHTML="";$("hJudul").textContent=judul||"Menyiapkan…";$("hAngka").textContent="";$("hWaktu").textContent="";
+  $("hStatus").style.display="none";pantauN=0;langkah=[];catatan=[];aktifTeks="";adaProgres=false;hasilAkhir="";
+  $("pLangkah")._h=$("pCatatan")._h=null;$("pLangkah")._n=0;$("pCatatan")._n=0;heroKotor=true;lukisHero();
+}
+function heroAkhir(j){
+  const H=$("pHero");hasilAkhir=j;H.className="kartu selesai "+j;$("hCincin").classList.remove("putar");
+  if(j==="ok") $("hBusur").style.strokeDashoffset="0";
+  else if(!adaProgres) $("hBusur").style.strokeDashoffset=String(KELILING);
+  $("hPersen").textContent="";$("hIkon").innerHTML=IKON_P[j];$("hStatus").style.display="none";
+  $("hJudul").textContent=j==="ok"?"Selesai":j==="henti"?"Dihentikan":"Ada masalah";
+  heroKotor=true;lukisHero();
+}
 function kartuProgres(r){
-  const p=r.progres,kt=$("pKartu");
-  if(!p){if(kt.style.display!=="none"){kt.style.display="none";ruangBawah()}return}
-  kt.style.display="block";
-  $("pkJudul").textContent=p.judul;tweenPersen(p.persen);$("pkBar").style.width=p.persen+"%";
-  const sb=p.satuan_batch&&p.satuan_batch!=="batch"?p.satuan_batch:"bagian";
-  $("pkAngka").textContent=p.teks+" / "+p.total+" "+(p.satuan||"teks")+" · "+sb+" "+p.batch+" / "+p.total_batch+(p.lewat?" · "+p.lewat+" dilewati":"")+(p.ket?"\n"+p.ket:"");
-  $("pkWaktu").textContent="Berjalan "+mmss(p.waktu)+(p.persen<100?" · perkiraan sisa "+mmss(p.sisa):"");
+  const p=r.progres,c=$("hCincin");
+  adaProgres=!!p;
+  if(!p){if(jalan&&!c.classList.contains("putar")){c.classList.add("putar");$("hBusur").style.strokeDashoffset="";$("hPersen").textContent="";$("hAngka").textContent="";$("hWaktu").textContent=""}
+    heroKotor=true;lukisHero();return}
+  c.classList.remove("putar");$("hBusur").style.strokeDashoffset=String(KELILING*(1-Math.min(100,Math.max(0,p.persen))/100));
+  $("hJudul").textContent=p.judul;tweenPersen(p.persen);
+  $("hAngka").textContent=(+p.teks).toLocaleString("id")+" / "+(+p.total).toLocaleString("id")+" "+(p.satuan||"teks")+(p.lewat?" · "+p.lewat+" dilewati":"")+(p.ket?" · "+p.ket:"");
+  $("hWaktu").textContent="Berjalan "+mmss(p.waktu)+(p.persen<100?" · sisa ±"+mmss(p.sisa):"");
   if(r.status&&r.status!==statusLama){statusLama=r.status;statusT=Date.now()}
-  const st=$("pStatus"),baru=statusLama&&Date.now()-statusT<45000&&p.persen<100;
+  const st=$("hStatus"),baru=statusLama&&Date.now()-statusT<45000&&p.persen<100;
   st.style.display=baru?"block":"none";if(baru) st.textContent="⏳ "+statusLama;
-  ruangBawah();
+  heroKotor=true;lukisHero();
 }
 let persenTampil=0,tweenId=0;
 function tweenPersen(t){
   const a=persenTampil,t0=performance.now();persenTampil=t;cancelAnimationFrame(tweenId);
-  if(a===t||document.hidden||document.documentElement.classList.contains("tenang")){$("pkPersen").textContent=t+"%";return}
-  (function f(now){const k=Math.min(1,(now-t0)/500),v=Math.round(a+(t-a)*(1-Math.pow(1-k,3)));$("pkPersen").textContent=v+"%";if(k<1) tweenId=requestAnimationFrame(f)})(t0);
+  if(a===t||document.hidden||document.documentElement.classList.contains("tenang")){$("pkPersen").textContent=$("hPersen").textContent=t+"%";return}
+  (function f(now){const k=Math.min(1,(now-t0)/500),v=Math.round(a+(t-a)*(1-Math.pow(1-k,3)));$("pkPersen").textContent=$("hPersen").textContent=v+"%";if(k<1) tweenId=requestAnimationFrame(f)})(t0);
 }
 const IKON_P={
   ok:'<svg viewBox="0 0 44 44"><circle class="lg lgb" cx="22" cy="22" r="20" stroke="currentColor"/><path class="lg lgc" d="M13 22.5l6 6 12-13" stroke="currentColor"/></svg>',
@@ -2916,9 +3020,9 @@ function tambahTeks(t){
     else if(c==="\r"){if(t[i+1]==="\n") continue;garis[garis.length-1]="\u0000"}
     else{const g=garis[garis.length-1];garis[garis.length-1]=(g==="\u0000"?"":g)+c}
   }
-  if(garis.length>4000){garis=garis.slice(-3000);konsolN=-1}
-  konsolKotor=true;
-  if(!document.hidden&&layarAktif()==="sProses") lukisKonsol();
+  if(garis.length>4000){pantauN=Math.max(0,pantauN-(garis.length-3000));garis=garis.slice(-3000);konsolN=-1}
+  konsolKotor=true;pantau();
+  if(!document.hidden&&layarAktif()==="sProses"){lukisHero();lukisKonsol()}
 }
 /* Konsol digambar BERTAHAP: baris yang sudah tetap hanya ditambahkan sekali; hanya baris terakhir (bisa berubah
    karena \r) yang diganti. Tidak digambar selama layar proses tidak terlihat (hemat CPU/baterai). */
@@ -2946,7 +3050,7 @@ function htmlBaris(x){x=x==="\u0000"?"":x;
   if(/^\s*(\[|rincian:)/.test(x)) return '<span class="tg">'+esc(x.trim())+'</span>';
   return esc(x)}
 function lukisKonsol(){
-  if(!konsolKotor) return;konsolKotor=false;
+  if(!konsolKotor||!$("pDetail").classList.contains("on")) return;konsolKotor=false;   // log hanya digambar bila dibuka
   const k=$("konsol"),bawah=window.innerHeight+window.scrollY>=document.body.scrollHeight-80;
   let ekor=k._ekor;
   if(konsolN<0||konsolN>garis.length||!ekor||ekor.parentNode!==k){
@@ -2966,7 +3070,10 @@ function lukisKonsol(){
   if(bawah) window.scrollTo(0,document.body.scrollHeight);
 }
 $("kLengkap").onclick=()=>{logLengkap=!logLengkap;konsolN=-1;konsolKotor=true;lukisKonsol();aturTombolLog()};
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&layarAktif()==="sProses") lukisKonsol()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&layarAktif()==="sProses"){lukisHero();lukisKonsol()}});
+$("pDetailBtn").onclick=()=>{const d=$("pDetail"),on=!d.classList.contains("on");d.classList.toggle("on",on);
+  $("pDetailBtn").firstChild.textContent=on?"Sembunyikan detail":"Lihat detail proses";
+  if(on){konsolN=-1;konsolKotor=true;lukisKonsol();setTimeout(()=>$("pDetailBtn").scrollIntoView({behavior:"smooth",block:"start"}),50)}};
 async function jalankan(jenis,arg,judul){
   const nmGame=(S.st&&S.game&&S.st.folder===S.game)?S.st.nama:"";
   const jdl=(judul||"Proses")+(nmGame&&!String(judul||"").endsWith(" · "+nmGame)?" · "+nmGame:"");
@@ -2984,7 +3091,8 @@ async function jalankan(jenis,arg,judul){
 function pasangProses(judul){
   garis=[""];$("konsol").textContent="";$("konsol")._ekor=null;konsolN=0;konsolSembunyi=0;konsolKotak=false;konsolKotor=false;jalan=true;statusLama="";$("pKartu").style.display="none";tanyaNow=null;tanyaId=0;
   persenTampil=0;$("pkPersen").textContent="0%";$("pkBar").style.width="0";$("pkBar").parentNode.classList.add("jalan");
-  $("pGalat").innerHTML="";$("pRingkas").innerHTML="";$("pLanjut").innerHTML="";ikonProses("jalan");
+  $("pGalat").innerHTML="";$("pRingkas").innerHTML="";$("pLanjut").innerHTML="";ikonProses("jalan");heroAwal(judul);
+  $("pDetail").classList.remove("on");$("pDetailBtn").firstChild.textContent="Lihat detail proses";
   $("pJudul").textContent=judul||"Sedang bekerja…";$("pSub").textContent="Boleh ditinggal: proses tetap jalan di latar belakang, kemajuannya tampil di notifikasi.";
   $("pBatal").style.display="";$("pBatal").disabled=false;$("pSelesai").style.display="none";$("pBagi").style.display="none";$("pJawab").style.display="none";
   tutupLembar();tutupFolder();
@@ -3011,7 +3119,7 @@ let idProses=0;
 function tungguAntre(){
   let r;try{r=oct("ambil")}catch(e){r=null}
   if(r&&r.id!==idProses){
-    $("pJudul").textContent=r.judul||"Sedang bekerja…";persenTampil=0;$("pkPersen").textContent="0%";$("pkBar").style.width="0";
+    $("pJudul").textContent=r.judul||"Sedang bekerja…";persenTampil=0;$("pkPersen").textContent="0%";$("pkBar").style.width="0";heroAwal(r.judul);
     tanyaNow=null;tanyaId=0;if(r.teks) tambahTeks(r.teks);timer=setTimeout(tarik,jedaPoll(150));return}
   if(r&&r.selesai&&!r.lanjut){selesai(r);return}
   timer=setTimeout(tungguAntre,jedaPoll(500));
@@ -3030,6 +3138,7 @@ function selesai(r){
   $("pBatal").style.display="none";$("pJawab").style.display="none";$("pSelesai").style.display="";
   $("pkBar").parentNode.classList.remove("jalan");
   $("pLanjut").innerHTML="";
+  heroAkhir(r.galat?(r.galat==="dibatalkan"?"henti":"gagal"):"ok");
   if(r.galat==="dibatalkan"){$("pJudul").textContent="Dihentikan";ikonProses("henti");getar("tik");
     const th=kartuTerhentiAkhir();$("pSub").textContent=th?(S._th.mode==="lanjut"?"Tekan Lanjutkan untuk meneruskan dari posisi terakhir.":"Tekan Ulangi untuk menjalankan lagi dari awal."):"Jalankan lagi untuk melanjutkan dari posisi terakhir.";
     if(th){window.scrollTo(0,0);S._ringkas=true}}
@@ -3042,7 +3151,7 @@ function selesai(r){
   if(brk) $("pBagi").onclick=()=>{const g=OCT.bagikan(brk);if(g) pesan(g)};
   if(layarAktif()==="sProses"){
     if(r.galat&&r.galat!=="dibatalkan") window.scrollTo(0,0);
-    else if(!S._ringkas) window.scrollTo(0,document.body.scrollHeight);
+    else window.scrollTo(0,0);
   }else{miniAtur();if(layarAktif()==="tAktif") rAktif();pesan(r.galat?(r.galat==="dibatalkan"?"Proses dihentikan":"Proses berhenti: ada masalah"):"✓ "+(S.miniJudul||"Proses")+" selesai")}
   S._ringkas=false;
 }
