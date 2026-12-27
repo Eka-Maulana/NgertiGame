@@ -180,5 +180,36 @@ try:
 finally:
     P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy = lama
     P.UNITY_CACHE_MIN_DETIK = min_detik
+# memori penuh saat membaca objek: bukan "tanpa typetree" (dulu jatuh ke pindai biner -> yang terambil hanya string
+# kode), dicoba sekali lagi; tetap gagal -> bundle dilaporkan kurang memori dan tidak disimpan ke cache
+class _MBPenuh(_MB):
+    def __init__(s, pid, tree, n_gagal):
+        super().__init__(pid, tree)
+        s.n_gagal = n_gagal
+    def read_typetree(s):
+        if s.n_gagal:
+            s.n_gagal -= 1
+            raise MemoryError()
+        return copy.deepcopy(s.tree)
+    def get_raw_data(s):
+        raise AssertionError("pindai biner tidak boleh dipakai karena memori penuh")
+
+
+P.UNITY_CACHE_MIN_DETIK = 0
+shutil.rmtree(P.dir_cache_unity(pc), ignore_errors=True)
+envs[fb["level1"]] = _Env([_MBPenuh(1, {"m_Name": "Bab1", "lines": [{"text": "Hello there, traveler."}]}, 1)])
+envs[fb["lokal"]] = _Env([_MBPenuh(9, {"m_Name": "Bab9", "lines": [{"text": "Never read."}]}, 99)])
+P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy = _Src, (lambda b: b[0]), env_dari, (lambda p: True), (lambda: None)
+P.SET["unity_pindai_biner"] = True
+try:
+    e5, o5 = ekstrak()
+    asli5 = {e["original"] for e in e5}
+    assert "Hello there, traveler." in asli5 and "Never read." not in asli5, asli5
+    assert "memori HP tidak cukup untuk membaca isinya" in o5, o5
+    tersimpan = os.listdir(P.dir_cache_unity(pc))
+    assert len(tersimpan) == 1, tersimpan                       # hanya bundle yang terbaca lengkap
+finally:
+    P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy = lama
+    P.UNITY_CACHE_MIN_DETIK = min_detik
 ok("cache per bundle: Ambil teks ulang tidak membuka bundle yang sama; bundle/pengaturan berubah -> dibaca ulang")
 print("LULUS")

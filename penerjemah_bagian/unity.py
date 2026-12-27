@@ -958,6 +958,9 @@ def _env_dari(data):
 def _baca_obj(obj):
     try:
         return obj.read()
+    except MemoryError:                  # memori penuh: dicoba sekali lagi setelah dilepas, lalu dilaporkan (bukan None)
+        gc.collect()
+        return obj.read()
     except Exception:
         return None
 
@@ -2716,10 +2719,14 @@ def dir_cache_unity(pr):
     return os.path.join(pr.kerja, "_cache_unity")
 
 
+UNITY_CACHE_VERSI = "2"          # naikkan bila isi cache lama tidak boleh dipakai (2: cache 2026.12.27-g bisa berisi
+                                 # hasil pindai biner dari objek yang gagal dibaca karena memori penuh)
+
+
 def unity_cache_dasar(pr, letak_mono):
     """Bagian kunci cache yang sama untuk semua bundle satu kali Ambil teks."""
     aman = {k: v for k, v in SET.items() if not _SET_BUKAN_CACHE.search(k)}
-    h = hashlib.sha1(sidik_kode().encode())
+    h = hashlib.sha1((UNITY_CACHE_VERSI + sidik_kode()).encode())
     h.update(json.dumps(aman, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8"))
     for f in ("aturan_unity.txt", "enkripsi.json"):
         for d in (pr.kerja, pr.root):
@@ -2774,7 +2781,7 @@ def unity_cache_tulis(pr, rel, kunci, isi):
             json.dump({"kunci": kunci, "rel": rel, "isi": isi}, fh, ensure_ascii=False, default=str,
                       separators=(",", ":"), check_circular=False)
         os.replace(tmp, f)
-    except (OSError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError, MemoryError):
         try:
             os.remove(tmp)
         except OSError:
@@ -2881,7 +2888,10 @@ def unity_ekstrak(pr):
         tanpa_tree += isi["tanpa_tree"]
         tanpa_tree_ok[0] += isi["tanpa_tree_ok"]
 
+    obj = tree = d = raw_b = isi_c = None
     for rel, bagian in src.daftar:
+        # bundle sebelumnya dilepas dulu (variabel objek terakhirnya ikut menahannya), baru cache-nya ditulis
+        env = data_b = obj = tree = d = raw_b = isi_c = None
         simpan_tertunda()
         if SET.get("unity_lewati_bundle_tanpa_teks", True) and len(bagian) == 1:
             p_b = src.bagian_bersih(bagian)[0]
@@ -2898,7 +2908,7 @@ def unity_ekstrak(pr):
                 continue
             except Exception:                          # cache rusak: dibaca ulang dari bundle
                 catat_galat_diam()
-        env = data_b = None                            # bundle sebelumnya dilepas dulu dari memori
+        isi_c = None
         gc.collect()
         try:
             data_b, _ = webgl_buka(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
@@ -2916,161 +2926,179 @@ def unity_ekstrak(pr):
             gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
             continue
         tertunda[0] = (rel, kunci_c, dict(potret(), t=t_buka))
-        for obj in env.objects:
-            tn = obj.type.name
-            if tn not in ("TextAsset", "MonoBehaviour"):
-                continue
-            pid = obj.path_id
-            berkas = f"{rel}::{pid}"
-            if tn == "TextAsset":
-                d = _baca_obj(obj)
-                if d is None:
+        kurang_mem = False
+        try:
+            for obj in env.objects:
+                tn = obj.type.name
+                if tn not in ("TextAsset", "MonoBehaviour"):
                     continue
-                teks, _ = _skrip_ta(d)
-                nama = getattr(d, "m_Name", "") or getattr(d, "name", "")
-                if not teks or not teks.strip():
-                    continue
-                try:
-                    label_st, hasil = ta_ambil(teks, _wadah_obj(obj) or nama)
-                    statistik[label_st] += 1 if hasil else 0
-                except Exception as ex:
-                    gagal[f"TextAsset {nama}: {str(ex)[:40]}"] += 1
-                    continue
-                for path, v, jenis, pem in hasil:
-                    e = entri(berkas, path, v, jenis)
-                    e["grup"] = f"{nama} ({os.path.basename(rel)})"
-                    if pem:
-                        e["pembicara"] = pem
-                    tambah(e, obj, nama)
-            else:
-                try:
-                    tree = obj.read_typetree()
-                except Exception:
-                    tanpa_tree += 1
-                    if not pindai_b:
+                pid = obj.path_id
+                berkas = f"{rel}::{pid}"
+                if tn == "TextAsset":
+                    d = _baca_obj(obj)
+                    if d is None:
                         continue
-                    alasan_n = None
+                    teks, _ = _skrip_ta(d)
+                    nama = getattr(d, "m_Name", "") or getattr(d, "name", "")
+                    if not teks or not teks.strip():
+                        continue
                     try:
-                        raw_b = obj.get_raw_data()
-                        kelas_b, ns_b, nama_b = mb_skrip_info(obj, raw_b)
-                        bernama = mb_biner_bernama(obj, raw_b, letak_mono)
-                        skrip_vn = False
-                        if bernama is not None:
-                            calon_b = [] if ai_pilah_on else None
-                            isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"], field_lain, calon_b)
-                            for path_c, v_c, field_c in calon_b or ():
-                                e_c = entri(berkas, path_c, v_c, "dialog")
-                                e_c["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
-                                e_c["field"] = field_c
-                                if kelas_b:
-                                    e_c["kelas"] = kelas_b
-                                tambah_calon(e_c, obj)
-                            statistik["MonoBehaviour tanpa typetree (nama field dari DLL)"] += 1 if isi_b else 0
-                        else:
-                            semua_b = unity_pindai_biner(raw_b, saring=False)
-                            if naninovel_aset(semua_b):
-                                skrip_vn = True
-                                pem_n = {}
-                                pilih_n, alasan_n = naninovel_pilih(semua_b, pem_n)
-                                isi_b = [(f"b/{o}", v, "dialog", "", "") for o, v in pilih_n]
-                                statistik["Skrip Naninovel (per jenis baris)"] += 1 if isi_b else 0
-                            elif kelas_b in KELAS_TEKS_UI:
-                                # komponen teks UI (TextMeshPro, UI.Text): string selain m_Name adalah teks tampilan,
-                                # jadi label satu kata ("Start", "Options") juga diambil
-                                isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in semua_b
-                                         if o != 28 and re.search(r"[^\W\d_]", v) and not teks_kode_unity(v)
-                                         and not _RE_KONTROL.search(v)]
-                                statistik["Teks UI tanpa typetree (TextMeshPro/UI.Text)"] += 1 if isi_b else 0
-                            else:
-                                arg_ev = unity_event_argumen(raw_b, semua_b)
-                                isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)
-                                         if o not in arg_ev]
-                                if arg_ev:
-                                    alasan_n = {o: "argumen UnityEvent (dipakai kode, mis. nama scene)" for o in arg_ev}
-                                statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1 if isi_b else 0
-                        r_letak = mb_letak_engine(at["kategori"], kelas_b, ns_b, nama_b, skrip_vn)
-                        if r_letak and isi_b:
-                            alasan_n = dict(alasan_n or {})
-                            for p_l, *_ in isi_b:
-                                alasan_n[int(p_l.split("/")[1])] = r_letak
-                            ditolak[r_letak] += len(isi_b)
-                            isi_b = []
-                    except Exception:
+                        label_st, hasil = ta_ambil(teks, _wadah_obj(obj) or nama)
+                        statistik[label_st] += 1 if hasil else 0
+                    except Exception as ex:
+                        gagal[f"TextAsset {nama}: {str(ex)[:40]}"] += 1
                         continue
-                    catat_isi_aset(isi_aset, berkas, raw_b, isi_b, bernama, alasan_n)
-                    if isi_b:
-                        tanpa_tree_ok[0] += 1
-                    for path_b, v, jenis_b, field_b, rujuk in isi_b:
-                        e = entri(berkas, path_b, v, jenis_b)
-                        e["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
-                        if kelas_b:
-                            e["kelas"] = kelas_b
-                        if skrip_vn:
-                            e["vn"] = 1
-                            pem = pem_n.get(int(path_b.split("/")[1]))
-                            if pem:
-                                e["pembicara"] = pem
-                        if field_b:
-                            e["field"] = field_b
-                        if rujuk:
-                            e["dirujuk"] = [rujuk]
-                        tambah(e, obj)
-                    continue
-                if not isinstance(tree, dict):
-                    continue
-                nama = tree.get("m_Name") or ""
-                if isinstance(tree.get("m_CharacterTable") or tree.get("m_glyphInfoList"), list) and \
-                        "m_text" not in tree:
-                    if SET.get("unity_cek_glyph_tmp", True):
-                        fonts_tmp[berkas] = font_tmp_info(tree, rel)
-                    continue
-                fa = tree.get("m_fontAsset")
-                font_ref = f"{rel}::{fa['m_PathID']}" if isinstance(fa, dict) and fa.get("m_PathID") and \
-                    not fa.get("m_FileID") else None
-                if "m_TableData" in tree and "m_LocaleId" in tree:
-                    loc = str((tree.get("m_LocaleId") or {}).get("m_Code", "")).lower()
-                    st_locale.add(loc)
-                    calon_st.append((loc, berkas, nama, rel, tree, nama_sf(obj)))
-                    continue
-                jenis_s, isi = unity_teks_mb(tree, _locale_unity(["en", "ja"]), kode_bahasa_unity(SET.get("unity_slot_bahasa")))
-                if at["allow_field"] and jenis_s == "mb":
-                    sudah = {json.dumps(j) for j, *_ in isi}
-                    isi += [(j, v, "dialog", "") for j, v in _tree_field_paksa(tree, set(at["allow_field"]))
-                            if json.dumps(j) not in sudah]
-                kelas_t = kelas_tree(obj, tree) if ai_pilah_on and jenis_s == "mb" else ""
-                if jenis_s == "mb":
-                    diambil = {json.dumps(j, ensure_ascii=False) for j, *_ in isi}
-                    for f_l, t_l in kalimat_field_lain(tree, diambil):
-                        field_lain.setdefault(f_l, [0, t_l])[0] += 1
-                    calon_j = set()
-                    if ai_pilah_on:
-                        for jalur_c, v_c in calon_tree(tree, diambil):
-                            calon_j.add(json.dumps(jalur_c, ensure_ascii=False))
-                            e_c = entri(berkas, "t/" + json.dumps(jalur_c, ensure_ascii=False), v_c, "dialog")
-                            e_c["grup"] = f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})"
-                            if kelas_t:
-                                e_c["kelas"] = kelas_t
-                            e_c["ai_kunci"] = kunci_tree(kelas_t, tree, jalur_c)
-                            tambah_calon(e_c, obj, nama)
-                    if SET.get("unity_peta_lengkap", True):
-                        catat_tree_aset(isi_aset, berkas, tree, diambil, calon_j, kelas_t or nama)
-                if isi:
-                    statistik["I2 Localization" if jenis_s.startswith("i2") else "MonoBehaviour"] += 1
-                for jalur, v, kind, pem in isi:
-                    e = entri(berkas, "t/" + json.dumps(jalur, ensure_ascii=False), v, kind)
-                    e["grup"] = (f"I2 Localization [{jenis_s[3:]}]" if jenis_s.startswith("i2") else
-                                 f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})")
-                    if font_ref and "m_text" in jalur:
-                        e["font"] = font_ref
-                    if kelas_t:
-                        e["kelas"] = kelas_t
-                    if ai_pilah_on and jenis_s == "mb":
-                        e["ai_kunci"] = kunci_tree(kelas_t, tree, jalur)
-                    if jenis_s.startswith("i2"):
-                        a_s = _tree_ambil(tree, jalur)          # isi slot tujuan sekarang (dicek saat Inject)
-                        if a_s != v:
-                            e["asli_slot"] = a_s if isinstance(a_s, str) else ""
-                    tambah(e, obj, nama)
+                    for path, v, jenis, pem in hasil:
+                        e = entri(berkas, path, v, jenis)
+                        e["grup"] = f"{nama} ({os.path.basename(rel)})"
+                        if pem:
+                            e["pembicara"] = pem
+                        tambah(e, obj, nama)
+                else:
+                    try:
+                        tree = obj.read_typetree()
+                    except MemoryError:
+                        # memori penuh BUKAN berarti tanpa typetree: dulu jatuh ke pindai biner dan yang terambil
+                        # hanya string kode. Lepas memori lalu coba sekali lagi; gagal lagi = bundle ditandai kurang memori
+                        tree = None
+                        gc.collect()
+                        tree = obj.read_typetree()
+                    except Exception:
+                        tanpa_tree += 1
+                        if not pindai_b:
+                            continue
+                        alasan_n = None
+                        try:
+                            raw_b = obj.get_raw_data()
+                            kelas_b, ns_b, nama_b = mb_skrip_info(obj, raw_b)
+                            bernama = mb_biner_bernama(obj, raw_b, letak_mono)
+                            skrip_vn = False
+                            if bernama is not None:
+                                calon_b = [] if ai_pilah_on else None
+                                isi_b = mb_entri_bernama(berkas, bernama, at["allow_field"], field_lain, calon_b)
+                                for path_c, v_c, field_c in calon_b or ():
+                                    e_c = entri(berkas, path_c, v_c, "dialog")
+                                    e_c["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
+                                    e_c["field"] = field_c
+                                    if kelas_b:
+                                        e_c["kelas"] = kelas_b
+                                    tambah_calon(e_c, obj)
+                                statistik["MonoBehaviour tanpa typetree (nama field dari DLL)"] += 1 if isi_b else 0
+                            else:
+                                semua_b = unity_pindai_biner(raw_b, saring=False)
+                                if naninovel_aset(semua_b):
+                                    skrip_vn = True
+                                    pem_n = {}
+                                    pilih_n, alasan_n = naninovel_pilih(semua_b, pem_n)
+                                    isi_b = [(f"b/{o}", v, "dialog", "", "") for o, v in pilih_n]
+                                    statistik["Skrip Naninovel (per jenis baris)"] += 1 if isi_b else 0
+                                elif kelas_b in KELAS_TEKS_UI:
+                                    # komponen teks UI (TextMeshPro, UI.Text): string selain m_Name adalah teks tampilan,
+                                    # jadi label satu kata ("Start", "Options") juga diambil
+                                    isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in semua_b
+                                             if o != 28 and re.search(r"[^\W\d_]", v) and not teks_kode_unity(v)
+                                             and not _RE_KONTROL.search(v)]
+                                    statistik["Teks UI tanpa typetree (TextMeshPro/UI.Text)"] += 1 if isi_b else 0
+                                else:
+                                    arg_ev = unity_event_argumen(raw_b, semua_b)
+                                    isi_b = [(f"b/{o}", v, "dialog", "", "") for o, u, v in unity_pindai_biner(raw_b)
+                                             if o not in arg_ev]
+                                    if arg_ev:
+                                        alasan_n = {o: "argumen UnityEvent (dipakai kode, mis. nama scene)" for o in arg_ev}
+                                    statistik["MonoBehaviour tanpa typetree (pindai biner)"] += 1 if isi_b else 0
+                            r_letak = mb_letak_engine(at["kategori"], kelas_b, ns_b, nama_b, skrip_vn)
+                            if r_letak and isi_b:
+                                alasan_n = dict(alasan_n or {})
+                                for p_l, *_ in isi_b:
+                                    alasan_n[int(p_l.split("/")[1])] = r_letak
+                                ditolak[r_letak] += len(isi_b)
+                                isi_b = []
+                        except MemoryError:
+                            raise
+                        except Exception:
+                            continue
+                        catat_isi_aset(isi_aset, berkas, raw_b, isi_b, bernama, alasan_n)
+                        if isi_b:
+                            tanpa_tree_ok[0] += 1
+                        for path_b, v, jenis_b, field_b, rujuk in isi_b:
+                            e = entri(berkas, path_b, v, jenis_b)
+                            e["grup"] = f"MonoBehaviour biner ({os.path.basename(rel)})"
+                            if kelas_b:
+                                e["kelas"] = kelas_b
+                            if skrip_vn:
+                                e["vn"] = 1
+                                pem = pem_n.get(int(path_b.split("/")[1]))
+                                if pem:
+                                    e["pembicara"] = pem
+                            if field_b:
+                                e["field"] = field_b
+                            if rujuk:
+                                e["dirujuk"] = [rujuk]
+                            tambah(e, obj)
+                        continue
+                    if not isinstance(tree, dict):
+                        continue
+                    nama = tree.get("m_Name") or ""
+                    if isinstance(tree.get("m_CharacterTable") or tree.get("m_glyphInfoList"), list) and \
+                            "m_text" not in tree:
+                        if SET.get("unity_cek_glyph_tmp", True):
+                            fonts_tmp[berkas] = font_tmp_info(tree, rel)
+                        continue
+                    fa = tree.get("m_fontAsset")
+                    font_ref = f"{rel}::{fa['m_PathID']}" if isinstance(fa, dict) and fa.get("m_PathID") and \
+                        not fa.get("m_FileID") else None
+                    if "m_TableData" in tree and "m_LocaleId" in tree:
+                        loc = str((tree.get("m_LocaleId") or {}).get("m_Code", "")).lower()
+                        st_locale.add(loc)
+                        calon_st.append((loc, berkas, nama, rel, tree, nama_sf(obj)))
+                        continue
+                    jenis_s, isi = unity_teks_mb(tree, _locale_unity(["en", "ja"]), kode_bahasa_unity(SET.get("unity_slot_bahasa")))
+                    if at["allow_field"] and jenis_s == "mb":
+                        sudah = {json.dumps(j) for j, *_ in isi}
+                        isi += [(j, v, "dialog", "") for j, v in _tree_field_paksa(tree, set(at["allow_field"]))
+                                if json.dumps(j) not in sudah]
+                    kelas_t = kelas_tree(obj, tree) if ai_pilah_on and jenis_s == "mb" else ""
+                    if jenis_s == "mb":
+                        diambil = {json.dumps(j, ensure_ascii=False) for j, *_ in isi}
+                        for f_l, t_l in kalimat_field_lain(tree, diambil):
+                            field_lain.setdefault(f_l, [0, t_l])[0] += 1
+                        calon_j = set()
+                        if ai_pilah_on:
+                            for jalur_c, v_c in calon_tree(tree, diambil):
+                                calon_j.add(json.dumps(jalur_c, ensure_ascii=False))
+                                e_c = entri(berkas, "t/" + json.dumps(jalur_c, ensure_ascii=False), v_c, "dialog")
+                                e_c["grup"] = f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})"
+                                if kelas_t:
+                                    e_c["kelas"] = kelas_t
+                                e_c["ai_kunci"] = kunci_tree(kelas_t, tree, jalur_c)
+                                tambah_calon(e_c, obj, nama)
+                        if SET.get("unity_peta_lengkap", True):
+                            catat_tree_aset(isi_aset, berkas, tree, diambil, calon_j, kelas_t or nama)
+                    if isi:
+                        statistik["I2 Localization" if jenis_s.startswith("i2") else "MonoBehaviour"] += 1
+                    for jalur, v, kind, pem in isi:
+                        e = entri(berkas, "t/" + json.dumps(jalur, ensure_ascii=False), v, kind)
+                        e["grup"] = (f"I2 Localization [{jenis_s[3:]}]" if jenis_s.startswith("i2") else
+                                     f"{nama or 'MonoBehaviour'} ({os.path.basename(rel)})")
+                        if font_ref and "m_text" in jalur:
+                            e["font"] = font_ref
+                        if kelas_t:
+                            e["kelas"] = kelas_t
+                        if ai_pilah_on and jenis_s == "mb":
+                            e["ai_kunci"] = kunci_tree(kelas_t, tree, jalur)
+                        if jenis_s.startswith("i2"):
+                            a_s = _tree_ambil(tree, jalur)          # isi slot tujuan sekarang (dicek saat Inject)
+                            if a_s != v:
+                                e["asli_slot"] = a_s if isinstance(a_s, str) else ""
+                        tambah(e, obj, nama)
+        except MemoryError:                            # objek tetap tidak terbaca walau memori sudah dilepas sekali
+            kurang_mem = True
+            obj = tree = d = raw_b = None
+            gc.collect()
+            gagal[f"{os.path.basename(rel)}: memori HP tidak cukup untuk membaca isinya; sebagian teks bundle ini "
+                  "tidak terambil. Tutup aplikasi lain lalu Ambil teks lagi"] += 1
+        if kurang_mem:
+            tertunda[0] = None                          # hasil tidak lengkap: tidak disimpan ke cache
     simpan_tertunda()
     if n_cache[0]:
         print(f"  [Info] {n_cache[0]} bundle tidak berubah sejak Ambil teks sebelumnya: hasilnya dipakai ulang (tidak dibuka lagi).")
