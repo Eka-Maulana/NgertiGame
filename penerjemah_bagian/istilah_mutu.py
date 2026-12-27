@@ -267,8 +267,8 @@ def rapikan_kurung_semua(es):
 
 
 def hitung_penolakan(es):
-    return sum(1 for e in es if baris_penolakan(e.get("translation") or "") and not baris_penolakan(e.get("original") or "")
-               and e.get("sumber") != "manual")
+    return sum(1 for e in es if baris_penolakan(e.get("translation") or "", e.get("original"))
+               and e.get("sumber") not in ("manual", "mesin"))
 
 
 def catat_rapi_lama(pr, **isi):

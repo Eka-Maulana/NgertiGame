@@ -71,7 +71,7 @@ def terjemahan_valid(e, pola, lap):
         return None
     if tl == e["original"]:
         return None
-    if baris_penolakan(tl) and not baris_penolakan(e["original"]):
+    if baris_penolakan(tl, e["original"]) and e.get("sumber") not in ("manual", "mesin"):
         lap.lewati(e, "isinya penolakan AI, bukan terjemahan (teks asli dipakai; perbaiki lewat QC terjemahan)")
         return None
     if e.get("boleh_inject") is False or e.get("kind") in ("plugin_cmd", "script_rb"):

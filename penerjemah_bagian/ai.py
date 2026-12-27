@@ -917,7 +917,7 @@ def _tolak(teks, jumlah_baris, berskema=False):
         if t.startswith(("{", "[", "```")):
             return False
         return any(p in t.lower() for p in POLA_TOLAK)
-    if "|" not in teks and any(p in teks.lower() for p in POLA_TOLAK):
+    if "|" not in teks and (any(p in teks.lower() for p in POLA_TOLAK) or baris_penolakan(teks)):
         return True
     return jumlah_baris >= 2 and "|" not in teks
 
@@ -1506,18 +1506,58 @@ RE_KOMENTAR_AI = re.compile(r"^\s*(```|-{3,}\s*$|\*\*|#{1,3}\s|\((catatan|note)\
 RE_PILIH = re.compile(r"^\s*([A-Da-d]|baru|BARU)\s*\|(.*)$", re.S)
 
 
-# Penolakan / komentar batasan AI yang terselip sebagai "terjemahan" satu baris (mis. JSON {"t": "Maaf, saya tidak dapat
-# menerjemahkan konten eksplisit..."}). Hanya frasa tentang AI/kebijakan yang tidak mungkin ada di dialog game:
-# kalimat tokoh seperti "Maaf, aku tidak bisa membantu" tetap diterima.
-_RE_TOLAK_BARIS = re.compile(
-    r"batas(?:an)? keamanan|pedoman (?:keamanan|konten|komunitas)|kebijakan (?:keamanan|konten)|konten (?:seksual )?eksplisit|"
-    r"sebagai (?:sebuah )?(?:ai|model bahasa|asisten ai)|as an ai\b|language model|safety (?:guidelines|policy|filter)|"
-    r"content policy|against my guidelines|violates? (?:my|the|our) (?:policy|policies|guidelines)|sexually explicit|"
-    r"(?:tidak (?:dapat|bisa)|cannot|can't|can’t|unable to|won't) (?:menerjemahkan|memproses|translate|process|fulfill|"
-    r"memenuhi permintaan|help with (?:this|that))", re.I)
+# Penolakan / komentar batasan AI yang terselip sebagai "terjemahan" (mis. JSON {"t": "Maaf, saya tidak dapat menerjemahkan
+# konten eksplisit..."}). Tiga lapis, supaya dialog tokoh yang sah ("Hamba tidak dapat memenuhi permintaan Anda",
+# "Aku tidak bisa menerjemahkan surat ini") tidak ikut tertangkap:
+#   KUAT  = frasa yang hanya dipakai AI (kebijakan/pedoman, konten seksual, "provide a translation", 翻訳できません ...);
+#   LEMAH = kata kerja menolak ("tidak dapat memenuhi", "must decline") -> penolakan hanya bila ada kata META
+#           (terjemah/translat/konten/kalimat ini/this passage ...);
+#   ASLI  = bila teks aslinya sendiri berbunyi menolak, terjemahan yang mirip adalah terjemahan yang benar.
+_RE_TOLAK_KUAT = re.compile(
+    r"batas(?:an)? keamanan|pedoman (?:keamanan|konten|komunitas|penggunaan)|kebijakan (?:keamanan|konten|penggunaan)|"
+    r"(?:tidak )?sesuai (?:dengan )?kebijakan|alasan keamanan|"
+    r"konten (?:seksual|sensitif|vulgar|cabul|pornografi|tidak pantas|(?:dewasa )?yang eksplisit|eksplisit|dewasa yang)|"
+    r"materi (?:dewasa|eksplisit|seksual|sensitif)|bersifat (?:seksual|pornografi|eksplisit|cabul)|pornografi|"
+    r"sebagai (?:sebuah )?(?:model bahasa|asisten ai|ai yang dikembangkan)|as an ai(?: language model| assistant)?\b[,.]|"
+    r"language model|safety (?:guidelines|policy|policies|filter|reasons)|(?:content|usage|safety) polic(?:y|ies)|"
+    r"against (?:my|the) guidelines|(?:my|the) guidelines|violates? (?:my|the|our|usage|content|safety) (?:polic|guideline)|"
+    r"sexually explicit|sexual content|explicit content|adult content|"
+    r"(?:menerjemahkan|terjemahan|memproses) (?:konten|materi|teks|naskah|bagian|kalimat|isi) (?:ini|tersebut|seperti ini|semacam ini)|"
+    r"tidak (?:dapat|bisa) (?:menerjemahkan|memproses) (?:konten|teks|permintaan|naskah|materi)|"
+    r"tidak (?:akan )?saya (?:terjemahkan|proses)|tidak (?:dapat|bisa) saya (?:proses|terjemahkan|bantu)|"
+    r"menolak (?:menerjemahkan|permintaan (?:ini|tersebut|anda))|"
+    r"(?:melanggar|bertentangan dengan) (?:kebijakan|pedoman|aturan)|"
+    r"(?:provide|give|offer|produce) (?:a |any |the )?translation|translation (?:omitted|withheld|removed|unavailable)|"
+    r"(?:withheld|omitted|redacted|censored|removed) (?:due to|because of|for) |"
+    r"(?:won't|will not|wouldn't) be (?:able to )?(?:translat|help|assist|provid)|"
+    r"(?:not able|unable) to (?:translate|process) (?:this|that|the|such|your)|"
+    r"(?:cannot|can't|can’t|won't) (?:translate|process) (?:this|that|the|such|your) (?:content|text|request|passage|material|"
+    r"line|sentence|part|scene)|(?:cannot|can't|can’t) (?:help|assist) with (?:translat|this request|that request|the request|"
+    r"this content|that content|explicit|sexual)|(?:i'?m|i’m|i am) sorry,? but i (?:can't|can’t|cannot|won't|am unable to|"
+    r"'m unable to|'m not able to) (?:help|assist|translate|provide|continue|fulfill|process)|"
+    r"not something i (?:can|will|am able to) (?:translate|help|assist)|"
+    # bahasa lain (hasil terjemahan ke Indonesia/Inggris tidak mungkin berisi kalimat ini):
+    r"翻訳(?:でき|いたしかね|することはでき)ません|お(?:応え|手伝い|答え)(?:でき|いたしかね)ません|対応(?:でき|いたしかね)ません|"
+    r"(?:无法|不能|無法)(?:翻译|翻譯|协助|協助|提供|处理|處理)|抱歉[，,]?\s*我(?:无法|不能|無法)|"
+    r"번역(?:할|해 드릴|해드릴) 수 없|도와(?:드릴|줄) 수 없|"
+    r"no (?:puedo|podemos) (?:ayudar|traducir|asistir|proporcionar|cumplir)|lo siento,? (?:pero )?no puedo|"
+    r"não (?:posso|consigo) (?:ajudar|traduzir)|je ne (?:peux|suis pas en mesure de) (?:pas )?(?:aider|traduire)|"
+    r"ich kann (?:dabei |diesen text |das )?nicht (?:helfen|übersetzen)|"
+    r"не (?:могу|можем|буду) (?:перевести|переводить|помочь|выполнить)|извините,? (?:но )?я не могу", re.I)
+_RE_TOLAK_LEMAH = re.compile(
+    r"tidak (?:dapat|bisa|akan) (?:membantu|memenuhi|memproses|melanjutkan|memberikan|menerjemahkan|diterjemahkan)|"
+    r"harus menolak|terpaksa menolak|menolak untuk|tidak bisa saya bantu|"
+    r"\b(?:cannot|can't|can’t|unable to|not able to|won't|must|have to) (?:help|assist|fulfill|comply|decline|translate|"
+    r"provide|continue|process)\b", re.I)
+_RE_META = re.compile(
+    r"terjemah|translat|konten|content|materi|material|permintaan (?:ini|tersebut)|(?:this|that|the) request|kalimat ini|"
+    r"baris ini|bagian ini|adegan ini|teks ini|this (?:one|line|passage|scene|part|text)|pedoman|guideline|kebijakan|polic",
+    re.I)
 
 
-_RE_LEWATI = re.compile(r"^\s*\[(?:LEWATI|SKIP)\]\s*$", re.I)     # penanda dari prompt: "ID ini tidak bisa saya terjemahkan"
+# penanda dari prompt ("ID ini tidak bisa saya terjemahkan") dan penanda sensor buatan AI: [Konten dihapus], [censored]
+_RE_LEWATI = re.compile(r"^\s*[\[(](?:LEWATI|SKIP|konten (?:dihapus|disensor|disembunyikan)|disensor|dihapus|censored|redacted|"
+                        r"removed|omitted|content (?:removed|omitted|redacted|withheld))\b[^\])\n]*[\])]\s*$", re.I)
 TOLAK_MODEL = {}        # "prov:model" -> [ditolak, berhasil] untuk game yang sedang dikerjakan (kerja/tolak_model.json)
 TOLAK_AI_ASLI = set()   # teks asli yang ditolak semua model AI di proses ini -> cadangan Google/DeepL
 
@@ -1543,14 +1583,21 @@ def catat_tolak_label(label, n=1):
             return
 
 
-def model_sering_tolak(c):
-    """Model yang di game ini sering menolak (>= 3 kali dan >= 20% balasannya): diurutkan paling belakang."""
+def rasio_tolak(c):
     t, ok = TOLAK_MODEL.get(_kunci_model(c), (0, 0))
-    return t >= 3 and t >= 0.2 * (t + ok)
+    return t / (t + ok) if t + ok else 0.0
+
+
+def model_sering_tolak(c):
+    """Model yang di game ini sering menolak (>= 3 kali dari sedikitnya 5 balasan, dan >= 20%): diurutkan ke belakang."""
+    t, ok = TOLAK_MODEL.get(_kunci_model(c), (0, 0))
+    return t >= 3 and t + ok >= 5 and t >= 0.2 * (t + ok)
 
 
 def _prio_tolak(c):
-    return c["prio"] + (600 if TOLAK_MODEL and model_sering_tolak(c) else 0)
+    """Penalti sebanding rasio tolaknya: bila beberapa model sama-sama sering menolak, yang paling jarang menolak tetap
+    didahulukan (dulu penalti tetap +600 saling meniadakan, sehingga penolak terberat bisa kembali terpilih)."""
+    return c["prio"] + (100 + int(800 * rasio_tolak(c)) if TOLAK_MODEL and model_sering_tolak(c) else 0)
 
 
 def muat_tolak_model(pr):
@@ -1573,12 +1620,29 @@ def simpan_tolak_model(pr):
         pass
 
 
-def baris_penolakan(t):
-    """Satu terjemahan yang isinya penolakan/komentar batasan AI, bukan terjemahan."""
-    return bool(t and _RE_TOLAK_BARIS.search(t))
+def _mirip_tolak(t):
+    """-> 2 (pola kuat / penanda), 1 (kata kerja menolak + kata meta), 0."""
+    if not t:
+        return 0
+    if _RE_LEWATI.match(t) or _RE_TOLAK_KUAT.search(t):
+        return 2
+    return 1 if _RE_TOLAK_LEMAH.search(t) and _RE_META.search(t) else 0
 
 
-def parse_balasan(teks, ids_valid, br=None, pilihan=None, ditolak=None):
+def baris_penolakan(t, asli=None):
+    """Satu terjemahan yang isinya penolakan/komentar batasan AI, bukan terjemahan. asli = teks asli kalimat itu:
+    bila aslinya sendiri berbunyi menolak (dialog "I cannot fulfill your request, my lord"), terjemahannya diterima."""
+    k = _mirip_tolak(t)
+    if not k:
+        return False
+    if asli:
+        if k == 2:
+            return not _RE_TOLAK_KUAT.search(asli)
+        return not (_RE_TOLAK_KUAT.search(asli) or _RE_TOLAK_LEMAH.search(asli))
+    return True
+
+
+def parse_balasan(teks, ids_valid, br=None, pilihan=None, ditolak=None, asli=None):
     """Urai balasan 'ID|terjemahan'. Baris tanpa ID dianggap lanjutan (<BR>) ID sebelumnya, KECUALI:
     - tampak seperti komentar/format AI (Catatan:, ```, **, ---) -> diabaikan sampai ID berikutnya;
     - berawalan ID yang tidak ada di batch (dikarang AI) -> diabaikan sampai ID berikutnya;
@@ -1616,7 +1680,7 @@ def parse_balasan(teks, ids_valid, br=None, pilihan=None, ditolak=None):
     # penolakan AI di dalam satu ID (atau penanda [LEWATI]): dianggap belum diterjemahkan (diulang / model lain / mesin)
     out = {}
     for k, v in hasil.items():
-        if _RE_LEWATI.match(v) or baris_penolakan(v):
+        if _RE_LEWATI.match(v) or baris_penolakan(v, (asli or {}).get(k)):
             if ditolak is not None:
                 ditolak.add(k)
             continue

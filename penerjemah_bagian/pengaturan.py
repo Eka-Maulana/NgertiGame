@@ -11,7 +11,7 @@ DEFAULT = {
     "penyedia_utama": "gemini",   # "gemini" | "groq" | "openrouter"
     "openrouter_gratis": True,    # OpenRouter: hanya model gratis (akhiran :free)
     "unity_slot_bahasa": "",      # game Unity berbahasa banyak: slot bahasa yang ditulisi terjemahan ("" = slot bahasa sumber)
-    "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol" | "Korea" | "Mandarin" | "Indonesia" (poles saja)
+    "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol" | "Korea" | "Mandarin" | "Rusia" | "Indonesia" (poles saja)
     "bahasa_tujuan": "Indonesia",  # "Indonesia" | "Inggris"
     "saring_bahasa": False,       # True = hanya terjemahkan bahasa_sumber; teks bahasa lain dibiarkan apa adanya
     "konfirmasi_mulai": True,     # tampilkan perkiraan pemakaian + tawaran uji 30 baris sebelum menerjemahkan

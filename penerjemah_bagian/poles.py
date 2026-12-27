@@ -133,7 +133,7 @@ def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nam
                           nama=nama)
         if "|" in baru and "|" not in lama[i]:
             continue                                  # masih berisi salinan format baris ('nama | asli | teks')
-        if baris_penolakan(baru) and not baris_penolakan(lama[i]):
+        if baris_penolakan(baru, (a_asli or {}).get(i) or lama[i]) and not baris_penolakan(lama[i]):
             continue                                  # AI menolak / berkomentar soal batasan, bukan hasil poles
         jenis = str(x.get("jenis") or "").strip().lower()
         jenis = jenis if jenis in JENIS_POLES else "janggal"

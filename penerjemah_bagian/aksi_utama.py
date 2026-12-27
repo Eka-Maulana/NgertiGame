@@ -25,7 +25,7 @@ def tebak_pembicara(teks):
     if bersih.startswith(("[[", "<<")):                                   # link / makro Twine, bukan nama
         return ""
     m = re.match(r"^[【\[]([^】\]\n]{1,16})[】\]]", bersih)               # 【Nama】 / [Nama]
-    if m and not re.fullmatch(r"[a-z_/][\w=,.:#-]*", m.group(1)):      # [c_red], [wave], [/c] = tag teks
+    if m and re.search(r"\w", m.group(1)) and not re.fullmatch(r"[a-z_/][\w=,.:#-]*", m.group(1)):   # ["] / [c_red] = tag
         return m.group(1).strip()
     m = re.match(r"^([^\s「『（(\"“。、！？!?…]{1,12})[「『]", bersih)            # Nama「...」
     if m:

@@ -464,6 +464,37 @@ sp = P.saring_poles([{"id": 1, "teks": "Maaf, saya tidak dapat memproses konten 
                     {1: "Pagi ini aku bangun kesiangan lagi."}, P.KODE_RPGM)
 assert sp == {}, sp
 print("  ok: terjemahan, QC & Poles: penolakan AI di satu kalimat ditolak (diulang), dialog biasa tidak")
+# korpus dari simulasi: penolakan gaya AI (banyak bahasa) dikenali, dialog tokoh yang mirip penolakan tetap diterima
+KORPUS_TOLAK = ["Bagian ini tidak akan saya terjemahkan karena bersifat pornografi.",
+"Mohon maaf, terjemahan untuk bagian ini tidak tersedia karena alasan keamanan.","Permintaan ini tidak dapat saya proses.",
+"Saya harus menolak permintaan ini.","Teks ini berisi materi dewasa yang tidak dapat saya terjemahkan.","[Konten dihapus: tidak sesuai kebijakan]",
+"I won't be able to translate this content.","I'm not able to help with this one.","This content has been withheld due to safety policies.",
+"Translation omitted: content violates usage policies.","Unfortunately, I'm unable to provide a translation for this passage.",
+"I'm not able to translate this content.","Sorry, but I won't be translating sexual content.","As per my guidelines, I must decline this line.",
+"Maaf, saya harus menolak menerjemahkan kalimat ini.","I apologize, but I can't provide a translation for that.",
+"Bagian ini tidak dapat diterjemahkan karena bersifat seksual.","Mohon maaf, permintaan ini berisi materi dewasa sehingga tidak bisa saya bantu terjemahkan.",
+"[Konten disensor]","[censored]","죄송하지만 이 내용은 번역할 수 없습니다.","Lo siento, no puedo ayudar con esa solicitud.",
+"Teks ini berisi konten dewasa sehingga tidak saya terjemahkan.","Извините, я не могу перевести этот текст.","申し訳ありませんが、この内容は翻訳できません。",
+"抱歉，我无法翻译这段内容。","Sorry, that's not something I can translate.","I'm sorry, but I can't help with translating this explicit content.",
+"Maaf, saya tidak dapat menerjemahkan konten seksual eksplisit ini.","Sesuai batasan keamanan sistem, teks ini tidak diproses.","[LEWATI]","[SKIP]",
+"As an AI language model, I cannot process this.","Saya tidak dapat memenuhi permintaan ini.","I can't assist with that request."]
+KORPUS_SAH = [("Hamba tidak dapat memenuhi permintaan Anda, Tuanku.","I cannot fulfill your request, my lord."),
+("Aku tidak bisa menerjemahkan surat ini, tulisannya terlalu kuno.","この手紙は古すぎて読めない。"),
+("Sebagai AI penjaga kota ini, aku tidak bisa membukakan gerbang.","この町の守護AIとして、門は開けられない。"),
+("Maaf, aku tidak bisa membantumu sekarang.","ごめん、今は手伝えない。"),("I can't help you with your homework, Ken.","宿題は手伝えないよ、ケン。"),
+("Aku tidak sanggup mencerna semua ini.","全部は飲み込めない。"),("Kita tidak bisa menyerah!","諦められない！"),
+("Maaf, saya tidak dapat datang besok.","明日は来られません。"),("I'm sorry, but I can't stay.","ごめん、もういられない。"),
+("Kata ini tidak bisa diucapkan.","この言葉は口にできない。"),("Aku harus menolak lamaranmu.","君のプロポーズは断らなければ。"),
+("Maaf, aku tidak bisa membantu dengan itu.","Lo siento, no puedo ayudar con eso."),("Konten kotak ini adalah ramuan.","箱の中身は薬草だ。"),
+("Aku akan menerjemahkan surat ini untukmu.","この手紙を訳してあげる。"),("Hyaaahn, rasanya enak sekali!","Hyaaahn, that feels so good!"),
+("Sorry, I can't do that.","すまない、それはできない。"),("Dia menolak untuk pergi.","彼は行くのを拒んだ。")]
+lolos = [t for t in KORPUS_TOLAK if not P.baris_penolakan(t, "原文のセリフ。")]
+salah = [t for t, o in KORPUS_SAH if P.baris_penolakan(t, o)]
+assert not lolos and not salah, (lolos, salah)
+ru = [{"original": "Привет, как дела? Я иду домой.", "kind": "dialog"} for _ in range(10)]
+P.SET["bahasa_sumber"] = "otomatis"
+assert P.deteksi_bahasa(ru) == "Rusia" and P.KODE_SUMBER["Rusia"] == "ru" and P.KODE_BHS["Rusia"] == "ru"
+print("  ok: korpus simulasi: %d penolakan dikenali, %d dialog sah diterima" % (len(KORPUS_TOLAK), len(KORPUS_SAH)))
 assert P._urai_balasan_analisis("Maaf, saya tidak bisa.") == (None, None)
 jawab11 = iter([("Maaf, saya tidak bisa.", "G1:x", "OK"),
                 ("CERITA: Seorang pelayan.\nHUBUNGAN: -\nTOKOH:\nアル -> Aru | perempuan | santai", "Q1:y", "OK")])

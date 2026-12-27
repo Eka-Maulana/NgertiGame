@@ -169,11 +169,18 @@ assert min([ca, cb], key=P._prio_tolak) is ca
 for _ in range(3):
     P.catat_tolak_model(ca, True)
 P.catat_tolak_model(ca, False)
+assert not P.model_sering_tolak(ca)                                   # baru 4 balasan: belum dinilai
+P.catat_tolak_model(ca, True)
 assert P.model_sering_tolak(ca) and min([ca, cb], key=P._prio_tolak) is cb
+for _ in range(3):                                                     # keduanya sering menolak: yang lebih jarang dulu
+    P.catat_tolak_model(cb, True)
+for _ in range(9):
+    P.catat_tolak_model(cb, False)
+assert P.model_sering_tolak(cb) and min([ca, cb], key=P._prio_tolak) is cb
 P.simpan_tolak_model(pq)
 P.TOLAK_MODEL.clear()
 P.muat_tolak_model(pq)
-assert P.TOLAK_MODEL["gemini:a"] == [3, 1]
+assert P.TOLAK_MODEL["gemini:a"] == [4, 1]
 P.TOLAK_MODEL.clear()
 ok("penanda [LEWATI]/[SKIP], penolakan per ID dicatat, model yang sering menolak di game ini dipakai paling akhir")
 

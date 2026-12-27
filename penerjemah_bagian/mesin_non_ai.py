@@ -8,7 +8,7 @@
 MESIN_NAMA = {"google": "Google Translate (gratis, eksperimental)", "google_resmi": "Google Cloud Translation (key)",
               "deepl": "DeepL (key API)"}
 MODE_MESIN = {"ai": "AI saja", "cadangan": "AI + cadangan Google/DeepL", "campur": "Campuran hemat"}
-KODE_BHS = {"Indonesia": "id", "Inggris": "en", "Jepang": "ja", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh-CN"}
+KODE_BHS = {"Indonesia": "id", "Inggris": "en", "Jepang": "ja", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh-CN", "Rusia": "ru"}
 DEEPL_TUJUAN = {"Indonesia": "ID", "Inggris": "EN-US"}
 DEEPL_SUMBER = {"ja": "JA", "en": "EN", "es": "ES", "ko": "KO", "zh-CN": "ZH", "id": "ID"}   # kode bahasa asal versi DeepL
 MAKS_KELOMPOK = {"google": (8, 700), "google_resmi": (40, 4000), "deepl": (50, 20000)}     # (teks, karakter) per permintaan
@@ -1608,7 +1608,7 @@ def cek_mutu(e, istilah, pola, sjis=False):
             or re.match(r"(?i)\s*(berikut|terjemahan\s*:|translation\s*:|here is)", t)
             or (re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
         f.append("sisa_ai")
-    if baris_penolakan(t) and not baris_penolakan(o):
+    if baris_penolakan(t, o) and e.get("sumber") not in ("manual", "mesin"):
         f.append("tolak")                                      # AI menolak & menulis alasannya sebagai terjemahan
     f += cek_ketat(o, t, sjis or bool(e.get("maks_byte")))
     so, st = pola.sub(" ", o), pola.sub(" ", t)                 # _terlihat membuang spasi: deteksi bahasa perlu spasi

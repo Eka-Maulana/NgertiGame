@@ -343,5 +343,6 @@ for tag in ('[font color="0xff0000"]', '[link target="*a" text="Go [now]"]', '[e
     assert K.findall(tag) == [tag], tag
 v = P.cek_mutu({"original": A, "translation": '[\\"]Tiga kali setahun kami bersyukur[r]kepada Kagachi-sama.[\\"]', "kind": "dialog"}, [], K)
 assert "pendek" not in v, v
+assert P.tebak_pembicara('["]Hello there."') == "" and P.tebak_pembicara("【アリス】こんにちは") == "アリス"   # ["] bukan nama
 print("  ok: tag kutip [\"] KiriKiri: tepi rusak dipulihkan, kalimat berkurung tidak dianggap tag, tidak 'Terlalu pendek'")
 print("LULUS tes_kirikiri_kag")

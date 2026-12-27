@@ -931,20 +931,23 @@ def ulang_penolakan(pr):
     if not data:
         return 0
     es = data["entries"]
-    ids = [i for i, e in enumerate(es) if baris_penolakan(e.get("translation") or "")
-           and not baris_penolakan(e.get("original") or "") and e.get("sumber") != "manual"]
+    # termasuk sisa QC yang terhenti: penolakan yang sudah dikosongkan (tl_tolak) tapi belum terisi lagi
+    ids = [i for i, e in enumerate(es) if e.get("sumber") not in ("manual", "mesin") and (
+        baris_penolakan(e.get("translation") or "", e.get("original"))
+        or (e.get("tl_tolak") and (not (e.get("translation") or "").strip() or e["translation"] == e["original"])))]
     if not ids:
         return 0
     print(f"  [QC] {len(ids)} terjemahan berisi penolakan AI (bukan terjemahan): diterjemahkan ulang.")
     for i in ids:
-        es[i]["tl_tolak"] = es[i]["translation"]
+        if baris_penolakan(es[i].get("translation") or "", es[i].get("original")):
+            es[i]["tl_tolak"] = es[i]["translation"]
         es[i]["translation"] = ""                        # kosong: tidak dipakai sebagai acuan / tidak diinject
     simpan_teks(pr, data)
     terjemah(pr, paksa=set(ids), alasan={i: ["terjemahan sebelumnya berupa penolakan AI; terjemahkan kalimat fiksi ini "
                                               "apa adanya dengan bahasa yang wajar, tanpa komentar"] for i in ids})
     baru = muat_entries(pr)["entries"]
     tetap = {baru[i]["original"] for i in ids if not (baru[i].get("translation") or "").strip()
-             or baru[i]["translation"] == baru[i]["original"] or baris_penolakan(baru[i]["translation"])}
+             or baru[i]["translation"] == baru[i]["original"] or baris_penolakan(baru[i]["translation"], baru[i]["original"])}
     if tetap and (SET.get("mesin_saat_tolak", True) or SET.get("mode_mesin", "ai") in ("cadangan", "campur")) \
             and not BERHENTI.is_set():
         try:                                             # tetap ditolak semua model AI: Google/DeepL (ditandai 'mesin')
@@ -952,7 +955,8 @@ def ulang_penolakan(pr):
         except Exception as ex:
             print(f"  [QC] cadangan mesin dilewati: {ex}")
     baru = muat_entries(pr)["entries"]
-    beres = sum(1 for i in ids if (baru[i].get("translation") or "").strip() and not baris_penolakan(baru[i]["translation"])
+    beres = sum(1 for i in ids if (baru[i].get("translation") or "").strip()
+                and not baris_penolakan(baru[i]["translation"], baru[i]["original"])
                 and baru[i]["translation"] != baru[i]["original"])
     try:
         catat_rapi_lama(pr, tolak=len(ids) - beres)

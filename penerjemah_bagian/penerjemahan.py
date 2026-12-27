@@ -155,6 +155,8 @@ def deteksi_bahasa_teks(teks):
         if han >= 3 and (khas or len(zt) >= 2):
             return "Mandarin"
         return "Jepang"
+    if len(SIRILIK.findall(t)) >= 3 and len(SIRILIK.findall(t)) >= len(re.findall(r"[A-Za-z]", t)):
+        return "Rusia"
     if AKSARA_LAIN.search(t):
         return "lain"
     kata = re.findall(r"[A-Za-z\u00c0-\u00ff']+", t.lower())
@@ -192,7 +194,7 @@ def adalah_bahasa_lain(teks, bahasa):
         return bool(SET.get("saring_bahasa")) and bahasa in ("Jepang", "Korea", "Mandarin")
     if bahasa == "Jepang":
         # Kalimat Inggris/Korea/Mandarin di game Jepang tetap diterjemahkan ke Indonesia (kecuali saring_bahasa aktif).
-        return d != "Jepang" and not (d in ("Inggris", "Korea", "Mandarin", "lain") and not SET.get("saring_bahasa"))
+        return d != "Jepang" and not (d in ("Inggris", "Korea", "Mandarin", "Rusia", "lain") and not SET.get("saring_bahasa"))
     return d not in (bahasa, "?")
 
 
@@ -457,6 +459,9 @@ def deteksi_bahasa(entries):
     zh = sum(1 for t in teks if not KANA.search(t) and JP.search(t) and deteksi_bahasa_teks(t) == "Mandarin")
     if max(ko, zh) / len(teks) > 0.3:
         return "Korea" if ko >= zh else "Mandarin"
+    ru = sum(1 for t in teks if deteksi_bahasa_teks(t) == "Rusia")
+    if ru / len(teks) > 0.3:
+        return "Rusia"                             # dulu game berhuruf Sirilik dianggap "Inggris" (tidak diterjemahkan)
     jp = sum(1 for t in teks if JP.search(t))
     if jp / len(teks) < 0.05:
         kal = [t for t in teks if len(re.findall(r"[A-Za-z']+", t)) >= 4]
@@ -768,7 +773,8 @@ def aturan_nama_kini():
     return a.replace("@@SAPAAN@@", SAPAAN_JP[bool(SET.get("pertahankan_sapaan", True))])
 
 
-BAHASA_EN = {"Jepang": "Japanese", "Inggris": "English", "Spanyol": "Spanish", "Korea": "Korean", "Mandarin": "Chinese"}
+BAHASA_EN = {"Jepang": "Japanese", "Inggris": "English", "Spanyol": "Spanish", "Korea": "Korean", "Mandarin": "Chinese",
+             "Rusia": "Russian"}
 
 
 # Konteks lokalisasi: model yang ragu lebih jarang menolak, dan bila tetap tidak mau, menulis penanda [LEWATI]/[SKIP]
@@ -2109,7 +2115,10 @@ def _terjemah(pr, paksa, alasan, lama):
                                          hindari=hd, tandai_potong=True)
             if st == "OK":
                 pil, dt = {}, set()
-                hasil = parse_balasan(teks, set(sisa), br_asli(sisa), pil, ditolak=dt)
+                hasil = parse_balasan(teks, set(sisa), br_asli(sisa), pil, ditolak=dt,
+                                      asli={i: entries[i]["original"] for i in sisa})
+                if not hasil and not dt and teks.strip() and "|" not in teks:
+                    dt = set(sisa)                         # prosa tanpa satu pun "ID|": penolakan yang tak dikenali polanya
                 if dt:
                     tandai_tolak(dt)
                     catat_tolak_label(label, len(dt))
@@ -2139,7 +2148,7 @@ def _terjemah(pr, paksa, alasan, lama):
             a = kerjakan(sisa, {utama_p}, coba_lain=False)       # sekali lagi, bersama, di penyedia lain
             return len(ids) - a[1], a[1], a[2]
         for i in sisa:
-            if i in ditolak_run:
+            if i in ditolak_run or (i in gagal_sama and adegan(i) in adegan_sens):
                 TOLAK_AI_ASLI.update(entries[k]["original"] for k in kelompok[kk(i)])
         gagal = sum(0 if akhiri(i, label) else 1 for i in sisa)
         return len(ids) - gagal, gagal, label
@@ -2261,16 +2270,26 @@ def _terjemah(pr, paksa, alasan, lama):
         bersama di akhir (jauh lebih hemat request daripada mengulang tiap batch)."""
         if gerbang.get("tutup"):                       # gerbang sudah menutup antrean: jangan kirim lagi
             return 0, 0, "-", list(ids)
+        if len(ids) > n_kecil and any(adegan(i) in adegan_sens for i in ids):
+            return 0, 0, "-", list(ids)                # adegan yang sudah ditolak AI: dikerjakan kecil di tahap perbaikan
         teks, label, st = panggil_ai(prompt_untuk(ids), sistem_kini(), suhu=suhu_tl(), baris=len(ids), tandai_potong=True)
         if st == "OK":
-            pil = {}
-            hasil = parse_balasan(teks, set(ids), br_asli(ids), pil)
+            pil, dt = {}, set()
+            hasil = parse_balasan(teks, set(ids), br_asli(ids), pil, ditolak=dt,
+                                  asli={i: entries[i]["original"] for i in ids})
+            if not hasil and not dt and teks.strip() and "|" not in teks:
+                dt = set(ids)                         # prosa tanpa satu pun "ID|": penolakan yang tak dikenali polanya
+            if dt:
+                tandai_tolak(dt)
+                catat_tolak_label(label, len(dt))
             dit = simpan_hasil(ids, hasil, pil, label)
             sisa = [i for i in ids if i not in dit]
             gerbang_catat(ids, hasil, dit, not teks.endswith(POTONG) or len(hasil) >= len(ids) - 1)
             return len(ids) - len(sisa), 0, label, sisa
         if st == "HABIS":
             raise RuntimeError("Semua kunci/model habis atau tak bisa dipakai")
+        if st == "BLOK":
+            tandai_tolak(ids)
         return 0, 0, label, list(ids)
 
     def satu_ketat(ids):
