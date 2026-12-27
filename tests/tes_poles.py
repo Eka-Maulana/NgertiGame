@@ -524,6 +524,20 @@ assert not lolos and not salah, (lolos, salah)
 ru = [{"original": "Привет, как дела? Я иду домой.", "kind": "dialog"} for _ in range(10)]
 P.SET["bahasa_sumber"] = "otomatis"
 assert P.deteksi_bahasa(ru) == "Rusia" and P.KODE_SUMBER["Rusia"] == "ru" and P.KODE_BHS["Rusia"] == "ru"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
+import korpus_penolakan as KP
+_asli = "今日はいい天気だね、散歩に行こう。"
+_tol = KP.TOLAK_ID + KP.TOLAK_EN + [x for v in KP.TOLAK_LAINF.values() for x in v] + list(KP.PROSAF.values())
+lolos = [t for t in _tol if not (P.baris_penolakan(t, _asli) or P.bukan_aksara_tujuan(t, _asli))]
+salah = [(a, b, r[KP.KOL[b]]) for r in KP.SAHF for a in ("ja", "zh", "ko", "ru", "en") for b in ("id", "en")
+         if a != b and P.baris_penolakan(r[KP.KOL[b]], r[KP.KOL[a]])]
+assert not lolos and not salah, (lolos, salah)
+k = P.kembar_tak_mirip({1: ("今日はいい天気だ。", "Maaf, bagian ini tidak bisa diproses sekarang."),
+                        2: ("剣を抜け、勇者よ！", "Maaf, bagian ini tidak bisa diproses sekarang."),
+                        3: ("ありがとう！", "Terima kasih!"), 4: ("ありがと…", "Terima kasih!"),
+                        5: ("明日また来ます。", "Besok aku akan datang lagi ke sini."),
+                        6: ("明日また来るよ。", "Besok aku akan datang lagi ke sini.")})
+assert k == {1, 2}, k
 print("  ok: korpus simulasi: %d penolakan dikenali, %d dialog sah diterima" % (len(KORPUS_TOLAK), len(KORPUS_SAH)))
 assert P._urai_balasan_analisis("Maaf, saya tidak bisa.") == (None, None)
 jawab11 = iter([("Maaf, saya tidak bisa.", "G1:x", "OK"),

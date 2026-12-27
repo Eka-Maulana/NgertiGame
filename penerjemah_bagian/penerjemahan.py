@@ -77,6 +77,25 @@ def _zh_berkana(t):
     return any(c not in "誰給還個過" for c in ZH_TRADISIONAL.findall(luar))
 
 
+def kembar_tak_mirip(pasangan, min_pjg=18):
+    """{id: (asli, terjemahan)} -> id yang terjemahannya identik dengan baris lain sebatch padahal kalimat aslinya
+    berbeda jauh (rasio kemiripan < 0.35). Kalimat pendek ("Ya.", "Terima kasih!") tidak dihitung."""
+    import difflib
+    per = {}
+    for i, (o, t) in pasangan.items():
+        k = re.sub(r"\s+", " ", (t or "").strip().lower())
+        if len(k) >= min_pjg:
+            per.setdefault(k, []).append(i)
+    out = set()
+    for ids in per.values():
+        if len(ids) < 2:
+            continue
+        for a in ids:
+            if any(difflib.SequenceMatcher(None, pasangan[a][0], pasangan[b][0]).ratio() < 0.35 for b in ids if b != a):
+                out.add(a)
+    return out
+
+
 def bukan_aksara_tujuan(tl, asli=""):
     """Tujuan Indonesia/Inggris tapi hasil terjemahan didominasi huruf non-Latin (CJK/Hangul/Sirilik dll.) yang juga
     tidak dibawa dari aslinya sebagai nama/kode -> bukan terjemahan."""
@@ -1985,6 +2004,14 @@ def _terjemah(pr, paksa, alasan, lama):
         diterima, diubah = set(), []
         selaras = cek_selaras_batch({i: (topeng_dari(i)[0], tl) for i, tl in hasil.items()}, ISTILAH,
                                     {i: entries[i].get("kind") for i in hasil})
+        # penolakan yang polanya belum dikenal tetap tertangkap lewat bentuknya:
+        #  - "terjemahan" sama persis untuk beberapa kalimat asli yang tidak mirip (AI mengulang komentar penolakan)
+        #  - tujuan Indonesia/Inggris tapi hasilnya huruf non-Latin yang bukan salinan aslinya (penolakan berbahasa sumber)
+        tolak_bentuk = kembar_tak_mirip({i: (entries[i]["original"], tl) for i, tl in hasil.items()})
+        tolak_bentuk |= {i for i, tl in hasil.items() if bukan_aksara_tujuan(tl, entries[i]["original"])}
+        if tolak_bentuk:
+            tandai_tolak(tolak_bentuk)
+            hasil = {i: tl for i, tl in hasil.items() if i not in tolak_bentuk}
         with kunci_data:
             for i, tl in hasil.items():
                 teks, daftar = topeng_dari(i)
@@ -2141,7 +2168,7 @@ def _terjemah(pr, paksa, alasan, lama):
                     catat_tolak_label(label, len(dt))
                 diterima = simpan_hasil(sisa, hasil, pil, label)
                 hilang = {i for i, tl in hasil.items() if i not in diterima and pola.search(entries[i]["original"])
-                          and not pola.search(tl) and len(tl) > 12}
+                          and not pola.search(tl) and tl.strip()}
                 if hilang:
                     tandai_tolak(hilang)                     # semua kode hilang: biasanya komentar/penolakan yang belum dikenal
                 sisa = [i for i in sisa if i not in diterima]
@@ -2169,7 +2196,7 @@ def _terjemah(pr, paksa, alasan, lama):
             a = kerjakan(sisa, {utama_p}, coba_lain=False)       # sekali lagi, bersama, di penyedia lain
             return len(ids) - a[1], a[1], a[2]
         for i in sisa:
-            if i in ditolak_run or (i in gagal_sama and adegan(i) in adegan_sens):
+            if i in ditolak_run or ((i in gagal_sama or i in gagal_token or i in gagal_jp) and adegan(i) in adegan_sens):
                 TOLAK_AI_ASLI.update(entries[k]["original"] for k in kelompok[kk(i)])
         gagal = sum(0 if akhiri(i, label) else 1 for i in sisa)
         return len(ids) - gagal, gagal, label
@@ -2305,7 +2332,7 @@ def _terjemah(pr, paksa, alasan, lama):
                 catat_tolak_label(label, len(dt))
             dit = simpan_hasil(ids, hasil, pil, label)
             hilang = {i for i, tl in hasil.items() if i not in dit and pola.search(entries[i]["original"])
-                      and not pola.search(tl) and len(tl) > 12}
+                      and not pola.search(tl) and tl.strip()}
             if hilang:
                 tandai_tolak(hilang)                     # semua kode hilang: biasanya komentar/penolakan yang belum dikenal
             sisa = [i for i in ids if i not in dit]
