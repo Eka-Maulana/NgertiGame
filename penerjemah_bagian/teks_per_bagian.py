@@ -696,10 +696,23 @@ def info_pratinjau(pr, data):
                     info["px"] = {"area": k["area"], "area_wajah": k["area_wajah"], "font": k["ukuran_font"],
                                   "faktor_px": float(SET.get("faktor_px", 0.97))}
             return info
-        if engine == "KIRIKIRI":
+        if engine in ("KIRIKIRI", "TYRANO"):
             return kag_info_pratinjau(pr, entries)
         if engine in VN_ENGINE and engine not in VN_TANPA_BUNGKUS:
-            return {"gaya": "vn", "lebar": lebar_vn(entries, VN_ENGINE[engine].get("pola"))}
+            pola = VN_ENGINE[engine].get("pola")
+            lv, brs = lebar_baris_vn(entries, pola)
+            info = {"gaya": "vn", "lebar": lv}
+            if lv and VN_PISAH.get(engine) and SET.get("kag_pisah_bawaan", "[p][er]") and mode != "mati":
+                info.update({"baris": brs, "pisah": VN_PISAH[engine]})
+            elif lv:
+                uk = ukur_kotak(entries, pola)
+                if uk:
+                    info["baris_maks"] = uk["baris"]          # tidak dipecah: lebih dari ini = tidak muat
+            return info
+        if kotak_cara(engine) == "cek" and SET.get("cek_kotak", True) and mode != "mati":
+            uk = ukur_kotak(entries, _pola_kotak(engine))
+            if uk:
+                return {"gaya": "umum", "kap": uk["kap"], "toleransi": float(SET.get("toleransi_kotak", 1.15))}
     except Exception:
         catat_galat_diam()
     return None

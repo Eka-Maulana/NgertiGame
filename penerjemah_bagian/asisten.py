@@ -2,22 +2,29 @@
 # di folder ini berurutan (lihat BAGIAN di penerjemah.py) di satu namespace, jadi nama dari bagian
 # sebelumnya langsung bisa dipakai.
 # ==========================================================
-# ASISTEN PERBAIKAN (engine sulit): pelacak per tahap, sidik jari masalah, analisis otomatis tanpa AI,
-# resep aman (hanya pengaturan baca, tidak mengubah file game, tanpa kuota AI) dan pustaka resep di HP.
-# Tahap A+B: belum ada skrip mini / AI (tahap C+D).
+# ASISTEN PERBAIKAN (semua engine): pelacak per tahap, sidik jari masalah, analisis otomatis tanpa AI,
+# resep aman (Unity: hanya pengaturan baca, tidak mengubah file game, tanpa kuota AI), saran aksi (Pencari Kunci,
+# cari kalimat terlewat, persingkat dialog yang tidak muat di kotak) dan pustaka resep di HP.
+# Engine selain Unity dinilai dari hasil Ambil teks + catatan proses (pesan [SKIP], terenkripsi, gagal dibuka).
 # ==========================================================
 import contextlib
 
-ENGINE_SUSAH = {"UNITY"}
+ENGINE_SUSAH = {"UNITY"}               # engine dengan resep baca otomatis (lainnya: analisis + saran aksi)
 TAHAP_ENGINE = {"UNITY": [("cari", "Cari berkas"), ("kunci", "Buka kunci"), ("bungkus", "Buka bungkus"),
                           ("isi", "Baca isi"), ("teks", "Ambil teks"), ("masuk", "Masukkan teks"),
-                          ("kemas", "Bungkus ulang")]}
+                          ("kotak", "Kotak dialog"), ("kemas", "Bungkus ulang")]}
+TAHAP_UMUM = [("cari", "Cari berkas"), ("kunci", "Buka arsip/kunci"), ("isi", "Baca skrip/data"), ("teks", "Ambil teks"),
+              ("masuk", "Masukkan teks"), ("kotak", "Kotak dialog"), ("kemas", "Tulis ke game")]
+
+
+def tahap_engine(engine):
+    return TAHAP_ENGINE.get(engine, TAHAP_UMUM)
 ASISTEN_AKHIR = [None]            # kartu terakhir proses ini (dipakai notifikasi akhir proses)
 _KARTU_MAKS = 30
 
 
 def asisten_aktif(pr):
-    return getattr(pr, "engine", "") in ENGINE_SUSAH and set_asli("asisten_mode", "otomatis") != "mati"
+    return bool(getattr(pr, "engine", "")) and set_asli("asisten_mode", "otomatis") != "mati"
 
 
 def dir_asisten(pr):
@@ -89,9 +96,20 @@ RESEP_UNITY = {
 }
 
 
+# Saran aksi (semua engine): bukan pengaturan baca, tetapi proses yang dijalankan saat tombolnya diketuk.
+RESEP_AKSI = {
+    "pencari_kunci": ("Jalankan Pencari Kunci", "Mencari kunci enkripsi game ini dan mengujinya pada datanya "
+                      "(hanya membaca, file game tidak diubah)."),
+    "cari_rgss": ("Cari kalimat yang belum terambil", "Memindai script & data RPG Maker XP/VX/Ace untuk kalimat "
+                  "yang terlewat (sama dengan menu 14)."),
+    "persingkat": ("Persingkat dialog yang tidak muat", "AI menerjemahkan ulang dialog yang keluar dari kotak dengan "
+                   "versi lebih ringkas (memakai kuota AI), lalu dimasukkan lagi ke game."),
+}
+
+
 def resep_info(kode):
-    r = RESEP_UNITY.get(kode)
-    return {"kode": kode, "judul": r[0] if r else kode, "ket": r[1] if r else ""}
+    r = RESEP_UNITY.get(kode) or RESEP_AKSI.get(kode)
+    return {"kode": kode, "judul": r[0] if r else kode, "ket": r[1] if r else "", "aksi": kode in RESEP_AKSI}
 
 
 def resep_game(pr):
@@ -254,7 +272,7 @@ def analisis_unity(pr, jj, entries, galat=None):
         t["teks"] = ("sebagian", f"{mutu['n']} teks, hanya {mutu['kalimat']} yang tampak kalimat")
     else:
         t["teks"] = ("ok", f"{mutu['n']} teks ({mutu['kalimat']} kalimat)")
-    t["masuk"] = t["kemas"] = ("belum", "")
+    t["masuk"] = t["kotak"] = t["kemas"] = ("belum", "")
     jenis = ""
     # temuan & saran (urutan = dugaan terkuat dulu)
     for a, n in gagal.most_common(3):
@@ -317,12 +335,12 @@ def analisis_unity(pr, jj, entries, galat=None):
             jenis = jenis or "isi_diunduh"
     if galat is not None:
         tg = getattr(pr, "_tahap", "") or "cari"
-        kode_t = [k for k, _ in TAHAP_ENGINE["UNITY"]]
+        kode_t = [k for k, _ in TAHAP_ENGINE["UNITY"] if k not in ("masuk", "kotak", "kemas")]
         for k in kode_t[kode_t.index(tg) + 1:] if tg in kode_t else ():
             t[k] = ("belum", "")
         t[tg] = ("gagal", f"{galat.__class__.__name__}: {str(galat)[:80]}")
         jenis = f"galat:{galat.__class__.__name__}"
-        temuan.insert(0, f"Proses berhenti di tahap {dict(TAHAP_ENGINE['UNITY']).get(tg, tg)}: "
+        temuan.insert(0, f"Proses berhenti di tahap {dict(tahap_engine('UNITY')).get(tg, tg)}: "
                          f"{galat.__class__.__name__}: {str(galat)[:120]}")
         if isinstance(galat, MemoryError) and "per_bagian" not in saran:
             saran.insert(0, "per_bagian")
@@ -440,9 +458,8 @@ def kartu_hapus_game(folder, proses):
 
 
 def buat_kartu(pr, proses, an, status, judul, ringkas, dipakai=(), dicoba=()):
-    nama = dict(TAHAP_ENGINE.get(pr.engine, []))
-    tahap = [{"kode": k, "nama": nama[k], "status": an["tahap"].get(k, ("belum", ""))[0],
-              "ket": an["tahap"].get(k, ("belum", ""))[1]} for k, _ in TAHAP_ENGINE.get(pr.engine, [])]
+    tahap = [{"kode": k, "nama": nm, "status": an["tahap"].get(k, ("belum", ""))[0],
+              "ket": an["tahap"].get(k, ("belum", ""))[1]} for k, nm in tahap_engine(pr.engine)]
     saran = []
     for k in an["saran"]:
         if k in dipakai or k in dicoba:
@@ -504,6 +521,8 @@ def asisten_jalankan_ekstrak(pr, fungsi):
     if not asisten_aktif(pr):
         return fungsi(pr)
     ASISTEN_AKHIR[0] = None
+    if pr.engine not in ENGINE_SUSAH:
+        return _asisten_ekstrak_umum(pr, fungsi)
     dasar = resep_set_game(pr)
     if dasar:
         print("  [Asisten] Resep game ini dipakai: " + ", ".join(r.get("judul", "") for r in resep_game(pr)))
@@ -516,7 +535,7 @@ def asisten_jalankan_ekstrak(pr, fungsi):
     except Exception as ex:
         an = analisis_unity(pr, getattr(pr, "_jejak_unity", {}), [], galat=ex)
         buat_kartu(pr, "ekstrak", an, "perlu", "Ambil teks berhenti di tahap "
-                   + dict(TAHAP_ENGINE[pr.engine]).get(pr._tahap, pr._tahap),
+                   + dict(tahap_engine(pr.engine)).get(pr._tahap, pr._tahap),
                    "Asisten mencatat letak masalahnya. Coba saran di bawah, lalu Lanjut dari tahap ini.")
         raise
     an = analisis_unity(pr, getattr(pr, "_jejak_unity", {}), entries)
@@ -598,52 +617,88 @@ _KATA_INJECT_SERIUS = (("memori", "bungkus"), ("tidak bisa dibuka", "bungkus"), 
 
 
 def asisten_jalankan_inject(pr, entries, lap, fungsi):
+    """Inject lewat Asisten (semua engine): galat dicatat per tahap, teks yang gagal masuk dikelompokkan, dan kotak
+    dialog diperiksa (dialog yang tidak muat -> saran Persingkat)."""
     if not asisten_aktif(pr):
         return fungsi(pr, entries, lap)
     ASISTEN_AKHIR[0] = None
-    dasar = resep_set_game(pr)
-    pr._tahap = "cari"
+    KOTAK_AKHIR[0] = None
+    dasar = resep_set_game(pr) if pr.engine in ENGINE_SUSAH else {}
+    pr._tahap = "cari" if pr.engine in ENGINE_SUSAH else None
     n_lewat_awal = len(lap.dilewati)
-    kode_t = [k for k, _ in TAHAP_ENGINE[pr.engine]]
+    daf_t = tahap_engine(pr.engine)
+    kode_t = [k for k, _ in daf_t]
     try:
         with timpa_set(dasar):
             n = fungsi(pr, entries, lap)
     except KeyboardInterrupt:
         raise
     except Exception as ex:
-        tg = getattr(pr, "_tahap", "masuk") or "masuk"
+        tg = getattr(pr, "_tahap", None) or _tebak_tahap_inject(ex)
         t = {k: ("ok", "") for k in kode_t[:kode_t.index(tg)]} if tg in kode_t else {}
         t[tg] = ("gagal", f"{ex.__class__.__name__}: {str(ex)[:80]}")
-        an = {"tahap": t, "temuan": [f"Inject berhenti di tahap {dict(TAHAP_ENGINE[pr.engine]).get(tg, tg)}: "
+        an = {"tahap": t, "temuan": [f"Inject berhenti di tahap {dict(daf_t).get(tg, tg)}: "
                                      f"{ex.__class__.__name__}: {str(ex)[:120]}",
                                      "File game sudah dicadangkan; menu Pulihkan mengembalikannya ke asli."],
               "saran": [], "set": {}, "masalah": True, "jenis": f"galat:{ex.__class__.__name__}", "mutu": {}}
         buat_kartu(pr, "inject", an, "perlu", "Masukkan ke game berhenti", "Asisten mencatat letak masalahnya.")
         raise
-    serius = Counter()
-    contoh = {}
+    serius, contoh = Counter(), {}
+    n_kode = 0
     for _, _, alasan in lap.dilewati[n_lewat_awal:]:
         a = str(alasan).lower()
+        if a.startswith("kode/tag game berbeda"):
+            n_kode += 1
+            continue
         for kata, tahap in _KATA_INJECT_SERIUS:
             if kata in a:
+                tahap = tahap if tahap in kode_t else ("isi" if tahap == "bungkus" else tahap)
                 serius[tahap] += 1
                 contoh.setdefault(tahap, str(alasan))
                 break
-    if not serius:
+    kt = KOTAK_AKHIR[0] or {}
+    meluber, dipecah = int(kt.get("meluber") or 0), int(kt.get("dipecah") or 0)
+    batas_kode = max(5, int(lap.dipakai * 0.02)) if getattr(lap, "dipakai", 0) else 5
+    if not serius and not meluber and n_kode < batas_kode:
         kartu_hapus_game(pr.folder, "inject")
         return n
     t = {k: ("ok", "") for k in kode_t}
+    if dipecah:
+        t["kotak"] = ("ok", f"{dipecah} dialog panjang dipindah ke halaman/kotak berikutnya")
     for tahap, jml in serius.items():
         t[tahap] = ("sebagian" if n else "gagal", f"{jml} teks tidak masuk")
     temuan = [f"{contoh[k]} ({serius[k]} teks)" for k, _ in serius.most_common()]
+    saran = []
+    if n_kode >= batas_kode:
+        if t.get("masuk", ("ok",))[0] == "ok":
+            t["masuk"] = ("sebagian", f"{n_kode} teks dilewati (kode game berbeda)")
+        temuan.append(f"{n_kode} terjemahan dilewati karena kode/tag game di dalamnya berbeda dari teks asli (teks asli "
+                      "dipakai, game aman). Samakan kodenya di Cek mutu › Kode game berbeda, lalu Inject lagi.")
+    if meluber:
+        t["kotak"] = ("sebagian", f"{meluber} dialog tidak muat di kotak")
+        contoh_k = "; ".join(f"\"{str(c.get('asli', ''))[:30]}\" ({c.get('n')} {c.get('satuan')}, muat ±{c.get('maks')})"
+                             for c in (kt.get("contoh") or [])[:2])
+        temuan.append(f"{meluber} dialog lebih panjang dari kotak dialog game dan engine ini tidak bisa memindahkan "
+                      "kelebihannya ke halaman berikutnya: baris bawah bisa keluar kotak."
+                      + (f" Contoh: {contoh_k}." if contoh_k else "")
+                      + " Persingkat otomatis (tombol di bawah / QC terjemahan) atau di Cek mutu › Tidak muat di kotak.")
+        saran.append("persingkat")
     if serius.get("masuk") or serius.get("cari"):
         temuan.append("Isi game berubah sejak Ambil teks: jalankan Ambil teks lagi (terjemahan lama dipertahankan), lalu Inject.")
-    if serius.get("bungkus"):
+    if serius.get("bungkus") or serius.get("isi"):
         temuan.append("Tutup aplikasi lain lalu Inject lagi; bundle besar diinject per bagian bila memori kurang.")
-    an = {"tahap": t, "temuan": temuan, "saran": [], "set": {}, "masalah": True, "jenis": "inject:" + serius.most_common(1)[0][0],
+    utama = serius.most_common(1)[0][0] if serius else ("kotak" if meluber else "kode")
+    an = {"tahap": t, "temuan": temuan, "saran": saran, "set": {}, "masalah": True, "jenis": "inject:" + utama,
           "mutu": {}}
-    kartu = buat_kartu(pr, "inject", an, "perlu", f"Masukkan ke game: {sum(serius.values())} teks tidak masuk",
-                       "Teks lain sudah masuk. Teks yang gagal tetap memakai teks asli (game aman).")
+    if serius:
+        judul = f"Masukkan ke game: {sum(serius.values())} teks tidak masuk"
+    elif meluber:
+        judul = f"Masukkan ke game: {meluber} dialog tidak muat di kotak"
+    else:
+        judul = f"Masukkan ke game: {n_kode} teks dilewati"
+    kartu = buat_kartu(pr, "inject", an, "perlu", judul,
+                       "Teks lain sudah masuk. Teks yang gagal tetap memakai teks asli (game aman)." if serius or n_kode
+                       else "Semua teks sudah masuk; sebagian dialog terlalu panjang untuk kotaknya.")
     if serius.get("masuk") or serius.get("cari"):
         daf = _kartu_semua()
         for k in daf:
@@ -653,12 +708,196 @@ def asisten_jalankan_inject(pr, entries, lap, fungsi):
     return n
 
 
+def _tebak_tahap_inject(ex):
+    m = str(ex).lower()
+    if isinstance(ex, (FileNotFoundError, NotADirectoryError)):
+        return "cari"
+    if re.search(r"kunci|key|decrypt|encrypt|xor", m):
+        return "kunci"
+    if isinstance(ex, (PermissionError, OSError)) and not isinstance(ex, FileNotFoundError):
+        return "kemas"
+    return "masuk"
+
+
+# ---------------------------------------------------------------- Ambil teks engine lain (tanpa resep baca)
+class _Rekam:
+    """sys.stdout sementara: semua tulisan diteruskan, sebagian disimpan untuk dianalisis (catatan proses)."""
+    def __init__(self, asli, maks=4000):
+        self.asli, self.buf, self.maks = asli, [], maks
+
+    def write(self, t):
+        if len(self.buf) < self.maks:
+            self.buf.append(t)
+        return self.asli.write(t)
+
+    def flush(self):
+        return self.asli.flush()
+
+    def __getattr__(self, k):
+        return getattr(self.asli, k)
+
+
+@contextlib.contextmanager
+def rekam_keluaran():
+    asli = sys.stdout
+    r = _Rekam(asli)
+    sys.stdout = r
+    try:
+        yield r
+    finally:
+        if sys.stdout is r:
+            sys.stdout = asli
+
+
+_POLA_CATATAN = (
+    ("kunci", re.compile(r"terenkripsi|enkripsi|encrypt|dienkripsi|kunci (?:salah|tidak|belum)|tanpa kunci|"
+                         r"butuh kunci|perlu kunci|password|sandi|protected|terlindungi|teracak", re.I)),
+    ("memori", re.compile(r"memori (?:hp )?(?:tidak|kurang|habis)|MemoryError|out of memory", re.I)),
+    ("cari", re.compile(r"(?:file|folder|berkas|arsip)[^\n]{0,40}tidak (?:ditemukan|ada)|tidak ada (?:file|berkas|arsip)|"
+                        r"not found", re.I)),
+    ("isi", re.compile(r"\[SKIP\]|\[Lewati\]|gagal (?:dibaca|dibuka|membaca|membuka|diurai)|tidak bisa (?:dibaca|dibuka)|"
+                       r"\brusak\b|corrupt|belum didukung|unsupported", re.I)),
+)
+
+
+def baca_catatan(teks):
+    """Catatan proses -> {jenis: [baris contoh]} (paling banyak 5 contoh per jenis, hitungan di kunci '#jenis')."""
+    out = {}
+    for b in teks.splitlines():
+        b = b.strip()
+        if not b or b.startswith("=="):
+            continue
+        biasa = bool(re.match(r"\[(?:Info|OK|Pengaman|Asisten)\]", b, re.I)) or "agar " in b.lower()
+        for jenis, pola in _POLA_CATATAN:
+            if jenis in ("isi", "cari") and biasa:
+                continue
+            if pola.search(b):
+                out["#" + jenis] = out.get("#" + jenis, 0) + 1
+                daf = out.setdefault(jenis, [])
+                if len(daf) < 5:
+                    daf.append(b[:160])
+                break
+    return out
+
+
+def nilai_teks_umum(entries):
+    es = entries or ()
+    dlg = sum(1 for e in es if e.get("kind") in ("dialog", "pilihan"))
+    kal = sum(1 for e in es if kalimat_asisten(e.get("original")))
+    return {"n": len(es), "dialog": dlg, "kalimat": kal, "kode": 0, "skor": kal * 3 + len(es)}
+
+
+def _tebak_tahap(ex):
+    m = str(ex).lower()
+    if isinstance(ex, (FileNotFoundError, NotADirectoryError)):
+        return "cari"
+    if re.search(r"kunci|key|decrypt|encrypt|password|sandi|xor", m):
+        return "kunci"
+    if isinstance(ex, (MemoryError, UnicodeDecodeError, EOFError)) or type(ex).__module__ in ("zlib", "struct", "lzma"):
+        return "isi"
+    if isinstance(ex, (ValueError, IndexError, KeyError)):
+        return "isi"
+    return "teks"
+
+
+def analisis_umum(pr, entries, catatan, galat=None):
+    """Penilaian Ambil teks untuk engine selain Unity, dari hasilnya dan catatan proses. -> bentuk sama dengan
+    analisis_unity."""
+    mutu = nilai_teks_umum(entries)
+    t, temuan, saran = {}, [], []
+    nk, ni, nc, nm = (catatan.get("#kunci", 0), catatan.get("#isi", 0), catatan.get("#cari", 0), catatan.get("#memori", 0))
+    sedikit = mutu["kalimat"] < 20
+    t["cari"] = ("gagal", "file teks game tidak ditemukan") if nc and not mutu["n"] else ("ok", "")
+    t["kunci"] = ("gagal" if not mutu["n"] else "sebagian", f"{nk} pesan tentang enkripsi/kunci") if nk else ("ok", "")
+    if nm or ni:
+        t["isi"] = ("gagal" if not mutu["n"] else "sebagian",
+                    ", ".join(x for x in (f"{ni} file dilewati/gagal dibaca" if ni else "",
+                                          f"{nm} kali memori kurang" if nm else "") if x))
+    else:
+        t["isi"] = ("ok", "")
+    if not mutu["n"]:
+        t["teks"] = ("gagal", "tidak ada teks yang terambil")
+    elif sedikit and mutu["n"] < 50:
+        t["teks"] = ("sebagian", f"hanya {mutu['n']} teks ({mutu['kalimat']} kalimat)")
+    else:
+        t["teks"] = ("ok", f"{mutu['n']} teks ({mutu['kalimat']} kalimat, {mutu['dialog']} dialog/pilihan)")
+    t["masuk"] = t["kotak"] = t["kemas"] = ("belum", "")
+    jenis = ""
+    for k in ("kunci", "memori", "cari", "isi"):
+        for b in (catatan.get(k) or [])[:2]:
+            temuan.append(b)
+    if nk:
+        jenis = "terenkripsi"
+        temuan.append("Ada arsip/skrip yang terenkripsi. Pencari Kunci bisa mencari kuncinya dari file game "
+                      "(hanya membaca).")
+        saran.append("pencari_kunci")
+    if nm:
+        jenis = jenis or "memori"
+        temuan.append("Memori HP kurang saat membuka file besar: tutup aplikasi lain lalu Ambil teks lagi.")
+    if not mutu["n"]:
+        jenis = jenis or "kosong"
+        temuan.append("Tidak ada teks yang terambil. Kemungkinan: arsip terenkripsi, format/versi engine ini belum "
+                      "dikenali, atau ceritanya disimpan di gambar. Lihat isi game di Penjelajah berkas; bila buntu, "
+                      "ketuk Laporkan kendala.")
+        if "pencari_kunci" not in saran:
+            saran.append("pencari_kunci")
+    if pr.engine == "RGSS" and mutu["kalimat"] < 50:
+        saran.append("cari_rgss")
+        jenis = jenis or "sedikit"
+    if galat is not None:
+        tg = _tebak_tahap(galat)
+        kode_t = [k for k, _ in TAHAP_UMUM[:4]]
+        for k in kode_t[kode_t.index(tg) + 1:]:
+            t[k] = ("belum", "")
+        t[tg] = ("gagal", f"{galat.__class__.__name__}: {str(galat)[:80]}")
+        jenis = f"galat:{galat.__class__.__name__}"
+        temuan.insert(0, f"Proses berhenti di tahap {dict(TAHAP_UMUM).get(tg, tg)}: "
+                         f"{galat.__class__.__name__}: {str(galat)[:120]}")
+        if tg == "kunci" and "pencari_kunci" not in saran:
+            saran.append("pencari_kunci")
+    masalah = galat is not None or any(v[0] in ("gagal", "sebagian") for v in t.values())
+    if masalah and not jenis:
+        jenis = "lain"
+    return {"tahap": t, "temuan": temuan, "saran": list(dict.fromkeys(saran)), "set": {}, "masalah": masalah,
+            "jenis": jenis, "mutu": mutu}
+
+
+def _asisten_ekstrak_umum(pr, fungsi):
+    pr._tahap = None
+    with rekam_keluaran() as rek:
+        try:
+            entries = fungsi(pr)
+        except KeyboardInterrupt:
+            raise
+        except Exception as ex:
+            an = analisis_umum(pr, [], baca_catatan("".join(rek.buf)), galat=ex)
+            buat_kartu(pr, "ekstrak", an, "perlu", "Ambil teks berhenti di tahap "
+                       + dict(TAHAP_UMUM).get(_tebak_tahap(ex), ""),
+                       "Asisten mencatat letak masalahnya. Coba saran di bawah, lalu Lanjut dari tahap ini.")
+            raise
+    an = analisis_umum(pr, entries or [], baca_catatan("".join(rek.buf)))
+    if not an["masalah"]:
+        kartu_hapus_game(pr.folder, "ekstrak")
+        return entries
+    mu = an["mutu"]
+    gagal = any(v[0] == "gagal" for v in an["tahap"].values())
+    # banyak kalimat terambil dan hanya sebagian kecil file dilewati: catatan biasa (tidak menambah angka di ikon)
+    status = "info" if not gagal and mu["kalimat"] >= 200 and not an["saran"] else "perlu"
+    judul = "Ambil teks: " + ("ada tahap yang gagal" if gagal else
+                              "sebagian file dilewati" if status == "info" else "teks mungkin belum terambil semua")
+    ringkas = f"Terambil {mu['n']} teks, {mu['kalimat']} di antaranya kalimat. " + \
+        ("Lihat temuan dan coba saran di bawah." if an["saran"] else "Lihat temuan di bawah.")
+    buat_kartu(pr, "ekstrak", an, status, judul, ringkas)
+    return entries
+
+
 def asisten_coba_resep(pr, kode):
-    """Tombol saran di panel asisten: resep dicoba sekali lewat Ambil teks (dibandingkan dengan cara sekarang,
-    dipakai hanya bila lebih baik)."""
+    """Tombol saran di panel asisten. Resep baca Unity: dicoba sekali lewat Ambil teks (dibandingkan dengan cara
+    sekarang, dipakai hanya bila lebih baik). Saran aksi (semua engine): prosesnya dijalankan."""
+    if kode in RESEP_AKSI:
+        return _jalankan_aksi(pr, kode)
     if pr.engine not in ENGINE_SUSAH:
-        print("Asisten perbaikan hanya untuk engine sulit (Unity).")
-        return False
+        raise RuntimeError("Resep baca ini hanya untuk Unity.")
     set_k = None
     for k in _kartu_semua():
         if k.get("folder") == pr.folder:
@@ -669,3 +908,22 @@ def asisten_coba_resep(pr, kode):
         raise RuntimeError(f"Resep tidak dikenal: {kode}")
     pr._asisten_coba = [(kode, set_k or RESEP_UNITY[kode][2])]
     return aksi_ekstrak(pr)
+
+
+def _jalankan_aksi(pr, kode):
+    if kode == "pencari_kunci":
+        print(f"\n== PENCARI KUNCI: {pr.nama} ==")
+        lap = cari_kunci(pr.root, False, lambda t: print(t, flush=True))
+        print(laporan_kunci_teks(lap))
+        return lap
+    if kode == "cari_rgss":
+        return jalankan_pilihan(pr, "14")
+    if kode == "persingkat":
+        n = persingkat_meluber(pr)
+        if n:
+            print("  [Asisten] Memasukkan lagi ke game...")
+            aksi_inject(pr)
+        else:
+            print("  [Asisten] Tidak ada dialog yang berhasil dipersingkat; game tidak diubah.")
+        return n
+    raise RuntimeError(f"Aksi tidak dikenal: {kode}")

@@ -83,7 +83,7 @@ r = P.resep_game(pr)
 assert [x["kode"] for x in r] == ["field_lain"] and r[0]["set"]["unity_field_tambahan"] == ["isiCerita"], r
 k = P.asisten_kartu_daftar()[0]
 assert k["status"] == "diperbaiki" and k["folder"] == pr.folder and k["proses"] == "ekstrak", k
-assert [t["kode"] for t in k["tahap"]] == ["cari", "kunci", "bungkus", "isi", "teks", "masuk", "kemas"]
+assert [t["kode"] for t in k["tahap"]] == ["cari", "kunci", "bungkus", "isi", "teks", "masuk", "kotak", "kemas"]
 assert k["lanjut"] == {"jenis": "pilihan", "arg": [pr.folder, "1"], "judul": "Ambil teks"}
 assert P.asisten_hitung() == {"perlu": 0, "diperbaiki": 1}
 assert P.ASISTEN_AKHIR[0]["status"] == "diperbaiki"
@@ -212,8 +212,55 @@ panggil.clear()
 P.asisten_jalankan_ekstrak(pr5, ekstrak_tiruan)
 assert len(panggil) == 1 and not any(x["folder"] == pr5.folder for x in P.asisten_kartu_daftar())
 pr5.engine, P.SET["asisten_mode"] = "MV", "otomatis"
-assert not P.asisten_aktif(pr5)
-ok("mode Mati dan engine selain Unity tidak lewat asisten")
+assert P.asisten_aktif(pr5)
+ok("mode Mati tidak lewat asisten; engine lain ikut asisten (analisis umum)")
+
+# ---------- semua engine: Ambil teks dinilai dari hasil + catatan proses ----------
+pk = Pr("GameKiri")
+pk.engine = "KIRIKIRI"
+def ekstrak_kosong(pr_):
+    print("[SKIP] data.xp3: arsip terenkripsi (filter tidak dikenal)")
+    print("[Info] 3 tag tidak dikenal dibiarkan")
+    return []
+P.asisten_jalankan_ekstrak(pk, ekstrak_kosong)
+kk = next(x for x in P.asisten_kartu_daftar() if x["folder"] == pk.folder and x["proses"] == "ekstrak")
+st = {t["kode"]: t["status"] for t in kk["tahap"]}
+assert kk["status"] == "perlu" and st["kunci"] == "gagal" and st["teks"] == "gagal", (kk, st)
+assert [s["kode"] for s in kk["saran"]] == ["pencari_kunci"] and kk["saran"][0]["aksi"], kk["saran"]
+assert any("terenkripsi" in x for x in kk["temuan"]) and not any("tag tidak dikenal" in x for x in kk["temuan"]), kk["temuan"]
+assert [t["kode"] for t in kk["tahap"]] == ["cari", "kunci", "isi", "teks", "masuk", "kotak", "kemas"]
+banyak = [{"file": "a.ks", "path": f"L{i}", "kind": "dialog", "original": f"今日はいい天気ですね、先輩{i}。",
+           "translation": ""} for i in range(60)]
+P.asisten_jalankan_ekstrak(pk, lambda pr_: banyak)
+assert not any(x["folder"] == pk.folder and x["proses"] == "ekstrak" for x in P.asisten_kartu_daftar())
+def ekstrak_galat(pr_):
+    raise FileNotFoundError("scenario/first.ks")
+try:
+    P.asisten_jalankan_ekstrak(pk, ekstrak_galat)
+    raise AssertionError("galat harus diteruskan")
+except FileNotFoundError:
+    pass
+kk = next(x for x in P.asisten_kartu_daftar() if x["folder"] == pk.folder and x["proses"] == "ekstrak")
+assert {t["kode"]: t["status"] for t in kk["tahap"]}["cari"] == "gagal" and "Cari berkas" in kk["judul"], kk
+assert sys.stdout.__class__.__name__ != "_Rekam"
+ok("semua engine: hasil kosong + pesan terenkripsi -> tahap Buka arsip/kunci merah, saran Pencari Kunci; "
+   "hasil normal tanpa kartu; galat dicatat di tahapnya")
+
+# Inject engine lain: dialog yang tidak muat di kotak -> saran Persingkat; kode berbeda banyak -> dicatat
+def inject_meluber(pr_, es_, lap_):
+    lap_.dipakai = 100
+    P.KOTAK_AKHIR[0] = {"meluber": 3, "dipecah": 0, "contoh": [{"asli": "長い台詞", "n": 120, "maks": 80, "satuan": "kolom"}]}
+    return 1
+P.asisten_jalankan_inject(pk, [], P.Laporan(), inject_meluber)
+ki = next(x for x in P.asisten_kartu_daftar() if x["folder"] == pk.folder and x["proses"] == "inject")
+assert ki["status"] == "perlu" and "tidak muat" in ki["judul"] and [s["kode"] for s in ki["saran"]] == ["persingkat"], ki
+assert {t["kode"]: t["status"] for t in ki["tahap"]}["kotak"] == "sebagian"
+def inject_rapi(pr_, es_, lap_):
+    P.KOTAK_AKHIR[0] = {"meluber": 0, "dipecah": 5}
+    return 1
+P.asisten_jalankan_inject(pk, [], P.Laporan(), inject_rapi)
+assert not any(x["folder"] == pk.folder and x["proses"] == "inject" for x in P.asisten_kartu_daftar())
+ok("Inject semua engine: dialog tidak muat di kotak -> kartu dengan saran Persingkat; dipecah halaman = beres")
 
 # ---------- ujung ke ujung: Ambil teks Unity sungguhan (objek tiruan, tanpa UnityPy) ----------
 import copy, io, contextlib as _cl

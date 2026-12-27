@@ -170,7 +170,7 @@ for k in ('id="asIkon"', 'id="asGel"', "function asMuat", "function asLukis", "f
 for k in ("function asPanel()", '"asisten_hapus",[k.id]', '"asisten_resep_batal",[k.folder]',
           'jalankan("asisten_resep",[k.folder,x.kode],"Asisten: "+x.judul)', "jalankan(l.jenis,l.arg,l.judul)",
           "bukaLapor({folder:k.folder,teks})", "Kembali ke cara bawaan", "Lanjut dari tahap ini",
-          "Asisten bekerja otomatis untuk engine sulit (Unity)."):
+          "Asisten bekerja otomatis untuk semua engine", "x.aksi?'Jalankan: ':'Coba: '"):
     assert k in lanjut, k
 assert "({asPanel," in lanjut
 assert not re.search(r"setInterval\([^)]*as[A-Z]", html + lanjut), "asisten tidak boleh polling"

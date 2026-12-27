@@ -663,12 +663,27 @@ def kag_pemisah_halaman(sumber):
     return hit.most_common(1)[0][0] if hit and hit.most_common(1)[0][1] else None
 
 
-def kag_pisah_bawaan():
+def kag_pisah_bawaan(engine="KIRIKIRI"):
     """Pemisah halaman bila skrip game tidak memakai [p][cm]/[p][er] di tengah teks. Dulu None: terjemahan yang lebih
     panjang dari kotak ditumpuk di satu halaman dan baris bawahnya meluber keluar kotak (tidak terbaca). [p][er] adalah
-    tag bawaan KAG (tunggu klik, kosongkan lapisan pesan) jadi berlaku di semua game KAG. '' = tidak dipecah."""
+    tag bawaan KAG (tunggu klik, kosongkan lapisan pesan) jadi berlaku di semua game KAG; TyranoScript: [p] (tunggu
+    klik lalu halaman baru). Setelan kag_pisah_bawaan '' = tidak dipecah (semua engine)."""
     v = SET.get("kag_pisah_bawaan", "[p][er]")
-    return v if v in ("[p][er]", "[p][cm]") else None
+    if v not in ("[p][er]", "[p][cm]"):
+        return None
+    return KOTAK_PECAH_KAG.get(engine, v) if engine != "KIRIKIRI" else v
+
+
+def _kag_ukuran(pr, entries, tabel):
+    """Ukuran kotak dari dialog asli; TyranoScript yang dialognya tidak memakai [r]: dari [position] & ukuran huruf."""
+    uk = kag_ukuran_kotak(entries, tabel)
+    if not uk and pr is not None and getattr(pr, "engine", "") == "TYRANO" and getattr(pr, "root", None):
+        try:
+            uk = tyrano_ukuran_skrip(pr)
+        except Exception:
+            catat_galat_diam()
+            uk = None
+    return uk
 
 
 def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None):
@@ -808,7 +823,7 @@ def kag_info_pratinjau(pr, entries):
         return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": None, "mati": True}
     fnt = kag_tabel_font(pr) if getattr(pr, "root", None) else None
     tabel = fnt["tabel"] if fnt else None
-    uk = kag_ukuran_kotak(entries, tabel)
+    uk = _kag_ukuran(pr, entries, tabel)
     if mode == "tetap" and int(SET.get("lebar_bungkus", 0) or 0) > 0:
         uk = (int(SET["lebar_bungkus"]) * 0.5, uk[1] if uk else 0)
     pisah = None
@@ -825,7 +840,7 @@ def kag_info_pratinjau(pr, entries):
             hit["[p][cm]"] += len(re.findall(r"\[p\]\s*\[cm\]", t))
             hit["[p][er]"] += len(re.findall(r"\[p\]\s*\[er\]", t))
         pisah = hit.most_common(1)[0][0] if hit and hit.most_common(1)[0][1] else None
-    pisah = pisah or kag_pisah_bawaan()
+    pisah = pisah or kag_pisah_bawaan(getattr(pr, "engine", "KIRIKIRI"))
     tambah = {"font": fnt["nama"], "tabel": tabel} if fnt else {}
     if not uk:
         return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": pisah, **tambah}
@@ -843,24 +858,28 @@ def kag_bungkus(entries, sumber, pr=None):
         except Exception:
             catat_galat_diam()
     tabel = fnt["tabel"] if fnt else None
-    uk = kag_ukuran_kotak(entries, tabel)
+    uk = _kag_ukuran(pr, entries, tabel)
     if SET.get("mode_bungkus") == "tetap" and int(SET.get("lebar_bungkus", 0) or 0) > 0:
         uk = (int(SET["lebar_bungkus"]) * 0.5, uk[1] if uk else 0)       # lebar_bungkus dalam kolom (huruf lebar = 2)
     if not uk:
         return entries, None
     lebar_em = uk[0] * (0.95 if tabel else 0.9)        # cadangan: huruf tebal; lebih kecil bila lebar huruf diukur
-    pisah = kag_pemisah_halaman(sumber) or kag_pisah_bawaan()
-    out, n = [], 0
+    engine = getattr(pr, "engine", "KIRIKIRI") if pr is not None else "KIRIKIRI"
+    pisah = (kag_pemisah_halaman(sumber) if engine == "KIRIKIRI" else None) or kag_pisah_bawaan(engine)
+    out, n, n_hal = [], 0, 0
     for e in entries:
         tl = e.get("translation") or ""
         if e.get("kind") == "dialog" and str(e.get("path", "")).startswith("L") and str(e.get("file", "")).lower().endswith(".ks") \
                 and tl.strip() and tl != e["original"]:
-            if kag_bungkus_teks(tl, lebar_em, uk[1], pisah, tabel) != tl:
+            bk = kag_bungkus_teks(tl, lebar_em, uk[1], pisah, tabel)
+            if bk != tl:
                 n += 1
+                if pisah and bk.count(pisah) > tl.count(pisah):
+                    n_hal += 1
             # dibungkus di terjemahan_valid SESUDAH diperiksa (tag selain [r] tetap harus sama dengan aslinya)
             e = dict(e, _kag_bungkus=(lebar_em, uk[1], pisah, tabel))
         out.append(e)
-    return out, {"lebar_em": round(lebar_em, 1), "baris": uk[1], "pisah": pisah, "dibungkus": n,
+    return out, {"lebar_em": round(lebar_em, 1), "baris": uk[1], "pisah": pisah, "dibungkus": n, "dipecah": n_hal,
                  "font": fnt["nama"] if fnt else None}
 
 

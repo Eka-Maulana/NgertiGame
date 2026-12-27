@@ -402,7 +402,25 @@ def ks_terapkan(baris, daftar, lap):
     return hasil
 
 
+TYRANO_KOTAK_INFO = {}
+
+
 def tyrano_inject(pr, entries, lap):
+    try:                              # dialog dibungkus per kata; kelebihan baris pindah halaman dengan [p]
+        entries, info = kag_bungkus(entries, {}, pr)
+        if info:
+            try:
+                tulis_atomik(os.path.join(pr.kerja, "kag_kotak.json"), json.dumps(info).encode("utf-8"))
+            except OSError:
+                pass
+            TYRANO_KOTAK_INFO.clear()
+            TYRANO_KOTAK_INFO.update(info)
+            if info["dibungkus"]:
+                print(f"  Baris dialog dibungkus per kata: {info['dibungkus']} pesan (lebar kotak ±{info['lebar_em']} huruf "
+                      f"lebar, {info['baris']} baris per halaman" +
+                      (f", kelebihan dipecah dengan {info['pisah']}" if info["pisah"] else "") + ").")
+    except Exception:
+        catat_galat_diam()
     per_file = {}
     for e in entries:
         per_file.setdefault(e["file"], []).append(e)

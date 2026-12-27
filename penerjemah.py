@@ -115,6 +115,7 @@ BAGIAN = (
     "poles",
     "save_helper",
     "pencari_kunci",
+    "kotak_umum",
     "asisten",
     "menu",
     "penjelajah",

@@ -88,6 +88,9 @@ DEFAULT = {
     "bak_lama_hari": 14,          # ... yang sudah sekian hari tidak dipakai (cadangannya pun setua itu)
     "poles_baris_manual": False,  # Poles: ikut memoles baris yang sudah kamu betulkan sendiri (sumber manual)
     "unity_baca_per_bagian": True,  # Unity: bundle yang lebih besar dari memori HP dibaca per file aset di dalamnya
+    "cek_kotak": True,
+    "qc_persingkat": True,        # QC terjemahan juga mempersingkat dialog yang tidak muat di kotak            # tandai dialog yang tidak muat di kotak (engine tanpa pemecah halaman)
+    "toleransi_kotak": 1.15,      # kelonggaran terhadap dialog asli terpanjang game sebelum dianggap tidak muat
     "kag_pisah_bawaan": "[p][er]",  # KiriKiri KAG: pemisah halaman bila skrip game tidak memakai [p][cm]/[p][er] ("" = tidak dipecah)
     "asisten_mode": "otomatis",  # Asisten perbaikan (engine sulit): otomatis (coba resep aman sendiri) / beritahu / mati
     "asisten_ikon": "catatan",   # ikon mengambang asisten: selalu / catatan (hanya saat ada catatan) / mati

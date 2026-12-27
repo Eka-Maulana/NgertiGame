@@ -726,7 +726,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     </div>
     <div class="judulb" id="setAsisten"><span>Asisten perbaikan</span></div>
     <div class="kartu">
-      <div class="mut kecil" style="margin-bottom:8px">Untuk engine sulit (Unity). Bila Ambil teks atau Inject bermasalah, asisten melihat tahap mana yang gagal dan mencoba perbaikan yang aman: hanya membaca file, tidak mengubah file game, dan tidak memakai kuota AI.</div>
+      <div class="mut kecil" style="margin-bottom:8px">Untuk semua engine. Bila Ambil teks atau Inject bermasalah, asisten melihat tahap mana yang gagal, memberi saran, dan memeriksa apakah dialog muat di kotaknya. Perbaikan otomatis (Unity) aman: hanya membaca file, tidak mengubah file game, dan tidak memakai kuota AI.</div>
       <b style="display:block">Mode</b>
       <div class="pilih" data-olp="asisten_mode"><button data-v="otomatis">Otomatis</button><button data-v="beritahu">Hanya beri tahu</button><button data-v="mati">Mati</button></div>
       <div class="mut kecil" style="margin-top:4px">Otomatis: coba perbaikan aman sendiri, lalu beri tahu bila tetap gagal. Hanya beri tahu: tunjukkan tahap yang gagal tanpa mencoba apa pun.</div>
@@ -1134,7 +1134,7 @@ const FITUR=[
  {id:"kunci",ik:"kunci",w:"ab",nama:"Pencari Kunci enkripsi",jalur:"Pengaturan",ket:"Cari & uji kunci enkripsi game; mode mendalam memecah kunci AES Godot/Unreal dari exe.",kata:"kunci key enkripsi encryption dekripsi decrypt aes xor rpa unity godot unreal kirikiri xp3 siglus catsystem rpg maker sandi password",aksi:()=>bukaKunci()},
  {id:"porting",ik:"android",w:"hj",nama:"Porting game PC ke Android",jalur:"Pengaturan",ket:"Periksa apakah game Godot, LÖVE, Ren'Py, RPG Maker, dll. bisa jadi APK, lalu buat APK dengan tombol layar.",kata:"porting android apk godot love love2d renpy ren'py visual novel pc tombol layar kontrol",aksi:()=>bukaPorting()},
  {id:"kunci",ik:"kunci",w:"or",nama:"API key AI",jalur:"Pengaturan",ket:"Tempel key Gemini, Groq, atau OpenRouter (gratis).",kata:"api key gemini groq openrouter kunci",aksi:()=>{keTab("tSet");bukaKelSet(0,true)}},
- {id:"asisten",ik:"asisten",w:"hj",nama:"Asisten perbaikan",jalur:"Pengaturan",ket:"Catatan asisten untuk engine sulit (Unity): tahap yang gagal, perbaikan yang dicoba, dan sarannya.",kata:"asisten perbaikan galat error gagal ekstrak inject unity tahap resep ikon mengambang",aksi:()=>asBuka()},
+ {id:"asisten",ik:"asisten",w:"hj",nama:"Asisten perbaikan",jalur:"Pengaturan",ket:"Catatan asisten untuk semua engine: tahap yang gagal, perbaikan yang dicoba, dialog yang tidak muat di kotak, dan sarannya.",kata:"asisten perbaikan galat error gagal ekstrak inject unity tahap resep ikon mengambang kotak dialog meluber",aksi:()=>asBuka()},
  {id:"lapor",ik:"info",w:"hj",nama:"Laporkan kendala",jalur:"Pengaturan",ket:"Buat laporan masalah di GitHub NgertiGame; versi, HP, dan crash terakhir sudah terisi.",kata:"lapor laporan bug kendala masalah error crash github issue keluhan",aksi:()=>bukaLapor()},
  {id:"cek",ik:"sinyal",w:"hj",nama:"Cek koneksi AI",jalur:"Pengaturan",ket:"Uji apakah key dan model AI berfungsi.",kata:"cek koneksi kuota model",aksi:()=>jalankan("cek_ai",null,"Cek koneksi AI")},
  {id:"mutu",ik:"sinyal",w:"hj",nama:"Uji mutu AI",jalur:"Pengaturan",ket:"Satu terjemahan kecil per penyedia: cek balasan lengkap dan kode game utuh.",kata:"uji mutu kualitas penyedia",aksi:()=>jalankan("uji_mutu_ai",null,"Uji mutu AI")},

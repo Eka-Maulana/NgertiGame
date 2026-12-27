@@ -1478,8 +1478,8 @@ function bungkusKag(tl,lebar,maks,pisah){
   return kepala.concat([nama+hal.map(function(h){return h.join("[r]\n")}).join(pisah+"\n")]).concat(ekor).join("\n");
 }
 // teks hasil bungkus -> halaman berisi baris yang tampil (tag disembunyikan, nama 【…】 terpisah)
-function halamanKag(t){var isi=isiKag(t).replace(RE_NAMA_KAG,"");
-  var hal=isi.split(RE_HAL_KAG).map(function(h){return h.split(/\[r\]/i).map(function(x){return x.replace(RE_TAG_KAG,"")})});
+function halamanKag(t){var isi=isiKag(t).replace(RE_NAMA_KAG,""),pv=infoPv();
+  var hal=isi.split(pv&&pv.pisah==="[p]"?/\[p\]/i:RE_HAL_KAG).map(function(h){return h.split(/\[r\]/i).map(function(x){return x.replace(RE_TAG_KAG,"")})});
   while(hal.length>1&&hal[hal.length-1].every(function(b){return !b.trim()})) hal.pop();   // [p][cm] penutup kalimat
   return hal}
 function warnaiBaris(b){         // \C[n] jadi warna, kode lain disembunyikan, \N[n] jadi [Nama n]
@@ -1494,8 +1494,9 @@ function warnaiBaris(b){         // \C[n] jadi warna, kode lain disembunyikan, \
 function susunPratinjau(e,t){
   var g=gayaPv(e),p=infoPv(),dialog=e.kind==="dialog";
   if(g==="vn"&&dialog){
-    var lv=lebarKotakVn(e);
-    return {gaya:"vn",dialog:true,lebar:lv,kotak:[bungkusVn(t,lv,e)],ket:lv?' · lebar ±'+lv+' kolom (huruf Jepang = 2), dibungkus di spasi':' · game ini tidak memindah baris dialog sendiri'};
+    var lv=lebarKotakVn(e),bv=bungkusVn(t,lv,e),kv=[bv];
+    if(lv&&p&&p.baris&&p.pisah&&bv.length>p.baris){kv=[];for(var q=0;q<bv.length;q+=p.baris) kv.push(bv.slice(q,q+p.baris))}
+    return {gaya:"vn",dialog:true,lebar:lv,kotak:kv,halaman:!!(p&&p.pisah),maks:p&&p.baris_maks||0,ket:lv?' · lebar ±'+lv+' kolom (huruf Jepang = 2), dibungkus di spasi'+(p&&p.baris&&p.pisah?', '+p.baris+' baris per halaman':''):' · game ini tidak memindah baris dialog sendiri'};
   }
   if(g==="kag"&&dialog&&/^L/.test(e.path||"")&&/\.ks$/i.test(e.file||"")){
     var m=RE_NAMA_KAG.exec(isiKag(t)),nm=m?m[0].slice(1,-1):"";
@@ -1524,10 +1525,14 @@ function pratinjau(){
     h+='<div class="kd'+(lewat&&r.dialog?' lebih':'')+'">'+(nmK&&ki===0?'<span class="nm">'+esc(nmK)+'</span><br>':'')+
       k.map(function(b){return '<div class="bs">'+(rpg?warnaiBaris(b):esc(b))+'</div>'}).join("")+'</div>';
   });
-  if(kag&&r.maks&&r.kotak.some(function(k){return k.length>r.maks})) h+='<div class="ket">⚠ Lebih dari <b>'+r.maks+' baris</b> dalam satu halaman: teks bisa keluar dari kotak dialog game. Persingkat kalimatnya.</div>';
+  var pu=infoPv();
+  if(pu&&pu.gaya==="umum"&&e.kind==="dialog"){var kl=lebarVn(t.replace(/\n/g,""),e),ko=lebarVn(String(e.original||"").replace(/\n/g,""),e);
+    if(kl>pu.kap*(pu.toleransi||1.15)&&kl>ko*1.3) h+='<div class="ket">⚠ Kalimat ini ±<b>'+kl+' kolom</b>, lebih panjang dari dialog asli terpanjang game (±'+pu.kap+'): bisa tidak muat di kotak dialog. Persingkat bila perlu (QC terjemahan bisa mempersingkat otomatis).</div>'}
+  if(r.gaya==="vn"&&r.maks&&r.kotak[0].length>r.maks) h+='<div class="ket">⚠ Kalimat ini jadi <b>'+r.kotak[0].length+' baris</b>, kotak game hanya ±'+r.maks+' baris dan engine ini tidak bisa pindah halaman. Persingkat.</div>';
+  else if(kag&&r.maks&&r.kotak.some(function(k){return k.length>r.maks})) h+='<div class="ket">⚠ Lebih dari <b>'+r.maks+' baris</b> dalam satu halaman: teks bisa keluar dari kotak dialog game. Persingkat kalimatnya.</div>';
   else if(kag&&r.lebar&&r.kotak.some(function(k){return k.some(function(b){return emLatin(b)>r.lebar})})) h+='<div class="ket">⚠ Ada baris yang lebih lebar dari kotak dan tidak bisa dipindah otomatis (perintah di tengah teks). Persingkat bila perlu.</div>';
-  else if(r.dialog&&r.kotak.length>1) h+='<div class="ket">⚠ Kalimat ini jadi <b>'+r.kotak.length+(kag?' halaman':' kotak')+'</b> berturut-turut di game. Persingkat bila ingin satu '+(kag?'halaman':'kotak')+'.</div>';
-  else if(r.gaya==="vn"&&r.dialog&&r.lebar&&r.kotak[0].length>3) h+='<div class="ket">⚠ Kalimat ini jadi <b>'+r.kotak[0].length+' baris</b>; kotak dialog game bisa tidak muat. Persingkat bila perlu.</div>';
+  else if(r.dialog&&r.kotak.length>1) h+='<div class="ket">⚠ Kalimat ini jadi <b>'+r.kotak.length+(kag||r.halaman?' halaman':' kotak')+'</b> berturut-turut di game. Persingkat bila ingin satu '+(kag||r.halaman?'halaman':'kotak')+'.</div>';
+  else if(r.gaya==="vn"&&r.dialog&&r.lebar&&!r.halaman&&!r.maks&&r.kotak[0].length>3) h+='<div class="ket">⚠ Kalimat ini jadi <b>'+r.kotak[0].length+' baris</b>; kotak dialog game bisa tidak muat. Persingkat bila perlu.</div>';
   pv.innerHTML=h;
 }
 $("bPv").onclick=function(){var on=!$("pv").classList.contains("on");$("pv").classList.toggle("on",on);try{localStorage.setItem("oct_pv",on?"1":"")}catch(x){}pratinjau()};

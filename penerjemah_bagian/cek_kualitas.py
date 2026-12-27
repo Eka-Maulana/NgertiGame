@@ -945,7 +945,17 @@ def jalankan_qc(pr, ulang=False):
         print(f"  [Info] {kosong} baris belum diterjemahkan tidak ikut dicek (jalankan Terjemahkan untuk mengisinya).")
     if not cek_aktif():
         print("  [Info] Cek kualitas otomatis sesudah Terjemahkan sedang mati di Pengaturan; menu ini tetap menjalankannya.")
-    return cek_kualitas(pr, paksa_ulang=ulang)
+    hasil = cek_kualitas(pr, paksa_ulang=ulang)
+    if SET.get("qc_persingkat", True) and not BERHENTI.is_set():
+        try:
+            n_s = persingkat_meluber(pr)          # dialog yang tidak muat di kotak (engine tanpa pemecah halaman)
+            if n_s and isinstance(hasil, dict):
+                hasil = dict(hasil, dipersingkat=n_s)
+        except KeyboardInterrupt:
+            raise
+        except Exception as ex:
+            print(f"  [Kotak dialog] dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
+    return hasil
 
 
 def perlu_cek_otomatis(pr):

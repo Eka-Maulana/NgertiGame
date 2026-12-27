@@ -62,6 +62,16 @@ def isi_pembicara(entries):
     return n
 
 
+EKSTRAK_ENGINE = {"TYRANO": "tyrano_ekstrak", "MV": "mv_ekstrak", "MZ": "mv_ekstrak", "RGSS": "rgss_ekstrak",
+                  "RENPY": "renpy_ekstrak", "KIRIKIRI": "kiri_ekstrak", "GODOT": "godot_ekstrak", "UNITY": "unity_ekstrak"}
+
+
+def ekstrak_engine(pr):
+    if pr.engine in EKSTRAK_ENGINE:
+        return globals()[EKSTRAK_ENGINE[pr.engine]](pr)
+    return VN_ENGINE[pr.engine]["ekstrak"](pr)
+
+
 def aksi_ekstrak(pr):
     try:
         return _aksi_ekstrak(pr)
@@ -75,25 +85,10 @@ def _aksi_ekstrak(pr):
     arsip_besar = _ukuran_arsip_game(pr.folder)
     if arsip_besar > 200 * 1048576 and not cek_ruang(pr.kerja, arsip_besar, 2.5, "Ekstrak arsip"):
         return False
-    if pr.engine == "TYRANO":
-        entries = tyrano_ekstrak(pr)
-    elif pr.engine in ("MV", "MZ"):
-        entries = mv_ekstrak(pr)
-    elif pr.engine == "RGSS":
-        entries = rgss_ekstrak(pr)
-    elif pr.engine == "RENPY":
-        entries = renpy_ekstrak(pr)
-    elif pr.engine == "KIRIKIRI":
-        entries = kiri_ekstrak(pr)
-    elif pr.engine == "GODOT":
-        entries = godot_ekstrak(pr)
-    elif pr.engine == "UNITY":
-        entries = asisten_jalankan_ekstrak(pr, unity_ekstrak)
-    elif pr.engine in VN_ENGINE:
-        entries = VN_ENGINE[pr.engine]["ekstrak"](pr)
-    else:
+    if pr.engine not in EKSTRAK_ENGINE and pr.engine not in VN_ENGINE:
         print("Engine belum didukung.")
         return False
+    entries = asisten_jalankan_ekstrak(pr, ekstrak_engine)
     if entries:
         entries, _ = saring_jangan_terjemah(pr, entries)       # kamus jangan diterjemahkan dicek paling awal
     if not entries:

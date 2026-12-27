@@ -93,6 +93,8 @@ def terjemahan_valid(e, pola, lap):
     if e.get("dirujuk") and e.get("boleh") is not True:
         lap.lewati(e, "dipakai script/plugin (" + "; ".join(e["dirujuk"][:2]) + "): belum disetujui")
         return None
+    if e.get("_vn_pecah"):                  # NScripter dsb.: kelebihan baris pindah ke halaman berikutnya
+        tl = vn_pecah_halaman(tl, *e["_vn_pecah"])
     if e.get("kind") in ("database", "sistem", "nama"):
         o = e["original"]
         if berisiko(e) or e.get("kind") == "nama":

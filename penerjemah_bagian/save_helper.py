@@ -1182,6 +1182,44 @@ def aksi_save_helper(pr):
     return True
 
 
+INJECT_ENGINE = {"TYRANO": "tyrano_inject", "MV": "mv_inject", "MZ": "mv_inject", "RGSS": "rgss_inject",
+                 "RENPY": "renpy_inject", "KIRIKIRI": "kiri_inject", "GODOT": "godot_inject", "UNITY": "unity_inject"}
+
+
+def inject_engine(pr, entries, lap):
+    """Inject per engine, lalu kotak dialog diperiksa (kelebihan baris dipecah ke halaman/kotak berikutnya, atau dialog
+    yang tidak muat dicatat). -> jumlah file yang ditulis."""
+    info = None
+    if pr.engine in INJECT_ENGINE:
+        n = globals()[INJECT_ENGINE[pr.engine]](pr, entries, lap)
+        if pr.engine == "TYRANO":
+            info = dict(TYRANO_KOTAK_INFO)
+        elif pr.engine == "KIRIKIRI":
+            f = os.path.join(pr.kerja, "kag_kotak.json")
+            try:
+                info = baca_json(f) if os.path.exists(f) else None
+            except Exception:
+                info = None
+    else:
+        entries, lebar = bungkus_vn(entries, pr.engine)
+        if lebar:
+            print(f"Lebar baris dialog: ±{lebar} kolom menurut teks asli game; terjemahan dibungkus di spasi."
+                  + (f" {BUNGKUS_VN_INFO['dipecah']} dialog dipecah ke halaman berikutnya (lebih dari "
+                     f"{BUNGKUS_VN_INFO['baris']} baris)." if BUNGKUS_VN_INFO.get("dipecah") else ""))
+        n = VN_ENGINE[pr.engine]["inject"](pr, entries, lap)
+        info = dict(BUNGKUS_VN_INFO)
+    pr._tahap = "kotak"
+    try:
+        KOTAK_AKHIR[0] = periksa_kotak_inject(pr, entries, info)
+    except Exception:
+        catat_galat_diam()
+        KOTAK_AKHIR[0] = None
+    return n
+
+
+KOTAK_AKHIR = [None]
+
+
 def aksi_inject(pr, aktif=False):
     """aktif: None = semua bagian, list = hanya bagian itu, False (bawaan) = pakai pilihan terakhir (status_inject.json).
     Setiap Inject membangun ulang file game dari salinan ASLI + semua bagian aktif, memverifikasi hasilnya,
@@ -1256,28 +1294,10 @@ def aksi_inject(pr, aktif=False):
     if n_sintaks:
         print(f"[Pengaman] {n_sintaks} baris sintaks/kode game yang terjemahannya berbeda dari asli tidak disuntik "
               "(teks asli dipakai).")
-    if pr.engine == "TYRANO":
-        n = tyrano_inject(pr, entries, lap)
-    elif pr.engine in ("MV", "MZ"):
-        n = mv_inject(pr, entries, lap)
-    elif pr.engine == "RGSS":
-        n = rgss_inject(pr, entries, lap)
-    elif pr.engine == "RENPY":
-        n = renpy_inject(pr, entries, lap)
-    elif pr.engine == "KIRIKIRI":
-        n = kiri_inject(pr, entries, lap)
-    elif pr.engine == "GODOT":
-        n = godot_inject(pr, entries, lap)
-    elif pr.engine == "UNITY":
-        n = asisten_jalankan_inject(pr, entries, lap, unity_inject)
-    elif pr.engine in VN_ENGINE:
-        entries, lebar = bungkus_vn(entries, pr.engine)
-        if lebar:
-            print(f"Lebar baris dialog: ±{lebar} kolom menurut teks asli game; terjemahan dibungkus di spasi.")
-        n = VN_ENGINE[pr.engine]["inject"](pr, entries, lap)
-    else:
+    if pr.engine not in INJECT_ENGINE and pr.engine not in VN_ENGINE:
         print("Engine belum didukung.")
         return False
+    n = asisten_jalankan_inject(pr, entries, lap, inject_engine)
     if lolos and pr.engine in ("MV", "MZ"):
         nl = pasang_teks_lolos(pr, lolos, lap)
         if nl:

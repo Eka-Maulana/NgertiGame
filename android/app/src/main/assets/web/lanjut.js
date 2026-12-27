@@ -742,7 +742,7 @@ function asPanel(){
   const kartu=(k,i)=>{const st=ST[k.status]||ST.info;
     const tahap=(k.tahap||[]).map(t=>'<div class="asT '+esc(t.status||"belum")+'"><span class="l" aria-hidden="true">'+(LAMPU[t.status]||LAMPU.belum)+'</span><span><b>'+esc(t.nama)+'</b>'+(t.ket?'<span class="k">'+esc(t.ket)+'</span>':'')+'</span></div>').join("");
     const temuan=(k.temuan||[]).length?'<ul class="asTm">'+k.temuan.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':'';
-    const saran=(k.saran||[]).map((x,j)=>'<button class="btn asS" data-as="coba" data-k="'+i+'" data-i="'+j+'"><b>Coba: '+esc(x.judul)+'</b>'+(x.ket?'<span class="mut kecil">'+esc(x.ket)+'</span>':'')+'</button>').join("");
+    const saran=(k.saran||[]).map((x,j)=>'<button class="btn asS" data-as="coba" data-k="'+i+'" data-i="'+j+'"><b>'+(x.aksi?'Jalankan: ':'Coba: ')+esc(x.judul)+'</b>'+(x.ket?'<span class="mut kecil">'+esc(x.ket)+'</span>':'')+'</button>').join("");
     const resep=(k.resep_aktif||[]).length?'<div class="pesan ok" style="margin-top:8px">Dipakai untuk game ini: '+k.resep_aktif.map(x=>esc(x.judul)).join(", ")+
       '<div><button class="btn" data-as="batal" data-k="'+i+'" style="margin-top:6px">Kembali ke cara bawaan</button></div></div>':'';
     return '<div class="kartu asK '+esc(k.status||"info")+'">'+
@@ -754,7 +754,7 @@ function asPanel(){
         '<button class="btn" data-as="lapor" data-k="'+i+'">Laporkan kendala</button>'+
         '<button class="btn" data-as="hapus" data-k="'+i+'" aria-label="Hapus catatan ini">Hapus</button></div></div>'};
   const isi=mode+jalan+(ks.length?ks.map(kartu).join(""):
-    '<div class="kosong2"><div class="ilus"><div class="bulat"></div><span class="ikon">'+ik("asisten")+'</span></div><b>Belum ada catatan</b><p>Asisten bekerja otomatis untuk engine sulit (Unity).</p></div>')+
+    '<div class="kosong2"><div class="ilus"><div class="bulat"></div><span class="ikon">'+ik("asisten")+'</span></div><b>Belum ada catatan</b><p>Asisten bekerja otomatis untuk semua engine saat Ambil teks dan Masukkan ke game.</p></div>')+
     '<button class="btn lebar" data-as="atur" style="margin-top:10px">Atur asisten</button>';
   lembar("Asisten perbaikan",isi,el=>{
     el.querySelectorAll("[data-as]").forEach(b=>b.onclick=async()=>{

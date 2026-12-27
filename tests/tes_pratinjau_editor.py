@@ -34,9 +34,19 @@ for k, tl in enumerate(TL):
 vn = [{"file": "0.txt", "path": f"L{i}", "kind": "dialog",
        "original": "春香「おはよう、先輩！今日はいい天気ですね。\nどこへ行きますか」"} for i in range(25)]
 info_vn = P.info_pratinjau(types.SimpleNamespace(engine="NSCRIPTER"), {"engine": "NSCRIPTER", "entries": vn})
-assert info_vn == {"gaya": "vn", "lebar": P.lebar_vn(vn, P.KODE_NSCRIPTER)}, info_vn
-harap_vn = [P.bungkus_vn_teks(tl, info_vn["lebar"], P.KODE_NSCRIPTER).split("\n") for tl in TL[:3]]
+# NScripter punya kode pindah halaman (\): kelebihan baris dipecah ke halaman berikutnya, pratinjau ikut
+assert info_vn == {"gaya": "vn", "lebar": P.lebar_vn(vn, P.KODE_NSCRIPTER), "baris": 2, "pisah": "\\"}, info_vn
+def _hal_vn(tl):
+    b = P.bungkus_vn_teks(tl, info_vn["lebar"], P.KODE_NSCRIPTER).split("\n")
+    return [b[i:i + info_vn["baris"]] for i in range(0, len(b), info_vn["baris"])]
+harap_vn = [_hal_vn(tl) for tl in TL[:3]]
+# Inject memakai pemecah yang sama: kode \ di ujung baris terakhir tiap halaman (kecuali halaman terakhir)
+_pecah = P.vn_pecah_halaman(P.bungkus_vn_teks(TL[0], info_vn["lebar"], P.KODE_NSCRIPTER), info_vn["baris"], "\\")
+assert [len(h) for h in harap_vn[0]] == [2, 2] and _pecah.split("\n")[1].endswith("\\") and not _pecah.endswith("\\"), _pecah
+# engine yang membungkus sendiri: hanya ukuran isi kotak (untuk peringatan "tidak muat"), contoh < 30 -> None
 assert P.info_pratinjau(types.SimpleNamespace(engine="TWINE"), {"engine": "TWINE", "entries": vn}) is None
+info_tw = P.info_pratinjau(types.SimpleNamespace(engine="TWINE"), {"engine": "TWINE", "entries": vn * 2})
+assert info_tw["gaya"] == "umum" and info_tw["kap"] >= 40, info_tw
 kag = [{"file": "data/scenario/bab1.ks", "path": f"L{i}", "kind": "dialog",
         "original": "【春香】Good morning, senpai! The weather is really nice today.[r]\nWhere shall we go after school, "
                     "together?[r]\nLet us decide it" + " soon" * (i % 4) + ".[p][cm]"} for i in range(30)]
@@ -137,7 +147,7 @@ hasil = json.loads(r.stdout)
 for k, (h, j) in enumerate(zip(harap_rpgm, hasil["rpgm"])):
     assert h["lebar"] == j["lebar"] and h["kotak"] == j["kotak"], (k, h, j)
 for k, (h, j) in enumerate(zip(harap_vn, hasil["vn"])):
-    assert [h] == j["kotak"], (k, h, j)
+    assert h == j["kotak"], (k, h, j)
 assert hasil["ww"][0]["kotak"] == [[TL[0]]], hasil["ww"]
 for k, (h, j) in enumerate(zip(harap_kag, hasil["kag"])):
     assert h == j["kotak"], (k, h, j)

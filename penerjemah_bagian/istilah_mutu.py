@@ -152,6 +152,9 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
     "pendek": ("Terlalu pendek", "Mungkin ada bagian kalimat yang hilang."),
     "terpotong": ("Akhir kalimat terpotong", "Kalimat asli selesai dengan tanda baca, terjemahannya berhenti di tengah."),
     "sisa_ai": ("Sisa format AI", "Ada tulisan tambahan dari AI seperti <br>, nomor 'ID|' atau 'Berikut terjemahan'."),
+    "kotak": ("Tidak muat di kotak dialog", "Engine ini tidak bisa memindah kelebihan teks ke halaman berikutnya, "
+              "jadi baris bawahnya bisa keluar kotak dan tidak terbaca. Persingkat, atau jalankan QC terjemahan: "
+              "dialog ini dipersingkat AI otomatis."),
     "panjang": ("Terlalu panjang", "Bisa tidak muat di kotak dialog. Sering tidak apa-apa; cek sekilas saja."),
     "kode_rusak": ("Kode kontrol rusak", "Kode seperti \\C[2] berubah (spasi setelah \\, \\ hilang, atau ￥/＼ lebar). "
                    "Game bisa menampilkannya mentah. Samakan dengan teks asli."),
@@ -282,6 +285,12 @@ def mutu_kelompok(pr, maks=300):
         b = e.get("batas_ui")
         if b and t.strip() and t != o and panjang_terlihat(t) > b:
             tambah("ui", i, e, f"lebar {panjang_terlihat(t)}, muat {b}")
+    try:
+        for i, (n, maks, satuan) in sorted(daftar_meluber(data.get("engine") or pr.engine, es).items()):
+            tambah("kotak", i, es[i], f"{n} {satuan}, kotak muat ±{maks}")
+            bermasalah.add(i)
+    except Exception:
+        catat_galat_diam()
     _periksa_latar(pr, es, pola, hasil, ist)
     urut = list(JUDUL_MUTU)
     return {"kelompok": sorted(kel.values(), key=lambda g: urut.index(g["kode"]) if g["kode"] in urut else len(urut)),
