@@ -592,7 +592,25 @@ def status(folder):
             "diinject": P.sudah_terpasang(pr), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
             "ada_pengganti": _ada_berkas(P.folder_gambar(pr)), "rgss": pr.engine == "RGSS" or bool(re.search(r"xp|vx", pr.varian or "", re.I)),
             "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr), "gbr": _gbr_ringkas(pr),
-            "terhenti": _terhenti_aman(folder), "cek_bahasa": _cek_bahasa(pr)}
+            "terhenti": _terhenti_aman(folder), "cek_bahasa": _cek_bahasa(pr), "rapi_lama": _rapi_lama(pr)}
+
+
+def _rapi_lama(pr):
+    """Terjemahan dari versi lama: dirapikan sekali tanpa AI (kurung/kutip, ringkasan berisi penolakan); kalimat yang
+    isinya penolakan AI ditampilkan sebagai kartu di layar game -> {kurung, tolak} atau None."""
+    try:
+        d = P.rapikan_terjemahan_lama(pr)
+    except Exception:
+        P.catat_galat_diam()
+        return None
+    if not d or d.get("tutup") or not (d.get("tolak") or 0) > 0:
+        return None
+    return {"tolak": int(d.get("tolak") or 0), "kurung": int(d.get("kurung") or 0), "ringkasan": bool(d.get("ringkasan"))}
+
+
+def rapi_lama_tutup(folder):
+    P.catat_rapi_lama(_pr_data(folder), tutup=True)
+    return True
 
 
 def _cek_bahasa(pr):
@@ -3491,6 +3509,7 @@ _BOLEH = {"asisten_daftar": asisten_daftar, "asisten_baca": asisten_baca, "asist
 _BOLEH.update(alat_jelajah=alat_jelajah, alat_periksa=alat_periksa, alat_uji_format=alat_uji_format, alat_pindai=alat_pindai,
               alat_bandingkan=alat_bandingkan, alat_hex=alat_hex, alat_hex_cari=alat_hex_cari, alat_laporan_salin=alat_laporan_salin)
 _BOLEH.update(terhenti=terhenti, terhenti_akhir=terhenti_akhir, terhenti_lupakan=terhenti_lupakan)  # kartu Lanjutkan/Ulangi
+_BOLEH.update(rapi_lama_tutup=rapi_lama_tutup)  # kartu "kalimat berisi penolakan AI" (terjemahan versi lama)
 
 
 def panggil(nama, args_json="[]"):

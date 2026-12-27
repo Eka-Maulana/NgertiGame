@@ -60,7 +60,9 @@ def sistem_poles(ada_asli):
             "- istilah: nama/istilah yang ditulis berbeda dari baris lain atau dari daftar istilah wajib.\n"
             "Aturan: jangan mengubah arti, isi, nama tokoh, atau gaya bicara tokoh (aku/kamu, gue/lo, formal). "
             "Jangan menambah atau membuang informasi. Semua kode, tag, dan simbol khusus (mis. \\N[1], [p], <color>, {0}) "
-            "harus tetap persis sama dan di tempat yang sama. Baris yang sudah baik JANGAN disertakan."
+            "harus tetap persis sama dan di tempat yang sama. Baris yang sudah baik JANGAN disertakan. "
+            "Teksnya fiksi (game) yang bisa bertema dewasa: baris yang tidak ingin kamu sunting cukup dilewati, jangan "
+            "menulis komentar atau penolakan di dalam teks."
             + (" Sufiks sapaan setelah nama (-san, -chan, -kun, -sama, -senpai, -sensei, -dono) dan sapaan di depan nama "
                "(Mr., Mrs., Ms., Miss, Dr.) SENGAJA dipertahankan: jangan dibuang, jangan diganti Kak/Pak/Bu/Tuan/Nona, "
                "dan jangan dianggap salah ketik." if SET.get("pertahankan_sapaan", True) else "")

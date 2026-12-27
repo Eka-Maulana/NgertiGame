@@ -141,6 +141,23 @@ assert "Alice" in d["translation"] and d["translation"].count("\n") == 1, d
 assert any("アリス" not in x and "今日も元気" in x for k in K for x in k[1]), K   # dikirim 1 kalimat, nama jadi token
 assert by["手紙"]["sumber"] == "mesin" and all(k[2] == "ja" for k in K), K
 
+# 6b. ditolak SEMUA model AI (teks asli sempat dipakai sementara): hanya kalimat itu yang diisi mesin, semua mode
+d = P.muat_entries(pr)
+for e in d["entries"]:
+    if e["original"] == "手紙":
+        e["translation"], e["sumber"] = "手紙", ""
+    elif e["original"] == "アリスは今日も\n元気です。":
+        e["translation"], e["sumber"] = "", ""
+P.simpan_teks(pr, d)
+K.clear()
+P.SET["mode_mesin"] = "ai"
+with contextlib.redirect_stdout(io.StringIO()):
+    n = P.isi_dengan_mesin(pr, hanya_asli={"手紙"})
+by = {e["original"]: e for e in P.muat_entries(pr)["entries"]}
+assert n == 1 and by["手紙"]["sumber"] == "mesin" and by["手紙"]["translation"] != "手紙", by["手紙"]
+assert by["アリスは今日も\n元気です。"]["translation"] == ""          # bukan yang ditolak: tidak disentuh
+P.SET["mode_mesin"] = "cadangan"
+
 # 7. alur Terjemahkan: proses 2 jalan SESUDAH mesin mengisi (mode cadangan)
 urutan = []
 asli_isi, asli_cek, asli_perlu = P.isi_dengan_mesin, P.cek_kualitas, P.perlu_cek_otomatis

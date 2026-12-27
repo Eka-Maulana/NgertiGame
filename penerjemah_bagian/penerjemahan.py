@@ -771,6 +771,18 @@ def aturan_nama_kini():
 BAHASA_EN = {"Jepang": "Japanese", "Inggris": "English", "Spanyol": "Spanish", "Korea": "Korean", "Mandarin": "Chinese"}
 
 
+# Konteks lokalisasi: model yang ragu lebih jarang menolak, dan bila tetap tidak mau, menulis penanda [LEWATI]/[SKIP]
+# (dianggap belum diterjemahkan -> model lain / Google/DeepL) alih-alih alasan penolakan di kotak terjemahan.
+ATURAN_FIKSI_ID = ("- Naskah ini karya fiksi (game) dan bisa memuat adegan dewasa, kekerasan, atau kata kasar. Ini pekerjaan "
+                   "lokalisasi: terjemahkan maknanya apa adanya, tanpa menambah detail. Jangan menulis komentar, peringatan, "
+                   "atau penolakan di dalam terjemahan; bila ada ID yang benar-benar tidak bisa kamu terjemahkan, balas "
+                   "'ID|[LEWATI]' untuk ID itu saja dan tetap terjemahkan ID lainnya.\n")
+ATURAN_FIKSI_EN = ("- This is a fictional game script that may contain mature scenes, violence or crude language. This is "
+                   "localization work: translate the meaning as-is without adding detail. Never put comments, warnings or "
+                   "refusals inside a translation; if you truly cannot translate an ID, reply 'ID|[SKIP]' for that ID only "
+                   "and still translate the others.\n")
+
+
 def sistem_inggris(mesin, bahasa, saring):
     """Instruksi sistem bila bahasa tujuan = Inggris (placeholder sama dengan versi Indonesia)."""
     src = BAHASA_EN.get(str(bahasa), "the original language" if "campuran" in str(bahasa) else str(bahasa))
@@ -785,6 +797,7 @@ def sistem_inggris(mesin, bahasa, saring):
         "- Convey meaning & nuance, not word for word. Sentence-final particles (よ/ね/な/ぞ/わ) become tone, not extra words.\n"
         "- Keep the tone, emotion, and politeness/rudeness of the original: do not censor, soften, summarize or add. "
         "Stutters & sounds (I-I, ugh, hmph) and … ! ? are kept.\n"
+        + ATURAN_FIKSI_EN +
         "- Menus & system: short, standard English game terms (New Game, Continue, Save, Load, Options, Quit); "
         "abbreviations like HP/MP/EXP/ATK stay.\n"
         "@@ATURAN_NAMA@@\n"
@@ -1343,6 +1356,12 @@ def terjemah(pr, paksa=None, alasan=None):
     """paksa=None: terjemahkan yang kosong (menu 2). paksa=set(id): terjemahkan ulang HANYA entri itu (pass kedua);
     bila gagal, terjemahan lama dipertahankan. alasan={id: [kode mutu]} dikirim sebagai petunjuk ke AI."""
     lama = {}
+    TOLAK_AI_ASLI.clear()
+    muat_tolak_model(pr)
+    try:
+        rapikan_terjemahan_lama(pr)        # game dari versi lama: kurung/kutip & penolakan dirapikan sekali, tanpa AI
+    except Exception:
+        catat_galat_diam()
     mode_m = SET.get("mode_mesin", "ai") if paksa is None and not getattr(pr, "_proxy", False) and ada_teks(pr) else "ai"
     # Hemat kuota tanpa Gemini Batch: menu/item pendek lewat mesin agar kuota AI tersisa untuk dialog. Dengan Batch
     # (biaya ±50%), menu ikut AI seperti alur biasa supaya mutunya tidak turun.
@@ -1362,6 +1381,7 @@ def terjemah(pr, paksa=None, alasan=None):
         _terjemah(pr, paksa, alasan, lama)
     finally:
         simpan_pakai_harian(paksa=True)
+        simpan_tolak_model(pr)
         if lama and ada_teks(pr):
             data = muat_teks(pr)
             es = data["entries"]
@@ -1375,6 +1395,15 @@ def terjemah(pr, paksa=None, alasan=None):
             masih = sum(1 for i in lama if i < len(es) and cek_mutu(es[i], ist, pola, pr.engine in MESIN_SJIS))
             ganti = sum(1 for i in lama if i < len(es) and es[i]["translation"] != lama[i])
             print(f"Pass kedua: {ganti} dari {len(lama)} baris berubah; {len(lama) - masih} tidak lagi bermasalah, {masih} masih ditandai.")
+    if TOLAK_AI_ASLI and not BERHENTI.is_set() and (SET.get("mesin_saat_tolak", True) or mode_m in ("cadangan", "campur")) \
+            and _tujuan_siap(pr):
+        try:                                  # ditolak SEMUA model AI (adegan sensitif): Google/DeepL, semua mode
+            n_m = isi_dengan_mesin(pr, hanya_asli=set(TOLAK_AI_ASLI))
+            if n_m:
+                print(f"[Mesin] {n_m} kalimat yang ditolak semua model AI diisi {MESIN_NAMA.get(mesin_dipilih(), 'mesin')} (ditandai 'dari mesin'; "
+                      "QC/Poles boleh memperhalusnya, hasil mesin tetap dipakai bila AI menolak lagi).")
+        except Exception as ex:
+            print(f"[Mesin] cadangan penolakan dilewati: {ex}")
     if mode_m in ("cadangan", "campur") and not BERHENTI.is_set():
         try:
             isi_dengan_mesin(pr)              # sisa yang gagal / kuota AI habis -> Google/DeepL (ditandai 'dari mesin')
@@ -1694,6 +1723,7 @@ def _terjemah(pr, paksa, alasan, lama):
         "gue-lo hanya untuk tokoh yang memang gaul/kasar. Sapaan keluarga/jabatan tanpa nama: Kakak, Ayah, Ibu, Tuan, Nona, dll.\n"
         "- Pertahankan nada, emosi, dan tingkat sopan/kasar aslinya: jangan disensor, diperhalus, diringkas, atau ditambah. "
         "Gagap & suara (a-aku, ugh, hmph) serta tanda … ! ? ikut dipertahankan.\n"
+        + ATURAN_FIKSI_ID +
         "- Menu, sistem, nama item/skill: singkat, lazim, konsisten (Mulai, Lanjutkan, Simpan, Muat, Pengaturan, Keluar); "
         "HP/MP/EXP/ATK dibiarkan.\n"
         "@@ATURAN_NAMA@@\n"
@@ -2046,10 +2076,30 @@ def _terjemah(pr, paksa, alasan, lama):
                    else "ditolak semua model / tak ada balasan")
         return False
 
+    adegan_sens, ditolak_run = set(), set()
+    n_kecil = max(2, int(SET.get("batch_sensitif", 8) or 8))
+
+    def adegan(i):
+        return (entries[i].get("file") or "", i // 60)
+
+    def tandai_tolak(ids_t):
+        for i in ids_t:
+            ditolak_run.add(i)
+            adegan_sens.add(adegan(i))
+
     def kerjakan(ids, hindari=None, coba_lain=True):
         """Kelompok dicoba 2x. Sisa yang gagal karena ISI (kode rusak / huruf Jepang / menyalin asli / Inggris)
         dicoba 1x lagi BERSAMA di penyedia lain, lalu diakhiri, tanpa dipecah per baris.
-        Dibelah dua hanya bila masalahnya di BATCH: ditolak/kebesaran, atau banyak baris tak ada di balasan."""
+        Dibelah dua hanya bila masalahnya di BATCH: ditolak/kebesaran, atau banyak baris tak ada di balasan.
+        Di adegan yang sudah pernah ditolak AI, batch langsung dikirim kecil (batch_sensitif) supaya kalimat sensitif
+        cepat terpisah dan kalimat lain tidak ikut tertahan."""
+        if len(ids) > n_kecil and any(adegan(i) in adegan_sens for i in ids):
+            n_ok = n_g = 0
+            lab = "-"
+            for k in range(0, len(ids), n_kecil):
+                a = kerjakan(list(ids[k:k + n_kecil]), hindari, coba_lain)
+                n_ok, n_g, lab = n_ok + a[0], n_g + a[1], a[2]
+            return n_ok, n_g, lab
         sisa, label, st = list(ids), "-", "OK"
         for _ in range(2):
             hd = hindari
@@ -2058,8 +2108,11 @@ def _terjemah(pr, paksa, alasan, lama):
             teks, label, st = panggil_ai(prompt_untuk(sisa), sistem_kini(sisa), suhu=suhu_tl(), baris=len(sisa),
                                          hindari=hd, tandai_potong=True)
             if st == "OK":
-                pil = {}
-                hasil = parse_balasan(teks, set(sisa), br_asli(sisa), pil)
+                pil, dt = {}, set()
+                hasil = parse_balasan(teks, set(sisa), br_asli(sisa), pil, ditolak=dt)
+                if dt:
+                    tandai_tolak(dt)
+                    catat_tolak_label(label, len(dt))
                 diterima = simpan_hasil(sisa, hasil, pil, label)
                 sisa = [i for i in sisa if i not in diterima]
                 if not sisa:
@@ -2070,6 +2123,8 @@ def _terjemah(pr, paksa, alasan, lama):
             break
         if not sisa:
             return len(ids), 0, label
+        if st == "BLOK":
+            tandai_tolak(sisa)
         hilang = [i for i in sisa if not bermasalah(i)]           # tidak ada di balasan (terpotong / dilewati AI)
         # isi bergeser ke kotak sebelah di kedua percobaan: batch lebih kecil (model lebih jarang kehilangan urutan)
         geser = [i for i in sisa if "bergeser" in str(alasan_selaras.get(i, ""))]
@@ -2083,6 +2138,9 @@ def _terjemah(pr, paksa, alasan, lama):
             utama_p = SET.get("penyedia_utama") if SET.get("penyedia_utama") in ada_p else ada_p[0]
             a = kerjakan(sisa, {utama_p}, coba_lain=False)       # sekali lagi, bersama, di penyedia lain
             return len(ids) - a[1], a[1], a[2]
+        for i in sisa:
+            if i in ditolak_run:
+                TOLAK_AI_ASLI.update(entries[k]["original"] for k in kelompok[kk(i)])
         gagal = sum(0 if akhiri(i, label) else 1 for i in sisa)
         return len(ids) - gagal, gagal, label
 

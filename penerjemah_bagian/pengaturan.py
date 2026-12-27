@@ -89,6 +89,8 @@ DEFAULT = {
     "poles_baris_manual": False,  # Poles: ikut memoles baris yang sudah kamu betulkan sendiri (sumber manual)
     "unity_baca_per_bagian": True,  # Unity: bundle yang lebih besar dari memori HP dibaca per file aset di dalamnya
     "cek_kotak": True,
+    "mesin_saat_tolak": True,     # semua mode: kalimat yang ditolak SEMUA model AI diisi Google/DeepL (ditandai 'mesin')
+    "batch_sensitif": 8,          # sesudah ada penolakan, batch di adegan yang sama dikirim sekecil ini
     "qc_persingkat": True,        # QC terjemahan juga mempersingkat dialog yang tidak muat di kotak            # tandai dialog yang tidak muat di kotak (engine tanpa pemecah halaman)
     "toleransi_kotak": 1.15,      # kelonggaran terhadap dialog asli terpanjang game sebelum dianggap tidak muat
     "kag_pisah_bawaan": "[p][er]",  # KiriKiri KAG: pemisah halaman bila skrip game tidak memakai [p][cm]/[p][er] ("" = tidak dipecah)

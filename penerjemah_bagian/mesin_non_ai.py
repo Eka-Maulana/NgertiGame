@@ -673,7 +673,7 @@ def bantu_ai(pr, teks, konteks=None):
     return {"pilihan": out, "arti": str(j.get("arti") or "").strip()}
 
 
-def isi_dengan_mesin(pr, kind_pendek=False):
+def isi_dengan_mesin(pr, kind_pendek=False, hanya_asli=None):
     """Mode 'cadangan' (sesudah AI) atau 'campur' (sebelum AI, teks pendek menu/item/skill):
     baris kosong diisi mesin non-AI, ditandai sumber 'mesin' agar mudah dicek di editor. -> jumlah"""
     data = muat_entries(pr)
@@ -686,9 +686,12 @@ def isi_dengan_mesin(pr, kind_pendek=False):
     pilih = []
     for i, e in enumerate(es):
         o = e.get("original") or ""
+        if hanya_asli is not None and o not in hanya_asli:
+            continue                                 # hanya kalimat yang ditolak semua model AI
         tl = (e.get("translation") or "").strip()
         # baris yang AI salin apa adanya (belum diterjemahkan) juga diisi mesin pada mode cadangan
-        salinan = not kind_pendek and tl and tl == o.strip() and e.get("salin_ai") and perlu_ulang(e, pola)
+        salinan = not kind_pendek and tl and tl == o.strip() and (e.get("salin_ai") or hanya_asli is not None) \
+            and perlu_ulang(e, pola)                 # ditolak AI: teks asli sempat dipakai sementara
         if not o.strip() or (tl and not salinan) or e.get("dilewati") or e.get("lain") \
                 or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
                 or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):

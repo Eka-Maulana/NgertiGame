@@ -146,14 +146,54 @@ P.simpan_teks(pq, d)
 mesin_dipanggil = []
 _asli_mesin, _asli_mode = P.isi_dengan_mesin, P.SET.get("mode_mesin", "ai")
 P.terjemah = lambda pr, paksa=None, alasan=None: None              # semua model AI tetap menolak
-P.isi_dengan_mesin = lambda pr, kind_pendek=False: mesin_dipanggil.append(1) or 0
-P.SET["mode_mesin"] = "cadangan"
+P.isi_dengan_mesin = lambda pr, kind_pendek=False, hanya_asli=None: mesin_dipanggil.append(hanya_asli) or 0
+P.SET["mode_mesin"] = "ai"                                         # semua mode (mesin_saat_tolak)
 try:
     P.ulang_penolakan(pq)
 finally:
     P.terjemah, P.isi_dengan_mesin, P.SET["mode_mesin"] = asli_terjemah, _asli_mesin, _asli_mode
 assert mesin_dipanggil and P.muat_entries(pq)["entries"][7]["translation"] == ""   # kosong, bukan penolakan
+assert mesin_dipanggil[0] == {P.muat_entries(pq)["entries"][7]["original"]}, mesin_dipanggil
 ok("terjemahan berisi penolakan AI: Cek mutu 'Berisi penolakan AI', QC menerjemahkan ulang")
+
+# penanda [LEWATI]/[SKIP] dan penolakan per ID dicatat (adegan jadi "sensitif", model penolak dihitung)
+dt = set()
+hp = P.parse_balasan("1|Halo.\n2|[LEWATI]\n3|[SKIP]\n4|Maaf, saya tidak dapat menerjemahkan konten eksplisit.", {1, 2, 3, 4}, ditolak=dt)
+assert hp == {1: "Halo."} and dt == {2, 3, 4}, (hp, dt)
+assert "[LEWATI]" in P.ATURAN_FIKSI_ID and "[SKIP]" in P.ATURAN_FIKSI_EN
+# model yang sering menolak di game ini diurutkan paling belakang; statistik disimpan per game
+P.TOLAK_MODEL.clear()
+ca = {"prov": "gemini", "model": "a", "prio": 0}
+cb = {"prov": "gemini", "model": "b", "prio": 1}
+assert min([ca, cb], key=P._prio_tolak) is ca
+for _ in range(3):
+    P.catat_tolak_model(ca, True)
+P.catat_tolak_model(ca, False)
+assert P.model_sering_tolak(ca) and min([ca, cb], key=P._prio_tolak) is cb
+P.simpan_tolak_model(pq)
+P.TOLAK_MODEL.clear()
+P.muat_tolak_model(pq)
+assert P.TOLAK_MODEL["gemini:a"] == [3, 1]
+P.TOLAK_MODEL.clear()
+ok("penanda [LEWATI]/[SKIP], penolakan per ID dicatat, model yang sering menolak di game ini dipakai paling akhir")
+
+# game dari versi lama: dirapikan sekali tanpa AI, kalimat penolakan dihitung, Inject memakai teks asli
+d = P.muat_entries(pq)
+d["entries"][9]["translation"] = "Maaf, saya tidak dapat menerjemahkan konten seksual eksplisit ini."
+P.simpan_teks(pq, d)
+if os.path.exists(os.path.join(pq.kerja, "rapi_lama.json")):
+    os.remove(os.path.join(pq.kerja, "rapi_lama.json"))
+r1 = P.rapikan_terjemahan_lama(pq)
+assert r1["versi"] == P.RAPI_VERSI and r1["tolak"] >= 1, r1
+assert P.rapikan_terjemahan_lama(pq) == r1                      # sekali per versi: tidak dihitung ulang
+class _Lap:
+    def __init__(self):
+        self.alasan = []
+    def lewati(self, e, a):
+        self.alasan.append(a)
+lp = _Lap()
+assert P.terjemahan_valid(P.muat_entries(pq)["entries"][9], P.pola_engine(pq), lp) is None and "penolakan" in lp.alasan[0]
+ok("terjemahan versi lama dirapikan sekali tanpa AI; penolakan dihitung & tidak pernah ikut di-inject")
 
 # ringkasan sesudah Inject
 h = P.periksa_kotak_inject(pq, P.muat_entries(pq)["entries"])

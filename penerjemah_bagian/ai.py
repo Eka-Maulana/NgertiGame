@@ -474,7 +474,7 @@ class Kolam:
             utama = min(c["prio"] // 1000 for c in ada)
             siap_top = []
             if hanya is None and SET.get("satu_model", True):
-                c0 = min(ada, key=lambda x: x["prio"])
+                c0 = min(ada, key=_prio_tolak)          # model yang sering menolak di game ini: paling belakang
                 top = (c0["prov"], c0["model"])
                 siap_top = [c for c in siap if (c["prov"], c["model"]) == top]
                 if not siap_top and not self.prov_macet(c0["prov"]):
@@ -493,8 +493,8 @@ class Kolam:
                     return None, max(0.2, t_utama)
             if siap:
                 # Penyedia utama dulu; di dalamnya beberapa model teratas bergiliran agar beban terbagi rata
-                min_prio = min(c["prio"] for c in siap)
-                kandidat = siap_top or [c for c in siap if c["prio"] <= min_prio + 3]
+                min_prio = min(_prio_tolak(c) for c in siap)
+                kandidat = siap_top or [c for c in siap if _prio_tolak(c) <= min_prio + 3]
                 c = min(kandidat, key=lambda x: (x["fase"], x["busy"], x["last_used"]))
                 c["busy"] += 1
                 c["last_used"] = sekarang
@@ -1389,11 +1389,13 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         if st == "OK":
             if _tolak(teks, baris, skema is not None):
                 catat_galat(c, "menolak menerjemahkan")
+                catat_tolak_model(c, True)
                 blok = True
                 if c["prov"] == "gemini":
                     hindari.add("gemini")
                 continue
             kolam.sukses(c)
+            catat_tolak_model(c, False)
             if hasattr(kolam, "token_nyata"):
                 kolam.token_nyata(tok_masuk + taksir_token_kirim(teks))
             if teks.endswith(POTONG) and not tandai_potong:
@@ -1401,6 +1403,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             return teks, c["id"], "OK"
         if st == "BLOK":
             catat_galat(c, "diblok filter keamanan")
+            catat_tolak_model(c, True)
             blok = True
             if c["prov"] == "gemini":
                 hindari.add("gemini")
@@ -1514,12 +1517,68 @@ _RE_TOLAK_BARIS = re.compile(
     r"memenuhi permintaan|help with (?:this|that))", re.I)
 
 
+_RE_LEWATI = re.compile(r"^\s*\[(?:LEWATI|SKIP)\]\s*$", re.I)     # penanda dari prompt: "ID ini tidak bisa saya terjemahkan"
+TOLAK_MODEL = {}        # "prov:model" -> [ditolak, berhasil] untuk game yang sedang dikerjakan (kerja/tolak_model.json)
+TOLAK_AI_ASLI = set()   # teks asli yang ditolak semua model AI di proses ini -> cadangan Google/DeepL
+
+
+def _kunci_model(c):
+    return f"{c.get('prov')}:{c.get('model')}"
+
+
+def catat_tolak_model(c, tolak=True):
+    if not c:
+        return
+    v = TOLAK_MODEL.setdefault(_kunci_model(c), [0, 0])
+    v[0 if tolak else 1] += 1
+
+
+def catat_tolak_label(label, n=1):
+    """Penolakan di dalam balasan yang formatnya benar (satu/beberapa ID): dicatat ke model pemberi balasan."""
+    kol = globals().get("KOLAM")
+    for c in (getattr(kol, "kombinasi", None) or []):
+        if c.get("id") == label:
+            for _ in range(max(1, n)):
+                catat_tolak_model(c, True)
+            return
+
+
+def model_sering_tolak(c):
+    """Model yang di game ini sering menolak (>= 3 kali dan >= 20% balasannya): diurutkan paling belakang."""
+    t, ok = TOLAK_MODEL.get(_kunci_model(c), (0, 0))
+    return t >= 3 and t >= 0.2 * (t + ok)
+
+
+def _prio_tolak(c):
+    return c["prio"] + (600 if TOLAK_MODEL and model_sering_tolak(c) else 0)
+
+
+def muat_tolak_model(pr):
+    TOLAK_MODEL.clear()
+    try:
+        d = baca_json(os.path.join(pr.kerja, "tolak_model.json"))
+        for k, v in (d or {}).items():
+            if isinstance(v, list) and len(v) == 2:
+                TOLAK_MODEL[str(k)] = [int(v[0]), int(v[1])]
+    except Exception:
+        pass
+
+
+def simpan_tolak_model(pr):
+    if not TOLAK_MODEL:
+        return
+    try:
+        simpan_json(os.path.join(pr.kerja, "tolak_model.json"), TOLAK_MODEL)
+    except Exception:
+        pass
+
+
 def baris_penolakan(t):
     """Satu terjemahan yang isinya penolakan/komentar batasan AI, bukan terjemahan."""
     return bool(t and _RE_TOLAK_BARIS.search(t))
 
 
-def parse_balasan(teks, ids_valid, br=None, pilihan=None):
+def parse_balasan(teks, ids_valid, br=None, pilihan=None, ditolak=None):
     """Urai balasan 'ID|terjemahan'. Baris tanpa ID dianggap lanjutan (<BR>) ID sebelumnya, KECUALI:
     - tampak seperti komentar/format AI (Catatan:, ```, **, ---) -> diabaikan sampai ID berikutnya;
     - berawalan ID yang tidak ada di batch (dikarang AI) -> diabaikan sampai ID berikutnya;
@@ -1554,7 +1613,15 @@ def parse_balasan(teks, ids_valid, br=None, pilihan=None):
             hasil[k] = m.group(2).strip()
             if pilihan is not None:
                 pilihan[k] = m.group(1).upper() if len(m.group(1)) == 1 else "baru"
-    # penolakan AI di dalam satu ID: dianggap belum diterjemahkan (diulang / dialihkan ke model lain atau mesin)
-    return {k: v for k, v in hasil.items() if v.strip() and k not in tolak and not baris_penolakan(v)}
+    # penolakan AI di dalam satu ID (atau penanda [LEWATI]): dianggap belum diterjemahkan (diulang / model lain / mesin)
+    out = {}
+    for k, v in hasil.items():
+        if _RE_LEWATI.match(v) or baris_penolakan(v):
+            if ditolak is not None:
+                ditolak.add(k)
+            continue
+        if v.strip() and k not in tolak:
+            out[k] = v
+    return out
 
 

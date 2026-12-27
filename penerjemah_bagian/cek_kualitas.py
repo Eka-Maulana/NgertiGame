@@ -942,13 +942,22 @@ def ulang_penolakan(pr):
     simpan_teks(pr, data)
     terjemah(pr, paksa=set(ids), alasan={i: ["terjemahan sebelumnya berupa penolakan AI; terjemahkan kalimat fiksi ini "
                                               "apa adanya dengan bahasa yang wajar, tanpa komentar"] for i in ids})
-    if SET.get("mode_mesin", "ai") in ("cadangan", "campur") and not BERHENTI.is_set():
+    baru = muat_entries(pr)["entries"]
+    tetap = {baru[i]["original"] for i in ids if not (baru[i].get("translation") or "").strip()
+             or baru[i]["translation"] == baru[i]["original"] or baris_penolakan(baru[i]["translation"])}
+    if tetap and (SET.get("mesin_saat_tolak", True) or SET.get("mode_mesin", "ai") in ("cadangan", "campur")) \
+            and not BERHENTI.is_set():
         try:                                             # tetap ditolak semua model AI: Google/DeepL (ditandai 'mesin')
-            isi_dengan_mesin(pr)
+            isi_dengan_mesin(pr, hanya_asli=tetap)
         except Exception as ex:
             print(f"  [QC] cadangan mesin dilewati: {ex}")
     baru = muat_entries(pr)["entries"]
-    beres = sum(1 for i in ids if (baru[i].get("translation") or "").strip() and not baris_penolakan(baru[i]["translation"]))
+    beres = sum(1 for i in ids if (baru[i].get("translation") or "").strip() and not baris_penolakan(baru[i]["translation"])
+                and baru[i]["translation"] != baru[i]["original"])
+    try:
+        catat_rapi_lama(pr, tolak=len(ids) - beres)
+    except Exception:
+        pass
     print(f"  [QC] {beres} dari {len(ids)} sekarang terjemahan biasa"
           + (f"; {len(ids) - beres} masih kosong (isi sendiri di editor, atau coba lagi saat model lain tersedia)." if beres < len(ids) else "."))
     return beres
@@ -975,6 +984,10 @@ def jalankan_qc(pr, ulang=False):
         print(f"  [Info] {kosong} baris belum diterjemahkan tidak ikut dicek (jalankan Terjemahkan untuk mengisinya).")
     if not cek_aktif():
         print("  [Info] Cek kualitas otomatis sesudah Terjemahkan sedang mati di Pengaturan; menu ini tetap menjalankannya.")
+    try:
+        rapikan_terjemahan_lama(pr)               # game dari versi lama: kurung/kutip & ringkasan dirapikan sekali
+    except Exception:
+        catat_galat_diam()
     try:
         n_t = ulang_penolakan(pr)                 # terjemahan lama yang isinya penolakan AI: diterjemahkan ulang dulu
     except KeyboardInterrupt:

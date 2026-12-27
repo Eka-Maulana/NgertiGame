@@ -246,6 +246,71 @@ def _periksa_latar(pr, es, pola, hasil, ist):
     threading.Thread(target=kerja, daemon=True, name="periksa").start()
 
 
+RAPI_VERSI = 1          # naikkan bila ada perbaikan otomatis baru untuk terjemahan buatan versi lama
+
+
+def _file_rapi(pr):
+    return os.path.join(pr.kerja, "rapi_lama.json")
+
+
+def rapikan_kurung_semua(es):
+    """Kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI. Terjemahan buatanmu sendiri tidak disentuh."""
+    n = 0
+    for e in es:
+        t = e.get("translation") or ""
+        if t.strip() and t != e.get("original") and e.get("sumber") != "manual":
+            b = jaga_kurung_jp(e.get("original") or "", t)
+            if b != t:
+                e["translation"] = b
+                n += 1
+    return n
+
+
+def hitung_penolakan(es):
+    return sum(1 for e in es if baris_penolakan(e.get("translation") or "") and not baris_penolakan(e.get("original") or "")
+               and e.get("sumber") != "manual")
+
+
+def catat_rapi_lama(pr, **isi):
+    f = _file_rapi(pr)
+    d = baca_json(f) if os.path.exists(f) else {}
+    d.update(isi)
+    simpan_json(f, d)
+    return d
+
+
+def rapikan_terjemahan_lama(pr, paksa=False):
+    """Game yang diterjemahkan dengan versi lama: sekali per RAPI_VERSI, tanpa AI dan tanpa kuota:
+    kurung/kutip tepi dipulihkan, ringkasan cerita berisi penolakan dibersihkan, dan kalimat yang isinya penolakan AI
+    dihitung (diperbaiki lewat QC terjemahan; saat Inject teks aslinya yang dipakai). -> {kurung, tolak, ...} atau None."""
+    f = _file_rapi(pr)
+    d = baca_json(f) if os.path.exists(f) else {}
+    if not paksa and d.get("versi") == RAPI_VERSI:
+        return d
+    if not ada_teks(pr):
+        return None
+    data = muat_entries(pr)
+    if not data:
+        return None
+    es = data["entries"]
+    n_k = rapikan_kurung_semua(es)
+    if n_k:
+        simpan_teks(pr, data)
+    try:
+        ring = bersihkan_ringkasan_tolak(pr)
+    except Exception:
+        ring = False
+    n_t = hitung_penolakan(es)
+    d = {"versi": RAPI_VERSI, "kurung": n_k, "tolak": n_t, "ringkasan": bool(ring), "tutup": False,
+         "waktu": time.strftime("%Y-%m-%d %H:%M")}
+    simpan_json(f, d)
+    if n_k or n_t or ring:
+        print(f"[Rapikan] Terjemahan lama: {n_k} kurung/kutip dipulihkan"
+              + (", ringkasan cerita berisi penolakan AI dibersihkan" if ring else "")
+              + (f"; {n_t} kalimat berisi penolakan AI (jalankan QC terjemahan untuk menerjemahkannya ulang)." if n_t else "."))
+    return d
+
+
 def mutu_kelompok(pr, maks=300):
     """Hasil cek mutu per kategori untuk ditampilkan (ruang Cek mutu di aplikasi). periksa.txt diperbarui di latar."""
     data = muat_entries(pr)
@@ -253,15 +318,7 @@ def mutu_kelompok(pr, maks=300):
         return None
     es = data["entries"]
     pola, ist = pola_engine(pr), baca_istilah(pr)
-    n_rapi = 0
-    for e in es:                                   # kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI
-        t = e.get("translation") or ""
-        if t.strip() and t != e.get("original") and e.get("sumber") != "manual":
-            b = jaga_kurung_jp(e.get("original") or "", t)
-            if b != t:
-                e["translation"] = b
-                n_rapi += 1
-    if n_rapi:
+    if rapikan_kurung_semua(es):                   # kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI
         simpan_teks(pr, data)
     tandai_lain(es, pola)
     hasil = hasil_mutu_entri(pr, es, pola, ist)
