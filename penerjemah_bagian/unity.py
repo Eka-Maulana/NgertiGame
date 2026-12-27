@@ -95,8 +95,16 @@ def cek_memori_bundle(paths):
         sz = sum(os.path.getsize(p) for p in paths)
     except OSError:
         return None
-    isi = unity_ukuran_isi(paths[0]) if len(paths) == 1 else None
-    butuh = sz + (isi if isi is not None else sz * 3)          # file + isi yang dibuka (tanpa kepala: perkiraan)
+    try:
+        with open(paths[0], "rb") as fh:
+            bundle = fh.read(16).startswith(TANDA_BUNDLE)
+    except OSError:
+        bundle = True
+    if not bundle:                     # file aset biasa (sharedassets, resources.assets, level1): tidak dibuka/diurai
+        butuh = sz + sz // 4           # ulang, cukup isi file + sedikit untuk objek; dulu x4 -> salah dilewati
+    else:
+        isi = unity_ukuran_isi(paths[0]) if len(paths) == 1 else None
+        butuh = sz + (isi if isi is not None else sz * 3)      # file + isi yang dibuka (tanpa kepala: perkiraan)
     if butuh < 64 << 20:
         return None
     ada = memori_tersedia()

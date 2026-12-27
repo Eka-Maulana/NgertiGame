@@ -99,6 +99,18 @@ with open(besar, "wb") as fh:
 k = P.cek_memori_bundle([besar])
 assert k and k[0] >= 80 << 20 and k[1] == 50 << 20, k
 assert P.cek_memori_bundle([f_bun]) is None, "bundle kecil tidak diperiksa"
+# file aset biasa (bukan bundle) 80 MB: butuh ~100 MB, bukan 4x (dulu 320 MB -> salah dilewati)
+aset = os.path.join(R, "sharedassets1.assets")
+with open(aset, "wb") as fh:
+    fh.truncate(80 << 20)
+P.memori_tersedia = lambda: 150 << 20
+assert P.cek_memori_bundle([aset]) is None, P.cek_memori_bundle([aset])
+P.memori_tersedia = lambda: 90 << 20
+assert P.cek_memori_bundle([aset]), "aset biasa yang tetap melebihi memori dilewati"
+with open(besar, "r+b") as fh:
+    fh.write(b"UnityFS\0")
+P.memori_tersedia = lambda: 150 << 20
+assert P.cek_memori_bundle([besar]), "bundle tanpa kepala terbaca: perkiraan isi 3x"
 P.memori_tersedia = lambda: 4 << 30
 assert P.cek_memori_bundle([besar]) is None
 P.SET["unity_cek_memori"] = False
