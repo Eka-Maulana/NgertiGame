@@ -94,6 +94,12 @@ if node:
     assert not dobel, f"fungsi ada di index.html dan lanjut.js sekaligus: {dobel}"
     assert 'OCT.aset("lanjut.js")' in halaman and "fun aset(nama: String)" in open(os.path.join(
         AKAR, "android", "app", "src", "main", "java", "com", "oneclick", "translate", "Jembatan.kt"), encoding="utf-8").read()
+    assert '$("setLapor").onclick=bukaLapor' in halaman and 'template:"1_bug.yml"' in halaman and 'id="crashLapor"' in halaman
+    templat = open(os.path.join(AKAR, ".github", "ISSUE_TEMPLATE", "1_bug.yml"), encoding="utf-8").read()
+    for kolom in ("versi", "tempat", "game", "langkah", "log"):            # nama kolom yang diisi tautan Laporkan kendala
+        assert re.search(r"\bid: " + kolom + r"\b", templat) and kolom + ":" in halaman, kolom
+    assert '"Aplikasi Android"' in templat
+    print("  ok: Laporkan kendala mengisi kolom formulir bug GitHub yang ada")
     print(f"  ok: lanjut.js sah; {len(rintisan)} rintisan di index.html cocok dengan fungsinya")
     # pembaruan: rilis yang lebih baru tapi APK-nya belum terlampir (build tag masih jalan) tidak boleh dilaporkan
     # sebagai "sudah versi terbaru" (dulu begitu, jadi pengguna 1.3.1 tidak tahu 1.3.2 sedang disiapkan)

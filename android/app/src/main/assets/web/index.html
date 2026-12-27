@@ -770,6 +770,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <button class="li" id="setLanjut"><span class="ikon ab" data-ik="tune"></span><span class="t"><b>Pengaturan lanjutan</b><span>Cara bungkus baris, kamus, bahasa sumber, dll. Untuk pengguna mahir.</span></span></button>
     <button class="li" id="setUpdate"><span class="ikon hj" data-ik="pasang"></span><span class="t"><b>Pembaruan aplikasi</b><span id="setUpdateKet">Cek versi terbaru dan pasang langsung dari aplikasi.</span></span></button>
     <button class="li" id="setCrash" style="display:none"><span class="ikon ab" data-ik="info"></span><span class="t"><b>Catatan crash</b><span id="setCrashKet">Aplikasi pernah tertutup tiba-tiba</span></span></button>
+    <button class="li" id="setLapor"><span class="ikon hj" data-ik="info"></span><span class="t"><b>Laporkan kendala</b><span>Buat laporan di halaman GitHub NgertiGame (perlu akun GitHub gratis): versi, HP, dan crash terakhir sudah terisi.</span></span></button>
     <button class="li" id="setLog"><span class="ikon ab" data-ik="bagi"></span><span class="t"><b>Kirim log</b><span>Kumpulkan catatan error untuk laporan masalah (API key tidak ikut), lalu bagikan.</span></span></button>
     <button class="li" id="setBaru"><span class="ikon hj" data-ik="info"></span><span class="t"><b>Apa yang baru</b><span>Perubahan fitur di rilis terbaru dan cara memakainya.</span></span></button>
     <button class="li" id="setPanduan"><span class="ikon hj" data-ik="help"></span><span class="t"><b>Panduan untuk pemula</b><span>Panduan bergambar: fitur, fungsi, dan cara memakainya.</span></span></button>
@@ -1094,6 +1095,7 @@ const FITUR=[
  {id:"kunci",ik:"kunci",w:"ab",nama:"Pencari Kunci enkripsi",jalur:"Pengaturan",ket:"Cari & uji kunci enkripsi game; mode mendalam memecah kunci AES Godot/Unreal dari exe.",kata:"kunci key enkripsi encryption dekripsi decrypt aes xor rpa unity godot unreal kirikiri xp3 siglus catsystem rpg maker sandi password",aksi:()=>bukaKunci()},
  {id:"porting",ik:"android",w:"hj",nama:"Porting game PC ke Android",jalur:"Pengaturan",ket:"Periksa apakah game Godot, LÖVE, Ren'Py, RPG Maker, dll. bisa jadi APK, lalu buat APK dengan tombol layar.",kata:"porting android apk godot love love2d renpy ren'py visual novel pc tombol layar kontrol",aksi:()=>bukaPorting()},
  {id:"kunci",ik:"kunci",w:"or",nama:"API key AI",jalur:"Pengaturan",ket:"Tempel key Gemini, Groq, atau OpenRouter (gratis).",kata:"api key gemini groq openrouter kunci",aksi:()=>{keTab("tSet");bukaKelSet(0,true)}},
+ {id:"lapor",ik:"info",w:"hj",nama:"Laporkan kendala",jalur:"Pengaturan",ket:"Buat laporan masalah di GitHub NgertiGame; versi, HP, dan crash terakhir sudah terisi.",kata:"lapor laporan bug kendala masalah error crash github issue keluhan",aksi:()=>bukaLapor()},
  {id:"cek",ik:"sinyal",w:"hj",nama:"Cek koneksi AI",jalur:"Pengaturan",ket:"Uji apakah key dan model AI berfungsi.",kata:"cek koneksi kuota model",aksi:()=>jalankan("cek_ai",null,"Cek koneksi AI")},
  {id:"mutu",ik:"sinyal",w:"hj",nama:"Uji mutu AI",jalur:"Pengaturan",ket:"Satu terjemahan kecil per penyedia: cek balasan lengkap dan kode game utuh.",kata:"uji mutu kualitas penyedia",aksi:()=>jalankan("uji_mutu_ai",null,"Uji mutu AI")},
  {id:"panduan",ik:"help",w:"ab",nama:"Panduan pemula",jalur:"Pengaturan",ket:"Penjelasan cara memakai langkah demi langkah.",kata:"panduan bantuan help cara",aksi:()=>bukaPanduan()}
@@ -2332,11 +2334,44 @@ function jamTglCrash(ms){const t=new Date(ms),p=n=>String(n).padStart(2,"0");ret
 function bukaCrash(){const d=crashDaftar();
   lembar("Catatan crash",'<p class="mut kecil" style="margin:0 0 10px">Dicatat otomatis saat aplikasi tertutup tiba-tiba. Isinya hanya log teknis (tanpa API key) dan tidak dikirim ke mana pun kecuali kamu menekan Kirim.</p>'+
     (d.length?d.map(x=>'<div class="crB"><span style="min-width:0;flex:1"><b>'+esc((j=>j.charAt(0).toUpperCase()+j.slice(1))(JENIS_CRASH[x.jenis]||x.jenis))+'</b> <span class="mut kecil">'+jamTglCrash(x.waktu)+'</span><br><span class="mut kecil" style="overflow-wrap:anywhere">'+esc(x.ringkas||"")+'</span></span><button class="ib" data-ch="'+esc(x.nama)+'" aria-label="Hapus catatan ini">'+ik("hapus",20)+'</button></div>').join(""):'<p class="mut">Belum ada catatan.</p>')+
-    '<div class="baris" style="margin-top:12px"><button class="btn p" id="crashKirim">Kirim catatan</button><button class="btn" id="crashHapusSemua">Hapus semua</button></div>',
+    '<div class="baris" style="margin-top:12px"><button class="btn p" id="crashKirim">Kirim catatan</button><button class="btn" id="crashLapor">Laporkan</button><button class="btn" id="crashHapusSemua">Hapus semua</button></div>',
     el=>{el.querySelectorAll("[data-ch]").forEach(b=>b.onclick=()=>{try{OCT.crashHapus(b.getAttribute("data-ch"))}catch(e){}rCrash();bukaCrash()});
       const k=el.querySelector("#crashKirim");if(k) k.onclick=()=>{tutupLembar();kirimLog()};
+      const l=el.querySelector("#crashLapor");if(l) l.onclick=()=>{tutupLembar();bukaLapor()};
       const h=el.querySelector("#crashHapusSemua");if(h) h.onclick=async()=>{if(await tanya("Hapus semua catatan crash?",{ok:"Hapus",bahaya:true})){try{OCT.crashHapus("")}catch(e){}rCrash();tutupLembar();pesan("Catatan crash dihapus")}}})}
 $("setCrash").onclick=bukaCrash;
+/** Laporkan kendala: formulir laporan bug di GitHub Issues (.github/ISSUE_TEMPLATE/1_bug.yml) yang sudah terisi
+ *  versi aplikasi, HP, game, dan crash terakhir. File log tidak bisa ikut lewat tautan: disimpan dulu lewat Kirim log
+ *  lalu dilampirkan di formulir. Laporan GitHub terbuka untuk umum, jadi isinya hanya yang ditulis/dicentang pengguna. */
+function infoLapor(sertakan){
+  const b=["Versi aplikasi: "+versiKini()+(S.info&&S.info.versi?" · penerjemah "+S.info.versi:"")];
+  if(sertakan){let h={};try{h=OCT.infoHp?JSON.parse(OCT.infoHp()):{}}catch(e){}
+    if(h.model) b.push("HP: "+[h.merek,h.model].filter(Boolean).join(" ")+" · Android "+(h.android||"?")+" (SDK "+(h.sdk||"?")+") · "+(h.abi||"").split(",")[0]);
+    const c=crashDaftar()[0];if(c) b.push("Crash terakhir: "+(JENIS_CRASH[c.jenis]||c.jenis)+", "+jamTglCrash(c.waktu)+(c.ringkas?" · "+String(c.ringkas).slice(0,300):""))}
+  return b.join("\n");
+}
+function urlLapor(o){
+  const q=new URLSearchParams({template:"1_bug.yml",title:"[Aplikasi] "+((o.teks||"").split("\n")[0].slice(0,70)||"Kendala di aplikasi"),
+    versi:versiKini(),tempat:"Aplikasi Android",game:o.game||"",langkah:(o.teks||"").slice(0,3000),
+    log:infoLapor(o.info)+"\n\n(Lampirkan di sini file ZIP dari Kirim log.)"});
+  return REPO+"/issues/new?"+q.toString();
+}
+function bukaLapor(){
+  const g=(S.games||[]).slice().sort((a,b)=>(b.folder===S.game)-(a.folder===S.game));
+  lembar("Laporkan kendala",'<div class="pesan am">Laporan dibuat di halaman GitHub NgertiGame dan <b>bisa dibaca semua orang</b>. Perlu akun GitHub (gratis). Jangan menulis API key, email, atau data pribadi.</div>'+
+    '<label class="mut kecil">Game (bila terkait)</label><select class="isian" id="lpGame"><option value="">Tidak terkait game tertentu</option>'+
+      g.map(x=>'<option value="'+esc(x.nama+(x.engine?" · "+x.engine:""))+'"'+(x.folder===S.game?" selected":"")+'>'+esc(x.nama)+'</option>').join("")+'</select>'+
+    '<label class="mut kecil">Apa yang terjadi?</label><textarea class="isian" id="lpTeks" style="min-height:96px;font:15px/1.5 inherit;font-family:inherit" placeholder="1. Tekan Terjemahkan&#10;2. Proses berhenti di 40%&#10;3. Muncul pesan &quot;…&quot;"></textarea>'+
+    '<label class="sakelar"><input type="checkbox" id="lpInfo" checked><span>Sertakan info HP &amp; crash terakhir</span></label>'+
+    '<div class="mut kecil" id="lpPratinjau" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 10px"></div>'+
+    '<div class="mut kecil" style="margin-bottom:8px">Log membantu menemukan penyebabnya: tekan <b>Simpan log</b> dan simpan ZIP-nya di HP, lalu lampirkan di kolom Log pada formulir.</div>'+
+    '<div class="baris"><button class="btn" id="lpLog">Simpan log</button><button class="btn p" id="lpBuka">Buka formulir di GitHub</button></div>',
+    el=>{const pv=()=>{el.querySelector("#lpPratinjau").textContent=infoLapor(el.querySelector("#lpInfo").checked)};pv();
+      el.querySelector("#lpInfo").onchange=pv;
+      el.querySelector("#lpLog").onclick=()=>kirimLog();
+      el.querySelector("#lpBuka").onclick=()=>{const u=urlLapor({game:el.querySelector("#lpGame").value,teks:el.querySelector("#lpTeks").value.trim(),info:el.querySelector("#lpInfo").checked});
+        if(OCT.bukaTautan) OCT.bukaTautan(u); else window.open(u,"_blank")}})}
+$("setLapor").onclick=bukaLapor;
 /** Aplikasi tertutup tiba-tiba di sesi lalu (CatatanCrash.kt mencatatnya): tawarkan kirim catatan, sekali per kejadian. */
 const JENIS_CRASH={aplikasi:"galat aplikasi",native:"crash di kode native",python:"crash di mesin Python",tampilan:"tampilan (WebView) berhenti",
   macet:"aplikasi tidak merespons",memori:"memori HP penuh",daya:"pemakaian daya berlebihan",gagalmulai:"gagal memulai"};
