@@ -252,6 +252,8 @@ def analisis_awal(pr, entries, bahasa, mode="tanya", istilah_bahan=None):
               f"dan istilah khusus yang berulang beserta padanannya dalam {nama_tujuan()}\n"
               "TOKOH:\n"
               "nama asli -> penulisan Latin (Romaji Hepburn tanpa makron, JANGAN diartikan: 桜 -> Sakura) | gender | panggilan & gaya bicara (aku-kamu / gue-lo / formal; sifat singkat)\n"
+              + ("(Game Jepang: nama berhuruf kanji dibaca dengan bacaan JEPANG, bukan pinyin Mandarin: 天野 -> Amano, "
+                 "小雪 -> Koyuki, bukan Tianye/Xiaoxue.)\n" if "Jepang" in str(bahasa) else "") +
               "(satu baris per tokoh bernama, maks 25. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
               "Tanpa basa-basi, tanpa markdown.\n\n"
               + (("DAFTAR ISTILAH GAME (nama/item/skill asli, bahan untuk mengenali tokoh & istilah; belum diterjemahkan):\n"

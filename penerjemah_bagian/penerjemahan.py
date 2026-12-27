@@ -61,7 +61,16 @@ def deteksi_bahasa_teks(teks):
     if HANGUL.search(t):
         return "Korea"
     if JP.search(t):
-        return "Mandarin" if SET.get("bahasa_sumber") == "Mandarin" or ZH_SEDERHANA.search(t) else "Jepang"
+        if SET.get("bahasa_sumber") == "Mandarin" or ZH_SEDERHANA.search(t):
+            return "Mandarin"
+        han = len(JP.findall(t))
+        # tanpa kana: kalimat Jepang hampir selalu berkana, jadi huruf khas tradisional berarti Mandarin. Huruf yang juga
+        # dipakai di Jepang (誰 給 還 個 過) baru dihitung bila ada dua atau lebih (nama/kata tunggal tidak terkena)
+        zt = ZH_TRADISIONAL.findall(t)
+        khas = [c for c in zt if c not in "誰給還個過"]
+        if han >= 3 and (khas or len(zt) >= 2):
+            return "Mandarin"
+        return "Jepang"
     if AKSARA_LAIN.search(t):
         return "lain"
     kata = re.findall(r"[A-Za-z\u00c0-\u00ff']+", t.lower())
@@ -315,7 +324,7 @@ def deteksi_bahasa(entries):
     if not teks:
         return "campuran"
     ko = sum(1 for t in teks if HANGUL.search(t) and not KANA.search(t))
-    zh = sum(1 for t in teks if ZH_SEDERHANA.search(t) and not KANA.search(t))
+    zh = sum(1 for t in teks if not KANA.search(t) and JP.search(t) and deteksi_bahasa_teks(t) == "Mandarin")
     if max(ko, zh) / len(teks) > 0.3:
         return "Korea" if ko >= zh else "Mandarin"
     jp = sum(1 for t in teks if JP.search(t))
@@ -544,7 +553,8 @@ def bersihkan_gema(entries, pola=None, nama=()):
 
 ATURAN_NAMA = {
     "romaji": ("- NAMA (orang, tempat, kelompok, nama panggilan): JANGAN diartikan maknanya. Nama berhuruf Jepang ditulis "
-               "dengan alfabet Latin (Romaji Hepburn, tanpa tanda makron: Ōta -> Ota, Yūki -> Yuki), mis. 桜 -> Sakura, 田中 -> Tanaka, "
+               "dengan alfabet Latin (Romaji Hepburn, tanpa tanda makron: Ōta -> Ota, Yūki -> Yuki), mis. 桜 -> Sakura, 田中 -> Tanaka, 天野 -> Amano "
+               "(bacaan Jepang, bukan pinyin Mandarin), "
                "agar pemain umum tahu cara memanggilnya. Nama yang sudah berhuruf Latin dibiarkan. @@SAPAAN@@ Ikuti glosarium/istilah wajib bila ada. "
                "Berlaku juga untuk nama BENDA & kemampuan (item, skill, sihir/magic, senjata, armor, status, kelas, jurusan): "
                "jangan diartikan; yang Jepang ditulis Romaji (ポーション -> Potion/Poshon sesuai lafal, 火炎 -> Kaen), yang sudah Latin dibiarkan. "

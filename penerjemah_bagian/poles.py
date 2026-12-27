@@ -33,7 +33,16 @@ def baris_dipoles(e, sumber_tujuan):
         return None
     if e.get("sumber") == "manual" and not SET.get("poles_baris_manual", False):
         return None                    # sudah kamu betulkan sendiri (editor / Cek mutu): tidak ditimpa AI
+    if e.get("lain") or e.get("tanda") == "kunci":
+        return None                    # bahasa lain / dibiarkan asli: bukan teks yang diterjemahkan
     asli = (e.get("original") or "").strip()
+    if asli and sumber_tujuan and deteksi_bahasa_teks(asli) in ("Jepang", "Korea", "Mandarin", "lain") \
+            and not (e.get("translation") or "").strip():
+        return None                    # game berbahasa tujuan: baris Jepang/Cina/Korea tanpa terjemahan bukan untuk dipoles
+    b = SET.get("bahasa_sumber")
+    if asli and not sumber_tujuan and SET.get("saring_bahasa") and b in BAHASA_SUMBER and b != bahasa_tujuan() \
+            and not e.get("bukan_lain") and jelas_bukan_sumber(asli, b):
+        return None                    # bahasa asal disaring: baris berbahasa lain (mis. Cina di game Jepang) tidak dipoles
     tl = (e.get("translation") or "").strip()
     if sumber_tujuan:
         return e.get("translation") if tl else (e.get("original") if asli else None)

@@ -637,4 +637,22 @@ st_b = P._muat_status_poles(pr_b, es_b, dlg_b, False)
 assert st_b["baris"].get(P._kunci_baris(es_b[dlg_b[1]])) == P._sidik_baris(P.baris_dipoles(es_b[dlg_b[1]], False)), \
     "baris yang dikembalikan tidak langsung dipoles lagi"
 ok("Batalkan hasil poles yang bermasalah: temuan baru & perbaikan sendiri yang tertimpa dikembalikan, yang membaik tetap")
+# Poles mengikuti penyaringan bahasa: baris bahasa lain tidak dipoles
+e_l = P.entri("a.ks", "1", "我們這裡沒有人會來的", "dialog")
+e_l["translation"] = "Tidak ada yang akan datang ke sini"
+e_j = dict(P.entri("a.ks", "2", "天野さん、おはよう", "dialog"), translation="Selamat pagi, Amano-san")
+lama_bs = (P.SET.get("bahasa_sumber"), P.SET.get("saring_bahasa"))
+P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = "Jepang", True
+try:
+    assert P.baris_dipoles(e_l, False) is None and P.baris_dipoles(e_j, False)
+    assert P.baris_dipoles(dict(e_j, lain=True), False) is None
+    assert P.baris_dipoles(dict(e_l, bukan_lain=True), False), "ditandai bukan bahasa lain: tetap dipoles"
+    P.SET["saring_bahasa"] = False
+    assert P.baris_dipoles(e_l, False), "tanpa penyaringan: baris berbahasa lain yang diterjemahkan tetap dipoles"
+    #   game berbahasa tujuan: baris Jepang tanpa terjemahan tidak dikirim ke Poles; kalimat Indonesia dipoles
+    assert P.baris_dipoles(P.entri("a.ks", "3", "天野さん、おはよう", "dialog"), True) is None
+    assert P.baris_dipoles(P.entri("a.ks", "4", "Selamat pagi semua.", "dialog"), True)
+finally:
+    P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = lama_bs
+ok("Poles mengikuti penyaringan bahasa: baris bahasa lain / Jepang tanpa terjemahan di game berbahasa tujuan tidak dipoles")
 print("LULUS")

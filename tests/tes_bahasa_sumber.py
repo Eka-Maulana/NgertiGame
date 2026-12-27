@@ -73,4 +73,15 @@ P.simpan_teks(mv, {"engine": "MV", "varian": "", "entries": [
      "translation": ""} for i in range(30)]})
 P.SET["bahasa_sumber"] = "otomatis"
 assert P.bahasa_efektif(P.muat_teks(mv)["entries"]) == "Inggris"
+# Cina tradisional (繁體) tanpa kana tidak lagi dianggap Jepang; teks Jepang tanpa kana (judul, nama, istilah) tetap Jepang
+P.SET["bahasa_sumber"] = "Jepang"
+for t in ("天野，你在說什麼呢？", "我們這裡沒有人會來的", "小雪，妳還好嗎", "註冊完成，你將收到最新的遊戲訊息"):
+    assert P.deteksi_bahasa_teks(t) == "Mandarin", t
+for t in ("天野", "小雪", "第一章　戦闘開始", "経験値", "誰", "個人情報", "時間", "天野さん、おはよう", "會", "雪ちゃん"):
+    assert P.deteksi_bahasa_teks(t) == "Jepang", t
+P.SET["saring_bahasa"] = True
+assert P.adalah_bahasa_lain("我們這裡沒有人會來的", "Jepang") and not P.adalah_bahasa_lain("天野さん、おはよう", "Jepang")
+P.SET["saring_bahasa"] = False
+P.SET["bahasa_sumber"] = "otomatis"
+print("  ok: Cina tradisional dikenali di game Jepang (tidak ikut diterjemahkan bila bahasa asal disaring)")
 print("LULUS tes_bahasa_sumber")

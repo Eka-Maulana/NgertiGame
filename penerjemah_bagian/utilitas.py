@@ -416,6 +416,10 @@ HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 KANA = re.compile(r"[\u3040-\u30ff\uff66-\uff9f]")
 # huruf Han bentuk sederhana yang tidak dipakai dalam tulisan Jepang: penanda kuat teks Mandarin
 ZH_SEDERHANA = re.compile("[们这说吗么对还让给门问间时个过动开关见觉样现话谁听东车长鸟马]")
+# Huruf Cina tradisional (繁體) yang di Jepang ditulis lain (們/这 -> -, 說 -> 説, 會 -> 会, 對 -> 対, 氣 -> 気) dan partikel
+# khas Mandarin (嗎 呢 啊 喔 嘛 妳 咱). Dulu kalimat Cina tradisional tanpa kana dianggap Jepang dan ikut diterjemahkan
+# di game Jepang (nama tokoh pun dieja pinyin: 天野 -> Tianye).
+ZH_TRADISIONAL = re.compile("[們這說嗎麼對讓覺樣聽關妳你她將戲訊呢啊喔嘛咱沒會來點裡學國實體歡寫從經錢戰氣誰給還個過]")
 HURUF = re.compile(r"[A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f"
                    r"\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 BAHASA_SUMBER = ("Jepang", "Inggris", "Spanyol", "Korea", "Mandarin", "Indonesia")      # pilihan 'Bahasa sumber' di Pengaturan
