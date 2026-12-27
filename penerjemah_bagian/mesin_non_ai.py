@@ -1605,6 +1605,8 @@ def cek_mutu(e, istilah, pola, sjis=False):
             or re.match(r"(?i)\s*(berikut|terjemahan\s*:|translation\s*:|here is)", t)
             or (re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
         f.append("sisa_ai")
+    if baris_penolakan(t) and not baris_penolakan(o):
+        f.append("tolak")                                      # AI menolak & menulis alasannya sebagai terjemahan
     f += cek_ketat(o, t, sjis or bool(e.get("maks_byte")))
     so, st = pola.sub(" ", o), pola.sub(" ", t)                 # _terlihat membuang spasi: deteksi bahasa perlu spasi
     if tujuan_en():
@@ -1717,6 +1719,10 @@ def siapkan_istilah_ringkasan(pr):
     bahasa = bahasa_efektif(es)
     if bahasa == bahasa_tujuan():
         return []                                      # bahasa asal = tujuan (cukup dipoles): tidak ada istilah/ringkasan
+    try:
+        bersihkan_ringkasan_tolak(pr)
+    except Exception:
+        catat_galat_diam()
     ada_ring = os.path.exists(file_ringkas(pr))
     if ada_ring and os.path.exists(file_istilah(pr)) and baca_istilah(pr) and not istilah_kosong(pr):
         print("Ringkasan cerita & istilah wajib sudah lengkap: langsung menerjemahkan.")

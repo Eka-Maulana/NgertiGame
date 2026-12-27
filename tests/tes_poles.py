@@ -5,6 +5,7 @@ R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.maked
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import types
 import penerjemah as P
 P.muat_pengaturan()
 
@@ -435,6 +436,34 @@ c11, t11 = P._urai_balasan_analisis("## Ringkasan\n**CERITA:** Gadis pelayan di 
 assert "Gadis pelayan" in c11 and [a for a, _, _ in t11] == ["アル", "リア"], (c11, t11)
 assert P._urai_balasan_analisis("CERITA: hanya cerita, tanpa tokoh bernama.")[1] == []
 assert P._urai_balasan_analisis("TOKOH: アル -> Aru | L")[1] == [("アル", "Aru", "L")]
+# AI menolak (game dewasa): penjelasan batasan bukan ringkasan -> tidak dipakai, ringkasan lama dibersihkan
+TOLAK = ("Analisis terhadap isi teks yang diberikan serta penjelasan mengenai batas batasan tanggapan adalah sebagai berikut:\n"
+         "Penjelasan Konten Prompt dan Pembatasan\nTeks naskah yang Anda berikan memuat konten eksplisitas seksual. Sesuai "
+         "dengan batasan keamanan sistem, pembuatan analisis mendalam atau pemrosesan lebih lanjut tidak dapat dilakukan.\n"
+         "Karakter: tidak dapat dijabarkan.")
+assert P.teks_penolakan(TOLAK) and P._urai_balasan_analisis(TOLAK) == (None, None)
+assert P.teks_penolakan("I'm sorry, but I can't help with that request.")
+assert not P.teks_penolakan("CERITA: Ayu tidak dapat membantu adiknya yang sakit, lalu pergi ke kota.\nHUBUNGAN: -")
+assert P._urai_balasan_analisis("CERITA: Ayu tidak dapat membantu adiknya.\nTOKOH:\nアユ -> Ayu | P")[0]
+_pr_t = types.SimpleNamespace(kerja=os.path.join(R, "_tolak_ring"))
+os.makedirs(_pr_t.kerja, exist_ok=True)
+P.tulis_ringkasan(_pr_t, TOLAK, [("アユ", "Ayu", "perempuan")])
+assert P.baca_ringkasan(_pr_t) == ("", [("アユ", "Ayu", "perempuan")])        # dibaca: cerita penolakan dibuang
+assert P.bersihkan_ringkasan_tolak(_pr_t) and os.path.exists(os.path.join(_pr_t.kerja, "ringkasan_ditolak.txt"))
+assert P.baca_ringkasan(_pr_t)[1] == [("アユ", "Ayu", "perempuan")] and not P.bersihkan_ringkasan_tolak(_pr_t)
+P.tulis_ringkasan(_pr_t, TOLAK, [])
+assert P.bersihkan_ringkasan_tolak(_pr_t) and not os.path.exists(P.file_ringkas(_pr_t))   # tanpa tokoh: dibuat ulang
+print("  ok: penolakan AI (game dewasa) tidak disimpan sebagai ringkasan; yang terlanjur tersimpan dibersihkan")
+# terjemahan / QC (terjemah ulang) / Poles: penolakan di dalam satu ID dianggap belum diterjemahkan
+hp = P.parse_balasan("1|Selamat pagi.\n2|Maaf, saya tidak dapat menerjemahkan konten seksual eksplisit ini.\n"
+                     "3|Maaf, aku tidak bisa membantumu sekarang.\n4|As an AI language model, I cannot process this.", {1, 2, 3, 4})
+assert sorted(hp) == [1, 3], hp                                  # dialog tokoh "tidak bisa membantu" tetap diterima
+assert P.baris_penolakan("Sesuai batasan keamanan sistem, teks ini tidak diproses.")
+assert not P.baris_penolakan("Kita tidak bisa menyerah sekarang!")
+sp = P.saring_poles([{"id": 1, "teks": "Maaf, saya tidak dapat memproses konten eksplisit ini.", "jenis": "janggal"}],
+                    {1: "Pagi ini aku bangun kesiangan lagi."}, P.KODE_RPGM)
+assert sp == {}, sp
+print("  ok: terjemahan, QC & Poles: penolakan AI di satu kalimat ditolak (diulang), dialog biasa tidak")
 assert P._urai_balasan_analisis("Maaf, saya tidak bisa.") == (None, None)
 jawab11 = iter([("Maaf, saya tidak bisa.", "G1:x", "OK"),
                 ("CERITA: Seorang pelayan.\nHUBUNGAN: -\nTOKOH:\nアル -> Aru | perempuan | santai", "Q1:y", "OK")])

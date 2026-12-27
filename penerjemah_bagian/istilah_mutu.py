@@ -10,6 +10,7 @@ LABEL_MUTU = {
     "jepang": "masih ada aksara Jepang di terjemahan",
     "pendek": "terjemahan terlalu pendek dibanding asli (mungkin terpotong / ada yang hilang)",
     "panjang": "terjemahan terlalu panjang dibanding asli (mungkin kotak dialog tak muat)",
+    "tolak": "isinya penolakan/komentar batasan AI, bukan terjemahan",
     "terpotong": "akhir kalimat mungkin terpotong",
     "sama": "masih sama dengan asli (belum diterjemahkan; menu 2 akan mengulanginya)",
     "inggris": "terjemahan bukan dalam bahasa tujuan (mis. masih Inggris padahal tujuannya Indonesia)",
@@ -151,6 +152,8 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
     "inggris": ("Salah bahasa", "AI menjawab bukan dalam bahasa tujuan (Pengaturan › Bahasa tujuan)."),
     "pendek": ("Terlalu pendek", "Mungkin ada bagian kalimat yang hilang."),
     "terpotong": ("Akhir kalimat terpotong", "Kalimat asli selesai dengan tanda baca, terjemahannya berhenti di tengah."),
+    "tolak": ("Berisi penolakan AI", "AI menolak menerjemahkan dan menulis alasannya di kotak ini (sering di adegan "
+              "dewasa). Jalankan QC terjemahan: baris ini diterjemahkan ulang, dialihkan ke model lain bila perlu."),
     "sisa_ai": ("Sisa format AI", "Ada tulisan tambahan dari AI seperti <br>, nomor 'ID|' atau 'Berikut terjemahan'."),
     "kotak": ("Tidak muat di kotak dialog", "Engine ini tidak bisa memindah kelebihan teks ke halaman berikutnya, "
               "jadi baris bawahnya bisa keluar kotak dan tidak terbaca. Persingkat, atau jalankan QC terjemahan: "

@@ -924,6 +924,31 @@ def _cek_batch(pr, es, pola, potongan, cerita, tokoh, ist, bahasa, st):
     return {"potongan": len(paket), "batch": "kirim"}
 
 
+def ulang_penolakan(pr):
+    """Terjemahan yang isinya penolakan/komentar batasan AI (tersimpan sebelum penyaringnya ada) diterjemahkan ulang.
+    Penolakan baru langsung ditolak parse_balasan, jadi baris ini dicoba model lain / mesin. -> jumlah yang beres."""
+    data = muat_entries(pr)
+    if not data:
+        return 0
+    es = data["entries"]
+    ids = [i for i, e in enumerate(es) if baris_penolakan(e.get("translation") or "")
+           and not baris_penolakan(e.get("original") or "") and e.get("sumber") != "manual"]
+    if not ids:
+        return 0
+    print(f"  [QC] {len(ids)} terjemahan berisi penolakan AI (bukan terjemahan): diterjemahkan ulang.")
+    for i in ids:
+        es[i]["tl_tolak"] = es[i]["translation"]
+        es[i]["translation"] = ""                        # kosong: tidak dipakai sebagai acuan / tidak diinject
+    simpan_teks(pr, data)
+    terjemah(pr, paksa=set(ids), alasan={i: ["terjemahan sebelumnya berupa penolakan AI; terjemahkan kalimat fiksi ini "
+                                              "apa adanya dengan bahasa yang wajar, tanpa komentar"] for i in ids})
+    baru = muat_entries(pr)["entries"]
+    beres = sum(1 for i in ids if (baru[i].get("translation") or "").strip() and not baris_penolakan(baru[i]["translation"]))
+    print(f"  [QC] {beres} dari {len(ids)} sekarang terjemahan biasa"
+          + (f"; {len(ids) - beres} masih kosong (isi sendiri di editor, atau coba lagi saat model lain tersedia)." if beres < len(ids) else "."))
+    return beres
+
+
 def jalankan_qc(pr, ulang=False):
     """Menu QC terjemahan: sesi cek kualitas (proses 2) dijalankan sendiri, tanpa menerjemahkan ulang. Hanya baris
     yang dinilai salah oleh pengecek yang diterjemahkan ulang. ulang=False: bagian yang sudah dicek dan tidak berubah
@@ -945,7 +970,16 @@ def jalankan_qc(pr, ulang=False):
         print(f"  [Info] {kosong} baris belum diterjemahkan tidak ikut dicek (jalankan Terjemahkan untuk mengisinya).")
     if not cek_aktif():
         print("  [Info] Cek kualitas otomatis sesudah Terjemahkan sedang mati di Pengaturan; menu ini tetap menjalankannya.")
+    try:
+        n_t = ulang_penolakan(pr)                 # terjemahan lama yang isinya penolakan AI: diterjemahkan ulang dulu
+    except KeyboardInterrupt:
+        raise
+    except Exception as ex:
+        n_t = 0
+        print(f"  [QC] penolakan AI dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
     hasil = cek_kualitas(pr, paksa_ulang=ulang)
+    if n_t and isinstance(hasil, dict):
+        hasil = dict(hasil, penolakan=n_t)
     if SET.get("qc_persingkat", True) and not BERHENTI.is_set():
         try:
             n_s = persingkat_meluber(pr)          # dialog yang tidak muat di kotak (engine tanpa pemecah halaman)

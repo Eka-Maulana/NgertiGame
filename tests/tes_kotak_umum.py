@@ -125,6 +125,22 @@ finally:
 assert P.muat_entries(pq)["entries"][5]["translation"] == rp[3]["translation"]       # hasil lebih panjang ditolak
 ok("Cek mutu 'Tidak muat di kotak dialog'; QC mempersingkat dengan alasan batas kolom, hasil yang lebih panjang ditolak")
 
+# terjemahan lama berisi penolakan AI: Cek mutu menandai, QC menerjemahkan ulang
+d = P.muat_entries(pq)
+d["entries"][7]["translation"] = "Maaf, saya tidak dapat menerjemahkan konten seksual eksplisit ini."
+P.simpan_teks(pq, d)
+mk = P.mutu_kelompok(pq)
+assert next(x for x in mk["kelompok"] if x["kode"] == "tolak")["jumlah"] == 1
+P.terjemah = terjemah_tiruan
+panggil.clear()
+try:
+    assert P.ulang_penolakan(pq) == 1
+finally:
+    P.terjemah = asli_terjemah
+assert panggil[0][0] == {7} and not P.baris_penolakan(P.muat_entries(pq)["entries"][7]["translation"])
+assert P.muat_entries(pq)["entries"][7]["tl_tolak"].startswith("Maaf")
+ok("terjemahan berisi penolakan AI: Cek mutu 'Berisi penolakan AI', QC menerjemahkan ulang")
+
 # ringkasan sesudah Inject
 h = P.periksa_kotak_inject(pq, P.muat_entries(pq)["entries"])
 assert h["cara"] == "cek" and h["meluber"] == 1 and h["contoh"][0]["satuan"] == "kolom", h

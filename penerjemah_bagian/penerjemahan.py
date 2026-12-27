@@ -1415,6 +1415,10 @@ def _terjemah(pr, paksa, alasan, lama):
         KOLAM = Kolam()
         KOLAM.bangun()
     mode_a = SET.get("analisis_awal", "tanya")
+    try:
+        bersihkan_ringkasan_tolak(pr)
+    except Exception:
+        catat_galat_diam()
     if (paksa is None and mode_a != "mati" and not os.path.exists(file_ringkas(pr)) and not os.path.exists(pr.file_glos)):
         analisis_awal(pr, entries, bahasa, mode_a)
         if os.path.exists(file_ringkas(pr)) and not getattr(pr, "_proxy", False):

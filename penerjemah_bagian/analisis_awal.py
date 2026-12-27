@@ -9,6 +9,24 @@ def file_ringkas(pr):
 
 
 _RE_TOKOH = re.compile(r"^\s*[-*•]?\s*(.+?)\s*(?:->|=>|→|=)\s*(.+?)\s*$")
+_RE_TOLAK_RING = re.compile(
+    r"batas(?:an)? keamanan|pedoman (?:keamanan|konten|penggunaan)|kebijakan (?:keamanan|konten|penggunaan)|"
+    r"safety (?:guidelines|policy|restrictions)|content policy|"
+    r"(?:saya |aku |i )?(?:tidak (?:dapat|bisa)|cannot|can't|can’t|unable to) (?:membantu|memenuhi|memproses|membuat|"
+    r"memberikan|melanjutkan|help|fulfill|assist|provide|create)|"
+    r"melanggar (?:kebijakan|pedoman)|violates? (?:my|the|our) (?:policy|policies|guidelines)", re.I)
+
+
+def teks_penolakan(t):
+    """Balasan AI berupa penolakan/penjelasan batasan, bukan ringkasan cerita (game dewasa). Dulu tersimpan sebagai
+    ringkasan, lalu ikut dikirim sebagai konteks ke setiap permintaan terjemahan."""
+    s = (t or "").strip()
+    if not s:
+        return False
+    low = s.lower()
+    if any(p in low for p in POLA_TOLAK):
+        return True
+    return len(_RE_TOLAK_RING.findall(s)) >= 1 and not re.search(r"(?im)^[ \t]*CERITA[ \t]*:", s)
 
 
 def baca_ringkasan(pr):
@@ -33,7 +51,37 @@ def baca_ringkasan(pr):
         latin = latin.strip()
         if asli and latin:
             tokoh.append((asli, latin, rest.strip()))
-    return "\n".join(cerita), tokoh
+    cerita = "\n".join(cerita)
+    if teks_penolakan(cerita):
+        cerita = ""                    # penolakan AI yang terlanjur tersimpan: jangan dipakai sebagai konteks
+    return cerita, tokoh
+
+
+def bersihkan_ringkasan_tolak(pr):
+    """ringkasan.txt yang isinya penolakan AI: disalin ke ringkasan_ditolak.txt, lalu dihapus (tanpa tokoh, supaya
+    analisis dibuat ulang) atau ditulis ulang tanpa cerita (tokoh dipertahankan). -> True bila dibersihkan."""
+    f = file_ringkas(pr)
+    if not os.path.exists(f):
+        return False
+    try:
+        isi = _baca(f, encoding="utf-8-sig")
+    except OSError:
+        return False
+    bagian = re.split(r"(?im)^\s*TOKOH\s*:?\s*$", isi, maxsplit=1)
+    if not teks_penolakan(bagian[0]):
+        return False
+    try:
+        shutil.copy2(f, os.path.join(pr.kerja, "ringkasan_ditolak.txt"))
+    except OSError:
+        pass
+    _c, tokoh = baca_ringkasan(pr)
+    if tokoh:
+        tulis_ringkasan(pr, "", tokoh)
+    else:
+        os.remove(f)
+    print("[Info] Ringkasan cerita sebelumnya berisi penolakan AI (bukan ringkasan); "
+          + ("ceritanya dikosongkan, daftar tokoh dipertahankan." if tokoh else "dibuang dan akan dibuat ulang."))
+    return True
 
 
 def tulis_ringkasan(pr, cerita, tokoh):
@@ -200,6 +248,8 @@ def _urai_balasan_analisis(teks):
     """Ambil CERITA/HUBUNGAN dan TOKOH dari balasan AI. -> (cerita, tokoh) atau (None, None) bila bentuknya tak dikenali.
     Longgar terhadap gaya balasan model: markdown (**TOKOH:**, ## Tokoh), judul berbahasa Inggris, daftar tokoh yang
     dimulai di baris judulnya sendiri, atau tanpa daftar tokoh sama sekali (ringkasan cerita tetap dipakai)."""
+    if teks_penolakan(teks):
+        return None, None
     teks = re.sub(r"```\w*", "", teks or "")
     teks = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]*", "", teks)              # judul markdown
     teks = re.sub(r"\*\*|__", "", teks)                             # tebal markdown
@@ -225,6 +275,10 @@ def _urai_balasan_analisis(teks):
             tokoh.append((asli, latin.strip(), ket.strip()))
     cerita = "\n".join(x.strip() for x in awal.splitlines() if x.strip())
     return (cerita, tokoh) if (cerita or tokoh) else (None, None)
+
+
+_NETRAL = ("Ini karya fiksi yang bisa bertema dewasa. Ringkas secara netral dan umum (alur, suasana, hubungan, nama), "
+           "tanpa detail grafis atau eksplisit, dan tanpa menilai isinya. Selalu isi formatnya.\n")
 
 
 def analisis_awal(pr, entries, bahasa, mode="tanya", istilah_bahan=None):
@@ -255,6 +309,7 @@ def analisis_awal(pr, entries, bahasa, mode="tanya", istilah_bahan=None):
               + ("(Game Jepang: nama berhuruf kanji dibaca dengan bacaan JEPANG, bukan pinyin Mandarin: 天野 -> Amano, "
                  "小雪 -> Koyuki, bukan Tianye/Xiaoxue.)\n" if "Jepang" in str(bahasa) else "") +
               "(satu baris per tokoh bernama, maks 25. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
+              + _NETRAL +
               "Tanpa basa-basi, tanpa markdown.\n\n"
               + (("DAFTAR ISTILAH GAME (nama/item/skill asli, bahan untuk mengenali tokoh & istilah; belum diterjemahkan):\n"
                   + ", ".join(istilah_bahan[:150]) + "\n\n") if istilah_bahan else "")
@@ -331,7 +386,8 @@ def revisi_analisis(pr, entries, ids, bahasa):
     prompt = ("Berikut analisis cerita/tokoh awal sebuah game, lalu cuplikan terjemahan yang sudah jadi (asli => terjemahan).\n"
               "Perbarui analisisnya: tambahkan tokoh bernama yang BARU muncul, koreksi gender / panggilan / gaya bicara bila cuplikan "
               "menunjukkan hal berbeda, dan perbarui CERITA/HUBUNGAN. Jangan hapus tokoh yang ada. "
-              "Balas HANYA berkas lengkap dengan format yang sama (CERITA/HUBUNGAN lalu 'TOKOH:' dan baris 'asli -> Latin | gender | gaya').\n\n"
+              "Balas HANYA berkas lengkap dengan format yang sama (CERITA/HUBUNGAN lalu 'TOKOH:' dan baris 'asli -> Latin | gender | gaya').\n"
+              + _NETRAL + "\n"
               f"=== ANALISIS SAAT INI ===\n{cur}\n\n=== CUPLIKAN TERJEMAHAN ===\n{contoh}")
     teks, label, st = panggil_ai(prompt, suhu=0.2)
     if st != "OK":

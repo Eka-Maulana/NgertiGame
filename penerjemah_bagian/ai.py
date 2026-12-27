@@ -113,7 +113,11 @@ BERBAYAR = ("argon", "carbon", "neon", "pro-preview", "image", "veo", "lyria", "
             "omni", "embedding", "robotics", "decision", "whisper", "guard", "orpheus", "vision", "aqa")
 POLA_TOLAK = ("i cannot fulfill", "i can't fulfill", "i cannot translate", "i can't translate", "i am unable to",
               "i'm unable to", "i apologize, but i cannot", "i'm sorry, but i can't", "as an ai",
-              "sexually explicit", "violates my safety", "maaf, saya tidak dapat", "saya tidak bisa menerjemahkan")
+              "sexually explicit", "violates my safety", "maaf, saya tidak dapat", "saya tidak bisa menerjemahkan",
+              "i can't help with", "i cannot help with", "i can’t help with", "against my guidelines",
+              "batasan keamanan", "pedoman keamanan", "kebijakan keamanan", "kebijakan konten",
+              "tidak dapat memenuhi permintaan", "tidak dapat membantu dengan", "saya tidak dapat membantu",
+              "saya tidak bisa membantu", "tidak dapat memproses permintaan", "saya tidak dapat membuat")
 
 _kunci = threading.Lock()
 class _SesiMalas:
@@ -1499,6 +1503,22 @@ RE_KOMENTAR_AI = re.compile(r"^\s*(```|-{3,}\s*$|\*\*|#{1,3}\s|\((catatan|note)\
 RE_PILIH = re.compile(r"^\s*([A-Da-d]|baru|BARU)\s*\|(.*)$", re.S)
 
 
+# Penolakan / komentar batasan AI yang terselip sebagai "terjemahan" satu baris (mis. JSON {"t": "Maaf, saya tidak dapat
+# menerjemahkan konten eksplisit..."}). Hanya frasa tentang AI/kebijakan yang tidak mungkin ada di dialog game:
+# kalimat tokoh seperti "Maaf, aku tidak bisa membantu" tetap diterima.
+_RE_TOLAK_BARIS = re.compile(
+    r"batas(?:an)? keamanan|pedoman (?:keamanan|konten|komunitas)|kebijakan (?:keamanan|konten)|konten (?:seksual )?eksplisit|"
+    r"sebagai (?:sebuah )?(?:ai|model bahasa|asisten ai)|as an ai\b|language model|safety (?:guidelines|policy|filter)|"
+    r"content policy|against my guidelines|violates? (?:my|the|our) (?:policy|policies|guidelines)|sexually explicit|"
+    r"(?:tidak (?:dapat|bisa)|cannot|can't|can’t|unable to|won't) (?:menerjemahkan|memproses|translate|process|fulfill|"
+    r"memenuhi permintaan|help with (?:this|that))", re.I)
+
+
+def baris_penolakan(t):
+    """Satu terjemahan yang isinya penolakan/komentar batasan AI, bukan terjemahan."""
+    return bool(t and _RE_TOLAK_BARIS.search(t))
+
+
 def parse_balasan(teks, ids_valid, br=None, pilihan=None):
     """Urai balasan 'ID|terjemahan'. Baris tanpa ID dianggap lanjutan (<BR>) ID sebelumnya, KECUALI:
     - tampak seperti komentar/format AI (Catatan:, ```, **, ---) -> diabaikan sampai ID berikutnya;
@@ -1534,6 +1554,7 @@ def parse_balasan(teks, ids_valid, br=None, pilihan=None):
             hasil[k] = m.group(2).strip()
             if pilihan is not None:
                 pilihan[k] = m.group(1).upper() if len(m.group(1)) == 1 else "baru"
-    return {k: v for k, v in hasil.items() if v.strip() and k not in tolak}
+    # penolakan AI di dalam satu ID: dianggap belum diterjemahkan (diulang / dialihkan ke model lain atau mesin)
+    return {k: v for k, v in hasil.items() if v.strip() and k not in tolak and not baris_penolakan(v)}
 
 
