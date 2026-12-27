@@ -605,4 +605,36 @@ assert h_u2["item"][2]["status"] == "dikembalikan" and h_u2["lolos"] == 0
 assert any(e["translation"] == "「Cerita 0 よ」[p]" for e in P.muat_entries(pr_u)["entries"]), "terjemahan lama dipakai lagi"
 assert P.baca_hasil_ulang(pr_u, tandai_dilihat=True)["dilihat"] and P.baca_hasil_ulang(pr_u)["dilihat"]
 ok("Cek mutu: hasil Terjemahkan ulang dicatat (berubah & lolos / masih bermasalah / tidak berubah), bisa dikembalikan per kalimat")
+# Batalkan hasil poles yang bermasalah: menambah temuan Cek mutu / menimpa perbaikan sendiri; yang membaik tetap
+pr_b = game_kag("GamePolesBatal", [f"「話{n}だよ」[p]" for n in range(4)])
+data_b = P.muat_entries(pr_b)
+dlg_b = [i for i, e in enumerate(data_b["entries"]) if e.get("kind") == "dialog"]
+isi_b = [("「Cerita nol ya.」[p]", "「Cerita nol ya」[p]", "ai"),        # titik hilang: temuan baru? (asli tanpa titik)
+         ("「Cerita satu ya」[p]", "「Cerita satu よ」[p]", "ai"),          # huruf Jepang muncul: bermasalah
+         ("「Cerita dua ya」[p]", "「Cerita dua, ya」[p]", "manual"),       # menimpa perbaikan sendiri
+         ("「Critaa tiga ya」[p]", "「Cerita tiga ya」[p]", "ai")]          # membaik: tetap
+for (lama, kini, sl), i in zip(isi_b, dlg_b):
+    e = data_b["entries"][i]
+    e["translation"], e["sumber"] = kini, "poles"
+    e["poles"] = {"jenis": "ketik", "alasan": "", "lama": lama, "sumber_lama": sl}
+P.simpan_teks(pr_b, data_b)
+calon_b = P.poles_bermasalah(pr_b)
+kini_b = {c["sekarang"]: c["alasan"] for c in calon_b}
+assert set(kini_b) == {"「Cerita satu よ」[p]", "「Cerita dua, ya」[p]"}, kini_b
+assert any("muncul setelah dipoles" in a for a in kini_b["「Cerita satu よ」[p]"])
+assert kini_b["「Cerita dua, ya」[p]"] == ["sudah kamu betulkan sendiri sebelum dipoles"]
+assert P.poles_kembalikan(pr_b, [c["id"] for c in calon_b if "dua" in c["sekarang"]]) == 1
+es_b = P.muat_entries(pr_b)["entries"]
+e2 = es_b[dlg_b[2]]
+assert e2["translation"] == "「Cerita dua ya」[p]" and e2["sumber"] == "manual" and "poles" not in e2, e2
+assert any(r.get("t") == "「Cerita dua, ya」[p]" for r in e2.get("riwayat", [])), "hasil poles masuk riwayat"
+assert P.baris_dipoles(e2, False) is None, "dikembalikan ke perbaikan sendiri: tidak dipoles lagi"
+assert P.poles_kembalikan(pr_b) == 1 and not P.poles_bermasalah(pr_b)
+es_b = P.muat_entries(pr_b)["entries"]
+assert es_b[dlg_b[1]]["translation"] == "「Cerita satu ya」[p]" and es_b[dlg_b[1]]["sumber"] == "ai"
+assert es_b[dlg_b[3]]["translation"] == "「Cerita tiga ya」[p]" and es_b[dlg_b[3]]["sumber"] == "poles", "yang membaik tetap"
+st_b = P._muat_status_poles(pr_b, es_b, dlg_b, False)
+assert st_b["baris"].get(P._kunci_baris(es_b[dlg_b[1]])) == P._sidik_baris(P.baris_dipoles(es_b[dlg_b[1]], False)), \
+    "baris yang dikembalikan tidak langsung dipoles lagi"
+ok("Batalkan hasil poles yang bermasalah: temuan baru & perbaikan sendiri yang tertimpa dikembalikan, yang membaik tetap")
 print("LULUS")

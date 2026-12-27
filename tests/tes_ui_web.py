@@ -24,7 +24,10 @@ print("  ok: alert/confirm diganti dialog bertema; tombol kembali menutupnya")
 assert 'id="mUlang"' in kode and 'oct("mutu_ulang_tutup",[S.game])' in kode and 'oct("mutu_ulang_lama",[S.game,x.id])' in kode
 api = open(os.path.join(AKAR, "android", "app", "src", "main", "python", "app_api.py"), encoding="utf-8").read()
 assert '"mutu_ulang_tutup": mutu_ulang_tutup' in api and '"mutu_ulang_lama": mutu_ulang_lama' in api and 'h["ulang"]' in api
+assert 'oct("poles_masalah",[S.game])' in kode and 'oct("poles_kembalikan",[S.game,ids])' in kode and 'if(p==="pb"){polesBermasalah();return}' in kode
+assert '"poles_masalah": poles_masalah' in api and '"poles_kembalikan": poles_kembalikan' in api and 'h["poles_masalah"]' in api
 print("  ok: Cek mutu menampilkan hasil Terjemahkan ulang sebelum daftar diperbarui")
+print("  ok: Cek mutu: Batalkan hasil poles yang bermasalah (daftar dulu, pilih, kembalikan)")
 # "Apa yang baru": sekali setelah memperbarui ke rilis resmi, tidak di versi uji, bisa dibuka lagi dari Pengaturan
 assert 'id="setBaru"' in html and '$("setBaru").onclick=bukaBaru' in kode
 assert "function tampilBaru(" in kode and "/uji/i.test(v)" in kode and "[tampilOnb,tampilBaru,cekPembaruanOtomatis]" in kode

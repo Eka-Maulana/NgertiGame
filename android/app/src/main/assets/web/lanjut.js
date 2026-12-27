@@ -265,6 +265,7 @@ function tampilMutu(s,d){
   });
   h+='<div class="judulb"><span>Perbaikan cepat</span></div>';
   if(d.kelompok.some(g=>ulang(g.kode)&&g.kode!=="panjang")) h+=lk("u",ik("kilat"),"Terjemahkan ulang semua yang bermasalah","Hanya kalimat bermasalah yang dikirim ke AI (hemat kuota). Kalau gagal, terjemahan lama tetap dipakai.","utama");
+  if(d.poles_masalah) h+=lk("pb",ik("edit"),"Batalkan hasil poles yang bermasalah ("+d.poles_masalah+")","Baris yang setelah dipoles memunculkan temuan baru, atau yang sudah kamu betulkan sendiri lalu tertimpa Poles. Daftarnya ditampilkan dulu.");
   h+=lk("g",ik("edit"),"Bersihkan salinan teks asli","Menghapus terjemahan yang hanya berisi salinan teks asli (mis. \"asli -> terjemahan\"), supaya bisa diterjemahkan ulang.");
   h+='<div class="mut kecil">Kelompok <b>Kode game berbeda</b> harus dibetulkan sendiri di editor: kode seperti <code>\\C[2]</code> atau <code>\\N[1]</code> harus sama persis dengan teks asli.</div>';
   $("rIsi").innerHTML='<div id="mutuIsi" data-game="'+esc(S.game)+'">'+h+'</div>';
@@ -304,10 +305,30 @@ function tampilMutu(s,d){
   $("rIsi").querySelectorAll("[data-ulang]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();const k=b.getAttribute("data-ulang");jalankan("istilah",[S.game,"5",[k]],"Terjemahkan ulang: "+d.kelompok.find(g=>g.kode===k).judul)});
   $("rIsi").querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{
     const p=b.getAttribute("data-p");
+    if(p==="pb"){polesBermasalah();return}
     if(p==="u") jalankan("istilah",[S.game,"5",d.kelompok.map(g=>g.kode).filter(k=>ulang(k)&&k!=="panjang")],"Terjemahkan ulang yang bermasalah");
     else jalankan("istilah",[S.game,"4"],"Bersihkan salinan teks asli");
   });
   return true;
+}
+/** Cek mutu: hasil Poles yang menambah temuan / menimpa perbaikan sendiri, dikembalikan ke teks sebelum dipoles. */
+function polesBermasalah(){
+  let xs;try{xs=oct("poles_masalah",[S.game])}catch(e){kabar(e.message);return}
+  if(!xs.length){pesan("Tidak ada hasil poles yang bermasalah");rRuang();return}
+  lembar("Hasil poles yang bermasalah",'<div class="mut kecil" style="margin-bottom:8px">'+xs.length+' baris. Yang dicentang dikembalikan ke teks sebelum dipoles (perbaikanmu sendiri ikut kembali). Hasil poles lain tetap dipakai.</div>'+
+    '<div class="baris" style="margin-bottom:6px"><button class="btn" id="pbSemua">Batal pilih semua</button></div>'+
+    xs.map((x,i)=>'<label class="mbar" style="display:block"><div class="o"><input type="checkbox" class="pbc" data-i="'+i+'" checked style="width:20px;height:20px;vertical-align:middle;margin:0 8px 0 0">'+esc(x.asli)+'</div>'+
+      '<div class="mut kecil">Sekarang: '+esc(x.sekarang||"(kosong)")+'</div><div class="tl">↺ '+esc(x.lama||"(kosong)")+'</div><div class="c">'+esc(x.alasan.join("; "))+'</div></label>').join("")+
+    '<button class="btn p lebar" id="pbOk" style="margin-top:8px">Kembalikan ('+xs.length+')</button>',
+    ()=>{
+      const cek=()=>[...document.querySelectorAll(".pbc")].filter(c=>c.checked).map(c=>xs[+c.getAttribute("data-i")].id);
+      const segar=()=>{const n=cek().length;$("pbOk").textContent="Kembalikan ("+n+")";$("pbOk").disabled=!n;$("pbSemua").textContent=n===xs.length?"Batal pilih semua":"Pilih semua"};
+      document.querySelectorAll(".pbc").forEach(c=>c.onchange=segar);
+      $("pbSemua").onclick=()=>{const semua=cek().length===xs.length;document.querySelectorAll(".pbc").forEach(c=>c.checked=!semua);segar()};
+      $("pbOk").onclick=()=>{const ids=cek();if(!ids.length) return;
+        let r;try{r=oct("poles_kembalikan",[S.game,ids])}catch(e){kabar(e.message);return}
+        tutupLembar();pesan(r.jumlah+" baris dikembalikan ke teks sebelum dipoles. Jalankan langkah 3 agar masuk ke game.");rRuang()};
+    });
 }
 async function bukaPlugin(segar){
   lembar("Plugin engine tambahan",'<div class="mut">Memuat daftar…</div>');

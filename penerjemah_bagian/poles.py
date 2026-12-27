@@ -443,3 +443,72 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         print("Masukkan ke game (Inject) lagi agar hasil poles tampil di game.")
     return {"potongan": len(todo), "dipoles": n_dipoles, "gagal": gagal, "jenis": dict(per_jenis),
             "sudah": total_sudah, "total": len(ids)}
+
+
+def _label_kode(k, ist):
+    return {"kode": "kode game berbeda", "ui": "terlalu lebar untuk kotaknya"}.get(k) or label_mutu(k, ist)
+
+
+def poles_bermasalah(pr, data=None):
+    """Baris hasil Poles (belum diterima) yang sebaiknya dikembalikan: (a) setelah dipoles muncul peringatan Cek mutu yang
+    tidak ada di teks sebelum dipoles, atau (b) sebelum dipoles sudah kamu betulkan sendiri (sumber manual) lalu
+    tertimpa Poles. -> [{"i", "id", "rel", "asli", "sekarang", "lama", "alasan"}]"""
+    data = data or muat_entries(pr)
+    if not data:
+        return []
+    es = data["entries"]
+    pola, ist = pola_engine(pr), baca_istilah(pr)
+    tandai_lain(es, pola)
+    sjis = getattr(pr, "engine", "") in MESIN_SJIS
+    asal = getattr(pr, "_asal", {}) or {}
+    out = []
+    for i, e in enumerate(es):
+        p = e.get("poles")
+        if not isinstance(p, dict) or e.get("sumber") != "poles":
+            continue
+        kini, lama = e.get("translation") or "", p.get("lama") or ""
+        alasan = []
+        if p.get("sumber_lama") == "manual":
+            alasan.append("sudah kamu betulkan sendiri sebelum dipoles")
+        if lama.strip() and lama != e.get("original"):
+            baru_k = kode_mutu_teks(e, kini, ist, pola, sjis) - kode_mutu_teks(e, lama, ist, pola, sjis)
+            alasan += ["muncul setelah dipoles: " + _label_kode(k, ist) for k in sorted(baru_k)]
+        if not alasan:
+            continue
+        rel = asal.get(e.get("id")) or bagian_untuk(e, data.get("engine") or pr.engine, data.get("nama_peta") or {})[0]
+        out.append({"i": i, "id": str(e.get("id") or f"{e.get('file')}|{e.get('path')}"), "rel": rel,
+                    "asli": e.get("original", "")[:2000], "sekarang": kini[:2000], "lama": lama[:2000], "alasan": alasan})
+    return out
+
+
+def poles_kembalikan(pr, ids=None):
+    """Kembalikan baris hasil Poles ke teks sebelum dipoles (seperti tombol Batalkan di editor). ids: daftar id dari
+    poles_bermasalah (None = semua yang bermasalah). Baris yang dikembalikan dicatat sudah dipoles, jadi Poles
+    berikutnya tidak langsung memolesnya lagi. -> jumlah baris."""
+    data = muat_entries(pr)
+    if not data:
+        return 0
+    es = data["entries"]
+    calon = poles_bermasalah(pr, data)
+    pilih = None if ids is None else {str(x) for x in ids}
+    st = _muat_status_poles(pr, es, [], False)
+    tujuan = sumber_setara_tujuan(es)
+    n = 0
+    for c in calon:
+        if pilih is not None and c["id"] not in pilih:
+            continue
+        e = es[c["i"]]
+        p = e.get("poles") or {}
+        kini = e.get("translation") or ""
+        lama = p.get("lama")
+        e["translation"] = lama if lama is not None and lama != e.get("original") else (lama if p.get("sumber_lama") else "")
+        e["sumber"] = p.get("sumber_lama") or "manual"
+        e.pop("poles", None)
+        catat_riwayat(e, kini, "poles")
+        st["baris"][_kunci_baris(e)] = _sidik_baris(baris_dipoles(e, tujuan))
+        n += 1
+    if n:
+        simpan_teks(pr, data)
+        simpan_json(_file_poles(pr), st)
+    return n
+
