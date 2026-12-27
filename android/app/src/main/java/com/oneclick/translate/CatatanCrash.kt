@@ -121,9 +121,10 @@ object CatatanCrash {
             val f = File(dir(c), "python_fault.log")
             if (!f.isFile || f.length() == 0L) return
             val isi = f.readText().takeLast(200_000)
+            val t = f.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()   // dibaca sebelum dihapus
             f.delete()
             val baris = isi.lineSequence().firstOrNull { it.startsWith("Fatal Python error") || it.contains("Segmentation fault") }
-            tulis(c, "python", baris?.trim()?.take(160) ?: "Crash di modul native Python", isi, f.lastModified())
+            tulis(c, "python", baris?.trim()?.take(160) ?: "Crash di modul native Python", isi, t)
         } catch (e: Throwable) { }
     }
 

@@ -180,6 +180,17 @@ pub unsafe extern "C" fn ng_lz4_kompres(p: *const u8, n: usize, out: *mut *mut u
     })
 }
 
+/// Buka LZ4 blok (bundle UnityFS) langsung ke penampung `dst` milik pemanggil: tanpa alokasi di Rust, jadi memori
+/// tidak berlipat. -> jumlah byte hasil, atau negatif bila data rusak / penampung kurang.
+#[no_mangle]
+pub unsafe extern "C" fn ng_lz4_buka_ke(p: *const u8, n: usize, dst: *mut u8, dst_n: usize) -> i64 {
+    match catch_unwind(AssertUnwindSafe(|| kompresi::lz4_buka_ke(irisan(p, n), irisan_mut(dst, dst_n)))) {
+        Ok(Ok(k)) => k as i64,
+        Ok(Err(_)) => -2,
+        Err(_) => -99,
+    }
+}
+
 /// FastLZ level 1/2 (resource Godot RSCC mode 0). `ukuran` = ukuran hasil yang diharapkan.
 #[no_mangle]
 pub unsafe extern "C" fn ng_fastlz_buka(p: *const u8, n: usize, ukuran: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {

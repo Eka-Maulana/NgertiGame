@@ -63,7 +63,7 @@ class _IntiRust:
               "ng_ac_baru", "ng_ac_cari", "ng_ac_hapus", "ng_sig_lzss_buka", "ng_sig_lzss_kemas", "ng_age_lzss",
               "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka", "ng_wolf_arsip_buka",
               "ng_wolf_arsip_ganti", "ng_wolf_arsip_buat", "ng_wolf_data_buka", "ng_wolf_data_tutup",
-              "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari", "ng_lz4_kompres")
+              "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari", "ng_lz4_kompres", "ng_lz4_buka_ke")
 
     def __init__(self, lib, path):
         import ctypes as C
@@ -79,6 +79,7 @@ class _IntiRust:
                             ("ng_brotli_dekompres", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_brotli_kompres", [P, S, C.c_uint32, C.c_uint32, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_lz4_kompres", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_lz4_buka_ke", [C.c_char_p, S, P, S], C.c_int64),
                             ("ng_ac_baru", [P, S], P), ("ng_ac_cari", [P, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_ac_hapus", [P], None),
                             ("ng_sig_lzss_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
@@ -171,6 +172,26 @@ class _IntiRust:
             return self._hasil(self.lib.ng_lz4_kompres, self._buf(data), len(data))
         except (ValueError, AttributeError):
             return None
+
+    def lz4_buka_ke(self, src, dst, mulai=0, ukuran=None):
+        """Buka blok LZ4 langsung ke dst[mulai:mulai+ukuran] (bytearray) tanpa salinan. -> jumlah byte hasil.
+        ValueError = data rusak / fungsi tidak ada (pakai jalur Python)."""
+        if "ng_lz4_buka_ke" not in self._ada:
+            raise ValueError("ng_lz4_buka_ke tidak ada")
+        C = self.C
+        if not isinstance(src, bytes):
+            src = bytes(src)
+        ukuran = len(dst) - mulai if ukuran is None else ukuran
+        if ukuran <= 0:
+            return 0
+        tujuan = (C.c_ubyte * ukuran).from_buffer(dst, mulai)
+        try:
+            r = self.lib.ng_lz4_buka_ke(src, len(src), C.addressof(tujuan), ukuran)
+        finally:
+            del tujuan
+        if r < 0:
+            raise ValueError(f"inti Rust gagal membuka LZ4 (kode {r})")
+        return r
 
     def fastlz_buka(self, data, ukuran):
         return self._hasil(self.lib.ng_fastlz_buka, self._buf(data), len(data), ukuran)

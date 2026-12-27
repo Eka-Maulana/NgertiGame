@@ -5,8 +5,28 @@ class LZ4BlockError(Exception):
     pass
 
 
+# Diisi penerjemah (unitypy()) dengan inti Rust bila ada: f(src, dst, mulai, ukuran) -> jumlah byte. Jauh lebih cepat
+# (HP tidak panas) dan hasil ditulis langsung ke penampung seukuran hasil, tanpa bytearray yang terus membesar.
+PEMBUKA_KE = None
+
+
+def decompress_ke(src, dst, mulai, ukuran):
+    """Buka ke dst[mulai:mulai+ukuran]. -> True bila berhasil lewat inti Rust (False: pakai decompress biasa)."""
+    if PEMBUKA_KE is None or ukuran <= 0:
+        return False
+    try:
+        return PEMBUKA_KE(src, dst, mulai, ukuran) == ukuran
+    except ValueError:
+        return False
+
+
 def decompress(src, uncompressed_size=-1, return_bytearray=False, dict=None):
-    src = memoryview(bytes(src))
+    if PEMBUKA_KE is not None and uncompressed_size and uncompressed_size > 0:
+        out = bytearray(uncompressed_size)
+        if decompress_ke(src, out, 0, uncompressed_size):
+            return out if return_bytearray else bytes(out)
+        out = None
+    src = memoryview(src if isinstance(src, (bytes, bytearray)) else bytes(src))
     n = len(src)
     if uncompressed_size is None or uncompressed_size < 0:
         if n < 4:

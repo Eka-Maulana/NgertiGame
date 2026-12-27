@@ -170,18 +170,21 @@ class BundleFile(File.File):
         if isinstance(self.dataflags, ArchiveFlags) and self.dataflags & ArchiveFlags.BlockInfoNeedPaddingAtStart:
             reader.align_stream(16)
 
-        blocksReader = EndianBinaryReader(
-            b"".join(
-                self.decompress_data(
-                    reader.read_bytes(blockInfo.compressedSize),
-                    blockInfo.uncompressedSize,
-                    blockInfo.flags,
-                    i,
-                )
-                for i, blockInfo in enumerate(m_BlocksInfo)
-            ),
-            offset=(blocksInfoReader.real_offset()),
-        )
+        # NgertiGame: blok ditulis langsung ke satu penampung seukuran hasil (dulu semua blok disimpan lalu
+        # digabung b"".join, jadi memori sempat 2x ukuran isi bundle dan HP kehabisan memori di bundle besar).
+        isi = bytearray(sum(b.uncompressedSize for b in m_BlocksInfo))
+        pos = 0
+        for i, blockInfo in enumerate(m_BlocksInfo):
+            data = reader.read_bytes(blockInfo.compressedSize)
+            u = blockInfo.uncompressedSize
+            if not self._buka_ke(data, isi, pos, u, blockInfo.flags):
+                hasil = self.decompress_data(data, u, blockInfo.flags, i)
+                isi[pos:pos + u] = hasil              # panjang beda: bytearray menyesuaikan, sama dengan join
+                u = len(hasil)
+                hasil = None
+            data = None
+            pos += u
+        blocksReader = EndianBinaryReader(isi, offset=(blocksInfoReader.real_offset()))
 
         return m_DirectoryInfo, blocksReader
 
@@ -490,6 +493,20 @@ class BundleFile(File.File):
 
         # Write compressed content
         writer.write(compressed_content)
+
+    def _buka_ke(self, data, isi, pos, u, flags) -> bool:
+        """LZ4 tanpa enkripsi blok: dibuka langsung ke isi[pos:pos+u] lewat inti Rust bila tersedia."""
+        comp_flag = CompressionFlags(flags & ArchiveFlags.CompressionTypeMask)
+        if comp_flag not in (CompressionFlags.LZ4, CompressionFlags.LZ4HC):
+            return False
+        if self.decryptor is not None and flags & 0x100:
+            return False
+        try:
+            import lz4.block as _b
+        except ImportError:
+            return False
+        f = getattr(_b, "decompress_ke", None)
+        return bool(f and f(data, isi, pos, u))
 
     def decompress_data(
         self,

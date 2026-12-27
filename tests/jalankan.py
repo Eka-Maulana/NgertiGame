@@ -83,6 +83,8 @@ if jalan("tes_unity_kode.py", os.path.join(kerja, "_unity_kode"))[0]:
     sys.exit("GAGAL: tes_unity_kode")
 if jalan("tes_unity_slot.py", os.path.join(kerja, "_unity_slot"))[0]:
     sys.exit("GAGAL: tes_unity_slot")
+if jalan("tes_lz4_unity.py", os.path.join(kerja, "_lz4_unity"))[0]:
+    sys.exit("GAGAL: tes_lz4_unity")
 if jalan("tes_inject_diam.py", os.path.join(kerja, "_inject_diam"))[0]:
     sys.exit("GAGAL: tes_inject_diam")
 if jalan("tes_rgss_tanpa_ruby.py", os.path.join(kerja, "_rgss_tanpa_ruby"))[0]:

@@ -177,6 +177,11 @@ pub fn lz4_kemas(data: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Buka blok LZ4 langsung ke penampung milik pemanggil (ukuran hasil sudah diketahui dari bundle). -> jumlah byte.
+pub fn lz4_buka_ke(src: &[u8], dst: &mut [u8]) -> Result<usize, String> {
+    lz4_flex::block::decompress_into(src, dst).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod uji_lz4 {
     #[test]
@@ -185,5 +190,9 @@ mod uji_lz4 {
         let k = super::lz4_kemas(&d).unwrap();
         assert!(k.len() < d.len());
         assert_eq!(lz4_flex::block::decompress(&k, d.len()).unwrap(), d);
+        let mut o = vec![0u8; d.len()];
+        assert_eq!(super::lz4_buka_ke(&k, &mut o).unwrap(), d.len());
+        assert_eq!(o, d);
+        assert!(super::lz4_buka_ke(&k, &mut o[..d.len() / 2]).is_err());
     }
 }

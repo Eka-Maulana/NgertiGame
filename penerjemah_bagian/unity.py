@@ -26,9 +26,86 @@ KODE_BAHASA = {"en": "en", "english": "en", "eng": "en", "ja": "ja", "jp": "ja",
 def unitypy():
     try:
         import UnityPy
-        return UnityPy
     except ImportError:
         raise RuntimeError("Game Unity perlu UnityPy. Pasang dulu: pip install UnityPy")
+    _pasang_lz4_rust()
+    return UnityPy
+
+
+def _pasang_lz4_rust():
+    """LZ4 cadangan murni Python (aplikasi Android) dibantu inti Rust: blok dibuka langsung ke penampungnya."""
+    try:
+        import lz4.block as b
+    except ImportError:
+        return
+    if not hasattr(b, "PEMBUKA_KE"):            # lz4 versi C (PC/Termux): sudah cepat
+        return
+    r = inti_rust()
+    b.PEMBUKA_KE = r.lz4_buka_ke if r is not None and "ng_lz4_buka_ke" in getattr(r, "_ada", ()) else None
+
+
+def unity_ukuran_isi(path):
+    """Ukuran isi bundle UnityFS setelah dibuka (jumlah ukuran blok tak terkompresi) dari kepala & block info, tanpa
+    membuka datanya. None bila bukan UnityFS / tidak terbaca."""
+    try:
+        with open(path, "rb") as fh:
+            kepala = fh.read(256)
+            if not kepala.startswith(b"UnityFS\0"):
+                return None
+            ver = struct.unpack_from(">I", kepala, 8)[0]
+            if ver < 6:
+                return None
+            p = 12
+            _, p = _cstr(kepala, p)
+            _, p = _cstr(kepala, p)
+            _, c_sz, u_sz, flags = struct.unpack_from(">qIII", kepala, p)
+            p += 20
+            if ver >= 7:
+                p = (p + 15) & ~15
+            if flags & 0x80:
+                fh.seek(0, 2)
+                fh.seek(fh.tell() - c_sz)
+            else:
+                fh.seek(p)
+            info = _dekompres_unity(fh.read(c_sz), flags & 0x3F, u_sz)
+            nb = struct.unpack_from(">i", info, 16)[0]
+            return sum(struct.unpack_from(">I", info, 20 + 10 * k)[0] for k in range(nb))
+    except Exception:
+        return None
+
+
+def memori_tersedia():
+    """Perkiraan memori yang masih bisa dipakai (byte, MemAvailable Linux/Android) atau None."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as f:
+            for b in f:
+                if b.startswith("MemAvailable:"):
+                    return int(b.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def cek_memori_bundle(paths):
+    """-> (butuh, tersedia) bila membuka bundle ini jelas melebihi memori HP saat ini, selain itu None. Dibuka paksa
+    seperti itu, alokasi besar bisa gagal di dalam pustaka native dan seluruh proses tertutup (bukan MemoryError)."""
+    if not SET.get("unity_cek_memori", True):
+        return None
+    try:
+        sz = sum(os.path.getsize(p) for p in paths)
+    except OSError:
+        return None
+    isi = unity_ukuran_isi(paths[0]) if len(paths) == 1 else None
+    butuh = sz + (isi if isi is not None else sz * 3)          # file + isi yang dibuka (tanpa kepala: perkiraan)
+    if butuh < 64 << 20:
+        return None
+    ada = memori_tersedia()
+    if ada is None:
+        return None
+    if butuh > ada:
+        gc.collect()
+        ada = memori_tersedia() or ada
+    return (butuh, ada) if butuh > ada else None
 
 
 def unity_root(d):
@@ -2910,6 +2987,11 @@ def unity_ekstrak(pr):
                 catat_galat_diam()
         isi_c = None
         gc.collect()
+        kurang = cek_memori_bundle(src.bagian_bersih(bagian))
+        if kurang:
+            gagal[f"{os.path.basename(rel)}: terlalu besar untuk memori HP saat ini (butuh ±{fmt_ukuran(kurang[0])}, "
+                  f"tersedia ±{fmt_ukuran(kurang[1])}); tutup aplikasi lain lalu Ambil teks lagi"] += 1
+            continue
         try:
             data_b, _ = webgl_buka(xor_buka(_gabung(src.bagian_bersih(bagian)), os.path.join(pr.root, rel), "bundle", pr))
             env = _env_dari(data_b)
