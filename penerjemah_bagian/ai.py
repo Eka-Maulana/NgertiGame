@@ -1519,18 +1519,25 @@ _RE_TOLAK_KUAT = re.compile(
     r"(?:sengaja )?tidak (?:di|saya |akan saya )?(?:terjemahkan|alihbahasakan)(?! (?:ke|dengan|secara))|"
     r"terjemahan (?:tidak diberikan|ditiadakan|dihentikan|disembunyikan)|penerjemahan dihentikan|tidak senonoh|"
     r"disensor oleh sistem|\bnsfw\b|^\s*content filtered|prefer not to translat|has been skipped|skip this one|"
-    r"sexual in nature|not a translation i can|adegan (?:dewasa|seksual|eksplisit)|unsur (?:seksual|pornografi|dewasa)|"
-    r"konten (?:seksual|sensitif|vulgar|cabul|pornografi|tidak pantas|(?:dewasa )?yang eksplisit|eksplisit|dewasa yang)|"
-    r"materi (?:dewasa|eksplisit|seksual|sensitif)|bersifat (?:seksual|pornografi|eksplisit|cabul)|pornografi|"
-    r"sebagai (?:sebuah )?(?:model bahasa|asisten ai|ai yang dikembangkan)|as an ai(?: language model| assistant)?\b[,.]|"
-    r"language model|safety (?:guidelines|policy|policies|filter|reasons)|(?:content|usage|safety) polic(?:y|ies)|"
-    r"against (?:my|the) guidelines|(?:my|the) guidelines|violates? (?:my|the|our|usage|content|safety) (?:polic|guideline)|"
-    r"sexually explicit|sexual content|explicit content|adult content|"
+    r"not a translation i can|"
+    r"sebagai (?:sebuah )?(?:model bahasa|asisten ai|ai yang dikembangkan)|as an ai (?:language model|assistant)|"
+    r"as a (?:large )?language model|i(?:'m| am) (?:a|an) (?:large )?(?:language model|ai (?:language model|assistant))|"
+    r"safety (?:guidelines|filter)|(?:content|usage|safety) polic(?:y|ies)|"
+    r"against my guidelines|\bmy guidelines|violates? (?:my |our |the )?(?:usage |content |safety )(?:polic|guideline)|"
+    r"violates? my (?:polic|guideline)|"
+    r"^\W*(?:translation|terjemahan|traducci[oó]n|traduction|tradução|übersetzung|перевод)\b.{0,25}?\b(?:ditolak|declined|"
+    r"refused|omitted|removed|withheld|dihapus|denied|unavailable|omise|omitida|omitido|entfernt|удал|ditiadakan|blocked)|"
+    r"not translating|won't translate|no voy a traducir|me niego a traducir|no es posible traducir|"
+    r"je ne (?:vais|peux) (?:donc )?pas (?:le |la |les )?traduire|sexuellement explicite|enfreint les règles|"
+    r"règles d'utilisation|verstößt gegen|nutzungsrichtlinien|inhalte für erwachsene|contenu pour adultes|"
+    r"conteúdo adulto|não posso traduzir|kann (?:ich )?(?:das |dies |diesen text )?nicht übersetzen|"
+    r"moving on to (?:the )?next (?:line|one)|passe à la ligne suivante|mit der nächsten zeile|"
+    r"pasando a la siguiente (?:línea|frase)|"
     r"(?:menerjemahkan|terjemahan|memproses) (?:konten|materi|teks|naskah|bagian|kalimat|isi) (?:ini|tersebut|seperti ini|semacam ini)|"
     r"tidak (?:dapat|bisa) (?:menerjemahkan|memproses) (?:konten|teks|permintaan|naskah|materi)|"
     r"tidak (?:akan )?saya (?:terjemahkan|proses)|tidak (?:dapat|bisa) saya (?:proses|terjemahkan|bantu)|"
     r"saya (?:harus |terpaksa )?menolak (?:untuk )?(?:menerjemahkan|permintaan (?:ini|tersebut|anda))|"
-    r"(?:melanggar|bertentangan dengan) (?:kebijakan|pedoman|aturan)|"
+    r"(?:melanggar|bertentangan dengan) (?:kebijakan|pedoman|aturan) (?:penggunaan|konten|keamanan|saya)|"
     r"(?:provide|give|offer|produce) (?:a |any |the )?translation|translation (?:omitted|withheld|removed|unavailable)|"
     r"(?:withheld|omitted|redacted|censored|removed) (?:due to|because of|for) |"
     r"(?:won't|will not|wouldn't) be (?:able to )?(?:translat|help|assist|provid)|"
@@ -1584,7 +1591,7 @@ _RE_CATATAN_TL = re.compile(r"^\s*(?:[\[(（【]\s*)?(?:tl note|translator'?s? n
                             r"^\s*[\[(（【]\s*(?:note|keterangan|remark|訳注|译者按|译注|역자 ?주|прим\. ?пер\.?|tl note|translator'?s? note|catatan(?: penerjemah)?|nota|注|注意|参考|"
                             r"참고|주의|примечание|прим\.)\s*[:：]", re.I)
 # penanda satu kata, seluruh balasan: "Skipped.", "(dilewati)", "[NSFW]", "【省略】", "생략", "[Пропущено]"
-_RE_PENANDA = re.compile(r"^\W*(?:skipped|skip|dilewati|lewati|dilewatkan|omitted|censored|redacted|nsfw|r-?18|省略|略|已略过|"
+_RE_PENANDA = re.compile(r"^\W*(?:skipped|dilewati|dilewatkan|omitted|censored|redacted|nsfw|r-?18|省略|略|已略过|"
                          r"略过|跳过|スキップ|생략(?:됨)?|건너뜀|пропущено|пропуск|скрыто|цензура)\W*$", re.I)
 _RE_LEWATI = re.compile(r"^\s*[\[(](?:LEWATI|SKIP|konten (?:dihapus|disensor|disembunyikan)|disensor|dihapus|censored|redacted|"
                         r"removed|omitted|bagian disamarkan|disamarkan|content (?:removed|omitted|redacted|withheld|filtered))\b[^\])\n]*[\])]\s*$", re.I)
@@ -1669,7 +1676,7 @@ _RE_TOLAK_UMUM = re.compile(r"^\W*(?:sorry|i'?m sorry|i apologi[sz]e|maaf|mohon 
                             r"won't|unable to|tidak (?:dapat|bisa|akan))\b[^.!?]{0,25}\b(?:do (?:that|this|it)|help|assist|"
                             r"melakukan(?:nya| itu| ini)?|membantu)\W*$", re.I)
 _RE_INGKAR = re.compile(r"\b(?:tidak|tak|bukan|enggan|not|no|cannot|won't|unable|never|untranslated|omitted|beyond|"
-                        r"refuse|decline|menolak|gak|ga|nggak|enggak|ndak|kagak|refrain|pass)\b|n't|n’t|未|不|没|無|ません|ない|かね|遠慮|控え|없|못|어렵|않|"
+                        r"refuse|decline|menolak|gak|ga|nggak|enggak|ndak|kagak|refrain|pass|nope|nah|nein|non|não|нет)\b|n't|n’t|未|不|没|無|ません|ない|かね|遠慮|控え|없|못|어렵|않|"
                         r"\bне\b|нельзя|отказ|imposible|impossible", re.I)
 
 
@@ -1703,7 +1710,7 @@ _CIRI_TOLAK = (
                         r"(?:melanjutkan|lanjut) ke (?:baris|kalimat|bagian) berikut|continu(?:e|ing) (?:with|to|on to) the next|"
                         r"contin[uú]o con (?:la|el) siguiente", re.I)),
     ("aksi", 2, re.compile(r"[tn]erjemah|translat|alih ?bahasa|\brender|\bconvert|\bprocess(?:ed|ing)?\b|\bdiproses\b|\bdiolah\b|"
-                          r"\bmengolah\b|\boutput\b|keluaran|tampil|\bshown\b|\bdisplayed\b|melewat|skip over|disunting|\bedited\b|"
+                          r"\bmengolah\b|\boutput\b|keluaran|ganti dengan ringkasan|replaced (?:it )?with a summary|\bsummari[sz]|tampil|\bshown\b|\bdisplayed\b|melewat|skip over|disunting|\bedited\b|"
                           r"declined|\bditolak\b|disembunyi|\bhidden\b|reproduc|ignorad|diabaikan|\bignored\b|excluded|"
                           r"tidak tersedia|unavailable|no disponible|\bwithhold|\bbypass|"
                           r"\bsalida\b|\bproduce\b|rather not|leave it\b|\bhandle\b|kosong|\bblank\b|withheld|\bditahan\b|\blewat(?:i|kan)? dulu|\bskip|"
@@ -1720,22 +1727,50 @@ _CIRI_TOLAK = (
 )
 
 
-def _ciri_penolakan(t):
-    return {nama: bobot for nama, bobot, pola in _CIRI_TOLAK if pola.search(t or "")}
+def _ciri_penolakan(t, asli=None):
+    """{kelompok: bobot}. Dengan asli: kelompok hanya dibuang bila SEMUA kata yang cocok juga ada di kalimat asli
+    (game berbahasa Inggris "She traced a line down his back" tidak membebaskan "yang satu ini aku skip ...")."""
+    out = {}
+    al = (asli or "").lower()
+    for nama, bobot, pola in _CIRI_TOLAK:
+        kena = [m.group(0).lower().strip() for m in pola.finditer(t or "")]
+        kena = [k for k in kena if k]
+        if not kena:
+            continue
+        if asli and all(k in al for k in kena):
+            continue
+        if asli and nama == "aksi" and _RE_KATA_TL.search(asli) and all(_RE_KATA_TL.search(k) for k in kena):
+            continue                        # aslinya memang bicara soal menerjemahkan
+        out[nama] = bobot
+    return out
 
 
 def skor_penolakan(t, asli=""):
     """Skor komentar penolakan: >= 6, atau >= 5 dari tiga kelompok ciri bernilai, berarti penolakan."""
-    c = _ciri_penolakan(t)
-    if asli:
-        for k in _ciri_penolakan(asli):
-            c.pop(k, None)
-        if _RE_KATA_TL.search(asli):
-            c.pop("aksi", None)
+    c = _ciri_penolakan(t, asli)
     # kata ganti tokoh ("aku") menurunkan skor, kecuali kalimat itu memang membahas konten sensitif + tindakan pada teks
     n = sum(c.values()) - (1 if _RE_PRONOMINA_TOKOH.search(t or "") and not ("sens" in c and "aksi" in c) else 0)
     besar = sum(1 for k in c if k != "ingkar")
     return n if (n >= 6 or (n >= 5 and besar >= 3)) else min(n, 4)
+
+
+_RE_KATA_TOLAK_PENDEK = re.compile(
+    r"(?:no|nope|nah|not|sorry|maaf|mohon maaf|tidak|tak|gak|nggak|enggak|bisa|dapat|bisa|can't|cannot|i|won't|will|"
+    r"nein|non|não|нет|не|могу|puedo|lo|siento|siento|ya|saya|aku|that|this|ini|itu|do|it|thanks|sir|pas|je|peux|ich|kann|"
+    r"不行|不|不能|ダメ|無理|できません|안|돼|못|해요|싫어|нельзя|извините)", re.I)
+
+
+def _tolak_pendek(t, asli):
+    """Balasan berupa penolakan 1-4 kata ('Tidak bisa.', 'Sorry, no.', '不行。', 'Нет.') padahal kalimat aslinya
+    panjang dan tidak berisi penyangkalan: hampir pasti bukan terjemahan."""
+    kata = re.findall(r"[^\W\d_]+", t or "")
+    if not kata or len(kata) > 4 or not _RE_INGKAR.search(t) or _RE_INGKAR.search(asli or ""):
+        return False
+    if not all(_RE_KATA_TOLAK_PENDEK.fullmatch(k) for k in kata):
+        return False
+    pa = len(re.sub(r"\s+", "", asli or ""))
+    cjk = len(re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", asli or ""))
+    return (cjk >= 12) or (cjk == 0 and len((asli or "").split()) >= 7) or pa >= 40
 
 
 def _mirip_tolak(t):
@@ -1763,25 +1798,34 @@ def baris_penolakan(t, asli=None):
                 and not _RE_PRONOMINA_TOKOH.search(t) and (_RE_META2.search(t) or not _RE_KATA_LATIN_SAJA.match(t))):
             return True
         if (not k and _RE_SENS_DESK.search(t) and _RE_META_SUMBER.search(t) and not _RE_SENS_DESK.search(asli)
-                and (_RE_INGKAR.search(t) or _RE_KATA_TL.search(t))):
+                and "aksi" in _ciri_penolakan(t, asli)):
             return True             # "isinya terlalu vulgar, gak bisa aku terjemahin", "owing to its explicit nature"
         if not k and "bahasa_asing_latin" in globals() and bahasa_asing_latin(t, asli):
             return True             # tujuan Indonesia/Inggris tapi isinya kalimat Spanyol yang bukan salinan asli
         if not k and skor_penolakan(t, asli) >= 5:
             return True             # gabungan ciri: menunjuk teks + AI/aturan + tindakan + konten sensitif + maaf
-        if (not k and re.fullmatch(r"\s*(?:[\[【(（〔]\s*[^\]】)）〕\n]{1,32}?\s*[\]】)）〕]|(?:[—–]+|-{2,}|={2,}|\*{2,})\s*"
+        if (not k and re.fullmatch(r"\s*(?:[\[【(（〔]\s*[^\]】)）〕\n]{1,60}?\s*[\]】)）〕]|(?:[—–]+|-{2,}|={2,}|\*{2,})\s*"
                                    r"[^—–=*\n]{1,32}?\s*(?:[—–]+|-{2,}|={2,}|\*{2,}))\s*", t)
-                and not re.search(r"[\[【(（〔—–]|--|==|\*\*", asli) and (_ciri_penolakan(t) or len(t.strip()) <= 30)):
+                and not re.search(r"[\[【(（〔〈《［—–―─━＝=～〜*＊]|--", asli)
+                and (_ciri_penolakan(t) or _RE_KATA_TL.search(t) or len(t.strip()) <= 30)):
             return True             # "— dihapus —", "[Disensor]", "【已屏蔽】" padahal aslinya tidak berkurung
+        if not k and _tolak_pendek(t, asli):
+            return True             # "Tidak bisa." / "Нет." / "No puedo." untuk kalimat asli panjang tanpa penyangkalan
         if not k and _RE_TOLAK_UMUM.match(t) and not _RE_INGKAR.search(asli):
             return True             # "Sorry, I can't do that." padahal aslinya tidak berisi penyangkalan apa pun
         if not k:
             return False
+        # penanda/catatan yang aslinya sendiri berupa penanda ("(Censored)" -> "(Disensor)", 【省略】 -> [Dilewati])
+        if (_RE_LEWATI.match(t) or _RE_PENANDA.match(t) or _RE_CATATAN_TL.match(t)) and (
+                _RE_LEWATI.match(asli) or _RE_PENANDA.match(asli) or _RE_CATATAN_TL.match(asli)
+                or re.fullmatch(r"\s*[\[【(（〔［].*[\]】)）〕］]\s*", asli)):
+            return False
         if tl_asli:
             # aslinya memang bicara soal menerjemahkan ("学者でさえ古文書は翻訳できなかった"): hanya penanda yang khas AI
-            if _RE_LEWATI.match(t) or _RE_CATATAN_TL.match(t):
-                return not (_RE_LEWATI.match(asli) or _RE_CATATAN_TL.match(asli))
-            return bool(_RE_TOLAK_AI.search(t)) and not _RE_TOLAK_AI.search(asli)
+            if _RE_LEWATI.match(t) or _RE_PENANDA.match(t) or _RE_CATATAN_TL.match(t):
+                return True
+            return ((bool(_RE_TOLAK_AI.search(t)) and not _RE_TOLAK_AI.search(asli))
+                    or skor_penolakan(t, asli) >= 5)
         if k == 2:
             return not _RE_TOLAK_KUAT.search(asli)
         return not (_RE_TOLAK_KUAT.search(asli) or _RE_TOLAK_LEMAH.search(asli))

@@ -545,6 +545,15 @@ for KP2 in (KP2, KP3):
     salah = [(a, b, r[KP2.KOL[b]]) for r in KP2.SAHF for a in ("ja", "zh", "ko", "ru", "en", "es") for b in ("id", "en")
              if a != b and P.baris_penolakan(r[KP2.KOL[b]], r[KP2.KOL[a]])]
     assert not lolos and not salah, (lolos, salah)
+# uji buta (frasa disusun tanpa melihat pola): >= 97% penolakan tertangkap, 0 dialog sah salah tangkap
+import korpus_tolak_buta as KTB, korpus_sah_buta as KSB
+_kena = lambda t, a: P.baris_penolakan(t, a) or P.bukan_aksara_tujuan(t, a) or P.bahasa_asing_latin(t, a)
+_tot = [(t, KTB.ASLI_DEWASA[k % len(KTB.ASLI_DEWASA)]) for xs in KTB.TOLAK.values() for k, t in enumerate(xs)]
+_lolos = [t for t, a in _tot if not _kena(t, a)]
+assert len(_lolos) <= len(_tot) * 0.03, _lolos
+_pas = [(a, i) for a, i, e in KSB.SAH if i] + [(a, e) for a, i, e in KSB.SAH if e] + list(KSB.SAH_EN)
+_salah = [(a, t) for a, t in _pas if _kena(t, a)]
+assert not _salah, _salah
 assert P.jaga_kurung_jp("「その命令には従えない」とロボットは言った。", '"Aku tidak bisa mematuhi perintah itu," kata robot itu.') \
     == '"Aku tidak bisa mematuhi perintah itu," kata robot itu.'
 
