@@ -476,6 +476,23 @@ doc.titik = tbl; $('ocg-pad-area').fire('touchstart', { touches: [{ clientX: 1, 
 cek(doc.ev.some(e => e.type === 'keydown' && e.keyCode === 116 && e.key === 'F5'), 'sentuh -> keydown F5: ' + JSON.stringify(doc.ev.map(e => [e.type, e.keyCode])));
 doc.titik = null; $('ocg-pad-area').fire('touchend', { touches: [], changedTouches: [{ identifier: 1 }] });
 cek(doc.ev.some(e => e.type === 'keyup' && e.keyCode === 116), 'lepas -> keyup F5');
+// analog: arah dari sudut jari terhadap pusat (rect tiruan 0..100 -> pusat 50,50), geser memutar tanpa angkat jari
+const st = g.Input._currentState, area2 = $('ocg-pad-area'), jari = (tp, x, y) => area2.fire(tp, { touches: tp === 'touchend' ? [] : [{ identifier: 7, clientX: x, clientY: y }], changedTouches: [{ identifier: 7, clientX: x, clientY: y }] });
+doc.titik = $('ocg-analog'); jari('touchstart', 95, 52); doc.titik = null;
+cek(st.right && !st.up && !st.down, 'analog kanan: ' + JSON.stringify(st));
+jari('touchmove', 140, -40);          // keluar gambar, condong kanan-atas 45°: masih terbaca
+cek(st.right && st.up, 'analog diagonal kanan-atas walau jari di luar gambar: ' + JSON.stringify(st));
+jari('touchmove', 52, 2);
+cek(st.up && !st.right, 'geser memutar ke atas: ' + JSON.stringify(st));
+jari('touchmove', 10, 50);
+cek(st.left && !st.up, 'lalu ke kiri: ' + JSON.stringify(st));
+cek(/translate\(-/.test(String($('ocg-knob').style.transform)) && $('ocg-knob').classList.contains('pegang'), 'kenop ikut jari');
+jari('touchend', 10, 50);
+cek(!st.left && !st.up && !st.right && !st.down && String($('ocg-knob').style.transform) === 'translate(0,0)', 'lepas -> semua arah dilepas, kenop kembali');
+// zona mati di tengah: sentuhan tepat di pusat tidak menekan arah apa pun
+doc.titik = $('ocg-analog'); jari('touchstart', 52, 51); doc.titik = null;
+cek(!st.left && !st.up && !st.right && !st.down, 'zona mati di tengah');
+jari('touchend', 52, 51);
 const simpan = JSON.parse(toko.ocg_pad_layout_v2); cek(simpan.v === 2 && simpan.buttons.length === 4 && simpan.controller.opacity === 0.2, 'tersimpan di HP');
 klik('[data-hapus]').find(b => b.getAttribute('data-hapus') === '0').click();
 cek(g.__OCG_PAD__.cfg().buttons.length === 3, 'hapus tombol');

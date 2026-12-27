@@ -50,6 +50,7 @@ public class Utama extends Activity {
     /** Waktu (uptime) mesin tampilan WebView mati; dipakai agar tidak memuat ulang tanpa henti. */
     private final long[] matiTerakhir = new long[3];
     private int matiKe;
+    private volatile long getarTerakhir;
     /** Catatan masalah dari dalam game (galat JS, file tidak ada, video gagal); dibagikan dari menu NgertiGame. */
     private final java.util.ArrayDeque<String> catatan = new java.util.ArrayDeque<>();
     private final java.util.HashSet<String> takAda = new java.util.HashSet<>();
@@ -68,6 +69,22 @@ public class Utama extends Activity {
         @JavascriptInterface
         public void catat(String s) {
             if (s != null && s.length() < 4000) Utama.this.catat("[js] " + s);
+        }
+
+        /** Getar halus saat tombol layar ditekan: umpan balik sentuh bawaan (tanpa izin VIBRATE, ikut setelan HP). */
+        @JavascriptInterface
+        public void getar(int ms) {
+            final WebView w = web;
+            if (w == null) return;
+            final long kini = SystemClock.uptimeMillis();
+            if (kini - getarTerakhir < 35) return;
+            getarTerakhir = kini;
+            w.post(() -> {
+                int jenis = ms >= 12 ? android.view.HapticFeedbackConstants.KEYBOARD_TAP
+                        : (Build.VERSION.SDK_INT >= 27 ? android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE
+                        : android.view.HapticFeedbackConstants.CLOCK_TICK);
+                w.performHapticFeedback(jenis);
+            });
         }
 
         @JavascriptInterface

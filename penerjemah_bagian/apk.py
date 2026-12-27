@@ -2629,6 +2629,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     if (Array.isArray(tersimpan.buttons)) cfg.buttons = tersimpan.buttons;
     if (tersimpan.btnScale != null) cfg.btnScale = tersimpan.btnScale;
     if (tersimpan.preset != null) cfg.preset = TATA[tersimpan.preset] ? tersimpan.preset : '';
+    if (tersimpan.haptic != null) cfg.haptic = tersimpan.haptic;
   }
   function rapikanCfg() {
     var c = cfg.controller;
@@ -2636,13 +2637,14 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     c.x = angka(c.x, 0, 95, 4); c.y = angka(c.y, 0, 95, 60);
     c.scale = angka(c.scale, 0.5, 2, 1); c.opacity = angka(c.opacity, 0.1, 1, 0.45);
     cfg.btnScale = angka(cfg.btnScale, 0.5, 2, 1);
+    cfg.haptic = cfg.haptic !== false;
     cfg.buttons = (cfg.buttons || []).map(rapikanTombol).filter(Boolean).slice(0, MAKS_TOMBOL);
   }
   rapikanCfg();
   function simpanCfg() {
     try {
       localStorage.setItem(KUNCI, JSON.stringify({ v: 2, controller: cfg.controller, btnScale: cfg.btnScale, buttons: cfg.buttons,
-                                                   preset: cfg.preset || '' }));
+                                                   preset: cfg.preset || '', haptic: cfg.haptic }));
     } catch (e) {}
   }
 
@@ -2750,6 +2752,10 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       triggerInput(uid.slice(0, i), Number(uid.slice(i + 1)), a.key, a.code, false);
     });
     document.querySelectorAll('.ocg-vbtn.aktif').forEach(function (b) { b.classList.remove('aktif'); });
+    jariArah = null; sektorKini = -1; tombolDitekan = [];
+    var kn = document.getElementById('ocg-knob'), an = document.getElementById('ocg-analog');
+    if (kn) { kn.classList.remove('pegang'); kn.style.transform = 'translate(0,0)'; }
+    if (an) an.classList.remove('aktif');
   }
 
   function esc(s) {
@@ -2791,14 +2797,21 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       '#ocg-root.mode-edit .ocg-item { outline: 2px dashed #5b9bff; background: rgba(91,155,255,0.15); border-radius: 16px; }',
       '.ocg-dpad-box { width: 138px; height: 138px; position: relative; }',
       '.ocg-vbtn { position: absolute; display: flex; align-items: center; justify-content: center; background: rgba(18, 24, 44, var(--op, 0.45)); border: 1.5px solid rgba(255,255,255, calc(var(--op, 0.45) * 0.7 + 0.05)); color: rgba(255,255,255, calc(var(--op, 0.45) * 0.6 + 0.4)); font-weight: 800; backdrop-filter: blur(2px); }',
-      '.ocg-vbtn.aktif { background: rgba(91, 155, 255, 0.72); border-color: #fff; transform: scale(0.92); }',
+      '.ocg-vbtn { transition: transform .12s cubic-bezier(.2,.9,.3,1.4), background-color .12s ease, border-color .12s ease, box-shadow .12s ease; will-change: transform; }',
+      '.ocg-vbtn.aktif { background: rgba(91, 155, 255, 0.72); border-color: #fff; transform: scale(0.9); box-shadow: 0 0 14px rgba(120, 175, 255, 0.55); transition-duration: .03s; }',
+      /* jangkauan sentuh lebih lebar dari gambarnya: jari tidak harus tepat di tombol */
+      '.ocg-item.ocg-tb::before { content: ""; position: absolute; inset: -12px; border-radius: 50%; }',
+      '#ocg-ctrl-wrap::before { content: ""; position: absolute; inset: -22px; border-radius: 30%; }',
+      '#ocg-root.mode-edit .ocg-item::before { display: none; }',
       '.ocg-d-up    { top: 0;    left: 46px; width: 46px; height: 46px; border-radius: 12px 12px 4px 4px; }',
       '.ocg-d-down  { bottom: 0; left: 46px; width: 46px; height: 46px; border-radius: 4px 4px 12px 12px; }',
       '.ocg-d-left  { top: 46px; left: 0;    width: 46px; height: 46px; border-radius: 12px 4px 4px 12px; }',
       '.ocg-d-right { top: 46px; right: 0;   width: 46px; height: 46px; border-radius: 4px 12px 12px 4px; }',
       '.ocg-d-diag { width: 40px; height: 40px; border-radius: 50%; opacity: .55; }',
       '.ocg-analog-base { width: 130px; height: 130px; border-radius: 50%; background: rgba(18, 24, 44, var(--op, 0.4)); border: 2px solid rgba(255,255,255, calc(var(--op, 0.45) * 0.6 + 0.05)); position: relative; }',
-      '.ocg-analog-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255, calc(var(--op, 0.45) * 0.8 + 0.1)); border: 2px solid #fff; position: absolute; top: 37px; left: 37px; pointer-events: none; }',
+      '.ocg-analog-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255, calc(var(--op, 0.45) * 0.8 + 0.1)); border: 2px solid #fff; position: absolute; top: 37px; left: 37px; pointer-events: none; transition: transform .16s cubic-bezier(.2,.9,.3,1.3); will-change: transform; }',
+      '.ocg-analog-knob.pegang { transition: none; background: rgba(150, 195, 255, 0.95); }',
+      '.ocg-analog-base.aktif { border-color: rgba(140, 184, 255, 0.95); }',
       '.ocg-act-btn { border-radius: 50%; font-size: 13px; text-align: center; line-height: 1.1; overflow: hidden; }',
       /* panel atur kontroler */
       '#ocg-atur { position: fixed; inset: 0; background: rgba(6,10,24,0.78); z-index: 100012; display: none; align-items: center; justify-content: center; pointer-events: auto; padding: 12px; box-sizing: border-box; }',
@@ -2854,6 +2867,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     padArea.addEventListener('touchmove', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
     padArea.addEventListener('touchend', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
     padArea.addEventListener('touchcancel', releaseAllInputs);
+    window.addEventListener('resize', function () { kotakArah = null; });
 
     renderPad();
     syncVis();
@@ -2958,7 +2972,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     h += '</div>';
     cfg.buttons.forEach(function (b, idx) {
       var sz = Math.round(b.size * cfg.btnScale);
-      h += '<div class="ocg-item" data-bidx="' + idx + '" style="left:' + b.x + '%;top:' + b.y + '%">' +
+      h += '<div class="ocg-item ocg-tb" data-bidx="' + idx + '" style="left:' + b.x + '%;top:' + b.y + '%">' +
         '<div class="ocg-vbtn ocg-act-btn" style="position:relative;width:' + sz + 'px;height:' + sz + 'px;font-size:' + Math.max(10, Math.round(sz / 4)) + 'px" ' +
         'data-act="' + esc(b.action) + '" data-code="' + b.keyCode + '" data-key="' + esc(b.key) + '" data-kc="' + esc(b.code) + '">' + esc(b.label) + '</div></div>';
     });
@@ -3007,72 +3021,123 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     syncVis();
   }
 
-  // --- ANALOG VIRTUAL ---
-  function pasangAnalog() {
-    var analogEl = document.getElementById('ocg-analog'), knobEl = document.getElementById('ocg-knob');
-    if (!analogEl || !knobEl) return;
-    var analogTouchId = null;
-    function gerak(t) {
-      var rect = analogEl.getBoundingClientRect();
-      var dx = t.clientX - (rect.left + rect.width / 2), dy = t.clientY - (rect.top + rect.height / 2);
-      var maxR = rect.width * 0.36, dist = Math.hypot(dx, dy);
-      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
-      knobEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-      var dead = 14 * cfg.controller.scale;
-      triggerInput('up', 38, 'ArrowUp', 'ArrowUp', dy < -dead);
-      triggerInput('down', 40, 'ArrowDown', 'ArrowDown', dy > dead);
-      triggerInput('left', 37, 'ArrowLeft', 'ArrowLeft', dx < -dead);
-      triggerInput('right', 39, 'ArrowRight', 'ArrowRight', dx > dead);
-    }
-    function lepas() {
-      analogTouchId = null;
-      knobEl.style.transform = 'translate(0,0)';
-      triggerInput('up', 38, 'ArrowUp', 'ArrowUp', false);
-      triggerInput('down', 40, 'ArrowDown', 'ArrowDown', false);
-      triggerInput('left', 37, 'ArrowLeft', 'ArrowLeft', false);
-      triggerInput('right', 39, 'ArrowRight', 'ArrowRight', false);
-    }
-    analogEl.addEventListener('touchstart', function (e) {
-      if (isEditMode || !isVisible) return;
-      e.preventDefault(); e.stopPropagation();
-      analogTouchId = e.changedTouches[0].identifier;
-      gerak(e.changedTouches[0]);
-    }, { passive: false });
-    analogEl.addEventListener('touchmove', function (e) {
-      if (isEditMode || analogTouchId === null) return;
-      e.preventDefault(); e.stopPropagation();
-      for (var i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === analogTouchId) gerak(e.changedTouches[i]);
-      }
-    }, { passive: false });
-    analogEl.addEventListener('touchend', function (e) { e.stopPropagation(); lepas(); });
-    analogEl.addEventListener('touchcancel', function (e) { e.stopPropagation(); lepas(); });
+  // --- RASA KONTROL ---
+  // Arah dibaca dari SUDUT jari terhadap pusat D-Pad/analog (bukan dari panah yang tepat tersentuh), jadi jari bisa
+  // menggeser memutar tanpa terputus, dan tetap terbaca walau sedikit keluar dari gambar. Ada histeresis agar arah
+  // tidak bergetar di perbatasan, zona mati kecil di tengah, getar halus saat ditekan, dan jangkauan tombol diperluas.
+  var jariArah = null, sektorKini = -1, kotakArah = null, tombolDitekan = [];
+  var ARAH_KEY = { up: [38, 'ArrowUp'], down: [40, 'ArrowDown'], left: [37, 'ArrowLeft'], right: [39, 'ArrowRight'] };
+  function getar(ms) {
+    if (!cfg.haptic) return;
+    try { if (window.OCTAPK && OCTAPK.getar) { OCTAPK.getar(ms || 10); return; } } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate(ms || 10); } catch (e) {}
   }
+  function ukurArah() {
+    var w = document.getElementById('ocg-ctrl-wrap'), isi = w && (document.getElementById('ocg-analog') || w.querySelector('.ocg-dpad-box'));
+    if (!isi) return null;
+    var r = isi.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
+  }
+  // sektor 0..7 searah jarum jam mulai kanan (0 kanan, 2 bawah, 4 kiri, 6 atas, ganjil = diagonal)
+  function lebarSektor(s) {
+    var t = cfg.controller.type;
+    if (t === 'dpad') return s % 2 ? 0 : 45;                // 4 arah: diagonal tidak ada
+    if (t === 'analog') return s % 2 ? 16 : 29;             // analog: diagonal sempit, arah lurus lebih mudah
+    return 22.5;                                            // D-Pad 8 arah: rata
+  }
+  function bedaSudut(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
+  function cariSektor(dx, dy, rad) {
+    var jarak = Math.sqrt(dx * dx + dy * dy), mati = rad * (cfg.controller.type === 'analog' ? 0.22 : 0.16);
+    if (jarak < (sektorKini >= 0 ? mati * 0.7 : mati)) return -1;
+    var sudut = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    if (sektorKini >= 0 && bedaSudut(sudut, sektorKini * 45) <= lebarSektor(sektorKini) + 9) return sektorKini;   // histeresis
+    var terbaik = -1, beda = 999;
+    for (var s = 0; s < 8; s++) {
+      var lb = lebarSektor(s); if (!lb) continue;
+      var d = bedaSudut(sudut, s * 45);
+      if (d <= lb && d < beda) { beda = d; terbaik = s; }
+    }
+    return terbaik;
+  }
+  function arahDariSektor(s) {
+    return { right: s === 7 || s === 0 || s === 1, down: s >= 1 && s <= 3, left: s >= 3 && s <= 5, up: s >= 5 && s <= 7 };
+  }
+  function aturArah(s, dx, dy) {
+    var knob = document.getElementById('ocg-knob');
+    if (knob && kotakArah) {
+      var maxR = kotakArah.r * 0.72, j = Math.sqrt(dx * dx + dy * dy) || 1, k = jariArah === null ? 0 : Math.min(1, maxR / j);
+      knob.classList.toggle('pegang', jariArah !== null);
+      knob.style.transform = k ? 'translate(' + (dx * k).toFixed(1) + 'px,' + (dy * k).toFixed(1) + 'px)' : 'translate(0,0)';
+      var an = document.getElementById('ocg-analog'); if (an) an.classList.toggle('aktif', jariArah !== null);
+    }
+    if (s === sektorKini) return;
+    var lama = arahDariSektor(sektorKini), baru = arahDariSektor(s), n;
+    sektorKini = s;
+    for (n in ARAH_KEY) if (lama[n] && !baru[n]) triggerInput(n, ARAH_KEY[n][0], ARAH_KEY[n][1], ARAH_KEY[n][1], false);   // lepas dulu
+    for (n in ARAH_KEY) if (baru[n] && !lama[n]) triggerInput(n, ARAH_KEY[n][0], ARAH_KEY[n][1], ARAH_KEY[n][1], true);
+    var wrap = document.getElementById('ocg-ctrl-wrap');
+    if (wrap) wrap.querySelectorAll('.ocg-vbtn').forEach(function (el) {
+      var a1 = el.getAttribute('data-act'), a2 = el.getAttribute('data-act2');
+      el.classList.toggle('aktif', a2 ? !!(baru[a1] && baru[a2]) : !!(baru[a1] && !(cfg.controller.type === 'dpad8' && s % 2)));
+    });
+    if (s >= 0) getar(s % 2 ? 6 : 8);
+  }
+  function tombolDi(t) {
+    var el = document.elementFromPoint && document.elementFromPoint(t.clientX, t.clientY);
+    if (el && el.classList && el.classList.contains('ocg-item') && el.querySelector) el = el.querySelector('.ocg-act-btn') || el;
+    if (el && el.classList && el.classList.contains('ocg-act-btn')) return el;
+    // di luar gambar: tombol terdekat dalam jangkauan (jari bergeser dari satu tombol ke sebelahnya tetap terbaca)
+    var hasil = null, skor = 1.35;
+    padArea.querySelectorAll('.ocg-act-btn').forEach(function (b) {
+      var r = b.getBoundingClientRect(), rr = r.width / 2 || 1;
+      var d = Math.sqrt(Math.pow(t.clientX - r.left - rr, 2) + Math.pow(t.clientY - r.top - r.height / 2, 2)) / rr;
+      if (d < skor) { skor = d; hasil = b; }
+    });
+    return hasil;
+  }
+  function pasangAnalog() { jariArah = null; sektorKini = -1; kotakArah = null; }
 
-  // --- TOMBOL MULTI-SENTUH ---
+  // --- MULTI-SENTUH: satu jari untuk arah, jari lain untuk tombol ---
   function syncTouches(e) {
     if (isEditMode || !isVisible) return;
-    var hitSet = [];
-    for (var i = 0; i < e.touches.length; i++) {
-      var t = e.touches[i];
-      var el = document.elementFromPoint(t.clientX, t.clientY);
-      if (el && el.classList && el.classList.contains('ocg-vbtn') && hitSet.indexOf(el) < 0) hitSet.push(el);
+    var i, t, ada = false;
+    if (e.type === 'touchstart' && e.changedTouches) {
+      for (i = 0; i < e.changedTouches.length; i++) {
+        t = e.changedTouches[i];
+        if (jariArah !== null) break;
+        var el = document.elementFromPoint && document.elementFromPoint(t.clientX, t.clientY);
+        var wr = document.getElementById('ocg-ctrl-wrap');
+        if (el && wr && wr.contains && wr.contains(el)) { jariArah = t.identifier; kotakArah = ukurArah(); }
+      }
     }
-    var mau = {};
-    padArea.querySelectorAll('.ocg-vbtn').forEach(function (btn) {
-      var on = hitSet.indexOf(btn) >= 0;
+    var tekan = [];
+    for (i = 0; i < (e.touches || []).length; i++) {
+      t = e.touches[i];
+      if (t.identifier === jariArah && jariArah !== null) {
+        ada = true;
+        if (!kotakArah) kotakArah = ukurArah();
+        if (kotakArah) { var dx = t.clientX - kotakArah.x, dy = t.clientY - kotakArah.y; aturArah(cariSektor(dx, dy, kotakArah.r), dx, dy); }
+        continue;
+      }
+      var b = tombolDi(t);
+      if (b && tekan.indexOf(b) < 0) tekan.push(b);
+    }
+    if (!ada && jariArah !== null) { jariArah = null; aturArah(-1, 0, 0); }
+    else if (!ada && sektorKini >= 0) aturArah(-1, 0, 0);
+    var mau = {}, baruDitekan = false;
+    padArea.querySelectorAll('.ocg-act-btn').forEach(function (btn) {
+      var on = tekan.indexOf(btn) >= 0;
+      if (on && tombolDitekan.indexOf(btn) < 0) baruDitekan = true;
       btn.classList.toggle('aktif', on);
       var k1 = btn.getAttribute('data-act') + '|' + btn.getAttribute('data-code') + '|' + (btn.getAttribute('data-key') || '') + '|' + (btn.getAttribute('data-kc') || '');
       mau[k1] = mau[k1] || on;
-      if (btn.getAttribute('data-act2')) {
-        var k2 = btn.getAttribute('data-act2') + '|' + btn.getAttribute('data-code2') + '|' + btn.getAttribute('data-key2') + '|' + btn.getAttribute('data-key2');
-        mau[k2] = mau[k2] || on;
-      }
     });
+    tombolDitekan = tekan;
     Object.keys(mau).forEach(function (k) {
       var p = k.split('|');
       triggerInput(p[0], Number(p[1]), p[2], p[3], mau[k]);
     });
+    if (baruDitekan) getar(12);
   }
 
   // --- PANEL ATUR KONTROLER ---
@@ -3112,6 +3177,9 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       PILIH_UKURAN.map(function (u) { return pilihan(u, c.scale, Math.round(u * 100) + '%', 'data-skala'); }).join('') + '</div>';
     h += '<div class="ocg-a-judul">Ukuran tombol</div><div class="ocg-a-baris">' +
       PILIH_UKURAN.map(function (u) { return pilihan(u, cfg.btnScale, Math.round(u * 100) + '%', 'data-skalab'); }).join('') + '</div>';
+    h += '<div class="ocg-a-judul">Getar halus saat tombol ditekan</div><div class="ocg-a-baris">' +
+      '<button type="button" class="ocg-a-b' + (cfg.haptic ? ' on' : '') + '" data-getar="1">Nyala</button>' +
+      '<button type="button" class="ocg-a-b' + (cfg.haptic ? '' : ' on') + '" data-getar="0">Mati</button></div>';
     h += '<div class="ocg-a-judul">Letak bar tombol ini (Atur, Sembunyikan). Bisa juga diseret lewat \u283F.</div><div class="ocg-a-baris">' +
       LETAK_BAR.map(function (l, i) { return '<button type="button" class="ocg-a-b" data-bar="' + i + '">' + l[0] + '</button>'; }).join('') + '</div>';
     h += '<div class="ocg-a-judul">Tombol (' + cfg.buttons.length + '/' + MAKS_TOMBOL + '). Tiap tombol meniru satu tombol keyboard PC atau mouse (klik &amp; scroll).</div>';
@@ -3177,6 +3245,9 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     });
     panel.querySelectorAll('[data-skala]').forEach(function (b) {
       b.addEventListener('click', function () { cfg.controller.scale = Number(b.getAttribute('data-skala')); ubahDanSimpan(); });
+    });
+    panel.querySelectorAll('[data-getar]').forEach(function (b) {
+      b.addEventListener('click', function () { cfg.haptic = b.getAttribute('data-getar') === '1'; ubahDanSimpan(); if (cfg.haptic) getar(15); });
     });
     panel.querySelectorAll('[data-skalab]').forEach(function (b) {
       b.addEventListener('click', function () { cfg.btnScale = Number(b.getAttribute('data-skalab')); ubahDanSimpan(); });
