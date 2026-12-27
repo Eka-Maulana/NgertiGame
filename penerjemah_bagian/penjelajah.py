@@ -443,7 +443,9 @@ EKS_JELAJAH = {
              ".twee", ".tw", ".asd", ".map", ".sql", ".bat", ".sh"),
 }
 EKS_ARSIP_J = (".rgss3a", ".rgssad", ".rgss2a", ".rpa", ".xp3", ".pck", ".zip", ".apk", ".obb", ".nw", ".win",
-               ".droid", ".unx", ".ios", ".dibongkar")
+               ".droid", ".unx", ".ios", ".dibongkar", ".pfs", ".wolf")
+_RE_PFS_NOMOR = re.compile(r"\.pfs\.\d{3}$", re.I)       # arsip patch Artemis: root.pfs.000, root.pfs.001, ...
+_WOLF_ISI = {}         # satu arsip .wolf yang terakhir dibuka: path -> (mtime, {nama: isi}); arsipnya dibuka utuh
 _ARSIP_J = {}          # path -> (mtime, objek arsip)
 
 
@@ -454,12 +456,15 @@ def _tanda_arsip(path):
             k = f.read(16)
     except OSError:
         return False
-    return k[:6] == b"RGSSAD" or k[:4] in (b"RPA-", GD_MAGIC, b"PK\x03\x04", b"FORM") or k[:11] == XP3_MAGIC
+    if path.lower().endswith(".wolf"):
+        return len(k) >= 8
+    return (k[:6] == b"RGSSAD" or k[:4] in (b"RPA-", GD_MAGIC, b"PK\x03\x04", b"FORM") or k[:11] == XP3_MAGIC
+            or (k[:2] == b"pf" and k[2:3] in (b"2", b"6", b"8")))
 
 
 def jelajah_jenis(nama):
     n = nama.lower()
-    if n.endswith(EKS_ARSIP_J):
+    if n.endswith(EKS_ARSIP_J) or _RE_PFS_NOMOR.search(n):
         return "arsip"
     for j, eks in EKS_JELAJAH.items():
         if n.endswith(eks):
@@ -516,6 +521,17 @@ class ArsipJelajah:
                     if not m.is_dir():
                         self.isi[m.filename] = m.file_size
                         self._baca[m.filename] = m.filename
+        elif kepala[:2] == b"pf" and kepala[2:3] in (b"2", b"6", b"8"):
+            self.jenis = "PFS"                          # Artemis
+            _ver, ents, kunci = pfs_indeks(path)
+            for nama, off, size in ents:
+                self.isi[nama] = size
+                self._baca[nama] = (off, size, kunci)
+        elif path.lower().endswith(".wolf"):
+            self.jenis = "WOLF"                         # Wolf RPG: dibuka utuh oleh inti Rust
+            for nama, isi in _wolf_buka_arsip(path).items():
+                self.isi[nama] = len(isi)
+                self._baca[nama] = nama
         elif kepala[:4] == b"FORM":
             self.jenis = "GameMaker"
             with open(path, "rb") as f:
@@ -568,6 +584,10 @@ class ArsipJelajah:
         if self.jenis == "XP3":
             with open(self.path, "rb") as f:
                 return xp3_baca(f, info)
+        if self.jenis == "PFS":
+            return pfs_baca(self.path, *info)
+        if self.jenis == "WOLF":
+            return _wolf_buka_arsip(self.path)[info]
         if self.jenis == "PCK":
             return self.pck.baca(info)
         if self.jenis == "ZIP":
@@ -579,11 +599,41 @@ class ArsipJelajah:
             return f.read(ln)
 
 
+def _wolf_buka_arsip(path):
+    """Isi arsip .wolf -> {nama: isi}, disimpan untuk satu arsip saja. Arsip yang terlalu besar untuk memori HP
+    ditolak (dibuka utuh oleh inti Rust)."""
+    mt = os.path.getmtime(path)
+    lama = _WOLF_ISI.get(path)
+    if lama and lama[0] == mt:
+        return lama[1]
+    inti = inti_rust()
+    if not (inti and inti.ada("wolf_arsip_buka")):
+        raise ValueError("arsip .wolf butuh inti Rust (ngerti_core) versi baru")
+    sz = os.path.getsize(path)
+    bebas = memori_tersedia() if "memori_tersedia" in globals() else None
+    if bebas and sz * 3 > bebas:
+        raise ValueError(f"arsip {os.path.basename(path)} terlalu besar untuk memori HP saat ini")
+    _WOLF_ISI.clear()
+    with open(path, "rb") as f:
+        isi = {(n.decode("utf-8") if _utf8_ok(n) else n.decode("cp932", "replace")).replace("\\", "/"): d
+               for n, d in inti.wolf_arsip_buka(f.read())}
+    _WOLF_ISI[path] = (mt, isi)
+    return isi
+
+
+def _utf8_ok(b):
+    try:
+        b.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
 def bebaskan_memori():
     """Dipanggil saat sistem kekurangan RAM (Android onTrimMemory) dan setelah proses besar:
     buang cache yang bisa dibangun ulang lalu gc.collect(). -> jumlah objek yang dibebaskan gc."""
     import gc
-    for c in (_ARSIP_J, _FONT_CACHE, _AC_CACHE, _RE_ATTR_CACHE, _RE_ISTILAH, _CACHE_STAT, _XP3_ADLER):
+    for c in (_ARSIP_J, _FONT_CACHE, _AC_CACHE, _RE_ATTR_CACHE, _RE_ISTILAH, _CACHE_STAT, _XP3_ADLER, _WOLF_ISI):
         try:
             c.clear()
         except Exception:
@@ -853,7 +903,8 @@ def _jelajah_cache(pr):
 def arsip_gambar_bisa_ganti(pr):
     """Jenis arsip yang isinya bisa diganti: RPA/RGSS (game membaca berkas lepas lebih dulu), dan XP3 di game
     KiriKiri (gambar pengganti ditulis ke patch.xp3 buatan kita, yang dibaca KiriKiri/Kirikiroid2 lebih dulu)."""
-    return ("RPA", "RGSS", "XP3") if getattr(pr, "engine", "") == "KIRIKIRI" else ("RPA", "RGSS")
+    eng = getattr(pr, "engine", "")
+    return ("RPA", "RGSS") + {"KIRIKIRI": ("XP3",), "ARTEMIS": ("PFS",), "WOLF": ("WOLF",)}.get(eng, ())
 
 
 def kiri_patch_kita(pr):
@@ -887,6 +938,8 @@ def jelajah_tujuan_ganti(pr, rel):
     p = _jelajah_path(pr, rel)[0]
     jenis = _arsip_j(p).jenis
     dasar = os.path.dirname(luar.strip("/")) if jenis == "RPA" else ""
+    if jenis == "WOLF":
+        return wolf_jalur_lepas(luar, dalam)
     if jenis == "XP3" and "/" not in dalam.strip("/"):
         # isi XP3 tanpa folder (mis. bgimage.xp3 berisi title.tlg): diberi folder sesuai nama arsip supaya pengganti
         # punya jalur lengkap (bgimage/title.tlg); patch tetap mendaftarkannya dengan nama tanpa folder

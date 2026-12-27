@@ -83,6 +83,7 @@ DEFAULT = {
     "unity_cek_glyph_tmp": True,       # Unity: laporkan huruf terjemahan yang tidak ada di font TextMeshPro (tidak memblokir)
     "unity_force_text": True,          # Unity: .prefab/.unity/.asset berformat teks YAML (ForceText), tanpa PyYAML
     "unity_lewati_bundle_tanpa_teks": True,  # Unity: bundle yang hanya berisi gambar/suara/video/shader/mesh tidak dibuka
+    "cek_geser": True,            # tandai/ulang terjemahan yang bergeser ke kotak sebelah (batch AI & Cek mutu)
     "hapus_bak_lama": True,       # Bersihkan file sementara: hapus juga cadangan .bak dari game yang lama tidak dipakai
     "bak_lama_hari": 14,          # ... yang sudah sekian hari tidak dipakai (cadangannya pun setua itu)
     "poles_baris_manual": False,  # Poles: ikut memoles baris yang sudah kamu betulkan sendiri (sumber manual)

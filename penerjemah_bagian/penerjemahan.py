@@ -803,6 +803,7 @@ def onomatope_relevan(teks, kamus, maks=12):
     return hasil
 
 HINT_MUTU = {"halus": "perhalus agar lebih natural & tepat konteks",
+             "geser": "terjemahan sebelumnya bergeser ke kotak sebelah; terjemahkan HANYA teks ID ini (lihat konteks)",
              "jepang": "masih ada huruf Jepang; tulis 100% dalam bahasa tujuan",
              "pendek": "terlalu pendek / ada bagian hilang; terjemahkan lengkap",
              "panjang": "terlalu panjang; buat lebih ringkas",
@@ -1003,6 +1004,81 @@ _RE_VIS = re.compile(r"\{\d+\}|<BR>|\s+")
 _RE_TANYA_AKHIR = re.compile(r"[?？][」』）)\"”’\s]*$")
 
 
+_TUTUP_UJUNG = "」』）)\"”’'\u3000 \t*"
+_RE_SERU = re.compile(r"[！!]")
+_RE_TILDE = re.compile(r"[～~]")
+
+
+def _ujung_kalimat(s):
+    """'akhir' bila teks selesai dengan tanda akhir kalimat (。！？…～ . ! ? dsb.), selain itu 'potong'."""
+    s = re.sub(r"(\{\d+\}|<BR>)+$", "", (s or "").rstrip()).rstrip(_TUTUP_UJUNG)
+    return "akhir" if s and s[-1] in "。．.！!？?…～~♪♡☆❤" else "potong"
+
+
+def _cocok_baris(o, t, med):
+    """Skor kecocokan murah antara kalimat asli dan sebuah terjemahan: sama-sama selesai/terpotong, tanda tanya,
+    seru, tilde, dan rasio panjang (dibanding median baris lain)."""
+    sk = 1.2 if _ujung_kalimat(o) == _ujung_kalimat(t) else -1.2
+    for f, w in ((lambda s: bool(_RE_TANYA_AKHIR.search(s.strip())), 1.0), (lambda s: bool(_RE_SERU.search(s)), 0.5),
+                 (lambda s: bool(_RE_TILDE.search(s)), 0.5)):
+        x, y = f(o), f(t)
+        if x or y:
+            sk += w if x == y else -w
+    lo, lt = len(_RE_VIS.sub("", o)), len(_RE_VIS.sub("", t))
+    if lo >= 2 and lt:
+        sk -= 0.8 * abs(math.log((lt / lo) / med))
+    return sk
+
+
+def deteksi_geser(urut):
+    """[(kunci, asli, terjemahan)] berurutan -> {kunci: alasan} untuk terjemahan yang bergeser ke baris sebelah.
+    AI kadang menyusun ulang narasi yang dipecah per baris lalu isinya meluber ke kotak berikutnya: tiap kotak berisi
+    terjemahan kotak sesudahnya, lalu satu kotak kembar di ujung (dialog acak, diulang, salah tokoh). Ditandai bila
+    sedikitnya 3 baris berdekatan jauh lebih cocok dengan kalimat sebelah daripada kalimatnya sendiri, atau dua
+    baris bersebelahan berterjemahan sama padahal aslinya berbeda."""
+    out = {}
+    p = [(k, o or "", t or "") for k, o, t in urut]
+    n = len(p)
+    for k in range(n - 1):
+        a, b = p[k], p[k + 1]
+        if a[2].strip() and a[2].strip() == b[2].strip() and a[1].strip() != b[1].strip() and len(a[2].strip()) >= 6:
+            out[a[0]] = out[b[0]] = "dua baris berturutan berterjemahan sama padahal aslinya berbeda (bergeser)"
+    if n < 4:
+        return out
+    rs = sorted(len(_RE_VIS.sub("", t)) / len(_RE_VIS.sub("", o)) for _, o, t in p
+                if len(_RE_VIS.sub("", o)) >= 2 and _RE_VIS.sub("", t))
+    if not rs:
+        return out
+    med = max(0.2, rs[len(rs) // 2])
+    for arah in (1, -1):
+        d = []
+        for k in range(n):
+            j = k + arah
+            d.append(_cocok_baris(p[j][1], p[k][2], med) - _cocok_baris(p[k][1], p[k][2], med)
+                     if 0 <= j < n and p[k][2].strip() else -9)
+        kl = []
+        for k in range(n):
+            if d[k] >= 0.8:
+                if kl and k - kl[-1][-1] <= 3:
+                    kl[-1].append(k)
+                else:
+                    kl.append([k])
+        for c in kl:
+            if len(c) >= 3 and sum(d[x] for x in c) >= 4.5:
+                rentang = range(c[0], min(n, c[-1] + 2)) if arah == 1 else range(max(0, c[0] - 1), c[-1] + 1)
+                for x in rentang:
+                    out.setdefault(p[x][0], "terjemahan tampak bergeser ke baris "
+                                   + ("sesudahnya" if arah == 1 else "sebelumnya") + " (isi kotak tertukar)")
+    # pergeseran tidak sembuh sendiri di tengah: celah pendek di antara dua bagian yang bergeser ikut ditandai
+    pos = [k for k in range(n) if p[k][0] in out]
+    for a, b in zip(pos, pos[1:]):
+        if 1 < b - a <= 9:
+            for x in range(a + 1, b):
+                if p[x][2].strip():
+                    out.setdefault(p[x][0], "terletak di antara baris yang bergeser (kemungkinan ikut bergeser)")
+    return out
+
+
 def cek_selaras_batch(pasangan, istilah=(), kinds=None):
     """{id: (asli_bertopeng, terjemahan)} -> {id: alasan} untuk terjemahan yang tampak tidak cocok dengan kalimatnya:
     panjang jauh berbeda dibanding baris lain di batch yang sama (tertukar baris / dipotong / dikarang), kalimat tanya
@@ -1010,6 +1086,8 @@ def cek_selaras_batch(pasangan, istilah=(), kinds=None):
     if not SET.get("cek_selaras", True):
         return {}
     out, rasio = {}, {}
+    if SET.get("cek_geser", True):
+        out.update(deteksi_geser([(i, *pasangan[i]) for i in sorted(pasangan)]))
     for i, (o, t) in pasangan.items():
         vo, vt = _RE_VIS.sub("", o), _RE_VIS.sub("", t or "")
         if len(vo) >= 6 and vt:
@@ -1464,6 +1542,9 @@ def _terjemah(pr, paksa, alasan, lama):
         "@@ATURAN_NAMA@@\n"
         "- Seluruh hasil harus bahasa Indonesia; jangan menyisakan hiragana/katakana/kanji. Rintihan/onomatope ditulis huruf Latin (ah, ngh, haa), tanpa huruf kecil っ/ッ.\n"
         "- Terjemahkan tiap ID dari teksnya sendiri: jangan menukar isi antar ID dan jangan menambah hal yang tidak ada di asli.\n"
+        "- Isi tiap ID tidak boleh meluber ke ID lain: ID yang teks aslinya selesai (。！？……) diakhiri kalimatnya sendiri, "
+        "dan potongan kalimat hanya boleh dibagi di antara ID BARIS BERSAMBUNG-nya. Jangan menggeser terjemahan ke ID "
+        "sesudahnya lalu mengulang satu kalimat di ujung.\n"
         "- Semua bagian di atas 'TERJEMAHKAN:' (konteks, pembicara, istilah, dsb.) hanya bacaan: jangan diterjemahkan dan jangan ditulis di balasan."
         + (f"\n- HANYA terjemahkan teks berbahasa {bahasa}. Jika teks (setelah 'ID|') bukan bahasa {bahasa}, "
            "tulis ulang PERSIS apa adanya tanpa diterjemahkan." if saring else
@@ -1831,7 +1912,9 @@ def _terjemah(pr, paksa, alasan, lama):
         if not sisa:
             return len(ids), 0, label
         hilang = [i for i in sisa if not bermasalah(i)]           # tidak ada di balasan (terpotong / dilewati AI)
-        if len(sisa) > 1 and (st != "OK" or len(hilang) >= max(3, len(sisa) // 2)):
+        # isi bergeser ke kotak sebelah di kedua percobaan: batch lebih kecil (model lebih jarang kehilangan urutan)
+        geser = [i for i in sisa if "bergeser" in str(alasan_selaras.get(i, ""))]
+        if len(sisa) > 1 and (st != "OK" or len(hilang) >= max(3, len(sisa) // 2) or len(geser) >= 3):
             tengah = len(sisa) // 2
             a = kerjakan(sisa[:tengah], hindari, coba_lain)
             b = kerjakan(sisa[tengah:], hindari, coba_lain)

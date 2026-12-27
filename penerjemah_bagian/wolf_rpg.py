@@ -234,6 +234,47 @@ def wolf_arsip(root):
     return out
 
 
+def wolf_jalur_lepas(arsip_rel, nama):
+    """Jalur berkas lepas yang setara dengan isi arsip .wolf: Data.wolf::Picture/a.png -> Data/Picture/a.png,
+    Data/Picture.wolf::a.png -> Data/Picture/a.png (dipakai sebagai letak gambar pengganti)."""
+    dasar = arsip_rel.strip("/")
+    dasar = dasar[:-5] if dasar.lower().endswith(".wolf") else dasar
+    n = nama.strip("/")
+    stem = dasar.rsplit("/", 1)[-1]
+    if n.lower().startswith(stem.lower() + "/") and "/" in dasar:
+        n = n[len(stem) + 1:]
+    return dasar + "/" + n
+
+
+def wolf_gambar_pengganti(pr):
+    """Gambar pengganti (Terjemahkan gambar / Penjelajah › Ganti) yang aslinya ada di dalam arsip .wolf.
+    -> {arsip_rel: {nama_bytes: isi}}; ditulis bersama teks saat arsip dibangun ulang."""
+    src = folder_gambar(pr)
+    if not os.path.isdir(src):
+        return {}
+    berkas = {}
+    for r, _ds, fs in os.walk(src):
+        for f in fs:
+            p = os.path.join(r, f)
+            berkas[os.path.relpath(p, src).replace("\\", "/").lower()] = p
+    out = {}
+    for p in wolf_arsip(pr.root):
+        a = os.path.relpath(p, pr.root).replace("\\", "/")
+        dasar = (a[:-5] if a.lower().endswith(".wolf") else a).lower() + "/"
+        if not any(k.startswith(dasar) for k in berkas):
+            continue                                   # arsip ini tidak punya gambar pengganti: tidak dibuka
+        try:
+            isi = _wolf_isi_arsip(pr, a)
+        except (ValueError, OSError) as ex:
+            print(f"  [!] {a}: gambar pengganti tidak bisa dipasang ({ex}).")
+            continue
+        for nama, (nb, _lama) in isi.items():
+            k = wolf_jalur_lepas(a, nama).lower()
+            if k in berkas:
+                out.setdefault(a, {})[nb] = _baca(berkas[k], "rb")
+    return out
+
+
 def _wolf_nama(b):
     try:
         return b.decode("utf-8")
@@ -431,6 +472,12 @@ def wolf_inject(pr, entries, lap):
             continue
         tulis_atomik(os.path.join(pr.root, rel), data)
         n += 1
+    n_gbr = 0
+    for a, g in wolf_gambar_pengganti(pr).items():
+        arsip_ganti.setdefault(a, {}).update(g)
+        n_gbr += len(g)
+    if n_gbr:
+        print(f"  {n_gbr} gambar pengganti ikut ditulis ke arsip .wolf.")
     for a, ganti in arsip_ganti.items():
         path = os.path.join(pr.root, a)
         try:

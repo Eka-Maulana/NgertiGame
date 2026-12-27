@@ -1644,6 +1644,8 @@ def ringkas_mutu(entries, istilah, pola, sjis=False):
         k = cek_mutu(e, istilah, pola, sjis)
         if k:
             hasil[i] = k
+    for i in baris_bergeser(entries):
+        hasil.setdefault(i, []).append("geser")
     return hasil
 
 

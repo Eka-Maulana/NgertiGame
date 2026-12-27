@@ -4,7 +4,7 @@
 # kerangkanya (tag, perintah, indentasi, struktur data) dibandingkan dengan aslinya; baris yang merusak kerangka
 # dikembalikan ke asli lalu Inject diulang. Ringkasannya ditulis ke kerja/laporan_otomatis.json.
 
-KAT_ULANG = ("kode", "kode_rusak", "tag_timpang", "sisa_ai", "inggris", "pendek", "terpotong", "jepang")
+KAT_ULANG = ("kode", "kode_rusak", "tag_timpang", "sisa_ai", "inggris", "pendek", "terpotong", "jepang", "geser")
 KAT_ASLI = ("kode", "kode_rusak", "tag_timpang", "sisa_ai", "inggris")     # masih ada setelah diulang -> asli
 LABEL_PENDEK = 40            # "Terlalu pendek" pada teks sependek ini biasanya label menu (Q.SAVE -> CEPAT): asli
 NAMA_KAT = {"kode": "kode game berbeda", "kode_rusak": "kode kontrol rusak", "tag_timpang": "tag tidak berpasangan",
@@ -23,11 +23,12 @@ def temuan_mutu(pr, es):
     tandai_lain(es, pola)
     hasil = hasil_mutu_entri(pr, es, pola, ist)
     out = {}
+    geser = baris_bergeser(es)
     for i, e in enumerate(es):
         if not _boleh_diurus(e):
             continue
         beda, ks = hasil[i]
-        kat = (["kode"] if beda else []) + [k for k in ks if k in KAT_ULANG and k != "kode"]
+        kat = (["kode"] if beda else []) + [k for k in ks if k in KAT_ULANG and k != "kode"] + (["geser"] if i in geser else [])
         if kat:
             out[i] = kat
     return out

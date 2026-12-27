@@ -1412,8 +1412,10 @@ def inject_gambar(pr):
     if not (os.path.isdir(sumber) and any(fs for _, _, fs in os.walk(sumber))):
         print("Belum ada gambar hasil/pengganti. Buat dulu di ruang Gambar (Terjemahkan tulisan di gambar).")
         return False
-    if pr.engine == "TYRANO" and getattr(pr, "bayangan", None) and not pr.kemasan:
-        print("Game ini memakai kemasan berdampingan yang harus dibungkus ulang bersama teks: Inject lengkap dijalankan.")
+    if (pr.engine == "TYRANO" and getattr(pr, "bayangan", None) and not pr.kemasan) or pr.engine in ("ARTEMIS", "WOLF"):
+        print("Gambar game ini ada di dalam arsip yang ditulis ulang bersama teks: Inject lengkap dijalankan."
+              if pr.engine in ("ARTEMIS", "WOLF") else
+              "Game ini memakai kemasan berdampingan yang harus dibungkus ulang bersama teks: Inject lengkap dijalankan.")
         st = baca_status_inject(pr)
         ak = st.get("aktif")
         return aksi_inject(pr, None if ak is None else list(dict.fromkeys(list(ak or []) + ["gambar"])))

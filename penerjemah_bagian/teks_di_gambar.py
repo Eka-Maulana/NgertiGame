@@ -484,6 +484,9 @@ def gbr_saran(folder):
     return bool(GBR_AI_FOLDER.search(f)) and not GBR_AI_LEWATI.search(f)
 
 
+_WOLF_TANPA_GAMBAR = {"basicdata", "mapdata", "bgm", "se", "sound", "voice", "bgs", "movie"}
+
+
 def _gbr_semua(pr):
     """Semua gambar yang bisa diterjemahkan (berkas lepas + isi arsip RPA/RGSS, dan XP3 di game KiriKiri: gambar
     penggantinya ditulis ke patch buatan kita saat Inject). -> {folder: [rel, ...]}"""
@@ -491,6 +494,10 @@ def _gbr_semua(pr):
     out = {}
     boleh = arsip_gambar_bisa_ganti(pr)
     patch_kita = kiri_patch_kita(pr) if getattr(pr, "engine", "") == "KIRIKIRI" else None
+    try:
+        dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}       # arsip patch buatan kita (berisi gambar pengganti)
+    except Exception:
+        dibuat = set()
     for r, ds, fs in os.walk(akar):
         ds[:] = sorted(d for d in ds if not d.startswith(".") and d not in ("_asli", "_kerja", "__pycache__", "_android"))
         for f in sorted(fs):
@@ -502,6 +509,10 @@ def _gbr_semua(pr):
             elif j == "arsip" and _tanda_arsip(full):
                 if patch_kita and rel.lower() == patch_kita.lower():
                     continue                     # patch terjemahan kita sendiri: isinya gambar yang sudah diganti
+                if os.path.abspath(full) in dibuat:
+                    continue
+                if f.lower().endswith(".wolf") and f.lower()[:-5] in _WOLF_TANPA_GAMBAR:
+                    continue                     # arsip data/peta/suara Wolf RPG: tidak dibuka (dibuka utuh, berat)
                 try:
                     a = _arsip_j(full)
                 except Exception:

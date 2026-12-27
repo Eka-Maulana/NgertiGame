@@ -6,6 +6,7 @@
 # ==========================================================
 PUNK_AKHIR = "。！？!?.」』）)…♪"
 LABEL_MUTU = {
+    "geser": "terjemahan bergeser ke kotak sebelah (isi kotak tertukar / diulang)",
     "jepang": "masih ada aksara Jepang di terjemahan",
     "pendek": "terjemahan terlalu pendek dibanding asli (mungkin terpotong / ada yang hilang)",
     "panjang": "terjemahan terlalu panjang dibanding asli (mungkin kotak dialog tak muat)",
@@ -140,6 +141,8 @@ def istilah_ambil(pr, nama_lain):
 
 
 JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu di aplikasi)
+    "geser": ("Terjemahan bergeser", "Isi kotak ini milik kotak sebelahnya: dialog tampak acak, diulang, salah tokoh, "
+              "atau ada bagian yang hilang. Biasanya di narasi yang dipecah per baris. Pilih semua lalu Terjemahkan ulang."),
     "kode": ("Kode game berbeda", "Baris ini DILEWATI saat dimasukkan ke game (teks asli tetap dipakai). "
              "Samakan kode seperti \\C[2], \\N[1], [r] atau {nama} dengan teks asli."),
     "istilah": ("Istilah wajib tidak dipakai", "Terjemahan memakai kata lain untuk nama/istilah yang sudah kamu tetapkan."),
@@ -162,6 +165,24 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
     "istilah_label": ("Istilah label di dialog", "Kalimat ini diisi Google/DeepL dan memuat istilah berkunci label. Pastikan "
                       "kata itu diterjemahkan sesuai konteks, atau isi padanannya di Istilah (mis. kabur/lari)."),
 }
+
+
+def baris_bergeser(es):
+    """{indeks: alasan} untuk baris yang terjemahannya bergeser ke kotak sebelah (deteksi_geser), dihitung per file
+    menurut urutan naskah. Baris kosong, bahasa lain, dikunci, dan nama/database tidak ikut dihitung."""
+    if not SET.get("cek_geser", True):
+        return {}
+    per = {}
+    for i, e in enumerate(es):
+        t = (e.get("translation") or "").strip()
+        if (not t or t == (e.get("original") or "").strip() or e.get("lain") or e.get("tanda") == "kunci"
+                or e.get("dilewati") or e.get("kind") in ("nama", "database", "lolos")):
+            continue
+        per.setdefault(e.get("file", ""), []).append((i, e["original"], e["translation"]))
+    out = {}
+    for urut in per.values():
+        out.update(deteksi_geser(urut))
+    return out
 
 
 _MEMO_MUTU = {}          # folder kerja -> (tanda istilah/pola, {kunci entri: (kode_beda, [peringatan])})
@@ -241,8 +262,12 @@ def mutu_kelompok(pr, maks=300):
                               "tl": e["translation"][:2000], "cat": cat, "pembicara": e.get("pembicara") or ""})
 
     bermasalah = set()
+    geser = baris_bergeser(es)
     for i, e in enumerate(es):
         o, t = e["original"], e["translation"]
+        if i in geser:
+            tambah("geser", i, e, geser[i])
+            bermasalah.add(i)
         beda, ks = hasil[i]
         if beda:
             tambah("kode", i, e)

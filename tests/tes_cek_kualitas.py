@@ -397,4 +397,34 @@ assert P.baca_json(P._file_awal(pr3))["pilih"] == ["gemini:gemma-4-31b-it"] and 
 P.KOLAM = None
 ok("pengecek dipilih dari 100 baris dialog awal game ini yang diterjemahkan lebih dulu; pengecek berkuota kecil "
    "disisihkan dari sisa proses 1 (berkuota besar tetap ikut), proses 2 memakai pengecek yang sama")
+# Terjemahan bergeser ke kotak sebelah (Rural Homecoming 2): narasi dipecah per baris disusun ulang AI, isinya
+# meluber ke kotak berikutnya lalu satu kalimat kembar di ujung -> dialog acak/diulang/salah tokoh
+_asli = ["最近はずっと残業続きで、", "栞との時間を", "ほとんど作れていないことに", "僕は罪悪感を覚えていた。",
+         "その時……", "急に僕の携帯が鳴った……", "僕の人生にさらなる混乱と", "変化をもたらした仕事の最中に",
+         "かかってきた一本の電話。", "携帯に表示されたその名前は", "僕のよく見知ったもので……",
+         "大変だったんだね、叔父さん……", "僕はどうすればいい？　お金を送ろうか？", "はっ、いやいや、そんなことはせんでいいわい。"]
+_benar = ["Belakangan aku terus lembur,", "dan hampir tidak punya", "waktu untuk Shiori,", "aku merasa bersalah.",
+          "Saat itulah...", "Ponselku tiba-tiba berdering...", "Sebuah telepon yang membawa", "kekacauan dan perubahan",
+          "masuk di tengah pekerjaan.", "Nama yang tertera di ponsel", "adalah nama yang sangat kukenal...",
+          "Pasti berat ya, Paman...", "Aku harus bagaimana? Mau kukirimi uang?", "Ah, tidak usah repot-repot."]
+_geser = ["aku merasa bersalah", "karena hampir tidak punya waktu", "untuk berdua dengan Shiori.", "Saat itulah...",
+          "Ponselku tiba-tiba berdering...", "Sebuah panggilan telepon yang masuk", "di tengah kesibukan kerja yang membawa",
+          "kekacauan dan perubahan baru dalam hidupku.", "Nama yang tertera di layar ponsel",
+          "adalah seseorang yang sangat kukenal...", "Panggilan itu berasal dari pamanku.",
+          "Aku harus bagaimana? Mau kukirimi uang?", "Aku harus bagaimana? Mau kukirimi uang?", "Ah, tidak usah repot-repot."]
+assert P.deteksi_geser(list(zip(range(len(_asli)), _asli, _benar))) == {}, P.deteksi_geser(list(zip(range(len(_asli)), _asli, _benar)))
+g = P.deteksi_geser(list(zip(range(len(_asli)), _asli, _geser)))
+assert {5, 7, 8, 9, 11, 12} <= set(g) and 13 not in g, sorted(g)
+cs = P.cek_selaras_batch({i: (o, t) for i, (o, t) in enumerate(zip(_asli, _geser))})
+assert {8, 9, 11, 12} <= set(cs) and "bergeser" in cs[9], cs
+assert not P.cek_selaras_batch({i: (o, t) for i, (o, t) in enumerate(zip(_asli, _benar))})
+es = [dict(P.entri("a.json", str(i), o, "dialog"), translation=t) for i, (o, t) in enumerate(zip(_asli, _geser))]
+es += [dict(P.entri("b.json", str(i), o, "dialog"), translation=t) for i, (o, t) in enumerate(zip(_asli, _benar))]
+bg = P.baris_bergeser(es)
+assert bg and all(i < len(_asli) for i in bg), sorted(bg)
+assert "geser" in P.ringkas_mutu(es, [], P.KODE_UNITY)[12]
+P.SET["cek_geser"] = False
+assert not P.baris_bergeser(es)
+P.SET["cek_geser"] = True
+ok("terjemahan yang bergeser ke kotak sebelah ditandai (batch AI diulang, Cek mutu 'Terjemahan bergeser'); yang benar tidak")
 print("LULUS tes_cek_kualitas")

@@ -73,6 +73,29 @@ def pfs_tulis(path, files, ver="8"):
 RE_PFS = re.compile(r"^(.+\.pfs)(?:\.(\d{3}))?$", re.I)
 
 
+def art_gambar_pengganti(pr):
+    """Gambar pengganti yang aslinya ada di dalam arsip .pfs -> [(dasar, nama_dalam_arsip, isi, versi)]. Arsip patch
+    bernomor (root.pfs.001) dimuat sesudah arsip asli, jadi isinya menimpa gambar lama tanpa mengubah arsip asli."""
+    src = folder_gambar(pr)
+    if not os.path.isdir(src):
+        return []
+    berkas = {}
+    for r, _ds, fs in os.walk(src):
+        for f in fs:
+            p = os.path.join(r, f)
+            berkas[os.path.relpath(p, src).replace("\\", "/").lower()] = p
+    hasil = {}
+    for dasar, _no, f, p in art_arsip(pr):
+        try:
+            ver, ents, _k = pfs_indeks(p)
+        except Exception:
+            continue
+        for nama, _off, _size in ents:
+            if nama.lower() in berkas:
+                hasil[nama.lower()] = (dasar, nama, ver)
+    return [(d, n, _baca(berkas[k], "rb"), v) for k, (d, n, v) in sorted(hasil.items())]
+
+
 def art_cek(d, isi):
     return any(RE_PFS.match(f) for f in isi) and not any(f.lower().endswith(".xp3") for f in isi)
 
@@ -443,6 +466,12 @@ def art_inject(pr, entries, lap):
         if pad:
             per_dasar.setdefault(dasar_pad, {}).update(pad)
             print("  Gamepad layar NgertiGame ikut dipasang (panah, OK, batal, lewati; ketuk pojok kiri atas = sembunyikan).")
+    gbr = art_gambar_pengganti(pr)
+    for dasar, nama, data, ver in gbr:
+        per_dasar.setdefault(dasar, {})[nama] = (data, ver)
+    nama_gbr = {g[1] for g in gbr}
+    if gbr:
+        print(f"  {len(gbr)} gambar pengganti ikut masuk arsip patch Artemis.")
     for dasar, files in per_dasar.items():
         nomor = [no for d, no, _f, _p in art_arsip(pr) if d == dasar]
         no = max(nomor + [-1]) + 1
@@ -452,7 +481,8 @@ def art_inject(pr, entries, lap):
         pfs_tulis(tujuan, {k: v[0] for k, v in files.items()}, ver)
         pr.catat_baru(tujuan)
         print(f"  Arsip patch {nama_patch} dibuat ({len(files)} skrip). Arsip asli tidak diubah.")
-        ganti_file.update({k: v for k, v in files.items() if not (k.startswith("system/ngerti_pad/") or k == "system/init.lua")})
+        ganti_file.update({k: v for k, v in files.items()
+                           if not (k.startswith("system/ngerti_pad/") or k == "system/init.lua" or k in nama_gbr)})
     return len(ganti_file)
 
 
