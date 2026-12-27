@@ -232,4 +232,43 @@ with contextlib.redirect_stdout(io.StringIO()):                 # Inject lengkap
 with open(os.path.join(g3, "patch.xp3"), "rb") as f:
     idx9 = P.xp3_indeks(f)
 assert "bgimage/judul.png" in idx9 and "scenario/a.ks" in idx9, sorted(idx9)
+
+# bungkus baris KAG per kata (KiriKiri memotong di tengah kata) + pecah halaman bila melebihi tinggi kotak
+g4 = os.path.join(R, "KagWrap"); os.makedirs(os.path.join(g4, "scenario"))
+open(os.path.join(g4, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g4, "data.xp3"), {"image/bg.png": b"\x89PNG..."})
+jp = "この部屋はとても静かで、窓の外には青い空が広がっている。"          # 28 huruf lebar per baris
+skrip = ["*start", "[cm]"]
+for i in range(30):
+    skrip += [f"【マナミ】{jp}[r]", f"{jp}[r]", f"{jp}[p]", "[cm]"]
+with open(os.path.join(g4, "scenario", "first.ks"), "wb") as f:
+    f.write(b"\xff\xfe" + "\r\n".join(skrip).encode("utf-16-le"))
+pr4 = P.siapkan_game(g4)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert P.aksi_ekstrak(pr4)
+d4 = P.muat_entries(pr4)
+uk = P.kag_ukuran_kotak(d4["entries"])
+assert uk and abs(uk[0] - 28) < 0.5 and uk[1] == 3, uk
+panjang = ("Usianya tiga tahun lebih muda dariku, genap dua puluh empat tahun ini. Paras cantik Manami selalu mencuri[r]"
+           "perhatian orang sejak masa kuliah. Entah apa yang disukainya dariku, tapi dia memilihku dan kami "
+           "menikah dua tahun lalu, lalu pindah ke kota ini bersama-sama untuk memulai hidup baru.[p]")
+for e in d4["entries"]:
+    if e["kind"] == "dialog":
+        e["translation"] = "【マナミ】" + panjang
+P.simpan_teks(pr4, d4)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    P.aksi_inject(pr4, None)
+assert "dibungkus per kata" in buf.getvalue() and "[p][cm]" in buf.getvalue(), buf.getvalue()[-800:]
+hasil = open(os.path.join(g4, "scenario", "first.ks"), "rb").read()[2:].decode("utf-16-le")
+blok = hasil.split("[p]")[0]
+for b in P.re.split(r"\[r\]", P.re.sub(r"【[^】]*】", "", blok.split("[cm]", 1)[1])):
+    b = b.strip()
+    assert b and P._em_latin(b) <= 28 * 0.9 + 0.01 and not b.endswith("-"), b      # tidak terpotong di tengah kata
+assert "[p][cm]" in hasil.replace("\r\n", "").replace("\n", "")                # kelebihan baris -> halaman baru
+assert "selalu mencuri perhatian" in hasil.replace("[r]\r\n", " ").replace("[r]\n", " ")
+pendek = "【マナミ】Halo.[r]\nApa kabar?[p]"
+assert P.kag_bungkus_teks(pendek, 25, 3, "[p][cm]") == pendek                      # sudah muat: tidak diubah
+assert P.kag_bungkus_teks("Satu\n@bgm play\nDua dan tiga[p]", 3, 3, None) == "Satu\n@bgm play\nDua dan tiga[p]"
+print("  ok: dialog KAG dibungkus per kata menurut lebar kotak; kelebihan baris dipecah [p][cm] seperti game")
 print("LULUS tes_kirikiri_kag")

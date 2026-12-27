@@ -589,8 +589,148 @@ def kiri_tulis_patch(pr, ks_rel=None):
     return nama_patch
 
 
+# ---- Bungkus baris KAG: KiriKiri memotong baris di huruf mana pun (dibuat untuk teks Jepang), jadi teks Latin
+# terpotong di tengah kata ("sela" / "lu"), lalu [r] bawaan terjemahan memaksa baris baru dan menyisakan ruang.
+# Terjemahan dibungkus ulang per kata menurut lebar kotak; bila melebihi tinggi kotak, dipecah jadi halaman baru
+# dengan tag yang sama seperti yang dipakai game ([p][cm] / [p][er]).
+_RE_TAG_KAG = re.compile(r"\[[^\[\]\n]*\]")
+_RE_NAMA_KAG = re.compile(r"^【[^】\n]{0,40}】")
+_RE_BARIS_TETAP_KAG = re.compile(r"^\s*(?:[@*;]|$)")
+_SEMPIT = set("il.,:;!|'`ıjf ")
+_AGAK_SEMPIT = set("trI()[]\"-1")
+_LEBAR = set("mwMW@%")
+
+
+def _em_latin(t):
+    """Perkiraan lebar teks dalam em pada huruf proporsional (huruf lebar/Jepang = 1 em)."""
+    n = 0.0
+    for c in t:
+        if unicodedata.east_asian_width(c) in "WF":
+            n += 1.0
+        elif c in _SEMPIT:
+            n += 0.3
+        elif c in _AGAK_SEMPIT:
+            n += 0.4
+        elif c in _LEBAR:
+            n += 0.85
+        elif c.isupper() or c.isdigit():
+            n += 0.62
+        else:
+            n += 0.53
+    return n
+
+
+def _baris_tampil_kag(teks):
+    """Isi teks dialog KAG -> daftar baris yang tampil (dipisah [r]); baris berkas yang hanya tag/perintah dibuang."""
+    isi = "".join(b for b in teks.split("\n") if not _RE_BARIS_TETAP_KAG.match(_RE_TAG_KAG.sub("", b)))
+    isi = _RE_NAMA_KAG.sub("", isi.strip())
+    return [_RE_TAG_KAG.sub("", x) for x in re.split(r"\[r\]", isi, flags=re.I)]
+
+
+def kag_ukuran_kotak(entries):
+    """Dari dialog asli: (lebar baris dalam em, jumlah baris per halaman) atau None bila contoh kurang."""
+    lebar, tinggi = [], []
+    for e in entries:
+        if e.get("kind") != "dialog" or not str(e.get("path", "")).startswith("L"):
+            continue
+        brs = [b for b in _baris_tampil_kag(e["original"])]
+        if not any(b.strip() for b in brs):
+            continue
+        tinggi.append(len(brs))
+        lebar += [_em_latin(b) for b in brs[:-1] if b.strip()]      # baris terakhir sering pendek
+    if len(lebar) < 20 or len(tinggi) < 20:
+        return None
+    lebar.sort()
+    tinggi.sort()
+    return lebar[int(len(lebar) * 0.9)], max(2, tinggi[min(len(tinggi) - 1, int(len(tinggi) * 0.98))])
+
+
+def kag_pemisah_halaman(sumber):
+    """Tag yang dipakai game untuk pindah halaman di tengah teks: '[p][cm]' atau '[p][er]', atau None."""
+    hit = Counter()
+    for key, (_rel, src) in list(sumber.items())[:40]:
+        if not key.endswith(".ks"):
+            continue
+        try:
+            t = "\n".join(baca_ks(src)[0]).lower()
+        except Exception:
+            continue
+        hit["[p][cm]"] += len(re.findall(r"\[p\]\s*\[cm\]", t))
+        hit["[p][er]"] += len(re.findall(r"\[p\]\s*\[er\]", t))
+    return hit.most_common(1)[0][0] if hit and hit.most_common(1)[0][1] else None
+
+
+def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None):
+    """Bungkus ulang terjemahan dialog KAG per kata. Baris yang hanya perintah (@..., *label, ;komentar, tag saja) di
+    awal/akhir tetap; bila ada di tengah teks, terjemahan tidak diubah. -> teks baru."""
+    brs = tl.split("\n")
+    tetap = [bool(_RE_BARIS_TETAP_KAG.match(_RE_TAG_KAG.sub("", b))) for b in brs]
+    isi_i = [i for i, t in enumerate(tetap) if not t]
+    if not isi_i or any(tetap[i] for i in range(isi_i[0], isi_i[-1] + 1)):
+        return tl
+    kepala, ekor = brs[:isi_i[0]], brs[isi_i[-1] + 1:]
+    isi = " ".join(brs[i].strip() for i in isi_i)
+    isi = re.sub(r"\s*\[r\]\s*", " ", isi, flags=re.I).strip()
+    m = _RE_NAMA_KAG.match(isi)
+    nama = m.group(0) if m else ""
+    isi = isi[len(nama):]
+    kata = [k for k in isi.split(" ") if k]
+    if not kata:
+        return tl
+    baris, cur = [], ""
+    for k in kata:
+        cand = k if not cur else cur + " " + k
+        if cur and _em_latin(_RE_TAG_KAG.sub("", cand)) > lebar_em:
+            baris.append(cur)
+            cur = k
+        else:
+            cur = cand
+    baris.append(cur)
+    lama = _baris_tampil_kag(tl)
+    if all(_em_latin(b) <= lebar_em for b in lama) and (not maks_baris or len(lama) <= maks_baris):
+        return tl                                        # sudah muat apa adanya: pindah baris bawaan dibiarkan
+    hal = [baris]
+    if maks_baris and pisah and len(baris) > maks_baris:
+        hal = [baris[i:i + maks_baris] for i in range(0, len(baris), maks_baris)]
+    teks_hal = ["[r]\n".join(h) for h in hal]
+    jadi = nama + (pisah + "\n").join(teks_hal)
+    return "\n".join(kepala + [jadi] + ekor)
+
+
+def kag_bungkus(entries, sumber):
+    """-> (entries, info). Salinan entri dialog .ks yang terjemahannya dibungkus ulang; data terjemahan tidak diubah."""
+    if SET.get("mode_bungkus", "otomatis") == "mati":
+        return entries, None
+    uk = kag_ukuran_kotak(entries)
+    if SET.get("mode_bungkus") == "tetap" and int(SET.get("lebar_bungkus", 0) or 0) > 0:
+        uk = (int(SET["lebar_bungkus"]) * 0.5, uk[1] if uk else 0)       # lebar_bungkus dalam kolom (huruf lebar = 2)
+    if not uk:
+        return entries, None
+    lebar_em = uk[0] * 0.9                                   # cadangan: huruf tebal / perkiraan lebar huruf
+    pisah = kag_pemisah_halaman(sumber)
+    out, n = [], 0
+    for e in entries:
+        tl = e.get("translation") or ""
+        if e.get("kind") == "dialog" and str(e.get("path", "")).startswith("L") and str(e.get("file", "")).lower().endswith(".ks") \
+                and tl.strip() and tl != e["original"]:
+            if kag_bungkus_teks(tl, lebar_em, uk[1], pisah) != tl:
+                n += 1
+            # dibungkus di terjemahan_valid SESUDAH diperiksa (tag selain [r] tetap harus sama dengan aslinya)
+            e = dict(e, _kag_bungkus=(lebar_em, uk[1], pisah))
+        out.append(e)
+    return out, {"lebar_em": round(lebar_em, 1), "baris": uk[1], "pisah": pisah, "dibungkus": n}
+
+
 def kiri_inject(pr, entries, lap):
     sumber = kiri_sumber(pr)
+    try:
+        entries, info = kag_bungkus(entries, sumber)
+        if info and info["dibungkus"]:
+            print(f"  Baris dialog dibungkus per kata: {info['dibungkus']} pesan (lebar kotak ±{info['lebar_em']} huruf "
+                  f"lebar, {info['baris']} baris per halaman" +
+                  (f", kelebihan dipecah dengan {info['pisah']}" if info["pisah"] else "") + ").")
+    except Exception:
+        catat_galat_diam()
     per_file, tl_nama = {}, {}
     for e in entries:
         if e.get("kind") == "nama" and e["path"].startswith("nama:"):

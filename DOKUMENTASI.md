@@ -1441,6 +1441,11 @@ Pengaturan: `unity_ukuran_sama` (bawaan aktif).
   tombol "Ganti ke <bahasa>"; sesudah Terjemahkan, pilih bahasa itu di setelan game agar teks Indonesia tampil. Game
   satu bahasa diberi tahu bahwa bagian itu tetap berbahasa asli, sementara menu dan teks di file lain tetap
   diterjemahkan.
+- **Bungkus baris dialog KiriKiri (KAG).** KiriKiri memotong baris di huruf mana pun, jadi teks Latin terpotong di
+  tengah kata. Saat Inject, lebar kotak (em) dan jumlah baris per halaman diukur dari dialog asli; terjemahan dibungkus
+  ulang per kata dengan `[r]` (sesudah pemeriksaan tag, letak/jumlah `[r]` boleh beda dari asli). Bila melebihi tinggi
+  kotak, dipecah ke halaman baru dengan tag yang dipakai game (`[p][cm]` atau `[p][er]`). Mode bungkus "mati" di
+  Pengaturan mematikannya.
 - **Diagnosis AI di tombol Game macet.** Bila aturan bawaan tidak mengenali log, NgertiGame lebih dulu memeriksa
   perbaikan yang sudah terbukti di game lain (pustaka `aturan_belajar`). Bila belum ada, AI membaca log, daftar file
   yang diubah, dan perlindungan yang sudah aktif, lalu memilih SATU tindakan dari daftar yang bisa dijalankan aplikasi:

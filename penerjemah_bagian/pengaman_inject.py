@@ -61,6 +61,9 @@ class Laporan:
         self.dilewati.append((e["file"], e["path"], alasan))
 
 
+_RE_R_KAG = re.compile(r"\[r\]", re.I)
+
+
 def terjemahan_valid(e, pola, lap):
     """Mengembalikan teks terjemahan yang aman dipakai, atau None."""
     tl = e.get("translation", "")
@@ -77,7 +80,10 @@ def terjemahan_valid(e, pola, lap):
     tl = jaga_kurung_jp(e["original"], tl)            # 「」 hilang / diganti huruf sampah oleh AI
     if pola is globals().get("KODE_UNITY"):
         tl = rapikan_tipe_net(e["original"], tl)      # "UnityEngine. UI.Text" -> "UnityEngine.UI.Text"
-    if not tag_sama(e["original"], tl, pola):
+    bks = e.get("_kag_bungkus")          # dialog KAG yang dibungkus ulang: letak/jumlah [r] boleh beda dari asli
+    if bks and tag_sama(_RE_R_KAG.sub("", e["original"]), _RE_R_KAG.sub("", tl), pola):
+        tl = kag_bungkus_teks(tl, *bks)
+    elif not tag_sama(e["original"], tl, pola):
         baik = perbaiki_kode_rpgm(e["original"], tl)
         if baik != tl and tag_sama(e["original"], baik, pola):
             tl = baik                                  # \N[1] yang jadi [1]/\[1] dipulihkan otomatis
