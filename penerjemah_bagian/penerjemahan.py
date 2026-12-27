@@ -56,13 +56,53 @@ _RE_INTI_CJK = re.compile(r"[\u3040-\u30fa\u30fd-\u30ff\u3400-\u4dbf\u4e00-\u9ff
 _RE_KATA_LATIN = re.compile(r"[A-Za-z\u00c0-\u00ff']{2,}")
 
 
+# isi kurung keterangan (nama/istilah asli): 「」 tidak termasuk karena di naskah Jepang membungkus seluruh dialog
+_RE_DLM_KURUNG = re.compile(r"\([^()]*\)|（[^（）]*）|『[^『』]*』|【[^【】]*】")
+_RE_HIRAGANA = re.compile(r"[\u3041-\u309f]")
+
+
 def _latin_dominan(t):
     """Kalimat berhuruf Latin yang hanya diselipi tanda/istilah Jepang, Mandarin, atau Korea (ー ・ 「」, nama
-    katakana/Han/Hangul dalam kurung)."""
+    katakana/Han/Hangul, biasanya dalam kurung). Hiragana di luar kurung (partikel: だよ, する, の) berarti kalimat
+    Jepang yang memakai kata Inggris, bukan sebaliknya."""
     kata = _RE_KATA_LATIN.findall(t)
-    if len(kata) < 3:
+    if len(kata) < 3 or _RE_HIRAGANA.search(_RE_DLM_KURUNG.sub(" ", t)):
         return False
-    return sum(map(len, kata)) >= 4 * max(1, len(_RE_INTI_CJK.findall(t)))
+    return sum(map(len, kata)) >= 2 * max(1, len(_RE_INTI_CJK.findall(t)))
+
+
+_RE_RUN_ASING = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]+")
+
+
+def asing_dijaga(teks):
+    """Kalimat berhuruf Latin (bahasa sumber bukan Jepang/Korea/Mandarin) yang diselipi istilah Jepang/Han/Hangul,
+    mis. rilis Inggris 'Young Wife (ワカヅマオメコ)': istilah itu dibiarkan persis seperti aslinya, tidak diterjemahkan
+    atau dilatinkan AI."""
+    b = SET.get("bahasa_sumber")
+    if b in (None, "", "otomatis"):
+        b = _BAHASA_GAME[0]          # Otomatis: ikut bahasa yang terdeteksi untuk game ini (game Jepang: tidak dijaga)
+    return b in ("Inggris", "Spanyol", "Indonesia") and _latin_dominan(teks)
+
+
+def lindungi_tl(teks, pola):
+    """lindungi() untuk dikirim ke AI: kode game jadi token, dan istilah Jepang/Han/Hangul di kalimat berhuruf Latin
+    ikut jadi token (dipulihkan apa adanya)."""
+    m, daftar = lindungi(teks, pola)
+    if not (_RE_RUN_ASING.search(m) and asing_dijaga(m)):
+        return m, daftar
+
+    def r(x):
+        daftar.append(x.group(0))
+        return "{%d}" % len(daftar)
+    return _RE_RUN_ASING.sub(r, m), daftar
+
+
+def jp_asing_utuh(o, t):
+    """Huruf Jepang/Han/Hangul di terjemahan hanya istilah yang memang dibiarkan dari kalimat Latin aslinya."""
+    if not asing_dijaga(o):
+        return False
+    ro = set(_RE_RUN_ASING.findall(o))
+    return all(r in ro for r in _RE_RUN_ASING.findall(t))
 
 
 def deteksi_bahasa_teks(teks):
@@ -101,10 +141,15 @@ def deteksi_bahasa_teks(teks):
     return "Inggris" if en > es else "?"
 
 
+_BAHASA_GAME = [None]      # bahasa game yang terakhir dikenali (untuk bahasa sumber Otomatis)
+
+
 def bahasa_efektif(entries):
     """Bahasa sumber yang dipakai untuk menandai 'bahasa lain'. Campuran Jepang/Inggris dianggap Jepang."""
     b = deteksi_bahasa(entries)
-    return "Jepang" if b.startswith("campuran") else b
+    b = "Jepang" if b.startswith("campuran") else b
+    _BAHASA_GAME[0] = b
+    return b
 
 
 def adalah_bahasa_lain(teks, bahasa):
@@ -485,6 +530,8 @@ def sisa_jp(e_original, tl, pola):
     """True bila asli berbahasa Jepang tetapi terjemahan masih memuat kana/kanji (di luar kode game).
     Sama untuk Hangul: teks Korea yang hurufnya masih tersisa di terjemahan."""
     o, t = pola.sub("", e_original), pola.sub("", tl)
+    if jp_asing_utuh(o, t):
+        return False               # istilah Jepang di kalimat Inggris yang sengaja dibiarkan
     return bool((JP.search(o) and JP.search(t)) or (HANGUL.search(o) and HANGUL.search(t)))
 
 
@@ -1428,7 +1475,7 @@ def _terjemah(pr, paksa, alasan, lama):
             e["translation"] = ""
             _lepas_meta(e)
             diulang += 1
-            topeng[i] = lindungi(e["original"], pola_l)
+            topeng[i] = lindungi_tl(e["original"], pola_l)
             continue
         if e["translation"].strip() and e["translation"] != e["original"]:
             b = jaga_kurung_jp(e["original"], e["translation"])
@@ -1454,7 +1501,7 @@ def _terjemah(pr, paksa, alasan, lama):
             e["translation"] = e["original"]      # data biner salah-ekstrak: jangan disentuh
             biner += 1
             continue
-        m, daftar = lindungi(e["original"], pola_l)
+        m, daftar = lindungi_tl(e["original"], pola_l)
         topeng[i] = (m, daftar)
         if not HURUF.search(re.sub(r"\{\d+\}", "", m)):
             e["translation"] = e["original"]
@@ -1591,7 +1638,7 @@ def _terjemah(pr, paksa, alasan, lama):
 
     def topeng_dari(i):
         if i not in topeng:
-            topeng[i] = lindungi(entries[i]["original"], pola_l)
+            topeng[i] = lindungi_tl(entries[i]["original"], pola_l)
         return topeng[i]
 
     def baris_konteks(j, dengan_tl=True):
@@ -1708,8 +1755,8 @@ def _terjemah(pr, paksa, alasan, lama):
                   "Rintihan/onomatope ditulis huruf Latin (ah, ngh, haa), jangan pakai huruf kecil っ.\n\n")
         if any(i in gagal_sama for i in ids):
             t += (f"PERHATIAN: terjemahkan SEMUA baris ke {nama_tujuan()}. Jangan menyalin teks asli apa adanya. "
-                  "Baris yang aslinya sudah berbahasa Inggris (walau memakai kurung 「」, tanda ー, atau istilah "
-                  "katakana) juga wajib diterjemahkan; istilah katakana ditulis huruf Latin.\n\n")
+                  "Baris yang aslinya sudah berbahasa Inggris (walau memakai kurung 「」 atau tanda ー) juga wajib "
+                  "diterjemahkan.\n\n")
         sel = [i for i in ids if i in gagal_selaras]
         if sel:
             t += ("PERHATIAN: terjemahan sebelumnya untuk ID " + ", ".join(map(str, sel)) + " tidak cocok dengan "

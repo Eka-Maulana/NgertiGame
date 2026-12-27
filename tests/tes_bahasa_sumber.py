@@ -102,6 +102,39 @@ _es = [{"original": t, "translation": t, "kind": "dialog", "lain": True} for t i
 P.tandai_lain(_es, _pola, "Inggris")
 assert not any(e.get("lain") for e in _es), "tanda 'bahasa lain' lama dilepas"
 assert all(P.cek_mutu(e, [], _pola) == ["sama"] for e in _es), "masuk Belum diterjemahkan"
+# istilah Jepang di kalimat Inggris dibiarkan apa adanya: dikunci sebagai token sebelum dikirim ke AI
+_o = "[「]Hey, Young Wife Pussy (ワカヅマオメコ)!　Get a grip, Fujioー.」"
+_m, _d = P.lindungi_tl(_o, _pola)
+assert not P.JP.search(_m) and "ワカヅマオメコ" in _d and "ー" in _d, (_m, _d)
+_ai = P.re.sub(r"Hey, Young Wife Pussy", "Hei, Memek Istri Muda", _m).replace("Get a grip", "Sadarlah")
+_jadi, _ok = P.pulihkan(_ai, _d)
+assert _ok and "(ワカヅマオメコ)" in _jadi and _jadi.startswith("[「]Hei"), _jadi
+assert not P.sisa_jp(_o, _jadi, _pola), "istilah yang dibiarkan bukan 'masih berhuruf Jepang'"
+assert "jepang" not in P.cek_mutu({"original": _o, "translation": _jadi, "kind": "dialog"}, [], _pola)
+assert P.sisa_jp(_o, _jadi + " これは", _pola), "huruf Jepang baru (bukan dari asli) tetap ditandai"
+P.SET["bahasa_sumber"] = "Jepang"
+assert P.JP.search(P.lindungi_tl(_o, _pola)[0]), "game Jepang: katakana tetap diterjemahkan"
+assert P.JP.search(P.lindungi_tl("「おはよう、Fujio！」", _pola)[0])
+# matriks bahasa sumber x kasus: kalimat Inggris berisi istilah asing vs kalimat Jepang berisi kata Inggris
+INGGRIS_ISTILAH = ["Hey, Young Wife Pussy (ワカヅマオメコ)! Get a grip.", "Okay, Sakura (さくら). Let's go home together.",
+                   "Hmm... Is that so? (そうか)", "\\C[2]Lin Feng (林风)\\C[0]: What are you doing here?",
+                   "Hey, Minji (민지)! Where are you going tonight?"]
+JEPANG_LATIN = ["Game Over だよ、Retry する?", "「Good morning, everyone! Let's go to school」と彼は言った",
+                "Press Z to ジャンプ and X to キャンセル now", "おはよう、Fujioさん！今日もGameしようね。"]
+for t in INGGRIS_ISTILAH:
+    assert P.deteksi_bahasa_teks(t) == "Inggris", (t, P.deteksi_bahasa_teks(t))
+for t in JEPANG_LATIN:
+    assert P.deteksi_bahasa_teks(t) == "Jepang", (t, P.deteksi_bahasa_teks(t))
+for src, game, dijaga in [("Inggris", None, True), ("Spanyol", None, True), ("Jepang", None, False), ("Korea", None, False),
+                          ("Mandarin", None, False), ("otomatis", "Jepang", False), ("otomatis", "Inggris", True)]:
+    P.SET["bahasa_sumber"], P._BAHASA_GAME[0] = src, game
+    for t in INGGRIS_ISTILAH:
+        assert (not P._RE_RUN_ASING.search(P.lindungi_tl(t, _pola)[0])) == dijaga, (src, game, t)
+    for t in JEPANG_LATIN:
+        assert P._RE_RUN_ASING.search(P.lindungi_tl(t, _pola)[0]), ("kalimat Jepang tetap diterjemahkan", src, t)
+P._BAHASA_GAME[0] = None
+P.SET["bahasa_sumber"] = "otomatis"
+print("  ok: istilah Jepang/katakana di kalimat Inggris dibiarkan persis (tidak dilatinkan AI, tidak ditandai salah)")
 P.SET["bahasa_sumber"] = "otomatis"
 print("  ok: kalimat Inggris berkurung 「」/ー/istilah katakana tetap Inggris (diterjemahkan, tampil di Belum diterjemahkan)")
 print("LULUS tes_bahasa_sumber")

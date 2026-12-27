@@ -376,7 +376,7 @@ def deepl_cek_key(key=None):
 
 
 def _topeng_mesin(teks, pola, m, ist=None, kind=None):
-    m_teks, daftar = lindungi(teks, pola)
+    m_teks, daftar = lindungi_tl(teks, pola)
     m_teks = kunci_istilah(m_teks, daftar, ist, kind)
     if m == "deepl":
         m_teks = re.sub(r"\{(\d+)\}", r'<x id="\1"/>', m_teks)
@@ -620,7 +620,7 @@ def bantu_ai(pr, teks, konteks=None):
     konteks = konteks or {}
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)
-    mt, daftar = lindungi(teks, pola_l)
+    mt, daftar = lindungi_tl(teks, pola_l)
     bhs = nama_tujuan()
     ist = [f"{a} = {t}" for a, t in istilah_relevan(teks, baca_istilah(pr), 20)]
     cerita, tokoh = baca_ringkasan(pr) if pr is not None else ("", [])
@@ -1577,7 +1577,7 @@ def cek_mutu(e, istilah, pola, sjis=False):
         return []
     f = []
     vo, vt = _terlihat(o, pola), _terlihat(t, pola)
-    if JP.search(vt):
+    if JP.search(vt) and not jp_asing_utuh(vo, vt):
         f.append("jepang")
     if JP.search(vo):
         if len(vo) >= 8 and len(vt) < 0.5 * len(vo):
