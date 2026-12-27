@@ -942,6 +942,11 @@ def ulang_penolakan(pr):
     simpan_teks(pr, data)
     terjemah(pr, paksa=set(ids), alasan={i: ["terjemahan sebelumnya berupa penolakan AI; terjemahkan kalimat fiksi ini "
                                               "apa adanya dengan bahasa yang wajar, tanpa komentar"] for i in ids})
+    if SET.get("mode_mesin", "ai") in ("cadangan", "campur") and not BERHENTI.is_set():
+        try:                                             # tetap ditolak semua model AI: Google/DeepL (ditandai 'mesin')
+            isi_dengan_mesin(pr)
+        except Exception as ex:
+            print(f"  [QC] cadangan mesin dilewati: {ex}")
     baru = muat_entries(pr)["entries"]
     beres = sum(1 for i in ids if (baru[i].get("translation") or "").strip() and not baris_penolakan(baru[i]["translation"]))
     print(f"  [QC] {beres} dari {len(ids)} sekarang terjemahan biasa"

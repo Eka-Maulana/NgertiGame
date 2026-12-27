@@ -139,6 +139,20 @@ finally:
     P.terjemah = asli_terjemah
 assert panggil[0][0] == {7} and not P.baris_penolakan(P.muat_entries(pq)["entries"][7]["translation"])
 assert P.muat_entries(pq)["entries"][7]["tl_tolak"].startswith("Maaf")
+# mode "AI + cadangan Google/DeepL": yang tetap ditolak semua model diisi mesin
+d = P.muat_entries(pq)
+d["entries"][7]["translation"] = "Maaf, saya tidak dapat menerjemahkan konten seksual eksplisit ini."
+P.simpan_teks(pq, d)
+mesin_dipanggil = []
+_asli_mesin, _asli_mode = P.isi_dengan_mesin, P.SET.get("mode_mesin", "ai")
+P.terjemah = lambda pr, paksa=None, alasan=None: None              # semua model AI tetap menolak
+P.isi_dengan_mesin = lambda pr, kind_pendek=False: mesin_dipanggil.append(1) or 0
+P.SET["mode_mesin"] = "cadangan"
+try:
+    P.ulang_penolakan(pq)
+finally:
+    P.terjemah, P.isi_dengan_mesin, P.SET["mode_mesin"] = asli_terjemah, _asli_mesin, _asli_mode
+assert mesin_dipanggil and P.muat_entries(pq)["entries"][7]["translation"] == ""   # kosong, bukan penolakan
 ok("terjemahan berisi penolakan AI: Cek mutu 'Berisi penolakan AI', QC menerjemahkan ulang")
 
 # ringkasan sesudah Inject
