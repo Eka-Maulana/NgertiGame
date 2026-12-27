@@ -2759,14 +2759,26 @@ def unity_cache_baca(pr, rel, kunci):
     return d["isi"] if d and d.get("kunci") == kunci else None
 
 
+UNITY_CACHE_MIN_DETIK = 1.5     # hanya bundle yang lama dibaca yang disimpan: bundle kecil lebih murah dibuka ulang
+
+
 def unity_cache_tulis(pr, rel, kunci, isi):
+    """Ditulis langsung ke file (tanpa menyusun seluruh JSON di memori dulu) agar tidak membebani HP."""
     if not kunci or not SET.get("unity_cache_baca", True):
         return
+    f = _file_cache_unity(pr, rel)
+    tmp = f + ".sementara"
     try:
         os.makedirs(dir_cache_unity(pr), exist_ok=True)
-        tulis_atomik(_file_cache_unity(pr, rel), json.dumps({"kunci": kunci, "rel": rel, "isi": isi},
-                                                            ensure_ascii=False, default=str).encode("utf-8"))
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"kunci": kunci, "rel": rel, "isi": isi}, fh, ensure_ascii=False, default=str,
+                      separators=(",", ":"), check_circular=False)
+        os.replace(tmp, f)
     except (OSError, TypeError, ValueError):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
         catat_galat_diam()
 
 
@@ -2835,13 +2847,15 @@ def unity_ekstrak(pr):
         return {"e": len(entries), "c": len(calon_ai), "i": len(isi_aset), "s": len(calon_st),
                 "st": Counter(statistik), "g": Counter(gagal), "d": Counter(ditolak),
                 "f": {k: v[0] for k, v in field_lain.items()}, "fo": set(fonts_tmp), "tt": tanpa_tree,
-                "to": tanpa_tree_ok[0]}
+                "to": tanpa_tree_ok[0], "t": time.monotonic()}
 
     def simpan_tertunda():
         if not tertunda[0]:
             return
         rel_t, kunci_t, a = tertunda[0]
         tertunda[0] = None
+        if time.monotonic() - a["t"] < UNITY_CACHE_MIN_DETIK:
+            return
         isi = {"entries": entries[a["e"]:], "calon_ai": calon_ai[a["c"]:], "isi_aset": isi_aset[a["i"]:],
                "calon_st": [[l, b, n, r, _st_ringkas(t), f] for l, b, n, r, t, f in calon_st[a["s"]:]],
                "statistik": dict(statistik - a["st"]), "gagal": dict(gagal - a["g"]), "ditolak": dict(ditolak - a["d"]),
@@ -2874,6 +2888,7 @@ def unity_ekstrak(pr):
             if not bundle_punya_teks(p_b):
                 tanpa_teks.append(rel)
                 continue
+        t_buka = time.monotonic()
         kunci_c = unity_cache_kunci(dasar_c, rel, src.bagian_bersih(bagian))
         isi_c = unity_cache_baca(pr, rel, kunci_c)
         if isi_c is not None:
@@ -2900,7 +2915,7 @@ def unity_ekstrak(pr):
         except Exception as ex:
             gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
             continue
-        tertunda[0] = (rel, kunci_c, potret())
+        tertunda[0] = (rel, kunci_c, dict(potret(), t=t_buka))
         for obj in env.objects:
             tn = obj.type.name
             if tn not in ("TextAsset", "MonoBehaviour"):

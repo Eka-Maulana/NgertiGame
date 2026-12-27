@@ -142,7 +142,8 @@ class _Src:
 
 lama = (P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy)
 P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks = _Src, (lambda b: b[0]), env_dari, (lambda p: True)
-P.unitypy = lambda: None                                         # objek tiruan: UnityPy tidak perlu terpasang (CI)
+P.unitypy = lambda: None
+min_detik, P.UNITY_CACHE_MIN_DETIK = P.UNITY_CACHE_MIN_DETIK, 0           # bundle tiruan terbaca seketika                                         # objek tiruan: UnityPy tidak perlu terpasang (CI)
 pc = P.Proyek(g)
 pc.engine, pc.root, pc.kemasan = "UNITY", g, None
 try:
@@ -167,6 +168,17 @@ try:
     assert len(dibuka) == 5 and norm(e4) != norm(e1)
 finally:
     P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy = lama
+    P.UNITY_CACHE_MIN_DETIK = min_detik
     P.SET["unity_slot_bahasa"] = ""
+# bundle yang cepat dibaca tidak disimpan (menulis cache lebih mahal daripada membuka ulang)
+P.UNITY_CACHE_MIN_DETIK = 3600
+shutil.rmtree(P.dir_cache_unity(pc), ignore_errors=True)
+P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy = _Src, (lambda b: b[0]), env_dari, (lambda p: True), (lambda: None)
+try:
+    ekstrak()
+    assert not os.path.isdir(P.dir_cache_unity(pc)) or not os.listdir(P.dir_cache_unity(pc))
+finally:
+    P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy = lama
+    P.UNITY_CACHE_MIN_DETIK = min_detik
 ok("cache per bundle: Ambil teks ulang tidak membuka bundle yang sama; bundle/pengaturan berubah -> dibaca ulang")
 print("LULUS")
