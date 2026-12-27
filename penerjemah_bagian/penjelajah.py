@@ -1190,6 +1190,8 @@ def jalankan_pilihan(pr, p):
             aksi_kemas_apk(pr)
     elif p == "P":
         poles_terjemahan(pr)
+    elif p in ("Q", "QU"):
+        jalankan_qc(pr, ulang=(p == "QU"))
     elif p == "3G":
         inject_gambar(pr)
         if dari_apk(pr) and tanya("Kemas APK sekarang? (y/n)", "n").lower().startswith("y"):
@@ -1267,6 +1269,7 @@ def jalankan_menu(pr):
                 ("1", "Ambil teks dari game (Ekstrak)", "", "Membaca semua kalimat game ke folder teks/. Aman, game belum diubah."),
                 ("2", "Terjemahkan dengan AI", "", "Bisa dihentikan kapan saja (Ctrl+C); lanjut lagi dari posisi terakhir."),
                 ("P", "Poles terjemahan", "", "Rapikan salah ketik, kalimat janggal & istilah tanpa menerjemahkan ulang."),
+                ("Q", "QC terjemahan (cek mutu AI)", "", "Ulangi cek kualitas tanpa menerjemahkan ulang; QU = dari awal."),
                 ("3", "Masukkan terjemahan ke game (Inject)", "", "File asli dicadangkan dulu; bisa dibatalkan lewat menu 4."),
                 ("A", "Kerjakan semua otomatis (1 -> 2 -> 3" + (" -> K)" if apk else ")"))]),
             ("Periksa hasil", [

@@ -924,6 +924,30 @@ def _cek_batch(pr, es, pola, potongan, cerita, tokoh, ist, bahasa, st):
     return {"potongan": len(paket), "batch": "kirim"}
 
 
+def jalankan_qc(pr, ulang=False):
+    """Menu QC terjemahan: sesi cek kualitas (proses 2) dijalankan sendiri, tanpa menerjemahkan ulang. Hanya baris
+    yang dinilai salah oleh pengecek yang diterjemahkan ulang. ulang=False: bagian yang sudah dicek dan tidak berubah
+    dilewati (lanjut dari sesi sebelumnya); ulang=True: catatan sesi sebelumnya diabaikan, semua bagian dicek lagi."""
+    data = muat_entries(pr)
+    if not data:
+        print("Teks game ini belum diambil. Jalankan Ambil teks dan Terjemahkan dulu.")
+        return None
+    es = data["entries"]
+    n = sum(1 for e in es if baris_dicek(e))
+    if not n:
+        print("Belum ada terjemahan yang bisa dicek. Jalankan Terjemahkan dulu.")
+        return None
+    kosong = sum(1 for e in es if e.get("kind") in ("dialog", "pilihan") and e["original"].strip()
+                 and not e["translation"].strip() and not e.get("dilewati"))
+    print(f"\n== QC TERJEMAHAN: {pr.nama} ({'ulang dari awal' if ulang else 'lanjut dari sesi sebelumnya'}) ==")
+    print(f"  {n} baris terjemahan dicek; terjemahan yang benar tidak diubah, hanya baris yang salah diterjemahkan ulang.")
+    if kosong:
+        print(f"  [Info] {kosong} baris belum diterjemahkan tidak ikut dicek (jalankan Terjemahkan untuk mengisinya).")
+    if not cek_aktif():
+        print("  [Info] Cek kualitas otomatis sesudah Terjemahkan sedang mati di Pengaturan; menu ini tetap menjalankannya.")
+    return cek_kualitas(pr, paksa_ulang=ulang)
+
+
 def perlu_cek_otomatis(pr):
     """Cek kualitas otomatis setelah Terjemahkan: setelan aktif, tidak ada baris dialog yang masih kosong, dan cukup
     banyak baris (>= 30)."""

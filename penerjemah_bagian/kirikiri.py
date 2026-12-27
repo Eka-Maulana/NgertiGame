@@ -663,6 +663,14 @@ def kag_pemisah_halaman(sumber):
     return hit.most_common(1)[0][0] if hit and hit.most_common(1)[0][1] else None
 
 
+def kag_pisah_bawaan():
+    """Pemisah halaman bila skrip game tidak memakai [p][cm]/[p][er] di tengah teks. Dulu None: terjemahan yang lebih
+    panjang dari kotak ditumpuk di satu halaman dan baris bawahnya meluber keluar kotak (tidak terbaca). [p][er] adalah
+    tag bawaan KAG (tunggu klik, kosongkan lapisan pesan) jadi berlaku di semua game KAG. '' = tidak dipecah."""
+    v = SET.get("kag_pisah_bawaan", "[p][er]")
+    return v if v in ("[p][er]", "[p][cm]") else None
+
+
 def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None):
     """Bungkus ulang terjemahan dialog KAG per kata. Baris yang hanya perintah (@..., *label, ;komentar, tag saja) di
     awal/akhir tetap; bila ada di tengah teks, terjemahan tidak diubah. -> teks baru."""
@@ -817,6 +825,7 @@ def kag_info_pratinjau(pr, entries):
             hit["[p][cm]"] += len(re.findall(r"\[p\]\s*\[cm\]", t))
             hit["[p][er]"] += len(re.findall(r"\[p\]\s*\[er\]", t))
         pisah = hit.most_common(1)[0][0] if hit and hit.most_common(1)[0][1] else None
+    pisah = pisah or kag_pisah_bawaan()
     tambah = {"font": fnt["nama"], "tabel": tabel} if fnt else {}
     if not uk:
         return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": pisah, **tambah}
@@ -840,7 +849,7 @@ def kag_bungkus(entries, sumber, pr=None):
     if not uk:
         return entries, None
     lebar_em = uk[0] * (0.95 if tabel else 0.9)        # cadangan: huruf tebal; lebih kecil bila lebar huruf diukur
-    pisah = kag_pemisah_halaman(sumber)
+    pisah = kag_pemisah_halaman(sumber) or kag_pisah_bawaan()
     out, n = [], 0
     for e in entries:
         tl = e.get("translation") or ""

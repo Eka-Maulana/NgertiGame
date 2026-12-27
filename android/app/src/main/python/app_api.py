@@ -1530,7 +1530,7 @@ def ringkas_proses():
 # ---------------------------------------------------------------- proses yang terhenti: tombol Lanjutkan / Ulangi
 # Proses yang bisa dilanjutkan dari posisi terakhir (bagian yang sudah selesai tidak diulang) dan proses yang memang
 # dimulai dari awal bila dijalankan lagi. Proses lain (menu, pengaturan, panduan, alat kecil) tidak diberi tombol.
-_PILIHAN_LANJUT = {"2", "A", "P", "15"}
+_PILIHAN_LANJUT = {"2", "A", "P", "15", "Q", "QU"}
 _PILIHAN_ULANG = {"1", "3", "3G", "K", "KU", "W", "4", "11", "13a", "18"}
 _JENIS_LANJUT = {"gambar_pindai", "isi_mesin"}
 _JENIS_ULANG = {"apk", "porting", "cek_ai", "uji_mutu_ai", "pindah_versi", "patch_buat", "patch_pasang", "gambar_buat",
@@ -1565,6 +1565,8 @@ def _jenis_terhenti(jenis, arg):
     """-> (kunci, folder, mode 'lanjut'/'ulang') atau None bila proses ini tidak diberi tombol."""
     if jenis == "pilihan" and isinstance(arg, (list, tuple)) and len(arg) >= 2:
         p = str(arg[1]).strip().upper() if str(arg[1]).strip().upper() != "13A" else "13a"
+        if p == "QU":                       # QC dari awal yang terhenti: dilanjutkan, tidak diulang dari awal lagi
+            return "pilihan:Q", str(arg[0]), "lanjut"
         if p in _PILIHAN_LANJUT:
             return f"pilihan:{p}", str(arg[0]), "lanjut"
         if p in _PILIHAN_ULANG:

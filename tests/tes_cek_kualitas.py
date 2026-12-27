@@ -229,6 +229,20 @@ try:
     assert h2["ditandai"] == 0 and len(panggilan) - n0 == 1, (h2, panggilan[n0:])
     with contextlib.redirect_stdout(io.StringIO()):
         assert P.cek_kualitas(pr) == {"potongan": 0}
+    # menu QC terjemahan (Q): sesi cek dijalankan lagi tanpa menerjemahkan ulang; bagian yang sudah dicek dilewati.
+    # QU: dari awal, semua bagian dicek lagi; terjemahan yang benar tetap utuh
+    tl_qc = [e["translation"] for e in P.muat_entries(pr)["entries"]]
+    n_q = len(panggilan)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert P.jalankan_qc(pr) == {"potongan": 0}
+    assert len(panggilan) == n_q and "QC TERJEMAHAN" in buf.getvalue(), buf.getvalue()
+    with contextlib.redirect_stdout(io.StringIO()):
+        P.jalankan_qc(pr, ulang=True)
+    assert len(panggilan) > n_q, "QC dari awal harus mengecek lagi"
+    assert [e["translation"] for e in P.muat_entries(pr)["entries"]] == tl_qc
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.jalankan_pilihan(pr, "q") is None and len(panggilan) > n_q
     ok("proses 2: 1 baris dikarang ditandai dengan bukti & diulang (juga bila cek terhenti sebelum diterapkan), "
        "temuan tanpa bukti dibuang, baris lain utuh, "
        "bab yang sudah dicek tidak diulang (kecuali potongan yang barisnya baru diterjemahkan ulang)")

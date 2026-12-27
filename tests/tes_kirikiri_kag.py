@@ -314,4 +314,18 @@ print("  ok: dialog KAG dibungkus per kata menurut lebar kotak; kelebihan baris 
 tl_p = "Ini kalimat yang cukup panjang untuk dibungkus ulang karena melewati lebar kotak dialog game ini."
 assert "[r]" in P.kag_bungkus_teks(tl_p, 12, 3, None) and "[p]" not in P.kag_bungkus_teks(tl_p, 12, 3, None)
 print("  ok: game tanpa pemisah halaman: dibungkus tanpa galat, tidak dipecah halaman")
+# game yang tidak memakai [p][cm]/[p][er] di tengah teks: kelebihan baris tetap dipecah dengan tag bawaan KAG
+# (dulu ditumpuk di satu halaman -> baris bawah meluber keluar kotak, tidak terbaca di Kirikiroid)
+es_t = [{"kind": "dialog", "file": "a.ks", "path": f"L{i}", "original": "あいうえおかきくけこさしすせそ[r]\nたちつてと[p]",
+         "translation": ""} for i in range(30)]
+es_t[0]["translation"] = tl_p * 3 + "[p]"
+hasil_t, info_t = P.kag_bungkus(es_t, {}, None)
+assert info_t and info_t["pisah"] == "[p][er]", info_t
+tl_b = P.pasang_bungkus_kag(hasil_t[0]) if hasattr(P, "pasang_bungkus_kag") else \
+    P.kag_bungkus_teks(es_t[0]["translation"], *hasil_t[0]["_kag_bungkus"])
+assert "[p][er]" in tl_b and all(len(P._baris_tampil_kag(h)) <= info_t["baris"] for h in tl_b.split("[p][er]")), tl_b
+P.SET["kag_pisah_bawaan"] = ""
+assert P.kag_bungkus(es_t, {}, None)[1]["pisah"] is None
+P.SET["kag_pisah_bawaan"] = "[p][er]"
+print("  ok: game tanpa pemisah halaman di skrip: kelebihan baris dipecah [p][er] (bisa dimatikan)")
 print("LULUS tes_kirikiri_kag")
