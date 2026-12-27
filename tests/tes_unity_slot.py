@@ -140,8 +140,9 @@ class _Src:
     def bagian_bersih(s, b): return b
 
 
-lama = (P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks)
+lama = (P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy)
 P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks = _Src, (lambda b: b[0]), env_dari, (lambda p: True)
+P.unitypy = lambda: None                                         # objek tiruan: UnityPy tidak perlu terpasang (CI)
 pc = P.Proyek(g)
 pc.engine, pc.root, pc.kemasan = "UNITY", g, None
 try:
@@ -165,7 +166,7 @@ try:
     e4, _ = ekstrak()
     assert len(dibuka) == 5 and norm(e4) != norm(e1)
 finally:
-    P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks = lama
+    P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy = lama
     P.SET["unity_slot_bahasa"] = ""
 ok("cache per bundle: Ambil teks ulang tidak membuka bundle yang sama; bundle/pengaturan berubah -> dibaca ulang")
 print("LULUS")
