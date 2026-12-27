@@ -180,6 +180,12 @@ assert P.model_sering_tolak(cb) and min([ca, cb], key=P._prio_tolak) is cb
 P.simpan_tolak_model(pq)
 P.TOLAK_MODEL.clear()
 P.muat_tolak_model(pq)
+P.TOLAK_MODEL.clear(); P.TOLAK_MODEL[P._kunci_model(ca)] = [9, 1]; P.TOLAK_MODEL[P._kunci_model(cb)] = [0, 3]
+assert min([ca, cb], key=P._prio_tolak) is cb
+P.TOLAK_MODEL[P._kunci_model(cb)] = [0, 4]                   # balasan ke-15: penalti dilepas sekali (penjelajahan)
+assert min([ca, cb], key=P._prio_tolak) is ca
+P.TOLAK_MODEL.clear()
+P.muat_tolak_model(pq)
 assert P.TOLAK_MODEL["gemini:a"] == [4, 1]
 P.TOLAK_MODEL.clear()
 ok("penanda [LEWATI]/[SKIP], penolakan per ID dicatat, model yang sering menolak di game ini dipakai paling akhir")

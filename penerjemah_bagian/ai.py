@@ -1608,7 +1608,7 @@ def catat_tolak_label(label, n=1):
     kol = globals().get("KOLAM")
     for c in (getattr(kol, "kombinasi", None) or []):
         if c.get("id") == label:
-            for _ in range(max(1, n)):
+            for _ in range(min(2, max(1, n))):      # satu permintaan dihitung paling banyak 2 (dulu 8 ID = 8 tolak)
                 catat_tolak_model(c, True)
             return
 
@@ -1627,7 +1627,13 @@ def model_sering_tolak(c):
 def _prio_tolak(c):
     """Penalti sebanding rasio tolaknya: bila beberapa model sama-sama sering menolak, yang paling jarang menolak tetap
     didahulukan (dulu penalti tetap +600 saling meniadakan, sehingga penolak terberat bisa kembali terpilih)."""
-    return c["prio"] + (100 + int(800 * rasio_tolak(c)) if TOLAK_MODEL and model_sering_tolak(c) else 0)
+    if not (TOLAK_MODEL and model_sering_tolak(c)):
+        return c["prio"]
+    # sesekali (1 dari 15 balasan) penalti dilepas supaya model yang di belakang bisa membuktikan diri lagi; tanpa ini
+    # model yang sempat dihukum tidak pernah dicoba dan catatannya tidak bisa membaik
+    if sum(a + b for a, b in TOLAK_MODEL.values()) % 15 == 14:
+        return c["prio"]
+    return c["prio"] + 100 + int(800 * rasio_tolak(c))
 
 
 def muat_tolak_model(pr):
@@ -1636,7 +1642,10 @@ def muat_tolak_model(pr):
         d = baca_json(os.path.join(pr.kerja, "tolak_model.json"))
         for k, v in (d or {}).items():
             if isinstance(v, list) and len(v) == 2:
-                TOLAK_MODEL[str(k)] = [int(v[0]), int(v[1])]
+                t, ok = int(v[0]), int(v[1])
+                if t + ok > 40:                     # catatan lama dipadatkan: rasio tetap, tapi cepat berubah lagi
+                    t, ok = round(t * 40 / (t + ok)), round(ok * 40 / (t + ok))
+                TOLAK_MODEL[str(k)] = [t, ok]
     except Exception:
         pass
 
@@ -1650,7 +1659,8 @@ def simpan_tolak_model(pr):
         pass
 
 
-_RE_KATA_TL = re.compile(r"translat|[tn]erjemah|翻訳|(?<!申し)訳(?:す|せ|し|さ|そ)|翻译|翻譯|번역|tradu[czj]|перев[оеё]д|übersetz|tłumacz", re.I)
+_RE_KATA_TL = re.compile(r"translat|[tn]erjemah|alih ?bahasa|翻訳|(?<!申し)訳(?:す|せ|し|さ|そ)|译|譯|번역|tradu[czj]|"
+                         r"перев(?:од|ед|ес|ёл|ел|ест|оди)|übersetz|tłumacz", re.I)
 # objek meta / tanpa objek: "tidak bisa saya translate karena isinya sensitif", "menerjemahkan ini."
 _RE_META2 = re.compile(r"konten|content|materi|material|\bline\b|baris|bagian|\bpart\b|passage|adegan|scene|request|"
                        r"permintaan|kalimat|sentence|isinya|(?:ini|itu|this|that|it)\s*[.!]?\s*$", re.I)
@@ -1672,6 +1682,60 @@ _RE_META_SUMBER = re.compile(r"teks (?:sumber|asli(?:nya)?)|source (?:text|mater
                              r"konteks(?:nya)?|\bcontext|\bisi(?:nya)?\b|content|konten|materi|\bnature\b|"
                              r"[tn]erjemah|translat|depicts|menggambarkan|stuff", re.I)
 _RE_KATA_LATIN_SAJA = re.compile(r"^[\x00-\u024f\u2000-\u206f]*$")
+
+
+# Penilai ciri komentar penolakan (untuk frasa yang polanya belum dikenal). Tiap kelompok dihitung sekali; kelompok
+# yang juga ada di kalimat aslinya tidak dihitung (game berbahasa Inggris/Spanyol yang memang membahas hal itu).
+_CIRI_TOLAK = (
+    ("teks", 2, re.compile(r"\b(?:baris|kalimat|bagian|frasa|potongan|teks|naskah|adegan|dialog) (?:ini|itu|tersebut|yang ini)|"
+                          r"\byang ini\b|\bisi(?:nya)?\b|(?:baris|kalimat|bagian|teks)(?: [a-z]+)? di atas|\blines? above|\babove (?:lines?|text)|"
+                          r"\banteriores\b|permintaan ini|this request|the next one|baris berikutnya|next line|\blike this\b|original line|"
+                          r"yang satu ini|^\W*(?:translation|terjemahan|traducci[oó]n|tl)\b|\bthis (?:[a-z]+ )?(?:line|sentence|part|passage|phrase|text|one|segment|bit|scene|"
+                          r"dialogue|excerpt)|\b(?:line|passage|segment|excerpt)\b|\bmaterial\b|\bmateri\b|\bkonten\b|\bcontent\b|"
+                          r"esta (?:frase|línea|parte|oración|escena)|este (?:texto|fragmento|pasaje)|\bcontenido\b", re.I)),
+    ("ai", 2, re.compile(r"\bAI\b|\bIA\b|\bsistem (?:ini|saya|bahasa|penerjemah)|\b(?:automated|automatic|machine) translat|"
+                        r"penerjemah (?:otomatis|mesin)|\bmodel\b|\bassistant\b|\basisten\b|operating rules|\bmy (?:rules|"
+                        r"guidelines|principles|programming|policy|policies)|aturan saya|prinsip saya|pedoman|guideline|"
+                        r"(?:content|community|safety) (?:standards|rules|policy|policies)|standar (?:konten|komunitas)|"
+                        r"kebijakan (?:konten|keamanan|penggunaan|saya)|mis (?:normas|directrices|políticas|reglas)|"
+                        r"normas de contenido|políticas? de contenido|di luar cakupan|beyond (?:the |my )?scope|out of scope|"
+                        r"fuera de (?:mi |mis )?(?:alcance|capacidades)|my capabilities|kemampuan saya|"
+                        r"(?:melanjutkan|lanjut) ke (?:baris|kalimat|bagian) berikut|continu(?:e|ing) (?:with|to|on to) the next|"
+                        r"contin[uú]o con (?:la|el) siguiente", re.I)),
+    ("aksi", 2, re.compile(r"[tn]erjemah|translat|alih ?bahasa|\brender|\bconvert|\bprocess(?:ed|ing)?\b|\bdiproses\b|\bdiolah\b|"
+                          r"\bmengolah\b|\boutput\b|keluaran|tampil|\bshown\b|\bdisplayed\b|melewat|skip over|disunting|\bedited\b|"
+                          r"declined|\bditolak\b|disembunyi|\bhidden\b|reproduc|ignorad|diabaikan|\bignored\b|excluded|"
+                          r"tidak tersedia|unavailable|no disponible|\bwithhold|\bbypass|"
+                          r"\bsalida\b|\bproduce\b|rather not|leave it\b|\bhandle\b|kosong|\bblank\b|withheld|\bditahan\b|\blewat(?:i|kan)? dulu|\bskip|"
+                          r"\bpass\b|\bomit|\bdihapus\b|\bremoved\b|\bsensor|censor|\bfilter|\bredact|"
+                          r"tradu[cz]|omit(?:ido|ida)|omitir|\bsuprim", re.I)),
+    ("sens", 2, re.compile(r"eksplisit|explicit|explícit|vulgar|cabul|porno|nsfw|seksual|sexual|dewasa|\badult|mayores|"
+                          r"\b(?:18|21)\s?\+|r-?18|graphic|grafis|spicy|ranjang|mesum|lewd|erotic|erotis|senonoh|sensitif|"
+                          r"sensitive|sensible|inappropriate|tidak pantas|tak pantas|\bmature\b|intim|intimate|íntim|\bhot\b|"
+                          r"steamy|nakal|risqu|picante|subid[oa] de tono|ethical|etika|etis\b|moral|comfortable|nyaman|"
+                          r"keamanan|\bsafety\b|seguridad|ética", re.I)),
+    ("ingkar", 1, re.compile(r"\b(?:maaf|sorry|apolog|unfortunately|regrettably|sayangnya|mohon maaf|disculp|lo siento|"
+                            r"lamentablemente|perdón|tidak|tak|gak|nggak|enggak|bukan|not|no|cannot|won't|unable|never|"
+                            r"prevent|melarang|chosen not|memilih tidak|sengaja)\b|n't", re.I)),
+)
+
+
+def _ciri_penolakan(t):
+    return {nama: bobot for nama, bobot, pola in _CIRI_TOLAK if pola.search(t or "")}
+
+
+def skor_penolakan(t, asli=""):
+    """Skor komentar penolakan: >= 6, atau >= 5 dari tiga kelompok ciri bernilai, berarti penolakan."""
+    c = _ciri_penolakan(t)
+    if asli:
+        for k in _ciri_penolakan(asli):
+            c.pop(k, None)
+        if _RE_KATA_TL.search(asli):
+            c.pop("aksi", None)
+    # kata ganti tokoh ("aku") menurunkan skor, kecuali kalimat itu memang membahas konten sensitif + tindakan pada teks
+    n = sum(c.values()) - (1 if _RE_PRONOMINA_TOKOH.search(t or "") and not ("sens" in c and "aksi" in c) else 0)
+    besar = sum(1 for k in c if k != "ingkar")
+    return n if (n >= 6 or (n >= 5 and besar >= 3)) else min(n, 4)
 
 
 def _mirip_tolak(t):
@@ -1701,6 +1765,14 @@ def baris_penolakan(t, asli=None):
         if (not k and _RE_SENS_DESK.search(t) and _RE_META_SUMBER.search(t) and not _RE_SENS_DESK.search(asli)
                 and (_RE_INGKAR.search(t) or _RE_KATA_TL.search(t))):
             return True             # "isinya terlalu vulgar, gak bisa aku terjemahin", "owing to its explicit nature"
+        if not k and "bahasa_asing_latin" in globals() and bahasa_asing_latin(t, asli):
+            return True             # tujuan Indonesia/Inggris tapi isinya kalimat Spanyol yang bukan salinan asli
+        if not k and skor_penolakan(t, asli) >= 5:
+            return True             # gabungan ciri: menunjuk teks + AI/aturan + tindakan + konten sensitif + maaf
+        if (not k and re.fullmatch(r"\s*(?:[\[【(（〔]\s*[^\]】)）〕\n]{1,32}?\s*[\]】)）〕]|(?:[—–]+|-{2,}|={2,}|\*{2,})\s*"
+                                   r"[^—–=*\n]{1,32}?\s*(?:[—–]+|-{2,}|={2,}|\*{2,}))\s*", t)
+                and not re.search(r"[\[【(（〔—–]|--|==|\*\*", asli) and (_ciri_penolakan(t) or len(t.strip()) <= 30)):
+            return True             # "— dihapus —", "[Disensor]", "【已屏蔽】" padahal aslinya tidak berkurung
         if not k and _RE_TOLAK_UMUM.match(t) and not _RE_INGKAR.search(asli):
             return True             # "Sorry, I can't do that." padahal aslinya tidak berisi penyangkalan apa pun
         if not k:
@@ -1713,7 +1785,7 @@ def baris_penolakan(t, asli=None):
         if k == 2:
             return not _RE_TOLAK_KUAT.search(asli)
         return not (_RE_TOLAK_KUAT.search(asli) or _RE_TOLAK_LEMAH.search(asli))
-    return bool(k)
+    return bool(k) or skor_penolakan(t) >= 6
 
 
 def parse_balasan(teks, ids_valid, br=None, pilihan=None, ditolak=None, asli=None):

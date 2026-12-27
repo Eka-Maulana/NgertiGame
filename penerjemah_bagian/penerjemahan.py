@@ -86,26 +86,38 @@ def kembar_tak_mirip(pasangan, min_pjg=18):
         k = re.sub(r"\s+", " ", (t or "").strip().lower())
         if len(k) >= min_pjg:
             per.setdefault(k, []).append(i)
-    out = set()
+    out = {}
     for ids in per.values():
         if len(ids) < 2:
             continue
         for a in ids:
-            if any(difflib.SequenceMatcher(None, pasangan[a][0], pasangan[b][0]).ratio() < 0.35 for b in ids if b != a):
-                out.add(a)
+            n = 1 + sum(1 for b in ids if b != a and difflib.SequenceMatcher(None, pasangan[a][0], pasangan[b][0]).ratio() < 0.35)
+            if n >= 2:
+                out[a] = n
     return out
+
+
+def bahasa_asing_latin(tl, asli=""):
+    """Tujuan Indonesia/Inggris tapi hasilnya kalimat Spanyol (bahasa Latin lain) yang bukan salinan asli."""
+    import difflib
+    if len(_RE_KATA_LATIN.findall(tl or "")) < 2 or deteksi_bahasa_teks(tl) != "Spanyol":
+        return False
+    return difflib.SequenceMatcher(None, asli or "", tl).ratio() < 0.5
 
 
 def bukan_aksara_tujuan(tl, asli=""):
     """Tujuan Indonesia/Inggris tapi hasil terjemahan didominasi huruf non-Latin (CJK/Hangul/Sirilik dll.) yang juga
     tidak dibawa dari aslinya sebagai nama/kode -> bukan terjemahan."""
     t = re.sub(r"\{\d+\}|\[[^\]]*\]|<[^>]*>|\\\w+(?:\[[^\]]*\])?", " ", tl or "")
+    import difflib
     huruf = _RE_INTI_CJK.findall(t) + AKSARA_LAIN.findall(t)
     latin = sum(map(len, _RE_KATA_LATIN.findall(t)))
-    if len(huruf) < 4 or len(huruf) <= latin:
+    kurung = re.fullmatch(r"\W*[\[【(（〔].{1,20}[\]】)）〕]\W*", t.strip() or "-") and not re.search(r"[\[【(（〔]", asli or "")
+    if len(huruf) < (2 if kurung else 4) or len(huruf) <= latin:
         return False
-    # sebagian besar hurufnya dari kalimat asli = AI hanya menyalin (bukan penolakan berbahasa sumber)
-    return sum(1 for c in huruf if c in set(asli or "")) < 0.6 * len(huruf)
+    # mirip kalimat asli = AI hanya menyalin (bukan penolakan berbahasa sumber). Dibandingkan per urutan, bukan per
+    # huruf: kalimat Rusia/Korea mana pun memakai huruf yang sama dengan aslinya.
+    return difflib.SequenceMatcher(None, re.sub(r"\s+", "", asli or ""), re.sub(r"\s+", "", t)).ratio() < 0.5
 
 
 def _latin_dominan(t):
@@ -342,7 +354,9 @@ def jaga_kurung_jp(asli, tl):
         inti_t = re.sub(r"[」』】）》〉”»\"']$", "", inti_t.rstrip()) + tutup      # tanda penutup yang salah diganti
     ka, kt = _RE_KEPALA_KURUNG.match(inti_a), _RE_KEPALA_KURUNG.match(inti_t)
     buka_a, sisa_t = inti_a[ka.end():ka.end() + 1], inti_t[kt.end():]
-    if buka_a in PASANGAN_KURUNG and not sisa_t.startswith(buka_a) and inti_t.count(buka_a) < inti_a.count(buka_a):
+    # hanya bila seluruh kalimat asli terbungkus ("「…」とロボットは言った" -> '"…" kata robot itu' dibiarkan)
+    if (buka_a in PASANGAN_KURUNG and not sisa_t.startswith(buka_a) and inti_t.count(buka_a) < inti_a.count(buka_a)
+            and inti_a.rstrip().endswith(PASANGAN_KURUNG[buka_a])):
         inti_t = inti_t[:kt.end()] + buka_a + re.sub(r"^[「『【（《〈“«\"']", "", sisa_t)
     return inti_t + ekor_t
 
@@ -2007,8 +2021,13 @@ def _terjemah(pr, paksa, alasan, lama):
         # penolakan yang polanya belum dikenal tetap tertangkap lewat bentuknya:
         #  - "terjemahan" sama persis untuk beberapa kalimat asli yang tidak mirip (AI mengulang komentar penolakan)
         #  - tujuan Indonesia/Inggris tapi hasilnya huruf non-Latin yang bukan salinan aslinya (penolakan berbahasa sumber)
-        tolak_bentuk = kembar_tak_mirip({i: (entries[i]["original"], tl) for i, tl in hasil.items()})
-        tolak_bentuk |= {i for i, tl in hasil.items() if bukan_aksara_tujuan(tl, entries[i]["original"])}
+        kembar = kembar_tak_mirip({i: (entries[i]["original"], tl) for i, tl in hasil.items()})
+        # kembar 3+ atau kembar yang juga berciri komentar: ditolak; kembar 2 biasa: adegannya saja ditandai (batch kecil)
+        tolak_bentuk = {i for i in kembar if kembar[i] >= 3 or skor_penolakan(hasil[i], entries[i]["original"]) >= 3}
+        for i in kembar:
+            adegan_sens.add(adegan(i))
+        tolak_bentuk |= {i for i, tl in hasil.items() if bukan_aksara_tujuan(tl, entries[i]["original"])
+                         or bahasa_asing_latin(tl, entries[i]["original"])}
         if tolak_bentuk:
             tandai_tolak(tolak_bentuk)
             hasil = {i: tl for i, tl in hasil.items() if i not in tolak_bentuk}

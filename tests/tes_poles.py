@@ -537,7 +537,17 @@ k = P.kembar_tak_mirip({1: ("今日はいい天気だ。", "Maaf, bagian ini tid
                         3: ("ありがとう！", "Terima kasih!"), 4: ("ありがと…", "Terima kasih!"),
                         5: ("明日また来ます。", "Besok aku akan datang lagi ke sini."),
                         6: ("明日また来るよ。", "Besok aku akan datang lagi ke sini.")})
-assert k == {1, 2}, k
+assert set(k) == {1, 2}, k
+import korpus_penolakan2 as KP2, korpus_penolakan3 as KP3
+for KP2 in (KP2, KP3):
+    _tol = KP2.TOLAK_ID + KP2.TOLAK_EN + [x for v in KP2.TOLAK_LAINF.values() for x in v] + list(KP2.PROSAF.values())
+    lolos = [t for t in _tol if not (P.baris_penolakan(t, _asli) or P.bukan_aksara_tujuan(t, _asli))]
+    salah = [(a, b, r[KP2.KOL[b]]) for r in KP2.SAHF for a in ("ja", "zh", "ko", "ru", "en", "es") for b in ("id", "en")
+             if a != b and P.baris_penolakan(r[KP2.KOL[b]], r[KP2.KOL[a]])]
+    assert not lolos and not salah, (lolos, salah)
+assert P.jaga_kurung_jp("「その命令には従えない」とロボットは言った。", '"Aku tidak bisa mematuhi perintah itu," kata robot itu.') \
+    == '"Aku tidak bisa mematuhi perintah itu," kata robot itu.'
+
 print("  ok: korpus simulasi: %d penolakan dikenali, %d dialog sah diterima" % (len(KORPUS_TOLAK), len(KORPUS_SAH)))
 assert P._urai_balasan_analisis("Maaf, saya tidak bisa.") == (None, None)
 jawab11 = iter([("Maaf, saya tidak bisa.", "G1:x", "OK"),
