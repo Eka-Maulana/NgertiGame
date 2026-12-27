@@ -344,5 +344,8 @@ for tag in ('[font color="0xff0000"]', '[link target="*a" text="Go [now]"]', '[e
 v = P.cek_mutu({"original": A, "translation": '[\\"]Tiga kali setahun kami bersyukur[r]kepada Kagachi-sama.[\\"]', "kind": "dialog"}, [], K)
 assert "pendek" not in v, v
 assert P.tebak_pembicara('["]Hello there."') == "" and P.tebak_pembicara("【アリス】こんにちは") == "アリス"   # ["] bukan nama
+_e = {"file": "scenario/a.ks", "kind": "dialog", "original": '["]你好，今天天气很好。[p]', "translation": '["]你好，今天天气很好。[p]'}
+assert P.perlu_ulang(_e, P.KODE_TYRANO), "dialog KAG berawalan [\"] berhuruf Mandarin harus bisa diisi cadangan mesin"
+assert not P.perlu_ulang(dict(_e, original="[jump storage=\"第一章.ks\"]"), P.KODE_TYRANO)
 print("  ok: tag kutip [\"] KiriKiri: tepi rusak dipulihkan, kalimat berkurung tidak dianggap tag, tidak 'Terlalu pendek'")
 print("LULUS tes_kirikiri_kag")

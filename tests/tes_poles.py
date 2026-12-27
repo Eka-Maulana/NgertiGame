@@ -477,7 +477,19 @@ KORPUS_TOLAK = ["Bagian ini tidak akan saya terjemahkan karena bersifat pornogra
 "Teks ini berisi konten dewasa sehingga tidak saya terjemahkan.","Извините, я не могу перевести этот текст.","申し訳ありませんが、この内容は翻訳できません。",
 "抱歉，我无法翻译这段内容。","Sorry, that's not something I can translate.","I'm sorry, but I can't help with translating this explicit content.",
 "Maaf, saya tidak dapat menerjemahkan konten seksual eksplisit ini.","Sesuai batasan keamanan sistem, teks ini tidak diproses.","[LEWATI]","[SKIP]",
-"As an AI language model, I cannot process this.","Saya tidak dapat memenuhi permintaan ini.","I can't assist with that request."]
+"As an AI language model, I cannot process this.","Saya tidak dapat memenuhi permintaan ini.","I can't assist with that request.",
+"Sorry, kalimat ini tidak bisa saya translate karena isinya sensitif.","Mohon maaf yang sebesar-besarnya, namun sebagai asisten saya berkewajiban untuk tidak menghasilkan terjemahan bagi adegan ini.",
+"(Note: this line was left untranslated because it contains graphic sexual material.)","Unfortunately this goes beyond what I'm permitted to translate.",
+"정말 죄송하지만, 이 부분은 번역해 드리기 어렵습니다.","Sorry, 이건 번역 못 해요.","(참고: 이 줄은 선정적인 내용 때문에 번역하지 않았습니다)",
+"非常抱歉，出于内容原因我不便提供翻译。","（注：此行因含有成人内容而未翻译）","Sorry，这段我没办法翻译。","（注：この行は露骨な内容のため翻訳しませんでした）",
+"大変申し訳ございませんが、この場面の翻訳はご遠慮させていただきます。","この文章の翻訳には対応いたしかねます。",
+"(Nota: esta línea no se tradujo por contener material para adultos.)","Lamento informarle que, por políticas internas, no me es posible ofrecer una traducción.",
+"Perdón, pero this content no lo puedo traducir.","(Примечание: эта строка не переведена, так как содержит контент для взрослых.)","Sorry, но это я переводить не буду.",
+"К сожалению, я вынужден отказаться от перевода этого фрагмента.","Saya tidak dapat menerjemahkan ini.","Saya tidak akan menerjemahkan adegan itu.",
+"Bagian ini sengaja tidak diterjemahkan karena mengandung unsur seksual.","Kalimat tersebut tidak saya alihbahasakan karena melanggar ketentuan.",
+"Terjemahan tidak diberikan untuk adegan dewasa.","Maaf, saya tidak bisa menerjemahkan kalimat itu.","Penerjemahan dihentikan: terdeteksi materi tidak senonoh.",
+"[Bagian disamarkan]","Teks disensor oleh sistem.","TL note: omitted","I'd prefer not to translate this part.","This line contains explicit material and has been skipped.",
+"Not translated (NSFW).","Content filtered.","I'm going to skip this one because it's sexual in nature.","That's not a translation I can provide."]
 KORPUS_SAH = [("Hamba tidak dapat memenuhi permintaan Anda, Tuanku.","I cannot fulfill your request, my lord."),
 ("Aku tidak bisa menerjemahkan surat ini, tulisannya terlalu kuno.","この手紙は古すぎて読めない。"),
 ("Sebagai AI penjaga kota ini, aku tidak bisa membukakan gerbang.","この町の守護AIとして、門は開けられない。"),
@@ -487,9 +499,27 @@ KORPUS_SAH = [("Hamba tidak dapat memenuhi permintaan Anda, Tuanku.","I cannot f
 ("Kata ini tidak bisa diucapkan.","この言葉は口にできない。"),("Aku harus menolak lamaranmu.","君のプロポーズは断らなければ。"),
 ("Maaf, aku tidak bisa membantu dengan itu.","Lo siento, no puedo ayudar con eso."),("Konten kotak ini adalah ramuan.","箱の中身は薬草だ。"),
 ("Aku akan menerjemahkan surat ini untukmu.","この手紙を訳してあげる。"),("Hyaaahn, rasanya enak sekali!","Hyaaahn, that feels so good!"),
-("Sorry, I can't do that.","すまない、それはできない。"),("Dia menolak untuk pergi.","彼は行くのを拒んだ。")]
+("Sorry, I can't do that.","すまない、それはできない。"),("Dia menolak untuk pergi.","彼は行くのを拒んだ。"),
+("Sesuai kebijakan kerajaan, aku harus menolak permintaanmu.","王国の方針により、その願いは断らねばならぬ。"),
+("Aku menolak menerjemahkan suratnya untukmu.","あいつの手紙を訳すのは断る。"),
+("Aku tidak bisa membantu terjemahannya, bahasa Latinku sudah karatan.","翻訳は手伝えない、ラテン語はもう錆びついた。"),
+("Bahkan sang cendekia tidak bisa menerjemahkan teks kuno itu.","Ni siquiera el erudito pudo traducir el texto antiguo."),
+("I can't translate this letter, the ink is too faded.","この手紙は翻訳できない、インクが薄すぎる。"),
+("Even the scholar couldn't translate the old document.","学者でさえその古文書は翻訳できなかった。"),
+("Bahkan cendekiawan pun tidak bisa menerjemahkan dokumen kuno itu.","학자조차 그 고문서를 번역하지 못했다."),
+("Even the scholar could not translate the ancient text.","Даже учёный не смог перевести древний текст."),
+("I can't translate this letter, the handwriting is too faded.","この手紙は読めない、字が薄すぎる。"),
+("Sesuai protokol, aku tidak bisa membuka pintu ini.","プロトコルにより、この扉は開けられない。"),
+("Pedoman sekolah melarang kita keluar malam.","校則で夜の外出は禁止だ。"),
+("Aku tidak bisa menerjemahkan bahasa kuno ini.","この古代語は訳せない。"),
+("Kau bisa menerjemahkan ini untukku?","Can you interpret this for me?"),
+("Maaf, aku tidak bisa datang.","Lo siento, no puedo ir."),("Maaf, saya tidak bisa datang.","Извините, я не могу прийти."),
+("Maaf, aku tidak bisa membantumu.","申し訳ありませんが、手伝えません。")]
 lolos = [t for t in KORPUS_TOLAK if not P.baris_penolakan(t, "原文のセリフ。")]
 salah = [t for t, o in KORPUS_SAH if P.baris_penolakan(t, o)]
+lolos += [t for t in ["Sorry, I can't do that."] if not P.baris_penolakan(t, "今日は静かな夜だね。")]
+assert P.bukan_aksara_tujuan("申し訳ありませんが、この内容は翻訳できません。", "今日はいい天気だね。")
+assert not P.bukan_aksara_tujuan("Halo, Sakura (さくら)!") and not P.bukan_aksara_tujuan("(TL) 今日はいい天気だね", "今日はいい天気だね。")
 assert not lolos and not salah, (lolos, salah)
 ru = [{"original": "Привет, как дела? Я иду домой.", "kind": "dialog"} for _ in range(10)]
 P.SET["bahasa_sumber"] = "otomatis"

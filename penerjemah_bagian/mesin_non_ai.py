@@ -1525,7 +1525,8 @@ def perlu_ulang(e, pola):
             or e.get("tanda") == "kunci":
         return False
     vo = pola.sub("", e["original"])
-    if e.get("file", "").lower().endswith(".ks") and re.match(r"^\s*(?:\[|@)", e["original"]) and not re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", vo):
+    o_ks = re.sub(r"^\s*(?:\[[\"'“”‘’「」『』]\]\s*)+", "", e["original"])     # tag kutip ["] di depan dialog bukan perintah
+    if e.get("file", "").lower().endswith(".ks") and re.match(r"^\s*(?:\[|@)", o_ks) and not re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", vo):
         return False
     if JP.search(vo) or AKSARA_LAIN.search(vo):
         return True              # Jepang/Han, Hangul, Kiril, Thai, dsb.: kalau sama dengan asli berarti belum diterjemahkan

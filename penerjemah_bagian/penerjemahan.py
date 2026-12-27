@@ -77,6 +77,18 @@ def _zh_berkana(t):
     return any(c not in "誰給還個過" for c in ZH_TRADISIONAL.findall(luar))
 
 
+def bukan_aksara_tujuan(tl, asli=""):
+    """Tujuan Indonesia/Inggris tapi hasil terjemahan didominasi huruf non-Latin (CJK/Hangul/Sirilik dll.) yang juga
+    tidak dibawa dari aslinya sebagai nama/kode -> bukan terjemahan."""
+    t = re.sub(r"\{\d+\}|\[[^\]]*\]|<[^>]*>|\\\w+(?:\[[^\]]*\])?", " ", tl or "")
+    huruf = _RE_INTI_CJK.findall(t) + AKSARA_LAIN.findall(t)
+    latin = sum(map(len, _RE_KATA_LATIN.findall(t)))
+    if len(huruf) < 4 or len(huruf) <= latin:
+        return False
+    # sebagian besar hurufnya dari kalimat asli = AI hanya menyalin (bukan penolakan berbahasa sumber)
+    return sum(1 for c in huruf if c in set(asli or "")) < 0.6 * len(huruf)
+
+
 def _latin_dominan(t):
     """Kalimat berhuruf Latin yang hanya diselipi tanda/istilah Jepang, Mandarin, atau Korea (ー ・ 「」, nama
     katakana/Han/Hangul dalam kurung, kutipan 「ありがとう」). Hiragana di luar kurung (partikel: だよ, する, の) berarti
@@ -2054,6 +2066,11 @@ def _terjemah(pr, paksa, alasan, lama):
 
     def akhiri(i, label):
         """Baris yang tetap gagal setelah semua percobaan kelompok: TIDAK diulang per baris (boros kuota)."""
+        if i in gagal_jp and i in kandidat_jp and bukan_aksara_tujuan(kandidat_jp[i], entries[i]["original"]):
+            # hasil AI masih hampir seluruhnya huruf sumber (sering = penolakan berbahasa sumber yang tak dikenali):
+            # jangan dipakai; diisi cadangan Google/DeepL bila aktif
+            del kandidat_jp[i]
+            TOLAK_AI_ASLI.update(entries[k]["original"] for k in kelompok[kk(i)])
         if i in gagal_jp and i in kandidat_jp:
             with kunci_data:
                 for k in kelompok[kk(i)]:
@@ -2123,6 +2140,10 @@ def _terjemah(pr, paksa, alasan, lama):
                     tandai_tolak(dt)
                     catat_tolak_label(label, len(dt))
                 diterima = simpan_hasil(sisa, hasil, pil, label)
+                hilang = {i for i, tl in hasil.items() if i not in diterima and pola.search(entries[i]["original"])
+                          and not pola.search(tl) and len(tl) > 12}
+                if hilang:
+                    tandai_tolak(hilang)                     # semua kode hilang: biasanya komentar/penolakan yang belum dikenal
                 sisa = [i for i in sisa if i not in diterima]
                 if not sisa:
                     return len(ids), 0, label
@@ -2283,6 +2304,10 @@ def _terjemah(pr, paksa, alasan, lama):
                 tandai_tolak(dt)
                 catat_tolak_label(label, len(dt))
             dit = simpan_hasil(ids, hasil, pil, label)
+            hilang = {i for i, tl in hasil.items() if i not in dit and pola.search(entries[i]["original"])
+                      and not pola.search(tl) and len(tl) > 12}
+            if hilang:
+                tandai_tolak(hilang)                     # semua kode hilang: biasanya komentar/penolakan yang belum dikenal
             sisa = [i for i in ids if i not in dit]
             gerbang_catat(ids, hasil, dit, not teks.endswith(POTONG) or len(hasil) >= len(ids) - 1)
             return len(ids) - len(sisa), 0, label, sisa
