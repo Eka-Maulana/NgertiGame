@@ -200,7 +200,9 @@ def _cek_saring(aturan, t, pola, engine):
             return False
         if _RE_S_KODE_SIRI.match(t):
             return True
-        return bool(_RE_S_KODE_OP.search(t)) and not re.search(r"[A-Za-z]{2,}\s+[a-z]{2,}\s+[a-z]{2,}", t)
+        if re.fullmatch(r"\W*(?:={2,}|-{2,}|\*{2,})\s*[^=*\n]*[A-Za-z]{2,}[^=*\n]*?\s*(?:={2,}|-{2,}|\*{2,})\W*", re.sub(r"^\[[^\]]*\]|\[[^\]]*\]$", "", t)):
+            return False                                   # judul berbingkai: "=== Chapter 7: What Must Not Be Said ==="
+        return bool(_RE_S_KODE_OP.search(t)) and not re.search(r"[A-Za-z]{2,}\s+[a-z]{2,}\s+[a-z]{2,}", t, re.I)
     if aturan == "json":
         if len(t) < 2 or (t[0], t[-1]) not in (("{", "}"), ("[", "]")):
             return False

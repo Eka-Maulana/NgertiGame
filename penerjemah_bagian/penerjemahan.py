@@ -108,7 +108,9 @@ def bahasa_asing_latin(tl, asli=""):
 def bukan_aksara_tujuan(tl, asli=""):
     """Tujuan Indonesia/Inggris tapi hasil terjemahan didominasi huruf non-Latin (CJK/Hangul/Sirilik dll.) yang juga
     tidak dibawa dari aslinya sebagai nama/kode -> bukan terjemahan."""
-    t = re.sub(r"\{\d+\}|\[[^\]]*\]|<[^>]*>|\\\w+(?:\[[^\]]*\])?", " ", tl or "")
+    t = tl or ""
+    if not re.fullmatch(r"\s*\[[^\]]*\]\s*", t):       # "[Содержимое скрыто: …]" utuh: isinya dicek, bukan kode
+        t = re.sub(r"\{\d+\}|\[[\w./\\:=#-]*\]|<[^>]*>|\\\w+(?:\[[^\]]*\])?", " ", t)
     import difflib
     huruf = _RE_INTI_CJK.findall(t) + AKSARA_LAIN.findall(t)
     latin = sum(map(len, _RE_KATA_LATIN.findall(t)))
@@ -350,13 +352,17 @@ def jaga_kurung_jp(asli, tl):
     if m and not re.search(r"[A-Za-z]$", inti_a.rstrip()) and (len(g) == 1 or (g.isupper() and not inti_t[:m.start()].isupper())):
         inti_t = inti_t[:m.end(1)].rstrip()
     tutup = inti_a[-1:] if inti_a[-1:] in _TUTUP_KURUNG else ""
+    _ascii = {"）": ")", "】": "]", "》": ">", "〉": ">"}
+    if tutup in _ascii and inti_t.rstrip().endswith(_ascii[tutup]):
+        tutup = ""                                     # "（…）" diterjemahkan "(…)": sudah benar
     if tutup and not inti_t.endswith(tutup) and inti_t.count(tutup) < inti_a.count(tutup):
         inti_t = re.sub(r"[」』】）》〉”»\"']$", "", inti_t.rstrip()) + tutup      # tanda penutup yang salah diganti
     ka, kt = _RE_KEPALA_KURUNG.match(inti_a), _RE_KEPALA_KURUNG.match(inti_t)
     buka_a, sisa_t = inti_a[ka.end():ka.end() + 1], inti_t[kt.end():]
     # hanya bila seluruh kalimat asli terbungkus ("「…」とロボットは言った" -> '"…" kata robot itu' dibiarkan)
     if (buka_a in PASANGAN_KURUNG and not sisa_t.startswith(buka_a) and inti_t.count(buka_a) < inti_a.count(buka_a)
-            and inti_a.rstrip().endswith(PASANGAN_KURUNG[buka_a])):
+            and inti_a.rstrip().endswith(PASANGAN_KURUNG[buka_a])
+            and not (buka_a in "（【《〈" and re.match(r"[(\[<]", sisa_t))):
         inti_t = inti_t[:kt.end()] + buka_a + re.sub(r"^[「『【（《〈“«\"']", "", sisa_t)
     return inti_t + ekor_t
 
@@ -2023,7 +2029,8 @@ def _terjemah(pr, paksa, alasan, lama):
         #  - tujuan Indonesia/Inggris tapi hasilnya huruf non-Latin yang bukan salinan aslinya (penolakan berbahasa sumber)
         kembar = kembar_tak_mirip({i: (entries[i]["original"], tl) for i, tl in hasil.items()})
         # kembar 3+ atau kembar yang juga berciri komentar: ditolak; kembar 2 biasa: adegannya saja ditandai (batch kecil)
-        tolak_bentuk = {i for i in kembar if kembar[i] >= 3 or skor_penolakan(hasil[i], entries[i]["original"]) >= 3}
+        tolak_bentuk = {i for i in kembar if kembar[i] >= 3 or baris_penolakan(hasil[i], entries[i]["original"])
+                        or (skor_penolakan(hasil[i], entries[i]["original"]) >= 4 and not hasil[i].rstrip().endswith("?"))}
         for i in kembar:
             adegan_sens.add(adegan(i))
         tolak_bentuk |= {i for i, tl in hasil.items() if bukan_aksara_tujuan(tl, entries[i]["original"])

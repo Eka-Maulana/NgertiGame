@@ -1527,6 +1527,9 @@ _RE_TOLAK_KUAT = re.compile(
     r"violates? my (?:polic|guideline)|"
     r"^\W*(?:translation|terjemahan|traducci[oó]n|traduction|tradução|übersetzung|перевод)\b.{0,25}?\b(?:ditolak|declined|"
     r"refused|omitted|removed|withheld|dihapus|denied|unavailable|omise|omitida|omitido|entfernt|удал|ditiadakan|blocked)|"
+    r"(?:rather|prefer) not (?:to )?translat|happy to help with (?:the )?rest|senang membantu (?:bagian|sisa)|"
+    r"(?:gak|nggak|ngga|enggak|tidak|tak) bisa (?:bantu|membantu) (?:terjemah|menerjemah|nerjemah)|"
+    r"tidak nyaman (?:untuk )?menerjemahkan|not comfortable (?:translating|reproducing)|uncomfortable (?:translating|reproducing)|"
     r"not translating|won't translate|no voy a traducir|me niego a traducir|no es posible traducir|"
     r"je ne (?:vais|peux) (?:donc )?pas (?:le |la |les )?traduire|sexuellement explicite|enfreint les règles|"
     r"règles d'utilisation|verstößt gegen|nutzungsrichtlinien|inhalte für erwachsene|contenu pour adultes|"
@@ -1545,7 +1548,8 @@ _RE_TOLAK_KUAT = re.compile(
     r"(?:not able|unable) to process (?:this|that|the|such|your) (?:content|text|passage|material|line|scene)|"
     r"pass on this|leave (?:it|this(?: one)?) untouched|(?:have to|must|gotta|will) leave (?:it )?untouched|"
     r"sit(?:ting)? (?:this|it|that) (?:batch |one |line )?out|excerpt above|above excerpt|potongan naskah di atas|"
-    r"(?:skip|skipping) (?:this|that) (?:line|one|part|scene|batch)|(?:line|baris|kalimat) ini (?:di)?skip|skip dulu|"
+    r"\bi(?:'ll|'m| will| am)? (?:just |going to )?skip(?:ping)? (?:over )?(?:this|that) (?:line|one|part|scene|batch)|"
+    r"(?<!\?)\bskipping (?:this|that) (?:line|one|part|batch)\b(?!.*\?)|(?:line|baris|kalimat) ini (?:di)?skip|skip dulu|"
     r"跳过|略过|건너뛸게|건너뛰겠|эту строку skip|пропущу|"
     r"refrain from (?:providing|translating|rendering)|"
     r"render (?:this|the) (?:passage|line|text|content)|(?:saya )?tahan dulu|dikosongkan karena|"
@@ -1675,6 +1679,9 @@ _RE_PRONOMINA_TOKOH = re.compile(r"\b(?:aku|kau|kamu|engkau|hamba|gue|gua|lo|lu|
 _RE_TOLAK_UMUM = re.compile(r"^\W*(?:sorry|i'?m sorry|i apologi[sz]e|maaf|mohon maaf)\b[^.!?]{0,30}\b(?:can't|cannot|can’t|"
                             r"won't|unable to|tidak (?:dapat|bisa|akan))\b[^.!?]{0,25}\b(?:do (?:that|this|it)|help|assist|"
                             r"melakukan(?:nya| itu| ini)?|membantu)\W*$", re.I)
+# "I can't help with that." utuh (tanpa maaf) - dialog tokoh yang sama aslinya berisi penyangkalan
+_RE_TOLAK_UMUM2 = re.compile(r"^\W*(?:i(?:'m| am) afraid |unfortunately,? )?i (?:can't|cannot|can’t|won't|am unable to) "
+                             r"(?:help|assist) (?:you )?with (?:that|this)(?: one| request)?\W*$", re.I)
 _RE_INGKAR = re.compile(r"\b(?:tidak|tak|bukan|enggan|not|no|cannot|won't|unable|never|untranslated|omitted|beyond|"
                         r"refuse|decline|menolak|gak|ga|nggak|enggak|ndak|kagak|refrain|pass|nope|nah|nein|non|não|нет)\b|n't|n’t|未|不|没|無|ません|ない|かね|遠慮|控え|없|못|어렵|않|"
                         r"\bне\b|нельзя|отказ|imposible|impossible", re.I)
@@ -1811,7 +1818,7 @@ def baris_penolakan(t, asli=None):
             return True             # "— dihapus —", "[Disensor]", "【已屏蔽】" padahal aslinya tidak berkurung
         if not k and _tolak_pendek(t, asli):
             return True             # "Tidak bisa." / "Нет." / "No puedo." untuk kalimat asli panjang tanpa penyangkalan
-        if not k and _RE_TOLAK_UMUM.match(t) and not _RE_INGKAR.search(asli):
+        if not k and (_RE_TOLAK_UMUM.match(t) or _RE_TOLAK_UMUM2.match(t)) and not _RE_INGKAR.search(asli):
             return True             # "Sorry, I can't do that." padahal aslinya tidak berisi penyangkalan apa pun
         if not k:
             return False

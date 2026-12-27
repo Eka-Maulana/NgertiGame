@@ -538,8 +538,8 @@ k = P.kembar_tak_mirip({1: ("今日はいい天気だ。", "Maaf, bagian ini tid
                         5: ("明日また来ます。", "Besok aku akan datang lagi ke sini."),
                         6: ("明日また来るよ。", "Besok aku akan datang lagi ke sini.")})
 assert set(k) == {1, 2}, k
-import korpus_penolakan2 as KP2, korpus_penolakan3 as KP3
-for KP2 in (KP2, KP3):
+import korpus_penolakan2 as KP2, korpus_penolakan3 as KP3, korpus_penolakan4 as KP4
+for KP2 in (KP2, KP3, KP4):
     _tol = KP2.TOLAK_ID + KP2.TOLAK_EN + [x for v in KP2.TOLAK_LAINF.values() for x in v] + list(KP2.PROSAF.values())
     lolos = [t for t in _tol if not (P.baris_penolakan(t, _asli) or P.bukan_aksara_tujuan(t, _asli))]
     salah = [(a, b, r[KP2.KOL[b]]) for r in KP2.SAHF for a in ("ja", "zh", "ko", "ru", "en", "es") for b in ("id", "en")
@@ -554,6 +554,11 @@ assert len(_lolos) <= len(_tot) * 0.03, _lolos
 _pas = [(a, i) for a, i, e in KSB.SAH if i] + [(a, e) for a, i, e in KSB.SAH if e] + list(KSB.SAH_EN)
 _salah = [(a, t) for a, t in _pas if _kena(t, a)]
 assert not _salah, _salah
+for _p in KP4.KEMBAR.values():
+    for _b in ("id", "en"):
+        for (x, y), t in zip(_p, KP4.KEMBAR_TL[_b]):
+            assert not P.baris_penolakan(t, x) and not P.baris_penolakan(t, y), t      # "Skip this scene?" = menu
+assert P.jaga_kurung_jp("（セーブデータを読み込めません。）", "(Data simpanan tidak dapat dimuat.)") == "(Data simpanan tidak dapat dimuat.)"
 assert P.jaga_kurung_jp("「その命令には従えない」とロボットは言った。", '"Aku tidak bisa mematuhi perintah itu," kata robot itu.') \
     == '"Aku tidak bisa mematuhi perintah itu," kata robot itu.'
 
