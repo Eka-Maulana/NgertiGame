@@ -253,6 +253,16 @@ def mutu_kelompok(pr, maks=300):
         return None
     es = data["entries"]
     pola, ist = pola_engine(pr), baca_istilah(pr)
+    n_rapi = 0
+    for e in es:                                   # kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI
+        t = e.get("translation") or ""
+        if t.strip() and t != e.get("original") and e.get("sumber") != "manual":
+            b = jaga_kurung_jp(e.get("original") or "", t)
+            if b != t:
+                e["translation"] = b
+                n_rapi += 1
+    if n_rapi:
+        simpan_teks(pr, data)
     tandai_lain(es, pola)
     hasil = hasil_mutu_entri(pr, es, pola, ist)
     asal = getattr(pr, "_asal", {}) or {}

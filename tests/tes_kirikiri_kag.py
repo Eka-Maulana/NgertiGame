@@ -328,4 +328,20 @@ P.SET["kag_pisah_bawaan"] = ""
 assert P.kag_bungkus(es_t, {}, None)[1]["pisah"] is None
 P.SET["kag_pisah_bawaan"] = "[p][er]"
 print("  ok: game tanpa pemisah halaman di skrip: kelebihan baris dipecah [p][er] (bisa dimatikan)")
+# KiriKiri versi Inggris: ["] = makro kutip pembuka. Tepi yang dirusak AI dipulihkan, dan '[\"]kalimat[\"]' /
+# '[ kalimat ]' tidak lagi terbaca sebagai satu tag (dulu lolos cek kode & tertandai "Terlalu pendek")
+K = P.KODE_TYRANO
+A = '["]Three times a year we give[r]thanks to Kagachi-sama."'
+for rusak in ('[\\"]Tiga kali setahun kami bersyukur[r]kepada Kagachi-sama.[\\"]', '[]Tiga kali setahun kami bersyukur[r]kepada Kagachi-sama.',
+              '[ Tiga kali setahun kami bersyukur[r]kepada Kagachi-sama. ]', '[antilink]"Tiga kali setahun kami bersyukur[r]kepada Kagachi-sama."'):
+    assert not P.tag_sama(A, rusak, K), rusak
+    assert P.jaga_kurung_jp(A, rusak) == '["]Tiga kali setahun kami bersyukur[r]kepada Kagachi-sama."', P.jaga_kurung_jp(A, rusak)
+assert P.jaga_kurung_jp('["]Hello."[p]', 'Halo.[p]') == '["]Halo."[p]'
+assert P.jaga_kurung_jp('[antilink]["]Hi."', '[antilink]["]Hai."') == '[antilink]["]Hai."'   # tidak berawalan ["]: dibiarkan
+assert K.findall('[\\"]kalimat utuh[\\"]') == [] and K.findall("[ kalimat utuh ]") == []
+for tag in ('[font color="0xff0000"]', '[link target="*a" text="Go [now]"]', '[eval exp="f.a[1]=2"]', "[ruby text='かん']", '[「]', '["]'):
+    assert K.findall(tag) == [tag], tag
+v = P.cek_mutu({"original": A, "translation": '[\\"]Tiga kali setahun kami bersyukur[r]kepada Kagachi-sama.[\\"]', "kind": "dialog"}, [], K)
+assert "pendek" not in v, v
+print("  ok: tag kutip [\"] KiriKiri: tepi rusak dipulihkan, kalimat berkurung tidak dianggap tag, tidak 'Terlalu pendek'")
 print("LULUS tes_kirikiri_kag")

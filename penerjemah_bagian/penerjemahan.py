@@ -247,6 +247,45 @@ _RE_KEPALA_KURUNG = re.compile(r"^" + _RE_KODE_TEPI)
 _RE_SAMPAH_EKOR = re.compile(r"([.…!?。！？~～—\-\"'』」]+)([A-Za-z]{1,3})$")
 
 
+_RE_TAG_KUTIP = re.compile(r"^\[([\"'“”‘’])\]")
+_RE_SAMPAH_DEPAN = re.compile(r"^(?:\s*\[\s*\\?[\"'“”‘’]?\s*\]|\s*[\"“”]|\s*\[(?=\s))+")
+_RE_SAMPAH_BELAKANG = re.compile(r"(?:\[\s*\\?[\"'“”‘’]?\s*\]\s*|[\"“”]\s*|(?<=\s)\]\s*|(?<=[.…!?~])\s*\]\s*)+$")
+_RE_TAG_DEPAN = re.compile(r"^\s*\[[A-Za-z_]\w*\]")
+
+
+def jaga_kutip_kag(asli, tl):
+    """KiriKiri versi Inggris: dialog '["]Kalimat."' (makro ["] = kutip pembuka, kutip penutup huruf biasa). AI sering
+    merusak tepinya: '[\\"]Kalimat.[\\"]', '[]Kalimat.', '[ Kalimat ]', '[antilink]"Kalimat"'. Tepi itu dibangun ulang
+    persis seperti asli; isi kalimat tidak disentuh."""
+    m = _RE_TAG_KUTIP.match(asli or "")
+    if not m or not tl or tl == asli:
+        return tl
+    tag, kutip = m.group(0), m.group(1)
+    inti = tl
+    if inti.startswith(tag):
+        inti = inti[len(tag):]
+    else:
+        t = _RE_TAG_DEPAN.match(inti)
+        if t and t.group(0).strip() not in asli:
+            inti = inti[t.end():]                       # tag yang tidak ada di asli (mis. [antilink]) menggantikan ["]
+        inti = _RE_SAMPAH_DEPAN.sub("", inti)
+    ekor_a = re.search(r"((?:\[[A-Za-z_]\w*[^\[\]\n]*\]|\s)*)$", asli).group(1)
+    badan_a = asli[:len(asli) - len(ekor_a)] if ekor_a else asli
+    ekor_t = ekor_a if ekor_a.strip() and inti.endswith(ekor_a) else ""
+    if ekor_t:
+        inti = inti[:-len(ekor_t)]
+    penutup = {'"': '"', "'": "'", "“": "”", "‘": "’"}.get(kutip, kutip)
+    if badan_a.rstrip().endswith((penutup, '"')):
+        p = badan_a.rstrip()[-1]
+        inti = _RE_SAMPAH_BELAKANG.sub("", inti.rstrip()).rstrip()
+        if not inti:
+            return tl
+        inti += p
+    elif not inti.strip():
+        return tl
+    return tag + inti.lstrip() + ekor_t
+
+
 def jaga_kurung_jp(asli, tl):
     """Pulihkan kurung/kutip pembuka-penutup ala Jepang (「」『』【】（）“” ...) yang hilang, diganti tanda lain, atau
     tergeser huruf sampah di ujung kalimat oleh AI: '[「]Ah... nfuuuu' -> '[「]Ah... nfuuuu」',
@@ -254,6 +293,8 @@ def jaga_kurung_jp(asli, tl):
     disentuh. Kalimat yang memang berbeda bentuk dibiarkan."""
     if not tl or not asli or tl == asli:
         return tl
+    if _RE_TAG_KUTIP.match(asli):
+        return jaga_kutip_kag(asli, tl)
     ea, et = _RE_EKOR_KURUNG.search(asli), _RE_EKOR_KURUNG.search(tl)
     inti_a, inti_t, ekor_t = asli[:ea.start()], tl[:et.start()], tl[et.start():]
     if not inti_t.strip():
