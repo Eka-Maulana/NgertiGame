@@ -534,4 +534,34 @@ assert h14[0] == ("Membuat Tidur", True), h14
 assert P.istilah_mesin_hilang("Drink a Potion", "Minum ramuan penyembuh", [("Potion", "Ramuan Hijau")]) == "Potion"
 assert not P.istilah_mesin_hilang("Attack!", "Attack!", [("Attack", "Attack")])
 ok("Google/DeepL: istilah dikunci sebagai token, hasil yang kehilangan istilah wajib ditolak dan diserahkan ke AI")
+# Poles tidak menambah peringatan Cek mutu, dan baris yang sudah dibetulkan sendiri tidak ditimpa
+pola_m = P.pola_engine(type("Pr", (), {"engine": "RPGMV", "kerja": R})())
+e_m = [P.entri("a.json", "1", "Wait for me, I'll be right back.", "dialog"),
+       P.entri("a.json", "2", "The castle gate is closed tonight.", "dialog"),
+       P.entri("a.json", "3", "Thank you so much!", "dialog")]
+e_m[0]["translation"] = "Tunggu aku, aku akan segra kembali."
+e_m[1]["translation"] = "Gerbang istana ditutup malam ini."
+e_m[1]["batas_ui"] = 36
+e_m[2]["translation"] = "Terima kasih banyak!"
+mutu_m = lambda i, t: P.kode_mutu_teks(e_m[i], t, [], pola_m)
+lama_m = {i: e["translation"] for i, e in enumerate(e_m)}
+h_m = P.saring_poles([{"id": 0, "teks": "Tunggu aku, aku akan segera kembali", "jenis": "ketik"},   # titik akhir hilang
+                      {"id": 1, "teks": "Gerbang istana itu sudah ditutup pada malam ini.", "jenis": "janggal"},  # > lebar
+                      {"id": 2, "teks": "Terima kasih banyak, ya!", "jenis": "janggal"}],
+                     lama_m, pola_m, mutu=mutu_m)
+assert list(h_m) == [2], h_m
+assert "terpotong" in mutu_m(0, "Tunggu aku, aku akan segera kembali") and "ui" in mutu_m(1, "Gerbang istana itu sudah ditutup pada malam ini.")
+h_m2 = P.saring_poles([{"id": 0, "teks": "Tunggu aku, aku akan segera kembali.", "jenis": "ketik"}], lama_m, pola_m, mutu=mutu_m)
+assert h_m2[0][0] == "Tunggu aku, aku akan segera kembali.", h_m2
+#   peringatan yang memang sudah ada di teks lama tidak membuat perbaikan ditolak
+e_m[0]["translation"] = "Tunggu aku, aku akan segra kembali"
+h_m3 = P.saring_poles([{"id": 0, "teks": "Tunggu aku, aku akan segera kembali", "jenis": "ketik"}],
+                      {0: e_m[0]["translation"]}, pola_m, mutu=mutu_m)
+assert 0 in h_m3, h_m3
+e_man = dict(e_m[2], sumber="manual")
+assert P.baris_dipoles(e_man, False) is None and P.baris_dipoles(e_m[2], False)
+P.SET["poles_baris_manual"] = True
+assert P.baris_dipoles(e_man, False)
+P.SET["poles_baris_manual"] = False
+ok("Poles: hasil yang menambah peringatan Cek mutu ditolak, baris yang sudah dibetulkan sendiri tidak dipoles")
 print("LULUS")

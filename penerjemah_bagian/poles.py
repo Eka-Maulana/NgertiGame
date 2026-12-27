@@ -31,6 +31,8 @@ def baris_dipoles(e, sumber_tujuan):
         return None
     if e.get("dirujuk") and e.get("boleh") is not True:
         return None
+    if e.get("sumber") == "manual" and not SET.get("poles_baris_manual", False):
+        return None                    # sudah kamu betulkan sendiri (editor / Cek mutu): tidak ditimpa AI
     asli = (e.get("original") or "").strip()
     tl = (e.get("translation") or "").strip()
     if sumber_tujuan:
@@ -89,9 +91,24 @@ def istilah_hilang(lama_tl, baru_tl, istilah):
     return None
 
 
-def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nama=()):
+def kode_mutu_teks(e, teks, ist, pola, sjis=False):
+    """Kode peringatan Cek mutu untuk entri `e` bila terjemahannya `teks` (sama dengan yang dihitung ruang Cek mutu:
+    kode/tag berbeda, cek_mutu, lebar kotak UI)."""
+    x = dict(e, translation=teks)
+    o = x.get("original") or ""
+    ks = set(cek_mutu(x, ist or (), pola, sjis))
+    if o.strip() and teks.strip() and teks != o and not tag_sama(o, teks, pola):
+        ks.add("kode")
+    b = x.get("batas_ui")
+    if b and teks.strip() and teks != o and panjang_terlihat(teks) > b:
+        ks.add("ui")
+    return ks
+
+
+def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nama=(), mutu=None):
     """Validasi tiap perbaikan dari AI -> {id: (teks_baru, jenis, alasan)}. Ditolak bila: id tak dikenal, sama saja,
-    kode/tag berubah, panjang berubah jauh, atau isinya berubah terlalu banyak (bukan lagi memoles)."""
+    kode/tag berubah, panjang berubah jauh, isinya berubah terlalu banyak (bukan lagi memoles), atau (mutu: fungsi
+    (id, teks) -> kode Cek mutu) hasilnya memunculkan peringatan Cek mutu yang belum ada di teks lama."""
     import difflib
     out = {}
     for x in perbaikan or []:
@@ -126,6 +143,8 @@ def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nam
         r = difflib.SequenceMatcher(None, a.lower(), baru.lower()).ratio()
         if r < (0.55 if jenis == "janggal" else 0.7):
             continue
+        if mutu is not None and mutu(i, baru) - mutu(i, a):
+            continue                                  # dulu lolos: Cek mutu bertambah setelah Poles
         out[i] = (baru, jenis, str(x.get("alasan") or "").strip()[:160])
     return out
 
@@ -313,6 +332,9 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
     cerita = "" if cerita.strip() == "CERITA: -" else cerita
     ist = baca_istilah(pr)
     nama_p = nama_tokoh(pr, es)
+    tandai_lain(es, pola)
+    sjis = getattr(pr, "engine", "") in MESIN_SJIS
+    mutu = lambda i, t: kode_mutu_teks(es[i], t, ist, pola, sjis)
     gagal, n_dipoles = 0, 0
     per_jenis = Counter()
     BERHENTI.clear()
@@ -366,7 +388,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         if s != "OK":
             return pot, None, s
         return pot, saring_poles(urai_temuan(teks), lama, pola, {i: es[i].get("original", "") for i in pot},
-                                 {i: (es[i].get("pembicara") or "").strip() for i in pot}, ist, nama_p), s
+                                 {i: (es[i].get("pembicara") or "").strip() for i in pot}, ist, nama_p, mutu), s
 
     ex = ThreadPoolExecutor(max_workers=max(1, min(len(todo), jumlah_pekerja())))
     try:
