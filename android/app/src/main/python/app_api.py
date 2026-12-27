@@ -102,6 +102,7 @@ def siapkan(root, dir_bin="", penanda=None):
     global P, _ROOT, _ROOT_LAMA
     _ROOT_LAMA, _ROOT = _ROOT, os.path.abspath(root)
     os.makedirs(_ROOT, exist_ok=True)
+    _DAFTAR["hasil"] = None
     os.environ["PENERJEMAH_ROOT"] = _ROOT
     os.environ.setdefault("COLUMNS", "46")
     os.environ["PENERJEMAH_APLIKASI"] = "1"
@@ -424,7 +425,34 @@ def _info_game(folder, d, catatan=""):
     return g
 
 
-def daftar():
+# Hasil daftar() disimpan: di HP memindai folder game (penyimpanan bersama lewat FUSE) bisa makan 1-2 detik, padahal
+# daftar dipanggil setiap pindah ke tab Game / aplikasi dibuka lagi. Dibuang saat ada perubahan (panggilan yang
+# mengubah sesuatu, proses selesai) atau sudah lama; muat=segar memindai ulang (tombol Segarkan, aplikasi dibuka lagi).
+_DAFTAR = {"hasil": None, "t": 0.0}
+# panggilan yang hanya membaca: tidak membuang daftar tersimpan
+_TANPA_UBAH = {"daftar", "info", "sampul", "sampul_banyak", "status", "latar_ambil", "latar_mulai", "ringkas_proses", "ambil",
+               "pengaturan_ai", "opsi_lanjut", "lanjut_kuota_info", "mesin_info", "penyedia_lain_daftar", "daftar_teks",
+               "baca", "atur_lebar", "jelajah", "aktivitas_data", "ruang_data", "crash_daftar", "plugin_daftar",
+               "kamus_global_data", "istilah_data", "mutu_data", "tokoh_data", "ringkasan_game", "ed_info", "ed_statistik",
+               "ed_cakupan", "ed_cari", "gbr_daftar", "gbr_kecil", "gbr_pratinjau", "gbr_folder", "pj_daftar", "pj_buka",
+               "porting_daftar", "kunci_daftar", "core_pratinjau"}
+
+
+def daftar_basi():
+    _DAFTAR["hasil"] = None
+
+
+def daftar(segar=True):
+    """Daftar game. Aplikasi memanggil daftar(false): hasil tersimpan dipakai bila masih berlaku."""
+    h, umur = _DAFTAR["hasil"], time.time() - _DAFTAR["t"]
+    if h is not None and not segar and umur < (20 if _proses_jalan() else 300):
+        return h
+    h = _DAFTAR["hasil"] = _daftar()
+    _DAFTAR["t"] = time.time()
+    return h
+
+
+def _daftar():
     games, lain, sudah = [], [], set()
 
     def kunci(p):
@@ -671,6 +699,17 @@ def _buka_gambar(path, pr):
     im = Image.open(io.BytesIO(data))
     im.load()
     return im
+
+
+def sampul_banyak(folders):
+    """Sampul beberapa game sekaligus (satu panggilan latar) -> {folder: data URL atau ""}."""
+    out = {}
+    for f in folders or []:
+        try:
+            out[f] = sampul(f)
+        except Exception:
+            out[f] = ""
+    return out
 
 
 def sampul(folder):
@@ -1065,6 +1104,7 @@ def _jalankan(fn, *args):
         print(f"\n[ERROR] {e.__class__.__name__}: {e}")
         print("".join(traceback.format_exc().splitlines(True)[-6:]))
     finally:
+        daftar_basi()
         _akhiri(lama_out, lama_err, lama_in, t_mulai)
 
 
@@ -3101,7 +3141,10 @@ _BOLEH_LATAR = ("core_pratinjau", "porting_daftar", "porting_periksa", "kunci_ca
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
                 "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa",
-                "alat_periksa", "alat_uji_format", "alat_pindai", "alat_bandingkan", "alat_hex_cari")
+                "alat_periksa", "alat_uji_format", "alat_pindai", "alat_bandingkan", "alat_hex_cari", "daftar", "sampul", "sampul_banyak")
+
+
+_LATAR_UBAH = set()
 
 
 def latar_mulai(nama, args=None):
@@ -3118,7 +3161,12 @@ def latar_mulai(nama, args=None):
         except Exception as e:
             tugas["galat"] = f"{e}"
         _catat_waktu("latar:" + nama, time.time() - t0)
+        if t in _LATAR_UBAH:
+            _LATAR_UBAH.discard(t)
+            daftar_basi()                     # hasil impor/pasang/hapus baru terlihat di daftar game
         tugas["selesai"] = True
+    if nama not in _TANPA_UBAH:
+        _LATAR_UBAH.add(t)
     threading.Thread(target=jalan, daemon=True, name="latar-" + nama).start()
     for k in [k for k, v in _LATAR.items() if v["selesai"] and time.time() - v["mulai"] > 600]:
         _LATAR.pop(k, None)                           # hasil lama yang tidak pernah diambil
@@ -3373,7 +3421,7 @@ _BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "p
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
-          "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
+          "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "sampul_banyak": sampul_banyak, "istilah_data": istilah_data,
           "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "mutu_biarkan": mutu_biarkan, "mutu_ulang_tutup": mutu_ulang_tutup, "mutu_ulang_lama": mutu_ulang_lama, "poles_masalah": poles_masalah, "poles_kembalikan": poles_kembalikan, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
@@ -3390,6 +3438,8 @@ def panggil(nama, args_json="[]"):
         if fn is None:
             raise ValueError(f"Fungsi tidak dikenal: {nama}")
         args = json.loads(args_json or "[]")
+        if nama not in _TANPA_UBAH or (nama == "latar_mulai" and args and args[0] not in _TANPA_UBAH):
+            daftar_basi()
         t0 = time.time()
         hasil = fn(*args)
         if nama not in ("latar_ambil", "ringkas_proses", "ambil"):

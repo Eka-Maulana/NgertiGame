@@ -27,6 +27,11 @@ assert '"mutu_ulang_tutup": mutu_ulang_tutup' in api and '"mutu_ulang_lama": mut
 assert 'oct("poles_masalah",[S.game])' in kode and 'oct("poles_kembalikan",[S.game,ids])' in kode and 'if(p==="pb"){polesBermasalah();return}' in kode
 assert '"poles_masalah": poles_masalah' in api and '"poles_kembalikan": poles_kembalikan' in api and 'h["poles_masalah"]' in api
 print("  ok: Cek mutu menampilkan hasil Terjemahkan ulang sebelum daftar diperbarui")
+# pindah tab tidak menunggu Python: daftar game & sampul dimuat di latar (dulu tab Game tertahan 1-2 detik di HP)
+assert 'function keTab(t){S.tab=t;S.tumpuk=[];tampil(t);render(t);if(t==="tGame"&&Date.now()-(S.muatT||0)>3000) muatDataLatar(false)}' in kode
+assert 'octLatar("daftar",[!!segar])' in kode and 'octLatar("sampul_banyak",[fs])' in kode and 'oct("sampul",' not in kode
+assert '"daftar", "sampul", "sampul_banyak")' in api and "_DAFTAR" in api
+print("  ok: pindah tab langsung bergeser; daftar game dan sampul dimuat di latar")
 print("  ok: Cek mutu: Batalkan hasil poles yang bermasalah (daftar dulu, pilih, kembalikan)")
 # "Apa yang baru": sekali setelah memperbarui ke rilis resmi, tidak di versi uji, bisa dibuka lagi dari Pengaturan
 assert 'id="setBaru"' in html and '$("setBaru").onclick=bukaBaru' in kode

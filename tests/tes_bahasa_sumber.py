@@ -84,4 +84,21 @@ assert P.adalah_bahasa_lain("我們這裡沒有人會來的", "Jepang") and not 
 P.SET["saring_bahasa"] = False
 P.SET["bahasa_sumber"] = "otomatis"
 print("  ok: Cina tradisional dikenali di game Jepang (tidak ikut diterjemahkan bila bahasa asal disaring)")
+# rilis Inggris dari game Jepang: kurung 「」, ー, istilah katakana di kalimat Inggris tetap Inggris
+EN_JP = ["[「]Fujioー. What's going on with this case?」",
+         "[「]What are you talking about? Hurry up and move forward. Young Wife Pussy[r]\n(ワカヅマオメコ)!!」",
+         "「Hey, Young Wife (ワカヅマオメコ)!　Get a grip. I bet all my money on you!」"]
+for t in EN_JP:
+    assert P.deteksi_bahasa_teks(t) == "Inggris", (t, P.deteksi_bahasa_teks(t))
+    assert not P.adalah_bahasa_lain(t, "Inggris"), t
+for t in ["「OK、それでいいよ」", "HPを回復する", "これはTestです。Game Overになった", "ステータス画面を開く (Status)"]:
+    assert P.deteksi_bahasa_teks(t) == "Jepang", (t, P.deteksi_bahasa_teks(t))
+P.SET["bahasa_sumber"] = "Inggris"
+_pola = P.re.compile(r"\[[^\]]*\]")
+_es = [{"original": t, "translation": t, "kind": "dialog", "lain": True} for t in EN_JP]
+P.tandai_lain(_es, _pola, "Inggris")
+assert not any(e.get("lain") for e in _es), "tanda 'bahasa lain' lama dilepas"
+assert all(P.cek_mutu(e, [], _pola) == ["sama"] for e in _es), "masuk Belum diterjemahkan"
+P.SET["bahasa_sumber"] = "otomatis"
+print("  ok: kalimat Inggris berkurung 「」/ー/istilah katakana tetap Inggris (diterjemahkan, tampil di Belum diterjemahkan)")
 print("LULUS tes_bahasa_sumber")

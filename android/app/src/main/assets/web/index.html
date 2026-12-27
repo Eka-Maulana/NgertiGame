@@ -1147,7 +1147,7 @@ document.addEventListener("pointerdown",ev=>{
   el.appendChild(s);setTimeout(()=>s.remove(),650);
 },{passive:true});
 function layarAktif(){return S.tumpuk.length?S.tumpuk[S.tumpuk.length-1]:S.tab}
-function keTab(t){S.tab=t;S.tumpuk=[];if(t==="tGame"&&Date.now()-(S.muatT||0)>3000) muatData();tampil(t);render(t)}
+function keTab(t){S.tab=t;S.tumpuk=[];tampil(t);render(t);if(t==="tGame"&&Date.now()-(S.muatT||0)>3000) muatDataLatar(false)}
 function dorong(id){S.tumpuk.push(id);arahNav="maju";tampil(id);render(id)}
 function mundur(){
   if(layarAktif()==="sProses"&&jalan){kecilkanProses();return}
@@ -1197,8 +1197,8 @@ function cekSiap(){
   S.tumpuk=[];tampil(S.tab);kerangka(S.tab);
   // tampilan dibuat ulang selagi proses berjalan: layar proses dibuka dulu, daftar game dimuat sesudahnya.
   // ukurLebar memaksa tata letak + memanggil Python: setelah layar pertama tampil
-  setelahLukis(()=>{ukurLebar();sambungProses();setelahLukis(()=>{muatData();if(layarAktif()!=="sProses") render(layarAktif());
-    for(const f of [tampilOnb,tampilBaru,cekPembaruanOtomatis]) try{f()}catch(e){console.error(e)}})});   // satu galat tidak menghentikan yang lain
+  setelahLukis(()=>{ukurLebar();sambungProses();setelahLukis(()=>muatDataLatar(false,ubah=>{if(layarAktif()!=="sProses"&&!(ubah&&layarAktif()==="tGame")) render(layarAktif());
+    for(const f of [tampilOnb,tampilBaru,cekPembaruanOtomatis]) try{f()}catch(e){console.error(e)}}))});   // satu galat tidak menghentikan yang lain
 }
 /** Proses yang dimulai dari editor (terjemahkan ulang bertanda, uji baris) : tampilkan kemajuannya di sini. */
 function sambungProses(){
@@ -1398,7 +1398,7 @@ window.onAktif=function(){
   const a=document.querySelector(".layar.on");
   if(a&&a.id==="lIzin"&&OCT.izinAda()){OCT.gantiRoot(OCT.root());tampil("lMuat");setTimeout(cekSiap,300);return}
   // gambar dulu, baru muat data: memuat daftar game bisa makan waktu selagi terjemahan berjalan di latar
-  if(OCT.siap()==="ok"&&layarAktif()!=="sProses") setelahLukis(()=>{if(layarAktif()!=="sProses"){muatData();render(layarAktif())}});
+  if(OCT.siap()==="ok"&&layarAktif()!=="sProses") setelahLukis(()=>{if(layarAktif()!=="sProses") muatDataLatar(true,()=>{const l=layarAktif();if(l!=="sProses"&&l!=="tGame") render(l)})});
   setTimeout(cekLanjutKuota,1500);
   setTimeout(cekSesiUji,400);
 };
@@ -1411,12 +1411,28 @@ function ukurLebar(){
   try{oct("atur_lebar",[Math.floor((lebar-32-26)/w)-1])}catch(e){}
 }
 window.addEventListener("resize",()=>{if(ADA&&OCT.siap()==="ok") ukurLebar()});
-function muatData(){
+/** -> true bila isi daftar game berubah. */
+function terapkanDaftar(d){
+  sesuaikanPindah(d.pindah);const lama=JSON.stringify([S.games,S.lain,S.apks]);
+  S.games=d.games;S.lain=d.lain||[];S.apks=d.apks;S.root=d.root;S.info=oct("info");
+  if(d.info_pindah&&!S.infoPindah){S.infoPindah=1;const n=d.info_pindah.jumlah;
+    setTimeout(()=>pesan(n+" folder game dirapikan ke folder _game. Terjemahan tetap aman; catatannya di "+d.info_pindah.log),600)}
+  return lama!==JSON.stringify([S.games,S.lain,S.apks]);
+}
+function muatData(segar){
   S.muatT=Date.now();
-  try{const d=oct("daftar");sesuaikanPindah(d.pindah);S.games=d.games;S.lain=d.lain||[];S.apks=d.apks;S.root=d.root;S.info=oct("info");
-    if(d.info_pindah&&!S.infoPindah){S.infoPindah=1;const n=d.info_pindah.jumlah;
-      setTimeout(()=>pesan(n+" folder game dirapikan ke folder _game. Terjemahan tetap aman; catatannya di "+d.info_pindah.log),600)}}
-  catch(e){pesan(e.message)}
+  try{terapkanDaftar(oct("daftar",[!!segar]))}catch(e){pesan(e.message)}
+}
+let _muatL=null;
+/** Daftar game dimuat Python di latar: layar bergeser dulu, rak digambar ulang hanya bila isinya berubah.
+ *  cb(berubah) dipanggil sesudahnya. segar = pindai ulang folder (bukan hasil tersimpan). */
+function muatDataLatar(segar,cb){
+  S.muatT=Date.now();
+  if(_muatL&&!segar){if(cb) _muatL.then(cb);return _muatL}
+  const p=_muatL=octLatar("daftar",[!!segar]).then(d=>{const ubah=terapkanDaftar(d);if(ubah&&layarAktif()==="tGame") rGame();return ubah})
+    .catch(e=>{pesan(e.message);return false}).finally(()=>{if(_muatL===p) _muatL=null});
+  if(cb) p.then(cb);
+  return p;
 }
 // folder game lama dipindah ke _game/: path tersimpan di tampilan (game terakhir, riwayat dibuka) ikut diganti
 function pindahPath(p,peta){if(!p||!peta) return p;for(const a in peta){if(p===a) return peta[a];if(p.indexOf(a+"/")===0) return peta[a]+p.slice(a.length)}return p}
@@ -1437,11 +1453,13 @@ let antri=[],jalanSampul=false;
 function muatSampul(daf){
   daf.forEach(g=>{if(SAMPUL[g.folder]===undefined&&antri.indexOf(g.folder)<0) antri.push(g.folder)});
   if(jalanSampul) return;jalanSampul=true;
+  // dibuat Python di latar, beberapa sekaligus: dulu tiap sampul (0,1-0,3 dtk di HP) menahan layar saat berpindah
   (function lagi(){
-    const f=antri.shift();if(!f){jalanSampul=false;return}
-    try{SAMPUL[f]=oct("sampul",[f])}catch(e){SAMPUL[f]=""}
-    document.querySelectorAll('[data-cv="'+CSS.escape(f)+'"]').forEach(e=>{e.classList.remove("sk");if(SAMPUL[f]) e.innerHTML='<img src="'+SAMPUL[f]+'" alt="">'});
-    setTimeout(lagi,30);
+    const fs=antri.splice(0,4);if(!fs.length){jalanSampul=false;return}
+    octLatar("sampul_banyak",[fs]).catch(()=>({})).then(h=>{
+      fs.forEach(f=>{SAMPUL[f]=h[f]||"";
+        document.querySelectorAll('[data-cv="'+CSS.escape(f)+'"]').forEach(e=>{e.classList.remove("sk");if(SAMPUL[f]) e.innerHTML='<img src="'+SAMPUL[f]+'" alt="">'})});
+      setTimeout(lagi,30)});
   })();
 }
 
@@ -1500,7 +1518,7 @@ $("gTambah").innerHTML=ik("add");$("gUrut").innerHTML=ik("urut");$("gSegar").inn
 $("gTambah").onclick=()=>lembar("Tambah game",["tambah","folder","massal"].map(id=>kartuFitur(fitur(id))).join(""),r=>pasangKlikFitur(r));
 const URUT={nama:"Nama A–Z",terbaru:"Terakhir dibuka",progres:"Kemajuan terjemahan"};
 $("gUrut").onclick=()=>lembar("Urutkan",Object.keys(URUT).map(k=>'<button class="li" data-u="'+k+'"><span class="t"><b>'+URUT[k]+'</b></span>'+(S.urut===k?ik("cekmutu"):"")+'</button>').join(""),r=>r.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>{S.urut=b.getAttribute("data-u");lsSet("urut",S.urut);tutupLembar();rGame()}));
-$("gSegar").onclick=()=>{const b=$("gSegar");b.classList.add("putar");setelahLukis(()=>{muatData();rGame();b.classList.remove("putar");pesan("Folder dipindai ulang")})};
+$("gSegar").onclick=()=>{const b=$("gSegar");b.classList.add("putar");setelahLukis(()=>muatDataLatar(true,()=>{rGame();b.classList.remove("putar");pesan("Folder dipindai ulang")}))};
 S.saring=ls("saring",{st:"",m:""});
 const SARING_ST=[["","Semua"],["belum","Belum"],["sedang","Sedang"],["selesai","Selesai"]];
 function statusGame(x){return x.persen>=100?"selesai":(x.persen>0||x.diekstrak)?"sedang":"belum"}
@@ -3164,7 +3182,7 @@ seretTutup($("lembar"),tutupLembar);seretTutup($("mFolder"),tutupFolder);seretTu
     if(y0==null) return;y0=null;
     if(d*.5<72){lepas();return}
     getar("tik");el.classList.add("balik","muat");el.style.transform="translateY(30px)";el.style.opacity="1";
-    setelahLukis(()=>{muatData();render(layarAktif());setTimeout(()=>{el.classList.remove("muat");lepas();pesan("Diperbarui")},350)});
+    setelahLukis(()=>muatDataLatar(true,()=>{render(layarAktif());setTimeout(()=>{el.classList.remove("muat");lepas();pesan("Diperbarui")},350)}));
   },{passive:true});
 })();
 

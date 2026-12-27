@@ -51,11 +51,27 @@ def salah_bahasa(teks):
     return terlihat_indonesia(teks) if tujuan_en() else terlihat_inggris(teks)
 
 
+_RE_INTI_CJK = re.compile(r"[\u3040-\u30fa\u30fd-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff6f\uff71-\uff9d]")
+_RE_KATA_LATIN = re.compile(r"[A-Za-z\u00c0-\u00ff']{2,}")
+
+
+def _latin_dominan(t):
+    """Kalimat berhuruf Latin yang hanya diselipi tanda/istilah Jepang (ー ・ 「」, nama katakana dalam kurung)."""
+    kata = _RE_KATA_LATIN.findall(t)
+    if len(kata) < 3:
+        return False
+    return sum(map(len, kata)) >= 4 * max(1, len(_RE_INTI_CJK.findall(t)))
+
+
 def deteksi_bahasa_teks(teks):
     """Perkiraan bahasa satu teks: Jepang | Korea | Mandarin | Inggris | Spanyol | lain (aksara non-Latin lain)
     | ? (tak jelas, mis. kata tunggal). Huruf Han tanpa kana dianggap Jepang, kecuali memakai bentuk sederhana khas
     Mandarin atau bahasa sumber di Pengaturan memang Mandarin."""
     t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
+    if _latin_dominan(t):
+        # rilis Inggris dari game Jepang: kurung 「」, tanda panjang ー, atau satu istilah katakana di kalimat Inggris
+        # dulu membuat seluruh kalimat dianggap Jepang (lalu ditandai 'bahasa lain' bila bahasa sumber Inggris)
+        t = JP.sub(" ", t)
     if KANA.search(t):
         return "Jepang"
     if HANGUL.search(t):
@@ -1689,7 +1705,9 @@ def _terjemah(pr, paksa, alasan, lama):
             t += (f"PERHATIAN: hasil harus 100% {nama_tujuan()}, tanpa hiragana/katakana/kanji. "
                   "Rintihan/onomatope ditulis huruf Latin (ah, ngh, haa), jangan pakai huruf kecil っ.\n\n")
         if any(i in gagal_sama for i in ids):
-            t += f"PERHATIAN: terjemahkan SEMUA baris ke {nama_tujuan()}. Jangan menyalin teks asli apa adanya.\n\n"
+            t += (f"PERHATIAN: terjemahkan SEMUA baris ke {nama_tujuan()}. Jangan menyalin teks asli apa adanya. "
+                  "Baris yang aslinya sudah berbahasa Inggris (walau memakai kurung 「」, tanda ー, atau istilah "
+                  "katakana) juga wajib diterjemahkan; istilah katakana ditulis huruf Latin.\n\n")
         sel = [i for i in ids if i in gagal_selaras]
         if sel:
             t += ("PERHATIAN: terjemahan sebelumnya untuk ID " + ", ".join(map(str, sel)) + " tidak cocok dengan "

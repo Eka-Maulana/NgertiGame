@@ -2,7 +2,7 @@
 (nama bentrok tidak ditimpa, folder tak dikenali dibiarkan, dicatat, path tersimpan disesuaikan), game baru dari
 ZIP / APK masuk _game/, dan game lama yang masih lepas (Termux/PC) tetap terdaftar.
 Pakai: python tests/tes_folder_game.py <folder_kerja>"""
-import os, sys, json, shutil, zipfile
+import os, sys, json, shutil, zipfile, time
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -88,6 +88,32 @@ P = A.P
 assert A._PINDAH_GAME is None and os.path.isdir(os.path.join(R, "Salinan"))
 assert any(g["folder"] == os.path.join(R, "Salinan") for g in A.daftar()["games"])
 print("  ok: pemindahan hanya sekali; game lepas yang baru tetap terbaca di tempatnya")
+
+# ---- daftar dari aplikasi memakai hasil tersimpan (pindah tab tanpa memindai ulang folder di HP) ----
+def _daf(segar=False):
+    r = json.loads(A.panggil("daftar", json.dumps([segar])))
+    assert r["ok"], r
+    return sorted(g["folder"] for g in r["hasil"]["games"])
+awal = _daf()
+game_mv(os.path.join(R, "Salinan2"))
+assert _daf() == awal, "hasil tersimpan dipakai"
+assert os.path.join(R, "Salinan2") in _daf(True), "segar: dipindai ulang"
+game_mv(os.path.join(R, "Salinan3"))
+A.panggil("atur_opsi_lanjut", json.dumps([{"bak_lama_hari": 14}]))     # panggilan yang mengubah: hasil tersimpan dibuang
+assert os.path.join(R, "Salinan3") in _daf()
+game_mv(os.path.join(R, "Salinan4"))
+A.panggil("info", "[]")                                               # hanya membaca: tetap tersimpan
+assert os.path.join(R, "Salinan4") not in _daf()
+t = json.loads(A.panggil("latar_mulai", json.dumps(["daftar", [False]])))["hasil"]
+for _ in range(200):
+    r = json.loads(A.panggil("latar_ambil", json.dumps([t])))["hasil"]
+    if r["selesai"]:
+        break
+    time.sleep(0.02)
+assert os.path.join(R, "Salinan4") not in [g["folder"] for g in r["hasil"]["games"]], "daftar bisa dari latar"
+sb = json.loads(A.panggil("sampul_banyak", json.dumps([[os.path.join(R, "Salinan"), os.path.join(R, "tidak_ada")]])))
+assert sb["ok"] and set(sb["hasil"]) == {os.path.join(R, "Salinan"), os.path.join(R, "tidak_ada")}, sb
+print("  ok: daftar game tersimpan dipakai saat pindah tab; dibuang saat ada perubahan; daftar & sampul bisa dari latar")
 
 # ---- game baru dari ZIP masuk _game/, tanpa menimpa nama yang sudah ada (di _game/ maupun lepas) ----
 imp = os.path.join(R, "_impor")
