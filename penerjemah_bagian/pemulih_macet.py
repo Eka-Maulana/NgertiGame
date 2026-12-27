@@ -288,23 +288,89 @@ def _kelas_pemuat(teks):
                                          r"ContentLoader))[.+]", teks)))
 
 
+def _berkas_kode(pr):
+    """global-metadata.dat (il2cpp) dan .dll di folder Managed (Mono) -> [path]. Folder lain tidak dijelajahi isinya."""
+    out = []
+    for r, ds, fs in os.walk(pr.folder):
+        ds[:] = [d for d in ds if not d.startswith(".") and d.lower() not in ("streamingassets", "aa", "res", "lib")]
+        for f in fs:
+            if f == "global-metadata.dat" or (f.lower().endswith(".dll") and "managed" in r.lower()):
+                out.append(os.path.join(r, f))
+    return out
+
+
+def _cari_di_berkas(path, cari, potong=1 << 20):
+    """Bytes mana dari `cari` yang ada di file -> set. Dibaca per potongan 1 MB (dengan tumpang tindih) supaya HP tidak
+    kehabisan memori: dulu seluruh file (sampai 64 MB) dibaca sekaligus dan aplikasi bisa ditutup paksa oleh Android."""
+    ada, sisa = set(), b""
+    tumpang = max(len(c) for c in cari) - 1
+    with open(path, "rb") as fh:
+        while len(ada) < len(cari):
+            blok = fh.read(potong)
+            if not blok:
+                break
+            isi = sisa + blok
+            ada.update(c for c in cari if c not in ada and c in isi)
+            sisa = isi[-tumpang:] if tumpang > 0 else b""
+    return ada
+
+
+def penanda_di_kode(pr):
+    """Penanda pemuat (pustaka bersama: penanda_ukuran + penanda_cek_isi) yang ada di kode game -> set nama.
+    Satu kali pindai per proyek; diulang hanya bila daftar penanda bertambah."""
+    d = pustaka_macet()
+    semua = sorted({p for k in ("penanda_ukuran", "penanda_cek_isi") for p in d.get(k) or [] if p})
+    if not semua:
+        return set()
+    at = aturan_aman(pr)
+    if at.get("penanda_kode_dicari") == semua:
+        return set(at.get("penanda_kode") or [])
+    cari = {p.encode(): p for p in semua}
+    kena = set()
+    for path in _berkas_kode(pr):
+        try:
+            kena.update(cari[b] for b in _cari_di_berkas(path, list(cari)))
+        except (OSError, MemoryError):
+            continue
+        if len(kena) == len(cari):
+            break
+    aturan_aman_ubah(pr, penanda_kode=sorted(kena), penanda_kode_dicari=semua)
+    return kena
+
+
+def _file_memuat(path, cari, potong=1 << 20):
+    """Cari salah satu pola bytes di file sepotong demi sepotong (tidak memuat file utuh ke memori) -> pola atau None."""
+    sambung = max(len(c) for c in cari) - 1
+    try:
+        with open(path, "rb") as fh:
+            sisa = b""
+            while True:
+                blok = fh.read(potong)
+                if not blok:
+                    return None
+                buf = sisa + blok
+                for c in cari:
+                    if c in buf:
+                        return c
+                sisa = buf[-sambung:] if sambung else b""
+    except OSError:
+        return None
+
+
 def _kode_memuat(pr, penanda):
-    """Ada penanda (nama kelas) di kode game (global-metadata.dat / *.dll)? -> nama penanda pertama atau None."""
-    penanda = [p for p in penanda if p]
+    """Ada penanda (nama kelas) di kode game (global-metadata.dat / *.dll)? -> nama penanda pertama atau None.
+    Dibaca per potongan 1 MB: dulu tiap file dibaca sampai 64 MB sekaligus, dan di akhir Ambil teks (memori sedang
+    penuh) aplikasi bisa ditutup paksa oleh Android."""
+    penanda = [p for p in dict.fromkeys(penanda) if p]
     if not penanda:
         return None
-    cari = [p.encode() for p in penanda]
+    cari = {p.encode(): p for p in penanda}
     for r, _, fs in os.walk(pr.folder):
         for f in fs:
             if f == "global-metadata.dat" or f.lower().endswith(".dll"):
-                try:
-                    with open(os.path.join(r, f), "rb") as fh:
-                        isi = fh.read(64 << 20)
-                except OSError:
-                    continue
-                for p, b in zip(penanda, cari):
-                    if b in isi:
-                        return p
+                kena = _file_memuat(os.path.join(r, f), list(cari))
+                if kena:
+                    return cari[kena]
     return None
 
 
@@ -328,22 +394,7 @@ def unity_penanda_ketat(pr):
     at = aturan_aman(pr)
     if "ukuran_ketat" in at or at.get("penanda_dicek"):
         return bool(at.get("ukuran_ketat"))
-    penanda = [p.encode() for p in pustaka_macet().get("penanda_ukuran", []) if p]
-    kena = False
-    if penanda:
-        for r, _, fs in os.walk(pr.folder):
-            for f in fs:
-                if f == "global-metadata.dat" or f.lower().endswith(".dll"):
-                    try:
-                        with open(os.path.join(r, f), "rb") as fh:
-                            isi = fh.read(64 << 20)
-                    except OSError:
-                        continue
-                    if any(p in isi for p in penanda):
-                        kena = True
-                        break
-            if kena:
-                break
+    kena = bool(_kode_memuat(pr, pustaka_macet().get("penanda_ukuran", [])))
     aturan_aman_ubah(pr, penanda_dicek=True, **({"ukuran_ketat": True} if kena else {}))
     if kena:
         print("  Game ini memakai pemuat yang memeriksa ukuran file (dikenali dari game lain): ukuran dijaga ketat.")
