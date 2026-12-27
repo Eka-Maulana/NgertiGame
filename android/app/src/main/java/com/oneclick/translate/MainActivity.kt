@@ -92,6 +92,10 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                val crash = detail?.didCrash() == true
+                if (crash || Aplikasi.terlihat) CatatanCrash.tulis(this@MainActivity, if (crash) "tampilan" else "memori",
+                    if (crash) "Proses tampilan (WebView) crash" else "Proses tampilan (WebView) dihentikan sistem karena memori",
+                    "didCrash: $crash\nprioritas saat berhenti: ${detail?.rendererPriorityAtExit()}\naplikasi terlihat: ${Aplikasi.terlihat}")
                 (view?.parent as? ViewGroup)?.removeView(view)
                 view?.destroy()
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {

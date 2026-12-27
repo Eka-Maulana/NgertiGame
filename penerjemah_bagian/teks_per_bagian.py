@@ -696,6 +696,8 @@ def info_pratinjau(pr, data):
                     info["px"] = {"area": k["area"], "area_wajah": k["area_wajah"], "font": k["ukuran_font"],
                                   "faktor_px": float(SET.get("faktor_px", 0.97))}
             return info
+        if engine == "KIRIKIRI":
+            return kag_info_pratinjau(pr, entries)
         if engine in VN_ENGINE and engine not in VN_TANPA_BUNGKUS:
             return {"gaya": "vn", "lebar": lebar_vn(entries, VN_ENGINE[engine].get("pola"))}
     except Exception:

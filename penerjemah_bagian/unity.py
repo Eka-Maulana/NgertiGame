@@ -292,12 +292,17 @@ def tabel_teks_ambil(teks):
         return None
     sumber = KODE_SUMBER.get(SET.get("bahasa_sumber"), "")
     pilih = sumber if sumber in kolom else ("en" if "en" in kolom else ("ja" if "ja" in kolom else sorted(kolom)[0]))
-    ki = kolom[pilih]
+    slot = unity_slot(pilih, kolom)
+    kt = kolom[slot]                                     # kolom yang ditulisi (bawaan = kolom sumber)
+    cad = [kolom[x] for x in urut_cadangan(pilih, kolom)]
     out = []
     for b in br[1:]:
-        if ki < len(b) and layak_teks_umum(b[ki][2], True):
-            out.append(b[ki] + (b[0][2] if b else "",))
-    return pilih, out
+        if kt >= len(b):
+            continue
+        ki = next((i for i in cad if i < len(b) and b[i][2].strip()), None)
+        if ki is not None and layak_teks_umum(b[ki][2], True):
+            out.append(b[kt][:2] + (b[ki][2], b[kt][3]) + (b[0][2] if b else "",))
+    return pilih + (f">{slot}" if slot != pilih else ""), out
 
 
 def tabel_teks_ganti(teks, ganti):
@@ -830,8 +835,9 @@ def sa_inject(pr, entries, lap):
     return n
 
 
-def unity_teks_mb(tree, locale_pilih):
-    """-> (jenis_sumber, [(jalur, teks, kind, pembicara)])"""
+def unity_teks_mb(tree, locale_pilih, slot=None):
+    """-> (jenis_sumber, [(jalur, teks, kind, pembicara)]). I2: jalur menunjuk slot bahasa yang DITULISI (slot, bawaan
+    = bahasa sumber); teksnya dari bahasa sumber, atau dari bahasa lain bila baris itu kosong di bahasa sumber."""
     out = []
     src = tree.get("mSource") if isinstance(tree, dict) else None
     if isinstance(src, dict) and isinstance(src.get("mTerms"), list) and isinstance(src.get("mLanguages"), list):
@@ -840,13 +846,18 @@ def unity_teks_mb(tree, locale_pilih):
         if not kode:
             return "i2", out
         idx = kode.index(locale_pilih) if locale_pilih in kode else (kode.index("en") if "en" in kode else 0)
+        tulis = kode.index(slot) if slot and slot in kode else idx
+        cad = [kode.index(x) for x in urut_cadangan(kode[idx], kode)]
         for ti, t in enumerate(src["mTerms"]):
             if t.get("TermType", 0) != 0:
                 continue
             bahasa = t.get("Languages") or []
-            if idx < len(bahasa) and isinstance(bahasa[idx], str) and layak_teks_umum(bahasa[idx], True):
-                out.append((["mSource", "mTerms", ti, "Languages", idx], bahasa[idx], "dialog", ""))
-        return f"i2:{kode[idx]}", out
+            j = next((j for j in cad if j < len(bahasa) and isinstance(bahasa[j], str) and bahasa[j].strip()), None)
+            if j is None or tulis >= len(bahasa):
+                continue
+            if layak_teks_umum(bahasa[j], True):
+                out.append((["mSource", "mTerms", ti, "Languages", tulis], bahasa[j], "dialog", ""))
+        return f"i2:{kode[idx]}" + (f">{kode[tulis]}" if tulis != idx else ""), out
     if isinstance(tree, dict) and isinstance(tree.get("m_TableData"), list) and "m_LocaleId" in tree:
         loc = str((tree.get("m_LocaleId") or {}).get("m_Code", "")).lower()
         for i, x in enumerate(tree["m_TableData"]):
@@ -868,6 +879,61 @@ def unity_teks_mb(tree, locale_pilih):
     hasil = []
     _jelajah_tree(tree, [], hasil)
     return "mb", [(j, t, k, "") for j, t, k in hasil]
+
+
+def stringtable_entri(calon_st):
+    """Tabel Unity Localization per bahasa -> entri. Tabel satu koleksi (nama "<koleksi>_<kode>", atau SharedTableData
+    yang sama) dipasangkan lewat m_Id: teks dari bahasa sumber (cadangan bahasa lain bila kosong), ditulis ke slot
+    unity_slot (bawaan = bahasa sumber).
+    -> ([(berkas, jalur, teks, nama, koleksi, label, sf, asli_slot|None)], info)"""
+    koleksi, baris = {}, Counter()
+    for l, berkas, nama, rel, tree, sfn in calon_st:
+        kb = kode_bahasa_unity(l)
+        n_l = str(nama or "")
+        if l and n_l.lower().endswith("_" + l.lower()):
+            kol = n_l[:-len(l) - 1]
+        else:
+            sd = tree.get("m_SharedData") or {}
+            kol = f"{n_l or 'tabel'}#{sd.get('m_PathID', '')}" if isinstance(sd, dict) else n_l
+        isi = {}
+        for i, x in enumerate(tree.get("m_TableData") or []):
+            if isinstance(x, dict) and "m_Id" in x:
+                isi[x["m_Id"]] = (i, x.get("m_Localized"))
+        baris[kb] += sum(1 for _, v in isi.values() if isinstance(v, str) and v.strip())
+        koleksi.setdefault(kol, {}).setdefault(kb, (berkas, nama, isi, sfn))
+    ada = set(baris)
+    sumber = _locale_unity(sorted(ada))
+    slot = unity_slot(sumber, ada)
+    info = {"sumber": sumber, "slot": slot, "slot_minta": kode_bahasa_unity(SET.get("unity_slot_bahasa") or ""), "baris": dict(baris), "tabel": Counter(),
+            "cadangan": 0, "tanpa_slot": 0}
+    out = []
+    for kol, per in koleksi.items():
+        tulis = slot if slot in per else (sumber if sumber in per else None)
+        if tulis is None:
+            continue
+        if tulis != slot:
+            info["tanpa_slot"] += 1
+        urut = [x for x in urut_cadangan(sumber, set(per)) if x in per]
+        berkas, nama, isi_t, sfn = per[tulis]
+        label = sumber + (f">{tulis}" if tulis != sumber else "")
+        n = 0
+        for mid, (i, kini) in isi_t.items():
+            v = None
+            for k in urut:
+                c = per[k][2].get(mid)
+                if c and isinstance(c[1], str) and c[1].strip():
+                    v = c[1]
+                    if k != sumber:
+                        info["cadangan"] += 1
+                    break
+            if v is None or not layak_teks_umum(v, True):
+                continue
+            out.append((berkas, ["m_TableData", i, "m_Localized"], v, nama, kol, label, sfn,
+                        None if kini == v else (kini if isinstance(kini, str) else "")))
+            n += 1
+        if n:
+            info["tabel"][label] += 1
+    return out, info
 
 
 class UnitySumber:
@@ -1151,6 +1217,24 @@ def _locale_unity(daftar_loc):
         if x in daftar_loc:
             return x
     return sorted(daftar_loc)[0] if daftar_loc else "en"
+
+
+def kode_bahasa_unity(k):
+    """Kode bahasa Unity/I2/CSV (en-US, zh-Hans, English, 日本語) -> kode pendek (en, zh, ja)."""
+    k = str(k or "").strip().lower()
+    return KODE_BAHASA.get(k) or KODE_BAHASA.get(k.replace("_", "-").split("-")[0]) or k.replace("_", "-").split("-")[0]
+
+
+def unity_slot(sumber, ada):
+    """Slot bahasa yang ditulisi terjemahan di game berbahasa banyak: pengaturan unity_slot_bahasa bila bahasa itu
+    ada di game, selain itu slot bahasa sumber (bawaan, seperti dulu)."""
+    s = kode_bahasa_unity(SET.get("unity_slot_bahasa") or "")
+    return s if s and s in ada else sumber
+
+
+def urut_cadangan(sumber, ada):
+    """Urutan bahasa pembaca per baris: bahasa sumber dulu; baris yang kosong di sana diambil dari bahasa lain."""
+    return [sumber] + [x for x in ("en", "ja", "zh", "ko") if x in ada and x != sumber]
 
 
 def _teks_layak_biner(t):
@@ -2814,7 +2898,7 @@ def unity_ekstrak(pr):
                     st_locale.add(loc)
                     calon_st.append((loc, berkas, nama, rel, tree, nama_sf(obj)))
                     continue
-                jenis_s, isi = unity_teks_mb(tree, _locale_unity(["en", "ja"]))
+                jenis_s, isi = unity_teks_mb(tree, _locale_unity(["en", "ja"]), kode_bahasa_unity(SET.get("unity_slot_bahasa")))
                 if at["allow_field"] and jenis_s == "mb":
                     sudah = {json.dumps(j) for j, *_ in isi}
                     isi += [(j, v, "dialog", "") for j, v in _tree_field_paksa(tree, set(at["allow_field"]))
@@ -2848,28 +2932,42 @@ def unity_ekstrak(pr):
                         e["kelas"] = kelas_t
                     if ai_pilah_on and jenis_s == "mb":
                         e["ai_kunci"] = kunci_tree(kelas_t, tree, jalur)
+                    if jenis_s.startswith("i2"):
+                        a_s = _tree_ambil(tree, jalur)          # isi slot tujuan sekarang (dicek saat Inject)
+                        if a_s != v:
+                            e["asli_slot"] = a_s if isinstance(a_s, str) else ""
                     tambah(e, obj, nama)
     if calon_st:
-        loc = _locale_unity(sorted(st_locale))
-        for l, berkas, nama, rel, tree, sfn in calon_st:
-            if l != loc:
-                continue
-            _, isi = unity_teks_mb(tree, loc)
-            statistik[f"StringTable [{loc}]"] += 1
-            for jalur, v, kind, _ in isi:
-                e = entri(berkas, "t/" + json.dumps(jalur, ensure_ascii=False), v, kind)
-                e["grup"] = f"Tabel {nama} [{loc}]"
-                if nama:
-                    e["nama_aset"] = nama
-                if sfn and not sfn.isdigit():
-                    e["sf"] = sfn
-                r = aturan_unity_tolak(at, e)
-                if r:
-                    ditolak[r] += 1
-                else:
-                    entries.append(e)
-        print(f"  Unity Localization: bahasa {', '.join(sorted(st_locale))} -> yang diterjemahkan: [{loc}] "
-              "(di dalam game pilih bahasa itu).")
+        st_baru, st_info = stringtable_entri(calon_st)
+        for berkas, jalur, v, nama, kol, label, sfn, a_s in st_baru:
+            e = entri(berkas, "t/" + json.dumps(jalur, ensure_ascii=False), v, "dialog")
+            e["grup"] = f"Tabel {kol} [{label}]"
+            if nama:
+                e["nama_aset"] = nama
+            if sfn and not sfn.isdigit():
+                e["sf"] = sfn
+            if a_s is not None:
+                e["asli_slot"] = a_s
+            r = aturan_unity_tolak(at, e)
+            if r:
+                ditolak[r] += 1
+            else:
+                entries.append(e)
+        for k, n in st_info["tabel"].items():
+            statistik[f"StringTable [{k}]"] += n
+        print("  Unity Localization: bahasa " + ", ".join(f"{k} ({n} baris)" for k, n in sorted(st_info["baris"].items())) +
+              f" -> dibaca dari [{st_info['sumber']}]" +
+              (f", ditulis ke slot [{st_info['slot']}] (di dalam game pilih bahasa itu; bahasa "
+               f"[{st_info['sumber']}] tetap asli)." if st_info["slot"] != st_info["sumber"] else
+               " (di dalam game pilih bahasa itu)."))
+        if st_info["cadangan"]:
+            print(f"  [Info] {st_info['cadangan']} baris kosong di [{st_info['sumber']}] diambil dari bahasa lain.")
+        if st_info["slot_minta"] and st_info["slot_minta"] not in st_info["baris"]:
+            print(f"  [Info] Slot bahasa [{st_info['slot_minta']}] tidak ada di game ini: terjemahan ditulis ke "
+                  f"[{st_info['sumber']}].")
+        if st_info["tanpa_slot"]:
+            print(f"  [Info] {st_info['tanpa_slot']} tabel tidak punya slot [{st_info['slot_minta']}]: ditulis ke "
+                  f"[{st_info['sumber']}].")
     for k, n in statistik.most_common():
         if n:
             print(f"  {k}: {n} objek berisi teks")
@@ -4150,7 +4248,7 @@ def _ubah_objek_unity(objek, per_obj, lap, sf_tetap=None):
                 n0 = 0
                 for e, tl in daftar:
                     jalur = json.loads(e["path"][2:])
-                    if _tree_ambil(tree, jalur) != e["original"]:
+                    if _tree_ambil(tree, jalur) != e.get("asli_slot", e["original"]):
                         lap.lewati(e, "isi aset berubah (ekstrak ulang)")
                         continue
                     _tree_set(tree, jalur, tl)

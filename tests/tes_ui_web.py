@@ -17,7 +17,7 @@ assert "if(dlgTerbuka())" in kode, "tombol kembali Android harus menutup dialog"
 print("  ok: alert/confirm diganti dialog bertema; tombol kembali menutupnya")
 # "Apa yang baru": sekali setelah memperbarui ke rilis resmi, tidak di versi uji, bisa dibuka lagi dari Pengaturan
 assert 'id="setBaru"' in html and '$("setBaru").onclick=bukaBaru' in kode
-assert "function tampilBaru(" in kode and "/uji/i.test(v)" in kode and "tampilOnb();tampilBaru();" in kode
+assert "function tampilBaru(" in kode and "/uji/i.test(v)" in kode and "[tampilOnb,tampilBaru,cekPembaruanOtomatis]" in kode
 assert 'lsSet("baru_dilihat",BARU_ID)' in kode and "if(onbTerbuka())" in kode
 print("  ok: panduan Apa yang baru (sekali, bukan versi uji, bisa dibuka lagi)")
 # rilis 1.4.1: isi panduan untuk rilis ini (gabungan 1.4.0 + 1.4.1); peringatan sebelum Ambil teks/Terjemahkan di engine yang teksnya bercampur kode

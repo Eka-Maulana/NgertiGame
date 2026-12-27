@@ -64,6 +64,10 @@ header .sub{font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellips
 #tSet .judulb.kelK.buka .kelI{background:var(--ac);color:var(--actx)}
 #tSet .judulb.kelK{cursor:pointer;margin:0 0 6px;padding:10px 12px;border-radius:var(--rad);background:var(--pn);border:1px solid var(--ln);gap:12px;-webkit-tap-highlight-color:transparent;transition:background .2s,border-color .2s}
 #tSet .judulb.kelK .kelT{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+#tSet .judulb.kelK .kelJ{display:flex;align-items:center;gap:8px;min-width:0}#tSet .judulb.kelK .kelJ>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tSet .kelTanda{flex:none;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tSet .kelTanda.wr{background:var(--wr2);color:var(--wr)}#tSet .kelTanda.am{background:var(--am2);color:var(--am)}#tSet .kelTanda.ac{background:var(--ac2);color:var(--ac)}
+#tSet .judulb.kelK.buka .kelTanda.ac{background:var(--pn)}
 #tSet .judulb.kelK .kelSub{font-size:12.5px;font-weight:500;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tSet .judulb.kelK .kelP{flex:none;width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:var(--mut);transition:transform .25s var(--ease)}
 #tSet .judulb.kelK.buka{background:var(--ac2);border-color:transparent;margin-top:6px}#tSet .judulb.kelK.buka .kelP{transform:rotate(180deg);color:var(--ac)}
@@ -210,6 +214,8 @@ nav#nav button.on .bg{background:var(--ac2)}
 #pHero .hInfo{display:flex;flex-direction:column;gap:3px;min-width:0;position:relative}
 #pHero .hInfo b{font-size:17px;line-height:1.3}#pHero #hAngka{font-size:14px}#pHero .hInfo>*{overflow-wrap:anywhere;word-break:break-word}#pHero #hJudul,#pHero #hAngka{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}#pLangkah .lk span:not(.tt){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#pCatatan .cat span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 #pHero .hStatus{display:none;margin-top:4px;font-size:12.5px;padding:4px 10px;border-radius:999px;background:var(--am2);color:var(--am);width:max-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pHero .hPulih{margin-top:4px;font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--ac2);color:var(--ac);width:max-content;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kPulih{display:flex;align-items:center;gap:8px;margin:8px 0 2px;padding:8px 10px;border-radius:12px;background:var(--ac2);color:var(--tx);font-size:12.5px;line-height:1.35}.kPulih b{color:var(--ac)}
 #pHero .hAktif{grid-column:1/-1;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px;position:relative;min-height:18px}
 #pHero .hAktif:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ac);margin-right:8px;vertical-align:1px;animation:kilau .9s ease-in-out infinite alternate}
 #pHero.selesai .hAktif:before{display:none}
@@ -675,6 +681,8 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <div class="kartu">
       <b>Bahasa sumber (bahasa asli game)</b><div class="mut kecil" style="margin:2px 0 8px">Otomatis mengenali bahasanya sendiri, termasuk game yang aslinya sudah berbahasa Indonesia. Pilih <b>Indonesia</b> untuk game berbahasa Indonesia: tidak diterjemahkan (kuota AI tidak dipakai), cukup dipoles lewat <b>Poles terjemahan</b>.</div>
       <div class="pilih" id="sumberBhs"><button data-v="otomatis">Otomatis</button><button data-v="Jepang">Jepang</button><button data-v="Inggris">Inggris</button><button data-v="Korea">Korea</button><button data-v="Mandarin">Mandarin</button><button data-v="Spanyol">Spanyol</button><button data-v="Indonesia">Indonesia</button></div>
+      <b style="display:block;margin-top:14px">Slot bahasa di game Unity berbahasa banyak</b><div class="mut kecil" style="margin:2px 0 8px">Untuk game Unity yang punya tabel beberapa bahasa (I2 Localization, Unity Localization, CSV). <b>Sama</b>: terjemahan menggantikan bahasa sumber. Pilih bahasa lain bila bahasa asli ingin tetap utuh: terjemahan ditulis ke slot bahasa itu, lalu di dalam game pilih bahasa tersebut. Baris yang kosong di bahasa sumber otomatis diambil dari bahasa lain.</div>
+      <div class="field"><select id="slotUnity"><option value="">Sama dengan bahasa sumber (bawaan)</option><option value="en">English</option><option value="ja">日本語 (Jepang)</option><option value="zh">中文 (Mandarin)</option><option value="ko">한국어 (Korea)</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option><option value="ru">Русский</option><option value="pt">Português</option><option value="it">Italiano</option></select></div>
     </div>
     <div class="kartu">
       <b>Bahasa tujuan</b><div class="mut kecil" style="margin:2px 0 8px">Hasil terjemahan ditulis dalam bahasa ini. Kamus global dipisah per bahasa supaya tidak tercampur.</div>
@@ -807,7 +815,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="cincin" id="hCincin"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="jalur" cx="60" cy="60" r="52"/><circle class="busur" id="hBusur" cx="60" cy="60" r="52"/></svg>
         <div class="hTengah"><b id="hPersen"></b><span id="hIkon"></span></div></div>
       <div class="hInfo"><b id="hJudul">Menyiapkan…</b><span class="mut" id="hAngka"></span><span class="mut kecil" id="hWaktu"></span>
-        <div class="hStatus" id="hStatus"></div></div>
+        <div class="hStatus" id="hStatus"></div><div class="hPulih" id="hPulih" hidden></div></div>
       <div class="hAktif" id="hAktif"></div>
     </div>
     <div class="kartu" id="pLangkah" style="display:none"></div>
@@ -1027,7 +1035,7 @@ function siapCariSet(){
     kelIsi[i].forEach(e=>e.querySelectorAll(":scope>b,:scope>.kKepala>b,label.sakelar b,:scope>.judul2,:scope>button.li .t>b").forEach(b=>{const t=b.textContent.trim().replace(/\s+/g," ");if(t&&t.length<40&&!lbl.includes(t)&&t!==nama) lbl.push(t)}));
     j.classList.add("kelK");j.setAttribute("role","button");j.tabIndex=0;
     const m=KEL_SET.find(x=>nama.startsWith(x[0]))||[nama,"set",""];
-    j.innerHTML='<span class="kelI" aria-hidden="true">'+ik(m[1],20)+'</span><span class="kelT"><span>'+esc(nama.replace(/ \((RPG Maker MV\/MZ, TyranoScript|Uji main|Google \/ DeepL)\)$/,""))+'</span><span class="kelSub">'+esc(m[2]||lbl.slice(0,4).join(" · "))+'</span></span><span class="kelP" aria-hidden="true">'+ik("bawah",20)+'</span>';
+    j.innerHTML='<span class="kelI" aria-hidden="true">'+ik(m[1],20)+'</span><span class="kelT"><span class="kelJ"><span>'+esc(nama.replace(/ \((RPG Maker MV\/MZ, TyranoScript|Uji main|Google \/ DeepL)\)$/,""))+'</span><span class="kelTanda" hidden></span></span><span class="kelSub">'+esc(m[2]||lbl.slice(0,4).join(" · "))+'</span></span><span class="kelP" aria-hidden="true">'+ik("bawah",20)+'</span>';
     const tekan=()=>{if(inp.value){inp.value="";saring()}bukaKel(kelBuka===i?-1:i,true)};
     j.onclick=tekan;j.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();tekan()}};
   });
@@ -1041,13 +1049,21 @@ function siapCariSet(){
       if(gulir) setTimeout(()=>{const y=judul[i].getBoundingClientRect().top+window.scrollY-70;window.scrollTo({top:Math.max(0,y),behavior:"smooth"})},30)}
   }
   bukaKelSet=bukaKel;kelSetBuka=()=>kelBuka;
+  // tanda status di judul kelompok: masalah penting terlihat walau kelompoknya tertutup
+  const tanda=judul.map(()=>({})),BERAT={wr:3,am:2,ac:1};
+  tandaKelSet=(el,kunci,teks,kelas)=>{const i=kelIsi.findIndex(a=>a.some(e=>e===el||e.contains(el)));if(i<0) return;
+    if(teks) tanda[i][kunci]=[teks,kelas||"am"];else delete tanda[i][kunci];
+    const isi=Object.values(tanda[i]).sort((a,b)=>BERAT[b[1]]-BERAT[a[1]]),t=judul[i].querySelector(".kelTanda");if(!t) return;
+    t.hidden=!isi.length;if(!isi.length) return;
+    t.className="kelTanda "+isi[0][1];t.textContent=isi[0][0]+(isi.length>1?" +"+(isi.length-1):"");
+    judul[i].setAttribute("aria-label",judul[i].querySelector(".kelJ>span").textContent+": "+isi.map(x=>x[0]).join(", "))};
   document.getElementById("tSet").classList.add("kelAktif");
   lompat.querySelectorAll("[data-j]").forEach(b=>b.onclick=()=>{if(inp.value){inp.value="";saring()}bukaKel(+b.dataset.j,true)});
   lipat();
   inp.oninput=()=>{saring();lipat()};
   inp.onkeydown=ev=>{if(ev.key==="Escape"){inp.value="";saring();lipat()}};
 }
-let bukaKelSet=()=>{},kelSetBuka=()=>-1;
+let bukaKelSet=()=>{},kelSetBuka=()=>-1,tandaKelSet=()=>{};
 /** Ikon & ringkasan tiap kelompok Pengaturan (kosong = diambil otomatis dari nama pilihan di dalamnya). */
 const KEL_SET=[["API key","kunci","Gemini · Groq · OpenRouter · penyedia lain"],["Mode terjemahan","terjemah","Cepat · Seimbang · Teliti · Hemat kuota"],
   ["Mesin terjemahan","kilat","Google Translate · DeepL · Google Cloud"],["Tampilan","tune","Mode gelap · Warna aksen · Ukuran huruf"],["Folder","folder","Folder kerja & lokasi game"],
@@ -1151,7 +1167,8 @@ function cekSiap(){
     if(m[2]) m[2].split(",").filter(r=>RUANG[r]).forEach(r=>bukaRuang(r));sambungProses();return}
   S.tumpuk=[];tampil(S.tab);kerangka(S.tab);
   // tampilan dibuat ulang selagi proses berjalan: layar proses dibuka dulu, daftar game dimuat sesudahnya
-  setelahLukis(()=>{sambungProses();setelahLukis(()=>{muatData();if(layarAktif()!=="sProses") render(layarAktif());tampilOnb();tampilBaru();cekPembaruanOtomatis()})});
+  setelahLukis(()=>{sambungProses();setelahLukis(()=>{muatData();if(layarAktif()!=="sProses") render(layarAktif());
+    for(const f of [tampilOnb,tampilBaru,cekPembaruanOtomatis]) try{f()}catch(e){console.error(e)}})});   // satu galat tidak menghentikan yang lain
 }
 /** Proses yang dimulai dari editor (terjemahkan ulang bertanda, uji baris) : tampilkan kemajuannya di sini. */
 function sambungProses(){
@@ -1340,6 +1357,7 @@ function cekLanjutKuota(){
 setInterval(cekLanjutKuota,60000);
 function cekPembaruanOtomatis(){
   setTimeout(cekLanjutKuota,4000);
+  setTimeout(cekCrash,1500);
   UPD=ls("updTerakhir",null);
   if(UPD){const lebih=bandingVersi(UPD.versi,versiKini())>0;UPD.baru=lebih&&!!UPD.aset;UPD.tungguApk=lebih&&!UPD.aset}
   tampilBannerUpdate();
@@ -2483,6 +2501,11 @@ function editCepat(s,g,x){
 }
 
 // ---------------- PENGATURAN ----------------
+/** Hitung mundur kuota: "5 j 12 mnt" sampai epoch (detik), dan jamnya "15.05". Elemen [data-pulih] diperbarui tiap 30 detik. */
+function sisaWaktu(ep){const d=Math.max(0,ep*1000-Date.now());if(d<6e4) return "kurang dari 1 mnt";const t=Math.ceil(d/6e4),h=Math.floor(t/60),m=t%60;return (h?h+" j":"")+(h&&m?" ":"")+(m?m+" mnt":"")}
+function jamPulih(ep){const t=new Date(ep*1000);return String(t.getHours()).padStart(2,"0")+"."+String(t.getMinutes()).padStart(2,"0")}
+function teksPulih(ep,awal){return (awal||"Kuota pulih")+" ±"+sisaWaktu(ep)+" lagi (pukul "+jamPulih(ep)+")"}
+setInterval(()=>{if(document.hidden) return;document.querySelectorAll("[data-pulih]").forEach(e=>{const ep=+e.dataset.pulih;if(ep) e.querySelector("b")?e.querySelector("b").textContent="±"+sisaWaktu(ep):e.textContent=teksPulih(ep,e.dataset.awal)})},30000);
 function fmtRb(n){return n>=1e6?(n/1e6).toFixed(1).replace(".",",")+" jt":n>=1000?Math.round(n/1000)+" rb":String(n)}
 function statusKey(p){
   if(!p) return ["mut","belum dipakai"];
@@ -2502,12 +2525,14 @@ function daftarKey(el,jenis,keys,pakai,ring){
   pakai=pakai||[];
   const st=keys.map((k,i)=>statusKey(pakai[i])),habis=st.filter(x=>x[0]==="wr").length,bisa=keys.length-habis;
   if(ring) $(ring).textContent=keys.length?(keys.length+" key"+(habis?" · "+bisa+" siap, "+habis+" habis/ditolak":" · semua siap")):"";
+  if(ring) $(ring).classList.toggle("wr",!!habis&&!bisa);
   const buka=KEY_TERBUKA[jenis]||keys.length<=3,tampil=buka?keys:keys.slice(0,3);
   let h=tampil.map((k,i)=>{const p=pakai[i],s=st[i],ada=p&&(p.habis_model||[]).length;
     return '<div class="keyb"><span><div class="kBaris"><code>'+esc(k)+'</code><span class="chip '+s[0]+(ada?' ketuk':'')+'"'+(ada?' data-m="'+i+'" role="button" aria-label="Lihat model yang habis"':'')+'>'+esc(s[1])+'</span></div>'+infoPakai(p)+
       (ada?'<div class="kModel" id="km_'+jenis+i+'" hidden>Habis hari ini: '+esc(p.habis_model.map(m=>m.split("/").pop()).join(", "))+'</div>':'')+
       (p&&p.ditolak?'<div class="kModel">'+esc(p.ditolak)+'</div>':'')+
       '</span><button class="ib" data-h="'+i+'" title="Hapus key" aria-label="Hapus key">'+ik("hapus",20)+'</button></div>'}).join("");
+  if(habis&&S.resetKuota) h+='<div class="kPulih" data-pulih="'+S.resetKuota+'">⏳<span>Kuota harian pulih <b>±'+sisaWaktu(S.resetKuota)+'</b> lagi, sekitar pukul '+jamPulih(S.resetKuota)+'. Key lain tetap dipakai selama masih ada.</span></div>';
   if(keys.length>3) h+='<button class="kLebih" data-l="1">'+(buka?"Ringkas daftar":"Tampilkan "+(keys.length-3)+" key lain")+'</button>';
   $(el).innerHTML=keys.length?h:'<div class="mut kecil" style="margin:6px 0">Belum ada key.</div>';
   $(el).querySelectorAll("[data-h]").forEach(b=>b.onclick=async()=>{if(!await tanya("Hapus key ini?",{ok:"Hapus",bahaya:true})) return;try{oct("hapus_key",[jenis,+b.getAttribute("data-h")]);rSet()}catch(e){pesan(e.message)}});
@@ -2516,12 +2541,17 @@ function daftarKey(el,jenis,keys,pakai,ring){
 }
 function rSet(){
   let a;try{a=oct("pengaturan_ai")}catch(e){pesan(e.message);return}
+  S.resetKuota=a.reset_kuota||0;S.statusAi=a;
   const pk=a.pakai||{};daftarKey("dafGemini","gemini",a.gemini,pk.gemini,"rGemini");daftarKey("dafGroq","groq",a.groq,pk.groq,"rGroq");daftarKey("dafOr","openrouter",a.openrouter||[],pk.openrouter,"rOr");
-  const adaKey=a.gemini.length+a.groq.length+(a.openrouter||[]).length>0;$("keyIntro").style.display=adaKey?"none":"";if(!adaKey&&kelSetBuka()<0) bukaKelSet(0,false);
-  [["ambilGemini",a.gemini],["ambilGroq",a.groq],["ambilOr",a.openrouter||[]]].forEach(x=>$(x[0]).classList.toggle("tautan",x[1].length>0));$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");rSumber(a.bahasa_sumber);$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
+  const adaKey=a.gemini.length+a.groq.length+(a.openrouter||[]).length>0;
+  {const semua=["gemini","groq","openrouter"].flatMap(j=>(pk[j]||[]).slice(0,(a[j]||[]).length).concat(Array(Math.max(0,(a[j]||[]).length-(pk[j]||[]).length)).fill(null))),
+     n=semua.length,ditolak=semua.filter(p=>p&&p.ditolak).length,habisN=semua.filter(p=>p&&p.habis&&!p.ditolak).length,ok=n-ditolak-habisN;
+   tandaKelSet($("dafGemini"),"key",!n?"Belum ada key":!ok?"Semua key habis · pulih ±"+sisaWaktu(S.resetKuota):ditolak?ditolak+" key ditolak":habisN?habisN+" dari "+n+" key habis":"",!n||!ok||ditolak?"wr":"am")}$("keyIntro").style.display=adaKey?"none":"";if(!adaKey&&kelSetBuka()<0) bukaKelSet(0,false);
+  [["ambilGemini",a.gemini],["ambilGroq",a.groq],["ambilOr",a.openrouter||[]]].forEach(x=>$(x[0]).classList.toggle("tautan",x[1].length>0));$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");rSumber(a.bahasa_sumber);$("slotUnity").value=a.unity_slot||"";$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
   $("pilUtama").value=a.utama;
   rLain();rMesin();muatOpsiLanjut();
   $("setRoot").textContent=S.root||OCT.root();
+  tandaKelSet($("setNotif"),"notif",OCT.notifAktif&&!OCT.notifAktif()?"Notifikasi mati":"","am");
   $("setNotif").innerHTML=(OCT.notifAktif&&!OCT.notifAktif())?'<div class="pesan am" style="margin:10px 0 0">Notifikasi mati: kemajuan proses di latar belakang tidak terlihat.'+tny("notif")+' <button class="btn" id="setNotifB" style="margin-top:8px">Aktifkan notifikasi</button></div>':"";
   if($("setNotifB")) $("setNotifB").onclick=()=>OCT.aturNotif();
   $("setTentang").innerHTML="NgertiGame "+esc(OCT.versi?OCT.versi():"")+" · penerjemah "+esc(S.info?S.info.versi:"")+"<br>ffmpeg, x264 &amp; libimagequant berlisensi GPL. Kode sumber: repo GitHub aplikasi ini.";
@@ -2542,12 +2572,27 @@ $("pilUtama").onchange=function(){try{oct("atur_penyedia",[this.value]);pesan("P
 $("setCek").onclick=()=>jalankan("cek_ai",null,"Cek koneksi AI");
 $("setMutu").onclick=()=>jalankan("uji_mutu_ai",null,"Uji mutu AI");
 function infoLanjut(){const e=$("lanjutKet");let d=null;try{d=oct("lanjut_kuota_info")}catch(x){}
+  tandaKelSet(e,"lanjut",d&&d.jam?"Tertunda · lanjut ±"+d.jam:"","ac");
   if(!d){e.style.display="none";return}
   e.style.display="";e.innerHTML="Tertunda: <b>"+esc(d.nama)+"</b>, lanjut ±"+esc(d.jam)+' · <a href="#" id="lanjutBatal">batalkan</a>';
   $("lanjutBatal").onclick=ev=>{ev.preventDefault();try{oct("lanjut_kuota_batal");OCT.jadwalLanjut&&OCT.jadwalLanjut()}catch(x){}infoLanjut();pesan("Lanjut otomatis dibatalkan")}}
 $("lanjutOto").onchange=function(){try{oct("atur_lanjut_otomatis",[this.checked]);OCT.jadwalLanjut&&OCT.jadwalLanjut();infoLanjut();pesan(this.checked?"Lanjut otomatis aktif":"Lanjut otomatis mati")}catch(e){pesan(e.message)}};
-$("setLog").onclick=async()=>{pesan("Mengumpulkan log…");
-  try{const r=await octLatar("kirim_log",[OCT.infoHp?JSON.parse(OCT.infoHp()):{}]);const g=OCT.bagikan(r.path);if(g) kabar(g+"\n\n"+r.path)}catch(e){kabar(e.message)}};
+async function kirimLog(){pesan("Mengumpulkan log…");
+  try{const r=await octLatar("kirim_log",[OCT.infoHp?JSON.parse(OCT.infoHp()):{}]);const g=OCT.bagikan(r.path);if(g) kabar(g+"\n\n"+r.path)}catch(e){kabar(e.message)}}
+$("setLog").onclick=kirimLog;
+/** Aplikasi tertutup tiba-tiba di sesi lalu (CatatanCrash.kt mencatatnya): tawarkan kirim catatan, sekali per kejadian. */
+const JENIS_CRASH={aplikasi:"galat aplikasi",native:"crash di kode native",python:"crash di mesin Python",tampilan:"tampilan (WebView) berhenti",
+  macet:"aplikasi tidak merespons",memori:"memori HP penuh",daya:"pemakaian daya berlebihan",gagalmulai:"gagal memulai"};
+async function cekCrash(){
+  if(!ADA||!OCT.crashBaru) return;
+  let d;try{d=JSON.parse(OCT.crashBaru())}catch(e){return}
+  if(!d||!d.baru) return;
+  try{OCT.crashDilihat()}catch(e){}
+  const j=[...new Set(d.daftar||[])].map(x=>JENIS_CRASH[x]||x),hanyaMemori=j.length&&(d.daftar||[]).every(x=>x==="memori"||x==="tampilan");
+  const t=(hanyaMemori?"Aplikasi tadi ditutup sistem (":"Aplikasi tadi tertutup tiba-tiba (")+j.join(", ")+")."+
+    (d.ringkas?"\n\n"+d.ringkas:"")+"\n\nKirim catatannya ke pengembang lewat Kirim log? Isinya log aplikasi tanpa API key.";
+  if(await tanya(t,{ok:"Kirim catatan",batal:"Nanti"})) kirimLog();
+}
 
 // ---- penyedia lain (kompatibel OpenAI) ----
 let PL_CONTOH={};
@@ -2573,6 +2618,8 @@ function rMesin(){
   $("inDeepl").placeholder=m.deepl_key?"Key tersimpan: "+m.deepl_key+" (tempel untuk mengganti)":"Tempel key DeepL (…:fx)";
   $("hapusDeepl").style.display=m.deepl_key?"":"none";$("hapusGkey").style.display=m.google_key?"":"none";
   $("inGkey").placeholder=m.google_key?"Key tersimpan: "+m.google_key+" (tempel untuk mengganti)":"Tempel key Google Cloud";
+  {const j=m.daftar.filter(x=>x.jeda_detik),pn=m.daftar.find(x=>x.id===m.mesin);
+   tandaKelSet($("mStatus"),"mesin",j.length?j[0].nama.split(" (")[0]+" dijeda":pn&&pn.batas&&pn.karakter>=pn.batas?"Batas harian tercapai":"","am")}
   $("mStatus").innerHTML=m.daftar.filter(x=>x.id===m.mesin||x.karakter||x.jeda_detik).map(x=>'<div class="keyb"><span><b>'+esc(x.nama.split(" (")[0])+'</b><br><span class="mut kecil">Hari ini: '+x.karakter.toLocaleString("id-ID")+' / '+x.batas.toLocaleString("id-ID")+' karakter · '+x.req+' permintaan'+
     (x.jeda_detik?'<br><b style="color:var(--wr)">Dijeda '+Math.ceil(x.jeda_detik/60)+' menit lagi</b> ('+esc(x.alasan||"dibatasi")+')':'')+
     (x.id==="deepl"&&m.deepl_key?(m.deepl_akun?'<br><span'+(m.deepl_akun.ok?'':' style="color:var(--wr);font-weight:600"')+'>Akun: '+esc(m.deepl_akun.pesan)+'</span> <button class="btn" data-dp="1" style="min-height:30px;padding:0 8px">Periksa</button>':'<br><span class="mut">Akun DeepL belum diperiksa</span> <button class="btn" data-dp="1" style="min-height:30px;padding:0 8px">Periksa</button>'):'')+(x.siap&&x.id===m.mesin?'<br><b style="color:var(--wr)">'+esc(x.siap)+'</b>':'')+'</span></span>'+
@@ -2602,6 +2649,8 @@ $("hapusDeepl").onclick=()=>hapusKeyMesin("deepl_key","DeepL");
 $("hapusGkey").onclick=()=>hapusKeyMesin("google_key","Google Cloud");
 $("ambilDeepl").onclick=()=>OCT.bukaTautan("https://www.deepl.com/pro-api");
 function rTujuan(v){S.tujuan=v;$("tujuanBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===v))}
+$("slotUnity").onchange=function(){try{const r=oct("atur_slot_unity",[this.value]);this.value=r.unity_slot;
+  pesan(r.unity_slot?"Terjemahan Unity ditulis ke slot "+this.options[this.selectedIndex].text+" (Ambil teks ulang)":"Terjemahan Unity menggantikan bahasa sumber")}catch(e){pesan(e.message)}};
 function rSumber(v){$("sumberBhs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===(v||"otomatis")))}
 $("sumberBhs").querySelectorAll("button").forEach(b=>b.onclick=()=>{const v=b.getAttribute("data-v");
   try{oct("atur_bahasa_sumber",[v]);rSumber(v);pesan(v==="Indonesia"?"Bahasa sumber Indonesia: game hanya dipoles, tidak diterjemahkan":"Bahasa sumber: "+v)}catch(e){pesan(e.message)}});
@@ -2966,7 +3015,7 @@ function mmss(d){if(d==null) return "--:--";d=Math.max(0,Math.round(d));const j=
 const KELILING=326.7;
 /** Path panjang diringkas jadi nama file saja di tampilan ringkas (log lengkap tetap utuh di detail proses). */
 const pendek=t=>String(t==null?"":t).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/]+){2,}[\\/]([^\s\\/]+)/g,"…/$1");
-let pantauN=0,langkah=[],catatan=[],aktifTeks="",heroKotor=false,adaProgres=false,hasilAkhir="";
+let pantauN=0,langkah=[],catatan=[],aktifTeks="",heroKotor=false,adaProgres=false,hasilAkhir="",kuotaHabis=false;
 const CAT_WR=/^\s*\[(ERROR|galat|Batch gagal|Key ditolak)\]|GAGAL|habis di semua/i,CAT_AM=/^\s*\[(!|Peringatan|SKIP|VERIFIKASI[^\]]*)\]/i;
 function tambahCat(j,x){const t=pendek(x).replace(/^\s*\[[^\]]{1,24}\]\s*/,"").trim().slice(0,220);
   if(!t||catatan.some(c=>c[1]===t)) return;catatan.push([j,t]);if(catatan.length>40) catatan.shift()}
@@ -2975,6 +3024,7 @@ function pantau(){
   const tetap=garis.length-1;
   for(let i=pantauN;i<tetap;i++){const x=garis[i];if(!x||x==="\u0000"||SEMBUNYI.test(x)) continue;
     if(/^■ /.test(x)){langkah.push(pendek(x.slice(2).trim()));continue}
+    if(/\[Kuota habis\]|kuota harian habis|kuota HARIAN habis/i.test(x)) kuotaHabis=true;
     if(CAT_WR.test(x)) tambahCat("wr",x);else if(CAT_AM.test(x)) tambahCat("am",x);
     if(!/^==/.test(x)&&x.trim()) aktifTeks=x.trim()}
   pantauN=tetap;
@@ -2993,6 +3043,9 @@ function lukisHero(){
     for(let i=mulai;i<n;i++){const akhir=i===n-1,kls=akhir?(jalan?"aktif":hasilAkhir==="gagal"?"gagal":"selesai"):"selesai";
       h+='<div class="lk '+kls+(akhir&&L._n!==n?' baru':'')+'"><span class="tt">'+(kls==="aktif"?i+1:kls==="gagal"?"!":"✓")+'</span><span>'+esc(langkah[i])+'</span></div>'}
     if(L._h!==h.replace(/ baru/g,"")){L._h=h.replace(/ baru/g,"");L.innerHTML=h;L._n=n}}
+  const hp=$("hPulih");
+  if(jalan&&kuotaHabis&&S.resetKuota){hp.hidden=false;hp.dataset.pulih=S.resetKuota;hp.dataset.awal="Sebagian kuota habis · pulih";if(!hp.textContent) hp.textContent=teksPulih(S.resetKuota,hp.dataset.awal)}
+  else if(jalan) hp.hidden=true;
   const C=$("pCatatan"),tc=catatan.slice(-3);
   let hc=tc.map((c,i)=>'<div class="cat '+c[0]+'"><i>'+(c[0]==="wr"?"✕":"!")+'</i><span>'+esc(c[1])+'</span></div>').join("");
   if(catatan.length>3) hc+='<div class="mut kecil" style="margin:-2px 4px 10px">+'+(catatan.length-3)+' catatan lain di detail proses</div>';
@@ -3002,7 +3055,8 @@ function lukisHero(){
 function heroAwal(judul){
   const H=$("pHero");H.className="kartu";$("hCincin").classList.add("putar");$("hBusur").style.strokeDashoffset="";
   $("hPersen").textContent="";$("hIkon").innerHTML="";$("hJudul").textContent=judul||"Menyiapkan…";$("hAngka").textContent="";$("hWaktu").textContent="";
-  $("hStatus").style.display="none";pantauN=0;langkah=[];catatan=[];aktifTeks="";adaProgres=false;hasilAkhir="";
+  $("hStatus").style.display="none";pantauN=0;langkah=[];catatan=[];aktifTeks="";adaProgres=false;hasilAkhir="";kuotaHabis=false;
+  const hp0=$("hPulih");hp0.hidden=true;hp0.textContent="";delete hp0.dataset.pulih;
   $("pLangkah")._h=$("pCatatan")._h=null;$("pLangkah")._n=0;$("pCatatan")._n=0;heroKotor=true;lukisHero();
 }
 function heroAkhir(j){
@@ -3011,9 +3065,15 @@ function heroAkhir(j){
   else if(!adaProgres) $("hBusur").style.strokeDashoffset=String(KELILING);
   $("hPersen").textContent="";$("hIkon").innerHTML=IKON_P[j];$("hStatus").style.display="none";
   $("hJudul").textContent=j==="ok"?"Selesai":j==="henti"?"Dihentikan":"Ada masalah";
+  let lk=null;try{lk=oct("lanjut_kuota_info")}catch(e){}
+  const hp=$("hPulih");
+  if(lk&&lk.waktu&&lk.waktu*1000>Date.now()-6e4&&(kuotaHabis||j!=="ok")){hp.hidden=false;hp.dataset.pulih=lk.waktu;hp.dataset.awal="Lanjut otomatis";hp.textContent=teksPulih(lk.waktu,"Lanjut otomatis")}
+  else if(kuotaHabis&&S.resetKuota){hp.hidden=false;hp.dataset.pulih=S.resetKuota;hp.dataset.awal="Kuota pulih";hp.textContent=teksPulih(S.resetKuota)}
+  else hp.hidden=true;
   heroKotor=true;lukisHero();
 }
 function kartuProgres(r){
+  if(r.reset_kuota) S.resetKuota=r.reset_kuota;
   const p=r.progres,c=$("hCincin");
   adaProgres=!!p;
   if(!p){if(jalan&&!c.classList.contains("putar")){c.classList.add("putar");$("hBusur").style.strokeDashoffset="";$("hPersen").textContent="";$("hAngka").textContent="";$("hWaktu").textContent=""}

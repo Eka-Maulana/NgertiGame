@@ -67,6 +67,36 @@ def _catat_waktu(nama, dt):
     w["maks"] = round(max(w["maks"], dt), 3)
 
 
+_FAULT = [None]
+
+
+def dir_crash():
+    """Folder catatan crash aplikasi Android (filesDir/crash, ditulis CatatanCrash.kt) atau None di luar Android."""
+    try:
+        from java import jclass
+        d = os.path.join(str(jclass("com.chaquo.python.Python").getPlatform().getApplication().getFilesDir().getAbsolutePath()), "crash")
+        os.makedirs(d, exist_ok=True)
+        return d
+    except Exception:
+        return None
+
+
+def _pasang_faulthandler():
+    """Crash di modul native Python (segfault, abort) ditulis ke crash/python_fault.log; saat aplikasi dibuka lagi
+    CatatanCrash.kt memindahkannya jadi catatan crash dan pengguna ditawari mengirimnya."""
+    if _FAULT[0] is not None:
+        return
+    d = dir_crash()
+    if not d:
+        return
+    try:
+        import faulthandler
+        _FAULT[0] = open(os.path.join(d, "python_fault.log"), "a", buffering=1)
+        faulthandler.enable(file=_FAULT[0], all_threads=True)
+    except Exception:
+        _FAULT[0] = False
+
+
 def siapkan(root, dir_bin="", penanda=None):
     """Dipanggil sekali saat aplikasi dibuka (dan saat folder kerja diganti)."""
     global P, _ROOT, _ROOT_LAMA
@@ -87,6 +117,7 @@ def siapkan(root, dir_bin="", penanda=None):
         os.makedirs(tempfile.tempdir, exist_ok=True)
     except Exception:
         pass
+    _pasang_faulthandler()
     t0 = time.time()
     if P is not None and _proses_jalan() and _ROOT_LAMA == _ROOT:
         # Tampilan aplikasi dibuat ulang (mis. Android menutupnya saat di latar) sementara terjemahan masih berjalan:
@@ -228,6 +259,17 @@ def atur_bahasa_sumber(v):
     return {"bahasa_sumber": P.SET["bahasa_sumber"]}
 
 
+_SLOT_UNITY = ("", "en", "ja", "zh", "ko", "fr", "de", "es", "ru", "pt", "it")
+
+
+def atur_slot_unity(v):
+    """Game Unity berbahasa banyak: slot bahasa yang ditulisi terjemahan ("" = slot bahasa sumber, seperti dulu)."""
+    v = str(v or "").strip().lower()
+    P.SET["unity_slot_bahasa"] = v if v in _SLOT_UNITY else ""
+    P.simpan_pengaturan()
+    return {"unity_slot": P.SET["unity_slot_bahasa"]}
+
+
 def atur_bahasa_tujuan(v):
     P.SET["bahasa_tujuan"] = "Inggris" if str(v).lower() in ("inggris", "english", "en") else "Indonesia"
     P.simpan_pengaturan()
@@ -257,9 +299,11 @@ def pengaturan_ai():
             "or_gratis": bool(S.get("openrouter_gratis", True)),
             "hemat_daya": bool(S.get("hemat_daya", True)),
             "sapaan": bool(S.get("pertahankan_sapaan", True)), "bahasa_tujuan": P.bahasa_tujuan(), "bahasa_sumber": S.get("bahasa_sumber", "otomatis"),
+            "unity_slot": S.get("unity_slot_bahasa", ""),
             "lanjut_otomatis": bool(S.get("lanjut_otomatis", True)),
             "utama": S.get("penyedia_utama", "gemini"),
-            "lain": len(S.get("penyedia_lain", []))}
+            "lain": len(S.get("penyedia_lain", [])),
+            "reset_kuota": P.waktu_reset_kuota()}
 
 
 def tambah_key(jenis, key):
@@ -1278,6 +1322,7 @@ def ambil():
         if K.selesai:
             K.diambil.set()
         return {"teks": teks, "tanya": K.tanya, "selesai": K.selesai, "progres": K.progres, "status": K.status,
+                "reset_kuota": P.waktu_reset_kuota(),
                 "id": K.nomor, "judul": K.judul, "antre": [x["judul"] for x in K.antre],
                 "lanjut": K.selesai and bool(K.antre) and not K.batal,
                 "hasil": K.hasil if K.selesai else None,
@@ -1775,6 +1820,14 @@ def kirim_log(info_hp=None):
             pass
         for _, g, e in sorted(logs, reverse=True)[:5]:
             z.writestr(f"game/{g}/error.log", sensor(P._baca(e, encoding="utf-8", errors="replace")[-100000:]))
+        d = dir_crash()                                    # catatan crash dari CatatanCrash.kt (terbaru dulu)
+        if d:
+            try:
+                cr = sorted((os.path.join(d, f) for f in os.listdir(d) if f.endswith(".txt")), key=os.path.getmtime, reverse=True)
+                for f in cr[:8]:
+                    z.writestr("crash/" + os.path.basename(f), sensor(P._baca(f, encoding="utf-8", errors="replace")[-200000:]))
+            except OSError:
+                pass
         try:
             _laporan_game_terakhir(z, sensor)
         except Exception:
@@ -3271,7 +3324,7 @@ _BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "p
           "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ai_pilah_lupakan": ai_pilah_lupakan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "deepl_periksa": deepl_periksa, "penyedia_lain_daftar": penyedia_lain_daftar,
-          "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "atur_bahasa_sumber": atur_bahasa_sumber, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
+          "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "atur_bahasa_sumber": atur_bahasa_sumber, "atur_slot_unity": atur_slot_unity, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
           "gbr_daftar": gbr_daftar, "gbr_pratinjau": gbr_pratinjau, "gbr_ubah": gbr_ubah, "gbr_reset": gbr_reset, "gbr_hapus": gbr_hapus,
           "aktivitas_data": aktivitas_data, "aktivitas_hapus_riwayat": aktivitas_hapus_riwayat, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
           "pj_ekspor_folder": pj_ekspor_folder, "pj_ganti": pj_ganti, "pj_batal": pj_batal, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,

@@ -697,6 +697,34 @@ def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None):
     return "\n".join(kepala + [jadi] + ekor)
 
 
+def kag_info_pratinjau(pr, entries):
+    """Ukuran kotak dialog KAG untuk 🖼 Pratinjau dialog di editor: angka yang sama dengan kag_bungkus saat Inject.
+    Pemisah halaman dibaca dari Inject terakhir (kag_kotak.json) atau dari teks asli; tidak membuka arsip .xp3."""
+    mode = SET.get("mode_bungkus", "otomatis")
+    if mode == "mati":
+        return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": None, "mati": True}
+    uk = kag_ukuran_kotak(entries)
+    if mode == "tetap" and int(SET.get("lebar_bungkus", 0) or 0) > 0:
+        uk = (int(SET["lebar_bungkus"]) * 0.5, uk[1] if uk else 0)
+    pisah = None
+    try:
+        f = os.path.join(pr.kerja, "kag_kotak.json")
+        if os.path.exists(f):
+            pisah = (baca_json(f) or {}).get("pisah")
+    except Exception:
+        pisah = None
+    if not pisah:
+        hit = Counter()
+        for e in entries[:4000]:
+            t = str(e.get("original", "")).lower()
+            hit["[p][cm]"] += len(re.findall(r"\[p\]\s*\[cm\]", t))
+            hit["[p][er]"] += len(re.findall(r"\[p\]\s*\[er\]", t))
+        pisah = hit.most_common(1)[0][0] if hit and hit.most_common(1)[0][1] else None
+    if not uk:
+        return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": pisah}
+    return {"gaya": "kag", "lebar_em": round(uk[0] * 0.9, 2), "baris": uk[1], "pisah": pisah}
+
+
 def kag_bungkus(entries, sumber):
     """-> (entries, info). Salinan entri dialog .ks yang terjemahannya dibungkus ulang; data terjemahan tidak diubah."""
     if SET.get("mode_bungkus", "otomatis") == "mati":
@@ -725,6 +753,11 @@ def kiri_inject(pr, entries, lap):
     sumber = kiri_sumber(pr)
     try:
         entries, info = kag_bungkus(entries, sumber)
+        if info:                                    # untuk 🖼 Pratinjau dialog di editor (pemisah halaman game)
+            try:
+                tulis_atomik(os.path.join(pr.kerja, "kag_kotak.json"), json.dumps(info).encode("utf-8"))
+            except OSError:
+                pass
         if info and info["dibungkus"]:
             print(f"  Baris dialog dibungkus per kata: {info['dibungkus']} pesan (lebar kotak ±{info['lebar_em']} huruf "
                   f"lebar, {info['baris']} baris per halaman" +

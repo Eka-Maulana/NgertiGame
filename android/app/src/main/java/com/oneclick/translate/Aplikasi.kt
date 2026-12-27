@@ -12,6 +12,7 @@ class Aplikasi : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CatatanCrash.pasang(this)          // sebelum Python: jejak crash sesi lalu dipindahkan dulu
         if (!Python.isStarted()) Python.start(AndroidPlatform(this))
     }
 }

@@ -208,6 +208,16 @@ class Jembatan(private val a: MainActivity) {
         a.runOnUiThread { Toast.makeText(a, teks, Toast.LENGTH_SHORT).show() }
     }
 
+    /** Catatan crash yang belum dilihat (JSON {baru, ringkas, daftar}) dan folder catatannya (untuk Kirim log). */
+    @JavascriptInterface
+    fun crashBaru(): String = CatatanCrash.baru(a)
+
+    @JavascriptInterface
+    fun crashDilihat() = CatatanCrash.dilihat(a)
+
+    @JavascriptInterface
+    fun dirCrash(): String = CatatanCrash.dir(a).absolutePath
+
     @JavascriptInterface
     fun versiAndroid(): Int = Build.VERSION.SDK_INT
 
