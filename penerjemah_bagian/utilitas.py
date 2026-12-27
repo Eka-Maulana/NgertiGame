@@ -415,7 +415,10 @@ AKSARA_LAIN = re.compile(r"[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff
 HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 KANA = re.compile(r"[\u3040-\u30ff\uff66-\uff9f]")
 # huruf Han bentuk sederhana yang tidak dipakai dalam tulisan Jepang: penanda kuat teks Mandarin
-ZH_SEDERHANA = re.compile("[们这说吗么对还让给门问间时个过动开关见觉样现话谁听东车长鸟马]")
+ZH_SEDERHANA = re.compile("[们这说吗么对还让给门问间时个过动开关见觉样现话谁听东车长鸟马获经验击级战发应务选择设请输读认识记录"
+                          "进运远难欢乐书买卖钱银铁闭页题颜风飞线红绿蓝结统续终节杀伤场敌无爱变总报华业产头实师从岁]")
+# kanji bentuk Jepang (shinjitai) yang tidak dipakai di Mandarin sederhana maupun tradisional
+JP_KHAS = re.compile("[戦闘図駅広気経験売読単変楽様薬鉄発県圧辺歳帰応窓択訳続観桜沢浜児労効価両悪処拠検険権総稲弾頼撃値剣雑隣黒亜亀竜姫嬢関]")
 # Huruf Cina tradisional (繁體) yang di Jepang ditulis lain (們/这 -> -, 說 -> 説, 會 -> 会, 對 -> 対, 氣 -> 気) dan partikel
 # khas Mandarin (嗎 呢 啊 喔 嘛 妳 咱). Dulu kalimat Cina tradisional tanpa kana dianggap Jepang dan ikut diterjemahkan
 # di game Jepang (nama tokoh pun dieja pinyin: 天野 -> Tianye).

@@ -61,12 +61,33 @@ _RE_DLM_KURUNG = re.compile(r"\([^()]*\)|（[^（）]*）|『[^『』]*』|【[^
 _RE_HIRAGANA = re.compile(r"[\u3041-\u309f]")
 
 
+_RE_KUTIP_CJK = re.compile(r"「[^「」]*」|『[^『』]*』|（[^（）]*）|\([^()]*\)")
+
+
+def _zh_berkana(t):
+    """Kalimat Mandarin yang hanya diselipi kana: nama katakana (我叫サクラ) atau kutipan Jepang (她說：「さようなら」).
+    Di luar kutipan tidak ada hiragana (partikel Jepang) dan ada huruf khas Mandarin."""
+    luar = _RE_KUTIP_CJK.sub(" ", t)
+    if not JP.search(luar):
+        luar = t                       # seluruh baris dalam kutipan: 「小雪、行くぞ」 dinilai utuh
+    if _RE_HIRAGANA.search(luar):
+        return False
+    if ZH_SEDERHANA.search(luar):
+        return True
+    return any(c not in "誰給還個過" for c in ZH_TRADISIONAL.findall(luar))
+
+
 def _latin_dominan(t):
     """Kalimat berhuruf Latin yang hanya diselipi tanda/istilah Jepang, Mandarin, atau Korea (ー ・ 「」, nama
-    katakana/Han/Hangul, biasanya dalam kurung). Hiragana di luar kurung (partikel: だよ, する, の) berarti kalimat
-    Jepang yang memakai kata Inggris, bukan sebaliknya."""
+    katakana/Han/Hangul dalam kurung, kutipan 「ありがとう」). Hiragana di luar kurung (partikel: だよ, する, の) berarti
+    kalimat Jepang yang memakai kata Inggris, bukan sebaliknya."""
     kata = _RE_KATA_LATIN.findall(t)
-    if len(kata) < 3 or _RE_HIRAGANA.search(_RE_DLM_KURUNG.sub(" ", t)):
+    if len(kata) < 3:
+        return False
+    luar = _RE_KUTIP_CJK.sub(" ", t)
+    if len(_RE_KATA_LATIN.findall(luar)) >= 3 and not _RE_INTI_CJK.search(luar):
+        return True                    # Minji (민지) said 「ありがとう」 to Sakura.: di luar kutipan semuanya Latin
+    if _RE_HIRAGANA.search(_RE_DLM_KURUNG.sub(" ", t)):
         return False
     return sum(map(len, kata)) >= 2 * max(1, len(_RE_INTI_CJK.findall(t)))
 
@@ -114,11 +135,16 @@ def deteksi_bahasa_teks(teks):
         # rilis Inggris dari game Jepang: kurung 「」, tanda panjang ー, atau satu istilah katakana di kalimat Inggris
         # dulu membuat seluruh kalimat dianggap Jepang (lalu ditandai 'bahasa lain' bila bahasa sumber Inggris)
         t = HANGUL.sub(" ", JP.sub(" ", t))       # juga nama Korea dalam kurung: "Hey, Minji (민지)!"
+    luar = _RE_KUTIP_CJK.sub(" ", t)
+    if HANGUL.search(luar) and not KANA.search(luar):
+        return "Korea"                 # 사쿠라(さくら)야: nama Jepang dalam kurung di kalimat Korea
     if KANA.search(t):
-        return "Jepang"
+        return "Mandarin" if _zh_berkana(t) else "Jepang"
     if HANGUL.search(t):
         return "Korea"
     if JP.search(t):
+        if JP_KHAS.search(t) and not ZH_SEDERHANA.search(t):
+            return "Jepang"            # 戦闘, 経験値, 気: bentuk kanji Jepang, bukan Mandarin
         if SET.get("bahasa_sumber") == "Mandarin" or ZH_SEDERHANA.search(t):
             return "Mandarin"
         han = len(JP.findall(t))

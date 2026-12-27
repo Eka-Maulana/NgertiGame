@@ -133,8 +133,64 @@ for src, game, dijaga in [("Inggris", None, True), ("Spanyol", None, True), ("Je
     for t in JEPANG_LATIN:
         assert P._RE_RUN_ASING.search(P.lindungi_tl(t, _pola)[0]), ("kalimat Jepang tetap diterjemahkan", src, t)
 P._BAHASA_GAME[0] = None
+# campuran Mandarin + Jepang
+P.SET["bahasa_sumber"] = "Jepang"
+for t in ["サクラ说：你好，我们走吧！", "我叫サクラ，你呢？", "她說：「さようなら」", "获得经验值100点", "攻击力提升", "「天野」对你说了什么？"]:
+    assert P.deteksi_bahasa_teks(t) == "Mandarin", (t, P.deteksi_bahasa_teks(t))
+for src in ("Jepang", "Mandarin"):
+    P.SET["bahasa_sumber"] = src
+    for t in ["天野さん、おはよう！", "経験値を手に入れた。", "アイテム入手", "「小雪、行くぞ」", "攻撃力アップ", "戦闘開始",
+              "「你好」って中国語で何て言うの？", "個人情報の取り扱いについて"]:
+        assert P.deteksi_bahasa_teks(t) == "Jepang", (src, t, P.deteksi_bahasa_teks(t))
+P.SET["bahasa_sumber"] = "otomatis"
 P.SET["bahasa_sumber"] = "otomatis"
 print("  ok: istilah Jepang/katakana di kalimat Inggris dibiarkan persis (tidak dilatinkan AI, tidak ditandai salah)")
 P.SET["bahasa_sumber"] = "otomatis"
 print("  ok: kalimat Inggris berkurung 「」/ー/istilah katakana tetap Inggris (diterjemahkan, tampil di Belum diterjemahkan)")
+# simulasi semua pilihan bahasa sumber di aplikasi x kalimat campuran 2-3 bahasa (aplikasi menyalakan saring_bahasa bila
+# bahasa sumber dipilih). T = diterjemahkan seluruhnya, J = diterjemahkan dengan istilah asing dibiarkan apa adanya,
+# - = dibiarkan (bukan bahasa sumber), P = game sudah bahasa Indonesia (cukup dipoles)
+_pola2 = P.re.compile(r"\[[^\]]*\]")
+SET_APP = [("otomatis", "Jepang"), ("otomatis", "Inggris"), ("Jepang", None), ("Inggris", None), ("Korea", None),
+           ("Mandarin", None), ("Spanyol", None), ("Indonesia", None)]
+HARAP = [("Hey, Young Wife (ワカヅマオメコ)! Get a grip.",               "TJ-J---P"),
+         ("Lin Feng (林风): What are you doing here?",                  "TJ-J---P"),
+         ("Hey, Minji (민지)! Where are you going?",                    "TJ-J---P"),
+         ("¿Qué haces aquí, Tanaka-san (田中さん)? No entiendo nada.",    "TJ----JP"),
+         ("Hola amigo, ¿cómo estás? Vamos a la fiesta, let's go!",     "TT----TP"),
+         ("Game Over だよ、Retry する?",                                 "TTT----P"),
+         ("「你好」って中国語で何て言うの？",                                  "TTT----P"),
+         ("我叫サクラ，你呢？",                                            "TT---T-P"),
+         ("OK，我们走吧！",                                               "TT---T-P"),
+         ("민지야, 어디 가? OK, let's go!",                               "TT--T--P"),
+         ("사쿠라(さくら)야, 오늘 뭐 해?",                                    "TT--T--P"),
+         ("Sakura (さくら) and Lin Feng (林风) are waiting for you.",     "TJ-J---P"),
+         ("Minji (민지) said 「ありがとう」 to Sakura.",                    "TJ-J---P"),
+         ("サクラ说：Let's go! 我们走吧",                                   "TT---T-P"),
+         ("天野さん、おはよう！",                                            "TTT----P"),
+         ("你在这里做什么？",                                              "TT---T-P"),
+         ("민지야, 어디 가?",                                             "TT--T--P"),
+         ("Where are you going tonight?",                             "TT-T---P"),
+         ("¿Adónde vas esta noche?",                                  "TT----TP")]
+
+
+def _keputusan(o, src, game):
+    P.SET["bahasa_sumber"], P.SET["saring_bahasa"], P._BAHASA_GAME[0] = src, src != "otomatis", game
+    bahasa = game if src == "otomatis" else src
+    if bahasa == "Indonesia":
+        return "P"
+    if P.SET["saring_bahasa"] and bahasa in P.BAHASA_SUMBER and P.jelas_bukan_sumber(P.lindungi(o, _pola2)[0], bahasa):
+        return "-"
+    m, d = P.lindungi_tl(o, _pola2)
+    return "J" if any(P._RE_RUN_ASING.fullmatch(x) for x in d) else "T"
+
+
+salah = []
+for t, harap in HARAP:
+    dapat = "".join(_keputusan(t, s_, g_) for s_, g_ in SET_APP)
+    if dapat != harap:
+        salah.append((t, harap, dapat))
+assert not salah, salah
+P.SET["bahasa_sumber"], P.SET["saring_bahasa"], P._BAHASA_GAME[0] = "otomatis", False, None
+print("  ok: simulasi 8 pilihan bahasa sumber x 19 kalimat campuran 2-3 bahasa sesuai harapan")
 print("LULUS tes_bahasa_sumber")
