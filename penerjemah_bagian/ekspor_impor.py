@@ -403,7 +403,7 @@ def ulang_bermasalah(pr, pilih=None):
         print("Tidak ada baris terpilih.")
         return 0
     print(f"{len(ids)} baris akan diterjemahkan ulang; baris lain tidak disentuh. Kalau gagal, terjemahan lama tetap dipakai.")
-    terjemah(pr, paksa=set(ids), alasan=ids)
+    terjemah_ulang_dicatat(pr, list(ids), ids)
     return len(ids)
 
 

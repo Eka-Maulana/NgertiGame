@@ -241,6 +241,21 @@ function tampilMutu(s,d){
   let h=d.bermasalah?'<div class="pesan am"><b>'+d.bermasalah+'</b> dari '+d.jumlah+' kalimat perlu dicek. Buka kelompok di bawah, lalu <b>ketuk kalimat</b> untuk membetulkannya langsung.'+tny("cepat")+'</div>'
     :'<div class="pesan ok"><b>Semua baik ✓</b> Tidak ada masalah yang terdeteksi pada '+d.jumlah+' kalimat.</div>';
   if(!d.istilah) h+='<div class="mut kecil" style="margin:-4px 2px 12px">Tips: isi <b>Istilah wajib</b> agar nama tokoh juga ikut dicek.</div>';
+  /* hasil Terjemahkan ulang terakhir: ditampilkan dulu (sebelum → sesudah), termasuk yang tidak berubah */
+  const u=d.ulang;
+  if(u&&u.item&&u.item.length){
+    const lbl={sama:["wr","tidak berubah"],masih:["am","berubah, masih perlu dicek"],lolos:["ok","berubah, lolos cek"],dikembalikan:["mut","dikembalikan ke yang lama"]};
+    h+='<details class="kartu" id="mUlang" open><summary><span class="t"><b>Hasil terjemahan ulang</b><div class="mut kecil">'+
+      u.lolos+' berubah &amp; lolos · '+u.masih+' masih perlu dicek · '+u.sama+' tidak berubah ('+esc(u.waktu)+')</div></span>'+ik("kanan",18)+'</summary><div class="isi">'+
+      (u.sama?'<div class="pesan am kecil" style="margin-bottom:8px">'+u.sama+' kalimat tidak berubah (AI gagal atau hasilnya sama). Ketuk untuk membetulkan sendiri.</div>':'')+
+      u.item.map((x,i)=>{const l=lbl[x.status]||lbl.sama;return '<div class="mbar" data-ui="'+i+'"><div class="o">'+esc(x.asli)+'</div>'+
+        (x.status==="sama"||x.status==="dikembalikan"?'<div class="tl">= '+esc(x.sesudah||"(kosong)")+'</div>':
+          '<div class="mut kecil" style="text-decoration:line-through">'+esc(x.sebelum||"(kosong)")+'</div><div class="tl">→ '+esc(x.sesudah||"(kosong)")+'</div>')+
+        '<div class="c"><span class="lenc '+l[0]+'">'+l[1]+'</span>'+(x.masalah&&x.masalah.length?' '+esc(x.masalah.join(", ")):'')+'</div>'+
+        (x.status==="lolos"||x.status==="masih"?'<button class="btn kecil" data-ulama="'+i+'" style="margin-top:6px">Pakai yang lama</button>':'')+'</div>'}).join("")+
+      (u.jumlah>u.item.length?'<div class="mut kecil" style="padding-top:8px">…dan '+(u.jumlah-u.item.length)+' lainnya.</div>':'')+
+      '<button class="btn lebar" id="mUlangTutup" style="margin-top:8px">Sudah dicek, sembunyikan</button></div></details>';
+  }
   d.kelompok.forEach((g,gi)=>{
     h+='<details class="kartu mkel'+(g.kode==="kode"?" wr":"")+'" data-kk="'+esc(g.kode)+'"'+(d.kelompok.length===1||(S.mutuBuka||{})[g.kode]?" open":"")+'><summary><span class="n">'+g.jumlah+'</span><span class="t"><b>'+esc(g.judul)+'</b><div class="mut kecil">'+esc(g.ket)+'</div></span>'+ik("kanan",18)+'</summary><div class="isi">'+
       (ulang(g.kode)?'<button class="btn lebar" data-ulang="'+esc(g.kode)+'" style="margin-bottom:6px">'+ik("kilat",18)+'Terjemahkan ulang '+g.jumlah+' kalimat ini dengan AI</button>':'')+
@@ -278,6 +293,14 @@ function tampilMutu(s,d){
   $("rIsi").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const gi=+b.getAttribute("data-g");
     if(mode[gi]){const c=b.querySelector(".mcek");c.checked=!c.checked;barPilih(gi);return}
     const g=d.kelompok[gi];editCepat(s,g,g.item[+b.getAttribute("data-i")])});
+  if(u&&$("mUlang")){
+    const gU={kode:"ulang",judul:"Hasil terjemahan ulang"};
+    $("rIsi").querySelectorAll("[data-ui]").forEach(b=>b.onclick=()=>{const x=u.item[+b.getAttribute("data-ui")];editCepat(s,gU,Object.assign({},x,{tl:x.sesudah}))});
+    $("rIsi").querySelectorAll("[data-ulama]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();const x=u.item[+b.getAttribute("data-ulama")];
+      let r;try{r=oct("mutu_ulang_lama",[S.game,x.id])}catch(e){kabar(e.message);return}
+      pesan(r.berubah?"Terjemahan lama dipakai lagi. Jalankan langkah 3 agar masuk ke game.":"Tidak ada perubahan");rRuang()});
+    $("mUlangTutup").onclick=()=>{try{oct("mutu_ulang_tutup",[S.game])}catch(e){kabar(e.message);return}rRuang()};
+  }
   $("rIsi").querySelectorAll("[data-ulang]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();const k=b.getAttribute("data-ulang");jalankan("istilah",[S.game,"5",[k]],"Terjemahkan ulang: "+d.kelompok.find(g=>g.kode===k).judul)});
   $("rIsi").querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{
     const p=b.getAttribute("data-p");

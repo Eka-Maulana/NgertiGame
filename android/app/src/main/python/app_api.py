@@ -2085,7 +2085,21 @@ def mutu_data(folder):
     if not h:
         raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
     h["teks"] = pr.dir_teks
+    u = P.baca_hasil_ulang(pr)
+    h["ulang"] = u if u and not u.get("dilihat") else None
     return h
+
+
+def mutu_ulang_tutup(folder):
+    """Cek mutu: kartu hasil terjemahan ulang terakhir sudah dilihat (tidak ditampilkan lagi)."""
+    P.baca_hasil_ulang(_pr_data(folder), tandai_dilihat=True)
+    return True
+
+
+def mutu_ulang_lama(folder, eid):
+    """Cek mutu: kalimat dari hasil terjemahan ulang dikembalikan ke terjemahan sebelumnya."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return P.hasil_ulang_kembalikan(_pr_data(folder), eid)
 
 
 def mutu_biarkan(folder, ids):
@@ -3335,7 +3349,7 @@ _BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "p
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
           "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
-          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "mutu_biarkan": mutu_biarkan, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
+          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "mutu_biarkan": mutu_biarkan, "mutu_ulang_tutup": mutu_ulang_tutup, "mutu_ulang_lama": mutu_ulang_lama, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 

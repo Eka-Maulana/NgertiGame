@@ -564,4 +564,45 @@ P.SET["poles_baris_manual"] = True
 assert P.baris_dipoles(e_man, False)
 P.SET["poles_baris_manual"] = False
 ok("Poles: hasil yang menambah peringatan Cek mutu ditolak, baris yang sudah dibetulkan sendiri tidak dipoles")
+# Cek mutu: hasil Terjemahkan ulang dicatat per kalimat (sebelum/sesudah), yang tidak berubah ikut terlihat
+pr_u = game_kag("GameUlangMutu", [f"「話{n}だよ」[p]" for n in range(4)])
+data_u = P.muat_entries(pr_u)
+dlg_u = [i for i, e in enumerate(data_u["entries"]) if e.get("kind") == "dialog"]
+for n, i in enumerate(dlg_u):
+    data_u["entries"][i]["translation"] = f"「Cerita {n} よ」[p]"                # sisa huruf Jepang: bermasalah
+P.simpan_teks(pr_u, data_u)
+lama_t = P.terjemah
+
+
+def terjemah_tiru(pr, paksa=None, alasan=None, **k):
+    d = P.muat_entries(pr)
+    for i in paksa:
+        e = d["entries"][i]
+        n = dlg_u.index(i)
+        if n == 0:
+            e["translation"] = "「Cerita 0 ya」[p]"                              # lolos
+        elif n == 1:
+            e["translation"] = "「Cerita 1 よね」[p]"                             # berubah, masih Jepang
+        # n == 2: AI gagal, tidak berubah
+    P.simpan_teks(pr, d)
+
+
+P.terjemah = terjemah_tiru
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as kel_u:
+        h_u = P.terjemah_ulang_dicatat(pr_u, dlg_u[:3], {i: ["jepang"] for i in dlg_u[:3]})
+finally:
+    P.terjemah = lama_t
+assert (h_u["lolos"], h_u["masih"], h_u["sama"], h_u["jumlah"]) == (1, 1, 1, 3), h_u
+assert [x["status"] for x in h_u["item"]] == ["sama", "masih", "lolos"], h_u["item"]
+assert h_u["item"][1]["sebelum"] == "「Cerita 1 よ」[p]" and h_u["item"][1]["masalah"], h_u["item"][1]
+assert "1 tidak berubah" in kel_u.getvalue()
+assert P.baca_hasil_ulang(pr_u)["dilihat"] is False
+r_u = P.hasil_ulang_kembalikan(pr_u, h_u["item"][2]["id"])
+assert r_u["berubah"], r_u
+h_u2 = P.baca_hasil_ulang(pr_u)
+assert h_u2["item"][2]["status"] == "dikembalikan" and h_u2["lolos"] == 0
+assert any(e["translation"] == "「Cerita 0 よ」[p]" for e in P.muat_entries(pr_u)["entries"]), "terjemahan lama dipakai lagi"
+assert P.baca_hasil_ulang(pr_u, tandai_dilihat=True)["dilihat"] and P.baca_hasil_ulang(pr_u)["dilihat"]
+ok("Cek mutu: hasil Terjemahkan ulang dicatat (berubah & lolos / masih bermasalah / tidak berubah), bisa dikembalikan per kalimat")
 print("LULUS")
