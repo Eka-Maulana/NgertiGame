@@ -480,14 +480,17 @@ def gbr_simpan(pr, st):
 
 def gbr_saran(folder):
     """Folder yang biasanya berisi gambar bertulisan."""
-    f = folder.replace(PEMISAH_ARSIP, "/")
+    f = re.sub(r"(?i)\.(xp3|rpa|rgss\w*)(/|$)", r"\2", folder.replace(PEMISAH_ARSIP, "/"))   # bgimage.xp3:: -> bgimage
     return bool(GBR_AI_FOLDER.search(f)) and not GBR_AI_LEWATI.search(f)
 
 
 def _gbr_semua(pr):
-    """Semua gambar yang bisa diterjemahkan (berkas lepas + isi arsip RPA/RGSS). -> {folder: [rel, ...]}"""
+    """Semua gambar yang bisa diterjemahkan (berkas lepas + isi arsip RPA/RGSS, dan XP3 di game KiriKiri: gambar
+    penggantinya ditulis ke patch buatan kita saat Inject). -> {folder: [rel, ...]}"""
     akar = _jelajah_akar(pr)
     out = {}
+    boleh = arsip_gambar_bisa_ganti(pr)
+    patch_kita = kiri_patch_kita(pr) if getattr(pr, "engine", "") == "KIRIKIRI" else None
     for r, ds, fs in os.walk(akar):
         ds[:] = sorted(d for d in ds if not d.startswith(".") and d not in ("_asli", "_kerja", "__pycache__", "_android"))
         for f in sorted(fs):
@@ -497,11 +500,13 @@ def _gbr_semua(pr):
             if j == "gambar" and not f.lower().endswith((".ico",)):
                 out.setdefault(os.path.dirname(rel), []).append(rel)
             elif j == "arsip" and _tanda_arsip(full):
+                if patch_kita and rel.lower() == patch_kita.lower():
+                    continue                     # patch terjemahan kita sendiri: isinya gambar yang sudah diganti
                 try:
                     a = _arsip_j(full)
                 except Exception:
                     continue
-                if a.jenis not in ("RPA", "RGSS"):
+                if a.jenis not in boleh:
                     continue
                 for nama in sorted(a.isi):
                     if jelajah_jenis(nama) == "gambar":

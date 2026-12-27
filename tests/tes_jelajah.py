@@ -137,7 +137,7 @@ h = P.jelajah_buka(pr, "game/images.rpa::images/bg.png")
 assert h["jenis"] == "gambar" and h["bisa_ganti"]
 assert P.jelajah_tujuan_ganti(pr, "game/images.rpa::images/bg.png") == "game/images/bg.png"
 assert P.jelajah_daftar(pr, "game/images.rpa::images")["induk"] == "game/images.rpa::"
-# XP3: TLG di dalam arsip terbaca, tapi tidak bisa diganti (KiriKiri tidak membaca berkas lepas)
+# XP3 di game bukan KiriKiri: TLG di dalam arsip terbaca, tapi tidak bisa diganti (tidak ada patch yang membacanya)
 h = P.jelajah_buka(pr, "data.xp3::image/bg.tlg")
 assert h["format"].startswith("TLG") and (h["lebar"], h["tinggi"]) == (77, 45) and not h["bisa_ganti"]
 assert Image.open(h["pratinjau"]).tobytes() == Image.open(os.path.join(D, "data", "tlg_t6_4_ref.png")).tobytes()

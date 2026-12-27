@@ -232,6 +232,46 @@ with contextlib.redirect_stdout(io.StringIO()):                 # Inject lengkap
 with open(os.path.join(g3, "patch.xp3"), "rb") as f:
     idx9 = P.xp3_indeks(f)
 assert "bgimage/judul.png" in idx9 and "scenario/a.ks" in idx9, sorted(idx9)
+# 9b) gambar DI DALAM XP3 (kebanyakan game KiriKiri/Kirikiroid2) ikut terdaftar di Terjemahkan gambar & Penjelajah,
+#     penggantinya masuk patch buatan kita. Dulu hanya arsip RPA/RGSS yang dibuka: "tidak ada gambar ditemukan".
+from PIL import Image as _Im9
+def _png9(w):
+    b = io.BytesIO(); _Im9.new("RGB", (w, 20), (200, 30, 30)).save(b, "PNG"); return b.getvalue()
+g5 = os.path.join(R, "KagXp3Gbr"); os.makedirs(g5)
+open(os.path.join(g5, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(g5, "data.xp3"), {"bgimage/judul.png": _png9(40), "scenario/first.ks": "*start\nこんにちは[p]\n".encode("utf-16")})
+P.xp3_tulis(os.path.join(g5, "image.xp3"), {"logo.png": _png9(30)})
+pr5 = P.siapkan_game(g5)
+assert pr5.engine == "KIRIKIRI", pr5.engine
+sm = P._gbr_semua(pr5)
+assert sm.get("data.xp3::bgimage") == ["data.xp3::bgimage/judul.png"] and sm.get("image.xp3::") == ["image.xp3::logo.png"], sm
+assert P.gbr_saran("data.xp3::bgimage") and P.gbr_saran("image.xp3::")
+assert P.jelajah_buka(pr5, "data.xp3::bgimage/judul.png")["bisa_ganti"]
+assert P.jelajah_tujuan_ganti(pr5, "data.xp3::bgimage/judul.png") == "bgimage/judul.png"
+assert P.jelajah_tujuan_ganti(pr5, "image.xp3::logo.png") == "image/logo.png"
+sun = os.path.join(R, "sunting9.png"); _Im9.new("RGB", (40, 20), (0, 0, 255)).save(sun)
+sun2 = os.path.join(R, "sunting9b.png"); _Im9.new("RGB", (30, 20), (0, 255, 0)).save(sun2)
+with contextlib.redirect_stdout(io.StringIO()):
+    P.jelajah_ganti(pr5, "data.xp3::bgimage/judul.png", sun)
+    P.jelajah_ganti(pr5, "image.xp3::logo.png", sun2)
+    P.inject_gambar(pr5)
+with open(os.path.join(g5, "patch.xp3"), "rb") as f:
+    idx5 = P.xp3_indeks(f)
+    nm5 = {n.lower(): n for n in idx5}
+    assert "judul.png" in nm5 and "logo.png" in nm5, sorted(idx5)
+    assert _Im9.open(io.BytesIO(P.xp3_baca(f, idx5[nm5["judul.png"]][0]))).getpixel((1, 1)) == (0, 0, 255)
+    assert _Im9.open(io.BytesIO(P.xp3_baca(f, idx5[nm5["logo.png"]][0]))).getpixel((1, 1)) == (0, 255, 0)
+assert not any(k.startswith("patch.xp3") for k in P._gbr_semua(pr5)), "patch buatan kita tidak ikut didaftar"
+# game bukan KiriKiri: isi XP3 tetap tidak bisa diganti (tidak ada patch yang membacanya)
+pr5.engine = "RENPY"
+assert not P.jelajah_buka(pr5, "data.xp3::bgimage/judul.png")["bisa_ganti"]
+pr5.engine = "KIRIKIRI"
+# arsip disamarkan XOR (tercatat saat Ambil teks): gambar di dalamnya dibuka supaya bisa dilihat & dipindai
+P.xp3_tulis(os.path.join(g5, "image.xp3"), {"logo.png": bytes(x ^ 0x5A for x in _png9(30))})
+P.simpan_json(os.path.join(pr5.kerja, "xp3_kunci.json"), {"scenario/first.ks": 0x5A})
+h5 = P.jelajah_buka(pr5, "image.xp3::logo.png")
+assert h5["jenis"] == "gambar" and h5["lebar"] == 30, h5
+print("  ok: gambar di dalam XP3 KiriKiri terdaftar untuk diterjemahkan, penggantinya masuk patch.xp3")
 
 # bungkus baris KAG per kata (KiriKiri memotong di tengah kata) + pecah halaman bila melebihi tinggi kotak
 g4 = os.path.join(R, "KagWrap"); os.makedirs(os.path.join(g4, "scenario"))

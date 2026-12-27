@@ -221,6 +221,40 @@ P.hapus_proyek("GameUji")
 assert not os.path.exists(kj)
 ok("penyimpanan: cek ruang, pembersih cache, kelola proyek")
 
+# cadangan .bak dari game yang lama tidak dipakai ikut dibersihkan; game yang masih dipakai tidak
+import time
+_tua = time.time() - 30 * 86400
+for g, tua in (("GameLama", True), ("GameBaru", False)):
+    kg = os.path.join(P.KERJA, g)
+    os.makedirs(os.path.join(kg, "teks.bak"), exist_ok=True)
+    open(os.path.join(kg, "teks.bak", "01.json"), "wb").write(b"0" * 2000)
+    open(os.path.join(kg, "ringkasan.txt.bak"), "wb").write(b"0" * 500)
+    P.simpan_json(os.path.join(kg, "teks", "01.json"), {"entries": [{"original": "a", "translation": "b"}]})
+    for r, ds, fs in os.walk(kg):
+        for x in ds + fs:
+            pth = os.path.join(r, x)
+            if tua or x.endswith(".bak") or "teks.bak" in pth:
+                os.utime(pth, (_tua, _tua))
+    if tua:
+        os.utime(kg, (_tua, _tua))
+bk, umur = P.cadangan_bak_proyek(os.path.join(P.KERJA, "GameLama"))
+assert len(bk) == 2 and umur >= 29, (bk, umur)
+assert len(P.bak_lama(os.path.join(P.KERJA, "GameLama"))) == 2 and not P.bak_lama(os.path.join(P.KERJA, "GameBaru"))
+h = P.bersihkan_cache("aman")
+assert h["dibebaskan"] >= 2500
+assert not os.path.exists(os.path.join(P.KERJA, "GameLama", "teks.bak")) and not os.path.exists(os.path.join(P.KERJA, "GameLama", "ringkasan.txt.bak"))
+assert os.path.exists(os.path.join(P.KERJA, "GameLama", "teks", "01.json"))
+assert os.path.exists(os.path.join(P.KERJA, "GameBaru", "teks.bak")) and os.path.exists(os.path.join(P.KERJA, "GameBaru", "ringkasan.txt.bak"))
+P.SET["hapus_bak_lama"] = False
+for g in ("GameLama",):
+    os.makedirs(os.path.join(P.KERJA, g, "teks.bak"))
+    os.utime(os.path.join(P.KERJA, g, "teks.bak"), (_tua, _tua))
+P.bersihkan_cache("aman")
+assert os.path.exists(os.path.join(P.KERJA, "GameLama", "teks.bak"))
+P.SET["hapus_bak_lama"] = True
+P.hapus_proyek("GameLama"); P.hapus_proyek("GameBaru")
+ok("cadangan .bak dari game yang lama tidak dipakai dibersihkan, yang masih dipakai disimpan")
+
 # ---------- kompres: tileset hanya lossless ----------
 assert P.POLA_GAMBAR_PETAK.search("img/tilesets/Outside_A1.png") and P.POLA_GAMBAR_PETAK.search("www/img/characters/Actor1.png")
 assert not P.POLA_GAMBAR_PETAK.search("img/pictures/Title.png")
@@ -502,6 +536,30 @@ assert _A._url_gambar(_f, 64).startswith("data:image/")
 if _cache_lama:
     os.environ["NGERTI_CACHE"] = _cache_lama
 ok("WebP untuk engine web, area kerja internal, gambar tampilan sebagai berkas cache")
+
+# Bersihkan ruang: cadangan .bak tampil, yang dari game lama tidak dipakai sudah dicentang
+_tua2 = time.time() - 40 * 86400
+for g, tua in (("BakLama", True), ("BakBaru", False)):
+    kg = os.path.join(P.KERJA, g)
+    os.makedirs(os.path.join(kg, "teks.bak"), exist_ok=True)
+    open(os.path.join(kg, "teks.bak", "01.json"), "wb").write(b"0" * 900)
+    P.simpan_json(os.path.join(kg, "teks", "01.json"), {"entries": [{"original": "a", "translation": "b"}]})
+    for r, ds, fs in os.walk(kg):
+        for x in ds + fs:
+            if tua or "teks.bak" in os.path.join(r, x):
+                os.utime(os.path.join(r, x), (_tua2, _tua2))
+_A.P = P
+_ru = [x for x in _A.ruang_data()["item"] if x["kelompok"] == "Cadangan .bak"]
+_ru_l = [x for x in _ru if x["nama"].startswith("BakLama")]
+_ru_b = [x for x in _ru if x["nama"].startswith("BakBaru")]
+assert _ru_l and _ru_l[0]["aman"] and _ru_b and not _ru_b[0]["aman"], _ru
+_A.K.selesai = True
+_root_lama, _A._ROOT = _A._ROOT, os.path.dirname(os.path.abspath(P.KERJA))
+assert _A.ruang_hapus([_ru_l[0]["id"]])["dihapus"] == 1
+_A._ROOT = _root_lama
+assert not os.path.exists(os.path.join(P.KERJA, "BakLama", "teks.bak")) and os.path.exists(os.path.join(P.KERJA, "BakLama", "teks", "01.json"))
+P.hapus_proyek("BakLama"); P.hapus_proyek("BakBaru")
+ok("Bersihkan ruang: cadangan .bak tampil, yang dari game lama tidak dipakai sudah dicentang")
 
 # antrean tugas: pekerjaan yang gagal dimulai dilewati (antrean tetap lanjut), hapus memakai judul, Hentikan saat pindah
 _K = _A.K

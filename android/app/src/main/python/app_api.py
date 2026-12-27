@@ -2434,7 +2434,7 @@ _OPSI_LANJUT = {
     "qa_sebelum_inject": bool, "atlas_otomatis": bool, "video_hardware": bool,
     "kompres_webp": bool, "area_kerja_internal": bool, "openrouter_tanpa_log": bool,
     "gerbang_batch": ("longgar", "ketat", "mati"),
-    "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
+    "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int, "hapus_bak_lama": bool, "bak_lama_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"), "apk_preset_pad": ("xbox", "ps", "switch", "retro", "klasik"),
     "apk_opasitas_pad": (30, 45, 60, 80), "uji_pad": ("tampil", "sembunyi", "mati"),
@@ -2658,6 +2658,15 @@ def ruang_data():
                    "Folder sementara saat membuat APK. Aman dihapus.", True)
             tambah("Cadangan teks", f"{g}: teks sebelum impor", os.path.join(d, "teks_sebelum_impor"),
                    "Teks lama sebelum memasang berkas pekerjaan.", False)
+            hari_b = int(P.SET.get("bak_lama_hari", 14) or 14)
+            daftar_b, umur_g = P.cadangan_bak_proyek(d)
+            for p_b, _ub, mt in sorted(daftar_b):
+                umur_b = int((time.time() - mt) / 86400)
+                lama_b = umur_g >= hari_b and umur_b >= hari_b
+                tambah("Cadangan .bak", f"{g}: {os.path.relpath(p_b, d)} ({umur_b} hari)", p_b,
+                       f"Cadangan sementara (teks sebelum Ambil teks ulang, ringkasan lama, dll.). Yang dicentang berasal dari "
+                       f"game yang sudah {hari_b} hari atau lebih tidak dipakai. Terjemahanmu sekarang tidak ikut terhapus.",
+                       lama_b)
     for akar in (P.KERJA, getattr(P, "DIR_ANDROID", ""), getattr(P, "DIR_APK_HASIL", "")):
         if akar and os.path.isdir(akar):
             for r, ds, fs in os.walk(akar):

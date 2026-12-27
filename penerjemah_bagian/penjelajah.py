@@ -583,7 +583,7 @@ def bebaskan_memori():
     """Dipanggil saat sistem kekurangan RAM (Android onTrimMemory) dan setelah proses besar:
     buang cache yang bisa dibangun ulang lalu gc.collect(). -> jumlah objek yang dibebaskan gc."""
     import gc
-    for c in (_ARSIP_J, _FONT_CACHE, _AC_CACHE, _RE_ATTR_CACHE, _RE_ISTILAH, _CACHE_STAT):
+    for c in (_ARSIP_J, _FONT_CACHE, _AC_CACHE, _RE_ATTR_CACHE, _RE_ISTILAH, _CACHE_STAT, _XP3_ADLER):
         try:
             c.clear()
         except Exception:
@@ -674,7 +674,48 @@ def jelajah_data(pr, rel):
     if dalam is None:
         with open(p, "rb") as f:
             return f.read()
-    return _arsip_j(p).baca(dalam.strip("/"))
+    a = _arsip_j(p)
+    data = a.baca(dalam.strip("/"))
+    if a.jenis == "XP3" and getattr(pr, "engine", "") == "KIRIKIRI":
+        data = _xp3_buka_samaran(pr, p, dalam.strip("/"), data)
+    return data
+
+
+_TANDA_BERKAS_POLOS = (b"\x89PNG", b"TLG", b"\xff\xd8\xff", b"BM", b"RIFF", b"GIF8", b"OggS", b"ID3", b"\xff\xfe",
+                       b"\xfe\xfe", b"\xef\xbb\xbf", b"XYZ1", b"PSB", b"PIMG")
+_XP3_ADLER = {}
+
+
+def _xp3_buka_samaran(pr, path, nama, data):
+    """Isi XP3 yang disamarkan XOR oleh game (tercatat saat Ambil teks: xp3_kunci.json, aturannya dikenali) dibuka
+    supaya gambar di dalam arsip bisa dilihat/diterjemahkan. Isi yang sudah berbentuk berkas biasa dibiarkan."""
+    if not data or data.startswith(_TANDA_BERKAS_POLOS):
+        return data
+    try:
+        f_k, f_a = os.path.join(pr.kerja, "xp3_kunci.json"), os.path.join(pr.kerja, "xp3_adler.json")
+        if not os.path.exists(f_k):
+            return data
+        aturan = kiri_kenali_samaran(baca_json(f_k), baca_json(f_a) if os.path.exists(f_a) else {})
+        if not aturan:
+            return data
+        mt = os.path.getmtime(path)
+        lama = _XP3_ADLER.get(path)
+        if not lama or lama[0] != mt:
+            adl = {}
+            with open(path, "rb") as fh:
+                xp3_indeks(fh, adl)
+            if len(_XP3_ADLER) >= 8:
+                _XP3_ADLER.pop(next(iter(_XP3_ADLER)))
+            _XP3_ADLER[path] = lama = (mt, adl)
+        h = lama[1].get(nama)
+        if h is None:
+            return data
+        k = aturan[2](h) & 0xFF
+        buka = bytes(x ^ k for x in data)
+        return buka if buka.startswith(_TANDA_BERKAS_POLOS) else data
+    except Exception:
+        catat_galat_diam()
+        return data
 
 
 def _kunci_mv_tebak(pr):
@@ -809,8 +850,24 @@ def _jelajah_cache(pr):
     return d
 
 
+def arsip_gambar_bisa_ganti(pr):
+    """Jenis arsip yang isinya bisa diganti: RPA/RGSS (game membaca berkas lepas lebih dulu), dan XP3 di game
+    KiriKiri (gambar pengganti ditulis ke patch.xp3 buatan kita, yang dibaca KiriKiri/Kirikiroid2 lebih dulu)."""
+    return ("RPA", "RGSS", "XP3") if getattr(pr, "engine", "") == "KIRIKIRI" else ("RPA", "RGSS")
+
+
+def kiri_patch_kita(pr):
+    """Nama patch XP3 yang ditulis aplikasi ini untuk game KiriKiri (relatif root), atau None."""
+    try:
+        f = os.path.join(pr.kerja, "kiri_patch_isi.json")
+        return (baca_json(f).get("patch") or None) if os.path.exists(f) else None
+    except Exception:
+        return None
+
+
 def _bisa_ganti(pr, rel, hasil):
-    """Boleh diganti bila game membaca berkas lepas di jalur itu (berkas lepas, atau arsip RPA/RGSS)."""
+    """Boleh diganti bila game membaca berkas lepas di jalur itu (berkas lepas, atau arsip RPA/RGSS), atau isi XP3
+    game KiriKiri (masuk ke patch buatan kita)."""
     if hasil["jenis"] not in ("gambar", "audio"):
         return False
     if PEMISAH_ARSIP in rel:
@@ -818,7 +875,7 @@ def _bisa_ganti(pr, rel, hasil):
             jenis = _arsip_j(_jelajah_path(pr, rel)[0]).jenis
         except Exception:
             return False
-        return jenis in ("RPA", "RGSS")
+        return jenis in arsip_gambar_bisa_ganti(pr)
     return True
 
 
@@ -830,6 +887,10 @@ def jelajah_tujuan_ganti(pr, rel):
     p = _jelajah_path(pr, rel)[0]
     jenis = _arsip_j(p).jenis
     dasar = os.path.dirname(luar.strip("/")) if jenis == "RPA" else ""
+    if jenis == "XP3" and "/" not in dalam.strip("/"):
+        # isi XP3 tanpa folder (mis. bgimage.xp3 berisi title.tlg): diberi folder sesuai nama arsip supaya pengganti
+        # punya jalur lengkap (bgimage/title.tlg); patch tetap mendaftarkannya dengan nama tanpa folder
+        dasar = os.path.splitext(os.path.basename(luar.strip("/")))[0]
     return (dasar + "/" + dalam.strip("/")).lstrip("/")
 
 
