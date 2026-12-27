@@ -137,9 +137,28 @@ def _muat_bagian():
                 sys.exit(f"Berkas penerjemah_bagian/{nama}.py tidak ditemukan. "
                          "Taruh folder penerjemah_bagian/ di samping penerjemah.py.")
             kode = spec.loader.get_code(spec.name)
+        _KODE_BAGIAN.append(kode)
         exec(kode, globals())
 
 
+_KODE_BAGIAN = []
+
+
+def sidik_kode():
+    """Sidik isi program (semua bagian): berubah bila kode berubah walau VERSI sama. Untuk cache hasil baca."""
+    if not _SIDIK_KODE:
+        import marshal
+        h = hashlib.sha1(VERSI.encode())
+        for k in _KODE_BAGIAN:
+            try:
+                h.update(marshal.dumps(k))
+            except Exception:
+                pass
+        _SIDIK_KODE.append(h.hexdigest()[:16])
+    return _SIDIK_KODE[0]
+
+
+_SIDIK_KODE = []
 _muat_bagian()
 del _muat_bagian
 

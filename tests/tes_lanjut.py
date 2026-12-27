@@ -768,4 +768,15 @@ except Exception:
     P.catat_galat_diam()
 assert len(open(f_diam, encoding="utf-8").read().splitlines()) == 2    # batas 200 catatan per proses
 ok("catat_galat_diam: dicatat sekali per tempat, key disensor, dibatasi")
+import calendar
+_u = lambda *a: calendar.timegm(a)
+assert P.waktu_reset_kuota(_u(2026, 12, 27, 3, 0, 0)) == _u(2026, 12, 27, 8, 5, 0)     # PST: 15.05 WIB
+assert P.waktu_reset_kuota(_u(2026, 7, 1, 6, 0, 0)) == _u(2026, 7, 1, 7, 5, 0)        # PDT: 14.05 WIB
+assert P.waktu_reset_kuota(_u(2026, 7, 1, 8, 0, 0)) == _u(2026, 7, 2, 7, 5, 0)
+assert P.waktu_reset_kuota(_u(2026, 3, 8, 9, 0, 0)) == _u(2026, 3, 9, 7, 5, 0)        # hari mulai musim panas
+assert P.waktu_reset_kuota(_u(2026, 11, 1, 6, 0, 0)) == _u(2026, 11, 1, 7, 5, 0)      # hari akhir musim panas
+assert P.waktu_reset_kuota(_u(2026, 11, 1, 8, 30, 0)) == _u(2026, 11, 2, 8, 5, 0)
+assert P.hari_kuota(_u(2026, 7, 1, 6, 59, 0)) == "2026-06-30" and P.hari_kuota(_u(2026, 7, 1, 7, 0, 0)) == "2026-07-01"
+assert P.hari_kuota(_u(2026, 12, 27, 7, 59, 0)) == "2026-12-26" and P.hari_kuota(_u(2026, 12, 27, 8, 0, 0)) == "2026-12-27"
+ok("hari kuota & jam pulih mengikuti jam musim panas AS (14.00 WIB Maret-November, 15.00 WIB selain itu)")
 print(f"LULUS ({len(lulus)} uji)")

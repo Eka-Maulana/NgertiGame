@@ -2706,6 +2706,75 @@ def webgl_tutup(data, info):
     return baru
 
 
+# ---------- cache hasil baca per bundle: Ambil teks ulang (mis. setelah terhenti karena HP kehabisan memori atau
+# aplikasi tertutup) tidak membuka lagi bundle yang sudah dibaca. Kunci: isi program, pengaturan, aturan, kunci XOR,
+# dan ukuran + waktu ubah file bundle; salah satu berubah = dibaca ulang. ----------
+_SET_BUKAN_CACHE = re.compile(r"key|token|penyedia|tema|warna|notif|kuota|terakhir|upd|daya|lanjut", re.I)
+
+
+def dir_cache_unity(pr):
+    return os.path.join(pr.kerja, "_cache_unity")
+
+
+def unity_cache_dasar(pr, letak_mono):
+    """Bagian kunci cache yang sama untuk semua bundle satu kali Ambil teks."""
+    aman = {k: v for k, v in SET.items() if not _SET_BUKAN_CACHE.search(k)}
+    h = hashlib.sha1(sidik_kode().encode())
+    h.update(json.dumps(aman, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8"))
+    for f in ("aturan_unity.txt", "enkripsi.json"):
+        for d in (pr.kerja, pr.root):
+            p = os.path.join(d, f)
+            if os.path.isfile(p):
+                try:
+                    h.update(f.encode() + open(p, "rb").read())
+                except OSError:
+                    pass
+    h.update(json.dumps(letak_mono, sort_keys=True, default=str).encode() if letak_mono else b"-")
+    return h.hexdigest()
+
+
+def unity_cache_kunci(dasar, rel, files):
+    h = hashlib.sha1((dasar + "|" + rel).encode("utf-8"))
+    for p in files:
+        try:
+            st = os.stat(p)
+            h.update(f"{p}|{st.st_size}|{int(st.st_mtime)}".encode("utf-8"))
+        except OSError:
+            return None
+    return h.hexdigest()
+
+
+def _file_cache_unity(pr, rel):
+    return os.path.join(dir_cache_unity(pr), hashlib.sha1(rel.encode("utf-8")).hexdigest()[:20] + ".json")
+
+
+def unity_cache_baca(pr, rel, kunci):
+    if not kunci or not SET.get("unity_cache_baca", True):
+        return None
+    f = _file_cache_unity(pr, rel)
+    try:
+        d = json.loads(_baca(f, encoding="utf-8")) if os.path.exists(f) else None
+    except (OSError, ValueError):
+        return None
+    return d["isi"] if d and d.get("kunci") == kunci else None
+
+
+def unity_cache_tulis(pr, rel, kunci, isi):
+    if not kunci or not SET.get("unity_cache_baca", True):
+        return
+    try:
+        os.makedirs(dir_cache_unity(pr), exist_ok=True)
+        tulis_atomik(_file_cache_unity(pr, rel), json.dumps({"kunci": kunci, "rel": rel, "isi": isi},
+                                                            ensure_ascii=False, default=str).encode("utf-8"))
+    except (OSError, TypeError, ValueError):
+        catat_galat_diam()
+
+
+def _st_ringkas(tree):
+    """StringTable untuk cache: hanya bagian yang dipakai stringtable_entri."""
+    return {"m_TableData": tree.get("m_TableData") or [], "m_SharedData": tree.get("m_SharedData") or {}}
+
+
 def unity_ekstrak(pr):
     unitypy()
     src = UnitySumber(pr)
@@ -2759,12 +2828,61 @@ def unity_ekstrak(pr):
         entries.append(e)
 
     fonts_tmp, tanpa_teks = {}, []
+    dasar_c = unity_cache_dasar(pr, letak_mono)
+    tertunda, n_cache = [None], [0]
+
+    def potret():
+        return {"e": len(entries), "c": len(calon_ai), "i": len(isi_aset), "s": len(calon_st),
+                "st": Counter(statistik), "g": Counter(gagal), "d": Counter(ditolak),
+                "f": {k: v[0] for k, v in field_lain.items()}, "fo": set(fonts_tmp), "tt": tanpa_tree,
+                "to": tanpa_tree_ok[0]}
+
+    def simpan_tertunda():
+        if not tertunda[0]:
+            return
+        rel_t, kunci_t, a = tertunda[0]
+        tertunda[0] = None
+        isi = {"entries": entries[a["e"]:], "calon_ai": calon_ai[a["c"]:], "isi_aset": isi_aset[a["i"]:],
+               "calon_st": [[l, b, n, r, _st_ringkas(t), f] for l, b, n, r, t, f in calon_st[a["s"]:]],
+               "statistik": dict(statistik - a["st"]), "gagal": dict(gagal - a["g"]), "ditolak": dict(ditolak - a["d"]),
+               "field_lain": {k: [v[0] - a["f"].get(k, 0), v[1]] for k, v in field_lain.items() if v[0] != a["f"].get(k)},
+               "fonts_tmp": {k: v for k, v in fonts_tmp.items() if k not in a["fo"]},
+               "tanpa_tree": tanpa_tree - a["tt"], "tanpa_tree_ok": tanpa_tree_ok[0] - a["to"]}
+        unity_cache_tulis(pr, rel_t, kunci_t, isi)
+
+    def pakai_cache(isi):
+        nonlocal tanpa_tree
+        entries.extend(isi["entries"])
+        calon_ai.extend(isi["calon_ai"])
+        isi_aset.extend(isi["isi_aset"])
+        for l, b, n, r, t, f in isi["calon_st"]:
+            st_locale.add(l)
+            calon_st.append((l, b, n, r, t, f))
+        statistik.update(isi["statistik"])
+        gagal.update(isi["gagal"])
+        ditolak.update(isi["ditolak"])
+        for k, (n, contoh) in isi["field_lain"].items():
+            field_lain.setdefault(k, [0, contoh])[0] += n
+        fonts_tmp.update(isi["fonts_tmp"])
+        tanpa_tree += isi["tanpa_tree"]
+        tanpa_tree_ok[0] += isi["tanpa_tree_ok"]
+
     for rel, bagian in src.daftar:
+        simpan_tertunda()
         if SET.get("unity_lewati_bundle_tanpa_teks", True) and len(bagian) == 1:
             p_b = src.bagian_bersih(bagian)[0]
             if not bundle_punya_teks(p_b):
                 tanpa_teks.append(rel)
                 continue
+        kunci_c = unity_cache_kunci(dasar_c, rel, src.bagian_bersih(bagian))
+        isi_c = unity_cache_baca(pr, rel, kunci_c)
+        if isi_c is not None:
+            try:
+                pakai_cache(isi_c)
+                n_cache[0] += 1
+                continue
+            except Exception:                          # cache rusak: dibaca ulang dari bundle
+                catat_galat_diam()
         env = data_b = None                            # bundle sebelumnya dilepas dulu dari memori
         gc.collect()
         try:
@@ -2782,6 +2900,7 @@ def unity_ekstrak(pr):
         except Exception as ex:
             gagal[f"tidak terbaca UnityPy ({ex.__class__.__name__})"] += 1
             continue
+        tertunda[0] = (rel, kunci_c, potret())
         for obj in env.objects:
             tn = obj.type.name
             if tn not in ("TextAsset", "MonoBehaviour"):
@@ -2937,6 +3056,9 @@ def unity_ekstrak(pr):
                         if a_s != v:
                             e["asli_slot"] = a_s if isinstance(a_s, str) else ""
                     tambah(e, obj, nama)
+    simpan_tertunda()
+    if n_cache[0]:
+        print(f"  [Info] {n_cache[0]} bundle tidak berubah sejak Ambil teks sebelumnya: hasilnya dipakai ulang (tidak dibuka lagi).")
     if calon_st:
         st_baru, st_info = stringtable_entri(calon_st)
         for berkas, jalur, v, nama, kol, label, sfn, a_s in st_baru:

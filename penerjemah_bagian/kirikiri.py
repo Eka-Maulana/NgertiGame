@@ -601,11 +601,14 @@ _AGAK_SEMPIT = set("trI()[]\"-1")
 _LEBAR = set("mwMW@%")
 
 
-def _em_latin(t):
-    """Perkiraan lebar teks dalam em pada huruf proporsional (huruf lebar/Jepang = 1 em)."""
+def _em_latin(t, tabel=None):
+    """Perkiraan lebar teks dalam em pada huruf proporsional (huruf lebar/Jepang = 1 em). tabel: {huruf: em} dari
+    font game (kag_tabel_font); huruf yang tidak ada di tabel memakai perkiraan."""
     n = 0.0
     for c in t:
-        if unicodedata.east_asian_width(c) in "WF":
+        if tabel and c in tabel:
+            n += tabel[c]
+        elif unicodedata.east_asian_width(c) in "WF":
             n += 1.0
         elif c in _SEMPIT:
             n += 0.3
@@ -627,7 +630,7 @@ def _baris_tampil_kag(teks):
     return [_RE_TAG_KAG.sub("", x) for x in re.split(r"\[r\]", isi, flags=re.I)]
 
 
-def kag_ukuran_kotak(entries):
+def kag_ukuran_kotak(entries, tabel=None):
     """Dari dialog asli: (lebar baris dalam em, jumlah baris per halaman) atau None bila contoh kurang."""
     lebar, tinggi = [], []
     for e in entries:
@@ -637,7 +640,7 @@ def kag_ukuran_kotak(entries):
         if not any(b.strip() for b in brs):
             continue
         tinggi.append(len(brs))
-        lebar += [_em_latin(b) for b in brs[:-1] if b.strip()]      # baris terakhir sering pendek
+        lebar += [_em_latin(b, tabel) for b in brs[:-1] if b.strip()]      # baris terakhir sering pendek
     if len(lebar) < 20 or len(tinggi) < 20:
         return None
     lebar.sort()
@@ -660,7 +663,7 @@ def kag_pemisah_halaman(sumber):
     return hit.most_common(1)[0][0] if hit and hit.most_common(1)[0][1] else None
 
 
-def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None):
+def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None):
     """Bungkus ulang terjemahan dialog KAG per kata. Baris yang hanya perintah (@..., *label, ;komentar, tag saja) di
     awal/akhir tetap; bila ada di tengah teks, terjemahan tidak diubah. -> teks baru."""
     brs = tl.split("\n")
@@ -680,21 +683,113 @@ def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None):
     baris, cur = [], ""
     for k in kata:
         cand = k if not cur else cur + " " + k
-        if cur and _em_latin(_RE_TAG_KAG.sub("", cand)) > lebar_em:
+        if cur and _em_latin(_RE_TAG_KAG.sub("", cand), tabel) > lebar_em:
             baris.append(cur)
             cur = k
         else:
             cur = cand
     baris.append(cur)
     lama = _baris_tampil_kag(tl)
-    if all(_em_latin(b) <= lebar_em for b in lama) and (not maks_baris or len(lama) <= maks_baris):
+    if all(_em_latin(b, tabel) <= lebar_em for b in lama) and (not maks_baris or len(lama) <= maks_baris):
         return tl                                        # sudah muat apa adanya: pindah baris bawaan dibiarkan
     hal = [baris]
     if maks_baris and pisah and len(baris) > maks_baris:
         hal = [baris[i:i + maks_baris] for i in range(0, len(baris), maks_baris)]
     teks_hal = ["[r]\n".join(h) for h in hal]
-    jadi = nama + (pisah + "\n").join(teks_hal)
+    jadi = nama + ((pisah or "") + "\n").join(teks_hal)    # lebih dari satu halaman hanya bila ada pisah
     return "\n".join(kepala + [jadi] + ekor)
+
+
+KAG_HURUF_UKUR = "".join(chr(i) for i in range(32, 127)) + "…“”‘’–—·éèêàáâíóôúüñçÉÀ"
+_EKOR_FONT = (".ttf", ".otf", ".ttc")
+
+
+def _font_sah(b):
+    return b[:4] in (b"\x00\x01\x00\x00", b"OTTO", b"ttcf", b"true")
+
+
+def _ukur_font(data):
+    """Isi file font -> {huruf: lebar em} untuk huruf Latin & tanda baca umum, atau None."""
+    try:
+        from PIL import ImageFont
+        f = ImageFont.truetype(io.BytesIO(data), 100)
+        t = {c: round(f.getlength(c) / 100.0, 3) for c in KAG_HURUF_UKUR}
+    except Exception:
+        return None
+    return t if t.get("M", 0) > 0.2 and t.get("i", 0) > 0 else None
+
+
+def _face_kag(pr):
+    """Nama font yang dipakai skrip ([font face=..], [deffont face=..]) -> Counter."""
+    hit = Counter()
+    d = os.path.join(pr.kerja, "xp3")
+    for r, _, fs in os.walk(d) if os.path.isdir(d) else ():
+        for f in fs[:400]:
+            if f.lower().endswith(".ks"):
+                try:
+                    t = _baca(os.path.join(r, f), encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                for m in re.finditer(r"\[(?:def)?font\b[^\]]*?\bface\s*=\s*\"?([^\"\]\s]+)", t, re.I):
+                    hit[m.group(1).lower()] += 1
+    return hit
+
+
+def kag_tabel_font(pr):
+    """Lebar huruf dari font yang dibawa game (TTF/OTF/TTC lepas atau di .xp3) -> {"nama", "tabel"} atau None.
+    Font sistem (mis. MS P明朝 di PC, font bawaan pemutar di HP) tidak bisa dibaca: dipakai perkiraan. Hasil disimpan
+    di kag_font.json dan dihitung ulang bila daftar/ukuran arsip berubah."""
+    try:
+        xp3 = sorted(f for f in os.listdir(pr.root) if f.lower().endswith(".xp3"))
+    except OSError:
+        return None
+    sidik = [[f, os.path.getsize(os.path.join(pr.root, f))] for f in xp3]
+    f_cache = os.path.join(pr.kerja, "kag_font.json")
+    try:
+        c = baca_json(f_cache) if os.path.exists(f_cache) else None
+        if c and c.get("sidik") == sidik:
+            return c.get("hasil")
+    except Exception:
+        pass
+    calon = []                                       # (nama, ukuran, pembaca)
+    for r, ds, fs in os.walk(pr.root):
+        ds[:] = [x for x in ds if not x.startswith(("_", "."))]
+        for f in fs:
+            if f.lower().endswith(_EKOR_FONT):
+                p = os.path.join(r, f)
+                calon.append((f, os.path.getsize(p), lambda p=p: open(p, "rb").read()))
+    for f in xp3:
+        p = os.path.join(pr.root, f)
+        try:
+            with open(p, "rb") as fh:
+                for nama, (segs, prot) in xp3_indeks(fh).items():
+                    if nama.lower().endswith(_EKOR_FONT) and not prot:
+                        def baca(p=p, segs=segs):
+                            with open(p, "rb") as g:
+                                return xp3_baca(g, segs)
+                        calon.append((nama.split("/")[-1], sum(x[3] for x in segs), baca))
+        except Exception:
+            continue
+    hasil = None
+    if calon:
+        face = _face_kag(pr)
+        def nilai(x):
+            n = os.path.splitext(x[0])[0].lower()
+            return (sum(k for f, k in face.items() if f in n or n in f), x[1])
+        for nama, _, baca in sorted(calon, key=nilai, reverse=True)[:4]:
+            try:
+                data = baca()
+            except Exception:
+                continue
+            t = _ukur_font(data) if _font_sah(data) else None
+            if t:
+                hasil = {"nama": nama, "tabel": t}
+                break
+    try:
+        simpan_json(f_cache, {"sidik": sidik, "hasil": hasil})
+    except Exception:
+        pass
+    return hasil
 
 
 def kag_info_pratinjau(pr, entries):
@@ -703,7 +798,9 @@ def kag_info_pratinjau(pr, entries):
     mode = SET.get("mode_bungkus", "otomatis")
     if mode == "mati":
         return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": None, "mati": True}
-    uk = kag_ukuran_kotak(entries)
+    fnt = kag_tabel_font(pr) if getattr(pr, "root", None) else None
+    tabel = fnt["tabel"] if fnt else None
+    uk = kag_ukuran_kotak(entries, tabel)
     if mode == "tetap" and int(SET.get("lebar_bungkus", 0) or 0) > 0:
         uk = (int(SET["lebar_bungkus"]) * 0.5, uk[1] if uk else 0)
     pisah = None
@@ -720,39 +817,48 @@ def kag_info_pratinjau(pr, entries):
             hit["[p][cm]"] += len(re.findall(r"\[p\]\s*\[cm\]", t))
             hit["[p][er]"] += len(re.findall(r"\[p\]\s*\[er\]", t))
         pisah = hit.most_common(1)[0][0] if hit and hit.most_common(1)[0][1] else None
+    tambah = {"font": fnt["nama"], "tabel": tabel} if fnt else {}
     if not uk:
-        return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": pisah}
-    return {"gaya": "kag", "lebar_em": round(uk[0] * 0.9, 2), "baris": uk[1], "pisah": pisah}
+        return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": pisah, **tambah}
+    return {"gaya": "kag", "lebar_em": round(uk[0] * (0.95 if tabel else 0.9), 2), "baris": uk[1], "pisah": pisah, **tambah}
 
 
-def kag_bungkus(entries, sumber):
+def kag_bungkus(entries, sumber, pr=None):
     """-> (entries, info). Salinan entri dialog .ks yang terjemahannya dibungkus ulang; data terjemahan tidak diubah."""
     if SET.get("mode_bungkus", "otomatis") == "mati":
         return entries, None
-    uk = kag_ukuran_kotak(entries)
+    fnt = None
+    if pr is not None and getattr(pr, "root", None):
+        try:
+            fnt = kag_tabel_font(pr)
+        except Exception:
+            catat_galat_diam()
+    tabel = fnt["tabel"] if fnt else None
+    uk = kag_ukuran_kotak(entries, tabel)
     if SET.get("mode_bungkus") == "tetap" and int(SET.get("lebar_bungkus", 0) or 0) > 0:
         uk = (int(SET["lebar_bungkus"]) * 0.5, uk[1] if uk else 0)       # lebar_bungkus dalam kolom (huruf lebar = 2)
     if not uk:
         return entries, None
-    lebar_em = uk[0] * 0.9                                   # cadangan: huruf tebal / perkiraan lebar huruf
+    lebar_em = uk[0] * (0.95 if tabel else 0.9)        # cadangan: huruf tebal; lebih kecil bila lebar huruf diukur
     pisah = kag_pemisah_halaman(sumber)
     out, n = [], 0
     for e in entries:
         tl = e.get("translation") or ""
         if e.get("kind") == "dialog" and str(e.get("path", "")).startswith("L") and str(e.get("file", "")).lower().endswith(".ks") \
                 and tl.strip() and tl != e["original"]:
-            if kag_bungkus_teks(tl, lebar_em, uk[1], pisah) != tl:
+            if kag_bungkus_teks(tl, lebar_em, uk[1], pisah, tabel) != tl:
                 n += 1
             # dibungkus di terjemahan_valid SESUDAH diperiksa (tag selain [r] tetap harus sama dengan aslinya)
-            e = dict(e, _kag_bungkus=(lebar_em, uk[1], pisah))
+            e = dict(e, _kag_bungkus=(lebar_em, uk[1], pisah, tabel))
         out.append(e)
-    return out, {"lebar_em": round(lebar_em, 1), "baris": uk[1], "pisah": pisah, "dibungkus": n}
+    return out, {"lebar_em": round(lebar_em, 1), "baris": uk[1], "pisah": pisah, "dibungkus": n,
+                 "font": fnt["nama"] if fnt else None}
 
 
 def kiri_inject(pr, entries, lap):
     sumber = kiri_sumber(pr)
     try:
-        entries, info = kag_bungkus(entries, sumber)
+        entries, info = kag_bungkus(entries, sumber, pr)
         if info:                                    # untuk 🖼 Pratinjau dialog di editor (pemisah halaman game)
             try:
                 tulis_atomik(os.path.join(pr.kerja, "kag_kotak.json"), json.dumps(info).encode("utf-8"))
@@ -761,6 +867,7 @@ def kiri_inject(pr, entries, lap):
         if info and info["dibungkus"]:
             print(f"  Baris dialog dibungkus per kata: {info['dibungkus']} pesan (lebar kotak ±{info['lebar_em']} huruf "
                   f"lebar, {info['baris']} baris per halaman" +
+                  (f", lebar huruf dari font {info['font']}" if info.get("font") else "") +
                   (f", kelebihan dipecah dengan {info['pisah']}" if info["pisah"] else "") + ").")
     except Exception:
         catat_galat_diam()

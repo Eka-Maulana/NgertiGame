@@ -137,6 +137,28 @@ object CatatanCrash {
         return JSONObject().put("baru", n).put("ringkas", p.getString("ringkas", "") ?: "").put("daftar", daftar).toString()
     }
 
+    /** Riwayat untuk Pengaturan: [{nama, jenis, waktu (ms), ringkas}] terbaru dulu. */
+    fun daftar(c: Context): String {
+        val out = JSONArray()
+        dir(c).listFiles { f -> f.name.endsWith(".txt") }?.sortedByDescending { it.lastModified() }?.forEach { f ->
+            val ringkas = try {
+                f.bufferedReader().use { r -> generateSequence { r.readLine() }.take(6).firstOrNull { it.startsWith("ringkas: ") } }
+                    ?.removePrefix("ringkas: ") ?: ""
+            } catch (e: Exception) { "" }
+            out.put(JSONObject().put("nama", f.name).put("jenis", f.name.substringBefore('_'))
+                .put("waktu", f.lastModified()).put("ringkas", ringkas.take(200)))
+        }
+        return out.toString()
+    }
+
+    /** Hapus satu catatan (nama file dari daftar) atau semuanya (nama kosong). -> jumlah yang dihapus. */
+    fun hapus(c: Context, nama: String): Int {
+        var n = 0
+        dir(c).listFiles { f -> f.name.endsWith(".txt") && (nama.isEmpty() || f.name == nama) }?.forEach { if (it.delete()) n++ }
+        if (nama.isEmpty()) dilihat(c)
+        return n
+    }
+
     fun dilihat(c: Context) {
         c.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("baru", 0).apply()
     }

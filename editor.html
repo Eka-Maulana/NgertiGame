@@ -1455,8 +1455,8 @@ function bungkusVn(t,lebar,e){
 // kag_info_pratinjau (angka yang sama dengan Inject), jadi bungkus & pecah halaman di sini sama dengan hasil di game. ----
 var RE_TAG_KAG=/\[[^\[\]\n]*\]/g,RE_NAMA_KAG=/^【[^】\n]{0,40}】/,RE_TETAP_KAG=/^\s*(?:[@*;]|$)/,RE_HAL_KAG=/\[p\]\s*\[(?:cm|er)\]/i;
 var KAG_SEMPIT="il.,:;!|'`ıjf ",KAG_AGAK="trI()[]\"-1",KAG_LEBAR="mwMW@%";
-function emLatin(t){var n=0;Array.from(String(t)).forEach(function(c){
-  if(RE_LEBAR.test(c)||c.codePointAt(0)>0x1ffff) n+=1;else if(KAG_SEMPIT.indexOf(c)>=0) n+=0.3;else if(KAG_AGAK.indexOf(c)>=0) n+=0.4;
+function emLatin(t){var n=0,p=infoPv(),tb=p&&p.tabel;Array.from(String(t)).forEach(function(c){
+  if(tb&&tb[c]!=null) n+=tb[c];else if(RE_LEBAR.test(c)||c.codePointAt(0)>0x1ffff) n+=1;else if(KAG_SEMPIT.indexOf(c)>=0) n+=0.3;else if(KAG_AGAK.indexOf(c)>=0) n+=0.4;
   else if(KAG_LEBAR.indexOf(c)>=0) n+=0.85;else if((c.toUpperCase()===c&&c.toLowerCase()!==c)||/[0-9]/.test(c)) n+=0.62;else n+=0.53});return n}
 function tetapKag(b){return RE_TETAP_KAG.test(b.replace(RE_TAG_KAG,""))}
 function isiKag(t){return t.split("\n").filter(function(b){return !tetapKag(b)}).join("").trim()}
@@ -1502,7 +1502,7 @@ function susunPratinjau(e,t){
     if(p.mati) return {gaya:"kag",dialog:true,lebar:0,kotak:halamanKag(t),nama:nm,ket:' · bungkus baris dimatikan di Pengaturan'};
     if(!p.lebar_em) return {gaya:"kag",dialog:true,lebar:0,kotak:halamanKag(t),nama:nm,ket:' · contoh dialog asli kurang untuk mengukur kotak'};
     return {gaya:"kag",dialog:true,lebar:p.lebar_em,maks:p.baris,kotak:halamanKag(bungkusKag(t,p.lebar_em,p.baris,p.pisah)),nama:nm,
-      ket:' · lebar ±'+(Math.round(p.lebar_em*10)/10)+' huruf lebar, '+p.baris+' baris per halaman'+(p.pisah?'':'; game tidak memecah halaman di tengah teks')};
+      ket:' · lebar ±'+(Math.round(p.lebar_em*10)/10)+' huruf lebar, '+p.baris+' baris per halaman'+(p.font?', lebar huruf dari font '+p.font:'')+(p.pisah?'':'; game tidak memecah halaman di tengah teks')};
   }
   if(g==="rpgm"&&dialog&&!/\/scroll$/.test(e.path||"")){
     var maks=(p&&p.maks_baris)||4,lebar=lebarKotak(e),kotak=[];

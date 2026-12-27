@@ -61,7 +61,28 @@ def hal_kag(t):
 
 harap_kag = [hal_kag(P.kag_bungkus_teks(tl, info_kag["lebar_em"], info_kag["baris"], info_kag["pisah"])) for tl in TL_KAG]
 assert len(harap_kag[0]) == 2 and len(harap_kag[0][0]) == info_kag["baris"] and harap_kag[1] == [["Pagi, senpai!"]] and harap_kag[2] == [["Baris pertama yang cukup pendek.", "Baris kedua juga pendek."]], harap_kag
-print("  ok: info pratinjau RPG Maker, VN dan KiriKiri dihitung dengan rumus Inject")
+# KiriKiri dengan font sendiri: lebar huruf diukur dari font (di .xp3), Inject & editor memakai tabel yang sama
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+info_kagf = None
+if os.path.exists(FONT):
+    gk = os.path.join(R, "GameKag")
+    os.makedirs(gk)
+    P.xp3_tulis(os.path.join(gk, "data.xp3"), {"fonts/mono.ttf": open(FONT, "rb").read()})
+    prk = types.SimpleNamespace(engine="KIRIKIRI", root=gk, kerja=os.path.join(R, "_kerja_kag"))
+    os.makedirs(prk.kerja)
+    fnt = P.kag_tabel_font(prk)
+    assert fnt and fnt["nama"] == "mono.ttf" and abs(fnt["tabel"]["i"] - fnt["tabel"]["M"]) < 0.01, fnt   # huruf rata
+    assert os.path.exists(os.path.join(prk.kerja, "kag_font.json")) and P.kag_tabel_font(prk) == fnt
+    info_kagf = P.info_pratinjau(prk, {"engine": "KIRIKIRI", "entries": kag})
+    assert info_kagf["font"] == "mono.ttf" and info_kagf["tabel"] == fnt["tabel"], info_kagf
+    uk_f = P.kag_ukuran_kotak(kag, fnt["tabel"])
+    assert info_kagf["lebar_em"] == round(uk_f[0] * 0.95, 2), (info_kagf, uk_f)
+    harap_kagf = [hal_kag(P.kag_bungkus_teks(tl, info_kagf["lebar_em"], info_kagf["baris"], info_kagf["pisah"],
+                                             info_kagf["tabel"])) for tl in TL_KAG]
+    assert harap_kagf[0] != harap_kag[0], "font rata harus membungkus berbeda dari perkiraan proporsional"
+    ek, ik = P.kag_bungkus([dict(kag[0], translation=TL_KAG[0])] + kag[1:], {}, prk)
+    assert ik["font"] == "mono.ttf" and ek[0]["_kag_bungkus"][3] == fnt["tabel"], ik
+print("  ok: info pratinjau RPG Maker, VN dan KiriKiri dihitung dengan rumus Inject (KiriKiri: lebar huruf dari font game)")
 
 # ---------- simpan_teks menulis "pratinjau" ke file bagian ----------
 g = os.path.join(R, "GameNs")
@@ -106,6 +127,8 @@ masuk = {"rpgm": {"engine": "MV", "info": info, "entries": rpgm, "tl": TL},
          "ww": {"engine": "MV", "info": info_ww, "entries": rpgm, "tl": TL[:1]},
          "rpgm_lama": {"engine": "MV", "info": None, "entries": rpgm, "tl": TL[:1]},
          "kag": {"engine": "KIRIKIRI", "info": info_kag, "entries": kag, "tl": TL_KAG}}
+if info_kagf:
+    masuk["kagf"] = {"engine": "KIRIKIRI", "info": info_kagf, "entries": kag, "tl": TL_KAG}
 f_masuk = os.path.join(R, "masuk.json")
 json.dump(masuk, open(f_masuk, "w", encoding="utf-8"), ensure_ascii=False)
 r = subprocess.run([node, uji, f_masuk], capture_output=True, text=True)
@@ -118,6 +141,9 @@ for k, (h, j) in enumerate(zip(harap_vn, hasil["vn"])):
 assert hasil["ww"][0]["kotak"] == [[TL[0]]], hasil["ww"]
 for k, (h, j) in enumerate(zip(harap_kag, hasil["kag"])):
     assert h == j["kotak"], (k, h, j)
+if info_kagf:
+    for k, (h, j) in enumerate(zip(harap_kagf, hasil["kagf"])):
+        assert h == j["kotak"], ("font", k, h, j)
 assert hasil["rpgm_lama"][0]["kotak"], hasil["rpgm_lama"]
 print("  ok: pratinjau editor = hasil Inject (RPG Maker, VN, KiriKiri, plugin word wrap); file lama tetap jalan")
 # ---------- daftar bagian: judul rapi + tanda selesai tanpa memuat ulang daftar ----------

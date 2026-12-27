@@ -137,7 +137,7 @@ def bersihkan_cache(mode="aman", nama=None):
             for p in titik[maks:]:
                 buang(p)
         if mode == "menyeluruh":
-            for sub in ("kompres", "xp3", "rpa", "_pratinjau", "_uji_main", "_cache"):
+            for sub in ("kompres", "xp3", "rpa", "_pratinjau", "_uji_main", "_cache", "_cache_unity"):
                 if os.path.isdir(os.path.join(k, sub)):
                     buang(os.path.join(k, sub))
     print(f"Pembersihan {mode}: {n} berkas/folder dihapus, {fmt_ukuran(dibebaskan)} dibebaskan.")

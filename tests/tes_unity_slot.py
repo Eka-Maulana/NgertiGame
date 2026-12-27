@@ -102,4 +102,70 @@ src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
            encoding="utf-8").read()
 assert 'e.get("asli_slot", e["original"])' in src and 'e["asli_slot"]' in src
 P.SET["unity_slot_bahasa"] = ""
+
+# ---------- 5) Cache hasil baca per bundle ----------
+import io, contextlib
+
+
+class _Tipe:
+    def __init__(s, n): s.name = n
+
+
+class _MB:
+    def __init__(s, pid, tree): s.path_id, s.tree, s.type, s.container = pid, tree, _Tipe("MonoBehaviour"), None
+    def read_typetree(s): return copy.deepcopy(s.tree)
+
+
+class _Env:
+    def __init__(s, objs): s.objects = objs
+
+
+g = os.path.join(R, "GameCache")
+os.makedirs(g)
+fb = {k: os.path.join(g, k) for k in ("level1", "lokal")}
+for k, p in fb.items():
+    open(p, "wb").write(b"x" * 10)
+envs = {fb["level1"]: _Env([_MB(1, {"m_Name": "Bab1", "lines": [{"text": "Hello there, traveler."}, {"text": "Remember the bridge."}]})]),
+        fb["lokal"]: _Env([_MB(2, i2), _MB(3, t_en), _MB(4, t_ja), _MB(5, t_fr)])}
+dibuka = []
+
+
+def env_dari(d):
+    dibuka.append(d)
+    return envs[d]
+
+
+class _Src:
+    def __init__(s, pr): s.daftar = [("bin/Data/level1", [fb["level1"]]), ("bin/Data/lokal", [fb["lokal"]])]
+    def bagian_bersih(s, b): return b
+
+
+lama = (P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks)
+P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks = _Src, (lambda b: b[0]), env_dari, (lambda p: True)
+pc = P.Proyek(g)
+pc.engine, pc.root, pc.kemasan = "UNITY", g, None
+try:
+    def ekstrak():
+        o = io.StringIO()
+        with contextlib.redirect_stdout(o):
+            es = P.unity_ekstrak(pc)
+        return es, o.getvalue()
+    e1, o1 = ekstrak()
+    assert len(dibuka) == 2 and "dipakai ulang" not in o1, o1
+    e2, o2 = ekstrak()
+    assert len(dibuka) == 2, "bundle yang tidak berubah tidak dibuka lagi"
+    assert "2 bundle tidak berubah" in o2, o2
+    norm = lambda es: sorted(json.dumps(e, sort_keys=True, ensure_ascii=False) for e in es)
+    assert norm(e1) == norm(e2) and len(e1) >= 6, (len(e1), len(e2))
+    assert any(e.get("asli_slot") is not None or "Tabel" in str(e.get("grup")) for e in e2)
+    open(fb["level1"], "wb").write(b"y" * 11)                    # bundle berubah: dibaca ulang
+    e3, _ = ekstrak()
+    assert dibuka.count(fb["level1"]) == 2 and dibuka.count(fb["lokal"]) == 1 and norm(e3) == norm(e1)
+    P.SET["unity_slot_bahasa"] = "fr"                               # pengaturan berubah: semua dibaca ulang
+    e4, _ = ekstrak()
+    assert len(dibuka) == 5 and norm(e4) != norm(e1)
+finally:
+    P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks = lama
+    P.SET["unity_slot_bahasa"] = ""
+ok("cache per bundle: Ambil teks ulang tidak membuka bundle yang sama; bundle/pengaturan berubah -> dibaca ulang")
 print("LULUS")

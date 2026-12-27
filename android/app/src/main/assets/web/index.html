@@ -214,6 +214,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 #pHero .hInfo{display:flex;flex-direction:column;gap:3px;min-width:0;position:relative}
 #pHero .hInfo b{font-size:17px;line-height:1.3}#pHero #hAngka{font-size:14px}#pHero .hInfo>*{overflow-wrap:anywhere;word-break:break-word}#pHero #hJudul,#pHero #hAngka{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}#pLangkah .lk span:not(.tt){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#pCatatan .cat span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 #pHero .hStatus{display:none;margin-top:4px;font-size:12.5px;padding:4px 10px;border-radius:999px;background:var(--am2);color:var(--am);width:max-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crB{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--ln)}.crB b{font-size:14px}
 #pHero .hPulih{margin-top:4px;font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--ac2);color:var(--ac);width:max-content;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kPulih{display:flex;align-items:center;gap:8px;margin:8px 0 2px;padding:8px 10px;border-radius:12px;background:var(--ac2);color:var(--tx);font-size:12.5px;line-height:1.35}.kPulih b{color:var(--ac)}
 #pHero .hAktif{grid-column:1/-1;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px;position:relative;min-height:18px}
@@ -624,7 +625,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="mut kecil">Dipakai lebih dulu. Bila kuotanya habis, penyedia lain dipakai otomatis.</div>
       <button class="btn lebar" id="setCek" style="margin-top:10px">Cek apakah key berfungsi</button>
       <button class="btn lebar" id="setMutu" style="margin-top:8px">Uji mutu terjemahan AI</button>
-      <div class="mut kecil" style="margin-top:8px">Angka "hari ini" di bawah tiap key direset sekitar pukul 15.00 WIB (tengah malam waktu Amerika), sama seperti kuota gratis Gemini/Groq.<span class="tny" data-tny="kuota" role="button" aria-label="Apa ini?">?</span></div>
+      <div class="mut kecil" style="margin-top:8px">Angka "hari ini" di bawah tiap key direset tengah malam waktu Amerika (Pasifik): pukul 15.00 WIB, atau 14.00 WIB saat jam musim panas Amerika (Maret–November), sama seperti kuota gratis Gemini/Groq.<span class="tny" data-tny="kuota" role="button" aria-label="Apa ini?">?</span></div>
       <div id="setNotif"></div>
     </div>
     <div class="kartu">
@@ -768,6 +769,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     <button class="li" id="setRuang"><span class="ikon mr" data-ik="hapus"></span><span class="t"><b>Bersihkan ruang penyimpanan</b><span>Cache kompres, sisa proses, APK lama.</span></span></button>
     <button class="li" id="setLanjut"><span class="ikon ab" data-ik="tune"></span><span class="t"><b>Pengaturan lanjutan</b><span>Cara bungkus baris, kamus, bahasa sumber, dll. Untuk pengguna mahir.</span></span></button>
     <button class="li" id="setUpdate"><span class="ikon hj" data-ik="pasang"></span><span class="t"><b>Pembaruan aplikasi</b><span id="setUpdateKet">Cek versi terbaru dan pasang langsung dari aplikasi.</span></span></button>
+    <button class="li" id="setCrash" style="display:none"><span class="ikon ab" data-ik="info"></span><span class="t"><b>Catatan crash</b><span id="setCrashKet">Aplikasi pernah tertutup tiba-tiba</span></span></button>
     <button class="li" id="setLog"><span class="ikon ab" data-ik="bagi"></span><span class="t"><b>Kirim log</b><span>Kumpulkan catatan error untuk laporan masalah (API key tidak ikut), lalu bagikan.</span></span></button>
     <button class="li" id="setBaru"><span class="ikon hj" data-ik="info"></span><span class="t"><b>Apa yang baru</b><span>Perubahan fitur di rilis terbaru dan cara memakainya.</span></span></button>
     <button class="li" id="setPanduan"><span class="ikon hj" data-ik="help"></span><span class="t"><b>Panduan untuk pemula</b><span>Panduan bergambar: fitur, fungsi, dan cara memakainya.</span></span></button>
@@ -1154,6 +1156,30 @@ function render(id){
 document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{const t=b.getAttribute("data-tab");if(t!==S.tab||S.tumpuk.length) getar("tik");if(t===S.tab&&!S.tumpuk.length){window.scrollTo({top:0,behavior:"smooth"});return}keTab(t)});
 document.querySelectorAll(".kembali").forEach(b=>{b.innerHTML=ik("back");b.onclick=()=>mundur()});
 
+// bagian jarang dipakai (wizard gambar, Porting, laporan uji, dll.) ada di lanjut.js: dimuat saat pertama dibuka
+// (aplikasi dibuka lebih cepat karena ±80 KB skrip tidak diurai di awal). eval langsung di sini supaya isi lanjut.js
+// berada di closure yang sama dan bisa memakai semua variabel/fungsi halaman ini.
+let _lanjut=null;
+function lanjut(){
+  if(_lanjut) return _lanjut;
+  let src=null;
+  try{if(ADA&&OCT.aset) src=OCT.aset("lanjut.js")}catch(e){}
+  if(!src){const x=new XMLHttpRequest();x.open("GET","lanjut.js",false);x.send();src=x.responseText}   // uji di peramban
+  if(!src) throw new Error("Bagian tampilan lanjut.js tidak terbaca. Pasang ulang aplikasi.");
+  _lanjut=eval(src+"\n//# sourceURL=lanjut.js");
+  return _lanjut;
+}
+function bukaOpsiEkstrak(...a){return lanjut().bukaOpsiEkstrak(...a)}
+function bukaPlugin(...a){return lanjut().bukaPlugin(...a)}
+function bukaTataPad(...a){return lanjut().bukaTataPad(...a)}
+function gbCek(...a){return lanjut().gbCek(...a)}
+function gbPilih(...a){return lanjut().gbPilih(...a)}
+function gbWz(...a){return lanjut().gbWz(...a)}
+function laporanUji(...a){return lanjut().laporanUji(...a)}
+function periksaPorting(...a){return lanjut().periksaPorting(...a)}
+function rAlat(...a){return lanjut().rAlat(...a)}
+function rIstilah(...a){return lanjut().rIstilah(...a)}
+function tampilMutu(...a){return lanjut().tampilMutu(...a)}
 // ---------------- mulai ----------------
 function cekSiap(){
   if(!ADA){$("muatTeks").textContent="Halaman ini hanya berjalan di dalam aplikasi NgertiGame.";$("muatPutar").style.display="none";return}
@@ -1161,13 +1187,13 @@ function cekSiap(){
   const s=OCT.siap();
   if(s===""){tampil("lMuat");setTimeout(cekSiap,400);return}
   if(s!=="ok"){$("muatTeks").textContent=s;$("muatPutar").style.display="none";$("muatUlang").style.display="";tampil("lMuat");return}
-  ukurLebar();
   const m=/#game=([^&]+)(?:&ruang=([\w,]+))?$/.exec(location.hash);
-  if(m){muatData();history.replaceState(null,"",location.pathname);S.tab="tGame";S.tumpuk=[];S.ruangT=[];bukaGame(decodeURIComponent(m[1]));
+  if(m){ukurLebar();muatData();history.replaceState(null,"",location.pathname);S.tab="tGame";S.tumpuk=[];S.ruangT=[];bukaGame(decodeURIComponent(m[1]));
     if(m[2]) m[2].split(",").filter(r=>RUANG[r]).forEach(r=>bukaRuang(r));sambungProses();return}
   S.tumpuk=[];tampil(S.tab);kerangka(S.tab);
-  // tampilan dibuat ulang selagi proses berjalan: layar proses dibuka dulu, daftar game dimuat sesudahnya
-  setelahLukis(()=>{sambungProses();setelahLukis(()=>{muatData();if(layarAktif()!=="sProses") render(layarAktif());
+  // tampilan dibuat ulang selagi proses berjalan: layar proses dibuka dulu, daftar game dimuat sesudahnya.
+  // ukurLebar memaksa tata letak + memanggil Python: setelah layar pertama tampil
+  setelahLukis(()=>{ukurLebar();sambungProses();setelahLukis(()=>{muatData();if(layarAktif()!=="sProses") render(layarAktif());
     for(const f of [tampilOnb,tampilBaru,cekPembaruanOtomatis]) try{f()}catch(e){console.error(e)}})});   // satu galat tidak menghentikan yang lain
 }
 /** Proses yang dimulai dari editor (terjemahkan ulang bertanda, uji baris) : tampilkan kemajuannya di sini. */
@@ -1541,43 +1567,6 @@ function pilihBagianTerbaik(s){
     });
 }
 
-/** Opsi jenis teks yang diambil + aturan notetag/plugin (MV/MZ) / aturan Unity + AI pilah (Unity) + kamus jangan diterjemahkan (semua engine). */
-function bukaOpsiEkstrak(s){
-  let d;try{d=oct("ekstrak_opsi",[s.folder])}catch(e){pesan(e.message);return}
-  const k=d.bisa?Object.keys(d.ket||{}):[], aturanAda=d.unity||s.engine==="MV"||s.engine==="MZ";
-  const JK={kalimat:"kalimat",nama:"nama",ui:"label UI",teknis:"teknis"}, KP={ambil:"diambil",lewati:"dilewati",ragu:"ragu, dilewati",tetap:"ikut aturan"};
-  const vonis=v=>v?(JK[v[0]]||v[0])+" "+v[1]+"%":"";
-  let ai="";
-  if(d.ai){
-    const r=(d.ai&&d.ai.ringkas)||{}, g=(d.ai&&d.ai.kelompok)||[];
-    ai='<h4 style="margin:14px 2px 6px">AI memilah teks</h4>'+
-      '<label class="fol"><input type="checkbox" id="aiAktif"'+(d.ai_aktif?' checked':'')+' style="width:20px;height:20px"><span class="t"><b>AI menilai per jalur field mana kalimat dan mana kode</b><div class="mut kecil">Saat Ambil teks. Dua model berbeda harus sepakat sebelum field baru diambil atau field lama dibuang. Kalau ragu, field dilewati, jadi game tetap aman. Butuh key AI.</div></span></label>'+
-      (g.length?'<div class="mut kecil" style="margin:6px 2px">Ambil teks terakhir: '+(r.ditambah||0)+' baris ditambah dari field baru, '+(r.dibuang||0)+' baris teknis dibuang, '+(r.ragu||0)+' kelompok ragu dilewati.</div>'+
-        '<details style="margin:4px 2px"><summary class="mut kecil">Lihat '+d.ai.jumlah+' keputusan per field</summary>'+
-        g.map(x=>'<div class="fol"><span class="t"><b>'+esc(x.kunci)+'</b> <span class="chip'+(x.keputusan==="ambil"?' ok':'')+'">'+esc(KP[x.keputusan]||x.keputusan||"")+'</span><div class="mut kecil">'+(x.n||0)+' string · '+esc([vonis(x.j1),vonis(x.j2)].filter(Boolean).join(" / "))+(x.contoh&&x.contoh.length?' · mis. '+esc(x.contoh.slice(0,2).map(c=>'"'+String(c).slice(0,50)+'"').join(", ")):'')+'</div></span></div>').join("")+
-        '<button class="btn lebar" id="aiUlang" style="margin-top:8px">Nilai ulang saat Ambil teks berikutnya</button></details>':
-        '<div class="mut kecil" style="margin:6px 2px">Belum ada keputusan. Jalankan <b>1 Ambil teks</b>.</div>');
-  }
-  lembar("Opsi & aturan ambil teks",
-    (d.unity?'<div class="pesan">Aturan Unity untuk game ini (<code>aturan_unity.txt</code>). Baris yang ditolak aturan tidak diambil, dan saat Inject teks aslinya dipakai.</div>':
-    (aturanAda?'<div class="pesan">Teks berisiko (komentar, script, plugin) tetap masuk <b>Tinjau teks berisiko</b> dan baru diterjemahkan bila kamu setujui. Hilangkan centang untuk tidak mengambilnya sama sekali.</div>':''))+
-    k.map(x=>'<label class="fol"><input type="checkbox" data-o="'+x+'"'+(d.opsi[x]?' checked':'')+' style="width:20px;height:20px"><span class="t"><b>'+esc(d.ket[x])+'</b>'+(x==="notetag_umum"?'<div class="mut kecil">Mati = aman (bawaan). Nyalakan bila deskripsi/teks game ada di notetag.</div>':'')+'</span></label>').join("")+
-    (!aturanAda?'':(d.unity?'<div class="mut kecil" style="margin:0 2px 6px">Satu per baris, berlaku saat Ambil teks dan Inject. <code>ignore_asset: *_config*</code> = lewati aset · <code>allow_asset:</code> = izinkan walau cocok · <code>ignore_field: speakerId</code> = jangan ambil field itu · <code>allow_field: description</code> = paksa ambil · <code>ignore_text: ^[A-Z_]+$</code> = abaikan baris (regex).</div>':
-    '<h4 style="margin:14px 2px 6px">Aturan tambahan</h4><div class="mut kecil" style="margin:0 2px 6px">Satu per baris. <code>note: Help Description</code> = ambil isi notetag itu · <code>plugin: NamaPlugin.parameter</code> = parameter plugin langsung diterjemahkan (<code>.*</code> = semua).</div>')+
-    '<textarea id="aeTeks" rows="8" style="width:100%;font-family:monospace;font-size:13px">'+esc(d.aturan)+'</textarea>')+
-    ai+
-    '<h4 style="margin:14px 2px 6px">Kamus jangan diterjemahkan</h4><div class="mut kecil" style="margin:0 2px 6px">Dicek paling awal saat Ambil teks, jadi isinya tidak pernah dikirim ke penerjemah. Satu per baris: teks persis · <code>/regex/</code> · <code>field: Kelas:jalur</code> (Unity). Field yang dinilai AI sebagai kode masuk ke blok otomatis. Hapus barisnya bila ternyata teks yang tampil, dan AI tidak menulisnya lagi.</div>'+
-    '<textarea id="jtTeks" rows="7" style="width:100%;font-family:monospace;font-size:13px">'+esc(d.jt||"")+'</textarea>'+
-    '<details style="margin:8px 2px"><summary class="mut kecil">Kamus bersama (berlaku untuk semua game)</summary><textarea id="jtBersama" rows="6" style="width:100%;font-family:monospace;font-size:13px;margin-top:6px">'+esc(d.jt_bersama||"")+'</textarea></details>'+
-    '<button class="btn p lebar" id="aeSimpan" style="margin-top:10px">Simpan</button><div class="mut kecil" style="margin:8px 2px">Jalankan <b>1 Ambil teks</b> lagi agar berlaku. Terjemahan yang sudah ada tidak hilang.</div>',
-    el=>{
-      if($("aiUlang"))$("aiUlang").onclick=()=>{try{oct("ai_pilah_lupakan",[s.folder]);pesan("Keputusan AI dihapus. Jalankan Ambil teks agar dinilai ulang.")}catch(e){pesan(e.message)}};
-      $("aeSimpan").onclick=()=>{
-      const o={};el.querySelectorAll("[data-o]").forEach(c=>o[c.getAttribute("data-o")]=c.checked);
-      try{const r=oct("ekstrak_opsi_simpan",[s.folder,k.length?o:null,aturanAda?$("aeTeks").value:null,$("jtTeks").value,$("jtBersama").value,$("aiAktif")?$("aiAktif").checked:null]);
-        pesan("Tersimpan"+(r.aturan?" · "+r.aturan+" aturan":"")+(r.jt?" · kamus "+r.jt+" isi":"")+". Jalankan Ambil teks lagi.")}catch(e){pesan(e.message)}
-    }});
-}
 /** Game diperbarui pembuatnya: ambil teks dari versi baru dan bawa terjemahan lama. */
 function pindahVersi(s){
   lembar("Pindah ke versi baru game",
@@ -1929,103 +1918,6 @@ async function cekSesiUji(){
   }
   laporanUji(r,f);
 }
-/** Laporan uji main muncul hanya bila ada yang baru untuk ditindaklanjuti. Baris kepanjangan, baris yang menunggu
- *  persetujuan dan huruf yang sudah pernah dilaporkan tidak memunculkannya lagi; laporan terakhir tetap bisa dibuka
- *  dari "Laporan uji main terakhir". */
-function laporanUji(r,f,paksa){
-  const kunci="ujiLapor:"+f;let lama={};
-  try{lama=JSON.parse(localStorage.getItem(kunci)||"{}")||{}}catch(e){lama={}}
-  const kp=x=>"p|"+x.rel+"|"+x.id,kt=x=>"t|"+x.rel+"|"+x.id,kf=x=>"f|"+x.huruf;
-  const baruP=(r.panjang||[]).filter(x=>!lama[kp(x)]),baruT=(r.tinjau||[]).filter(x=>!lama[kt(x)]),baruF=r.font&&!lama[kf(r.font)];
-  const penting=r.ubah||(r.galat&&r.galat.length)||r.lolos_baru||baruP.length||baruT.length||baruF||(r.variabel&&r.variabel.length);
-  if(!paksa){
-    (r.panjang||[]).forEach(x=>lama[kp(x)]=1);(r.tinjau||[]).forEach(x=>lama[kt(x)]=1);if(r.font) lama[kf(r.font)]=1;
-    const ks=Object.keys(lama);if(ks.length>3000) ks.slice(0,ks.length-3000).forEach(k=>delete lama[k]);
-    try{localStorage.setItem(kunci,JSON.stringify(lama))}catch(e){}
-    if(r.dilihat||penting) try{localStorage.setItem("ujiLapTerakhir:"+f,JSON.stringify(r))}catch(e){}
-    if(!penting){if(r.dilihat) pesan("Uji main selesai: "+r.dilihat+" baris tampil, tidak ada masalah baru.");return}
-  }
-  const ada=r.ubah||r.dilihat||(r.lolos&&r.lolos.length)||(r.panjang&&r.panjang.length)||r.font||(r.galat&&r.galat.length)||(r.tinjau&&r.tinjau.length)||(r.variabel&&r.variabel.length);
-  if(!ada){if(paksa) pesan("Belum ada laporan uji main.");return}
-  const pr=r.total?Math.round(100*(r.cakupan||0)/r.total):0;
-  let h='<div class="pesan ok">👁 <b>'+r.dilihat+'</b> baris tampil di sesi ini'+(r.dilihat_baru?' (<b>'+r.dilihat_baru+'</b> baru pertama kali)':'')+'.'+(r.total?' Total yang pernah dicek di game: <b>'+(r.cakupan||0)+'</b> dari '+r.total+' baris ('+pr+'%).':'')+'</div>';
-  if(r.ubah) h+='<div class="pesan">✏️ <b>'+r.ubah+'</b> teks yang kamu ubah saat main sudah masuk ke editor. Masukkan ke game lagi agar tampil di game.</div>';
-  if(r.galat&&r.galat.length) h+='<h4 style="margin:12px 2px 6px">⚠ Error di game</h4>'+r.galat.map(g=>'<div class="pesan wr" style="font-family:monospace;font-size:12.5px;white-space:pre-wrap;word-break:break-word">'+esc(g.slice(0,400))+'</div>').join("");
-  if(r.lolos&&r.lolos.length){
-    h+='<h4 style="margin:12px 2px 6px">🕳 Teks lolos: '+r.lolos.length+(r.lolos_baru?' ('+r.lolos_baru+' baru)':'')+'</h4><div class="mut kecil" style="margin:0 2px 6px">Tampil di game tetapi tidak ikut terambil (dibuat plugin/kode game). Sudah dimasukkan ke bagian <b>Teks lolos</b>: terjemahkan (langkah 2 atau di editor), lalu Masukkan ke game.</div>'+
-      r.lolos.slice(0,6).map(x=>'<div class="pesan" style="white-space:pre-wrap">'+esc(x.t.slice(0,160))+'<div class="mut kecil">'+esc(x.lok||"")+(x.sumber?' · ada di '+esc(x.sumber):'')+'</div></div>').join("")+
-      '<button class="btn lebar" id="luLolos">📝 Buka teks lolos di editor</button>';
-  }
-  if(r.variabel&&r.variabel.length){const v=r.variabel.slice(-15).reverse();
-    h+='<h4 style="margin:12px 2px 6px">🔀 Perubahan switch/variabel yang dipantau: '+r.variabel.length+'</h4>'+
-      v.map(x=>'<div class="pesan" style="font-size:13px"><b>'+esc(x.k)+'</b> '+esc(x.n||"")+': '+esc(x.a)+' → <b>'+esc(x.b)+'</b>'+(x.s?'<div class="mut kecil">'+esc(x.s)+'</div>':'')+'</div>').join("")}
-  if(r.panjang&&r.panjang.length){
-    h+='<h4 style="margin:12px 2px 6px">📏 Kepanjangan di layar: '+r.panjang.length+' baris</h4><div class="mut kecil" style="margin:0 2px 6px">Teks lebih lebar dari jendelanya (terpotong / dipadatkan). Sudah ditandai ❓ cek di editor. Ketuk untuk membetulkan.</div>'+
-      r.panjang.slice(0,8).map((x,i)=>'<button class="fol" data-lp="'+i+'" style="width:100%;text-align:left"><span class="t">'+esc(String(x.teks||"").slice(0,120))+'<div class="mut kecil">+'+x.lebih+'px · '+esc(x.jendela||"")+'</div></span></button>').join("");
-  }
-  if(r.tinjau&&r.tinjau.length) h+='<h4 style="margin:12px 2px 6px">🛡 Tampil di game, masih menunggu persetujuan: '+r.tinjau.length+'</h4><div class="mut kecil" style="margin:0 2px 6px">Baris ini ada di <b>Tinjau teks berisiko</b> dan belum disetujui, jadi masih bahasa asli di game. Ketuk untuk memeriksa lalu setujui.</div>'+
-    r.tinjau.slice(0,6).map((x,i)=>'<button class="fol" data-lt="'+i+'" style="width:100%;text-align:left"><span class="t">'+esc(x.teks.slice(0,120))+'</span></button>').join("");
-  if(r.font) h+='<h4 style="margin:12px 2px 6px">🔤 Huruf tidak ada di font game</h4><div class="pesan am">Huruf <b style="font-size:18px">'+esc(r.font.huruf)+'</b> tampil sebagai kotak kosong di game'+(r.font.font?' (font '+esc(r.font.font)+')':'')+'.</div>'+
-    (r.font.bisa_ganti?'<button class="btn p lebar" id="luHuruf">Ganti '+esc(r.font.bisa_ganti)+' dengan huruf aman di semua terjemahan</button>':'');
-  lembar("Laporan uji main",h,el=>{
-    const st=()=>{if(S.game!==f) S.game=f;return muatStatus()};
-    const bl=el.querySelector("#luLolos");if(bl) bl.onclick=()=>{try{keEditor(st(),"teks_lolos.json","")}catch(e){pesan(e.message)}};
-    el.querySelectorAll("[data-lt]").forEach(b=>b.onclick=()=>{const x=r.tinjau[+b.getAttribute("data-lt")];try{keEditor(st(),x.rel,x.id)}catch(e){pesan(e.message)}});
-    el.querySelectorAll("[data-lp]").forEach(b=>b.onclick=()=>{const x=r.panjang[+b.getAttribute("data-lp")];try{keEditor(st(),x.rel,x.id)}catch(e){pesan(e.message)}});
-    const bh=el.querySelector("#luHuruf");if(bh) bh.onclick=()=>{try{const g=oct("ganti_huruf",[f,r.font.bisa_ganti]);pesan("✓ "+g.jumlah+" baris diganti. Masukkan ke game lagi.");bh.disabled=true}catch(e){pesan(e.message)}};
-  });
-}
-// ---------------- profil tokoh (blok TOKOH di ringkasan.txt, dibaca AI) ----------------
-function profilTokoh(folder){
-  octLatar("tokoh_data",[folder]).then(d=>{
-    let T=d.tokoh.slice();
-    const daftarH=()=>{
-      const belum=d.pembicara.filter(p=>!T.some(t=>t.asli===p.nama));
-      return '<div class="mut kecil" style="margin:0 2px 8px">AI membaca profil ini saat menerjemahkan dialog tokoh tersebut: nama terkunci, kata ganti (aku-kamu / gue-lo / saya-Anda), dan nada bicara ikut diatur.</div>'+
-        '<div class="kartu">'+(T.length?T.map((t,i)=>'<button class="fol" data-ti="'+i+'" style="width:100%;text-align:left"><span class="t"><b>'+esc(t.asli)+'</b> → '+esc(t.tetap?t.asli:(t.latin||"?"))+
-          '<div class="mut kecil">'+esc([t.gender,t.gaya].filter(Boolean).join(" · ")||"belum ada gaya bicara")+(t.contoh?' · “'+esc(t.contoh.slice(0,40))+'”':'')+'</div>'+
-          (t.pelajaran&&t.pelajaran.length?'<div class="mut kecil">Dari koreksimu: '+esc(t.pelajaran.slice(0,3).join("; "))+'</div>':'')+'</span></button>').join("")
-          :'<div class="mut">Belum ada tokoh. Tambahkan dari daftar pembicara di bawah, atau buat ringkasan dengan AI.</div>')+'</div>'+
-        (belum.length?'<div class="judulb"><span>Pembicara di naskah yang belum punya profil</span></div><div class="kartu">'+belum.slice(0,30).map(p=>'<button class="fol" data-tp="'+esc(p.nama)+'" style="width:100%;text-align:left"><span class="t">+ '+esc(p.nama)+'<span class="mut kecil"> · '+p.n+' baris</span></span></button>').join("")+'</div>':'')+
-        '<button class="btn lebar" id="tTambah">+ Tambah tokoh</button>';
-    };
-    const simpan=psn=>{try{oct("tokoh_simpan",[folder,T]);pesan(psn);if(S.ruang==="istilah") try{rRuang()}catch(e){}}catch(e){kabar(e.message);return false}return true};
-    const ubah=(i,asliBaru)=>{
-      const t=i==null?{asli:asliBaru||"",latin:"",tetap:false,gender:"",gaya:"",contoh:""}:T[i];
-      lembar(i==null?"Tambah tokoh":"Profil "+t.asli,
-        '<label class="mut kecil">Nama asli di naskah (persis)</label><input class="isian" id="tAsli" value="'+esc(t.asli)+'" autocomplete="off">'+
-        '<label class="mut kecil">Ditulis sebagai</label><input class="isian" id="tLatin" value="'+esc(t.latin)+'" placeholder="mis. Alice" autocomplete="off"'+(t.tetap?' disabled':'')+'>'+
-        '<label class="cek"><input type="checkbox" id="tTetap"'+(t.tetap?' checked':'')+'><span>Nama tetap persis seperti aslinya</span></label>'+
-        '<label class="mut kecil">Gender</label><select class="isian" id="tGender">'+[["","belum tahu"],["perempuan","perempuan"],["laki-laki","laki-laki"]].map(g=>'<option value="'+g[0]+'"'+(t.gender===g[0]?' selected':'')+'>'+g[1]+'</option>').join("")+'</select>'+
-        '<label class="mut kecil">Gaya bicara & panggilan</label><input class="isian" id="tGaya" value="'+esc(t.gaya)+'" placeholder="mis. aku-kamu, ceria, memanggil Bob &quot;Kak&quot;" autocomplete="off">'+
-        '<div class="baris" style="flex-wrap:wrap;gap:6px;margin:-2px 0 8px">'+["aku-kamu","gue-lo","saya-Anda","sopan","kasar","ceria","dingin","manja","kuno/bangsawan"].map(x=>'<button class="chip" data-g="'+x+'">'+x+'</button>').join("")+'</div>'+
-        '<label class="mut kecil">Contoh ucapan dalam terjemahan (opsional, jadi patokan nada)</label><input class="isian" id="tContoh" value="'+esc(t.contoh)+'" placeholder="mis. Hehe, ayo cepat!" autocomplete="off">'+
-        ((t.pelajaran&&t.pelajaran.length)||(t.pelajaran_contoh&&t.pelajaran_contoh.length)?'<div class="pesan ok kecil"><b>Dari koreksimu</b>'+(t.pelajaran_dari?' (sebagian dibawa dari '+esc(t.pelajaran_dari)+')':'')+': '+
-          esc((t.pelajaran||[]).join("; ")||"-")+((t.pelajaran_contoh||[]).length?'<br>Contoh yang sudah kamu periksa: '+esc(t.pelajaran_contoh.join(" / ")):'')+
-          '<div class="mut kecil" style="margin-top:4px">Disusun otomatis dari suntinganmu di editor dan ikut dikirim ke AI. Untuk mengubahnya, sunting terjemahan tokoh ini.</div></div>':'')+
-        '<div class="baris"><button class="btn p" id="tSimpan">Simpan</button>'+(i==null?'':'<button class="btn bahaya" id="tHapus">Hapus</button>')+'</div>',
-        el=>{
-          $("tTetap").onchange=function(){$("tLatin").disabled=this.checked};
-          el.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const v=$("tGaya").value.trim(),x=b.getAttribute("data-g");if(!v.split(/,\s*/).includes(x)) $("tGaya").value=v?v+", "+x:x});
-          $("tSimpan").onclick=()=>{
-            const a=$("tAsli").value.trim();if(!a){pesan("Nama asli belum diisi");return}
-            if(T.some((y,j)=>j!==i&&y.asli===a)){pesan("'"+a+"' sudah ada");return}
-            const baru={asli:a,latin:$("tLatin").value.trim(),tetap:$("tTetap").checked,gender:$("tGender").value,gaya:$("tGaya").value.trim(),contoh:$("tContoh").value.trim(),
-              pelajaran:t.pelajaran,pelajaran_contoh:t.pelajaran_contoh,pelajaran_dari:t.pelajaran_dari};
-            const lama=T.slice();if(i==null) T.push(baru); else T[i]=baru;
-            if(simpan("Profil disimpan")) buka(); else T=lama;
-          };
-          if($("tHapus")) $("tHapus").onclick=async()=>{if(!await tanya("Hapus profil '"+t.asli+"'?",{ok:"Hapus",bahaya:true})) return;const lama=T.slice();T.splice(i,1);if(simpan("Profil dihapus")) buka(); else T=lama};
-        });
-    };
-    const buka=()=>lembar("Profil tokoh ("+T.length+")",daftarH(),el=>{
-      el.querySelectorAll("[data-ti]").forEach(b=>b.onclick=()=>ubah(+b.getAttribute("data-ti")));
-      el.querySelectorAll("[data-tp]").forEach(b=>b.onclick=()=>ubah(null,b.getAttribute("data-tp")));
-      $("tTambah").onclick=()=>ubah(null);
-    });
-    buka();
-  }).catch(e=>pesan(e.message));
-}
 function isiRingkasanGame(folder){
   octLatar("ringkasan_game",[folder]).then(r=>{
     const el=$("wgRing");if(!el||S.game!==folder) return;
@@ -2284,106 +2176,6 @@ async function pjBuka(s,x){
     if($("pjBatal")) $("pjBatal").onclick=async()=>{try{await octLatar("pj_batal",[s.folder,x.rel]);tutupLembar();pesan("Pengganti dihapus.")}catch(e){kabar(e.message)}};
   });
 }
-function rIstilah(s){
-  let d;try{d=oct("istilah_data",[s.folder])}catch(e){pesan(e.message);mundur();return true}
-  const it=d.item,kosong=it.filter(x=>!x.tl).length,cari=(S.cariIst||"").toLowerCase();
-  let h='<div class="pesan ok"><b>Apa ini?</b> Daftar nama/istilah yang <b>harus selalu diterjemahkan sama</b>, misalnya nama tokoh, kota, atau item. '+
-    'AI menerima daftar ini saat menerjemahkan, dan <b>Cek mutu</b> memberi tanda bila ada kalimat yang tidak memakainya.<br><span class="kecil">Contoh: <b>勇者 → Pahlawan</b>, <b>アリス → Alice</b>.</span></div>';
-  if(!d.diekstrak) h+='<div class="pesan am">Teks game belum diambil. Usulan otomatis baru bisa dibuat setelah <b>Ambil teks</b>; menambah sendiri tetap bisa.</div>';
-  h+='<div class="baris" style="margin-bottom:12px"><button class="btn p" id="iTambah">+ Tambah istilah</button>'+
-    (d.diekstrak?'<button class="btn" id="iUsul">Cari usulan otomatis</button>':'')+'</div>';
-  if(d.diekstrak) h+='<button class="btn lebar" id="iUsulAI" style="margin-bottom:12px">'+ik("kilat",18)+'Cari usulan + isi terjemahannya dengan AI</button>';
-  const lain=d.lain||[],mirip=lain.filter(x=>x.mirip);
-  const isiSeri=x=>[x.jumlah?x.jumlah+' istilah':'',x.tokoh?x.tokoh+' profil tokoh'+(x.sama?' ('+x.sama+' muncul di sini)':''):''].filter(Boolean).join(" dan ");
-  if(mirip.length&&(it.filter(x=>x.tl).length<5||d.tokoh<2)) h+='<div class="pesan ok"><b>Satu seri?</b>'+tny("seri")+' Game <b>'+esc(mirip[0].nama)+'</b> sudah punya '+isiSeri(mirip[0])+'. Pakai juga di sini agar nama, istilah, dan gaya bicara tokoh sama antar game.<br><button class="btn" data-ambil="'+esc(mirip[0].nama)+'" style="margin-top:8px">Ambil dari game itu</button></div>';
-  h+='<div class="judulb"><span>Daftar istilah ('+it.length+')</span></div>';
-  if(kosong) h+='<div class="pesan am">'+kosong+' istilah belum diisi terjemahannya (warna kuning). Yang kosong tidak dipakai sampai kamu isi.</div>';
-  if(it.length>8) h+='<div class="field"><input id="iCari" placeholder="Cari istilah…" value="'+esc(S.cariIst||"")+'"></div>';
-  const tampil=it.map((x,i)=>[x,i]).filter(([x])=>!cari||(x.asli+" "+x.tl).toLowerCase().includes(cari));
-  // pilih banyak: Pilih semua (yang tampil, mengikuti pencarian) lalu Samakan dengan asli / Hapus sekaligus
-  const pil=S.istPilih instanceof Set?S.istPilih:(S.istPilih=new Set()),mode=!!S.istMode&&it.length>0;
-  for(const k of [...pil]) if(!it.some(x=>x.asli===k)) pil.delete(k);
-  if(it.length) h+=mode?'<div class="istBar"><button class="btn" id="iSemua">'+(tampil.length&&tampil.every(([x])=>pil.has(x.asli))?'Batal pilih semua':'Pilih semua ('+tampil.length+')')+'</button>'+
-      '<span class="mut kecil" id="iJml">'+pil.size+' dipilih</span>'+
-      '<button class="btn p" id="iSama"'+(pil.size?'':' disabled')+'>Samakan dengan asli</button>'+
-      '<button class="btn bahaya" id="iHapusB"'+(pil.size?'':' disabled')+'>'+ik("hapus",18)+'Hapus</button>'+
-      '<button class="btn" id="iSelesai">Selesai</button></div>'
-    :'<div class="baris" style="margin-bottom:8px"><button class="btn" id="iPilih">Pilih beberapa</button></div>';
-  h+='<div class="kartu" id="iDaf">'+(tampil.length?tampil.map(([x,i])=>'<div class="ist" data-i="'+i+'">'+(mode?'<input type="checkbox" class="pil"'+(pil.has(x.asli)?' checked':'')+' tabindex="-1">':'')+'<div class="t"><div class="a">'+esc(x.asli)+(x.auto?' <span class="chip">tokoh</span>':'')+'</div>'+
-    (x.kunci?'<div class="b tetap">'+(x.kunci==="penuh"?'tetap seperti aslinya · kunci penuh':'tetap di menu/sistem · kunci label'+(x.padanan&&x.padanan.length?' (di kalimat: '+esc(x.padanan.join(" / "))+')':''))+'</div>':x.tl?'<div class="b">→ '+esc(x.tl)+'</div>':'<div class="b blm">belum diisi — ketuk untuk mengisi</div>')+'</div>'+(mode?'':ik("edit",18))+'</div>').join("")
-    :'<div class="mut">'+(it.length?'Tidak ada yang cocok.':'Belum ada istilah. Tekan <b>Cari usulan otomatis</b> atau <b>+ Tambah istilah</b>.')+'</div>')+'</div>';
-  if(lain.length) h+='<div class="judulb"><span>Ambil dari game lain'+tny("seri")+'</span></div><div class="kartu">'+lain.map(x=>'<div class="ist"><div class="t"><div class="a">'+esc(x.nama)+(x.mirip?' <span class="chip ok">mirip</span>':'')+'</div><div class="b mut">'+esc(isiSeri(x))+'</div></div><button class="btn" data-ambil="'+esc(x.nama)+'">Ambil</button></div>').join("")+
-    '<div class="mut kecil" style="margin-top:6px">Hanya yang belum ada yang ditambahkan: istilah dan profil tokoh milik game ini tidak ditimpa. Profil dan gaya dari koreksimu hanya dibawa untuk tokoh yang juga muncul di game ini.</div></div>';
-  h+='<div class="judulb"><span>Ringkasan cerita &amp; tokoh</span></div><div class="kartu">'+
-    (d.ada_ringkasan?'<div class="kecil" style="white-space:pre-wrap">'+esc(d.cerita.length>360?d.cerita.slice(0,360)+"…":d.cerita||"(ringkasan kosong)")+'</div><div class="mut kecil" style="margin-top:6px">'+d.tokoh+' tokoh tercatat. AI membaca ringkasan ini agar gaya bicara & kata ganti tiap tokoh tepat.</div>'
-      :'<div class="mut kecil">Belum ada. Ringkasan dibuat otomatis oleh AI di awal terjemahan, atau tekan tombol di bawah. Isinya: inti cerita, hubungan antar tokoh, dan cara bicara tiap tokoh.</div>')+
-    '<div class="baris" style="margin-top:10px">'+((d.ada_ringkasan||d.diekstrak)?'<button class="btn" id="iTokoh">👥 Profil tokoh</button>':'')+(d.ada_ringkasan?'<button class="btn" id="iRingEdit">'+ik("edit",18)+'Lihat / ubah</button>':'')+
-    (d.diekstrak?'<button class="btn" id="iRingAI">'+ik("kilat",18)+(d.ada_ringkasan?'Buat ulang':'Buat dengan AI')+'</button>':'')+'</div></div>';
-  $("rIsi").innerHTML=h;
-  const simpan=(baru,psn)=>{try{oct("istilah_simpan",[s.folder,baru]);pesan(psn);tutupLembar();rRuang()}catch(e){kabar(e.message)}};
-  const edit=i=>{
-    const x=i==null?{asli:"",tl:"",auto:false}:it[i],tetap=!!x.kunci||x.tl==="=",penuh=x.kunci==="penuh";
-    lembar(i==null?"Tambah istilah":"Ubah istilah",
-      '<label class="mut kecil">Teks asli di game (persis, misalnya huruf Jepang)</label><input class="isian" id="eAsli" value="'+esc(x.asli)+'" autocomplete="off">'+
-      '<label class="mut kecil">Terjemahan yang wajib dipakai</label><input class="isian" id="eTl" value="'+esc(tetap?"":x.tl)+'" autocomplete="off"'+(tetap?' disabled':'')+'>'+
-      '<label class="cek"><input type="checkbox" id="eTetap"'+(tetap?' checked':'')+'><span>Biarkan persis seperti aslinya (tidak diterjemahkan), cocok untuk nama yang sudah berhuruf Latin.</span></label>'+
-      '<div id="eKunci"'+(tetap?'':' style="display:none"')+'><div class="pilih" id="eJenis" style="margin:4px 0 6px"><button data-v="label"'+(penuh?'':' class="on"')+'>Kunci label</button><button data-v="penuh"'+(penuh?' class="on"':'')+'>Kunci penuh</button></div>'+
-      '<div class="mut kecil" id="eKet"></div>'+
-      '<div id="ePadBox"><label class="mut kecil">Padanan di kalimat (opsional, pisahkan dengan /)</label><input class="isian" id="ePad" value="'+esc((x.padanan||[]).join("/"))+'" placeholder="mis. kabur/lari" autocomplete="off"></div></div>'+
-      '<div class="baris"><button class="btn p" id="eSimpan">Simpan</button>'+(i==null?'':'<button class="btn bahaya" id="eHapus">'+ik("hapus",18)+'Hapus</button>')+'</div>',
-      el=>{
-        let jenis=penuh?"penuh":"label";
-        const ketJenis=()=>{$("eKet").textContent=jenis==="penuh"?"Selalu ditulis persis di mana pun, termasuk di dialog. Cocok untuk nama tokoh.":"Tetap asli di menu, perintah, dan nama item, atau bila disebut sebagai menu (mis. [Escape]). Di dialog diterjemahkan sesuai konteks.";$("ePadBox").style.display=jenis==="penuh"?"none":"";$("eJenis").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-v")===jenis))};
-        ketJenis();
-        $("eJenis").querySelectorAll("button").forEach(b=>b.onclick=()=>{jenis=b.getAttribute("data-v");ketJenis()});
-        $("eTetap").onchange=function(){$("eTl").disabled=this.checked;$("eKunci").style.display=this.checked?"":"none"};
-        $("eSimpan").onclick=async()=>{
-          const pad=$("ePad").value.split("/").map(v=>v.trim()).filter(Boolean).join("/");
-          const a=$("eAsli").value.trim(),t=$("eTetap").checked?("= ["+jenis+"]"+(jenis==="label"&&pad?" | "+pad:"")):$("eTl").value.trim();
-          if(!a){pesan("Teks asli belum diisi");return}
-          if(a.includes("=")){pesan("Teks asli tidak boleh memuat tanda =");return}
-          if(it.some((y,j)=>j!==i&&y.asli.toLowerCase()===a.toLowerCase())&&!await tanya("'"+a+"' sudah ada di daftar. Ganti yang lama?",{ok:"Ganti"})) return;
-          let baru=it.slice();
-          if(i==null) baru.push({asli:a,tl:t,auto:false}); else baru[i]={asli:a,tl:t,auto:x.auto};
-          const k=i==null?baru.length-1:i;
-          baru=baru.filter((y,j)=>j===k||y.asli.toLowerCase()!==a.toLowerCase());
-          simpan(baru,"Istilah disimpan");
-        };
-        if($("eHapus")) $("eHapus").onclick=async()=>{if(!await tanya("Hapus '"+x.asli+"' dari daftar?",{ok:"Hapus",bahaya:true})) return;simpan(it.filter((_,j)=>j!==i),"Istilah dihapus")};
-        if(i==null) setTimeout(()=>$("eAsli").focus(),250);
-      });
-  };
-  $("iTambah").onclick=()=>edit(null);
-  $("rIsi").querySelectorAll("[data-ambil]").forEach(b=>b.onclick=()=>{try{const r=oct("istilah_ambil",[s.folder,b.getAttribute("data-ambil")]);const bag=[r.jumlah?r.jumlah+" istilah":"",r.tokoh?r.tokoh+" profil tokoh":"",r.pelajaran?"gaya "+r.pelajaran+" tokoh":""].filter(Boolean);pesan(bag.length?bag.join(", ")+" ditambahkan":"Tidak ada yang baru");rRuang()}catch(e){kabar(e.message)}});
-  $("rIsi").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-i");
-    if(!mode){edit(i);return}
-    const k=it[i].asli;if(pil.has(k)) pil.delete(k);else pil.add(k);
-    const c=b.querySelector(".pil");if(c) c.checked=pil.has(k);
-    $("iJml").textContent=pil.size+" dipilih";$("iSama").disabled=$("iHapusB").disabled=!pil.size;
-    $("iSemua").textContent=tampil.every(([x])=>pil.has(x.asli))?"Batal pilih semua":"Pilih semua ("+tampil.length+")"});
-  if($("iPilih")) $("iPilih").onclick=()=>{S.istMode=true;pil.clear();rRuang()};
-  if($("iSelesai")) $("iSelesai").onclick=()=>{S.istMode=false;pil.clear();rRuang()};
-  if($("iSemua")) $("iSemua").onclick=()=>{const semua=tampil.every(([x])=>pil.has(x.asli));tampil.forEach(([x])=>semua?pil.delete(x.asli):pil.add(x.asli));rRuang()};
-  const simpanBanyak=(baru,psn)=>{try{oct("istilah_simpan",[s.folder,baru]);pil.clear();S.istMode=false;pesan(psn);rRuang()}catch(e){kabar(e.message)}};
-  if($("iSama")) $("iSama").onclick=async()=>{const n=pil.size;if(!n) return;
-    if(!await tanya(n+" istilah dibiarkan persis seperti aslinya (tidak diterjemahkan)? Terjemahan yang sudah diisi untuk istilah itu diganti.",{ok:"Samakan"})) return;
-    simpanBanyak(it.map(x=>pil.has(x.asli)?{...x,tl:"="}:x),n+" istilah disamakan dengan asli")};
-  if($("iHapusB")) $("iHapusB").onclick=async()=>{const n=pil.size;if(!n) return;
-    if(!await tanya("Hapus "+n+" istilah dari daftar?",{ok:"Hapus",bahaya:true})) return;
-    simpanBanyak(it.filter(x=>!pil.has(x.asli)),n+" istilah dihapus")};
-  if($("iCari")) $("iCari").oninput=function(){S.cariIst=this.value;const p=this.selectionStart;rRuang();const c=$("iCari");c.focus();c.setSelectionRange(p,p)};
-  if($("iUsul")) $("iUsul").onclick=()=>jalankan("istilah",[S.game,"1"],"Cari usulan istilah");
-  if($("iUsulAI")) $("iUsulAI").onclick=()=>jalankan("istilah",[S.game,"2"],"Usulan istilah + AI");
-  if($("iRingAI")) $("iRingAI").onclick=()=>jalankan("istilah",[S.game,"6"],"Ringkasan cerita & tokoh");
-  if($("iTokoh")) $("iTokoh").onclick=()=>profilTokoh(s.folder);
-  if($("iRingEdit")) $("iRingEdit").onclick=()=>{
-    let t;try{t=oct("baca",[d.ringkasan])}catch(e){pesan(e.message);return}
-    lembar("Ringkasan cerita & tokoh",'<div class="mut kecil">Bagian atas: ringkasan cerita. Di bawah baris <b>TOKOH:</b> satu tokoh per baris, bentuknya <code>nama asli -&gt; nama Latin | keterangan (gaya bicara)</code>.</div>'+
-      '<textarea class="isian" id="eRing" spellcheck="false">'+esc(t)+'</textarea><button class="btn p lebar" id="eRingSimpan">Simpan</button>',
-      ()=>{$("eRingSimpan").onclick=()=>{try{oct("tulis",[d.ringkasan,$("eRing").value]);pesan("Ringkasan disimpan");tutupLembar();rRuang()}catch(e){kabar(e.message)}}});
-  };
-  return true;
-}
 
 // ---------------- CEK MUTU ----------------
 function rMutu(s){
@@ -2393,56 +2185,6 @@ function rMutu(s){
   octLatar("mutu_data",[s.folder],dt=>{const k=$("mutuKet");if(k&&dt>=2) k.textContent="Masih memeriksa… "+dt+" detik"})
     .then(d=>{if(S.mutuMuat===kunci&&S.ruang==="mutu"&&layarAktif()==="sRuang"){tampilMutu(s,d);if(segar) window.scrollTo(0,y)}})
     .catch(e=>{if(S.mutuMuat===kunci&&S.ruang==="mutu"){pesan(e.message);mundur()}});
-  return true;
-}
-function tampilMutu(s,d){
-  const ulang=k=>!["kode","ui"].includes(k);
-  let h=d.bermasalah?'<div class="pesan am"><b>'+d.bermasalah+'</b> dari '+d.jumlah+' kalimat perlu dicek. Buka kelompok di bawah, lalu <b>ketuk kalimat</b> untuk membetulkannya langsung.'+tny("cepat")+'</div>'
-    :'<div class="pesan ok"><b>Semua baik ✓</b> Tidak ada masalah yang terdeteksi pada '+d.jumlah+' kalimat.</div>';
-  if(!d.istilah) h+='<div class="mut kecil" style="margin:-4px 2px 12px">Tips: isi <b>Istilah wajib</b> agar nama tokoh juga ikut dicek.</div>';
-  d.kelompok.forEach((g,gi)=>{
-    h+='<details class="kartu mkel'+(g.kode==="kode"?" wr":"")+'" data-kk="'+esc(g.kode)+'"'+(d.kelompok.length===1||(S.mutuBuka||{})[g.kode]?" open":"")+'><summary><span class="n">'+g.jumlah+'</span><span class="t"><b>'+esc(g.judul)+'</b><div class="mut kecil">'+esc(g.ket)+'</div></span>'+ik("kanan",18)+'</summary><div class="isi">'+
-      (ulang(g.kode)?'<button class="btn lebar" data-ulang="'+esc(g.kode)+'" style="margin-bottom:6px">'+ik("kilat",18)+'Terjemahkan ulang '+g.jumlah+' kalimat ini dengan AI</button>':'')+
-      '<div class="baris mpilih" data-pb="'+gi+'" style="margin-bottom:6px"><button class="btn" data-pmode="'+gi+'">Pilih beberapa</button></div>'+
-      g.item.map((x,i)=>'<div class="mbar" data-g="'+gi+'" data-i="'+i+'"><div class="o"><input type="checkbox" class="mcek" data-cg="'+gi+'" data-ci="'+i+'" style="display:none;width:20px;height:20px;vertical-align:middle;margin:0 8px 0 0">'+esc(x.asli)+'</div><div class="tl">→ '+esc(x.tl||"(kosong)")+'</div>'+(x.cat?'<div class="c">'+esc(x.cat)+'</div>':'')+'</div>').join("")+
-      (g.jumlah>g.item.length?'<div class="mut kecil" style="padding-top:8px">…dan '+(g.jumlah-g.item.length)+' lainnya. Betulkan yang ini dulu lalu buka lagi.</div>':'')+'</div></details>';
-  });
-  h+='<div class="judulb"><span>Perbaikan cepat</span></div>';
-  if(d.kelompok.some(g=>ulang(g.kode)&&g.kode!=="panjang")) h+=lk("u",ik("kilat"),"Terjemahkan ulang semua yang bermasalah","Hanya kalimat bermasalah yang dikirim ke AI (hemat kuota). Kalau gagal, terjemahan lama tetap dipakai.","utama");
-  h+=lk("g",ik("edit"),"Bersihkan salinan teks asli","Menghapus terjemahan yang hanya berisi salinan teks asli (mis. \"asli -> terjemahan\"), supaya bisa diterjemahkan ulang.");
-  h+='<div class="mut kecil">Kelompok <b>Kode game berbeda</b> harus dibetulkan sendiri di editor: kode seperti <code>\\C[2]</code> atau <code>\\N[1]</code> harus sama persis dengan teks asli.</div>';
-  $("rIsi").innerHTML='<div id="mutuIsi" data-game="'+esc(S.game)+'">'+h+'</div>';
-  $("rIsi").querySelectorAll("details[data-kk]").forEach(el=>el.ontoggle=()=>{S.mutuBuka=S.mutuBuka||{};S.mutuBuka[el.getAttribute("data-kk")]=el.open});
-  /* pilih banyak / pilih semua per kelompok: terjemahkan ulang atau biarkan asli sekaligus */
-  const mode={};
-  const terpilih=gi=>[...$("rIsi").querySelectorAll('.mcek[data-cg="'+gi+'"]:checked')].map(c=>d.kelompok[gi].item[+c.getAttribute("data-ci")]);
-  const barPilih=gi=>{
-    const el=$("rIsi").querySelector('[data-pb="'+gi+'"]'),g=d.kelompok[gi];
-    $("rIsi").querySelectorAll('.mcek[data-cg="'+gi+'"]').forEach(c=>{c.style.display=mode[gi]?"inline-block":"none";if(!mode[gi]) c.checked=false});
-    if(!mode[gi]){el.innerHTML='<button class="btn" data-pmode="'+gi+'">Pilih beberapa</button>';el.querySelector("[data-pmode]").onclick=ev=>{ev.stopPropagation();mode[gi]=true;barPilih(gi)};return}
-    const n=terpilih(gi).length,semua=n===g.item.length;
-    el.innerHTML='<button class="btn" data-psemua>'+(semua?"Batal pilih semua":"Pilih semua ("+g.item.length+")")+'</button>'+
-      (ulang(g.kode)?'<button class="btn p" data-pulang'+(n?'':' disabled')+'>'+ik("kilat",18)+'Terjemahkan ulang ('+n+')</button>':'')+
-      '<button class="btn" data-pasli'+(n?'':' disabled')+'>Biarkan asli ('+n+')</button><button class="btn" data-ptutup>Selesai</button>'+
-      (g.jumlah>g.item.length?'<div class="mut kecil" style="width:100%">Pilih semua hanya mencakup '+g.item.length+' kalimat yang tampil. Untuk semua '+g.jumlah+', pakai tombol Terjemahkan ulang di atas.</div>':'');
-    el.querySelector("[data-psemua]").onclick=ev=>{ev.stopPropagation();$("rIsi").querySelectorAll('.mcek[data-cg="'+gi+'"]').forEach(c=>c.checked=!semua);barPilih(gi)};
-    el.querySelector("[data-ptutup]").onclick=ev=>{ev.stopPropagation();mode[gi]=false;barPilih(gi)};
-    if(el.querySelector("[data-pulang]")) el.querySelector("[data-pulang]").onclick=ev=>{ev.stopPropagation();const x=terpilih(gi);if(x.length) jalankan("ulang_pilihan",[S.game,x.map(y=>y.id)],"Terjemahkan ulang "+x.length+" kalimat terpilih")};
-    el.querySelector("[data-pasli]").onclick=async ev=>{ev.stopPropagation();const x=terpilih(gi);if(!x.length) return;
-      if(!await tanya(x.length+" kalimat dibiarkan seperti aslinya dan masuk kamus jangan diterjemahkan game ini (tidak diambil lagi saat Ambil teks berikutnya).",{ok:"Biarkan asli"})) return;
-      try{const r=oct("mutu_biarkan",[S.game,x.map(y=>y.id)]);pesan(r.baris+" kalimat dibiarkan asli"+(r.kamus?", "+r.kamus+" masuk kamus":"")+". Jalankan langkah 3 agar masuk ke game.");rRuang()}catch(e){kabar(e.message)}};
-  };
-  $("rIsi").querySelectorAll("[data-pmode]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();const gi=+b.getAttribute("data-pmode");mode[gi]=true;barPilih(gi)});
-  $("rIsi").querySelectorAll(".mcek").forEach(c=>c.onclick=ev=>{ev.stopPropagation();barPilih(+c.getAttribute("data-cg"))});
-  $("rIsi").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const gi=+b.getAttribute("data-g");
-    if(mode[gi]){const c=b.querySelector(".mcek");c.checked=!c.checked;barPilih(gi);return}
-    const g=d.kelompok[gi];editCepat(s,g,g.item[+b.getAttribute("data-i")])});
-  $("rIsi").querySelectorAll("[data-ulang]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();const k=b.getAttribute("data-ulang");jalankan("istilah",[S.game,"5",[k]],"Terjemahkan ulang: "+d.kelompok.find(g=>g.kode===k).judul)});
-  $("rIsi").querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{
-    const p=b.getAttribute("data-p");
-    if(p==="u") jalankan("istilah",[S.game,"5",d.kelompok.map(g=>g.kode).filter(k=>ulang(k)&&k!=="panjang")],"Terjemahkan ulang yang bermasalah");
-    else jalankan("istilah",[S.game,"4"],"Bersihkan salinan teks asli");
-  });
   return true;
 }
 
@@ -2549,8 +2291,9 @@ function rSet(){
    tandaKelSet($("dafGemini"),"key",!n?"Belum ada key":!ok?"Semua key habis · pulih ±"+sisaWaktu(S.resetKuota):ditolak?ditolak+" key ditolak":habisN?habisN+" dari "+n+" key habis":"",!n||!ok||ditolak?"wr":"am")}$("keyIntro").style.display=adaKey?"none":"";if(!adaKey&&kelSetBuka()<0) bukaKelSet(0,false);
   [["ambilGemini",a.gemini],["ambilGroq",a.groq],["ambilOr",a.openrouter||[]]].forEach(x=>$(x[0]).classList.toggle("tautan",x[1].length>0));$("orGratis").checked=a.or_gratis!==false;$("hematDaya").checked=a.hemat_daya!==false;$("sapaanJp").checked=a.sapaan!==false;rTujuan(a.bahasa_tujuan||"Indonesia");rSumber(a.bahasa_sumber);$("slotUnity").value=a.unity_slot||"";$("lanjutOto").checked=a.lanjut_otomatis!==false;infoLanjut();
   $("pilUtama").value=a.utama;
-  rLain();rMesin();muatOpsiLanjut();
+  for(const f of [rLain,rMesin,muatOpsiLanjut]) try{f()}catch(e){console.error(e)}   // satu bagian galat: sisanya tetap digambar
   $("setRoot").textContent=S.root||OCT.root();
+  rCrash();
   tandaKelSet($("setNotif"),"notif",OCT.notifAktif&&!OCT.notifAktif()?"Notifikasi mati":"","am");
   $("setNotif").innerHTML=(OCT.notifAktif&&!OCT.notifAktif())?'<div class="pesan am" style="margin:10px 0 0">Notifikasi mati: kemajuan proses di latar belakang tidak terlihat.'+tny("notif")+' <button class="btn" id="setNotifB" style="margin-top:8px">Aktifkan notifikasi</button></div>':"";
   if($("setNotifB")) $("setNotifB").onclick=()=>OCT.aturNotif();
@@ -2580,6 +2323,20 @@ $("lanjutOto").onchange=function(){try{oct("atur_lanjut_otomatis",[this.checked]
 async function kirimLog(){pesan("Mengumpulkan log…");
   try{const r=await octLatar("kirim_log",[OCT.infoHp?JSON.parse(OCT.infoHp()):{}]);const g=OCT.bagikan(r.path);if(g) kabar(g+"\n\n"+r.path)}catch(e){kabar(e.message)}}
 $("setLog").onclick=kirimLog;
+/** Riwayat catatan crash (Pengaturan › Lainnya): lihat, kirim lewat Kirim log, hapus. */
+function crashDaftar(){if(!ADA||!OCT.crashDaftar) return [];try{return JSON.parse(OCT.crashDaftar())||[]}catch(e){return []}}
+function rCrash(){const d=crashDaftar(),b=$("setCrash");if(!b) return;b.style.display=d.length?"":"none";
+  if(d.length) $("setCrashKet").textContent=d.length+" catatan · terakhir "+jamTglCrash(d[0].waktu)+" ("+(JENIS_CRASH[d[0].jenis]||d[0].jenis)+")";
+  tandaKelSet(b,"crash",d.length?d.length+" catatan crash":"","ac")}
+function jamTglCrash(ms){const t=new Date(ms),p=n=>String(n).padStart(2,"0");return p(t.getDate())+"/"+p(t.getMonth()+1)+" "+p(t.getHours())+"."+p(t.getMinutes())}
+function bukaCrash(){const d=crashDaftar();
+  lembar("Catatan crash",'<p class="mut kecil" style="margin:0 0 10px">Dicatat otomatis saat aplikasi tertutup tiba-tiba. Isinya hanya log teknis (tanpa API key) dan tidak dikirim ke mana pun kecuali kamu menekan Kirim.</p>'+
+    (d.length?d.map(x=>'<div class="crB"><span style="min-width:0;flex:1"><b>'+esc((j=>j.charAt(0).toUpperCase()+j.slice(1))(JENIS_CRASH[x.jenis]||x.jenis))+'</b> <span class="mut kecil">'+jamTglCrash(x.waktu)+'</span><br><span class="mut kecil" style="overflow-wrap:anywhere">'+esc(x.ringkas||"")+'</span></span><button class="ib" data-ch="'+esc(x.nama)+'" aria-label="Hapus catatan ini">'+ik("hapus",20)+'</button></div>').join(""):'<p class="mut">Belum ada catatan.</p>')+
+    '<div class="baris" style="margin-top:12px"><button class="btn p" id="crashKirim">Kirim catatan</button><button class="btn" id="crashHapusSemua">Hapus semua</button></div>',
+    el=>{el.querySelectorAll("[data-ch]").forEach(b=>b.onclick=()=>{try{OCT.crashHapus(b.getAttribute("data-ch"))}catch(e){}rCrash();bukaCrash()});
+      const k=el.querySelector("#crashKirim");if(k) k.onclick=()=>{tutupLembar();kirimLog()};
+      const h=el.querySelector("#crashHapusSemua");if(h) h.onclick=async()=>{if(await tanya("Hapus semua catatan crash?",{ok:"Hapus",bahaya:true})){try{OCT.crashHapus("")}catch(e){}rCrash();tutupLembar();pesan("Catatan crash dihapus")}}})}
+$("setCrash").onclick=bukaCrash;
 /** Aplikasi tertutup tiba-tiba di sesi lalu (CatatanCrash.kt mencatatnya): tawarkan kirim catatan, sekali per kejadian. */
 const JENIS_CRASH={aplikasi:"galat aplikasi",native:"crash di kode native",python:"crash di mesin Python",tampilan:"tampilan (WebView) berhenti",
   macet:"aplikasi tidak merespons",memori:"memori HP penuh",daya:"pemakaian daya berlebihan",gagalmulai:"gagal memulai"};
@@ -2591,6 +2348,7 @@ async function cekCrash(){
   const j=[...new Set(d.daftar||[])].map(x=>JENIS_CRASH[x]||x),hanyaMemori=j.length&&(d.daftar||[]).every(x=>x==="memori"||x==="tampilan");
   const t=(hanyaMemori?"Aplikasi tadi ditutup sistem (":"Aplikasi tadi tertutup tiba-tiba (")+j.join(", ")+")."+
     (d.ringkas?"\n\n"+d.ringkas:"")+"\n\nKirim catatannya ke pengembang lewat Kirim log? Isinya log aplikasi tanpa API key.";
+  rCrash();
   if(await tanya(t,{ok:"Kirim catatan",batal:"Nanti"})) kirimLog();
 }
 
@@ -2724,37 +2482,6 @@ function pasangTombolPemutar(el){
   el.querySelectorAll("[data-buka]").forEach(b=>b.onclick=()=>{const g=OCT.bukaAplikasi(b.dataset.buka);if(g) pesan(g)});
   el.querySelectorAll("[data-url]").forEach(b=>b.onclick=()=>OCT.bukaTautan(b.dataset.url));
 }
-async function bukaPlugin(segar){
-  lembar("Plugin engine tambahan",'<div class="mut">Memuat daftar…</div>');
-  let ds;try{ds=await octLatar("plugin_daftar",[!!segar])}catch(e){$("lIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
-  const tpl=ds.filter(v=>v.jenis==="templat_apk"),luar=ds.filter(v=>v.jenis==="pemutar_luar");
-  let h='<div class="mut kecil" style="margin-bottom:8px">Plugin tidak ikut di dalam aplikasi. Unduh hanya yang kamu pakai; bisa dihapus kapan saja untuk melegakan ruang.</div>';
-  h+='<div class="judulb"><span>Buat APK mandiri</span></div>';
-  h+=tpl.map(v=>{
-    const segera=v.status==="segera";
-    return '<div class="kartu" style="margin-bottom:8px"><div class="baris" style="align-items:center"><b style="flex:1">'+esc(v.nama)+(v.versi?' <span class="mut kecil">'+esc(v.versi)+'</span>':'')+'</b><span class="lenc '+(v.terpasang?'ok':segera?'mr':'')+'">'+(v.terpasang?'terpasang · '+esc(v.ukuran):segera?'segera':'belum')+'</span></div>'+
-      '<div class="mut kecil">'+esc(segera?(v.alasan||""):(v.fungsi||""))+(v.engine&&v.engine.length?' <br>Engine: '+esc(v.engine.join(", ")):'')+(v.lisensi?' · '+esc(v.lisensi):'')+'</div>'+
-      (segera?'':'<div class="baris" style="margin-top:6px">'+(v.terpasang?'<button class="btn kecil" data-hapus="'+v.id+'">Hapus</button>':
-        (v.bisa_unduh?'<button class="btn p kecil" data-unduh="'+v.id+'">Unduh'+(v.ukuran_mb?' ('+v.ukuran_mb+' MB)':'')+'</button>':'')+'<button class="btn kecil" data-berkas="'+v.id+'">Pilih berkas APK</button>'+
-        (v.sumber?'<button class="btn kecil" data-url="'+esc(v.sumber)+'">Situs</button>':''))+'</div>')+'</div>'}).join("");
-  const tv=ds.filter(v=>v.jenis==="templat_versi"||v.jenis==="templat_pengguna");
-  if(tv.length) h+='<div class="judulb"><span>Porting (templat per versi)</span></div>'+tv.map(v=>'<div class="kartu" style="margin-bottom:8px"><div class="baris" style="align-items:center"><b style="flex:1">'+esc(v.nama)+'</b><span class="lenc '+(v.terpasang?'ok':'mut')+'">'+(v.terpasang?'terpasang · '+esc(v.ukuran):v.jenis==="templat_pengguna"?'dari kamu':'otomatis')+'</span></div>'+
-    '<div class="mut kecil">'+esc(v.fungsi||"")+(v.lisensi?' · '+esc(v.lisensi):'')+'</div>'+
-    (v.versi_terpasang&&v.versi_terpasang.length?'<div class="mut kecil">Versi terpasang: '+esc(v.versi_terpasang.join(", "))+'</div>':'')+
-    (v.jenis==="templat_versi"?'<div class="mut kecil">Diunduh otomatis sesuai versi game saat Porting.</div>':'<div class="mut kecil">Dipilih saat Porting.</div>')+
-    (v.terpasang?'<div class="baris" style="margin-top:6px"><button class="btn kecil" data-hapus="'+v.id+'">Hapus semua versi</button></div>':'')+'</div>').join("");
-  h+='<div class="judulb"><span>Pemutar terpisah</span></div>'+luar.map(kartuPemutar).join("");
-  h+='<div class="baris" style="margin-top:8px"><button class="btn kecil" id="plSegar">Perbarui daftar</button></div>';
-  $("lIsi").innerHTML=h;const el=$("lIsi");
-  pasangTombolPemutar(el);
-  el.querySelector("#plSegar").onclick=()=>bukaPlugin(true);
-  el.querySelectorAll("[data-unduh]").forEach(b=>b.onclick=()=>{tutupLembar&&tutupLembar();jalankan("plugin_pasang",[b.dataset.unduh],"Mengunduh plugin")});
-  el.querySelectorAll("[data-berkas]").forEach(b=>b.onclick=()=>{
-    window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("plugin_pasang",[b.dataset.berkas,path],"Memasang plugin")};
-    pesan("Pilih berkas APK pemutarnya");OCT.pilihBerkas()});
-  el.querySelectorAll("[data-hapus]").forEach(b=>b.onclick=async()=>{if(!await tanya("Hapus plugin ini? Bisa diunduh lagi nanti.",{ok:"Hapus",bahaya:true})) return;
-    try{pesan(oct("plugin_hapus",[b.dataset.hapus])+" lega");bukaPlugin()}catch(e){pesan(e.message)}});
-}
 $("setPlugin").onclick=()=>bukaPlugin();
 const STATUS_K={terverifikasi:"ok",kandidat:"",bawaan:"mut",polos:"mut",gagal:"mr"};
 async function bukaKunci(){
@@ -2797,71 +2524,7 @@ async function bukaPorting(){
   $("lIsi").querySelectorAll("[data-pg]").forEach(b=>b.onclick=()=>periksaPorting(ds[+b.dataset.pg]));
   $("ptTata").onclick=()=>bukaTataPad();
 }
-async function periksaPorting(g){
-  lembar("Porting: "+g.nama,'<div class="mut">Memeriksa '+esc(g.nama)+'…</div>');
-  let r;try{r=await octLatar("porting_periksa",[g.path])}catch(e){$("lIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
-  const pt=PUTUSAN[r.putusan]||PUTUSAN.tidak,daftar=(a,k)=>a&&a.length?'<div class="pesan '+k+'"><ul style="margin:0;padding-left:18px">'+a.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>':'';
-  let h='<div class="kartu"><div class="baris" style="align-items:center"><b style="flex:1">'+esc(r.nama_engine)+(r.versi?' <span class="mut kecil">'+esc(r.versi)+'</span>':'')+'</b><span class="lenc '+pt[0]+'">'+pt[1]+'</span></div>'+
-    '<div class="mut kecil">'+(r.jalur_nama?'Jalur: '+esc(r.jalur_nama):'')+(r.ukuran_teks?' · '+esc(r.ukuran_teks):'')+'</div>'+(r.kontrol?'<div class="mut kecil">Kontrol: '+esc(r.kontrol)+'</div>':'')+'</div>';
-  h+=daftar(r.alasan,"wr")+daftar(r.peringatan,"am")+daftar(r.info,"ok");
-  const bisa=r.putusan!=="tidak";
-  if(bisa&&r.jalur==="pemutar") h+='<div class="judulb"><span>Mainkan dengan pemutar</span></div>'+(r.pemutar_info||[]).map(kartuPemutar).join("");
-  else if(bisa&&r.jalur==="renpy") h+='<div class="pesan am">Ren\'Py memakai <b>templat</b> mesin Ren\'Py '+esc(r.versi||"?")+' (sudah berisi loader terjemahan NgertiGame). Templat dibuat oleh GitHub Actions (alur <b>Templat Ren\'Py</b>) dan diunduh otomatis; bila versi persis belum ada, dipakai versi terdekat yang lebih baru dalam generasi yang sama.</div>'+
-    '<button class="btn p lebar" id="ptBuat">'+ik("android",18)+'Buat APK (unduh templat otomatis)</button>'+
-    '<div class="baris" style="margin-top:6px"><button class="btn kecil" id="ptTemplat">Pakai templat buatan sendiri</button><button class="btn kecil" id="ptAlur">Buka alur Templat Ren\'Py</button></div>'+
-    ((r.pemutar_info||[]).length?'<div class="judulb"><span>Atau mainkan tanpa APK</span></div>'+(r.pemutar_info||[]).map(kartuPemutar).join(""):'');
-  else if(bisa) h+='<button class="btn p lebar" id="ptBuat">'+ik("android",18)+'Buat APK</button>'+(r.jalur==="godot"?'<div class="mut kecil" style="margin-top:6px">Godot: templat resmi versi yang sama (±90 MB) diunduh sekali bila belum ada.</div>':'');
-  if(bisa&&r.jalur!=="pemutar") h+='<div class="kartu kecil" style="margin-top:8px"><b>Game hasil porting error atau tertutup sendiri?</b><br>'+
-    'Simpan log (logcat) ke berkas teks. '+
-    'Pilih berkas lognya: aplikasi mencari penyebab umum lalu AI menjelaskan langkah perbaikannya.<div class="baris" style="margin-top:6px"><button class="btn kecil" id="ptLog">Baca log error (AI)</button></div></div>';
-  h+='<div class="baris" style="margin-top:8px"><button class="btn kecil" id="ptKembali">Kembali</button></div>';
-  $("lIsi").innerHTML=h;const el=$("lIsi");pasangTombolPemutar(el);
-  if($("ptAlur")) $("ptAlur").onclick=()=>OCT.bukaTautan("https://github.com/Eka-Maulana/NgertiGame/actions/workflows/templat-renpy.yml");
-  if($("ptLog")) $("ptLog").onclick=()=>{window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("porting_log",[path,g.path],"Baca log porting")};
-    pesan("Pilih berkas log (.txt)");OCT.pilihBerkas()};
-  $("ptKembali").onclick=bukaPorting;
-  const opsi=()=>{const t=muatTataPad();return t?{pad:true,tata_letak:t}:{}};
-  if($("ptBuat")) $("ptBuat").onclick=()=>jalankan("porting",[g.path,r.jalur,Object.assign({unduh:true},opsi())],"Buat APK");
-  const nmT="Ren'Py";
-  if($("ptTemplat")) $("ptTemplat").onclick=()=>{window._tungguBerkas=(path,psn)=>{if(!path){if(psn) pesan(psn);return}jalankan("porting",[g.path,r.jalur,Object.assign({templat:path},opsi())],"Buat APK "+nmT)};
-    pesan("Pilih APK templat "+nmT);OCT.pilihBerkas()};
-}
 const TATA_BAWAAN={ukuran:0.13,transparan:0.35,tombol:[{id:"up",label:"▲",x:0.12,y:0.62},{id:"down",label:"▼",x:0.12,y:0.88},{id:"left",label:"◀",x:0.05,y:0.75},{id:"right",label:"▶",x:0.19,y:0.75},{id:"a",label:"A",x:0.90,y:0.80},{id:"b",label:"B",x:0.80,y:0.88},{id:"menu",label:"≡",x:0.93,y:0.08}]};
-function muatTataPad(){try{const t=JSON.parse(localStorage.getItem("tataPad")||"null");return t&&t.tombol?t:null}catch(e){return null}}
-function cekTata(t,rasio){const p=[],r=Math.min(rasio,1)*t.ukuran*0.5,ps=t.tombol.filter(b=>b.tampil!==false).map(b=>[b.id,b.x*rasio,b.y]);
-  if(t.ukuran<0.09) p.push("Tombol kecil: susah ditekan di HP layar kecil.");
-  ps.forEach((a,i)=>{if(a[1]-r<0||a[1]+r>rasio||a[2]-r<0||a[2]+r>1) p.push("Tombol "+a[0]+" terpotong tepi layar.");
-    ps.slice(i+1).forEach(b=>{if(Math.hypot(a[1]-b[1],a[2]-b[2])<2*r*0.9) p.push("Tombol "+a[0]+" dan "+b[0]+" bertumpuk.")})});
-  if(rasio>2) ps.forEach(a=>{if(a[1]-r<rasio*0.04) p.push("Tombol "+a[0]+" dekat poni/lubang kamera.")});
-  return p}
-function bukaTataPad(){
-  let t=JSON.parse(JSON.stringify(muatTataPad()||TATA_BAWAAN)),rasio=16/9;
-  const h='<div class="mut kecil">Seret tombol untuk memindahkan. Ketuk dua kali untuk menyembunyikan/menampilkan. Dipakai untuk APK Godot &amp; LÖVE yang dibuat berikutnya.</div>'+
-    '<div class="pilih" id="tpRasio" style="margin:8px 0"><button data-r="1.7778" class="on">16:9</button><button data-r="2.2222">20:9 (poni)</button><button data-r="1.3333">4:3</button></div>'+
-    '<div id="tpLayar" style="position:relative;width:100%;background:#1d2330;border-radius:10px;overflow:hidden;touch-action:none"></div>'+
-    '<label class="mut kecil" style="display:block;margin-top:8px">Ukuran <input type="range" id="tpUk" min="0.06" max="0.25" step="0.01" style="width:100%"></label>'+
-    '<label class="mut kecil" style="display:block">Tembus pandang <input type="range" id="tpTr" min="0.1" max="0.9" step="0.05" style="width:100%"></label>'+
-    '<div id="tpCek" style="margin-top:6px"></div><div class="baris" style="margin-top:8px"><button class="btn p" id="tpSimpan">Simpan</button><button class="btn" id="tpReset">Bawaan</button><button class="btn" id="tpKembali">Kembali</button></div>';
-  lembar("Tata letak tombol layar",h);
-  const L=$("tpLayar");
-  function lukis(){L.style.aspectRatio=String(rasio);const W=L.clientWidth||300,H=W/rasio,rr=Math.min(W,H)*t.ukuran*0.5;
-    let x='';if(rasio>2) x+='<div style="position:absolute;left:0;top:30%;width:'+(W*0.04)+'px;height:40%;background:#000;border-radius:0 8px 8px 0"></div>';
-    x+=t.tombol.map((b,i)=>'<div data-tb="'+i+'" style="position:absolute;left:'+(b.x*W-rr)+'px;top:'+(b.y*H-rr)+'px;width:'+2*rr+'px;height:'+2*rr+'px;border-radius:50%;background:rgba(255,255,255,'+(b.tampil===false?0.08:t.transparan)+');color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:'+Math.max(10,rr*0.8)+'px;'+(b.tampil===false?'outline:1px dashed #fff8;':'')+'">'+esc(b.label)+'</div>').join("");
-    L.innerHTML=x;$("tpUk").value=t.ukuran;$("tpTr").value=t.transparan;
-    const p=cekTata(t,rasio);$("tpCek").innerHTML=p.length?'<div class="pesan am"><ul style="margin:0;padding-left:18px">'+p.map(z=>'<li>'+esc(z)+'</li>').join("")+'</ul></div>':'<div class="pesan ok">Tata letak aman di rasio ini.</div>'}
-  let seret=null,ketuk=0;
-  L.addEventListener("pointerdown",ev=>{const d=ev.target.closest("[data-tb]");if(!d) return;const i=+d.dataset.tb,now=Date.now();
-    if(ketuk&&ketuk[0]===i&&now-ketuk[1]<350){t.tombol[i].tampil=t.tombol[i].tampil===false;ketuk=0;lukis();return}ketuk=[i,now];seret=i;L.setPointerCapture(ev.pointerId)});
-  L.addEventListener("pointermove",ev=>{if(seret===null) return;const b=L.getBoundingClientRect();
-    t.tombol[seret].x=Math.round(Math.min(1,Math.max(0,(ev.clientX-b.left)/b.width))*1000)/1000;t.tombol[seret].y=Math.round(Math.min(1,Math.max(0,(ev.clientY-b.top)/b.height))*1000)/1000;lukis()});
-  L.addEventListener("pointerup",()=>{seret=null});
-  $("tpRasio").onclick=ev=>{const b=ev.target.closest("button");if(!b) return;rasio=+b.dataset.r;$("tpRasio").querySelectorAll("button").forEach(z=>z.classList.toggle("on",z===b));lukis()};
-  $("tpUk").oninput=e=>{t.ukuran=+e.target.value;lukis()};$("tpTr").oninput=e=>{t.transparan=+e.target.value;lukis()};
-  $("tpSimpan").onclick=()=>{localStorage.setItem("tataPad",JSON.stringify(t));pesan("Tata letak disimpan");bukaPorting()};
-  $("tpReset").onclick=()=>{t=JSON.parse(JSON.stringify(TATA_BAWAAN));localStorage.removeItem("tataPad");lukis()};
-  $("tpKembali").onclick=bukaPorting;
-  requestAnimationFrame(lukis);
-}
 $("setPorting").onclick=()=>bukaPorting();
 $("setGantiRoot").onclick=()=>bukaFolder("kerja");
 $("setSalinRoot").onclick=()=>{if(OCT.salin) OCT.salin(S.root);pesan("Alamat folder kerja disalin")};
@@ -2872,7 +2535,7 @@ const TNY={
   kamusg:["Kamus global","Satu kamus untuk <b>semua game</b>, berisi teks pendek (maks. satu baris) yang sudah aman masuk ke game.<ul><li>Teks yang sangat pendek (mis. <i>はい</i>, <i>OK</i>) langsung dipakai; selebihnya jadi <b>referensi</b> untuk AI.</li><li>Satu teks bisa punya sampai 4 terjemahan; AI memilih sesuai konteks. Yang paling atas paling diutamakan.</li><li>Label <b>dikonfirmasi</b> = sudah kamu periksa/edit, <b>hasil AI</b> = belum diperiksa.</li><li>Terjemahan yang kamu buang tidak akan dimasukkan lagi oleh game mana pun.</li></ul>"],
   latar:["Proses di latar belakang","Kamu boleh menutup aplikasi atau mematikan layar; prosesnya tetap jalan.<ul><li>Kemajuan (persen) tampil di <b>notifikasi</b>.</li><li>Tombol <b>Hentikan</b> di notifikasi menghentikan dengan aman; hasil yang sudah jadi tetap tersimpan.</li><li>\"Menunggu jawabanmu\" = ada pertanyaan, ketuk notifikasinya.</li></ul>"],
   notif:["Notifikasi","Notifikasi dipakai untuk menampilkan persen kemajuan saat aplikasi ditinggal, dan kabar saat proses selesai. Bila dimatikan, proses <b>tetap jalan</b>, hanya kemajuannya tidak terlihat dari luar aplikasi."],
-  kuota:["Pemakaian & kuota per key","Di bawah tiap key tampil pemakaian <b>hari ini</b>:<ul><li><b>permintaan</b> dan <b>token</b> yang sudah dipakai, serta jumlah yang <b>gagal/limit</b>;</li><li><b>lancar</b>: tidak ada masalah;</li><li><b>sempat dibatasi per menit</b>: normal, aplikasi menunggu sebentar atau memakai model lain;</li><li><b>kuota harian habis</b>: key/model itu sudah mencapai batas hari ini, aplikasi memakai key/model lain;</li><li><b>key ditolak</b>: key salah atau dicabut, ganti dengan key baru.</li></ul>Kuota harian kembali sekitar pukul <b>15.00 WIB</b>."],
+  kuota:["Pemakaian & kuota per key","Di bawah tiap key tampil pemakaian <b>hari ini</b>:<ul><li><b>permintaan</b> dan <b>token</b> yang sudah dipakai, serta jumlah yang <b>gagal/limit</b>;</li><li><b>lancar</b>: tidak ada masalah;</li><li><b>sempat dibatasi per menit</b>: normal, aplikasi menunggu sebentar atau memakai model lain;</li><li><b>kuota harian habis</b>: key/model itu sudah mencapai batas hari ini, aplikasi memakai key/model lain;</li><li><b>key ditolak</b>: key salah atau dicabut, ganti dengan key baru.</li></ul>Kuota harian kembali sekitar pukul <b>15.00 WIB</b> (<b>14.00 WIB</b> saat Maret–November)."],
   inject:["Masukkan ke game","Menulis terjemahan ke file game. File asli dicadangkan dulu, jadi bisa dibatalkan di ruang <b>Pulihkan</b>.<br><br>Sebelum mulai, aplikasi mengecek kalimat yang <b>kodenya berbeda</b> dari asli (mis. <code>\\C[2]</code> hilang). Kalimat seperti itu dilewati (teks asli dipakai) supaya game tidak rusak; aplikasi akan menawarkan membetulkannya dulu di Cek mutu."],
   cepat:["Membetulkan langsung","Ketuk sebuah kalimat: muncul lembar berisi teks asli dan terjemahannya. Ubah terjemahannya lalu tekan <b>Simpan</b>; kodenya langsung dicek.<ul><li>Versi lama disimpan di <b>riwayat</b> (bisa dikembalikan di editor).</li><li>Butuh alat lengkap? Tekan <b>Buka di editor</b>.</li><li>Setelah selesai, jalankan langkah <b>3</b> agar perubahan masuk ke game.</li></ul>"],
   terbaik:["Model terbaik","Pilih bagian yang penting (mis. menu atau cerita utama). Kalimatnya diterjemahkan ulang <b>hanya</b> dengan model AI terkuat, dengan konteks lebih panjang, dan terjemahan lama dipakai sebagai acuan.<ul><li>Hasil biasanya lebih halus dan alami.</li><li>Lebih lambat dan memakai kuota lebih banyak, jadi pilih seperlunya.</li><li>Terjemahan lama masuk riwayat, bisa dikembalikan.</li></ul>"],
@@ -2926,86 +2589,6 @@ async function pakaiFolder(p){
 // ---------------- ALAT BERKAS (periksa, uji format, pindai, bandingkan, hex) ----------------
 const A={tab:"periksa",periksa:"",uji:"",ujiMode:"satu",ujiN:5,ujiNama:"",ujiBatas:4096,ujiSeed:"",pindai:"",batas:40,asli:"",ubah:"",abaikan:"",salin:"",hex:"",off:0,cari:"",cariMode:"utf8",temu:-1,hasil:null};
 const A_TAB=[["periksa","Periksa file & folder"],["uji","Uji format"],["pindai","Pindai terjemahan"],["banding","Bandingkan folder"],["hex","Penampil hex"]];
-function pilihJalur(judul,jenis,awal,cb){
-  const buka=p=>{let d;try{d=oct("alat_jelajah",[p||""])}catch(e){pesan(e.message);return}
-    const atas='<div class="mut kecil" style="overflow-wrap:anywhere;margin-bottom:6px">'+esc(d.path)+'</div><div class="baris" style="margin-bottom:8px">'+(d.induk?'<button class="btn" data-j="naik">'+ik("kiri")+'Naik</button>':'')+'<button class="btn" data-j="kerja">Folder kerja</button>'+(jenis!=="berkas"?'<button class="btn p" data-j="pakai">Pakai folder ini</button>':'')+'</div>';
-    const fol=d.folder.map((f,i)=>'<div class="fol" data-f="'+i+'"><span style="color:var(--ac)">'+ik("folder")+'</span><span class="t">'+esc(f.nama)+'</span></div>').join("");
-    const ber=jenis==="folder"?"":d.berkas.map((f,i)=>'<div class="fol" data-b="'+i+'"><span class="t">'+esc(f.nama)+' <span class="mut kecil">'+esc(f.ukuran)+'</span></span></div>').join("");
-    lembar(judul,atas+fol+ber,root=>{
-      root.querySelectorAll("[data-j]").forEach(b=>b.onclick=()=>{const j=b.getAttribute("data-j");if(j==="naik") buka(d.induk);else if(j==="kerja") buka(d.root);else{tutupLembar();cb(d.path)}});
-      root.querySelectorAll("[data-f]").forEach(e=>e.onclick=()=>buka(d.folder[+e.getAttribute("data-f")].path));
-      root.querySelectorAll("[data-b]").forEach(e=>e.onclick=()=>{tutupLembar();cb(d.berkas[+e.getAttribute("data-b")].path)});
-    })};
-  buka(awal||"");
-}
-function jalurHtml(id,label,isi,ket){return '<div class="aLbl">'+label+'</div><div class="aJalur"><input class="isian" id="'+id+'" value="'+esc(isi)+'" placeholder="'+esc(ket||"Ketik alamat atau tekan Pilih")+'"><button class="btn" data-pilih="'+id+'">Pilih</button></div>'}
-function hasilHtml(){const h=A.hasil;if(!h||h.tab!==A.tab) return "";
-  return '<div class="aHasil" id="aOut">'+esc(h.teks)+'</div><div class="baris"><button class="btn" id="aSalin">'+ik("salin")+'Salin hasil</button>'+(h.ujiable&&h.ujiable.length?'<button class="btn p" id="aUjiIni">Uji format ini</button>':'')+'</div><div class="mut kecil" style="margin-top:6px;overflow-wrap:anywhere">Laporan tersimpan di '+esc(h.laporan||"")+'</div>'}
-async function jalanAlat(nama,arg,tab){
-  const b=$("aJalan");if(b){b.disabled=true;b.textContent="Sedang berjalan…"}
-  try{const r=await octLatar(nama,arg,d=>{if(b) b.textContent="Sedang berjalan… "+d+" dtk"});A.hasil=Object.assign({tab},r)}
-  catch(e){A.hasil={tab,teks:"Gagal: "+e.message}}
-  rAlat();
-}
-function rAlat(){
-  $("aTab").innerHTML=A_TAB.map(([k,n])=>'<button data-t="'+k+'" class="'+(A.tab===k?"on":"")+'">'+n+'</button>').join("");
-  $("aTab").querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{simpanIsianAlat();A.tab=b.getAttribute("data-t");rAlat()});
-  let h="";const t=A.tab;
-  if(t==="periksa") h='<div class="kartu"><div class="mut kecil">Lihat format, engine, SHA-256, dan kesehatan satu file, atau ringkasan satu folder: arsip rusak, isi terenkripsi (hanya dikenali, tidak dibuka), dan teks salah kode.</div>'+jalurHtml("aP","File atau folder",A.periksa)+'<button class="btn p lebar" id="aJalan">Periksa</button>'+hasilHtml()+'</div>';
-  else if(t==="uji") h='<div class="kartu"><div class="mut kecil">Bongkar isi arsip, kemas ulang dengan cara yang sama seperti saat Inject, lalu bandingkan SHA-256 tiap file. Bisa untuk XP3 (Kirikiri), PCK (Godot), PAK (Unreal), bundle UnityFS, dan arsip .wolf (Wolf RPG). Pilih folder untuk menguji semua arsip di dalamnya.</div>'+jalurHtml("aU","Arsip atau folder",A.uji)+
-    '<div class="aLbl">Yang diuji</div><select class="isian" id="aUMode"><option value="satu">Satu file acak</option><option value="acak">Beberapa file acak</option><option value="semua">Semua file</option></select>'+
-    '<div class="baris"><div style="flex:1"><div class="aLbl">Jumlah (acak)</div><input class="isian" id="aUN" type="number" min="1" value="'+A.ujiN+'"></div><div style="flex:1"><div class="aLbl">Seed (kosong = acak)</div><input class="isian" id="aUSeed" value="'+esc(A.ujiSeed)+'"></div></div>'+
-    '<div class="aLbl">Nama file tertentu (opsional)</div><input class="isian" id="aUNama" value="'+esc(A.ujiNama)+'" placeholder="mis. first.ks">'+
-    '<div class="aLbl">Lewati file lebih besar dari (KB, 0 = tanpa batas)</div><input class="isian" id="aUBatas" type="number" min="0" value="'+A.ujiBatas+'">'+
-    '<button class="btn p lebar" id="aJalan">Uji format</button>'+hasilHtml()+'</div>';
-  else if(t==="pindai"){const g=S.games||[];
-    h='<div class="kartu"><div class="mut kecil">Cari kode game yang berubah, baris yang terlalu panjang, terjemahan kosong, baris yang masih sama dengan aslinya, dan teks asli sama yang diterjemahkan berbeda. Batas panjang yang dipilih juga dipakai Cek mutu.</div>'+
-    (g.length?'<div class="aLbl">Game</div><select class="isian" id="aG">'+g.map(x=>'<option value="'+esc(x.folder)+'"'+(x.folder===(A.pindai||S.game)?" selected":"")+'>'+esc(x.nama)+'</option>').join("")+'</select>'+
-    '<div class="aLbl">Batas huruf per baris</div><select class="isian" id="aBatas">'+[30,40,50,60].map(n=>'<option'+(n===+A.batas?" selected":"")+'>'+n+'</option>').join("")+'</select><button class="btn p lebar" id="aJalan">Pindai</button>':'<div class="mut">Belum ada game.</div>')+hasilHtml()+'</div>'}
-  else if(t==="banding") h='<div class="kartu"><div class="mut kecil">Bandingkan folder asli dengan folder hasil terjemahan: file yang berubah, baru, dan hilang. Isi folder salinan bila ingin file berubah dan baru disalin ke sana sebagai patch.</div>'+jalurHtml("aA","Folder asli",A.asli)+jalurHtml("aB","Folder terjemahan",A.ubah)+
-    '<div class="aLbl">Abaikan (pola nama, pisahkan dengan koma)</div><input class="isian" id="aAbai" value="'+esc(A.abaikan)+'" placeholder="mis. *.log, save/*">'+jalurHtml("aS","Salin berubah + baru ke (opsional)",A.salin,"Kosongkan bila tidak perlu")+
-    '<button class="btn p lebar" id="aJalan">Bandingkan</button>'+hasilHtml()+'</div>';
-  else h='<div class="kartu">'+jalurHtml("aH","File",A.hex)+'<div class="baris"><div style="flex:1"><div class="aLbl">Offset</div><input class="isian" id="aOff" value="'+A.off+'"></div></div>'+
-    '<div class="baris"><button class="btn" id="aMundur">'+ik("kiri")+'512 byte</button><button class="btn" id="aMaju">512 byte'+ik("kanan")+'</button><button class="btn p" id="aBuka">Buka</button></div>'+
-    '<div class="aLbl" style="margin-top:10px">Cari</div><input class="isian" id="aCari" value="'+esc(A.cari)+'" placeholder="teks atau byte hex, mis. 58 50 33">'+
-    '<div class="baris"><select class="isian" id="aCMode" style="flex:1;margin:0"><option value="utf8">UTF-8</option><option value="sjis">Shift-JIS</option><option value="utf16">UTF-16</option><option value="hex">Byte hex</option></select><button class="btn" id="aCariS">'+ik("kiri")+'</button><button class="btn" id="aCariB">Cari'+ik("kanan")+'</button></div><div id="aHexOut"></div></div>';
-  $("aIsi").innerHTML=h;
-  const mode=$("aUMode");if(mode) mode.value=A.ujiMode;const cm=$("aCMode");if(cm) cm.value=A.cariMode;
-  $("aIsi").querySelectorAll("[data-pilih]").forEach(b=>b.onclick=()=>{const id=b.getAttribute("data-pilih");const jenis={aP:"keduanya",aU:"keduanya",aH:"berkas"}[id]||"folder";
-    simpanIsianAlat();pilihJalur("Pilih "+(jenis==="berkas"?"file":jenis==="folder"?"folder":"file atau folder"),jenis,$(id).value,p=>{$(id).value=p;simpanIsianAlat();if(id==="aH"){A.off=0;A.temu=-1;rAlat();lihatHex()}})});
-  if($("aSalin")) $("aSalin").onclick=()=>{if(OCT.salin) OCT.salin(A.hasil.teks);pesan("Hasil disalin")};
-  if($("aUjiIni")) $("aUjiIni").onclick=()=>{A.uji=A.hasil.ujiable[0];A.tab="uji";rAlat()};
-  const j=$("aJalan");
-  if(j) j.onclick=()=>{simpanIsianAlat();
-    if(t==="periksa"){if(!A.periksa) return pesan("Pilih file atau folder dulu");jalanAlat("alat_periksa",[A.periksa],t)}
-    else if(t==="uji"){if(!A.uji) return pesan("Pilih arsip atau folder dulu");jalanAlat("alat_uji_format",[A.uji,A.ujiMode,+A.ujiN||5,A.ujiNama,+A.ujiBatas||0,A.ujiSeed],t)}
-    else if(t==="pindai") jalanAlat("alat_pindai",[A.pindai,+A.batas],t);
-    else if(t==="banding"){if(!A.asli||!A.ubah) return pesan("Pilih folder asli dan folder terjemahan");jalanAlat("alat_bandingkan",[A.asli,A.ubah,A.abaikan,A.salin],t)}};
-  if(t==="hex"){
-    $("aBuka").onclick=()=>{simpanIsianAlat();lihatHex()};
-    $("aMaju").onclick=()=>{simpanIsianAlat();A.off=(+A.off||0)+512;lihatHex()};
-    $("aMundur").onclick=()=>{simpanIsianAlat();A.off=Math.max(0,(+A.off||0)-512);lihatHex()};
-    const cari=async mundur=>{simpanIsianAlat();if(!A.hex||!A.cari) return pesan("Pilih file dan isi kata yang dicari");
-      const mulai=A.temu>=0?(mundur?A.temu:A.temu+1):(mundur?(+A.off||0):(+A.off||0));
-      try{const r=await octLatar("alat_hex_cari",[A.hex,A.cari,A.cariMode,mulai,mundur]);if(r<0) return pesan("Tidak ditemukan lagi");A.temu=r;A.off=Math.max(0,r-r%16-64);$("aOff").value=A.off;lihatHex()}catch(e){pesan(e.message)}};
-    $("aCariB").onclick=()=>cari(false);$("aCariS").onclick=()=>cari(true);
-    if(A.hex) lihatHex();
-  }
-}
-function simpanIsianAlat(){const v=id=>$(id)?$(id).value.trim():null;
-  [["aP","periksa"],["aU","uji"],["aUN","ujiN"],["aUSeed","ujiSeed"],["aUNama","ujiNama"],["aUBatas","ujiBatas"],["aUMode","ujiMode"],["aG","pindai"],["aBatas","batas"],["aA","asli"],["aB","ubah"],["aAbai","abaikan"],["aS","salin"],["aCari","cari"],["aCMode","cariMode"]].forEach(([id,k])=>{const x=v(id);if(x!==null) A[k]=x});
-  const h=v("aH");if(h!==null&&h!==A.hex){A.hex=h;A.temu=-1}
-  const o=v("aOff");if(o!==null) A.off=/^0x/i.test(o)?parseInt(o,16)||0:(+o||0);
-}
-function lihatHex(){if(!A.hex){pesan("Pilih file dulu");return}
-  let d;try{d=oct("alat_hex",[A.hex,A.off,512])}catch(e){pesan(e.message);return}
-  A.off=d.offset;if($("aOff")) $("aOff").value=d.offset;
-  const panjangCari=A.temu>=0?Math.max(1,A.cariMode==="hex"?A.cari.replace(/[^0-9a-f]/gi,"").length/2:A.cariMode==="utf16"?A.cari.length*2:new TextEncoder().encode(A.cari).length):0;
-  const tanda=i=>A.temu>=0&&i>=A.temu&&i<A.temu+panjangCari;
-  const rows=d.baris.map(([o,hx,asc])=>{const b=hx.split(" ");
-    return o.toString(16).toUpperCase().padStart(8,"0")+"  "+b.map((x,k)=>tanda(o+k)?"<b>"+x+"</b>":x).join(" ")+" ".repeat(Math.max(0,47-hx.length))+"  "+asc.split("").map((c,k)=>tanda(o+k)?"<b>"+esc(c)+"</b>":esc(c)).join("")});
-  $("aHexOut").innerHTML='<div class="mut kecil" style="margin-top:8px">Ukuran '+d.ukuran.toLocaleString("id-ID")+' byte · offset 0x'+d.offset.toString(16).toUpperCase()+(A.temu>=0?' · ditemukan di 0x'+A.temu.toString(16).toUpperCase():'')+'</div><div class="aHex">'+rows.join("\n")+'</div>';
-}
 
 // ---------------- PROSES (konsol + pertanyaan) ----------------
 let garis=[""],jalan=false,tanyaNow=null,tanyaId=0,timer=null,statusLama="",statusT=0;
@@ -3230,8 +2813,18 @@ function pasangProses(judul){
   if(OCT.layarNyala) OCT.layarNyala(true);
   S.prosesBaru=false;S.miniJudul=judul||"Proses";
   if(layarAktif()!=="sProses") dorong("sProses");
-  clearTimeout(timer);timer=setTimeout(tarik,jedaPoll(150));
+  pollJeda=250;pollSidik="";clearTimeout(timer);timer=setTimeout(tarik,jedaPoll(150));
 }
+/** Jeda tanya status menyesuaikan: 250 ms selagi ada perubahan, makin jarang (sampai 1,2 dtk) selagi diam (mis. menunggu
+ *  jawaban AI). Tiap tanya menunggu Python; saat terjemahan berat, tanya terlalu sering membuat layar tersendat. */
+let pollJeda=250,pollSidik="";
+function jedaTarik(r){
+  const sidik=JSON.stringify([r.progres,r.status,r.tanya&&r.tanya.id,(r.antre||[]).length]),ada=!!r.teks||sidik!==pollSidik;
+  pollSidik=sidik;pollJeda=ada?250:Math.min(1200,Math.round(pollJeda*1.4));
+  return document.hidden?4000:layarAktif()==="sProses"?pollJeda:Math.max(700,pollJeda);
+}
+function tarikSegera(){if(jalan&&pollJeda>250){pollJeda=250;clearTimeout(timer);timer=setTimeout(tarik,30)}}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden) tarikSegera()});
 function tarik(){
   let r;
   try{r=oct("ambil")}catch(e){tambahTeks("\n[galat] "+e.message+"\n");r={selesai:true,teks:""}}
@@ -3243,7 +2836,7 @@ function tarik(){
   if(r.selesai&&r.lanjut){idProses=r.id;tambahTeks("\n\n■ Antrean berikutnya: "+r.antre[0]+"\n");timer=setTimeout(tungguAntre,jedaPoll(400));return}
   if(r.selesai){selesai(r);return}
   idProses=r.id;
-  timer=setTimeout(tarik,document.hidden?1500:layarAktif()==="sProses"?250:700);
+  timer=setTimeout(tarik,jedaTarik(r));
 }
 let idProses=0;
 /** Proses sebelumnya selesai dan antrean berlanjut: tunggu proses baru, lalu tampilkan seperti biasa. */
@@ -3295,7 +2888,7 @@ $("pSelesai").onclick=()=>{
   const id=layarAktif();tampil(id);render(id);
 };
 $("pBatal").onclick=async()=>{let ant=[];try{ant=oct("antre_daftar")}catch(e){}
-  if(!await tanya("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan."+(ant.length?"\n\nAntrean ("+ant.length+" proses) juga dibatalkan.":""),{ok:"Hentikan",batal:"Lanjutkan proses",bahaya:true})) return;try{oct("batal")}catch(e){}
+  if(!await tanya("Hentikan proses ini? Hasil yang sudah selesai tetap tersimpan."+(ant.length?"\n\nAntrean ("+ant.length+" proses) juga dibatalkan.":""),{ok:"Hentikan",batal:"Lanjutkan proses",bahaya:true})) return;try{oct("batal")}catch(e){}tarikSegera();
   $("pJudul").textContent="Menghentikan…";$("pSub").textContent="Menyimpan hasil dengan aman, tunggu sebentar.";$("pBatal").disabled=true};
 $("pJawab").onclick=()=>{if(tanyaNow) bukaTanya(tanyaNow)};
 
@@ -3363,7 +2956,7 @@ function tutupTanya(){
   if(!$("lembar").classList.contains("on")&&!$("mFolder").classList.contains("on")) $("tirai").classList.remove("on");
   if(tanyaNow) $("pJawab").style.display="";
 }
-function kirim(j){S._gulirSet=$("sJudul").textContent==="Pengaturan"&&$("sheet").classList.contains("on")?$("sheet").scrollTop:0;try{oct("jawab",[j])}catch(e){pesan(e.message);return}tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
+function kirim(j){S._gulirSet=$("sJudul").textContent==="Pengaturan"&&$("sheet").classList.contains("on")?$("sheet").scrollTop:0;try{oct("jawab",[j])}catch(e){pesan(e.message);return}tarikSegera();tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
 $("sTutup").onclick=tutupTanya;
 $("sKirim").onclick=()=>kirim($("sInput").value);
 $("sInput").onkeydown=function(ev){if(ev.key==="Enter"){ev.preventDefault();kirim(this.value)}};
@@ -3381,7 +2974,7 @@ function kecilkanProses(){
   if(tanyaNow) tutupTanya();
   S.tumpuk.pop();arahNav="mundur";const id=layarAktif();tampil(id);render(id);pesan("Proses tetap berjalan. Ketuk bilah di bawah untuk melihatnya.");
 }
-function bukaProses(){if(layarAktif()==="sProses") return;dorong("sProses");if(tanyaNow) bukaTanya(tanyaNow)}
+function bukaProses(){if(layarAktif()==="sProses") return;dorong("sProses");tarikSegera();if(tanyaNow) bukaTanya(tanyaNow)}
 function miniAtur(){
   const el=$("mini");if(!el) return;
   const tampak=(jalan||S.prosesBaru)&&layarAktif()!=="sProses"&&!/^l(Muat|Izin)$/.test(layarAktif());
@@ -3447,7 +3040,6 @@ function bukaGambar(langkah){
   if(layarAktif()==="sGbr") render("sGbr"); else dorong("sGbr");
 }
 const nmFolder=f=>f?f.replace("::"," › "):"(folder utama game)";
-function gbPilihan(){const g=S.gb;return g.mode==="oto"?g.data.otomatis:g.data.folder.filter(x=>g.pilih.has(x.folder)).map(x=>x.folder)}
 async function rGbr(){
   const g=S.gb;if(!g) {mundur();return}
   const tok=g.tok=(g.tok||0)+1;
@@ -3464,232 +3056,8 @@ async function rGbr(){
   gbWz();
   if(g.langkah===3) gbCek(tok); else gbPilih();
 }
-function gbWz(){
-  const g=S.gb,d=g.data,ada=d.dipindai>0;
-  const st=[g.langkah===1?"on":"ok",ada?"ok":"",g.langkah===3?"on":ada?"ok":"",d.dibuat?"ok":""];
-  $("gbWz").innerHTML=["Pilih","Pindai","Cek & edit","Buat"].map((n,i)=>'<button class="'+st[i]+'" data-wz="'+(i+1)+'"><span class="bul">'+(st[i]==="ok"?"✓":i+1)+'</span>'+n+'</button>').join('<span class="gr"></span>');
-  $("gbWz").querySelectorAll("[data-wz]").forEach(b=>b.onclick=()=>{const k=+b.getAttribute("data-wz");
-    if(k===1){g.langkah=1;rGbr()}
-    else if(k===2){if(g.langkah===1) gbPindai();else{g.langkah=1;rGbr()}}
-    else if(k===3){if(!ada){pesan("Pindai dulu (langkah 2)");return}g.langkah=3;g.daftar=null;rGbr()}
-    else if(k===4){if(!ada){pesan("Pindai dan cek dulu");return}gbBuat()}});
-}
-function gbPilih(){
-  const g=S.gb,d=g.data,fl=d.folder;
-  let h='<div class="pilih" id="gbMode" style="margin-bottom:12px"><button data-v="oto"'+(g.mode==="oto"?' class="on"':'')+'>⚡ Otomatis</button><button data-v="pilih"'+(g.mode==="pilih"?' class="on"':'')+'>☑ Pilih sendiri</button></div>';
-  if(d.bertulisan) h+='<button class="li utamaL" id="gbKeCek"><span class="ikon or">'+ik("edit")+'</span><span class="t"><b>Sudah ada hasil pindai</b><span>'+d.bertulisan+' gambar bertulisan. Lanjut cek &amp; edit tanpa memindai lagi.</span></span>'+ik("kanan")+'</button>';
-  if(g.mode==="pilih"&&d.dipindai) h+='<div class="mut kecil" style="margin:0 2px 10px">Hasil folder yang sudah dipindai dan diedit tetap tersimpan. Di Cek &amp; edit hanya folder yang dipilih yang tampil; folder lain bisa dibuka lewat pilihan folder di sana.</div>';
-  const baris=(x,i,cek)=>{
-    return '<label class="gbF'+(cek&&x.folder.split(/\/|::/).length>2?' anak':'')+'">'+(cek?'<input type="checkbox" data-fi="'+i+'"'+(g.pilih.has(x.folder)?' checked':'')+'>':'')+
-      '<span class="t"><b>'+esc(nmFolder(x.folder))+'</b><span>'+x.jumlah+' gambar'+(x.dipindai?' · '+x.dipindai+' sudah dipindai':'')+(x.bertulisan?' · '+x.bertulisan+' bertulisan':'')+'</span><br>'+
-      (x.saran?'<span class="chip ok">disarankan</span>':'<span class="chip" style="background:var(--pn2);color:var(--mut)">biasanya tanpa tulisan</span>')+'</span>'+
-      '<span class="th">'+x.contoh.map(r=>g.th[r]?'<img src="'+g.th[r]+'" alt="">':'<i class="sk" data-th="'+esc(r)+'"></i>').join("")+'</span></label>'};
-  if(!fl.length) h+=kosongHtml("gambar","Tidak ada gambar","Tidak ditemukan gambar yang bisa dibaca di game ini.");
-  else if(g.mode==="oto"){
-    const sar=fl.filter(x=>x.saran);
-    h+='<div class="pesan ok">Folder yang biasanya berisi tulisan (judul, menu, sistem, gambar cerita) dipilih otomatis.'+(sar.length?'':' <b>Tidak ada folder seperti itu di game ini</b>: pilih sendiri.')+'</div>';
-    if(sar.length&&sar.every(x=>x.dipindai>=x.jumlah)&&fl.some(x=>x.dipindai<x.jumlah)) h+='<div class="pesan am">Semua folder yang disarankan sudah dipindai. Untuk memindai folder lain satu per satu, pilih <b>☑ Pilih sendiri</b> di atas.</div>';
-    if(sar.length) h+='<div class="grupK">'+sar.map(x=>baris(x,fl.indexOf(x),false)).join("")+'</div>';
-  }else{
-    h+='<div class="baris" style="margin-bottom:8px"><button class="btn" id="gbSemua">Centang semua</button><button class="btn" id="gbSaran">Hanya yang disarankan</button></div>';
-    h+='<div class="grupK">'+fl.map((x,i)=>baris(x,i,true)).join("")+'</div><div class="mut kecil" style="margin:6px 2px">Mencentang folder ikut mencentang subfoldernya. Folder di dalam arsip (RPA/RGSS) ditandai ›.</div>';
-  }
-  $("gbIsi").innerHTML=h;
-  $("gbMode").querySelectorAll("button").forEach(b=>b.onclick=()=>{g.mode=b.getAttribute("data-v");const m=ls("gbMode",{});m[g.game]=g.mode;lsSet("gbMode",m);gbPilih()});
-  if($("gbKeCek")) $("gbKeCek").onclick=()=>{g.langkah=3;g.daftar=null;g.lihat="semua";g.idx=0;rGbr()};
-  const cb=[...$("gbIsi").querySelectorAll("[data-fi]")];
-  cb.forEach(c=>c.onchange=()=>{const f=fl[+c.getAttribute("data-fi")].folder,on=c.checked;
-    fl.forEach(x=>{if(x.folder===f||(f&&(x.folder.startsWith(f+"/")||x.folder.startsWith(f+"::")))){if(on) g.pilih.add(x.folder);else g.pilih.delete(x.folder)}});
-    cb.forEach(k=>k.checked=g.pilih.has(fl[+k.getAttribute("data-fi")].folder));gbHitung()});
-  if($("gbSemua")) $("gbSemua").onclick=()=>{const semua=fl.every(x=>g.pilih.has(x.folder));fl.forEach(x=>semua?g.pilih.delete(x.folder):g.pilih.add(x.folder));gbPilih()};
-  if($("gbSaran")) $("gbSaran").onclick=()=>{g.pilih=new Set(d.otomatis);gbPilih()};
-  gbHitung();gbThumb();
-}
-function gbHitung(){
-  const g=S.gb,fl=g.data.folder,pil=gbPilihan(),x=fl.filter(f=>pil.includes(f.folder));
-  const n=x.reduce((a,f)=>a+f.jumlah,0),perlu=x.reduce((a,f)=>a+f.jumlah-f.dipindai,0);
-  $("gbBawah").innerHTML='<div class="mut kecil" style="flex:1 1 100%;margin-bottom:6px">'+x.length+' folder · '+n+' gambar'+(n?' ≈ '+perlu+' permintaan Gemini'+(perlu<n?' ('+(n-perlu)+' sudah dipindai)':''):'')+'</div>'+
-    (n&&!perlu?'<button class="btn" id="gbUlangP">↻ Pindai ulang</button><button class="btn p" id="gbLanjut">Cek &amp; edit →</button>':'<button class="btn p" id="gbMulai"'+(n?'':' disabled')+'>Pindai tulisan →</button>');
-  if($("gbMulai")) $("gbMulai").onclick=()=>gbPindai();
-  if($("gbUlangP")) $("gbUlangP").onclick=()=>gbPindaiUlangFolder(pil);
-  if($("gbLanjut")) $("gbLanjut").onclick=()=>{try{oct("gbr_pilih",[g.game,pil])}catch(e){}g.langkah=3;g.daftar=null;g.lihat=null;g.idx=0;rGbr()};
-}
-async function gbThumb(){
-  const g=S.gb,tok=g.tok;
-  for(const e of [...$("gbIsi").querySelectorAll("[data-th]")]){
-    if(tok!==g.tok||layarAktif()!=="sGbr") return;
-    const r=e.getAttribute("data-th");
-    if(g.th[r]===undefined){try{g.th[r]=await octLatar("gbr_kecil",[g.game,r,96])}catch(x){g.th[r]=""}}
-    if(g.th[r]){const im=document.createElement("img");im.src=g.th[r];e.replaceWith(im)}else e.classList.remove("sk");
-  }
-}
-async function gbPindai(files,ulang){
-  const g=S.gb;
-  if(!files){const pil=gbPilihan();if(!pil.length){pesan("Pilih minimal satu folder");return}try{oct("gbr_pilih",[g.game,pil])}catch(e){}
-    if(!(S.info&&S.info.ada_key)&&!await tanya("Belum ada API key AI. Pindai tulisan memakai Gemini (gratis), jadi isi key di Pengaturan dulu agar pindaian berhasil.",{ok:"Tetap lanjut"})) return;
-    g.langkah=3;g.data=null;g.daftar=null;g.lihat=null;g.idx=0;jalankan("gambar_pindai",[g.game,pil,false,null],"Pindai tulisan di gambar");return}
-  g.daftar=null;g.data=null;jalankan("gambar_pindai",[g.game,null,!!ulang,files],"Pindai ulang gambar");
-}
-/** Daftar gambar yang dianggap tanpa tulisan atau gagal dibaca, dengan model yang memindainya: bisa dipindai ulang. */
-function gbLihatTanpa(d){
-  const g=S.gb,T=d.tanpa||[];
-  const ket=t=>t.status==="gagal"?"Gagal dibaca"+(t.galat?": "+t.galat:""):"Tanpa tulisan menurut "+((t.dicoba||[]).length>1?t.dicoba.join(", "):(t.model||"AI"))+(t.lemah?" (model ringan, dipindai lagi otomatis)":"");
-  lembar("Tanpa tulisan atau gagal",'<div class="mut kecil" style="margin-bottom:8px">Pindai ulang memakai model Gemini kuat yang <b>belum</b> mencoba gambar itu, dengan perintah memeriksa lebih teliti. Hasil yang sudah bertulisan tidak akan hilang.</div><div class="grupK">'+
-    T.map((t,i)=>'<div class="gbF"><span class="t"><b style="overflow-wrap:anywhere">'+esc(t.rel.split("/").pop().split("::").pop())+'</b><span>'+esc(ket(t))+'</span></span>'+
-      '<span class="th">'+(g.th[t.rel]?'<img src="'+g.th[t.rel]+'" alt="">':'<i class="sk" data-tht="'+i+'"></i>')+'</span><button class="btn kecil" data-tpu="'+i+'" style="flex:none;min-width:0;padding:6px 10px">↻ Pindai ulang</button></div>').join("")+'</div>'+
-    '<button class="btn p lebar" id="gbTanpaS" style="margin-top:10px">↻ Pindai ulang semua ('+T.length+')</button>',root=>{
-      root.querySelectorAll("[data-tpu]").forEach(b=>b.onclick=()=>{tutupLembar();gbPindai([T[+b.getAttribute("data-tpu")].rel],true)});
-      $("gbTanpaS").onclick=()=>{tutupLembar();gbPindai(T.map(t=>t.rel),true)};
-      root.querySelectorAll("[data-tht]").forEach(async e=>{const r=T[+e.getAttribute("data-tht")].rel;
-        if(g.th[r]===undefined){try{g.th[r]=await octLatar("gbr_kecil",[g.game,r,96])}catch(x){g.th[r]=""}}
-        if(g.th[r]){const im=document.createElement("img");im.src=g.th[r];e.replaceWith(im)}else e.classList.remove("sk")});
-    });
-}
-/** Pindai ulang semua gambar di folder terpilih (hasil edit folder itu diganti hasil baru, folder lain tidak). */
-async function gbPindaiUlangFolder(folders){
-  const g=S.gb;folders=(folders||[]).filter(f=>f!=null);if(!folders.length){pesan("Pilih minimal satu folder");return}
-  const nm=folders.length===1?nmFolder(folders[0]):folders.length+" folder";
-  if(!await tanya("Pindai ulang semua gambar di "+nm+"?\n\nTerjemahan, warna, dan ukuran huruf yang sudah kamu ubah di folder ini diganti hasil pindai baru. Folder lain tidak berubah. Setiap gambar memakai satu permintaan Gemini.",{ok:"Pindai ulang"})) return;
-  try{oct("gbr_pilih",[g.game,folders])}catch(e){}
-  g.langkah=3;g.data=null;g.daftar=null;g.lihat=null;g.idx=0;jalankan("gambar_pindai",[g.game,folders,true,null],"Pindai ulang folder gambar");
-}
-function gbBuat(){const g=S.gb;g.daftar=null;g.data=null;jalankan("gambar_buat",g.game,"Buat gambar terjemahan")}
-async function gbCek(tok){
-  const g=S.gb;
-  if(!g.daftar){$("gbIsi").innerHTML='<div class="skLi sk" style="height:220px"></div><div class="skLi sk"></div>';$("gbBawah").innerHTML="";
-    try{g.daftar=await octLatar("gbr_daftar",[g.game,g.lihat||null])}catch(e){$("gbIsi").innerHTML='<div class="pesan wr">'+esc(e.message)+'</div>';return}
-    if(tok!==g.tok) return}
-  const d=g.daftar,L=d.gambar;
-  if(g.kelola){gbKelola();return}
-  const nHapus=(d.dihapus||[]).length;
-  const info=(d.kosong?d.kosong+' gambar tanpa tulisan':'')+(d.gagal?(d.kosong?' · ':'')+d.gagal+' gagal dipindai':'')+
-    (nHapus?((d.kosong||d.gagal)?' · ':'')+nHapus+' gambar dihapus dari daftar (tidak dibuat dan tidak dipasang saat Inject)':'');
-  if(!L.length&&nHapus){
-    $("gbIsi").innerHTML=kosongHtml("gambar","Semua gambar dihapus dari daftar",info+".",'<button class="btn p" id="gbKel0">Kelola daftar</button>');
-    $("gbKel0").onclick=()=>{g.kelola=true;gbCek(g.tok)};$("gbBawah").innerHTML="";return}
-  if(!L.length&&d.tampil&&(d.per_folder||[]).length){
-    $("gbIsi").innerHTML=gbPilihFolder(d)+kosongHtml("gambar","Folder ini belum punya gambar bertulisan",(info?info+". ":"")+"Pilih folder lain di atas, atau pindai folder ini dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>');
-    $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};pasangPilihFolder();$("gbBawah").innerHTML="";return}
-  if(!L.length){
-    $("gbIsi").innerHTML=kosongHtml("gambar","Belum ada tulisan ditemukan",(info?info+". ":"")+"Pilih folder lain atau pindai dulu.",'<button class="btn p" id="gbKe1">Pilih folder</button>'+((d.tanpa||[]).length?'<button class="btn" id="gbTanpa0" style="margin-top:8px">Lihat '+d.tanpa.length+' gambar tanpa tulisan</button>':''));
-    $("gbKe1").onclick=()=>{g.langkah=1;rGbr()};if($("gbTanpa0")) $("gbTanpa0").onclick=()=>gbLihatTanpa(d);$("gbBawah").innerHTML="";return}
-  g.idx=Math.max(0,Math.min(g.idx||0,L.length-1));const x=L[g.idx],nm=x.rel.split("/").pop().split("::").pop();
-  let h=gbPilihFolder(d);
-  h+='<div class="gbNav"><button class="ib" id="gbPrev" title="Gambar sebelumnya" aria-label="Gambar sebelumnya"'+(g.idx?'':' disabled')+'>'+ik("kiri")+'</button><select id="gbLoncat">'+L.map((y,i)=>'<option value="'+i+'"'+(i===g.idx?' selected':'')+'>'+(i+1)+'/'+L.length+' · '+esc(y.rel.split("/").pop().split("::").pop())+(y.lewati?' (dilewati)':y.dibuat?' ✓':'')+'</option>').join("")+'</select><button class="ib" id="gbNext" title="Gambar berikutnya" aria-label="Gambar berikutnya"'+(g.idx<L.length-1?'':' disabled')+'>'+ik("kanan")+'</button></div>';
-  h+='<div class="kartu"><b style="overflow-wrap:anywhere">'+esc(nm)+'</b> '+(x.lewati?'<span class="chip am">dilewati</span>':x.dibuat?'<span class="chip ok">sudah dibuat</span>':'')+'<div class="mut kecil" style="overflow-wrap:anywhere">'+esc(nmFolder(x.folder))+(x.ukuran?' · '+x.ukuran[0]+'×'+x.ukuran[1]:'')+'</div>'+
-    '<div class="gbDua"><figure>'+(g.asli[x.rel]?'<img src="'+g.asli[x.rel]+'" alt="">':'<div class="kos sk" id="gbA"></div>')+'<figcaption>Asli</figcaption></figure><figure><div class="kos sk" id="gbH"></div><figcaption>Pratinjau</figcaption></figure></div>'+
-    '<div class="mut kecil" style="text-align:center">Gambar '+(g.idx+1)+' dari '+L.length+' · geser untuk pindah</div>';
-  x.blok.forEach((b,i)=>{
-    const arah=b.arah||"mendatar";
-    h+='<div class="gbB'+(b.aktif?'':' mati')+'"><div class="o">'+(i+1)+'. '+esc(b.teks||"(tulisan)")+(b.asli_menurun?' <span class="chip am">asli menurun</span>':'')+'</div>'+
-      '<textarea class="isian" rows="2" data-tl="'+i+'" placeholder="Terjemahan"'+(b.aktif?'':' disabled')+'>'+esc(b.terjemahan)+'</textarea>'+
-      '<div class="pilih" data-arah="'+i+'">'+ARAH_NM.map(([k,n])=>'<button data-v="'+k+'"'+(k===arah?' class="on"':'')+(b.aktif?'':' disabled')+'>'+n+'</button>').join("")+'</div>'+
-      (b.aktif?gbGaya(b,i):'')+
-      '<div class="baris" style="align-items:center;margin-top:4px"><label class="sakelar" style="flex:1;margin:6px 0 0"><input type="checkbox" data-akt="'+i+'"'+(b.aktif?' checked':'')+'><span>'+(b.aktif?'Diterjemahkan':'Dibiarkan asli')+'</span></label>'+
-      (b.tl_ai&&b.tl_ai!==b.terjemahan?'<button class="btn kecil" data-rst="'+i+'" style="flex:none;min-width:0;padding:6px 10px">↺ Hasil AI</button>':'')+'</div>'+
-      '<div class="baris" style="margin-top:6px">'+(i<x.blok.length-1?'<button class="btn kecil" data-gab="'+i+'" style="flex:none;min-width:0;padding:6px 10px">⤓ Gabung dengan '+(i+2)+'</button>':'')+
-      (b.asal?'<button class="btn kecil" data-pis="'+i+'" style="flex:none;min-width:0;padding:6px 10px">⤒ Pisahkan lagi</button>':'')+'</div></div>'});
-  h+='<div class="baris" style="margin-top:12px"><button class="btn" id="gbUlang">↻ Pindai ulang gambar ini</button><button class="btn" id="gbUlangF">↻ Pindai ulang folder</button></div><div class="baris" style="margin-top:8px"><button class="btn" id="gbLewati">'+(x.lewati?'Pakai gambar ini':'Lewati gambar')+'</button></div>'+
-    '<div class="baris" style="margin-top:8px"><button class="btn" id="gbHapus">✕ Hapus dari daftar</button><button class="btn" id="gbKelola">☰ Kelola daftar ('+L.length+(nHapus?' + '+nHapus+' dihapus':'')+')</button></div></div>';
-  if((d.tanpa||[]).length) h+='<button class="li" id="gbTanpa"><span class="ikon or">'+ik("info")+'</span><span class="t"><b>'+d.tanpa.length+' gambar tanpa tulisan atau gagal</b><span>Lihat model yang memindainya, lalu pindai ulang yang sebenarnya bertulisan.</span></span>'+ik("kanan")+'</button>';
-  h+='<div class="mut kecil" style="margin:2px 2px 10px">Mendatar = tulisan biasa. <b>Diputar</b> = tulisan mendatar diputar 90° (dibaca dari atas), cocok untuk kotak sempit tinggi. <b>Menurun</b> = huruf ditumpuk ke bawah seperti tulisan Jepang.'+(info?'<br>'+info+'.':'')+'</div>';
-  $("gbIsi").innerHTML=h;
-  const siap=L.filter(y=>y.siap&&!y.dibuat).length,total=L.filter(y=>y.siap).length;
-  $("gbBawah").innerHTML='<button class="btn" id="gbKe1b">Pilih folder</button><button class="btn p" id="gbBuat"'+(total?'':' disabled')+'>Buat '+(siap||total)+' gambar</button>';
-  $("gbKe1b").onclick=()=>{g.langkah=1;rGbr()};$("gbBuat").onclick=gbBuat;pasangPilihFolder();
-  const pindah=k=>{if(k<0||k>=L.length) return;g.idx=k;gbCek(g.tok);window.scrollTo(0,0)};
-  $("gbPrev").onclick=()=>pindah(g.idx-1);$("gbNext").onclick=()=>pindah(g.idx+1);$("gbLoncat").onchange=e=>pindah(+e.target.value);
-  $("gbUlang").onclick=()=>gbPindai([x.rel],true);
-  $("gbUlangF").onclick=()=>gbPindaiUlangFolder(d.tampil&&d.tampil.length?d.tampil:[x.folder]);
-  const ubah=(i,o,ulangRender)=>{let r;try{r=oct("gbr_ubah",[g.game,x.rel,i,o])}catch(e){pesan(e.message);return}
-    x.blok=r.blok;x.lewati=r.lewati;x.dibuat=false;x.siap=!x.lewati&&x.blok.some(b=>b.aktif&&b.terjemahan);
-    if(ulangRender) gbCek(g.tok); else gbPrev(x);};
-  $("gbLewati").onclick=()=>ubah(null,{lewati:!x.lewati},true);
-  $("gbHapus").onclick=()=>{let r;try{r=oct("gbr_hapus",[g.game,[x.rel],true])}catch(e){pesan(e.message);return}
-    L.splice(g.idx,1);d.dihapus=r.dihapus;g.data=null;pesan("Dihapus dari daftar: tidak dibuat dan tidak dipasang saat Inject");gbCek(g.tok)};
-  $("gbKelola").onclick=()=>{g.kelola=true;gbCek(g.tok)};
-  if($("gbTanpa")) $("gbTanpa").onclick=()=>gbLihatTanpa(d);
-  $("gbIsi").querySelectorAll("[data-tl]").forEach(t=>t.oninput=()=>{clearTimeout(g.tT);const i=+t.getAttribute("data-tl");g.tT=setTimeout(()=>ubah(i,{terjemahan:t.value}),700)});
-  $("gbIsi").querySelectorAll("[data-arah] button").forEach(b=>b.onclick=()=>{const i=+b.parentNode.getAttribute("data-arah");ubah(i,{arah:b.getAttribute("data-v")},true)});
-  $("gbIsi").querySelectorAll("[data-akt]").forEach(c=>c.onchange=()=>ubah(+c.getAttribute("data-akt"),{aktif:c.checked},true));
-  $("gbIsi").querySelectorAll("[data-wh]").forEach(b=>b.onclick=()=>ubah(+b.getAttribute("data-wh"),{warna:b.getAttribute("data-c")},true));
-  $("gbIsi").querySelectorAll("[data-lt]").forEach(b=>b.onclick=()=>ubah(+b.getAttribute("data-lt"),{latar:b.getAttribute("data-c")},true));
-  const hex=(el,kunci)=>el.onchange=()=>{const v=el.value.trim();if(v&&!/^#?[0-9a-f]{6}$/i.test(v)){pesan("Tulis kode warna seperti #ffcc00");return}
-    ubah(+el.getAttribute(kunci==="warna"?"data-whx":"data-ltx"),{[kunci]:v&&!v.startsWith("#")?"#"+v:v},true)};
-  $("gbIsi").querySelectorAll("[data-whx]").forEach(el=>hex(el,"warna"));
-  $("gbIsi").querySelectorAll("[data-ltx]").forEach(el=>hex(el,"latar"));
-  $("gbIsi").querySelectorAll("[data-brs]").forEach(b=>b.onclick=()=>ubah(+b.getAttribute("data-brs"),{baris:b.getAttribute("data-v")},true));
-  $("gbIsi").querySelectorAll("[data-uk]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-uk"),dd=+b.getAttribute("data-d"),sk=x.blok[i].skala||100;
-    ubah(i,{skala:dd?Math.max(50,Math.min(200,sk+dd)):100},true)});
-  const gabPis=(fn,i)=>{let r;try{r=oct(fn,[g.game,x.rel,i])}catch(e){pesan(e.message);return}
-    x.blok=r.blok;x.dibuat=false;x.siap=!x.lewati&&x.blok.some(b=>b.aktif&&b.terjemahan);gbCek(g.tok)};
-  $("gbIsi").querySelectorAll("[data-gab]").forEach(b=>b.onclick=()=>gabPis("gbr_gabung",+b.getAttribute("data-gab")));
-  $("gbIsi").querySelectorAll("[data-pis]").forEach(b=>b.onclick=()=>gabPis("gbr_pisah",+b.getAttribute("data-pis")));
-  $("gbIsi").querySelectorAll("[data-rst]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-rst");try{const r=oct("gbr_reset",[g.game,x.rel,i]);x.blok=r.blok}catch(e){pesan(e.message)}gbCek(g.tok)});
-  // geser kiri/kanan untuk pindah gambar
-  const isi=$("gbIsi");let x0=null,y0=null;
-  isi.ontouchstart=ev=>{if(ev.target.closest("textarea,select,input,.pilih")){x0=null;return}x0=ev.touches[0].clientX;y0=ev.touches[0].clientY};
-  isi.ontouchend=ev=>{if(x0==null) return;const dx=ev.changedTouches[0].clientX-x0,dy=ev.changedTouches[0].clientY-y0;x0=null;if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5) pindah(g.idx+(dx<0?1:-1))};
-  if(!g.asli[x.rel]) octLatar("gbr_kecil",[g.game,x.rel,720]).then(u=>{g.asli[x.rel]=u;const a=$("gbA");if(a&&L[g.idx]===x){const im=document.createElement("img");im.src=u;a.replaceWith(im)}}).catch(()=>{});
-  gbPrev(x);
-}
-/** Pilihan folder di Cek & edit: folder yang dipilih terakhir tampil sendiri, folder lain tetap bisa dibuka. */
-function gbPilihFolder(d){
-  const pf=d.per_folder||[];if(pf.length<2&&!d.tampil) return "";
-  const kini=d.tampil&&d.tampil.length===1?d.tampil[0]:(d.tampil?null:"semua");
-  return '<div class="baris" style="align-items:center;margin-bottom:10px"><span class="mut kecil" style="flex:none">Folder</span><select id="gbFolder" style="flex:1;min-width:0">'+
-    (d.tampil&&d.tampil.length>1?'<option value="" selected>'+d.tampil.length+' folder terpilih</option>':'')+
-    pf.map(f=>'<option value="f:'+esc(f.folder)+'"'+(kini!=="semua"&&f.folder===kini?' selected':'')+'>'+esc(nmFolder(f.folder))+' · '+f.jumlah+' gambar'+(f.dibuat?', '+f.dibuat+' dibuat':'')+'</option>').join("")+
-    '<option value="semua"'+(kini==="semua"?' selected':'')+'>Semua folder</option></select></div>';
-}
-function pasangPilihFolder(){
-  const e=$("gbFolder"),g=S.gb;if(!e) return;
-  e.onchange=()=>{const v=e.value;if(!v) return;g.lihat=v==="semua"?"semua":[v.slice(2)];g.idx=0;g.daftar=null;gbCek(g.tok)};
-}
 /** Warna huruf, warna latar kotak tulisan, dan ukuran huruf untuk satu tulisan di Cek & edit. */
 const GB_WARNA=["#ffffff","#000000","#ffeb3b","#ff5252","#4fc3f7","#69f0ae","#9e9e9e"];
-function gbGaya(b,i){
-  const w=(b.warna||"").toLowerCase(),l=(b.latar||"").toLowerCase(),sk=b.skala||100;
-  const sw=(attr,c,on)=>'<button class="gbSw'+(on?' on':'')+'" data-'+attr+'="'+i+'" data-c="'+c+'" title="'+c+'" aria-label="'+c+'" style="background:'+c+'"></button>';
-  return '<div class="gbGaya"><div class="gbBar"><span class="mut kecil">Warna huruf</span>'+GB_WARNA.map(c=>sw("wh",c,c===w)).join("")+
-      '<input class="isian gbHex" data-whx="'+i+'" maxlength="7" placeholder="#rrggbb" value="'+esc(w)+'" aria-label="Kode warna huruf">'+
-      (b.warna_ai&&w!==String(b.warna_ai).toLowerCase()?'<button class="btn kecil" data-wh="'+i+'" data-c="">↺ Asli</button>':'')+'</div>'+
-    '<div class="gbBar"><span class="mut kecil">Latar</span><button class="btn kecil'+(l?'':' on')+'" data-lt="'+i+'" data-c="">Otomatis</button>'+GB_WARNA.map(c=>sw("lt",c,c===l)).join("")+
-      '<input class="isian gbHex" data-ltx="'+i+'" maxlength="7" placeholder="#rrggbb" value="'+esc(l)+'" aria-label="Kode warna latar"></div>'+
-    '<div class="gbBar"><span class="mut kecil">Ukuran huruf</span><button class="btn kecil" data-uk="'+i+'" data-d="-10"'+(sk<=50?' disabled':'')+'>A−</button>'+
-      '<b style="min-width:52px;text-align:center">'+(sk===100?'Otomatis':sk+'%')+'</b><button class="btn kecil" data-uk="'+i+'" data-d="10"'+(sk>=200?' disabled':'')+'>A+</button>'+
-      (sk!==100?'<button class="btn kecil" data-uk="'+i+'" data-d="0">Otomatis</button>':'')+'</div>'+
-    ((b.arah||"mendatar")!=="menurun"?'<div class="gbBar"><span class="mut kecil">Baris</span>'+[["otomatis","Otomatis"],["satu","Satu baris"],["bungkus","Pindah baris"]].map(([k,n])=>'<button class="btn kecil'+((b.baris||"otomatis")===k?' on':'')+'" data-brs="'+i+'" data-v="'+k+'">'+n+'</button>').join("")+'</div>':'')+'</div>';
-}
-function gbKelola(){
-  // semua gambar bertulisan + yang sudah dihapus; centang = ikut diterjemahkan & dipasang
-  const g=S.gb,d=g.daftar,hapus=new Set(d.dihapus||[]);
-  const semua=[...d.gambar.map(y=>y.rel),...(d.dihapus||[])].sort();
-  if(!g.kelPilih) g.kelPilih=new Set(semua.filter(r=>!hapus.has(r)));
-  const P_=g.kelPilih;
-  let h='<div class="pesan ok">Centang gambar yang ingin diterjemahkan. Gambar yang tidak dicentang dihapus dari daftar: tidak dipindai, tidak dibuat, dan saat Inject game memakai gambar aslinya.</div>'+
-    '<div class="baris" style="margin-bottom:8px"><button class="btn" id="gbKSemua">Centang semua</button><button class="btn" id="gbKKosong">Kosongkan</button></div><div class="grupK">';
-  semua.forEach((r,i)=>{h+='<label class="gbF"><input type="checkbox" data-ki="'+i+'"'+(P_.has(r)?' checked':'')+'><span class="t"><b style="overflow-wrap:anywhere">'+esc(r.split("/").pop().split("::").pop())+'</b><span>'+esc(nmFolder(r.includes("/")?r.slice(0,r.lastIndexOf("/")):""))+(hapus.has(r)?' · dihapus':'')+'</span></span>'+
-    '<span class="th">'+(g.th[r]?'<img src="'+g.th[r]+'" alt="">':'<i class="sk" data-th="'+esc(r)+'"></i>')+'</span></label>'});
-  h+='</div>';
-  $("gbIsi").innerHTML=h;
-  const hitung=()=>{$("gbBawah").innerHTML='<div class="mut kecil" style="flex:1 1 100%;margin-bottom:6px">'+P_.size+' dari '+semua.length+' gambar dipakai · '+(semua.length-P_.size)+' dihapus dari daftar</div>'+
-      '<button class="btn" id="gbKBatal">Batal</button><button class="btn p" id="gbKSimpan">Simpan</button>';
-    $("gbKBatal").onclick=()=>{g.kelola=false;g.kelPilih=null;gbCek(g.tok)};
-    $("gbKSimpan").onclick=()=>{const keluar=semua.filter(r=>!P_.has(r)&&!hapus.has(r)),masuk=semua.filter(r=>P_.has(r)&&hapus.has(r));
-      try{if(keluar.length) oct("gbr_hapus",[g.game,keluar,true]);if(masuk.length) oct("gbr_hapus",[g.game,masuk,false])}catch(e){pesan(e.message);return}
-      g.kelola=false;g.kelPilih=null;g.daftar=null;g.data=null;g.idx=0;
-      pesan(keluar.length||masuk.length?(keluar.length?keluar.length+' gambar dihapus dari daftar':'')+(keluar.length&&masuk.length?', ':'')+(masuk.length?masuk.length+' dikembalikan':''):'Tidak ada perubahan');gbCek(g.tok)}};
-  $("gbIsi").querySelectorAll("[data-ki]").forEach(c=>c.onchange=()=>{const r=semua[+c.getAttribute("data-ki")];if(c.checked) P_.add(r);else P_.delete(r);hitung()});
-  $("gbKSemua").onclick=()=>{semua.forEach(r=>P_.add(r));gbKelola()};
-  $("gbKKosong").onclick=()=>{P_.clear();gbKelola()};
-  hitung();gbThumb();
-}
-function gbPrev(x){
-  const g=S.gb,n=g.prevN=(g.prevN||0)+1;
-  octLatar("gbr_pratinjau",[g.game,x.rel,720]).then(p=>{if(n!==g.prevN) return;const h=$("gbH");if(!h) return;
-    if(h.tagName==="IMG") h.src=p.hasil;else{const im=document.createElement("img");im.id="gbH";im.src=p.hasil;h.replaceWith(im)}}).catch(e=>{const h=$("gbH");if(h) h.classList.remove("sk")});
-}
 
 // ---------------- tombol kembali Android ----------------
 window.tombolKembali=function(){

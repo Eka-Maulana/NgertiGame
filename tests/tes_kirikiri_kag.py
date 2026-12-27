@@ -271,4 +271,7 @@ pendek = "【マナミ】Halo.[r]\nApa kabar?[p]"
 assert P.kag_bungkus_teks(pendek, 25, 3, "[p][cm]") == pendek                      # sudah muat: tidak diubah
 assert P.kag_bungkus_teks("Satu\n@bgm play\nDua dan tiga[p]", 3, 3, None) == "Satu\n@bgm play\nDua dan tiga[p]"
 print("  ok: dialog KAG dibungkus per kata menurut lebar kotak; kelebihan baris dipecah [p][cm] seperti game")
+tl_p = "Ini kalimat yang cukup panjang untuk dibungkus ulang karena melewati lebar kotak dialog game ini."
+assert "[r]" in P.kag_bungkus_teks(tl_p, 12, 3, None) and "[p]" not in P.kag_bungkus_teks(tl_p, 12, 3, None)
+print("  ok: game tanpa pemisah halaman: dibungkus tanpa galat, tidak dipecah halaman")
 print("LULUS tes_kirikiri_kag")

@@ -2,12 +2,17 @@
 tombol yang hanya berisi ikon punya nama untuk pembaca layar, pencarian pengaturan terpasang, opsi lanjutan dimuat setelah Python siap, dan (bila node ada)
 semua skrip di halaman sah sintaksnya.
 Pakai: python tests/tes_ui_web.py <folder_kerja>"""
-import os, re, sys, shutil, subprocess
+import os, re, sys, json, shutil, subprocess
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 AKAR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 html = open(os.path.join(AKAR, "android", "app", "src", "main", "assets", "web", "index.html"), encoding="utf-8").read()
 skrip = re.findall(r"<script(?![^>]*src)[^>]*>(.*?)</script>", html, re.S)
-kode = "\n;\n".join(skrip)
+F_LANJUT = os.path.join(AKAR, "android", "app", "src", "main", "assets", "web", "lanjut.js")
+lanjut = open(F_LANJUT, encoding="utf-8").read()
+_RE_RINTIS = re.compile(r"^function (\w+)\(\.\.\.a\)\{return lanjut\(\)\.\1\(\.\.\.a\)\}$", re.M)
+rintisan = _RE_RINTIS.findall("\n".join(skrip))
+# bagian jarang dipakai ada di lanjut.js (dimuat saat pertama dibuka): diuji bersama isi halaman, rintisannya dibuang
+kode = _RE_RINTIS.sub("", "\n;\n".join(skrip)) + "\n;\n" + lanjut
 tanpa_komentar = re.sub(r"/\*.*?\*/", "", kode, flags=re.S)
 asli = re.findall(r"(?<![\w.$])(alert|confirm|prompt)\(", tanpa_komentar)
 assert not asli, f"masih ada dialog bawaan peramban: {asli}"
@@ -59,7 +64,7 @@ def badan_fungsi(nama):
 terlalu_dini = [n for n in re.findall(r"^([A-Za-z_$][\w$]*)\(\);?\s*$", kode, re.M)
                 if n != "cekSiap" and "oct(" in badan_fungsi(n)]
 assert not terlalu_dini, f"dipanggil sebelum Python siap: {terlalu_dini}"
-assert "muatOpsiLanjut();" in badan_fungsi("rSet"), "opsi lanjutan harus dimuat saat tab Pengaturan dibuka"
+assert "[rLain,rMesin,muatOpsiLanjut]" in badan_fungsi("rSet"), "opsi lanjutan harus dimuat saat tab Pengaturan dibuka"
 print("  ok: pengaturan lanjutan (tombol pilihan & sakelar) dimuat saat tab Pengaturan dibuka, bukan saat skrip dibaca")
 
 node = shutil.which("node")
@@ -74,6 +79,22 @@ if node:
     out = subprocess.run([node, uji], capture_output=True, text=True).stdout.strip()
     assert out == "bungkus baris editor", out
     print("  ok: sintaks skrip halaman sah (node --check)")
+    # lanjut.js: sah sebagai skrip, dan setiap rintisan di index.html punya fungsi bernama sama di daftar ekspornya
+    r = subprocess.run([node, "--check", F_LANJUT], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-800:]
+    uji = os.path.join(R, "lanjut_uji.js")
+    open(uji, "w", encoding="utf-8").write("const o=eval(require('fs').readFileSync(process.argv[2],'utf8'));"
+                                          "console.log(JSON.stringify(Object.keys(o).filter(k=>typeof o[k]==='function')))")
+    r = subprocess.run([node, uji, F_LANJUT], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-800:]
+    ekspor = set(json.loads(r.stdout))
+    assert rintisan and set(rintisan) <= ekspor, set(rintisan) - ekspor
+    halaman = "\n".join(skrip)
+    dobel = [n for n in ekspor if re.search(r"\nfunction " + n + r"\((?!\.\.\.a\)\{return lanjut)", halaman)]
+    assert not dobel, f"fungsi ada di index.html dan lanjut.js sekaligus: {dobel}"
+    assert 'OCT.aset("lanjut.js")' in halaman and "fun aset(nama: String)" in open(os.path.join(
+        AKAR, "android", "app", "src", "main", "java", "com", "oneclick", "translate", "Jembatan.kt"), encoding="utf-8").read()
+    print(f"  ok: lanjut.js sah; {len(rintisan)} rintisan di index.html cocok dengan fungsinya")
     # pembaruan: rilis yang lebih baru tapi APK-nya belum terlampir (build tag masih jalan) tidak boleh dilaporkan
     # sebagai "sudah versi terbaru" (dulu begitu, jadi pengguna 1.3.1 tidak tahu 1.3.2 sedang disiapkan)
     fungsi = "".join("function " + n + "(" + badan_fungsi(n) for n in ("nilaiVersi", "bandingVersi", "pilihAset", "nilaiRilis"))
@@ -103,22 +124,22 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(hasil).map(([k,v])=
 # editor gambar per folder: Cek & edit memuat folder yang dipilih, ada pilihan folder, pilihan baru tidak mencampur
 for k in ('octLatar("gbr_daftar",[g.game,g.lihat||null])', "function gbPilihFolder", "x.dipindai<x.jumlah))",
           'oct("gbr_pilih",[g.game,pil])}catch(e){}g.langkah=3'):
-    assert k in html, k
+    assert k in html or k in lanjut, k
 print("  ok: editor gambar: satu folder tampil, folder lain lewat pilihan folder, folder yang selesai tidak ikut tercentang")
 for k in ("data-brs=", "function gbLihatTanpa", 'id="gbTanpa"', 'data-gab=', 'data-pis=', '"gbr_gabung"', '"gbr_pisah"', "function gbGaya", "data-wh=", "data-lt=", "data-uk=", "function gbPindaiUlangFolder", 'id="gbUlangF"', 'id="gbUlangP"'):
-    assert k in html, k
+    assert k in html or k in lanjut, k
 print("  ok: editor gambar: warna huruf, warna latar, ukuran huruf, pindai ulang folder")
 # Istilah wajib: pilih beberapa / pilih semua, lalu samakan dengan asli atau hapus sekaligus
 for k in ('id="iPilih"', "Pilih beberapa", 'id="iSemua"', "Pilih semua (", 'id="iSama"', "Samakan dengan asli",
           'id="iHapusB"', "tl:\"=\"", "S.istMode"):
-    assert k in html, k
+    assert k in html or k in lanjut, k
 print("  ok: istilah wajib: pilih beberapa / pilih semua, samakan dengan asli atau hapus sekaligus")
 # log proses ringkas (rincian disembunyikan, tombol Lihat log lengkap) + bahasa asal menyalakan penyaringan
 for k in ('id="kLengkap"', "Lihat log lengkap", "function barisRinci", "LOG_RINCI", "baris rincian disembunyikan"):
-    assert k in html, k
+    assert k in html or k in lanjut, k
 assert 'P.SET["saring_bahasa"] = P.SET["bahasa_sumber"] != "otomatis"' in api
 print("  ok: log proses ringkas dengan Lihat log lengkap; memilih bahasa asal menyaring bahasa lain")
 for k in ('id="hapusDeepl"', 'id="hapusGkey"', "function hapusKeyMesin", "hapus_key:k"):
-    assert k in html, k
+    assert k in html or k in lanjut, k
 print("  ok: tombol Hapus key DeepL / Google Cloud")
 print("LULUS")

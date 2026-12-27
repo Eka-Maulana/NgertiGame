@@ -645,17 +645,40 @@ _kunci_pakai = threading.Lock()
 _HARIAN = {"data": None, "t": 0.0, "kotor": False}
 
 
-def hari_kuota():
-    """Tanggal 'hari kuota': kuota harian Gemini/Groq direset tengah malam waktu Pasifik (UTC-8, ±15.00 WIB)."""
-    return time.strftime("%Y-%m-%d", time.gmtime(time.time() - 8 * 3600))
+def _awal_musim_panas_as(tahun):
+    """Awal & akhir jam musim panas AS (epoch UTC): Minggu ke-2 Maret 02.00 PST (10.00 UTC) sampai Minggu
+    pertama November 02.00 PDT (09.00 UTC). Dihitung sendiri: Python di Android belum tentu membawa data zona."""
+    import calendar
+    def minggu_ke(bulan, ke):
+        hari1 = calendar.weekday(tahun, bulan, 1)                 # Senin = 0 ... Minggu = 6
+        return 1 + (6 - hari1) % 7 + 7 * (ke - 1)
+    mulai = calendar.timegm((tahun, 3, minggu_ke(3, 2), 10, 0, 0))
+    akhir = calendar.timegm((tahun, 11, minggu_ke(11, 1), 9, 0, 0))
+    return mulai, akhir
+
+
+def selisih_pasifik(t=None):
+    """Selisih jam Pasifik dari UTC (detik) pada saat t: 7 jam saat musim panas (PDT), selain itu 8 jam (PST)."""
+    t = time.time() if t is None else t
+    mulai, akhir = _awal_musim_panas_as(time.gmtime(t).tm_year)
+    return 7 * 3600 if mulai <= t < akhir else 8 * 3600
+
+
+def hari_kuota(t=None):
+    """Tanggal 'hari kuota': kuota harian Gemini/Groq direset tengah malam waktu Pasifik (15.00 WIB, atau 14.00 WIB
+    saat jam musim panas AS Maret-November)."""
+    t = time.time() if t is None else t
+    return time.strftime("%Y-%m-%d", time.gmtime(t - selisih_pasifik(t)))
 
 
 def waktu_reset_kuota(t=None):
-    """Saat kuota harian pulih berikutnya (epoch): tengah malam Pasifik = 08.00 UTC (PST), +5 menit cadangan.
-    Saat musim panas (PDT) reset sudah 07.00 UTC, jadi waktu ini tetap sesudahnya."""
+    """Saat kuota harian pulih berikutnya (epoch): tengah malam Pasifik berikutnya (PST/PDT), +5 menit cadangan.
+    Tengah malam selalu sebelum pergantian jam (02.00), jadi selisih jamnya diambil dari 8 jam sesudah tengah malam
+    UTC hari itu."""
     t = time.time() if t is None else t
-    hari = int((t - 8 * 3600) // 86400) + 1
-    return hari * 86400 + 8 * 3600 + 300
+    lokal = t - selisih_pasifik(t)
+    tengah = (int(lokal // 86400) + 1) * 86400                  # tengah malam Pasifik berikutnya, dalam 'jam lokal'
+    return tengah + selisih_pasifik(tengah + 8 * 3600) + 300
 
 
 LANJUT_PILIHAN = [None]       # (folder, pilihan menu) proses yang sedang berjalan; diisi aplikasi Android
