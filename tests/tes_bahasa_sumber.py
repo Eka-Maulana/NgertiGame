@@ -87,12 +87,15 @@ print("  ok: Cina tradisional dikenali di game Jepang (tidak ikut diterjemahkan 
 # rilis Inggris dari game Jepang: kurung 「」, ー, istilah katakana di kalimat Inggris tetap Inggris
 EN_JP = ["[「]Fujioー. What's going on with this case?」",
          "[「]What are you talking about? Hurry up and move forward. Young Wife Pussy[r]\n(ワカヅマオメコ)!!」",
-         "「Hey, Young Wife (ワカヅマオメコ)!　Get a grip. I bet all my money on you!」"]
+         "「Hey, Young Wife (ワカヅマオメコ)!　Get a grip. I bet all my money on you!」",
+         "Hey, Minji (민지)! Where are you going tonight?", "「Lin Feng (林风)! What are you doing here?」"]
 for t in EN_JP:
     assert P.deteksi_bahasa_teks(t) == "Inggris", (t, P.deteksi_bahasa_teks(t))
     assert not P.adalah_bahasa_lain(t, "Inggris"), t
 for t in ["「OK、それでいいよ」", "HPを回復する", "これはTestです。Game Overになった", "ステータス画面を開く (Status)"]:
     assert P.deteksi_bahasa_teks(t) == "Jepang", (t, P.deteksi_bahasa_teks(t))
+for t, b in [("「민지」 OK, 알았어!", "Korea"), ("林风：OK，我们走吧！", "Mandarin"), ("¿Qué haces aquí, Fujioー? No entiendo nada.", "Spanyol")]:
+    assert P.deteksi_bahasa_teks(t) == b, (t, P.deteksi_bahasa_teks(t))
 P.SET["bahasa_sumber"] = "Inggris"
 _pola = P.re.compile(r"\[[^\]]*\]")
 _es = [{"original": t, "translation": t, "kind": "dialog", "lain": True} for t in EN_JP]

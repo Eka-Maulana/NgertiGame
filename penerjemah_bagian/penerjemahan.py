@@ -51,12 +51,14 @@ def salah_bahasa(teks):
     return terlihat_indonesia(teks) if tujuan_en() else terlihat_inggris(teks)
 
 
-_RE_INTI_CJK = re.compile(r"[\u3040-\u30fa\u30fd-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff6f\uff71-\uff9d]")
+_RE_INTI_CJK = re.compile(r"[\u3040-\u30fa\u30fd-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff6f\uff71-\uff9d"
+                          r"\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 _RE_KATA_LATIN = re.compile(r"[A-Za-z\u00c0-\u00ff']{2,}")
 
 
 def _latin_dominan(t):
-    """Kalimat berhuruf Latin yang hanya diselipi tanda/istilah Jepang (ー ・ 「」, nama katakana dalam kurung)."""
+    """Kalimat berhuruf Latin yang hanya diselipi tanda/istilah Jepang, Mandarin, atau Korea (ー ・ 「」, nama
+    katakana/Han/Hangul dalam kurung)."""
     kata = _RE_KATA_LATIN.findall(t)
     if len(kata) < 3:
         return False
@@ -71,7 +73,7 @@ def deteksi_bahasa_teks(teks):
     if _latin_dominan(t):
         # rilis Inggris dari game Jepang: kurung 「」, tanda panjang ー, atau satu istilah katakana di kalimat Inggris
         # dulu membuat seluruh kalimat dianggap Jepang (lalu ditandai 'bahasa lain' bila bahasa sumber Inggris)
-        t = JP.sub(" ", t)
+        t = HANGUL.sub(" ", JP.sub(" ", t))       # juga nama Korea dalam kurung: "Hey, Minji (민지)!"
     if KANA.search(t):
         return "Jepang"
     if HANGUL.search(t):
