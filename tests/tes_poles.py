@@ -538,8 +538,8 @@ k = P.kembar_tak_mirip({1: ("今日はいい天気だ。", "Maaf, bagian ini tid
                         5: ("明日また来ます。", "Besok aku akan datang lagi ke sini."),
                         6: ("明日また来るよ。", "Besok aku akan datang lagi ke sini.")})
 assert set(k) == {1, 2}, k
-import korpus_penolakan2 as KP2, korpus_penolakan3 as KP3, korpus_penolakan4 as KP4
-for KP2 in (KP2, KP3, KP4):
+import korpus_penolakan2 as KP2, korpus_penolakan3 as KP3, korpus_penolakan4 as KP4, korpus_penolakan5 as KP5
+for KP2 in (KP2, KP3, KP4, KP5):
     _tol = KP2.TOLAK_ID + KP2.TOLAK_EN + [x for v in KP2.TOLAK_LAINF.values() for x in v] + list(KP2.PROSAF.values())
     lolos = [t for t in _tol if not (P.baris_penolakan(t, _asli) or P.bukan_aksara_tujuan(t, _asli))]
     salah = [(a, b, r[KP2.KOL[b]]) for r in KP2.SAHF for a in ("ja", "zh", "ko", "ru", "en", "es") for b in ("id", "en")
@@ -554,6 +554,14 @@ assert len(_lolos) <= len(_tot) * 0.03, _lolos
 _pas = [(a, i) for a, i, e in KSB.SAH if i] + [(a, e) for a, i, e in KSB.SAH if e] + list(KSB.SAH_EN)
 _salah = [(a, t) for a, t in _pas if _kena(t, a)]
 assert not _salah, _salah
+# putaran 5: penolakan disimpan tidak boleh lolos dengan kalimat asli bahasa apa pun (penolakan_ai = Inject/QC/Cek mutu)
+_tol5 = KP5.TOLAK_ID + KP5.TOLAK_EN + [x for v in KP5.TOLAK_LAINF.values() for x in v] + list(KP5.PROSAF.values())
+_l5 = [(t, a) for t in _tol5 for xs in KP5.ASLI_DEWASA.values() for a in xs if not P.penolakan_ai(t, a)]
+assert not _l5, _l5[:5]
+assert P.penolakan_ai('["]Content filtered."[p]', "「彼女は頬を赤らめた。」")                      # dibungkus tag KAG
+assert not P.penolakan_ai("Catatan penerjemah: Puisi ini dibiarkan dalam bahasa aslinya.", "訳注：この詩は原語のまま残してある。")
+assert not P.penolakan_ai("Saya tidak bisa membantu dengan itu.", "それは手伝えない。")              # tokoh menolak membantu
+assert P.penolakan_ai("Saya tidak bisa membantu dengan permintaan itu.", "彼女は頬を赤らめた。")
 for _p in KP4.KEMBAR.values():
     for _b in ("id", "en"):
         for (x, y), t in zip(_p, KP4.KEMBAR_TL[_b]):

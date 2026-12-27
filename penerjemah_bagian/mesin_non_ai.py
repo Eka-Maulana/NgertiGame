@@ -1609,7 +1609,7 @@ def cek_mutu(e, istilah, pola, sjis=False):
             or re.match(r"(?i)\s*(berikut|terjemahan\s*:|translation\s*:|here is)", t)
             or (re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
         f.append("sisa_ai")
-    if baris_penolakan(t, o) and e.get("sumber") not in ("manual", "mesin"):
+    if penolakan_ai(t, o) and e.get("sumber") not in ("manual", "mesin"):
         f.append("tolak")                                      # AI menolak & menulis alasannya sebagai terjemahan
     f += cek_ketat(o, t, sjis or bool(e.get("maks_byte")))
     so, st = pola.sub(" ", o), pola.sub(" ", t)                 # _terlihat membuang spasi: deteksi bahasa perlu spasi

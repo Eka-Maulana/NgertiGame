@@ -267,7 +267,7 @@ def rapikan_kurung_semua(es):
 
 
 def hitung_penolakan(es):
-    return sum(1 for e in es if baris_penolakan(e.get("translation") or "", e.get("original"))
+    return sum(1 for e in es if penolakan_ai(e.get("translation") or "", e.get("original"))
                and e.get("sumber") not in ("manual", "mesin"))
 
 
