@@ -298,6 +298,7 @@ P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks = _Src, (lambda b: b[
 P.unitypy = lambda: None
 P.SET["ai_pilah"] = False
 P.SET["asisten_mode"] = "otomatis"
+P.SET["unity_pilah_lokal"] = False                       # penilaian lokal dimatikan: yang diuji asisten sebagai jaring pengaman
 pg = P.Proyek(g)
 pg.engine, pg.root, pg.kemasan = "UNITY", g, None
 try:
@@ -321,6 +322,7 @@ try:
 finally:
     P.UnitySumber, P._gabung, P._env_dari, P.bundle_punya_teks, P.unitypy, P.unity_ai_pilah, ai = lama
     P.SET["ai_pilah"] = ai if ai is not None else True
+    P.SET["unity_pilah_lokal"] = True
 ok("ujung ke ujung: dialog Unity di field tak dikenal -> asisten mengambilnya sendiri, resep dipakai lagi tanpa coba ulang")
 
 # ---------- API aplikasi ----------

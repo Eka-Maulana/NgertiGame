@@ -279,6 +279,14 @@ def _lepas_csv(teks, pemisah):
             if nilai_wadah(nm, [s[2] for s in sel if s[2].strip()])[0]:
                 pilih.append(i)
     orang = [i for i, h in enumerate(kepala) if ada_kepala and jenis_kunci(h) == "orang" and i not in pilih]
+    if pilih and not bahasa:                              # nama barang/tempat di samping kolom kalimatnya: label yang tidak berulang
+        for i, sel in kolom.items():
+            v = [s[2].strip() for s in sel if s[2].strip()]
+            if i not in pilih and i not in orang and len(v) >= 3 and not (ada_kepala and i < len(kepala) and jenis_kunci(kepala[i]) == "kode") \
+                    and len(set(v)) >= 0.8 * len(v) and sum(1 for x in v if kuat_teks(x)) >= 0.8 * len(v) \
+                    and sum(1 for x in v if " " in x or _RE_CJK_AS.search(x)) >= 0.4 * len(v):
+                pilih.append(i)
+        pilih.sort()
     out = []
     for b in isi:
         pem = next((b[i][2].strip() for i in orang if i < len(b) and b[i][2].strip()), "")
@@ -1718,10 +1726,12 @@ def ekstrak_lengkap(pr, fungsi):
 
 def inject_lengkap(pr, entries, lap, fungsi):
     """Inject engine + file teks tambahan (path 'al/...'); tetap jalan walau Asisten dimatikan."""
-    lepas = [e for e in entries if str(e.get("path", "")).startswith(LEPAS)] if pr.engine != "GODOT" else []
+    # entri "al/" di dalam objek Unity (TextAsset) ditulis unity_inject sendiri
+    lepas = [e for e in entries if str(e.get("path", "")).startswith(LEPAS) and not re.search(r"::-?\d+$", str(e.get("file", "")))] if pr.engine != "GODOT" else []
     if not lepas:
         return fungsi(pr, entries, lap)
-    lain = [e for e in entries if not str(e.get("path", "")).startswith(LEPAS)]
+    lain_id = {id(e) for e in lepas}
+    lain = [e for e in entries if id(e) not in lain_id]
     ART_TAMBAHAN.clear()
     try:
         if pr.engine == "ARTEMIS":                        # ikut arsip patch yang ditulis art_inject

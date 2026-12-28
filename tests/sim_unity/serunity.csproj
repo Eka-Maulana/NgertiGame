@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>disable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems><InvariantGlobalization>true</InvariantGlobalization></PropertyGroup>
+  <ItemGroup><Compile Include="serunity.cs" /><Reference Include="System.Reflection.MetadataLoadContext"><HintPath>$(MSBuildToolsPath)/System.Reflection.MetadataLoadContext.dll</HintPath></Reference></ItemGroup>
+</Project>

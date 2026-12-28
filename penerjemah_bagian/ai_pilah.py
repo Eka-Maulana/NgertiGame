@@ -265,12 +265,8 @@ def kelas_tree(obj, tree):
     if not isinstance(s, dict) or not s.get("m_PathID"):
         return ""
     try:
-        k = (id(obj.assets_file), int(s.get("m_FileID") or 0), int(s["m_PathID"]))
-        if k not in _CACHE_KELAS:
-            from UnityPy.classes import PPtr
-            t = PPtr(m_FileID=k[1], m_PathID=k[2], assetsfile=obj.assets_file).deref().read_typetree()
-            _CACHE_KELAS[k] = (str(t.get("m_ClassName") or ""), str(t.get("m_Namespace") or ""))
-        return _CACHE_KELAS[k][0]
+        sk = PETA_SKRIP[0].cari(obj, int(s.get("m_FileID") or 0), int(s["m_PathID"]))
+        return sk[2] if sk else ""
     except Exception:
         return ""
 
@@ -286,7 +282,14 @@ def nilai_calon_layak(t):
     return bool(" " in s or _RE_CJK.search(s))
 
 
-def calon_tree(tree, diambil):
+def calon_kecil_layak(t):
+    """String pendek (satu kata, "Ya", "Start") yang hanya diambil bila fieldnya terbukti berisi teks tampilan."""
+    s = (t or "").strip()
+    return 0 < len(s) <= 200 and bool(HURUF.search(s)) and not nilai_bukan_teks(s) and not teks_kode_unity(s) and not _RE_KONTROL.search(s) \
+        and s[:1] not in "{[<" and not RE_JALUR_FILE.search(s)
+
+
+def calon_tree(tree, diambil, kecil=False):
     """MonoBehaviour typetree: string di field yang tidak diambil -> [(jalur, teks)] untuk dinilai AI."""
     out = []
 
@@ -295,7 +298,7 @@ def calon_tree(tree, diambil):
             k = kunci.lower()
             if k in FIELD_LEWATI or k in ("m_name", "m_script"):
                 return
-            if json.dumps(jalur, ensure_ascii=False) not in diambil and nilai_calon_layak(v):
+            if json.dumps(jalur, ensure_ascii=False) not in diambil and (nilai_calon_layak(v) or (kecil and calon_kecil_layak(v))):
                 out.append((jalur, v))
         elif isinstance(v, dict):
             for k, x in v.items():

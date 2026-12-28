@@ -359,12 +359,21 @@ def mono_ekstrak(pr):
             continue
         rel = os.path.relpath(dll, pr.root).replace(os.sep, "/")
         n0 = len(out)
+        pakai = il_pemakaian(pe.d) if SET.get("unity_mono_alur", True) else {}
+        n_kode = 0
         for off, t in semua:
-            if teks_kode_layak(t):
+            pk = pakai.get(off, "")
+            if pk == "kode":                               # Debug.Log, Find, PlayerPrefs, ...: tidak pernah tampil
+                n_kode += teks_kode_layak(t)
+                continue
+            if teks_kode_layak(t) or (pk == "tampil" and HURUF.search(t) and not nilai_bukan_teks(t)):
                 e = entri(f"{rel}::us", f"us/{off}", t, "dialog")
                 e["grup"] = MONO_GRUP
+                if pk:
+                    e["pemakai"] = pk
                 out.append(e)
-        print(f"  Teks di kode (Mono, {os.path.basename(dll)}): {len(out) - n0} kalimat dari {len(semua)} string.")
+        print(f"  Teks di kode (Mono, {os.path.basename(dll)}): {len(out) - n0} kalimat dari {len(semua)} string"
+              + (f"; {n_kode} tidak diambil karena hanya dipakai kode (Debug.Log, Find, dsb.)." if n_kode else "."))
     return out
 
 
@@ -569,7 +578,7 @@ class DotNetMeta(DotNetPE):
         """-> {indeks_field: {nama_atribut}} dari tabel CustomAttribute (mis. SerializeField, SerializeReference)."""
         if hasattr(self, "_atr"):
             return self._atr
-        out = {}
+        out, awal_m = {}, None
         for parent, tipe, _ in self.tabel.get(0x0C, []):
             t, i = self.kode("HasCustomAttribute", parent)
             if t != 4:
@@ -582,10 +591,10 @@ class DotNetMeta(DotNetPE):
                     ct, ci = self.kode("MemberRefParent", mr[0])
                     nm = self.nama_tipe(ct, ci)[1] if ct in (1, 2) else ""
             elif tt == 6:
-                for k, r in enumerate(self.tabel.get(2, []), 1):           # konstruktor atribut di assembly ini
-                    if r[5] <= ti < (self.tabel[2][k][5] if k < len(self.tabel[2]) else 1 << 30):
-                        nm = self.s(r[1])
-                        break
+                if awal_m is None:                              # konstruktor atribut di assembly ini
+                    awal_m = [r[5] for r in self.tabel.get(2, [])]
+                k = bisect.bisect_right(awal_m, ti) - 1
+                nm = self.s(self.tabel[2][k][1]) if k >= 0 else ""
             out.setdefault(i, set()).add(nm)
         self._atr = out
         return out
@@ -775,10 +784,11 @@ class TataLetakMono:
         return ("o", self._field(ref, jejak))
 
 
-def mb_baca_bernama(raw, letak, mulai=28):
+def mb_baca_bernama(raw, letak, mulai=28, tl=None, varian=0, fmt=22):
     """Baca data biner MonoBehaviour sesuai tata letak. -> (string, byte_array) dengan
     string: [(offset, panjang_total, teks, jalur_field)], byte_array: [(offset_isi, isi, jalur_field)];
-    TidakDidukung bila pembacaan tidak berakhir tepat di ujung data."""
+    TidakDidukung bila pembacaan tidak berakhir tepat di ujung data. tl: TataLetak, dipakai mencari susunan objek
+    [SerializeReference]; fmt: versi SerializedFile (menentukan bentuk daftar objek itu)."""
     n = len(raw)
     if mulai + 4 > n:
         raise TidakDidukung("data terlalu pendek")
@@ -786,6 +796,73 @@ def mb_baca_bernama(raw, letak, mulai=28):
     p = mulai + 4 + ln
     p += (-p) % 4
     teks, byte_arr = [], []
+    ada_ref, dalam = [False], [0]
+
+    def u32():
+        nonlocal p
+        butuh(4)
+        p += 4
+        return struct.unpack_from("<I", raw, p - 4)[0]
+
+    def str_():
+        nonlocal p
+        k = u32()
+        butuh(k)
+        t = bytes(raw[p:p + k]).decode("utf-8")
+        p += k + -k % 4
+        return t
+
+    def objek_ref(kls, ns, asm, jalur):
+        if tl is None:
+            raise TidakDidukung("SerializeReference")
+        for nama, sub in tl.letak(asm, ns, kls, varian):
+            baca(sub, f"{jalur}.{nama}")
+
+    def registri():
+        """Daftar objek [SerializeReference] di ujung data (versi 1 dan 2)."""
+        nonlocal p
+        v = u32()
+        if v == 2:
+            k = u32()
+            if k > n:
+                raise TidakDidukung("registri rusak")
+            for i in range(k):
+                butuh(8)
+                p += 8
+                c, s_, a = str_(), str_(), str_()
+                if c:
+                    objek_ref(c, s_, a, f"references.{c.split('/')[-1]}[{i}]")
+        elif v == 1:
+            for i in range(n):
+                c, s_, a = str_(), str_(), str_()
+                if (c, s_, a) == ("Terminus", "UnityEngine.DMAT", "FAKE_ASM"):
+                    break
+                if c:
+                    objek_ref(c, s_, a, f"references.{c.split('/')[-1]}[{i}]")
+        else:
+            raise TidakDidukung("registri SerializeReference tidak dikenal")
+
+    def rangka():
+        """Unity 6.7+: rangka registri versi 3 mendahului field skrip."""
+        nonlocal p
+        if u32() != 3:
+            raise TidakDidukung("rangka SerializeReference")
+        akhir = p + 4 + u32()
+        tipe = [(str_(), str_(), str_()) for _ in range(u32())]
+        cat = []
+        for _ in range(u32()):
+            butuh(16)
+            cat.append(struct.unpack_from("<iI", raw, p + 8))
+            p += 16
+        for i, (t, k) in enumerate(cat):
+            a = p
+            if t >= 0:
+                c, s_, m_ = tipe[t]
+                objek_ref(c, s_, m_, f"references.{c.split('/')[-1]}[{i}]")
+            if p != a + k:
+                raise TidakDidukung("isi rangka tidak pas")
+        if p != akhir:
+            raise TidakDidukung("rangka tidak pas")
 
     def butuh(k):
         if p + k > n:
@@ -805,6 +882,11 @@ def mb_baca_bernama(raw, letak, mulai=28):
         elif jenis == "r":
             butuh(12)
             p += 12
+        elif jenis == "ref":
+            k = 4 if fmt < 22 or (tl is not None and tl.versi < (2021, 1)) else 8
+            butuh(k)
+            p += k
+            ada_ref[0] = True
         elif jenis == "s":
             butuh(4)
             k = struct.unpack_from("<I", raw, p)[0]
@@ -837,13 +919,37 @@ def mb_baca_bernama(raw, letak, mulai=28):
                     baca(el, f"{jalur}[{i}]")
             p += (-p) % 4
         elif jenis == "o":
-            for nama, sub in node[1]:
-                baca(sub, f"{jalur}.{nama}" if jalur else nama)
-    for nama, node in letak:
-        baca(node, nama)
+            dalam[0] += 1
+            if dalam[0] <= 10:                                 # batas kedalaman serialisasi Unity
+                for nama, sub in node[1]:
+                    baca(sub, f"{jalur}.{nama}" if jalur else nama)
+            dalam[0] -= 1
+    try:
+        if fmt >= 25 and any(_node_ref_ada(x) for _, x in letak):
+            rangka()
+        for nama, node in letak:
+            baca(node, nama)
+        if fmt < 25 and ada_ref[0]:
+            registri()
+        elif fmt < 25 and p != n and any(_node_ref_ada(x) for _, x in letak):
+            registri()                                         # daftar rujukan kosong: registrinya tetap ditulis
+    except UnicodeDecodeError:
+        raise TidakDidukung("string bukan UTF-8")
     if p != n:
         raise TidakDidukung(f"pembacaan berhenti di {p}, data {n} byte")
     return teks, byte_arr
+
+
+def _node_ref_ada(node, lihat=None):
+    lihat = lihat if lihat is not None else set()
+    if node[0] == "ref":
+        return True
+    if node[0] == "a":
+        return _node_ref_ada(node[1], lihat)
+    if node[0] == "o" and id(node[1]) not in lihat:
+        lihat.add(id(node[1]))
+        return any(_node_ref_ada(x, lihat) for _, x in node[1])
+    return False
 
 
 TATA_LETAK_SESI = {}

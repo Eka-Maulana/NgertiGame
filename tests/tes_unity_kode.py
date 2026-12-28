@@ -176,7 +176,22 @@ for versi, uh in ((24, 0x110), (27, 0x108), (29, 0x100), (31, 0x108)):
     b2 = open(f, "rb").read()
     assert b2[:8] == d[:8] and b2[24:uh] == d[24:uh] and b2[o_b:o_b + len(lain_b)] == lain_b, "bagian lain bergeser"
     assert m2["layout_header"]["data"] >= len(d)                        # blok literal baru di ujung file
-for versi in (35, 99, 12):
+def meta_baru(versi, teks):
+    """v35+: entri literal hanya indeks (4 byte) + 1 penutup; v38+: tiap bagian header punya jumlah."""
+    blok = [t.encode("utf-8") for t in teks]
+    pos = [0]
+    for b in blok:
+        pos.append(pos[-1] + len(b))
+    tab, isi, o = struct.pack(f"<{len(pos)}i", *pos), b"".join(blok), 0x180
+    k = struct.pack("<Ii", P.IL2CPP_MAGIC, versi)
+    k += struct.pack("<6i", o, len(tab), len(pos), o + len(tab), len(isi), len(blok)) if versi >= 38 else struct.pack("<4i", o, len(tab), o + len(tab), len(isi))
+    return k.ljust(o, b"\0") + tab + isi
+for versi in (35, 39, 106):
+    d0 = meta_baru(versi, ["Buka pintu itu.", "", "kunci_1", "Selesai"])
+    b0 = P.il2cpp_literal_tulis(d0, {0: "Bukalah pintu itu sekarang juga.", 3: "Ya"})
+    assert [t for _, t in P.il2cpp_literal_baca(b0)[1]] == ["Bukalah pintu itu sekarang juga.", "", "kunci_1", "Ya"], versi
+print("  ok: literal IL2CPP metadata v35/v39/v106 dibaca & ditulis")
+for versi in (36, 99, 12):
     f = os.path.join(R, f"meta{versi}.dat")
     open(f, "wb").write(meta_buat(versi, lits, 0x100)[0])
     try:
@@ -185,12 +200,12 @@ for versi in (35, 99, 12):
     except ValueError as ex:
         assert str(ex) == f"IL2CPP metadata versi {versi} belum didukung", ex
 g4 = os.path.join(R, "GameIL"); os.makedirs(os.path.join(g4, "Game_Data", "il2cpp_data", "Metadata"))
-shutil.copy(os.path.join(R, "meta35.dat"), os.path.join(g4, "Game_Data", "il2cpp_data", "Metadata", "global-metadata.dat"))
+shutil.copy(os.path.join(R, "meta36.dat"), os.path.join(g4, "Game_Data", "il2cpp_data", "Metadata", "global-metadata.dat"))
 pr4 = P.Proyek(g4); pr4.root = g4
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     assert P.il2cpp_ekstrak(pr4) == []
-assert "IL2CPP metadata versi 35 belum didukung" in buf.getvalue()
+assert "IL2CPP metadata versi 36 belum didukung" in buf.getvalue()
 ok("IL2CPP metadata v24/27/29/31: ekstrak, tulis blok baru, verifikasi; versi lain dilewati dengan pesan jelas")
 
 # ---------- 5) XOR ringan ----------

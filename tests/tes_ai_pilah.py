@@ -296,6 +296,7 @@ J2.clear()
 J1.update({"BabScript:lines[].text": ("kalimat", 97), "BabScript:lines[].lore": ("kalimat", 93),
            "BabScript:lines[].voice": ("teknis", 96)})
 P.SET["unity_lewati_bundle_tanpa_teks"] = False
+P.SET["unity_pilah_lokal"] = False                       # yang diuji di sini pilihan AI, bukan penilaian lokal
 hasilU = P.unity_ekstrak(prU)
 ori = sorted(x["original"] for x in hasilU)
 assert ori == ["An old tale of kings", "Hello there friend", "See you tomorrow", "The river runs east"], ori

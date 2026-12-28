@@ -73,6 +73,7 @@ DEFAULT = {
     "unity_il2cpp_kata_pendek": True,  # teks di kode (IL2CPP & Mono): ambil juga kata UI satu kata (OK, Cancel, Shop)
     "unity_ui_toolkit": True,          # Unity UI Toolkit: teks di UXML/USS (file lepas, TextAsset, VisualTreeAsset)
     "unity_deteksi_xor": True,         # Unity: buka metadata IL2CPP / bundle yang di-XOR kunci 1..4 byte (di memori saja)
+    "unity_pilah_lokal": True,         # Unity: field yang namanya tidak dikenal dinilai dari semua isinya (tanpa AI)
     "unity_pindai_bernama": True,      # Unity Mono: MonoBehaviour tanpa typetree dibaca per nama field dari DLL
     "unity_ukuran_sama": True,          # Unity: bundle hasil Inject dibuat berukuran sama persis dengan aslinya
     "pencatat_log": True,               # APK hasil: game menulis log crash/macet ke Download/NgertiGame sendiri

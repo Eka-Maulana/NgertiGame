@@ -144,14 +144,18 @@ class BundleFile(File.File):
         uncompressedDataHash = blocksInfoReader.read_bytes(16)  # noqa: F841
         blocksInfoCount = blocksInfoReader.read_int()
 
-        m_BlocksInfo = [
-            BlockInfo(
-                blocksInfoReader.read_u_int(),  # uncompressedSize
-                blocksInfoReader.read_u_int(),  # compressedSize
-                blocksInfoReader.read_u_short(),  # flags
+        # NgertiGame: sejak format 9 tiap blok mencatat letaknya sendiri (boleh ada jarak antarblok)
+        letak_blok = []
+        m_BlocksInfo = []
+        for _ in range(blocksInfoCount):
+            m_BlocksInfo.append(
+                BlockInfo(
+                    blocksInfoReader.read_u_int(),  # uncompressedSize
+                    blocksInfoReader.read_u_int(),  # compressedSize
+                    blocksInfoReader.read_u_short(),  # flags
+                )
             )
-            for _ in range(blocksInfoCount)
-        ]
+            letak_blok.append(blocksInfoReader.read_u_long() if self.version >= 9 else None)
 
         nodesCount = blocksInfoReader.read_int()
         m_DirectoryInfo = [
@@ -165,7 +169,9 @@ class BundleFile(File.File):
         ]
 
         if m_BlocksInfo:
-            self._block_info_flags = m_BlocksInfo[0].flags
+            # blok pertama bisa tersimpan polos karena tidak mengecil: jenis kompresi diambil dari blok lain
+            self._block_info_flags = next((b.flags for b in m_BlocksInfo if b.flags & 0x3F), m_BlocksInfo[0].flags)
+        self._rata_node = len(m_DirectoryInfo) > 1 and all(n.offset % 16 == 0 for n in m_DirectoryInfo)
 
         if isinstance(self.dataflags, ArchiveFlags) and self.dataflags & ArchiveFlags.BlockInfoNeedPaddingAtStart:
             reader.align_stream(16)
@@ -174,7 +180,10 @@ class BundleFile(File.File):
         # digabung b"".join, jadi memori sempat 2x ukuran isi bundle dan HP kehabisan memori di bundle besar).
         isi = bytearray(sum(b.uncompressedSize for b in m_BlocksInfo))
         pos = 0
+        mulai = reader.Position
         for i, blockInfo in enumerate(m_BlocksInfo):
+            if letak_blok[i] is not None:
+                reader.Position = mulai + letak_blok[i]
             data = reader.read_bytes(blockInfo.compressedSize)
             u = blockInfo.uncompressedSize
             if not self._buka_ke(data, isi, pos, u, blockInfo.flags):
@@ -294,16 +303,13 @@ class BundleFile(File.File):
         # file list & file data
         # prep nodes and build up block data
         data_writer = EndianBinaryWriter()
-        files = [
-            (
-                name,
-                f.flags,
-                data_writer.write_bytes(
-                    f.bytes if isinstance(f, (EndianBinaryReader, EndianBinaryWriter)) else f.save()
-                ),
-            )
-            for name, f in self.files.items()
-        ]
+        files = []
+        for name, f in self.files.items():
+            if getattr(self, "_rata_node", False):
+                data_writer.align_stream(16)
+            awal = data_writer.Position
+            data_writer.write_bytes(f.bytes if isinstance(f, (EndianBinaryReader, EndianBinaryWriter)) else f.save())
+            files.append((name, f.flags, awal, data_writer.Position - awal))
 
         file_data = data_writer.bytes
         data_writer.dispose()
@@ -321,6 +327,7 @@ class BundleFile(File.File):
         block_writer = EndianBinaryWriter(b"\x00" * 0x10)
         # data block info
         block_writer.write_int(len(block_info))
+        letak = 0
         for block_uncompressed_size, block_compressed_size, block_flag in block_info:
             # uncompressed size
             block_writer.write_u_int(block_uncompressed_size)
@@ -328,19 +335,20 @@ class BundleFile(File.File):
             block_writer.write_u_int(block_compressed_size)
             # flag
             block_writer.write_u_short(block_flag)
+            if self.version >= 9:
+                block_writer.write_u_long(letak)
+            letak += block_compressed_size
 
         # file block info
         if not data_flag & 0x40:
             raise NotImplementedError("UnityPy always writes DirectoryInfo, so data_flag must include 0x40")
         # file count
         block_writer.write_int(len(files))
-        offset = 0
-        for f_name, f_flag, f_len in files:
+        for f_name, f_flag, offset, f_len in files:
             # offset
             block_writer.write_long(offset)
             # size
             block_writer.write_long(f_len)
-            offset += f_len
             # flag
             block_writer.write_u_int(f_flag)
             # name

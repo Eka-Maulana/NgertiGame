@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import struct
 from ntpath import basename
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
@@ -134,6 +135,7 @@ class SerializedType:
                 (is_ref_type and self.script_type_index >= 0)
                 or (version < 16 and self.class_id < 0)
                 or (version >= 16 and self.class_id == 114)
+                or (version >= 23 and (self.class_id == -1 or self.script_type_index >= 0))
             ):
                 self.script_id = reader.read_bytes(16)
             self.old_type_hash = reader.read_bytes(16)
@@ -143,9 +145,16 @@ class SerializedType:
                 self.type_tree_content_hash = reader.read_bytes(16)
                 self.type_tree_serialized_size = reader.read_int()
 
-            if version >= 12 or version == 10:
-                if version < 23 or self.type_tree_serialized_size:
+            if version >= 23:
+                if self.type_tree_serialized_size:
+                    akhir = reader.Position + self.type_tree_serialized_size
                     self.node = TypeTreeNode.parse_blob(reader, version)
+                    if version >= 26:
+                        self.node, hs = self.node
+                        serialized_file._bagian_bersama.append((self, hs))
+                    reader.Position = akhir
+            elif version >= 12 or version == 10:
+                self.node = TypeTreeNode.parse_blob(reader, version)
             else:
                 self.node = TypeTreeNode.parse(reader, version)
 
@@ -269,6 +278,8 @@ class SerializedFile(File.File):
         # used by: Sprite (Texture2D (with alpha) cached),
         self._cache = {}
         self.unknown = 0
+        self._bagian_bersama = []
+        self._letak = {}  # NgertiGame: path_id -> letak byte_start di metadata (penyimpanan menambal salinan file asli)
 
         # ReadHeader
         header = SerializedFileHeader(reader)
@@ -313,6 +324,7 @@ class SerializedFile(File.File):
         for _ in range(object_count):
             obj = ObjectReader.from_reader(self, reader)
             self.objects[obj.path_id] = obj
+        self._n_objek = object_count
 
         # Read Scripts
         if header.version >= 11:
@@ -326,6 +338,10 @@ class SerializedFile(File.File):
         if header.version >= 20:
             ref_type_count = reader.read_int()
             self.ref_types = [SerializedType(reader, self, True) for _ in range(ref_type_count)]
+
+        if header.version >= 26:
+            self._pasang_bagian_bersama(reader)
+        self._eks_asli = [x.path for x in self.externals]
 
         if config.SERIALIZED_FILE_PARSE_TYPETREE is False:
             self._enable_type_tree = False
@@ -342,6 +358,67 @@ class SerializedFile(File.File):
         else:
             self.assetbundle = None
             self._container = ContainerHelper([])
+
+    def _pasang_bagian_bersama(self, reader):
+        tabel = {}
+        for _ in range(reader.read_int()):
+            h = bytes(reader.read_bytes(16))
+            n = reader.read_u_int()
+            if n:
+                akhir = reader.Position + n
+                tabel[h] = TypeTreeNode.parse_blob(reader, self.header.version)
+                reader.Position = akhir
+        for t, hs in self._bagian_bersama:
+            try:
+                t.node.isi_bagian_bersama(hs, tabel)
+            except (KeyError, IndexError, TypeError):  # struktur disimpan di file lain: tipe ini dibaca tanpa typetree
+                t.node = None
+        self._bagian_bersama = []
+
+    def _simpan_tambal(self) -> Optional[bytes]:
+        """NgertiGame: salin file asli apa adanya; yang berubah hanya objek yang datanya diganti, letaknya, dan ukuran
+        file. Metadata (typetree, tipe, versi yang dihapus, tabel yang belum dikenal) tidak ditulis ulang, jadi berlaku
+        untuk semua versi. None bila bentuk file diubah lewat jalan lain (dipakai penulisan ulang biasa)."""
+        h = self.header
+        if h.version < 9 or len(self._letak) != self._n_objek or set(self._letak) != set(self.objects) or \
+                [x.path for x in self.externals] != self._eks_asli:
+            return None
+        self.reader.Position = 0
+        asli = self.reader.read_bytes(self.reader.Length)
+        ubah = {o.path_id for o in self.objects.values() if o.data is not None}
+        if not ubah:
+            return bytes(asli)
+        urut = sorted(self.objects.values(), key=lambda o: (o.byte_start, o.byte_size))
+        rata = 16
+        for o in urut:
+            while (o.byte_start - h.data_offset) % rata:
+                rata //= 2
+        rata = max(rata, 4)
+        e = h.endian
+        kepala = bytearray(asli[: h.data_offset])
+        out, sumber = bytearray(), 0
+        awal = urut[0].byte_start - h.data_offset if urut else 0
+        out += asli[h.data_offset: h.data_offset + awal]
+        letak_baru = {}
+        for i, o in enumerate(urut):
+            if o.byte_start < sumber:  # objek berbagi data: pola yang tidak pernah ditulis Unity
+                return None
+            sumber = o.byte_start + o.byte_size
+            d = o.data if o.path_id in ubah else asli[o.byte_start: sumber]
+            out += b"\0" * (-len(out) % rata)
+            letak_baru[o.path_id] = (len(out), len(d))
+            out += d
+        ekor = asli[sumber:]
+        if any(ekor):
+            out += b"\0" * ((sumber - h.data_offset - len(out)) % 16) + ekor
+        for pid, (a, n) in letak_baru.items():
+            struct.pack_into(e + ("qI" if h.version >= 22 else "II"), kepala, self._letak[pid], a, n)
+        total = len(kepala) + len(out)
+        if h.version >= 22:
+            struct.pack_into(">q", kepala, 24, total)
+        else:
+            struct.pack_into(">I", kepala, 4, total)
+        return bytes(kepala + out)
 
     @property
     def container(self):
@@ -407,6 +484,9 @@ class SerializedFile(File.File):
         return cab
 
     def save(self, packer: Optional[str] = None) -> bytes:
+        tambal = self._simpan_tambal()
+        if tambal is not None:
+            return tambal
         # 1. header -> has to be delayed until the very end
         # 2. data -> types, objects, scripts, ...
 

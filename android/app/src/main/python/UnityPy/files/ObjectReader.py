@@ -78,6 +78,7 @@ class ObjectReader(Generic[T]):
             reader.align_stream()
             path_id = reader.read_long()
 
+        assets_file._letak[path_id] = reader.Position
         if header.version >= 22:
             byte_start = reader.read_long()
         else:

@@ -87,6 +87,8 @@ class File:
 
             # required for BundleFiles
             f.flags = getattr(node, "flags", 0)
+            if isinstance(f, (BundleFile.BundleFile, WebFile.WebFile)):
+                f._asli = node_reader
             self.files[name] = f
 
     def get_writeable_cab(self, name: Optional[str] = None):
