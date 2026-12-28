@@ -144,6 +144,10 @@ if jalan("tes_terhenti.py", os.path.join(kerja, "_terhenti"))[0]:
     sys.exit("GAGAL: tes_terhenti")
 if jalan("tes_mesin.py", os.path.join(kerja, "_mesin"))[0]:
     sys.exit("GAGAL: tes_mesin")
+if jalan("tes_godot_skrip.py", os.path.join(kerja, "_godot_skrip"))[0]:
+    sys.exit("GAGAL: tes_godot_skrip")
+if jalan("tes_unreal_oodle.py", os.path.join(kerja, "_unreal_oodle"))[0]:
+    sys.exit("GAGAL: tes_unreal_oodle")
 if jalan("tes_project_packer.py", os.path.join(kerja, "_project_packer"))[0]:
     sys.exit("GAGAL: tes_project_packer")
 if jalan("tes_external_tool_runner.py", os.path.join(kerja, "_external_tool_runner"))[0]:

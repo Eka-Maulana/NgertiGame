@@ -483,4 +483,9 @@ def ue_buka_blok(nama, b, asli):
         if inti and inti.ada("zstd_buka"):
             return bytes(inti.zstd_buka(b, asli))
         raise UeKompresiBelumAda("kompresi Zstd butuh inti Rust aplikasi")
+    if nama.startswith("oodle") and inti and inti.ada("oodle_buka"):
+        try:
+            return bytes(inti.oodle_buka(b, asli))
+        except ValueError:
+            raise ValueError("blok Oodle rusak") from None
     raise UeKompresiBelumAda(f"dikemas dengan kompresi {'Oodle' if nama.startswith('oodle') else nama or '?'} yang pembukanya belum ada di NgertiGame")

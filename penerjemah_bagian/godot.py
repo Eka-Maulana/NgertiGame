@@ -61,6 +61,88 @@ def gd_hash(s, d=0):
     return d & 0xFFFFFFFF
 
 
+def _gd_bagian_exe(f, n):
+    """Letak bagian bernama 'pck' di kepala .exe (PE) atau ELF. -> (jenis, posisi catatan, awal, ukuran) | None"""
+    f.seek(0)
+    b = f.read(4096)
+    try:
+        if b[:2] == b"MZ":
+            pe = struct.unpack_from("<I", b, 0x3C)[0]
+            f.seek(pe)
+            b = f.read(4096)
+            if b[:4] != b"PE\0\0":
+                return None
+            jml, opt = struct.unpack_from("<H", b, 6)[0], struct.unpack_from("<H", b, 20)[0]
+            for i in range(jml):
+                q = 24 + opt + i * 40
+                if b[q:q + 8].rstrip(b"\0") == b"pck":
+                    uk, ofs = struct.unpack_from("<II", b, q + 16)
+                    return "pe", pe + q, ofs, uk
+        elif b[:4] == b"\x7fELF":
+            b64 = b[4] == 2
+            sh = struct.unpack_from("<Q", b, 0x28)[0] if b64 else struct.unpack_from("<I", b, 0x20)[0]
+            esz, jml, nm = struct.unpack_from("<3H", b, 0x3A if b64 else 0x2E)
+            f.seek(sh)
+            t = f.read(esz * jml)
+
+            def cat(i):
+                return struct.unpack_from("<QQ", t, i * esz + 24) if b64 else struct.unpack_from("<II", t, i * esz + 16)
+            f.seek(cat(nm)[0])
+            st = f.read(cat(nm)[1])
+            for i in range(jml):
+                k = struct.unpack_from("<I", t, i * esz)[0]
+                if st[k:k + 4] == b"pck\0":
+                    return "elf64" if b64 else "elf32", sh + i * esz, *cat(i)
+    except (struct.error, IndexError, OSError, ValueError):
+        pass
+    return None
+
+
+def gd_pck_tertanam(f, n):
+    """PCK yang menempel di program: dicari dari ekor file, lalu dari bagian 'pck' (program yang ditandatangani punya data
+    lain sesudahnya). -> (awal, akhir termasuk ekor 12 byte)"""
+    if n >= 32:
+        f.seek(n - 12)
+        ekor = f.read(12)
+        if ekor[8:] == GD_MAGIC:
+            awal = n - 12 - struct.unpack("<Q", ekor[:8])[0]
+            if awal < 0:
+                raise ValueError("PCK tertanam rusak")
+            f.seek(awal)
+            if f.read(4) != GD_MAGIC:
+                raise ValueError("PCK tertanam tidak ditemukan")
+            return awal, n
+        bg = _gd_bagian_exe(f, n)
+        if bg and bg[2] + 32 < n:
+            for geser in range(8):
+                f.seek(bg[2] + geser)
+                if f.read(4) == GD_MAGIC:
+                    return bg[2] + geser, min(n, bg[2] + bg[3])
+    raise ValueError("bukan PCK Godot")
+
+
+def gd_pck_bagian(o, src, awal, ukuran):
+    """Catatan bagian 'pck' di kepala program ikut disesuaikan dengan ukuran PCK baru (Windows menolak .exe yang bagiannya
+    melewati akhir file)."""
+    src.seek(0, 2)
+    bg = _gd_bagian_exe(src, src.tell())
+    if not bg or not 0 <= awal - bg[2] < 8:
+        return
+    ukuran += awal - bg[2]
+    jenis, pos = bg[0], bg[1]
+    akhir = o.tell()
+    if jenis == "pe":
+        o.seek(pos + 16)
+        o.write(struct.pack("<I", ukuran))
+    elif jenis == "elf64":
+        o.seek(pos + 32)
+        o.write(struct.pack("<Q", ukuran))
+    else:
+        o.seek(pos + 20)
+        o.write(struct.pack("<I", ukuran))
+    o.seek(akhir)
+
+
 class Pck:
     """Arsip PCK Godot (berdiri sendiri, atau menempel di akhir .exe/.x86_64)."""
 
@@ -71,34 +153,26 @@ class Pck:
             n = f.tell()
             f.seek(0)
             awal = 0
+            self.sesudah = 0                                 # byte lain sesudah PCK tertanam (tanda tangan digital .exe)
             if f.read(4) != GD_MAGIC:
-                if n < 32:
-                    raise ValueError("bukan PCK Godot")
-                f.seek(n - 4)
-                if f.read(4) != GD_MAGIC:
-                    raise ValueError("bukan PCK Godot")
-                f.seek(n - 12)
-                ds = struct.unpack("<Q", f.read(8))[0]
-                awal = n - 12 - ds
-                if awal < 0:
-                    raise ValueError("PCK tertanam rusak")
-                f.seek(awal)
-                if f.read(4) != GD_MAGIC:
-                    raise ValueError("PCK tertanam tidak ditemukan")
+                awal, akhir = gd_pck_tertanam(f, n)
+                self.sesudah = n - akhir
+                f.seek(awal + 4)
             self.awal, self.ukuran_file = awal, n
             self.versi, mj, mn, pt = struct.unpack("<4I", f.read(16))
             self.godot = (mj, mn, pt)
             self.flags, self.base, self.dir_ofs = 0, 0, 0
-            if self.versi not in (1, 2, 3):
+            if self.versi not in (1, 2, 3, 4):
                 raise ValueError(f"format PCK versi {self.versi} belum didukung")
             if self.versi >= 2:
                 self.flags, self.base = struct.unpack("<IQ", f.read(12))
-            if self.versi == 3:
+            if self.versi >= 3:
                 self.dir_ofs = struct.unpack("<Q", f.read(8))[0]
+            self.renggang = bool(self.flags & 4) and self.versi >= 3    # assets.sparsepck Android: isi ada di file lepas
             if self.flags & 1:
                 self.terenkripsi = True
                 return
-            if self.versi == 3:
+            if self.versi >= 3:
                 f.seek(awal + self.dir_ofs)
             else:
                 f.read(64)
@@ -109,25 +183,36 @@ class Pck:
             else:
                 dasar = 0
             jml = struct.unpack("<I", f.read(4))[0]
+            if jml > n // 32 + 1:
+                raise ValueError("daftar file PCK rusak")
             for _ in range(jml):
                 sl = struct.unpack("<I", f.read(4))[0]
                 nama = f.read(sl).rstrip(b"\0").decode("utf-8", "replace")
                 ofs, ukuran = struct.unpack("<QQ", f.read(16))
                 md5 = f.read(16)
                 fl = struct.unpack("<I", f.read(4))[0] if self.versi >= 2 else 0
+                if not self.renggang and not fl & 2 and dasar + ofs + ukuran > n:
+                    raise ValueError("PCK terpotong")
                 self.files[nama] = [dasar + ofs, ukuran, md5, fl]
+            self.akhir_dir = f.tell()
 
     @staticmethod
     def rel(nama):
         return nama[6:] if nama.startswith("res://") else nama
 
     def daftar(self):
-        return {self.rel(k): k for k, v in self.files.items() if not v[3] & 2}
+        return {self.rel(k): k for k, v in self.files.items() if not v[3] & 6}
+
+    def jalur_renggang(self, nama):
+        return os.path.join(os.path.dirname(getattr(self, "lokasi", self.path)), *self.rel(nama).split("/"))
 
     def baca(self, nama):
         ofs, ukuran, _, fl = self.files[nama]
         if fl & 1:
             raise ValueError("file terenkripsi")
+        if self.renggang:
+            with open(self.jalur_renggang(nama), "rb") as f:
+                return f.read()
         with open(self.path, "rb") as f:
             f.seek(ofs)
             return f.read(ukuran)
@@ -161,6 +246,8 @@ class Pck:
                         o.write(struct.pack("<I", v[3]))
 
             def tulis_isi():
+                if self.renggang:
+                    return
                 for k, v in urut:
                     o.write(b"\0" * pad(o.tell() - mulai, ratakan))
                     if k in ganti:
@@ -185,7 +272,7 @@ class Pck:
 
             mj, mn, pt = self.godot
             o.write(GD_MAGIC + struct.pack("<4I", self.versi, mj, mn, pt))
-            if self.versi == 3:
+            if self.versi >= 3:
                 pos_hdr = o.tell()
                 o.write(struct.pack("<IQQ", self.flags, 0, 0) + b"\0" * 64)
                 o.write(b"\0" * pad(o.tell() - mulai, ratakan))
@@ -195,7 +282,7 @@ class Pck:
                 o.write(b"\0" * pad(o.tell() - mulai, ratakan))
                 dir_ofs = o.tell() - mulai
                 o.write(struct.pack("<I", len(urut)))
-                tulis_dir({k: pos[k] - mulai - base for k in pos})
+                tulis_dir({k: 0 if self.renggang else pos[k] - mulai - base for k in pos})
                 akhir = o.tell()
                 o.seek(pos_hdr)
                 o.write(struct.pack("<IQQ", self.flags, base, dir_ofs))
@@ -228,6 +315,7 @@ class Pck:
             if self.awal:
                 o.write(b"\0" * pad(o.tell() - self.awal + 12, 8))
                 o.write(struct.pack("<Q", o.tell() - mulai) + GD_MAGIC)
+                gd_pck_bagian(o, src, self.awal, o.tell() - self.awal)
         os.replace(tmp, tujuan)
 
 
@@ -372,9 +460,9 @@ class GdRes:
             self.real = 8 if real64 else 4
             self.col = self.real
         self.nama = [self._ustr()[0] for _ in range(self._u32())]
+        self.luar = []                                      # [(jenis, jalur)] resource luar yang dirujuk (skrip, gambar, ...)
         for _ in range(self._u32()):
-            self._ustr()
-            self._ustr()
+            self.luar.append((self._ustr()[0], self._ustr()[0]))
             if self.major >= 4 and flags & 2:
                 self.p += 8
         self.internal = []
@@ -444,19 +532,21 @@ class GdRes:
             self.p += 4
             if self.fmt < 3:
                 ns += 1
-            for _ in range(nn + ns):
-                self._gstr()
-            return ("x", None, a, self.p)
+            nama = [self._gstr() for _ in range(nn + ns)]
+            return ("np", "/".join(nama[:nn]) + "".join(":" + x for x in nama[nn:] if x), a, self.p)
         if t == 24:
-            ot = self._u32()
+            ot, ref = self._u32(), None
             if ot == 1:
                 self._ustr()
-                self._ustr()
-            elif ot in (2, 3):
-                self.p += 4
+                ref = self._ustr()[0]
+            elif ot == 2:
+                self._u32()
+            elif ot == 3:
+                i = self._u32()
+                ref = self.luar[i][1] if i < len(self.luar) else None
             elif ot != 0:
                 raise ValueError("objek resource tak dikenal")
-            return ("x", None, a, self.p)
+            return ("obj", ref, a, self.p)
         if t == 26:
             n = self._u32() & 0x7FFFFFFF
             isi = [(self._var(), self._var()) for _ in range(n)]
@@ -1016,29 +1106,41 @@ def gd_tscn_ganti(teks, ganti):
 
 
 # ---------- sumber file Godot ----------
-def gd_cari_pck(d):
-    """Daftar arsip PCK di folder d: *.pck, atau PCK yang menempel di executable."""
-    out = []
+EKS_PROGRAM_GD = (".exe", ".x86_64", ".x86_32", ".64", ".32", ".arm64", ".arm32", ".x86")
+
+
+def gd_pck_di(p):
+    """File ini PCK Godot, atau program yang memuat PCK?"""
+    low = p.lower()
     try:
-        isi = sorted(os.listdir(d))
-    except OSError:
-        return out
-    for f in isi:
-        p = os.path.join(d, f)
-        if not os.path.isfile(p):
-            continue
-        low = f.lower()
+        with open(p, "rb") as f:
+            if f.read(4) == GD_MAGIC:
+                return True
+            if low.endswith(EKS_PROGRAM_GD) or "." not in os.path.basename(low):
+                gd_pck_tertanam(f, os.path.getsize(p))
+                return True
+    except (OSError, ValueError, struct.error):
+        pass
+    return False
+
+
+def gd_cari_pck(d, dalam=False):
+    """Daftar arsip PCK di folder d: *.pck, .sparsepck, file ekspansi .obb, atau PCK yang menempel di program.
+    dalam=True: PCK tambahan di subfolder (DLC, paket bahasa) ikut dilihat bila folder ini memang punya PCK."""
+    def isi(r):
         try:
-            with open(p, "rb") as fh:
-                if low.endswith(".pck"):
-                    if fh.read(4) == GD_MAGIC:
-                        out.append(p)
-                elif low.endswith((".exe", ".x86_64", ".x86_32", ".64", ".32", ".arm64")) and os.path.getsize(p) > 64:
-                    fh.seek(-4, 2)
-                    if fh.read(4) == GD_MAGIC:
-                        out.append(p)
+            return [os.path.join(r, f) for f in sorted(os.listdir(r))]
         except OSError:
-            pass
+            return []
+    berkas = [p for p in isi(d) if os.path.isfile(p)]
+    out = [p for p in berkas if p.lower().endswith((".pck", ".sparsepck", ".obb") + EKS_PROGRAM_GD) and gd_pck_di(p)]
+    if not out:                                             # program Linux tanpa akhiran nama
+        out = [p for p in berkas if "." not in os.path.basename(p) and os.path.getsize(p) > 1 << 20 and gd_pck_di(p)]
+    if dalam and (out or gd_folder_lepas(d)):
+        for r, ds, fs in os.walk(d):
+            ds[:] = [x for x in sorted(ds) if not x.startswith(("_", "."))] if r[len(d):].count(os.sep) < 4 else []
+            if r != d:
+                out += [os.path.join(r, f) for f in sorted(fs) if f.lower().endswith((".pck", ".sparsepck")) and gd_pck_di(os.path.join(r, f))]
     return out
 
 
@@ -1052,14 +1154,21 @@ class GdSumber:
     def __init__(self, pr, bersih=True):
         self.pr, self.peta, self.pck = pr, {}, []
         self.lepas = gd_folder_lepas(pr.root)
-        for p in gd_cari_pck(pr.root):
+        self.gagal = {}                                     # lokasi -> alasan PCK yang tidak bisa dibuka
+        for p in gd_cari_pck(pr.root, dalam=True):
             asli = pr._dest(p)
             sumber = asli if bersih and os.path.exists(asli) else p
-            pk = Pck(sumber)
+            try:
+                pk = Pck(sumber)
+            except (ValueError, struct.error, UnicodeDecodeError) as ex:
+                self.gagal[p] = str(ex)
+                continue
             pk.lokasi = p
             self.pck.append(pk)
             if pk.terenkripsi:
                 continue
+            if pk.renggang and self.lepas:
+                continue                                    # isinya file lepas yang sama; ukurannya dicatat ulang saat ditulis
             for rel, nama in pk.daftar().items():
                 self.peta.setdefault(rel, ("pck", pk, nama))
         if self.lepas:
@@ -1080,6 +1189,10 @@ class GdSumber:
                 except Exception:
                     catat_galat_diam()
 
+    @property
+    def minor(self):
+        return next((pk.godot[1] for pk in self.pck), 5)
+
     def _versi(self):
         for pk in self.pck:
             return pk.godot[0]
@@ -1099,18 +1212,46 @@ class GdSumber:
         return self.remap.get(rel, rel)
 
 
+RE_LOCALE_GD = re.compile(r"(?i)^(?:[a-z]{2,3}|english|japanese|spanish|chinese|korean|french|german|russian|indonesian)(?:[_\-](?:[a-z]{2,4}|\d{3}|hans|hant|valencia|posix))*(?:@\w+)?$")
+GD_EKS_ENTRI = (".translation", ".res", ".scn", ".tres", ".tscn", ".json", ".dtl", ".dialogue", ".gd", ".gdc", ".po")
+
+
+def gd_periksa_tertutup(pr, src):
+    """PCK atau isi PCK yang tidak bisa dibaca dicatat (terkunci, rusak, atau format baru) dan dibiarkan apa adanya."""
+    def rel(p):
+        return os.path.relpath(p, pr.root).replace(os.sep, "/")
+    for p, alasan in src.gagal.items():
+        baru = re.search(r"format PCK versi (\d+) belum", alasan)
+        catat_tak_terbaca(pr, rel(p), "baru" if baru else "rusak", alasan, "seluruh isi paket ini")
+    for pk in src.pck:
+        if pk.terenkripsi:
+            print(f"  [!] {os.path.basename(pk.lokasi)}: daftar file PCK terenkripsi -> tidak bisa dibaca tanpa kunci game.")
+            catat_tak_terbaca(pr, rel(pk.lokasi), "terkunci", "daftar isi paket Godot ini dienkripsi pembuat game", "seluruh isi paket ini")
+            continue
+        kunci = [pk.rel(k) for k, v in pk.files.items() if v[3] & 1]
+        if kunci:
+            jenis = Counter(os.path.splitext(k)[1].lower() or "?" for k in kunci)
+            catat_tak_terbaca(pr, rel(pk.lokasi), "terkunci", f"{len(kunci)} dari {len(pk.files)} file di dalamnya dienkripsi pembuat game",
+                              ", ".join(f"{n} {e}" for e, n in jenis.most_common(4)))
+    gde = [r for r in src.peta if r.lower().endswith(".gde")]
+    if gde:
+        catat_tak_terbaca(pr, gde[0], "terkunci", f"{len(gde)} skrip .gde dienkripsi pembuat game", "teks yang ditulis di skrip itu")
+
+
 def godot_ekstrak(pr):
+    pr.tak_terbaca = {}
     src = GdSumber(pr)
     pr.gd_info = {"versi": src.versi, "enkripsi": [os.path.basename(p.lokasi) for p in src.pck if p.terenkripsi]}
-    for p in src.pck:
-        if p.terenkripsi:
-            print(f"  [!] {os.path.basename(p.lokasi)}: daftar file PCK terenkripsi -> tidak bisa dibaca tanpa kunci game.")
+    gd_periksa_tertutup(pr, src)
     entries = []
     ai_on = bool(SET.get("ai_pilah", True))
     calon = []                   # string di properti yang tidak diambil: dinilai AI per jalur properti
 
     gd_mau = set(SET.get("asisten_gd_kunci") or ())
     gd_file = set(SET.get("asisten_berkas_teks") or ())
+    letak = []                   # [(rel, tampil, awalan path, posisi, teks, kunci_ai, kelompok, sudah diambil)] seluruh game
+    skrip_tok = []               # [(rel, tampil, awalan path, posisi, teks, cara, nama, kunci_ai, tempat)] string skrip seluruh game
+    banding, lain = set(), set() # teks yang dibandingkan di skrip; teks yang dipakai skrip untuk hal lain (sinyal, path, ...)
 
     def ambil_asisten(rel, tampil, awalan, es_file, semua):
         """Properti/variabel yang dikenali Asisten sebagai kalimat (resep gd_properti)."""
@@ -1122,37 +1263,48 @@ def godot_ekstrak(pr):
                     es_file.append(entri(rel, f"{awalan}/{a}", v, "dialog"))
                     es_file[-1]["grup"] = f"{tampil} • {k.split(':', 1)[1]}"
 
-    def kunci_dan_calon(rel, tampil, awalan, es_file, semua):
-        """Isi ai_kunci entri file ini dari daftar semua string, lalu kumpulkan string lain sebagai calon AI."""
-        if not ai_on:
-            return
-        peta = {a: k for a, _, _, k in semua}
+    def catat_letak(rel, tampil, awalan, es_file, pemilik):
+        """Isi ai_kunci entri file ini, lalu kumpulkan string lain untuk dinilai per kelompok sesudah semua file dibaca."""
+        semua = gd_kumpul_letak(pemilik)
+        ambil_asisten(rel, tampil, awalan, es_file, [(x[0], x[1], x[2], x[3]) for x in semua])
+        peta = {x[0]: x[3] for x in semua}
+        diambil = set()
         for e in es_file:
-            k = peta.get(int(e["path"].split("/")[1]))
-            if k:
-                e["ai_kunci"] = k
-        diambil = {int(e["path"].split("/")[1]) for e in es_file}
-        for a, _, v, k in semua:
-            if k and a not in diambil and nilai_calon_layak(v):
-                c = entri(rel, f"{awalan}/{a}", v, "dialog")
-                c["grup"] = f"{tampil} • {k.split(':')[1]}"
-                c["ai_kunci"] = k
-                calon.append(c)
+            a = int(e["path"].split("/")[1])
+            diambil.add(a)
+            if ai_on and peta.get(a):
+                e["ai_kunci"] = peta[a]
+        for a, b, v, k, kel, pasti in semua:
+            if pasti and a not in diambil and layak_teks_umum(v, True):
+                diambil.add(a)
+                e = entri(rel, f"{awalan}/{a}", v, "dialog")
+                e["grup"] = f"{tampil} • {k.split(':')[1]}"
+                es_file.append(e)
+            letak.append((rel, tampil, awalan, a, v, k, kel, a in diambil))
+
     tabel = {}                   # locale -> [(rel, rs, isi)]
-    tabel_hash = []
+    tabel_hash, tabel_po = [], set()
     gagal = Counter()
     skrip = 0
     for rel in sorted(src.peta):
         low = rel.lower()
-        if low.endswith((".gdc", ".gde", ".cs")):
+        if low.endswith((".gde", ".cs")):
             skrip += 1
         if rel in gd_file and not low.endswith(".json"):
             teks_l, _enc = dekode_teks(src.baca(rel))
             entries += lepas_entri(rel, teks_l) if teks_l else []
             continue
-        if not low.endswith((".translation", ".res", ".scn", ".tres", ".tscn", ".json", ".dtl", ".dialogue", ".gd")):
+        if not low.endswith(GD_EKS_ENTRI):
+            if gd_file_teks(rel):
+                try:
+                    teks_l, _enc = dekode_teks(src.baca(rel))
+                    entries += lepas_entri(rel, teks_l) if teks_l else []
+                except Exception as ex:
+                    gagal[f"{os.path.splitext(low)[1]}: {str(ex)[:60]}"] += 1
             continue
         if low.startswith((".godot/imported/", ".import/")) and not low.endswith((".translation", ".res", ".tres")):
+            continue
+        if low.endswith((".gd", ".gdc")) and GD_ADDON.search(low):
             continue
         try:
             data = src.baca(rel)
@@ -1179,10 +1331,7 @@ def godot_ekstrak(pr):
                     e = entri(rel, f"o/{a}", v, jenis)
                     e["grup"] = f"{tampil} • {ktx}"
                     es_file.append(e)
-                if ai_on or gd_mau:
-                    semua = gd_scene_semua(rs) + gd_res_semua(rs)
-                    ambil_asisten(rel, tampil, "o", es_file, semua)
-                    kunci_dan_calon(rel, tampil, "o", es_file, semua)
+                catat_letak(rel, tampil, "o", es_file, gd_pemilik_biner(rs))
                 entries.extend(es_file)
             elif low.endswith((".tscn", ".tres")):
                 teks = data.decode("utf-8-sig")
@@ -1191,27 +1340,30 @@ def godot_ekstrak(pr):
                     e = entri(rel, f"c/{a}", v, jenis)
                     e["grup"] = f"{tampil} • {ktx}" + ("" if prop in ("text", "") else f" ({prop})")
                     es_file.append(e)
-                if ai_on or gd_mau:
-                    semua = gd_tscn_semua(teks)
-                    ambil_asisten(rel, tampil, "c", es_file, semua)
-                    kunci_dan_calon(rel, tampil, "c", es_file, semua)
+                catat_letak(rel, tampil, "c", es_file, gd_pemilik_teks(teks))
                 entries.extend(es_file)
-            elif low.endswith(".gd"):
-                if data[:4] == b"GDSC" or b"\0" in data[:4096]:
-                    skrip += 1                               # skrip terkompilasi / token biner: tidak disentuh
+            elif low.endswith((".gd", ".gdc")):
+                if data[:4] == b"GDSC":
+                    tok, aw = GdcSkrip(data, src.minor).deret(), "t"
+                elif b"\0" in data[:4096]:
+                    skrip += 1
                     continue
-                teks = data.decode("utf-8-sig")
-                diambil, calon_s = gd_skrip_ambil(teks)
-                es_file = []
-                for a, b, v, ktx, k in diambil:
-                    e = entri(rel, f"s/{a}", v, "dialog")
-                    e["grup"] = f"{tampil} • skrip ({ktx})"
-                    es_file.append(e)
-                if ai_on or gd_mau:
-                    semua = [(a, b, v, k) for a, b, v, _, k in diambil] + calon_s
-                    ambil_asisten(rel, tampil, "s", es_file, semua)
-                    kunci_dan_calon(rel, tampil, "s", es_file, semua)
-                entries.extend(es_file)
+                else:
+                    tok, aw = gd_token_teks(data.decode("utf-8-sig")), "s"
+                bd = []
+                ks = gd_skrip_kumpul(tok, banding=bd)
+                banding.update(tok[i][1] for i in bd)
+                kena = set(bd) | {x[0] for x in ks}
+                lain.update(x[1] for i, x in enumerate(tok) if x[0] == "s" and i not in kena)
+                for i, v, c, nm, k, t in ks:
+                    skrip_tok.append((rel, tampil, aw, tok[i][2], v, c, nm, k, t))
+            elif low.endswith(".po"):
+                teks, _enc = dekode_teks(data)
+                loc, isi = gd_po_baca(teks or "")
+                if isi:
+                    loc = loc or os.path.splitext(os.path.basename(rel))[0]
+                    tabel.setdefault(loc, []).append((rel, isi))
+                    tabel_po.update(x[2].split("[")[0] for x in isi)
             elif low.endswith(".json"):
                 teks = data.decode("utf-8-sig")
                 ada_j = set()
@@ -1221,7 +1373,7 @@ def godot_ekstrak(pr):
                     if pem:
                         e["pembicara"] = pem
                     entries.append(e)
-                if rel in gd_file:                          # field JSON buatan game (resep berkas_teks)
+                if rel in gd_file or gd_file_teks(rel):     # field JSON buatan game, dinilai per field
                     for e in lepas_entri(rel, teks):
                         a = int(e["path"].split("/")[-1])
                         if a not in ada_j:
@@ -1236,6 +1388,47 @@ def godot_ekstrak(pr):
                     entries.append(e)
         except Exception as ex:
             gagal[f"{os.path.splitext(low)[1]}: {str(ex)[:60]}"] += 1
+    # string di properti buatan game: diputuskan per kelompok dari seluruh game
+    pilih = gd_putuskan_letak(letak)
+    n_letak = len(pilih)
+    lain.update(x[4] for i, x in enumerate(letak) if i not in pilih and not x[7])
+    for x, (rel, tampil, awalan, a, v, k, _kel, sudah) in enumerate(letak):
+        if sudah or not k:
+            continue
+        if x in pilih or ai_on and nilai_calon_layak(v):
+            e = entri(rel, f"{awalan}/{a}", v, "dialog")
+            e["grup"] = f"{tampil} • {k.split(':')[1]}"
+            if ai_on:
+                e["ai_kunci"] = k
+            (entries if x in pilih else calon).append(e)
+    # string di skrip (.gd teks dan .gdc terkompilasi)
+    pilih = gd_skrip_putuskan([(x[0], x[5], x[6], x[4]) for x in skrip_tok])
+    lain.update(x[4] for i, x in enumerate(skrip_tok) if i not in pilih)
+    campur = banding & lain                                 # dibandingkan dengan nilai yang tidak ikut diterjemahkan: jangan disentuh
+    pilih = {x for x in pilih if skrip_tok[x][4] not in campur or skrip_tok[x][5] in ("tr", "prop")}
+    pembicara = gd_pembicara_skrip([(x[0], x[5], x[6], x[4], x[8]) for x in skrip_tok], pilih)
+    for x, (rel, tampil, aw, a, v, c, nm, k, _t) in enumerate(skrip_tok):
+        if v in campur and x not in pilih:
+            continue
+        if x in pilih or k in gd_mau and kuat_teks(v) or ai_on and c != "tr" and nilai_calon_layak(v):
+            e = entri(rel, f"{aw}/{a}", v, "dialog")
+            e["grup"] = f"{tampil} • skrip ({nm.split('#')[0] or c})"
+            if x in pembicara:
+                e["pembicara"] = pembicara[x]
+            if ai_on:
+                e["ai_kunci"] = k
+            (entries if x in pilih or k in gd_mau else calon).append(e)
+    for e in entries:                                       # Inject mengganti pembandingnya di skrip dengan terjemahan yang sama
+        if e["original"] in banding and e["original"] not in campur:
+            e["banding"] = 1
+    if n_letak or pilih:
+        print(f"  Teks di properti buatan game: {n_letak}; teks di dalam skrip: {len(pilih)}.")
+    # csv data biasa yang diimpor Godot sebagai "terjemahan" (kolom speaker, line, pose): bukan bahasa, isinya tidak pernah tampil
+    bukan = [x for x in tabel if not RE_LOCALE_GD.match(x)]
+    for x in bukan:
+        del tabel[x]
+    if bukan:
+        print(f"  Tabel yang bukan bahasa dilewati: {', '.join(sorted(bukan)[:6])}.")
     # tabel terjemahan bawaan: terjemahkan SATU bahasa yang ada (bahasa itu lalu berisi bahasa Indonesia)
     if tabel:
         loc = pilih_locale_sumber(list(tabel))
@@ -1253,10 +1446,13 @@ def godot_ekstrak(pr):
         print(f"  Tabel terjemahan bawaan: bahasa {', '.join(sorted(tabel))} -> yang diterjemahkan: [{loc}] "
               f"(di dalam game pilih bahasa itu; isinya akan ber{nama_tujuan()}).")
     # teks scene yang sebenarnya KUNCI tabel terjemahan tidak diterjemahkan langsung
-    if tabel_hash:
+    if tabel_hash or tabel_po:
         sebelum = len(entries)
-        entries = [e for e in entries if (e.get("kind") != "ui" and not str(e.get("path", "")).startswith("s/"))
-                   or not gd_kunci_ada(tabel_hash, e["original"])]
+        # kunci berupa kalimat ("The rain stopped.") dan bahasa cadangan game tidak punya tabel: kalimat itulah yang tampil
+        cadangan = gd_setelan_proyek(src, "internationalization/locale/fallback") or "en"
+        ada_cadangan = any(x.split("_")[0] == cadangan.split("_")[0] for x in tabel)
+        entries = [e for e in entries if e.get("kind") == "tabel" or not ada_cadangan and kuat_teks(e["original"]) == 2
+                   or not (e["original"] in tabel_po or gd_kunci_ada(tabel_hash, e["original"]))]
         if len(entries) < sebelum:
             print(f"  {sebelum - len(entries)} teks scene adalah kunci tabel terjemahan -> diterjemahkan lewat tabelnya.")
     if ai_on or calon:
@@ -1268,10 +1464,10 @@ def godot_ekstrak(pr):
             catat_galat_diam()
             print(f"  [AI pilah] dilewati ({ex.__class__.__name__}); hasil memakai aturan lama.")
     if skrip:
-        print(f"  {skrip} file skrip terkompilasi (.gdc/.gde/.cs) tidak disentuh; teks yang ditulis langsung di skrip itu "
-              "tidak ikut. Skrip .gd teks diperiksa.")
+        print(f"  {skrip} file skrip (.gde/.cs) tidak disentuh; teks yang ditulis langsung di skrip itu tidak ikut.")
     for alasan, n in gagal.most_common(5):
         print(f"  [Dilewati] {n} file: {alasan}")
+    lapor_tak_terbaca(pr, bool(entries))
     return entries
 
 
@@ -1287,7 +1483,7 @@ def pilih_locale_sumber(locs):
     return sorted(locs)[0]
 
 
-def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
+def _gd_bangun(rel, data, daftar, lap, tabel_sumber, ikut=None):
     """Satu file Godot + [(entri, terjemahan)] -> (data_baru, jumlah dipakai), None bila jenis file tidak didukung.
     Entri tambahan AI pemilah (ai_pilah) boleh berada di posisi string mana pun; hasilnya dibaca ulang dan tiap
     terjemahan AI harus terbaca kembali (uji muat), kalau tidak -> ValueError."""
@@ -1306,9 +1502,8 @@ def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
             posisi = {}
             for x in gd_scene_teks(rs) + [(a, b, v, k, j) for a, b, v, k, j in gd_res_teks(rs)]:
                 posisi[x[0]] = x[1]
-            if ada_ai:
-                for a, b, _, _ in gd_scene_semua(rs) + gd_res_semua(rs):
-                    posisi.setdefault(a, b)
+            for x in gd_kumpul_letak(gd_pemilik_biner(rs)):
+                posisi.setdefault(x[0], x[1])
             gg = []
             for e, tl in daftar:
                 a = int(e["path"].split("/")[1])
@@ -1322,7 +1517,7 @@ def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
         if len(cek.res) != len(rs.res):
             raise ValueError("jumlah resource berubah")
         if ada_ai:
-            terbaca = {v for _, _, v, _ in gd_scene_semua(cek) + gd_res_semua(cek)}
+            terbaca = {x[2] for x in gd_kumpul_letak(gd_pemilik_biner(cek))}
             hilang = [tl for e, tl in daftar if e.get("ai_pilah") and tl not in terbaca]
             if hilang:
                 raise ValueError(f"uji muat: {len(hilang)} terjemahan tambahan AI tidak terbaca ulang")
@@ -1331,10 +1526,9 @@ def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
         return baru, n_ok
     if low.endswith((".tscn", ".tres")):
         teks = data.decode("utf-8-sig")
-        posisi = {a: b for a, b, *_ in gd_tscn_ambil(teks)}
-        if ada_ai:
-            for a, b, *_ in gd_tscn_teks(teks):
-                posisi.setdefault(a, b)
+        posisi = {a: b for a, b, *_ in gd_tscn_teks(teks)}
+        for x in gd_kumpul_letak(gd_pemilik_teks(teks)):
+            posisi.setdefault(x[0], x[1])
         gg = {}
         for e, tl in daftar:
             a = int(e["path"].split("/")[1])
@@ -1352,9 +1546,38 @@ def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
             if hilang:
                 raise ValueError(f"uji muat: {len(hilang)} terjemahan tambahan AI tidak terbaca ulang")
         return baru_t.encode("utf-8"), len(gg)
+    if low.endswith(".po") and not any(str(e["path"]).startswith(LEPAS) for e, _ in daftar):
+        teks, enc = dekode_teks(data)
+        gg_t = {e["path"]: tl for e, tl in daftar}
+        baru = gd_po_tulis(teks, gg_t)
+        a, b = gd_po_baca(teks)[1], gd_po_baca(baru)[1]
+        if [x[2] for x in a] != [x[2] for x in b] or any(y[1] != gg_t.get(x[0], x[1]) for x, y in zip(a, b)):
+            raise ValueError("struktur .po berubah")
+        tabel_sumber[rel] = (GdPo(teks, rel), gg_t)
+        return enkode_teks(baru, enc), len(daftar)
+    if data[:4] == b"GDSC":
+        sk = GdcSkrip(data)
+        ada = {x[2]: x[1] for x in sk.deret() if x[0] == "s"}
+        gg = {}
+        for e, tl in daftar:
+            i = int(e["path"].split("/")[1])
+            if ada.get(i) == e["original"]:
+                gg[i] = tl
+            else:
+                lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
+        n_ok = len(gg)
+        gg.update(gd_banding_ikut(sk.deret(), ikut, gg))
+        baru = sk.tulis(gg)
+        cek = GdcSkrip(baru)                                # uji muat: deretan token sama, hanya string yang dipilih berganti
+        a, b = GdcSkrip(data).deret(), cek.deret()
+        if [x[:1] + x[2:] for x in a] != [x[:1] + x[2:] for x in b] or \
+                any(y[1] != gg.get(x[2], x[1]) for x, y in zip(a, b) if x[0] == "s"):
+            raise ValueError("struktur skrip terkompilasi berubah")
+        return baru, n_ok
     if low.endswith(".gd"):
         teks = data.decode("utf-8-sig")
-        posisi = {a: (b, v) for a, b, v, _, _ in gd_skrip_str(teks)}
+        tok = gd_token_teks(teks)
+        posisi = {x[2]: (x[4], x[1]) for x in tok if x[0] == "s"}
         gg = {}
         for e, tl in daftar:
             a = int(e["path"].split("/")[1])
@@ -1362,6 +1585,8 @@ def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
                 gg[a] = (posisi[a][0], tl)
             else:
                 lap.lewati(e, "posisi teks berubah (ekstrak ulang)")
+        n_ok = len(gg)
+        gg.update({a: (posisi[a][0], tl) for a, tl in gd_banding_ikut(tok, ikut, gg).items()})
         bagian, i = [], 0
         for a in sorted(gg):
             b, baru = gg[a]
@@ -1369,22 +1594,21 @@ def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
             i = b
         bagian.append(teks[i:])
         baru_t = "".join(bagian)
-        cek = gd_skrip_str(baru_t)                      # uji muat: string skrip terbaca ulang, jumlahnya sama
-        if len(cek) != len(gd_skrip_str(teks)):
+        cek, lama = gd_token_teks(baru_t), gd_token_teks(teks)   # uji muat: deretan token sama, hanya isi string yang berganti
+        if [x[0] for x in cek] != [x[0] for x in lama] or any(x[1] != y[1] for x, y in zip(cek, lama) if x[0] != "s"):
             raise ValueError("struktur skrip berubah")
-        terbaca = {x[2] for x in cek}
+        terbaca = {x[1] for x in cek if x[0] == "s"}
         if any(tl not in terbaca for _, tl in gg.values()):
             raise ValueError("terjemahan skrip tidak terbaca ulang")
         baru = baru_t.encode("utf-8")
         if data[:3] == b"\xef\xbb\xbf":
             baru = data[:3] + baru
-        return baru, len(gg)
+        return baru, n_ok
     if low.endswith(".json"):
         teks = data.decode("utf-8-sig")
         posisi = {a: (b, aw) for a, b, v, j, p, aw in json_ambil(teks)}
-        if rel in (SET.get("asisten_berkas_teks") or ()):
-            for a, b, v, _ in JsonPos(teks).str:
-                posisi.setdefault(a, (b, ""))
+        for a, b, v, _ in JsonPos(teks).str:
+            posisi.setdefault(a, (b, ""))
         gg = {}
         for e, tl in daftar:
             a = int(e["path"].split("/")[1])
@@ -1411,6 +1635,28 @@ def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
     return None
 
 
+def gd_banding_ikut(tok, ikut, sudah):
+    """String yang dibandingkan di skrip (== "Follow the light") ikut diganti dengan terjemahan teks yang tampil. -> {posisi: teks}"""
+    if not ikut:
+        return {}
+    bd = []
+    gd_pakai_string(tok, bd)
+    return {tok[i][2]: ikut[tok[i][1]] for i in bd if tok[i][1] in ikut and tok[i][2] not in sudah}
+
+
+class GdPo:
+    """Tabel .po dengan antarmuka yang sama seperti tabel .translation, untuk mengisi bahasa lain."""
+
+    def __init__(self, teks, rel=""):
+        self.teks = teks
+        loc, self.isi = gd_po_baca(teks)
+        self.loc = loc or os.path.splitext(os.path.basename(rel))[0]
+
+
+def gd_locale_tabel(rs):
+    return rs.loc if isinstance(rs, GdPo) else gd_tabel_terjemahan(rs)[0]
+
+
 def godot_inject(pr, entries, lap):
     src = GdSumber(pr)
     pola = KODE_GODOT
@@ -1428,14 +1674,45 @@ def godot_inject(pr, entries, lap):
         per_file.setdefault(e["file"], []).append((e, tl))
     hasil, tabel_sumber = {}, {}
     ai_lolos = set()
+    # teks yang dibandingkan di skrip: semua kemunculannya harus memakai terjemahan yang sama, atau tidak diterjemahkan sama sekali
+    bd = {e["original"]: 0 for e in entries if e.get("banding")}
+    ikut = {}
+    if bd:
+        for e in entries:
+            if e["original"] in bd and e.get("kind") != "tabel":
+                bd[e["original"]] += 1
+        ada = {}
+        for daftar in per_file.values():
+            for e, tl in daftar:
+                if e["original"] in bd and e.get("kind") != "tabel":
+                    ada.setdefault(e["original"], []).append(tl)
+        for v, tls in ada.items():
+            if len(tls) == bd[v]:
+                ikut[v] = Counter(tls).most_common(1)[0][0]
+        for rel in list(per_file):
+            baru = []
+            for e, tl in per_file[rel]:
+                if e["original"] in ada and e.get("kind") != "tabel":
+                    if e["original"] not in ikut:
+                        lap.lewati(e, "teks ini dibandingkan di skrip game; terjemahkan semua kemunculannya -> asli dipakai")
+                        continue
+                    tl = ikut[e["original"]]
+                baru.append((e, tl))
+            per_file[rel] = baru
+    if ikut:
+        for rel in src.peta:
+            if rel.lower().endswith((".gd", ".gdc")) and not GD_ADDON.search(rel):
+                per_file.setdefault(rel, [])
     for rel, daftar in per_file.items():
         if rel not in src.peta:
             for e, _ in daftar:
                 lap.lewati(e, "file tidak ada lagi di game")
             continue
         data = src.baca(rel)
+        if not daftar and (not ikut or b"\0" in data[:4096] and data[:4] != b"GDSC"):
+            continue
         try:
-            r = _gd_bangun(rel, data, daftar, lap, tabel_sumber)
+            r = _gd_bangun(rel, data, daftar, lap, tabel_sumber, ikut)
         except Exception as ex:
             ai = [(e, tl) for e, tl in daftar if e.get("ai_pilah")]
             r = None
@@ -1448,7 +1725,7 @@ def godot_inject(pr, entries, lap):
                 tandai_ai_gagal(pr, kunci, str(ex))
                 sisa = [(e, tl) for e, tl in daftar if not e.get("ai_pilah")]
                 try:
-                    r = _gd_bangun(rel, data, sisa, lap, tabel_sumber) if sisa else None
+                    r = _gd_bangun(rel, data, sisa, lap, tabel_sumber, ikut) if sisa else None
                 except Exception as ex2:
                     for e, _ in sisa:
                         lap.lewati(e, f"file {rel} gagal ditulis ulang ({str(ex2)[:60]}) -> asli dipakai")
@@ -1464,6 +1741,8 @@ def godot_inject(pr, entries, lap):
         if r is None:
             for e, _ in daftar:
                 lap.lewati(e, f"jenis file {os.path.splitext(rel)[1] or rel} belum bisa disuntik -> asli dipakai")
+            continue
+        if not daftar and r[0] == data:
             continue
         hasil[rel], n_ok = r
         lap.dipakai += n_ok
@@ -1509,7 +1788,7 @@ def gd_lapor_bahasa(src, tabel_sumber, diisi):
     """Ringkasan bahasa yang dipakai game setelah Inject, supaya terjemahan yang tidak tampil bisa dilacak."""
     if not tabel_sumber:
         return
-    loc = sorted({gd_tabel_terjemahan(rs)[0] for rs, _ in tabel_sumber.values()})
+    loc = sorted({gd_locale_tabel(rs) for rs, _ in tabel_sumber.values()})
     cadangan = gd_setelan_proyek(src, "internationalization/locale/fallback") or "en"
     uji = gd_setelan_proyek(src, "internationalization/locale/test")
     print(f"  Bahasa game: tabel yang kamu terjemahkan [{', '.join(loc)}]"
@@ -1532,8 +1811,24 @@ def gd_isi_bahasa_lain(src, tabel_sumber, hasil):
     """Game Godot memilih tabel menurut bahasa HP (atau pilihan bahasa di game), lalu bahasa cadangan proyek. Bila
     hanya satu bahasa yang diterjemahkan, HP berbahasa lain menampilkan tabel lain dan terjemahan tampak 'tidak masuk'
     padahal Inject berhasil. Tabel bahasa lain diisi terjemahan yang sama per kunci. -> daftar locale yang diisi."""
-    loc_sumber = {gd_tabel_terjemahan(rs)[0] for rs, _ in tabel_sumber.values()}
+    loc_sumber = {gd_locale_tabel(rs) for rs, _ in tabel_sumber.values()}
     diisi = []
+    po = {}
+    for rs, gg in tabel_sumber.values():
+        if isinstance(rs, GdPo):
+            po.update({k: gg[p] for p, _, k, _ in rs.isi if p in gg})
+    for rel in sorted(src.peta) if po else ():
+        if rel in tabel_sumber or not rel.lower().endswith(".po"):
+            continue
+        try:
+            teks, enc = dekode_teks(src.baca(rel))
+            lain = GdPo(teks or "", rel)
+            gg = {p: po[k] for p, _, k, _ in lain.isi if k in po}
+            if gg and lain.loc not in loc_sumber:
+                hasil[rel] = enkode_teks(gd_po_tulis(teks, gg), enc)
+                diisi.append(f"{lain.loc} ({len(gg)})")
+        except Exception as ex:
+            print(f"  [!] Tabel {rel} tidak ikut diisi ({str(ex)[:60]}).")
     for rel in sorted(src.peta):
         if rel in tabel_sumber or not rel.lower().endswith((".translation", ".res")):
             continue
@@ -1549,6 +1844,8 @@ def gd_isi_bahasa_lain(src, tabel_sumber, hasil):
                 continue
             gg = {}
             for rs_s, gg_s in tabel_sumber.values():
+                if isinstance(rs_s, GdPo):
+                    continue
                 gg.update(gd_tabel_ikut(rs_s, gg_s, rs))
             if not gg:
                 continue
@@ -1578,6 +1875,22 @@ def gd_tulis(pr, src, hasil):
             with open(a, "wb") as f:
                 f.write(data)
             n += 1
+    renggang = [pk for pk in src.pck if pk.renggang and not pk.terenkripsi]
+    for pk in renggang:                                     # Android: ukuran tiap file lepas tercatat di assets.sparsepck
+        _, ganti = per_pck.pop(id(pk), (pk, {}))
+        for nama, data in ganti.items():
+            p = pk.jalur_renggang(nama)
+            pr.cadangkan(p)
+            with open(p, "wb") as f:
+                f.write(data)
+            n += 1
+        per = {pk.rel(k): k for k in pk.files}
+        ganti.update({per[rel]: data for rel, data in hasil.items() if rel in per})
+        if ganti:
+            pr.cadangkan(pk.lokasi)
+            asli = Pck(pr._dest(pk.lokasi))
+            asli.lokasi = pk.lokasi
+            asli.tulis_ulang(pk.lokasi, ganti)
     for pk, ganti in per_pck.values():
         pr.cadangkan(pk.lokasi)
         bersih = Pck(pr._dest(pk.lokasi))

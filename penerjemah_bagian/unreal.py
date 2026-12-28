@@ -628,6 +628,9 @@ def ue_ekstrak_aset(pr, ada_kunci):
     n_str, punya_kalimat = 0, {}
     for (k2, _), v in str_kel.items():
         punya_kalimat[k2] = punya_kalimat.get(k2) or wadah_tampil("", [y[4] for y in v[:400]])
+    saudara = {}
+    for kls, letak in str_kel:
+        saudara.setdefault(kls, set()).add(re.split(r"[.\]}]", re.sub(r"(?:\[\]|<teks>|\{kunci\})+$", "", letak))[-1])
     for (kls, letak), es in str_kel.items():
         ulang = Counter(x[4] for x in es)                  # frasa sama persis di banyak baris ("BG Harbor Night"): kode
         es = [x for x in es if ulang[x[4]] < 4 or len(_RE_KATA_AS.findall(x[4])) < 3 or kuat_teks(x[4]) == 2 or _RE_CJK_AS.search(x[4])]
@@ -637,7 +640,8 @@ def ue_ekstrak_aset(pr, ada_kunci):
         teks = letak.endswith("<teks>")                    # FText tanpa kunci: pasti teks tampilan
         letak = letak.replace("<teks>", "")
         nama = "" if letak.startswith("#") else re.sub(r"[\[\]{}]|kunci", "", letak).split(".")[-1]
-        if letak.endswith("{kunci}") or not (teks or wadah_tampil(nama, nilai) or label_beragam(nama, nilai, punya_kalimat[kls])):
+        if letak.endswith("{kunci}") or not (teks or wadah_tampil(nama, nilai) or label_beragam(nama, nilai, punya_kalimat[kls]) or
+                                               nama and nama_benda(nama, saudara[kls], nilai)):
             continue
         for rel, path, i, a, t, grup in es:
             if (kuat_teks(t) or layak_teks_umum(t, True)) and _ue_teks_layak_aset(t, False):

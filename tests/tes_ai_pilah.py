@@ -372,10 +372,10 @@ for p_, isi in (("scenes/menu.tscn", MENU), ("data/quest.tres", QUEST)):
 asli_bangun = P._gd_bangun
 
 
-def bangun_rusak(rel, data, daftar, lap, tabel):
+def bangun_rusak(rel, data, daftar, lap, tabel, *lagi):
     if any(e.get("ai_pilah") for e, _ in daftar):
         raise ValueError("uji muat: tiruan rusak")
-    return asli_bangun(rel, data, daftar, lap, tabel)
+    return asli_bangun(rel, data, daftar, lap, tabel, *lagi)
 
 
 P._gd_bangun = bangun_rusak

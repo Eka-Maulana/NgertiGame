@@ -506,3 +506,53 @@ def _(g):
         g.objek("Bab", f"b{b}", idBab=K(f"bab_{b}"), ucapan=[dict(tokohId=K("mira"), isi=t) for t in tt("en", 200 * b, 200)])
     for b in range(1500):
         g.objek("Benda", f"benda{b}", file="level1", idBenda=f"bnd_{b}", x=1.5, data=list(range(40)), catatan="")
+
+
+# ================================================================ akhir: dibuka sekali sesudah semua putaran selesai
+@unity("akhir", "resep-toko", bentuk=[MONO, TREE, IL2, ILC])
+def _(g):
+    g.skrip = PAKAI + """
+[Serializable] public class Bahan { public string name; public string description; public string spriteKey; public int harga; }
+[Serializable] public class Pelanggan { public string julukan; public string[] keluhan; public string pujian; public string animasiDatang; }
+public class Toko : ScriptableObject { public List<Bahan> rak; public Pelanggan[] antrean; public string papanNama; public string kategori; }
+"""
+    nm = ["Honey Bread", "Ginger Tea", "Plum Jam", "Oat Biscuit", "Mint Soup"]
+    a = tt("en", 800, 30)
+    g.objek("Toko", "toko", papanNama=T("Welcome to the corner bakery!"), kategori=K("shop_small"), rak=[dict(name=T(n), description=a[i], spriteKey=K(f"food_{i}_big"), harga=i) for i, n in enumerate(nm)],
+            antrean=[dict(julukan=N("Hadi"), keluhan=a[5 + 3 * i:8 + 3 * i], pujian=a[20 + i], animasiDatang=K("walk in slowly")) for i in range(5)])
+
+
+@unity("akhir", "sms-jepang", bentuk=[MONO, TREE, IL2, ILC])
+def _(g):
+    g.skrip = PAKAI + """
+[Serializable] public class Pesan { public bool dariPemain; public string teksPesan; public string jam; public string stiker; public List<string> balasan; }
+public class Obrolan : MonoBehaviour { public string kontak; public Pesan[] riwayat; public string nadaDering; }
+"""
+    j = tt("ja", 200, 18)
+    for k in range(2):
+        g.objek("Obrolan", f"c{k}", kontak=N("ミラ"), nadaDering=K("Phone Ring Short"), riwayat=[dict(dariPemain=bool(i % 2), teksPesan=t, jam="19:0%d" % i, stiker=K("cat_wave"), balasan=[T("わかった！"), T("また明日ね。")] if i == 4 else []) for i, t in enumerate(j[k * 9:k * 9 + 9])])
+
+
+@unity("akhir", "aset-teks", bentuk=[("lepas", dict(unity=V21, mono=False), {}), ("bundle", dict(unity=V22, typetree=True, mono=False), dict(wadah="bundle", komp="lz4"))])
+def _(g):
+    a = tt("en", 840, 30)
+    g.teks("letters", _json.dumps({"letters": {f"day{i}": {"from": "Mira", "content": str(t), "stamp": "blue wave stamp"} for i, t in enumerate(a[:8])}}), a[:8], ["blue wave stamp"])
+    g.teks("tips_en", "\n".join(f"- {t}" for t in a[8:14]), a[8:14])
+    g.teks("shop", "ItemId\tItemName\tItemDesc\tIcon\n" + "".join(f"it{i}\t{n}\t{t}\ticon_{i}\n" for i, (n, t) in enumerate(zip(("Blue Umbrella", "Pocket Radio", "Wool Gloves", "Paper Map"), a[14:18]))), [T(x) for x in ("Blue Umbrella", "Pocket Radio", "Wool Gloves", "Paper Map")] + a[14:18])
+    g.teks("vn_script", "*start\n" + "".join(f"@bg room{i}\n{t}\n" for i, t in enumerate(a[18:26])) + "@end\n", a[18:26])
+    g.teks("physics_layers", _json.dumps({"layers": ["Ground Layer", "Water Layer"], "matrix": [1, 0, 1]}), (), ["Ground Layer", "Water Layer"])
+
+
+@unity("akhir", "kode-kasir", bentuk=[("mono", dict(unity=V22), {}), ("il2cpp", dict(unity=V22, il2cpp=True), {})])
+def _(g):
+    g.kode_t = ["The shop closes in five minutes.", "Thank you, please come again!", "Total: {0} coins", "Your change is wrong, look again.", "It is raining outside today."]
+    g.kode_k = ["Cashier Root Canvas", "Money Pickup Loop", "Unable to open the ledger file", "Customer Queue Holder", "register opened by script"]
+    t, k = g.kode_t, g.kode_k
+    g.skrip = PAKAI.replace("using UnityEngine.Events;\n", "") + f"""/*acuan*/
+public class Kasir : MonoBehaviour {{ public TextMeshProUGUI layar; public Text total; Queue<string> siar = new Queue<string>();
+ System.Collections.IEnumerator Tutup() {{ siar.Enqueue("{t[0]}"); yield return null; layar.text = "{t[1]}"; Debug.Log("{k[4]}"); }}
+ void Hitung(int n) {{ total.text = string.Format("{t[2]}", n); if (n < 0) {{ layar.SetText("{t[3]}"); throw new Exception("{k[2]}"); }} }}
+ string Cuaca(bool h) {{ return h ? "{t[4]}" : ""; }}
+ void Siap() {{ var a = GameObject.Find("{k[0]}"); var b = transform.Find("{k[3]}"); GetComponent<Animator>().Play("{k[1]}"); }} }}
+"""
+    g.objek("Kasir", "k")

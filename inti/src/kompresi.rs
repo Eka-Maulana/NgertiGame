@@ -13,6 +13,18 @@ pub fn zstd_buka(data: &[u8], batas: usize) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Oodle (Kraken, Mermaid, Selkie, Leviathan, LZNA, Bitknit) lewat crate oozextract. `ukuran` = ukuran hasil yang tercatat di arsip.
+pub fn oodle_buka(data: &[u8], ukuran: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(ukuran).map_err(|e| e.to_string())?;
+    out.resize(ukuran, 0);
+    let n = oozextract::Extractor::new().read_from_slice(data, &mut out).map_err(|e| e.to_string())?;
+    if n != ukuran {
+        return Err("ukuran hasil Oodle tidak cocok".into());
+    }
+    Ok(out)
+}
+
 pub fn fastlz_buka(src: &[u8], ukuran: usize) -> Result<Vec<u8>, String> {
     if src.is_empty() {
         return Ok(Vec::new());
@@ -194,5 +206,18 @@ mod uji_lz4 {
         assert_eq!(super::lz4_buka_ke(&k, &mut o).unwrap(), d.len());
         assert_eq!(o, d);
         assert!(super::lz4_buka_ke(&k, &mut o[..d.len() / 2]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod uji_oodle {
+    #[test]
+    fn oodle_blok_utuh() {
+        let isi: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+        let mut u = vec![0x4C, 0x06];
+        u.extend_from_slice(&isi);
+        assert_eq!(super::oodle_buka(&u, isi.len()).unwrap(), isi);
+        assert!(super::oodle_buka(&u[..100], isi.len()).is_err());
+        assert!(super::oodle_buka(b"bukan data oodle", 5000).is_err());
     }
 }

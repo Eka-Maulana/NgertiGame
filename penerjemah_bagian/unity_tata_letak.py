@@ -850,6 +850,8 @@ def wadah_tampil(kunci, nilai):
     v = [str(x) for x in nilai if str(x or "").strip()]
     if nilai_wadah(kunci, v)[0]:
         return not all(_RE_CATATAN_DEV.match(x) for x in v)
+    if v and jenis_kunci(kunci) == "orang" and sum(1 for x in v if kuat_teks(x) == 2 and _RE_TANDA_AS.search(x)) >= 0.6 * len(v):
+        return True                                          # "papanNama" berisi "Welcome to the corner bakery!": bukan nama orang
     if not v or jenis_kunci(kunci) in ("kode", "orang"):
         return False
     u = set(v)
@@ -922,8 +924,12 @@ def pilah_wadah_lokal(entries, calon, kecil=(), nama_aset=()):
             kalimat.add(induk(k))
         else:
             sisa.append((k, es, nilai))
+    saudara = {}
+    for k in set(lama) | set(per) | set(per_k):
+        saudara.setdefault(induk(k), set()).add(daun_field(k))
     for k, es, nilai in sisa:
-        if label_beragam(daun_field(k), nilai, induk(k) in kalimat, nama_aset):
+        if label_beragam(daun_field(k), nilai, induk(k) in kalimat, nama_aset) or \
+                len(nilai) >= 2 and nama_benda(daun_field(k), saudara[induk(k)], nilai) and sum(1 for x in nilai if x in nama_aset) <= 0.2 * len(nilai):
             terima[k] = es
     n = {}
     for k, es in terima.items():

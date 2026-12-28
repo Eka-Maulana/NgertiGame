@@ -189,6 +189,12 @@ def deteksi_game(folder):
     r = cek_root(folder)
     if not r and os.path.isfile(os.path.join(folder, APK_INFO)):
         r = cari_root_dalam(folder)
+    if not r and os.path.isdir(folder):                       # paket macOS: Game.app/Contents/Resources
+        for x in sorted(os.listdir(folder)):
+            isi = os.path.join(folder, x, "Contents", "Resources")
+            r = cek_root(isi) if x.lower().endswith(".app") and os.path.isdir(isi) else None
+            if r:
+                break
     if r:
         return {"engine": r[0], "varian": r[1], "root": r[2], "kemasan": None, "bayangan": cari_kemasan(folder)}
     ar = cari_arsip_rgss(folder)

@@ -142,6 +142,18 @@ pub unsafe extern "C" fn ng_zstd_buka(p: *const u8, n: usize, batas: usize, out:
     })
 }
 
+/// Oodle (blok .pak/.ucas Unreal): buka. `ukuran` = ukuran hasil yang pasti.
+#[no_mangle]
+pub unsafe extern "C" fn ng_oodle_buka(p: *const u8, n: usize, ukuran: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| match kompresi::oodle_buka(irisan(p, n), ukuran) {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(_) => -2,
+    })
+}
+
 /// Brotli (.unityweb WebGL): buka. `batas` = ukuran hasil maksimum yang diizinkan.
 #[no_mangle]
 pub unsafe extern "C" fn ng_brotli_dekompres(p: *const u8, n: usize, batas: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {

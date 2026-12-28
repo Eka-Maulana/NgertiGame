@@ -1398,6 +1398,8 @@ def ta_ambil(teks, nama=""):
         return "TextAsset kunci=teks", [(LEPAS + q, v, jenis, pem) for q, v, jenis, pem in r]
     for no, a, b, v, pem in baris_teks_ambil(teks):
         hasil.append((f"l/{no}/{a}", v, "dialog", pem))
+    if not hasil:                                            # naskah yang separuhnya baris perintah (*label, @bg ...)
+        hasil = [(LEPAS + q, v, jenis, pem) for q, v, jenis, pem in _lepas_baris(teks)]
     return "TextAsset teks", hasil
 
 

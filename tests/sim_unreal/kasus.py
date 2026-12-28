@@ -257,3 +257,34 @@ def _(g, ver):
     for k in range(60):
         g.aset(f"Data{k % 5}", ver, "datatable", f"DT_Bab{k}", {f"Row{i}": dict(Line=FT(t), Note=K(f"n_{i}")) for i, t in enumerate(tt("en", 40 * k, 40))})
         g.aset("Tex", ver, "objek", f"T_Batu{k}", "Texture2D", ekor=os.urandom(200000))
+
+
+# ================================================================ akhir: dibuka sekali sesudah semua putaran selesai
+@ue("akhir", "resep-dan-surat", [PAK4, PAK4L, PAK4U, IO5, PAK5])
+def _(g, ver):
+    a = tt("en", 900, 24)
+    g.aset("Shop", ver, "datatable", "DT_Recipes", {f"R{i}": dict(Name=FT(T(n)), HowTo=FT(a[i]), CookTime=1.5, Mesh=Nm("sm_pot")) for i, n in enumerate(("Honey Bread", "Ginger Tea", "Plum Jam"))})
+    g.aset("Mail", ver, "objek", "DA_Letters", "PrimaryDataAsset", Letters=[{"$struct": "Letter", "Sender": FT(N("Mira")), "Paragraphs": [FT(x) for x in a[3 + 3 * i:6 + 3 * i]], "Stamp": Nm("stamp_a"), "Day": i} for i in range(5)])
+    g.aset("UI", ver, "stringtable", "ST_Mail", {f"mail_{i}": t for i, t in enumerate(a[18:24])})
+
+
+@ue("akhir", "naskah-string", [PAK4, PAK4U, PAK5])
+def _(g, ver):
+    a = tt("ja", 220, 16)
+    g.aset("Novel", ver, "datatable", "DT_Novel", {f"N{i}": dict(Serif=t, Face=K("smile soft left"), VoiceId=K(f"vo_{i:03d}"), Wait=0.5) for i, t in enumerate(a)})
+    b = tt("en", 930, 5)
+    g.aset("Novel", ver, "datatable", "DT_Relics", {f"I{i}": dict(ItemName=T(n), Description=t, IconPath=K(f"/Game/Icons/T_{i}.T_{i}")) for i, (n, t) in enumerate(zip(("Blue Umbrella", "Pocket Radio", "Wool Gloves", "Paper Map", "Tin Medal"), b))})
+
+
+@ue("akhir", "berkas-teks", [PAK4, IO5])
+def _(g, ver):
+    a = tt("en", 950, 20)
+    g.aset("UI", ver, "objek", "WBP_K", "TextBlock", paket="/Script/UMG", Text=FT(T("Tap anywhere to open the letter.")))
+    g.file("Content/Story/ch1.json", _json.dumps({"nodes": [{"uid": f"n{i}", "npc": "Hadi", "line": str(t), "pose": "arms crossed"} for i, t in enumerate(a[:10])]}), a[:10], ["arms crossed"])
+    g.file("Content/Story/names.csv", "Key,SourceString\n" + "".join(f'k{i},"{t}"\n' for i, t in enumerate(a[10:])), a[10:])
+
+
+@ue("akhir", "campur-terkunci", [PAK4])
+def _(g, ver):
+    g.aset("Data", ver, "datatable", "DT_Dialog", {f"Row{i}": dict(Line=FT(t)) for i, t in enumerate(tt("en", 980, 10))})
+    return {"sesudah": [_kunci_indeks("pakchunk1-WindowsNoEditor.pak")], "terkunci": ["Kota/Content/Paks/pakchunk1-WindowsNoEditor.pak"]}

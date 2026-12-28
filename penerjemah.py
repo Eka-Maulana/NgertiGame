@@ -83,6 +83,8 @@ BAGIAN = (
     "daftar_engine_vn",
     "teks_terstruktur",
     "godot",
+    "godot_skrip",
+    "godot_isi",
     "unity",
     "unity_dotnet",
     "unity_tata_letak",

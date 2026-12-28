@@ -198,10 +198,13 @@ def _json_wadah(teks):
         if isinstance(v, str) and v.strip():
             peta_isi.setdefault(tuple(jalur[:-1]), []).append((a, b, v, jalur))
     kel = {}
+    # catatan berulang ({"day1": {"from", "content", "stamp"}, "day2": {...}}) bukan tabel bahasa walau semua nilainya teks
+    mirip = Counter((induk[:-1], frozenset(j[-1] for *_, j in isi)) for induk, isi in peta_isi.items() if induk and len(isi) >= 2)
     for induk, isi in peta_isi.items():
         # kamus berisi banyak kunci bebas yang nilainya kebanyakan teks = tabel bahasa {"greeting": "Halo ..."}
         kunci = [j[-1] for *_, j in isi if isinstance(j[-1], str)]
-        tabel = (len(kunci) >= 3 and len(kunci) == len(isi)
+        kembar = induk and mirip[induk[:-1], frozenset(kunci)] >= 3 and not KODE_BAHASA.get(str(induk[-1]).lower())
+        tabel = (len(kunci) >= 3 and len(kunci) == len(isi) and not kembar
                  and not sum(1 for k in kunci if jenis_kunci(k) in ("tampil", "kode")) > 0.4 * len(kunci)
                  and sum(1 for _, _, v, _ in isi if kuat_teks(v)) >= 0.7 * len(isi)
                  and sum(1 for _, _, v, _ in isi if kuat_teks(v) == 2) >= 1)
@@ -223,11 +226,28 @@ def _pembicara_json(akar, jalur):
     return ""
 
 
+_KATA_URAIAN = {"desc", "description", "info", "detail", "details", "effect", "tooltip", "flavor", "flavour", "lore", "summary", "about", "keterangan", "deskripsi",
+                "explanation", "help", "note", "hint"}
+
+
+def nama_benda(kunci, saudara, nilai):
+    """Field "name" yang bersebelahan dengan uraian ("description"): nama barang/jurus/tempat, bukan nama pembicara. Isinya harus
+    label yang beragam, bukan kode."""
+    t = token_kunci(kunci)
+    if not t or t[-1] not in ("name", "nama", "title", "label") or not any(set(token_kunci(x)[-1:]) & _KATA_URAIAN for x in saudara):
+        return False
+    v = [x for x in nilai if x.strip()]
+    return bool(v) and len(set(v)) >= 0.7 * len(v) and sum(1 for x in v if kuat_teks(x)) >= 0.9 * len(v)
+
+
 def _lepas_json(teks):
     out = []
     kel, akar = _json_wadah(teks)
     if isinstance(akar, dict) and "inkVersion" in akar:
         return [(f"j/{a}", v, jenis, pem) for a, b, v, jenis, pem, awal in json_ambil(teks) if awal == "^"]
+    saudara = {}
+    for d, a, _ in kel:
+        saudara.setdefault(d, set()).add(a)
     for (_dasar, akhir, tabel), isi in kel.items():
         kunci = akhir
         if akhir == "#":                                  # larik string: nama larik yang menentukan
@@ -235,7 +255,7 @@ def _lepas_json(teks):
         if tabel:
             ok = True
         else:
-            ok, _ = nilai_wadah(kunci, [v for _, _, v, _ in isi])
+            ok = nilai_wadah(kunci, [v for _, _, v, _ in isi])[0] or akhir != "#" and nama_benda(kunci, saudara[_dasar], [v for _, _, v, _ in isi])
         if not ok:
             continue
         pil = any(t in ("choice", "choices", "option", "options", "answer", "answers", "select") for t in token_kunci(kunci))
@@ -276,7 +296,8 @@ def _lepas_csv(teks, pemisah):
     if not pilih:
         for i, sel in kolom.items():
             nm = kepala[i] if ada_kepala and i < len(kepala) else ""
-            if nilai_wadah(nm, [s[2] for s in sel if s[2].strip()])[0]:
+            isi_k = [s[2] for s in sel if s[2].strip()]
+            if nilai_wadah(nm, isi_k)[0] or nama_benda(nm, [h for x, h in enumerate(kepala) if x != i] if ada_kepala else (), isi_k):
                 pilih.append(i)
     orang = [i for i, h in enumerate(kepala) if ada_kepala and jenis_kunci(h) == "orang" and i not in pilih]
     if pilih and not bahasa:                              # nama barang/tempat di samping kolom kalimatnya: label yang tidak berulang
@@ -328,12 +349,19 @@ def _lepas_kv(teks):
 def _lepas_baris(teks):
     """Naskah baris biasa, boleh bercampur perintah. -> [(path, nilai, jenis, pembicara)]"""
     out, n = [], 0
+    yarn = bool(re.search(r"(?m)^title:\s*\S", teks) and re.search(r"(?m)^---\s*$", teks))
+    kepala = yarn
     for no, b in enumerate(teks.split("\n")):
         b = b.rstrip("\r")
+        if yarn:                                          # kepala simpul (title:, tags:) sampai ---; ekor "#line:0a1" bukan teks
+            if kepala or b.strip() == "===":
+                kepala = b.strip() != "---"
+                continue
+            b = re.sub(r"(?:\s+#[\w:.\-]+)+\s*$", "", b)
         if not b.strip() or _RE_BARIS_PERINTAH_AS.match(b):
             continue
         n += 1
-        m = re.match(r"^(\s*(?:[-*+>]\s+)?)(?:([^\s:：「\"][^:：「\"\n]{0,19}?)\s*[:：]\s*)?(\S.*?)\s*$", b)
+        m = re.match(r"^(\s*(?:->\s*|[-*+>]\s+)?)(?:([^\s:：「\"][^:：「\"\n]{0,19}?)\s*[:：]\s*)?(\S.*?)\s*$", b)
         if m and kuat_teks(m.group(3)):
             out.append((f"l/{no}/{m.start(3)}", m.group(3), "dialog", (m.group(2) or "").strip()))
     kuat = sum(1 for x in out if kuat_teks(x[1]) == 2)
