@@ -29,8 +29,10 @@ BATAS_HARIAN_AI = [(r"gemini-[\d.]+-pro", 50), (r"flash-lite", 500), (r"gemini[\
                 (r":free$", 50), (r"", 500)]
 CEK_UKURAN = 100            # baris per permintaan pengecek
 CEK_UNIT_MAKS = 1000        # satu unit (bab) paling panjang; engine tanpa bab dipotong per 1000 baris berurutan
+CEK_SALAH_WAJAR = 0.15     # bab uji: porsi baris "bersih" yang wajar memang salah (tanda di sana tidak dihukum)
+CEK_GABUNG = 40            # cek selektif: potongan kecil digabung sampai sekian baris per permintaan
 CEK_BATAS_TANDA = 0.30      # > 30% baris satu potongan ditandai -> pengecek dicurigai, potongan ditahan
-CEK_BATAS_PALSU = 0.25      # > 25% tanda ternyata palsu (terjemahan ulang hampir sama) -> pengecek dihentikan
+CEK_BATAS_PALSU = 0.5       # > 50% tanda ternyata palsu (terjemahan ulang hampir sama) -> pengecek dihentikan
 CEK_SELISIH = 10            # pengecek lolos bila skornya paling jauh 10 poin di bawah yang terbaik
 CEK_SKOR_MIN = 40
 UJI_BERLAKU = 3 * 86400     # skor bab uji disimpan 3 hari
@@ -147,6 +149,16 @@ def urai_temuan(teks):
 
 
 RE_KELUH_SAPAAN = re.compile(r"sapaan|honorif|sufiks|-san|-chan|-kun|-sama|senpai|sensei|\bmr\.?\b|\bms\.?\b|\bmiss\b", re.I)
+
+
+def terlalu_banyak_tanda(n_temuan, n_baris):
+    """Pengecek yang menandai terlalu banyak baris satu potongan dicurigai (potongan ditahan). Potongan pendek tidak:
+    3 tanda dari 6 baris itu wajar, apalagi di cek selektif yang hanya mengirim baris curiga + tetangganya (dulu temuan
+    benar di potongan 1-4 baris dibuang karena melewati 30%)."""
+    if n_baris < 10:
+        return n_temuan > n_baris
+    batas = CEK_BATAS_TANDA * (2 if SET.get("cek_pilih") else 1)
+    return n_temuan > batas * n_baris
 
 
 def saring_temuan(temuan, baris, istilah=()):
@@ -283,6 +295,12 @@ def skor_uji(temuan, ditanam, n):
     tangkap = sum(1 for i in ditanam if i in temuan)
     bersih = max(1, n - len(ditanam))
     palsu = sum(1 for i in temuan if i not in ditanam)
+    # baris "bersih" bab uji adalah terjemahan game ini sendiri, yang sebagian memang salah: tanda di sana belum tentu
+    # palsu. Sampai 15% baris bersih boleh ditandai tanpa penalti (dulu pengecek yang jeli malah gagal uji, dan cek
+    # kualitas otomatis tidak berjalan sama sekali)
+    # (pengecek yang menandai hampir semua baris tetap dihukum penuh)
+    if palsu <= 0.4 * bersih:
+        palsu = max(0.0, palsu - CEK_SALAH_WAJAR * bersih)
     return int(round(100.0 * tangkap / len(ditanam) - 100.0 * palsu / bersih))
 
 
@@ -487,7 +505,7 @@ def unit_cek(es, pilih=False, ist=(), pola=None):
         for i, e in enumerate(es):
             if baris_dicek(e) and baris_curiga(e, ist, pola):
                 for j in range(max(0, i - 2), min(len(es), i + 3)):
-                    if es[j].get("file") == e.get("file") and baris_dicek(es[j]):
+                    if es[j].get("file") == e.get("file") and baris_dicek(es[j]) and (j == i or es[j].get("kind") != "nama"):
                         ikut.add(j)
     unit, kini, kunci = [], [], None
     for i, e in enumerate(es):
@@ -501,6 +519,16 @@ def unit_cek(es, pilih=False, ist=(), pola=None):
         kini.append(i)
     if kini:
         unit.append((f"{kunci}@{kini[0]}", kini))
+    if pilih:
+        # cek selektif: baris curiga tersebar di banyak adegan -> dulu 1 permintaan per adegan berisi 1-2 baris, tiap
+        # permintaan mengulang ringkasan & aturan. Potongan kecil berurutan digabung sampai >= CEK_GABUNG baris.
+        gab = []
+        for k, ids in unit:
+            if gab and len(gab[-1][1]) < CEK_GABUNG and len(gab[-1][1]) + len(ids) <= CEK_GABUNG * 2:
+                gab[-1] = (gab[-1][0], gab[-1][1] + ids)
+            else:
+                gab.append((k, list(ids)))
+        unit = gab
     return unit
 
 
@@ -528,8 +556,9 @@ def cek_kualitas(pr, paksa_ulang=False):
     except Exception:
         st = {}
     st.setdefault("selesai", {})
-    st.setdefault("palsu", {})
-    st.setdefault("dihentikan", [])
+    # hitungan tanda palsu & pengecek yang dihentikan berlaku per sesi cek: dulu tersimpan selamanya, jadi satu sesi
+    # buruk membuat QC berikutnya (menu QC terjemahan) langsung kosong
+    st["palsu"], st["dihentikan"] = {}, []
     # temuan dari cek yang terhenti sebelum sempat diterapkan (Hentikan, aplikasi ditutup): dulu hilang, padahal
     # potongannya sudah tercatat selesai, jadi baris yang ditandai salah tidak pernah diterjemahkan ulang
     st.setdefault("temuan", {})
@@ -689,7 +718,7 @@ def cek_kualitas(pr, paksa_ulang=False):
                     continue
                 break
             with kunci_st:
-                if len(temuan) > CEK_BATAS_TANDA * len(pot):
+                if terlalu_banyak_tanda(len(temuan), len(pot)):
                     ditahan.append((kp, pid, len(temuan)))
                 else:
                     for i, (kat, al) in temuan.items():
@@ -800,6 +829,7 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
         if n_kembar:
             simpan_teks(pr, d_baru)
             print(f"  [Cek kualitas] {n_kembar} baris kembar (kalimat & pembicara sama) ikut memakai terjemahan ulangnya.")
+        simpan_t_akhir = False
         for i, (kat, al, pid) in hasil.items():
             if i not in lama or KATEGORI_CEK[kat] == "ringan":
                 continue
@@ -808,8 +838,15 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
             p["n"] += 1
             if r >= 0.9:
                 p["palsu"] += 1
+                # terjemahan ulang tidak mengubah apa-apa: catatan pemeriksa diteruskan ke Poles (dan terlihat di
+                # editor) agar kesalahannya tidak lenyap begitu saja
+                if al and not baru[i].get("cek_saran"):
+                    baru[i]["cek_saran"] = f"{kat.replace('_', ' ')}: {al}"[:160]
+                    simpan_t_akhir = True
+        if simpan_t_akhir:
+            simpan_teks(pr, d_baru)
         for pid, p in st["palsu"].items():
-            if p["n"] >= 8 and p["palsu"] > CEK_BATAS_PALSU * p["n"] and pid not in st["dihentikan"]:
+            if p["n"] >= 12 and p["palsu"] > CEK_BATAS_PALSU * p["n"] and pid not in st["dihentikan"]:
                 st["dihentikan"].append(pid)
                 print(f"  [Cek] pengecek {pid} dihentikan: {p['palsu']} dari {p['n']} tandanya ternyata tidak perlu diubah.")
     laju = {}
@@ -854,12 +891,14 @@ def samakan_kembar(es, lama):
     dan terjemahannya masih versi lama yang sama. Dulu hanya baris yang ditandai yang berubah, jadi kalimat yang sama
     tampil dengan dua terjemahan (aku/Anda bercampur). Suntingan manual & baris yang dinilai tidak disentuh. -> jumlah"""
     n = 0
-    kunci = lambda x: (x["original"].strip(), (x.get("pembicara") or "").strip())
-    dicari = {kunci(es[i]) for i in lama if i < len(es)}
+    # lawan bicara ikut kunci: kalimat sama dari tokoh yang sama ke orang lain bisa beda kata ganti
+    kunci = lambda j: (es[j]["original"].strip(), (es[j].get("pembicara") or "").strip(),
+                       (lawan_bicara(es, j) or "") if es[j].get("pembicara") else "")
+    dicari = {kunci(i) for i in lama if i < len(es)}
     peta = {}
     for j, x in enumerate(es):
-        if j not in lama and kunci(x) in dicari:
-            peta.setdefault(kunci(x), []).append(j)
+        if j not in lama and x["original"].strip() in {d[0] for d in dicari} and kunci(j) in dicari:
+            peta.setdefault(kunci(j), []).append(j)
     for i, tl_lama in lama.items():
         if i >= len(es):
             continue
@@ -867,7 +906,7 @@ def samakan_kembar(es, lama):
         baru = (e.get("translation") or "").strip()
         if not baru or baru == (tl_lama or "").strip():
             continue
-        for j in peta.get(kunci(e), ()):
+        for j in peta.get(kunci(i), ()):
             x = es[j]
             if (x.get("translation") or "").strip() != (tl_lama or "").strip() or x.get("sumber") == "manual" \
                     or x.get("kamus") or x.get("tanda") in ("kunci", "ok") or not adegan_mirip(es, i, j):
@@ -898,7 +937,7 @@ def _cek_batch(pr, es, pola, potongan, cerita, tokoh, ist, bahasa, st):
             for k, pk in enumerate(job["paket"]):
                 baris = [tuple(b) for b in pk["baris"]]
                 temuan = saring_temuan(urai_temuan(balas.get(f"p{k}", "")), baris, ist)
-                if len(temuan) <= CEK_BATAS_TANDA * len(baris):
+                if not terlalu_banyak_tanda(len(temuan), len(baris)):
                     for i, (kat, al) in temuan.items():
                         hasil[i] = (kat, al, pid)
                 st["selesai"][pk["kp"]] = _sidik_potongan(es, [b[0] for b in baris])

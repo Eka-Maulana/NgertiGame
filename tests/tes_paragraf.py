@@ -39,8 +39,10 @@ es = [e("S1", "「ねえ、", "Ai"), e("S2", "聞いてる？」"), e("S3", "そ
       e("S5", "Well, if you want"), e("S6", "we can go later."), e("S7", "Wait,", "Ai"), e("S8", "no.", "Bo"),
       e("S9", "まず、", f="b"), e("S10", "次に"), e("S11", "ボタン、", kind="ui"), e("S12", "決定")]
 assert P.peta_lanjut(es, "CATSYSTEM2") == {1, 5}, P.peta_lanjut(es, "CATSYSTEM2")
-# engine yang sudah per kotak pesan tidak disentuh
-assert P.peta_lanjut(es, "MV") == set() and P.peta_lanjut(es, "TYRANO") == set() and P.peta_lanjut(es, "KIRIKIRI") == set()
+# engine per kotak pesan: hanya kalimat yang jelas diteruskan ke kotak berikut (pembicara sama; kotak tanpa kana yang
+# tidak ditutup tanda kalimat, atau berakhir koma/partikel sambung). Kurung 「 yang dibuka tokoh lain, ucapan Jepang
+# santai tanpa 。 (そうだね / 行こう) tidak.
+assert P.peta_lanjut(es, "MV") == {5} and P.peta_lanjut(es, "TYRANO") == {5} and P.peta_lanjut(es, "KIRIKIRI") == {5}
 assert P.rantai_lanjut([3, 4, 5, 7, 8, 10], {4, 5, 8, 9}) == [[3, 4, 5], [7, 8]]
 print("  ok: deteksi baris bersambung (Unity daftar/baris/biner, engine lain, engine per pesan)")
 

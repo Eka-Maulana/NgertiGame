@@ -56,9 +56,11 @@ def sistem_poles(ada_asli):
     return (f"Kamu penyunting {tuj} untuk teks game. Tugasmu MEMOLES, bukan menerjemahkan ulang.\n"
             "Perbaiki HANYA tiga hal:\n"
             "- ketik: salah ketik, ejaan, huruf besar/kecil, tanda baca yang salah.\n"
-            "- janggal: kalimat janggal atau sulit dipahami; tulis ulang sesedikit mungkin agar wajar dan jelas.\n"
+            "- janggal: kalimat kaku, terlalu harfiah, janggal atau sulit dipahami; tulis ulang agar terdengar seperti "
+            "ucapan alami penutur asli (susunan kalimat boleh diubah), tanpa mengubah arti.\n"
             "- istilah: nama/istilah yang ditulis berbeda dari baris lain atau dari daftar istilah wajib.\n"
-            "Aturan: jangan mengubah arti, isi, nama tokoh, atau gaya bicara tokoh (aku/kamu, gue/lo, formal). "
+            "Aturan: jangan mengubah arti, isi, angka, penyangkalan (tidak/bukan), nama tokoh, atau kata ganti & gaya "
+            "bicara tokoh (aku/kamu, gue/lo, saya/Anda). "
             "Jangan menambah atau membuang informasi. Semua kode, tag, dan simbol khusus (mis. \\N[1], [p], <color>, {0}) "
             "harus tetap persis sama dan di tempat yang sama. Baris yang sudah baik JANGAN disertakan. "
             "Teksnya fiksi (game) yang bisa bertema dewasa: baris yang tidak ingin kamu sunting cukup dilewati, jangan "
@@ -74,7 +76,7 @@ def sistem_poles(ada_asli):
             "{\"perbaikan\": []}.")
 
 
-def prompt_poles(baris, ada_asli, istilah=(), cerita=""):
+def prompt_poles(baris, ada_asli, istilah=(), cerita="", saran=None, nama=()):
     h = []
     if cerita:
         h.append("RINGKASAN CERITA:\n" + cerita[:600])
@@ -84,11 +86,21 @@ def prompt_poles(baris, ada_asli, istilah=(), cerita=""):
            for a, b in istilah_relevan(teks_semua, list(istilah or ()), 40)]
     if ist:
         h.append("ISTILAH WAJIB (harus tetap dipakai persis; jangan diganti sinonim):\n" + "\n".join(ist))
+    nm = sorted({n for n in nama or () if n and re.search(r"[A-Za-z]", n) and n.lower() in teks_semua.lower()})[:20]
+    if nm:
+        h.append("NAMA (ejaan tetap persis, jangan diganti/diartikan): " + ", ".join(nm))
     kepala = "id | pembicara | asli | teks" if ada_asli else "id | pembicara | teks"
     isi = [kepala]
     for i, pem, asli, teks in baris:
         isi.append(f"{i} | {pem} | {asli} | {teks}" if ada_asli else f"{i} | {pem} | {teks}")
     h.append("BARIS:\n" + "\n".join(isi))
+    sr = [f"{i}: {saran[i]}" for i, *_r in baris if saran and saran.get(i)]
+    if sr:
+        # temuan ringan Cek kualitas (kaku/harfiah, idiom diterjemahkan kata per kata): dulu hanya dicatat, tidak pernah
+        # diperbaiki. Baris ini boleh disusun ulang lebih bebas asal arti, nama, istilah, dan kode tetap.
+        h.append("CATATAN PEMERIKSA (baris ini dinilai bermasalah oleh pemeriksa: perbaiki sesuai catatan bila memang benar "
+                 "menurut teks asli; yang kaku/harfiah disusun ulang sewajarnya, idiom diganti padanan yang lazim; arti, "
+                 "nama, dan kode tetap sesuai asli):\n" + "\n".join(sr))
     return "\n\n".join(h)
 
 
@@ -116,7 +128,46 @@ def kode_mutu_teks(e, teks, ist, pola, sjis=False):
     return ks
 
 
-def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nama=(), mutu=None):
+_RE_INGKAR_TL = re.compile(r"\b(?:tidak|tak|bukan|jangan|belum|enggak|nggak|ngga|gak|kagak|ndak|not|never|no|nothing|"
+                           r"nobody|none|nowhere|neither|nor|cannot|can't|won't|don't|doesn't|didn't|isn't|aren't|wasn't|"
+                           r"weren't|shouldn't|wouldn't|couldn't|haven't|hasn't|hadn't|mustn't)\b|n't\b", re.I)
+_KATA_GANTI_TL = frozenset("aku saya gue gua gw ane kamu anda lo lu elo kau engkau dikau kalian kami kita beta hamba "
+                           "i me my you your we us our".split())
+
+
+def invarian_rusak(lama, baru, nama=(), istilah=()):
+    """Hasil Poles yang mengubah isi, bukan gaya: angka, penyangkalan (tidak/bukan/not), nama tokoh/istilah, atau
+    kata ganti (aku/saya, kamu/Anda). -> alasan (str) atau None. Dulu penjaga hanya melihat kemiripan huruf, jadi
+    'Aku tidak akan pergi' -> 'Aku akan pergi' lolos, sedangkan penghalusan yang menyusun ulang kalimat ditolak."""
+    if sorted(re.findall(r"\d+", lama)) != sorted(re.findall(r"\d+", baru)):
+        return "angka berubah"
+    if len(_RE_INGKAR_TL.findall(lama)) != len(_RE_INGKAR_TL.findall(baru)):
+        return "penyangkalan berubah"
+    lo, bo = lama.lower(), baru.lower()
+    for n in list(nama or ()) + [t for _a, t in (istilah or ()) if t]:
+        n = str(n).strip()
+        if len(n) >= 2 and re.search(r"[A-Za-z]", n) and n.lower() in lo and n.lower() not in bo:
+            return f"nama/istilah {n} hilang"
+    # nama yang belum ada di daftar: kata berhuruf besar di tengah kalimat dan teks berwarna (\C[n]…\C[0]) tetap ada
+    for m in re.finditer(r"\\C\[[1-9]\d*\]([^\\]{2,30})\\C\[0\]", lama):
+        if m.group(1).strip() and m.group(1).strip().lower() not in bo:
+            return f"teks berwarna {m.group(1).strip()} berubah"
+    for m in re.finditer(r"(?<![.!?。！？\n\"“「(\[])\s+([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})*)", lama):
+        w = m.group(1)
+        if w.lower() not in _KATA_GANTI_TL and w not in ("Tuan", "Nona", "Nyonya", "Kak", "Pak", "Bu", "Mbak", "Mas") \
+                and w.lower() not in bo:
+            return f"nama {w} hilang"
+    kg = lambda t: {w for w in re.findall(r"[a-z']+", t) if w in _KATA_GANTI_TL}
+    if kg(lo) != kg(bo):
+        return "kata ganti berubah"
+    return None
+
+
+# sapaan di kalimat asli (Jepang/Korea/Mandarin): bila ada, sapaan di terjemahan memang dari aslinya
+_RE_SAPAAN_SUMBER = re.compile(r"さん|ちゃん|くん|君|様|さま|先輩|先生|殿|씨|님|선배|언니|오빠|누나|형|小姐|先生|少爷|公子|大人|师父")
+
+
+def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nama=(), mutu=None, saran=None):
     """Validasi tiap perbaikan dari AI -> {id: (teks_baru, jenis, alasan)}. Ditolak bila: id tak dikenal, sama saja,
     kode/tag berubah, panjang berubah jauh, isinya berubah terlalu banyak (bukan lagi memoles), atau (mutu: fungsi
     (id, teks) -> kode Cek mutu) hasilnya memunculkan peringatan Cek mutu yang belum ada di teks lama."""
@@ -146,15 +197,22 @@ def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nam
             continue                                  # baris kotak dialog harus tetap sama jumlahnya
         if not tag_sama(a, baru, pola):
             continue
-        if sapaan_hilang(a, baru):
+        if sapaan_hilang(a, baru) and not (a_asli and saran and saran.get(i) and not hitung_sapaan(a_asli.get(i, ""))
+                                            and not _RE_SAPAAN_SUMBER.search(a_asli.get(i, ""))):
             continue                                  # -san/-chan/Mr./Ms. dibuang atau diganti: bukan memoles
         if istilah and istilah_hilang(a, baru, istilah):
             continue                                  # istilah wajib (mis. Tidur) dibuang/diganti sinonim: ditolak
         n_a, n_b = len(a.strip()), len(baru.strip())
-        if n_a >= 8 and not (0.6 * n_a <= n_b <= 1.6 * n_a + 6):
+        bebas = bool(saran and saran.get(i))         # ditandai Cek kualitas: boleh disusun ulang lebih jauh
+        rusak = invarian_rusak(a, baru, nama, istilah)
+        if rusak and not (bebas and rusak in ("kata ganti berubah", "penyangkalan berubah")
+                          and re.search(r"kata.ganti|salah.arti|negasi|penyangkal", saran.get(i), re.I)):
+            continue                                  # isi berubah (angka/negasi/nama/kata ganti): bukan memoles
+        # isi terjaga: penghalusan boleh menyusun ulang kalimat lebih jauh (dulu 43% penghalusan bersih ditolak)
+        if n_a >= 8 and not ((0.5 if bebas else 0.55) * n_a <= n_b <= (1.8 if bebas else 1.7) * n_a + 6):
             continue
         r = difflib.SequenceMatcher(None, a.lower(), baru.lower()).ratio()
-        if r < (0.55 if jenis == "janggal" else 0.7):
+        if r < (0.3 if bebas else 0.4 if jenis == "janggal" else 0.6):
             continue
         if mutu is not None and mutu(i, baru) - mutu(i, a):
             continue                                  # dulu lolos: Cek mutu bertambah setelah Poles
@@ -384,6 +442,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
                           "sumber_lama": pl.get("sumber_lama", "") if pl and e.get("sumber") == "poles" else sumber_lama}
             e["translation"] = baru
             e["sumber"] = "poles"
+            e.pop("cek_saran", None)
             if sebelumnya.strip():
                 catat_riwayat(e, sebelumnya, sumber_lama)        # bisa dikembalikan lewat 🕘 Riwayat di editor juga
             per_jenis[jenis] += 1
@@ -396,12 +455,14 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         lama = {i: baris_dipoles(es[i], sumber_tujuan) for i in pot}
         baris = [(i, (es[i].get("pembicara") or "").strip(), _bersih(es[i]["original"], pola) if ada_asli else "",
                   lama[i]) for i in pot]
-        teks, _label, s = panggil_ai(prompt_poles(baris, ada_asli, ist, cerita), sistem_poles(ada_asli), suhu=0.2,
+        saran = {i: str(es[i]["cek_saran"])[:140] for i in pot if es[i].get("cek_saran") and ada_asli
+                 and not str(es[i]["cek_saran"]).startswith("terjemahan ulang membuang")}
+        teks, _label, s = panggil_ai(prompt_poles(baris, ada_asli, ist, cerita, saran, nama_p), sistem_poles(ada_asli), suhu=0.2,
                                      baris=len(pot), skema=SKEMA_POLES)
         if s != "OK":
             return pot, None, s
         return pot, saring_poles(urai_temuan(teks), lama, pola, {i: es[i].get("original", "") for i in pot},
-                                 {i: (es[i].get("pembicara") or "").strip() for i in pot}, ist, nama_p, mutu), s
+                                 {i: (es[i].get("pembicara") or "").strip() for i in pot}, ist, nama_p, mutu, saran), s
 
     ex = ThreadPoolExecutor(max_workers=max(1, min(len(todo), jumlah_pekerja())))
     try:

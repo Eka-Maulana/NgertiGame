@@ -13,6 +13,25 @@ DEEPL_TUJUAN = {"Indonesia": "ID", "Inggris": "EN-US"}
 DEEPL_SUMBER = {"ja": "JA", "en": "EN", "es": "ES", "ko": "KO", "zh-CN": "ZH", "id": "ID"}   # kode bahasa asal versi DeepL
 MAKS_KELOMPOK = {"google": (8, 700), "google_resmi": (40, 4000), "deepl": (50, 20000)}     # (teks, karakter) per permintaan
 JENIS_PENDEK = ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
+_RE_DB_ISTILAH = re.compile(r"(?:^|/)(?:Actors|Classes|Enemies|Items|Weapons|Armors|Skills|States|Troops)\.(?:json|rvdata2?|rxdata)$", re.I)
+
+
+def pendek_untuk_mesin(e):
+    """Teks pendek yang boleh diisi Google/DeepL sebelum AI (mode Seimbang/Hemat): perintah & istilah sistem.
+    Nama tokoh dan nama aktor/item/skill/musuh TIDAK: itu istilah game yang dipakai juga di dialog, jadi dibuat AI
+    sesudah analisis (dulu hasil mesin 'Batu ajaib', 'Genji', 'He has strong pride' terkunci jadi ISTILAH WAJIB)."""
+    if e.get("kind") == "nama" or e.get("pembicara_asli"):
+        return False
+    if e.get("kind") == "database" and _RE_DB_ISTILAH.search(str(e.get("file") or "")):
+        return False
+    return True
+
+
+def _muat_kotak(e, t):
+    """Hasil mesin untuk teks UI yang melebihi lebar kotaknya tidak dipakai: dibiarkan kosong untuk AI, yang menerima
+    BATAS PANJANG di prompt (dulu dikembalikan ke teks asli sehingga menu tetap berbahasa Jepang/Korea)."""
+    b = e.get("batas_ui")
+    return not b or e.get("batas_lunak") or panjang_terlihat(t) <= b
 JEDA_MESIN = {"google": (1.6, 1.4), "google_resmi": (0.25, 0.25), "deepl": (0.6, 0.4)}    # (minimum, tambahan acak) detik
 MUNDUR_MESIN = (60, 300, 1800, 7200)                     # detik berhenti setelah dibatasi ke-1, 2, 3, 4+
 BATAS_HARIAN = {"google": 150000, "google_resmi": 450000, "deepl": 450000}    # karakter per hari (bawaan)
@@ -696,9 +715,9 @@ def isi_dengan_mesin(pr, kind_pendek=False, hanya_asli=None):
                 or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
                 or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
             continue
-        if kind_pendek and (pesan_tempur_mv(e) or not (e.get("kind") in ("database", "sistem", "nama", "ui", "menu", "tabel",
-                                                                                "tombol")
-                                                       and _vis_len(o) <= 24 and "\n" not in o.strip())):
+        if kind_pendek and (pesan_tempur_mv(e) or not pendek_untuk_mesin(e) or not (
+                e.get("kind") in ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
+                and _vis_len(o) <= 24 and "\n" not in o.strip())):
             continue
         pilih.append(i)
     if not pilih:
@@ -712,12 +731,8 @@ def isi_dengan_mesin(pr, kind_pendek=False, hanya_asli=None):
     # kalimat yang dipecah ke beberapa entri berurutan (tanpa kode game) dikirim sebagai satu kalimat, lalu dibagi
     # lagi sebanding panjang tiap bagian aslinya
     lanjut = peta_lanjut(es, pr.engine) if not kind_pendek else set()
-    unit, grup = [], []
-    for i in pilih:                                  # semua baris terpilih, yang bersambung dijadikan satu kelompok
-        if grup and i == grup[-1][-1] + 1 and i in lanjut:
-            grup[-1].append(i)
-        else:
-            grup.append([i])
+    unit = []
+    grup = kelompok_lanjut(pilih, lanjut)            # semua baris terpilih, yang bersambung dijadikan satu kelompok
     for g in grup:
         if len(g) > 1 and all(not lindungi(es[i]["original"], pola_l)[1] and "\n" not in es[i]["original"].strip()
                               for i in g):
@@ -748,6 +763,9 @@ def isi_dengan_mesin(pr, kind_pendek=False, hanya_asli=None):
                     continue
                 bag = [t] if len(u) == 1 else bagi_kata(t, [max(1, len(es[i]["original"].strip())) for i in u])
                 if not bag:
+                    tolak += len(u)
+                    continue
+                if kind_pendek and not all(_muat_kotak(es[i], b) for i, b in zip(u, bag)):
                     tolak += len(u)
                     continue
                 for i, b in zip(u, bag):
@@ -797,7 +815,7 @@ def kembar_dengan_mesin(pr):
         kd = e.get("kind")
         if pesan_tempur_mv(e):           # pesan pertempuran butuh konteks (ditempel ke nama): dikerjakan AI
             continue
-        if kd in JENIS_PENDEK and _vis_len(o) <= KEMBAR_PENDEK_MENU:
+        if kd in JENIS_PENDEK and _vis_len(o) <= KEMBAR_PENDEK_MENU and pendek_untuk_mesin(e):
             jenis = "menu"
         else:
             # dialog/pilihan tidak lagi dibuat draf mesin: tanpa konteks & pembicara hasilnya kaku dan kata gantinya
@@ -839,7 +857,7 @@ def kembar_dengan_mesin(pr):
                     if (x.get("translation") or "").strip():
                         continue
                     tl = t if i == w else sesuaikan_akhir(t, x["original"], es[w]["original"])[0]
-                    if not tag_sama(x["original"], tl, pola):
+                    if not tag_sama(x["original"], tl, pola) or not _muat_kotak(x, tl):
                         continue
                     x["translation"], x["sumber"] = tl, "mesin"
                     if jenis == "dialog":
@@ -1527,7 +1545,11 @@ def perlu_ulang(e, pola):
     vo = pola.sub("", e["original"])
     o_ks = re.sub(r"^\s*(?:\[[\"'“”‘’「」『』]\]\s*)+", "", e["original"])     # tag kutip ["] di depan dialog bukan perintah
     if e.get("file", "").lower().endswith(".ks") and re.match(r"^\s*(?:\[|@)", o_ks) and not re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", vo):
-        return False
+        # [nm t="..."]「…」: tag pembicara di depan dialog, bukan perintah. Dulu seluruh baris dianggap perintah, jadi
+        # dialog KiriKiri yang ditolak AI tidak pernah diisi mesin dan tetap bahasa asli
+        sisa = re.sub(r"\[[^\]]*\]|^\s*@.*$", "", vo, flags=re.M)
+        if not (JP.search(sisa) or AKSARA_LAIN.search(sisa)):
+            return False
     if JP.search(vo) or AKSARA_LAIN.search(vo):
         return True              # Jepang/Han, Hangul, Kiril, Thai, dsb.: kalau sama dengan asli berarti belum diterjemahkan
     if re.search(r"%\d", e["original"]) and re.search(r"[A-Za-z]{3,}", re.sub(r"%\d", " ", vo)):

@@ -51,7 +51,9 @@ with contextlib.redirect_stdout(io.StringIO()):
     P.terjemah(pr)
 es = P.muat_entries(pr)["entries"]
 by = {e["original"]: e for e in es}
-assert by["ポーション"]["translation"].startswith("[MT]") and by["ポーション"]["sumber"] == "mesin", by["ポーション"]
+# nama item = istilah game (dipakai juga di dialog): dikerjakan AI sesudah analisis, bukan mesin
+assert by["ポーション"]["translation"].startswith("(TL)") and by["ポーション"]["sumber"] == "ai", by["ポーション"]
+assert all(not e["translation"].startswith("[MT]") or P.pendek_untuk_mesin(e) for e in es)
 assert by["こんにちは、勇者さま！"]["translation"].startswith("(TL)"), by["こんにちは、勇者さま！"]
 assert by["ハーズの施し [ryuugames.com]"]["translation"] == "ハーズの施し [ryuugames.com]"
 d = by["こんにちは、\\C[2]勇者\\C[0]さま。"]

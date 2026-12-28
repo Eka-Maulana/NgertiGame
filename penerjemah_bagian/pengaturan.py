@@ -48,6 +48,7 @@ DEFAULT = {
     "cek_pilih": True,            # cek kualitas selektif: pengecek hanya membaca baris curiga + konteksnya (Teliti: semua)
     "cek_selaras": True,          # tolak & ulang terjemahan yang panjangnya jauh beda / tanya hilang / istilah wajib hilang
     "mode_hemat_batch": False,    # Gemini Batch API: semua permintaan dikirim sekaligus, biaya ±50%, hasil diambil belakangan (s/d 24 jam)
+    "istilah_naskah": True,       # nama tempat/kelompok/benda yang berulang di naskah dieja sekali lalu dikunci (1 request)
     "mode_mesin": "ai",           # ai | cadangan (sisa yang gagal/kuota habis diisi Google/DeepL) | campur (teks pendek menu/item lewat Google/DeepL)
     "mesin_bantu": "google",      # mesin non-AI: google (gratis, eksperimental) | google_resmi (key) | deepl (key)
     "deepl_key": "",

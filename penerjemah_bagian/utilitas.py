@@ -441,6 +441,11 @@ KODE_TYRANO = re.compile(r"\[[\"'“”‘’「」『』]\]|"
                          r"%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*")
 
 
+# placeholder format yang tertulis apa adanya di teks game ("Dapat {0} emas", "%s bergabung!"): dulu tidak dilindungi,
+# jadi {0} di hasil AI bentrok dengan token buatan sendiri dan baris itu selalu ditolak sebagai "kode berubah"
+_RE_PH_LITERAL = re.compile(r"\{\d+\}|%(?:\d+\$)?[-+ #]?\d*(?:\.\d+)?[sdif](?![A-Za-z])")
+
+
 def lindungi(teks, pola):
     """Ganti kode game dengan token {1} {2}.. agar AI tidak merusaknya."""
     daftar = []
@@ -448,7 +453,27 @@ def lindungi(teks, pola):
     def r(m):
         daftar.append(m.group(0))
         return "{%d}" % len(daftar)
-    return pola.sub(r, teks), daftar
+    if not _RE_PH_LITERAL.search(teks):
+        return pola.sub(r, teks), daftar
+    lit = []
+
+    def s1(m):
+        lit.append(m.group(0))
+        return "\ue000%d\ue001" % (len(lit) - 1)
+    out = pola.sub(r, _RE_PH_LITERAL.sub(s1, teks))
+
+    def s2(m):
+        daftar.append(lit[int(m.group(1))])
+        return "{%d}" % len(daftar)
+    out = re.sub("\ue000(\\d+)\ue001", s2, out)
+    # sentinel yang ikut tertangkap pola engine (jarang) dikembalikan ke bentuk aslinya
+    daftar[:] = [re.sub("\ue000(\\d+)\ue001", lambda m: lit[int(m.group(1))], x) for x in daftar]
+    urut = [int(x) for x in re.findall(r"\{(\d+)\}", out)]          # nomori ulang sesuai urutan muncul
+    if urut != list(range(1, len(urut) + 1)) and sorted(urut) == list(range(1, len(daftar) + 1)):
+        baru = {k: n + 1 for n, k in enumerate(urut)}
+        out = re.sub(r"\{(\d+)\}", lambda m: "{%d}" % baru[int(m.group(1))], out)
+        daftar[:] = [daftar[k - 1] for k in urut]
+    return out, daftar
 
 
 RE_BR = re.compile(r"[ \t]*<\s*/?\s*br\s*/?\s*>[ \t]*", re.I)

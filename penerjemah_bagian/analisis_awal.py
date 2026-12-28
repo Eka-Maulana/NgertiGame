@@ -188,7 +188,13 @@ def tulis_istilah_tokoh(pr, tokoh):
     teks = _baca(f, encoding="utf-8-sig") if os.path.exists(f) else ""
     teks = re.sub(re.escape(_AWAL) + r".*?" + re.escape(_AKHIR) + r"\n?", "", teks, flags=re.S)
     manual = {b.split("=", 1)[0].strip() for b in teks.splitlines() if "=" in b and not b.lstrip().startswith("#")}
-    baris = [f"{a} = {a if l == '=' else l}" for a, l, _ in tokoh if a not in manual and len(a) >= 2 and "\n" not in a]
+    # ejaan Latin yang sama untuk dua tokoh berbeda (任然/任琳 -> "Ren Ran"): tebakan analisis bentrok, jangan dikunci
+    # (dulu satu salah tebak terkunci lalu dipakai di ratusan kotak nama tokoh lain)
+    hit = Counter((l or "").strip().lower() for a, l, _ in tokoh if l and l != "=")
+    hit.update(b.split("=", 1)[1].strip().lower() for b in teks.splitlines()
+               if "=" in b and not b.lstrip().startswith("#") and b.split("=", 1)[1].strip())
+    baris = [f"{a} = {a if l == '=' else l}" for a, l, _ in tokoh if a not in manual and len(a) >= 2 and "\n" not in a
+             and (l == "=" or hit[(l or "").strip().lower()] <= 1)]
     if baris:
         teks = teks.rstrip("\n") + ("\n\n" if teks.strip() else "") + _AWAL + "\n" + "\n".join(baris) + "\n" + _AKHIR + "\n"
     with open(f, "w", encoding="utf-8") as fh:
@@ -305,9 +311,16 @@ def analisis_awal(pr, entries, bahasa, mode="tanya", istilah_bahan=None):
               "HUBUNGAN: 1-4 baris hubungan antar tokoh (siapa memanggil siapa dengan sebutan apa: Kakak, Tuan, -senpai) "
               f"dan istilah khusus yang berulang beserta padanannya dalam {nama_tujuan()}\n"
               "TOKOH:\n"
-              "nama asli -> penulisan Latin (Romaji Hepburn tanpa makron, JANGAN diartikan: 桜 -> Sakura) | gender | panggilan & gaya bicara (aku-kamu / gue-lo / formal; sifat singkat)\n"
+              + ("nama asli -> penulisan Latin (Romaji Hepburn tanpa makron, JANGAN diartikan: 桜 -> Sakura) | gender | "
+                 "panggilan & gaya bicara (aku-kamu / gue-lo / formal; sifat singkat)\n"
+                 if "Jepang" in str(bahasa) or not any(k in str(bahasa) for k in ATURAN_SUMBER) else
+                 "nama asli -> penulisan Latin (JANGAN diartikan) | gender | panggilan & gaya bicara (aku-kamu / gue-lo / "
+                 "formal; sifat singkat)\n"
+                 + next(v[0] for k, v in ATURAN_SUMBER.items() if k in str(bahasa)).lstrip("- ") + "\n")
               + ("(Game Jepang: nama berhuruf kanji dibaca dengan bacaan JEPANG, bukan pinyin Mandarin: 天野 -> Amano, "
                  "小雪 -> Koyuki, bukan Tianye/Xiaoxue.)\n" if "Jepang" in str(bahasa) else "") +
+              "(Gender & hubungan ditebak dari cara tokoh dipanggil di dialog (じい/おばあちゃん/언니/오빠/姐姐/大哥, "
+              "kata ganti, sebutan); bila tidak yakin tulis '?', jangan ditebak.)\n" +
               "(satu baris per tokoh bernama, maks 25. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
               + _NETRAL +
               "Tanpa basa-basi, tanpa markdown.\n\n"

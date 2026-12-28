@@ -107,11 +107,15 @@ with contextlib.redirect_stdout(io.StringIO()):
 es = P.muat_entries(pr)["entries"]
 hai = [e for e in es if e["original"] in ("はい。", "はい")]
 yak = [e for e in es if e["original"] == "薬草"]
-assert n_menu >= 2 and n_draf == 0, (n_menu, n_draf)
+# nama item/aktor/skill = istilah game yang juga muncul di dialog: dikerjakan AI sesudah analisis, bukan mesin
+assert n_menu == 0 and n_draf == 0, (n_menu, n_draf)
 assert all(not e["translation"] and not e.get("draf_mesin") for e in hai), hai
-assert all(e["sumber"] == "mesin" and not e.get("draf_mesin") and e["translation"].startswith("[MT]") for e in yak), yak
+assert all(not e["translation"] for e in yak), yak
 dikirim = [x for k in K for x in k[1]]
-assert dikirim.count("薬草") == 1 and not [x for x in dikirim if x.startswith("はい")], dikirim
+assert "薬草" not in dikirim and not [x for x in dikirim if x.startswith("はい")], dikirim
+assert P.pendek_untuk_mesin({"kind": "sistem", "file": "System.json"})
+assert not P.pendek_untuk_mesin({"kind": "database", "file": "data/Items.json"})
+assert not P.pendek_untuk_mesin({"kind": "nama", "file": "Map001.json"})
 assert not any(e["translation"] for e in es if e["original"] == "手紙")     # tidak kembar: tidak disentuh di sini
 # proses 2: baris draf diberi tanda untuk pengecek
 pc = P.prompt_cek([(7, "ボブ", "はい。", "Ya."), (8, "", "x", "y")], draf=[7])
