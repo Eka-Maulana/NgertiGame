@@ -809,12 +809,19 @@ def label_tombol(v):
         sum(1 for x in u if " " in x) >= 0.4 * len(u) and not any(re.search(r"[_/\\\d]", x) for x in u)
 
 
+_KATA_ORANG = {"speaker", "character", "chara", "char", "npc", "person", "actor", "player", "tokoh", "talker", "user", "file", "asset", "scene", "level", "map",
+               "class", "object", "obj", "prefab", "bone", "tag", "layer", "state", "anim", "event", "row", "table", "sheet", "node", "param", "slot"}
+
+
 def label_beragam(kunci, nilai, ada_kalimat, nama_aset=()):
     """Field berisi label pendek (nama barang, judul) tanpa kalimat: diambil bila isinya beragam, bentuknya label
     ("Copper Lantern"), nama fieldnya tidak teknis, dan fieldnya bertetangga dengan field kalimat. Nilai teknis
     ("Pickup Metal Light") berulang di banyak elemen atau sama dengan nama aset."""
     v = [x.strip() for x in nilai if x and x.strip()]
     t = token_kunci(kunci)
+    if jenis_kunci(kunci) == "orang" and len(t) > 1 and t[-1] in ("name", "nama") and t[0] not in _KATA_ORANG:
+        kunci = "".join(t[:-1])                              # placeName, itemName: nama tempat/barang, bukan pembicara
+        t = t[:-1]
     if len(v) < 3 or not (ada_kalimat or label_tombol(v)) or jenis_kunci(kunci) in ("kode", "orang") or (t and _RE_KUNCI_TEKNIS_LABEL.match(t[-1])):
         return False
     u = set(v)

@@ -182,6 +182,10 @@ def _ue_ukuran_footer(v, beku, nkom):
     return 44 + (16 if v >= 7 else 0) + (1 if v >= 4 else 0) + beku + nkom * 32
 
 
+class UePakTerkunci(ValueError):
+    """.pak / isinya dienkripsi pembuat game: dikenali saja, tidak dibuka."""
+
+
 class UePak:
     """Indeks .pak (v1–v11). entri: {path: dict(offset, ukuran, asli, kom, blok, enkrip)}"""
     def __init__(self, j, nama=""):
@@ -211,7 +215,7 @@ class UePak:
         if self.versi is None:
             raise ValueError("bukan .pak Unreal (footer tidak dikenal)")
         if self.enkrip_indeks:
-            raise ValueError("indeks .pak dienkripsi (AES) oleh pembuat game")
+            raise UePakTerkunci("daftar isi .pak dienkripsi (AES) oleh pembuat game")
         self._baca_indeks()
 
     def _entri(self, r):
@@ -228,7 +232,7 @@ class UePak:
             flag = r.u8()
             ub = r.u32()
         return {"offset": off, "ukuran": uk, "asli": asli, "kom": kom, "blok": blok, "enkrip": bool(flag & 1),
-                "hapus": bool(flag & 2), "relatif": v >= 5}
+                "hapus": bool(flag & 2), "relatif": v >= 5, "ub": ub}
 
     def _ukuran_kepala(self, kom, nblok):
         v = self.versi
@@ -243,8 +247,7 @@ class UePak:
         kom = (bits >> 23) & 0x3f
         enk = bool(bits & (1 << 22))
         nblok = (bits >> 6) & 0xffff
-        if bits & 0x3f == 0x3f:
-            r.u32()
+        ub = r.u32() if bits & 0x3f == 0x3f else (bits & 0x3f) << 11
         off = r.u32() if bits & (1 << 31) else r.u64()
         asli = r.u32() if bits & (1 << 30) else r.u64()
         uk = (r.u32() if bits & (1 << 29) else r.u64()) if kom else asli
@@ -260,7 +263,7 @@ class UePak:
                     blok.append((i, i + s))
                     i += (s + 15) & ~15 if enk else s
         return {"offset": off, "ukuran": uk, "asli": asli, "kom": kom, "blok": blok, "enkrip": enk,
-                "hapus": False, "relatif": True}
+                "hapus": False, "relatif": True, "ub": ub or 65536}
 
     def _baca_indeks(self):
         if self.idx_size > 512 << 20:
@@ -296,19 +299,19 @@ class UePak:
     def baca(self, path):
         e = self.entri[path]
         if e["enkrip"]:
-            raise ValueError("berkas dienkripsi (AES)")
+            raise UePakTerkunci("file ini dienkripsi (AES) oleh pembuat game")
         if not e["kom"]:
             return self.j.baca(e["offset"] + self._ukuran_kepala(0, 0), e["asli"])
         nama = self.kompresi[e["kom"] - 1] if 0 < e["kom"] <= len(self.kompresi) else "?"
         if self.versi < 8:
             nama = {1: "zlib", 2: "gzip"}.get(e["kom"], "oodle")
-        if nama not in ("zlib", "gzip"):
-            raise ValueError(f"kompresi {nama or '?'} belum didukung (biasanya Oodle)")
-        out = []
+        out, sisa = [], e["asli"]
         for a, z in e["blok"]:
             if e["relatif"]:
                 a, z = a + e["offset"], z + e["offset"]
-            out.append(zlib.decompress(self.j.baca(a, z - a), 47 if nama == "gzip" else 15))
+            n = min(sisa, e.get("ub") or 65536)
+            out.append(ue_buka_blok(nama, self.j.baca(a, z - a), n))
+            sisa -= len(out[-1])
         return b"".join(out)[:e["asli"]]
 
 
@@ -328,6 +331,13 @@ def ue_pak_tulis(path, mount, berkas):
 
 
 # ---------- game ----------
+def _jalan_dangkal(root, dalam):
+    for a, ds, fs in os.walk(root):
+        if a[len(root):].count(os.sep) >= dalam:
+            ds[:] = []
+        yield a, ds, fs
+
+
 def ue_cek(d, isi):
     for nm in isi + ["."]:
         p = os.path.join(d, nm) if nm != "." else d
@@ -336,12 +346,14 @@ def ue_cek(d, isi):
         c = ci(p, "Content")
         if c and (ci(c, "Paks") or ci(c, "Localization")):
             return True
+        if c and any(f.endswith((".uasset", ".umap")) for a, ds, fs in _jalan_dangkal(c, 3) for f in fs):
+            return True                                    # isi game sudah dibongkar jadi file lepas
     return False
 
 
-def _ue_jalan(root):
+def _ue_jalan(root, dalam=7):
     for akar, ds, fs in os.walk(root):
-        if akar[len(root):].count(os.sep) >= 7:
+        if akar[len(root):].count(os.sep) >= dalam:
             ds[:] = []
         ds[:] = [x for x in ds if not x.startswith(("_kerja", "_asli", ".")) and x.lower() not in ("binaries", "_uji_main")]
         for f in fs:
@@ -427,9 +439,11 @@ def ue_kumpul(pr, baca_isi=True):
             j = _ue_buka(pr, p)
         except Exception as ex:
             pak_err.append(f"{rel}: {ex}")
+            catat_tak_terbaca(pr, rel, "rusak", str(ex)[:120], "semua isi pak ini")
             continue
         try:
             pk = UePak(j, rel)
+            _ue_catat_locres_terkunci(pr, rel, pk)
             for path, e in pk.entri.items():
                 pl = path.lower()
                 if e["hapus"]:
@@ -448,9 +462,233 @@ def ue_kumpul(pr, baca_isi=True):
                             catat_galat_diam()
         except Exception as ex:
             pak_err.append(f"{rel}: {ex}")
+            _ue_catat_gagal(pr, rel, ex, "semua isi pak ini")
         finally:
             j.tutup()
     return {k: v for k, v in hasil.items() if v["budaya"]}, pak_err
+
+
+def _ue_catat_gagal(pr, rel, ex, bagian):
+    jenis = "terkunci" if isinstance(ex, UePakTerkunci) else "kompres" if isinstance(ex, UeKompresiBelumAda) else \
+        "baru" if "belum dikenal" in str(ex) or "belum didukung" in str(ex) else "rusak"
+    alasan = str(ex)[:160]
+    if jenis == "rusak" and "footer tidak dikenal" in alasan:
+        try:
+            p = os.path.join(pr.root, *rel.split("::")[0].split("/"))
+            j2, a2 = nilai_tak_dikenal(_baca(p, "rb")[:16] if os.path.getsize(p) < 64 else open(p, "rb").read(64), contoh_berkas(p))
+            if j2 == "terkunci":
+                jenis, alasan = "terkunci", "isi dan penutup .pak teracak seluruhnya: dienkripsi atau diubah formatnya oleh pembuat game"
+            else:
+                alasan = "penutup .pak tidak ada: salinannya tidak lengkap atau formatnya diubah"
+        except OSError:
+            pass
+    catat_tak_terbaca(pr, rel, jenis, alasan, bagian)
+
+
+def _ue_catat_locres_terkunci(pr, rel, pk):
+    """Pak yang daftar isinya terbuka tetapi file-file di dalamnya dienkripsi satu per satu."""
+    n = sum(1 for e in pk.entri.values() if e["enkrip"])
+    if n and any(e["enkrip"] and p.lower().endswith((".locres", ".uasset", ".uexp", ".json", ".csv")) for p, e in pk.entri.items()):
+        catat_tak_terbaca(pr, rel, "terkunci", f"{n} file di dalamnya dienkripsi (AES) oleh pembuat game", "teks di file yang terkunci itu")
+
+
+# ---------- teks di dalam aset
+UE_ASET = "Teks aset"
+_RE_UE_KUNCI_ENUM = re.compile(r"(?i)(?:^|/)E(?:num)?_[^/]*$")
+
+
+def _ue_wadah_isi(pr):
+    """Semua wadah aset game -> [(rel, jenis, mount, {path: ...}, fungsi_baca, tutup)]. Yang terkunci/rusak dicatat lalu dilewati."""
+    lepas, paks, tocs = {}, [], []
+    buatan = {os.path.abspath(x) for x in pr.daftar_dibuat()}
+    for akar, f in _ue_jalan(pr.root, 16):
+        fl, p = f.lower(), os.path.join(akar, f)
+        rel = os.path.relpath(p, pr.root).replace(os.sep, "/")
+        if os.path.abspath(p) in buatan or "_oct_p." in fl or "_octb_p." in fl:
+            continue
+        if fl.endswith((".uasset", ".umap", ".uexp")):
+            lepas[rel] = p
+        elif fl.endswith((".pak", ".pak.octref")):
+            paks.append((p, rel))
+        elif fl.endswith(".utoc") and fl != "global.utoc":
+            tocs.append((p, rel))
+    if lepas:
+        yield "", "lepas", "", lepas, lambda x: _baca(pr._dest(lepas[x]) if os.path.exists(pr._dest(lepas[x])) else lepas[x], "rb"), None
+    for p, rel in sorted(paks, key=lambda x: (x[1].lower().replace(".octref", "").endswith("_p.pak"), x[1].lower()), reverse=True):
+        try:
+            j = _ue_buka(pr, p)
+        except Exception:
+            continue
+        try:
+            pk = UePak(j, rel)
+            yield rel, "pak", pk.mount, {k: e for k, e in pk.entri.items() if not e["enkrip"] and not e["hapus"]}, pk.baca, None
+        except (ValueError, struct.error, IndexError, OSError):
+            continue                                       # sudah dicatat ue_kumpul
+        finally:
+            j.tutup()
+    for p, rel in sorted(tocs, key=lambda x: x[1].lower(), reverse=True):
+        try:
+            t = UeToc(p)
+            if t.terkunci:
+                raise UePakTerkunci("wadah IoStore (.ucas) dienkripsi (AES) oleh pembuat game")
+            if not t.berkas:
+                continue
+            yield rel, "ucas", t.mount, t.berkas, lambda x, t=t: t.baca(t.berkas[x]), None
+        except (ValueError, struct.error, IndexError, OSError) as ex:
+            _ue_catat_gagal(pr, rel, ex, "teks di aset dalam wadah ini")
+
+
+def _ue_teks_layak_aset(t, enum):
+    s = t.strip()
+    if not _ue_layak(t) or s.lower() in _UE_CONTOH or re.fullmatch(r"[\d\W_]*[A-Za-z]?[\d\W_]*", s) and not JP.search(s):
+        return False
+    if not re.search(r"\s", s) and re.search(r"[_$]|[a-z]\d{2,}|\d[A-Z]{2}", s) or len(re.findall(r"[^\W\d_]", s)) < 2 and not _RE_CJK_AS.search(s):
+        return False                                       # kunci tabel ("m03ENT_019", "$*Info_local")
+    if enum:                                               # nama pilihan enum: yang tampak sebagai nama internal dilewati
+        return bool(re.search(r"\s", s)) and not re.search(r"(?i)\b(?:anim|state|pose|mesh|blend|sync|debug|socket|lod)\b", s)
+    return not teks_kode_unity(s)
+
+
+def ue_ekstrak_aset(pr, ada_kunci):
+    """FText & StringTable di aset yang belum punya entri .locres, dan FString di aset yang bisa ditulis ulang."""
+    out, sudah, str_kel = [], {}, {}
+    n_aset = n_str_beku = 0
+    proyek = Counter()
+    for rel, jenis, mount, isi, baca, _ in _ue_wadah_isi(pr):
+        gagal = None
+        for path in sorted(isi):
+            pl = path.lower()
+            m = re.match(r"(?:\.\./)*([^/]+)/Content/", (mount or "") .replace("../../../", "") + path)
+            if m and m.group(1) != "Engine":
+                proyek[m.group(1)] += 1
+            if not pl.endswith((".uasset", ".umap")) or _UE_LEWATI_NAMA.search("/" + path) or gagal and jenis != "lepas":
+                continue
+            try:
+                kep = baca(path)
+                if jenis == "ucas":
+                    data, aset, enum = kep, None, b"DisplayNameMap" in kep[:8192] or bool(_RE_UE_KUNCI_ENUM.search(path.rsplit(".", 1)[0]))
+                    st = b"StringTable" in kep[:65536] or bool(re.search(r"(?i)string_?table|(?:^|/)ST_", path))
+                else:
+                    if kep[:4] != b"\xc1\x83*\x9e":
+                        j2, a2 = nilai_tak_dikenal(kep[:64], kep[:32768])
+                        if j2 == "terkunci" or kep[:3] == b"ACE":
+                            catat_tak_terbaca(pr, (rel + "::" if rel else "") + path, "terkunci", "kepala aset diganti/diacak oleh pembuat game", "teks di aset ini")
+                        continue
+                    aset = UeAset(kep)
+                    kls = {e["kelas"] for e in aset.ekspor}
+                    if kls and all(k.encode() in _UE_KELAS_LEWATI for k in kls):
+                        continue
+                    ux = re.sub(r"(?i)\.(uasset|umap)$", ".uexp", path)
+                    if ux in isi:
+                        data = baca(ux)
+                    else:
+                        data, kep = kep[aset.kepala:], kep[:aset.kepala]
+                    enum, st = "UserDefinedEnum" in kls, "StringTable" in kls
+            except (UePakTerkunci, UeKompresiBelumAda) as ex:
+                gagal = ex
+                _ue_catat_gagal(pr, rel or path, ex, "teks di aset dalam wadah ini")
+                continue
+            except (ValueError, struct.error, IndexError, KeyError, OSError, zlib.error):
+                catat_galat_diam()
+                continue
+            n_aset += 1
+            tutup = []
+            grup = os.path.basename(path).rsplit(".", 1)[0]
+            daf = []
+            if st:
+                r = ue_teks_stringtable(data, 0 if aset is not None else max(0, len(data) // 2 and 0))
+                if r is None and jenis == "ucas":
+                    r = _ue_cari_stringtable(data)
+                if r:
+                    daf = [(r[0], k, t) for k, t in r[1]]
+            if not daf:
+                ft = ue_teks_ftext(data)
+                daf = [x[:3] for x in ft]
+                tutup = [(x[3], x[4]) for x in ft]
+            for ns, k, t in daf:
+                kk = f"{ns}::{k}"
+                if kk in ada_kunci or kk in sudah:
+                    continue
+                if _ue_teks_layak_aset(t, enum):
+                    sudah[kk] = 1
+                    e = entri(UE_ASET, kk, t, "dialog")
+                    e["ue"] = [ns, k]
+                    e["grup"] = grup
+                    out.append(e)
+            if aset is None:
+                continue
+            for i, x in enumerate(aset.ekspor):
+                try:
+                    ls = ue_str_mentah(aset, data, i, tutup) if aset.unversioned or not aset.bernama and not _ue_bertag(aset, data, i) else ue_str_bernama(aset, data, i)
+                except (ValueError, struct.error, IndexError):
+                    continue
+                for no, (jalur, a, z, t, uk) in enumerate(ls):
+                    letak = jalur or "#" + _ue_tanda(ls, no, data)
+                    str_kel.setdefault((x["kelas"] if x["kelas"] != "DataTable" else grup, letak), []).append((rel, path, i, a, t, grup))
+    n_str, punya_kalimat = 0, {}
+    for (k2, _), v in str_kel.items():
+        punya_kalimat[k2] = punya_kalimat.get(k2) or wadah_tampil("", [y[4] for y in v[:400]])
+    for (kls, letak), es in str_kel.items():
+        ulang = Counter(x[4] for x in es)                  # frasa sama persis di banyak baris ("BG Harbor Night"): kode
+        es = [x for x in es if ulang[x[4]] < 4 or len(_RE_KATA_AS.findall(x[4])) < 3 or kuat_teks(x[4]) == 2 or _RE_CJK_AS.search(x[4])]
+        if not es:
+            continue
+        nilai = [x[4] for x in es]
+        teks = letak.endswith("<teks>")                    # FText tanpa kunci: pasti teks tampilan
+        letak = letak.replace("<teks>", "")
+        nama = "" if letak.startswith("#") else re.sub(r"[\[\]{}]|kunci", "", letak).split(".")[-1]
+        if letak.endswith("{kunci}") or not (teks or wadah_tampil(nama, nilai) or label_beragam(nama, nilai, punya_kalimat[kls])):
+            continue
+        for rel, path, i, a, t, grup in es:
+            if (kuat_teks(t) or layak_teks_umum(t, True)) and _ue_teks_layak_aset(t, False):
+                e = entri(f"{rel}::{path}", f"s/{i}/{a}", t, "dialog")
+                e["grup"] = grup
+                if nama:
+                    e["field"] = nama
+                out.append(e)
+                n_str += 1
+    pr.ue_proyek = proyek.most_common(1)[0][0] if proyek else ""
+    if n_aset:
+        print(f"  Teks di dalam aset: {len(out) - n_str} teks berkunci dan {n_str} teks biasa dari {n_aset} aset yang diperiksa.")
+    return out
+
+
+def _ue_bertag(aset, uexp, i):
+    """Aset tanpa tanda versi tetapi propertinya bernama (UE4 cooked biasa)."""
+    e = aset.ekspor[i]
+    a = e["offset"] - aset.kepala
+    try:
+        n = aset.nm(a, uexp)
+        return n == "None" or aset.nm(a + 8, uexp).endswith("Property")
+    except (ValueError, struct.error):
+        return False
+
+
+def _ue_tanda(ls, i, b):
+    """Aset tanpa nama properti: jarak ke FString berikutnya dan sebelumnya mengenali field yang sama antar baris."""
+    a = ls[i][1] - ls[i - 1][2] if i else -1
+    z = ls[i + 1][1] - ls[i][2] if i + 1 < len(ls) else -1
+    if not 0 <= a < 200:                                   # baris pertama: samakan dengan baris lain yang jarak sesudahnya sama
+        c = [ls[j][1] - ls[j - 1][2] for j in range(max(1, i), min(len(ls) - 1, i + 60)) if ls[j + 1][1] - ls[j][2] == z]
+        a = max((x for x in c if 0 <= x < 200), default=a)
+    return f"{min(a, 200)}" if 0 <= a < 200 else f"z{min(z, 200)}"
+
+
+def _ue_cari_stringtable(b):
+    """Aset IoStore: data ekspor berada sesudah kepala paket yang panjangnya tidak tetap -> cari namespace + jumlah + pasangan."""
+    for m in re.finditer(rb"[\x02-\xc8]\x00{3}[\x20-\x7e]{1,199}\x00(?=[\x01-\xff][\x00-\xff]{2}\x00[\x02-\xff])", b):
+        r = ue_teks_stringtable(b, m.start())
+        if r and len(r[1]) and r[2] - m.start() > 16:
+            s = ue_fstr_di(b, m.start())
+            if s and r[0] == s[0]:
+                return r
+    return None
+
+
+def ue_hash_sumber(t):
+    """FCrc::StrCrc32: tiap huruf UTF-16 dihitung 4 byte. Dipakai engine untuk memastikan teks sumbernya masih sama."""
+    u = t.encode("utf-16-le", "surrogatepass")
+    return zlib.crc32(b"".join(u[i:i + 2] + b"\0\0" for i in range(0, len(u), 2)))
 
 
 def ue_baca_sumber(pr, s):
@@ -494,16 +732,9 @@ def _ue_layak(t):
 
 
 def ue_ekstrak(pr):
+    pr.tak_terbaca = {}
     data, err = ue_kumpul(pr)
-    for e in err:
-        print(f"  [!] {e}")
-    if not data:
-        if err:
-            print("  Teks Unreal tersimpan di .pak yang tidak bisa dibaca (lihat alasan di atas).")
-        else:
-            print("  Tidak ada file .locres (game ini tidak memakai sistem lokalisasi Unreal; teks ada di .uasset).")
-        return []
-    out, ket = [], {}
+    out, ket, ada_kunci = [], {}, set()
     for target in sorted(data):
         info = data[target]
         bud = ue_pilih_budaya(info)
@@ -511,32 +742,56 @@ def ue_ekstrak(pr):
             lr = ue_locres_baca(ue_baca_sumber(pr, info["budaya"][bud]))
         except Exception as ex:
             print(f"  [!] {target}/{bud}: {ex}")
+            _ue_catat_gagal(pr, info["budaya"][bud]["file"] + "::" + target, ex, f"teks {target}/{bud}")
             continue
         n = 0
         for nn, _, kunci in lr["ns"]:
             for k, _, _, t in kunci:
+                ada_kunci.add(f"{nn}::{k}")
                 if _ue_layak(t):
                     out.append(entri(target, f"{nn}::{k}", t, "dialog"))
                     n += 1
         ket[target] = (bud, n, sorted(info["budaya"]))
     for t, (bud, n, semua) in ket.items():
         print(f"  {t}: {n} teks dari bahasa '{bud}' (tersedia: {', '.join(semua)})")
+    if SET.get("ue_teks_aset", True):
+        try:
+            out += ue_ekstrak_aset(pr, ada_kunci)
+        except MemoryError:
+            print("  [!] Memori tidak cukup untuk membaca semua aset; teks .locres tetap diambil.")
+        sudah = {e["original"] for e in out}
+        for h in lepas_cari(pr, out):                      # JSON/CSV/TXT di dalam pak
+            if h["rel"].startswith("arsip::"):
+                teks = dekode_teks(dict(_arsip_teks(pr)).get(h["rel"][7:], b""))[0]
+                out += [e for e in lepas_entri(h["rel"], teks or "") if e["original"] not in sudah]
+                print(f"  {h['rel'][7:]}: {h['n']} teks dari file data di dalam pak.")
+    lapor_tak_terbaca(pr, bool(out))
+    if not out and not pr.tak_terbaca:
+        print("  Tidak ada teks yang ditemukan di .locres maupun di aset.")
     return out
 
 
 def ue_inject(pr, entries, lap):
     data, err = ue_kumpul(pr)
-    for e in err:
-        print(f"  [!] {e}")
-    per = {}
+    per, baru_kunci, per_str = {}, {}, {}
     for e in entries:
-        per.setdefault(e["file"], {})[e["path"]] = e
+        if e["path"].startswith("s/"):
+            per_str.setdefault(e["file"], []).append(e)
+        elif e["file"] == UE_ASET:
+            tl = terjemahan_valid(e, KODE_UE, lap)
+            if tl is not None:
+                ns, k = e.get("ue") or e["path"].split("::", 1)
+                baru_kunci.setdefault(ns, []).append((k, 0, ue_hash_sumber(e["original"]), tl))
+                lap.dipakai += 1
+        else:
+            per.setdefault(e["file"], {})[e["path"]] = e
     semua_budaya = SET.get("ue_semua_budaya", True)
     patch = {}                                             # (dir paks, mount, stem) -> {path: bytes}
     n = 0
+    utama = next((t for t in data if t.lower() == "game"), None) or next(iter(sorted(data)), None) if baru_kunci else None
     for target, info in data.items():
-        daftar = per.get(target)
-        if not daftar:
+        daftar = per.get(target) or ({} if target == utama else None)
+        if daftar is None:
             continue
         bud_sumber = ue_pilih_budaya(info)
         pilih = sorted(info["budaya"]) if semua_budaya else [bud_sumber]
@@ -571,8 +826,10 @@ def ue_inject(pr, entries, lap):
                                 lap.dipakai += 1
                     kb.append((k, kh, sh, t))
                 ns_baru.append((nn, nh, kb))
-            if not beda:
+            if not beda and target != utama:
                 continue
+            if target == utama:                            # teks aset ditambahkan ke tabel yang sudah ada (bentuk 1: hash dihitung engine)
+                ns_baru, lr = _ue_gabung_ns(ns_baru, baru_kunci), dict(lr, versi=1)
             lr["ns"] = ns_baru
             b = ue_locres_tulis(lr)
             if s["jenis"] == "lepas":
@@ -583,13 +840,144 @@ def ue_inject(pr, entries, lap):
                 stem = re.sub(r"(?i)_p$", "", stem)
                 patch.setdefault((d, s["mount"], stem), {})[s["path"]] = b
             n += 1
+    if baru_kunci and utama is None:
+        n += _ue_locres_baru(pr, baru_kunci, patch)
+    n += _ue_inject_str(pr, per_str, lap, patch)
     for (d, mount, stem), berkas in patch.items():
         out = os.path.join(pr.root, *d.split("/"), f"{stem}_OCT_P.pak") if d else os.path.join(pr.root, f"{stem}_OCT_P.pak")
         ue_pak_tulis(out, mount, berkas)
         pr.catat_baru(out)
-        print(f"  Patch pak dibuat: {os.path.relpath(out, pr.root)} ({len(berkas)} locres)")
+        print(f"  Patch pak dibuat: {os.path.relpath(out, pr.root)} ({len(berkas)} file)")
         if any(f.lower().endswith(".sig") for f in os.listdir(os.path.dirname(out))):
             print("  [!] Game ini memakai tanda tangan pak (.sig). Bila teks tidak berubah, game menolak pak tambahan.")
     return n
 
 
+def _ue_gabung_ns(ns_lama, baru):
+    """Kunci baru masuk ke namespace-nya; kunci yang sudah ada tidak digandakan."""
+    ns = [(nn, nh, list(k)) for nn, nh, k in ns_lama]
+    peta = {nn: k for nn, _, k in ns}
+    for nn, ks in baru.items():
+        if nn not in peta:
+            peta[nn] = []
+            ns.append((nn, 0, peta[nn]))
+        ada = {k[0] for k in peta[nn]}
+        peta[nn] += [k for k in ks if k[0] not in ada]
+    return ns
+
+
+def _ue_tempat_pak(pr):
+    """-> (folder relatif, stem) pak utama game, atau None bila game tanpa .pak (Content lepas)."""
+    c = []
+    for akar, f in _ue_jalan(pr.root):
+        fl = f.lower()
+        if fl.endswith((".pak", ".pak.octref")) and "_oct" not in fl:
+            p = os.path.join(akar, f)
+            c.append((fl.startswith("pakchunk0"), os.path.getsize(p), os.path.relpath(akar, pr.root).replace(os.sep, "/"),
+                      re.sub(r"(?i)(_p)?\.pak(\.octref)?$", "", f)))
+    return ("" if max(c)[2] == "." else max(c)[2], max(c)[3]) if c else None
+
+
+def _ue_nama_proyek(pr):
+    """Folder proyek ("MyGame" di MyGame/Content/...), dari isi pak atau dari folder game."""
+    if getattr(pr, "ue_proyek", ""):
+        return pr.ue_proyek
+    c = Counter()
+    for rel, jenis, mount, isi, _, _ in _ue_wadah_isi(pr):
+        for path in isi:
+            m = re.match(r"(?:\.\./)*([^/]+)/Content/", (mount or "").replace("../../../", "") + path)
+            if m and m.group(1) != "Engine":
+                c[m.group(1)] += 1
+    if c:
+        return c.most_common(1)[0][0]
+    for akar, _ in _ue_jalan(pr.root):
+        b = os.path.relpath(akar, pr.root).replace(os.sep, "/").split("/")
+        if "Content" in b and b.index("Content") > 0:
+            return b[b.index("Content") - 1]
+    return ""
+
+
+def _ue_locres_baru(pr, baru, patch):
+    """Game tanpa .locres: tabel baru untuk bahasa yang biasa aktif. Engine memuat semua Localization/Game/<bahasa>/*.locres."""
+    proyek = _ue_nama_proyek(pr)
+    if not proyek:
+        print("  [!] Nama proyek Unreal tidak ditemukan; teks aset tidak bisa dimasukkan.")
+        return 0
+    b = ue_locres_tulis({"versi": 1, "ns": _ue_gabung_ns([], baru)})
+    kultur = list(dict.fromkeys(["en", UE_BAHASA.get(SET.get("bahasa_sumber")) or "en", "id"]))
+    t = _ue_tempat_pak(pr)
+    for k in kultur:
+        path = f"{proyek}/Content/Localization/Game/{k}/Game.locres"
+        if t:
+            patch.setdefault((t[0], "../../../", t[1]), {})[path] = b
+        else:
+            c = next((a for a, _ in _ue_jalan(pr.root) if os.path.basename(a) == "Content"), None) or os.path.join(pr.root, proyek, "Content")
+            p = os.path.join(c, "Localization", "Game", k, "Game.locres")
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            tulis_atomik(p, b)
+            pr.catat_baru(p)
+    return len(kultur)
+
+
+def _ue_inject_str(pr, per_str, lap, patch):
+    """FString di aset: aset ditulis ulang utuh (kepala + data) ke pak patch, atau di tempat bila asetnya lepas."""
+    n = 0
+    if not per_str:
+        return 0
+    for rel, jenis, mount, isi, baca, _ in _ue_wadah_isi(pr):
+        for path in [f.split("::", 1)[1] for f in per_str if f.split("::", 1)[0] == rel]:
+            es = per_str[f"{rel}::{path}"]
+            try:
+                kep = baca(path)
+                aset = UeAset(kep)
+                ux = re.sub(r"(?i)\.(uasset|umap)$", ".uexp", path)
+                pisah = ux in isi
+                data = baca(ux) if pisah else kep[aset.kepala:]
+                kep = kep if pisah else kep[:aset.kepala]
+                tutup = [(x[3], x[4]) for x in ue_teks_ftext(data)]
+                ganti, dipakai = {}, []
+                for e in es:
+                    tl = terjemahan_valid(e, KODE_UE, lap)
+                    if tl is None:
+                        continue
+                    i, a = (int(x) for x in e["path"].split("/")[1:])
+                    ada = ganti.setdefault(i, {"_": None})
+                    if ada["_"] is None:
+                        ls = ue_str_mentah(aset, data, i, tutup) if aset.unversioned or not aset.bernama and not _ue_bertag(aset, data, i) else ue_str_bernama(aset, data, i)
+                        ada["_"] = {x[1]: x for x in ls}
+                    x = ada["_"].get(a)
+                    if not x or x[3] != e["original"]:
+                        lap.lewati(e, "isi aset berubah (ekstrak ulang)")
+                        continue
+                    ada[a] = (x[2], tl, x[4])
+                    dipakai.append((i, a, tl))
+                ganti = {i: {k: v for k, v in g.items() if k != "_"} for i, g in ganti.items()}
+                if not dipakai:
+                    continue
+                k2, d2 = ue_aset_ganti(kep, data, ganti)
+                cek, geser = UeAset(k2), 0
+                if len(d2) + cek.kepala < max(x["offset"] + x["ukuran"] for x in cek.ekspor):
+                    raise ValueError("ukuran aset baru tidak cocok")
+                for i, a, tl in sorted(dipakai, key=lambda x: x[1]):
+                    s = ue_fstr_di(d2, a + geser)
+                    if not s or s[0] != tl:
+                        raise ValueError("teks baru tidak terbaca ulang")
+                    geser += len(_ue_fstr(tl)) - (ganti[i][a][0] - a)
+            except (ValueError, struct.error, IndexError, KeyError, OSError, zlib.error) as ex:
+                for e in es:
+                    lap.lewati(e, f"aset gagal ditulis ulang ({str(ex)[:60]}) -> asli dipakai")
+                continue
+            berkas = {path: k2, ux: d2} if pisah else {path: k2 + d2}
+            if jenis == "lepas":
+                for q, b in berkas.items():
+                    p = os.path.join(pr.root, *q.split("/"))
+                    pr.cadangkan(p)
+                    tulis_atomik(p, b)
+            else:
+                d, stem = os.path.dirname(rel.replace(".octref", "")), re.sub(r"(?i)(_p)?\.pak(\.octref)?$", "", os.path.basename(rel))
+                patch.setdefault((d, mount, stem), {}).update(berkas)
+            lap.dipakai += len(dipakai)
+            n += 1
+        if jenis == "ucas":
+            continue
+    return n

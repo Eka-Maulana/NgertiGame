@@ -529,7 +529,7 @@ def perbarui_integritas_umum(pr):
 
 # ---------- pembaca isi arsip per engine (peta cakupan) & uji kemas ulang per engine ----------
 EKS_TEKS_KIRI = (".ks", ".tjs", ".csv", ".txt", ".ini", ".asd", ".func", ".sli")
-EKS_TEKS_UE = (".locres", ".uasset", ".json", ".csv", ".txt", ".ini", ".umap")
+EKS_TEKS_UE = (".xml", ".tsv", ".locres", ".uasset", ".json", ".csv", ".txt", ".ini", ".umap")
 ARSIP_MAKS_ENTRI = 20000
 
 

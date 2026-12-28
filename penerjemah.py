@@ -77,6 +77,7 @@ BAGIAN = (
     "vn_twine",
     "rpgm_2000_2003",
     "wolf_rpg",
+    "unreal_aset",
     "unreal",
     "gamemaker",
     "daftar_engine_vn",
