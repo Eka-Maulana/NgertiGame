@@ -414,7 +414,7 @@ def gd_pakai_string(tok, banding=None):
             hasil = _gd_sasaran(tok, awal, i, fungsi)
         out.append(hasil + (i, tempat))
     # "name" di kamus yang juga punya uraian = nama barang, dinilai terpisah dari "name" pembicara
-    return [(i, "benda" if c == "kunci" and nama_benda(nm, kunci_kamus.get(t, ()), ["Benda"]) else c, nm, t) for c, nm, i, t in out]
+    return [(i, "benda" if c == "kunci" and nama_benda(nm, kunci_kamus.get(t, ()), ["Lampu", "Perahu"]) else c, nm, t) for c, nm, i, t in out]
 
 
 def _gd_sasaran(tok, awal, i, fungsi):

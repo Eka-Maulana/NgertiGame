@@ -849,6 +849,8 @@ def wadah_tampil(kunci, nilai):
     berbentuk kalimat ("Follow the road")."""
     v = [str(x) for x in nilai if str(x or "").strip()]
     if nilai_wadah(kunci, v)[0]:
+        if set(token_kunci(kunci)[-1:]) & _KATA_URAIAN and len(set(v)) < 3 and not any(kuat_teks(x) == 2 for x in v):
+            return False                                     # "meta_info": "Player Spawn Point A" - uraian mestinya kalimat
         return not all(_RE_CATATAN_DEV.match(x) for x in v)
     if v and jenis_kunci(kunci) == "orang" and sum(1 for x in v if kuat_teks(x) == 2 and _RE_TANDA_AS.search(x)) >= 0.6 * len(v):
         return True                                          # "papanNama" berisi "Welcome to the corner bakery!": bukan nama orang

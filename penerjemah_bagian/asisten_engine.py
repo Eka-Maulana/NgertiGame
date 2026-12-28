@@ -237,7 +237,7 @@ def nama_benda(kunci, saudara, nilai):
     if not t or t[-1] not in ("name", "nama", "title", "label") or not any(set(token_kunci(x)[-1:]) & _KATA_URAIAN for x in saudara):
         return False
     v = [x for x in nilai if x.strip()]
-    return bool(v) and len(set(v)) >= 0.7 * len(v) and sum(1 for x in v if kuat_teks(x)) >= 0.9 * len(v)
+    return len(set(v)) >= 2 and len(set(v)) >= 0.7 * len(v) and sum(1 for x in v if kuat_teks(x)) >= 0.9 * len(v)
 
 
 def _lepas_json(teks):
