@@ -63,6 +63,20 @@ init -999 python:
 
         if _tl_ui:
             config.replace_text = _tl_ganti
+            # Teks berisi [variabel] atau {tag} ditukar utuh sebelum nilainya diisi, di tempat yang sama dengan terjemahan resmi Ren'Py.
+            try:
+                _tl_prev_ts = renpy.translation.translate_string
+
+                def _tl_string(s, *a, **k):
+                    try:
+                        n = _tl_ui.get(s)
+                    except Exception:
+                        n = None
+                    return n if n is not None else _tl_prev_ts(s, *a, **k)
+
+                renpy.translation.translate_string = _tl_string
+            except Exception:
+                pass
 
     try:
         _tl_pasang()
@@ -362,16 +376,18 @@ class _Stub(object):
                     ada_dict = True
             if not ada_dict:
                 self.__dict__["_state"] = st
+                if type(self).__name__ == "PyCode" and len(st) >= 4:
+                    self.__dict__["source"] = st[1]         # (versi, sumber, letak, mode, ...)
         else:
             self.__dict__["_state"] = st
 
 
 def _reconstructor_stub(cls, base=None, state=None):
-    return cls.__new__(cls)
+    return cls(state) if cls is _PyExprTeks else cls.__new__(cls)
 
 
 def _newobj_stub(cls, *a):
-    return cls.__new__(cls)
+    return cls(*a) if cls is _PyExprTeks else cls.__new__(cls)
 
 
 class _DictPickle(dict):
@@ -393,8 +409,19 @@ class _DictPickle(dict):
             self.update(st)
 
 
+class _PyExprTeks(str):
+    """renpy.ast.PyExpr: potongan kode Python (str) dengan nama file dan baris. Isinya dipertahankan sebagai teks biasa."""
+
+    def __new__(cls, s="", *a, **k):
+        return str.__new__(cls, s.decode("utf-8", "replace") if isinstance(s, bytes) else s if isinstance(s, str) else "")
+
+    def __setstate__(self, st):
+        pass
+
+
 class _UnpickleRenpy(pickle.Unpickler):
     _cache = {}
+    _pyexpr_teks = True
     _aman = {"set": set, "frozenset": frozenset, "object": object, "list": list, "dict": dict, "tuple": tuple,
              "str": str, "unicode": str, "int": int, "long": int, "float": float, "bool": bool, "bytes": bytes,
              "complex": complex, "slice": slice, "bytearray": bytearray}
@@ -419,6 +446,8 @@ class _UnpickleRenpy(pickle.Unpickler):
                 return _newobj_stub
         if module == "_codecs" and name == "encode":
             return _codecs_encode
+        if name == "PyExpr" and self._pyexpr_teks:
+            return _PyExprTeks
         if module == "sets":
             return set
         if module == "collections" and name in ("OrderedDict", "defaultdict"):
@@ -502,14 +531,15 @@ def rpy_literal(src):
 
 
 def rpy_layak_ui(t):
-    """Teks UI yang aman ditukar utuh: bukan interpolasi [..], bukan nama berkas/jalur."""
-    if not t or not layak_teks(t) or "[" in t:
+    """Teks UI yang ditukar utuh (sebelum [..] diisi): ada huruf di luar [..]/{..}, bukan nama berkas/jalur."""
+    if not t or not layak_teks(KODE_RENPY.sub("", t)):
         return False
-    return not re.search(r"[/\\]|\.(?:png|jpe?g|webp|ogg|mp3|wav|opus|ttf|otf|rpy|webm|mp4)$", t, re.I)
+    return not re.search(r"^[^\s\[{]*[/\\][^\s\]}]*$|\.(?:png|jpe?g|webp|ogg|mp3|wav|opus|ttf|otf|rpy|webm|mp4)$", t, re.I)
 
 
 RE_RPY_UI = (
     (re.compile(r"\bCharacter\s*\(\s*(?:_\(\s*)?(" + RPY_STR + ")"), "nama"),
+    (re.compile(r"(?:^|[\n;:])\s*show\s+(?:screen\s+\w+\s*\(\s*|text\s+)(?:_\(\s*)?(" + RPY_STR + ")"), "menu"),
     (re.compile(r"\brenpy\.notify\s*\(\s*(?:_\(\s*)?(" + RPY_STR + ")"), "sistem"),
     (re.compile(r"(?<![\w.])__?\(\s*(" + RPY_STR + r")\s*\)"), "menu"),
 )
@@ -566,7 +596,7 @@ def rpyc_kumpulkan_ui(root, nama, hasil):
             if kelas == "SLDisplayable":
                 nm = getattr(d.get("displayable"), "__name__", "")
                 pos = d.get("positional") or []
-                if nm in RPY_SL_TEKS and pos:
+                if (nm in RPY_SL_TEKS or d.get("name") in ("text", "textbutton", "label")) and pos:
                     t = rpy_literal(_s(pos[0]) or "")
                     if t is not None:
                         tambah(t, "menu")
@@ -799,29 +829,47 @@ def rpy_wadah_rpyc(root):
 
 
 def rpy_potong_tampil(t):
-    """Teks yang ditukar Ren'Py per potongan (config.replace_text dipanggil di antara tag {..}); yang berisi [..] sudah
-    terisi nilainya saat tampil, jadi tidak bisa dicocokkan."""
+    """Potongan di antara tag {..} (config.replace_text dipanggil per potongan). Dipakai untuk menilai isi wadah."""
     if "[" in t.replace("[[", ""):
         return []
     return [x for x in re.split(r"\{[^{}\n]*\}", t) if x.strip() and HURUF.search(x)]
 
 
-def rpy_tambah_wadah(hasil, nama, wadah):
-    """Tambahkan entri untuk wadah yang dipilih resep (asisten_rpy)."""
-    mau = {f"{k}:{n}" for k, ns in (SET.get("asisten_rpy") or {}).items() for n in ns}
+def rpy_pilih_wadah(semua):
+    """semua: {kunci_wadah: [nilai]} dari seluruh skrip game. -> himpunan kunci yang isinya jelas tampil ke pemain.
+    Salah ambil tidak merusak game (teks hanya ditukar saat tampil), tetapi membuang kuota terjemahan."""
+    out, saudara = set(), {k.split(":", 1)[1] for k in semua if k.startswith("kunci:")}
+    for k, v in semua.items():
+        jk, nm = k.split(":", 1)
+        if jk == "blok":
+            out.add(k)
+            continue
+        polos = [KODE_RENPY.sub(" ", x) for x in v]
+        nama = nm.split(".")[-1]
+        if terima_wadah({"resep": "rpy_fungsi", "nama": nama, "nilai": polos})[0] == "ambil" or \
+                jk == "kunci" and nama_benda(nama, saudara, polos):
+            out.add(k)
+        elif jk == "layar" and any(kuat_teks(x) for x in polos):
+            out.add(k)
+        elif jk in ("var", "panggil", "arg", "isi") and jenis_kunci(nama) not in ("kode", "orang") and polos and \
+                all(kuat_teks(x) == 2 and re.search(r"[.!?…。！？][\"'”’)]*$", x.strip()) for x in polos):
+            out.add(k)
+    return out
+
+
+def rpy_tambah_wadah(hasil, nama, wadah, lokal=()):
+    """Tambahkan entri untuk wadah yang dipilih (rpy_pilih_wadah atau resep asisten_rpy)."""
+    mau = {f"{k}:{n}" for k, ns in (SET.get("asisten_rpy") or {}).items() for n in ns} | set(lokal)
     sudah, k = {e["original"] for e in hasil}, 0
     for kunci, v, no in wadah:
         if kunci not in mau:
             continue
-        if kunci.startswith("blok:"):
-            potong, jenis = [v], "dialog"
-        else:
-            potong, jenis = (rpy_potong_tampil(v) if kuat_teks(v) else []), "sistem"
-        for p in potong:
-            if p not in sudah:
-                sudah.add(p)
-                hasil.append(entri(nama, f"L{no}w{k}", p, jenis))
-                k += 1
+        jenis = "dialog" if kunci.startswith("blok:") else "sistem"
+        if v in sudah or jenis == "sistem" and not (kuat_teks(KODE_RENPY.sub(" ", v)) and rpy_layak_ui(v)):
+            continue
+        sudah.add(v)
+        hasil.append(entri(nama, f"L{no}w{k}", v, jenis))
+        k += 1
 
 
 # ---------- penyusun ----------
@@ -856,12 +904,18 @@ def renpy_skrip(pr):
                 p = os.path.join(tujuan, *rel.split("/"))
                 tambah(rel, p, "rpyc" if rel.lower().endswith("c") else "rpy", 1 if rel.lower().endswith("c") else 3)
         except Exception as e:
-            print(f"[SKIP] arsip {os.path.basename(a)}: {e}")
+            try:
+                b = contoh_berkas(a)
+                acak = tampak_acak(b[len(b) - 16384:] if len(b) > 32768 else b[64:])
+            except OSError:
+                acak = False
+            catat_tak_terbaca(pr, os.path.basename(a), "terkunci" if acak and not b.startswith(b"RPA-") or "tidak dikenal" in str(e) and acak else "rusak",
+                              "daftar isi arsipnya diacak pembuat game" if acak else f"arsipnya tidak utuh ({str(e)[:80]})", "skrip di dalam arsip itu")
     return sorted(((v[1], v[2], v[3]) for v in ada.values()), key=lambda x: x[0].lower())
 
 
 def renpy_ekstrak(pr):
-    entries, gagal = [], 0
+    entries, gagal, isi, semua = [], 0, [], {}
     for rel, path, jenis in renpy_skrip(pr):
         nama = rel
         try:
@@ -871,22 +925,43 @@ def renpy_ekstrak(pr):
                 hasil = []
                 rpyc_kumpulkan(stmts, nama, hasil, set())
                 rpyc_kumpulkan_ui(stmts, nama, hasil)
-                if SET.get("asisten_rpy"):
-                    rpy_tambah_wadah(hasil, nama, rpy_wadah_rpyc(stmts))
+                wadah = rpy_wadah_rpyc(stmts)
             else:
                 sumber = _baca(path, encoding="utf-8-sig", errors="replace")
                 hasil = rpy_ekstrak_teks(sumber, nama)
-                if SET.get("asisten_rpy"):
-                    rpy_tambah_wadah(hasil, nama, rpy_wadah_teks(sumber))
+                wadah = rpy_wadah_teks(sumber)
         except Exception as e:
-            print(f"[SKIP] {rel}: {e.__class__.__name__}: {str(e)[:80]}")
+            renpy_catat_gagal(pr, rel, path, e)
             gagal += 1
             continue
+        isi.append((nama, hasil, wadah))
+        if SET.get("rpy_pilah_lokal", True) and not _RE_RPY_BAWAAN.search(rel):
+            for k, v, _ in wadah:
+                semua.setdefault(k, []).append(v)
+    lokal = rpy_pilih_wadah(semua) if semua else ()
+    for nama, hasil, wadah in isi:
+        rpy_tambah_wadah(hasil, nama, wadah, () if _RE_RPY_BAWAAN.search(nama) else lokal)
         entries += hasil
-    if gagal:
+    if gagal and not getattr(pr, "tak_terbaca", None):
         print(f"[Info] {gagal} skrip gagal dibaca. Bila game hanya berisi .rpyc yang tidak terbaca, "
               f"dekompilasi dulu dengan unrpyc lalu ekstrak lagi.")
     return entries
+
+
+def renpy_catat_gagal(pr, rel, path, ex):
+    """Skrip yang tidak bisa dibaca: terkunci (isinya diacak pembuat game), rusak/terpotong, atau format baru."""
+    try:
+        b = contoh_berkas(path)
+    except OSError:
+        b = b""
+    jenis, ket = nilai_tak_dikenal(b[:64], b)
+    if b[:10] == b"RENPY RPC2":
+        # kepalanya resmi tetapi isinya bukan zlib/pickle Ren'Py: diacak; zlib yang putus di tengah: rusak
+        rusak = isinstance(ex, zlib.error) and "incomplete" in str(ex) or isinstance(ex, (struct.error, EOFError))
+        jenis, ket = ("rusak", "isinya terpotong") if rusak else ("terkunci", "isi skripnya diacak pembuat game")
+    elif jenis in ("lain", "teks", "kosong", "media"):
+        jenis, ket = ("rusak", ket) if jenis == "kosong" else ("baru", f"bukan .rpyc yang dikenal ({ex.__class__.__name__})")
+    catat_tak_terbaca(pr, rel, jenis, ket, "dialog di skrip itu")
 
 
 def renpy_inject(pr, entries, lap):
@@ -934,6 +1009,7 @@ class _RekStub(_Stub):
 
 class _UnpickleRek(_UnpickleRenpy):
     _cache = {}
+    _pyexpr_teks = False
 
     def _stub(self, module, name):
         k = (module, name)

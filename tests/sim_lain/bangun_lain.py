@@ -476,3 +476,151 @@ def rgss_baca(g):
                 for i, x in enumerate(open(p, "rb").read().decode("utf-8-sig", "replace").split("\n")):
                     out[f"{os.path.relpath(p, g)}/{i}"] = x
     return out
+
+
+# ---------------------------------------------------------------- Ren'Py (dikompilasi dan dijalankan Ren'Py asli)
+RENPY = "/usr/games/renpy"
+
+
+def rpa_tulis(path, files, versi="3.0", kunci=0xDEADBEEF, awalan=b""):
+    import pickle
+    kep = {"3.0": b"RPA-3.0 %016x %08x\n", "2.0": b"RPA-2.0 %016x\n", "3.2": b"RPA-3.2 %016x 0000000a %08x\n"}[versi]
+    n = len(kep % ((0, 0) if versi != "2.0" else (0,)))
+    if versi == "2.0":
+        kunci = 0
+    pos, badan, idx = n, bytearray(), {}
+    for k, b in files.items():
+        badan += b"Made with Ren'Py."
+        pos += 17
+        idx[k] = [(pos ^ kunci, len(b) ^ kunci, "")] if versi != "2.0" else [(pos, len(b))]
+        badan += b
+        pos += len(b)
+    with open(path, "wb") as f:
+        f.write((kep % ((pos, kunci) if versi != "2.0" else (pos,))) + badan + zlib.compress(pickle.dumps(idx, 2)))
+
+
+class GameRenpy:
+    OPSI = '''define config.name = _("Harbor of Lanterns")
+define config.version = "1.0"
+define config.save_directory = "uji_kota-1"
+define config.window_title = "Harbor of Lanterns"
+define config.has_sound = False
+define config.has_music = False
+define config.has_voice = False
+define config.performance_test = False
+define config.gl2 = False
+init python:
+    config.keymap["director"] = []
+'''
+
+    def __init__(self):
+        self.c, self.rpy, self.lain = Catat(), {}, {}
+        self.layar, self.kode = [], []
+
+    def file(self, nama, isi, benar=(), salah=()):
+        self.rpy[nama] = isi
+        self.c.t(list(benar)), self.c.k(list(salah))
+
+    def hasil(self, g, bentuk="rpy", rpa="3.0", **op):
+        """bentuk: rpy | rpyc | rpa (hanya .rpyc) | rpa+rpy"""
+        import shutil
+        if not os.path.exists(RENPY):
+            return None
+        d = os.path.join(g, "game")
+        for k, v in dict({"options.rpy": self.OPSI}, **self.rpy).items():
+            tulis(d, k, v)
+        for k, v in self.lain.items():
+            tulis(d, k, v)
+        tulis(g, "renpy/vc_version.py", "version = u'8.1.3.23091805'\nofficial = True\n")
+        self.jalankan(g, {}, cek=False)
+        buang = [".rpyc"] if bentuk == "rpy" else [".rpy"]
+        for r, _, fs in os.walk(d):
+            for f in fs:
+                if os.path.splitext(f)[1] in buang:
+                    os.remove(os.path.join(r, f))
+        for x in ("cache", "saves"):
+            shutil.rmtree(os.path.join(d, x), ignore_errors=True)
+        asal = self.jalankan(g, {})["tampil"]
+        if bentuk.startswith("rpa"):
+            isi = {}
+            for r, _, fs in os.walk(d):
+                for f in fs:
+                    p = os.path.join(r, f)
+                    isi[os.path.relpath(p, d).replace(os.sep, "/")] = open(p, "rb").read()
+                    os.remove(p)
+            for r, ds, fs in os.walk(d, topdown=False):
+                if r != d:
+                    os.rmdir(r)
+            rpa_tulis(os.path.join(d, "archive.rpa"), isi, rpa)
+        if getattr(self, "sesudah", None):
+            self.sesudah(d)
+
+        def periksa(g2, peta, tl_benar):
+            h = {"tl": len(tl_benar), "masuk": 0, "rusak": []}
+            try:
+                x = self.jalankan(g2, {k: sorted(v) for k, v in peta.items()})
+            except Exception as ex:
+                h["rusak"].append(str(ex)[-400:])
+                return h
+            harap, masuk = x["harap"], set()
+            for lt, a in asal.items():
+                b = x["tampil"].get(lt)
+                if b == a:
+                    continue
+                if b in harap.get(a, ()):
+                    masuk.add(a)
+                else:
+                    p = {rapat(k): {rapat(y) for y in v} for k, v in harap.items() if k.strip()}
+                    ok, pakai = tukar(rapat(a), p)
+                    if b is not None and rapat(b) in ok:
+                        masuk |= {k for k in harap if rapat(k) in pakai}
+                    else:
+                        h["rusak"].append(f"{lt}: {a[:70]!r} -> {str(b)[:90]!r}")
+            ada = {rapat(v) for v in asal.values()}
+            polos = {k: rapat(re.sub(r"\{[^{}]*\}", "", k)) for k in tl_benar}
+            tampak = {}
+            for k in tl_benar:
+                a = next((o for o in harap if set(harap[o]) and self._sama(o, k)), None)
+                tampak[k] = a
+            h["belum"] = [k for k, a in tampak.items() if not (a in masuk)]
+            h["masuk"] = len(tl_benar) - len(h["belum"])
+            return h
+        return self.c.hasil(periksa, **op)
+
+    @staticmethod
+    def _sama(tampil, kunci):
+        """Teks tampil berasal dari kunci ini? [..] sudah terisi nilainya, {..} hilang."""
+        pola = re.escape(re.sub(r"\{[^{}]*\}", "", kunci).replace("[[", "\x01").replace("%%", "%"))
+        pola = re.sub(r"\\\[.*?\\\]", ".*?", pola).replace("\x01", r"\[")
+        return re.fullmatch(pola, tampil, re.S) is not None
+
+    def jalankan(self, g, peta, cek=True):
+        import shutil
+        import tempfile
+        t = tempfile.mkdtemp()
+        g2 = os.path.join(t, "g")
+        shutil.copytree(g, g2)
+        shutil.rmtree(os.path.join(g2, "renpy"), ignore_errors=True)
+        hs = os.path.join(t, "h.json")
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "zz_uji.txt"), encoding="utf-8").read()
+        kep = f"init -1500 python:\n    import json as _uji_json\n    config.label_overrides['_gl_test'] = 'uji_kosong'\n    UJI_LAYAR = {self.layar!r}\n    UJI_KODE = {self.kode!r}\n    UJI_HASIL = {hs!r}\n    UJI_PETA = _uji_json.loads({json.dumps(peta)!r})\n\n"
+        env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", RENPY_RENDERER="sw", RENPY_LESS_UPDATES="1", HOME=t, RENPY_LESS_MOUSE="1")
+        try:
+            tulis(g2, "game/zz_uji.rpy", kep.replace("    UJI_LAYAR", f"    UJI_KOMPILASI = {not cek}\n    UJI_LAYAR", 1) + src)
+            r = subprocess.run(["/usr/bin/python3.12", RENPY, g2, "--savedir", os.path.join(t, "s")], capture_output=True, text=True, env=env, timeout=60)
+            if not os.path.exists(hs):
+                tb = ""
+                for f in ("traceback.txt", "errors.txt", "log.txt"):
+                    p = os.path.join(g2, f)
+                    if os.path.exists(p):
+                        tb += open(p, encoding="utf-8", errors="replace").read()[-900:]
+                raise RuntimeError("Ren'Py: " + r.stdout[-500:] + r.stderr[-900:] + tb)
+            if cek:
+                return json.load(open(hs, encoding="utf-8"))
+            for r_, _, fs in os.walk(os.path.join(g2, "game")):
+                for f in fs:
+                    if f.endswith(".rpyc") and not f.startswith("zz_uji"):
+                        p = os.path.join(r_, f)
+                        shutil.copy(p, os.path.join(g, os.path.relpath(p, g2)))
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
