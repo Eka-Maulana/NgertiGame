@@ -536,7 +536,10 @@ def ganti_menyimpang(es, tokoh=()):
             for n in (a, l):
                 if n and n != "=":
                     harap[n] = k[0]
-    out = set()
+    # 俺/僕/あたし/나 (santai) diterjemahkan 'saya': ditandai di prompt pengecek juga (dulu hanya ikut dipilih, model
+    # pemeriksa lemah tetap melewatkannya)
+    out = {i for i, e in enumerate(es) if e.get("kind") == "dialog" and _RE_KG_SANTAI.search(e.get("original") or "")
+           and re.search(r"(?i)\bsaya\b", e.get("translation") or "")}
     for p, xs in pakai.items():
         hit = Counter(k for _i, k in xs)
         utama, n = hit.most_common(1)[0]
