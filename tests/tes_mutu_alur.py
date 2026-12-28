@@ -140,4 +140,14 @@ u = P.unit_cek(es, True)
 dibaca = {i for _k, ids in u for i in ids}
 assert 10 in dibaca and len(dibaca) >= 10, sorted(dibaca)
 ok("cek selektif: sampel minimum 20% dialog + baris idiom")
+# 10. idiom/peribahasa & sebutan: makna dikirim ke AI; adegan ramai: kandidat lawan bicara; ejaan julukan
+bi = P.blok_idiom("急がば回れって言うだろ。坊主、行くぞ。")
+assert "急がば回れ = biar lambat asal selamat" in bi and "坊主 = " in bi, bi
+assert P.blok_idiom("식은 죽 먹기지!") and P.blok_idiom("真是对牛弹琴。") and not P.blok_idiom("おはよう。")
+assert P.blok_idiom("一触即発だ！")                    # 4 huruf Han berdiri sendiri: instruksi umum tetap dikirim
+es = [{"file": "a", "kind": "dialog", "pembicara": p, "original": "…"} for p in ["C", "D", "A", "E", "F"]]
+assert P.lawan_bicara(es, 2) is None and P.keterangan_lawan(es, 2).startswith(" (mungkin ke ")
+assert not P.ejaan_nama_wajar("ゲンじい", "Genji") and P.ejaan_nama_wajar("ゲンじい", "Kakek Gen")
+assert P.ejaan_nama_wajar("ゲンじい", "Gen-jii") and P.ejaan_nama_wajar("リン", "Rin")
+ok("idiom & sebutan bermakna, kandidat lawan bicara di adegan ramai, ejaan julukan tidak dikunci keliru")
 print("LULUS tes_mutu_alur")

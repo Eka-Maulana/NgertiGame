@@ -182,6 +182,23 @@ def profil_tokoh_simpan(pr, cerita, daftar):
 _AWAL, _AKHIR = "# >>> otomatis dari analisis cerita (boleh diedit; baris di luar blok ini tidak disentuh)", "# <<< akhir blok analisis"
 
 
+# sebutan kekerabatan/julukan di belakang nama (ゲンじい = Kakek Gen / Gen-jii): ejaan yang meleburkannya ke nama
+# ("Genji") mengubah tokoh, jadi tidak dikunci (AI memilih sesuai konteks tiap baris)
+_SUF_KERABAT = re.compile(r"(?:じい|じいちゃん|じいさん|爺|爺さん|ばあ|ばあちゃん|ばあさん|婆|にい|にいちゃん|兄|兄ちゃん|"
+                          r"ねえ|ねえちゃん|姉|姉ちゃん|おじ|おば|叔父|叔母|先生|先輩|師匠|さん|様|ちゃん|くん|君)$")
+_KATA_KERABAT = re.compile(r"(?i)kakek|nenek|kak|abang|bang|paman|om|bibi|tante|guru|senpai|sensei|shishou|grandpa|"
+                           r"gramps|granny|grandma|old man|uncle|aunt|brother|sister|bro|sis|-|\s|jii|baa|nii|nee|"
+                           r"san|sama|chan|kun|dono")
+
+
+def ejaan_nama_wajar(asli, latin):
+    """False bila ejaan Latin analisis jelas meleburkan sebutan kekerabatan/julukan ke nama (ゲンじい -> 'Genji')."""
+    m = _SUF_KERABAT.search(asli or "")
+    if not m or m.start() == 0:
+        return True
+    return bool(_KATA_KERABAT.search(latin or ""))
+
+
 def tulis_istilah_tokoh(pr, tokoh):
     """Nama tokoh -> istilah wajib (terkunci). Menggantikan blok otomatis lama; istilah manual lain tidak disentuh."""
     f = file_istilah(pr)
@@ -194,7 +211,7 @@ def tulis_istilah_tokoh(pr, tokoh):
     hit.update(b.split("=", 1)[1].strip().lower() for b in teks.splitlines()
                if "=" in b and not b.lstrip().startswith("#") and b.split("=", 1)[1].strip())
     baris = [f"{a} = {a if l == '=' else l}" for a, l, _ in tokoh if a not in manual and len(a) >= 2 and "\n" not in a
-             and (l == "=" or hit[(l or "").strip().lower()] <= 1)]
+             and (l == "=" or (hit[(l or "").strip().lower()] <= 1 and ejaan_nama_wajar(a, l)))]
     if baris:
         teks = teks.rstrip("\n") + ("\n\n" if teks.strip() else "") + _AWAL + "\n" + "\n".join(baris) + "\n" + _AKHIR + "\n"
     with open(f, "w", encoding="utf-8") as fh:
