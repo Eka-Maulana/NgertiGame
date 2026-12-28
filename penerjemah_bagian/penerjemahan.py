@@ -741,7 +741,7 @@ def nama_tokoh(pr, entries=()):
     try:
         for a, l, _s in baca_ringkasan(pr)[1]:
             nama.add(a)
-            if l and l != "=":
+            if l and l != "=" and ejaan_nama_wajar(a, l):
                 nama.add(l)
     except Exception:
         catat_galat_diam()
@@ -1014,8 +1014,14 @@ def keterangan_lawan(entries, i):
         vokatif = lw in (e.get("original") or "")
         # >=3 tokoh di adegan: giliran A->B->A sering keliru (simulasi: ~46% salah) -> tebakan + kandidat
         if len(lain) >= 2 and not vokatif:
-            c = [lw] + [x for x in calon_lawan(entries, i) if x != lw]
-            return f" (ke {lw}?)" if len(c) < 2 else f" (ke {lw}? atau {'/'.join(c[1:3])})"
+            # yang menjawab di baris berikutnya lebih sering lawan bicaranya daripada pola giliran A->B->A
+            nx = next((entries[j].get("pembicara") for j in range(i + 1, min(len(entries), i + 3))
+                       if entries[j].get("file") == f and entries[j].get("kind") == "dialog"
+                       and entries[j].get("pembicara")), None)
+            tebak = nx if nx and nx != e.get("pembicara") else lw
+            c = [tebak] + [x for x in [lw] + calon_lawan(entries, i, 4) if x != tebak]
+            c = list(dict.fromkeys(c))
+            return f" (ke {tebak}?)" if len(c) < 2 else f" (ke {tebak}? atau {'/'.join(c[1:4])})"
         return f" (ke {lw})"
     c = calon_lawan(entries, i)
     return f" (mungkin ke {'/'.join(c)})" if len(c) >= 2 else ""
@@ -1974,11 +1980,11 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
     tam = next((v for k, v in ATURAN_SUMBER.items() if k in str(bahasa)), None) if "Jepang" not in str(bahasa) else None
     if tam:
         perintah += " " + tam[1 if tujuan_en() else 0].lstrip("- ")
-    perintah += (" Name + kinship/rank title (ゲンじい, 李师父, 钱掌柜, 민준 형): translate the title, keep the name "
-                 "(Old Man Gen / Grandpa Gen, Master Li, Shopkeeper Qian), never fuse it into one word (Genji)."
+    perintah += (" Name + kinship/rank title (タケばあ, 王老板, 지훈 형): translate the title, keep the name "
+                 "(Granny Take, Boss Wang, Big Bro Jihun), never fuse it into one word (Takeba)."
                  if tujuan_en() else
-                 " Nama + sebutan kekerabatan/jabatan (ゲンじい, 李师父, 钱掌柜, 민준 형): sebutannya diterjemahkan, namanya "
-                 "tetap (Kakek Gen, Guru Li, Juragan Qian, Bang Minjun); jangan dilebur jadi satu kata (Genji).")
+                 " Nama + sebutan kekerabatan/jabatan (タケばあ, 王老板, 지훈 형): sebutannya diterjemahkan, namanya tetap "
+                 "(Nenek Take, Bos Wang, Bang Jihun); jangan dilebur jadi satu kata (Takeba).")
     prompt = (perintah + f" Bahasa sumber: {bahasa}.\nBalas HANYA 'nomor|hasil', satu baris per nama.\n\n"
               + "\n".join(f"{k}|{n}" for k, n in enumerate(calon)))
     try:
@@ -1998,7 +2004,7 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
         baru.append((calon[int(m.group(1))], t))
     # ejaan yang bentrok dengan tokoh lain (di jawaban ini atau istilah yang sudah ada) tidak dikunci
     hit = Counter(t.lower() for _a, t in baru) + Counter(t.lower() for a, t in baca_istilah(pr) if a != t)
-    baru = [(a, ejaan_jp(a, ejaan_ko(a, t))) for a, t in baru]
+    baru = [(a, ejaan_jp(a, ejaan_ko(a, t), bahasa)) for a, t in baru]
     baru = [f"{a} = {t}" for a, t in baru if hit[t.lower()] <= 1 and ejaan_nama_wajar(a, t)]
     if not baru:
         return 0

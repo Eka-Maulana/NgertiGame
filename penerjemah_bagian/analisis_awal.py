@@ -98,6 +98,10 @@ def tokoh_relevan(teks, tokoh, pembicara=(), maks=12):
     for asli, latin, sisa in tokoh:
         if asli in teks or asli in pem:
             nama = asli if latin == "=" else latin
+            if latin != "=" and not ejaan_nama_wajar(asli, latin):
+                # ejaan analisis meleburkan sebutan ke nama (ゲンじい -> Genji): jangan disalin AI ke dialog/kotak nama
+                ms = makna_sebutan(asli)
+                nama = ms or "(nama + sebutan: sebutannya diterjemahkan, nama tetap)"
             out.append(f"{asli} -> {nama}" + (f" | {sisa}" if sisa else "") + (" (nama tidak diubah)" if latin == "=" else ""))
             if len(out) >= maks:
                 break
@@ -300,11 +304,21 @@ _KUNREI = [("sy", "sh"), ("ty", "ch"), ("zy", "j"), ("tu", "tsu"), ("zi", "ji"),
            ("hu", "fu")]
 
 
-def ejaan_jp(asli, latin):
+def ejaan_jp(asli, latin, bahasa=None):
     """Nama Jepang: ejaan Kunrei (Syouta, Kenzi) -> Hepburn; nama kana yang ejaannya tidak cocok walau dilonggarkan
     (ショウ -> 'Show') diganti Hepburn. Nama kanji tidak bisa dibaca di sini (bacaannya beragam). -> ejaan dipakai."""
     if not latin or not re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", asli or ""):
         return latin
+    # nama berhuruf Han saja bisa Mandarin (胖虎 = Pang Hu, pinyin memang memakai hu/zi/si): Kunrei->Hepburn hanya
+    # untuk nama berkana atau game berbahasa sumber Jepang
+    if not re.search(r"[\u3040-\u30ff]", asli):
+        sumber = str(bahasa or SET.get("bahasa_sumber") or "")
+        if sumber and "Jepang" not in sumber and sumber.lower() != "otomatis":
+            return latin
+        # bahasa tidak diketahui: nama Han berejaan pinyin (marga + nama dipisah spasi, zh/x/q/-ang/-ong/-ian...) = Mandarin
+        if sumber.lower() in ("", "otomatis") and re.search(
+                r"(?i)\s|zh|x|q|ü|ao\b|[ae]ng\b|ong\b|ian|iu\b|uo|ui\b|ie\b|hs|ts'|\bch'|ung\b", latin):
+            return latin
     if re.search(r"[\uac00-\ud7a3]", asli) or not re.fullmatch(r"[A-Za-z][A-Za-z\- ]*", latin.strip()):
         return latin
     kana = romaji_kana(asli)

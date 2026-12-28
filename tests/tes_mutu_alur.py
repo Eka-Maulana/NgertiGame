@@ -171,6 +171,16 @@ assert P.ejaan_jp("翔太", "Syouta") == "Shouta" and P.ejaan_jp("健二", "Kenz
 assert P.ejaan_jp("美咲", "Misaki") == "Misaki" and P.ejaan_jp("リン", "Rin") == "Rin" and P.ejaan_jp("ミツキ", "Mitsuki") == "Mitsuki"
 assert P.ejaan_jp("アリス", "Alice") == "Alice" and P.ejaan_jp("アンドリュー", "Andrew") == "Andrew" and P.ejaan_jp("北斗", "Hokuto") == "Hokuto"
 assert P.blok_idiom("白银森林里有星之碎片", ["白银森林", "星之碎片"]) == ""
+P.SET["bahasa_sumber"] = "Mandarin"
+assert P.ejaan_jp("胖虎", "Pang Hu") == "Pang Hu" and P.ejaan_jp("阿花", "A Hua") == "A Hua"
+P.SET["bahasa_sumber"] = "otomatis"
+assert P.ejaan_jp("周婷", "Zhou Ting") == "Zhou Ting" and P.ejaan_jp("翔太", "Syouta") == "Shouta"
+assert P.ejaan_jp("胖虎", "Pang Hu", "Mandarin") == "Pang Hu"
+P.SET["bahasa_sumber"] = "Jepang"
+assert any("Genji" not in x for x in P.tokoh_relevan("ゲンじい", [("ゲンじい", "Genji", "laki-laki")]))
+es = [{"file": "a", "kind": "dialog", "pembicara": "リュウ", "original": "…", "translation": t}
+      for t in ["Saya pergi.", "Aku lapar.", "Gue tahu."]]
+assert P.ganti_menyimpang(es, [("リュウ", "Ryu", "laki-laki | gue-lo, kasar")]) == {0, 1}
 assert P.romaji_saja("提灯", "Chouchin") and P.romaji_saja("光苔", "Hikarigoke") and not P.romaji_saja("応援", "Dukungan")
 assert not P.romaji_saja("ゲン", "Gen", True) and not P.romaji_saja("回復薬", "Ramuan")
 assert P.makna_sebutan("할아버지") == "Kakek" and P.makna_sebutan("リン") is None

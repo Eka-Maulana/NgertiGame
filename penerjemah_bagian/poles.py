@@ -213,14 +213,18 @@ def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nam
         n_a, n_b = len(a.strip()), len(baru.strip())
         bebas = bool(saran and saran.get(i))         # ditandai Cek kualitas: boleh disusun ulang lebih jauh
         rusak = invarian_rusak(a, baru, nama, istilah)
+        # kalimat kaku/harfiah ("kamu bicara dua kalimat lebih sedikit" -> "diam kau") wajar berganti struktur & kata ganti
+        kaku = bebas and re.search(r"kaku|harfiah|literal|janggal|idiom|peribahasa|makna|ungkapan|tidak alami|awkward",
+                                   saran.get(i), re.I)
         if rusak and not (bebas and rusak in ("kata ganti berubah", "penyangkalan berubah")
-                          and re.search(r"kata.ganti|salah.arti|negasi|penyangkal", saran.get(i), re.I)):
+                          and re.search(r"kata.ganti|salah.arti|negasi|penyangkal", saran.get(i), re.I)) \
+                and not (kaku and rusak == "kata ganti berubah"):
             continue                                  # isi berubah (angka/negasi/nama/kata ganti): bukan memoles
         # isi terjaga: penghalusan boleh menyusun ulang kalimat lebih jauh (dulu 43% penghalusan bersih ditolak)
-        if n_a >= 8 and not ((0.5 if bebas else 0.55) * n_a <= n_b <= (1.8 if bebas else 1.7) * n_a + 6):
+        if n_a >= 8 and not ((0.3 if kaku else 0.5 if bebas else 0.55) * n_a <= n_b <= (1.8 if bebas else 1.7) * n_a + 6):
             continue
         r = difflib.SequenceMatcher(None, a.lower(), baru.lower()).ratio()
-        if r < (0.3 if bebas else 0.4 if jenis == "janggal" else 0.6):
+        if r < (0.1 if kaku else 0.3 if bebas else 0.4 if jenis == "janggal" else 0.6):
             continue
         if mutu is not None and mutu(i, baru) - mutu(i, a):
             continue                                  # dulu lolos: Cek mutu bertambah setelah Poles

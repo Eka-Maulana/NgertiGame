@@ -515,7 +515,7 @@ _RE_SANTAI_TL = re.compile(r"(?i)\b(?:kamu|kau|engkau|lo|lu|elo|elu|dikau)\b|\w+
 _KG1 = ("aku", "saya", "gue", "gua", "gw", "ane", "hamba", "beta", "i")
 
 
-def ganti_menyimpang(es):
+def ganti_menyimpang(es, tokoh=()):
     """Kata ganti orang pertama tiap tokoh (aku/saya/gue) dari semua terjemahannya: baris yang memakai bentuk minoritas
     padahal tokoh itu konsisten di >=4 baris lain = curiga (dulu tidak satu pun tertangkap QC). -> set indeks"""
     pakai = {}
@@ -526,11 +526,26 @@ def ganti_menyimpang(es):
         k = {w for w in re.findall(r"[a-z]+", (e.get("translation") or "").lower()) if w in _KG1}
         if len(k) == 1:
             pakai.setdefault(p, []).append((i, next(iter(k))))
+    # profil tokoh analisis ('gue-lo, kasar'): kata ganti orang pertama yang diharapkan, dipakai walau tokoh itu
+    # tidak konsisten di terjemahan (dulu Ryuu berganti saya/aku tak pernah ditandai)
+    harap = {}
+    for a, l, sisa in tokoh or ():
+        k = [w for w in re.findall(r"[a-z]+", (sisa or "").lower()) if w in _KG1 and w != "i"]
+        if k:
+            for n in (a, l):
+                if n and n != "=":
+                    harap[n] = k[0]
     out = set()
     for p, xs in pakai.items():
         hit = Counter(k for _i, k in xs)
         utama, n = hit.most_common(1)[0]
-        if n >= 3 and n >= 0.6 * len(xs):
+        h = harap.get(p)
+        if h and h in {"gue", "gua", "gw"}:
+            h = {"gue", "gua", "gw"}
+        if h:
+            hs = h if isinstance(h, set) else {h}
+            out.update(i for i, k in xs if k not in hs)
+        elif n >= 3 and n >= 0.6 * len(xs):
             out.update(i for i, k in xs if k != utama)
     return out
 
@@ -554,13 +569,13 @@ def baris_berisiko(es, i):
     return False
 
 
-def unit_cek(es, pilih=False, ist=(), pola=None):
+def unit_cek(es, pilih=False, ist=(), pola=None, tokoh=()):
     """Bab/adegan berurutan: 'grup' dari Ekstrak, atau file; lebih dari 1000 baris dipotong. -> [(kunci, [id])]
     pilih=True (cek selektif, mode Seimbang/Hemat): hanya baris curiga, masing-masing bersama 2 baris sebelum &
     sesudahnya di adegan yang sama sebagai konteks; baris yang bersih tidak dikirim ke pengecek (hemat token)."""
     ikut = None
     _GANTI_MENYIMPANG.clear()
-    _GANTI_MENYIMPANG[id(es)] = ganti_menyimpang(es)
+    _GANTI_MENYIMPANG[id(es)] = ganti_menyimpang(es, tokoh)
     if pilih:
         ikut = set()
         dicek = [i for i, e in enumerate(es) if baris_dicek(e)]
@@ -642,7 +657,11 @@ def cek_kualitas(pr, paksa_ulang=False):
         if i is not None and t.get("sidik") == _sidik_baris(es[i].get("translation")) and t.get("kat") in KATEGORI_CEK:
             tertunda[i] = (t["kat"], t.get("al", ""), t.get("pid", ""))
     ist0 = ISTILAH or baca_istilah(pr)
-    units = unit_cek(es, bool(SET.get("cek_pilih")), ist0, pola)
+    try:
+        tokoh0 = baca_ringkasan(pr)[1]
+    except Exception:
+        tokoh0 = ()
+    units = unit_cek(es, bool(SET.get("cek_pilih")), ist0, pola, tokoh0)
     if SET.get("cek_pilih"):
         n_semua = sum(1 for e in es if baris_dicek(e))
         n_cek = sum(len(ids) for _k, ids in units)
