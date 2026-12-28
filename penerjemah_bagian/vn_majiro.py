@@ -95,7 +95,7 @@ _MJ_PILIH = {0x0A7A489C: "s1", 0x57F252DB: "s2", 0x4B22CC66: "menu", (-0x18D260A
 
 def _mj_str(m, info):
     a, n = info["s"]
-    return m["kode"][a:a + n].rstrip(b"\0").decode("cp932", "replace")
+    return m["kode"][a:a + n].rstrip(b"\0").decode(enc_vn(), "replace")
 
 
 def mj_teks(m):
@@ -150,7 +150,7 @@ def mj_teks(m):
             else:
                 pil = ldstr[-1:]
             for o, t in pil:
-                if JP.search(t):
+                if teks_vn(t):
                     out.append((o, [o], "P", t))
             ldstr = []
         elif op != 0x800:
@@ -167,7 +167,7 @@ def _mj_ins(op, *args):
     b = struct.pack("<H", op)
     for a in args:
         if isinstance(a, str):
-            s = teks_sjis_aman(a).encode("cp932", "replace") + b"\0"
+            s = teks_sjis_aman(a).encode(enc_vn(), "replace") + b"\0"
             b += struct.pack("<H", len(s)) + s
         else:
             b += a

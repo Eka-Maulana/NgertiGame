@@ -18,6 +18,50 @@ KODE_TWINE = re.compile(
     r"|<[^<>\n]+>"                                                                                      # tag HTML
     r"|[$_][A-Za-z_][\w.]*(?:\[[^\]\n]*\])?"                                                           # variabel
     r"|@@[^;\n]*;|@@|''|//|\{\{\{|\}\}\}|~~|\^\^|==|__", re.I)
+_KODE_TWINE_AS = {}
+_TW_ARG = r"(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"'<>]+)"
+
+
+def kode_twine():
+    """KODE_TWINE + makro buatan game yang dikenali Asisten. Isi asisten_tw_makro: 'nama:n' (argumen ke-n makro
+    <<nama ...>>), 'h:nama:n' (makro Harlowe (nama: ...)), 'set' (teks di <<set $x to "...">>)."""
+    mk = tuple(SET.get("asisten_tw_makro") or ())
+    if not mk:
+        return KODE_TWINE
+    if mk not in _KODE_TWINE_AS:
+        awal, harlowe, sugar = [], False, False
+        for x in mk:
+            if x == "set":
+                awal.append(r"<<set\s+[$_][\w.]+\s*(?:to\b|=)\s*[\"']")
+                sugar = True
+            elif x.startswith("h:"):
+                _, nm, n = x.split(":")
+                awal.append(r"\(%s:\s*(?:%s\s*,\s*){%d}[\"']" % (re.escape(nm), _TW_ARG, int(n)))
+                harlowe = True
+            else:
+                nm, n = x.rsplit(":", 1)
+                awal.append(r"<<%s\s+(?:%s\s+){%d}[\"']" % (re.escape(nm), _TW_ARG, int(n)))
+                sugar = True
+        if sugar:
+            awal.append(r"[\"'](?:\s+%s)*\s*>>" % _TW_ARG)
+        if harlowe:
+            awal.append(r"[\"']\s*(?:,[^()\n]*)?\)(?:\[(?!\[))?")
+        _KODE_TWINE_AS[mk] = re.compile("|".join(awal) + "|" + KODE_TWINE.pattern, re.I)
+    return _KODE_TWINE_AS[mk]
+
+
+def _tw_kutip_aman(tl, pola):
+    """Tanda kutip di dalam isi argumen makro diganti ’ supaya makronya tidak terputus."""
+    out, i, q = [], 0, ""
+    for m in pola.finditer(tl):
+        isi = tl[i:m.start()]
+        t = m.group(0)
+        out += [isi.replace(q, "’" if q == "'" else "”") if q else isi, t]
+        q = t[-1] if t[-1:] in "\"'" and (t.startswith("<<") or t.startswith("(")) else ""
+        i = m.end()
+    return "".join(out) + tl[i:]
+
+
 TW_LEWATI_TAG = {"script", "stylesheet", "twine.private", "twine.image", "init", "widget-css"}
 TW_LEWATI_NAMA = {"StoryInit", "StoryTitle", "StoryData", "StoryShare", "StoryInterface", "PassageReady", "PassageDone",
                   "StorySettings", "StoryBanner", "StoryAuthor", "StoryCaption", "StoryMenu", "StorySubtitle",
@@ -75,7 +119,7 @@ def _tw_link_normal(baris):
 
 
 def _tw_ada_teks(s):
-    sisa = KODE_TWINE.sub(" ", s)
+    sisa = kode_twine().sub(" ", s)
     return bool(re.search(r"[^\W\d_]", sisa))
 
 
@@ -92,7 +136,8 @@ def tw_baris(teks):
             if s.lower().startswith(buka) and tutup not in s[len(buka):].lower():
                 dalam = tutup
                 break
-        if dalam or not s or s.startswith(("/*", "<!--", "<<set", "<<run", "<<script", "<<widget", "::")):
+        if dalam or not s or s.startswith("<<set") and "set" not in (SET.get("asisten_tw_makro") or ()) or \
+                s.startswith(("/*", "<!--", "<<run", "<<script", "<<widget", "::")):
             continue
         if _tw_ada_teks(b):
             out.append((i, b))
@@ -140,9 +185,11 @@ def tw_inject(pr, entries, lap):
                 e = daftar.get(f"P{pid}:L{i}")
                 if not e:
                     continue
-                tl = terjemahan_valid(e, KODE_TWINE, lap)
+                tl = terjemahan_valid(e, kode_twine(), lap)
                 if tl is None:
                     continue
+                if SET.get("asisten_tw_makro"):
+                    tl = _tw_kutip_aman(tl, kode_twine())
                 indent = b[:len(b) - len(b.lstrip())]
                 baris[i] = indent + tl.replace("\n", " ").strip()
                 lap.dipakai += 1

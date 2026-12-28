@@ -195,7 +195,7 @@ def bgi_ekstrak(pr):
         nm_aktif = None
         for p, a, j in ptr:
             t = co + a
-            teks = d[t:d.index(b"\0", t)].decode("cp932", "replace")
+            teks = d[t:d.index(b"\0", t)].decode(enc_vn(), "replace")
             if j == "N":
                 nm_aktif = teks
                 if teks not in nama_ada:
@@ -262,7 +262,7 @@ def bgi_inject(pr, entries, lap):
         out, ekor, sudah = bytearray(d), bytearray(), {}
         for p, a, j in ptr:
             t = co + a
-            asli = d[t:d.index(b"\0", t)].decode("cp932", "replace")
+            asli = d[t:d.index(b"\0", t)].decode(enc_vn(), "replace")
             if j == "N":
                 baru = tl_nama.get(asli)
             else:
@@ -272,7 +272,7 @@ def bgi_inject(pr, entries, lap):
                     lap.dipakai += 1
             if baru is None or baru == asli:
                 continue
-            raw = teks_sjis_aman(baru).encode("cp932", "replace")
+            raw = teks_sjis_aman(baru).encode(enc_vn(), "replace")
             if raw not in sudah:
                 sudah[raw] = len(d) + len(ekor) - co
                 ekor += raw + b"\0"

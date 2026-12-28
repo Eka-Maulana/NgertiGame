@@ -156,14 +156,15 @@ def ystb_titik(s):
                 continue
             pot = _yu_ekspresi(ex, o, e)
             if pot is None:
-                if any(b >= 0x80 for b in ex[o:e]):
+                if any(b >= 0x80 for b in ex[o:e]) or teks_lain_vn(ex[o:e].decode("latin-1")):
                     out[o] = (o, e - o, ex[o:e], True)
                 continue
             for p, op, ln in pot:
                 isi = ex[p + 3:p + 3 + ln]
-                if op == 0x4D and ln >= 2 and isi[:1] == b'"' and isi[-1:] == b'"' and any(b >= 0x80 for b in isi):
+                if op == 0x4D and ln >= 2 and isi[:1] == b'"' and isi[-1:] == b'"' and \
+                        (any(b >= 0x80 for b in isi) or teks_lain_vn(isi[1:-1].decode("latin-1"))):
                     t = isi[1:-1]
-                    if not RE_YU_JALUR.search(t.decode("cp932", "replace")):
+                    if not RE_YU_JALUR.search(t.decode(enc_vn(), "replace")):
                         out[p] = (p, 3 + ln, t, False)
     return [out[k] for k in sorted(out)]
 
@@ -175,11 +176,11 @@ def ystb_tulis(s, ganti):
     for p, lama, isi, mentah in ystb_titik(s):
         if p not in ganti:
             continue
-        b = teks_sjis_aman(ganti[p].replace("\0", "")).encode("cp932", "replace")
+        b = teks_sjis_aman(ganti[p].replace("\0", "")).encode(enc_vn(), "replace")
         if mentah:
             nb = b
         else:
-            b = b'"' + b.replace(b'"', "”".encode("cp932")) + b'"'
+            b = b'"' + b.replace(b'"', "”".encode(enc_vn(), "replace")) + b'"'
             if len(b) > 0xFFFF:
                 continue
             nb = b"M" + struct.pack("<H", len(b)) + b
@@ -262,7 +263,7 @@ def yu_ekstrak(pr):
             gagal += 1
             continue
         for p, _l, isi, mentah in ystb_titik(s):
-            t = isi.decode("cp932", "replace")
+            t = isi.decode(enc_vn(), "replace")
             if not t.strip():
                 continue
             e = entri(rel, f"Y{p}", t, "dialog" if mentah else "lainnya")
@@ -295,7 +296,7 @@ def yu_inject(pr, entries, lap):
             tl = terjemahan_valid(e, KODE_YURIS, lap) if e else None
             if tl is not None:
                 lap.dipakai += 1
-                if tl != isi.decode("cp932", "replace"):
+                if tl != isi.decode(enc_vn(), "replace"):
                     ganti[pos] = tl
         baru = ystb_tulis(s, ganti) if ganti else None
         if baru:

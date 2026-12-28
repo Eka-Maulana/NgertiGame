@@ -60,7 +60,7 @@ def hcb_urai(b):
 
 
 def _fvp_teks(raw):
-    s = raw.decode("cp932", "replace")
+    s = raw.decode(enc_vn(), "replace")
     if not s.strip() or RE_FVP_ID.match(s) and not (" " in s.strip() and re.search(r"[A-Za-z]{2}", s)):
         return None                                # pengenal ASCII (nama file, label) dilewati
     return s
@@ -73,7 +73,7 @@ def hcb_tulis(b, ganti):
     for i, (p, op, q, st) in enumerate(ins):
         peta[p] = 4 + len(kode)
         if i in ganti:
-            nb = teks_sjis_aman(ganti[i].replace("\r\n", "\n")).encode("cp932", "replace")[:253]
+            nb = teks_sjis_aman(ganti[i].replace("\r\n", "\n")).encode(enc_vn(), "replace")[:253]
             kode += bytes([op, len(nb) + 1]) + nb + b"\0"
             continue
         if op in (0x02, 0x06, 0x07):
@@ -128,7 +128,7 @@ def fvp_ekstrak(pr):
             # nama tokoh: string pendek tanpa tanda baca yang langsung disusul kalimat
             if len(s) <= 12 and not re.search(r"[。、！？「」…]", s):
                 nxt = next((ins[k][3] for k in range(i + 1, min(i + 4, len(ins))) if ins[k][3]), None)
-                if nxt and b[nxt[0]:nxt[0] + 2].decode("cp932", "ignore")[:1] in "「『（":
+                if nxt and b[nxt[0]:nxt[0] + 2].decode(enc_vn(), "ignore")[:1] in "「『（":
                     nm_aktif = s
             e = entri(rel, f"S{i}", s.replace("\r\n", "\n"), "dialog")
             if nm_aktif and nm_aktif != s:

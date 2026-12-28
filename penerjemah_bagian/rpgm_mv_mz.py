@@ -59,6 +59,53 @@ def mv_urutan_file(data_dir):
     return urut
 
 
+def mv_arg_kunci(par, k):
+    return f"{par[0]}|{par[1]}|{k}"
+
+
+def mv_arg_plugin(nama, path, par, hasil):
+    """Argumen perintah plugin MZ (kode 357) yang dikenali Asisten sebagai teks (asisten_arg_plugin) -> entri langsung.
+    True bila semua teks Jepang perintah ini sudah terambil (tidak perlu ke Tinjau lagi)."""
+    mau = set(SET.get("asisten_arg_plugin") or ())
+    if not mau:
+        return False
+    sisa = False
+    for jalur, k, v in mv_arg_daun(par[3]):
+        if mv_arg_kunci(par, k) in mau and v.strip():
+            hasil.append(entri(nama, f"{path}/parameters/3/{jalur}", v, "sistem"))
+        elif _string_ber_jp(v):
+            sisa = True
+    return not sisa
+
+
+def mv_arg_daun(arg):
+    """String di argumen perintah plugin, termasuk struct (JSON di dalam string). -> [(jalur, kunci_tanpa_nomor, nilai)];
+    jalur memakai tanda ~ seperti parameter plugin (lihat plugins_js_terapkan)."""
+    out = []
+
+    def jalan(v, jalur, kunci, dalam):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if "/" not in str(k) and "~" not in str(k):
+                    jalan(x, jalur + [str(k)], kunci + [str(k)], dalam)
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                jalan(x, jalur + [str(i)], kunci, dalam)
+        elif isinstance(v, str):
+            t = v.strip()
+            if t[:1] in "{[" and t[-1:] in "}]" and dalam < 5 and jalur:
+                try:
+                    isi = json.loads(t)
+                except ValueError:
+                    isi = None
+                if isinstance(isi, (dict, list)):
+                    jalan(isi, jalur[:-1] + [jalur[-1] + "~"], kunci, dalam + 1)
+                    return
+            out.append(("/".join(jalur), "/".join(kunci), v))
+    jalan(arg, [], [], 0)
+    return out
+
+
 def mv_daftar_list(obj, path, hasil, nama, tinjau=None):
     """Ekstrak teks dari satu daftar perintah event. Teks berisiko (komentar/script/plugin) masuk `tinjau` bila diberikan."""
     i, n = 0, len(obj)
@@ -118,6 +165,9 @@ def mv_daftar_list(obj, path, hasil, nama, tinjau=None):
                     tinjau.append(_entri_tinjau(nama, f"{path}/{i}/script", gabung, "script_manual", alasan="script:355"))
             i = j
             continue
+        elif kode == 357 and len(par) > 3 and isinstance(par[3], dict) and \
+                mv_arg_plugin(nama, f"{path}/{i}", par, hasil):
+            pass
         elif tinjau is not None and kode in (356, 357) and par:
             teks = par[0] if kode == 356 else json.dumps(par[3] if len(par) > 3 else par, ensure_ascii=False)
             if isinstance(teks, str) and _string_ber_jp(teks):
@@ -267,10 +317,16 @@ def mv_terapkan(data, daftar, lap):
             elif kind == "pilihan":
                 lst = resolve(data, tok[:-3])
                 lst[int(tok[-3])]["parameters"][0][int(tok[-1])] = tl.replace("\n", " ")
+            elif "~" in e["path"] and "parameters" in tok:
+                i = tok.index("parameters")
+                plugins_js_terapkan(resolve(data, tok[:i + 2]), tok[i + 2:], tl if "\n" in e["original"] else tl.replace("\n", " "))
             else:
                 induk = resolve(data, tok[:-1])
                 kunci = int(tok[-1]) if isinstance(induk, list) else tok[-1]
-                induk[kunci] = bungkus_deskripsi(tl) if tok[-1] in ("description", "profile") else tl.replace("\n", " ")
+                if "parameters" in tok[:-1] and "\n" in e["original"]:
+                    induk[kunci] = tl                       # argumen plugin beberapa baris
+                else:
+                    induk[kunci] = bungkus_deskripsi(tl) if tok[-1] in ("description", "profile") else tl.replace("\n", " ")
             lap.dipakai += 1
         except (KeyError, IndexError, TypeError, ValueError):
             lap.lewati(e, "lokasi tidak ditemukan di file (game berubah?)")
@@ -976,6 +1032,7 @@ def mv_ekstrak(pr):
     entries = []
     tinjau = [] if SET.get("ekstrak_tinjau", True) else None
     aturan, opsi = baca_aturan_ekstrak(pr), baca_opsi_ekstrak(pr)
+    aturan["note"] = list(dict.fromkeys(aturan["note"] + list(SET.get("asisten_note_tag") or [])))
     lewati = rgss_lewati()
     if lewati:
         print("  File sensitif dilewati: " + ", ".join(sorted(lewati)) + "  (ubah di Pengaturan no. 14)")

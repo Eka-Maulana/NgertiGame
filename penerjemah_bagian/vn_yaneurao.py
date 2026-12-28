@@ -77,8 +77,8 @@ def itu_ekstrak(pr):
     entries = []
     for rel, _p, _s, _n, d in itu_sumber(pr):
         for op, lp, ln in itu_pindai(d):
-            t = d[lp + 2:lp + 1 + ln].decode("cp932", "replace")
-            if t.strip() and JP.search(t):
+            t = d[lp + 2:lp + 1 + ln].decode(enc_vn(), "replace")
+            if t.strip() and teks_sumber_vn(t):
                 e = entri(rel, f"S{lp:x}", t.rstrip("\n"), "dialog")
                 e["grup"] = rel
                 entries.append(e)
@@ -103,7 +103,7 @@ def itu_inject(pr, entries, lap):
             lap.dipakai += 1
             if op == 0x02:
                 baru = baru.rstrip("\n") + "\n"
-            b = teks_sjis_aman(baru).encode("cp932", "replace")
+            b = teks_sjis_aman(baru).encode(enc_vn(), "replace")
             if len(b) + 1 > 0xFFFF or b == d[lp + 2:lp + 1 + ln]:
                 continue
             out += d[lama:lp] + struct.pack("<H", len(b) + 1) + b + b"\0"

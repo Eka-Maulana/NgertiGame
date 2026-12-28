@@ -299,14 +299,14 @@ def cst_titik(st):
     """-> [(nomor, jenis N/M/P, teks_tampil)]"""
     out = []
     for i, t, b, _a, _l in st:
-        s = b.decode("cp932", "replace")
+        s = b.decode(enc_vn(), "replace")
         if t == 0x20 and s:
             out.append((i, "M", s.replace("\\n", "\n")))
         elif t == 0x21 and s:
             out.append((i, "N", s))
         elif t == 0x30:
             m = RE_CS2_PERINTAH.match(s)
-            if m and JP.search(m.group(2)):
+            if m and teks_vn(m.group(2)):
                 out.append((i, "P", m.group(2)))
     return out
 
@@ -324,9 +324,9 @@ def cst_tulis(raw, ganti):
         elif t == 0x21:
             s = s.replace("\n", " ")
         else:
-            m = RE_CS2_PERINTAH.match(b.decode("cp932", "replace"))
+            m = RE_CS2_PERINTAH.match(b.decode(enc_vn(), "replace"))
             s = m.group(1) + s.replace("\n", " ")
-        data = bytes([1, t]) + teks_sjis_aman(s).encode("cp932", "replace") + b"\0"
+        data = bytes([1, t]) + teks_sjis_aman(s).encode(enc_vn(), "replace") + b"\0"
         if len(data) <= ln:
             buf[a:a + len(data)] = data
         else:

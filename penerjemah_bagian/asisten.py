@@ -3,9 +3,9 @@
 # sebelumnya langsung bisa dipakai.
 # ==========================================================
 # ASISTEN PERBAIKAN (semua engine): pelacak per tahap, sidik jari masalah, analisis otomatis tanpa AI,
-# resep aman (Unity: hanya pengaturan baca, tidak mengubah file game, tanpa kuota AI), saran aksi (Pencari Kunci,
-# cari kalimat terlewat, persingkat dialog yang tidak muat di kotak) dan pustaka resep di HP.
-# Engine selain Unity dinilai dari hasil Ambil teks + catatan proses (pesan [SKIP], terenkripsi, gagal dibuka).
+# resep aman (hanya cara baca, tidak mengubah file game), saran aksi (Pencari Kunci, cari kalimat terlewat, persingkat
+# dialog yang tidak muat di kotak) dan pustaka resep di HP. Unity punya resepnya di sini; engine lain dinilai dari hasil
+# Ambil teks + catatan proses, lalu diperbaiki lewat profil skrip dan uji salinan di asisten_engine.py.
 # ==========================================================
 import contextlib
 
@@ -108,7 +108,7 @@ RESEP_AKSI = {
 
 
 def resep_info(kode):
-    r = RESEP_UNITY.get(kode) or RESEP_AKSI.get(kode)
+    r = RESEP_UNITY.get(kode) or RESEP_AKSI.get(kode) or RESEP_ENGINE.get(kode)
     return {"kode": kode, "judul": r[0] if r else kode, "ket": r[1] if r else "", "aksi": kode in RESEP_AKSI}
 
 
@@ -120,24 +120,17 @@ def resep_game(pr):
 def resep_set_game(pr):
     out = {}
     for r in resep_game(pr):
-        for k, v in r["set"].items():
-            if k == "unity_field_tambahan":
-                out[k] = list(dict.fromkeys((out.get(k) or []) + list(v or [])))
-            else:
-                out[k] = v
+        out = gabung_set_asisten(out, r["set"])
     return out
 
 
 def _gabung_set(a, b):
-    out = dict(a)
-    for k, v in (b or {}).items():
-        out[k] = list(dict.fromkeys((out.get(k) or []) + list(v or []))) if k == "unity_field_tambahan" else v
-    return out
+    return gabung_set_asisten(a, b)
 
 
 def simpan_resep_game(pr, kode, set_r, sumber="otomatis"):
     daf = [r for r in resep_game(pr) if r.get("kode") != kode]
-    if kode == "field_lain":
+    if kode == "field_lain" or kode in RESEP_ENGINE:
         lama = next((r for r in resep_game(pr) if r.get("kode") == kode), None)
         if lama:
             set_r = _gabung_set(lama["set"], set_r)
@@ -519,7 +512,7 @@ def asisten_jalankan_ekstrak(pr, fungsi):
     """Ambil teks engine sulit lewat Asisten: resep game dipakai, hasil dinilai per tahap, resep aman dicoba
     otomatis bila ada masalah (mode otomatis), lalu kartu catatan dibuat untuk ikon mengambang."""
     if not asisten_aktif(pr):
-        return fungsi(pr)
+        return ekstrak_lengkap(pr, fungsi) if pr.engine not in ENGINE_SUSAH else fungsi(pr)
     ASISTEN_AKHIR[0] = None
     if pr.engine not in ENGINE_SUSAH:
         return _asisten_ekstrak_umum(pr, fungsi)
@@ -619,18 +612,19 @@ _KATA_INJECT_SERIUS = (("memori", "bungkus"), ("tidak bisa dibuka", "bungkus"), 
 def asisten_jalankan_inject(pr, entries, lap, fungsi):
     """Inject lewat Asisten (semua engine): galat dicatat per tahap, teks yang gagal masuk dikelompokkan, dan kotak
     dialog diperiksa (dialog yang tidak muat -> saran Persingkat)."""
+    dasar = resep_set_game(pr)               # resep yang dipakai saat Ambil teks harus sama saat Inject
     if not asisten_aktif(pr):
-        return fungsi(pr, entries, lap)
+        with timpa_set(dasar if pr.engine not in ENGINE_SUSAH else {}):
+            return inject_lengkap(pr, entries, lap, fungsi)
     ASISTEN_AKHIR[0] = None
     KOTAK_AKHIR[0] = None
-    dasar = resep_set_game(pr) if pr.engine in ENGINE_SUSAH else {}
     pr._tahap = "cari" if pr.engine in ENGINE_SUSAH else None
     n_lewat_awal = len(lap.dilewati)
     daf_t = tahap_engine(pr.engine)
     kode_t = [k for k, _ in daf_t]
     try:
         with timpa_set(dasar):
-            n = fungsi(pr, entries, lap)
+            n = inject_lengkap(pr, entries, lap, fungsi)
     except KeyboardInterrupt:
         raise
     except Exception as ex:
@@ -863,21 +857,83 @@ def analisis_umum(pr, entries, catatan, galat=None):
 
 
 def _asisten_ekstrak_umum(pr, fungsi):
+    """Ambil teks engine selain Unity: resep game dipakai, skrip game dipindai (profil engine), dugaan penyebab diuji di
+    salinan kecil, dan resep yang terbukti menambah teks dipakai (lihat asisten_engine.py)."""
     pr._tahap = None
-    with rekam_keluaran() as rek:
+    paksa = list(getattr(pr, "_asisten_coba", None) or [])
+    pr._asisten_coba = None
+    dasar = resep_set_game(pr)
+    if dasar:
+        print("  [Asisten] Resep game ini dipakai: " + ", ".join(r.get("judul", "") for r in resep_game(pr)))
+    galat_enk = None
+    with rekam_keluaran() as rek, timpa_set(dasar):
         try:
-            entries = fungsi(pr)
+            entries = ekstrak_lengkap(pr, fungsi)
         except KeyboardInterrupt:
             raise
         except Exception as ex:
+            galat_enk = ex
+            entries = None
+    if galat_enk is not None:
+        ex, entries = galat_enk, []
+        if isinstance(ex, (UnicodeError, ValueError)) and pr.engine in ENGINE_BINER_JP:
+            try:                                          # skrip berenkoding lain bisa menghentikan pembaca di awal
+                with rekam_keluaran() as rek2:
+                    an0 = analisis_umum(pr, [], {}, galat=ex)
+                    with timpa_set(dasar):
+                        entries, info0 = asisten_perbaiki(pr, fungsi, [], an0, dasar)
+                rek = rek2 if entries else rek
+            except KeyboardInterrupt:
+                raise
+            except Exception:
+                catat_galat_diam()
+                entries = []
+        if not entries:
             an = analisis_umum(pr, [], baca_catatan("".join(rek.buf)), galat=ex)
             buat_kartu(pr, "ekstrak", an, "perlu", "Ambil teks berhenti di tahap "
                        + dict(TAHAP_UMUM).get(_tebak_tahap(ex), ""),
                        "Asisten mencatat letak masalahnya. Coba saran di bawah, lalu Lanjut dari tahap ini.")
-            raise
-    an = analisis_umum(pr, entries or [], baca_catatan("".join(rek.buf)))
+            raise ex
+        dasar = resep_set_game(pr)
+    catatan = baca_catatan("".join(rek.buf))
+    an = analisis_umum(pr, entries or [], catatan)
+    info = None
+    try:
+        n_awal = an["mutu"]
+        with timpa_set(dasar):
+            entries, info = asisten_perbaiki(pr, fungsi, entries or [], an, dasar, paksa)
+    except KeyboardInterrupt:
+        raise
+    except Exception:
+        catat_galat_diam()
+    if galat_enk is not None and info is not None and info0["dipakai"]:
+        info["dipakai"] = info0["dipakai"] + info["dipakai"]
+    prof = (info or {}).get("profil") or {}
+    if info and info["dipakai"]:
+        an = analisis_umum(pr, entries, {k: v for k, v in catatan.items() if not k.endswith("cari")})
+        print(f"  [Asisten] Berhasil: {n_awal['n']} -> {an['mutu']['n']} teks. Resep disimpan untuk game ini "
+              "(dipakai juga saat Inject).")
+    if info:
+        tambahan = temuan_profil(pr, info)
+        if prof.get("hilang"):
+            an["masalah"], an["jenis"] = True, "berkas_hilang"
+            if an["tahap"]["cari"][0] == "ok":
+                an["tahap"]["cari"] = ("sebagian", "ada file game yang hilang")
+        if an["masalah"] or info["dipakai"] or info["gagal"]:
+            an["temuan"] = tambahan + an["temuan"]
+    if info and info["dipakai"] and not prof.get("hilang") and an["tahap"]["kunci"][0] == "ok" and an["tahap"]["isi"][0] == "ok":
+        kartu = buat_kartu(pr, "ekstrak", an, "diperbaiki", "Asisten memperbaiki Ambil teks",
+                           "Dipakai: " + ", ".join(resep_info(k)["judul"] for k, *_ in info["dipakai"])
+                           + f". Sekarang {an['mutu']['n']} teks terambil (tadinya {n_awal['n']}).",
+                           [k for k, *_ in info["dipakai"]])
+        _kartu_profil(pr, kartu, prof)
+        return entries
     if not an["masalah"]:
-        kartu_hapus_game(pr.folder, "ekstrak")
+        if info and sum(n for _, _, n in info["gagal"]) >= 5:
+            _kartu_profil(pr, buat_kartu(pr, "ekstrak", an, "info", "Ada teks yang belum bisa diambil dengan aman",
+                                         "Teks lain sudah terambil normal. Lihat temuan di bawah."), prof)
+        else:
+            kartu_hapus_game(pr.folder, "ekstrak")
         return entries
     mu = an["mutu"]
     gagal = any(v[0] == "gagal" for v in an["tahap"].values())
@@ -887,8 +943,21 @@ def _asisten_ekstrak_umum(pr, fungsi):
                               "sebagian file dilewati" if status == "info" else "teks mungkin belum terambil semua")
     ringkas = f"Terambil {mu['n']} teks, {mu['kalimat']} di antaranya kalimat. " + \
         ("Lihat temuan dan coba saran di bawah." if an["saran"] else "Lihat temuan di bawah.")
-    buat_kartu(pr, "ekstrak", an, status, judul, ringkas)
+    if info and info["dipakai"]:
+        ringkas = "Sebagian sudah diperbaiki (" + ", ".join(resep_info(k)["judul"] for k, *_ in info["dipakai"]) + "). " + ringkas
+    _kartu_profil(pr, buat_kartu(pr, "ekstrak", an, status, judul, ringkas), prof)
     return entries
+
+
+def _kartu_profil(pr, kartu, prof):
+    """Baris 'Profil engine' di kartu."""
+    t = ringkas_profil(pr, prof) if prof else ""
+    if t:
+        daf = _kartu_semua()
+        for k in daf:
+            if k.get("id") == kartu["id"]:
+                k["profil"] = t
+        _kartu_simpan(daf)
 
 
 def asisten_coba_resep(pr, kode):
@@ -896,15 +965,13 @@ def asisten_coba_resep(pr, kode):
     sekarang, dipakai hanya bila lebih baik). Saran aksi (semua engine): prosesnya dijalankan."""
     if kode in RESEP_AKSI:
         return _jalankan_aksi(pr, kode)
-    if pr.engine not in ENGINE_SUSAH:
-        raise RuntimeError("Resep baca ini hanya untuk Unity.")
     set_k = None
     for k in _kartu_semua():
         if k.get("folder") == pr.folder:
             for s in k.get("saran") or ():
                 if s.get("kode") == kode and isinstance(s.get("set"), dict) and s["set"]:
                     set_k = s["set"]
-    if set_k is None and kode not in RESEP_UNITY:
+    if set_k is None and (kode not in RESEP_UNITY or pr.engine not in ENGINE_SUSAH):
         raise RuntimeError(f"Resep tidak dikenal: {kode}")
     pr._asisten_coba = [(kode, set_k or RESEP_UNITY[kode][2])]
     return aksi_ekstrak(pr)

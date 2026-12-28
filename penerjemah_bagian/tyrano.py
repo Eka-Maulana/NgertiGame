@@ -30,7 +30,28 @@ def tag_attr_efektif():
     t = dict(TAG_ATTR)
     for k, v in (SET.get("tyrano_tag_ekstra") or {}).items():
         t[str(k).lower()] = tuple(v) if isinstance(v, (list, tuple)) else (str(v),)
+    for k, v in (SET.get("asisten_tag_teks") or {}).items():       # tag/macro buatan game yang dikenali Asisten
+        t[k] = tuple(dict.fromkeys(t.get(k, ()) + tuple(v)))
     return t
+
+
+_RE_ATTR_POLOS = {}
+
+
+def RE_ATTR_POLOS(a):
+    """Atribut tanpa kutip: text=はい (sah di KAG). Hanya dipakai untuk tag yang dikenali Asisten."""
+    r = _RE_ATTR_POLOS.get(a)
+    if r is None:
+        r = _RE_ATTR_POLOS[a] = re.compile(r"(\b%s\s*=\s*)([^\s\"'&%%\]\[=][^\s\"'\]\[=]*)(?=\s|$)" % re.escape(a))
+    return r
+
+
+def attr_teks_ks(nama_tag, a, isi):
+    """Isi atribut a di satu tag -> [(k, nilai)]; k angka = berkutip, 'p0' = tanpa kutip (khusus tag dari Asisten)."""
+    out = [(str(k), m.group(3)) for k, m in enumerate(RE_ATTR(a).finditer(isi))]
+    if a in (SET.get("asisten_tag_teks") or {}).get(nama_tag, ()):
+        out += [(f"p{k}", m.group(2)) for k, m in enumerate(RE_ATTR_POLOS(a).finditer(isi))]
+    return out
 
 
 def tag_di_baris(b):
@@ -64,6 +85,11 @@ def tyrano_files(pr):
             for f in sorted(fs):
                 if f.lower().endswith(".ks"):
                     hasil.append(os.path.join(r, f))
+    if data and SET.get("asisten_ks_luar"):              # resep Asisten: skrip cerita di luar data/scenario
+        for r, ds, fs in os.walk(data):
+            if sc and os.path.abspath(r).startswith(os.path.abspath(sc)):
+                continue
+            hasil += [os.path.join(r, f) for f in sorted(fs) if f.lower().endswith(".ks")]
     return sorted(hasil)
 
 
@@ -93,7 +119,7 @@ def deteksi_enc(raw):
     rusak = sum(1 for b in na if not _bisa_utf8(b))
     if na and rusak <= max(1, int(0.05 * len(na))) and len(na) - rusak >= 4 * rusak:
         return "utf-8", b""
-    return "cp932", b""
+    return enc_vn(), b""
 
 
 _PERINGATAN_KS = set()
@@ -188,11 +214,12 @@ def klasifikasi_ks(baris, hash_nama=True, tag_attr=None, kag=False):
         hitung = {}
         for nama_tag, isi in tag_di_baris(raw):
             for a in tag_attr.get(nama_tag, ()):
-                for am in RE_ATTR(a).finditer(isi):
-                    k = hitung.get((nama_tag, a), 0)
-                    hitung[(nama_tag, a)] = k + 1
-                    if _nilai_layak(am.group(3)):
-                        item.append(("attr", i, nama_tag, a, k))
+                for kk, v in attr_teks_ks(nama_tag, a, isi):
+                    polos = kk.startswith("p")
+                    k = hitung.get((nama_tag, a, polos), 0)
+                    hitung[(nama_tag, a, polos)] = k + 1
+                    if _nilai_layak(v) and (not polos or kuat_teks(v)):
+                        item.append(("attr", i, nama_tag, a, f"p{k}" if polos else k))
 
     for i, raw in enumerate(baris):
         s = raw.strip()
@@ -288,6 +315,15 @@ def pembicara_per_baris(baris):
     return out
 
 
+def nilai_attr_baris(b, tag, a, k):
+    """Nilai atribut ke-k (urutan di baris; 'p0' = tanpa kutip) pada tag bernama `tag`, atau None."""
+    polos = str(k).startswith("p")
+    nilai = [v for nt, isi in tag_di_baris(b) if nt == tag for kk, v in attr_teks_ks(nt, a, isi)
+             if kk.startswith("p") == polos]
+    n = int(str(k).lstrip("p"))
+    return nilai[n] if n < len(nilai) else None
+
+
 def tyrano_ekstrak(pr):
     entries = []
     kunci_chara = set()
@@ -317,12 +353,9 @@ def tyrano_ekstrak(pr):
             else:
                 _, i, tag, a, k = it
                 # nilai atribut ke-k (urutan global di baris) pada tag bernama `tag`
-                nilai = []
-                for nt, isi in tag_di_baris(baris[i]):
-                    if nt == tag:
-                        nilai += [am.group(3) for am in RE_ATTR(a).finditer(isi)]
-                if k < len(nilai):
-                    entries.append(entri(nama, f"L{i}@{tag}.{a}.{k}", nilai[k], "atribut"))
+                nilai = nilai_attr_baris(baris[i], tag, a, k)
+                if nilai is not None:
+                    entries.append(entri(nama, f"L{i}@{tag}.{a}.{k}", nilai, "atribut"))
         for e in entries[n0:]:
             m = re.match(r"L(\d+)", e["path"])
             if m:
@@ -354,7 +387,7 @@ def ks_terapkan(baris, daftar, lap):
         elif "@" in p:
             i, sisa = p[1:].split("@")
             tag, a, k = sisa.split(".")
-            ganti_attr.setdefault(int(i), {})[(tag, a, int(k))] = tl.replace("\n", " ")
+            ganti_attr.setdefault(int(i), {})[(tag, a, k if k.startswith("p") else int(k))] = tl.replace("\n", " ")
         else:
             a, b = p[1:].split("-")
             if not any(teks_baris_ks(x) for x in e["original"].split("\n")):
@@ -391,6 +424,13 @@ def ks_terapkan(baris, daftar, lap):
                         q = am.group(2)
                         return am.group(1) + q + nilai.replace(q, "") + q
                     isi = RE_ATTR(a).sub(sub_attr, isi)
+                    if any(x == tag and y == a and str(z).startswith("p") for x, y, z in peta):
+                        def sub_polos(am, tag=tag, a=a):
+                            k = hitung.get((tag, a, "p"), 0)
+                            hitung[(tag, a, "p")] = k + 1
+                            nilai = peta.get((tag, a, f"p{k}"))
+                            return am.group(0) if nilai is None else am.group(1) + '"' + nilai.replace('"', "'") + '"'
+                        isi = RE_ATTR_POLOS(a).sub(sub_polos, isi)
                 return isi
             mm = RE_TAG_AT.match(b)
             if mm:

@@ -160,6 +160,8 @@ def rm2k_jelajah(s, skema, jalur=""):
 
 
 def rm2k_enc(pr):
+    if SET.get("asisten_enkoding"):                    # resep Asisten: enkoding yang terbukti untuk game ini
+        return SET["asisten_enkoding"]
     if getattr(pr, "_rm2k_enc", None):
         return pr._rm2k_enc
     enc = None
@@ -210,8 +212,8 @@ def _rm2k_dek(b, enc):
 
 
 def _rm2k_enk(t, enc):
-    if enc == "cp932":
-        t = teks_sjis_aman(t)
+    if enc != "utf-8":
+        t = teks_sjis_aman(t, enc)
     return t.encode(enc, "replace")
 
 

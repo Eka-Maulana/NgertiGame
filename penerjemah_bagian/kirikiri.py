@@ -310,7 +310,7 @@ def kiri_enc_tulis(meta, baris_asli, baris_baru):
     (mis. patch Inggris) terbaca 'UTF-8', sehingga huruf non-ASCII terjemahan (…, é, tanda kutip miring) dulu ditulis
     UTF-8 tanpa BOM dan tampil rusak di game. -> meta (encoding, bom) yang aman."""
     enc, bom = meta
-    if bom:
+    if bom or enc not in ("utf-8", "cp932"):        # enkoding lain (mis. GBK) ditulis balik apa adanya
         return meta
     teks = "\n".join(baris_baru)
     if all(ord(c) < 128 for c in teks):
@@ -382,6 +382,11 @@ def kiri_pasang_xp3filter(pr):
     return nama
 
 
+def eks_ks_lain():
+    """Akhiran skrip KAG selain .ks yang dikenali Asisten untuk game ini."""
+    return tuple(SET.get("asisten_ks_ekstensi") or ())
+
+
 def kiri_sumber(pr):
     """-> {nama_kecil: (nama_relatif, path_sumber_bersih)} untuk semua .ks. Loose asli > patch*.xp3 > xp3 lain.
     Bila sumber dipilih 'asli', patch milik game (mis. terjemahan Inggris) tidak dibaca."""
@@ -403,7 +408,7 @@ def kiri_sumber(pr):
             with open(p, "rb") as fh:
                 adl = {}
                 for nama, (segs, prot) in xp3_indeks(fh, adl).items():
-                    if not nama.lower().endswith((".ks", ".scn")) or ".." in nama.split("/"):
+                    if not nama.lower().endswith((".ks", ".scn") + eks_ks_lain()) or ".." in nama.split("/"):
                         continue
                     if nama in adl:
                         adler_xor.setdefault(nama, adl[nama])
@@ -429,7 +434,7 @@ def kiri_sumber(pr):
             print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
     for r, ds, fs in os.walk(pr.root):
         for f in fs:
-            if f.lower().endswith((".ks", ".scn")):
+            if f.lower().endswith((".ks", ".scn") + eks_ks_lain()):
                 full = os.path.join(r, f)
                 if os.path.abspath(full) in dibuat:
                     continue
@@ -467,8 +472,15 @@ def kiri_ekstrak(pr):
             continue
         pem = pembicara_per_baris(baris)
         lbl = label_per_baris(baris)
-        for it in klasifikasi_ks(baris, hash_nama=False, tag_attr={}, kag=True):
-            if it[0] == "teks":
+        tag_game = {k: tuple(v) for k, v in (SET.get("asisten_tag_teks") or {}).items()}
+        for it in klasifikasi_ks(baris, hash_nama=False, tag_attr=tag_game, kag=True):
+            if it[0] == "attr":
+                _, i, tag, a, k = it
+                nilai = nilai_attr_baris(baris[i], tag, a, k)
+                if nilai is not None:
+                    entries.append(entri(rel, f"L{i}@{tag}.{a}.{k}", nilai, "atribut"))
+                    entries[-1]["grup"] = f"{rel} {lbl[i]}"
+            elif it[0] == "teks":
                 entries.append(entri(rel, f"L{it[1]}-{it[2]}", "\n".join(baris[it[1]:it[2] + 1]), "dialog"))
                 entries[-1]["grup"] = f"{rel} {lbl[it[1]]}"
                 p_ = next((pem[j] for j in range(it[1], it[2] + 1) if pem[j]), "")   # 【nama】 bisa di baris ke-2

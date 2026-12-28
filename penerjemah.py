@@ -116,6 +116,7 @@ BAGIAN = (
     "save_helper",
     "pencari_kunci",
     "kotak_umum",
+    "asisten_engine",
     "asisten",
     "menu",
     "penjelajah",

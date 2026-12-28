@@ -408,7 +408,7 @@ def _wolf_ada_teks(t):
 
 
 def wolf_ekstrak(pr):
-    enc = "cp932"
+    enc = enc_vn()
     entries, gagal = [], []
     for rel, jenis in wolf_file(pr):
         try:
@@ -429,7 +429,7 @@ def wolf_ekstrak(pr):
 
 
 def wolf_inject(pr, entries, lap):
-    enc = "cp932"
+    enc = enc_vn()
     per_file = {}
     for e in entries:
         tl = terjemahan_valid(e, KODE_WOLF, lap)

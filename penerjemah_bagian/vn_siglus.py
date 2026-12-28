@@ -450,7 +450,7 @@ def sig_layak(s):
     """String tampilan (dialog/nama/pilihan), bukan pengenal internal (nama scene, file, font, label)."""
     t = s.strip()
     if not t or not RE_SIG_JP.search(t):
-        return False
+        return bool(t) and teks_lain_vn(t)
     kal = bool(RE_SIG_KALIMAT.search(t))
     if re.match(r"^[0-9０-９]{1,4}[._．＿]\S*$", t) and not re.search(r"[。、！？!?「」『』]", t):
         return False                               # nama scene tujuan lompatan ("01.プロローグ")

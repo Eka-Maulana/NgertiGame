@@ -418,7 +418,7 @@ def _ql_enc(d):
         return "utf-16"
     if b"\0" in d:
         return "utf-16-le"                  # naskah QLIE Unicode tanpa BOM
-    return "cp932"
+    return enc_vn()
 
 
 def ql_urai(teks):
@@ -434,11 +434,11 @@ def ql_urai(teks):
         if s.startswith("^select,"):
             pos = awal + len("^select,")
             for k, opsi in enumerate(s[len("^select,"):].split(",")):
-                if JP.search(opsi):
+                if teks_vn(opsi):
                     out.append((f"L{i}:{k}", opsi, "P", (i, pos, pos + len(opsi))))
                 pos += len(opsi) + 1
             continue
-        if s.startswith(_QL_PERINTAH) or not JP.search(s):
+        if s.startswith(_QL_PERINTAH) or not teks_vn(s):
             continue
         m = re.match(r"([A-Za-z0-9_]+),([^,]+),(.+)$", s)          # suara,nama,pesan
         if m:
@@ -591,7 +591,7 @@ def ql_inject(pr, entries, lap):
                 ganti[pos] = baru
         if ganti:
             t2 = ql_tulis(t, ganti)
-            b = t2.encode(enc) if enc != "cp932" else teks_sjis_aman(t2).encode("cp932", "replace")
+            b = t2.encode(enc) if enc.startswith("utf") else teks_sjis_aman(t2).encode(enc, "replace")
             per_pack.setdefault((p, src), (sk, []))[1].append((ent, b))
     n = 0
     for (p, src), (sk, daftar) in per_pack.items():

@@ -12,6 +12,19 @@ KODE_ARTEMIS = re.compile(r"<#\d+>")
 KODE_BGI = re.compile(r"<[^<>\n]{1,40}>|\\[nrt]")
 
 
+def teks_lain_vn(s):
+    """Resep Asisten 'bahasa_lain': kalimat selain Jepang di skrip engine Jepang (rilis Inggris/Korea/Rusia/...)."""
+    if not SET.get("asisten_bahasa_lain"):
+        return False
+    k = kuat_teks(re.sub(r"@[A-Za-z]\w*?\d+|@[A-Za-z]|%[A-Z]{1,2}|\\[A-Za-z]", " ", s))      # kode umum skrip VN
+    return k == 2 or k == 1 and (" " in s.strip() or not s.isascii() or s.strip()[-1:] in ".!?")
+
+
+def teks_vn(s):
+    """Potongan skrip VN yang tampil ke pemain menurut aksaranya (Jepang/Han selalu; lainnya lewat resep Asisten)."""
+    return bool(JP.search(s)) or teks_lain_vn(s)
+
+
 def tulis_atomik(path, data):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = path + ".sementara"
@@ -24,8 +37,15 @@ def _u32(b, p):
     return int.from_bytes(b[p:p + 4], "little")
 
 
-def teks_sjis_aman(s, enc="cp932"):
-    """Huruf yang tidak ada di Shift-JIS diganti padanan ASCII-nya (é -> e), sisanya '?'."""
+def enc_vn():
+    """Enkoding teks skrip engine Jepang: Shift-JIS, kecuali resep Asisten menemukan game ini memakai enkoding lain
+    (mis. rilis Mandarin GBK, Korea cp949)."""
+    return SET.get("asisten_enkoding") or "cp932"
+
+
+def teks_sjis_aman(s, enc=None):
+    """Huruf yang tidak ada di enkoding skrip (Shift-JIS) diganti padanan ASCII-nya (é -> e), sisanya '?'."""
+    enc = enc or enc_vn()
     out = []
     for ch in s:
         try:
@@ -46,12 +66,12 @@ def _dekode_teks(raw):
             return raw.decode("utf-8"), "utf-8", bom
         except UnicodeDecodeError:
             pass
-    return raw.decode("cp932", "surrogateescape"), "cp932", bom
+    return raw.decode(enc_vn(), "surrogateescape"), enc_vn(), bom
 
 
 def _enkode_teks(teks, enc, bom):
-    if enc == "cp932":
-        return teks.encode("cp932", "surrogateescape")
+    if enc != "utf-8":
+        return teks.encode(enc, "surrogateescape")
     return (b"\xef\xbb\xbf" if bom else b"") + teks.encode("utf-8", "surrogateescape")
 
 

@@ -1109,6 +1109,19 @@ def godot_ekstrak(pr):
     ai_on = bool(SET.get("ai_pilah", True))
     calon = []                   # string di properti yang tidak diambil: dinilai AI per jalur properti
 
+    gd_mau = set(SET.get("asisten_gd_kunci") or ())
+    gd_file = set(SET.get("asisten_berkas_teks") or ())
+
+    def ambil_asisten(rel, tampil, awalan, es_file, semua):
+        """Properti/variabel yang dikenali Asisten sebagai kalimat (resep gd_properti)."""
+        if gd_mau:
+            ada = {int(e["path"].split("/")[1]) for e in es_file}
+            for a, _, v, k in semua:
+                if k in gd_mau and a not in ada and kuat_teks(v):
+                    ada.add(a)
+                    es_file.append(entri(rel, f"{awalan}/{a}", v, "dialog"))
+                    es_file[-1]["grup"] = f"{tampil} • {k.split(':', 1)[1]}"
+
     def kunci_dan_calon(rel, tampil, awalan, es_file, semua):
         """Isi ai_kunci entri file ini dari daftar semua string, lalu kumpulkan string lain sebagai calon AI."""
         if not ai_on:
@@ -1133,6 +1146,10 @@ def godot_ekstrak(pr):
         low = rel.lower()
         if low.endswith((".gdc", ".gde", ".cs")):
             skrip += 1
+        if rel in gd_file and not low.endswith(".json"):
+            teks_l, _enc = dekode_teks(src.baca(rel))
+            entries += lepas_entri(rel, teks_l) if teks_l else []
+            continue
         if not low.endswith((".translation", ".res", ".scn", ".tres", ".tscn", ".json", ".dtl", ".dialogue", ".gd")):
             continue
         if low.startswith((".godot/imported/", ".import/")) and not low.endswith((".translation", ".res", ".tres")):
@@ -1162,8 +1179,10 @@ def godot_ekstrak(pr):
                     e = entri(rel, f"o/{a}", v, jenis)
                     e["grup"] = f"{tampil} • {ktx}"
                     es_file.append(e)
-                if ai_on:
-                    kunci_dan_calon(rel, tampil, "o", es_file, gd_scene_semua(rs) + gd_res_semua(rs))
+                if ai_on or gd_mau:
+                    semua = gd_scene_semua(rs) + gd_res_semua(rs)
+                    ambil_asisten(rel, tampil, "o", es_file, semua)
+                    kunci_dan_calon(rel, tampil, "o", es_file, semua)
                 entries.extend(es_file)
             elif low.endswith((".tscn", ".tres")):
                 teks = data.decode("utf-8-sig")
@@ -1172,8 +1191,10 @@ def godot_ekstrak(pr):
                     e = entri(rel, f"c/{a}", v, jenis)
                     e["grup"] = f"{tampil} • {ktx}" + ("" if prop in ("text", "") else f" ({prop})")
                     es_file.append(e)
-                if ai_on:
-                    kunci_dan_calon(rel, tampil, "c", es_file, gd_tscn_semua(teks))
+                if ai_on or gd_mau:
+                    semua = gd_tscn_semua(teks)
+                    ambil_asisten(rel, tampil, "c", es_file, semua)
+                    kunci_dan_calon(rel, tampil, "c", es_file, semua)
                 entries.extend(es_file)
             elif low.endswith(".gd"):
                 if data[:4] == b"GDSC" or b"\0" in data[:4096]:
@@ -1186,16 +1207,26 @@ def godot_ekstrak(pr):
                     e = entri(rel, f"s/{a}", v, "dialog")
                     e["grup"] = f"{tampil} • skrip ({ktx})"
                     es_file.append(e)
-                if ai_on:
-                    kunci_dan_calon(rel, tampil, "s", es_file, [(a, b, v, k) for a, b, v, _, k in diambil] + calon_s)
+                if ai_on or gd_mau:
+                    semua = [(a, b, v, k) for a, b, v, _, k in diambil] + calon_s
+                    ambil_asisten(rel, tampil, "s", es_file, semua)
+                    kunci_dan_calon(rel, tampil, "s", es_file, semua)
                 entries.extend(es_file)
             elif low.endswith(".json"):
                 teks = data.decode("utf-8-sig")
+                ada_j = set()
                 for a, b, v, jenis, pem, _ in json_ambil(teks):
+                    ada_j.add(a)
                     e = entri(rel, f"c/{a}", v, jenis)
                     if pem:
                         e["pembicara"] = pem
                     entries.append(e)
+                if rel in gd_file:                          # field JSON buatan game (resep berkas_teks)
+                    for e in lepas_entri(rel, teks):
+                        a = int(e["path"].split("/")[-1])
+                        if a not in ada_j:
+                            e["path"] = f"c/{a}"
+                            entries.append(e)
             elif low.endswith(EKS_DIALOG_GODOT):
                 teks = data.decode("utf-8-sig")
                 for no, a, b, v, jenis, pem in baris_dialog_ambil(teks, "dtl" if low.endswith(".dtl") else "dialogue"):
@@ -1261,7 +1292,9 @@ def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
     Entri tambahan AI pemilah (ai_pilah) boleh berada di posisi string mana pun; hasilnya dibaca ulang dan tiap
     terjemahan AI harus terbaca kembali (uji muat), kalau tidak -> ValueError."""
     low = rel.lower()
-    ada_ai = any(e.get("ai_pilah") for e, _ in daftar)
+    ada_ai = any(e.get("ai_pilah") for e, _ in daftar) or bool(SET.get("asisten_gd_kunci"))
+    if any(str(e["path"]).startswith(LEPAS) for e, _ in daftar):
+        return _lepas_bangun(data, daftar, lap)
     if data[:4] in (b"RSRC", b"RSCC"):
         rs = GdRes(data)
         if rs.res and rs.res[-1][0] in ("Translation", "OptimizedTranslation", "PHashTranslation"):
@@ -1349,6 +1382,9 @@ def _gd_bangun(rel, data, daftar, lap, tabel_sumber):
     if low.endswith(".json"):
         teks = data.decode("utf-8-sig")
         posisi = {a: (b, aw) for a, b, v, j, p, aw in json_ambil(teks)}
+        if rel in (SET.get("asisten_berkas_teks") or ()):
+            for a, b, v, _ in JsonPos(teks).str:
+                posisi.setdefault(a, (b, ""))
         gg = {}
         for e, tl in daftar:
             a = int(e["path"].split("/")[1])

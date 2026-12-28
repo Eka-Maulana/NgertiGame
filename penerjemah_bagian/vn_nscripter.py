@@ -50,7 +50,7 @@ def ns_baca(path, jenis):
 
 def ns_tulis(path, baris, jenis, enc, bom):
     teks = "\n".join(baris)
-    raw = _enkode_teks(teks_sjis_aman(teks) if enc == "cp932" else teks, enc, bom)
+    raw = _enkode_teks(teks_sjis_aman(teks) if enc != "utf-8" else teks, enc, bom)
     if jenis == "dat":
         raw = bytes(b ^ 0x84 for b in raw)
     tulis_atomik(path, raw)
@@ -112,15 +112,15 @@ def ns_pindai(baris):
         if t and t[0] not in ";*~":
             for k, (x, y) in enumerate(_ns_kutip(s)):
                 isi = s[x:y]
-                if not any(ord(c) > 0x7f for c in isi):
-                    continue
                 cmd = _ns_perintah_di(s, x)
-                jenis = NS_PERINTAH.get(cmd)
+                jenis = NS_PERINTAH.get(cmd) or ("sistem" if cmd in (SET.get("asisten_ns_perintah") or ()) else None)
+                if not any(ord(c) > 0x7f for c in isi) and not teks_lain_vn(isi):
+                    continue
                 if not jenis:
                     continue
                 if jenis == "sprite":
                     m = RE_NS_SPRITE.match(isi)
-                    if not m or not any(ord(c) > 0x7f for c in m.group(2)):
+                    if not m or not (any(ord(c) > 0x7f for c in m.group(2)) or teks_lain_vn(m.group(2))):
                         continue
                     isi = m.group(2)
                 elif re.search(r"\.\w{2,4}$|[\\/]", isi):

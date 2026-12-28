@@ -180,7 +180,7 @@ def sp_lacak(src, label):
 
 
 def _sp_dec(b):
-    return b.decode("cp932", "replace").replace("<br>", "\n")
+    return b.decode(enc_vn(), "replace").replace("<br>", "\n")
 
 
 def sp_pac_indeks(path):
@@ -337,7 +337,7 @@ def sp_inject(pr, entries, lap):
                 continue
             if baru not in cache:
                 cache[baru] = len(polos) + len(tambah)
-                tambah += struct.pack("<I", nomor) + teks_sjis_aman(baru.replace("\n", "<br>")).encode("cp932", "replace") + b"\0"
+                tambah += struct.pack("<I", nomor) + teks_sjis_aman(baru.replace("\n", "<br>")).encode(enc_vn(), "replace") + b"\0"
                 nomor += 1
             struct.pack_into("<I", src2, off, (_u32(src, off) & 0xF0000000) | cache[baru])
         if not cache:

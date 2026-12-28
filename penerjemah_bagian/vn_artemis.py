@@ -320,6 +320,25 @@ def _art_bahasa(tab):
     return "ja" if "ja" in kunci else (kunci[0] if kunci else None)
 
 
+def art_tag_lain(bv):
+    """Teks di tag selain text/select dalam satu blok -> [(kunci 'tag.atribut', _LuaStr)]."""
+    out = []
+    for k, v, _ in bv.isi:
+        if not isinstance(v, _LuaTab) or k in ("text", "select"):
+            continue
+        tag = _art_tag(v) or k or ""
+        if not tag or tag in ("select", "text"):
+            continue
+        for kk, x, _ in v.isi:
+            if isinstance(x, _LuaStr) and kk:
+                out.append((f"{tag}.{kk}", x))
+            elif isinstance(x, _LuaTab) and kk and kk not in ART_BUKAN_BAHASA:
+                for y in x.posisi():
+                    if isinstance(y, _LuaStr):
+                        out.append((f"{tag}.{kk}[]", y))
+    return out
+
+
 def art_jelajah(teks):
     """Hasilkan (jenis, path, data) untuk semua teks di satu .ast. jenis: 'pesan' | 'pilihan' | 'nama'"""
     ast = art_urai(teks)
@@ -355,6 +374,12 @@ def art_jelajah(teks):
                         for j, s in enumerate(arr.posisi()):
                             if isinstance(s, _LuaStr) and s.nilai.strip():
                                 yield "pilihan", f"{blok}/select/{lang}/{j}", s
+        if SET.get("asisten_art_tag"):
+            mau, hitung = set(SET["asisten_art_tag"]), Counter()
+            for kunci, s in art_tag_lain(bv):
+                hitung[kunci] += 1
+                if kunci in mau and kuat_teks(s.nilai):
+                    yield "pilihan", f"{blok}/@{kunci}/{hitung[kunci]}", s
 
 
 def art_ekstrak(pr):
@@ -400,6 +425,9 @@ def _art_isi_baru(tl, peta):
             elif tok:
                 bagian.append(_lua_str(tok))
     return ", ".join(bagian) if bagian else '""'
+
+
+ART_TAMBAHAN = {}                 # {nama di arsip: (dasar, bytes, versi)}; diisi lepas_inject tepat sebelum art_inject
 
 
 def art_inject(pr, entries, lap):
@@ -457,6 +485,8 @@ def art_inject(pr, entries, lap):
             ganti_file[rel] = None
             continue
         per_dasar.setdefault(dasar, {})[rel] = (data_baru, src[5])
+    for nama, (dasar, data, ver) in ART_TAMBAHAN.items():            # file teks dari resep Asisten (berkas_teks)
+        per_dasar.setdefault(dasar, {})[nama] = (data, ver)
     if per_dasar and SET.get("artemis_gamepad", True):
         try:
             pad, dasar_pad = art_pad_berkas(pr)

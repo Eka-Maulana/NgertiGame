@@ -85,7 +85,7 @@ def age_str(d, a):
     b = bytes(c ^ 0xFF for c in d[o:z])
     for k, v in _AGE_GANTI.items():
         b = b.replace(k, v)
-    return b.decode("cp932", "replace")
+    return b.decode(enc_vn(), "replace")
 
 
 def _age_cocok(o, t, v):
@@ -200,7 +200,7 @@ def age_tulis(m, ganti):
     kolam_baru, rel = bytearray(), {}
     for pos, s in str_pos:
         if s not in rel:
-            b = teks_sjis_aman(s).encode("cp932", "replace") + b"\0"
+            b = teks_sjis_aman(s).encode(enc_vn(), "replace") + b"\0"
             b += b"\0" * (-len(b) % 4)
             rel[s] = len(kolam_baru) // 4
             kolam_baru += bytes(c ^ 0xFF for c in b)
@@ -378,7 +378,7 @@ def age_ekstrak(pr):
                 j = "L"
             if j in ("N", "C"):
                 nm_aktif = t.strip() or None
-                if nm_aktif and nm_aktif not in nama_ada and JP.search(nm_aktif):
+                if nm_aktif and nm_aktif not in nama_ada and (JP.search(nm_aktif) or SET.get("asisten_bahasa_lain") and HURUF.search(nm_aktif)):
                     nama_ada[nm_aktif] = entri("nama tokoh", f"nama:{nm_aktif}", nm_aktif, "nama")
                 continue
             if not t.strip() or not teks_sumber_vn(t):

@@ -17,17 +17,17 @@ def esc_dek(b):
     while i < len(b):
         v = b[i]
         if (0x81 <= v <= 0x9F or 0xE0 <= v <= 0xFC) and i + 1 < len(b):
-            out.append(b[i:i + 2].decode("cp932", "replace"))
+            out.append(b[i:i + 2].decode(enc_vn(), "replace"))
             i += 2
         else:
-            out.append(_ESC_MAJU.get(v) or b[i:i + 1].decode("cp932", "replace"))
+            out.append(_ESC_MAJU.get(v) or b[i:i + 1].decode(enc_vn(), "replace"))
             i += 1
     return "".join(out).replace("<r>", "\n")
 
 
 def esc_enk(s):
     s = teks_sjis_aman(s.replace("\r\n", "\n").replace("\n", "<r>"))
-    return b"".join(bytes([_ESC_BALIK[c]]) if c in _ESC_BALIK else c.encode("cp932", "replace") for c in s)
+    return b"".join(bytes([_ESC_BALIK[c]]) if c in _ESC_BALIK else c.encode(enc_vn(), "replace") for c in s)
 
 
 def esc_urai(d):

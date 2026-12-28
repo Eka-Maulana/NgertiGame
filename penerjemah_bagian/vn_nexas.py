@@ -50,7 +50,7 @@ def nx_enc(st):
             return "utf-8"
     except UnicodeDecodeError:
         pass
-    return "cp932"
+    return enc_vn()
 
 
 def _nx_aset(s):
@@ -68,7 +68,7 @@ def nx_teks(kode, st, enc):
             a, b = kode[i][1], kode[i + 2][1]
             if a < len(st) and b < len(st):
                 nm = st[a].decode(enc, "replace").strip()
-                if nm and len(nm) <= 20 and not nm.startswith("@") and JP.search(nm):
+                if nm and len(nm) <= 20 and not nm.startswith("@") and (JP.search(nm) or SET.get("asisten_bahasa_lain") and not _nx_aset(nm)):
                     pembicara[b] = a
     nama_idx = set(pembicara.values())
     out = []
@@ -280,12 +280,12 @@ def nx_inject(pr, entries, lap):
             if baru is not None:
                 lap.dipakai += 1
                 if baru != s:
-                    st2[i] = (teks_sjis_aman(baru) if enc == "cp932" else baru).encode(enc, "replace")
+                    st2[i] = (teks_sjis_aman(baru) if enc != "utf-8" else baru).encode(enc, "replace")
                     ubah += 1
         for i_nama in set(pemb.values()):
             nm_t = st[i_nama].decode(enc, "replace").strip()
             if nm_t in tl_nama:
-                st2[i_nama] = (teks_sjis_aman(tl_nama[nm_t]) if enc == "cp932" else tl_nama[nm_t]).encode(enc, "replace")
+                st2[i_nama] = (teks_sjis_aman(tl_nama[nm_t]) if enc != "utf-8" else tl_nama[nm_t]).encode(enc, "replace")
                 ubah += 1
         if ubah:
             b = bytearray(kepala + struct.pack("<I", len(st2)))

@@ -80,13 +80,30 @@ def gm_layak(t):
     return bool(re.search(r"\s|[.!?…,:]$|[.!?]\s", s))
 
 
+KODE_GM_LONGGAR = re.compile(r"\^\d|\\[A-Za-z]\d?|/%+$|%%$|/$|</?[A-Za-z][^<>\n]{0,40}>|@[A-Za-z]\d?|" + KODE_GM.pattern)
+
+
+def kode_gm():
+    return KODE_GM_LONGGAR if SET.get("asisten_gm_longgar") else KODE_GM
+
+
+def gm_layak_asisten(t):
+    """Resep Asisten 'gm_longgar': kalimat berisi kode warna/isian/penanda yang ditolak aturan biasa."""
+    s = t.strip()
+    if gm_layak(t):
+        return True
+    if not SET.get("asisten_gm_longgar") or "\0" in t or RE_GM_SHADER.search(t) or RE_GM_BUKAN.search(s) or RE_GM_IDENT.fullmatch(s):
+        return False
+    return kuat_teks(KODE_GM_LONGGAR.sub(" ", s)) == 2
+
+
 def gm_ekstrak(pr):
     p = gm_file(pr.root)
     b = _baca(p, "rb")
     rel = pr.rel(p)
     out = []
     for i, _, t in gm_teks(b):
-        if gm_layak(t):
+        if gm_layak_asisten(t):
             out.append(entri(rel, f"S{i}", t, "dialog"))
     if not out:
         print("  STRG tidak berisi teks cerita. Bila game dibuat dengan YYC, teks tersimpan di kode mesin (tidak bisa).")
@@ -111,7 +128,7 @@ def gm_inject(pr, entries, lap):
         e = daftar.get(f"S{i}")
         if not e:
             continue
-        tl = terjemahan_valid(e, KODE_GM, lap)
+        tl = terjemahan_valid(e, kode_gm(), lap)
         if tl is None:
             continue
         baru = tl.encode("utf-8")
