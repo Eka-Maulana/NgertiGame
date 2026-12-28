@@ -149,5 +149,23 @@ es = [{"file": "a", "kind": "dialog", "pembicara": p, "original": "…"} for p i
 assert P.lawan_bicara(es, 2) is None and P.keterangan_lawan(es, 2).startswith(" (mungkin ke ")
 assert not P.ejaan_nama_wajar("ゲンじい", "Genji") and P.ejaan_nama_wajar("ゲンじい", "Kakek Gen")
 assert P.ejaan_nama_wajar("ゲンじい", "Gen-jii") and P.ejaan_nama_wajar("リン", "Rin")
+assert not P.ejaan_nama_wajar("李师父", "Li Shifu") and P.ejaan_nama_wajar("李师父", "Guru Li")
+assert not P.ejaan_nama_wajar("할아버지", "Harabeoji") and not P.ejaan_nama_wajar("坊主", "Bouzu")
+assert P.ejaan_nama_wajar("ミンジュン", "Minjun")
+assert not P.cek_selaras_batch({1: ("ミンジュン、待って", "Minjun, tunggu!")}, [("ミンジュン", "Min-jun")], {1: "dialog"})
+es = [{"file": "a", "kind": "dialog", "pembicara": "Ryuu", "original": "…", "translation": t}
+      for t in ["Gue pergi.", "Gue lapar.", "Gue tahu.", "Gue di sini.", "Saya pergi dulu.", "Ayo."]]
+assert P.ganti_menyimpang(es) == {4}
+assert P.romanisasi_ko("김민지") == "Kim Minji" and P.romanisasi_ko("영철") == "Yeongcheol" and P.romanisasi_ko("지우") == "Jiu"
+assert P.ejaan_ko("지우", "Jiwoo") == "Jiwoo" and P.ejaan_ko("영철", "Youngchul") == "Youngchul"
+assert P.ejaan_ko("서윤", "Seoul") == "Seoyun" and P.ejaan_ko("リン", "Rin") == "Rin"
+# nama tokoh ketiga yang dibicarakan bukan lawan bicara; sapaan langsung tetap
+es = [{"file": "a", "kind": "dialog", "pembicara": p, "original": o} for p, o in
+      [("A", "…"), ("B", "リンが言ってたよ"), ("リン", "…")]]
+assert P.lawan_bicara(es, 1) != "リン"
+es[1]["original"] = "リン、聞いて"
+assert P.lawan_bicara(es, 1) == "リン"
+assert P.blok_idiom("가는 날이 장날이라는 말이 있잖아")
+ok("julukan/sebutan ZH/KO tidak dikunci keliru; ejaan beda tanda hubung diterima; kata ganti tokoh yang menyimpang ditandai")
 ok("idiom & sebutan bermakna, kandidat lawan bicara di adegan ramai, ejaan julukan tidak dikunci keliru")
 print("LULUS tes_mutu_alur")

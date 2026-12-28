@@ -959,7 +959,10 @@ def lawan_bicara(entries, i, jauh=6):
     dekat = {entries[j].get("pembicara") for j in range(max(0, i - jauh), min(len(entries), i + jauh + 1))
              if j != i and entries[j].get("file") == f and entries[j].get("pembicara") not in (None, "", pem)}
     o = e.get("original") or ""
-    disebut = [p for p in dekat if len(p) >= 2 and p in o]
+    # hanya sapaan langsung (vokatif): nama(+sapaan) diikuti koma/seru/tanya.
+    # Nama tokoh ketiga yang dibicarakan ("リンが言ってた") bukan lawan bicara (dulu salah dipilih).
+    disebut = [p for p in dekat if len(p) >= 2 and re.search(
+        re.escape(p) + r"(?:さん|くん|君|ちゃん|様|さま|先輩|先生|殿|씨|님|야|아|선배|兄|姐|哥)?\s*[、，,！!？?…~〜]", o)]
     if len(disebut) == 1:
         return disebut[0]
     # giliran bicara A -> B -> A: A menjawab B, juga di adegan ramai
@@ -1004,7 +1007,12 @@ def keterangan_lawan(entries, i):
     """' (ke X)' bila pasti, ' (mungkin ke X/Y)' di adegan ramai, '' bila tidak ada tokoh lain."""
     lw = lawan_bicara(entries, i)
     if lw:
-        return f" (ke {lw})"
+        # adegan ramai: tebakan giliran bicara belum pasti -> ditandai '?' (AI membaca konteks), kecuali sapaan langsung
+        e, f = entries[i], entries[i].get("file")
+        lain = {entries[j].get("pembicara") for j in range(max(0, i - 3), min(len(entries), i + 4))
+                if j != i and entries[j].get("file") == f and entries[j].get("pembicara") not in (None, "", e.get("pembicara"))}
+        vokatif = lw in (e.get("original") or "")
+        return f" (ke {lw}?)" if len(lain) >= 3 and not vokatif else f" (ke {lw})"
     c = calon_lawan(entries, i)
     return f" (mungkin ke {'/'.join(c)})" if len(c) >= 2 else ""
 
@@ -1231,6 +1239,14 @@ SEBUTAN = {
     "师父": ("guru", "master"), "前辈": ("senior / tetua", "senior"), "小子": ("bocah", "kid / brat"),
     "아가씨": ("nona", "young lady / miss"), "꼬마": ("bocah", "kid"), "아저씨": ("om / paman", "mister"),
     "할아버지": ("kakek", "grandpa"), "할머니": ("nenek", "grandma"),
+    "형": ("bang / kak", "bro"), "오빠": ("kak / mas", "oppa / big bro"), "언니": ("kak", "unnie / big sis"),
+    "누나": ("kak", "noona / big sis"), "형님": ("bang (hormat)", "big bro / boss"),
+    "手前": ("kau (kasar)", "you (rude)"), "てめえ": ("kau / lo (kasar)", "you bastard"), "てめぇ": ("kau / lo (kasar)", "you bastard"),
+    "貴様": ("kau (kasar)", "you bastard"), "拙者": ("saya (gaya samurai)", "I (samurai style)"),
+    "吾輩": ("aku (angkuh)", "I (pompous)"), "我輩": ("aku (angkuh)", "I (pompous)"), "俺様": ("aku yang hebat ini", "yours truly"),
+    "掌柜": ("juragan / pemilik toko", "shopkeeper / boss"), "老板": ("bos / juragan", "boss"),
+    "爷爷": ("kakek", "grandpa"), "奶奶": ("nenek", "grandma"), "大哥": ("bang / kakak", "big brother"),
+    "姐姐": ("kak", "big sister"),
 }
 
 
@@ -1266,8 +1282,9 @@ def blok_idiom(teks):
 
 # tanda umum ada peribahasa yang tidak ada di kamus: 4 huruf Han berdiri sendiri, "…って言うだろ", 속담 penanda
 _RE_IDIOM_UMUM = re.compile(r"(?<![\u4e00-\u9fff\u30a0-\u30ff])[\u4e00-\u9fff]{4}(?![\u4e00-\u9fff\u30a0-\u30ff])|"
-                            r"(?:って言う|と言うだろ|って言うでしょ|ということわざ|ことわざ|俗话说|常言道|俗話說|속담|"
-                            r"이라더니|라고 하잖아|이라는 말)")
+                            r"(?:って言う|と言うだろ|って言うでしょ|ということわざ|ことわざ|って言葉|という言葉|昔から言う|"
+                            r"俗话说|常言道|俗話說|古人云|老话说|所谓|속담|이라더니|라고 하잖아|이라는 말|라는 말이 있|라는 말도 있|"
+                            r"옛말에|옛말이)")
 
 _HIRA_KATA = {c: c + 0x60 for c in range(0x3041, 0x3097)}
 
@@ -1706,6 +1723,10 @@ def deteksi_geser(urut):
     return out
 
 
+def _rapat(x):
+    return re.sub(r"[\s\-‐'’.]", "", (x or "").lower())
+
+
 def cek_selaras_batch(pasangan, istilah=(), kinds=None):
     """{id: (asli_bertopeng, terjemahan)} -> {id: alasan} untuk terjemahan yang tampak tidak cocok dengan kalimatnya:
     panjang jauh berbeda dibanding baris lain di batch yang sama (tertukar baris / dipotong / dikarang), kalimat tanya
@@ -1734,7 +1755,8 @@ def cek_selaras_batch(pasangan, istilah=(), kinds=None):
         for a, tr in istilah or ():
             # termasuk istilah yang dikunci 'tetap seperti aslinya' (tr == a): dulu tidak diperiksa, jadi AI bebas
             # menerjemahkannya (Attack -> Serang) walau sudah dikunci
-            if tr and len(a) >= 2 and istilah_dipaksa(a, tr, o, (kinds or {}).get(i)) and tr.lower() not in t.lower():
+            if tr and len(a) >= 2 and istilah_dipaksa(a, tr, o, (kinds or {}).get(i)) and tr.lower() not in t.lower() \
+                    and _rapat(tr) not in _rapat(t):          # "Minjun" = "Min-jun" (beda tanda hubung/spasi saja)
                 out[i] = (f"istilah wajib {a} harus tetap {a} (tidak diterjemahkan)" if tr == a
                           else f"istilah wajib {a} = {tr} tidak dipakai")
                 break
@@ -1943,6 +1965,7 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
         baru.append((calon[int(m.group(1))], t))
     # ejaan yang bentrok dengan tokoh lain (di jawaban ini atau istilah yang sudah ada) tidak dikunci
     hit = Counter(t.lower() for _a, t in baru) + Counter(t.lower() for a, t in baca_istilah(pr) if a != t)
+    baru = [(a, ejaan_ko(a, t)) for a, t in baru]
     baru = [f"{a} = {t}" for a, t in baru if hit[t.lower()] <= 1 and ejaan_nama_wajar(a, t)]
     if not baru:
         return 0

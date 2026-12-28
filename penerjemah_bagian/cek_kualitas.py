@@ -124,8 +124,16 @@ def prompt_cek(baris, cerita="", tokoh=(), istilah=(), draf=()):
         t += ("Baris bertanda (draf mesin) diterjemahkan mesin tanpa konteks: periksa juga apakah kata ganti, sapaan, "
               "dan gaya bicaranya cocok dengan pembicara dan baris di sekitarnya; bila tidak, laporkan sebagai "
               "kata_ganti atau kaku.\n\n")
+    bi = blok_idiom(teks).strip()
+    if bi:
+        t += bi + "\nTerjemahan yang mengartikan ungkapan di atas kata per kata = salah_arti (laporkan).\n\n"
+    simpang = set().union(*_GANTI_MENYIMPANG.values()) if _GANTI_MENYIMPANG else set()
+    if simpang & {b[0] for b in baris}:
+        t += ("Baris bertanda (kata ganti tak biasa) memakai kata ganti orang pertama yang berbeda dari kebiasaan tokoh itu "
+              "di baris lain: laporkan kata_ganti bila tidak ada alasan di cerita (mis. bicara ke orang yang dihormati).\n\n")
     return t + "BARIS (id | pembicara | asli | terjemahan):\n" + "\n".join(
-        f"{i} | {p or '-'}{' (draf mesin)' if i in draf else ''} | {a} | {tl}" for i, p, a, tl in baris)
+        f"{i} | {p or '-'}{' (draf mesin)' if i in draf else ''}{' (kata ganti tak biasa)' if i in simpang else ''} | {a} | {tl}"
+        for i, p, a, tl in baris)
 
 
 def urai_temuan(teks):
@@ -501,6 +509,30 @@ _RE_IDIOM = re.compile(r"(?<![\u4e00-\u9fff\u3040-\u30ff])[\u4e00-\u9fff]{4}(?![
                        r"[\u4e00-\u9fff\u3040-\u30ff]+(?:って言う|と言うだろ|ということわざ|ってやつ)|속담|이라더니|라고 하잖아")
 
 
+_GANTI_MENYIMPANG = {}
+_KG1 = ("aku", "saya", "gue", "gua", "gw", "ane", "hamba", "beta", "i")
+
+
+def ganti_menyimpang(es):
+    """Kata ganti orang pertama tiap tokoh (aku/saya/gue) dari semua terjemahannya: baris yang memakai bentuk minoritas
+    padahal tokoh itu konsisten di >=4 baris lain = curiga (dulu tidak satu pun tertangkap QC). -> set indeks"""
+    pakai = {}
+    for i, e in enumerate(es):
+        p = e.get("pembicara")
+        if not p or e.get("kind") != "dialog":
+            continue
+        k = {w for w in re.findall(r"[a-z]+", (e.get("translation") or "").lower()) if w in _KG1}
+        if len(k) == 1:
+            pakai.setdefault(p, []).append((i, next(iter(k))))
+    out = set()
+    for p, xs in pakai.items():
+        hit = Counter(k for _i, k in xs)
+        utama, n = hit.most_common(1)[0]
+        if n >= 4 and n >= 0.75 * len(xs):
+            out.update(i for i, k in xs if k != utama)
+    return out
+
+
 def baris_berisiko(es, i):
     """Dialog yang rawan salah walau lolos semua aturan: idiom/peribahasa, kalimat bersapaan di adegan yang lawan
     bicaranya tidak pasti, dan potongan kedua kalimat lintas kotak."""
@@ -508,7 +540,9 @@ def baris_berisiko(es, i):
     if e.get("kind") != "dialog":
         return False
     o = e.get("original") or ""
-    if _RE_IDIOM.search(o):
+    if _RE_IDIOM.search(o) or idiom_relevan(o, 1) or _RE_IDIOM_UMUM.search(o):
+        return True
+    if i in _GANTI_MENYIMPANG.get(id(es), ()):
         return True
     if e.get("pembicara") and _RE_SAPA_LAWAN.search(o) and lawan_bicara(es, i) is None:
         return True
@@ -520,6 +554,8 @@ def unit_cek(es, pilih=False, ist=(), pola=None):
     pilih=True (cek selektif, mode Seimbang/Hemat): hanya baris curiga, masing-masing bersama 2 baris sebelum &
     sesudahnya di adegan yang sama sebagai konteks; baris yang bersih tidak dikirim ke pengecek (hemat token)."""
     ikut = None
+    _GANTI_MENYIMPANG.clear()
+    _GANTI_MENYIMPANG[id(es)] = ganti_menyimpang(es)
     if pilih:
         ikut = set()
         dicek = [i for i, e in enumerate(es) if baris_dicek(e)]

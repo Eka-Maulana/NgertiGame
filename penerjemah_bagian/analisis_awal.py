@@ -185,15 +185,66 @@ _AWAL, _AKHIR = "# >>> otomatis dari analisis cerita (boleh diedit; baris di lua
 # sebutan kekerabatan/julukan di belakang nama (ゲンじい = Kakek Gen / Gen-jii): ejaan yang meleburkannya ke nama
 # ("Genji") mengubah tokoh, jadi tidak dikunci (AI memilih sesuai konteks tiap baris)
 _SUF_KERABAT = re.compile(r"(?:じい|じいちゃん|じいさん|爺|爺さん|ばあ|ばあちゃん|ばあさん|婆|にい|にいちゃん|兄|兄ちゃん|"
-                          r"ねえ|ねえちゃん|姉|姉ちゃん|おじ|おば|叔父|叔母|先生|先輩|師匠|さん|様|ちゃん|くん|君)$")
-_KATA_KERABAT = re.compile(r"(?i)kakek|nenek|kak|abang|bang|paman|om|bibi|tante|guru|senpai|sensei|shishou|grandpa|"
-                           r"gramps|granny|grandma|old man|uncle|aunt|brother|sister|bro|sis|-|\s|jii|baa|nii|nee|"
-                           r"san|sama|chan|kun|dono")
+                          r"ねえ|ねえちゃん|姉|姉ちゃん|おじ|おば|叔父|叔母|先生|先輩|師匠|さん|様|ちゃん|くん|君|"
+                          r"师父|师傅|掌柜|老板|大哥|大姐|爷爷|奶奶|师兄|师姐|前辈|"
+                          r"할아버지|할머니|아저씨|아줌마|선생님|선배|형|누나|오빠|언니|씨|님)$")
+_KATA_KERABAT = re.compile(r"(?i)\b(?:kakek|nenek|kak|kakak|abang|bang|paman|om|bibi|tante|guru|juragan|bos|boss|senior|"
+                           r"pak|bu|tuan|nona|grandpa|gramps|granny|grandma|old man|uncle|aunt|brother|sister|bro|sis|"
+                           r"master|teacher|shopkeeper|mister|sir|madam)\b|"
+                           r"-(?:jii|jiisan|jiichan|baa|baasan|baachan|nii|niisan|nee|neesan|san|sama|chan|kun|dono|"
+                           r"senpai|sensei|shishou|ssi|nim)\b")
+
+
+_RR_AWAL = ["g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"]
+_RR_VOKAL = ["a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu",
+             "eu", "ui", "i"]
+_RR_AKHIR = ["", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p", "t", "t", "ng",
+             "t", "t", "k", "t", "p", "t"]
+_MARGA_KO = {"이": "Lee", "박": "Park", "김": "Kim", "최": "Choi", "정": "Jung", "강": "Kang", "조": "Cho", "윤": "Yoon",
+             "장": "Jang", "임": "Lim", "한": "Han", "오": "Oh", "서": "Seo", "신": "Shin", "권": "Kwon", "황": "Hwang",
+             "안": "Ahn", "송": "Song", "류": "Ryu", "유": "Yoo", "전": "Jeon", "홍": "Hong", "문": "Moon", "백": "Baek"}
+
+
+def romanisasi_ko(nama):
+    """Romanisasi Revisi sederhana untuk nama Hangul (per suku kata; marga umum memakai ejaan lazim): 김민지 -> Kim Minji.
+    None bila bukan nama Hangul 2-4 suku kata."""
+    n = (nama or "").strip()
+    if not re.fullmatch(r"[\uac00-\ud7a3]{2,4}", n):
+        return None
+
+    def suku(c):
+        k = ord(c) - 0xAC00
+        return _RR_AWAL[k // 588] + _RR_VOKAL[(k % 588) // 28] + _RR_AKHIR[k % 28]
+    if len(n) == 3 and n[0] in _MARGA_KO:
+        return _MARGA_KO[n[0]] + " " + "".join(suku(c) for c in n[1:]).capitalize()
+    return "".join(suku(c) for c in n).capitalize()
+
+
+def _lentur_ko(x):
+    x = re.sub(r"[^a-z]", "", (x or "").lower())
+    for a, b in (("woo", "u"), ("oo", "u"), ("eo", "o"), ("ou", "o"), ("u", "o"), ("ee", "i"), ("lee", "i"), ("rh", "r")):
+        x = x.replace(a, b)
+    return x
+
+
+def ejaan_ko(asli, latin):
+    """Nama Hangul: ejaan analisis/AI yang tidak cocok (walau dilonggarkan: Jiwoo = Jiu, Youngchul = Yeongcheol) dengan
+    Romanisasi Revisi diganti RR (dulu ejaan salah model lemah terkunci di semua baris). -> ejaan yang dipakai."""
+    rr = romanisasi_ko(asli)
+    if not rr or not latin or _lentur_ko(latin) == _lentur_ko(rr):
+        return latin
+    # marga + nama: cukup nama depannya yang cocok (Minji untuk 김민지)
+    if len(asli.strip()) == 3 and _lentur_ko(latin) == _lentur_ko(rr.split(" ")[-1]):
+        return latin
+    return rr
 
 
 def ejaan_nama_wajar(asli, latin):
     """False bila ejaan Latin analisis jelas meleburkan sebutan kekerabatan/julukan ke nama (ゲンじい -> 'Genji')."""
-    m = _SUF_KERABAT.search(asli or "")
+    a = (asli or "").strip()
+    if a in SEBUTAN:                 # namanya sendiri sebutan (坊主, 할아버지): diterjemahkan sesuai makna, tidak dikunci
+        return False
+    m = _SUF_KERABAT.search(a)
     if not m or m.start() == 0:
         return True
     return bool(_KATA_KERABAT.search(latin or ""))
@@ -210,6 +261,7 @@ def tulis_istilah_tokoh(pr, tokoh):
     hit = Counter((l or "").strip().lower() for a, l, _ in tokoh if l and l != "=")
     hit.update(b.split("=", 1)[1].strip().lower() for b in teks.splitlines()
                if "=" in b and not b.lstrip().startswith("#") and b.split("=", 1)[1].strip())
+    tokoh = [(a, l if l == "=" else ejaan_ko(a, l), s) for a, l, s in tokoh]
     baris = [f"{a} = {a if l == '=' else l}" for a, l, _ in tokoh if a not in manual and len(a) >= 2 and "\n" not in a
              and (l == "=" or (hit[(l or "").strip().lower()] <= 1 and ejaan_nama_wajar(a, l)))]
     if baris:
