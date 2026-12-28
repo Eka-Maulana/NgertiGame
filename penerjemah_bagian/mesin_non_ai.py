@@ -546,7 +546,10 @@ def hasil_mesin_layak(asli, tl, sumber):
     t = (tl or "").strip()
     if not t or (t == asli.strip() and HURUF.search(asli)):
         return False
-    if sumber in ("Jepang", "Korea", "Mandarin") and (JP.search(t) or HANGUL.search(t)):
+    # huruf di dalam tag game ([nm t="翔太"], <ruby=…>) bukan sisa terjemahan: dulu dialog KiriKiri bertag nama selalu
+    # ditolak di sini, jadi baris yang ditolak AI tetap bahasa asli walau mesin sudah menerjemahkannya
+    tv = re.sub(r"\[[^\]\n]*\]|<[^>\n]*>|\\[A-Za-z]+\[[^\]]*\]", "", t)
+    if sumber in ("Jepang", "Korea", "Mandarin") and (JP.search(tv) or HANGUL.search(tv)):
         return False
     return True
 

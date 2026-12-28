@@ -495,6 +495,26 @@ def baris_curiga(e, ist=(), pola=None):
     return False
 
 
+CEK_SAMPEL_MIN = 0.2          # cek selektif: paling sedikit 20% dialog dibaca pengecek
+# idiom/peribahasa (成语/四字熟語 berdiri sendiri, ことわざ, 속담): sering diterjemahkan harfiah oleh model lemah
+_RE_IDIOM = re.compile(r"(?<![\u4e00-\u9fff\u3040-\u30ff])[\u4e00-\u9fff]{4}(?![\u4e00-\u9fff\u3040-\u30ff])|"
+                       r"[\u4e00-\u9fff\u3040-\u30ff]+(?:って言う|と言うだろ|ということわざ|ってやつ)|속담|이라더니|라고 하잖아")
+
+
+def baris_berisiko(es, i):
+    """Dialog yang rawan salah walau lolos semua aturan: idiom/peribahasa, kalimat bersapaan di adegan yang lawan
+    bicaranya tidak pasti, dan potongan kedua kalimat lintas kotak."""
+    e = es[i]
+    if e.get("kind") != "dialog":
+        return False
+    o = e.get("original") or ""
+    if _RE_IDIOM.search(o):
+        return True
+    if e.get("pembicara") and _RE_SAPA_LAWAN.search(o) and lawan_bicara(es, i) is None:
+        return True
+    return False
+
+
 def unit_cek(es, pilih=False, ist=(), pola=None):
     """Bab/adegan berurutan: 'grup' dari Ekstrak, atau file; lebih dari 1000 baris dipotong. -> [(kunci, [id])]
     pilih=True (cek selektif, mode Seimbang/Hemat): hanya baris curiga, masing-masing bersama 2 baris sebelum &
@@ -502,11 +522,21 @@ def unit_cek(es, pilih=False, ist=(), pola=None):
     ikut = None
     if pilih:
         ikut = set()
-        for i, e in enumerate(es):
-            if baris_dicek(e) and baris_curiga(e, ist, pola):
-                for j in range(max(0, i - 2), min(len(es), i + 3)):
-                    if es[j].get("file") == e.get("file") and baris_dicek(es[j]) and (j == i or es[j].get("kind") != "nama"):
-                        ikut.add(j)
+        dicek = [i for i, e in enumerate(es) if baris_dicek(e)]
+        curiga = {i for i in dicek if baris_curiga(es[i], ist, pola) or baris_berisiko(es, i)}
+        # sampel minimum: dulu hampir tidak ada dialog yang dibaca (nama/item tidak lagi diisi mesin, jadi nyaris tak
+        # ada baris "curiga") sehingga salah arti model lemah (idiom harfiah, salah makna) lolos semua
+        dialog = [i for i in dicek if es[i].get("kind") == "dialog"]
+        kurang = int(len(dialog) * CEK_SAMPEL_MIN) - len(curiga & set(dialog))
+        if kurang > 0 and dialog:
+            sisa = [i for i in dialog if i not in curiga]
+            langkah = max(1, len(sisa) // kurang)
+            curiga.update(sisa[::langkah][:kurang])
+        for i in sorted(curiga):
+            e = es[i]
+            for j in range(max(0, i - 2), min(len(es), i + 3)):
+                if es[j].get("file") == e.get("file") and baris_dicek(es[j]) and (j == i or es[j].get("kind") != "nama"):
+                    ikut.add(j)
     unit, kini, kunci = [], [], None
     for i, e in enumerate(es):
         if not baris_dicek(e) or (ikut is not None and i not in ikut):
@@ -840,7 +870,8 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
                 p["palsu"] += 1
                 # terjemahan ulang tidak mengubah apa-apa: catatan pemeriksa diteruskan ke Poles (dan terlihat di
                 # editor) agar kesalahannya tidak lenyap begitu saja
-                if al and not baru[i].get("cek_saran"):
+                # (hanya bila benar-benar sama: perubahan kecil seperti istilah yang dibetulkan sudah menjawab temuannya)
+                if al and not baru[i].get("cek_saran") and lama[i].strip() == baru[i]["translation"].strip():
                     baru[i]["cek_saran"] = f"{kat.replace('_', ' ')}: {al}"[:160]
                     simpan_t_akhir = True
         if simpan_t_akhir:

@@ -191,7 +191,9 @@ print("  ok: kunci label (menu/sebutan tetap, dialog sesuai konteks + padanan) d
 es10 = [{"file": "a", "kind": "dialog", "original": f"o{i}", "translation": f"t{i}", "sumber": "ai"} for i in range(12)]
 es10[6]["sumber"] = "mesin"
 u = P.unit_cek(es10, True, [], None)
-assert [i for _k, ids in u for i in ids] == [4, 5, 6, 7, 8], u
+# baris curiga + 2 tetangganya, ditambah sampel minimum 20% dialog (di sini 1 baris sampel + tetangganya)
+dibaca = [i for _k, ids in u for i in ids]
+assert {4, 5, 6, 7, 8} <= set(dibaca) and len(dibaca) <= 8, u
 assert sum(len(ids) for _k, ids in P.unit_cek(es10)) == 12
 print("  ok: cek kualitas selektif membaca hasil mesin & baris curiga bersama konteksnya saja")
 

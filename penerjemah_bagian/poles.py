@@ -144,18 +144,21 @@ def invarian_rusak(lama, baru, nama=(), istilah=()):
     if len(_RE_INGKAR_TL.findall(lama)) != len(_RE_INGKAR_TL.findall(baru)):
         return "penyangkalan berubah"
     lo, bo = lama.lower(), baru.lower()
+    # nama yang dibetulkan ke ejaan resmi (glosarium/NAMA/saran ejaan): "Syouta" -> "Shouta" bukan perubahan isi
+    resmi = [str(n).strip().lower() for n in list(nama or ()) + [t for _a, t in (istilah or ()) if t] if str(n).strip()]
+    dibetulkan = any(len(n) >= 2 and n in bo and n not in lo for n in resmi)
     for n in list(nama or ()) + [t for _a, t in (istilah or ()) if t]:
         n = str(n).strip()
         if len(n) >= 2 and re.search(r"[A-Za-z]", n) and n.lower() in lo and n.lower() not in bo:
             return f"nama/istilah {n} hilang"
     # nama yang belum ada di daftar: kata berhuruf besar di tengah kalimat dan teks berwarna (\C[n]…\C[0]) tetap ada
     for m in re.finditer(r"\\C\[[1-9]\d*\]([^\\]{2,30})\\C\[0\]", lama):
-        if m.group(1).strip() and m.group(1).strip().lower() not in bo:
+        if m.group(1).strip() and m.group(1).strip().lower() not in bo and not dibetulkan:
             return f"teks berwarna {m.group(1).strip()} berubah"
     for m in re.finditer(r"(?<![.!?。！？\n\"“「(\[])\s+([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})*)", lama):
         w = m.group(1)
         if w.lower() not in _KATA_GANTI_TL and w not in ("Tuan", "Nona", "Nyonya", "Kak", "Pak", "Bu", "Mbak", "Mas") \
-                and w.lower() not in bo:
+                and w.lower() not in bo and not dibetulkan:
             return f"nama {w} hilang"
     kg = lambda t: {w for w in re.findall(r"[a-z']+", t) if w in _KATA_GANTI_TL}
     if kg(lo) != kg(bo):
@@ -403,6 +406,10 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
     cerita = "" if cerita.strip() == "CERITA: -" else cerita
     ist = baca_istilah(pr)
     nama_p = nama_tokoh(pr, es)
+    try:                                       # ejaan nama tempat/kelompok (saran) ikut dijaga & boleh jadi ejaan pembetulan
+        nama_p = set(nama_p) | {t for _a, t in baca_istilah_saran(pr)}
+    except Exception:
+        catat_galat_diam()
     tandai_lain(es, pola)
     sjis = getattr(pr, "engine", "") in MESIN_SJIS
     mutu = lambda i, t: kode_mutu_teks(es[i], t, ist, pola, sjis)

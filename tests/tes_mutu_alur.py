@@ -43,8 +43,17 @@ assert P.lawan_bicara(es, 1) is None                    # ramai & tidak menyebut
 es2 = [{"file": "a", "kind": "dialog", "pembicara": p, "original": o} for p, o in
        [("X", "…"), ("A", "あなたは誰？"), ("Y", "…"), ("A", "あなたは誰？"), ("X", "…"), ("A", "そうか。"), ("Y", "…"), ("A", "そうか。")]]
 assert P.kunci_kembar(es2[1], es2, 1) != P.kunci_kembar(es2[3], es2, 3)
-assert P.kunci_kembar(es2[5], es2, 5) == P.kunci_kembar(es2[7], es2, 7)
-ok("lawan bicara dari nama yang disebut; kunci kembar membedakan lawan bicara hanya untuk kalimat bersapaan")
+# tujuan Indonesia: aku/saya bergantung lawan bicara walau kalimat asli tanpa kata ganti
+assert P.kunci_kembar(es2[5], es2, 5) != P.kunci_kembar(es2[7], es2, 7)
+P.SET["bahasa_tujuan"] = "Inggris"
+try:
+    assert P.kunci_kembar(es2[5], es2, 5) == P.kunci_kembar(es2[7], es2, 7)
+finally:
+    P.SET["bahasa_tujuan"] = "Indonesia"
+# giliran bicara A -> B -> A di adegan ramai
+es3 = [{"file": "a", "kind": "dialog", "pembicara": p, "original": "…"} for p in ["C", "D", "A", "B", "A", "E"]]
+assert P.lawan_bicara(es3, 4) == "B"
+ok("lawan bicara dari nama yang disebut & giliran bicara; kunci kembar ikut lawan bicara (tujuan Indonesia)")
 
 # 4. invarian Poles: isi (angka, negasi, nama, kata ganti, teks berwarna) tidak boleh berubah
 f = P.invarian_rusak
@@ -55,6 +64,7 @@ assert f("Kamu siapa?", "Anda siapa?") == "kata ganti berubah"
 assert f("Kita bertemu di Pelabuhan Lute besok.", "Kita bertemu di Kota Pelabuhan Ryuuto besok.")
 assert f("Dapat \\C[2]Pedang Api\\C[0]!", "Mendapat \\C[2]Pedang Bara\\C[0]!")
 assert f("Hei, kamu mau ke mana?", "Hei, mau ke mana kamu?") is None
+assert f("Ayo, Syouta, cepat.", "Ayo, Shouta, cepat.", nama=["Shouta"]) is None     # dibetulkan ke ejaan resmi
 ok("invarian Poles menolak perubahan isi, meloloskan penghalusan")
 
 # 5. saran ejaan istilah naskah: rentang utuh, potongan & kata umum dibuang, bukan istilah wajib
@@ -87,6 +97,11 @@ assert n == 2 and "スタート" not in dikirim[0] and "リュート|" not in di
 assert dict(P.baca_istilah_saran(pr)) == {"港町リュート": "Kota Pelabuhan Lute", "白銀の森": "Hutan Perak"}
 assert not P.baca_istilah(pr)                            # tidak masuk istilah wajib (tidak memicu ulang/validasi)
 ok("istilah naskah: 1 permintaan, rentang utuh, disimpan sebagai saran ejaan (bukan wajib)")
+zh = [{"kind": "dialog", "original": o} for o in ["我们去港口城鲁特吧。", "从港口城鲁特出发。", "穿过港口城鲁特就到了。",
+                                                 "白银森林很危险。", "去白银森林。", "在白银森林里休息。", "守住大门！"]]
+c = P._calon_zh(zh)
+assert "港口城鲁特" in c and "白银森林" in c and not any(x.startswith(("去", "从", "穿过")) for x in c), c
+ok("calon istilah Mandarin: nama utuh tanpa kata depan/kerja")
 
 # 6. hasil berbahasa Latin lain (penolakan/campur bahasa) dikenali; pinyin & nama tidak
 B = P.bahasa_asing_latin
@@ -99,5 +114,25 @@ ok("deteksi bahasa Latin salah (Spanyol/Portugis/Prancis) tanpa salah tanda pada
 e = {"file": "a.ks", "kind": "dialog", "original": '[nm t="アリス"]「おはよう」', "translation": ""}
 assert P.perlu_ulang(e, re.compile(r"\[[^\]]*\]"))
 assert not P.perlu_ulang({"file": "a.ks", "kind": "dialog", "original": '[bg storage="bg01"]'}, re.compile(r"\[[^\]]*\]"))
+assert P.hasil_mesin_layak('[nm t="翔太"]「おはよう」[p]', '[nm t="翔太"]「Selamat pagi」[p]', "Jepang")
+assert not P.hasil_mesin_layak("おはよう", "おはよう pagi", "Jepang")
 ok("KiriKiri: [nm]「…」 dialog, [bg ...] perintah")
+# 8. teks menu/item kepanjangan dipendekkan AI (1 permintaan) sebelum dikembalikan ke asli
+es = [{"original": "翡翠の欠片", "translation": "Pecahan Batu Giok", "kind": "database", "batas_ui": 14},
+      {"original": "回復薬", "translation": "Obat", "kind": "database", "batas_ui": 14}]
+P.panggil_ai = lambda prompt, *a, **k: ("0|Serpih Giok", "TES", "OK")
+try:
+    assert P.pendekkan_ui(es) == 1 and es[0]["translation"] == "Serpih Giok" and es[1]["translation"] == "Obat"
+finally:
+    P.panggil_ai = asli
+ok("menu/item kepanjangan dipendekkan, bukan langsung dikembalikan ke huruf asli")
+
+# 9. cek selektif membaca paling sedikit 20% dialog, plus idiom & sapaan di adegan ramai
+es = [{"file": "a", "kind": "dialog", "pembicara": "A", "original": f"文{i}です。", "translation": f"Kalimat {i}."}
+      for i in range(50)]
+es[10]["original"], es[10]["translation"] = "対牛弾琴だな。", "Main kecapi untuk sapi."
+u = P.unit_cek(es, True)
+dibaca = {i for _k, ids in u for i in ids}
+assert 10 in dibaca and len(dibaca) >= 10, sorted(dibaca)
+ok("cek selektif: sampel minimum 20% dialog + baris idiom")
 print("LULUS tes_mutu_alur")

@@ -962,6 +962,21 @@ def lawan_bicara(entries, i, jauh=6):
     disebut = [p for p in dekat if len(p) >= 2 and p in o]
     if len(disebut) == 1:
         return disebut[0]
+    # giliran bicara A -> B -> A: A menjawab B, juga di adegan ramai
+    if sebelum:
+        for j in range(i - 1, max(-1, i - 1 - jauh), -1):
+            if entries[j].get("file") != f:
+                break
+            if entries[j].get("pembicara") == sebelum:
+                for k in range(j - 1, max(-1, j - 1 - jauh), -1):
+                    pk = entries[k].get("pembicara")
+                    if entries[k].get("file") != f:
+                        break
+                    if pk and pk != sebelum:
+                        if pk == pem:
+                            return sebelum
+                        break
+                break
     # adegan ramai (3+ tokoh lain dalam 3 baris sebelum/sesudah): lawan bicara tidak pasti, jangan ditebak (dulu sering
     # salah: "할머니 ke 서윤", "ゲンじい ke ユウタ" padahal yang diajak bicara orang lain)
     lain = {entries[j].get("pembicara") for j in range(max(0, i - 3), min(len(entries), i + 4))
@@ -1107,7 +1122,9 @@ def kunci_kembar(e, entries=None, i=None):
     (kalimat sama dari tokoh yang sama ke orang lain bisa beda kata ganti: aku-kamu ke teman, saya-Anda ke guru)."""
     o = kunci_setara(e["original"])
     p = (e.get("pembicara") or "").strip() if e.get("kind") == "dialog" else ""
-    if p and entries is not None and i is not None and _RE_SAPA_LAWAN.search(e["original"]):
+    # tujuan Indonesia: aku/saya, kamu/Anda bergantung pada lawan bicara walau kalimat aslinya tanpa kata ganti
+    # (bahasa Jepang/Korea/Mandarin sering membuangnya); tujuan Inggris: hanya kalimat bersapaan
+    if p and entries is not None and i is not None and (not tujuan_en() or _RE_SAPA_LAWAN.search(e["original"])):
         lw = lawan_bicara(entries, i)
         if lw:
             p += "\x01" + lw
@@ -1225,6 +1242,46 @@ def kelompok_lanjut(ids, lanjut):
             out.append(g)
         ujung[i] = g
     return out
+
+
+def pendekkan_ui(entries, maks=60):
+    """Teks menu/nama item yang lebih lebar dari kotaknya: satu permintaan AI meminta versi pendek (singkatan lazim,
+    kata yang tidak perlu dibuang) sebelum terapkan_batas_ui mengembalikannya ke teks asli. Dulu 翡翠の欠片 ->
+    'Pecahan Batu Giok' (17 > 14) langsung kembali ke huruf Jepang. -> jumlah yang berhasil dipendekkan."""
+    ids = [i for i, e in enumerate(entries)
+           if e.get("batas_ui") and not e.get("batas_lunak") and e.get("sumber") not in ("manual",) and not e.get("kamus")
+           and (e.get("translation") or "").strip() and e["translation"].strip() != e["original"].strip()
+           and panjang_terlihat(e["translation"].strip()) > e["batas_ui"]][:maks]
+    if not ids:
+        return 0
+    if tujuan_en():
+        perintah = ("Shorten each game menu/item name below so it fits the given width (characters). Keep the meaning "
+                    "and any codes; use common abbreviations, drop unnecessary words. Reply ONLY 'id|short text'.")
+    else:
+        perintah = (f"Pendekkan setiap nama menu/item game berikut ({nama_tujuan()}) agar muat di lebar yang diberikan "
+                    "(jumlah huruf). Arti tetap, kode tetap; pakai singkatan lazim, buang kata yang tidak perlu "
+                    "(mis. 'Pecahan Batu Giok' -> 'Serpih Giok'). Balas HANYA 'id|teks pendek'.")
+    prompt = perintah + "\n\n" + "\n".join(
+        f"{i}|maks {entries[i]['batas_ui']}|{entries[i]['original'].strip()}|{entries[i]['translation'].strip()}" for i in ids)
+    try:
+        teks, _label, st = panggil_ai(prompt, suhu=0.1, baris=len(ids))
+    except Exception:
+        return 0
+    if st != "OK" or not teks:
+        return 0
+    n = 0
+    for ln in teks.splitlines():
+        m = re.match(r"^\s*(\d+)\s*\|\s*(?:maks \d+\s*\|\s*)?(.+?)\s*$", ln)
+        if not m or int(m.group(1)) not in ids:
+            continue
+        i, t = int(m.group(1)), m.group(2).split("|")[-1].strip()
+        e = entries[i]
+        if t and panjang_terlihat(t) <= e["batas_ui"] and not JP.search(t) and not HANGUL.search(t) \
+                and not baris_penolakan(t, e["original"]):
+            e["tl_panjang"] = e["translation"]
+            e["translation"] = t
+            n += 1
+    return n
 
 
 def peta_lanjut(entries, engine):
@@ -1490,7 +1547,34 @@ _RE_RENTANG_JP = re.compile(r"[\u4e00-\u9fff\u30a0-\u30ff・]+(?:の[\u4e00-\u9f
                             + r"(?![\u4e00-\u9fff]))?")
 _RE_SUF_JP = re.compile(_SUFIKS_JP + r"$")
 _RE_KATA3 = re.compile(r"[\u30a1-\u30fa][\u30a0-\u30ffー]{2,}")
-_RE_CALON_ZH = re.compile(r"[\u4e00-\u9fff]{2,4}(?:[城山派门宗帮国镇村阁楼谷峰殿宫教府庄岛湖林寨堂])")
+_SUF_ZH = "城山派门宗帮国镇村阁楼谷峰殿宫教府庄岛湖林寨堂"
+_RE_RUN_HAN = re.compile(r"[\u4e00-\u9fff]{3,}")
+_AWAL_ZH = re.compile(r"^(?:去|从|在|到|往|向|回|离开|进入|来到|前往|回到|穿过|靠近|守住|经过|住在|来自|为了|和|与|的|是)+")
+
+
+def _calon_zh(entries):
+    """Mandarin tanpa spasi: n-gram 3-6 huruf Han yang memuat akhiran tempat/kelompok dan muncul di >=3 baris; yang
+    terpanjang dipertahankan (港口城鲁特, bukan 港口城 atau 穿过港口城). -> Counter {calon: jumlah baris}"""
+    hit = Counter()
+    for e in entries:
+        if e.get("kind") not in ("dialog", "pilihan") or not e.get("original"):
+            continue
+        g = set()
+        for run in _RE_RUN_HAN.findall(e["original"]):
+            for a in range(len(run)):
+                for n in range(3, 7):
+                    x = run[a:a + n]
+                    if len(x) == n and any(c in _SUF_ZH for c in x[1:]):
+                        g.add(x)
+        hit.update(g)
+    calon = {x: n for x, n in hit.items() if n >= 3 and not _AWAL_ZH.match(x)}
+    # buang potongan dari calon lebih panjang yang hampir sama seringnya, dan perpanjangan yang jauh lebih jarang
+    out = Counter()
+    for x, n in calon.items():
+        if any(x != y and x in y and m >= 0.8 * n for y, m in calon.items()):
+            continue
+        out[x] = n
+    return out
 _RE_CALON_KO = re.compile(r"[\uac00-\ud7af]{2,6}\s?(?:마을|왕국|제국|기사단|길드|학원|숲|성|산|탑|신전)")
 # kata serapan/umum yang sering tertangkap sebagai calon (AI tiruan & model lemah kadang menguncinya)
 _CALON_UMUM = frozenset("スタート ゴールド メニュー アイテム スキル セーブ ロード レベル モンスター パーティ パーティー "
@@ -1536,7 +1620,7 @@ def istilah_dari_naskah(pr, entries, tokoh_ring=(), bahasa="Jepang", maks=60):
     if "Jepang" in b:
         ambil = _calon_jp
     elif "Mandarin" in b:
-        ambil = lambda o: {m.group(0) for m in _RE_CALON_ZH.finditer(o)}
+        ambil = None
     elif "Korea" in b:
         ambil = lambda o: {m.group(0).strip() for m in _RE_CALON_KO.finditer(o)}
     else:
@@ -1547,11 +1631,12 @@ def istilah_dari_naskah(pr, entries, tokoh_ring=(), bahasa="Jepang", maks=60):
         | {(e.get("pembicara") or "").strip() for e in entries}
     ada = {x for x in ada if x and len(x) >= 2}
     hit, contoh = Counter(), {}
+    zh = _calon_zh(entries) if ambil is None else None
     for e in entries:
         if e.get("kind") not in ("dialog", "pilihan") or not e.get("original"):
             continue
         o = e["original"]
-        for c in ambil(o):
+        for c in (ambil(o) if ambil else {c for c in zh if c in o}):
             if c not in ada and not any(c in x for x in ada):
                 hit[c] += 1
                 contoh.setdefault(c, re.sub(r"\s+", " ", o).strip()[:60])
@@ -2910,6 +2995,13 @@ def _terjemah(pr, paksa, alasan, lama):
     gagal_batch = stat["gagal"]
     if dihentikan:
         print("Dihentikan. Progres sudah tersimpan; jalankan lagi untuk melanjutkan.")
+    if not dihentikan:
+        try:
+            n_pdk = pendekkan_ui(entries)
+            if n_pdk:
+                print(f"{n_pdk} teks menu/nama yang kepanjangan dipendekkan AI agar muat di kotaknya.")
+        except Exception:
+            catat_galat_diam()
     with kunci_data:
         n_ui = terapkan_batas_ui(entries)
         simpan_teks(pr, data)
