@@ -592,7 +592,115 @@ def status(folder):
             "diinject": P.sudah_terpasang(pr), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
             "ada_pengganti": _ada_berkas(P.folder_gambar(pr)), "rgss": pr.engine == "RGSS" or bool(re.search(r"xp|vx", pr.varian or "", re.I)),
             "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr), "gbr": _gbr_ringkas(pr),
-            "terhenti": _terhenti_aman(folder), "cek_bahasa": _cek_bahasa(pr), "rapi_lama": _rapi_lama(pr)}
+            "terhenti": _terhenti_aman(folder), "cek_bahasa": _cek_bahasa(pr), "rapi_lama": _rapi_lama(pr),
+            "alur": _alur_aman(pr, folder, persen)}
+
+
+def _tahap_kini():
+    """'Tahap 4/6 · Cek kualitas' selama Jalankan semua (None di proses lain)."""
+    tk = dict(getattr(P, "TAHAP_KINI", None) or {})
+    if K.selesai or not tk.get("nama") or not tk.get("no"):
+        return None
+    return f"Tahap {tk['no']}/{tk['total']} · {tk['nama']}"
+
+
+def _alur_aman(pr, folder, persen):
+    try:
+        return _alur(pr, folder, persen)
+    except Exception:
+        return None
+
+
+_ST_TERHENTI = {"pilihan:A", "pilihan:2"}
+
+
+def _alur(pr, folder, persen):
+    """Tahap 'Jalankan semua' untuk layar game: tiap tahap selesai/sedang/terhenti/dilewati/belum, tahap tempat tombol
+    Lanjutkan mulai, dan sebab berhentinya. Poles opsional (tidak ikut Jalankan semua) ditampilkan terpisah."""
+    rec = P.baca_alur(pr)
+    e = getattr(K, "rekam", None)
+    jalan_kini = bool(e) and e.get("folder") == folder and not K.selesai
+    diekstrak, diinject = bool(P.ada_teks(pr)), bool(P.sudah_terpasang(pr))
+    mode = P.SET.get("mode_terjemahan") if P.SET.get("mode_terjemahan") in P.MODE_TL else "seimbang"
+    cek_mati = str(P.SET.get("cek_kualitas", "otomatis")).lower() in ("mati", "false", "0", "off")
+    h = _tl_hitung(folder) if diekstrak else None
+    sisa = (h[1] - h[0]) if h else 0
+    aktif = rec.get("_aktif")
+    out = []
+    for k, nama in P.ALUR:
+        if k == "apk" and not P.dari_apk(pr):
+            continue
+        r = rec.get(k) or {}
+        st, ket = "belum", ""
+        if k == "ekstrak":
+            st = "ok" if diekstrak else st
+        elif k == "istilah":
+            st = "ok" if os.path.exists(P.file_ringkas(pr)) or r.get("st") == "ok" else st
+        elif k == "terjemah":
+            if persen == 100 or (h and h[0] >= h[1]):
+                st = "ok"
+            elif persen:
+                st, ket = "sebagian", f"{persen}%" + (f" · {_angka(sisa)} baris belum" if sisa else "")
+        elif k == "cek":
+            if cek_mati:
+                st, ket = "lewat", f"dilewati (mode {P.NAMA_MODE_TL.get(mode, mode)})"
+            elif r.get("st") in ("ok", "gagal", "lewat"):
+                st = r["st"]
+            elif sisa:
+                ket = "menunggu semua baris terisi"
+        elif k == "inject":
+            st = "ok" if diinject else ("gagal" if r.get("st") == "gagal" else st)
+        elif k == "apk":
+            st = r.get("st") if r.get("st") in ("ok", "gagal") else st
+        if st == "gagal" and not ket:
+            ket = r.get("ket") or "ada masalah"
+        if aktif == k and r.get("st") == "jalan" and st != "lewat":
+            st = "jalan" if jalan_kini else "terhenti"
+        out.append({"kunci": k, "nama": nama, "st": st, "ket": ket})
+    # sebab & posisi berhenti dari catatan proses terhenti (Jalankan semua / Terjemahkan)
+    th = None
+    for kunci in ("pilihan:A",):
+        x = (_baca_terhenti().get(folder) or {}).get(kunci)
+        if x and _masih_relevan(x) and not (x.get("status") == "berjalan" and x.get("sesi") == _SESI and not K.selesai):
+            th = x if not th or (x.get("waktu") or 0) > (th.get("waktu") or 0) else th
+    berhenti = None
+    if th and not jalan_kini:
+        kt = _ket_terhenti(th)
+        pg = th.get("progres") or {}
+        posisi = ""
+        if pg.get("judul") and pg.get("total"):
+            posisi = f"{pg['judul']} {_angka(pg.get('teks') or 0)}/{_angka(pg['total'])}"
+        berhenti = {"sebab": kt.get("sebab") or "", "waktu": time.strftime("%d-%m %H.%M", time.localtime(th.get("waktu") or 0)),
+                    "posisi": posisi, "kunci": th.get("kunci")}
+        for x in out:
+            if x["st"] == "terhenti" and posisi:
+                x["ket"] = posisi
+    if not any(x["st"] == "terhenti" for x in out) and berhenti:
+        # catatan lama tanpa alur.json: tahap pertama yang belum selesai dianggap tempat berhenti
+        y = next((x for x in out if x["st"] in ("belum", "sebagian")), None)
+        if y:
+            y["st"], y["ket"] = "terhenti", berhenti["posisi"] or y["ket"]
+    mulai = next((x for x in out if x["st"] not in ("ok", "lewat")), None)
+    lanjut = None
+    if diekstrak and mulai and any(x["st"] in ("ok", "sebagian", "terhenti", "gagal") for x in out):
+        sesudah = [x["nama"] for x in out[out.index(mulai) + 1:] if x["st"] != "lewat"]
+        if mulai["kunci"] == "terjemah" and sisa:
+            tombol, awal = f"Lanjutkan terjemahan ({_angka(sisa)} baris sisa)", f"{_angka(sisa)} baris yang belum diterjemahkan dikerjakan dulu"
+        else:
+            tombol, awal = f"Lanjutkan dari {mulai['nama']}", mulai["nama"]
+            if sisa and mulai["kunci"] != "ekstrak":
+                awal = f"{_angka(sisa)} baris yang belum diterjemahkan dicoba lagi dulu, lalu " + mulai["nama"]
+        lanjut = {"tombol": tombol, "dari": mulai["kunci"],
+                  "ket": "Terjemahan dan hasil cek yang sudah ada tidak diulang (teks game dibaca ulang sebentar). "
+                         + awal + (" → " + " → ".join(sesudah) if sesudah else "") + "."}
+    pol = None
+    try:
+        ph = _poles_hitung(folder) if diekstrak else None
+        if ph and ph[1]:
+            pol = {"selesai": ph[0], "total": ph[1]}
+    except Exception:
+        pass
+    return {"tahap": out, "lanjut": lanjut, "berhenti": berhenti, "poles": pol, "berjalan": jalan_kini}
 
 
 def _rapi_lama(pr):
@@ -1359,6 +1467,10 @@ def mulai(jenis, arg=None, judul="", _antre=False):
         K.t_mulai = time.time()
         K.jawab_log, K.putar, K.rekam, K.terhenti_akhir = [], [], None, None
         try:
+            P.TAHAP_KINI.clear()
+        except AttributeError:
+            pass
+        try:
             P.AKHIR_TL.clear()
         except AttributeError:
             pass
@@ -1384,7 +1496,7 @@ def ambil():
         if K.selesai:
             K.diambil.set()
         return {"teks": teks, "tanya": K.tanya, "selesai": K.selesai, "progres": K.progres, "status": K.status,
-                "reset_kuota": P.waktu_reset_kuota(),
+                "reset_kuota": P.waktu_reset_kuota(), "tahap": _tahap_kini(),
                 "id": K.nomor, "judul": K.judul, "antre": [x["judul"] for x in K.antre],
                 "lanjut": K.selesai and bool(K.antre) and not K.batal,
                 "hasil": K.hasil if K.selesai else None,
@@ -1529,6 +1641,7 @@ def ringkas_proses():
             if pg.get("sisa") is not None:
                 t += f" · sisa ±{_mnt(pg['sisa'])}"
             r["teks"] = (pg.get("judul") or "") + (": " if pg.get("judul") else "") + t + (f" · {pg['ket']}" if pg.get("ket") else "")
+        r["tahap"] = _tahap_kini()
         if st:
             r["teks"] = (r["teks"] + " · " if r["teks"] else "") + st
         if not r["teks"]:

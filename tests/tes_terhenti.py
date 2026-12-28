@@ -157,4 +157,42 @@ except ValueError:
 assert P.SET["deepl_key"] == "a" * 36 + ":fx"
 assert A.atur_mesin({"hapus_key": "deepl_key"})["deepl_key"] == "" and P.SET["deepl_key"] == ""
 print("  ok: key DeepL bisa dihapus lewat Hapus key; kolom kosong tidak menghapus diam-diam")
+
+# 7) kartu tahap 'Jalankan semua': tahap terhenti ditandai, tombol menyebut dari mana lanjutnya, Poles opsional
+pr7 = A._pr(game)
+if not P.ada_teks(pr7):
+    P.aksi_ekstrak(pr7)
+assert P.ada_teks(pr7)
+P.alur_tandai(pr7, "ekstrak", "ok")
+P.alur_tandai(pr7, "istilah", "ok")
+P.alur_tandai(pr7, "terjemah", "ok")
+P.alur_tandai(pr7, "cek", "jalan")               # proses tertutup saat Cek kualitas berjalan
+d7 = A._baca_terhenti()
+d7.setdefault(game, {})["pilihan:A"] = {"kunci": "pilihan:A", "folder": game, "jenis": "pilihan", "arg": [game, "A"],
+    "judul": "Jalankan semua · GameUji", "mode": "lanjut", "status": "berjalan", "sesi": "sesi-lama",
+    "waktu": int(time.time()), "progres": {"judul": "Memilih pengecek", "teks": 0, "total": 4, "satuan": "model"}}
+A._simpan_terhenti(d7)
+lama_cek = P.SET.get("cek_kualitas")
+P.SET["cek_kualitas"] = "otomatis"
+al = A.status(game)["alur"]
+st7 = {x["kunci"]: x for x in al["tahap"]}
+assert st7["ekstrak"]["st"] == "ok" and st7["cek"]["st"] == "terhenti", al
+assert "Memilih pengecek 0/4" in st7["cek"]["ket"], st7["cek"]
+assert al["berhenti"] and "tertutup" in al["berhenti"]["sebab"], al["berhenti"]
+assert al["lanjut"]["dari"] in ("terjemah", "cek") and "Masukkan ke game" in al["lanjut"]["ket"], al["lanjut"]
+assert "Poles" not in " ".join(x["nama"] for x in al["tahap"])       # Poles tidak ikut Jalankan semua
+P.SET["cek_kualitas"] = "mati"
+al = A.status(game)["alur"]
+assert {x["kunci"]: x for x in al["tahap"]}["cek"]["st"] == "lewat"
+P.SET["cek_kualitas"] = lama_cek or "otomatis"
+P.alur_tandai(pr7, "cek", "ok")
+assert not A.status(game)["alur"]["tahap"][3]["st"] == "terhenti"
+P.TAHAP_KINI.clear()
+pr7._otomatis = True
+P.alur_tandai(pr7, "inject", "jalan")
+assert P.TAHAP_KINI["nama"] == "Masukkan ke game" and P.TAHAP_KINI["no"] == 5
+pr7._otomatis = False
+for k in ("function alurHtml", "function alurTombolHtml", "data-alj", "Poles (opsional)", "r.tahap"):
+    assert k in W, k
+ok("kartu tahap: terhenti di Cek kualitas ditunjukkan, tombol Lanjutkan dari tahapnya, Poles opsional terpisah")
 print("LULUS")

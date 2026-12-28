@@ -2038,6 +2038,8 @@ def terjemah(pr, paksa=None, alasan=None):
     """paksa=None: terjemahkan yang kosong (menu 2). paksa=set(id): terjemahkan ulang HANYA entri itu (pass kedua);
     bila gagal, terjemahan lama dipertahankan. alasan={id: [kode mutu]} dikirim sebagai petunjuk ke AI."""
     lama = {}
+    if paksa is None and not getattr(pr, "_proxy", False):
+        alur_tandai(pr, "terjemah", "jalan")
     TOLAK_AI_ASLI.clear()
     muat_tolak_model(pr)
     try:
@@ -2092,12 +2094,20 @@ def terjemah(pr, paksa=None, alasan=None):
         except Exception as ex:
             print(f"[Mesin] dilewati: {ex}")
     # proses 2 sesudah mesin mengisi sisa baris: hasil Google/DeepL ikut dicek, dan dialog tidak lagi kosong
+    if paksa is None and not getattr(pr, "_proxy", False) and not BERHENTI.is_set():
+        alur_tandai(pr, "terjemah", "ok")
+        if str(SET.get("cek_kualitas", "otomatis")).lower() in ("mati", "false", "0", "off"):
+            alur_tandai(pr, "cek", "lewat", "cek kualitas mati di mode ini")
     if paksa is None and not getattr(pr, "_proxy", False) and not BERHENTI.is_set() and perlu_cek_otomatis(pr):
+        alur_tandai(pr, "cek", "jalan")
         try:
             cek_kualitas(pr)          # proses 2: cek berbukti per bab, hanya baris yang salah diterjemahkan ulang
+            if not BERHENTI.is_set():
+                alur_tandai(pr, "cek", "ok")
         except KeyboardInterrupt:
             raise
         except Exception as ex:
+            alur_tandai(pr, "cek", "gagal", f"{ex.__class__.__name__}")
             print(f"[Cek kualitas] dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
     if paksa is None and not getattr(pr, "_proxy", False):
         terjemah_tinjau(pr)            # entri tinjau.json yang sudah disetujui (boleh: true)
