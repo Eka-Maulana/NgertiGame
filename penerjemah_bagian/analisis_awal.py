@@ -54,6 +54,10 @@ def baca_ringkasan(pr):
     cerita = "\n".join(cerita)
     if teks_penolakan(cerita):
         cerita = ""                    # penolakan AI yang terlanjur tersimpan: jangan dipakai sebagai konteks
+    # ejaan yang meleburkan sebutan ke nama ("stik drum Genji") tidak disalin AI dari ringkasan: ditulis aslinya
+    for asli, latin, _s in tokoh:
+        if latin != "=" and len(latin) >= 3 and not ejaan_nama_wajar(asli, latin):
+            cerita = re.sub(r"(?<![A-Za-z])" + re.escape(latin) + r"(?![A-Za-z])", asli, cerita)
     return cerita, tokoh
 
 

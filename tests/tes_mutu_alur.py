@@ -181,6 +181,8 @@ assert any("Genji" not in x for x in P.tokoh_relevan("ゲンじい", [("ゲン�
 es = [{"file": "a", "kind": "dialog", "pembicara": "リュウ", "original": "…", "translation": t}
       for t in ["Saya pergi.", "Aku lapar.", "Gue tahu."]]
 assert P.ganti_menyimpang(es, [("リュウ", "Ryu", "laki-laki | gue-lo, kasar")]) == {0, 1}
+assert P.baris_berisiko([{"kind": "dialog", "pembicara": "R", "original": "俺がやる", "translation": "Saya yang lakukan."}], 0)
+assert not P.baris_berisiko([{"kind": "dialog", "pembicara": "R", "original": "俺がやる", "translation": "Biar aku saja."}], 0)
 assert P.romaji_saja("提灯", "Chouchin") and P.romaji_saja("光苔", "Hikarigoke") and not P.romaji_saja("応援", "Dukungan")
 assert not P.romaji_saja("ゲン", "Gen", True) and not P.romaji_saja("回復薬", "Ramuan")
 assert P.makna_sebutan("할아버지") == "Kakek" and P.makna_sebutan("リン") is None

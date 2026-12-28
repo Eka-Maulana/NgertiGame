@@ -1018,9 +1018,8 @@ def keterangan_lawan(entries, i):
             nx = next((entries[j].get("pembicara") for j in range(i + 1, min(len(entries), i + 3))
                        if entries[j].get("file") == f and entries[j].get("kind") == "dialog"
                        and entries[j].get("pembicara")), None)
-            # giliran bicara & penjawab berikutnya sepakat -> pasti; berbeda -> giliran sebagai tebakan, penjawab kandidat
-            if nx == lw:
-                return f" (ke {lw})"
+            # adegan ramai: selalu tebakan (penanda pasti diikuti AI tanpa membaca konteks; simulasi: pasti di sini hanya
+            # 58% benar, tebakan + kandidat membuat AI menimbang konteks). Penjawab berikutnya ikut jadi kandidat.
             c = list(dict.fromkeys([lw] + ([nx] if nx and nx != e.get("pembicara") else []) + calon_lawan(entries, i, 4)))
             return f" (ke {lw}?)" if len(c) < 2 else f" (ke {lw}? atau {'/'.join(c[1:4])})"
         return f" (ke {lw})"
@@ -1262,7 +1261,7 @@ SEBUTAN = {
     "할아버지": ("kakek", "grandpa"), "할머니": ("nenek", "grandma"),
     "형": ("bang / kak", "bro"), "오빠": ("kak / mas", "oppa / big bro"), "언니": ("kak", "unnie / big sis"),
     "누나": ("kak", "noona / big sis"), "형님": ("bang (hormat)", "big bro / boss"),
-    "手前": ("kau (kasar)", "you (rude)"), "てめえ": ("kau / lo (kasar)", "you bastard"), "てめぇ": ("kau / lo (kasar)", "you bastard"),
+    "手前": ("kau (kasar) ATAU saya (merendah, mis. pedagang/abdi): lihat konteks", "you (rude) OR I (humble): by context"), "てめえ": ("kau / lo (kasar)", "you bastard"), "てめぇ": ("kau / lo (kasar)", "you bastard"),
     "貴様": ("kau (kasar)", "you bastard"), "拙者": ("saya (gaya samurai)", "I (samurai style)"),
     "吾輩": ("aku (angkuh)", "I (pompous)"), "我輩": ("aku (angkuh)", "I (pompous)"), "俺様": ("aku yang hebat ini", "yours truly"),
     "掌柜": ("juragan / pemilik toko", "shopkeeper / boss"), "老板": ("bos / juragan", "boss"),

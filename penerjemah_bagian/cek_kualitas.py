@@ -510,6 +510,7 @@ _RE_IDIOM = re.compile(r"(?<![\u4e00-\u9fff\u3040-\u30ff])[\u4e00-\u9fff]{4}(?![
 
 
 _GANTI_MENYIMPANG = {}
+_RE_KG_SANTAI = re.compile(r"俺|オレ(?![ン])|おれ(?![ーい])|僕|ボク|あたし|アタシ|おいら|オイラ|(?:^|[\s,])(?:나는|내가|난)\s")
 _RE_HORMAT = re.compile(r"先生|先輩|様|さま|殿|師匠|社長|部長|선생님|선배|님|您|老师|師父|师父|前辈")
 _RE_SANTAI_TL = re.compile(r"(?i)\b(?:kamu|kau|engkau|lo|lu|elo|elu|dikau)\b|\w+mu\b(?<!ilmu)(?<!jamu)(?<!temu)(?<!tamu)(?<!ramu)")
 _KG1 = ("aku", "saya", "gue", "gua", "gw", "ane", "hamba", "beta", "i")
@@ -563,6 +564,9 @@ def baris_berisiko(es, i):
         return True
     # sapaan hormat di asli (先生/先輩/様/씨/님/您) tapi terjemahannya memakai kata ganti santai ke lawan bicara
     if _RE_HORMAT.search(o) and _RE_SANTAI_TL.search(e.get("translation") or ""):
+        return True
+    # kata ganti orang pertama santai di asli (俺/僕/あたし/나) tapi terjemahannya 'saya': gaya tokoh berubah
+    if _RE_KG_SANTAI.search(o) and re.search(r"(?i)\bsaya\b", e.get("translation") or ""):
         return True
     if e.get("pembicara") and _RE_SAPA_LAWAN.search(o) and lawan_bicara(es, i) is None:
         return True
@@ -889,7 +893,8 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
         # draf mesin yang kaku diulang juga; begitu pula menu/pesan sistem/nama peta (tidak ikut Poles dialog, jadi
         # catatannya dulu tidak pernah dipakai: 並び替え "Menyortir", 朝の村 "Desa pagi")
         if KATEGORI_CEK[kat] == "ringan" and not es[i].get("draf_mesin") and es[i].get("kind") in ("dialog", "pilihan"):
-            es[i]["cek_saran"] = al or "terlalu harfiah/kaku"
+            # kategori ikut ditulis: Poles mengenali 'kaku: ...' dan boleh menyusun ulang kalimatnya
+            es[i]["cek_saran"] = (f"{kat.replace('_', ' ')}: {al}" if al else "kaku: terlalu harfiah")[:160]
             ringan += 1
             continue
         ulang.add(i)
