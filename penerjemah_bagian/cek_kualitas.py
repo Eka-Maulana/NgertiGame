@@ -527,7 +527,9 @@ def unit_cek(es, pilih=False, ist=(), pola=None):
         # sampel minimum: dulu hampir tidak ada dialog yang dibaca (nama/item tidak lagi diisi mesin, jadi nyaris tak
         # ada baris "curiga") sehingga salah arti model lemah (idiom harfiah, salah makna) lolos semua
         dialog = [i for i in dicek if es[i].get("kind") == "dialog"]
-        kurang = int(len(dialog) * CEK_SAMPEL_MIN) - len(curiga & set(dialog))
+        # mode Hemat: sampel lebih kecil (token)
+        sampel = CEK_SAMPEL_MIN / 2 if SET.get("mode_terjemahan") == "hemat" else CEK_SAMPEL_MIN
+        kurang = int(len(dialog) * sampel) - len(curiga & set(dialog))
         if kurang > 0 and dialog:
             sisa = [i for i in dialog if i not in curiga]
             langkah = max(1, len(sisa) // kurang)
@@ -824,7 +826,9 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
     import difflib
     ulang, alasan, ringan = set(), {}, 0
     for i, (kat, al, pid) in hasil.items():
-        if KATEGORI_CEK[kat] == "ringan" and not es[i].get("draf_mesin"):   # draf mesin yang kaku: diulang juga
+        # draf mesin yang kaku diulang juga; begitu pula menu/pesan sistem/nama peta (tidak ikut Poles dialog, jadi
+        # catatannya dulu tidak pernah dipakai: 並び替え "Menyortir", 朝の村 "Desa pagi")
+        if KATEGORI_CEK[kat] == "ringan" and not es[i].get("draf_mesin") and es[i].get("kind") in ("dialog", "pilihan"):
             es[i]["cek_saran"] = al or "terlalu harfiah/kaku"
             ringan += 1
             continue

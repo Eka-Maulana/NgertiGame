@@ -98,9 +98,12 @@ assert dict(P.baca_istilah_saran(pr)) == {"港町リュート": "Kota Pelabuhan 
 assert not P.baca_istilah(pr)                            # tidak masuk istilah wajib (tidak memicu ulang/validasi)
 ok("istilah naskah: 1 permintaan, rentang utuh, disimpan sebagai saran ejaan (bukan wajib)")
 zh = [{"kind": "dialog", "original": o} for o in ["我们去港口城鲁特吧。", "从港口城鲁特出发。", "穿过港口城鲁特就到了。",
-                                                 "白银森林很危险。", "去白银森林。", "在白银森林里休息。", "守住大门！"]]
+                                                 "白银森林很危险。", "去白银森林。", "在白银森林里休息。", "守住大门！",
+                                                 "红叶村的传闻。", "红叶村的传闻？", "红叶村的传闻是真的", "白银森林等你。",
+                                                 "白银森林等你！", "港口城鲁特等着。"]]
 c = P._calon_zh(zh)
-assert "港口城鲁特" in c and "白银森林" in c and not any(x.startswith(("去", "从", "穿过")) for x in c), c
+assert "港口城鲁特" in c and "白银森林" in c and "红叶村" in c and not any(x.startswith(("去", "从", "穿过")) for x in c), c
+assert not any(ch in x for x in c for ch in "的等你"), c
 ok("calon istilah Mandarin: nama utuh tanpa kata depan/kerja")
 
 # 6. hasil berbahasa Latin lain (penolakan/campur bahasa) dikenali; pinyin & nama tidak
@@ -115,6 +118,8 @@ e = {"file": "a.ks", "kind": "dialog", "original": '[nm t="アリス"]「おは�
 assert P.perlu_ulang(e, re.compile(r"\[[^\]]*\]"))
 assert not P.perlu_ulang({"file": "a.ks", "kind": "dialog", "original": '[bg storage="bg01"]'}, re.compile(r"\[[^\]]*\]"))
 assert P.hasil_mesin_layak('[nm t="翔太"]「おはよう」[p]', '[nm t="翔太"]「Selamat pagi」[p]', "Jepang")
+assert P.istilah_mesin_hilang('[nm t="優希"]「おはよう」', '[nm t="優希"]「Selamat pagi」', [("優希", "Yuuki")]) is None
+assert P.istilah_mesin_hilang('優希、おはよう', 'Selamat pagi', [("優希", "Yuuki")]) == "優希"
 assert not P.hasil_mesin_layak("おはよう", "おはよう pagi", "Jepang")
 ok("KiriKiri: [nm]「…」 dialog, [bg ...] perintah")
 # 8. teks menu/item kepanjangan dipendekkan AI (1 permintaan) sebelum dikembalikan ke asli

@@ -528,6 +528,9 @@ def istilah_mesin_hilang(asli, tl, ist, kind=None):
     """Istilah wajib yang muncul di teks asli tetapi terjemahannya (atau teks aslinya bila 'tetap') tidak ada di hasil.
     Kunci label di dialog: yang diperiksa padanannya (bila ada)."""
     lo = (tl or "").lower()
+    # istilah di dalam tag game ([nm t="優希"]) tidak diterjemahkan (tag dijaga apa adanya): bukan istilah yang hilang.
+    # Dulu dialog KiriKiri bertag nama selalu gagal di sini, jadi hasil mesinnya dibuang dan baris tetap bahasa asli.
+    asli = _RE_TAG_VIS.sub("", asli or "")
     for a, t in istilah_relevan(asli, ist, 40):
         t = (t or "").strip()
         if t == a and not istilah_dipaksa(a, t, asli, kind):
@@ -540,6 +543,9 @@ def istilah_mesin_hilang(asli, tl, ist, kind=None):
     return None
 
 
+_RE_TAG_VIS = re.compile(r"\[[^\]\n]*\]|<[^>\n]*>|\\[A-Za-z]+\[[^\]]*\]")
+
+
 def hasil_mesin_layak(asli, tl, sumber):
     """Saringan hasil mesin sebelum disimpan: kosong, sama persis dengan asli, atau masih berhuruf Jepang/Korea
     (bahasa asal Jepang/Korea) = ditolak, baris dibiarkan untuk AI."""
@@ -548,7 +554,7 @@ def hasil_mesin_layak(asli, tl, sumber):
         return False
     # huruf di dalam tag game ([nm t="翔太"], <ruby=…>) bukan sisa terjemahan: dulu dialog KiriKiri bertag nama selalu
     # ditolak di sini, jadi baris yang ditolak AI tetap bahasa asli walau mesin sudah menerjemahkannya
-    tv = re.sub(r"\[[^\]\n]*\]|<[^>\n]*>|\\[A-Za-z]+\[[^\]]*\]", "", t)
+    tv = _RE_TAG_VIS.sub("", t)
     if sumber in ("Jepang", "Korea", "Mandarin") and (JP.search(tv) or HANGUL.search(tv)):
         return False
     return True

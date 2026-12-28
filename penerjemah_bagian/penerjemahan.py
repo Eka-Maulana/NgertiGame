@@ -1260,7 +1260,7 @@ def pendekkan_ui(entries, maks=60):
     else:
         perintah = (f"Pendekkan setiap nama menu/item game berikut ({nama_tujuan()}) agar muat di lebar yang diberikan "
                     "(jumlah huruf). Arti tetap, kode tetap; pakai singkatan lazim, buang kata yang tidak perlu "
-                    "(mis. 'Pecahan Batu Giok' -> 'Serpih Giok'). Balas HANYA 'id|teks pendek'.")
+                    "(mis. 'Ramuan Penyembuh Besar' -> 'Ramuan Besar'). Balas HANYA 'id|teks pendek'.")
     prompt = perintah + "\n\n" + "\n".join(
         f"{i}|maks {entries[i]['batas_ui']}|{entries[i]['original'].strip()}|{entries[i]['translation'].strip()}" for i in ids)
     try:
@@ -1549,6 +1549,7 @@ _RE_SUF_JP = re.compile(_SUFIKS_JP + r"$")
 _RE_KATA3 = re.compile(r"[\u30a1-\u30fa][\u30a0-\u30ffー]{2,}")
 _SUF_ZH = "城山派门宗帮国镇村阁楼谷峰殿宫教府庄岛湖林寨堂"
 _RE_RUN_HAN = re.compile(r"[\u4e00-\u9fff]{3,}")
+_HURUF_FUNGSI_ZH = re.compile(r"[的了等那这你我他她它们吧吗呢啊呀是和与就也都要会去从到在把被给对说很还又再才]")
 _AWAL_ZH = re.compile(r"^(?:去|从|在|到|往|向|回|离开|进入|来到|前往|回到|穿过|靠近|守住|经过|住在|来自|为了|和|与|的|是)+")
 
 
@@ -1567,7 +1568,9 @@ def _calon_zh(entries):
                     if len(x) == n and any(c in _SUF_ZH for c in x[1:]):
                         g.add(x)
         hit.update(g)
-    calon = {x: n for x, n in hit.items() if n >= 3 and not _AWAL_ZH.match(x)}
+    # nama diri hampir tidak pernah memuat kata fungsi (的/了/等/那/你...): n-gram yang memuatnya melewati batas kata
+    # ("红叶村的传闻", "白银森林等你")
+    calon = {x: n for x, n in hit.items() if n >= 3 and not _AWAL_ZH.match(x) and not _HURUF_FUNGSI_ZH.search(x)}
     # buang potongan dari calon lebih panjang yang hampir sama seringnya, dan perpanjangan yang jauh lebih jarang
     out = Counter()
     for x, n in calon.items():
