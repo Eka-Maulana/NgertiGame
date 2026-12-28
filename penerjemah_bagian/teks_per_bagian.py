@@ -938,6 +938,7 @@ def pindai_rujukan(pr, entries):
     risk = [e for e in entries if berisiko(e)]
     for e in entries:
         e.pop("dirujuk", None)
+        e.pop("ikut", None)
     if not risk:
         return 0
     print(f"  Memindai rujukan {len(risk)} nama/istilah di script, plugin & notetag...")
@@ -952,6 +953,22 @@ def pindai_rujukan(pr, entries):
             e["dirujuk"] = [lbl for lbl, t in korpus if o in t][:3]
         if e.get("dirujuk"):
             n += 1
+    if n and pr.engine in ("MV", "MZ", "RGSS") and SET.get("mv_pilah_lokal", True) and not (pr.engine == "RGSS" and rgss_pakai_ruby()):
+        try:
+            putus = (rgss_rujukan_ikut if pr.engine == "RGSS" else mv_rujukan_ikut)(pr, {e["original"].strip() for e in risk if e.get("dirujuk") and len(re.sub(r"\s", "", e["original"])) > 1})
+            for e in risk:
+                o = e["original"].strip()
+                if not e.get("dirujuk") or len(re.sub(r"\s", "", o)) <= 1:
+                    continue
+                if o not in putus or putus[o] is None:      # hanya di komentar kode, atau semua rujukannya bisa ikut diganti
+                    e.pop("dirujuk")
+                    n -= 1
+                    if o in putus:
+                        e["ikut"] = 1
+                else:
+                    e["dirujuk"] = [putus[o]]
+        except Exception:
+            catat_galat_diam()
     if n:
         print(f"  {n} dari {len(risk)} dipakai script/plugin/notetag -> ditahan di teks/{REL_DIRUJUK}")
         print("  (setujui satu per satu di editor bila yakin aman; lokasinya tercatat di kolom 'dirujuk')")

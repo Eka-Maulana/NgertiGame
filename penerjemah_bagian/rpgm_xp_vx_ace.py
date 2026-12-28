@@ -596,7 +596,11 @@ def rgss_ekstrak(pr):
     ekstra = bool(SET.get("rgss_skrip_teks")) or tinjau is not None
     hasil = jalankan_ruby(pr, {"mode": "ekstrak", "xp": pr.varian == "XP", "maks": 0, "jobs": jobs, "ekstra": ekstra})
     for er in hasil["errors"]:
-        print(f"[SKIP] {er}")
+        nm = er.split(":")[0]
+        if os.path.exists(os.path.join(data_dir, nm)):
+            mv_catat_gagal(pr, os.path.join(data_dir, nm), nm, ValueError(er))
+        else:
+            print(f"[SKIP] {er}")
     entries = []
     for e in hasil["entries"]:
         p = e["path"]
@@ -620,6 +624,18 @@ def rgss_ekstrak(pr):
         entries.append(ent)
     if tinjau is not None:
         tinjau += rgss_tinjau_scripts(pr)
+    if SET.get("mv_pilah_lokal", True) and not rgss_pakai_ruby():
+        try:
+            lokal = rgss_isi_event(pr, [os.path.basename(j["src"]) for j in jobs]) + rgss_skrip_ekstrak(pr)
+        except Exception:
+            catat_galat_diam()
+            lokal = []
+        if lokal:
+            print(f"  {len(lokal)} teks tampil dari skrip game dan skrip event.")
+            entries += lokal
+            if tinjau is not None:
+                sudah = {(e["file"].lower(), e["original"]) for e in lokal}
+                tinjau[:] = [e for e in tinjau if (e["file"].lower(), e["original"]) not in sudah or e["kind"] == "komentar"]
     pr.tinjau_baru = tinjau
     return entries
 
@@ -634,12 +650,21 @@ def rgss_inject(pr, entries, lap):
             asli = pr._dest(tujuan)
             if os.path.exists(asli):
                 shutil.copy2(asli, tujuan)
+    skrip, isi, nama_ikut = [], {}, []
     for e in list(entries) + tinjau_siap_inject(pr, KODE_RPGM, lap):
-        if file_dilewati(e["file"]) or e["file"].lower().startswith("scripts."):
+        if file_dilewati(e["file"]) or e["file"].lower().startswith("scripts.") and not e["path"].startswith("skrip/"):
             continue
         tl = terjemahan_valid(e, KODE_RPGM, lap)
         if tl is None:
             continue
+        if e["path"].startswith("skrip/"):
+            skrip.append((e, tl))
+            continue
+        if "/script_lit/" in e["path"]:
+            isi.setdefault(e["file"], []).append((e, tl))
+            continue
+        if e.get("ikut"):
+            nama_ikut.append((e, tl))
         if e.get("kind") == "dialog" and e["path"].endswith("/dialogue"):
             tl = bungkus(tl, lebar_untuk(e))
         elif e.get("kind") == "dialog" and e["path"].endswith("/scroll"):
@@ -647,16 +672,49 @@ def rgss_inject(pr, entries, lap):
         elif RE_DESKRIPSI.search(e["path"]):
             tl = bungkus_deskripsi(tl)
         per_file.setdefault(e["file"], {})[e["path"]] = [e["original"], tl]
-    jobs = []
-    for nama, tl in per_file.items():
-        tujuan = os.path.join(data_dir, nama)
-        jobs.append({"src": pr.cadangkan(tujuan), "dst": tujuan, "tl": tl})
+    ikut, batal = peta_ikut(nama_ikut, lap)
+    for e, _ in nama_ikut:
+        if id(e) in batal:
+            per_file.get(e["file"], {}).pop(e["path"], None)
+    jobs, sementara = [], []
+    for nama in rgss_urutan_file(data_dir, {"VXAce": ".rvdata2", "VX": ".rvdata", "XP": ".rxdata"}[pr.varian]) if ikut else sorted(set(per_file) | set(isi)):
+        if file_dilewati(nama):
+            continue
+        tujuan, tl = os.path.join(data_dir, nama), per_file.get(nama) or {}
+        sumber = pr.cadangkan(tujuan)
+        if ikut or isi.get(nama):                           # literal skrip event dan rujukan nama ditukar lebih dulu (jumlah perintah tetap)
+            try:
+                obj = rgss_muat(sumber)
+                if rgss_terapkan_isi(obj, isi.get(nama) or [], lap, ikut):
+                    sumber = os.path.join(pr.kerja, "_isi_" + nama)
+                    rgss_tulis(sumber, obj)
+                    sementara.append(sumber)
+                elif not tl:
+                    if os.path.exists(pr._dest(tujuan)):
+                        shutil.copy2(pr._dest(tujuan), tujuan)
+                    continue
+            except Exception:
+                catat_galat_diam()
+                if not tl:
+                    continue                                # terkunci/rusak: dibiarkan
+        jobs.append({"src": sumber, "dst": tujuan, "tl": tl})
+    n_skrip = 0
+    if skrip:
+        try:
+            n_skrip = 1 if rgss_skrip_inject(pr, skrip, lap) else 0
+        except Exception as ex:
+            print(f"[GAGAL] Scripts: {ex.__class__.__name__}: {str(ex)[:120]}")
     if not jobs:
-        return 0
+        return n_skrip
     hasil = jalankan_ruby(pr, {"mode": "inject", "xp": pr.varian == "XP", "maks": SET["maks_baris_kotak"], "jobs": jobs, "ekstra": bool(SET.get("rgss_skrip_teks")) or SET.get("ekstrak_tinjau", True)})
     for er in hasil["errors"]:
         print(f"[GAGAL] {er}")
     lap.dipakai += hasil["dipakai"]
-    return len(jobs) - len(hasil["errors"])
+    for f in sementara:
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+    return len(jobs) - len(hasil["errors"]) + n_skrip
 
 

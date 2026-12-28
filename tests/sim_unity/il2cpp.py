@@ -190,5 +190,9 @@ def utama(td):
 
 
 if __name__ == "__main__":
+    import os
     import sys
+    _akar = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # pembangun game selalu memakai kode terbaru, juga saat --repo
+    for _p in (os.path.join(_akar, "android", "app", "src", "main", "python"), _akar):       # menunjuk kode lama yang diukur
+        sys.path.insert(0, _p)
     utama(sys.argv.pop(1))

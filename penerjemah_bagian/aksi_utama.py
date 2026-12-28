@@ -67,6 +67,7 @@ EKSTRAK_ENGINE = {"TYRANO": "tyrano_ekstrak", "MV": "mv_ekstrak", "MZ": "mv_ekst
 
 
 def ekstrak_engine(pr):
+    pr.tak_terbaca = {}                                    # file terkunci/rusak dicatat pembaca engine (berkas_terkunci.py)
     if pr.engine in EKSTRAK_ENGINE:
         return globals()[EKSTRAK_ENGINE[pr.engine]](pr)
     return VN_ENGINE[pr.engine]["ekstrak"](pr)
@@ -89,6 +90,8 @@ def _aksi_ekstrak(pr):
         print("Engine belum didukung.")
         return False
     entries = asisten_jalankan_ekstrak(pr, ekstrak_engine)
+    if pr.engine not in ("UNITY", "UNREAL", "GODOT"):      # tiga engine itu melapor sendiri di dalam pembacanya
+        lapor_tak_terbaca(pr, bool(entries))
     if entries:
         entries, _ = saring_jangan_terjemah(pr, entries)       # kamus jangan diterjemahkan dicek paling awal
     if not entries:

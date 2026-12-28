@@ -436,7 +436,7 @@ SIRILIK = re.compile(r"[\u0400-\u04ff]")
 # kode kontrol RPG Maker, placeholder %1, tag <...>
 # <tag> sesudah \n / \nc / \nr adalah kotak nama (Yanfly/VisuStella: \n<Nama>): isinya teks tampilan, bukan kode,
 # jadi tidak dihitung kode (\n<アリス> -> \n<Alice> bukan "kode berbeda").
-KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|\\[nN][cCrR](?=<)|%\d+|(?<!\\[nN])(?<!\\[nN][cCrR])<[A-Za-z/][^<>\n]{0,40}>")
+KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|\\[nN][cCrR](?=<)|%\d+|%[sd]|#\{[^{}\n]*\}|(?<!\\[nN])(?<!\\[nN][cCrR])<[A-Za-z/][^<>\n]{0,40}>")
 # ["] / ['] / [“] = tag makro tanda kutip (KiriKiri versi Inggris; seperti [「] di versi Jepang). Kutip berpasangan hanya
 # sebagai nilai atribut (sesudah '='): dulu '[\"]kalimat utuh[\"]' atau '[ kalimat ]' buatan AI terbaca SATU tag, sehingga
 # ["] yang hilang/rusak lolos pemeriksaan kode dan ratusan baris tertandai "Terlalu pendek".

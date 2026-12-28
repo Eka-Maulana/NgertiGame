@@ -81,6 +81,20 @@ def rg_utf8(s):
     return b.decode(_rg_codec(enc), "rg_tanya")
 
 
+def _rg_polos(tl, codec):
+    """Huruf beraksen yang tidak ada di enkoding game ditulis polos (é -> e), bukan jadi tanda tanya."""
+    import unicodedata
+    out = []
+    for c in tl:
+        try:
+            c.encode(codec)
+        except UnicodeEncodeError:
+            d = "".join(x for x in unicodedata.normalize("NFD", c) if x.isascii())
+            c = d or c
+        out.append(c)
+    return "".join(out)
+
+
 def rg_dari_asli(asli, tl):
     """String Ruby baru berisi tl dengan encoding seperti string asli."""
     if not isinstance(asli, RStr):
@@ -93,8 +107,8 @@ def rg_dari_asli(asli, tl):
             asli.b.decode("utf-8")
             return RStr(tl.encode("utf-8"))
         except UnicodeDecodeError:
-            return RStr(tl.encode("shift_jis", "replace"))
-    return RStr(tl.encode(_rg_codec(enc), "replace"), {RSym("encoding"): RStr(enc.encode("ascii", "replace"))})
+            return RStr(_rg_polos(tl, "shift_jis").encode("shift_jis", "replace"))
+    return RStr(_rg_polos(tl, _rg_codec(enc)).encode(_rg_codec(enc), "replace"), {RSym("encoding"): RStr(enc.encode("ascii", "replace"))})
 
 
 def _rg_ke_teks(x):

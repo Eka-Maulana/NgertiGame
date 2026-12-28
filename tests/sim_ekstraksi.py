@@ -68,6 +68,7 @@ def siapkan_app(kerja):
 def isi_terjemahan(entries, pola):
     """Terjemahan contoh: kode/tag dipertahankan, kalimat jadi lebih panjang, huruf non-ASCII ikut. -> {asli: {terjemahan}}"""
     peta = {}
+    pola = re.compile(r"\\n[cr]?<[^<>]*>|" + pola.pattern, pola.flags) if r"\n<" in "".join(e["original"] for e in entries[:2000]) else pola
     for i, e in enumerate(entries):
         if e.get("dilewati") and not e.get("translation"):
             continue
@@ -80,6 +81,7 @@ def isi_terjemahan(entries, pola):
                 kiri = re.match(r"^\s*[「『（(\"“]?", br[k]).group(0)
                 kanan = re.search(r"[」』）)\"”]?\s*$", br[k]).group(0)
                 br[k] = kiri + f"Terj{i}x kalimat contoh é yang lebih panjang daripada aslinya" + ("." if len(t) > 14 else "") + kanan
+                br[k + 1:] = [f"baris lanjutan {i} bagian {j}" if re.search(r"[\u3040-\u30ff\u3400-\u9fff]", y) else y for j, y in enumerate(br[k + 1:])]
                 t, isi = "\n".join(br), True
             out.append(t)
             if m:
@@ -115,6 +117,7 @@ def jalankan(i):
         if b is None:
             return None
         asli = potret(g)
+        h.update(benar=len(set(map(str, b.get("benar", ())))), n_teknis=len(set(map(str, b.get("salah", ())))), n_kunci=len(b.get("terkunci", ())))
         with contextlib.redirect_stdout(log), contextlib.redirect_stderr(io.StringIO()):
             P = siapkan_app(kerja)
             m0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -164,7 +167,7 @@ def jalankan(i):
             baru = potret(g)
             r = b["periksa"](g, peta, set(tl_benar))      # -> dict(tl, masuk, rusak=[...])
             h["tl"], h["masuk"], h["rusak_daf"] = r["tl"], r["masuk"], r["rusak"][:20]
-            h["rusak"] = len(r["rusak"])
+            h["rusak"], h["belum"] = len(r["rusak"]), r.get("belum")
             h["kunci_utuh"] = all(asli.get(f) == baru.get(f) for f in kunci)
             h["hilang"] = [f for f in asli if f not in baru][:5]
         if "--log" in sys.argv:
@@ -196,6 +199,12 @@ if __name__ == "__main__":
             sys.path.insert(0, os.path.join(SINI, nm))
             exec(compile(open(f, encoding="utf-8").read(), f, "exec"))
             sys.path.pop(0)
+    lain = os.path.join(SINI, "sim_lain")                 # kasus_<nama>.py: engine lain (rpgm, renpy, kag, gm, twine, vn, ...)
+    if os.path.isdir(lain):
+        sys.path.insert(0, lain)
+        for nm in sorted(os.listdir(lain)):
+            if re.fullmatch(r"kasus_\w+\.py", nm) and eng.lower() in ("semua", "lain", nm[6:-3]):
+                exec(compile(open(os.path.join(lain, nm), encoding="utf-8").read(), nm, "exec"), dict(globals()))
     pilih = [i for i, k in enumerate(KASUS) if (grup == "semua" or k["grup"] == grup) and (not opsi("--hanya") or re.search(opsi("--hanya"), k["id"]))]
     os.makedirs(R, exist_ok=True)
     with mp.get_context("fork").Pool(int(opsi("--pekerja", 4)), maxtasksperchild=1) as pool:
@@ -206,7 +215,7 @@ if __name__ == "__main__":
         print(f"{'OK' if ok else 'XX'} {h['engine']:<7}{h['grup']:<8}{h['id']:<34} {h.get('kena')}/{h.get('benar')} salah={len(h.get('salah') or [])} asing={len(h.get('asing') or [])} "
               f"masuk={h.get('masuk')}/{h.get('tl')} rusak={h.get('rusak')} kunci={h.get('kunci_kenal')}/{h.get('n_kunci')}{'P' if h.get('kunci_palsu') else ''} {h.get('t_ambil')}s/{h.get('t_inject')}s {h.get('mb_total', h.get('mb'))}MB")
         if "--rinci" in sys.argv:
-            for k in ("galat_sim", "galat", "galat_inject", "luput", "salah", "asing", "rusak_daf", "hilang", "log"):
+            for k in ("galat_sim", "galat", "galat_inject", "luput", "salah", "asing", "rusak_daf", "belum", "hilang", "log"):
                 if h.get(k):
                     print(f"      {k}: {h[k] if isinstance(h[k], str) else json.dumps(h[k][:12], ensure_ascii=False)}")
     for g in ("latih", "sisihan", "akhir"):
