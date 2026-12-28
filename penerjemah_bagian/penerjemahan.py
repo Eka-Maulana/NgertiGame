@@ -1018,10 +1018,11 @@ def keterangan_lawan(entries, i):
             nx = next((entries[j].get("pembicara") for j in range(i + 1, min(len(entries), i + 3))
                        if entries[j].get("file") == f and entries[j].get("kind") == "dialog"
                        and entries[j].get("pembicara")), None)
-            tebak = nx if nx and nx != e.get("pembicara") else lw
-            c = [tebak] + [x for x in [lw] + calon_lawan(entries, i, 4) if x != tebak]
-            c = list(dict.fromkeys(c))
-            return f" (ke {tebak}?)" if len(c) < 2 else f" (ke {tebak}? atau {'/'.join(c[1:4])})"
+            # giliran bicara & penjawab berikutnya sepakat -> pasti; berbeda -> giliran sebagai tebakan, penjawab kandidat
+            if nx == lw:
+                return f" (ke {lw})"
+            c = list(dict.fromkeys([lw] + ([nx] if nx and nx != e.get("pembicara") else []) + calon_lawan(entries, i, 4)))
+            return f" (ke {lw}?)" if len(c) < 2 else f" (ke {lw}? atau {'/'.join(c[1:4])})"
         return f" (ke {lw})"
     c = calon_lawan(entries, i)
     return f" (mungkin ke {'/'.join(c)})" if len(c) >= 2 else ""
