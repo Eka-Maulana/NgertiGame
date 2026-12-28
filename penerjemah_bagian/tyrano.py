@@ -9,9 +9,11 @@ TAG_ATTR = {"glink": ("text",), "ptext": ("text",), "mtext": ("text",), "chara_n
 # KiriKiri), cara longgar: kutip dianggap huruf biasa, kurung siku bersarang satu tingkat tetap dikenali. Tanpa cara
 # longgar, [0] di dalamnya dianggap tag dan sisa perintah ikut diambil sebagai kalimat.
 _ISI_TAG = r"""(?:[^\[\]\n"']|"[^"\n]*"|'[^'\n]*'|\[[^\[\]\n]*\])*|(?:[^\[\]\n]|\[[^\[\]\n]*\])*"""
-RE_TAG = re.compile(r"\[(\w+)(" + _ISI_TAG + r")\]")
+# spasi/tab sesudah "[" boleh: sebagian game KiriKiri menulis [ playbgm ...] / [ 待ち time=1000]; dulu baris seperti itu
+# tidak dikenali sebagai tag, jadi baris perintah (makro BGM, efek layar) ikut diambil sebagai kalimat
+RE_TAG = re.compile(r"\[[ \t]*(\w+)(" + _ISI_TAG + r")\]")
 RE_TAG_AT = re.compile(r"^(\s*@)(\w+)(.*)$")
-RE_AKHIR_P = re.compile(r"\[p(\s[^\]]*)?\]\s*$")
+RE_AKHIR_P = re.compile(r"\[[ \t]*p(\s[^\]]*)?\]\s*$")
 RE_TUTUP_SCRIPT = re.compile(r"\[(?:endscript|/iscript)\]|^@(?:endscript|/iscript)", re.I)
 RE_TUTUP_HTML = re.compile(r"\[(?:endhtml|/html)\]|^@(?:endhtml|/html)", re.I)
 _RE_ATTR_CACHE = {}
@@ -148,7 +150,7 @@ def tulis_ks(path, baris, meta, nl):
 _RE_SISA_KODE = re.compile(r"""\w\.\w+\s*\(|\w\[\d+\]|\b[A-Za-z_]\w*\s*=\s*["'\w&%]|["']\s*\]\s*$|^\s*\]|\(\s*\)\s*;""")
 _RE_KATA_KALIMAT = re.compile(r"(?<![\w.])[A-Za-z][a-z']+(?![\w.(])")
 # KAG/KiriKiri: tag yang menutup satu pesan (pindah halaman / kotak pesan dibersihkan)
-RE_AKHIR_PESAN_KAG = re.compile(r"\[(?:p|pg|np|pcm|cm|er|ct)(?:\s[^\]]*)?\]\s*$", re.I)
+RE_AKHIR_PESAN_KAG = re.compile(r"\[[ \t]*(?:p|pg|np|pcm|cm|er|ct)(?:\s[^\]]*)?\]\s*$", re.I)
 _RE_AKHIR_KALIMAT_KAG = re.compile(r"[。．！？!?」』）)…―～♪]\s*$")
 
 
@@ -396,7 +398,7 @@ def ks_terapkan(baris, daftar, lap):
             if mm:
                 b = mm.group(1) + mm.group(2) + ganti_isi(mm.group(2).lower(), mm.group(3))
             else:
-                b = RE_TAG.sub(lambda tm: "[" + tm.group(1) + ganti_isi(tm.group(1).lower(), tm.group(2)) + "]", b)
+                b = RE_TAG.sub(lambda tm: tm.group(0)[:tm.start(1) - tm.start(0)] + tm.group(1) + ganti_isi(tm.group(1).lower(), tm.group(2)) + "]", b)
         hasil.append(b)
         i += 1
     return hasil

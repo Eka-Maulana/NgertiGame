@@ -379,10 +379,23 @@ def jatah_model(pid):
 def pilih_pengecek(pr, es, pola, butuh, bahasa, batch=False):
     """-> (daftar pid pengecek terpilih, {pid: skor}, pesan). Calon diurutkan tabel, <= 4 teratas diuji bab uji,
     lolos bila skor >= terbaik - 10 (dan >= 40), lalu diambil berurutan sampai jatahnya cukup untuk 'butuh'."""
-    calon = calon_pengecek(batch)[:int(SET.get("uji_pengecek_maks", 4) or 4)]
+    maks = int(SET.get("uji_pengecek_maks", 4) or 4)
+    calon = calon_pengecek(batch)[:maks]
     if not calon:
         return [], {}, "tidak ada model AI yang bisa dipakai sebagai pengecek"
     skor = uji_pengecek(pr, es, pola, calon, bahasa)
+    # calon yang gagal dipanggil (kuota habis, key ditolak) diganti calon berikutnya, mis. Groq saat semua Gemini
+    # habis; dulu hanya 4 teratas yang dicoba, jadi cek menunggu kuota pulih walau penyedia lain masih siap
+    diuji = set(calon)
+    for _ in range(3):
+        if len(skor) >= min(maks, 2) or BERHENTI.is_set():
+            break
+        tambah = [p for p in calon_pengecek(batch) if p not in diuji][:max(1, maks - len(skor))]
+        if not tambah:
+            break
+        diuji.update(tambah)
+        calon += tambah
+        skor.update(uji_pengecek(pr, es, pola, tambah, bahasa))
     if not skor:
         return [], {}, "bab uji tidak bisa dijalankan (data terjemahan kurang atau AI tidak tersedia)"
     terbaik = max(skor.values())

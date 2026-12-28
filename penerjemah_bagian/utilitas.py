@@ -438,6 +438,8 @@ KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Z
 KODE_TYRANO = re.compile(r"\[[\"'“”‘’「」『』]\]|"
                          r"\[(?=[^\s\[\]])(?:[^\[\]\n\"']|=\s*\"[^\"\n]*\"|=\s*'[^'\n]*'|\[[^\[\]\n]*\])*\]|"
                          r"\[\w+(?:[^\[\]\n]|\[[^\[\]\n]*\])*\]|"   # tag berkutip ganjil (KiriKiri): kutip = huruf biasa
+                         # tag KiriKiri berspasi sesudah '[' ([ p], [ wait time=100]); '[ kalimat utuh ]' (tanpa '=') bukan tag
+                         r"\[[ \t]+\w+(?:\]|[ \t]+[^\[\]\n=]*=[^\[\]\n]*\])|"
                          r"%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*")
 
 

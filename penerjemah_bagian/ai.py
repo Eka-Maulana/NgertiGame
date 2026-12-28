@@ -324,6 +324,7 @@ class Kolam:
                 self.kombinasi = atas
         if not self.kombinasi:
             raise RuntimeError("Belum ada API key. Isi lewat menu Pengaturan (5).")
+        self.tandai_habis_hari_ini()
         print(f"Siap: {len(SET['gemini_keys'])} key Gemini, {len(SET['groq_keys'])} key Groq, "
               f"{len(SET.get('openrouter_keys', []))} key OpenRouter, "
               f"{len(SET.get('penyedia_lain', []))} penyedia lain, {len(self.kombinasi)} kombinasi model.")
@@ -611,6 +612,25 @@ class Kolam:
                     self.cooldown[x["id"]] = max(self.cooldown.get(x["id"], 0), t)
             if lingkup == "akun":
                 self.key_next[c["key"]] = max(self.key_next.get(c["key"], 0.0), t)
+
+    def tandai_habis_hari_ini(self):
+        """Key/model Gemini & Groq yang kuota hariannya sudah tercatat habis hari ini (pemakaian_harian.json) tidak
+        dicoba lagi sampai kuota pulih. Dulu tiap proses baru mencobanya ulang: Cek kualitas menguji 4 model teratas
+        (semuanya Gemini yang sudah habis), semua gagal, lalu menunggu kuota pulih walau key Groq masih siap."""
+        try:
+            hr = baca_pakai_harian().get("key", {})
+        except Exception:
+            return 0
+        n = 0
+        for c in self.kombinasi:
+            if c.get("prov") in ("gemini", "groq") and c["model"] in ((hr.get(sidik_key(c["key"])) or {}).get("habis_model") or ()):
+                self.mati.add(c["id"])
+                n += 1
+        if n:
+            sisa = sum(1 for c in self.kombinasi if c["id"] not in self.mati)
+            print(f"  [Kuota] {n} kombinasi key/model sudah habis kuota hariannya; tidak dicoba lagi sampai pulih "
+                  f"({sisa} kombinasi lain siap).")
+        return n
 
     def dingin(self, c, detik):
         with _kunci:
