@@ -239,6 +239,91 @@ def ejaan_ko(asli, latin):
     return rr
 
 
+_KANA_DUA = {"キャ": "kya", "キュ": "kyu", "キョ": "kyo", "シャ": "sha", "シュ": "shu", "ショ": "sho", "チャ": "cha",
+             "チュ": "chu", "チョ": "cho", "ニャ": "nya", "ニュ": "nyu", "ニョ": "nyo", "ヒャ": "hya", "ヒュ": "hyu",
+             "ヒョ": "hyo", "ミャ": "mya", "ミュ": "myu", "ミョ": "myo", "リャ": "rya", "リュ": "ryu", "リョ": "ryo",
+             "ギャ": "gya", "ギュ": "gyu", "ギョ": "gyo", "ジャ": "ja", "ジュ": "ju", "ジョ": "jo", "ビャ": "bya",
+             "ビュ": "byu", "ビョ": "byo", "ピャ": "pya", "ピュ": "pyu", "ピョ": "pyo", "ティ": "ti", "ディ": "di",
+             "ファ": "fa", "フィ": "fi", "フェ": "fe", "フォ": "fo", "ウィ": "wi", "ウェ": "we", "ヴァ": "va", "シェ": "she",
+             "ジェ": "je", "チェ": "che"}
+_KANA_SATU = dict(zip("アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン"
+                      "ガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポヴ",
+                      "a i u e o ka ki ku ke ko sa shi su se so ta chi tsu te to na ni nu ne no ha hi fu he ho ma mi mu me "
+                      "mo ya yu yo ra ri ru re ro wa o n ga gi gu ge go za ji zu ze zo da ji zu de do ba bi bu be bo pa pi "
+                      "pu pe po vu".split()))
+
+
+def romaji_kana(nama):
+    """Hepburn untuk nama kana (hiragana/katakana): ショウ -> shou, ユウキ -> yuuki. None bila ada huruf lain."""
+    n = "".join(chr(ord(c) + 0x60) if "\u3041" <= c <= "\u3096" else c for c in (nama or "").strip())
+    if not n or not re.fullmatch(r"[\u30a1-\u30fa\u30fc]+", n):
+        return None
+    out, i = "", 0
+    while i < len(n):
+        if n[i:i + 2] in _KANA_DUA:
+            out += _KANA_DUA[n[i:i + 2]]
+            i += 2
+            continue
+        c = n[i]
+        if c == "ッ":
+            nx = _KANA_DUA.get(n[i + 1:i + 3]) or _KANA_SATU.get(n[i + 1:i + 2], "")
+            out += ("t" if nx.startswith("ch") else nx[:1])
+        elif c == "ー":
+            out += out[-1:] if out and out[-1] in "aiueo" else ""
+        elif c in _KANA_SATU:
+            out += _KANA_SATU[c]
+        else:
+            return None
+        i += 1
+    return out
+
+
+def _lentur_jp(x):
+    x = re.sub(r"[^a-z]", "", (x or "").lower())
+    for a, b in (("ou", "o"), ("oh", "o"), ("oo", "o"), ("uu", "u"), ("ei", "e"), ("ii", "i"), ("aa", "a"), ("ee", "e"),
+                 ("l", "r"), ("v", "b")):
+        x = x.replace(a, b)
+    return x
+
+
+def _rangka(x):
+    x = (x or "").lower()
+    for a, b in (("ph", "f"), ("th", "s"), ("ch", "c"), ("sh", "s"), ("ts", "s"), ("x", "ks"), ("l", "r"), ("v", "b"),
+                 ("ce", "se"), ("ci", "si"), ("cy", "sy"), ("c", "k"), ("q", "k"), ("j", "z"), ("dz", "z")):
+        x = x.replace(a, b)
+    x = re.sub(r"[^a-z]|[aeiouyhw]", "", x)
+    return re.sub(r"(.)\1+", r"\1", x)
+
+
+# Kunrei/Nihon-shiki di nama -> Hepburn (Syouta -> Shouta, Kenzi -> Kenji); hanya pola yang hampir pasti Kunrei
+_KUNREI = [("sy", "sh"), ("ty", "ch"), ("zy", "j"), ("tu", "tsu"), ("zi", "ji"), ("si", "shi"), ("ti", "chi"),
+           ("hu", "fu")]
+
+
+def ejaan_jp(asli, latin):
+    """Nama Jepang: ejaan Kunrei (Syouta, Kenzi) -> Hepburn; nama kana yang ejaannya tidak cocok walau dilonggarkan
+    (ショウ -> 'Show') diganti Hepburn. Nama kanji tidak bisa dibaca di sini (bacaannya beragam). -> ejaan dipakai."""
+    if not latin or not re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", asli or ""):
+        return latin
+    if re.search(r"[\uac00-\ud7a3]", asli) or not re.fullmatch(r"[A-Za-z][A-Za-z\- ]*", latin.strip()):
+        return latin
+    kana = romaji_kana(asli)
+    if kana and _lentur_jp(latin) != _lentur_jp(kana):
+        # kerangka konsonan sama = variasi ejaan yang sah (アリス = Alice, マリー = Marie, ショウ = Show): dipertahankan;
+        # hanya konsonan yang berbeda (ミツキ -> 'Mizuki', ケン -> 'Kent') yang jelas salah baca
+        if _rangka(latin) == _rangka(kana):
+            return latin
+        return kana.capitalize()
+    w = latin
+    if re.search(r"(?i)sy|zy|ty[aou]|tu(?!s)|zi|(?<!s)(?<!c)hi?(?=x)|ti(?![aeo])|si(?![aeo])|hu", latin):
+        lo = latin.lower()
+        for a, b in _KUNREI:
+            lo = re.sub(a if a not in ("tu", "si", "ti", "hu") else {"tu": r"tu(?!s)", "si": r"(?<![s])si", "ti": r"(?<![c])ti",
+                                                                    "hu": r"(?<![sc])hu"}[a], b, lo)
+        w = " ".join(p[:1].upper() + p[1:] for p in lo.split(" "))
+    return w
+
+
 def ejaan_nama_wajar(asli, latin):
     """False bila ejaan Latin analisis jelas meleburkan sebutan kekerabatan/julukan ke nama (ゲンじい -> 'Genji')."""
     a = (asli or "").strip()
@@ -261,7 +346,7 @@ def tulis_istilah_tokoh(pr, tokoh):
     hit = Counter((l or "").strip().lower() for a, l, _ in tokoh if l and l != "=")
     hit.update(b.split("=", 1)[1].strip().lower() for b in teks.splitlines()
                if "=" in b and not b.lstrip().startswith("#") and b.split("=", 1)[1].strip())
-    tokoh = [(a, l if l == "=" else ejaan_ko(a, l), s) for a, l, s in tokoh]
+    tokoh = [(a, l if l == "=" else ejaan_jp(a, ejaan_ko(a, l)), s) for a, l, s in tokoh]
     baris = [f"{a} = {a if l == '=' else l}" for a, l, _ in tokoh if a not in manual and len(a) >= 2 and "\n" not in a
              and (l == "=" or (hit[(l or "").strip().lower()] <= 1 and ejaan_nama_wajar(a, l)))]
     if baris:

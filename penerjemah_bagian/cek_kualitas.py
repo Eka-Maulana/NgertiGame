@@ -124,7 +124,7 @@ def prompt_cek(baris, cerita="", tokoh=(), istilah=(), draf=()):
         t += ("Baris bertanda (draf mesin) diterjemahkan mesin tanpa konteks: periksa juga apakah kata ganti, sapaan, "
               "dan gaya bicaranya cocok dengan pembicara dan baris di sekitarnya; bila tidak, laporkan sebagai "
               "kata_ganti atau kaku.\n\n")
-    bi = blok_idiom(teks).strip()
+    bi = blok_idiom(teks, [a for a, _t in ist] + [b[1] or "" for b in baris]).strip()
     if bi:
         t += bi + "\nTerjemahan yang mengartikan ungkapan di atas kata per kata = salah_arti (laporkan).\n\n"
     simpang = set().union(*_GANTI_MENYIMPANG.values()) if _GANTI_MENYIMPANG else set()
@@ -510,6 +510,8 @@ _RE_IDIOM = re.compile(r"(?<![\u4e00-\u9fff\u3040-\u30ff])[\u4e00-\u9fff]{4}(?![
 
 
 _GANTI_MENYIMPANG = {}
+_RE_HORMAT = re.compile(r"先生|先輩|様|さま|殿|師匠|社長|部長|선생님|선배|님|您|老师|師父|师父|前辈")
+_RE_SANTAI_TL = re.compile(r"(?i)\b(?:kamu|kau|engkau|lo|lu|elo|elu|dikau)\b|\w+mu\b(?<!ilmu)(?<!jamu)(?<!temu)(?<!tamu)(?<!ramu)")
 _KG1 = ("aku", "saya", "gue", "gua", "gw", "ane", "hamba", "beta", "i")
 
 
@@ -528,7 +530,7 @@ def ganti_menyimpang(es):
     for p, xs in pakai.items():
         hit = Counter(k for _i, k in xs)
         utama, n = hit.most_common(1)[0]
-        if n >= 4 and n >= 0.75 * len(xs):
+        if n >= 3 and n >= 0.6 * len(xs):
             out.update(i for i, k in xs if k != utama)
     return out
 
@@ -543,6 +545,9 @@ def baris_berisiko(es, i):
     if _RE_IDIOM.search(o) or idiom_relevan(o, 1) or _RE_IDIOM_UMUM.search(o):
         return True
     if i in _GANTI_MENYIMPANG.get(id(es), ()):
+        return True
+    # sapaan hormat di asli (先生/先輩/様/씨/님/您) tapi terjemahannya memakai kata ganti santai ke lawan bicara
+    if _RE_HORMAT.search(o) and _RE_SANTAI_TL.search(e.get("translation") or ""):
         return True
     if e.get("pembicara") and _RE_SAPA_LAWAN.search(o) and lawan_bicara(es, i) is None:
         return True

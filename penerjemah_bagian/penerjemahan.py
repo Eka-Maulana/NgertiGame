@@ -1009,10 +1009,14 @@ def keterangan_lawan(entries, i):
     if lw:
         # adegan ramai: tebakan giliran bicara belum pasti -> ditandai '?' (AI membaca konteks), kecuali sapaan langsung
         e, f = entries[i], entries[i].get("file")
-        lain = {entries[j].get("pembicara") for j in range(max(0, i - 3), min(len(entries), i + 4))
+        lain = {entries[j].get("pembicara") for j in range(max(0, i - 6), min(len(entries), i + 7))
                 if j != i and entries[j].get("file") == f and entries[j].get("pembicara") not in (None, "", e.get("pembicara"))}
         vokatif = lw in (e.get("original") or "")
-        return f" (ke {lw}?)" if len(lain) >= 3 and not vokatif else f" (ke {lw})"
+        # >=3 tokoh di adegan: giliran A->B->A sering keliru (simulasi: ~46% salah) -> tebakan + kandidat
+        if len(lain) >= 2 and not vokatif:
+            c = [lw] + [x for x in calon_lawan(entries, i) if x != lw]
+            return f" (ke {lw}?)" if len(c) < 2 else f" (ke {lw}? atau {'/'.join(c[1:3])})"
+        return f" (ke {lw})"
     c = calon_lawan(entries, i)
     return f" (mungkin ke {'/'.join(c)})" if len(c) >= 2 else ""
 
@@ -1164,6 +1168,16 @@ IDIOM = {
     "目から鱗": ("tiba-tiba tercerahkan", "an eye-opener"),
     "猫の額": ("sempit sekali", "tiny (space)"),
     "雀の涙": ("sedikit sekali", "a pittance"),
+    "腹が減っては": ("perut kosong tak bisa berjuang; makan dulu", "you can't fight on an empty stomach"),
+    "早起きは三文の": ("bangun pagi membawa untung", "the early bird catches the worm"),
+    "早起きは三文": ("bangun pagi membawa untung", "the early bird catches the worm"),
+    "笑う門には福来たる": ("keceriaan mendatangkan keberuntungan", "laughter brings good fortune"),
+    "郷に入っては郷に従え": ("di mana bumi dipijak, di situ langit dijunjung", "when in Rome, do as the Romans do"),
+    "一寸先は闇": ("masa depan tak bisa ditebak", "no one knows what tomorrow brings"),
+    "千里の道も一歩から": ("perjalanan jauh dimulai dari satu langkah", "a journey of a thousand miles begins with one step"),
+    "備えあれば憂いなし": ("sedia payung sebelum hujan", "better safe than sorry"),
+    "一箭双雕": ("sekali dayung, dua tiga pulau terlampaui", "killing two birds with one stone"),
+    "一箭雙鵰": ("sekali dayung, dua tiga pulau terlampaui", "killing two birds with one stone"),
     # Mandarin (成语)
     "对牛弹琴": ("bicara pada orang yang tak paham (sia-sia)", "casting pearls before swine"),
     "對牛彈琴": ("bicara pada orang yang tak paham (sia-sia)", "casting pearls before swine"),
@@ -1250,7 +1264,7 @@ SEBUTAN = {
 }
 
 
-def idiom_relevan(teks, maks=10):
+def idiom_relevan(teks, maks=20):
     """[(ungkapan, makna)] untuk idiom/sebutan yang muncul di teks batch."""
     en = tujuan_en()
     out = [(a, (v[1] if en else v[0])) for kam in (IDIOM, SEBUTAN) for a, v in kam.items() if a in teks]
@@ -1265,10 +1279,24 @@ def idiom_relevan(teks, maks=10):
     return hasil
 
 
-def blok_idiom(teks):
-    """Blok prompt IDIOM untuk terjemahan & Poles ('' bila tidak ada)."""
+def makna_sebutan(n):
+    """Nama pembicara yang seluruhnya sebutan (할아버지, 坊主, 掌柜) -> terjemahan singkatnya ('Kakek'), atau None."""
+    v = SEBUTAN.get((n or "").strip())
+    if not v:
+        return None
+    t = re.split(r"\s*/\s*|\s*\(", v[1] if tujuan_en() else v[0])[0].strip()
+    return t[:1].upper() + t[1:] if t else None
+
+
+def blok_idiom(teks, kecuali=()):
+    """Blok prompt IDIOM untuk terjemahan & Poles ('' bila tidak ada). kecuali: nama/istilah (白银森林, 星之碎片) yang
+    tidak boleh memicu instruksi umum '4 huruf Han = peribahasa' (dulu blok kosong terkirim di puluhan batch Mandarin
+    dan bisa mendorong AI mengartikan nama)."""
     ada = idiom_relevan(teks)
-    umum = bool(_RE_IDIOM_UMUM.search(teks))
+    sisa = teks
+    for k in sorted({k for k in kecuali if k and len(k) >= 2}, key=len, reverse=True):
+        sisa = sisa.replace(k, " ")
+    umum = bool(_RE_IDIOM_UMUM.search(sisa))
     if not ada and not umum:
         return ""
     if tujuan_en():
@@ -1946,6 +1974,11 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
     tam = next((v for k, v in ATURAN_SUMBER.items() if k in str(bahasa)), None) if "Jepang" not in str(bahasa) else None
     if tam:
         perintah += " " + tam[1 if tujuan_en() else 0].lstrip("- ")
+    perintah += (" Name + kinship/rank title (ゲンじい, 李师父, 钱掌柜, 민준 형): translate the title, keep the name "
+                 "(Old Man Gen / Grandpa Gen, Master Li, Shopkeeper Qian), never fuse it into one word (Genji)."
+                 if tujuan_en() else
+                 " Nama + sebutan kekerabatan/jabatan (ゲンじい, 李师父, 钱掌柜, 민준 형): sebutannya diterjemahkan, namanya "
+                 "tetap (Kakek Gen, Guru Li, Juragan Qian, Bang Minjun); jangan dilebur jadi satu kata (Genji).")
     prompt = (perintah + f" Bahasa sumber: {bahasa}.\nBalas HANYA 'nomor|hasil', satu baris per nama.\n\n"
               + "\n".join(f"{k}|{n}" for k, n in enumerate(calon)))
     try:
@@ -1954,10 +1987,10 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
         return 0
     if st != "OK" or not teks:
         return 0
-    baru = []
+    baru = [(n, makna_sebutan(n)) for n in calon if makna_sebutan(n)]
     for b in teks.splitlines():
         m = re.match(r"^\s*(\d+)\s*\|\s*(.+?)\s*$", b)
-        if not m or int(m.group(1)) >= len(calon):
+        if not m or int(m.group(1)) >= len(calon) or makna_sebutan(calon[int(m.group(1))]):
             continue
         t = m.group(2).strip().strip('"')
         if not _RE_NAMA_LATIN_OK.match(t):              # masih huruf Jepang / berisi penjelasan: lewati
@@ -1965,7 +1998,7 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
         baru.append((calon[int(m.group(1))], t))
     # ejaan yang bentrok dengan tokoh lain (di jawaban ini atau istilah yang sudah ada) tidak dikunci
     hit = Counter(t.lower() for _a, t in baru) + Counter(t.lower() for a, t in baca_istilah(pr) if a != t)
-    baru = [(a, ejaan_ko(a, t)) for a, t in baru]
+    baru = [(a, ejaan_jp(a, ejaan_ko(a, t))) for a, t in baru]
     baru = [f"{a} = {t}" for a, t in baru if hit[t.lower()] <= 1 and ejaan_nama_wajar(a, t)]
     if not baru:
         return 0
@@ -2486,7 +2519,9 @@ def _terjemah(pr, paksa, alasan, lama):
             if kg:
                 t += ("KATA GANTI YANG SUDAH DIPAKAI (pembicara -> lawan bicara: aku/kamu; pakai yang sama kecuali hubungan "
                       "jelas berubah):\n" + "\n".join(kg) + "\n\n")
-        t += blok_idiom(" ".join(entries[i]["original"] + " " + (entries[i].get("pembicara") or "") for i in ids))
+        t += blok_idiom(" ".join(entries[i]["original"] + " " + (entries[i].get("pembicara") or "") for i in ids),
+                        [a for a, _t in ISTILAH] + [a for a, _t in ist_saran]
+                        + [entries[i].get("pembicara") or "" for i in ids])
         if "Jepang" in str(bahasa) and not tujuan_en():
             ono = onomatope_relevan(" ".join(entries[i]["original"] for i in ids), kamus_ono)
             if ono:

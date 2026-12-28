@@ -166,6 +166,17 @@ assert P.lawan_bicara(es, 1) != "リン"
 es[1]["original"] = "リン、聞いて"
 assert P.lawan_bicara(es, 1) == "リン"
 assert P.blok_idiom("가는 날이 장날이라는 말이 있잖아")
+assert P.ejaan_jp("ミツキ", "Mizuki") == "Mitsuki" and P.ejaan_jp("マリー", "Marie") == "Marie" and P.ejaan_jp("ショウ", "Sho") == "Sho" and P.ejaan_jp("ユウキ", "Yuki") == "Yuki"
+assert P.ejaan_jp("翔太", "Syouta") == "Shouta" and P.ejaan_jp("健二", "Kenzi") == "Kenji"
+assert P.ejaan_jp("美咲", "Misaki") == "Misaki" and P.ejaan_jp("リン", "Rin") == "Rin" and P.ejaan_jp("ミツキ", "Mitsuki") == "Mitsuki"
+assert P.ejaan_jp("アリス", "Alice") == "Alice" and P.ejaan_jp("アンドリュー", "Andrew") == "Andrew" and P.ejaan_jp("北斗", "Hokuto") == "Hokuto"
+assert P.blok_idiom("白银森林里有星之碎片", ["白银森林", "星之碎片"]) == ""
+assert P.romaji_saja("提灯", "Chouchin") and P.romaji_saja("光苔", "Hikarigoke") and not P.romaji_saja("応援", "Dukungan")
+assert not P.romaji_saja("ゲン", "Gen", True) and not P.romaji_saja("回復薬", "Ramuan")
+assert P.makna_sebutan("할아버지") == "Kakek" and P.makna_sebutan("リン") is None
+assert P.baris_berisiko([{"kind": "dialog", "pembicara": "A", "original": "先生も手伝ってくれるんですか",
+                          "translation": "Apakah kamu juga membantu?"}], 0)
+assert len(P.idiom_relevan("".join(list(P.IDIOM)[:30]))) == 20
 ok("julukan/sebutan ZH/KO tidak dikunci keliru; ejaan beda tanda hubung diterima; kata ganti tokoh yang menyimpang ditandai")
 ok("idiom & sebutan bermakna, kandidat lawan bicara di adegan ramai, ejaan julukan tidak dikunci keliru")
 print("LULUS tes_mutu_alur")

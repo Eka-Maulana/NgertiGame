@@ -90,7 +90,8 @@ def prompt_poles(baris, ada_asli, istilah=(), cerita="", saran=None, nama=()):
     if nm:
         h.append("NAMA (ejaan tetap persis, jangan diganti/diartikan): " + ", ".join(nm))
     if ada_asli:
-        bi = blok_idiom(" ".join(f"{pem} {asli}" for _i, pem, asli, _t in baris)).strip()
+        bi = blok_idiom(" ".join(f"{pem} {asli}" for _i, pem, asli, _t in baris),
+                        [a for a, _b in (istilah or ())] + [pem for _i, pem, _a, _t in baris]).strip()
         if bi:
             h.append(bi + "\nTerjemahan yang mengartikan ungkapan di atas kata per kata = 'janggal': perbaiki ke maknanya.")
     kepala = "id | pembicara | asli | teks" if ada_asli else "id | pembicara | teks"
