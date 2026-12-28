@@ -83,6 +83,8 @@ if jalan("tes_folder_game.py", os.path.join(kerja, "_folder_game"))[0]:
     sys.exit("GAGAL: tes_folder_game")
 if jalan("tes_asisten.py", os.path.join(kerja, "_asisten"))[0]:
     sys.exit("GAGAL: tes_asisten")
+if jalan("tes_asisten_engine.py", os.path.join(kerja, "_asisten_engine"))[0]:
+    sys.exit("GAGAL: tes_asisten_engine")
 if jalan("tes_kotak_umum.py", os.path.join(kerja, "_kotak_umum"))[0]:
     sys.exit("GAGAL: tes_kotak_umum")
 if jalan("tes_unity_kode.py", os.path.join(kerja, "_unity_kode"))[0]:

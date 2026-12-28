@@ -104,6 +104,7 @@ Mesin penerjemah (±30.000 baris) dipecah di folder `penerjemah_bagian/`, satu b
 1. Buat berkas `penerjemah_bagian/vn_xx.py` dan tambahkan `"vn_xx"` ke `BAGIAN` di `penerjemah.py`, sebelum `daftar_engine_vn`. Di berkas itu tulis tiga fungsi: `xx_cek(folder)` mengenali game, `xx_ekstrak(pr)` mengembalikan daftar entri `{"file", "path", "original", "translation": "", "kind"}`, dan `xx_inject(pr, entries, lap)` menulis terjemahan kembali.
 2. Buat pola kode `KODE_XX`, yaitu regex untuk kode/tag yang tidak boleh diubah AI.
 3. Daftarkan di `VN_ENGINE` dan di `NAMA_MESIN`.
+   Engine bisa diberi **pembaca wadah** untuk Asisten perbaikan di `penerjemah_bagian/asisten_engine.py` (`_WADAH_ENGINE`): fungsi yang melaporkan tempat teks yang belum diambil beserta setelan `asisten_*` yang mengambilnya. Resep baru wajib punya kasus di `tests/sim_asisten_kasus.py`; ukur dengan `python tests/sim_asisten.py /tmp/sim semua --rinci`.
 4. Tambahkan pembuat game sintetis di `tests/buat_sampel.py`, supaya `tests/jalankan.py` menguji ekstrak → inject dua kali.
 
 ## Aturan menulis kode

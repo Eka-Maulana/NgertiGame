@@ -919,7 +919,10 @@ def _asisten_ekstrak_umum(pr, fungsi):
             an["masalah"], an["jenis"] = True, "berkas_hilang"
             if an["tahap"]["cari"][0] == "ok":
                 an["tahap"]["cari"] = ("sebagian", "ada file game yang hilang")
-        if an["masalah"] or info["dipakai"] or info["gagal"]:
+        for k in info["usul"]:
+            an["saran"].append(k["resep"])
+            an["set"][k["resep"]] = k["set"]
+        if an["masalah"] or info["dipakai"] or info["gagal"] or info["usul"]:
             an["temuan"] = tambahan + an["temuan"]
     if info and info["dipakai"] and not prof.get("hilang") and an["tahap"]["kunci"][0] == "ok" and an["tahap"]["isi"][0] == "ok":
         kartu = buat_kartu(pr, "ekstrak", an, "diperbaiki", "Asisten memperbaiki Ambil teks",
@@ -929,7 +932,10 @@ def _asisten_ekstrak_umum(pr, fungsi):
         _kartu_profil(pr, kartu, prof)
         return entries
     if not an["masalah"]:
-        if info and sum(n for _, _, n in info["gagal"]) >= 5:
+        if info and info["usul"]:
+            _kartu_profil(pr, buat_kartu(pr, "ekstrak", an, "perlu", "Asisten menemukan teks yang belum terambil",
+                                         "Coba saran di bawah. Hasil lama tetap dipakai bila tidak lebih baik."), prof)
+        elif info and sum(n for _, _, n in info["gagal"]) >= 5:
             _kartu_profil(pr, buat_kartu(pr, "ekstrak", an, "info", "Ada teks yang belum bisa diambil dengan aman",
                                          "Teks lain sudah terambil normal. Lihat temuan di bawah."), prof)
         else:

@@ -97,6 +97,9 @@ DEFAULT = {
     "kag_pisah_bawaan": "[p][er]",  # KiriKiri KAG: pemisah halaman bila skrip game tidak memakai [p][cm]/[p][er] ("" = tidak dipecah)
     "asisten_mode": "otomatis",  # Asisten perbaikan (engine sulit): otomatis (coba resep aman sendiri) / beritahu / mati
     "asisten_ikon": "catatan",   # ikon mengambang asisten: selalu / catatan (hanya saat ada catatan) / mati
+    "asisten_ai": True,          # Asisten: tanya AI (satu permintaan per game) hanya untuk teks yang meragukan; hasilnya tetap diuji
+    "asisten_batas_pindai": 12,  # Asisten: detik paling lama untuk membaca cara penulisan skrip game
+    "asisten_batas_detik": 150,  # Asisten: detik paling lama untuk menguji resep di salinan kecil
     "asisten_maks_coba": 2,      # resep aman yang dicoba otomatis per Ambil teks (tiap coba membaca ulang bundle yang gagal)
     "unity_paksa_per_bagian": False,  # resep Asisten: bundle Unity besar (>128 MB) selalu dibaca per bagian
     "unity_field_tambahan": [],   # resep Asisten: nama field MonoBehaviour tambahan yang berisi kalimat (seperti allow_field)

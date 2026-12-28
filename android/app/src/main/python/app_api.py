@@ -2559,6 +2559,7 @@ _OPSI_LANJUT = {
     "apk_teks_jelas": bool,
     "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
     "asisten_mode": ("otomatis", "beritahu", "mati"), "asisten_ikon": ("selalu", "catatan", "mati"),
+    "asisten_ai": bool,
 }
 
 

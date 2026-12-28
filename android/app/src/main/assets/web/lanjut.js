@@ -749,6 +749,7 @@ function asPanel(){
       '<div class="baris" style="justify-content:space-between;margin:0"><b>'+esc(k.game||"Game")+'</b><span class="mut kecil">'+(k.proses==="inject"?"Inject":"Ambil teks")+' · '+lalu(k.waktu)+'</span></div>'+
       '<h4>'+(baru.indexOf(k.id)>=0?'<span class="chip">Baru</span>':'')+'<span class="chip '+st[1]+'">'+st[0]+'</span> '+esc(k.judul||"")+'</h4>'+
       (k.ringkas?'<p class="kecil">'+esc(k.ringkas)+'</p>':'')+
+      (k.profil?'<p class="mut kecil">Cara penulisan game: '+esc(k.profil)+'</p>':'')+
       (tahap?'<div class="asTh">'+tahap+'</div>':'')+temuan+saran+resep+
       '<div class="baris">'+(k.lanjut?'<button class="btn p" data-as="lanjut" data-k="'+i+'">Lanjut dari tahap ini</button>':'')+
         '<button class="btn" data-as="lapor" data-k="'+i+'">Laporkan kendala</button>'+

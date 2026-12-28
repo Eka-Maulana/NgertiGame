@@ -1327,7 +1327,7 @@ def terima_wadah(w):
 
 
 def _sidik_file(pr):
-    """Tanda ringkas isi folder game (nama + ukuran) untuk memakai ulang hasil pindai."""
+    """Tanda ringkas isi folder game (nama + ukuran): resep yang gagal diuji tidak diulang selama gamenya sama."""
     h, n = hashlib.sha1(), 0
     for r, ds, fs in os.walk(pr.root):
         ds[:] = sorted(d for d in ds if not d.startswith("."))
@@ -1824,11 +1824,13 @@ def bandingkan_hasil(baru, lama, set_r, pola=None):
 def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
     """Diagnosis bertahap untuk semua engine. -> (entries, info) dengan info = {"dipakai": [(resep, n, contoh)],
     "gagal": [(resep, sebab, n)], "profil", "ai": jumlah panggilan, "set": {...}}"""
-    info = {"dipakai": [], "gagal": [], "ai": 0, "profil": None, "set": {}, "temuan": []}
+    info = {"dipakai": [], "gagal": [], "ai": 0, "profil": None, "set": {}, "temuan": [], "usul": []}
     prof = info["profil"] = profil_engine(pr, entries)
     otomatis = set_asli("asisten_mode", "otomatis") == "otomatis"
     mu = an["mutu"]
     batas = time.time() + float(SET.get("asisten_batas_detik", 150))
+    f_gagal = os.path.join(dir_asisten(pr), "uji_gagal.json")
+    lama_gagal, sidik = _json_aman(f_gagal, {}), ""        # {kode: [sidik, sebab]}
     uji = None
     lulus = []                                             # [(resep, set, n, contoh)]
 
@@ -1868,16 +1870,22 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
             if set_k and kode in RESEP_ENGINE and kode not in kel:
                 kel[kode] = {"resep": kode, "set": set_k, "n": 1, "wadah": [], "file": Counter()}
         if not otomatis:
+            info["usul"] = [v for k, v in kel.items() if k not in {x for x, _ in paksa}]
             kel = {k: v for k, v in kel.items() if k in {x for x, _ in paksa}}
 
+        sidik = f"{VERSI}:{_sidik_file(pr)}" if kel else ""
+
         def uji_kelompok(kel):
+            ulang = {x for x, _ in paksa}
+            for kode in [k for k in kel if k not in ulang and (lama_gagal.get(k) or [""])[0] == f"{sidik}:{kel[k]['n']}"]:
+                info["gagal"].append((kode, lama_gagal[kode][1], kel.pop(kode)["n"]))
             bukti = [f for k in kel.values() for f, _ in k["file"].most_common(2)]
             set0 = dict(dasar)
             for _, s, *_ in lulus:
                 set0 = gabung_set_asisten(set0, s)
             for kode, k in kel.items():
                 if time.time() > batas:
-                    info["gagal"].append((kode, "waktu uji habis; coba lewat tombol di kartu", k["n"]))
+                    info["usul"].append(k)
                     continue
                 u = salinan(bukti)
                 contoh = _contoh_teks(k["wadah"][0]["nilai"][0]) if k["wadah"] else ""
@@ -1901,6 +1909,12 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
                     lulus.append((kode, s, sum(w["n"] for w in satu), _contoh_teks(satu[0]["nilai"][0])))
                 else:
                     info["gagal"].append((kode, c["sebab"], k["n"]))
+                    lama_gagal[kode] = [f"{sidik}:{k['n']}", c["sebab"]]
+                    try:
+                        os.makedirs(dir_asisten(pr), exist_ok=True)
+                        simpan_json(f_gagal, lama_gagal)
+                    except OSError:
+                        pass
         uji_kelompok(kel)
         # 3. AI: hanya untuk wadah yang meragukan, satu permintaan
         if otomatis and prof["ragu"]:
@@ -1969,6 +1983,8 @@ def temuan_profil(pr, info):
         out.append(f"{RESEP_ENGINE[k][0]}: {n} teks" + (f", mis. \"{c}\"" if c and k != "enkoding" else f", {c}" if c else "") + ".")
     for k, sebab, n in info["gagal"]:
         out.append(f"{RESEP_ENGINE[k][0]}: ditemukan {n} teks, tetapi uji di salinan gagal ({sebab}), jadi tidak dipakai.")
+    for k in info["usul"]:
+        out.append(f"{RESEP_ENGINE[k['resep']][0]}: ditemukan {k['n']} teks, belum dicoba. Tekan tombol Coba di bawah.")
     out += prof["hilang"] + prof["catatan"]
     return out
 

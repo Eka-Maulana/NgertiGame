@@ -726,10 +726,11 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     </div>
     <div class="judulb" id="setAsisten"><span>Asisten perbaikan</span></div>
     <div class="kartu">
-      <div class="mut kecil" style="margin-bottom:8px">Untuk semua engine. Bila Ambil teks atau Inject bermasalah, asisten melihat tahap mana yang gagal, memberi saran, dan memeriksa apakah dialog muat di kotaknya. Perbaikan otomatis (Unity) aman: hanya membaca file, tidak mengubah file game, dan tidak memakai kuota AI.</div>
+      <div class="mut kecil" style="margin-bottom:8px">Untuk semua engine. Asisten membaca cara penulisan skrip game, mencari teks yang belum terambil, lalu menguji perbaikannya di salinan kecil. Perbaikan dipakai hanya bila hasilnya terukur lebih baik, dan bisa dikembalikan. File game asli tidak diubah saat mencoba.</div>
       <b style="display:block">Mode</b>
       <div class="pilih" data-olp="asisten_mode"><button data-v="otomatis">Otomatis</button><button data-v="beritahu">Hanya beri tahu</button><button data-v="mati">Mati</button></div>
-      <div class="mut kecil" style="margin-top:4px">Otomatis: coba perbaikan aman sendiri, lalu beri tahu bila tetap gagal. Hanya beri tahu: tunjukkan tahap yang gagal tanpa mencoba apa pun.</div>
+      <div class="mut kecil" style="margin-top:4px">Otomatis: coba perbaikan aman sendiri, lalu beri tahu bila tetap gagal. Hanya beri tahu: tunjukkan temuannya tanpa mencoba apa pun.</div>
+      <label class="sakelar" style="margin-top:10px"><input type="checkbox" data-ol="asisten_ai"><span><b>Tanya AI bila ragu</b><br><span class="mut kecil">Paling banyak satu permintaan per game, hanya untuk teks yang tidak jelas kalimat atau kode. Jawabannya tetap diuji.</span></span></label>
       <b style="display:block;margin-top:10px">Ikon mengambang</b>
       <div class="pilih" data-olp="asisten_ikon"><button data-v="selalu">Selalu tampil</button><button data-v="catatan">Saat ada catatan</button><button data-v="mati">Mati</button></div>
       <div class="mut kecil" style="margin-top:4px">Ikon bisa digeser. Tekan lama untuk menyembunyikannya sampai ada catatan baru.</div>
