@@ -646,6 +646,8 @@ def _alur(pr, folder, persen):
                 st, ket = "lewat", f"dilewati (mode {P.NAMA_MODE_TL.get(mode, mode)})"
             elif r.get("st") in ("ok", "gagal", "lewat"):
                 st = r["st"]
+            elif r.get("st") == "tunda":          # sebagian baris belum dicek (kuota pengecek habis)
+                st, ket = "terhenti", r.get("ket") or "belum semua baris dicek"
             elif sisa:
                 ket = "menunggu semua baris terisi"
         elif k == "inject":
@@ -654,7 +656,7 @@ def _alur(pr, folder, persen):
             st = r.get("st") if r.get("st") in ("ok", "gagal") else st
         if st == "gagal" and not ket:
             ket = r.get("ket") or "ada masalah"
-        if aktif == k and r.get("st") == "jalan" and st != "lewat":
+        if aktif == k and r.get("st") == "jalan" and st not in ("lewat", "terhenti"):
             st = "jalan" if jalan_kini else "terhenti"
         out.append({"kunci": k, "nama": nama, "st": st, "ket": ket})
     # sebab & posisi berhenti dari catatan proses terhenti (Jalankan semua / Terjemahkan)
@@ -673,7 +675,7 @@ def _alur(pr, folder, persen):
         berhenti = {"sebab": kt.get("sebab") or "", "waktu": time.strftime("%d-%m %H.%M", time.localtime(th.get("waktu") or 0)),
                     "posisi": posisi, "kunci": th.get("kunci")}
         for x in out:
-            if x["st"] == "terhenti" and posisi:
+            if x["st"] == "terhenti" and posisi and (rec.get(x["kunci"]) or {}).get("st") != "tunda":
                 x["ket"] = posisi
     if not any(x["st"] == "terhenti" for x in out) and berhenti:
         # catatan lama tanpa alur.json: tahap pertama yang belum selesai dianggap tempat berhenti

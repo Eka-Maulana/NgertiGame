@@ -2101,9 +2101,15 @@ def terjemah(pr, paksa=None, alasan=None):
     if paksa is None and not getattr(pr, "_proxy", False) and not BERHENTI.is_set() and perlu_cek_otomatis(pr):
         alur_tandai(pr, "cek", "jalan")
         try:
-            cek_kualitas(pr)          # proses 2: cek berbukti per bab, hanya baris yang salah diterjemahkan ulang
+            r_cek = cek_kualitas(pr)  # proses 2: cek berbukti per bab, hanya baris yang salah diterjemahkan ulang
             if not BERHENTI.is_set():
-                alur_tandai(pr, "cek", "ok")
+                belum = (r_cek or {}).get("belum") or 0
+                if belum:                 # kuota pengecek habis / tidak ada pengecek: belum selesai, jangan tampil 'selesai'
+                    alur_tandai(pr, "cek", "tunda", f"{belum} baris belum dicek" + (
+                        " · menunggu kuota pulih" if (r_cek or {}).get("habis") or not (r_cek or {}).get("pesan")
+                        else f" · {(r_cek or {}).get('pesan')}"))
+                else:
+                    alur_tandai(pr, "cek", "ok")
         except KeyboardInterrupt:
             raise
         except Exception as ex:

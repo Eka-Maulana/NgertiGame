@@ -291,7 +291,11 @@ try:
     def ai_habis(mati):
         def f(prompt, sistem=None, *a, **kw):
             if kw.get("hanya") and next(iter(kw["hanya"])) in mati:
-                panggilan.append((next(iter(kw["hanya"])), -1, -1))
+                pid_ = next(iter(kw["hanya"]))
+                panggilan.append((pid_, -1, -1))
+                for c_ in P.KOLAM.kombinasi:                  # kuota harian habis: kolam menandai semua key model itu
+                    if f"{c_['prov']}:{c_['model']}" == pid_:
+                        P.KOLAM.mati.add(c_["id"])
                 return None, None, "HABIS"
             return ai_palsu(prompt, sistem, *a, **kw)
         return f
@@ -311,6 +315,23 @@ try:
     es6 = P.muat_entries(pr)["entries"]
     assert h6["belum"] > 0 and all(es6[i].get("belum_dicek") for i in dlg), (h6, o6[-900:])
     assert "Belum dicek" in o6 and P.baca_lanjut_kuota(), o6[-900:]
+    P.KOLAM.mati.clear()
+    # sibuk / limit per menit (kolam TIDAK menandai habis harian): pengecek istirahat sebentar lalu dipakai lagi,
+    # cek tidak berhenti dan tidak menunggu kuota pulih esok hari
+    sibuk = {"n": 0}
+    def ai_sibuk(prompt, sistem=None, *a, **kw):
+        if kw.get("hanya") and sibuk["n"] < 3:
+            sibuk["n"] += 1
+            return None, None, "HABIS"
+        return ai_palsu(prompt, sistem, *a, **kw)
+    P.SET["cek_rehat_detik"] = 0.2
+    P.hapus_lanjut_kuota()
+    os.remove(P._file_cek(pr))
+    P.panggil_ai = ai_sibuk
+    with contextlib.redirect_stdout(io.StringIO()) as b7:
+        h7 = P.cek_kualitas(pr)
+    assert h7.get("belum") == 0 and not h7.get("habis") and not P.baca_lanjut_kuota(), (h7, b7.getvalue()[-900:])
+    P.SET.pop("cek_rehat_detik", None)
     P.panggil_ai = ai_palsu
     os.remove(P._file_cek(pr))
     with contextlib.redirect_stdout(io.StringIO()):

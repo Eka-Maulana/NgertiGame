@@ -761,7 +761,7 @@ def cek_kualitas(pr, paksa_ulang=False):
     hasil, ditahan, habis, pindah = dict(tertunda), [], set(), []
     kunci_st = threading.Lock()
     kunci_uji = threading.Lock()
-    uji_tambah = {"sudah": False}
+    uji_tambah = {"n": 0}
     urutan_unit = []
     for kunci, kp, pot in potongan:
         if kunci not in urutan_unit:
@@ -775,27 +775,71 @@ def cek_kualitas(pr, paksa_ulang=False):
     ket()
     prog.mulai()
 
-    def ganti(lama):
-        """Pengecek 'lama' kena limit/kuota habis: pakai pengecek lain yang lolos bab uji. Bila semua habis, uji
-        singkat sekali beberapa model yang belum pernah diuji. -> pid baru atau None."""
+    rehat, n_rehat = {}, {}                    # pengecek yang sedang sibuk / dibatasi per menit: pid -> boleh lagi (epoch)
+
+    def _habis_harian(pid):
+        """True bila SEMUA key model ini sudah habis kuota harian / ditolak (bukan sekadar sibuk atau limit per menit)."""
+        kol = KOLAM
+        if kol is None:
+            return True
+        prov, model = pid.split(":", 1)
+        kom = [c for c in kol.kombinasi if c["prov"] == prov and c["model"] == model]
+        return not kom or all(c["id"] in kol.mati or c["key"] in kol.key_mati for c in kom)
+
+    def ganti(lama, gagal=True):
+        """Pengecek 'lama' gagal: kuota harian habis -> dilepas; sibuk / limit per menit -> istirahat sebentar lalu
+        boleh dipakai lagi. Pakai pengecek lain yang lolos bab uji; bila tidak ada, uji beberapa model yang belum pernah
+        diuji (penyedia lain didahulukan, mis. Groq saat Gemini sibuk). Bila semua sedang istirahat, tunggu yang paling
+        cepat pulih. Dulu satu kali gagal beruntun = habis untuk seluruh sesi, jadi cek berhenti setelah 2 potongan
+        dan menunggu kuota pulih esok hari walau penyedia lain masih siap. -> pid baru atau None."""
+        sebab = ""
         with kunci_st:
-            habis.add(lama)
-            kand = [p for p in pilih + cadangan if p not in habis and p not in st["dihentikan"]]
+            if not gagal:                         # pengecek ini sedang istirahat: cari yang lain tanpa menambah hukuman
+                pass
+            elif _habis_harian(lama) or n_rehat.get(lama, 0) >= 4:
+                habis.add(lama)
+                rehat.pop(lama, None)
+                sebab = "kuota habis"
+            else:
+                n_rehat[lama] = n_rehat.get(lama, 0) + 1
+                rehat[lama] = time.time() + float(SET.get("cek_rehat_detik", 60)) * n_rehat[lama]
+                sebab = "sedang sibuk/dibatasi"
+
+        def kandidat():
+            now = time.time()
+            return [p for p in pilih + cadangan if p not in habis and rehat.get(p, 0) <= now and p not in st["dihentikan"]]
+        with kunci_st:
+            kand = kandidat()
         if not kand:
             with kunci_uji:
-                if not uji_tambah["sudah"]:
-                    uji_tambah["sudah"] = True
-                    baru_c = [p for p in calon_pengecek() if p not in skor and p not in habis][:2]
+                with kunci_st:
+                    kand = kandidat()
+                if not kand and uji_tambah["n"] < 3:
+                    uji_tambah["n"] += 1
+                    lelah = {p.split(":", 1)[0] for p in list(habis) + list(rehat)}
+                    sisa_c = [p for p in calon_pengecek() if p not in skor and p not in habis]
+                    lain = [p for p in sisa_c if p.split(":", 1)[0] not in lelah]
+                    baru_c = (lain[:1] + [p for p in sisa_c if p not in lain[:1]])[:2]
                     if baru_c:
-                        UI.info("  [Cek] semua pengecek kena limit; menguji model lain: " + ", ".join(baru_c))
+                        UI.info("  [Cek] pengecek sedang tidak bisa dipakai; menguji model lain: " + ", ".join(baru_c))
                         s2 = uji_pengecek(pr, es, pola, baru_c, bahasa)
                         with kunci_st:
                             for p, v in s2.items():
                                 skor[p] = v
-                                if v >= CEK_SKOR_MIN:
+                                if v >= CEK_SKOR_MIN and p not in cadangan:
                                     cadangan.append(p)
+                    with kunci_st:
+                        kand = kandidat()
+        if not kand:
             with kunci_st:
-                kand = [p for p in pilih + cadangan if p not in habis and p not in st["dihentikan"]]
+                tunggu = [t for p, t in rehat.items() if p not in habis and p not in st["dihentikan"]]
+            if tunggu:
+                jeda = max(1.0, min(tunggu) - time.time())
+                UI.info(f"  [Cek] semua pengecek sedang sibuk/dibatasi; menunggu ±{int(jeda)} dtk lalu lanjut.")
+                if BERHENTI.wait(jeda):
+                    return None
+                with kunci_st:
+                    kand = kandidat()
         with kunci_st:
             if not kand:
                 ket()
@@ -804,9 +848,11 @@ def cek_kualitas(pr, paksa_ulang=False):
             if baru not in pilih:
                 pilih.append(baru)
                 sisa[baru] = jatah_model(baru)
-            pindah.append((lama, baru))
+            if baru != lama:
+                pindah.append((lama, baru))
             ket()
-        UI.info(f"  [Cek] {lama.split(':', 1)[-1]} kena limit/kuota habis; bab berikutnya dicek {baru.split(':', 1)[-1]}.")
+        if baru != lama and sebab:
+            UI.info(f"  [Cek] {lama.split(':', 1)[-1]} {sebab}; bab berikutnya dicek {baru.split(':', 1)[-1]}.")
         return baru
 
     def kerja_unit(kunci):
@@ -815,8 +861,8 @@ def cek_kualitas(pr, paksa_ulang=False):
             while True:
                 if BERHENTI.is_set():
                     return
-                if pid in habis:
-                    pid = ganti(pid)
+                if pid in habis or rehat.get(pid, 0) > time.time():
+                    pid = ganti(pid, gagal=False)
                     if pid is None:
                         return
                 baris = [(i, (es[i].get("pembicara") or "").strip(), _bersih(es[i]["original"], pola),

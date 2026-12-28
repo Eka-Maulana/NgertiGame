@@ -185,6 +185,9 @@ P.SET["cek_kualitas"] = "mati"
 al = A.status(game)["alur"]
 assert {x["kunci"]: x for x in al["tahap"]}["cek"]["st"] == "lewat"
 P.SET["cek_kualitas"] = lama_cek or "otomatis"
+P.alur_tandai(pr7, "cek", "tunda", "40 baris belum dicek · menunggu kuota pulih")   # kuota pengecek habis di tengah
+_c = {x["kunci"]: x for x in A.status(game)["alur"]["tahap"]}["cek"]
+assert _c["st"] == "terhenti" and "40 baris belum dicek" in _c["ket"], _c
 P.alur_tandai(pr7, "cek", "ok")
 assert not A.status(game)["alur"]["tahap"][3]["st"] == "terhenti"
 P.TAHAP_KINI.clear()
