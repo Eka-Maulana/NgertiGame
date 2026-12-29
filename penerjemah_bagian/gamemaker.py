@@ -105,7 +105,7 @@ def gm_ekstrak(pr):
             if q and os.path.isfile(q):
                 catat_gagal(pr, pr.rel(q), q, "semua teks game")
         return []
-    b = _baca(pr.cadangkan(p), "rb")
+    b = _baca_peta(pr.cadangkan(p))
     rel = pr.rel(p)
     out = []
     try:
@@ -140,10 +140,11 @@ def gm_inject(pr, entries, lap):
     daftar = {e["path"]: e for e in entries if e["file"] == rel}
     if not daftar:
         return 0
-    b = bytearray(_baca(pr.cadangkan(p), "rb"))
+    asli = pr.cadangkan(p)
+    b = _baca_peta(asli)                                   # data.win bisa ratusan MB: hanya potongan yang berubah yang dipegang
     ch, urut = gm_chunk(b)
     a, _ = ch["STRG"]
-    tambahan = bytearray()
+    tambahan, ubah, panjang_kini = bytearray(), [], {}
     dasar = len(b)
     pad = (-dasar) % 4
     dasar += pad
@@ -156,27 +157,42 @@ def gm_inject(pr, entries, lap):
         if tl is None:
             continue
         baru = tl.encode("utf-8")
-        lama = struct.unpack_from("<I", b, ptr)[0]
+        lama = panjang_kini.get(ptr)
+        if lama is None:
+            lama = struct.unpack_from("<I", b, ptr)[0]
         if len(baru) <= lama:
             # muat di tempat: konten tetap di alamat yang sama (rujukan lain ke string ini tetap sah)
-            b[ptr:ptr + 4] = struct.pack("<I", len(baru))
-            b[ptr + 4:ptr + 4 + lama + 1] = baru + bytes(lama - len(baru) + 1)
+            ubah.append((ptr, struct.pack("<I", len(baru)) + baru + bytes(lama - len(baru) + 1)))
+            panjang_kini[ptr] = len(baru)
         else:
             # lebih panjang: taruh di ujung file (di dalam chunk terakhir), pointer STRG diarahkan ke sana
             posisi = dasar + len(tambahan)
             tambahan += struct.pack("<I", len(baru)) + baru + b"\0"
             tambahan += bytes((-len(tambahan)) % 4)
-            struct.pack_into("<I", b, a + 4 + 4 * i, posisi)
+            ubah.append((a + 4 + 4 * i, struct.pack("<I", posisi)))
         lap.dipakai += 1
     if len(tambahan) > pad:
         terakhir = urut[-1]
         aw, uk = ch[terakhir]
         if aw + uk != len(b):
             raise ValueError("data GameMaker tidak berakhir di chunk terakhir; tidak aman ditambah")
-        struct.pack_into("<I", b, aw - 4, uk + len(tambahan))
-        b += tambahan
-        struct.pack_into("<I", b, 4, len(b) - 8)
-    tulis_atomik(p, bytes(b))
+        ubah += [(aw - 4, struct.pack("<I", uk + len(tambahan))), (4, struct.pack("<I", len(b) + len(tambahan) - 8))]
+    else:
+        tambahan = b""
+    b = None
+    sementara = p + ".sementara"
+    try:
+        shutil.copyfile(asli, sementara)
+        with open(sementara, "r+b") as f:
+            for posisi, isi in ubah:
+                f.seek(posisi)
+                f.write(isi)
+            f.seek(0, 2)
+            f.write(tambahan)
+        os.replace(sementara, p)
+    finally:
+        if os.path.exists(sementara):
+            os.remove(sementara)
     return 1
 
 

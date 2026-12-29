@@ -10,6 +10,17 @@ def _baca(*a, **k):
         return f.read()
 
 
+def _baca_peta(path):
+    """Isi file untuk dibaca acak tanpa memuat semuanya ke memori (mmap: hanya bagian yang disentuh yang dibaca).
+    Potongannya tetap bytes. File kosong atau yang tidak bisa dipetakan dibaca seperti biasa."""
+    import mmap
+    try:
+        with open(path, "rb") as f:
+            return mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    except (OSError, ValueError):
+        return _baca(path, "rb")
+
+
 _GALAT_DIAM = {"kunci": threading.Lock(), "sudah": set(), "jumlah": 0}
 
 
@@ -147,7 +158,7 @@ class PolaTersaring:
     """Pembungkus re.Pattern untuk pola panjang (puluhan pilihan kata) yang dijalankan di tiap baris. Tiap pilihan punya kata wajib;
     yang katanya tidak ada di teks pasti tidak cocok, jadi hanya pilihan yang mungkin yang dijalankan (biasanya tidak satu pun).
     Hasilnya sama persis dengan pola aslinya. Hanya untuk pola tanpa grup penangkap."""
-    __slots__ = ("pola", "pattern", "flags", "groups", "_kecil", "_kata", "_cabang", "_jadi")
+    __slots__ = ("pola", "pattern", "flags", "groups", "_kecil", "_kata", "_cabang", "_jadi", "_satu")
     MAKS_JADI = 60
 
     def __init__(self, pola):
@@ -171,7 +182,7 @@ class PolaTersaring:
                     selalu.add(i)
                 for x in k or ():
                     kata.setdefault(x, set()).add(i)
-            self._cabang, self._jadi = cb, {}
+            self._cabang, self._jadi, self._satu = cb, {}, {}
             self._kata = (tuple((x, frozenset(v)) for x, v in kata.items()), frozenset(selalu))
         except Exception:                        # versi Python lain: jalankan pola seperti biasa
             self._kata = ()
@@ -195,8 +206,16 @@ class PolaTersaring:
             return None
         r = self._jadi.get(kena)
         if r is None:
-            if len(self._jadi) >= self.MAKS_JADI or len(kena) == len(self._cabang):
+            if len(kena) == len(self._cabang):
                 return self.pola
+            if len(self._jadi) >= self.MAKS_JADI:      # terlalu banyak gabungan: tiap pilihan dicoba sendiri; tidak ada = pasti tidak cocok
+                for i in kena:
+                    p = self._satu.get(i)
+                    if p is None:
+                        p = self._satu[i] = re.compile(self._cabang[i], self.flags)
+                    if p.search(t):
+                        return self.pola
+                return None
             r = self._jadi[kena] = re.compile("|".join(self._cabang[i] for i in sorted(kena)), self.flags)
         return r
 

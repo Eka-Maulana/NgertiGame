@@ -1276,7 +1276,7 @@ def _tw_wadah(pr, w, prof):
 
 def _gm_wadah(pr, w, prof):
     p = gm_file(pr.root)
-    b = _baca(pr._dest(p) if os.path.exists(pr._dest(p)) else p, "rb")
+    b = _baca_peta(pr._dest(p) if os.path.exists(pr._dest(p)) else p)
     ts = gm_teks(b)
     with timpa_set({"asisten_gm_longgar": True}):
         for _, _, t in ts:

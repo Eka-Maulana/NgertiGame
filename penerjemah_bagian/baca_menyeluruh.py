@@ -758,7 +758,7 @@ def uji_kemas_ulang_engine(pr):
         elif e == "GAMEMAKER":
             p = gm_file(pr.root)
             if p:
-                b = _baca(pr.cadangkan(p), "rb")
+                b = _baca_peta(pr.cadangkan(p))
                 ch, urut = gm_chunk(b)
                 aw, uk = ch[urut[-1]]
                 rusak = [i for i, ptr, _ in gm_teks(b) if ptr + 4 > len(b)]

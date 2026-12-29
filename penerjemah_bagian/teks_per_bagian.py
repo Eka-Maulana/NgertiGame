@@ -784,13 +784,16 @@ def jurnal_tambah(pr, entries):
     if not entries or not file_jurnal(pr):
         return
     w = time.time()
+    isi = "".join(json.dumps({"id": e.get("id") or f"{e.get('file')}|{e.get('path')}", "t": e.get("translation") or "",
+                              "s": e.get("sumber") or "", "w": w}, ensure_ascii=False) + "\n" for e in entries)
     try:
-        os.makedirs(pr.kerja, exist_ok=True)
-        with open(file_jurnal(pr), "a", encoding="utf-8") as f:
-            for e in entries:
-                f.write(json.dumps({"id": e.get("id") or f"{e.get('file')}|{e.get('path')}", "t": e.get("translation") or "",
-                                    "s": e.get("sumber") or "", "w": w}, ensure_ascii=False) + "\n")
-            f.flush()
+        try:
+            f = open(file_jurnal(pr), "a", encoding="utf-8")
+        except FileNotFoundError:                      # folder kerja belum ada: jarang, jadi tidak diperiksa tiap baris
+            os.makedirs(pr.kerja, exist_ok=True)
+            f = open(file_jurnal(pr), "a", encoding="utf-8")
+        with f:
+            f.write(isi)
     except OSError:
         pass
 
