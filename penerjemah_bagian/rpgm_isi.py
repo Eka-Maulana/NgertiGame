@@ -70,6 +70,8 @@ def js_konteks(topeng, a, b):
                         nm = "addText"
                     if nm in ("text", "innerText") and re.search(r"\.\s*text\s*$", kiri[:i]):
                         nm = "addText"                       # $(...).text("...")
+                    if nm in ("setup", "create") and re.search(r"\bDialog\s*\.\s*\w+\s*$", kiri[:i]):
+                        nm = "addText"                       # SugarCube: judul jendela
                     if re.search(r"(?i)\bconsole\s*\.\s*\w+\s*$|\bnew\s+\w*Error\s*$", kiri[:i]):
                         nm = "log"
                     return "panggil", nm, koma
@@ -186,6 +188,8 @@ def param_putus(kunci, nilai, ket, saudara=()):
         return False
     tok = token_kunci(kunci)
     jk = jenis_kunci(kunci)
+    if jk == "" and nama_benda(kunci, [x for x in saudara if jenis_kunci(x) == "tampil"] and ("description",), v) and len(v) >= 2:
+        return True
     if jk == "tampil":
         return True
     if jk == "" and re.search(r"表示|テキスト|文字列|文章|名称|用語|メッセージ|説明|ヘルプ|タイトル|見出し|ラベル|コマンド名", str(kunci)):
@@ -314,7 +318,7 @@ def _potong_perintah(s):
     return (a, b) if b > a else None
 
 
-def mv_isi_event(data, sudah):
+def mv_isi_event(data, sudah, pr=None):
     """Teks tampil di skrip event, isi variabel, dan perintah plugin lama. data: {file: objek json}. -> entri"""
     out = []
     var = _mv_var_tampil(data)
@@ -335,6 +339,20 @@ def mv_isi_event(data, sudah):
     def tambah(nama, path, teks, kind, judul):
         if (nama, path) not in sudah:
             out.append(dict(entri(nama, path, teks, kind), grup=judul, lokal=1))
+    arg = {}                                              # argumen perintah plugin MZ (357), dinilai per argumen di semua event
+    for nama, path, lst, judul in semua if pr is not None else ():
+        for i, c in enumerate(lst):
+            par = c.get("parameters") or [] if isinstance(c, dict) and c.get("code") == 357 else []
+            if len(par) > 3 and isinstance(par[3], dict):
+                for jalur, k, v in mv_arg_daun(par[3]):
+                    if v.strip():
+                        arg.setdefault((str(par[0]), k), []).append((nama, f"{path}/{i}/parameters/3/{jalur}", v, judul, tuple(par[3])))
+    for (plug, k), isi in arg.items():
+        kn = k.rsplit("/", 1)[-1]
+        if param_putus(kn, [x[2] for x in isi], _js_kepala(pr, plug).get(kn.lower()), isi[0][4]):
+            for nama, jalur, v, judul, _s in isi:
+                if kuat_teks(v):
+                    tambah(nama, jalur, v, "sistem", judul)
     for cmd, isi in per_cmd.items():
         v = [s[a:b] for _, _, _, s, (a, b), _ in isi]
         k = [kuat_teks(x) for x in v]
@@ -357,13 +375,13 @@ def mv_isi_event(data, sudah):
                     tambah(nama, f"{path}/{i}/script_lit/{k}", t, "script_aman", judul)
                 i = j
                 continue
-            if kode == 122 and len(par) > 4 and par[3] == 4 and isinstance(par[4], str) and \
-                    (any(x in var for x in range(int(par[0] or 0), int(par[1] or 0) + 1)) if str(par[0]).isdigit() and str(par[1]).isdigit() else False):
+            if kode == 122 and len(par) > 4 and par[3] == 4 and isinstance(par[4], str):
+                dilihat = any(x in var for x in range(int(par[0]), int(par[1]) + 1)) if str(par[0]).isdigit() and str(par[1]).isdigit() else False
                 lits = js_literals(par[4])
                 tp = js_topeng(par[4], lits)
                 for k, (a, b, _) in enumerate(lits):
                     t = js_buka(par[4][a:b])
-                    if kuat_teks(t) and t not in banding and js_konteks(tp, a, b)[0] in ("lain", "isi"):
+                    if kuat_teks(t) >= (1 if dilihat else 2) and t not in banding and js_konteks(tp, a, b)[0] in ("lain", "isi"):
                         tambah(nama, f"{path}/{i}/var_lit/{k}", t, "script_aman", judul)
             i += 1
     return out

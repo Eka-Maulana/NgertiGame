@@ -1138,7 +1138,7 @@ def mv_ekstrak(pr):
         entries += mv_js_ekstrak(pr, deteksi_bahasa(entries), tinjau, aturan["plugin"])
     if SET.get("mv_pilah_lokal", True):                     # skrip event, perintah plugin, parameter plugin, kode plugin yang jelas tampil
         ada = {(e["file"], e["path"]) for e in entries}
-        lokal = mv_isi_event(semua, ada)
+        lokal = mv_isi_event(semua, ada, pr)
         if SET["sertakan_js"]:
             lokal += [e for e in mv_isi_plugin(pr) if (e["file"], e["path"]) not in ada]
         if lokal:

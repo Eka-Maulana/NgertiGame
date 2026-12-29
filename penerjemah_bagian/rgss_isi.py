@@ -245,13 +245,24 @@ def rb_tampil(src):
     for m in re.finditer(r"^module\s+(Vocab|VOCAB|Term|Terms|Words?|\w*Vocab)\b", tp, re.M):
         e = re.compile(r"^end\b", re.M).search(tp, m.end())
         vocab.append((m.end(), e.start() if e else len(tp)))
-    nama, tampil_kunci, semua_nama = {}, set(), {}
+    nama, tampil_kunci, semua_nama, baris = {}, set(), {}, {}
     for k, (a, b, q) in enumerate(lits):
         t = rb_buka(src[a:b], q)
         if t is None or not t.strip():
             continue
         kt = rb_konteks(tp, a, b)
         ya = rb_putus(t, kt, any(x <= a < y for x, y in vocab))
+        x, d = a - 2, 0                                    # kurung siku terdekat yang memuat literal ini
+        while x >= 0 and a - x < 1500:
+            if tp[x] in ")]}":
+                d += 1
+            elif tp[x] in "([{":
+                if not d:
+                    break
+                d -= 1
+            x -= 1
+        if x >= 0 and tp[x] == "[" and kt[0] not in ("banding", "kunci"):
+            baris.setdefault(x, []).append((k, t, ya))
         if kt[0] == "isi" and kt[1].lower() in ("name", "title", "nama"):
             semua_nama.setdefault(kt[1].lower(), []).append(t)
         if ya:
@@ -263,7 +274,11 @@ def rb_tampil(src):
     for kn, isi in nama.items():                          # :name => "..." di samping :desc => "...": nama misi/barang di tabel skrip
         if nama_benda(kn, tampil_kunci, semua_nama[kn]):
             out += isi
-    return sorted(out)
+    # tabel [["Teh hijau", 3, "Kalimat keterangan."], ...]: isi pertama tiap baris adalah namanya
+    tabel = [v for v in baris.values() if len(v) > 1 and any(x[2] and kuat_teks(x[1]) == 2 for x in v[1:]) and kuat_teks(v[0][1])]
+    if len(tabel) >= 2 and len({v[0][1] for v in tabel}) >= 0.7 * len(tabel):
+        out += [v[0][:2] for v in tabel if not v[0][2]]
+    return sorted(set(out))
 
 
 def rb_ganti(src, daftar):

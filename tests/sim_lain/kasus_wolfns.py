@@ -142,7 +142,7 @@ class GameNS:
             t = (bytes(y ^ 0x84 for y in x) if self.dat else x).decode(self.enc, "replace").replace("\r\n", "\n")
             out, kum = {}, []
             for s in t.split("\n") + [";"]:                    # baris teks berurutan = satu blok
-                u = re.sub(r"^(!\w+|#[0-9A-Fa-f]{6}|[$]\d+)+", "", s.strip())
+                u = re.sub(r"^(!\w+|#[0-9A-Fa-f]{6}|[$%]\d+)+", "", s.strip())
                 if u and (ord(u[0]) > 127 or u[0] == "`"):
                     kum.append(s.replace("`", ""))
                     continue

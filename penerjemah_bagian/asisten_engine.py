@@ -72,7 +72,7 @@ _KUNCI_KODE = KUNCI_BUKAN | {
 _KUNCI_TAMPIL = KUNCI_TEKS | {
     "txt", "str", "string", "message", "messages", "mes", "mess", "serif", "talk", "say", "says", "word", "words", "isi",
     "teks", "kalimat", "judul", "keterangan", "help", "tips", "tip", "news", "quote", "lore", "bio", "profile", "detail",
-    "details", "explain", "explanation", "announcement", "notice", "alert", "confirm", "greeting", "popup", "heading", "headline", "log_text",
+    "details", "explain", "explanation", "announcement", "notice", "alert", "confirm", "greeting", "popup", "header", "footer", "heading", "headline", "log_text",
     "caption_text", "serifu", "sentence", "bun", "honbun", "setumei", "setsumei", "midashi", "dai", "popuptext", "goal",
     "objective", "objectives", "reward_text", "rumor", "letter", "diary", "narrate", "narrator", "monolog", "monologue"}
 _KUNCI_ORANG = KUNCI_NAMA | {"nama", "namae", "jname", "speakername"}
