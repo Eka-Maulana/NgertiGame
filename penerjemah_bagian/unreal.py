@@ -373,7 +373,7 @@ def _ue_buka(pr, p):
     z = None
     for wn, zz, jenis in apk_wadah(info["apk"]):
         if wn == ref["wadah"]:
-            z = _obb_zip(z_luar, wn) if jenis == "obb" else zz
+            z = zz or _obb_zip(z_luar, wn)
             break
     if z is None:
         raise ValueError("wadah asal .pak tidak ditemukan di APK")
@@ -528,7 +528,7 @@ def _ue_wadah_isi(pr):
             j.tutup()
     for p, rel in sorted(tocs, key=lambda x: x[1].lower(), reverse=True):
         try:
-            t = UeToc(p)
+            t = UeToc(p, lambda q: _ue_buka(pr, q + ".octref"))
             if t.terkunci:
                 raise UePakTerkunci("wadah IoStore (.ucas) dienkripsi (AES) oleh pembuat game")
             if not t.berkas:

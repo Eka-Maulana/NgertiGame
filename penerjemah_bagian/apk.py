@@ -19,17 +19,54 @@ MESIN_LAIN = [("libUE4.so", "Unreal Engine"), ("libUnreal.so", "Unreal Engine"),
 
 def apk_wadah(path):
     """-> [(nama_dalam, ZipFile, jenis)] semua APK/OBB di dalam berkas (APK tunggal atau bundel pecahan)."""
-    z = zipfile.ZipFile(path)
+    z = _zip_nama_android(zipfile.ZipFile(path))
     nama = set(z.namelist())
     if "AndroidManifest.xml" in nama:
-        return [("", z, "apk")]
+        return [("", z, "apk")] + _obb_di_aset("", z)
     out = []
+    ada_pecahan = any(n.lower().startswith("splits/") for n in nama)
     for n in sorted(nama):
         low = n.lower()
         if low.endswith(".apk"):
-            out.append((n, _zip_dalam(z, n), "apk"))
+            if ada_pecahan and low.split("/")[0] in ("standalones", "instant", "system"):
+                continue                               # .apks bundletool: APK utuh untuk Android lama, isinya sama dengan splits/
+            zd = _zip_dalam(z, n)
+            out.append((n, zd, "apk"))
+            out += _obb_di_aset(n, zd)
         elif low.endswith(".obb"):
             out.append((n, None, "obb"))
+    return out
+
+
+_RE_OBB_ASET = re.compile(r"(?i)assets/(main|patch)[\w.]*\.obb(\.png|\.jpg)?$")
+
+
+def _zip_nama_android(z):
+    """Android membaca nama entri sebagai UTF-8 walau alat pembuat APK-nya tidak memasang tanda UTF-8. Python membacanya
+    sebagai cp437, sehingga nama Jepang/beraksen jadi huruf acak dan filenya 'hilang' setelah dikemas ulang."""
+    ubah = False
+    for i in z.infolist():
+        if not i.flag_bits & 0x800 and not i.filename.isascii():
+            try:
+                i.filename = i.filename.encode("cp437").decode("utf-8")
+                ubah = True
+            except UnicodeError:
+                pass
+    if ubah:
+        z.NameToInfo = {i.filename: i for i in z.filelist}
+    return z
+
+
+def _obb_di_aset(wn, z):
+    """Unreal 'Package game data inside APK': seluruh isi OBB ada di assets/main.obb.png (zip di dalam APK).
+    -> [("<apk>!/assets/main.obb.png", ZipFile, "obb")]"""
+    out = []
+    for n in z.namelist():
+        if _RE_OBB_ASET.match(n):
+            try:
+                out.append((wn + "!/" + n, _zip_dalam(z, n), "obb"))
+            except zipfile.BadZipFile:
+                catat_galat_diam()
     return out
 
 
@@ -74,13 +111,14 @@ def _zip_dalam(z_luar, n):
     """Buka zip (APK pecahan / OBB) yang ada di dalam zip lain. STORED: dibaca langsung dari berkas;
     terkompresi & besar: diurai sekali ke folder sementara di _kerja."""
     info = z_luar.getinfo(n)
-    if info.compress_type == 0 and isinstance(z_luar.filename, str):
+    dasar = (z_luar.filename, 0) if isinstance(z_luar.filename, str) else (z_luar.fp.f.name, z_luar.fp.a) if isinstance(z_luar.fp, _Potongan) else None
+    if info.compress_type == 0 and dasar:
         z_luar.fp.seek(info.header_offset)
         h = z_luar.fp.read(30)
         nl, el = struct.unpack("<HH", h[26:30])
-        return zipfile.ZipFile(_Potongan(z_luar.filename, info.header_offset + 30 + nl + el, info.file_size))
+        return _zip_nama_android(zipfile.ZipFile(_Potongan(dasar[0], dasar[1] + info.header_offset + 30 + nl + el, info.file_size)))
     if info.file_size < 64 << 20:
-        return zipfile.ZipFile(io.BytesIO(z_luar.read(n)))
+        return _zip_nama_android(zipfile.ZipFile(io.BytesIO(z_luar.read(n))))
     tmp = os.path.join(KERJA, "_apk_sementara")
     os.makedirs(tmp, exist_ok=True)
     aman = re.sub(r"[^\w.]", "_", os.path.basename(n))
@@ -89,7 +127,7 @@ def _zip_dalam(z_luar, n):
         with z_luar.open(n) as fi, open(p + ".tmp", "wb") as fo:
             shutil.copyfileobj(fi, fo, 1 << 20)
         os.replace(p + ".tmp", p)
-    return zipfile.ZipFile(p)
+    return _zip_nama_android(zipfile.ZipFile(p))
 
 
 def _obb_zip(z_luar, n):
@@ -97,6 +135,24 @@ def _obb_zip(z_luar, n):
         return _zip_dalam(z_luar, n)
     except zipfile.BadZipFile:
         return None
+
+
+class _PckLuar:
+    """Pembaca OBB berupa PCK, dengan antarmuka open() seperti ZipFile (dipakai apk_cek)."""
+    def __init__(self, z, n):
+        self.z, self.n = z, n
+
+    def open(self, _nama):
+        return self.z.open(self.n)
+
+
+def _obb_pck(z_luar, n):
+    """OBB hasil 'APK Expansion' Godot adalah berkas PCK mentah, bukan zip."""
+    try:
+        with z_luar.open(n) as f:
+            return f.read(4) == GD_MAGIC
+    except (KeyError, zipfile.BadZipFile, OSError, zlib.error):
+        return False
 
 
 def apk_cek(path):
@@ -112,8 +168,14 @@ def apk_cek(path):
     semua = []                                      # (nama_wadah, nama_entri, ZipFile)
     for n, z, jenis in wadah:
         if jenis == "obb":
+            if "!/" in n:                           # Unreal: isi OBB ikut di dalam APK (assets/main.obb.png)
+                semua += [(n, x, z) for x in z.namelist()]
+                continue
             hasil["obb"] += 1
             oz = _obb_zip(z_luar, n)
+            if oz is None and _obb_pck(z_luar, n):
+                semua.append((n, "assets/" + os.path.basename(n) + ".pck", _PckLuar(z_luar, n)))
+                continue
             if oz is None:
                 hasil["catatan"].append(f"OBB {os.path.basename(n)} bukan zip (format khusus) -> isinya tidak bisa dibaca.")
                 continue
@@ -195,10 +257,9 @@ def apk_cek(path):
     elif ada(r"(^|/)content/paks/[^/]+\.pak$"):
         e = "UNREAL"
         hasil["status"] = "mungkin"
-        ket.append("Unreal Engine: yang diterjemahkan = teks lokalisasi (.locres) di dalam .pak. Hasil berupa patch pak "
-                   "kecil (…_OCT_P.pak); arsip besar tidak disalin, jadi ringan di HP.")
-        ket.append("Tidak bisa bila .pak dienkripsi (AES) atau dikompres Oodle, atau game tidak memakai .locres. "
-                   "Kepastian baru diketahui saat ekstrak.")
+        ket.append("Unreal Engine: yang diterjemahkan = teks lokalisasi (.locres) dan teks di aset, di .pak maupun IoStore "
+                   "(.utoc/.ucas). Hasil berupa paket patch kecil (…_OCT_P); arsip besar tidak disalin, jadi ringan di HP.")
+        ket.append("Tidak bisa bila paketnya dienkripsi (AES). Kepastian baru diketahui saat ekstrak.")
     else:
         for lib, nm in MESIN_LAIN:
             if any(lib.lower() in x for x in libs):
@@ -211,6 +272,13 @@ def apk_cek(path):
             hasil["alasan"].append(f"Engine {e} belum didukung program ini.")
     hasil["engine"] = e
     hasil["catatan"] += ket
+    if e == "UNITY" and not hasil["obb"] and any(
+            re.search(rb'name="useObb">\s*True', z.read(x)) for _, x, z in semua if x.lower() == "assets/bin/data/settings.xml"):
+        hasil["catatan"].append("Sebagian isi game ini ada di file OBB (Android/obb/<nama paket>/) yang belum ikut: teks di sana tidak terambil. "
+                                "Pakai .xapk yang menyertakan OBB.")
+    if not hasil["pecahan"] and _butuh_pecahan(wadah):
+        hasil["catatan"].append("Ini hanya APK dasar dari game yang dibagi beberapa bagian (split APK). Android menolak memasangnya "
+                                "tanpa bagian lain: pakai berkas .apks/.xapk/.apkm lengkap.")
     if hasil["pecahan"]:
         hasil["catatan"].append(f"APK pecahan ({hasil['pecahan']} bagian): hasil berupa .apks, pasang dengan aplikasi SAI "
                                 "(Split APKs Installer).")
@@ -221,6 +289,18 @@ def apk_cek(path):
         hasil["catatan"].append("Untuk membuat APK hasil nanti perlu: pkg install apksigner openjdk-17 "
                                 "(boleh dipasang belakangan; terjemahan tetap bisa dikerjakan).")
     return hasil
+
+
+def _butuh_pecahan(wadah):
+    """APK tunggal yang manifesnya meminta split APK lain (android:isSplitRequired / meta-data Play Store)."""
+    apk = [z for n, z, j in wadah if j == "apk"]
+    if len(apk) != 1:
+        return False
+    try:
+        man = apk[0].read("AndroidManifest.xml")
+        return axml_nilai_attr(man, 0x01010591) not in (None, 0) or "com.android.vending.splits.required" in axml_string(man)
+    except (KeyError, ValueError, struct.error, IndexError):
+        return False
 
 
 def tampil_cek_apk(h):
@@ -242,32 +322,41 @@ def apk_bongkar(path, tujuan):
     """Bongkar isi game (assets/ semua APK + isi OBB) ke folder tujuan. Peta asal setiap file disimpan di apk_info.json."""
     z_luar = zipfile.ZipFile(path)
     wadah = apk_wadah(path)
-    peta, n = {}, 0
+    peta, kembar, sidik, n = {}, {}, {}, 0
     os.makedirs(tujuan, exist_ok=True)
     awalan_x = False
-    for wn, z, jenis in wadah:
-        if jenis == "obb":
+    # patch OBB menimpa main OBB di dalam game, jadi isinya yang dipakai
+    for wn, z, jenis in sorted(wadah, key=lambda w: not (w[2] == "obb" and os.path.basename(w[0]).lower().startswith("patch"))):
+        if jenis == "obb" and z is None:
             z = _obb_zip(z_luar, wn)
             if z is None:
+                if _obb_pck(z_luar, wn):               # Godot: seluruh OBB = satu PCK
+                    rel = os.path.basename(wn)
+                    with z_luar.open(wn) as src, open(os.path.join(tujuan, rel), "wb") as dst:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+                    peta[rel] = [wn, ""]
+                    n += 1
                 continue
         for info in z.infolist():
             nm = info.filename
             if info.is_dir():
                 continue
-            if jenis == "apk" and not nm.startswith("assets/"):
+            if jenis == "apk" and (not nm.startswith("assets/") or any(w == wn + "!/" + nm for w, _, _ in wadah)):
                 continue
             rel = nm[len("assets/"):] if nm.startswith("assets/") else nm
             if rel.split("/")[0].startswith("x-"):     # Ren'Py Android: setiap nama diberi awalan x-
                 awalan_x = True
                 rel = _rel_tanpa_x(rel)
             full = os.path.join(tujuan, *rel.split("/"))
-            if rel in peta:
-                continue                               # file sama di beberapa wadah: yang pertama dipakai
-            if rel.lower().endswith((".pak", ".ucas", ".utoc")) and info.file_size > (8 << 20):
-                # Unreal: arsip besar tidak disalin (hemat ruang); .pak dibaca langsung dari APK/OBB lewat rujukan
-                if rel.lower().endswith(".pak"):
-                    os.makedirs(os.path.dirname(full), exist_ok=True)
-                    simpan_json(full + ".octref", {"wadah": wn, "nama": nm, "ukuran": info.file_size})
+            if rel in peta:                            # file sama di beberapa wadah: yang pertama dipakai
+                if sidik[rel] == (info.CRC, info.file_size):
+                    kembar.setdefault(rel, []).append([wn, nm])        # salinan persis: ikut diganti saat Kemas APK
+                continue
+            sidik[rel] = (info.CRC, info.file_size)
+            if rel.lower().endswith((".pak", ".ucas")) and info.file_size > (8 << 20):
+                # Unreal: arsip besar tidak disalin (hemat ruang); dibaca langsung dari APK/OBB lewat rujukan
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                simpan_json(full + ".octref", {"wadah": wn, "nama": nm, "ukuran": info.file_size})
                 peta[rel] = [wn, nm]
                 n += 1
                 continue
@@ -277,7 +366,7 @@ def apk_bongkar(path, tujuan):
             peta[rel] = [wn, nm]
             n += 1
     info = {"apk": os.path.abspath(path), "ukuran": os.path.getsize(path), "mtime": int(os.path.getmtime(path)),
-            "peta": peta, "awalan_x": awalan_x, "dibongkar": time.strftime("%Y-%m-%d %H:%M")}
+            "peta": peta, "kembar": kembar, "awalan_x": awalan_x, "dibongkar": time.strftime("%Y-%m-%d %H:%M")}
     simpan_json(os.path.join(tujuan, APK_INFO), info, rapat=True)
     return n
 
@@ -327,8 +416,29 @@ def _zip_entri_mentah(z, info):
     return f.read(info.compress_size)
 
 
+class _SalinMentah:
+    """Data entri zip lama apa adanya, disalin bertahap saat ditulis (paket game 1-2 GB tidak dimuat ke memori)."""
+    def __init__(self, z, info):
+        self.z, self.i, self.n = z, info, info.compress_size
+
+    def tulis(self, o):
+        f = self.z.fp
+        f.seek(self.i.header_offset)
+        nl, el = struct.unpack("<HH", f.read(30)[26:30])
+        pos, sisa = self.i.header_offset + 30 + nl + el, self.n
+        while sisa:
+            f.seek(pos)
+            b = f.read(min(sisa, 1 << 20))
+            if not b:
+                raise RuntimeError(f"isi {self.i.filename} di berkas asal terpotong")
+            o.write(b)
+            pos += len(b)
+            sisa -= len(b)
+
+
 def zip_tulis_rapi(tujuan, isi):
-    """Tulis zip yang sudah 'zipalign': data entri STORED rata 4 byte (.so rata 4096).
+    """Tulis zip yang sudah 'zipalign': data entri STORED rata 4 byte (.so rata 16384, dibutuhkan HP 16 KB dan juga
+    memenuhi 4096 untuk HP lain).
     isi: [(nama, metode, crc, ukuran_asli, data_terkompresi, waktu_dos)] atau fungsi yang mengembalikan tuple itu
     (dibaca saat ditulis, jadi game besar tidak dimuat sekaligus ke memori)."""
     with open(tujuan, "wb") as o:
@@ -338,16 +448,18 @@ def zip_tulis_rapi(tujuan, isi):
             nb = nama.encode("utf-8")
             pos = o.tell()
             awal_data = pos + 30 + len(nb)
-            ratakan = 4096 if (metode == 0 and nama.endswith(".so")) else (4 if metode == 0 else 1)
+            ratakan = 16384 if (metode == 0 and nama.endswith(".so")) else (4 if metode == 0 else 1)
             ekstra = b""
-            if ratakan > 1 and awal_data % ratakan:
+            if ratakan > 1 and (awal_data % ratakan or ratakan > 4):       # .so: selalu ditandai agar penanda tangan menjaganya
                 kurang = (ratakan - (awal_data + 6) % ratakan) % ratakan      # extra 0xD935 (penanda zipalign)
                 ekstra = struct.pack("<HHH", 0xD935, 2 + kurang, ratakan) + b"\0" * kurang
             flag = 0x0800 if any(c > 127 for c in nb) else 0
-            n_data = os.path.getsize(data) if isinstance(data, str) else len(data)
+            n_data = data.n if isinstance(data, _SalinMentah) else os.path.getsize(data) if isinstance(data, str) else len(data)
             o.write(struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, flag, metode, wkt[1], wkt[0], crc, n_data, uk,
                                 len(nb), len(ekstra)) + nb + ekstra)
-            if isinstance(data, str):                      # berkas besar (mis. game.zip): disalin bertahap, hemat memori
+            if isinstance(data, _SalinMentah):
+                data.tulis(o)
+            elif isinstance(data, str):                    # berkas besar (mis. game.zip): disalin bertahap, hemat memori
                 with open(data, "rb") as f_in:
                     shutil.copyfileobj(f_in, o, 1 << 20)
             else:
@@ -369,32 +481,42 @@ def _dos_waktu(info):
 
 
 def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
-    """Isi zip baru dari zip lama: entri di 'ganti' {nama: bytes} diganti, 'tambah' {nama: bytes} ditambahkan.
+    """Isi zip baru dari zip lama: entri di 'ganti' {nama: bytes|path} diganti, 'tambah' {nama: bytes|path} ditambahkan.
     APK utama (manifest + classes.dex) otomatis diberi pencatat log crash/macet (lihat pasang_pencatat)."""
     ganti, tambah = dict(ganti), dict(tambah)
     try:
         pasang_pencatat(z, ganti, tambah)
     except Exception:
         catat_galat_diam()
-    isi, sudah = [], set()
+    isi, sudah, per_eks = [], set(), {}
+
+    def baru(n, data, metode, wkt):
+        if isinstance(data, str):                            # dari berkas: tidak dimuat sekaligus ke memori
+            return lambda: _entri_dari_berkas(n, data, metode, wkt)
+        return _entri_baru(n, data, metode, wkt)
     for info in z.infolist():
         n = info.filename
         if info.is_dir():
             continue
+        per_eks.setdefault(os.path.splitext(n)[1].lower(), set()).add(info.compress_type)
         if buang_tanda and re.match(r"META-INF/(.*\.(SF|RSA|DSA|EC)|MANIFEST\.MF)$", n, re.I):
             continue
         wkt = _dos_waktu(info)
         metode = _metode_zip_apk(n, info.compress_type if info.compress_type in (0, 8) else 8)
         if n in ganti:
-            isi.append(_entri_baru(n, ganti[n], metode, wkt))
+            isi.append(baru(n, ganti[n], metode, wkt))
         elif kompres and n in kompres:                       # file media hasil kompres (path di cache)
             isi.append(lambda n=n, p=kompres[n], m=metode, w=wkt: _entri_dari_berkas(n, p, m, w))
         else:
-            isi.append(lambda n=n, i=info, w=wkt: (n, i.compress_type, i.CRC, i.file_size, _zip_entri_mentah(z, i), w))
+            isi.append(lambda n=n, i=info, w=wkt: (n, i.compress_type, i.CRC, i.file_size, _SalinMentah(z, i), w))
         sudah.add(n)
+    polos = set().union(*per_eks.values()) == {0} if per_eks else False      # OBB tanpa kompresi sama sekali
     for n, data in tambah.items():
         if n not in sudah:
-            isi.append(_entri_baru(n, data, _metode_zip_apk(n, 8), (33, 0)))
+            # file baru mengikuti cara game menyimpan jenis file itu: Unreal hanya membaca .pak/.utoc/.ucas tanpa kompresi
+            e = os.path.splitext(n)[1].lower()
+            m = 0 if polos or per_eks.get(e) == {0} or e in (".pak", ".utoc", ".ucas") else _metode_zip_apk(n, 8)
+            isi.append(baru(n, data, m, (33, 0)))
     return isi
 
 
@@ -616,6 +738,23 @@ def lapisan_apk_godot(pr, ubah, opsi=None):
         with open(f, "wb") as fh:
             fh.write(data)
         out[rel] = f
+    # Godot 4.5+ Android: ukuran tiap file dibaca dari assets.sparsepck, dan file yang tidak tercatat di sana dianggap tidak ada
+    for nama in sorted(os.listdir(pr.root)):
+        if not nama.lower().endswith(".sparsepck"):
+            continue
+        rel = rel_root + nama
+        try:
+            pk = Pck(ubah.get(rel) or os.path.join(pr.root, nama))
+            if pk.terenkripsi or not pk.renggang:
+                continue
+            awalan = "res://" if any(k.startswith("res://") for k in pk.files) else ""
+            pk.files.setdefault(awalan + "ngerti_pad.gd", [0, 0, b"\0" * 16, 0])
+            f = os.path.join(d, *rel.split("/"))
+            pk.tulis_ulang(f, {k: b for k in pk.files for b in ((pb,) if pk.rel(k) == "project.binary" else (skrip.encode("utf-8"),) if pk.rel(k) == "ngerti_pad.gd" else ())})
+            out[rel] = f
+        except (ValueError, struct.error, OSError) as e:
+            print(f"  [i] Tombol layar Godot dilewati: {e}")
+            return {}
     print(f"  Tombol layar NgertiGame dipasang (Godot {versi}): gamepad + panel ATUR di dalam game.")
     return out
 
@@ -674,25 +813,46 @@ def _kemas_apk_uji_asli(pr, info, apk):
     return ok
 
 
+def _tanda_obb_unity(f):
+    """Cara Unity mengenali OBB miliknya: MD5 dari 65558 byte terakhir, dicatat di assets/bin/Data/settings.xml. Tanda ini
+    dibuat ulang setiap kali OBB dikemas, sama seperti saat pembuat game mem-build."""
+    tutup = isinstance(f, str)
+    f = open(f, "rb") if tutup else f
+    try:
+        u = f.seek(0, 2) if tutup else (f.seek(0, 2), f.tell())[1]
+        f.seek(max(0, u - 65558))
+        return hashlib.md5(f.read()).hexdigest()
+    finally:
+        if tutup:
+            f.close()
+
+
+def _beda_kemas(z, path, boleh):
+    """Entri yang hilang atau berubah padahal tidak diganti program (dibandingkan dari daftar isi zip: CRC dan ukuran)."""
+    with zipfile.ZipFile(path) as h:
+        baru = {i.filename: (i.CRC, i.file_size) for i in h.infolist()}
+    return [i.filename for i in z.infolist()
+            if not i.is_dir() and i.filename not in boleh and baru.get(i.filename) != (i.CRC, i.file_size)
+            and not re.match(r"META-INF/(.*\.(SF|RSA|DSA|EC)|MANIFEST\.MF)$", i.filename, re.I)]
+
+
 def _kemas_apk_bangun(pr, info, apk, ubah, kompres, akhiran="_id"):
     alat = alat_tanda_tangan()
     print(f"\n== KEMAS APK: {os.path.basename(apk)} ==  ({len(ubah)} file berubah/baru)")
-    peta = info["peta"]
+    peta, kembar = info["peta"], info.get("kembar") or {}
     per_wadah = {}
     for rel, p in ubah.items():
-        with open(p, "rb") as f:
-            data = f.read()
         if rel in peta:
-            wn, nm = peta[rel]
-            per_wadah.setdefault(wn, ({}, {}))[0][nm] = data
+            for wn, nm in [peta[rel]] + kembar.get(rel, []):       # salinan yang sama persis di bagian lain ikut diganti
+                per_wadah.setdefault(wn, ({}, {}))[0][nm] = p
         else:
             wn, nm = _lokasi_baru(rel, peta, info.get("awalan_x"))
-            per_wadah.setdefault(wn, ({}, {}))[1][nm] = data
+            per_wadah.setdefault(wn, ({}, {}))[1][nm] = p
     kom_wadah = {}
     for rel, p in kompres.items():                     # {rel: path hasil kompres}
         if rel in peta and rel not in ubah:
-            wn, nm = peta[rel]
-            kom_wadah.setdefault(wn, {})[nm] = p
+            for wn, nm in [peta[rel]] + kembar.get(rel, []):
+                kom_wadah.setdefault(wn, {})[nm] = p
     os.makedirs(DIR_APK_HASIL, exist_ok=True)
     stem = os.path.splitext(os.path.basename(apk))[0]
     z_luar = zipfile.ZipFile(apk)
@@ -700,22 +860,50 @@ def _kemas_apk_bangun(pr, info, apk, ubah, kompres, akhiran="_id"):
     tmpdir = dir_cepat(os.path.join(pr.kerja, "_kemas"), os.path.getsize(apk) * 2)
     shutil.rmtree(tmpdir, ignore_errors=True)
     os.makedirs(tmpdir)
-    hasil_apk, hasil_obb = [], []
-    for wn, z, jenis in wadah:
+    hasil_apk, hasil_obb, tanda_obb, rusak = [], [], {}, []
+    for wn, z, jenis in sorted(wadah, key=lambda w: w[2] != "obb"):          # OBB dulu: APK mencatat tanda OBB-nya
         g, t = per_wadah.get(wn, ({}, {}))
         kw = kom_wadah.get(wn, {})
         if jenis == "obb":
             if not g and not t and not kw:
+                if "!/" not in wn:
+                    hasil_obb.append((wn, None))
                 continue
-            oz = _obb_zip(z_luar, wn)
-            out = os.path.join(tmpdir, os.path.basename(wn))
+            if "" in g:                                # OBB berupa satu berkas PCK Godot
+                hasil_obb.append((wn, shutil.copyfile(g[""], os.path.join(tmpdir, os.path.basename(wn)))))
+                continue
+            oz = z or _obb_zip(z_luar, wn)
+            out = os.path.join(tmpdir, re.sub(r"[^\w.]", "_", wn) if "!/" in wn else os.path.basename(wn))
             zip_tulis_rapi(out, _bangun_wadah(oz, g, t, buang_tanda=False, kompres=kw))
+            rusak += _beda_kemas(oz, out, set(g) | set(kw))
+            if "!/" in wn:                             # OBB di dalam APK: kembali ke tempatnya, tanpa kompresi
+                induk, nm = wn.split("!/", 1)
+                per_wadah.setdefault(induk, ({}, {}))[0][nm] = out
+                continue
+            lama, baru = _tanda_obb_unity(oz.fp), _tanda_obb_unity(out)
+            tanda_obb[lama] = baru
             hasil_obb.append((wn, out))
             continue
+        g = dict(g)
+        if tanda_obb:
+            for nm in z.namelist():
+                if nm.lower().endswith("bin/data/settings.xml") and nm not in g:
+                    x = z.read(nm)
+                    y = x
+                    for lama, baru in tanda_obb.items():
+                        y = y.replace(lama.encode(), baru.encode())
+                    if y != x:
+                        g[nm] = y
+                        print("  Catatan OBB di settings.xml Unity disesuaikan dengan OBB hasil (tanpa itu Unity tidak memuat OBB-nya).")
         nama = os.path.basename(wn) if wn else f"{stem}.apk"
         out = os.path.join(tmpdir, nama)
         zip_tulis_rapi(out, _bangun_wadah(z, g, t, kompres=kw))
+        rusak += _beda_kemas(z, out, set(g) | set(kw) | {"AndroidManifest.xml"})
         hasil_apk.append(out)
+    if rusak:
+        print(f"  [!] Isi hasil kemas berbeda dari APK asli di {len(rusak)} file yang tidak diterjemahkan ({', '.join(rusak[:4])}). APK tidak dibuat.")
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        return False
     ks = _kunci_apk()
     if not (alat["apksigner"] and ks):
         print("  [!] apksigner/keytool belum ada -> APK belum ditandatangani dan BELUM bisa dipasang.")
@@ -747,11 +935,20 @@ def _kemas_apk_bangun(pr, info, apk, ubah, kompres, akhiran="_id"):
     for wn, p in hasil_obb:
         dst = os.path.join(DIR_APK_HASIL, f"{stem}_obb", *wn.split("/"))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if p is None:                                  # OBB tanpa perubahan: tetap diperlukan (ikut terhapus saat uninstall)
+            uk = z_luar.getinfo(wn).file_size
+            if shutil.disk_usage(DIR_APK_HASIL).free < uk + (200 << 20):
+                print(f"  [!] {os.path.basename(wn)} tidak berubah dan tidak disalin (ruang kurang). Game tetap membutuhkannya: ambil dari berkas asli.")
+                continue
+            with z_luar.open(wn) as fi, open(dst, "wb") as fo:
+                shutil.copyfileobj(fi, fo, 1 << 20)
+            continue
         shutil.move(p, dst)
     shutil.rmtree(tmpdir, ignore_errors=True)
     print(f"Hasil: {akhir}")
     if hasil_obb:
-        print(f"OBB  : {os.path.join(DIR_APK_HASIL, stem + '_obb')} -> salin isi folder Android/obb/... ke penyimpanan HP.")
+        print(f"OBB  : {os.path.join(DIR_APK_HASIL, stem + '_obb')} -> pasang APK dulu, lalu salin isi folder Android/obb/... "
+              "ke penyimpanan HP sebelum game dibuka.")
     if akhir.endswith(".apks"):
         print("Pasang .apks dengan aplikasi SAI (Split APKs Installer).")
     print("Pemasangan pertama: uninstall dulu game aslinya (tanda tangan berbeda). Cadangkan save-nya bila perlu.")

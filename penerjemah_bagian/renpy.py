@@ -1097,9 +1097,21 @@ class _RekStub(_Stub):
         _Stub.__setstate__(self, st)
 
 
+class _DaftarRek(list):
+    """RevertableList di .rpyc."""
+
+
 class _UnpickleRek(_UnpickleRenpy):
     _cache = {}
     _pyexpr_teks = False
+
+    def find_class(self, module, name):
+        n = name.decode("latin1") if isinstance(name, bytes) else name
+        if n == "RevertableDict":                       # Ren'Py yang menyimpan data berkasnya dengan dict/list miliknya sendiri
+            return _DictPickle
+        if n == "RevertableList":
+            return _DaftarRek
+        return _UnpickleRenpy.find_class(self, module, name)
 
     def _stub(self, module, name):
         k = (module, name)
@@ -1194,7 +1206,7 @@ def _ganti_state(st, ganti, diri, wajib=()):
             elif kk == "statement_start":
                 v = diri
             elif isinstance(v, _Stub) or (isinstance(v, (list, tuple, dict)) and kk not in ("name",)):
-                v = None if not isinstance(v, (list, tuple, dict)) else ({} if isinstance(v, dict) else type(v)())
+                v = None if not isinstance(v, (list, tuple, dict)) else ({} if isinstance(v, dict) else [] if isinstance(v, list) else ())
             baru[k] = v
         return baru
     if isinstance(st, dict):

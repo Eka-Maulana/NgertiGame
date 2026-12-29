@@ -387,7 +387,8 @@ UE_TOC_MAGIC = b"-==--==--==--==-"
 class UeToc:
     """Daftar isi .utoc. berkas: {path: indeks chunk}. ValueError bila dienkripsi/format baru; self.metode = nama kompresi."""
 
-    def __init__(self, path):
+    def __init__(self, path, buka=None):
+        self._buka, self._jendela = buka, {}                 # buka(path): .ucas besar yang tetap di dalam APK/OBB
         with open(path, "rb") as f:
             b = f.read()
         if b[:16] != UE_TOC_MAGIC:
@@ -445,6 +446,16 @@ class UeToc:
     def bagian(self, i):
         return self.ucas if not i else f"{self.ucas[:-5]}_s{i}.ucas"
 
+    def _baca_ucas(self, p, o, n):
+        if not os.path.exists(p) and self._buka and os.path.exists(p + ".octref"):
+            f = self._jendela.get(p)
+            if f is None:
+                f = self._jendela[p] = self._buka(p)
+            return f.baca(o, n)
+        with open(p, "rb") as f:
+            f.seek(o)
+            return f.read(n)
+
     def baca(self, i, buka=None):
         off, n = self.ol[i]
         a, z = off // self.blok, (off + max(n, 1) - 1) // self.blok
@@ -452,9 +463,7 @@ class UeToc:
         for k in range(a, z + 1):
             q = self._blok[12 * k:12 * k + 12]
             o, uk, asli, met = int.from_bytes(q[:5], "little"), int.from_bytes(q[5:8], "little"), int.from_bytes(q[8:11], "little"), q[11]
-            with open(self.bagian(o // self.u_bagian), "rb") as f:
-                f.seek(o % self.u_bagian)
-                b = f.read(uk)
+            b = self._baca_ucas(self.bagian(o // self.u_bagian), o % self.u_bagian, uk)
             if len(b) != uk:
                 raise ValueError("berkas .ucas terpotong")
             out.append(ue_buka_blok(self.metode[met] if met < len(self.metode) else "?", b, asli) if met else b[:asli])

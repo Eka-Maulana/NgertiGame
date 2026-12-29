@@ -278,7 +278,7 @@ def gd_putuskan_letak(letak):
     return ambil
 
 
-GD_ADDON = re.compile(r"(?i)^addons/")
+GD_ADDON = re.compile(r"(?i)^addons/|^ngerti_pad\.gd$")          # tombol layar buatan NgertiGame sendiri juga dilewati
 _RE_GD_LEWATI_FILE = re.compile(r"(?i)^(?:\.godot|\.import|addons|\.mono)/|\.import$|\.remap$|(?:^|/)(?:project\.|export_|default_bus|override\.)")
 
 
