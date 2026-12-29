@@ -89,6 +89,8 @@ if jalan("tes_kemas_apk.py", os.path.join(kerja, "_kemas_apk"))[0]:
     sys.exit("GAGAL: tes_kemas_apk")
 if jalan("tes_ekstraksi_lain.py", os.path.join(kerja, "_ekstraksi_lain"))[0]:
     sys.exit("GAGAL: tes_ekstraksi_lain")
+if jalan("tes_vn_rusak.py", os.path.join(kerja, "_vn_rusak"))[0]:
+    sys.exit("GAGAL: tes_vn_rusak")
 if jalan("tes_asisten_engine.py", os.path.join(kerja, "_asisten_engine"))[0]:
     sys.exit("GAGAL: tes_asisten_engine")
 if jalan("tes_kotak_umum.py", os.path.join(kerja, "_kotak_umum"))[0]:

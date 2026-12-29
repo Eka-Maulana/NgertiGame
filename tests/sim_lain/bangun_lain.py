@@ -490,7 +490,7 @@ def rgss_arsip(g, versi):
             data += sandi(d, fk)
         out, nama = b"RGSSAD\0\3" + struct.pack("<I", 0x1234) + idx + struct.pack("<I", k) + data, "Game.rgss3a"
     else:
-        k, out, nama = 0xDEADCAFE, b"RGSSAD\0\1", {"rvdata": "Game.rgss2a", "rxdata": "Game.rgssad"}[isi[0][0].decode().rsplit(".")[-1]]
+        k, out, nama = 0xDEADCAFE, b"RGSSAD\0\1", {"rvdata": "Game.rgss2a", "rxdata": "Game.rgssad"}[next(n for n, _ in isi if n.startswith(b"Data")).decode().rsplit(".")[-1]]
         for n, d in isi:
             out += struct.pack("<I", len(n) ^ k)
             k = (k * 7 + 3) & M

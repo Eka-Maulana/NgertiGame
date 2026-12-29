@@ -213,4 +213,25 @@ for f in (a, b):                                        # penyimpanan yang hanya
 assert not P._sama_file(a, b)
 shutil.copy2(a, b)
 assert P._sama_file(a, b)
+# ---- 10. RPG Maker XP/VX/Ace: file terjemahan ditulis ke dalam arsip Game.rgss3a / .rgss2a, isi lain tetap
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sim_lain"))
+import bangun_lain as BL  # noqa: E402
+for versi, eks in ((3, ".rvdata2"), (1, ".rvdata")):
+    g = os.path.join(R, f"rgss{versi}")
+    isi = {"Data/Map001" + eks: b"peta lama " * 9, "Data/System" + eks: b"sistem", "Graphics/Pictures/cg.png": os.urandom(70001), "Data/Items" + eks: b""}
+    for rel, b in isi.items():
+        os.makedirs(os.path.dirname(os.path.join(g, rel)), exist_ok=True)
+        open(os.path.join(g, rel), "wb").write(b)
+    BL.rgss_arsip(g, versi)
+    nm = os.listdir(g)[0]
+    baru = os.path.join(R, "peta_baru")
+    open(baru, "wb").write(b"peta yang jauh lebih panjang " * 5000 + b"x")
+    P.tulis_rgss_arsip(os.path.join(g, nm), os.path.join(R, nm), {"Data\\Map001" + eks: baru})
+    os.replace(os.path.join(R, nm), os.path.join(g, nm))
+    lepas = os.path.join(R, f"rgss{versi}_buka")
+    P.buka_rgss_arsip(os.path.join(g, nm), lepas)
+    BL.rgss_arsip_buka(g)
+    for rel, b in isi.items():
+        mau = open(baru, "rb").read() if "Map001" in rel else b
+        assert open(os.path.join(g, rel), "rb").read() == mau == open(os.path.join(lepas, rel), "rb").read(), (versi, rel)
 print("LULUS tes_kemas_apk")

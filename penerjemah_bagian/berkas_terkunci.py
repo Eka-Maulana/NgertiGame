@@ -212,6 +212,22 @@ def ukuran_seharusnya(path):
     return None
 
 
+def _indeks_wajar(path):
+    """Daftar isinya terbuka dan bernama wajar: isi yang tampak acak hanyalah data terkompres, bukan file yang dienkripsi."""
+    with open(path, "rb") as f:
+        k = f.read(8)
+        if k == b"MajiroAr":
+            f.seek(20)
+            f.seek(struct.unpack("<I", f.read(4).ljust(4, b"\0"))[0])
+            return re.match(rb"[ -~\x80-\xfc]{1,60}\.\w{1,5}\0", f.read(80)) is not None
+    if k[:4] in (b"KIF\0", b"PAC\0", b"PACK", b"BURI", b"Pack"):
+        return True                                            # nama tiap entri sudah diperiksa di ukuran_seharusnya
+    try:
+        return k[:4] == b"YPF\0" and bool(ypf_indeks(path, 1 << 40))
+    except (ValueError, struct.error, IndexError):
+        return False
+
+
 def berkas_terpotong(akar, dalam=2, maks=400):
     """-> [(rel, ukuran sekarang, ukuran seharusnya)]"""
     out, n = [], 0
@@ -230,7 +246,7 @@ def berkas_terpotong(akar, dalam=2, maks=400):
             if n > maks or not re.search(r"(?i)\.(arc|int|pac|ypf|scd|csx|hcb|pck)$", f):
                 continue
             mau = ukuran_seharusnya(p)
-            if mau and mau > os.path.getsize(p) and not tampak_acak(contoh_berkas(p)[64:4160]):
+            if mau and mau > os.path.getsize(p) and (_indeks_wajar(p) or not tampak_acak(contoh_berkas(p)[64:4160])):
                 out.append((os.path.relpath(p, akar).replace(os.sep, "/"), os.path.getsize(p), mau))
     return out
 
