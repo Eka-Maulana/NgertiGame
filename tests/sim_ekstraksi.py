@@ -81,7 +81,7 @@ def isi_terjemahan(entries, pola):
                 kiri = re.match(r"^\s*[「『（(\"“]?", br[k]).group(0)
                 kanan = re.search(r"[」』）)\"”]?\s*$", br[k]).group(0)
                 br[k] = kiri + f"Terj{i}x kalimat contoh é yang lebih panjang daripada aslinya" + ("." if len(t) > 14 else "") + kanan
-                br[k + 1:] = [f"baris lanjutan {i} bagian {j}" if re.search(r"[\u3040-\u30ff\u3400-\u9fff]", y) else y for j, y in enumerate(br[k + 1:])]
+                br[k + 1:] = [re.match(r"\s*[「『（(\"“]?", y).group(0) + f"baris lanjutan {i} bagian {j}" + re.search(r"[」』）)\"”]?\s*$", y).group(0) if re.search(r"[\u3040-\u30ff\u3400-\u9fff]", y) else y for j, y in enumerate(br[k + 1:])]
                 t, isi = "\n".join(br), True
             elif isi and re.search(r"[\u3040-\u30ff\u3400-\u9fff]{2,}", t):
                 x = re.fullmatch(r"(?s)([^\w]*)(.*?)([^\w]*)", t)
