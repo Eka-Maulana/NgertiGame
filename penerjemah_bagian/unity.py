@@ -3625,6 +3625,8 @@ def unity_ekstrak(pr):
     if n_peta:
         print(f"  Pembacaan menyeluruh: {n_peta} string berhuruf di MonoBehaviour; diambil {st_peta['diambil']}, "
               f"calon AI {st_peta['calon AI']}, dilewati {st_peta['dilewati']} (alasannya di unity_isi_aset.txt).")
+    env = per_node = data_b = data_x = obj = tree = d = raw_b = isi_c = None      # bundle terakhir tidak ikut ditahan selama pemeriksaan di bawah
+    gc.collect()
     try:
         cek_integritas_unity(pr, src)
     except Exception as ex:
