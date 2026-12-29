@@ -265,12 +265,15 @@ class _MarshalBaca:
         return v
 
     def int_(self):
-        c = struct.unpack("b", bytes([self.b()]))[0]
+        c = self.d[self.p]
+        self.p += 1
         if c == 0:
             return 0
-        if 4 < c < 128:
+        if c > 127:
+            c -= 256
+        if c > 4:
             return c - 5
-        if -129 < c < -4:
+        if c < -4:
             return c + 5
         n = abs(c)
         v = int.from_bytes(self.d[self.p:self.p + n], "little")
@@ -284,9 +287,10 @@ class _MarshalBaca:
         return v
 
     def symbol(self):
-        t = chr(self.b())
-        if t == ";":
+        if self.d[self.p] == 59:                       # ";": hampir semua simbol berupa rujukan
+            self.p += 1
             return self.sym[self.int_()]
+        t = chr(self.b())
         if t == ":":
             s = RSym(self.byt().decode("utf-8", "replace"))
             self.sym.append(s)
@@ -305,15 +309,31 @@ class _MarshalBaca:
         return o
 
     def baca(self):
-        t = chr(self.b())
+        t = chr(self.d[self.p])
+        self.p += 1
+        if t == "i":
+            return self.int_()
+        if t == "o":                                   # yang paling sering lebih dulu: daftar perintah event ribuan objek
+            baca, symbol = self.baca, self.symbol
+            o = self.daftar(RObj(symbol()))
+            iv = o.ivar
+            for _ in range(self.int_()):
+                k = symbol()
+                iv[k] = baca()
+            return o
+        if t == "[":
+            o, baca = self.daftar([]), self.baca
+            for _ in range(self.int_()):
+                o.append(baca())
+            return o
+        if t == '"':
+            return self.daftar(RStr(self.byt()))
         if t == "0":
             return None
         if t == "T":
             return True
         if t == "F":
             return False
-        if t == "i":
-            return self.int_()
         if t in ":;":
             self.p -= 1
             return self.symbol()
@@ -330,8 +350,6 @@ class _MarshalBaca:
             elif isinstance(o, RRaw):
                 o.ivar = iv
             return o
-        if t == '"':
-            return self.daftar(RStr(self.byt()))
         if t == "f":
             mentah = self.byt()
             s = mentah.split(b"\0")[0].decode()
@@ -344,11 +362,6 @@ class _MarshalBaca:
             v = int.from_bytes(self.d[self.p:self.p + 2 * n], "little")
             self.p += 2 * n
             return self.daftar(-v if tanda == "-" else v)
-        if t == "[":
-            o = self.daftar([])
-            for _ in range(self.int_()):
-                o.append(self.baca())
-            return o
         if t in "{}":
             o = self.daftar(RHash())
             for _ in range(self.int_()):
@@ -356,12 +369,6 @@ class _MarshalBaca:
                 o[_KunciR(k)] = self.baca()
             if t == "}":
                 o.default = self.baca()
-            return o
-        if t == "o":
-            o = self.daftar(RObj(self.symbol()))
-            for _ in range(self.int_()):
-                k = self.symbol()
-                o.ivar[k] = self.baca()
             return o
         if t == "u":
             k = self.symbol()

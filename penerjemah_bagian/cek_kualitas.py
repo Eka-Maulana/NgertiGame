@@ -1273,9 +1273,9 @@ def samakan_kembar(es, lama):
     kunci = lambda j: (es[j]["original"].strip(), (es[j].get("pembicara") or "").strip(),
                        (lawan_bicara(es, j) or "") if es[j].get("pembicara") else "")
     dicari = {kunci(i) for i in lama if i < len(es)}
-    peta = {}
+    peta, asli_dicari = {}, {d[0] for d in dicari}
     for j, x in enumerate(es):
-        if j not in lama and x["original"].strip() in {d[0] for d in dicari} and kunci(j) in dicari:
+        if j not in lama and x["original"].strip() in asli_dicari and kunci(j) in dicari:
             peta.setdefault(kunci(j), []).append(j)
     for i, tl_lama in lama.items():
         if i >= len(es):

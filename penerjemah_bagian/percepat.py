@@ -7,7 +7,7 @@
 # yang sama untuk teks yang sama. tests/tes_percepat.py membandingkan hasilnya dengan fungsi asal.
 # ==========================================================
 _ASAL_CEPAT = {n: globals()[n] for n in ("bahasa_asing_latin", "bukan_aksara_tujuan", "deteksi_bahasa_teks", "cek_selaras_batch",
-                                         "terlihat_inggris", "terlihat_indonesia", "_terjemah")}
+                                         "terlihat_inggris", "terlihat_indonesia", "_terjemah", "penolakan_ai")}
 _RE_KATA_UTUH = re.compile(r"[^\W\d_]+")
 _RE_ADA_KODE_UMUM = re.compile(r"[\[\\<>{]")
 _RE_KATA_ASCII = re.compile(r"[a-z']+")
@@ -31,6 +31,22 @@ def bukan_aksara_tujuan(tl, asli=""):
     if not tl or tl.isascii() or not (_RE_INTI_CJK.search(tl) or AKSARA_LAIN.search(tl)):
         return False
     return _ASAL_CEPAT["bukan_aksara_tujuan"](tl, asli)
+
+
+_BUKAN_TOLAK, _BUKAN_TOLAK_MAKS = set(), 120000
+
+
+def penolakan_ai(tl, asli):
+    # pasangan yang sama dinilai lagi oleh cek mutu, QC, laporan, dan Inject; yang diingat hanya sidik pasangan yang lolos
+    k = hash((tl, asli))
+    if k in _BUKAN_TOLAK:
+        return False
+    if _ASAL_CEPAT["penolakan_ai"](tl, asli):
+        return True
+    if len(_BUKAN_TOLAK) >= _BUKAN_TOLAK_MAKS:
+        _BUKAN_TOLAK.clear()
+    _BUKAN_TOLAK.add(k)
+    return False
 
 
 def deteksi_bahasa_teks(teks):

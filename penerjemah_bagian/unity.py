@@ -1255,8 +1255,9 @@ def dekode_teks(b):
         calon.append("utf-8")
         if len(b) >= 8 and len(b) % 2 == 0:
             # UTF-16 tanpa BOM dan tanpa ASCII: byte tinggi tiap huruf berulang (blok kana/kanji), byte rendah beragam
-            for enc, hi, lo in (("utf-16-le", b[1::2], b[0::2]), ("utf-16-be", b[0::2], b[1::2])):
-                if len(set(hi)) * 2 <= len(set(lo)):
+            for enc, i in (("utf-16-le", 1), ("utf-16-be", 0)):
+                # jenis byte paling banyak 256: awal data yang sudah > 128 jenis byte tinggi pasti tidak lolos
+                if len(set(b[i:4096:2])) <= 128 and len(set(b[i::2])) * 2 <= len(set(b[1 - i::2])):
                     calon.append(enc)
         if len(b) - len(b.translate(None, _BYTE_TINGGI)) > len(b) * 0.05:
             calon += ["cp932", "gbk"]

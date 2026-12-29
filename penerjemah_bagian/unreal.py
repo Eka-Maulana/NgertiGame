@@ -799,10 +799,11 @@ def ue_ekstrak(pr):
             out += ue_ekstrak_aset(pr, ada_kunci)
         except MemoryError:
             print("  [!] Memori tidak cukup untuk membaca semua aset; teks .locres tetap diambil.")
-        sudah = {e["original"] for e in out}
+        sudah, dalam = {e["original"] for e in out}, None
         for h in lepas_cari(pr, out):                      # JSON/CSV/TXT di dalam pak
             if h["rel"].startswith("arsip::"):
-                teks = dekode_teks(dict(_arsip_teks(pr)).get(h["rel"][7:], b""))[0]
+                dalam = dict(_arsip_teks(pr)) if dalam is None else dalam      # pak dibuka sekali saja, bukan per file
+                teks = dekode_teks(dalam.get(h["rel"][7:], b""))[0]
                 out += [e for e in lepas_entri(h["rel"], teks or "") if e["original"] not in sudah]
                 print(f"  {h['rel'][7:]}: {h['n']} teks dari file data di dalam pak.")
     lapor_tak_terbaca(pr, bool(out))
