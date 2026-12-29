@@ -141,9 +141,112 @@ def berkas_acak(akar, dalam=2, maks=400):
     return out
 
 
+def ukuran_seharusnya(path):
+    """Arsip/skrip VN yang daftar isinya di depan: ukuran file terkecil yang disebut daftar isi itu, atau None bila tidak bisa
+    ditentukan. File yang lebih pendek berarti salinannya terpotong (unduhan atau penyalinan berhenti di tengah)."""
+    u4 = struct.Struct("<I").unpack_from
+    try:
+        uk = os.path.getsize(path)
+        with open(path, "rb") as f:
+            k = f.read(min(uk, 1 << 22))
+    except OSError:
+        return None
+
+    def tabel(awal, n, lebar, p_off, p_uk, dasar=0, nama=0):
+        """Entri tetap: [nama][offset][ukuran]. None bila isinya tidak seperti daftar isi."""
+        if not 0 < n <= 500000:
+            return None
+        akhir = awal + n * lebar
+        for i in range(n):
+            q = awal + i * lebar
+            if q + lebar > len(k):
+                return akhir if uk < akhir else None
+            o, s = u4(k, q + p_off)[0], u4(k, q + p_uk)[0]
+            nm = k[q:q + nama].split(b"\0")[0]
+            if nama and (not nm or any(c < 0x20 for c in nm)) or o >= 0x7FFFFFFF or s >= 0x7FFFFFFF or dasar + o < awal:
+                return None
+            akhir = max(akhir, dasar + o + s)
+        return akhir
+    try:
+        if k[:12] in (b"BURIKO ARC20", b"PackFile    "):
+            lebar, nl = (0x80, 0x60) if k[:1] == b"B" else (0x20, 0x10)
+            n = u4(k, 12)[0]
+            return tabel(16, n, lebar, nl, nl + 4, 16 + lebar * n, nl)
+        if k[:4] == b"KIF\0" and k[8:20] != b"__key__.dat\0":
+            n = u4(k, 4)[0]
+            a = [tabel(8, n, nl + 8, nl, nl + 4, 0, nl) for nl in (0x40, 0x20)]
+            return next((x for x in a if x), None)
+        if k[:3] == b"PAC" and k[3:4] in (b"\0", b"K"):
+            n = u4(k, 4)[0]
+            a = [tabel(12, n, nl + 12, nl, nl + 8, 0, nl) for nl in (0x20, 0x40)]
+            return next((x for x in a if x), None)
+        if k[:4] == b"YPF\0":
+            return max([32 + u4(k, 12)[0]] + ([e[1] + e[2] for e in ypf_indeks(path, 1 << 40)] if uk >= 32 + u4(k, 12)[0] else []))
+        if k[:10] == b"MajiroArcV" and k[10:11] in b"123":
+            ver, n = k[10] - 0x30, u4(k, 16)[0]
+            if ver > 1:
+                return tabel(0x1C, n, 4 * (ver + 1), 4 * (ver - 1), 4 * ver)
+            return u4(k, 0x1C + 8 * n + 4)[0] if 0x1C + 8 * n + 8 <= len(k) else 0x1C + 8 * n + 8
+        if k[:4] == b"SCR\0":
+            n, pertama = u4(k, 4)[0], u4(k, 8)[0]
+            q = 0x10 + 16 * (n - 1)
+            return pertama + (u4(bytes(c ^ 0xA5 for c in k[q + 12:q + 16]), 0)[0] if q + 16 <= len(k) else 0) if 0 < n < 500000 else None
+        if k[:6] == b"Entis\x1a" and k[0x10:0x22] == b"Cotopha Image file":
+            with open(path, "rb") as f:
+                p = 0x40
+                while p + 16 <= uk:
+                    f.seek(p)
+                    b = f.read(16)
+                    if b[:8] == bytes(8):
+                        return p
+                    p += 16 + struct.unpack_from("<Q", b, 8)[0]
+                return p
+        if path.lower().endswith(".hcb"):
+            n = u4(k, 0)[0]
+            return n + 8 if 16 < n < 0x7FFFFFFF and k[4:5] and k[4] <= 0x27 else None
+        if path.lower().endswith(".pck") and len(k) > 12:           # Circus: tabel (offset, ukuran) lalu tabel nama
+            n = u4(k, 0)[0]
+            return tabel(4, n, 8, 0, 4) if 0 < n <= 100000 and u4(k, 4)[0] == 4 + n * 0x48 else None
+    except (struct.error, ValueError, IndexError):
+        pass
+    return None
+
+
+def berkas_terpotong(akar, dalam=2, maks=400):
+    """-> [(rel, ukuran sekarang, ukuran seharusnya)]"""
+    out, n = [], 0
+    for r, ds, fs in os.walk(akar):
+        if os.path.relpath(r, akar).count(os.sep) + 1 >= dalam and r != akar:
+            ds[:] = []
+        for f in sorted(fs):
+            n += 1
+            p = os.path.join(r, f)
+            if n <= maks and f.lower().endswith(".pack") and os.path.basename(r).lower() == "gamedata":      # QLIE: daftar isinya di ujung file
+                with open(p, "rb") as h:
+                    h.seek(max(0, os.path.getsize(p) - 0x1C))
+                    if b"FilePackVer" not in h.read(0x1C) and not tampak_acak(contoh_berkas(p)[64:]):
+                        out.append((os.path.relpath(p, akar).replace(os.sep, "/"), os.path.getsize(p), 0))
+                continue
+            if n > maks or not re.search(r"(?i)\.(arc|int|pac|ypf|scd|csx|hcb|pck)$", f):
+                continue
+            mau = ukuran_seharusnya(p)
+            if mau and mau > os.path.getsize(p) and not tampak_acak(contoh_berkas(p)[64:4160]):
+                out.append((os.path.relpath(p, akar).replace(os.sep, "/"), os.path.getsize(p), mau))
+    return out
+
+
+def _ket_terpotong(ada, mau):
+    if not mau:
+        return "tidak lengkap: bagian akhir yang memuat daftar isinya tidak ada"
+    b = lambda x: f"{x / 1048576:.1f} MB" if x >= 1048576 else f"{x / 1024:.1f} KB"
+    return f"terpotong: daftar isinya menyebut data sampai {b(mau)}, filenya hanya {b(ada)}"
+
+
 def cek_terkunci_vn(pr, entries):
     """Sesudah pembaca engine selesai: arsip yang daftar isinya acak, atau (bila tidak ada teks sama sekali) file data yang acak."""
     d = pr.__dict__.setdefault("tak_terbaca", {})
+    for rel, ada, mau in berkas_terpotong(pr.root):
+        catat_tak_terbaca(pr, rel, "rusak", _ket_terpotong(ada, mau), "teks di bagian yang hilang")
     pola = _ARSIP_INDEKS_DEPAN.get(pr.engine)
     terbaca = {str(e.get("file") or "") for e in entries}
     if pola:

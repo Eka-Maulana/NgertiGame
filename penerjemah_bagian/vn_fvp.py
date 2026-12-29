@@ -167,7 +167,12 @@ def fvp_inject(pr, entries, lap):
                 if tl != e["original"]:
                     ganti[i] = tl
         if ganti:
-            tulis_atomik(os.path.join(pr.root, rel), hcb_tulis(b, ganti))
+            try:
+                baru = hcb_tulis(b, ganti)
+            except (ValueError, struct.error) as ex:        # skrip rusak: dibiarkan apa adanya
+                print(f"[SKIP] {rel}: {ex}")
+                continue
+            tulis_atomik(os.path.join(pr.root, rel), baru)
             n += 1
             print(f"  {rel}: {len(ganti)} teks diganti, alamat lompatan dihitung ulang.")
     if HCB_POTONG:

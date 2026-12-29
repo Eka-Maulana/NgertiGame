@@ -127,7 +127,9 @@ def bgi_pindai(d):
                 calon[p] = a
     if not calon:
         return co, []
-    kolam = min(a for p, a in calon.items() if co + a > p)
+    kolam = min((a for p, a in calon.items() if co + a > p), default=None)
+    if kolam is None:
+        return co, []
     push = {p: a for p, a in calon.items() if p < co + kolam and a >= kolam}
 
     def op(q):

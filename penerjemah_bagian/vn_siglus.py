@@ -467,7 +467,7 @@ def sig_pilah(d, h, st):
     judul) tetap dinilai dari isinya. Adegan tanpa perintah teks yang dikenali dinilai dari isinya seluruhnya."""
     teks, nama = sig_jenis(d, h, len(st))
     out = {}
-    latin = sum(1 for j in teks if not JP.search(st[j]) and " " in st[j].strip())
+    latin = sum(1 for j in teks if (not JP.search(st[j]) or re.search(r"[\uac00-\ud7af]", st[j])) and " " in st[j].strip())
     latin = latin * 2 > len(teks)                   # adegan berbahasa Latin: pilihannya juga
     for j, s in enumerate(st):
         if j in teks:
@@ -476,7 +476,7 @@ def sig_pilah(d, h, st):
         elif j in nama:
             if s.strip():
                 out[j] = "N"
-        elif (sig_layak(s) or latin and re.match(r"[A-Z][\w'’,-]* [\w'’,.!?\"-]", s) and "_" not in s) and not (aset_jp(s) or teks and s.isascii() and " " not in s.strip()):
+        elif (sig_layak(s) or latin and "_" not in s and (re.match(r"[A-Z][\w'’,-]* [\w'’,.!?\"-]", s) or not s.isascii() and HURUF.search(s))) and not (aset_jp(s) or teks and s.isascii() and " " not in s.strip()):
             nxt = st[j + 1] if j + 1 < len(st) else ""
             pendek = len(s) <= 16 and not RE_SIG_KALIMAT.search(s) and nxt[:1] and nxt[0] in "「『（("
             out[j] = "N" if (not teks and pendek) or (s[:1] == "【" and s[-1:] == "】") else "T"
@@ -533,7 +533,11 @@ def _sig_nama_scene(nama, i):
 
 
 def sig_ekstrak(pr):
-    _p, _s, _h, nama, _b, _k, dats, _a = sig_muat(pr)
+    try:
+        _p, _s, _h, nama, _b, _k, dats, _a = sig_muat(pr)
+    except (ValueError, struct.error, IndexError) as ex:
+        lewati_berkas(pr, os.path.basename(_sig_pck_path(pr)), ex, "semua dialog")
+        return []
     entries, nama_ada, gagal = [], {}, 0
     for i, d in enumerate(dats):
         r = sig_dat_urai(d) if d else None

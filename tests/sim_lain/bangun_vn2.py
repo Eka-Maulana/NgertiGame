@@ -240,7 +240,7 @@ def qlie_pack(files):
     return data + idx + b"FilePackVer2.0\0\0" + struct.pack("<IQ", len(files), len(data))
 
 
-def qlie_baca(b):
+def qlie_baca(b, enc=None):
     n, io = struct.unpack_from("<IQ", b, len(b) - 12)
     out, p = {}, io
     for _ in range(n):
@@ -253,7 +253,7 @@ def qlie_baca(b):
         assert uk == asli and not kom and not met and _q16(d) == hs, "entri QLIE"
         nm = q.decode(K["enc"])
         if nm.endswith(".s"):
-            for i, x in enumerate(d.decode(K["enc"]).split("\r\n")):
+            for i, x in enumerate(d.decode(enc or K["enc"]).split("\r\n")):
                 out[f"{nm}/{i}"] = x.replace("[n]", "\n")
         else:
             out[nm] = d.hex()
@@ -358,22 +358,32 @@ def mj_baca(b, nama):
     return h.selesai()
 
 
-def mj_arc(files):
+def mj_arc(files, versi=3):
+    """v1: hash u32 + offset, ukuran dari selisih (ada entri penutup); v2: hash u32, offset, ukuran; v3: hash u64."""
     n, nb = len(files), b"".join(J(f) + b"\0" for f, _ in files)
-    od = 0x1C + 16 * n + len(nb)
+    lb = {1: 8 * n + 8, 2: 12 * n, 3: 16 * n}[versi]
+    od = 0x1C + lb + len(nb)
     tb = data = b""
     for f, d in files:
-        tb += struct.pack("<QII", zlib.crc32(J(f)), od + len(data), len(d))
+        tb += {1: U(zlib.crc32(J(f)), od + len(data)), 2: U(zlib.crc32(J(f)), od + len(data), len(d)), 3: struct.pack("<QII", zlib.crc32(J(f)), od + len(data), len(d))}[versi]
         data += d
-    return b"MajiroArcV3.000\0" + U(n, 0x1C + 16 * n, od) + tb + nb + data
+    tb += U(0, od + len(data)) if versi == 1 else b""
+    return b"MajiroArcV%d.000\0" % versi + U(n, 0x1C + lb, od) + tb + nb + data
 
 
 def mj_arc_baca(b):
     n, on, od = struct.unpack_from("<3I", b, 16)
+    versi = b[10] - 48
     out, p = {}, on
     for i in range(n):
         nm, p = zs(b, p)
-        h, o, uk = struct.unpack_from("<QII", b, 0x1C + 16 * i)
+        if versi == 3:
+            h, o, uk = struct.unpack_from("<QII", b, 0x1C + 16 * i)
+        elif versi == 2:
+            h, o, uk = struct.unpack_from("<3I", b, 0x1C + 12 * i)
+        else:
+            h, o, _h, uk = struct.unpack_from("<4I", b, 0x1C + 8 * i)
+            uk -= o
         assert h == zlib.crc32(nm)
         out[nm.decode(K["enc"])] = b[o:o + uk]
     assert p == od
@@ -601,7 +611,7 @@ def esc_arc(files, kunci=0x2468ACE0):
     return out + nb + data
 
 
-def esc_baca(b):
+def esc_baca(b, lewati="//"):
     k, out = _K(u32(b, 8)), {}
     n = u32(b, 12) ^ k()
     k()
@@ -609,7 +619,7 @@ def esc_baca(b):
         no, o, uk = (u32(b, 0x14 + 12 * i + 4 * q) ^ k() for q in range(3))
         nama = zs(b, 0x14 + 12 * n + no)[0].decode()
         d = b[o:o + uk]
-        if not nama.endswith(".bin"):
+        if not nama.endswith(".bin") or nama.startswith(lewati):
             out[nama] = d.hex()
             continue
         d = esc_buka(d)
@@ -623,7 +633,7 @@ def esc_baca(b):
             t, r = "", 0
             KANA = "。「」、…をぁぃぅぇぉゃゅょっーあいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん゛゜"
             while r < len(s):
-                if 0x81 <= s[r] <= 0x9F or s[r] >= 0xE0:
+                if 0x81 <= s[r] <= 0x9F or s[r] >= 0xE0 or s[r] > 0x80 and K["enc"] != "cp932":
                     t += s[r:r + 2].decode(K["enc"])
                     r += 2
                 else:
@@ -714,7 +724,8 @@ def csx_baca(b):
 
 
 # ---------------------------------------------------------------- NeXAS
-def nx_bin(naskah, enc="cp932"):
+def nx_bin(naskah, enc=None):
+    enc = enc or K["enc"]
     st, kode = [], []
 
     def s(t):
@@ -736,22 +747,24 @@ def nx_bin(naskah, enc="cp932"):
     return U(1, 7, 8) + U(len(kode)) + b"".join(U(*k) for k in kode) + U(len(st)) + b"".join(U(len(t.encode(enc)) + 1) + t.encode(enc) + b"\0" for t in st) + b"\1\2\3\4"
 
 
-def nx_pac(files):
-    out, idx = b"PAC\0" + U(len(files), 3) + bytes(len(files) * 0x4C), b""
-    for n, d in files:
-        z = zlib.compress(d)
-        idx += J(n).ljust(0x40, b"\0") + U(len(out), len(d), len(z))
+def nx_pac(files, jenis=3, nl=0x40):
+    """jenis 0 polos, 3 zlib, 4 zlib kecuali yang disimpan polos."""
+    out, idx = b"PAC\0" + U(len(files), jenis) + bytes(len(files) * (nl + 12)), b""
+    for i, (n, d) in enumerate(files):
+        z = d if jenis == 0 or jenis == 4 and i % 2 else zlib.compress(d)
+        idx += J(n).ljust(nl, b"\0") + U(len(out), len(d), len(z))
         out += z
     return out[:12] + idx + out[12 + len(idx):]
 
 
-def nx_baca(b, enc="cp932"):
+def nx_baca(b, enc=None, nl=0x40):
+    enc = enc or K["enc"]
     out = {}
     for i in range(u32(b, 4)):
-        q = 12 + 0x4C * i
+        q = 12 + (nl + 12) * i
         nama = zs(b, q)[0].decode(K["enc"])
-        o, asli, uk = struct.unpack_from("<3I", b, q + 0x40)
-        d = zlib.decompress(b[o:o + uk])
+        o, asli, uk = struct.unpack_from("<3I", b, q + nl)
+        d = b[o:o + uk] if u32(b, 8) == 0 or uk == asli else zlib.decompress(b[o:o + uk])
         assert len(d) == asli
         if not nama.endswith(".bin"):
             out[nama] = d.hex()

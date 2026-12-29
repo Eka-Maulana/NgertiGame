@@ -1446,6 +1446,9 @@ def kealamian(teks, bahasa):
     latin = sum(1 for c in huruf if c < "\u0250") / n
     if bahasa == "ja":
         v = min(1.0, kana / 0.35) if kana < 0.98 or n < 40 else 0.9
+        hira = len(re.findall(r"[\u3041-\u309c]", s))
+        if hira >= 20:                                    # ゃゅょ hanya sah sesudah kana kolom i: huruf acak yang dipetakan ke kana melanggarnya
+            v -= 10 * len(re.findall(r"(?<![きしちにひみりぎじぢびぴいキシチニヒミリギジビピふてで])[ゃゅょ]|[\u309b\u309c]", s)) / hira
     elif bahasa == "zh":
         v = (len(han) / n) * min(1.0, sum(c in _HAN_UMUM for c in han) / max(1, len(han)) / 0.5) if kana < 0.05 else 0.0
     elif bahasa == "ko":

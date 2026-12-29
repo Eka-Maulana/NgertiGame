@@ -366,7 +366,7 @@ def age_ekstrak(pr):
     for rel, _j, _p, _s, _n, d in age_sumber(pr):
         try:
             m = age_baca(d)
-        except ValueError as ex:
+        except (ValueError, struct.error, IndexError) as ex:
             lewati_berkas(pr, rel, ex, data=d)
             continue
         if not m:
@@ -409,7 +409,7 @@ def age_inject(pr, entries, lap):
             continue
         try:
             m = age_baca(d)
-        except ValueError:
+        except (ValueError, struct.error, IndexError):
             continue
         if not m:
             continue
@@ -432,7 +432,7 @@ def age_inject(pr, entries, lap):
             continue
         try:
             data = age_tulis(m, ganti)
-        except ValueError as ex:
+        except (ValueError, struct.error, IndexError) as ex:
             print(f"[SKIP] {rel}: {ex}")
             continue
         if jenis == "lepas":

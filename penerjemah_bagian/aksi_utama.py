@@ -62,6 +62,7 @@ def isi_pembicara(entries):
     return n
 
 
+_RE_BYTE_RUSAK = re.compile("[\ud800-\udfff]")
 EKSTRAK_ENGINE = {"TYRANO": "tyrano_ekstrak", "MV": "mv_ekstrak", "MZ": "mv_ekstrak", "RGSS": "rgss_ekstrak",
                   "RENPY": "renpy_ekstrak", "KIRIKIRI": "kiri_ekstrak", "GODOT": "godot_ekstrak", "UNITY": "unity_ekstrak"}
 
@@ -80,7 +81,10 @@ def ekstrak_engine(pr):
         return hasil
     if pr.engine != "UNREAL":
         cek_terkunci_vn(pr, hasil)
-    return hasil
+    utuh = [e for e in hasil if not _RE_BYTE_RUSAK.search(f"{e.get('original')}{e.get('file')}{e.get('path')}")]
+    if len(utuh) < len(hasil):                             # byte yang bukan huruf di enkoding skrip: tidak bisa disimpan atau diterjemahkan
+        print(f"  [!] {len(hasil) - len(utuh)} teks memuat byte rusak dan dilewati (filenya mungkin terpotong atau berubah).")
+    return utuh
 
 
 def aksi_ekstrak(pr):

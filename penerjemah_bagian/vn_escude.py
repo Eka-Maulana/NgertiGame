@@ -13,6 +13,8 @@ _ESC_BALIK = {v: k for k, v in _ESC_MAJU.items()}
 
 
 def esc_dek(b):
+    if enc_vn() != "cp932":                         # tanda baca satu byte hanya dipakai rilis Jepang
+        return b.decode(enc_vn(), "replace").replace("<r>", "\n")
     out, i = [], 0
     while i < len(b):
         v = b[i]
@@ -27,6 +29,8 @@ def esc_dek(b):
 
 def esc_enk(s):
     s = teks_sjis_aman(s.replace("\r\n", "\n").replace("\n", "<r>"))
+    if enc_vn() != "cp932":
+        return s.encode(enc_vn(), "replace")
     return b"".join(bytes([_ESC_BALIK[c]]) if c in _ESC_BALIK else c.encode(enc_vn(), "replace") for c in s)
 
 
@@ -210,7 +214,11 @@ def esc_sumber(pr):
 def esc_ekstrak(pr):
     entries = []
     for rel, _p, _s, _n, d in esc_sumber(pr):
-        r = esc_urai(d)
+        try:
+            r = esc_urai(d)
+        except (ValueError, struct.error, IndexError) as ex:
+            lewati_berkas(pr, rel, ex, data=d)
+            continue
         if not r:
             continue
         teks = [esc_dek(b) for b in r[1]]

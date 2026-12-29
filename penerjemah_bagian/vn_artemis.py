@@ -455,7 +455,12 @@ def art_inject(pr, entries, lap):
             continue
         teks, enc, bom = art_baca(src)
         ganti = []
-        for jenis, path, data in art_jelajah(teks):
+        try:
+            bagian = list(art_jelajah(teks))
+        except ValueError as ex:                        # skrip yang rusak sudah dilaporkan saat Ambil teks: dibiarkan apa adanya
+            print(f"[SKIP] {rel}: {ex}")
+            continue
+        for jenis, path, data in bagian:
             if jenis == "nama":
                 nm_tab, ns = data
                 if ns[-1].nilai in tl_nama:

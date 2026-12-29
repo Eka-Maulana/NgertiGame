@@ -57,9 +57,9 @@ def _ypf_cek_fungsi(data, nilai):
     return None
 
 
-def ypf_indeks(path):
+def ypf_indeks(path, size=None):
     """-> [(nama, offset, ukuran_simpan, ukuran_asli, dikompres, posisi_ekor, lebar_offset, ada_hash)]"""
-    size = os.path.getsize(path)
+    size = size or os.path.getsize(path)
     with open(path, "rb") as f:
         kep = f.read(32)
         if kep[:4] != b"YPF\0":
@@ -254,7 +254,11 @@ def yu_sumber(pr):
                     h.seek(off)
                     d = h.read(psz)
                     if pk:
-                        d = zlib.decompress(d)
+                        try:
+                            d = zlib.decompress(d)
+                        except zlib.error as ex:                # satu skrip rusak tidak menjatuhkan skrip lain
+                            lewati_berkas(pr, f"{rel_arc}/{nm}", ex, data=d)
+                            continue
                     if d[:4] == b"YSTB":
                         out.append((f"{rel_arc}/{nm}", p, src, nm, d))
         except Exception as e:
@@ -267,7 +271,7 @@ def yu_ekstrak(pr):
     for rel, _p, _s, _n, d in yu_sumber(pr):
         try:
             s = ystb_urai(d)
-        except ValueError as ex:
+        except (ValueError, struct.error, IndexError) as ex:
             lewati_berkas(pr, rel, ex, data=d)
             continue
         for p, _l, isi, mentah in ystb_titik(s):
@@ -294,7 +298,7 @@ def yu_inject(pr, entries, lap):
             continue
         try:
             s = ystb_urai(d)
-        except ValueError:
+        except (ValueError, struct.error, IndexError):
             continue
         ganti = {}
         for pos, _l, isi, _m in ystb_titik(s):

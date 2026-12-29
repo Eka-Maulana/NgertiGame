@@ -155,13 +155,20 @@ def _dekode_teks(raw):
         try:
             return raw.decode("utf-8"), "utf-8", bom
         except UnicodeDecodeError:
-            pass
+            t = raw.decode("utf-8", "surrogateescape")       # UTF-8 dengan sedikit byte rusak tetap UTF-8
+            rusak = len(re.findall("[\udc80-\udcff]", t))
+            if bom or rusak * 50 < sum(1 for c in t if c > "\x7f"):
+                return t, "utf-8", bom
     return raw.decode(enc_vn(), "surrogateescape"), enc_vn(), bom
 
 
 def _enkode_teks(teks, enc, bom):
     if enc != "utf-8":
-        return teks.encode(enc, "surrogateescape")
+        try:
+            return teks.encode(enc, "surrogateescape")
+        except UnicodeEncodeError:                           # é, ñ, — dan sejenisnya tidak ada di enkoding ini: pakai padanannya
+            return b"".join(x.encode(enc, "surrogateescape") if re.match("[\udc80-\udcff]", x) else teks_sjis_aman(x, enc).encode(enc, "replace")
+                            for x in re.split("([\udc80-\udcff]+)", teks) if x)
     return (b"\xef\xbb\xbf" if bom else b"") + teks.encode("utf-8", "surrogateescape")
 
 

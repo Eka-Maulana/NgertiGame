@@ -259,11 +259,17 @@ def sp_sumber(pr):
     return out
 
 
+class SpTerkunci(ValueError):
+    """Daftar teks tetap acak sesudah sandi bawaan mesin dibuka: dienkripsi lagi oleh pembuat game."""
+
+
 def _sp_siapkan(s):
     src = s["file"]["script.src"][1]
     tx = sp_teks_buka(s["file"]["text.dat"][1])
     if not tx:
         raise ValueError("TEXT.DAT tidak dikenali")
+    if tampak_acak(tx[0][0x14:0x4014]):
+        raise SpTerkunci("TEXT.DAT")
     label = sp_titik(s["file"].get("point.dat", (None, b""))[1])
     return src, tx, sp_lacak(src, label)
 
@@ -273,6 +279,9 @@ def sp_ekstrak(pr):
     for s in sp_sumber(pr):
         try:
             src, (_pl, _e, ent), lok = _sp_siapkan(s)
+        except SpTerkunci:
+            catat_tak_terbaca(pr, s["rel"].replace("SCRIPT.SRC", "TEXT.DAT"), "terkunci", "isinya acak: dienkripsi pembuat game", "semua dialog")
+            continue
         except Exception as ex:
             lewati_berkas(pr, s["rel"], ex)
             continue
