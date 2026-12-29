@@ -39,7 +39,7 @@ def hx_pindai(d):
             buang_ekor()
             simpan()
             mulai, s = pos, bytearray()
-        elif p1 == 0x53:
+        elif p1 == 0x53 and not (0x81 <= p0 <= 0x9F or 0xE0 <= p0 <= 0xFC):      # "４" dan beberapa kanji memang berakhiran 0x53
             simpan()
             mulai, s = pos, bytearray()
         else:

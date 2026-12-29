@@ -104,6 +104,8 @@ def buat(engine, bhs="ja", a=0, bab=3, enc="cp932", seed=1, varian=None, **op):
             B.K["enc"] = enc
             return spek["baca"](lambda rel: open(os.path.join(gg, rel), "rb").read())
         h = catat(ns)
+        if engine == "HEXENHAUS":
+            h.benar = ["".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else "\u3000" if c == " " else c for c in q) for q in h.benar]
         if varian and varian.get("rusak"):
             h.netral += varian["rusak"]
         if spek.get("lebar"):                               # Circus menyimpan huruf lebar; aplikasi menampilkannya sebagai huruf biasa

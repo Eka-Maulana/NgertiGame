@@ -182,7 +182,7 @@ def jalankan(i):
             h["kunci_utuh"] = all(asli.get(f) == baru.get(f) for f in kunci)
             h["hilang"] = [f for f in asli if f not in baru][:5]
         if "--log" in sys.argv:
-            h["log"] = log.getvalue()[-9000:]
+            h["log"] = log.getvalue() if "--log-utuh" in sys.argv else log.getvalue()[-9000:]
     except Exception as ex:
         h["galat_sim"] = repr(ex)[:300] + traceback.format_exc()[-500:]
     if "--simpan" not in sys.argv:

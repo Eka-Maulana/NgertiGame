@@ -437,6 +437,12 @@ def peta_cakupan_umum(pr, entries):
         pass
     print(f"  Pembacaan menyeluruh: {n_file} file game dibaca, {n_lihat} kalimat terlihat di data mentah; "
           f"{n_lihat - n_belum} sudah ikut diambil, {n_belum} belum (lihat {REL_CAKUPAN}).")
+    if pr.engine in VN_ENGINE:                                 # arsip yang isinya sudah dibuka pembaca engine-nya bukan "tidak terbaca"
+        f_ada = {str(e.get("file") or "").split("/")[0].lower() for e in entries}
+        if pr.engine in ("SIGLUS", "ARTEMIS") and entries:
+            f_ada |= {os.path.basename(x).lower() for x in padat if re.search(r"(?i)(^|[\\/])scene\.pck$|\.pfs(\.\d{3})?$", x)}
+        padat = [x for x in padat if os.path.basename(x).lower() not in f_ada and x.replace(os.sep, "/").lower() not in
+                 {str(e.get("file") or "").rpartition("/")[0].lower() for e in entries}]
     if padat:
         print(f"  [Info] {len(padat)} file terkompresi/terenkripsi tidak bisa dibaca langsung "
               f"(mis. {', '.join(os.path.basename(x) for x in padat[:3])}).")

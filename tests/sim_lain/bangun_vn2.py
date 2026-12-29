@@ -786,6 +786,8 @@ def nx_baca(b, enc=None, nl=0x40):
 
 # ---------------------------------------------------------------- HexenHaus NORI (panjang teks tetap)
 def hx_nori(naskah):
+    lebar = lambda t: "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else "\u3000" if c == " " else c for c in t)      # teks format ini satuan 2 byte
+    naskah = [(j, *[[lebar(y) for y in q] if isinstance(q, list) else lebar(q) if j in "NM" else q for q in x]) for j, *x in naskah]
     isi, nama = bytes(12) + b"_beginrp" + bytes(8), ""
     for j, *x in naskah:
         if j == "N":
@@ -799,12 +801,22 @@ def hx_nori(naskah):
     return b"NORI" + bytes(c ^ 0x53 for c in isi)
 
 
+def _hx_ruas(d):
+    out, a, p = [], 0, 0
+    while p + 1 < len(d):
+        if d[p:p + 2] == b"SS":
+            out.append(d[a:p])
+            a = p + 2
+        p += 2
+    return out + [d[a:]]
+
+
 def hx_baca(b):
     assert b[:4] == b"NORI"
     d = bytes(c ^ 0x53 for c in b[4:])
     out, i = {}, d.index(b"_beginrp") + 16
     out["kepala"] = d[:i].hex()
-    for k, x in enumerate(d[i:].split(b"SS")):
+    for k, x in enumerate(_hx_ruas(d[i:])):
         if x[-2:] == b"\1\2":
             x = x[:-2]
         try:
