@@ -301,6 +301,8 @@ nav#nav button.on .bg{background:var(--ac2)}
 .gbGaya{margin-top:8px;display:flex;flex-direction:column;gap:6px}.gbBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .gbBar>.mut{min-width:84px}.gbSw{width:26px;height:26px;border-radius:50%;border:1px solid var(--ln);padding:0;flex:none}
 .gbSw.on{outline:3px solid var(--ac);outline-offset:1px}.gbHex{width:92px;flex:none;padding:6px 8px;font-size:13px}
+.pgG{padding-top:12px}.pgB{display:flex;gap:8px;border-top:1px solid var(--ln);padding:10px 0;margin-top:6px}.pgB.redup{opacity:.55}.pgB>.no{flex:none;min-width:18px;color:var(--mut)}
+.pgB>.t{flex:1;min-width:0;overflow-wrap:anywhere}.pgA{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:13px;margin-top:4px}.pgK{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.pgK .btn{padding:8px 12px;border-radius:12px;font-size:13px}
 .gbBar .btn.kecil{flex:none;min-width:0;padding:6px 10px}.gbBar .btn.on{border-color:var(--ac);color:var(--ac)}
 .hasilT:before{content:"Hasil terakhir";display:block;font:700 11px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:4px}
 .ist{display:flex;align-items:center;gap:10px;padding:11px 2px;border-top:1px solid var(--ln);cursor:pointer}
@@ -1844,45 +1846,32 @@ function peringkatHtml(d){
   let h='<div class="mut kecil" style="margin-bottom:8px">'+(d.sumber==="terakhir"?'Pilihan terakhir saat cek kualitas':'Disusun sekarang dari key yang terpasang')+' · '+esc(d.waktu||"")+
     (d.butuh?' · cek game ini butuh ±'+Number(d.butuh).toLocaleString("id")+' permintaan':'')+'</div>'+
     '<div class="mut kecil" style="margin-bottom:8px">Urutan: model AI utama ('+esc(d.utama||"")+') didahulukan, lalu model AI lain. Model AI lain diuji dengan bab uji dan menjadi cadangan bila skornya ≥ '+esc(d.ambang==null?"–":d.ambang)+' (paling jauh 10 poin di bawah model AI utama terbaik). Tabel disusun sekali sebelum cek dimulai; selama cek, bila utama gagal langsung turun ke cadangan tanpa menguji ulang.</div>'+
-    '<table class="tbl" style="width:100%;font-size:12.5px;border-collapse:collapse"><tr style="text-align:left"><th>#</th><th>Model</th><th style="padding-left:8px;text-align:right">Uji</th><th style="padding-left:8px;text-align:right">Mutu</th><th style="padding-left:8px;text-align:right">Sisa/hari</th></tr>';
+'<div class="pgT">';
   let grp=null;const n=d.model.filter(bisaUji).length;
   d.model.forEach((b,i)=>{const [pv,m]=nm(b.pid),pr=PERAN_PK[b.peran]||[b.peran||"",""],g=b.peran==="habis"?"h":b.peran==="tidak tersedia"?"t":(b.utama?"u":"l");
-    if(g!==grp){grp=g;h+='<tr><td colspan="5" class="mut kecil" style="padding-top:8px"><b>'+(g==="u"?"AI utama":g==="l"?"AI lain (cadangan bila lolos uji)":g==="t"?"Tidak tersedia saat diuji":"Kuota habis hari ini")+'</b></td></tr>'}
+    if(g!==grp){grp=g;h+='<div class="mut kecil pgG"><b>'+(g==="u"?"AI utama":g==="l"?"AI lain (cadangan bila lolos uji)":g==="t"?"Tidak tersedia saat diuji":"Kuota habis hari ini")+'</b></div>'}
     const kc=b.peran==="dikecualikan";
-    const pd=b.peran==="habis"||kc?';opacity:.55':'',sel=' style="padding:6px 0 0 8px;text-align:right;white-space:nowrap"';
-    h+='<tr style="border-top:1px solid var(--gr,#3334)'+pd+'"><td style="padding-top:6px">'+(i+1)+'</td><td style="padding-top:6px"><b>'+esc(m)+'</b>'+(b.tambah?' <span class="mut kecil">(kamu tambahkan)</span>':'')+'<div class="mut kecil">'+esc(pv)+' · <span'+(pr[1]?' style="color:'+pr[1]+'"':'')+'>'+esc(pr[0])+'</span></div></td><td'+sel+'>'+(b.uji==null?'–':b.uji)+'</td><td'+sel+'>'+b.mutu+'</td><td'+sel+'>'+(b.peran==="habis"?'0':'±'+Number(b.jatah).toLocaleString("id"))+'</td></tr>'+
-      '<tr'+(pd?' style="'+pd.slice(1)+'"':'')+'><td></td><td colspan="4" style="padding:4px 0 8px">'+(b.tambah?'<button class="btn kecil" data-pin="'+esc(b.pid)+'" data-aksi="biasa">Keluarkan dari QC</button> ':bisaTambah(b)?'<button class="btn kecil" data-pin="'+esc(b.pid)+'" data-aksi="tambah">Tambahkan ke QC</button> ':'')+'<button class="btn kecil" data-pin="'+esc(b.pid)+'" data-aksi="'+(kc?'biasa':'kecualikan')+'">'+(kc?'Pakai lagi':'Kecualikan')+'</button>'+(bisaUji(b)?' <button class="btn kecil" data-uji="'+esc(b.pid)+'">'+(b.peran==="tidak tersedia"?'Uji lagi':'Uji')+'</button>':'')+'</td></tr>'});
-  return h+'</table><div class="mut kecil" style="margin-top:8px">Tambahkan ke QC: model ikut daftar walau skornya di bawah ambang (minimal 40); urutannya diatur aplikasi menurut skor, jadi model yang skornya rendah hanya dipakai bila yang lebih bagus tidak bisa atau kuotanya kurang. Kalau belum diuji, diuji saat cek dimulai. Kecualikan: model tidak pernah dipakai untuk cek kualitas. Uji: skor sungguhan dari dialog game ini (1 permintaan, berlaku 3 hari); model yang belum diuji tidak dipakai.</div>'+
+    const tb=(t,a)=>'<button class="btn kecil" data-pin="'+esc(b.pid)+'" data-aksi="'+a+'">'+t+'</button>';
+    h+='<div class="pgB'+(b.peran==="habis"||kc?' redup':'')+'"><span class="no">'+(i+1)+'</span><div class="t"><b>'+esc(m)+'</b>'+
+      '<div class="mut kecil">'+esc(pv)+' · <span'+(pr[1]?' style="color:'+pr[1]+'"':'')+'>'+esc(pr[0])+'</span>'+(b.tambah?' · kamu tambahkan':'')+'</div>'+
+      '<div class="pgA"><span>Skor uji <b>'+(b.uji==null?'–':b.uji)+'</b></span><span>Perkiraan <b>'+b.mutu+'</b></span><span>Sisa hari ini <b>'+(b.peran==="habis"?'0':'±'+Number(b.jatah).toLocaleString("id"))+'</b></span></div>'+
+      '<div class="pgK">'+(bisaUji(b)?'<button class="btn kecil" data-uji="'+esc(b.pid)+'">'+(b.peran==="tidak tersedia"?'Uji lagi':'Uji')+'</button>':'')+
+      (b.tambah?tb('Keluarkan dari QC','biasa'):bisaTambah(b)?tb('Tambahkan ke QC','tambah'):'')+tb(kc?'Pakai lagi':'Kecualikan',kc?'biasa':'kecualikan')+'</div></div></div>'});
+  return h+'</div><div class="mut kecil" style="margin-top:8px">Tambahkan ke QC: model ikut daftar walau skornya di bawah ambang (minimal 40); urutannya diatur aplikasi menurut skor, jadi model yang skornya rendah hanya dipakai bila yang lebih bagus tidak bisa atau kuotanya kurang. Kalau belum diuji, diuji saat cek dimulai. Kecualikan: model tidak pernah dipakai untuk cek kualitas. Uji: skor sungguhan dari dialog game ini (1 permintaan, berlaku 3 hari); model yang belum diuji tidak dipakai.</div>'+
     (n?'<button class="btn lebar" data-ujis="1" style="margin-top:12px">Uji semua yang belum ('+n+' model, ±'+n+' permintaan)</button>':'')+'<button class="btn lebar" data-pks="1" style="margin-top:12px">Susun ulang sekarang</button>';
 }
-/** Uji model pengecek satu per satu (1 permintaan per model). Menutup lembar = berhenti; hasil yang sudah ada tersimpan. */
-let UJI_PK=false;
-async function ujiPengecek(folder,daftar){
-  if(UJI_PK||!daftar.length) return;UJI_PK=true;let henti=false,galat="",ada=0;const hasil=[],nm=p=>p.slice(p.indexOf(":")+1);
-  const stop=()=>{if(henti) return;henti=true;try{oct("uji_pengecek_henti",[])}catch(e){}};
-  lembar("Menguji AI pengecek",'<div data-ujipk="1"><b data-uj="n"></b><div class="mut kecil" data-uj="t" style="margin:4px 0 8px"></div><div style="height:6px;border-radius:3px;background:var(--gr,#3334);overflow:hidden"><i data-uj="b" style="display:block;height:100%;width:0;background:var(--ac)"></i></div><div data-uj="h" class="mut kecil" style="margin-top:10px"></div><button class="btn lebar" data-uj="s" style="margin-top:12px">Hentikan</button></div>');
-  const di=k=>$("lembar").classList.contains("on")?$("lIsi").querySelector('[data-uj="'+k+'"]'):null;
-  di("s").onclick=()=>{di("s").disabled=true;di("s").textContent="Menghentikan…";stop()};
-  for(let i=0;i<daftar.length&&!henti;i++){
-    const p=daftar[i];if(!di("n")){stop();break}
-    di("n").textContent=nm(p);di("b").style.width=Math.round(100*i/daftar.length)+"%";
-    const ket=dt=>{const t=di("t");if(!t){stop();return}t.textContent="Model "+(i+1)+" dari "+daftar.length+(dt>=3?" · menunggu jawaban "+dt+" dtk":"")};ket(0);
-    try{const r=await octLatar("uji_pengecek_satu",[folder,p],ket);if(r.henti){henti=true;break}
-      hasil.push(r);if(r.skor!=null) ada++;
-      const h=di("h");if(h) h.innerHTML=hasil.map(x=>esc(nm(x.pid))+": "+(x.skor!=null?"<b>skor "+x.skor+"</b>":esc(x.sebab||"gagal"))).reverse().join("<br>");
-    }catch(e){galat=e.message;break}
-  }
-  UJI_PK=false;
-  const ringkas=(galat?galat+" ":"")+(hasil.length?hasil.length+" model dicoba, "+ada+" dapat skor"+(ada<hasil.length?", "+(hasil.length-ada)+" tidak tersedia":"")+".":henti&&!galat?"Uji dihentikan.":"");
-  if($("lembar").classList.contains("on")&&$("lIsi").querySelector("[data-ujipk]")) peringkatPengecek(folder,true,ringkas);else if(ringkas) pesan(ringkas);
-}
-function peringkatPengecek(folder,susun,ringkas){
-  lembar("Peringkat AI pengecek",'<div class="mut">Menyusun peringkat…</div>');
+/** Uji model pengecek (1 permintaan per model) sebagai proses biasa: tetap jalan di latar, ada di notifikasi, bisa diantre. */
+function ujiPengecek(folder,daftar){if(daftar.length) jalankan("uji_pengecek",[folder,daftar],"Uji AI pengecek"+(daftar.length>1?" ("+daftar.length+" model)":""))}
+function peringkatPengecek(folder,susun){
+  // disusun ulang dari tabel yang sedang terbuka: isi & posisi gulir dipertahankan, tidak melompat ke atas
+  const L=$("lembar"),buka=()=>L.classList.contains("on")&&!!$("lIsi").querySelector("[data-pks]"),tetap=buka(),y=tetap?L.scrollTop:0,wadah=tetap?$("lIsi").firstElementChild:null;
+  if(!tetap) lembar("Peringkat AI pengecek",'<div class="mut" data-pgm="1">Menyusun peringkat…</div>');
   octLatar("peringkat_pengecek",[folder,!!susun]).then(d=>{
-    lembar("Peringkat AI pengecek",(ringkas?'<div style="margin-bottom:8px"><b>'+esc(ringkas)+'</b></div>':'')+peringkatHtml(d),el=>{const b=el.querySelector("[data-pks]");
+    if(tetap?!buka()||$("lIsi").firstElementChild!==wadah:!L.classList.contains("on")||!$("lIsi").querySelector("[data-pgm]")) return;   // lembar sudah ditutup / diganti
+    lembar("Peringkat AI pengecek",peringkatHtml(d),el=>{L.scrollTop=y;const b=el.querySelector("[data-pks]");
       el.querySelectorAll("[data-uji]").forEach(t=>t.onclick=()=>ujiPengecek(folder,[t.dataset.uji]));
       const us=el.querySelector("[data-ujis]");if(us) us.onclick=async()=>{const l=d.model.filter(bisaUji).map(b=>b.pid);
-        if(await tanya("Uji "+l.length+" model? Memakai ±"+l.length+" permintaan (1 per model, dari kuota model masing-masing). Bisa dihentikan kapan saja; hasil yang sudah ada tetap tersimpan.",{ok:"Uji"})) ujiPengecek(folder,l)};if(b) b.onclick=()=>peringkatPengecek(folder,true);
+        if(await tanya("Uji "+l.length+" model? Memakai ±"+l.length+" permintaan (1 per model, dari kuota model masing-masing). Berjalan di latar belakang: boleh ditinggal, kemajuannya di notifikasi. Hasil yang sudah ada tetap tersimpan bila dihentikan.",{ok:"Uji"})) ujiPengecek(folder,l)};if(b) b.onclick=()=>peringkatPengecek(folder,true);
       el.querySelectorAll("[data-pin]").forEach(t=>t.onclick=()=>{try{oct("atur_pengecek",[t.dataset.pin,t.dataset.aksi])}catch(e){pesan(e.message);return}peringkatPengecek(folder,true)})})
   }).catch(e=>lembar("Peringkat AI pengecek",'<div class="mut">'+esc(e.message)+'</div>'));
 }
@@ -3079,6 +3068,7 @@ function selesai(r){
   if(r.hasil&&r.hasil.folder&&S.tumpuk.length===1&&!S.game){S.game=r.hasil.folder}
   S._hasil=r.hasil;
   if(!r.galat&&r.hasil&&r.hasil.uji&&OCT.ujiMain) bukaUji(r.hasil.uji,r.hasil.folder);
+  if(!r.galat&&r.hasil&&r.hasil.peringkat&&(layarAktif()==="sProses"||($("lembar").classList.contains("on")&&$("lIsi").querySelector("[data-pks]")))) peringkatPengecek(r.hasil.folder,true);
   const brk=r.hasil&&r.hasil.berkas;$("pBagi").style.display=brk&&!r.galat?"":"none";
   if(brk) $("pBagi").onclick=()=>{const g=OCT.bagikan(brk);if(g) pesan(g)};
   if(layarAktif()==="sProses"){
