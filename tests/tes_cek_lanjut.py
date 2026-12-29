@@ -215,36 +215,65 @@ bab, tanam = P.buat_bab_uji(P.muat_entries(pr)["entries"], P.pola_engine(pr))
 P.panggil_ai = ai_uji
 t5 = {b["pid"]: b["peran"] for b in A.peringkat_pengecek(folder, True)["model"]}
 assert t5["gemini:gemini-3.8-flash"] == "dipakai" and t5["gemini:gemini-3.5-flash-lite"] == "belum diuji", t5
-r5 = A.uji_pengecek_satu(folder, "gemini:gemini-3.5-flash-lite")
-assert r5["skor"] is not None and 85 <= r5["skor"] <= 95 and r5["tanam"] == len(tanam), r5
-r6 = A.uji_pengecek_satu(folder, "groq:openai/gpt-oss-120b")
-assert r6["skor"] is None and r6["sebab"], r6
+
+
+def uji_latar(*pid, henti=None):
+    """Lewat jalur proses yang sama dengan aplikasi: mulai -> thread sendiri -> selesai (tidak bergantung layar)."""
+    P.BERHENTI, kol = threading.Event(), P.KOLAM
+    asli_kolam, P.ambil_kolam = P.ambil_kolam, lambda: setattr(P, "KOLAM", kol) or kol
+    try:
+        A.mulai("uji_pengecek", [folder, list(pid)], "Uji AI pengecek")
+        if henti:
+            time.sleep(henti); A.batal()
+        t = time.time()
+        while not A.K.selesai and time.time() - t < 15:
+            time.sleep(.05)
+        A.K.diambil.set()
+        assert A.K.selesai, "proses tidak selesai"
+        return A.K.hasil, A.K.galat, "".join(map(str, A.K.keluaran))
+    finally:
+        P.ambil_kolam, P.KOLAM = asli_kolam, kol
+
+
+h5, g5, o5 = uji_latar("gemini:gemini-3.5-flash-lite", "groq:openai/gpt-oss-120b")
+assert not g5 and h5 == {"folder": folder, "peringkat": True}, (h5, g5, o5[-600:])
+skor5 = P.uji_tersimpan(pr)["gemini:gemini-3.5-flash-lite"]
+assert 85 <= skor5 <= 95 and n_ai == ["gemini:gemini-3.5-flash-lite", "groq:openai/gpt-oss-120b"], (skor5, n_ai)
+assert f"gemini-3.5-flash-lite: skor {skor5}" in o5 and "gpt-oss-120b: tidak bisa diuji" in o5 and "2 model dicoba, 1 dapat skor, 1 tidak" in o5, o5
 t5 = {b["pid"]: b["peran"] for b in A.peringkat_pengecek(folder, True)["model"]}
 assert t5["gemini:gemini-3.5-flash-lite"] == "cadangan" and t5["groq:openai/gpt-oss-120b"] == "tidak tersedia", t5
-# dihentikan: cepat, tidak dicatat gagal, dan uji berikutnya tetap bisa jalan
-threading.Timer(0.3, A.uji_pengecek_henti).start()
-t0 = time.time()
-r7 = A.uji_pengecek_satu(folder, "gemini:gemini-3.6-flash")
-assert r7.get("henti") and time.time() - t0 < 3 and "gemini:gemini-3.6-flash" not in P.uji_baru_gagal(pr), r7
-assert A.uji_pengecek_satu(folder, "gemini:gemini-3.5-flash-lite")["skor"] == r5["skor"]
-assert set(P.uji_tersimpan(pr)) == {"gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite"}
-# proses lain sedang berjalan: ditolak dengan pesan jelas, proses itu tidak ikut terhenti
-A.K.selesai = False
-try:
-    A.uji_pengecek_satu(folder, "gemini:gemini-3.5-flash-lite")
-    raise AssertionError("seharusnya ditolak")
-except ValueError as e:
-    assert "proses" in str(e)
-finally:
-    assert not A.uji_pengecek_henti() and not P.BERHENTI.is_set()
-    A.K.selesai = True
+# dihentikan di tengah: skor yang sudah ada tetap tersimpan, tidak dicatat gagal, dan bisa dilanjutkan (yang berskor dilewati)
+P.simpan_json(P._file_uji(pr), {k: v for k, v in P.baca_json(P._file_uji(pr)).items() if "lite" not in k})
+n_ai.clear(); t0 = time.time()
+h5, g5, o5 = uji_latar("gemini:gemini-3.5-flash-lite", "gemini:gemini-3.6-flash", "groq:openai/gpt-oss-120b", henti=1.0)
+assert g5 == "dibatalkan" and time.time() - t0 < 6 and n_ai == ["gemini:gemini-3.5-flash-lite", "gemini:gemini-3.6-flash"], (g5, n_ai)
+assert set(P.uji_tersimpan(pr)) == {"gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite"} and "gemini:gemini-3.6-flash" not in P.uji_baru_gagal(pr)
+th = A._baca_terhenti().get(folder, {}).get("uji_pengecek")
+assert th and th["status"] != "berjalan" and th["mode"] == "lanjut", th
+n_ai.clear()
+uji_latar("gemini:gemini-3.5-flash-lite", "groq:openai/gpt-oss-120b")
+assert n_ai == ["groq:openai/gpt-oss-120b"], n_ai
+P.BERHENTI = threading.Event()
 # model yang diuji lewat tombol ikut dipakai cek kualitas tanpa diuji lagi
 n0 = len(n_ai)
 P.uji_pengecek = asli_uji
 with contextlib.redirect_stdout(io.StringIO()):
     pl, sk, _ps = P.pilih_pengecek(pr, P.muat_entries(pr)["entries"], P.pola_engine(pr), 10, "Jepang")
 assert "gemini:gemini-3.5-flash-lite" in sk and "gemini:gemini-3.5-flash-lite" not in n_ai[n0:], (sk, n_ai[n0:])
-ok("tombol Uji: 1 permintaan per model, langsung tersimpan & masuk tabel, bisa dihentikan, tidak bentrok proses lain")
+ok("tombol Uji: berjalan sebagai proses latar, 1 permintaan per model, langsung tersimpan, bisa dihentikan & dilanjutkan")
+# pengguna hanya menguji dua model Lite (skor 75): model teratas AI utama yang belum diuji tetap diuji saat QC dimulai,
+# bukan langsung memakai Lite sebagai utama
+P.KOLAM = kolam("gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite", "gemini:gemini-3.1-flash-lite")
+diuji_ = []
+P.uji_pengecek = lambda pr_, e_, p_, k_, b_: (diuji_.extend(k_), {p: 75 if "lite" in p else 93 for p in k_})[1]
+for bagus, harus in ((75, True), (97, False)):
+    P.simpan_json(P._file_uji(pr), {f"gemini:gemini-{v}-flash-lite": {"skor": bagus, "waktu": time.time()} for v in ("3.5", "3.1")})
+    diuji_.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        pl, sk, _ps = P.pilih_pengecek(pr, P.muat_entries(pr)["entries"], P.pola_engine(pr), 10, "Jepang")
+    assert ("gemini:gemini-3.8-flash" in diuji_) == harus and (not harus or pl[0] == "gemini:gemini-3.8-flash"), (bagus, diuji_, pl)
+P.uji_pengecek = asli_uji
+ok("model teratas AI utama yang belum diuji ikut diuji di awal bila semua yang berskor lebih rendah dari perkiraannya")
 
 # 5c) cek selektif: sampel 20% benar-benar 20% (dulu 80-99% game ikut terbaca), letaknya tetap, yang sudah dicek dihitung
 P.CEK_SAMPEL_MIN = 0.2

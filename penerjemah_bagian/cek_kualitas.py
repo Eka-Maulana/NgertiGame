@@ -695,10 +695,14 @@ def pilih_pengecek(pr, es, pola, butuh, bahasa, batch=False):
     punya = {p: v for p, v in uji_tersimpan(pr).items() if p in urut}
     if sum(1 for p in _lolos(punya) if jatah_model(p) > 0) >= 2:
         # tabel yang masih berlaku sudah punya utama + cadangan: hanya penyedia yang belum pernah dinilai (key baru) dan
-        # model yang baru ditambahkan pengguna yang diuji
+        # model yang baru ditambahkan pengguna yang diuji, ditambah model teratas AI utama yang belum pernah diuji padahal
+        # diperkirakan lebih bagus daripada semua yang sudah punya skor (mis. pengguna baru menguji dua model Lite)
+        top = max(punya.values())
         kenal = {p.split(":", 1)[0] for p in list(punya) + list(baru_gagal)}
         calon = list(punya) + [p for p in calon if p not in punya and (p.split(":", 1)[0] not in kenal
-                                                                      or p in pengecek_tambah())]
+                                                                      or p in pengecek_tambah()
+                                                                      or (p.split(":", 1)[0] == penyedia_utama()
+                                                                          and skor_tabel(p.split(":", 1)[1]) > top))]
     calon += [p for p in punya if p not in calon]        # sudah punya skor (mis. diuji lewat tombol Uji): ikut tabel
     skor = uji_pengecek(pr, es, pola, calon, bahasa)
     # calon yang tidak tersedia (kuota habis, sibuk, key ditolak) diganti calon berikutnya, satu per satu, sampai tabel

@@ -179,7 +179,7 @@ print("  ok: asisten perbaikan: ikon mengambang (geser, tempel pinggir, tekan la
 # tabel peringkat AI pengecek: tombol Uji per model + Uji semua yang belum (konfirmasi jumlah permintaan, bisa dihentikan)
 assert "statusKey(pakai[i],jenis)" in html and '" model habis"' in html      # key yang satu modelnya habis bukan "key habis"
 assert "Sematkan" not in html and "Tambahkan ke QC" in html and "Keluarkan dari QC" in html
-for k in ("data-uji=", "data-ujis=", "function ujiPengecek", 'octLatar("uji_pengecek_satu",[folder,p],ket)', '"uji_pengecek_henti"', "(1 per model"):
+for k in ("data-uji=", "data-ujis=", 'jalankan("uji_pengecek",[folder,daftar]', 'class="pgB', "(1 per model"):
     assert k in html, k
 print("  ok: peringkat AI pengecek: tombol Uji dan Uji semua yang belum")
 print("LULUS")
