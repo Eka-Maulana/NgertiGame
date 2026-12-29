@@ -55,6 +55,7 @@ BAGIAN = (
     "penerjemahan",
     "renpy",
     "kirikiri",
+    "kag_isi",
     "vn_umum",
     "vn_nscripter",
     "vn_artemis",

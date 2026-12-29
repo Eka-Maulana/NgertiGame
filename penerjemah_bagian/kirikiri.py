@@ -7,16 +7,71 @@
 XP3_MAGIC = b"XP3\r\n \n\x1a\x8b\x67\x01"
 
 
+def xp3_dalam_exe(f):
+    """Arsip XP3 yang ditempel di belakang exe game (KiriKiri Releaser) -> posisi awalnya, atau None."""
+    f.seek(0)
+    if f.read(2) != b"MZ":
+        return None
+    f.seek(0, 2)
+    ukuran, pos, sisa = f.tell(), 0, b""
+    f.seek(0)
+    while pos < ukuran:
+        b = f.read(4 << 20)
+        if not b:
+            return None
+        g, i = sisa + b, -1
+        while True:
+            i = g.find(XP3_MAGIC, i + 1)
+            if i < 0:
+                break
+            p = pos - len(sisa) + i
+            if p % 16 == 0 and i + 19 <= len(g) and 0 < struct.unpack_from("<Q", g, i + 11)[0] < ukuran - p:
+                return p
+        pos, sisa = pos + len(b), g[-32:]
+    return None
+
+
+def kiri_exe_berisi(folder):
+    """Exe di folder game yang memuat arsip XP3 (hasil dicatat per ukuran dan waktu ubah)."""
+    out = []
+    try:
+        isi = sorted(os.listdir(folder))
+    except OSError:
+        return out
+    for f in isi:
+        p = os.path.join(folder, f)
+        if not f.lower().endswith(".exe") or not os.path.isfile(p):
+            continue
+        st = os.stat(p)
+        k = (p, st.st_size, st.st_mtime_ns)
+        if k not in _XP3_EXE:
+            try:
+                with open(p, "rb") as fh:
+                    _XP3_EXE[k] = xp3_dalam_exe(fh) is not None
+            except OSError:
+                _XP3_EXE[k] = False
+        if _XP3_EXE[k]:
+            out.append(f)
+    return out
+
+
+_XP3_EXE = {}
+
+
 def xp3_indeks(f, adler=None):
     """-> {nama: (segmen, protected)}. adler (dict, opsional) diisi {nama: nilai adlr di indeks}: game yang
     menyamarkan isi arsip per file sering menurunkan kuncinya dari nilai ini."""
     f.seek(0)
+    dasar = 0
     if f.read(11) != XP3_MAGIC:
-        raise ValueError("bukan arsip XP3")
+        dasar = xp3_dalam_exe(f)
+        if dasar is None:
+            raise ValueError("bukan arsip XP3")
+        f.seek(dasar + 11)
     off = struct.unpack("<Q", f.read(8))[0]
     if off == 0x17:
         _ver, _flag, _tsize, off = struct.unpack("<IBQQ", f.read(21))
-    f.seek(off)
+    f.seek(dasar + off)
     flag = f.read(1)[0]
     if flag & 7 == 1:
         csize, _rsize = struct.unpack("<QQ", f.read(16))
@@ -41,7 +96,8 @@ def xp3_indeks(f, adler=None):
                 prot = bool(fl & 0x80000000)
             elif t2 == b"segm":
                 for i in range(0, len(c2) - 27, 28):
-                    segs.append(struct.unpack("<IQQQ", c2[i:i + 28]))
+                    fl, o, osz, asz = struct.unpack("<IQQQ", c2[i:i + 28])
+                    segs.append((fl, dasar + o, osz, asz))
             elif t2 == b"adlr" and len(c2) >= 4 and adler is not None:
                 adler["_"] = struct.unpack("<I", c2[:4])[0]
         if nama:
@@ -149,6 +205,23 @@ def _ks_masuk_akal(b):
         if t and kontrol <= len(t) * 0.01 and re.search(r"[\[@*;]", t) and sum(c.isalpha() for c in t) >= len(t) * 0.2:
             return True
     return False
+
+
+def _ks_acak(b):
+    """Skrip .ks yang byte-nya bukan teks dalam sandi huruf apa pun yang dipakai KiriKiri: dienkripsi (atau rusak)."""
+    if len(b) < 32 or _ks_masuk_akal(b):
+        return False
+    if tampak_acak(b[:65536]):
+        return True
+    c = b[:4096]
+    if c[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        t = c[2:len(c) // 2 * 2].decode("utf-16-le" if c[:1] == b"\xff" else "utf-16-be", "replace")
+    else:
+        t = c.decode("cp932", "replace")
+        if "\ufffd" in t:
+            u = c.decode("utf-8", "replace")
+            t = u if u.count("\ufffd") < t.count("\ufffd") else t
+    return sum(1 for x in t if x == "\ufffd" or ord(x) < 32 and x not in "\r\n\t") > len(t) * 0.08
 
 
 def kiri_coba_buka(data):
@@ -399,11 +472,12 @@ def kiri_sumber(pr):
     abaikan = set(kiri_patch_luar(pr)) if kiri_baca_pilihan_sumber(pr) == "asli" else set()
     rantai = set(_rantai_patch(pr)[0])
     abaikan |= {f for f in kiri_patch_luar(pr) if f not in rantai}     # sesudah celah nomor: tidak dimuat game
-    xp3 = sorted((f for f in os.listdir(pr.root) if f.lower().endswith(".xp3")), key=_urut_xp3)
+    xp3 = kiri_exe_berisi(pr.root) + sorted((f for f in os.listdir(pr.root) if f.lower().endswith(".xp3")), key=_urut_xp3)
     for f in xp3:
         p = os.path.join(pr.root, f)
         if os.path.abspath(p) in dibuat or f in abaikan:
             continue
+        acak = []
         try:
             with open(p, "rb") as fh:
                 adl = {}
@@ -421,23 +495,37 @@ def kiri_sumber(pr):
                             buka = kiri_coba_buka(isi)
                             if buka is None:
                                 terenkripsi += 1
+                                acak.append(nama)
                                 continue
                             isi, kunci = buka
                             if kunci is not None:
                                 kunci_xor[nama] = kunci
                                 dibuka_xor += 1
+                        elif _ks_acak(isi):
+                            terenkripsi += 1
+                            acak.append(nama)
+                            continue
                         os.makedirs(os.path.dirname(dst), exist_ok=True)
                         with open(dst, "wb") as g:
                             g.write(isi)
                     hasil[nama.lower()] = (nama, dst)
         except Exception as e:
-            print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
+            catat_gagal(pr, f, p, "skrip dan teks di arsip itu", e)
+        if acak:
+            catat_tak_terbaca(pr, f, "terkunci", f"{len(acak)} skrip di dalamnya dienkripsi pembuat game (mis. "
+                              + ", ".join(sorted(acak)[:3]) + ")", "dialog di skrip itu")
     for r, ds, fs in os.walk(pr.root):
         for f in fs:
             if f.lower().endswith((".ks", ".scn") + eks_ks_lain()):
                 full = os.path.join(r, f)
                 if os.path.abspath(full) in dibuat:
                     continue
+                if not f.lower().endswith(".scn"):
+                    with open(full, "rb") as fh:
+                        awal = fh.read(65536)
+                    if awal[:2] != b"\xfe\xfe" and _ks_acak(awal):
+                        catat_tak_terbaca(pr, os.path.relpath(full, pr.root).replace("\\", "/"), "terkunci", "isi skripnya acak seluruhnya: dienkripsi pembuat game", "dialog di skrip itu")
+                        continue
                 rel = os.path.relpath(full, pr.root).replace("\\", "/")
                 hasil[rel.lower()] = (rel, pr.cadangkan(full))
     if kunci_xor:
@@ -450,15 +538,17 @@ def kiri_sumber(pr):
     if dibuka_xor:
         print(f"  [Info] {dibuka_xor} skrip XP3 tersamar XOR berhasil dibuka; patch.xp3 akan disamarkan dengan kunci yang sama.")
     if terenkripsi:
-        print(f"[Peringatan] {terenkripsi} file .ks di XP3 terenkripsi khusus (mis. cxdec, kunci beda tiap game) dan "
-              f"dilewati. Bongkar dulu dengan alat khusus (mis. GARbro di PC), taruh hasilnya di folder game, lalu ulangi.")
+        print(f"[Peringatan] {terenkripsi} skrip di XP3 terenkripsi khusus dan dilewati; file lain tetap diambil. "
+              f"Rinciannya ada di ringkasan file terkunci di bawah.")
     return hasil
 
 
 def kiri_ekstrak(pr):
     kiri_pilih_sumber(pr, tanya_lagi=not getattr(pr, "_otomatis", False))
     entries, nama_ada = [], {}
-    for key, (rel, src) in sorted(kiri_sumber(pr).items()):
+    sumber = kiri_sumber(pr)
+    kag_siapkan(pr, [src for key, (_r, src) in sumber.items() if not key.endswith(".scn")])
+    for key, (rel, src) in sorted(sumber.items()):
         if key.endswith(".scn"):
             try:
                 entries += scn_ekstrak_file(rel, _baca(src, "rb"), nama_ada)
@@ -472,7 +562,8 @@ def kiri_ekstrak(pr):
             continue
         pem = pembicara_per_baris(baris)
         lbl = label_per_baris(baris)
-        tag_game = {k: tuple(v) for k, v in (SET.get("asisten_tag_teks") or {}).items()}
+        tag_game = _KAG_GAME["tag"]
+        dipakai = set()
         for it in klasifikasi_ks(baris, hash_nama=False, tag_attr=tag_game, kag=True):
             if it[0] == "attr":
                 _, i, tag, a, k = it
@@ -481,11 +572,15 @@ def kiri_ekstrak(pr):
                     entries.append(entri(rel, f"L{i}@{tag}.{a}.{k}", nilai, "atribut"))
                     entries[-1]["grup"] = f"{rel} {lbl[i]}"
             elif it[0] == "teks":
+                dipakai |= set(range(it[1], it[2] + 1))
                 entries.append(entri(rel, f"L{it[1]}-{it[2]}", "\n".join(baris[it[1]:it[2] + 1]), "dialog"))
                 entries[-1]["grup"] = f"{rel} {lbl[it[1]]}"
                 p_ = next((pem[j] for j in range(it[1], it[2] + 1) if pem[j]), "")   # 【nama】 bisa di baris ke-2
                 if p_:
                     entries[-1]["pembicara"] = p_
+        for i, e in kag_isi_ekstrak(rel, baris, dipakai):
+            e["grup"] = f"{rel} {lbl[i]}"
+            entries.append(e)
     return entries + list(nama_ada.values())
 
 
@@ -897,6 +992,7 @@ def kag_bungkus(entries, sumber, pr=None):
 
 def kiri_inject(pr, entries, lap):
     sumber = kiri_sumber(pr)
+    kag_siapkan(pr, [src for key, (_r, src) in sumber.items() if not key.endswith(".scn")])
     try:
         entries, info = kag_bungkus(entries, sumber, pr)
         if info:                                    # untuk 🖼 Pratinjau dialog di editor (pemisah halaman game)

@@ -4,12 +4,14 @@
 # ==========================================================
 # TYRANOSCRIPT
 # ==========================================================
-TAG_ATTR = {"glink": ("text",), "ptext": ("text",), "mtext": ("text",), "chara_new": ("jname",), "dialog": ("text",)}
+TAG_ATTR = {"glink": ("text",), "ptext": ("text",), "mtext": ("text",), "chara_new": ("jname",), "dialog": ("text", "label_ok", "label_cancel"), "button": ("hint",),
+            "dialog_config_ok": ("text",), "dialog_config_cancel": ("text",)}
 # Isi tag: cara ketat (kutipan berpasangan) dulu; bila kutipnya ganjil (mis. exp="obj[0].Destruction()"" di game
 # KiriKiri), cara longgar: kutip dianggap huruf biasa, kurung siku bersarang satu tingkat tetap dikenali. Tanpa cara
 # longgar, [0] di dalamnya dianggap tag dan sisa perintah ikut diambil sebagai kalimat.
 _ISI_TAG = r"""(?:[^\[\]\n"']|"[^"\n]*"|'[^'\n]*'|\[[^\[\]\n]*\])*|(?:[^\[\]\n]|\[[^\[\]\n]*\])*"""
 RE_TAG = re.compile(r"\[(\w+)(" + _ISI_TAG + r")\]")
+_KAG_GAME = {"tag": {}, "banding": set(), "tampil": set()}         # diisi kag_siapkan (kag_isi.py)
 RE_TAG_AT = re.compile(r"^(\s*@)(\w+)(.*)$")
 RE_AKHIR_P = re.compile(r"\[p(\s[^\]]*)?\]\s*$")
 RE_TUTUP_SCRIPT = re.compile(r"\[(?:endscript|/iscript)\]|^@(?:endscript|/iscript)", re.I)
@@ -32,6 +34,8 @@ def tag_attr_efektif():
         t[str(k).lower()] = tuple(v) if isinstance(v, (list, tuple)) else (str(v),)
     for k, v in (SET.get("asisten_tag_teks") or {}).items():       # tag/macro buatan game yang dikenali Asisten
         t[k] = tuple(dict.fromkeys(t.get(k, ()) + tuple(v)))
+    for k, v in _KAG_GAME["tag"].items():                          # atribut macro yang isinya ditampilkan (kag_isi.py)
+        t[k] = tuple(dict.fromkeys(t.get(k, ()) + tuple(v)))
     return t
 
 
@@ -49,7 +53,7 @@ def RE_ATTR_POLOS(a):
 def attr_teks_ks(nama_tag, a, isi):
     """Isi atribut a di satu tag -> [(k, nilai)]; k angka = berkutip, 'p0' = tanpa kutip (khusus tag dari Asisten)."""
     out = [(str(k), m.group(3)) for k, m in enumerate(RE_ATTR(a).finditer(isi))]
-    if a in (SET.get("asisten_tag_teks") or {}).get(nama_tag, ()):
+    if a in (SET.get("asisten_tag_teks") or {}).get(nama_tag, ()) or a in _KAG_GAME["tag"].get(nama_tag, ()):
         out += [(f"p{k}", m.group(2)) for k, m in enumerate(RE_ATTR_POLOS(a).finditer(isi))]
     return out
 
@@ -218,7 +222,7 @@ def klasifikasi_ks(baris, hash_nama=True, tag_attr=None, kag=False):
                     polos = kk.startswith("p")
                     k = hitung.get((nama_tag, a, polos), 0)
                     hitung[(nama_tag, a, polos)] = k + 1
-                    if _nilai_layak(v) and (not polos or kuat_teks(v)):
+                    if _nilai_layak(v) and (not polos or kuat_teks(v)) and v not in _KAG_GAME["banding"]:
                         item.append(("attr", i, nama_tag, a, f"p{k}" if polos else k))
 
     for i, raw in enumerate(baris):
@@ -257,7 +261,7 @@ def klasifikasi_ks(baris, hash_nama=True, tag_attr=None, kag=False):
             continue
         if s.startswith("#") and hash_nama:
             flush()
-            if HURUF.search(s[1:]):
+            if _nilai_layak(s[1:]):
                 item.append(("nama", i))
             continue
         tanpa_tag = teks_baris_ks(s)
@@ -326,7 +330,8 @@ def nilai_attr_baris(b, tag, a, k):
 
 def tyrano_ekstrak(pr):
     entries = []
-    kunci_chara = set()
+    kunci_chara, nama_polos = set(), {}
+    kag_siapkan(pr)
     tag_attr = tag_attr_efektif()
     for p in tyrano_files(pr):                 # satu kali baca per berkas (dulu dua kali)
         nama = pr.rel(p)
@@ -340,6 +345,8 @@ def tyrano_ekstrak(pr):
                         nm = _ambil_chara_name(isi)
                         if nm:
                             kunci_chara.add(nm)
+                            if JP.search(nm) and not re.search(r"\bjname\s*=", isi):
+                                nama_polos.setdefault(nm, (nama, len(entries)))
         pem = pembicara_per_baris(baris)
         lbl = label_per_baris(baris)
         n0 = len(entries)
@@ -349,21 +356,26 @@ def tyrano_ekstrak(pr):
                 if pem[it[1]]:
                     entries[-1]["pembicara"] = pem[it[1]]
             elif it[0] == "nama":
-                entries.append(entri(nama, f"L{it[1]}#", baris[it[1]].strip()[1:], "nama"))
+                entries.append(entri(nama, f"L{it[1]}#", re.sub(r":[^:]*$", "", baris[it[1]].strip()[1:]), "nama"))
             else:
                 _, i, tag, a, k = it
                 # nilai atribut ke-k (urutan global di baris) pada tag bernama `tag`
                 nilai = nilai_attr_baris(baris[i], tag, a, k)
                 if nilai is not None:
                     entries.append(entri(nama, f"L{i}@{tag}.{a}.{k}", nilai, "atribut"))
+        dipakai = {j for it in klasifikasi_ks(baris, tag_attr=tag_attr) if it[0] == "teks" for j in range(it[1], it[2] + 1)}
+        entries += [e for _, e in sorted(kag_isi_ekstrak(nama, baris, dipakai), key=lambda x: x[0])]
+        for i, b in enumerate(baris):              # tokoh tanpa jname: yang tampil adalah name-nya sendiri
+            if nama_polos and "chara_new" in b.lower() and len(tag_di_baris(b)) == 1 and nama_polos.pop(_ambil_chara_name(b), None):
+                entries.append(entri(nama, f"J{i}", _ambil_chara_name(b), "nama"))
         for e in entries[n0:]:
-            m = re.match(r"L(\d+)", e["path"])
+            m = re.match(r"[LSEHJ](\d+)", e["path"])
             if m:
                 e["grup"] = f"{nama} {lbl[int(m.group(1))]}"
     # nama karakter yang merupakan kunci chara_new tidak boleh diterjemahkan (juga bila diikuti ekspresi: "アリス (kaget)")
     hasil = []
     for e in entries:
-        if e.get("kind") == "nama":
+        if e.get("kind") == "nama" and e["path"][0] == "L":
             nm = e["original"].split(":")[0].strip()
             if any(nm == k or nm.startswith((k + " ", k + "（", k + "(")) for k in kunci_chara):
                 continue
@@ -376,14 +388,17 @@ def ks_terapkan(baris, daftar, lap):
     ganti_grup = {}   # awal -> (akhir, [baris baru])
     ganti_nama = {}
     ganti_attr = {}   # i -> {(tag,attr,k): nilai}
+    ganti_isi_kode = {}
     tag_efektif = tag_attr_efektif()
     for e in daftar:
         tl = terjemahan_valid(e, KODE_TYRANO, lap)
         if tl is None:
             continue
         p = e["path"]
-        if p.endswith("#"):
-            ganti_nama[int(p[1:-1])] = tl.replace("\n", " ")
+        if p[0] in "SEHJ":
+            ganti_isi_kode[p] = tl
+        elif p.endswith("#"):
+            ganti_nama[int(p[1:-1])] = re.sub(r":[^:]*$", "", tl.replace("\n", " ")) if ":" in e["original"] else tl.replace("\n", " ")
         elif "@" in p:
             i, sisa = p[1:].split("@")
             tag, a, k = sisa.split(".")
@@ -397,6 +412,12 @@ def ks_terapkan(baris, daftar, lap):
                 continue
             ganti_grup[int(a)] = (int(b), tl.split("\n"))
         lap.dipakai += 1
+    if ganti_isi_kode:
+        baris = list(baris)
+        for p in [x for x in ganti_isi_kode if x[0] == "J"]:
+            i, nm = int(p[1:]), ganti_isi_kode.pop(p).replace("\n", " ").replace('"', "'")
+            baris[i] = re.sub(r"(chara_new\b)", lambda m: f'{m.group(1)} jname="{nm}"', baris[i], count=1, flags=re.I)
+        kag_isi_terapkan(baris, ganti_isi_kode)
     hasil, i = [], 0
     while i < len(baris):
         if i in ganti_grup:
@@ -464,6 +485,7 @@ def tyrano_inject(pr, entries, lap):
     per_file = {}
     for e in entries:
         per_file.setdefault(e["file"], []).append(e)
+    kag_siapkan(pr)
     n_file = n_ubah = 0
     for nama, daftar in per_file.items():
         tujuan = os.path.join(pr.root, nama)

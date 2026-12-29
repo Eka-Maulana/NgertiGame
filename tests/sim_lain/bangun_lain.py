@@ -556,6 +556,7 @@ init python:
             self.sesudah(d)
 
         def periksa(g2, peta, tl_benar):
+            tl_benar = {k for k in tl_benar if k not in self.c.netral}
             h = {"tl": len(tl_benar), "masuk": 0, "rusak": []}
             try:
                 x = self.jalankan(g2, {k: sorted(v) for k, v in peta.items()})
@@ -590,8 +591,9 @@ init python:
     @staticmethod
     def _sama(tampil, kunci):
         """Teks tampil berasal dari kunci ini? [..] sudah terisi nilainya, {..} hilang."""
-        pola = re.escape(re.sub(r"\{[^{}]*\}", "", kunci).replace("[[", "\x01").replace("%%", "%"))
-        pola = re.sub(r"\\\[.*?\\\]", ".*?", pola).replace("\x01", r"\[")
+        k = re.sub(r"\{[^{}]*\}", "", kunci).replace("[[", "\x01").replace("%%", "%")
+        k = re.sub(r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]", "\x02", k)
+        pola = re.escape(k).replace("\x02", ".*?").replace("\x01", r"\[")
         return re.fullmatch(pola, tampil, re.S) is not None
 
     def jalankan(self, g, peta, cek=True):
@@ -624,3 +626,175 @@ init python:
                         shutil.copy(p, os.path.join(g, os.path.relpath(p, g2)))
         finally:
             shutil.rmtree(t, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- KAG: TyranoScript dan KiriKiri
+_TAG_JEDA = re.compile(r"\[(?:r|l|p|cm|er|lr|pcm|np|plc|wp)\]|\[(?:pg|page|lr)\s*\]|^\s*_", re.I | re.M)
+
+
+def kag_polos(t):
+    return _TAG_JEDA.sub("", t).replace("？", "?").replace("！", "!").replace('"', "").replace("'", "")
+
+
+def kag_blok(nama, teks, out):
+    """Satu file .ks -> blok teks di antara baris struktur. Baris struktur (label, komentar, @tag, #nama) masuk sendiri-sendiri."""
+    kum, n, skrip, komen = [], 0, None, False
+
+    def tutup():
+        nonlocal n, kum
+        if kum:
+            out[f"{nama}/{n}"] = "\n".join(kum)
+            n += 1
+            kum = []
+    for b in teks.replace("\r\n", "\n").split("\n"):
+        s = b.strip()
+        if skrip is not None:
+            skrip.append(b)
+            if re.search(r"\[?@?end(script|html)\]?", s, re.I):
+                out[f"{nama}/{n}"] = "\n".join(skrip)
+                n, skrip = n + 1, None
+            continue
+        if komen or s.startswith("/*"):
+            komen = "*/" not in s
+            out[f"{nama}/{n}"] = "K " + b
+            n += 1
+            continue
+        if re.match(r"(\[|@)(iscript|html)\b", s, re.I):
+            tutup()
+            skrip = [b]
+            continue
+        if not s:
+            continue
+        if s[0] in ";*@#":
+            tutup()
+            out[f"{nama}/{n}"] = b
+            n += 1
+        else:
+            kum.append(b)
+    tutup()
+
+
+def teks_buka(b):
+    for bom, e in ((b"\xff\xfe", "utf-16-le"), (b"\xef\xbb\xbf", "utf-8")):
+        if b.startswith(bom):
+            return b[len(bom):].decode(e)
+    for e in ("utf-8", "cp932"):
+        try:
+            return b.decode(e)
+        except UnicodeDecodeError:
+            pass
+    return b.decode("latin-1")
+
+
+def xp3_buat(path, files, indeks="zlib", kompres=(), lanjut=False, awal=b"", potong=0):
+    """XP3 ditulis di sini sendiri. indeks: zlib|polos; lanjut: kepala KrkrZ (0x17 + penunjuk 0x80); potong: isi dibagi beberapa segmen."""
+    magic = b"XP3\r\n \n\x1a\x8bg\x01"
+    kep = magic + (struct.pack("<QI", 0x17, 1) + b"\x80" + struct.pack("<Q", 0) if lanjut else b"")
+    badan = bytearray(kep + bytes(8))
+    entri = b""
+    for nm, b in files.items():
+        seg = b""
+        bag = [b[i:i + potong] for i in range(0, len(b), potong)] if potong and len(b) > potong else [b]
+        tot = 0
+        for x in bag:
+            c = zlib.compress(x) if kompres is True or nm in (kompres or ()) else x
+            seg += struct.pack("<IQQQ", 1 if c is not x else 0, len(badan), len(x), len(c))
+            badan += c
+            tot += len(c)
+        n16 = nm.encode("utf-16-le")
+        info = struct.pack("<IQQH", 0, len(b), tot, len(nm)) + n16 + b"\0\0"
+        ch = lambda k, d: k + struct.pack("<Q", len(d)) + d
+        isi = ch(b"info", info) + ch(b"segm", seg) + ch(b"adlr", struct.pack("<I", zlib.adler32(b)))
+        entri += ch(b"File", isi)
+    pos = len(badan)
+    if indeks == "zlib":
+        c = zlib.compress(entri)
+        badan += b"\x01" + struct.pack("<QQ", len(c), len(entri)) + c
+    else:
+        badan += b"\x00" + struct.pack("<Q", len(entri)) + entri
+    struct.pack_into("<Q", badan, len(kep) if lanjut else 11, pos)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(awal + bytes(badan))
+
+
+def xp3_isi(path):
+    b = open(path, "rb").read()
+    d0 = b.find(b"XP3\r\n \n\x1a\x8bg\x01")
+    if d0 < 0:
+        return {}
+    p = d0 + struct.unpack_from("<Q", b, d0 + 11)[0]
+    out = {}
+    while True:
+        fl = b[p]
+        if fl & 7 == 1:
+            c, _ = struct.unpack_from("<QQ", b, p + 1)
+            ix, akhir = zlib.decompress(b[p + 17:p + 17 + c]), p + 17 + c
+        else:
+            n = struct.unpack_from("<Q", b, p + 1)[0]
+            ix, akhir = b[p + 9:p + 9 + n] if not fl & 0x80 else b"", p + 9 + (0 if fl & 0x80 else n)
+        i = 0
+        while i + 12 <= len(ix):
+            n = struct.unpack_from("<Q", ix, i + 4)[0]
+            f, j, nm, segs = ix[i + 12:i + 12 + n], 0, "", []
+            while ix[i:i + 4] == b"File" and j + 12 <= len(f):
+                m = struct.unpack_from("<Q", f, j + 4)[0]
+                d = f[j + 12:j + 12 + m]
+                if f[j:j + 4] == b"info":
+                    nm = d[22:22 + 2 * struct.unpack_from("<H", d, 20)[0]].decode("utf-16-le")
+                elif f[j:j + 4] == b"segm":
+                    segs = [struct.unpack_from("<IQQQ", d, k) for k in range(0, m, 28)]
+                j += 12 + m
+            if nm:
+                out[nm.replace("\\", "/")] = b"".join(zlib.decompress(b[d0 + o:d0 + o + c]) if fl2 & 7 else b[d0 + o:d0 + o + c] for fl2, o, _, c in segs)
+            i += 12 + n
+        if not fl & 0x80:
+            return out
+        p = d0 + struct.unpack_from("<Q", b, akhir if fl & 7 else p + 9)[0]
+
+
+def kag_baca(g, paket=False):
+    """Semua teks game KAG; arsip patch menang atas data.xp3, dicocokkan lewat nama file tanpa folder (seperti KiriKiri)."""
+    if paket:
+        g = buka_kemas(g)
+    out, isi = {}, {}
+    arsip = sorted((f for f in os.listdir(g) if f.lower().endswith((".xp3", ".exe"))), key=lambda f: ("patch" in f.lower(), f.lower()))
+    for f in arsip:
+        try:
+            x = xp3_isi(os.path.join(g, f))
+        except (zlib.error, struct.error):
+            continue
+        for k, b in x.items():
+            isi[k.lower().split("/")[-1]] = b
+    for r, _, fs in os.walk(g):
+        for f in fs:
+            if f.lower().endswith((".ks", ".tjs", ".js", ".csv", ".json", ".txt", ".html")):
+                isi[os.path.relpath(os.path.join(r, f), g).replace(os.sep, "/").lower() if not arsip else f.lower()] = open(os.path.join(r, f), "rb").read()
+    for k, b in sorted(isi.items()):
+        if k.endswith(".ks"):
+            kag_blok(k, teks_buka(b), out)
+        elif k.endswith((".tjs", ".js", ".csv", ".json", ".txt", ".html")):
+            for i, x in enumerate(teks_buka(b).replace("\r\n", "\n").split("\n")):
+                out[f"{k}/{i}"] = x
+    return out
+
+
+class GameKag:
+    def __init__(self):
+        self.c, self.f = Catat(), {}
+
+    def ks(self, nama, isi, benar=(), salah=(), enc="utf-8"):
+        self.f[nama] = isi if isinstance(isi, bytes) else (b"\xff\xfe" + isi.encode("utf-16-le") if enc == "utf-16" else isi.encode(enc))
+        self.c.t(list(benar)), self.c.k(list(salah))
+
+    def hasil(self, g, kemas=None, buat=None, **op):
+        if buat:
+            os.makedirs(g, exist_ok=True)
+            buat(g, self.f)
+        else:
+            for k, v in self.f.items():
+                tulis(g, k, v)
+        if kemas:
+            kemas(g)
+        baca = lambda d: kag_baca(d, bool(kemas))
+        return self.c.hasil(periksa_baca(baca, baca(g), longgar=kag_polos, **op.pop("pr", {})), **op)

@@ -68,6 +68,8 @@ def js_konteks(topeng, a, b):
                         nm = "addText"
                     if nm == "push" and re.search(r"(?i)(text|message|line|log)s?\s*\.\s*push\s*$", kiri[:i]):
                         nm = "addText"
+                    if nm in ("text", "innerText") and re.search(r"\.\s*text\s*$", kiri[:i]):
+                        nm = "addText"                       # $(...).text("...")
                     if re.search(r"(?i)\bconsole\s*\.\s*\w+\s*$|\bnew\s+\w*Error\s*$", kiri[:i]):
                         nm = "log"
                     return "panggil", nm, koma
@@ -83,7 +85,12 @@ def js_konteks(topeng, a, b):
             elif c == ":" and dalam == 0:
                 m = re.search(r"[\"']?([\w$]+)[\"']?\s*$", kiri[:i].replace("\x01", ""))
                 if m and not re.search(r"\?[^?:]*$", kiri[:i]) and re.search(r"[{,]\s*[\"']?[\w$]+[\"']?\s*$", kiri[:i].replace("\x01", "")):
-                    return "isi", m.group(1), 0
+                    nm = m.group(1)
+                    if not jenis_kunci(nm):                  # labels = {yes: "...", no: "..."}: nama wadahnya yang menentukan
+                        w = re.search(r"([\w$]+)\s*[=:]\s*\{[^{}]*$", kiri[:i])
+                        if w and jenis_kunci(re.sub(r"s$", "", w.group(1))) == "tampil":
+                            nm = w.group(1)
+                    return "isi", nm, 0
             elif c == "=" and kiri[i - 1:i] not in ("=", "!", "<", ">") and kiri[i + 1:i + 2] not in ("=", ">"):
                 m = re.search(r"([\w$]+)\s*(?:\[[^\]]*\]\s*)?[+]?$", kiri[:i])
                 if re.search(r"\bTextManager\s*\.\s*[\w$]+\s*$", kiri[:i]):

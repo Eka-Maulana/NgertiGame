@@ -55,7 +55,7 @@ def cek_root(d):
             isi = os.listdir(d)
         except OSError:
             isi = []
-        if any(f.lower().endswith(".xp3") for f in isi) or ci(d, "startup.tjs"):
+        if any(f.lower().endswith(".xp3") for f in isi) or ci(d, "startup.tjs") or kiri_exe_berisi(d):
             return "KIRIKIRI", "", d
     if data:
         try:

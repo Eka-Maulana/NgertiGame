@@ -79,6 +79,22 @@ def catat_tak_terbaca(pr, rel, jenis, alasan, bagian=""):
     d[rel] = (jenis, alasan, bagian)
 
 
+def catat_gagal(pr, rel, sumber, bagian, ex=None):
+    """File yang gagal dibaca pembaca engine-nya: tentukan sendiri terkunci, terkompres, rusak, atau format baru.
+    sumber = path file atau isinya (bytes)."""
+    try:
+        b = bytes(sumber) if isinstance(sumber, (bytes, bytearray)) else contoh_berkas(sumber)
+    except OSError:
+        b = b""
+    jenis, ket = nilai_tak_dikenal(b[:64], b)
+    if jenis not in ("terkunci", "kompres"):
+        rusak = jenis == "kosong" or isinstance(ex, (zlib.error, struct.error, EOFError, IndexError, UnicodeDecodeError))
+        jenis, ket = ("rusak", ket if jenis == "kosong" else "isinya terpotong atau tidak lengkap") if rusak else \
+            ("baru", f"{ket or 'formatnya tidak dikenal'}" + (f" ({str(ex)[:60]})" if ex else ""))
+    catat_tak_terbaca(pr, rel, jenis, ket, bagian)
+    return jenis
+
+
 def daftar_terkunci(pr):
     return {k: v for k, v in (getattr(pr, "tak_terbaca", None) or {}).items() if v[0] == "terkunci"}
 

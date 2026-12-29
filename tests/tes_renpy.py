@@ -48,11 +48,11 @@ print("  ok: .rpy extend, pembicara string, dialog multi-baris")
 
 # ---------- .rpy: teks UI ----------
 ui = {e["original"]: e.get("kind") for e in hasil if e.get("kind") in P.RPY_JENIS_UI}
-harap = {"Eileen": "nama", "Ibu": "nama", "Narator": "nama", "Skor kamu": "menu", "Lanjutkan": "menu",
+harap = {"Eileen": "nama", "Ibu": "nama", "Narator": "nama", "Skor kamu": "menu", "Lanjutkan": "menu", "[nilai] poin": "menu",
          "Simpan": "menu", "Permainan disimpan": "sistem", "Bab baru terbuka": "sistem"}
 for t, k in harap.items():
     assert ui.get(t) == k, (t, k, ui)
-assert "[nilai] poin" not in ui and "gambar/latar.png" not in ui, ui
+assert "gambar/latar.png" not in ui, ui
 assert len([e for e in hasil if e["original"] == "Lanjutkan"]) == 1, "duplikat _() di textbutton"
 print("  ok: .rpy nama Character, notify, _(), text/textbutton (interpolasi & berkas dilewati)")
 
@@ -138,9 +138,8 @@ P.rpyc_kumpulkan(data[1], "script.rpy", hasil_c, set())
 P.rpyc_kumpulkan_ui(data[1], "script.rpy", hasil_c)
 k_c = {e["original"]: e.get("kind") for e in hasil_c}
 assert "Aku menolak." not in k_c, k_c
-for t, k in {"I refuse.": "dialog", "Dengan suara": "dialog", "Halo dari rpyc": "dialog", "Eileen": "nama", "Skor kamu": "menu", "Lanjutkan": "menu", "Tersimpan": "sistem"}.items():
+for t, k in {"I refuse.": "dialog", "Dengan suara": "dialog", "Halo dari rpyc": "dialog", "Eileen": "nama", "Skor kamu": "menu", "Lanjutkan": "menu", "[nilai] poin": "menu", "Tersimpan": "sistem"}.items():
     assert k_c.get(t) == k, (t, k, k_c)
-assert "[nilai] poin" not in k_c, k_c
 print("  ok: .rpyc nama Character, notify, text/textbutton di screen")
 
 # ---------- inject: dialog lewat filter, UI lewat config.replace_text ----------

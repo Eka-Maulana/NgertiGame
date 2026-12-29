@@ -598,7 +598,7 @@ def isi_arsip_engine_mentah(pr, eks):
     dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
     abaikan = set(kiri_patch_luar(pr)) if kiri_baca_pilihan_sumber(pr) == "asli" else set()
     hasil = {}
-    for f in sorted((x for x in os.listdir(pr.root) if x.lower().endswith(".xp3")), key=_urut_xp3):
+    for f in kiri_exe_berisi(pr.root) + sorted((x for x in os.listdir(pr.root) if x.lower().endswith(".xp3")), key=_urut_xp3):
         p = os.path.join(pr.root, f)
         if os.path.abspath(p) in dibuat or f in abaikan:
             continue
