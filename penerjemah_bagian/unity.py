@@ -7,7 +7,7 @@
 #       MonoBehaviour lain yang punya typetree (TextMeshPro m_text, ScriptableObject dialog, dll).
 # IL2CPP: teks yang ditulis langsung di kode ada di global-metadata.dat (tabel string literal) dan ikut diambil
 #         bila berupa kalimat; Inject menulis ulang tabel itu (data baru di ujung file, bagian lain tidak bergeser).
-# TIDAK bisa: teks di kode Mono (Assembly-CSharp.dll) dan global-metadata.dat yang dienkripsi.
+# Mono: string di kode Assembly-CSharp.dll (unity_dotnet.py, unity_il.py). TIDAK bisa: global-metadata.dat yang dienkripsi.
 # Inject: file aset/bundle dibangun ulang dari salinan ASLI lewat UnityPy (kompresi bundle mengikuti asli).
 # ==========================================================
 # Nama tipe .NET di tengah kalimat ("... UnityEngine.UI.Text ...") ikut dijaga seperti tag: disembunyikan dari AI
@@ -1909,7 +1909,8 @@ def mb_entri_bernama(berkas, hasil, paksa=(), lain=None, calon=None):
                 calon.append((f"b/{o}", t, jalur))
             if lain is not None and t.strip() and daun.lower() not in FIELD_LEWATI \
                     and daun.lower().lstrip("_") not in KUNCI_NAMA and mirip_kalimat(t):
-                lain.setdefault(daun, [0, t])[0] += 1
+                if lain.setdefault(daun, [0, t])[1] != t or not lain[daun][0]:       # nilai yang sama terus = penanda, bukan kalimat
+                    lain[daun][0] += 1
             continue
         if not dipaksa and (nilai_bukan_teks(t) or not re.search(r"[^\W\d_]", t) or teks_kode_unity(t)):
             continue
@@ -3494,7 +3495,8 @@ def unity_ekstrak(pr):
                     if jenis_s == "mb":
                         diambil = {json.dumps(j, ensure_ascii=False) for j, *_ in isi}
                         for f_l, t_l in kalimat_field_lain(tree, diambil):
-                            field_lain.setdefault(f_l, [0, t_l])[0] += 1
+                            if field_lain.setdefault(f_l, [0, t_l])[1] != t_l or not field_lain[f_l][0]:
+                                field_lain[f_l][0] += 1
                         calon_j = set()
                         if True:
                             for jalur_c, v_c in calon_tree(tree, diambil, True):

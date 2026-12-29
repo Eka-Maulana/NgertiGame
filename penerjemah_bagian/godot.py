@@ -5,7 +5,7 @@
 # GODOT 3.x / 4.x  (.pck, .pck di dalam .exe, atau file lepas di folder assets APK)
 # Teks: tabel terjemahan bawaan (.translation), scene (.scn/.tscn), resource (.res/.tres), file dialog
 # (Dialogic .dtl/.json, Dialogue Manager .dialogue, Ink .json, JSON lain), skrip .gd teks (string di tr(), properti
-# teks, add_item, kunci kamus teks; string lain dinilai AI pemilah). Skrip terkompilasi (.gdc) tidak disentuh.
+# teks, add_item, kunci kamus teks; string lain dinilai AI pemilah), juga skrip terkompilasi .gdc yang tidak terenkripsi (godot_skrip.py).
 # Inject: file pengganti dimasukkan ke .pck yang dibangun ulang dari salinan ASLI (atau file lepas ditimpa).
 # ==========================================================
 KODE_GODOT = re.compile(r"\[/?[A-Za-z_][^\[\]\n]{0,80}\]|\{\{?[^{}\n]{0,60}\}?\}|%[-+ 0-9.]*[sdifcxXo]|%%|\$\w+")

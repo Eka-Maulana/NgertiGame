@@ -218,6 +218,7 @@ MONO = ("mono", dict(unity=V22), {})
 TREE = ("typetree", dict(unity=V21, typetree=True, mono=False), dict(wadah="bundle"))
 IL2 = ("tanpa-dll", dict(unity=V6, mono=False), dict(wadah="data"))
 ILC = ("il2cpp", dict(unity=V22, il2cpp=True), {})
+ILC5 = [(f"il2cpp-v{v}", dict(unity=V22, il2cpp=True, meta=v), {}) for v in (21, 22, 23)]
 MONO19 = ("mono19", dict(unity=V19), dict(wadah="data"))
 
 # ================================================================ latih
@@ -229,7 +230,7 @@ public class Bab : ScriptableObject { public string idBab; public List<Ucapan> u
 """
 
 
-@unity("latih", "vn-scriptableobject", bentuk=[MONO, TREE, IL2, ILC])
+@unity("latih", "vn-scriptableobject", bentuk=[MONO, TREE, IL2, ILC] + ILC5)
 def _(g):
     g.skrip = CS_VN
     for b in range(3):
@@ -237,7 +238,7 @@ def _(g):
                 for i, t in enumerate(tt("en", b * 14, 14))], cabang=[dict(kalimatPilihan=T(x), tujuanBab=K(f"bab_{b + 1:02d}")) for x in (f"Follow the road {b}", f"Stay here tonight {b}")])
 
 
-@unity("latih", "bark-npc", bentuk=[MONO, TREE, IL2, ILC, MONO19])
+@unity("latih", "bark-npc", bentuk=[MONO, TREE, IL2, ILC, MONO19] + ILC5)
 def _(g):
     g.skrip = PAKAI + """
 public class Penduduk : MonoBehaviour { [SerializeField] private string[] _celoteh; public string pemicuAnim = "Wave"; public UnityEvent saatBicara; public AnimationCurve lenting; [SerializeField] Color warna; public Transform titik; [NonSerialized] public string sementara; public Action<string> cb; public HashSet<int> set; }
@@ -246,7 +247,7 @@ public class Penduduk : MonoBehaviour { [SerializeField] private string[] _celot
         g.objek("Penduduk", f"npc{i}", _celoteh=tt("ja", i * 4, 4), pemicuAnim=K("Wave Left Hand"))
 
 
-@unity("latih", "singleton-generik", bentuk=[MONO, TREE, IL2, ILC])
+@unity("latih", "singleton-generik", bentuk=[MONO, TREE, IL2, ILC] + ILC5)
 def _(g):
     g.skrip = PAKAI + """
 public abstract class Tunggal<T> : MonoBehaviour where T : MonoBehaviour { public static T I; [SerializeField] protected bool tahan; protected string rahasia; }
@@ -384,7 +385,7 @@ def _(g):
 
 
 # ================================================================ sisihan: gaya penulisan lain, dibuat sesudah putaran latihan selesai
-@unity("sisihan", "properti-kamus", bentuk=[MONO, TREE, IL2, ILC])
+@unity("sisihan", "properti-kamus", bentuk=[MONO, TREE, IL2, ILC] + ILC5)
 def _(g):
     g.skrip = PAKAI + """
 [Serializable] public class PasanganSerial<K1, V1> { public List<K1> kunci; public List<V1> nilai; }
@@ -397,7 +398,7 @@ public class Dek : ScriptableObject { [SerializeField] Kartu[] _isi; [SerializeF
             _peta=dict(kunci=[K(f"ui_{x}") for x in ("a", "b", "c")], nilai=tt("en", 110, 3)))
 
 
-@unity("sisihan", "dua-bahasa", bentuk=[MONO, TREE, IL2, ILC])
+@unity("sisihan", "dua-bahasa", bentuk=[MONO, TREE, IL2, ILC] + ILC5)
 def _(g):
     g.skrip = PAKAI + """
 [Serializable] public struct TeksDua { public string ja; public string note; }
@@ -410,7 +411,7 @@ public class Percakapan : ScriptableObject { public List<Simpul> simpul; }
                                              keluar=[dict(naskah=dict(ja=T(x), note=K("")), ke=i + 1, syarat=K("flag.met_mira")) for x in (("行く", "待つ") if i % 4 == 0 else ())]) for i, t in enumerate(v)])
 
 
-@unity("sisihan", "tutorial-menu", bentuk=[MONO19, TREE, IL2, ILC])
+@unity("sisihan", "tutorial-menu", bentuk=[MONO19, TREE, IL2, ILC] + ILC5)
 def _(g):
     g.skrip = PAKAI + """
 public class Panduan : MonoBehaviour { public string body; public string header; public string animTrigger; public KeyCode tombol; public float lama; public string footer; }
@@ -509,7 +510,7 @@ def _(g):
 
 
 # ================================================================ akhir: dibuka sekali sesudah semua putaran selesai
-@unity("akhir", "resep-toko", bentuk=[MONO, TREE, IL2, ILC])
+@unity("akhir", "resep-toko", bentuk=[MONO, TREE, IL2, ILC] + ILC5)
 def _(g):
     g.skrip = PAKAI + """
 [Serializable] public class Bahan { public string name; public string description; public string spriteKey; public int harga; }

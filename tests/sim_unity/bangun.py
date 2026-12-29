@@ -281,8 +281,8 @@ FMT = {2018: 17, 2019: 21, 2020: 22, 2021: 22, 2022: 22, 2023: 22, 6000: 22}
 class Game:
     """skrip: sumber C#; isi ditambah lewat objek()/teks(); bangun() menulis folder game."""
 
-    def __init__(self, unity="2022.3.35f1", skrip="", typetree=False, mono=True, dll=True, il2cpp=False):
-        self.il2cpp = il2cpp
+    def __init__(self, unity="2022.3.35f1", skrip="", typetree=False, mono=True, dll=True, il2cpp=False, meta=31):
+        self.il2cpp, self.meta = il2cpp, meta
         self.unity, self.skrip, self.typetree, self.mono, self.pakai_dll = unity, skrip, typetree, mono, dll
         self.daf, self.ta, self.lepas, self.benar, self.salah, self.netral, self.terkunci = [], [], {}, [], [], [], []
         self.fmt = FMT[int(unity.split(".")[0])]
@@ -405,7 +405,7 @@ class Game:
                     os.symlink(self.dll_path, os.path.join(td, "m", "Assembly-CSharp.dll"))
                 json.dump([akar, asli], open(os.path.join(td, "spek.json"), "w"))
                 r = subprocess.run([sys.executable, os.path.join(SINI_UNITY, "il2cpp.py"), td], capture_output=True, text=True,
-                                   env=dict(os.environ, PENERJEMAH_ROOT=os.path.join(td, "k"), PENERJEMAH_TES="1", PYTHONPATH=os.pathsep.join(sys.path)))
+                                   env=dict(os.environ, PENERJEMAH_ROOT=os.path.join(td, "k"), PENERJEMAH_TES="1", SIM_IL2CPP_VERSI=str(self.meta), PYTHONPATH=os.pathsep.join(sys.path)))
                 if r.returncode:
                     raise RuntimeError("il2cpp.py: " + r.stderr[-600:])
                 md, so = (open(os.path.join(td, x), "rb").read() for x in ("md", "so"))

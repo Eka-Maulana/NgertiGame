@@ -166,8 +166,8 @@ def apk_cek(path):
             hasil["alasan"].append("Isi PCK Godot dienkripsi pembuat game: tidak bisa dibaca tanpa kunci.")
         elif ada(r"(^|/)assets/project\.binary$") or ada(r"(^|/)assets/.*\.pck$"):
             hasil["status"] = "bisa"
-            ket.append("Godot: yang bisa diterjemahkan = tabel terjemahan bawaan, teks scene, resource & file dialog. "
-                       "Teks yang ditulis langsung di skrip (.gd/.gdc) tidak ikut.")
+            ket.append("Godot: yang bisa diterjemahkan = tabel terjemahan bawaan, teks scene, resource, file dialog, "
+                       "dan kalimat di skrip (.gd/.gdc yang tidak terenkripsi).")
         else:
             hasil["alasan"].append("Library Godot ada, tetapi data game (project.binary / .pck) tidak ditemukan "
                                    "(mungkin di asset pack terpisah).")

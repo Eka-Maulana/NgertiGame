@@ -9,7 +9,7 @@ def _rata(b, n=4):
     return b
 
 
-def bangun_il2cpp(P, folder_dll, literal, akar_kelas):
+def bangun_il2cpp(P, folder_dll, literal, akar_kelas, versi=31):
     """-> (metadata, so). akar_kelas: [(assembly, ns, nama)] yang harus ada berikut semua tipe yang dipakainya."""
     jm = P.JenisMono(folder_dll)
     kelas, urut = {}, []                                  # kunci -> KelasTL
@@ -93,7 +93,10 @@ def bangun_il2cpp(P, folder_dll, literal, akar_kelas):
                 inst = taruh(struct.pack("<QQ", len(args), 0))
                 penunjuk(inst + 8, av)
                 ke = taruh(bytes(32))
-                penunjuk(ke, tva((j, T[1], ()) if j == "kelas" else T[:3] + ((),)))
+                if versi < 27:
+                    struct.pack_into("<Q", data, ke - VA, idx[kk])
+                else:
+                    penunjuk(ke, tva((j, T[1], ()) if j == "kelas" else T[:3] + ((),)))
                 penunjuk(ke + 8, inst)
             else:
                 c = kelas.get(kk)
@@ -112,11 +115,15 @@ def bangun_il2cpp(P, folder_dll, literal, akar_kelas):
             tipe_i[a] = len(tipe_va)
             tipe_va.append(a)
         return tipe_i[a]
-    typ, fld, met, atr, atrd = bytearray(), bytearray(), bytearray(), {}, bytearray()
+    typ, fld, met, atr, atrd, atrl = bytearray(), bytearray(), bytearray(), {}, bytearray(), bytearray()
     nf = 0
     metode = {}
     for k in urut:
         if k[0] == "at":
+            if versi < 24:                                  # atribut menunjuk tipe, bukan method
+                metode[k[1]] = ti(("kelas", k, ()))
+                met += struct.pack("<14i", s(".ctor"), idx[k], *[0] * 12)
+                continue
             metode[k[1]] = len(met) // 36
             met += struct.pack("<iiiiiiiIHHHH", s(".ctor"), idx[k], 0, 0, 0, -1, 0x06000001, 0, 0, 0, 0, 0)[:36]
     for i, k in enumerate(urut):
@@ -126,12 +133,23 @@ def bangun_il2cpp(P, folder_dll, literal, akar_kelas):
         lt = ti(("kelas", jm.cari(k[0], ns, luar), ())) if luar and c else -1
         fs = c.field() if c else []
         me = ("kelas", k, ()) if c else ("luar", ns, nm, ()) if k[0] == "luar" else ("lain",)
-        typ += struct.pack("<iiiiiiiIiiiiiiii8HII", s(nm), s("" if luar else ns), ti(me), lt, ti(c.induk) if c else -1, -1, -1, c.flags if c else 1,
+        if versi < 24:                                      # Unity 5: atribut, byref, rgctx, dan (sampai v22) empat indeks pembungkus
+            typ += struct.pack("<10i", s(nm), s("" if luar else ns), -1, ti(me), -1, lt, ti(c.induk) if c else -1, -1, 0, 0) + struct.pack("<i", -1)
+            typ += (struct.pack("<4i", -1, -1, -1, -1) if versi < 23 else b"") + struct.pack("<I", c.flags if c else 1)
+        else:
+            typ += struct.pack("<iiiiiiiI", s(nm), s("" if luar else ns), ti(me), lt, ti(c.induk) if c else -1, -1, -1, c.flags if c else 1)
+        typ += struct.pack("<iiiiiiii8HII",
                            nf, 0, 0, 0, 0, 0, 0, 0, 0, 0, len(fs), 0, 0, 0, 0, 0, (1 if c and c.nilai else 0) | (2 if c and c.enum else 0), 0x02000001 + i)
         for n, fl, T, at in fs:
             tok = 0x04000001 + nf
-            fld += struct.pack("<iiI", s(n), ti(T, fl), tok)
-            if at:
+            if versi < 24:
+                fld += struct.pack("<iiiI", s(n), ti(T, fl), len(atrl) // 8 if at else -1, tok)
+                if at:
+                    atrl += struct.pack("<ii", len(atrd) // 4, len(at))
+                    atrd += b"".join(struct.pack("<i", metode[a]) for a in sorted(at))
+            else:
+                fld += struct.pack("<iiI", s(n), ti(T, fl), tok)
+            if at and versi >= 24:
                 atr.setdefault(img(k), []).append((tok, len(atrd)))
                 atrd += bytes([len(at)]) + b"".join(struct.pack("<I", metode[a]) for a in sorted(at)) + bytes(2 * len(at))
             nf += 1
@@ -140,7 +158,8 @@ def bangun_il2cpp(P, folder_dll, literal, akar_kelas):
     for j, n in enumerate(nama_i):
         jml = sum(img(k) == n for k in urut)
         a = sorted(atr.get(n, []))
-        im += struct.pack("<iiiIiIiIiI", s(n + ".dll"), j, mulai, jml, 0, 0, -1, 1, len(at_t) // 8, len(a))
+        im += struct.pack("<iiiIiIiIiI", s(n + ".dll"), j, mulai, jml, 0, 0, -1, 1, len(at_t) // 8, len(a)) if versi >= 24 else \
+            struct.pack("<iiiIiI", s(n + ".dll"), j, mulai, jml, -1, 1)
         at_t += b"".join(struct.pack("<II", *x) for x in a)
         mulai += jml
     gp = b"".join(struct.pack("<iihhHH", 0, s("T"), 0, 0, n, 0) for n in range(4))
@@ -152,8 +171,10 @@ def bangun_il2cpp(P, folder_dll, literal, akar_kelas):
     asm = b"".join(struct.pack("<iIii", j, 0x20000001 + j, 0, 0) + struct.pack("<iiiIiIiiii8s", s(n), 0, 0, 0, 0, 0, 0, 0, 0, 0, b"")[:48] for j, n in enumerate(nama_i))
     nm = ["lit", "litd", "str", "event", "prop", "method", "pdef", "fdef", "fdat", "fmars", "param", "field", "gpar", "gcon", "gcont", "sarang",
           "iface", "vt", "ioff", "tipe", "image", "asm", "fref", "rasm", "atr", "atrt", "uvc", "uvr", "wrt", "wrs", "exp"]
-    isi = dict(lit=lit, litd=litd, str=st, method=met, field=fld, gpar=gp, gcont=bytes(16), tipe=typ, image=im, asm=asm, atr=atrd, atrt=at_t)
-    md = bytearray(struct.pack("<Ii", 0xFAB11BAF, 31) + bytes(8 * len(nm)))
+    if versi < 24:
+        nm = nm[:20] + ["rgctx", "image", "asm", "mul", "mup", "fref", "rasm", "atr", "atrt"] + ["uvc", "uvr"] * (versi > 21) + ["wrt"] * (versi > 22)
+    isi = dict(lit=lit, litd=litd, str=st, method=met, field=fld, gpar=gp, gcont=bytes(16), tipe=typ, image=im, asm=asm, atr=atrd if versi >= 24 else atrl, atrt=at_t if versi >= 24 else atrd)
+    md = bytearray(struct.pack("<Ii", 0xFAB11BAF, versi) + bytes(8 * len(nm)))
     for i, x in enumerate(nm):
         b = _rata(bytearray(isi.get(x, b"")))
         n = len(isi.get(x, b""))
@@ -184,7 +205,7 @@ def utama(td):
     dll = os.path.join(td, "m", "Assembly-CSharp.dll")
     if os.path.exists(dll):
         lit |= {t for _, t in P.us_heap_baca(P.DotNetPE(open(dll, "rb").read()).heap("#US"))}
-    md, so = bangun_il2cpp(P, os.path.join(td, "m"), sorted(lit), akar)
+    md, so = bangun_il2cpp(P, os.path.join(td, "m"), sorted(lit), akar, int(os.environ.get("SIM_IL2CPP_VERSI", 31)))
     open(os.path.join(td, "md"), "wb").write(md)
     open(os.path.join(td, "so"), "wb").write(so)
 

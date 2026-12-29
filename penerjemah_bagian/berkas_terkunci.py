@@ -205,3 +205,83 @@ def lapor_tak_terbaca(pr, ada_teks=None):
                 f"{k}\t{_KET_JENIS[j]}\t{al}" + (f"\ttidak ikut: {bg}" if bg else "") for k, (j, al, bg) in urut) + "\n")
     except OSError:
         pass
+
+
+# ---------- laporan Pencari Kunci: kenapa sebuah kunci tidak ditemukan
+_SEBAB_KUNCI = {
+    "enkripsi": ("Terenkripsi", "File ini memang dienkripsi pembuat game dan kuncinya tidak tersimpan dalam bentuk yang bisa dibaca di file game. "
+                 "Jalan lain: folder game yang isinya sudah terbuka (versi lain atau rilis tanpa enkripsi), dukungan bahasa atau mod resmi, "
+                 "atau minta file teksnya ke pembuat game."),
+    "format": ("Format belum dikenal", "Isinya tidak acak, jadi kemungkinan besar bukan enkripsi: susunan filenya belum dikenal NgertiGame. "
+               "Kirim catatan masalah dari menu supaya formatnya bisa ditambahkan."),
+    "polos": ("Tidak terenkripsi", "File ini ternyata tidak terenkripsi, jadi tidak ada kunci yang perlu dicari."),
+    "rusak": ("File tidak lengkap", "Salin ulang file ini dari sumbernya, lalu periksa lagi."),
+}
+
+
+def _sebab_isi(p, formal=False):
+    """-> (sebab, keterangan) dari isi file. formal = kepala arsipnya sendiri menyatakan isinya dienkripsi."""
+    try:
+        b = contoh_berkas(p)
+    except OSError:
+        return "rusak", "file tidak bisa dibaca"
+    if formal:
+        return "enkripsi", ""
+    kepala = b[:64]
+    jenis, ket = nilai_tak_dikenal(kepala, b[64:] if len(b) > 4096 else b)
+    if any(kepala.startswith(m) for m, _ in MAGIC_KOMPRES) or kepala.startswith(MAGIC_MEDIA):
+        jenis, ket = nilai_tak_dikenal(kepala, b)
+    return {"terkunci": "enkripsi", "kosong": "rusak", "lain": "format"}.get(jenis, "polos"), ket
+
+
+def _pasang_sebab(h, sebab, ket=""):
+    nama, saran = _SEBAB_KUNCI[sebab]
+    h["sebab"], h["status_nama"] = sebab, nama
+    if sebab == "polos":
+        h["status"] = "polos"
+    awal = "" if sebab in ("format", "polos", "rusak") else h["catatan"].rstrip(". ") + ". " if h["catatan"] else ""
+    h["catatan"] = awal + (ket[:1].upper() + ket[1:] + ". " if ket else "") + saran
+    return h
+
+
+def _arsip_luput(root, engine):
+    """Arsip yang tidak bisa dinilai pemeriksa kunci (jadi dulu tidak disebut sama sekali). -> [(nama engine, path, sebab, keterangan)]"""
+    out = []
+    ks = (".pck",) if engine == "GODOT" else (".pak", ".utoc") if engine == "UNREAL" else ()
+    for p in _jalan(root, lambda f: f.endswith(ks), 200) if ks else ():
+        try:
+            if p.lower().endswith(".pck"):
+                Pck(p)
+            elif p.lower().endswith(".utoc"):
+                if UeToc(p).terkunci:
+                    out.append(("Unreal Engine", p, "enkripsi", "wadah IoStore (.utoc/.ucas) ini dienkripsi"))
+            elif _ue_footer_mentah(p) is None:
+                out.append(("Unreal Engine", p, *_sebab_isi(p)))
+        except (ValueError, struct.error, IndexError, OSError) as ex:
+            s, ket = _sebab_isi(p)
+            if s != "enkripsi":
+                s = "rusak" if s == "rusak" or re.search(r"terpotong|rusak", str(ex)) or isinstance(ex, (struct.error, IndexError)) else "format"
+            out.append(("Godot" if engine == "GODOT" else "Unreal Engine", p, s, str(ex)[:120]))
+    return out
+
+
+def perjelas_hasil_kunci(root, engine, hasil, mendalam=False):
+    """Hasil Pencari Kunci yang gagal diberi sebabnya: terenkripsi, format belum dikenal, ternyata tidak terenkripsi, atau file tidak
+    lengkap. Tidak mencari kunci apa pun; hanya membaca kepala dan contoh isi file."""
+    formal = re.compile(r"(?i)godot|unreal|rpg maker|catsystem|siglus|wolf")          # kepala arsipnya sendiri menandai enkripsi
+    for h in hasil:
+        if h["status"] != "gagal" or not mendalam and "Mode mendalam" in h["catatan"]:
+            continue
+        rel = next((x for x in [*h["file"], *h["sumber"].split(", ")] if x and os.path.isfile(os.path.join(root, *x.split("/")))), None)
+        if h["file"] and not rel or not rel:
+            _pasang_sebab(h, "enkripsi")                   # isi di dalam arsip (skrip XP3): sudah dinilai pemeriksanya
+        else:
+            _pasang_sebab(h, *_sebab_isi(os.path.join(root, *rel.split("/")), bool(formal.search(h["engine"]))))
+    per = {}
+    for nm, p, s, ket in _arsip_luput(root, engine):
+        per.setdefault((nm, s, ket), []).append(os.path.relpath(p, root).replace(os.sep, "/"))
+    if per and any(k[1] != "polos" for k in per):
+        hasil[:] = [h for h in hasil if h["status"] != "polos"]
+    for (nm, s, ket), fs in per.items():
+        hasil.append(_pasang_sebab(_hasil(nm, "Arsip yang tidak terbaca", "", "gagal", fs[0], "", fs), s, ket))
+    return hasil

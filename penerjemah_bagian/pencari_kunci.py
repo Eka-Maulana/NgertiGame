@@ -796,6 +796,9 @@ def cari_kunci(folder, mendalam=False, maju=None):
         except Exception as e:
             catat_galat_diam()
             catatan.append(f"Pemeriksaan gagal: {e}")
+    perjelas_hasil_kunci(root, engine, hasil, mendalam)
+    if hasil and all(h["status"] == "polos" for h in hasil):
+        catatan.append("Tidak ada yang terkunci di sini. Bila ada teks yang tidak terambil, sebabnya bukan kunci: jalankan Ambil teks, lalu lihat Tinjau atau Asisten.")
     if any(h["status"] == "gagal" for h in hasil) and not mendalam and engine in _PK_DALAM:
         catatan.append("Mode mendalam memindai exe game (bisa beberapa menit di HP).")
     return {"engine": engine, "nama_engine": nama, "root": root, "hasil": hasil, "catatan": catatan}

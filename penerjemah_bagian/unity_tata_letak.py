@@ -458,14 +458,14 @@ def _lebar(n):
 
 
 class JenisIl2cpp:
-    """Tipe dari global-metadata.dat (24..108) + tabel tipe di libil2cpp.so / GameAssembly.dll."""
+    """Tipe dari global-metadata.dat (21..108; 21-23 = Unity 5.3-5.6) + tabel tipe di libil2cpp.so / GameAssembly.dll."""
 
     def __init__(self, meta, path_biner, unity=(2022, 3, 0)):
         self.m = m = bytes(meta)
         if m[:4] != b"\xaf\x1b\xb1\xfa":
             raise ValueError("bukan global-metadata.dat")
         self.v = v = struct.unpack_from("<i", m, 4)[0]
-        if not 24 <= v <= 108:
+        if not 21 <= v <= 108:
             raise ValueError(f"metadata IL2CPP versi {v} belum dikenal")
         self.uv = tuple(unity[:3])
         self._k = {}
@@ -535,8 +535,10 @@ class JenisIl2cpp:
         self._i_induk = 2 + (sv <= 24) + 1 + (sv < 27) + 1
         self._i_luar = self._i_induk - 1
         self._i_flag = len(s) - 1 + 1
-        s += F[L["gcont"]] + "I"
-        self._i_field = len(s) - 1
+        s += F[L["gcont"]] + ("4i" if sv < 23 else "") + "I"
+        if sv < 23:                                        # pembungkus delegasi, marshal, ccw, guid
+            self._i_flag += 4
+        self._i_field = self._i_flag + 1
         s += F[L["field"]] + F[L["method"]] + F[L["event"]] + F[L["prop"]] + F[L["sarang"]] + F[L["iface"]] + "i" + F[L["iface"]] + "8HII"
         self.fT = struct.Struct(s)
         self.n_tipe = self.sek["tipe"][1] // self.fT.size
@@ -544,7 +546,7 @@ class JenisIl2cpp:
         self.fM = struct.Struct("<i" + F[L["tipe"]])
         # Il2CppMethodDefinition: hanya ukuran barisnya yang dibutuhkan (nama + tipe pemilik)
         self.uM = 4 + L["tipe"] + L["T"] + (4 if sv >= 31 else 0) + L["param"] + (4 if sv <= 24 else 0) + L["gcont"] + (20 if sv <= 24.15 else 0) + 4 + 8
-        self.fI = struct.Struct("<ii" + F[L["tipe"]] + "I" + F[L["tipe"]] + "I" + F[L["method"]] + "I" + ("iI" if sv >= 24.1 else "") +
+        self.fI = struct.Struct("<ii" + F[L["tipe"]] + "I" + (F[L["tipe"]] + "I" if sv >= 24 else "") + F[L["method"]] + "I" + ("iI" if sv >= 24.1 else "") +
                                 (("iiI" + F[L["tipe"]] + "I") if v >= 108 else ""))
 
     def _uji_kepala(self):
@@ -567,7 +569,7 @@ class JenisIl2cpp:
         b, w, n = self.b, self.b.w, self.n_tipe
         for va in b.cari_kata(n):
             try:
-                if b.kata(va - 2 * w) != n or not b.sah(b.ptr(va - w)) or not b.sah(b.ptr(va + w)):
+                if b.kata(va - 2 * w) != n and self.v > 21 or not b.sah(b.ptr(va - w)) or not b.sah(b.ptr(va + w)):
                     continue
                 a = va - 2 * w - (2 if self.v >= 108 else 4) * w      # numTypes, types
                 nt, pt = b.kata(a), b.ptr(a + w)

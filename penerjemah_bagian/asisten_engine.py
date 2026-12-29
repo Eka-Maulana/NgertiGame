@@ -1170,7 +1170,7 @@ def _gd_wadah(pr, w, prof):
     kompil = 0
     for rel in sorted(src.peta):
         low = rel.lower()
-        if low.endswith((".gdc", ".gde", ".cs")):
+        if low.endswith((".gde", ".cs")):
             kompil += 1
         if w.habis():
             break
@@ -1195,7 +1195,7 @@ def _gd_wadah(pr, w, prof):
     prof["versi"] = str((getattr(pr, "gd_info", None) or {}).get("versi") or src.versi or "")
     prof["struktur"].append(f"{len(src.peta)} file di paket")
     if kompil:
-        prof["catatan"].append(f"{kompil} skrip Godot sudah dikompilasi (.gdc/.gde/.cs): kalimat yang ditulis langsung di sana tidak bisa diambil.")
+        prof["catatan"].append(f"{kompil} skrip Godot terenkripsi (.gde) atau C# (.cs): kalimat yang ditulis langsung di sana tidak bisa diambil.")
 
 
 def _ns_wadah(pr, w, prof):
