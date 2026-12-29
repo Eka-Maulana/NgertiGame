@@ -128,6 +128,21 @@ pub unsafe extern "C" fn ng_unity_pindai(p: *const u8, n: usize, out: *mut *mut 
     })
 }
 
+/// Deretan yang mungkin kalimat di data mentah (peta cakupan teks): rangkaian (u8 jenis, u32 panjang, byte).
+#[no_mangle]
+pub unsafe extern "C" fn ng_pindai_kalimat(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| {
+        let mut v = Vec::new();
+        for (jenis, t) in biner::pindai_kalimat(irisan(p, n)) {
+            v.push(jenis);
+            v.extend_from_slice(&(t.len() as u32).to_le_bytes());
+            v.extend_from_slice(t);
+        }
+        serahkan(v, out, out_n);
+        0
+    })
+}
+
 // ---------------------------------------------------------------- Dekompresi
 
 /// Zstd (resource Godot RSCC mode 2, dsb.). `batas` = ukuran hasil maksimum yang diizinkan.

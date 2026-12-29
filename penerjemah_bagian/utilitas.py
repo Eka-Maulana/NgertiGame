@@ -232,7 +232,7 @@ class _IntiRust:
               "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka", "ng_wolf_arsip_buka",
               "ng_wolf_arsip_ganti", "ng_wolf_arsip_buat", "ng_wolf_data_buka", "ng_wolf_data_tutup",
               "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari", "ng_lz4_kompres", "ng_lz4_buka_ke",
-              "ng_oodle_buka")
+              "ng_oodle_buka", "ng_pindai_kalimat")
 
     def __init__(self, lib, path):
         import ctypes as C
@@ -243,6 +243,7 @@ class _IntiRust:
                             ("ng_rgss_dekripsi", [P, S, C.c_uint32], C.c_int),
                             ("ng_rgss_ekstrak", [C.c_char_p, C.c_char_p, C.POINTER(C.c_uint32)], C.c_int),
                             ("ng_unity_pindai", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_pindai_kalimat", [C.c_char_p, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_zstd_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_oodle_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_fastlz_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
@@ -325,6 +326,16 @@ class _IntiRust:
             o, u, ln = struct.unpack_from("<III", data, p)
             hasil.append((o, u, data[p + 12:p + 12 + ln].decode("utf-8")))
             p += 12 + ln
+        return hasil
+
+    def pindai_kalimat(self, raw):
+        """-> [(jenis, bytes)] deretan yang mungkin kalimat (0 UTF-8, 1 UTF-16LE, 2 Shift-JIS). raw tidak disalin."""
+        raw = raw if isinstance(raw, bytes) else bytes(raw)
+        data, hasil, p = self._hasil(self.lib.ng_pindai_kalimat, raw, len(raw)), [], 0
+        while p + 5 <= len(data):
+            ln = int.from_bytes(data[p + 1:p + 5], "little")
+            hasil.append((data[p], data[p + 5:p + 5 + ln]))
+            p += 5 + ln
         return hasil
 
     def zstd_buka(self, data, batas):

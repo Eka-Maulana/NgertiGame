@@ -356,7 +356,8 @@ class Ukur:
                     if kini > tm[0] * 1.3:
                         tm[0], tm[1] = kini, tracemalloc.take_snapshot()
         w = threading.Thread(target=pantau, daemon=True)
-        w.start()
+        if not prof:
+            w.start()
         rss0 = _hwm(True)[1]
         tl0, tb0 = _io()
         lo, le = sys.stdout, sys.stderr
@@ -378,7 +379,8 @@ class Ukur:
         t, c = t - (AI_CPU[0] - ai0), c - (AI_CPU[0] - ai0)                # tanpa kerja AI tiruan
         sys.stdout, sys.stderr = lo, le
         hen.set()
-        w.join()
+        if not prof:
+            w.join()
         tl1, tb1 = _io()
         x = dict(t=round(t, 2), cpu=round(c, 2), mb=round(_hwm()[0] - self.dasar), naik=round(_hwm()[0] - rss0), tulis=round((tl1 - tl0) / 1048576, 1), baca=round((tb1 - tb0) / 1048576, 1),
                  ruang=round(ruang[0] / 1048576), log=self.log.tell() - n0)

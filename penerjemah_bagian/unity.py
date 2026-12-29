@@ -103,6 +103,7 @@ def _pasang_lz4_rust():
         return
     r = inti_rust()
     b.PEMBUKA_KE = r.lz4_buka_ke if r is not None and "ng_lz4_buka_ke" in getattr(r, "_ada", ()) else None
+    b.PENGEMAS = r.lz4_kompres if r is not None and "ng_lz4_kompres" in getattr(r, "_ada", ()) else None
 
 
 def unity_ukuran_isi(path):
@@ -1220,12 +1221,15 @@ def _baca_obj(obj):
 _RENTANG_WAJAR = re.compile("[\t\n\r\x20-\x7e\u00a0-\u024f\u0370-\u04ff\u2000-\u206f\u2190-\u27bf\u3000-\u30ff"
                             "\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
 
+_TAK_WAJAR = re.compile("[^" + _RENTANG_WAJAR.pattern[1:] + "+")       # dihitung per deretan: jauh lebih ringan
+_BYTE_TINGGI = bytes(range(0x80, 0x100))
+
 
 def _teks_wajar(t):
     """Hasil decode terlihat seperti teks (bukan data biner yang kebetulan lolos decode)."""
     if not t or "\x00" in t:
         return False
-    return len(_RENTANG_WAJAR.findall(t)) >= 0.97 * len(t)
+    return len(t) - sum(map(len, _TAK_WAJAR.findall(t))) >= 0.97 * len(t)
 
 
 def dekode_teks(b):
@@ -1254,7 +1258,7 @@ def dekode_teks(b):
             for enc, hi, lo in (("utf-16-le", b[1::2], b[0::2]), ("utf-16-be", b[0::2], b[1::2])):
                 if len(set(hi)) * 2 <= len(set(lo)):
                     calon.append(enc)
-        if sum(1 for x in b if x >= 0x80) > len(b) * 0.05:
+        if len(b) - len(b.translate(None, _BYTE_TINGGI)) > len(b) * 0.05:
             calon += ["cp932", "gbk"]
     for enc in calon:
         try:

@@ -8,6 +8,8 @@ class LZ4BlockError(Exception):
 # Diisi penerjemah (unitypy()) dengan inti Rust bila ada: f(src, dst, mulai, ukuran) -> jumlah byte. Jauh lebih cepat
 # (HP tidak panas) dan hasil ditulis langsung ke penampung seukuran hasil, tanpa bytearray yang terus membesar.
 PEMBUKA_KE = None
+# Sama untuk menyimpan: f(data) -> blok LZ4, atau None bila gagal (dilanjutkan jalur Python di bawah).
+PENGEMAS = None
 
 
 def decompress_ke(src, dst, mulai, ukuran):
@@ -92,6 +94,11 @@ def compress(source, mode="default", acceleration=1, compression=0, store_size=T
     out = bytearray()
     if store_size:
         out += n.to_bytes(4, "little")
+    if PENGEMAS is not None and n:
+        k = PENGEMAS(data)
+        if k:
+            out += k
+            return out if return_bytearray else bytes(out)
     tabel = {}
     anchor = i = 0
     batas = n - 12          # 5 byte terakhir wajib literal, match terakhir mulai <= n-12

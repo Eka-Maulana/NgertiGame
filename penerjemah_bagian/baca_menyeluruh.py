@@ -327,25 +327,43 @@ def _entropi(b):
     return -sum(k / n * math.log2(k / n) for k in c.values())
 
 
+def _deretan_teks(data):
+    """Deretan byte yang mungkin kalimat: (jenis, bytes), jenis 0 UTF-8, 1 UTF-16LE, 2 Shift-JIS. Inti Rust hanya
+    membuang deretan yang pasti bukan kalimat; tanpa inti, semua deretan dicari dengan regex. Kalimatnya sama."""
+    inti = inti_rust()
+    if inti is not None and inti.ada("pindai_kalimat"):
+        try:
+            return inti.pindai_kalimat(data)
+        except ValueError:
+            catat_galat_diam()
+    return _deretan_regex(data)
+
+
+def _deretan_regex(data):
+    for m in _RE_UTF8_RUN.finditer(data):
+        yield 0, m.group()
+    for m in _RE_U16_RUN.finditer(data):
+        yield 1, m.group()
+    if re.search(rb"[\x81-\x9f\xe0-\xef][\x40-\xfc]", data):
+        for m in _RE_SJIS_RUN.finditer(data):
+            yield 2, m.group()
+
+
 def kalimat_di_data(data):
     """Kalimat yang terbaca dari data mentah (UTF-8, UTF-16LE, Shift-JIS) -> set teks."""
     out = set()
-    for m in _RE_UTF8_RUN.finditer(data):
-        t = m.group().decode("utf-8", "ignore")
-        if _kalimat_terlihat(t):
-            out.add(_norm_cakupan(t))
-    for m in _RE_U16_RUN.finditer(data):
-        t = m.group().decode("utf-16-le", "ignore")
-        if _kalimat_terlihat(t):
-            out.add(_norm_cakupan(t))
-    if re.search(rb"[\x81-\x9f\xe0-\xef][\x40-\xfc]", data):
-        for m in _RE_SJIS_RUN.finditer(data):
+    for jenis, b in _deretan_teks(data):
+        if jenis == 2:
             try:
-                t = m.group().decode("cp932")
+                t = b.decode("cp932")
             except UnicodeDecodeError:
                 continue
-            if len(JP.findall(t)) >= 4 and len(_RE_KANA.findall(t)) >= 2 and _kalimat_terlihat(t):
-                out.add(_norm_cakupan(t))
+            if len(JP.findall(t)) < 4 or len(_RE_KANA.findall(t)) < 2:
+                continue
+        else:
+            t = b.decode("utf-16-le" if jenis else "utf-8", "ignore")
+        if _kalimat_terlihat(t):
+            out.add(_norm_cakupan(t))
     return out
 
 
