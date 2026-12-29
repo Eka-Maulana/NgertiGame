@@ -223,6 +223,7 @@ class Kolam:
         self.cadangan_cek = set()   # "prov:model" yang disisihkan untuk cek kualitas (proses 2), tidak dipakai menerjemahkan
         self.sisa_cek = {}          # "prov:model" -> permintaan yang disisakan untuk cek kualitas (model tetap menerjemahkan)
         self.prov_gagal = {}        # penyedia -> [gagal beruntun, waktu gagal terakhir]: penyedia macet tidak ditunggu
+        self.model_sibuk, self.model_istirahat = {}, {}     # (prov, model) -> gagal server beruntun; istirahat sampai
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
         self._simpan_laju_t = 0.0
         self._lok = threading.local()
@@ -408,6 +409,27 @@ class Kolam:
         c = min(ks, key=lambda x: x["prio"])
         return c["prov"], c["model"]
 
+    def server_gagal(self, c, detik):
+        """Server sibuk (5xx), tidak menjawab, atau balasan kosong: masalah MODEL, bukan key. Gagal pertama: key lain boleh
+        mencoba sekali lagi; gagal beruntun: model itu istirahat di SEMUA key (20, 40, 80, 160 dtk) dan sesudahnya dicoba
+        satu permintaan dulu (lihat pilih). Dulu hanya key itu yang istirahat, jadi permintaan yang sama dikirim lewat key
+        berikutnya, padahal tiap kegagalan memotong kuota harian. -> berapa kali beruntun"""
+        k = (c["prov"], c["model"])
+        self.dingin(c, detik)                           # dulu, supaya tidak menimpa istirahat model yang lebih lama
+        with _kunci:
+            sekarang = time.time()
+            n = self.model_sibuk.get(k, 0) + 1
+            if n > 1 and sekarang < self.model_istirahat.get(k, 0):
+                n -= 1                                  # permintaan lain yang dikirim bersamaan: satu gelombang yang sama
+            self.model_sibuk[k] = n
+            if n >= 2:
+                t = sekarang + min(160.0, 20.0 * 2 ** (n - 2))
+                self.model_istirahat[k] = max(self.model_istirahat.get(k, 0), t)
+                for x in self.kombinasi:
+                    if (x["prov"], x["model"]) == k:
+                        self.cooldown[x["id"]] = max(self.cooldown.get(x["id"], 0), t)
+        return n
+
     def gagal_prov(self, c):
         with _kunci:
             g = self.prov_gagal.setdefault(c["prov"], [0, 0.0])
@@ -478,6 +500,7 @@ class Kolam:
             siap = [
                 c for c in ada
                 if c["busy"] < par and self.cooldown.get(c["id"], 0) <= sekarang and nx(c) <= sekarang
+                and not (self.model_sibuk and self._coba_dulu(c))
             ]
             utama = min(c["prio"] // 1000 for c in ada)
             siap_top = []
@@ -485,7 +508,7 @@ class Kolam:
                 c0 = min(ada, key=_prio_tolak)          # model yang sering menolak di game ini: paling belakang
                 top = (c0["prov"], c0["model"])
                 siap_top = [c for c in siap if (c["prov"], c["model"]) == top]
-                if not siap_top and not self.prov_macet(c0["prov"]):
+                if not siap_top and not self.prov_macet(c0["prov"]) and self.model_sibuk.get(top, 0) < 3:
                     # model teratas masih punya kuota (di key mana pun), hanya menjaga jarak/limit per menit:
                     # tunggu sebentar, jangan langsung pindah model (gaya terjemahan tetap sama)
                     t_top = min(max(self.cooldown.get(c["id"], 0), nx(c), sekarang + (0.3 if c["busy"] >= par else 0))
@@ -526,10 +549,17 @@ class Kolam:
         with _kunci:
             c["busy"] = max(0, c["busy"] - 1)
 
+    def _coba_dulu(self, c):
+        """True bila model ini baru saja sibuk beruntun dan satu permintaan percobaannya masih berjalan."""
+        k = (c["prov"], c["model"])
+        return self.model_sibuk.get(k, 0) >= 2 and any(x["busy"] for x in self.kombinasi if (x["prov"], x["model"]) == k)
+
     def sukses(self, c):
         """Lancar: fase turun cepat; lama tanpa limit: jeda dasar ikut dipersingkat sedikit demi sedikit."""
         with _kunci:
             self.prov_gagal.pop(c["prov"], None)
+            self.model_sibuk.pop((c["prov"], c["model"]), None)
+            self.model_istirahat.pop((c["prov"], c["model"]), None)
             c["lim_n"] = 0
             c["err_n"] = 0
             c["lancar"] += 1
@@ -819,7 +849,10 @@ def _catat_harian(c, **ubah):
     simpan_pakai_harian()
 
 
-def catat_pakai(c, token=None, ok=True):
+def catat_pakai(c, token=None, ok=True, potong_kuota=None):
+    """potong_kuota: permintaan ini ikut mengurangi jatah harian modelnya. Bawaan: ya, kecuali ditolak karena limit (429).
+    Permintaan yang gagal karena server sibuk / tidak menjawab tetap dihitung Google, jadi sisa jatah ikut dikurangi."""
+    potong_kuota = ok if potong_kuota is None else potong_kuota
     nama = PENYEDIA[c["prov"]][2] if c.get("prov") in PENYEDIA else str(c.get("prov", "lain")).replace("oa:", "")
     with _kunci_pakai:
         PEMAKAIAN["req"][nama] += 1
@@ -827,7 +860,7 @@ def catat_pakai(c, token=None, ok=True):
             PEMAKAIAN["token"][nama] += int(token)
         if not ok:
             PEMAKAIAN["gagal"][nama] += 1
-    _catat_harian(c, req=1, token=token or 0, gagal=0 if ok else 1, req_model=c.get("model") if ok else None)
+    _catat_harian(c, req=1, token=token or 0, gagal=0 if ok else 1, req_model=c.get("model") if potong_kuota else None)
 
 
 def catat_galat(c, jenis):
@@ -1050,8 +1083,18 @@ RUTE = {"model": Counter(), "provider": Counter(), "turun": Counter()}     # Ope
 _kunci_rute = threading.Lock()
 
 
+BACA_LAMA = 240       # detik menunggu jawaban permintaan berskema (cek kualitas, Poles: 100 baris sekaligus)
+
+
+def _batas_kirim(js):
+    """(sambung, baca) detik. Permintaan berskema besar ditunggu lebih lama: memutusnya di 120 dtk berarti jawaban yang
+    sudah dikerjakan (dan dihitung) server terbuang, lalu dikirim ulang dari nol."""
+    return (20, BACA_LAMA if isinstance(js, dict) else 180)
+
+
 def _galat_kirim(c, e):
-    catat_pakai(c, ok=False)
+    n = e.__class__.__name__.lower()
+    catat_pakai(c, ok=False, potong_kuota="timeout" in n and "connect" not in n)
     return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
 
 
@@ -1080,11 +1123,11 @@ def _kirim_gemini(c, prompt, sistem, suhu, js):
     payload = _payload_gemini(c, prompt, sistem, suhu, js)
     try:
         r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
-                       headers={"x-goog-api-key": c["key"]}, timeout=120)
+                       headers={"x-goog-api-key": c["key"]}, timeout=_batas_kirim(js))
     except Exception as e:
         return _galat_kirim(c, e)
     if r.status_code != 200:
-        catat_pakai(c, ok=False)
+        catat_pakai(c, ok=False, potong_kuota=r.status_code >= 500)
         return None, f"HTTP_{r.status_code}:{_ra(r)}{r.text[:2000]}"
     try:
         j = r.json()
@@ -1177,7 +1220,7 @@ def _kirim_oai(c, prompt, sistem, suhu, js):
         hd = {"Authorization": f"Bearer {c['key']}"}
         if c.get("prov") == "openrouter":
             hd.update({"HTTP-Referer": "https://github.com/Eka-Maulana/NgertiGame", "X-Title": "NgertiGame"})
-        r = _http.post((c.get("base") or BASE_GROQ) + "/chat/completions", json=payload, headers=hd, timeout=120)
+        r = _http.post((c.get("base") or BASE_GROQ) + "/chat/completions", json=payload, headers=hd, timeout=_batas_kirim(js))
     except Exception as e:
         return _galat_kirim(c, e)
     try:
@@ -1367,7 +1410,15 @@ def _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti):
 PROV_MACET = 4        # gagal beruntun sebelum penyedia utama tidak lagi ditunggu (lihat Kolam.prov_macet)
 
 
-def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False, hanya=None, skema=None):
+def _server_gagal(kolam, c, detik):
+    if hasattr(kolam, "server_gagal"):
+        kolam.server_gagal(c, detik)
+    else:                                               # kolam tiruan di tes
+        kolam.dingin(c, detik)
+
+
+def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False, hanya=None, skema=None,
+               maks_detik=None, maks_server=2, info=None):
     """-> (teks, label, status) ; status OK | BLOK | HABIS. Ganti key/model/penyedia otomatis.
     tandai_potong=True: balasan terpotong tetap dikembalikan dengan akhiran POTONG (untuk parse_balasan)."""
     if os.environ.get("PENERJEMAH_TES"):
@@ -1380,8 +1431,12 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
     gagal_beruntun, mulai_panggil = 0, time.time()
     henti = BERHENTI
     kolam = ambil_kolam()
-    # satu model saja (pengecek): tiap key dicoba dulu sebelum model itu dianggap sibuk. Dulu selalu 3 kali, jadi dengan
-    # 5 key model sudah dianggap sibuk padahal dua key lain belum dicoba
+    # satu model saja (pengecek). Batas per menit berlaku per KEY: tiap key dicoba dulu sebelum model dianggap sibuk.
+    # Server sibuk (5xx), tidak menjawab, atau balasan kosong adalah masalah MODEL-nya: key lain hampir pasti gagal juga,
+    # padahal permintaan yang gagal tetap memotong kuota harian Gemini -> berhenti setelah 'maks_server' kali.
+    # info (dict) diisi sebab kegagalan terakhir untuk ditampilkan.
+    gagal_server = 0
+    info = {} if info is None else info
     batas_gagal = SET.get("maks_gagal_hanya", 3)
     if hanya is not None:
         batas_gagal = max(batas_gagal, min(8, len({
@@ -1392,11 +1447,11 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
     while percobaan < 40:
         if henti.is_set():
             raise KeyboardInterrupt
-        if hanya is not None and gagal_beruntun >= batas_gagal:
+        if hanya is not None and (gagal_beruntun >= batas_gagal or gagal_server >= max(1, maks_server)):
             # satu model saja (pengecek): terus dibatasi/gagal -> serahkan ke pemanggil (ganti pengecek), jangan
             # menunggu sampai 40 percobaan (bisa 1,5 jam bila tiap limit ~150 dtk)
             return None, None, ("BLOK" if blok else "HABIS")
-        if time.time() - mulai_panggil > SET.get("maks_panggil", 900):
+        if time.time() - mulai_panggil > (maks_detik or SET.get("maks_panggil", 900)):
             return None, None, ("BLOK" if blok else "HABIS")
         try:
             c, tunggu = kolam.pilih(hindari, hanya, token=tok_taksir)
@@ -1448,11 +1503,18 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             continue
         if st == "KOSONG":
             catat_galat(c, "balasan kosong")
-            kolam.dingin(c, 5)
+            gagal_server, info["sebab"] = gagal_server + 1, "balasannya kosong"
+            _server_gagal(kolam, c, 5)
         elif st.startswith("ERR:"):
-            catat_galat(c, "gangguan jaringan")
+            lama = "timeout" in st.lower() and "connect" not in st.lower()
+            catat_galat(c, "tidak menjawab" if lama else "gangguan jaringan")
+            info["sebab"] = "tidak menjawab" if lama else "jaringan terputus"
+            gagal_server += 1
             c["err_n"] = c.get("err_n", 0) + 1
-            kolam.dingin(c, min(60, 5 * c["err_n"]))
+            if lama:
+                _server_gagal(kolam, c, min(60, 5 * c["err_n"]))
+            else:                                       # internet HP terputus: bukan salah modelnya
+                kolam.dingin(c, min(60, 5 * c["err_n"]))
         else:
             kode, isi = st[5:8], st[9:]
             low = isi.lower()
@@ -1470,6 +1532,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     return None, None, "BLOK"          # batch kebesaran untuk model ini: pemanggil membelahnya
                 else:                                   # limit per menit: naikkan fase jeda KOMBINASI INI saja
                     catat_galat(c, "dibatasi per menit")
+                    info["sebab"] = "dibatasi per menit"
                     if c.get("prov") == "openrouter" and hasattr(kolam, "dingin_or"):
                         # OpenRouter gratis: batas 20 permintaan/menit per AKUN (semua model satu key), atau model
                         # gratis yang dibatasi penyedia hulunya (bukan salah laju kita): istirahatkan yang tepat, model
@@ -1504,8 +1567,9 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                         UI.info(f"  [Limit/menit] {c['id']} istirahat ~{int(w)} dtk; pekerja memakai model lain.")
             elif kode in ("500", "502", "503", "504"):
                 catat_galat(c, "server sibuk")
+                gagal_server, info["sebab"] = gagal_server + 1, "servernya sibuk"
                 c["err_n"] = c.get("err_n", 0) + 1
-                kolam.dingin(c, min(90, 8 * c["err_n"]))
+                _server_gagal(kolam, c, min(90, 8 * c["err_n"]))
             elif kode in ("401", "403") or "api key" in low or "api_key" in low or "leaked" in low:
                 catat_galat(c, "key ditolak")
                 UI.info(f"  [Key ditolak] {c['label']} ({kode}): {isi[:90]}")

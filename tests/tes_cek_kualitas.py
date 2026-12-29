@@ -178,14 +178,28 @@ try:
     P.SET["penyedia_utama"] = "groq"
     assert P.calon_pengecek()[0] == "groq:llama-3.3-70b-versatile", P.calon_pengecek()
     P.SET["penyedia_utama"] = "gemini"
-    # sematkan & kecualikan (tabel peringkat): model tersemat didahulukan walau skornya di bawah ambang cadangan
-    P.SET["pengecek_sematkan"], P.SET["pengecek_kecuali"] = ["groq:llama-3.3-70b-versatile"], ["gemini:gemini-2.5-pro"]
-    assert "gemini:gemini-2.5-pro" not in P.calon_pengecek() and P.calon_pengecek()[0] == "groq:llama-3.3-70b-versatile"
-    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 40, "Jepang")
-    assert pilih == ["groq:llama-3.3-70b-versatile"], pilih
-    pk = {b["pid"]: b for b in P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))["model"]}
-    assert pk["groq:llama-3.3-70b-versatile"]["sematkan"] and "gemini:gemini-2.5-pro" not in pk, pk
-    P.SET["pengecek_sematkan"], P.SET["pengecek_kecuali"] = [], []
+    # tambahkan ke QC: model berskor rendah ikut daftar, tetapi urutannya menurut skor (paling belakang)
+    def uji_t(pr_, es_, pola_, kandidat, bahasa):
+        return {p: s for p, s in {"gemini:gemini-2.5-pro": 92, "gemini:gemini-2.5-flash": 60,
+                                  "groq:llama-3.3-70b-versatile": 88}.items() if p in kandidat}
+    P.uji_pengecek = uji_t
+    P.SET["pengecek_tambah"] = []
+    pk0 = {b["pid"]: b["peran"] for b in P.susun_peringkat(P.calon_pengecek(), uji_t(0, 0, 0, P.calon_pengecek(), 0))}
+    assert pk0["gemini:gemini-2.5-flash"] == "tidak lolos", pk0
+    P.SET["pengecek_tambah"] = ["gemini:gemini-2.5-flash"]
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 5, "Jepang")
+    pk = P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))["model"]
+    pk = [(b["pid"], b["peran"], b["tambah"]) for b in pk if b["uji"] is not None]
+    assert pilih == ["gemini:gemini-2.5-pro"] and pk[-1] == ("gemini:gemini-2.5-flash", "cadangan", True) \
+        and pk[1][0].startswith("groq:"), (pilih, pk)
+    # skor < 40 tetap tidak dipakai; sematan versi lama dibaca sebagai tambahan
+    assert P._lolos({"gemini:gemini-2.5-pro": 92, "gemini:gemini-2.5-flash": 39}) == ["gemini:gemini-2.5-pro"]
+    del P.SET["pengecek_tambah"]
+    P.SET["pengecek_sematkan"] = ["groq:x"]
+    assert P.pengecek_tambah() == ["groq:x"]
+    P.SET["pengecek_sematkan"], P.SET["pengecek_kecuali"] = [], ["gemini:gemini-2.5-pro"]
+    assert "gemini:gemini-2.5-pro" not in P.calon_pengecek()
+    P.SET["pengecek_kecuali"] = []
 finally:
     P.uji_pengecek = asli_uji
 ok("pilih pengecek: AI utama dulu, AI lain diuji & jadi cadangan bila skornya dekat, tabel peringkat tersimpan")
@@ -210,7 +224,7 @@ k_s.sisa_cek = {"gemini:gemini-2.5-flash": 5}                                  #
 c_s, _t = k_s.pilih(set())
 assert c_s and c_s["prov"] == "gemini", c_s
 P.KOLAM = lama_k
-ok("penjaga cadangan menyimpang; kuota disisakan untuk cek; sematkan/kecualikan pengecek")
+ok("penjaga cadangan menyimpang; kuota disisakan untuk cek; tambahkan/kecualikan pengecek")
 
 kolam_7 = P.KOLAM
 # 7a) sisa jatah dihitung dari pemakaian hari ini: AI utama yang sudah terkuras terjemahan turun di peringkat

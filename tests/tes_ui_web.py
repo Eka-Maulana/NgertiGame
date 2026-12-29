@@ -176,4 +176,10 @@ assert "({asPanel," in lanjut
 assert not re.search(r"setInterval\([^)]*as[A-Z]", html + lanjut), "asisten tidak boleh polling"
 assert 'oct("asisten_daftar"' not in html + lanjut, "asisten_daftar harus lewat octLatar (UI tidak macet)"
 print("  ok: asisten perbaikan: ikon mengambang (geser, tempel pinggir, tekan lama sembunyi), gelembung, panel, pengaturan; tanpa polling")
+# tabel peringkat AI pengecek: tombol Uji per model + Uji semua yang belum (konfirmasi jumlah permintaan, bisa dihentikan)
+assert "statusKey(pakai[i],jenis)" in html and '" model habis"' in html      # key yang satu modelnya habis bukan "key habis"
+assert "Sematkan" not in html and "Tambahkan ke QC" in html and "Keluarkan dari QC" in html
+for k in ("data-uji=", "data-ujis=", "function ujiPengecek", 'octLatar("uji_pengecek_satu",[folder,p],ket)', '"uji_pengecek_henti"', "(1 per model"):
+    assert k in html, k
+print("  ok: peringkat AI pengecek: tombol Uji dan Uji semua yang belum")
 print("LULUS")

@@ -2005,7 +2005,10 @@ def peringkat_pengecek(folder, susun=False):
         for pid in semua:                       # kombinasi yang ditandai habis hari ini: jatah 0 di tabel
             if pid not in hidup:
                 uji.pop(pid, None)
-        pilih = [p for p in (P.pengecek_tersimpan(pr)[0] or []) if p in hidup]
+        # utama ditentukan dengan aturan yang sama dengan cek kualitas (dulu daftar lama dari awal terjemahan)
+        lama_p, P.KOLAM = P.KOLAM, k
+        pilih = P._ambil_utama(P._lolos(uji), butuh)[0] if uji else []
+        P.KOLAM = lama_p
         model = P.susun_peringkat(semua, uji, pilih, P.uji_baru_gagal(pr))
         for b in model:
             if b["pid"] in P.pengecek_kecuali():
@@ -2018,22 +2021,51 @@ def peringkat_pengecek(folder, susun=False):
         P.KOLAM = lama
 
 
+_UJI_PK = threading.Lock()
+
+
+def uji_pengecek_satu(folder, pid):
+    """Tombol Uji di tabel peringkat: satu model, 1 permintaan. Dipanggil lewat latar, satu model per panggilan."""
+    if not K.selesai or K.pindah:
+        raise ValueError("Masih ada proses yang berjalan. Tunggu selesai atau hentikan dulu, lalu uji modelnya.")
+    if not _UJI_PK.acquire(blocking=False):
+        raise ValueError("Uji sebelumnya belum selesai. Tunggu sebentar lalu coba lagi.")
+    try:
+        if P.BERHENTI.is_set():                    # sisa tombol Hentikan dari proses / uji sebelumnya
+            P.BERHENTI = threading.Event()
+        P.ambil_kolam()
+        return P.uji_satu_pengecek(_pr(folder), str(pid or ""))
+    except KeyboardInterrupt:
+        return {"pid": pid, "skor": None, "sebab": "dihentikan", "henti": True}
+    finally:
+        _UJI_PK.release()
+
+
+def uji_pengecek_henti():
+    """Tombol Hentikan saat menguji model. Tidak menyentuh proses utama yang sedang berjalan."""
+    if _UJI_PK.locked() and K.selesai:
+        P.BERHENTI.set()
+        return True
+    return False
+
+
 def atur_pengecek(pid, aksi):
-    """Tabel peringkat pengecek: 'sematkan' (selalu didahulukan), 'kecualikan' (tidak pernah dipakai) atau 'biasa'."""
+    """Tabel peringkat pengecek: 'tambah' (masuk daftar QC, urutannya menurut skor), 'kecualikan' (tidak pernah dipakai) atau 'biasa'."""
     pid = str(pid or "")
     if ":" not in pid:
         raise ValueError("model tidak dikenal")
-    sm = [p for p in (P.SET.get("pengecek_sematkan") or []) if p != pid]
+    tb = [p for p in P.pengecek_tambah() if p != pid]
     kc = [p for p in (P.SET.get("pengecek_kecuali") or []) if p != pid]
-    if aksi == "sematkan":
-        sm.append(pid)
+    if aksi == "tambah":
+        tb.append(pid)
     elif aksi == "kecualikan":
         kc.append(pid)
     elif aksi != "biasa":
         raise ValueError("aksi tidak dikenal")
-    P.SET["pengecek_sematkan"], P.SET["pengecek_kecuali"] = sm, kc
+    P.SET["pengecek_tambah"], P.SET["pengecek_kecuali"] = tb, kc
+    P.SET.pop("pengecek_sematkan", None)          # versi lama
     P.simpan_pengaturan()
-    return {"sematkan": sm, "kecuali": kc}
+    return {"tambah": tb, "kecuali": kc}
 
 
 def lanjut_kuota_info():
@@ -3398,7 +3430,7 @@ def alat_laporan_salin(path):
     return P._baca(path, encoding="utf-8")
 
 
-_BOLEH_LATAR = ("peringkat_pengecek", "asisten_daftar", "asisten_baca", "asisten_hapus", "asisten_resep_batal", "core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "kunci_daftar", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+_BOLEH_LATAR = ("peringkat_pengecek", "uji_pengecek_satu", "asisten_daftar", "asisten_baca", "asisten_hapus", "asisten_resep_batal", "core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "kunci_daftar", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
@@ -3678,7 +3710,7 @@ _BOLEH = {"asisten_daftar": asisten_daftar, "asisten_baca": asisten_baca, "asist
           "gbr_daftar": gbr_daftar, "gbr_pratinjau": gbr_pratinjau, "gbr_ubah": gbr_ubah, "gbr_reset": gbr_reset, "gbr_hapus": gbr_hapus,
           "aktivitas_data": aktivitas_data, "aktivitas_hapus_riwayat": aktivitas_hapus_riwayat, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
           "pj_ekspor_folder": pj_ekspor_folder, "pj_ganti": pj_ganti, "pj_batal": pj_batal, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
-          "peringkat_pengecek": peringkat_pengecek, "atur_pengecek": atur_pengecek, "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,
+          "peringkat_pengecek": peringkat_pengecek, "uji_pengecek_satu": uji_pengecek_satu, "uji_pengecek_henti": uji_pengecek_henti, "atur_pengecek": atur_pengecek, "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,
           "atur_lanjut_otomatis": atur_lanjut_otomatis, "kirim_log": kirim_log, "uji_main_siap": uji_main_siap, "uji_selesai": uji_selesai, "ganti_huruf": ganti_huruf,
           "info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
