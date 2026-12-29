@@ -863,7 +863,7 @@ def lepas_cari(pr, entries, batas=400):
 _TAG_KODE = {"comment", "memo", "debug", "trace", "log", "todo", "eval", "emb", "iscript", "macro", "endmacro", "call", "jump",
              "link", "loadplugin", "loadcss", "loadjs", "html", "style", "title", "config", "set", "unset", "if", "elsif",
              "playbgm", "playse", "bg", "image", "chara_show", "chara_new", "chara_face", "chara_mod", "voice", "vostart",
-             "preload", "deffont", "font", "position", "wait", "movie", "bgmovie", "3d_new", "cond"}
+             "preload", "deffont", "font", "position", "wait", "movie", "bgmovie", "3d_new", "cond", "ruby", "rubyb", "rt", "rb"}
 _RE_TAG_ATTR = re.compile(r"([A-Za-z_\u3040-\u9fff][\w\u3040-\u9fff]*)\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'\]\[]+)")
 
 

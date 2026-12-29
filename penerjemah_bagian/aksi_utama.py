@@ -327,7 +327,24 @@ def _sama_file(a, b):
         sa, sb = os.stat(a), os.stat(b)
     except OSError:
         return False
-    return sa.st_size == sb.st_size and int(sa.st_mtime) == int(sb.st_mtime)
+    if sa.st_size != sb.st_size or int(sa.st_mtime) != int(sb.st_mtime):
+        return False
+    # Ukuran dan detiknya sama belum tentu isinya sama: bundle Unity sengaja disamakan ukurannya saat Inject, dan
+    # Inject bisa jatuh di detik yang sama dengan pembongkaran. Waktu yang persis sama (salinan copy2) = tidak berubah;
+    # selain itu, atau bila penyimpanan hanya mencatat detik bulat, isinya dibandingkan.
+    persis = sa.st_mtime_ns == sb.st_mtime_ns
+    if persis and (sa.st_mtime_ns % 1_000_000_000 or sa.st_size > 32 * 1048576):
+        return True
+    try:
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            while True:
+                x, y = fa.read(1048576), fb.read(1048576)
+                if x != y:
+                    return False
+                if not x:
+                    return True
+    except OSError:
+        return False
 
 
 def _pasangan_asli(pr):

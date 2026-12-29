@@ -201,4 +201,16 @@ t = json.loads(b[16:16 + n])["files"]
 import hashlib  # noqa: E402
 assert t["node_modules"]["files"]["m.node"].get("unpacked") and t["t"] == {"link": "alat.sh"} and t["alat.sh"]["executable"] is True
 assert t["data"]["files"]["a.json"]["integrity"]["hash"] == hashlib.sha256(b"baru sekali").hexdigest()
+# ---- 9. hasil Inject dengan ukuran dan detik yang sama dengan aslinya tetap dikenali sebagai berubah
+a, b = os.path.join(R, "wkt_a"), os.path.join(R, "wkt_b")
+for f, isi in ((a, b"isi lama"), (b, b"isi baru")):
+    open(f, "wb").write(isi)
+os.utime(a, ns=(1_700_000_000_100_000_000,) * 2)
+os.utime(b, ns=(1_700_000_000_900_000_000,) * 2)
+assert not P._sama_file(a, b)
+for f in (a, b):                                        # penyimpanan yang hanya mencatat detik bulat
+    os.utime(f, ns=(1_700_000_000_000_000_000,) * 2)
+assert not P._sama_file(a, b)
+shutil.copy2(a, b)
+assert P._sama_file(a, b)
 print("LULUS tes_kemas_apk")

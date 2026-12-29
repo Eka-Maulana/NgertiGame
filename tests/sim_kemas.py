@@ -2,7 +2,8 @@
 bongkar APK -> Ambil teks -> Inject -> Kemas APK. Hasilnya dibuka lagi pembaca lain dan dicek: bisa dibuka, isi yang tidak diterjemahkan sama
 persis, kompresi & penyelarasan, tanda tangan (apksigner), semua bagian ada, terjemahan ada di dalamnya, dan game Godot dijalankan Godot asli.
 Tidak ada HP di sini: pemasangan dan game Android lain hanya diperiksa strukturnya.
-Pakai: python tests/sim_kemas.py <folder_kerja> [latih|sisihan|akhir|besar|semua] [--repo folder] [--json hasil.json] [--hanya regex] [--rinci]"""
+Pakai: python tests/sim_kemas.py <folder_kerja> [latih|sisihan|akhir|besar|semua] [--repo folder] [--json hasil.json] [--hanya regex] [--rinci] [--alur]
+--alur: lewat 'Jalankan semua' aplikasi dengan AI tiruan (sim_apk/ai_tiruan.py): istilah, terjemahan, Cek kualitas, Inject, Kemas APK."""
 import contextlib
 import io
 import json
@@ -460,6 +461,10 @@ def jalankan(i):
             return dict(h, dilewati=True)
         if ks.get("besar"):
             gemukkan(g)
+        cerita = []
+        if "--alur" in sys.argv:
+            from sim_apk import ai_tiruan
+            cerita = ai_tiruan.panjangkan(g)
         apk, wadah, balik = bungkus(ks, g, os.path.join(kerja, "asal"))
         root = os.path.join(kerja, "app")
         os.makedirs(root)
@@ -477,20 +482,42 @@ def jalankan(i):
             P.apk_bongkar(apk2, folder)
             h["t_bongkar"] = round(time.time() - t0, 2)
             pr = P.siapkan_game(folder)
-            P.aksi_ekstrak(pr)
+            if "--alur" in sys.argv:
+                h["alur"] = ai_tiruan.jalankan_semua(P, root, folder)
+                pr = P.siapkan_game(folder)
+            else:
+                P.aksi_ekstrak(pr)
             data = P.muat_entries(pr) or {"entries": []}
             es = [e for e in data["entries"] if not e.get("dilewati")]
             semua = SE.rapat("\n".join(e["original"] for e in es))
-            benar = list(dict.fromkeys(str(x) for x in b.get("benar", ())))
+            benar = list(dict.fromkeys(str(x) for x in list(b.get("benar", ())) + cerita))
             kena = [t for t in benar if SE.rapat(t) in semua]
             h.update(benar=len(benar), kena=len(kena), luput=[t for t in benar if t not in kena][:20])
-            peta = SE.isi_terjemahan(es, P.pola_engine(pr))
-            P.simpan_teks(pr, data)
-            P.aksi_inject(pr, None)
-            if ks["grup"] == "besar":
-                tracemalloc.start()
-            t0 = time.time()
-            h["jadi"] = bool(P.aksi_kemas_apk(pr))
+            if "--alur" in sys.argv:
+                peta = {}
+                for e in es:
+                    if e.get("translation"):
+                        peta.setdefault(e["original"], set()).add(e["translation"])
+                teliti = "--teliti" in sys.argv                     # mode Seimbang hanya membaca baris curiga; di luar dialog memang tidak dicek
+                salah = [f"{e.get('kind')} {e.get('sumber')} {e['original'][:40]!r} -> {e['translation'][:40]!r} {sorted(k for k in e if k.startswith(('cek', 'belum', 'tanda', 'lama')))}" for e in es
+                         if ai_tiruan.SALAH in (e.get("translation") or "") and teliti and e.get("kind") in ("dialog", "pilihan") and len(es) > 30]
+                kecil = sum(1 for e in es if P.baris_dicek(e)) < 30   # aplikasi melewati Cek kualitas di game yang dialognya sangat sedikit
+                for t in [e["original"] for e in es if e.get("tanda") == "kunci"]:      # judul game: dikunci aplikasi, tetap asli
+                    peta.pop(t, None)
+                kosong = [e["original"] for e in es if e.get("kind") in ("dialog", "pilihan") and not e.get("translation")]
+                h["masalah"] += [f"alur: {x}" for x in ([h["alur"]["galat"]] if h["alur"].get("galat") else [])]
+                h["masalah"] += [f"terjemahan salah lolos ke game: {x}" for x in salah[:3]] + [f"belum diterjemahkan: {x[:60]}" for x in kosong[:3]]
+                h["masalah"] += [f"tahap {x.get('nama')}: {x.get('st')} {x.get('ket', '')}" for x in (h["alur"].get("alur") or {}).get("tahap", []) if x.get("st") != "ok" and not (kecil and x["kunci"] == "cek")]
+                h["jadi"] = bool((P.baca_alur(pr).get("apk") or {}).get("st") == "ok")
+                t0 = time.time()
+            else:
+                peta = SE.isi_terjemahan(es, P.pola_engine(pr))
+                P.simpan_teks(pr, data)
+                P.aksi_inject(pr, None)
+                if ks["grup"] == "besar":
+                    tracemalloc.start()
+                t0 = time.time()
+                h["jadi"] = bool(P.aksi_kemas_apk(pr))
             h["t_kemas"] = round(time.time() - t0, 2)
             h["mb_kemas"] = round(tracemalloc.get_traced_memory()[1] / 1048576) if ks["grup"] == "besar" else "-"
             h["mb"] = round((resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - m0) / 1024)
@@ -593,8 +620,13 @@ def jalankan(i):
                     elif ks["pola"].startswith("unity"):
                         r = f
                     taruh(r, z.read(f))
-        tl_benar = {k: v for k, v in peta.items() if any(SE.rapat(t) in SE.rapat(k) or SE.rapat(k) in SE.rapat(t) for t in benar)}
+        tl_benar = {k: v for k, v in peta.items() if any(SE.rapat(t) in SE.rapat(k) or SE.rapat(k) in SE.rapat(t) for t in benar if t not in cerita)}
         r = b["periksa"](g, peta, set(tl_benar))
+        if cerita:                                            # cerita tambahan tidak dikenal pemeriksa game: dicek langsung di berkasnya
+            isi = "".join(open(p, "rb").read().decode("utf-8", "ignore") for p in berkas(g).values() if p.endswith((".json", ".ks")))
+            sisa = [t for t in cerita if t in isi]
+            h["masalah"] += [f"cerita belum masuk {len(sisa)}/{len(cerita)}: {sisa[0]}"] if sisa else []
+            r["rusak"] = [x for x in r["rusak"] if not str(x).startswith("muncul ") or "#" not in str(x) and not re.search(r"cerita_sim|CommonEvents|\.ks/\d", str(x))]
         h.update(tl=r["tl"], masuk=r["masuk"], belum=(r.get("belum") or [])[:8])
         rusak = [x for x in r["rusak"] if not re.search(r"(berubah: (project\.binary|index\.html)|(berubah|muncul) [\w/]*index\.html|ngerti_pad|ocg_|muncul .*(ocg_|ngerti|tyrano/tyrano)|daftar berkas berubah)", str(x))]
         h["masalah"] += ["game: " + str(x)[:200] for x in rusak[:6]]
