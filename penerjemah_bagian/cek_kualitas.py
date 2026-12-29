@@ -312,6 +312,42 @@ def skor_uji(temuan, ditanam, n):
     return int(round(100.0 * tangkap / len(ditanam) - 100.0 * palsu / bersih))
 
 
+UJI_GAGAL_JEDA = 3 * 3600    # model AI lain yang gagal dipanggil saat bab uji: tidak diuji lagi selama ini
+UJI_GAGAL_UTAMA = 600        # model AI utama: sering hanya sibuk sebentar, boleh diuji lagi setelah 10 menit
+
+
+def uji_baru_gagal(pr):
+    """Model yang bab ujinya baru saja gagal dipanggil (sibuk, dibatasi, menolak): jangan diuji lagi dulu. Dulu tidak
+    diingat, jadi model yang sama (mis. glm gratis) diuji berulang-ulang dan kuota habis untuk menguji."""
+    try:
+        d = baca_json(_file_uji(pr)) if os.path.exists(_file_uji(pr)) else {}
+    except Exception:
+        return set()
+    kini, out = time.time(), set()
+    for pid, v in (d or {}).items():
+        t = v.get("gagal", 0) if isinstance(v, dict) else 0
+        if not t:
+            continue
+        if v.get("sebab") == "BLOK":
+            jeda = UJI_BERLAKU
+        else:
+            jeda = UJI_GAGAL_UTAMA if pid.split(":", 1)[0] == penyedia_utama() else UJI_GAGAL_JEDA
+        if kini - t < jeda:
+            out.add(pid)
+    return out
+
+
+def uji_tersimpan(pr):
+    """Skor bab uji yang masih berlaku. -> {pid: skor}"""
+    try:
+        d = baca_json(_file_uji(pr)) if os.path.exists(_file_uji(pr)) else {}
+    except Exception:
+        return {}
+    kini = time.time()
+    return {p: v["skor"] for p, v in (d or {}).items()
+            if isinstance(v, dict) and v.get("skor") is not None and kini - v.get("waktu", 0) < UJI_BERLAKU}
+
+
 def uji_pengecek(pr, es, pola, kandidat, bahasa):
     """Skor bab uji tiap calon (1 permintaan per model, disimpan 3 hari). -> {pid: skor} (yang gagal dipanggil: tidak ada)."""
     simpan = {}
@@ -328,7 +364,7 @@ def uji_pengecek(pr, es, pola, kandidat, bahasa):
     prog.mulai()
     for pid in kandidat:
         lama = simpan.get(pid)
-        if lama and kini - lama.get("waktu", 0) < UJI_BERLAKU:
+        if lama and lama.get("skor") is not None and kini - lama.get("waktu", 0) < UJI_BERLAKU:
             out[pid] = lama["skor"]
             prog.tambah(ok=1)
             continue
@@ -337,6 +373,9 @@ def uji_pengecek(pr, es, pola, kandidat, bahasa):
         temuan, st = panggil_pengecek(pid, baris, istilah=ISTILAH or (), bahasa=bahasa)
         if st != "OK":
             prog.tambah(miss=1)
+            simpan[pid] = {"gagal": time.time(), "sebab": st}
+            print(f"  [Cek] bab uji {pid}: gagal (" + ("ditolak model" if st == "BLOK" else "sibuk, dibatasi, atau kuota habis")
+                  + "); model ini tidak diuji lagi untuk sementara.")
             continue
         prog.tambah(ok=1)
         out[pid] = skor_uji(temuan, ditanam, len(baris))
@@ -433,9 +472,9 @@ def ambang_cadangan(skor):
     return max(CEK_SKOR_MIN, acuan - CEK_SELISIH)
 
 
-def _calon_beragam(urut, maks):
+def _calon_beragam(urut, maks, butuh=0):
     """Calon yang diuji bab uji: <= 2 model terbaik AI utama, lalu model terbaik tiap AI lain (supaya cadangan dari
-    penyedia lain ikut dinilai), lalu sisanya sampai 'maks'."""
+    penyedia lain ikut dinilai). Model lain ditambahkan (sampai 'maks') hanya bila jatah calon tadi kurang dari 'butuh'."""
     ut = [p for p in urut if p.split(":", 1)[0] == penyedia_utama()][:2]
     lain, lihat = [], set()
     for p in urut:
@@ -445,13 +484,18 @@ def _calon_beragam(urut, maks):
             lain.append(p)
     sm = [p for p in pengecek_sematkan() if p in urut]
     awal = sm + [p for p in ut + lain if p not in sm]
-    return awal + [p for p in urut if p not in awal][:max(0, maks - len(awal))]
+    for p in urut:
+        if len(awal) >= maks or (len(awal) >= 2 and butuh and sum(jatah_model(x) for x in awal) >= butuh):
+            break
+        if p not in awal:
+            awal.append(p)
+    return awal
 
 
-def tulis_peringkat(pr, urut, skor, pilih, butuh):
+def tulis_peringkat(pr, urut, skor, pilih, butuh, gagal=()):
     """Tabel peringkat pengecek dari seluruh penyedia (AI utama dulu, lalu cadangan dari AI lain): log proses +
     pengecek_peringkat.json di folder kerja game."""
-    baris = susun_peringkat(urut, skor, pilih)
+    baris = susun_peringkat(urut, skor, pilih, gagal)
     amb = ambang_cadangan(skor)
     try:
         simpan_json(os.path.join(pr.kerja, "pengecek_peringkat.json"),
@@ -461,22 +505,23 @@ def tulis_peringkat(pr, urut, skor, pilih, butuh):
         pass
     print(f"  [Cek] Peringkat pengecek (AI utama {penyedia_utama()} dulu, AI lain jadi cadangan bila skornya >= {amb}; "
           f"butuh ±{butuh} permintaan):")
-    for n, b in enumerate(baris[:12], 1):
+    nama = {"dipakai": "UTAMA (dipakai)", "tidak tersedia": "tidak tersedia (sibuk/dibatasi/menolak)"}
+    for n, b in enumerate([b for b in baris if b["peran"] != "belum diuji"][:12], 1):
         print(f"    {n:>2}. {b['pid']:<44} uji {b['uji'] if b['uji'] is not None else '-':>3} · mutu {b['mutu']:>3} · "
-              f"jatah ±{b['jatah']} · {b['peran']}")
+              f"jatah ±{b['jatah']} · {nama.get(b['peran'], b['peran'])}")
     return baris
 
 
-def susun_peringkat(urut, skor, pilih=()):
-    """Baris tabel peringkat: AI utama dulu, lalu AI lain; peran tiap model (dipakai/cadangan/tidak lolos/belum
-    diuji/habis)."""
+def susun_peringkat(urut, skor, pilih=(), gagal=()):
+    """Baris tabel peringkat: AI utama dulu, lalu AI lain; peran tiap model (dipakai/cadangan/tidak lolos/tidak
+    tersedia/belum diuji/habis). gagal: model yang dicoba tetapi tidak bisa dipanggil (sibuk, dibatasi, menolak)."""
     amb = ambang_cadangan(skor)
     baris = []
-    for p in sorted(dict.fromkeys(list(urut) + list(skor)), key=lambda p: kunci_urut(p, skor)):
+    for p in sorted(dict.fromkeys(list(urut) + list(skor)), key=lambda p: (p in gagal and p not in skor, kunci_urut(p, skor))):
         su = skor.get(p)
         jt = jatah_model(p)
         peran = ("dikecualikan" if p in pengecek_kecuali() else "dipakai" if p in pilih else "habis" if jt <= 0
-                 else "belum diuji" if su is None else "cadangan" if su >= amb or (p in pengecek_sematkan()
+                 else "tidak tersedia" if su is None and p in gagal else "belum diuji" if su is None else "cadangan" if su >= amb or (p in pengecek_sematkan()
                                                                                  and su >= CEK_SKOR_MIN)
                  else "tidak lolos")
         baris.append({"pid": p, "uji": su, "mutu": skor_tabel(p.split(":", 1)[1]), "jatah": jt, "peran": peran,
@@ -485,6 +530,7 @@ def susun_peringkat(urut, skor, pilih=()):
     return baris
 
 
+CEK_REHAT_MAKS = 5           # pengecek yang sibuk/dibatasi 5 kali beruntun tanpa satu pun berhasil: dilepas sesi ini
 CEK_CADANGAN_POT = 2         # penjaga cadangan: dinilai setelah 2 potongan
 CEK_CADANGAN_KALI = 2.5      # cadangan menandai > 2,5x laju AI utama (dan > 12% baris) -> dihentikan
 
@@ -508,34 +554,49 @@ def cadangan_menyimpang(pid, laju):
     return ""
 
 
+def _lolos(skor):
+    """Model yang boleh dipakai menurut skor bab uji, urut peringkat (AI utama dulu, lalu cadangan). -> [pid]"""
+    amb, sm = ambang_cadangan(skor), pengecek_sematkan()
+    return sorted([p for p, v in skor.items() if v is not None and (v >= amb or (p in sm and v >= CEK_SKOR_MIN))],
+                  key=lambda p: kunci_urut(p, skor))
+
+
 def pilih_pengecek(pr, es, pola, butuh, bahasa, batch=False):
     """-> (daftar pid pengecek terpilih, {pid: skor}, pesan). Model AI utama pilihan pengguna didahulukan; model
     terbaik tiap AI lain ikut diuji bab uji dan menjadi cadangan bila skornya tidak jauh (<= 10 poin) dari model AI
     utama terbaik. Pengecek diambil berurutan (AI utama dulu) sampai jatah hari ininya cukup untuk 'butuh'; model
     yang jatahnya habis dilewati."""
-    maks = int(SET.get("uji_pengecek_maks", 4) or 4)
+    maks = max(2, int(SET.get("uji_pengecek_maks", 6) or 6))
     urut = calon_pengecek(batch)
-    calon = _calon_beragam(urut, maks)
+    baru_gagal = uji_baru_gagal(pr)
+    siap = [p for p in urut if p not in baru_gagal] or urut
+    calon = _calon_beragam(siap, maks, butuh)
     if not calon:
         return [], {}, "tidak ada model AI yang bisa dipakai sebagai pengecek"
+    punya = {p: v for p, v in uji_tersimpan(pr).items() if p in urut}
+    if sum(1 for p in _lolos(punya) if jatah_model(p) > 0) >= 2:
+        # tabel yang masih berlaku sudah punya utama + cadangan: hanya penyedia yang belum pernah dinilai (key baru) dan
+        # model yang baru disematkan yang diuji
+        kenal = {p.split(":", 1)[0] for p in list(punya) + list(baru_gagal)}
+        calon = list(punya) + [p for p in calon if p not in punya and (p.split(":", 1)[0] not in kenal
+                                                                      or p in pengecek_sematkan())]
     skor = uji_pengecek(pr, es, pola, calon, bahasa)
-    # calon yang gagal dipanggil (kuota habis, key ditolak) diganti calon berikutnya
-    diuji = set(calon)
+    # calon yang tidak tersedia (kuota habis, sibuk, key ditolak) diganti calon berikutnya, satu per satu, sampai tabel
+    # punya utama + satu cadangan. Tiap model diuji paling banyak SEKALI; setelah ini tidak ada uji lagi selama cek.
+    diuji = set(calon) | baru_gagal
     for _ in range(3):
-        if len(skor) >= min(maks, 2) or BERHENTI.is_set():
+        if len(_lolos(skor)) >= 2 or BERHENTI.is_set():
             break
-        tambah = [p for p in calon_pengecek(batch) if p not in diuji][:max(1, maks - len(skor))]
+        tambah = [p for p in calon_pengecek(batch) if p not in diuji][:1]
         if not tambah:
             break
         diuji.update(tambah)
         calon += tambah
         skor.update(uji_pengecek(pr, es, pola, tambah, bahasa))
+    gagal = [p for p in list(calon) + sorted(baru_gagal) if p not in skor]
     if not skor:
         return [], {}, "bab uji tidak bisa dijalankan (data terjemahan kurang atau AI tidak tersedia)"
-    amb = ambang_cadangan(skor)
-    lolos = sorted([p for p in calon if p in skor and (skor[p] >= amb or (p in pengecek_sematkan()
-                                                                         and skor[p] >= CEK_SKOR_MIN))],
-                   key=lambda p: kunci_urut(p, skor))
+    lolos = _lolos({p: skor[p] for p in calon if p in skor})
     if not lolos:
         return [], skor, f"tidak ada pengecek yang lolos bab uji (skor terbaik {max(skor.values())}, minimal {CEK_SKOR_MIN})"
     pilih, jatah = [], 0
@@ -549,7 +610,7 @@ def pilih_pengecek(pr, es, pola, butuh, bahasa, batch=False):
     if not pilih:
         pilih, jatah = lolos[:1], jatah_model(lolos[0])
     try:
-        tulis_peringkat(pr, urut + [p for p in calon if p not in urut], skor, pilih, butuh)
+        tulis_peringkat(pr, urut + [p for p in calon if p not in urut], skor, pilih, butuh, gagal)
     except Exception:
         catat_galat_diam()
     pesan = ""
@@ -922,8 +983,6 @@ def cek_kualitas(pr, paksa_ulang=False):
         sisa[per_unit[kunci]] -= 1
     hasil, ditahan, habis, pindah = dict(tertunda), [], set(), []
     kunci_st = threading.Lock()
-    kunci_uji = threading.Lock()
-    uji_tambah = {"n": 0}
     urutan_unit = []
     for kunci, kp, pot in potongan:
         if kunci not in urutan_unit:
@@ -937,9 +996,10 @@ def cek_kualitas(pr, paksa_ulang=False):
     ket()
     prog.mulai()
 
-    rehat, n_rehat = {}, {}
+    rehat, n_rehat = {}, {}                     # sibuk / dibatasi: pid -> boleh lagi (epoch); berapa kali beruntun
+    pernah_sibuk, kunci_model, tunggu_info = set(), {}, {"t": 0.0}
     laju_tanda = {}                             # pid -> [potongan, baris, tanda] sesi ini (penjaga cadangan)
-    blok_coba, diblok = {}, []                 # potongan yang ditolak filter keamanan: kp -> penyedia yang sudah dicoba                    # pengecek yang sedang sibuk / dibatasi per menit: pid -> boleh lagi (epoch)
+    blok_coba, diblok = {}, []                 # potongan yang ditolak filter keamanan: kp -> penyedia yang sudah dicoba
 
     def _habis_harian(pid):
         """True bila SEMUA key model ini sudah habis kuota harian / ditolak (bukan sekadar sibuk atau limit per menit)."""
@@ -951,63 +1011,59 @@ def cek_kualitas(pr, paksa_ulang=False):
         return not kom or all(c["id"] in kol.mati or c["key"] in kol.key_mati for c in kom)
 
     def ganti(lama, gagal=True):
-        """Pengecek 'lama' gagal: kuota harian habis -> dilepas; sibuk / limit per menit -> istirahat sebentar lalu
-        boleh dipakai lagi. Pakai pengecek lain yang lolos bab uji; bila tidak ada, uji beberapa model yang belum pernah
-        diuji (penyedia lain didahulukan, mis. Groq saat Gemini sibuk). Bila semua sedang istirahat, tunggu yang paling
-        cepat pulih. Dulu satu kali gagal beruntun = habis untuk seluruh sesi, jadi cek berhenti setelah 2 potongan
-        dan menunggu kuota pulih esok hari walau penyedia lain masih siap. -> pid baru atau None."""
+        """Pengecek 'lama' gagal: ikuti tabel peringkat yang disusun SEKALI di awal, tanpa menguji model lagi. Kuota
+        harian habis -> dilepas; sibuk / limit per menit -> istirahat sebentar. Lalu (1) model berikutnya di tabel yang
+        siap (AI utama dulu, lalu cadangan), (2) bila semuanya istirahat: menunggu yang paling cepat pulih. Dulu model
+        lain diuji di tengah cek setiap kali semua pengecek istirahat, jadi kuota habis untuk menguji.
+        -> pid atau None (semua model di tabel habis)."""
         sebab = ""
         with kunci_st:
-            if not gagal:                         # pengecek ini sedang istirahat: cari yang lain tanpa menambah hukuman
-                pass
-            elif _habis_harian(lama) or n_rehat.get(lama, 0) >= 4:
-                habis.add(lama)
-                rehat.pop(lama, None)
-                sebab = "kuota habis"
-            else:
-                n_rehat[lama] = n_rehat.get(lama, 0) + 1
-                rehat[lama] = time.time() + float(SET.get("cek_rehat_detik", 60)) * n_rehat[lama]
-                sebab = "sedang sibuk/dibatasi"
+            if gagal and lama not in habis:
+                if _habis_harian(lama):
+                    habis.add(lama)
+                    rehat.pop(lama, None)
+                    sebab = "kuota habis"
+                elif rehat.get(lama, 0) > time.time():
+                    pass                          # pekerja lain sudah mengistirahatkannya: jangan dihukum dua kali
+                elif n_rehat.get(lama, 0) >= CEK_REHAT_MAKS:
+                    habis.add(lama)
+                    rehat.pop(lama, None)
+                    sebab = "terus sibuk/dibatasi"
+                else:
+                    n_rehat[lama] = n_rehat.get(lama, 0) + 1
+                    rehat[lama] = time.time() + float(SET.get("cek_rehat_detik", 60)) * n_rehat[lama]
+                    sebab = "sedang sibuk/dibatasi"
 
         def kandidat():
             now = time.time()
             return [p for p in pilih + cadangan if p not in habis and rehat.get(p, 0) <= now and p not in st["dihentikan"]]
-        with kunci_st:
-            kand = kandidat()
-        if not kand:
-            with kunci_uji:
-                with kunci_st:
-                    kand = kandidat()
-                if not kand and uji_tambah["n"] < 3:
-                    uji_tambah["n"] += 1
-                    lelah = {p.split(":", 1)[0] for p in list(habis) + list(rehat)}
-                    sisa_c = [p for p in calon_pengecek() if p not in skor and p not in habis]
-                    lain = [p for p in sisa_c if p.split(":", 1)[0] not in lelah]
-                    baru_c = (lain[:1] + [p for p in sisa_c if p not in lain[:1]])[:2]
-                    if baru_c:
-                        UI.info("  [Cek] pengecek sedang tidak bisa dipakai; menguji model lain: " + ", ".join(baru_c))
-                        s2 = uji_pengecek(pr, es, pola, baru_c, bahasa)
-                        with kunci_st:
-                            skor.update(s2)
-                            for p, v in s2.items():
-                                if v >= ambang_cadangan(skor) and p not in cadangan:
-                                    cadangan.append(p)
-                    with kunci_st:
-                        kand = kandidat()
-        if not kand:
-            with kunci_st:
-                tunggu = [t for p, t in rehat.items() if p not in habis and p not in st["dihentikan"]]
-            if tunggu:
-                jeda = max(1.0, min(tunggu) - time.time())
-                UI.info(f"  [Cek] semua pengecek sedang sibuk/dibatasi; menunggu ±{int(jeda)} dtk lalu lanjut.")
-                if BERHENTI.wait(jeda):
-                    return None
-                with kunci_st:
-                    kand = kandidat()
-        with kunci_st:
-            if not kand:
-                ket()
+
+        def istirahat():
+            return {p: t for p, t in rehat.items() if p not in habis and p not in st["dihentikan"]}
+        while True:
+            if BERHENTI.is_set():
                 return None
+            with kunci_st:
+                kand = kandidat()
+            if kand:
+                break
+            with kunci_st:
+                ist_ = istirahat()
+                if not ist_:
+                    if kandidat():
+                        continue
+                    ket()
+                    return None
+                sampai = min(ist_.values())
+                umumkan = sampai > tunggu_info["t"] + 1           # satu pesan per masa tunggu, bukan per pekerja
+                if umumkan:
+                    tunggu_info["t"] = sampai
+            jeda = max(0.05, sampai - time.time())
+            if umumkan and jeda >= 1:
+                UI.info(f"  [Cek] semua pengecek sedang sibuk/dibatasi; menunggu ±{int(jeda)} dtk (tidak memakai kuota).")
+            if BERHENTI.wait(jeda):
+                return None
+        with kunci_st:
             baru = min(kand, key=lambda p: kunci_urut(p, skor))      # AI utama dulu, lalu cadangan AI lain
             if baru not in pilih:
                 pilih.append(baru)
@@ -1018,6 +1074,25 @@ def cek_kualitas(pr, paksa_ulang=False):
         if baru != lama and sebab:
             UI.info(f"  [Cek] {lama.split(':', 1)[-1]} {sebab}; bab berikutnya dicek {baru.split(':', 1)[-1]}.")
         return baru
+
+    def panggil(pid, *a, **kw):
+        """panggil_pengecek; model yang pernah dibatasi di sesi ini dipanggil satu per satu (tidak diserbu semua pekerja
+        begitu pulih). -> (temuan, status); status "REHAT" = keburu diistirahatkan pekerja lain, tidak ada permintaan."""
+        with kunci_st:
+            lok = kunci_model.setdefault(pid, threading.Lock()) if pid in pernah_sibuk else None
+        if lok is None:
+            temuan, s_ = panggil_pengecek(pid, *a, **kw)
+        else:
+            with lok:
+                if BERHENTI.is_set() or pid in habis or rehat.get(pid, 0) > time.time():
+                    return {}, "REHAT"
+                temuan, s_ = panggil_pengecek(pid, *a, **kw)
+        with kunci_st:
+            if s_ == "OK":
+                n_rehat.pop(pid, None)                 # sudah lancar lagi: hitungan sibuk dimulai dari nol
+            elif s_ != "BLOK":
+                pernah_sibuk.add(pid)
+        return temuan, s_
 
     def kerja_unit(kunci):
         pid = per_unit[kunci]
@@ -1031,8 +1106,10 @@ def cek_kualitas(pr, paksa_ulang=False):
                         return
                 baris = [(i, (es[i].get("pembicara") or "").strip(), _bersih(es[i]["original"], pola),
                           _bersih(es[i]["translation"], pola)) for i in pot]
-                temuan, s = panggil_pengecek(pid, baris, cerita, tokoh, ist, bahasa,
-                                             draf=[i for i in pot if es[i].get("draf_mesin")])
+                temuan, s = panggil(pid, baris, cerita, tokoh, ist, bahasa,
+                                    draf=[i for i in pot if es[i].get("draf_mesin")])
+                if s == "REHAT":
+                    continue
                 if s == "BLOK":
                     # isi potongan ini ditolak filter keamanan / terlalu panjang: masalah POTONGAN, bukan pengecek.
                     # Dulu dianggap pengecek habis, jadi beberapa potongan sensitif menghabiskan semua pengecek dan
@@ -1049,8 +1126,8 @@ def cek_kualitas(pr, paksa_ulang=False):
                         if lain:
                             dicoba.add(lain.split(":", 1)[0])
                     if lain:
-                        temuan, s = panggil_pengecek(lain, baris, cerita, tokoh, ist, bahasa,
-                                                     draf=[i for i in pot if es[i].get("draf_mesin")])
+                        temuan, s = panggil(lain, baris, cerita, tokoh, ist, bahasa,
+                                            draf=[i for i in pot if es[i].get("draf_mesin")])
                         if s == "OK":
                             break
                     with kunci_st:

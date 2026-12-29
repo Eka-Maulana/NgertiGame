@@ -1836,17 +1836,17 @@ function alurHtml(s){
   if(a.berhenti) h+='<div class="bhn">⚠ Terhenti '+esc(a.berhenti.waktu)+(a.berhenti.sebab?' · '+esc(a.berhenti.sebab):'')+'</div>';
   return h;
 }
-const PERAN_PK={dipakai:["✓ dipakai","var(--ac)"],cadangan:["cadangan","#4caf50"],"tidak lolos":["tidak lolos (skor jauh)","#e0a040"],"belum diuji":["belum diuji",""],habis:["kuota habis hari ini","#e06060"],dikecualikan:["dikecualikan","#e06060"]};
+const PERAN_PK={dipakai:["✓ utama (dipakai)","var(--ac)"],cadangan:["cadangan","#4caf50"],"tidak lolos":["tidak lolos (skor jauh)","#e0a040"],"tidak tersedia":["tidak tersedia (sibuk/dibatasi/menolak)","#e06060"],"belum diuji":["belum diuji",""],habis:["kuota habis hari ini","#e06060"],dikecualikan:["dikecualikan","#e06060"]};
 function peringkatHtml(d){
   if(!d||!(d.model||[]).length) return '<div class="mut">Belum ada model AI yang terpasang. Tambahkan key di Pengaturan.</div>';
   const nm=p=>{const i=p.indexOf(":");return [p.slice(0,i),p.slice(i+1)]};
   let h='<div class="mut kecil" style="margin-bottom:8px">'+(d.sumber==="terakhir"?'Pilihan terakhir saat cek kualitas':'Disusun sekarang dari key yang terpasang')+' · '+esc(d.waktu||"")+
     (d.butuh?' · cek game ini butuh ±'+Number(d.butuh).toLocaleString("id")+' permintaan':'')+'</div>'+
-    '<div class="mut kecil" style="margin-bottom:8px">Urutan: model AI utama ('+esc(d.utama||"")+') didahulukan, lalu model AI lain. Model AI lain diuji dengan bab uji dan menjadi cadangan bila skornya ≥ '+esc(d.ambang==null?"–":d.ambang)+' (paling jauh 10 poin di bawah model AI utama terbaik). Model yang kuotanya habis hari ini di bawah.</div>'+
+    '<div class="mut kecil" style="margin-bottom:8px">Urutan: model AI utama ('+esc(d.utama||"")+') didahulukan, lalu model AI lain. Model AI lain diuji dengan bab uji dan menjadi cadangan bila skornya ≥ '+esc(d.ambang==null?"–":d.ambang)+' (paling jauh 10 poin di bawah model AI utama terbaik). Tabel disusun sekali sebelum cek dimulai; selama cek, bila utama gagal langsung turun ke cadangan tanpa menguji ulang.</div>'+
     '<table class="tbl" style="width:100%;font-size:12.5px;border-collapse:collapse"><tr style="text-align:left"><th>#</th><th>Model</th><th>Uji</th><th>Mutu</th><th>Sisa/hari</th></tr>';
   let grp=null;
-  d.model.forEach((b,i)=>{const [pv,m]=nm(b.pid),pr=PERAN_PK[b.peran]||[b.peran||"",""],g=b.peran==="habis"?"h":(b.utama?"u":"l");
-    if(g!==grp){grp=g;h+='<tr><td colspan="5" class="mut kecil" style="padding-top:8px"><b>'+(g==="u"?"AI utama":g==="l"?"AI lain (cadangan bila lolos uji)":"Kuota habis hari ini")+'</b></td></tr>'}
+  d.model.forEach((b,i)=>{const [pv,m]=nm(b.pid),pr=PERAN_PK[b.peran]||[b.peran||"",""],g=b.peran==="habis"?"h":b.peran==="tidak tersedia"?"t":(b.utama?"u":"l");
+    if(g!==grp){grp=g;h+='<tr><td colspan="5" class="mut kecil" style="padding-top:8px"><b>'+(g==="u"?"AI utama":g==="l"?"AI lain (cadangan bila lolos uji)":g==="t"?"Tidak tersedia saat diuji":"Kuota habis hari ini")+'</b></td></tr>'}
     const kc=b.peran==="dikecualikan";
     h+='<tr style="border-top:1px solid var(--gr,#3334)'+(b.peran==="habis"||kc?';opacity:.55':'')+'"><td>'+(i+1)+'</td><td><b>'+(b.sematkan?'📌 ':'')+esc(m)+'</b><div class="mut kecil">'+esc(pv)+' · <span'+(pr[1]?' style="color:'+pr[1]+'"':'')+'>'+esc(pr[0])+'</span></div>'+
       '<div style="margin-top:3px"><button class="btn kecil" data-pin="'+esc(b.pid)+'" data-aksi="'+(b.sematkan?'biasa':'sematkan')+'">'+(b.sematkan?'Lepas sematan':'Sematkan')+'</button> <button class="btn kecil" data-pin="'+esc(b.pid)+'" data-aksi="'+(kc?'biasa':'kecualikan')+'">'+(kc?'Pakai lagi':'Kecualikan')+'</button></div></td><td>'+(b.uji==null?'–':b.uji)+'</td><td>'+b.mutu+'</td><td>'+(b.peran==="habis"?'0':'±'+Number(b.jatah).toLocaleString("id"))+'</td></tr>'});
