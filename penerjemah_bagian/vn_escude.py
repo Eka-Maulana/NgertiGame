@@ -60,7 +60,7 @@ def esc_tulis(kepala, st):
 
 
 def _esc_layak(s):
-    return teks_sumber_vn(s) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
+    return teks_sumber_vn(s) and not aset_jp(s) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
 
 
 class _EscKunci:
@@ -213,9 +213,10 @@ def esc_ekstrak(pr):
         r = esc_urai(d)
         if not r:
             continue
-        for i, b in enumerate(r[1]):
-            t = esc_dek(b)
-            if _esc_layak(t):
+        teks = [esc_dek(b) for b in r[1]]
+        nama = nama_sebelum_dialog(list(enumerate(teks)))
+        for i, t in enumerate(teks):
+            if _esc_layak(t) or i in nama:
                 e = entri(rel, f"S{i}", t, "dialog")
                 e["grup"] = rel
                 entries.append(e)

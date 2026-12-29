@@ -150,7 +150,7 @@ def mj_teks(m):
             else:
                 pil = ldstr[-1:]
             for o, t in pil:
-                if teks_vn(t):
+                if HURUF.search(t) and not aset_jp(t):          # argumen perintah pilihan: selalu tampil ke pemain
                     out.append((o, [o], "P", t))
             ldstr = []
         elif op != 0x800:
@@ -350,8 +350,8 @@ def mj_sumber(pr):
 
 
 def _mj_pisah_nama(t):
-    m = re.match(r"【([^【】\n]{1,30})】(.*)$", t, re.S) or re.match(r"([^「」『』\n【】]{1,24})([「『].*)$", t, re.S)
-    return (m.group(1), m.group(2)) if m else (None, t)
+    m = re.match(r"【([^【】\n]{1,30})】(.*)$", t, re.S)
+    return (m.group(1), m.group(2)) if m else pisah_nama_ucapan(t)
 
 
 def mj_ekstrak(pr):

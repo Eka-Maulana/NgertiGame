@@ -434,11 +434,12 @@ def ql_urai(teks):
         if s.startswith("^select,"):
             pos = awal + len("^select,")
             for k, opsi in enumerate(s[len("^select,"):].split(",")):
-                if teks_vn(opsi):
+                if HURUF.search(opsi) and not aset_jp(opsi):       # pilihan selalu tampil ke pemain
                     out.append((f"L{i}:{k}", opsi, "P", (i, pos, pos + len(opsi))))
                 pos += len(opsi) + 1
             continue
-        if s.startswith(_QL_PERINTAH) or not teks_vn(s):
+        m = re.match(r"【([^【】]+)】", s)
+        if s.startswith(_QL_PERINTAH) or not (teks_vn(s) or m and HURUF.search(s)):
             continue
         m = re.match(r"([A-Za-z0-9_]+),([^,]+),(.+)$", s)          # suara,nama,pesan
         if m:

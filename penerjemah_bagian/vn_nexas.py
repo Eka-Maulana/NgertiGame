@@ -55,7 +55,7 @@ def nx_enc(st):
 
 def _nx_aset(s):
     c = s.strip()
-    if not c or not teks_sumber_vn(c):
+    if not c or not teks_sumber_vn(c) or aset_jp(c):
         return True
     return bool(re.search(r"\.(png|ogg|opus|wav|jpg|bmp|bin|dat|csv|txt|spm|fnt|ttf|ttc)$", c, re.I))
 
@@ -68,13 +68,13 @@ def nx_teks(kode, st, enc):
             a, b = kode[i][1], kode[i + 2][1]
             if a < len(st) and b < len(st):
                 nm = st[a].decode(enc, "replace").strip()
-                if nm and len(nm) <= 20 and not nm.startswith("@") and (JP.search(nm) or SET.get("asisten_bahasa_lain") and not _nx_aset(nm)):
+                if nm and len(nm) <= 20 and not nm.startswith("@") and (JP.search(nm) or nama_latin(nm) or not _nx_aset(nm)):
                     pembicara[b] = a
     nama_idx = set(pembicara.values())
     out = []
     for i, b in enumerate(st):
         s = b.decode(enc, "replace")
-        if i in nama_idx and i not in pembicara or _nx_aset(s):
+        if i in nama_idx and i not in pembicara or _nx_aset(s) and not (i in pembicara and HURUF.search(s)):
             continue
         out.append((i, s))
     return out, pembicara

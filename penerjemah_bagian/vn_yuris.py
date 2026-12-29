@@ -143,6 +143,7 @@ RE_YU_JALUR = re.compile(r"\.[A-Za-z0-9]{2,4}$|[\\/]")
 def ystb_titik(s):
     """-> [(pos, panjang_lama, isi_bytes, mentah?)]  mentah = teks WORD; selain itu literal "..." ekspresi."""
     ex, out, ai = s["ex"], {}, 0
+    urut = []                                       # string literal berhuruf Latin: nama pembicara dikenali dari urutannya
     narg = len(s["arg"]) // 12
     for i in range(s["cc"]):
         ac = s["cmd"][i * 4 + 1]
@@ -156,16 +157,23 @@ def ystb_titik(s):
                 continue
             pot = _yu_ekspresi(ex, o, e)
             if pot is None:
+                urut.append((None, ex[o:e].decode(enc_vn(), "replace")))
                 if any(b >= 0x80 for b in ex[o:e]) or teks_lain_vn(ex[o:e].decode("latin-1")):
                     out[o] = (o, e - o, ex[o:e], True)
                 continue
             for p, op, ln in pot:
                 isi = ex[p + 3:p + 3 + ln]
+                if op == 0x4D and ln >= 2 and isi[:1] == b'"' and isi[-1:] == b'"' and isi.isascii():
+                    urut.append(((p, 3 + ln, isi[1:-1]), isi[1:-1].decode("latin-1")))
                 if op == 0x4D and ln >= 2 and isi[:1] == b'"' and isi[-1:] == b'"' and \
                         (any(b >= 0x80 for b in isi) or teks_lain_vn(isi[1:-1].decode("latin-1"))):
                     t = isi[1:-1]
-                    if not RE_YU_JALUR.search(t.decode(enc_vn(), "replace")):
+                    tt = t.decode(enc_vn(), "replace")
+                    if not RE_YU_JALUR.search(tt) and not aset_jp(tt):
                         out[p] = (p, 3 + ln, t, False)
+    for k in nama_sebelum_dialog(urut):
+        if k:
+            out[k[0]] = (*k, False)
     return [out[k] for k in sorted(out)]
 
 

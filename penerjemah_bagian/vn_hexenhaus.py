@@ -135,8 +135,7 @@ def hx_sumber(pr):
 
 
 def _hx_pisah(t):
-    i = t.find("「")
-    return (t[:i], t[i:]) if 0 < i <= 24 else (None, t)
+    return pisah_nama_ucapan(t)
 
 
 def hx_ekstrak(pr):

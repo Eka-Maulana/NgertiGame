@@ -7,7 +7,7 @@
 # Kunci utama = CRC32 (MSB-first) dari password game; password ada di resource exe DATA/V_CODE2 (Blowfish).
 # Skrip .cst "CatScene": [u32 packed][u32 asli] + zlib -> kepala 0x10, tabel alamat, string (01 tipe teks 00).
 # Referensi format: GARbro (MIT, (c) morkt) ArcINT.cs. Kode ditulis sendiri.
-KODE_CATSYS = re.compile(r"\\f[a-z]|\\[@A-Za-z]|\[[^\[\]\n]*\]")
+KODE_CATSYS = re.compile(r"\\f[a-z]|\\p[a-z]|\\[cw]\d+;?|\\[@A-Za-z]|\[[^\[\]\n]*\]")
 _BF_PI = None
 
 
@@ -306,7 +306,8 @@ def cst_titik(st):
             out.append((i, "N", s))
         elif t == 0x30:
             m = RE_CS2_PERINTAH.match(s)
-            if m and teks_vn(m.group(2)):
+            if m and HURUF.search(m.group(2)) and not aset_jp(m.group(2)) and (JP.search(m.group(2)) or " " in m.group(2).strip()
+                                                                              or m.group(2)[:1].isupper() or teks_vn(m.group(2))):
                 out.append((i, "P", m.group(2)))
     return out
 

@@ -145,6 +145,7 @@ def cek_terkunci_vn(pr, entries):
     """Sesudah pembaca engine selesai: arsip yang daftar isinya acak, atau (bila tidak ada teks sama sekali) file data yang acak."""
     d = pr.__dict__.setdefault("tak_terbaca", {})
     pola = _ARSIP_INDEKS_DEPAN.get(pr.engine)
+    terbaca = {str(e.get("file") or "") for e in entries}
     if pola:
         dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
         for r, ds, fs in os.walk(pr.root):
@@ -153,7 +154,7 @@ def cek_terkunci_vn(pr, entries):
             for f in sorted(fs):
                 p = os.path.join(r, f)
                 rel = os.path.relpath(p, pr.root).replace(os.sep, "/")
-                if not re.search(pola, f, re.I) or rel in d or os.path.abspath(p) in dibuat or os.path.getsize(p) < 1024:
+                if not re.search(pola, f, re.I) or rel in d or any(t == rel or t.startswith(rel + "/") for t in terbaca) or os.path.abspath(p) in dibuat or os.path.getsize(p) < 1024:
                     continue
                 with open(pr.cadangkan(p) if pr.engine == "RM2K" else p, "rb") as h:
                     b = h.read(4160)

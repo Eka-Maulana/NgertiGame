@@ -446,6 +446,43 @@ def sig_dat_tulis(d, h, st_baru, rentang):
     return bytes(out)
 
 
+_RE_SIG_DORONG = re.compile(b"\\x02\\x14\\0\\0\\0(....)([\\x31\\x32])", re.S)
+
+
+def sig_jenis(d, h, n):
+    """Kode adegan: string yang didorong lalu dipakai perintah teks (0x31) atau nama (0x32). -> ({indeks teks}, {indeks nama})"""
+    a, uk = h[1], h[2]
+    if a < 132 or uk <= 0 or a + uk > len(d):
+        return set(), set()
+    teks, nama = set(), set()
+    for m in _RE_SIG_DORONG.finditer(d, a, a + uk):
+        i = _u32(m.group(1), 0)
+        if i < n:
+            (teks if m.group(2) == b"\x31" else nama).add(i)
+    return teks, nama
+
+
+def sig_pilah(d, h, st):
+    """-> {indeks: "T" teks | "N" nama}. Bila kode adegan memuat perintah teks, itulah penentunya; string lain (pilihan,
+    judul) tetap dinilai dari isinya. Adegan tanpa perintah teks yang dikenali dinilai dari isinya seluruhnya."""
+    teks, nama = sig_jenis(d, h, len(st))
+    out = {}
+    latin = sum(1 for j in teks if not JP.search(st[j]) and " " in st[j].strip())
+    latin = latin * 2 > len(teks)                   # adegan berbahasa Latin: pilihannya juga
+    for j, s in enumerate(st):
+        if j in teks:
+            if HURUF.search(s):
+                out[j] = "T"
+        elif j in nama:
+            if s.strip():
+                out[j] = "N"
+        elif (sig_layak(s) or latin and re.match(r"[A-Z][\w'’,-]* [\w'’,.!?\"-]", s) and "_" not in s) and not (aset_jp(s) or teks and s.isascii() and " " not in s.strip()):
+            nxt = st[j + 1] if j + 1 < len(st) else ""
+            pendek = len(s) <= 16 and not RE_SIG_KALIMAT.search(s) and nxt[:1] and nxt[0] in "「『（("
+            out[j] = "N" if (not teks and pendek) or (s[:1] == "【" and s[-1:] == "】") else "T"
+    return out
+
+
 def sig_layak(s):
     """String tampilan (dialog/nama/pilihan), bukan pengenal internal (nama scene, file, font, label)."""
     t = s.strip()
@@ -503,14 +540,14 @@ def sig_ekstrak(pr):
         if not r:
             gagal += 1
             continue
-        _hh, st, _rg = r
+        hh, st, _rg = r
+        pilah = sig_pilah(d, hh, st)
         rel = _sig_nama_scene(nama, i)
         nm_aktif = None
         for j, s in enumerate(st):
-            if not sig_layak(s):
+            if j not in pilah:
                 continue
-            nxt = st[j + 1] if j + 1 < len(st) else ""
-            if (len(s) <= 16 and not RE_SIG_KALIMAT.search(s) and nxt[:1] and nxt[0] in "「『（(") or (s[:1] == "【" and s[-1:] == "】"):
+            if pilah[j] == "N":
                 isi = s.strip("【】")
                 nm_aktif = isi
                 if isi not in nama_ada:
@@ -545,9 +582,10 @@ def sig_inject(pr, entries, lap):
             continue
         hh, st, rg = r
         daftar = per_file.get(_sig_nama_scene(nama, i), {})
+        pilah = sig_pilah(d, hh, st)
         st2, ubah = list(st), 0
         for j, s in enumerate(st):
-            if s.strip("【】") in tl_nama and sig_layak(s):
+            if s.strip("【】") in tl_nama and j in pilah and (pilah[j] == "N" or f"S{j}" not in daftar):
                 isi = s.strip("【】")
                 st2[j] = s.replace(isi, tl_nama[isi], 1)
                 ubah += st2[j] != s
