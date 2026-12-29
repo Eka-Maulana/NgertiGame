@@ -41,12 +41,14 @@ def muat_game():
         sys.path.pop(0)
     lain = os.path.join(SINI, "sim_lain")
     sys.path.insert(0, lain)
-    for nm in ("rpgm", "kag", "gm", "renpy", "akhir"):
+    for nm in ("rpgm", "rgss", "kag", "gm", "renpy", "akhir"):
         exec(compile(open(os.path.join(lain, f"kasus_{nm}.py"), encoding="utf-8").read(), nm, "exec"), dict(glob))
+    import bangun_lain
+    RUANG_RGSS["rgss_arsip"], RUANG_RGSS["buka"] = bangun_lain.rgss_arsip, bangun_lain.rgss_arsip_buka
     return {(k["engine"], k["id"]): k["buat"] for k in SE.KASUS}
 
 
-RUANG, MODUL = {}, {}
+RUANG, MODUL, RUANG_RGSS = {}, {}, {}
 
 
 def kemas(grup, id_, engine, game, pola, **op):
@@ -121,6 +123,11 @@ public class Babak : ScriptableObject { public string judulBabak; public Baris[]
     kemas(L, "renpy-rpyc-apk", "RENPY", "rpyc-saja", "renpy")
     kemas(L, "kiri-xp3-apk", "KAG", "kiri-xp3-utf16", "assets")
     kemas(L, "gm-apk", "GM", "gms1-dasar", "gm")
+    kemas(L, "rgss-ace-lepas-apk", "RGSS", "ace-lengkap", "assets")
+    kemas(L, "rgss-ace-arsip-apk", "RGSS", "ace-skrip-menu", "assets", arsip=3)
+    kemas(L, "rgss-vx-arsip-xapk", "RGSS", "vx-lengkap", "assets", arsip=1, bentuk="xapk")
+    kemas(L, "rgss-xp-arsip-apks", "RGSS", "xp-lengkap", "assets", arsip=1, bentuk="apks")
+    kemas(L, "rgss-ace-obb-xapk", "RGSS", "ace-notetag", "rgss-obb", bentuk="xapk")
     # ---- sisihan
     kemas(S, "mv-apks-bundletool", "RPGM", "mv-parameter-plugin", "www", bentuk="bundletool")
     kemas(S, "mv-terkunci-apk", "RPGM", "mv-terkunci", "www")
@@ -138,6 +145,9 @@ public class Babak : ScriptableObject { public string judulBabak; public Baris[]
     kemas(S, "renpy-rpa-apks", "RENPY", "rpa3-jepang", "renpy", bentuk="apks")
     kemas(S, "kiri-lanjut-xapk", "KAG", "kiri-xp3-lanjut", "assets", bentuk="xapk")
     kemas(S, "gm-jepang-apks", "GM", "gms23-jepang", "gm", bentuk="apks")
+    kemas(S, "rgss-xp-lepas-xapk", "RGSS", "xp-skrip", "assets", bentuk="xapk")
+    kemas(S, "rgss-ace-arsip-bundletool", "RGSS", "ace-tabel-skrip", "assets", arsip=3, bentuk="bundletool")
+    kemas(S, "rgss-vx-arsip-obb", "RGSS", "vx-skrip-jepang", "rgss-obb", arsip=1, bentuk="xapk")
     # ---- akhir
     kemas(A, "mz-kedai-xapk", "AKHIR-RPGM", "mz-kedai", "www", bentuk="xapk", jepang=True, tanpa_tanda=True)
     kemas(A, "tyrano-kedai-bundletool", "KAG", "tyrano-variabel-teks", "www", bentuk="bundletool")
@@ -151,6 +161,9 @@ public class Babak : ScriptableObject { public string judulBabak; public Baris[]
     kemas(A, "unreal-akhir-iostore", "UNREAL", "berkas-teks-ue5-iostore", "unreal-obb-png", besar=True)
     kemas(A, "unreal-akhir-terkunci", "UNREAL", "campur-terkunci-ue4", "unreal-obb", bentuk="xapk")
     kemas(A, "unreal-akhir-pak", "UNREAL", "naskah-string-ue5-pak", "unreal-obb", bentuk="xapk", obb2=True)
+    kemas(A, "rgss-akhir-ace-arsip", "RGSS", "ace-skrip-event", "assets", arsip=3, bentuk="xapk")
+    kemas(A, "rgss-akhir-xp-jepang", "RGSS", "xp-jepang", "assets", arsip=1)
+    kemas(A, "rgss-akhir-ace-nama", "RGSS", "ace-nama-dirujuk", "rgss-obb", arsip=3, bentuk="xapk")
     # ---- paket game PC (dikemas ulang saat Inject)
     kemas(L, "paket-asar-unpacked", "RPGM", "mz-asar", "paket", isi="unpacked")
     kemas(L, "paket-nw", "RPGM", "mv-jepang-nw", "paket", isi="media")
@@ -200,7 +213,7 @@ def letak(ks, rel):
         if p == "unity-obb" and re.search(r"/(level[1-9]|resources\.assets|sharedassets)", rel):
             return ("obb2" if ks.get("obb2") and re.search(r"/level2", rel) else "obb"), rel
         return "aset", rel
-    if p == "godot-obb":
+    if p in ("godot-obb", "rgss-obb"):
         return "obb", rel
     return "aset", "assets/" + rel
 
@@ -461,6 +474,8 @@ def jalankan(i):
             return dict(h, dilewati=True)
         if ks.get("besar"):
             gemukkan(g)
+        if ks.get("arsip"):
+            RUANG_RGSS["rgss_arsip"](g, ks["arsip"])
         cerita = []
         if "--alur" in sys.argv:
             from sim_apk import ai_tiruan
@@ -553,7 +568,7 @@ def jalankan(i):
             def boleh(t):
                 d = t.rsplit("/", 1)[-1].lower()
                 return t in boleh_nm or d in ("ocg_gamepad.js", "ocg_menu.js", "ngerti_pad.gd", "oct_font.js") or re.search(r"(^|/)(x-)?(tl_indonesia_loader|ngerti_menu)\.rpyc?$", t) is not None \
-                    or t in ("AndroidManifest.xml", "assets/main.obb.png") or bool(re.fullmatch(r"classes\d+\.dex", t)) or d in ("index.html", "project.binary", "settings.xml", "assets.sparsepck") \
+                    or d in ("game.rgss3a", "game.rgss2a", "game.rgssad") or t in ("AndroidManifest.xml", "assets/main.obb.png") or bool(re.fullmatch(r"classes\d+\.dex", t)) or d in ("index.html", "project.binary", "settings.xml", "assets.sparsepck") \
                     or "_OCT_P." in t or t.startswith("assets/") and re.sub(r"(^|/)x-", r"\1", t[7:]) in ubah or t in ubah
             h["masalah"] += B.periksa_wadah(p, q, boleh, j == "apk", os.path.basename(n) or "apk")
             if j == "apk":
@@ -620,6 +635,8 @@ def jalankan(i):
                     elif ks["pola"].startswith("unity"):
                         r = f
                     taruh(r, z.read(f))
+        if ks["engine"] == "RGSS" and RUANG_RGSS["buka"](g):
+            h["masalah"].append("terjemahan ditaruh lepas di samping arsip lama: pemutar membaca arsip lebih dulu, jadi terjemahannya tidak tampil")
         tl_benar = {k: v for k, v in peta.items() if any(SE.rapat(t) in SE.rapat(k) or SE.rapat(k) in SE.rapat(t) for t in benar if t not in cerita)}
         r = b["periksa"](g, peta, set(tl_benar))
         if cerita:                                            # cerita tambahan tidak dikenal pemeriksa game: dicek langsung di berkasnya
@@ -629,6 +646,8 @@ def jalankan(i):
             r["rusak"] = [x for x in r["rusak"] if not str(x).startswith("muncul ") or "#" not in str(x) and not re.search(r"cerita_sim|CommonEvents|\.ks/\d", str(x))]
         h.update(tl=r["tl"], masuk=r["masuk"], belum=(r.get("belum") or [])[:8])
         rusak = [x for x in r["rusak"] if not re.search(r"(berubah: (project\.binary|index\.html)|(berubah|muncul) [\w/]*index\.html|ngerti_pad|ocg_|muncul .*(ocg_|ngerti|tyrano/tyrano)|daftar berkas berubah)", str(x))]
+        if ks["engine"] == "RGSS":
+            rusak = [x for x in rusak if not re.search(r"(berubah: |muncul )[\w./]*dibongkar", str(x))]
         h["masalah"] += ["game: " + str(x)[:200] for x in rusak[:6]]
     except Exception as ex:
         h["galat"] = " | ".join(x.strip() for x in traceback.format_exc().split("\n")[-6:] if "^^" not in x)[-400:]

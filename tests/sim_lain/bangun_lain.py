@@ -2,6 +2,7 @@
 pembaca kecil di sini), bukan pembaca NgertiGame: tiap teks dicatat (letak, isi) sebelum dan sesudah Inject lalu dibandingkan satu per satu."""
 import json
 import os
+import shutil
 import re
 import struct
 import subprocess
@@ -457,6 +458,102 @@ class GameRGSS(GameMV):
         for k, v in self.berkas.items():
             tulis(g, k, v)
         return self.c.hasil(periksa_baca(rgss_baca, rgss_baca(g), longgar=lambda t: t.replace("\\\\", "\\").replace('\\"', '"'), **op.pop("pr", {})), **op)
+
+
+def rgss_arsip(g, versi):
+    """Data/ dan Graphics/ dipindah ke Game.rgss3a (3) atau Game.rgss2a / Game.rgssad (1), seperti pilihan "arsip terenkripsi" di RPG Maker.
+    Kuncinya ditulis di arsip itu sendiri (v3) atau tetap (v1): format umum yang sudah dibaca aplikasi."""
+    import struct
+    M = 0xFFFFFFFF
+
+    def sandi(b, k):
+        out = bytearray()
+        for i in range(0, len(b), 4):
+            out += bytes(x ^ y for x, y in zip(b[i:i + 4], struct.pack("<I", k)))
+            k = (k * 7 + 3) & M
+        return bytes(out)
+    isi = []
+    for r, _d, fs in os.walk(g):
+        for f in sorted(fs):
+            rel = os.path.relpath(os.path.join(r, f), g).replace(os.sep, "\\")
+            if rel.split("\\")[0] in ("Data", "Graphics"):
+                isi.append((rel.encode(), open(os.path.join(r, f), "rb").read()))
+                os.remove(os.path.join(r, f))
+    for x in ("Data", "Graphics"):
+        shutil.rmtree(os.path.join(g, x), ignore_errors=True)
+    if versi == 3:
+        k = (0x1234 * 9 + 3) & M
+        off, idx, data = 12 + sum(16 + len(n) for n, _ in isi) + 4, b"", b""
+        for i, (n, d) in enumerate(isi):
+            fk = (0x9E3779B1 * (i + 1)) & M
+            idx += struct.pack("<4I", (off + len(data)) ^ k, len(d) ^ k, fk ^ k, len(n) ^ k) + bytes(c ^ (k >> 8 * (j % 4)) & 255 for j, c in enumerate(n))
+            data += sandi(d, fk)
+        out, nama = b"RGSSAD\0\3" + struct.pack("<I", 0x1234) + idx + struct.pack("<I", k) + data, "Game.rgss3a"
+    else:
+        k, out, nama = 0xDEADCAFE, b"RGSSAD\0\1", {"rvdata": "Game.rgss2a", "rxdata": "Game.rgssad"}[isi[0][0].decode().rsplit(".")[-1]]
+        for n, d in isi:
+            out += struct.pack("<I", len(n) ^ k)
+            k = (k * 7 + 3) & M
+            for c in n:
+                out += bytes([c ^ k & 255])
+                k = (k * 7 + 3) & M
+            out += struct.pack("<I", len(d) ^ k)
+            k = (k * 7 + 3) & M
+            out += sandi(d, k)
+    with open(os.path.join(g, nama), "wb") as f:
+        f.write(out)
+
+
+def rgss_arsip_buka(g):
+    """Seperti pemutar game: isi arsip dibaca lebih dulu, file lepas dengan nama yang sama diabaikan. -> jumlah file lepas yang tertutup arsip"""
+    import struct
+    M, tutup = 0xFFFFFFFF, 0
+    nama = next((x for x in os.listdir(g) if x.lower().endswith((".rgss3a", ".rgss2a", ".rgssad"))), None)
+    if not nama:
+        return 0
+    b = open(os.path.join(g, nama), "rb").read()
+    assert b[:7] == b"RGSSAD\0", "kepala arsip"
+
+    def sandi(d, k):
+        out = bytearray(d)
+        for i in range(len(d)):
+            out[i] ^= k >> 8 * (i % 4) & 255
+            if i % 4 == 3:
+                k = (k * 7 + 3) & M
+        return bytes(out)
+    isi = []
+    if b[7] == 3:
+        k, p, rentang = (struct.unpack_from("<I", b, 8)[0] * 9 + 3) & M, 12, []
+        while True:
+            o, uk, fk, nl = (x ^ k for x in struct.unpack_from("<4I", b, p)) if p + 16 <= len(b) else (0, 0, 0, 0)
+            if struct.unpack_from("<I", b, p)[0] ^ k == 0:
+                break
+            isi.append((bytes(c ^ (k >> 8 * (j % 4)) & 255 for j, c in enumerate(b[p + 16:p + 16 + nl])), sandi(b[o:o + uk], fk)))
+            assert len(b[o:o + uk]) == uk
+            rentang.append((o, o + uk))
+            p += 16 + nl
+        assert all(x[1] <= y[0] for x, y in zip(sorted(rentang), sorted(rentang)[1:])) and max(r[1] for r in rentang) == len(b), "rentang arsip"
+    else:
+        k, p = 0xDEADCAFE, 8
+        while p < len(b):
+            nl = struct.unpack_from("<I", b, p)[0] ^ k
+            k, n = (k * 7 + 3) & M, bytearray()
+            for c in b[p + 4:p + 4 + nl]:
+                n.append(c ^ k & 255)
+                k = (k * 7 + 3) & M
+            p += 4 + nl
+            uk = struct.unpack_from("<I", b, p)[0] ^ k
+            k = (k * 7 + 3) & M
+            isi.append((bytes(n), sandi(b[p + 4:p + 4 + uk], k)))
+            assert len(isi[-1][1]) == uk
+            p += 4 + uk
+    os.remove(os.path.join(g, nama))
+    for n, d in isi:
+        t = os.path.join(g, *n.decode().split("\\"))
+        tutup += os.path.exists(t)
+        os.makedirs(os.path.dirname(t), exist_ok=True)
+        open(t, "wb").write(d)
+    return tutup
 
 
 def rgss_baca(g):

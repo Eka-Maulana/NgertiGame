@@ -79,6 +79,51 @@ def rgss_indeks(buf):
     return daftar
 
 
+def tulis_rgss_arsip(src, dst, ganti):
+    """Arsip RGSS yang sama dengan isi beberapa file diganti {nama di arsip: path file baru}: urutan, nama, dan sandi
+    bawaannya tetap, file lain disalin apa adanya. Ditulis bertahap (aman untuk arsip besar di HP)."""
+    import mmap
+    with open(src, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as buf, open(dst, "wb") as o:
+        daftar = rgss_indeks(buf)
+        ukuran = [os.path.getsize(ganti[n]) if n in ganti else uk for n, _o, uk, _k in daftar]
+
+        def isi(i):
+            nama, off, uk, k = daftar[i]
+            if nama not in ganti:
+                for a in range(off, off + uk, 1 << 20):
+                    o.write(buf[a:min(a + (1 << 20), off + uk)])
+                return
+            with open(ganti[nama], "rb") as h:
+                while True:
+                    b = h.read(65536)
+                    if not b:
+                        break
+                    b, k = _rgss_dekripsi_k(b, k)
+                    o.write(b)
+        if buf[7] == 3:
+            kunci = (struct.unpack_from("<I", buf, 8)[0] * 9 + 3) & M32
+            awal = min((x[1] for x in daftar), default=len(buf))
+            kepala, pos, p = bytearray(buf[:awal]), awal, 12
+            for uk in ukuran:
+                nl = struct.unpack_from("<I", buf, p + 12)[0] ^ kunci
+                struct.pack_into("<II", kepala, p, pos ^ kunci, uk ^ kunci)
+                p += 16 + nl
+                pos += uk
+            o.write(kepala)
+            for i in range(len(daftar)):
+                isi(i)
+        else:
+            o.write(buf[:8])
+            akhir = 8
+            for i, (_n, off, uk, k) in enumerate(daftar):
+                o.write(buf[akhir:off - 4])                    # panjang nama + nama
+                lama = struct.unpack_from("<I", buf, off - 4)[0]
+                o.write(struct.pack("<I", lama ^ uk ^ ukuran[i]))
+                isi(i)
+                akhir = off + uk
+            o.write(buf[akhir:])
+
+
 def buka_rgss_arsip(path, tujuan):
     """Ekstrak Game.rgss3a (VX Ace) atau Game.rgssad/.rgss2a (XP/VX) ke folder tujuan.
     Arsip dibaca lewat mmap (tidak dimuat utuh ke RAM) dan isi ditulis bertahap: aman untuk arsip besar di HP."""

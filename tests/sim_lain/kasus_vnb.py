@@ -256,3 +256,17 @@ for _n, (_e, _v) in VARIAN.items():
 for _e, _r in (("BGI", "data01000.arc"), ("CATSYSTEM2", "scene.int"), ("YURIS", "pac/ysbin.ypf"), ("WILLPLUS", "Rio.arc"), ("CIRCUS", "Script.pck"), ("SILKY", "MES.ARC"), ("QLIE", "GameData/data0.pack"),
                ("MAJIRO", "scenario.arc"), ("SOFTPAL", "TEXT.DAT"), ("ESCUDE", "script.bin"), ("ITUFURU", "script.scd"), ("ENTIS", "main.csx"), ("NEXAS", "Script.pac"), ("ARTEMIS", "root.pfs")):
     kasus("VNB", "latih", _e.lower() + "-terkunci")(kunci(_e, _r, {"TEXT.DAT": 16}.get(_r, 64)))
+
+# ---- kelompok akhir: ditulis sesudah semua perbaikan selesai, tidak dipakai saat memperbaiki
+SULIT3 = {"ja": ["もしもし、小林ですけど", "え、うそでしょ……？", "あと五分", "ただいまー！", "「好き」って言葉は難しい。", "４月１日（月）", "ＯＫ、わかった", "……そっか", "お兄ちゃんのばかっ！", "選択肢：右か左か", "財布を落とした", "１００円玉が３枚"],
+          "en": ["Hello? This is Kobayashi.", "Wait, really...?", "Five more minutes", "I'm home!", "Love is a difficult word.", "Monday, April 1st", "OK, got it.", "...I see.", "You big dummy!", "Left or right?", "Dropped the wallet", "Three 100-yen coins"],
+          "zh": ["喂？我是小林。", "真的吗……？", "再等五分钟", "我回来了！", "四月一日，星期一", "好的，知道了。", "……这样啊", "钱包丢了"]}
+for _i, _e in enumerate(SPEK):
+    kasus("VNB", "akhir", _e.lower() + "-jepang")(buat(_e, a=83, bab=5, seed=71 + _i, sulit=SULIT3))
+    kasus("VNB", "akhir", _e.lower() + "-besar")(buat(_e, a=11, bab=4 if _e == "HEXENHAUS" else 40, n=400, seed=90 + _i, sulit=SULIT3))
+    if _e != "HEXENHAUS":
+        kasus("VNB", "akhir", _e.lower() + "-inggris")(buat(_e, "en", 57, bab=5, seed=101 + _i, kutip=False, sulit=SULIT3, petik=bool(_i % 2)))
+    if _e != "CIRCUS":
+        kasus("VNB", "akhir", _e.lower() + "-mandarin")(buat(_e, "zh", 5, enc="cp932" if _e in UNICODE else "gbk", bab=4, seed=131 + _i, sulit=SULIT3))
+for _i, (_n, (_e, _v)) in enumerate(VARIAN.items()):
+    kasus("VNB", "akhir", _n)(buat(_e, a=61, seed=151 + _i, varian=_v, sulit=SULIT3))

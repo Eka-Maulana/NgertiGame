@@ -790,6 +790,8 @@ def aksi_kemas_apk(pr, uji_asli=False):
     kompres = kompres or {}
     ubah.update(lapisan_apk_web(pr, ubah))
     ubah.update(lapisan_apk_godot(pr, ubah))
+    if pr.engine == "RGSS":
+        ubah = rgss_masuk_arsip(pr, info, ubah)
     if not ubah and not kompres:
         print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).\n"
               "Untuk menguji apakah game mau jalan setelah dikemas ulang tanpa terjemahan, pakai "
@@ -798,6 +800,37 @@ def aksi_kemas_apk(pr, uji_asli=False):
     if not cek_ruang(pr.kerja, os.path.getsize(apk), 2.2, "Kemas APK"):
         return False
     return _kemas_apk_bangun(pr, info, apk, ubah, kompres)
+
+
+def rgss_masuk_arsip(pr, info, ubah):
+    """RPG Maker XP/VX/VX Ace di APK dengan Game.rgss3a / .rgss2a / .rgssad: pemutar membaca arsip itu lebih dulu, jadi file yang
+    berubah ditulis ke dalam arsip yang sama (kalau hanya ditaruh lepas di sampingnya, terjemahannya tidak pernah tampil)."""
+    import mmap
+    ubah = dict(ubah)
+    for rel_a in [r for r in info["peta"] if re.search(r"\.(rgss3a|rgss2a|rgssad)$", r, re.I)]:
+        lama = os.path.join(pr.folder, *rel_a.split("/")) + ".dibongkar"
+        if not os.path.isfile(lama):
+            continue
+        dasar = rel_a.rpartition("/")[0]
+        with open(lama, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as buf:
+            nama = {}
+            for n, *_ in rgss_indeks(buf):
+                p = path_aman(".", n)
+                if p:
+                    nama[(dasar + "/" if dasar else "") + os.path.relpath(p, ".").replace(os.sep, "/")] = n
+        low = {k.lower(): v for k, v in nama.items()}
+        ganti = {low[r.lower()]: r for r in ubah if r.lower() in low}
+        if not ganti:
+            continue
+        baru = os.path.join(pr.kerja, "arsip_rgss_baru", os.path.basename(rel_a))
+        os.makedirs(os.path.dirname(baru), exist_ok=True)
+        tulis_rgss_arsip(lama, baru, {n: ubah[r] for n, r in ganti.items()})
+        for r in ganti.values():
+            del ubah[r]
+        ubah.pop(rel_a + ".dibongkar", None)
+        ubah[rel_a] = baru
+        print(f"  {os.path.basename(rel_a)}: {len(ganti)} file terjemahan ditulis ke dalam arsip game.")
+    return ubah
 
 
 def _kemas_apk_uji_asli(pr, info, apk):
