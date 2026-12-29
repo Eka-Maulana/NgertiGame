@@ -122,6 +122,11 @@ def gm_ekstrak(pr):
     for i, _, t in teks:
         if gm_putus(i, t, info):
             out.append(entri(rel, f"S{i}", t, "dialog"))
+    for h in lepas_cari(pr, out):                          # file bahasa di samping data.win (lang_en.json, .csv, .ini, ...)
+        teks_l = _lepas_baca(pr, os.path.join(pr.root, *h["rel"].split("/")))[0]
+        tambah = lepas_entri(h["rel"], teks_l) if teks_l else []
+        out += tambah
+        print(f"  {h['rel']}: {len(tambah)} teks dari file bahasa di samping data game.")
     if not out:
         print("  STRG tidak berisi teks cerita. Bila game dibuat dengan YYC, teks tersimpan di kode mesin (tidak bisa).")
     return out

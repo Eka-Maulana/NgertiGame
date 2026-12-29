@@ -334,3 +334,95 @@ def _(g, ver):
 def _(g, ver):
     g.aset("Data", ver, "datatable", "DT_Dialog", {f"Row{i}": dict(Line=FT(t)) for i, t in enumerate(tt("en", 980, 10))})
     return {"sesudah": [_kunci_indeks("pakchunk1-WindowsNoEditor.pak")], "terkunci": ["Kota/Content/Paks/pakchunk1-WindowsNoEditor.pak"]}
+
+
+# ================================================================ Unreal Engine 1-3: file bahasa ini / Coalesced
+def _ini(seksi, akhir="\r\n"):
+    return akhir.join(x for s, kv in seksi for x in (f"[{s}]", *(f"{k}={v}" for k, v in kv), "")) + akhir
+
+
+def _coalesced(berkas, e=">"):
+    s = lambda t: _st.pack(e + "i", 0) if not t else _st.pack(e + "i", len(t) + 1) + t.encode("latin-1") + b"\0" if all(ord(c) < 256 for c in t) else \
+        _st.pack(e + "i", -(len(t) + 1)) + (t + "\0").encode("utf-16-be" if e == ">" else "utf-16-le")  # noqa: E731
+    n = lambda x: _st.pack(e + "i", len(x))  # noqa: E731
+    return n(berkas) + b"".join(s(f) + n(ss) + b"".join(s(a) + n(kv) + b"".join(s(k) + s(v) for k, v in kv) for a, kv in ss) for f, ss in berkas)
+
+
+def ue3(grup, id_, bentuk=("ini",)):
+    def bungkus(fn):
+        for bt in bentuk:
+            def buat(g, fn=fn, bt=bt):
+                r = fn()
+                akar = os.path.join(g, "KotaGame")
+                bin_ = os.path.join(g, "Binaries", "Win32")
+                os.makedirs(os.path.join(akar, "CookedPC"))
+                os.makedirs(bin_)
+                open(os.path.join(bin_, "KotaGame.exe"), "wb").write(b"MZ" + bytes(64))
+                open(os.path.join(akar, "CookedPC", "Entry.upk"), "wb").write(_st.pack("<IHH", 0x9E2A83C1, 868, 0) + os.urandom(3000))
+                toc, asal = [], {}
+                for bhs, berkas in r["bahasa"].items():
+                    if bt.startswith("bin"):
+                        fs_ = {f"KotaGame/Localization/Coalesced_{bhs}.bin": _coalesced([(f"..\\..\\KotaGame\\Localization\\{bhs}\\{nm}.{bhs.lower()}", ss) for nm, ss in berkas], ">" if bt == "binbe" else "<")}
+                    else:
+                        fs_ = {f"KotaGame/Localization/{bhs}/{nm}.{bhs.lower()}": b"\xff\xfe" + _ini(ss).encode("utf-16-le") if bt == "ini" else _ini(ss).encode("cp1252", "replace") for nm, ss in berkas}
+                    for f, b in fs_.items():
+                        p = os.path.join(g, *f.split("/"))
+                        os.makedirs(os.path.dirname(p), exist_ok=True)
+                        open(p, "wb").write(b)
+                        asal[f] = b
+                        toc.append(f"{len(b)} 0 ..\\{f.replace('/', chr(92))} 0")
+                open(os.path.join(akar, "PCConsoleTOC.txt"), "w").write("\r\n".join(toc))
+
+                def periksa(g, peta, tl_benar):
+                    h = {"tl": len(tl_benar), "masuk": 0, "rusak": []}
+                    masuk, semua = set(), ""
+                    dt = open(os.path.join(akar, "PCConsoleTOC.txt"), encoding="latin-1").read()
+                    for f, b0 in asal.items():
+                        b = open(os.path.join(g, *f.split("/")), "rb").read()
+                        if f"{len(b)} 0 ..\\{f.replace('/', chr(92))} 0" not in dt:
+                            h["rusak"].append("ukuran di TOC salah: " + f)
+                        if bt.startswith("bin"):
+                            enc = "utf-16-be" if bt == "binbe" else "utf-16-le"      # string dicari persis sesuai sandi dan panjang tercatatnya
+                            ada = []
+                            for x in [y.replace("\n", "\\n").replace('"', "'") for ts in peta.values() for y in ts] + r["salah"]:
+                                if x.encode("latin-1", "replace") in b or x.encode(enc) in b:
+                                    ada.append(x)
+                            t = "\n".join(ada)
+                        else:
+                            t = b.decode("utf-16") if b[:2] == b"\xff\xfe" else b.decode("cp1252")
+                            n0 = b0.count(b"\n")
+                            if b[:2] == b0[:2] and b.count(b"\n") != n0:
+                                h["rusak"].append("jumlah baris berubah: " + f)
+                        for o, ts in peta.items():
+                            if any(x.replace("\n", "\\n").replace('"', "'") in t for x in ts):
+                                masuk.add(o)
+                        semua += t + "\n"
+                    h["rusak"] += ["nilai teknis hilang: " + x for x in r["salah"] if x not in semua]
+                    h["masuk"] = len(masuk & set(tl_benar))
+                    return h
+                return {"benar": r["benar"], "salah": r["salah"], "netral": r.get("netral", []), "periksa": periksa}
+            kasus("UNREAL", grup, f"{id_}-{bt}")(buat)
+        return fn
+    return bungkus
+
+
+import os  # noqa: E402
+
+
+@ue3("latih", "ue3-dialog", ("ini", "ansi", "binle", "binbe"))
+def _():
+    a = [str(x) for x in tt("en", 400, 18)]
+    dlg = [("KotaDialog", [(f"Line{i}", f'"{t}"') for i, t in enumerate(a[:12])]), ("KotaHUD WeaponLantern", [("ItemName", '"Copper Lantern"'), ("PickupMessage", f'"{a[12]}"'), ("IconPath", '"KotaUI.Icons.lantern"')])]
+    ui = [("MainMenu", [("Start", "New Game"), ("Quit", "Quit Game"), ("Hint", a[13]), ("KeyBind", "LeftMouseButton")]), ("Subtitles", [(f"Subtitles[{i}]", f'(Text="{t}",Time=0.{i}00000)') for i, t in enumerate(a[14:])])]
+    esn = [("KotaGame", [(s, [(k, v if "KotaUI" in v else v.replace("e", "é")) for k, v in kv]) for s, kv in dlg]), ("KotaMenu", ui)]
+    return {"bahasa": {"INT": [("KotaGame", dlg), ("KotaMenu", ui)], "ESN": esn}, "benar": a + ["Copper Lantern", "New Game", "Quit Game"], "salah": ["KotaUI.Icons.lantern", "LeftMouseButton"]}
+
+
+@ue3("sisihan", "ue3-misi", ("ini", "binle"))
+def _():
+    a = [str(x) for x in tt("en", 430, 14)]
+    mis = [("Mission01", [("MissionTitle", '"The Long Bridge"'), ("Briefing", f'"{a[0]}\\n{a[1]}"'), ("ObjectiveList", f'(ObjectiveText="{a[2]}",CompleteText="{a[3]}",ClassName="KotaObjective_Reach")')])]
+    chat = [("Barks", [("Greeting", f'"{t}"') for t in a[4:10]]), ("Prompts", [("UsePrompt", '"Press <Strings:KotaGame.Keys.Use> to open the door"'), ("Money", '"You have %d coins left."'), ("SoundCue", "Kota_VO.Mira.greet_01")])]
+    tip = [("LoadingTips", [(f"Tips[{i}]", t) for i, t in enumerate(a[10:])])]
+    return {"bahasa": {"INT": [("Missions", mis), ("Chatter", chat), ("Tips", tip)]}, "benar": ["The Long Bridge", *a, "to open the door", "You have %d coins left."],
+            "salah": ["KotaObjective_Reach", "Kota_VO.Mira.greet_01"]}

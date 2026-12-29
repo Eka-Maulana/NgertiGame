@@ -1547,6 +1547,11 @@ _pola_engine_asal = pola_engine
 def pola_engine(pr):
     if getattr(pr, "engine", "") in ("TWINE", "GAMEMAKER"):
         return _pola_engine_as(pr)
+    if getattr(pr, "engine", "") == "UNREAL":
+        if not hasattr(pr, "_ue3"):
+            pr._ue3 = ue3_cek(pr.root, os.listdir(pr.root))
+        if pr._ue3:
+            return KODE_UE3
     return _pola_engine_asal(pr)
 
 

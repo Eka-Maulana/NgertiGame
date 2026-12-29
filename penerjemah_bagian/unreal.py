@@ -348,7 +348,7 @@ def ue_cek(d, isi):
             return True
         if c and any(f.endswith((".uasset", ".umap")) for a, ds, fs in _jalan_dangkal(c, 3) for f in fs):
             return True                                    # isi game sudah dibongkar jadi file lepas
-    return False
+    return ue3_cek(d, isi)
 
 
 def _ue_jalan(root, dalam=7):
@@ -771,6 +771,8 @@ def _ue_layak(t):
 
 def ue_ekstrak(pr):
     pr.tak_terbaca = {}
+    if ue3_cek(pr.root, os.listdir(pr.root)):
+        return ue3_ekstrak(pr)
     data, err = ue_kumpul(pr)
     out, ket, ada_kunci = [], {}, set()
     for target in sorted(data):
@@ -810,6 +812,8 @@ def ue_ekstrak(pr):
 
 
 def ue_inject(pr, entries, lap):
+    if any(e["path"].startswith("i3/") for e in entries):
+        return ue3_inject(pr, entries, lap)
     data, err = ue_kumpul(pr)
     per, baru_kunci, per_str = {}, {}, {}
     for e in entries:

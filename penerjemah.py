@@ -82,6 +82,7 @@ BAGIAN = (
     "rpgm_2000_2003",
     "wolf_rpg",
     "unreal_aset",
+    "unreal_lama",
     "unreal",
     "gamemaker",
     "gamemaker_kode",

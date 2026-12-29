@@ -182,3 +182,57 @@ def _(g):
     b = open(g + "/data.win", "rb").read()
     open(g + "/data.win", "wb").write(b[:len(b) // 3])
     return h
+
+
+def _berkas_bahasa(gm, g, berkas, benar, salah):
+    """Game yang menyimpan dialognya di file bahasa di samping data.win; hasil Inject dibaca ulang sebagai JSON/CSV biasa."""
+    import csv
+    import io
+    import json
+    import os
+    h = gm.hasil(g)
+    for rel, isi in berkas.items():
+        p = os.path.join(g, *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "wb").write(isi.encode("utf-8"))
+    periksa = h["periksa"]
+
+    def f(g, peta, tl_benar):
+        r = periksa(g, peta, tl_benar)
+        r["rusak"] = [x for x in r["rusak"] if not x.startswith(tuple(f"muncul {rel}/" for rel in berkas))]      # file ini diperiksa sendiri di bawah
+        semua = ""
+        for rel, isi in berkas.items():
+            t = open(os.path.join(g, *rel.split("/")), encoding="utf-8").read()
+            if rel.endswith(".json"):
+                a, b = json.loads(isi), json.loads(t)
+                if list(a) != list(b):
+                    r["rusak"].append("kunci berubah: " + rel)
+                semua += json.dumps(b, ensure_ascii=False)
+            elif rel.endswith(".csv"):
+                a, b = list(csv.reader(io.StringIO(isi))), list(csv.reader(io.StringIO(t)))
+                if [len(x) for x in a] != [len(x) for x in b] or [x[0] for x in a] != [x[0] for x in b]:
+                    r["rusak"].append("tabel berubah: " + rel)
+                semua += "\n".join(y for x in b for y in x)
+            else:
+                semua += t
+        ada = {o for o, ts in peta.items() if o in benar and any(x in semua or json.dumps(x, ensure_ascii=False)[1:-1] in semua for x in ts)}
+        r["masuk"] = r["masuk"] + len(ada & set(tl_benar))
+        r["tl"] = len(tl_benar)
+        return r
+    h.update(benar=h["benar"] + benar, salah=h["salah"] + salah, periksa=f)
+    return h
+
+
+@kasus("GM", "latih", "file-bahasa-json")
+def _(g):
+    import json
+    k = kal("en", 200, 20)
+    isi = {f"scr_harbor_{i}_0": t for i, t in enumerate(k)}
+    return _berkas_bahasa(dasar(GameGM(16)), g, {"lang/lang_en.json": json.dumps(isi, indent=1)}, k, [])
+
+
+@kasus("GM", "sisihan", "file-bahasa-csv")
+def _(g):
+    k = kal("en", 230, 14)
+    isi = "key,en,icon\n" + "".join(f'dlg_{i},"{t}",spr_face_{i}\n' for i, t in enumerate(k))
+    return _berkas_bahasa(dasar(GameGM(17, True), 9), g, {"localization/strings.csv": isi}, k, ["spr_face_3"])
