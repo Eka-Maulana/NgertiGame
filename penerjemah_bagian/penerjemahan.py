@@ -2125,6 +2125,7 @@ def terjemah(pr, paksa=None, alasan=None):
             print(f"[Info] {n_kotak} baris yang kehilangan kotak nama (【Nama】) dipulihkan.")
     if paksa is None and KOLAM is not None:
         KOLAM.cadangan_cek = set()     # penyisihan pengecek hanya untuk proses ini; Poles & bantu editor boleh memakainya
+        KOLAM.sisa_cek = {}
 
 
 def _terjemah(pr, paksa, alasan, lama):
