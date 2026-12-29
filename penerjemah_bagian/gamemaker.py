@@ -24,7 +24,7 @@ def gm_file(root):
 
 
 def gm_cek(d, isi):
-    return any(f.lower() in GM_NAMA_DATA for f in isi) and gm_file(d) is not None
+    return any(f.lower() in GM_NAMA_DATA and os.path.isfile(os.path.join(d, f)) for f in isi)
 
 
 def gm_chunk(b):
@@ -71,7 +71,7 @@ def gm_layak(t):
         return False
     if RE_GM_JEPANG.search(t):
         return not re.search(r"[/\\]\S*\.\w{2,4}$", s)
-    if RE_GM_IDENT.fullmatch(s):
+    if RE_GM_IDENT.fullmatch(s) and not re.fullmatch(r"[A-Z][a-z]+\.", s):
         return False                                        # nama aset/variabel/fungsi
     if not re.search(r"[A-Za-z]{2}", s):
         return False
@@ -99,11 +99,28 @@ def gm_layak_asisten(t):
 
 def gm_ekstrak(pr):
     p = gm_file(pr.root)
-    b = _baca(p, "rb")
+    if p is None:
+        for n in GM_NAMA_DATA:
+            q = ci(pr.root, n)
+            if q and os.path.isfile(q):
+                catat_gagal(pr, pr.rel(q), q, "semua teks game")
+        return []
+    b = _baca(pr.cadangkan(p), "rb")
     rel = pr.rel(p)
     out = []
-    for i, _, t in gm_teks(b):
-        if gm_layak_asisten(t):
+    try:
+        ch, _ = gm_chunk(b)
+        teks = gm_teks(b)
+    except (ValueError, struct.error) as ex:
+        catat_gagal(pr, rel, p, "semua teks game", ex if isinstance(ex, struct.error) else struct.error(str(ex)))
+        return []
+    try:
+        info = gm_kode_pakai(b, ch)
+    except (struct.error, IndexError, KeyError, ValueError):
+        catat_galat_diam()
+        info = None
+    for i, _, t in teks:
+        if gm_putus(i, t, info):
             out.append(entri(rel, f"S{i}", t, "dialog"))
     if not out:
         print("  STRG tidak berisi teks cerita. Bila game dibuat dengan YYC, teks tersimpan di kode mesin (tidak bisa).")
@@ -112,6 +129,8 @@ def gm_ekstrak(pr):
 
 def gm_inject(pr, entries, lap):
     p = gm_file(pr.root)
+    if p is None:
+        return 0
     rel = pr.rel(p)
     daftar = {e["path"]: e for e in entries if e["file"] == rel}
     if not daftar:

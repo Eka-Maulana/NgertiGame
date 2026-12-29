@@ -83,6 +83,7 @@ BAGIAN = (
     "unreal_aset",
     "unreal",
     "gamemaker",
+    "gamemaker_kode",
     "daftar_engine_vn",
     "teks_terstruktur",
     "godot",

@@ -798,3 +798,257 @@ class GameKag:
             kemas(g)
         baca = lambda d: kag_baca(d, bool(kemas))
         return self.c.hasil(periksa_baca(baca, baca(g), longgar=kag_polos, **op.pop("pr", {})), **op)
+
+
+# ---------------------------------------------------------------- GameMaker: data.win dengan bytecode tulisan sendiri
+class GameGM:
+    """Kode ditulis sebagai pohon kecil lalu dikompilasi ke bytecode 15-17:
+    "teks" | 5 | ("v", nama) | ("ar", nama, indeks) | ("+", a, b) | ("==", a, b) | ("?", syarat, a, b) | ("c", fungsi, argumen...)
+    Pernyataan: ("=", nama, x) | ("[]=", nama, indeks, x) | ("c", ...) | ("if", syarat, [..], [..]) | ("switch", x, [(nilai, [..])]) | ("ret", x)"""
+
+    def __init__(self, versi=16, v23=False):
+        self.versi, self.v23, self.c, self.kode, self.lain, self.str, self.lepas = versi, v23, Catat(), [], {}, [], {}
+        for s in ("prototype", "Kota", "@@array@@", "arguments"):
+            self.s(s)
+
+    def s(self, t):
+        if t not in self.str:
+            self.str.append(t)
+        return self.str.index(t)
+
+    def skrip(self, nama, isi, benar=(), salah=()):
+        self.kode.append((nama, isi))
+        self.c.t(list(benar)), self.c.k(list(salah))
+
+    def aset(self, chunk, *nama):
+        self.lain.setdefault(chunk, []).extend(nama)
+        for n in nama:
+            self.s(n)
+        self.c.k(list(nama))
+
+    # ---- kompilasi
+    def _x(self, x, o):
+        if isinstance(x, str):
+            o.append((0xC0060000, "s", x))
+            o.append((0x07560000, None, None))
+        elif isinstance(x, int):
+            o.append((0x840F0000 | x & 0xFFFF, None, None))
+            o.append((0x075F0000 & 0xFFFFFFFF, None, None))
+        elif x[0] == "v":
+            o.append((0xC3050000 | 0xFFFF if x[1].startswith("argument") else 0xC0050000 | 0xFFFF, "v", (x[1], 0xA0)))
+        elif x[0] == "ar":
+            o.append((0x840FFFFF, None, None))
+            o.append((0x840F0000 | x[2], None, None))
+            o.append((0xC0050000 | 0xFFFF, "v", (x[1], 0x00)))
+        elif x[0] in ("+", "=="):
+            self._x(x[1], o), self._x(x[2], o)
+            o.append((0x0C550000 if x[0] == "+" else 0x15550300, None, None))
+        elif x[0] == "?":
+            self._x(x[1], o)
+            l1, l2 = object(), object()
+            o.append((0xB8000000, "b", l1))
+            self._x(x[2], o)
+            o.append((0xB6000000, "b", l2))
+            o.append(("label", l1))
+            self._x(x[3], o)
+            o.append(("label", l2))
+        elif x[0] == "c":
+            for a in reversed(x[2:]):
+                self._x(a, o)
+            o.append((0xD9020000 | len(x) - 2, "f", x[1]))
+
+    def _st(self, st, o):
+        for s in st:
+            if s[0] == "=":
+                self._x(s[2], o)
+                o.append((0x45550000 | 0xFFFF, "v", (s[1], 0xA0)))
+            elif s[0] == "[]=":
+                self._x(s[3], o)
+                o.append((0x840FFFFF, None, None))
+                o.append((0x840F0000 | s[2], None, None))
+                o.append((0x45550000 | 0xFFFF, "v", (s[1], 0x00)))
+            elif s[0] == "c":
+                self._x(s, o)
+                o.append((0x9E050000, None, None))
+            elif s[0] == "ret":
+                self._x(s[1], o)
+                o.append((0x9C050000, None, None))
+            elif s[0] == "if":
+                l1, l2 = object(), object()
+                self._x(s[1], o)
+                o.append((0xB8000000, "b", l1))
+                self._st(s[2], o)
+                o.append((0xB6000000, "b", l2))
+                o.append(("label", l1))
+                self._st(s[3] if len(s) > 3 else [], o)
+                o.append(("label", l2))
+            elif s[0] == "switch":
+                self._x(s[1], o)
+                akhir, lb = object(), [object() for _ in s[2]]
+                for (nilai, _), l in zip(s[2], lb):
+                    o.append((0x86050000, None, None))
+                    self._x(nilai, o)
+                    o.append((0x15550300, None, None))
+                    o.append((0xB7000000, "b", l))
+                o.append((0xB6000000, "b", akhir))
+                for (_, isi), l in zip(s[2], lb):
+                    o.append(("label", l))
+                    self._st(isi, o)
+                    o.append((0xB6000000, "b", akhir))
+                o.append(("label", akhir))
+                o.append((0x9E050000, None, None))
+
+    def bytes(self, acak_kode=False):
+        blok, ref_v, ref_f = [], {}, {}
+        for nm, isi in self.kode:
+            o = []
+            self._st(isi, o)
+            o.append((0x9D020000, None, None))
+            pos, lab = 0, {}
+            for i in o:
+                if i[0] == "label":
+                    lab[i[1]] = pos
+                else:
+                    pos += 8 if i[1] in ("s", "v", "f") else 4
+            b, p = bytearray(), 0
+            for i in o:
+                if i[0] == "label":
+                    continue
+                w = i[0]
+                if i[1] == "b":
+                    w |= ((lab[i[2]] - p) // 4) & 0x7FFFFF
+                b += struct.pack("<I", w)
+                if i[1] == "s":
+                    b += struct.pack("<I", self.s(i[2]))
+                elif i[1] == "v":
+                    ref_v.setdefault(i[2][0], []).append((len(blok), p, i[2][1]))
+                    self.s(i[2][0])
+                    b += bytes(4)
+                elif i[1] == "f":
+                    ref_f.setdefault(i[2], []).append((len(blok), p, 0))
+                    self.s(i[2])
+                    b += bytes(4)
+                p = len(b)
+            self.s(nm)
+            blok.append((nm, b))
+        # ---- tata letak: FORM, GEN8, chunk nama, CODE, VARI, FUNC, STRG, TXTR, AUDO
+        out = bytearray(b"FORM\0\0\0\0")
+        tunjuk = []                                      # (posisi, indeks string)
+
+        def chunk(nm, isi, tj=()):
+            out.extend(nm.encode() + struct.pack("<I", len(isi)))
+            d = len(out)
+            out.extend(isi)
+            tunjuk.extend((d + p, i) for p, i in tj)
+            return d
+        chunk("GEN8", bytes([1, self.versi, 0, 0]) + bytes(60), [(4, self.s("Kota")), (8, self.s("Kota"))])
+        for nm, daftar in self.lain.items():
+            chunk(nm, struct.pack("<I", len(daftar)) + bytes(8 * len(daftar)), [(4 + 8 * i, self.s(x)) for i, x in enumerate(daftar)])
+        d = len(out) + 8
+        n, isi = len(blok), bytearray(struct.pack("<I", len(blok)))
+        badan, awal, kep = bytearray(), [], 4 + 4 * n
+        for _, b in blok:
+            awal.append(kep + len(badan))
+            badan += b
+        ent = kep + len(badan)
+        for i in range(n):
+            isi += struct.pack("<I", d + ent + 20 * i)
+        isi += badan
+        tj = []
+        for i, (nm, b) in enumerate(blok):
+            p = len(isi)
+            tj.append((p, self.s(nm)))
+            isi += struct.pack("<IIHHiI", 0, len(b), 1, 0, awal[i] - (p + 12), 0)
+        chunk("CODE", bytes(isi), tj)
+
+        def rantai(ref, tipe):
+            pos = [d + awal[k] + p for k, p, _ in ref]
+            for j, (q, (_, _, t)) in enumerate(zip(pos, ref)):
+                nx = pos[j + 1] - q if j + 1 < len(pos) else 7
+                struct.pack_into("<I", out, q + 4, nx & 0x7FFFFFF | t << 24)
+            return pos[0]
+        isi, tj = bytearray(struct.pack("<III", len(ref_v), len(ref_v), 1)), []
+        for k, (nm, r) in enumerate(ref_v.items()):
+            tj.append((len(isi), self.s(nm)))
+            isi += struct.pack("<IiiIi", 0, -1, k, len(r), rantai(r, 1))
+        chunk("VARI", bytes(isi), tj)
+        isi, tj = bytearray(struct.pack("<I", len(ref_f))), []
+        for nm, r in ref_f.items():
+            tj.append((len(isi), self.s(nm)))
+            isi += struct.pack("<IIi", 0, len(r), rantai(r, 0) + (4 if self.v23 else 0))
+        isi += struct.pack("<I", 0)
+        chunk("FUNC", bytes(isi), tj)
+        if acak_kode:                                    # YYC: tidak ada bytecode
+            i = out.index(b"CODE")
+            j = out.index(b"STRG") if b"STRG" in out else len(out)
+            del out[i:j]
+            tunjuk = [(p, x) for p, x in tunjuk if p < i]
+        a = len(out) + 8
+        isi, ptr = bytearray(struct.pack("<I", len(self.str)) + bytes(4 * len(self.str))), []
+        for i, t in enumerate(self.str):
+            isi += bytes(-len(isi) % 4)
+            ptr.append(a + len(isi) + 4)
+            struct.pack_into("<I", isi, 4 + 4 * i, a + len(isi))
+            x = t.encode("utf-8")
+            isi += struct.pack("<I", len(x)) + x + b"\0"
+        isi += bytes(-len(isi) % 128)
+        out.extend(b"STRG" + struct.pack("<I", len(isi)) + isi)
+        out.extend(b"TXTR" + struct.pack("<I", 16) + bytes(16) + b"AUDO" + struct.pack("<I", 4) + bytes(4))
+        for p, i in tunjuk:
+            struct.pack_into("<I", out, p, ptr[i])
+        struct.pack_into("<I", out, 4, len(out) - 8)
+        return bytes(out)
+
+    def hasil(self, g, nama="data.win", yyc=False, acak=False, kemas=None, **op):
+        b = self.bytes(yyc)
+        tulis(g, nama, random_bytes(len(b)) if acak else b)
+        tulis(g, "Kota.exe", b"MZ" + bytes(99))
+        for k, v in self.lepas.items():
+            tulis(g, k, v)
+        if kemas:
+            kemas(g)
+
+        def baca(d):
+            d = buka_kemas(d) if kemas else d
+            out = {}
+            for r, _, fs in os.walk(d):
+                for f in sorted(fs):
+                    p = os.path.join(r, f)
+                    rel = os.path.relpath(p, d).replace(os.sep, "/")
+                    if f == nama.split("/")[-1] and not acak:
+                        out.update(gm_baca(open(p, "rb").read()))
+                    elif f.endswith((".json", ".csv", ".txt", ".ini")):
+                        for i, x in enumerate(teks_buka(open(p, "rb").read()).split("\n")):
+                            out[f"{rel}/{i}"] = x
+            return out
+        return self.c.hasil(periksa_baca(baca, baca(g)), **op)
+
+
+def random_bytes(n, bibit=3):
+    import random
+    return random.Random(bibit).randbytes(n)
+
+
+def gm_baca(b):
+    """Pembaca data.win terpisah dari aplikasi: tabel STRG, isi semua chunk lain, dan string yang ditunjuk chunk nama."""
+    out, p, ch = {}, 8, {}
+    if struct.unpack_from("<I", b, 4)[0] + 8 != len(b):
+        raise ValueError("ukuran FORM salah")
+    while p < len(b):
+        n = struct.unpack_from("<I", b, p + 4)[0]
+        ch[b[p:p + 4].decode()] = (p + 8, n)
+        p += 8 + n
+    if p != len(b):
+        raise ValueError("chunk tidak pas")
+    a, _ = ch["STRG"]
+    for i in range(struct.unpack_from("<I", b, a)[0]):
+        q = struct.unpack_from("<I", b, a + 4 + 4 * i)[0]
+        n = struct.unpack_from("<I", b, q)[0]
+        if b[q + 4 + n]:
+            raise ValueError("string tanpa akhir nol")
+        out[f"S{i}"] = b[q + 4:q + 4 + n].decode("utf-8")
+    import hashlib
+    for k, (x, n) in ch.items():
+        if k not in ("STRG", "AUDO"):
+            out["chunk " + k] = hashlib.md5(b[x:x + n]).hexdigest()
+    return out
