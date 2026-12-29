@@ -488,6 +488,135 @@ def daftar_titik(pr):
     return out
 
 
+# Titik pulih file besar hanya menyimpan bagian yang berbeda dari salinan asli di _asli/ (dulu salinan utuh: ratusan MB tiap
+# Inject di game Unity/GameMaker). Isi <file>.beda: kepala JSON satu baris, lalu data barunya. Langkahnya bergantian:
+# [posisi di asli, panjang] = salin dari asli, [panjang] = ambil dari data baru berikutnya.
+BEDA_MIN = 1 << 20
+_BEDA_BLOK = 1 << 20
+
+
+def _sidik_isi(path):
+    h = hashlib.blake2b(digest_size=16)
+    with open(path, "rb") as f:
+        while x := f.read(_BEDA_BLOK):
+            h.update(x)
+    return h.hexdigest()
+
+
+def beda_buat(asli, baru, tujuan, porsi=0.6):
+    """Tulis <tujuan> berisi beda `baru` terhadap `asli`. False bila bedanya lebih dari `porsi` ukuran file (lebih baik disalin utuh)."""
+    ua, ub = os.path.getsize(asli), os.path.getsize(baru)
+    langkah, sisa_lit = [], int(ub * porsi)
+    with open(asli, "rb") as fa, open(baru, "rb") as fb:
+        def di(f, p, n):
+            f.seek(p)
+            return f.read(n)
+
+        def lit(a, z):
+            nonlocal sisa_lit
+            if z > a:
+                langkah.append((None, a, z - a))
+                sisa_lit -= z - a
+
+        a = b = awal_lit = 0
+        jendela, w0 = b"", -1                          # potongan asli tempat sambungan berikutnya dicari
+        while b < ub and sisa_lit > 0:
+            # 1) maju selama sama
+            a0, b0 = a, b
+            while True:
+                n = _BEDA_BLOK if b - b0 >= 65536 else 65536
+                x, y = di(fa, a, n), di(fb, b, n)
+                if x and x == y:
+                    a, b = a + len(x), b + len(x)
+                    continue
+                lo, hi = 0, min(len(x), len(y))        # awalan terpanjang yang sama
+                while lo < hi:
+                    t = (lo + hi + 1) // 2
+                    if x[lo:t] == y[lo:t]:
+                        lo = t
+                    else:
+                        hi = t - 1
+                a, b = a + lo, b + lo
+                break
+            if b - b0 >= 256:
+                lit(awal_lit, b0)
+                langkah.append((a0, b0, b - b0))
+                awal_lit = b
+            if b >= ub:
+                break
+            # 2) cari tempat isi baru sama lagi dengan asli
+            p, maju, ketemu = b, 256, None
+            while p + 32 + maju <= ub and p - awal_lit < sisa_lit:
+                p += maju
+                maju = min(65536, maju + maju // 8)
+                cari, harap = di(fb, p, 32), a + p - b
+                if di(fa, harap, 32) == cari:
+                    ketemu = harap
+                    break
+                if len(set(cari)) < 6:                 # nol atau pengisi: ada di mana-mana
+                    continue
+                if w0 < 0 or not w0 <= max(0, harap - 65536) or harap + 65536 > w0 + len(jendela) and w0 + len(jendela) < ua:
+                    w0 = max(0, harap - (256 << 10))
+                    jendela = di(fa, w0, 5 << 18)
+                j = jendela.find(cari)
+                if j >= 0:
+                    ketemu = w0 + j
+                    break
+            if ketemu is None:
+                b = ub
+                break
+            n = min(p - awal_lit, ketemu, 65536)       # mundur: bagian sebelum titik temu yang ternyata juga sama
+            x, y = di(fa, ketemu - n, n), di(fb, p - n, n)
+            k = 0
+            while k < n and x[n - 1 - k] == y[n - 1 - k]:
+                k += 1
+            a, b = ketemu - k, p - k
+        lit(awal_lit, ub if b >= ub else b)
+        if sisa_lit <= 0 or b < ub:
+            return False
+        kepala = {"asli": [ua, _sidik_isi(asli)], "baru": [ub, _sidik_isi(baru)],
+                  "langkah": [[n] if q is None else [q, n] for q, _, n in langkah]}
+        with open(tujuan, "wb") as o:
+            o.write(json.dumps(kepala, separators=(",", ":")).encode("ascii") + b"\n")
+            for q, r, n in langkah:
+                if q is None:
+                    fb.seek(r)
+                    while n:
+                        x = fb.read(min(n, _BEDA_BLOK))
+                        o.write(x)
+                        n -= len(x)
+    return True
+
+
+def beda_pakai(asli, beda, tujuan):
+    """asli + beda -> tujuan (ditulis utuh dulu, lalu diganti). ValueError bila asli bukan yang dulu atau hasilnya tidak sama."""
+    sementara = tujuan + ".sementara"
+    try:
+        with open(beda, "rb") as f:
+            kepala = json.loads(f.readline())
+            if os.path.getsize(asli) != kepala["asli"][0] or _sidik_isi(asli) != kepala["asli"][1]:
+                raise ValueError("salinan asli berbeda dari saat titik pulih dibuat")
+            h = hashlib.blake2b(digest_size=16)
+            with open(asli, "rb") as fa, open(sementara, "wb") as o:
+                for x in kepala["langkah"]:
+                    sumber, n = (f, x[0]) if len(x) == 1 else (fa, x[1])
+                    if len(x) == 2:
+                        fa.seek(x[0])
+                    while n:
+                        d = sumber.read(min(n, _BEDA_BLOK))
+                        if not d:
+                            raise ValueError("berkas titik pulih terpotong")
+                        o.write(d)
+                        h.update(d)
+                        n -= len(d)
+        if os.path.getsize(sementara) != kepala["baru"][0] or h.hexdigest() != kepala["baru"][1]:
+            raise ValueError("isi titik pulih rusak")
+        os.replace(sementara, tujuan)
+    finally:
+        if os.path.exists(sementara):
+            os.remove(sementara)
+
+
 def simpan_titik_pulih(pr, aktif):
     """Salin semua file game yang kini berbeda dari asli (hasil inject ini) ke riwayat/<waktu>/."""
     ubah = [(d, r) for _, d, r in file_berubah(pr) if not r.startswith("_paket")]
@@ -501,7 +630,19 @@ def simpan_titik_pulih(pr, aktif):
         k += 1
         d = os.path.join(pr.dir_riwayat, f"{nama}-{k}")
     total = 0
+    asli = {r: s_ for s_, _, r in _pasangan_asli(pr)}
     for src, rel in ubah + [(os.path.join(pr.folder, r), r) for r in dibuat]:
+        if rel in asli and os.path.getsize(src) >= BEDA_MIN:
+            tj = os.path.join(d, "beda", *rel.split("/")) + ".beda"
+            os.makedirs(os.path.dirname(tj), exist_ok=True)
+            try:
+                if beda_buat(asli[rel], src, tj):
+                    total += os.path.getsize(tj)
+                    continue
+            except (OSError, ValueError):
+                catat_galat_diam()
+            if os.path.exists(tj):
+                os.remove(tj)
         tj = os.path.join(d, "file", *rel.split("/"))
         os.makedirs(os.path.dirname(tj), exist_ok=True)
         shutil.copy2(src, tj)
@@ -522,10 +663,17 @@ def pulihkan_titik(pr, nama):
     """Game kembali persis seperti sesudah inject pada titik itu."""
     m = baca_json(os.path.join(pr.dir_riwayat, nama, "manifest.json"))
     reset_ke_asli(pr)
-    n = 0
+    n, asli = 0, {r: s_ for s_, _, r in _pasangan_asli(pr)}
     for rel in m.get("file", []) + m.get("dibuat", []):
         src = os.path.join(pr.dir_riwayat, nama, "file", *rel.split("/"))
-        if os.path.exists(src):
+        beda = os.path.join(pr.dir_riwayat, nama, "beda", *rel.split("/")) + ".beda"
+        if os.path.exists(beda):
+            try:
+                beda_pakai(asli[rel], beda, os.path.join(pr.folder, *rel.split("/")))
+                n += 1
+            except (OSError, ValueError, KeyError) as ex:
+                print(f"  [!] {rel} tidak bisa dikembalikan ke titik ini ({ex}); file aslinya dipakai. Jalankan Inject lagi.")
+        elif os.path.exists(src):
             dst = os.path.join(pr.folder, *rel.split("/"))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(src, dst)
@@ -546,7 +694,13 @@ def lapor_titik(pr, nama):
     for rel in m.get("file", []) + m.get("dibuat", []):
         src = os.path.join(pr.dir_riwayat, nama, "file", *rel.split("/"))
         dst = os.path.join(pr.folder, *rel.split("/"))
-        if os.path.exists(src) and not _sama_isi(src, dst):
+        f_beda = os.path.join(pr.dir_riwayat, nama, "beda", *rel.split("/")) + ".beda"
+        if os.path.exists(f_beda):
+            with open(f_beda, "rb") as f:
+                sama = os.path.exists(dst) and [os.path.getsize(dst), _sidik_isi(dst)] == json.loads(f.readline())["baru"]
+            if not sama:
+                beda.append(rel)
+        elif os.path.exists(src) and not _sama_isi(src, dst):
             beda.append(rel)
     ak = m.get("aktif")
     print(f"\n--- HASIL PULIHKAN: titik {m.get('waktu')} ---")

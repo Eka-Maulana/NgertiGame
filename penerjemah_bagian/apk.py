@@ -436,6 +436,25 @@ class _SalinMentah:
             sisa -= len(b)
 
 
+class _DeflateBerkas:
+    """Berkas besar yang dikompresi langsung ke zip tujuan: hasil kompresinya tidak ditampung di memori. CRC dan ukurannya
+    baru diketahui di akhir, lalu ditulis ke kepala entri."""
+    def __init__(self, path):
+        self.path = path
+
+    def tulis(self, o):
+        """-> (crc, ukuran asli, ukuran terkompresi)"""
+        crc = uk = n = 0
+        c = zlib.compressobj(6, zlib.DEFLATED, -15)
+        with open(self.path, "rb") as f:
+            while blok := f.read(1 << 20):
+                crc = zlib.crc32(blok, crc)
+                uk += len(blok)
+                n += o.write(c.compress(blok))
+        n += o.write(c.flush())
+        return crc & 0xFFFFFFFF, uk, n
+
+
 def zip_tulis_rapi(tujuan, isi):
     """Tulis zip yang sudah 'zipalign': data entri STORED rata 4 byte (.so rata 16384, dibutuhkan HP 16 KB dan juga
     memenuhi 4096 untuk HP lain).
@@ -454,10 +473,17 @@ def zip_tulis_rapi(tujuan, isi):
                 kurang = (ratakan - (awal_data + 6) % ratakan) % ratakan      # extra 0xD935 (penanda zipalign)
                 ekstra = struct.pack("<HHH", 0xD935, 2 + kurang, ratakan) + b"\0" * kurang
             flag = 0x0800 if any(c > 127 for c in nb) else 0
-            n_data = data.n if isinstance(data, _SalinMentah) else os.path.getsize(data) if isinstance(data, str) else len(data)
+            alir = isinstance(data, _DeflateBerkas)
+            n_data = 0 if alir else data.n if isinstance(data, _SalinMentah) else os.path.getsize(data) if isinstance(data, str) else len(data)
             o.write(struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, flag, metode, wkt[1], wkt[0], crc, n_data, uk,
                                 len(nb), len(ekstra)) + nb + ekstra)
-            if isinstance(data, _SalinMentah):
+            if alir:
+                crc, uk, n_data = data.tulis(o)
+                akhir = o.tell()
+                o.seek(pos + 14)
+                o.write(struct.pack("<III", crc, n_data, uk))
+                o.seek(akhir)
+            elif isinstance(data, _SalinMentah):
                 data.tulis(o)
             elif isinstance(data, str):                    # berkas besar (mis. game.zip): disalin bertahap, hemat memori
                 with open(data, "rb") as f_in:
@@ -628,10 +654,12 @@ def _entri_berkas(n, path, wkt=(33, 0)):
 
 def _entri_dari_berkas(n, path, metode, wkt=(33, 0)):
     """Entri zip dari berkas di disk tanpa memuat berkas utuh ke memori: STORED disalin bertahap saat ditulis
-    (_entri_berkas); deflate dibaca per 1 MB dan hanya hasil kompresinya yang disimpan di memori. Video atau
+    (_entri_berkas); deflate dibaca per 1 MB, dan di atas 8 MB hasilnya langsung ditulis ke zip. Video atau
     audio ratusan MB tidak lagi memakan RAM sebesar ukurannya."""
     if metode == 0:
         return _entri_berkas(n, path, wkt)
+    if metode == 8 and os.path.getsize(path) > 8 << 20:
+        return (n, 8, 0, 0, _DeflateBerkas(path), wkt)
     crc, c, keluar = 0, zlib.compressobj(6, zlib.DEFLATED, -15), bytearray()
     with open(path, "rb") as f:
         for blok in iter(lambda: f.read(1 << 20), b""):

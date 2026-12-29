@@ -1,7 +1,7 @@
 """Ukuran beban (waktu, memori puncak, tulisan ke penyimpanan, ruang sementara) tiap tahap di game BESAR buatan sendiri, karena HP jauh
 lebih lambat dan memorinya terbatas. Yang diukur jalur aplikasi (app_api): buka game, Ambil teks, layar game, editor, terjemahan (AI tiruan
 tanpa jeda), Cek kualitas, Inject, Inject ulang satu baris, Kemas APK. Hasil teksnya juga dicatat supaya dua versi kode bisa dibandingkan.
-Pakai: python tests/sim_beban.py <folder_kerja> [regex nama] [--repo folder] [--json hasil.json] [--tahap a,b] [--kali 1] [--profil tahap]
+Pakai: python tests/sim_beban.py <folder_kerja> [regex nama] [--repo folder] [--json hasil.json] [--tahap a,b] [--kali 1] [--profil tahap] [--apk]
 Angka komputer; HP kelas menengah kira-kira 3-6 kali lebih lambat."""
 import cProfile
 import hashlib
@@ -411,6 +411,46 @@ def sidik_folder(g):
     return h.hexdigest()
 
 
+APK_KS = os.path.join(R, "asal.ks")
+
+
+def jadikan_apk(nama, g, tuj):
+    """Folder game besar -> APK seperti buatan pembuatnya (ditandatangani). Hanya engine yang susunan APK-nya sederhana."""
+    import subprocess
+    from sim_apk import bungkus as B
+    if not os.path.exists(APK_KS):
+        subprocess.run(["keytool", "-genkeypair", "-keystore", APK_KS, "-alias", "asal", "-keyalg", "RSA", "-keysize", "2048", "-validity", "9000", "-storepass",
+                        "kuncilain", "-keypass", "kuncilain", "-dname", "CN=Pembuat Game"], capture_output=True, check=True)
+    entri = []
+    for r, ds, fs in os.walk(g):
+        for f in sorted(fs):
+            p = os.path.join(r, f)
+            rel = os.path.relpath(p, g).replace(os.sep, "/")
+            if rel.endswith(".exe"):
+                continue
+            if rel == "libil2cpp.so":
+                n = "lib/arm64-v8a/libil2cpp.so"
+            elif nama.startswith("unity"):
+                x = rel.split("/", 1)[-1]
+                n = "assets/" + x[16:] if x.startswith("StreamingAssets/") else "assets/bin/Data/" + x.replace("il2cpp_data/", "Managed/")
+            elif nama in ("rpgm-mz", "tyrano"):
+                n = "assets/www/" + rel
+            elif nama == "gamemaker":
+                n = "assets/" + ("game.droid" if rel == "data.win" else rel)
+            elif nama == "renpy":
+                if not rel.startswith("game/"):
+                    continue
+                n = "assets/x-game/" + "/".join("x-" + y for y in rel.split("/")[1:])
+            else:
+                n = "assets/" + rel
+            entri.append((n, p, B.metode(n)))
+    apk = os.path.join(tuj, "Game.apk")
+    B.tulis_zip(apk, B.inti_apk("libunity.so" if nama.startswith("unity") else "librenpython.so" if nama == "renpy" else "libmain.so") + entri, 16384, False)
+    subprocess.run(["apksigner", "sign", "--ks", APK_KS, "--ks-pass", "pass:kuncilain", "--v1-signing-enabled", "false", "--v2-signing-enabled", "true", apk], check=True)
+    shutil.rmtree(g)
+    return apk
+
+
 def ukur_game(nama, q):
     import subprocess
     kerja = os.path.join(R, "jalan_" + nama + ("_lama" if "--repo" in sys.argv else "") + (opsi("--profil") or ""))
@@ -434,6 +474,11 @@ def ukur_game(nama, q):
         h["dasar"] = round(U.dasar)
         pakai = (opsi("--tahap") or "").split(",") if opsi("--tahap") else None
         boleh = lambda x: not pakai or x in pakai
+        if "--apk" in sys.argv:
+            apk = jadikan_apk(nama, g, kerja)
+            h["apk_mb"] = round(os.path.getsize(apk) / 1048576)
+            g = P.folder_untuk_apk(apk)
+            U("bongkar", P.apk_bongkar, apk, g)
         pr = U("buka", P.siapkan_game, g)
         U("ambil", P.aksi_ekstrak, pr)
         data = P.muat_entries(pr) or {"entries": []}
@@ -481,6 +526,8 @@ def ukur_game(nama, q):
             U("simpan", P.simpan_teks, pr, data)
             del data, e
             U("inject2", P.aksi_inject, pr, None)
+        if "--apk" in sys.argv:
+            h["kemas_jadi"] = bool(U("kemas", P.aksi_kemas_apk, pr))
         h["tahap"] = U.h
         if "--log" in sys.argv:
             h["log"] = U.log.getvalue()[-6000:]
