@@ -264,14 +264,14 @@ def ns_ekstrak(pr):
             catat_gagal(pr, rel, src, "semua dialog di skrip itu", ValueError("bukan skrip NScripter biasa"))
             continue
         baris, _enc, _bom = ns_baca(src, jenis)
-        lbl = ""
+        lbl, sampai = "", 0
         for it in ns_pindai(baris):
             if it[0] == "teks":
                 _t, a, b = it
-                for j in range(a, -1, -1):
+                for j in range(sampai, a + 1):
                     if baris[j].lstrip().startswith("*"):
                         lbl = baris[j].strip().rstrip("\r")
-                        break
+                sampai = a + 1
                 e = entri(rel, f"L{a}-{b}", "\n".join(_ns_bersih(baris[j]) for j in range(a, b + 1)), "dialog")
                 e["grup"] = f"{rel} {lbl}".strip()
                 entries.append(e)

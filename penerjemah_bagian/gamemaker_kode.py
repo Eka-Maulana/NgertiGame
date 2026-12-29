@@ -69,7 +69,27 @@ def gm_kode_pakai(b, ch=None):
         nm, kali, awal = struct.unpack_from("<IIi", b, fa + 4 + 12 * k)
         rantai(nama_di(nm), kali, awal, True)
 
-    pakai, tetapkan, panggil_v, gambar_v = {}, [], [], set()
+    pakai, gambar_v, balik, isi_var, param, isi_arg = {}, set(), {}, [], {}, []
+
+    class _Tetap:
+        """tetapkan.append((variabel, nilai)): hanya hubungan dan string yang disimpan, bukan tiap penugasan."""
+        @staticmethod
+        def append(p):
+            nm, x = p
+            if x[1]:
+                balik.setdefault(nm, set()).update(x[1])
+            if x[0]:
+                isi_var.append(p)
+
+    class _Panggil:
+        """panggil_v.append((script, nomor argumen, nilai)): sama, untuk argumen script buatan game."""
+        @staticmethod
+        def append(p):
+            if p[2][1]:
+                param.setdefault(f"{p[0]}:argument{p[1]}", set()).update(p[2][1])
+            if p[2][0]:
+                isi_arg.append(p)
+    tetapkan, panggil_v = _Tetap, _Panggil
 
     def catat(item, ket):
         if item:
@@ -199,11 +219,6 @@ def gm_kode_pakai(b, ch=None):
             p = q
 
     # ---- variabel yang isinya akhirnya digambar (mundur sampai tetap)
-    balik, param = {}, {}
-    for nm, x in tetapkan:
-        balik.setdefault(nm, set()).update(x[1])
-    for fnm, i, x in panggil_v:
-        param.setdefault(f"{fnm}:argument{i}", set()).update(x[1])
     antre, tampil_v = list(gambar_v), set(gambar_v)
     while antre:
         v = antre.pop()
@@ -211,11 +226,11 @@ def gm_kode_pakai(b, ch=None):
             if y not in tampil_v:
                 tampil_v.add(y)
                 antre.append(y)
-    for nm, x in tetapkan:
+    for nm, x in isi_var:
         if nm in tampil_v:
             catat(x, "tampil")
     fn_gambar = {v.rsplit(":argument", 1)[0] for v in tampil_v if ":argument" in v}
-    for fnm, i, x in panggil_v:
+    for fnm, i, x in isi_arg:
         if f"{fnm}:argument{i}" in tampil_v:
             catat(x, "tampil")
         else:                                        # script yang argumen lainnya terlihat digambar: argumen ini bukan teks

@@ -5,16 +5,19 @@ import random
 import shutil
 import subprocess
 import sys
+import tempfile
+
+import bangun_lain  # noqa: F401
 
 VN = ["BgiGame", "ArtemisGame", "WillGame", "SiglusGame", "Cs2Game", "YurisGame", "FvpGame", "CircusGame", "SilkyGame", "QlieGame",
       "MajiroGame", "SoftpalGame", "AgeGame", "EscudeGame", "ItuGame", "EntisGame", "NexasGame", "HexenGame", "Rm2kGame"]
-_AKAR = os.path.join("/tmp", "ngm_sampel_vn")
+_AKAR = os.path.join(tempfile.gettempdir(), "ngm_sampel_vn")
 
 
 def sampel():
     if not os.path.isdir(os.path.join(_AKAR, "ok")):
         shutil.rmtree(_AKAR, ignore_errors=True)
-        subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "..", "buat_sampel.py"), _AKAR + "/g"], capture_output=True, timeout=100)
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(sys.modules["bangun_lain"].__file__)), "..", "buat_sampel.py"), _AKAR + "/g"], capture_output=True, timeout=100)
         os.makedirs(os.path.join(_AKAR, "ok"))
     return _AKAR + "/g"
 
