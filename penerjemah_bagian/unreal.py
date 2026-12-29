@@ -532,8 +532,10 @@ def _ue_wadah_isi(pr):
             if t.terkunci:
                 raise UePakTerkunci("wadah IoStore (.ucas) dienkripsi (AES) oleh pembuat game")
             if not t.berkas:
+                t.berkas = ue_toc_nama_isi(t)              # daftar nama file dihapus pembuat game: nama dari isi paketnya
+            if not t.berkas:
                 continue
-            yield rel, "ucas", t.mount, t.berkas, lambda x, t=t: t.baca(t.berkas[x]), None
+            yield rel, "ucas", t.mount, t.berkas, lambda x, t=t: t.baca(t.berkas[x]), t
         except (ValueError, struct.error, IndexError, OSError) as ex:
             _ue_catat_gagal(pr, rel, ex, "teks di aset dalam wadah ini")
 
@@ -549,13 +551,19 @@ def _ue_teks_layak_aset(t, enum):
     return not teks_kode_unity(s)
 
 
+def _ue_zen(toc, b, kelas=None):
+    kep = ue_toc_kepala(toc)
+    return UeZen(b, kep.versi if kep else (0 if toc.versi < 4 else 3), kelas)
+
+
 def ue_ekstrak_aset(pr, ada_kunci):
     """FText & StringTable di aset yang belum punya entri .locres, dan FString di aset yang bisa ditulis ulang."""
-    out, sudah, str_kel = [], {}, {}
+    out, sudah, str_kel, kel_ftext = [], {}, {}, set()
     n_aset = n_str_beku = 0
     proyek = Counter()
-    for rel, jenis, mount, isi, baca, _ in _ue_wadah_isi(pr):
+    for rel, jenis, mount, isi, baca, toc in _ue_wadah_isi(pr):
         gagal = None
+        kelas = ue_kelas_skrip(os.path.dirname(os.path.join(pr.root, rel))) if toc else None
         for path in sorted(isi):
             pl = path.lower()
             m = re.match(r"(?:\.\./)*([^/]+)/Content/", (mount or "") .replace("../../../", "") + path)
@@ -568,6 +576,15 @@ def ue_ekstrak_aset(pr, ada_kunci):
                 if jenis == "ucas":
                     data, aset, enum = kep, None, b"DisplayNameMap" in kep[:8192] or bool(_RE_UE_KUNCI_ENUM.search(path.rsplit(".", 1)[0]))
                     st = b"StringTable" in kep[:65536] or bool(re.search(r"(?i)string_?table|(?:^|/)ST_", path))
+                    try:
+                        aset = _ue_zen(toc, kep, kelas)
+                        data = kep[aset.kepala:]
+                        kls = {e["kelas"] for e in aset.ekspor}
+                        if kls and all(k.encode() in _UE_KELAS_LEWATI for k in kls):
+                            continue
+                        enum, st = enum or "UserDefinedEnum" in kls, st or "StringTable" in kls
+                    except (ValueError, struct.error, IndexError):
+                        catat_galat_diam()                 # susunan kepala paket belum dikenal: hanya FText yang dicari
                 else:
                     if kep[:4] != b"\xc1\x83*\x9e":
                         j2, a2 = nilai_tak_dikenal(kep[:64], kep[:32768])
@@ -623,11 +640,13 @@ def ue_ekstrak_aset(pr, ada_kunci):
                 except (ValueError, struct.error, IndexError):
                     continue
                 for no, (jalur, a, z, t, uk) in enumerate(ls):
-                    letak = jalur or "#" + _ue_tanda(ls, no, data)
+                    letak = jalur or "#" + _ue_tanda(ls, no, tutup) + ("c" if _RE_CJK_AS.search(t) else "")
+                    if daf:
+                        kel_ftext.add(x["kelas"] if x["kelas"] != "DataTable" else grup)
                     str_kel.setdefault((x["kelas"] if x["kelas"] != "DataTable" else grup, letak), []).append((rel, path, i, a, t, grup))
     n_str, punya_kalimat = 0, {}
     for (k2, _), v in str_kel.items():
-        punya_kalimat[k2] = punya_kalimat.get(k2) or wadah_tampil("", [y[4] for y in v[:400]])
+        punya_kalimat[k2] = punya_kalimat.get(k2) or k2 in kel_ftext or wadah_tampil("", [y[4] for y in v[:400]])
     saudara = {}
     for kls, letak in str_kel:
         saudara.setdefault(kls, set()).add(re.split(r"[.\]}]", re.sub(r"(?:\[\]|<teks>|\{kunci\})+$", "", letak))[-1])
@@ -640,7 +659,8 @@ def ue_ekstrak_aset(pr, ada_kunci):
         teks = letak.endswith("<teks>")                    # FText tanpa kunci: pasti teks tampilan
         letak = letak.replace("<teks>", "")
         nama = "" if letak.startswith("#") else re.sub(r"[\[\]{}]|kunci", "", letak).split(".")[-1]
-        if letak.endswith("{kunci}") or not (teks or wadah_tampil(nama, nilai) or label_beragam(nama, nilai, punya_kalimat[kls]) or
+        kana = all(re.search(r"[\u3041-\u3096]", y) for y in nilai)          # berhiragana semua: kalimat/pilihan, nama teknis tidak ditulis begitu
+        if letak.endswith("{kunci}") or not (teks or kana or wadah_tampil(nama, nilai) or label_beragam(nama, nilai, punya_kalimat[kls]) and (nama or not any(re.search(r"[_\d]", y) for y in nilai)) or
                                                nama and nama_benda(nama, saudara[kls], nilai)):
             continue
         for rel, path, i, a, t, grup in es:
@@ -668,14 +688,28 @@ def _ue_bertag(aset, uexp, i):
         return False
 
 
-def _ue_tanda(ls, i, b):
+def _ue_jarak(x, y, tutup):
+    """Jarak antara dua FString tanpa menghitung FText di antaranya (panjangnya berubah-ubah). -> (jarak, jumlah FText)"""
+    k = bisect.bisect_left(tutup, (x[2], 0))
+    d, n = y[1] - x[2], 0
+    while k < len(tutup) and tutup[k][1] <= y[1] and n < 50:
+        d -= tutup[k][1] - tutup[k][0]
+        k += 1
+        n += 1
+    return d, n
+
+
+def _ue_tanda(ls, i, tutup):
     """Aset tanpa nama properti: jarak ke FString berikutnya dan sebelumnya mengenali field yang sama antar baris."""
-    a = ls[i][1] - ls[i - 1][2] if i else -1
-    z = ls[i + 1][1] - ls[i][2] if i + 1 < len(ls) else -1
-    if not 0 <= a < 200:                                   # baris pertama: samakan dengan baris lain yang jarak sesudahnya sama
-        c = [ls[j][1] - ls[j - 1][2] for j in range(max(1, i), min(len(ls) - 1, i + 60)) if ls[j + 1][1] - ls[j][2] == z]
-        a = max((x for x in c if 0 <= x < 200), default=a)
-    return f"{min(a, 200)}" if 0 <= a < 200 else f"z{min(z, 200)}"
+    lompat = (-1, 0)
+    a = _ue_jarak(ls[i - 1], ls[i], tutup) if i else lompat
+    z = _ue_jarak(ls[i], ls[i + 1], tutup) if i + 1 < len(ls) else lompat
+    if not 0 <= a[0] < 200:                                # baris pertama: samakan dengan baris lain yang jarak sesudahnya sama
+        c = [_ue_jarak(ls[j - 1], ls[j], tutup) for j in range(max(1, i), min(len(ls) - 1, i + 60)) if _ue_jarak(ls[j], ls[j + 1], tutup) == z]
+        a = max((x for x in c if 0 <= x[0] < 200), default=a)
+    if 0 <= a[0] < 200:
+        return f"{a[0]}" + (f"t{a[1]}" if a[1] else "")
+    return f"z{min(z[0], 200)}"
 
 
 def _ue_cari_stringtable(b):
@@ -928,16 +962,18 @@ def _ue_inject_str(pr, per_str, lap, patch):
     n = 0
     if not per_str:
         return 0
-    for rel, jenis, mount, isi, baca, _ in _ue_wadah_isi(pr):
+    for rel, jenis, mount, isi, baca, toc in _ue_wadah_isi(pr):
+        baru_toc = {}
+        kelas = ue_kelas_skrip(os.path.dirname(os.path.join(pr.root, rel))) if toc else None
         for path in [f.split("::", 1)[1] for f in per_str if f.split("::", 1)[0] == rel]:
             es = per_str[f"{rel}::{path}"]
             try:
                 kep = baca(path)
-                aset = UeAset(kep)
+                aset = _ue_zen(toc, kep, kelas) if toc else UeAset(kep)
                 ux = re.sub(r"(?i)\.(uasset|umap)$", ".uexp", path)
-                pisah = ux in isi
+                pisah = ux in isi and not toc
                 data = baca(ux) if pisah else kep[aset.kepala:]
-                kep = kep if pisah else kep[:aset.kepala]
+                utuh, kep = kep, kep if pisah else kep[:aset.kepala]
                 tutup = [(x[3], x[4]) for x in ue_teks_ftext(data)]
                 ganti, dipakai = {}, []
                 for e in es:
@@ -958,8 +994,13 @@ def _ue_inject_str(pr, per_str, lap, patch):
                 ganti = {i: {k: v for k, v in g.items() if k != "_"} for i, g in ganti.items()}
                 if not dipakai:
                     continue
-                k2, d2 = ue_aset_ganti(kep, data, ganti)
-                cek, geser = UeAset(k2), 0
+                if toc:
+                    k2 = ue_zen_ganti(aset, ganti)
+                    cek, geser = _ue_zen(toc, k2, kelas), 0
+                    k2, d2 = k2[:cek.kepala], k2[cek.kepala:]
+                else:
+                    k2, d2 = ue_aset_ganti(kep, data, ganti)
+                    cek, geser = UeAset(k2), 0
                 if len(d2) + cek.kepala < max(x["offset"] + x["ukuran"] for x in cek.ekspor):
                     raise ValueError("ukuran aset baru tidak cocok")
                 for i, a, tl in sorted(dipakai, key=lambda x: x[1]):
@@ -967,9 +1008,14 @@ def _ue_inject_str(pr, per_str, lap, patch):
                     if not s or s[0] != tl:
                         raise ValueError("teks baru tidak terbaca ulang")
                     geser += len(_ue_fstr(tl)) - (ganti[i][a][0] - a)
+                if toc and len(k2 + d2) - len(utuh) != geser:
+                    raise ValueError("ukuran paket baru tidak cocok")
             except (ValueError, struct.error, IndexError, KeyError, OSError, zlib.error) as ex:
                 for e in es:
                     lap.lewati(e, f"aset gagal ditulis ulang ({str(ex)[:60]}) -> asli dipakai")
+                continue
+            if toc:
+                baru_toc[path] = (isi[path], k2 + d2, es, dipakai)
                 continue
             berkas = {path: k2, ux: d2} if pisah else {path: k2 + d2}
             if jenis == "lepas":
@@ -982,6 +1028,33 @@ def _ue_inject_str(pr, per_str, lap, patch):
                 patch.setdefault((d, mount, stem), {}).update(berkas)
             lap.dipakai += len(dipakai)
             n += 1
-        if jenis == "ucas":
-            continue
+        if baru_toc:
+            n += _ue_tulis_wadah(pr, rel, toc, baru_toc, lap, patch)
     return n
+
+
+def _ue_tulis_wadah(pr, rel, toc, baru, lap, patch):
+    """Paket IoStore yang teksnya diganti masuk wadah patch <nama>_OCT_P.utoc/.ucas; wadah asli tidak disentuh. Engine hanya
+    memasang .utoc yang punya .pak bernama sama, jadi .pak kecil ikut dibuat bila belum ada."""
+    d, stem = os.path.dirname(rel), re.sub(r"(?i)(_p)?\.utoc$", "", os.path.basename(rel))
+    tuj = os.path.join(pr.root, *([*d.split("/")] if d else []), f"{stem}_OCT_P.utoc")
+    try:
+        ue_toc_tulis(tuj, toc, {q: v[:2] for q, v in baru.items()})
+        cek = UeToc(tuj)
+        if any(cek.baca(cek.berkas[q]) != v[1] for q, v in baru.items()):
+            raise ValueError("wadah patch tidak terbaca ulang")
+    except (ValueError, struct.error, IndexError, KeyError, OSError) as ex:
+        for p in (tuj, tuj[:-5] + ".ucas"):
+            if os.path.exists(p):
+                os.remove(p)
+        for v in baru.values():
+            for e in v[2]:
+                lap.lewati(e, f"wadah IoStore gagal ditulis ({str(ex)[:60]}) -> asli dipakai")
+        return 0
+    pr.catat_baru(tuj)
+    pr.catat_baru(tuj[:-5] + ".ucas")
+    if not any(k[0] == d and k[2] == stem for k in patch):
+        patch[d, "../../../", stem] = {"Engine/ngertigame.txt": b"terjemahan\n"}
+    lap.dipakai += sum(len(v[3]) for v in baru.values())
+    print(f"  Wadah patch dibuat: {os.path.relpath(tuj, pr.root)} ({len(baru)} paket)")
+    return len(baru)

@@ -489,3 +489,322 @@ def ue_buka_blok(nama, b, asli):
         except ValueError:
             raise ValueError("blok Oodle rusak") from None
     raise UeKompresiBelumAda(f"dikemas dengan kompresi {'Oodle' if nama.startswith('oodle') else nama or '?'} yang pembukanya belum ada di NgertiGame")
+
+
+# ---------- paket di dalam wadah IoStore: kepalanya ringkas ("zen"), tanpa tabel impor .uasset biasa
+class UeZen:
+    """Kepala paket IoStore (UE 4.26-5.7). ekspor/kepala/unversioned berisi hal yang sama dengan UeAset, jadi pencari FString yang
+    sama dipakai. vk = versi kepala wadah (0 = UE4, 1 = 5.0, 2 = 5.1-5.2, 3 = 5.3-5.4, 4-5 = 5.5 ke atas)."""
+
+    def __init__(self, b, vk, kelas=None):
+        self.b, self.vk = b, vk
+        u = lambda p: struct.unpack_from("<i", b, p)[0]
+        if vk <= 0:
+            nm = u(0)
+            bendera, _ck, no, nn = struct.unpack_from("<IIii", b, 16)
+            io_, eo, bo, go, gn = struct.unpack_from("<5i", b, 40)
+            self.kepala, akhir_eks = go + gn, bo
+            r = _UeBaca(b, no)
+            self.nama = []
+            while r.p < no + nn:
+                self.nama.append(self._nama1(r, r.ambil(2), True))
+        else:
+            bervers, self.kepala, nm = struct.unpack_from("<IIi", b, 0)
+            bendera, _ck, _ho, io_, eo, bo, go = struct.unpack_from("<II5i", b, 16)
+            p = 44 + (8 if vk >= 3 else 0)
+            if bervers:
+                p += 16
+                p += 4 + 20 * u(p)
+            akhir_eks = bo
+            if vk >= 5:
+                akhir_eks = u(p)
+                p += 8
+            r = _UeBaca(b, p)
+            n = r.u32()
+            if n > 1 << 20:
+                raise ValueError("daftar nama paket rusak")
+            r.ambil(12 + 8 * n if n else 0)
+            kep = [r.ambil(2) for _ in range(n)]
+            self.nama = [self._nama1(r, k) for k in kep]
+        if not 40 < self.kepala <= len(b) or not 0 < io_ <= eo <= akhir_eks <= self.kepala or (akhir_eks - eo) % 72:
+            raise ValueError("kepala paket IoStore tidak dikenal")
+        self.o_eks, self.n_eks, self.bendera, self.berversi = eo, (akhir_eks - eo) // 72, bendera, bool(vk > 0 and bervers)
+        self.unversioned = bool(bendera & 0x2000)
+        self.bernama = not self.unversioned
+        self.paket = self.nama[nm & 0x3FFFFFFF] if (nm & 0x3FFFFFFF) < len(self.nama) else ""
+        self.berkas_bagian = []                            # (letak SerialOffset, entri awal, jumlah)
+        q = bo
+        if vk <= 0:
+            jml = 0
+            while jml < 2 * self.n_eks:
+                a, n = struct.unpack_from("<II", b, q)
+                if a != jml or not n or n > 2 * self.n_eks - jml:
+                    raise ValueError("susunan bundel ekspor tidak dikenal")
+                jml += n
+                q += 8
+        elif vk < 3:
+            jml, g = 0, go
+            while jml < 2 * self.n_eks:
+                so, a, n = struct.unpack_from("<QII", b, g)
+                if a != jml or not n or n > 2 * self.n_eks - jml:
+                    raise ValueError("susunan bundel ekspor tidak dikenal")
+                self.berkas_bagian.append((g, so))
+                jml += n
+                g += 16
+        baris = [struct.unpack_from("<QQII4Q", b, eo + 72 * i) for i in range(self.n_eks)]
+        letak = [None] * self.n_eks
+        if vk >= 3:
+            letak = [self.kepala + x[0] for x in baris]
+        else:                                              # data berurutan menurut perintah Serialize
+            pos = self.kepala
+            for i in range(2 * self.n_eks):
+                no, jenis = struct.unpack_from("<II", b, q + 8 * i)
+                if jenis == 1:
+                    if no >= self.n_eks:
+                        raise ValueError("susunan bundel ekspor tidak dikenal")
+                    letak[no] = pos
+                    pos += baris[no][1]
+        self.ekspor = []
+        for i, x in enumerate(baris):
+            if letak[i] is None or letak[i] + x[1] > len(b):
+                raise ValueError("data ekspor di luar paket")
+            k = x[5]
+            self.ekspor.append({"kelas": (kelas or {}).get(k) or f"kelas-{k:x}", "ukuran": x[1], "offset": letak[i], "p": eo + 72 * i, "matang": x[0],
+                                "nama": self.nama[x[2] & 0x3FFFFFFF] if (x[2] & 0x3FFFFFFF) < len(self.nama) else ""})
+
+    @staticmethod
+    def _nama1(r, k, rata=False):
+        n = int.from_bytes(k, "big")
+        if n & 0x8000:
+            if rata and r.p & 1:
+                r.ambil(1)
+            return r.ambil(2 * (n & 0x7FFF)).decode("utf-16-le", "replace")
+        return r.ambil(n).decode("latin-1")
+
+    def nm(self, p, b=None):
+        i, n = struct.unpack_from("<ii", b if b is not None else self.b, p)
+        if not 0 <= i < len(self.nama) or n < 0:
+            raise ValueError("nama di luar daftar")
+        return self.nama[i] + (f"_{n - 1}" if n else "")
+
+
+def ue_zen_ganti(z, ganti):
+    """Seperti ue_aset_ganti, untuk paket IoStore: -> isi chunk baru. Ukuran dan letak semua ekspor (dan bundelnya) ikut digeser."""
+    semua, tambah_uk, beda_eks = [], {}, [0] * len(z.ekspor)
+    for i, g in ganti.items():
+        for p, (a, t, uk) in g.items():
+            baru = _ue_fstr(t)
+            semua.append((p + z.kepala, a + z.kepala, baru))
+            beda_eks[i] += len(baru) - (a - p)
+            for q in uk:
+                tambah_uk[q + z.kepala] = tambah_uk.get(q + z.kepala, 0) + len(baru) - (a - p)
+    isi = bytearray(z.b)
+    for q, d in tambah_uk.items():
+        struct.pack_into("<i", isi, q, struct.unpack_from("<i", isi, q)[0] + d)
+    for i, e in enumerate(z.ekspor):
+        geser = sum(d for x, d in zip(z.ekspor, beda_eks) if x["matang"] < e["matang"])
+        struct.pack_into("<QQ", isi, e["p"], e["matang"] + geser, e["ukuran"] + beda_eks[i])
+    for g, so in z.berkas_bagian:
+        struct.pack_into("<Q", isi, g, so + sum(d for x, d in zip(z.ekspor, beda_eks) if x["offset"] < z.kepala + so))
+    out, i0 = [], 0
+    for p, a, baru in sorted(semua):
+        out += [bytes(isi[i0:p]), baru]
+        i0 = a
+    return b"".join(out) + bytes(isi[i0:])
+
+
+UE_KEPALA_WADAH = 0x496F436E
+
+
+class UeKepalaWadah:
+    """Chunk ContainerHeader: daftar paket + catatan pemuatannya. Dibaca untuk menyalin catatan paket yang diganti ke wadah patch."""
+    _BENTUK = {0: (24, 32), 1: (8, 24), 2: (8, 24)}
+
+    def __init__(self, b):
+        r = _UeBaca(b)
+        self.versi = 0
+        if struct.unpack_from("<I", b)[0] == UE_KEPALA_WADAH:
+            r.u32()
+            self.versi = r.u32()
+            if self.versi > 5:
+                raise ValueError(f"kepala wadah IoStore versi {self.versi} belum dikenal")
+        r.ambil(8)
+        if self.versi < 2:
+            r.u32()
+        if self.versi <= 0:
+            r.ambil(r.u32())
+            r.ambil(r.u32())
+        ids = [r.ambil(8) for _ in range(r.u32())]
+        s = r.ambil(r.u32())
+        dalam, uk = self._BENTUK.get(self.versi, (0, 16))
+        self.entri = {}
+        for i, x in enumerate(ids):
+            o = i * uk
+            n, j = struct.unpack_from("<II", s, o + dalam)
+            impor = s[o + dalam + j:o + dalam + j + 8 * n] if n else b""
+            sh = b""
+            if self.versi > 0:
+                n, j = struct.unpack_from("<II", s, o + dalam + 8)
+                sh = s[o + dalam + 8 + j:o + dalam + 8 + j + 20 * n] if n else b""
+            self.entri[x] = [s[o:o + dalam], impor, sh]
+
+    def tulis(self, id_wadah, ids, beda):
+        """Kepala wadah patch: hanya paket di `ids`. beda: {id: selisih ukuran} (UE4 mencatat ukuran data ekspor)."""
+        dalam, uk = self._BENTUK.get(self.versi, (0, 16))
+        urut = sorted(ids, key=lambda x: int.from_bytes(x, "little"))
+        tetap, ekor = b"", b""
+        for i, x in enumerate(urut):
+            kep, impor, sh = self.entri[x]
+            if self.versi <= 0:
+                kep = struct.pack("<Q", struct.unpack_from("<Q", kep)[0] + beda.get(x, 0)) + kep[8:]
+            o = i * uk + dalam
+            pos = len(urut) * uk + len(ekor)
+            tetap += kep + (struct.pack("<II", len(impor) // 8, pos - o) if impor else bytes(8))
+            if self.versi > 0:
+                pos += len(impor)
+                tetap += struct.pack("<II", len(sh) // 20, pos - o - 8) if sh else bytes(8)
+            ekor += impor + sh
+        out = struct.pack("<II", UE_KEPALA_WADAH, self.versi) if self.versi > 0 else b""
+        out += id_wadah
+        if self.versi < 2:
+            out += struct.pack("<I", len(urut))
+        if self.versi <= 0:
+            out += bytes(4) + struct.pack("<IQ", 8, 0xC1640000)
+        out += struct.pack("<I", len(urut)) + b"".join(urut) + struct.pack("<I", len(tetap + ekor)) + tetap + ekor
+        if self.versi <= 0:
+            out += bytes(8)
+        else:
+            if self.versi >= 2:
+                out += bytes(8)
+            out += bytes(4) + bytes(8)                     # daftar nama pengalihan kosong, tanpa pelokalan/pengalihan
+            if self.versi >= 5:
+                out += struct.pack("<qq", len(out) + 16, 1) + b"\0"
+            elif self.versi == 4:
+                out += b"\0"
+        return out + bytes(-len(out) % 16)
+
+
+def ue_toc_jenis(t, nama):
+    """Nomor jenis chunk di wadah ini (UE4 dan UE5 memakai nomor yang berbeda)."""
+    return {"paket": (2, 1), "kepala": (10, 6), "skrip": (7, 5), "nama": (8, -1)}[nama][t.versi >= 4]
+
+
+def ue_toc_kepala(t):
+    """UeKepalaWadah milik wadah ini, atau None."""
+    if not hasattr(t, "_kepala"):
+        t._kepala = None
+        for i, x in enumerate(t.id):
+            if x[11] == ue_toc_jenis(t, "kepala"):
+                t._kepala = UeKepalaWadah(t.baca(i))
+                break
+    return t._kepala
+
+
+def ue_kelas_skrip(folder):
+    """{nomor objek skrip: nama kelas} dari global.utoc di folder Paks ({} bila tidak ada)."""
+    p = ci(folder, "global.utoc")
+    if not p or not os.path.isfile(p):
+        return {}
+    try:
+        t = UeToc(p)
+        if t.terkunci:
+            return {}
+        i = next(i for i, x in enumerate(t.id) if x[11] == ue_toc_jenis(t, "skrip"))
+        r = _UeBaca(t.baca(i))
+        if t.versi >= 4:
+            n = r.u32()
+            r.ambil(12 + 8 * n if n else 0)
+            kep = [r.ambil(2) for _ in range(n)]
+            nama = [UeZen._nama1(r, k) for k in kep]
+        else:
+            j = next(i for i, x in enumerate(t.id) if x[11] == ue_toc_jenis(t, "nama"))
+            q, nama = _UeBaca(t.baca(j)), []
+            while q.p < len(q.b):
+                nama.append(UeZen._nama1(q, q.ambil(2), True))
+        out = {}
+        for _ in range(r.u32()):
+            a, no, gi, _luar, _cdo = struct.unpack("<II3Q", r.ambil(32))
+            a &= 0x3FFFFFFF
+            if a < len(nama):
+                out[gi] = nama[a] + (f"_{no - 1}" if no else "")
+        return out
+    except (ValueError, struct.error, IndexError, OSError, StopIteration):
+        catat_galat_diam()
+        return {}
+
+
+def ue_toc_nama_isi(t):
+    """Wadah tanpa daftar nama file: nama diambil dari kepala tiap paket."""
+    kep = ue_toc_kepala(t)
+    out = {}
+    for i, x in enumerate(t.id):
+        if x[11] == ue_toc_jenis(t, "paket"):
+            try:
+                n = UeZen(t.baca(i), kep.versi if kep else (0 if t.versi < 4 else 3)).paket
+            except (ValueError, struct.error, IndexError, zlib.error):
+                n = ""
+            out[f"{n.strip('/') or x.hex()}.uasset"] = i
+    return out
+
+
+def ue_toc_tulis(path, t, isi):
+    """Wadah patch berisi paket di `isi` ({path: (nomor chunk di t, isi baru)}), tanpa kompresi, bersama kepala wadahnya."""
+    import hashlib
+    kep = ue_toc_kepala(t)
+    if t.versi < 3 or not kep:
+        raise ValueError("wadah IoStore versi lama tanpa kepala wadah")
+    idw = hashlib.sha256(os.path.basename(path).lower().encode()).digest()[:8]
+    ids, beda, chunk = [], {}, []
+    for q, (i, b) in sorted(isi.items()):
+        x = t.id[i][:8]
+        if x not in kep.entri:
+            raise ValueError("paket tidak tercatat di kepala wadah")
+        ids.append(x)
+        beda[x] = len(b) - t.ol[i][1]
+        chunk.append((t.id[i], q, b))
+    chunk.append((idw + bytes(3) + bytes([ue_toc_jenis(t, "kepala")]), None, kep.tulis(idw, ids, beda)))
+    data, blok, letak = bytearray(), [], []
+    BL = 0x10000
+    for _, _, b in chunk:
+        letak.append((len(blok) * BL, len(b)))
+        for a in range(0, len(b), BL):
+            s = b[a:a + BL]
+            data += bytes(-len(data) % 16)
+            blok.append(len(data).to_bytes(5, "little") + len(s).to_bytes(3, "little") + len(s).to_bytes(3, "little") + b"\0")
+            data += s
+    X = 0xFFFFFFFF
+    st, dr, fl, nst = [], [[X, X, X, X]], [], {}
+
+    def tek(s):
+        if s not in nst:
+            nst[s] = len(st)
+            st.append(s)
+        return nst[s]
+    anak = {}
+    for no, (_, q, _) in enumerate(chunk):
+        if q is None:
+            continue
+        d = 0
+        for b in q.split("/")[:-1]:
+            if (d, b) not in anak:
+                anak[d, b] = len(dr)
+                dr.append([tek(b), X, dr[d][1], X])
+                dr[d][1] = len(dr) - 1
+            d = anak[d, b]
+        fl.append((tek(q.split("/")[-1]), dr[d][3], no))
+        dr[d][3] = len(fl) - 1
+    direk = (_ue_fstr(t.mount or "../../../") + struct.pack("<I", len(dr)) + b"".join(struct.pack("<4I", *x) for x in dr) + struct.pack("<I", len(fl)) +
+             b"".join(struct.pack("<3I", *x) for x in fl) + struct.pack("<I", len(st)) + b"".join(_ue_fstr(s) for s in st))
+    k = bytearray(144)
+    k[:16] = UE_TOC_MAGIC
+    k[16] = t.versi
+    struct.pack_into("<9I", k, 20, 144, len(chunk), len(blok), 12, 0, 32, BL, len(direk), 1)
+    k[56:64] = idw
+    k[80] = 8
+    struct.pack_into("<Q", k, 88, (1 << 64) - 1)
+    toc = bytes(k) + b"".join(x[0] for x in chunk) + b"".join(o.to_bytes(5, "big") + n.to_bytes(5, "big") for o, n in letak) + b"".join(blok) + direk
+    for _, _, b in chunk:
+        h = hashlib.sha1(b).digest()
+        toc += h + bytes(4) if t.versi >= 8 else h + bytes(13)
+    tulis_atomik(path[:-5] + ".ucas", bytes(data))
+    tulis_atomik(path, toc)

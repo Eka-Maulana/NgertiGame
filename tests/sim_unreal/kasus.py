@@ -41,7 +41,7 @@ def periksa_ue(gm):
                     masuk.update(balik.get(x[1], ()))
         lepas = "".join("" for _ in ())
         for p, t in gm.st:
-            b = isi.get(p + ".uexp", b"")
+            b = isi.get(p + ".uexp", b"") + isi.get("*.uexp", b"")
             for tl in peta.get(t, ()):
                 if fs(tl) in b:
                     masuk.add(t)
@@ -58,7 +58,7 @@ def periksa_ue(gm):
                         masuk.add(o)
         # aset yang ditulis ulang harus tetap paket yang sah menurut retoc (hanya bentuk 4.27/5.x)
         ubah = [k for k, b in isi.items() if k in asal and k.endswith((".uasset", ".uexp")) and b != asal[k]]
-        if ubah:
+        if ubah and not gm.iostore:
             import tempfile
             import subprocess
             with tempfile.TemporaryDirectory() as td:
@@ -85,6 +85,7 @@ def ue(grup, id_, bentuk):
                 if not SIAP:
                     return None
                 gm = Game()
+                gm.iostore = bg.get("iostore")
                 gm.uev = "UE5_3" if ver.startswith("5") else "UE4_27"
                 r = fn(gm, ver) or {}
                 gm.bangun(g, **bg)
@@ -102,6 +103,8 @@ PAK4 = ("ue4", "4.27", dict(versi="V11", komp="Zlib"))
 PAK4L = ("ue4-lz4", "4.27", dict(versi="V8B", komp="LZ4"))
 PAK4U = ("ue4-unv", "4.27u", dict(versi="V11", komp="Zstd"))
 IO5 = ("ue5-iostore", "5.3u", dict(versi="V11", iostore="UE5_3"))
+IO_SEMUA = [IO5, ("ue4-iostore", "4.27", dict(versi="V11", iostore="UE4_27")), ("ue4-iostore-unv", "4.27u", dict(versi="V11", iostore="UE4_27"))] + [
+    (f"ue{v[2:].replace('_', '')}-iostore", v[2:].replace("_", ".") + "u", dict(versi="V11", iostore=v)) for v in ("UE5_0", "UE5_1", "UE5_4", "UE5_5", "UE5_6")]
 PAK5 = ("ue5-pak", "5.3u", dict(versi="V11"))
 
 # ================================================================ latih
@@ -127,6 +130,22 @@ def _(g, ver):
 def _(g, ver):
     a = tt("en", 70, 24)
     g.aset("Data", ver, "datatable", "DT_Story", {f"L{i}": dict(Id=K(f"story_{i:03d}"), Who=N("Mira"), Body=t, Bg=K("BG Harbor Night"), Next=i + 1) for i, t in enumerate(a)})
+
+
+@ue("latih", "iostore-string", IO_SEMUA)
+def _(g, ver):
+    """Teks biasa (FString) di wadah IoStore: tabel, aset data bersarang, dan paket berisi beberapa ekspor."""
+    a = tt("en", 300, 30)
+    g.aset("Data", ver, "datatable", "DT_Story", {f"L{i}": dict(Id=K(f"story_{i:03d}"), Who=N("Mira"), Body=t, Bg=K("BG Harbor Night"), Next=i + 1) for i, t in enumerate(a[:20])})
+    g.aset("Story", ver, "objek", "DA_Chapter1", "PrimaryDataAsset", ChapterTitle=FT(T("The Rainy Station")), Pages=[{"$struct": "Page", "Body": t, "Bgm": K("bgm rain loop soft")} for t in a[20:26]])
+    from bangun import Aset
+    b = Aset("/Game/Maps/L_Harbor", ver)
+    for i, t in enumerate(a[26:]):
+        b.objek(f"Sign_{i}", "Actor", Message=t, Sound=K("Sign Read Cue"), Order=i)
+        g._catat(t, "")
+        g.st.append(("Kota/Content/Maps/L_Harbor", str(t)))
+    g.salah.append("Sign Read Cue")
+    g.berkas["Kota/Content/Maps/L_Harbor.uasset"], g.berkas["Kota/Content/Maps/L_Harbor.uexp"] = b.tulis()
 
 
 @ue("latih", "stringtable", [PAK4, PAK4U, IO5])
@@ -250,6 +269,33 @@ def _(g, ver):
         b = open(os.path.join(gm.paks, "Kota-WindowsNoEditor.pak"), "rb").read()
         open(os.path.join(gm.paks, "pakchunk1b-WindowsNoEditor.pak"), "wb").write(b[:len(b) // 2])
     return {"sesudah": [lambda d, gm: _acak_file(gm, "pakchunk1-WindowsNoEditor.pak"), putus], "terkunci": ["Kota/Content/Paks/pakchunk1-WindowsNoEditor.pak"]}
+
+
+def _tanpa_nama(g, gm):
+    """Wadah yang daftar nama filenya dihapus pembuat game (bendera Indexed mati, daftar kosong)."""
+    p = os.path.join(gm.paks, "Kota-Windows.utoc")
+    b = bytearray(open(p, "rb").read())
+    n, = _st.unpack_from("<I", b, 48)
+    k, = _st.unpack_from("<I", b, 24)
+    ekor = k * (33 if b[16] < 8 else 24)
+    b[len(b) - ekor - n:len(b) - ekor] = b""
+    _st.pack_into("<I", b, 48, 0)
+    b[80] &= ~8 & 255
+    open(p, "wb").write(bytes(b))
+
+
+@ue("sisihan", "iostore-tanpa-nama", [IO5])
+def _(g, ver):
+    g.aset("Data", ver, "datatable", "DT_Dialog", {f"Row{i}": dict(Line=FT(t)) for i, t in enumerate(tt("en", 340, 10))})
+    g.aset("Data", ver, "datatable", "DT_Lore", {f"Row{i}": dict(Lore=t, Icon=K(f"/Game/Icons/T_{i}.T_{i}")) for i, t in enumerate(tt("en", 360, 12))})
+    return {"sesudah": [_tanpa_nama]}
+
+
+@ue("sisihan", "iostore-novel", IO_SEMUA + [PAK4U])
+def _(g, ver):
+    a = tt("ja", 260, 24)
+    g.aset("Novel", ver, "datatable", "DT_Novel", {f"N{i}": dict(Serif=t, Face=K("smile soft left"), VoiceId=K(f"vo_{i:03d}"), Wait=0.5, Choices=[T("先へ進む"), T("引き返す")]) for i, t in enumerate(a)})
+    g.aset("Novel", ver, "datatable", "DT_Relics", {f"I{i}": dict(ItemName=T(n), Description=FT(t), IconPath=K(f"/Game/Icons/T_{i}.T_{i}")) for i, (n, t) in enumerate(zip(("Blue Umbrella", "Pocket Radio", "Wool Gloves", "Paper Map", "Tin Medal"), tt("en", 380, 5)))})
 
 
 @ue("besar", "banyak-aset", [PAK4, IO5])
