@@ -166,6 +166,35 @@ finally:
     P.uji_pengecek = asli_uji
 ok("pilih pengecek: urut tabel mutu, lolos bila <= 10 poin dari terbaik, jumlah dari kebutuhan & jatah harian")
 
+kolam_7 = P.KOLAM
+# 7b) semua Gemini sudah habis kuota hari ini: tidak dicoba lagi, pengecek diambil dari Groq yang masih siap
+k_h = kolam(("G1", "gemini", "kh1", "gemini-2.5-pro", 0), ("G1", "gemini", "kh1", "gemini-2.5-flash", 1),
+            ("G2", "gemini", "kh2", "gemini-2.5-pro", 2), ("G2", "gemini", "kh2", "gemini-2.5-flash", 3),
+            ("Q1", "groq", "qh1", "llama-3.3-70b-versatile", 1000), ("Q1", "groq", "qh1", "openai/gpt-oss-120b", 1001))
+for kk in ("kh1", "kh2"):
+    for mm in ("gemini-2.5-pro", "gemini-2.5-flash"):
+        P._catat_harian({"key": kk, "prov": "gemini"}, habis="10:00", habis_model=mm)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert k_h.tandai_habis_hari_ini() == 4
+P.KOLAM = k_h
+assert all(p.startswith("groq:") for p in P.calon_pengecek()), P.calon_pengecek()
+# habis baru ketahuan saat bab uji (kolam belum tahu): calon berikutnya diuji, tidak langsung menyerah
+P.KOLAM = kolam(("G1", "gemini", "kx1", "gemini-2.5-pro", 0), ("G1", "gemini", "kx1", "gemini-2.5-flash", 1),
+                ("G1", "gemini", "kx1", "gemini-2.0-flash", 2), ("G1", "gemini", "kx1", "gemini-2.5-flash-lite", 3),
+                ("Q1", "groq", "qx1", "llama-3.3-70b-versatile", 1000))
+diuji_7b = []
+def _uji_7b(pr_, es_, pola_, kandidat, bahasa):
+    diuji_7b.extend(kandidat)
+    return {p: 72 for p in kandidat if p.startswith("groq:")}
+P.uji_pengecek = _uji_7b
+try:
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 40, "Jepang")
+    assert pilih == ["groq:llama-3.3-70b-versatile"], (pilih, pesan, diuji_7b)
+finally:
+    P.uji_pengecek = asli_uji
+P.KOLAM = kolam_7
+ok("pengecek: key/model yang habis hari ini dilewati; calon yang gagal bab uji diganti calon berikutnya (Groq)")
+
 # 8) proses 2 utuh: hanya baris yang ditandai dengan bukti yang diterjemahkan ulang; satu bab = satu pengecek
 panggilan = []
 asli_panggil = P.panggil_ai
@@ -262,7 +291,11 @@ try:
     def ai_habis(mati):
         def f(prompt, sistem=None, *a, **kw):
             if kw.get("hanya") and next(iter(kw["hanya"])) in mati:
-                panggilan.append((next(iter(kw["hanya"])), -1, -1))
+                pid_ = next(iter(kw["hanya"]))
+                panggilan.append((pid_, -1, -1))
+                for c_ in P.KOLAM.kombinasi:                  # kuota harian habis: kolam menandai semua key model itu
+                    if f"{c_['prov']}:{c_['model']}" == pid_:
+                        P.KOLAM.mati.add(c_["id"])
                 return None, None, "HABIS"
             return ai_palsu(prompt, sistem, *a, **kw)
         return f
@@ -282,6 +315,23 @@ try:
     es6 = P.muat_entries(pr)["entries"]
     assert h6["belum"] > 0 and all(es6[i].get("belum_dicek") for i in dlg), (h6, o6[-900:])
     assert "Belum dicek" in o6 and P.baca_lanjut_kuota(), o6[-900:]
+    P.KOLAM.mati.clear()
+    # sibuk / limit per menit (kolam TIDAK menandai habis harian): pengecek istirahat sebentar lalu dipakai lagi,
+    # cek tidak berhenti dan tidak menunggu kuota pulih esok hari
+    sibuk = {"n": 0}
+    def ai_sibuk(prompt, sistem=None, *a, **kw):
+        if kw.get("hanya") and sibuk["n"] < 3:
+            sibuk["n"] += 1
+            return None, None, "HABIS"
+        return ai_palsu(prompt, sistem, *a, **kw)
+    P.SET["cek_rehat_detik"] = 0.2
+    P.hapus_lanjut_kuota()
+    os.remove(P._file_cek(pr))
+    P.panggil_ai = ai_sibuk
+    with contextlib.redirect_stdout(io.StringIO()) as b7:
+        h7 = P.cek_kualitas(pr)
+    assert h7.get("belum") == 0 and not h7.get("habis") and not P.baca_lanjut_kuota(), (h7, b7.getvalue()[-900:])
+    P.SET.pop("cek_rehat_detik", None)
     P.panggil_ai = ai_palsu
     os.remove(P._file_cek(pr))
     with contextlib.redirect_stdout(io.StringIO()):

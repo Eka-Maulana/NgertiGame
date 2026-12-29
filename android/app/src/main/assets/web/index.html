@@ -144,6 +144,17 @@ nav#nav button.on .bg{background:var(--ac2)}
 .tahap .th.ok .bul{background:var(--ok);border-color:var(--ok);color:#fff}
 .tahap .th.jalan .bul{border-color:var(--ac);color:var(--ac)}
 .tahap .th:active .bul{transform:scale(.94)}
+.alur{margin-top:14px;display:flex;flex-direction:column}
+.alur .ar{display:flex;align-items:flex-start;gap:10px;padding:7px 4px;background:none;border:0;font:inherit;color:var(--tx);text-align:left;width:100%;cursor:pointer;position:relative}
+.alur .ar:not(:last-child):after{content:"";position:absolute;left:16px;top:34px;bottom:-7px;width:2px;background:var(--ln)}
+.alur .ar .bul{flex:0 0 26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;border:2px solid var(--ln);background:var(--pn);color:var(--mut);margin-left:3px;z-index:1}
+.alur .ar .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}.alur .ar .t b{font-size:14px}.alur .ar .t span{font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+.alur .ar.ok .bul{background:var(--ok);border-color:var(--ok);color:#fff}
+.alur .ar.jalan .bul,.alur .ar.sebagian .bul{border-color:var(--ac);color:var(--ac)}
+.alur .ar.terhenti .bul,.alur .ar.gagal .bul{border-color:var(--am);background:var(--am);color:#fff}
+.alur .ar.terhenti .t span,.alur .ar.gagal .t span{color:var(--am);font-weight:600}
+.alur .ar.lewat{opacity:.6}.alur .ar.ops{opacity:.85}.alur .ar.ops .bul{border-style:dashed}
+.alur .bhn{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--am2);color:var(--am);font-size:12.5px}
 .li.utamaL{border-color:var(--ac);background:linear-gradient(0deg,var(--ac2),var(--ac2)),var(--pn)}
 .grupG{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .lanjutK .li{margin-bottom:6px;box-shadow:none}
@@ -1805,6 +1816,30 @@ function saranGame(s){
 const SARAN_PROSES={"1":s=>[s.ada_ringkasan?"istilah":"2","editor",s.ada_ringkasan?"2":"istilah"],"2":()=>["mutu","editor","3"],
   "3":()=>["uji","apk","mutu","patch"],"A":()=>["uji","apk","mutu","editor"],"ulang":()=>["mutu","editor","3"],
   "13a":()=>["3","gbr"],"13":()=>["3","berkas"],"gbuat":()=>["3","uji","gbr"],"15":()=>["apk","kompres"],"K":()=>["apk"],"W":()=>["apk","uji"],"12":()=>["2"],"10":()=>["2","mutu"]};
+/** Tahap 'Jalankan semua' (Ambil teks -> ... -> Masukkan ke game): tahap terhenti ditandai, Poles opsional terpisah. */
+const ALUR_IK={ok:"✓",jalan:"◐",sebagian:"◐",terhenti:"!",gagal:"!",lewat:"–",belum:""};
+const ALUR_KET={ok:"selesai",jalan:"sedang berjalan",sebagian:"sebagian",terhenti:"terhenti di sini",gagal:"ada masalah",lewat:"dilewati",belum:"belum"};
+const ALUR_GF={ekstrak:"1",istilah:"istilah",terjemah:"2",cek:"Q",inject:"3",apk:"K"};
+function alurHtml(s){
+  const a=s.alur;
+  if(!a||!s.diekstrak||!(a.tahap||[]).length) return langkahHtml(s);
+  let no=0,h='<div class="alur">';
+  a.tahap.forEach(x=>{no++;
+    const ket=x.st==="terhenti"?"terhenti di sini"+(x.ket?" · "+x.ket:""):(x.ket||ALUR_KET[x.st]||"");
+    h+='<button class="ar '+x.st+'" data-gf="'+(ALUR_GF[x.kunci]||"A")+'"><span class="bul">'+(ALUR_IK[x.st]||no)+'</span><span class="t"><b>'+esc(x.nama)+'</b><span>'+esc(ket)+'</span></span></button>';
+    if(x.kunci==="cek"){const p=a.poles;
+      h+='<button class="ar ops'+(p&&p.selesai>=p.total?" ok":"")+'" data-gf="P"><span class="bul">'+(p&&p.selesai>=p.total?"✓":"＋")+'</span><span class="t"><b>Poles (opsional)</b><span>'+
+        (p?(p.selesai>=p.total?"selesai":esc(p.selesai.toLocaleString("id")+" dari "+p.total.toLocaleString("id")+" baris dipoles")):"tidak ikut otomatis · ketuk untuk menjalankan")+'</span></span></button>'}
+  });
+  h+='</div>';
+  if(a.berhenti) h+='<div class="bhn">⚠ Terhenti '+esc(a.berhenti.waktu)+(a.berhenti.sebab?' · '+esc(a.berhenti.sebab):'')+'</div>';
+  return h;
+}
+function alurTombolHtml(s){
+  const a=s.alur,l=a&&a.lanjut;
+  if(!s.diekstrak||!l) return '<button class="btn p lebar" data-gf="A" style="margin-top:12px">'+ik("kilat",18)+(s.diekstrak?'Lanjutkan semua otomatis':'Terjemahkan otomatis (1 → 2 → 3'+(s.apk?' → APK':'')+')')+'</button>';
+  return '<button class="btn p lebar" '+(a.berhenti?'data-alj="1"':'data-gf="A"')+' style="margin-top:12px">'+ik("kilat",18)+esc(l.tombol)+'</button><div class="mut kecil" style="margin-top:6px">'+esc(l.ket)+'</div>';
+}
 function langkahHtml(s){
   const st=[s.diekstrak?"ok":"",s.persen===100?"ok":(s.persen>0?"jalan":""),s.diinject?"ok":""];
   const ket=[s.diekstrak?"Sudah":"Belum",s.persen==null?"Belum":s.persen+"%",s.diinject?"Sudah":"Belum"];
@@ -1818,7 +1853,9 @@ function rRuangGame(){
   $("wgNama").textContent=s.nama;$("wgSub").textContent=s.mesin+(s.varian?" ("+s.varian+")":"");
   let h='<div class="gtabs">'+GTAB.map(([k,n])=>'<button data-gt="'+k+'"'+(k===tab&&!cari?' class="on"':'')+'>'+n+(k==="media"&&s.gbr&&s.gbr.teks?'<span class="n">'+s.gbr.teks+'</span>':'')+'</button>').join("")+'</div>';
   const grup=(k,judul,kecuali)=>{const f=GF.filter(x=>x.g===k&&gfBoleh(x,s)&&![].concat(kecuali).includes(x.id));return f.length?(judul?'<div class="judulb"><span>'+judul+'</span></div>':'')+'<div class="grupK">'+f.map(x=>gfLi(x,s)).join("")+'</div>':""};
-  if(!cari&&(s.terhenti||[]).length) h+='<div id="wgTh">'+terhentiHtml(s.terhenti)+'</div>';
+  const thAlur=s.alur&&s.alur.berhenti?(s.terhenti||[]).find(t=>t.kunci===s.alur.berhenti.kunci):null;
+  const thLain=(s.terhenti||[]).filter(t=>t!==thAlur||tab!=="kerja");
+  if(!cari&&thLain.length) h+='<div id="wgTh">'+terhentiHtml(thLain)+'</div>';
   if(!cari&&s.cek_bahasa) h+=cekBahasaHtml(s.cek_bahasa);
   if(!cari&&s.rapi_lama) h+=rapiLamaHtml(s.rapi_lama);
   if(cari){
@@ -1828,9 +1865,9 @@ function rRuangGame(){
   }else if(tab==="kerja"){
     h+='<div class="kartu"><div class="hero"><div class="cv" data-cv="'+esc(s.folder)+'">'+cvHtml(g)+'</div><div class="t">'+
       '<div class="mut kecil">Engine terdeteksi</div><b style="font-size:17px;color:var(--ac)">'+esc(s.mesin)+'</b><div>'+(s.apk?'<span class="chip ok">dari APK</span>':'')+(s.diinject?'<span class="chip ok">sudah dimasukkan</span>':s.diekstrak?'<span class="chip">teks sudah diambil</span>':'<span class="chip am">belum dimulai</span>')+(s.ada_pengganti?'<span class="chip">ada gambar pengganti</span>':'')+'</div>'+
-      '</div></div>'+langkahHtml(s)+
+      '</div></div>'+alurHtml(s)+
       (s.persen!=null&&s.persen<100?'<div class="pb" style="height:6px;margin-top:10px"><i style="width:'+s.persen+'%"></i></div>':'')+
-      '<button class="btn p lebar" data-gf="A" style="margin-top:12px">'+ik("kilat",18)+(s.diekstrak?'Lanjutkan semua otomatis':'Terjemahkan otomatis (1 → 2 → 3'+(s.apk?' → APK':'')+')')+'</button>'+
+      alurTombolHtml(s)+
       (s.periksa?'<div class="pesan am" style="margin:12px 0 0">AI meninggalkan catatan mutu. Buka editor, pilih tampilan <b>👀 Perlu dicek</b>.</div>':'')+'</div>';
     const saran=saranGame(s).map(gf).filter(f=>gfBoleh(f,s)).slice(0,3);
     if(saran.length) h+='<div class="judulb"><span>Langkah berikutnya</span></div>'+saran.map((f,i)=>gfLi(f,s,!i)).join("");
@@ -1855,7 +1892,8 @@ function rRuangGame(){
   h+='<div class="cari" style="margin:16px 0 4px"><span>'+ik("cari")+'</span><input id="gfCari" placeholder="Cari fitur untuk game ini…" value="'+esc(S.cariGF||"")+'" autocomplete="off"></div>';
   $("wgIsi").innerHTML=h;
   pasangGf($("wgIsi"),s);
-  if($("wgTh")) pasangTerhenti($("wgTh"),s.terhenti);
+  if($("wgTh")) pasangTerhenti($("wgTh"),thLain);
+  const alj=document.querySelector("[data-alj]");if(alj&&thAlur) alj.onclick=()=>lanjutkanTerhenti(thAlur);
   pasangCekBahasa();pasangRapiLama(s);
   if($("wgRing")) isiRingkasanGame(s.folder);
   $("wgIsi").querySelectorAll("[data-gt]").forEach(b=>b.onclick=()=>{S.gTab=b.getAttribute("data-gt");S.cariGF="";getar("tik");rRuangGame()});
@@ -2776,7 +2814,7 @@ function kartuProgres(r){
   if(!p){if(jalan&&!c.classList.contains("putar")){c.classList.add("putar");$("hBusur").style.strokeDashoffset="";$("hPersen").textContent="";$("hAngka").textContent="";$("hWaktu").textContent=""}
     heroKotor=true;lukisHero();return}
   c.classList.remove("putar");$("hBusur").style.strokeDashoffset=String(KELILING*(1-Math.min(100,Math.max(0,p.persen))/100));
-  $("hJudul").textContent=pendek(p.judul);tweenPersen(p.persen);
+  $("hJudul").textContent=(r.tahap?r.tahap+" — ":"")+pendek(p.judul);tweenPersen(p.persen);
   $("hAngka").textContent=(+p.teks).toLocaleString("id")+" / "+(+p.total).toLocaleString("id")+" "+(p.satuan||"teks")+(p.lewat?" · "+p.lewat+" dilewati":"")+(p.ket?" · "+pendek(p.ket):"");
   $("hWaktu").textContent="Berjalan "+mmss(p.waktu)+(p.persen<100?" · sisa ±"+mmss(p.sisa):"");
   if(r.status&&r.status!==statusLama){statusLama=r.status;statusT=Date.now()}
@@ -3201,7 +3239,7 @@ function miniAtur(){
   if(jalan){
     const pc=p?p.persen:null;
     h=(pc==null?'<span class="ring"></span>':'<span class="pct">'+pc+'%</span>')+'<span class="t"><b>'+esc(r.judul||S.miniJudul||"Proses")+'</b><span class="k">'+
-      (tanyaNow?"Menunggu jawabanmu, ketuk untuk menjawab":p?esc(p.judul+": "+p.teks+"/"+p.total):"Sedang bekerja…")+'</span>'+(pc!=null?'<span class="pb"><i style="width:'+pc+'%"></i></span>':'')+'</span>'+ik("kanan",20);
+      (tanyaNow?"Menunggu jawabanmu, ketuk untuk menjawab":p?esc((r.tahap?r.tahap.replace(/^Tahap /,"")+" · ":"")+p.judul+": "+p.teks+"/"+p.total):r.tahap?esc(r.tahap):"Sedang bekerja…")+'</span>'+(pc!=null?'<span class="pb"><i style="width:'+pc+'%"></i></span>':'')+'</span>'+ik("kanan",20);
   }else{
     const g=S.prosesHasil;
     h='<span class="ok'+(g==="ok"?"":" gagal")+'">'+(g==="ok"?"✓":"!")+'</span><span class="t"><b>'+esc(S.miniJudul||"Proses")+'</b><span class="k">'+(g==="ok"?"Selesai. Ketuk untuk melihat hasil dan langkah berikutnya":g==="henti"?"Dihentikan. Ketuk untuk melihat":"Ada masalah. Ketuk untuk melihat")+'</span></span>'+ik("kanan",20);

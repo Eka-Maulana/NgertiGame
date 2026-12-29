@@ -741,7 +741,7 @@ def nama_tokoh(pr, entries=()):
     try:
         for a, l, _s in baca_ringkasan(pr)[1]:
             nama.add(a)
-            if l and l != "=":
+            if l and l != "=" and ejaan_nama_wajar(a, l):
                 nama.add(l)
     except Exception:
         catat_galat_diam()
@@ -959,7 +959,10 @@ def lawan_bicara(entries, i, jauh=6):
     dekat = {entries[j].get("pembicara") for j in range(max(0, i - jauh), min(len(entries), i + jauh + 1))
              if j != i and entries[j].get("file") == f and entries[j].get("pembicara") not in (None, "", pem)}
     o = e.get("original") or ""
-    disebut = [p for p in dekat if len(p) >= 2 and p in o]
+    # hanya sapaan langsung (vokatif): nama(+sapaan) diikuti koma/seru/tanya.
+    # Nama tokoh ketiga yang dibicarakan ("リンが言ってた") bukan lawan bicara (dulu salah dipilih).
+    disebut = [p for p in dekat if len(p) >= 2 and re.search(
+        re.escape(p) + r"(?:さん|くん|君|ちゃん|様|さま|先輩|先生|殿|씨|님|야|아|선배|兄|姐|哥)?\s*[、，,！!？?…~〜]", o)]
     if len(disebut) == 1:
         return disebut[0]
     # giliran bicara A -> B -> A: A menjawab B, juga di adegan ramai
@@ -984,6 +987,44 @@ def lawan_bicara(entries, i, jauh=6):
     if len(lain) >= 3:
         return None
     return sebelum
+
+
+def calon_lawan(entries, i, maks=3):
+    """Adegan ramai (lawan_bicara tidak pasti): tokoh lain terdekat sebagai kandidat, urut jarak -> [nama]."""
+    e = entries[i]
+    pem, f = e.get("pembicara"), e.get("file")
+    out = []
+    for d in range(1, 5):
+        for j in (i - d, i + d):
+            if 0 <= j < len(entries) and entries[j].get("file") == f:
+                p = entries[j].get("pembicara")
+                if p and p != pem and p not in out:
+                    out.append(p)
+    return out[:maks]
+
+
+def keterangan_lawan(entries, i):
+    """' (ke X)' bila pasti, ' (mungkin ke X/Y)' di adegan ramai, '' bila tidak ada tokoh lain."""
+    lw = lawan_bicara(entries, i)
+    if lw:
+        # adegan ramai: tebakan giliran bicara belum pasti -> ditandai '?' (AI membaca konteks), kecuali sapaan langsung
+        e, f = entries[i], entries[i].get("file")
+        lain = {entries[j].get("pembicara") for j in range(max(0, i - 6), min(len(entries), i + 7))
+                if j != i and entries[j].get("file") == f and entries[j].get("pembicara") not in (None, "", e.get("pembicara"))}
+        vokatif = lw in (e.get("original") or "")
+        # >=3 tokoh di adegan: giliran A->B->A sering keliru (simulasi: ~46% salah) -> tebakan + kandidat
+        if len(lain) >= 2 and not vokatif:
+            # yang menjawab di baris berikutnya lebih sering lawan bicaranya daripada pola giliran A->B->A
+            nx = next((entries[j].get("pembicara") for j in range(i + 1, min(len(entries), i + 3))
+                       if entries[j].get("file") == f and entries[j].get("kind") == "dialog"
+                       and entries[j].get("pembicara")), None)
+            # adegan ramai: selalu tebakan (penanda pasti diikuti AI tanpa membaca konteks; simulasi: pasti di sini hanya
+            # 58% benar, tebakan + kandidat membuat AI menimbang konteks). Penjawab berikutnya ikut jadi kandidat.
+            c = list(dict.fromkeys([lw] + ([nx] if nx and nx != e.get("pembicara") else []) + calon_lawan(entries, i, 4)))
+            return f" (ke {lw}?)" if len(c) < 2 else f" (ke {lw}? atau {'/'.join(c[1:4])})"
+        return f" (ke {lw})"
+    c = calon_lawan(entries, i)
+    return f" (mungkin ke {'/'.join(c)})" if len(c) >= 2 else ""
 
 
 # kalimat yang terjemahannya bergantung pada lawan bicara (kata ganti orang kedua, sapaan, perintah sopan)
@@ -1065,6 +1106,220 @@ ONOMATOPE = {
     "ヘトヘト": "capek sekali", "クタクタ": "lemas", "ペラペラ": "lancar (bicara)", "ガブッ": "hap (gigit)", "モグモグ": "nyam-nyam", "パクッ": "hap",
     "ゴシゴシ": "(menggosok)", "サラサラ": "halus / gemericik", "ヌルヌル": "licin berlendir", "ゴホゴホ": "uhuk-uhuk", "ハァハァ": "hah-hah (terengah)",
 }
+# ---------- idiom/peribahasa & sebutan: makna, bukan harfiah ----------
+# Model lemah menerjemahkan peribahasa kata per kata (猫の手も借りたい "ingin meminjam tangan kucing", 식은 죽 먹기 "makan
+# bubur dingin", 对牛弹琴 "memainkan kecapi untuk sapi"). Yang muncul di batch dikirim bersama maknanya. Kunci boleh
+# berupa awal ungkapan (속담 berakhiran beragam). Nilai: (Indonesia, Inggris).
+IDIOM = {
+    # Jepang (ことわざ / 四字熟語 / ungkapan)
+    "急がば回れ": ("biar lambat asal selamat", "more haste, less speed"),
+    "猿も木から落ちる": ("sepandai-pandai tupai melompat, sekali waktu jatuh juga", "even monkeys fall from trees"),
+    "弘法にも筆の誤り": ("sepandai-pandai tupai melompat, sekali waktu jatuh juga", "even experts make mistakes"),
+    "河童の川流れ": ("sepandai-pandai tupai melompat, sekali waktu jatuh juga", "even experts make mistakes"),
+    "猫の手も借りたい": ("sibuk sekali sampai bantuan siapa pun diterima", "so busy I'd take any help I can get"),
+    "灯台下暗し": ("gajah di pelupuk mata tak tampak", "it's hardest to see what's right under your nose"),
+    "雨降って地固まる": ("setelah masalah, hubungan justru makin kuat", "things get stronger after hard times"),
+    "七転び八起き": ("jatuh tujuh kali, bangkit delapan kali (pantang menyerah)", "fall seven times, stand up eight"),
+    "石の上にも三年": ("kesabaran akan membuahkan hasil", "perseverance pays off"),
+    "花より団子": ("lebih mementingkan yang berguna daripada yang indah", "substance over style"),
+    "猫に小判": ("percuma, tidak dihargai oleh yang tak paham", "pearls before swine"),
+    "豚に真珠": ("percuma, tidak dihargai oleh yang tak paham", "pearls before swine"),
+    "馬の耳に念仏": ("seperti bicara dengan tembok", "like talking to a wall"),
+    "二兎を追う者は一兎をも得ず": ("mengejar dua hal sekaligus, tak dapat satu pun", "chase two rabbits and you'll catch neither"),
+    "一石二鳥": ("sekali dayung, dua tiga pulau terlampaui", "killing two birds with one stone"),
+    "十人十色": ("lain kepala lain pikiran", "to each their own"),
+    "口は災いの元": ("mulutmu harimaumu", "loose lips sink ships"),
+    "井の中の蛙": ("katak dalam tempurung", "a frog in a well"),
+    "覆水盆に返らず": ("nasi sudah menjadi bubur", "no use crying over spilled milk"),
+    "後悔先に立たず": ("penyesalan selalu datang terlambat", "regret always comes too late"),
+    "知らぬが仏": ("tidak tahu justru lebih tenang", "ignorance is bliss"),
+    "百聞は一見に如かず": ("melihat sendiri lebih baik daripada mendengar seratus kali", "seeing is believing"),
+    "塵も積もれば山となる": ("sedikit demi sedikit, lama-lama menjadi bukit", "every little bit adds up"),
+    "案ずるより産むが易し": ("dijalani ternyata tak sesulit yang dikhawatirkan", "it's easier done than worried about"),
+    "朱に交われば赤くなる": ("bergaul dengan penjual minyak wangi ikut wangi", "you become like the company you keep"),
+    "類は友を呼ぶ": ("orang sejenis akan berkumpul", "birds of a feather flock together"),
+    "出る杭は打たれる": ("yang menonjol akan dijatuhkan", "the nail that sticks out gets hammered down"),
+    "能ある鷹は爪を隠す": ("orang hebat tidak suka pamer", "a skilled hawk hides its talons"),
+    "転ばぬ先の杖": ("sedia payung sebelum hujan", "better safe than sorry"),
+    "善は急げ": ("hal baik jangan ditunda", "strike while the iron is hot"),
+    "三人寄れば文殊の知恵": ("dua kepala lebih baik daripada satu", "two heads are better than one"),
+    "蛙の子は蛙": ("buah jatuh tak jauh dari pohonnya", "like father, like son"),
+    "鬼に金棒": ("sudah kuat, makin tak terkalahkan", "even more unstoppable"),
+    "棚からぼた餅": ("rezeki nomplok", "a windfall out of nowhere"),
+    "泣き面に蜂": ("sudah jatuh tertimpa tangga", "when it rains, it pours"),
+    "弱り目に祟り目": ("sudah jatuh tertimpa tangga", "when it rains, it pours"),
+    "骨折り損のくたびれ儲け": ("capek tanpa hasil", "all that work for nothing"),
+    "犬も歩けば棒に当たる": ("siapa yang bergerak akan bertemu untung atau sial", "venture out and you'll run into luck or trouble"),
+    "時は金なり": ("waktu adalah uang", "time is money"),
+    "一期一会": ("pertemuan yang hanya sekali seumur hidup", "a once-in-a-lifetime encounter"),
+    "自業自得": ("menuai apa yang ditabur", "you reap what you sow"),
+    "因果応報": ("apa yang ditabur, itu yang dituai", "what goes around comes around"),
+    "油断大敵": ("lengah adalah musuh terbesar", "carelessness is your worst enemy"),
+    "以心伝心": ("saling mengerti tanpa kata", "unspoken understanding"),
+    "四面楚歌": ("terkepung musuh di segala sisi", "surrounded on all sides"),
+    "絶体絶命": ("terdesak tanpa jalan keluar", "in a desperate situation"),
+    "朝飯前": ("gampang sekali", "a piece of cake"),
+    "猫をかぶ": ("berpura-pura alim/manis", "putting on an innocent act"),
+    "猫を被": ("berpura-pura alim/manis", "putting on an innocent act"),
+    "猫舌": ("tidak tahan makanan panas", "can't handle hot food"),
+    "顔が広い": ("kenalannya banyak", "well-connected"),
+    "口が堅い": ("pandai menjaga rahasia", "tight-lipped"),
+    "口が軽い": ("tidak bisa menjaga rahasia", "can't keep a secret"),
+    "手を焼": ("kewalahan menghadapi", "to have one's hands full with"),
+    "足を洗": ("berhenti/tobat dari pekerjaan kotor", "to go straight / quit"),
+    "油を売": ("bermalas-malasan, buang waktu", "to slack off"),
+    "鼻が高い": ("bangga sekali", "proud"),
+    "耳が痛い": ("nasihat itu menohok", "that stings to hear"),
+    "腹を割": ("bicara terus terang", "to speak frankly"),
+    "目から鱗": ("tiba-tiba tercerahkan", "an eye-opener"),
+    "猫の額": ("sempit sekali", "tiny (space)"),
+    "雀の涙": ("sedikit sekali", "a pittance"),
+    "腹が減っては": ("perut kosong tak bisa berjuang; makan dulu", "you can't fight on an empty stomach"),
+    "早起きは三文の": ("bangun pagi membawa untung", "the early bird catches the worm"),
+    "早起きは三文": ("bangun pagi membawa untung", "the early bird catches the worm"),
+    "笑う門には福来たる": ("keceriaan mendatangkan keberuntungan", "laughter brings good fortune"),
+    "郷に入っては郷に従え": ("di mana bumi dipijak, di situ langit dijunjung", "when in Rome, do as the Romans do"),
+    "一寸先は闇": ("masa depan tak bisa ditebak", "no one knows what tomorrow brings"),
+    "千里の道も一歩から": ("perjalanan jauh dimulai dari satu langkah", "a journey of a thousand miles begins with one step"),
+    "備えあれば憂いなし": ("sedia payung sebelum hujan", "better safe than sorry"),
+    "一箭双雕": ("sekali dayung, dua tiga pulau terlampaui", "killing two birds with one stone"),
+    "一箭雙鵰": ("sekali dayung, dua tiga pulau terlampaui", "killing two birds with one stone"),
+    # Mandarin (成语)
+    "对牛弹琴": ("bicara pada orang yang tak paham (sia-sia)", "casting pearls before swine"),
+    "對牛彈琴": ("bicara pada orang yang tak paham (sia-sia)", "casting pearls before swine"),
+    "画蛇添足": ("berlebihan malah merusak", "overdoing it and ruining it"),
+    "井底之蛙": ("katak dalam tempurung", "a frog in a well"),
+    "守株待兔": ("menunggu keberuntungan tanpa berusaha", "waiting for luck without effort"),
+    "亡羊补牢": ("lebih baik terlambat daripada tidak sama sekali", "better late than never"),
+    "一石二鸟": ("sekali dayung, dua tiga pulau terlampaui", "killing two birds with one stone"),
+    "一举两得": ("sekali dayung, dua tiga pulau terlampaui", "killing two birds with one stone"),
+    "半途而废": ("berhenti di tengah jalan", "giving up halfway"),
+    "狐假虎威": ("menakut-nakuti dengan meminjam kuasa orang lain", "using borrowed power to bully"),
+    "卧虎藏龙": ("banyak orang hebat yang tersembunyi", "hidden talents everywhere"),
+    "九牛一毛": ("setetes air di lautan", "a drop in the ocean"),
+    "杯弓蛇影": ("ketakutan tanpa alasan", "jumping at shadows"),
+    "塞翁失马": ("musibah bisa membawa berkah", "a blessing in disguise"),
+    "入乡随俗": ("di mana bumi dipijak, di situ langit dijunjung", "when in Rome, do as the Romans do"),
+    "班门弄斧": ("mengajari ikan berenang", "teaching a fish to swim"),
+    "破釜沉舟": ("bertekad bulat tanpa jalan mundur", "burning one's bridges"),
+    "自相矛盾": ("bertentangan dengan dirinya sendiri", "contradicting oneself"),
+    "胸有成竹": ("sudah punya rencana matang", "having it all planned out"),
+    "同舟共济": ("senasib sepenanggungan", "in the same boat"),
+    "指鹿为马": ("memutarbalikkan fakta", "calling black white"),
+    "三心二意": ("setengah hati, bimbang", "half-hearted"),
+    "心不在焉": ("melamun, pikirannya ke mana-mana", "absent-minded"),
+    "一见钟情": ("jatuh cinta pada pandangan pertama", "love at first sight"),
+    "人山人海": ("lautan manusia", "a sea of people"),
+    "七上八下": ("hati berdebar cemas", "on tenterhooks"),
+    "如鱼得水": ("seperti ikan di dalam air (sangat cocok)", "like a fish in water"),
+    "走火入魔": ("tersesat jalan / terobsesi", "going astray / obsessed"),
+    "掩耳盗铃": ("menipu diri sendiri", "fooling oneself"),
+    "刻舟求剑": ("kaku, tak menyesuaikan keadaan", "stubbornly ignoring changed circumstances"),
+    "望梅止渴": ("menghibur diri dengan khayalan", "consoling oneself with fantasies"),
+    "雪中送炭": ("menolong di saat paling dibutuhkan", "help in a time of need"),
+    "锦上添花": ("menambah indah yang sudah indah", "icing on the cake"),
+    "水落石出": ("akhirnya kebenaran terungkap", "the truth comes out"),
+    "江湖": ("dunia persilatan", "the jianghu (martial world)"),
+    # Korea (속담: awal ungkapan)
+    "식은 죽 먹기": ("gampang sekali", "a piece of cake"),
+    "누워서 떡 먹기": ("gampang sekali", "a piece of cake"),
+    "그림의 떡": ("hanya bisa dilihat, tak bisa dimiliki", "pie in the sky"),
+    "고래 싸움에 새우 등": ("gajah bertarung, pelanduk mati di tengah", "when elephants fight, the grass gets trampled"),
+    "소 잃고 외양간": ("memperbaiki setelah semuanya terlambat", "locking the barn after the horse has bolted"),
+    "낮말은 새가": ("dinding pun bertelinga", "the walls have ears"),
+    "가는 말이 고와야": ("perkataan baik dibalas baik", "kind words beget kind words"),
+    "원숭이도 나무에서": ("sepandai-pandai tupai melompat, sekali waktu jatuh juga", "even monkeys fall from trees"),
+    "백문이 불여일견": ("melihat sendiri lebih baik daripada mendengar seratus kali", "seeing is believing"),
+    "티끌 모아 태산": ("sedikit demi sedikit, lama-lama menjadi bukit", "every little bit adds up"),
+    "하늘의 별 따기": ("sangat sulit, hampir mustahil", "nearly impossible"),
+    "발 없는 말이 천 리": ("kabar cepat sekali menyebar", "rumors travel fast"),
+    "우물 안 개구리": ("katak dalam tempurung", "a frog in a well"),
+    "꿩 먹고 알 먹고": ("sekali dayung, dua tiga pulau terlampaui", "killing two birds with one stone"),
+    "등잔 밑이 어둡": ("gajah di pelupuk mata tak tampak", "it's hardest to see what's right under your nose"),
+    "빈 수레가 요란": ("tong kosong nyaring bunyinya", "empty vessels make the most noise"),
+    "개구리 올챙이 적": ("kacang lupa kulitnya", "forgetting one's humble beginnings"),
+    "호랑이도 제 말 하면": ("baru dibicarakan, orangnya datang", "speak of the devil"),
+    "눈코 뜰 새 없": ("sibuk sekali", "extremely busy"),
+    "쇠뿔도 단김에": ("hal baik jangan ditunda", "strike while the iron is hot"),
+    "돌다리도 두들겨": ("tetap berhati-hati walau tampak aman", "look before you leap"),
+    "차 조심": ("hati-hati di jalan (awas kendaraan)", "watch out for cars"),
+    "제 눈에 안경": ("cinta itu buta / selera masing-masing", "beauty is in the eye of the beholder"),
+}
+# sebutan untuk orang (dipakai sebagai panggilan/nama kotak): sering dibiarkan Romaji (Bocchan, Jouchan) atau salah arti
+# (小僧 "biksu kecil")
+SEBUTAN = {
+    "坊主": ("bocah / nak", "kid"), "坊や": ("nak", "kiddo"), "小僧": ("bocah", "kid / brat"),
+    "嬢ちゃん": ("nona kecil / nak", "little miss"), "お嬢ちゃん": ("nona kecil / nak", "little miss"),
+    "お嬢様": ("nona", "young lady / milady"), "姫様": ("tuan putri", "princess"), "旦那": ("tuan", "mister / sir"),
+    "兄貴": ("bang / kakak", "big bro / boss"), "姉御": ("kak (bos)", "big sis / boss"), "おっさん": ("om / paman", "old man / mister"),
+    "じいさん": ("kakek", "old man / gramps"), "ばあさん": ("nenek", "old lady / granny"), "爺さん": ("kakek", "old man / gramps"),
+    "婆さん": ("nenek", "old lady / granny"), "小娘": ("gadis ingusan", "little girl / brat"), "若造": ("anak ingusan", "whippersnapper"),
+    "师兄": ("kakak seperguruan", "senior brother"), "师姐": ("kakak seperguruan (perempuan)", "senior sister"),
+    "师弟": ("adik seperguruan", "junior brother"), "师妹": ("adik seperguruan (perempuan)", "junior sister"),
+    "师父": ("guru", "master"), "前辈": ("senior / tetua", "senior"), "小子": ("bocah", "kid / brat"),
+    "아가씨": ("nona", "young lady / miss"), "꼬마": ("bocah", "kid"), "아저씨": ("om / paman", "mister"),
+    "할아버지": ("kakek", "grandpa"), "할머니": ("nenek", "grandma"),
+    "형": ("bang / kak", "bro"), "오빠": ("kak / mas", "oppa / big bro"), "언니": ("kak", "unnie / big sis"),
+    "누나": ("kak", "noona / big sis"), "형님": ("bang (hormat)", "big bro / boss"),
+    "手前": ("kau (kasar) ATAU saya (merendah, mis. pedagang/abdi): lihat konteks", "you (rude) OR I (humble): by context"), "てめえ": ("kau / lo (kasar)", "you bastard"), "てめぇ": ("kau / lo (kasar)", "you bastard"),
+    "貴様": ("kau (kasar)", "you bastard"), "拙者": ("saya (gaya samurai)", "I (samurai style)"),
+    "吾輩": ("aku (angkuh)", "I (pompous)"), "我輩": ("aku (angkuh)", "I (pompous)"), "俺様": ("aku yang hebat ini", "yours truly"),
+    "掌柜": ("juragan / pemilik toko", "shopkeeper / boss"), "老板": ("bos / juragan", "boss"),
+    "爷爷": ("kakek", "grandpa"), "奶奶": ("nenek", "grandma"), "大哥": ("bang / kakak", "big brother"),
+    "姐姐": ("kak", "big sister"),
+}
+
+
+def idiom_relevan(teks, maks=20):
+    """[(ungkapan, makna)] untuk idiom/sebutan yang muncul di teks batch."""
+    en = tujuan_en()
+    out = [(a, (v[1] if en else v[0])) for kam in (IDIOM, SEBUTAN) for a, v in kam.items() if a in teks]
+    out.sort(key=lambda x: -len(x[0]))
+    hasil = []
+    for a, b in out:
+        if any(a in x for x, _ in hasil):
+            continue
+        hasil.append((a, b))
+        if len(hasil) >= maks:
+            break
+    return hasil
+
+
+def makna_sebutan(n):
+    """Nama pembicara yang seluruhnya sebutan (할아버지, 坊主, 掌柜) -> terjemahan singkatnya ('Kakek'), atau None."""
+    v = SEBUTAN.get((n or "").strip())
+    if not v:
+        return None
+    t = re.split(r"\s*/\s*|\s*\(", v[1] if tujuan_en() else v[0])[0].strip()
+    return t[:1].upper() + t[1:] if t else None
+
+
+def blok_idiom(teks, kecuali=()):
+    """Blok prompt IDIOM untuk terjemahan & Poles ('' bila tidak ada). kecuali: nama/istilah (白银森林, 星之碎片) yang
+    tidak boleh memicu instruksi umum '4 huruf Han = peribahasa' (dulu blok kosong terkirim di puluhan batch Mandarin
+    dan bisa mendorong AI mengartikan nama)."""
+    ada = idiom_relevan(teks)
+    sisa = teks
+    for k in sorted({k for k in kecuali if k and len(k) >= 2}, key=len, reverse=True):
+        sisa = sisa.replace(k, " ")
+    umum = bool(_RE_IDIOM_UMUM.search(sisa))
+    if not ada and not umum:
+        return ""
+    if tujuan_en():
+        k = ("IDIOMS / PROVERBS / FORMS OF ADDRESS (translate the MEANING with a natural English equivalent, never word "
+             "for word; other proverbs in this batch likewise):\n")
+    else:
+        k = ("IDIOM / PERIBAHASA / SEBUTAN (terjemahkan MAKNANYA dengan padanan yang lazim dalam bahasa tujuan, jangan kata "
+             "per kata; peribahasa lain di batch ini juga begitu):\n")
+    return k + "\n".join(f"{a} = {b}" for a, b in ada) + "\n\n"
+
+
+# tanda umum ada peribahasa yang tidak ada di kamus: 4 huruf Han berdiri sendiri, "…って言うだろ", 속담 penanda
+_RE_IDIOM_UMUM = re.compile(r"(?<![\u4e00-\u9fff\u30a0-\u30ff])[\u4e00-\u9fff]{4}(?![\u4e00-\u9fff\u30a0-\u30ff])|"
+                            r"(?:って言う|と言うだろ|って言うでしょ|ということわざ|ことわざ|って言葉|という言葉|昔から言う|"
+                            r"俗话说|常言道|俗話說|古人云|老话说|所谓|속담|이라더니|라고 하잖아|이라는 말|라는 말이 있|라는 말도 있|"
+                            r"옛말에|옛말이)")
+
 _HIRA_KATA = {c: c + 0x60 for c in range(0x3041, 0x3097)}
 
 
@@ -1502,6 +1757,10 @@ def deteksi_geser(urut):
     return out
 
 
+def _rapat(x):
+    return re.sub(r"[\s\-‐'’.]", "", (x or "").lower())
+
+
 def cek_selaras_batch(pasangan, istilah=(), kinds=None):
     """{id: (asli_bertopeng, terjemahan)} -> {id: alasan} untuk terjemahan yang tampak tidak cocok dengan kalimatnya:
     panjang jauh berbeda dibanding baris lain di batch yang sama (tertukar baris / dipotong / dikarang), kalimat tanya
@@ -1530,7 +1789,8 @@ def cek_selaras_batch(pasangan, istilah=(), kinds=None):
         for a, tr in istilah or ():
             # termasuk istilah yang dikunci 'tetap seperti aslinya' (tr == a): dulu tidak diperiksa, jadi AI bebas
             # menerjemahkannya (Attack -> Serang) walau sudah dikunci
-            if tr and len(a) >= 2 and istilah_dipaksa(a, tr, o, (kinds or {}).get(i)) and tr.lower() not in t.lower():
+            if tr and len(a) >= 2 and istilah_dipaksa(a, tr, o, (kinds or {}).get(i)) and tr.lower() not in t.lower() \
+                    and _rapat(tr) not in _rapat(t):          # "Minjun" = "Min-jun" (beda tanda hubung/spasi saja)
                 out[i] = (f"istilah wajib {a} harus tetap {a} (tidak diterjemahkan)" if tr == a
                           else f"istilah wajib {a} = {tr} tidak dipakai")
                 break
@@ -1720,6 +1980,11 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
     tam = next((v for k, v in ATURAN_SUMBER.items() if k in str(bahasa)), None) if "Jepang" not in str(bahasa) else None
     if tam:
         perintah += " " + tam[1 if tujuan_en() else 0].lstrip("- ")
+    perintah += (" Name + kinship/rank title (タケばあ, 王老板, 지훈 형): translate the title, keep the name "
+                 "(Granny Take, Boss Wang, Big Bro Jihun), never fuse it into one word (Takeba)."
+                 if tujuan_en() else
+                 " Nama + sebutan kekerabatan/jabatan (タケばあ, 王老板, 지훈 형): sebutannya diterjemahkan, namanya tetap "
+                 "(Nenek Take, Bos Wang, Bang Jihun); jangan dilebur jadi satu kata (Takeba).")
     prompt = (perintah + f" Bahasa sumber: {bahasa}.\nBalas HANYA 'nomor|hasil', satu baris per nama.\n\n"
               + "\n".join(f"{k}|{n}" for k, n in enumerate(calon)))
     try:
@@ -1728,10 +1993,10 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
         return 0
     if st != "OK" or not teks:
         return 0
-    baru = []
+    baru = [(n, makna_sebutan(n)) for n in calon if makna_sebutan(n)]
     for b in teks.splitlines():
         m = re.match(r"^\s*(\d+)\s*\|\s*(.+?)\s*$", b)
-        if not m or int(m.group(1)) >= len(calon):
+        if not m or int(m.group(1)) >= len(calon) or makna_sebutan(calon[int(m.group(1))]):
             continue
         t = m.group(2).strip().strip('"')
         if not _RE_NAMA_LATIN_OK.match(t):              # masih huruf Jepang / berisi penjelasan: lewati
@@ -1739,7 +2004,8 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
         baru.append((calon[int(m.group(1))], t))
     # ejaan yang bentrok dengan tokoh lain (di jawaban ini atau istilah yang sudah ada) tidak dikunci
     hit = Counter(t.lower() for _a, t in baru) + Counter(t.lower() for a, t in baca_istilah(pr) if a != t)
-    baru = [f"{a} = {t}" for a, t in baru if hit[t.lower()] <= 1]
+    baru = [(a, ejaan_jp(a, ejaan_ko(a, t), bahasa)) for a, t in baru]
+    baru = [f"{a} = {t}" for a, t in baru if hit[t.lower()] <= 1 and ejaan_nama_wajar(a, t)]
     if not baru:
         return 0
     f = file_istilah(pr)
@@ -1772,6 +2038,8 @@ def terjemah(pr, paksa=None, alasan=None):
     """paksa=None: terjemahkan yang kosong (menu 2). paksa=set(id): terjemahkan ulang HANYA entri itu (pass kedua);
     bila gagal, terjemahan lama dipertahankan. alasan={id: [kode mutu]} dikirim sebagai petunjuk ke AI."""
     lama = {}
+    if paksa is None and not getattr(pr, "_proxy", False):
+        alur_tandai(pr, "terjemah", "jalan")
     TOLAK_AI_ASLI.clear()
     muat_tolak_model(pr)
     try:
@@ -1826,12 +2094,26 @@ def terjemah(pr, paksa=None, alasan=None):
         except Exception as ex:
             print(f"[Mesin] dilewati: {ex}")
     # proses 2 sesudah mesin mengisi sisa baris: hasil Google/DeepL ikut dicek, dan dialog tidak lagi kosong
+    if paksa is None and not getattr(pr, "_proxy", False) and not BERHENTI.is_set():
+        alur_tandai(pr, "terjemah", "ok")
+        if str(SET.get("cek_kualitas", "otomatis")).lower() in ("mati", "false", "0", "off"):
+            alur_tandai(pr, "cek", "lewat", "cek kualitas mati di mode ini")
     if paksa is None and not getattr(pr, "_proxy", False) and not BERHENTI.is_set() and perlu_cek_otomatis(pr):
+        alur_tandai(pr, "cek", "jalan")
         try:
-            cek_kualitas(pr)          # proses 2: cek berbukti per bab, hanya baris yang salah diterjemahkan ulang
+            r_cek = cek_kualitas(pr)  # proses 2: cek berbukti per bab, hanya baris yang salah diterjemahkan ulang
+            if not BERHENTI.is_set():
+                belum = (r_cek or {}).get("belum") or 0
+                if belum:                 # kuota pengecek habis / tidak ada pengecek: belum selesai, jangan tampil 'selesai'
+                    alur_tandai(pr, "cek", "tunda", f"{belum} baris belum dicek" + (
+                        " · menunggu kuota pulih" if (r_cek or {}).get("habis") or not (r_cek or {}).get("pesan")
+                        else f" · {(r_cek or {}).get('pesan')}"))
+                else:
+                    alur_tandai(pr, "cek", "ok")
         except KeyboardInterrupt:
             raise
         except Exception as ex:
+            alur_tandai(pr, "cek", "gagal", f"{ex.__class__.__name__}")
             print(f"[Cek kualitas] dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
     if paksa is None and not getattr(pr, "_proxy", False):
         terjemah_tinjau(pr)            # entri tinjau.json yang sudah disetujui (boleh: true)
@@ -2254,11 +2536,14 @@ def _terjemah(pr, paksa, alasan, lama):
         pem = [(i, entries[i]["pembicara"]) for i in ids if entries[i].get("pembicara")]
         if pem:
             t += ("PEMBICARA (hanya info, jangan ditulis di balasan; sesuaikan gaya bicara):\n"
-                  + ", ".join(f"{i}={p}" + (f" (ke {lw})" if (lw := lawan_bicara(entries, i)) else "") for i, p in pem) + "\n\n")
+                  + ", ".join(f"{i}={p}" + keterangan_lawan(entries, i) for i, p in pem) + "\n\n")
             kg = gaya_ganti.baris_prompt(ids)
             if kg:
                 t += ("KATA GANTI YANG SUDAH DIPAKAI (pembicara -> lawan bicara: aku/kamu; pakai yang sama kecuali hubungan "
                       "jelas berubah):\n" + "\n".join(kg) + "\n\n")
+        t += blok_idiom(" ".join(entries[i]["original"] + " " + (entries[i].get("pembicara") or "") for i in ids),
+                        [a for a, _t in ISTILAH] + [a for a, _t in ist_saran]
+                        + [entries[i].get("pembicara") or "" for i in ids])
         if "Jepang" in str(bahasa) and not tujuan_en():
             ono = onomatope_relevan(" ".join(entries[i]["original"] for i in ids), kamus_ono)
             if ono:

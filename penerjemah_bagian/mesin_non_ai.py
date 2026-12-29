@@ -1518,12 +1518,28 @@ def adalah_nama_db(e):
     return e.get("kind") == "database" and re.search(r"/(@name|name)$", e.get("path", "")) is not None
 
 
+_RE_ROMAJI = re.compile(r"(?:(?:[kgsztdnhbpmrfjw]|sh|ch|ts|ky|gy|ny|hy|by|py|my|ry|j|y)?[aiueo]|n(?![aiueoy])|"
+                        r"[kstp](?=[kstpc]))+")
+_RE_KHAS_JP = re.compile(r"ou|uu|ii|sh|ch|ts|ky|ry|ny|kk|tt|pp|ss|zu|ji|(?:ke|ki|ko|chi|shi|tsu|ji)$")
+
+
+def romaji_saja(asli, tl, aktor=False):
+    """True bila nama benda/tempat berhuruf kanji 'diterjemahkan' hanya dengan dibaca Romaji (提灯 -> Chouchin,
+    光苔 -> Hikarigoke). Nama tokoh (aktor) memang Romaji, jadi tidak dihitung."""
+    if aktor or not re.search(r"[\u4e00-\u9fff]", asli or ""):
+        return False
+    w = (tl or "").strip().lower()
+    return (re.fullmatch(r"[a-z\-]{4,20}", w) is not None and _RE_ROMAJI.fullmatch(w.replace("-", "")) is not None
+            and _RE_KHAS_JP.search(w) is not None)
+
+
 def istilah_dari_db(pr, entries):
     """Nama item/skill/dll yang sudah diterjemahkan -> istilah wajib otomatis (dialog memakai nama yang sama)."""
-    pasang = {}
+    pasang, nama_aktor = {}, {}
     for e in entries:
         if not adalah_nama_db(e):
             continue
+        nama_aktor[e["original"].strip()] = bool(re.search(r"(?i)actors?|enem|tokoh|chara", e.get("file", "") + e.get("path", "")))
         o, t = e["original"].strip(), (e.get("translation") or "").strip()
         if not t or t == o or not (2 <= len(o) <= 40) or "\n" in o or "\n" in t:
             continue
@@ -1534,7 +1550,10 @@ def istilah_dari_db(pr, entries):
         for b in _baca(f, encoding="utf-8").splitlines():
             if "=" in b and not b.lstrip().startswith("#"):
                 ada.add(b.split("=", 1)[0].strip())
-    baru = [f"{o} = {next(iter(ts))}" for o, ts in pasang.items() if len(ts) == 1 and o not in ada]
+    # tebakan yang jelas keliru tidak dikunci (dulu model lemah mengunci ゲンじい = Genji, 提灯 = Chouchin di semua dialog):
+    # sebutan yang dilebur ke nama, atau benda/tempat berhuruf kanji yang hanya dibaca Romaji
+    baru = [f"{o} = {t}" for o, ts in pasang.items() if len(ts) == 1 and o not in ada
+            for t in ts if ejaan_nama_wajar(o, t) and not romaji_saja(o, t, nama_aktor.get(o, False))]
     if baru:
         with open(f, "a", encoding="utf-8") as fh:
             if not ada and not os.path.exists(f):

@@ -140,4 +140,56 @@ u = P.unit_cek(es, True)
 dibaca = {i for _k, ids in u for i in ids}
 assert 10 in dibaca and len(dibaca) >= 10, sorted(dibaca)
 ok("cek selektif: sampel minimum 20% dialog + baris idiom")
+# 10. idiom/peribahasa & sebutan: makna dikirim ke AI; adegan ramai: kandidat lawan bicara; ejaan julukan
+bi = P.blok_idiom("急がば回れって言うだろ。坊主、行くぞ。")
+assert "急がば回れ = biar lambat asal selamat" in bi and "坊主 = " in bi, bi
+assert P.blok_idiom("식은 죽 먹기지!") and P.blok_idiom("真是对牛弹琴。") and not P.blok_idiom("おはよう。")
+assert P.blok_idiom("一触即発だ！")                    # 4 huruf Han berdiri sendiri: instruksi umum tetap dikirim
+es = [{"file": "a", "kind": "dialog", "pembicara": p, "original": "…"} for p in ["C", "D", "A", "E", "F"]]
+assert P.lawan_bicara(es, 2) is None and P.keterangan_lawan(es, 2).startswith(" (mungkin ke ")
+assert not P.ejaan_nama_wajar("ゲンじい", "Genji") and P.ejaan_nama_wajar("ゲンじい", "Kakek Gen")
+assert P.ejaan_nama_wajar("ゲンじい", "Gen-jii") and P.ejaan_nama_wajar("リン", "Rin")
+assert not P.ejaan_nama_wajar("李师父", "Li Shifu") and P.ejaan_nama_wajar("李师父", "Guru Li")
+assert not P.ejaan_nama_wajar("할아버지", "Harabeoji") and not P.ejaan_nama_wajar("坊主", "Bouzu")
+assert P.ejaan_nama_wajar("ミンジュン", "Minjun")
+assert not P.cek_selaras_batch({1: ("ミンジュン、待って", "Minjun, tunggu!")}, [("ミンジュン", "Min-jun")], {1: "dialog"})
+es = [{"file": "a", "kind": "dialog", "pembicara": "Ryuu", "original": "…", "translation": t}
+      for t in ["Gue pergi.", "Gue lapar.", "Gue tahu.", "Gue di sini.", "Saya pergi dulu.", "Ayo."]]
+assert P.ganti_menyimpang(es) == {4}
+assert P.romanisasi_ko("김민지") == "Kim Minji" and P.romanisasi_ko("영철") == "Yeongcheol" and P.romanisasi_ko("지우") == "Jiu"
+assert P.ejaan_ko("지우", "Jiwoo") == "Jiwoo" and P.ejaan_ko("영철", "Youngchul") == "Youngchul"
+assert P.ejaan_ko("서윤", "Seoul") == "Seoyun" and P.ejaan_ko("リン", "Rin") == "Rin"
+# nama tokoh ketiga yang dibicarakan bukan lawan bicara; sapaan langsung tetap
+es = [{"file": "a", "kind": "dialog", "pembicara": p, "original": o} for p, o in
+      [("A", "…"), ("B", "リンが言ってたよ"), ("リン", "…")]]
+assert P.lawan_bicara(es, 1) != "リン"
+es[1]["original"] = "リン、聞いて"
+assert P.lawan_bicara(es, 1) == "リン"
+assert P.blok_idiom("가는 날이 장날이라는 말이 있잖아")
+assert P.ejaan_jp("ミツキ", "Mizuki") == "Mitsuki" and P.ejaan_jp("マリー", "Marie") == "Marie" and P.ejaan_jp("ショウ", "Sho") == "Sho" and P.ejaan_jp("ユウキ", "Yuki") == "Yuki"
+assert P.ejaan_jp("翔太", "Syouta") == "Shouta" and P.ejaan_jp("健二", "Kenzi") == "Kenji"
+assert P.ejaan_jp("美咲", "Misaki") == "Misaki" and P.ejaan_jp("リン", "Rin") == "Rin" and P.ejaan_jp("ミツキ", "Mitsuki") == "Mitsuki"
+assert P.ejaan_jp("アリス", "Alice") == "Alice" and P.ejaan_jp("アンドリュー", "Andrew") == "Andrew" and P.ejaan_jp("北斗", "Hokuto") == "Hokuto"
+assert P.blok_idiom("白银森林里有星之碎片", ["白银森林", "星之碎片"]) == ""
+P.SET["bahasa_sumber"] = "Mandarin"
+assert P.ejaan_jp("胖虎", "Pang Hu") == "Pang Hu" and P.ejaan_jp("阿花", "A Hua") == "A Hua"
+P.SET["bahasa_sumber"] = "otomatis"
+assert P.ejaan_jp("周婷", "Zhou Ting") == "Zhou Ting" and P.ejaan_jp("翔太", "Syouta") == "Shouta"
+assert P.ejaan_jp("胖虎", "Pang Hu", "Mandarin") == "Pang Hu"
+P.SET["bahasa_sumber"] = "Jepang"
+assert any("Genji" not in x for x in P.tokoh_relevan("ゲンじい", [("ゲンじい", "Genji", "laki-laki")]))
+es = [{"file": "a", "kind": "dialog", "pembicara": "リュウ", "original": "…", "translation": t}
+      for t in ["Saya pergi.", "Aku lapar.", "Gue tahu."]]
+assert P.ganti_menyimpang(es, [("リュウ", "Ryu", "laki-laki | gue-lo, kasar")]) == {0, 1}
+assert P.baris_berisiko([{"kind": "dialog", "pembicara": "R", "original": "俺がやる", "translation": "Saya yang lakukan."}], 0)
+assert not P.baris_berisiko([{"kind": "dialog", "pembicara": "R", "original": "俺がやる", "translation": "Biar aku saja."}], 0)
+assert P.ganti_menyimpang([{"kind": "dialog", "pembicara": "R", "original": "俺がやる", "translation": "Saya saja."}]) == {0}
+assert P.romaji_saja("提灯", "Chouchin") and P.romaji_saja("光苔", "Hikarigoke") and not P.romaji_saja("応援", "Dukungan")
+assert not P.romaji_saja("ゲン", "Gen", True) and not P.romaji_saja("回復薬", "Ramuan")
+assert P.makna_sebutan("할아버지") == "Kakek" and P.makna_sebutan("リン") is None
+assert P.baris_berisiko([{"kind": "dialog", "pembicara": "A", "original": "先生も手伝ってくれるんですか",
+                          "translation": "Apakah kamu juga membantu?"}], 0)
+assert len(P.idiom_relevan("".join(list(P.IDIOM)[:30]))) == 20
+ok("julukan/sebutan ZH/KO tidak dikunci keliru; ejaan beda tanda hubung diterima; kata ganti tokoh yang menyimpang ditandai")
+ok("idiom & sebutan bermakna, kandidat lawan bicara di adegan ramai, ejaan julukan tidak dikunci keliru")
 print("LULUS tes_mutu_alur")

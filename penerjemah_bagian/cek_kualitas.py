@@ -124,8 +124,16 @@ def prompt_cek(baris, cerita="", tokoh=(), istilah=(), draf=()):
         t += ("Baris bertanda (draf mesin) diterjemahkan mesin tanpa konteks: periksa juga apakah kata ganti, sapaan, "
               "dan gaya bicaranya cocok dengan pembicara dan baris di sekitarnya; bila tidak, laporkan sebagai "
               "kata_ganti atau kaku.\n\n")
+    bi = blok_idiom(teks, [a for a, _t in ist] + [b[1] or "" for b in baris]).strip()
+    if bi:
+        t += bi + "\nTerjemahan yang mengartikan ungkapan di atas kata per kata = salah_arti (laporkan).\n\n"
+    simpang = set().union(*_GANTI_MENYIMPANG.values()) if _GANTI_MENYIMPANG else set()
+    if simpang & {b[0] for b in baris}:
+        t += ("Baris bertanda (kata ganti tak biasa) memakai kata ganti orang pertama yang berbeda dari kebiasaan tokoh itu "
+              "di baris lain: laporkan kata_ganti bila tidak ada alasan di cerita (mis. bicara ke orang yang dihormati).\n\n")
     return t + "BARIS (id | pembicara | asli | terjemahan):\n" + "\n".join(
-        f"{i} | {p or '-'}{' (draf mesin)' if i in draf else ''} | {a} | {tl}" for i, p, a, tl in baris)
+        f"{i} | {p or '-'}{' (draf mesin)' if i in draf else ''}{' (kata ganti tak biasa)' if i in simpang else ''} | {a} | {tl}"
+        for i, p, a, tl in baris)
 
 
 def urai_temuan(teks):
@@ -371,10 +379,23 @@ def jatah_model(pid):
 def pilih_pengecek(pr, es, pola, butuh, bahasa, batch=False):
     """-> (daftar pid pengecek terpilih, {pid: skor}, pesan). Calon diurutkan tabel, <= 4 teratas diuji bab uji,
     lolos bila skor >= terbaik - 10 (dan >= 40), lalu diambil berurutan sampai jatahnya cukup untuk 'butuh'."""
-    calon = calon_pengecek(batch)[:int(SET.get("uji_pengecek_maks", 4) or 4)]
+    maks = int(SET.get("uji_pengecek_maks", 4) or 4)
+    calon = calon_pengecek(batch)[:maks]
     if not calon:
         return [], {}, "tidak ada model AI yang bisa dipakai sebagai pengecek"
     skor = uji_pengecek(pr, es, pola, calon, bahasa)
+    # calon yang gagal dipanggil (kuota habis, key ditolak) diganti calon berikutnya, mis. Groq saat semua Gemini
+    # habis; dulu hanya 4 teratas yang dicoba, jadi cek menunggu kuota pulih walau penyedia lain masih siap
+    diuji = set(calon)
+    for _ in range(3):
+        if len(skor) >= min(maks, 2) or BERHENTI.is_set():
+            break
+        tambah = [p for p in calon_pengecek(batch) if p not in diuji][:max(1, maks - len(skor))]
+        if not tambah:
+            break
+        diuji.update(tambah)
+        calon += tambah
+        skor.update(uji_pengecek(pr, es, pola, tambah, bahasa))
     if not skor:
         return [], {}, "bab uji tidak bisa dijalankan (data terjemahan kurang atau AI tidak tersedia)"
     terbaik = max(skor.values())
@@ -501,6 +522,51 @@ _RE_IDIOM = re.compile(r"(?<![\u4e00-\u9fff\u3040-\u30ff])[\u4e00-\u9fff]{4}(?![
                        r"[\u4e00-\u9fff\u3040-\u30ff]+(?:って言う|と言うだろ|ということわざ|ってやつ)|속담|이라더니|라고 하잖아")
 
 
+_GANTI_MENYIMPANG = {}
+_RE_KG_SANTAI = re.compile(r"俺|オレ(?![ン])|おれ(?![ーい])|僕|ボク|あたし|アタシ|おいら|オイラ|(?:^|[\s,])(?:나는|내가|난)\s")
+_RE_HORMAT = re.compile(r"先生|先輩|様|さま|殿|師匠|社長|部長|선생님|선배|님|您|老师|師父|师父|前辈")
+_RE_SANTAI_TL = re.compile(r"(?i)\b(?:kamu|kau|engkau|lo|lu|elo|elu|dikau)\b|\w+mu\b(?<!ilmu)(?<!jamu)(?<!temu)(?<!tamu)(?<!ramu)")
+_KG1 = ("aku", "saya", "gue", "gua", "gw", "ane", "hamba", "beta", "i")
+
+
+def ganti_menyimpang(es, tokoh=()):
+    """Kata ganti orang pertama tiap tokoh (aku/saya/gue) dari semua terjemahannya: baris yang memakai bentuk minoritas
+    padahal tokoh itu konsisten di >=4 baris lain = curiga (dulu tidak satu pun tertangkap QC). -> set indeks"""
+    pakai = {}
+    for i, e in enumerate(es):
+        p = e.get("pembicara")
+        if not p or e.get("kind") != "dialog":
+            continue
+        k = {w for w in re.findall(r"[a-z]+", (e.get("translation") or "").lower()) if w in _KG1}
+        if len(k) == 1:
+            pakai.setdefault(p, []).append((i, next(iter(k))))
+    # profil tokoh analisis ('gue-lo, kasar'): kata ganti orang pertama yang diharapkan, dipakai walau tokoh itu
+    # tidak konsisten di terjemahan (dulu Ryuu berganti saya/aku tak pernah ditandai)
+    harap = {}
+    for a, l, sisa in tokoh or ():
+        k = [w for w in re.findall(r"[a-z]+", (sisa or "").lower()) if w in _KG1 and w != "i"]
+        if k:
+            for n in (a, l):
+                if n and n != "=":
+                    harap[n] = k[0]
+    # 俺/僕/あたし/나 (santai) diterjemahkan 'saya': ditandai di prompt pengecek juga (dulu hanya ikut dipilih, model
+    # pemeriksa lemah tetap melewatkannya)
+    out = {i for i, e in enumerate(es) if e.get("kind") == "dialog" and _RE_KG_SANTAI.search(e.get("original") or "")
+           and re.search(r"(?i)\bsaya\b", e.get("translation") or "")}
+    for p, xs in pakai.items():
+        hit = Counter(k for _i, k in xs)
+        utama, n = hit.most_common(1)[0]
+        h = harap.get(p)
+        if h and h in {"gue", "gua", "gw"}:
+            h = {"gue", "gua", "gw"}
+        if h:
+            hs = h if isinstance(h, set) else {h}
+            out.update(i for i, k in xs if k not in hs)
+        elif n >= 3 and n >= 0.6 * len(xs):
+            out.update(i for i, k in xs if k != utama)
+    return out
+
+
 def baris_berisiko(es, i):
     """Dialog yang rawan salah walau lolos semua aturan: idiom/peribahasa, kalimat bersapaan di adegan yang lawan
     bicaranya tidak pasti, dan potongan kedua kalimat lintas kotak."""
@@ -508,18 +574,28 @@ def baris_berisiko(es, i):
     if e.get("kind") != "dialog":
         return False
     o = e.get("original") or ""
-    if _RE_IDIOM.search(o):
+    if _RE_IDIOM.search(o) or idiom_relevan(o, 1) or _RE_IDIOM_UMUM.search(o):
+        return True
+    if i in _GANTI_MENYIMPANG.get(id(es), ()):
+        return True
+    # sapaan hormat di asli (先生/先輩/様/씨/님/您) tapi terjemahannya memakai kata ganti santai ke lawan bicara
+    if _RE_HORMAT.search(o) and _RE_SANTAI_TL.search(e.get("translation") or ""):
+        return True
+    # kata ganti orang pertama santai di asli (俺/僕/あたし/나) tapi terjemahannya 'saya': gaya tokoh berubah
+    if _RE_KG_SANTAI.search(o) and re.search(r"(?i)\bsaya\b", e.get("translation") or ""):
         return True
     if e.get("pembicara") and _RE_SAPA_LAWAN.search(o) and lawan_bicara(es, i) is None:
         return True
     return False
 
 
-def unit_cek(es, pilih=False, ist=(), pola=None):
+def unit_cek(es, pilih=False, ist=(), pola=None, tokoh=()):
     """Bab/adegan berurutan: 'grup' dari Ekstrak, atau file; lebih dari 1000 baris dipotong. -> [(kunci, [id])]
     pilih=True (cek selektif, mode Seimbang/Hemat): hanya baris curiga, masing-masing bersama 2 baris sebelum &
     sesudahnya di adegan yang sama sebagai konteks; baris yang bersih tidak dikirim ke pengecek (hemat token)."""
     ikut = None
+    _GANTI_MENYIMPANG.clear()
+    _GANTI_MENYIMPANG[id(es)] = ganti_menyimpang(es, tokoh)
     if pilih:
         ikut = set()
         dicek = [i for i, e in enumerate(es) if baris_dicek(e)]
@@ -601,7 +677,11 @@ def cek_kualitas(pr, paksa_ulang=False):
         if i is not None and t.get("sidik") == _sidik_baris(es[i].get("translation")) and t.get("kat") in KATEGORI_CEK:
             tertunda[i] = (t["kat"], t.get("al", ""), t.get("pid", ""))
     ist0 = ISTILAH or baca_istilah(pr)
-    units = unit_cek(es, bool(SET.get("cek_pilih")), ist0, pola)
+    try:
+        tokoh0 = baca_ringkasan(pr)[1]
+    except Exception:
+        tokoh0 = ()
+    units = unit_cek(es, bool(SET.get("cek_pilih")), ist0, pola, tokoh0)
     if SET.get("cek_pilih"):
         n_semua = sum(1 for e in es if baris_dicek(e))
         n_cek = sum(len(ids) for _k, ids in units)
@@ -681,7 +761,7 @@ def cek_kualitas(pr, paksa_ulang=False):
     hasil, ditahan, habis, pindah = dict(tertunda), [], set(), []
     kunci_st = threading.Lock()
     kunci_uji = threading.Lock()
-    uji_tambah = {"sudah": False}
+    uji_tambah = {"n": 0}
     urutan_unit = []
     for kunci, kp, pot in potongan:
         if kunci not in urutan_unit:
@@ -695,27 +775,71 @@ def cek_kualitas(pr, paksa_ulang=False):
     ket()
     prog.mulai()
 
-    def ganti(lama):
-        """Pengecek 'lama' kena limit/kuota habis: pakai pengecek lain yang lolos bab uji. Bila semua habis, uji
-        singkat sekali beberapa model yang belum pernah diuji. -> pid baru atau None."""
+    rehat, n_rehat = {}, {}                    # pengecek yang sedang sibuk / dibatasi per menit: pid -> boleh lagi (epoch)
+
+    def _habis_harian(pid):
+        """True bila SEMUA key model ini sudah habis kuota harian / ditolak (bukan sekadar sibuk atau limit per menit)."""
+        kol = KOLAM
+        if kol is None:
+            return True
+        prov, model = pid.split(":", 1)
+        kom = [c for c in kol.kombinasi if c["prov"] == prov and c["model"] == model]
+        return not kom or all(c["id"] in kol.mati or c["key"] in kol.key_mati for c in kom)
+
+    def ganti(lama, gagal=True):
+        """Pengecek 'lama' gagal: kuota harian habis -> dilepas; sibuk / limit per menit -> istirahat sebentar lalu
+        boleh dipakai lagi. Pakai pengecek lain yang lolos bab uji; bila tidak ada, uji beberapa model yang belum pernah
+        diuji (penyedia lain didahulukan, mis. Groq saat Gemini sibuk). Bila semua sedang istirahat, tunggu yang paling
+        cepat pulih. Dulu satu kali gagal beruntun = habis untuk seluruh sesi, jadi cek berhenti setelah 2 potongan
+        dan menunggu kuota pulih esok hari walau penyedia lain masih siap. -> pid baru atau None."""
+        sebab = ""
         with kunci_st:
-            habis.add(lama)
-            kand = [p for p in pilih + cadangan if p not in habis and p not in st["dihentikan"]]
+            if not gagal:                         # pengecek ini sedang istirahat: cari yang lain tanpa menambah hukuman
+                pass
+            elif _habis_harian(lama) or n_rehat.get(lama, 0) >= 4:
+                habis.add(lama)
+                rehat.pop(lama, None)
+                sebab = "kuota habis"
+            else:
+                n_rehat[lama] = n_rehat.get(lama, 0) + 1
+                rehat[lama] = time.time() + float(SET.get("cek_rehat_detik", 60)) * n_rehat[lama]
+                sebab = "sedang sibuk/dibatasi"
+
+        def kandidat():
+            now = time.time()
+            return [p for p in pilih + cadangan if p not in habis and rehat.get(p, 0) <= now and p not in st["dihentikan"]]
+        with kunci_st:
+            kand = kandidat()
         if not kand:
             with kunci_uji:
-                if not uji_tambah["sudah"]:
-                    uji_tambah["sudah"] = True
-                    baru_c = [p for p in calon_pengecek() if p not in skor and p not in habis][:2]
+                with kunci_st:
+                    kand = kandidat()
+                if not kand and uji_tambah["n"] < 3:
+                    uji_tambah["n"] += 1
+                    lelah = {p.split(":", 1)[0] for p in list(habis) + list(rehat)}
+                    sisa_c = [p for p in calon_pengecek() if p not in skor and p not in habis]
+                    lain = [p for p in sisa_c if p.split(":", 1)[0] not in lelah]
+                    baru_c = (lain[:1] + [p for p in sisa_c if p not in lain[:1]])[:2]
                     if baru_c:
-                        UI.info("  [Cek] semua pengecek kena limit; menguji model lain: " + ", ".join(baru_c))
+                        UI.info("  [Cek] pengecek sedang tidak bisa dipakai; menguji model lain: " + ", ".join(baru_c))
                         s2 = uji_pengecek(pr, es, pola, baru_c, bahasa)
                         with kunci_st:
                             for p, v in s2.items():
                                 skor[p] = v
-                                if v >= CEK_SKOR_MIN:
+                                if v >= CEK_SKOR_MIN and p not in cadangan:
                                     cadangan.append(p)
+                    with kunci_st:
+                        kand = kandidat()
+        if not kand:
             with kunci_st:
-                kand = [p for p in pilih + cadangan if p not in habis and p not in st["dihentikan"]]
+                tunggu = [t for p, t in rehat.items() if p not in habis and p not in st["dihentikan"]]
+            if tunggu:
+                jeda = max(1.0, min(tunggu) - time.time())
+                UI.info(f"  [Cek] semua pengecek sedang sibuk/dibatasi; menunggu ±{int(jeda)} dtk lalu lanjut.")
+                if BERHENTI.wait(jeda):
+                    return None
+                with kunci_st:
+                    kand = kandidat()
         with kunci_st:
             if not kand:
                 ket()
@@ -724,9 +848,11 @@ def cek_kualitas(pr, paksa_ulang=False):
             if baru not in pilih:
                 pilih.append(baru)
                 sisa[baru] = jatah_model(baru)
-            pindah.append((lama, baru))
+            if baru != lama:
+                pindah.append((lama, baru))
             ket()
-        UI.info(f"  [Cek] {lama.split(':', 1)[-1]} kena limit/kuota habis; bab berikutnya dicek {baru.split(':', 1)[-1]}.")
+        if baru != lama and sebab:
+            UI.info(f"  [Cek] {lama.split(':', 1)[-1]} {sebab}; bab berikutnya dicek {baru.split(':', 1)[-1]}.")
         return baru
 
     def kerja_unit(kunci):
@@ -735,8 +861,8 @@ def cek_kualitas(pr, paksa_ulang=False):
             while True:
                 if BERHENTI.is_set():
                     return
-                if pid in habis:
-                    pid = ganti(pid)
+                if pid in habis or rehat.get(pid, 0) > time.time():
+                    pid = ganti(pid, gagal=False)
                     if pid is None:
                         return
                 baris = [(i, (es[i].get("pembicara") or "").strip(), _bersih(es[i]["original"], pola),
@@ -829,7 +955,8 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
         # draf mesin yang kaku diulang juga; begitu pula menu/pesan sistem/nama peta (tidak ikut Poles dialog, jadi
         # catatannya dulu tidak pernah dipakai: 並び替え "Menyortir", 朝の村 "Desa pagi")
         if KATEGORI_CEK[kat] == "ringan" and not es[i].get("draf_mesin") and es[i].get("kind") in ("dialog", "pilihan"):
-            es[i]["cek_saran"] = al or "terlalu harfiah/kaku"
+            # kategori ikut ditulis: Poles mengenali 'kaku: ...' dan boleh menyusun ulang kalimatnya
+            es[i]["cek_saran"] = (f"{kat.replace('_', ' ')}: {al}" if al else "kaku: terlalu harfiah")[:160]
             ringan += 1
             continue
         ulang.add(i)

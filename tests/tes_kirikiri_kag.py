@@ -350,4 +350,14 @@ _e = {"file": "scenario/a.ks", "kind": "dialog", "original": '["]你好，今天
 assert P.perlu_ulang(_e, P.KODE_TYRANO), "dialog KAG berawalan [\"] berhuruf Mandarin harus bisa diisi cadangan mesin"
 assert not P.perlu_ulang(dict(_e, original="[jump storage=\"第一章.ks\"]"), P.KODE_TYRANO)
 print("  ok: tag kutip [\"] KiriKiri: tepi rusak dipulihkan, kalimat berkurung tidak dianggap tag, tidak 'Terlalu pendek'")
+# tag berspasi sesudah "[" (bentuk dari tangkapan layar pengguna): baris perintah tidak diambil sebagai kalimat
+SPASI = ['[ playbgm loop=true storage=&f.FILE cond="mp.style==\'通常\'"]',
+         '[ xchgbgm loop=true time=&mp.time overlap=&mp.over storage=&f.FILE cond="mp.style==\'クロス\'"]',
+         '\t[ 待ち time=1000]', '\t[ backlay]', '\t[ 背景 trans=false file=タイトル]', '\t[ 1000trans]',
+         '\t[ playse buf=&global.SSE_BUF loop=false storage=&tf.SystemCallNum cond="!tf.タイトル"]',
+         '\t[ 上下 time=3000 dir=上]', '[ cm]「おはよう」[ p]', '[\tnm t="ユキ"]「またね」[ p]']
+_it = [x for x in P.klasifikasi_ks(SPASI, hash_nama=False, tag_attr={}, kag=True) if x[0] == "teks"]
+assert _it == [("teks", 8, 8), ("teks", 9, 9)], _it
+assert P.teks_baris_ks('[ cm]「おはよう」[ p]') == "「おはよう」"
+print("  ok: tag KAG dengan spasi sesudah '[' ([ playbgm ...], [ 待ち time=1000]) tidak diambil sebagai kalimat")
 print("LULUS tes_kirikiri_kag")

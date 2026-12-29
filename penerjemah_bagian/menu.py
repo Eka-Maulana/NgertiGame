@@ -355,19 +355,65 @@ def dari_apk(pr):
     return os.path.isfile(os.path.join(pr.folder, APK_INFO))
 
 
+# ---------- alur 'Jalankan semua': tahap mana yang selesai / sedang / terhenti (layar game di aplikasi) ----------
+ALUR = (("ekstrak", "Ambil teks"), ("istilah", "Istilah & ringkasan"), ("terjemah", "Terjemahkan"),
+        ("cek", "Cek kualitas"), ("inject", "Masukkan ke game"), ("apk", "Kemas APK"))
+TAHAP_KINI = {}            # tahap yang sedang berjalan di proses ini: {kunci, nama, no, total}
+
+
+def _file_alur(pr):
+    return os.path.join(pr.kerja, "alur.json")
+
+
+def baca_alur(pr):
+    """-> {kunci_tahap: {st: jalan/ok/lewat/gagal, t, ket}, '_aktif': kunci}."""
+    try:
+        d = baca_json(_file_alur(pr)) if os.path.exists(_file_alur(pr)) else {}
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def alur_tandai(pr, kunci, st, ket=""):
+    """Catat status satu tahap (tidak pernah menggagalkan proses)."""
+    try:
+        d = baca_alur(pr)
+        d[kunci] = {"st": st, "t": int(time.time()), "ket": str(ket or "")[:120]}
+        if st == "jalan":
+            d["_aktif"] = kunci
+            if getattr(pr, "_otomatis", False):        # label 'Tahap 4/6' hanya untuk Jalankan semua
+                urut = [k for k, _n in ALUR if k != "apk" or dari_apk(pr)]
+                TAHAP_KINI.clear()
+                TAHAP_KINI.update(kunci=kunci, nama=dict(ALUR)[kunci], no=urut.index(kunci) + 1 if kunci in urut else 0,
+                                  total=len(urut))
+        elif d.get("_aktif") == kunci:
+            d.pop("_aktif", None)
+            if TAHAP_KINI.get("kunci") == kunci:
+                TAHAP_KINI.clear()
+        os.makedirs(pr.kerja, exist_ok=True)
+        simpan_json(_file_alur(pr), d)
+    except Exception:
+        catat_galat_diam()
+
+
 def jalankan_semua(pr, tanya_kemas=True):
     t0 = time.time()
     apk = dari_apk(pr)
     n = 5 if apk else 4
     UI.tahap(1, n, "Ekstrak")
     pr._otomatis = True                         # pertanyaan yang sudah pernah dijawab tidak diulang
+    alur_tandai(pr, "ekstrak", "jalan")
     if not aksi_ekstrak(pr):
+        alur_tandai(pr, "ekstrak", "gagal" if not BERHENTI.is_set() else "jalan")
         return
+    alur_tandai(pr, "ekstrak", "ok")
     UI.tahap(2, n, "Istilah & ringkasan cerita")
+    alur_tandai(pr, "istilah", "jalan")
     siapkan_istilah_ringkasan(pr)               # dilewati bila ringkasan sudah ada dan semua istilah sudah dikunci
     if BERHENTI.is_set():
         print("\nDihentikan sebelum menerjemahkan.")
         return
+    alur_tandai(pr, "istilah", "ok")
     UI.tahap(3, n, "Terjemahkan")
     terjemah(pr)
     if BERHENTI.is_set():                       # dihentikan pengguna: jangan lanjut Inject setengah jadi
@@ -383,8 +429,12 @@ def jalankan_semua(pr, tanya_kemas=True):
     UI.tahap(4, n, "Inject")
     pr.hasil_inject = None
     pr._jalankan_semua = True
+    alur_tandai(pr, "inject", "jalan")
+    ok_inject = False
     try:
         ok_inject = aksi_inject(pr)
+        alur_tandai(pr, "inject", "ok" if ok_inject and not masalah_inject(pr, ok_inject) else
+                    "jalan" if BERHENTI.is_set() else "gagal")
         if ok_inject and SET.get("jaga_otomatis", True):
             try:
                 bentuk_oto = periksa_bentuk(pr)
@@ -404,8 +454,11 @@ def jalankan_semua(pr, tanya_kemas=True):
         if tanya_kemas and tanya("Cek hasil di editor dulu sebelum dikemas? (y = berhenti di sini, kemas nanti lewat menu K)",
                                  "n").lower().startswith("y"):
             print("Silakan cek di editor, lalu Inject (3) dan Kemas APK (K).")
-        elif not aksi_kemas_apk(pr):
-            gagal = "Kemas APK tidak menghasilkan APK baru (lihat pesan di atas)."
+        else:
+            alur_tandai(pr, "apk", "jalan")
+            if not aksi_kemas_apk(pr):
+                gagal = "Kemas APK tidak menghasilkan APK baru (lihat pesan di atas)."
+            alur_tandai(pr, "apk", "gagal" if gagal else "ok")
     elif apk:
         print(f"\nTahap 5/{n} (Kemas APK) tidak dijalankan: belum ada file game yang berubah.")
     if gagal:

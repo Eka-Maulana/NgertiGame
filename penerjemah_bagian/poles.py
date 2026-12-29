@@ -89,6 +89,11 @@ def prompt_poles(baris, ada_asli, istilah=(), cerita="", saran=None, nama=()):
     nm = sorted({n for n in nama or () if n and re.search(r"[A-Za-z]", n) and n.lower() in teks_semua.lower()})[:20]
     if nm:
         h.append("NAMA (ejaan tetap persis, jangan diganti/diartikan): " + ", ".join(nm))
+    if ada_asli:
+        bi = blok_idiom(" ".join(f"{pem} {asli}" for _i, pem, asli, _t in baris),
+                        [a for a, _b in (istilah or ())] + [pem for _i, pem, _a, _t in baris]).strip()
+        if bi:
+            h.append(bi + "\nTerjemahan yang mengartikan ungkapan di atas kata per kata = 'janggal': perbaiki ke maknanya.")
     kepala = "id | pembicara | asli | teks" if ada_asli else "id | pembicara | teks"
     isi = [kepala]
     for i, pem, asli, teks in baris:
@@ -131,6 +136,16 @@ def kode_mutu_teks(e, teks, ist, pola, sjis=False):
 _RE_INGKAR_TL = re.compile(r"\b(?:tidak|tak|bukan|jangan|belum|enggak|nggak|ngga|gak|kagak|ndak|not|never|no|nothing|"
                            r"nobody|none|nowhere|neither|nor|cannot|can't|won't|don't|doesn't|didn't|isn't|aren't|wasn't|"
                            r"weren't|shouldn't|wouldn't|couldn't|haven't|hasn't|hadn't|mustn't)\b|n't\b", re.I)
+_ORANG_KG = {**{w: 1 for w in "aku saya gue gua gw ane beta hamba i me my".split()},
+             **{w: 2 for w in "kamu anda lo lu elo kau engkau dikau you your".split()},
+             **{w: 4 for w in "kalian kami kita we us our".split()}}
+
+
+def orang_kg(t):
+    """Himpunan 'orang' kata ganti (1 = pertama, 2 = kedua, 4 = jamak) di teks: kamu -> kau tetap orang kedua."""
+    return {_ORANG_KG[w] for w in re.findall(r"[a-z']+", (t or "").lower()) if w in _ORANG_KG}
+
+
 _KATA_GANTI_TL = frozenset("aku saya gue gua gw ane kamu anda lo lu elo kau engkau dikau kalian kami kita beta hamba "
                            "i me my you your we us our".split())
 
@@ -208,14 +223,18 @@ def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nam
         n_a, n_b = len(a.strip()), len(baru.strip())
         bebas = bool(saran and saran.get(i))         # ditandai Cek kualitas: boleh disusun ulang lebih jauh
         rusak = invarian_rusak(a, baru, nama, istilah)
+        # kalimat kaku/harfiah ("kamu bicara dua kalimat lebih sedikit" -> "diam kau") wajar berganti struktur & kata ganti
+        kaku = bebas and re.search(r"kaku|harfiah|literal|janggal|idiom|peribahasa|makna|ungkapan|tidak alami|awkward",
+                                   saran.get(i), re.I)
         if rusak and not (bebas and rusak in ("kata ganti berubah", "penyangkalan berubah")
-                          and re.search(r"kata.ganti|salah.arti|negasi|penyangkal", saran.get(i), re.I)):
+                          and re.search(r"kata.ganti|salah.arti|negasi|penyangkal", saran.get(i), re.I)) \
+                and not (kaku and rusak == "kata ganti berubah" and orang_kg(a) >= orang_kg(baru)):
             continue                                  # isi berubah (angka/negasi/nama/kata ganti): bukan memoles
         # isi terjaga: penghalusan boleh menyusun ulang kalimat lebih jauh (dulu 43% penghalusan bersih ditolak)
-        if n_a >= 8 and not ((0.5 if bebas else 0.55) * n_a <= n_b <= (1.8 if bebas else 1.7) * n_a + 6):
+        if n_a >= 8 and not ((0.3 if kaku else 0.5 if bebas else 0.55) * n_a <= n_b <= (1.8 if bebas else 1.7) * n_a + 6):
             continue
         r = difflib.SequenceMatcher(None, a.lower(), baru.lower()).ratio()
-        if r < (0.3 if bebas else 0.4 if jenis == "janggal" else 0.6):
+        if r < (0.1 if kaku else 0.3 if bebas else 0.4 if jenis == "janggal" else 0.6):
             continue
         if mutu is not None and mutu(i, baru) - mutu(i, a):
             continue                                  # dulu lolos: Cek mutu bertambah setelah Poles
