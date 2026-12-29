@@ -411,6 +411,72 @@ try:
     with contextlib.redirect_stdout(io.StringIO()) as b9:      # cek berikutnya tidak mengulang potongan yang ditolak
         P.cek_kualitas(pr)
     assert len(dipanggil_blok) <= 2 and "semua bab sudah dicek" in b9.getvalue(), (dipanggil_blok, b9.getvalue()[-400:])
+    # semua pengecek dibatasi per menit + satu model gratis yang selalu gagal: MENUNGGU, bukan menguji model terus.
+    # Dulu: glm:free diuji 3 kali dan model Gemini lain diuji setiap kali semua pengecek istirahat (kuota habis untuk uji)
+    kolam_lama, ukuran_lama = P.KOLAM, P.CEK_UKURAN
+    P.KOLAM = kolam(("G1", "gemini", "m1", "gemini-3.6-flash", 0), ("G1", "gemini", "m1", "gemini-3.8-flash", 1),
+                    ("G1", "gemini", "m1", "gemini-3.5-flash", 2), ("G1", "gemini", "m1", "gemini-3-flash-preview", 3),
+                    ("R1", "openrouter", "m2", "z-ai/glm-5.3:free", 2000))
+    P.CEK_UKURAN = 5
+    for f_ in (P._file_cek(pr), P._file_uji(pr), P._file_awal(pr)):
+        if os.path.exists(f_):
+            os.remove(f_)
+    catat = {"uji": [], "cek_ok": 0, "cek_gagal": 0, "sedang_uji": False, "jendela": {}}
+    kunci_c = threading.Lock()
+    MENIT = 0.5                                              # satu "menit" tiruan
+    def ai_menit(prompt, sistem=None, *a, **kw):
+        pid_ = next(iter(kw["hanya"])) if kw.get("hanya") else ""
+        if not pid_:
+            return ai_palsu(prompt, sistem, *a, **kw)
+        with kunci_c:
+            if catat["sedang_uji"]:
+                catat["uji"].append(pid_)
+                catat["uji_telat"] = catat.get("uji_telat", 0) + (catat["cek_ok"] + catat["cek_gagal"] > 0)
+            w = [t for t in catat["jendela"].get(pid_, []) if t > time.time() - MENIT]
+            boleh = not pid_.startswith("openrouter") and len(w) < 3
+            if boleh:
+                w.append(time.time())
+            catat["jendela"][pid_] = w
+            if not catat["sedang_uji"]:
+                catat["cek_ok" if boleh else "cek_gagal"] += 1
+        return ai_palsu(prompt, sistem, *a, **kw) if boleh else (None, None, "HABIS")
+    uji_asli_m = P.uji_pengecek
+    def uji_m(pr_, es_, pola_, kandidat, bahasa):
+        catat["sedang_uji"] = True
+        try:
+            return {p: 90 for p in asli_uji(pr_, es_, pola_, kandidat, bahasa)}
+        finally:
+            catat["sedang_uji"] = False
+    P.uji_pengecek, P.panggil_ai, P.SET["cek_rehat_detik"] = uji_m, ai_menit, MENIT
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as bm:
+            hm = P.cek_kualitas(pr)
+        om = bm.getvalue()
+        print(f"  simulasi limit per menit: uji {len(catat['uji'])}x {sorted(catat['uji'])}, cek berhasil {catat['cek_ok']}, "
+              f"ditolak {catat['cek_gagal']}, belum {hm.get('belum')}")
+        assert hm.get("belum") == 0 and not hm.get("habis") and catat["cek_ok"] >= 30, (hm, om[-1200:])
+        assert catat["uji"].count("openrouter:z-ai/glm-5.3:free") <= 1 and len(catat["uji"]) <= 4, catat["uji"]
+        assert "openrouter:z-ai/glm-5.3:free" in P.uji_baru_gagal(pr)
+        assert catat["uji_telat"] == 0, catat                  # tabel disusun sekali di awal; tidak ada uji selama cek
+        pkm = P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))["model"]
+        prm = {b["pid"].split(":", 1)[1]: b["peran"] for b in pkm}
+        assert prm["gemini-3.6-flash"] in ("dipakai", "cadangan") and prm["gemini-3.8-flash"] in ("dipakai", "cadangan"), prm
+        assert prm["z-ai/glm-5.3:free"] == "tidak tersedia" and pkm[-1]["pid"].endswith("glm-5.3:free"), prm
+        assert "UTAMA (dipakai)" in om and "cadangan" in om, om[:1500]
+        assert catat["cek_gagal"] <= catat["cek_ok"] // 2, catat                # tidak menyerbu model yang baru pulih
+        # sesi berikutnya: skor tersimpan dan kegagalan diingat -> tidak ada bab uji sama sekali
+        n_uji = len(catat["uji"])
+        os.remove(P._file_cek(pr))
+        with contextlib.redirect_stdout(io.StringIO()):
+            P.cek_kualitas(pr)
+        assert len(catat["uji"]) == n_uji, catat["uji"]
+    finally:
+        P.KOLAM, P.CEK_UKURAN, P.uji_pengecek = kolam_lama, ukuran_lama, uji_asli_m
+        P.hapus_lanjut_kuota()
+        for f_ in (P._file_uji(pr), P._file_awal(pr)):
+            if os.path.exists(f_):
+                os.remove(f_)
+    ok("pengecek dibatasi per menit: menunggu, bukan menguji model terus; model yang gagal diuji diingat")
     P.SET.pop("cek_rehat_detik", None)
     P.panggil_ai = ai_palsu
     os.remove(P._file_cek(pr))

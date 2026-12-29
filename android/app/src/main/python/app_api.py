@@ -2006,7 +2006,7 @@ def peringkat_pengecek(folder, susun=False):
             if pid not in hidup:
                 uji.pop(pid, None)
         pilih = [p for p in (P.pengecek_tersimpan(pr)[0] or []) if p in hidup]
-        model = P.susun_peringkat(semua, uji, pilih)
+        model = P.susun_peringkat(semua, uji, pilih, P.uji_baru_gagal(pr))
         for b in model:
             if b["pid"] in P.pengecek_kecuali():
                 b["peran"] = "dikecualikan"
