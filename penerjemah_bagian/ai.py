@@ -1380,12 +1380,19 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
     gagal_beruntun, mulai_panggil = 0, time.time()
     henti = BERHENTI
     kolam = ambil_kolam()
+    # satu model saja (pengecek): tiap key dicoba dulu sebelum model itu dianggap sibuk. Dulu selalu 3 kali, jadi dengan
+    # 5 key model sudah dianggap sibuk padahal dua key lain belum dicoba
+    batas_gagal = SET.get("maks_gagal_hanya", 3)
+    if hanya is not None:
+        batas_gagal = max(batas_gagal, min(8, len({
+            c["key"] for c in getattr(kolam, "kombinasi", ()) if f"{c['prov']}:{c['model']}" in hanya
+            and c["id"] not in kolam.mati and c["key"] not in kolam.key_mati})))
     tok_masuk = taksir_token_kirim(prompt, sistem)
     tok_taksir = tok_masuk + max(150, int(tok_masuk * 0.4))
     while percobaan < 40:
         if henti.is_set():
             raise KeyboardInterrupt
-        if hanya is not None and gagal_beruntun >= SET.get("maks_gagal_hanya", 3):
+        if hanya is not None and gagal_beruntun >= batas_gagal:
             # satu model saja (pengecek): terus dibatasi/gagal -> serahkan ke pemanggil (ganti pengecek), jangan
             # menunggu sampai 40 percobaan (bisa 1,5 jam bila tiap limit ~150 dtk)
             return None, None, ("BLOK" if blok else "HABIS")

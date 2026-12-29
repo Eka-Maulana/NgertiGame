@@ -129,6 +129,7 @@ class Progres:
         self.judul = judul
         self.tb, self.tt = max(1, total_batch), max(1, total_teks)
         self.sb = self.st = self.terlewat = self.gagal = 0
+        self.dasar = 0                # bagian dari st yang sudah selesai sebelum proses ini (melanjutkan): tidak dihitung laju
         self.mulai_t = time.time()
         self.model = Counter()
         self._putar = 0
@@ -156,10 +157,10 @@ class Progres:
 
     def eta(self):
         selesai = self.st + self.terlewat
-        dur = time.time() - self.mulai_t
-        if selesai < 1 or dur < 3:
+        baru, dur = selesai - self.dasar, time.time() - self.mulai_t
+        if baru < 1 or dur < 3:
             return None
-        return (self.tt - selesai) / (selesai / dur)
+        return (self.tt - selesai) / (baru / dur)
 
     def gambar(self, paksa=False):
         with UI.kunci:
