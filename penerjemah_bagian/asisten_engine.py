@@ -1549,7 +1549,8 @@ def pola_engine(pr):
         return _pola_engine_as(pr)
     if getattr(pr, "engine", "") == "UNREAL":
         if not hasattr(pr, "_ue3"):
-            pr._ue3 = ue3_cek(pr.root, os.listdir(pr.root))
+            akar = getattr(pr, "root", "")
+            pr._ue3 = bool(akar and os.path.isdir(akar) and ue3_cek(akar, os.listdir(akar)))
         if pr._ue3:
             return KODE_UE3
     return _pola_engine_asal(pr)

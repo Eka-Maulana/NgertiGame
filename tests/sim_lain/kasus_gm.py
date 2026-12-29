@@ -217,7 +217,7 @@ def _berkas_bahasa(gm, g, berkas, benar, salah):
                 semua += t
         ada = {o for o, ts in peta.items() if o in benar and any(x in semua or json.dumps(x, ensure_ascii=False)[1:-1] in semua for x in ts)}
         r["masuk"] = r["masuk"] + len(ada & set(tl_benar))
-        r["tl"] = len(tl_benar)
+        r["tl"], r["belum"] = len(tl_benar), [x for x in r.get("belum") or [] if x not in ada]
         return r
     h.update(benar=h["benar"] + benar, salah=h["salah"] + salah, periksa=f)
     return h

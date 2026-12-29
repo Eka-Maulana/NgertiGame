@@ -255,6 +255,11 @@ def rpa_kepala_tebak(path):
     -> {"magic", "offset", "kunci", "standar"} ; ValueError bila tidak bisa ditebak. Kunci non-standar diuji: semua
     entri harus berada di antara header dan indeks."""
     ukuran = os.path.getsize(path)
+    rpi = re.sub(r"(?i)\.rpa$", ".rpi", path)              # RPA-1.0: daftar isinya di file .rpi terpisah, tanpa kunci
+    if rpi != path and os.path.isfile(rpi):
+        idx = _rpa_indeks_di(io.BytesIO(b"\0" + _baca(rpi, "rb")), 1, os.path.getsize(rpi) + 1)
+        if idx is not None and _rpa_masuk_akal(idx, 0, 0, ukuran):
+            return {"magic": "RPA-1.0", "offset": ukuran, "kunci": 0, "standar": True, "_idx": idx}
     with open(path, "rb") as f:
         baris = f.readline(512)
         kep = baris.decode("latin1").split()
