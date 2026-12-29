@@ -5,7 +5,8 @@ D = os.path.dirname(os.path.abspath(__file__))
 kerja = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="oct_uji_")
 os.makedirs(kerja, exist_ok=True)
 def jalan(skrip, folder=None):
-    r = subprocess.run([sys.executable, os.path.join(D, skrip), folder or kerja], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(D, skrip), folder or kerja], capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL)   # uji tidak boleh menunggu masukan keyboard (input() langsung EOF)
     out = r.stdout + r.stderr
     print(out[-20000:])
     return r.returncode, out

@@ -221,6 +221,7 @@ class Kolam:
         self.key_mati = set()
         self.key_next = {}          # jarak per akun (lintas model satu key), lihat jeda_akun()
         self.cadangan_cek = set()   # "prov:model" yang disisihkan untuk cek kualitas (proses 2), tidak dipakai menerjemahkan
+        self.sisa_cek = {}          # "prov:model" -> permintaan yang disisakan untuk cek kualitas (model tetap menerjemahkan)
         self.prov_gagal = {}        # penyedia -> [gagal beruntun, waktu gagal terakhir]: penyedia macet tidak ditunggu
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
         self._simpan_laju_t = 0.0
@@ -465,6 +466,12 @@ class Kolam:
             elif SET.get("kuota_habis", "pindah") == "tunggu" and self.model_utama():
                 pu, mu = self.model_utama()
                 ada = [c for c in ada if c["prov"] == pu and c["model"] == mu]
+            if hanya is None and self.sisa_cek and globals().get("jatah_model"):
+                # model pengecek yang sisa jatah hari ininya tinggal bagian cek: tidak dipakai menerjemahkan selama
+                # model lain masih ada (bila tidak ada, tetap dipakai agar terjemahan tidak macet)
+                tahan = {p for p, n in self.sisa_cek.items() if n and jatah_model(p) <= n}
+                if tahan:
+                    ada = [c for c in ada if f"{c['prov']}:{c['model']}" not in tahan] or ada
             if not ada:
                 return None, None
             par = max(1, int(SET.get("paralel_model", 2) or 1))
@@ -801,6 +808,10 @@ def _catat_harian(c, **ubah):
                 k[nama] = k.get(nama, 0) + int(v or 0)
             elif nama == "habis_model":
                 k[nama] = sorted(set(k.get(nama) or []) | {v})
+            elif nama == "req_model":                # permintaan hari ini per model (sisa jatah pengecek QC)
+                if v:
+                    pm = k.setdefault("per_model", {})
+                    pm[v] = pm.get(v, 0) + 1
             else:
                 k[nama] = v
         k["terakhir"] = time.strftime("%H:%M")
@@ -816,7 +827,7 @@ def catat_pakai(c, token=None, ok=True):
             PEMAKAIAN["token"][nama] += int(token)
         if not ok:
             PEMAKAIAN["gagal"][nama] += 1
-    _catat_harian(c, req=1, token=token or 0, gagal=0 if ok else 1)
+    _catat_harian(c, req=1, token=token or 0, gagal=0 if ok else 1, req_model=c.get("model") if ok else None)
 
 
 def catat_galat(c, jenis):

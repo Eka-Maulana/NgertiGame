@@ -1732,6 +1732,7 @@ const GRUP_G=[["periksa","Periksa & perbaiki"],["media","Gambar & berkas game"],
 const GF=[
  {id:"1",g:"kerja",ik:"teks",w:"",n:"Ambil teks dari game",k:"Membaca semua kalimat. Aman, game belum diubah.",kata:"ekstrak ambil teks",aksi:s=>jalankanP(s,"1")},
  {id:"P",g:"periksa",ik:"terjemah",w:"hj",n:"Poles terjemahan",k:"Rapikan salah ketik, kalimat janggal, dan istilah yang tidak konsisten tanpa menerjemahkan ulang. Juga untuk game yang aslinya berbahasa Indonesia.",kata:"poles rapikan typo salah ketik ejaan janggal konsisten indonesia",tampil:s=>s.diekstrak,aksi:s=>jalankanP(s,"P")},
+ {id:"QR",g:"periksa",ik:"cekmutu",w:"am",n:"Peringkat AI pengecek",k:"Tabel model untuk cek kualitas: AI utama didahulukan, model AI lain yang lolos bab uji jadi cadangan. Lihat skor uji, mutu, sisa kuota hari ini, dan yang dipakai.",kata:"peringkat pengecek model terbaik tabel ai qc kuota jatah groq gemini openrouter",tampil:s=>s.diekstrak,aksi:s=>peringkatPengecek(s.folder)},
  {id:"Q",g:"periksa",ik:"cekmutu",w:"am",n:"QC terjemahan (cek mutu AI)",k:"Ulangi sesi cek kualitas tanpa menerjemahkan ulang. Bagian yang sudah dicek dan tidak berubah dilewati; hanya baris yang salah diperbaiki.",kata:"qc cek kualitas mutu ulang periksa ai quality control",tampil:s=>s.diekstrak,aksi:s=>jalankanP(s,"Q")},
  {id:"QU",g:"periksa",ik:"cekmutu",w:"am",n:"QC terjemahan dari awal",k:"Semua bagian dicek lagi dari awal (catatan sesi sebelumnya diabaikan). Memakai kuota AI lebih banyak.",kata:"qc ulang dari awal cek kualitas semua",tampil:s=>s.diekstrak,aksi:s=>jalankanP(s,"QU")},
  {id:"2",g:"kerja",ik:"terjemah",w:"",n:"Terjemahkan dengan AI",k:"Bisa dihentikan kapan saja; jalankan lagi untuk melanjutkan.",kata:"terjemah ai gemini groq",aksi:s=>jalankanP(s,"2")},
@@ -1833,6 +1834,29 @@ function alurHtml(s){
   h+='</div>';
   if(a.berhenti) h+='<div class="bhn">⚠ Terhenti '+esc(a.berhenti.waktu)+(a.berhenti.sebab?' · '+esc(a.berhenti.sebab):'')+'</div>';
   return h;
+}
+const PERAN_PK={dipakai:["✓ dipakai","var(--ac)"],cadangan:["cadangan","#4caf50"],"tidak lolos":["tidak lolos (skor jauh)","#e0a040"],"belum diuji":["belum diuji",""],habis:["kuota habis hari ini","#e06060"],dikecualikan:["dikecualikan","#e06060"]};
+function peringkatHtml(d){
+  if(!d||!(d.model||[]).length) return '<div class="mut">Belum ada model AI yang terpasang. Tambahkan key di Pengaturan.</div>';
+  const nm=p=>{const i=p.indexOf(":");return [p.slice(0,i),p.slice(i+1)]};
+  let h='<div class="mut kecil" style="margin-bottom:8px">'+(d.sumber==="terakhir"?'Pilihan terakhir saat cek kualitas':'Disusun sekarang dari key yang terpasang')+' · '+esc(d.waktu||"")+
+    (d.butuh?' · cek game ini butuh ±'+Number(d.butuh).toLocaleString("id")+' permintaan':'')+'</div>'+
+    '<div class="mut kecil" style="margin-bottom:8px">Urutan: model AI utama ('+esc(d.utama||"")+') didahulukan, lalu model AI lain. Model AI lain diuji dengan bab uji dan menjadi cadangan bila skornya ≥ '+esc(d.ambang==null?"–":d.ambang)+' (paling jauh 10 poin di bawah model AI utama terbaik). Model yang kuotanya habis hari ini di bawah.</div>'+
+    '<table class="tbl" style="width:100%;font-size:12.5px;border-collapse:collapse"><tr style="text-align:left"><th>#</th><th>Model</th><th>Uji</th><th>Mutu</th><th>Sisa/hari</th></tr>';
+  let grp=null;
+  d.model.forEach((b,i)=>{const [pv,m]=nm(b.pid),pr=PERAN_PK[b.peran]||[b.peran||"",""],g=b.peran==="habis"?"h":(b.utama?"u":"l");
+    if(g!==grp){grp=g;h+='<tr><td colspan="5" class="mut kecil" style="padding-top:8px"><b>'+(g==="u"?"AI utama":g==="l"?"AI lain (cadangan bila lolos uji)":"Kuota habis hari ini")+'</b></td></tr>'}
+    const kc=b.peran==="dikecualikan";
+    h+='<tr style="border-top:1px solid var(--gr,#3334)'+(b.peran==="habis"||kc?';opacity:.55':'')+'"><td>'+(i+1)+'</td><td><b>'+(b.sematkan?'📌 ':'')+esc(m)+'</b><div class="mut kecil">'+esc(pv)+' · <span'+(pr[1]?' style="color:'+pr[1]+'"':'')+'>'+esc(pr[0])+'</span></div>'+
+      '<div style="margin-top:3px"><button class="btn kecil" data-pin="'+esc(b.pid)+'" data-aksi="'+(b.sematkan?'biasa':'sematkan')+'">'+(b.sematkan?'Lepas sematan':'Sematkan')+'</button> <button class="btn kecil" data-pin="'+esc(b.pid)+'" data-aksi="'+(kc?'biasa':'kecualikan')+'">'+(kc?'Pakai lagi':'Kecualikan')+'</button></div></td><td>'+(b.uji==null?'–':b.uji)+'</td><td>'+b.mutu+'</td><td>'+(b.peran==="habis"?'0':'±'+Number(b.jatah).toLocaleString("id"))+'</td></tr>'});
+  return h+'</table><div class="mut kecil" style="margin-top:8px">Sematkan: model selalu didahulukan sebagai pengecek (asal skor uji ≥ 40). Kecualikan: model tidak pernah dipakai untuk cek kualitas.</div><button class="btn lebar" data-pks="1" style="margin-top:12px">Susun ulang sekarang</button>';
+}
+function peringkatPengecek(folder,susun){
+  lembar("Peringkat AI pengecek",'<div class="mut">Menyusun peringkat…</div>');
+  octLatar("peringkat_pengecek",[folder,!!susun]).then(d=>{
+    lembar("Peringkat AI pengecek",peringkatHtml(d),el=>{const b=el.querySelector("[data-pks]");if(b) b.onclick=()=>peringkatPengecek(folder,true);
+      el.querySelectorAll("[data-pin]").forEach(t=>t.onclick=()=>{try{oct("atur_pengecek",[t.dataset.pin,t.dataset.aksi])}catch(e){pesan(e.message);return}peringkatPengecek(folder,true)})})
+  }).catch(e=>lembar("Peringkat AI pengecek",'<div class="mut">'+esc(e.message)+'</div>'));
 }
 function alurTombolHtml(s){
   const a=s.alur,l=a&&a.lanjut;
@@ -2005,7 +2029,7 @@ function keEditor(s,buka,id){
   history.replaceState(null,"","#game="+encodeURIComponent(S.game)+(S.ruangT&&S.ruangT.length?"&ruang="+S.ruangT.join(","):""));
   location.href="editor.html?teks="+encodeURIComponent(s.teks)+"&nama="+encodeURIComponent(s.nama)+"&folder="+encodeURIComponent(s.folder||S.game||"")+(buka?"&buka="+encodeURIComponent(buka)+"&id="+encodeURIComponent(id||""):"");
 }
-const JUDUL={"17":"Alat uji save","G":"Buka galeri","18":"Asisten QA","13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","3G":"Masukkan gambar saja","P":"Poles terjemahan","Q":"QC terjemahan","QU":"QC terjemahan dari awal","K":"Buat APK hasil terjemahan",
+const JUDUL={"17":"Alat uji save","G":"Buka galeri","18":"Asisten QA","13a":"Terjemahkan tulisan di gambar","W":"Buat APK dari game PC","A":"Terjemahkan otomatis","1":"Ambil teks dari game","2":"Terjemahkan dengan AI","3":"Masukkan ke game","3G":"Masukkan gambar saja","P":"Poles terjemahan","Q":"QC terjemahan","QR":"Peringkat AI pengecek","QU":"QC terjemahan dari awal","K":"Buat APK hasil terjemahan",
   "15":"Kecilkan ukuran game","6":"Laporan lengkap","10":"Istilah wajib & cek mutu","9":"Kamus","12":"Tinjau teks berisiko","13":"Gambar berisi tulisan",
   "14":"Cari kalimat yang terlewat","4":"Pulihkan game","7":"Hapus semua terjemahan","gbr":"Terjemahkan gambar"};
 function tombolUjiMain(){return '<button class="langkah" data-uji="1"><span class="no">'+ik("kilat")+'</span><span><b>Uji main di aplikasi</b><span class="d">Mainkan game hasil terjemahan langsung di sini untuk mengecek teks, tanpa membuat APK. Kembali dua kali cepat = keluar.</span></span></button>'}

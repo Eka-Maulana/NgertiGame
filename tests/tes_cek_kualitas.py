@@ -162,11 +162,69 @@ try:
     assert pilih == ["gemini:gemini-2.5-pro", "gemini:gemini-2.5-flash"], pilih    # 70b tertinggal 15 poin: tidak lolos
     pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 5000, "Jepang")
     assert pilih == ["gemini:gemini-2.5-pro", "gemini:gemini-2.5-flash"] and "hari" in pesan, pesan
+    pk = P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))
+    peran = {b["pid"]: b["peran"] for b in pk["model"]}
+    assert peran == {"gemini:gemini-2.5-pro": "dipakai", "gemini:gemini-2.5-flash": "dipakai",
+                     "groq:llama-3.3-70b-versatile": "tidak lolos", "groq:llama-3.1-8b-instant": "tidak lolos"}, peran
+    # AI lain yang skornya tidak jauh dari AI utama -> cadangan (diuji: model terbaik tiap penyedia ikut bab uji)
+    skor_palsu["groq:llama-3.3-70b-versatile"] = 80
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 40, "Jepang")
+    pk = P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))
+    assert pilih == ["gemini:gemini-2.5-pro"] and [b["pid"] for b in pk["model"]][:3] == [
+        "gemini:gemini-2.5-pro", "gemini:gemini-2.5-flash", "groq:llama-3.3-70b-versatile"], pk["model"]
+    assert {b["pid"]: b["peran"] for b in pk["model"]}["groq:llama-3.3-70b-versatile"] == "cadangan", pk["model"]
+    skor_palsu["groq:llama-3.3-70b-versatile"] = 70
+    # AI utama = Groq: model Groq didahulukan walau tabel mutu Gemini lebih tinggi
+    P.SET["penyedia_utama"] = "groq"
+    assert P.calon_pengecek()[0] == "groq:llama-3.3-70b-versatile", P.calon_pengecek()
+    P.SET["penyedia_utama"] = "gemini"
+    # sematkan & kecualikan (tabel peringkat): model tersemat didahulukan walau skornya di bawah ambang cadangan
+    P.SET["pengecek_sematkan"], P.SET["pengecek_kecuali"] = ["groq:llama-3.3-70b-versatile"], ["gemini:gemini-2.5-pro"]
+    assert "gemini:gemini-2.5-pro" not in P.calon_pengecek() and P.calon_pengecek()[0] == "groq:llama-3.3-70b-versatile"
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 40, "Jepang")
+    assert pilih == ["groq:llama-3.3-70b-versatile"], pilih
+    pk = {b["pid"]: b for b in P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))["model"]}
+    assert pk["groq:llama-3.3-70b-versatile"]["sematkan"] and "gemini:gemini-2.5-pro" not in pk, pk
+    P.SET["pengecek_sematkan"], P.SET["pengecek_kecuali"] = [], []
 finally:
     P.uji_pengecek = asli_uji
-ok("pilih pengecek: urut tabel mutu, lolos bila <= 10 poin dari terbaik, jumlah dari kebutuhan & jatah harian")
+ok("pilih pengecek: AI utama dulu, AI lain diuji & jadi cadangan bila skornya dekat, tabel peringkat tersimpan")
+
+# 7c) penjaga cadangan: cadangan AI lain yang menandai jauh lebih banyak daripada AI utama dihentikan
+lj = {"gemini:gemini-2.5-pro": [3, 300, 15], "groq:llama-3.3-70b-versatile": [1, 100, 40]}
+assert not P.cadangan_menyimpang("groq:llama-3.3-70b-versatile", lj)        # baru 1 potongan: belum dinilai
+lj["groq:llama-3.3-70b-versatile"] = [2, 200, 80]
+assert P.cadangan_menyimpang("groq:llama-3.3-70b-versatile", lj).startswith("40%"), lj
+assert not P.cadangan_menyimpang("gemini:gemini-2.5-pro", {"gemini:gemini-2.5-pro": [5, 500, 300]})   # AI utama: tidak
+lj["groq:llama-3.3-70b-versatile"] = [2, 200, 16]                            # 8% vs 5%: wajar
+assert not P.cadangan_menyimpang("groq:llama-3.3-70b-versatile", lj)
+# 7d) kuota disisakan untuk cek: model pengecek yang sisa jatahnya tinggal bagian cek tidak dipakai menerjemahkan
+k_s = kolam(("S1", "gemini", "ks1", "gemini-2.5-flash", 0), ("S2", "groq", "ks2", "llama-3.3-70b-versatile", 1))
+lama_k, P.KOLAM = P.KOLAM, k_s
+k_s.sisa_cek = {"gemini:gemini-2.5-flash": 20}
+c_s, _t = k_s.pilih(set())
+assert c_s and c_s["prov"] == "groq", c_s
+c_s, _t = k_s.pilih(set(), hanya={"gemini:gemini-2.5-flash"})
+assert c_s and c_s["prov"] == "gemini", c_s                                  # cek kualitas tetap boleh memakainya
+k_s.sisa_cek = {"gemini:gemini-2.5-flash": 5}                                  # jatah masih lebih: boleh menerjemahkan
+c_s, _t = k_s.pilih(set())
+assert c_s and c_s["prov"] == "gemini", c_s
+P.KOLAM = lama_k
+ok("penjaga cadangan menyimpang; kuota disisakan untuk cek; sematkan/kecualikan pengecek")
 
 kolam_7 = P.KOLAM
+# 7a) sisa jatah dihitung dari pemakaian hari ini: AI utama yang sudah terkuras terjemahan turun di peringkat
+P.KOLAM = kolam(("Z1", "gemini", "kz1", "gemini-2.5-flash", 0), ("Z2", "groq", "kz2", "llama-3.3-70b-versatile", 1))
+assert P.jatah_model("gemini:gemini-2.5-flash") == 20
+for _ in range(18):
+    P.catat_pakai({"key": "kz1", "prov": "gemini", "model": "gemini-2.5-flash"}, token=10)
+assert P.jatah_model("gemini:gemini-2.5-flash") == 2, P.jatah_model("gemini:gemini-2.5-flash")
+assert P.calon_pengecek()[0] == "gemini:gemini-2.5-flash"           # masih ada sisa: AI utama tetap didahulukan
+for _ in range(2):
+    P.catat_pakai({"key": "kz1", "prov": "gemini", "model": "gemini-2.5-flash"}, token=10)
+assert P.calon_pengecek()[0] == "groq:llama-3.3-70b-versatile", P.calon_pengecek()   # sisa 0: AI lain naik
+P.KOLAM = kolam_7
+ok("pengecek: sisa jatah hari ini dihitung dari pemakaian; AI utama yang habis turun ke bawah")
 # 7b) semua Gemini sudah habis kuota hari ini: tidak dicoba lagi, pengecek diambil dari Groq yang masih siap
 k_h = kolam(("G1", "gemini", "kh1", "gemini-2.5-pro", 0), ("G1", "gemini", "kh1", "gemini-2.5-flash", 1),
             ("G2", "gemini", "kh2", "gemini-2.5-pro", 2), ("G2", "gemini", "kh2", "gemini-2.5-flash", 3),
@@ -305,7 +363,7 @@ try:
     with contextlib.redirect_stdout(io.StringIO()) as b5:
         h5 = P.cek_kualitas(pr)
     o5 = b5.getvalue()
-    assert h5.get("belum") == 0 and "Diganti" in o5 and "2.5-pro -> gemini-2.5-flash" in o5, o5[-900:]
+    assert h5.get("belum") == 0 and "Diganti" in o5 and "2.5-pro -> gemini-2.5-flash" in o5, o5[-900:]   # AI utama dulu
     assert "Cek kualitas: " in o5 and "baris dicek" in o5, o5[-900:]           # bar progres cek (log biasa)
     os.remove(P._file_cek(pr))
     P.panggil_ai = ai_habis(set(skor_palsu))
@@ -331,6 +389,28 @@ try:
     with contextlib.redirect_stdout(io.StringIO()) as b7:
         h7 = P.cek_kualitas(pr)
     assert h7.get("belum") == 0 and not h7.get("habis") and not P.baca_lanjut_kuota(), (h7, b7.getvalue()[-900:])
+    # potongan berisi kalimat yang ditolak filter keamanan (BLOK): pengecek TIDAK dianggap habis, potongan itu
+    # dicoba di penyedia lain lalu dilewati; potongan lain tetap dicek, tidak menunggu kuota pulih
+    teks_blok = "静かな朝が0回目に来た"
+    dipanggil_blok = []
+    def ai_blok(prompt, sistem=None, *a, **kw):
+        if kw.get("hanya") and teks_blok in prompt:
+            dipanggil_blok.append(next(iter(kw["hanya"])))
+            return None, None, "BLOK"
+        return ai_palsu(prompt, sistem, *a, **kw)
+    P.hapus_lanjut_kuota()
+    os.remove(P._file_cek(pr))
+    P.panggil_ai = ai_blok
+    with contextlib.redirect_stdout(io.StringIO()) as b8:
+        h8 = P.cek_kualitas(pr)
+    o8 = b8.getvalue()
+    es8 = P.muat_entries(pr)["entries"]
+    assert h8.get("belum") == 0 and not h8.get("habis") and not P.baca_lanjut_kuota(), (h8, o8[-900:])
+    assert "Ditolak AI" in o8 and es8[dlg[0]].get("belum_dicek"), o8[-900:]
+    assert len(dipanggil_blok) <= 2, dipanggil_blok             # paling banyak 1 penyedia lain dicoba
+    with contextlib.redirect_stdout(io.StringIO()) as b9:      # cek berikutnya tidak mengulang potongan yang ditolak
+        P.cek_kualitas(pr)
+    assert len(dipanggil_blok) <= 2 and "semua bab sudah dicek" in b9.getvalue(), (dipanggil_blok, b9.getvalue()[-400:])
     P.SET.pop("cek_rehat_detik", None)
     P.panggil_ai = ai_palsu
     os.remove(P._file_cek(pr))

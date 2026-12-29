@@ -198,4 +198,31 @@ pr7._otomatis = False
 for k in ("function alurHtml", "function alurTombolHtml", "data-alj", "Poles (opsional)", "r.tahap"):
     assert k in W, k
 ok("kartu tahap: terhenti di Cek kualitas ditunjukkan, tombol Lanjutkan dari tahapnya, Poles opsional terpisah")
+
+# 8) tabel peringkat AI pengecek dari semua penyedia (layar Periksa -> Peringkat AI pengecek)
+def _kolam8():
+    k8 = P.Kolam()
+    for n, (lb, pv, ky, md) in enumerate((("G1", "gemini", "g1", "gemini-2.5-pro"), ("G1", "gemini", "g1", "gemini-2.5-flash"),
+                                          ("Q1", "groq", "q1", "llama-3.3-70b-versatile"), ("R1", "openrouter", "r1", "deepseek/deepseek-chat:free"))):
+        k8.kombinasi.append({"id": f"{lb}:{md}", "prov": pv, "key": ky, "label": lb, "model": md, "base": None,
+                             "cadangan": [], "prio": n, "jeda_dasar": 0.0, "jeda_bawah": 0.0, "awal": [], "limit_t": 0.0,
+                             "fase": 0, "lancar": 0, "next": 0.0, "last_used": 0.0, "busy": 0})
+    k8.mati.add("G1:gemini-2.5-flash")                 # kuota Flash habis hari ini
+    return k8
+lama_k8, P.KOLAM = P.KOLAM, _kolam8()
+try:
+    f8 = os.path.join(pr7.kerja, "pengecek_peringkat.json")
+    if os.path.exists(f8):
+        os.remove(f8)
+    r8 = A.peringkat_pengecek(game)
+    pid8 = [b["pid"] for b in r8["model"]]
+    assert r8["sumber"] == "sekarang" and len(pid8) == 4 and {p.split(":")[0] for p in pid8} == {"gemini", "groq", "openrouter"}, r8
+    assert pid8[0] == "gemini:gemini-2.5-pro" and r8["model"][0]["utama"], r8               # AI utama dulu
+    assert pid8[-1] == "gemini:gemini-2.5-flash" and r8["model"][-1]["peran"] == "habis" and r8["model"][-1]["jatah"] == 0, r8
+    P.simpan_json(f8, {"butuh": 9, "waktu": "x", "model": [{"pid": "groq:a", "uji": 80, "mutu": 76, "jatah": 500,
+                                                             "nilai": 80, "dipilih": True}]})
+    assert A.peringkat_pengecek(game)["sumber"] == "terakhir" and A.peringkat_pengecek(game, True)["sumber"] == "sekarang"
+finally:
+    P.KOLAM = lama_k8
+ok("peringkat pengecek: semua penyedia tampil, AI utama dulu, yang kuotanya habis hari ini di bawah")
 print("LULUS")
