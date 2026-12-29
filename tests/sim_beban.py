@@ -338,17 +338,27 @@ class Ukur:
         import gc
         gc.collect()
         hen, ruang = threading.Event(), [0]
+        prof = cProfile.Profile() if opsi("--profil") == nama else None
+        tm = None
+        if opsi("--memori") == nama:                          # rincian memori di titik puncak
+            import tracemalloc
+            tracemalloc.start(1)
+            tm = [0, None]
 
         def pantau():
             st = lambda: (lambda s: (s.f_blocks - s.f_bfree) * s.f_frsize)(os.statvfs(self.root))
             a0 = st()
             while not hen.wait(0.05):
                 ruang[0] = max(ruang[0], st() - a0)
+                if tm:
+                    import tracemalloc
+                    kini = tracemalloc.get_traced_memory()[0]
+                    if kini > tm[0] * 1.3:
+                        tm[0], tm[1] = kini, tracemalloc.take_snapshot()
         w = threading.Thread(target=pantau, daemon=True)
         w.start()
         rss0 = _hwm(True)[1]
         tl0, tb0 = _io()
-        prof = cProfile.Profile() if opsi("--profil") == nama else None
         lo, le = sys.stdout, sys.stderr
         sys.stdout = sys.stderr = self.log
         n0 = self.log.tell()
@@ -360,6 +370,11 @@ class Ukur:
         except (Exception, SystemExit) as ex:
             hasil, galat = None, repr(ex)[:300] + traceback.format_exc()[-700:]
         t, c = time.time() - t0, time.process_time() - c0
+        if tm:
+            snap = tm[1]
+            tracemalloc.stop()
+            for st in snap.statistics("lineno")[:25]:
+                print(f"{st.size / 1048576:7.1f}MB {st.count:>8} {st.traceback}", file=lo)
         t, c = t - (AI_CPU[0] - ai0), c - (AI_CPU[0] - ai0)                # tanpa kerja AI tiruan
         sys.stdout, sys.stderr = lo, le
         hen.set()
@@ -374,6 +389,10 @@ class Ukur:
             s = io.StringIO()
             pstats.Stats(prof, stream=s).sort_stats(opsi("--urut", "cumtime")).print_stats(int(opsi("--baris", 60)))
             print(s.getvalue(), file=lo)
+            if opsi("--pemanggil"):
+                s = io.StringIO()
+                pstats.Stats(prof, stream=s).sort_stats("ncalls").print_callers(opsi("--pemanggil"))
+                print(s.getvalue(), file=lo)
         return hasil
 
 
@@ -441,12 +460,13 @@ def ukur_game(nama, q):
         type(pr)._tes_cek = True
         P.SET.update(cek_kualitas="otomatis")
         if boleh("tl") and es:
+            del data, es
             U("terjemah", P.jalankan_pilihan, pr, "2")
             h["n_ai"] = dict(ai.n)
         else:
             SE.isi_terjemahan([e for e in es if not e.get("dilewati")], P.pola_engine(pr))
             P.simpan_teks(pr, data)
-        del data, es
+        data = es = None
         U("inject", P.aksi_inject, pr, None)
         h["sidik_game"] = sidik_folder(g)
         data = P.muat_entries(pr)

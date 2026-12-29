@@ -2078,6 +2078,7 @@ def terjemah(pr, paksa=None, alasan=None):
             tandai_lain(es, pola)
             masih = sum(1 for i in lama if i < len(es) and cek_mutu(es[i], ist, pola, pr.engine in MESIN_SJIS))
             ganti = sum(1 for i in lama if i < len(es) and es[i]["translation"] != lama[i])
+            data = es = None
             print(f"Pass kedua: {ganti} dari {len(lama)} baris berubah; {len(lama) - masih} tidak lagi bermasalah, {masih} masih ditandai.")
     if TOLAK_AI_ASLI and not BERHENTI.is_set() and (SET.get("mesin_saat_tolak", True) or mode_m in ("cadangan", "campur")) \
             and _tujuan_siap(pr):

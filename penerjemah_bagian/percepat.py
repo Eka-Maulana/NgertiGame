@@ -7,10 +7,17 @@
 # yang sama untuk teks yang sama. tests/tes_percepat.py membandingkan hasilnya dengan fungsi asal.
 # ==========================================================
 _ASAL_CEPAT = {n: globals()[n] for n in ("bahasa_asing_latin", "bukan_aksara_tujuan", "deteksi_bahasa_teks", "cek_selaras_batch",
-                                         "terlihat_inggris", "terlihat_indonesia", "bahasa_efektif")}
+                                         "terlihat_inggris", "terlihat_indonesia", "_terjemah")}
 _RE_KATA_UTUH = re.compile(r"[^\W\d_]+")
 _RE_ADA_KODE_UMUM = re.compile(r"[\[\\<>{]")
 _RE_KATA_ASCII = re.compile(r"[a-z']+")
+
+
+def _terjemah(pr, paksa, alasan, lama):
+    try:
+        return _ASAL_CEPAT["_terjemah"](pr, paksa, alasan, lama)
+    finally:
+        gc.collect()                       # fungsi-fungsi di dalamnya saling memegang: tanpa ini seluruh teks game menunggu di memori
 
 
 def bahasa_asing_latin(tl, asli=""):

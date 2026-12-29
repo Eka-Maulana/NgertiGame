@@ -1190,6 +1190,7 @@ def _terapkan_temuan(pr, es, hasil, ditahan, habis, st):
             if SET.get("pertahankan_sapaan", True) and hitung_sapaan(lama[i]):
                 alasan.setdefault(i, []).append("pertahankan sufiks sapaan (-san/-chan/-kun) dan Mr./Ms. seperti "
                                                 "terjemahan sebelumnya: " + ", ".join(sorted(hitung_sapaan(lama[i]))))
+        es.clear()                                    # versi lama tidak dipakai lagi: jangan ditahan selama terjemah ulang
         terjemah(pr, paksa=set(ulang), alasan=alasan)
         d_baru = muat_entries(pr)
         baru = d_baru["entries"]

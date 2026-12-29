@@ -262,7 +262,15 @@ def rapikan_kode_aset(entries, engine=None, pola=None):
     lama yang berbeda disimpan di 'tl_sebelum_kode' agar bisa dikembalikan dari editor ('Bukan kode: terjemahkan').
     Baris yang ditandai 'bukan_kode' di editor dikembalikan ke bagian asalnya. -> jumlah entri yang berubah."""
     n = 0
-    for e in entries:
+    # teks yang sama dibaca ulang belasan kali dalam satu proses: baris yang sudah dipastikan bukan kode tidak dinilai lagi
+    kunci = (engine, pola and pola.pattern, len(entries), hash(tuple((e.get("original"), e.get("kind"), bool(e.get("lain"))) for e in entries)))
+    if _KODE_DINILAI.get("kunci") == kunci:
+        kena = _KODE_DINILAI["kena"]
+        periksa = [e for i, e in enumerate(entries) if i in kena or e.get("bukan_kode")]
+        kena = None
+    else:
+        periksa, kena = entries, set()
+    for i, e in enumerate(periksa):
         if e.get("lain") or e.get("kind") == "lolos":
             continue
         if e.get("bukan_kode"):
@@ -276,6 +284,8 @@ def rapikan_kode_aset(entries, engine=None, pola=None):
         a = alasan_kode(e, engine, pola) if engine else ("aset" if baris_kode_aset(o) else None)
         if not a:
             continue
+        if kena is not None:
+            kena.add(i)
         ubah = not (e.get("dilewati") and e.get("kode_aset") and e.get("alasan_kode") == a)
         e["dilewati"] = e["kode_aset"] = True
         e["alasan_kode"] = a
@@ -286,7 +296,13 @@ def rapikan_kode_aset(entries, engine=None, pola=None):
             e["translation"] = o
             ubah = True
         n += ubah
+    if kena is not None:
+        kena |= {i for i, e in enumerate(entries) if e.get("bukan_kode")}         # belum dinilai: diperiksa lagi bila tandanya dicabut
+        _KODE_DINILAI.update(kunci=kunci, kena=kena)
     return n
+
+
+_KODE_DINILAI = {}               # penilaian terakhir rapikan_kode_aset
 
 
 def tandai_dilewati(entries, pola, engine):
@@ -530,6 +546,10 @@ def muat_teks(pr):
             for e in es:
                 k = e.get("id") or f"{e.get('file')}|{e.get('path')}"
                 e["id"] = k
+                for n, v in e.items():                    # teks yang sama (nama berkas, tokoh, kalimat di salinan lain) memakai satu objek
+                    if v.__class__ is str:
+                        e[n] = sys.intern(v)
+                k = e["id"]
                 if k not in semua or mt > sumber[k]:      # salinan ganda: file yang paling baru disunting menang
                     semua[k], sumber[k], asal[k] = e, mt, rel
     entries = sorted(semua.values(), key=lambda e: e.get("no", 0))

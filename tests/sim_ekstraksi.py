@@ -22,7 +22,7 @@ def opsi(nama, bawaan=None):
     return sys.argv[sys.argv.index(nama) + 1] if nama in sys.argv else bawaan
 
 
-for _n in ("--repo", "--json", "--hanya", "--pekerja", "--bahasa", "--tahap", "--profil", "--urut", "--baris", "--batas"):
+for _n in ("--repo", "--json", "--hanya", "--pekerja", "--bahasa", "--tahap", "--profil", "--memori", "--pemanggil", "--urut", "--baris", "--batas"):
     if opsi(_n) in ARG:
         ARG.remove(opsi(_n))
 SINI = os.path.dirname(os.path.abspath(__file__))
