@@ -255,16 +255,16 @@ def will_sumber(pr):
                             h.seek(off)
                             out.append((f"{f}/{nama}", "arc", src, nama, h.read(sz)))
         except Exception as e:
-            print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
+            lewati_berkas(pr, f, e, "skrip di arsip itu")
     return out
 
 
 def will_ekstrak(pr):
-    entries, nama_ada, gagal = [], {}, 0
+    entries, nama_ada = [], {}
     for rel, _j, _src, _nm, raw in will_sumber(pr):
         r = ws2_baca(raw)
         if not r:
-            gagal += 1
+            lewati_berkas(pr, rel, ValueError("versi skrip .ws2 berbeda"), data=raw)
             continue
         d, _enc, teks, _a = r
         nm_aktif = None
@@ -283,8 +283,6 @@ def will_ekstrak(pr):
             nm_aktif = None
             e["grup"] = rel
             entries.append(e)
-    if gagal:
-        print(f"  [!] {gagal} skrip .ws2 tidak dikenali (versi mesin berbeda) dan dilewati.")
     return entries + list(nama_ada.values())
 
 

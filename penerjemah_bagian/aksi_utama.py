@@ -70,7 +70,17 @@ def ekstrak_engine(pr):
     pr.tak_terbaca = {}                                    # file terkunci/rusak dicatat pembaca engine (berkas_terkunci.py)
     if pr.engine in EKSTRAK_ENGINE:
         return globals()[EKSTRAK_ENGINE[pr.engine]](pr)
-    return VN_ENGINE[pr.engine]["ekstrak"](pr)
+    try:
+        hasil = VN_ENGINE[pr.engine]["ekstrak"](pr)
+    except (ValueError, IndexError, KeyError, EOFError, struct.error, zlib.error, UnicodeError):
+        hasil = []
+        cek_terkunci_vn(pr, hasil)
+        if not pr.tak_terbaca:
+            raise
+        return hasil
+    if pr.engine != "UNREAL":
+        cek_terkunci_vn(pr, hasil)
+    return hasil
 
 
 def aksi_ekstrak(pr):

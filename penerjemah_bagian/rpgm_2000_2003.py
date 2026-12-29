@@ -264,7 +264,7 @@ def rm2k_ekstrak(pr):
         try:
             _kepala, akar = rm2k_buka(pr, rel)
         except (ValueError, IndexError) as ex:
-            print(f"  [!] {rel}: tidak bisa dibaca ({ex}), dilewati.")
+            lewati_berkas(pr, rel, ex, "teks di peta atau database itu")
             continue
         skema = RM2K_SKEMA_LDB if rel.lower().endswith(".ldb") else RM2K_SKEMA_LMU
         for j, ch, sk, _ in rm2k_jelajah(akar, skema):

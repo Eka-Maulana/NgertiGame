@@ -250,17 +250,17 @@ def yu_sumber(pr):
                     if d[:4] == b"YSTB":
                         out.append((f"{rel_arc}/{nm}", p, src, nm, d))
         except Exception as e:
-            print(f"[SKIP] {rel_arc}: {e.__class__.__name__}: {str(e)[:100]}")
+            lewati_berkas(pr, rel_arc, e, "skrip di arsip itu")
     return out
 
 
 def yu_ekstrak(pr):
-    entries, gagal = [], 0
+    entries = []
     for rel, _p, _s, _n, d in yu_sumber(pr):
         try:
             s = ystb_urai(d)
-        except ValueError:
-            gagal += 1
+        except ValueError as ex:
+            lewati_berkas(pr, rel, ex, data=d)
             continue
         for p, _l, isi, mentah in ystb_titik(s):
             t = isi.decode(enc_vn(), "replace")
@@ -272,8 +272,6 @@ def yu_ekstrak(pr):
                 e["pembicara"] = m.group(1)
             e["grup"] = rel
             entries.append(e)
-    if gagal:
-        print(f"  [!] {gagal} skrip .ybn versi lama belum didukung dan dilewati.")
     return entries
 
 

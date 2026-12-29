@@ -367,7 +367,7 @@ def age_ekstrak(pr):
         try:
             m = age_baca(d)
         except ValueError as ex:
-            print(f"[SKIP] {rel}: {ex}")
+            lewati_berkas(pr, rel, ex, data=d)
             continue
         if not m:
             continue

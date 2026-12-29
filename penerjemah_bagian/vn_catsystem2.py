@@ -400,7 +400,7 @@ def cs2_sumber(pr):
                         raw = h.read(s)
                         out.append((f"{f}/{nm}", f, src, nm, bf.blok(raw) if bf else raw, bf))
         except Exception as e:
-            print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:120]}")
+            lewati_berkas(pr, f, e, "skrip di arsip itu")
     return out
 
 
@@ -410,7 +410,7 @@ def cs2_ekstrak(pr):
         try:
             _in, _k, st, _oa, _os = cst_urai(raw)
         except Exception as e:
-            print(f"[SKIP] {rel}: {e}")
+            lewati_berkas(pr, rel, e, data=raw)
             continue
         nm_aktif = None
         for i, j, teks in cst_titik(st):

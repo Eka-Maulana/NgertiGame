@@ -125,7 +125,15 @@ def jalankan(i):
             P = siapkan_app(kerja)
             m0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
             t0 = time.time()
-            pr = P.siapkan_game(g)
+            try:
+                pr = P.siapkan_game(g)
+            except RuntimeError as ex:
+                if not b.get("terkunci") or b.get("benar") or "terkunci" not in str(ex):
+                    raise
+                kunci = b["terkunci"]                      # engine pun tidak terbaca: pesannya harus menyebut file yang terkunci
+                h.update(kena=0, luput=[], salah=[], asing=[], n=0, kunci_kenal=sum(os.path.basename(f) in str(ex) for f in kunci), kunci_palsu=False, pesan_ok=None,
+                         tl=0, masuk=0, rusak=0, rusak_daf=[], belum=[], kunci_utuh=True, hilang=[], t_ambil=0, t_inject=0, mb=0, mb_total=0)
+                return h
             h["baca"] = pr.engine
             try:
                 P.aksi_ekstrak(pr)

@@ -106,6 +106,7 @@ def tw_pelajari(isi):
             for x in re.finditer(r"<<set\s+[$_]([\w.]+)\s*(?:to|=)\s*[$_]args\[(\d+)\]\s*>>", badan):
                 if x.group(1).lower() in tampil or re.search(r"(?<!set )[$_]%s\b" % re.escape(x.group(1)), tanpa):
                     makro.setdefault(m.group(1).lower(), set()).add(int(x.group(2)))
+    _TW_GAME["kata"] = Counter(x for _, _, t in isi for x in re.findall(r"[A-Za-z_]\w*", t))
     return tuple(sorted(f"{k}:{n}" for k, v in makro.items() for n in v)), banding, tampil
 
 
@@ -196,6 +197,20 @@ def tw_siapkan(pr):
     _TW_GAME.update(kunci=k, makro=mk, banding=bd, tampil=tp)
 
 
+def _tw_mubazir(kt):
+    """Diisi ke variabel yang tidak pernah dibaca lagi di seluruh cerita."""
+    nm = kt[1].lstrip("$_")
+    return kt[0] == "isi" and not jenis_kunci(re.sub(r"s$", "", nm)) and _TW_GAME.get("kata") is not None and _TW_GAME["kata"][nm] <= 1
+
+
+def tw_js_tampil(src):
+    """js_tampil tanpa nilai pembanding dan variabel yang tidak pernah dibaca lagi."""
+    lits = js_literals(src)
+    tp = js_topeng(src, lits)
+    return [(k, t) for k, t in js_tampil(src) if t not in _TW_GAME["banding"]
+            and not (k[0] == "S" and _tw_mubazir(js_konteks(tp, *lits[int(k[1:])][:2])))]
+
+
 def tw_literal_makro(t):
     """Literal tampil di makro <<set>>/<<run>>/(set:)/<<print>> -> [(makro ke-, literal ke-, awal, akhir, kutip, teks)]"""
     out = []
@@ -222,7 +237,7 @@ def tw_literal_makro(t):
             elif kt[0] == "isi" and kt[1].lower() in _TW_GAME["tampil"]:
                 ya = True
             else:
-                ya = js_putus(v, kt) is True
+                ya = js_putus(v, kt) is True and not _tw_mubazir(kt)
             if ya:
                 out.append((k, n, a + x, a + y, q, v))
     return out

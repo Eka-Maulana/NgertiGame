@@ -183,7 +183,7 @@ def bgi_sumber(pr):
                     if data.startswith(BGI_SKRIP):
                         out.append((f, src, nama, data))
         except Exception as e:
-            print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
+            lewati_berkas(pr, f, e, "skrip di arsip itu")
     return out
 
 

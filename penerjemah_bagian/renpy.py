@@ -924,6 +924,10 @@ def rpy_pilih_wadah(semua, tampil=()):
         if terima_wadah({"resep": "rpy_fungsi", "nama": nama, "nilai": polos})[0] == "ambil" or \
                 jk == "kunci" and nama_benda(nama, saudara, polos):
             out.add(k)
+        elif jk == "panggil" and jenis_kunci(nama) != "kode" and not re.search(r"(?i)debug|log\b|print|trace|assert|jump|call_in", nm) and \
+                sum(1 for x in polos if kuat_teks(x) == 2 and re.search(r"[.!?…。！？][\"'”’)]*$", x.strip())) >= 0.4 * len(polos) and \
+                all(kuat_teks(x) == 2 or not re.search(r"\s", x.strip()) for x in polos):
+            out.add(k)                                      # telepon("mira", "Kalimat utuh."): argumen pendeknya hanya pengenal
         elif jk == "layar" and any(kuat_teks(x) for x in polos):
             out.add(k)
         elif jk != "panggil" and nama in tampil and sum(1 for x in polos if kuat_teks(x)) >= 0.6 * len(polos):

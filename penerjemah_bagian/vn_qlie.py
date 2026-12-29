@@ -514,7 +514,7 @@ def ql_sumber(pr):
                         continue
                     out.append((f"{rel_p}/{e['nama']}", p, src, sk, e, t, enc))
         except Exception as ex:
-            print(f"[SKIP] {rel_p}: {ex.__class__.__name__}: {str(ex)[:120]}")
+            lewati_berkas(pr, rel_p, ex, "skrip di arsip itu")
     return out
 
 

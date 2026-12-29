@@ -274,7 +274,7 @@ def sp_ekstrak(pr):
         try:
             src, (_pl, _e, ent), lok = _sp_siapkan(s)
         except Exception as ex:
-            print(f"[SKIP] {s['rel']}: {ex}")
+            lewati_berkas(pr, s["rel"], ex)
             continue
         nm_aktif = None
         for off, j in lok:

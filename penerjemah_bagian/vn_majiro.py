@@ -345,7 +345,7 @@ def mj_sumber(pr):
                             h.seek(off)
                             out.append((f"{f}/{nm.decode('cp932', 'replace')}", p, src, nm, h.read(uk)))
         except Exception as ex:
-            print(f"[SKIP] {f}: {ex.__class__.__name__}: {str(ex)[:120]}")
+            lewati_berkas(pr, f, ex, "skrip di arsip itu")
     return out
 
 
@@ -360,7 +360,7 @@ def mj_ekstrak(pr):
         try:
             m = mj_baca(d)
         except ValueError as ex:
-            print(f"[SKIP] {rel}: {ex}")
+            lewati_berkas(pr, rel, ex, data=d)
             continue
         if not m:
             continue

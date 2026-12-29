@@ -165,8 +165,8 @@ def tw_ekstrak(pr):
         for _m, nama, pid, tags, teks, _lama in tw_passage(isi):
             ada = True
             if "script" in tags:
-                for kode, t in js_tampil(teks):
-                    if t not in _TW_GAME["banding"]:
+                for kode, t in tw_js_tampil(teks):
+                    if t:
                         entries.append(dict(entri(rel, f"P{pid}:{kode}", t, "atribut"), grup=nama))
                 continue
             isi_saja = nama in TW_ISI_SAJA
@@ -186,8 +186,8 @@ def tw_ekstrak(pr):
             for k, n, _a, _b, _q, v in lit:
                 entries.append(dict(entri(rel, f"P{pid}:M{k}.{n}", v, "atribut"), grup=nama))
         for j, m in enumerate(RE_TW_SKRIP.finditer(isi)):
-            for kode, t in js_tampil(m.group(2)):
-                if t not in _TW_GAME["banding"]:
+            for kode, t in tw_js_tampil(m.group(2)):
+                if t:
                     entries.append(dict(entri(rel, f"J{j}:{kode}", t, "atribut"), grup="skrip cerita"))
         if not ada:
             catat_gagal(pr, rel, re.sub(r"(?s)^.*?<tw-storydata[^>]*>|</tw-storydata>.*$", "", isi)[:60000].encode("utf-8", "replace"), "semua teks cerita", EOFError("tidak ada passage"))

@@ -237,8 +237,11 @@ def siapkan_game(folder):
     pr = Proyek(folder)
     d = deteksi_game(folder)
     if not d:
+        kunci = berkas_acak(folder)[:5] if os.path.isdir(folder) else []
+        tambah = (" File " + ", ".join(kunci) + " terkunci: isinya acak seluruhnya (dienkripsi pembuat game), jadi engine dan teksnya "
+                  "tidak bisa dibaca. NgertiGame tidak membuka enkripsi buatan pembuat game; file itu dibiarkan apa adanya.") if kunci else ""
         raise RuntimeError("Engine game tidak dikenali (bukan RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / "
-                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / Unreal / GameMaker).")
+                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / Unreal / GameMaker)." + tambah)
     pr.bayangan = d.get("bayangan")     # kemasan (app.asar / package.nw) yang berdampingan dengan folder hasil bongkaran
     pr.kemasan = None
     pr.hasil_bukaan = None

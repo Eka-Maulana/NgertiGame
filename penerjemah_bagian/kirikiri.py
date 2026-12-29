@@ -501,7 +501,7 @@ def kiri_sumber(pr):
                             if kunci is not None:
                                 kunci_xor[nama] = kunci
                                 dibuka_xor += 1
-                        elif _ks_acak(isi):
+                        elif not nama.lower().endswith(".scn") and _ks_acak(isi):
                             terenkripsi += 1
                             acak.append(nama)
                             continue

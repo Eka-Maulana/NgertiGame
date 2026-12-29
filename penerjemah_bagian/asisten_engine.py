@@ -100,6 +100,8 @@ def jenis_kunci(k):
     t = [x for x in token_kunci(k)]
     while len(t) > 1 and t[-1] in _AKHIRAN_BAHASA:
         t.pop()
+    while len(t) > 1 and len(t[-1]) == 1 and t[-1] in "abcdefgijklmnopqrstuv":      # diary_b, tips_g: huruf urut, bukan warna
+        t.pop()
     if not t:
         return ""
     utuh = "".join(t)

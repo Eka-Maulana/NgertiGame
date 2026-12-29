@@ -159,7 +159,7 @@ def circus_sumber(pr):
             except ValueError:
                 pass
             except Exception as e:
-                print(f"[SKIP] {rel}: {e.__class__.__name__}: {str(e)[:100]}")
+                lewati_berkas(pr, rel, e, "skrip di arsip itu")
     return out
 
 

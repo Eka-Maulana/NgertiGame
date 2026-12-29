@@ -119,7 +119,7 @@ def art_sumber(pr):
         try:
             ver, ents, kunci = pfs_indeks(p)
         except Exception as e:
-            print(f"[SKIP] {f}: {e}")
+            lewati_berkas(pr, f, e, "skrip di arsip itu")
             continue
         for nama, off, size in ents:
             if nama.lower().endswith(".ast"):
@@ -131,6 +131,14 @@ def art_sumber(pr):
                     full = os.path.join(r, x)
                     hasil[os.path.relpath(full, pr.root).replace("\\", "/")] = ("", pr.cadangkan(full), 0, -1, None, "")
     return hasil
+
+
+def _art_isi_mentah(src):
+    try:
+        dasar, p, off, size, kunci, _v = src
+        return _baca(p, "rb") if size < 0 else pfs_baca(p, off, size, kunci)
+    except Exception:
+        return b""
 
 
 def art_baca(src):
@@ -404,7 +412,7 @@ def art_ekstrak(pr):
                 else:
                     entries.append(entri(rel, path, data.nilai, "pilihan"))
         except Exception as ex:
-            print(f"[SKIP] {rel}: {ex.__class__.__name__}: {str(ex)[:100]}")
+            lewati_berkas(pr, rel, ex, data=_art_isi_mentah(src))
     return entries + list(nama_ada.values())
 
 

@@ -97,6 +97,74 @@ def catat_gagal(pr, rel, sumber, bagian, ex=None):
     return jenis
 
 
+def lewati_berkas(pr, rel, ex, bagian="dialog di file itu", data=None):
+    """Satu file skrip/arsip gagal dibaca saat Ambil teks: dicatat dengan penjelasan, file lain tetap jalan.
+    rel boleh "arsip/skrip di dalamnya": bila skripnya sendiri yang gagal, sebut skripnya."""
+    p = os.path.join(pr.root, *str(rel).replace("::", "/").split("/"))
+    if data is None and os.path.isfile(p):
+        data = pr.cadangkan(p)
+    if data is None or not len(data):
+        jenis = "rusak" if isinstance(ex, (zlib.error, struct.error, EOFError, IndexError)) else "baru"
+        catat_tak_terbaca(pr, str(rel), jenis, "isinya terpotong atau tidak lengkap" if jenis == "rusak" else f"tidak dikenali ({str(ex)[:60]})", bagian)
+        return jenis
+    if isinstance(data, (bytes, bytearray)) and len(data) > 65536:
+        data = bytes(data[:32768]) + bytes(data[-32768:])
+    return catat_gagal(pr, str(rel), data, bagian, ex)
+
+
+# arsip yang daftar isinya polos di depan file: bila bagian itu acak, arsipnya dikunci
+_ARSIP_INDEKS_DEPAN = {"BGI": r"\.arc$", "ARTEMIS": r"\.pfs(\.\d{3})?$", "CIRCUS": r"\.pck$", "WILLPLUS": r"\.arc$", "MAJIRO": r"\.arc$",
+                       "NEXAS": r"\.pac$", "SOFTPAL": r"\.pac$", "HEXENHAUS": r"\.arc$", "SILKY": r"\.arc$", "RM2K": r"\.(lmu|ldb)$"}
+_RE_BUKAN_DATA = re.compile(r"(?i)\.(exe|dll|so|ttf|otf|ttc|png|jpe?g|bmp|ogg|mp3|wav|wma|mp4|mpg|avi|wmv|webm|zip|7z|rar|pdf|sav|ico|cur|lnk|url)$")
+
+
+def berkas_acak(akar, dalam=2, maks=400):
+    """File data (bukan media, program, atau arsip umum) yang seluruh contoh isinya acak. -> [rel]"""
+    out, n = [], 0
+    for r, ds, fs in os.walk(akar):
+        kep = os.path.relpath(r, akar)
+        if kep != "." and kep.count(os.sep) + 1 >= dalam:
+            ds[:] = []
+        for f in sorted(fs):
+            p = os.path.join(r, f)
+            n += 1
+            if n > maks or _RE_BUKAN_DATA.search(f):
+                continue
+            try:
+                if os.path.getsize(p) < 1024:
+                    continue
+                b = contoh_berkas(p)
+            except OSError:
+                continue
+            if not b.startswith(MAGIC_MEDIA) and not any(b.startswith(m) for m, _ in MAGIC_KOMPRES) and tampak_acak(b[64:]):
+                out.append(os.path.relpath(p, akar).replace(os.sep, "/"))
+    return out
+
+
+def cek_terkunci_vn(pr, entries):
+    """Sesudah pembaca engine selesai: arsip yang daftar isinya acak, atau (bila tidak ada teks sama sekali) file data yang acak."""
+    d = pr.__dict__.setdefault("tak_terbaca", {})
+    pola = _ARSIP_INDEKS_DEPAN.get(pr.engine)
+    if pola:
+        dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+        for r, ds, fs in os.walk(pr.root):
+            if os.path.relpath(r, pr.root).count(os.sep) >= 2:
+                ds[:] = []
+            for f in sorted(fs):
+                p = os.path.join(r, f)
+                rel = os.path.relpath(p, pr.root).replace(os.sep, "/")
+                if not re.search(pola, f, re.I) or rel in d or os.path.abspath(p) in dibuat or os.path.getsize(p) < 1024:
+                    continue
+                with open(pr.cadangkan(p) if pr.engine == "RM2K" else p, "rb") as h:
+                    b = h.read(4160)
+                if tampak_acak(b[64:]):
+                    catat_tak_terbaca(pr, rel, "terkunci", "daftar isi atau datanya acak: dienkripsi pembuat game", "teks di file itu")
+    if not entries and not any(v[0] == "terkunci" for v in d.values()):
+        for rel in berkas_acak(pr.root)[:5]:
+            if rel not in d or d[rel][0] != "terkunci":
+                catat_tak_terbaca(pr, rel, "terkunci", "isinya acak seluruhnya: dienkripsi pembuat game", "teks di file itu")
+
+
 def daftar_terkunci(pr):
     return {k: v for k, v in (getattr(pr, "tak_terbaca", None) or {}).items() if v[0] == "terkunci"}
 

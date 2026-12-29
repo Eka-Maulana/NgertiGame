@@ -83,7 +83,8 @@ def kag_pelajari(skrip, tag_dasar):
                 tag[nm], ubah = tuple(sorted(baru)), True
         if not ubah:
             break
-    return {"tag": tag, "banding": banding, "tampil": tampil}
+    kata = Counter(x for baris in skrip for b in baris for x in re.findall(r"[A-Za-z_]\w*", b))
+    return {"tag": tag, "banding": banding, "tampil": tampil, "kata": kata}
 
 
 def kag_putus(src, tp, a, b, ctx, tampil_pasti=False):
@@ -98,6 +99,8 @@ def kag_putus(src, tp, a, b, ctx, tampil_pasti=False):
     k = js_konteks(tp, a, b)
     if k[0] == "isi" and k[1].lower() in ctx["tampil"]:
         return True
+    if k[0] == "isi" and not jenis_kunci(re.sub(r"s$", "", k[1])) and ctx.get("kata") and ctx["kata"][k[1].lstrip("$_")] <= 1:
+        return False                                      # variabel yang tidak pernah dibaca lagi: catatan pembuat game
     if tampil_pasti and k[0] not in ("banding", "kunci", "panggil"):
         return True
     return js_putus(t, k) is True
