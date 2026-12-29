@@ -89,6 +89,7 @@ P.KOLAM = kolam("gemini:gemini-2.5-pro")
 for pilih in (False, True):
     nama = "selektif" if pilih else "penuh"
     P.SET["cek_pilih"] = pilih
+    P.CEK_SAMPEL_MIN = 0.85                            # game uji kecil: sampel besar supaya ceknya cukup panjang
     pr = game("Lanjut_" + nama)
     h, o, s1 = cek(pr, 7 if not pilih else 5)
     assert h["belum"] > 0 and h["ulang"] > 0, (nama, h)
@@ -186,6 +187,94 @@ b.st = 950
 assert 9 < b.eta() < 11, b.eta()                                                 # sisa waktu dari laju sesi ini saja
 ok("layar: 'Dijeda … lanjut sendiri ±N dtk' menghitung mundur; bar melanjutkan dari yang sudah dicek")
 
+# 5b) tombol Uji di tabel peringkat: satu model per panggilan, langsung tersimpan, bisa dihentikan, tidak bentrok proses
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "android", "app", "src", "main", "python"))
+import app_api as A
+A.P = P
+pr = game("TombolUji", 300)
+folder = pr.folder
+P.SET["penyedia_utama"] = "gemini"
+P.KOLAM = kolam("gemini:gemini-3.8-flash", "gemini:gemini-3.6-flash", "gemini:gemini-3.5-flash-lite", "groq:openai/gpt-oss-120b")
+P.simpan_json(P._file_uji(pr), {"gemini:gemini-3.8-flash": {"skor": 95, "waktu": time.time()}})
+n_ai = []
+
+
+def ai_uji(prompt, sistem=None, *a, **kw):
+    pid = next(iter(kw["hanya"])); n_ai.append(pid)
+    assert kw.get("maks_detik")
+    if pid.startswith("groq"):
+        return None, None, "HABIS"
+    if pid.endswith("3.6-flash"):
+        P.BERHENTI.wait(5)
+        raise KeyboardInterrupt
+    return json.dumps({"temuan": [{"id": i, "kategori": tanam[i], "kutipan_asli": a_[:4], "kutipan_terjemahan": t_[:6], "alasan": "x"}
+                                  for i, _p, a_, t_ in bab if i in tanam and i != min(tanam)]}), pid, "OK"
+
+
+bab, tanam = P.buat_bab_uji(P.muat_entries(pr)["entries"], P.pola_engine(pr))
+P.panggil_ai = ai_uji
+t5 = {b["pid"]: b["peran"] for b in A.peringkat_pengecek(folder, True)["model"]}
+assert t5["gemini:gemini-3.8-flash"] == "dipakai" and t5["gemini:gemini-3.5-flash-lite"] == "belum diuji", t5
+r5 = A.uji_pengecek_satu(folder, "gemini:gemini-3.5-flash-lite")
+assert r5["skor"] is not None and 85 <= r5["skor"] <= 95 and r5["tanam"] == len(tanam), r5
+r6 = A.uji_pengecek_satu(folder, "groq:openai/gpt-oss-120b")
+assert r6["skor"] is None and r6["sebab"], r6
+t5 = {b["pid"]: b["peran"] for b in A.peringkat_pengecek(folder, True)["model"]}
+assert t5["gemini:gemini-3.5-flash-lite"] == "cadangan" and t5["groq:openai/gpt-oss-120b"] == "tidak tersedia", t5
+# dihentikan: cepat, tidak dicatat gagal, dan uji berikutnya tetap bisa jalan
+threading.Timer(0.3, A.uji_pengecek_henti).start()
+t0 = time.time()
+r7 = A.uji_pengecek_satu(folder, "gemini:gemini-3.6-flash")
+assert r7.get("henti") and time.time() - t0 < 3 and "gemini:gemini-3.6-flash" not in P.uji_baru_gagal(pr), r7
+assert A.uji_pengecek_satu(folder, "gemini:gemini-3.5-flash-lite")["skor"] == r5["skor"]
+assert set(P.uji_tersimpan(pr)) == {"gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite"}
+# proses lain sedang berjalan: ditolak dengan pesan jelas, proses itu tidak ikut terhenti
+A.K.selesai = False
+try:
+    A.uji_pengecek_satu(folder, "gemini:gemini-3.5-flash-lite")
+    raise AssertionError("seharusnya ditolak")
+except ValueError as e:
+    assert "proses" in str(e)
+finally:
+    assert not A.uji_pengecek_henti() and not P.BERHENTI.is_set()
+    A.K.selesai = True
+# model yang diuji lewat tombol ikut dipakai cek kualitas tanpa diuji lagi
+n0 = len(n_ai)
+P.uji_pengecek = asli_uji
+with contextlib.redirect_stdout(io.StringIO()):
+    pl, sk, _ps = P.pilih_pengecek(pr, P.muat_entries(pr)["entries"], P.pola_engine(pr), 10, "Jepang")
+assert "gemini:gemini-3.5-flash-lite" in sk and "gemini:gemini-3.5-flash-lite" not in n_ai[n0:], (sk, n_ai[n0:])
+ok("tombol Uji: 1 permintaan per model, langsung tersimpan & masuk tabel, bisa dihentikan, tidak bentrok proses lain")
+
+# 5c) cek selektif: sampel 20% benar-benar 20% (dulu 80-99% game ikut terbaca), letaknya tetap, yang sudah dicek dihitung
+P.CEK_SAMPEL_MIN = 0.2
+
+
+def naskah(n, tiap):
+    return [{"id": i, "file": f"s{i // 250}", "kind": "dialog", "original": f"She walked to room number {i} and waited there.",
+             "translation": f"Dia berjalan ke kamar nomor {i} lalu menunggu di sana.", **({"cek_selaras": True} if tiap and i % tiap == 0 else {})}
+            for i in range(n)]
+
+
+def terpilih(es, **kw):
+    return {i for x in P.unit_cek(es, True, **kw) for i in x[1]}
+
+
+for tiap, atas in ((0, 0.21), (50, 0.23), (20, 0.27)):
+    e_ = naskah(5000, tiap); t_ = terpilih(e_)
+    assert 0.19 <= len(t_) / 5000 <= atas, (tiap, len(t_))
+    assert not tiap or all(j in t_ for i in range(0, 5000, tiap) for j in range(max(0, i - 2), min(5000, i + 3)) if i // 250 == j // 250)
+    blok = sorted(t_); assert max(sum(1 for i in blok if a <= i < a + 1000) for a in range(0, 5000, 1000)) < 400, "tidak merata"
+e_ = naskah(5000, 50); t1 = terpilih(e_)
+for i in list(t1)[:60]:                                 # 60 baris diterjemahkan ulang: pilihan tidak bergeser
+    e_[i]["translation"] += " Benar."; e_[i].pop("cek_selaras", None)
+assert len(terpilih(e_) - t1) <= 60, len(terpilih(e_) - t1)
+ingat = {P._sidik_cek(e_[i]) for i in range(2000)}      # 40% game sudah pernah dibaca: hanya baris curiga yang tersisa
+r_ = {}; t2 = terpilih(e_, ingat=ingat, rinci=r_)
+belum_ = [i for i in t2 if P._sidik_cek(e_[i]) not in ingat]
+assert r_["sampel"] == 0 and len(belum_) <= 3000 // 50 * 5 + 5, (r_, len(belum_))
+ok("cek selektif: sampel 20% = 20% game (cuplikan utuh, merata, letaknya tetap); yang sudah dicek ikut dihitung")
+
 # 6) pengecek dengan 5 key: semua key dicoba sebelum model dianggap sibuk (dulu berhenti setelah 3 kegagalan)
 P.panggil_ai = asli_ai
 os.environ.pop("PENERJEMAH_TES")
@@ -219,4 +308,82 @@ finally:
     P.ambil_kolam, P._kirim_bisa_putus, P.JEDA = lama
     os.environ["PENERJEMAH_TES"] = "1"
 ok("pengecek: semua key dicoba sebelum model dianggap sibuk")
+# 7) server sibuk / tidak menjawab = masalah model, bukan key: berhenti setelah 2 kali (1 kali bila model itu baru gagal),
+#    tidak diulang di semua key. Permintaan gagal seperti itu tetap memotong kuota harian Gemini.
+KIRIM, P.panggil_ai = [], asli_ai
+tes_lama, kirim_lama = os.environ.pop("PENERJEMAH_TES", None), P._kirim
+catat_lama, http_lama = P._catat_harian, P._http
+
+
+class KolamUji(P.Kolam):
+    def dingin(self, c, d):
+        super().dingin(c, 0)
+
+    def kena_limit(self, c, token=False):
+        return 1
+
+
+def kolam5():
+    k = KolamUji()
+    for n in range(1, 6):
+        k.kombinasi.append({"id": f"G{n}:gemini-3.8-flash", "prov": "gemini", "key": f"kk{n}", "label": f"G{n}", "model": "gemini-3.8-flash",
+                            "base": None, "cadangan": [], "prio": 0, "jeda_dasar": 0.0, "jeda_bawah": 0.0, "awal": [], "limit_t": 0.0,
+                            "fase": 0, "lancar": 0, "next": 0.0, "last_used": 0.0, "busy": 0})
+    return k
+
+
+try:
+    P._catat_harian = lambda *a, **k: None
+    for st_, kw, n, sebab in (("HTTP_503:overloaded", {}, 2, "servernya sibuk"), ("HTTP_503:overloaded", {"maks_server": 1}, 1, "servernya sibuk"),
+                              ("ERR:ReadTimeout", {"maks_server": 1}, 1, "tidak menjawab"), ("KOSONG", {}, 2, "balasannya kosong"),
+                              ("HTTP_429:rate limit per minute", {"maks_server": 1}, 5, "dibatasi per menit")):
+        P.KOLAM, inf = kolam5(), {}
+        KIRIM.clear()
+        P._kirim = lambda c, *a, **k: (KIRIM.append(c["key"]), (None, st_))[1]
+        with contextlib.redirect_stdout(io.StringIO()):
+            h7 = P.panggil_ai("x", hanya={"gemini:gemini-3.8-flash"}, skema=P.SKEMA_CEK, info=inf, **kw)
+        assert h7[2] == "HABIS" and len(KIRIM) == n and inf["sebab"] == sebab, (st_, kw, len(KIRIM), inf)
+        assert len(set(KIRIM)) == n, KIRIM                        # tiap percobaan memakai key lain
+    # terjemahan & Poles (tanpa 'hanya'): model yang sibuk beruntun istirahat di SEMUA key, lalu model lain dipakai; sesudah
+    # istirahat dicoba satu permintaan dulu; berhasil = pulih
+    k7 = P.Kolam(); k7.kombinasi = kolam5().kombinasi
+    k7.kombinasi.append(dict(k7.kombinasi[0], id="G1:lite", model="gemini-3.5-flash-lite", prio=5))
+    P.KOLAM = k7
+    KIRIM.clear()
+    P._kirim = lambda c, *a, **k: (KIRIM.append(c["model"]), ("1|a", "OK") if "lite" in c["model"] else (None, "HTTP_503:x"))[1]
+    P.SET["tunggu_model"] = 0; t7 = time.time()
+    h7 = P.panggil_ai("x")
+    assert h7[2] == "OK" and KIRIM == ["gemini-3.8-flash"] * 2 + ["gemini-3.5-flash-lite"], KIRIM          # dulu 5x + 1
+    assert len([1 for c in k7.kombinasi if k7.cooldown.get(c["id"], 0) > t7 + 15]) == 5
+    k7.cooldown.clear(); k7.model_istirahat.clear()
+    for c in k7.kombinasi:
+        c["next"] = 0
+    k7.key_next.clear()
+    c1 = k7.pilih(set())[0]; c2 = k7.pilih(set())[0]
+    assert c1["model"] == "gemini-3.8-flash" and (c2 is None or "lite" in c2["model"]), (c1, c2)          # satu percobaan saja
+    k7.sukses(c1); k7.lepas(c1)
+    assert not k7.model_sibuk and k7.pilih(set())[0]["model"] == "gemini-3.8-flash"
+    # beberapa permintaan bersamaan yang gagal dalam satu gelombang dihitung sekali
+    k7.server_gagal(c1, 1); [k7.server_gagal(c1, 1) for _ in range(6)]
+    assert k7.model_sibuk[("gemini", "gemini-3.8-flash")] == 2, k7.model_sibuk
+    P.SET.pop("tunggu_model", None)
+    # sisa jatah harian: gagal karena server sibuk / tidak menjawab dihitung, ditolak karena limit atau tidak tersambung tidak
+    hit = []
+    P._catat_harian = lambda c, **k: hit.append(k.get("req_model"))
+    c7 = kolam5().kombinasi[0]
+    for galat, harus in ((503, True), (429, False), ("ReadTimeout", True), ("ConnectTimeout", False)):
+        def post(*a, **k):
+            assert k["timeout"][1] == P.BACA_LAMA                 # cek 100 baris ditunggu lebih lama daripada diulang dari nol
+            if isinstance(galat, str):
+                raise type(galat, (Exception,), {})()
+            return types.SimpleNamespace(status_code=galat, text="x", headers={})
+        P._http = types.SimpleNamespace(post=post)
+        P._kirim_gemini(c7, "x", None, 0, P.SKEMA_CEK)
+        assert bool(hit[-1]) == harus, (galat, hit[-1])
+finally:
+    P._kirim, P._catat_harian = kirim_lama, catat_lama
+    P._http = http_lama
+    if tes_lama is not None:
+        os.environ["PENERJEMAH_TES"] = tes_lama
+ok("server sibuk: 1-2 percobaan, bukan di semua key; permintaan gagal ikut mengurangi sisa jatah harian")
 print("LULUS tes_cek_lanjut")
