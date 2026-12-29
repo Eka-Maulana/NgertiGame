@@ -78,6 +78,7 @@ BAGIAN = (
     "vn_nexas",
     "vn_hexenhaus",
     "vn_twine",
+    "twine_isi",
     "rpgm_2000_2003",
     "wolf_rpg",
     "unreal_aset",

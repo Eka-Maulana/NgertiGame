@@ -87,6 +87,8 @@ def catat_gagal(pr, rel, sumber, bagian, ex=None):
     except OSError:
         b = b""
     jenis, ket = nilai_tak_dikenal(b[:64], b)
+    if jenis == "teks" and re.fullmatch(rb"[A-Za-z0-9+/=\r\n_-]{200,}", b[:4000].strip()):
+        jenis, ket = "terkunci", "isinya deretan huruf acak: disandikan pembuat game"
     if jenis not in ("terkunci", "kompres"):
         rusak = jenis == "kosong" or isinstance(ex, (zlib.error, struct.error, EOFError, IndexError, UnicodeDecodeError))
         jenis, ket = ("rusak", ket if jenis == "kosong" else "isinya terpotong atau tidak lengkap") if rusak else \

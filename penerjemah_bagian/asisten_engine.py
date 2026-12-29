@@ -1524,6 +1524,11 @@ def teks_sumber_vn(*a, **k):
 def _pola_engine_as(pr):
     """Pola kode game + kode dari resep Asisten (makro Twine, penanda GameMaker)."""
     s = {}
+    if pr.engine == "TWINE":
+        try:
+            tw_siapkan(pr)
+        except Exception:
+            catat_galat_diam()
     try:
         s = resep_set_game(pr) if pr.engine in ("TWINE", "GAMEMAKER") else {}
     except Exception:

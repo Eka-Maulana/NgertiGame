@@ -193,6 +193,10 @@ def _cek_saring(aturan, t, pola, engine):
     if aturan == "kode":
         if engine in ("TYRANO", "KIRIKIRI") and _RE_S_TJS.match(t):
             return True
+        if engine in ("TWINE", "TYRANO", "KIRIKIRI") and pola is not None and t[:1] in "[<(":
+            sisa = pola.sub(" ", t).strip()               # tag di baris cerita boleh berisi == atau +=: yang dinilai kalimatnya
+            if sisa and _RE_S_HURUF.search(sisa):
+                t = sisa
         m = _RE_S_ISI.match(t)
         if m and re.search(r"[.$\[\]_]|^[a-z]", m.group(1)) and not re.search(r"[。、！？!?「」『』（）…―～,]", m.group(1)):
             return True                                    # penugasan variabel: f.flag = 1, $a=2, 春香_好感度=3
