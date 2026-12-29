@@ -195,7 +195,8 @@ def rm2k_tebak_enc(contoh):
     for enc, wajar, ambang in (("cp932", r"[\u3041-\u30fe\u3001\u3002\u300c-\u300f\uff01\uff1f\u2026\u4e00-\u9fff]", 0.85), ("cp949", r"[\uac00-\ud7a3]", 0.7)):
         t, lolos = urai(enc)
         if lolos >= 0.9 and t and len(re.findall(wajar, t)) >= ambang * len(t):
-            if enc != "cp932" or len(re.findall(r"[\u3041-\u30fe]", t)) >= 0.08 * len(t):
+            if enc != "cp932" or len(re.findall(r"[\u3041-\u30fe]", t)) >= 0.08 * len(t) or \
+                    re.fullmatch(r"[\u3000-\u303f\uff01-\uff5e\u2026\u30fc\u30fb]+", t):         # rilis Inggris/Spanyol yang hanya memakai 「」 dan …
                 return enc
     dua = [x[k:k + 2] for x in contoh for k in _pasangan_tinggi(x)]
     if dua and urai("gbk")[1] >= 0.9 and sum(0xB0 <= d[0] <= 0xD7 or 0xA1 <= d[0] <= 0xA3 for d in dua) >= 0.75 * len(dua):

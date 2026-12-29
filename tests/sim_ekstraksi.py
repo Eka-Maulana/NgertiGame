@@ -22,7 +22,7 @@ def opsi(nama, bawaan=None):
     return sys.argv[sys.argv.index(nama) + 1] if nama in sys.argv else bawaan
 
 
-for _n in ("--repo", "--json", "--hanya", "--pekerja"):
+for _n in ("--repo", "--json", "--hanya", "--pekerja", "--bahasa"):
     if opsi(_n) in ARG:
         ARG.remove(opsi(_n))
 SINI = os.path.dirname(os.path.abspath(__file__))
@@ -62,6 +62,8 @@ def siapkan_app(kerja):
     P.SET["ai_pilah"] = False                             # tanpa kunci AI: yang diukur aturan aplikasinya sendiri
     P.SET["qa_sebelum_inject"] = False
     P.SET["asisten_mode"] = "otomatis" if "--asisten" in sys.argv else "mati"
+    if opsi("--bahasa"):
+        P.SET["bahasa_sumber"] = opsi("--bahasa")
     return P
 
 

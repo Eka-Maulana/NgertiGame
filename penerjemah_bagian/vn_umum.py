@@ -26,6 +26,8 @@ def teks_lain_vn(s):
         return False
     if ucapan_latin(s):
         return True
+    if not SET.get("asisten_bahasa_lain") and re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$|[{};=<>$|]|_\w", s.strip()):
+        return False                                # hanya karena bahasa sumbernya Inggris/Spanyol: tetap seketat teks_sumber_vn
     k = kuat_teks(re.sub(r"@[A-Za-z]\w*?\d+|@[A-Za-z]|%[A-Z]{1,2}|\\[A-Za-z]", " ", s))      # kode umum skrip VN
     return k == 2 or k == 1 and (" " in s.strip() or not s.isascii() or s.strip()[-1:] in ".!?")
 
@@ -45,7 +47,7 @@ RE_NAMA_LATIN = re.compile(r"(?:\?{2,4}|[A-Z\u00c0-\u00de][\w'’.\-]*(?: (?:[A-
 def aset_jp(s):
     """Nama aset atau pengenal yang memakai huruf Jepang ("立ち絵_春香", "背景/教室.png", "ＢＧＭ０１"), bukan teks ke pemain."""
     t = s.strip()
-    if not t or RE_VN_KALIMAT.search(t):
+    if not t or RE_VN_KALIMAT.search(t) or re.search(r"\\[A-Za-z](?![A-Za-z0-9_])|<[a-z]+>", t):      # kode baris \\n: teks, bukan jalur
         return False
     n = unicodedata.normalize("NFKC", t)
     return bool(RE_VN_BERKAS.search(n) or RE_VN_ASET.fullmatch(n))
