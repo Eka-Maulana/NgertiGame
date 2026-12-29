@@ -53,8 +53,7 @@ VN_TANPA_BUNGKUS = {"TWINE", "UNREAL", "GAMEMAKER"}      # tampilan HTML/mesin m
 
 
 def _lebar_vn(s, pola):
-    t = pola.sub("", s) if pola is not None else s
-    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in t)
+    return kolom_teks(pola.sub("", s) if pola is not None else s)
 
 
 def lebar_vn(entries, pola):

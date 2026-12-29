@@ -15,6 +15,7 @@ class AI:
         self.P, self.asli, self.tahu, self.salah = P, P.panggil_ai, {}, set()
         self.n = {"terjemah": 0, "cek": 0, "lain": 0, "uji": 0}
         self.ditandai = set()
+        self.kenal, self.kenal_n = set(), []
         self.nomor = {}
 
         def bangun(kolam, *_a, **_k):                            # kolam dibangun lagi tiap pengaturan berubah: tetap berisi model tiruan
@@ -57,7 +58,10 @@ class AI:
         if kw.get("hanya") and bar:                              # pengecek
             self.n["cek"] += 1
             inti = lambda x: re.sub(r"\W+", "", re.sub(r"\{\d+\}", "", x))
-            kenal = {inti(v) for v in self.tahu.values()}
+            for v in list(self.tahu.values())[len(self.kenal_n):]:      # hanya yang baru: game besar punya puluhan ribu kalimat
+                self.kenal_n.append(1)
+                self.kenal.add(inti(v))
+            kenal = self.kenal
             out = []
             for i, asli, tl in bar:
                 if inti(tl) not in kenal:

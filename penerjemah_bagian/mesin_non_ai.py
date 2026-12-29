@@ -1447,10 +1447,59 @@ _RE_ISTILAH = {}
 def istilah_cocok(a, teks):
     """Poin 10. Istilah Latin dicocokkan per kata utuh ('Ken' tidak cocok di 'Kenji'); istilah Jepang 1 huruf
     (剣, 炎) dilewati karena muncul di mana-mana."""
-    a = (a or "").strip()
-    if not a or (len(a) == 1 and JP.search(a)):
+    d = _ISTILAH_KECIL.get(a)
+    if d is None:
+        x = (a or "").strip()
+        kecil = x.lower()
+        d = _ISTILAH_KECIL[a] = (x if x and not (len(x) == 1 and JP.search(x)) else "", kecil if _huruf_ascii_saja(x) else "")
+    if not d[0]:
         return False
-    return pola_istilah(a).search(teks) is not None
+    if d[1]:                              # hampir semua istilah tidak ada di kalimat ini: cukup dicari sebagai potongan huruf kecil
+        k = teks_kecil(teks)
+        if k is not None and d[1] not in k:
+            return False
+    return pola_istilah(d[0]).search(teks) is not None
+
+
+_ISTILAH_KECIL = {}                       # istilah -> (rapi atau "" bila dilewati, huruf kecilnya atau "" bila tak bisa disaring)
+
+
+def _huruf_ascii_saja(x):
+    """Huruf besar/kecilnya hanya A-Z (Jepang, Korea, angka tidak punya huruf besar): pembandingan huruf kecil sama dengan re.I."""
+    y = re.sub(r"[ -~]", "", x)
+    return y.lower() == y.upper()
+
+
+_INDEKS_ISTILAH = {}                      # id daftar -> (salinan daftar, {2 huruf pertama: [nomor]}, [nomor yang selalu diperiksa])
+
+
+def istilah_mungkin(daftar, teks):
+    """Bagian daftar [(asli, terjemahan)] yang aslinya mungkin ada di teks, urutannya tetap. Cek mutu ribuan baris dengan ratusan
+    istilah (nama item/skill) dulu mencari setiap istilah di setiap baris."""
+    if not daftar or len(daftar) < 12:
+        return daftar or ()
+    k = teks_kecil(teks)
+    if k is None:
+        return daftar
+    ix = _INDEKS_ISTILAH.get(id(daftar))
+    if ix is None or ix[0] != daftar:
+        dua, selalu = {}, []
+        for i, (a, _t) in enumerate(daftar):
+            x = (a or "").strip()
+            if len(x) < 2 or not _huruf_ascii_saja(x):
+                selalu.append(i)
+            else:
+                dua.setdefault(x.lower()[:2], []).append((i, x.lower()))
+        if len(_INDEKS_ISTILAH) > 6:
+            _INDEKS_ISTILAH.clear()
+        ix = _INDEKS_ISTILAH[id(daftar)] = (list(daftar), dua, selalu)
+    dua, kena = ix[1], list(ix[2])
+    for h in {k[i:i + 2] for i in range(len(k) - 1)}:
+        for i, x in dua.get(h, ()):
+            if x in k:
+                kena.append(i)
+    kena.sort()
+    return [daftar[i] for i in kena]
 
 
 def pola_istilah(a, kurung=False):
@@ -1596,6 +1645,8 @@ _PASANG_TAG = (re.compile(r"(?i)<\s*(b|i|u|s|color|size|font|ruby|em|strong)\b[^
 def _imbang_tag(x):
     """Selisih tag buka/tutup per jenis (<b></b>, {i}{/i}, [color][/color])."""
     hasil = Counter()
+    if "<" not in x and "{" not in x and "[" not in x:
+        return {}
     for i in range(0, len(_PASANG_TAG), 2):
         for m in _PASANG_TAG[i].finditer(x):
             hasil[(i, m.group(1).lower())] += 1
@@ -1651,13 +1702,14 @@ def cek_mutu(e, istilah, pola, sjis=False):
             pass
     if len(vo) >= 15 and vt and vo[-1] in PUNK_AKHIR and (vt[-1].isalnum() or vt[-1] == ","):
         f.append("terpotong")
-    if ((re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", t) and not re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", o))
-            or re.search(r"^\s*\d+\s*\|", t, re.M)
+    io, it = _inti_teks(o), None
+    if (("<" in t and re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", t) and not re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", o))
+            or ("|" in t and re.search(r"^\s*\d+\s*\|", t, re.M))
             or ("|" in t and "|" not in o)                     # salinan format baris AI: 'nama | asli | terjemahan'
-            or (len(_inti_teks(o)) >= 12 and not JP.search(o) and _inti_teks(o) in _inti_teks(t)
-                and len(_inti_teks(t)) > len(_inti_teks(o)) * 1.3)      # teks asli ikut tersalin di terjemahan
+            or (len(io) >= 12 and not JP.search(o) and io in (it := _inti_teks(t))
+                and len(it) > len(io) * 1.3)      # teks asli ikut tersalin di terjemahan
             or re.match(r"(?i)\s*(berikut|terjemahan\s*:|translation\s*:|here is)", t)
-            or (re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
+            or ("{" in t and re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
         f.append("sisa_ai")
     if penolakan_ai(t, o) and e.get("sumber") not in ("manual", "mesin"):
         f.append("tolak")                                      # AI menolak & menulis alasannya sebagai terjemahan
@@ -1672,10 +1724,10 @@ def cek_mutu(e, istilah, pola, sjis=False):
         f.append("pesan_tempel")
     if e.get("sumber") == "mesin" and e.get("kind") in KIND_KALIMAT and any(
             tr == a and istilah_cocok(a, o) and not istilah_dipaksa(a, tr, o, e.get("kind")) and not padanan_istilah(a)
-            for a, tr in istilah):
+            for a, tr in istilah_mungkin(istilah, o)):
         f.append("istilah_label")
     n = 0
-    for a, tr in istilah:
+    for a, tr in istilah_mungkin(istilah, o):
         if tr.strip() and istilah_dipaksa(a, tr, o, e.get("kind")) and not istilah_cocok(tr, t) \
                 and tr.strip().lower() not in t.lower():
             f.append("istilah:" + a)

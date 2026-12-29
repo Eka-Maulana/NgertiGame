@@ -708,26 +708,32 @@ _AGAK_SEMPIT = set("trI()[]\"-1")
 _LEBAR = set("mwMW@%")
 
 
-def _em_latin(t, tabel=None):
+def _em_latin(t, tabel=None, n=0.0):
     """Perkiraan lebar teks dalam em pada huruf proporsional (huruf lebar/Jepang = 1 em). tabel: {huruf: em} dari
     font game (kag_tabel_font); huruf yang tidak ada di tabel memakai perkiraan."""
-    n = 0.0
     for c in t:
-        if tabel and c in tabel:
-            n += tabel[c]
-        elif unicodedata.east_asian_width(c) in "WF":
-            n += 1.0
-        elif c in _SEMPIT:
-            n += 0.3
-        elif c in _AGAK_SEMPIT:
-            n += 0.4
-        elif c in _LEBAR:
-            n += 0.85
-        elif c.isupper() or c.isdigit():
-            n += 0.62
-        else:
-            n += 0.53
+        w = tabel.get(c) if tabel else None
+        if w is None:
+            w = _EM_HURUF.get(c)
+            if w is None:
+                w = _EM_HURUF[c] = _em_huruf(c)
+        n += w
     return n
+
+
+_EM_HURUF = {}
+
+
+def _em_huruf(c):
+    if unicodedata.east_asian_width(c) in "WF":
+        return 1.0
+    if c in _SEMPIT:
+        return 0.3
+    if c in _AGAK_SEMPIT:
+        return 0.4
+    if c in _LEBAR:
+        return 0.85
+    return 0.62 if c.isupper() or c.isdigit() else 0.53
 
 
 def _baris_tampil_kag(teks):
@@ -803,7 +809,9 @@ def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None):
         return tl
     kepala, ekor = brs[:isi_i[0]], brs[isi_i[-1] + 1:]
     isi = " ".join(brs[i].strip() for i in isi_i)
-    isi = re.sub(r"\s*\[r\]\s*", " ", isi, flags=re.I).strip()
+    if "[" in isi:
+        isi = re.sub(r"\s*\[r\]\s*", " ", isi, flags=re.I)
+    isi = isi.strip()
     m = _RE_NAMA_KAG.match(isi)
     nama = m.group(0) if m else ""
     isi = isi[len(nama):]
@@ -811,14 +819,30 @@ def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None):
     if not kata:
         return tl
     baris, cur = [], ""
-    for k in kata:
-        cand = k if not cur else cur + " " + k
-        if cur and _em_latin(_RE_TAG_KAG.sub("", cand), tabel) > lebar_em:
-            baris.append(cur)
-            cur = k
-        else:
-            cur = cand
-    baris.append(cur)
+    polos = [_RE_TAG_KAG.sub("", k) for k in kata] if "[" in isi else kata
+    if "[" in isi and any("[" in k or "]" in k for k in polos):        # tag berisi spasi: diukur per calon baris utuh
+        for k in kata:
+            cand = k if not cur else cur + " " + k
+            if cur and _em_latin(_RE_TAG_KAG.sub("", cand), tabel) > lebar_em:
+                baris.append(cur)
+                cur = k
+            else:
+                cur = cand
+        baris.append(cur)
+    else:                                                              # lebar diteruskan per kata, tidak dihitung ulang dari awal baris
+        isi_baris, em = [], 0.0
+        for k, p in zip(kata, polos):
+            if isi_baris:
+                w = _em_latin(p, tabel, _em_latin(" ", tabel, em))
+                if w > lebar_em:
+                    baris.append(" ".join(isi_baris))
+                    isi_baris, em = [k], _em_latin(p, tabel)
+                else:
+                    isi_baris.append(k)
+                    em = w
+            else:
+                isi_baris, em = [k], _em_latin(p, tabel)
+        baris.append(" ".join(isi_baris))
     lama = _baris_tampil_kag(tl)
     if all(_em_latin(b, tabel) <= lebar_em for b in lama) and (not maks_baris or len(lama) <= maks_baris):
         return tl                                        # sudah muat apa adanya: pindah baris bawaan dibiarkan

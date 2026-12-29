@@ -1782,12 +1782,19 @@ _CIRI_TOLAK = (
 )
 
 
-def _ciri_penolakan(t, asli=None):
+for _n in ("_RE_TOLAK_KUAT", "_RE_TOLAK_AI", "_RE_TOLAK_LEMAH", "_RE_META", "_RE_KATA_TL", "_RE_META2", "_RE_INGKAR", "_RE_SENS_DESK", "_RE_META_SUMBER"):
+    globals()[_n] = PolaTersaring(globals()[_n])            # dijalankan di tiap terjemahan, hampir selalu tidak cocok
+del _n
+_CIRI_TOLAK = tuple((n, b, PolaTersaring(p)) for n, b, p in _CIRI_TOLAK)
+_CIRI_TOLAK_CEPAT = tuple(sorted(_CIRI_TOLAK[:4], key=lambda g: ("ai", "sens", "aksi", "teks").index(g[0])))
+
+
+def _ciri_penolakan(t, asli=None, kelompok=None):
     """{kelompok: bobot}. Dengan asli: kelompok hanya dibuang bila SEMUA kata yang cocok juga ada di kalimat asli
     (game berbahasa Inggris "She traced a line down his back" tidak membebaskan "yang satu ini aku skip ...")."""
     out = {}
     al = (asli or "").lower()
-    for nama, bobot, pola in _CIRI_TOLAK:
+    for nama, bobot, pola in kelompok or _CIRI_TOLAK:
         kena = [m.group(0).lower().strip() for m in pola.finditer(t or "")]
         kena = [k for k in kena if k]
         if not kena:
@@ -1798,6 +1805,18 @@ def _ciri_penolakan(t, asli=None):
             continue                        # aslinya memang bicara soal menerjemahkan
         out[nama] = bobot
     return out
+
+
+def _tolak_tiga_ciri(t, asli=None):
+    """Sama dengan 'sedikitnya 3 dari 4 kelompok besar (_CIRI_TOLAK) kena', syarat skor penolakan >= 5. Dihentikan begitu dua
+    kelompok tidak kena: terjemahan biasa selesai sesudah dua pola, bukan lima."""
+    luput = 0
+    for g in _CIRI_TOLAK_CEPAT:
+        if not (g[2].search(t or "") and _ciri_penolakan(t, asli, (g,))):
+            luput += 1
+            if luput > 1:
+                return False
+    return True
 
 
 def skor_penolakan(t, asli=""):
@@ -1864,9 +1883,9 @@ def baris_penolakan(t, asli=None):
             return True             # "isinya terlalu vulgar, gak bisa aku terjemahin", "owing to its explicit nature"
         if not k and "bahasa_asing_latin" in globals() and bahasa_asing_latin(t_utuh, asli_utuh):
             return True             # tujuan Indonesia/Inggris tapi isinya kalimat Spanyol yang bukan salinan asli
-        if not k and skor_penolakan(t, asli) >= 5:
+        if not k and _tolak_tiga_ciri(t, asli) and skor_penolakan(t, asli) >= 5:
             return True             # gabungan ciri: menunjuk teks + AI/aturan + tindakan + konten sensitif + maaf
-        if (not k and re.fullmatch(r"\s*(?:[\[【(（〔]\s*[^\]】)）〕\n]{1,60}?\s*[\]】)）〕]|(?:[—–]+|-{2,}|={2,}|\*{2,})\s*"
+        if (not k and t.lstrip()[:1] in "[【(（〔—–-=*" and re.fullmatch(r"\s*(?:[\[【(（〔]\s*[^\]】)）〕\n]{1,60}?\s*[\]】)）〕]|(?:[—–]+|-{2,}|={2,}|\*{2,})\s*"
                                    r"[^—–=*\n]{1,32}?\s*(?:[—–]+|-{2,}|={2,}|\*{2,}))\s*", t)
                 and not re.search(r"[\[【(（〔〈《［—–―─━＝=～〜*＊]|--", asli)
                 and (_ciri_penolakan(t) or _RE_KATA_TL.search(t) or len(t.strip()) <= 30)):
@@ -1889,11 +1908,11 @@ def baris_penolakan(t, asli=None):
             if _RE_LEWATI.match(t) or _RE_PENANDA.match(t) or _RE_CATATAN_TL.match(t):
                 return True
             return ((bool(_RE_TOLAK_AI.search(t)) and not _RE_TOLAK_AI.search(asli))
-                    or skor_penolakan(t, asli) >= 5)
+                    or _tolak_tiga_ciri(t, asli) and skor_penolakan(t, asli) >= 5)
         if k == 2:
             return not _RE_TOLAK_KUAT.search(asli)
         return not (_RE_TOLAK_KUAT.search(asli) or _RE_TOLAK_LEMAH.search(asli))
-    return bool(k) or skor_penolakan(t) >= 6
+    return bool(k) or _tolak_tiga_ciri(t) and skor_penolakan(t) >= 6
 
 
 def penolakan_ai(tl, asli):

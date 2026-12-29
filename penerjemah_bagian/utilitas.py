@@ -57,6 +57,174 @@ def baca_json_berkas(*a, **k):
         return json.load(f)
 
 
+# ---------- pola besar yang jarang cocok: disaring dulu dengan kata wajibnya ----------
+# Huruf yang disamakan re.I tetapi tidak oleh lower() (tabel khusus modul re), dan İ yang lower()-nya dua huruf.
+_RE_HURUF_ANEH = re.compile("[\u0130\xb5\u0131\u017f\u0345\u0390\u03b0\u03b2\u03b5\u03b8\u03b9\u03ba\u03bc\u03c0\u03c1\u03c2\u03c3\u03c6\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u212a"
+                            "\u0432\u0434\u043e\u0441\u0442\u044a\u0463\u1c80-\u1c88\u1e61\u1e9b\u1e9e\u1fbe\u1fd3\u1fe3\ua64b\ufb05\ufb06]", re.I)
+_TEKS_KECIL = [(None, None)]         # (teks terakhir, huruf kecilnya atau None bila memuat huruf aneh): teks yang sama ditanya puluhan kali
+
+
+def teks_kecil(t):
+    """t.lower(), atau None bila perbandingan huruf kecil tidak pasti sama dengan re.I."""
+    a = _TEKS_KECIL[0]
+    if a[0] is t:
+        return a[1]
+    k = None if not t.isascii() and _RE_HURUF_ANEH.search(t) else t.lower()
+    _TEKS_KECIL[0] = (t, k)
+    return k
+
+
+def _awal_pola(isi):
+    """Potongan huruf pembuka pohon pola: himpunan 'pasti diawali salah satu dari ini' ('' = tidak diketahui)."""
+    run = ""
+    for op, arg in isi:
+        nm = str(op)
+        if nm == "LITERAL":
+            run += chr(arg)
+        elif nm == "SUBPATTERN" and not arg[1] and not arg[2]:
+            return {run + x for x in _awal_pola(arg[3])}
+        elif nm == "BRANCH":
+            return {run + x for b in arg[1] for x in _awal_pola(b)}
+        else:
+            break
+    return {run}
+
+
+def _kata_wajib(isi, kecil):
+    """Potongan huruf yang pasti ada di setiap teks yang cocok dengan pohon pola ini: himpunan 'salah satu dari ini', atau None."""
+    calon, run, isi = [], "", list(isi)
+    for k, (op, arg) in enumerate(isi + [(None, None)]):
+        nm = str(op)
+        if nm == "LITERAL":
+            run += chr(arg)
+            continue
+        if run:
+            calon.append({run + x for x in _awal_pola(isi[k:k + 1])})        # "t(?:ranslat|l)" -> translat, tl
+            run = ""
+        if nm == "SUBPATTERN":
+            x = _kata_wajib(arg[3], kecil) if not arg[1] and not arg[2] else None
+        elif nm == "BRANCH":
+            bag = [_kata_wajib(b, kecil) for b in arg[1]]
+            x = None if any(b is None for b in bag) else set().union(*bag)
+        elif nm in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+            x = _kata_wajib(arg[2], kecil) if arg[0] >= 1 else None
+        elif nm == "ATOMIC_GROUP":
+            x = _kata_wajib(arg, kecil)
+        else:
+            x = None
+        if x:
+            calon.append(x)
+    if not calon:
+        return None
+    k = max(calon, key=lambda c: (min(min(map(len, c)), 4), -len(c)))        # potongan terpanjang, lalu yang pilihannya paling sedikit
+    return {x.lower() for x in k} if kecil else k
+
+
+def _cabang_pola(p):
+    """'a|b(c|d)|[|]' -> ['a', 'b(c|d)', '[|]']: pilihan di tingkat paling luar."""
+    out, dalam, awal, i, kelas = [], 0, 0, 0, False
+    while i < len(p):
+        c = p[i]
+        if c == "\\":
+            i += 2
+            continue
+        if kelas:
+            kelas = c != "]" or i == kelas_awal
+        elif c == "[":
+            kelas, kelas_awal = True, i + 1 + (p[i + 1:i + 2] == "^")
+        elif c == "(":
+            dalam += 1
+        elif c == ")":
+            dalam -= 1
+        elif c == "|" and not dalam:
+            out.append(p[awal:i])
+            awal = i + 1
+        i += 1
+    return out + [p[awal:]]
+
+
+class PolaTersaring:
+    """Pembungkus re.Pattern untuk pola panjang (puluhan pilihan kata) yang dijalankan di tiap baris. Tiap pilihan punya kata wajib;
+    yang katanya tidak ada di teks pasti tidak cocok, jadi hanya pilihan yang mungkin yang dijalankan (biasanya tidak satu pun).
+    Hasilnya sama persis dengan pola aslinya. Hanya untuk pola tanpa grup penangkap."""
+    __slots__ = ("pola", "pattern", "flags", "groups", "_kecil", "_kata", "_cabang", "_jadi")
+    MAKS_JADI = 60
+
+    def __init__(self, pola):
+        self.pola = pola
+        self.pattern, self.flags, self.groups = pola.pattern, pola.flags, pola.groups
+        self._kecil, self._kata = bool(pola.flags & re.I), None
+
+    def _siap(self):
+        try:
+            if self.groups:
+                raise ValueError
+            try:
+                from re import _parser as pr
+            except ImportError:
+                import sre_parse as pr
+            cb = _cabang_pola(self.pattern)
+            kata, selalu = {}, set()
+            for i, c in enumerate(cb):
+                k = _kata_wajib(pr.parse(c, self.flags), bool(self.flags & re.I))
+                if not k:
+                    selalu.add(i)
+                for x in k or ():
+                    kata.setdefault(x, set()).add(i)
+            self._cabang, self._jadi = cb, {}
+            self._kata = (tuple((x, frozenset(v)) for x, v in kata.items()), frozenset(selalu))
+        except Exception:                        # versi Python lain: jalankan pola seperti biasa
+            self._kata = ()
+        return self._kata
+
+    def untuk(self, t):
+        """Pola yang cukup dijalankan pada teks ini, atau None bila pasti tidak cocok."""
+        kata = self._kata if self._kata is not None else self._siap()
+        if not kata:
+            return self.pola
+        kecil = t
+        if self._kecil:
+            kecil = teks_kecil(t)
+            if kecil is None:
+                return self.pola
+        kena = kata[1]
+        for k, i in kata[0]:
+            if k in kecil:
+                kena = kena | i
+        if not kena:
+            return None
+        r = self._jadi.get(kena)
+        if r is None:
+            if len(self._jadi) >= self.MAKS_JADI or len(kena) == len(self._cabang):
+                return self.pola
+            r = self._jadi[kena] = re.compile("|".join(self._cabang[i] for i in sorted(kena)), self.flags)
+        return r
+
+    def search(self, t):
+        r = self.untuk(t)
+        return r and r.search(t)
+
+    def match(self, t):
+        r = self.untuk(t)
+        return r and r.match(t)
+
+    def fullmatch(self, t):
+        r = self.untuk(t)
+        return r and r.fullmatch(t)
+
+    def finditer(self, t):
+        r = self.untuk(t)
+        return r.finditer(t) if r else iter(())
+
+    def findall(self, t):
+        r = self.untuk(t)
+        return r.findall(t) if r else []
+
+    def sub(self, ganti, t):
+        r = self.untuk(t)
+        return r.sub(ganti, t) if r else t
+
+
 # ---------- inti native Rust (ngerti_core) lewat ctypes; tanpa pustaka -> jalur Python, hasil sama ----------
 class _IntiRust:
     FUNGSI = ("ng_xor", "ng_rgss_dekripsi", "ng_rgss_ekstrak", "ng_unity_pindai", "ng_zstd_buka", "ng_fastlz_buka",
@@ -537,9 +705,24 @@ def pulihkan(teks, daftar):
     return out, ok
 
 
+class _LebarHuruf(dict):
+    def __missing__(self, c):
+        n = self[c] = 2 if unicodedata.east_asian_width(c) in "WF" else 1
+        return n
+
+
+_LEBAR_HURUF = _LebarHuruf()
+_RE_ADA_KODE_RPGM = re.compile(r"[\\%#<]")          # semua kode KODE_RPGM berawalan salah satu huruf ini
+
+
+def kolom_teks(t):
+    """Lebar teks dalam kolom: huruf lebar (kanji/kana) = 2, lainnya = 1."""
+    return len(t) if t.isascii() else sum(map(_LEBAR_HURUF.__getitem__, t))
+
+
 def panjang_terlihat(s):
     """Lebar tampilan dalam kolom: huruf lebar (kanji/kana) = 2, huruf Latin = 1, kode kontrol = 0."""
-    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in KODE_RPGM.sub("", s))
+    return kolom_teks(KODE_RPGM.sub("", s) if _RE_ADA_KODE_RPGM.search(s) else s)
 
 
 # ---------- batas lebar teks UI (RPG Maker): menu, perintah, parameter, nama item/skill/aktor ----------
@@ -725,10 +908,26 @@ def bungkus(teks, lebar, satukan=None):
         teks = " ".join(b.strip() for b in teks.split("\n") if b.strip())      # satukan jadi satu paragraf, lalu isi tiap baris sampai batas
     else:
         teks = "\n".join(b.rstrip() for b in teks.split("\n") if b.strip())   # tanpa baris kosong / spasi di ujung (memicu baris ganda)
+    polos = ukur is panjang_terlihat and not _RE_ADA_KODE_RPGM.search(teks)      # tanpa kode: lebar baris = jumlah lebar katanya
     for baris in teks.split("\n"):
         if ukur(baris) <= lebar:
             hasil.append(baris)
             continue
+        if polos:
+            kata = [(k, kolom_teks(k)) for k in baris.split(" ")]
+            if all(n <= lebar for _k, n in kata):
+                cur, n_cur, isi = [], 0, False
+                for k, n in kata:
+                    if isi and n_cur + 1 + n > lebar:
+                        hasil.append(" ".join(cur))
+                        cur, n_cur, isi = [k], n, bool(k)
+                    elif isi:
+                        cur.append(k)
+                        n_cur += 1 + n
+                    else:
+                        cur, n_cur, isi = [k], n, bool(k)
+                hasil.append(" ".join(cur))
+                continue
         cur = ""
         for kata in baris.split(" "):
             while ukur(kata) > lebar and len(kata) > 1:          # satu kata lebih panjang dari satu baris penuh: potong per huruf

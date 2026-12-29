@@ -132,6 +132,7 @@ BAGIAN = (
     "asisten",
     "menu",
     "penjelajah",
+    "percepat",
 )
 
 
