@@ -1103,30 +1103,36 @@ def cek_kualitas(pr, paksa_ulang=False):
         kom = [c for c in kol.kombinasi if c["prov"] == prov and c["model"] == model]
         return not kom or all(c["id"] in kol.mati or c["key"] in kol.key_mati for c in kom)
 
+    sebab_gagal = {}                               # utas -> sebab model terakhirnya gagal (untuk pesan log)
+
+    def hukum(pid):
+        """Model gagal dipanggil: kuota harian habis -> dilepas; sibuk / limit per menit -> istirahat. Dipanggil dengan
+        kunci_st dan SEBELUM kunci antrean model dilepas: dulu sesudahnya, jadi di sela itu pekerja berikutnya masih
+        sempat mengirim permintaan yang pasti ditolak. -> sebab"""
+        if pid in habis:
+            return ""
+        if _habis_harian(pid):
+            habis.add(pid)
+            rehat.pop(pid, None)
+            return "kuota habis"
+        if rehat.get(pid, 0) > time.time():
+            return ""                              # pekerja lain sudah mengistirahatkannya: jangan dihukum dua kali
+        if n_rehat.get(pid, 0) >= CEK_REHAT_MAKS:
+            habis.add(pid)
+            rehat.pop(pid, None)
+            return "terus sibuk/dibatasi"
+        n_rehat[pid] = n_rehat.get(pid, 0) + 1
+        # batas per menit pulih dalam semenit: 60, 60, 90, 120, 150 dtk (dulu 60, 120, 180, 240, 300)
+        rehat[pid] = time.time() + float(SET.get("cek_rehat_detik", 60)) * max(1, n_rehat[pid] / 2)
+        return "sedang sibuk/dibatasi"
+
     def ganti(lama, gagal=True):
         """Pengecek 'lama' gagal: ikuti tabel peringkat yang disusun SEKALI di awal, tanpa menguji model lagi. Kuota
         harian habis -> dilepas; sibuk / limit per menit -> istirahat sebentar. Lalu (1) model berikutnya di tabel yang
         siap (AI utama dulu, lalu cadangan), (2) bila semuanya istirahat: menunggu yang paling cepat pulih. Dulu model
         lain diuji di tengah cek setiap kali semua pengecek istirahat, jadi kuota habis untuk menguji.
         -> pid atau None (semua model di tabel habis)."""
-        sebab = ""
-        with kunci_st:
-            if gagal and lama not in habis:
-                if _habis_harian(lama):
-                    habis.add(lama)
-                    rehat.pop(lama, None)
-                    sebab = "kuota habis"
-                elif rehat.get(lama, 0) > time.time():
-                    pass                          # pekerja lain sudah mengistirahatkannya: jangan dihukum dua kali
-                elif n_rehat.get(lama, 0) >= CEK_REHAT_MAKS:
-                    habis.add(lama)
-                    rehat.pop(lama, None)
-                    sebab = "terus sibuk/dibatasi"
-                else:
-                    n_rehat[lama] = n_rehat.get(lama, 0) + 1
-                    # batas per menit pulih dalam semenit: 60, 60, 90, 120, 150 dtk (dulu 60, 120, 180, 240, 300)
-                    rehat[lama] = time.time() + float(SET.get("cek_rehat_detik", 60)) * max(1, n_rehat[lama] / 2)
-                    sebab = "sedang sibuk/dibatasi"
+        sebab = sebab_gagal.pop(threading.get_ident(), "") if gagal else ""
 
         def kandidat():
             now = time.time()
@@ -1179,22 +1185,22 @@ def cek_kualitas(pr, paksa_ulang=False):
         def kirim():
             jalan[ini] = (pid, time.time())
             try:
-                return panggil_pengecek(pid, *a, **kw)
+                temuan, s_ = panggil_pengecek(pid, *a, **kw)
             finally:
                 jalan.pop(ini, None)
+            with kunci_st:
+                if s_ == "OK":
+                    n_rehat.pop(pid, None)             # sudah lancar lagi: hitungan sibuk dimulai dari nol
+                elif s_ != "BLOK":
+                    pernah_sibuk.add(pid)
+                    sebab_gagal[ini] = hukum(pid)
+            return temuan, s_
         if lok is None:
-            temuan, s_ = kirim()
-        else:
-            with lok:
-                if BERHENTI.is_set() or pid in habis or rehat.get(pid, 0) > time.time():
-                    return {}, "REHAT"
-                temuan, s_ = kirim()
-        with kunci_st:
-            if s_ == "OK":
-                n_rehat.pop(pid, None)                 # sudah lancar lagi: hitungan sibuk dimulai dari nol
-            elif s_ != "BLOK":
-                pernah_sibuk.add(pid)
-        return temuan, s_
+            return kirim()
+        with lok:
+            if BERHENTI.is_set() or pid in habis or rehat.get(pid, 0) > time.time():
+                return {}, "REHAT"
+            return kirim()
 
     def kerja_unit(kunci):
         pid = per_unit[kunci]

@@ -417,6 +417,14 @@ try:
     P.KOLAM = kolam(("G1", "gemini", "m1", "gemini-3.6-flash", 0), ("G1", "gemini", "m1", "gemini-3.8-flash", 1),
                     ("G1", "gemini", "m1", "gemini-3.5-flash", 2), ("G1", "gemini", "m1", "gemini-3-flash-preview", 3),
                     ("R1", "openrouter", "m2", "z-ai/glm-5.3:free", 2000))
+    # memeriksa kuota dibuat lambat: dulu model yang ditolak baru dicatat istirahat SETELAH kunci antreannya dilepas, jadi
+    # di sela itu pekerja lain ikut mengirim permintaan yang pasti ditolak (di mesin lambat 18 penolakan, bukan 10)
+    class _Lambat(list):
+        def __iter__(self):
+            if threading.current_thread() is not threading.main_thread():
+                time.sleep(0.02)
+            return super().__iter__()
+    P.KOLAM.kombinasi = _Lambat(P.KOLAM.kombinasi)
     P.CEK_UKURAN = 5
     for f_ in (P._file_cek(pr), P._file_uji(pr), P._file_awal(pr)):
         if os.path.exists(f_):
@@ -428,6 +436,7 @@ try:
         pid_ = next(iter(kw["hanya"])) if kw.get("hanya") else ""
         if not pid_:
             return ai_palsu(prompt, sistem, *a, **kw)
+        time.sleep(0.03)                                     # waktu jawab: pekerja lain sempat mengantre di model ini
         with kunci_c:
             if catat["sedang_uji"]:
                 catat["uji"].append(pid_)
