@@ -219,6 +219,16 @@ def kuantisasi_png(src, keluar, faktor, catat=None):
         return False
 
 
+def _warna_sedikit(src):
+    """Gambar datar (seni piksel, menu): paling banyak 256 warna walau PNG-nya tidak berpalet."""
+    try:
+        from PIL import Image
+        with Image.open(src) as im:
+            return im.mode in ("RGB", "RGBA") and im.getcolors(256) is not None
+    except Exception:
+        return False
+
+
 def _kepala_png(src):
     """-> (bit per kanal, jenis warna, bergerak) dari kepala PNG, atau None bila bukan PNG."""
     try:
@@ -464,6 +474,8 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
         if kepala and kepala[2]:
             return None, "gambar bergerak"       # dikompres = tinggal satu gambar
         cukup = ukuran * (1 - KOMPRES_MIN_UNTUNG)
+        if webp and faktor and ukuran > KOMPRES_WEBP_MIN and _warna_sedikit(src) and png_tanpa_rugi(src, keluar):
+            return keluar, ""                    # berpalet persis: tepi tajam tidak perlu jadi WebP yang memburamkannya
         if webp and faktor and ukuran > KOMPRES_WEBP_MIN:
             kw = keluar + ".webp"
             if webp_png(src, kw, faktor):

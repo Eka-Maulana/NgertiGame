@@ -153,6 +153,13 @@ for s in (9.0, -1.0):                                            # terlalu beda 
     selisih[0] = s
     o, k = P.kompres_satu(foto, ".png", "sedang", {}, R, webp=True)
     assert k != "webp" and (o is None or open(o, "rb").read(4) != b"RIFF")
+selisih[0] = 1.2
+piksel = jl("webp", "piksel.png")                                # seni piksel sedikit warna: tetap PNG, persis sama
+Image.frombytes("RGB", (300, 300), random.randbytes(270000)).quantize(50).convert("RGB").resize((900, 900), Image.Resampling.NEAREST).save(piksel, compress_level=1)
+assert os.path.getsize(piksel) > P.KOMPRES_WEBP_MIN
+o, k = P.kompres_satu(piksel, ".png", "kuat", {}, R, webp=True)
+with Image.open(piksel) as x, Image.open(o) as y:
+    assert k == "" and y.format == "PNG" and x.convert("RGB").tobytes() == y.convert("RGB").tobytes()
 os.environ["PENERJEMAH_TES"] = "1"
 features.check, WebPImagePlugin.SUPPORTED = cek_asli, True
 del sys.modules["java"]
