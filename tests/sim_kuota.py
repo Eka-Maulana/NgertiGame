@@ -96,10 +96,10 @@ class Server:
     def tahap(self, sistem, prompt):
         if "TERJEMAHKAN:" in prompt:
             return "terjemah"
+        if "MEMOLES" in sistem:
+            return "poles"
         if re.search(r"^\d+ \| .*? \| .*? \| ", prompt, re.M) and "temuan" in (sistem + prompt):
             return "cek"
-        if "perbaikan" in (sistem + prompt).lower() and "poles" in (sistem + prompt).lower():
-            return "poles"
         return "lain"
 
     def post(self, url, json=None, headers=None, timeout=None, **kw):
@@ -210,6 +210,8 @@ SKENARIO = {
     "sensitif_satu": {"sensitif": lambda p, th, pv, m: _sens(p, th, pv, m) and "glm-4.5" not in m},      # hanya satu model paling belakang yang mau
     "sensitif_baris": {"sensitif": lambda p, th, pv, m: _sens(p, th, pv, m) and (pv == "gemini" or any(      # tiap (model, baris) tetap: 15% mau
         zlib.crc32(f"{m}{b}".encode()) % 100 >= 15 for b in re.findall(r"第(\d+)夜の密会", _bagian(p, th))))},
+    "sensitif_poles": {"sensitif": lambda p, th, pv, m: th == "poles" and "密会" in p},
+    "sensitif_cek": {"sensitif": lambda p, th, pv, m: th == "cek" and "密会" in p},
     "sibuk": {"galat": lambda pv, m, t, n, th: 503 if pv == "gemini" and n % 3 else 0},
     "sibuk_total": {"galat": lambda pv, m, t, n, th: 503},
     "kosong_total": {"galat": lambda pv, m, t, n, th: "KOSONG"},
@@ -266,6 +268,7 @@ def jalan(nama):
                  analisis_awal="otomatis", qa_sebelum_inject=False)
     P.SET["mode_mesin"] = "ai"                                     # mesin Google/DeepL memakai internet: dimatikan di simulasi
     P.SET["mesin_saat_tolak"] = False
+    P.MODE_LANJUT[0] = True
     sv = P._http = Server(P, ai, SKENARIO[nama])
     log = io.StringIO()
     galat = ""
@@ -275,7 +278,7 @@ def jalan(nama):
         P.aksi_ekstrak(pr)
         for th in opsi("--tahap", "2").split("+"):
             try:
-                P.jalankan_pilihan(pr, th) if th != "qc" else P.jalankan_qc(pr)
+                {"qc": P.jalankan_qc, "poles": P.poles_terjemahan}[th](pr) if th in ("qc", "poles") else P.jalankan_pilihan(pr, th)
             except (Exception, KeyboardInterrupt) as ex:
                 import traceback
                 galat = traceback.format_exc()[-1200:]

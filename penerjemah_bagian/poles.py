@@ -432,7 +432,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
     tandai_lain(es, pola)
     sjis = getattr(pr, "engine", "") in MESIN_SJIS
     mutu = lambda i, t: kode_mutu_teks(es[i], t, ist, pola, sjis)
-    gagal, n_dipoles = 0, 0
+    gagal, n_dipoles, n_tolak = 0, 0, 0
     per_jenis = Counter()
     BERHENTI.clear()
     prog = Progres("Memoles", len(todo), sum(len(p) for p in todo))
@@ -495,7 +495,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         antre, putaran = list(todo), 0
         while antre:
             futs = [ex.submit(kerja, p) for p in antre]
-            ulang, habis = [], False
+            ulang, habis, belah = [], False, False
             while futs:                                   # menunggu bertahap: Hentikan langsung terasa
                 selesai_f, futs = wait(futs, timeout=0.5)
                 for f in selesai_f:
@@ -504,6 +504,13 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
                         habis = habis or s == "HABIS"
                         if s == "BLOK" and len(pot) > 4:  # kebesaran/diblok: belah dua, kirim lagi
                             ulang += [pot[:len(pot) // 2], pot[len(pot) // 2:]]
+                            belah = True
+                        elif s == "BLOK":
+                            # beberapa baris ini ditolak AI: dicatat selesai (tetap memakai terjemahannya). Dulu dikirim
+                            # lagi tiap putaran dan tiap Poles dijalankan, jadi progres tidak pernah sampai 100%
+                            terapkan(pot, {})
+                            n_tolak += len(pot)
+                            prog.tambah(ok=len(pot))
                         else:
                             ulang.append(pot)
                         continue
@@ -512,7 +519,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
                 simpan()
                 if BERHENTI.is_set():
                     raise KeyboardInterrupt
-            putaran += 1
+            putaran += 0 if belah else 1               # memisahkan baris yang ditolak bukan percobaan ulang
             # permintaan yang gagal dicoba lagi di proses yang sama (dulu harus menjalankan Poles berkali-kali);
             # berhenti bila semua model memang habis kuota (HABIS) atau sudah 3 putaran
             if not ulang or putaran >= 3 or habis:
@@ -530,6 +537,8 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         simpan_t[1] = True
         simpan(paksa=True)
     total_sudah = sum(1 for i in ids if sudah(i))
+    if n_tolak:
+        print(f"[Info] {n_tolak} baris dilewati karena AI menolak memoles isinya; terjemahannya tetap dipakai.")
     if gagal:
         print(f"[!] {gagal} dari {len(todo)} permintaan Poles tidak mendapat balasan: semua model AI sedang habis kuota "
               "atau dibatasi. Jalankan Cek AI untuk melihat model yang siap, lalu coba lagi nanti; bagian yang sudah "
