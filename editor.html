@@ -1461,21 +1461,44 @@ function emLatin(t){var n=0,p=infoPv(),tb=p&&p.tabel;Array.from(String(t)).forEa
 function tetapKag(b){return RE_TETAP_KAG.test(b.replace(RE_TAG_KAG,""))}
 function isiKag(t){return t.split("\n").filter(function(b){return !tetapKag(b)}).join("").trim()}
 function barisTampilKag(t){return isiKag(t).replace(RE_NAMA_KAG,"").split(/\[r\]/i).map(function(x){return x.replace(RE_TAG_KAG,"")})}
-function bungkusKag(tl,lebar,maks,pisah){
+var RE_PISAH_KAG=/((?:\[[ \t]*(?:p|pg|np|pcm|cm|er|ct)(?:\s[^\[\]]*)?\]\s*)+)/i,RE_KATA_KAG=/(?:\[[^\[\]\n]*\]|[^ ])+/g;
+var RE_KALIMAT_KAG=/[.!?…。！？♪]['"”’」』)）]*$/,RE_ANAK_KAG=/[,;:、，—]['"”’」』)）]*$/;
+function halTampilKag(t){var h=isiKag(t).replace(RE_NAMA_KAG,"").split(RE_PISAH_KAG).filter(function(x,i){return i%2===0}).map(function(x){
+  return x.split(/\[r\]/i).map(function(y){return y.replace(RE_TAG_KAG,"")})}).filter(function(x){return x.some(function(b){return b.trim()})});return h.length?h:[[""]]}
+function barisKag(kata,em,sp,lebar){var b=[],cur=[],n=0;kata.forEach(function(k,i){var w=em[i];
+  if(cur.length&&n+sp+w>lebar){b.push(cur.join(" "));cur=[k];n=w}else{n=cur.length?n+sp+w:w;cur.push(k)}});if(cur.length) b.push(cur.join(" "));return b}
+// cermin _kag_halaman(): sisa sedikit ditampung dengan baris lebih lebar; selebihnya dibagi seimbang di akhir kalimat
+function bagiHalKag(kata,lebar,maks,longgar){
+  var em=kata.map(function(k){return emLatin(k.replace(RE_TAG_KAG,""))}),sp=emLatin(" "),b=barisKag(kata,em,sp,lebar),out=[];
+  if(!maks||b.length<=maks) return [b];
+  if(longgar>1){var b2=barisKag(kata,em,sp,lebar*longgar);if(b2.length<=maks) return [b2]}
+  while(b.length>maks){
+    var n=Math.ceil(b.length/maks),penuh=0,pilih,biaya=null;b.slice(0,maks).forEach(function(x){penuh+=x.match(RE_KATA_KAG).length});pilih=penuh;
+    for(var c=1;c<=penuh;c++){
+      if(barisKag(kata.slice(c),em.slice(c),sp,lebar).length>(n-1)*maks) continue;
+      var k=kata[c-1].replace(RE_TAG_KAG,""),z=Math.abs(c/kata.length-1/n)-(RE_KALIMAT_KAG.test(k)?0.3:RE_ANAK_KAG.test(k)?0.12:0);
+      if(biaya===null||z<biaya){pilih=c;biaya=z}}
+    out.push(barisKag(kata.slice(0,pilih),em.slice(0,pilih),sp,lebar));kata=kata.slice(pilih);em=em.slice(pilih);b=barisKag(kata,em,sp,lebar)}
+  return out.concat([b]);
+}
+function patahJanggalKag(h,lebar){for(var i=0;i+1<h.length;i++){var a=h[i].trim(),b=h[i+1].trim();
+  if(a&&b&&/^\p{Ll}/u.test(b)&&!RE_KALIMAT_KAG.test(a)&&!RE_ANAK_KAG.test(a)&&emLatin(a+" "+b.split(" ")[0])<lebar*0.6) return true}return false}
+function bungkusKag(tl,lebar,maks,pisah,longgar){
   var brs=tl.split("\n"),tetap=brs.map(tetapKag),isi=[];tetap.forEach(function(x,i){if(!x) isi.push(i)});
   if(!isi.length) return tl;for(var i=isi[0];i<=isi[isi.length-1];i++) if(tetap[i]) return tl;
   var kepala=brs.slice(0,isi[0]),ekor=brs.slice(isi[isi.length-1]+1);
   var teks=isi.map(function(i){return brs[i].trim()}).join(" ").replace(/\s*\[r\]\s*/gi," ").trim();
-  var m=RE_NAMA_KAG.exec(teks),nama=m?m[0]:"";teks=teks.slice(nama.length);
-  var kata=teks.split(" ").filter(Boolean);if(!kata.length) return tl;
-  var baris=[],cur="";
-  kata.forEach(function(k){var c=cur?cur+" "+k:k;if(cur&&emLatin(c.replace(RE_TAG_KAG,""))>lebar){baris.push(cur);cur=k}else cur=c});
-  baris.push(cur);
-  var lama=barisTampilKag(tl);
-  if(lama.every(function(b){return emLatin(b)<=lebar})&&(!maks||lama.length<=maks)) return tl;
-  var hal=[baris];
-  if(maks&&pisah&&baris.length>maks){hal=[];for(var j=0;j<baris.length;j+=maks) hal.push(baris.slice(j,j+maks))}
-  return kepala.concat([nama+hal.map(function(h){return h.join("[r]\n")}).join(pisah+"\n")]).concat(ekor).join("\n");
+  var m=RE_NAMA_KAG.exec(teks),nama=m?m[0]:"";teks=teks.slice(nama.length);if(!teks.trim()) return tl;
+  if(halTampilKag(tl).every(function(h){return (!maks||h.length<=maks)&&h.every(function(b){return emLatin(b)<=lebar})&&!patahJanggalKag(h,lebar)})) return tl;
+  function sambung(a,b){return a+(/^[*;@]/.test(b)?"":"\n")+b}
+  var bagian=teks.split(RE_PISAH_KAG),jadi="";
+  for(var n=0;n<bagian.length;n+=2){
+    var kata=bagian[n].match(RE_KATA_KAG);
+    if(kata){var t="";bagiHalKag(kata,lebar,pisah?maks:0,longgar||1).forEach(function(h,i){h.forEach(function(b,k){t=!(i||k)?b:sambung(t+(k?"[r]":pisah),b)})});
+      jadi=jadi.replace(RE_TAG_KAG,"").trim()?sambung(jadi,t):jadi+t}
+    if(n+1<bagian.length) jadi+=bagian[n+1].trim();
+  }
+  return kepala.concat([nama+jadi]).concat(ekor).join("\n");
 }
 // teks hasil bungkus -> halaman berisi baris yang tampil (tag disembunyikan, nama 【…】 terpisah)
 function halamanKag(t){var isi=isiKag(t).replace(RE_NAMA_KAG,""),pv=infoPv();
@@ -1502,7 +1525,7 @@ function susunPratinjau(e,t){
     var m=RE_NAMA_KAG.exec(isiKag(t)),nm=m?m[0].slice(1,-1):"";
     if(p.mati) return {gaya:"kag",dialog:true,lebar:0,kotak:halamanKag(t),nama:nm,ket:' · bungkus baris dimatikan di Pengaturan'};
     if(!p.lebar_em) return {gaya:"kag",dialog:true,lebar:0,kotak:halamanKag(t),nama:nm,ket:' · contoh dialog asli kurang untuk mengukur kotak'};
-    return {gaya:"kag",dialog:true,lebar:p.lebar_em,maks:p.baris,kotak:halamanKag(bungkusKag(t,p.lebar_em,p.baris,p.pisah)),nama:nm,
+    return {gaya:"kag",dialog:true,lebar:p.lebar_em,maks:p.baris,kotak:halamanKag(bungkusKag(t,p.lebar_em,p.baris,p.pisah,p.longgar)),nama:nm,
       ket:' · lebar ±'+(Math.round(p.lebar_em*10)/10)+' huruf lebar, '+p.baris+' baris per halaman'+(p.font?', lebar huruf dari font '+p.font:'')+(p.pisah?'':'; game tidak memecah halaman di tengah teks')};
   }
   if(g==="rpgm"&&dialog&&!/\/scroll$/.test(e.path||"")){

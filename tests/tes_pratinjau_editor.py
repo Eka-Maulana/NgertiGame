@@ -52,11 +52,17 @@ kag = [{"file": "data/scenario/bab1.ks", "path": f"L{i}", "kind": "dialog",
                     "together?[r]\nLet us decide it" + " soon" * (i % 4) + ".[p][cm]"} for i in range(30)]
 info_kag = P.info_pratinjau(types.SimpleNamespace(engine="KIRIKIRI", kerja=R), {"engine": "KIRIKIRI", "entries": kag})
 uk = P.kag_ukuran_kotak(kag)
-assert info_kag == {"gaya": "kag", "lebar_em": round(uk[0] * 0.9, 2), "baris": uk[1], "pisah": "[p][cm]"}, info_kag
+assert info_kag == {"gaya": "kag", "lebar_em": round(uk[0] * 0.9, 2), "baris": uk[1], "pisah": "[p][cm]", "longgar": 1.1}, info_kag
 TL_KAG = ["【春香】Selamat pagi senpai! Cuaca hari ini benar-benar cerah sekali, bagaimana kalau sepulang sekolah kita "
           "pergi jalan-jalan ke taman kota bersama teman-teman dan makan es krim di kedai dekat stasiun?[p][cm]",
           "【春香】Pagi, senpai![p][cm]",
-          "Baris pertama yang cukup pendek.[r]\nBaris kedua juga pendek.[p][cm]"]
+          "Baris pertama yang cukup pendek.[r]\nBaris kedua juga pendek.[p][cm]",
+          # tag halaman di tengah kalimat, sisa satu kata, patah janggal dari AI, tag berspasi, dan *aksi*
+          "Sudah cukup.[r]\nBukan hanya satu[p][cm] kali dua atau tiga kali saja, aku bahkan terus begitu sampai sore hari tiba.[p][cm]",
+          "satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas tiga belas empat belas lima belas "
+          "enam belas tujuh belas delapan belas.[p][cm]",
+          "kali[r]\ndua atau tiga kali.[p][cm]",
+          "Ini kalimat dengan tanda [hati tx=merah kecil] di tengah dan [hati tx=biru besar sekali] lagi di sini *menghela napas* lalu pergi jauh.[p][cm]"]
 
 
 def hal_kag(t):
@@ -69,8 +75,8 @@ def hal_kag(t):
     return hal
 
 
-harap_kag = [hal_kag(P.kag_bungkus_teks(tl, info_kag["lebar_em"], info_kag["baris"], info_kag["pisah"])) for tl in TL_KAG]
-assert len(harap_kag[0]) == 2 and len(harap_kag[0][0]) == info_kag["baris"] and harap_kag[1] == [["Pagi, senpai!"]] and harap_kag[2] == [["Baris pertama yang cukup pendek.", "Baris kedua juga pendek."]], harap_kag
+harap_kag = [hal_kag(P.kag_bungkus_teks(tl, info_kag["lebar_em"], info_kag["baris"], info_kag["pisah"], None, info_kag["longgar"])) for tl in TL_KAG]
+assert len(harap_kag[0]) == 2 and max(map(len, harap_kag[0])) <= info_kag["baris"] and harap_kag[1] == [["Pagi, senpai!"]] and harap_kag[2] == [["Baris pertama yang cukup pendek.", "Baris kedua juga pendek."]], harap_kag
 # KiriKiri dengan font sendiri: lebar huruf diukur dari font (di .xp3), Inject & editor memakai tabel yang sama
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 info_kagf = None
@@ -88,7 +94,7 @@ if os.path.exists(FONT):
     uk_f = P.kag_ukuran_kotak(kag, fnt["tabel"])
     assert info_kagf["lebar_em"] == round(uk_f[0] * 0.95, 2), (info_kagf, uk_f)
     harap_kagf = [hal_kag(P.kag_bungkus_teks(tl, info_kagf["lebar_em"], info_kagf["baris"], info_kagf["pisah"],
-                                             info_kagf["tabel"])) for tl in TL_KAG]
+                                             info_kagf["tabel"], info_kagf["longgar"])) for tl in TL_KAG]
     assert harap_kagf[0] != harap_kag[0], "font rata harus membungkus berbeda dari perkiraan proporsional"
     ek, ik = P.kag_bungkus([dict(kag[0], translation=TL_KAG[0])] + kag[1:], {}, prk)
     assert ik["font"] == "mono.ttf" and ek[0]["_kag_bungkus"][3] == fnt["tabel"], ik
