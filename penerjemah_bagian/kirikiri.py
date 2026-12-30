@@ -812,77 +812,180 @@ def _teks_mentah_kag(raw):
     return raw[len(bom):].decode(enc, errors="replace")
 
 
-def kag_kotak_skrip(pr):
-    """Lebar isi kotak pesan dalam em (ukuran huruf) dari [position layer=message0 width= marginl= marginr=] di skrip .ks
-    dan ukuran huruf ([deffont size=] / Config.tjs defaultFontSize), atau None. Bila ada beberapa [position], yang paling
-    sempit dipakai: layar penuh (NVL) biasanya lebih lebar dari kotak dialog biasa."""
-    teks, eks = [], (".ks",) + eks_ks_lain()             # + akhiran skrip lain yang dikenali Asisten untuk game ini
-    d = os.path.join(pr.kerja, "xp3")
-    for r, ds, fs in os.walk(pr.root):                   # skrip lepas (game yang sudah dibongkar)
+def _hitung_tjs(expr, nilai):
+    """Ekspresi angka sederhana di Config.tjs ('640 - 32', 'scWidth - 32') -> int atau None."""
+    import ast, operator as op
+    ops = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul, ast.FloorDiv: op.floordiv, ast.Div: op.truediv}
+
+    def ev(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return n.value
+        if isinstance(n, ast.Name) and n.id in nilai:
+            return nilai[n.id]
+        if isinstance(n, ast.BinOp) and type(n.op) in ops:
+            return ops[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub):
+            return -ev(n.operand)
+        raise ValueError(expr)
+    try:
+        return int(ev(ast.parse(expr.strip(), mode="eval").body))
+    except Exception:
+        return None
+
+
+def _lebar_gambar(data):
+    """Lebar gambar PNG / BMP / TLG5 / TLG6 (juga TLG0 pembungkus) dari kepalanya, atau None."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        return struct.unpack(">I", data[16:20])[0]
+    if data[:2] == b"BM" and len(data) >= 22:
+        return abs(struct.unpack("<i", data[18:22])[0])
+    if data[:11] == b"TLG0.0\x00sds\x1a":
+        data = data[15:]
+    if data[:11] == b"TLG5.0\x00raw\x1a" and len(data) >= 16:
+        return struct.unpack("<I", data[12:16])[0]
+    if data[:11] == b"TLG6.0\x00raw\x1a" and len(data) >= 19:
+        return struct.unpack("<I", data[15:19])[0]
+    return None
+
+
+def _berkas_kag(pr, cocok):
+    """Berkas game (lepas, lalu di arsip .xp3 yang tidak terkunci; yang dimuat belakangan menang) yang namanya
+    dipilih cocok(nama_kecil) -> {nama_kecil: pembaca}."""
+    out = {}
+    for r, ds, fs in os.walk(pr.root):
         ds[:] = [x for x in ds if not x.startswith(("_", "."))]
-        teks += [os.path.join(r, f) for f in fs if f.lower().endswith(eks)]
+        for f in fs:
+            if cocok(f.lower()):
+                out.setdefault(f.lower(), lambda p=os.path.join(r, f): _baca(p, "rb"))
+    try:
+        xp3 = sorted((f for f in os.listdir(pr.root) if f.lower().endswith(".xp3")), key=_urut_xp3)
+    except OSError:
+        xp3 = []
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()} if hasattr(pr, "daftar_dibuat") else set()
+    for f in xp3:
+        p = os.path.join(pr.root, f)
+        if os.path.abspath(p) in dibuat:
+            continue
+        try:
+            with open(p, "rb") as fh:
+                for nama, (segs, prot) in xp3_indeks(fh).items():
+                    n = nama.lower().split("/")[-1]
+                    if cocok(n) and not prot:
+                        def baca(p=p, segs=segs):
+                            with open(p, "rb") as g:
+                                return xp3_baca(g, segs)
+                        out[n] = baca
+        except Exception:
+            continue
+    return out
+
+
+def kag_kotak_game(pr):
+    """Lebar isi kotak pesan dibaca dari game, seperti pembaca kotak RPG Maker: Config.tjs (ml/mw, marginL/marginR,
+    frameGraphic, defaultFontSize) lalu [position layer=message0 width=/frame= marginl= marginr=] di skrip .ks, dan
+    ukuran huruf [deffont size=]. -> {"calon": [(lebar_em, sumber)], "huruf": px} atau {"calon": [], "alasan": ...}."""
+    ks = []
+    d = os.path.join(pr.kerja, "xp3")
+    for r, ds, fs in os.walk(pr.root):
+        ds[:] = [x for x in ds if not x.startswith(("_", "."))]
+        ks += [os.path.join(r, f) for f in fs if f.lower().endswith(".ks")]
     for r, _, fs in os.walk(d) if os.path.isdir(d) else ():
-        teks += [os.path.join(r, f) for f in fs if f.lower().endswith(eks)]
-    lebar, ukuran = [], None
-    for p in teks[:600]:
+        ks += [os.path.join(r, f) for f in fs if f.lower().endswith(".ks")]
+    cfg, nilai = {}, {}
+    for n, baca in _berkas_kag(pr, lambda n: n == "config.tjs").items():
+        try:
+            t = _teks_mentah_kag(baca())
+        except Exception:
+            continue
+        for m in re.finditer(r"^\s*;\s*(\w+)\s*=\s*([^;\n]+);", t, re.M):
+            cfg.setdefault(m.group(1), m.group(2).strip())
+    for k in ("scWidth", "scHeight", "ml", "mw", "marginL", "marginR", "defaultFontSize"):
+        if k in cfg:
+            v = _hitung_tjs(cfg[k], nilai)
+            if v is not None:
+                nilai[k] = v
+    gambar = {}
+
+    def lebar_frame(nama):
+        nama = nama.strip("\"'").lower()
+        if not nama:
+            return None
+        if not gambar:
+            gambar.update(_berkas_kag(pr, lambda n: n.endswith((".png", ".tlg", ".bmp"))))
+        for ek in ("", ".png", ".tlg", ".bmp"):
+            if nama + ek in gambar:
+                try:
+                    return _lebar_gambar(gambar[nama + ek]()[:64])
+                except Exception:
+                    return None
+        return None
+    posisi, ukuran = [], None
+    for p in ks[:600]:
         try:
             t = _teks_mentah_kag(_baca(p, "rb"))
         except Exception:
             continue
         for m in _RE_POSISI_KAG.finditer(t):
             a = {k.lower(): v for k, v in _RE_ATR_KAG.findall(m.group(1) or m.group(2) or "")}
-            if a.get("layer", "message0").lower() in ("message0", "message") and "width" in a:
-                try:
-                    lebar.append(int(float(a["width"])) - int(float(a.get("marginl", 0) or 0))
-                                 - int(float(a.get("marginr", 0) or 0)))
-                except ValueError:
-                    pass
+            if a.get("layer", "message0").lower() in ("message0", "message") and ("width" in a or "frame" in a):
+                posisi.append((a, os.path.basename(p)))
         m = re.search(r"\[deffont\b[^\]]*\bsize\s*=\s*[\"']?(\d+)", t, re.I)
         if m and not ukuran:
             ukuran = int(m.group(1))
-    if not lebar:
-        return None
-    if not ukuran:                                       # Config.tjs: lepas, atau di arsip .xp3 (yang tidak terkunci)
-        cfg = []
-        for r, ds, fs in os.walk(pr.root):
-            ds[:] = [x for x in ds if not x.startswith(("_", "."))]
-            cfg += [lambda p=os.path.join(r, f): _baca(p, "rb") for f in fs if f.lower() == "config.tjs"]
-        for f in kiri_exe_berisi(pr.root) + sorted(x for x in os.listdir(pr.root) if x.lower().endswith(".xp3")):
-            try:
-                with open(os.path.join(pr.root, f), "rb") as fh:
-                    for nama, (segs, prot) in xp3_indeks(fh).items():
-                        if nama.lower().split("/")[-1] == "config.tjs" and not prot:
-                            def baca(p=os.path.join(pr.root, f), segs=segs):
-                                with open(p, "rb") as g:
-                                    return xp3_baca(g, segs)
-                            cfg.append(baca)
-            except Exception:
-                continue
-        for baca in cfg:
-            try:
-                m = re.search(r"^\s*;\s*defaultFontSize\s*=\s*(\d+)", _teks_mentah_kag(baca()), re.M)
-            except Exception:
-                continue
-            if m:
-                ukuran = int(m.group(1))
-                break
-    lebar = [w for w in lebar if ukuran and w > ukuran * 8]
-    return round(min(lebar) / float(ukuran), 2) if lebar else None
+    ukuran = ukuran or nilai.get("defaultFontSize") or 24          # 24 = bawaan KAG3
+    ml_, mr_ = nilai.get("marginL", 8), nilai.get("marginR", 8)
+    calon = []
+    if "mw" in nilai:
+        calon.append((nilai["mw"] - ml_ - mr_, "Config.tjs (mw, marginL/marginR)"))
+    elif cfg.get("frameGraphic"):
+        w = lebar_frame(cfg["frameGraphic"])
+        if w:
+            calon.append((w - ml_ - mr_, "Config.tjs (gambar frameGraphic)"))
+    for a, f in posisi:
+        try:
+            w = int(float(a["width"])) if "width" in a else lebar_frame(a.get("frame", ""))
+            if w:
+                calon.append((w - int(float(a.get("marginl", ml_) or 0)) - int(float(a.get("marginr", mr_) or 0)),
+                              f"[position] di {f}"))
+        except ValueError:
+            pass
+    calon = [(round(w / float(ukuran), 2), s_) for w, s_ in calon if w > ukuran * 8]
+    if not calon:
+        return {"calon": [], "huruf": ukuran,
+                "alasan": "pengaturan kotak pesan tidak ditemukan di Config.tjs maupun [position] skrip"}
+    return {"calon": calon, "huruf": ukuran}
+
+
+def kag_kotak_skrip(pr):
+    """Lebar kotak (em) terkecil dari kag_kotak_game, atau None (dipakai uji lama)."""
+    c = kag_kotak_game(pr)["calon"]
+    return min(w for w, _ in c) if c else None
 
 
 def _kag_ukuran(pr, entries, tabel):
-    """Ukuran kotak dari dialog asli; TyranoScript yang dialognya tidak memakai [r]: dari [position] & ukuran huruf.
-    KiriKiri: bila baris asli jauh lebih pendek dari kotak menurut [position] skrip (mis. terjemahan Inggris yang dipotong
-    pendek oleh penerjemahnya), lebar kotak dari skrip yang dipakai, paling jauh 1,4 kali baris asli."""
+    """Ukuran kotak. KiriKiri: lebar dibaca dari game (Config.tjs / [position], kag_kotak_game) bila masuk akal
+    dibanding baris asli (0,75 sampai 2,2 kali); bila tidak ada atau tidak masuk akal, ditebak dari baris asli.
+    Tinggi (baris per halaman) dari dialog asli. TyranoScript yang dialognya tidak memakai [r]: dari [position].
+    -> (lebar_em, baris, sumber, keterangan) atau None."""
     uk = kag_ukuran_kotak(entries, tabel)
+    if uk:
+        uk = (uk[0], uk[1], "baris asli game", "")
     if uk and pr is not None and getattr(pr, "engine", "") == "KIRIKIRI" and getattr(pr, "root", None):
         try:
-            w = kag_kotak_skrip(pr)
+            g = kag_kotak_game(pr)
         except Exception:
             catat_galat_diam()
-            w = None
-        if w and uk[0] * 1.08 < w <= uk[0] * 1.4:
-            uk = (w, uk[1], "skrip")
+            g = {"calon": [], "alasan": "gagal membaca pengaturan kotak (lihat galat_diam.log)"}
+        sah = [(w, s_) for w, s_ in g["calon"] if uk[0] * 0.75 <= w <= uk[0] * 2.2]
+        if sah:
+            w, s_ = min(sah)
+            uk = (w, uk[1], s_, "")
+        elif g["calon"]:
+            w, s_ = min(g["calon"])
+            uk = (uk[0], uk[1], "baris asli game", f"lebar dari {s_} ({w} em) ditolak: tidak masuk akal dibanding "
+                                                    f"baris asli ({round(uk[0], 1)} em)")
+        else:
+            uk = (uk[0], uk[1], "baris asli game", g.get("alasan", ""))
     if not uk and pr is not None and getattr(pr, "engine", "") == "TYRANO" and getattr(pr, "root", None):
         try:
             uk = tyrano_ukuran_skrip(pr)
@@ -949,13 +1052,35 @@ def _kag_patah_janggal(baris, lebar, tabel):
 
 def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None, longgar=1):
     """Bungkus ulang terjemahan dialog KAG per kata. Baris yang hanya perintah (@..., *label, ;komentar, tag saja) di
-    awal/akhir tetap; bila ada di tengah teks, terjemahan tidak diubah. Tag halaman yang sudah ada di tengah teks
+    awal/akhir tetap; perintah di tengah teks tetap di barisnya sendiri di antara kata yang sama (label di tengah: tidak
+    diubah). Tag halaman yang sudah ada di tengah teks
     ([p][er], [cm], ...) tetap di tempatnya dan teks sesudahnya dibungkus mulai baris pertama lagi. -> teks baru."""
     brs = tl.split("\n")
     tetap = [bool(_RE_BARIS_TETAP_KAG.match(_RE_TAG_KAG.sub("", b))) for b in brs]
     isi_i = [i for i, t in enumerate(tetap) if not t]
-    if not isi_i or any(tetap[i] for i in range(isi_i[0], isi_i[-1] + 1)):
+    if not isi_i:
         return tl
+    tengah = [i for i in range(isi_i[0], isi_i[-1] + 1) if tetap[i]]
+    if tengah:
+        # perintah di tengah pesan (@se, [voice ...], ;komentar): dulu pesan seperti ini tidak dibungkus sama sekali,
+        # jadi pindah baris dari AI ("Kopi" sendirian di baris pertama) tetap terbawa. Perintah ditempel ke kata
+        # sebelumnya sebagai penanda tak berlebar, lalu dikembalikan ke barisnya sendiri sesudah dibungkus.
+        if any(not brs[i].strip() or brs[i].lstrip().startswith("*") for i in tengah):
+            return tl
+        cmd, gabung = [], []
+        for i, x in enumerate(brs):
+            if i in tengah:
+                gabung[-1] = gabung[-1].rstrip() + f"[\x01{len(cmd)}]"
+                cmd.append(x)
+            else:
+                gabung.append(x)
+        hasil = kag_bungkus_teks("\n".join(gabung), lebar_em, maks_baris, pisah, tabel, longgar)
+        if "\x01" not in hasil or hasil == "\n".join(gabung):
+            return tl
+        hasil = re.sub(r"( ?)\[\x01(\d+)\]((?:\[[^\[\]\n\x01]*\])*)( ?)\n?",
+                       lambda m: m.group(3) + (" " if m.group(1) or m.group(4) else "") + "\n" + cmd[int(m.group(2))]
+                       + "\n", hasil)
+        return hasil.rstrip("\n") if not tl.endswith("\n") else hasil
     kepala, ekor = brs[:isi_i[0]], brs[isi_i[-1] + 1:]
     isi = " ".join(brs[i].strip() for i in isi_i)
     if "[" in isi:
@@ -1114,7 +1239,7 @@ def kag_info_pratinjau(pr, entries):
     if not uk:
         return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": pisah, **tambah}
     return {"gaya": "kag", "lebar_em": round(uk[0] * (0.95 if tabel else 0.9), 2), "baris": uk[1], "pisah": pisah,
-            "longgar": kag_longgar(tabel), **tambah, **({"dari_skrip": True} if uk[2:] == ("skrip",) else {})}
+            "longgar": kag_longgar(tabel), **tambah, **({"sumber_lebar": uk[2]} if len(uk) > 2 and uk[2] != "baris asli game" else {})}
 
 
 def kag_bungkus(entries, sumber, pr=None):
@@ -1151,7 +1276,8 @@ def kag_bungkus(entries, sumber, pr=None):
             e = dict(e, _kag_bungkus=(lebar_em, uk[1], pisah, tabel, longgar))
         out.append(e)
     return out, {"lebar_em": round(lebar_em, 1), "baris": uk[1], "pisah": pisah, "dibungkus": n, "dipecah": n_hal,
-                 "font": fnt["nama"] if fnt else None, "dari_skrip": uk[2:] == ("skrip",)}
+                 "font": fnt["nama"] if fnt else None,
+                 "sumber_lebar": uk[2] if len(uk) > 2 else "pengaturan Lebar bungkus", "ket_lebar": uk[3] if len(uk) > 3 else ""}
 
 
 def kiri_inject(pr, entries, lap):
@@ -1166,9 +1292,12 @@ def kiri_inject(pr, entries, lap):
                 pass
         if info and info["dibungkus"]:
             print(f"  Baris dialog dibungkus per kata: {info['dibungkus']} pesan (lebar kotak ±{info['lebar_em']} huruf "
-                  f"lebar{' menurut [position] skrip' if info.get('dari_skrip') else ''}, {info['baris']} baris per halaman" +
+                  f"lebar dari {info.get('sumber_lebar')}, {info['baris']} baris per halaman" +
                   (f", lebar huruf dari font {info['font']}" if info.get("font") else "") +
                   (f", kelebihan dipecah dengan {info['pisah']}" if info["pisah"] else "") + ").")
+        if info and info.get("ket_lebar"):
+            print(f"  [Info] Lebar kotak: {info['ket_lebar']}. Kirim catatan masalah bila baris dialog di game tampak "
+                  f"terlalu pendek atau terlalu panjang.")
     except Exception:
         catat_galat_diam()
     per_file, tl_nama = {}, {}

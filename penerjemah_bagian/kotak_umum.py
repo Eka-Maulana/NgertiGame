@@ -57,7 +57,7 @@ def ukur_kotak(entries, pola):
     isi.sort()
     tinggi.sort()
     hasil = {"lebar": 0, "baris": max(1, tinggi[min(len(tinggi) - 1, int(len(tinggi) * 0.98))]),
-             "kap": isi[min(len(isi) - 1, int(len(isi) * 0.99))]}
+             "kap": isi[min(len(isi) - 1, int(len(isi) * 0.99))], "lemah": len(lebar) < 20}
     if len(lebar) >= 20:
         lebar.sort()
         hasil["lebar"] = lebar[int(len(lebar) * 0.9)]
@@ -82,6 +82,11 @@ def daftar_meluber(engine, entries, uk=None, pola=None):
         return {}
     out = {}
     longgar = float(SET.get("toleransi_kotak", 1.15))
+    if uk.get("lemah"):
+        # dialog asli tidak pernah dipindah barisnya (Unity dsb. membungkus sendiri): kalimat asli terpanjang hanya batas
+        # bawah isi kotak, bukan ukurannya. Di RH2 kotak memuat ±2 baris x 69 huruf, padahal tebakannya ±53 kolom,
+        # jadi hampir semua peringatan palsu dan QC memendekkan kalimat yang sebenarnya muat (kuota terbuang).
+        longgar = max(longgar, float(SET.get("toleransi_kotak_lemah", 2.0)))
     for i, e in enumerate(entries):
         tl = e.get("translation") or ""
         if not _dialog_kotak(e) or not tl.strip() or tl == e["original"]:

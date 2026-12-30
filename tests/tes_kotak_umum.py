@@ -3,7 +3,7 @@
 engine tanpa pemecah halaman: dialog yang tidak muat ditandai (Cek mutu 'Tidak muat di kotak dialog') dan
 dipersingkat lewat QC (hasil ulang yang lebih panjang ditolak); ringkasan kotak sesudah Inject.
 Pakai: python tests/tes_kotak_umum.py <folder_kerja>"""
-import os, sys, shutil, types
+import os, sys, shutil, types, io, contextlib
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -125,6 +125,26 @@ finally:
 assert P.muat_entries(pq)["entries"][5]["translation"] == rp[3]["translation"]       # hasil lebih panjang ditolak
 ok("Cek mutu 'Tidak muat di kotak dialog'; QC mempersingkat dengan alasan batas kolom, hasil yang lebih panjang ditolak")
 
+# tombol "Terjemahkan ulang N kalimat ini dengan AI" di kelompok itu (Istilah & mutu pilihan 5, kode "kotak"):
+# dulu "Tidak ada baris terpilih." karena kode kotak bukan hasil cek_mutu
+d = P.muat_entries(pq)
+d["entries"][5]["translation"] = rp[3]["translation"] + " " + "Lalu kami pulang. " * 6
+P.simpan_teks(pq, d)
+panggil.clear()
+P.terjemah = terjemah_tiruan
+try:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        P.istilah_opsi(pq, "5", pilih=["kotak"])
+finally:
+    P.terjemah = asli_terjemah
+assert "Tidak ada baris terpilih" not in buf.getvalue() and panggil and panggil[0][0] == {5}, (buf.getvalue(), panggil)
+assert "persingkat" in panggil[0][1][5][0] and P.daftar_meluber("RENPY", P.muat_entries(pq)["entries"]) == {}
+ok("tombol Terjemahkan ulang di kelompok 'Tidak muat di kotak' mempersingkat kalimatnya, tidak lagi 'tidak ada yang dipilih'")
+d = P.muat_entries(pq)
+d["entries"][5]["translation"] = rp[3]["translation"]            # keadaan semula untuk uji berikutnya
+P.simpan_teks(pq, d)
+
 # terjemahan lama berisi penolakan AI: Cek mutu menandai, QC menerjemahkan ulang
 d = P.muat_entries(pq)
 d["entries"][7]["translation"] = "Maaf, saya tidak dapat menerjemahkan konten seksual eksplisit ini."
@@ -216,3 +236,15 @@ h2 = P.periksa_kotak_inject(types.SimpleNamespace(engine="TYRANO", kerja=pr.kerj
 assert h2["cara"] == "pecah" and h2["dipecah"] == 4 and h2["meluber"] == 0, h2
 ok("ringkasan kotak dialog sesudah Inject untuk Asisten (dipecah / tidak muat)")
 print("LULUS tes_kotak_umum")
+
+# Unity dsb.: dialog asli satu baris (game membungkus sendiri) -> kalimat asli terpanjang hanya batas bawah kotak.
+# Di RH2 "65 kolom, kotak muat ±53" ternyata tampil utuh satu baris: peringatan baru muncul bila jauh melebihi (2x)
+jp = "今日はとてもいい天気なので公園まで散歩しに行こうか"            # 25 huruf lebar = 50 kolom
+uu = [{"kind": "dialog", "file": "a", "path": f"t/{i}", "original": jp[: 10 + i % 16], "translation": "x"} for i in range(40)]
+uk_u = P.ukur_kotak(uu, P._pola_kotak("UNITY"))
+assert uk_u["lemah"] and uk_u["lebar"] == 0, uk_u
+uu[0]["translation"] = "Kalau dipikir-pikir, lumayan juga ya tidak perlu masak makan malam."      # ±67 kolom
+uu[1]["translation"] = "Kalimat yang sangat panjang sekali. " * 4                                   # ±144 kolom
+m_u = P.daftar_meluber("UNITY", uu)
+assert 0 not in m_u and 1 in m_u, m_u
+ok("kotak Unity dari kalimat asli satu baris dianggap tebakan lemah: tidak ada peringatan palsu, yang jauh melebihi tetap ditandai")

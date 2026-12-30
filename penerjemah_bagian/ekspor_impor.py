@@ -383,7 +383,7 @@ def ulang_bermasalah(pr, pilih=None):
     es = data["entries"]
     hasil = ringkas_mutu(es, baca_istilah(pr), pola_engine(pr), pr.engine in MESIN_SJIS)
     per = Counter(k.split(":")[0] for v in hasil.values() for k in v)
-    if not per:
+    if not per and not (pilih and "kotak" in pilih):
         print("Tidak ada baris bermasalah. Tidak ada yang perlu diulang.")
         return 0
     if pilih is None:
@@ -397,13 +397,26 @@ def ulang_bermasalah(pr, pilih=None):
             return 0
         pilih = {kode_list[int(x) - 1] for x in v.split(",") if x.isdigit() and 1 <= int(x) <= len(kode_list)}
     pilih = set(pilih)
+    n_kotak = 0
+    if "kotak" in pilih:     # "Tidak muat di kotak dialog" bukan hasil cek_mutu: dipersingkat dengan batas kotaknya
+        pilih.discard("kotak")
+        if daftar_meluber(pr.engine, es):
+            n_kotak = persingkat_meluber(pr) or 0
+            if not pilih:
+                return n_kotak
+            data = muat_entries(pr)
+            es = data["entries"]
+            hasil = ringkas_mutu(es, baca_istilah(pr), pola_engine(pr), pr.engine in MESIN_SJIS)
+        elif not pilih:
+            print("Tidak ada dialog yang tidak muat di kotak (sudah diperbaiki, atau ambil teks / Inject ulang dulu).")
+            return 0
     ids = {i: [k for k in ks if k.split(":")[0] in pilih] for i, ks in hasil.items()}
     ids = {i: ks for i, ks in ids.items() if ks}
     if not ids:
         print("Tidak ada baris terpilih.")
-        return 0
+        return n_kotak
     print(f"{len(ids)} baris akan diterjemahkan ulang; baris lain tidak disentuh. Kalau gagal, terjemahan lama tetap dipakai.")
     terjemah_ulang_dicatat(pr, list(ids), ids)
-    return len(ids)
+    return len(ids) + n_kotak
 
 

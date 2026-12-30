@@ -309,7 +309,8 @@ assert "[p][cm]" in hasil.replace("\r\n", "").replace("\n", "")                #
 assert "selalu mencuri perhatian" in hasil.replace("[r]\r\n", " ").replace("[r]\n", " ")
 pendek = "【マナミ】Halo.[r]\nApa kabar?[p]"
 assert P.kag_bungkus_teks(pendek, 25, 3, "[p][cm]") == pendek                      # sudah muat: tidak diubah
-assert P.kag_bungkus_teks("Satu\n@bgm play\nDua dan tiga[p]", 3, 3, None) == "Satu\n@bgm play\nDua dan tiga[p]"
+_bm = P.kag_bungkus_teks("Satu\n@bgm play\nDua dan tiga[p]", 3, 3, None)     # perintah di tengah: tetap di barisnya sendiri
+assert "\n@bgm play\n" in _bm and _bm.replace("[r]", "").split() == ["Satu", "@bgm", "play", "Dua", "dan", "tiga[p]"], _bm
 print("  ok: dialog KAG dibungkus per kata menurut lebar kotak; kelebihan baris dipecah [p][cm] seperti game")
 tl_p = "Ini kalimat yang cukup panjang untuk dibungkus ulang karena melewati lebar kotak dialog game ini."
 assert "[r]" in P.kag_bungkus_teks(tl_p, 12, 3, None) and "[p]" not in P.kag_bungkus_teks(tl_p, 12, 3, None)
@@ -341,6 +342,12 @@ assert P.kag_bungkus_teks("Halo.[r]\nApa kabar?[r]\nBaik.", 38, 3, "[p][er]") ==
 # tag berspasi tidak terbelah, dan baris berkas tidak pernah diawali * ; @ (dibaca KAG sebagai label/komentar/perintah)
 b3 = P.kag_bungkus_teks("Dia menatapku lama [hati tx=merah besar sekali] lalu *menghela napas* pelan dan pergi begitu saja tanpa pamit.", 12, 3, "[p][er]")
 assert "[hati tx=merah besar sekali]" in b3 and not any(x[:1] in "*;@" for x in b3.split("\n")), b3
+# perintah di tengah pesan (@se, [voice ...]): tetap dibungkus, perintah tetap di barisnya sendiri di antara kata yang sama
+tm = "Teh[r]\n@se storage=tuang\nitu dituangkan ke salah satu cangkir yang kami beli bersama dulu sekali di pasar.[p]"
+bm = P.kag_bungkus_teks(tm, 38, 3, "[p][er]")
+assert "\n@se storage=tuang\n" in bm and hal_(bm)[0][0].startswith("Teh itu dituangkan") and P.kag_bungkus_teks(bm, 38, 3, "[p][er]") == bm, bm
+assert P.kag_bungkus_teks("Halo.[r]\n@wait time=200\nApa kabar?[p]", 38, 3, "[p][er]") == "Halo.[r]\n@wait time=200\nApa kabar?[p]"
+assert P.kag_bungkus_teks("Teh[r]\n*label\nitu dingin.", 38, 3, "[p][er]") == "Teh[r]\n*label\nitu dingin."
 print("  ok: tag halaman di tengah kalimat dihormati; halaman dipotong di akhir kalimat tanpa sisa satu kata; tag & *aksi* aman")
 # baris asli dipotong jauh lebih pendek dari kotak (mis. versi Inggris yang dipotong penerjemahnya di ±68 huruf):
 # lebar kotak diambil dari [position layer=message0] skrip & ukuran huruf, paling jauh 1,4 kali baris asli
@@ -353,14 +360,14 @@ es5 = [{"kind": "dialog", "file": "scenario/a.ks", "path": f"L{i}-{i + 1}", "ori
 uk5 = P.kag_ukuran_kotak(es5)
 pr5 = _ty.SimpleNamespace(engine="KIRIKIRI", root=g5, kerja=os.path.join(R, "_kerja_ks"))
 os.makedirs(pr5.kerja)
-assert P._kag_ukuran(pr5, es5, None) == uk5                          # tanpa [position]: dari baris asli seperti dulu
+assert P._kag_ukuran(pr5, es5, None)[:3] == uk5 + ("baris asli game",)   # tanpa pengaturan kotak: dari baris asli
 with open(os.path.join(g5, "scenario", "first.ks"), "w", encoding="utf-8") as f:
     f.write("*start\n[position layer=message0 left=0 top=0 width=1280 height=720 marginl=40 marginr=40]\n"   # layar penuh
             "[position layer=message0 left=60 top=500 width=900 height=200 marginl=30 marginr=30]\n[deffont size=20]\n")
 w5 = P.kag_kotak_skrip(pr5)
 assert w5 == 42.0, w5                                                # yang paling sempit: (900-30-30)/20 em
 uk_s = P._kag_ukuran(pr5, es5, None)
-assert uk_s[0] == w5 and uk_s[1] == uk5[1] and uk5[0] * 1.08 < w5 <= uk5[0] * 1.4, (uk5, uk_s)
+assert uk_s[0] == w5 and uk_s[1] == uk5[1] and uk_s[2] == "[position] di first.ks", (uk5, uk_s)
 tl5 = ("Pagi itu sunyi dan kami berjalan pelan menyusuri tepi sungai sambil bercerita tentang banyak hal sampai "
        "matahari sudah tinggi di atas kepala.[p]")
 b_lama = P.kag_bungkus_teks(tl5, uk5[0] * 0.9, uk5[1], "[p][er]")
@@ -368,8 +375,25 @@ b_baru = P.kag_bungkus_teks(tl5, uk_s[0] * 0.9, uk_s[1], "[p][er]")
 assert b_baru.count("[r]") < b_lama.count("[r]") and all(P._em_latin(x) <= w5 * 0.9 + 0.01 for x in P._baris_tampil_kag(b_baru))
 with open(os.path.join(g5, "scenario", "first.ks"), "w", encoding="utf-8") as f:
     f.write("[position layer=message0 width=1600 marginl=0 marginr=0]\n[deffont size=20]\n")          # terlalu lebar: abaikan
-assert P._kag_ukuran(pr5, es5, None) == uk5
-print("  ok: lebar kotak dari [position] skrip bila baris asli dipotong jauh lebih pendek dari kotaknya")
+u_t = P._kag_ukuran(pr5, es5, None)
+assert u_t[:3] == uk5 + ("baris asli game",) and "ditolak" in u_t[3], u_t
+# Config.tjs (di dalam data.xp3 pun) & [position frame=] dengan lebar dari kepala gambar PNG
+os.remove(os.path.join(g5, "scenario", "first.ks"))
+with open(os.path.join(g5, "Config.tjs"), "w", encoding="utf-8") as f:
+    f.write(";scWidth = 1280;\n;marginL = 20;\n;marginR = 20;\n;ml = 40;\n;mw = scWidth - 300;\n;defaultFontSize = 22;\n")
+u_c = P._kag_ukuran(pr5, es5, None)
+assert u_c[0] == round((980 - 40) / 22.0, 2) and u_c[2].startswith("Config.tjs"), u_c
+import struct as _st, zlib as _zl
+png = b"\x89PNG\r\n\x1a\n" + _st.pack(">I", 13) + b"IHDR" + _st.pack(">IIBBBBB", 900, 200, 8, 6, 0, 0, 0)
+png += _st.pack(">I", _zl.crc32(png[12:29]))
+with open(os.path.join(g5, "bingkai.png"), "wb") as f:
+    f.write(png)
+with open(os.path.join(g5, "scenario", "first.ks"), "w", encoding="utf-8") as f:
+    f.write("[position layer=message0 frame=bingkai marginl=30 marginr=30 left=0 top=500]\n[deffont size=20]\n")
+u_f = P._kag_ukuran(pr5, es5, None)
+assert u_f[0] == 42.0 and u_f[2] == "[position] di first.ks", u_f
+assert P._lebar_gambar(b"TLG5.0\x00raw\x1a" + b"\x04" + _st.pack("<II", 1100, 300)) == 1100
+print("  ok: lebar kotak dibaca dari game (Config.tjs, [position] width=/frame=), tebakan dari baris asli hanya cadangan")
 # game yang tidak memakai [p][cm]/[p][er] di tengah teks: kelebihan baris tetap dipecah dengan tag bawaan KAG
 # (dulu ditumpuk di satu halaman -> baris bawah meluber keluar kotak, tidak terbaca di Kirikiroid)
 es_t = [{"kind": "dialog", "file": "a.ks", "path": f"L{i}", "original": "あいうえおかきくけこさしすせそ[r]\nたちつてと[p]",

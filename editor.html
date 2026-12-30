@@ -1485,7 +1485,14 @@ function patahJanggalKag(h,lebar){for(var i=0;i+1<h.length;i++){var a=h[i].trim(
   if(a&&b&&/^\p{Ll}/u.test(b)&&!RE_KALIMAT_KAG.test(a)&&!RE_ANAK_KAG.test(a)&&emLatin(a+" "+b.split(" ")[0])<lebar*0.6) return true}return false}
 function bungkusKag(tl,lebar,maks,pisah,longgar){
   var brs=tl.split("\n"),tetap=brs.map(tetapKag),isi=[];tetap.forEach(function(x,i){if(!x) isi.push(i)});
-  if(!isi.length) return tl;for(var i=isi[0];i<=isi[isi.length-1];i++) if(tetap[i]) return tl;
+  if(!isi.length) return tl;var tengah=[];for(var i=isi[0];i<=isi[isi.length-1];i++) if(tetap[i]) tengah.push(i);
+  if(tengah.length){ // cermin kag_bungkus_teks(): perintah di tengah pesan ditempel sebagai penanda, lalu dikembalikan
+    if(tengah.some(function(i){return !brs[i].trim()||/^\s*\*/.test(brs[i])})) return tl;
+    var cmd=[],gab=[];brs.forEach(function(x,i){if(tengah.indexOf(i)>=0){gab[gab.length-1]=gab[gab.length-1].replace(/\s+$/,"")+"[\x01"+cmd.length+"]";cmd.push(x)}else gab.push(x)});
+    var g=gab.join("\n"),h=bungkusKag(g,lebar,maks,pisah,longgar);if(h.indexOf("\x01")<0||h===g) return tl;
+    h=h.replace(/( ?)\[\x01(\d+)\]((?:\[[^\[\]\n\x01]*\])*)( ?)\n?/g,function(m,a,n,t,z){return t+(a||z?" ":"")+"\n"+cmd[+n]+"\n"});
+    return /\n$/.test(tl)?h:h.replace(/\n+$/,"");
+  }
   var kepala=brs.slice(0,isi[0]),ekor=brs.slice(isi[isi.length-1]+1);
   var teks=isi.map(function(i){return brs[i].trim()}).join(" ").replace(/\s*\[r\]\s*/gi," ").trim();
   var m=RE_NAMA_KAG.exec(teks),nama=m?m[0]:"";teks=teks.slice(nama.length);if(!teks.trim()) return tl;

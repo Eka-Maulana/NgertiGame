@@ -62,6 +62,7 @@ TL_KAG = ["【春香】Selamat pagi senpai! Cuaca hari ini benar-benar cerah sek
           "satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas tiga belas empat belas lima belas "
           "enam belas tujuh belas delapan belas.[p][cm]",
           "kali[r]\ndua atau tiga kali.[p][cm]",
+          "Teh[r]\n@se storage=tuang\nitu dituangkan ke cangkir kecil yang kami beli bersama di pasar pagi tadi sekali.[p][cm]",
           "Ini kalimat dengan tanda [hati tx=merah kecil] di tengah dan [hati tx=biru besar sekali] lagi di sini *menghela napas* lalu pergi jauh.[p][cm]"]
 
 
