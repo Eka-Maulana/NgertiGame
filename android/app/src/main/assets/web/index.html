@@ -346,6 +346,8 @@ button.fol{background:none;border-left:0;border-right:0;border-bottom:0;font:inh
 .logo{width:88px;height:88px;border-radius:24px;background:linear-gradient(135deg,var(--acg1,#3f86ff),var(--acg2,#2a55d8));color:#fff;font-size:38px;font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:16px;box-shadow:0 8px 24px rgba(47,107,234,.35)}
 .putar{width:28px;height:28px;border:3px solid var(--ln);border-top-color:var(--ac);border-radius:50%;animation:p 1s linear infinite;margin:16px auto}
 body.app-hidden *,body.app-hidden *::before,body.app-hidden *::after{animation-play-state:paused!important}
+/* proses berjam-jam tidak ditonton terus: 20 detik tanpa sentuhan, hiasan bergerak berhenti (GPU istirahat, HP lebih dingin); angka tetap jalan */
+body.hening #pHero:before,body.hening .pb.jalan i:after,body.hening #pLangkah .tt,body.hening #pHero .hAktif:before,body.hening #pHero .hAktif span,body.hening #asIkon.jalan:after,body.hening #mini .ring,#pHero.selesai:before{animation:none!important}
 @keyframes p{to{transform:rotate(360deg)}}
 .cek{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--ln)}
 .cek:first-child{border-top:0}
@@ -3021,8 +3023,11 @@ function jedaTarik(r){
 }
 function tarikSegera(){if(jalan&&pollJeda>250){pollJeda=250;clearTimeout(timer);timer=setTimeout(tarik,30)}}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden) tarikSegera()});
+let tSentuh=Date.now();
+["pointerdown","touchstart","keydown"].forEach(t=>document.addEventListener(t,()=>{tSentuh=Date.now();if(document.body) document.body.classList.remove("hening")},{passive:true,capture:true}));
+function aturHening(){document.body.classList.toggle("hening",jalan&&Date.now()-tSentuh>20000)}
 function tarik(){
-  let r;
+  let r;aturHening();
   try{r=oct("ambil")}catch(e){tambahTeks("\n[galat] "+e.message+"\n");r={selesai:true,teks:""}}
   if(r.teks) tambahTeks(r.teks);
   if(layarAktif()==="sProses"||!r.progres) kartuProgres(r);S.miniR=r;miniAtur();
@@ -3057,6 +3062,7 @@ function selesai(r){
   jalan=false;S.prosesBaru=layarAktif()!=="sProses";S.prosesHasil=r.galat?(r.galat==="dibatalkan"?"henti":"gagal"):"ok";tanyaNow=null;tutupTanya();tampilAntre([]);
   try{if(OCT.jadwalLanjut){const j=OCT.jadwalLanjut();if(j) tambahTeks("\n■ Lanjut otomatis setelah kuota AI pulih, ±"+j+"\n")}}catch(e){}
   if(OCT.layarNyala) OCT.layarNyala(false);
+  aturHening();
   $("pBatal").style.display="none";$("pJawab").style.display="none";$("pSelesai").style.display="";
   $("pkBar").parentNode.classList.remove("jalan");
   $("pLanjut").innerHTML="";
