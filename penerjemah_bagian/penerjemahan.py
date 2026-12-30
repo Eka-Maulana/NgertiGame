@@ -1581,6 +1581,10 @@ def peta_lanjut(entries, engine):
     return hasil
 
 
+RE_TOKEN_KODE = re.compile(r"\{\d+\}")
+TOLAK_CUKUP = 5      # kalimat yang sudah ditolak sekian model berbeda tidak ditawarkan lagi satu putaran penuh
+
+
 def rantai_lanjut(ids, lanjut):
     """Kelompok ID dalam batch yang satu kalimat: [[12, 13, 14], ...]."""
     return [g for g in kelompok_lanjut(ids, lanjut) if len(g) > 1]
@@ -2844,6 +2848,19 @@ def _terjemah(pr, paksa, alasan, lama):
             ditolak_run.add(i)
             adegan_sens.add(adegan(i))
 
+    def kode_hilang(hasil, diterima):
+        """Baris yang SEMUA kode gamenya hilang di balasan: tanda komentar/penolakan yang belum dikenal. Balasan masih
+        memakai token {1}, jadi tokennya yang dicari: dulu dicari kode aslinya ([r], \\N[1]) yang tidak pernah ada di
+        sini, sehingga tiap baris berkode yang gagal cek apa pun dianggap penolakan dan seluruh adegannya dikirim 8
+        baris per permintaan. Satu token yang terlupa itu biasa: baris itu saja yang diulang."""
+        out = set()
+        for i, tl in hasil.items():
+            n = len(RE_TOKEN_KODE.findall(topeng_dari(i)[0]))
+            if n and i not in diterima and tl.strip() and not RE_TOKEN_KODE.search(perbaiki_token(tl)) \
+                    and (n >= 2 or skor_penolakan(tl, entries[i]["original"]) >= 3):
+                out.add(i)
+        return out
+
     def kerjakan(ids, hindari=None, coba_lain=True):
         """Kelompok dicoba 2x. Sisa yang gagal karena ISI (kode rusak / huruf Jepang / menyalin asli / Inggris)
         dicoba 1x lagi BERSAMA di penyedia lain, lalu diakhiri, tanpa dipecah per baris.
@@ -2862,8 +2879,9 @@ def _terjemah(pr, paksa, alasan, lama):
             hd = hindari
             if any(i in gagal_token for i in sisa) and ada_model_besar():
                 hd = set(hindari or ()) | {"kecil"}          # kode rusak di model kecil: ulang di model besar
+            inf = {}
             teks, label, st = panggil_ai(prompt_untuk(sisa), sistem_kini(sisa), suhu=suhu_tl(), baris=len(sisa),
-                                         hindari=hd, tandai_potong=True)
+                                         hindari=hd, tandai_potong=True, info=inf)
             if st == "OK":
                 pil, dt = {}, set()
                 hasil = parse_balasan(teks, set(sisa), br_asli(sisa), pil, ditolak=dt,
@@ -2874,8 +2892,7 @@ def _terjemah(pr, paksa, alasan, lama):
                     tandai_tolak(dt)
                     catat_tolak_label(label, len(dt))
                 diterima = simpan_hasil(sisa, hasil, pil, label)
-                hilang = {i for i, tl in hasil.items() if i not in diterima and pola.search(entries[i]["original"])
-                          and not pola.search(tl) and tl.strip()}
+                hilang = kode_hilang(hasil, diterima)
                 if hilang:
                     tandai_tolak(hilang)                     # semua kode hilang: biasanya komentar/penolakan yang belum dikenal
                 sisa = [i for i in sisa if i not in diterima]
@@ -2898,7 +2915,7 @@ def _terjemah(pr, paksa, alasan, lama):
             b = kerjakan(sisa[tengah:], hindari, coba_lain)
             return len(ids) - (a[1] + b[1]), a[1] + b[1], b[2]
         ada_p = [p_ for p_, (kk, _, _) in PENYEDIA.items() if SET.get(kk)]
-        if coba_lain and hindari is None and len(ada_p) >= 2:
+        if coba_lain and hindari is None and len(ada_p) >= 2 and not (st == "BLOK" and len(inf.get("ditolak") or ()) >= TOLAK_CUKUP):
             utama_p = SET.get("penyedia_utama") if SET.get("penyedia_utama") in ada_p else ada_p[0]
             a = kerjakan(sisa, {utama_p}, coba_lain=False)       # sekali lagi, bersama, di penyedia lain
             return len(ids) - a[1], a[1], a[2]
@@ -3052,8 +3069,7 @@ def _terjemah(pr, paksa, alasan, lama):
                 tandai_tolak(dt)
                 catat_tolak_label(label, len(dt))
             dit = simpan_hasil(ids, hasil, pil, label)
-            hilang = {i for i, tl in hasil.items() if i not in dit and pola.search(entries[i]["original"])
-                      and not pola.search(tl) and tl.strip()}
+            hilang = kode_hilang(hasil, dit)
             if hilang:
                 tandai_tolak(hilang)                     # semua kode hilang: biasanya komentar/penolakan yang belum dikenal
             sisa = [i for i in ids if i not in dit]

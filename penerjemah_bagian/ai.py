@@ -467,11 +467,12 @@ class Kolam:
                 return max(0.0, t + 60.2 - sekarang)
         return 0.0
 
-    def pilih(self, hindari, hanya=None, token=0):
+    def pilih(self, hindari, hanya=None, token=0, dulu=None):
         """Ambil kombinasi yang SIAP dan paling lama menganggur (least-recently-used).
         satu_model (bawaan): model yang sama di semua key dipakai dulu; model berikutnya hanya bila model itu habis
         kuotanya atau terlalu lama menunggu. kuota_habis="tunggu": tidak pernah pindah model, kuota habis = berhenti
-        (dilanjutkan otomatis setelah pulih). hanya={"prov:model"}: pakai model itu saja (pengecek proses 2)."""
+        (dilanjutkan otomatis setelah pulih). hanya={"prov:model"}: pakai model itu saja (pengecek proses 2).
+        dulu={"prov:model"}: dahulukan model ini bila bisa dipakai dalam beberapa detik (yang mau menerima isi sensitif)."""
         sekarang = time.time()
         fs = SET.get("fase_jeda", [0, 1.5, 3, 6, 12, 25])
         kn = self.key_next
@@ -480,7 +481,8 @@ class Kolam:
             return max(c["next"], kn.get(c["key"], 0.0), sekarang + self._siap_token(c, token, sekarang))
         with _kunci:
             ada = [c for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
-                   and c["prov"] not in hindari and not ("kecil" in hindari and model_kecil(c["model"]))]
+                   and c["prov"] not in hindari and f"{c['prov']}:{c['model']}" not in hindari
+                   and not ("kecil" in hindari and model_kecil(c["model"]))]
             if hanya is not None:
                 ada = [c for c in ada if f"{c['prov']}:{c['model']}" in hanya]
             elif self.cadangan_cek:
@@ -494,6 +496,9 @@ class Kolam:
                 tahan = {p for p, n in self.sisa_cek.items() if n and jatah_model(p) <= n}
                 if tahan:
                     ada = [c for c in ada if f"{c['prov']}:{c['model']}" not in tahan] or ada
+            if dulu:
+                ada = [c for c in ada if f"{c['prov']}:{c['model']}" in dulu
+                       and max(self.cooldown.get(c["id"], 0), nx(c)) <= sekarang + 15] or ada
             if not ada:
                 return None, None
             par = max(1, int(SET.get("paralel_model", 2) or 1))
@@ -1407,6 +1412,24 @@ def _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti):
     return hasil["v"]
 
 
+MAKS_TOLAK_BATCH = 10  # model berbeda yang boleh menolak satu batch sebelum batch itu dibelah (isi sensitif harus dipisah dulu)
+SENSITIF = {}          # "prov:model" -> [menolak, menerima] khusus isi yang ditolak AI lain (dikosongkan saat ganti game)
+JENUH_BATCH, JENUH_BARIS = 4, 8        # sekian kali menolak tanpa pernah menerima: dilewati untuk isi sensitif berikutnya
+
+
+def catat_sensitif(pid, terima):
+    SENSITIF.setdefault(pid, [0, 0])[1 if terima else 0] += 1
+
+
+def model_sensitif(baris):
+    """-> (yang dilewati, yang didahulukan) untuk isi yang baru saja ditolak satu model. Model yang selalu menolak isi
+    seperti ini tidak ditanya lagi (sesekali dicoba ulang); yang pernah menerimanya ditanya lebih dulu."""
+    batas = JENUH_BATCH if baris > 1 else JENUH_BARIS
+    lewat = {p for p, (t, ok) in list(SENSITIF.items()) if not ok and t >= batas and t % 10 != 9}
+    suka = {p for p, (t, ok) in list(SENSITIF.items()) if ok and ok * 4 >= t}
+    return lewat, suka
+
+
 PROV_MACET = 4        # gagal beruntun sebelum penyedia utama tidak lagi ditunggu (lihat Kolam.prov_macet)
 
 
@@ -1442,6 +1465,25 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         batas_gagal = max(batas_gagal, min(8, len({
             c["key"] for c in getattr(kolam, "kombinasi", ()) if f"{c['prov']}:{c['model']}" in hanya
             and c["id"] not in kolam.mati and c["key"] not in kolam.key_mati})))
+    ditolak, dulu, salah_bentuk = info.setdefault("ditolak", []), set(), set()      # model yang menolak ISI permintaan ini; yang didahulukan
+
+    def tolak_isi(c, bentuk=False):
+        """Model ini menolak isinya: menanyakan hal yang sama ke model yang sama hampir selalu ditolak lagi (dulu sampai
+        40 kali, dan model lain yang mau menerjemahkan tidak pernah kebagian). -> True bila cukup, batch dibelah saja."""
+        pid = f"{c['prov']}:{c['model']}"
+        catat_tolak_model(c, True)
+        if bentuk and c["prov"] != "gemini" and pid not in salah_bentuk:
+            salah_bentuk.add(pid)                       # balasan tanpa format (bukan kalimat penolakan): boleh sekali lagi
+            return False
+        hindari.add("gemini" if c["prov"] == "gemini" else pid)
+        if c["prov"] != "gemini":                       # Gemini menolak lewat filter, dicoba dulu setiap kali (batch kecil bisa lolos)
+            catat_sensitif(pid, False)
+        ditolak.append(pid)
+        lewat, suka = model_sensitif(baris)
+        hindari.update(lewat - set(hanya or ()))
+        dulu.clear()
+        dulu.update(suka)
+        return baris > 1 and len(ditolak) >= MAKS_TOLAK_BATCH
     tok_masuk = taksir_token_kirim(prompt, sistem)
     tok_taksir = tok_masuk + max(150, int(tok_masuk * 0.4))
     while percobaan < 40:
@@ -1454,7 +1496,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         if time.time() - mulai_panggil > (maks_detik or SET.get("maks_panggil", 900)):
             return None, None, ("BLOK" if blok else "HABIS")
         try:
-            c, tunggu = kolam.pilih(hindari, hanya, token=tok_taksir)
+            c, tunggu = kolam.pilih(hindari, hanya, token=tok_taksir, **({"dulu": dulu} if dulu else {}))
         except TypeError:                               # kolam tiruan di tes tanpa argumen token
             c, tunggu = kolam.pilih(hindari, hanya)
         if c is None and tunggu is None:
@@ -1482,13 +1524,14 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         if st == "OK":
             if _tolak(teks, baris, skema is not None):
                 catat_galat(c, "menolak menerjemahkan")
-                catat_tolak_model(c, True)
                 blok = True
-                if c["prov"] == "gemini":
-                    hindari.add("gemini")
+                if tolak_isi(c, bentuk=not (any(p in teks.lower() for p in POLA_TOLAK) or baris_penolakan(teks))):
+                    return None, None, "BLOK"
                 continue
             kolam.sukses(c)
             catat_tolak_model(c, False)
+            if ditolak:
+                catat_sensitif(f"{c['prov']}:{c['model']}", True)
             if hasattr(kolam, "token_nyata"):
                 kolam.token_nyata(tok_masuk + taksir_token_kirim(teks))
             if teks.endswith(POTONG) and not tandai_potong:
@@ -1496,10 +1539,9 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             return teks, c["id"], "OK"
         if st == "BLOK":
             catat_galat(c, "diblok filter keamanan")
-            catat_tolak_model(c, True)
             blok = True
-            if c["prov"] == "gemini":
-                hindari.add("gemini")
+            if tolak_isi(c):
+                return None, None, "BLOK"
             continue
         if st == "KOSONG":
             catat_galat(c, "balasan kosong")
@@ -1760,8 +1802,14 @@ def _prio_tolak(c):
     return c["prio"] + 100 + int(800 * rasio_tolak(c))
 
 
+_GAME_SENSITIF = [None]
+
+
 def muat_tolak_model(pr):
     TOLAK_MODEL.clear()
+    if _GAME_SENSITIF[0] != pr.folder:
+        _GAME_SENSITIF[0] = pr.folder
+        SENSITIF.clear()
     try:
         d = baca_json(os.path.join(pr.kerja, "tolak_model.json"))
         for k, v in (d or {}).items():
