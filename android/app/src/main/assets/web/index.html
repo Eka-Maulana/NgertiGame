@@ -1341,7 +1341,7 @@ async function cekPembaruan(manual){
     try{
       const r=await fetch("https://api.github.com/repos/"+REPO_GH+"/releases/latest",{headers:{Accept:"application/vnd.github+json"},cache:"no-store"});
       st=r.status;if(r.ok) j=await r.json();
-    }catch(e){j=oct("rilis_terbaru");st=j.status}       // fetch diblokir WebView: lewat Python
+    }catch(e){j=await octLatar("rilis_terbaru",[]);st=j.status}       // fetch diblokir WebView: lewat Python, di latar (layar tidak membeku menunggu internet)
     if(st===404){if(manual) pesan("Belum ada rilis di GitHub");return null}
     if(!j) throw new Error("GitHub menjawab "+st+(st===403?" (batas cek per jam tercapai, coba lagi nanti)":""));
     const n=nilaiRilis(j,versiKini());

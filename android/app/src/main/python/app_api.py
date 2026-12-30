@@ -3449,7 +3449,7 @@ def alat_laporan_salin(path):
     return P._baca(path, encoding="utf-8")
 
 
-_BOLEH_LATAR = ("peringkat_pengecek", "asisten_daftar", "asisten_baca", "asisten_hapus", "asisten_resep_batal", "core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "kunci_daftar", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+_BOLEH_LATAR = ("rilis_terbaru", "peringkat_pengecek", "asisten_daftar", "asisten_baca", "asisten_hapus", "asisten_resep_batal", "core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "kunci_daftar", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",

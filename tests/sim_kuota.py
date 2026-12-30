@@ -1,6 +1,6 @@
 """Simulasi pemakaian kuota: server AI tiruan di tingkat HTTP (Gemini, Groq, OpenRouter, Z.ai, Cloudflare) dengan batas per menit, batas
 harian, penolakan isi sensitif, server sibuk, dan token masuk/keluar; jam dipercepat. Yang dihitung: permintaan & token per tahap, per sebab.
-Pakai: python tests/sim_kuota.py <folder_kerja> [skenario,...] [--baris 600] [--cepat 80] [--json hasil.json] [--tahap A|2|qc|poles] [--mode seimbang]
+Pakai: python tests/sim_kuota.py <folder_kerja> [skenario,...] [--baris 600] [--cepat 80] [--json hasil.json] [--tahap 2+qc+poles] [--lanjut] [--mode seimbang]
 Skenario: lihat SKENARIO di bawah. --repo <folder> mengukur versi kode lain. Tanpa internet; angkanya untuk membandingkan dua versi kode, bukan meramal server asli."""
 import collections
 import contextlib
@@ -247,10 +247,12 @@ def buat_game(g, n):
 
 def jalan(nama):
     root = os.path.join(sys.argv[1], nama)
-    shutil.rmtree(root, ignore_errors=True)
     g = os.path.join(root, "_game", "Game")
-    os.makedirs(g)
-    buat_game(g, int(opsi("--baris", "600")))
+    lanjut = "--lanjut" in sys.argv and os.path.isdir(g)          # meneruskan folder dari proses yang dibunuh di tengah jalan
+    if not lanjut:
+        shutil.rmtree(root, ignore_errors=True)
+        os.makedirs(g)
+        buat_game(g, int(opsi("--baris", "600")))
     import sim_ekstraksi as SE
     P = SE.siapkan_app(root)
     import ai_tiruan
@@ -275,7 +277,9 @@ def jalan(nama):
     t_cpu, t0 = _t.process_time(), JAM.time()
     with contextlib.redirect_stdout(log):
         pr = P.siapkan_game(g)
-        P.aksi_ekstrak(pr)
+        if not lanjut:
+            P.aksi_ekstrak(pr)
+        awal = sum(1 for e in (P.muat_entries(pr) or {"entries": []})["entries"] if (e.get("translation") or "").strip())
         for th in opsi("--tahap", "2").split("+"):
             try:
                 {"qc": P.jalankan_qc, "poles": P.poles_terjemahan}[th](pr) if th in ("qc", "poles") else P.jalankan_pilihan(pr, th)
@@ -283,7 +287,7 @@ def jalan(nama):
                 import traceback
                 galat = traceback.format_exc()[-1200:]
     es = (P.muat_entries(pr) or {"entries": []})["entries"]
-    h = {"skenario": nama, "teks": len(es), "jadi": sum(1 for e in es if (e.get("translation") or "").strip() and e["translation"] != e["original"]),
+    h = {"skenario": nama, "sudah_ada": awal, "teks": len(es), "jadi": sum(1 for e in es if (e.get("translation") or "").strip() and e["translation"] != e["original"]),
          "permintaan": len(sv.catat), "kode": dict(collections.Counter(str(c[4]) for c in sv.catat)), "tahap": {}, "ulang_persis": sum(v - 1 for v in sv.sidik.values()),
          "ulang_terbanyak": max(sv.sidik.values(), default=0), "cek_daftar_model": sv.n_model, "menit": round((JAM.time() - t0) / 60, 1),
          "cpu": round(_t.process_time() - t_cpu, 1), "tunggu": Tanda.n_tunggu, "galat": galat}
