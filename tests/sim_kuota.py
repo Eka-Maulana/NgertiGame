@@ -144,8 +144,12 @@ class Server:
         n = len(self.catat)
         g = self.sk.get("galat")
         if g and g(prov, model, kini - T0, n, th):
-            JAM.sleep(3)
             kode = g(prov, model, kini - T0, n, th)
+            if kode == "PUTUS":                                    # internet HP hilang: gagal seketika
+                with self.k:
+                    self.catat.append((round(kini - T0, 1), prov, model, th, "PUTUS", 0, 0, nb))
+                raise ConnectionError("Network is unreachable")
+            JAM.sleep(3)
             if kode == "KOSONG":
                 return selesai("KOSONG", {"candidates": [{"finishReason": "STOP", "content": {"parts": []}}]} if gem else {"choices": [{"finish_reason": "stop", "message": {"content": ""}}]})
             return selesai(kode, {"error": {"code": kode, "message": "The model is overloaded."}})
@@ -210,6 +214,9 @@ SKENARIO = {
     "sibuk_total": {"galat": lambda pv, m, t, n, th: 503},
     "kosong_total": {"galat": lambda pv, m, t, n, th: "KOSONG"},
     "gemini_mati": {"galat": lambda pv, m, t, n, th: 503 if pv == "gemini" else 0},
+    "putus": {"galat": lambda pv, m, t, n, th: "PUTUS" if 40 < t < 100 else 0},         # internet hilang 60 detik di tengah proses
+    "putus_lama": {"galat": lambda pv, m, t, n, th: "PUTUS" if 40 < t < 400 else 0},
+    "satu_model_sibuk": {"galat": lambda pv, m, t, n, th: 503 if "3.8-flash" in m else 0},
     "habis": {"habis_semua": True},
     "cek_sibuk": {"galat": lambda pv, m, t, n, th: 503 if th == "cek" else 0},
     "cek_kosong": {"galat": lambda pv, m, t, n, th: "KOSONG" if th == "cek" else 0},

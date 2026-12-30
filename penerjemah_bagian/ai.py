@@ -223,6 +223,7 @@ class Kolam:
         self.cadangan_cek = set()   # "prov:model" yang disisihkan untuk cek kualitas (proses 2), tidak dipakai menerjemahkan
         self.sisa_cek = {}          # "prov:model" -> permintaan yang disisakan untuk cek kualitas (model tetap menerjemahkan)
         self.prov_gagal = {}        # penyedia -> [gagal beruntun, waktu gagal terakhir]: penyedia macet tidak ditunggu
+        self.uji_macet = {}         # penyedia macet -> kapan terakhir dicoba lagi (lihat _lewati_macet)
         self.model_sibuk, self.model_istirahat = {}, {}     # (prov, model) -> gagal server beruntun; istirahat sampai
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
         self._simpan_laju_t = 0.0
@@ -432,9 +433,10 @@ class Kolam:
 
     def gagal_prov(self, c):
         with _kunci:
-            g = self.prov_gagal.setdefault(c["prov"], [0, 0.0])
+            g = self.prov_gagal.setdefault(c["prov"], [0, 0.0, set()])
             g[0] += 1
             g[1] = time.time()
+            g[2].add(c["model"])
 
     def prov_macet(self, prov):
         """Penyedia yang gagal >= PROV_MACET kali beruntun (limit, sibuk, galat) tanpa satu pun berhasil, dalam
@@ -442,6 +444,30 @@ class Kolam:
         menunggu penyedia utama yang selalu 'hampir siap' dan tidak pernah pindah ke Groq/OpenRouter."""
         g = self.prov_gagal.get(prov)
         return bool(g) and g[0] >= PROV_MACET and time.time() - g[1] < 300
+
+    def _lewati_macet(self, ada, sekarang, siap_t):
+        """Penyedia yang SEMUA modelnya terus gagal (>= 3 model berbeda, tanpa satu pun berhasil) tidak ditanya model demi
+        model lagi selama penyedia lain siap: tiap permintaan gagal tetap memotong kuota harian. Tiap 45 detik satu
+        permintaan mencobanya lagi, jadi begitu pulih penyedia utama langsung dipakai kembali."""
+        macet = {p for p, g in self.prov_gagal.items() if self.prov_macet(p) and len(g) > 2 and len(g[2]) >= 3}
+        lain = [c for c in ada if c["prov"] not in macet and siap_t(c) <= sekarang + 20] if macet else []
+        if not lain or len(lain) == len(ada):
+            return ada
+        for p in macet:
+            uji = [c for c in ada if c["prov"] == p and siap_t(c) <= sekarang and not c["busy"]]
+            if uji and sekarang - self.uji_macet.get(p, 0) >= 45:
+                self.uji_macet[p] = sekarang
+                return uji
+        return lain
+
+    def dingin_jaringan(self, c, detik):
+        """Sambungan ke server penyedia ini gagal (internet HP putus): semua key & model penyedia itu menunggu, supaya
+        puluhan percobaan tidak habis dalam beberapa detik."""
+        with _kunci:
+            t = time.time() + detik
+            for x in self.kombinasi:
+                if x["prov"] == c["prov"]:
+                    self.cooldown[x["id"]] = max(self.cooldown.get(x["id"], 0), t)
 
     def semua_macet(self, hanya=None):
         """True bila setiap penyedia yang masih hidup sedang macet (gagal beruntun): menunggu lama tidak ada gunanya."""
@@ -496,6 +522,8 @@ class Kolam:
                 tahan = {p for p, n in self.sisa_cek.items() if n and jatah_model(p) <= n}
                 if tahan:
                     ada = [c for c in ada if f"{c['prov']}:{c['model']}" not in tahan] or ada
+            if hanya is None and self.prov_gagal and SET.get("kuota_habis", "pindah") != "tunggu":
+                ada = self._lewati_macet(ada, sekarang, lambda c: max(self.cooldown.get(c["id"], 0), nx(c)))
             if dulu:
                 ada = [c for c in ada if f"{c['prov']}:{c['model']}" in dulu
                        and max(self.cooldown.get(c["id"], 0), nx(c)) <= sekarang + 15] or ada
@@ -758,10 +786,14 @@ def catat_lanjut_kuota(pr):
     """Kuota AI habis sebelum selesai: catat game ini agar dilanjutkan otomatis setelah kuota pulih."""
     kini = LANJUT_PILIHAN[0]
     pil = kini[1] if kini and kini[0] == pr.folder and kini[1] in ("A", "2") else "2"
-    w = waktu_reset_kuota()
+    w, n = waktu_reset_kuota(), 0
+    if jaringan_putus():                 # bukan kuota: coba lagi 10 menit lagi, paling banyak 3 kali berturut-turut
+        n = int((baca_lanjut_kuota() or {}).get("jaringan") or 0) + 1
+        w = int(time.time()) + 600 if n <= 3 else w
     try:
         os.makedirs(KERJA, exist_ok=True)
-        tulis_atomik(file_lanjut_kuota(), json.dumps({"folder": pr.folder, "nama": pr.nama, "pilihan": pil, "waktu": w},
+        tulis_atomik(file_lanjut_kuota(), json.dumps({"folder": pr.folder, "nama": pr.nama, "pilihan": pil, "waktu": w,
+                                                      **({"jaringan": n} if n else {})},
                                                      ensure_ascii=False).encode("utf-8"))
     except OSError:
         pass
@@ -1433,6 +1465,14 @@ def model_sensitif(baris):
 PROV_MACET = 4        # gagal beruntun sebelum penyedia utama tidak lagi ditunggu (lihat Kolam.prov_macet)
 
 
+JARINGAN_PUTUS = [0.0, 0.0]       # [gangguan jaringan terakhir, pesan terakhir]
+
+
+def jaringan_putus():
+    """True bila proses berhenti karena internet HP terputus (bukan kuota)."""
+    return time.time() - JARINGAN_PUTUS[0] < 240 and galat_utama() == "gangguan jaringan"
+
+
 def _server_gagal(kolam, c, detik):
     if hasattr(kolam, "server_gagal"):
         kolam.server_gagal(c, detik)
@@ -1451,7 +1491,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         return t, "TES", "OK"
     hindari = set(hindari or ())
     blok, percobaan, mulai_tunggu = False, 0, None
-    gagal_beruntun, mulai_panggil = 0, time.time()
+    gagal_beruntun, mulai_panggil, putus = 0, time.time(), 0
     henti = BERHENTI
     kolam = ambil_kolam()
     # satu model saja (pengecek). Batas per menit berlaku per KEY: tiap key dicoba dulu sebelum model dianggap sibuk.
@@ -1484,6 +1524,12 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         dulu.clear()
         dulu.update(suka)
         return baris > 1 and len(ditolak) >= MAKS_TOLAK_BATCH
+    macet_awal = hasattr(kolam, "semua_macet") and kolam.semua_macet()
+
+    def percuma():
+        """Semua penyedia gagal beruntun tanpa satu pun berhasil: berhenti, jangan sampai 40 permintaan."""
+        return (hanya is None and gagal_server >= (5 if macet_awal else 12) and hasattr(kolam, "semua_macet")
+                and kolam.semua_macet())
     tok_masuk = taksir_token_kirim(prompt, sistem)
     tok_taksir = tok_masuk + max(150, int(tok_masuk * 0.4))
     while percobaan < 40:
@@ -1504,6 +1550,8 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         if c is None:                                   # semua kombinasi cooldown/sibuk: menunggu BUKAN percobaan
             mulai_tunggu = mulai_tunggu or time.time()
             maks = SET.get("maks_tunggu", 1200)
+            if hanya is not None and gagal_server and tunggu > 30:
+                return None, None, ("BLOK" if blok else "HABIS")   # model itu sedang diistirahatkan lama: pakai pengecek lain
             if hasattr(kolam, "semua_macet") and kolam.semua_macet(hanya):
                 maks = min(maks, SET.get("maks_tunggu_macet", 180))   # semua penyedia terus gagal: jangan menunggu 20 menit
             if time.time() - mulai_tunggu > maks:
@@ -1517,7 +1565,8 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             teks, st = _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti)
         finally:
             kolam.lepas(c)
-        if st != "OK" or _tolak(teks, baris, skema is not None):
+        putus_kini = st.startswith("ERR:") and not ("timeout" in st.lower() and "connect" not in st.lower())
+        if not putus_kini and (st != "OK" or _tolak(teks, baris, skema is not None)):
             gagal_beruntun += 1
             if hasattr(kolam, "gagal_prov"):
                 kolam.gagal_prov(c)
@@ -1546,16 +1595,32 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         if st == "KOSONG":
             catat_galat(c, "balasan kosong")
             gagal_server, info["sebab"] = gagal_server + 1, "balasannya kosong"
+            if percuma():
+                return None, None, ("BLOK" if blok else "HABIS")
             _server_gagal(kolam, c, 5)
         elif st.startswith("ERR:"):
             lama = "timeout" in st.lower() and "connect" not in st.lower()
             catat_galat(c, "tidak menjawab" if lama else "gangguan jaringan")
             info["sebab"] = "tidak menjawab" if lama else "jaringan terputus"
-            gagal_server += 1
             c["err_n"] = c.get("err_n", 0) + 1
             if lama:
+                gagal_server += 1
                 _server_gagal(kolam, c, min(60, 5 * c["err_n"]))
-            else:                                       # internet HP terputus: bukan salah modelnya
+            elif hasattr(kolam, "dingin_jaringan"):
+                # internet HP terputus: ditunggu, bukan dihitung percobaan. Dulu 40 percobaan habis dalam belasan detik,
+                # lalu proses berhenti dengan pesan "kuota habis" dan baru dilanjutkan keesokan harinya
+                putus, JARINGAN_PUTUS[0] = putus + 1, time.time()
+                percobaan -= 1
+                if hanya is not None and putus >= 5:
+                    return None, None, ("BLOK" if blok else "HABIS")
+                if putus == 2 and time.time() - JARINGAN_PUTUS[1] > 60:
+                    JARINGAN_PUTUS[1] = time.time()
+                    UI.info("  [Internet terputus] menunggu tersambung lagi; progres aman.")
+                if putus == 1:                          # sekali gagal bisa kebetulan: key lain boleh langsung mencoba
+                    kolam.dingin(c, 5)
+                else:
+                    kolam.dingin_jaringan(c, min(30, 5 * putus))
+            else:                                       # kolam tiruan di tes
                 kolam.dingin(c, min(60, 5 * c["err_n"]))
         else:
             kode, isi = st[5:8], st[9:]
@@ -1610,6 +1675,8 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             elif kode in ("500", "502", "503", "504"):
                 catat_galat(c, "server sibuk")
                 gagal_server, info["sebab"] = gagal_server + 1, "servernya sibuk"
+                if percuma():
+                    return None, None, ("BLOK" if blok else "HABIS")
                 c["err_n"] = c.get("err_n", 0) + 1
                 _server_gagal(kolam, c, min(90, 8 * c["err_n"]))
             elif kode in ("401", "403") or "api key" in low or "api_key" in low or "leaked" in low:

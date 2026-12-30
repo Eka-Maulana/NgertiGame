@@ -1437,7 +1437,7 @@ function cekLanjutKuota(){
   let d;try{d=oct("lanjut_kuota_info")}catch(e){return}
   if(!d||d.sisa>0) return;
   let j;try{j=oct("lanjut_kuota_mulai")}catch(e){return}
-  if(j){try{OCT.jadwalLanjut&&OCT.jadwalLanjut()}catch(e){}pesan("Kuota AI pulih: terjemahan dilanjutkan");pasangProses(j)}
+  if(j){try{OCT.jadwalLanjut&&OCT.jadwalLanjut()}catch(e){}pesan("Terjemahan dilanjutkan otomatis");pasangProses(j)}
 }
 setInterval(cekLanjutKuota,60000);
 function cekPembaruanOtomatis(){

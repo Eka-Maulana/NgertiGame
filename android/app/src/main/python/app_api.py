@@ -2103,9 +2103,9 @@ def lanjut_kuota_mulai():
     if not d or d["sisa"] > 0 or not K.selesai or K.pindah:
         return None
     d["waktu"] = P.waktu_reset_kuota()          # bila gagal lagi, dicoba besok (tidak berulang terus hari ini)
-    P.tulis_atomik(P.file_lanjut_kuota(), json.dumps({k: d[k] for k in ("folder", "nama", "pilihan", "waktu")},
+    P.tulis_atomik(P.file_lanjut_kuota(), json.dumps({k: d[k] for k in ("folder", "nama", "pilihan", "waktu", "jaringan") if k in d},
                                                      ensure_ascii=False).encode("utf-8"))
-    judul = "Lanjutkan terjemahan (kuota pulih) · " + d.get("nama", "")
+    judul = f"Lanjutkan terjemahan ({'coba lagi' if d.get('jaringan') else 'kuota pulih'}) · " + d.get("nama", "")
     mulai("pilihan", [d["folder"], d.get("pilihan") or "2"], judul)
     return judul
 

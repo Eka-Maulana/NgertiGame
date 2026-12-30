@@ -3331,10 +3331,12 @@ def _terjemah(pr, paksa, alasan, lama):
         akhir.append(f"{'OpenRouter':<14}: dilayani " + ", ".join(f"{p_} ({n})" for p_, n in RUTE["provider"].most_common(3))
                      + (f" | {sum(RUTE['turun'].values())}x model di luar daftar" if RUTE["turun"] else ""))
     if stat["habis"]:
-        akhir.append("AI habis/tak bisa dipakai: progres aman. Tunggu reset kuota atau tambah key, lalu jalankan lagi.")
+        putus = jaringan_putus()
+        akhir.append("Internet terputus terlalu lama: progres aman. Periksa sambungan, lalu tekan Lanjutkan." if putus else
+                     "AI habis/tak bisa dipakai: progres aman. Tunggu reset kuota atau tambah key, lalu jalankan lagi.")
         if kosong and SET.get("lanjut_otomatis", True):
             w = catat_lanjut_kuota(pr)
-            akhir.append(f"{'Lanjut nanti':<14}: otomatis setelah kuota pulih, ±{time.strftime('%H:%M', time.localtime(w))} "
+            akhir.append(f"{'Lanjut nanti':<14}: otomatis {'dicoba lagi' if putus else 'setelah kuota pulih'}, ±{time.strftime('%H:%M', time.localtime(w))} "
                          "(aplikasi Android; bisa dimatikan di Pengaturan)")
     elif not kosong:
         hapus_lanjut_kuota(pr)
