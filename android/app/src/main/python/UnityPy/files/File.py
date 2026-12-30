@@ -78,7 +78,10 @@ class File:
         for node in files:
             reader.Position = node.offset
             name = node.path
-            node_reader = EndianBinaryReader(reader.read(node.size), offset=(reader.BaseOffset + node.offset))
+            # NgertiGame: node dilihat di tempatnya, tidak disalin (isi bundle besar dulu ada dua kali di memori)
+            lihat = getattr(reader, "view", None)
+            isi = reader.read(node.size) if lihat is None or not node.size else lihat[node.offset : node.offset + node.size]
+            node_reader = EndianBinaryReader(isi, offset=(reader.BaseOffset + node.offset))
             f = ImportHelper.parse_file(node_reader, self, name, is_dependency=self.is_dependency)
 
             if isinstance(f, (EndianBinaryReader, SerializedFile.SerializedFile)):

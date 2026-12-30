@@ -418,7 +418,7 @@ class SerializedFile(File.File):
             struct.pack_into(">q", kepala, 24, total)
         else:
             struct.pack_into(">I", kepala, 4, total)
-        return bytes(kepala + out)
+        return b"".join((kepala, out))             # satu salinan saja (dulu tiga: file ratusan MB di HP)
 
     @property
     def container(self):
