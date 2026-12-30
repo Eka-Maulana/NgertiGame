@@ -743,17 +743,32 @@ def _baris_tampil_kag(teks):
     return [_RE_TAG_KAG.sub("", x) for x in re.split(r"\[r\]", isi, flags=re.I)]
 
 
+# Tag yang mengosongkan kotak / pindah halaman: teks sesudahnya mulai lagi di baris pertama
+_RE_HAL_KAG = re.compile(r"((?:\[[ \t]*(?:p|pg|np|pcm|cm|er|ct)(?:\s[^\[\]]*)?\]\s*)+)", re.I)
+_RE_KATA_KAG = re.compile(r"(?:\[[^\[\]\n]*\]|[^ ])+")              # kata; tag berspasi ([simbol tx=x]) tidak terbelah
+_RE_AKHIR_KALIMAT = re.compile(r"[.!?…。！？♪]['\"”’」』)）]*$")
+_RE_AKHIR_ANAK = re.compile(r"[,;:、，—]['\"”’」』)）]*$")
+
+
+def _halaman_tampil_kag(teks):
+    """Seperti _baris_tampil_kag, dipisah per halaman menurut tag halaman di tengah teks -> [[baris, ...], ...]."""
+    isi = "".join(b for b in teks.split("\n") if not _RE_BARIS_TETAP_KAG.match(_RE_TAG_KAG.sub("", b)))
+    isi = _RE_NAMA_KAG.sub("", isi.strip())
+    hal = [[_RE_TAG_KAG.sub("", x) for x in re.split(r"\[r\]", h, flags=re.I)] for h in _RE_HAL_KAG.split(isi)[::2]]
+    return [h for h in hal if any(b.strip() for b in h)] or [[""]]
+
+
 def kag_ukuran_kotak(entries, tabel=None):
     """Dari dialog asli: (lebar baris dalam em, jumlah baris per halaman) atau None bila contoh kurang."""
     lebar, tinggi = [], []
     for e in entries:
         if e.get("kind") != "dialog" or not str(e.get("path", "")).startswith("L"):
             continue
-        brs = [b for b in _baris_tampil_kag(e["original"])]
-        if not any(b.strip() for b in brs):
-            continue
-        tinggi.append(len(brs))
-        lebar += [_em_latin(b, tabel) for b in brs[:-1] if b.strip()]      # baris terakhir sering pendek
+        for brs in _halaman_tampil_kag(e["original"]):
+            if not any(b.strip() for b in brs):
+                continue
+            tinggi.append(len(brs))
+            lebar += [_em_latin(b, tabel) for b in brs[:-1] if b.strip()]      # baris terakhir sering pendek
     if len(lebar) < 20 or len(tinggi) < 20:
         return None
     lebar.sort()
@@ -787,9 +802,87 @@ def kag_pisah_bawaan(engine="KIRIKIRI"):
     return KOTAK_PECAH_KAG.get(engine, v) if engine != "KIRIKIRI" else v
 
 
+_RE_POSISI_KAG = re.compile(r"\[position\b([^\]]*)\]|^@position\b(.*)$", re.I | re.M)
+_RE_ATR_KAG = re.compile(r"(\w+)\s*=\s*[\"']?([^\"'\s\]]+)")
+
+
+def _teks_mentah_kag(raw):
+    raw = kiri_buka_teks(raw)
+    enc, bom = deteksi_enc(raw)
+    return raw[len(bom):].decode(enc, errors="replace")
+
+
+def kag_kotak_skrip(pr):
+    """Lebar isi kotak pesan dalam em (ukuran huruf) dari [position layer=message0 width= marginl= marginr=] di skrip .ks
+    dan ukuran huruf ([deffont size=] / Config.tjs defaultFontSize), atau None. Bila ada beberapa [position], yang paling
+    sempit dipakai: layar penuh (NVL) biasanya lebih lebar dari kotak dialog biasa."""
+    teks, eks = [], (".ks",) + eks_ks_lain()             # + akhiran skrip lain yang dikenali Asisten untuk game ini
+    d = os.path.join(pr.kerja, "xp3")
+    for r, ds, fs in os.walk(pr.root):                   # skrip lepas (game yang sudah dibongkar)
+        ds[:] = [x for x in ds if not x.startswith(("_", "."))]
+        teks += [os.path.join(r, f) for f in fs if f.lower().endswith(eks)]
+    for r, _, fs in os.walk(d) if os.path.isdir(d) else ():
+        teks += [os.path.join(r, f) for f in fs if f.lower().endswith(eks)]
+    lebar, ukuran = [], None
+    for p in teks[:600]:
+        try:
+            t = _teks_mentah_kag(_baca(p, "rb"))
+        except Exception:
+            continue
+        for m in _RE_POSISI_KAG.finditer(t):
+            a = {k.lower(): v for k, v in _RE_ATR_KAG.findall(m.group(1) or m.group(2) or "")}
+            if a.get("layer", "message0").lower() in ("message0", "message") and "width" in a:
+                try:
+                    lebar.append(int(float(a["width"])) - int(float(a.get("marginl", 0) or 0))
+                                 - int(float(a.get("marginr", 0) or 0)))
+                except ValueError:
+                    pass
+        m = re.search(r"\[deffont\b[^\]]*\bsize\s*=\s*[\"']?(\d+)", t, re.I)
+        if m and not ukuran:
+            ukuran = int(m.group(1))
+    if not lebar:
+        return None
+    if not ukuran:                                       # Config.tjs: lepas, atau di arsip .xp3 (yang tidak terkunci)
+        cfg = []
+        for r, ds, fs in os.walk(pr.root):
+            ds[:] = [x for x in ds if not x.startswith(("_", "."))]
+            cfg += [lambda p=os.path.join(r, f): _baca(p, "rb") for f in fs if f.lower() == "config.tjs"]
+        for f in kiri_exe_berisi(pr.root) + sorted(x for x in os.listdir(pr.root) if x.lower().endswith(".xp3")):
+            try:
+                with open(os.path.join(pr.root, f), "rb") as fh:
+                    for nama, (segs, prot) in xp3_indeks(fh).items():
+                        if nama.lower().split("/")[-1] == "config.tjs" and not prot:
+                            def baca(p=os.path.join(pr.root, f), segs=segs):
+                                with open(p, "rb") as g:
+                                    return xp3_baca(g, segs)
+                            cfg.append(baca)
+            except Exception:
+                continue
+        for baca in cfg:
+            try:
+                m = re.search(r"^\s*;\s*defaultFontSize\s*=\s*(\d+)", _teks_mentah_kag(baca()), re.M)
+            except Exception:
+                continue
+            if m:
+                ukuran = int(m.group(1))
+                break
+    lebar = [w for w in lebar if ukuran and w > ukuran * 8]
+    return round(min(lebar) / float(ukuran), 2) if lebar else None
+
+
 def _kag_ukuran(pr, entries, tabel):
-    """Ukuran kotak dari dialog asli; TyranoScript yang dialognya tidak memakai [r]: dari [position] & ukuran huruf."""
+    """Ukuran kotak dari dialog asli; TyranoScript yang dialognya tidak memakai [r]: dari [position] & ukuran huruf.
+    KiriKiri: bila baris asli jauh lebih pendek dari kotak menurut [position] skrip (mis. terjemahan Inggris yang dipotong
+    pendek oleh penerjemahnya), lebar kotak dari skrip yang dipakai, paling jauh 1,4 kali baris asli."""
     uk = kag_ukuran_kotak(entries, tabel)
+    if uk and pr is not None and getattr(pr, "engine", "") == "KIRIKIRI" and getattr(pr, "root", None):
+        try:
+            w = kag_kotak_skrip(pr)
+        except Exception:
+            catat_galat_diam()
+            w = None
+        if w and uk[0] * 1.08 < w <= uk[0] * 1.4:
+            uk = (w, uk[1], "skrip")
     if not uk and pr is not None and getattr(pr, "engine", "") == "TYRANO" and getattr(pr, "root", None):
         try:
             uk = tyrano_ukuran_skrip(pr)
@@ -799,9 +892,65 @@ def _kag_ukuran(pr, entries, tabel):
     return uk
 
 
-def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None):
+def _kag_baris(kata, em, spasi, lebar):
+    """Kata -> baris yang muat (kata tidak pernah dipotong). em: lebar tiap kata."""
+    baris, cur, n = [], [], 0.0
+    for k, w in zip(kata, em):
+        if cur and n + spasi + w > lebar:
+            baris.append(" ".join(cur))
+            cur, n = [k], w
+        else:
+            n = n + spasi + w if cur else w
+            cur.append(k)
+    if cur:
+        baris.append(" ".join(cur))
+    return baris
+
+
+def _kag_halaman(kata, lebar, maks, longgar, tabel):
+    """Kata -> [[baris, ...] per halaman]. Kelebihan sedikit ditampung dengan baris yang sedikit lebih lebar (selebar
+    baris asli game); selebihnya dibagi ke halaman yang seimbang, dipotong di akhir kalimat atau koma bila ada, supaya
+    halaman baru tidak hanya berisi satu-dua kata sisa."""
+    em, spasi = [_em_latin(_RE_TAG_KAG.sub("", k), tabel) for k in kata], _em_latin(" ", tabel)
+    baris = _kag_baris(kata, em, spasi, lebar)
+    if not maks or len(baris) <= maks:
+        return [baris]
+    if longgar > 1:
+        b2 = _kag_baris(kata, em, spasi, lebar * longgar)
+        if len(b2) <= maks:
+            return [b2]
+    out = []
+    while len(baris) > maks:
+        n = -(-len(baris) // maks)
+        penuh = sum(len(_RE_KATA_KAG.findall(b)) for b in baris[:maks])
+        pilih, biaya = penuh, None
+        for c in range(1, penuh + 1):
+            if len(_kag_baris(kata[c:], em[c:], spasi, lebar)) > (n - 1) * maks:
+                continue
+            k = _RE_TAG_KAG.sub("", kata[c - 1])
+            b = abs(c / len(kata) - 1 / n) - (0.3 if _RE_AKHIR_KALIMAT.search(k) else 0.12 if _RE_AKHIR_ANAK.search(k) else 0)
+            if biaya is None or b < biaya:
+                pilih, biaya = c, b
+        out.append(_kag_baris(kata[:pilih], em[:pilih], spasi, lebar))
+        kata, em = kata[pilih:], em[pilih:]
+        baris = _kag_baris(kata, em, spasi, lebar)
+    return out + [baris]
+
+
+def _kag_patah_janggal(baris, lebar, tabel):
+    """Pindah baris dari AI yang memutus kalimat padahal barisnya masih sangat longgar ('kali' / 'dua atau tiga ...')."""
+    for a, b in zip(baris, baris[1:]):
+        a, b = a.strip(), b.strip()
+        if a and b and b[0].islower() and not _RE_AKHIR_KALIMAT.search(a) and not _RE_AKHIR_ANAK.search(a) \
+                and _em_latin(a + " " + b.split(" ")[0], tabel) < lebar * 0.6:
+            return True
+    return False
+
+
+def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None, longgar=1):
     """Bungkus ulang terjemahan dialog KAG per kata. Baris yang hanya perintah (@..., *label, ;komentar, tag saja) di
-    awal/akhir tetap; bila ada di tengah teks, terjemahan tidak diubah. -> teks baru."""
+    awal/akhir tetap; bila ada di tengah teks, terjemahan tidak diubah. Tag halaman yang sudah ada di tengah teks
+    ([p][er], [cm], ...) tetap di tempatnya dan teks sesudahnya dibungkus mulai baris pertama lagi. -> teks baru."""
     brs = tl.split("\n")
     tetap = [bool(_RE_BARIS_TETAP_KAG.match(_RE_TAG_KAG.sub("", b))) for b in brs]
     isi_i = [i for i, t in enumerate(tetap) if not t]
@@ -815,43 +964,26 @@ def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None):
     m = _RE_NAMA_KAG.match(isi)
     nama = m.group(0) if m else ""
     isi = isi[len(nama):]
-    kata = [k for k in isi.split(" ") if k]
-    if not kata:
+    if not isi.strip():
         return tl
-    baris, cur = [], ""
-    polos = [_RE_TAG_KAG.sub("", k) for k in kata] if "[" in isi else kata
-    if "[" in isi and any("[" in k or "]" in k for k in polos):        # tag berisi spasi: diukur per calon baris utuh
-        for k in kata:
-            cand = k if not cur else cur + " " + k
-            if cur and _em_latin(_RE_TAG_KAG.sub("", cand), tabel) > lebar_em:
-                baris.append(cur)
-                cur = k
-            else:
-                cur = cand
-        baris.append(cur)
-    else:                                                              # lebar diteruskan per kata, tidak dihitung ulang dari awal baris
-        isi_baris, em = [], 0.0
-        for k, p in zip(kata, polos):
-            if isi_baris:
-                w = _em_latin(p, tabel, _em_latin(" ", tabel, em))
-                if w > lebar_em:
-                    baris.append(" ".join(isi_baris))
-                    isi_baris, em = [k], _em_latin(p, tabel)
-                else:
-                    isi_baris.append(k)
-                    em = w
-            else:
-                isi_baris, em = [k], _em_latin(p, tabel)
-        baris.append(" ".join(isi_baris))
-    lama = _baris_tampil_kag(tl)
-    if all(_em_latin(b, tabel) <= lebar_em for b in lama) and (not maks_baris or len(lama) <= maks_baris):
+    if all((not maks_baris or len(h) <= maks_baris) and all(_em_latin(b, tabel) <= lebar_em for b in h)
+           and not _kag_patah_janggal(h, lebar_em, tabel) for h in _halaman_tampil_kag(tl)):
         return tl                                        # sudah muat apa adanya: pindah baris bawaan dibiarkan
-    hal = [baris]
-    if maks_baris and pisah and len(baris) > maks_baris:
-        hal = [baris[i:i + maks_baris] for i in range(0, len(baris), maks_baris)]
-    teks_hal = ["[r]\n".join(h) for h in hal]
-    jadi = nama + ((pisah or "") + "\n").join(teks_hal)    # lebih dari satu halaman hanya bila ada pisah
-    return "\n".join(kepala + [jadi] + ekor)
+    # baris baru di berkas tidak boleh diawali * ; @ (label, komentar, perintah KAG): "*menghela napas*" tetap sebaris
+    sambung = lambda a, b: a + ("" if b[:1] in ("*", ";", "@") else "\n") + b
+    bagian, jadi = _RE_HAL_KAG.split(isi), ""
+    for n in range(0, len(bagian), 2):
+        kata = _RE_KATA_KAG.findall(bagian[n])
+        if kata:
+            hal = _kag_halaman(kata, lebar_em, maks_baris if pisah else 0, longgar, tabel)
+            teks = ""
+            for i, h in enumerate(hal):
+                for k, b in enumerate(h):
+                    teks = b if not (i or k) else sambung(teks + ("[r]" if k else pisah), b)
+            jadi = sambung(jadi, teks) if _RE_TAG_KAG.sub("", jadi).strip() else jadi + teks
+        if n + 1 < len(bagian):
+            jadi += bagian[n + 1].strip()
+    return "\n".join(kepala + [nama + jadi] + ekor)
 
 
 KAG_HURUF_UKUR = "".join(chr(i) for i in range(32, 127)) + "…“”‘’–—·éèêàáâíóôúüñçÉÀ"
@@ -946,6 +1078,12 @@ def kag_tabel_font(pr):
     return hasil
 
 
+def kag_longgar(tabel):
+    """Pelebaran baris yang boleh dipakai supaya sisa satu-dua kata tidak pindah halaman: paling jauh selebar baris asli
+    game. Lebar yang ditetapkan pengguna (mode bungkus 'tetap') tidak dilampaui."""
+    return 1 if SET.get("mode_bungkus") == "tetap" else 1.05 if tabel else 1.1
+
+
 def kag_info_pratinjau(pr, entries):
     """Ukuran kotak dialog KAG untuk 🖼 Pratinjau dialog di editor: angka yang sama dengan kag_bungkus saat Inject.
     Pemisah halaman dibaca dari Inject terakhir (kag_kotak.json) atau dari teks asli; tidak membuka arsip .xp3."""
@@ -975,7 +1113,8 @@ def kag_info_pratinjau(pr, entries):
     tambah = {"font": fnt["nama"], "tabel": tabel} if fnt else {}
     if not uk:
         return {"gaya": "kag", "lebar_em": 0, "baris": 0, "pisah": pisah, **tambah}
-    return {"gaya": "kag", "lebar_em": round(uk[0] * (0.95 if tabel else 0.9), 2), "baris": uk[1], "pisah": pisah, **tambah}
+    return {"gaya": "kag", "lebar_em": round(uk[0] * (0.95 if tabel else 0.9), 2), "baris": uk[1], "pisah": pisah,
+            "longgar": kag_longgar(tabel), **tambah, **({"dari_skrip": True} if uk[2:] == ("skrip",) else {})}
 
 
 def kag_bungkus(entries, sumber, pr=None):
@@ -997,21 +1136,22 @@ def kag_bungkus(entries, sumber, pr=None):
     lebar_em = uk[0] * (0.95 if tabel else 0.9)        # cadangan: huruf tebal; lebih kecil bila lebar huruf diukur
     engine = getattr(pr, "engine", "KIRIKIRI") if pr is not None else "KIRIKIRI"
     pisah = (kag_pemisah_halaman(sumber) if engine == "KIRIKIRI" else None) or kag_pisah_bawaan(engine)
+    longgar = kag_longgar(tabel)
     out, n, n_hal = [], 0, 0
     for e in entries:
         tl = e.get("translation") or ""
         if e.get("kind") == "dialog" and str(e.get("path", "")).startswith("L") and str(e.get("file", "")).lower().endswith(".ks") \
                 and tl.strip() and tl != e["original"]:
-            bk = kag_bungkus_teks(tl, lebar_em, uk[1], pisah, tabel)
+            bk = kag_bungkus_teks(tl, lebar_em, uk[1], pisah, tabel, longgar)
             if bk != tl:
                 n += 1
                 if pisah and bk.count(pisah) > tl.count(pisah):
                     n_hal += 1
             # dibungkus di terjemahan_valid SESUDAH diperiksa (tag selain [r] tetap harus sama dengan aslinya)
-            e = dict(e, _kag_bungkus=(lebar_em, uk[1], pisah, tabel))
+            e = dict(e, _kag_bungkus=(lebar_em, uk[1], pisah, tabel, longgar))
         out.append(e)
     return out, {"lebar_em": round(lebar_em, 1), "baris": uk[1], "pisah": pisah, "dibungkus": n, "dipecah": n_hal,
-                 "font": fnt["nama"] if fnt else None}
+                 "font": fnt["nama"] if fnt else None, "dari_skrip": uk[2:] == ("skrip",)}
 
 
 def kiri_inject(pr, entries, lap):
@@ -1026,7 +1166,7 @@ def kiri_inject(pr, entries, lap):
                 pass
         if info and info["dibungkus"]:
             print(f"  Baris dialog dibungkus per kata: {info['dibungkus']} pesan (lebar kotak ±{info['lebar_em']} huruf "
-                  f"lebar, {info['baris']} baris per halaman" +
+                  f"lebar{' menurut [position] skrip' if info.get('dari_skrip') else ''}, {info['baris']} baris per halaman" +
                   (f", lebar huruf dari font {info['font']}" if info.get("font") else "") +
                   (f", kelebihan dipecah dengan {info['pisah']}" if info["pisah"] else "") + ").")
     except Exception:

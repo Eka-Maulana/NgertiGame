@@ -314,6 +314,62 @@ print("  ok: dialog KAG dibungkus per kata menurut lebar kotak; kelebihan baris 
 tl_p = "Ini kalimat yang cukup panjang untuk dibungkus ulang karena melewati lebar kotak dialog game ini."
 assert "[r]" in P.kag_bungkus_teks(tl_p, 12, 3, None) and "[p]" not in P.kag_bungkus_teks(tl_p, 12, 3, None)
 print("  ok: game tanpa pemisah halaman: dibungkus tanpa galat, tidak dipecah halaman")
+# tag halaman yang SUDAH ada di tengah kalimat: teks sesudahnya mulai dari baris pertama lagi (dulu dibungkus seolah masih
+# satu halaman, jadi tampil "kali" sendirian lalu "dua atau tiga kali ..." di baris berikutnya)
+def hal_(t):
+    return [[b.strip() for b in h] for h in P._halaman_tampil_kag(t)]
+
+
+asal = ("Belakangan ini, setiap kali selesai bekerja, badanku terasa pegal dan akhirnya kupijat sendiri. Bukan hanya satu[p][er]"
+        " kali dua atau tiga kali. Kadang-kadang, aku bahkan terus melakukannya sampai menjelang kepulangan Takahiko-san.[p]")
+b1 = P.kag_bungkus_teks(asal, 28.4, 3, "[p][er]", None, 1.1)
+h1 = hal_(b1)
+assert b1.count("[p][er]") == 1 and "satu[p][er]" in b1 and b1.endswith("[p]") and "[er][r]" not in b1, b1
+assert h1[1][0].startswith("kali dua atau tiga kali. Kadang-kadang"), h1
+assert P.kag_bungkus_teks(b1, 28.4, 3, "[p][er]", None, 1.1) == b1                      # dibungkus lagi: tidak berubah
+# pindah halaman: dipotong di akhir kalimat, tidak menyisakan satu-dua kata; sisa sedikit ditampung di halaman yang sama
+kal = "Kami berjalan pulang bersama sore itu sambil bercerita panjang lebar tentang pekerjaan. Hujan turun deras sekali dan kami berteduh di warung kecil. "
+h2 = hal_(P.kag_bungkus_teks((kal * 2).strip(), 28.4, 3, "[p][er]", None, 1.1))
+assert all(len(h) <= 3 and len(" ".join(h).split()) >= 8 and h[-1].endswith(".") for h in h2), h2
+for n in range(8, 60):
+    h = hal_(P.kag_bungkus_teks(" ".join(["katakata"] * n), 20, 3, "[p][er]", None, 1.1))
+    assert all(len(x) <= 3 and all(P._em_latin(b) <= 22.01 for b in x) for x in h) and sum(len(" ".join(x).split()) for x in h) == n, h
+    assert len(h) == 1 or min(len(" ".join(x).split()) for x in h) >= 4, (n, h)
+# patah baris janggal dari AI dirapikan; dialog yang memang berbaris pendek tetap
+assert hal_(P.kag_bungkus_teks("Bukan hanya satu kali[r]\ndua atau tiga kali.", 38, 3, "[p][er]")) == [["Bukan hanya satu kali dua atau tiga kali."]]
+assert P.kag_bungkus_teks("Halo.[r]\nApa kabar?[r]\nBaik.", 38, 3, "[p][er]") == "Halo.[r]\nApa kabar?[r]\nBaik."
+# tag berspasi tidak terbelah, dan baris berkas tidak pernah diawali * ; @ (dibaca KAG sebagai label/komentar/perintah)
+b3 = P.kag_bungkus_teks("Dia menatapku lama [hati tx=merah besar sekali] lalu *menghela napas* pelan dan pergi begitu saja tanpa pamit.", 12, 3, "[p][er]")
+assert "[hati tx=merah besar sekali]" in b3 and not any(x[:1] in "*;@" for x in b3.split("\n")), b3
+print("  ok: tag halaman di tengah kalimat dihormati; halaman dipotong di akhir kalimat tanpa sisa satu kata; tag & *aksi* aman")
+# baris asli dipotong jauh lebih pendek dari kotak (mis. versi Inggris yang dipotong penerjemahnya di ±68 huruf):
+# lebar kotak diambil dari [position layer=message0] skrip & ukuran huruf, paling jauh 1,4 kali baris asli
+import types as _ty
+g5 = os.path.join(R, "kotak_skrip")
+os.makedirs(os.path.join(g5, "scenario"))
+kal = "The morning was quiet and we walked slowly along the river bank[r]"
+es5 = [{"kind": "dialog", "file": "scenario/a.ks", "path": f"L{i}-{i + 1}", "original": kal + "\nuntil the sun was high.[p]"}
+       for i in range(0, 60, 2)]
+uk5 = P.kag_ukuran_kotak(es5)
+pr5 = _ty.SimpleNamespace(engine="KIRIKIRI", root=g5, kerja=os.path.join(R, "_kerja_ks"))
+os.makedirs(pr5.kerja)
+assert P._kag_ukuran(pr5, es5, None) == uk5                          # tanpa [position]: dari baris asli seperti dulu
+with open(os.path.join(g5, "scenario", "first.ks"), "w", encoding="utf-8") as f:
+    f.write("*start\n[position layer=message0 left=0 top=0 width=1280 height=720 marginl=40 marginr=40]\n"   # layar penuh
+            "[position layer=message0 left=60 top=500 width=900 height=200 marginl=30 marginr=30]\n[deffont size=20]\n")
+w5 = P.kag_kotak_skrip(pr5)
+assert w5 == 42.0, w5                                                # yang paling sempit: (900-30-30)/20 em
+uk_s = P._kag_ukuran(pr5, es5, None)
+assert uk_s[0] == w5 and uk_s[1] == uk5[1] and uk5[0] * 1.08 < w5 <= uk5[0] * 1.4, (uk5, uk_s)
+tl5 = ("Pagi itu sunyi dan kami berjalan pelan menyusuri tepi sungai sambil bercerita tentang banyak hal sampai "
+       "matahari sudah tinggi di atas kepala.[p]")
+b_lama = P.kag_bungkus_teks(tl5, uk5[0] * 0.9, uk5[1], "[p][er]")
+b_baru = P.kag_bungkus_teks(tl5, uk_s[0] * 0.9, uk_s[1], "[p][er]")
+assert b_baru.count("[r]") < b_lama.count("[r]") and all(P._em_latin(x) <= w5 * 0.9 + 0.01 for x in P._baris_tampil_kag(b_baru))
+with open(os.path.join(g5, "scenario", "first.ks"), "w", encoding="utf-8") as f:
+    f.write("[position layer=message0 width=1600 marginl=0 marginr=0]\n[deffont size=20]\n")          # terlalu lebar: abaikan
+assert P._kag_ukuran(pr5, es5, None) == uk5
+print("  ok: lebar kotak dari [position] skrip bila baris asli dipotong jauh lebih pendek dari kotaknya")
 # game yang tidak memakai [p][cm]/[p][er] di tengah teks: kelebihan baris tetap dipecah dengan tag bawaan KAG
 # (dulu ditumpuk di satu halaman -> baris bawah meluber keluar kotak, tidak terbaca di Kirikiroid)
 es_t = [{"kind": "dialog", "file": "a.ks", "path": f"L{i}", "original": "あいうえおかきくけこさしすせそ[r]\nたちつてと[p]",
