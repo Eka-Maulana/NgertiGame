@@ -55,6 +55,8 @@ BAGIAN = (
     "kunci_selaras",
     "ai",
     "penerjemahan",
+    "bahasa_pola_huruf",
+    "bahasa_baris",
     "renpy",
     "kirikiri",
     "kag_isi",
@@ -134,6 +136,7 @@ BAGIAN = (
     "asisten",
     "menu",
     "penjelajah",
+    "simpanan_layar",
     "percepat",
 )
 

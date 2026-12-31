@@ -5,7 +5,10 @@
 # PENGAMAN UMUM SAAT INJECT
 # ==========================================================
 def tag_sama(ori, tl, pola):
-    return Counter(pola.findall(ori)) == Counter(pola.findall(tl))
+    if ori == tl:
+        return True
+    a, b = pola.findall(ori), pola.findall(tl)
+    return a == b or (len(a) == len(b) and Counter(a) == Counter(b))
 
 
 _RE_TIPE_NET = re.compile(r"\b(?:UnityEngine|UnityEditor|System|TMPro)(?:\.[A-Za-z_][\w`]*)+")

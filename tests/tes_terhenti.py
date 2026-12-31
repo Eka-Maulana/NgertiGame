@@ -131,7 +131,7 @@ finally:
 
 # 6) tampilan memasang tombolnya
 W = open(os.path.join(REPO, "android", "app", "src", "main", "assets", "web", "index.html"), encoding="utf-8").read()
-for k in ('function terhentiHtml', 'oct("terhenti_akhir")', 'jalankan("lanjut"', 'id="wgTh"', 'oct("terhenti",[null])',
+for k in ('function terhentiHtml', 'oct("terhenti_akhir")', 'jalankan("lanjut"', 'id="wgTh"', '["terhenti",[null]]',
           'terhenti_lupakan'):
     assert k in W, k
 ok("tampilan: kartu Lanjutkan/Ulangi di halaman game, layar proses, dan tab Aktivitas")
@@ -143,6 +143,10 @@ _html = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
 _nama = set(_re.findall(r'\boct(?:Latar)?\(\s*"([A-Za-z_0-9]+)"', _html))
 _kurang = sorted(n for n in _nama if n not in A._BOLEH and n not in ("latar_mulai", "latar_ambil"))
 assert not _kurang, _kurang
+# yang digabung lewat banyak() harus terdaftar di sana juga
+_gabung = set(_re.findall(r'\["([a-z_]+)",\[(?:null)?\]\]', _html)) | {n for m in _re.findall(r'octLatar\("banyak",\[\[([^\]]*)\]\.map', _html)
+                                                                      for n in _re.findall(r'"([a-z_]+)"', m)}
+assert {"terhenti", "pengaturan_ai", "opsi_lanjut"} <= _gabung <= A._BOLEH_BANYAK, _gabung
 import json as _json
 A.panggil("terhenti", "[]")
 assert _json.loads(A.panggil("terhenti_lupakan", _json.dumps(["x", "y"])))["ok"]

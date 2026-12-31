@@ -77,7 +77,8 @@ def badan_fungsi(nama):
 terlalu_dini = [n for n in re.findall(r"^([A-Za-z_$][\w$]*)\(\);?\s*$", kode, re.M)
                 if n != "cekSiap" and "oct(" in badan_fungsi(n)]
 assert not terlalu_dini, f"dipanggil sebelum Python siap: {terlalu_dini}"
-assert "[rLain,rMesin,muatOpsiLanjut]" in badan_fungsi("rSet"), "opsi lanjutan harus dimuat saat tab Pengaturan dibuka"
+assert "muatSet" in badan_fungsi("rSet") and "isiSet(" in badan_fungsi("muatSet") and all(x in badan_fungsi("isiSet") for x in ("rLain", "rMesin", "muatOpsiLanjut")), \
+    "opsi lanjutan harus dimuat saat tab Pengaturan dibuka"
 print("  ok: pengaturan lanjutan (tombol pilihan & sakelar) dimuat saat tab Pengaturan dibuka, bukan saat skrip dibaca")
 
 node = shutil.which("node")
@@ -148,11 +149,11 @@ print("  ok: editor gambar: satu folder tampil, folder lain lewat pilihan folder
 for k in ("data-brs=", "function gbLihatTanpa", 'id="gbTanpa"', 'data-gab=', 'data-pis=', '"gbr_gabung"', '"gbr_pisah"', "function gbGaya", "data-wh=", "data-lt=", "data-uk=", "function gbPindaiUlangFolder", 'id="gbUlangF"', 'id="gbUlangP"'):
     assert k in html or k in lanjut, k
 print("  ok: editor gambar: warna huruf, warna latar, ukuran huruf, pindai ulang folder")
-# Istilah wajib: pilih beberapa / pilih semua, lalu samakan dengan asli atau hapus sekaligus
-for k in ('id="iPilih"', "Pilih beberapa", 'id="iSemua"', "Pilih semua (", 'id="iSama"', "Samakan dengan asli",
-          'id="iHapusB"', "tl:\"=\"", "S.istMode"):
+# Istilah & ringkasan: pilih beberapa / pilih semua, lalu kunci label, kunci utuh, atau hapus sekaligus
+for k in ('id="iPilih"', "Pilih beberapa", 'id="iSemua"', "Pilih semua (", 'id="iKunciB"', "function lembarKunci",
+          'id="iHapusB"', "S.istMode", 'id="tPilih"', 'id="tKunci"', '"istilah_kunci",[folder,xs,j,asli]', "Kunci utuh"):
     assert k in html or k in lanjut, k
-print("  ok: istilah wajib: pilih beberapa / pilih semua, samakan dengan asli atau hapus sekaligus")
+print("  ok: istilah & profil tokoh: pilih beberapa / pilih semua, kunci label, kunci utuh, atau hapus sekaligus")
 # log proses ringkas (rincian disembunyikan, tombol Lihat log lengkap) + bahasa asal menyalakan penyaringan
 for k in ('id="kLengkap"', "Lihat log lengkap", "function barisRinci", "LOG_RINCI", "baris rincian disembunyikan"):
     assert k in html or k in lanjut, k
@@ -169,10 +170,18 @@ for k in ('id="asIkon"', 'id="asGel"', "function asMuat", "function asLukis", "f
     assert k in html, k
 for k in ("function asPanel()", '"asisten_hapus",[k.id]', '"asisten_resep_batal",[k.folder]',
           'jalankan("asisten_resep",[k.folder,x.kode],"Asisten: "+x.judul)', "jalankan(l.jenis,l.arg,l.judul)",
-          "bukaLapor({folder:k.folder,teks})", "Kembali ke cara bawaan", "Lanjut dari tahap ini",
+          "bukaLapor({folder:k.folder,teks})", 'data-aso="', "k.rinci", "Catatan proses", "Kembali ke cara bawaan", "Lanjut dari tahap ini",
           "Asisten bekerja otomatis untuk semua engine", "x.aksi?'Jalankan: ':'Coba: '"):
     assert k in lanjut, k
 assert "({asPanel," in lanjut
+for k in ('id="pAsisten"', 'id="wgAs"', "function asDiProses", "function asDiGame", "function asRingkasHtml"):
+    assert k in html, k
+assert 'a==="atur"' not in lanjut, "pengaturan asisten ada di panelnya sendiri, tidak melempar ke tab Pengaturan"
+# tab Periksa dikelompokkan: setiap fitur "periksa" harus tercantum tepat sekali
+fit = re.findall(r'\{id:"(\w+)",g:"periksa"', html)
+sub = re.findall(r'"(\w+)"', re.search(r"const SUB_P=(.*?);\n", html, re.S).group(1).replace("Baca & betulkan", "").replace("Rapikan dengan AI", "")
+                 .replace("Nama, istilah & cerita", "").replace("Pengambilan teks", ""))
+assert sorted(fit) == sorted(sub), (sorted(fit), sorted(sub))
 assert not re.search(r"setInterval\([^)]*as[A-Z]", html + lanjut), "asisten tidak boleh polling"
 assert 'oct("asisten_daftar"' not in html + lanjut, "asisten_daftar harus lewat octLatar (UI tidak macet)"
 print("  ok: asisten perbaikan: ikon mengambang (geser, tempel pinggir, tekan lama sembunyi), gelembung, panel, pengaturan; tanpa polling")

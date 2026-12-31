@@ -38,14 +38,14 @@ assert sum(1 for e in P.muat_teks(pr)["entries"] if e.get("lain")) == 11
 P.SET["bahasa_sumber"] = "Inggris"
 assert P.bahasa_efektif(P.muat_teks(pr)["entries"]) == "Inggris", "pilihan pengguna menang atas tebakan"
 n = P.rapikan_tanda_lain(pr)
-assert n == 11, n
+assert n == 41, n          # 11 baris Inggris dilepas + 30 baris Jepang (belum diterjemahkan) kini masuk 'bahasa lain'
 d = P.muat_teks(pr)["entries"]
 ing = [e for e in d if e["path"].startswith("b/")]
 assert not any(e.get("lain") for e in ing)
 assert all(e["translation"] == "" for e in ing), "terjemahan = asli dikosongkan agar diterjemahkan lagi"
 kunci = [e for e in d if e["path"] == "k/0"][0]
 assert kunci["translation"] == "Locked text", "baris terkunci tidak dikosongkan"
-assert not any(rel.startswith("bahasa_lain") for rel in os.listdir(pr.dir_teks)), os.listdir(pr.dir_teks)
+assert all(e.get("lain") and e["translation"] == e["original"] for e in d if e["path"].startswith("j/"))
 assert P.rapikan_tanda_lain(pr) == 0, "kedua kalinya tidak ada yang berubah"
 
 # 3. baris CJK di game Inggris tetap boleh jadi 'bahasa lain'

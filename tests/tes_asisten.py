@@ -200,6 +200,7 @@ def inject_hilang(pr, entries, lap):
 P.asisten_jalankan_inject(pr4, [], P.Laporan(), inject_hilang)
 k5 = next(x for x in P.asisten_kartu_daftar() if x["folder"] == pr4.folder and x["proses"] == "inject")
 assert k5["status"] == "perlu" and k5["lanjut"]["arg"] == [pr4.folder, "1"] and "1 teks" in k5["judul"], k5
+assert any("tidak ditemukan di file aset" in x for x in k5["rinci"]), k5["rinci"]     # baris yang gagal tampil di kartu
 assert {t["kode"]: t["status"] for t in k5["tahap"]}["masuk"] == "sebagian"
 P.asisten_jalankan_inject(pr4, [], P.Laporan(), inject_tiruan)
 assert not any(x["folder"] == pr4.folder and x["proses"] == "inject" for x in P.asisten_kartu_daftar())

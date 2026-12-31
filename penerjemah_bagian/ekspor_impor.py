@@ -201,8 +201,9 @@ def hitung_kode_beda(pr):
                and e["translation"] != e["original"] and not tag_sama(e["original"], e["translation"], pola))
 
 
-def ubah_terjemahan(pr, rel, eid, tl):
+def ubah_terjemahan(pr, rel, eid, tl, sebelum=None, sesudah=None):
     """Ubah terjemahan SATU kalimat langsung di file bagiannya (edit cepat dari aplikasi). Terjemahan lama masuk riwayat.
+    sebelum/sesudah(semua_entri_bagian, entri): dipanggil sebelum diubah dan sebelum ditulis (boleh memasang tanda).
     -> {"kode_ok": bool, "berubah": bool}"""
     f = os.path.realpath(os.path.join(pr.dir_teks, rel))
     if not f.startswith(os.path.realpath(pr.dir_teks) + os.sep) or not os.path.exists(f):
@@ -216,23 +217,30 @@ def ubah_terjemahan(pr, rel, eid, tl):
     lama = e.get("translation", "")
     pola = pola_engine(pr)
     kode_ok = not tl.strip() or tl == e["original"] or tag_sama(e["original"], tl, pola)
-    if tl == lama:
+    if sebelum:
+        sebelum(es, e)
+    berubah = tl != lama
+    if berubah:
+        sumber_lama = e.get("sumber") or ""
+        if lama and lama != e["original"] and not e.get("tl_ai"):
+            e["tl_ai"] = lama
+        e["translation"] = tl
+        catat_riwayat(e, lama, sumber_lama)
+        for k in ("disesuaikan", "ui_kembali", "pilih_ai"):
+            e.pop(k, None)
+        e["sumber"] = "manual"
+    tanda = e.get("tanda")
+    if sesudah:
+        sesudah(es, e)
+    if not berubah and e.get("tanda") == tanda:
         return {"kode_ok": kode_ok, "berubah": False}
-    sumber_lama = e.get("sumber") or ""
-    if lama and lama != e["original"] and not e.get("tl_ai"):
-        e["tl_ai"] = lama
-    e["translation"] = tl
-    catat_riwayat(e, lama, sumber_lama)
-    for k in ("disesuaikan", "ui_kembali", "pilih_ai"):
-        e.pop(k, None)
-    e["sumber"] = "manual"
     d["selesai"] = sum(1 for x in es if (x.get("translation") or "").strip())
     tmp = f + ".sementara"
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(d, ensure_ascii=False, indent=1))
     os.replace(tmp, f)
     db_perbarui_berkas(pr, rel, d, f)
-    return {"kode_ok": kode_ok, "berubah": True}
+    return {"kode_ok": kode_ok, "berubah": berubah}
 
 
 # ---------- Indeks SQLite proyek (_kerja/<game>/proyek.db) ----------

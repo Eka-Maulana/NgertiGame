@@ -39,9 +39,7 @@ def baris_dipoles(e, sumber_tujuan):
     if asli and sumber_tujuan and deteksi_bahasa_teks(asli) in ("Jepang", "Korea", "Mandarin", "lain") \
             and not (e.get("translation") or "").strip():
         return None                    # game berbahasa tujuan: baris Jepang/Cina/Korea tanpa terjemahan bukan untuk dipoles
-    b = SET.get("bahasa_sumber")
-    if asli and not sumber_tujuan and SET.get("saring_bahasa") and b in BAHASA_SUMBER and b != bahasa_tujuan() \
-            and not e.get("bukan_lain") and jelas_bukan_sumber(asli, b):
+    if asli and not sumber_tujuan and baris_bukan_sumber(e):
         return None                    # bahasa asal disaring: baris berbahasa lain (mis. Cina di game Jepang) tidak dipoles
     tl = (e.get("translation") or "").strip()
     if sumber_tujuan:
@@ -342,6 +340,7 @@ def poles_terjemahan(pr, paksa_ulang=False):
     es = data["entries"]
     pola = pola_engine(pr)
     sumber_tujuan = sumber_setara_tujuan(es)
+    ingat_lain(es, pola)
     ids = [i for i, e in enumerate(es) if baris_dipoles(e, sumber_tujuan)]
     if not ids:
         print("Belum ada teks berbahasa " + nama_tujuan() + " yang bisa dipoles. Terjemahkan dulu, atau pilih "

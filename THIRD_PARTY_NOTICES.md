@@ -13,6 +13,7 @@ NgertiGame berlisensi [GNU GPL v3.0](LICENSE). Aplikasi Android (APK) juga memba
 | apksig (tanda tangan APK) | 8.7.3 | Apache 2.0 | https://android.googlesource.com/platform/tools/apksig |
 | Bouncy Castle (bcprov, bcpkix) | 1.79 | MIT (Bouncy Castle Licence) | https://www.bouncycastle.org |
 | UnityPy | disertakan di `android/app/src/main/python/UnityPy` | MIT, © 2019-2026 K0lb3 | https://github.com/K0lb3/UnityPy |
+| Profil pola huruf dari langdetect (diringkas menjadi `penerjemah_bagian/bahasa_pola_huruf.py`) | 1.0.9 | Apache 2.0, © 2010-2014 Cybozu Labs, © 2014-2015 Michal Danilak | https://github.com/Mimino666/langdetect |
 | tpk_ar | disertakan di `android/app/src/main/python/tpk_ar` | MIT, © 2026 K0lb3 | https://github.com/K0lb3 |
 | brotli, brotli-decompressor, alloc-no-stdlib, alloc-stdlib (di inti Rust `ngerti_core`) | 8.0 / 5.0 / 2.0 / 0.2 | BSD-3-Clause atau MIT, © Dropbox Inc. | https://github.com/dropbox/rust-brotli |
 | fenriir (di inti Rust `ngerti_core`) | 1.0.0 | WTFPL; sebagian port dari UberWolf & WolfSave (MIT, © Sinflower) | https://github.com/RPG-Maker-Translation-Tools/fenriir |

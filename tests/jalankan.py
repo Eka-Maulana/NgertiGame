@@ -177,6 +177,14 @@ if jalan("tes_hemat_kuota.py", os.path.join(kerja, "_hemat_kuota"))[0]:
     sys.exit("GAGAL: tes_hemat_kuota")
 if jalan("tes_lanjut_tahap.py", os.path.join(kerja, "_lanjut_tahap"))[0]:
     sys.exit("GAGAL: tes_lanjut_tahap")
+if jalan("tes_simpanan_layar.py", os.path.join(kerja, "_simpanan_layar"))[0]:
+    sys.exit("GAGAL: tes_simpanan_layar")
+if jalan("tes_bahasa_campuran.py", os.path.join(kerja, "_bahasa_campuran"))[0]:
+    sys.exit("GAGAL: tes_bahasa_campuran")
+if jalan("tes_mutu_langsung.py", os.path.join(kerja, "_mutu_langsung"))[0]:
+    sys.exit("GAGAL: tes_mutu_langsung")
+if jalan("tes_kunci_banyak.py", os.path.join(kerja, "_kunci_banyak"))[0]:
+    sys.exit("GAGAL: tes_kunci_banyak")
 # modul core/ (pipeline teks polos, arsip polos, integrasi, text_clean): unittest dengan fixture dummy
 r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", os.path.join("tests", "core"), "-t", "."],
                    cwd=os.path.dirname(D), capture_output=True, text=True)

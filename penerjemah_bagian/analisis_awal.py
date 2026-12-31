@@ -362,7 +362,7 @@ def tulis_istilah_tokoh(pr, tokoh):
     # ejaan Latin yang sama untuk dua tokoh berbeda (任然/任琳 -> "Ren Ran"): tebakan analisis bentrok, jangan dikunci
     # (dulu satu salah tebak terkunci lalu dipakai di ratusan kotak nama tokoh lain)
     hit = Counter((l or "").strip().lower() for a, l, _ in tokoh if l and l != "=")
-    hit.update(b.split("=", 1)[1].strip().lower() for b in teks.splitlines()
+    hit.update(pisah_kunci(b.split("=", 1)[1].strip())[0].lower() for b in teks.splitlines()
                if "=" in b and not b.lstrip().startswith("#") and b.split("=", 1)[1].strip())
     tokoh = [(a, l if l == "=" else ejaan_jp(a, ejaan_ko(a, l)), s) for a, l, s in tokoh]
     baris = [f"{a} = {a if l == '=' else l}" for a, l, _ in tokoh if a not in manual and len(a) >= 2 and "\n" not in a
@@ -382,14 +382,12 @@ def _sampel_naskah(entries, bahasa, n_maks=SAMPEL_MAKS, pembicara=True):
     (maks 1/4 jatah) lalu dialog: 30% awal cerita berurutan, sisanya diambil merata sampai akhir game, supaya
     ringkasan mencakup seluruh cerita (bukan hanya bab awal) dengan prompt yang lebih pendek."""
     calon, lihat = [], set()
-    saring = SET["saring_bahasa"] and bahasa in BAHASA_SUMBER
-    for e in entries:
-        if e.get("dilewati") or e.get("lain") or e.get("tanda") == "kunci" or e.get("kind") == "lolos":
+    peta = peta_bahasa_lain(entries, _RE_KODE_BARIS, bahasa)
+    for i, e in enumerate(entries):
+        if i in peta or e.get("dilewati") or e.get("lain") or e.get("tanda") == "kunci" or e.get("kind") == "lolos":
             continue
         o = (e.get("original") or "").replace("\n", " ").strip()
         if not o or o in lihat or not HURUF.search(o):
-            continue
-        if saring and deteksi_bahasa_teks(o) not in (bahasa, "?"):
             continue
         lihat.add(o)
         calon.append((e, o))

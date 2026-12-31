@@ -233,6 +233,7 @@ def analisis_unity(pr, jj, entries, galat=None):
     temuan, saran, set_r = [], [], {}
     t = {}
     berkas = jj.get("berkas", 0)
+    rinci = [f"{rel}: {sebab}" for rel, sebab, _ in (jj.get("gagal_berkas") or [])[:15]] + [f"{a} ({n} kali)" for a, n in gagal.most_common(10)]
     tanpa_teks = jj.get("tanpa_teks") or []
     t["cari"] = ("ok", f"{berkas} file data" + (f", {len(tanpa_teks)} dilewati (tampak hanya gambar/suara)" if tanpa_teks else "")) \
         if berkas else ("gagal", "file data Unity tidak ditemukan")
@@ -333,6 +334,7 @@ def analisis_unity(pr, jj, entries, galat=None):
             t[k] = ("belum", "")
         t[tg] = ("gagal", f"{galat.__class__.__name__}: {str(galat)[:80]}")
         jenis = f"galat:{galat.__class__.__name__}"
+        rinci = rinci_galat(galat) + rinci
         temuan.insert(0, f"Proses berhenti di tahap {dict(tahap_engine('UNITY')).get(tg, tg)}: "
                          f"{galat.__class__.__name__}: {str(galat)[:120]}")
         if isinstance(galat, MemoryError) and "per_bagian" not in saran:
@@ -343,7 +345,7 @@ def analisis_unity(pr, jj, entries, galat=None):
     for k in saran:
         set_r.setdefault(k, RESEP_UNITY[k][2])
     return {"tahap": t, "temuan": temuan, "saran": list(dict.fromkeys(saran)), "set": set_r, "masalah": masalah,
-            "jenis": jenis, "mutu": mutu}
+            "jenis": jenis, "mutu": mutu, "rinci": rinci}
 
 
 def lebih_baik(baru, lama):
@@ -450,6 +452,15 @@ def kartu_hapus_game(folder, proses):
         _kartu_simpan(sisa)
 
 
+def rinci_galat(ex):
+    """Letak galat di program (paling banyak 3 langkah terakhir), untuk rincian kartu asisten."""
+    import traceback
+    out = [f"{ex.__class__.__name__}: {str(ex)[:300]}"]
+    for t in traceback.extract_tb(ex.__traceback__)[-3:]:
+        out.append(f"di {os.path.basename(t.filename)} baris {t.lineno} ({t.name})")
+    return out
+
+
 def buat_kartu(pr, proses, an, status, judul, ringkas, dipakai=(), dicoba=()):
     tahap = [{"kode": k, "nama": nm, "status": an["tahap"].get(k, ("belum", ""))[0],
               "ket": an["tahap"].get(k, ("belum", ""))[1]} for k, nm in tahap_engine(pr.engine)]
@@ -466,6 +477,7 @@ def buat_kartu(pr, proses, an, status, judul, ringkas, dipakai=(), dicoba=()):
     kartu = {"id": f"{int(time.time() * 1000):x}", "folder": pr.folder, "game": pr.nama, "engine": pr.engine,
              "proses": proses, "waktu": int(time.time()), "status": status, "judul": judul, "ringkas": ringkas,
              "tahap": tahap, "temuan": temuan, "saran": saran,
+             "rinci": [str(x)[:400] for x in dict.fromkeys(an.get("rinci") or ()) if x][:30],   # catatan mentah untuk panel
              "resep_aktif": [{"kode": r.get("kode"), "judul": r.get("judul")} for r in resep_game(pr)],
              "dibaca": False, "sidik": list(sidik_masalah(pr, an)) if an["masalah"] else [],
              "lanjut": {"jenis": "pilihan", "arg": [pr.folder, "1" if proses == "ekstrak" else "3"],
@@ -634,13 +646,15 @@ def asisten_jalankan_inject(pr, entries, lap, fungsi):
         an = {"tahap": t, "temuan": [f"Inject berhenti di tahap {dict(daf_t).get(tg, tg)}: "
                                      f"{ex.__class__.__name__}: {str(ex)[:120]}",
                                      "File game sudah dicadangkan; menu Pulihkan mengembalikannya ke asli."],
-              "saran": [], "set": {}, "masalah": True, "jenis": f"galat:{ex.__class__.__name__}", "mutu": {}}
+              "saran": [], "set": {}, "masalah": True, "jenis": f"galat:{ex.__class__.__name__}", "mutu": {}, "rinci": rinci_galat(ex)}
         buat_kartu(pr, "inject", an, "perlu", "Masukkan ke game berhenti", "Asisten mencatat letak masalahnya.")
         raise
     serius, contoh = Counter(), {}
-    n_kode = 0
-    for _, _, alasan in lap.dilewati[n_lewat_awal:]:
+    n_kode, rinci = 0, []
+    for berkas, letak, alasan in lap.dilewati[n_lewat_awal:]:
         a = str(alasan).lower()
+        if len(rinci) < 30 and (a.startswith("kode/tag game berbeda") or any(k in a for k, _ in _KATA_INJECT_SERIUS)):
+            rinci.append(f"{berkas} ({str(letak)[:80]}): {alasan}")
         if a.startswith("kode/tag game berbeda"):
             n_kode += 1
             continue
@@ -683,7 +697,7 @@ def asisten_jalankan_inject(pr, entries, lap, fungsi):
         temuan.append("Tutup aplikasi lain lalu Inject lagi; bundle besar diinject per bagian bila memori kurang.")
     utama = serius.most_common(1)[0][0] if serius else ("kotak" if meluber else "kode")
     an = {"tahap": t, "temuan": temuan, "saran": saran, "set": {}, "masalah": True, "jenis": "inject:" + utama,
-          "mutu": {}}
+          "mutu": {}, "rinci": rinci}
     if serius:
         judul = f"Masukkan ke game: {sum(serius.values())} teks tidak masuk"
     elif meluber:
@@ -820,6 +834,7 @@ def analisis_umum(pr, entries, catatan, galat=None):
     for k in ("kunci", "memori", "cari", "isi"):
         for b in (catatan.get(k) or [])[:2]:
             temuan.append(b)
+    rinci = [b for k in ("kunci", "memori", "cari", "isi") for b in catatan.get(k) or ()]
     if nk:
         jenis = "terenkripsi"
         temuan.append("Ada arsip/skrip yang terenkripsi. Pencari Kunci bisa mencari kuncinya dari file game "
@@ -845,6 +860,7 @@ def analisis_umum(pr, entries, catatan, galat=None):
             t[k] = ("belum", "")
         t[tg] = ("gagal", f"{galat.__class__.__name__}: {str(galat)[:80]}")
         jenis = f"galat:{galat.__class__.__name__}"
+        rinci = rinci_galat(galat) + rinci
         temuan.insert(0, f"Proses berhenti di tahap {dict(TAHAP_UMUM).get(tg, tg)}: "
                          f"{galat.__class__.__name__}: {str(galat)[:120]}")
         if tg == "kunci" and "pencari_kunci" not in saran:
@@ -853,7 +869,7 @@ def analisis_umum(pr, entries, catatan, galat=None):
     if masalah and not jenis:
         jenis = "lain"
     return {"tahap": t, "temuan": temuan, "saran": list(dict.fromkeys(saran)), "set": {}, "masalah": masalah,
-            "jenis": jenis, "mutu": mutu}
+            "jenis": jenis, "mutu": mutu, "rinci": rinci}
 
 
 def _asisten_ekstrak_umum(pr, fungsi):

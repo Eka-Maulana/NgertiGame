@@ -254,31 +254,23 @@ def adalah_bahasa_lain(teks, bahasa):
     t = re.sub(r"\{\d+\}", " ", teks)
     if not HURUF.search(t):
         return False
+    if SET.get("saring_bahasa"):
+        return _nilai_baris(t, bahasa)[0] == "lain"
     d = deteksi_bahasa_teks(t)
-    if d == "?":
-        # tak jelas (kata tunggal, nama, "Attack", "%1 wins!"): bukan bukti bahasa lain, kecuali penyaringan bahasa
-        # aktif di game Jepang/Korea/Mandarin (teks berhuruf Latin saja di sana memang bukan bahasa sumber)
-        return bool(SET.get("saring_bahasa")) and bahasa in ("Jepang", "Korea", "Mandarin")
     if bahasa == "Jepang":
         # Kalimat Inggris/Korea/Mandarin di game Jepang tetap diterjemahkan ke Indonesia (kecuali saring_bahasa aktif).
-        return d != "Jepang" and not (d in ("Inggris", "Korea", "Mandarin", "Rusia", "lain") and not SET.get("saring_bahasa"))
-    return d not in (bahasa, "?")
+        return d not in ("Jepang", "Inggris", "Korea", "Mandarin", "Rusia", "lain", "?")
+    return d not in (bahasa, "?")          # tak jelas (kata tunggal, nama, "Attack"): bukan bukti bahasa lain
 
 
 _RE_LATIN = re.compile(r"[A-Za-z\u00c0-\u024f]")
 
 
 def jelas_bukan_sumber(teks, bahasa):
-    """Teks jelas bukan bahasa sumber. Selain hasil deteksi yang berbeda, bahasa sumber beraksara sendiri (Jepang,
-    Korea, Mandarin) tidak mungkin ditulis hanya dengan huruf Latin: label pendek Inggris seperti 'Q.SAVE',
-    'SETTINGS', 'Extra Large' (dulu terdeteksi '?' lalu ikut diterjemahkan) dianggap bahasa lain."""
-    d = deteksi_bahasa_teks(teks)
-    if d not in (bahasa, "?"):
-        return True
-    if d == "?" and bahasa in ("Jepang", "Korea", "Mandarin"):
-        t = re.sub(r"\{\d+\}", " ", teks)
-        return bool(_RE_LATIN.search(t)) and not (JP.search(t) or HANGUL.search(t) or KANA.search(t))
-    return False
+    """Teks jelas bukan bahasa sumber, dinilai dari teks itu sendiri (aturannya di bahasa_baris.py). Bahasa sumber
+    beraksara sendiri (Jepang, Korea, Mandarin, Rusia) tidak ditulis hanya dengan huruf Latin: label pendek seperti
+    'Q.SAVE', 'SETTINGS' dianggap bahasa lain. Baris yang bisa melihat tetangganya: peta_bahasa_lain."""
+    return _nilai_baris(teks, bahasa)[0] == "lain"
 
 
 _RE_EKST_BERKAS = re.compile(
@@ -464,6 +456,8 @@ def tandai_lain(entries, pola, bahasa=None):
     Entri bertanda 'lain' tidak diulang di menu 2 dan tidak dihitung 'sama dengan asli'.
     Tanda lama yang ternyata keliru dilepas. -> jumlah entri yang berubah tandanya."""
     bahasa = bahasa or bahasa_efektif(entries)
+    if bahasa_disaring(bahasa):
+        return sum(sinkron_lain(entries, pola, bahasa))
     n = 0
     for e in entries:
         if e.get("lain") and not adalah_bahasa_lain(pola.sub(" ", e["original"]), bahasa):
@@ -496,6 +490,8 @@ def lepas_lain_keliru(entries, pola, bahasa=None):
     masih 'otomatis' dan salah ditebak, atau sebelum Pengaturan diubah). Bahasa sumber pilihan pengguna selalu dianggap
     bahasa utama. Terjemahan yang masih sama dengan asli dikosongkan supaya baris itu diterjemahkan lagi. -> jumlah."""
     bahasa = bahasa or bahasa_efektif(entries)
+    if bahasa_disaring(bahasa):
+        return sum(sinkron_lain(entries, pola, bahasa))
     n = 0
     for e in entries:
         if e.get("lain") and not adalah_bahasa_lain(pola.sub(" ", e["original"]), bahasa):
@@ -507,18 +503,26 @@ def lepas_lain_keliru(entries, pola, bahasa=None):
 
 
 def rapikan_tanda_lain(pr):
-    """Saat editor dibuka: tanda 'bahasa lain' lama yang keliru dilepas tanpa ekstrak ulang. -> jumlah baris."""
+    """Saat editor dibuka: tanda 'bahasa lain' disamakan dengan bahasa asal di Pengaturan tanpa ekstrak ulang (yang keliru
+    dilepas; baris bahasa lain yang belum diterjemahkan ditandai). -> jumlah baris yang berubah."""
     if not ada_teks(pr):
         return 0
     data = muat_teks(pr)
-    if not data or not any(e.get("lain") for e in data["entries"]):
+    if not data:
         return 0
-    n = lepas_lain_keliru(data["entries"], pola_engine(pr))
-    if n:
+    es, b = data["entries"], bahasa_efektif(data["entries"])
+    if bahasa_disaring(b):
+        tanda, n = sinkron_lain(es, pola_engine(pr), b)
+    else:
+        tanda, n = 0, lepas_lain_keliru(es, pola_engine(pr), b) if any(e.get("lain") for e in es) else 0
+    if n or tanda:
         simpan_teks(pr, data)
-        print(f"[Info] {n} baris yang ternyata berbahasa sumber ({bahasa_efektif(data['entries'])}) dikeluarkan dari "
+    if tanda:
+        print(f"[Info] {tanda} baris bukan bahasa {b} dipindahkan ke 'Bahasa lain' (dibiarkan asli).")
+    if n:
+        print(f"[Info] {n} baris yang ternyata berbahasa sumber ({b}) dikeluarkan dari "
               "'Bahasa lain' dan akan diterjemahkan.")
-    return n
+    return n + tanda
 
 
 def deteksi_bahasa(entries):
@@ -939,52 +943,51 @@ _KG = {"aku": (1, "aku"), "saya": (1, "saya"), "gue": (1, "gue"), "gua": (1, "gu
        "kamu": (2, "kamu"), "anda": (2, "Anda"), "lo": (2, "lo"), "lu": (2, "lo"), "kau": (2, "kau"), "engkau": (2, "engkau")}
 
 
-def lawan_bicara(entries, i, jauh=6):
+_JAUH_LAWAN = 6          # baris sebelum/sesudah yang dilihat
+
+
+def lawan_bicara(entries, i):
     """Tokoh yang kemungkinan diajak bicara: pembicara dialog sebelumnya (file sama) yang bukan dirinya."""
     e = entries[i]
     pem, f = e.get("pembicara"), e.get("file")
     if not pem:
         return None
-    sebelum = None
-    for j in range(i - 1, max(-1, i - 1 - jauh), -1):
-        x = entries[j]
-        if x.get("file") != f:
+    # pembicara baris sekitar yang filenya sama (None untuk file lain): dibaca sekali, karena fungsi ini dipanggil berkali-kali per kalimat
+    awal = max(0, i - _JAUH_LAWAN)
+    dekat = [(x.get("pembicara") or "") if x.get("file") == f else None for x in entries[awal:i + _JAUH_LAWAN + 1]]
+    n = i - awal                                    # letak kalimat ini di `dekat`
+    sebelum, letak = None, -1
+    for j in range(n - 1, -1, -1):
+        p = dekat[j]
+        if p is None:
             break
-        p = x.get("pembicara")
         if p and p != pem:
-            sebelum = p
+            sebelum, letak = p, j
             break
     # nama tokoh di sekitar yang DISEBUT di kalimat ini (sapaan langsung: 「リンさん、…」) = lawan bicara paling pasti,
     # juga di adegan ramai
-    dekat = {entries[j].get("pembicara") for j in range(max(0, i - jauh), min(len(entries), i + jauh + 1))
-             if j != i and entries[j].get("file") == f and entries[j].get("pembicara") not in (None, "", pem)}
     o = e.get("original") or ""
     # hanya sapaan langsung (vokatif): nama(+sapaan) diikuti koma/seru/tanya.
     # Nama tokoh ketiga yang dibicarakan ("リンが言ってた") bukan lawan bicara (dulu salah dipilih).
-    disebut = [p for p in dekat if len(p) >= 2 and re.search(
+    disebut = [p for p in {p for p in dekat if p and p != pem} if len(p) >= 2 and p in o and re.search(
         re.escape(p) + r"(?:さん|くん|君|ちゃん|様|さま|先輩|先生|殿|씨|님|야|아|선배|兄|姐|哥)?\s*[、，,！!？?…~〜]", o)]
     if len(disebut) == 1:
         return disebut[0]
     # giliran bicara A -> B -> A: A menjawab B, juga di adegan ramai
     if sebelum:
-        for j in range(i - 1, max(-1, i - 1 - jauh), -1):
-            if entries[j].get("file") != f:
+        j = awal + letak
+        for k in range(j - 1, max(-1, j - 1 - _JAUH_LAWAN), -1):
+            x = entries[k]
+            pk = x.get("pembicara")
+            if x.get("file") != f:
                 break
-            if entries[j].get("pembicara") == sebelum:
-                for k in range(j - 1, max(-1, j - 1 - jauh), -1):
-                    pk = entries[k].get("pembicara")
-                    if entries[k].get("file") != f:
-                        break
-                    if pk and pk != sebelum:
-                        if pk == pem:
-                            return sebelum
-                        break
+            if pk and pk != sebelum:
+                if pk == pem:
+                    return sebelum
                 break
     # adegan ramai (3+ tokoh lain dalam 3 baris sebelum/sesudah): lawan bicara tidak pasti, jangan ditebak (dulu sering
     # salah: "할머니 ke 서윤", "ゲンじい ke ユウタ" padahal yang diajak bicara orang lain)
-    lain = {entries[j].get("pembicara") for j in range(max(0, i - 3), min(len(entries), i + 4))
-            if j != i and entries[j].get("file") == f and entries[j].get("pembicara") not in (None, "", pem)}
-    if len(lain) >= 3:
+    if len({p for p in dekat[max(0, n - 3):n + 4] if p and p != pem}) >= 3:
         return None
     return sebelum
 
@@ -1404,6 +1407,8 @@ def catat_riwayat(e, lama, sumber=""):
 def _lepas_meta(e):
     for k in ("sumber", "pilih_ai", "disesuaikan", "opsi_arti", "ui_kembali", "model", "draf_mesin"):
         e.pop(k, None)
+    if e.get("tanda") == "ok":
+        e.pop("tanda")                 # 'Sudah oke' berlaku untuk terjemahan yang kamu lihat, bukan untuk hasil barunya
 
 
 # ---------- baris bersambung: satu kalimat/paragraf yang dipecah game ke beberapa entri ----------
@@ -1665,14 +1670,18 @@ _RE_VIS = re.compile(r"\{\d+\}|<BR>|\s+")
 _RE_TANYA_AKHIR = re.compile(r"[?？][」』）)\"”’\s]*$")
 
 
+_RE_EKOR_KODE = re.compile(r"(\{\d+\}|<BR>)+$")
 _TUTUP_UJUNG = "」』）)\"”’'\u3000 \t*"
-_RE_SERU = re.compile(r"[！!]")
-_RE_TILDE = re.compile(r"[～~]")
+
+
+def _tanpa_ekor_kode(s):
+    s = (s or "").rstrip()
+    return (_RE_EKOR_KODE.sub("", s) if s[-1:] in "}>" else s).rstrip(_TUTUP_UJUNG)
 
 
 def _ujung_kalimat(s):
     """'akhir' bila teks selesai dengan tanda akhir kalimat (。！？…～ . ! ? dsb.), selain itu 'potong'."""
-    s = re.sub(r"(\{\d+\}|<BR>)+$", "", (s or "").rstrip()).rstrip(_TUTUP_UJUNG)
+    s = _tanpa_ekor_kode(s)
     return "akhir" if s and s[-1] in "。．.！!？?…～~♪♡☆❤" else "potong"
 
 
@@ -1686,24 +1695,29 @@ def _ujung_asli(o):
     tanda baca, jadi tidak boleh dianggap terpotong (dulu membuat baris benar ditandai bergeser)."""
     if _ujung_kalimat(o) == "akhir":
         return "akhir"
-    s = re.sub(r"(\{\d+\}|<BR>)+$", "", (o or "").rstrip()).rstrip(_TUTUP_UJUNG)
+    s = _tanpa_ekor_kode(o)
     if not JP.search(s) and not HANGUL.search(s):
         return "potong"
     return "potong" if _RE_SAMBUNG_JP.search(s) else "?"
 
 
-def _cocok_baris(o, t, med, ujung=True):
+def _ciri_baris(s, akhir):
+    """Ciri satu kalimat untuk _cocok_ciri: (akhir kalimat, tanda tanya, seru, tilde, panjang yang terlihat)."""
+    return (akhir(s), _RE_TANYA_AKHIR.search(s.strip()) is not None, "！" in s or "!" in s, "～" in s or "~" in s,
+            len(_RE_VIS.sub("", s)))
+
+
+def _cocok_ciri(co, ct, med, ujung=True):
     """Skor kecocokan murah antara kalimat asli dan sebuah terjemahan: sama-sama selesai/terpotong, tanda tanya,
     seru, tilde, dan rasio panjang (dibanding median baris lain). ujung=False: akhir kalimat tidak dinilai (dipakai bila
     salah satu kalimat yang dibandingkan akhirnya tidak pasti, supaya penilaian tetap seimbang)."""
-    ua = _ujung_asli(o)
-    sk = 0.0 if not ujung or ua == "?" else 1.2 if ua == _ujung_kalimat(t) else -1.2
-    for f, w in ((lambda s: bool(_RE_TANYA_AKHIR.search(s.strip())), 1.0), (lambda s: bool(_RE_SERU.search(s)), 0.5),
-                 (lambda s: bool(_RE_TILDE.search(s)), 0.5)):
-        x, y = f(o), f(t)
+    ua = co[0]
+    sk = 0.0 if not ujung or ua == "?" else 1.2 if ua == ct[0] else -1.2
+    for i, w in ((1, 1.0), (2, 0.5), (3, 0.5)):
+        x, y = co[i], ct[i]
         if x or y:
             sk += w if x == y else -w
-    lo, lt = len(_RE_VIS.sub("", o)), len(_RE_VIS.sub("", t))
+    lo, lt = co[4], ct[4]
     if lo >= 2 and lt:
         sk -= 0.8 * abs(math.log((lt / lo) / med))
     return sk
@@ -1724,8 +1738,9 @@ def deteksi_geser(urut):
             out[a[0]] = out[b[0]] = "dua baris berturutan berterjemahan sama padahal aslinya berbeda (bergeser)"
     if n < 4:
         return out
-    rs = sorted(len(_RE_VIS.sub("", t)) / len(_RE_VIS.sub("", o)) for _, o, t in p
-                if len(_RE_VIS.sub("", o)) >= 2 and _RE_VIS.sub("", t))
+    # tiap kalimat dibandingkan dengan dirinya dan kedua sebelahnya, jadi cirinya dihitung sekali saja
+    co, ct = [_ciri_baris(o, _ujung_asli) for _, o, _t in p], [_ciri_baris(t, _ujung_kalimat) for _, _o, t in p]
+    rs = sorted(ct[k][4] / co[k][4] for k in range(n) if co[k][4] >= 2 and ct[k][4])
     if not rs:
         return out
     med = max(0.2, rs[len(rs) // 2])
@@ -1736,8 +1751,8 @@ def deteksi_geser(urut):
             if not (0 <= j < n and p[k][2].strip()):
                 d.append(-9)
                 continue
-            uj = _ujung_asli(p[j][1]) != "?" and _ujung_asli(p[k][1]) != "?"
-            d.append(_cocok_baris(p[j][1], p[k][2], med, uj) - _cocok_baris(p[k][1], p[k][2], med, uj))
+            uj = co[j][0] != "?" and co[k][0] != "?"
+            d.append(_cocok_ciri(co[j], ct[k], med, uj) - _cocok_ciri(co[k], ct[k], med, uj))
         kl = []
         for k in range(n):
             if d[k] >= 0.8:
@@ -1898,6 +1913,7 @@ def istilah_dari_naskah(pr, entries, tokoh_ring=(), bahasa="Jepang", maks=60):
         | {(e.get("pembicara") or "").strip() for e in entries}
     ada = {x for x in ada if x and len(x) >= 2}
     hit, contoh = Counter(), {}
+    entries = [e for e in entries if not baris_bukan_sumber(e)]
     zh = _calon_zh(entries) if ambil is None else None
     for e in entries:
         if e.get("kind") not in ("dialog", "pilihan") or not e.get("original"):
@@ -1962,7 +1978,7 @@ def istilah_dari_pembicara(pr, entries, tokoh_ring=(), bahasa="Jepang"):
     jadi istilah wajib. Tanpa ini tiap batch (yang jalan paralel) menebak ejaannya sendiri: Arisu / Alice / Arisu-chan.
     Nama yang sudah ada di istilah.txt atau di profil tokoh ringkasan tidak disentuh. -> jumlah nama baru."""
     hitung = Counter((e.get("pembicara") or "").strip() for e in entries
-                     if e.get("kind") == "dialog" and (e.get("pembicara") or "").strip())
+                     if e.get("kind") == "dialog" and (e.get("pembicara") or "").strip() and not baris_bukan_sumber(e))
     ada = {a for a, _ in baca_istilah(pr)} | {t[0] for t in (tokoh_ring or ())}
     latin = bahasa == "Inggris" and not tujuan_en()      # id pembicara Inggris (Naninovel: Queen, Guard, Priscilla)
     calon = [n for n, k in hitung.most_common(80)
@@ -2235,6 +2251,7 @@ def _terjemah(pr, paksa, alasan, lama):
     saring = SET["saring_bahasa"] and bahasa in BAHASA_SUMBER
     if SET["saring_bahasa"] and not saring:
         print("[Info] Penyaringan bahasa butuh bahasa sumber yang dipilih (Jepang/Inggris/Spanyol/Korea/Mandarin), bukan 'otomatis'. Dilewati.")
+    peta_lain = peta_bahasa_lain(entries, pola, bahasa) if saring else set()      # satu aturan dengan editor, QC & Poles
     diulang = 0
     lain_lewat = 0
     lain_baru = 0
@@ -2279,7 +2296,7 @@ def _terjemah(pr, paksa, alasan, lama):
         if (paksa is None and e["translation"].strip() and e["translation"] != e["original"]
                 and e.get("sumber") != "manual" and not e.get("bukan_lain")
                 and ((SET.get("saring_pengenal", True) and tampak_pengenal(lindungi(e["original"], pola_l)[0]))
-                     or (saring and jelas_bukan_sumber(lindungi(e["original"], pola_l)[0], bahasa)))):
+                     or i in peta_lain)):
             # terjemahan lama (sebelum penyaringan ini) dari baris yang bukan bahasa sumber: kembali ke asli
             e["translation"] = e["original"]
             _lepas_meta(e)
@@ -2335,7 +2352,7 @@ def _terjemah(pr, paksa, alasan, lama):
         elif SET.get("saring_pengenal", True) and not e.get("bukan_lain") and tampak_pengenal(m):
             e["translation"] = e["original"]          # nama variabel / path / kunci: tidak pernah diterjemahkan
             pengenal += 1
-        elif saring and not e.get("bukan_lain") and jelas_bukan_sumber(m, bahasa):
+        elif i in peta_lain:
             e["translation"] = e["original"]
             if e.get("kind") in KIND_ULANG:
                 e["lain"] = True
@@ -2499,7 +2516,9 @@ def _terjemah(pr, paksa, alasan, lama):
 
     def baris_istilah_prompt(a, tr, ids):
         if tr != a:
-            return f"{a} = {tr}"
+            bebas = istilah_label(a, tr) and any(entries[i].get("kind") in KIND_KALIMAT and istilah_cocok(a, entries[i]["original"])
+                                                 and not istilah_dipaksa(a, tr, entries[i]["original"], entries[i].get("kind")) for i in ids)
+            return f"{a} = {tr}" + (" (di menu/nama item wajib; di dialog boleh disesuaikan konteks)" if bebas else "")
         if any(istilah_dipaksa(a, tr, entries[i]["original"], entries[i].get("kind")) for i in ids) \
                 and not any(entries[i].get("kind") in KIND_KALIMAT and istilah_cocok(a, entries[i]["original"])
                             and not istilah_dipaksa(a, tr, entries[i]["original"], entries[i].get("kind")) for i in ids):
@@ -2734,7 +2753,8 @@ def _terjemah(pr, paksa, alasan, lama):
                     gagal_token.add(i)
                     continue
                 lain = False
-                if jadi.strip() == entries[i]["original"].strip() and entries[i].get("kind") in KIND_ULANG and adalah_bahasa_lain(teks, bahasa_ef):
+                if jadi.strip() == entries[i]["original"].strip() and entries[i].get("kind") in KIND_ULANG \
+                        and (i in peta_lain if saring else adalah_bahasa_lain(teks, bahasa_ef)):
                     lain = True            # bukan bahasa sumber: wajar kalau sama dengan asli, tidak perlu diulang
                 elif jadi.strip() == entries[i]["original"].strip() and perlu_ulang(entries[i], pola):
                     gagal_sama.add(i)      # AI hanya menyalin teks asli: anggap belum diterjemahkan

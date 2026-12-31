@@ -294,16 +294,12 @@ def status_game(pr, ringan=False):
         return ["Terjemahan  sedang diproses; persentase diperbarui setelah proses selesai."], None
     if _CACHE_STATUS.get(pr.file_json, (None,))[0] != mt and not ringan:
         try:
-            es = muat_teks(pr)["entries"]
-            pola = pola_engine(pr)
-            ada = [e for e in es if e["original"].strip()]
-            isi = [e for e in ada if e["translation"].strip()]
-            beda = sum(1 for e in isi if not tag_sama(e["original"], e["translation"], pola))
-            _CACHE_STATUS[pr.file_json] = (mt, len(ada), len(isi), beda)
+            ada, isi, beda = hitung_status(pr)
+            _CACHE_STATUS[pr.file_json] = (mt, ada, isi, beda)
         except Exception:
             return ["Folder teks/ tidak terbaca."], None
         try:
-            simpan_json(f_cache, {"versi": 1, "mt": mt, "total": len(ada), "isi": len(isi), "beda": beda})
+            simpan_json(f_cache, {"versi": 1, "mt": mt, "total": ada, "isi": isi, "beda": beda})
         except OSError:
             pass
     _, total, isi, beda = _CACHE_STATUS[pr.file_json]

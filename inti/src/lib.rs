@@ -322,6 +322,23 @@ pub unsafe extern "C" fn ng_ac_cari(
     })
 }
 
+/// Seperti ng_ac_cari, tetapi hasilnya ditulis ke tempat yang sudah disediakan pemanggil (`muat` indeks u32), tanpa
+/// alokasi yang harus dibebaskan: untuk teks pendek yang ditanya puluhan ribu kali. -> jumlah indeks (bisa > muat), atau -1.
+#[no_mangle]
+pub unsafe extern "C" fn ng_ac_cari_ke(h: *const glosarium::Pencocok, p: *const u8, n: usize, out: *mut u32, muat: usize) -> i64 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if h.is_null() || out.is_null() {
+            return -1;
+        }
+        let idx = (*h).cari(irisan(p, n));
+        for (k, i) in idx.iter().take(muat).enumerate() {
+            *out.add(k) = *i as u32;
+        }
+        idx.len() as i64
+    }))
+    .unwrap_or(-1)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn ng_ac_hapus(h: *mut glosarium::Pencocok) {
     if !h.is_null() {

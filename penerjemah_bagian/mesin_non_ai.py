@@ -331,7 +331,7 @@ def kunci_istilah(teks, daftar, ist, kind=None):
     for a, t in istilah_relevan(teks, ist, 40):
         if not HURUF.search(a) or not str(t).strip():
             continue
-        if t == a and not istilah_dipaksa(a, t, teks, kind):
+        if istilah_label(a, t) and istilah_cocok(a, teks) and not istilah_dipaksa(a, t, teks, kind):
             pd = padanan_istilah(a)
             if not pd:
                 continue
@@ -533,7 +533,7 @@ def istilah_mesin_hilang(asli, tl, ist, kind=None):
     asli = _RE_TAG_VIS.sub("", asli or "")
     for a, t in istilah_relevan(asli, ist, 40):
         t = (t or "").strip()
-        if t == a and not istilah_dipaksa(a, t, asli, kind):
+        if istilah_label(a, t) and istilah_cocok(a, asli) and not istilah_dipaksa(a, t, asli, kind):
             pd = padanan_istilah(a)
             if not pd:
                 continue
@@ -701,6 +701,11 @@ def bantu_ai(pr, teks, konteks=None):
     return {"pilihan": out, "arti": str(j.get("arti") or "").strip()}
 
 
+def _bentuk_kode(teks_bertopeng):
+    """Nama variabel/path/kunci: tidak dikirim ke mesin."""
+    return SET.get("saring_pengenal", True) and tampak_pengenal(teks_bertopeng)
+
+
 def isi_dengan_mesin(pr, kind_pendek=False, hanya_asli=None):
     """Mode 'cadangan' (sesudah AI) atau 'campur' (sebelum AI, teks pendek menu/item/skill):
     baris kosong diisi mesin non-AI, ditandai sumber 'mesin' agar mudah dicek di editor. -> jumlah"""
@@ -711,6 +716,7 @@ def isi_dengan_mesin(pr, kind_pendek=False, hanya_asli=None):
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)
     ist_utuh = baca_istilah(pr)
+    peta_lain = peta_bahasa_lain(es, pola) if bahasa_disaring() else set()
     pilih = []
     for i, e in enumerate(es):
         o = e.get("original") or ""
@@ -722,7 +728,7 @@ def isi_dengan_mesin(pr, kind_pendek=False, hanya_asli=None):
             and perlu_ulang(e, pola)                 # ditolak AI: teks asli sempat dipakai sementara
         if not o.strip() or (tl and not salinan) or e.get("dilewati") or e.get("lain") \
                 or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
-                or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
+                or istilah_tetap_utuh(o, ist_utuh) or i in peta_lain or _bentuk_kode(lindungi(o, pola_l)[0]):
             continue
         if kind_pendek and (pesan_tempur_mv(e) or not pendek_untuk_mesin(e) or not (
                 e.get("kind") in ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
@@ -814,12 +820,13 @@ def kembar_dengan_mesin(pr):
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)
     ist_utuh = baca_istilah(pr)
+    peta_lain = peta_bahasa_lain(es, pola) if bahasa_disaring() else set()
     kel = {}
     for i, e in enumerate(es):
         o = e.get("original") or ""
         if not o.strip() or (e.get("translation") or "").strip() or e.get("dilewati") or e.get("lain") \
                 or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
-                or "\n" in o.strip() or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
+                or "\n" in o.strip() or istilah_tetap_utuh(o, ist_utuh) or i in peta_lain or _bentuk_kode(lindungi(o, pola_l)[0]):
             continue
         kd = e.get("kind")
         if pesan_tempur_mv(e):           # pesan pertempuran butuh konteks (ditempel ke nama): dikerjakan AI
@@ -1320,6 +1327,8 @@ def impor_tmx(path):
 #   label = hanya teks sistem (menu, perintah, nama item) dan sebutan menu dalam kalimat ('pilih [Escape]') yang tetap
 #           asli; di dialog/monolog kata itu diterjemahkan sesuai konteks, memakai padanan bila ada.
 # Format istilah.txt (lama tetap berlaku):  'X = ='  |  'X = = [penuh]'  |  'X = = [label]'  |  'X = = | kabur/lari'
+# Istilah yang diterjemahkan juga bisa dikunci: 'X = Y [penuh]' (= 'X = Y', Y dipakai di mana pun) dan 'X = Y [label]'
+# (Y dipakai di menu, perintah, nama item; di dialog boleh disesuaikan konteks).
 ISTILAH_INFO = {}             # asli -> {"jenis": "penuh"|"label"|None (otomatis), "padanan": [..]}
 NAMA_KUNCI_PENUH = set()      # nama tokoh/pembicara/aktor (otomatis jadi kunci penuh)
 KIND_KALIMAT = ("dialog", "pilihan")
@@ -1341,6 +1350,15 @@ def urai_istilah_tetap(t):
     if padanan and not jenis:
         jenis = "label"                   # punya padanan untuk kalimat = kunci label
     return jenis, padanan
+
+
+_RE_KUNCI_AKHIR = re.compile(r"\s*\[(penuh|label)\]\s*$", re.I)
+
+
+def pisah_kunci(t):
+    """'Pahlawan [label]' -> ('Pahlawan', 'label'); tanpa penanda (atau istilah tetap '= ...') -> (t, "")."""
+    m = None if t.lstrip().startswith("=") else _RE_KUNCI_AKHIR.search(t)
+    return (t[:m.start()].strip(), m.group(1).lower()) if m and t[:m.start()].strip() else (t, "")
 
 
 def file_nama_kunci(pr):
@@ -1399,9 +1417,16 @@ def istilah_dipaksa(a, t, teks, kind=None):
     Kunci label: di teks sistem/menu selalu; di dialog hanya bila disebut sebagai menu/perintah."""
     if not istilah_cocok(a, teks):
         return False
-    if t != a or jenis_istilah(a) == "penuh" or kind not in KIND_KALIMAT:
+    if not istilah_label(a, t) or kind not in KIND_KALIMAT:
         return True
     return disebut_sebagai_label(a, teks)
+
+
+def istilah_label(a, t):
+    """Kunci label: istilah tetap (t == a) menurut jenis_istilah, istilah terjemahan hanya bila kamu memilihnya."""
+    if t != a:
+        return (ISTILAH_INFO.get(a) or {}).get("jenis") == "label"
+    return jenis_istilah(a) == "label"
 
 
 def padanan_istilah(a):
@@ -1435,6 +1460,10 @@ def baca_istilah(pr):
             if tetap is not None:
                 ISTILAH_INFO[a] = {"jenis": tetap[0], "padanan": tetap[1]}
                 t = a                  # 'Alice = =' -> nama dibiarkan persis seperti aslinya
+            else:
+                t, jenis = pisah_kunci(t)
+                if jenis:
+                    ISTILAH_INFO[a] = {"jenis": jenis, "padanan": []}
             if a and t:
                 hasil.append((a, t))
     hasil.sort(key=lambda x: -len(x[0]))
@@ -1672,7 +1701,16 @@ def cek_ketat(o, t, sjis=False):
     return f
 
 
+MUTU_TETAP = ("kode", "kode_rusak", "tag_timpang")      # bisa merusak game: tetap dilaporkan walau ditandai 'Sudah oke'
+
+
 def cek_mutu(e, istilah, pola, sjis=False):
+    """Peringatan mutu satu baris. Baris bertanda 'Sudah oke' (kamu periksa sendiri) hanya melaporkan kode yang rusak."""
+    f = _cek_mutu_isi(e, istilah, pola, sjis)
+    return [k for k in f if k in MUTU_TETAP] if f and e.get("tanda") == "ok" else f
+
+
+def _cek_mutu_isi(e, istilah, pola, sjis=False):
     """Daftar peringatan mutu (tidak memblokir Inject). Kode: jepang, pendek, panjang, terpotong, sisa_ai, kode_rusak,
     tag_timpang, sjis (huruf hilang di engine Shift-JIS), istilah:<asli>."""
     o, t = e["original"], e["translation"]

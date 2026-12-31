@@ -336,7 +336,7 @@ try:
     h = urllib.request.urlopen(f"{bas}/editor.html?k={tok}", timeout=10).read().decode()
     assert "window.OCT={panggil" in h and "Editor" in h
     assert _api("daftar_teks", [pr2.dir_teks])["ok"]
-    assert not _api("kirim_log", [])["ok"] and not _api("latar_mulai", ["status", []])["ok"]
+    assert not _api("kirim_log", [])["ok"] and not _api("latar_mulai", ["proyek_hapus", []])["ok"]
     try:
         urllib.request.urlopen(f"{bas}/?k=salah", timeout=10)
         assert False, "token salah harus ditolak"

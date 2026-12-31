@@ -260,7 +260,7 @@ body.app{--bg:#eef2ff;--pn:#fff;--tx:#121a36;--mut:#5c6790;--ln:#d6def6;--ac:#2f
 }
 /* daftar bagian (aplikasi): satu kartu per bagian, bilah progres selebar kartu, tanda selesai tanpa memuat ulang */
 .dafF{background:var(--pn);border-radius:var(--rad);overflow:hidden}
-.dafF .fR{display:grid;grid-template-columns:30px minmax(0,1fr) auto;column-gap:10px;row-gap:6px;align-items:center;
+.dafF .fR{content-visibility:auto;contain-intrinsic-size:auto 62px;display:grid;grid-template-columns:30px minmax(0,1fr) auto;column-gap:10px;row-gap:6px;align-items:center;
   padding:12px;border-bottom:1px solid var(--ln);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .15s}
 .dafF .fR:last-child{border-bottom:0}
 .dafF .fR:active{background:var(--ac2)}
@@ -1937,8 +1937,9 @@ function statistikFile(){
     $("totF").innerHTML='<b>'+t.persen+'%</b> selesai · '+t.selesai+' dari '+t.jumlah+' baris'+(t.kosong?' · '+t.kosong+' kosong':'')+(t.kode?' · <b style="color:var(--wr)">✗ '+t.kode+' kode beda</b>':'')+(t.dilihat?' · 👁 '+t.dilihat+' sudah tampil di game':'')+
       ['kunci','ulang','cek','ok'].map(function(k){return t["t_"+k]?' · <span class="tdot '+k+'"></span>'+t["t_"+k]:''}).join("")+'<div class="pbm"><i style="width:'+t.persen+'%"></i></div>';
     if(t.t_ulang){$("fUlang").style.display="";$("fUlang").textContent="🟡 Terjemahkan ulang yang bertanda kuning ("+t.t_ulang+")"}
+    var pt={};Array.prototype.forEach.call($("idx").querySelectorAll(".fR[data-rel]"),function(tr){pt[tr.getAttribute("data-rel")]=tr});
     r.file.forEach(function(f){
-      var tr=barisFile(f.rel);if(!tr) return;
+      var tr=pt[f.rel];if(!tr) return;
       var pr=f.jumlah?Math.round(100*f.selesai/f.jumlah):0,b=[];
       if(f.kode) b.push('<b class="e">✗ '+f.kode+' kode beda</b>');if(f.kosong) b.push(f.kosong+' kosong');if(f.sama) b.push(f.sama+' sama dgn asli');if(f.dilihat) b.push('👁 '+Math.round(100*f.dilihat/Math.max(1,f.jumlah))+'% dicek di game');
       ['kunci','ulang','cek','ok'].forEach(function(k){if(f["t_"+k]) b.push('<span class="tdot '+k+'"></span>'+f["t_"+k])});
@@ -2060,14 +2061,15 @@ if(APP&&DIR){
     tandaiSelesai(relAktif,jadi);aturTombolTanda()};
   try{var adaIst=oct("baca",[fIst]);if(!$("istTxt").value){$("istTxt").value=adaIst;istilah=parseIstilah(adaIst)}}catch(e){}
   $("istSimpan").onclick=function(){try{oct("tulis",[fIst,$("istTxt").value]);alert("Istilah tersimpan. AI akan memakainya saat menerjemahkan.")}catch(e){alert("Gagal menyimpan: "+e.message)}};
-  daftarFile();
   var BUKA=Q.get("buka"),IDB=Q.get("id");     // dari ruang Cek mutu: langsung ke kalimat yang diketuk
+  if(BUKA) muatTanda();                       // daftar semua file baru disusun saat ditekan Kembali
   if(BUKA){
     var ff=null;try{ff=oct("daftar_teks",[DIR]).file.filter(function(f){return f.rel===BUKA})[0]}catch(e){}
     if(ff){try{jalurAktif=ff.path;relAktif=ff.rel;aturTombolTanda();muat(oct("baca",[ff.path]),ff.rel);
       var ix=-1;if(data) data.entries.forEach(function(e,j){if(ix<0&&e.id===IDB) ix=j});
       if(ix>=0) lompat(ix);}catch(e){alert(e.message)}}
   }
+  if(!data) daftarFile();
 }
 })();
 </script>

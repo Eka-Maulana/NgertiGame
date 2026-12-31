@@ -70,7 +70,9 @@ def baca_json_berkas(*a, **k):
 
 # ---------- pola besar yang jarang cocok: disaring dulu dengan kata wajibnya ----------
 # Huruf yang disamakan re.I tetapi tidak oleh lower() (tabel khusus modul re), dan İ yang lower()-nya dua huruf.
-_RE_HURUF_ANEH = re.compile("[\u0130\xb5\u0131\u017f\u0345\u0390\u03b0\u03b2\u03b5\u03b8\u03b9\u03ba\u03bc\u03c0\u03c1\u03c2\u03c3\u03c6\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u212a"
+# (?-i:...) di depan: karena re.I, kelas ini juga mengenai s, k, i biasa (sama dengan \u017f, \u212a, \u0130), jadi dulu setiap kalimat yang
+# memuat satu saja tanda bukan ASCII (\u2026, \u300c\u300d) dianggap aneh dan semua pola dijalankan utuh.
+_RE_HURUF_ANEH = re.compile(r"(?=(?-i:[^\x00-\x7f]))" "[\u0130\xb5\u0131\u017f\u0345\u0390\u03b0\u03b2\u03b5\u03b8\u03b9\u03ba\u03bc\u03c0\u03c1\u03c2\u03c3\u03c6\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u212a"
                             "\u0432\u0434\u043e\u0441\u0442\u044a\u0463\u1c80-\u1c88\u1e61\u1e9b\u1e9e\u1fbe\u1fd3\u1fe3\ua64b\ufb05\ufb06]", re.I)
 _TEKS_KECIL = [(None, None)]         # (teks terakhir, huruf kecilnya atau None bila memuat huruf aneh): teks yang sama ditanya puluhan kali
 
@@ -154,17 +156,72 @@ def _cabang_pola(p):
     return out + [p[awal:]]
 
 
+class _KataSerentak:
+    """Kata wajib semua PolaTersaring dicari sekaligus dalam satu lintasan Rust (Aho-Corasick), lalu hasilnya dipakai semua pola untuk teks
+    yang sama. Satu terjemahan ditanya belasan pola dengan ratusan kata; satu per satu di Python makan separuh waktu Cek mutu.
+    Tanpa pustaka Rust: tidak dipakai, tiap pola mencari katanya sendiri."""
+
+    def __init__(self):
+        self.kata, self.nomor, self.cari, self.mati, self.kunci = [], {}, None, False, threading.Lock()
+        self.ingat = ((None, None), (None, None))              # dua teks terakhir (terjemahan & aslinya)
+
+    def daftar(self, kata):
+        """Daftarkan kata sebuah pola. -> False bila ada kata yang tidak bisa dicari lewat Rust."""
+        if any(not k or "\0" in k for k in kata):
+            return False
+        with self.kunci:
+            for k in kata:
+                if k not in self.nomor:
+                    self.nomor[k] = len(self.kata)
+                    self.kata.append(k)
+                    self.cari = None
+            self.ingat = ((None, None), (None, None))
+        return True
+
+    def di(self, kecil):
+        """Himpunan kata terdaftar yang ada di teks (huruf kecil), atau None bila Rust tidak tersedia."""
+        a, b = self.ingat
+        if a[0] is kecil:
+            return a[1]
+        if b[0] is kecil:
+            return b[1]
+        if self.mati or not SET.get("gunakan_rust_core", True):
+            return None
+        try:
+            cari, kata = self.cari or self._siapkan()
+            h = [kata[i] for i in cari(kecil.encode("utf-8"))]
+        except UnicodeEncodeError:
+            return None
+        except Exception:
+            self.mati = True
+            return None
+        if kata is self.kata and self.cari is not None:
+            self.ingat = ((kecil, h), a)
+        return h
+
+    def _siapkan(self):
+        inti = inti_rust()
+        if inti is None or not inti.ada("ac_cari_ke"):
+            raise ValueError("inti Rust tidak ada")
+        with self.kunci:
+            self.cari = (inti.pencocok_cepat(self.kata), self.kata)
+            return self.cari
+
+
+_KATA_SERENTAK = _KataSerentak()
+
+
 class PolaTersaring:
     """Pembungkus re.Pattern untuk pola panjang (puluhan pilihan kata) yang dijalankan di tiap baris. Tiap pilihan punya kata wajib;
     yang katanya tidak ada di teks pasti tidak cocok, jadi hanya pilihan yang mungkin yang dijalankan (biasanya tidak satu pun).
     Hasilnya sama persis dengan pola aslinya. Hanya untuk pola tanpa grup penangkap."""
-    __slots__ = ("pola", "pattern", "flags", "groups", "_kecil", "_kata", "_cabang", "_jadi", "_satu")
+    __slots__ = ("pola", "pattern", "flags", "groups", "_kecil", "_kata", "_cabang", "_jadi", "_satu", "_peta")
     MAKS_JADI = 60
 
     def __init__(self, pola):
         self.pola = pola
         self.pattern, self.flags, self.groups = pola.pattern, pola.flags, pola.groups
-        self._kecil, self._kata = bool(pola.flags & re.I), None
+        self._kecil, self._kata, self._peta = bool(pola.flags & re.I), None, None
 
     def _siap(self):
         try:
@@ -183,6 +240,8 @@ class PolaTersaring:
                 for x in k or ():
                     kata.setdefault(x, set()).add(i)
             self._cabang, self._jadi, self._satu = cb, {}, {}
+            if self._kecil and len(kata) >= 8 and _KATA_SERENTAK.daftar(list(kata)):
+                self._peta = {x: frozenset(v) for x, v in kata.items()}
             self._kata = (tuple((x, frozenset(v)) for x, v in kata.items()), frozenset(selalu))
         except Exception:                        # versi Python lain: jalankan pola seperti biasa
             self._kata = ()
@@ -199,9 +258,16 @@ class PolaTersaring:
             if kecil is None:
                 return self.pola
         kena = kata[1]
-        for k, i in kata[0]:
-            if k in kecil:
-                kena = kena | i
+        ada = _KATA_SERENTAK.di(kecil) if self._peta else None
+        if ada is not None:
+            peta = self._peta
+            for k in ada:
+                if k in peta:
+                    kena = kena | peta[k]
+        else:
+            for k, i in kata[0]:
+                if k in kecil:
+                    kena = kena | i
         if not kena:
             return None
         r = self._jadi.get(kena)
@@ -251,7 +317,7 @@ class _IntiRust:
               "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka", "ng_wolf_arsip_buka",
               "ng_wolf_arsip_ganti", "ng_wolf_arsip_buat", "ng_wolf_data_buka", "ng_wolf_data_tutup",
               "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari", "ng_lz4_kompres", "ng_lz4_buka_ke",
-              "ng_oodle_buka", "ng_pindai_kalimat")
+              "ng_oodle_buka", "ng_pindai_kalimat", "ng_ac_cari_ke")
 
     def __init__(self, lib, path):
         import ctypes as C
@@ -491,6 +557,31 @@ class _IntiRust:
                 except Exception:       # sengaja tidak dicatat: __del__ bisa jalan saat Python sedang ditutup
                     pass
         return _P()
+
+    def pencocok_cepat(self, kata):
+        """-> fungsi(bytes UTF-8) -> [indeks kata yang muncul], untuk teks pendek yang ditanya puluhan ribu kali. Dipanggil
+        tanpa melepas GIL (PyDLL): melepasnya per kalimat membuat thread lain menyela dan kita menunggu giliran 5 ms tiap kali."""
+        C = self.C
+        raw = b"\0".join(k.encode("utf-8") for k in kata)
+        h = self.lib.ng_ac_baru(self._buf(raw), len(raw))
+        if not h:
+            raise ValueError("pencocok kata gagal dibuat")
+        f = C.PyDLL(self.path).ng_ac_cari_ke
+        f.argtypes, f.restype = [C.c_void_p, C.c_char_p, C.c_size_t, C.c_void_p, C.c_size_t], C.c_int64
+        wadah = C.c_uint32 * 48
+
+        def cari(b):
+            out = wadah()
+            n = f(h, b, len(b), out, 48)
+            if n <= 0:
+                if n < 0:
+                    raise ValueError("inti Rust gagal")
+                return ()
+            if n > 48:
+                out = (C.c_uint32 * n)()
+                f(h, b, len(b), out, n)
+            return out[:n]
+        return cari
 
 
 _INTI = {"cek": False, "obj": None, "info": "belum dicek"}

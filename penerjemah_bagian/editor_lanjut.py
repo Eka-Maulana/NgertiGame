@@ -367,6 +367,37 @@ def hasil_ulang_kembalikan(pr, eid):
     return r
 
 
+def hasil_ulang_dibetulkan(pr, eid, tl, masalah=()):
+    """Kalimat di kartu 'Hasil terjemahan ulang' yang dibetulkan sendiri: kartunya ikut diperbarui."""
+    h = baca_hasil_ulang(pr)
+    x = next((y for y in (h or {}).get("item", []) if str(y.get("id")) == str(eid)), None)
+    if x is None:
+        return
+    kini = "masih" if masalah else "lolos"
+    if x["status"] != kini:
+        if x["status"] in ("lolos", "masih", "sama"):
+            h[x["status"]] = max(0, h.get(x["status"], 0) - 1)
+        h[kini] = h.get(kini, 0) + 1
+    x["status"], x["sesudah"], x["masalah"] = kini, tl, list(masalah)
+    simpan_json(file_hasil_ulang(pr), h)
+
+
+def tandai_benar(pr, ids):
+    """Cek mutu: baris terpilih memang sudah benar -> tanda 'Sudah oke'. -> jumlah"""
+    data = muat_entries(pr)
+    if not data:
+        raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    n = 0
+    for i in _indeks_id(data, ids):
+        e = data["entries"][i]
+        if (e.get("translation") or "").strip() and e.get("tanda") not in ("kunci", "ok"):
+            e["tanda"] = "ok"
+            n += 1
+    if n:
+        simpan_teks(pr, data)
+    return n
+
+
 def ulang_pilihan(pr, ids):
     """Terjemahkan ulang baris yang dipilih di daftar Cek mutu (pilih banyak / pilih semua). -> jumlah baris."""
     data = muat_entries(pr)

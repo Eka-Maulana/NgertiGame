@@ -188,7 +188,7 @@ def prompt_cek(baris, cerita="", tokoh=(), istilah=(), draf=()):
     if ist:
         t += ("ISTILAH WAJIB (LABEL = nama menu/perintah: di dialog boleh diterjemahkan sesuai konteks, jangan "
               "dilaporkan):\n" + "\n".join(
-                  f"{a} = {tr}" if tr != a or jenis_istilah(a) == "penuh"
+                  f"{a} = {tr}" + (" (LABEL)" if tr != a and istilah_label(a, tr) else "") if tr != a or jenis_istilah(a) == "penuh"
                   else f"{a} (LABEL" + (f"; padanan: {' / '.join(padanan_istilah(a))}" if padanan_istilah(a) else "") + ")"
                   for a, tr in ist) + "\n\n")
     draf = set(draf or ())
@@ -268,7 +268,7 @@ def saring_temuan(temuan, baris, istilah=()):
             dipakai = [(a, tr) for a, tr in istilah if tr and istilah_dipaksa(a, tr, asli, "dialog")]
             if dipakai and all(tr.lower() in tl.lower() for _, tr in dipakai):
                 sah = False                         # istilah sudah dipakai benar: tanda palsu
-            elif not dipakai and any(tr == a and istilah_cocok(a, asli) for a, tr in istilah):
+            elif not dipakai and any(istilah_label(a, tr) and istilah_cocok(a, asli) for a, tr in istilah):
                 sah = False                         # kunci label yang memang boleh diterjemahkan di dialog
         if sah and kat in ("kata_ganti", "kaku") and SET.get("pertahankan_sapaan", True) and hitung_sapaan(tl) \
                 and (hitung_sapaan(x.get("kutipan_terjemahan") or "") or RE_KELUH_SAPAAN.search(str(x.get("alasan") or ""))):
@@ -827,7 +827,7 @@ def baris_dicek(e):
     return ((e.get("kind") in ("dialog", "pilihan") or (e.get("sumber") == "mesin" and e.get("kind") in JENIS_PENDEK))
             and t and t != (e.get("original") or "").strip()
             and not e.get("dilewati") and e.get("tanda") not in ("kunci", "ok") and not disetujui(e)
-            and not e.get("dirujuk"))
+            and not e.get("dirujuk") and not baris_bukan_sumber(e))       # terjemahan lama baris berbahasa lain tidak dicek
 
 
 SUMBER_CURIGA = ("mesin", "kamus_global", "kamus_lokal")
@@ -1045,6 +1045,7 @@ def cek_kualitas(pr, paksa_ulang=False):
     except Exception:
         tokoh0 = ()
     rinci = {}
+    ingat_lain(es, pola)
     units = unit_cek(es, bool(SET.get("cek_pilih")), ist0, pola, tokoh0, rinci=rinci)
     if (paksa_ulang or not os.path.exists(_file_cek(pr))) and os.path.exists(_file_baris(pr)):
         os.remove(_file_baris(pr))                    # QC dari awal / catatan cek dihapus: ingatan per baris ikut kosong
@@ -1696,6 +1697,7 @@ def jalankan_qc(pr, ulang=False):
         print("Teks game ini belum diambil. Jalankan Ambil teks dan Terjemahkan dulu.")
         return None
     es = data["entries"]
+    ingat_lain(es, pola_engine(pr))
     n = sum(1 for e in es if baris_dicek(e))
     if not n:
         print("Belum ada terjemahan yang bisa dicek. Jalankan Terjemahkan dulu.")
@@ -1746,4 +1748,5 @@ def perlu_cek_otomatis(pr):
     if any(e.get("kind") in ("dialog", "pilihan") and e["original"].strip() and not e["translation"].strip()
            and not (e.get("dirujuk") and not e.get("boleh")) for e in es):
         return False
+    ingat_lain(es, pola_engine(pr))
     return sum(1 for e in es if baris_dicek(e)) >= 30
