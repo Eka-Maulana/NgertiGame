@@ -678,10 +678,24 @@ def plugins_js_terapkan(obj, tokens, tl):
     return obj
 
 
-def mv_js_inject(pr, daftar, lap, ikut=None):
+def _ambil_param(obj, tokens):
+    """Nilai di jalur parameter (lihat plugins_js_terapkan)."""
+    for t in tokens:
+        n = len(t) - len(t.rstrip("~"))
+        k = t[:len(t) - n]
+        obj = obj[int(k) if isinstance(obj, list) else k.translate(_JALUR_KELUAR)]
+        for _ in range(n):
+            obj = json.loads(obj)
+    return obj
+
+
+def mv_js_inject(pr, daftar, lap, ikut=None, selaras=None):
     per_file = {}
-    if ikut and ci(pr.root, "js") and ci(ci(pr.root, "js"), "plugins.js"):
+    if (ikut or selaras) and ci(pr.root, "js") and ci(ci(pr.root, "js"), "plugins.js"):
         per_file["js/plugins.js"] = []
+    for s in selaras or ():                                 # nama yang dicocokkan di kode plugin ikut terjemahannya
+        for f in kunci_kode_mv(pr)["semua"].get(s, ()):
+            per_file.setdefault(f, [])
     for e, tl in daftar:
         per_file.setdefault(e["file"], []).append((e, tl))
     for nama, lst in per_file.items():
@@ -696,6 +710,14 @@ def mv_js_inject(pr, daftar, lap, ikut=None):
                     lap.dipakai += 1
                 except Exception:
                     lap.lewati(e, "gagal menaruh di plugins.js")
+            for jalur in sorted(pr.__dict__.get("_selaras_par") or ()) if selaras else ():
+                tok = jalur.split("/")
+                try:
+                    lama = _ambil_param(arr, [tok[0], "parameters"] + tok[1:])
+                    if str(lama).strip() in selaras:
+                        plugins_js_terapkan(arr, [tok[0], "parameters"] + tok[1:], selaras[str(lama).strip()])
+                except Exception:
+                    catat_galat_diam()
             if ikut:                                        # nilai parameter yang persis nama barang ikut nama barunya
                 for p in arr:
                     if p.get("status"):
@@ -723,6 +745,13 @@ def mv_js_inject(pr, daftar, lap, ikut=None):
                         ganti.append((a, b, js_tutup_tpl(tl), e))
                     else:
                         lap.lewati(e, "isi file .js berubah")
+            if selaras:
+                sudah = {a for a, *_ in ganti}
+                aset, kunci = pr.__dict__.get("_selaras_aset") or (), kunci_kode_mv(pr)["file"].get(nama) or {}
+                for k, (a, b, q) in enumerate(js_literals(src)):
+                    t = js_nilai(src[a:b]) if a not in sudah and b - a <= 200 else None
+                    if t in selaras and (t not in aset or k in kunci):
+                        ganti.append((a, b, js_tutup(selaras[t], q), None))
             potong, pos = [], 0
             for a, b, t, _ in sorted(ganti, key=lambda x: x[0]):
                 potong += [src[pos:a], t]
@@ -736,12 +765,12 @@ def mv_js_inject(pr, daftar, lap, ikut=None):
             elif ganti and js_cek_node(baru) is False and js_cek_node(src) is not False:
                 salah = "sintaks JavaScript jadi tidak sah"
             if salah:
-                for _, _, _, e in ganti:
+                for e in [x[3] for x in ganti if x[3]]:
                     lap.lewati(e, f"{nama}: {salah}; file dikembalikan ke asli")
                 baru = src
                 print(f"  [Peringatan] {nama}: {salah} setelah terjemahan dipasang; file dibiarkan asli.")
             else:
-                lap.dipakai += len(ganti)
+                lap.dipakai += sum(1 for x in ganti if x[3])
             with open(tujuan, "w", encoding="utf-8") as f:
                 f.write(baru)
 
@@ -1181,6 +1210,7 @@ def mv_ekstrak(pr):
                     return _string_ber_jp(t)
                 tinjau[:] = [e for e in tinjau if sisa(e)]
     entries = penanda_saring(entries, tinjau, PENANDA_GAME["kenal"])
+    entries = kunci_saring_mv(pr, entries, tinjau, semua)
     if tinjau is not None:
         n0 = len(tinjau)
         tinjau[:] = [e for e in tinjau if opsi.get(_KIND_OPSI.get(e.get("kind"), ""), True)]
@@ -1222,10 +1252,15 @@ def mv_inject(pr, entries, lap):
             csv_daftar.append((e, tl))
         else:
             per_file.setdefault(e["file"], []).append((e, tl))
+    per_file, js_daftar, selaras = kunci_selaras(pr, per_file, js_daftar, lap)
     ikut, batal = peta_ikut([x for lst in per_file.values() for x in lst if x[0].get("ikut")], lap)
     per_file = {k: [x for x in v if id(x[0]) not in batal] for k, v in per_file.items()}
-    if ikut:                                                # rujukan ke nama barang bisa ada di file mana pun
-        for nama in mv_urutan_file(data_dir):
+    ket_selaras = {"semua": kunci_kode_mv(pr)["semua"], "arg": set()}
+    if ikut or selaras:                                     # rujukan ke nama barang bisa ada di file mana pun
+        if selaras:
+            orang = {e["original"].strip() for lst in per_file.values() for e, _ in lst if e.get("kind") == "nama"}
+            ket_selaras["arg"] = arg_kunci_berkas(pr, orang)
+        for nama in [n for n, _ in _isi_mentah(pr)]:
             if not file_dilewati(nama):
                 per_file.setdefault(nama, [])
     for nama, lst in per_file.items():
@@ -1239,13 +1274,15 @@ def mv_inject(pr, entries, lap):
             mv_terapkan_isi(data, isi, lap)
             lst = [x for x in lst if not RE_JALUR_ISI_MV.search(x[0]["path"])]
         mv_terapkan(data, lst, lap)
-        if ikut and not mv_terapkan_ikut(data, ikut) and not lst:
+        n_ikut = mv_terapkan_ikut(data, ikut) if ikut else 0
+        n_ikut += selaras_data(data, nama, selaras, ket_selaras) if selaras else 0
+        if (ikut or selaras) and not n_ikut and not lst and not isi:
             if os.path.exists(pr._dest(tujuan)):
                 shutil.copy2(pr._dest(tujuan), tujuan)
             continue
         simpan_json(tujuan, data, rapat=True)
-    if js_daftar or ikut:
-        mv_js_inject(pr, js_daftar, lap, ikut)
+    if js_daftar or ikut or selaras:
+        mv_js_inject(pr, js_daftar, lap, ikut, selaras)
     if csv_daftar:
         mv_lang_csv_inject(pr, csv_daftar, lap)
     return len(per_file) + len({e["file"] for e, _ in js_daftar}) + len({e["file"] for e, _ in csv_daftar})

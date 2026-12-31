@@ -24,6 +24,7 @@ class Penanda:
         self.saudara = {}               # penanda -> semua isi parameter yang sama (penanda lain di daftar yang sama)
         self.awalan = []                # "ヘルプ:" dari startsWith/indexOf
         self.pola = []                  # regex
+        self.kunci = set()              # literal yang dibandingkan di kode yang membaca komentar: dikunci di baris mana pun
 
     def tambah(self, teks, kuat, saudara=()):
         t = (teks or "").strip()
@@ -107,16 +108,20 @@ def penanda_mv(pr):
             isi = [x for _, t in w["isi"] for x in _pecah_daftar(t)]
             for t in isi:
                 k.tambah(t, True, [x.strip() for x in isi])
-        if src is None or max(map(len, src.split("\n")), default=0) > 20000:
-            continue                                        # pustaka yang dimampatkan jadi satu baris
+        if src is None:
+            continue
+        rapat = max(map(len, src.split("\n")), default=0) > 20000      # kode dimampatkan: hanya literal yang jelas dibandingkan
         rx = []
         lits = js_literals(src, rx)
         tp = js_topeng(src, lits)
-        for a, b, _ in lits:
-            if b - a > 300:
+        banding = js_pembanding(src, lits, tp)
+        for i, (a, b, _) in enumerate(lits):
+            if b - a > 300 or rapat and i not in banding:
                 continue
-            t = js_buka(src[a:b])
+            t = js_nilai(src[a:b])
             k.tambah(t, True)
+            if i in banding and len(t.strip()) >= 2 and JP.search(t):
+                k.kunci.add(t.strip())
             if JP.search(t):
                 kt = js_konteks(tp, a, b)
                 if kt[0] == "panggil" and kt[2] == 0 and kt[1] in ("startsWith", "indexOf"):
@@ -195,6 +200,17 @@ def _penanda_dalam(b, kenal, pertama=True):
     return None
 
 
+def _penanda_perintah(b, kenal, pertama):
+    """"立ち絵表示 左 笑顔": kata pertamanya penanda. Argumen pendek dikunci, kalimat di belakangnya diterjemahkan."""
+    m = re.match(r"(\s*([^\s:：,、]+)[\s:：,、]+)(\S.*)$", b)
+    if not m or not (m.group(2) in kenal.kunci or pertama and kenal.persis.get(m.group(2)) and JP.search(m.group(2))):
+        return None
+    isi = m.group(3)
+    if kuat_teks(isi) == 2 and (re.search(r"[。！？…]", isi) or len(re.sub(r"\s", "", isi)) >= 12 and not re.search(r"\s", isi)):
+        return m.group(1), isi, ""
+    return b, "", ""
+
+
 def penanda_bagi(teks, kenal):
     """-> (awal, isi, akhir, tengah). awal + isi + akhir selalu sama dengan teks. tengah: [(nomor baris, baris)] penanda di antara
     baris teks (atau seluruh teks tidak dibagi dan barisnya dijaga menurut nomornya)."""
@@ -203,10 +219,10 @@ def penanda_bagi(teks, kenal):
     for i, b in enumerate(br):
         if not b.strip():
             continue
-        if i == 0 and b.strip() in kenal.persis:
+        if i == 0 and b.strip() in kenal.persis or b.strip() in kenal.kunci:
             kunci[i] = True
             continue
-        d = _penanda_dalam(b, kenal, i == 0)
+        d = _penanda_dalam(b, kenal, i == 0) or _penanda_perintah(b, kenal, i == 0)
         if d and d[1]:
             dalam[i] = d
         elif d or _RE_BARIS_TAG.match(b) and (JP.search(b) or any(kunci[:i]) or dalam):
@@ -380,6 +396,9 @@ def penanda_dipakai(entries, kenal):
         m = awal.split("\n")[0].strip()
         if awal.endswith("\n") and kenal.persis.get(m):
             out |= {m} | kenal.saudara.get(m, set())
+        for x in {m, m.rstrip(" 　:：,、")} if awal and not awal.endswith("\n") else ():
+            if kenal.persis.get(x):                         # "実績解除 teks": penanda sebaris
+                out.add(x)
     return out
 
 

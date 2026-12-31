@@ -656,12 +656,16 @@ def rgss_inject(pr, entries, lap):
                 shutil.copy2(asli, tujuan)
     skrip, isi, nama_ikut = [], {}, []
     n_pulih = 0
+    daftar, selaras = [], {}
     for e in penanda_siapkan(pr, list(entries) + tinjau_siap_inject(pr, KODE_RPGM, lap), lap):
         if file_dilewati(e["file"]) or e["file"].lower().startswith("scripts.") and not e["path"].startswith("skrip/"):
             continue
         tl = terjemahan_valid(e, KODE_RPGM, lap)
-        if tl is None:
-            continue
+        if tl is not None:
+            daftar.append((e, tl))
+    if not rgss_pakai_ruby():                               # nama yang dicocokkan persis oleh skrip/event: satu terjemahan di semua tempat
+        daftar, selaras = kunci_selaras_rgss(pr, daftar, lap)
+    for e, tl in daftar:
         if e["path"].startswith("skrip/"):
             skrip.append((e, tl))
             continue
@@ -714,13 +718,13 @@ def rgss_inject(pr, entries, lap):
                     continue                                # terkunci/rusak: dibiarkan
         jobs.append({"src": sumber, "dst": tujuan, "tl": tl})
     n_skrip = 0
-    if skrip:
+    if skrip or any(s in kunci_kode_rgss(pr)["semua"] for s in selaras):
         try:
-            n_skrip = 1 if rgss_skrip_inject(pr, skrip, lap) else 0
+            n_skrip = 1 if rgss_skrip_inject(pr, skrip, lap, selaras) else 0
         except Exception as ex:
             print(f"[GAGAL] Scripts: {ex.__class__.__name__}: {str(ex)[:120]}")
     if not jobs:
-        return n_skrip
+        return n_skrip + (rgss_selaras_berkas(pr, selaras) if selaras else 0)
     hasil = jalankan_ruby(pr, {"mode": "inject", "xp": pr.varian == "XP", "maks": SET["maks_baris_kotak"], "jobs": jobs, "ekstra": bool(SET.get("rgss_skrip_teks")) or SET.get("ekstrak_tinjau", True)})
     for er in hasil["errors"]:
         print(f"[GAGAL] {er}")
@@ -730,6 +734,8 @@ def rgss_inject(pr, entries, lap):
             os.remove(f)
         except OSError:
             pass
+    if selaras:
+        rgss_selaras_berkas(pr, selaras, {j["dst"] for j in jobs})
     return len(jobs) - len(hasil["errors"]) + n_skrip
 
 

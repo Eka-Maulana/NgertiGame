@@ -52,6 +52,7 @@ BAGIAN = (
     "rgss_python",
     "rgss_isi",
     "penanda_plugin",
+    "kunci_selaras",
     "ai",
     "penerjemahan",
     "renpy",

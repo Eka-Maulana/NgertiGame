@@ -350,9 +350,12 @@ def rgss_skrip_ekstrak(pr):
 
 def rgss_skrip_inject(pr, daftar, lap, ikut=None):
     f = rgss_file_skrip(pr)
-    if not f or not daftar:
+    if not f or not daftar and not ikut:
         return 0
     per = {}
+    for x in (kunci_kode_rgss(pr)["semua"].get(s, ()) for s in ikut or ()):     # nama yang dicocokkan di kode ikut terjemahannya
+        for i in x:
+            per.setdefault(i, {})
     for e, tl in daftar:
         _, i, k = e["path"].split("/")
         per.setdefault(int(i), {})[int(k[1:])] = (e, tl)
@@ -362,7 +365,20 @@ def rgss_skrip_inject(pr, daftar, lap, ikut=None):
         if i not in per:
             continue
         crlf = "\r\n" in kode
-        baru, ok = rb_ganti(kode.replace("\r\n", "\n"), {k: (e["original"], tl) for k, (e, tl) in per[i].items()})
+        kode = kode.replace("\r\n", "\n")
+        ganti = {k: (e["original"], tl) for k, (e, tl) in per[i].items()}
+        lits = rb_literals(kode) if ikut else ()
+        aset = pr.__dict__.get("_selaras_aset") or ()
+        kunci = rb_pembanding(kode, lits) if aset and ikut else {}
+        for k, (a, b, q) in enumerate(lits):
+            t = rb_buka(kode[a:b], q)
+            if t in ikut and k not in ganti and (t not in aset or k in kunci):
+                ganti[k] = (t, ikut[t])
+        baru, ok = rb_ganti(kode, ganti)
+        n += any(k not in per[i] for k in ok)
+        kata = rb_ganti_kata(baru, ikut) if ikut else baru
+        if kata != baru:
+            baru, n, ok = kata, n + 1, ok or {-1}
         for k, (e, _) in per[i].items():
             if k in ok:
                 n += 1
