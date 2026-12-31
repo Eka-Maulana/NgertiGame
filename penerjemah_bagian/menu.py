@@ -402,10 +402,21 @@ def jalankan_semua(pr, tanya_kemas=True):
     n = 5 if apk else 4
     UI.tahap(1, n, "Ekstrak")
     pr._otomatis = True                         # pertanyaan yang sudah pernah dijawab tidak diulang
-    alur_tandai(pr, "ekstrak", "jalan")
-    if not aksi_ekstrak(pr):
-        alur_tandai(pr, "ekstrak", "gagal" if not BERHENTI.is_set() else "jalan")
-        return
+    try:
+        ulang = alasan_ambil_ulang(pr)
+    except Exception as ex:
+        catat_galat_diam()
+        ulang = f"pemeriksaan gagal ({ex.__class__.__name__})"
+    if ulang is None:                           # Lanjutkan: teks sudah diambil & file game tidak berubah
+        print("Teks game sudah diambil dan file game tidak berubah: langsung ke tahap berikutnya.\n"
+              "  (Ingin membaca ulang file game? Jalankan Ambil teks.)")
+    else:
+        if ada_teks(pr):
+            print(f"Teks game dibaca ulang ({ulang}). Terjemahan yang sudah ada tetap dipakai.")
+        alur_tandai(pr, "ekstrak", "jalan")
+        if not aksi_ekstrak(pr):
+            alur_tandai(pr, "ekstrak", "gagal" if not BERHENTI.is_set() else "jalan")
+            return
     alur_tandai(pr, "ekstrak", "ok")
     UI.tahap(2, n, "Istilah & ringkasan cerita")
     alur_tandai(pr, "istilah", "jalan")

@@ -199,14 +199,15 @@ def sp_pac_indeks(path):
                     continue
                 h.seek(io_)
                 idx = h.read(n * es)
-                if _u32(idx, nl + 4) != io_ + n * es:
-                    continue
+                akhir = io_ + n * es
+                rapat = _u32(idx, nl + 4) == akhir        # arsip asli: data pertama tepat sesudah indeks
                 out = []
                 for i in range(n):
                     o = i * es
                     nm = idx[o:o + nl].split(b"\0")[0].decode("cp932", "replace")
                     s, off = struct.unpack_from("<II", idx, o + nl)
-                    if off + s > uk_f or not nm:
+                    # arsip hasil Inject: data yang diganti pindah ke akhir file, jadi semua letak & nama diperiksa
+                    if off + s > uk_f or not nm or (not rapat and (off < akhir or not re.fullmatch(r"[^\x00-\x1f\ufffd]+\.\w{1,4}", nm))):
                         out = None
                         break
                     out.append((nm, off, s, io_ + o + nl))

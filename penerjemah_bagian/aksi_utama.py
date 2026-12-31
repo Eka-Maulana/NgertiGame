@@ -88,10 +88,122 @@ def ekstrak_engine(pr):
 
 
 def aksi_ekstrak(pr):
+    _tulis_sidik_ambil(pr, {"sedang": True})       # berhenti di tengah = Lanjutkan membaca ulang, bukan memakai yang setengah
     try:
-        return _aksi_ekstrak(pr)
+        ok = _aksi_ekstrak(pr)
+        if ok:
+            _tulis_sidik_ambil(pr, sidik_ambil(pr))
+        return ok
     finally:
         bebaskan_memori()             # arsip besar baru saja dibongkar: lepaskan memori ke sistem
+
+
+# ---------- sidik sumber Ambil teks: 'Lanjutkan' tidak membaca ulang game yang tidak berubah ----------
+# Pengaturan yang menentukan teks mana yang diambil (yang lain, mis. model AI atau cek kualitas, tidak berpengaruh).
+_SET_AMBIL = ("bahasa_sumber", "db_mode", "ekstrak_tinjau", "sertakan_js", "rgss_skrip_teks", "rgss_lewati", "ai_pilah",
+              "ai_pilah_yakin", "jangan_terjemah_bawaan", "tyrano_tag_ekstra", "kag_pisah_bawaan", "batas_ui",
+              "godot_semua_bahasa", "ue_budaya", "ue_semua_budaya", "unity_baca_per_bagian", "unity_deteksi_xor",
+              "unity_field_tambahan", "unity_il2cpp_kata_pendek", "unity_lewati_bundle_tanpa_teks", "unity_mono_kode",
+              "unity_paksa_per_bagian", "unity_peta_lengkap", "unity_pindai_bernama", "unity_pindai_biner",
+              "unity_slot_bahasa", "unity_streaming_assets", "unity_teks_kode", "unity_ui_toolkit")
+_DIR_BUKAN_SUMBER = {"save", "saves", "savedata", "log", "logs", "__pycache__", "__macosx"}
+_EKS_BUKAN_SUMBER = (".log", ".sav", ".save", ".rpgsave", ".rmmzsave", ".ksd", ".kdt", ".lsd", ".tmp", ".bak", ".sementara")
+
+
+def _file_sidik_ambil(pr):
+    return os.path.join(pr.kerja, "sidik_ambil.json")
+
+
+def _tulis_sidik_ambil(pr, d):
+    try:
+        os.makedirs(pr.kerja, exist_ok=True)
+        simpan_json(_file_sidik_ambil(pr), d)
+    except Exception:
+        catat_galat_diam()
+
+
+def _sumber_ambil(pr):
+    """{rel: [ukuran, waktu ubah, dari cadangan asli?]} semua file game. File yang sudah dicadangkan dinilai dari
+    cadangannya (itulah yang dibaca Ambil teks), jadi Inject tidak dianggap perubahan; file buatan kita dan save dilewati."""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    dibuat |= {p + "c" for p in dibuat}
+    out = {}
+    for r, ds, fs in os.walk(pr.folder):
+        ds[:] = [d for d in ds if not d.startswith(".") and d.lower() not in _DIR_BUKAN_SUMBER]
+        for f in fs:
+            fl, p = f.lower(), os.path.join(r, f)
+            if f.startswith(".") or fl.endswith(_EKS_BUKAN_SUMBER) or re.match(r"save\d*\.(rvdata2?|rxdata)$", fl) or p in dibuat:
+                continue
+            rel = os.path.relpath(p, pr.folder)
+            asli = os.path.join(pr.asli, rel)
+            try:
+                cad = os.path.exists(asli)
+                st = os.stat(asli if cad else p)
+            except OSError:
+                continue
+            out[rel.replace(os.sep, "/")] = [st.st_size, int(st.st_mtime), int(cad)]
+    return out
+
+
+def _isi_ambil(pr):
+    """Pilihan & kamus per game yang ikut menentukan teks yang diambil -> {nama: sidik}."""
+    out = {}
+    for f in (file_jangan_terjemah(pr), file_jangan_terjemah_bersama(), file_resep_game(pr),
+              os.path.join(pr.kerja, "kiri_sumber.json"), os.path.join(pr.kerja, "siglus_kunci.txt")):
+        try:
+            with open(f, "rb") as fh:
+                out[os.path.basename(f) + ("*" if not f.startswith(pr.kerja) else "")] = hashlib.sha1(fh.read()).hexdigest()[:16]
+        except OSError:
+            pass
+    return out
+
+
+def sidik_ambil(pr):
+    return {"mesin": f"{pr.engine}/{pr.varian or ''}", "set": {k: SET.get(k) for k in _SET_AMBIL}, "isi": _isi_ambil(pr),
+            "file": _sumber_ambil(pr)}
+
+
+def alasan_ambil_ulang(pr):
+    """None bila teks yang sudah diambil masih cocok dengan game (Lanjutkan boleh langsung ke tahap berikutnya), atau
+    kalimat pendek mengapa teks harus dibaca (ulang)."""
+    if not ada_teks(pr):
+        return "teks belum diambil"
+    if getattr(pr, "_asisten_coba", None):
+        return "resep asisten dicoba"
+    f = _file_sidik_ambil(pr)
+    if not os.path.exists(f):                         # diambil dengan versi aplikasi lama: nilai dari catatan tahap & waktu file
+        r = baca_alur(pr).get("ekstrak") or {}
+        if r.get("st") != "ok" or not r.get("t"):
+            return "belum ada catatan pengambilan teks sebelumnya"
+        kini = sidik_ambil(pr)
+        for rel, (_u, t, cad) in kini["file"].items():
+            if not cad and t > r["t"]:
+                return f"{rel} berubah"
+        _tulis_sidik_ambil(pr, kini)
+        return None
+    try:
+        lama = baca_json(f)
+    except Exception:
+        return "catatan pengambilan teks rusak"
+    if not isinstance(lama, dict) or not isinstance(lama.get("file"), dict):
+        return "pengambilan teks terakhir belum selesai"
+    kini = json.loads(json.dumps(sidik_ambil(pr)))
+    if lama.get("mesin") != kini["mesin"]:
+        return "engine yang terdeteksi berubah"
+    beda = [k for k in _SET_AMBIL if (lama.get("set") or {}).get(k) != kini["set"].get(k)]
+    if beda:
+        return "pengaturan berubah: " + ", ".join(beda[:3])
+    beda = [k for k in set(lama.get("isi") or {}) | set(kini["isi"]) if (lama.get("isi") or {}).get(k) != kini["isi"].get(k)]
+    if beda:
+        return "pilihan game berubah: " + ", ".join(sorted(beda)[:3])
+    for rel in sorted(set(lama["file"]) | set(kini["file"])):
+        a, b = lama["file"].get(rel), kini["file"].get(rel)
+        if a is None or b is None:
+            return f"file game {'baru' if a is None else 'hilang'}: {rel}"
+        # baru dicadangkan (saat Inject): salinannya bisa berwaktu lain di penyimpanan HP, jadi cukup ukurannya
+        if a[0] != b[0] or (a[2] == b[2] and abs(a[1] - b[1]) > 2):
+            return f"file game berubah: {rel}"
+    return None
 
 
 def _aksi_ekstrak(pr):

@@ -1772,13 +1772,27 @@ def istilah_kosong(pr):
     return out
 
 
+def _file_istilah_dicoba(pr):
+    return os.path.join(pr.kerja, "istilah_dicoba.json")
+
+
+def istilah_belum_dicoba(pr):
+    """Istilah kosong yang belum pernah dijawab AI. Yang sudah dijawab tetapi tetap kosong (AI menyalin aslinya, kode
+    rusak) tidak dikirim lagi setiap kali Lanjutkan; tombol di Istilah wajib tetap mencobanya."""
+    try:
+        dicoba = set(baca_json(_file_istilah_dicoba(pr))) if os.path.exists(_file_istilah_dicoba(pr)) else set()
+    except Exception:
+        dicoba = set()
+    return [x for x in istilah_kosong(pr) if x not in dicoba]
+
+
 def terjemahkan_istilah_kosong(pr, pola, cerita=""):
     """Isi istilah yang masih kosong dengan AI, memakai ringkasan cerita & tokoh sebagai konteks (siapa tokoh perempuan,
     apa sebuah item), lalu tulis ke istilah.txt (baris lain tidak diubah). -> jumlah yang terisi."""
     kosong = istilah_kosong(pr)
     if not kosong:
         return 0
-    isi = {}
+    isi, dijawab = {}, []
     for mulai in range(0, len(kosong), 80):
         bagian = kosong[mulai:mulai + 80]
         ids = {n + 1: o for n, o in enumerate(bagian)}
@@ -1797,6 +1811,14 @@ def terjemahkan_istilah_kosong(pr, pola, cerita=""):
             tl = tl.strip()
             if tl == "=" or (tl and tl != ids[n].strip() and tag_sama(ids[n], tl, pola)):
                 isi[ids[n]] = tl
+        dijawab += bagian
+    gagal = [x for x in dijawab if x not in isi]
+    if gagal:
+        try:
+            lama = baca_json(_file_istilah_dicoba(pr)) if os.path.exists(_file_istilah_dicoba(pr)) else []
+            simpan_json(_file_istilah_dicoba(pr), sorted(set(lama) | set(gagal)))
+        except Exception:
+            catat_galat_diam()
     if not isi:
         return 0
     p = file_istilah(pr)
@@ -1830,8 +1852,10 @@ def siapkan_istilah_ringkasan(pr):
     except Exception:
         catat_galat_diam()
     ada_ring = os.path.exists(file_ringkas(pr))
-    if ada_ring and os.path.exists(file_istilah(pr)) and baca_istilah(pr) and not istilah_kosong(pr):
-        print("Ringkasan cerita & istilah wajib sudah lengkap: langsung menerjemahkan.")
+    if ada_ring and os.path.exists(file_istilah(pr)) and baca_istilah(pr) and not istilah_belum_dicoba(pr):
+        n_k = len(istilah_kosong(pr))
+        print("Ringkasan cerita & istilah wajib sudah lengkap: langsung menerjemahkan." if not n_k else
+              f"Ringkasan & istilah sudah dibuat: langsung menerjemahkan ({n_k} istilah tidak terisi AI; isi sendiri di Istilah wajib).")
         return ["ringkasan & istilah sudah lengkap, dilewati"]
     hasil = []
     n_usul, _ = usulkan_istilah(pr, es, pola, pakai_ai=False)
@@ -1845,7 +1869,7 @@ def siapkan_istilah_ringkasan(pr):
             hasil.append("ringkasan cerita & tokoh dibuat")
     elif ada_ring:
         hasil.append("ringkasan sudah ada, dipakai")
-    if istilah_kosong(pr):
+    if istilah_belum_dicoba(pr):
         siapkan_kolam()
         cerita, _tokoh = baca_ringkasan(pr)
         n = terjemahkan_istilah_kosong(pr, pola, "" if (cerita or "").strip() == "CERITA: -" else cerita)

@@ -693,7 +693,7 @@ def _alur(pr, folder, persen):
             if sisa and mulai["kunci"] != "ekstrak":
                 awal = f"{_angka(sisa)} baris yang belum diterjemahkan dicoba lagi dulu, lalu " + mulai["nama"]
         lanjut = {"tombol": tombol, "dari": mulai["kunci"],
-                  "ket": "Terjemahan dan hasil cek yang sudah ada tidak diulang (teks game dibaca ulang sebentar). "
+                  "ket": "Terjemahan dan hasil cek yang sudah ada tidak diulang (teks game hanya dibaca ulang bila file gamenya berubah). "
                          + awal + (" → " + " → ".join(sesudah) if sesudah else "") + "."}
     pol = None
     try:
