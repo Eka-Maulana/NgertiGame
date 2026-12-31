@@ -292,7 +292,8 @@ def _env(always):
     gp = types.SimpleNamespace(_seen_images={("bg", "kamar"): True}, _seen_ever={"start": True})
     layar, catat = {}, []
     rp = types.SimpleNamespace(
-        game=types.SimpleNamespace(persistent=gp),
+        game=types.SimpleNamespace(persistent=gp, script=types.SimpleNamespace(namemap={1: types.SimpleNamespace(code=types.SimpleNamespace(
+            source="persistent.cg_taman = True\npersistent.scene_speed = True\npersistent.gallery_mode = True")), 2: types.SimpleNamespace(name="x")})),
         display=types.SimpleNamespace(image=types.SimpleNamespace(images={("bg", "kamar"): 1, ("cg", "satu"): 1, ("cg", "dua"): 1})),
         get_all_labels=lambda: ["start", "cg_satu_replay", "akhir"],
         define_screen=lambda nama, f, **kw: layar.__setitem__(nama, (f, kw)),
@@ -334,7 +335,8 @@ for always in (False, True):
     assert rp.game.persistent._seen_images == {("bg", "kamar"): True, ("cg", "satu"): True, ("cg", "dua"): True}
     assert all(rp.game.persistent._seen_ever.get(l) for l in ("start", "cg_satu_replay", "akhir"))
     assert g.buttons["cg1"].conditions == [] and img.conditions == []
-    assert env["persistent"]._ngm_galeri is True
+    assert env["persistent"]._ngm_galeri is True and env["persistent"].cg_taman is True
+    assert env["persistent"].scene_speed is None and env["persistent"].gallery_mode is None       # pengaturan tidak ikut
     assert any(isinstance(c, tuple) and "2 gambar baru, 1 galeri" in c[1] for c in catat), catat
     pindah = next(c[2]["clicked"][1] for c in panggil if c[0] == "textbutton" and c[1][0].startswith("Pindah"))
     pindah()

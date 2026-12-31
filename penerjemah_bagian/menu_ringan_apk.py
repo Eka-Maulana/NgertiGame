@@ -7,7 +7,9 @@
 # (MV/MZ, bila apk_cheat: god mode, tembus tembok, pulihkan party, +10 level) dan pintasan Atur kontroler.
 # Tersembunyi di balik tombol kecil berlogo NgertiGame (atau ketuk 3 jari), mati secara bawaan (pengaturan apk_menu_ringan; apk_cheat
 # ikut menyalakan menu). Tidak bergantung pada gamepad virtual.
-#   - MV/MZ: galeri = switch yang namanya menunjuk galeri/CG/回想 di data/System.json (atau nomor switch manual);
+#   - MV/MZ: galeri = daftar milik plugin galerinya sendiri (RecollectionMode/MZ, DarkPlasma_Memories, MOG_PictureGallery,
+#            kz_CGallery, atau switch di parameter/berkas data plugin galeri lain). Tanpa plugin: switch yang diperiksa peta
+#            ruang galeri dan switch bernama galeri/CG/回想 yang memang dinyalakan game (atau nomor switch manual);
 #            gold = $gameParty.gainGold; batas FPS: MZ lewat PIXI ticker.maxFPS, MV lewat SceneManager.requestUpdate.
 #   - TyranoScript: galeri CG = nilai yang ditulis tag [cg] milik engine game itu sendiri (dibaca dari tyrano/*.js),
 #            untuk semua gambar yang muncul di tag [cg storage=...] skenario. Tidak ada gold & batas FPS.
@@ -18,6 +20,13 @@ POLA_SWITCH_GALERI = re.compile(
     r"回想|ギャラリー|鑑賞|おまけ|アルバム|シーン(?:解放|開放|回想)|ｃｇ|(?<![a-z0-9])cg(?![a-z])|"
     r"gallery|galeri|recollect|replay|album|memor(?:y|ies)[ _-]?(?:room|mode)|scene[ _-]?(?:unlock|open|gallery)|"
     r"h[ _-]?scene", re.I)
+# Nama yang bukan tanda "adegan ini terbuka": judul bagian di daftar switch (回想↓, ---CG---), switch yang tidak boleh menyala
+# (絶対ONにならん, 使わない, OFF固定), dan tanda sementara (回想中 = adegan sedang diputar ulang).
+POLA_SWITCH_BUKAN_GALERI = re.compile(
+    r"^\s*[↓↑→←⇓⇑▼▲▽△■□◆◇●○★☆─━―ー=＝*＊#\-_~〜]{2,}|[↓↑→←⇓⇑▼▲▽△]\s*$|^\s*[↓↑→←⇓⇑▼▲▽△]|[─━―=＝*＊\-]{3,}\s*$|"
+    r"絶対.{0,8}(?:なら|しない|するな|禁止)|(?:ON|オン)に(?:しない|なら|するな)|(?:OFF|オフ)(?:固定|のまま)|使わない|使用(?:しない|禁止|不可)|"
+    r"未使用|不使用|没(?:$|[^入頭])|unused|do ?n[o']t|never|always ?off|dummy|ダミー|"
+    r"(?:回想|鑑賞|ギャラリー|アルバム|シーン|モード)(?:モード)?(?:再生)?中|再生中|閲覧中|(?:is|now|in)[ _-]?(?:replay|recollect|gallery|playing)", re.I)
 BATAS_SWITCH_GALERI = 2000
 FPS_PILIHAN = (0, 60, 30)               # 0 = ikut layar
 
@@ -115,68 +124,268 @@ def daftar_plugin_mv(root):
     return [x for x in data if isinstance(x, dict) and x.get("status") and isinstance(x.get("name"), str)]
 
 
-def switch_galeri_plugin_mv(root):
-    """Switch galeri dari plugin galeri MV/MZ yang aktif. -> ([nomor], [nama plugin])."""
-    nomor, nama = [], []
+def _baca_json_longgar(p, maks=8 * 1048576):
+    """Berkas JSON game -> objek, atau None bila tidak ada, terkunci, atau rusak."""
+    try:
+        if not p or not os.path.isfile(p) or os.path.getsize(p) > maks:
+            return None
+        with open(p, "rb") as f:
+            return json.loads(f.read().decode("utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def _kode_plugin_mv(root, nama):
+    f = _cari_jalur(root, "js", "plugins", *(nama + ".js").replace("\\", "/").split("/"))
+    try:
+        if f and os.path.isfile(f) and os.path.getsize(f) <= 2 * 1048576:
+            with open(f, "rb") as fh:
+                return fh.read().decode("utf-8", "replace")
+    except OSError:
+        pass
+    return ""
+
+
+def _berkas_data_plugin(root, nilai, dalam=0):
+    """Berkas .json yang ditunjuk parameter plugin (mis. RecollectionModeMZData.json di img/system). -> [objek]"""
+    out = []
+    if isinstance(nilai, dict):
+        nilai = list(nilai.values())
+    if isinstance(nilai, list):
+        for v in nilai:
+            out += _berkas_data_plugin(root, v, dalam + 1) if dalam < 6 else []
+    elif isinstance(nilai, str):
+        t = nilai.strip()
+        if t[:1] in "[{":
+            try:
+                return _berkas_data_plugin(root, json.loads(t), dalam + 1) if dalam < 6 else []
+            except ValueError:
+                return []
+        if re.fullmatch(r"[^\n:*?\"<>|]{1,120}\.json", t, re.I) and ".." not in t:
+            bagian = [x for x in t.replace("\\", "/").split("/") if x]
+            for awal in ((), ("data",), ("img", "system"), ("js",), ("js", "plugins")):
+                d = _baca_json_longgar(_cari_jalur(root, *awal, *bagian))
+                if d is not None:
+                    return [d]
+    return out
+
+
+def _switch_entri(data, kunci=("switch_id", "switchId", "switch")):
+    """Nomor switch per adegan di data plugin galeri: daftar atau kamus berisi {"title", ..., "switch_id": 12}."""
+    out = []
+    for e in (data.values() if isinstance(data, dict) else data if isinstance(data, list) else ()):
+        for k in kunci:
+            v = e.get(k) if isinstance(e, dict) else None
+            if isinstance(v, (int, str)) and not isinstance(v, bool) and re.fullmatch(r"\d{1,4}", str(v).strip()) and int(v) > 0:
+                if int(v) not in out:
+                    out.append(int(v))
+                break
+    return out
+
+
+def plugin_galeri_mv(root):
+    """Plugin galeri yang aktif dan daftar miliknya sendiri. -> {
+      "reko": [switch]   RecollectionMode.js / RecollectionModeMZ (rinne_grid): dibuka langsung di daftar plugin itu
+      "memori": [switch] DarkPlasma_Memories (data/Memories.json)
+      "mog": jumlah      MOG_PictureGallery (gambar di $gameSystem._picgl_data)
+      "kz": True         kz_CGallery (gambar di $gameSystem._galleryFlags)
+      "switch": [nomor]  plugin galeri lain: switch di parameter, berkas data, atau kode pluginnya
+      "nama": [plugin]}"""
+    g = {"switch": [], "nama": []}
     for pl in daftar_plugin_mv(root):
-        n, d = pl["name"], str(pl.get("description") or "")
+        n, d, par = pl["name"], str(pl.get("description") or ""), pl.get("parameters") or {}
+        kode = _kode_plugin_mv(root, n)
+        if "rngdRecollectionModeMZSettings" in kode or not kode and n == "RecollectionModeMZ":
+            if "recoCgSettingList" in par:                 # plugin utamanya, bukan tambalan yang ikut memakai variabelnya
+                g["reko"] = [i for x in _berkas_data_plugin(root, par.get("recoCgSettingList")) for i in _switch_entri(x)]
+                g["nama"].append(n)
+            continue
+        if "rngd_recollection_mode_settings" in kode:
+            if re.search(r"rec_cg_set[\"']?\s*:", kode):
+                g["reko"] = list(dict.fromkeys(int(m.group(1)) for m in _RE_SWITCH_DI_JS.finditer(kode) if int(m.group(1)) > 0))
+                g["nama"].append(n)
+            continue
+        if "MemoriesManager" in kode:
+            if "$dataMemories" in kode:
+                x = _baca_json_longgar(_cari_jalur(root, "data", "Memories.json")) or {}
+                g["memori"] = list(dict.fromkeys(i for k in ("scenes", "cgs", "tags") for i in _switch_entri(x.get(k) if isinstance(x, dict) else None)))
+                g["nama"].append(n)
+            continue
+        if "_picgl_data" in kode:
+            m = re.search(r"\d+", str(par.get("Number of Pictures") or ""))
+            g["mog"] = int(m.group(0)) if m else 3
+            g["nama"].append(n)
+            continue
+        if "_galleryFlags" in kode and "setGalleryFlag" in kode:
+            g["kz"] = True
+            g["nama"].append(n)
+            continue
         if not (POLA_SWITCH_GALERI.search(n) or POLA_SWITCH_GALERI.search(d)):
             continue
-        awal = len(nomor)
-        _nomor_switch_param(pl.get("parameters") or {}, False, nomor)
-        f = _cari_jalur(root, "js", "plugins", n + ".js") if "/" not in n and "\\" not in n else None
-        if f and os.path.isfile(f) and os.path.getsize(f) <= 2 * 1048576:
-            try:
-                with open(f, "rb") as fh:
-                    isi = fh.read().decode("utf-8", "replace")
-            except OSError:
-                isi = ""
-            for m in _RE_SWITCH_DI_JS.finditer(isi):
-                i = int(m.group(1))
-                if 0 < i <= 9999 and i not in nomor:
-                    nomor.append(i)
-        if len(nomor) > awal:
-            nama.append(n)
-        if len(nomor) >= BATAS_SWITCH_GALERI:
-            break
-    return nomor[:BATAS_SWITCH_GALERI], nama
+        awal = len(g["switch"])
+        _nomor_switch_param(par, False, g["switch"])
+        for x in _berkas_data_plugin(root, par):
+            _nomor_switch_param(x, False, g["switch"])
+        for m in _RE_SWITCH_DI_JS.finditer(kode):
+            i = int(m.group(1))
+            if 0 < i <= 9999 and i not in g["switch"]:
+                g["switch"].append(i)
+        if len(g["switch"]) > awal:
+            g["nama"].append(n)
+    g["switch"] = g["switch"][:BATAS_SWITCH_GALERI]
+    return g
+
+
+def switch_galeri_plugin_mv(root):
+    """Switch galeri dari parameter/berkas plugin galeri MV/MZ yang aktif. -> ([nomor], [nama plugin])."""
+    g = plugin_galeri_mv(root)
+    return list(dict.fromkeys(g["switch"] + (g.get("reko") or []) + (g.get("memori") or []))), g["nama"]
+
+
+# ---------- bukti dari event game: switch mana yang dinyalakan, dimatikan, dan diperiksa ----------
+_RE_SV_SET = re.compile(r"\$gameSwitches\s*\.\s*setValue\s*\(\s*(?:(\d{1,4})|([^,()\s][^,]*?))\s*,\s*(true|false|!0|!1)?")
+_RE_SV_BACA = re.compile(r"\$gameSwitches\s*\.\s*value\s*\(\s*(\d{1,4})\s*\)|(?<![\w$.])s\[(\d{1,4})\]")
+
+
+def pakai_switch_mv(root):
+    """Semua event game -> {"nyala", "mati", "baca", "ruang", "luar", "otomatis": set nomor switch, "dinamis": bool, "gambar_kz": {id: [selisih]}}.
+    ruang = diperiksa di peta/event umum bernama galeri; luar = diperiksa di tempat lain; otomatis = syarat event yang langsung jalan."""
+    h = {k: set() for k in ("nyala", "mati", "baca", "ruang", "luar", "otomatis")}
+    h["dinamis"], h["gambar_kz"], h["ada_event"] = False, {}, False
+    data = _cari_jalur(root, "data")
+    if not data or not os.path.isdir(data):
+        return h
+    info = _baca_json_longgar(_cari_jalur(root, "data", "MapInfos.json")) or []
+    peta_galeri = {int(m["id"]) for m in info if isinstance(m, dict) and str(m.get("id", "")).isdigit() and
+                   (POLA_SWITCH_GALERI.search(str(m.get("name") or "")) or re.search(r"思い出|メモリー", str(m.get("name") or "")))}
+
+    def baca(i, ruang):
+        if isinstance(i, int) and 0 < i <= 9999:
+            h["baca"].add(i)
+            h["ruang" if ruang else "luar"].add(i)
+
+    def skrip(t, ruang):
+        for m in _RE_SV_SET.finditer(t):
+            if m.group(1):
+                h["mati" if m.group(3) in ("false", "!1") else "nyala"].add(int(m.group(1)))
+            else:
+                h["dinamis"] = True
+        for m in _RE_SV_BACA.finditer(t):
+            baca(int(m.group(1) or m.group(2)), ruang)
+
+    def perintah(lst, ruang):
+        for c in lst or ():
+            if not isinstance(c, dict):
+                continue
+            kode, p = c.get("code"), c.get("parameters") or []
+            if kode:
+                h["ada_event"] = True
+            if kode == 121 and len(p) > 2 and isinstance(p[0], int) and isinstance(p[1], int):
+                if p[2] == 0:
+                    h["nyala"].update(range(max(1, p[0]), min(p[1], 9999) + 1))
+                elif p[1] - p[0] < 5:                       # menghapus ratusan switch sekaligus = reset, bukan tanda sementara
+                    h["mati"].update(range(max(1, p[0]), min(p[1], 9999) + 1))
+            elif kode == 111 and len(p) > 1 and p[0] == 0:
+                baca(p[1], ruang)
+            elif kode in (355, 655, 108, 408) and p and isinstance(p[0], str) or kode == 111 and len(p) > 1 and p[0] == 12 and isinstance(p[1], str):
+                skrip(p[1] if kode == 111 else p[0], ruang)
+            elif kode == 102 and p and isinstance(p[0], list):
+                for t in p[0]:
+                    skrip(str(t), ruang)
+            elif kode == 356 and p and isinstance(p[0], str):
+                a = p[0].split()
+                if len(a) > 1 and a[1].isdigit():
+                    s = h["gambar_kz"].setdefault(int(a[1]), []) if a[0] in ("enable_picture", "add_sabun", "add_sabun_single") else None
+                    if s is not None and a[0] != "enable_picture" and len(a) > 2 and a[2].isdigit():
+                        s += [x for x in (range(1, min(int(a[2]), 200) + 1) if a[0] == "add_sabun" else (int(a[2]),)) if x not in s]
+    for f in sorted(os.listdir(data)):
+        m = re.fullmatch(r"map(\d+)\.json", f.lower())
+        if not m and f.lower() not in ("commonevents.json", "troops.json"):
+            continue
+        d = _baca_json_longgar(os.path.join(data, f), 32 * 1048576)
+        if m and isinstance(d, dict):
+            ruang = int(m.group(1)) in peta_galeri
+            for ev in d.get("events") or ():
+                for pg in (ev or {}).get("pages") or ():
+                    k = pg.get("conditions") or {}
+                    syarat = [k.get(f"switch{x}Id") for x in (1, 2) if k.get(f"switch{x}Valid")]
+                    for i in syarat:
+                        baca(i, ruang)
+                    if pg.get("trigger") == 3 or pg.get("trigger") == 4 and not ruang:
+                        h["otomatis"].update(i for i in syarat if isinstance(i, int))
+                    perintah(pg.get("list"), ruang)
+        elif isinstance(d, list):
+            for ce in d:
+                if not isinstance(ce, dict):
+                    continue
+                if ce.get("trigger") in (1, 2) and isinstance(ce.get("switchId"), int):
+                    h["otomatis"].add(ce["switchId"])
+                    baca(ce["switchId"], False)
+                perintah(ce.get("list"), bool(POLA_SWITCH_GALERI.search(str(ce.get("name") or ""))))
+                for pg in ce.get("pages") or ():
+                    perintah(pg.get("list"), False)
+    return h
+
+
+def saring_switch_nama(ditemukan, pakai):
+    """Switch bernama galeri yang boleh dinyalakan: bukan judul bagian/larangan/tanda sementara, dan (bila event game terbaca)
+    memang pernah dinyalakan game serta tidak menjalankan event dengan sendirinya. -> [(nomor, nama)]"""
+    out = []
+    for i, n in ditemukan:
+        if POLA_SWITCH_BUKAN_GALERI.search(n) or i in pakai["otomatis"] or i in pakai["mati"]:
+            continue
+        if pakai["ada_event"] and i not in pakai["nyala"] and not (pakai["dinamis"] and i in pakai["baca"]):
+            continue
+        out.append((i, n))
+    return out
+
+
+def switch_ruang_galeri(pakai, nama_switch):
+    """Switch yang HANYA diperiksa di peta/event galeri dan dinyalakan di permainan: tanda adegan terbuka, apa pun namanya."""
+    return sorted(i for i in (pakai["ruang"] & pakai["nyala"]) - pakai["luar"] - pakai["mati"] - pakai["otomatis"]
+                  if not POLA_SWITCH_BUKAN_GALERI.search(nama_switch.get(i, "")))
+
+
+def _nama_switch_mv(root):
+    d = _baca_json_longgar(_cari_jalur(root, "data", "System.json"))
+    return {i: str(n) for i, n in enumerate((d.get("switches") if isinstance(d, dict) else None) or []) if i and n}
+
+
+def galeri_mv(root):
+    """Data galeri MV/MZ. Daftar milik plugin galeri menang; tebakan dari nama switch hanya dipakai bila tidak ada plugin."""
+    pg = plugin_galeri_mv(root)
+    g = {k: pg[k] for k in ("reko", "memori", "mog") if k in pg}
+    if pg.get("kz"):
+        g["kz"] = [[i, s] for i, s in sorted(pakai_switch_mv(root)["gambar_kz"].items())]
+    if pg["switch"]:
+        g["switch"] = pg["switch"]
+    g = {k: v for k, v in g.items() if v or k in ("reko", "memori")}
+    if g:
+        return dict(g, sumber="plugin", contoh=[], plugin=pg["nama"][:5])
+    ditemukan, pakai = switch_galeri_mv(root), pakai_switch_mv(root)
+    ditemukan = saring_switch_nama(ditemukan, pakai)
+    nomor = [i for i, _ in ditemukan]
+    ruang = [i for i in switch_ruang_galeri(pakai, _nama_switch_mv(root)) if i not in nomor]
+    if not nomor and not ruang:
+        return None
+    return {"switch": (nomor + ruang)[:BATAS_SWITCH_GALERI], "sumber": "+".join(x for x, ada in (("nama", nomor), ("ruang", ruang)) if ada),
+            "contoh": [n for _, n in ditemukan[:5]], "plugin": []}
 
 
 _RE_TAG_CG = re.compile(r"""(?:\[|^[ \t]*@)[ \t]*cg[ \t]+[^\]\n]*?storage[ \t]*=[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s\]"']+))""",
                         re.I | re.M)
-# Kode tag [cg] di engine TyranoScript: this.kag.variable.sf.<wadah>[pm.storage] = <nilai>;
-_RE_TYRANO_CG_JS = re.compile(r"""variable\.sf\.([A-Za-z_$][\w$]*)\[\s*pm\.storage\s*\]\s*=\s*("[^"\\\n]{0,20}"|'[^'\\\n]{0,20}'|true|1)""")
+# Tag [cg] TyranoScript: dulu di engine (variable.sf.cg_view[pm.storage] = "on"), di proyek biasa makro di
+# data/scenario/tyrano.ks (sf.cg_view[mp.storage] = "on"). Wadah & nilainya dibaca dari kode game itu sendiri.
+_RE_TYRANO_CG_JS = re.compile(r"""(?:variable\.|(?<![\w.$]))sf\.([A-Za-z_$][\w$]*)\[\s*[pm]*\.storage\s*\]\s*=\s*("[^"\\\n]{0,20}"|'[^'\\\n]{0,20}'|true|1)""")
+# [setreplay name= storage= target=]: sf.replay_view[mp.name] = {storage:mp.storage, target:mp.target}
+_RE_TYRANO_REPLAY = re.compile(r"""(?:variable\.|(?<![\w.$]))sf\.([A-Za-z_$][\w$]*)\[\s*[pm]*\.name\s*\]\s*=\s*\{\s*["']?storage["']?\s*:\s*[pm]*\.storage\s*,\s*["']?target["']?\s*:\s*[pm]*\.target""")
+_RE_TYRANO_TAG = re.compile(r"""(?:\[[ \t]*|^[ \t]*@)(cg|cg_image_button|setreplay)\b([^\]\n]*)""", re.I | re.M)
+_RE_TYRANO_ATR = re.compile(r"""([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'\]]+))""")
 
 
-def cg_tyrano(root):
-    """-> {"var": wadah sf, "nilai": nilai 'sudah dilihat', "cg": [storage]} atau None bila tidak bisa dipastikan.
-    Wadah & nilai dibaca dari kode engine yang ikut di game (bukan tebakan), daftar gambar dari tag [cg] skenario."""
-    wadah = None
-    dir_js = _cari_jalur(root, "tyrano")
-    if dir_js and os.path.isdir(dir_js):
-        for akar, _ds, fs in os.walk(dir_js):
-            for f in sorted(fs):
-                if not f.lower().endswith(".js"):
-                    continue
-                p = os.path.join(akar, f)
-                try:
-                    if os.path.getsize(p) > 4 * 1048576:
-                        continue
-                    with open(p, "rb") as fh:
-                        t = fh.read().decode("utf-8", "replace")
-                except OSError:
-                    continue
-                m = _RE_TYRANO_CG_JS.search(t)
-                if m:
-                    v = m.group(2)
-                    nilai = v[1:-1] if v[0] in "\"'" else (True if v == "true" else 1)
-                    wadah = (m.group(1), nilai)
-                    break
-            if wadah:
-                break
-    if not wadah:
-        return None
-    cg = []
+def _teks_ks_tyrano(root):
+    """Isi semua skenario .ks -> [teks]"""
+    out = []
     sc = _cari_jalur(root, "data", "scenario")
     if sc and os.path.isdir(sc):
         for akar, _ds, fs in os.walk(sc):
@@ -189,14 +398,66 @@ def cg_tyrano(root):
                 except OSError:
                     continue
                 enc, bom = deteksi_enc(raw)
-                t = raw[len(bom):].decode(enc, "replace")
-                for m in _RE_TAG_CG.finditer(t):
-                    s = (m.group(1) or m.group(2) or m.group(3) or "").strip()
-                    if s and "&" not in s and "%" not in s and s not in cg:     # &f.x / %mp = nilai dinamis, lewati
-                        cg.append(s)
-    if not cg:
+                out.append(raw[len(bom):].decode(enc, "replace"))
+    return out
+
+
+def _kode_engine_tyrano(root):
+    dir_js = _cari_jalur(root, "tyrano")
+    if dir_js and os.path.isdir(dir_js):
+        for akar, _ds, fs in os.walk(dir_js):
+            for f in sorted(fs):
+                if not f.lower().endswith((".js", ".ks")):
+                    continue
+                p = os.path.join(akar, f)
+                try:
+                    if os.path.getsize(p) > 4 * 1048576:
+                        continue
+                    with open(p, "rb") as fh:
+                        yield fh.read().decode("utf-8", "replace")
+                except OSError:
+                    continue
+
+
+def cg_tyrano(root):
+    """-> {"var": wadah sf, "nilai": nilai 'sudah dilihat', "cg": [storage], "replay": {"var", "isi": {nama: {storage, target}}}}
+    (bagian yang ada saja) atau None bila tidak bisa dipastikan. Daftar CG dari tag [cg] dan tombol galerinya
+    ([cg_image_button graphic="a.jpg,b.jpg"] terbuka menurut gambar pertamanya); replay dari tag [setreplay]."""
+    import itertools
+    ks, wadah, rep = _teks_ks_tyrano(root), None, None
+    for t in itertools.chain(_kode_engine_tyrano(root), ks):
+        m = None if wadah else _RE_TYRANO_CG_JS.search(t)
+        if m:
+            v = m.group(2)
+            wadah = (m.group(1), v[1:-1] if v[0] in "\"'" else (True if v == "true" else 1))
+        m = None if rep else _RE_TYRANO_REPLAY.search(t)
+        if m:
+            rep = m.group(1)
+        if wadah and rep:
+            break
+    if not wadah and not rep:
         return None
-    return {"var": wadah[0], "nilai": wadah[1], "cg": cg[:5000]}
+
+    def tetap(x):                                          # &f.x / %mp = nilai dinamis, lewati
+        return bool(x) and "&" not in x and "%" not in x
+    cg, isi = [], {}
+    for t in ks:
+        for m in _RE_TYRANO_TAG.finditer(t):
+            atr = {}
+            for x in _RE_TYRANO_ATR.finditer(m.group(2)):
+                atr[x.group(1).lower()] = (x.group(2) if x.group(2) is not None else x.group(3) if x.group(3) is not None else x.group(4)).strip()
+            jenis = m.group(1).lower()
+            if jenis == "setreplay":
+                if rep and tetap(atr.get("name")) and tetap(atr.get("storage")) and (tetap(atr.get("target")) or not atr.get("target")):
+                    isi.setdefault(atr["name"], {k: atr[k] for k in ("storage", "target") if atr.get(k)})
+                continue
+            s = atr.get("storage", "") if jenis == "cg" else atr.get("graphic", "").split(",")[0]
+            if wadah and tetap(s) and s not in cg:
+                cg.append(s)
+    out = {"var": wadah[0], "nilai": wadah[1], "cg": cg[:5000]} if cg else {}
+    if isi:
+        out["replay"] = {"var": rep, "isi": dict(list(isi.items())[:2000])}
+    return out or None
 
 
 def flag_galeri_tyrano(root):
@@ -230,24 +491,8 @@ _RE_TB_ID = re.compile(r"""\[\s*tb_(cg|replay)(?:_image_button)?\b[^\]]*?\bid\s*
 
 def galeri_builder_tyrano(root):
     """-> {"cg_id": {id: "on"}, "replay_id": {id: "on"}} dari skenario TyranoBuilder, atau {} bila bukan."""
-    sc = _cari_jalur(root, "data", "scenario")
-    if not sc or not os.path.isdir(sc):
-        return {}
-    teks, makro = [], ""
-    for akar, _ds, fs in os.walk(sc):
-        for f in sorted(fs):
-            if not f.lower().endswith(".ks"):
-                continue
-            try:
-                with open(os.path.join(akar, f), "rb") as fh:
-                    raw = fh.read()
-            except OSError:
-                continue
-            enc, bom = deteksi_enc(raw)
-            t = raw[len(bom):].decode(enc, "replace")
-            if f.lower() == "builder.ks":
-                makro = t
-            teks.append(t)
+    teks = _teks_ks_tyrano(root)
+    makro = next((t for t in teks if "sf.cg_id[mp.id]" in t or "sf.replay_id[mp.id]" in t), "")
     hasil = {}
     for jenis, wadah in (("cg", "cg_id"), ("replay", "replay_id")):
         if f"sf.{wadah}[mp.id]" not in makro:
@@ -266,20 +511,13 @@ def galeri_builder_tyrano(root):
 
 
 def galeri_web(root, engine, manual=""):
-    """Data galeri untuk menu ringan. MV/MZ: {"switch": [..], "sumber": "nama"|"manual"}; Tyrano: cg_tyrano(); None bila tidak ada."""
+    """Data galeri untuk menu ringan. MV/MZ: {"switch": [..], "sumber": "nama"|"ruang"|"manual"} atau daftar plugin
+    galerinya (lihat plugin_galeri_mv); Tyrano: cg_tyrano(); None bila tidak ada."""
     if engine in ("MV", "MZ"):
         nomor = urai_nomor_switch(manual)
         if nomor:
             return {"switch": nomor, "sumber": "manual"}
-        ditemukan = switch_galeri_mv(root)
-        dari_plugin, plugin = switch_galeri_plugin_mv(root)
-        nomor = [i for i, _ in ditemukan]
-        nomor += [i for i in dari_plugin if i not in nomor]
-        if nomor:
-            sumber = "+".join(x for x, ada in (("nama", ditemukan), ("plugin", dari_plugin)) if ada)
-            return {"switch": nomor[:BATAS_SWITCH_GALERI], "sumber": sumber,
-                    "contoh": [n for _, n in ditemukan[:5]], "plugin": plugin[:5]}
-        return None
+        return galeri_mv(root)
     if engine == "TYRANO":
         g = cg_tyrano(root) or {}
         sf = flag_galeri_tyrano(root)
@@ -324,11 +562,19 @@ def ringkas_menu_ringan(cfg):
     if not cfg:
         return ""
     g = cfg.get("galeri") or {}
-    if "switch" in g:
-        galeri = f"galeri {len(g['switch'])} switch" + (" (manual)" if g.get("sumber") == "manual" else
-                                                          " (termasuk plugin galeri)" if "plugin" in str(g.get("sumber")) else "")
-    elif "cg" in g or "sf" in g or "peta" in g:
-        pt = g.get("peta") or {}
+    if any(k in g for k in ("reko", "memori", "mog", "kz")):
+        n = len(set(g.get("reko") or ()) | set(g.get("memori") or ()))
+        galeri = "galeri " + " + ".join(x for x in ((f"{n} adegan" if n else "adegan" if "reko" in g or "memori" in g else ""),
+                                                    (f"{g['mog']} gambar" if g.get("mog") else ""),
+                                                    (f"{len(g['kz'])} gambar" if g.get("kz") else ""),
+                                                    (f"{len(g['switch'])} switch" if g.get("switch") else "")) if x) + " (dari plugin galeri game)"
+    elif "switch" in g:
+        galeri = f"galeri {len(g['switch'])} switch" + {"manual": " (manual)", "plugin": " (dari plugin galeri game)"}.get(
+            g.get("sumber"), " (termasuk ruang galeri)" if "ruang" in str(g.get("sumber")) else "")
+    elif "cg" in g or "sf" in g or "peta" in g or "replay" in g:
+        pt = dict(g.get("peta") or {})
+        if g.get("replay"):
+            pt["replay_id"] = dict(pt.get("replay_id") or {}, **g["replay"]["isi"])
         galeri = "galeri " + " + ".join(x for x in ((f"{len(g['cg'])} CG" if g.get("cg") else ""),
                                                     (f"{len(g['sf'])} flag" if g.get("sf") else ""),
                                                     (f"{len(pt['cg_id'])} CG TyranoBuilder" if pt.get("cg_id") else ""),
@@ -423,7 +669,8 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
   var st = {
     fps: simpan.fps != null ? !!simpan.fps : !!cfg.fpsAwal,
     cap: simpan.cap != null ? (Number(simpan.cap) || 0) : (Number(cfg.capAwal) || 0),
-    tombol: simpan.tombol != null ? !!simpan.tombol : true
+    tombol: simpan.tombol != null ? !!simpan.tombol : true,
+    galeri: !!simpan.galeri
   };
   if (!cfg.fpsCap) st.cap = 0;
   function tulis() { try { G.localStorage.setItem(KUNCI, JSON.stringify(st)); } catch (e) {} }
@@ -451,18 +698,118 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     return { ok: true, pesan: 'Gold +' + fmt(b - a) + ' (sekarang ' + fmt(b) + ').' };
   }
 
+  // ---------- galeri MV/MZ: daftar milik plugin galerinya, dibuka tanpa menyentuh save ----------
+  // RecollectionMode (MV) / RecollectionModeMZ (rinne_grid) membaca switch dari semua save; di sini hasil bacanya yang dilengkapi.
+  function nomorAdegan(d) {
+    var out = [], k, i;
+    for (k in d || {}) {
+      if (!d[k] || typeof d[k] !== 'object') continue;
+      i = Number(d[k].switch_id != null ? d[k].switch_id : d[k]['switch']);
+      if (i > 0 && out.indexOf(i) < 0) out.push(i);
+    }
+    return out;
+  }
+  function reko() {
+    try {
+      if (typeof rngdRecollectionModeMZSettings !== 'undefined' && typeof rngdRecollectionGlobalContents !== 'undefined')
+        return { mz: true, isi: nomorAdegan(G[rngdRecollectionModeMZSettings.recoCgSettingList]), buka: rngdRecollectionGlobalContents.switches,
+                 judul: (rngdRecollectionModeMZSettings.recModeSelectWindow || {}).recModeSelectWindowRecoTitle };
+    } catch (e) {}
+    try {
+      if (typeof rngd_recollection_mode_settings !== 'undefined' && typeof Window_RecList !== 'undefined')
+        return { mz: false, isi: nomorAdegan(rngd_recollection_mode_settings.rec_cg_set),
+                 judul: (rngd_recollection_mode_settings.rec_mode_window || {}).recollection_title };
+    } catch (e) {}
+    return null;
+  }
+  function pasangReko() {
+    var r = reko(), p, asli;
+    if (!r || !r.isi.length) return 0;
+    if (r.mz) { r.isi.forEach(function (i) { r.buka[i] = true; }); return r.isi.length; }
+    p = Window_RecList.prototype;
+    asli = p.get_global_variables;
+    if (typeof asli !== 'function') return 0;
+    if (!asli.__ocg) {
+      p.get_global_variables = function () {
+        asli.apply(this, arguments);
+        if (!st.galeri) return;
+        if (!this._global_variables) this._global_variables = { switches: {} };
+        nomorAdegan(rngd_recollection_mode_settings.rec_cg_set).forEach(function (i) { this._global_variables.switches[i] = true; }, this);
+      };
+      p.get_global_variables.__ocg = true;
+    }
+    return r.isi.length;
+  }
+  function pasangMemori() {                // DarkPlasma_Memories: MemoriesManager.loadSwitches() -> [boolean]
+    var d = G.$dataMemories, M = G.MemoriesManager, asli, isi;
+    if (!d || !M || typeof M.loadSwitches !== 'function') return 0;
+    isi = nomorAdegan(d.scenes).concat(nomorAdegan(d.cgs), nomorAdegan(d.tags));
+    asli = M.loadSwitches;
+    if (!asli.__ocg) {
+      M.loadSwitches = function () {
+        var h = [];
+        try { h = asli.apply(this, arguments) || []; } catch (e) { if (!st.galeri) throw e; }
+        if (st.galeri) isi.forEach(function (i) { h[i] = true; });
+        return h;
+      };
+      M.loadSwitches.__ocg = true;
+    }
+    return isi.length;
+  }
+  function pasangGaleri() { return pasangReko() + pasangMemori(); }
+  function segarkanDaftar() {              // daftar adegan sedang tampil: gambar ulang sekarang juga
+    try {
+      var s = G.SceneManager._scene, w = s && s._rec_list;
+      if (!w) return;
+      if (w.get_global_variables) w.get_global_variables();
+      w.refresh();
+    } catch (e) {}
+  }
+
+  function bukaGaleriMV(g) {
+    var n = 0, nSw = 0, i, r, gs, perlu = !!(g.switch || g.mog || g.kz), sudah = st.galeri, cadangan = null, pesan = [];
+    if (g.reko || g.memori) {
+      st.galeri = true;
+      n = pasangGaleri();
+      if (n) { tulis(); segarkanDaftar(); }
+      else { st.galeri = sudah; cadangan = (g.reko || []).concat(g.memori || []); perlu = perlu || cadangan.length > 0; }
+      if (n) {
+        r = reko();
+        pesan.push(sudah ? 'Semua adegan & CG galeri sudah terbuka' : n + ' adegan/CG galeri dibuka');
+        pesan.push('Lihat di layar judul' + (r && r.judul ? ', menu \u201c' + r.judul + '\u201d' : '') + '. Tidak perlu simpan game');
+      }
+    }
+    if (perlu && !diDalamGame()) return n ? { ok: true, pesan: pesan.join('. ') + '.' } : { ok: false, pesan: BELUM };
+    var daftar = (g.switch || []).concat(cadangan || []);
+    for (i = 0; i < daftar.length; i++) {
+      if (!G.$gameSwitches.value(daftar[i])) { G.$gameSwitches.setValue(daftar[i], true); nSw++; }
+    }
+    if (daftar.length) pesan.push(nSw ? nSw + ' switch galeri dinyalakan. Simpan game supaya tetap terbuka' : 'Semua switch galeri sudah menyala');
+    gs = G.$gameSystem;
+    var nG = 0;
+    if (g.mog && gs) {                     // MOG_PictureGallery: _picgl_data[i] = [terbuka, nama berkas]
+      if (!gs._picgl_data && gs.make_picture_list) gs.make_picture_list();
+      (gs._picgl_data || []).forEach(function (x) { if (x && !x[0]) { x[0] = true; nG++; } });
+    }
+    if (g.kz && gs && gs.setGalleryFlag) { // kz_CGallery: _galleryFlags[id][selisih]
+      g.kz.forEach(function (x) {
+        [0].concat(x[1] || []).forEach(function (d) {
+          var f = gs._galleryFlags && gs._galleryFlags[x[0]];
+          if (!(f && f[d])) { gs.setGalleryFlag(x[0], d, true); nG++; }
+        });
+      });
+    }
+    if (g.mog || g.kz) pesan.push(nG ? nG + ' gambar galeri dibuka. Simpan game supaya tetap terbuka' : 'Semua gambar galeri sudah terbuka');
+    if (!pesan.length) return { ok: false, pesan: 'Galeri game ini tidak bisa dibuka dari sini.' };
+    return { ok: true, pesan: pesan.join('. ') + '.' };
+  }
+
   function bukaGaleri() {
     var g = cfg.galeri;
     if (!g) return { ok: false, pesan: 'Galeri game ini tidak terdeteksi.' };
     var n = 0, i;
-    if (g.switch) {
-      if (!diDalamGame()) return { ok: false, pesan: BELUM };
-      for (i = 0; i < g.switch.length; i++) {
-        if (!G.$gameSwitches.value(g.switch[i])) { G.$gameSwitches.setValue(g.switch[i], true); n++; }
-      }
-      return { ok: true, pesan: n ? n + ' switch galeri dinyalakan. Simpan game supaya tetap terbuka.' : 'Semua switch galeri sudah menyala.' };
-    }
-    if (g.cg || g.sf || g.peta) {
+    if (RPGM) return bukaGaleriMV(g);
+    if (g.cg || g.sf || g.peta || g.replay) {
       var kag = G.TYRANO && G.TYRANO.kag;
       if (!kag || !kag.variable || !kag.variable.sf) return { ok: false, pesan: 'Game belum siap, coba lagi sebentar.' };
       var sf = kag.variable.sf, nf = 0, np = 0, k;
@@ -479,6 +826,13 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
           for (var id in g.peta[k]) {
             if (Object.prototype.hasOwnProperty.call(g.peta[k], id) && sf[k][id] !== g.peta[k][id]) { sf[k][id] = g.peta[k][id]; np++; }
           }
+        }
+      }
+      if (g.replay) {                                // [setreplay]: sf.replay_view[nama] = {storage, target}
+        var w = g.replay.var, rp = g.replay.isi;
+        if (!sf[w] || typeof sf[w] !== 'object') sf[w] = {};
+        for (k in rp) {
+          if (Object.prototype.hasOwnProperty.call(rp, k) && !sf[w][k]) { sf[w][k] = { storage: rp[k].storage, target: rp[k].target }; np++; }
         }
       }
       if (g.sf) {
@@ -605,7 +959,9 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     var n = 0;
     (function coba() {
       var a = pasangCap(), b = RPGM ? pasangHitung() : true;
-      if (!(a && b) && ++n < 600) G.setTimeout(coba, 100);
+      // galeri yang sudah dibuka pemain dipasang lagi tiap game dibuka, sesudah semua plugin dan datanya dimuat
+      var c = !(st.galeri && cfg.galeri && (cfg.galeri.reko || cfg.galeri.memori)) || !!(G.SceneManager && G.SceneManager._scene && pasangGaleri());
+      if (!(a && b && c) && ++n < 600) G.setTimeout(coba, 100);
     })();
   }
 

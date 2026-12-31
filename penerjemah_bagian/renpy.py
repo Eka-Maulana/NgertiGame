@@ -94,6 +94,24 @@ init 999 python:
     _NGM_LETAK = [(1.0, 0.0), (0.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.5, 0.0)]
     _NGM_HURUF = "DejaVuSans.ttf"
 
+    def _ngm_flag_galeri():
+        # persistent.nama = True yang ditulis skrip game sendiri; hanya nama galeri/adegan, bukan pengaturan
+        import re
+        hasil = set()
+        pola = re.compile(r"(?<![\\w.])persistent\\.([A-Za-z]\\w*)\\s*=\\s*True\\b")
+        nama = re.compile(r"cg|galler|scene|recollect|replay|album|memor|unlock|omake|extra", re.I)
+        bukan = re.compile(r"vol|speed|wait|skip|auto|config|font|window|alpha|size|pos|last|count|time|_x$|_y$|^now|^in_|^is_(in|re)|mode$", re.I)
+        try:
+            for simpul in list(renpy.game.script.namemap.values()):
+                isi = getattr(getattr(simpul, "code", None), "source", None)
+                if isinstance(isi, (str, type(u""))) and "persistent." in isi:
+                    for n in pola.findall(isi):
+                        if nama.search(n) and not bukan.search(n):
+                            hasil.add(n)
+        except Exception:
+            pass
+        return hasil
+
     def _ngm_buka_galeri():
         n = 0
         try:
@@ -130,12 +148,17 @@ init 999 python:
 
     def _ngm_buka():
         n, g = _ngm_buka_galeri()
+        f = 0
+        for x in _ngm_flag_galeri():
+            if getattr(persistent, x, None) in (None, False):
+                setattr(persistent, x, True)
+                f += 1
         persistent._ngm_galeri = True
         try:
             renpy.save_persistent()
         except Exception:
             pass
-        renpy.notify(u"Galeri dibuka (%d gambar baru%s)" % (n, u", %d galeri" % g if g else u""))
+        renpy.notify(u"Galeri dibuka (%d gambar baru%s%s)" % (n, u", %d galeri" % g if g else u"", u", %d tanda" % f if f else u""))
         renpy.restart_interaction()
 
     def _ngm_pindah():
