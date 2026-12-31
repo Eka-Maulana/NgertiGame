@@ -17,8 +17,9 @@ _RB_TAMPIL = re.compile(r"(?i)^(draw\w*text\w*|text_size|set_text|add_command|ad
                         r"push_text|write_text|popup\w*|display_\w+|show_(message|notice|hint)|message|notify|telop|draw_font)$")
 
 
-def rb_literals(src):
-    """Isi literal '...' dan "..." di kode Ruby (komentar, =begin/=end, regex, heredoc, dan %w dilewati). -> [(awal, akhir, kutip)]"""
+def rb_literals(src, regex=None):
+    """Isi literal '...' dan "..." di kode Ruby (komentar, =begin/=end, regex, heredoc, dan %w dilewati). -> [(awal, akhir, kutip)]
+    Isi regex /.../ dicatat ke daftar `regex` [(awal, akhir)] bila diberikan."""
     out, i, n = [], 0, len(src)
     awal_baris, prev = True, ""
     while i < n:
@@ -104,6 +105,8 @@ def rb_literals(src):
                         break
                     j += 1
                 if j < n and src[j] == "/":
+                    if regex is not None:
+                        regex.append((i + 1, j))
                     i, prev = j + 1, "x"
                     continue
         if not c.isspace():

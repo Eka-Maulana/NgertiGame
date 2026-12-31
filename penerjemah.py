@@ -51,6 +51,7 @@ BAGIAN = (
     "rpgm_xp_vx_ace",
     "rgss_python",
     "rgss_isi",
+    "penanda_plugin",
     "ai",
     "penerjemahan",
     "renpy",

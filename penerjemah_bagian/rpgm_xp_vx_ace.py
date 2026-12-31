@@ -602,13 +602,16 @@ def rgss_ekstrak(pr):
         else:
             print(f"[SKIP] {er}")
     entries = []
+    PENANDA_GAME["kenal"] = penanda_kenal(pr)
     for e in hasil["entries"]:
         p = e["path"]
         if tinjau is not None and (p.endswith("/comment") or "/script/" in p or "/script_aman/" in p):
             if p.endswith("/comment"):
-                tinjau.append(_entri_tinjau(e["file"], p, e["original"], "komentar"))
-                if e.get("grup"):
-                    tinjau[-1]["grup"] = e["grup"]
+                k = komentar_entri(e["file"], p, e["original"])      # penanda skrip dikunci, hanya teksnya yang diambil
+                if k:
+                    tinjau.append(k)
+                    if e.get("grup"):
+                        k["grup"] = e["grup"]
             elif "/script_aman/" in p:
                 tinjau.append(_entri_tinjau(e["file"], p, e["original"], "script_aman"))
             else:
@@ -636,6 +639,7 @@ def rgss_ekstrak(pr):
             if tinjau is not None:
                 sudah = {(e["file"].lower(), e["original"]) for e in lokal}
                 tinjau[:] = [e for e in tinjau if (e["file"].lower(), e["original"]) not in sudah or e["kind"] == "komentar"]
+    entries = penanda_saring(entries, tinjau, PENANDA_GAME["kenal"])
     pr.tinjau_baru = tinjau
     return entries
 
@@ -651,7 +655,8 @@ def rgss_inject(pr, entries, lap):
             if os.path.exists(asli):
                 shutil.copy2(asli, tujuan)
     skrip, isi, nama_ikut = [], {}, []
-    for e in list(entries) + tinjau_siap_inject(pr, KODE_RPGM, lap):
+    n_pulih = 0
+    for e in penanda_siapkan(pr, list(entries) + tinjau_siap_inject(pr, KODE_RPGM, lap), lap):
         if file_dilewati(e["file"]) or e["file"].lower().startswith("scripts.") and not e["path"].startswith("skrip/"):
             continue
         tl = terjemahan_valid(e, KODE_RPGM, lap)
@@ -671,7 +676,17 @@ def rgss_inject(pr, entries, lap):
             tl = bungkus_gulir(tl, lebar_untuk(e))
         elif RE_DESKRIPSI.search(e["path"]):
             tl = bungkus_deskripsi(tl)
-        per_file.setdefault(e["file"], {})[e["path"]] = [e["original"], tl]
+        asli = e["original"]
+        if e["path"].endswith("/comment"):                  # penanda yang dibaca skrip harus sama persis dengan aslinya
+            asli = komentar_utuh(e, asli)
+            tl, keadaan = penanda_pastikan(asli, komentar_utuh(e, tl), PENANDA_GAME["kenal"])
+            if keadaan == "batal":
+                lap.lewati(e, "penanda skrip di komentar ini tidak bisa dipastikan: komentar asli dipakai")
+                continue
+            n_pulih += keadaan == "pulih"
+        per_file.setdefault(e["file"], {})[e["path"]] = [asli, tl]
+    if n_pulih:
+        print(f"  {n_pulih} komentar event: penanda skrip dikembalikan persis seperti aslinya.")
     ikut, batal = peta_ikut(nama_ikut, lap)
     for e, _ in nama_ikut:
         if id(e) in batal:

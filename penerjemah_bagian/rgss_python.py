@@ -353,7 +353,8 @@ class RgPekerja:
                     baru += body
                 else:
                     baris = tl.split("\n")
-                    set0(c, rg_dari_asli(mentah[0], baris[0]))
+                    if baris[0] != rg_utf8(mentah[0]):       # penanda yang dibaca skrip: byte aslinya tidak disentuh
+                        set0(c, rg_dari_asli(mentah[0], baris[0]))
                     baru.append(c)
                     baru += [self.baru_cmd(c, 408, [rg_dari_asli(mentah[0], b)]) for b in baris[1:]]
                 i = j

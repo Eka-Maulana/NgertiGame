@@ -152,9 +152,9 @@ def mv_daftar_list(obj, path, hasil, nama, tinjau=None):
                 j += 1
             gabung = "\n".join(baris)
             if kode == 108:
-                if (_string_ber_jp(gabung) and not re.match(r"^\s*<[A-Za-z]", gabung) and not re.match(r"^\s*@[A-Za-z_]", gabung)
-                        and not re.match(r"^\s*[\-=*#\\/]{3,}\s*$", gabung)):
-                    tinjau.append(_entri_tinjau(nama, f"{path}/{i}/comment", gabung, "komentar"))
+                e = komentar_entri(nama, f"{path}/{i}/comment", gabung)      # penanda plugin dikunci, hanya teksnya yang diambil
+                if e:
+                    tinjau.append(e)
             elif _string_ber_jp(gabung):
                 for m in SCRIPT_TEKS_AMAN_JS.finditer(gabung):
                     isi = js_buka(m.group(2))
@@ -320,7 +320,10 @@ def mv_terapkan(data, daftar, lap):
                 lst[int(tok[-2])]["parameters"][idx_par] = tl.replace("\n", " ")
             elif kind in ("komentar", "script_manual"):
                 lst = resolve(data, tok[:-2])
-                ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-2]), "comment" if kind == "komentar" else "script", tl, None))
+                if kind == "komentar":
+                    ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-2]), "comment", komentar_utuh(e, tl), e))
+                else:
+                    ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-2]), "script", tl, None))
             elif kind == "script_aman":
                 lst = resolve(data, tok[:-3])
                 ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-3]), "script_aman", (e["original"], tl), None))
@@ -340,7 +343,7 @@ def mv_terapkan(data, daftar, lap):
             lap.dipakai += 1
         except (KeyError, IndexError, TypeError, ValueError):
             lap.lewati(e, "lokasi tidak ditemukan di file (game berubah?)")
-    maks = SET["maks_baris_kotak"]
+    maks, n_pulih = SET["maks_baris_kotak"], 0
     for lst, mods in ubah_list.values():
         for i, jenis, tl, lebar in sorted(mods, key=lambda x: -x[0]):
             if not (0 <= i < len(lst)) or not isinstance(lst[i], dict):
@@ -360,6 +363,14 @@ def mv_terapkan(data, daftar, lap):
                     if kode_baru == kode_lama:
                         continue
                     baris = kode_baru.split("\n")
+                elif jenis == "comment":                     # penanda yang dibaca plugin harus sama persis dengan aslinya
+                    tl, keadaan = penanda_pastikan("\n".join(str((x.get("parameters") or [""])[0]) for x in lst[i:j]), tl, PENANDA_GAME["kenal"])
+                    if keadaan == "batal":
+                        lap.dipakai -= 1
+                        lap.lewati(lebar, "penanda plugin di komentar ini tidak bisa dipastikan: komentar asli dipakai")
+                        continue
+                    n_pulih += keadaan == "pulih"
+                    baris = tl.split("\n")
                 else:
                     baris = tl.split("\n")
                 kepala.setdefault("parameters", [""])[0] = baris[0]
@@ -382,11 +393,14 @@ def mv_terapkan(data, daftar, lap):
                 for b in ck:
                     baru.append({"code": kode_isi, "indent": indent, "parameters": [b]})
             lst[i:j] = baru
+    if n_pulih:
+        print(f"  {n_pulih} komentar event: penanda plugin dikembalikan persis seperti aslinya.")
 
 
 # ---------- JavaScript (plugins.js & js/plugins/*.js) ----------
-def js_literals(src):
-    """Daftar (awal, akhir, kutip) isi literal string '...' dan "..." (komentar & regex dilewati)."""
+def js_literals(src, regex=None):
+    """Daftar (awal, akhir, kutip) isi literal string '...' dan "..." (komentar & regex dilewati). Isi regex /.../ dicatat ke
+    daftar `regex` [(awal, akhir)] bila diberikan."""
     out, i, n, prev = [], 0, len(src), ""
     while i < n:
         c = src[i]
@@ -428,6 +442,8 @@ def js_literals(src):
                     elif ch == "/" and not kelas:
                         break
                     j += 1
+                if regex is not None and src[j:j + 1] == "/":
+                    regex.append((i + 1, j))
                 i, prev = j + 1, "x"
                 continue
         if not c.isspace():
@@ -1111,6 +1127,7 @@ def mv_ekstrak(pr):
     tinjau = [] if SET.get("ekstrak_tinjau", True) else None
     aturan, opsi = baca_aturan_ekstrak(pr), baca_opsi_ekstrak(pr)
     aturan["note"] = list(dict.fromkeys(aturan["note"] + list(SET.get("asisten_note_tag") or [])))
+    PENANDA_GAME["kenal"] = penanda_kenal(pr)
     lewati = rgss_lewati()
     if lewati:
         print("  File sensitif dilewati: " + ", ".join(sorted(lewati)) + "  (ubah di Pengaturan no. 14)")
@@ -1163,6 +1180,7 @@ def mv_ekstrak(pr):
                         t = t.replace(x, "").replace(js_tutup(x, '"'), "").replace(js_tutup(x, "'"), "")
                     return _string_ber_jp(t)
                 tinjau[:] = [e for e in tinjau if sisa(e)]
+    entries = penanda_saring(entries, tinjau, PENANDA_GAME["kenal"])
     if tinjau is not None:
         n0 = len(tinjau)
         tinjau[:] = [e for e in tinjau if opsi.get(_KIND_OPSI.get(e.get("kind"), ""), True)]
@@ -1191,7 +1209,7 @@ def mv_inject(pr, entries, lap):
             asli = pr._dest(tujuan)
             if os.path.exists(asli):
                 shutil.copy2(asli, tujuan)
-    for e in list(entries) + tinjau_siap_inject(pr, KODE_RPGM, lap):
+    for e in penanda_siapkan(pr, list(entries) + tinjau_siap_inject(pr, KODE_RPGM, lap), lap):
         if not e["file"].startswith("js") and file_dilewati(e["file"]):
             continue
         tl = terjemahan_valid(e, KODE_RPGM, lap)
