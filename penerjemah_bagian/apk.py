@@ -347,7 +347,10 @@ def apk_bongkar(path, tujuan):
             if rel.split("/")[0].startswith("x-"):     # Ren'Py Android: setiap nama diberi awalan x-
                 awalan_x = True
                 rel = _rel_tanpa_x(rel)
-            full = os.path.join(tujuan, *rel.split("/"))
+            full = None if rel.startswith("/") or ".." in rel.split("/") else os.path.join(tujuan, *rel.split("/"))
+            if full is None:                           # nama berbahaya (../ atau path absolut): bisa menimpa file di luar folder game
+                print(f"  [!] Dilewati, nama berkas tidak aman di dalam APK: {nm[:120]}")
+                continue
             if rel in peta:                            # file sama di beberapa wadah: yang pertama dipakai
                 if sidik[rel] == (info.CRC, info.file_size):
                     kembar.setdefault(rel, []).append([wn, nm])        # salinan persis: ikut diganti saat Kemas APK
@@ -994,7 +997,10 @@ def _kemas_apk_bangun(pr, info, apk, ubah, kompres, akhiran="_id"):
             for p in hasil_apk:
                 zo.write(p, os.path.basename(p))
     for wn, p in hasil_obb:
-        dst = os.path.join(DIR_APK_HASIL, f"{stem}_obb", *wn.split("/"))
+        dst = None if wn.startswith("/") or ".." in wn.split("/") else os.path.join(DIR_APK_HASIL, f"{stem}_obb", *wn.split("/"))
+        if dst is None:
+            print(f"  [!] OBB dilewati, namanya tidak aman: {wn[:120]}")
+            continue
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if p is None:                                  # OBB tanpa perubahan: tetap diperlukan (ikut terhapus saat uninstall)
             uk = z_luar.getinfo(wn).file_size
