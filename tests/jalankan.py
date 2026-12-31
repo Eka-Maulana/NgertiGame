@@ -96,6 +96,8 @@ if jalan("tes_laporan_kunci.py", os.path.join(kerja, "_laporan_kunci"))[0]:
     sys.exit("GAGAL: tes_laporan_kunci")
 if jalan("tes_kemas_apk.py", os.path.join(kerja, "_kemas_apk"))[0]:
     sys.exit("GAGAL: tes_kemas_apk")
+if jalan("tes_kemas_tanpa_inject.py", os.path.join(kerja, "_kemas_tanpa_inject"))[0]:
+    sys.exit("GAGAL: tes_kemas_tanpa_inject")
 if jalan("tes_ekstraksi_lain.py", os.path.join(kerja, "_ekstraksi_lain"))[0]:
     sys.exit("GAGAL: tes_ekstraksi_lain")
 if jalan("tes_vn_rusak.py", os.path.join(kerja, "_vn_rusak"))[0]:

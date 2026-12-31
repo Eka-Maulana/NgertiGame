@@ -369,7 +369,7 @@ def apk_bongkar(path, tujuan):
             peta[rel] = [wn, nm]
             n += 1
     info = {"apk": os.path.abspath(path), "ukuran": os.path.getsize(path), "mtime": int(os.path.getmtime(path)),
-            "peta": peta, "kembar": kembar, "awalan_x": awalan_x, "dibongkar": time.strftime("%Y-%m-%d %H:%M")}
+            "peta": peta, "kembar": kembar, "awalan_x": awalan_x, "dibongkar": time.strftime("%Y-%m-%d %H:%M"), "dibongkar_detik": round(time.time(), 3)}
     simpan_json(os.path.join(tujuan, APK_INFO), info, rapat=True)
     return n
 
@@ -683,7 +683,87 @@ def apk_berubah(pr, info):
     for p in pr.daftar_dibuat():
         if os.path.isfile(p):
             ubah[os.path.relpath(p, folder).replace(os.sep, "/")] = p
+    manual = _ubah_manual(pr, info, ubah)
+    if manual:
+        print(f"  {len(manual)} file yang diubah langsung di folder game (tanpa Inject) ikut dikemas: "
+              + ", ".join(sorted(manual)[:4]) + (" ..." if len(manual) > 4 else ""))
+        ubah.update(manual)
     return ubah
+
+
+def _waktu_bongkar(pr, info):
+    """Detik paling akhir file hasil Bongkar APK ditulis. apk_info.json ditulis di akhir bongkar (menit dibulatkan ke bawah)."""
+    if isinstance(info.get("dibongkar_detik"), (int, float)):
+        return info["dibongkar_detik"] + 1
+    try:
+        return time.mktime(time.strptime(info["dibongkar"], "%Y-%m-%d %H:%M")) + 60
+    except (KeyError, TypeError, ValueError, OverflowError):
+        try:
+            return os.path.getmtime(os.path.join(pr.folder, APK_INFO)) + 1
+        except OSError:
+            return None
+
+
+def _ubah_manual(pr, info, sudah):
+    """File dari APK yang isinya diubah langsung di folder game (mis. diedit sendiri), tanpa salinan _asli dari Inject.
+    Hanya file yang memang berasal dari APK; file baru tidak ditambahkan (bisa sisa bongkaran arsip). Yang dicek CRC-nya
+    hanya file yang ukurannya beda atau diubah sesudah dibongkar, jadi tetap ringan untuk game besar."""
+    peta = info.get("peta") or {}
+    batas = _waktu_bongkar(pr, info)
+    calon = []
+    for rel, (wn, nm) in peta.items():
+        if rel in sudah or rel == APK_INFO or not nm or rel.startswith("/") or ".." in rel.split("/"):
+            continue
+        full = os.path.join(pr.folder, *rel.split("/"))
+        try:
+            st = os.stat(full)
+        except OSError:
+            continue                                   # tidak ada lagi / dipindah ke arsip (.dibongkar, .octref)
+        calon.append((rel, wn, nm, full, st))
+    if not calon:
+        return {}
+    ubah, cache = {}, {}
+    try:
+        z_luar = zipfile.ZipFile(info["apk"])
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return {}
+    with z_luar:
+        for rel, wn, nm, full, st in calon:
+            zi = _entri_asli(cache, z_luar, wn, nm)
+            if zi is None:
+                continue
+            if st.st_size == zi.file_size and (
+                    (batas is not None and st.st_mtime <= batas) or _crc_berkas(full) == zi.CRC):
+                continue                               # tidak disentuh sejak dibongkar / isinya sama
+            ubah[rel] = full
+    return ubah
+
+
+def _entri_asli(cache, z_luar, wn, nm):
+    """ZipInfo entri `nm` di wadah `wn` (APK utama "", APK pecahan, atau OBB) dari APK asli; None bila tidak ada.
+    Wadah dibuka dengan cara yang sama seperti saat Bongkar APK (apk_wadah)."""
+    if "wadah" not in cache:
+        try:
+            cache["wadah"] = {w: (z, jenis) for w, z, jenis in apk_wadah(z_luar.filename)}
+        except (zipfile.BadZipFile, OSError, ValueError):
+            cache["wadah"] = {}
+    if ("isi", wn) not in cache:
+        z, jenis = cache["wadah"].get(wn, (None, None))
+        try:
+            if z is None and jenis == "obb":
+                z = _obb_zip(z_luar, wn)
+            cache[("isi", wn)] = {i.filename: i for i in z.infolist()} if z is not None else {}
+        except (zipfile.BadZipFile, KeyError, OSError, ValueError):
+            cache[("isi", wn)] = {}
+    return cache[("isi", wn)].get(nm)
+
+
+def _crc_berkas(path):
+    c = 0
+    with open(path, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            c = zlib.crc32(blok, c)
+    return c & 0xFFFFFFFF
 
 
 def lapisan_apk_web(pr, ubah, opsi=None):
@@ -823,14 +903,15 @@ def aksi_kemas_apk(pr, uji_asli=False):
     ubah.update(lapisan_apk_godot(pr, ubah))
     if pr.engine == "RGSS":
         ubah = rgss_masuk_arsip(pr, info, ubah)
+    akhiran = "_id"
     if not ubah and not kompres:
-        print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).\n"
-              "Untuk menguji apakah game mau jalan setelah dikemas ulang tanpa terjemahan, pakai "
-              "'Tes APK tanpa terjemahan' (Pemulihan).")
-        return False
+        # Tidak perlu Inject dulu: tanpa perubahan apa pun, APK tetap dikemas ulang apa adanya (tanda tangan baru)
+        print("Belum ada file yang berubah (belum Inject, tidak ada file yang diedit sendiri, tidak ada hasil kompres).\n"
+              "APK dikemas ulang apa adanya, isinya sama dengan APK asli. Untuk versi terjemahan, jalankan Inject (menu 3) dulu.")
+        akhiran = "_kemas_ulang"
     if not cek_ruang(pr.kerja, os.path.getsize(apk), 2.2, "Kemas APK"):
         return False
-    return _kemas_apk_bangun(pr, info, apk, ubah, kompres)
+    return _kemas_apk_bangun(pr, info, apk, ubah, kompres, akhiran=akhiran)
 
 
 def rgss_masuk_arsip(pr, info, ubah):
