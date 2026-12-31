@@ -176,6 +176,8 @@ assert "({asPanel," in lanjut
 assert not re.search(r"setInterval\([^)]*as[A-Z]", html + lanjut), "asisten tidak boleh polling"
 assert 'oct("asisten_daftar"' not in html + lanjut, "asisten_daftar harus lewat octLatar (UI tidak macet)"
 print("  ok: asisten perbaikan: ikon mengambang (geser, tempel pinggir, tekan lama sembunyi), gelembung, panel, pengaturan; tanpa polling")
+# proses game ini sedang berjalan: tombol tahap membuka layar proses, bukan memulai/mengantrekan lagi
+assert "a&&a.berjalan" in html and "lhp.onclick=bukaProses" in html
 # tabel peringkat AI pengecek: tombol Uji per model + Uji semua yang belum (konfirmasi jumlah permintaan, bisa dihentikan)
 assert "statusKey(pakai[i],jenis)" in html and '" model habis"' in html      # key yang satu modelnya habis bukan "key habis"
 assert "Sematkan" not in html and "Tambahkan ke QC" in html and "Keluarkan dari QC" in html

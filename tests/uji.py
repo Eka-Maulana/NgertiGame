@@ -37,6 +37,8 @@ def jalan(folder, cek):
             P.aksi_inject(pr, None)
         teks = buf.getvalue()
         print(f"inject #{putaran}:", " / ".join([l.strip() for l in teks.splitlines() if l.strip() and not l.startswith("==")][:6]))
+        # Lanjutkan tidak membaca ulang game: hasil Inject kita sendiri bukan perubahan file game
+        assert P.alasan_ambil_ulang(P.siapkan_game(g)) is None, (folder, putaran, P.alasan_ambil_ulang(P.siapkan_game(g)))
     cek(g, pr)
 
 def cek_ns(g, pr):

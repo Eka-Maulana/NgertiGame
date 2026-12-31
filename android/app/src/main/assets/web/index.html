@@ -1877,6 +1877,7 @@ function peringkatPengecek(folder,susun){
 }
 function alurTombolHtml(s){
   const a=s.alur,l=a&&a.lanjut;
+  if(a&&a.berjalan) return '<button class="btn p lebar" data-lihatp="1" style="margin-top:12px">'+ik("kilat",18)+'Lihat proses yang berjalan</button>';
   if(!s.diekstrak||!l) return '<button class="btn p lebar" data-gf="A" style="margin-top:12px">'+ik("kilat",18)+(s.diekstrak?'Lanjutkan semua otomatis':'Terjemahkan otomatis (1 → 2 → 3'+(s.apk?' → APK':'')+')')+'</button>';
   return '<button class="btn p lebar" '+(a.berhenti?'data-alj="1"':'data-gf="A"')+' style="margin-top:12px">'+ik("kilat",18)+esc(l.tombol)+'</button><div class="mut kecil" style="margin-top:6px">'+esc(l.ket)+'</div>';
 }
@@ -1933,6 +1934,7 @@ function rRuangGame(){
   $("wgIsi").innerHTML=h;
   pasangGf($("wgIsi"),s);
   if($("wgTh")) pasangTerhenti($("wgTh"),thLain);
+  const lhp=document.querySelector("[data-lihatp]");if(lhp) lhp.onclick=bukaProses;
   const alj=document.querySelector("[data-alj]");if(alj&&thAlur) alj.onclick=()=>lanjutkanTerhenti(thAlur);
   pasangCekBahasa();pasangRapiLama(s);
   if($("wgRing")) isiRingkasanGame(s.folder);
@@ -3074,7 +3076,7 @@ function selesai(r){
   if(layarAktif()==="sProses"){
     if(r.galat&&r.galat!=="dibatalkan") window.scrollTo(0,0);
     else window.scrollTo(0,0);
-  }else{miniAtur();if(layarAktif()==="tAktif") rAktif();pesan(r.galat?(r.galat==="dibatalkan"?"Proses dihentikan":"Proses berhenti: ada masalah"):"✓ "+(S.miniJudul||"Proses")+" selesai")}
+  }else{miniAtur();if(layarAktif()==="tAktif") rAktif();else if(document.querySelector("#"+layarAktif()+" [data-lihatp]")) render(layarAktif());pesan(r.galat?(r.galat==="dibatalkan"?"Proses dihentikan":"Proses berhenti: ada masalah"):"✓ "+(S.miniJudul||"Proses")+" selesai")}
   S._ringkas=false;
 }
 $("pSelesai").onclick=()=>{
