@@ -58,6 +58,8 @@ if jalan("tes_godot_pck_tambahan.py", os.path.join(kerja, "_godot_pck"))[0]:
     sys.exit("GAGAL: tes_godot_pck_tambahan")
 if jalan("tes_gambar_besar.py", os.path.join(kerja, "_gambar_besar"))[0]:
     sys.exit("GAGAL: tes_gambar_besar")
+if jalan("tes_sentuh_rpgm.py", os.path.join(kerja, "_sentuh"))[0]:
+    sys.exit("GAGAL: tes_sentuh_rpgm")
 if jalan("tes_lang_csv.py", os.path.join(kerja, "_lang_csv"))[0]:
     sys.exit("GAGAL: tes_lang_csv")
 if jalan("tes_pesan_tempur.py", os.path.join(kerja, "_pesan_tempur"))[0]:

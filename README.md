@@ -196,7 +196,7 @@ Tanda tangannya berbeda dari game asli. Hapus dulu game aslinya (cadangkan save 
 <details>
 <summary><b>APK game PC berlayar hitam atau ada yang tidak jalan?</b></summary>
 
-Di dalam game, buka menu NgertiGame (tombol kecil di pojok kiri atas atau ketuk 3 jari), tekan **Kirim catatan masalah**, lalu kirim berkasnya lewat [Lapor masalah](https://github.com/Eka-Maulana/NgertiGame/issues/new/choose). Untuk masalah di aplikasinya sendiri, pakai **Pengaturan › Kirim log** (API key tidak ikut).
+Di dalam game, buka menu NgertiGame (ketuk tombol kecil berlogo NgertiGame), tekan **Kirim catatan masalah**, lalu kirim berkasnya lewat [Lapor masalah](https://github.com/Eka-Maulana/NgertiGame/issues/new/choose). Untuk masalah di aplikasinya sendiri, pakai **Pengaturan › Kirim log** (API key tidak ikut).
 </details>
 
 <details>

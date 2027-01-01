@@ -5,7 +5,7 @@
 # APK dari game PC (RPG Maker MV/MZ, TyranoScript): MENU GAME opsional di dalam game (dulu "menu ringan" dan
 # "menu cheat" terpisah; sejak 1.3.7 satu menu). Isinya: buka galeri, tambah gold, tampilan FPS, batas FPS, cheat
 # (MV/MZ, bila apk_cheat: god mode, tembus tembok, pulihkan party, +10 level) dan pintasan Atur kontroler.
-# Tersembunyi di balik tombol kecil berlogo NgertiGame (atau ketuk 3 jari), mati secara bawaan (pengaturan apk_menu_ringan; apk_cheat
+# Tersembunyi di balik tombol kecil berlogo NgertiGame (ketuk = buka, tahan = pindahkan), mati secara bawaan (pengaturan apk_menu_ringan; apk_cheat
 # ikut menyalakan menu). Tidak bergantung pada gamepad virtual.
 #   - MV/MZ: galeri = daftar milik plugin galerinya sendiri (RecollectionMode/MZ, DarkPlasma_Memories, MOG_PictureGallery,
 #            kz_CGallery, atau switch di parameter/berkas data plugin galeri lain). Tanpa plugin: switch yang diperiksa peta
@@ -246,18 +246,31 @@ def switch_galeri_plugin_mv(root):
 _RE_SV_SET = re.compile(r"\$gameSwitches\s*\.\s*setValue\s*\(\s*(?:(\d{1,4})|([^,()\s][^,]*?))\s*,\s*(true|false|!0|!1)?")
 _RE_SV_BACA = re.compile(r"\$gameSwitches\s*\.\s*value\s*\(\s*(\d{1,4})\s*\)|(?<![\w$.])s\[(\d{1,4})\]")
 
+_RE_VAR_BACA = re.compile(r"\$gameVariables\s*\.\s*value\s*\(\s*(\d{1,4})\s*\)|(?<![\w$.])v\[(\d{1,4})\]")
+_RE_VAR_BANDING = re.compile(r"\s*(>=|>|={2,3})\s*(\d{1,8})(?![\d.])")
+
 
 def pakai_switch_mv(root):
     """Semua event game -> {"nyala", "mati", "baca", "ruang", "luar", "otomatis": set nomor switch, "dinamis": bool, "gambar_kz": {id: [selisih]}}.
     ruang = diperiksa di peta/event umum bernama galeri; luar = diperiksa di tempat lain; otomatis = syarat event yang langsung jalan."""
     h = {k: set() for k in ("nyala", "mati", "baca", "ruang", "luar", "otomatis")}
     h["dinamis"], h["gambar_kz"], h["ada_event"] = False, {}, False
+    h["var_ruang"], h["var_luar"], h["var_diisi"] = {}, set(), set()     # {nomor: {(operator, nilai)}}, dipakai di luar, pernah diisi
     data = _cari_jalur(root, "data")
     if not data or not os.path.isdir(data):
         return h
     info = _baca_json_longgar(_cari_jalur(root, "data", "MapInfos.json")) or []
     peta_galeri = {int(m["id"]) for m in info if isinstance(m, dict) and str(m.get("id", "")).isdigit() and
                    (POLA_SWITCH_GALERI.search(str(m.get("name") or "")) or re.search(r"思い出|メモリー", str(m.get("name") or "")))}
+    umum = _baca_json_longgar(_cari_jalur(root, "data", "CommonEvents.json"), 32 * 1048576)
+    teks_umum = {c["id"]: _teks_event(c.get("list")) for c in umum if isinstance(c, dict) and isinstance(c.get("id"), int)} if isinstance(umum, list) else {}
+
+    def baca_var(i, ruang, op=None, nilai=None):
+        if isinstance(i, int) and 0 < i <= 9999:
+            if ruang and op is not None and isinstance(nilai, int):
+                h["var_ruang"].setdefault(i, set()).add((op, nilai))
+            else:
+                h["var_luar"].add(i)
 
     def baca(i, ruang):
         if isinstance(i, int) and 0 < i <= 9999:
@@ -272,6 +285,9 @@ def pakai_switch_mv(root):
                 h["dinamis"] = True
         for m in _RE_SV_BACA.finditer(t):
             baca(int(m.group(1) or m.group(2)), ruang)
+        for m in _RE_VAR_BACA.finditer(t):
+            b = _RE_VAR_BANDING.match(t, m.end())       # mis. if(v[12]>=3) di pilihan
+            baca_var(int(m.group(1) or m.group(2)), ruang, {">=": 1, ">": 3}.get(b.group(1), 0) if b else None, int(b.group(2)) if b else None)
 
     def perintah(lst, ruang):
         for c in lst or ():
@@ -287,6 +303,17 @@ def pakai_switch_mv(root):
                     h["mati"].update(range(max(1, p[0]), min(p[1], 9999) + 1))
             elif kode == 111 and len(p) > 1 and p[0] == 0:
                 baca(p[1], ruang)
+            elif kode == 111 and len(p) > 4 and p[0] == 1:
+                baca_var(p[1], ruang, p[4] if p[2] == 0 else None, p[3])
+                if p[2] != 0:
+                    baca_var(p[3], ruang)
+            elif kode == 122 and len(p) > 4 and isinstance(p[0], int) and isinstance(p[1], int):
+                h["var_luar" if ruang else "var_diisi"].update(range(max(1, p[0]), min(p[1], 9999) + 1))
+                if p[3] == 1:
+                    baca_var(p[4], ruang)
+            elif kode in (101, 401, 405) and p:
+                for x in re.findall(r"\\[vV]\[(\d+)\]", " ".join(str(x) for x in p)):
+                    baca_var(int(x), ruang)
             elif kode in (355, 655, 108, 408) and p and isinstance(p[0], str) or kode == 111 and len(p) > 1 and p[0] == 12 and isinstance(p[1], str):
                 skrip(p[1] if kode == 111 else p[0], ruang)
             elif kode == 102 and p and isinstance(p[0], list):
@@ -304,13 +331,15 @@ def pakai_switch_mv(root):
             continue
         d = _baca_json_longgar(os.path.join(data, f), 32 * 1048576)
         if m and isinstance(d, dict):
-            ruang = int(m.group(1)) in peta_galeri
+            ruang = int(m.group(1)) in peta_galeri or bool(POLA_SWITCH_GALERI.search(str(d.get("displayName") or ""))) or bentuk_ruang_galeri(d, teks_umum)
             for ev in d.get("events") or ():
                 for pg in (ev or {}).get("pages") or ():
                     k = pg.get("conditions") or {}
                     syarat = [k.get(f"switch{x}Id") for x in (1, 2) if k.get(f"switch{x}Valid")]
                     for i in syarat:
                         baca(i, ruang)
+                    if k.get("variableValid"):
+                        baca_var(k.get("variableId"), ruang, 1, k.get("variableValue"))
                     if pg.get("trigger") == 3 or pg.get("trigger") == 4 and not ruang:
                         h["otomatis"].update(i for i in syarat if isinstance(i, int))
                     perintah(pg.get("list"), ruang)
@@ -325,6 +354,72 @@ def pakai_switch_mv(root):
                 for pg in ce.get("pages") or ():
                     perintah(pg.get("list"), False)
     return h
+
+
+def _teks_event(lst):
+    """Kalimat dan pilihan yang tampil di satu daftar perintah event."""
+    out = []
+    for c in lst or ():
+        p = c.get("parameters") if isinstance(c, dict) else None
+        if p and c.get("code") in (401, 405) and isinstance(p[0], str):
+            out.append(p[0])
+        elif p and c.get("code") == 102 and isinstance(p[0], list):
+            out += [str(x) for x in p[0]]
+    return "\n".join(out)
+
+
+# ajakan memutar ulang adegan, di game asli maupun yang sudah diterjemahkan
+POLA_AJAKAN_ULANG = re.compile(
+    r"回想|再生し|もう一度(?:見|み)|思い出(?:す|し|を)|振り返|回忆|回憶|回顾|回顧|重温|重溫|重播|再看一|회상|다시\s*(?:보|볼)|"
+    r"re-?play|recollect|re-?watch|(?:view|watch|see|play)\b[^\n]{0,20}\b(?:scene|memory|event)|"
+    r"(?:putar|tonton|lihat|mainkan)\s+(?:ulang|kembali)|(?:putar|tonton|lihat)\s+(?:adegan|kenangan)", re.I)
+MIN_OBJEK_GALERI = 4
+
+
+def bentuk_ruang_galeri(peta, teks_umum=None):
+    """Ruang galeri dikenali dari bentuknya, apa pun nama petanya: sedikitnya 4 objek yang masing-masing diperiksa dengan
+    switch/variabel berbeda dan menawarkan memutar ulang adegan (di event itu sendiri atau common event yang dipanggilnya).
+    Ajakannya wajib ada: peta pindah cepat (tiap tujuan punya switch) bentuknya sama tetapi bukan galeri."""
+    objek, syarat = 0, set()
+    for ev in (peta or {}).get("events") or ():
+        ada_syarat, teks, pilihan, putar = set(), [], False, False
+        for pg in (ev or {}).get("pages") or ():
+            k = pg.get("conditions") or {}
+            ada_syarat |= {("s", k.get(f"switch{x}Id")) for x in (1, 2) if k.get(f"switch{x}Valid")}
+            if k.get("variableValid"):
+                ada_syarat.add(("v", k.get("variableId"), k.get("variableValue")))
+            teks.append(_teks_event(pg.get("list")))
+            for c in pg.get("list") or ():
+                kode, p = (c.get("code"), c.get("parameters") or []) if isinstance(c, dict) else (0, [])
+                if kode == 111 and len(p) > 1 and p[0] in (0, 1):
+                    ada_syarat.add(("s", p[1]) if p[0] == 0 else ("v", p[1], p[3] if len(p) > 3 else None))
+                elif kode == 117 and p:
+                    teks.append((teks_umum or {}).get(p[0], ""))
+                    putar = True
+                elif kode in (201, 355, 231, 261, 356, 357):
+                    putar = True
+                elif kode == 102:
+                    pilihan = True
+        t = "\n".join(teks)
+        if ada_syarat and putar and POLA_AJAKAN_ULANG.search(t) and (pilihan or "?" in t or "？" in t):
+            objek += 1
+            syarat |= ada_syarat
+    return objek >= MIN_OBJEK_GALERI and len(syarat) >= MIN_OBJEK_GALERI
+
+
+def variabel_ruang_galeri(pakai):
+    """Variabel yang hanya diperiksa di ruang galeri dan diisi di permainan -> [[nomor, nilai, harus_sama]] supaya semua adegan terbuka."""
+    out = []
+    for i, cek in sorted(pakai["var_ruang"].items()):
+        if i in pakai["var_luar"] or i not in pakai["var_diisi"]:
+            continue
+        minimal = [n + (op == 3) for op, n in cek if op in (1, 3)]          # 0 =, 1 >=, 2 <=, 3 >, 4 <, 5 !=
+        sama = {n for op, n in cek if op == 0 and n}
+        if minimal and not sama and not any(op in (2, 4) for op, _ in cek):
+            out.append([i, max(minimal), False])
+        elif len(sama) == 1 and not minimal:
+            out.append([i, min(sama), True])
+    return [x for x in out if 0 < x[1] <= 99999999]
 
 
 def saring_switch_nama(ditemukan, pakai):
@@ -366,10 +461,11 @@ def galeri_mv(root):
     ditemukan = saring_switch_nama(ditemukan, pakai)
     nomor = [i for i, _ in ditemukan]
     ruang = [i for i in switch_ruang_galeri(pakai, _nama_switch_mv(root)) if i not in nomor]
-    if not nomor and not ruang:
+    variabel = variabel_ruang_galeri(pakai)[:BATAS_SWITCH_GALERI]
+    if not nomor and not ruang and not variabel:
         return None
-    return {"switch": (nomor + ruang)[:BATAS_SWITCH_GALERI], "sumber": "+".join(x for x, ada in (("nama", nomor), ("ruang", ruang)) if ada),
-            "contoh": [n for _, n in ditemukan[:5]], "plugin": []}
+    return dict({"switch": (nomor + ruang)[:BATAS_SWITCH_GALERI], "sumber": "+".join(x for x, ada in (("nama", nomor), ("ruang", ruang or variabel)) if ada),
+                 "contoh": [n for _, n in ditemukan[:5]], "plugin": []}, **({"variabel": variabel} if variabel else {}))
 
 
 _RE_TAG_CG = re.compile(r"""(?:\[|^[ \t]*@)[ \t]*cg[ \t]+[^\]\n]*?storage[ \t]*=[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s\]"']+))""",
@@ -569,7 +665,7 @@ def ringkas_menu_ringan(cfg):
                                                     (f"{len(g['kz'])} gambar" if g.get("kz") else ""),
                                                     (f"{len(g['switch'])} switch" if g.get("switch") else "")) if x) + " (dari plugin galeri game)"
     elif "switch" in g:
-        galeri = f"galeri {len(g['switch'])} switch" + {"manual": " (manual)", "plugin": " (dari plugin galeri game)"}.get(
+        galeri = f"galeri {len(g['switch'])} switch" + (f" + {len(g['variabel'])} variabel" if g.get("variabel") else "") + {"manual": " (manual)", "plugin": " (dari plugin galeri game)"}.get(
             g.get("sumber"), " (termasuk ruang galeri)" if "ruang" in str(g.get("sumber")) else "")
     elif "cg" in g or "sf" in g or "peta" in g or "replay" in g:
         pt = dict(g.get("peta") or {})
@@ -670,6 +766,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     fps: simpan.fps != null ? !!simpan.fps : !!cfg.fpsAwal,
     cap: simpan.cap != null ? (Number(simpan.cap) || 0) : (Number(cfg.capAwal) || 0),
     tombol: simpan.tombol != null ? !!simpan.tombol : true,
+    letak: simpan.letak && typeof simpan.letak === 'object' ? simpan.letak : {},
     galeri: !!simpan.galeri
   };
   if (!cfg.fpsCap) st.cap = 0;
@@ -767,7 +864,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
   }
 
   function bukaGaleriMV(g) {
-    var n = 0, nSw = 0, i, r, gs, perlu = !!(g.switch || g.mog || g.kz), sudah = st.galeri, cadangan = null, pesan = [];
+    var n = 0, nSw = 0, i, r, gs, perlu = !!(g.switch || g.mog || g.kz || g.variabel), sudah = st.galeri, cadangan = null, pesan = [];
     if (g.reko || g.memori) {
       st.galeri = true;
       n = pasangGaleri();
@@ -785,6 +882,13 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       if (!G.$gameSwitches.value(daftar[i])) { G.$gameSwitches.setValue(daftar[i], true); nSw++; }
     }
     if (daftar.length) pesan.push(nSw ? nSw + ' switch galeri dinyalakan. Simpan game supaya tetap terbuka' : 'Semua switch galeri sudah menyala');
+    var nV = 0;
+    (g.variabel || []).forEach(function (x) {      // [nomor, nilai yang diminta ruang galeri, harus sama persis]
+      var kini = Number(G.$gameVariables.value(x[0])) || 0;
+      if (x[2] ? kini !== x[1] : kini < x[1]) { G.$gameVariables.setValue(x[0], x[1]); nV++; }
+    });
+    if (nV) pesan.push(nV + ' variabel galeri diisi. Simpan game supaya tetap terbuka');
+    else if (g.variabel && !daftar.length) pesan.push('Semua adegan galeri sudah terbuka');
     gs = G.$gameSystem;
     var nG = 0;
     if (g.mog && gs) {                     // MOG_PictureGallery: _picgl_data[i] = [terbuka, nama berkas]
@@ -978,10 +1082,13 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
   function init() {
     var gaya = D.createElement('style');
     gaya.textContent = [
-      '#ocg-menu-btn { position: fixed; left: 6px; top: 6px; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); width: 36px; height: 36px; border-radius: 50%; background: rgba(0,0,0,0.6) url("data:image/png;base64,__OCG_IKON__") center / 30px 30px no-repeat; border: 1px solid rgba(255,255,255,0.3); opacity: 0.5; z-index: 100010; padding: 0; }',
+      '#ocg-menu-btn { position: fixed; left: 6px; top: 6px; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); width: 36px; height: 36px; border-radius: 50%; background: rgba(0,0,0,0.6) url("data:image/png;base64,__OCG_IKON__") center / 30px 30px no-repeat; border: 1px solid rgba(255,255,255,0.3); opacity: 0.28; z-index: 100010; padding: 0; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }',
       '#ocg-menu-btn:active { opacity: 0.9; }',
-      '#ocg-menu-btn.sembunyi { opacity: 0 !important; background: none; border-color: transparent; }',
-      '#ocg-fps { position: fixed; left: 48px; top: 13px; left: calc(48px + env(safe-area-inset-left)); top: calc(13px + env(safe-area-inset-top)); padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,0.55); color: #7dff9a; font: 700 12px monospace; z-index: 100010; pointer-events: none; display: none; }',
+      '#ocg-menu-btn.sembunyi { opacity: 0.1; }',
+      /* ada tombol Menu di bar gamepad: tombol ini hilang sepenuhnya, tidak menelan ketukan ke game */
+      '#ocg-menu-btn.hilang { visibility: hidden; pointer-events: none; }',
+      '#ocg-menu-btn.seret, #ocg-fps.seret { opacity: 1 !important; box-shadow: 0 0 0 3px #5b9bff; }',
+      '#ocg-fps { position: fixed; left: 48px; top: 13px; left: calc(48px + env(safe-area-inset-left)); top: calc(13px + env(safe-area-inset-top)); padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,0.3); color: #7dff9a; font: 700 12px monospace; opacity: 0.6; z-index: 100010; pointer-events: none; display: none; }',
       '#ocg-fps.on { display: block; }',
       '#ocg-menu-panel { position: fixed; inset: 0; background: rgba(6,10,24,0.72); z-index: 100011; display: none; align-items: center; justify-content: center; padding: 16px; padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); box-sizing: border-box; font-family: sans-serif; }',
       '#ocg-menu-panel.on { display: flex; }',
@@ -1022,11 +1129,12 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     if (cfg.fpsCap) h += '<div class="ocg-m-kecil">Batas FPS (hemat baterai & HP tidak panas)</div><div class="ocg-m-baris ocg-m-lebar">' +
       '<button type="button" class="ocg-m-b" data-cap="0">Ikut layar</button><button type="button" class="ocg-m-b" data-cap="60">60</button>' +
       '<button type="button" class="ocg-m-b" data-cap="30">30</button></div>';
+    if (G.__OCG_SENTUH__) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sentuh">Bantu sentuhan</button></div>';
     h += '<div class="ocg-m-baris" id="ocg-m-pad-baris" style="display:none"><button type="button" class="ocg-m-b" id="ocg-m-pad">Atur kontroler</button></div>';
     if (G.OCTAPK && G.OCTAPK.bagikanLog) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-log">Kirim catatan masalah</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sembunyi">Sembunyikan tombol menu</button></div>' +
       '<div class="ocg-m-pesan" id="ocg-m-pesan"></div>' +
-      '<div class="ocg-m-kecil">Tombol tersembunyi? Buka menu lewat pojok kiri atas, ketuk 3 jari, atau \u2630 Menu di bar gamepad.</div></div></div>';
+      '<div class="ocg-m-kecil">Tahan lama tombol menu atau angka FPS untuk memindahkannya.</div></div></div>';
     panel.innerHTML = h;
     [btn, panel].forEach(function (el) {
       ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointerup', 'wheel']
@@ -1036,7 +1144,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     D.body.appendChild(panel);
     D.body.appendChild(btn);
 
-    var pesanEl = D.getElementById('ocg-m-pesan');
+    var pesanEl = D.getElementById('ocg-m-pesan'), abaikanSampai = 0;
     function pesan(r) { pesanEl.textContent = r.pesan; pesanEl.style.color = r.ok ? '#9ff0b8' : '#ffc38a'; }
     function buka() { panel.classList.add('on'); segarkan(); var isi = D.getElementById('ocg-m-isi'); if (isi) isi.scrollTop = 0; }
     function tutup() { panel.classList.remove('on'); pesanEl.textContent = ''; }
@@ -1046,6 +1154,9 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       f.textContent = st.fps ? 'FPS tampil' : 'Tampilkan FPS';
       panel.querySelectorAll('[data-cap]').forEach(function (b) { b.classList.toggle('on', Number(b.getAttribute('data-cap')) === st.cap); });
       btn.classList.toggle('sembunyi', !st.tombol);
+      btn.classList.toggle('hilang', !st.tombol && !!G.__OCG_PAD__);
+      var bs = D.getElementById('ocg-m-sentuh');
+      if (bs) { bs.classList.toggle('on', G.__OCG_SENTUH__.nyala()); bs.textContent = G.__OCG_SENTUH__.nyala() ? 'Bantu sentuhan: nyala' : 'Bantu sentuhan: mati'; }
       D.getElementById('ocg-m-sembunyi').textContent = st.tombol ? 'Sembunyikan tombol menu' : 'Tampilkan tombol menu';
       if (G.__OCG_PAD__ && G.__OCG_PAD__.tampilMenu) G.__OCG_PAD__.tampilMenu(!st.tombol);
       fpsEl.classList.toggle('on', st.fps);
@@ -1055,7 +1166,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       if (tb) { tb.classList.toggle('on', tbOn); tb.textContent = tbOn ? 'Tembus: nyala' : 'Tembus tembok'; }
       D.getElementById('ocg-m-pad-baris').style.display = G.__OCG_PAD__ ? 'flex' : 'none';
     }
-    btn.addEventListener('click', function () { panel.classList.contains('on') ? tutup() : buka(); });
+    btn.addEventListener('click', function () { if (Date.now() < abaikanSampai) return; panel.classList.contains('on') ? tutup() : buka(); });
     D.getElementById('ocg-m-tutup').addEventListener('click', tutup);
     panel.addEventListener('click', function (e) { if (e.target === panel) tutup(); });
     var gEl = D.getElementById('ocg-m-galeri'), yakinSampai = 0;
@@ -1086,7 +1197,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       if (G.__OCG_PAD__) G.__OCG_PAD__.bukaAtur();
     });
     D.getElementById('ocg-m-fps').addEventListener('click', function () {
-      st.fps = !st.fps; tulis(); segarkan(); jalankanFps();
+      st.fps = !st.fps; tulis(); segarkan(); jalankanFps(); letakSemua();
     });
     panel.querySelectorAll('[data-cap]').forEach(function (b) {
       b.addEventListener('click', function () { pesan(aturCap(Number(b.getAttribute('data-cap')))); segarkan(); });
@@ -1094,15 +1205,76 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     D.getElementById('ocg-m-sembunyi').addEventListener('click', function () {
       st.tombol = !st.tombol; tulis(); segarkan();
       pesan(st.tombol ? { ok: true, pesan: 'Tombol menu tampil lagi.' }
-                      : { ok: true, pesan: 'Tombol disembunyikan. Buka menu lagi dengan mengetuk pojok kiri atas atau ketuk 3 jari.' });
+                      : { ok: true, pesan: G.__OCG_PAD__ ? 'Tombol disembunyikan. Buka menu lagi lewat \u2630 Menu di bar gamepad.'
+                                                         : 'Tombol dibuat hampir tembus pandang. Ketuk tempat yang sama untuk membuka menu lagi.' });
     });
-    // ketuk 3 jari: didengar di fase capture pada window, jadi tetap terbaca walau jari menyentuh gamepad
-    // (tombol gamepad menghentikan sentuhan agar tidak sampai ke game)
-    (G.addEventListener ? G : D).addEventListener('touchstart', function (e) {
-      if (e.touches && e.touches.length >= 3 && !panel.classList.contains('on')) buka();
-    }, { passive: true, capture: true });
+    var bsEl = D.getElementById('ocg-m-sentuh');
+    if (bsEl) bsEl.addEventListener('click', function () {
+      G.__OCG_SENTUH__.atur(!G.__OCG_SENTUH__.nyala()); segarkan();
+      pesan({ ok: true, pesan: G.__OCG_SENTUH__.nyala() ? 'Di menu yang tidak bisa diklik: ketuk = OK, usap = arah, ketuk dua jari = batal.' : 'Bantuan sentuhan mati.' });
+    });
+    pasangPindah();
     G.__OCG_MENU__.buka = buka;
     if (G.__OCG_PAD__ && G.__OCG_PAD__.pasangMenu) G.__OCG_PAD__.pasangMenu(buka);
+
+    // ---------- tahan lama (0,45 detik) pada tombol menu / angka FPS lalu geser: pindah tempat, tersimpan di HP ----------
+    // Didengar di window (capture): angka FPS tetap tembus sentuhan, jadi ketukan biasa di atasnya sampai ke game.
+    function letakkan(el, p) {
+      if (!p) { el.style.left = ''; el.style.top = ''; return; }
+      var W = G.innerWidth || 800, H = G.innerHeight || 450, r = el.getBoundingClientRect(), w = r.width || 36, h = r.height || 24;
+      el.style.left = Math.max(0, Math.min(W - w, p.x * W - w / 2)) + 'px';
+      el.style.top = Math.max(0, Math.min(H - h, p.y * H - h / 2)) + 'px';
+    }
+    function letakSemua() { letakkan(btn, st.letak.menu); letakkan(fpsEl, st.letak.fps); }
+    function pasangPindah() {
+      var tahan = null, sentuhAkhir = 0, T = G.addEventListener ? G : D, opsi = { passive: false, capture: true };
+      function titik(e) { return (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e; }
+      function kena(el, t, lebih) {
+        var r = el.getBoundingClientRect();
+        return t.clientX >= r.left - lebih && t.clientX <= r.right + lebih && t.clientY >= r.top - lebih && t.clientY <= r.bottom + lebih;
+      }
+      function batal() { if (tahan) { G.clearTimeout(tahan.jam); tahan.el.classList.remove('seret'); } tahan = null; }
+      function awal(e) {
+        var sentuh = e.type === 'touchstart', t = titik(e), el;
+        if (sentuh) sentuhAkhir = Date.now();
+        else if (Date.now() - sentuhAkhir < 1200 || e.button) return;      // mouse tiruan sesudah sentuhan
+        batal();
+        if (panel.classList.contains('on') || e.touches && e.touches.length > 1) return;
+        el = st.tombol && kena(btn, t, 0) ? btn : st.fps && kena(fpsEl, t, 4) ? fpsEl : null;
+        if (!el) return;
+        tahan = { el: el, x: t.clientX, y: t.clientY, mouse: !sentuh, aktif: false };
+        tahan.jam = G.setTimeout(function () {
+          if (!tahan) return;
+          tahan.aktif = true; tahan.el.classList.add('seret');
+          try { if (G.TouchInput && G.TouchInput.clear) G.TouchInput.clear(); } catch (x) {}
+          try { if (G.navigator && G.navigator.vibrate) G.navigator.vibrate(18); } catch (x) {}
+        }, 450);
+      }
+      function gerak(e) {
+        if (!tahan || (e.type === 'mousemove') !== tahan.mouse) return;
+        var t = titik(e);
+        if (!tahan.aktif) { if (Math.abs(t.clientX - tahan.x) + Math.abs(t.clientY - tahan.y) > 12) batal(); return; }
+        e.preventDefault(); e.stopPropagation();
+        tahan.p = { x: t.clientX / (G.innerWidth || 800), y: t.clientY / (G.innerHeight || 450) };
+        letakkan(tahan.el, tahan.p);
+      }
+      function akhir(e) {
+        if (!tahan || (e.type === 'mouseup') !== tahan.mouse) return;
+        if (tahan.aktif) {
+          abaikanSampai = Date.now() + 500;      // klik yang menyusul bukan perintah membuka menu
+          if (tahan.p) { st.letak[tahan.el === btn ? 'menu' : 'fps'] = tahan.p; tulis(); }
+        }
+        batal();
+      }
+      T.addEventListener('touchstart', awal, { passive: true, capture: true });
+      T.addEventListener('touchmove', gerak, opsi);
+      T.addEventListener('touchend', akhir, opsi);
+      T.addEventListener('touchcancel', batal, opsi);
+      T.addEventListener('mousedown', awal, opsi);
+      T.addEventListener('mousemove', gerak, opsi);
+      T.addEventListener('mouseup', akhir, opsi);
+      T.addEventListener('resize', letakSemua);
+    }
 
     var jam = null, awalHitung = 0, awalWaktu = 0;
     function jalankanFps() {
@@ -1123,6 +1295,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     }
     segarkan();
     jalankanFps();
+    letakSemua();
   }
   D.readyState === 'loading' ? D.addEventListener('DOMContentLoaded', init) : init();
 })(typeof window !== 'undefined' ? window : this);

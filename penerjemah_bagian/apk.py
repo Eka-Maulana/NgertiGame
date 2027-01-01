@@ -1738,6 +1738,85 @@ JS_MV_GAMBAR_BESAR = r"""  (function(){var n=0,maks=0,dicatat=0;
   })();"""
 
 
+# Sentuhan di game RPG Maker hasil port (dipasang sesudah semua plugin dimuat, lihat _js_android):
+# 1) fokus: MZ berhenti memperbarui adegan selama halaman tidak berfokus; kanvas memakai preventDefault, jadi ketukan di
+#    game tidak mengembalikan fokus. 2) MV: daftar perintah & pilihan cukup satu ketukan seperti MZ. 3) menu buatan plugin/event
+#    yang hanya membaca tombol keyboard: bila ketukan tidak ditanggapi, ketuk = OK, usap = arah, ketuk dua jari = batal.
+JS_SENTUH_RPGM = r"""  (function(){var W=window;if(typeof document==='undefined'||!document.addEventListener)return;
+    var KODE={ok:[13,'Enter'],escape:[27,'Escape'],left:[37,'ArrowLeft'],up:[38,'ArrowUp'],right:[39,'ArrowRight'],down:[40,'ArrowDown']};
+    var nyala=true,mulai=null,nSe=0,dicek={},SM,WS;
+    try{nyala=localStorage.getItem('ocg_bantu_sentuh')!=='0';}catch(e){}
+    W.__OCG_SENTUH__={nyala:function(){return nyala;},atur:function(v){nyala=!!v;try{localStorage.setItem('ocg_bantu_sentuh',nyala?'1':'0');}catch(e){}}};
+    function pasang(){SM=W.SceneManager;WS=W.Window_Selectable;
+      if(!(SM&&SM._scene&&WS&&W.Window_Command&&W.AudioManager&&W.Game_Interpreter)){if(W.requestAnimationFrame)requestAnimationFrame(pasang);return;}
+      if(typeof SM.isGameActive==='function')SM.isGameActive=function(){return !document.hidden;};
+      ['playSe','playStaticSe'].forEach(function(k){var a=AudioManager[k];if(typeof a==='function')AudioManager[k]=function(){nSe++;return a.apply(this,arguments);};});
+      var GI=W.Game_Interpreter.prototype,c=GI.command111;
+      if(c)GI.command111=function(p){var q=p&&typeof p==='object'?p:this._params;
+        if(q&&q[0]===11)dicek[q[1]]=Date.now();
+        else if(q&&q[0]===12&&/\bInput\s*\./.test(String(q[1]))&&!/TouchInput/.test(String(q[1])))dicek['*']=Date.now();
+        return c.apply(this,arguments);};
+      if(!W.Utils||Utils.RPGMAKER_NAME!=='MZ')satuKetuk();
+      document.addEventListener('touchstart',awal,{passive:true});
+      document.addEventListener('touchend',akhir,{passive:true});
+      document.addEventListener('touchcancel',function(){mulai=null;},{passive:true});
+    }
+    function satuKetuk(){var P=WS.prototype,C=W.Window_Command.prototype,ok=P.processOk,pt=C.processTouch;if(!ok||!pt||!P.isTouchedInsideFrame)return;
+      P.processOk=function(){this.__ngKetuk=null;return ok.apply(this,arguments);};
+      C.processTouch=function(){var T=W.TouchInput,i=this.index(),baru=this.isOpenAndActive()&&T.isTriggered()&&this.isTouchedInsideFrame(),h=pt.apply(this,arguments),k;
+        if(!this.isOpenAndActive()){this.__ngKetuk=null;return h;}
+        if(baru&&this.index()!==i&&this.index()>=0)this.__ngKetuk={i:this.index(),x:T.x,y:T.y};
+        k=this.__ngKetuk;if(!k)return h;
+        if(this.index()!==k.i||Math.abs(T.x-k.x)+Math.abs(T.y-k.y)>24)this.__ngKetuk=null;      // jari digeser: memilih saja, seperti aslinya
+        else if(!T.isPressed()){this.__ngKetuk=null;if(this.isTouchOkEnabled())this.processOk();}
+        return h;};
+    }
+    // jendela pilihan yang sedang aktif dan memang terlihat di layar; jendela yang disembunyikan plugin tidak dihitung
+    function aktif(){var hasil=null,lebar=(W.Graphics&&Graphics.width)||1e9,tinggi=(W.Graphics&&Graphics.height)||1e9;
+      (function cari(o,x,y,d){var i,a;if(!o||hasil||d>8||o.visible===false||o.alpha===0)return;x+=o.x||0;y+=o.y||0;
+        if(o instanceof WS&&o.active&&(!o.isOpen||o.isOpen())&&!(o.opacity===0&&o.contentsOpacity===0)&&
+           x+o.width>0&&y+o.height>0&&x<lebar&&y<tinggi){hasil=o;return;}
+        a=o.children||[];for(i=0;i<a.length;i++)cari(a[i],x,y,d+1);})(SM._scene,0,0,0);
+      return hasil;}
+    function berpindah(){return !!(SM.isSceneChanging&&SM.isSceneChanging());}
+    function titik(e){return e.changedTouches&&e.changedTouches[0];}
+    function awal(e){var t=titik(e),o=e.target,w;
+      try{if(document.hasFocus&&!document.hasFocus())W.focus();}catch(x){}
+      if(e.touches&&e.touches.length>1){if(mulai)mulai.jari=e.touches.length;return;}
+      if(!nyala||!t||!SM._scene||!/^(canvas|video|body|html|p)$/i.test((o&&o.tagName)||'')){mulai=null;return;}
+      w=aktif();mulai={x:t.clientX,y:t.clientY,t:Date.now(),jari:1,se:nSe,s:SM._scene,w:w,i:w?w.index():-1};}
+    function akhir(e){var m=mulai,t=titik(e),dx,dy,lama,tombol='';if(e.touches&&e.touches.length)return;mulai=null;if(!m||!t)return;
+      dx=t.clientX-m.x;dy=t.clientY-m.y;lama=Date.now()-m.t;if(lama>600)return;
+      if(m.jari>1)tombol='escape';
+      else if(Math.abs(dx)+Math.abs(dy)<16)tombol=lama<400?'ok':'';
+      else if(Math.max(Math.abs(dx),Math.abs(dy))>=32)tombol=Math.abs(dx)>Math.abs(dy)?(dx<0?'left':'right'):(dy<0?'up':'down');
+      if(tombol)setTimeout(function(){bantu(m,tombol);},130);}
+    // game sudah menanggapi sendiri (bunyi, ganti adegan, pilihan berpindah): jangan ditambah tombol
+    function bantu(m,tombol){var w,i;try{
+      if(mulai||berpindah()||SM._scene!==m.s||nSe!==m.se)return;
+      w=aktif();if(w!==m.w||w&&w.index()!==m.i)return;
+      if(w){                                       // jendela pilihan biasa: hanya bila barisnya diketuk tetapi jendelanya mengabaikan sentuhan
+        if(tombol!=='ok'||m.jari>1)return;
+        i=w.hitIndex?w.hitIndex():w.hitTest&&w.canvasToLocalX?w.hitTest(w.canvasToLocalX(TouchInput.x),w.canvasToLocalY(TouchInput.y)):-1;
+        if(!(i>=0))return;
+        if(i!==w.index()&&w.select)w.select(i);
+      }else{
+        if(W.$gameMessage&&$gameMessage.isBusy&&$gameMessage.isBusy())return;
+        if(W.Scene_Boot&&m.s instanceof Scene_Boot)return;
+        if(W.Scene_Map&&m.s instanceof Scene_Map){  // di peta: hanya saat event berjalan dan event itu sedang memeriksa tombol ini
+          if(W.$gamePlayer&&$gamePlayer.canMove&&$gamePlayer.canMove())return;
+          if(Date.now()-Math.max(dicek[tombol]||0,tombol==='escape'?dicek.cancel||0:0,dicek['*']||0)>700)return;}
+      }
+      tekan(tombol);}catch(x){}}
+    function tekan(nama){var k=KODE[nama];
+      function kirim(j){var e=new KeyboardEvent(j,{key:k[1],code:k[1],keyCode:k[0],which:k[0],bubbles:true,cancelable:true});
+        try{Object.defineProperty(e,'keyCode',{get:function(){return k[0];}});Object.defineProperty(e,'which',{get:function(){return k[0];}});}catch(x){}
+        document.dispatchEvent(e);}
+      kirim('keydown');setTimeout(function(){kirim('keyup');},90);}
+    pasang();
+  })();"""
+
+
 def daftar_file_web(nama):
     """Daftar file game (relatif, '/') untuk fs tiruan di HP: tanpa file buatan NgertiGame."""
     return sorted({unicodedata.normalize("NFC", n) for n in nama if n and not n.lower().startswith(("oct_", "js/ocg_"))})
@@ -1757,6 +1836,7 @@ def _js_android(engine, ada_m4a):
         baris.append(JS_REQUIRE_ANDROID)
         baris.append(JS_MV_PAS_LAYAR)
         baris.append(JS_MV_GAMBAR_BESAR)
+        baris.append(JS_SENTUH_RPGM)
     if engine == "TYRANO":
         baris.append(JS_TYRANO_SIMPAN)
     if engine == "MV" and not ada_m4a:
@@ -3137,7 +3217,10 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       '.ocg-pill.ocg-geser { padding: 5px 8px; letter-spacing: -1px; touch-action: none; }',
       '#ocg-topbar.seret .ocg-pill { background: #2f6bea; }',
       '#ocg-pad-area { position: fixed; inset: 0; transition: opacity .2s ease; }',
-      '#ocg-pad-area.sembunyi { opacity: 0; pointer-events: none; }',
+      /* tersembunyi = benar-benar hilang: .ocg-item punya pointer-events sendiri, jadi opacity 0 saja masih menelan ketukan ke game */
+      '#ocg-pad-area.sembunyi { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .2s ease, visibility 0s .2s; }',
+      '#ocg-pad-area.sembunyi .ocg-item { pointer-events: none !important; }',
+      '#ocg-topbar.redup .ocg-pill { opacity: 0.35; }',
       '.ocg-item { position: fixed; pointer-events: auto; transform-origin: top left; }',
       '#ocg-root.mode-edit .ocg-item { outline: 2px dashed #5b9bff; background: rgba(91,155,255,0.15); border-radius: 16px; }',
       '.ocg-dpad-box { width: 138px; height: 138px; position: relative; }',
@@ -3285,6 +3368,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
   function syncVis() {
     padArea.classList.toggle('sembunyi', !isVisible && !isEditMode);
     btnVis.classList.toggle('redup', !isVisible && !isEditMode);
+    document.getElementById('ocg-topbar').classList.toggle('redup', !isVisible && !isEditMode);
     btnVis.classList.toggle('aktif', isEditMode);
     btnVis.textContent = isEditMode ? '\u2713 Simpan posisi' : (isVisible ? '\uD83C\uDFAE Sembunyikan' : '\uD83C\uDFAE Pad');
     btnAtur.style.display = isEditMode ? 'none' : 'inline-block';
@@ -4020,7 +4104,7 @@ def aksi_apk_web(pr, opsi=None):
     if pad_cfg:
         print("Gamepad: tombol 🎮 di atas layar menyembunyikan/memunculkan pad; ✎ Posisi untuk menggeser tombol.")
     if menu_cfg is not None:
-        print("Menu game: tombol kecil berlogo NgertiGame di pojok kiri atas, atau ketuk layar dengan 3 jari.")
+        print("Menu game: ketuk tombol kecil berlogo NgertiGame (tahan lama untuk memindahkannya).")
     print(f"Nama aplikasi: {nama_app}. Data simpanan game tersimpan di dalam aplikasi ini (tidak ikut save versi PC).")
     print("Tombol kembali: RPG Maker = batal/menu (Esc); TyranoScript = tanya keluar.")
     print("Bila ada plugin khusus PC (Steam, akses file), sebagian fitur game bisa tidak jalan.")

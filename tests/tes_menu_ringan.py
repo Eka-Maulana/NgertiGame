@@ -128,6 +128,41 @@ g5 = P.galeri_web(MV5, "MV")
 assert g5["switch"] == [2, 3, 8, 9, 12] and g5["sumber"] == "nama+ruang", g5
 tulis(os.path.join(MV5, "data", "Map001.json"), json.dumps({"events": [None, {"id": 1, "pages": [hal(0, 0, (121, [2, 2, 0]))]}]}))
 assert P.galeri_web(MV5, "MV")["switch"] == [2], P.galeri_web(MV5, "MV")
+# ruang galeri dengan nama peta biasa: dikenali dari bentuknya; syarat boleh switch atau variabel
+MV6 = os.path.join(R, "RuangBiasa")
+tulis(os.path.join(MV6, "data", "System.json"), json.dumps({"switches": [""] + ["adegan"] * 30, "variables": [""] * 20}))
+tulis(os.path.join(MV6, "data", "MapInfos.json"), json.dumps([None, {"id": 1, "name": "Kota"}, {"id": 2, "name": "Rumah 2F"}, {"id": 3, "name": "Gerbang"}]))
+tulis(os.path.join(MV6, "js", "plugins.js"), "var $plugins =\n[];\n")
+
+
+def hal_var(no, nilai, *c):
+    h = hal(0, 0, *c)
+    h["conditions"].update({"variableValid": True, "variableId": no, "variableValue": nilai})
+    return h
+
+
+def peta(*hal2):
+    return json.dumps({"events": [None] + [{"id": i, "pages": [h]} for i, h in enumerate(hal2, 1)]})
+
+
+ulang = ((401, ["Putar ulang adegan ini?"]), (102, [["Ya", "Tidak"], 1]), (201, [0, 5, 1, 1, 0, 0]))
+pindah = ((401, ["Pergi ke tempat ini?"]), (102, [["Ya", "Tidak"], 1]), (201, [0, 5, 1, 1, 0, 0]))
+# cerita: switch 1-4 dan 21-24 menyala, variabel 1 & 2 bertambah, 3 dipakai cerita juga, 4 tidak pernah diisi
+tulis(os.path.join(MV6, "data", "Map001.json"), peta(hal(0, 0, (121, [1, 4, 0]), (121, [21, 24, 0]), (122, [1, 3, 1, 0, 1]), (111, [1, 3, 0, 2, 1]))))
+tulis(os.path.join(MV6, "data", "Map002.json"), peta(
+    *[hal(i, 0, *ulang) for i in (1, 2, 3, 4)], hal_var(1, 2, *ulang), hal_var(1, 5, *ulang), hal_var(3, 4, *ulang), hal_var(4, 1, *ulang),
+    hal(0, 0, (111, [1, 2, 0, 3, 0]), *ulang)))
+tulis(os.path.join(MV6, "data", "Map003.json"), peta(*[hal(i, 0, *pindah) for i in (21, 22, 23, 24)]))   # pindah cepat: bentuk sama, bukan galeri
+g6 = P.galeri_web(MV6, "MV")
+assert g6["switch"] == [1, 2, 3, 4] and g6["sumber"] == "ruang" and g6["variabel"] == [[1, 5, False], [2, 3, True]], g6
+assert "galeri 4 switch + 2 variabel" in P.ringkas_menu_ringan({"galeri": g6}), P.ringkas_menu_ringan({"galeri": g6})
+tulis(os.path.join(MV6, "data", "Map002.json"), peta(*[hal(i, 0, *ulang) for i in (1, 2, 3)]))
+assert P.galeri_web(MV6, "MV") is None, "tiga objek belum cukup untuk disebut ruang galeri"
+# ajakannya boleh berada di common event yang dipanggil objeknya
+tulis(os.path.join(MV6, "data", "CommonEvents.json"), json.dumps([None, {"id": 1, "name": "x", "trigger": 0, "switchId": 1, "list": perintah(*ulang)}]))
+tulis(os.path.join(MV6, "data", "Map002.json"), peta(*[hal(i, 0, (117, [1])) for i in (1, 2, 3, 4)]))
+assert P.galeri_web(MV6, "MV")["switch"] == [1, 2, 3, 4]
+print("  ok: ruang galeri dikenali dari bentuknya (switch & variabel); peta pindah cepat tidak ikut")
 print("  ok: judul bagian, larangan, tanda sementara, dan switch cerita tidak ikut dinyalakan; ruang galeri dibaca dari peta")
 
 # konfigurasi: mati secara bawaan, opsi menyalakan, batas FPS hanya 0/60/30 & hanya MV/MZ
@@ -676,7 +711,7 @@ class Scene_Map {}
 const aktor = { hp: 1, mhp: 50, mp: 0, mmp: 9, level: 3, setHp(v) { this.hp = v; }, setMp(v) { this.mp = v; }, recoverAll() { this.hp = 50; }, maxLevel: () => 99, changeLevel(v) { this.level = v; } };
 let tembusan = false;
 const g = { __OCG_PAD_CFG__: { controlMode: 'gamepad' }, __OCG_MENU_CFG__: { engine: 'MV', gold: true, fpsCap: true, cheat: true },
-  document: doc, KeyboardEvent, Scene_Map, setTimeout: () => 0, setInterval: () => 1, clearInterval() {}, clearTimeout() {}, innerWidth: 800, innerHeight: 450,
+  document: doc, KeyboardEvent, Scene_Map, tunda: [], setTimeout: f => g.tunda.push(f), setInterval: () => 1, clearInterval() {}, clearTimeout() {}, innerWidth: 800, innerHeight: 450,
   wls: {}, addEventListener(t, f, o) { (g.wls[t] = g.wls[t] || []).push([f, o]); },
   localStorage: { getItem: k => (k in toko ? toko[k] : null), setItem: (k, v) => { toko[k] = String(v); }, removeItem: k => { delete toko[k]; } },
   Input: { _currentState: {}, keyMapper: {}, clear() {} }, TouchInput: { _onTouchStart() {} },
@@ -692,12 +727,12 @@ $('ocg-m-dewa').click(); cek(aktor.hp === 50 && $('ocg-m-dewa').textContent === 
 $('ocg-m-tembus').click(); cek(tembusan && $('ocg-m-tembus').classList.contains('on'), 'tembus dari menu');
 $('ocg-m-level').click(); cek(aktor.level === 13, 'level dari menu');
 $('ocg-m-pad').click(); cek(!$('ocg-menu-panel').classList.contains('on') && $('ocg-atur').classList.contains('on'), 'menu -> panel atur kontroler');
-// sembunyikan tombol menu: menu tetap bisa dibuka (pojok kiri atas, 3 jari, tombol Menu di bar gamepad)
+// sembunyikan tombol menu: menu tetap bisa dibuka (tombol Menu di bar gamepad)
 $('ocg-atur').classList.remove('on');
 cek($('ocg-btn-menu') && $('ocg-btn-menu').style.display === 'none', 'tombol Menu gamepad tersembunyi selama tombol menu tampil');
 $('ocg-menu-btn').click(); $('ocg-m-sembunyi').click();
 cek($('ocg-menu-btn').classList.contains('sembunyi') && $('ocg-m-sembunyi').textContent === 'Tampilkan tombol menu', 'tombol menu disembunyikan');
-cek(/pojok kiri atas/.test($('ocg-m-pesan').textContent) && JSON.parse(toko.ocg_menu_v1).tombol === false, 'pesan cara membuka lagi');
+cek(/bar gamepad/.test($('ocg-m-pesan').textContent) && JSON.parse(toko.ocg_menu_v1).tombol === false, 'pesan cara membuka lagi');
 cek($('ocg-btn-menu').style.display === 'inline-block', 'tombol Menu muncul di bar gamepad');
 // menu lebih tinggi dari layar (landscape): tinggi kartu dibatasi, isi bisa digulir, Tutup di luar bagian yang digulir
 const gayaMenu = doc.head.children.map(x => x.textContent || '').join('\n');
@@ -705,16 +740,33 @@ cek(/\.ocg-m-kartu \{[^}]*max-height: 100%[^}]*flex-direction: column/.test(gaya
 cek(/\.ocg-a-kartu \{[^}]*max-height: 100%/.test(gayaMenu) && /\.ocg-a-kepala \{[^}]*position: sticky/.test(gayaMenu), 'panel atur kontroler: Tutup menempel di atas');
 cek(/ocg-m-kepala[\s\S]*ocg-m-tutup[\s\S]*ocg-m-isi/.test(MENU), 'tombol Tutup di kepala menu, di luar isi yang digulir');
 $('ocg-m-tutup').click(); cek(!$('ocg-menu-panel').classList.contains('on'), 'menu ditutup');
-$('ocg-menu-btn').click(); cek($('ocg-menu-panel').classList.contains('on'), 'pojok kiri atas tetap membuka menu');
-$('ocg-m-tutup').click();
+cek($('ocg-menu-btn').classList.contains('hilang') && /#ocg-menu-btn\.hilang \{[^}]*pointer-events: none/.test(gayaMenu), 'ada bar gamepad: tombol tersembunyi tidak menelan ketukan');
 $('ocg-btn-menu').click(); cek($('ocg-menu-panel').classList.contains('on'), 'tombol Menu di bar gamepad membuka menu');
 $('ocg-m-tutup').click();
-const tiga = (g.wls.touchstart || []).filter(x => x[1] && x[1].capture);
-cek(tiga.length === 1, 'ketuk 3 jari didengar di fase capture window');
-tiga[0][0]({ touches: [{}, {}] }); cek(!$('ocg-menu-panel').classList.contains('on'), '2 jari tidak membuka menu');
-tiga[0][0]({ touches: [{}, {}, {}] }); cek($('ocg-menu-panel').classList.contains('on'), '3 jari membuka menu');
+// 3 jari tidak lagi membuka menu
+const kirim = (t, e) => (g.wls[t] || []).forEach(x => x[0](Object.assign({ type: t, preventDefault() {}, stopPropagation() {} }, e)));
+kirim('touchstart', { touches: [{ clientX: 300, clientY: 200 }, { clientX: 1, clientY: 1 }, { clientX: 2, clientY: 2 }] });
+cek(!$('ocg-menu-panel').classList.contains('on'), '3 jari tidak membuka menu');
+$('ocg-btn-menu').click();
 $('ocg-m-sembunyi').click();
 cek(!$('ocg-menu-btn').classList.contains('sembunyi') && $('ocg-btn-menu').style.display === 'none', 'tombol menu tampil lagi');
+$('ocg-m-tutup').click();
+// tahan lama lalu geser: tombol pindah (rect tiruan 100 x 100), klik susulan tidak membuka menu, letak tersimpan
+const sentuh = (x, y) => ({ touches: [{ clientX: x, clientY: y }] });
+kirim('touchstart', sentuh(20, 20)); kirim('touchmove', sentuh(400, 200)); g.tunda.splice(0).forEach(f => f()); kirim('touchmove', sentuh(400, 200)); kirim('touchend', sentuh(400, 200));
+cek(!$('ocg-menu-btn').style.left && !JSON.parse(toko.ocg_menu_v1).letak.menu, 'geseran cepat tidak memindah tombol');
+kirim('touchstart', sentuh(20, 20)); g.tunda.splice(0).forEach(f => f());
+cek($('ocg-menu-btn').classList.contains('seret'), 'tahan lama: siap dipindah');
+kirim('touchmove', sentuh(400, 180)); kirim('touchend', sentuh(400, 180));
+cek($('ocg-menu-btn').style.left === '350px' && $('ocg-menu-btn').style.top === '130px' && !$('ocg-menu-btn').classList.contains('seret'), 'tombol pindah: ' + $('ocg-menu-btn').style.left);
+$('ocg-menu-btn').click(); cek(!$('ocg-menu-panel').classList.contains('on'), 'klik susulan sesudah memindah diabaikan');
+cek(JSON.stringify(JSON.parse(toko.ocg_menu_v1).letak.menu) === '{"x":0.5,"y":0.4}', 'letak tersimpan: ' + toko.ocg_menu_v1);
+// angka FPS: tetap tembus sentuhan, tetapi bisa dipindah; tidak bisa keluar layar
+$('ocg-menu-btn').getBoundingClientRect = () => ({ left: 350, top: 130, right: 386, bottom: 166, width: 36, height: 36 });
+$('ocg-m-fps').click(); cek(JSON.parse(toko.ocg_menu_v1).fps === true, 'FPS tampil');
+g.tunda.splice(0); kirim('touchstart', sentuh(60, 20)); g.tunda.splice(0).forEach(f => f()); kirim('touchmove', sentuh(799, 449)); kirim('touchend', sentuh(799, 449));
+cek($('ocg-fps').style.left === '700px' && $('ocg-fps').style.top === '350px' && JSON.parse(toko.ocg_menu_v1).letak.fps, 'FPS pindah dan tetap di dalam layar: ' + $('ocg-fps').style.left);
+cek(/#ocg-fps \{[^}]*pointer-events: none/.test(gayaMenu), 'angka FPS tidak menelan ketukan');
 console.log('ok');
 """
 f_menu = os.path.join(R, "menu.js"); tulis(f_menu, P.JS_OCG_MENU)

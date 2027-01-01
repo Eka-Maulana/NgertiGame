@@ -143,6 +143,9 @@ public class Utama extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(0xFF000000);
         setContentView(web);
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        web.requestFocus();
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -441,7 +444,10 @@ public class Utama extends Activity {
     @Override
     public void onWindowFocusChanged(boolean fokus) {
         super.onWindowFocusChanged(fokus);
-        if (fokus) layarPenuh();
+        if (!fokus) return;
+        layarPenuh();
+        // RPG Maker berhenti memperbarui adegan (layar diam/hitam) selama halaman tidak berfokus
+        if (web != null && !web.hasFocus()) web.requestFocus();
     }
 
     /** RPG Maker: tombol kembali = Esc (batal / buka menu). TyranoScript: tanya dulu sebelum keluar. */
