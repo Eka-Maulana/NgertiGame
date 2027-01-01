@@ -30,10 +30,15 @@ _JALUR_MASUK, _JALUR_KELUAR = str.maketrans({"/": "\ue02f", "~": "\ue07e"}), str
 
 def js_topeng(src, lits=None):
     """Sumber JS yang isi string, template, dan komentarnya dikosongkan (panjang tetap), supaya kurung bisa dihitung."""
+    s = js_sumber(src)
+    return s.topeng if s is not None and (lits is None or lits == s.lits) else js_topeng_py(src, lits)
+
+
+def js_topeng_py(src, lits=None, templat=None):
     b = list(src)
     for a, z, _ in lits if lits is not None else js_literals(src):
         b[a:z] = "\x01" * (z - a)
-    for a, z in js_template(src):
+    for a, z in templat if templat is not None else js_template(src):
         b[a:z] = "\x01" * (z - a)
     s = "".join(b)
     return re.sub(r"//[^\n]*|/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), s, flags=re.S)
@@ -41,6 +46,16 @@ def js_topeng(src, lits=None):
 
 def js_konteks(topeng, a, b):
     """Tempat sebuah literal [a, b) dipakai. -> ("banding"|"kunci"|"panggil"|"isi"|"balik"|"lain", nama, nomor argumen)"""
+    s = _JS_TOPENG.get(topeng) if len(topeng) >= JS_SIMPAN_MIN else None
+    if s is None:
+        return js_konteks_py(topeng, a, b)
+    h = s.konteks.get((a, b))
+    if h is None:
+        h = s.konteks[a, b] = js_konteks_py(topeng, a, b)
+    return h
+
+
+def js_konteks_py(topeng, a, b):
     kiri, kanan = topeng[max(0, a - 1201):a - 1], topeng[b + 1:b + 40].lstrip()
     if re.match(r"[!=]==?|in\b", kanan) or re.search(r"([!=]==?|\bcase)\s*$", kiri):
         return "banding", "", 0
@@ -446,6 +461,15 @@ def mv_terapkan_isi(data, daftar, lap):
 # ---------- js/plugins/*.js ----------
 def js_tampil(src):
     """Literal & template yang jelas tampil ke pemain. -> [(kode S/T, teks)]"""
+    s = js_sumber(src)
+    if s is None:
+        return _js_tampil(src)
+    if s.tampil is None:
+        s.tampil = _js_tampil(src)
+    return list(s.tampil)
+
+
+def _js_tampil(src):
     lits = js_literals(src)
     tp, out = js_topeng(src, lits), []
     for k, (a, b, _) in enumerate(lits):

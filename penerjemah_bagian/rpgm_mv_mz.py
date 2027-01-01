@@ -287,29 +287,30 @@ def mv_dibungkus_game(tl):
     return bool(MV_BUNGKUS_PLUGIN["nama"]) or bool(RE_TAG_WORDWRAP.search(tl or ""))
 
 
-def mv_terapkan(data, daftar, lap):
-    """Terapkan terjemahan ke objek JSON (salinan asli). daftar = entri yang sudah valid."""
+def mv_terapkan(data, daftar, lap, cek_note=None):
+    """Terapkan terjemahan ke objek JSON (salinan asli). daftar = entri yang sudah valid. cek_note: lihat note_cek_plugin."""
     ubah_list = {}   # id(list) -> (list, [(i, jenis, tl)])
     for e, tl in daftar:                                    # tag di komentar lebih dulu: indeks daftar belum bergeser
         if NOTE_SEP in e["path"] and e["path"].split(NOTE_SEP)[0].endswith("/comment"):
             try:
-                ok = mv_terapkan_note(data, e, tl)
+                ok = mv_terapkan_note(data, e, tl, cek_note)
             except (KeyError, IndexError, TypeError, ValueError):
-                ok = False
-            if ok:
+                ok = ""
+            if ok is True:
                 lap.dipakai += 1
             else:
-                lap.lewati(e, "tag di komentar event tidak ditemukan lagi (game berubah?)")
+                lap.lewati(e, ok or "tag di komentar event tidak ditemukan lagi (game berubah?)")
     daftar = [x for x in daftar if not (NOTE_SEP in x[0]["path"] and x[0]["path"].split(NOTE_SEP)[0].endswith("/comment"))]
     for e, tl in daftar:
         tok = e["path"].split("/")
         kind = e.get("kind", "")
         try:
             if NOTE_SEP in e["path"] and not e["path"].split(NOTE_SEP)[0].endswith("/comment"):
-                if mv_terapkan_note(data, e, tl):
+                ok = mv_terapkan_note(data, e, tl, cek_note)
+                if ok is True:
                     lap.dipakai += 1
                 else:
-                    lap.lewati(e, "notetag tidak ditemukan lagi di note (game berubah?)")
+                    lap.lewati(e, ok or "notetag tidak ditemukan lagi di note (game berubah?)")
                 continue
             if kind == "dialog":
                 lst = resolve(data, tok[:-2])
@@ -398,7 +399,67 @@ def mv_terapkan(data, daftar, lap):
 
 
 # ---------- JavaScript (plugins.js & js/plugins/*.js) ----------
+JS_SIMPAN_MIN = 1500              # potongan pendek (skrip event) lebih cepat dibaca langsung
+JS_SIMPAN_MAKS = 8 * 2 ** 20      # karakter kode yang diingat
+_JS_SIMPAN, _JS_TOPENG, _JS_KUNCI = {}, {}, threading.RLock()
+_JS_JENIS = ("lain", "banding", "kunci", "panggil", "isi", "balik")
+
+
+class _JsSumber:
+    """Hasil baca satu file JavaScript. Ambil teks membaca plugin yang sama belasan kali (teks tampil, kunci, penanda, rujukan,
+    lalu sekali lagi tiap uji Asisten); isinya sama, jadi cukup sekali. Dibaca inti Rust (`js_baca`) bila ada."""
+    __slots__ = ("lits", "regex", "templat", "topeng", "konteks", "tampil", "banding", "n")
+
+    def __init__(self, src):
+        self.tampil = self.banding = None
+        self.konteks, self.n = {}, len(src)
+        h = pakai_inti("js_baca", src)
+        if h:
+            self.lits, self.regex, self.templat, self.topeng, kon = h
+            for (a, b, _), (j, nm, arg, wadah) in zip(self.lits, kon):
+                if wadah and not jenis_kunci(nm) and jenis_kunci(re.sub(r"s$", "", wadah)) == "tampil":
+                    nm = wadah                            # labels = {yes: "...", no: "..."}: nama wadahnya yang menentukan
+                self.konteks[a, b] = (_JS_JENIS[j], nm, arg)
+        else:
+            self.regex = []
+            self.lits = js_literals_py(src, self.regex)
+            self.templat = js_template_py(src, self.lits)
+            self.topeng = js_topeng_py(src, self.lits, self.templat)
+
+
+def js_sumber(src):
+    """-> _JsSumber untuk kode yang cukup panjang, None untuk potongan pendek."""
+    if len(src) < JS_SIMPAN_MIN:
+        return None
+    with _JS_KUNCI:
+        s = _JS_SIMPAN.get(src)
+        if s is None:
+            s = _JsSumber(src)
+            while _JS_SIMPAN and sum(x.n for x in _JS_SIMPAN.values()) + s.n > JS_SIMPAN_MAKS:
+                _JS_TOPENG.pop(_JS_SIMPAN.pop(next(iter(_JS_SIMPAN))).topeng, None)
+            _JS_SIMPAN[src] = _JS_TOPENG[s.topeng] = s
+        return s
+
+
+def js_lupakan():
+    """Kosongkan ingatan kode plugin (proses selesai atau memori HP menipis)."""
+    with _JS_KUNCI:
+        _JS_SIMPAN.clear()
+        _JS_TOPENG.clear()
+
+
 def js_literals(src, regex=None):
+    """Daftar (awal, akhir, kutip) isi literal string '...' dan "..." (komentar & regex dilewati). Isi regex /.../ dicatat ke
+    daftar `regex` [(awal, akhir)] bila diberikan."""
+    s = js_sumber(src)
+    if s is None:
+        return js_literals_py(src, regex)
+    if regex is not None:
+        regex += s.regex
+    return list(s.lits)
+
+
+def js_literals_py(src, regex=None):
     """Daftar (awal, akhir, kutip) isi literal string '...' dan "..." (komentar & regex dilewati). Isi regex /.../ dicatat ke
     daftar `regex` [(awal, akhir)] bila diberikan."""
     out, i, n, prev = [], 0, len(src), ""
@@ -456,10 +517,16 @@ ESC_JS = {"n": "\n", "t": "\t", '"': '"', "'": "'", "\\": "\\", "/": "/"}
 
 
 def js_template(src):
+    """Potongan teks di template literal (lihat js_template_py)."""
+    s = js_sumber(src)
+    return js_template_py(src) if s is None else list(s.templat)
+
+
+def js_template_py(src, lit=None):
     """Potongan teks di template literal `...${...}...` -> [(awal, akhir)]. Bagian ${...} dilewati (kurung seimbang,
     string di dalamnya ikut dilewati); template bertag (String.raw`...`) dilewati karena aturan escape-nya lain.
     Dinomori terpisah (T0, T1, ...) supaya nomor literal '...'/"..." (S0, S1, ...) dari ekstrak lama tidak bergeser."""
-    out, lit = [], js_literals(src)
+    out, lit = [], js_literals_py(src) if lit is None else lit
     di_lit = sorted((a - 1, b + 1) for a, b, _ in lit)
     i, n, k = 0, len(src), 0
     while i < n:
@@ -531,6 +598,16 @@ def js_kerangka(src):
         pos = b
     out.append(src[pos:])
     return "\x00".join(out)
+
+
+def js_cek(teks):
+    """Sintaks JavaScript sah? -> "" bila sah, "baris N: sebab" bila tidak, None bila tidak bisa dicek di perangkat ini.
+    Inti Rust (pengurai oxc) jalan juga di HP; tanpa inti dipakai `node --check`."""
+    h = pakai_inti("js_periksa", teks.lstrip("\ufeff"))
+    if h is not None:
+        return f"baris {h[0]}: {h[2]}"[:160] if h else ""
+    h = js_cek_node(teks)
+    return None if h is None else "" if h else "sintaks salah"
 
 
 def js_cek_node(teks):
@@ -758,12 +835,14 @@ def mv_js_inject(pr, daftar, lap, ikut=None, selaras=None):
                 pos = b
             potong.append(src[pos:])
             baru = "".join(potong)
-            # pengaman: kode di luar teks harus tetap sama persis, dan (bila node ada) sintaks JS harus tetap sah
+            # pengaman: kode di luar teks harus tetap sama persis, dan sintaks JS harus tetap sah
             salah = ""
             if ganti and js_kerangka(baru) != js_kerangka(src):
                 salah = "kode di luar teks ikut berubah"
-            elif ganti and js_cek_node(baru) is False and js_cek_node(src) is not False:
-                salah = "sintaks JavaScript jadi tidak sah"
+            elif ganti:
+                rusak = js_cek(baru)
+                if rusak and not js_cek(src):
+                    salah = f"sintaks JavaScript jadi tidak sah ({rusak})"
             if salah:
                 for e in [x[3] for x in ganti if x[3]]:
                     lap.lewati(e, f"{nama}: {salah}; file dikembalikan ke asli")
@@ -1100,25 +1179,107 @@ def _mv_komentar(lst):
     return out
 
 
-def mv_terapkan_note(data, e, tl):
-    """Inject entri notetag. -> True bila berhasil."""
+# ---------- notetag hasil terjemahan dicek dengan pola yang dicari plugin game ----------
+_POLA_META = (r"<([^<>:]+)(:?)([^>]*)>", "g", "")          # DataManager.extractMetadata: mengisi item.meta
+
+
+def pola_note_mv(pr):
+    """Regex di plugin aktif yang mungkin membaca note -> [(pola, bendera, kata tag kecil atau "")]."""
+    if "_pola_note" in pr.__dict__:
+        return pr._pola_note
+    out, js = {_POLA_META: 1}, ci(pr.root, "js")
+    pj = ci(js, "plugins.js") if js else None
+    try:
+        aktif = [str(p.get("name", "")) for p in plugins_js_baca(pr.cadangkan(pj))[1] if p.get("status")] if pj else []
+    except (OSError, ValueError, AttributeError):
+        aktif = []
+    for nm in aktif:
+        try:
+            p = _js_berkas_plugin(pr, nm)
+            src = _baca(pr.cadangkan(p), encoding="utf-8-sig", errors="replace") if p else ""
+        except OSError:
+            continue
+        if not re.search(r"\bnote\b", src):
+            continue
+        rx = []
+        js_literals(src, rx)
+        for a, b in rx:
+            pola = src[a:b]
+            if "<" in pola and len(pola) <= 400 and len(out) < 400:
+                m = re.search(r"<\W{0,6}?([^\W\d_]\w+)", re.sub(r"\\.|\(\?.", " ", pola))
+                out[pola, re.match(r"[a-z]*", src[b + 1:b + 9]).group(0), m.group(1).lower() if m and "|" not in pola else ""] = 1
+    pr._pola_note = list(out)
+    return pr._pola_note
+
+
+def note_cek_plugin(pola_note, lama, baru, isi, tl):
+    """Plugin masih membaca note ini sesudah isi tag `isi` diganti `tl`? -> "" bila ya (atau tidak bisa dicek), atau sebabnya.
+    Tiap pola yang membaca tag ini di note asli harus tetap membacanya di note baru, bagian lain tetap sama, dan bagian
+    yang diterjemahkan terbaca utuh."""
+    inti = inti_rust()
+    if inti is None or not inti.ada("js_regex"):
+        return ""
+    rendah, isi_, tl_, sisa = lama.lower(), isi.strip(), tl.strip(), lama.replace(isi, "\0")
+    for pola, bendera, kata in pola_note:
+        if kata and kata not in rendah or "\n" in isi and pola == _POLA_META[0]:
+            continue
+        daf = [(lama, baru)]
+        if re.search(r"(?<!\[)\^|\$", pola) and lama.count("\n") == baru.count("\n"):       # plugin yang membaca baris demi baris
+            daf += [(a, b) for a, b in zip(lama.split("\n"), baru.split("\n")) if a != b]
+        for a, b in daf:
+            try:
+                x = [m for m in inti.js_regex(pola, bendera, a) if m[0] not in sisa]      # yang tidak menyentuh teks ini: abaikan
+                y = [m for m in inti.js_regex(pola, bendera, b) if m[0] not in sisa] if x else []
+            except ValueError:
+                break
+            if len(y) < len(x):
+                return "plugin game tidak mengenali tag ini lagi dengan teks terjemahannya"
+            for m, n in zip(x, y):
+                for g, h in zip(m[1:], n[1:]):
+                    if g == h:
+                        continue
+                    if g is None or h is None or g.strip() not in isi_ and isi_ not in g:
+                        return "bagian lain di tag ini ikut terbaca berbeda oleh plugin game"
+                    if g.strip() == isi_ and h.strip() != tl_:
+                        return "plugin game hanya membaca sebagian teks terjemahannya"
+                    if re.fullmatch(r"\s*[-+]?\d+(?:\.\d+)?%?\s*", g) or not h.strip():
+                        return "angka atau isian di tag ini hilang dari terjemahan"
+    return ""
+
+
+def _note_tulis(note, tag, k, e, tl, cek_note):
+    """-> (note baru, "") atau (None, sebab)."""
+    baru = note_ganti(note, tag, k, e["original"], tl)
+    if baru is None:
+        return None, ""
+    if cek_note:
+        c = _note_cocok(baru, tag)
+        sebab = note_cek_plugin(cek_note, note, baru, e["original"], c[k][2]) if k < len(c) else \
+            "plugin game tidak mengenali tag ini lagi dengan teks terjemahannya"
+        if sebab:
+            return None, sebab
+    return baru, ""
+
+
+def mv_terapkan_note(data, e, tl, cek_note=None):
+    """Inject entri notetag. -> True bila berhasil, atau sebabnya ("" = tag tidak ditemukan)."""
     path, tag, k = e["path"].split(NOTE_SEP)
     tok = [t for t in path.split("/")[:-1] if t != ""]
     if path.endswith("/comment"):                           # tag di komentar event: jumlah barisnya dipertahankan
         lst, i = resolve(data, tok[:-1]), int(tok[-1])
         isi = next((x for x in _mv_komentar(lst) if x[0] == i), None)
-        baru = note_ganti(isi[1], tag, int(k), e["original"], tl) if isi else None
+        baru, sebab = _note_tulis(isi[1], tag, int(k), e, tl, cek_note) if isi else (None, "")
         if baru is None:
-            return False
+            return sebab
         br = baru.split("\n")
         br = br[:isi[2] - 1] + [" ".join(br[isi[2] - 1:])] if len(br) > isi[2] else br + [""] * (isi[2] - len(br))
         for x, y in zip(lst[i:i + isi[2]], br):
             x.setdefault("parameters", [""])[0] = y
         return True
     induk = resolve(data, tok) if tok else data
-    baru = note_ganti(induk.get("note") or "", tag, int(k), e["original"], tl)
+    baru, sebab = _note_tulis(induk.get("note") or "", tag, int(k), e, tl, cek_note)
     if baru is None:
-        return False
+        return sebab
     induk["note"] = baru
     return True
 
@@ -1273,7 +1434,7 @@ def mv_inject(pr, entries, lap):
         if isi:                                             # jumlah perintah tidak berubah, jadi dikerjakan sebelum kotak dialog dipecah
             mv_terapkan_isi(data, isi, lap)
             lst = [x for x in lst if not RE_JALUR_ISI_MV.search(x[0]["path"])]
-        mv_terapkan(data, lst, lap)
+        mv_terapkan(data, lst, lap, pola_note_mv(pr) if any(NOTE_SEP in e["path"] for e, _ in lst) else None)
         n_ikut = mv_terapkan_ikut(data, ikut) if ikut else 0
         n_ikut += selaras_data(data, nama, selaras, ket_selaras) if selaras else 0
         if (ikut or selaras) and not n_ikut and not lst and not isi:

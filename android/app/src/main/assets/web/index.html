@@ -909,6 +909,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div id="pStatus"></div>
     </div>
     <button class="btn p" id="pCukup" style="display:none">✓ Cukup sampai sini</button>
+    <button class="btn" id="pLewatiUji" style="display:none">Lewati uji</button>
     <button class="btn bahaya" id="pBatal">■ Hentikan</button>
     <button class="btn p" id="pJawab" style="display:none">Jawab pertanyaan</button>
     <button class="btn" id="pBagi" style="display:none">Bagikan hasil</button>
@@ -3022,6 +3023,7 @@ function kartuProgres(r){
   const p=r.progres,c=$("hCincin");
   adaProgres=!!p;
   if(!p){if(jalan&&!c.classList.contains("putar")){c.classList.add("putar");$("hBusur").style.strokeDashoffset="";$("hPersen").textContent="";$("hAngka").textContent="";$("hWaktu").textContent=""}
+    const u=r.uji?"Asisten menguji"+(r.uji.dari?" "+r.uji.no+" dari "+r.uji.dari:"")+": "+r.uji.nama:"";if(jalan&&$("hAngka").textContent!==u) $("hAngka").textContent=u;
     heroKotor=true;lukisHero();return}
   c.classList.remove("putar");$("hBusur").style.strokeDashoffset=String(KELILING*(1-Math.min(100,Math.max(0,p.persen))/100));
   $("hJudul").textContent=(r.tahap?r.tahap+" — ":"")+pendek(p.judul);tweenPersen(p.persen);
@@ -3198,7 +3200,7 @@ function tarik(){
   if(r.asisten&&r.asisten.jalan&&AS.d&&!AS.d.jalan){AS.d.jalan=true;asLukis()}
   if(r.tanya&&r.tanya.id!==tanyaId){tanyaId=r.tanya.id;tanyaNow=r.tanya;if(layarAktif()==="sProses") bukaTanya(r.tanya);else{getar("tik");pesan("Proses menunggu jawabanmu")}}
   if(!r.tanya&&tanyaNow){tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
-  tampilAntre(r.antre);cukupAtur(!!r.cukup);
+  tampilAntre(r.antre);cukupAtur(!!r.cukup);ujiAtur(r.uji);
   if(r.selesai&&r.lanjut){idProses=r.id;tambahTeks("\n\n■ Antrean berikutnya: "+r.antre[0]+"\n");timer=setTimeout(tungguAntre,jedaPoll(400));return}
   if(r.selesai){selesai(r);return}
   idProses=r.id;
@@ -3220,6 +3222,14 @@ $("pCukup").onclick=async()=>{
   if(!await tanya("Selesaikan dengan hasil yang sudah jadi?\n\nFile yang belum dikerjakan tetap memakai aslinya, dan bisa dilanjutkan lain kali.",{ok:"Cukup sampai sini",batal:"Lanjutkan proses"})) return;
   $("pCukup").disabled=true;let ada=false;try{ada=oct("kompres_cukup")}catch(e){pesan(e.message)}
   pesan(ada?"Menyelesaikan file yang sedang dikerjakan…":"Kompresnya sudah selesai");tarikSegera()};
+/** Asisten sedang menguji resep di salinan kecil: boleh dilewati, teks utama sudah tersimpan. */
+function ujiAtur(u){
+  const b=$("pLewatiUji"),v=u?"":"none";
+  if(u) b.textContent=u.dari>1?"Lewati uji ("+u.no+" dari "+u.dari+")":"Lewati uji";
+  if(b.style.display!==v){b.style.display=v;b.disabled=false;ruangBawah()}}
+$("pLewatiUji").onclick=()=>{
+  $("pLewatiUji").disabled=true;let ada=false;try{ada=oct("asisten_lewati_uji")}catch(e){pesan(e.message)}
+  pesan(ada?"Uji dilewati. Teks yang sudah terambil tetap dipakai":"Ujinya sudah selesai");tarikSegera()};
 function tampilAntre(a){
   const e=$("pAntre");if(!e) return;
   a=a||[];e.style.display=a.length?"":"none";

@@ -10,6 +10,7 @@
 pub mod arsip;
 pub mod biner;
 pub mod glosarium;
+pub mod js;
 pub mod kompresi;
 pub mod kunci;
 pub mod tlg;
@@ -137,6 +138,108 @@ pub unsafe extern "C" fn ng_pindai_kalimat(p: *const u8, n: usize, out: *mut *mu
             v.push(jenis);
             v.extend_from_slice(&(t.len() as u32).to_le_bytes());
             v.extend_from_slice(t);
+        }
+        serahkan(v, out, out_n);
+        0
+    })
+}
+
+// ---------------------------------------------------------------- kode JavaScript plugin
+
+fn tulis_u32(v: &mut Vec<u8>, x: usize) {
+    v.extend_from_slice(&(x as u32).to_le_bytes());
+}
+
+fn tulis_teks(v: &mut Vec<u8>, t: &str) {
+    tulis_u32(v, t.len());
+    v.extend_from_slice(t.as_bytes());
+}
+
+/// Baca satu file JavaScript (UTF-8) sekaligus. Hasil (u32 LE, posisi per karakter): jumlah literal, tiap literal (awal,
+/// akhir, kutip, jenis konteks, argumen, teks nama, teks wadah); jumlah regex + (awal, akhir); jumlah templat + (awal,
+/// akhir); lalu topeng UTF-8 sampai akhir.
+#[no_mangle]
+pub unsafe extern "C" fn ng_js_baca(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| {
+        let Ok(t) = std::str::from_utf8(irisan(p, n)) else { return -2 };
+        let s: Vec<char> = t.chars().collect();
+        let (lits, rx) = js::literal(&s);
+        let tpl = js::templat(&s, &lits);
+        let tp = js::topeng(&s, &lits, &tpl);
+        let mut v = Vec::with_capacity(n + 32 * lits.len() + 64);
+        tulis_u32(&mut v, lits.len());
+        for &(a, b, q) in &lits {
+            let k = js::konteks(&tp, a, b);
+            for x in [a, b, q as usize, k.jenis as usize, k.arg as usize] {
+                tulis_u32(&mut v, x);
+            }
+            tulis_teks(&mut v, &k.nama);
+            tulis_teks(&mut v, &k.wadah);
+        }
+        for daf in [&rx, &tpl] {
+            tulis_u32(&mut v, daf.len());
+            for &(a, b) in daf {
+                tulis_u32(&mut v, a);
+                tulis_u32(&mut v, b);
+            }
+        }
+        v.extend_from_slice(tp.iter().collect::<String>().as_bytes());
+        serahkan(v, out, out_n);
+        0
+    })
+}
+
+/// Periksa sintaks JavaScript. Hasil kosong = sah; selain itu u32 baris, u32 kolom (mulai 1), lalu pesan UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn ng_js_periksa(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| {
+        let Ok(t) = std::str::from_utf8(irisan(p, n)) else { return -2 };
+        let mut v = Vec::new();
+        if let Err((b, k, pesan)) = js::periksa(t) {
+            tulis_u32(&mut v, b);
+            tulis_u32(&mut v, k);
+            v.extend_from_slice(pesan.as_bytes());
+        }
+        serahkan(v, out, out_n);
+        0
+    })
+}
+
+/// Literal yang dipakai kode sebagai pembanding (oxc): rangkaian (u32 awal, u32 akhir). -3 = kode tidak bisa diurai.
+#[no_mangle]
+pub unsafe extern "C" fn ng_js_pembanding(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| {
+        let Ok(t) = std::str::from_utf8(irisan(p, n)) else { return -2 };
+        let Some(h) = js::pembanding(t) else { return -3 };
+        let mut v = Vec::with_capacity(8 * h.len());
+        for (a, b) in h {
+            tulis_u32(&mut v, a);
+            tulis_u32(&mut v, b);
+        }
+        serahkan(v, out, out_n);
+        0
+    })
+}
+
+/// Jalankan regex JavaScript. Masukan: pola \0 bendera \0 teks. Hasil: u32 jumlah; tiap kecocokan u32 jumlah kelompok
+/// lalu (u32 panjang, byte) per kelompok; panjang 0xFFFFFFFF = kelompok tidak ikut cocok. -3 = pola tidak sah.
+#[no_mangle]
+pub unsafe extern "C" fn ng_js_regex(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| {
+        let Ok(t) = std::str::from_utf8(irisan(p, n)) else { return -2 };
+        let mut b = t.splitn(3, '\0');
+        let (Some(pola), Some(bendera), Some(teks)) = (b.next(), b.next(), b.next()) else { return -2 };
+        let Some(h) = js::cocok(pola, bendera, teks, 1000) else { return -3 };
+        let mut v = Vec::new();
+        tulis_u32(&mut v, h.len());
+        for m in h {
+            tulis_u32(&mut v, m.len());
+            for g in m {
+                match g {
+                    Some(x) => tulis_teks(&mut v, &x),
+                    None => tulis_u32(&mut v, u32::MAX as usize),
+                }
+            }
         }
         serahkan(v, out, out_n);
         0

@@ -411,7 +411,7 @@ def _potret_kerja(pr, maks=16 << 20):
     try:
         for f in os.listdir(pr.kerja):
             p = os.path.join(pr.kerja, f)
-            if os.path.isfile(p) and os.path.getsize(p) <= maks:
+            if os.path.isfile(p) and os.path.getsize(p) <= maks and not f.startswith("proyek.db"):   # indeks editor: disamakan sendiri
                 with open(p, "rb") as fh:
                     out[f] = fh.read()
     except OSError:
@@ -423,7 +423,7 @@ def _pulihkan_kerja(pr, potret):
     try:
         for f in os.listdir(pr.kerja):
             p = os.path.join(pr.kerja, f)
-            if os.path.isfile(p) and f not in potret and os.path.getsize(p) <= 16 << 20:
+            if os.path.isfile(p) and f not in potret and os.path.getsize(p) <= 16 << 20 and not f.startswith("proyek.db"):
                 os.remove(p)
         for f, b in potret.items():
             with open(os.path.join(pr.kerja, f), "wb") as fh:
@@ -519,6 +519,19 @@ def asisten_hapus_kartu(kid):
 ASISTEN_JALAN = [False]
 
 
+def simpan_dulu(pr, entries):
+    """Teks yang sudah terambil disimpan sebelum resep diuji: Hentikan, aplikasi tertutup, atau uji yang macet tidak membuang
+    hasil Ambil teks. Penyimpannya dipasang _aksi_ekstrak (pr._simpan_dulu)."""
+    fn = pr.__dict__.get("_simpan_dulu")
+    if fn and entries:
+        try:
+            fn(entries)
+        except KeyboardInterrupt:
+            raise
+        except Exception:
+            catat_galat_diam()
+
+
 # ---------------------------------------------------------------- pembungkus Ambil teks / Inject
 def asisten_jalankan_ekstrak(pr, fungsi):
     """Ambil teks engine sulit lewat Asisten: resep game dipakai, hasil dinilai per tahap, resep aman dicoba
@@ -548,6 +561,7 @@ def asisten_jalankan_ekstrak(pr, fungsi):
     pr._asisten_coba = None
     dipakai, dicoba = [], []
     if an["masalah"] or coba_paksa:
+        simpan_dulu(pr, entries)
         sidik = sidik_masalah(pr, an)
         calon = []
         for kode, set_k in coba_paksa:
@@ -914,6 +928,7 @@ def _asisten_ekstrak_umum(pr, fungsi):
     catatan = baca_catatan("".join(rek.buf))
     an = analisis_umum(pr, entries or [], catatan)
     info = None
+    simpan_dulu(pr, entries)
     try:
         n_awal = an["mutu"]
         with timpa_set(dasar):

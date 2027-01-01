@@ -37,9 +37,10 @@ RESEP_ENGINE = {
 }
 SAKELAR_ASISTEN = ("asisten_tag_teks", "asisten_ks_luar", "asisten_ks_ekstensi", "asisten_berkas_teks", "asisten_note_tag",
                    "asisten_arg_plugin", "asisten_rpy", "asisten_ns_perintah", "asisten_tw_makro", "asisten_gd_kunci",
-                   "asisten_gm_longgar", "asisten_art_tag", "asisten_enkoding", "asisten_bahasa_lain")
+                   "asisten_gm_longgar", "asisten_art_tag", "asisten_enkoding", "asisten_bahasa_lain", "asisten_kecuali")
 _KUNCI_DAFTAR = {"asisten_ks_ekstensi", "asisten_berkas_teks", "asisten_note_tag", "asisten_arg_plugin",
-                 "asisten_ns_perintah", "asisten_tw_makro", "asisten_gd_kunci", "asisten_art_tag", "unity_field_tambahan"}
+                 "asisten_ns_perintah", "asisten_tw_makro", "asisten_gd_kunci", "asisten_art_tag", "unity_field_tambahan",
+                 "asisten_kecuali"}
 _KUNCI_PETA = {"asisten_tag_teks", "asisten_rpy"}
 
 
@@ -1369,11 +1370,16 @@ def terima_wadah(w):
 def _sidik_file(pr):
     """Tanda ringkas isi folder game (nama + ukuran): resep yang gagal diuji tidak diulang selama gamenya sama."""
     h, n = hashlib.sha1(), 0
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
     for r, ds, fs in os.walk(pr.root):
         ds[:] = sorted(d for d in ds if not d.startswith("."))
         for f in sorted(fs):
+            p = os.path.join(r, f)
+            if os.path.abspath(p) in dibuat:
+                continue
             try:
-                h.update(f"{f}:{os.path.getsize(os.path.join(r, f))};".encode("utf-8", "replace"))
+                q = pr._dest(p)                            # file yang sudah di-Inject dinilai dari aslinya
+                h.update(f"{f}:{os.path.getsize(q if os.path.exists(q) else p)};".encode("utf-8", "replace"))
             except OSError:
                 pass
             n += 1
@@ -1565,6 +1571,94 @@ _SKRIP_LEPAS = {"TYRANO": r"\.ks$", "KIRIKIRI": r"\.ks$", "MV": r"(^|/)map\d+\.j
                 "RGSS": r"(^|/)map\d+\.r\w+$", "RENPY": r"\.rpyc?$"}
 
 
+# Dinaikkan hanya bila cara membaca/menulis resep berubah: resep yang pernah gagal diuji lagi. Memperbarui aplikasi saja tidak.
+VERSI_UJI_ASISTEN = 2
+
+
+class UjiBerhenti(BaseException):
+    """Uji di salinan dihentikan dari luar (tombol Lewati uji atau batas waktu); bukan Exception supaya tidak tertelan."""
+
+
+_UJI_KINI, _UJI_KUNCI = {"tid": None, "minta": "", "info": None, "kirim": 0.0}, threading.Lock()
+
+
+def uji_asisten_kini():
+    """Uji yang sedang berjalan (untuk layar proses): {"no", "dari", "nama"} atau None."""
+    return _UJI_KINI["info"] if _UJI_KINI["tid"] and not _UJI_KINI["minta"] else None
+
+
+def _hentikan_uji(sebab):
+    """Hentikan uji yang sedang berjalan di thread mana pun. -> True bila ada uji yang dihentikan."""
+    import ctypes
+    with _UJI_KUNCI:
+        tid = _UJI_KINI["tid"]
+        if not tid:
+            return False
+        _UJI_KINI.update(minta=_UJI_KINI["minta"] or sebab, kirim=time.time())
+        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid), ctypes.py_object(UjiBerhenti))
+        return True
+
+
+def lewati_uji_asisten():
+    """Tombol 'Lewati uji': uji dihentikan, teks utama tetap dipakai, sisanya menjadi saran."""
+    return _hentikan_uji("lewati")
+
+
+def uji_berbatas(fn, batas, info=None):
+    """Jalankan fn() yang hanya menyentuh salinan uji, paling lama sampai waktu `batas`. -> (hasil, "") atau (None, "waktu" | "lewati").
+    Dihentikan sungguhan di tengah jalan, lalu pengaturan dan keluaran layar dikembalikan seperti sebelum uji."""
+    import ctypes
+    if time.time() >= batas:
+        return None, "waktu"
+    tid, usai = threading.get_ident(), threading.Event()
+    set0, keluar, timpa0 = dict(SET), sys.stdout, dict(_TIMPA_SET)
+
+    def jaga():
+        while not usai.wait(1.5 if _UJI_KINI["minta"] else max(0.05, min(1.5, batas - time.time()))):
+            # diulang bila belum berhenti juga: pengecualian bisa tertelan pustaka lain
+            if time.time() - _UJI_KINI["kirim"] > 1.4 and (_UJI_KINI["minta"] or time.time() >= batas):
+                _hentikan_uji("waktu")
+
+    def tutup():
+        usai.set()
+        with _UJI_KUNCI:
+            minta, _UJI_KINI["tid"] = _UJI_KINI["minta"], None
+            if minta:                                          # yang terlanjur dikirim tetapi belum sampai: batalkan
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid), None)
+        return minta
+
+    hasil, sebab = None, ""
+    try:
+        with _UJI_KUNCI:
+            _UJI_KINI.update(tid=tid, minta="", info=info, kirim=0.0)
+        threading.Thread(target=jaga, daemon=True, name="batas-uji").start()
+        try:
+            hasil = fn()
+        finally:
+            tutup()
+    except UjiBerhenti:
+        sebab = "waktu"
+    sebab = tutup() or sebab
+    _UJI_KINI.update(minta="", info=None)
+    if sebab:
+        hasil, sys.stdout = None, keluar
+        for k in [k for k in SET if k not in set0]:
+            SET.pop(k, None)
+        SET.update(set0)
+        _TIMPA_SET.clear()
+        _TIMPA_SET.update(timpa0)
+        ART_TAMBAHAN.clear()
+        if BERHENTI.is_set():                                  # Hentikan ditekan bersamaan: jangan sampai hilang
+            time.sleep(0.05)
+            raise KeyboardInterrupt
+    return hasil, sebab
+
+
+def kunci_kecuali(e):
+    """Tanda satu teks untuk asisten_kecuali: tempat + isi, jadi teks lain yang kebetulan bernomor sama tidak ikut terbuang."""
+    return f"{e.get('file')}|{e.get('path')}|{hashlib.sha1(str(e.get('original')).encode('utf-8', 'replace')).hexdigest()[:10]}"
+
+
 class UjiSalinan:
     """Salinan kecil game untuk mencoba resep: gambar/suara tidak ikut, dan untuk engine berskrip lepas cukup file yang
     menjadi bukti. Semua dibuat di folder uji sementara dan dihapus sesudahnya; folder game tidak disentuh."""
@@ -1572,7 +1666,7 @@ class UjiSalinan:
     def __init__(self, pr, fungsi, bukti=()):
         self.pr, self.fungsi, self.bukti = pr, fungsi, {b.split("::")[-1].lower() for b in bukti}
         self.akar = os.path.join(ROOT, "_uji_asisten", aman_nama(pr.nama))    # di luar _kerja: folder itu dilewati pembaca engine
-        self.no, self.siap, self.sebab = 0, False, ""
+        self.no, self.siap, self.sebab, self._dasar = 0, False, "", {}
         shutil.rmtree(self.akar, ignore_errors=True)
         try:
             self._salin()
@@ -1640,15 +1734,23 @@ class UjiSalinan:
         with timpa_set(gabung_set_asisten(dict(SET_UJI), set_r)), contextlib.redirect_stdout(io.StringIO()):
             return p, ekstrak_lengkap(p, self.fungsi)
 
-    def coba(self, set_dasar, set_r, dasar=None):
-        """Ambil teks -> isi contoh -> inject -> ambil lagi. -> {"ok", "sebab", "baru": [entri]}"""
+    def dasar(self, set_r):
+        """Teks dari salinan tanpa resep yang diuji: dibaca sekali per pengaturan, dipakai semua uji."""
+        k = json.dumps(set_r, sort_keys=True, ensure_ascii=False, default=str)
+        if k not in self._dasar:
+            p, es = self.ekstrak(set_r)
+            shutil.rmtree(os.path.dirname(p.root), ignore_errors=True)
+            self._dasar = {k: Counter(_norm_cakupan(e["original"]) for e in es)}
+        return self._dasar[k]
+
+    def coba(self, set_dasar, set_r):
+        """Ambil teks -> isi contoh -> inject -> ambil lagi. -> {"ok", "sebab", "baru": [entri], "kecuali": [tanda teks yang gagal]}
+        Semua teks baru diuji sekaligus: yang tidak terbaca lagi setelah ditulis disisihkan sendiri-sendiri, tanpa uji ulang."""
         gab = gabung_set_asisten(set_dasar, set_r)
         kotak = KOTAK_AKHIR[0]
         try:
-            if dasar is None:
-                _, dasar = self.ekstrak(set_dasar)
+            ada = self.dasar(set_dasar)
             p, es = self.ekstrak(gab)
-            ada = Counter(_norm_cakupan(e["original"]) for e in dasar)
             baru = [e for e in es if not ada.get(_norm_cakupan(e["original"]))]
             if set_r.get("asisten_enkoding"):
                 baru = [e for e in es if kuat_teks(e["original"])]
@@ -1658,7 +1760,7 @@ class UjiSalinan:
                 pola = pola_uji(self.pr, gab)
             isi = [e for e in baru if kuat_teks(pola.sub(" ", e["original"])) and not e.get("dirujuk")]
             jelas = [e for e in isi if kuat_teks(pola.sub(" ", e["original"])) == 2]
-            isi = (jelas if len(jelas) >= 2 else isi)[:60]     # label sangat pendek bisa terpotong di engine berukuran tetap
+            isi = (jelas if len(jelas) >= 2 else isi)[:self.MAKS_TEKS]     # label sangat pendek bisa terpotong di engine berukuran tetap
             tanda = {}
             for i, e in enumerate(isi):
                 tl = isi_uji(e["original"], pola, i)
@@ -1678,9 +1780,11 @@ class UjiSalinan:
                 p2 = self.proyek(p)
                 _, es2 = self.ekstrak(gab, p2)
                 hasil = [e["original"] for e in es2]
-            rapat = re.sub(r"\s+", "", "\x00".join(hasil))
-            gagal = [i for i in tanda if f"Uji{i}kata" not in rapat]
-            if len(gagal) > 0.1 * len(tanda):
+            terbaca = {int(x) for x in re.findall(r"Uji(\d+)kata", re.sub(r"\s+", "", "\x00".join(hasil)))}
+            gagal = [i for i in tanda if i not in terbaca]
+            # separuh lebih gagal = resepnya yang salah; sebagian gagal tetapi tidak semua teks sempat diuji = sisanya diragukan
+            ketat = len(tanda) >= self.MAKS_TEKS or set_r.get("asisten_enkoding") or set_r.get("asisten_bahasa_lain")
+            if len(gagal) > (0.1 if ketat else 0.5) * len(tanda):
                 alasan = Counter(a for _, _, a in lap.dilewati).most_common(1)
                 return {"ok": False, "sebab": f"{len(gagal)} dari {len(tanda)} teks contoh tidak terbaca lagi setelah ditulis"
                         + (f" ({alasan[0][0][:80]})" if alasan else ""), "baru": baru}
@@ -1691,7 +1795,9 @@ class UjiSalinan:
                 hilang = sum((lama - kini).values())
                 if hilang > 0.02 * sum(lama.values()):
                     return {"ok": False, "sebab": f"{hilang} teks lain berubah saat ditulis", "baru": baru}
-            return {"ok": True, "sebab": "", "baru": baru}
+            buang = {id(tanda[i]) for i in gagal}
+            return {"ok": True, "sebab": "", "baru": [e for e in baru if id(e) not in buang],
+                    "kecuali": [kunci_kecuali(tanda[i]) for i in gagal]}
         except KeyboardInterrupt:
             raise
         except Exception as ex:
@@ -1699,6 +1805,8 @@ class UjiSalinan:
             return {"ok": False, "sebab": f"{ex.__class__.__name__}: {str(ex)[:100]}", "baru": []}
         finally:
             KOTAK_AKHIR[0] = kotak
+
+    MAKS_TEKS = 3000                                       # teks baru yang ditulis & dibaca ulang dalam satu uji
 
     def _baca_renpy(self, p):
         out = []
@@ -1710,10 +1818,13 @@ class UjiSalinan:
             out.append(e["original"])
         return out
 
-    def tutup(self):
-        shutil.rmtree(self.akar, ignore_errors=True)
+    @staticmethod
+    def tutup(u):
+        """Hapus salinan uji (u: UjiSalinan, atau proyeknya bila salinannya belum sempat jadi)."""
+        akar = getattr(u, "akar", None) or os.path.join(ROOT, "_uji_asisten", aman_nama(u.nama))
+        shutil.rmtree(akar, ignore_errors=True)
         try:
-            os.rmdir(os.path.dirname(self.akar))
+            os.rmdir(os.path.dirname(akar))
         except OSError:
             pass
 
@@ -1765,6 +1876,9 @@ def ekstrak_lengkap(pr, fungsi):
     """Ambil teks engine + file teks tambahan dari resep."""
     entries = fungsi(pr) or []
     tambah = lepas_ekstrak(pr)
+    buang = set(SET.get("asisten_kecuali") or ())          # teks yang gagal diuji: tidak diambil, yang lain dari tempat yang sama tetap
+    if buang:
+        entries, tambah = ([e for e in x if kunci_kecuali(e) not in buang] for x in (entries, tambah))
     if tambah:
         print(f"  [Asisten] {len(tambah)} teks dari {len({e['file'] for e in tambah})} file teks tambahan.")
     return entries + tambah
@@ -1884,7 +1998,7 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
     prof = info["profil"] = profil_engine(pr, entries)
     otomatis = set_asli("asisten_mode", "otomatis") == "otomatis"
     mu = an["mutu"]
-    batas = time.time() + float(SET.get("asisten_batas_detik", 150))
+    batas = time.time() + float(SET.get("asisten_batas_detik", 150)) * (4 if paksa else 1)      # diminta pengguna: lebih sabar
     f_gagal = os.path.join(dir_asisten(pr), "uji_gagal.json")
     lama_gagal, sidik = _json_aman(f_gagal, {}), ""        # {kode: [sidik, sebab]}
     uji = None
@@ -1896,7 +2010,7 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
             uji = UjiSalinan(pr, fungsi, bukti)
         return uji
 
-    try:
+    def periksa_skrip():
         # 1. enkoding & bahasa skrip (memengaruhi semua teks lain, jadi diperiksa lebih dulu)
         if pr.engine in ENGINE_BINER_JP and otomatis and not SET.get("asisten_enkoding"):
             bhs, wajar = kealamian_terbaik(_teks_uji(entries)) if entries else ("", 0.0)
@@ -1918,8 +2032,13 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
                     k2, k1 = sum(kuat_teks(x) == 2 for x in br), sum(kuat_teks(x) >= 1 for x in br)
                     if k2 >= (2 if entries else 1) and k1 >= 0.5 * len(br) and k2 >= 0.2 * len(br):
                         c = u.coba(dasar, s)
+                        s = gabung_set_asisten(s, {"asisten_kecuali": c["kecuali"]} if c.get("kecuali") else {})
                         (lulus.append(("bahasa_lain", s, len(c["baru"]), _contoh_teks(next(x for x in br if kuat_teks(x) == 2)))) if c["ok"]
                          else info["gagal"].append(("bahasa_lain", c["sebab"], len(br))))
+
+    henti = ""                                             # "waktu" / "lewati": sisa uji menjadi saran
+    try:
+        _, henti = uji_berbatas(periksa_skrip, batas, {"no": 0, "dari": 0, "nama": "Enkoding dan bahasa skrip"})
         # 2. wadah teks yang belum dikenal
         kel = _susun_kelompok(prof["wadah"])
         for kode, set_k in paksa:
@@ -1929,9 +2048,27 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
             info["usul"] = [v for k, v in kel.items() if k not in {x for x, _ in paksa}]
             kel = {k: v for k, v in kel.items() if k in {x for x, _ in paksa}}
 
-        sidik = f"{VERSI}:{_sidik_file(pr)}" if kel else ""
+        sidik = f"u{VERSI_UJI_ASISTEN}:{_sidik_file(pr)}" if kel else ""
+
+        def uji_satu(set0, k, bukti):
+            """-> (set yang lulus atau None, jumlah teks, contoh, sebab)"""
+            u = salinan(bukti)
+            contoh = _contoh_teks(k["wadah"][0]["nilai"][0]) if k["wadah"] else ""
+            if not u.siap:                                 # game besar: tanpa uji tulis, tetap dibandingkan di hasil penuh
+                return k["set"], k["n"], contoh, ""
+            c = u.coba(set0, k["set"])
+            if c["ok"]:
+                return gabung_set_asisten(k["set"], {"asisten_kecuali": c["kecuali"]} if c["kecuali"] else {}), len(c["baru"]), contoh, ""
+            s, n = {}, 0
+            for w in k["wadah"][:6] if len(k["wadah"]) > 1 else ():      # satu wadah bermasalah tidak boleh menggagalkan yang lain
+                x = u.coba(set0, w["set"])
+                if x["ok"]:
+                    contoh = contoh if s else _contoh_teks(w["nilai"][0])
+                    s, n = gabung_set_asisten(s, gabung_set_asisten(w["set"], {"asisten_kecuali": x["kecuali"]} if x["kecuali"] else {})), n + w["n"]
+            return s or None, n or k["n"], contoh, c["sebab"]
 
         def uji_kelompok(kel):
+            nonlocal henti
             ulang = {x for x, _ in paksa}
             for kode in [k for k in kel if k not in ulang and (lama_gagal.get(k) or [""])[0] == f"{sidik}:{kel[k]['n']}"]:
                 info["gagal"].append((kode, lama_gagal[kode][1], kel.pop(kode)["n"]))
@@ -1939,33 +2076,26 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
             set0 = dict(dasar)
             for _, s, *_ in lulus:
                 set0 = gabung_set_asisten(set0, s)
-            for kode, k in kel.items():
-                if time.time() > batas:
+            for no, (kode, k) in enumerate(kel.items(), 1):
+                if henti:
                     info["usul"].append(k)
                     continue
-                u = salinan(bukti)
-                contoh = _contoh_teks(k["wadah"][0]["nilai"][0]) if k["wadah"] else ""
-                if not u.siap:                             # game besar: tanpa uji tulis, tetap dibandingkan di hasil penuh
-                    lulus.append((kode, k["set"], k["n"], contoh))
+                print(f"  [Asisten] Uji {no} dari {len(kel)} di salinan kecil: {RESEP_ENGINE[kode][0]} ({k['n']} teks)...")
+                h, henti = uji_berbatas(lambda: uji_satu(set0, k, bukti), batas,
+                                        {"no": no, "dari": len(kel), "nama": RESEP_ENGINE[kode][0]})
+                if henti:
+                    print("  [Asisten] Uji " + ("dilewati" if henti == "lewati" else "dihentikan: batas waktunya habis")
+                          + ". Teks utama sudah tersimpan; sisanya menjadi saran.")
+                    info["usul"].append(k)
                     continue
-                print(f"  [Asisten] Menguji di salinan kecil: {RESEP_ENGINE[kode][0]} ({k['n']} teks)...")
-                c = u.coba(set0, k["set"])
-                if c["ok"]:
-                    lulus.append((kode, k["set"], len(c["baru"]), contoh))
-                    continue
-                satu = []
-                if len(k["wadah"]) > 1:                    # satu wadah bermasalah tidak boleh menggagalkan yang lain
-                    for w in k["wadah"][:6]:
-                        if u.coba(set0, w["set"])["ok"]:
-                            satu.append(w)
-                if satu:
-                    s = {}
-                    for w in satu:
-                        s = gabung_set_asisten(s, w["set"])
-                    lulus.append((kode, s, sum(w["n"] for w in satu), _contoh_teks(satu[0]["nilai"][0])))
+                set_l, n_l, contoh, sebab = h
+                if set_l:
+                    if set_l.get("asisten_kecuali"):
+                        print(f"  [Asisten] {len(set_l['asisten_kecuali'])} teks yang tidak terbaca lagi setelah ditulis disisihkan.")
+                    lulus.append((kode, set_l, n_l, contoh))
                 else:
-                    info["gagal"].append((kode, c["sebab"], k["n"]))
-                    lama_gagal[kode] = [f"{sidik}:{k['n']}", c["sebab"]]
+                    info["gagal"].append((kode, sebab, k["n"]))
+                    lama_gagal[kode] = [f"{sidik}:{k['n']}", sebab]
                     try:
                         os.makedirs(dir_asisten(pr), exist_ok=True)
                         simpan_json(f_gagal, lama_gagal)
@@ -1973,13 +2103,12 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
                         pass
         uji_kelompok(kel)
         # 3. AI: hanya untuk wadah yang meragukan, satu permintaan
-        if otomatis and prof["ragu"]:
+        if otomatis and prof["ragu"] and not henti:
             pilih, info["ai"] = tanya_ai_resep(pr, prof, prof["ragu"])
             if pilih:
                 uji_kelompok(_susun_kelompok(pilih))
     finally:
-        if uji is not None:
-            uji.tutup()
+        UjiSalinan.tutup(uji or pr)
     if not lulus:
         return entries, info
     # 4. hasil penuh dengan semua resep yang lulus; bila tidak lebih baik, satu per satu

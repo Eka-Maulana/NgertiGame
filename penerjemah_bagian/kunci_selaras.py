@@ -41,7 +41,20 @@ def js_nilai(raw):
 
 def js_pembanding(src, lits=None, tp=None):
     """Nomor literal yang dipakai kode sebagai kunci/pembanding (bukan teks tampil). -> {nomor: "persis" | "sebagian"}"""
-    lits = js_literals(src) if lits is None else lits
+    s = js_sumber(src)
+    if s is None or lits is not None and lits != s.lits:
+        return _js_pembanding(src, js_literals(src) if lits is None else lits, tp)
+    if s.banding is None:
+        out = _js_pembanding(src, s.lits, s.topeng)
+        pohon = set(pakai_inti("js_pembanding_ast", src) or ())     # pohon kode: daftar yang dicari lewat nama variabelnya, dll.
+        for k, (a, b, _) in enumerate(s.lits) if pohon else ():
+            if (a, b) in pohon and b - a <= 200:
+                out.setdefault(k, "persis")
+        s.banding = out
+    return dict(s.banding)
+
+
+def _js_pembanding(src, lits, tp=None):
     tp = js_topeng(src, lits) if tp is None else tp
     out, wadah = {}, {}
     for k, (a, b, _) in enumerate(lits):

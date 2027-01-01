@@ -82,6 +82,10 @@ if jalan("tes_penanda_editor.py", os.path.join(kerja, "_penanda_editor"))[0]:
     sys.exit("GAGAL: tes_penanda_editor")
 if jalan("tes_pad_engine.py", os.path.join(kerja, "_pad_engine"))[0]:
     sys.exit("GAGAL: tes_pad_engine")
+if jalan("tes_inti_js.py", os.path.join(kerja, "_inti_js"))[0]:
+    sys.exit("GAGAL: tes_inti_js")
+if jalan("tes_asisten_rpgm.py", os.path.join(kerja, "_asisten_rpgm"))[0]:
+    sys.exit("GAGAL: tes_asisten_rpgm")
 if jalan("tes_js_plugin.py", os.path.join(kerja, "_js_plugin"))[0]:
     sys.exit("GAGAL: tes_js_plugin")
 if jalan("tes_penanda_plugin.py", os.path.join(kerja, "_penanda_plugin"))[0]:

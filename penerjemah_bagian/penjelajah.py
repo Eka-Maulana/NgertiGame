@@ -633,7 +633,7 @@ def bebaskan_memori():
     """Dipanggil saat sistem kekurangan RAM (Android onTrimMemory) dan setelah proses besar:
     buang cache yang bisa dibangun ulang lalu gc.collect(). -> jumlah objek yang dibebaskan gc."""
     import gc
-    for c in (_ARSIP_J, _FONT_CACHE, _AC_CACHE, _RE_ATTR_CACHE, _RE_ISTILAH, _CACHE_STAT, _XP3_ADLER, _WOLF_ISI):
+    for c in (_ARSIP_J, _FONT_CACHE, _AC_CACHE, _RE_ATTR_CACHE, _RE_ISTILAH, _CACHE_STAT, _XP3_ADLER, _WOLF_ISI, _JS_SIMPAN, _JS_TOPENG):
         try:
             c.clear()
         except Exception:

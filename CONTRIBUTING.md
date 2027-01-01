@@ -62,7 +62,7 @@ python tests/tes_editor.py /tmp/uji   # satu tes saja (folder kerja kosong)
 | `android/app/src/main/java/com/oneclick/translate/` | Kotlin: `MainActivity` (WebView), `Jembatan` (objek `OCT`), `Layanan` (proses latar + notifikasi), `UjiMain` (Uji main), `Penanda` (tanda tangan APK). |
 | `android/pembungkus/` | Pembungkus game HTML5 menjadi APK (fitur *APK dari game PC*). |
 | `android/alat/` | `pngkecil.c` dan skrip build ffmpeg. |
-| `inti/` | Inti Rust `ngerti_core` (C ABI): `arsip.rs` (RGSS), `biner.rs` (XOR, pindai Unity), `kompresi.rs` (zstd, FastLZ), `glosarium.rs` (Aho-Corasick). Setiap fungsi wajib punya padanan Python yang hasilnya identik (`tests/tes_lanjut.py`). |
+| `inti/` | Inti Rust `ngerti_core` (C ABI): `arsip.rs` (RGSS), `biner.rs` (XOR, pindai Unity), `kompresi.rs` (zstd, FastLZ), `glosarium.rs` (Aho-Corasick), `js.rs` (kode plugin JavaScript). Setiap fungsi wajib punya padanan Python yang hasilnya identik (`tests/tes_lanjut.py`, `tests/tes_inti_js.py`). |
 | `tests/` | Uji regresi. |
 | `templat/bangun_renpy.sh` | Membangun templat APK Ren'Py per versi dengan RAPT (headless); dipakai alur `.github/workflows/templat-renpy.yml`. |
 | `templat/gradle/cermin_maven.gradle` | Init script Gradle: Maven Central lewat cermin Google, dipakai `bangun_renpy.sh` selama build. |

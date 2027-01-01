@@ -24,6 +24,14 @@ aes = "0.8"
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 # Unreal: kompresi Oodle (Kraken, Mermaid, Selkie, Leviathan, LZNA, Bitknit), hanya membuka. MIT.
 oozextract = { version = "=0.5.8", default-features = false }
+# Kode plugin RPG Maker MV/MZ: pengurai JavaScript (periksa sintaks, cari pembanding). MIT.
+oxc_allocator = "=0.150.0"
+oxc_ast = "=0.150.0"
+oxc_ast_visit = "=0.150.0"
+oxc_parser = "=0.150.0"
+oxc_span = "=0.150.0"
+# Regex dengan aturan JavaScript: notetag hasil terjemahan masih terbaca plugin? MIT / Apache-2.0.
+regress = "0.13"
 
 [profile.release]
 opt-level = 3

@@ -502,6 +502,100 @@ def _kembalikan(es, idx, alasan):
         es[i]["aman_asli"] = alasan
 
 
+from urllib.parse import unquote
+
+_RE_PLUGIN_LOG = re.compile(r"js/plugins/([^\s:?()'\"]+?)\.js(?:\?[^\s:)]*)?(?::(\d+))?")
+
+
+def _pulih_rpgm_plugin(pr, es, teks, hasil):
+    """Galat di kode plugin RPG Maker MV/MZ (Cannot read property, is not a function, ...): plugin yang disebut di log memakai
+    nilai yang berubah. Yang dikembalikan hanya milik plugin itu: file .js-nya, parameternya, lalu notetag yang dibacanya."""
+    nama = list(dict.fromkeys(unquote(m.group(1)) for m in _RE_PLUGIN_LOG.finditer(teks)))[:4]
+    if not nama:
+        return
+    fa = list(aturan_aman(pr).get("file_asli") or [])
+    try:
+        arr = plugins_js_baca(pr.cadangkan(ci(ci(pr.root, "js"), "plugins.js")))[1]
+    except (OSError, ValueError, TypeError):
+        arr = []
+    nomor = {str(i): str(p.get("name", "")) for i, p in enumerate(arr) if isinstance(p, dict)}
+    for nm in nama:
+        ubah = lambda e: (e.get("translation") or "").strip() not in ("", (e.get("original") or "").strip())
+        rel = _rel_berubah(pr, f"js/plugins/{nm}.js")
+        if rel and rel not in fa and any(ubah(e) and str(e.get("file", "")).endswith(f"js/plugins/{nm}.js") for e in es):
+            fa.append(rel)
+            aturan_aman_ubah(pr, file_asli=fa)
+            hasil["tindakan"].append(f"plugin {nm} berhenti karena galat: {rel} memakai file asli")
+            return
+        idx = [i for i, e in enumerate(es) if ubah(e) and str(e.get("file", "")).endswith("js/plugins.js")
+               and nomor.get(str(e.get("path", "")).split("/")[0]) == nm]
+        if idx:
+            _kembalikan(es, idx, "kunci")
+            hasil["tindakan"].append(f"plugin {nm} berhenti karena galat: {len(idx)} teks di parameternya dikembalikan ke asli")
+            return
+        f = _js_berkas_plugin(pr, nm)
+        src = _baca(pr.cadangkan(f), encoding="utf-8-sig", errors="replace") if f else ""
+        idx = [i for i, e in enumerate(es) if ubah(e) and NOTE_SEP in str(e.get("path", "")) and
+               re.search(r"(?<!\w)" + re.escape(e["path"].split(NOTE_SEP)[1]) + r"(?!\w)", src)]
+        if idx:
+            _kembalikan(es, idx, "kunci")
+            hasil["tindakan"].append(f"plugin {nm} berhenti karena galat: {len(idx)} teks di notetag yang dibacanya dikembalikan ke asli")
+            return
+
+
+def _pulih_rpgm_muat(pr, es, teks, hasil):
+    """'Failed to load: img/pictures/X.png': nama file ikut diterjemahkan, atau filenya memang tidak ada di game."""
+    hilang = []
+    for m in _RE_GAGAL_MUAT.finditer(teks):
+        rel = unquote(m.group(1)).replace("\\", "/")
+        if rel in hilang or len(hilang) >= 20:
+            continue
+        hilang.append(rel)
+        nm = os.path.splitext(os.path.basename(rel))[0].strip()
+        idx = [i for i, e in enumerate(es) if (e.get("translation") or "").strip() == nm != (e.get("original") or "").strip()]
+        if idx:
+            _kembalikan(es, idx, "kunci")
+            hasil["tindakan"].append(f"'{nm[:40]}' dipakai game sebagai nama file: {len(idx)} teks dikembalikan ke asli")
+            continue
+        ubah = _rel_berubah(pr, rel)
+        if ubah:
+            fa = aturan_aman(pr).get("file_asli") or []
+            if ubah not in fa:
+                aturan_aman_ubah(pr, file_asli=fa + [ubah])
+                hasil["tindakan"].append(f"{ubah} memakai file asli")
+            continue
+        d, bagian = pr.root, rel.split("/")
+        for b in bagian[:-1]:
+            d = ci(d, b) if d else None
+        ada = os.listdir(d) if d and os.path.isdir(d) else []
+        batang = os.path.splitext(bagian[-1])[0]
+        mirip = next((x for x in ada if os.path.splitext(x)[0].lower() == batang.lower()), None)
+        if mirip is None:
+            hasil["luar"] = f"File {rel} tidak ada di folder game, juga sebelum diterjemahkan. Salin lagi game aslinya secara utuh."
+        elif os.path.splitext(mirip)[0] != batang:
+            hasil["luar"] = (f"Game meminta {rel}, tetapi nama filenya {mirip}. Di Android huruf besar dan kecil dibedakan: "
+                             "samakan nama filenya, lalu buat APK lagi.")
+
+
+def _pulih_rpgm_sintaks(pr, hasil):
+    """File .js hasil Inject yang sintaksnya rusak (aslinya sah) memakai file asli."""
+    fa = list(aturan_aman(pr).get("file_asli") or [])
+    for p, asli in berkas_diubah(pr):
+        rel = os.path.relpath(p, pr.folder).replace("\\", "/")
+        if not rel.lower().endswith(".js") or rel in fa:
+            continue
+        try:
+            rusak = js_cek(_baca(p, encoding="utf-8-sig", errors="replace"))
+            if rusak and not js_cek(_baca(asli, encoding="utf-8-sig", errors="replace")):
+                fa.append(rel)
+                aturan_aman_ubah(pr, file_asli=fa)
+                hasil["tindakan"].append(f"{rel} rusak ({rusak}): memakai file asli")
+        except OSError:
+            continue
+
+
+_RE_GAGAL_MUAT = re.compile(r"(?:Failed to load|Loading Error|gagal memuat \w+)[:\s]+(?:https?://[^/\s]+/|file:///\S*?/(?=(?:img|audio|data|movies|fonts)/))?"
+                            r"(?:www/)?((?:img|audio|movies|fonts)/[^\n\"'<>?]+?\.\w{2,5})(?=[\s\"'?)]|$)", re.I | re.M)
 ATURAN_MACET = (
     ("ukuran", r"Content unpack was incomplete|unpack(?:ed)? size mismatch|[Ss]ize mismatch|file size (?:does not match|mismatch)",
      "Game memeriksa ukuran file bundle yang berubah setelah diterjemahkan"),
@@ -511,6 +605,12 @@ ATURAN_MACET = (
                r"Failed to read data for the AssetBundle|The AssetBundle '[^']*' can't be loaded",
      "Bundle Unity hasil terjemahan tidak bisa dibuka game"),
     ("renpy", r'File "game/([^"]+\.rpy)", line (\d+)', "Skrip Ren'Py galat di baris yang diterjemahkan"),
+    ("rpgm_muat", _RE_GAGAL_MUAT.pattern, "Game tidak menemukan file gambar/suara yang dimintanya"),
+    ("rpgm_plugin", r"(?:TypeError|ReferenceError|RangeError|Cannot read propert(?:y|ies)|is not a function|is not defined|"
+                    r"SyntaxError: [^\n]*JSON)[^\n]*(?:\n[^\n]*){0,6}?js/plugins/[^\n]+?\.js",
+     "Plugin RPG Maker berhenti karena galat"),
+    ("rpgm_sintaks", r"(?:SyntaxError: [^\n]*(?:\n[^\n]*){0,2}?js/(?:plugins/)?[^\n]+?\.js)|(?:js/plugins/[^\n]+?\.js:\d+[^\n]*\n?[^\n]*SyntaxError)",
+     "File skrip (.js) game rusak"),
     ("json", r"SyntaxError: (?:Unexpected token|JSON\.parse|Unexpected end of JSON)", "File data JSON rusak"),
     ("unity_mulai", r"NullReferenceException[\s\S]{0,400}?at Naninovel\.\w+\.(?:LoadServiceState|InitializeService|"
      r"PerformPostEngineInitialization)\w*",
@@ -522,7 +622,7 @@ def diagnosa_macet(teks):
     """-> [(id, judul, cocokan pertama)] urut kemunculan."""
     out = []
     for kid, pola, judul in ATURAN_MACET:
-        m = re.search(pola, teks)
+        m = re.search(pola, teks, re.I | re.M if kid == "rpgm_muat" else 0)
         if m:
             out.append((kid, judul, m))
     return sorted(out, key=lambda x: x[2].start())
@@ -946,6 +1046,14 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
                 if idx:
                     _kembalikan(es, idx, "macet")
                     hasil["tindakan"].append(f"{len(idx)} baris di {rel_rpy}:{no} dikembalikan ke asli")
+        elif kid == "rpgm_muat" and pr.engine in ("MV", "MZ"):
+            _pulih_rpgm_muat(pr, es, teks, hasil)
+        elif kid == "rpgm_sintaks" and pr.engine in ("MV", "MZ"):
+            _pulih_rpgm_sintaks(pr, hasil)
+        elif kid == "rpgm_plugin" and pr.engine in ("MV", "MZ") and not hasil["tindakan"]:
+            _pulih_rpgm_sintaks(pr, hasil)
+            if not hasil["tindakan"]:
+                _pulih_rpgm_plugin(pr, es, teks, hasil)
         elif kid == "json":
             for rel_j in dict.fromkeys(re.findall(r"data/\w+\.json", teks)):
                 rel = _rel_berubah(pr, rel_j)
@@ -963,6 +1071,10 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
                 jalur = es[i].get("path") or ""
                 if re.search(r"[A-Za-z_]\w+\.[A-Za-z_]\w+", jalur) and not jalur.startswith(("m_", "b/")):
                     pustaka_macet_tambah("field_kunci", jalur)      # field kelas yang jelas: berlaku juga di game lain
+    if not hasil["tindakan"] and hasil.get("luar"):   # jelas bukan karena terjemahan: teks tidak perlu dikembalikan
+        hasil["saran"] = "TIDAK_BISA"
+        print(f"  {hasil['luar']}\n  Terjemahan tidak diubah.")
+        return hasil
     if not hasil["tindakan"]:                         # aturan bawaan tak kenal: pustaka hasil belajar, lalu AI
         try:
             putus = _diagnosa_belajar(pr, es, teks, hasil)

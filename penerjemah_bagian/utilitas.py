@@ -317,7 +317,8 @@ class _IntiRust:
               "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka", "ng_wolf_arsip_buka",
               "ng_wolf_arsip_ganti", "ng_wolf_arsip_buat", "ng_wolf_data_buka", "ng_wolf_data_tutup",
               "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari", "ng_lz4_kompres", "ng_lz4_buka_ke",
-              "ng_oodle_buka", "ng_pindai_kalimat", "ng_ac_cari_ke")
+              "ng_oodle_buka", "ng_pindai_kalimat", "ng_ac_cari_ke", "ng_js_baca", "ng_js_periksa",
+              "ng_js_pembanding", "ng_js_regex")
 
     def __init__(self, lib, path):
         import ctypes as C
@@ -329,6 +330,10 @@ class _IntiRust:
                             ("ng_rgss_ekstrak", [C.c_char_p, C.c_char_p, C.POINTER(C.c_uint32)], C.c_int),
                             ("ng_unity_pindai", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_pindai_kalimat", [C.c_char_p, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_js_baca", [C.c_char_p, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_js_periksa", [C.c_char_p, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_js_pembanding", [C.c_char_p, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_js_regex", [C.c_char_p, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_zstd_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_oodle_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_fastlz_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
@@ -359,6 +364,8 @@ class _IntiRust:
     def ada(self, nama):
         if nama == "tlg_buka":
             return {"ng_tlg5_buka", "ng_tlg6_buka"} <= self._ada
+        if nama == "js_pembanding_ast":
+            return "ng_js_pembanding" in self._ada
         return ("ng_" + nama) in self._ada
 
     def _buf(self, data):
@@ -422,6 +429,61 @@ class _IntiRust:
             hasil.append((data[p], data[p + 5:p + 5 + ln]))
             p += 5 + ln
         return hasil
+
+    # --- kode JavaScript plugin (lihat inti/src/js.rs). Teks dengan surrogate lepas -> UnicodeEncodeError (ValueError): jalur Python
+    def js_baca(self, src):
+        """-> (literal [(a, b, kutip)], regex [(a, b)], templat [(a, b)], topeng, konteks [(jenis, nama, arg, wadah)])"""
+        b = src.encode("utf-8")
+        d = self._hasil(self.lib.ng_js_baca, b, len(b))
+        u, p = struct.Struct("<I").unpack_from, 4
+        lits, kon, n = [], [], u(d, 0)[0]
+        for _ in range(n):
+            a, z, q, j, arg, ln = struct.unpack_from("<6I", d, p)
+            p += 24
+            nm = d[p:p + ln].decode("utf-8")
+            p += ln
+            ln = u(d, p)[0]
+            lits.append((a, z, chr(q)))
+            kon.append((j, nm, arg, d[p + 4:p + 4 + ln].decode("utf-8")))
+            p += 4 + ln
+        bag = []
+        for _ in range(2):
+            n = u(d, p)[0]
+            x = struct.unpack_from(f"<{2 * n}I", d, p + 4)
+            bag.append(list(zip(x[::2], x[1::2])))
+            p += 4 + 8 * n
+        return lits, bag[0], bag[1], d[p:].decode("utf-8"), kon
+
+    def js_periksa(self, src):
+        """-> () bila sah, atau (baris, kolom, pesan)."""
+        b = src.encode("utf-8")
+        d = self._hasil(self.lib.ng_js_periksa, b, len(b))
+        return (*struct.unpack_from("<2I", d), d[8:].decode("utf-8", "replace")) if d else ()
+
+    def js_pembanding_ast(self, src):
+        """-> [(a, b)] literal yang dipakai sebagai pembanding menurut pohon kode. ValueError = tidak bisa diurai."""
+        b = src.encode("utf-8")
+        d = self._hasil(self.lib.ng_js_pembanding, b, len(b))
+        x = struct.unpack(f"<{len(d) // 4}I", d)
+        return list(zip(x[::2], x[1::2]))
+
+    def js_regex(self, pola, bendera, teks):
+        """Jalankan regex dengan aturan JavaScript -> [[utuh, kelompok 1, ...]] (None = kelompok tidak ikut cocok)."""
+        b = "\0".join((pola, bendera, teks)).encode("utf-8")
+        d, p, out = self._hasil(self.lib.ng_js_regex, b, len(b)), 4, []
+        for _ in range(struct.unpack_from("<I", d)[0]):
+            n, m = struct.unpack_from("<I", d, p)[0], []
+            p += 4
+            for _ in range(n):
+                ln = struct.unpack_from("<I", d, p)[0]
+                p += 4
+                if ln == 0xFFFFFFFF:
+                    m.append(None)
+                else:
+                    m.append(d[p:p + ln].decode("utf-8", "replace"))
+                    p += ln
+            out.append(m)
+        return out
 
     def zstd_buka(self, data, batas):
         return self._hasil(self.lib.ng_zstd_buka, self._buf(data), len(data), batas)

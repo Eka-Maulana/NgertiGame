@@ -1687,6 +1687,10 @@ JS_CATAT_APK = r"""  var ngLapor=function(s){try{if(window.OCTAPK&&OCTAPK.catat)
       if(t&&t!==window&&t.tagName){ngLapor('gagal memuat '+t.tagName+' '+(t.currentSrc||t.src||t.href||'')+(t.error&&t.error.code?' kode '+t.error.code+' '+(t.error.message||''):''));}
       else if(e){ngLapor('galat '+(e.message||'')+' @'+String(e.filename||'').replace(location.origin,'')+':'+(e.lineno||''));}},true);
     window.addEventListener('unhandledrejection',function(e){try{ngLapor('promise ditolak: '+((e.reason&&(e.reason.stack||e.reason.message))||e.reason));}catch(x){}});
+    (function(){var n=0;(function pasang(){var G=window.Graphics;       // RPG Maker: file yang gagal dimuat hanya ditulis di layar
+      if(!G||!(G.printError||G.printLoadingError)){if(++n<1200&&window.requestAnimationFrame)requestAnimationFrame(pasang);return;}
+      [['printError',function(a){return a[0]+': '+a[1];}],['printLoadingError',function(a){return 'Failed to load: '+a[0];}]].forEach(function(x){
+        var f=G[x[0]];if(typeof f==='function')G[x[0]]=function(){try{ngLapor(x[1](arguments));}catch(e){}return f.apply(this,arguments);};});})();})();
     var ngVideo=function(j){return function(e){var t=e.target;if(!t||t.tagName!=='VIDEO')return;
       var r=t.getBoundingClientRect(),cs=window.getComputedStyle?getComputedStyle(t):{};
       var atas=document.elementFromPoint?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;

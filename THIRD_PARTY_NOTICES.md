@@ -20,6 +20,9 @@ NgertiGame berlisensi [GNU GPL v3.0](LICENSE). Aplikasi Android (APK) juga memba
 | aes, cipher, crypto-common, inout, cpufeatures, generic-array, typenum (di inti Rust `ngerti_core`, Pencari Kunci) | 0.8 / 0.4 / 0.1 / 0.1 / 0.2 / 0.14 / 1.x | MIT atau Apache-2.0, © RustCrypto Developers (typenum: © Paho Lurie-Gregg & Andre Bogus) | https://github.com/RustCrypto/block-ciphers |
 | lz4_flex (di inti Rust `ngerti_core`: Inject Unity ukuran sama, arsip Wolf) | 0.14 | MIT, © Pascal Seitz & kontributor | https://github.com/PSeitz/lz4_flex |
 | oozextract (di inti Rust `ngerti_core`: membuka kompresi Oodle di game Unreal) | 0.5.8 | MIT, © lvlvllvlvllvlvl & kontributor; port dari [ooz](https://github.com/powzix/ooz) | https://github.com/lvlvllvlvllvlvl/oozextract |
+| oxc_parser, oxc_ast, oxc_ast_visit, oxc_allocator, oxc_span dan pendukungnya (di inti Rust `ngerti_core`: membaca kode plugin RPG Maker) | 0.150 | MIT, © VoidZero Inc. & kontributor | https://github.com/oxc-project/oxc |
+| regress (di inti Rust `ngerti_core`: regex beraturan JavaScript) | 0.13 | MIT atau Apache-2.0, © ridiculousfish & kontributor | https://github.com/ridiculousfish/regress |
+| icu4x (icu_segmenter, icu_provider, icu_collections, zerovec dan pendukungnya), phf, serde, num-bigint, hashbrown, smallvec, textwrap dan turunannya (dibawa oxc) | lihat `inti/Cargo.lock` | Unicode-3.0 (icu4x), MIT, Apache-2.0, BSL-1.0, atau Zlib | https://crates.io |
 | wide, safe_arch, bytemuck, bytes, futures, log, test-log, env_logger, anstyle, memchr, slab, pin-project-lite dan turunannya (dibawa oozextract) | lihat `inti/Cargo.lock` | MIT, Apache-2.0, atau Zlib | https://crates.io |
 | requests | terbaru saat build | Apache 2.0 | https://github.com/psf/requests |
 | urllib3 | terbaru saat build | MIT | https://github.com/urllib3/urllib3 |

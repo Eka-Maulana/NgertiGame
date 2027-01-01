@@ -215,21 +215,67 @@ def _aksi_ekstrak(pr):
     if pr.engine not in EKSTRAK_ENGINE and pr.engine not in VN_ENGINE:
         print("Engine belum didukung.")
         return False
-    entries = asisten_jalankan_ekstrak(pr, ekstrak_engine)
+    awal = {}
+
+    def simpan(es):
+        if "lama" not in awal:                             # dibaca sekali, sebelum ditimpa penyimpanan pertama
+            awal["lama"] = muat_entries(pr)
+        return _simpan_ambil(pr, es, awal["lama"], cadangkan="asal" not in awal)
+
+    def simpan_dulu_(es):                                  # dipanggil Asisten sebelum menguji resep
+        with contextlib.redirect_stdout(io.StringIO()) as catatan:
+            hasil = simpan([dict(e) for e in es])
+        awal.update(asal=es, hasil=hasil, catatan=catatan.getvalue())
+
+    pr._simpan_dulu = simpan_dulu_
+    try:
+        entries = asisten_jalankan_ekstrak(pr, ekstrak_engine)
+    finally:
+        pr.__dict__.pop("_simpan_dulu", None)
     if pr.engine not in ("UNITY", "UNREAL", "GODOT"):      # tiga engine itu melapor sendiri di dalam pembacanya
         lapor_tak_terbaca(pr, bool(entries))
+    if "asal" in awal and entries is awal["asal"]:                   # Asisten tidak menambah apa pun: yang tersimpan tadi sudah final
+        print(awal["catatan"], end="")
+        hasil = awal["hasil"]
+    else:
+        hasil = simpan(entries)
+    if not hasil:
+        print("Tidak ada teks yang ditemukan.")
+        return False
+    entries, dipulihkan = hasil
+    per_kind = Counter(e.get("kind", "?") for e in entries)
+    print(f"{len(entries)} entri tersimpan ke {pr.dir_teks}  ({len(pr._cache_teks)} file bagian)")
+    print("  " + ", ".join(f"{k}: {v}" for k, v in per_kind.most_common()))
+    n_dlg = sum(1 for e in entries if e.get("kind") == "dialog")
+    n_pem = sum(1 for e in entries if e.get("kind") == "dialog" and e.get("pembicara"))
+    if n_dlg:
+        print(f"  Pembicara dikenali: {n_pem} dari {n_dlg} dialog (dipakai AI untuk gaya bicara per tokoh)")
+    if dipulihkan:
+        print(f"  {dipulihkan} terjemahan lama dipertahankan (cadangan folder: teks.bak)")
+    simpan_cek_bahasa(pr, entries)                   # Bahasa sumber di Pengaturan cocok dengan teks game ini?
+    try:
+        peta_cakupan_umum(pr, entries)              # baca semua file game: kalimat yang belum ikut diambil
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Pembacaan menyeluruh dilewati ({ex.__class__.__name__}).")
+    if pr.engine in ("GODOT", "KIRIKIRI", "WOLF", "UNREAL", "GAMEMAKER"):
+        simpan_json(os.path.join(pr.kerja, "uji_kemas_ulang.json"), uji_kemas_ulang_engine(pr))
+    return True
+
+
+def _simpan_ambil(pr, entries, lama, cadangkan=True):
+    """Hasil Ambil teks dirapikan, digabung dengan terjemahan `lama`, lalu disimpan. -> (entries, jumlah terjemahan yang
+    dipertahankan) atau None bila kosong. cadangkan=False: cadangan teks.bak sudah dibuat penyimpanan sebelumnya."""
     if entries:
         entries, _ = saring_jangan_terjemah(pr, entries)       # kamus jangan diterjemahkan dicek paling awal
     if not entries:
-        print("Tidak ada teks yang ditemukan.")
-        return False
+        return None
     if pr.engine != "RENPY":
         isi_pembicara(entries)
     isi_grup(entries)
     tandai_dilewati(entries, pola_engine(pr), pr.engine)
     tandai_otomatis(entries)
     pasang_batas_ui(entries, pr.engine)
-    lama = muat_entries(pr)
     dipulihkan = 0
 
     def rasio_jp(es):
@@ -242,7 +288,7 @@ def _aksi_ekstrak(pr):
         print(f"      Kemungkinan cadangan {pr.asli} berisi file yang sudah diterjemahkan.")
         print("      Perbaikan: taruh file game ASLI yang bersih, hapus folder _asli/<game> tadi, lalu Ekstrak lagi.")
     if lama:
-        if os.path.isdir(pr.dir_teks):
+        if os.path.isdir(pr.dir_teks) and cadangkan:
             bak = pr.dir_teks + ".bak"
             shutil.rmtree(bak, ignore_errors=True)
             shutil.copytree(pr.dir_teks, bak)
@@ -284,24 +330,8 @@ def _aksi_ekstrak(pr):
     if os.path.exists(pr.file_json):
         os.replace(pr.file_json, pr.file_json + ".lama")
     tulis_tinjau(pr, getattr(pr, "tinjau_baru", None))
-    per_kind = Counter(e.get("kind", "?") for e in entries)
-    print(f"{len(entries)} entri tersimpan ke {pr.dir_teks}  ({len(pr._cache_teks)} file bagian)")
-    print("  " + ", ".join(f"{k}: {v}" for k, v in per_kind.most_common()))
-    n_dlg = sum(1 for e in entries if e.get("kind") == "dialog")
-    n_pem = sum(1 for e in entries if e.get("kind") == "dialog" and e.get("pembicara"))
-    if n_dlg:
-        print(f"  Pembicara dikenali: {n_pem} dari {n_dlg} dialog (dipakai AI untuk gaya bicara per tokoh)")
-    if dipulihkan:
-        print(f"  {dipulihkan} terjemahan lama dipertahankan (cadangan folder: teks.bak)")
-    simpan_cek_bahasa(pr, entries)                   # Bahasa sumber di Pengaturan cocok dengan teks game ini?
-    try:
-        peta_cakupan_umum(pr, entries)              # baca semua file game: kalimat yang belum ikut diambil
-    except Exception as ex:
-        catat_galat_diam()
-        print(f"  [Info] Pembacaan menyeluruh dilewati ({ex.__class__.__name__}).")
-    if pr.engine in ("GODOT", "KIRIKIRI", "WOLF", "UNREAL", "GAMEMAKER"):
-        simpan_json(os.path.join(pr.kerja, "uji_kemas_ulang.json"), uji_kemas_ulang_engine(pr))
-    return True
+    return entries, dipulihkan
+
 
 def bawa_terjemahan_pindah(entries, lama_entries, peta_persis):
     """Setelah pencocokan persis (file, path, asli): bawa terjemahan baris yang PINDAH tempat

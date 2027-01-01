@@ -436,7 +436,8 @@ _TANPA_UBAH = {"daftar", "info", "sampul", "sampul_banyak", "status", "latar_amb
                "baca", "atur_lebar", "jelajah", "aktivitas_data", "ruang_data", "crash_daftar", "plugin_daftar",
                "kamus_global_data", "istilah_data", "mutu_data", "tokoh_data", "ringkasan_game", "ed_info", "ed_statistik", "mutu_terakhir", "banyak", "terhenti", "antre_daftar",
                "ed_cakupan", "ed_cari", "gbr_daftar", "gbr_kecil", "gbr_pratinjau", "gbr_folder", "pj_daftar", "pj_buka",
-               "porting_daftar", "kunci_daftar", "core_pratinjau", "asisten_daftar", "kompres_kira", "kompres_cukup"}
+               "porting_daftar", "kunci_daftar", "core_pratinjau", "asisten_daftar", "kompres_kira", "kompres_cukup",
+               "asisten_lewati_uji"}
 
 
 def _hanya_baca(nama):
@@ -1547,6 +1548,7 @@ def ambil():
         return {"teks": teks, "tanya": K.tanya, "selesai": K.selesai, "progres": K.progres, "status": K.status,
                 "reset_kuota": P.waktu_reset_kuota(), "tahap": _tahap_kini(),
                 "cukup": not K.selesai and not K.batal and P.KOMPRES_KINI["henti"] is not None and not P.KOMPRES_KINI["cukup"],
+                "uji": P.uji_asisten_kini() if not K.selesai and not K.batal else None,
                 "id": K.nomor, "judul": K.judul, "antre": [x["judul"] for x in K.antre],
                 "lanjut": K.selesai and bool(K.antre) and not K.batal,
                 "hasil": K.hasil if K.selesai else None,
@@ -2451,6 +2453,11 @@ def kompres_kira(folder):
     k = P.kira_kompres(pr, tk if tk in P.TINGKAT_KOMPRES else "sedang")
     return {"total": P.fmt_ukuran(k["total"]), "ada": k["total"] > 0, "cepat": P.teks_kira_kompres(k["cepat"]), "lengkap": P.teks_kira_kompres(k["lengkap"]),
             "baru": k["cepat"]["detik"] is None or k["lengkap"]["detik"] is None}
+
+
+def asisten_lewati_uji():
+    """Tombol 'Lewati uji': uji Asisten di salinan dihentikan; teks yang sudah terambil tetap dipakai."""
+    return P.lewati_uji_asisten()
 
 
 def kompres_cukup():
@@ -3858,7 +3865,7 @@ _BOLEH = {"banyak": banyak, "mutu_terakhir": mutu_terakhir, "asisten_daftar": as
 _BOLEH.update(alat_jelajah=alat_jelajah, alat_periksa=alat_periksa, alat_uji_format=alat_uji_format, alat_pindai=alat_pindai,
               alat_bandingkan=alat_bandingkan, alat_hex=alat_hex, alat_hex_cari=alat_hex_cari, alat_laporan_salin=alat_laporan_salin)
 _BOLEH.update(terhenti=terhenti, terhenti_akhir=terhenti_akhir, terhenti_lupakan=terhenti_lupakan)  # kartu Lanjutkan/Ulangi
-_BOLEH.update(kompres_kira=kompres_kira, kompres_cukup=kompres_cukup)
+_BOLEH.update(kompres_kira=kompres_kira, kompres_cukup=kompres_cukup, asisten_lewati_uji=asisten_lewati_uji)
 _BOLEH.update(rapikan_folder_game=rapikan_folder_game)  # Pengaturan > Folder
 _BOLEH.update(rapi_lama_tutup=rapi_lama_tutup)  # kartu "kalimat berisi penolakan AI" (terjemahan versi lama)
 
