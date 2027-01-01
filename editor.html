@@ -1417,6 +1417,14 @@ function lebarKotakVn(e){
   }
   return lebarVnGame;
 }
+// cermin bungkus_dialog(): nama di baris pertama ("Mashiro" lalu pindah baris) tetap sendirian. -> baris nama di terjemahan atau ""
+function kepalaDialog(e,t,p){
+  if(!p||!p.kepala||!p.kepala.length||t.indexOf("\n")<0) return "";
+  var polos=function(b){var k=b.replace(/\\C\[\d+\]/gi,"").trim();return /^\\[NP]\[\d+\]$/i.test(k)?k:b.replace(/\\[A-Za-z]+\[[^\]]*\]|\\[{}|.!<>^$]/g,"").trim().replace(/\s*[:：]$/,"")};
+  var o=String(e.original||""),i=o.indexOf("\n");if(i<0||p.kepala.indexOf(polos(o.slice(0,i)))<0) return "";
+  var b=t.slice(0,t.indexOf("\n")).replace(/\s+$/,"");
+  return t.slice(t.indexOf("\n")+1).trim()&&lebarUI(polos(b),e)<=32?b:"";
+}
 // cermin bungkus(): satukan=true menggabung semua baris lalu mengisi tiap baris sampai batas
 function bungkusJs(t,lebar,e,satukan){
   if(satukan===undefined) satukan=true;
@@ -1538,8 +1546,8 @@ function susunPratinjau(e,t){
   if(g==="rpgm"&&dialog&&!/\/scroll$/.test(e.path||"")){
     var maks=(p&&p.maks_baris)||4,lebar=lebarKotak(e),kotak=[];
     if(p&&p.bungkus_game) return {gaya:"rpgm",dialog:true,lebar:0,kotak:[t.split("\n")],ket:' · plugin '+p.bungkus_game+' membungkus baris sendiri di game'};
-    var bs=bungkusJs(t,lebar,e,p?p.satukan!==false:true);
-    for(var j=0;j<bs.length;j+=maks) kotak.push(bs.slice(j,j+maks));
+    var kpl=kepalaDialog(e,t,p),bs=bungkusJs(kpl?t.slice(t.indexOf("\n")+1):t,lebar,e,p?p.satukan!==false:true),isiMaks=kpl&&maks>1?maks-1:maks;
+    for(var j=0;j<bs.length;j+=isiMaks) kotak.push((kpl?[kpl]:[]).concat(bs.slice(j,j+isiMaks)));
     return {gaya:"rpgm",dialog:true,lebar:lebar,kotak:kotak,ket:(lebar?' · lebar ±'+lebar+' kolom (huruf Jepang = 2)':' · tanpa bungkus')+', '+maks+' baris per kotak'};
   }
   return {gaya:g,dialog:false,lebar:0,kotak:[t.split("\n")],ket:""};

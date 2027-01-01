@@ -15,6 +15,7 @@ def hx_pindai(d):
     if a < 0:
         return []
     pos = a + 16
+    jp = enc_vn() == "cp932"                            # GBK/Big5/Korea: byte pertama huruf 0x81-0xFE, bukan hanya rentang Shift-JIS
     out, s, mulai = [], bytearray(), pos
 
     def simpan():
@@ -39,7 +40,7 @@ def hx_pindai(d):
             buang_ekor()
             simpan()
             mulai, s = pos, bytearray()
-        elif p1 == 0x53 and not (0x81 <= p0 <= 0x9F or 0xE0 <= p0 <= 0xFC):      # "４" dan beberapa kanji memang berakhiran 0x53
+        elif p1 == 0x53 and not (0x81 <= p0 <= 0x9F or 0xE0 <= p0 <= 0xFC if jp else 0x81 <= p0 <= 0xFE):      # "４" dan beberapa kanji memang berakhiran 0x53
             simpan()
             mulai, s = pos, bytearray()
         else:
@@ -134,17 +135,24 @@ def hx_sumber(pr):
     return out
 
 
+_HX_SEMPIT = {**{c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)}, 0x3000: 0x20}
+
+
 def _hx_pisah(t):
-    return pisah_nama_ucapan(t)
+    """(nama, ucapan). Rilis berbahasa Eropa menyimpan hurufnya sebagai huruf lebar: dibaca sebagai huruf biasa."""
+    return pisah_nama_ucapan(t if HURUF_CJK.search(t) else t.translate(_HX_SEMPIT))
+
+
+HURUF_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3\uff66-\uff9f]")
 
 
 def hx_ekstrak(pr):
     entries, nama_ada = [], {}
     for rel, _p, _s, _o, d in hx_sumber(pr):
         for pos, ln, t in hx_pindai(d):
-            if not teks_sumber_vn(t):
-                continue
             nm, isi = _hx_pisah(t)
+            if not teks_sumber_vn((nm or "") + isi):
+                continue
             if nm and nm not in nama_ada:
                 nama_ada[nm] = entri("nama tokoh", f"nama:{nm}", nm, "nama")
             e = entri(rel, f"S{pos:x}", isi, "dialog")
@@ -156,10 +164,17 @@ def hx_ekstrak(pr):
     return entries + list(nama_ada.values())
 
 
-def _hx_muat(teks, n):
-    b = teks_sjis_aman(teks).encode(enc_vn(), "replace")
-    if len(b) > n:
-        b = b[:n]
+def _hx_muat(teks, n, tutup=""):
+    """Terjemahan sepanjang ruang aslinya (n byte) -> (byte, terpotong). tutup: tanda penutup kalimat asli. Kalimat seperti itu tidak
+    punya kode penutup sendiri, jadi dua byte terakhirnya harus tanda itu (pas di satuan 2 byte) atau spasi."""
+    # skrip di-XOR 0x53, jadi huruf 'S' tersimpan sebagai byte 0 = akhir teks: dipakai bentuk lebarnya
+    enk = lambda t: teks_sjis_aman(t).replace("S", "\uff33").encode(enc_vn(), "replace")
+    semua, akhir = enk(teks), b""
+    if tutup and n > 12 and (teks.endswith(tutup) or len(semua) > n - 2):
+        akhir, semua = enk(tutup), enk(teks[:-1] if teks.endswith(tutup) else teks)
+    b, ruang = semua, n - len(akhir)
+    if len(b) > ruang:
+        b = b[:ruang]
         while b:
             try:
                 b.decode(enc_vn())
@@ -167,9 +182,11 @@ def _hx_muat(teks, n):
             except UnicodeDecodeError:
                 b = b[:-1]
         sp = b.rfind(b" ")
-        if sp > n * 0.6:
+        if sp > n * 0.6 and semua[len(b):len(b) + 1] != b" ":      # kata terakhir terpotong di tengah: dibuang
             b = b[:sp]
-    return b + b" " * (n - len(b)), len(teks_sjis_aman(teks).encode(enc_vn(), "replace")) > n
+    if akhir:
+        b += b" " * (len(b) % 2) + akhir
+    return b + b" " * (n - len(b)), len(semua) > ruang
 
 
 def hx_inject(pr, entries, lap):
@@ -198,7 +215,7 @@ def hx_inject(pr, entries, lap):
             gabung = (tl_nama.get(nm, nm) if nm else "") + (isi if baru is None else baru.replace("\n", " "))
             if gabung == t:
                 continue
-            b, kepanjangan = _hx_muat(gabung, ln)
+            b, kepanjangan = _hx_muat(gabung, ln, t[-1:] if t[-1:] in "」』。" else "")
             potong += kepanjangan
             d2[pos:pos + ln] = b
             ubah += 1

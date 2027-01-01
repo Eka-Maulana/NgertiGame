@@ -372,6 +372,8 @@ def buat_vn(nama, varian):
             return [e["original"] for e in es], []
         hasil = [RE_JP_RUN.sub(lambda m: peta.get(m.group(0), m.group(0)), e["original"]) for e in es]
         hasil = [t for t in hasil if not re.search(r"[\u3040-\u30ff]", t)]      # potongan yang dibentuk program, bukan dari teks sampel
+        if nama == "HexenGame" and varian not in ("en", "es", "ru"):                            # skripnya menyimpan huruf Latin dan spasi sebagai huruf lebar
+            hasil = ["".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else "\u3000" if c == " " else c for c in t) for t in hasil]
         if varian in ("en", "es", "ru"):                   # kata tunggal tidak bisa dibedakan dari nama fungsi/file di skrip biner
             hasil = [t for t in hasil if len(re.findall(r"[^\W\d_]+", t)) >= 3 and re.search(r"[.!?]", t)]
         return hasil, []
@@ -389,7 +391,8 @@ def rapat(t):
 def isi_terjemahan(entries, pola, pendek=False):
     n = 0
     for i, e in enumerate(entries):
-        if e.get("dilewati") and not e.get("translation"):
+        if e.get("dilewati") and not e.get("translation") or pendek and (
+                e.get("kind") == "nama" or int(e.get("maks_byte") or 99) < 14):      # ruang teks tetap: nama memakan jatah kalimat, penanda uji 12 byte
             continue
         a, out, isi = 0, [], False
         for m in list(pola.finditer(e["original"])) + [None]:

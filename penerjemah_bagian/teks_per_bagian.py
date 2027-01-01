@@ -735,7 +735,8 @@ def info_pratinjau(pr, data):
                     (max(0, int(SET.get("lebar_bungkus", 0) or 0)) if mode == "tetap" else 0),
                     "p90": w[int(len(w) * 0.9)] if len(w) >= 20 else 0, "maks": w[-1] if len(w) >= 20 else 0,
                     "faktor": float(SET.get("faktor_lebar", 0.8)), "satukan": bool(SET.get("rapikan_paragraf", True)),
-                    "maks_baris": int(SET.get("maks_baris_kotak", 4) or 4), "bungkus_game": "", "px": None}
+                    "maks_baris": int(SET.get("maks_baris_kotak", 4) or 4), "bungkus_game": "", "px": None,
+                    "kepala": sorted(hitung_kepala(entries, NAMA_KUNCI_PENUH, globals().get("ISTILAH") or ())["nama"])[:400]}
             if engine in ("MV", "MZ") and getattr(pr, "root", None) and mode != "tetap":
                 info["bungkus_game"] = mv_plugin_wordwrap(pr)
             if mode == "otomatis" and not lebar_jenis("dialog") and getattr(pr, "root", None):
@@ -984,6 +985,18 @@ def _korpus_rgss(pr):
     return hasil
 
 
+def korpus_rujukan(pr):
+    """[(label, teks)] script, plugin & notetag. Selama satu kali Ambil teks file game tidak berubah, jadi dibaca sekali saja
+    (pr._korpus_ambil dipasang _aksi_ekstrak)."""
+    simpanan = pr.__dict__.get("_korpus_ambil")
+    if simpanan:
+        return simpanan
+    korpus = _korpus_rgss(pr) if pr.engine == "RGSS" else _korpus_mv(pr)
+    if simpanan is not None:
+        pr._korpus_ambil = korpus
+    return korpus
+
+
 def pindai_rujukan(pr, entries):
     """Poin 13b. Nama/istilah database & System yang ditemukan di script, plugin, notetag, atau perintah
     script/komentar event dianggap DIPAKAI sebagai pengenal: ditahan (dirujuk) dan tidak diterjemahkan/disuntik
@@ -995,7 +1008,7 @@ def pindai_rujukan(pr, entries):
     if not risk:
         return 0
     print(f"  Memindai rujukan {len(risk)} nama/istilah di script, plugin & notetag...")
-    korpus = _korpus_rgss(pr) if pr.engine == "RGSS" else _korpus_mv(pr)
+    korpus = korpus_rujukan(pr)
     gabung = "\x00".join(t for _, t in korpus)
     n = 0
     for e in risk:

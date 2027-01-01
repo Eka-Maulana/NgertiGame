@@ -563,7 +563,7 @@ def rgss_rujukan_ikut(pr, calon):
         for k, (a, b, q) in enumerate(rb_literals(kode)):
             if k not in tampil:
                 lit.setdefault(rb_buka(kode[a:b], q), f"Scripts/{nm}")
-    gabung = "\x00".join(t for lb, t in _korpus_rgss(pr) if not str(lb).startswith("Scripts/"))
+    gabung = "\x00".join(t for lb, t in korpus_rujukan(pr) if not str(lb).startswith("Scripts/"))
     out = {}
     for o in calon:
         if o in lit:

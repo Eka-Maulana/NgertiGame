@@ -552,7 +552,7 @@ def mv_rujukan_ikut(pr, calon):
     lit = {}
     for f, t in kode:
         lit.setdefault(t, f)
-    ruj = [(lb, t) for lb, t in _korpus_mv(pr) if not lb.startswith("js/plugins/")]
+    ruj = [(lb, t) for lb, t in korpus_rujukan(pr) if not lb.startswith("js/plugins/")]
     gabung = "\x00".join(t for _, t in ruj)
     del komentar
     out = {}

@@ -250,6 +250,15 @@ assert "Uji kemas ulang (KIRIKIRI): 1 lolos" in out.getvalue(), out.getvalue()
 assert not os.path.exists(os.path.join(_Pr6.kerja, "_uji_kemas"))
 ok("arsip per engine: isi Godot PCK & Kirikiri XP3 ikut dipindai; arsip dibangun ulang tanpa perubahan dan dicek")
 
+# ---------- 6b) baris kode yang memuat dialog (Ren'Py): yang dicocokkan kalimat di dalam kutipnya ----------
+u_, a_ = P._indeks_diambil([{"original": t} for t in ("The lantern went out.", 'She said "come here" and left.', "Where did they all go?")])
+assert P._sudah_diambil('m "The lantern went out."', u_, a_) and P._sudah_diambil("The lantern went out.", u_, a_)
+assert P._sudah_diambil(r'"She said \"come here\" and left."', u_, a_)
+assert P._sudah_diambil('$ pesan("mira", "Where did they all go?")', u_, a_)
+assert not P._sudah_diambil('m "Nobody has seen the baker."', u_, a_)
+assert not P._sudah_diambil('$ dua("The lantern went out.", "Nobody has seen the baker.")', u_, a_)
+ok("hitungan cakupan: dialog Ren'Py yang sudah diambil tidak dihitung belum")
+
 # ---------- 7) aturan bawaan & skema engine untuk AI ----------
 assert P.jangan_terjemah_bawaan("日本語") and P.jangan_terjemah_bawaan("English")
 assert P.jangan_terjemah_bawaan("@suamaamano") and P.jangan_terjemah_bawaan("ja-JP")

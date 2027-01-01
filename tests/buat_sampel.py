@@ -882,6 +882,7 @@ for nm, jenis, huff in (("NexasGame", 3, True), ("NexasHuffGame", 2, True), ("Ne
 def nori():
     isi = bytes(12) + b"_beginrp" + bytes(8)
     for t in ("春香「おはよう、先輩！」", "静かな朝だった。", "学校へ行く"):
+        t = "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else "\u3000" if c == " " else c for c in t)      # teks format ini satuan 2 byte
         isi += sj(t) + (b"" if t[-1] in "」。" else b"\x01\x02") + b"\x53\x53"
     isi += b"\x05\x00" * 4
     return b"NORI" + bytes(c ^ 0x53 for c in isi)

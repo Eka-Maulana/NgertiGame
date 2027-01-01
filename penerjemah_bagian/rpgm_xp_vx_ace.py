@@ -675,7 +675,7 @@ def rgss_inject(pr, entries, lap):
         if e.get("ikut"):
             nama_ikut.append((e, tl))
         if e.get("kind") == "dialog" and e["path"].endswith("/dialogue"):
-            tl = bungkus(tl, lebar_untuk(e))
+            tl = "\n".join(b for k in kotak_dialog(e, tl, lebar_untuk(e), int(SET.get("maks_baris_kotak") or 0)) for b in k)
         elif e.get("kind") == "dialog" and e["path"].endswith("/scroll"):
             tl = bungkus_gulir(tl, lebar_untuk(e))
         elif RE_DESKRIPSI.search(e["path"]):

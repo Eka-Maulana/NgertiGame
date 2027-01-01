@@ -228,17 +228,23 @@ def _aksi_ekstrak(pr):
         awal.update(asal=es, hasil=hasil, catatan=catatan.getvalue())
 
     pr._simpan_dulu = simpan_dulu_
+    pr._korpus_ambil = ()
     try:
         entries = asisten_jalankan_ekstrak(pr, ekstrak_engine)
     finally:
         pr.__dict__.pop("_simpan_dulu", None)
+        korpus = pr.__dict__.pop("_korpus_ambil", None)
     if pr.engine not in ("UNITY", "UNREAL", "GODOT"):      # tiga engine itu melapor sendiri di dalam pembacanya
         lapor_tak_terbaca(pr, bool(entries))
     if "asal" in awal and entries is awal["asal"]:                   # Asisten tidak menambah apa pun: yang tersimpan tadi sudah final
         print(awal["catatan"], end="")
         hasil = awal["hasil"]
     else:
-        hasil = simpan(entries)
+        pr._korpus_ambil = korpus or ()
+        try:
+            hasil = simpan(entries)
+        finally:
+            pr.__dict__.pop("_korpus_ambil", None)
     if not hasil:
         print("Tidak ada teks yang ditemukan.")
         return False

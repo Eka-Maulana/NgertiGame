@@ -2036,9 +2036,15 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
                         (lulus.append(("bahasa_lain", s, len(c["baru"]), _contoh_teks(next(x for x in br if kuat_teks(x) == 2)))) if c["ok"]
                          else info["gagal"].append(("bahasa_lain", c["sebab"], len(br))))
 
+    def kabar_henti(h):
+        print("  [Asisten] Uji " + ("dilewati" if h == "lewati" else "dihentikan: batas waktunya habis")
+              + ". Teks utama sudah tersimpan; sisanya menjadi saran.")
+
     henti = ""                                             # "waktu" / "lewati": sisa uji menjadi saran
     try:
         _, henti = uji_berbatas(periksa_skrip, batas, {"no": 0, "dari": 0, "nama": "Enkoding dan bahasa skrip"})
+        if henti:
+            kabar_henti(henti)
         # 2. wadah teks yang belum dikenal
         kel = _susun_kelompok(prof["wadah"])
         for kode, set_k in paksa:
@@ -2084,8 +2090,7 @@ def asisten_perbaiki(pr, fungsi, entries, an, dasar, paksa=()):
                 h, henti = uji_berbatas(lambda: uji_satu(set0, k, bukti), batas,
                                         {"no": no, "dari": len(kel), "nama": RESEP_ENGINE[kode][0]})
                 if henti:
-                    print("  [Asisten] Uji " + ("dilewati" if henti == "lewati" else "dihentikan: batas waktunya habis")
-                          + ". Teks utama sudah tersimpan; sisanya menjadi saran.")
+                    kabar_henti(henti)
                     info["usul"].append(k)
                     continue
                 set_l, n_l, contoh, sebab = h

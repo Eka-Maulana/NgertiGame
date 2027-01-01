@@ -378,6 +378,20 @@ def _indeks_diambil(entries):
     return utuh, awal
 
 
+_RE_KUTIP_BARIS = re.compile(r'"((?:[^"\\]|\\.)+)"|\'((?:[^\'\\]|\\.)+)\'')
+
+
+def _sudah_diambil(t, utuh, awal):
+    """Baris data mentah ini sudah ikut diambil? Di skrip (Ren'Py dll.) barisnya memuat kode juga (m "Halo."): yang dicocokkan
+    kalimat di dalam kutipnya, dan semuanya harus sudah diambil."""
+    ada = lambda x: x in utuh or x[:24] in awal
+    if ada(t):
+        return True
+    isi = [_norm_cakupan(re.sub(r"\\(.)", lambda k: " " if k[1] == "n" else k[1], m[1] or m[2])) for m in _RE_KUTIP_BARIS.finditer(t)]
+    isi = [x for x in isi if _kalimat_terlihat(x)]
+    return bool(isi) and all(map(ada, isi))
+
+
 def peta_cakupan_umum(pr, entries):
     """Baca semua file game (selain gambar/suara/video/pustaka), kumpulkan kalimat yang terlihat di data mentahnya,
     lalu bandingkan dengan teks yang diambil engine. Hanya membaca. -> (terlihat, diambil, belum)"""
@@ -419,7 +433,7 @@ def peta_cakupan_umum(pr, entries):
                 continue
             if not terlihat:
                 continue
-            belum = sorted(t for t in terlihat if t not in utuh and t[:24] not in awal)
+            belum = sorted(t for t in terlihat if not _sudah_diambil(t, utuh, awal))
             per_file.append((os.path.relpath(pf, akar), len(terlihat), belum))
     n_arsip = 0
     try:
@@ -430,7 +444,7 @@ def peta_cakupan_umum(pr, entries):
             n_arsip += 1
             terlihat = kalimat_di_data(data)
             if terlihat:
-                belum = sorted(t for t in terlihat if t not in utuh and t[:24] not in awal)
+                belum = sorted(t for t in terlihat if not _sudah_diambil(t, utuh, awal))
                 per_file.append((nama, len(terlihat), belum))
     except Exception:
         catat_galat_diam()

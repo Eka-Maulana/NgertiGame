@@ -314,7 +314,7 @@ def mv_terapkan(data, daftar, lap, cek_note=None):
                 continue
             if kind == "dialog":
                 lst = resolve(data, tok[:-2])
-                ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-2]), tok[-1], tl, lebar_untuk(e)))
+                ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-2]), tok[-1], tl, (lebar_untuk(e), e)))
             elif kind == "nama":
                 lst = resolve(data, tok[:-2])
                 idx_par = 4 if tok[-1] == "speaker" else 1
@@ -386,8 +386,7 @@ def mv_terapkan(data, daftar, lap, cek_note=None):
             if jenis == "dialogue" and mv_dibungkus_game(tl):
                 kotak = [tl.split("\n")]   # plugin game membungkus sendiri; dipecah lagi di sini malah memotong kalimat
             else:
-                baris = (bungkus(tl, lebar) if jenis == "dialogue" else bungkus_gulir(tl, lebar)).split("\n")
-                kotak = pecah_kotak(baris, maks) if jenis == "dialogue" else [baris]
+                kotak = kotak_dialog(lebar[1], tl, lebar[0], maks) if jenis == "dialogue" else [bungkus_gulir(tl, lebar[0]).split("\n")]
             baru = []
             for k, ck in enumerate(kotak):
                 baru.append(kepala if k == 0 else json.loads(json.dumps(kepala)))

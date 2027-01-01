@@ -403,8 +403,9 @@ def rapikan_terjemahan_lama(pr, paksa=False):
         return None
     es = data["entries"]
     n_k = rapikan_kurung_semua(es)
+    n_nm = rapikan_nama_game(pr, es)
     n_s, n_p = buka_kurung_sudut(es, pola_engine(pr)) if pr.engine != "TWINE" else (0, 0)
-    if n_k or n_s or n_p:
+    if n_k or n_s or n_p or n_nm:
         simpan_teks(pr, data)
     try:
         ring = bersihkan_ringkasan_tolak(pr)
@@ -431,7 +432,7 @@ def mutu_kelompok(pr, maks=300):
         return None
     es = data["entries"]
     pola, ist = pola_engine(pr), baca_istilah(pr)
-    if rapikan_kurung_semua(es):                   # kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI
+    if rapikan_kurung_semua(es) + rapikan_nama_game(pr, es):                   # kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI
         simpan_teks(pr, data)
         pr._tanda_mutu = _tanda_halaman(pr)
     tandai_lain(es, pola)

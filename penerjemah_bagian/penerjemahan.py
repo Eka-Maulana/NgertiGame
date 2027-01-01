@@ -2141,8 +2141,9 @@ def terjemah(pr, paksa=None, alasan=None):
     if ada_teks(pr) and not getattr(pr, "_proxy", False):
         data = muat_teks(pr)
         n_kotak = jaga_kotak_nama(data["entries"])
-        if n_kotak:
+        if n_kotak + rapikan_nama_game(pr, data["entries"]):
             simpan_teks(pr, data)
+        if n_kotak:
             print(f"[Info] {n_kotak} baris yang kehilangan kotak nama (【Nama】) dipulihkan.")
     if paksa is None and KOLAM is not None:
         KOLAM.cadangan_cek = set()     # penyisihan pengecek hanya untuk proses ini; Poles & bantu editor boleh memakainya
@@ -2166,8 +2167,9 @@ def _terjemah(pr, paksa, alasan, lama):
         catat_nama_kunci(pr, entries, baca_ringkasan(pr)[1])   # nama tokoh = kunci penuh otomatis
     except Exception:
         pass
-    if bersihkan_gema(entries, pola, nama_pem):
+    if bersihkan_gema(entries, pola, nama_pem) + rapikan_nama_game(pr, entries):
         simpan_teks(pr, data)
+    kepala = KEPALA                       # nama di baris pertama dialog (baris_nama.py); dipegang sendiri selama proses ini
     bahasa = deteksi_bahasa(entries)
     bahasa_ef = "Jepang" if bahasa.startswith("campuran") else bahasa
     if paksa is None:
@@ -2606,6 +2608,10 @@ def _terjemah(pr, paksa, alasan, lama):
             t += ("TERJEMAHAN SEBELUMNYA BERMASALAH, perbaiki (ID: masalah):\n" +
                   "\n".join(f"{i}: " + "; ".join(HINT_MUTU.get(k.split(":")[0], k) for k in alasan[i])
                             for i in ids if i in alasan and i not in halus) + "\n\n")
+        kpl = [i for i in ids if entries[i].get("kind") == "dialog" and kepala_dialog(entries[i]["original"], kepala)]
+        if kpl:
+            t += ("NAMA DI BARIS PERTAMA (ID " + ", ".join(map(str, kpl)) + "): bagian sebelum <BR> pertama adalah nama yang "
+                  "tampil di game. WAJIB ditulis lagi sebagai baris pertama, lalu <BR>, lalu kalimatnya.\n\n")
         tempel = [i for i in ids if pesan_tempur_mv(entries[i]) == "tempel"]
         pola_t = [i for i in ids if pesan_tempur_mv(entries[i]) == "pola"]
         if tempel:
@@ -2720,6 +2726,11 @@ def _terjemah(pr, paksa, alasan, lama):
         pil = pil or {}
         model = nama_model(label) if label else ""
         diterima, diubah = set(), []
+        for i, tl in list(hasil.items()):      # baris nama yang dibuang AI dan huruf liar di ujung: dibetulkan di sini, bukan diulang
+            teks = topeng_dari(i)[0]
+            tl = buang_ekor_liar(teks, rapikan_br(teks, tl))
+            nm = kepala_dialog(entries[i]["original"], kepala) if entries[i].get("kind") == "dialog" else ""
+            hasil[i] = pulihkan_kepala(teks, tl, nm, kepala) if nm else tl
         selaras = cek_selaras_batch({i: (topeng_dari(i)[0], tl) for i, tl in hasil.items()}, ISTILAH,
                                     {i: entries[i].get("kind") for i in hasil})
         # penolakan yang polanya belum dikenal tetap tertangkap lewat bentuknya:

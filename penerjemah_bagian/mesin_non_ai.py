@@ -477,6 +477,19 @@ def terjemah_mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jeni
     """Teks asli (berkode game) -> [(terjemahan, kode_ok)] lewat mesin non-AI; kode game dilindungi, istilah wajib
     dikunci (ist), kalimat yang dibungkus beberapa baris disatukan lalu dibungkus lagi (bila tanpa kode game).
     jenis: daftar kind per teks (opsional) untuk merapikan menu/item pendek."""
+    kpl = {k: n for k, t in enumerate(teks_list) for n in [kepala_dialog(t)] if n}        # nama di baris pertama: hanya kalimatnya yang dikirim
+    if kpl:
+        potong = [t.split("\n", 1)[1] if k in kpl else t for k, t in enumerate(teks_list)]
+        return [(_pasang_kepala(teks_list[k], t, kpl[k]), ok) if k in kpl else (t, ok)
+                for k, (t, ok) in enumerate(_mesin_teks(potong, pola, mesin, ist, sumber, jenis, konteks))]
+    return _mesin_teks(teks_list, pola, mesin, ist, sumber, jenis, konteks)
+
+
+def _pasang_kepala(asli, tl, nama):
+    return asli.split("\n", 1)[0].replace(nama, KEPALA["tl"].get(nama) or nama, 1) + "\n" + tl if (tl or "").strip() else tl
+
+
+def _mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jenis=None, konteks=""):
     m = mesin or mesin_dipilih()
     kirim, info = [], []
     for k, t in enumerate(teks_list):
@@ -1412,10 +1425,27 @@ def disebut_sebagai_label(a, teks):
     return False
 
 
+# tokoh yang namanya kata umum ("Old Man"): "Pervy Old Man" di dalam kalimat adalah ejekan, bukan nama yang harus ditulis persis
+_SEBUTAN_UMUM = re.compile(r"(?:^|\s)(?:man|men|woman|women|girl|girls|boy|boys|guy|guys|lady|ladies|kid|kids|child|children|baby|guard|guards"
+                           r"|soldier|villager|teacher|student|doctor|nurse|clerk|merchant|master|boss|chief|stranger|customer)$", re.I)
+
+
+def hanya_dalam_julukan(a, teks):
+    """Semua kemunculan a di teks menempel pada kata berhuruf besar di depannya ('Pervy Old Man'); baris nama tidak termasuk."""
+    ada = False
+    for m in pola_istilah(a).finditer(teks):
+        ada = True
+        if not re.search(r"\b(?!(?:Hey|Hi|Hello|The|A|An|My|Your|Oh|Mr|Mrs|Ms|Miss|Dear|And|But)\b)[A-Z][a-z]+(?:-[A-Za-z]+)?[^\S\n]+$", teks[:m.start()]):
+            return False
+    return ada
+
+
 def istilah_dipaksa(a, t, teks, kind=None):
     """Apakah istilah a wajib ditulis t pada terjemahan teks ini. Istilah biasa (X = Y) dan kunci penuh: selalu.
     Kunci label: di teks sistem/menu selalu; di dialog hanya bila disebut sebagai menu/perintah."""
     if not istilah_cocok(a, teks):
+        return False
+    if t == a and kind in KIND_KALIMAT and _SEBUTAN_UMUM.search(a) and hanya_dalam_julukan(a, teks):
         return False
     if not istilah_label(a, t) or kind not in KIND_KALIMAT:
         return True

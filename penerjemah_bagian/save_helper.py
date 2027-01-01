@@ -1259,7 +1259,7 @@ def aksi_inject(pr, aktif=False):
         nk = cek_kembar_db(entries)
         if nk:
             print(f"  [!] {nk} nama/istilah diterjemahkan SAMA padahal aslinya berbeda -> tidak disuntik (lihat inject_dilewati.txt)")
-    nb = bersihkan_gema(entries, pola_engine(pr), nama_tokoh(pr, entries))
+    nb = bersihkan_gema(entries, pola_engine(pr), nama_tokoh(pr, entries)) + rapikan_nama_game(pr, entries)
     if nb:
         simpan_teks(pr, data)
         print(f"{nb} terjemahan dirapikan otomatis (salinan teks asli / sisa huruf Jepang ringan).")
