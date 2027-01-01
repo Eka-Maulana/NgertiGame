@@ -202,14 +202,14 @@ def kompres(tingkat="sedang"):
 h, log = kompres()
 assert sorted(x for x in dikerjakan if x.endswith("png")) == sorted(["a b.png", "a_b.png"] + [x for x in dikerjakan if "judul" in x]) and \
     sum("judul" in x for x in dikerjakan) == 1, dikerjakan
-assert "Tema.m4a" not in dikerjakan and "Tema.ogg" in dikerjakan
+assert "Tema.m4a" not in dikerjakan and ("Tema.ogg" in dikerjakan) == bool(ff), dikerjakan       # tanpa ffmpeg audio langsung dilewati
 assert h["img/titles1/judul.png"] == h["img/pictures/judul2.png"] and len(h) == 4 and h["img/pictures/a b.png"] != h["img/pictures/a_b.png"]
 for r, p in h.items():
     with Image.open(os.path.join(g, r)) as x, Image.open(p) as y:
         assert x.convert("RGBA").tobytes() == y.convert("RGBA").tobytes(), r     # dulu "a b.png" dan "a_b.png" berbagi satu file cache
 assert "100% (7/7 file" in log, log
 h2, log = kompres()
-assert h2 == h and not [x for x in dikerjakan if x.endswith("png")] and "5 dari cache" in log, (dikerjakan, log)
+assert h2 == h and not [x for x in dikerjakan if x.endswith("png")] and f"{5 if ff else 4} dari cache" in log, (dikerjakan, log)
 ok("salinan persis dikerjakan sekali, nama yang bertabrakan dipisah, audio yang tidak diputar di HP dan file kecil dilewati, cache jalan")
 
 # ---------- laju istirahat: naik bertahap sejak hangat, berhenti hanya saat sangat panas ----------
