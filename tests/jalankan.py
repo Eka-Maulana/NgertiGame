@@ -90,6 +90,10 @@ if jalan("tes_asisten_mesin_lain.py", os.path.join(kerja, "_asisten_lain"))[0]:
     sys.exit("GAGAL: tes_asisten_mesin_lain")
 if jalan("tes_baris_nama.py", os.path.join(kerja, "_baris_nama"))[0]:
     sys.exit("GAGAL: tes_baris_nama")
+if jalan("tes_nama_mesin_lain.py", os.path.join(kerja, "_nama_mesin_lain"))[0]:
+    sys.exit("GAGAL: tes_nama_mesin_lain")
+if jalan("sim_nama_mesin.py", os.path.join(kerja, "_sim_nama"))[0]:
+    sys.exit("GAGAL: sim_nama_mesin")
 if jalan("tes_js_plugin.py", os.path.join(kerja, "_js_plugin"))[0]:
     sys.exit("GAGAL: tes_js_plugin")
 if jalan("tes_penanda_plugin.py", os.path.join(kerja, "_penanda_plugin"))[0]:

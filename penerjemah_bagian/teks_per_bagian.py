@@ -749,12 +749,14 @@ def info_pratinjau(pr, data):
                     info["px"] = {"area": k["area"], "area_wajah": k["area_wajah"], "font": k["ukuran_font"],
                                   "faktor_px": float(SET.get("faktor_px", 0.97))}
             return info
+        kpl = sorted(kepala_game(entries)["nama"])[:400]           # nama di baris pertama: dibiarkan sendirian (pisah_kepala)
+        kpl = {"kepala": kpl} if kpl else {}
         if engine in ("KIRIKIRI", "TYRANO"):
-            return kag_info_pratinjau(pr, entries)
+            return {**kag_info_pratinjau(pr, entries), **kpl}
         if engine in VN_ENGINE and engine not in VN_TANPA_BUNGKUS:
             pola = VN_ENGINE[engine].get("pola")
             lv, brs = lebar_baris_vn(entries, pola)
-            info = {"gaya": "vn", "lebar": lv}
+            info = {"gaya": "vn", "lebar": lv, **kpl}
             if lv and VN_PISAH.get(engine) and SET.get("kag_pisah_bawaan", "[p][er]") and mode != "mati":
                 info.update({"baris": brs, "pisah": VN_PISAH[engine]})
             elif lv:

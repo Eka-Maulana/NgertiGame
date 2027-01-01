@@ -758,16 +758,24 @@ def _halaman_tampil_kag(teks):
     return [h for h in hal if any(b.strip() for b in h)] or [[""]]
 
 
+def _ada_huruf_kag(teks):
+    """Baris pertamanya tampil sebagai tulisan; '[knight][r]' (makro) tidak: pembungkus biasa sudah membiarkannya sendirian."""
+    return bool(_RE_TAG_KAG.sub("", teks.split("\n", 1)[0]).strip())
+
+
 def kag_ukuran_kotak(entries, tabel=None):
     """Dari dialog asli: (lebar baris dalam em, jumlah baris per halaman) atau None bila contoh kurang."""
-    lebar, tinggi = [], []
+    lebar, tinggi, kpl = [], [], kepala_game(entries)
     for e in entries:
         if e.get("kind") != "dialog" or not str(e.get("path", "")).startswith("L"):
             continue
+        nama = bool(kepala_dialog(e["original"], kpl)) and _ada_huruf_kag(e["original"])
         for brs in _halaman_tampil_kag(e["original"]):
             if not any(b.strip() for b in brs):
                 continue
             tinggi.append(len(brs))
+            if nama:                                   # baris nama pendek: bukan acuan lebar kotak
+                brs, nama = brs[1:], False
             lebar += [_em_latin(b, tabel) for b in brs[:-1] if b.strip()]      # baris terakhir sering pendek
     if len(lebar) < 20 or len(tinggi) < 20:
         return None
@@ -1050,11 +1058,24 @@ def _kag_patah_janggal(baris, lebar, tabel):
     return False
 
 
-def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None, longgar=1):
+def _kag_bungkus_bernama(tl, lebar_em, maks_baris, pisah, tabel, longgar):
+    """Nama pembicara di baris pertama ('Mashiro[r]') tetap sendirian; hanya kalimatnya yang dibungkus. Halaman tambahan
+    diawali nama yang sama."""
+    b1, isi = tl.split("\n", 1)
+    nama = re.sub(r"\s*\[r\]\s*$", "", b1, flags=re.I).rstrip()
+    baru = kag_bungkus_teks(isi, lebar_em, max(1, maks_baris - 1) if maks_baris else 0, pisah + "\x02" if pisah else pisah, tabel, longgar)
+    if baru == isi and re.search(r"\[r\]\s*$", b1, re.I):
+        return tl
+    return nama + "[r]\n" + baru.replace("\x02\n", "\n" + nama + "[r]\n").replace("\x02", "")
+
+
+def kag_bungkus_teks(tl, lebar_em, maks_baris=0, pisah=None, tabel=None, longgar=1, kepala=False):
     """Bungkus ulang terjemahan dialog KAG per kata. Baris yang hanya perintah (@..., *label, ;komentar, tag saja) di
     awal/akhir tetap; perintah di tengah teks tetap di barisnya sendiri di antara kata yang sama (label di tengah: tidak
     diubah). Tag halaman yang sudah ada di tengah teks
     ([p][er], [cm], ...) tetap di tempatnya dan teks sesudahnya dibungkus mulai baris pertama lagi. -> teks baru."""
+    if kepala:
+        return _kag_bungkus_bernama(tl, lebar_em, maks_baris, pisah, tabel, longgar)
     brs = tl.split("\n")
     tetap = [bool(_RE_BARIS_TETAP_KAG.match(_RE_TAG_KAG.sub("", b))) for b in brs]
     isi_i = [i for i, t in enumerate(tetap) if not t]
@@ -1267,13 +1288,14 @@ def kag_bungkus(entries, sumber, pr=None):
         tl = e.get("translation") or ""
         if e.get("kind") == "dialog" and str(e.get("path", "")).startswith("L") and str(e.get("file", "")).lower().endswith(".ks") \
                 and tl.strip() and tl != e["original"]:
-            bk = kag_bungkus_teks(tl, lebar_em, uk[1], pisah, tabel, longgar)
+            kpl = bool(pisah_kepala(e["original"], tl)[0]) and _ada_huruf_kag(tl)
+            bk = kag_bungkus_teks(tl, lebar_em, uk[1], pisah, tabel, longgar, kpl)
             if bk != tl:
                 n += 1
                 if pisah and bk.count(pisah) > tl.count(pisah):
                     n_hal += 1
             # dibungkus di terjemahan_valid SESUDAH diperiksa (tag selain [r] tetap harus sama dengan aslinya)
-            e = dict(e, _kag_bungkus=(lebar_em, uk[1], pisah, tabel, longgar))
+            e = dict(e, _kag_bungkus=(lebar_em, uk[1], pisah, tabel, longgar, kpl))
         out.append(e)
     return out, {"lebar_em": round(lebar_em, 1), "baris": uk[1], "pisah": pisah, "dibungkus": n, "dipecah": n_hal,
                  "font": fnt["nama"] if fnt else None,

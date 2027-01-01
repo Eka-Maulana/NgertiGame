@@ -63,11 +63,11 @@ def lebar_vn(entries, pola):
         return 0
     if mode == "tetap":
         return max(0, int(SET.get("lebar_bungkus", 0) or 0))
-    w = []
+    w, kpl = [], kepala_game(entries)
     for e in entries:
         if e.get("kind") != "dialog":
             continue
-        baris = [b for b in e["original"].split("\n") if b.strip()]
+        baris = [b for b in tanpa_kepala(e["original"], kpl).split("\n") if b.strip()]     # baris nama pendek: bukan acuan lebar
         w += [_lebar_vn(b, pola) for b in baris[:-1]]          # baris terakhir sering pendek: bukan acuan lebar
     if len(w) < 20:
         return 0
@@ -108,6 +108,12 @@ def bungkus_vn_teks(teks, lebar, pola):
     return out
 
 
+def bungkus_vn_dialog(asli, tl, lebar, pola):
+    """bungkus_vn_teks yang membiarkan nama di baris pertama tetap sendirian. -> (teks, baris nama atau '')"""
+    b1, isi = pisah_kepala(asli, tl)
+    return (b1 + "\n" + bungkus_vn_teks(isi, lebar, pola), b1) if b1 else (bungkus_vn_teks(tl, lebar, pola), "")
+
+
 def bungkus_vn(entries, engine):
     """-> (entries, lebar). Salinan entri dialog yang terjemahannya dibungkus; data terjemahan asli tidak diubah."""
     BUNGKUS_VN_INFO.clear()
@@ -123,12 +129,12 @@ def bungkus_vn(entries, engine):
     for e in entries:
         tl = e.get("translation") or ""
         if e.get("kind") == "dialog" and tl.strip() and tl != e["original"]:
-            baru = bungkus_vn_teks(tl, lebar, pola)
+            baru, kpl = bungkus_vn_dialog(e["original"], tl, lebar, pola)
             if baru != tl:
                 e = dict(e, translation=baru)
             if maks and len(baru.split("\n")) > maks:
                 # kode pindah halaman ditambah SESUDAH diperiksa (terjemahan_valid): tidak ada di teks asli
-                e = dict(e, _vn_pecah=(maks, pisah))
+                e = dict(e, _vn_pecah=(maks, pisah, kpl))
                 n_hal += 1
         out.append(e)
     BUNGKUS_VN_INFO.update({"lebar": lebar, "baris": maks, "pisah": pisah, "dipecah": n_hal})

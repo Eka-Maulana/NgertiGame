@@ -358,8 +358,11 @@ def rm2k_cmd_baru(cmds, ganti, enc, pfx, lap, tl_nama=None):
                 out.extend(cmds[i:j])
             else:
                 baris = []
-                for b in tl.split("\n"):
+                kpl, isi = pisah_kepala("\n".join(_rm2k_dek(c[2], enc) for c in cmds[i:j]), tl)
+                for b in isi.split("\n"):
                     baris.extend(bungkus(b, rm2k_lebar(wajah), satukan=False).split("\n") if b.strip() else [""])
+                if kpl:                         # nama di baris pertama diulang di kotak lanjutannya
+                    baris = [x for k in range(0, len(baris), 3) for x in [kpl] + baris[k:k + 3]]
                 for k, b in enumerate(baris):
                     out.append([RM2K_PESAN if k % 4 == 0 else RM2K_PESAN2, ind, _rm2k_enk(b, enc), list(par) if k % 4 == 0 else []])
             i = j

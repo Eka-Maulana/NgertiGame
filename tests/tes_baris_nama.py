@@ -67,6 +67,28 @@ jp = es_dari([(f"ましろ\n{k}時に行くよ。", f"Mashiro\nAku pergi jam {k}
              + [(f"そして\n{k}年が過ぎた。", f"Lalu {k} tahun berlalu.") for k in range(8)] + [("ましろ\nうん。", "Ya.")])
 assert P.rapikan_nama_dan_ekor(jp) == (1, 0) and jp[-1]["translation"] == "Mashiro\nYa.", jp[-1]
 
+# nama yang menyatu dengan ucapan berkutip: suntingan manual / disetujui / aslinya sebaris -> hanya baris barunya yang kembali
+kt = "\"Good at cooking\"... Don't talk as if I'm bad at everything else."
+tk = "'Jago memasak'... Jangan bicara seolah-olah aku payah dalam hal lainnya."
+kasus = [("Mashiro\n" + kt, "Mashiro " + tk, {}, 1), ("Mashiro\n" + kt, "Mashiro " + tk, {"sumber": "manual"}, 1),
+         ("Mashiro\n" + kt, "Mashiro " + tk, {"tanda": "ok"}, 1), ("Mashiro " + kt, "Mashiro " + tk, {}, 1),
+         ("Mashiro\n" + kt + " Mashiro!", "Mashiro " + tk, {}, 1), ("Mashiro\n" + kt, "Mashiro" + tk, {}, 1),
+         ("\\c[2]Mashiro\\c[0] " + kt, "\\c[2]Mashiro\\c[0] " + tk, {}, 1),
+         ("Robert \"The Iron\" Smith is here.", "Robert \"Si Besi\" Smith di sini.", {}, 0),           # julukan, bukan ucapan
+         ("Bridge (closed)", "Jembatan (ditutup)", {}, 0), ("Mashiro\nFine.", "Mashiro baik-baik saja.", {"sumber": "manual"}, 1),
+         ("Mashiro\nFine.", "Aku baik.", {"sumber": "manual"}, 0)]
+es2 = es_dari(dasar + [(o, t) for o, t, _x, _h in kasus])
+for e, k in zip(es2[mulai:], kasus):
+    e.update(k[2])
+P.rapikan_nama_dan_ekor(es2, {"Mashiro"}, [("Mashiro", "Mashiro")])
+for e, (o, t, x, h) in zip(es2[mulai:], kasus):
+    n = e["translation"]
+    assert ("\n" in n) == bool(h) and re.sub(r"\s", "", n) == re.sub(r"\s", "", t) and (h or n == t), (o, x, n)
+    if h:
+        assert P._polos_kepala(P.kotak_dialog(e, n, 40, 4)[0][0]) == "Mashiro", (o, P.kotak_dialog(e, n, 40, 4))
+assert P.rapikan_nama_dan_ekor(es2, {"Mashiro"}, [("Mashiro", "Mashiro")]) == (0, 0)
+assert "prompt(" not in re.search(r"function ubahTeks.*?\n}\n", P.JS_DEBUG_UMUM, re.S).group(0), "Ubah di sini: baris baru harus bisa disimpan"
+
 # ---------- Inject MV: nama tetap di barisnya sendiri dan diulang di kotak lanjutan ----------
 P.rapikan_nama_dan_ekor(es, {"Mashiro"}, [("Mashiro", "Mashiro")])
 P.hitung_lebar(es); P.LEBAR["kotak"] = None
@@ -98,10 +120,11 @@ if shutil.which("node"):
     js = "var lebarUI=function(b){return b.length};\n" + fungsi + """
 var p=%s,e=%s,t=%s,maks=4,k=kepalaDialog(e,t,p),bs=bungkusJs(t.slice(t.indexOf("\\n")+1),30,e,true),o=[];
 for(var j=0;j<bs.length;j+=3) o.push([k].concat(bs.slice(j,j+3)));
-console.log(JSON.stringify([o,kepalaDialog({original:"I think\\nit will rain."},"Kurasa\\nhujan",p),kepalaDialog({original:"\\\\n[1]\\nHi"},"\\\\n[1]\\nHai",p)]));
+console.log(JSON.stringify([o,kepalaDialog({original:"I think\\nit will rain."},"Kurasa\\nhujan",p),kepalaDialog({original:"\\\\n[1]\\nHi"},"\\\\n[1]\\nHai",p),
+kepalaDialog({original:"Mashiro 'Good'... Fine."},"Mashiro\\n'Jago'... Baik.",p),kepalaDialog({original:"Bridge (closed)"},"Jembatan\\n(ditutup)",p)]));
 """ % (json.dumps(info), json.dumps(e), json.dumps("Mashiro\n" + kata))
     h = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
-    assert h == [P.kotak_dialog(e, "Mashiro\n" + kata, 30, 4), "", "\\n[1]"], h
+    assert h == [P.kotak_dialog(e, "Mashiro\n" + kata, 30, 4), "", "\\n[1]", "Mashiro", ""], h
 
 # ---------- mesin non-AI: hanya kalimatnya yang dikirim, nama dipasang lagi ----------
 kirim = []
@@ -170,4 +193,43 @@ with contextlib.redirect_stdout(buf):
 jadi = json.load(open(os.path.join(pr.root, "data", "CommonEvents.json"), encoding="utf-8"))[1]["list"]
 awal = [jadi[i + 1]["parameters"][0] for i, c in enumerate(jadi) if c["code"] == 101]
 assert set(awal) == {"Mashiro", "Robert", "\\n[1]"}, set(awal)
+
+# ---------- bentuk dari laporan pengguna (RPG Maker MZ): kode foto wajah sebelum nama, nama yang jarang muncul, nama dobel ----------
+def dlg_uji(o, t, **k):
+    return dict(P.entri("Map001.json", f"events/1/pages/0/list/{len(es)}/dialogue", o, "dialog"), translation=t, sumber="ai", **k)
+
+
+es = []
+for k in range(60):
+    nm = ("\\F[m1_c]\\n[2]", "\\n[1]", "\\F[ro0s]Robert", "Shopkeeper")[k % 4]
+    es.append(dlg_uji(f"{nm}\nThe market opens at {k} today.\nShall we go?", f"{nm}\nPasar buka jam {k} hari ini.\nAyo ke sana?"))
+n0 = len(es)
+ISI = "'Jago memasak'...\nJangan bicara seolah-olah aku payah dalam hal lainnya."
+es.append(dlg_uji("\\F[m1_c]\\n[2]\n'Good at cooking'...\nDon't say it like I'm bad at everything else.", "\\F[m1_c]\\n[2]\n" + ISI))
+es.append(dlg_uji("Cat\n\\{Meow!!", "Kucing\n\\{Meong!!"))
+es.append(dlg_uji("Fortune-Teller Hin=Tman\nAllow me to help you today.", "Peramal Hin=Tman\nIzinkan aku membantumu hari ini."))
+es.append(dlg_uji("\\n[2]'s Voice\nIs anybody there?", "Suara \\n[2]\nApa ada orang di sana?"))
+es.append(dlg_uji("Shopkeeper\nWelcome to my store!", "Pemilik Toko\nSelamat datang di tokoku!"))
+es.append(dlg_uji("Shopkeeper\nWe sell herbs.", "Shopkeeper\nPemilik Toko\nKami menjual jamu.", riwayat=[{"t": "Pemilik Toko\nKami menjual jamu.", "s": "ai"}]))
+es.append(dlg_uji("The rain stopped\nbefore the evening came.", "Hujan berhenti\nsebelum malam tiba."))
+es.append(dlg_uji("First Trip +1\nYou went to the sea.", "Perjalanan Pertama +1\nKamu pergi ke laut."))
+for putaran in range(3):                                       # berulang kali: hasilnya harus tetap sama
+    P.rapikan_nama_dan_ekor(es, {"Shopkeeper"}, [])
+    awal = [P.kotak_dialog(e, e["translation"], 50, 4)[0][0] for e in es]
+    assert awal[:n0] == ["\\F[m1_c]\\n[2]", "\\n[1]", "\\F[ro0s]Robert", "Shopkeeper"] * 15, awal[:8]
+    assert awal[n0:n0 + 6] == ["\\F[m1_c]\\n[2]", "Kucing", "Peramal Hin=Tman", "Suara \\n[2]", "Pemilik Toko", "Pemilik Toko"], awal[n0:]
+    assert awal[n0 + 6:] == ["Hujan berhenti sebelum malam tiba.", "Perjalanan Pertama +1 Kamu pergi ke laut."], awal[n0 + 6:]
+    assert es[n0 + 5]["translation"] == "Pemilik Toko\nKami menjual jamu.", es[n0 + 5]
+assert P.kotak_dialog(es[n0], es[n0]["translation"], 50, 4) == [["\\F[m1_c]\\n[2]", "'Jago memasak'... Jangan bicara seolah-olah aku", "payah dalam hal lainnya."]]
+assert P.pulihkan_kepala("{1}{2}\nHello there.", "{1}{2} Halo.", "\\n[2]") == "{1}{2}\nHalo."      # bentuk bertoken saat dikirim ke AI
+if shutil.which("node"):
+    html = open(os.path.join(AKAR, "editor.html"), encoding="utf-8").read()
+    ptg = lambda a, b: html[html.index(a):html.index(b)]
+    open(os.path.join(R, "kp.js"), "w", encoding="utf-8").write("\n".join([
+        ptg("var POLA={", "function kodeDari"), ptg("var RE_LEBAR=", "function uiPanjang"), ptg("function esc(s)", "function escRe"),
+        ptg("// ---- pratinjau kotak dialog:", "function pratinjau()"),
+        "var k=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));console.log(JSON.stringify(k.es.map(function(e){return kepalaDialog(e,e.translation,{kepala:k.k})})))"]))
+    json.dump({"es": es, "k": sorted(P.KEPALA["nama"])}, open(os.path.join(R, "kp.json"), "w"))
+    r = subprocess.run(["node", os.path.join(R, "kp.js"), os.path.join(R, "kp.json")], capture_output=True, text=True, check=True)
+    assert json.loads(r.stdout) == [P.pisah_kepala(e["original"], e["translation"])[0] for e in es], r.stdout[-400:]
 print("LULUS")

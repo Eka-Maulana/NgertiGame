@@ -42,7 +42,7 @@ def _dialog_kotak(e):
 def ukur_kotak(entries, pola):
     """Ukuran kotak dari dialog asli -> {"lebar": kolom per baris (0 bila game tidak memindah baris sendiri),
     "baris": baris per halaman, "kap": isi satu halaman dalam kolom} atau None bila contoh kurang dari 30."""
-    lebar, tinggi, isi = [], [], []
+    lebar, tinggi, isi, kpl = [], [], [], kepala_game(entries)
     for e in entries:
         if not _dialog_kotak(e):
             continue
@@ -51,7 +51,7 @@ def ukur_kotak(entries, pola):
             continue
         tinggi.append(len(brs))
         isi.append(sum(kolom_tampil(b, pola) for b in brs))
-        lebar += [kolom_tampil(b, pola) for b in brs[:-1]]          # baris terakhir sering pendek
+        lebar += [kolom_tampil(b, pola) for b in [b for b in tanpa_kepala(e["original"], kpl).split("\n") if b.strip()][:-1]]   # baris terakhir sering pendek
     if len(isi) < 30:
         return None
     isi.sort()
@@ -92,7 +92,7 @@ def daftar_meluber(engine, entries, uk=None, pola=None):
         if not _dialog_kotak(e) or not tl.strip() or tl == e["original"]:
             continue
         if uk["lebar"] and engine in VN_ENGINE and engine not in VN_TANPA_BUNGKUS:
-            n = len([b for b in bungkus_vn_teks(tl, uk["lebar"], pola).split("\n") if b.strip()])
+            n = len([b for b in bungkus_vn_dialog(e["original"], tl, uk["lebar"], pola)[0].split("\n") if b.strip()])
             if n > uk["baris"]:
                 out[i] = (n, uk["baris"], "baris")
             continue
@@ -167,8 +167,13 @@ def lebar_baris_vn(entries, pola):
     return lebar, max(2, tinggi[min(len(tinggi) - 1, int(len(tinggi) * 0.98))])
 
 
-def vn_pecah_halaman(tl, maks_baris, pisah):
-    """Baris lebih dari maks_baris -> halaman baru: kode pisah ditaruh di ujung baris terakhir tiap halaman."""
+def vn_pecah_halaman(tl, maks_baris, pisah, kepala=""):
+    """Baris lebih dari maks_baris -> halaman baru: kode pisah ditaruh di ujung baris terakhir tiap halaman.
+    kepala: nama di baris pertama, diulang di halaman lanjutannya."""
+    if kepala and maks_baris > 1 and pisah and tl.startswith(kepala + "\n") and tl.count("\n") >= maks_baris:
+        isi = vn_pecah_halaman(tl[len(kepala) + 1:], maks_baris - 1, pisah).split("\n")
+        n = maks_baris - 1
+        return "\n".join(b for k in range(0, len(isi), n) for b in [kepala] + isi[k:k + n])
     brs = tl.split("\n")
     if not maks_baris or not pisah or len(brs) <= maks_baris:
         return tl

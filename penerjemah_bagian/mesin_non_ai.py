@@ -479,14 +479,15 @@ def terjemah_mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jeni
     jenis: daftar kind per teks (opsional) untuk merapikan menu/item pendek."""
     kpl = {k: n for k, t in enumerate(teks_list) for n in [kepala_dialog(t)] if n}        # nama di baris pertama: hanya kalimatnya yang dikirim
     if kpl:
-        potong = [t.split("\n", 1)[1] if k in kpl else t for k, t in enumerate(teks_list)]
+        potong = [lepas_baris_kode(t)[1].split("\n", 1)[1] if k in kpl else t for k, t in enumerate(teks_list)]
         return [(_pasang_kepala(teks_list[k], t, kpl[k]), ok) if k in kpl else (t, ok)
                 for k, (t, ok) in enumerate(_mesin_teks(potong, pola, mesin, ist, sumber, jenis, konteks))]
     return _mesin_teks(teks_list, pola, mesin, ist, sumber, jenis, konteks)
 
 
 def _pasang_kepala(asli, tl, nama):
-    return asli.split("\n", 1)[0].replace(nama, KEPALA["tl"].get(nama) or nama, 1) + "\n" + tl if (tl or "").strip() else tl
+    awal, asli = lepas_baris_kode(asli)
+    return awal + asli.split("\n", 1)[0].replace(nama, KEPALA["tl"].get(nama) or nama, 1) + "\n" + tl if (tl or "").strip() else tl
 
 
 def _mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jenis=None, konteks=""):

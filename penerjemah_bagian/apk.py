@@ -2046,8 +2046,14 @@ window.addEventListener("error",function(ev){galat((ev.message||"Error")+(ev.fil
 window.addEventListener("unhandledrejection",function(ev){var r=ev.reason;galat(String(r&&r.stack||r))});
 function catat(t,i){t=String(t||"");if(!t.trim()) return;if(i==null) i=cari(t);var o={t:t,i:i};D.terakhir=o;
   var a=D.log[D.log.length-1];if(a&&a.t===t) return;D.log.push(o);if(D.log.length>80) D.log.shift()}
-function ubahTeks(o,cb){var baru=prompt("Ubah terjemahan ini. Perubahan masuk ke editor; berlaku di game setelah Masukkan ke game lagi.",o.t);
-  if(baru!=null&&baru!==o.t){try{OCTUJI.ubah(JSON.stringify({lama:o.t,baru:baru}));if(cb) cb(baru)}catch(e){alert("Tidak bisa menyimpan: "+e)}}}
+/* kotak isian beberapa baris: prompt() hanya satu baris, jadi nama di baris pertama menyatu dengan kalimatnya */
+function ubahTeks(o,cb){
+  var isi=el("div",""),t=el("textarea","width:100%;box-sizing:border-box;min-height:110px;padding:9px;border-radius:9px;border:0;font:15px/1.4 sans-serif;color:#111;background:#fff");
+  t.value=o.t;isi.appendChild(t);
+  isi.appendChild(el("div","color:#cdd6f4;margin-top:6px;font-size:12.5px","Perubahan masuk ke editor; berlaku di game setelah Masukkan ke game lagi."));
+  kotak("✏️ Ubah terjemahan",isi,[["Simpan",function(){var baru=t.value;
+    if(baru.trim()&&baru!==o.t){try{OCTUJI.ubah(JSON.stringify({lama:o.t,baru:baru}));if(cb) cb(baru)}catch(e){alert("Tidak bisa menyimpan: "+e);return false}}},"#2f8f5b"],["Batal",function(){},"#555"]]);
+}
 function bukaBaris(o){
   var isi=el("div","");isi.appendChild(el("div","white-space:pre-wrap;padding:8px;background:#2a3348;border-radius:9px",esc(o.t)));
   if(o.i<0) isi.appendChild(el("div","color:#cdd6f4;margin-top:8px","Teks ini tidak ditemukan di hasil ekstrak (dibuat plugin/kode game). Kalau masih bahasa asli, teks ini dicatat sebagai teks lolos."));
