@@ -80,7 +80,7 @@ def gm_layak(t):
     return bool(re.search(r"\s|[.!?…,:]$|[.!?]\s", s))
 
 
-KODE_GM_LONGGAR = re.compile(r"\^\d|\\[A-Za-z]\d?|/%+$|%%$|/$|</?[A-Za-z][^<>\n]{0,40}>|@[A-Za-z]\d?|" + KODE_GM.pattern)
+KODE_GM_LONGGAR = re.compile(r"\^\d|\\[A-Za-z]\d?|/%+$|%%$|/$|" + tag_sudut(r"/?[A-Za-z][^<>\n]{0,40}") + r"|@[A-Za-z]\d?|" + KODE_GM.pattern)
 
 
 def kode_gm():

@@ -303,7 +303,7 @@ def _periksa_latar(pr, es, pola, hasil, ist):
     threading.Thread(target=kerja, daemon=True, name="periksa").start()
 
 
-RAPI_VERSI = 1          # naikkan bila ada perbaikan otomatis baru untuk terjemahan buatan versi lama
+RAPI_VERSI = 2          # naikkan bila ada perbaikan otomatis baru untuk terjemahan buatan versi lama
 
 
 def _file_rapi(pr):
@@ -321,6 +321,58 @@ def rapikan_kurung_semua(es):
                 e["translation"] = b
                 n += 1
     return n
+
+
+_RE_SUDUT_GANDA = re.compile(r"<<(?![a-z_/][^<>\n]*[\"$=])[A-Za-z][^<>\n]{0,62}>>")
+_RE_SALAH_TAG = re.compile(r"<<[A-Za-z/]|[\[{]\s*[IiBbUuSs]\s+[^\]}=]*[\]}]")
+
+
+def _kalimat_terkunci(o, t, pola):
+    """Kalimat <<...>> yang dulu dikunci sebagai tag, sehingga terbawa utuh ke terjemahan. <<Rem>> (satu kata) bukan."""
+    for m in _RE_SUDUT_GANDA.finditer(o):
+        x = m.group(0)
+        if x in t and re.search(r"[A-Za-z]\W*\s+\W*[A-Za-z]|[.!?~…]>>$", x) and not pola.search(x):
+            return True
+    return False
+
+
+def buka_kurung_sudut(es, pola):
+    """Akibat <<...>> yang dulu disangka tag: kalimat yang isinya terkunci dikosongkan supaya ikut Terjemahkan, dan kalimat
+    yang dikembalikan ke bahasa asli oleh jaga otomatis dibuka (terjemahan lamanya dipakai lagi bila tercatat di riwayat).
+    -> (jumlah yang perlu diterjemahkan, jumlah yang pulih tanpa AI)"""
+    ulang = pulih = 0
+    for e in es:
+        o, t = e.get("original") or "", e.get("translation") or ""
+        if e.get("aman_asli") in ("kode", "tag_timpang") and e.get("tanda") == "kunci" and _RE_SALAH_TAG.search(o):
+            e.pop("aman_asli")
+            e.pop("tanda")
+            for r in e.get("riwayat") or []:
+                x = r.get("t") if isinstance(r, dict) else ""
+                if x and x != o and tag_sama(o, x, pola) and not cek_ketat(o, x) and not _kalimat_terkunci(o, x, pola) \
+                        and not penolakan_ai(x, o):
+                    e["translation"] = x
+                    if r.get("s"):
+                        e["sumber"] = r["s"]
+                    pulih += 1
+                    break
+            else:
+                e["translation"] = ""
+                _lepas_meta(e)
+                ulang += 1
+            e.pop("salin_ai", None)
+        elif "<<" in t and e.get("sumber") != "manual" and not e.get("tanda") and not e.get("lain") \
+                and not e.get("dilewati") and _kalimat_terkunci(o, t, pola):
+            e["translation"] = ""
+            catat_riwayat(e, t, e.get("sumber") or "")
+            _lepas_meta(e)
+            e.pop("salin_ai", None)
+            ulang += 1
+    return ulang, pulih
+
+
+def _tutup_rapi(d, tolak):
+    """Kartu yang sudah ditutup tetap tertutup bila perapian versi baru tidak menemukan hal baru."""
+    return bool(d.get("tutup")) and tolak <= (d.get("tolak") or 0)
 
 
 def hitung_penolakan(es):
@@ -351,16 +403,20 @@ def rapikan_terjemahan_lama(pr, paksa=False):
         return None
     es = data["entries"]
     n_k = rapikan_kurung_semua(es)
-    if n_k:
+    n_s, n_p = buka_kurung_sudut(es, pola_engine(pr)) if pr.engine != "TWINE" else (0, 0)
+    if n_k or n_s or n_p:
         simpan_teks(pr, data)
     try:
         ring = bersihkan_ringkasan_tolak(pr)
     except Exception:
         ring = False
     n_t = hitung_penolakan(es)
-    d = {"versi": RAPI_VERSI, "kurung": n_k, "tolak": n_t, "ringkasan": bool(ring), "tutup": False,
+    d = {"versi": RAPI_VERSI, "kurung": n_k, "tolak": n_t, "ringkasan": bool(ring), "tutup": _tutup_rapi(d, n_t),
+         "sudut": n_s, "sudut_pulih": n_p,
          "waktu": time.strftime("%Y-%m-%d %H:%M")}
     simpan_json(f, d)
+    if n_s or n_p:
+        print(f"[Rapikan] Kalimat <<...>> yang dulu disangka tag: {n_s} perlu diterjemahkan, {n_p} terjemahannya dipulihkan.")
     if n_k or n_t or ring:
         print(f"[Rapikan] Terjemahan lama: {n_k} kurung/kutip dipulihkan"
               + (", ringkasan cerita berisi penolakan AI dibersihkan" if ring else "")

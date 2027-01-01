@@ -6,7 +6,7 @@
 # NOMOR -> panjang bebas. Byte 0xA0.. dipakai game sebagai glif (　。「」、…をぁ…ん゛゜). "<r>" = baris baru.
 # Arsip: indeks u32 di-XOR aliran kunci; isi "acp" = LZW (9..24 bit, MSB). Inject: data baru (LZW literal)
 # ditambahkan di ujung arsip, entri indeks dienkripsi ulang dengan aliran kunci yang sama.
-KODE_ESCUDE = re.compile(r"<[^<>\n]{1,20}>")
+KODE_ESCUDE = re.compile(tag_sudut(r"[^<>\n]{1,20}"))
 _ESC_KANA = "！？　。「」、…をぁぃぅぇぉゃゅょっーあいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん゛゜"
 _ESC_MAJU = {0xA0 + i - 2: _ESC_KANA[i] for i in range(2, len(_ESC_KANA))}
 _ESC_BALIK = {v: k for k, v in _ESC_MAJU.items()}

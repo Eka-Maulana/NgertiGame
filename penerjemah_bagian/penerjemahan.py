@@ -28,7 +28,7 @@ _EN = set("the and is are you to of in that it for on with as this was i we be h
 
 def terlihat_inggris(teks):
     """True bila teks (di luar kode) tampak berbahasa Inggris: >= 5 kata dan >= 35% kata umum Inggris."""
-    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
+    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|" + TAG_BUANG + r"|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
     kata = re.findall(r"[a-z']+", t.lower())
     return len(kata) >= 5 and sum(w in _EN for w in kata) / len(kata) >= 0.35
 
@@ -41,7 +41,7 @@ _ID = set("yang dan aku kamu tidak ini itu di ke dari dengan untuk apa ada sudah
 
 def terlihat_indonesia(teks):
     """True bila teks (di luar kode) tampak berbahasa Indonesia: >= 4 kata dan >= 30% kata umum Indonesia."""
-    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
+    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|" + TAG_BUANG + r"|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
     kata = re.findall(r"[a-z']+", t.lower())
     return len(kata) >= 4 and sum(w in _ID for w in kata) / len(kata) >= 0.30
 
@@ -115,7 +115,7 @@ def bahasa_asing_latin(tl, asli=""):
     """Tujuan Indonesia/Inggris tapi hasilnya kalimat Spanyol (bahasa Latin lain) yang bukan salinan asli."""
     import difflib
     # nama tokoh (pinyin "Su Wan", "Zhao Gongzi"), isi kurung nama 【…】 dan kode tidak ikut dinilai
-    t = re.sub(r"【[^】]*】|\[[^\]]*\]|\\\w+(?:\[[^\]]*\])?|<[^>]*>|\{\d+\}", " ", tl or "")
+    t = re.sub(r"【[^】]*】|\[[^\]]*\]|\\\w+(?:\[[^\]]*\])?|" + TAG_BUANG_SEMUA + r"|\{\d+\}", " ", tl or "")
     t = re.sub(r"(?<![.!?¡¿]\s)(?<!^)\b[A-ZÁÉÍÓÚÑ][\w'’-]*", " ", t.strip())
     kata = [k.lower() for k in _RE_KATA_LATIN.findall(t)]
     if len(kata) < 2 or deteksi_bahasa_teks(tl) != "Spanyol":
@@ -132,7 +132,7 @@ def bukan_aksara_tujuan(tl, asli=""):
     tidak dibawa dari aslinya sebagai nama/kode -> bukan terjemahan."""
     t = tl or ""
     if not re.fullmatch(r"\s*\[[^\]]*\]\s*", t):       # "[Содержимое скрыто: …]" utuh: isinya dicek, bukan kode
-        t = re.sub(r"\{\d+\}|\[[\w./\\:=#-]*\]|<[^>]*>|\\\w+(?:\[[^\]]*\])?", " ", t)
+        t = re.sub(r"\{\d+\}|\[[\w./\\:=#-]*\]|" + TAG_BUANG_SEMUA + r"|\\\w+(?:\[[^\]]*\])?", " ", t)
     import difflib
     huruf = _RE_INTI_CJK.findall(t) + AKSARA_LAIN.findall(t)
     latin = sum(map(len, _RE_KATA_LATIN.findall(t)))
@@ -197,7 +197,7 @@ def deteksi_bahasa_teks(teks):
     """Perkiraan bahasa satu teks: Jepang | Korea | Mandarin | Inggris | Spanyol | lain (aksara non-Latin lain)
     | ? (tak jelas, mis. kata tunggal). Huruf Han tanpa kana dianggap Jepang, kecuali memakai bentuk sederhana khas
     Mandarin atau bahasa sumber di Pengaturan memang Mandarin."""
-    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
+    t = re.sub(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|" + TAG_BUANG + r"|[<>]|\{\d+\}", " ", RE_NAMA_KOTAK.sub(r" \1 ", teks))
     if _latin_dominan(t):
         # rilis Inggris dari game Jepang: kurung 「」, tanda panjang ー, atau satu istilah katakana di kalimat Inggris
         # dulu membuat seluruh kalimat dianggap Jepang (lalu ditandai 'bahasa lain' bila bahasa sumber Inggris)
@@ -701,7 +701,7 @@ def buang_gema(ori, tl):
 def _inti_teks(t, pola=None):
     """Huruf & angka saja (tanpa tag, [variabel], {kode}, tanda baca, spasi), huruf kecil: untuk membandingkan isi."""
     t = pola.sub(" ", t) if pola is not None else t
-    t = re.sub(r"\{[^{}]*\}|\[[^\[\]]*\]|<[^<>]*>", " ", t)
+    t = re.sub(r"\{[^{}]*\}|\[[^\[\]]*\]|" + TAG_BUANG_SEMUA, " ", t)
     return re.sub(r"[\W_]+", "", t).lower()
 
 

@@ -50,6 +50,8 @@ if jalan("tes_apk_stabil.py", os.path.join(kerja, "_apk_stabil"))[0]:
     sys.exit("GAGAL: tes_apk_stabil")
 if jalan("tes_kompres.py", os.path.join(kerja, "_kompres"))[0]:
     sys.exit("GAGAL: tes_kompres")
+if jalan("tes_kurung_sudut.py", os.path.join(kerja, "_kurung_sudut"))[0]:
+    sys.exit("GAGAL: tes_kurung_sudut")
 if jalan("tes_porting_asli.py", os.path.join(kerja, "_porting_asli"))[0]:
     sys.exit("GAGAL: tes_porting_asli")
 if jalan("tes_godot_pck_tambahan.py", os.path.join(kerja, "_godot_pck"))[0]:

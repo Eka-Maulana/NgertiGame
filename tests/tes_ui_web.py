@@ -20,6 +20,12 @@ assert "function dialog(" in kode and "const tanya=" in kode and "const kabar=" 
 assert 'id="dlg" role="alertdialog"' in html
 assert "if(dlgTerbuka())" in kode, "tombol kembali Android harus menutup dialog"
 print("  ok: alert/confirm diganti dialog bertema; tombol kembali menutupnya")
+# WebView lama: color-mix(var()) membatalkan seluruh deklarasi walau ada cadangan di depannya (latar menu bawah pernah kosong)
+luar = re.sub(r"@supports \(color:color-mix.*", "", html)
+assert "color-mix(" not in luar, "color-mix hanya boleh di dalam @supports"
+assert "nav#nav{background:var(--pn);" in html
+print("  ok: latar menu bawah tetap ada di WebView lama")
+assert 'if(y>48) bk.add("gulir");else if(y<3) bk.remove("gulir")' in html, "judul layar: dua batas guliran supaya tidak bergetar"
 # Cek mutu: hasil Terjemahkan ulang tampil dulu (sebelum -> sesudah, termasuk yang tidak berubah), bisa dikembalikan
 assert 'id="mUlang"' in kode and 'oct("mutu_ulang_tutup",[S.game])' in kode and 'oct("mutu_ulang_lama",[S.game,x.id])' in kode
 api = open(os.path.join(AKAR, "android", "app", "src", "main", "python", "app_api.py"), encoding="utf-8").read()

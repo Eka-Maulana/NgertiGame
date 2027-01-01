@@ -149,7 +149,8 @@ def rapikan_lama_latar(pr, boleh=lambda: True):
         return d
     if not ada_teks(pr) or not os.path.exists(pr.file_indeks) or _ada_jurnal(pr):
         return None
-    n_k = n_t = 0
+    n_k = n_t = n_s = n_p = 0
+    pola = pola_engine(pr)
     for full, m, u in _berkas_teks(pr).values():
         if not boleh():
             return None
@@ -159,11 +160,12 @@ def rapikan_lama_latar(pr, boleh=lambda: True):
         except (OSError, ValueError, AttributeError, TypeError):
             continue
         n = rapikan_kurung_semua(es)
-        if n:
+        s, p = buka_kurung_sudut(es, pola) if pr.engine != "TWINE" else (0, 0)
+        if n or s or p:
             if _tanda_file(full) != (m, u) or _ada_jurnal(pr) or not boleh():
                 return None
             _tulis_bagian_teks(full, isi)
-            n_k += n
+            n_k, n_s, n_p = n_k + n, n_s + s, n_p + p
         n_t += hitung_penolakan(es)
         time.sleep(0)                                # beri giliran tampilan
     try:
@@ -172,7 +174,8 @@ def rapikan_lama_latar(pr, boleh=lambda: True):
         ring = False
     if not boleh() or not os.path.exists(pr.file_indeks):      # gamenya dihapus selagi dirapikan
         return None
-    d = {"versi": RAPI_VERSI, "kurung": n_k, "tolak": n_t, "ringkasan": bool(ring), "tutup": False,
+    d = {"versi": RAPI_VERSI, "kurung": n_k, "tolak": n_t, "ringkasan": bool(ring), "tutup": _tutup_rapi(d, n_t),
+         "sudut": n_s, "sudut_pulih": n_p,
          "waktu": time.strftime("%Y-%m-%d %H:%M")}
     simpan_json(f, d)
     return d

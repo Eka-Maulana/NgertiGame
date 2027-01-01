@@ -146,7 +146,7 @@ _HURUF_KHAS = (("Vietnam", re.compile("[ạảấầẩẫậắằẳẵặẹ�
                ("Portugis", re.compile("[ãõ]|ç[ãõ]")), ("Spanyol", re.compile("[¿¡ñ]")),
                ("lain", re.compile("[ąćęłńśźżğışřěůčďťňőűșț]")))
 _RE_KATA_BARIS = re.compile(r"[A-Za-zÀ-ɏḀ-ỿ]+(?:['’][A-Za-zÀ-ɏ]+)*")
-_RE_KODE_BARIS = re.compile(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|<[A-Za-z/!][^>]*>|[<>]|\{\d+\}|%\d+|%[sd]")
+_RE_KODE_BARIS = re.compile(r"\[[^\]]*\]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+|\\.|" + TAG_BUANG + r"|[<>]|\{\d+\}|%\d+|%[sd]")
 _RE_AKHIR_EN = re.compile(r"(?:n't|'s|'re|'ll|'ve|'m|'d|in')$")
 _RE_ELISI = re.compile(r"^(?:l|d|j|n|c|s|qu|m|t|dell|all|nell|un|dall|sull)'")
 _LATIN_SUMBER = ("Inggris", "Spanyol", "Indonesia")

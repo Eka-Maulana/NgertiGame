@@ -9,7 +9,7 @@
 # ==========================================================
 KODE_NSCRIPTER = re.compile(r"!s\d+|!sd|!w\d+|!d\d+|#[0-9A-Fa-f]{6}|[@\\]|[%$](?:\d+|[A-Za-z_]\w*)|/$", re.M)
 KODE_ARTEMIS = re.compile(r"<#\d+>")
-KODE_BGI = re.compile(r"<[^<>\n]{1,40}>|\\[nrt]")
+KODE_BGI = re.compile(tag_sudut(r"[^<>\n]{1,40}") + r"|\\[nrt]")
 
 
 RE_UCAPAN_LATIN = re.compile(r"""["“].*[A-Za-z\u00c0-\u024f\u0400-\u04ff].*[.!?…,~-]["”]|[A-Z\u00c0-\u00de\u0410-\u042f][\w'’-]*(?:[?!]+|\.{3}|…)""", re.S)

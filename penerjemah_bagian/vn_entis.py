@@ -5,7 +5,7 @@
 # "Entis\x1a" + "Cotopha Image file"; rekaman [id 8 byte][u64 panjang][isi]. String tampilan ada di seksi
 # "conststr" (u32 n; tiap entri u32 panjang + UTF-16LE + u32 jumlah rujukan + rujukan). Kode memakai NOMOR
 # string -> panjang bebas; hanya seksi conststr yang ditulis ulang.
-KODE_ENTIS = re.compile(r"\\[A-Za-z]|<[^<>\n]{1,20}>")
+KODE_ENTIS = re.compile(r"\\[A-Za-z]|" + tag_sudut(r"[^<>\n]{1,20}"))
 
 
 def csx_rekaman(d):

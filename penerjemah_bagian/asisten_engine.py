@@ -77,7 +77,7 @@ _KUNCI_TAMPIL = KUNCI_TEKS | {
     "objective", "objectives", "reward_text", "rumor", "letter", "diary", "narrate", "narrator", "monolog", "monologue"}
 _KUNCI_ORANG = KUNCI_NAMA | {"nama", "namae", "jname", "speakername"}
 _RE_KODE_TEKS = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\[/?[A-Za-z_#][^\[\]\n]{0,60}\]|\{[^{}\n]{0,40}\}|"
-                           r"</?[A-Za-z][^<>\n]{0,60}>|%\d+\$?[sd]?|%[sd]|&\w+;|\$\{[^{}\n]*\}|<#\d+>|\\[nrt]")
+                           + tag_sudut(r"/?[A-Za-z][^<>\n]{0,60}") + r"|%\d+\$?[sd]?|%[sd]|&\w+;|\$\{[^{}\n]*\}|<#\d+>|\\[nrt]")
 _RE_CJK_AS = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff66-\uff9d]")
 _RE_TANDA_AS = re.compile(r"[。！？!?…、，,「」『』♪～]|\.(?:\s|$|[\"'”’)])")
 _RE_KATA_AS = re.compile(r"[^\W\d_]{1,}(?:['’\-][^\W\d_]+)*")

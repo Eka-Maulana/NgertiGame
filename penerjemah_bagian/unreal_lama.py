@@ -10,7 +10,7 @@
 _UE3_BUDAYA = {"int": "en", "jpn": "ja", "kor": "ko", "chn": "zh", "cht": "zh", "chi": "zh", "esn": "es", "esm": "es", "rus": "ru", "fra": "fr", "deu": "de",
                "ita": "it", "pol": "pl", "cze": "cs", "hun": "hu", "por": "pt", "ptb": "pt", "tur": "tr", "det": "de", "est": "es", "frt": "fr", "itt": "it"}
 _RE_UE3_BERKAS = re.compile(r"(?i)(?:(?:^|/)localization/(?P<a>\w{3})/[^/]+\.(?P=a)|(?:^|/)system/[^/]+\.(?P<b>" + "|".join(_UE3_BUDAYA) + r")|(?:^|/)coalesced_(?P<c>\w{3})\.bin)$")
-KODE_UE3 = re.compile(r"`(?:\{[^{}`\n]*\}|[A-Za-z~])|%[A-Za-z%]|<[A-Za-z/][^<>\n]*>|\\[nrt\"'\\]")
+KODE_UE3 = re.compile(r"`(?:\{[^{}`\n]*\}|[A-Za-z~])|%[A-Za-z%]|" + tag_sudut(r"[A-Za-z/][^<>\n]*") + r"|\\[nrt\"'\\]")
 _RE_UE3_KUNCI = re.compile(r"(?i)(?:file|path|package|class|url|sound|cue|image|texture|icon|font|name_?internal|tag|config|command|bind|key(?:name)?|sort\w*)(?:\[\d+\])?$")
 
 

@@ -458,7 +458,7 @@ def daftar(segar=True):
 
 
 def _daftar():
-    games, lain, sudah = [], [], set()
+    games, lain, sudah, lepas = [], [], set(), []
 
     def kunci(p):
         return os.path.normcase(os.path.realpath(p))
@@ -468,12 +468,16 @@ def _daftar():
         if d:
             games.append(_info_game(p, d))
             sudah.add(kunci(p))
+            if os.path.dirname(p) != P.DIR_GAME:
+                lepas.append(nama)
             continue
         dalam = _cari_game_dalam(p)
         if dalam:
             for q in dalam:
                 games.append(_info_game(q, P.deteksi_game(q), "ditemukan di " + os.path.relpath(q, _ROOT)))
                 sudah.add(kunci(q))
+            if os.path.dirname(p) != P.DIR_GAME:
+                lepas.append(nama)
             continue
         try:
             isi = [x for x in os.listdir(p) if not x.startswith(".")]
@@ -493,11 +497,21 @@ def _daftar():
     apks = [{"nama": os.path.basename(a), "path": a, "ukuran": P.fmt_ukuran(os.path.getsize(a))}
             for a in P.daftar_apk() if kunci(P.folder_untuk_apk(a)) not in sudah]
     hasil = {"games": games, "lain": lain, "apks": apks, "root": _ROOT, "dir_game": P.DIR_GAME,
-             "pindah": P.peta_pindah_game()}
+             "pindah": P.peta_pindah_game(), "lepas": lepas}
     if _PINDAH_GAME and _PINDAH_GAME.get("pindah"):
         hasil["info_pindah"] = {"jumlah": len(_PINDAH_GAME["pindah"]), "dibiarkan": len(_PINDAH_GAME["dibiarkan"]),
                                 "log": os.path.relpath(P.LOG_PINDAH_GAME, _ROOT)}
     return hasil
+
+
+def rapikan_folder_game():
+    """Game yang masih lepas di folder kerja (disalin sesudah pemindahan pertama) dipindah ke _game/ atas permintaan pengguna.
+    -> {"jumlah", "dibiarkan": [[nama, alasan]], "log"}"""
+    if _proses_jalan():
+        raise RuntimeError("Masih ada proses yang berjalan. Tunggu selesai, lalu coba lagi.")
+    h = P.pindahkan_game_lama(paksa=True, nama_saja=set(_daftar()["lepas"]))
+    daftar_basi()
+    return {"jumlah": len(h["pindah"]), "dibiarkan": [list(x) for x in h["dibiarkan"]], "log": os.path.relpath(P.LOG_PINDAH_GAME, _ROOT)}
 
 
 def jelajah(path=""):
@@ -740,13 +754,15 @@ def _rapi_lama(pr):
     except Exception:
         P.catat_galat_diam()
         return None
-    if not d or d.get("tutup") or not (d.get("tolak") or 0) > 0:
+    if d and d.get("tutup"):
+        d = {**d, "tolak": 0}
+    if not d or not ((d.get("tolak") or 0) > 0 or (d.get("sudut") or 0) > 0):
         return None
-    return {"tolak": int(d.get("tolak") or 0), "kurung": int(d.get("kurung") or 0), "ringkasan": bool(d.get("ringkasan"))}
+    return {"sudut": int(d.get("sudut") or 0), "sudut_pulih": int(d.get("sudut_pulih") or 0), "tolak": int(d.get("tolak") or 0), "kurung": int(d.get("kurung") or 0), "ringkasan": bool(d.get("ringkasan"))}
 
 
-def rapi_lama_tutup(folder):
-    P.catat_rapi_lama(_pr_data(folder), tutup=True)
+def rapi_lama_tutup(folder, sudut=False):
+    P.catat_rapi_lama(_pr_data(folder), **({"sudut": 0} if sudut else {"tutup": True}))
     return True
 
 
@@ -3528,7 +3544,7 @@ def alat_laporan_salin(path):
     return P._baca(path, encoding="utf-8")
 
 
-_BOLEH_LATAR = ("status", "banyak", "mutu_terakhir", "rilis_terbaru", "peringkat_pengecek", "asisten_daftar", "asisten_baca", "asisten_hapus", "asisten_resep_batal", "core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "kunci_daftar", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "mutu_simpan", "mutu_benar", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+_BOLEH_LATAR = ("status", "rapikan_folder_game", "banyak", "mutu_terakhir", "rilis_terbaru", "peringkat_pengecek", "asisten_daftar", "asisten_baca", "asisten_hapus", "asisten_resep_batal", "core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "kunci_daftar", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "mutu_simpan", "mutu_benar", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
@@ -3841,6 +3857,7 @@ _BOLEH.update(alat_jelajah=alat_jelajah, alat_periksa=alat_periksa, alat_uji_for
               alat_bandingkan=alat_bandingkan, alat_hex=alat_hex, alat_hex_cari=alat_hex_cari, alat_laporan_salin=alat_laporan_salin)
 _BOLEH.update(terhenti=terhenti, terhenti_akhir=terhenti_akhir, terhenti_lupakan=terhenti_lupakan)  # kartu Lanjutkan/Ulangi
 _BOLEH.update(kompres_kira=kompres_kira, kompres_cukup=kompres_cukup)
+_BOLEH.update(rapikan_folder_game=rapikan_folder_game)  # Pengaturan > Folder
 _BOLEH.update(rapi_lama_tutup=rapi_lama_tutup)  # kartu "kalimat berisi penolakan AI" (terjemahan versi lama)
 
 

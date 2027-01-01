@@ -158,6 +158,34 @@ if node:
     assert "sesuaikanPindah(d.pindah)" in html
     print("  ok: tampilan menyesuaikan path game terakhir & riwayat dibuka")
 
+# ---- Pengaturan > Folder: game yang disalin belakangan dirapikan ke _game/ atas permintaan ----
+game_mv(os.path.join(R, "Bungkusan", "GameDalam"))                       # game di subfolder ikut dengan folder luarnya
+os.makedirs(os.path.join(R, "_kerja", "Salinan2"), exist_ok=True)
+with open(os.path.join(R, "_kerja", "Salinan2", "penanda.txt"), "w") as f:
+    f.write("kerja")
+lepas = A.daftar()["lepas"]
+assert lepas == ["Bentrok", "Bungkusan", "Salinan", "Salinan2", "Salinan3", "Salinan4"], lepas
+selesai_asli, A.K.selesai = A.K.selesai, False
+try:
+    A.rapikan_folder_game()
+    raise SystemExit("harus menolak saat ada proses")
+except RuntimeError as e:
+    assert "proses" in str(e)
+finally:
+    A.K.selesai = selesai_asli
+with open(os.path.join(R, "Salinan3", "simpan.txt"), "w") as f:
+    f.write("utuh")
+h = A.rapikan_folder_game()
+assert h["jumlah"] == 5, h
+assert sorted(n for n, _ in h["dibiarkan"]) == ["Bentrok"], h          # nama sama: tidak ditimpa
+assert os.path.isdir(os.path.join(R, "Bentrok")) and os.path.isdir(os.path.join(R, "Catatan")) and os.path.isdir(os.path.join(R, "RTP2000"))
+assert open(os.path.join(G, "Salinan3", "simpan.txt")).read() == "utuh" and not os.path.exists(os.path.join(R, "Salinan3"))
+assert os.path.isdir(os.path.join(G, "Bungkusan", "GameDalam", "data"))
+d = A.daftar()
+assert d["lepas"] == ["Bentrok"] and any(x["folder"] == os.path.join(G, "Salinan2") for x in d["games"]), d["lepas"]
+assert P.Proyek(os.path.join(G, "Salinan2")).kerja == os.path.join(R, "_kerja", "Salinan2")
+print("  ok: game yang disalin belakangan dirapikan ke _game/; nama sama tidak ditimpa, ditolak saat ada proses")
+
 # ---- Pencari Kunci memuat SEMUA game, termasuk hasil ekstrak APK (daftar Porting sengaja membuangnya) ----
 dari_apk = game_mv(os.path.join(P.DIR_GAME, "Porting_apk", "assets", "www"))
 with open(os.path.join(P.DIR_GAME, "Porting_apk", P.APK_INFO), "w") as f:

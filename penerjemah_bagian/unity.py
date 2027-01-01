@@ -12,7 +12,8 @@
 # ==========================================================
 # Nama tipe .NET di tengah kalimat ("... UnityEngine.UI.Text ...") ikut dijaga seperti tag: disembunyikan dari AI
 # saat Terjemahkan dan harus tetap sama persis saat Inject (lapis kedua).
-KODE_UNITY = re.compile(r"</?[A-Za-z][^<>\n]{0,60}>|\{[^{}\n]{0,40}\}|%[-+ 0-9.]*[sdif]|\[[^\[\]\n]{0,40}\]|\\[nrt]"
+# <<wait 2>> = perintah Yarn Spinner (huruf kecil, tanpa tanda akhir kalimat); <<Where are you?>> = dialog
+KODE_UNITY = re.compile(r"<<[a-z_/][^<>\n]{0,60}(?<![.!?~\u2026])>>|" + tag_sudut(r"/?[A-Za-z][^<>\n]{0,60}") + r"|\{[^{}\n]{0,40}\}|%[-+ 0-9.]*[sdif]|\[[^\[\]\n]{0,40}\]|\\[nrt]"
                         r"|\b(?:UnityEngine|UnityEditor|System|TMPro)(?:\.[A-Za-z_][\w`]*)+")
 TANDA_BUNDLE = (b"UnityFS", b"UnityWeb", b"UnityRaw", b"UnityArchive")
 NAMA_DATA_UNITY = ("globalgamemanagers", "globalgamemanagers.split0", "data.unity3d", "mainData", "maindata")
@@ -2500,7 +2501,7 @@ def glyph_hilang(pr, entries):
         tl = (e.get("translation") or "").strip()
         if not tl or tl == e.get("original"):
             continue
-        teks = re.sub(r"<[^<>]{1,60}>|\{\d+\}", "", tl)
+        teks = re.sub(tag_sudut(r"[^<>]{1,60}") + r"|\{\d+\}", "", tl)
         calon = {c for c in teks if not c.isspace() and ord(c) >= 32 and c not in (e.get("original") or "")}
         if not calon:
             continue
@@ -3799,7 +3800,7 @@ def teks_kode_layak(t, kata_pendek=None):
         return False
     if kata_pendek is None:
         kata_pendek = SET.get("unity_il2cpp_kata_pendek", True)
-    tanpa_tag = re.sub(r"</?[A-Za-z][^<>]{0,60}>", " ", s)
+    tanpa_tag = re.sub(tag_sudut(r"/?[A-Za-z][^<>]{0,60}"), " ", s)
     if re.search(r"\.(dll|png|jpe?g|prefab|unity|asset|wav|ogg|mp3|mp4|json|txt|bytes|anim|mat|shader|cs|xml|csv)\b", s, re.I) \
             or re.match(r"(?i)(https?:|file:|[a-z]+://|select |insert |update |delete |create |drop )", s) \
             or re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", s) \

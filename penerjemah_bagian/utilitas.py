@@ -722,10 +722,22 @@ HURUF = re.compile(r"[A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff
 BAHASA_SUMBER = ("Jepang", "Inggris", "Spanyol", "Korea", "Mandarin", "Rusia", "Indonesia")      # pilihan 'Bahasa sumber' di Pengaturan
 KODE_SUMBER = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh", "Rusia": "ru"}
 SIRILIK = re.compile(r"[\u0400-\u04ff]")
+
+
+def tag_sudut(isi):
+    """Pola tag <...>. Isi kurung sudut ganda (<<Where are you going?>>) adalah dialog, bukan tag: dulu kalimatnya dikunci
+    sehingga AI tidak bisa menerjemahkannya. Tag asli di dalamnya (<<b>Hi</b>>) tetap dikenali."""
+    return rf"(?:(?<!<)<{isi}>|(?<=<)<{isi}>(?!>))"
+
+
+# tag dibuang sebelum menilai isi/bahasa kalimat; makro <<link "Pergi">> / <<set $x = 1>> (Twine, Yarn) tetap dianggap kode
+TAG_BUANG = r"<<[a-z/][\w-]*(?:\s[^<>\n]*[\"$=][^<>\n]*)?>>|" + tag_sudut(r"[A-Za-z/!][^<>]*")
+TAG_BUANG_SEMUA = r"<<[a-z/][\w-]*(?:\s[^<>\n]*[\"$=][^<>\n]*)?>>|" + tag_sudut(r"[^<>]*")
+
 # kode kontrol RPG Maker, placeholder %1, tag <...>
 # <tag> sesudah \n / \nc / \nr adalah kotak nama (Yanfly/VisuStella: \n<Nama>): isinya teks tampilan, bukan kode,
 # jadi tidak dihitung kode (\n<アリス> -> \n<Alice> bukan "kode berbeda").
-KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|\\[nN][cCrR](?=<)|%\d+|%[sd]|#\{[^{}\n]*\}|(?<!\\[nN])(?<!\\[nN][cCrR])<[A-Za-z/][^<>\n]{0,40}>")
+KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|\\[nN][cCrR](?=<)|%\d+|%[sd]|#\{[^{}\n]*\}|(?<!\\[nN])(?<!\\[nN][cCrR])" + tag_sudut(r"[A-Za-z/][^<>\n]{0,40}"))
 # ["] / ['] / [“] = tag makro tanda kutip (KiriKiri versi Inggris; seperti [「] di versi Jepang). Kutip berpasangan hanya
 # sebagai nilai atribut (sesudah '='): dulu '[\"]kalimat utuh[\"]' atau '[ kalimat ]' buatan AI terbaca SATU tag, sehingga
 # ["] yang hilang/rusak lolos pemeriksaan kode dan ratusan baris tertandai "Terlalu pendek".

@@ -10,7 +10,7 @@ UE_PAK_MAGIC = 0x5A6F12E1
 UE_LEWATI_TARGET = {"engine", "editor", "editortutorials", "keywords", "category", "propertynames", "tooltips",
                     "toolbox", "enginefonts"}
 UE_BAHASA = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh", "Rusia": "ru"}
-KODE_UE = re.compile(r"\{[^{}\n]*\}|<[^<>\n]*>|</>|\|(?:plural|gender|hpp|ordinal)\([^()]*\)|\\[nrt\"']")
+KODE_UE = re.compile(r"\{[^{}\n]*\}|" + tag_sudut(r"[^<>\n]*") + r"|</>|\|(?:plural|gender|hpp|ordinal)\([^()]*\)|\\[nrt\"']")
 
 
 class _UeBaca:

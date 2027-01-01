@@ -543,7 +543,7 @@ def istilah_mesin_hilang(asli, tl, ist, kind=None):
     return None
 
 
-_RE_TAG_VIS = re.compile(r"\[[^\]\n]*\]|<[^>\n]*>|\\[A-Za-z]+\[[^\]]*\]")
+_RE_TAG_VIS = re.compile(r"\[[^\]\n]*\]|" + tag_sudut(r"[^<>\n]*") + r"|\\[A-Za-z]+\[[^\]]*\]")
 
 
 def hasil_mesin_layak(asli, tl, sumber):
@@ -1666,9 +1666,17 @@ def perlu_ulang(e, pola):
 MESIN_SJIS = {"RM2K", "NSCRIPTER", "BGI", "WILLPLUS", "CATSYSTEM2", "YURIS", "FVP", "CIRCUS", "SILKY", "QLIE", "MAJIRO",
               "SOFTPAL", "AGE", "ESCUDE", "ITUFURU", "ENTIS", "NEXAS", "HEXENHAUS", "WOLF"}
 RE_KODE_RUSAK = re.compile(r"\\\s+[A-Za-z]{1,2}\s*\[|[\\￥¥]\s*[A-Za-z]{1,2}\s+\[|(?<![\\A-Za-z])[CINVPG]\[\d+\]|[￥¥][A-Za-z]{1,2}\[|＼[A-Za-z]{1,2}\[")
-_PASANG_TAG = (re.compile(r"(?i)<\s*(b|i|u|s|color|size|font|ruby|em|strong)\b[^>]*>"), re.compile(r"(?i)<\s*/\s*(b|i|u|s|color|size|font|ruby|em|strong)\s*>"),
-               re.compile(r"(?i)\{\s*(b|i|u|s|color|size|font|a|alpha|k)\b[^}]*\}"), re.compile(r"(?i)\{\s*/\s*(b|i|u|s|color|size|font|a|alpha|k)\s*\}"),
-               re.compile(r"(?i)\[\s*(b|i|u|s|color|size|font|ruby)\b[^\]]*\]"), re.compile(r"(?i)\[\s*/\s*(b|i|u|s|color|size|font|ruby)\s*\]"))
+# tag satu huruf hanya bila bentuknya memang tag (<i>, {a=..}): "<<I would love..>>" dan "[I think so]" itu kalimat
+def _tag_gaya(pendek, panjang):
+    return rf"\s*((?:{pendek})(?=\s*/?\s*[>}}\]]|\s*[=#]|\s+[\w-]+\s*=)|(?:{panjang})\b)"
+
+
+_PASANG_TAG = (re.compile("(?i)" + tag_sudut(_tag_gaya("b|i|u|s|em|strong", "color|size|font|ruby") + "[^<>]*")),
+               re.compile(r"(?i)<\s*/\s*(b|i|u|s|color|size|font|ruby|em|strong)\s*>"),
+               re.compile(r"(?i)\{" + _tag_gaya("b|i|u|s|a|k", "color|size|font|alpha") + r"[^}]*\}"),
+               re.compile(r"(?i)\{\s*/\s*(b|i|u|s|color|size|font|a|alpha|k)\s*\}"),
+               re.compile(r"(?i)\[" + _tag_gaya("b|i|u|s", "color|size|font|ruby") + r"[^\]]*\]"),
+               re.compile(r"(?i)\[\s*/\s*(b|i|u|s|color|size|font|ruby)\s*\]"))
 
 
 def _imbang_tag(x):
@@ -1678,7 +1686,7 @@ def _imbang_tag(x):
         return {}
     for i in range(0, len(_PASANG_TAG), 2):
         for m in _PASANG_TAG[i].finditer(x):
-            hasil[(i, m.group(1).lower())] += 1
+            hasil[(i, m.group(m.lastindex).lower())] += 1
         for m in _PASANG_TAG[i + 1].finditer(x):
             hasil[(i, m.group(1).lower())] -= 1
     return {k: v for k, v in hasil.items() if v}

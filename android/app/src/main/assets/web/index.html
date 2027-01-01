@@ -194,6 +194,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 .fold:first-child{border-top:0;padding-top:0}
 .fold .t{flex:1;min-width:0}
 .fold code{display:block;margin-top:2px;font-size:12px}
+.isiFol{list-style:none;margin:10px 0 0;padding:0}.isiFol li{display:flex;align-items:center;gap:10px;padding:3px 0;font-size:13px;color:var(--mut)}.isiFol code{flex:0 0 92px;margin:0}
 .langkah{display:flex;gap:12px;align-items:flex-start;padding:13px;border:1px solid var(--ln);border-radius:var(--rad);margin-bottom:10px;cursor:pointer;background:var(--pn);width:100%;text-align:left;box-shadow:var(--bay)}
 .langkah:active{border-color:var(--ac)}
 .langkah .no{width:36px;height:36px;border-radius:50%;background:var(--ac);color:var(--actx);display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
@@ -381,7 +382,7 @@ h1,h2,h3,b,.judulb{letter-spacing:-.01em}
 @keyframes naik{from{opacity:0;transform:translateY(14px)}}
 @keyframes muncul{from{opacity:0;transform:scale(.9)}}
 /* header kaca + menyusut saat digulir */
-header{background:var(--bg);background:color-mix(in srgb,var(--bg) 96%,transparent);transition:box-shadow .25s var(--ease),padding .25s var(--ease)}
+header{background:var(--bg);transition:box-shadow .25s var(--ease),padding .25s var(--ease)}
 header h1{transition:font-size .25s var(--ease)}
 header .sub{max-height:22px;transition:max-height .25s var(--ease),opacity .2s}
 body.gulir header{box-shadow:0 1px 0 var(--ln),0 6px 18px -12px rgba(20,40,120,.25);padding-top:10px;padding-bottom:8px}
@@ -396,7 +397,8 @@ body.gulir header .sub{max-height:0;opacity:0}
 .btn:disabled{opacity:.45}
 .riak{position:absolute;border-radius:50%;background:currentColor;opacity:.18;transform:scale(0);pointer-events:none;animation:riak .55s var(--ease) forwards;z-index:-1}
 @keyframes riak{to{transform:scale(1);opacity:0}}
-.kartu,.li,.u,.gk,.langkah,.cari{border-color:color-mix(in srgb,var(--ln) 70%,transparent)}
+/* color-mix + var() di WebView lama membatalkan seluruh deklarasinya (latar jadi kosong), jadi hanya lewat @supports */
+@supports (color:color-mix(in srgb,red,blue)){.kartu,.li,.u,.gk,.langkah,.cari{border-color:color-mix(in srgb,var(--ln) 70%,transparent)}}
 .u{border-radius:20px}
 .u .ikon,.li .ikon{transition:transform .3s var(--pegas)}
 .u:active .ikon,.li:active .ikon{transform:scale(.92) rotate(-4deg)}
@@ -408,8 +410,8 @@ body.gulir header .sub{max-height:0;opacity:0}
 .stg>*:nth-child(2){animation-delay:.03s}.stg>*:nth-child(3){animation-delay:.06s}.stg>*:nth-child(4){animation-delay:.09s}
 .stg>*:nth-child(5){animation-delay:.12s}.stg>*:nth-child(6){animation-delay:.15s}.stg>*:nth-child(7){animation-delay:.18s}
 .stg>*:nth-child(8){animation-delay:.21s}.stg>*:nth-child(9){animation-delay:.24s}.stg>*:nth-child(n+10){animation-delay:.27s}
-/* navigasi bawah: kaca + penanda bergeser */
-nav#nav{background:var(--pn);background:color-mix(in srgb,var(--pn) 97%,transparent);border-radius:24px;box-shadow:var(--bay2);transform:translateY(0);transition:transform .35s var(--ease),opacity .25s}
+/* navigasi bawah: latar penuh + penanda bergeser */
+nav#nav{background:var(--pn);border-radius:24px;box-shadow:var(--bay2);transform:translateY(0);transition:transform .35s var(--ease),opacity .25s}
 nav#nav.sembunyi{transform:translateY(130%);opacity:0}
 #navPil{position:absolute;top:10px;height:32px;border-radius:16px;background:var(--ac2);transition:left .42s var(--pegas),width .42s var(--pegas);z-index:0;pointer-events:none}
 nav#nav button{z-index:1;border-radius:16px;transition:color .25s}
@@ -417,7 +419,7 @@ nav#nav button.on .bg{background:transparent}
 nav#nav button .bg svg{transition:transform .35s var(--pegas)}
 nav#nav button.on .bg svg{transform:scale(1.14) translateY(-1px)}
 /* kerangka loading */
-.sk{background:color-mix(in srgb,var(--ln) 55%,var(--pn2));animation:kilau 1.1s ease-in-out infinite alternate}
+.sk{background:var(--ln);animation:kilau 1.1s ease-in-out infinite alternate}
 @keyframes kilau{from{opacity:1}to{opacity:.45}}
 .skGk{border-radius:16px;overflow:hidden;background:var(--pn);border:1px solid var(--ln)}
 .skGk .a{aspect-ratio:1/1}.skGk .b{height:12px;margin:10px 12px 12px;border-radius:6px}
@@ -728,7 +730,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
     </div>
     <div class="judulb"><span>Folder</span></div>
     <div class="kartu">
-      <div class="fold"><div class="t"><b>Folder kerja</b><div class="mut kecil">Tempat game, hasil terjemahan (<code>_kerja</code>), cadangan (<code>_asli</code>), APK hasil (<code>_apk_hasil</code>), dan hasil kecilkan (<code>_android</code>).</div><code id="setRoot"></code></div></div>
+      <div class="fold"><div class="t"><b>Folder kerja</b><code id="setRoot"></code><ul class="isiFol"><li><code>_game</code><span>game</span></li><li><code>_kerja</code><span>hasil terjemahan</span></li><li><code>_asli</code><span>cadangan file asli</span></li><li><code>_apk_hasil</code><span>APK hasil</span></li><li><code>_android</code><span>hasil kecilkan ukuran</span></li></ul><div id="setLepas"></div></div></div>
       <div class="baris" style="margin-top:10px"><button class="btn" id="setGantiRoot">Ganti folder</button><button class="btn" id="setSalinRoot">Salin alamat</button></div>
     </div>
     <div class="judulb"><span>Gaya terjemahan</span></div>
@@ -1210,7 +1212,9 @@ function geserPil(){
 }
 window.addEventListener("resize",()=>{const p=$("navPil");if(p) delete p.dataset.siap;geserPil()});
 let gulirLama=0;
-window.addEventListener("scroll",()=>{const y=window.scrollY;document.body.classList.toggle("gulir",y>12);
+window.addEventListener("scroll",()=>{const y=window.scrollY,bk=document.body.classList;
+  // dua batas: judul yang mengecil menggeser guliran ±28px; dengan satu batas ia membesar-mengecil terus (layar bergetar)
+  if(y>48) bk.add("gulir");else if(y<3) bk.remove("gulir");
   const nav=$("nav");if(y>gulirLama+10&&y>140) nav.classList.add("sembunyi");else if(y<gulirLama-10||y<60) nav.classList.remove("sembunyi");
   if(Math.abs(y-gulirLama)>10) gulirLama=y},{passive:true});
 // efek riak saat disentuh
@@ -1493,11 +1497,22 @@ window.addEventListener("resize",()=>{if(ADA&&OCT.siap()==="ok") ukurLebar()});
 /** -> true bila isi daftar game berubah. */
 function terapkanDaftar(d){
   sesuaikanPindah(d.pindah);const lama=JSON.stringify([S.games,S.lain,S.apks]);
-  S.games=d.games;S.lain=d.lain||[];S.apks=d.apks;S.root=d.root;S.info=d.info||oct("info");
+  S.games=d.games;S.lain=d.lain||[];S.apks=d.apks;S.root=d.root;S.lepas=d.lepas||[];S.info=d.info||oct("info");
   lsSet("daftarT",{games:S.games,lain:S.lain,apks:S.apks,root:S.root,info:S.info});
   if(d.info_pindah&&!S.infoPindah){S.infoPindah=1;const n=d.info_pindah.jumlah;
     setTimeout(()=>pesan(n+" folder game dirapikan ke folder _game. Terjemahan tetap aman; catatannya di "+d.info_pindah.log),600)}
-  return lama!==JSON.stringify([S.games,S.lain,S.apks]);
+  rLepas();return lama!==JSON.stringify([S.games,S.lain,S.apks]);
+}
+/** Pengaturan > Folder: game yang masih di luar _game (disalin lewat pengelola file) bisa dirapikan sekali ketuk. */
+function rLepas(){
+  const l=S.lepas||[];if(S.pindahLepas) return;
+  $("setLepas").innerHTML=l.length?'<div class="pesan am" style="margin:10px 0 0"><b>'+l.length+' game masih di luar _game</b><div class="kecil">'+esc(l.slice(0,4).join(", "))+(l.length>4?", dan "+(l.length-4)+" lagi":"")+'</div><button class="btn" id="bLepas" style="margin-top:8px">Pindahkan ke _game</button></div>':"";
+  if(l.length) $("bLepas").onclick=async()=>{
+    if(!await tanya("Pindahkan "+l.length+" game ke _game? Terjemahan dan cadangannya tetap tersambung. Bila game itu sudah didaftarkan di aplikasi lain (mis. JoiPlay), daftarkan lagi dari folder _game.",{ok:"Pindahkan"})) return;
+    S.pindahLepas=1;$("bLepas").disabled=true;$("bLepas").textContent="Memindahkan…";
+    octLatar("rapikan_folder_game",[]).then(h=>{
+      const s=h.dibiarkan||[];if(s.length) kabar(h.jumlah+" game dipindahkan. Yang tetap di tempatnya: "+s.map(x=>x[0]+" ("+x[1]+")").join("; ")+".");else pesan(h.jumlah+" game dipindahkan ke _game");
+    }).catch(e=>pesan(e.message)).then(()=>{S.pindahLepas=0;muatDataLatar(true)})};
 }
 let _muatL=null;
 /** Sesudah ada yang berubah (key, folder, proses selesai): daftar menyusul di latar, layar tidak menunggu Python. */
@@ -2034,11 +2049,17 @@ function menuGame(s){
 /** Proses yang terhenti di tengah: tombol Lanjutkan (bagian yang sudah selesai tidak diulang) atau Ulangi
  *  (proses yang memang mulai dari awal), dengan progres dan sebabnya. */
 function rapiLamaHtml(r){
-  return '<div class="kartu terhentiK" id="rlK"><div class="hero"><span class="ikon am" style="width:44px;height:44px">'+ik("cekmutu")+'</span><div class="t"><b>'+r.tolak+' kalimat berisi penolakan AI</b><div class="mut kecil">AI menulis alasan menolak, bukan terjemahan. Sementara ini game memakai teks aslinya.'+(r.kurung?' '+r.kurung+' kurung/tanda kutip yang rusak sudah dipulihkan otomatis.':'')+'</div></div></div>'+
+  const sd=r.sudut>0?'<div class="kartu terhentiK" id="rlS"><div class="hero"><span class="ikon" style="width:44px;height:44px">'+ik("terjemah")+'</span><div class="t"><b>'+r.sudut+' kalimat &lt;&lt;…&gt;&gt; siap diterjemahkan</b><div class="mut kecil">Dulu disangka kode game sehingga tetap berbahasa asli.'+(r.sudut_pulih?' '+r.sudut_pulih+' kalimat lain sudah dipulihkan tanpa AI.':'')+'</div></div></div>'+
+    '<div class="baris" style="margin-top:10px"><button class="btn p" id="rlSGo">Terjemahkan</button><button class="btn" id="rlSTutup">Nanti</button></div></div>':'';
+  if(!(r.tolak>0)) return sd;
+  return sd+'<div class="kartu terhentiK" id="rlK"><div class="hero"><span class="ikon am" style="width:44px;height:44px">'+ik("cekmutu")+'</span><div class="t"><b>'+r.tolak+' kalimat berisi penolakan AI</b><div class="mut kecil">AI menulis alasan menolak, bukan terjemahan. Sementara ini game memakai teks aslinya.'+(r.kurung?' '+r.kurung+' kurung/tanda kutip yang rusak sudah dipulihkan otomatis.':'')+'</div></div></div>'+
     '<div class="baris" style="margin-top:10px"><button class="btn p" id="rlQC">Perbaiki sekarang</button><button class="btn" id="rlTutup">Nanti</button></div>'+
     '<div class="mut kecil" style="margin-top:6px">Lewat QC terjemahan: hanya kalimat itu yang diulang, dengan model lain bila perlu.</div></div>'}
 function pasangRapiLama(s){
-  const q=$("rlQC"),t=$("rlTutup");
+  const q=$("rlQC"),t=$("rlTutup"),g=$("rlSGo"),n=$("rlSTutup");
+  const tutupS=()=>{try{oct("rapi_lama_tutup",[s.folder,true]);const k=$("rlS");if(k)k.remove()}catch(e){pesan(e.message)}};
+  if(g) g.onclick=()=>{tutupS();jalankanP(s,"2")};
+  if(n) n.onclick=tutupS;
   if(q) q.onclick=()=>jalankanP(s,"Q");
   if(t) t.onclick=()=>{try{oct("rapi_lama_tutup",[s.folder]);const k=$("rlK");if(k)k.remove()}catch(e){pesan(e.message)}};
 }

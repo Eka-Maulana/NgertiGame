@@ -71,7 +71,8 @@ def perbaiki_mutu_otomatis(pr, ulang=True):
         if not bahaya:
             continue
         lap["asli"].append({"asli": e["original"][:200], "tl": e["translation"][:200], "alasan": NAMA_KAT.get(bahaya[0], bahaya[0])})
-        e["translation"] = e["original"]
+        lama, e["translation"] = e["translation"], e["original"]
+        catat_riwayat(e, lama, e.get("sumber") or "")       # bisa dikembalikan lewat Riwayat kalimat
         e["aman_asli"] = bahaya[0]
         e["tanda"] = "kunci"                            # tidak diterjemahkan lagi di putaran berikutnya
     if lap["asli"]:
@@ -236,7 +237,7 @@ def cek_bentuk_berkas(path, asli):
 
 def _tanpa_tag(t):
     """Isi kalimat tanpa tag/kode (untuk mencocokkan baris file dengan terjemahannya meski tagnya rusak)."""
-    t = re.sub(r"\[[^\[\]\n]*\]|\{[^{}\n]*\}|<[^<>\n]*>|\\[A-Za-z]+(?:\[[^\]]*\])?", "", t)
+    t = re.sub(r"\[[^\[\]\n]*\]|\{[^{}\n]*\}|" + tag_sudut(r"[^<>\n]*") + r"|\\[A-Za-z]+(?:\[[^\]]*\])?", "", t)
     return re.sub(r"\s+", " ", t.replace("[", "").replace("]", "")).strip()
 
 

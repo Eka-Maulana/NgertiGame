@@ -576,14 +576,14 @@ function metaDari(e){var o={};KUNCI_META.forEach(function(k){if(e[k]!==undefined
 function diubah(i){return !!(edit[i]||ubahMeta[i])}
 // pola kode game: sama persis dengan yang dipakai penerjemah.py
 var POLA={
- rpgm:/\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|%\d+|<[A-Za-z\/][^<>\n]{0,40}>/g,
+ rpgm:/\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|%\d+|(?:(?<!<)<[A-Za-z\/][^<>\n]{0,40}>|(?<=<)<[A-Za-z\/][^<>\n]{0,40}>(?!>))/g,
  tyrano:/\[(?:[^\[\]\n"']|"[^"\n]*"|'[^'\n]*'|\[[^\[\]\n]*\])*\]|%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*/g,
  renpy:/\{[^{}\n]*\}|\[[^\[\]\n]*\]|%\([A-Za-z_]\w*\)[sdif]/g,
  godot:/\[\/?[A-Za-z_][^\[\]\n]{0,80}\]|\{\{?[^{}\n]{0,60}\}?\}|%[-+ 0-9.]*[sdifcxXo]|%%|\$\w+/g,
- unity:/<\/?[A-Za-z][^<>\n]{0,60}>|\{[^{}\n]{0,40}\}|%[-+ 0-9.]*[sdif]|\[[^\[\]\n]{0,40}\]|\\[nrt]/g,
+ unity:/<<[a-z_\/][^<>\n]{0,60}(?<![.!?~…])>>|(?:(?<!<)<\/?[A-Za-z][^<>\n]{0,60}>|(?<=<)<\/?[A-Za-z][^<>\n]{0,60}>(?!>))|\{[^{}\n]{0,40}\}|%[-+ 0-9.]*[sdif]|\[[^\[\]\n]{0,40}\]|\\[nrt]/g,
  nscripter:/!s\d+|!sd|!w\d+|!d\d+|#[0-9A-Fa-f]{6}|[@\\]|[%$](?:\d+|[A-Za-z_]\w*)|\/$/gm,
  artemis:/<#\d+>/g,
- bgi:/<[^<>\n]{1,40}>|\\[nrt]/g,
+ bgi:/(?:(?<!<)<[^<>\n]{1,40}>|(?<=<)<[^<>\n]{1,40}>(?!>))|\\[nrt]/g,
  willplus:/%[A-Z]{1,3}\d*;?|\\[nrt]/g,
  siglus:/\\[nrt]|＠[A-Za-z0-9]+/g,
  catsystem:/\\f[a-z]|\\[@A-Za-z]|\[[^\[\]\n]*\]/g,
@@ -593,11 +593,11 @@ var POLA={
  silky:/\[[^\[\]\n]*\]/g,
  qlie:/\[[^\[\]\n]*\]|\\[A-Za-z]/g,
  majiro:/\[[^\[\]\/\n]+\/[^\[\]\/\n]+\]/g,
- softpal:/<[^<>\n]{1,30}>/g,
+ softpal:/(?:(?<!<)<[^<>\n]{1,30}>|(?<=<)<[^<>\n]{1,30}>(?!>))/g,
  age:/\[[^\[\]\/\n]+\/[^\[\]\/\n]+\]/g,
- escude:/<[^<>\n]{1,20}>/g,
+ escude:/(?:(?<!<)<[^<>\n]{1,20}>|(?<=<)<[^<>\n]{1,20}>(?!>))/g,
  itufuru:/\\[A-Za-z]/g,
- entis:/\\[A-Za-z]|<[^<>\n]{1,20}>/g,
+ entis:/\\[A-Za-z]|(?:(?<!<)<[^<>\n]{1,20}>|(?<=<)<[^<>\n]{1,20}>(?!>))/g,
  nexas:/@v[A-Za-z0-9_]*\d|@[A-Za-z]/g,
  hexen:/\\[A-Za-z]/g
 };
@@ -633,8 +633,8 @@ function istilahCocok(a,teks){
 }
 var LABEL={kembar:"terjemahan SAMA dengan nama lain di kategori ini padahal aslinya berbeda: TIDAK akan disuntik (script bisa salah ambil)",panjang_nama:"nama/istilah ini jauh lebih panjang dari asli: mungkin tidak muat di menu/jendela",jepang:"masih ada aksara Jepang di terjemahan",pendek:"terjemahan terlalu pendek dibanding asli (mungkin terpotong / ada yang hilang)",panjang:"terjemahan terlalu panjang dibanding asli (mungkin kotak dialog tak muat)",terpotong:"akhir kalimat mungkin terpotong",sama:"masih sama dengan asli (belum diterjemahkan?)",sisa_ai:"ada sisa format/komentar AI (<br>/<BR>, nomor 'ID|', 'Berikut terjemahan', {n})",kode_rusak:"kode kontrol rusak (mis. '\\ C[2]', 'C[2]' tanpa \\, atau ￥/＼ lebar): game bisa menampilkannya mentah",tag_timpang:"tag pembuka/penutup tidak seimbang (mis. <b> tanpa </b>) padahal di asli seimbang"};
 var RE_KR=/\\\s+[A-Za-z]{1,2}\s*\[|[\\￥¥]\s*[A-Za-z]{1,2}\s+\[|(?<![\\A-Za-z])[CINVPG]\[\d+\]|[￥¥][A-Za-z]{1,2}\[|＼[A-Za-z]{1,2}\[/g;
-var TAGP=[[/<\s*(b|i|u|s|color|size|font|ruby|em|strong)\b[^>]*>/gi,/<\s*\/\s*(b|i|u|s|color|size|font|ruby|em|strong)\s*>/gi],[/\{\s*(b|i|u|s|color|size|font|a|alpha|k)\b[^}]*\}/gi,/\{\s*\/\s*(b|i|u|s|color|size|font|a|alpha|k)\s*\}/gi],[/\[\s*(b|i|u|s|color|size|font|ruby)\b[^\]]*\]/gi,/\[\s*\/\s*(b|i|u|s|color|size|font|ruby)\s*\]/gi]];
-function imbangTag(x){var h={};TAGP.forEach(function(p,i){x.replace(p[0],function(m,g){var k=i+g.toLowerCase();h[k]=(h[k]||0)+1;return m});
+var TAGP=[[/(?:(?<!<)<\s*((?:b|i|u|s|em|strong)(?=\s*\/?\s*[>}\]]|\s*[=#]|\s+[\w-]+\s*=)|(?:color|size|font|ruby)\b)[^<>]*>|(?<=<)<\s*((?:b|i|u|s|em|strong)(?=\s*\/?\s*[>}\]]|\s*[=#]|\s+[\w-]+\s*=)|(?:color|size|font|ruby)\b)[^<>]*>(?!>))/gi,/<\s*\/\s*(b|i|u|s|color|size|font|ruby|em|strong)\s*>/gi],[/\{\s*((?:b|i|u|s|a|k)(?=\s*\/?\s*[>}\]]|\s*[=#]|\s+[\w-]+\s*=)|(?:color|size|font|alpha)\b)[^}]*\}/gi,/\{\s*\/\s*(b|i|u|s|color|size|font|a|alpha|k)\s*\}/gi],[/\[\s*((?:b|i|u|s)(?=\s*\/?\s*[>}\]]|\s*[=#]|\s+[\w-]+\s*=)|(?:color|size|font|ruby)\b)[^\]]*\]/gi,/\[\s*\/\s*(b|i|u|s|color|size|font|ruby)\s*\]/gi]];
+function imbangTag(x){var h={};TAGP.forEach(function(p,i){x.replace(p[0],function(m,g,g2){var k=i+(g||(typeof g2==="string"&&!i&&g2)||"").toLowerCase();h[k]=(h[k]||0)+1;return m});
   x.replace(p[1],function(m,g){var k=i+g.toLowerCase();h[k]=(h[k]||0)-1;return m})});
   return Object.keys(h).filter(function(k){return h[k]}).sort().map(function(k){return k+":"+h[k]}).join(",")}
 function len(s){return Array.from(s).length}

@@ -9,7 +9,7 @@
 # (riset format msg-tool & GARbro). Inject: string asli tetap di tempatnya; terjemahan DITAMBAHKAN di ujung
 # TEXT.DAT dan hanya operand yang dilacak yang dialihkan -> skrip lain yang memakai string sama aman.
 # Berkas lepas di folder game atau di dalam arsip .pac (klasik tanpa tanda / "PAC " Amuse Craft).
-KODE_SOFTPAL = re.compile(r"<[^<>\n]{1,30}>")
+KODE_SOFTPAL = re.compile(tag_sudut(r"[^<>\n]{1,30}"))
 _SP_X = 0x084DF873 ^ 0xFF987DEE
 _SP_OP2 = set(range(1, 9)) | {0x0A} | set(range(0x0C, 0x14)) | {0x17, 0x1A, 0x1B, 0x1C}
 _SP_OP1 = {0x09, 0x0B, 0x14, 0x1D, 0x1E, 0x1F, 0x20, 0x21}
