@@ -316,6 +316,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 .istBar{position:sticky;top:8px;z-index:3;background:var(--pn);border:1px solid var(--ac);border-radius:var(--rad);box-shadow:var(--bay);padding:6px 8px 8px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
 .istBar .jml{flex:1;min-width:0;font-weight:700;padding-left:6px}.istBar .tks{border:0;background:none;box-shadow:none;color:var(--ac);min-height:40px;padding:6px 8px;font-size:14px}.istBar .aks{flex:1 0 100%;display:flex;gap:8px}.istBar .aks .btn{flex:1}
 .btn[disabled]{opacity:.45}
+.kpKira{color:var(--tx);font-weight:600;margin-top:2px}
 /* kartu pilihan (satu dari beberapa) dengan penjelasan */
 .pilihK{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;border:1.5px solid var(--ln);background:var(--pn);border-radius:var(--rad);padding:13px 14px;margin:0 0 8px;cursor:pointer;font:inherit;color:inherit}
 .pilihK .bulat{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--mut);margin-top:2px}.pilihK .t{flex:1;min-width:0}.pilihK .t>*{display:block}.pilihK .t span{font-size:13.5px;color:var(--mut);line-height:1.4;margin-top:2px}
@@ -904,6 +905,7 @@ body.adaMini .toast{bottom:calc(170px + env(safe-area-inset-bottom))}body.adaMin
       <div class="mut kecil" id="pkWaktu"></div>
       <div id="pStatus"></div>
     </div>
+    <button class="btn p" id="pCukup" style="display:none">✓ Cukup sampai sini</button>
     <button class="btn bahaya" id="pBatal">■ Hentikan</button>
     <button class="btn p" id="pJawab" style="display:none">Jawab pertanyaan</button>
     <button class="btn" id="pBagi" style="display:none">Bagikan hasil</button>
@@ -2107,6 +2109,17 @@ function isiKartuLanjut(el,s,folder,p){
 function pasangSalin(root){root.querySelectorAll("[data-salin]").forEach(b=>b.onclick=()=>{if(OCT.salin) OCT.salin(b.getAttribute("data-salin"));pesan("Alamat folder disalin")})}
 
 // ---------------- RUANG FITUR ----------------
+/** Ruang Kecilkan ukuran: pilihan mode + perkiraan hemat & lama (dihitung di latar; game besar perlu beberapa detik). */
+async function kompresKira(s){
+  muatOpsiLanjut();
+  const c=$("kpCepat"),l=$("kpLengkap"),k=$("kpKet");
+  try{const d=await octLatar("kompres_kira",[s.folder]);
+    if(!c.isConnected) return;
+    if(!d||!d.ada){c.textContent="Tidak ada gambar, audio, atau video lepas di game ini.";return}
+    c.textContent="Perkiraan: "+d.cepat;l.textContent="Perkiraan: "+d.lengkap;
+    k.textContent="Dihitung untuk tingkat bawaan, dari "+d.total+" media."+(d.baru?" Lamanya baru bisa diperkirakan setelah kompres pertama di HP ini.":"");
+  }catch(e){if(c.isConnected) c.textContent="Perkiraan belum bisa dihitung."}
+}
 function bukaRuang(r){
   if(r==="berkas"&&S.pjGame!==S.game){S.pjRel="";S.pjCari="";S.pjGame=S.game}
   S.ruangT=(S.ruangT||[]).slice(0,S.tumpuk.filter(x=>x==="sRuang").length);S.ruangT.push(r);S.ruang=r;dorong("sRuang");
@@ -2239,6 +2252,11 @@ function rRuang(s){
     h+='<div class="mut kecil">'+(s.apk?'Jika pemasangan ditolak, hapus dulu game versi asli (tanda tangannya berbeda).':'Membuat ulang (mis. setelah terjemahan diperbaiki) bisa langsung dipasang di atas versi sebelumnya; save tetap ada.')+'</div>';
   } else if(r==="kompres"){
     h+='<div class="pesan ok">Gambar, audio, dan video dikecilkan agar game lebih ringan di HP. <b>Tidak ada file yang dihapus</b>; kualitas turun paling banyak 25%.</div>';
+    h+='<div class="kartu" id="kpMode"><b>Mode</b><div class="pilih" data-olp="kompres_mode" style="margin-top:8px"><button data-v="cepat">Cepat</button><button data-v="lengkap">Lengkap</button></div>'+
+      '<div class="mut kecil" style="margin-top:8px"><b>Cepat</b>: semua gambar, ditambah audio dan video yang ukurannya boros saja.<div id="kpCepat" class="kpKira">Menghitung perkiraan…</div></div>'+
+      '<div class="mut kecil" style="margin-top:8px"><b>Lengkap</b>: semua audio dan video ikut dikecilkan. Jauh lebih lama.<div id="kpLengkap" class="kpKira"></div></div>'+
+      '<div class="mut kecil" id="kpKet" style="margin-top:8px"></div>'+
+      '<label class="sakelar" style="margin-top:12px"><input type="checkbox" data-ol="kompres_saat_cas"><span><b>Kerjakan saat dicas</b><br><span class="mut kecil">Proses menunggu sampai HP dicas dan tidak panas, lalu mulai sendiri. Bila pengisi daya dicabut, proses menunggu lagi.</span></span></label></div>';
     h+='<div class="kartu kecil"><b>Tingkat</b><br>• <b>Ringan</b>: hanya PNG, tampilan tidak berubah<br>• <b>Sedang</b>: kualitas 85%<br>• <b>Kuat</b>: kualitas 75%</div>';
     h+=lk("15",ik("kompres"),"Mulai kecilkan ukuran","Kamu akan ditanya tingkat dan tempat hasilnya.","utama");
     h+='<div class="judulb"><span>Hasil</span></div><div class="kartu">'+(s.hasil_kompres.length?s.hasil_kompres.map((a,i)=>'<div class="hasil"><div class="t"><b>'+esc(a.nama)+'</b><br><span class="mut kecil">'+esc(a.ukuran)+' · '+esc(a.waktu)+'</span><code>'+esc(a.path)+'</code></div>'+
@@ -2274,6 +2292,7 @@ function rRuang(s){
   $("rIsi").innerHTML=h;
   $("rIsi").querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>jalankanP(s,b.getAttribute("data-p")));
   $("rIsi").querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>bukaRuang(b.getAttribute("data-r")));
+  if($("kpMode")) kompresKira(s);
   if($("rEditor")) $("rEditor").onclick=()=>keEditor(s);
   if($("rTerbaik")) $("rTerbaik").onclick=()=>pilihBagianTerbaik(s);
   $("rIsi").querySelectorAll("[data-uji]").forEach(b=>b.onclick=()=>ujiMain(s.folder));
@@ -3154,7 +3173,7 @@ function tarik(){
   if(r.asisten&&r.asisten.jalan&&AS.d&&!AS.d.jalan){AS.d.jalan=true;asLukis()}
   if(r.tanya&&r.tanya.id!==tanyaId){tanyaId=r.tanya.id;tanyaNow=r.tanya;if(layarAktif()==="sProses") bukaTanya(r.tanya);else{getar("tik");pesan("Proses menunggu jawabanmu")}}
   if(!r.tanya&&tanyaNow){tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
-  tampilAntre(r.antre);
+  tampilAntre(r.antre);cukupAtur(!!r.cukup);
   if(r.selesai&&r.lanjut){idProses=r.id;tambahTeks("\n\n■ Antrean berikutnya: "+r.antre[0]+"\n");timer=setTimeout(tungguAntre,jedaPoll(400));return}
   if(r.selesai){selesai(r);return}
   idProses=r.id;
@@ -3170,6 +3189,12 @@ function tungguAntre(){
   if(r&&r.selesai&&!r.lanjut){selesai(r);return}
   timer=setTimeout(tungguAntre,jedaPoll(500));
 }
+/** Kompres: selesaikan dengan file yang sudah jadi (yang paling hemat dikerjakan lebih dulu). */
+function cukupAtur(ada){const b=$("pCukup"),v=ada?"":"none";if(b.style.display!==v){b.style.display=v;b.disabled=false;ruangBawah()}}
+$("pCukup").onclick=async()=>{
+  if(!await tanya("Selesaikan dengan hasil yang sudah jadi?\n\nFile yang belum dikerjakan tetap memakai aslinya, dan bisa dilanjutkan lain kali.",{ok:"Cukup sampai sini",batal:"Lanjutkan proses"})) return;
+  $("pCukup").disabled=true;let ada=false;try{ada=oct("kompres_cukup")}catch(e){pesan(e.message)}
+  pesan(ada?"Menyelesaikan file yang sedang dikerjakan…":"Kompresnya sudah selesai");tarikSegera()};
 function tampilAntre(a){
   const e=$("pAntre");if(!e) return;
   a=a||[];e.style.display=a.length?"":"none";

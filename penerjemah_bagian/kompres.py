@@ -112,11 +112,53 @@ KOMPRES_MIN_UNTUNG = 0.02                # hasil yang hemat kurang dari 2% tidak
 JEDA_HEMAT = 1.0                         # mode hemat daya kompres: istirahat = 1 x lama kerja tiap file (CPU jalan separuh waktu)
 JEDA_MAKS = 20.0                         # istirahat terpanjang setelah satu file (detik)
 PANAS_CEK = 15                           # detik antar cek panas saat kompres
+# Mode cepat (bawaan): audio & video memakan sebagian besar waktu tetapi hematnya kecil, jadi hanya yang boros dikerjakan.
+CEPAT_AUDIO_BPS = 200000                 # audio di bawah 200 kbps dibiarkan
+CEPAT_VIDEO_BIT = 5.0                    # bit per piksel per detik; 720p di bawah ±4,6 Mbps dibiarkan (kecuali lewat chip video HP)
+# Perkiraan awal per jenis: (bagian ukuran yang hemat, detik per MB). Diganti angka dari HP ini sendiri setelah kompres pertama.
+LAJU_KOMPRES = {"webp": (0.75, 0.2), "png": (0.2, 0.45), "petak": (0.25, 0.2), "audio": (0.15, 0.65), "hw": (0.15, 0.3), "video": (0.15, 1.5)}
+KOMPRES_KINI = {"henti": None, "cukup": False}   # kompres yang sedang berjalan; lihat cukupkan_kompres
 PANAS_MAKS = 600                         # jeda terpanjang sekali panas; setelah itu kompres lanjut pelan
 
 
 def _ffmpeg_threads():
     return ["-threads", "1"] if SET.get("kompres_hemat") else FFMPEG_THREADS
+
+
+def kompres_cepat():
+    return SET.get("kompres_mode", "cepat") != "lengkap"
+
+
+def _simpan_png_kw(cepat):
+    """Mode cepat: zlib tingkat 7. Kerjanya sekitar separuh tingkat 9, hasilnya rata-rata 1% lebih besar."""
+    return {"compress_level": 7} if cepat else {"optimize": True}
+
+
+def cukupkan_kompres():
+    """Selesaikan kompres yang sedang berjalan dengan hasil yang sudah jadi. -> False bila tidak ada kompres yang berjalan."""
+    h = KOMPRES_KINI["henti"]
+    if h is None:
+        return False
+    KOMPRES_KINI["cukup"] = True
+    h.set()
+    return True
+
+
+def _jalankan_kodek(cmd):
+    """subprocess.run untuk ffmpeg yang lama; dihentikan segera bila kompres dihentikan atau dicukupkan."""
+    henti = KOMPRES_KINI["henti"]
+    if henti is None:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace") as p:
+        while True:
+            try:
+                keluar, galat = p.communicate(timeout=0.5)
+                return subprocess.CompletedProcess(cmd, p.returncode, keluar, galat)
+            except subprocess.TimeoutExpired:
+                if henti.is_set():
+                    p.kill()
+                    p.communicate()
+                    return None
 
 
 def _daya_kini():
@@ -179,7 +221,7 @@ def _galat_gambar(a, b):
     return sum(ImageStat.Stat(d).mean) / 4.0
 
 
-def kuantisasi_png(src, keluar, faktor, catat=None):
+def kuantisasi_png(src, keluar, faktor, catat=None, cepat=False):
     """Kuantisasi 256 warna di dalam proses (Pillow; libimagequant bila ada, sama dengan pngquant).
     Ditolak bila selisih rata-rata piksel melebihi batas mutu tingkat ini. -> True bila keluar ditulis & lebih kecil.
     Gambar besar dicoba dulu pada seperempat pikselnya: yang jelas ditolak tidak dikerjakan utuh.
@@ -213,7 +255,7 @@ def kuantisasi_png(src, keluar, faktor, catat=None):
             catat.append(galat)
         if galat > batas:
             return False
-        q.save(keluar, optimize=True)
+        q.save(keluar, **_simpan_png_kw(cepat))
         return os.path.getsize(keluar) < os.path.getsize(src)
     except Exception:
         return False
@@ -273,7 +315,7 @@ def _warna_tembus(im):
     return (rgb, warna) if beda.tobytes() == a.tobytes() else None
 
 
-def png_tanpa_rugi(src, keluar):
+def png_tanpa_rugi(src, keluar, cepat=False):
     """Tulis ulang PNG tanpa mengubah piksel: alfa yang seluruhnya padat dibuang, alfa 0/255 jadi satu warna tembus,
     <= 256 warna jadi berpalet, lalu dipadatkan sekali (zlib tingkat 9). Ukurannya setara optipng/pngkecil dengan sebagian kecil kerja CPU-nya: optipng mencoba empat cara penyaringan,
     termasuk mencoba semua saringan di tiap baris. -> True (ditulis & cukup lebih kecil) | False | None bila tidak bisa di sini
@@ -295,7 +337,7 @@ def png_tanpa_rugi(src, keluar):
             tembus = _warna_tembus(im) if im.mode == "RGBA" else None
             im = tembus[0] if tembus else im
             im.info.pop("icc_profile", None)     # sama seperti optipng -strip all
-            im.save(keluar, "PNG", optimize=True, **({"transparency": tembus[1]} if tembus else {}))
+            im.save(keluar, "PNG", **_simpan_png_kw(cepat), **({"transparency": tembus[1]} if tembus else {}))
         return os.path.getsize(keluar) <= os.path.getsize(src) * (1 - KOMPRES_MIN_UNTUNG)
     except Exception:
         return None
@@ -452,16 +494,27 @@ def info_audio(b, ekst):
     return None
 
 
-def _audio_dilewati(br, detik):
+def _audio_dilewati(br, detik, cepat=False):
     """Alasan audio tidak perlu dikompres, atau ""."""
     if br <= KOMPRES_MIN_AUDIO_BPS:
         return "bitrate sudah rendah"
     if detik and detik < KOMPRES_MIN_AUDIO_DETIK:
         return "efek suara pendek"
+    if cepat and br < CEPAT_AUDIO_BPS:
+        return "mode cepat"
     return ""
 
 
-def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
+def _video_boros(src, alat):
+    """Video yang layak dikerjakan prosesor di mode cepat: bitratenya jauh di atas kebutuhan, atau lebih tinggi dari batas yang diminta."""
+    v = info_video(src, alat["ffmpeg"]) if alat.get("ffmpeg") else None
+    if not v or not v["durasi"]:
+        return True
+    batas = int(SET.get("video_tinggi_maks", 0) or 0)
+    return bool(batas and v["h"] > batas) or os.path.getsize(src) * 8 / v["durasi"] / (v["w"] * v["h"]) > CEPAT_VIDEO_BIT
+
+
+def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False, cepat=False):
     """Kecilkan satu file media. -> (path_hasil atau None, keterangan). src = file biasa (bukan terenkripsi).
     lossless=True (gambar petak/tileset): hanya optipng, tanpa kuantisasi warna."""
     faktor = 0 if lossless else TINGKAT_KOMPRES[tingkat]
@@ -474,20 +527,20 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
         if kepala and kepala[2]:
             return None, "gambar bergerak"       # dikompres = tinggal satu gambar
         cukup = ukuran * (1 - KOMPRES_MIN_UNTUNG)
-        if webp and faktor and ukuran > KOMPRES_WEBP_MIN and _warna_sedikit(src) and png_tanpa_rugi(src, keluar):
+        if webp and faktor and ukuran > KOMPRES_WEBP_MIN and _warna_sedikit(src) and png_tanpa_rugi(src, keluar, cepat):
             return keluar, ""                    # berpalet persis: tepi tajam tidak perlu jadi WebP yang memburamkannya
         if webp and faktor and ukuran > KOMPRES_WEBP_MIN:
             kw = keluar + ".webp"
             if webp_png(src, kw, faktor):
                 kq = keluar + ".q.png"
-                if os.path.getsize(kw) > ukuran * 0.5 and kuantisasi_png(src, kq, faktor) and \
+                if os.path.getsize(kw) > ukuran * 0.5 and kuantisasi_png(src, kq, faktor, cepat=cepat) and \
                         os.path.getsize(kq) <= os.path.getsize(kw):
                     os.replace(kq, keluar)       # gambar datar: palet bisa mengalahkan WebP
                     return keluar, ""
                 os.replace(kw, keluar)
                 return keluar, "webp"
         galat = []
-        if faktor and kuantisasi_png(src, keluar, faktor, galat):
+        if faktor and kuantisasi_png(src, keluar, faktor, galat, cepat):
             return (keluar, "") if os.path.getsize(keluar) <= cukup else (None, "tidak lebih kecil")
         # pngquant lebih teliti tetapi berat: hanya bila selisihnya nyaris lolos, atau Pillow tidak ada
         if faktor and alat.get("pngquant") and (not galat or galat[0] <= max(1.0, (1.0 - faktor) * 16) * 1.25) and \
@@ -497,7 +550,7 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
                                 "--force", "--output", keluar, src], capture_output=True)
             if r.returncode == 0 and os.path.exists(keluar) and os.path.getsize(keluar) <= cukup:
                 return keluar, ""
-        rapi = png_tanpa_rugi(src, keluar)
+        rapi = png_tanpa_rugi(src, keluar, cepat)
         if rapi is None and alat.get("optipng"):
             shutil.copyfile(src, keluar)
             subprocess.run([alat["optipng"], "-quiet", "-o2", "-strip", "all", keluar], capture_output=True)
@@ -517,7 +570,7 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
             detik = ukuran * 8.0 / total if total else None
         if not br:
             return None, "bitrate tidak terbaca"
-        alasan = _audio_dilewati(br, detik)
+        alasan = _audio_dilewati(br, detik, cepat)
         if alasan:
             return None, alasan
         target = max(int(br * faktor / 1000), 32)
@@ -542,6 +595,8 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
                 return keluar, "MediaCodec"
             if not alat.get("ffmpeg"):
                 return None, "tidak lebih kecil"
+        if cepat and not _video_boros(src, alat):
+            return None, "mode cepat"
         # libvpx bawaan (cpu-used 1) 5-8 kali lebih berat untuk mutu yang nyaris sama di bitrate yang sama
         kodek = {".webm": ["-c:v", "libvpx", "-deadline", "good", "-cpu-used", "5", "-c:a", "libvorbis"], ".ogv": ["-c:v", "libtheora", "-c:a", "libvorbis"]}.get(
             ekst, ["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"])
@@ -552,7 +607,9 @@ def kompres_satu(src, ekst, tingkat, alat, tmpdir, lossless=False, webp=False):
         if ab:
             cmd += ["-b:a", f"{max(int(ab * faktor / 1000), 32)}k"]
         cmd += [keluar]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = _jalankan_kodek(cmd)
+    if r is None:
+        return None, "dihentikan"
     if r.returncode != 0 or not os.path.exists(keluar) or os.path.getsize(keluar) == 0:
         return None, "ffmpeg gagal: " + (r.stderr or "").strip()[-80:]
     utuh = None
@@ -584,8 +641,191 @@ def daftar_media(pr):
     return out
 
 
+def _petak_kompres(rel, em):
+    return em in EKS_PNG_K and bool(SET.get("kecualikan_tileset_kompresi", True)) and bool(POLA_GAMBAR_PETAK.search(rel))
+
+
+def _tanda_kompres(em, st):
+    t = f"{st.st_size}:{int(st.st_mtime)}"
+    if em in EKS_VIDEO_K and int(SET.get("video_tinggi_maks", 0) or 0):
+        t += f":v{int(SET['video_tinggi_maks'])}"       # ganti batas tinggi video = kompres ulang videonya
+    return t
+
+
+def _dari_cache_kompres(idx, rel, tanda, petak, cepat):
+    """Catatan hasil sebelumnya, atau None. Gambar hasil mode cepat (catatan ke-4) dikerjakan lagi di mode lengkap."""
+    lama = idx.get(rel)
+    cocok = lama and lama[0] == tanda and bool(lama[2:3] and lama[2]) == petak and (cepat or not lama[3:])
+    return lama if cocok else None
+
+
+def _baca_indeks_kompres(pr, tingkat):
+    """-> (folder cache, indeks hasil, file game yang SUDAH berisi versi kecil)"""
+    cache = os.path.join(pr.kerja, "kompres", tingkat)
+    f_idx, f_timpa = os.path.join(cache, "indeks.json"), os.path.join(pr.kerja, "kompres", "ditimpa.json")
+    return cache, baca_json(f_idx) if os.path.exists(f_idx) else {}, baca_json(f_timpa) if os.path.exists(f_timpa) else {}
+
+
+def _kembar_kompres(pr):
+    """Audio dengan format yang tidak diputar game di HP (huruf kecil, relatif ke folder game)."""
+    awalan = os.path.relpath(pr.root, pr.folder).replace(os.sep, "/").lower()       # MV: "www"
+    return {r if awalan == "." else f"{awalan}/{r}" for r in audio_kembar_dibuang(pr.root, pr.engine)}
+
+
+_INGAT_MEDIA = {}                        # hasil membaca kepala audio/video: layar, menu, dan kompresnya menilai file yang sama
+
+
+def _ingat_media(p, st, hitung):
+    k = (p, st.st_size, st.st_mtime, SET.get("video_tinggi_maks", 0))
+    if k not in _INGAT_MEDIA:
+        if len(_INGAT_MEDIA) > 20000:
+            _INGAT_MEDIA.clear()
+        _INGAT_MEDIA[k] = hitung()
+    return _INGAT_MEDIA[k]
+
+
+def _info_audio_berkas(p, em, kunci):
+    """info_audio tanpa membaca seluruh file (kecuali M4A). kunci = None bila tidak terenkripsi."""
+    lewat = 16 if kunci else 0
+    n = os.path.getsize(p) - lewat
+    with open(p, "rb") as f:
+        k = f.read(-1 if em == ".m4a" else 300016 if em == ".mp3" else 8208)
+        e = b""
+        if em in (".ogg", ".opus"):
+            f.seek(max(lewat, n + lewat - 70000))
+            e = f.read()
+    if kunci:
+        k = mv_buka_aset(k, kunci)
+    try:
+        if em in (".ogg", ".opus"):
+            return _info_ogg(k, e, n) if k[:4] == b"OggS" else None
+        return _info_mp3(k, n) if em == ".mp3" else _info_mp4(k)
+    except Exception:
+        return None
+
+
+def _f_laju_kompres():
+    return os.path.join(KERJA, "laju_kompres.json")
+
+
+def _laju_kompres():
+    """-> ({jenis: (bagian yang hemat, detik per MB)}, True bila lamanya pernah diukur di perangkat ini)"""
+    try:
+        d = baca_json(_f_laju_kompres()) if os.path.exists(_f_laju_kompres()) else {}
+        ukur = {k: (1 - v[1] / v[0], v[2] / (v[0] / 1e6)) for k, v in d.items() if k in LAJU_KOMPRES and v[0] >= 2e6}
+    except Exception:
+        ukur = {}
+    return {**LAJU_KOMPRES, **ukur}, set(ukur)
+
+
+def _catat_laju_kompres(baru):
+    """Gabungkan [byte asli, byte hasil, detik] per jenis ke catatan perangkat ini; yang lama makin kecil pengaruhnya."""
+    try:
+        d = baca_json(_f_laju_kompres()) if os.path.exists(_f_laju_kompres()) else {}
+        for k, v in baru.items():
+            a = d.get(k) or [0, 0, 0]
+            kali = min(1.0, 200e6 / a[0]) if a[0] else 0
+            d[k] = [round(x * kali + y, 2) for x, y in zip(a, v)]
+        simpan_json(_f_laju_kompres(), d)
+    except Exception:
+        pass
+
+
+def rencana_kompres(pr, tingkat, media=None):
+    """Nilai tiap file tanpa mengerjakannya (cepat: hanya kepala audio yang dibaca).
+    -> {rel: {"jenis", "ukuran", "untung" (byte), "detik", "boros" (ikut di mode cepat), "alasan" (tidak perlu dikerjakan, atau "")}}"""
+    media = daftar_media(pr) if media is None else media
+    cache, idx, timpa = _baca_indeks_kompres(pr, tingkat)
+    laju, _ = _laju_kompres()
+    faktor, kunci = TINGKAT_KOMPRES[tingkat], _kunci_mv(pr)
+    webp = bool(SET.get("kompres_webp", True)) and pr.engine in ("MV", "MZ", "TYRANO") and faktor
+    kembar, alat, out, video = _kembar_kompres(pr), alat_kompres(), {}, []
+    for rel, p, ek, em, enk in media:
+        st = os.stat(p)
+        n, petak = st.st_size, _petak_kompres(rel, em)
+        r = out[rel] = {"jenis": "", "ukuran": n, "untung": 0, "detik": 0.0, "boros": True, "alasan": ""}
+        tanda = _tanda_kompres(em, st)
+        jenis = ("petak" if petak or not faktor else "webp" if webp and n > KOMPRES_WEBP_MIN else "png") if em in EKS_PNG_K else \
+            "audio" if em in EKS_AUDIO_K else "hw" if em in (".mp4", ".m4v") and video_hw() else "video"
+        r["jenis"] = jenis
+        if timpa.get(rel) == tanda:
+            r["alasan"] = "sudah kecil"
+            continue
+        lama = _dari_cache_kompres(idx, rel, tanda, petak, True)
+        if lama and lama[1] and not os.path.exists(os.path.join(cache, lama[1])):
+            lama = None                          # hasilnya sudah terhapus: kerjakan lagi
+        if lama:                                 # sudah pernah dikerjakan: hematnya diketahui
+            r["lama"] = lama
+            r["untung"] = max(0, n - os.path.getsize(os.path.join(cache, lama[1]))) if lama[1] else 0
+            if not lama[3:]:
+                r["alasan"] = "cache"
+                continue
+        if rel.lower() in kembar:
+            r["alasan"] = "kembaran tidak dipakai"
+        elif enk and not kunci:
+            r["alasan"] = "terenkripsi tanpa kunci"
+        elif em in EKS_PNG_K and n - (16 if enk else 0) < KOMPRES_MIN_GAMBAR:
+            r["alasan"] = "terlalu kecil"
+        elif em not in EKS_PNG_K and not faktor:
+            r["alasan"] = "tingkat ringan: hanya PNG"
+        elif jenis in ("audio", "video") and not alat.get("ffmpeg"):
+            r["alasan"] = "ffmpeg belum terpasang"
+        elif jenis == "audio":
+            if n * 8 < KOMPRES_MIN_AUDIO_BPS * KOMPRES_MIN_AUDIO_DETIK:      # pasti pendek atau sudah hemat: tidak perlu dibuka
+                r["alasan"] = "efek suara pendek"
+            else:
+                try:
+                    info = _ingat_media(p, st, lambda: _info_audio_berkas(p, em, kunci if enk else None))
+                except OSError:
+                    info = None
+                if info:
+                    r["alasan"], r["boros"] = _audio_dilewati(*info), not _audio_dilewati(*info, cepat=True)
+        elif jenis == "video":
+            video.append((n, rel, p, st))
+        if not r["alasan"]:
+            bagian, per_mb = laju[jenis]
+            r["untung"] = r["untung"] or int(n * (bagian if em in EKS_PNG_K else 1 - faktor))
+            r["detik"] = n / 1e6 * per_mb
+    for _, rel, p, st in sorted(video, key=lambda v: -v[0])[:30]:   # sisanya dinilai saat dikerjakan
+        out[rel]["boros"] = _ingat_media(p, st, lambda: _video_boros(p, alat))
+    return out
+
+
+def ringkas_rencana(rencana, cepat):
+    """-> {"hemat": byte, "detik": lama kerja (0 = semua sudah jadi) atau None bila belum bisa diperkirakan, "file": jumlah yang dikerjakan}"""
+    kerja = [r for r in rencana.values() if not r["alasan"] and (r["boros"] or not cepat) and not (cepat and r.get("lama"))]
+    jadi = [r for r in rencana.values() if r["alasan"] == "cache" or (cepat and r.get("lama"))]
+    pekerja = 1 if SET.get("kompres_hemat") else max(1, min(2, (os.cpu_count() or 2) // 2))
+    detik = sum(r["detik"] for r in kerja) / pekerja * (2 if SET.get("kompres_hemat") else 1)
+    dikenal = _laju_kompres()[1]
+    return {"hemat": sum(r["untung"] for r in kerja + jadi), "file": len(kerja),
+            "detik": int(detik) if all(r["jenis"] in dikenal for r in kerja if r["detik"] > 1) else None}
+
+
+def kira_kompres(pr, tingkat):
+    """Perkiraan hemat & lama kedua mode, untuk ditampilkan sebelum mulai."""
+    r = rencana_kompres(pr, tingkat)
+    return {"total": sum(x["ukuran"] for x in r.values()), "cepat": ringkas_rencana(r, True), "lengkap": ringkas_rencana(r, False)}
+
+
+def teks_kira_kompres(x):
+    t = f"hemat ±{fmt_ukuran(x['hemat'])}"
+    if not x["file"]:
+        return t + ", semuanya sudah jadi"
+    return t + ("" if x["detik"] is None else f", ±{max(1, round(x['detik'] / 60))} menit" if x["detik"] >= 45 else ", di bawah 1 menit")
+
+
 def jalankan_kompres(pr, tingkat):
     """Kompres semua media (dengan cache: file yang sudah dikompres tidak diulang). -> {rel: path_hasil}"""
+    henti = threading.Event()
+    KOMPRES_KINI.update(henti=henti, cukup=False)
+    try:
+        return _jalankan_kompres(pr, tingkat, henti)
+    finally:
+        KOMPRES_KINI.update(henti=None, cukup=False)
+
+
+def _jalankan_kompres(pr, tingkat, henti):
     alat = alat_kompres()
     try:
         import PIL  # noqa: F401  (kuantisasi PNG di dalam proses)
@@ -600,13 +840,11 @@ def jalankan_kompres(pr, tingkat):
         print("  Video MP4 memakai enkoder perangkat keras HP (MediaCodec): lebih cepat & tidak panas.")
     if kurang:
         print(f"  [Info] Belum terpasang: {', '.join(kurang)} -> jenis file terkait dilewati.")
-    cache = os.path.join(pr.kerja, "kompres", tingkat)
+    cepat = kompres_cepat()
+    cache, idx, timpa = _baca_indeks_kompres(pr, tingkat)
     os.makedirs(cache, exist_ok=True)
     f_idx = os.path.join(cache, "indeks.json")
-    idx = baca_json(f_idx) if os.path.exists(f_idx) else {}
     kunci = _kunci_mv(pr)
-    f_timpa = os.path.join(pr.kerja, "kompres", "ditimpa.json")   # file game yang SUDAH berisi versi kecil
-    timpa = baca_json(f_timpa) if os.path.exists(f_timpa) else {}
     media = daftar_media(pr)
     if not media:
         print("Tidak ada gambar/audio/video lepas yang bisa dikompres.")
@@ -616,25 +854,59 @@ def jalankan_kompres(pr, tingkat):
     hasil, kunci_idx = {}, threading.Lock()
     stat = Counter()
     t0 = time.time()
-    henti = threading.Event()
     webp_boleh = bool(SET.get("kompres_webp", True)) and pr.engine in ("MV", "MZ", "TYRANO")
     panas = [0.0]
     hemat = bool(SET.get("kompres_hemat"))
     kunci_panas = threading.Lock()
     laju = [JEDA_HEMAT if hemat else 0.0, False]   # istirahat (x lama kerja), satu proses saja
     kunci_satu = threading.Lock()
-    awalan = os.path.relpath(pr.root, pr.folder).replace(os.sep, "/").lower()       # MV: "www"
-    kembar_audio = {r if awalan == "." else f"{awalan}/{r}" for r in audio_kembar_dibuang(pr.root, pr.engine)}  # tidak diputar game di HP
+    rencana = rencana_kompres(pr, tingkat, media)
+    laju_baru = {}                               # {jenis: [byte asli, byte hasil, detik]} untuk perkiraan berikutnya
+
+    def saat_cas():
+        return DAYA is not None and bool(SET.get("kompres_saat_cas"))
+
+    def jeda(alasan, boleh, maks=None):
+        """Berhenti sebentar sampai boleh() atau dihentikan. -> False bila batas waktunya lewat."""
+        t0_jeda, prog.tunggu = time.time(), alasan
+        prog.gambar()
+        try:
+            while not henti.is_set() and not henti.wait(PANAS_CEK):
+                if boleh():
+                    break
+                if maks and time.time() - t0_jeda >= maks:
+                    return False
+            return True
+        finally:
+            prog.tunggu = ""
+            prog.jeda += time.time() - t0_jeda
+
+    def tunggu_cas():
+        """'Kerjakan saat dicas': tunggu sampai HP dicas (tanpa batas waktu) dan tidak hangat. Sakelarnya boleh dimatikan sambil menunggu."""
+        if not saat_cas() or _daya_kini().get("cas") is not False:
+            return
+        print("\n  [Jeda] Menunggu HP dicas. Colokkan pengisi daya, atau matikan 'Kerjakan saat dicas' untuk mulai sekarang.")
+
+        def siap():
+            d = _daya_kini()
+            return not saat_cas() or (d.get("cas") is not False and sudah_dingin(d))
+        jeda("menunggu HP dicas", siap)
+        _HEMAT[0] = 0                            # baterai lemah tadi tidak berlaku lagi
+        if not henti.is_set():
+            print("  [Lanjut] Kompres dimulai.")
 
     def tunggu_dingin():
         """HP terlalu panas: semua pekerja berhenti sebentar (yang lain tertahan di kunci) sampai dingin.
         Tanpa data daya (Termux/PC) atau hemat_daya dimatikan: tidak berbuat apa-apa."""
-        if DAYA is None or not SET.get("hemat_daya", True):
+        if DAYA is None or not (SET.get("hemat_daya", True) or saat_cas()):
             return
         with kunci_panas:
             if time.time() - panas[0] < PANAS_CEK:
                 return
+            tunggu_cas()
             panas[0] = time.time()
+            if not SET.get("hemat_daya", True):
+                return
             daya = _daya_kini()
             alasan = terlalu_panas(daya)
             r, satu = laju_istirahat(daya)
@@ -642,39 +914,28 @@ def jalankan_kompres(pr, tingkat):
             if not alasan:
                 return
             print(f"\n  [Jeda] {alasan}: kompres berhenti sebentar sampai HP lebih dingin ...")
-            batas = time.time() + PANAS_MAKS
-            while not henti.is_set():
-                if henti.wait(PANAS_CEK):
-                    break
-                if sudah_dingin(_daya_kini()):
-                    print("  [Lanjut] HP sudah lebih dingin, kompres dilanjutkan.")
-                    break
-                if time.time() >= batas:
-                    print(f"  [Lanjut] Sudah {PANAS_MAKS // 60} menit, kompres dilanjutkan.")
-                    break
+            if not jeda("menunggu HP dingin", lambda: sudah_dingin(_daya_kini()), PANAS_MAKS):
+                print(f"  [Lanjut] Sudah {PANAS_MAKS // 60} menit, kompres dilanjutkan.")
+            elif not henti.is_set():
+                print("  [Lanjut] HP sudah lebih dingin, kompres dilanjutkan.")
             panas[0] = time.time()
 
-    def petak_kah(rel, em):
-        return em in EKS_PNG_K and bool(SET.get("kecualikan_tileset_kompresi", True)) and bool(POLA_GAMBAR_PETAK.search(rel))
-
-    def tanda_berkas(em, st):
-        t = f"{st.st_size}:{int(st.st_mtime)}"
-        if em in EKS_VIDEO_K and int(SET.get("video_tinggi_maks", 0) or 0):
-            t += f":v{int(SET['video_tinggi_maks'])}"       # ganti batas tinggi video = kompres ulang videonya
-        return t
-
     def dari_cache(rel, tanda, petak):
-        lama = idx.get(rel)
-        return lama if lama and lama[0] == tanda and bool(lama[2:3] and lama[2]) == petak else None
+        return _dari_cache_kompres(idx, rel, tanda, petak, cepat)
+
+    def lewati(r):
+        """Alasan file ini tidak dikerjakan (atau sudah jadi), atau ""."""
+        return r["alasan"] or ("cache" if cepat and r.get("lama") else "" if r["boros"] or not cepat else "mode cepat")
 
     def cari_salinan():
         """File yang isinya persis sama (gambar yang dipakai di dua folder, dsb.) dikerjakan sekali. -> {rel: rel yang dikerjakan}"""
         kel = {}
         for rel, p, ek, em, enk in media:
-            st, pt = os.stat(p), petak_kah(rel, em)
-            if st.st_size < KOMPRES_MIN_GAMBAR or rel.lower() in kembar_audio or dari_cache(rel, tanda_berkas(em, st), pt):
+            r = rencana[rel]
+            if r["ukuran"] < KOMPRES_MIN_GAMBAR or lewati(r):
                 continue
-            kel.setdefault((st.st_size, ek, pt), []).append((rel, p))
+            pt = _petak_kompres(rel, em)
+            kel.setdefault((r["ukuran"], ek, pt), []).append((rel, p))
         peta = {}
         for isi in kel.values():
             if len(isi) < 2 or henti.is_set():
@@ -708,34 +969,29 @@ def jalankan_kompres(pr, tingkat):
             isi = mv_buka_aset(raw, kunci)
             if em in EKS_AUDIO_K:                # yang pasti dilewati tidak perlu ditulis dulu ke file sementara
                 info = info_audio(isi, em)
-                alasan = _audio_dilewati(*info) if info else ""
+                alasan = _audio_dilewati(*info, cepat=cepat) if info else ""
                 if alasan:
                     return None, alasan, raw
             src = os.path.join(tmpdir, f"d{threading.get_ident()}{em}")
             with open(src, "wb") as f:
                 f.write(isi)
             del isi
-        out, ket = kompres_satu(src, em, tingkat, alat, tmpdir, lossless=petak, webp=webp_boleh)
+        out, ket = kompres_satu(src, em, tingkat, alat, tmpdir, lossless=petak, webp=webp_boleh, cepat=cepat)
         return out, ket, raw
 
     def kerja(item):
         rel, p, ek, em, enk = item
+        r = rencana[rel]
+        alasan = lewati(r)
+        if alasan == "cache":
+            simpan = r["lama"][1]
+            return rel, (os.path.join(cache, simpan) if simpan else None), "cache"
+        if alasan:                               # termasuk "sudah kecil": jangan dikompres dua kali (kualitas turun lagi)
+            return rel, None, alasan
         if henti.is_set():
             return rel, None, "dihentikan"
         st = os.stat(p)
-        petak, tanda = petak_kah(rel, em), tanda_berkas(em, st)
-        if timpa.get(rel) == tanda:
-            return rel, None, "sudah kecil"          # jangan dikompres dua kali (kualitas turun lagi)
-        with kunci_idx:
-            lama = dari_cache(rel, tanda, petak)
-        if lama:
-            return rel, (os.path.join(cache, lama[1]) if lama[1] else None), "cache"
-        if rel.lower() in kembar_audio:
-            return rel, None, "kembaran tidak dipakai"
-        if em in EKS_PNG_K and st.st_size - (16 if enk else 0) < KOMPRES_MIN_GAMBAR:
-            return rel, None, "terlalu kecil"        # tanpa membaca isinya
-        if enk and not kunci:
-            return rel, None, "terenkripsi tanpa kunci"
+        petak, tanda = _petak_kompres(rel, em), _tanda_kompres(em, st)
         tunggu_dingin()
         if henti.is_set():
             return rel, None, "dihentikan"
@@ -745,6 +1001,13 @@ def jalankan_kompres(pr, tingkat):
             t_kerja = time.time() - t_kerja
             if laju[0]:                          # mode dingin / HP hangat: CPU istirahat sebanding kerjanya
                 henti.wait(min(JEDA_MAKS, t_kerja * laju[0]))
+        if ket in ("dihentikan", "mode cepat"):  # belum dikerjakan: tidak dicatat, supaya dikerjakan di mode lengkap / lain kali
+            return rel, None, ket
+        with kunci_idx:
+            lj = laju_baru.setdefault(r["jenis"], [0, 0, 0.0])
+            lj[0] += st.st_size
+            lj[1] += os.path.getsize(out) if out else st.st_size
+            lj[2] += t_kerja
         simpan = ""
         if out:
             with kunci_idx:
@@ -758,7 +1021,7 @@ def jalankan_kompres(pr, tingkat):
             else:
                 shutil.move(out, dst)
         with kunci_idx:
-            idx[rel] = [tanda, simpan, petak]
+            idx[rel] = [tanda, simpan, petak] + ([1] if cepat and em in EKS_PNG_K and ket != "webp" else [])
         return rel, (os.path.join(cache, simpan) if simpan else None), ket or "ok"
 
     dipakai = {}
@@ -766,7 +1029,13 @@ def jalankan_kompres(pr, tingkat):
         if v[1]:
             dipakai.setdefault(v[1].lower(), rel)
     salinan = cari_salinan()
-    antre = [m for m in media if m[0] not in salinan]
+    # yang hematnya paling besar per detik kerja didahulukan: kapan pun dicukupkan, sebagian besar hasilnya sudah didapat
+    antre = sorted((m for m in media if m[0] not in salinan), key=lambda m: (-rencana[m[0]]["untung"] / max(0.02, rencana[m[0]]["detik"]),
+                                                                          -rencana[m[0]]["untung"]))
+    bobot = {m[0]: 0.0 if lewati(rencana[m[0]]) else rencana[m[0]]["detik"] + 0.01 for m in antre}
+    prog = ProgresKompres(len(media), sum(bobot.values()))
+    prog.mulai()
+    tunggu_cas()
     n_pekerja = max(1, min(2, (os.cpu_count() or 2) // 2))   # maks 2 sejak awal: HP tidak sempat panas
     if hemat:
         n_pekerja = 1
@@ -774,26 +1043,26 @@ def jalankan_kompres(pr, tingkat):
     elif alasan_hemat():
         n_pekerja = 1
         print(f"[Hemat daya] {alasan_hemat()}: kompres memakai 1 proses saja (lebih lambat, HP tidak makin panas).")
-    print(f"Mengompres {len(media)} file media (tingkat {tingkat}, {n_pekerja} proses) ...")
-    selesai, t_simpan, t_cetak = 0, time.time(), 0.0
+    print(f"Mengompres {len(media)} file media (tingkat {tingkat}, {n_pekerja} proses) ..."
+          + (" Mode cepat: audio & video yang sudah wajar dibiarkan." if cepat and TINGKAT_KOMPRES[tingkat] else ""))
+    t_simpan, untung = time.time(), 0
     ex = ThreadPoolExecutor(n_pekerja)
     try:
         for rel, out, ket in ex.map(kerja, antre):
-            selesai += 1
-            stat[ket if ket in ("ok", "cache", "sudah kecil") else "ok" if ket in ("MediaCodec", "webp") else "dilewati"] += 1
+            stat[ket if ket in ("ok", "cache", "sudah kecil", "dihentikan", "mode cepat") else "ok" if ket in ("MediaCodec", "webp") else "dilewati"] += 1
             stat["hw"] += ket == "MediaCodec"
             stat["webp"] += ket == "webp"
             if out:
                 hasil[rel] = out
+                untung += rencana[rel]["ukuran"] - os.path.getsize(out)
+            if ket != "dihentikan":
+                prog.maju(bobot[rel], f"hemat {fmt_ukuran(untung)}" if untung > 0 else None)
             kini = time.time()
             if kini - t_simpan >= 10:            # menurut waktu, bukan jumlah file: game dengan ribuan file kecil tidak menulis terus
                 with kunci_idx:                  # pekerja lain sedang menambah idx: simpan salinannya
                     salin = dict(idx)
                 simpan_json(f_idx, salin, ringan=True)
                 t_simpan = kini
-            if kini - t_cetak >= 1 or selesai == len(antre):
-                print(f"  {selesai + len(salinan) if selesai == len(antre) else selesai}/{len(media)}  ({fmt_waktu(kini - t0)})", end="\r")
-                t_cetak = kini
     except KeyboardInterrupt:
         # Dihentikan: antrean dibatalkan, file yang sedang dikompres diselesaikan (beberapa detik), lalu
         # hasil yang sudah jadi dicatat di cache sehingga menjalankan ulang melanjutkan dari sini.
@@ -801,9 +1070,11 @@ def jalankan_kompres(pr, tingkat):
         ex.shutdown(wait=True, cancel_futures=True)
         with kunci_idx:
             simpan_json(f_idx, dict(idx))
+        _catat_laju_kompres(laju_baru)
+        UI.bar = None
         shutil.rmtree(tmpdir, ignore_errors=True)
         print(f"\n  Dihentikan. {len(idx)} file sudah tercatat di cache; jalankan lagi untuk melanjutkan.")
-        print("  File game tidak diubah (hasil baru ditulis setelah semua media selesai).")
+        print("  File game tidak diubah. Untuk memakai yang sudah jadi saja: jalankan lagi lalu tekan 'Cukup sampai sini'.")
         raise
     ex.shutdown(wait=True)
     peta_media = {m[0]: m for m in media}
@@ -811,17 +1082,28 @@ def jalankan_kompres(pr, tingkat):
         simpan = (idx.get(utama) or ["", ""])[1]
         _, p, _, em, _ = peta_media[rel]
         if utama in idx:
-            idx[rel] = [tanda_berkas(em, os.stat(p)), simpan, petak_kah(rel, em)]
+            idx[rel] = [_tanda_kompres(em, os.stat(p)), simpan, _petak_kompres(rel, em)] + idx[utama][3:]
         if simpan:
             hasil[rel] = os.path.join(cache, simpan)
         stat["ok" if simpan else "dilewati"] += 1
-    print()
+    if KOMPRES_KINI["cukup"]:
+        prog.tt = max(1, prog.st)
+        prog.ket = "dicukupkan"
+        prog.gambar()
+        prog.selesai()
+        print(f"\n  Dicukupkan: {stat['dihentikan']} file belum dikerjakan dan tetap memakai aslinya. Yang sudah jadi dipakai.")
+    else:
+        prog.st = prog.tt                        # termasuk salinan persis
+        prog.gambar()
+        prog.selesai()
+    _catat_laju_kompres(laju_baru)
     simpan_json(f_idx, idx)
     shutil.rmtree(tmpdir, ignore_errors=True)
     bebaskan_memori()
     sebelum = sum(os.path.getsize(os.path.join(pr.folder, r)) for r in hasil)
     sesudah = sum(os.path.getsize(p) for p in hasil.values())
     print(f"  Dikecilkan: {len(hasil)} file ({stat['cache']} dari cache), dilewati: {stat['dilewati']}"
+          + (f", dibiarkan mode cepat: {stat['mode cepat']}" if stat["mode cepat"] else "")
           + (f", sudah versi kecil: {stat['sudah kecil']}" if stat["sudah kecil"] else "")
           + (f", {stat['hw']} video lewat MediaCodec" if stat["hw"] else "")
           + (f", {stat['webp']} gambar jadi WebP" if stat["webp"] else ""))
@@ -936,6 +1218,12 @@ def aksi_kompres(pr):
         print("[Info] Godot/Unity: media ada di dalam .pck/aset Unity, jadi hanya file media lepas yang dikompres.")
     if pr.engine == "RENPY":
         print("[Info] Ren'Py: hanya file lepas di folder game; isi .rpa tidak dibongkar.")
+    try:
+        kira = kira_kompres(pr, SET.get("tingkat_kompres") if SET.get("tingkat_kompres") in TINGKAT_KOMPRES else "sedang")
+        for k, n in (("cepat", "Cepat"), ("lengkap", "Lengkap")):
+            print(f"  Mode {n}: {teks_kira_kompres(kira[k])}" + (" (dipakai)" if (k == "cepat") == kompres_cepat() else ""))
+    except OSError:
+        pass
     awal = {"ringan": "1", "sedang": "2", "kuat": "3"}.get(SET.get("tingkat_kompres"), "2")
     f_kom = os.path.join(pr.kerja, "kompres", "pakai_apk.json")
     pesan = " | 0 jangan kompres saat Kemas APK" if os.path.exists(f_kom) else ""

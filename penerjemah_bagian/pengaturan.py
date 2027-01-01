@@ -138,6 +138,8 @@ DEFAULT = {
     "atlas_otomatis": True,       # gambar atlas/sprite sheet dipotong per sprite sebelum dibaca AI (lebih akurat)
     "video_hardware": True,       # kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec) bila ada
     "kompres_hemat": False,       # mode hemat daya kompres: 1 proses, ffmpeg 1 thread, jeda 1 detik tiap file
+    "kompres_mode": "cepat",      # cepat = semua gambar + audio/video yang boros saja | lengkap = semuanya
+    "kompres_saat_cas": False,    # kompres menunggu sampai HP dicas dan tidak panas
     "video_tinggi_maks": 0,       # kecilkan resolusi video ke tinggi ini saat kompres (0 = resolusi asli)
     "area_kerja_internal": True,  # Android: berkas sementara (kompres, kemas APK) dikerjakan di cacheDir lalu dipindah
     "kompres_webp": True,         # MV/MZ/Tyrano: gambar > 150 KB disimpan WebP lossy (nama berkas tetap)

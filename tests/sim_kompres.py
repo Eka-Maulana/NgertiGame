@@ -332,6 +332,7 @@ def ukur(a, nama):
     tiru_aplikasi(a.alat)
     import penerjemah as P
     P.SET["kompres_hemat"] = a.hemat
+    P.SET["kompres_mode"] = a.mode
     jenis, kunci_j, asli_satu = {}, threading.Lock(), P.kompres_satu
 
     def satu(src, ekst, *x, **k):                         # CPU per jenis: hanya tepat dengan 1 pekerja (--pekerja 1)
@@ -400,6 +401,7 @@ if __name__ == "__main__":
     ap.add_argument("--tingkat", default="sedang")
     ap.add_argument("--json"), ap.add_argument("--hemat", action="store_true"), ap.add_argument("--rinci", action="store_true")
     ap.add_argument("--pekerja", type=int, default=0)
+    ap.add_argument("--mode", default="cepat", choices=("cepat", "lengkap"))
     ap.add_argument("--satu", help=argparse.SUPPRESS)
     a = ap.parse_args()
     a.kerja, a.alat, a.repo = map(os.path.abspath, (a.kerja, a.alat, a.repo))
@@ -412,7 +414,7 @@ if __name__ == "__main__":
         f = os.path.join(a.kerja, f"_{n}.json")
         os.makedirs(a.kerja, exist_ok=True)
         subprocess.run([sys.executable, os.path.abspath(__file__), a.kerja, a.alat, "--repo", a.repo, "--tingkat", a.tingkat, "--json", f, "--satu", n,
-                        "--pekerja", str(a.pekerja)] + (["--hemat"] if a.hemat else []), check=True)
+                        "--pekerja", str(a.pekerja), "--mode", a.mode] + (["--hemat"] if a.hemat else []), check=True)
         r = json.load(open(f))
         semua.append(r)
         print(f"{n}: waktu {r['waktu']} dtk | CPU {r['cpu']} (sendiri {r['cpu_sendiri']}, program {r['cpu_program']}) | memori {r['mem_mb']} MB | ulang {r['ulang']} dtk")

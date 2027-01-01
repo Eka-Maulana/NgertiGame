@@ -214,3 +214,39 @@ class Progres:
                 sys.stdout.write("\n")
                 UI._ada_bar = False
             UI.bar = None
+
+
+class ProgresKompres(Progres):
+    """Persen & sisa waktu menurut beratnya pekerjaan, bukan jumlah file (ribuan file kecil dilewati seketika)."""
+    tunggu = ""                       # alasan sedang berhenti sebentar; didahulukan dari keterangan biasa
+
+    def __init__(self, n, bobot):
+        super().__init__("Kompres", n, n)
+        self.satuan = self.satuan_batch = "file"
+        self.bobot, self.beres, self.jeda, self.cetak_t = max(bobot, 0.001), 0.0, 0.0, 0.0
+
+    @property
+    def ket(self):
+        return self.tunggu or self._ket
+
+    @ket.setter
+    def ket(self, v):
+        self._ket = v
+
+    @property
+    def persen(self):
+        return 100 if self.st >= self.tt else min(99, int(100 * self.beres / self.bobot))
+
+    def eta(self):
+        dur = time.time() - self.mulai_t - self.jeda
+        return None if self.beres <= 0 or dur < 5 or self.tunggu else max(0.0, self.bobot - self.beres) * dur / self.beres
+
+    def maju(self, bobot=0.0, ket=None):
+        self.st += 1
+        self.sb += 1
+        self.beres += bobot
+        if ket is not None:
+            self.ket = ket
+        if time.time() - self.cetak_t >= 0.5 or self.st >= self.tt:
+            self.cetak_t = time.time()
+            self.gambar()

@@ -435,7 +435,7 @@ _TANPA_UBAH = {"daftar", "info", "sampul", "sampul_banyak", "status", "latar_amb
                "baca", "atur_lebar", "jelajah", "aktivitas_data", "ruang_data", "crash_daftar", "plugin_daftar",
                "kamus_global_data", "istilah_data", "mutu_data", "tokoh_data", "ringkasan_game", "ed_info", "ed_statistik", "mutu_terakhir", "banyak", "terhenti", "antre_daftar",
                "ed_cakupan", "ed_cari", "gbr_daftar", "gbr_kecil", "gbr_pratinjau", "gbr_folder", "pj_daftar", "pj_buka",
-               "porting_daftar", "kunci_daftar", "core_pratinjau", "asisten_daftar"}
+               "porting_daftar", "kunci_daftar", "core_pratinjau", "asisten_daftar", "kompres_kira", "kompres_cukup"}
 
 
 def _hanya_baca(nama):
@@ -1528,6 +1528,7 @@ def ambil():
             K.diambil.set()
         return {"teks": teks, "tanya": K.tanya, "selesai": K.selesai, "progres": K.progres, "status": K.status,
                 "reset_kuota": P.waktu_reset_kuota(), "tahap": _tahap_kini(),
+                "cukup": not K.selesai and not K.batal and P.KOMPRES_KINI["henti"] is not None and not P.KOMPRES_KINI["cukup"],
                 "id": K.nomor, "judul": K.judul, "antre": [x["judul"] for x in K.antre],
                 "lanjut": K.selesai and bool(K.antre) and not K.batal,
                 "hasil": K.hasil if K.selesai else None,
@@ -2423,6 +2424,22 @@ def _pr_data(folder, bongkar=False):
     return pr
 
 
+def kompres_kira(folder):
+    """Ruang Kecilkan ukuran: perkiraan hemat & lama tiap mode sebelum mulai (tingkat bawaan)."""
+    pr = _pr_data(folder)
+    if not pr.folder or not os.path.isdir(pr.folder):
+        return None
+    tk = P.SET.get("tingkat_kompres")
+    k = P.kira_kompres(pr, tk if tk in P.TINGKAT_KOMPRES else "sedang")
+    return {"total": P.fmt_ukuran(k["total"]), "ada": k["total"] > 0, "cepat": P.teks_kira_kompres(k["cepat"]), "lengkap": P.teks_kira_kompres(k["lengkap"]),
+            "baru": k["cepat"]["detik"] is None or k["lengkap"]["detik"] is None}
+
+
+def kompres_cukup():
+    """Tombol 'Cukup sampai sini': kompres diselesaikan dengan file yang sudah jadi."""
+    return P.cukupkan_kompres()
+
+
 def istilah_data(folder):
     pr = _pr_data(folder)
     f_r = P.file_ringkas(pr)
@@ -2853,7 +2870,7 @@ _OPSI_LANJUT = {
     "apk_opasitas_pad": (30, 45, 60, 80), "uji_pad": ("tampil", "sembunyi", "mati"),
     "teks_font": ("asli", "sans", "piksel"), "teks_ukuran": (100, 110, 125, 150), "teks_garis": ("asli", "tebal"),
     "apk_teks_jelas": bool,
-    "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
+    "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "kompres_mode": ("cepat", "lengkap"), "kompres_saat_cas": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
     "asisten_mode": ("otomatis", "beritahu", "mati"), "asisten_ikon": ("selalu", "catatan", "mati"),
     "asisten_ai": bool,
 }
@@ -3516,7 +3533,7 @@ _BOLEH_LATAR = ("status", "banyak", "mutu_terakhir", "rilis_terbaru", "peringkat
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
                 "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa",
-                "alat_periksa", "alat_uji_format", "alat_pindai", "alat_bandingkan", "alat_hex_cari", "daftar", "sampul", "sampul_banyak")
+                "alat_periksa", "alat_uji_format", "alat_pindai", "alat_bandingkan", "alat_hex_cari", "kompres_kira", "daftar", "sampul", "sampul_banyak")
 
 
 _BOLEH_BANYAK = {"pengaturan_ai", "penyedia_lain_daftar", "mesin_info", "opsi_lanjut", "lanjut_kuota_info", "ringkas_proses", "antre_daftar",
@@ -3823,6 +3840,7 @@ _BOLEH = {"banyak": banyak, "mutu_terakhir": mutu_terakhir, "asisten_daftar": as
 _BOLEH.update(alat_jelajah=alat_jelajah, alat_periksa=alat_periksa, alat_uji_format=alat_uji_format, alat_pindai=alat_pindai,
               alat_bandingkan=alat_bandingkan, alat_hex=alat_hex, alat_hex_cari=alat_hex_cari, alat_laporan_salin=alat_laporan_salin)
 _BOLEH.update(terhenti=terhenti, terhenti_akhir=terhenti_akhir, terhenti_lupakan=terhenti_lupakan)  # kartu Lanjutkan/Ulangi
+_BOLEH.update(kompres_kira=kompres_kira, kompres_cukup=kompres_cukup)
 _BOLEH.update(rapi_lama_tutup=rapi_lama_tutup)  # kartu "kalimat berisi penolakan AI" (terjemahan versi lama)
 
 
