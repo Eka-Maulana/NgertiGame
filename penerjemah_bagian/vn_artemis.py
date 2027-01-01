@@ -73,6 +73,29 @@ def pfs_tulis(path, files, ver="8"):
 RE_PFS = re.compile(r"^(.+\.pfs)(?:\.(\d{3}))?$", re.I)
 
 
+def art_gambar_pengganti(pr):
+    """Gambar pengganti yang aslinya ada di dalam arsip .pfs -> [(dasar, nama_dalam_arsip, isi, versi)]. Arsip patch
+    bernomor (root.pfs.001) dimuat sesudah arsip asli, jadi isinya menimpa gambar lama tanpa mengubah arsip asli."""
+    src = folder_gambar(pr)
+    if not os.path.isdir(src):
+        return []
+    berkas = {}
+    for r, _ds, fs in os.walk(src):
+        for f in fs:
+            p = os.path.join(r, f)
+            berkas[os.path.relpath(p, src).replace("\\", "/").lower()] = p
+    hasil = {}
+    for dasar, _no, f, p in art_arsip(pr):
+        try:
+            ver, ents, _k = pfs_indeks(p)
+        except Exception:
+            continue
+        for nama, _off, _size in ents:
+            if nama.lower() in berkas:
+                hasil[nama.lower()] = (dasar, nama, ver)
+    return [(d, n, _baca(berkas[k], "rb"), v) for k, (d, n, v) in sorted(hasil.items())]
+
+
 def art_cek(d, isi):
     return any(RE_PFS.match(f) for f in isi) and not any(f.lower().endswith(".xp3") for f in isi)
 
@@ -96,7 +119,7 @@ def art_sumber(pr):
         try:
             ver, ents, kunci = pfs_indeks(p)
         except Exception as e:
-            print(f"[SKIP] {f}: {e}")
+            lewati_berkas(pr, f, e, "skrip di arsip itu")
             continue
         for nama, off, size in ents:
             if nama.lower().endswith(".ast"):
@@ -108,6 +131,14 @@ def art_sumber(pr):
                     full = os.path.join(r, x)
                     hasil[os.path.relpath(full, pr.root).replace("\\", "/")] = ("", pr.cadangkan(full), 0, -1, None, "")
     return hasil
+
+
+def _art_isi_mentah(src):
+    try:
+        dasar, p, off, size, kunci, _v = src
+        return _baca(p, "rb") if size < 0 else pfs_baca(p, off, size, kunci)
+    except Exception:
+        return b""
 
 
 def art_baca(src):
@@ -297,6 +328,25 @@ def _art_bahasa(tab):
     return "ja" if "ja" in kunci else (kunci[0] if kunci else None)
 
 
+def art_tag_lain(bv):
+    """Teks di tag selain text/select dalam satu blok -> [(kunci 'tag.atribut', _LuaStr)]."""
+    out = []
+    for k, v, _ in bv.isi:
+        if not isinstance(v, _LuaTab) or k in ("text", "select"):
+            continue
+        tag = _art_tag(v) or k or ""
+        if not tag or tag in ("select", "text"):
+            continue
+        for kk, x, _ in v.isi:
+            if isinstance(x, _LuaStr) and kk:
+                out.append((f"{tag}.{kk}", x))
+            elif isinstance(x, _LuaTab) and kk and kk not in ART_BUKAN_BAHASA:
+                for y in x.posisi():
+                    if isinstance(y, _LuaStr):
+                        out.append((f"{tag}.{kk}[]", y))
+    return out
+
+
 def art_jelajah(teks):
     """Hasilkan (jenis, path, data) untuk semua teks di satu .ast. jenis: 'pesan' | 'pilihan' | 'nama'"""
     ast = art_urai(teks)
@@ -332,6 +382,12 @@ def art_jelajah(teks):
                         for j, s in enumerate(arr.posisi()):
                             if isinstance(s, _LuaStr) and s.nilai.strip():
                                 yield "pilihan", f"{blok}/select/{lang}/{j}", s
+        if SET.get("asisten_art_tag"):
+            mau, hitung = set(SET["asisten_art_tag"]), Counter()
+            for kunci, s in art_tag_lain(bv):
+                hitung[kunci] += 1
+                if kunci in mau and kuat_teks(s.nilai):
+                    yield "pilihan", f"{blok}/@{kunci}/{hitung[kunci]}", s
 
 
 def art_ekstrak(pr):
@@ -356,7 +412,7 @@ def art_ekstrak(pr):
                 else:
                     entries.append(entri(rel, path, data.nilai, "pilihan"))
         except Exception as ex:
-            print(f"[SKIP] {rel}: {ex.__class__.__name__}: {str(ex)[:100]}")
+            lewati_berkas(pr, rel, ex, data=_art_isi_mentah(src))
     return entries + list(nama_ada.values())
 
 
@@ -379,6 +435,9 @@ def _art_isi_baru(tl, peta):
     return ", ".join(bagian) if bagian else '""'
 
 
+ART_TAMBAHAN = {}                 # {nama di arsip: (dasar, bytes, versi)}; diisi lepas_inject tepat sebelum art_inject
+
+
 def art_inject(pr, entries, lap):
     tl_nama, per_file = {}, {}
     for e in entries:
@@ -396,7 +455,12 @@ def art_inject(pr, entries, lap):
             continue
         teks, enc, bom = art_baca(src)
         ganti = []
-        for jenis, path, data in art_jelajah(teks):
+        try:
+            bagian = list(art_jelajah(teks))
+        except ValueError as ex:                        # skrip yang rusak sudah dilaporkan saat Ambil teks: dibiarkan apa adanya
+            print(f"[SKIP] {rel}: {ex}")
+            continue
+        for jenis, path, data in bagian:
             if jenis == "nama":
                 nm_tab, ns = data
                 if ns[-1].nilai in tl_nama:
@@ -434,6 +498,8 @@ def art_inject(pr, entries, lap):
             ganti_file[rel] = None
             continue
         per_dasar.setdefault(dasar, {})[rel] = (data_baru, src[5])
+    for nama, (dasar, data, ver) in ART_TAMBAHAN.items():            # file teks dari resep Asisten (berkas_teks)
+        per_dasar.setdefault(dasar, {})[nama] = (data, ver)
     if per_dasar and SET.get("artemis_gamepad", True):
         try:
             pad, dasar_pad = art_pad_berkas(pr)
@@ -443,6 +509,12 @@ def art_inject(pr, entries, lap):
         if pad:
             per_dasar.setdefault(dasar_pad, {}).update(pad)
             print("  Gamepad layar NgertiGame ikut dipasang (panah, OK, batal, lewati; ketuk pojok kiri atas = sembunyikan).")
+    gbr = art_gambar_pengganti(pr)
+    for dasar, nama, data, ver in gbr:
+        per_dasar.setdefault(dasar, {})[nama] = (data, ver)
+    nama_gbr = {g[1] for g in gbr}
+    if gbr:
+        print(f"  {len(gbr)} gambar pengganti ikut masuk arsip patch Artemis.")
     for dasar, files in per_dasar.items():
         nomor = [no for d, no, _f, _p in art_arsip(pr) if d == dasar]
         no = max(nomor + [-1]) + 1
@@ -452,7 +524,8 @@ def art_inject(pr, entries, lap):
         pfs_tulis(tujuan, {k: v[0] for k, v in files.items()}, ver)
         pr.catat_baru(tujuan)
         print(f"  Arsip patch {nama_patch} dibuat ({len(files)} skrip). Arsip asli tidak diubah.")
-        ganti_file.update({k: v for k, v in files.items() if not (k.startswith("system/ngerti_pad/") or k == "system/init.lua")})
+        ganti_file.update({k: v for k, v in files.items()
+                           if not (k.startswith("system/ngerti_pad/") or k == "system/init.lua" or k in nama_gbr)})
     return len(ganti_file)
 
 

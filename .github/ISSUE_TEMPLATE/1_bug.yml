@@ -41,7 +41,7 @@ body:
     id: log
     attributes:
       label: Log
-      description: Di aplikasi, lampirkan ZIP dari Pengaturan › Kirim log (API key sudah disensor). Di PC/Termux, tempel pesan error atau isi _kerja/NamaGame/error.log.
+      description: Di aplikasi, lampirkan ZIP dari Pengaturan › Kirim log (API key sudah disensor). Laporan dari Pengaturan › Laporkan kendala sudah berisi versi, HP, dan crash terakhir di sini. Di PC/Termux, tempel pesan error atau isi _kerja/NamaGame/error.log.
   - type: checkboxes
     id: cek
     attributes:

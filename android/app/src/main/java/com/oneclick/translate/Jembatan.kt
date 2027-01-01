@@ -27,6 +27,15 @@ class Jembatan(private val a: MainActivity) {
     @JavascriptInterface
     fun siap(): String = a.siap
 
+    /** Isi teks satu file tampilan di assets/web (mis. lanjut.js yang dimuat saat pertama dipakai). Hanya nama file
+     *  sederhana di folder web; selain itu kosong. */
+    @JavascriptInterface
+    fun aset(nama: String): String = try {
+        if (!Regex("[\\w.-]+\\.js").matches(nama)) "" else a.assets.open("web/$nama").bufferedReader().use { it.readText() }
+    } catch (e: Exception) {
+        ""
+    }
+
     /** Panggil fungsi di app_api.py: nama + argumen JSON (array) -> JSON {ok, hasil|galat}. */
     @JavascriptInterface
     fun panggil(nama: String, argsJson: String): String = try {
@@ -207,6 +216,22 @@ class Jembatan(private val a: MainActivity) {
     fun pesan(teks: String) {
         a.runOnUiThread { Toast.makeText(a, teks, Toast.LENGTH_SHORT).show() }
     }
+
+    /** Catatan crash yang belum dilihat (JSON {baru, ringkas, daftar}) dan folder catatannya (untuk Kirim log). */
+    @JavascriptInterface
+    fun crashBaru(): String = CatatanCrash.baru(a)
+
+    @JavascriptInterface
+    fun crashDilihat() = CatatanCrash.dilihat(a)
+
+    @JavascriptInterface
+    fun crashDaftar(): String = CatatanCrash.daftar(a)
+
+    @JavascriptInterface
+    fun crashHapus(nama: String): Int = CatatanCrash.hapus(a, nama)
+
+    @JavascriptInterface
+    fun dirCrash(): String = CatatanCrash.dir(a).absolutePath
 
     @JavascriptInterface
     fun versiAndroid(): Int = Build.VERSION.SDK_INT

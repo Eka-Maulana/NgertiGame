@@ -13,10 +13,14 @@ NgertiGame berlisensi [GNU GPL v3.0](LICENSE). Aplikasi Android (APK) juga memba
 | apksig (tanda tangan APK) | 8.7.3 | Apache 2.0 | https://android.googlesource.com/platform/tools/apksig |
 | Bouncy Castle (bcprov, bcpkix) | 1.79 | MIT (Bouncy Castle Licence) | https://www.bouncycastle.org |
 | UnityPy | disertakan di `android/app/src/main/python/UnityPy` | MIT, © 2019-2026 K0lb3 | https://github.com/K0lb3/UnityPy |
+| Profil pola huruf dari langdetect (diringkas menjadi `penerjemah_bagian/bahasa_pola_huruf.py`) | 1.0.9 | Apache 2.0, © 2010-2014 Cybozu Labs, © 2014-2015 Michal Danilak | https://github.com/Mimino666/langdetect |
 | tpk_ar | disertakan di `android/app/src/main/python/tpk_ar` | MIT, © 2026 K0lb3 | https://github.com/K0lb3 |
 | brotli, brotli-decompressor, alloc-no-stdlib, alloc-stdlib (di inti Rust `ngerti_core`) | 8.0 / 5.0 / 2.0 / 0.2 | BSD-3-Clause atau MIT, © Dropbox Inc. | https://github.com/dropbox/rust-brotli |
 | fenriir (di inti Rust `ngerti_core`) | 1.0.0 | WTFPL; sebagian port dari UberWolf & WolfSave (MIT, © Sinflower) | https://github.com/RPG-Maker-Translation-Tools/fenriir |
 | aes, cipher, crypto-common, inout, cpufeatures, generic-array, typenum (di inti Rust `ngerti_core`, Pencari Kunci) | 0.8 / 0.4 / 0.1 / 0.1 / 0.2 / 0.14 / 1.x | MIT atau Apache-2.0, © RustCrypto Developers (typenum: © Paho Lurie-Gregg & Andre Bogus) | https://github.com/RustCrypto/block-ciphers |
+| lz4_flex (di inti Rust `ngerti_core`: Inject Unity ukuran sama, arsip Wolf) | 0.14 | MIT, © Pascal Seitz & kontributor | https://github.com/PSeitz/lz4_flex |
+| oozextract (di inti Rust `ngerti_core`: membuka kompresi Oodle di game Unreal) | 0.5.8 | MIT, © lvlvllvlvllvlvl & kontributor; port dari [ooz](https://github.com/powzix/ooz) | https://github.com/lvlvllvlvllvlvl/oozextract |
+| wide, safe_arch, bytemuck, bytes, futures, log, test-log, env_logger, anstyle, memchr, slab, pin-project-lite dan turunannya (dibawa oozextract) | lihat `inti/Cargo.lock` | MIT, Apache-2.0, atau Zlib | https://crates.io |
 | requests | terbaru saat build | Apache 2.0 | https://github.com/psf/requests |
 | urllib3 | terbaru saat build | MIT | https://github.com/urllib3/urllib3 |
 | idna | terbaru saat build | BSD 3-Clause | https://github.com/kjd/idna |

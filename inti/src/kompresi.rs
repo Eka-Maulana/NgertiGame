@@ -13,6 +13,18 @@ pub fn zstd_buka(data: &[u8], batas: usize) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Oodle (Kraken, Mermaid, Selkie, Leviathan, LZNA, Bitknit) lewat crate oozextract. `ukuran` = ukuran hasil yang tercatat di arsip.
+pub fn oodle_buka(data: &[u8], ukuran: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(ukuran).map_err(|e| e.to_string())?;
+    out.resize(ukuran, 0);
+    let n = oozextract::Extractor::new().read_from_slice(data, &mut out).map_err(|e| e.to_string())?;
+    if n != ukuran {
+        return Err("ukuran hasil Oodle tidak cocok".into());
+    }
+    Ok(out)
+}
+
 pub fn fastlz_buka(src: &[u8], ukuran: usize) -> Result<Vec<u8>, String> {
     if src.is_empty() {
         return Ok(Vec::new());
@@ -164,5 +176,48 @@ mod uji_brotli {
         let km = super::brotli_kemas(&teks, 5, 22, b"UnityWeb Compressed Content (brotli)").unwrap();
         assert_eq!(&km[0x20..0x26], b"brotli");
         assert_eq!(super::brotli_buka(&km, teks.len()).unwrap(), teks);
+    }
+}
+
+
+/// LZ4 blok tanpa kepala ukuran (blok bundle UnityFS). Hasil dibaca balik untuk memastikan benar.
+pub fn lz4_kemas(data: &[u8]) -> Result<Vec<u8>, String> {
+    let k = lz4_flex::block::compress(data);
+    match lz4_flex::block::decompress(&k, data.len()) {
+        Ok(v) if v == data => Ok(k),
+        _ => Err("lz4 tidak cocok saat dibaca balik".into()),
+    }
+}
+
+/// Buka blok LZ4 langsung ke penampung milik pemanggil (ukuran hasil sudah diketahui dari bundle). -> jumlah byte.
+pub fn lz4_buka_ke(src: &[u8], dst: &mut [u8]) -> Result<usize, String> {
+    lz4_flex::block::decompress_into(src, dst).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod uji_lz4 {
+    #[test]
+    fn lz4_bolak_balik() {
+        let d: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8 ^ ((i / 1000) as u8)).collect();
+        let k = super::lz4_kemas(&d).unwrap();
+        assert!(k.len() < d.len());
+        assert_eq!(lz4_flex::block::decompress(&k, d.len()).unwrap(), d);
+        let mut o = vec![0u8; d.len()];
+        assert_eq!(super::lz4_buka_ke(&k, &mut o).unwrap(), d.len());
+        assert_eq!(o, d);
+        assert!(super::lz4_buka_ke(&k, &mut o[..d.len() / 2]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod uji_oodle {
+    #[test]
+    fn oodle_blok_utuh() {
+        let isi: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+        let mut u = vec![0x4C, 0x06];
+        u.extend_from_slice(&isi);
+        assert_eq!(super::oodle_buka(&u, isi.len()).unwrap(), isi);
+        assert!(super::oodle_buka(&u[..100], isi.len()).is_err());
+        assert!(super::oodle_buka(b"bukan data oodle", 5000).is_err());
     }
 }

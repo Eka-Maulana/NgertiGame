@@ -28,11 +28,25 @@ Tambahkan game, tekan satu tombol, lalu mainkan versi terjemahannya. Gratis, tan
 
 ---
 
-## ✨ Baru di 1.4.4
+## ✨ Baru di 1.4.5
+
+- 🌐 **Terjemahan lebih rapi**: bila bahasa asal dipilih, kalimat berbahasa lain tidak ikut tercampur di penerjemah, editor, QC dan Poles. Dialog berkurung `<<…>>` tidak lagi disangka kode game.
+- 💬 **Kalimat pas di kotak dialog**: kalimat kepanjangan dibungkus atau dipecah mengikuti lebar kotak di lebih banyak engine.
+- 🔎 **QC dan Cek mutu**: QC bisa dijalankan ulang tanpa menerjemahkan dari awal, model pengecek bisa dipilih, dan kalimat yang sudah dibetulkan langsung hilang dari daftar.
+- 🪄 **Asisten perbaikan**: ikon mengambang yang memberi tahu tahap yang hasilnya mencurigakan beserta sebabnya.
+- 🔋 **Lebih ringan dan hemat kuota**: *Lanjutkan* tidak mengulang Ambil teks, permintaan AI yang sia-sia dikurangi, dan *Kecilkan ukuran* punya mode Cepat.
+- 🧩 **Pembacaan teks lebih lengkap** di RPG Maker, Ren'Py, TyranoScript, KiriKiri, GameMaker, Twine, Wolf RPG dan VN Jepang.
+- 📱 **Tampilan baru** untuk layar proses dan Pengaturan; menu bawah terlihat lagi di HP dengan WebView lama; game yang berserakan bisa dipindah ke `_game` sekali ketuk.
+- 🧪 **Unity, Unreal Engine dan Godot diberi label Eksperimental**: pembacaannya sudah bertambah, tetapi kekurangannya masih banyak.
+
+<details>
+<summary><b>Baru di 1.4.4</b></summary>
 
 - 🗂 **File bahasa CSV**: game RPG Maker MZ/MV yang dialognya hanya kunci seperti `\T[w1_con_1083]` (plugin Chimaki_Lang) kini bisa diterjemahkan. Kalimatnya diambil dari file `csv/*.csv`, dan terjemahan tampil apa pun bahasa yang dipilih di game.
 - 🗣 **Suara tokoh di APK porting**: plugin yang mencari daftar suara di folder `audio/voice` kini menemukan isinya di HP.
 - 🗺 **Peta satu gambar yang sangat besar** tidak lagi gelap di Uji main dan APK: gambar yang melebihi batas GPU HP diperkecil saat dimuat.
+
+</details>
 
 <details>
 <summary><b>Baru di 1.4.3</b></summary>
@@ -94,6 +108,7 @@ Aplikasi mengenali jenis game sendiri. Dialog, pilihan, nama tokoh, menu dan ite
 | 🛡️ **Aman** | File asli dicadangkan, kode game dijaga, dan setiap Inject bisa dibatalkan. |
 | 📱 **APK masuk, APK keluar** | Game Android dibongkar, diterjemahkan, dikemas dan ditandatangani ulang. |
 | 🎮 **Game PC jadi APK** | RPG Maker MV/MZ dan TyranoScript (juga yang terkemas `package.nw`, `app.nw`, `app.asar`) jadi aplikasi sendiri dengan gamepad kustom, ikon dari `.exe` dan tombol **Kirim catatan masalah** di menu game; Godot, LÖVE, Ren'Py dan RPG Maker 2000/2003 lewat **Porting**, lengkap dengan panel ATUR (Godot, LÖVE) atau menu Buka galeri (Ren'Py). |
+| 🛟 **Game macet / crash?** | APK hasil NgertiGame menulis log crash/macet sendiri ke `Download/NgertiGame` (tanpa adb). Satu tombol membaca log itu, memperbaiki penyebabnya (ukuran bundle, teks yang dipakai sebagai kunci, baris rusak), lalu memasukkan dan mengemas ulang. Bundle Unity hasil Inject dibuat berukuran sama persis dengan aslinya. |
 | 🔑 **Pencari Kunci** | Cari dan uji kunci enkripsi game semua engine (RPG Maker, Ren'Py termasuk header RPA yang diubah, Unity XOR/byte sampah, KiriKiri, Siglus, CatSystem2, dll.); mode mendalam memecah kunci AES-256 Godot dan Unreal dari exe. Tidak membobol DRM. |
 | 🖼️ **Tulisan di gambar** | AI membaca dan menggambar ulang tulisan di judul, menu dan gambar cerita. |
 | 🗜️ **Kecilkan ukuran** | Gambar, audio dan video dikompres agar game PC ringan di HP. |
@@ -109,8 +124,12 @@ Aplikasi mengenali jenis game sendiri. Dialog, pilihan, nama tokoh, menu dan ite
 |---|---|
 | **RPG** | RPG Maker XP · VX · VX Ace · MV · MZ · 2000/2003 · Wolf RPG Editor |
 | **Visual novel** | Ren'Py · TyranoScript · KiriKiri (KAG, `.scn`) |
-| **Engine umum** | Unity (Mono & IL2CPP) · Godot 3 & 4 · Unreal Engine 4/5 (`.locres`) · GameMaker · Twine |
+| **Engine umum** | GameMaker · Twine |
 | **VN Jepang** | NScripter · Artemis · BGI/Ethornell · WillPlus · Siglus · CatSystem2 · Yu-Ris · FVP · Circus · Silky's · QLIE · Majiro · Softpal · AGE · Escu:de · Itufuru · EntisGLS · NeXAS · HexenHaus |
+| 🧪 **Eksperimental** | Unity (Mono & IL2CPP) · Godot 3 & 4 · Unreal Engine 4/5 (`.locres`) |
+
+> [!WARNING]
+> **Unity, Unreal Engine dan Godot masih eksperimental.** Kekurangannya masih banyak: sebagian kalimat bisa terlewat, dan sebagian game bisa gagal dijalankan sesudah diterjemahkan. Periksa hasilnya di editor dan coba mainkan dulu. File asli selalu dicadangkan, jadi bisa dipulihkan.
 
 Semuanya bisa dari **folder game PC** maupun **APK Android**. Di Unity, Godot, GameMaker, Unreal dan VN Jepang berformat biner, kalimat tersimpan bercampur dengan kode game, jadi hasilnya perlu diperiksa di editor dan dicoba main dulu. Aplikasi mengingatkan hal ini sebelum menerjemahkan.
 
@@ -224,7 +243,7 @@ Berlisensi [GNU GPL v3.0](LICENSE): boleh dipakai, diubah dan dibagikan asalkan 
 
 **NgertiGame** is a free, open-source (GPL-3.0) tool that translates games into **Indonesian** (or English) using AI, directly on an Android phone, or from Termux/PC with `penerjemah.py`.
 
-- Supports 30+ engines: RPG Maker XP/VX/Ace/MV/MZ/2000/2003, Ren'Py, TyranoScript, KiriKiri, Unity, Godot, Unreal, GameMaker, Wolf RPG, Twine, and many Japanese visual-novel engines.
+- Supports 30+ engines: RPG Maker XP/VX/Ace/MV/MZ/2000/2003, Ren'Py, TyranoScript, KiriKiri, GameMaker, Wolf RPG, Twine, and many Japanese visual-novel engines. **Unity, Unreal Engine and Godot support is experimental**: expect missed lines, and some games may fail to run after translation.
 - Workflow: **extract** text → collect and lock glossary terms with a story summary → **translate** with Gemini, Groq, OpenRouter, or any OpenAI-compatible API (free tiers work), optionally helped by Google Translate or DeepL → **inject** back into the game, with backups and one-tap restore. Games from APKs are repacked and signed automatically.
 - Translation modes (Fast, Balanced, Thorough, Quota saver), an automatic AI quality check that re-translates only flagged lines, and a polish-only pass for text that is already in Indonesian.
 - Heavy work (archive decryption/extraction, binary scanning, zstd/FastLZ, glossary matching) runs in a small Rust core (`inti/`, C ABI via ctypes) with an identical pure-Python fallback.

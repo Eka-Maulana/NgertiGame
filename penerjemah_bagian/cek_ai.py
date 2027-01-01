@@ -16,7 +16,7 @@ def _klasifikasi(st):
     low = isi.lower()
     if kode == "429":
         if "perday" in low.replace(" ", "").replace("_", "").replace("-", "") or "daily" in low or "per day" in low:
-            return "HARIAN", "kuota HARIAN habis (tunggu reset, kira-kira tengah malam waktu Pasifik)"
+            return "HARIAN", "kuota HARIAN habis (tunggu reset, tengah malam waktu Pasifik: 15.00 WIB, 14.00 WIB saat Maret-November)"
         m = re.search(r"retry(?:delay)?\D{0,12}(\d+(?:\.\d+)?)\s*s", low)
         return "LIMIT", "kena batas per menit/sementara" + (f", coba lagi ~{int(float(m.group(1)))} dtk" if m else "")
     if kode in ("400", "401", "403"):

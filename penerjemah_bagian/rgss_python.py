@@ -81,6 +81,20 @@ def rg_utf8(s):
     return b.decode(_rg_codec(enc), "rg_tanya")
 
 
+def _rg_polos(tl, codec):
+    """Huruf beraksen yang tidak ada di enkoding game ditulis polos (é -> e), bukan jadi tanda tanya."""
+    import unicodedata
+    out = []
+    for c in tl:
+        try:
+            c.encode(codec)
+        except UnicodeEncodeError:
+            d = "".join(x for x in unicodedata.normalize("NFD", c) if x.isascii())
+            c = d or c
+        out.append(c)
+    return "".join(out)
+
+
 def rg_dari_asli(asli, tl):
     """String Ruby baru berisi tl dengan encoding seperti string asli."""
     if not isinstance(asli, RStr):
@@ -93,8 +107,8 @@ def rg_dari_asli(asli, tl):
             asli.b.decode("utf-8")
             return RStr(tl.encode("utf-8"))
         except UnicodeDecodeError:
-            return RStr(tl.encode("shift_jis", "replace"))
-    return RStr(tl.encode(_rg_codec(enc), "replace"), {RSym("encoding"): RStr(enc.encode("ascii", "replace"))})
+            return RStr(_rg_polos(tl, "shift_jis").encode("shift_jis", "replace"))
+    return RStr(_rg_polos(tl, _rg_codec(enc)).encode(_rg_codec(enc), "replace"), {RSym("encoding"): RStr(enc.encode("ascii", "replace"))})
 
 
 def _rg_ke_teks(x):
@@ -211,7 +225,9 @@ class RgPekerja:
             tm2 = tm or (n in RG_ATTR and ok_nama) or n in RG_KONTEN
             if self.hanya_nama:
                 tm2 = n == "@name" and cn in RG_NAMA_OK
-            if isinstance(v, RStr):
+            if n == "@note" and isinstance(v, RStr) and SET.get("asisten_note_tag") and not self.hanya_nama:
+                self.notetag(obj, iv, v, f"{path}/@note")
+            elif isinstance(v, RStr):
                 if tm2:
                     r = self.teks(f"{path}/{n}", v)
                     if r is not None:
@@ -219,6 +235,22 @@ class RgPekerja:
             else:
                 self.walk(v, f"{path}/{n}", tm2)
         self.label = lama_label
+
+    def notetag(self, obj, iv, v, path):
+        """Isi notetag yang dikenali Asisten sebagai kalimat tampil (<Lore: ...>)."""
+        note = rg_utf8(v)
+        ganti = []
+        for tag in SET.get("asisten_note_tag") or ():
+            for k, (a, b, isi) in enumerate(_note_cocok(note, tag)):
+                if isi.strip():
+                    r = self.teks(f"{path}{NOTE_SEP}{tag}{NOTE_SEP}{k}", isi)
+                    if r is not None:
+                        r = r if "\n" in isi else r.replace("\n", " ")
+                        ganti.append((a, b, r.replace("<", "＜").replace(">", "＞")))
+        for a, b, r in sorted(ganti, reverse=True):
+            note = note[:a] + r + note[b:]
+        if ganti:
+            obj.ivar[iv] = rg_dari_asli(v, note)
 
     def skrip_ganti(self, path, kode_teks):
         """Literal string ber-Jepang di teks skrip (command 355/655). Pengganti dihitung per literal."""
@@ -321,7 +353,8 @@ class RgPekerja:
                     baru += body
                 else:
                     baris = tl.split("\n")
-                    set0(c, rg_dari_asli(mentah[0], baris[0]))
+                    if baris[0] != rg_utf8(mentah[0]):       # penanda yang dibaca skrip: byte aslinya tidak disentuh
+                        set0(c, rg_dari_asli(mentah[0], baris[0]))
                     baru.append(c)
                     baru += [self.baru_cmd(c, 408, [rg_dari_asli(mentah[0], b)]) for b in baris[1:]]
                 i = j
@@ -603,4 +636,4 @@ def rgss_nama_peta_python(path):
 
 def rgss_pakai_ruby():
     """Ruby hanya dipakai bila ada dan Pengaturan rgss_mesin = "ruby". Bawaan: Python (tanpa Ruby)."""
-    return SET.get("rgss_mesin", "python") == "ruby" and bool(cari_ruby())
+    return SET.get("rgss_mesin", "python") == "ruby" and not SET.get("asisten_note_tag") and bool(cari_ruby())

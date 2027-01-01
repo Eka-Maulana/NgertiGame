@@ -85,7 +85,7 @@ def age_str(d, a):
     b = bytes(c ^ 0xFF for c in d[o:z])
     for k, v in _AGE_GANTI.items():
         b = b.replace(k, v)
-    return b.decode("cp932", "replace")
+    return b.decode(enc_vn(), "replace")
 
 
 def _age_cocok(o, t, v):
@@ -125,7 +125,7 @@ def age_teks(m):
             for k, (t, v, _q) in enumerate(opr):
                 if t == 2 and v >= 0:
                     s = age_str(d, v)
-                    if (JP.search(s) and not re.search(r"[\\/:.]|_[A-Za-z0-9]", s)) or (not JP.search(s) and teks_sumber_vn(s)):
+                    if (JP.search(s) and not aset_jp(s) and not re.search(r"[\\/:.]|_[A-Za-z0-9]", s)) or (not JP.search(s) and teks_sumber_vn(s)):
                         out.append((f"L{off:x}:{k}", "L", s, [i]))
         i += 1
     return out
@@ -200,7 +200,7 @@ def age_tulis(m, ganti):
     kolam_baru, rel = bytearray(), {}
     for pos, s in str_pos:
         if s not in rel:
-            b = teks_sjis_aman(s).encode("cp932", "replace") + b"\0"
+            b = teks_sjis_aman(s).encode(enc_vn(), "replace") + b"\0"
             b += b"\0" * (-len(b) % 4)
             rel[s] = len(kolam_baru) // 4
             kolam_baru += bytes(c ^ 0xFF for c in b)
@@ -366,8 +366,8 @@ def age_ekstrak(pr):
     for rel, _j, _p, _s, _n, d in age_sumber(pr):
         try:
             m = age_baca(d)
-        except ValueError as ex:
-            print(f"[SKIP] {rel}: {ex}")
+        except (ValueError, struct.error, IndexError) as ex:
+            lewati_berkas(pr, rel, ex, data=d)
             continue
         if not m:
             continue
@@ -378,7 +378,7 @@ def age_ekstrak(pr):
                 j = "L"
             if j in ("N", "C"):
                 nm_aktif = t.strip() or None
-                if nm_aktif and nm_aktif not in nama_ada and JP.search(nm_aktif):
+                if nm_aktif and nm_aktif not in nama_ada and HURUF.search(nm_aktif):
                     nama_ada[nm_aktif] = entri("nama tokoh", f"nama:{nm_aktif}", nm_aktif, "nama")
                 continue
             if not t.strip() or not teks_sumber_vn(t):
@@ -409,7 +409,7 @@ def age_inject(pr, entries, lap):
             continue
         try:
             m = age_baca(d)
-        except ValueError:
+        except (ValueError, struct.error, IndexError):
             continue
         if not m:
             continue
@@ -432,7 +432,7 @@ def age_inject(pr, entries, lap):
             continue
         try:
             data = age_tulis(m, ganti)
-        except ValueError as ex:
+        except (ValueError, struct.error, IndexError) as ex:
             print(f"[SKIP] {rel}: {ex}")
             continue
         if jenis == "lepas":

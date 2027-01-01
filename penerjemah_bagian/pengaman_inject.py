@@ -5,7 +5,10 @@
 # PENGAMAN UMUM SAAT INJECT
 # ==========================================================
 def tag_sama(ori, tl, pola):
-    return Counter(pola.findall(ori)) == Counter(pola.findall(tl))
+    if ori == tl:
+        return True
+    a, b = pola.findall(ori), pola.findall(tl)
+    return a == b or (len(a) == len(b) and Counter(a) == Counter(b))
 
 
 _RE_TIPE_NET = re.compile(r"\b(?:UnityEngine|UnityEditor|System|TMPro)(?:\.[A-Za-z_][\w`]*)+")
@@ -61,6 +64,9 @@ class Laporan:
         self.dilewati.append((e["file"], e["path"], alasan))
 
 
+_RE_R_KAG = re.compile(r"\[r\]", re.I)
+
+
 def terjemahan_valid(e, pola, lap):
     """Mengembalikan teks terjemahan yang aman dipakai, atau None."""
     tl = e.get("translation", "")
@@ -68,15 +74,22 @@ def terjemahan_valid(e, pola, lap):
         return None
     if tl == e["original"]:
         return None
+    if penolakan_ai(tl, e["original"]) and e.get("sumber") not in ("manual", "mesin"):
+        lap.lewati(e, "isinya penolakan AI, bukan terjemahan (teks asli dipakai; perbaiki lewat QC terjemahan)")
+        return None
     if e.get("boleh_inject") is False or e.get("kind") in ("plugin_cmd", "script_rb"):
         lap.lewati(e, f"{e.get('kind', '')}: tidak boleh di-inject otomatis")
         return None
     if e.get("kind") == "script_manual" and e.get("path", "").endswith("/script") and not kurung_seimbang(tl):
         lap.lewati(e, "script: kurung/kutip tidak seimbang")
         return None
+    tl = jaga_kurung_jp(e["original"], tl)            # 「」 hilang / diganti huruf sampah oleh AI
     if pola is globals().get("KODE_UNITY"):
         tl = rapikan_tipe_net(e["original"], tl)      # "UnityEngine. UI.Text" -> "UnityEngine.UI.Text"
-    if not tag_sama(e["original"], tl, pola):
+    bks = e.get("_kag_bungkus")          # dialog KAG yang dibungkus ulang: letak/jumlah [r] boleh beda dari asli
+    if bks and tag_sama(_RE_R_KAG.sub("", e["original"]), _RE_R_KAG.sub("", tl), pola):
+        tl = kag_bungkus_teks(tl, *bks)
+    elif not tag_sama(e["original"], tl, pola):
         baik = perbaiki_kode_rpgm(e["original"], tl)
         if baik != tl and tag_sama(e["original"], baik, pola):
             tl = baik                                  # \N[1] yang jadi [1]/\[1] dipulihkan otomatis
@@ -86,6 +99,8 @@ def terjemahan_valid(e, pola, lap):
     if e.get("dirujuk") and e.get("boleh") is not True:
         lap.lewati(e, "dipakai script/plugin (" + "; ".join(e["dirujuk"][:2]) + "): belum disetujui")
         return None
+    if e.get("_vn_pecah"):                  # NScripter dsb.: kelebihan baris pindah ke halaman berikutnya
+        tl = vn_pecah_halaman(tl, *e["_vn_pecah"])
     if e.get("kind") in ("database", "sistem", "nama"):
         o = e["original"]
         if berisiko(e) or e.get("kind") == "nama":

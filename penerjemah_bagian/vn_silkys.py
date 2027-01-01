@@ -113,7 +113,7 @@ def _sk_tampil(d, v, awal, ln):
                 s, pos = pos, e + 1
         if op in (0x33, 0x0B) or (op == 0x0A and not v["plus"]):
             if s is not None:
-                out.append(d[s:e].decode("cp932", "replace"))
+                out.append(d[s:e].decode(enc_vn(), "replace"))
         elif op == 0x0A and s is not None:                   # varian Plus: huruf 1 byte = hiragana tersamar
             raw, i = bytearray(), s
             while i < e:
@@ -134,7 +134,7 @@ def _sk_tampil(d, v, awal, ln):
 
 
 def _sk_kode(v, jenis, s):
-    enc = lambda t: teks_sjis_aman(t).encode("cp932", "replace")
+    enc = lambda t: teks_sjis_aman(t).encode(enc_vn(), "replace")
     if jenis == "N":
         return bytes([0x33]) + enc(s.replace("\n", " ")) + b"\0"
     m, ruby, teks = bytearray(), False, False

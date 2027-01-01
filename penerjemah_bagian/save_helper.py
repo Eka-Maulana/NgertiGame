@@ -265,12 +265,15 @@ class _MarshalBaca:
         return v
 
     def int_(self):
-        c = struct.unpack("b", bytes([self.b()]))[0]
+        c = self.d[self.p]
+        self.p += 1
         if c == 0:
             return 0
-        if 4 < c < 128:
+        if c > 127:
+            c -= 256
+        if c > 4:
             return c - 5
-        if -129 < c < -4:
+        if c < -4:
             return c + 5
         n = abs(c)
         v = int.from_bytes(self.d[self.p:self.p + n], "little")
@@ -284,9 +287,10 @@ class _MarshalBaca:
         return v
 
     def symbol(self):
-        t = chr(self.b())
-        if t == ";":
+        if self.d[self.p] == 59:                       # ";": hampir semua simbol berupa rujukan
+            self.p += 1
             return self.sym[self.int_()]
+        t = chr(self.b())
         if t == ":":
             s = RSym(self.byt().decode("utf-8", "replace"))
             self.sym.append(s)
@@ -305,15 +309,31 @@ class _MarshalBaca:
         return o
 
     def baca(self):
-        t = chr(self.b())
+        t = chr(self.d[self.p])
+        self.p += 1
+        if t == "i":
+            return self.int_()
+        if t == "o":                                   # yang paling sering lebih dulu: daftar perintah event ribuan objek
+            baca, symbol = self.baca, self.symbol
+            o = self.daftar(RObj(symbol()))
+            iv = o.ivar
+            for _ in range(self.int_()):
+                k = symbol()
+                iv[k] = baca()
+            return o
+        if t == "[":
+            o, baca = self.daftar([]), self.baca
+            for _ in range(self.int_()):
+                o.append(baca())
+            return o
+        if t == '"':
+            return self.daftar(RStr(self.byt()))
         if t == "0":
             return None
         if t == "T":
             return True
         if t == "F":
             return False
-        if t == "i":
-            return self.int_()
         if t in ":;":
             self.p -= 1
             return self.symbol()
@@ -330,8 +350,6 @@ class _MarshalBaca:
             elif isinstance(o, RRaw):
                 o.ivar = iv
             return o
-        if t == '"':
-            return self.daftar(RStr(self.byt()))
         if t == "f":
             mentah = self.byt()
             s = mentah.split(b"\0")[0].decode()
@@ -344,11 +362,6 @@ class _MarshalBaca:
             v = int.from_bytes(self.d[self.p:self.p + 2 * n], "little")
             self.p += 2 * n
             return self.daftar(-v if tanda == "-" else v)
-        if t == "[":
-            o = self.daftar([])
-            for _ in range(self.int_()):
-                o.append(self.baca())
-            return o
         if t in "{}":
             o = self.daftar(RHash())
             for _ in range(self.int_()):
@@ -356,12 +369,6 @@ class _MarshalBaca:
                 o[_KunciR(k)] = self.baca()
             if t == "}":
                 o.default = self.baca()
-            return o
-        if t == "o":
-            o = self.daftar(RObj(self.symbol()))
-            for _ in range(self.int_()):
-                k = self.symbol()
-                o.ivar[k] = self.baca()
             return o
         if t == "u":
             k = self.symbol()
@@ -1182,6 +1189,44 @@ def aksi_save_helper(pr):
     return True
 
 
+INJECT_ENGINE = {"TYRANO": "tyrano_inject", "MV": "mv_inject", "MZ": "mv_inject", "RGSS": "rgss_inject",
+                 "RENPY": "renpy_inject", "KIRIKIRI": "kiri_inject", "GODOT": "godot_inject", "UNITY": "unity_inject"}
+
+
+def inject_engine(pr, entries, lap):
+    """Inject per engine, lalu kotak dialog diperiksa (kelebihan baris dipecah ke halaman/kotak berikutnya, atau dialog
+    yang tidak muat dicatat). -> jumlah file yang ditulis."""
+    info = None
+    if pr.engine in INJECT_ENGINE:
+        n = globals()[INJECT_ENGINE[pr.engine]](pr, entries, lap)
+        if pr.engine == "TYRANO":
+            info = dict(TYRANO_KOTAK_INFO)
+        elif pr.engine == "KIRIKIRI":
+            f = os.path.join(pr.kerja, "kag_kotak.json")
+            try:
+                info = baca_json(f) if os.path.exists(f) else None
+            except Exception:
+                info = None
+    else:
+        entries, lebar = bungkus_vn(entries, pr.engine)
+        if lebar:
+            print(f"Lebar baris dialog: ±{lebar} kolom menurut teks asli game; terjemahan dibungkus di spasi."
+                  + (f" {BUNGKUS_VN_INFO['dipecah']} dialog dipecah ke halaman berikutnya (lebih dari "
+                     f"{BUNGKUS_VN_INFO['baris']} baris)." if BUNGKUS_VN_INFO.get("dipecah") else ""))
+        n = VN_ENGINE[pr.engine]["inject"](pr, entries, lap)
+        info = dict(BUNGKUS_VN_INFO)
+    pr._tahap = "kotak"
+    try:
+        KOTAK_AKHIR[0] = periksa_kotak_inject(pr, entries, info)
+    except Exception:
+        catat_galat_diam()
+        KOTAK_AKHIR[0] = None
+    return n
+
+
+KOTAK_AKHIR = [None]
+
+
 def aksi_inject(pr, aktif=False):
     """aktif: None = semua bagian, list = hanya bagian itu, False (bawaan) = pakai pilihan terakhir (status_inject.json).
     Setiap Inject membangun ulang file game dari salinan ASLI + semua bagian aktif, memverifikasi hasilnya,
@@ -1256,28 +1301,10 @@ def aksi_inject(pr, aktif=False):
     if n_sintaks:
         print(f"[Pengaman] {n_sintaks} baris sintaks/kode game yang terjemahannya berbeda dari asli tidak disuntik "
               "(teks asli dipakai).")
-    if pr.engine == "TYRANO":
-        n = tyrano_inject(pr, entries, lap)
-    elif pr.engine in ("MV", "MZ"):
-        n = mv_inject(pr, entries, lap)
-    elif pr.engine == "RGSS":
-        n = rgss_inject(pr, entries, lap)
-    elif pr.engine == "RENPY":
-        n = renpy_inject(pr, entries, lap)
-    elif pr.engine == "KIRIKIRI":
-        n = kiri_inject(pr, entries, lap)
-    elif pr.engine == "GODOT":
-        n = godot_inject(pr, entries, lap)
-    elif pr.engine == "UNITY":
-        n = unity_inject(pr, entries, lap)
-    elif pr.engine in VN_ENGINE:
-        entries, lebar = bungkus_vn(entries, pr.engine)
-        if lebar:
-            print(f"Lebar baris dialog: ±{lebar} kolom menurut teks asli game; terjemahan dibungkus di spasi.")
-        n = VN_ENGINE[pr.engine]["inject"](pr, entries, lap)
-    else:
+    if pr.engine not in INJECT_ENGINE and pr.engine not in VN_ENGINE:
         print("Engine belum didukung.")
         return False
+    n = asisten_jalankan_inject(pr, entries, lap, inject_engine)
     if lolos and pr.engine in ("MV", "MZ"):
         nl = pasang_teks_lolos(pr, lolos, lap)
         if nl:
@@ -1331,6 +1358,10 @@ def aksi_inject(pr, aktif=False):
         for rel, ket in masalah_g:
             print(f"  [Gambar dilewati] {rel}: {ket}")
     rusak = verifikasi_inject(pr)
+    try:
+        terapkan_file_asli(pr)                    # file yang terbukti membuat game macet (pemulih macet): tetap asli
+    except Exception:
+        catat_galat_diam()
     for rel, alasan in rusak:
         print(f"  [VERIFIKASI GAGAL] {rel}: {alasan} -> file ini dikembalikan ke asli.")
     if SET.get("pakai_kamus", True) and SET.get("kamus_global", True):
@@ -1343,6 +1374,11 @@ def aksi_inject(pr, aktif=False):
         sinkron_global(pr, aman, pola_k)
     sinkron_pelajaran(pr, semua_entries)          # gaya tokoh & pilihan kata dari koreksimu + mutu model, untuk game berikutnya
     selesai_inject_kemasan(pr)
+    try:
+        perbarui_integritas_umum(pr)              # hash/ukuran berkas yang berubah di berkas indeks bawaan game
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Pembaruan hash/ukuran berkas dilewati ({ex.__class__.__name__}).")
     print(f"{lap.dipakai} entri disuntikkan ke {n} file. File asli aman di: {pr.asli}")
     f_lewat = os.path.join(pr.kerja, "inject_dilewati.txt")
     if lap.dilewati:
@@ -1403,8 +1439,10 @@ def inject_gambar(pr):
     if not (os.path.isdir(sumber) and any(fs for _, _, fs in os.walk(sumber))):
         print("Belum ada gambar hasil/pengganti. Buat dulu di ruang Gambar (Terjemahkan tulisan di gambar).")
         return False
-    if pr.engine == "TYRANO" and getattr(pr, "bayangan", None) and not pr.kemasan:
-        print("Game ini memakai kemasan berdampingan yang harus dibungkus ulang bersama teks: Inject lengkap dijalankan.")
+    if (pr.engine == "TYRANO" and getattr(pr, "bayangan", None) and not pr.kemasan) or pr.engine in ("ARTEMIS", "WOLF"):
+        print("Gambar game ini ada di dalam arsip yang ditulis ulang bersama teks: Inject lengkap dijalankan."
+              if pr.engine in ("ARTEMIS", "WOLF") else
+              "Game ini memakai kemasan berdampingan yang harus dibungkus ulang bersama teks: Inject lengkap dijalankan.")
         st = baca_status_inject(pr)
         ak = st.get("aktif")
         return aksi_inject(pr, None if ak is None else list(dict.fromkeys(list(ak or []) + ["gambar"])))

@@ -53,9 +53,27 @@ def audit_qa_lokal(pr, tulis=True, maks=2000):
                   "Terjemahan masih sama dengan teks asli." if t.strip() == o.strip() else "Masih ada huruf Jepang/Korea/Kiril.")
             continue
         for a, tr in ist:
-            if tr.strip() and istilah_cocok(a, o) and not istilah_cocok(tr, t) and tr.strip().lower() not in t.lower():
+            if tr.strip() and istilah_dipaksa(a, tr, o, e.get("kind")) and not istilah_cocok(tr, t) \
+                    and tr.strip().lower() not in t.lower():
                 catat(i, e, QA_SARAN, "ISTILAH_TIDAK_KONSISTEN", f"Istilah '{a}' seharusnya '{tr}'.")
                 break
+    batas_baris = int(SET.get("pindai_batas_baris", 0) or 0)      # diisi alat Pindai terjemahan
+    if batas_baris > 0:
+        versi = defaultdict(set)
+        for e in es:
+            t = (e.get("translation") or "").strip()
+            if t and t != (e.get("original") or "").strip():
+                versi[(e.get("original") or "").strip()].add(re.sub(r"\s+", " ", t))
+        for i, e in enumerate(es):
+            o, t = e.get("original", ""), (e.get("translation") or "")
+            if not t.strip() or t.strip() == o.strip() or e.get("kind") in ("lolos",):
+                continue
+            panjang = max((len(b.strip()) for b in pola.sub("", t).split("\n")), default=0)
+            if panjang > batas_baris:
+                catat(i, e, QA_SARAN, "BARIS_TERLALU_PANJANG", f"Satu baris {panjang} huruf, melebihi batas {batas_baris}.")
+            elif len(versi.get(o.strip(), ())) > 1:
+                catat(i, e, QA_SARAN, "TERJEMAHAN_TIDAK_SAMA",
+                      f"Teks asli yang sama diterjemahkan {len(versi[o.strip()])} cara berbeda.")
     lap = {"waktu_audit": time.strftime("%Y-%m-%dT%H:%M:%S"),
            "ringkasan": {"kritis": hitung[QA_KRITIS], "peringatan": hitung[QA_PERINGATAN], "saran": hitung[QA_SARAN]},
            "temuan": temuan}

@@ -29,6 +29,7 @@ import kotlin.concurrent.thread
  */
 class Layanan : Service() {
     @Volatile private var jalan = false
+    @Volatile private var idAkhir = 0       // startId permintaan mulai terakhir (lihat selesai)
     private var kunciCpu: PowerManager.WakeLock? = null
     private var kunciWifi: WifiManager.WifiLock? = null
 
@@ -48,10 +49,13 @@ class Layanan : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!jalan) {
-            jalan = true
-            kunci()
-            thread(name = "pantau-proses") { pantau() }
+        synchronized(this) {
+            idAkhir = startId
+            if (!jalan) {
+                jalan = true
+                kunci()
+                thread(name = "pantau-proses") { pantau() }
+            }
         }
         return START_NOT_STICKY
     }
@@ -70,6 +74,20 @@ class Layanan : Service() {
         } catch (_: Throwable) { }
     }
 
+    /** Kunci CPU dibatasi 6 jam; proses yang lebih lama memperpanjangnya (dulu CPU bisa tertidur dan proses macet saat layar mati). */
+    private fun perpanjang() {
+        try { if (jalan) kunciCpu?.acquire(6 * 60 * 60 * 1000L) } catch (_: Throwable) { }
+    }
+
+    /** Android 15+: layanan jenis ini dibatasi 6 jam sehari. Tanpa ini sistem menutup paksa aplikasi (crash). Prosesnya sendiri
+     *  tetap jalan selama aplikasi terbuka, dan bisa dilanjutkan bila sistem menghentikannya. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        jalan = false
+        lepas()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     private fun lepas() {
         try { kunciCpu?.let { if (it.isHeld) it.release() } } catch (_: Throwable) { }
         try { kunciWifi?.let { if (it.isHeld) it.release() } } catch (_: Throwable) { }
@@ -81,7 +99,10 @@ class Layanan : Service() {
         var terakhir = ""
         var kunciUtama = ""
         var waktuNotif = 0L
+        var waktuKunci = System.currentTimeMillis()
         while (jalan) {
+            val id = idAkhir                 // dibaca SEBELUM bertanya ke Python: mulai yang datang sesudahnya membatalkan 'selesai'
+            if (System.currentTimeMillis() - waktuKunci > 60 * 60 * 1000L) { waktuKunci = System.currentTimeMillis(); perpanjang() }
             val r = try {
                 // lewat panggil(): JSON asli. Dulu repr dict Python dibaca sebagai JSON, sehingga None menjadi teks
                 // "None" dan proses yang berhasil tampil di notifikasi sebagai "Ada masalah" (keterangan: None).
@@ -89,8 +110,8 @@ class Layanan : Service() {
                     .optJSONObject("hasil") ?: JSONObject().put("selesai", true)
             } catch (_: Throwable) { JSONObject().put("selesai", true) }
             if (r.optBoolean("selesai", true)) {
-                selesai(r)
-                break
+                if (selesai(r, id)) break
+                continue                     // proses baru dimulai tepat saat yang lama selesai: tetap dijaga
             }
             val judul = r.optString("judul").ifEmpty { "Sedang bekerja" }
             val persen = if (r.isNull("persen")) -1 else r.optInt("persen", -1)
@@ -115,10 +136,13 @@ class Layanan : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun selesai(r: JSONObject) {
-        jalan = false
-        lepas()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    private fun selesai(r: JSONObject, id: Int): Boolean {
+        synchronized(this) {
+            if (idAkhir != id) return false
+            jalan = false
+            lepas()
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
         try { PenerimaLanjut.jadwalkan(this) } catch (_: Throwable) { }
         if (!Aplikasi.terlihat && izinNotif()) {          // hanya bila pengguna tidak sedang melihat aplikasinya
             // Isi notifikasi dihitung app_api.pesan_akhir() (sama dengan hasil di aplikasi). Cadangan bila tidak ada:
@@ -139,7 +163,8 @@ class Layanan : Service() {
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT).build()
             try { NotificationManagerCompat.from(this).notify(ID_SELESAI, n) } catch (_: SecurityException) { }
         }
-        stopSelf()
+        stopSelf(id)                         // tidak menghentikan layanan bila proses baru sudah dimulai (dulu ikut mati, lalu Android menutup prosesnya)
+        return true
     }
 
     private fun bukaAplikasi(): PendingIntent = PendingIntent.getActivity(this, 0,

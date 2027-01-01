@@ -129,14 +129,17 @@ def ws2_baca(raw):
     """-> (data_terdekripsi, terenkripsi?, teks, alamat) atau None bila bukan .ws2 yang dikenali."""
     if len(raw) < 16:
         return None
+    kosong = None
     for enc, d in ((False, raw), (True, raw.translate(_ROR2))):
         for ops in WS2_OPS:
             try:
                 t, a = ws2_urai(d, ops)
-                return d, enc, t, a
             except (_Ws2Gagal, IndexError):
-                pass
-    return None
+                continue
+            if t:
+                return d, enc, t, a
+            kosong = kosong or (d, enc, t, a)      # terurai tapi tanpa teks: bisa kebetulan, coba cara baca lain dulu
+    return kosong
 
 
 def ws2_pecah(jenis, s):
@@ -252,21 +255,21 @@ def will_sumber(pr):
                             h.seek(off)
                             out.append((f"{f}/{nama}", "arc", src, nama, h.read(sz)))
         except Exception as e:
-            print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
+            lewati_berkas(pr, f, e, "skrip di arsip itu")
     return out
 
 
 def will_ekstrak(pr):
-    entries, nama_ada, gagal = [], {}, 0
+    entries, nama_ada = [], {}
     for rel, _j, _src, _nm, raw in will_sumber(pr):
         r = ws2_baca(raw)
         if not r:
-            gagal += 1
+            lewati_berkas(pr, rel, ValueError("versi skrip .ws2 berbeda"), data=raw)
             continue
         d, _enc, teks, _a = r
         nm_aktif = None
         for off, ln, j in teks:
-            awal, isi, _akh = ws2_pecah(j, d[off:off + ln].decode("cp932", "replace"))
+            awal, isi, _akh = ws2_pecah(j, d[off:off + ln].decode(enc_vn(), "replace"))
             if not isi.strip():
                 continue
             if j == "N":
@@ -280,8 +283,6 @@ def will_ekstrak(pr):
             nm_aktif = None
             e["grup"] = rel
             entries.append(e)
-    if gagal:
-        print(f"  [!] {gagal} skrip .ws2 tidak dikenali (versi mesin berbeda) dan dilewati.")
     return entries + list(nama_ada.values())
 
 
@@ -306,7 +307,7 @@ def will_inject(pr, entries, lap):
         d, enc, teks, alamat = r
         ganti = {}
         for off, ln, j in teks:
-            awal, isi, akh = ws2_pecah(j, d[off:off + ln].decode("cp932", "replace"))
+            awal, isi, akh = ws2_pecah(j, d[off:off + ln].decode(enc_vn(), "replace"))
             if j == "N":
                 baru = tl_nama.get(isi)
             else:
@@ -316,7 +317,7 @@ def will_inject(pr, entries, lap):
                     lap.dipakai += 1
             if baru is None or baru == isi:
                 continue
-            ganti[off] = (ln, (awal + teks_sjis_aman(baru) + akh).encode("cp932", "replace").replace(b"\0", b" "))
+            ganti[off] = (ln, (awal + teks_sjis_aman(baru) + akh).encode(enc_vn(), "replace").replace(b"\0", b" "))
         if not ganti:
             continue
         data = ws2_ganti(d, enc, alamat, ganti)

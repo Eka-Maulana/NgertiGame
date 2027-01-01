@@ -37,6 +37,8 @@ def jalan(folder, cek):
             P.aksi_inject(pr, None)
         teks = buf.getvalue()
         print(f"inject #{putaran}:", " / ".join([l.strip() for l in teks.splitlines() if l.strip() and not l.startswith("==")][:6]))
+        # Lanjutkan tidak membaca ulang game: hasil Inject kita sendiri bukan perubahan file game
+        assert P.alasan_ambil_ulang(P.siapkan_game(g)) is None, (folder, putaran, P.alasan_ambil_ulang(P.siapkan_game(g)))
     cek(g, pr)
 
 def cek_ns(g, pr):
@@ -279,7 +281,7 @@ def cek_twine(g, pr):
     print("--- Start:", ps["Start"]); print("--- School:", ps["School"])
     assert "[[kata Indonesia|School]]" in ps["Start"] and "[[kata Indonesia|家]]" in ps["Start"], ps["Start"]
     assert '<<link "kata Indonesia" "School">><<set $pintu to true>><</link>>' in ps["Start"]
-    assert '<<set $nama to "春香">>' in ps["Start"] and "/* コメント */" in ps["Start"]     # kode & komentar utuh
+    assert '<<set $nama to "kata Indonesia">>' in ps["Start"] and "/* コメント */" in ps["Start"]     # kode & komentar utuh
     assert '<span class="merah">kata Indonesia</span>' in ps["Start"]
     assert "[[kata Indonesia|Start]]" in ps["School"] and "(if: $pintu)[kata Indonesia]" in ps["School"]
     assert ps["Skrip"] == "Config.x = '日本語';" and "<script>/* engine SugarCube */" in t

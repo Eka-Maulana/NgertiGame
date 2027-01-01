@@ -36,6 +36,7 @@ class El {
       if (m[3] && !m[3].match(/[\w-]+/g).every(a => this.hasAttribute(a))) return false; return true; }); }
   querySelectorAll(sel) { return this._all([]).filter(e => e._cocok(sel)); }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  contains(n) { while (n) { if (n === this) return true; n = n.parent; } return false; }
   closest(sel) { let e = this; while (e) { if (e._cocok && e._cocok(sel)) return e; e = e.parent; } return null; }
 }
 function buatDokumen() {

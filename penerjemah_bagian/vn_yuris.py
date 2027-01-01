@@ -57,9 +57,9 @@ def _ypf_cek_fungsi(data, nilai):
     return None
 
 
-def ypf_indeks(path):
+def ypf_indeks(path, size=None):
     """-> [(nama, offset, ukuran_simpan, ukuran_asli, dikompres, posisi_ekor, lebar_offset, ada_hash)]"""
-    size = os.path.getsize(path)
+    size = size or os.path.getsize(path)
     with open(path, "rb") as f:
         kep = f.read(32)
         if kep[:4] != b"YPF\0":
@@ -143,6 +143,7 @@ RE_YU_JALUR = re.compile(r"\.[A-Za-z0-9]{2,4}$|[\\/]")
 def ystb_titik(s):
     """-> [(pos, panjang_lama, isi_bytes, mentah?)]  mentah = teks WORD; selain itu literal "..." ekspresi."""
     ex, out, ai = s["ex"], {}, 0
+    urut = []                                       # string literal berhuruf Latin: nama pembicara dikenali dari urutannya
     narg = len(s["arg"]) // 12
     for i in range(s["cc"]):
         ac = s["cmd"][i * 4 + 1]
@@ -156,15 +157,23 @@ def ystb_titik(s):
                 continue
             pot = _yu_ekspresi(ex, o, e)
             if pot is None:
-                if any(b >= 0x80 for b in ex[o:e]):
+                urut.append((None, ex[o:e].decode(enc_vn(), "replace")))
+                if any(b >= 0x80 for b in ex[o:e]) or teks_lain_vn(ex[o:e].decode("latin-1")):
                     out[o] = (o, e - o, ex[o:e], True)
                 continue
             for p, op, ln in pot:
                 isi = ex[p + 3:p + 3 + ln]
-                if op == 0x4D and ln >= 2 and isi[:1] == b'"' and isi[-1:] == b'"' and any(b >= 0x80 for b in isi):
+                if op == 0x4D and ln >= 2 and isi[:1] == b'"' and isi[-1:] == b'"' and isi.isascii():
+                    urut.append(((p, 3 + ln, isi[1:-1]), isi[1:-1].decode("latin-1")))
+                if op == 0x4D and ln >= 2 and isi[:1] == b'"' and isi[-1:] == b'"' and \
+                        (any(b >= 0x80 for b in isi) or teks_lain_vn(isi[1:-1].decode("latin-1"))):
                     t = isi[1:-1]
-                    if not RE_YU_JALUR.search(t.decode("cp932", "replace")):
+                    tt = t.decode(enc_vn(), "replace")
+                    if not RE_YU_JALUR.search(tt) and not aset_jp(tt):
                         out[p] = (p, 3 + ln, t, False)
+    for k in nama_sebelum_dialog(urut):
+        if k:
+            out[k[0]] = (*k, False)
     return [out[k] for k in sorted(out)]
 
 
@@ -175,11 +184,11 @@ def ystb_tulis(s, ganti):
     for p, lama, isi, mentah in ystb_titik(s):
         if p not in ganti:
             continue
-        b = teks_sjis_aman(ganti[p].replace("\0", "")).encode("cp932", "replace")
+        b = teks_sjis_aman(ganti[p].replace("\0", "")).encode(enc_vn(), "replace")
         if mentah:
             nb = b
         else:
-            b = b'"' + b.replace(b'"', "”".encode("cp932")) + b'"'
+            b = b'"' + b.replace(b'"', "”".encode(enc_vn(), "replace")) + b'"'
             if len(b) > 0xFFFF:
                 continue
             nb = b"M" + struct.pack("<H", len(b)) + b
@@ -245,24 +254,28 @@ def yu_sumber(pr):
                     h.seek(off)
                     d = h.read(psz)
                     if pk:
-                        d = zlib.decompress(d)
+                        try:
+                            d = zlib.decompress(d)
+                        except zlib.error as ex:                # satu skrip rusak tidak menjatuhkan skrip lain
+                            lewati_berkas(pr, f"{rel_arc}/{nm}", ex, data=d)
+                            continue
                     if d[:4] == b"YSTB":
                         out.append((f"{rel_arc}/{nm}", p, src, nm, d))
         except Exception as e:
-            print(f"[SKIP] {rel_arc}: {e.__class__.__name__}: {str(e)[:100]}")
+            lewati_berkas(pr, rel_arc, e, "skrip di arsip itu")
     return out
 
 
 def yu_ekstrak(pr):
-    entries, gagal = [], 0
+    entries = []
     for rel, _p, _s, _n, d in yu_sumber(pr):
         try:
             s = ystb_urai(d)
-        except ValueError:
-            gagal += 1
+        except (ValueError, struct.error, IndexError) as ex:
+            lewati_berkas(pr, rel, ex, data=d)
             continue
         for p, _l, isi, mentah in ystb_titik(s):
-            t = isi.decode("cp932", "replace")
+            t = isi.decode(enc_vn(), "replace")
             if not t.strip():
                 continue
             e = entri(rel, f"Y{p}", t, "dialog" if mentah else "lainnya")
@@ -271,8 +284,6 @@ def yu_ekstrak(pr):
                 e["pembicara"] = m.group(1)
             e["grup"] = rel
             entries.append(e)
-    if gagal:
-        print(f"  [!] {gagal} skrip .ybn versi lama belum didukung dan dilewati.")
     return entries
 
 
@@ -287,7 +298,7 @@ def yu_inject(pr, entries, lap):
             continue
         try:
             s = ystb_urai(d)
-        except ValueError:
+        except (ValueError, struct.error, IndexError):
             continue
         ganti = {}
         for pos, _l, isi, _m in ystb_titik(s):
@@ -295,7 +306,7 @@ def yu_inject(pr, entries, lap):
             tl = terjemahan_valid(e, KODE_YURIS, lap) if e else None
             if tl is not None:
                 lap.dipakai += 1
-                if tl != isi.decode("cp932", "replace"):
+                if tl != isi.decode(enc_vn(), "replace"):
                     ganti[pos] = tl
         baru = ystb_tulis(s, ganti) if ganti else None
         if baru:

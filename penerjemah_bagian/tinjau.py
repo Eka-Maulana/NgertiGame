@@ -5,7 +5,8 @@
 # TINJAU.JSON (Tier 2): teks berisiko diekstrak terpisah, AI & inject hanya untuk yang disetujui (boleh: true)
 # ==========================================================
 CATATAN_TINJAU = {
-    "komentar": "Comment 108/408. AMAN diterjemahkan bila ini narasi atau credit. JANGAN isi jika baris berisi tag plugin <...> atau directive @...",
+    "komentar": "Comment 108/408. AMAN diterjemahkan bila ini narasi atau credit. Penanda yang dibaca plugin sudah dipisah dan ditulis kembali apa adanya. "
+                "JANGAN isi jika baris berisi tag plugin <...> atau directive @...",
     "script_aman": "String argumen $gameMessage.* (RPG Maker MV/MZ) atau $game_message.* (VX Ace). AMAN diterjemahkan.",
     "script_manual": "Script 355 di luar whitelist. HATI-HATI: bisa berisi logika/nama variabel. Isi hanya jika ini teks dialog; jangan ubah nama variabel atau angka.",
     "plugin_cmd": "Plugin command 356/357. TIDAK di-inject otomatis. Parameter diurai plugin berdasar posisi; salah terjemah = plugin rusak.",
@@ -97,11 +98,16 @@ def tulis_tinjau(pr, tinjau_baru):
     """Dipanggil setelah Ekstrak. Pertahankan boleh & terjemahan lama (kunci: file+path+original), lalu simpan."""
     if tinjau_baru is None:                       # ekstrak_tinjau mati: tinjau.json lama tidak disentuh
         return 0
-    lama_boleh, lama_tr = {}, {}
+    lama_boleh, lama_tr, arti = {}, {}, {}
+    kenal = penanda_kenal(pr) if any(e.get("penanda") for e in tinjau_baru) else None
     if os.path.exists(pr.file_tinjau):
         shutil.copy2(pr.file_tinjau, pr.file_tinjau + ".bak")
         try:
-            for e in baca_json(pr.file_tinjau + ".bak")["entries"]:
+            lama = baca_json(pr.file_tinjau + ".bak")["entries"]
+            if kenal:                                 # berkas lama: penanda plugin masih di dalam teks komentar
+                arti = penanda_arti(lama, kenal)
+                lama = [komentar_rapi(e, kenal, arti) for e in lama]
+            for e in lama:
                 k = (e["file"], e["path"], e["original"])
                 if e.get("boleh") is not None:
                     lama_boleh[k] = e["boleh"]
@@ -163,7 +169,12 @@ def terjemah_tinjau(pr):
     pr2 = copy.copy(pr)
     pr2._proxy = True
     pr2.file_json = os.path.join(pr.kerja, "tinjau_kerja.json")
-    simpan_json(pr2.file_json, {"engine": pr.engine, "varian": pr.varian, "entries": [dict(e, translation="") for e in antri]})
+    # penanda plugin tidak ikut dikirim ke AI, juga untuk berkas lama yang penandanya masih di dalam teks
+    kenal = penanda_kenal(pr) if any(e.get("kind") == "komentar" for e in antri) else None
+    kirim = [komentar_rapi(dict(e, translation=""), kenal) if kenal and e.get("kind") == "komentar" else dict(e, translation="") for e in antri]
+    asal = {id(e): k["original"] for e, k in zip(antri, kirim)}
+    bungkus_lama = {id(e): k["penanda"] for e, k in zip(antri, kirim) if k.get("penanda") and not e.get("penanda")}
+    simpan_json(pr2.file_json, {"engine": pr.engine, "varian": pr.varian, "entries": [k for k in kirim if k["original"].strip()]})
     try:
         terjemah(pr2)
         hasil = baca_json(pr2.file_json)["entries"]
@@ -172,12 +183,14 @@ def terjemah_tinjau(pr):
     peta = {(e["file"], e["path"], e["original"]): e for e in hasil}
     sukses = 0
     for e in d["entries"]:
-        r = peta.get((e["file"], e["path"], e["original"]))
+        o = asal.get(id(e), e["original"])
+        r = peta.get((e["file"], e["path"], o))
         if not r:
             continue
         tl = (r.get("translation") or "").strip()
-        if tl and tl != e["original"].strip():
-            e["translation"] = r["translation"]
+        if tl and tl != o.strip():
+            awal, akhir = bungkus_lama.get(id(e)) or ("", "")
+            e["translation"] = awal + r["translation"] + akhir
             e.pop("gagal", None)
             sukses += 1
         else:

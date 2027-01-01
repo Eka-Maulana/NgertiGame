@@ -50,6 +50,87 @@ FUNCTION_READ_MAP = {
     "TypelessData": EndianBinaryReader.read_byte_array,
 }
 
+# ---- NgertiGame: registri [SerializeReference] versi 1 (2019.3-2020.3) dan versi 3 (Unity 6.7+). Versi 2 lewat node biasa.
+TANDA_RANGKA_REF = 0x10  # sebelum field ini ada rangka registri versi 3 (hanya di tingkat teratas objek)
+
+
+def _node_ref(cls, ns, asm, assetsfile):
+    for t in (assetsfile.ref_types if assetsfile else None) or ():
+        if cls == t.m_ClassName and ns == t.m_NameSpace and asm == t.m_AssemblyName and t.node:
+            return t.node
+    raise ValueError(f"Referenced type not found: {cls} {ns} {asm}")
+
+
+def _baca_registri_v1(reader, config):
+    """{version: 1, RefIds: [{type, data}]}; daftar ditutup tipe palsu Terminus."""
+    out = {"version": reader.read_int(), "RefIds": []}
+    while True:
+        c, n, a = (reader.read_aligned_string() for _ in range(3))
+        r = {"type": {"class": c, "ns": n, "asm": a}}
+        out["RefIds"].append(r)
+        if (c, n, a) == ("Terminus", "UnityEngine.DMAT", "FAKE_ASM"):
+            return out
+        if c:
+            r["data"] = read_value(_node_ref(c, n, a, config.assetsfile), reader, config)
+
+
+def _tulis_registri_v1(v, writer, config):
+    writer.write_int(v["version"])
+    for r in v["RefIds"]:
+        t = r["type"]
+        for k in ("class", "ns", "asm"):
+            writer.write_aligned_string(t[k])
+        if "data" in r:
+            write_value(r["data"], _node_ref(t["class"], t["ns"], t["asm"], config.assetsfile), writer, config)
+
+
+def _baca_rangka(reader, config):
+    """[versi 3][panjang][tipe: kelas, namespace, assembly][catatan: rid, nomor tipe, ukuran][isi tiap catatan]"""
+    awal = reader.Position
+    if reader.read_int() != 3:
+        raise ValueError("Unsupported [SerializeReference] registry")
+    akhir = awal + 8 + reader.read_u_int()
+    tipe = [[reader.read_aligned_string() for _ in range(3)] for _ in range(reader.read_int())]
+    cat = [(reader.read_long(), reader.read_int(), reader.read_u_int()) for _ in range(reader.read_int())]
+    dalam = TypeTreeConfig(True, config.assetsfile, True)
+    isi = []
+    for rid, i, n in cat:
+        r = {"rid": rid}
+        if i >= 0:
+            p = reader.Position
+            r["type"] = dict(zip(("class", "ns", "asm"), tipe[i]))
+            r["nomor"] = i
+            r["data"] = read_value(_node_ref(*tipe[i], config.assetsfile), reader, dalam)
+            if reader.Position != p + n:
+                raise ValueError("[SerializeReference] data size mismatch")
+        isi.append(r)
+    if reader.Position != akhir:
+        raise ValueError("[SerializeReference] frame size mismatch")
+    return {"version": 3, "tipe": tipe, "RefIds": isi}
+
+
+def _tulis_rangka(v, writer, config):
+    dalam = TypeTreeConfig(True, config.assetsfile, True)
+    w, isi = EndianBinaryWriter(endian=writer.endian), EndianBinaryWriter(endian=writer.endian)
+    w.write_int(len(v["tipe"]))
+    for a in v["tipe"]:
+        for x in a:
+            w.write_aligned_string(x)
+    w.write_int(len(v["RefIds"]))
+    for r in v["RefIds"]:
+        p = isi.Position
+        if "data" in r:
+            t = r["type"]
+            write_value(r["data"], _node_ref(t["class"], t["ns"], t["asm"], config.assetsfile), isi, dalam)
+        w.write_long(r["rid"])
+        w.write_int(r.get("nomor", -1))
+        w.write_u_int(isi.Position - p)
+    b = w.bytes + isi.bytes
+    writer.write_int(3)
+    writer.write_u_int(len(b))
+    writer.write_bytes(b)
+
+
 FUNCTION_READ_MAP_ARRAY = {
     "SInt8": EndianBinaryReader.read_byte_array,
     "UInt8": EndianBinaryReader.read_u_byte_array,
@@ -227,6 +308,15 @@ def read_value(
                 else:
                     config = config.copy()
                     config.has_registry = True
+                if config.as_dict and reader.read_int() == 1:
+                    reader.Position -= 4
+                    value[child.m_Name] = _baca_registri_v1(reader, config)
+                    continue
+                if config.as_dict:
+                    reader.Position -= 4
+            elif node.m_Level == 0 and (child.m_TypeFlags or 0) & TANDA_RANGKA_REF and not config.has_registry \
+                    and config.as_dict:
+                value["references"] = _baca_rangka(reader, config)
             value[child.m_Name if config.as_dict else child._clean_name] = read_value(child, reader, config)
 
         if not config.as_dict:
@@ -429,6 +519,11 @@ def write_value(
                     else:
                         config = config.copy()
                         config.has_registry = True
+                    if value[child.m_Name].get("version") == 1:
+                        _tulis_registri_v1(value[child.m_Name], writer, config)
+                        continue
+                elif node.m_Level == 0 and (child.m_TypeFlags or 0) & TANDA_RANGKA_REF and not config.has_registry:
+                    _tulis_rangka(value["references"], writer, config)
                 write_value(value[child.m_Name], child, writer, config)
         else:
             for child in node.m_Children:

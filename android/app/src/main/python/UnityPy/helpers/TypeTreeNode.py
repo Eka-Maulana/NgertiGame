@@ -61,6 +61,7 @@ TYPETREENODE_KEYS = [
     "m_RefTypeHash",
 ]
 
+BAGIAN_BERSAMA = 0x20
 SYSTEM_GLOBAL_LOCK = Lock()
 NAME_PEEK_NODE_CACHE: dict[Tuple[str, str, int], Union[Tuple[TypeTreeNode, str], None]] = {}
 
@@ -111,9 +112,7 @@ class TypeTreeNode(TypeTreeNodeC):
         if version >= 23:
             if reader.read_bytes(4) != b"mhtt":
                 raise ValueError("Invalid type tree blob magic")
-            format_version = reader.read_int()
-            if format_version != version:
-                raise ValueError("Inconsistent type tree format version detected")
+            reader.read_int()  # NgertiGame: sejak Unity 6.7 nomor format blob tidak lagi sama dengan versi SerializedFile
         node_count = reader.read_int()
         stringbuffer_size = reader.read_int()
 
@@ -155,7 +154,25 @@ class TypeTreeNode(TypeTreeNodeC):
             parent.m_Children.append(node)
             prev = node
 
-        return fake_root.m_Children[0]
+        root = fake_root.m_Children[0]
+        if version >= 26:
+            # NgertiGame: Unity 6.7 menyimpan struktur yang berulang sekali saja; hash-nya didaftar di ujung blob dan
+            # node bertanda BAGIAN_BERSAMA menunjuk ke daftar itu (m_RefTypeHash = nomor urut).
+            hs = [bytes(reader.read_bytes(16)) for _ in range(reader.read_int())]
+            return root, hs
+        return root
+
+    def isi_bagian_bersama(self, hs, tabel):
+        """Node penunjuk struktur bersama diisi anak-anak struktur itu. Struktur yang tidak ada di file -> KeyError."""
+        for n in list(self.traverse()):
+            if (n.m_TypeFlags or 0) & BAGIAN_BERSAMA:
+                akar, hs2 = tabel[hs[n.m_RefTypeHash]]
+                if hs2:
+                    akar.isi_bagian_bersama(hs2, tabel)
+                    tabel[hs[n.m_RefTypeHash]] = (akar, [])
+                n.m_Children = akar.m_Children
+                n.m_TypeFlags &= ~BAGIAN_BERSAMA
+        return self
 
     @classmethod
     def from_list(cls, nodes: Union[List[Dict[str, Union[str, int]]], List[TypeTreeNode]]) -> TypeTreeNode:

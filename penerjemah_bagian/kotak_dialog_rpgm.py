@@ -148,15 +148,16 @@ def deteksi_kotak(pr):
 
 def ukur_px(s, kotak):
     """Lebar teks dalam piksel. Kode kontrol tidak dihitung; \\N[1]/\\V[1] dihitung kira-kira 6 huruf."""
-    s = re.sub(r"\\[NnVv]\[\d+\]", "XXXXXX", s)
-    s = KODE_RPGM.sub("", s)
+    if _RE_ADA_KODE_RPGM.search(s):
+        s = re.sub(r"\\[NnVv]\[\d+\]", "XXXXXX", s)
+        s = KODE_RPGM.sub("", s)
     f = _muat_font(kotak["font_path"], kotak["ukuran_font"]) if kotak.get("font_path") else None
     if f is not None:
         try:
             return f.getlength(s)
         except Exception:
             catat_galat_diam()
-    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s) * kotak["ukuran_font"] / 2
+    return kolom_teks(s) * kotak["ukuran_font"] / 2
 
 
 def siapkan_kotak(pr, data):

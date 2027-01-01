@@ -60,10 +60,13 @@ def hcb_urai(b):
 
 
 def _fvp_teks(raw):
-    s = raw.decode("cp932", "replace")
-    if not s.strip() or RE_FVP_ID.match(s) and not (" " in s.strip() and re.search(r"[A-Za-z]{2}", s)):
+    s = raw.decode(enc_vn(), "replace")
+    if not s.strip() or RE_FVP_ID.match(s) and not ucapan_latin(s) and not (" " in s.strip() and re.search(r"[A-Za-z]{2}", s)):
         return None                                # pengenal ASCII (nama file, label) dilewati
     return s
+
+
+HCB_POTONG = []                                    # teks yang melewati batas 253 byte pada Inject terakhir
 
 
 def hcb_tulis(b, ganti):
@@ -73,7 +76,10 @@ def hcb_tulis(b, ganti):
     for i, (p, op, q, st) in enumerate(ins):
         peta[p] = 4 + len(kode)
         if i in ganti:
-            nb = teks_sjis_aman(ganti[i].replace("\r\n", "\n")).encode("cp932", "replace")[:253]
+            nb = teks_sjis_aman(ganti[i].replace("\r\n", "\n")).encode(enc_vn(), "replace")
+            if len(nb) > 253:                       # panjang string HCB satu byte
+                HCB_POTONG.append(ganti[i])
+                nb = potong_byte(nb, 253, enc_vn())
             kode += bytes([op, len(nb) + 1]) + nb + b"\0"
             continue
         if op in (0x02, 0x06, 0x07):
@@ -119,16 +125,19 @@ def fvp_ekstrak(pr):
     for rel, b in fvp_sumber(pr):
         ins, _sl, _ts = hcb_urai(b)
         nm_aktif = None
+        nama = nama_sebelum_dialog([(i, b[x[3][0]:x[3][0] + x[3][1]].decode(enc_vn(), "replace")) for i, x in enumerate(ins) if x[3]])
         for i, (p, op, q, st) in enumerate(ins):
             if not st:
                 continue
             s = _fvp_teks(b[st[0]:st[0] + st[1]])
-            if s is None:
+            if i in nama:
+                s = nm_aktif = b[st[0]:st[0] + st[1]].decode(enc_vn(), "replace")
+            if s is None or aset_jp(s):
                 continue
             # nama tokoh: string pendek tanpa tanda baca yang langsung disusul kalimat
             if len(s) <= 12 and not re.search(r"[。、！？「」…]", s):
                 nxt = next((ins[k][3] for k in range(i + 1, min(i + 4, len(ins))) if ins[k][3]), None)
-                if nxt and b[nxt[0]:nxt[0] + 2].decode("cp932", "ignore")[:1] in "「『（":
+                if nxt and b[nxt[0]:nxt[0] + 2].decode(enc_vn(), "ignore")[:1] in "「『（":
                     nm_aktif = s
             e = entri(rel, f"S{i}", s.replace("\r\n", "\n"), "dialog")
             if nm_aktif and nm_aktif != s:
@@ -141,6 +150,7 @@ def fvp_ekstrak(pr):
 
 def fvp_inject(pr, entries, lap):
     per_file, n = {}, 0
+    HCB_POTONG.clear()
     for e in entries:
         per_file.setdefault(e["file"], {})[e["path"]] = e
     for rel, b in fvp_sumber(pr):
@@ -157,9 +167,17 @@ def fvp_inject(pr, entries, lap):
                 if tl != e["original"]:
                     ganti[i] = tl
         if ganti:
-            tulis_atomik(os.path.join(pr.root, rel), hcb_tulis(b, ganti))
+            try:
+                baru = hcb_tulis(b, ganti)
+            except (ValueError, struct.error) as ex:        # skrip rusak: dibiarkan apa adanya
+                print(f"[SKIP] {rel}: {ex}")
+                continue
+            tulis_atomik(os.path.join(pr.root, rel), baru)
             n += 1
             print(f"  {rel}: {len(ganti)} teks diganti, alamat lompatan dihitung ulang.")
+    if HCB_POTONG:
+        print(f"  [!] FVP: {len(HCB_POTONG)} teks melewati batas 253 byte mesin ini dan dipotong di batas kata, mis. "
+              f"\"{HCB_POTONG[0][:60]}\". Persingkat terjemahannya di editor.")
     return n
 
 

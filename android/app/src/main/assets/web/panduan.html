@@ -43,6 +43,7 @@ section{background:var(--pn);border:1px solid var(--ln);border-radius:var(--rad)
 .sampul img{width:92px;height:92px;border-radius:24px;background:#000;display:block;margin:0 auto 12px}
 .isi a{display:flex;gap:10px;padding:9px 4px;border-top:1px solid var(--ln);color:var(--tx);text-decoration:none}
 .isi a:first-child{border-top:0}.isi a span{color:var(--ac);font-weight:800;min-width:24px}
+.eks{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--am2);color:var(--am);white-space:nowrap}
 .kotak{border-radius:14px;padding:12px 14px;margin:10px 0;font-size:15px}
 .kotak.ok{background:var(--ok2)}.kotak.am{background:var(--am2)}.kotak.wr{background:var(--wr2)}.kotak.ac{background:var(--ac2)}
 .kotak b:first-child{display:block;margin-bottom:2px}
@@ -171,9 +172,9 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <tr><td>TyranoScript</td><td>folder <code>data/scenario</code> atau paket <code>app.asar</code> / <code>package.nw</code> / <code>app.nw</code></td></tr>
     <tr><td>Ren'Py</td><td>folder <code>game</code> berisi file <code>.rpy</code></td></tr>
     <tr><td>KiriKiri / KAG (termasuk KiriKiri Z <code>.scn</code>)</td><td>file <code>.ks</code> / <code>.ks.scn</code> / <code>.xp3</code></td></tr>
-    <tr><td>Unity (Mono &amp; IL2CPP)</td><td>folder <code>*_Data</code> berisi <code>.assets</code></td></tr>
-    <tr><td>Godot 3 &amp; 4</td><td>file <code>.pck</code></td></tr>
-    <tr><td>Unreal Engine 4 / 5</td><td>file <code>.locres</code> (di dalam <code>.pak</code>)</td></tr>
+    <tr><td>Unity (Mono &amp; IL2CPP) <span class="eks">Eksperimental</span></td><td>folder <code>*_Data</code> berisi <code>.assets</code></td></tr>
+    <tr><td>Godot 3 &amp; 4 <span class="eks">Eksperimental</span></td><td>file <code>.pck</code></td></tr>
+    <tr><td>Unreal Engine 4 / 5 <span class="eks">Eksperimental</span></td><td>file <code>.locres</code> (di dalam <code>.pak</code>)</td></tr>
     <tr><td>GameMaker</td><td>file <code>data.win</code></td></tr>
     <tr><td>Wolf RPG Editor</td><td>folder <code>Data</code> atau arsip <code>.wolf</code></td></tr>
     <tr><td>Twine</td><td>satu file <code>.html</code> berisi cerita Twine</td></tr>
@@ -197,6 +198,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <tr><td>NeXAS</td><td>file <code>Script.pac</code></td></tr>
     <tr><td>HexenHaus</td><td>file <code>data.arc</code> (ARCC) / <code>*.bin</code> NORI</td></tr>
   </table>
+  <div class="kotak am"><b>Apa arti label Eksperimental?</b>Dukungan <b>Unity</b>, <b>Unreal Engine</b>, dan <b>Godot</b> masih tahap percobaan dan kekurangannya masih banyak: sebagian kalimat bisa terlewat, kode game bisa ikut terambil, dan sebagian game bisa gagal dijalankan sesudah diterjemahkan. Periksa hasilnya di editor dan coba mainkan dulu sebelum dibagikan. Kalau bermasalah, tekan <b>Pulihkan</b>. Label yang sama tampil di daftar game dan layar game.</div>
   <p class="kecil mut">Kamu tidak perlu menebak: aplikasi mengenali jenis game secara otomatis. Game dalam bentuk <b>APK</b> juga bisa.</p>
 </section>
 
@@ -236,9 +238,9 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <table>
     <tr><th>Mode</th><th>Cara kerjanya</th></tr>
     <tr><td>Cepat</td><td>Hanya AI, tanpa cek kualitas. Paling cepat selesai.</td></tr>
-    <tr><td>Seimbang</td><td>AI menerjemahkan, lalu AI pengecek memeriksa hasilnya. Google/DeepL membantu kalimat pendek yang berulang dan baris yang gagal.</td></tr>
-    <tr><td>Teliti</td><td>Pemeriksaan paling ketat, tanpa Google/DeepL. Lebih lama dan lebih boros kuota.</td></tr>
-    <tr><td>Hemat kuota</td><td>Menu dan kalimat yang berulang lewat Google/DeepL, sisanya dikirim sekaligus ke Gemini Batch. Hasilnya bisa baru siap beberapa menit sampai beberapa jam; jalankan Terjemahkan lagi untuk mengambilnya.</td></tr>
+    <tr><td>Seimbang</td><td>Dialog diterjemahkan AI dengan konteks. Menu, nama item, dan teks sistem pendek lewat Google/DeepL dengan istilah dilindungi. AI pengecek lalu membaca hasil mesin dan baris yang mencurigakan saja, jadi lebih hemat kuota.</td></tr>
+    <tr><td>Teliti</td><td>Semua teks lewat AI dan semua dialog dicek pengecek. Tanpa Google/DeepL. Lebih lama dan lebih boros kuota.</td></tr>
+    <tr><td>Hemat kuota</td><td>Dengan key Gemini yang mendukung Batch, semua teks dikirim ke Gemini Batch (biaya kira-kira separuh) dalam beberapa gelombang, supaya tiap bagian tetap membawa terjemahan bagian sebelumnya. Tiap gelombang bisa baru siap beberapa menit sampai beberapa jam; jalankan Terjemahkan lagi untuk mengambilnya dan mengirim gelombang berikutnya. Tanpa Batch, menu dan nama item pendek lewat Google/DeepL, dialog tetap AI.</td></tr>
   </table>
   <p class="kecil mut">Bahasa asli game diatur di <b>Pengaturan › Gaya terjemahan › Bahasa sumber</b>. Biarkan <b>Otomatis</b> bila ragu. Pilih <b>Indonesia</b> untuk game yang sudah berbahasa Indonesia: game hanya dipoles, tidak diterjemahkan.</p>
 </section>
@@ -250,7 +252,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <div class="fit"><div class="ik o">📁</div><div><b>Pilih folder game</b>Untuk game yang sudah berupa folder di HP (misalnya game PC untuk JoiPlay). Masuk ke folder game-nya (bertanda <b>game</b>), lalu tekan <b>Pakai game ini</b>.</div></div>
   <div class="fit"><div class="ik u">🗂️</div><div><b>Tambah banyak game sekaligus</b>Pilih satu folder yang berisi beberapa folder game, lalu tekan <b>Tambahkan semua game di folder ini</b>.</div></div>
   <div class="kotak ok"><b>Tips</b>Setelah game ditambahkan, ketuk kartunya untuk membuka halaman game. Semua fitur untuk game itu ada di sana.</div>
-  <div class="kotak ac"><b>Game disimpan di folder <code>_game</code></b>Game yang kamu tambahkan disimpan di <code>NgertiGame/_game/</code>, jadi folder kerja tetap rapi. Game dari versi lama dipindah ke sana sekali saat aplikasi dibuka. Folder yang namanya bentrok atau bukan game dibiarkan di tempatnya, dan semua perpindahan dicatat di <code>_kerja/pindah_folder_game.log</code>.</div>
+  <div class="kotak ac"><b>Game disimpan di folder <code>_game</code></b>Game yang kamu tambahkan disimpan di <code>NgertiGame/_game/</code>, jadi folder kerja tetap rapi. Game dari versi lama dipindah ke sana sekali saat aplikasi dibuka. Folder yang namanya bentrok atau bukan game dibiarkan di tempatnya, dan semua perpindahan dicatat di <code>_kerja/pindah_folder_game.log</code>. Game yang kamu salin sendiri di luar <code>_game</code> bisa dirapikan lewat <b>Pengaturan › Folder › Pindahkan ke _game</b>. Bila game itu sudah didaftarkan di aplikasi lain seperti JoiPlay, daftarkan lagi dari folder barunya.</div>
 </section>
 
 <section id="s4">
@@ -370,7 +372,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
         <li>Ketuk istilah yang berwarna kuning untuk mengisi terjemahannya. Atau pakai <b>Cari usulan + isi terjemahannya dengan AI</b>.</li>
         <li>Centang <b>Biarkan persis seperti aslinya</b> untuk nama yang tidak boleh diubah.</li>
         <li>Ketuk istilah untuk mengubah atau <b>Hapus</b>.</li>
-        <li>Tekan <b>Pilih beberapa</b> untuk memilih banyak istilah sekaligus (ada <b>Pilih semua</b>), lalu <b>Samakan dengan asli</b> atau <b>Hapus</b>.</li>
+        <li>Tekan <b>Pilih beberapa</b> untuk memilih banyak istilah sekaligus (ada <b>Pilih semua</b>), lalu <b>Kunci</b> atau <b>Hapus</b>. Tombol yang sama ada di <b>Profil tokoh</b>.</li>
       </ol>
     </div>
   </div>
@@ -384,9 +386,10 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <li><b>Terjemahkan</b> semua kalimat dan periksa hasilnya, lalu <b>Masukkan ke game</b>.</li>
   </ol>
   <p>Kalau ringkasan sudah kamu buat dan semua istilah sudah terisi, langkah 2 sampai 4 dilewati dan aplikasi langsung menerjemahkan. Ringkasan yang sudah ada tidak diulang, dan istilah yang sudah terisi tidak diubah; yang masih kosong saja yang diisi. Cara manual (langkah 1, 2, 3 satu per satu) tetap seperti biasa.</p>
+  <p>Ada dua jenis kunci, dan keduanya juga berlaku untuk istilah yang sudah diterjemahkan. <b>Kunci utuh</b> selalu ditulis sama di mana pun, cocok untuk nama tokoh; nama pembicara dan nama aktor otomatis memakai kunci ini. <b>Kunci label</b> hanya wajib di menu, perintah, nama item, atau bila disebut sebagai menu di kalimat (mis. <i>pilih [Escape]</i>); di dialog katanya diterjemahkan sesuai konteks. Istilah lain otomatis memakai kunci label. Untuk kunci label kamu bisa mengisi <b>padanan di kalimat</b>, mis. <i>kabur/lari</i>: AI memilih yang paling cocok, Google/DeepL memakai yang pertama. Ganti jenis kunci dan padanannya dengan mengetuk istilahnya. Huruf besar diperhatikan: istilah <i>Escape</i> tidak mengunci kata <i>escape</i> di tengah kalimat.</p>
   <p>Istilah yang dikunci <b>tetap seperti aslinya</b> benar-benar dipertahankan: kalimat yang memuatnya diperiksa, dan baris yang seluruhnya berupa istilah itu tidak dikirim ke AI atau Google/DeepL. Google/DeepL dan Poles juga dijaga: bila hasilnya membuang istilah wajib, hasil itu ditolak dan barisnya dikerjakan AI. Bila <b>Bahasa sumber</b> dipilih di Pengaturan (bukan Otomatis), teks berbahasa lain dibiarkan apa adanya.</p>
   <h3>Cek mutu</h3>
-  <p>Aplikasi memeriksa semua kalimat dan mengelompokkan yang mencurigakan:</p>
+  <p>Aplikasi memeriksa semua kalimat dan mengelompokkan yang mencurigakan. Setelah kalimatnya dibetulkan dan disimpan, ia langsung hilang dari daftar. Bila menurutmu terjemahannya memang sudah tepat, tekan <b>Sudah benar</b>.</p>
   <table>
     <tr><th>Kelompok</th><th>Artinya</th></tr>
     <tr><td>Kode game berbeda</td><td>Kode seperti \C[2] tidak sama. Baris ini dilewati saat dimasukkan ke game. <b>Betulkan sendiri</b> di editor.</td></tr>
@@ -397,7 +400,9 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <tr><td>Terlalu pendek / Akhir kalimat terpotong</td><td>Mungkin ada bagian yang hilang.</td></tr>
     <tr><td>Sisa format AI</td><td>Ada tulisan tambahan dari AI, misalnya <code>&lt;br&gt;</code>, nomor <code>ID|</code>, "Berikut terjemahan" atau "nama | asli | terjemahan".</td></tr>
     <tr><td>Kode kontrol rusak</td><td>Kode seperti <code>\C[2]</code> berubah (spasi setelah <code>\</code> atau garis miringnya hilang).</td></tr>
-    <tr><td>Tag tidak berpasangan</td><td>Tag pembuka atau penutup seperti <code>&lt;b&gt;…&lt;/b&gt;</code> tidak lengkap.</td></tr>
+    <tr><td>Tag tidak berpasangan</td><td>Tag pembuka atau penutup seperti <code>&lt;b&gt;…&lt;/b&gt;</code> tidak lengkap. Dialog berkurung <code>&lt;&lt;…&gt;&gt;</code> bukan tag dan tidak dihitung.</td></tr>
+    <tr><td>Istilah label di dialog</td><td>Kalimat dialog diisi Google/DeepL dan memuat istilah berkunci label tanpa padanan. Pastikan katanya diterjemahkan sesuai konteks, atau isi padanannya di Istilah.</td></tr>
+    <tr><td>Pesan pertempuran</td><td>RPG Maker menempelkan pesan ini langsung setelah nama (Ria + pesan). Tulis lanjutan kalimatnya dengan huruf kecil, mis. <i>menyerang!</i> atau <i>dikalahkan!</i>, agar tampil "Ria menyerang!".</td></tr>
     <tr><td>Huruf tak didukung game</td><td>Game Jepang lama tidak bisa menampilkan emoji, ✓ atau —; hurufnya akan jadi <code>?</code>.</td></tr>
     <tr><td>Teks menu terlalu lebar</td><td>Kata di menu atau tombol lebih lebar dari kotaknya.</td></tr>
     <tr><td>Terlalu panjang</td><td>Bisa tidak muat di kotak dialog. Sering tidak masalah.</td></tr>
@@ -409,6 +414,8 @@ details p{margin:8px 0 0 18px;font-size:15px}
   </div>
   <div class="kotak ac"><b>Perbaikan cepat dengan AI</b>Tombol <b>Terjemahkan ulang … kalimat ini dengan AI</b> hanya mengirim kalimat bermasalah ke AI (hemat kuota). Kalau gagal, terjemahan lama tetap dipakai.</div>
   <p class="kecil mut">Lembar edit cepat langsung memeriksa kodenya saat menyimpan. Butuh alat lengkap? Tekan <b>Buka di editor</b>.</p>
+  <h3>QC terjemahan</h3>
+  <p><b>Periksa › QC terjemahan</b> meminta AI membaca hasil terjemahan dan memperbaiki hanya baris yang salah, tanpa menerjemahkan game dari awal. Bagian yang sudah dicek dilewati, jadi bisa dihentikan dan dilanjutkan. <b>QC terjemahan dari awal</b> mengecek semuanya lagi dan memakai kuota lebih banyak.</p>
   <h3>Asisten QA sebelum masuk ke game</h3>
   <p>Sebelum langkah 3, aplikasi memulihkan kode yang rusak (mis. <code>\N[1]</code> yang berubah jadi <code>[1]</code>) dan mencatat teks menu kepanjangan, baris yang belum diterjemahkan, serta istilah yang tidak konsisten di <code>laporan_qa.json</code>. Jalankan sendiri lewat <b>Lanjutan › Asisten QA sebelum Inject</b> (buka lewat <b>Semua alat › Laporan &amp; alat lain</b>); ada juga <b>audit gaya bahasa AI</b> (opsional) yang menyarankan perbaikan sapaan dan kalimat kaku sesuai tokoh. Di editor, tombol <b>Pulihkan kode otomatis</b> melakukan hal yang sama untuk satu baris.</p>
   <h3>Poles terjemahan</h3>
@@ -437,6 +444,12 @@ details p{margin:8px 0 0 18px;font-size:15px}
     <tr><td>Kuat</td><td>Kualitas 75%. Paling kecil.</td></tr>
   </table>
   <p class="kecil mut">Hasilnya disimpan terpisah; game asli tidak diubah.</p>
+  <table>
+    <tr><th>Mode</th><th>Isi</th></tr>
+    <tr><td>Cepat</td><td>Semua gambar, ditambah audio dan video yang ukurannya boros saja. Paling hemat waktu dan paling dingin.</td></tr>
+    <tr><td>Lengkap</td><td>Semua audio dan video ikut dikecilkan. Sedikit lebih kecil, tapi jauh lebih lama.</td></tr>
+  </table>
+  <p>File yang paling menghemat ruang dikerjakan lebih dulu. Bila sudah cukup, tekan <b>Cukup sampai sini</b>: yang sudah jadi langsung dipakai, sisanya tetap asli dan bisa dilanjutkan lain kali. Nyalakan <b>Kerjakan saat dicas</b> supaya proses menunggu HP dicas dan tidak panas.</p>
   <div class="kotak ok"><b>HP cepat panas saat kompres?</b>Nyalakan <b>Pengaturan › Kompres pelan dan dingin</b>: kompres memakai 1 proses dengan jeda di antara file. Lebih lama, tapi HP tetap adem. Bila HP terlalu panas, kompres juga berhenti sebentar dengan sendirinya. Video MP4 dikompres chip media HP, dan gambar besar RPG Maker MV/MZ &amp; TyranoScript disimpan sebagai WebP (nama berkas tetap).</div>
   <h3>APK dari game PC (RPG Maker MV/MZ, TyranoScript)</h3>
   <p>Game PC bisa dijadikan aplikasi Android sendiri lewat tab <b>Hasil › Buat APK dari game ini</b>. Game yang terbungkus satu paket (<code>package.nw</code>, <code>app.nw</code>, <code>app.asar</code>) juga bisa: APK hanya berisi isi game tanpa file PC, ikonnya diambil dari <code>.exe</code> game, dan nama file berhuruf Jepang tetap aman. Saat membuat APK kamu ditanya mode layar dan kontrol. Nilai bawaannya diatur di <b>Pengaturan › APK dari game PC</b>:</p>
@@ -470,7 +483,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
   </ul>
   <p class="kecil mut">Di akhir proses, kotak ringkasan menampilkan baris <b>Pemakaian AI</b> (jumlah permintaan per penyedia).</p>
   <h3>Cek sisa kuota tiap key</h3>
-  <p>Buka <b>Pengaturan › API key AI</b>. Di bawah setiap key tampil pemakaian hari ini: jumlah permintaan dan token, serta tanda <span style="color:var(--am)">kuota habis</span> atau <span style="color:var(--wr)">key ditolak</span>. Kuota harian kembali sekitar pukul <b>15.00 WIB</b>.</p>
+  <p>Buka <b>Pengaturan › API key AI</b>. Di bawah setiap key tampil pemakaian hari ini: jumlah permintaan dan token, serta tanda <span style="color:var(--am)">kuota habis</span> atau <span style="color:var(--wr)">key ditolak</span>. Kuota harian kembali sekitar pukul <b>15.00 WIB</b> (<b>14.00 WIB</b> saat Maret–November).</p>
 </section>
 
 <section id="s10">
@@ -484,6 +497,8 @@ details p{margin:8px 0 0 18px;font-size:15px}
   <details open><summary>Mau melaporkan masalah aplikasi</summary><p>Buka <b>Pengaturan › Kirim log</b>, lalu bagikan berkasnya. API key tidak ikut. Laporan bisa dikirim di halaman Issues GitHub NgertiGame.</p></details>
   <details open><summary>Key DeepL atau Google Cloud ingin dihapus</summary><p>Buka <b>Pengaturan › Mesin terjemahan (Google / DeepL)</b>, pilih mesinnya, lalu tekan <b>Hapus key DeepL</b> atau <b>Hapus key Google Cloud</b>. Key Gemini, Groq dan OpenRouter dihapus dengan ikon tempat sampah di sebelah key.</p></details>
   <details open><summary>Game error setelah diterjemahkan</summary><p>Buka <b>Pulihkan</b> dan kembalikan ke titik sebelumnya. Lalu periksa kelompok <b>Kode game berbeda</b> di Cek mutu.</p></details>
+  <details open><summary>Game macet, crash, atau berhenti di layar memuat</summary><p>Buka tab <b>Hasil › Game macet / crash?</b>. Aplikasi mencari penyebabnya dari log game, mencoba memperbaiki, lalu mengemas ulang. Unity, Unreal Engine, dan Godot masih eksperimental, jadi tidak semua game bisa dipulihkan.</p></details>
+  <details open><summary>Ikon tongkat ajaib berwarna merah</summary><p>Itu <b>Asisten perbaikan</b>: ada tahap yang hasilnya mencurigakan, misalnya teks belum terambil semua. Ketuk ikonnya untuk melihat sebab dan sarannya. Ikon ini bisa diatur di <b>Pengaturan › Asisten perbaikan</b>.</p></details>
   <details open><summary>APK tidak mau dipasang</summary><p>Hapus game versi asli dulu (tanda tangan berbeda), lalu pasang lagi. Untuk HP Android 5 atau 6, nyalakan <b>Pengaturan › Bisa dipasang di Android 5 dan 6</b>, lalu buat APK-nya lagi.</p></details>
   <details open><summary>Game saya pindah ke folder <code>_game</code></summary><p>Itu disengaja: mulai versi 1.3.1 semua game disimpan di <code>NgertiGame/_game/</code>. Terjemahanmu tetap di <code>_kerja</code> dan tidak berubah. Bila ada folder yang tidak ikut pindah (nama bentrok atau bukan game), alasannya ada di <code>_kerja/pindah_folder_game.log</code>.</p></details>
 </section>
@@ -638,6 +653,7 @@ details p{margin:8px 0 0 18px;font-size:15px}
 
 <section id="s17">
   <h2><span class="no">17</span>Yang baru di aplikasi</h2>
+  <div class="kotak ok"><b>Baru di versi 1.4.5</b><b>Terjemahan lebih rapi</b>: bahasa lain tidak ikut tercampur bila bahasa asal dipilih, dialog berkurung <code>&lt;&lt;…&gt;&gt;</code> ikut diterjemahkan, dan kalimat kepanjangan dibungkus atau dipecah mengikuti kotak dialog di lebih banyak engine.<br><b>Pemeriksaan</b>: QC terjemahan bisa dijalankan ulang, hasil Terjemahkan ulang ditampilkan dulu, dan kalimat yang sudah dibetulkan langsung hilang dari Cek mutu (bagian 7).<br><b>Asisten perbaikan</b> dan <b>Game macet / crash?</b> membantu mencari penyebab masalah (bagian 10).<br><b>Lebih ringan</b>: Lanjutkan tidak mengulang Ambil teks, kuota AI lebih hemat, dan Kecilkan ukuran punya mode Cepat (bagian 8).<br><b>Unity, Unreal Engine, dan Godot</b> kini berlabel <span class="eks">Eksperimental</span> (bagian 1).</div>
   <div class="kotak ok"><b>Baru di versi 1.4.4</b>Game RPG Maker MZ/MV yang dialognya hanya kunci seperti <code>\T[w1_con_1083]</code> (plugin Chimaki_Lang) kini bisa diterjemahkan: kalimatnya diambil dari file <code>csv</code> game itu. Di Uji main dan APK porting, peta satu gambar yang sangat besar tidak lagi gelap, dan daftar suara tokoh di folder <code>audio/voice</code> ditemukan. Buat ulang APK game-nya agar perbaikan ini ikut.</div>
   <div class="kotak ok"><b>Baru di versi 1.4.3</b>Di game hasil porting, menu NgertiGame tidak lagi lebih tinggi dari layar (misalnya HP landscape): isinya bisa digulir dan tombol <b>Tutup</b> selalu terlihat. Panel <i>Atur kontroler</i> juga. Buat ulang APK game-nya agar perbaikan ini ikut.</div>
   <div class="kotak ok"><b>Baru di versi 1.4.2b</b><b>Porting langsung dari file asli</b>: game PC bisa dijadikan APK tanpa Ambil teks atau terjemahan dulu, termasuk game yang dikunci pembuatnya dan game terkemas (<code>package.nw</code>, <code>app.nw</code>, <code>app.asar</code>, atau satu <code>.exe</code> NW.js) yang belum pernah dibongkar (bagian 16).<br><b>Sisa nama tokoh</b> di depan kalimat, seperti <i>Enomoto | 「…」</i>, dibersihkan saat terjemah, Poles dan Inject. Jalankan Inject lagi untuk terjemahan lama.</div>

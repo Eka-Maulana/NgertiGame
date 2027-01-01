@@ -59,7 +59,7 @@ class WebFile(File.File):
         self,
         files: Optional[dict] = None,
         packer: str = "none",
-        signature: str = "UnityWebData1.0",
+        signature: Optional[str] = None,
     ) -> bytes:
         # solve defaults
         if not files:
@@ -67,8 +67,19 @@ class WebFile(File.File):
         if not packer:
             packer = self.packer
 
+        signature = signature or self.signature
+
         # get raw data
-        files = {name: f.bytes if isinstance(f, EndianBinaryReader) else f.save() for name, f in files.items()}
+        # NgertiGame: isi yang tidak diubah disalin apa adanya; bundle di dalamnya memakai kompresi aslinya
+        def isi(f):
+            if isinstance(f, EndianBinaryReader):
+                return f.bytes
+            if not f.is_changed and getattr(f, "_asli", None) is not None:
+                f._asli.Position = 0
+                return f._asli.read_bytes(f._asli.Length)
+            return f.save(packer="original") if hasattr(f, "dataflags") else f.save()
+
+        files = {name: isi(f) for name, f in files.items()}
 
         # create writer
         writer = EndianBinaryWriter(endian="<")

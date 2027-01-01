@@ -6,28 +6,32 @@
 # NOMOR -> panjang bebas. Byte 0xA0.. dipakai game sebagai glif (　。「」、…をぁ…ん゛゜). "<r>" = baris baru.
 # Arsip: indeks u32 di-XOR aliran kunci; isi "acp" = LZW (9..24 bit, MSB). Inject: data baru (LZW literal)
 # ditambahkan di ujung arsip, entri indeks dienkripsi ulang dengan aliran kunci yang sama.
-KODE_ESCUDE = re.compile(r"<[^<>\n]{1,20}>")
+KODE_ESCUDE = re.compile(tag_sudut(r"[^<>\n]{1,20}"))
 _ESC_KANA = "！？　。「」、…をぁぃぅぇぉゃゅょっーあいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん゛゜"
 _ESC_MAJU = {0xA0 + i - 2: _ESC_KANA[i] for i in range(2, len(_ESC_KANA))}
 _ESC_BALIK = {v: k for k, v in _ESC_MAJU.items()}
 
 
 def esc_dek(b):
+    if enc_vn() != "cp932":                         # tanda baca satu byte hanya dipakai rilis Jepang
+        return b.decode(enc_vn(), "replace").replace("<r>", "\n")
     out, i = [], 0
     while i < len(b):
         v = b[i]
         if (0x81 <= v <= 0x9F or 0xE0 <= v <= 0xFC) and i + 1 < len(b):
-            out.append(b[i:i + 2].decode("cp932", "replace"))
+            out.append(b[i:i + 2].decode(enc_vn(), "replace"))
             i += 2
         else:
-            out.append(_ESC_MAJU.get(v) or b[i:i + 1].decode("cp932", "replace"))
+            out.append(_ESC_MAJU.get(v) or b[i:i + 1].decode(enc_vn(), "replace"))
             i += 1
     return "".join(out).replace("<r>", "\n")
 
 
 def esc_enk(s):
     s = teks_sjis_aman(s.replace("\r\n", "\n").replace("\n", "<r>"))
-    return b"".join(bytes([_ESC_BALIK[c]]) if c in _ESC_BALIK else c.encode("cp932", "replace") for c in s)
+    if enc_vn() != "cp932":
+        return s.encode(enc_vn(), "replace")
+    return b"".join(bytes([_ESC_BALIK[c]]) if c in _ESC_BALIK else c.encode(enc_vn(), "replace") for c in s)
 
 
 def esc_urai(d):
@@ -60,7 +64,7 @@ def esc_tulis(kepala, st):
 
 
 def _esc_layak(s):
-    return teks_sumber_vn(s) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
+    return teks_sumber_vn(s) and not aset_jp(s) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
 
 
 class _EscKunci:
@@ -210,12 +214,17 @@ def esc_sumber(pr):
 def esc_ekstrak(pr):
     entries = []
     for rel, _p, _s, _n, d in esc_sumber(pr):
-        r = esc_urai(d)
+        try:
+            r = esc_urai(d)
+        except (ValueError, struct.error, IndexError) as ex:
+            lewati_berkas(pr, rel, ex, data=d)
+            continue
         if not r:
             continue
-        for i, b in enumerate(r[1]):
-            t = esc_dek(b)
-            if _esc_layak(t):
+        teks = [esc_dek(b) for b in r[1]]
+        nama = nama_sebelum_dialog(list(enumerate(teks)))
+        for i, t in enumerate(teks):
+            if _esc_layak(t) or i in nama:
                 e = entri(rel, f"S{i}", t, "dialog")
                 e["grup"] = rel
                 entries.append(e)

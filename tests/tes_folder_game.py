@@ -2,7 +2,7 @@
 (nama bentrok tidak ditimpa, folder tak dikenali dibiarkan, dicatat, path tersimpan disesuaikan), game baru dari
 ZIP / APK masuk _game/, dan game lama yang masih lepas (Termux/PC) tetap terdaftar.
 Pakai: python tests/tes_folder_game.py <folder_kerja>"""
-import os, sys, json, shutil, zipfile
+import os, sys, json, shutil, zipfile, time
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -89,6 +89,32 @@ assert A._PINDAH_GAME is None and os.path.isdir(os.path.join(R, "Salinan"))
 assert any(g["folder"] == os.path.join(R, "Salinan") for g in A.daftar()["games"])
 print("  ok: pemindahan hanya sekali; game lepas yang baru tetap terbaca di tempatnya")
 
+# ---- daftar dari aplikasi memakai hasil tersimpan (pindah tab tanpa memindai ulang folder di HP) ----
+def _daf(segar=False):
+    r = json.loads(A.panggil("daftar", json.dumps([segar])))
+    assert r["ok"], r
+    return sorted(g["folder"] for g in r["hasil"]["games"])
+awal = _daf()
+game_mv(os.path.join(R, "Salinan2"))
+assert _daf() == awal, "hasil tersimpan dipakai"
+assert os.path.join(R, "Salinan2") in _daf(True), "segar: dipindai ulang"
+game_mv(os.path.join(R, "Salinan3"))
+A.panggil("atur_opsi_lanjut", json.dumps([{"bak_lama_hari": 14}]))     # panggilan yang mengubah: hasil tersimpan dibuang
+assert os.path.join(R, "Salinan3") in _daf()
+game_mv(os.path.join(R, "Salinan4"))
+A.panggil("info", "[]")                                               # hanya membaca: tetap tersimpan
+assert os.path.join(R, "Salinan4") not in _daf()
+t = json.loads(A.panggil("latar_mulai", json.dumps(["daftar", [False]])))["hasil"]
+for _ in range(200):
+    r = json.loads(A.panggil("latar_ambil", json.dumps([t])))["hasil"]
+    if r["selesai"]:
+        break
+    time.sleep(0.02)
+assert os.path.join(R, "Salinan4") not in [g["folder"] for g in r["hasil"]["games"]], "daftar bisa dari latar"
+sb = json.loads(A.panggil("sampul_banyak", json.dumps([[os.path.join(R, "Salinan"), os.path.join(R, "tidak_ada")]])))
+assert sb["ok"] and set(sb["hasil"]) == {os.path.join(R, "Salinan"), os.path.join(R, "tidak_ada")}, sb
+print("  ok: daftar game tersimpan dipakai saat pindah tab; dibuang saat ada perubahan; daftar & sampul bisa dari latar")
+
 # ---- game baru dari ZIP masuk _game/, tanpa menimpa nama yang sudah ada (di _game/ maupun lepas) ----
 imp = os.path.join(R, "_impor")
 os.makedirs(imp, exist_ok=True)
@@ -131,4 +157,45 @@ if node:
     assert json.loads(out.stdout) == ["/r/_game/A", "/r/_game/A/www", "/r/AB", "/x", ""], out.stdout + out.stderr
     assert "sesuaikanPindah(d.pindah)" in html
     print("  ok: tampilan menyesuaikan path game terakhir & riwayat dibuka")
+
+# ---- Pengaturan > Folder: game yang disalin belakangan dirapikan ke _game/ atas permintaan ----
+game_mv(os.path.join(R, "Bungkusan", "GameDalam"))                       # game di subfolder ikut dengan folder luarnya
+os.makedirs(os.path.join(R, "_kerja", "Salinan2"), exist_ok=True)
+with open(os.path.join(R, "_kerja", "Salinan2", "penanda.txt"), "w") as f:
+    f.write("kerja")
+lepas = A.daftar()["lepas"]
+assert lepas == ["Bentrok", "Bungkusan", "Salinan", "Salinan2", "Salinan3", "Salinan4"], lepas
+selesai_asli, A.K.selesai = A.K.selesai, False
+try:
+    A.rapikan_folder_game()
+    raise SystemExit("harus menolak saat ada proses")
+except RuntimeError as e:
+    assert "proses" in str(e)
+finally:
+    A.K.selesai = selesai_asli
+with open(os.path.join(R, "Salinan3", "simpan.txt"), "w") as f:
+    f.write("utuh")
+h = A.rapikan_folder_game()
+assert h["jumlah"] == 5, h
+assert sorted(n for n, _ in h["dibiarkan"]) == ["Bentrok"], h          # nama sama: tidak ditimpa
+assert os.path.isdir(os.path.join(R, "Bentrok")) and os.path.isdir(os.path.join(R, "Catatan")) and os.path.isdir(os.path.join(R, "RTP2000"))
+assert open(os.path.join(G, "Salinan3", "simpan.txt")).read() == "utuh" and not os.path.exists(os.path.join(R, "Salinan3"))
+assert os.path.isdir(os.path.join(G, "Bungkusan", "GameDalam", "data"))
+d = A.daftar()
+assert d["lepas"] == ["Bentrok"] and any(x["folder"] == os.path.join(G, "Salinan2") for x in d["games"]), d["lepas"]
+assert P.Proyek(os.path.join(G, "Salinan2")).kerja == os.path.join(R, "_kerja", "Salinan2")
+print("  ok: game yang disalin belakangan dirapikan ke _game/; nama sama tidak ditimpa, ditolak saat ada proses")
+
+# ---- Pencari Kunci memuat SEMUA game, termasuk hasil ekstrak APK (daftar Porting sengaja membuangnya) ----
+dari_apk = game_mv(os.path.join(P.DIR_GAME, "Porting_apk", "assets", "www"))
+with open(os.path.join(P.DIR_GAME, "Porting_apk", P.APK_INFO), "w") as f:
+    f.write("{}")
+kd = A.kunci_daftar()
+pk = [g for g in kd if g["path"] == os.path.join(P.DIR_GAME, "Porting_apk")]
+assert pk and "dari APK" in pk[0]["mesin"] and not pk[0].get("mentah"), kd
+assert not any(g["path"] == os.path.join(P.DIR_GAME, "Porting_apk") for g in A.porting_daftar()), "Porting tetap tanpa game APK"
+assert any(g["nama"] == "Catatan" for g in kd), "folder yang belum dikenali tetap bisa diperiksa"
+lap = A.kunci_cari(pk[0]["path"])
+assert lap["engine"] in ("MV", "MZ"), lap
+print("  ok: Pencari Kunci memuat game hasil APK dan folder lain; Porting tetap tanpa game APK")
 print("LULUS")

@@ -4,6 +4,7 @@
 # ==========================================================
 # PENYIMPANAN TEKS PER BAGIAN  (_kerja/<game>/teks/...)
 # ==========================================================
+import functools
 NAMA_DB_INDO = {"actors": "aktor", "classes": "kelas", "skills": "skill", "items": "item", "weapons": "senjata",
                 "armors": "armor", "enemies": "musuh", "states": "status"}
 INFO_JENIS = {   # jenis -> (fitur untuk menu editor, keterangan)
@@ -36,6 +37,7 @@ GRUP_SISTEM = [(r"game_?title", "Judul game"), (r"currency", "Mata uang"), (r"el
                (r"display_?name", "Nama peta")]
 
 
+@functools.lru_cache(maxsize=2048)
 def aman_file(n, maks=48):
     """Nama file yang aman & tetap terbaca (huruf Jepang boleh)."""
     n = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(n)).strip(" ._")
@@ -43,6 +45,7 @@ def aman_file(n, maks=48):
     return (n[:maks] or "tanpa_nama")
 
 
+@functools.lru_cache(maxsize=2048)
 def _stem(f):
     return os.path.splitext(os.path.basename(f or ""))[0]
 
@@ -83,7 +86,9 @@ def _token_kode(t):
 
 def baris_kode_aset(s):
     """True bila string adalah baris kode/susunan aset (lihat di atas), bukan teks untuk pemain."""
-    s = re.sub(r"\s*([,;|])\s*", r"\1", (s or "").strip())
+    if not s or not s.isascii() or not ("/" in s or ">" in s or "{" in s):
+        return False
+    s = re.sub(r"\s*([,;|])\s*", r"\1", s.strip())
     if len(s) < 6 or re.search(r"\s", s) or not s.isascii() or not re.search(r"[/>{]", s):
         return False
     tok = [t for t in re.split(r"[,;|]", s) if t]
@@ -173,15 +178,22 @@ for _k in ("NSCRIPTER", "ARTEMIS", "BGI", "WILLPLUS", "SIGLUS", "CATSYSTEM2", "Y
     SARING_ENGINE[_k] = _S_VN
 
 
+_RE_S_BACA = re.compile(r"[。、！？「」『』（）…―～]")      # tanda baca kalimat Jepang/Mandarin: tidak mungkin aset, warna, hash, pengenal, ...
+_S_TANPA_BACA = frozenset(("aset", "warna", "hash", "ident", "label", "awalan", "node"))
+_SARING_URUT = {}                                            # engine -> (semua aturan, aturan untuk teks bertanda baca Jepang): alasan khusus dulu
+
+
 def _cek_saring(aturan, t, pola, engine):
     if aturan == "aset":
         return baris_kode_aset(t)
     if aturan == "file":
+        if "." not in t and "/" not in t and "\\" not in t:
+            return False
         return bool(_RE_S_FILE.match(t) or (engine == "UNREAL" and _RE_S_JALUR_UE.match(t)))
     if aturan == "warna":
         return bool(_RE_S_WARNA.match(t))
     if aturan == "hash":
-        return bool(_RE_S_HASH.match(t))
+        return len(t) >= 16 and bool(_RE_S_HASH.match(t))
     if aturan == "angka":
         return not _RE_S_HURUF.search(t) and bool(re.search(r"[0-9\uff10-\uff19]", t))
     if aturan == "tag":
@@ -193,14 +205,20 @@ def _cek_saring(aturan, t, pola, engine):
     if aturan == "kode":
         if engine in ("TYRANO", "KIRIKIRI") and _RE_S_TJS.match(t):
             return True
-        m = _RE_S_ISI.match(t)
+        if engine in ("TWINE", "TYRANO", "KIRIKIRI") and pola is not None and t[:1] in "[<(":
+            sisa = pola.sub(" ", t).strip()               # tag di baris cerita boleh berisi == atau +=: yang dinilai kalimatnya
+            if sisa and _RE_S_HURUF.search(sisa):
+                t = sisa
+        m = _RE_S_ISI.match(t) if "=" in t else None
         if m and re.search(r"[.$\[\]_]|^[a-z]", m.group(1)) and not re.search(r"[。、！？!?「」『』（）…―～,]", m.group(1)):
             return True                                    # penugasan variabel: f.flag = 1, $a=2, 春香_好感度=3
         if not t.isascii():
             return False
         if _RE_S_KODE_SIRI.match(t):
             return True
-        return bool(_RE_S_KODE_OP.search(t)) and not re.search(r"[A-Za-z]{2,}\s+[a-z]{2,}\s+[a-z]{2,}", t)
+        if re.fullmatch(r"\W*(?:={2,}|-{2,}|\*{2,})\s*[^=*\n]*[A-Za-z]{2,}[^=*\n]*?\s*(?:={2,}|-{2,}|\*{2,})\W*", re.sub(r"^\[[^\]]*\]|\[[^\]]*\]$", "", t)):
+            return False                                   # judul berbingkai: "=== Chapter 7: What Must Not Be Said ==="
+        return bool(_RE_S_KODE_OP.search(t)) and not re.search(r"[A-Za-z]{2,}\s+[a-z]{2,}\s+[a-z]{2,}", t, re.I)
     if aturan == "json":
         if len(t) < 2 or (t[0], t[-1]) not in (("{", "}"), ("[", "]")):
             return False
@@ -226,7 +244,11 @@ def alasan_kode(e, engine, pola=None):
     t = (e.get("original") or "").strip()
     if not t or e.get("kind") in ("nama", "lolos"):
         return None
-    for a in sorted(SARING_ENGINE.get(engine, _S_TABEL), key=lambda x: x == "tag"):   # alasan khusus dulu
+    urut = _SARING_URUT.get(engine)
+    if urut is None:
+        x = tuple(sorted(SARING_ENGINE.get(engine, _S_TABEL), key=lambda x: x == "tag"))
+        urut = _SARING_URUT[engine] = (x, tuple(a for a in x if a not in _S_TANPA_BACA))
+    for a in urut[1 if not t.isascii() and _RE_S_BACA.search(t) else 0]:
         try:
             if _cek_saring(a, t, pola, engine):
                 return a
@@ -240,7 +262,15 @@ def rapikan_kode_aset(entries, engine=None, pola=None):
     lama yang berbeda disimpan di 'tl_sebelum_kode' agar bisa dikembalikan dari editor ('Bukan kode: terjemahkan').
     Baris yang ditandai 'bukan_kode' di editor dikembalikan ke bagian asalnya. -> jumlah entri yang berubah."""
     n = 0
-    for e in entries:
+    # teks yang sama dibaca ulang belasan kali dalam satu proses: baris yang sudah dipastikan bukan kode tidak dinilai lagi
+    kunci = (engine, pola and pola.pattern, len(entries), hash(tuple((e.get("original"), e.get("kind"), bool(e.get("lain"))) for e in entries)))
+    if _KODE_DINILAI.get("kunci") == kunci:
+        kena = _KODE_DINILAI["kena"]
+        periksa = [e for i, e in enumerate(entries) if i in kena or e.get("bukan_kode")]
+        kena = None
+    else:
+        periksa, kena = entries, set()
+    for i, e in enumerate(periksa):
         if e.get("lain") or e.get("kind") == "lolos":
             continue
         if e.get("bukan_kode"):
@@ -254,6 +284,8 @@ def rapikan_kode_aset(entries, engine=None, pola=None):
         a = alasan_kode(e, engine, pola) if engine else ("aset" if baris_kode_aset(o) else None)
         if not a:
             continue
+        if kena is not None:
+            kena.add(i)
         ubah = not (e.get("dilewati") and e.get("kode_aset") and e.get("alasan_kode") == a)
         e["dilewati"] = e["kode_aset"] = True
         e["alasan_kode"] = a
@@ -264,7 +296,13 @@ def rapikan_kode_aset(entries, engine=None, pola=None):
             e["translation"] = o
             ubah = True
         n += ubah
+    if kena is not None:
+        kena |= {i for i, e in enumerate(entries) if e.get("bukan_kode")}         # belum dinilai: diperiksa lagi bila tandanya dicabut
+        _KODE_DINILAI.update(kunci=kunci, kena=kena)
     return n
+
+
+_KODE_DINILAI = {}               # penilaian terakhir rapikan_kode_aset
 
 
 def tandai_dilewati(entries, pola, engine):
@@ -395,6 +433,9 @@ def kelompokkan_unity(entries, engine):
     return ubah
 
 
+_RE_BERKAS_PETA = re.compile(r"map(\d+)")
+
+
 def bagian_untuk(e, engine, peta=None):
     """-> (file relatif di teks/, judul, jenis). Penempatan dihitung ulang setiap simpan, jadi entri pindah otomatis."""
     kind, f, p = e.get("kind", ""), e.get("file", ""), e.get("path", "")
@@ -415,7 +456,7 @@ def bagian_untuk(e, engine, peta=None):
             return "pilihan.json", "Pilihan jawaban", "pilihan"
         if kind == "nama" or p.endswith("/profile"):
             return "nama_tokoh.json", "Nama tokoh & profil", "nama"
-        m = re.fullmatch(r"map(\d+)", low)
+        m = _RE_BERKAS_PETA.fullmatch(low)
         if m and kind == "dialog":
             nm = (peta or {}).get(str(int(m.group(1))), "")
             return (f"dialog/{aman_file(st + ('_' + nm if nm else ''))}.json", f"Dialog - {st}" + (f" {nm}" if nm else ""), "dialog")
@@ -457,8 +498,13 @@ def ada_teks(pr):
     return os.path.exists(pr.file_indeks) or os.path.exists(pr.file_json)
 
 
-def _baca_bagian(path):
-    d = baca_json(path)
+def _sidik_teks(t):
+    """Pengganti isi file bagian di cache: cukup untuk tahu berubah atau tidak, tanpa menahan seluruh teks game dua kali di memori."""
+    return hashlib.blake2b(t.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+
+
+def _baca_bagian(path, teks=None):
+    d = baca_json(path) if teks is None else json.loads(teks)
     if isinstance(d.get("grup"), list):
         out = []
         for g in d["grup"]:
@@ -490,15 +536,20 @@ def muat_teks(pr):
                 continue
             try:
                 teks = _baca(full, encoding="utf-8-sig")
-                es = _baca_bagian(full)
+                es = _baca_bagian(full, teks)
             except Exception as ex:
                 print(f"[Peringatan] {rel} tidak terbaca ({ex}); dilewati. Perbaiki atau hapus file itu.")
                 continue
-            pr._cache_teks[rel] = teks
+            pr._cache_teks[rel] = _sidik_teks(teks)
+            del teks
             mt = os.path.getmtime(full)
             for e in es:
                 k = e.get("id") or f"{e.get('file')}|{e.get('path')}"
                 e["id"] = k
+                for n, v in e.items():                    # teks yang sama (nama berkas, tokoh, kalimat di salinan lain) memakai satu objek
+                    if v.__class__ is str:
+                        e[n] = sys.intern(v)
+                k = e["id"]
                 if k not in semua or mt > sumber[k]:      # salinan ganda: file yang paling baru disunting menang
                     semua[k], sumber[k], asal[k] = e, mt, rel
     entries = sorted(semua.values(), key=lambda e: e.get("no", 0))
@@ -643,7 +694,8 @@ def simpan_teks(pr, data, ringan=False, rapat=False, ubah=None):
         teks = json.dumps(obj, ensure_ascii=False, separators=(",", ":")) if rapat else json.dumps(obj, ensure_ascii=False, indent=1)
         ringkas.append({"file": rel, "judul": b["judul"], "jenis": b["jenis"], "jumlah": len(es), "selesai": selesai})
         cache_ringkas[rel] = ringkas[-1]
-        if pr._cache_teks.get(rel) == teks:
+        sidik = _sidik_teks(teks)
+        if pr._cache_teks.get(rel) == sidik:
             continue
         full = os.path.join(pr.dir_teks, *rel.split("/"))
         os.makedirs(os.path.dirname(full), exist_ok=True)
@@ -654,7 +706,7 @@ def simpan_teks(pr, data, ringan=False, rapat=False, ubah=None):
                 f.flush()
                 os.fsync(f.fileno())
         os.replace(tmp, full)
-        pr._cache_teks[rel] = teks
+        pr._cache_teks[rel] = sidik
     for rel in list(pr._cache_teks):                   # bagian yang kini kosong (semua entrinya pindah) -> hapus file
         if rel not in per:
             full = os.path.join(pr.dir_teks, *rel.split("/"))
@@ -696,8 +748,23 @@ def info_pratinjau(pr, data):
                     info["px"] = {"area": k["area"], "area_wajah": k["area_wajah"], "font": k["ukuran_font"],
                                   "faktor_px": float(SET.get("faktor_px", 0.97))}
             return info
+        if engine in ("KIRIKIRI", "TYRANO"):
+            return kag_info_pratinjau(pr, entries)
         if engine in VN_ENGINE and engine not in VN_TANPA_BUNGKUS:
-            return {"gaya": "vn", "lebar": lebar_vn(entries, VN_ENGINE[engine].get("pola"))}
+            pola = VN_ENGINE[engine].get("pola")
+            lv, brs = lebar_baris_vn(entries, pola)
+            info = {"gaya": "vn", "lebar": lv}
+            if lv and VN_PISAH.get(engine) and SET.get("kag_pisah_bawaan", "[p][er]") and mode != "mati":
+                info.update({"baris": brs, "pisah": VN_PISAH[engine]})
+            elif lv:
+                uk = ukur_kotak(entries, pola)
+                if uk:
+                    info["baris_maks"] = uk["baris"]          # tidak dipecah: lebih dari ini = tidak muat
+            return info
+        if kotak_cara(engine) == "cek" and SET.get("cek_kotak", True) and mode != "mati":
+            uk = ukur_kotak(entries, _pola_kotak(engine))
+            if uk:
+                return {"gaya": "umum", "kap": uk["kap"], "toleransi": float(SET.get("toleransi_kotak", 1.15))}
     except Exception:
         catat_galat_diam()
     return None
@@ -717,13 +784,16 @@ def jurnal_tambah(pr, entries):
     if not entries or not file_jurnal(pr):
         return
     w = time.time()
+    isi = "".join(json.dumps({"id": e.get("id") or f"{e.get('file')}|{e.get('path')}", "t": e.get("translation") or "",
+                              "s": e.get("sumber") or "", "w": w}, ensure_ascii=False) + "\n" for e in entries)
     try:
-        os.makedirs(pr.kerja, exist_ok=True)
-        with open(file_jurnal(pr), "a", encoding="utf-8") as f:
-            for e in entries:
-                f.write(json.dumps({"id": e.get("id") or f"{e.get('file')}|{e.get('path')}", "t": e.get("translation") or "",
-                                    "s": e.get("sumber") or "", "w": w}, ensure_ascii=False) + "\n")
-            f.flush()
+        try:
+            f = open(file_jurnal(pr), "a", encoding="utf-8")
+        except FileNotFoundError:                      # folder kerja belum ada: jarang, jadi tidak diperiksa tiap baris
+            os.makedirs(pr.kerja, exist_ok=True)
+            f = open(file_jurnal(pr), "a", encoding="utf-8")
+        with f:
+            f.write(isi)
     except OSError:
         pass
 
@@ -921,6 +991,7 @@ def pindai_rujukan(pr, entries):
     risk = [e for e in entries if berisiko(e)]
     for e in entries:
         e.pop("dirujuk", None)
+        e.pop("ikut", None)
     if not risk:
         return 0
     print(f"  Memindai rujukan {len(risk)} nama/istilah di script, plugin & notetag...")
@@ -935,6 +1006,22 @@ def pindai_rujukan(pr, entries):
             e["dirujuk"] = [lbl for lbl, t in korpus if o in t][:3]
         if e.get("dirujuk"):
             n += 1
+    if n and pr.engine in ("MV", "MZ", "RGSS") and SET.get("mv_pilah_lokal", True) and not (pr.engine == "RGSS" and rgss_pakai_ruby()):
+        try:
+            putus = (rgss_rujukan_ikut if pr.engine == "RGSS" else mv_rujukan_ikut)(pr, {e["original"].strip() for e in risk if e.get("dirujuk") and len(re.sub(r"\s", "", e["original"])) > 1})
+            for e in risk:
+                o = e["original"].strip()
+                if not e.get("dirujuk") or len(re.sub(r"\s", "", o)) <= 1:
+                    continue
+                if o not in putus or putus[o] is None:      # hanya di komentar kode, atau semua rujukannya bisa ikut diganti
+                    e.pop("dirujuk")
+                    n -= 1
+                    if o in putus:
+                        e["ikut"] = 1
+                else:
+                    e["dirujuk"] = [putus[o]]
+        except Exception:
+            catat_galat_diam()
     if n:
         print(f"  {n} dari {len(risk)} dipakai script/plugin/notetag -> ditahan di teks/{REL_DIRUJUK}")
         print("  (setujui satu per satu di editor bila yakin aman; lokasinya tercatat di kolom 'dirujuk')")

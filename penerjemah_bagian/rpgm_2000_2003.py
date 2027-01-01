@@ -9,7 +9,7 @@
 KODE_RM2K = re.compile(r"\\[CSNVTcsnvt]\[\d+\]|\\[$!.|^><_\\]")
 RM2K_STR = "s"
 RM2K_SKEMA_LDB = {
-    0x0B: ("arr", {0x01: ("s", "nama"), 0x02: ("s", "nama")}),                                   # aktor: nama, gelar
+    0x0B: ("arr", {0x01: ("s", "nama"), 0x02: ("s", "nama"), 0x43: ("s", "nama")}),              # aktor: nama, gelar, perintah jurus
     0x0C: ("arr", {0x01: ("s", "nama"), 0x02: ("s", "database"), 0x03: ("s", "database"),         # skill
                    0x04: ("s", "database"), 0x07: ("s", "database")}),
     0x0D: ("arr", {0x01: ("s", "nama"), 0x02: ("s", "database")}),                               # item
@@ -26,6 +26,7 @@ RM2K_SKEMA_LDB = {
 RM2K_SKEMA_LMU = {0x51: ("arr", {0x05: ("arr", {0x34: ("cmd", 0x33)})})}                       # event -> halaman -> perintah
 RM2K_PESAN, RM2K_PESAN2, RM2K_WAJAH, RM2K_PILIH, RM2K_OPSI, RM2K_OPSI_AKHIR = 10110, 20110, 10130, 10140, 20140, 20141
 RM2K_NAMA_CMD = {10610: "nama", 10620: "nama"}       # ganti nama / gelar aktor
+RM2K_SYARAT = 12010                                  # cabang bersyarat; jenis 5 butir 1 = "nama tokoh adalah ..."
 
 
 def _ber(b, p):
@@ -159,7 +160,79 @@ def rm2k_jelajah(s, skema, jalur=""):
             yield j, ch, sk, s
 
 
+def _rm2k_contoh(pr, batas=3000):
+    """Teks mentah (bytes) dari database dan beberapa peta, untuk menebak enkoding."""
+    out = []
+    for rel in rm2k_file(pr)[::-1][:1] + rm2k_file(pr)[:40]:
+        try:
+            _k, akar = rm2k_buka(pr, rel)
+        except (ValueError, IndexError):
+            continue
+        for _j, ch, sk, _i in rm2k_jelajah(akar, RM2K_SKEMA_LDB if rel.lower().endswith(".ldb") else RM2K_SKEMA_LMU):
+            out += [ch[1]] if sk[0] == "s" else [c[2] for c in ch[1]["cmd"] if c[0] in (RM2K_PESAN, RM2K_PESAN2, RM2K_PILIH)]
+        if len(out) > batas:
+            break
+    return [x for x in out if any(b >= 0x80 for b in x)][:batas]
+
+
+def rm2k_tebak_enc(contoh):
+    """Enkoding game RM2K dari contoh teksnya. Tiap calon harus terurai DAN hasilnya wajar (kana, Hangul, Hanzi umum):
+    teks Rusia atau Polandia juga sering lolos sebagai huruf Tionghoa bila hanya dilihat dari terurai atau tidaknya."""
+    if not contoh:
+        return "cp932"
+
+    def urai(enc):
+        out = []
+        for x in contoh:
+            try:
+                out.append(x.decode(enc))
+            except UnicodeDecodeError:
+                pass
+        return ("".join(c for c in "".join(out) if ord(c) >= 0x80), len(out) / len(contoh))
+    t, lolos = urai("utf-8")
+    if lolos >= 0.95:
+        return "utf-8"
+    for enc, wajar, ambang in (("cp932", r"[\u3041-\u30fe\u3001\u3002\u300c-\u300f\uff01\uff1f\u2026\u4e00-\u9fff]", 0.85), ("cp949", r"[\uac00-\ud7a3]", 0.7)):
+        t, lolos = urai(enc)
+        if lolos >= 0.9 and t and len(re.findall(wajar, t)) >= ambang * len(t):
+            if enc != "cp932" or len(re.findall(r"[\u3041-\u30fe]", t)) >= 0.08 * len(t) or \
+                    re.fullmatch(r"[\u3000-\u303f\uff01-\uff5e\u2026\u30fc\u30fb]+", t):         # rilis Inggris/Spanyol yang hanya memakai 「」 dan …
+                return enc
+    dua = [x[k:k + 2] for x in contoh for k in _pasangan_tinggi(x)]
+    if dua and urai("gbk")[1] >= 0.9 and sum(0xB0 <= d[0] <= 0xD7 or 0xA1 <= d[0] <= 0xA3 for d in dua) >= 0.75 * len(dua):
+        return "cp936"
+    if dua and urai("cp950")[1] >= 0.9 and sum(0xA4 <= d[0] <= 0xC6 or 0xA1 <= d[0] <= 0xA3 for d in dua) >= 0.75 * len(dua):
+        return "cp950"
+    # satu byte per huruf: Rusia berupa kata utuh dari huruf tinggi; Eropa hanya sisipan di antara huruf ASCII
+    runtun = [len(r) for x in contoh for r in re.findall(rb"[\x80-\xff]+", x)]
+    if sum(runtun) >= 2.2 * len(runtun):
+        t = urai("cp1251")[0]
+        if len(re.findall(r"[\u0400-\u045f]", t)) >= 0.8 * len(t):
+            return "cp1251"
+        t, lolos = urai("cp932")
+        return "cp932" if lolos >= 0.5 else "cp1251"
+    semua = b"\n".join(contoh)
+    if len(re.findall(rb"[A-Za-z][\xb9\xb3\xbf\x9f\x9c]|[\xb9\xb3][A-Za-z]|\xf8[a-z]*\xec|\xec[a-z]*\xf8|[a-z]\x9d", semua)) >= max(2, len(runtun) // 25):
+        return "cp1250"
+    if len(re.findall(rb"[\xfd\xfe\xf0]", semua)) >= 0.3 * sum(runtun):
+        return "cp1254"
+    return "cp1252"
+
+
+def _pasangan_tinggi(x):
+    """Awal tiap pasangan dua byte (byte pertama tinggi) di sebuah teks."""
+    k = 0
+    while k < len(x) - 1:
+        if x[k] >= 0x81:
+            yield k
+            k += 2
+        else:
+            k += 1
+
+
 def rm2k_enc(pr):
+    if SET.get("asisten_enkoding"):                    # resep Asisten: enkoding yang terbukti untuk game ini
+        return SET["asisten_enkoding"]
     if getattr(pr, "_rm2k_enc", None):
         return pr._rm2k_enc
     enc = None
@@ -171,22 +244,7 @@ def rm2k_enc(pr):
             enc = {"932": "cp932", "936": "cp936", "949": "cp949", "950": "cp950", "1252": "cp1252",
                    "1251": "cp1251", "65001": "utf-8"}.get(v, v)
     if not enc:
-        b = _baca(pr.cadangkan(ci(pr.root, "RPG_RT.ldb")), "rb")
-        sampel = re.findall(rb"[\x80-\xff][\x20-\xff]+", b)[:400]
-        for kand in ("utf-8", "cp932", "cp936", "cp949", "cp1252"):
-            try:
-                gagal = 0
-                for s in sampel:
-                    try:
-                        s.decode(kand)
-                    except UnicodeDecodeError:
-                        gagal += 1
-                if gagal <= len(sampel) // 20:
-                    enc = kand
-                    break
-            except LookupError:
-                continue
-        enc = enc or "cp932"
+        enc = rm2k_tebak_enc(_rm2k_contoh(pr))
     pr._rm2k_enc = enc
     return enc
 
@@ -210,8 +268,8 @@ def _rm2k_dek(b, enc):
 
 
 def _rm2k_enk(t, enc):
-    if enc == "cp932":
-        t = teks_sjis_aman(t)
+    if enc != "utf-8":
+        t = teks_sjis_aman(t, enc)
     return t.encode(enc, "replace")
 
 
@@ -262,7 +320,7 @@ def rm2k_ekstrak(pr):
         try:
             _kepala, akar = rm2k_buka(pr, rel)
         except (ValueError, IndexError) as ex:
-            print(f"  [!] {rel}: tidak bisa dibaca ({ex}), dilewati.")
+            lewati_berkas(pr, rel, ex, "teks di peta atau database itu")
             continue
         skema = RM2K_SKEMA_LDB if rel.lower().endswith(".ldb") else RM2K_SKEMA_LMU
         for j, ch, sk, _ in rm2k_jelajah(akar, skema):
@@ -282,8 +340,9 @@ def rm2k_lebar(wajah):
     return int(SET.get("rm2k_lebar", 50)) - (12 if wajah else 0)
 
 
-def rm2k_cmd_baru(cmds, ganti, enc, pfx, lap):
-    """Bangun ulang daftar perintah dengan terjemahan. ganti: {path: teks}."""
+def rm2k_cmd_baru(cmds, ganti, enc, pfx, lap, tl_nama=None):
+    """Bangun ulang daftar perintah dengan terjemahan. ganti: {path: teks}. tl_nama: {nama tokoh asli: terjemahan},
+    dipakai supaya syarat "nama tokoh adalah ..." tetap cocok sesudah namanya diterjemahkan."""
     out, i, n, wajah = [], 0, len(cmds), False
     opsi_baru = {}                         # indeks 10140 -> [teks per opsi]
     while i < n:
@@ -324,6 +383,10 @@ def rm2k_cmd_baru(cmds, ganti, enc, pfx, lap):
             out.append([code, ind, _rm2k_enk(ganti[f"{pfx}:S{i}"], enc), par])
             i += 1
             continue
+        elif code == RM2K_SYARAT and tl_nama and len(par) > 2 and par[0] == 5 and par[2] == 1 and _rm2k_dek(st, enc) in tl_nama:
+            out.append([code, ind, _rm2k_enk(tl_nama[_rm2k_dek(st, enc)], enc), par])
+            i += 1
+            continue
         out.append(cmds[i])
         i += 1
     return out
@@ -331,30 +394,41 @@ def rm2k_cmd_baru(cmds, ganti, enc, pfx, lap):
 
 def rm2k_inject(pr, entries, lap):
     enc = rm2k_enc(pr)
-    per_file = {}
+    per_file, tl_nama = {}, {}
     for e in entries:
         tl = terjemahan_valid(e, KODE_RM2K, lap)
         if tl is not None:
             per_file.setdefault(e["file"], {})[e["path"]] = tl
             lap.dipakai += 1
+            if re.search(r"^/b\.\d+/1$|:S\d+$", e["path"]):
+                tl_nama[e["original"]] = tl
     n = 0
     for rel in rm2k_file(pr):
-        ganti = per_file.get(rel)
-        if not ganti:
+        ganti = per_file.get(rel, {})
+        if not ganti and not tl_nama:
             continue
-        kepala, akar = rm2k_buka(pr, rel)
+        try:
+            kepala, akar = rm2k_buka(pr, rel)
+        except (ValueError, IndexError):
+            continue                                       # sudah dilaporkan saat Ambil teks
+        ubah = False
         skema = RM2K_SKEMA_LDB if rel.lower().endswith(".ldb") else RM2K_SKEMA_LMU
         for j, ch, sk, induk in list(rm2k_jelajah(akar, skema)):
             if sk[0] == "s":
                 if j in ganti:
-                    ch[1] = _rm2k_enk(ganti[j], enc)
-            elif any(p.startswith(j + ":") for p in ganti):
-                ch[1]["cmd"] = rm2k_cmd_baru(ch[1]["cmd"], ganti, enc, j, lap)
+                    ch[1], ubah = _rm2k_enk(ganti[j], enc), True
+            else:
+                lama = ch[1]["cmd"]
+                ch[1]["cmd"] = rm2k_cmd_baru(lama, ganti, enc, j, lap, tl_nama)
+                if ch[1]["cmd"] == lama:
+                    continue
+                ubah = True
                 raw = rm2k_tulis_isi(ch[1])
                 for c2 in induk["c"]:                      # chunk ukuran (byte) daftar perintah
                     if c2[0] == sk[1]:
                         c2[1] = _ber_tulis(len(raw))
-        tulis_atomik(os.path.join(pr.root, rel), kepala + rm2k_struct_tulis(akar))
-        n += 1
+        if ubah:
+            tulis_atomik(os.path.join(pr.root, rel), kepala + rm2k_struct_tulis(akar))
+            n += 1
     return n
 

@@ -1,0 +1,127 @@
+# Ditaruh sim_ekstraksi di folder game/ saat memeriksa: mencatat teks yang benar-benar ditampilkan Ren'Py asli.
+init 1700 python:
+    def _uji_polos(s):
+        import renpy.text.text as T
+        import renpy.text.textsupport as S
+        tk = T.Text.apply_custom_tags(S.tokenize(s)) if config.replace_text is not None or config.custom_text_tags else S.tokenize(s)
+        return "".join(x[1] if x[0] == S.TEXT else "\n" if x[0] == S.PARAGRAPH else "" for x in tk)
+
+    def _uji_tampil(s, translate=True):
+        try:
+            return _uji_polos(renpy.substitutions.substitute(s, translate=translate)[0])
+        except Exception as ex:
+            return None
+
+    def _uji_semua():
+        import json, os, io
+        import renpy.text.text as T
+        out, catat = {}, []
+        lama = T.Text.update
+        def update(self):
+            r = lama(self)
+            try:
+                import renpy.text.textsupport as S
+                t = "".join(x[1] if x[0] == S.TEXT else "\n" if x[0] == S.PARAGRAPH else "" for x in self.tokens)
+                if t.strip():
+                    catat.append(t)
+            except Exception:
+                pass
+            return r
+        T.Text.update = update
+        f = config.say_menu_text_filter or (lambda s: s)
+        nama = {}
+        for k, n in list(renpy.game.script.namemap.items()):
+            kl = type(n).__name__
+            berkas = str(getattr(n, "filename", ""))
+            if "zz_uji" in berkas or "tl_indonesia" in berkas or "common" in berkas.split("/")[:-1] or berkas.startswith("renpy/"):
+                continue
+            lt = "%s:%s" % (berkas.replace("\\", "/").split("game/")[-1].rsplit(".", 1)[0], n.linenumber)
+            if kl in ("Say", "TranslateSay") and getattr(n, "language", None) is None:
+                t = _uji_tampil(f(n.what))
+                nk = 0
+                while lt + ":say%d" % nk in out:
+                    nk += 1
+                out[lt + ":say%d" % nk] = t if t is not None else "GALAT " + n.what
+                w = n.who
+                if w and w not in nama:
+                    try:
+                        o = eval(w, renpy.store.__dict__)
+                        o = getattr(o, "name", o)
+                        nama[w] = out["tokoh:" + w] = _uji_tampil(o) if isinstance(o, str) else ""
+                    except Exception:
+                        pass
+            elif kl == "Menu":
+                for i, it in enumerate(n.items):
+                    out[lt + ":m%d" % i] = _uji_tampil(f(it[0])) or "GALAT"
+        for s in UJI_LAYAR:
+            catat[:] = []
+            try:
+                import renpy.display.screen as DS
+                d = DS.ScreenDisplayable(DS.get_screen_variant(s), s, "screens", {}, {})
+                d.update()
+                def lihat(w):
+                    if isinstance(w, T.Text):
+                        w.tokenized = False
+                        w.update()
+                d.visit_all(lihat)
+            except Exception as ex:
+                import traceback; out["layar:%s:galat" % s] = traceback.format_exc()[-700:]
+            for i, t in enumerate(dict.fromkeys(catat)):
+                out["layar:%s:%d" % (s, i)] = t
+        for i, (kode) in enumerate(UJI_KODE):
+            try:
+                v = eval(kode, renpy.store.__dict__)
+                for j, x in enumerate(v if isinstance(v, (list, tuple)) else [v]):
+                    out["kode:%d:%d" % (i, j)] = _uji_tampil(str(x)) or ""
+            except Exception as ex:
+                out["kode:%d:galat" % i] = repr(ex)
+        harap, lama_rt, lama_ts = {}, config.replace_text, renpy.translation.translate_string
+        config.replace_text = None
+        for o, ts in UJI_PETA.items():
+            a = _uji_tampil(o, False)
+            if a is not None:
+                harap.setdefault(a, []).extend(x for x in (_uji_tampil(t, False) for t in ts) if x is not None)
+        config.replace_text = lama_rt
+        with io.open(UJI_HASIL, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"tampil": out, "harap": harap}))
+        renpy.quit(relaunch=False, status=0)
+
+init 1700:
+    default _uji_x = 0
+
+label splashscreen:
+    if UJI_KOMPILASI:
+        $ _uji_kompilasi()
+    $ _uji_semua()
+    return
+
+label uji_kosong:
+    return
+
+init 1700 python:
+    def _uji_kompilasi():
+        """Paket Ubuntu tidak menyimpan .rpyc; di sini ditulis dengan fungsi Ren'Py sendiri (parse, assign_names, static_transforms, write_rpyc_*)."""
+        import hashlib, os
+        import renpy.script as RS
+        from renpy.compat.pickle import dumps
+        s = renpy.game.script
+        for r, ds, fs in os.walk(config.gamedir):
+            for f in fs:
+                if not f.endswith(".rpy") or f == "zz_uji.rpy":
+                    continue
+                p = os.path.join(r, f)
+                stmts = renpy.parser.parse(p)
+                data = {"version": RS.script_version, "key": s.key or "unlocked", "deferred_parse_errors": renpy.parser.deferred_parse_errors}
+                s.assign_names(stmts, renpy.lexer.elide_filename(p))
+                a = dumps((data, stmts))
+                s.static_transforms(stmts)
+                b = dumps((data, stmts))
+                with open(p + "c", "wb") as fh:
+                    s.write_rpyc_header(fh)
+                    s.write_rpyc_data(fh, 1, a)
+                    s.write_rpyc_data(fh, 2, b)
+                    with open(p, "rb") as f2:
+                        s.write_rpyc_md5(fh, hashlib.md5(f2.read()).digest())
+        with open(UJI_HASIL, "w") as fh:
+            fh.write("{}")
+        renpy.quit(relaunch=False, status=0)

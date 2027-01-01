@@ -5,8 +5,30 @@ class LZ4BlockError(Exception):
     pass
 
 
+# Diisi penerjemah (unitypy()) dengan inti Rust bila ada: f(src, dst, mulai, ukuran) -> jumlah byte. Jauh lebih cepat
+# (HP tidak panas) dan hasil ditulis langsung ke penampung seukuran hasil, tanpa bytearray yang terus membesar.
+PEMBUKA_KE = None
+# Sama untuk menyimpan: f(data) -> blok LZ4, atau None bila gagal (dilanjutkan jalur Python di bawah).
+PENGEMAS = None
+
+
+def decompress_ke(src, dst, mulai, ukuran):
+    """Buka ke dst[mulai:mulai+ukuran]. -> True bila berhasil lewat inti Rust (False: pakai decompress biasa)."""
+    if PEMBUKA_KE is None or ukuran <= 0:
+        return False
+    try:
+        return PEMBUKA_KE(src, dst, mulai, ukuran) == ukuran
+    except ValueError:
+        return False
+
+
 def decompress(src, uncompressed_size=-1, return_bytearray=False, dict=None):
-    src = memoryview(bytes(src))
+    if PEMBUKA_KE is not None and uncompressed_size and uncompressed_size > 0:
+        out = bytearray(uncompressed_size)
+        if decompress_ke(src, out, 0, uncompressed_size):
+            return out if return_bytearray else bytes(out)
+        out = None
+    src = memoryview(src if isinstance(src, (bytes, bytearray)) else bytes(src))
     n = len(src)
     if uncompressed_size is None or uncompressed_size < 0:
         if n < 4:
@@ -72,6 +94,11 @@ def compress(source, mode="default", acceleration=1, compression=0, store_size=T
     out = bytearray()
     if store_size:
         out += n.to_bytes(4, "little")
+    if PENGEMAS is not None and n:
+        k = PENGEMAS(data)
+        if k:
+            out += k
+            return out if return_bytearray else bytes(out)
     tabel = {}
     anchor = i = 0
     batas = n - 12          # 5 byte terakhir wajib literal, match terakhir mulai <= n-12

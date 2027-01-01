@@ -50,12 +50,12 @@ def nx_enc(st):
             return "utf-8"
     except UnicodeDecodeError:
         pass
-    return "cp932"
+    return enc_vn()
 
 
 def _nx_aset(s):
     c = s.strip()
-    if not c or not teks_sumber_vn(c):
+    if not c or not teks_sumber_vn(c) or aset_jp(c):
         return True
     return bool(re.search(r"\.(png|ogg|opus|wav|jpg|bmp|bin|dat|csv|txt|spm|fnt|ttf|ttc)$", c, re.I))
 
@@ -68,13 +68,13 @@ def nx_teks(kode, st, enc):
             a, b = kode[i][1], kode[i + 2][1]
             if a < len(st) and b < len(st):
                 nm = st[a].decode(enc, "replace").strip()
-                if nm and len(nm) <= 20 and not nm.startswith("@") and JP.search(nm):
+                if nm and len(nm) <= 20 and not nm.startswith("@") and (JP.search(nm) or nama_latin(nm) or not _nx_aset(nm)):
                     pembicara[b] = a
     nama_idx = set(pembicara.values())
     out = []
     for i, b in enumerate(st):
         s = b.decode(enc, "replace")
-        if i in nama_idx and i not in pembicara or _nx_aset(s):
+        if i in nama_idx and i not in pembicara or _nx_aset(s) and not (i in pembicara and HURUF.search(s)):
             continue
         out.append((i, s))
     return out, pembicara
@@ -280,12 +280,12 @@ def nx_inject(pr, entries, lap):
             if baru is not None:
                 lap.dipakai += 1
                 if baru != s:
-                    st2[i] = (teks_sjis_aman(baru) if enc == "cp932" else baru).encode(enc, "replace")
+                    st2[i] = (teks_sjis_aman(baru) if enc != "utf-8" else baru).encode(enc, "replace")
                     ubah += 1
         for i_nama in set(pemb.values()):
             nm_t = st[i_nama].decode(enc, "replace").strip()
             if nm_t in tl_nama:
-                st2[i_nama] = (teks_sjis_aman(tl_nama[nm_t]) if enc == "cp932" else tl_nama[nm_t]).encode(enc, "replace")
+                st2[i_nama] = (teks_sjis_aman(tl_nama[nm_t]) if enc != "utf-8" else tl_nama[nm_t]).encode(enc, "replace")
                 ubah += 1
         if ubah:
             b = bytearray(kepala + struct.pack("<I", len(st2)))

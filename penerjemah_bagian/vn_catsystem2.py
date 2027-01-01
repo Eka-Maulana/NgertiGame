@@ -7,7 +7,7 @@
 # Kunci utama = CRC32 (MSB-first) dari password game; password ada di resource exe DATA/V_CODE2 (Blowfish).
 # Skrip .cst "CatScene": [u32 packed][u32 asli] + zlib -> kepala 0x10, tabel alamat, string (01 tipe teks 00).
 # Referensi format: GARbro (MIT, (c) morkt) ArcINT.cs. Kode ditulis sendiri.
-KODE_CATSYS = re.compile(r"\\f[a-z]|\\[@A-Za-z]|\[[^\[\]\n]*\]")
+KODE_CATSYS = re.compile(r"\\f[a-z]|\\p[a-z]|\\[cw]\d+;?|\\[@A-Za-z]|\[[^\[\]\n]*\]")
 _BF_PI = None
 
 
@@ -299,14 +299,15 @@ def cst_titik(st):
     """-> [(nomor, jenis N/M/P, teks_tampil)]"""
     out = []
     for i, t, b, _a, _l in st:
-        s = b.decode("cp932", "replace")
+        s = b.decode(enc_vn(), "replace")
         if t == 0x20 and s:
             out.append((i, "M", s.replace("\\n", "\n")))
         elif t == 0x21 and s:
             out.append((i, "N", s))
         elif t == 0x30:
             m = RE_CS2_PERINTAH.match(s)
-            if m and JP.search(m.group(2)):
+            if m and HURUF.search(m.group(2)) and not aset_jp(m.group(2)) and (JP.search(m.group(2)) or " " in m.group(2).strip()
+                                                                              or m.group(2)[:1].isupper() or teks_vn(m.group(2))):
                 out.append((i, "P", m.group(2)))
     return out
 
@@ -324,9 +325,9 @@ def cst_tulis(raw, ganti):
         elif t == 0x21:
             s = s.replace("\n", " ")
         else:
-            m = RE_CS2_PERINTAH.match(b.decode("cp932", "replace"))
+            m = RE_CS2_PERINTAH.match(b.decode(enc_vn(), "replace"))
             s = m.group(1) + s.replace("\n", " ")
-        data = bytes([1, t]) + teks_sjis_aman(s).encode("cp932", "replace") + b"\0"
+        data = bytes([1, t]) + teks_sjis_aman(s).encode(enc_vn(), "replace") + b"\0"
         if len(data) <= ln:
             buf[a:a + len(data)] = data
         else:
@@ -400,7 +401,7 @@ def cs2_sumber(pr):
                         raw = h.read(s)
                         out.append((f"{f}/{nm}", f, src, nm, bf.blok(raw) if bf else raw, bf))
         except Exception as e:
-            print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:120]}")
+            lewati_berkas(pr, f, e, "skrip di arsip itu")
     return out
 
 
@@ -410,7 +411,7 @@ def cs2_ekstrak(pr):
         try:
             _in, _k, st, _oa, _os = cst_urai(raw)
         except Exception as e:
-            print(f"[SKIP] {rel}: {e}")
+            lewati_berkas(pr, rel, e, data=raw)
             continue
         nm_aktif = None
         for i, j, teks in cst_titik(st):

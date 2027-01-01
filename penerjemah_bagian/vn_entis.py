@@ -5,7 +5,7 @@
 # "Entis\x1a" + "Cotopha Image file"; rekaman [id 8 byte][u64 panjang][isi]. String tampilan ada di seksi
 # "conststr" (u32 n; tiap entri u32 panjang + UTF-16LE + u32 jumlah rujukan + rujukan). Kode memakai NOMOR
 # string -> panjang bebas; hanya seksi conststr yang ditulis ulang.
-KODE_ENTIS = re.compile(r"\\[A-Za-z]|<[^<>\n]{1,20}>")
+KODE_ENTIS = re.compile(r"\\[A-Za-z]|" + tag_sudut(r"[^<>\n]{1,20}"))
 
 
 def csx_rekaman(d):
@@ -38,7 +38,7 @@ def csx_string(d, r):
 
 
 def _csx_layak(s):
-    return teks_sumber_vn(s) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
+    return teks_sumber_vn(s) and not aset_jp(s) and not re.search(r"[A-Za-z0-9_]+[\\/][A-Za-z0-9_]|\.[A-Za-z0-9]{2,4}$", s)
 
 
 def csx_cek(d, isi):
@@ -74,8 +74,10 @@ def csx_ekstrak(pr):
     entries = []
     for rel, _p, d, rk in csx_sumber(pr):
         r = next(r for r in rk if r[0] == "conststr")
-        for i, (s, _ref) in enumerate(csx_string(d, r)):
-            if _csx_layak(s):
+        st = csx_string(d, r)
+        nama = nama_sebelum_dialog([(i, x[0]) for i, x in enumerate(st)])
+        for i, (s, _ref) in enumerate(st):
+            if _csx_layak(s) or i in nama:
                 e = entri(rel, f"S{i}", s, "dialog")
                 e["grup"] = rel
                 entries.append(e)

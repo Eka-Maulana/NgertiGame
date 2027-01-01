@@ -134,11 +134,11 @@ def peta_pindah_game():
     return dict(d.get("pindah") or {}) if isinstance(d, dict) else {}
 
 
-def pindahkan_game_lama(paksa=False):
+def pindahkan_game_lama(paksa=False, nama_saja=None):
     """Pindahkan SEKALI semua folder game yang masih lepas di folder kerja ke _game/.
     Aman: hanya folder yang dikenali sebagai game; nama yang sudah ada di _game/ tidak ditimpa (dibiarkan);
     folder lain dibiarkan di tempatnya. Semua dicatat di _kerja/pindah_folder_game.log dan pindah_game.json,
-    lalu path tersimpan disesuaikan. -> {"pindah": [(lama, baru)], "dibiarkan": [(nama, alasan)]} atau None
+    lalu path tersimpan disesuaikan. nama_saja: hanya folder itu (sudah dikenali pemanggil, termasuk game di subfolder). -> {"pindah": [(lama, baru)], "dibiarkan": [(nama, alasan)]} atau None
     bila sudah pernah dijalankan."""
     if SET.get(KUNCI_PINDAH_SELESAI) and not paksa:
         return None
@@ -151,11 +151,13 @@ def pindahkan_game_lama(paksa=False):
         p = os.path.join(ROOT, nama)
         if nama.startswith((".", "_")) or nama.lower() in BUKAN_GAME_AKAR or not os.path.isdir(p):
             continue
+        if nama_saja is not None and nama not in nama_saja:
+            continue
         if os.path.islink(p):
             dibiarkan.append((nama, "tautan (symlink), tidak dipindah"))
             continue
         try:
-            dikenali = bool(deteksi_game(p))
+            dikenali = nama_saja is not None or bool(deteksi_game(p))
         except Exception:
             dikenali = False
             catat_galat_diam()

@@ -8,6 +8,12 @@
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <!-- Pencatat log game (crash/macet) ke Download/NgertiGame; authorities diganti per game saat APK dibuat. -->
+        <provider
+            android:name=".Pencatat"
+            android:authorities="${applicationId}.ngertilog"
+            android:exported="false"
+            android:initOrder="1000" />
         <activity
             android:name=".Utama"
             android:exported="true"

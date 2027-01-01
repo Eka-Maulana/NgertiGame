@@ -139,6 +139,8 @@ def salin_gambar(pr):
                     masalah.append((rel, "ada %d berkas bernama sama di game; taruh dengan jalur lengkap, mis. gambar/%s"
                                     % (len(cand), os.path.relpath(cand[0], root).replace("\\", "/"))))
                     continue
+                elif "/" in rel and getattr(pr, "engine", "") in ("ARTEMIS", "WOLF"):
+                    continue          # gambar dari dalam arsip .pfs/.wolf: ditulis ke arsip saat Inject, bukan berkas lepas
                 elif "/" in rel:
                     tujuan = os.path.join(root, rel)
                     os.makedirs(os.path.dirname(tujuan), exist_ok=True)

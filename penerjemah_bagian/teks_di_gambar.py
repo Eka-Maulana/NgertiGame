@@ -369,7 +369,8 @@ def _gbr_model_lemah(cid):
 
 def panggil_gemini_gambar(gambar_bytes, mime, prompt, kuat=False, tanpa=()):
     """-> (daftar_blok | None, status). Hanya penyedia Gemini (punya kemampuan melihat gambar).
-    status: OK | HABIS (tidak ada model yang bisa dipakai lagi) | GAGAL (gambar ini gagal dibaca setelah dicoba ulang).
+    status: OK | HABIS (tidak ada model yang bisa dipakai lagi) | GAGAL (gambar ini gagal dibaca setelah dicoba ulang) |
+    DITOLAK (isi gambarnya ditolak 3 model) | PUTUS (internet terputus terlalu lama).
     kuat=True: hanya model Gemini yang bukan Gemma/lite. tanpa: nama model yang dilewati (sudah mencoba gambar ini dan
     tidak menemukan tulisan), selama masih ada model kuat lain."""
     if os.environ.get("PENERJEMAH_TES"):
@@ -389,13 +390,19 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt, kuat=False, tanpa=()):
         lain = {h for h in hanya if h.split(":", 1)[1] not in set(tanpa or ())}
         if lain:
             hanya = lain                              # model kuat lain dulu: model yang sama memberi jawaban yang sama
-    for _ in range(12):
+    # Yang dihitung hanya kiriman yang benar-benar sampai ke AI. Dulu menunggu giliran, batas per menit, dan internet putus
+    # ikut dihitung (gambar dicap "gagal" padahal belum pernah dibaca), dan gambar yang isinya ditolak dikirim 12x ke
+    # model yang sama, padahal jatah harian model gambar hanya sekitar 20 per key.
+    ditolak, gagal, putus, mulai = set(), 0, 0, time.time()
+    while gagal < 6:
         if BERHENTI.is_set():
             raise KeyboardInterrupt
         c, tunggu = kolam.pilih(hindari, hanya)
         if c is None:
             if tunggu is None:
-                return None, "HABIS"
+                return None, "DITOLAK" if ditolak else "HABIS"
+            if time.time() - mulai > 300 or tunggu > 300:
+                return None, "PUTUS" if putus else "HABIS"
             BERHENTI.wait(min(tunggu, 5))
             continue
         try:
@@ -412,15 +419,24 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt, kuat=False, tanpa=()):
                 payload["generationConfig"].pop("responseMimeType", None)
             r = _http.post(f"{BASE_GEMINI}/models/{c['model']}:generateContent", json=payload,
                            headers={"x-goog-api-key": c["key"]}, timeout=120)
-        except Exception:
-            kolam.dingin(c, 10)
+        except Exception as ex:
+            if "connect" in f"{type(ex).__name__} {ex}".lower() or "network" in str(ex).lower():
+                putus += 1                             # internet HP terputus: ditunggu
+                if time.time() - mulai > 300:
+                    return None, "PUTUS"
+                BERHENTI.wait(min(30, 5 * putus))
+            else:
+                gagal += 1
+                kolam.dingin(c, 10)
             continue
         finally:
             kolam.lepas(c)
+        putus = 0
         if r.status_code == 200:
             try:
                 j = r.json()
             except ValueError:
+                gagal += 1
                 kolam.dingin(c, 5)
                 continue
             catat_pakai(c, (j.get("usageMetadata") or {}).get("totalTokenCount"))
@@ -428,9 +444,17 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt, kuat=False, tanpa=()):
             fr = cands[0].get("finishReason") if cands else None
             teks = "".join(p.get("text", "") for p in ((cands[0].get("content") or {}).get("parts") or [])
                            if not p.get("thought")) if cands else ""
+            if (j.get("promptFeedback") or {}).get("blockReason") or fr in GEMINI_BLOK:
+                catat_galat(c, "menolak isi gambar")
+                ditolak.add(c["model"])               # model ini akan menolak lagi: berikutnya model lain, paling banyak 3
+                hindari.add(f"{c['prov']}:{c['model']}")
+                if len(ditolak) >= 3:
+                    return None, "DITOLAK"
+                continue
             data = urai_blok_gambar(teks)
             if data is None or (fr and fr not in ("STOP", "MAX_TOKENS")):
                 catat_galat(c, "balasan pindai gambar tidak terbaca" + (f" ({fr})" if fr else ""))
+                gagal += 1
                 kolam.dingin(c, 5)                     # balasan kosong/terpotong/diblok: coba lagi (model lain), bukan "tanpa tulisan"
                 continue
             kolam.sukses(c)
@@ -444,6 +468,7 @@ def panggil_gemini_gambar(gambar_bytes, mime, prompt, kuat=False, tanpa=()):
         elif r.status_code in (401, 403):
             kolam.matikan_key(c)
         else:
+            gagal += r.status_code != 429
             kolam.dingin(c, tunggu_dari(low) or 20)
     return None, "GAGAL"
 
@@ -480,14 +505,24 @@ def gbr_simpan(pr, st):
 
 def gbr_saran(folder):
     """Folder yang biasanya berisi gambar bertulisan."""
-    f = folder.replace(PEMISAH_ARSIP, "/")
+    f = re.sub(r"(?i)\.(xp3|rpa|rgss\w*)(/|$)", r"\2", folder.replace(PEMISAH_ARSIP, "/"))   # bgimage.xp3:: -> bgimage
     return bool(GBR_AI_FOLDER.search(f)) and not GBR_AI_LEWATI.search(f)
 
 
+_WOLF_TANPA_GAMBAR = {"basicdata", "mapdata", "bgm", "se", "sound", "voice", "bgs", "movie"}
+
+
 def _gbr_semua(pr):
-    """Semua gambar yang bisa diterjemahkan (berkas lepas + isi arsip RPA/RGSS). -> {folder: [rel, ...]}"""
+    """Semua gambar yang bisa diterjemahkan (berkas lepas + isi arsip RPA/RGSS, dan XP3 di game KiriKiri: gambar
+    penggantinya ditulis ke patch buatan kita saat Inject). -> {folder: [rel, ...]}"""
     akar = _jelajah_akar(pr)
     out = {}
+    boleh = arsip_gambar_bisa_ganti(pr)
+    patch_kita = kiri_patch_kita(pr) if getattr(pr, "engine", "") == "KIRIKIRI" else None
+    try:
+        dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}       # arsip patch buatan kita (berisi gambar pengganti)
+    except Exception:
+        dibuat = set()
     for r, ds, fs in os.walk(akar):
         ds[:] = sorted(d for d in ds if not d.startswith(".") and d not in ("_asli", "_kerja", "__pycache__", "_android"))
         for f in sorted(fs):
@@ -497,11 +532,17 @@ def _gbr_semua(pr):
             if j == "gambar" and not f.lower().endswith((".ico",)):
                 out.setdefault(os.path.dirname(rel), []).append(rel)
             elif j == "arsip" and _tanda_arsip(full):
+                if patch_kita and rel.lower() == patch_kita.lower():
+                    continue                     # patch terjemahan kita sendiri: isinya gambar yang sudah diganti
+                if os.path.abspath(full) in dibuat:
+                    continue
+                if f.lower().endswith(".wolf") and f.lower()[:-5] in _WOLF_TANPA_GAMBAR:
+                    continue                     # arsip data/peta/suara Wolf RPG: tidak dibuka (dibuka utuh, berat)
                 try:
                     a = _arsip_j(full)
                 except Exception:
                     continue
-                if a.jenis not in ("RPA", "RGSS"):
+                if a.jenis not in boleh:
                     continue
                 for nama in sorted(a.isi):
                     if jelajah_jenis(nama) == "gambar":
@@ -511,8 +552,9 @@ def _gbr_semua(pr):
 
 
 def _gbr_perlu_ulang(v):
-    """Hasil pindai yang dipindai lagi otomatis: gagal, atau 'tanpa tulisan' dari versi lama yang bisa salah."""
-    return v.get("status") == "gagal" or (v.get("status") == "kosong" and (v.get("v", 1) < GBR_VERSI_HASIL
+    """Hasil pindai yang dipindai lagi otomatis: gagal, atau 'tanpa tulisan' dari versi lama yang bisa salah.
+    Gambar yang isinya sudah ditolak AI di dua kali Pindai hanya dikirim lagi lewat Pindai ulang."""
+    return (v.get("status") == "gagal" and v.get("ditolak", 0) < 2) or (v.get("status") == "kosong" and (v.get("v", 1) < GBR_VERSI_HASIL
                                                                            or v.get("lemah")))
 
 
@@ -1018,16 +1060,27 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                     tanpa = list(lama0.get("dicoba") or []) if lama0.get("status") == "kosong" else []
                     pr_ = prompt + (PROMPT_GAMBAR_TELITI if lama0.get("status") == "kosong" else "")
                     blok, status, _m = gbr_pindai_gambar(im, pr_, tanpa)
-                if blok is None and status == "GAGAL":
-                    st["hasil"][rel] = {"status": "gagal", "blok": [], "galat": "balasan AI tidak terbaca setelah dicoba ulang"}
+                if blok is None and status in ("GAGAL", "DITOLAK"):
                     n_gagal += 1
-                    print(f"  [!] [{i}/{len(calon)}] {rel}: gagal dibaca AI; dicoba lagi saat Pindai dijalankan lagi.")
+                    lama = st["hasil"].get(rel, {})
+                    if lama.get("status") == "teks":       # pindai ulang yang gagal tidak menghapus hasil yang sudah ada
+                        print(f"  [!] [{i}/{len(calon)}] {rel}: " + ("isinya ditolak AI" if status == "DITOLAK" else "gagal dibaca AI")
+                              + "; hasil sebelumnya tetap dipakai.")
+                    elif status == "DITOLAK":
+                        n_t = lama.get("ditolak", 0) + 1
+                        st["hasil"][rel] = {"status": "gagal", "blok": [], "galat": "isi gambar ditolak AI", "ditolak": n_t}
+                        print(f"  [!] [{i}/{len(calon)}] {rel}: isi gambar ditolak AI; "
+                              + ("dicoba sekali lagi saat Pindai berikutnya." if n_t < 2 else "pakai Pindai ulang bila ingin mencoba lagi."))
+                    else:
+                        st["hasil"][rel] = {"status": "gagal", "blok": [], "galat": "balasan AI tidak terbaca setelah dicoba ulang"}
+                        print(f"  [!] [{i}/{len(calon)}] {rel}: gagal dibaca AI; dicoba lagi saat Pindai dijalankan lagi.")
                     bar.tambah(miss=1)
                     gbr_simpan(pr, st)
                     continue
                 if blok is None:
                     n_sisa = len(calon) - i + 1
-                    print(f"  [!] AI gambar tidak tersedia ({status}): kuota Gemini habis atau semua model sedang dibatasi. "
+                    print(("  [!] Internet terputus. " if status == "PUTUS" else
+                           f"  [!] AI gambar tidak tersedia ({status}): kuota Gemini habis atau semua model sedang dibatasi. ") +
                           f"{n_sisa} gambar belum dipindai; jalankan lagi nanti (tombol Lanjutkan) untuk melanjutkan, "
                           f"yang sudah dipindai tersimpan.")
                     break

@@ -443,7 +443,9 @@ EKS_JELAJAH = {
              ".twee", ".tw", ".asd", ".map", ".sql", ".bat", ".sh"),
 }
 EKS_ARSIP_J = (".rgss3a", ".rgssad", ".rgss2a", ".rpa", ".xp3", ".pck", ".zip", ".apk", ".obb", ".nw", ".win",
-               ".droid", ".unx", ".ios", ".dibongkar")
+               ".droid", ".unx", ".ios", ".dibongkar", ".pfs", ".wolf")
+_RE_PFS_NOMOR = re.compile(r"\.pfs\.\d{3}$", re.I)       # arsip patch Artemis: root.pfs.000, root.pfs.001, ...
+_WOLF_ISI = {}         # satu arsip .wolf yang terakhir dibuka: path -> (mtime, {nama: isi}); arsipnya dibuka utuh
 _ARSIP_J = {}          # path -> (mtime, objek arsip)
 
 
@@ -454,12 +456,15 @@ def _tanda_arsip(path):
             k = f.read(16)
     except OSError:
         return False
-    return k[:6] == b"RGSSAD" or k[:4] in (b"RPA-", GD_MAGIC, b"PK\x03\x04", b"FORM") or k[:11] == XP3_MAGIC
+    if path.lower().endswith(".wolf"):
+        return len(k) >= 8
+    return (k[:6] == b"RGSSAD" or k[:4] in (b"RPA-", GD_MAGIC, b"PK\x03\x04", b"FORM") or k[:11] == XP3_MAGIC
+            or (k[:2] == b"pf" and k[2:3] in (b"2", b"6", b"8")))
 
 
 def jelajah_jenis(nama):
     n = nama.lower()
-    if n.endswith(EKS_ARSIP_J):
+    if n.endswith(EKS_ARSIP_J) or _RE_PFS_NOMOR.search(n):
         return "arsip"
     for j, eks in EKS_JELAJAH.items():
         if n.endswith(eks):
@@ -516,6 +521,17 @@ class ArsipJelajah:
                     if not m.is_dir():
                         self.isi[m.filename] = m.file_size
                         self._baca[m.filename] = m.filename
+        elif kepala[:2] == b"pf" and kepala[2:3] in (b"2", b"6", b"8"):
+            self.jenis = "PFS"                          # Artemis
+            _ver, ents, kunci = pfs_indeks(path)
+            for nama, off, size in ents:
+                self.isi[nama] = size
+                self._baca[nama] = (off, size, kunci)
+        elif path.lower().endswith(".wolf"):
+            self.jenis = "WOLF"                         # Wolf RPG: dibuka utuh oleh inti Rust
+            for nama, isi in _wolf_buka_arsip(path).items():
+                self.isi[nama] = len(isi)
+                self._baca[nama] = nama
         elif kepala[:4] == b"FORM":
             self.jenis = "GameMaker"
             with open(path, "rb") as f:
@@ -568,6 +584,10 @@ class ArsipJelajah:
         if self.jenis == "XP3":
             with open(self.path, "rb") as f:
                 return xp3_baca(f, info)
+        if self.jenis == "PFS":
+            return pfs_baca(self.path, *info)
+        if self.jenis == "WOLF":
+            return _wolf_buka_arsip(self.path)[info]
         if self.jenis == "PCK":
             return self.pck.baca(info)
         if self.jenis == "ZIP":
@@ -579,11 +599,41 @@ class ArsipJelajah:
             return f.read(ln)
 
 
+def _wolf_buka_arsip(path):
+    """Isi arsip .wolf -> {nama: isi}, disimpan untuk satu arsip saja. Arsip yang terlalu besar untuk memori HP
+    ditolak (dibuka utuh oleh inti Rust)."""
+    mt = os.path.getmtime(path)
+    lama = _WOLF_ISI.get(path)
+    if lama and lama[0] == mt:
+        return lama[1]
+    inti = inti_rust()
+    if not (inti and inti.ada("wolf_arsip_buka")):
+        raise ValueError("arsip .wolf butuh inti Rust (ngerti_core) versi baru")
+    sz = os.path.getsize(path)
+    bebas = memori_tersedia() if "memori_tersedia" in globals() else None
+    if bebas and sz * 3 > bebas:
+        raise ValueError(f"arsip {os.path.basename(path)} terlalu besar untuk memori HP saat ini")
+    _WOLF_ISI.clear()
+    with open(path, "rb") as f:
+        isi = {(n.decode("utf-8") if _utf8_ok(n) else n.decode("cp932", "replace")).replace("\\", "/"): d
+               for n, d in inti.wolf_arsip_buka(f.read())}
+    _WOLF_ISI[path] = (mt, isi)
+    return isi
+
+
+def _utf8_ok(b):
+    try:
+        b.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
 def bebaskan_memori():
     """Dipanggil saat sistem kekurangan RAM (Android onTrimMemory) dan setelah proses besar:
     buang cache yang bisa dibangun ulang lalu gc.collect(). -> jumlah objek yang dibebaskan gc."""
     import gc
-    for c in (_ARSIP_J, _FONT_CACHE, _AC_CACHE, _RE_ATTR_CACHE, _RE_ISTILAH, _CACHE_STAT):
+    for c in (_ARSIP_J, _FONT_CACHE, _AC_CACHE, _RE_ATTR_CACHE, _RE_ISTILAH, _CACHE_STAT, _XP3_ADLER, _WOLF_ISI):
         try:
             c.clear()
         except Exception:
@@ -674,7 +724,48 @@ def jelajah_data(pr, rel):
     if dalam is None:
         with open(p, "rb") as f:
             return f.read()
-    return _arsip_j(p).baca(dalam.strip("/"))
+    a = _arsip_j(p)
+    data = a.baca(dalam.strip("/"))
+    if a.jenis == "XP3" and getattr(pr, "engine", "") == "KIRIKIRI":
+        data = _xp3_buka_samaran(pr, p, dalam.strip("/"), data)
+    return data
+
+
+_TANDA_BERKAS_POLOS = (b"\x89PNG", b"TLG", b"\xff\xd8\xff", b"BM", b"RIFF", b"GIF8", b"OggS", b"ID3", b"\xff\xfe",
+                       b"\xfe\xfe", b"\xef\xbb\xbf", b"XYZ1", b"PSB", b"PIMG")
+_XP3_ADLER = {}
+
+
+def _xp3_buka_samaran(pr, path, nama, data):
+    """Isi XP3 yang disamarkan XOR oleh game (tercatat saat Ambil teks: xp3_kunci.json, aturannya dikenali) dibuka
+    supaya gambar di dalam arsip bisa dilihat/diterjemahkan. Isi yang sudah berbentuk berkas biasa dibiarkan."""
+    if not data or data.startswith(_TANDA_BERKAS_POLOS):
+        return data
+    try:
+        f_k, f_a = os.path.join(pr.kerja, "xp3_kunci.json"), os.path.join(pr.kerja, "xp3_adler.json")
+        if not os.path.exists(f_k):
+            return data
+        aturan = kiri_kenali_samaran(baca_json(f_k), baca_json(f_a) if os.path.exists(f_a) else {})
+        if not aturan:
+            return data
+        mt = os.path.getmtime(path)
+        lama = _XP3_ADLER.get(path)
+        if not lama or lama[0] != mt:
+            adl = {}
+            with open(path, "rb") as fh:
+                xp3_indeks(fh, adl)
+            if len(_XP3_ADLER) >= 8:
+                _XP3_ADLER.pop(next(iter(_XP3_ADLER)))
+            _XP3_ADLER[path] = lama = (mt, adl)
+        h = lama[1].get(nama)
+        if h is None:
+            return data
+        k = aturan[2](h) & 0xFF
+        buka = bytes(x ^ k for x in data)
+        return buka if buka.startswith(_TANDA_BERKAS_POLOS) else data
+    except Exception:
+        catat_galat_diam()
+        return data
 
 
 def _kunci_mv_tebak(pr):
@@ -809,8 +900,25 @@ def _jelajah_cache(pr):
     return d
 
 
+def arsip_gambar_bisa_ganti(pr):
+    """Jenis arsip yang isinya bisa diganti: RPA/RGSS (game membaca berkas lepas lebih dulu), dan XP3 di game
+    KiriKiri (gambar pengganti ditulis ke patch.xp3 buatan kita, yang dibaca KiriKiri/Kirikiroid2 lebih dulu)."""
+    eng = getattr(pr, "engine", "")
+    return ("RPA", "RGSS") + {"KIRIKIRI": ("XP3",), "ARTEMIS": ("PFS",), "WOLF": ("WOLF",)}.get(eng, ())
+
+
+def kiri_patch_kita(pr):
+    """Nama patch XP3 yang ditulis aplikasi ini untuk game KiriKiri (relatif root), atau None."""
+    try:
+        f = os.path.join(pr.kerja, "kiri_patch_isi.json")
+        return (baca_json(f).get("patch") or None) if os.path.exists(f) else None
+    except Exception:
+        return None
+
+
 def _bisa_ganti(pr, rel, hasil):
-    """Boleh diganti bila game membaca berkas lepas di jalur itu (berkas lepas, atau arsip RPA/RGSS)."""
+    """Boleh diganti bila game membaca berkas lepas di jalur itu (berkas lepas, atau arsip RPA/RGSS), atau isi XP3
+    game KiriKiri (masuk ke patch buatan kita)."""
     if hasil["jenis"] not in ("gambar", "audio"):
         return False
     if PEMISAH_ARSIP in rel:
@@ -818,7 +926,7 @@ def _bisa_ganti(pr, rel, hasil):
             jenis = _arsip_j(_jelajah_path(pr, rel)[0]).jenis
         except Exception:
             return False
-        return jenis in ("RPA", "RGSS")
+        return jenis in arsip_gambar_bisa_ganti(pr)
     return True
 
 
@@ -830,6 +938,12 @@ def jelajah_tujuan_ganti(pr, rel):
     p = _jelajah_path(pr, rel)[0]
     jenis = _arsip_j(p).jenis
     dasar = os.path.dirname(luar.strip("/")) if jenis == "RPA" else ""
+    if jenis == "WOLF":
+        return wolf_jalur_lepas(luar, dalam)
+    if jenis == "XP3" and "/" not in dalam.strip("/"):
+        # isi XP3 tanpa folder (mis. bgimage.xp3 berisi title.tlg): diberi folder sesuai nama arsip supaya pengganti
+        # punya jalur lengkap (bgimage/title.tlg); patch tetap mendaftarkannya dengan nama tanpa folder
+        dasar = os.path.splitext(os.path.basename(luar.strip("/")))[0]
     return (dasar + "/" + dalam.strip("/")).lstrip("/")
 
 
@@ -1076,12 +1190,16 @@ def jalankan_pilihan(pr, p):
             aksi_kemas_apk(pr)
     elif p == "P":
         poles_terjemahan(pr)
+    elif p in ("Q", "QU"):
+        jalankan_qc(pr, ulang=(p == "QU"))
     elif p == "3G":
         inject_gambar(pr)
         if dari_apk(pr) and tanya("Kemas APK sekarang? (y/n)", "n").lower().startswith("y"):
             aksi_kemas_apk(pr)
     elif p == "K" and dari_apk(pr):
         aksi_kemas_apk(pr)
+    elif p == "KU" and dari_apk(pr):
+        aksi_kemas_apk(pr, uji_asli=True)
     elif p == "W" and pr.engine in MESIN_WEB and not dari_apk(pr):
         aksi_apk_web(pr)
     elif p == "W" and pr.engine == "RM2K" and not dari_apk(pr):
@@ -1104,6 +1222,9 @@ def jalankan_pilihan(pr, p):
         tampil_panduan_editor(pr)
     elif p == "A":
         jalankan_semua(pr)
+    elif p == "M":
+        path = tanya("Path file log (kosong = cari otomatis di Download/NgertiGame)", "").strip().strip('"')
+        pulihkan_dari_log(pr, path or None)
     elif p == "4":
         menu_pulihkan(pr)
     elif p == "5":
@@ -1148,6 +1269,7 @@ def jalankan_menu(pr):
                 ("1", "Ambil teks dari game (Ekstrak)", "", "Membaca semua kalimat game ke folder teks/. Aman, game belum diubah."),
                 ("2", "Terjemahkan dengan AI", "", "Bisa dihentikan kapan saja (Ctrl+C); lanjut lagi dari posisi terakhir."),
                 ("P", "Poles terjemahan", "", "Rapikan salah ketik, kalimat janggal & istilah tanpa menerjemahkan ulang."),
+                ("Q", "QC terjemahan (cek mutu AI)", "", "Ulangi cek kualitas tanpa menerjemahkan ulang; QU = dari awal."),
                 ("3", "Masukkan terjemahan ke game (Inject)", "", "File asli dicadangkan dulu; bisa dibatalkan lewat menu 4."),
                 ("A", "Kerjakan semua otomatis (1 -> 2 -> 3" + (" -> K)" if apk else ")"))]),
             ("Periksa hasil", [
@@ -1171,6 +1293,9 @@ def jalankan_menu(pr):
                         [("15", "Kecilkan ukuran game (gambar/audio/video)", "", "Tanpa menghapus file; kualitas turun maks 25%.")]),
             ("Kalau ada masalah", [
                 ("4", "Pulihkan / batalkan perubahan pada game", "bahaya", "Kembalikan game ke sebelum Inject, sebagian atau semua."),
+                ("M", "Game macet / crash? Baca log & perbaiki otomatis", "", "Log ditulis APK hasil sendiri ke Download/NgertiGame."),
+            ] + ([("KU", "Tes APK tanpa terjemahan", "", "APK asli dikemas ulang saja: game macet karena terjemahan atau karena dikemas ulang?")]
+                 if apk else []) + [
                 ("7", "Hapus semua terjemahan (mulai ulang)", "bahaya")]),
             ("Lainnya", [("5", "Pengaturan (API key AI, dll)"), ("11", "Cek koneksi AI (key, model, kuota)"),
                          ("?", "Panduan singkat untuk pemula"), ("8", "Ganti game"), ("0", "Keluar")]),

@@ -82,7 +82,8 @@ assert P.deteksi_bahasa_teks(ko) == "Korea"
 assert P.deteksi_bahasa_teks("你们这是在说什么？") == "Mandarin"
 assert P.deteksi_bahasa_teks("今日はいい天気ですね") == "Jepang"
 assert P.deteksi_bahasa_teks("時間") == "Jepang"
-assert P.deteksi_bahasa_teks("Привет, как дела?") == "lain"
+assert P.deteksi_bahasa_teks("Привет, как дела?") == "Rusia"
+assert P.deteksi_bahasa_teks("Γεια σου, τι κάνεις;") == "lain"
 e = {"file": "bin/Data/x::1", "path": "t/0", "original": ko, "translation": ko, "kind": "dialog"}
 assert P.perlu_ulang(e, P.KODE_UNITY), "baris Korea yang masih sama dengan asli harus diterjemahkan ulang"
 assert P.sisa_jp(ko, "Halo, 오늘", P.KODE_UNITY) and not P.sisa_jp(ko, "Halo, cuacanya bagus.", P.KODE_UNITY)
@@ -196,9 +197,9 @@ class Obj:
     def get_raw_data(s): return s.data
 class Env:
     def __init__(s, objs): s.objects = objs
-assert P._verifikasi_unity(Env([Obj(1, baru)]), {1: ("raw", baru)}) == {}
-g = P._verifikasi_unity(Env([Obj(1, raw)]), {1: ("raw", baru), 2: ("raw", baru)})
-assert set(g) == {1, 2} and "tidak sama" in g[1] and "hilang" in g[2], g
+assert P._verifikasi_unity(Env([Obj(1, baru)]), {("", 1): ("raw", baru)}) == {}
+g = P._verifikasi_unity(Env([Obj(1, raw)]), {("", 1): ("raw", baru), ("", 2): ("raw", baru)})
+assert set(g) == {("", 1), ("", 2)} and "tidak sama" in g[("", 1)] and "hilang" in g[("", 2)], g
 print("  ok: MonoBehaviour biner diverifikasi per objek dengan perbandingan byte")
 # 8) IL2CPP: kalimat di string literal global-metadata.dat diambil dan disuntik (data baru di ujung file)
 def meta_buat(lits, versi=29):

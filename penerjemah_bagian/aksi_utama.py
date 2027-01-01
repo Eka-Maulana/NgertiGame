@@ -25,7 +25,7 @@ def tebak_pembicara(teks):
     if bersih.startswith(("[[", "<<")):                                   # link / makro Twine, bukan nama
         return ""
     m = re.match(r"^[【\[]([^】\]\n]{1,16})[】\]]", bersih)               # 【Nama】 / [Nama]
-    if m and not re.fullmatch(r"[a-z_/][\w=,.:#-]*", m.group(1)):      # [c_red], [wave], [/c] = tag teks
+    if m and re.search(r"\w", m.group(1)) and not re.fullmatch(r"[a-z_/][\w=,.:#-]*", m.group(1)):   # ["] / [c_red] = tag
         return m.group(1).strip()
     m = re.match(r"^([^\s「『（(\"“。、！？!?…]{1,12})[「『]", bersih)            # Nama「...」
     if m:
@@ -62,11 +62,148 @@ def isi_pembicara(entries):
     return n
 
 
-def aksi_ekstrak(pr):
+_RE_BYTE_RUSAK = re.compile("[\ud800-\udfff]")
+EKSTRAK_ENGINE = {"TYRANO": "tyrano_ekstrak", "MV": "mv_ekstrak", "MZ": "mv_ekstrak", "RGSS": "rgss_ekstrak",
+                  "RENPY": "renpy_ekstrak", "KIRIKIRI": "kiri_ekstrak", "GODOT": "godot_ekstrak", "UNITY": "unity_ekstrak"}
+
+
+def ekstrak_engine(pr):
+    pr.tak_terbaca = {}                                    # file terkunci/rusak dicatat pembaca engine (berkas_terkunci.py)
+    if pr.engine in EKSTRAK_ENGINE:
+        return globals()[EKSTRAK_ENGINE[pr.engine]](pr)
     try:
-        return _aksi_ekstrak(pr)
+        hasil = VN_ENGINE[pr.engine]["ekstrak"](pr)
+    except (ValueError, IndexError, KeyError, EOFError, struct.error, zlib.error, UnicodeError):
+        hasil = []
+        cek_terkunci_vn(pr, hasil)
+        if not pr.tak_terbaca:
+            raise
+        return hasil
+    if pr.engine != "UNREAL":
+        cek_terkunci_vn(pr, hasil)
+    utuh = [e for e in hasil if not _RE_BYTE_RUSAK.search(f"{e.get('original')}{e.get('file')}{e.get('path')}")]
+    if len(utuh) < len(hasil):                             # byte yang bukan huruf di enkoding skrip: tidak bisa disimpan atau diterjemahkan
+        print(f"  [!] {len(hasil) - len(utuh)} teks memuat byte rusak dan dilewati (filenya mungkin terpotong atau berubah).")
+    return utuh
+
+
+def aksi_ekstrak(pr):
+    _tulis_sidik_ambil(pr, {"sedang": True})       # berhenti di tengah = Lanjutkan membaca ulang, bukan memakai yang setengah
+    try:
+        ok = _aksi_ekstrak(pr)
+        if ok:
+            _tulis_sidik_ambil(pr, sidik_ambil(pr))
+        return ok
     finally:
         bebaskan_memori()             # arsip besar baru saja dibongkar: lepaskan memori ke sistem
+
+
+# ---------- sidik sumber Ambil teks: 'Lanjutkan' tidak membaca ulang game yang tidak berubah ----------
+# Pengaturan yang menentukan teks mana yang diambil (yang lain, mis. model AI atau cek kualitas, tidak berpengaruh).
+_SET_AMBIL = ("bahasa_sumber", "db_mode", "ekstrak_tinjau", "sertakan_js", "rgss_skrip_teks", "rgss_lewati", "ai_pilah",
+              "ai_pilah_yakin", "jangan_terjemah_bawaan", "tyrano_tag_ekstra", "kag_pisah_bawaan", "batas_ui",
+              "godot_semua_bahasa", "ue_budaya", "ue_semua_budaya", "unity_baca_per_bagian", "unity_deteksi_xor",
+              "unity_field_tambahan", "unity_il2cpp_kata_pendek", "unity_lewati_bundle_tanpa_teks", "unity_mono_kode",
+              "unity_paksa_per_bagian", "unity_peta_lengkap", "unity_pindai_bernama", "unity_pindai_biner",
+              "unity_slot_bahasa", "unity_streaming_assets", "unity_teks_kode", "unity_ui_toolkit")
+_DIR_BUKAN_SUMBER = {"save", "saves", "savedata", "log", "logs", "__pycache__", "__macosx"}
+_EKS_BUKAN_SUMBER = (".log", ".sav", ".save", ".rpgsave", ".rmmzsave", ".ksd", ".kdt", ".lsd", ".tmp", ".bak", ".sementara")
+
+
+def _file_sidik_ambil(pr):
+    return os.path.join(pr.kerja, "sidik_ambil.json")
+
+
+def _tulis_sidik_ambil(pr, d):
+    try:
+        os.makedirs(pr.kerja, exist_ok=True)
+        simpan_json(_file_sidik_ambil(pr), d)
+    except Exception:
+        catat_galat_diam()
+
+
+def _sumber_ambil(pr):
+    """{rel: [ukuran, waktu ubah, dari cadangan asli?]} semua file game. File yang sudah dicadangkan dinilai dari
+    cadangannya (itulah yang dibaca Ambil teks), jadi Inject tidak dianggap perubahan; file buatan kita dan save dilewati."""
+    dibuat = {os.path.abspath(p) for p in pr.daftar_dibuat()}
+    dibuat |= {p + "c" for p in dibuat}
+    out = {}
+    for r, ds, fs in os.walk(pr.folder):
+        ds[:] = [d for d in ds if not d.startswith(".") and d.lower() not in _DIR_BUKAN_SUMBER]
+        for f in fs:
+            fl, p = f.lower(), os.path.join(r, f)
+            if f.startswith(".") or fl.endswith(_EKS_BUKAN_SUMBER) or re.match(r"save\d*\.(rvdata2?|rxdata)$", fl) or p in dibuat:
+                continue
+            rel = os.path.relpath(p, pr.folder)
+            asli = os.path.join(pr.asli, rel)
+            try:
+                cad = os.path.exists(asli)
+                st = os.stat(asli if cad else p)
+            except OSError:
+                continue
+            out[rel.replace(os.sep, "/")] = [st.st_size, int(st.st_mtime), int(cad)]
+    return out
+
+
+def _isi_ambil(pr):
+    """Pilihan & kamus per game yang ikut menentukan teks yang diambil -> {nama: sidik}."""
+    out = {}
+    for f in (file_jangan_terjemah(pr), file_jangan_terjemah_bersama(), file_resep_game(pr),
+              os.path.join(pr.kerja, "kiri_sumber.json"), os.path.join(pr.kerja, "siglus_kunci.txt")):
+        try:
+            with open(f, "rb") as fh:
+                out[os.path.basename(f) + ("*" if not f.startswith(pr.kerja) else "")] = hashlib.sha1(fh.read()).hexdigest()[:16]
+        except OSError:
+            pass
+    return out
+
+
+def sidik_ambil(pr):
+    return {"mesin": f"{pr.engine}/{pr.varian or ''}", "set": {k: SET.get(k) for k in _SET_AMBIL}, "isi": _isi_ambil(pr),
+            "file": _sumber_ambil(pr)}
+
+
+def alasan_ambil_ulang(pr):
+    """None bila teks yang sudah diambil masih cocok dengan game (Lanjutkan boleh langsung ke tahap berikutnya), atau
+    kalimat pendek mengapa teks harus dibaca (ulang)."""
+    if not ada_teks(pr):
+        return "teks belum diambil"
+    if getattr(pr, "_asisten_coba", None):
+        return "resep asisten dicoba"
+    f = _file_sidik_ambil(pr)
+    if not os.path.exists(f):                         # diambil dengan versi aplikasi lama: nilai dari catatan tahap & waktu file
+        r = baca_alur(pr).get("ekstrak") or {}
+        if r.get("st") != "ok" or not r.get("t"):
+            return "belum ada catatan pengambilan teks sebelumnya"
+        kini = sidik_ambil(pr)
+        for rel, (_u, t, cad) in kini["file"].items():
+            if not cad and t > r["t"]:
+                return f"{rel} berubah"
+        _tulis_sidik_ambil(pr, kini)
+        return None
+    try:
+        lama = baca_json(f)
+    except Exception:
+        return "catatan pengambilan teks rusak"
+    if not isinstance(lama, dict) or not isinstance(lama.get("file"), dict):
+        return "pengambilan teks terakhir belum selesai"
+    kini = json.loads(json.dumps(sidik_ambil(pr)))
+    if lama.get("mesin") != kini["mesin"]:
+        return "engine yang terdeteksi berubah"
+    beda = [k for k in _SET_AMBIL if (lama.get("set") or {}).get(k) != kini["set"].get(k)]
+    if beda:
+        return "pengaturan berubah: " + ", ".join(beda[:3])
+    beda = [k for k in set(lama.get("isi") or {}) | set(kini["isi"]) if (lama.get("isi") or {}).get(k) != kini["isi"].get(k)]
+    if beda:
+        return "pilihan game berubah: " + ", ".join(sorted(beda)[:3])
+    for rel in sorted(set(lama["file"]) | set(kini["file"])):
+        a, b = lama["file"].get(rel), kini["file"].get(rel)
+        if a is None or b is None:
+            return f"file game {'baru' if a is None else 'hilang'}: {rel}"
+        # baru dicadangkan (saat Inject): salinannya bisa berwaktu lain di penyimpanan HP, jadi cukup ukurannya
+        if a[0] != b[0] or (a[2] == b[2] and abs(a[1] - b[1]) > 2):
+            return f"file game berubah: {rel}"
+    return None
 
 
 def _aksi_ekstrak(pr):
@@ -75,25 +212,14 @@ def _aksi_ekstrak(pr):
     arsip_besar = _ukuran_arsip_game(pr.folder)
     if arsip_besar > 200 * 1048576 and not cek_ruang(pr.kerja, arsip_besar, 2.5, "Ekstrak arsip"):
         return False
-    if pr.engine == "TYRANO":
-        entries = tyrano_ekstrak(pr)
-    elif pr.engine in ("MV", "MZ"):
-        entries = mv_ekstrak(pr)
-    elif pr.engine == "RGSS":
-        entries = rgss_ekstrak(pr)
-    elif pr.engine == "RENPY":
-        entries = renpy_ekstrak(pr)
-    elif pr.engine == "KIRIKIRI":
-        entries = kiri_ekstrak(pr)
-    elif pr.engine == "GODOT":
-        entries = godot_ekstrak(pr)
-    elif pr.engine == "UNITY":
-        entries = unity_ekstrak(pr)
-    elif pr.engine in VN_ENGINE:
-        entries = VN_ENGINE[pr.engine]["ekstrak"](pr)
-    else:
+    if pr.engine not in EKSTRAK_ENGINE and pr.engine not in VN_ENGINE:
         print("Engine belum didukung.")
         return False
+    entries = asisten_jalankan_ekstrak(pr, ekstrak_engine)
+    if pr.engine not in ("UNITY", "UNREAL", "GODOT"):      # tiga engine itu melapor sendiri di dalam pembacanya
+        lapor_tak_terbaca(pr, bool(entries))
+    if entries:
+        entries, _ = saring_jangan_terjemah(pr, entries)       # kamus jangan diterjemahkan dicek paling awal
     if not entries:
         print("Tidak ada teks yang ditemukan.")
         return False
@@ -167,6 +293,14 @@ def _aksi_ekstrak(pr):
         print(f"  Pembicara dikenali: {n_pem} dari {n_dlg} dialog (dipakai AI untuk gaya bicara per tokoh)")
     if dipulihkan:
         print(f"  {dipulihkan} terjemahan lama dipertahankan (cadangan folder: teks.bak)")
+    simpan_cek_bahasa(pr, entries)                   # Bahasa sumber di Pengaturan cocok dengan teks game ini?
+    try:
+        peta_cakupan_umum(pr, entries)              # baca semua file game: kalimat yang belum ikut diambil
+    except Exception as ex:
+        catat_galat_diam()
+        print(f"  [Info] Pembacaan menyeluruh dilewati ({ex.__class__.__name__}).")
+    if pr.engine in ("GODOT", "KIRIKIRI", "WOLF", "UNREAL", "GAMEMAKER"):
+        simpan_json(os.path.join(pr.kerja, "uji_kemas_ulang.json"), uji_kemas_ulang_engine(pr))
     return True
 
 def bawa_terjemahan_pindah(entries, lama_entries, peta_persis):
@@ -309,7 +443,24 @@ def _sama_file(a, b):
         sa, sb = os.stat(a), os.stat(b)
     except OSError:
         return False
-    return sa.st_size == sb.st_size and int(sa.st_mtime) == int(sb.st_mtime)
+    if sa.st_size != sb.st_size or int(sa.st_mtime) != int(sb.st_mtime):
+        return False
+    # Ukuran dan detiknya sama belum tentu isinya sama: bundle Unity sengaja disamakan ukurannya saat Inject, dan
+    # Inject bisa jatuh di detik yang sama dengan pembongkaran. Waktu yang persis sama (salinan copy2) = tidak berubah;
+    # selain itu, atau bila penyimpanan hanya mencatat detik bulat, isinya dibandingkan.
+    persis = sa.st_mtime_ns == sb.st_mtime_ns
+    if persis and (sa.st_mtime_ns % 1_000_000_000 or sa.st_size > 32 * 1048576):
+        return True
+    try:
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            while True:
+                x, y = fa.read(1048576), fb.read(1048576)
+                if x != y:
+                    return False
+                if not x:
+                    return True
+    except OSError:
+        return False
 
 
 def _pasangan_asli(pr):
@@ -449,6 +600,135 @@ def daftar_titik(pr):
     return out
 
 
+# Titik pulih file besar hanya menyimpan bagian yang berbeda dari salinan asli di _asli/ (dulu salinan utuh: ratusan MB tiap
+# Inject di game Unity/GameMaker). Isi <file>.beda: kepala JSON satu baris, lalu data barunya. Langkahnya bergantian:
+# [posisi di asli, panjang] = salin dari asli, [panjang] = ambil dari data baru berikutnya.
+BEDA_MIN = 1 << 20
+_BEDA_BLOK = 1 << 20
+
+
+def _sidik_isi(path):
+    h = hashlib.blake2b(digest_size=16)
+    with open(path, "rb") as f:
+        while x := f.read(_BEDA_BLOK):
+            h.update(x)
+    return h.hexdigest()
+
+
+def beda_buat(asli, baru, tujuan, porsi=0.6):
+    """Tulis <tujuan> berisi beda `baru` terhadap `asli`. False bila bedanya lebih dari `porsi` ukuran file (lebih baik disalin utuh)."""
+    ua, ub = os.path.getsize(asli), os.path.getsize(baru)
+    langkah, sisa_lit = [], int(ub * porsi)
+    with open(asli, "rb") as fa, open(baru, "rb") as fb:
+        def di(f, p, n):
+            f.seek(p)
+            return f.read(n)
+
+        def lit(a, z):
+            nonlocal sisa_lit
+            if z > a:
+                langkah.append((None, a, z - a))
+                sisa_lit -= z - a
+
+        a = b = awal_lit = 0
+        jendela, w0 = b"", -1                          # potongan asli tempat sambungan berikutnya dicari
+        while b < ub and sisa_lit > 0:
+            # 1) maju selama sama
+            a0, b0 = a, b
+            while True:
+                n = _BEDA_BLOK if b - b0 >= 65536 else 65536
+                x, y = di(fa, a, n), di(fb, b, n)
+                if x and x == y:
+                    a, b = a + len(x), b + len(x)
+                    continue
+                lo, hi = 0, min(len(x), len(y))        # awalan terpanjang yang sama
+                while lo < hi:
+                    t = (lo + hi + 1) // 2
+                    if x[lo:t] == y[lo:t]:
+                        lo = t
+                    else:
+                        hi = t - 1
+                a, b = a + lo, b + lo
+                break
+            if b - b0 >= 256:
+                lit(awal_lit, b0)
+                langkah.append((a0, b0, b - b0))
+                awal_lit = b
+            if b >= ub:
+                break
+            # 2) cari tempat isi baru sama lagi dengan asli
+            p, maju, ketemu = b, 256, None
+            while p + 32 + maju <= ub and p - awal_lit < sisa_lit:
+                p += maju
+                maju = min(65536, maju + maju // 8)
+                cari, harap = di(fb, p, 32), a + p - b
+                if di(fa, harap, 32) == cari:
+                    ketemu = harap
+                    break
+                if len(set(cari)) < 6:                 # nol atau pengisi: ada di mana-mana
+                    continue
+                if w0 < 0 or not w0 <= max(0, harap - 65536) or harap + 65536 > w0 + len(jendela) and w0 + len(jendela) < ua:
+                    w0 = max(0, harap - (256 << 10))
+                    jendela = di(fa, w0, 5 << 18)
+                j = jendela.find(cari)
+                if j >= 0:
+                    ketemu = w0 + j
+                    break
+            if ketemu is None:
+                b = ub
+                break
+            n = min(p - awal_lit, ketemu, 65536)       # mundur: bagian sebelum titik temu yang ternyata juga sama
+            x, y = di(fa, ketemu - n, n), di(fb, p - n, n)
+            k = 0
+            while k < n and x[n - 1 - k] == y[n - 1 - k]:
+                k += 1
+            a, b = ketemu - k, p - k
+        lit(awal_lit, ub if b >= ub else b)
+        if sisa_lit <= 0 or b < ub:
+            return False
+        kepala = {"asli": [ua, _sidik_isi(asli)], "baru": [ub, _sidik_isi(baru)],
+                  "langkah": [[n] if q is None else [q, n] for q, _, n in langkah]}
+        with open(tujuan, "wb") as o:
+            o.write(json.dumps(kepala, separators=(",", ":")).encode("ascii") + b"\n")
+            for q, r, n in langkah:
+                if q is None:
+                    fb.seek(r)
+                    while n:
+                        x = fb.read(min(n, _BEDA_BLOK))
+                        o.write(x)
+                        n -= len(x)
+    return True
+
+
+def beda_pakai(asli, beda, tujuan):
+    """asli + beda -> tujuan (ditulis utuh dulu, lalu diganti). ValueError bila asli bukan yang dulu atau hasilnya tidak sama."""
+    sementara = tujuan + ".sementara"
+    try:
+        with open(beda, "rb") as f:
+            kepala = json.loads(f.readline())
+            if os.path.getsize(asli) != kepala["asli"][0] or _sidik_isi(asli) != kepala["asli"][1]:
+                raise ValueError("salinan asli berbeda dari saat titik pulih dibuat")
+            h = hashlib.blake2b(digest_size=16)
+            with open(asli, "rb") as fa, open(sementara, "wb") as o:
+                for x in kepala["langkah"]:
+                    sumber, n = (f, x[0]) if len(x) == 1 else (fa, x[1])
+                    if len(x) == 2:
+                        fa.seek(x[0])
+                    while n:
+                        d = sumber.read(min(n, _BEDA_BLOK))
+                        if not d:
+                            raise ValueError("berkas titik pulih terpotong")
+                        o.write(d)
+                        h.update(d)
+                        n -= len(d)
+        if os.path.getsize(sementara) != kepala["baru"][0] or h.hexdigest() != kepala["baru"][1]:
+            raise ValueError("isi titik pulih rusak")
+        os.replace(sementara, tujuan)
+    finally:
+        if os.path.exists(sementara):
+            os.remove(sementara)
+
+
 def simpan_titik_pulih(pr, aktif):
     """Salin semua file game yang kini berbeda dari asli (hasil inject ini) ke riwayat/<waktu>/."""
     ubah = [(d, r) for _, d, r in file_berubah(pr) if not r.startswith("_paket")]
@@ -462,7 +742,19 @@ def simpan_titik_pulih(pr, aktif):
         k += 1
         d = os.path.join(pr.dir_riwayat, f"{nama}-{k}")
     total = 0
+    asli = {r: s_ for s_, _, r in _pasangan_asli(pr)}
     for src, rel in ubah + [(os.path.join(pr.folder, r), r) for r in dibuat]:
+        if rel in asli and os.path.getsize(src) >= BEDA_MIN:
+            tj = os.path.join(d, "beda", *rel.split("/")) + ".beda"
+            os.makedirs(os.path.dirname(tj), exist_ok=True)
+            try:
+                if beda_buat(asli[rel], src, tj):
+                    total += os.path.getsize(tj)
+                    continue
+            except (OSError, ValueError):
+                catat_galat_diam()
+            if os.path.exists(tj):
+                os.remove(tj)
         tj = os.path.join(d, "file", *rel.split("/"))
         os.makedirs(os.path.dirname(tj), exist_ok=True)
         shutil.copy2(src, tj)
@@ -483,10 +775,17 @@ def pulihkan_titik(pr, nama):
     """Game kembali persis seperti sesudah inject pada titik itu."""
     m = baca_json(os.path.join(pr.dir_riwayat, nama, "manifest.json"))
     reset_ke_asli(pr)
-    n = 0
+    n, asli = 0, {r: s_ for s_, _, r in _pasangan_asli(pr)}
     for rel in m.get("file", []) + m.get("dibuat", []):
         src = os.path.join(pr.dir_riwayat, nama, "file", *rel.split("/"))
-        if os.path.exists(src):
+        beda = os.path.join(pr.dir_riwayat, nama, "beda", *rel.split("/")) + ".beda"
+        if os.path.exists(beda):
+            try:
+                beda_pakai(asli[rel], beda, os.path.join(pr.folder, *rel.split("/")))
+                n += 1
+            except (OSError, ValueError, KeyError) as ex:
+                print(f"  [!] {rel} tidak bisa dikembalikan ke titik ini ({ex}); file aslinya dipakai. Jalankan Inject lagi.")
+        elif os.path.exists(src):
             dst = os.path.join(pr.folder, *rel.split("/"))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(src, dst)
@@ -507,7 +806,13 @@ def lapor_titik(pr, nama):
     for rel in m.get("file", []) + m.get("dibuat", []):
         src = os.path.join(pr.dir_riwayat, nama, "file", *rel.split("/"))
         dst = os.path.join(pr.folder, *rel.split("/"))
-        if os.path.exists(src) and not _sama_isi(src, dst):
+        f_beda = os.path.join(pr.dir_riwayat, nama, "beda", *rel.split("/")) + ".beda"
+        if os.path.exists(f_beda):
+            with open(f_beda, "rb") as f:
+                sama = os.path.exists(dst) and [os.path.getsize(dst), _sidik_isi(dst)] == json.loads(f.readline())["baru"]
+            if not sama:
+                beda.append(rel)
+        elif os.path.exists(src) and not _sama_isi(src, dst):
             beda.append(rel)
     ak = m.get("aktif")
     print(f"\n--- HASIL PULIHKAN: titik {m.get('waktu')} ---")

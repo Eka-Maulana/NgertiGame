@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
 
     /** Halaman web sudah selesai dimuat (layar pembuka ditutup). */
     @Volatile private var halamanSiap = false
+    @Volatile private var gcJalan = false
+    private var gcTerakhir = 0L
 
     /** Tombol kembali: dinonaktifkan oleh halaman bila tidak ada yang bisa ditutup (animasi kembali prediktif Android). */
     private lateinit var kembali: OnBackPressedCallback
@@ -92,6 +94,10 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                val crash = detail?.didCrash() == true
+                if (crash || Aplikasi.terlihat) CatatanCrash.tulis(this@MainActivity, if (crash) "tampilan" else "memori",
+                    if (crash) "Proses tampilan (WebView) crash" else "Proses tampilan (WebView) dihentikan sistem karena memori",
+                    "didCrash: $crash\nprioritas saat berhenti: ${detail?.rendererPriorityAtExit()}\naplikasi terlihat: ${Aplikasi.terlihat}")
                 (view?.parent as? ViewGroup)?.removeView(view)
                 view?.destroy()
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -128,8 +134,19 @@ class MainActivity : ComponentActivity() {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             if (webSiap()) web.clearCache(false)
-            thread(name = "ngerti-gc") {
-                try { Python.getInstance().getModule("app_api").callAttr("bebaskan_memori", level) } catch (_: Throwable) { }
+            // Memori sedang sempit: membuat thread baru pun bisa gagal (OutOfMemoryError pthread_create) dan dulu
+            // membuat aplikasi tertutup. Satu permintaan sekaligus, paling sering tiap 5 detik, galat diabaikan.
+            val kini = SystemClock.elapsedRealtime()
+            if (gcJalan || kini - gcTerakhir < 5000) return
+            gcTerakhir = kini
+            gcJalan = true
+            try {
+                thread(name = "ngerti-gc") {
+                    try { Python.getInstance().getModule("app_api").callAttr("bebaskan_memori", level) } catch (_: Throwable) { }
+                    gcJalan = false
+                }
+            } catch (_: Throwable) {
+                gcJalan = false
             }
         }
     }

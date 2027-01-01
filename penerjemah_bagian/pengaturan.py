@@ -10,7 +10,8 @@ DEFAULT = {
     "openrouter_keys": [],
     "penyedia_utama": "gemini",   # "gemini" | "groq" | "openrouter"
     "openrouter_gratis": True,    # OpenRouter: hanya model gratis (akhiran :free)
-    "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol" | "Korea" | "Mandarin" | "Indonesia" (poles saja)
+    "unity_slot_bahasa": "",      # game Unity berbahasa banyak: slot bahasa yang ditulisi terjemahan ("" = slot bahasa sumber)
+    "bahasa_sumber": "otomatis",  # "otomatis" | "Jepang" | "Inggris" | "Spanyol" | "Korea" | "Mandarin" | "Rusia" | "Indonesia" (poles saja)
     "bahasa_tujuan": "Indonesia",  # "Indonesia" | "Inggris"
     "saring_bahasa": False,       # True = hanya terjemahkan bahasa_sumber; teks bahasa lain dibiarkan apa adanya
     "konfirmasi_mulai": True,     # tampilkan perkiraan pemakaian + tawaran uji 30 baris sebelum menerjemahkan
@@ -44,8 +45,10 @@ DEFAULT = {
     "rantai_berurutan": True,     # tiap pekerja mengerjakan satu potongan cerita bersambung, batch demi batch
     "suhu_terjemah": 0.15,
     "maks_kalimat_mirip": 5,      # contoh kalimat mirip per batch (hanya dari game ini)
+    "cek_pilih": True,            # cek kualitas selektif: pengecek hanya membaca baris curiga + konteksnya (Teliti: semua)
     "cek_selaras": True,          # tolak & ulang terjemahan yang panjangnya jauh beda / tanya hilang / istilah wajib hilang
     "mode_hemat_batch": False,    # Gemini Batch API: semua permintaan dikirim sekaligus, biaya ±50%, hasil diambil belakangan (s/d 24 jam)
+    "istilah_naskah": True,       # nama tempat/kelompok/benda yang berulang di naskah dieja sekali lalu dikunci (1 request)
     "mode_mesin": "ai",           # ai | cadangan (sisa yang gagal/kuota habis diisi Google/DeepL) | campur (teks pendek menu/item lewat Google/DeepL)
     "mesin_bantu": "google",      # mesin non-AI: google (gratis, eksperimental) | google_resmi (key) | deepl (key)
     "deepl_key": "",
@@ -70,17 +73,45 @@ DEFAULT = {
     "unity_il2cpp_kata_pendek": True,  # teks di kode (IL2CPP & Mono): ambil juga kata UI satu kata (OK, Cancel, Shop)
     "unity_ui_toolkit": True,          # Unity UI Toolkit: teks di UXML/USS (file lepas, TextAsset, VisualTreeAsset)
     "unity_deteksi_xor": True,         # Unity: buka metadata IL2CPP / bundle yang di-XOR kunci 1..4 byte (di memori saja)
+    "unity_pilah_lokal": True,         # Unity: field yang namanya tidak dikenal dinilai dari semua isinya (tanpa AI)
     "unity_pindai_bernama": True,      # Unity Mono: MonoBehaviour tanpa typetree dibaca per nama field dari DLL
+    "unity_ukuran_sama": True,          # Unity: bundle hasil Inject dibuat berukuran sama persis dengan aslinya
+    "pencatat_log": True,               # APK hasil: game menulis log crash/macet ke Download/NgertiGame sendiri
+    "jaga_otomatis": True,              # Terjemahkan otomatis: perbaiki mutu & periksa bentuk sendiri, lalu ringkasan
+    "saring_pengenal": True,            # nama variabel/path/kunci (UI/BacklogUI, bg_01, playerName) tidak pernah diterjemahkan
     "unity_inject_hemat_memori": True,  # Unity: bundle besar diinject per file serial (hindari MemoryError di HP)
     "unity_hemat_memori_mb": 48,        # ukuran bundle (MB) mulai memakai cara hemat memori
     "unity_addressables_crc": True,    # Unity: nolkan CRC bundle di katalog Addressables (.json/.bin) saat bundle diubah
     "unity_cek_glyph_tmp": True,       # Unity: laporkan huruf terjemahan yang tidak ada di font TextMeshPro (tidak memblokir)
     "unity_force_text": True,          # Unity: .prefab/.unity/.asset berformat teks YAML (ForceText), tanpa PyYAML
     "unity_lewati_bundle_tanpa_teks": True,  # Unity: bundle yang hanya berisi gambar/suara/video/shader/mesh tidak dibuka
+    "cek_geser": True,            # tandai/ulang terjemahan yang bergeser ke kotak sebelah (batch AI & Cek mutu)
+    "hapus_bak_lama": True,       # Bersihkan file sementara: hapus juga cadangan .bak dari game yang lama tidak dipakai
+    "bak_lama_hari": 14,          # ... yang sudah sekian hari tidak dipakai (cadangannya pun setua itu)
+    "poles_baris_manual": False,  # Poles: ikut memoles baris yang sudah kamu betulkan sendiri (sumber manual)
+    "unity_baca_per_bagian": True,  # Unity: bundle yang lebih besar dari memori HP dibaca per file aset di dalamnya
+    "cek_kotak": True,
+    "mesin_saat_tolak": True,     # semua mode: kalimat yang ditolak SEMUA model AI diisi Google/DeepL (ditandai 'mesin')
+    "batch_sensitif": 8,          # sesudah ada penolakan, batch di adegan yang sama dikirim sekecil ini
+    "qc_persingkat": True,        # QC terjemahan juga mempersingkat dialog yang tidak muat di kotak            # tandai dialog yang tidak muat di kotak (engine tanpa pemecah halaman)
+    "toleransi_kotak": 1.15,      # kelonggaran terhadap dialog asli terpanjang game sebelum dianggap tidak muat
+    "kag_pisah_bawaan": "[p][er]",  # KiriKiri KAG: pemisah halaman bila skrip game tidak memakai [p][cm]/[p][er] ("" = tidak dipecah)
+    "asisten_mode": "otomatis",  # Asisten perbaikan (engine sulit): otomatis (coba resep aman sendiri) / beritahu / mati
+    "asisten_ikon": "catatan",   # ikon mengambang asisten: selalu / catatan (hanya saat ada catatan) / mati
+    "asisten_ai": True,          # Asisten: tanya AI (satu permintaan per game) hanya untuk teks yang meragukan; hasilnya tetap diuji
+    "asisten_batas_pindai": 12,  # Asisten: detik paling lama untuk membaca cara penulisan skrip game
+    "asisten_batas_detik": 150,  # Asisten: detik paling lama untuk menguji resep di salinan kecil
+    "asisten_maks_coba": 2,      # resep aman yang dicoba otomatis per Ambil teks (tiap coba membaca ulang bundle yang gagal)
+    "unity_paksa_per_bagian": False,  # resep Asisten: bundle Unity besar (>128 MB) selalu dibaca per bagian
+    "unity_field_tambahan": [],   # resep Asisten: nama field MonoBehaviour tambahan yang berisi kalimat (seperti allow_field)
+    "unity_cek_memori": True,    # Unity: bundle yang jelas melebihi memori HP saat ini dilewati (dilaporkan), proses tidak tertutup
+    "unity_cache_baca": True,    # Unity: hasil baca bundle disimpan (_cache_unity); Ambil teks ulang melewati bundle yang tidak berubah
     "unity_webgl_brotli": True,        # Unity WebGL: .unityweb Brotli dibuka/dikemas lewat inti Rust
     "unity_streaming_assets": True,    # Unity: file teks di StreamingAssets (.json/.csv/.xml/.txt/.bytes/...), encoding dipertahankan
     "godot_semua_bahasa": True,        # Godot: tabel terjemahan bahasa lain ikut diisi (game ikut bahasa HP / pilihan bahasa)
     "unity_teks_kode": True,      # Unity IL2CPP: ambil kalimat dari string literal global-metadata.dat (teks di kode)
+    "ai_pilah": True,             # Unity & Godot: AI menilai per jalur field mana kalimat & mana kode (dua penilai, ragu = lewati)
+    "ai_pilah_yakin": 80,         # AI pilah: batas yakin (0-100) penilai pertama sebelum minta pendapat model kedua
     "verifikasi_pasca_kompilasi": True,  # cek APK hasil (perataan .so/arsc, tanda tangan) setelah dibuat
     "batas_ruang_kosong_gb": 2.0,  # peringatan bila sisa ruang setelah proses besar di bawah angka ini (GB)
     "auto_arsip_proyek_hari": 30,  # proyek tidak disentuh lebih dari N hari dengan progres < 10% = terbengkalai
@@ -107,6 +138,8 @@ DEFAULT = {
     "atlas_otomatis": True,       # gambar atlas/sprite sheet dipotong per sprite sebelum dibaca AI (lebih akurat)
     "video_hardware": True,       # kompres video MP4 dengan enkoder H.264 perangkat keras HP (MediaCodec) bila ada
     "kompres_hemat": False,       # mode hemat daya kompres: 1 proses, ffmpeg 1 thread, jeda 1 detik tiap file
+    "kompres_mode": "cepat",      # cepat = semua gambar + audio/video yang boros saja | lengkap = semuanya
+    "kompres_saat_cas": False,    # kompres menunggu sampai HP dicas dan tidak panas
     "video_tinggi_maks": 0,       # kecilkan resolusi video ke tinggi ini saat kompres (0 = resolusi asli)
     "area_kerja_internal": True,  # Android: berkas sementara (kompres, kemas APK) dikerjakan di cacheDir lalu dipindah
     "kompres_webp": True,         # MV/MZ/Tyrano: gambar > 150 KB disimpan WebP lossy (nama berkas tetap)
@@ -179,21 +212,23 @@ def perbarui_daftar_model(st):
 # ---------- Mode terjemahan: satu pilihan yang mengatur setelan yang saling terkait, jadi tidak pernah bentrok ----------
 MODE_TL = {
     "cepat": {"gerbang_batch": "longgar", "mode_mesin": "ai", "mode_hemat_batch": False, "cek_kualitas": "mati",
-              "pengecek_awal": False},
+              "pengecek_awal": False, "cek_pilih": False},
     "seimbang": {"gerbang_batch": "longgar", "mode_mesin": "cadangan", "mode_hemat_batch": False,
-                 "cek_kualitas": "otomatis", "pengecek_awal": True},
+                 "cek_kualitas": "otomatis", "pengecek_awal": True, "cek_pilih": True},
     "teliti": {"gerbang_batch": "ketat", "mode_mesin": "ai", "mode_hemat_batch": False, "cek_kualitas": "otomatis",
-               "pengecek_awal": True},
+               "pengecek_awal": True, "cek_pilih": False},
     "hemat": {"gerbang_batch": "longgar", "mode_mesin": "campur", "mode_hemat_batch": True, "cek_kualitas": "otomatis",
-              "pengecek_awal": True},
+              "pengecek_awal": True, "cek_pilih": True},
 }
 KET_MODE_TL = {
     "cepat": "Hanya AI, tanpa uji awal dan tanpa cek kualitas. Untuk mencoba game dengan cepat.",
-    "seimbang": "Uji ~100 baris awal untuk memilih pengecek, lalu cek kualitas. Kalimat pendek kembar dan baris yang "
-                "gagal diisi Google/DeepL lebih dulu, lalu ikut dicek AI.",
-    "teliti": "Seperti Seimbang tapi gerbang Ketat dan tanpa Google/DeepL. Untuk game yang kodenya rumit.",
-    "hemat": "Menu/item pendek dan kalimat kembar lewat Google/DeepL; blok awal diterjemahkan biasa untuk memilih "
-             "pengecek, sisanya lewat Gemini Batch (bila ada key Gemini) lalu dicek.",
+    "seimbang": "Dialog diterjemahkan AI dengan konteks. Menu, nama item, dan teks sistem pendek lewat Google/DeepL "
+                "dengan istilah dilindungi. Lalu cek kualitas selektif: hasil mesin & baris curiga dibaca pengecek AI.",
+    "teliti": "Semua teks lewat AI dengan gerbang Ketat, lalu semua dialog dicek. Tanpa Google/DeepL. Paling teliti, "
+              "paling boros kuota.",
+    "hemat": "Dengan key Gemini yang mendukung Batch: semua teks lewat Gemini Batch (biaya ±50%) dalam beberapa "
+             "gelombang agar konteks tetap terbawa, lalu dicek; hasil bisa baru siap beberapa jam. Tanpa Batch: menu/item "
+             "pendek lewat Google/DeepL, dialog tetap AI.",
 }
 NAMA_MODE_TL = {"cepat": "Cepat", "seimbang": "Seimbang", "teliti": "Teliti", "hemat": "Hemat kuota"}
 # yang boleh diubah sendiri di bagian Lanjutan (label mode jadi "(diubah)"); sisanya selalu ikut mode
@@ -276,7 +311,28 @@ def muat_pengaturan():
         SET["openrouter_keys"] = [bersihkan_key(v) for k, v in sorted(os.environ.items()) if k.startswith("OPENROUTER_API_KEY") and v.strip()]
 
 
+_TIMPA_SET = {}          # nilai asli pengaturan yang sedang ditimpa sementara (resep Asisten perbaikan saat proses jalan)
+_TANPA_NILAI = object()
+
+
+def set_asli(k, bawaan=None):
+    """Nilai pengaturan pilihan pengguna (bukan timpaan sementara resep Asisten)."""
+    if k in _TIMPA_SET:
+        v = _TIMPA_SET[k]
+        return bawaan if v is _TANPA_NILAI else v
+    return SET.get(k, bawaan)
+
+
 def simpan_pengaturan():
+    if _TIMPA_SET:               # timpaan sementara tidak ikut tersimpan permanen
+        d = dict(SET)
+        for k, v in _TIMPA_SET.items():
+            if v is _TANPA_NILAI:
+                d.pop(k, None)
+            else:
+                d[k] = v
+        simpan_json(FILE_SET, d)
+        return
     simpan_json(FILE_SET, SET)
 
 

@@ -201,8 +201,9 @@ def hitung_kode_beda(pr):
                and e["translation"] != e["original"] and not tag_sama(e["original"], e["translation"], pola))
 
 
-def ubah_terjemahan(pr, rel, eid, tl):
+def ubah_terjemahan(pr, rel, eid, tl, sebelum=None, sesudah=None):
     """Ubah terjemahan SATU kalimat langsung di file bagiannya (edit cepat dari aplikasi). Terjemahan lama masuk riwayat.
+    sebelum/sesudah(semua_entri_bagian, entri): dipanggil sebelum diubah dan sebelum ditulis (boleh memasang tanda).
     -> {"kode_ok": bool, "berubah": bool}"""
     f = os.path.realpath(os.path.join(pr.dir_teks, rel))
     if not f.startswith(os.path.realpath(pr.dir_teks) + os.sep) or not os.path.exists(f):
@@ -216,23 +217,30 @@ def ubah_terjemahan(pr, rel, eid, tl):
     lama = e.get("translation", "")
     pola = pola_engine(pr)
     kode_ok = not tl.strip() or tl == e["original"] or tag_sama(e["original"], tl, pola)
-    if tl == lama:
+    if sebelum:
+        sebelum(es, e)
+    berubah = tl != lama
+    if berubah:
+        sumber_lama = e.get("sumber") or ""
+        if lama and lama != e["original"] and not e.get("tl_ai"):
+            e["tl_ai"] = lama
+        e["translation"] = tl
+        catat_riwayat(e, lama, sumber_lama)
+        for k in ("disesuaikan", "ui_kembali", "pilih_ai"):
+            e.pop(k, None)
+        e["sumber"] = "manual"
+    tanda = e.get("tanda")
+    if sesudah:
+        sesudah(es, e)
+    if not berubah and e.get("tanda") == tanda:
         return {"kode_ok": kode_ok, "berubah": False}
-    sumber_lama = e.get("sumber") or ""
-    if lama and lama != e["original"] and not e.get("tl_ai"):
-        e["tl_ai"] = lama
-    e["translation"] = tl
-    catat_riwayat(e, lama, sumber_lama)
-    for k in ("disesuaikan", "ui_kembali", "pilih_ai"):
-        e.pop(k, None)
-    e["sumber"] = "manual"
     d["selesai"] = sum(1 for x in es if (x.get("translation") or "").strip())
     tmp = f + ".sementara"
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(d, ensure_ascii=False, indent=1))
     os.replace(tmp, f)
     db_perbarui_berkas(pr, rel, d, f)
-    return {"kode_ok": kode_ok, "berubah": True}
+    return {"kode_ok": kode_ok, "berubah": berubah}
 
 
 # ---------- Indeks SQLite proyek (_kerja/<game>/proyek.db) ----------
@@ -383,7 +391,7 @@ def ulang_bermasalah(pr, pilih=None):
     es = data["entries"]
     hasil = ringkas_mutu(es, baca_istilah(pr), pola_engine(pr), pr.engine in MESIN_SJIS)
     per = Counter(k.split(":")[0] for v in hasil.values() for k in v)
-    if not per:
+    if not per and not (pilih and "kotak" in pilih):
         print("Tidak ada baris bermasalah. Tidak ada yang perlu diulang.")
         return 0
     if pilih is None:
@@ -397,13 +405,26 @@ def ulang_bermasalah(pr, pilih=None):
             return 0
         pilih = {kode_list[int(x) - 1] for x in v.split(",") if x.isdigit() and 1 <= int(x) <= len(kode_list)}
     pilih = set(pilih)
+    n_kotak = 0
+    if "kotak" in pilih:     # "Tidak muat di kotak dialog" bukan hasil cek_mutu: dipersingkat dengan batas kotaknya
+        pilih.discard("kotak")
+        if daftar_meluber(pr.engine, es):
+            n_kotak = persingkat_meluber(pr) or 0
+            if not pilih:
+                return n_kotak
+            data = muat_entries(pr)
+            es = data["entries"]
+            hasil = ringkas_mutu(es, baca_istilah(pr), pola_engine(pr), pr.engine in MESIN_SJIS)
+        elif not pilih:
+            print("Tidak ada dialog yang tidak muat di kotak (sudah diperbaiki, atau ambil teks / Inject ulang dulu).")
+            return 0
     ids = {i: [k for k in ks if k.split(":")[0] in pilih] for i, ks in hasil.items()}
     ids = {i: ks for i, ks in ids.items() if ks}
     if not ids:
         print("Tidak ada baris terpilih.")
-        return 0
+        return n_kotak
     print(f"{len(ids)} baris akan diterjemahkan ulang; baris lain tidak disentuh. Kalau gagal, terjemahan lama tetap dipakai.")
-    terjemah(pr, paksa=set(ids), alasan=ids)
-    return len(ids)
+    terjemah_ulang_dicatat(pr, list(ids), ids)
+    return len(ids) + n_kotak
 
 

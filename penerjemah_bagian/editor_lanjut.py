@@ -291,6 +291,151 @@ def ulang_bertanda(pr):
     return n
 
 
+def _indeks_id(data, ids):
+    want = {str(x) for x in ids or ()}
+    return {i for i, e in enumerate(data["entries"]) if str(e.get("id", "")) in want and e["original"].strip()}
+
+
+def file_hasil_ulang(pr):
+    return os.path.join(pr.kerja, "hasil_ulang_mutu.json")
+
+
+def terjemah_ulang_dicatat(pr, idx, alasan):
+    """Terjemahkan ulang baris `idx` (indeks entri) dari Cek mutu, lalu catat hasil tiap baris (sebelum, sesudah,
+    masih bermasalah atau tidak) ke hasil_ulang_mutu.json untuk ditampilkan dulu di Cek mutu. Dulu baris yang ternyata
+    tidak berubah (AI gagal / menyalin) ikut hilang dari daftar tanpa keterangan. -> ringkasan dict."""
+    data = muat_entries(pr)
+    es = data["entries"]
+    kunci = lambda e: str(e.get("id") or f"{e.get('file')}|{e.get('path')}")
+    awal = {kunci(es[i]): es[i].get("translation") or "" for i in idx if i < len(es)}
+    terjemah(pr, paksa=set(idx), alasan=alasan)
+    data = muat_entries(pr)
+    es = data["entries"]
+    pola, ist = pola_engine(pr), baca_istilah(pr)
+    tandai_lain(es, pola)
+    sjis = pr.engine in MESIN_SJIS
+    asal = getattr(pr, "_asal", {}) or {}
+    item, n = [], Counter()
+    for e in es:
+        k = kunci(e)
+        if k not in awal:
+            continue
+        lama, baru = awal[k], e.get("translation") or ""
+        masalah = sorted(kode_mutu_teks(e, baru, ist, pola, sjis))
+        status = "sama" if baru.strip() == lama.strip() else ("masih" if masalah else "lolos")
+        n[status] += 1
+        rel = asal.get(e.get("id")) or bagian_untuk(e, data.get("engine") or pr.engine, data.get("nama_peta") or {})[0]
+        item.append({"id": e.get("id", ""), "rel": rel, "asli": e["original"][:2000], "sebelum": lama[:2000],
+                     "sesudah": baru[:2000], "status": status, "pembicara": e.get("pembicara") or "",
+                     "masalah": [label_mutu(x, ist) if x not in ("kode", "ui") else
+                                 ("kode game berbeda" if x == "kode" else "terlalu lebar untuk kotaknya") for x in masalah]})
+    urut = {"sama": 0, "masih": 1, "lolos": 2}
+    item.sort(key=lambda x: urut[x["status"]])
+    hasil = {"waktu": time.strftime("%Y-%m-%d %H:%M"), "jumlah": len(item), "lolos": n["lolos"], "masih": n["masih"],
+             "sama": n["sama"], "dilihat": False, "item": item[:300]}
+    simpan_json(file_hasil_ulang(pr), hasil)
+    print(f"Hasil terjemahan ulang: {n['lolos']} berubah & lolos cek mutu, {n['masih']} berubah tapi masih perlu dicek, "
+          f"{n['sama']} tidak berubah. Rinciannya tampil di Cek mutu (bisa dikembalikan per kalimat).")
+    return hasil
+
+
+def baca_hasil_ulang(pr, tandai_dilihat=False):
+    f = file_hasil_ulang(pr)
+    if not os.path.exists(f):
+        return None
+    try:
+        h = baca_json(f)
+    except (OSError, ValueError):
+        return None
+    if tandai_dilihat and not h.get("dilihat"):
+        h["dilihat"] = True
+        simpan_json(f, h)
+    return h
+
+
+def hasil_ulang_kembalikan(pr, eid):
+    """Cek mutu: satu kalimat dari hasil terjemahan ulang dikembalikan ke terjemahan sebelumnya. -> {"berubah", "kode_ok"}"""
+    h = baca_hasil_ulang(pr)
+    x = next((y for y in (h or {}).get("item", []) if str(y.get("id")) == str(eid)), None)
+    if x is None:
+        raise ValueError("Kalimat ini tidak ada di hasil terjemahan ulang terakhir. Buka ulang daftar.")
+    r = ubah_terjemahan(pr, x["rel"], x["id"], x["sebelum"])
+    if x["status"] in ("lolos", "masih"):
+        h[x["status"]] = max(0, h.get(x["status"], 0) - 1)
+    x["status"], x["sesudah"], x["masalah"] = "dikembalikan", x["sebelum"], []
+    simpan_json(file_hasil_ulang(pr), h)
+    return r
+
+
+def hasil_ulang_dibetulkan(pr, eid, tl, masalah=()):
+    """Kalimat di kartu 'Hasil terjemahan ulang' yang dibetulkan sendiri: kartunya ikut diperbarui."""
+    h = baca_hasil_ulang(pr)
+    x = next((y for y in (h or {}).get("item", []) if str(y.get("id")) == str(eid)), None)
+    if x is None:
+        return
+    kini = "masih" if masalah else "lolos"
+    if x["status"] != kini:
+        if x["status"] in ("lolos", "masih", "sama"):
+            h[x["status"]] = max(0, h.get(x["status"], 0) - 1)
+        h[kini] = h.get(kini, 0) + 1
+    x["status"], x["sesudah"], x["masalah"] = kini, tl, list(masalah)
+    simpan_json(file_hasil_ulang(pr), h)
+
+
+def tandai_benar(pr, ids):
+    """Cek mutu: baris terpilih memang sudah benar -> tanda 'Sudah oke'. -> jumlah"""
+    data = muat_entries(pr)
+    if not data:
+        raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    n = 0
+    for i in _indeks_id(data, ids):
+        e = data["entries"][i]
+        if (e.get("translation") or "").strip() and e.get("tanda") not in ("kunci", "ok"):
+            e["tanda"] = "ok"
+            n += 1
+    if n:
+        simpan_teks(pr, data)
+    return n
+
+
+def ulang_pilihan(pr, ids):
+    """Terjemahkan ulang baris yang dipilih di daftar Cek mutu (pilih banyak / pilih semua). -> jumlah baris."""
+    data = muat_entries(pr)
+    if not data:
+        print("Hasil ekstrak (folder teks/) belum ada. Jalankan Ambil teks dulu.")
+        return 0
+    idx = _indeks_id(data, ids)
+    if not idx:
+        print("Tidak ada baris terpilih yang ditemukan (ambil teks ulang?).")
+        return 0
+    print(f"{len(idx)} baris terpilih diterjemahkan ulang. Kalau gagal, terjemahan lama tetap dipakai.")
+    terjemah_ulang_dicatat(pr, idx, {i: ["dipilih"] for i in idx})
+    return len(idx)
+
+
+def biarkan_asli_pilihan(pr, ids, ke_kamus=True):
+    """Baris terpilih dibiarkan seperti aslinya: tanda 'jangan diterjemahkan' (kunci) + teksnya masuk kamus jangan
+    diterjemahkan game ini (tidak diambil lagi saat Ambil teks berikutnya). -> {"baris", "kamus"}."""
+    data = muat_entries(pr)
+    if not data:
+        raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    idx = _indeks_id(data, ids)
+    teks = []
+    for i in idx:
+        e = data["entries"][i]
+        e["translation"] = e["original"]
+        e["tanda"] = "kunci"
+        teks.append(e["original"].strip())
+    if idx:
+        simpan_teks(pr, data)
+    n_k = 0
+    if ke_kamus and teks:
+        baris = [(t, "dipilih di Cek mutu") for t in dict.fromkeys(teks) if t and "\n" not in t
+                 and not (len(t) > 2 and t.startswith("/") and t.endswith("/")) and not t.lower().startswith("field:")]
+        n_k = tambah_jangan_terjemah(file_jangan_terjemah(pr), baris)
+    return {"baris": len(idx), "kamus": n_k}
+
+
 # ---- konteks rinci (alamat teks di game) ----
 _JENIS_PERINTAH = {"dialogue": "Tampilkan Teks", "scroll": "Teks Gulir", "choices": "Pilihan", "speaker": "Kotak nama",
                    "name": "Ubah Nama", "nickname": "Ubah Julukan", "profile": "Ubah Profil", "comment": "Komentar",

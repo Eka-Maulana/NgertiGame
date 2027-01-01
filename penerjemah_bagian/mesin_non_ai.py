@@ -8,11 +8,30 @@
 MESIN_NAMA = {"google": "Google Translate (gratis, eksperimental)", "google_resmi": "Google Cloud Translation (key)",
               "deepl": "DeepL (key API)"}
 MODE_MESIN = {"ai": "AI saja", "cadangan": "AI + cadangan Google/DeepL", "campur": "Campuran hemat"}
-KODE_BHS = {"Indonesia": "id", "Inggris": "en", "Jepang": "ja", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh-CN"}
+KODE_BHS = {"Indonesia": "id", "Inggris": "en", "Jepang": "ja", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh-CN", "Rusia": "ru"}
 DEEPL_TUJUAN = {"Indonesia": "ID", "Inggris": "EN-US"}
 DEEPL_SUMBER = {"ja": "JA", "en": "EN", "es": "ES", "ko": "KO", "zh-CN": "ZH", "id": "ID"}   # kode bahasa asal versi DeepL
 MAKS_KELOMPOK = {"google": (8, 700), "google_resmi": (40, 4000), "deepl": (50, 20000)}     # (teks, karakter) per permintaan
 JENIS_PENDEK = ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
+_RE_DB_ISTILAH = re.compile(r"(?:^|/)(?:Actors|Classes|Enemies|Items|Weapons|Armors|Skills|States|Troops)\.(?:json|rvdata2?|rxdata)$", re.I)
+
+
+def pendek_untuk_mesin(e):
+    """Teks pendek yang boleh diisi Google/DeepL sebelum AI (mode Seimbang/Hemat): perintah & istilah sistem.
+    Nama tokoh dan nama aktor/item/skill/musuh TIDAK: itu istilah game yang dipakai juga di dialog, jadi dibuat AI
+    sesudah analisis (dulu hasil mesin 'Batu ajaib', 'Genji', 'He has strong pride' terkunci jadi ISTILAH WAJIB)."""
+    if e.get("kind") == "nama" or e.get("pembicara_asli"):
+        return False
+    if e.get("kind") == "database" and _RE_DB_ISTILAH.search(str(e.get("file") or "")):
+        return False
+    return True
+
+
+def _muat_kotak(e, t):
+    """Hasil mesin untuk teks UI yang melebihi lebar kotaknya tidak dipakai: dibiarkan kosong untuk AI, yang menerima
+    BATAS PANJANG di prompt (dulu dikembalikan ke teks asli sehingga menu tetap berbahasa Jepang/Korea)."""
+    b = e.get("batas_ui")
+    return not b or e.get("batas_lunak") or panjang_terlihat(t) <= b
 JEDA_MESIN = {"google": (1.6, 1.4), "google_resmi": (0.25, 0.25), "deepl": (0.6, 0.4)}    # (minimum, tambahan acak) detik
 MUNDUR_MESIN = (60, 300, 1800, 7200)                     # detik berhenti setelah dibatasi ke-1, 2, 3, 4+
 BATAS_HARIAN = {"google": 150000, "google_resmi": 450000, "deepl": 450000}    # karakter per hari (bawaan)
@@ -302,18 +321,22 @@ def mesin_terjemah(teks_list, mesin=None, sumber=None, konteks=""):
     return hasil
 
 
-def kunci_istilah(teks, daftar, ist):
+def kunci_istilah(teks, daftar, ist, kind=None):
     """Istilah/nama tokoh yang muncul di teks diganti token {n} bernilai terjemahan wajibnya, jadi mesin tidak
-    mengeja ulang nama dengan cara lain. Istilah panjang lebih dulu; istilah berupa angka/simbol saja dilewati."""
+    mengeja ulang nama dengan cara lain. Istilah panjang lebih dulu; istilah berupa angka/simbol saja dilewati.
+    Kunci label di dialog (bukan sebutan menu): diganti padanannya yang pertama bila ada, kalau tidak dibiarkan
+    diterjemahkan mesin."""
     if not ist:
         return teks
     for a, t in istilah_relevan(teks, ist, 40):
         if not HURUF.search(a) or not str(t).strip():
             continue
-        if re.search(r"[A-Za-z0-9]", a):
-            r = re.compile(r"(?<![A-Za-z0-9{])" + re.escape(a) + r"(?![A-Za-z0-9}])", re.I)
-        else:
-            r = re.compile(re.escape(a))
+        if istilah_label(a, t) and istilah_cocok(a, teks) and not istilah_dipaksa(a, t, teks, kind):
+            pd = padanan_istilah(a)
+            if not pd:
+                continue
+            t = pd[0]
+        r = pola_istilah(a, kurung=True) if re.search(r"[A-Za-z0-9]", a) else re.compile(re.escape(a))
 
         def ganti(_m, t=t):
             daftar.append(t)
@@ -371,9 +394,9 @@ def deepl_cek_key(key=None):
     return h
 
 
-def _topeng_mesin(teks, pola, m, ist=None):
-    m_teks, daftar = lindungi(teks, pola)
-    m_teks = kunci_istilah(m_teks, daftar, ist)
+def _topeng_mesin(teks, pola, m, ist=None, kind=None):
+    m_teks, daftar = lindungi_tl(teks, pola)
+    m_teks = kunci_istilah(m_teks, daftar, ist, kind)
     if m == "deepl":
         m_teks = re.sub(r"\{(\d+)\}", r'<x id="\1"/>', m_teks)
     return m_teks, daftar
@@ -457,13 +480,24 @@ def terjemah_mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jeni
     m = mesin or mesin_dipilih()
     kirim, info = [], []
     for k, t in enumerate(teks_list):
-        mt, daftar = _topeng_mesin(t, pola, m, ist)
+        mt, daftar = _topeng_mesin(t, pola, m, ist, (jenis or [None] * len(teks_list))[k])
         n_br = 1
         if not lindungi(t, pola)[1]:                     # tanpa kode game: aman disatukan & dibungkus ulang
             mt, n_br = gabung_baris(mt)
         kirim.append(mt)
         info.append((daftar, n_br))
-    out = mesin_terjemah(kirim, m, sumber, konteks)
+    latin = [k for k, t in enumerate(teks_list) if baris_latin_di_cjk(t, sumber, pola)]
+    if latin:
+        # game Jepang/Korea/Mandarin dengan baris Inggris (rilis campuran): baris itu dikirim sebagai bahasa Inggris,
+        # karena mesin yang diberi tahu "dari Jepang" sering mengembalikan kalimat Inggris apa adanya
+        out = [None] * len(kirim)
+        sisa = [k for k in range(len(kirim)) if k not in set(latin)]
+        for idx, sb in ((sisa, sumber), (latin, "Inggris")):
+            if idx:
+                for k, h in zip(idx, mesin_terjemah([kirim[k] for k in idx], m, sb, konteks)):
+                    out[k] = h
+    else:
+        out = mesin_terjemah(kirim, m, sumber, konteks)
     hasil = []
     for k, ((daftar, n_br), h, asli) in enumerate(zip(info, out, teks_list)):
         t, ok = _buka_topeng_mesin(h or "", daftar, m)
@@ -475,20 +509,41 @@ def terjemah_mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jeni
             t = _rapikan_pendek(asli, t)
         # diperiksa seperti hasil AI: istilah wajib yang muncul di asli harus ada di hasil (token istilah yang
         # dibuang/diubah mesin, atau istilah yang tidak terkunci karena terpotong kode) -> ditolak, baris diserahkan ke AI
-        if ok and ist and istilah_mesin_hilang(asli, t, ist):
+        if ok and ist and istilah_mesin_hilang(asli, t, ist, kd):
             ok = False
         hasil.append((t, ok and tag_sama(asli, t, pola)))
     return hasil
 
 
-def istilah_mesin_hilang(asli, tl, ist):
-    """Istilah wajib yang muncul di teks asli tetapi terjemahannya (atau teks aslinya bila 'tetap') tidak ada di hasil."""
+def baris_latin_di_cjk(teks, sumber, pola=None):
+    """True bila bahasa sumber Jepang/Korea/Mandarin tetapi baris ini berhuruf Latin saja (mis. "%1 takes %2 damage!")."""
+    if sumber not in ("Jepang", "Korea", "Mandarin") or bahasa_tujuan() == "Inggris":
+        return False
+    t = lindungi(teks, pola)[0] if pola is not None else teks
+    t = re.sub(r"\{\d+\}", " ", t)
+    return not (JP.search(t) or HANGUL.search(t) or AKSARA_LAIN.search(t)) and len(re.findall(r"[A-Za-z]", t)) >= 2
+
+
+def istilah_mesin_hilang(asli, tl, ist, kind=None):
+    """Istilah wajib yang muncul di teks asli tetapi terjemahannya (atau teks aslinya bila 'tetap') tidak ada di hasil.
+    Kunci label di dialog: yang diperiksa padanannya (bila ada)."""
     lo = (tl or "").lower()
+    # istilah di dalam tag game ([nm t="優希"]) tidak diterjemahkan (tag dijaga apa adanya): bukan istilah yang hilang.
+    # Dulu dialog KiriKiri bertag nama selalu gagal di sini, jadi hasil mesinnya dibuang dan baris tetap bahasa asli.
+    asli = _RE_TAG_VIS.sub("", asli or "")
     for a, t in istilah_relevan(asli, ist, 40):
         t = (t or "").strip()
+        if istilah_label(a, t) and istilah_cocok(a, asli) and not istilah_dipaksa(a, t, asli, kind):
+            pd = padanan_istilah(a)
+            if not pd:
+                continue
+            t = pd[0]
         if len(a.strip()) >= 2 and t and t.lower() not in lo:
             return a
     return None
+
+
+_RE_TAG_VIS = re.compile(r"\[[^\]\n]*\]|" + tag_sudut(r"[^<>\n]*") + r"|\\[A-Za-z]+\[[^\]]*\]")
 
 
 def hasil_mesin_layak(asli, tl, sumber):
@@ -497,7 +552,10 @@ def hasil_mesin_layak(asli, tl, sumber):
     t = (tl or "").strip()
     if not t or (t == asli.strip() and HURUF.search(asli)):
         return False
-    if sumber in ("Jepang", "Korea", "Mandarin") and (JP.search(t) or HANGUL.search(t)):
+    # huruf di dalam tag game ([nm t="翔太"], <ruby=…>) bukan sisa terjemahan: dulu dialog KiriKiri bertag nama selalu
+    # ditolak di sini, jadi baris yang ditolak AI tetap bahasa asli walau mesin sudah menerjemahkannya
+    tv = _RE_TAG_VIS.sub("", t)
+    if sumber in ("Jepang", "Korea", "Mandarin") and (JP.search(tv) or HANGUL.search(tv)):
         return False
     return True
 
@@ -590,7 +648,7 @@ def bantu_ai(pr, teks, konteks=None):
     konteks = konteks or {}
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)
-    mt, daftar = lindungi(teks, pola_l)
+    mt, daftar = lindungi_tl(teks, pola_l)
     bhs = nama_tujuan()
     ist = [f"{a} = {t}" for a, t in istilah_relevan(teks, baca_istilah(pr), 20)]
     cerita, tokoh = baca_ringkasan(pr) if pr is not None else ("", [])
@@ -643,7 +701,12 @@ def bantu_ai(pr, teks, konteks=None):
     return {"pilihan": out, "arti": str(j.get("arti") or "").strip()}
 
 
-def isi_dengan_mesin(pr, kind_pendek=False):
+def _bentuk_kode(teks_bertopeng):
+    """Nama variabel/path/kunci: tidak dikirim ke mesin."""
+    return SET.get("saring_pengenal", True) and tampak_pengenal(teks_bertopeng)
+
+
+def isi_dengan_mesin(pr, kind_pendek=False, hanya_asli=None):
     """Mode 'cadangan' (sesudah AI) atau 'campur' (sebelum AI, teks pendek menu/item/skill):
     baris kosong diisi mesin non-AI, ditandai sumber 'mesin' agar mudah dicek di editor. -> jumlah"""
     data = muat_entries(pr)
@@ -653,15 +716,23 @@ def isi_dengan_mesin(pr, kind_pendek=False):
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)
     ist_utuh = baca_istilah(pr)
+    peta_lain = peta_bahasa_lain(es, pola) if bahasa_disaring() else set()
     pilih = []
     for i, e in enumerate(es):
         o = e.get("original") or ""
-        if not o.strip() or (e.get("translation") or "").strip() or e.get("dilewati") or e.get("lain") \
+        if hanya_asli is not None and o not in hanya_asli:
+            continue                                 # hanya kalimat yang ditolak semua model AI
+        tl = (e.get("translation") or "").strip()
+        # baris yang AI salin apa adanya (belum diterjemahkan) juga diisi mesin pada mode cadangan
+        salinan = not kind_pendek and tl and tl == o.strip() and (e.get("salin_ai") or hanya_asli is not None) \
+            and perlu_ulang(e, pola)                 # ditolak AI: teks asli sempat dipakai sementara
+        if not o.strip() or (tl and not salinan) or e.get("dilewati") or e.get("lain") \
                 or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
-                or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
+                or istilah_tetap_utuh(o, ist_utuh) or i in peta_lain or _bentuk_kode(lindungi(o, pola_l)[0]):
             continue
-        if kind_pendek and not (e.get("kind") in ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
-                                and _vis_len(o) <= 24 and "\n" not in o.strip()):
+        if kind_pendek and (pesan_tempur_mv(e) or not pendek_untuk_mesin(e) or not (
+                e.get("kind") in ("database", "sistem", "nama", "ui", "menu", "tabel", "tombol")
+                and _vis_len(o) <= 24 and "\n" not in o.strip())):
             continue
         pilih.append(i)
     if not pilih:
@@ -675,12 +746,8 @@ def isi_dengan_mesin(pr, kind_pendek=False):
     # kalimat yang dipecah ke beberapa entri berurutan (tanpa kode game) dikirim sebagai satu kalimat, lalu dibagi
     # lagi sebanding panjang tiap bagian aslinya
     lanjut = peta_lanjut(es, pr.engine) if not kind_pendek else set()
-    unit, grup = [], []
-    for i in pilih:                                  # semua baris terpilih, yang bersambung dijadikan satu kelompok
-        if grup and i == grup[-1][-1] + 1 and i in lanjut:
-            grup[-1].append(i)
-        else:
-            grup.append([i])
+    unit = []
+    grup = kelompok_lanjut(pilih, lanjut)            # semua baris terpilih, yang bersambung dijadikan satu kelompok
     for g in grup:
         if len(g) > 1 and all(not lindungi(es[i]["original"], pola_l)[1] and "\n" not in es[i]["original"].strip()
                               for i in g):
@@ -713,9 +780,13 @@ def isi_dengan_mesin(pr, kind_pendek=False):
                 if not bag:
                     tolak += len(u)
                     continue
+                if kind_pendek and not all(_muat_kotak(es[i], b) for i, b in zip(u, bag)):
+                    tolak += len(u)
+                    continue
                 for i, b in zip(u, bag):
                     es[i]["translation"] = b
                     es[i]["sumber"] = "mesin"
+                    es[i].pop("salin_ai", None)
                     n += 1
             if bar:
                 bar.tambah(ok=sum(len(u) for u in us))
@@ -749,19 +820,22 @@ def kembar_dengan_mesin(pr):
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)
     ist_utuh = baca_istilah(pr)
+    peta_lain = peta_bahasa_lain(es, pola) if bahasa_disaring() else set()
     kel = {}
     for i, e in enumerate(es):
         o = e.get("original") or ""
         if not o.strip() or (e.get("translation") or "").strip() or e.get("dilewati") or e.get("lain") \
                 or e.get("tanda") == "kunci" or (e.get("dirujuk") and e.get("boleh") is not True) or bukan_teks(o) \
-                or "\n" in o.strip() or istilah_tetap_utuh(o, ist_utuh) or bukan_bahasa_sumber(lindungi(o, pola_l)[0]):
+                or "\n" in o.strip() or istilah_tetap_utuh(o, ist_utuh) or i in peta_lain or _bentuk_kode(lindungi(o, pola_l)[0]):
             continue
         kd = e.get("kind")
-        if kd in JENIS_PENDEK and _vis_len(o) <= KEMBAR_PENDEK_MENU:
+        if pesan_tempur_mv(e):           # pesan pertempuran butuh konteks (ditempel ke nama): dikerjakan AI
+            continue
+        if kd in JENIS_PENDEK and _vis_len(o) <= KEMBAR_PENDEK_MENU and pendek_untuk_mesin(e):
             jenis = "menu"
-        elif kd in ("dialog", "pilihan") and _vis_len(o) <= KEMBAR_PENDEK_DIALOG:
-            jenis = "dialog"
         else:
+            # dialog/pilihan tidak lagi dibuat draf mesin: tanpa konteks & pembicara hasilnya kaku dan kata gantinya
+            # bertabrakan dengan baris sekitarnya; AI sendiri sudah menerjemahkan kalimat kembar sekali lalu menyalinnya
             continue
         mt = lindungi(o, pola_l)[0]
         if not HURUF.search(re.sub(r"\{\d+\}", "", mt)):
@@ -799,7 +873,7 @@ def kembar_dengan_mesin(pr):
                     if (x.get("translation") or "").strip():
                         continue
                     tl = t if i == w else sesuaikan_akhir(t, x["original"], es[w]["original"])[0]
-                    if not tag_sama(x["original"], tl, pola):
+                    if not tag_sama(x["original"], tl, pola) or not _muat_kotak(x, tl):
                         continue
                     x["translation"], x["sumber"] = tl, "mesin"
                     if jenis == "dialog":
@@ -917,8 +991,29 @@ def _batch_cek(job):
 BATCH_MODEL = ["gemini-batch"]
 
 
+HEMAT_GELOMBANG = 4          # mode hemat: cerita dikirim ke Batch dalam 4 gelombang agar tiap bagian membawa terjemahan bagian sebelumnya
+
+
+def gelombang_hemat(entries, batches, n=HEMAT_GELOMBANG):
+    """Pilih batch untuk satu kiriman Gemini Batch tanpa kehilangan konteks: batch yang baris sebelumnya sudah
+    diterjemahkan (atau awal file) selalu ikut, selebihnya hanya tiap ke-n batch berurutan (awal rantai). Kiriman
+    berikutnya dibuat sesudah hasil ini diambil, jadi KONTEKS SEBELUMNYA & kata ganti tokoh sudah berisi terjemahan,
+    seperti alur biasa. Seluruh cerita selesai dalam kira-kira n kiriman."""
+    pilih, jeda = [], n
+    for b in batches:
+        p = b[0] - 1
+        siap = p < 0 or entries[p].get("file") != entries[b[0]].get("file") or bool((entries[p].get("translation") or "").strip())
+        if siap or jeda >= n - 1:
+            pilih.append(b)
+            jeda = 0
+        else:
+            jeda += 1
+    return pilih
+
+
 def batch_langkah(pr, paket, sistem, terapkan):
-    """Satu langkah mode hemat. -> "kirim" (job baru dikirim) | "tunggu" | "lanjut" (hasil diterapkan, sisa dikerjakan biasa)."""
+    """Satu langkah mode hemat. -> "kirim" (job baru dikirim) | "tunggu" | "diambil" (hasil job sebelumnya diterapkan)
+    | "lanjut" (tidak ada yang dikirim: sisa dikerjakan biasa)."""
     f = file_batch(pr)
     job = None
     if os.path.exists(f):
@@ -940,7 +1035,7 @@ def batch_langkah(pr, paket, sistem, terapkan):
             BATCH_MODEL[0] = job.get("model") or "gemini-batch"     # dicatat per baris (statistik mutu model)
             n = terapkan([(pk, hasil.get(f"p{k}", "")) for k, pk in enumerate(job["paket"])])
             print(f"Mode hemat: hasil batch diambil, {n} teks diterjemahkan.")
-            return "lanjut"
+            return "diambil"
     if len(paket) <= BATCH_SISA_BIASA:
         return "lanjut"
     try:
@@ -1227,10 +1322,131 @@ def impor_tmx(path):
         simpan_json(file_kamus_global(), g)
     return n
 
+# Istilah 'tetap seperti aslinya' ('X = =') punya dua jenis kunci:
+#   penuh = selalu ditulis persis (nama tokoh/pembicara), di mana pun;
+#   label = hanya teks sistem (menu, perintah, nama item) dan sebutan menu dalam kalimat ('pilih [Escape]') yang tetap
+#           asli; di dialog/monolog kata itu diterjemahkan sesuai konteks, memakai padanan bila ada.
+# Format istilah.txt (lama tetap berlaku):  'X = ='  |  'X = = [penuh]'  |  'X = = [label]'  |  'X = = | kabur/lari'
+# Istilah yang diterjemahkan juga bisa dikunci: 'X = Y [penuh]' (= 'X = Y', Y dipakai di mana pun) dan 'X = Y [label]'
+# (Y dipakai di menu, perintah, nama item; di dialog boleh disesuaikan konteks).
+ISTILAH_INFO = {}             # asli -> {"jenis": "penuh"|"label"|None (otomatis), "padanan": [..]}
+NAMA_KUNCI_PENUH = set()      # nama tokoh/pembicara/aktor (otomatis jadi kunci penuh)
+KIND_KALIMAT = ("dialog", "pilihan")
+_RE_KUNCI_JENIS = re.compile(r"\[(penuh|label)\]", re.I)
+
+
+def urai_istilah_tetap(t):
+    """Bagian kanan baris istilah yang diawali '=' -> (jenis|None, [padanan]) atau None bila bukan istilah tetap."""
+    t = t.strip()
+    if not t.startswith("="):
+        return None
+    sisa = t[1:].strip()
+    m = _RE_KUNCI_JENIS.search(sisa)
+    jenis = m.group(1).lower() if m else None
+    sisa = _RE_KUNCI_JENIS.sub("", sisa).strip()
+    if sisa and not sisa.startswith("|"):
+        return None                       # '= sesuatu' bukan format istilah tetap
+    padanan = [x.strip() for x in sisa.lstrip("|").split("/") if x.strip()]
+    if padanan and not jenis:
+        jenis = "label"                   # punya padanan untuk kalimat = kunci label
+    return jenis, padanan
+
+
+_RE_KUNCI_AKHIR = re.compile(r"\s*\[(penuh|label)\]\s*$", re.I)
+
+
+def pisah_kunci(t):
+    """'Pahlawan [label]' -> ('Pahlawan', 'label'); tanpa penanda (atau istilah tetap '= ...') -> (t, "")."""
+    m = None if t.lstrip().startswith("=") else _RE_KUNCI_AKHIR.search(t)
+    return (t[:m.start()].strip(), m.group(1).lower()) if m and t[:m.start()].strip() else (t, "")
+
+
+def file_nama_kunci(pr):
+    return os.path.join(pr.kerja, "nama_kunci_penuh.json")
+
+
+def catat_nama_kunci(pr, entries, tokoh=()):
+    """Nama pembicara, nama aktor database, dan tokoh ringkasan -> kunci penuh otomatis (disimpan untuk editor/cek)."""
+    nama = {(e.get("pembicara") or "").strip() for e in entries if e.get("kind") in KIND_KALIMAT} - {""}
+    for e in entries:
+        if re.search(r"(^|/)actors?(\.json)?$", os.path.splitext(e.get("file") or "")[0], re.I) \
+                and re.search(r"(^|/)@?(name|nickname)$", e.get("path") or ""):
+            nama.add(e["original"].strip())
+    for t in tokoh or ():
+        for x in t[:2]:
+            if x and x != "=":
+                nama.add(str(x).strip())
+    nama = {n for n in nama if n and len(n) <= 40}
+    NAMA_KUNCI_PENUH.clear()
+    NAMA_KUNCI_PENUH.update(nama)
+    try:
+        simpan_json(file_nama_kunci(pr), sorted(nama))
+    except Exception:
+        pass
+    return nama
+
+
+def jenis_istilah(a):
+    """'penuh' | 'label' untuk istilah tetap; pilihan di istilah.txt menang, selain itu nama tokoh = penuh."""
+    info = ISTILAH_INFO.get(a) or {}
+    if info.get("jenis"):
+        return info["jenis"]
+    if a in NAMA_KUNCI_PENUH:
+        return "penuh"
+    if not re.search(r"[A-Za-z]", a):
+        return "penuh"                    # istilah Jepang/Han tetap (jarang): tetap dikunci penuh seperti dulu
+    return "label"
+
+
+_RE_SEBUT_BUKA = r"[\[【「『\"“'‘<(（《]"
+_RE_SEBUT_TUTUP = r"[\]】」』\"”'’>)）》]"
+
+
+def disebut_sebagai_label(a, teks):
+    """'Escape' disebut sebagai nama menu/perintah di dalam kalimat: dalam kurung/kutip ('pilih [Escape]')."""
+    r = pola_istilah(a)
+    for m in r.finditer(teks):
+        kiri, kanan = teks[:m.start()].rstrip(), teks[m.end():].lstrip()
+        if kiri and kanan and re.search(_RE_SEBUT_BUKA + "$", kiri) and re.match(_RE_SEBUT_TUTUP, kanan):
+            return True
+    return False
+
+
+def istilah_dipaksa(a, t, teks, kind=None):
+    """Apakah istilah a wajib ditulis t pada terjemahan teks ini. Istilah biasa (X = Y) dan kunci penuh: selalu.
+    Kunci label: di teks sistem/menu selalu; di dialog hanya bila disebut sebagai menu/perintah."""
+    if not istilah_cocok(a, teks):
+        return False
+    if not istilah_label(a, t) or kind not in KIND_KALIMAT:
+        return True
+    return disebut_sebagai_label(a, teks)
+
+
+def istilah_label(a, t):
+    """Kunci label: istilah tetap (t == a) menurut jenis_istilah, istilah terjemahan hanya bila kamu memilihnya."""
+    if t != a:
+        return (ISTILAH_INFO.get(a) or {}).get("jenis") == "label"
+    return jenis_istilah(a) == "label"
+
+
+def padanan_istilah(a):
+    return list((ISTILAH_INFO.get(a) or {}).get("padanan") or [])
+
+
 def baca_istilah(pr):
-    """istilah.txt: satu baris 'asli = terjemahan'. Baris berawalan # diabaikan. Istilah panjang diperiksa lebih dulu."""
+    """istilah.txt: satu baris 'asli = terjemahan'. Baris berawalan # diabaikan. Istilah panjang diperiksa lebih dulu.
+    'X = =' (boleh dengan [penuh]/[label] dan '| padanan/lain') = dibiarkan seperti aslinya; jenis kuncinya dicatat
+    di ISTILAH_INFO."""
     hasil = []
     p = file_istilah(pr)
+    ISTILAH_INFO.clear()
+    try:
+        fn = file_nama_kunci(pr)
+        if os.path.exists(fn):
+            NAMA_KUNCI_PENUH.clear()
+            NAMA_KUNCI_PENUH.update(baca_json(fn) or [])
+    except Exception:
+        pass
     if not os.path.exists(p):
         return hasil
     with open(p, encoding="utf-8-sig") as f:
@@ -1240,8 +1456,14 @@ def baca_istilah(pr):
                 continue
             a, t = b.split("=", 1)
             a, t = a.strip(), t.strip()
-            if t == "=":
+            tetap = urai_istilah_tetap(t)
+            if tetap is not None:
+                ISTILAH_INFO[a] = {"jenis": tetap[0], "padanan": tetap[1]}
                 t = a                  # 'Alice = =' -> nama dibiarkan persis seperti aslinya
+            else:
+                t, jenis = pisah_kunci(t)
+                if jenis:
+                    ISTILAH_INFO[a] = {"jenis": jenis, "padanan": []}
             if a and t:
                 hasil.append((a, t))
     hasil.sort(key=lambda x: -len(x[0]))
@@ -1254,17 +1476,80 @@ _RE_ISTILAH = {}
 def istilah_cocok(a, teks):
     """Poin 10. Istilah Latin dicocokkan per kata utuh ('Ken' tidak cocok di 'Kenji'); istilah Jepang 1 huruf
     (剣, 炎) dilewati karena muncul di mana-mana."""
-    a = (a or "").strip()
-    if not a or (len(a) == 1 and JP.search(a)):
+    d = _ISTILAH_KECIL.get(a)
+    if d is None:
+        x = (a or "").strip()
+        kecil = x.lower()
+        d = _ISTILAH_KECIL[a] = (x if x and not (len(x) == 1 and JP.search(x)) else "", kecil if _huruf_ascii_saja(x) else "")
+    if not d[0]:
         return False
-    r = _RE_ISTILAH.get(a)
+    if d[1]:                              # hampir semua istilah tidak ada di kalimat ini: cukup dicari sebagai potongan huruf kecil
+        k = teks_kecil(teks)
+        if k is not None and d[1] not in k:
+            return False
+    return pola_istilah(d[0]).search(teks) is not None
+
+
+_ISTILAH_KECIL = {}                       # istilah -> (rapi atau "" bila dilewati, huruf kecilnya atau "" bila tak bisa disaring)
+
+
+def _huruf_ascii_saja(x):
+    """Huruf besar/kecilnya hanya A-Z (Jepang, Korea, angka tidak punya huruf besar): pembandingan huruf kecil sama dengan re.I."""
+    y = re.sub(r"[ -~]", "", x)
+    return y.lower() == y.upper()
+
+
+_INDEKS_ISTILAH = {}                      # id daftar -> (salinan daftar, {2 huruf pertama: [nomor]}, [nomor yang selalu diperiksa])
+
+
+def istilah_mungkin(daftar, teks):
+    """Bagian daftar [(asli, terjemahan)] yang aslinya mungkin ada di teks, urutannya tetap. Cek mutu ribuan baris dengan ratusan
+    istilah (nama item/skill) dulu mencari setiap istilah di setiap baris."""
+    if not daftar or len(daftar) < 12:
+        return daftar or ()
+    k = teks_kecil(teks)
+    if k is None:
+        return daftar
+    ix = _INDEKS_ISTILAH.get(id(daftar))
+    if ix is None or ix[0] != daftar:
+        dua, selalu = {}, []
+        for i, (a, _t) in enumerate(daftar):
+            x = (a or "").strip()
+            if len(x) < 2 or not _huruf_ascii_saja(x):
+                selalu.append(i)
+            else:
+                dua.setdefault(x.lower()[:2], []).append((i, x.lower()))
+        if len(_INDEKS_ISTILAH) > 6:
+            _INDEKS_ISTILAH.clear()
+        ix = _INDEKS_ISTILAH[id(daftar)] = (list(daftar), dua, selalu)
+    dua, kena = ix[1], list(ix[2])
+    for h in {k[i:i + 2] for i in range(len(k) - 1)}:
+        for i, x in dua.get(h, ()):
+            if x in k:
+                kena.append(i)
+    kena.sort()
+    return [daftar[i] for i in kena]
+
+
+def pola_istilah(a, kurung=False):
+    """Regex satu istilah. Istilah Latin berhuruf besar di depan (nama, item, skill: 'Escape', 'Attack') hanya cocok
+    bila ditulis berhuruf besar juga ('Escape'/'ESCAPE'), bukan kata biasa di tengah kalimat ('wanted to escape'):
+    dulu dicocokkan tanpa memedulikan huruf besar, jadi kata biasa ikut dipaksa 'tetap seperti aslinya' atau diganti
+    terjemahan istilah. kurung=True: '{'/'}' juga dianggap batas (token mesin)."""
+    k = (a, kurung)
+    r = _RE_ISTILAH.get(k)
     if r is None:
         if re.search(r"[A-Za-z0-9]", a):
-            r = re.compile(r"(?<![A-Za-z0-9])" + re.escape(a) + r"(?![A-Za-z0-9])", re.I)
+            kiri, kanan = ("(?<![A-Za-z0-9{])", "(?![A-Za-z0-9}])") if kurung else ("(?<![A-Za-z0-9])", "(?![A-Za-z0-9])")
+            if re.match(r"[A-Z]", a) and not a.isupper():
+                inti = "(?:" + re.escape(a[0]) + "(?i:" + re.escape(a[1:]) + ")|" + re.escape(a.upper()) + ")"
+                r = re.compile(kiri + inti + kanan)
+            else:
+                r = re.compile(kiri + re.escape(a) + kanan, re.I)
         else:
             r = re.compile(re.escape(a), re.I)
-        _RE_ISTILAH[a] = r
-    return r.search(teks) is not None
+        _RE_ISTILAH[k] = r
+    return r
 
 
 _AC_CACHE = {}
@@ -1311,12 +1596,28 @@ def adalah_nama_db(e):
     return e.get("kind") == "database" and re.search(r"/(@name|name)$", e.get("path", "")) is not None
 
 
+_RE_ROMAJI = re.compile(r"(?:(?:[kgsztdnhbpmrfjw]|sh|ch|ts|ky|gy|ny|hy|by|py|my|ry|j|y)?[aiueo]|n(?![aiueoy])|"
+                        r"[kstp](?=[kstpc]))+")
+_RE_KHAS_JP = re.compile(r"ou|uu|ii|sh|ch|ts|ky|ry|ny|kk|tt|pp|ss|zu|ji|(?:ke|ki|ko|chi|shi|tsu|ji)$")
+
+
+def romaji_saja(asli, tl, aktor=False):
+    """True bila nama benda/tempat berhuruf kanji 'diterjemahkan' hanya dengan dibaca Romaji (提灯 -> Chouchin,
+    光苔 -> Hikarigoke). Nama tokoh (aktor) memang Romaji, jadi tidak dihitung."""
+    if aktor or not re.search(r"[\u4e00-\u9fff]", asli or ""):
+        return False
+    w = (tl or "").strip().lower()
+    return (re.fullmatch(r"[a-z\-]{4,20}", w) is not None and _RE_ROMAJI.fullmatch(w.replace("-", "")) is not None
+            and _RE_KHAS_JP.search(w) is not None)
+
+
 def istilah_dari_db(pr, entries):
     """Nama item/skill/dll yang sudah diterjemahkan -> istilah wajib otomatis (dialog memakai nama yang sama)."""
-    pasang = {}
+    pasang, nama_aktor = {}, {}
     for e in entries:
         if not adalah_nama_db(e):
             continue
+        nama_aktor[e["original"].strip()] = bool(re.search(r"(?i)actors?|enem|tokoh|chara", e.get("file", "") + e.get("path", "")))
         o, t = e["original"].strip(), (e.get("translation") or "").strip()
         if not t or t == o or not (2 <= len(o) <= 40) or "\n" in o or "\n" in t:
             continue
@@ -1327,7 +1628,10 @@ def istilah_dari_db(pr, entries):
         for b in _baca(f, encoding="utf-8").splitlines():
             if "=" in b and not b.lstrip().startswith("#"):
                 ada.add(b.split("=", 1)[0].strip())
-    baru = [f"{o} = {next(iter(ts))}" for o, ts in pasang.items() if len(ts) == 1 and o not in ada]
+    # tebakan yang jelas keliru tidak dikunci (dulu model lemah mengunci ゲンじい = Genji, 提灯 = Chouchin di semua dialog):
+    # sebutan yang dilebur ke nama, atau benda/tempat berhuruf kanji yang hanya dibaca Romaji
+    baru = [f"{o} = {t}" for o, ts in pasang.items() if len(ts) == 1 and o not in ada
+            for t in ts if ejaan_nama_wajar(o, t) and not romaji_saja(o, t, nama_aktor.get(o, False))]
     if baru:
         with open(f, "a", encoding="utf-8") as fh:
             if not ada and not os.path.exists(f):
@@ -1345,27 +1649,44 @@ def perlu_ulang(e, pola):
             or e.get("tanda") == "kunci":
         return False
     vo = pola.sub("", e["original"])
-    if e.get("file", "").lower().endswith(".ks") and re.match(r"^\s*(?:\[|@)", e["original"]) and not re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", vo):
-        return False
+    o_ks = re.sub(r"^\s*(?:\[[\"'“”‘’「」『』]\]\s*)+", "", e["original"])     # tag kutip ["] di depan dialog bukan perintah
+    if e.get("file", "").lower().endswith(".ks") and re.match(r"^\s*(?:\[|@)", o_ks) and not re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", vo):
+        # [nm t="..."]「…」: tag pembicara di depan dialog, bukan perintah. Dulu seluruh baris dianggap perintah, jadi
+        # dialog KiriKiri yang ditolak AI tidak pernah diisi mesin dan tetap bahasa asli
+        sisa = re.sub(r"\[[^\]]*\]|^\s*@.*$", "", vo, flags=re.M)
+        if not (JP.search(sisa) or AKSARA_LAIN.search(sisa)):
+            return False
     if JP.search(vo) or AKSARA_LAIN.search(vo):
         return True              # Jepang/Han, Hangul, Kiril, Thai, dsb.: kalau sama dengan asli berarti belum diterjemahkan
+    if re.search(r"%\d", e["original"]) and re.search(r"[A-Za-z]{3,}", re.sub(r"%\d", " ", vo)):
+        return True              # pesan berpola ("Obtained %1!", "%1 wins!"): kalimat walau hanya satu kata
     return len(re.findall(r"[A-Za-z]{2,}", vo)) >= 2 and len(re.findall(r"[A-Za-z]", vo)) >= 8
 
 
 MESIN_SJIS = {"RM2K", "NSCRIPTER", "BGI", "WILLPLUS", "CATSYSTEM2", "YURIS", "FVP", "CIRCUS", "SILKY", "QLIE", "MAJIRO",
               "SOFTPAL", "AGE", "ESCUDE", "ITUFURU", "ENTIS", "NEXAS", "HEXENHAUS", "WOLF"}
 RE_KODE_RUSAK = re.compile(r"\\\s+[A-Za-z]{1,2}\s*\[|[\\￥¥]\s*[A-Za-z]{1,2}\s+\[|(?<![\\A-Za-z])[CINVPG]\[\d+\]|[￥¥][A-Za-z]{1,2}\[|＼[A-Za-z]{1,2}\[")
-_PASANG_TAG = (re.compile(r"(?i)<\s*(b|i|u|s|color|size|font|ruby|em|strong)\b[^>]*>"), re.compile(r"(?i)<\s*/\s*(b|i|u|s|color|size|font|ruby|em|strong)\s*>"),
-               re.compile(r"(?i)\{\s*(b|i|u|s|color|size|font|a|alpha|k)\b[^}]*\}"), re.compile(r"(?i)\{\s*/\s*(b|i|u|s|color|size|font|a|alpha|k)\s*\}"),
-               re.compile(r"(?i)\[\s*(b|i|u|s|color|size|font|ruby)\b[^\]]*\]"), re.compile(r"(?i)\[\s*/\s*(b|i|u|s|color|size|font|ruby)\s*\]"))
+# tag satu huruf hanya bila bentuknya memang tag (<i>, {a=..}): "<<I would love..>>" dan "[I think so]" itu kalimat
+def _tag_gaya(pendek, panjang):
+    return rf"\s*((?:{pendek})(?=\s*/?\s*[>}}\]]|\s*[=#]|\s+[\w-]+\s*=)|(?:{panjang})\b)"
+
+
+_PASANG_TAG = (re.compile("(?i)" + tag_sudut(_tag_gaya("b|i|u|s|em|strong", "color|size|font|ruby") + "[^<>]*")),
+               re.compile(r"(?i)<\s*/\s*(b|i|u|s|color|size|font|ruby|em|strong)\s*>"),
+               re.compile(r"(?i)\{" + _tag_gaya("b|i|u|s|a|k", "color|size|font|alpha") + r"[^}]*\}"),
+               re.compile(r"(?i)\{\s*/\s*(b|i|u|s|color|size|font|a|alpha|k)\s*\}"),
+               re.compile(r"(?i)\[" + _tag_gaya("b|i|u|s", "color|size|font|ruby") + r"[^\]]*\]"),
+               re.compile(r"(?i)\[\s*/\s*(b|i|u|s|color|size|font|ruby)\s*\]"))
 
 
 def _imbang_tag(x):
     """Selisih tag buka/tutup per jenis (<b></b>, {i}{/i}, [color][/color])."""
     hasil = Counter()
+    if "<" not in x and "{" not in x and "[" not in x:
+        return {}
     for i in range(0, len(_PASANG_TAG), 2):
         for m in _PASANG_TAG[i].finditer(x):
-            hasil[(i, m.group(1).lower())] += 1
+            hasil[(i, m.group(m.lastindex).lower())] += 1
         for m in _PASANG_TAG[i + 1].finditer(x):
             hasil[(i, m.group(1).lower())] -= 1
     return {k: v for k, v in hasil.items() if v}
@@ -1388,7 +1709,16 @@ def cek_ketat(o, t, sjis=False):
     return f
 
 
+MUTU_TETAP = ("kode", "kode_rusak", "tag_timpang")      # bisa merusak game: tetap dilaporkan walau ditandai 'Sudah oke'
+
+
 def cek_mutu(e, istilah, pola, sjis=False):
+    """Peringatan mutu satu baris. Baris bertanda 'Sudah oke' (kamu periksa sendiri) hanya melaporkan kode yang rusak."""
+    f = _cek_mutu_isi(e, istilah, pola, sjis)
+    return [k for k in f if k in MUTU_TETAP] if f and e.get("tanda") == "ok" else f
+
+
+def _cek_mutu_isi(e, istilah, pola, sjis=False):
     """Daftar peringatan mutu (tidak memblokir Inject). Kode: jepang, pendek, panjang, terpotong, sisa_ai, kode_rusak,
     tag_timpang, sjis (huruf hilang di engine Shift-JIS), istilah:<asli>."""
     o, t = e["original"], e["translation"]
@@ -1398,7 +1728,7 @@ def cek_mutu(e, istilah, pola, sjis=False):
         return []
     f = []
     vo, vt = _terlihat(o, pola), _terlihat(t, pola)
-    if JP.search(vt):
+    if JP.search(vt) and not jp_asing_utuh(vo, vt):
         f.append("jepang")
     if JP.search(vo):
         if len(vo) >= 8 and len(vt) < 0.5 * len(vo):
@@ -1418,14 +1748,17 @@ def cek_mutu(e, istilah, pola, sjis=False):
             pass
     if len(vo) >= 15 and vt and vo[-1] in PUNK_AKHIR and (vt[-1].isalnum() or vt[-1] == ","):
         f.append("terpotong")
-    if ((re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", t) and not re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", o))
-            or re.search(r"^\s*\d+\s*\|", t, re.M)
+    io, it = _inti_teks(o), None
+    if (("<" in t and re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", t) and not re.search(r"(?i)<\s*/?\s*br\s*/?\s*>", o))
+            or ("|" in t and re.search(r"^\s*\d+\s*\|", t, re.M))
             or ("|" in t and "|" not in o)                     # salinan format baris AI: 'nama | asli | terjemahan'
-            or (len(_inti_teks(o)) >= 12 and not JP.search(o) and _inti_teks(o) in _inti_teks(t)
-                and len(_inti_teks(t)) > len(_inti_teks(o)) * 1.3)      # teks asli ikut tersalin di terjemahan
+            or (len(io) >= 12 and not JP.search(o) and io in (it := _inti_teks(t))
+                and len(it) > len(io) * 1.3)      # teks asli ikut tersalin di terjemahan
             or re.match(r"(?i)\s*(berikut|terjemahan\s*:|translation\s*:|here is)", t)
-            or (re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
+            or ("{" in t and re.search(r"\{\d+\}", t) and not re.search(r"\{\d+\}", o))):
         f.append("sisa_ai")
+    if penolakan_ai(t, o) and e.get("sumber") not in ("manual", "mesin"):
+        f.append("tolak")                                      # AI menolak & menulis alasannya sebagai terjemahan
     f += cek_ketat(o, t, sjis or bool(e.get("maks_byte")))
     so, st = pola.sub(" ", o), pola.sub(" ", t)                 # _terlihat membuang spasi: deteksi bahasa perlu spasi
     if tujuan_en():
@@ -1433,9 +1766,16 @@ def cek_mutu(e, istilah, pola, sjis=False):
             f.append("inggris")
     elif terlihat_inggris(st) and not (terlihat_inggris(so) and not JP.search(so) and perlu_ulang(e, pola) is False):
         f.append("inggris")
+    if pesan_tempur_mv(e) == "tempel" and re.match(r"\s*[A-ZÀ-Ý]", t):
+        f.append("pesan_tempel")
+    if e.get("sumber") == "mesin" and e.get("kind") in KIND_KALIMAT and any(
+            tr == a and istilah_cocok(a, o) and not istilah_dipaksa(a, tr, o, e.get("kind")) and not padanan_istilah(a)
+            for a, tr in istilah_mungkin(istilah, o)):
+        f.append("istilah_label")
     n = 0
-    for a, tr in istilah:
-        if istilah_cocok(a, o) and tr.strip() and not istilah_cocok(tr, t) and tr.strip().lower() not in t.lower():
+    for a, tr in istilah_mungkin(istilah, o):
+        if tr.strip() and istilah_dipaksa(a, tr, o, e.get("kind")) and not istilah_cocok(tr, t) \
+                and tr.strip().lower() not in t.lower():
             f.append("istilah:" + a)
             n += 1
             if n >= 3:
@@ -1458,6 +1798,8 @@ def ringkas_mutu(entries, istilah, pola, sjis=False):
         k = cek_mutu(e, istilah, pola, sjis)
         if k:
             hasil[i] = k
+    for i in baris_bergeser(entries):
+        hasil.setdefault(i, []).append("geser")
     return hasil
 
 
@@ -1476,13 +1818,27 @@ def istilah_kosong(pr):
     return out
 
 
+def _file_istilah_dicoba(pr):
+    return os.path.join(pr.kerja, "istilah_dicoba.json")
+
+
+def istilah_belum_dicoba(pr):
+    """Istilah kosong yang belum pernah dijawab AI. Yang sudah dijawab tetapi tetap kosong (AI menyalin aslinya, kode
+    rusak) tidak dikirim lagi setiap kali Lanjutkan; tombol di Istilah wajib tetap mencobanya."""
+    try:
+        dicoba = set(baca_json(_file_istilah_dicoba(pr))) if os.path.exists(_file_istilah_dicoba(pr)) else set()
+    except Exception:
+        dicoba = set()
+    return [x for x in istilah_kosong(pr) if x not in dicoba]
+
+
 def terjemahkan_istilah_kosong(pr, pola, cerita=""):
     """Isi istilah yang masih kosong dengan AI, memakai ringkasan cerita & tokoh sebagai konteks (siapa tokoh perempuan,
     apa sebuah item), lalu tulis ke istilah.txt (baris lain tidak diubah). -> jumlah yang terisi."""
     kosong = istilah_kosong(pr)
     if not kosong:
         return 0
-    isi = {}
+    isi, dijawab = {}, []
     for mulai in range(0, len(kosong), 80):
         bagian = kosong[mulai:mulai + 80]
         ids = {n + 1: o for n, o in enumerate(bagian)}
@@ -1501,6 +1857,14 @@ def terjemahkan_istilah_kosong(pr, pola, cerita=""):
             tl = tl.strip()
             if tl == "=" or (tl and tl != ids[n].strip() and tag_sama(ids[n], tl, pola)):
                 isi[ids[n]] = tl
+        dijawab += bagian
+    gagal = [x for x in dijawab if x not in isi]
+    if gagal:
+        try:
+            lama = baca_json(_file_istilah_dicoba(pr)) if os.path.exists(_file_istilah_dicoba(pr)) else []
+            simpan_json(_file_istilah_dicoba(pr), sorted(set(lama) | set(gagal)))
+        except Exception:
+            catat_galat_diam()
     if not isi:
         return 0
     p = file_istilah(pr)
@@ -1529,9 +1893,15 @@ def siapkan_istilah_ringkasan(pr):
     bahasa = bahasa_efektif(es)
     if bahasa == bahasa_tujuan():
         return []                                      # bahasa asal = tujuan (cukup dipoles): tidak ada istilah/ringkasan
+    try:
+        bersihkan_ringkasan_tolak(pr)
+    except Exception:
+        catat_galat_diam()
     ada_ring = os.path.exists(file_ringkas(pr))
-    if ada_ring and os.path.exists(file_istilah(pr)) and baca_istilah(pr) and not istilah_kosong(pr):
-        print("Ringkasan cerita & istilah wajib sudah lengkap: langsung menerjemahkan.")
+    if ada_ring and os.path.exists(file_istilah(pr)) and baca_istilah(pr) and not istilah_belum_dicoba(pr):
+        n_k = len(istilah_kosong(pr))
+        print("Ringkasan cerita & istilah wajib sudah lengkap: langsung menerjemahkan." if not n_k else
+              f"Ringkasan & istilah sudah dibuat: langsung menerjemahkan ({n_k} istilah tidak terisi AI; isi sendiri di Istilah wajib).")
         return ["ringkasan & istilah sudah lengkap, dilewati"]
     hasil = []
     n_usul, _ = usulkan_istilah(pr, es, pola, pakai_ai=False)
@@ -1545,7 +1915,7 @@ def siapkan_istilah_ringkasan(pr):
             hasil.append("ringkasan cerita & tokoh dibuat")
     elif ada_ring:
         hasil.append("ringkasan sudah ada, dipakai")
-    if istilah_kosong(pr):
+    if istilah_belum_dicoba(pr):
         siapkan_kolam()
         cerita, _tokoh = baca_ringkasan(pr)
         n = terjemahkan_istilah_kosong(pr, pola, "" if (cerita or "").strip() == "CERITA: -" else cerita)

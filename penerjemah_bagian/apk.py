@@ -19,17 +19,54 @@ MESIN_LAIN = [("libUE4.so", "Unreal Engine"), ("libUnreal.so", "Unreal Engine"),
 
 def apk_wadah(path):
     """-> [(nama_dalam, ZipFile, jenis)] semua APK/OBB di dalam berkas (APK tunggal atau bundel pecahan)."""
-    z = zipfile.ZipFile(path)
+    z = _zip_nama_android(zipfile.ZipFile(path))
     nama = set(z.namelist())
     if "AndroidManifest.xml" in nama:
-        return [("", z, "apk")]
+        return [("", z, "apk")] + _obb_di_aset("", z)
     out = []
+    ada_pecahan = any(n.lower().startswith("splits/") for n in nama)
     for n in sorted(nama):
         low = n.lower()
         if low.endswith(".apk"):
-            out.append((n, _zip_dalam(z, n), "apk"))
+            if ada_pecahan and low.split("/")[0] in ("standalones", "instant", "system"):
+                continue                               # .apks bundletool: APK utuh untuk Android lama, isinya sama dengan splits/
+            zd = _zip_dalam(z, n)
+            out.append((n, zd, "apk"))
+            out += _obb_di_aset(n, zd)
         elif low.endswith(".obb"):
             out.append((n, None, "obb"))
+    return out
+
+
+_RE_OBB_ASET = re.compile(r"(?i)assets/(main|patch)[\w.]*\.obb(\.png|\.jpg)?$")
+
+
+def _zip_nama_android(z):
+    """Android membaca nama entri sebagai UTF-8 walau alat pembuat APK-nya tidak memasang tanda UTF-8. Python membacanya
+    sebagai cp437, sehingga nama Jepang/beraksen jadi huruf acak dan filenya 'hilang' setelah dikemas ulang."""
+    ubah = False
+    for i in z.infolist():
+        if not i.flag_bits & 0x800 and not i.filename.isascii():
+            try:
+                i.filename = i.filename.encode("cp437").decode("utf-8")
+                ubah = True
+            except UnicodeError:
+                pass
+    if ubah:
+        z.NameToInfo = {i.filename: i for i in z.filelist}
+    return z
+
+
+def _obb_di_aset(wn, z):
+    """Unreal 'Package game data inside APK': seluruh isi OBB ada di assets/main.obb.png (zip di dalam APK).
+    -> [("<apk>!/assets/main.obb.png", ZipFile, "obb")]"""
+    out = []
+    for n in z.namelist():
+        if _RE_OBB_ASET.match(n):
+            try:
+                out.append((wn + "!/" + n, _zip_dalam(z, n), "obb"))
+            except zipfile.BadZipFile:
+                catat_galat_diam()
     return out
 
 
@@ -74,13 +111,14 @@ def _zip_dalam(z_luar, n):
     """Buka zip (APK pecahan / OBB) yang ada di dalam zip lain. STORED: dibaca langsung dari berkas;
     terkompresi & besar: diurai sekali ke folder sementara di _kerja."""
     info = z_luar.getinfo(n)
-    if info.compress_type == 0 and isinstance(z_luar.filename, str):
+    dasar = (z_luar.filename, 0) if isinstance(z_luar.filename, str) else (z_luar.fp.f.name, z_luar.fp.a) if isinstance(z_luar.fp, _Potongan) else None
+    if info.compress_type == 0 and dasar:
         z_luar.fp.seek(info.header_offset)
         h = z_luar.fp.read(30)
         nl, el = struct.unpack("<HH", h[26:30])
-        return zipfile.ZipFile(_Potongan(z_luar.filename, info.header_offset + 30 + nl + el, info.file_size))
+        return _zip_nama_android(zipfile.ZipFile(_Potongan(dasar[0], dasar[1] + info.header_offset + 30 + nl + el, info.file_size)))
     if info.file_size < 64 << 20:
-        return zipfile.ZipFile(io.BytesIO(z_luar.read(n)))
+        return _zip_nama_android(zipfile.ZipFile(io.BytesIO(z_luar.read(n))))
     tmp = os.path.join(KERJA, "_apk_sementara")
     os.makedirs(tmp, exist_ok=True)
     aman = re.sub(r"[^\w.]", "_", os.path.basename(n))
@@ -89,7 +127,7 @@ def _zip_dalam(z_luar, n):
         with z_luar.open(n) as fi, open(p + ".tmp", "wb") as fo:
             shutil.copyfileobj(fi, fo, 1 << 20)
         os.replace(p + ".tmp", p)
-    return zipfile.ZipFile(p)
+    return _zip_nama_android(zipfile.ZipFile(p))
 
 
 def _obb_zip(z_luar, n):
@@ -97,6 +135,24 @@ def _obb_zip(z_luar, n):
         return _zip_dalam(z_luar, n)
     except zipfile.BadZipFile:
         return None
+
+
+class _PckLuar:
+    """Pembaca OBB berupa PCK, dengan antarmuka open() seperti ZipFile (dipakai apk_cek)."""
+    def __init__(self, z, n):
+        self.z, self.n = z, n
+
+    def open(self, _nama):
+        return self.z.open(self.n)
+
+
+def _obb_pck(z_luar, n):
+    """OBB hasil 'APK Expansion' Godot adalah berkas PCK mentah, bukan zip."""
+    try:
+        with z_luar.open(n) as f:
+            return f.read(4) == GD_MAGIC
+    except (KeyError, zipfile.BadZipFile, OSError, zlib.error):
+        return False
 
 
 def apk_cek(path):
@@ -112,8 +168,14 @@ def apk_cek(path):
     semua = []                                      # (nama_wadah, nama_entri, ZipFile)
     for n, z, jenis in wadah:
         if jenis == "obb":
+            if "!/" in n:                           # Unreal: isi OBB ikut di dalam APK (assets/main.obb.png)
+                semua += [(n, x, z) for x in z.namelist()]
+                continue
             hasil["obb"] += 1
             oz = _obb_zip(z_luar, n)
+            if oz is None and _obb_pck(z_luar, n):
+                semua.append((n, "assets/" + os.path.basename(n) + ".pck", _PckLuar(z_luar, n)))
+                continue
             if oz is None:
                 hasil["catatan"].append(f"OBB {os.path.basename(n)} bukan zip (format khusus) -> isinya tidak bisa dibaca.")
                 continue
@@ -166,8 +228,8 @@ def apk_cek(path):
             hasil["alasan"].append("Isi PCK Godot dienkripsi pembuat game: tidak bisa dibaca tanpa kunci.")
         elif ada(r"(^|/)assets/project\.binary$") or ada(r"(^|/)assets/.*\.pck$"):
             hasil["status"] = "bisa"
-            ket.append("Godot: yang bisa diterjemahkan = tabel terjemahan bawaan, teks scene, resource & file dialog. "
-                       "Teks yang ditulis langsung di skrip (.gd/.gdc) tidak ikut.")
+            ket.append("Godot: yang bisa diterjemahkan = tabel terjemahan bawaan, teks scene, resource, file dialog, "
+                       "dan kalimat di skrip (.gd/.gdc yang tidak terenkripsi).")
         else:
             hasil["alasan"].append("Library Godot ada, tetapi data game (project.binary / .pck) tidak ditemukan "
                                    "(mungkin di asset pack terpisah).")
@@ -195,10 +257,9 @@ def apk_cek(path):
     elif ada(r"(^|/)content/paks/[^/]+\.pak$"):
         e = "UNREAL"
         hasil["status"] = "mungkin"
-        ket.append("Unreal Engine: yang diterjemahkan = teks lokalisasi (.locres) di dalam .pak. Hasil berupa patch pak "
-                   "kecil (…_OCT_P.pak); arsip besar tidak disalin, jadi ringan di HP.")
-        ket.append("Tidak bisa bila .pak dienkripsi (AES) atau dikompres Oodle, atau game tidak memakai .locres. "
-                   "Kepastian baru diketahui saat ekstrak.")
+        ket.append("Unreal Engine: yang diterjemahkan = teks lokalisasi (.locres) dan teks di aset, di .pak maupun IoStore "
+                   "(.utoc/.ucas). Hasil berupa paket patch kecil (…_OCT_P); arsip besar tidak disalin, jadi ringan di HP.")
+        ket.append("Tidak bisa bila paketnya dienkripsi (AES). Kepastian baru diketahui saat ekstrak.")
     else:
         for lib, nm in MESIN_LAIN:
             if any(lib.lower() in x for x in libs):
@@ -211,6 +272,13 @@ def apk_cek(path):
             hasil["alasan"].append(f"Engine {e} belum didukung program ini.")
     hasil["engine"] = e
     hasil["catatan"] += ket
+    if e == "UNITY" and not hasil["obb"] and any(
+            re.search(rb'name="useObb">\s*True', z.read(x)) for _, x, z in semua if x.lower() == "assets/bin/data/settings.xml"):
+        hasil["catatan"].append("Sebagian isi game ini ada di file OBB (Android/obb/<nama paket>/) yang belum ikut: teks di sana tidak terambil. "
+                                "Pakai .xapk yang menyertakan OBB.")
+    if not hasil["pecahan"] and _butuh_pecahan(wadah):
+        hasil["catatan"].append("Ini hanya APK dasar dari game yang dibagi beberapa bagian (split APK). Android menolak memasangnya "
+                                "tanpa bagian lain: pakai berkas .apks/.xapk/.apkm lengkap.")
     if hasil["pecahan"]:
         hasil["catatan"].append(f"APK pecahan ({hasil['pecahan']} bagian): hasil berupa .apks, pasang dengan aplikasi SAI "
                                 "(Split APKs Installer).")
@@ -221,6 +289,18 @@ def apk_cek(path):
         hasil["catatan"].append("Untuk membuat APK hasil nanti perlu: pkg install apksigner openjdk-17 "
                                 "(boleh dipasang belakangan; terjemahan tetap bisa dikerjakan).")
     return hasil
+
+
+def _butuh_pecahan(wadah):
+    """APK tunggal yang manifesnya meminta split APK lain (android:isSplitRequired / meta-data Play Store)."""
+    apk = [z for n, z, j in wadah if j == "apk"]
+    if len(apk) != 1:
+        return False
+    try:
+        man = apk[0].read("AndroidManifest.xml")
+        return axml_nilai_attr(man, 0x01010591) not in (None, 0) or "com.android.vending.splits.required" in axml_string(man)
+    except (KeyError, ValueError, struct.error, IndexError):
+        return False
 
 
 def tampil_cek_apk(h):
@@ -242,32 +322,44 @@ def apk_bongkar(path, tujuan):
     """Bongkar isi game (assets/ semua APK + isi OBB) ke folder tujuan. Peta asal setiap file disimpan di apk_info.json."""
     z_luar = zipfile.ZipFile(path)
     wadah = apk_wadah(path)
-    peta, n = {}, 0
+    peta, kembar, sidik, n = {}, {}, {}, 0
     os.makedirs(tujuan, exist_ok=True)
     awalan_x = False
-    for wn, z, jenis in wadah:
-        if jenis == "obb":
+    # patch OBB menimpa main OBB di dalam game, jadi isinya yang dipakai
+    for wn, z, jenis in sorted(wadah, key=lambda w: not (w[2] == "obb" and os.path.basename(w[0]).lower().startswith("patch"))):
+        if jenis == "obb" and z is None:
             z = _obb_zip(z_luar, wn)
             if z is None:
+                if _obb_pck(z_luar, wn):               # Godot: seluruh OBB = satu PCK
+                    rel = os.path.basename(wn)
+                    with z_luar.open(wn) as src, open(os.path.join(tujuan, rel), "wb") as dst:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+                    peta[rel] = [wn, ""]
+                    n += 1
                 continue
         for info in z.infolist():
             nm = info.filename
             if info.is_dir():
                 continue
-            if jenis == "apk" and not nm.startswith("assets/"):
+            if jenis == "apk" and (not nm.startswith("assets/") or any(w == wn + "!/" + nm for w, _, _ in wadah)):
                 continue
             rel = nm[len("assets/"):] if nm.startswith("assets/") else nm
             if rel.split("/")[0].startswith("x-"):     # Ren'Py Android: setiap nama diberi awalan x-
                 awalan_x = True
                 rel = _rel_tanpa_x(rel)
-            full = os.path.join(tujuan, *rel.split("/"))
-            if rel in peta:
-                continue                               # file sama di beberapa wadah: yang pertama dipakai
-            if rel.lower().endswith((".pak", ".ucas", ".utoc")) and info.file_size > (8 << 20):
-                # Unreal: arsip besar tidak disalin (hemat ruang); .pak dibaca langsung dari APK/OBB lewat rujukan
-                if rel.lower().endswith(".pak"):
-                    os.makedirs(os.path.dirname(full), exist_ok=True)
-                    simpan_json(full + ".octref", {"wadah": wn, "nama": nm, "ukuran": info.file_size})
+            full = None if rel.startswith("/") or ".." in rel.split("/") else os.path.join(tujuan, *rel.split("/"))
+            if full is None:                           # nama berbahaya (../ atau path absolut): bisa menimpa file di luar folder game
+                print(f"  [!] Dilewati, nama berkas tidak aman di dalam APK: {nm[:120]}")
+                continue
+            if rel in peta:                            # file sama di beberapa wadah: yang pertama dipakai
+                if sidik[rel] == (info.CRC, info.file_size):
+                    kembar.setdefault(rel, []).append([wn, nm])        # salinan persis: ikut diganti saat Kemas APK
+                continue
+            sidik[rel] = (info.CRC, info.file_size)
+            if rel.lower().endswith((".pak", ".ucas")) and info.file_size > (8 << 20):
+                # Unreal: arsip besar tidak disalin (hemat ruang); dibaca langsung dari APK/OBB lewat rujukan
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                simpan_json(full + ".octref", {"wadah": wn, "nama": nm, "ukuran": info.file_size})
                 peta[rel] = [wn, nm]
                 n += 1
                 continue
@@ -277,7 +369,7 @@ def apk_bongkar(path, tujuan):
             peta[rel] = [wn, nm]
             n += 1
     info = {"apk": os.path.abspath(path), "ukuran": os.path.getsize(path), "mtime": int(os.path.getmtime(path)),
-            "peta": peta, "awalan_x": awalan_x, "dibongkar": time.strftime("%Y-%m-%d %H:%M")}
+            "peta": peta, "kembar": kembar, "awalan_x": awalan_x, "dibongkar": time.strftime("%Y-%m-%d %H:%M"), "dibongkar_detik": round(time.time(), 3)}
     simpan_json(os.path.join(tujuan, APK_INFO), info, rapat=True)
     return n
 
@@ -327,8 +419,48 @@ def _zip_entri_mentah(z, info):
     return f.read(info.compress_size)
 
 
+class _SalinMentah:
+    """Data entri zip lama apa adanya, disalin bertahap saat ditulis (paket game 1-2 GB tidak dimuat ke memori)."""
+    def __init__(self, z, info):
+        self.z, self.i, self.n = z, info, info.compress_size
+
+    def tulis(self, o):
+        f = self.z.fp
+        f.seek(self.i.header_offset)
+        nl, el = struct.unpack("<HH", f.read(30)[26:30])
+        pos, sisa = self.i.header_offset + 30 + nl + el, self.n
+        while sisa:
+            f.seek(pos)
+            b = f.read(min(sisa, 1 << 20))
+            if not b:
+                raise RuntimeError(f"isi {self.i.filename} di berkas asal terpotong")
+            o.write(b)
+            pos += len(b)
+            sisa -= len(b)
+
+
+class _DeflateBerkas:
+    """Berkas besar yang dikompresi langsung ke zip tujuan: hasil kompresinya tidak ditampung di memori. CRC dan ukurannya
+    baru diketahui di akhir, lalu ditulis ke kepala entri."""
+    def __init__(self, path):
+        self.path = path
+
+    def tulis(self, o):
+        """-> (crc, ukuran asli, ukuran terkompresi)"""
+        crc = uk = n = 0
+        c = zlib.compressobj(6, zlib.DEFLATED, -15)
+        with open(self.path, "rb") as f:
+            while blok := f.read(1 << 20):
+                crc = zlib.crc32(blok, crc)
+                uk += len(blok)
+                n += o.write(c.compress(blok))
+        n += o.write(c.flush())
+        return crc & 0xFFFFFFFF, uk, n
+
+
 def zip_tulis_rapi(tujuan, isi):
-    """Tulis zip yang sudah 'zipalign': data entri STORED rata 4 byte (.so rata 4096).
+    """Tulis zip yang sudah 'zipalign': data entri STORED rata 4 byte (.so rata 16384, dibutuhkan HP 16 KB dan juga
+    memenuhi 4096 untuk HP lain).
     isi: [(nama, metode, crc, ukuran_asli, data_terkompresi, waktu_dos)] atau fungsi yang mengembalikan tuple itu
     (dibaca saat ditulis, jadi game besar tidak dimuat sekaligus ke memori)."""
     with open(tujuan, "wb") as o:
@@ -338,16 +470,25 @@ def zip_tulis_rapi(tujuan, isi):
             nb = nama.encode("utf-8")
             pos = o.tell()
             awal_data = pos + 30 + len(nb)
-            ratakan = 4096 if (metode == 0 and nama.endswith(".so")) else (4 if metode == 0 else 1)
+            ratakan = 16384 if (metode == 0 and nama.endswith(".so")) else (4 if metode == 0 else 1)
             ekstra = b""
-            if ratakan > 1 and awal_data % ratakan:
+            if ratakan > 1 and (awal_data % ratakan or ratakan > 4):       # .so: selalu ditandai agar penanda tangan menjaganya
                 kurang = (ratakan - (awal_data + 6) % ratakan) % ratakan      # extra 0xD935 (penanda zipalign)
                 ekstra = struct.pack("<HHH", 0xD935, 2 + kurang, ratakan) + b"\0" * kurang
             flag = 0x0800 if any(c > 127 for c in nb) else 0
-            n_data = os.path.getsize(data) if isinstance(data, str) else len(data)
+            alir = isinstance(data, _DeflateBerkas)
+            n_data = 0 if alir else data.n if isinstance(data, _SalinMentah) else os.path.getsize(data) if isinstance(data, str) else len(data)
             o.write(struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, flag, metode, wkt[1], wkt[0], crc, n_data, uk,
                                 len(nb), len(ekstra)) + nb + ekstra)
-            if isinstance(data, str):                      # berkas besar (mis. game.zip): disalin bertahap, hemat memori
+            if alir:
+                crc, uk, n_data = data.tulis(o)
+                akhir = o.tell()
+                o.seek(pos + 14)
+                o.write(struct.pack("<III", crc, n_data, uk))
+                o.seek(akhir)
+            elif isinstance(data, _SalinMentah):
+                data.tulis(o)
+            elif isinstance(data, str):                    # berkas besar (mis. game.zip): disalin bertahap, hemat memori
                 with open(data, "rb") as f_in:
                     shutil.copyfileobj(f_in, o, 1 << 20)
             else:
@@ -369,26 +510,42 @@ def _dos_waktu(info):
 
 
 def _bangun_wadah(z, ganti, tambah, buang_tanda=True, kompres=None):
-    """Isi zip baru dari zip lama: entri di 'ganti' {nama: bytes} diganti, 'tambah' {nama: bytes} ditambahkan."""
-    isi, sudah = [], set()
+    """Isi zip baru dari zip lama: entri di 'ganti' {nama: bytes|path} diganti, 'tambah' {nama: bytes|path} ditambahkan.
+    APK utama (manifest + classes.dex) otomatis diberi pencatat log crash/macet (lihat pasang_pencatat)."""
+    ganti, tambah = dict(ganti), dict(tambah)
+    try:
+        pasang_pencatat(z, ganti, tambah)
+    except Exception:
+        catat_galat_diam()
+    isi, sudah, per_eks = [], set(), {}
+
+    def baru(n, data, metode, wkt):
+        if isinstance(data, str):                            # dari berkas: tidak dimuat sekaligus ke memori
+            return lambda: _entri_dari_berkas(n, data, metode, wkt)
+        return _entri_baru(n, data, metode, wkt)
     for info in z.infolist():
         n = info.filename
         if info.is_dir():
             continue
+        per_eks.setdefault(os.path.splitext(n)[1].lower(), set()).add(info.compress_type)
         if buang_tanda and re.match(r"META-INF/(.*\.(SF|RSA|DSA|EC)|MANIFEST\.MF)$", n, re.I):
             continue
         wkt = _dos_waktu(info)
         metode = _metode_zip_apk(n, info.compress_type if info.compress_type in (0, 8) else 8)
         if n in ganti:
-            isi.append(_entri_baru(n, ganti[n], metode, wkt))
+            isi.append(baru(n, ganti[n], metode, wkt))
         elif kompres and n in kompres:                       # file media hasil kompres (path di cache)
             isi.append(lambda n=n, p=kompres[n], m=metode, w=wkt: _entri_dari_berkas(n, p, m, w))
         else:
-            isi.append(lambda n=n, i=info, w=wkt: (n, i.compress_type, i.CRC, i.file_size, _zip_entri_mentah(z, i), w))
+            isi.append(lambda n=n, i=info, w=wkt: (n, i.compress_type, i.CRC, i.file_size, _SalinMentah(z, i), w))
         sudah.add(n)
+    polos = set().union(*per_eks.values()) == {0} if per_eks else False      # OBB tanpa kompresi sama sekali
     for n, data in tambah.items():
         if n not in sudah:
-            isi.append(_entri_baru(n, data, _metode_zip_apk(n, 8), (33, 0)))
+            # file baru mengikuti cara game menyimpan jenis file itu: Unreal hanya membaca .pak/.utoc/.ucas tanpa kompresi
+            e = os.path.splitext(n)[1].lower()
+            m = 0 if polos or per_eks.get(e) == {0} or e in (".pak", ".utoc", ".ucas") else _metode_zip_apk(n, 8)
+            isi.append(baru(n, data, m, (33, 0)))
     return isi
 
 
@@ -500,10 +657,12 @@ def _entri_berkas(n, path, wkt=(33, 0)):
 
 def _entri_dari_berkas(n, path, metode, wkt=(33, 0)):
     """Entri zip dari berkas di disk tanpa memuat berkas utuh ke memori: STORED disalin bertahap saat ditulis
-    (_entri_berkas); deflate dibaca per 1 MB dan hanya hasil kompresinya yang disimpan di memori. Video atau
+    (_entri_berkas); deflate dibaca per 1 MB, dan di atas 8 MB hasilnya langsung ditulis ke zip. Video atau
     audio ratusan MB tidak lagi memakan RAM sebesar ukurannya."""
     if metode == 0:
         return _entri_berkas(n, path, wkt)
+    if metode == 8 and os.path.getsize(path) > 8 << 20:
+        return (n, 8, 0, 0, _DeflateBerkas(path), wkt)
     crc, c, keluar = 0, zlib.compressobj(6, zlib.DEFLATED, -15), bytearray()
     with open(path, "rb") as f:
         for blok in iter(lambda: f.read(1 << 20), b""):
@@ -524,7 +683,87 @@ def apk_berubah(pr, info):
     for p in pr.daftar_dibuat():
         if os.path.isfile(p):
             ubah[os.path.relpath(p, folder).replace(os.sep, "/")] = p
+    manual = _ubah_manual(pr, info, ubah)
+    if manual:
+        print(f"  {len(manual)} file yang diubah langsung di folder game (tanpa Inject) ikut dikemas: "
+              + ", ".join(sorted(manual)[:4]) + (" ..." if len(manual) > 4 else ""))
+        ubah.update(manual)
     return ubah
+
+
+def _waktu_bongkar(pr, info):
+    """Detik paling akhir file hasil Bongkar APK ditulis. apk_info.json ditulis di akhir bongkar (menit dibulatkan ke bawah)."""
+    if isinstance(info.get("dibongkar_detik"), (int, float)):
+        return info["dibongkar_detik"] + 1
+    try:
+        return time.mktime(time.strptime(info["dibongkar"], "%Y-%m-%d %H:%M")) + 60
+    except (KeyError, TypeError, ValueError, OverflowError):
+        try:
+            return os.path.getmtime(os.path.join(pr.folder, APK_INFO)) + 1
+        except OSError:
+            return None
+
+
+def _ubah_manual(pr, info, sudah):
+    """File dari APK yang isinya diubah langsung di folder game (mis. diedit sendiri), tanpa salinan _asli dari Inject.
+    Hanya file yang memang berasal dari APK; file baru tidak ditambahkan (bisa sisa bongkaran arsip). Yang dicek CRC-nya
+    hanya file yang ukurannya beda atau diubah sesudah dibongkar, jadi tetap ringan untuk game besar."""
+    peta = info.get("peta") or {}
+    batas = _waktu_bongkar(pr, info)
+    calon = []
+    for rel, (wn, nm) in peta.items():
+        if rel in sudah or rel == APK_INFO or not nm or rel.startswith("/") or ".." in rel.split("/"):
+            continue
+        full = os.path.join(pr.folder, *rel.split("/"))
+        try:
+            st = os.stat(full)
+        except OSError:
+            continue                                   # tidak ada lagi / dipindah ke arsip (.dibongkar, .octref)
+        calon.append((rel, wn, nm, full, st))
+    if not calon:
+        return {}
+    ubah, cache = {}, {}
+    try:
+        z_luar = zipfile.ZipFile(info["apk"])
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return {}
+    with z_luar:
+        for rel, wn, nm, full, st in calon:
+            zi = _entri_asli(cache, z_luar, wn, nm)
+            if zi is None:
+                continue
+            if st.st_size == zi.file_size and (
+                    (batas is not None and st.st_mtime <= batas) or _crc_berkas(full) == zi.CRC):
+                continue                               # tidak disentuh sejak dibongkar / isinya sama
+            ubah[rel] = full
+    return ubah
+
+
+def _entri_asli(cache, z_luar, wn, nm):
+    """ZipInfo entri `nm` di wadah `wn` (APK utama "", APK pecahan, atau OBB) dari APK asli; None bila tidak ada.
+    Wadah dibuka dengan cara yang sama seperti saat Bongkar APK (apk_wadah)."""
+    if "wadah" not in cache:
+        try:
+            cache["wadah"] = {w: (z, jenis) for w, z, jenis in apk_wadah(z_luar.filename)}
+        except (zipfile.BadZipFile, OSError, ValueError):
+            cache["wadah"] = {}
+    if ("isi", wn) not in cache:
+        z, jenis = cache["wadah"].get(wn, (None, None))
+        try:
+            if z is None and jenis == "obb":
+                z = _obb_zip(z_luar, wn)
+            cache[("isi", wn)] = {i.filename: i for i in z.infolist()} if z is not None else {}
+        except (zipfile.BadZipFile, KeyError, OSError, ValueError):
+            cache[("isi", wn)] = {}
+    return cache[("isi", wn)].get(nm)
+
+
+def _crc_berkas(path):
+    c = 0
+    with open(path, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            c = zlib.crc32(blok, c)
+    return c & 0xFFFFFFFF
 
 
 def lapisan_apk_web(pr, ubah, opsi=None):
@@ -610,12 +849,31 @@ def lapisan_apk_godot(pr, ubah, opsi=None):
         with open(f, "wb") as fh:
             fh.write(data)
         out[rel] = f
+    # Godot 4.5+ Android: ukuran tiap file dibaca dari assets.sparsepck, dan file yang tidak tercatat di sana dianggap tidak ada
+    for nama in sorted(os.listdir(pr.root)):
+        if not nama.lower().endswith(".sparsepck"):
+            continue
+        rel = rel_root + nama
+        try:
+            pk = Pck(ubah.get(rel) or os.path.join(pr.root, nama))
+            if pk.terenkripsi or not pk.renggang:
+                continue
+            awalan = "res://" if any(k.startswith("res://") for k in pk.files) else ""
+            pk.files.setdefault(awalan + "ngerti_pad.gd", [0, 0, b"\0" * 16, 0])
+            f = os.path.join(d, *rel.split("/"))
+            pk.tulis_ulang(f, {k: b for k in pk.files for b in ((pb,) if pk.rel(k) == "project.binary" else (skrip.encode("utf-8"),) if pk.rel(k) == "ngerti_pad.gd" else ())})
+            out[rel] = f
+        except (ValueError, struct.error, OSError) as e:
+            print(f"  [i] Tombol layar Godot dilewati: {e}")
+            return {}
     print(f"  Tombol layar NgertiGame dipasang (Godot {versi}): gamepad + panel ATUR di dalam game.")
     return out
 
 
-def aksi_kemas_apk(pr):
-    """Bangun APK baru (atau .apks + OBB) dari APK asli + file yang diubah, lalu tanda tangani."""
+def aksi_kemas_apk(pr, uji_asli=False):
+    """Bangun APK baru (atau .apks + OBB) dari APK asli + file yang diubah, lalu tanda tangani.
+    uji_asli=True: APK uji TANPA terjemahan (isi persis APK asli, hanya dikemas & ditandatangani ulang + pencatat log),
+    untuk memastikan game memang mau jalan setelah dikemas ulang. Tidak perlu Pulihkan/Inject; hasil: <nama>_id.uji_asli.apk."""
     f_info = os.path.join(pr.folder, APK_INFO)
     if not os.path.exists(f_info):
         print("Game ini tidak berasal dari APK (apk_info.json tidak ada).")
@@ -627,6 +885,8 @@ def aksi_kemas_apk(pr):
     if not os.path.exists(apk):
         print(f"APK asli tidak ditemukan: {apk}. Taruh lagi APK itu di tempat semula.")
         return False
+    if uji_asli:
+        return _kemas_apk_uji_asli(pr, info, apk)
     ubah = apk_berubah(pr, info)
     if pr.engine == "RENPY" and not renpy_loader_rpyc_apk(pr, ubah):
         return False
@@ -641,29 +901,103 @@ def aksi_kemas_apk(pr):
     kompres = kompres or {}
     ubah.update(lapisan_apk_web(pr, ubah))
     ubah.update(lapisan_apk_godot(pr, ubah))
+    if pr.engine == "RGSS":
+        ubah = rgss_masuk_arsip(pr, info, ubah)
+    akhiran = "_id"
     if not ubah and not kompres:
-        print("Belum ada file yang berubah. Jalankan Inject dulu (menu 3).")
-        return False
+        # Tidak perlu Inject dulu: tanpa perubahan apa pun, APK tetap dikemas ulang apa adanya (tanda tangan baru)
+        print("Belum ada file yang berubah (belum Inject, tidak ada file yang diedit sendiri, tidak ada hasil kompres).\n"
+              "APK dikemas ulang apa adanya, isinya sama dengan APK asli. Untuk versi terjemahan, jalankan Inject (menu 3) dulu.")
+        akhiran = "_kemas_ulang"
     if not cek_ruang(pr.kerja, os.path.getsize(apk), 2.2, "Kemas APK"):
         return False
+    return _kemas_apk_bangun(pr, info, apk, ubah, kompres, akhiran=akhiran)
+
+
+def rgss_masuk_arsip(pr, info, ubah):
+    """RPG Maker XP/VX/VX Ace di APK dengan Game.rgss3a / .rgss2a / .rgssad: pemutar membaca arsip itu lebih dulu, jadi file yang
+    berubah ditulis ke dalam arsip yang sama (kalau hanya ditaruh lepas di sampingnya, terjemahannya tidak pernah tampil)."""
+    import mmap
+    ubah = dict(ubah)
+    for rel_a in [r for r in info["peta"] if re.search(r"\.(rgss3a|rgss2a|rgssad)$", r, re.I)]:
+        lama = os.path.join(pr.folder, *rel_a.split("/")) + ".dibongkar"
+        if not os.path.isfile(lama):
+            continue
+        dasar = rel_a.rpartition("/")[0]
+        with open(lama, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as buf:
+            nama = {}
+            for n, *_ in rgss_indeks(buf):
+                p = path_aman(".", n)
+                if p:
+                    nama[(dasar + "/" if dasar else "") + os.path.relpath(p, ".").replace(os.sep, "/")] = n
+        low = {k.lower(): v for k, v in nama.items()}
+        ganti = {low[r.lower()]: r for r in ubah if r.lower() in low}
+        if not ganti:
+            continue
+        baru = os.path.join(pr.kerja, "arsip_rgss_baru", os.path.basename(rel_a))
+        os.makedirs(os.path.dirname(baru), exist_ok=True)
+        tulis_rgss_arsip(lama, baru, {n: ubah[r] for n, r in ganti.items()})
+        for r in ganti.values():
+            del ubah[r]
+        ubah.pop(rel_a + ".dibongkar", None)
+        ubah[rel_a] = baru
+        print(f"  {os.path.basename(rel_a)}: {len(ganti)} file terjemahan ditulis ke dalam arsip game.")
+    return ubah
+
+
+def _kemas_apk_uji_asli(pr, info, apk):
+    print("Tes APK tanpa terjemahan: isi APK asli dikemas & ditandatangani ulang (+ pencatat log), tanpa file terjemahan.")
+    if not cek_ruang(pr.kerja, os.path.getsize(apk), 2.2, "Kemas APK"):
+        return False
+    ok = _kemas_apk_bangun(pr, info, apk, {}, {}, akhiran="_id.uji_asli")
+    if ok:
+        print("Pasang APK ini (hapus dulu versi terpasang bila tanda tangannya beda), lalu buka game-nya:\n"
+              "  - jalan normal  -> penyebab macet ada di terjemahan/bundle yang diubah; pakai 'Game macet / crash?'.\n"
+              "  - tetap macet   -> game menolak APK yang dikemas ulang (bukan karena terjemahan); kirim log di "
+              "Download/NgertiGame ke pengembang.")
+    return ok
+
+
+def _tanda_obb_unity(f):
+    """Cara Unity mengenali OBB miliknya: MD5 dari 65558 byte terakhir, dicatat di assets/bin/Data/settings.xml. Tanda ini
+    dibuat ulang setiap kali OBB dikemas, sama seperti saat pembuat game mem-build."""
+    tutup = isinstance(f, str)
+    f = open(f, "rb") if tutup else f
+    try:
+        u = f.seek(0, 2) if tutup else (f.seek(0, 2), f.tell())[1]
+        f.seek(max(0, u - 65558))
+        return hashlib.md5(f.read()).hexdigest()
+    finally:
+        if tutup:
+            f.close()
+
+
+def _beda_kemas(z, path, boleh):
+    """Entri yang hilang atau berubah padahal tidak diganti program (dibandingkan dari daftar isi zip: CRC dan ukuran)."""
+    with zipfile.ZipFile(path) as h:
+        baru = {i.filename: (i.CRC, i.file_size) for i in h.infolist()}
+    return [i.filename for i in z.infolist()
+            if not i.is_dir() and i.filename not in boleh and baru.get(i.filename) != (i.CRC, i.file_size)
+            and not re.match(r"META-INF/(.*\.(SF|RSA|DSA|EC)|MANIFEST\.MF)$", i.filename, re.I)]
+
+
+def _kemas_apk_bangun(pr, info, apk, ubah, kompres, akhiran="_id"):
     alat = alat_tanda_tangan()
     print(f"\n== KEMAS APK: {os.path.basename(apk)} ==  ({len(ubah)} file berubah/baru)")
-    peta = info["peta"]
+    peta, kembar = info["peta"], info.get("kembar") or {}
     per_wadah = {}
     for rel, p in ubah.items():
-        with open(p, "rb") as f:
-            data = f.read()
         if rel in peta:
-            wn, nm = peta[rel]
-            per_wadah.setdefault(wn, ({}, {}))[0][nm] = data
+            for wn, nm in [peta[rel]] + kembar.get(rel, []):       # salinan yang sama persis di bagian lain ikut diganti
+                per_wadah.setdefault(wn, ({}, {}))[0][nm] = p
         else:
             wn, nm = _lokasi_baru(rel, peta, info.get("awalan_x"))
-            per_wadah.setdefault(wn, ({}, {}))[1][nm] = data
+            per_wadah.setdefault(wn, ({}, {}))[1][nm] = p
     kom_wadah = {}
     for rel, p in kompres.items():                     # {rel: path hasil kompres}
         if rel in peta and rel not in ubah:
-            wn, nm = peta[rel]
-            kom_wadah.setdefault(wn, {})[nm] = p
+            for wn, nm in [peta[rel]] + kembar.get(rel, []):
+                kom_wadah.setdefault(wn, {})[nm] = p
     os.makedirs(DIR_APK_HASIL, exist_ok=True)
     stem = os.path.splitext(os.path.basename(apk))[0]
     z_luar = zipfile.ZipFile(apk)
@@ -671,22 +1005,50 @@ def aksi_kemas_apk(pr):
     tmpdir = dir_cepat(os.path.join(pr.kerja, "_kemas"), os.path.getsize(apk) * 2)
     shutil.rmtree(tmpdir, ignore_errors=True)
     os.makedirs(tmpdir)
-    hasil_apk, hasil_obb = [], []
-    for wn, z, jenis in wadah:
+    hasil_apk, hasil_obb, tanda_obb, rusak = [], [], {}, []
+    for wn, z, jenis in sorted(wadah, key=lambda w: w[2] != "obb"):          # OBB dulu: APK mencatat tanda OBB-nya
         g, t = per_wadah.get(wn, ({}, {}))
         kw = kom_wadah.get(wn, {})
         if jenis == "obb":
             if not g and not t and not kw:
+                if "!/" not in wn:
+                    hasil_obb.append((wn, None))
                 continue
-            oz = _obb_zip(z_luar, wn)
-            out = os.path.join(tmpdir, os.path.basename(wn))
+            if "" in g:                                # OBB berupa satu berkas PCK Godot
+                hasil_obb.append((wn, shutil.copyfile(g[""], os.path.join(tmpdir, os.path.basename(wn)))))
+                continue
+            oz = z or _obb_zip(z_luar, wn)
+            out = os.path.join(tmpdir, re.sub(r"[^\w.]", "_", wn) if "!/" in wn else os.path.basename(wn))
             zip_tulis_rapi(out, _bangun_wadah(oz, g, t, buang_tanda=False, kompres=kw))
+            rusak += _beda_kemas(oz, out, set(g) | set(kw))
+            if "!/" in wn:                             # OBB di dalam APK: kembali ke tempatnya, tanpa kompresi
+                induk, nm = wn.split("!/", 1)
+                per_wadah.setdefault(induk, ({}, {}))[0][nm] = out
+                continue
+            lama, baru = _tanda_obb_unity(oz.fp), _tanda_obb_unity(out)
+            tanda_obb[lama] = baru
             hasil_obb.append((wn, out))
             continue
+        g = dict(g)
+        if tanda_obb:
+            for nm in z.namelist():
+                if nm.lower().endswith("bin/data/settings.xml") and nm not in g:
+                    x = z.read(nm)
+                    y = x
+                    for lama, baru in tanda_obb.items():
+                        y = y.replace(lama.encode(), baru.encode())
+                    if y != x:
+                        g[nm] = y
+                        print("  Catatan OBB di settings.xml Unity disesuaikan dengan OBB hasil (tanpa itu Unity tidak memuat OBB-nya).")
         nama = os.path.basename(wn) if wn else f"{stem}.apk"
         out = os.path.join(tmpdir, nama)
         zip_tulis_rapi(out, _bangun_wadah(z, g, t, kompres=kw))
+        rusak += _beda_kemas(z, out, set(g) | set(kw) | {"AndroidManifest.xml"})
         hasil_apk.append(out)
+    if rusak:
+        print(f"  [!] Isi hasil kemas berbeda dari APK asli di {len(rusak)} file yang tidak diterjemahkan ({', '.join(rusak[:4])}). APK tidak dibuat.")
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        return False
     ks = _kunci_apk()
     if not (alat["apksigner"] and ks):
         print("  [!] apksigner/keytool belum ada -> APK belum ditandatangani dan BELUM bisa dipasang.")
@@ -708,21 +1070,33 @@ def aksi_kemas_apk(pr):
                 if bertanda:
                     return False
     if len(hasil_apk) == 1 and sum(1 for _, _, j in wadah if j == "apk") == 1:
-        akhir = os.path.join(DIR_APK_HASIL, f"{stem}_id.apk")
+        akhir = os.path.join(DIR_APK_HASIL, f"{stem}{akhiran}.apk")
         shutil.move(hasil_apk[0], akhir)
     else:
-        akhir = os.path.join(DIR_APK_HASIL, f"{stem}_id.apks")
+        akhir = os.path.join(DIR_APK_HASIL, f"{stem}{akhiran}.apks")
         with zipfile.ZipFile(akhir, "w", zipfile.ZIP_STORED) as zo:
             for p in hasil_apk:
                 zo.write(p, os.path.basename(p))
     for wn, p in hasil_obb:
-        dst = os.path.join(DIR_APK_HASIL, f"{stem}_obb", *wn.split("/"))
+        dst = None if wn.startswith("/") or ".." in wn.split("/") else os.path.join(DIR_APK_HASIL, f"{stem}_obb", *wn.split("/"))
+        if dst is None:
+            print(f"  [!] OBB dilewati, namanya tidak aman: {wn[:120]}")
+            continue
         os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if p is None:                                  # OBB tanpa perubahan: tetap diperlukan (ikut terhapus saat uninstall)
+            uk = z_luar.getinfo(wn).file_size
+            if shutil.disk_usage(DIR_APK_HASIL).free < uk + (200 << 20):
+                print(f"  [!] {os.path.basename(wn)} tidak berubah dan tidak disalin (ruang kurang). Game tetap membutuhkannya: ambil dari berkas asli.")
+                continue
+            with z_luar.open(wn) as fi, open(dst, "wb") as fo:
+                shutil.copyfileobj(fi, fo, 1 << 20)
+            continue
         shutil.move(p, dst)
     shutil.rmtree(tmpdir, ignore_errors=True)
     print(f"Hasil: {akhir}")
     if hasil_obb:
-        print(f"OBB  : {os.path.join(DIR_APK_HASIL, stem + '_obb')} -> salin isi folder Android/obb/... ke penyimpanan HP.")
+        print(f"OBB  : {os.path.join(DIR_APK_HASIL, stem + '_obb')} -> pasang APK dulu, lalu salin isi folder Android/obb/... "
+              "ke penyimpanan HP sebelum game dibuka.")
     if akhir.endswith(".apks"):
         print("Pasang .apks dengan aplikasi SAI (Split APKs Installer).")
     print("Pemasangan pertama: uninstall dulu game aslinya (tanda tangan berbeda). Cadangkan save-nya bila perlu.")
@@ -1340,18 +1714,22 @@ JS_MV_GAMBAR_BESAR = r"""  (function(){var n=0,maks=0,dicatat=0;
       if(B.prototype._createBaseTexture.__ngerti)return;
       var asli=B.prototype._createBaseTexture;
       // Hanya tekstur yang diperkecil; this._image tetap gambar asli, jadi lebar/tinggi Bitmap tidak berubah.
-      var f=function(src){var w0=0;
+      var f=function(src){var w0=0,h0=0,k0=1;
         try{var w=src&&(src.naturalWidth||src.width),h=src&&(src.naturalHeight||src.height);
           if(w&&h&&src.tagName==='IMG'){var m=batas(),k=Math.min(1,m/w,m/h,Math.sqrt(24000000/(w*h)));
-            if(k<0.999){var c=document.createElement('canvas');c.width=Math.max(1,Math.floor(w*k));c.height=Math.max(1,Math.floor(h*k));
+            if(k<0.999||w>m||h>m){h0=h;var c=document.createElement('canvas');
+              // dibulatkan ke ATAS (maks batas GPU): dibulatkan ke bawah, ukuran logis jadi kurang < 1 px dari aslinya
+              // (mis. 3359.53 dari 3360) dan pixi menolak frame selebar gambar: "frame does not fit inside the base Texture"
+              c.width=Math.max(1,Math.min(m,Math.ceil(w*k-1e-6)));c.height=Math.max(1,Math.min(m,Math.ceil(h*k-1e-6)));
               var x=c.getContext('2d');x.imageSmoothingEnabled=true;x.drawImage(src,0,0,c.width,c.height);
-              w0=w;src=c;
+              w0=w;k0=k;src=c;
               catat('Gambar terlalu besar untuk HP ('+w+'x'+h+', batas '+m+'), diperkecil ke '+c.width+'x'+c.height+': '+
                 decodeURIComponent(String(this._url||'')).replace(location.origin,'').slice(-120));}}}catch(e){}
         var r=asli.call(this,src);
-        try{if(w0&&this._baseTexture){var bt=this._baseTexture,res=src.width/w0;
+        try{if(w0&&this._baseTexture){var bt=this._baseTexture,res=k0;
           if(bt.setRealSize){bt.setRealSize(src.width,src.height,res);}
-          else{bt.resolution=res;if(bt.update)bt.update();}}}catch(e){}
+          else{bt.resolution=res;if(bt.update)bt.update();}
+          bt.width=w0;bt.height=h0;}}catch(e){}         // ukuran logis persis sama dengan gambar asli
         return r;};
       f.__ngerti=1;B.prototype._createBaseTexture=f;}
     pasang();
@@ -2596,6 +2974,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     if (Array.isArray(tersimpan.buttons)) cfg.buttons = tersimpan.buttons;
     if (tersimpan.btnScale != null) cfg.btnScale = tersimpan.btnScale;
     if (tersimpan.preset != null) cfg.preset = TATA[tersimpan.preset] ? tersimpan.preset : '';
+    if (tersimpan.haptic != null) cfg.haptic = tersimpan.haptic;
   }
   function rapikanCfg() {
     var c = cfg.controller;
@@ -2603,13 +2982,14 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     c.x = angka(c.x, 0, 95, 4); c.y = angka(c.y, 0, 95, 60);
     c.scale = angka(c.scale, 0.5, 2, 1); c.opacity = angka(c.opacity, 0.1, 1, 0.45);
     cfg.btnScale = angka(cfg.btnScale, 0.5, 2, 1);
+    cfg.haptic = cfg.haptic !== false;
     cfg.buttons = (cfg.buttons || []).map(rapikanTombol).filter(Boolean).slice(0, MAKS_TOMBOL);
   }
   rapikanCfg();
   function simpanCfg() {
     try {
       localStorage.setItem(KUNCI, JSON.stringify({ v: 2, controller: cfg.controller, btnScale: cfg.btnScale, buttons: cfg.buttons,
-                                                   preset: cfg.preset || '' }));
+                                                   preset: cfg.preset || '', haptic: cfg.haptic }));
     } catch (e) {}
   }
 
@@ -2717,6 +3097,10 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       triggerInput(uid.slice(0, i), Number(uid.slice(i + 1)), a.key, a.code, false);
     });
     document.querySelectorAll('.ocg-vbtn.aktif').forEach(function (b) { b.classList.remove('aktif'); });
+    jariArah = null; sektorKini = -1; tombolDitekan = [];
+    var kn = document.getElementById('ocg-knob'), an = document.getElementById('ocg-analog');
+    if (kn) { kn.classList.remove('pegang'); kn.style.transform = 'translate(0,0)'; }
+    if (an) an.classList.remove('aktif');
   }
 
   function esc(s) {
@@ -2758,14 +3142,21 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       '#ocg-root.mode-edit .ocg-item { outline: 2px dashed #5b9bff; background: rgba(91,155,255,0.15); border-radius: 16px; }',
       '.ocg-dpad-box { width: 138px; height: 138px; position: relative; }',
       '.ocg-vbtn { position: absolute; display: flex; align-items: center; justify-content: center; background: rgba(18, 24, 44, var(--op, 0.45)); border: 1.5px solid rgba(255,255,255, calc(var(--op, 0.45) * 0.7 + 0.05)); color: rgba(255,255,255, calc(var(--op, 0.45) * 0.6 + 0.4)); font-weight: 800; backdrop-filter: blur(2px); }',
-      '.ocg-vbtn.aktif { background: rgba(91, 155, 255, 0.72); border-color: #fff; transform: scale(0.92); }',
+      '.ocg-vbtn { transition: transform .12s cubic-bezier(.2,.9,.3,1.4), background-color .12s ease, border-color .12s ease, box-shadow .12s ease; will-change: transform; }',
+      '.ocg-vbtn.aktif { background: rgba(91, 155, 255, 0.72); border-color: #fff; transform: scale(0.9); box-shadow: 0 0 14px rgba(120, 175, 255, 0.55); transition-duration: .03s; }',
+      /* jangkauan sentuh lebih lebar dari gambarnya: jari tidak harus tepat di tombol */
+      '.ocg-item.ocg-tb::before { content: ""; position: absolute; inset: -12px; border-radius: 50%; }',
+      '#ocg-ctrl-wrap::before { content: ""; position: absolute; inset: -22px; border-radius: 30%; }',
+      '#ocg-root.mode-edit .ocg-item::before { display: none; }',
       '.ocg-d-up    { top: 0;    left: 46px; width: 46px; height: 46px; border-radius: 12px 12px 4px 4px; }',
       '.ocg-d-down  { bottom: 0; left: 46px; width: 46px; height: 46px; border-radius: 4px 4px 12px 12px; }',
       '.ocg-d-left  { top: 46px; left: 0;    width: 46px; height: 46px; border-radius: 12px 4px 4px 12px; }',
       '.ocg-d-right { top: 46px; right: 0;   width: 46px; height: 46px; border-radius: 4px 12px 12px 4px; }',
       '.ocg-d-diag { width: 40px; height: 40px; border-radius: 50%; opacity: .55; }',
       '.ocg-analog-base { width: 130px; height: 130px; border-radius: 50%; background: rgba(18, 24, 44, var(--op, 0.4)); border: 2px solid rgba(255,255,255, calc(var(--op, 0.45) * 0.6 + 0.05)); position: relative; }',
-      '.ocg-analog-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255, calc(var(--op, 0.45) * 0.8 + 0.1)); border: 2px solid #fff; position: absolute; top: 37px; left: 37px; pointer-events: none; }',
+      '.ocg-analog-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255, calc(var(--op, 0.45) * 0.8 + 0.1)); border: 2px solid #fff; position: absolute; top: 37px; left: 37px; pointer-events: none; transition: transform .16s cubic-bezier(.2,.9,.3,1.3); will-change: transform; }',
+      '.ocg-analog-knob.pegang { transition: none; background: rgba(150, 195, 255, 0.95); }',
+      '.ocg-analog-base.aktif { border-color: rgba(140, 184, 255, 0.95); }',
       '.ocg-act-btn { border-radius: 50%; font-size: 13px; text-align: center; line-height: 1.1; overflow: hidden; }',
       /* panel atur kontroler */
       '#ocg-atur { position: fixed; inset: 0; background: rgba(6,10,24,0.78); z-index: 100012; display: none; align-items: center; justify-content: center; pointer-events: auto; padding: 12px; box-sizing: border-box; }',
@@ -2821,6 +3212,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     padArea.addEventListener('touchmove', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
     padArea.addEventListener('touchend', function (e) { if (!isEditMode) { e.preventDefault(); syncTouches(e); } }, { passive: false });
     padArea.addEventListener('touchcancel', releaseAllInputs);
+    window.addEventListener('resize', function () { kotakArah = null; });
 
     renderPad();
     syncVis();
@@ -2840,16 +3232,25 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     letakBar(pos);
   }
   function pasangGeserBar() {
-    var bar = document.getElementById('ocg-topbar'), mulai = null, geser = false, abaikanKlik = false;
+    var bar = document.getElementById('ocg-topbar'), mulai = null, geser = false, abaikanKlik = false, sentuhTerakhir = 0;
     try { letakBar(JSON.parse(localStorage.getItem(KUNCI_BAR))); } catch (e) {}
     function titikDari(e) { var t = e.touches && e.touches.length ? e.touches[0] : (e.changedTouches && e.changedTouches[0]) || e; return t; }
+    // Bar hanya bisa digeser lewat pegangan \u283F. Di HP, ketukan juga memicu mousedown/mousemove tiruan; tanpa
+    // penyaring ini bar bisa "menempel" di jari dan pindah ke tempat ketukan berikutnya.
     function awal(e) {
+      var sentuh = e.type === 'touchstart';
+      if (sentuh) sentuhTerakhir = Date.now();
+      else if (Date.now() - sentuhTerakhir < 1200 || (e.button !== undefined && e.button !== 0)) return;
+      if (!(e.target && e.target.id === 'ocg-btn-geser')) { mulai = null; return; }
       var t = titikDari(e), r = bar.getBoundingClientRect ? bar.getBoundingClientRect() : { left: 0, top: 0, width: 0 };
-      mulai = { x: t.clientX, y: t.clientY, cx: r.left + r.width / 2, ty: r.top, grip: !!(e.target && e.target.id === 'ocg-btn-geser') };
+      mulai = { x: t.clientX, y: t.clientY, cx: r.left + r.width / 2, ty: r.top, grip: true, mouse: !sentuh };
       geser = false;
     }
     function gerak(e) {
       if (!mulai) return;
+      var mouse = e.type === 'mousemove';
+      if (mouse !== mulai.mouse) return;
+      if (mouse && !(e.buttons & 1)) { akhir(); return; }
       var t = titikDari(e), dx = t.clientX - mulai.x, dy = t.clientY - mulai.y;
       if (!geser && (mulai.grip ? Math.abs(dx) + Math.abs(dy) > 3 : Math.abs(dx) + Math.abs(dy) > 14)) { geser = true; bar.classList.add('seret'); }
       if (!geser) return;
@@ -2857,8 +3258,9 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       var W = window.innerWidth || 800, H = window.innerHeight || 450;
       letakBar({ x: 100 * (mulai.cx + dx) / W, y: 100 * (mulai.ty + dy) / H });
     }
-    function akhir() {
+    function akhir(e) {
       if (!mulai) return;
+      if (e && e.type && (e.type === 'mouseup') !== mulai.mouse) return;
       if (geser) {
         abaikanKlik = true; setTimeout(function () { abaikanKlik = false; }, 350);
         var W = window.innerWidth || 800, H = window.innerHeight || 450, r = bar.getBoundingClientRect ? bar.getBoundingClientRect() : null;
@@ -2871,8 +3273,9 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     bar.addEventListener('touchend', akhir);
     bar.addEventListener('touchcancel', akhir);
     bar.addEventListener('mousedown', awal);
-    document.addEventListener('mousemove', gerak);
-    document.addEventListener('mouseup', akhir);
+    // tahap capture: lapisan gamepad menghentikan mouseup di jalan, sehingga dulu seretan tidak pernah berakhir
+    document.addEventListener('mousemove', gerak, true);
+    document.addEventListener('mouseup', akhir, true);
     // klik sesudah menyeret tidak dihitung sebagai tekan tombol
     bar.addEventListener('click', function (e) {
       if (abaikanKlik || (e.target && e.target.id === 'ocg-btn-geser')) { e.stopPropagation(); if (e.preventDefault) e.preventDefault(); }
@@ -2914,7 +3317,7 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     h += '</div>';
     cfg.buttons.forEach(function (b, idx) {
       var sz = Math.round(b.size * cfg.btnScale);
-      h += '<div class="ocg-item" data-bidx="' + idx + '" style="left:' + b.x + '%;top:' + b.y + '%">' +
+      h += '<div class="ocg-item ocg-tb" data-bidx="' + idx + '" style="left:' + b.x + '%;top:' + b.y + '%">' +
         '<div class="ocg-vbtn ocg-act-btn" style="position:relative;width:' + sz + 'px;height:' + sz + 'px;font-size:' + Math.max(10, Math.round(sz / 4)) + 'px" ' +
         'data-act="' + esc(b.action) + '" data-code="' + b.keyCode + '" data-key="' + esc(b.key) + '" data-kc="' + esc(b.code) + '">' + esc(b.label) + '</div></div>';
     });
@@ -2963,72 +3366,123 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     syncVis();
   }
 
-  // --- ANALOG VIRTUAL ---
-  function pasangAnalog() {
-    var analogEl = document.getElementById('ocg-analog'), knobEl = document.getElementById('ocg-knob');
-    if (!analogEl || !knobEl) return;
-    var analogTouchId = null;
-    function gerak(t) {
-      var rect = analogEl.getBoundingClientRect();
-      var dx = t.clientX - (rect.left + rect.width / 2), dy = t.clientY - (rect.top + rect.height / 2);
-      var maxR = rect.width * 0.36, dist = Math.hypot(dx, dy);
-      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
-      knobEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-      var dead = 14 * cfg.controller.scale;
-      triggerInput('up', 38, 'ArrowUp', 'ArrowUp', dy < -dead);
-      triggerInput('down', 40, 'ArrowDown', 'ArrowDown', dy > dead);
-      triggerInput('left', 37, 'ArrowLeft', 'ArrowLeft', dx < -dead);
-      triggerInput('right', 39, 'ArrowRight', 'ArrowRight', dx > dead);
-    }
-    function lepas() {
-      analogTouchId = null;
-      knobEl.style.transform = 'translate(0,0)';
-      triggerInput('up', 38, 'ArrowUp', 'ArrowUp', false);
-      triggerInput('down', 40, 'ArrowDown', 'ArrowDown', false);
-      triggerInput('left', 37, 'ArrowLeft', 'ArrowLeft', false);
-      triggerInput('right', 39, 'ArrowRight', 'ArrowRight', false);
-    }
-    analogEl.addEventListener('touchstart', function (e) {
-      if (isEditMode || !isVisible) return;
-      e.preventDefault(); e.stopPropagation();
-      analogTouchId = e.changedTouches[0].identifier;
-      gerak(e.changedTouches[0]);
-    }, { passive: false });
-    analogEl.addEventListener('touchmove', function (e) {
-      if (isEditMode || analogTouchId === null) return;
-      e.preventDefault(); e.stopPropagation();
-      for (var i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === analogTouchId) gerak(e.changedTouches[i]);
-      }
-    }, { passive: false });
-    analogEl.addEventListener('touchend', function (e) { e.stopPropagation(); lepas(); });
-    analogEl.addEventListener('touchcancel', function (e) { e.stopPropagation(); lepas(); });
+  // --- RASA KONTROL ---
+  // Arah dibaca dari SUDUT jari terhadap pusat D-Pad/analog (bukan dari panah yang tepat tersentuh), jadi jari bisa
+  // menggeser memutar tanpa terputus, dan tetap terbaca walau sedikit keluar dari gambar. Ada histeresis agar arah
+  // tidak bergetar di perbatasan, zona mati kecil di tengah, getar halus saat ditekan, dan jangkauan tombol diperluas.
+  var jariArah = null, sektorKini = -1, kotakArah = null, tombolDitekan = [];
+  var ARAH_KEY = { up: [38, 'ArrowUp'], down: [40, 'ArrowDown'], left: [37, 'ArrowLeft'], right: [39, 'ArrowRight'] };
+  function getar(ms) {
+    if (!cfg.haptic) return;
+    try { if (window.OCTAPK && OCTAPK.getar) { OCTAPK.getar(ms || 10); return; } } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate(ms || 10); } catch (e) {}
   }
+  function ukurArah() {
+    var w = document.getElementById('ocg-ctrl-wrap'), isi = w && (document.getElementById('ocg-analog') || w.querySelector('.ocg-dpad-box'));
+    if (!isi) return null;
+    var r = isi.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
+  }
+  // sektor 0..7 searah jarum jam mulai kanan (0 kanan, 2 bawah, 4 kiri, 6 atas, ganjil = diagonal)
+  function lebarSektor(s) {
+    var t = cfg.controller.type;
+    if (t === 'dpad') return s % 2 ? 0 : 45;                // 4 arah: diagonal tidak ada
+    if (t === 'analog') return s % 2 ? 16 : 29;             // analog: diagonal sempit, arah lurus lebih mudah
+    return 22.5;                                            // D-Pad 8 arah: rata
+  }
+  function bedaSudut(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
+  function cariSektor(dx, dy, rad) {
+    var jarak = Math.sqrt(dx * dx + dy * dy), mati = rad * (cfg.controller.type === 'analog' ? 0.22 : 0.16);
+    if (jarak < (sektorKini >= 0 ? mati * 0.7 : mati)) return -1;
+    var sudut = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    if (sektorKini >= 0 && bedaSudut(sudut, sektorKini * 45) <= lebarSektor(sektorKini) + 9) return sektorKini;   // histeresis
+    var terbaik = -1, beda = 999;
+    for (var s = 0; s < 8; s++) {
+      var lb = lebarSektor(s); if (!lb) continue;
+      var d = bedaSudut(sudut, s * 45);
+      if (d <= lb && d < beda) { beda = d; terbaik = s; }
+    }
+    return terbaik;
+  }
+  function arahDariSektor(s) {
+    return { right: s === 7 || s === 0 || s === 1, down: s >= 1 && s <= 3, left: s >= 3 && s <= 5, up: s >= 5 && s <= 7 };
+  }
+  function aturArah(s, dx, dy) {
+    var knob = document.getElementById('ocg-knob');
+    if (knob && kotakArah) {
+      var maxR = kotakArah.r * 0.72, j = Math.sqrt(dx * dx + dy * dy) || 1, k = jariArah === null ? 0 : Math.min(1, maxR / j);
+      knob.classList.toggle('pegang', jariArah !== null);
+      knob.style.transform = k ? 'translate(' + (dx * k).toFixed(1) + 'px,' + (dy * k).toFixed(1) + 'px)' : 'translate(0,0)';
+      var an = document.getElementById('ocg-analog'); if (an) an.classList.toggle('aktif', jariArah !== null);
+    }
+    if (s === sektorKini) return;
+    var lama = arahDariSektor(sektorKini), baru = arahDariSektor(s), n;
+    sektorKini = s;
+    for (n in ARAH_KEY) if (lama[n] && !baru[n]) triggerInput(n, ARAH_KEY[n][0], ARAH_KEY[n][1], ARAH_KEY[n][1], false);   // lepas dulu
+    for (n in ARAH_KEY) if (baru[n] && !lama[n]) triggerInput(n, ARAH_KEY[n][0], ARAH_KEY[n][1], ARAH_KEY[n][1], true);
+    var wrap = document.getElementById('ocg-ctrl-wrap');
+    if (wrap) wrap.querySelectorAll('.ocg-vbtn').forEach(function (el) {
+      var a1 = el.getAttribute('data-act'), a2 = el.getAttribute('data-act2');
+      el.classList.toggle('aktif', a2 ? !!(baru[a1] && baru[a2]) : !!(baru[a1] && !(cfg.controller.type === 'dpad8' && s % 2)));
+    });
+    if (s >= 0) getar(s % 2 ? 6 : 8);
+  }
+  function tombolDi(t) {
+    var el = document.elementFromPoint && document.elementFromPoint(t.clientX, t.clientY);
+    if (el && el.classList && el.classList.contains('ocg-item') && el.querySelector) el = el.querySelector('.ocg-act-btn') || el;
+    if (el && el.classList && el.classList.contains('ocg-act-btn')) return el;
+    // di luar gambar: tombol terdekat dalam jangkauan (jari bergeser dari satu tombol ke sebelahnya tetap terbaca)
+    var hasil = null, skor = 1.35;
+    padArea.querySelectorAll('.ocg-act-btn').forEach(function (b) {
+      var r = b.getBoundingClientRect(), rr = r.width / 2 || 1;
+      var d = Math.sqrt(Math.pow(t.clientX - r.left - rr, 2) + Math.pow(t.clientY - r.top - r.height / 2, 2)) / rr;
+      if (d < skor) { skor = d; hasil = b; }
+    });
+    return hasil;
+  }
+  function pasangAnalog() { jariArah = null; sektorKini = -1; kotakArah = null; }
 
-  // --- TOMBOL MULTI-SENTUH ---
+  // --- MULTI-SENTUH: satu jari untuk arah, jari lain untuk tombol ---
   function syncTouches(e) {
     if (isEditMode || !isVisible) return;
-    var hitSet = [];
-    for (var i = 0; i < e.touches.length; i++) {
-      var t = e.touches[i];
-      var el = document.elementFromPoint(t.clientX, t.clientY);
-      if (el && el.classList && el.classList.contains('ocg-vbtn') && hitSet.indexOf(el) < 0) hitSet.push(el);
+    var i, t, ada = false;
+    if (e.type === 'touchstart' && e.changedTouches) {
+      for (i = 0; i < e.changedTouches.length; i++) {
+        t = e.changedTouches[i];
+        if (jariArah !== null) break;
+        var el = document.elementFromPoint && document.elementFromPoint(t.clientX, t.clientY);
+        var wr = document.getElementById('ocg-ctrl-wrap');
+        if (el && wr && wr.contains && wr.contains(el)) { jariArah = t.identifier; kotakArah = ukurArah(); }
+      }
     }
-    var mau = {};
-    padArea.querySelectorAll('.ocg-vbtn').forEach(function (btn) {
-      var on = hitSet.indexOf(btn) >= 0;
+    var tekan = [];
+    for (i = 0; i < (e.touches || []).length; i++) {
+      t = e.touches[i];
+      if (t.identifier === jariArah && jariArah !== null) {
+        ada = true;
+        if (!kotakArah) kotakArah = ukurArah();
+        if (kotakArah) { var dx = t.clientX - kotakArah.x, dy = t.clientY - kotakArah.y; aturArah(cariSektor(dx, dy, kotakArah.r), dx, dy); }
+        continue;
+      }
+      var b = tombolDi(t);
+      if (b && tekan.indexOf(b) < 0) tekan.push(b);
+    }
+    if (!ada && jariArah !== null) { jariArah = null; aturArah(-1, 0, 0); }
+    else if (!ada && sektorKini >= 0) aturArah(-1, 0, 0);
+    var mau = {}, baruDitekan = false;
+    padArea.querySelectorAll('.ocg-act-btn').forEach(function (btn) {
+      var on = tekan.indexOf(btn) >= 0;
+      if (on && tombolDitekan.indexOf(btn) < 0) baruDitekan = true;
       btn.classList.toggle('aktif', on);
       var k1 = btn.getAttribute('data-act') + '|' + btn.getAttribute('data-code') + '|' + (btn.getAttribute('data-key') || '') + '|' + (btn.getAttribute('data-kc') || '');
       mau[k1] = mau[k1] || on;
-      if (btn.getAttribute('data-act2')) {
-        var k2 = btn.getAttribute('data-act2') + '|' + btn.getAttribute('data-code2') + '|' + btn.getAttribute('data-key2') + '|' + btn.getAttribute('data-key2');
-        mau[k2] = mau[k2] || on;
-      }
     });
+    tombolDitekan = tekan;
     Object.keys(mau).forEach(function (k) {
       var p = k.split('|');
       triggerInput(p[0], Number(p[1]), p[2], p[3], mau[k]);
     });
+    if (baruDitekan) getar(12);
   }
 
   // --- PANEL ATUR KONTROLER ---
@@ -3068,6 +3522,9 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
       PILIH_UKURAN.map(function (u) { return pilihan(u, c.scale, Math.round(u * 100) + '%', 'data-skala'); }).join('') + '</div>';
     h += '<div class="ocg-a-judul">Ukuran tombol</div><div class="ocg-a-baris">' +
       PILIH_UKURAN.map(function (u) { return pilihan(u, cfg.btnScale, Math.round(u * 100) + '%', 'data-skalab'); }).join('') + '</div>';
+    h += '<div class="ocg-a-judul">Getar halus saat tombol ditekan</div><div class="ocg-a-baris">' +
+      '<button type="button" class="ocg-a-b' + (cfg.haptic ? ' on' : '') + '" data-getar="1">Nyala</button>' +
+      '<button type="button" class="ocg-a-b' + (cfg.haptic ? '' : ' on') + '" data-getar="0">Mati</button></div>';
     h += '<div class="ocg-a-judul">Letak bar tombol ini (Atur, Sembunyikan). Bisa juga diseret lewat \u283F.</div><div class="ocg-a-baris">' +
       LETAK_BAR.map(function (l, i) { return '<button type="button" class="ocg-a-b" data-bar="' + i + '">' + l[0] + '</button>'; }).join('') + '</div>';
     h += '<div class="ocg-a-judul">Tombol (' + cfg.buttons.length + '/' + MAKS_TOMBOL + '). Tiap tombol meniru satu tombol keyboard PC atau mouse (klik &amp; scroll).</div>';
@@ -3133,6 +3590,9 @@ JS_OCG_GAMEPAD = r"""/* js/ocg_gamepad.js (NgertiGame) - kontroler virtual untuk
     });
     panel.querySelectorAll('[data-skala]').forEach(function (b) {
       b.addEventListener('click', function () { cfg.controller.scale = Number(b.getAttribute('data-skala')); ubahDanSimpan(); });
+    });
+    panel.querySelectorAll('[data-getar]').forEach(function (b) {
+      b.addEventListener('click', function () { cfg.haptic = b.getAttribute('data-getar') === '1'; ubahDanSimpan(); if (cfg.haptic) getar(15); });
     });
     panel.querySelectorAll('[data-skalab]').forEach(function (b) {
       b.addEventListener('click', function () { cfg.btnScale = Number(b.getAttribute('data-skalab')); ubahDanSimpan(); });

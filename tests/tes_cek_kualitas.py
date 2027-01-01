@@ -162,9 +162,110 @@ try:
     assert pilih == ["gemini:gemini-2.5-pro", "gemini:gemini-2.5-flash"], pilih    # 70b tertinggal 15 poin: tidak lolos
     pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 5000, "Jepang")
     assert pilih == ["gemini:gemini-2.5-pro", "gemini:gemini-2.5-flash"] and "hari" in pesan, pesan
+    pk = P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))
+    peran = {b["pid"]: b["peran"] for b in pk["model"]}
+    assert peran == {"gemini:gemini-2.5-pro": "dipakai", "gemini:gemini-2.5-flash": "dipakai",
+                     "groq:llama-3.3-70b-versatile": "tidak lolos", "groq:llama-3.1-8b-instant": "tidak lolos"}, peran
+    # AI lain yang skornya tidak jauh dari AI utama -> cadangan (diuji: model terbaik tiap penyedia ikut bab uji)
+    skor_palsu["groq:llama-3.3-70b-versatile"] = 80
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 40, "Jepang")
+    pk = P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))
+    assert pilih == ["gemini:gemini-2.5-pro"] and [b["pid"] for b in pk["model"]][:3] == [
+        "gemini:gemini-2.5-pro", "gemini:gemini-2.5-flash", "groq:llama-3.3-70b-versatile"], pk["model"]
+    assert {b["pid"]: b["peran"] for b in pk["model"]}["groq:llama-3.3-70b-versatile"] == "cadangan", pk["model"]
+    skor_palsu["groq:llama-3.3-70b-versatile"] = 70
+    # AI utama = Groq: model Groq didahulukan walau tabel mutu Gemini lebih tinggi
+    P.SET["penyedia_utama"] = "groq"
+    assert P.calon_pengecek()[0] == "groq:llama-3.3-70b-versatile", P.calon_pengecek()
+    P.SET["penyedia_utama"] = "gemini"
+    # tambahkan ke QC: model berskor rendah ikut daftar, tetapi urutannya menurut skor (paling belakang)
+    def uji_t(pr_, es_, pola_, kandidat, bahasa):
+        return {p: s for p, s in {"gemini:gemini-2.5-pro": 92, "gemini:gemini-2.5-flash": 60,
+                                  "groq:llama-3.3-70b-versatile": 88}.items() if p in kandidat}
+    P.uji_pengecek = uji_t
+    P.SET["pengecek_tambah"] = []
+    pk0 = {b["pid"]: b["peran"] for b in P.susun_peringkat(P.calon_pengecek(), uji_t(0, 0, 0, P.calon_pengecek(), 0))}
+    assert pk0["gemini:gemini-2.5-flash"] == "tidak lolos", pk0
+    P.SET["pengecek_tambah"] = ["gemini:gemini-2.5-flash"]
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 5, "Jepang")
+    pk = P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))["model"]
+    pk = [(b["pid"], b["peran"], b["tambah"]) for b in pk if b["uji"] is not None]
+    assert pilih == ["gemini:gemini-2.5-pro"] and pk[-1] == ("gemini:gemini-2.5-flash", "cadangan", True) \
+        and pk[1][0].startswith("groq:"), (pilih, pk)
+    # skor < 40 tetap tidak dipakai; sematan versi lama dibaca sebagai tambahan
+    assert P._lolos({"gemini:gemini-2.5-pro": 92, "gemini:gemini-2.5-flash": 39}) == ["gemini:gemini-2.5-pro"]
+    del P.SET["pengecek_tambah"]
+    P.SET["pengecek_sematkan"] = ["groq:x"]
+    assert P.pengecek_tambah() == ["groq:x"]
+    P.SET["pengecek_sematkan"], P.SET["pengecek_kecuali"] = [], ["gemini:gemini-2.5-pro"]
+    assert "gemini:gemini-2.5-pro" not in P.calon_pengecek()
+    P.SET["pengecek_kecuali"] = []
 finally:
     P.uji_pengecek = asli_uji
-ok("pilih pengecek: urut tabel mutu, lolos bila <= 10 poin dari terbaik, jumlah dari kebutuhan & jatah harian")
+ok("pilih pengecek: AI utama dulu, AI lain diuji & jadi cadangan bila skornya dekat, tabel peringkat tersimpan")
+
+# 7c) penjaga cadangan: cadangan AI lain yang menandai jauh lebih banyak daripada AI utama dihentikan
+lj = {"gemini:gemini-2.5-pro": [3, 300, 15], "groq:llama-3.3-70b-versatile": [1, 100, 40]}
+assert not P.cadangan_menyimpang("groq:llama-3.3-70b-versatile", lj)        # baru 1 potongan: belum dinilai
+lj["groq:llama-3.3-70b-versatile"] = [2, 200, 80]
+assert P.cadangan_menyimpang("groq:llama-3.3-70b-versatile", lj).startswith("40%"), lj
+assert not P.cadangan_menyimpang("gemini:gemini-2.5-pro", {"gemini:gemini-2.5-pro": [5, 500, 300]})   # AI utama: tidak
+lj["groq:llama-3.3-70b-versatile"] = [2, 200, 16]                            # 8% vs 5%: wajar
+assert not P.cadangan_menyimpang("groq:llama-3.3-70b-versatile", lj)
+# 7d) kuota disisakan untuk cek: model pengecek yang sisa jatahnya tinggal bagian cek tidak dipakai menerjemahkan
+k_s = kolam(("S1", "gemini", "ks1", "gemini-2.5-flash", 0), ("S2", "groq", "ks2", "llama-3.3-70b-versatile", 1))
+lama_k, P.KOLAM = P.KOLAM, k_s
+k_s.sisa_cek = {"gemini:gemini-2.5-flash": 20}
+c_s, _t = k_s.pilih(set())
+assert c_s and c_s["prov"] == "groq", c_s
+c_s, _t = k_s.pilih(set(), hanya={"gemini:gemini-2.5-flash"})
+assert c_s and c_s["prov"] == "gemini", c_s                                  # cek kualitas tetap boleh memakainya
+k_s.sisa_cek = {"gemini:gemini-2.5-flash": 5}                                  # jatah masih lebih: boleh menerjemahkan
+c_s, _t = k_s.pilih(set())
+assert c_s and c_s["prov"] == "gemini", c_s
+P.KOLAM = lama_k
+ok("penjaga cadangan menyimpang; kuota disisakan untuk cek; tambahkan/kecualikan pengecek")
+
+kolam_7 = P.KOLAM
+# 7a) sisa jatah dihitung dari pemakaian hari ini: AI utama yang sudah terkuras terjemahan turun di peringkat
+P.KOLAM = kolam(("Z1", "gemini", "kz1", "gemini-2.5-flash", 0), ("Z2", "groq", "kz2", "llama-3.3-70b-versatile", 1))
+assert P.jatah_model("gemini:gemini-2.5-flash") == 20
+for _ in range(18):
+    P.catat_pakai({"key": "kz1", "prov": "gemini", "model": "gemini-2.5-flash"}, token=10)
+assert P.jatah_model("gemini:gemini-2.5-flash") == 2, P.jatah_model("gemini:gemini-2.5-flash")
+assert P.calon_pengecek()[0] == "gemini:gemini-2.5-flash"           # masih ada sisa: AI utama tetap didahulukan
+for _ in range(2):
+    P.catat_pakai({"key": "kz1", "prov": "gemini", "model": "gemini-2.5-flash"}, token=10)
+assert P.calon_pengecek()[0] == "groq:llama-3.3-70b-versatile", P.calon_pengecek()   # sisa 0: AI lain naik
+P.KOLAM = kolam_7
+ok("pengecek: sisa jatah hari ini dihitung dari pemakaian; AI utama yang habis turun ke bawah")
+# 7b) semua Gemini sudah habis kuota hari ini: tidak dicoba lagi, pengecek diambil dari Groq yang masih siap
+k_h = kolam(("G1", "gemini", "kh1", "gemini-2.5-pro", 0), ("G1", "gemini", "kh1", "gemini-2.5-flash", 1),
+            ("G2", "gemini", "kh2", "gemini-2.5-pro", 2), ("G2", "gemini", "kh2", "gemini-2.5-flash", 3),
+            ("Q1", "groq", "qh1", "llama-3.3-70b-versatile", 1000), ("Q1", "groq", "qh1", "openai/gpt-oss-120b", 1001))
+for kk in ("kh1", "kh2"):
+    for mm in ("gemini-2.5-pro", "gemini-2.5-flash"):
+        P._catat_harian({"key": kk, "prov": "gemini"}, habis="10:00", habis_model=mm)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert k_h.tandai_habis_hari_ini() == 4
+P.KOLAM = k_h
+assert all(p.startswith("groq:") for p in P.calon_pengecek()), P.calon_pengecek()
+# habis baru ketahuan saat bab uji (kolam belum tahu): calon berikutnya diuji, tidak langsung menyerah
+P.KOLAM = kolam(("G1", "gemini", "kx1", "gemini-2.5-pro", 0), ("G1", "gemini", "kx1", "gemini-2.5-flash", 1),
+                ("G1", "gemini", "kx1", "gemini-2.0-flash", 2), ("G1", "gemini", "kx1", "gemini-2.5-flash-lite", 3),
+                ("Q1", "groq", "qx1", "llama-3.3-70b-versatile", 1000))
+diuji_7b = []
+def _uji_7b(pr_, es_, pola_, kandidat, bahasa):
+    diuji_7b.extend(kandidat)
+    return {p: 72 for p in kandidat if p.startswith("groq:")}
+P.uji_pengecek = _uji_7b
+try:
+    pilih, skor, pesan = P.pilih_pengecek(pr, es, pola, 40, "Jepang")
+    assert pilih == ["groq:llama-3.3-70b-versatile"], (pilih, pesan, diuji_7b)
+finally:
+    P.uji_pengecek = asli_uji
+P.KOLAM = kolam_7
+ok("pengecek: key/model yang habis hari ini dilewati; calon yang gagal bab uji diganti calon berikutnya (Groq)")
 
 # 8) proses 2 utuh: hanya baris yang ditandai dengan bukti yang diterjemahkan ulang; satu bab = satu pengecek
 panggilan = []
@@ -185,6 +286,7 @@ def ai_palsu(prompt, sistem=None, *a, **kw):
     return asli_panggil(prompt, sistem, *a, **kw)
 
 
+P.SET["cek_pilih"] = False          # mekanisme cek penuh (mode Teliti); cek selektif diuji di tes_bahasa_campur
 P.panggil_ai = ai_palsu
 P.uji_pengecek = lambda pr_, es_, pola_, kandidat, bahasa: {p: skor_palsu[p] for p in kandidat}
 pr._tes_cek = True
@@ -228,6 +330,20 @@ try:
     assert h2["ditandai"] == 0 and len(panggilan) - n0 == 1, (h2, panggilan[n0:])
     with contextlib.redirect_stdout(io.StringIO()):
         assert P.cek_kualitas(pr) == {"potongan": 0}
+    # menu QC terjemahan (Q): sesi cek dijalankan lagi tanpa menerjemahkan ulang; bagian yang sudah dicek dilewati.
+    # QU: dari awal, semua bagian dicek lagi; terjemahan yang benar tetap utuh
+    tl_qc = [e["translation"] for e in P.muat_entries(pr)["entries"]]
+    n_q = len(panggilan)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert P.jalankan_qc(pr) == {"potongan": 0}
+    assert len(panggilan) == n_q and "QC TERJEMAHAN" in buf.getvalue(), buf.getvalue()
+    with contextlib.redirect_stdout(io.StringIO()):
+        P.jalankan_qc(pr, ulang=True)
+    assert len(panggilan) > n_q, "QC dari awal harus mengecek lagi"
+    assert [e["translation"] for e in P.muat_entries(pr)["entries"]] == tl_qc
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.jalankan_pilihan(pr, "q") is None and len(panggilan) > n_q
     ok("proses 2: 1 baris dikarang ditandai dengan bukti & diulang (juga bila cek terhenti sebelum diterapkan), "
        "temuan tanpa bukti dibuang, baris lain utuh, "
        "bab yang sudah dicek tidak diulang (kecuali potongan yang barisnya baru diterjemahkan ulang)")
@@ -247,7 +363,11 @@ try:
     def ai_habis(mati):
         def f(prompt, sistem=None, *a, **kw):
             if kw.get("hanya") and next(iter(kw["hanya"])) in mati:
-                panggilan.append((next(iter(kw["hanya"])), -1, -1))
+                pid_ = next(iter(kw["hanya"]))
+                panggilan.append((pid_, -1, -1))
+                for c_ in P.KOLAM.kombinasi:                  # kuota harian habis: kolam menandai semua key model itu
+                    if f"{c_['prov']}:{c_['model']}" == pid_:
+                        P.KOLAM.mati.add(c_["id"])
                 return None, None, "HABIS"
             return ai_palsu(prompt, sistem, *a, **kw)
         return f
@@ -257,7 +377,7 @@ try:
     with contextlib.redirect_stdout(io.StringIO()) as b5:
         h5 = P.cek_kualitas(pr)
     o5 = b5.getvalue()
-    assert h5.get("belum") == 0 and "Diganti" in o5 and "2.5-pro -> gemini-2.5-flash" in o5, o5[-900:]
+    assert h5.get("belum") == 0 and "Diganti" in o5 and "2.5-pro -> gemini-2.5-flash" in o5, o5[-900:]   # AI utama dulu
     assert "Cek kualitas: " in o5 and "baris dicek" in o5, o5[-900:]           # bar progres cek (log biasa)
     os.remove(P._file_cek(pr))
     P.panggil_ai = ai_habis(set(skor_palsu))
@@ -267,6 +387,120 @@ try:
     es6 = P.muat_entries(pr)["entries"]
     assert h6["belum"] > 0 and all(es6[i].get("belum_dicek") for i in dlg), (h6, o6[-900:])
     assert "Belum dicek" in o6 and P.baca_lanjut_kuota(), o6[-900:]
+    P.KOLAM.mati.clear()
+    # sibuk / limit per menit (kolam TIDAK menandai habis harian): pengecek istirahat sebentar lalu dipakai lagi,
+    # cek tidak berhenti dan tidak menunggu kuota pulih esok hari
+    sibuk = {"n": 0}
+    def ai_sibuk(prompt, sistem=None, *a, **kw):
+        if kw.get("hanya") and sibuk["n"] < 3:
+            sibuk["n"] += 1
+            return None, None, "HABIS"
+        return ai_palsu(prompt, sistem, *a, **kw)
+    P.SET["cek_rehat_detik"] = 0.2
+    P.hapus_lanjut_kuota()
+    os.remove(P._file_cek(pr))
+    P.panggil_ai = ai_sibuk
+    with contextlib.redirect_stdout(io.StringIO()) as b7:
+        h7 = P.cek_kualitas(pr)
+    assert h7.get("belum") == 0 and not h7.get("habis") and not P.baca_lanjut_kuota(), (h7, b7.getvalue()[-900:])
+    # potongan berisi kalimat yang ditolak filter keamanan (BLOK): pengecek TIDAK dianggap habis, potongan itu
+    # dicoba di penyedia lain lalu dilewati; potongan lain tetap dicek, tidak menunggu kuota pulih
+    teks_blok = "静かな朝が0回目に来た"
+    dipanggil_blok = []
+    def ai_blok(prompt, sistem=None, *a, **kw):
+        if kw.get("hanya") and teks_blok in prompt:
+            dipanggil_blok.append(next(iter(kw["hanya"])))
+            return None, None, "BLOK"
+        return ai_palsu(prompt, sistem, *a, **kw)
+    P.hapus_lanjut_kuota()
+    os.remove(P._file_cek(pr))
+    P.panggil_ai = ai_blok
+    with contextlib.redirect_stdout(io.StringIO()) as b8:
+        h8 = P.cek_kualitas(pr)
+    o8 = b8.getvalue()
+    es8 = P.muat_entries(pr)["entries"]
+    assert h8.get("belum") == 0 and not h8.get("habis") and not P.baca_lanjut_kuota(), (h8, o8[-900:])
+    assert "Ditolak AI" in o8 and es8[dlg[0]].get("belum_dicek"), o8[-900:]
+    assert len(dipanggil_blok) <= 2, dipanggil_blok             # paling banyak 1 penyedia lain dicoba
+    with contextlib.redirect_stdout(io.StringIO()) as b9:      # cek berikutnya tidak mengulang potongan yang ditolak
+        P.cek_kualitas(pr)
+    assert len(dipanggil_blok) <= 2 and "semua bab sudah dicek" in b9.getvalue(), (dipanggil_blok, b9.getvalue()[-400:])
+    # semua pengecek dibatasi per menit + satu model gratis yang selalu gagal: MENUNGGU, bukan menguji model terus.
+    # Dulu: glm:free diuji 3 kali dan model Gemini lain diuji setiap kali semua pengecek istirahat (kuota habis untuk uji)
+    kolam_lama, ukuran_lama = P.KOLAM, P.CEK_UKURAN
+    P.KOLAM = kolam(("G1", "gemini", "m1", "gemini-3.6-flash", 0), ("G1", "gemini", "m1", "gemini-3.8-flash", 1),
+                    ("G1", "gemini", "m1", "gemini-3.5-flash", 2), ("G1", "gemini", "m1", "gemini-3-flash-preview", 3),
+                    ("R1", "openrouter", "m2", "z-ai/glm-5.3:free", 2000))
+    # memeriksa kuota dibuat lambat: dulu model yang ditolak baru dicatat istirahat SETELAH kunci antreannya dilepas, jadi
+    # di sela itu pekerja lain ikut mengirim permintaan yang pasti ditolak (di mesin lambat 18 penolakan, bukan 10)
+    class _Lambat(list):
+        def __iter__(self):
+            if threading.current_thread() is not threading.main_thread():
+                time.sleep(0.02)
+            return super().__iter__()
+    P.KOLAM.kombinasi = _Lambat(P.KOLAM.kombinasi)
+    P.CEK_UKURAN = 5
+    for f_ in (P._file_cek(pr), P._file_uji(pr), P._file_awal(pr)):
+        if os.path.exists(f_):
+            os.remove(f_)
+    catat = {"uji": [], "cek_ok": 0, "cek_gagal": 0, "sedang_uji": False, "jendela": {}}
+    kunci_c = threading.Lock()
+    MENIT = 0.5                                              # satu "menit" tiruan
+    def ai_menit(prompt, sistem=None, *a, **kw):
+        pid_ = next(iter(kw["hanya"])) if kw.get("hanya") else ""
+        if not pid_:
+            return ai_palsu(prompt, sistem, *a, **kw)
+        time.sleep(0.03)                                     # waktu jawab: pekerja lain sempat mengantre di model ini
+        with kunci_c:
+            if catat["sedang_uji"]:
+                catat["uji"].append(pid_)
+                catat["uji_telat"] = catat.get("uji_telat", 0) + (catat["cek_ok"] + catat["cek_gagal"] > 0)
+            w = [t for t in catat["jendela"].get(pid_, []) if t > time.time() - MENIT]
+            boleh = not pid_.startswith("openrouter") and len(w) < 3
+            if boleh:
+                w.append(time.time())
+            catat["jendela"][pid_] = w
+            if not catat["sedang_uji"]:
+                catat["cek_ok" if boleh else "cek_gagal"] += 1
+        return ai_palsu(prompt, sistem, *a, **kw) if boleh else (None, None, "HABIS")
+    uji_asli_m = P.uji_pengecek
+    def uji_m(pr_, es_, pola_, kandidat, bahasa):
+        catat["sedang_uji"] = True
+        try:
+            return {p: 90 for p in asli_uji(pr_, es_, pola_, kandidat, bahasa)}
+        finally:
+            catat["sedang_uji"] = False
+    P.uji_pengecek, P.panggil_ai, P.SET["cek_rehat_detik"] = uji_m, ai_menit, MENIT
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as bm:
+            hm = P.cek_kualitas(pr)
+        om = bm.getvalue()
+        print(f"  simulasi limit per menit: uji {len(catat['uji'])}x {sorted(catat['uji'])}, cek berhasil {catat['cek_ok']}, "
+              f"ditolak {catat['cek_gagal']}, belum {hm.get('belum')}")
+        assert hm.get("belum") == 0 and not hm.get("habis") and catat["cek_ok"] >= 30, (hm, om[-1200:])
+        assert catat["uji"].count("openrouter:z-ai/glm-5.3:free") <= 1 and len(catat["uji"]) <= 4, catat["uji"]
+        assert "openrouter:z-ai/glm-5.3:free" in P.uji_baru_gagal(pr)
+        assert catat["uji_telat"] == 0, catat                  # tabel disusun sekali di awal; tidak ada uji selama cek
+        pkm = P.baca_json(os.path.join(pr.kerja, "pengecek_peringkat.json"))["model"]
+        prm = {b["pid"].split(":", 1)[1]: b["peran"] for b in pkm}
+        assert prm["gemini-3.6-flash"] in ("dipakai", "cadangan") and prm["gemini-3.8-flash"] in ("dipakai", "cadangan"), prm
+        assert prm["z-ai/glm-5.3:free"] == "tidak tersedia" and pkm[-1]["pid"].endswith("glm-5.3:free"), prm
+        assert "UTAMA (dipakai)" in om and "cadangan" in om, om[:1500]
+        assert catat["cek_gagal"] <= catat["cek_ok"] // 2, catat                # tidak menyerbu model yang baru pulih
+        # sesi berikutnya: skor tersimpan dan kegagalan diingat -> tidak ada bab uji sama sekali
+        n_uji = len(catat["uji"])
+        os.remove(P._file_cek(pr))
+        with contextlib.redirect_stdout(io.StringIO()):
+            P.cek_kualitas(pr)
+        assert len(catat["uji"]) == n_uji, catat["uji"]
+    finally:
+        P.KOLAM, P.CEK_UKURAN, P.uji_pengecek = kolam_lama, ukuran_lama, uji_asli_m
+        P.hapus_lanjut_kuota()
+        for f_ in (P._file_uji(pr), P._file_awal(pr)):
+            if os.path.exists(f_):
+                os.remove(f_)
+    ok("pengecek dibatasi per menit: menunggu, bukan menguji model terus; model yang gagal diuji diingat")
+    P.SET.pop("cek_rehat_detik", None)
     P.panggil_ai = ai_palsu
     os.remove(P._file_cek(pr))
     with contextlib.redirect_stdout(io.StringIO()):
@@ -396,4 +630,41 @@ assert P.baca_json(P._file_awal(pr3))["pilih"] == ["gemini:gemma-4-31b-it"] and 
 P.KOLAM = None
 ok("pengecek dipilih dari 100 baris dialog awal game ini yang diterjemahkan lebih dulu; pengecek berkuota kecil "
    "disisihkan dari sisa proses 1 (berkuota besar tetap ikut), proses 2 memakai pengecek yang sama")
+# Terjemahan bergeser ke kotak sebelah (Rural Homecoming 2): narasi dipecah per baris disusun ulang AI, isinya
+# meluber ke kotak berikutnya lalu satu kalimat kembar di ujung -> dialog acak/diulang/salah tokoh
+_asli = ["最近はずっと残業続きで、", "栞との時間を", "ほとんど作れていないことに", "僕は罪悪感を覚えていた。",
+         "その時……", "急に僕の携帯が鳴った……", "僕の人生にさらなる混乱と", "変化をもたらした仕事の最中に",
+         "かかってきた一本の電話。", "携帯に表示されたその名前は", "僕のよく見知ったもので……",
+         "大変だったんだね、叔父さん……", "僕はどうすればいい？　お金を送ろうか？", "はっ、いやいや、そんなことはせんでいいわい。"]
+_benar = ["Belakangan aku terus lembur,", "dan hampir tidak punya", "waktu untuk Shiori,", "aku merasa bersalah.",
+          "Saat itulah...", "Ponselku tiba-tiba berdering...", "Sebuah telepon yang membawa", "kekacauan dan perubahan",
+          "masuk di tengah pekerjaan.", "Nama yang tertera di ponsel", "adalah nama yang sangat kukenal...",
+          "Pasti berat ya, Paman...", "Aku harus bagaimana? Mau kukirimi uang?", "Ah, tidak usah repot-repot."]
+_geser = ["aku merasa bersalah", "karena hampir tidak punya waktu", "untuk berdua dengan Shiori.", "Saat itulah...",
+          "Ponselku tiba-tiba berdering...", "Sebuah panggilan telepon yang masuk", "di tengah kesibukan kerja yang membawa",
+          "kekacauan dan perubahan baru dalam hidupku.", "Nama yang tertera di layar ponsel",
+          "adalah seseorang yang sangat kukenal...", "Panggilan itu berasal dari pamanku.",
+          "Aku harus bagaimana? Mau kukirimi uang?", "Aku harus bagaimana? Mau kukirimi uang?", "Ah, tidak usah repot-repot."]
+assert P.deteksi_geser(list(zip(range(len(_asli)), _asli, _benar))) == {}, P.deteksi_geser(list(zip(range(len(_asli)), _asli, _benar)))
+g = P.deteksi_geser(list(zip(range(len(_asli)), _asli, _geser)))
+assert {5, 7, 8, 9, 11, 12} <= set(g) and 13 not in g, sorted(g)
+cs = P.cek_selaras_batch({i: (o, t) for i, (o, t) in enumerate(zip(_asli, _geser))})
+assert {8, 9, 11, 12} <= set(cs) and "bergeser" in cs[9], cs
+assert not P.cek_selaras_batch({i: (o, t) for i, (o, t) in enumerate(zip(_asli, _benar))})
+es = [dict(P.entri("a.json", str(i), o, "dialog"), translation=t) for i, (o, t) in enumerate(zip(_asli, _geser))]
+es += [dict(P.entri("b.json", str(i), o, "dialog"), translation=t) for i, (o, t) in enumerate(zip(_asli, _benar))]
+bg = P.baris_bergeser(es)
+assert bg and all(i < len(_asli) for i in bg), sorted(bg)
+assert "geser" in P.ringkas_mutu(es, [], P.KODE_UNITY)[12]
+P.SET["cek_geser"] = False
+assert not P.baris_bergeser(es)
+P.SET["cek_geser"] = True
+# percakapan Jepang santai tanpa tanda baca di akhir (わ/の/よ) + terjemahan bertitik: benar, tidak boleh ditandai
+_a2 = ["もしもし、栞？", "うん、私よ", "突然僕の携帯が鳴った……", "食事は終わったわ", "そうか…", "今はもうホテルの部屋にいるの",
+       "何か困ってることはないか?", "平気よ", "明日は早いから、もう寝るね", "わかった、おやすみ"]
+_t2 = ["Halo, Shiori?", "Iya, ini aku.", "Tiba-tiba ponselku berdering……", "Makan malamnya sudah selesai.",
+       "Begitu ya...", "Sekarang aku sudah ada di kamar hotel.", "Ada sesuatu yang membuatmu kesulitan?",
+       "Aku baik-baik saja kok.", "Besok aku harus bangun pagi, jadi aku tidur dulu ya.", "Baiklah, selamat malam."]
+assert P.deteksi_geser(list(zip(range(len(_a2)), _a2, _t2))) == {}, P.deteksi_geser(list(zip(range(len(_a2)), _a2, _t2)))
+ok("terjemahan yang bergeser ke kotak sebelah ditandai (batch AI diulang, Cek mutu 'Terjemahan bergeser'); yang benar tidak")
 print("LULUS tes_cek_kualitas")

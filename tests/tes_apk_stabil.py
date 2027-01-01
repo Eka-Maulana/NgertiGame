@@ -208,6 +208,20 @@ assert P.lapisan_apk_web(pr, {}, {"lapisan": False}) == {}
 assert set(P.lapisan_apk_web(pr, {}, {"lapisan": True, "kontrol": "mati"})) == {"www/index.html", "www/js/ocg_menu.js"}
 P.SET.update(apk_cheat=False)
 print("  ok: Buat APK hasil terjemahan (MV dari APK) memasang gamepad, tombol Atur dan menu game")
+# Tes APK tanpa terjemahan: isi APK asli saja (tanpa Pulihkan/Inject, tanpa lapisan), nama file terpisah
+open(os.path.join(f_mv, "www", "data", "System.json"), "w").write('{"gameTitle": "Diterjemahkan"}')
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    assert P.aksi_kemas_apk(pr, uji_asli=True), buf.getvalue()[-1500:]
+with zipfile.ZipFile(apk_mv) as za, zipfile.ZipFile(os.path.join(P.DIR_APK_HASIL, "GameMvAndroid_id.uji_asli.apk")) as zu:
+    for n in za.namelist():
+        if not n.startswith(("META-INF/", "AndroidManifest", "classes")):
+            assert zu.read(n) == za.read(n), n
+    assert "assets/www/js/ocg_menu.js" not in zu.namelist()
+assert os.path.exists(os.path.join(P.DIR_APK_HASIL, "GameMvAndroid_id.apk"))      # APK terjemahan tidak tertimpa
+with contextlib.redirect_stdout(io.StringIO()):
+    pr.pulihkan_semua()
+print("  ok: Tes APK tanpa terjemahan: APK asli dikemas ulang saja, tanpa Pulihkan/Inject")
 
 # ---------- Unity: .resS/.resource/bundle tanpa kompresi ----------
 for n in ("assets/bin/Data/sharedassets0.assets.resS", "assets/bin/Data/sharedassets0.resource", "assets/hd.bundle",
@@ -301,14 +315,15 @@ buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     P.jalankan_kompres(prk, "kuat")
 assert "[Jeda]" not in buf.getvalue()
-P.SET["kompres_hemat"], asli_jeda, P.JEDA_HEMAT = True, P.JEDA_HEMAT, 0.01   # mode hemat daya pilihan pengguna
+P.SET["kompres_hemat"], asli_jeda, P.JEDA_HEMAT = True, P.JEDA_HEMAT, 1.0    # mode hemat daya pilihan pengguna: istirahat selama kerjanya
 import time as _time
+P.kompres_satu = lambda *a, **k: (_time.sleep(0.02), (None, "tidak lebih kecil"))[1]
 t0 = _time.time()
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     P.jalankan_kompres(prk, "ringan")
 assert "[Mode hemat daya]" in buf.getvalue() and "1 proses)" in buf.getvalue(), buf.getvalue()[-500:]
-assert _time.time() - t0 >= 0.04 and P._ffmpeg_threads() == ["-threads", "1"]
+assert _time.time() - t0 >= 0.15 and P._ffmpeg_threads() == ["-threads", "1"]
 P.SET["kompres_hemat"], P.JEDA_HEMAT = False, asli_jeda
 assert P._ffmpeg_threads() == ["-threads", "2"]
 P.kompres_satu, P.PANAS_CEK = asli_satu, asli_cek

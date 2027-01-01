@@ -9,7 +9,7 @@
 # (riset format msg-tool & GARbro). Inject: string asli tetap di tempatnya; terjemahan DITAMBAHKAN di ujung
 # TEXT.DAT dan hanya operand yang dilacak yang dialihkan -> skrip lain yang memakai string sama aman.
 # Berkas lepas di folder game atau di dalam arsip .pac (klasik tanpa tanda / "PAC " Amuse Craft).
-KODE_SOFTPAL = re.compile(r"<[^<>\n]{1,30}>")
+KODE_SOFTPAL = re.compile(tag_sudut(r"[^<>\n]{1,30}"))
 _SP_X = 0x084DF873 ^ 0xFF987DEE
 _SP_OP2 = set(range(1, 9)) | {0x0A} | set(range(0x0C, 0x14)) | {0x17, 0x1A, 0x1B, 0x1C}
 _SP_OP1 = {0x09, 0x0B, 0x14, 0x1D, 0x1E, 0x1F, 0x20, 0x21}
@@ -180,7 +180,7 @@ def sp_lacak(src, label):
 
 
 def _sp_dec(b):
-    return b.decode("cp932", "replace").replace("<br>", "\n")
+    return b.decode(enc_vn(), "replace").replace("<br>", "\n")
 
 
 def sp_pac_indeks(path):
@@ -199,14 +199,15 @@ def sp_pac_indeks(path):
                     continue
                 h.seek(io_)
                 idx = h.read(n * es)
-                if _u32(idx, nl + 4) != io_ + n * es:
-                    continue
+                akhir = io_ + n * es
+                rapat = _u32(idx, nl + 4) == akhir        # arsip asli: data pertama tepat sesudah indeks
                 out = []
                 for i in range(n):
                     o = i * es
                     nm = idx[o:o + nl].split(b"\0")[0].decode("cp932", "replace")
                     s, off = struct.unpack_from("<II", idx, o + nl)
-                    if off + s > uk_f or not nm:
+                    # arsip hasil Inject: data yang diganti pindah ke akhir file, jadi semua letak & nama diperiksa
+                    if off + s > uk_f or not nm or (not rapat and (off < akhir or not re.fullmatch(r"[^\x00-\x1f\ufffd]+\.\w{1,4}", nm))):
                         out = None
                         break
                     out.append((nm, off, s, io_ + o + nl))
@@ -259,11 +260,17 @@ def sp_sumber(pr):
     return out
 
 
+class SpTerkunci(ValueError):
+    """Daftar teks tetap acak sesudah sandi bawaan mesin dibuka: dienkripsi lagi oleh pembuat game."""
+
+
 def _sp_siapkan(s):
     src = s["file"]["script.src"][1]
     tx = sp_teks_buka(s["file"]["text.dat"][1])
     if not tx:
         raise ValueError("TEXT.DAT tidak dikenali")
+    if tampak_acak(tx[0][0x14:0x4014]):
+        raise SpTerkunci("TEXT.DAT")
     label = sp_titik(s["file"].get("point.dat", (None, b""))[1])
     return src, tx, sp_lacak(src, label)
 
@@ -273,8 +280,11 @@ def sp_ekstrak(pr):
     for s in sp_sumber(pr):
         try:
             src, (_pl, _e, ent), lok = _sp_siapkan(s)
+        except SpTerkunci:
+            catat_tak_terbaca(pr, s["rel"].replace("SCRIPT.SRC", "TEXT.DAT"), "terkunci", "isinya acak: dienkripsi pembuat game", "semua dialog")
+            continue
         except Exception as ex:
-            print(f"[SKIP] {s['rel']}: {ex}")
+            lewati_berkas(pr, s["rel"], ex)
             continue
         nm_aktif = None
         for off, j in lok:
@@ -337,7 +347,7 @@ def sp_inject(pr, entries, lap):
                 continue
             if baru not in cache:
                 cache[baru] = len(polos) + len(tambah)
-                tambah += struct.pack("<I", nomor) + teks_sjis_aman(baru.replace("\n", "<br>")).encode("cp932", "replace") + b"\0"
+                tambah += struct.pack("<I", nomor) + teks_sjis_aman(baru.replace("\n", "<br>")).encode(enc_vn(), "replace") + b"\0"
                 nomor += 1
             struct.pack_into("<I", src2, off, (_u32(src, off) & 0xF0000000) | cache[baru])
         if not cache:

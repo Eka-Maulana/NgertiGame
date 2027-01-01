@@ -55,7 +55,7 @@ def cek_root(d):
             isi = os.listdir(d)
         except OSError:
             isi = []
-        if any(f.lower().endswith(".xp3") for f in isi) or ci(d, "startup.tjs"):
+        if any(f.lower().endswith(".xp3") for f in isi) or ci(d, "startup.tjs") or kiri_exe_berisi(d):
             return "KIRIKIRI", "", d
     if data:
         try:
@@ -189,6 +189,12 @@ def deteksi_game(folder):
     r = cek_root(folder)
     if not r and os.path.isfile(os.path.join(folder, APK_INFO)):
         r = cari_root_dalam(folder)
+    if not r and os.path.isdir(folder):                       # paket macOS: Game.app/Contents/Resources
+        for x in sorted(os.listdir(folder)):
+            isi = os.path.join(folder, x, "Contents", "Resources")
+            r = cek_root(isi) if x.lower().endswith(".app") and os.path.isdir(isi) else None
+            if r:
+                break
     if r:
         return {"engine": r[0], "varian": r[1], "root": r[2], "kemasan": None, "bayangan": cari_kemasan(folder)}
     ar = cari_arsip_rgss(folder)
@@ -231,8 +237,15 @@ def siapkan_game(folder):
     pr = Proyek(folder)
     d = deteksi_game(folder)
     if not d:
+        kunci = berkas_acak(folder)[:5] if os.path.isdir(folder) else []
+        tambah = (" File " + ", ".join(kunci) + " terkunci: isinya acak seluruhnya (dienkripsi pembuat game), jadi engine dan teksnya "
+                  "tidak bisa dibaca. NgertiGame tidak membuka enkripsi buatan pembuat game; file itu dibiarkan apa adanya.") if kunci else ""
+        potong = berkas_terpotong(folder)[:5] if os.path.isdir(folder) else []
+        if potong:
+            raise RuntimeError("File game tidak lengkap, jadi game ini belum bisa dibaca. " + "; ".join(
+                f"{rel} {_ket_terpotong(ada, mau)}" for rel, ada, mau in potong) + ". Salin ulang file itu dari sumbernya, lalu coba lagi.")
         raise RuntimeError("Engine game tidak dikenali (bukan RPG Maker / Tyrano / Ren'Py / KiriKiri / Godot / Unity / "
-                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / Unreal / GameMaker).")
+                           "NScripter / Artemis / BGI / WillPlus / Siglus / CatSystem2 / Yu-Ris / FVP / Circus / Silky / QLIE / Majiro / Softpal / AGE / Escu:de / Itufuru / EntisGLS / NeXAS / HexenHaus / RPG Maker 2000/2003 / Wolf RPG / Twine / Unreal / GameMaker)." + tambah)
     pr.bayangan = d.get("bayangan")     # kemasan (app.asar / package.nw) yang berdampingan dengan folder hasil bongkaran
     pr.kemasan = None
     pr.hasil_bukaan = None

@@ -137,6 +137,75 @@ assert init.startswith(b"\xef\xbb\xbf-- NgertiGame") and init.endswith(INIT[3:])
 assert b"x = 1747" in init or b"x = 1728" in init        # posisi tombol mengikuti lebar 1920
 print("  ok: Inject Artemis menambah gamepad layar ke arsip patch (init.lua asli tetap jalan sesudahnya)")
 
+# Terjemahkan gambar Artemis: gambar di dalam root.pfs terdaftar, penggantinya masuk arsip patch root.pfs.NNN
+from PIL import Image as _ImA
+def _pngA(w, warna):
+    b = io.BytesIO(); _ImA.new("RGB", (w, 16), warna).save(b, "PNG"); return b.getvalue()
+gA = os.path.join(R, "ArtGbr"); os.makedirs(gA)
+open(os.path.join(gA, "root.pfs"), "wb").write(pf8({"script/main.ast": AST.encode(), "system/init.lua": INIT,
+                                                     "image/title/logo.png": _pngA(32, (255, 0, 0)),
+                                                     "system.ini": b"CAPTION=x\r\nWIDTH=1280\r\nHEIGHT=720\r\n"}))
+open(os.path.join(gA, "Artemis.exe"), "wb").write(b"MZ")
+prA = P.siapkan_game(gA)
+assert prA.engine == "ARTEMIS"
+smA = P._gbr_semua(prA)
+assert smA.get("root.pfs::image/title") == ["root.pfs::image/title/logo.png"], smA
+hA = P.jelajah_buka(prA, "root.pfs::image/title/logo.png")
+assert hA["jenis"] == "gambar" and hA["lebar"] == 32 and hA["bisa_ganti"], hA
+assert P.jelajah_tujuan_ganti(prA, "root.pfs::image/title/logo.png") == "image/title/logo.png"
+sunA = os.path.join(R, "logoA.png"); _ImA.new("RGB", (32, 16), (0, 0, 255)).save(sunA)
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_ekstrak(prA)
+    P.jelajah_ganti(prA, "root.pfs::image/title/logo.png", sunA)
+dA = P.muat_entries(prA)
+for e in dA["entries"]:
+    e["translation"] = re.sub(r"[^\x00-\x7f]+", "kata", e["original"])
+P.simpan_teks(prA, dA)
+with contextlib.redirect_stdout(io.StringIO()) as oA:
+    P.inject_gambar(prA)
+assert "gambar pengganti ikut masuk arsip patch Artemis" in oA.getvalue(), oA.getvalue()[-1500:]
+patchA = os.path.join(gA, "root.pfs.000")
+verA, entsA, keyA = P.pfs_indeks(patchA)
+isiA = {n: P.pfs_baca(patchA, off, size, keyA) for n, off, size in entsA}
+assert _ImA.open(io.BytesIO(isiA["image/title/logo.png"])).getpixel((1, 1)) == (0, 0, 255) and "script/main.ast" in isiA
+assert not os.path.exists(os.path.join(gA, "image")), "tidak menaruh berkas lepas"
+assert not any(k.startswith("root.pfs.000") for k in P._gbr_semua(prA)), "patch buatan kita tidak ikut didaftar"
+print("  ok: gambar di dalam arsip .pfs Artemis bisa diterjemahkan; penggantinya masuk arsip patch bernomor")
+
+# Wolf RPG: gambar di dalam arsip .wolf (inti Rust tiruan: nama\0isi per baris)
+class _IntiWolfG:
+    def ada(s, n): return True
+    def wolf_arsip_buka(s, raw): return [tuple(x.split(b"\0", 1)) for x in raw.split(b"\n=\n") if x]
+    def wolf_arsip_ganti(s, raw, ganti):
+        isi = dict(s.wolf_arsip_buka(raw)); isi.update(ganti)
+        return b"\n=\n".join(k + b"\0" + v for k, v in isi.items())
+_lama_inti = P.inti_rust
+P.inti_rust = lambda *a, **k: _IntiWolfG()
+try:
+    gW = os.path.join(R, "WolfGbr"); os.makedirs(os.path.join(gW, "Data"))
+    open(os.path.join(gW, "Game.exe"), "wb").write(b"MZ")
+    open(os.path.join(gW, "Data", "Picture.wolf"), "wb").write(b"Picture\\Title.png\0" + _pngA(40, (255, 0, 0)))
+    class _PrW:
+        engine = "WOLF"; root = gW; folder = gW; kerja = os.path.join(R, "_kerja_wolf")
+        def daftar_dibuat(s): return []
+        def cadangkan(s, p): return p
+    prW = _PrW()
+    os.makedirs(prW.kerja, exist_ok=True)
+    smW = P._gbr_semua(prW)
+    assert smW.get("Data/Picture.wolf::Picture") == ["Data/Picture.wolf::Picture/Title.png"], smW
+    assert P.jelajah_buka(prW, "Data/Picture.wolf::Picture/Title.png")["bisa_ganti"]
+    tW = P.jelajah_tujuan_ganti(prW, "Data/Picture.wolf::Picture/Title.png")
+    assert tW == "Data/Picture/Title.png", tW
+    assert P.wolf_jalur_lepas("Data.wolf", "Picture/Title.png") == "Data/Picture/Title.png"
+    gp = os.path.join(P.folder_gambar(prW), *tW.split("/")); os.makedirs(os.path.dirname(gp), exist_ok=True)
+    open(gp, "wb").write(_pngA(40, (0, 255, 0)))
+    gw = P.wolf_gambar_pengganti(prW)
+    assert list(gw) == ["Data/Picture.wolf"] and list(gw["Data/Picture.wolf"]) == [b"Picture\\Title.png"], gw
+    assert P.salin_gambar(prW)[0] == 0 and not os.path.exists(os.path.join(gW, "Data", "Picture")), "tanpa berkas lepas"
+finally:
+    P.inti_rust = _lama_inti
+print("  ok: gambar di dalam arsip .wolf Wolf RPG terdaftar; penggantinya ditulis ke arsip saat Inject (bukan berkas lepas)")
+
 lua = shutil.which("lua5.1") or shutil.which("luajit")
 if lua:
     f_init = os.path.join(R, "art_init.lua")

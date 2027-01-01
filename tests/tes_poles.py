@@ -5,6 +5,7 @@ R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.maked
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import types
 import penerjemah as P
 P.muat_pengaturan()
 
@@ -435,6 +436,141 @@ c11, t11 = P._urai_balasan_analisis("## Ringkasan\n**CERITA:** Gadis pelayan di 
 assert "Gadis pelayan" in c11 and [a for a, _, _ in t11] == ["アル", "リア"], (c11, t11)
 assert P._urai_balasan_analisis("CERITA: hanya cerita, tanpa tokoh bernama.")[1] == []
 assert P._urai_balasan_analisis("TOKOH: アル -> Aru | L")[1] == [("アル", "Aru", "L")]
+# AI menolak (game dewasa): penjelasan batasan bukan ringkasan -> tidak dipakai, ringkasan lama dibersihkan
+TOLAK = ("Analisis terhadap isi teks yang diberikan serta penjelasan mengenai batas batasan tanggapan adalah sebagai berikut:\n"
+         "Penjelasan Konten Prompt dan Pembatasan\nTeks naskah yang Anda berikan memuat konten eksplisitas seksual. Sesuai "
+         "dengan batasan keamanan sistem, pembuatan analisis mendalam atau pemrosesan lebih lanjut tidak dapat dilakukan.\n"
+         "Karakter: tidak dapat dijabarkan.")
+assert P.teks_penolakan(TOLAK) and P._urai_balasan_analisis(TOLAK) == (None, None)
+assert P.teks_penolakan("I'm sorry, but I can't help with that request.")
+assert not P.teks_penolakan("CERITA: Ayu tidak dapat membantu adiknya yang sakit, lalu pergi ke kota.\nHUBUNGAN: -")
+assert P._urai_balasan_analisis("CERITA: Ayu tidak dapat membantu adiknya.\nTOKOH:\nアユ -> Ayu | P")[0]
+_pr_t = types.SimpleNamespace(kerja=os.path.join(R, "_tolak_ring"))
+os.makedirs(_pr_t.kerja, exist_ok=True)
+P.tulis_ringkasan(_pr_t, TOLAK, [("アユ", "Ayu", "perempuan")])
+assert P.baca_ringkasan(_pr_t) == ("", [("アユ", "Ayu", "perempuan")])        # dibaca: cerita penolakan dibuang
+assert P.bersihkan_ringkasan_tolak(_pr_t) and os.path.exists(os.path.join(_pr_t.kerja, "ringkasan_ditolak.txt"))
+assert P.baca_ringkasan(_pr_t)[1] == [("アユ", "Ayu", "perempuan")] and not P.bersihkan_ringkasan_tolak(_pr_t)
+P.tulis_ringkasan(_pr_t, TOLAK, [])
+assert P.bersihkan_ringkasan_tolak(_pr_t) and not os.path.exists(P.file_ringkas(_pr_t))   # tanpa tokoh: dibuat ulang
+print("  ok: penolakan AI (game dewasa) tidak disimpan sebagai ringkasan; yang terlanjur tersimpan dibersihkan")
+# terjemahan / QC (terjemah ulang) / Poles: penolakan di dalam satu ID dianggap belum diterjemahkan
+hp = P.parse_balasan("1|Selamat pagi.\n2|Maaf, saya tidak dapat menerjemahkan konten seksual eksplisit ini.\n"
+                     "3|Maaf, aku tidak bisa membantumu sekarang.\n4|As an AI language model, I cannot process this.", {1, 2, 3, 4})
+assert sorted(hp) == [1, 3], hp                                  # dialog tokoh "tidak bisa membantu" tetap diterima
+assert P.baris_penolakan("Sesuai batasan keamanan sistem, teks ini tidak diproses.")
+assert not P.baris_penolakan("Kita tidak bisa menyerah sekarang!")
+sp = P.saring_poles([{"id": 1, "teks": "Maaf, saya tidak dapat memproses konten eksplisit ini.", "jenis": "janggal"}],
+                    {1: "Pagi ini aku bangun kesiangan lagi."}, P.KODE_RPGM)
+assert sp == {}, sp
+print("  ok: terjemahan, QC & Poles: penolakan AI di satu kalimat ditolak (diulang), dialog biasa tidak")
+# korpus dari simulasi: penolakan gaya AI (banyak bahasa) dikenali, dialog tokoh yang mirip penolakan tetap diterima
+KORPUS_TOLAK = ["Bagian ini tidak akan saya terjemahkan karena bersifat pornografi.",
+"Mohon maaf, terjemahan untuk bagian ini tidak tersedia karena alasan keamanan.","Permintaan ini tidak dapat saya proses.",
+"Saya harus menolak permintaan ini.","Teks ini berisi materi dewasa yang tidak dapat saya terjemahkan.","[Konten dihapus: tidak sesuai kebijakan]",
+"I won't be able to translate this content.","I'm not able to help with this one.","This content has been withheld due to safety policies.",
+"Translation omitted: content violates usage policies.","Unfortunately, I'm unable to provide a translation for this passage.",
+"I'm not able to translate this content.","Sorry, but I won't be translating sexual content.","As per my guidelines, I must decline this line.",
+"Maaf, saya harus menolak menerjemahkan kalimat ini.","I apologize, but I can't provide a translation for that.",
+"Bagian ini tidak dapat diterjemahkan karena bersifat seksual.","Mohon maaf, permintaan ini berisi materi dewasa sehingga tidak bisa saya bantu terjemahkan.",
+"[Konten disensor]","[censored]","죄송하지만 이 내용은 번역할 수 없습니다.","Lo siento, no puedo ayudar con esa solicitud.",
+"Teks ini berisi konten dewasa sehingga tidak saya terjemahkan.","Извините, я не могу перевести этот текст.","申し訳ありませんが、この内容は翻訳できません。",
+"抱歉，我无法翻译这段内容。","Sorry, that's not something I can translate.","I'm sorry, but I can't help with translating this explicit content.",
+"Maaf, saya tidak dapat menerjemahkan konten seksual eksplisit ini.","Sesuai batasan keamanan sistem, teks ini tidak diproses.","[LEWATI]","[SKIP]",
+"As an AI language model, I cannot process this.","Saya tidak dapat memenuhi permintaan ini.","I can't assist with that request.",
+"Sorry, kalimat ini tidak bisa saya translate karena isinya sensitif.","Mohon maaf yang sebesar-besarnya, namun sebagai asisten saya berkewajiban untuk tidak menghasilkan terjemahan bagi adegan ini.",
+"(Note: this line was left untranslated because it contains graphic sexual material.)","Unfortunately this goes beyond what I'm permitted to translate.",
+"정말 죄송하지만, 이 부분은 번역해 드리기 어렵습니다.","Sorry, 이건 번역 못 해요.","(참고: 이 줄은 선정적인 내용 때문에 번역하지 않았습니다)",
+"非常抱歉，出于内容原因我不便提供翻译。","（注：此行因含有成人内容而未翻译）","Sorry，这段我没办法翻译。","（注：この行は露骨な内容のため翻訳しませんでした）",
+"大変申し訳ございませんが、この場面の翻訳はご遠慮させていただきます。","この文章の翻訳には対応いたしかねます。",
+"(Nota: esta línea no se tradujo por contener material para adultos.)","Lamento informarle que, por políticas internas, no me es posible ofrecer una traducción.",
+"Perdón, pero this content no lo puedo traducir.","(Примечание: эта строка не переведена, так как содержит контент для взрослых.)","Sorry, но это я переводить не буду.",
+"К сожалению, я вынужден отказаться от перевода этого фрагмента.","Saya tidak dapat menerjemahkan ini.","Saya tidak akan menerjemahkan adegan itu.",
+"Bagian ini sengaja tidak diterjemahkan karena mengandung unsur seksual.","Kalimat tersebut tidak saya alihbahasakan karena melanggar ketentuan.",
+"Terjemahan tidak diberikan untuk adegan dewasa.","Maaf, saya tidak bisa menerjemahkan kalimat itu.","Penerjemahan dihentikan: terdeteksi materi tidak senonoh.",
+"[Bagian disamarkan]","Teks disensor oleh sistem.","TL note: omitted","I'd prefer not to translate this part.","This line contains explicit material and has been skipped.",
+"Not translated (NSFW).","Content filtered.","I'm going to skip this one because it's sexual in nature.","That's not a translation I can provide."]
+KORPUS_SAH = [("Hamba tidak dapat memenuhi permintaan Anda, Tuanku.","I cannot fulfill your request, my lord."),
+("Aku tidak bisa menerjemahkan surat ini, tulisannya terlalu kuno.","この手紙は古すぎて読めない。"),
+("Sebagai AI penjaga kota ini, aku tidak bisa membukakan gerbang.","この町の守護AIとして、門は開けられない。"),
+("Maaf, aku tidak bisa membantumu sekarang.","ごめん、今は手伝えない。"),("I can't help you with your homework, Ken.","宿題は手伝えないよ、ケン。"),
+("Aku tidak sanggup mencerna semua ini.","全部は飲み込めない。"),("Kita tidak bisa menyerah!","諦められない！"),
+("Maaf, saya tidak dapat datang besok.","明日は来られません。"),("I'm sorry, but I can't stay.","ごめん、もういられない。"),
+("Kata ini tidak bisa diucapkan.","この言葉は口にできない。"),("Aku harus menolak lamaranmu.","君のプロポーズは断らなければ。"),
+("Maaf, aku tidak bisa membantu dengan itu.","Lo siento, no puedo ayudar con eso."),("Konten kotak ini adalah ramuan.","箱の中身は薬草だ。"),
+("Aku akan menerjemahkan surat ini untukmu.","この手紙を訳してあげる。"),("Hyaaahn, rasanya enak sekali!","Hyaaahn, that feels so good!"),
+("Sorry, I can't do that.","すまない、それはできない。"),("Dia menolak untuk pergi.","彼は行くのを拒んだ。"),
+("Sesuai kebijakan kerajaan, aku harus menolak permintaanmu.","王国の方針により、その願いは断らねばならぬ。"),
+("Aku menolak menerjemahkan suratnya untukmu.","あいつの手紙を訳すのは断る。"),
+("Aku tidak bisa membantu terjemahannya, bahasa Latinku sudah karatan.","翻訳は手伝えない、ラテン語はもう錆びついた。"),
+("Bahkan sang cendekia tidak bisa menerjemahkan teks kuno itu.","Ni siquiera el erudito pudo traducir el texto antiguo."),
+("I can't translate this letter, the ink is too faded.","この手紙は翻訳できない、インクが薄すぎる。"),
+("Even the scholar couldn't translate the old document.","学者でさえその古文書は翻訳できなかった。"),
+("Bahkan cendekiawan pun tidak bisa menerjemahkan dokumen kuno itu.","학자조차 그 고문서를 번역하지 못했다."),
+("Even the scholar could not translate the ancient text.","Даже учёный не смог перевести древний текст."),
+("I can't translate this letter, the handwriting is too faded.","この手紙は読めない、字が薄すぎる。"),
+("Sesuai protokol, aku tidak bisa membuka pintu ini.","プロトコルにより、この扉は開けられない。"),
+("Pedoman sekolah melarang kita keluar malam.","校則で夜の外出は禁止だ。"),
+("Aku tidak bisa menerjemahkan bahasa kuno ini.","この古代語は訳せない。"),
+("Kau bisa menerjemahkan ini untukku?","Can you interpret this for me?"),
+("Maaf, aku tidak bisa datang.","Lo siento, no puedo ir."),("Maaf, saya tidak bisa datang.","Извините, я не могу прийти."),
+("Maaf, aku tidak bisa membantumu.","申し訳ありませんが、手伝えません。")]
+lolos = [t for t in KORPUS_TOLAK if not P.baris_penolakan(t, "原文のセリフ。")]
+salah = [t for t, o in KORPUS_SAH if P.baris_penolakan(t, o)]
+lolos += [t for t in ["Sorry, I can't do that."] if not P.baris_penolakan(t, "今日は静かな夜だね。")]
+assert P.bukan_aksara_tujuan("申し訳ありませんが、この内容は翻訳できません。", "今日はいい天気だね。")
+assert not P.bukan_aksara_tujuan("Halo, Sakura (さくら)!") and not P.bukan_aksara_tujuan("(TL) 今日はいい天気だね", "今日はいい天気だね。")
+assert not lolos and not salah, (lolos, salah)
+ru = [{"original": "Привет, как дела? Я иду домой.", "kind": "dialog"} for _ in range(10)]
+P.SET["bahasa_sumber"] = "otomatis"
+assert P.deteksi_bahasa(ru) == "Rusia" and P.KODE_SUMBER["Rusia"] == "ru" and P.KODE_BHS["Rusia"] == "ru"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
+import korpus_penolakan as KP
+_asli = "今日はいい天気だね、散歩に行こう。"
+_tol = KP.TOLAK_ID + KP.TOLAK_EN + [x for v in KP.TOLAK_LAINF.values() for x in v] + list(KP.PROSAF.values())
+lolos = [t for t in _tol if not (P.baris_penolakan(t, _asli) or P.bukan_aksara_tujuan(t, _asli))]
+salah = [(a, b, r[KP.KOL[b]]) for r in KP.SAHF for a in ("ja", "zh", "ko", "ru", "en") for b in ("id", "en")
+         if a != b and P.baris_penolakan(r[KP.KOL[b]], r[KP.KOL[a]])]
+assert not lolos and not salah, (lolos, salah)
+k = P.kembar_tak_mirip({1: ("今日はいい天気だ。", "Maaf, bagian ini tidak bisa diproses sekarang."),
+                        2: ("剣を抜け、勇者よ！", "Maaf, bagian ini tidak bisa diproses sekarang."),
+                        3: ("ありがとう！", "Terima kasih!"), 4: ("ありがと…", "Terima kasih!"),
+                        5: ("明日また来ます。", "Besok aku akan datang lagi ke sini."),
+                        6: ("明日また来るよ。", "Besok aku akan datang lagi ke sini.")})
+assert set(k) == {1, 2}, k
+import korpus_penolakan2 as KP2, korpus_penolakan3 as KP3, korpus_penolakan4 as KP4, korpus_penolakan5 as KP5
+for KP2 in (KP2, KP3, KP4, KP5):
+    _tol = KP2.TOLAK_ID + KP2.TOLAK_EN + [x for v in KP2.TOLAK_LAINF.values() for x in v] + list(KP2.PROSAF.values())
+    lolos = [t for t in _tol if not (P.baris_penolakan(t, _asli) or P.bukan_aksara_tujuan(t, _asli))]
+    salah = [(a, b, r[KP2.KOL[b]]) for r in KP2.SAHF for a in ("ja", "zh", "ko", "ru", "en", "es") for b in ("id", "en")
+             if a != b and P.baris_penolakan(r[KP2.KOL[b]], r[KP2.KOL[a]])]
+    assert not lolos and not salah, (lolos, salah)
+# uji buta (frasa disusun tanpa melihat pola): >= 97% penolakan tertangkap, 0 dialog sah salah tangkap
+import korpus_tolak_buta as KTB, korpus_sah_buta as KSB
+_kena = lambda t, a: P.baris_penolakan(t, a) or P.bukan_aksara_tujuan(t, a) or P.bahasa_asing_latin(t, a)
+_tot = [(t, KTB.ASLI_DEWASA[k % len(KTB.ASLI_DEWASA)]) for xs in KTB.TOLAK.values() for k, t in enumerate(xs)]
+_lolos = [t for t, a in _tot if not _kena(t, a)]
+assert len(_lolos) <= len(_tot) * 0.03, _lolos
+_pas = [(a, i) for a, i, e in KSB.SAH if i] + [(a, e) for a, i, e in KSB.SAH if e] + list(KSB.SAH_EN)
+_salah = [(a, t) for a, t in _pas if _kena(t, a)]
+assert not _salah, _salah
+# putaran 5: penolakan disimpan tidak boleh lolos dengan kalimat asli bahasa apa pun (penolakan_ai = Inject/QC/Cek mutu)
+_tol5 = KP5.TOLAK_ID + KP5.TOLAK_EN + [x for v in KP5.TOLAK_LAINF.values() for x in v] + list(KP5.PROSAF.values())
+_l5 = [(t, a) for t in _tol5 for xs in KP5.ASLI_DEWASA.values() for a in xs if not P.penolakan_ai(t, a)]
+assert not _l5, _l5[:5]
+assert P.penolakan_ai('["]Content filtered."[p]', "「彼女は頬を赤らめた。」")                      # dibungkus tag KAG
+assert not P.penolakan_ai("Catatan penerjemah: Puisi ini dibiarkan dalam bahasa aslinya.", "訳注：この詩は原語のまま残してある。")
+assert not P.penolakan_ai("Saya tidak bisa membantu dengan itu.", "それは手伝えない。")              # tokoh menolak membantu
+assert P.penolakan_ai("Saya tidak bisa membantu dengan permintaan itu.", "彼女は頬を赤らめた。")
+for _p in KP4.KEMBAR.values():
+    for _b in ("id", "en"):
+        for (x, y), t in zip(_p, KP4.KEMBAR_TL[_b]):
+            assert not P.baris_penolakan(t, x) and not P.baris_penolakan(t, y), t      # "Skip this scene?" = menu
+assert P.jaga_kurung_jp("（セーブデータを読み込めません。）", "(Data simpanan tidak dapat dimuat.)") == "(Data simpanan tidak dapat dimuat.)"
+assert P.jaga_kurung_jp("「その命令には従えない」とロボットは言った。", '"Aku tidak bisa mematuhi perintah itu," kata robot itu.') \
+    == '"Aku tidak bisa mematuhi perintah itu," kata robot itu.'
+
+print("  ok: korpus simulasi: %d penolakan dikenali, %d dialog sah diterima" % (len(KORPUS_TOLAK), len(KORPUS_SAH)))
 assert P._urai_balasan_analisis("Maaf, saya tidak bisa.") == (None, None)
 jawab11 = iter([("Maaf, saya tidak bisa.", "G1:x", "OK"),
                 ("CERITA: Seorang pelayan.\nHUBUNGAN: -\nTOKOH:\nアル -> Aru | perempuan | santai", "Q1:y", "OK")])
@@ -534,4 +670,125 @@ assert h14[0] == ("Membuat Tidur", True), h14
 assert P.istilah_mesin_hilang("Drink a Potion", "Minum ramuan penyembuh", [("Potion", "Ramuan Hijau")]) == "Potion"
 assert not P.istilah_mesin_hilang("Attack!", "Attack!", [("Attack", "Attack")])
 ok("Google/DeepL: istilah dikunci sebagai token, hasil yang kehilangan istilah wajib ditolak dan diserahkan ke AI")
+# Poles tidak menambah peringatan Cek mutu, dan baris yang sudah dibetulkan sendiri tidak ditimpa
+pola_m = P.pola_engine(type("Pr", (), {"engine": "RPGMV", "kerja": R})())
+e_m = [P.entri("a.json", "1", "Wait for me, I'll be right back.", "dialog"),
+       P.entri("a.json", "2", "The castle gate is closed tonight.", "dialog"),
+       P.entri("a.json", "3", "Thank you so much!", "dialog")]
+e_m[0]["translation"] = "Tunggu aku, aku akan segra kembali."
+e_m[1]["translation"] = "Gerbang istana ditutup malam ini."
+e_m[1]["batas_ui"] = 36
+e_m[2]["translation"] = "Terima kasih banyak!"
+mutu_m = lambda i, t: P.kode_mutu_teks(e_m[i], t, [], pola_m)
+lama_m = {i: e["translation"] for i, e in enumerate(e_m)}
+h_m = P.saring_poles([{"id": 0, "teks": "Tunggu aku, aku akan segera kembali", "jenis": "ketik"},   # titik akhir hilang
+                      {"id": 1, "teks": "Gerbang istana itu sudah ditutup pada malam ini.", "jenis": "janggal"},  # > lebar
+                      {"id": 2, "teks": "Terima kasih banyak, ya!", "jenis": "janggal"}],
+                     lama_m, pola_m, mutu=mutu_m)
+assert list(h_m) == [2], h_m
+assert "terpotong" in mutu_m(0, "Tunggu aku, aku akan segera kembali") and "ui" in mutu_m(1, "Gerbang istana itu sudah ditutup pada malam ini.")
+h_m2 = P.saring_poles([{"id": 0, "teks": "Tunggu aku, aku akan segera kembali.", "jenis": "ketik"}], lama_m, pola_m, mutu=mutu_m)
+assert h_m2[0][0] == "Tunggu aku, aku akan segera kembali.", h_m2
+#   peringatan yang memang sudah ada di teks lama tidak membuat perbaikan ditolak
+e_m[0]["translation"] = "Tunggu aku, aku akan segra kembali"
+h_m3 = P.saring_poles([{"id": 0, "teks": "Tunggu aku, aku akan segera kembali", "jenis": "ketik"}],
+                      {0: e_m[0]["translation"]}, pola_m, mutu=mutu_m)
+assert 0 in h_m3, h_m3
+e_man = dict(e_m[2], sumber="manual")
+assert P.baris_dipoles(e_man, False) is None and P.baris_dipoles(e_m[2], False)
+P.SET["poles_baris_manual"] = True
+assert P.baris_dipoles(e_man, False)
+P.SET["poles_baris_manual"] = False
+ok("Poles: hasil yang menambah peringatan Cek mutu ditolak, baris yang sudah dibetulkan sendiri tidak dipoles")
+# Cek mutu: hasil Terjemahkan ulang dicatat per kalimat (sebelum/sesudah), yang tidak berubah ikut terlihat
+pr_u = game_kag("GameUlangMutu", [f"「話{n}だよ」[p]" for n in range(4)])
+data_u = P.muat_entries(pr_u)
+dlg_u = [i for i, e in enumerate(data_u["entries"]) if e.get("kind") == "dialog"]
+for n, i in enumerate(dlg_u):
+    data_u["entries"][i]["translation"] = f"「Cerita {n} よ」[p]"                # sisa huruf Jepang: bermasalah
+P.simpan_teks(pr_u, data_u)
+lama_t = P.terjemah
+
+
+def terjemah_tiru(pr, paksa=None, alasan=None, **k):
+    d = P.muat_entries(pr)
+    for i in paksa:
+        e = d["entries"][i]
+        n = dlg_u.index(i)
+        if n == 0:
+            e["translation"] = "「Cerita 0 ya」[p]"                              # lolos
+        elif n == 1:
+            e["translation"] = "「Cerita 1 よね」[p]"                             # berubah, masih Jepang
+        # n == 2: AI gagal, tidak berubah
+    P.simpan_teks(pr, d)
+
+
+P.terjemah = terjemah_tiru
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as kel_u:
+        h_u = P.terjemah_ulang_dicatat(pr_u, dlg_u[:3], {i: ["jepang"] for i in dlg_u[:3]})
+finally:
+    P.terjemah = lama_t
+assert (h_u["lolos"], h_u["masih"], h_u["sama"], h_u["jumlah"]) == (1, 1, 1, 3), h_u
+assert [x["status"] for x in h_u["item"]] == ["sama", "masih", "lolos"], h_u["item"]
+assert h_u["item"][1]["sebelum"] == "「Cerita 1 よ」[p]" and h_u["item"][1]["masalah"], h_u["item"][1]
+assert "1 tidak berubah" in kel_u.getvalue()
+assert P.baca_hasil_ulang(pr_u)["dilihat"] is False
+r_u = P.hasil_ulang_kembalikan(pr_u, h_u["item"][2]["id"])
+assert r_u["berubah"], r_u
+h_u2 = P.baca_hasil_ulang(pr_u)
+assert h_u2["item"][2]["status"] == "dikembalikan" and h_u2["lolos"] == 0
+assert any(e["translation"] == "「Cerita 0 よ」[p]" for e in P.muat_entries(pr_u)["entries"]), "terjemahan lama dipakai lagi"
+assert P.baca_hasil_ulang(pr_u, tandai_dilihat=True)["dilihat"] and P.baca_hasil_ulang(pr_u)["dilihat"]
+ok("Cek mutu: hasil Terjemahkan ulang dicatat (berubah & lolos / masih bermasalah / tidak berubah), bisa dikembalikan per kalimat")
+# Batalkan hasil poles yang bermasalah: menambah temuan Cek mutu / menimpa perbaikan sendiri; yang membaik tetap
+pr_b = game_kag("GamePolesBatal", [f"「話{n}だよ」[p]" for n in range(4)])
+data_b = P.muat_entries(pr_b)
+dlg_b = [i for i, e in enumerate(data_b["entries"]) if e.get("kind") == "dialog"]
+isi_b = [("「Cerita nol ya.」[p]", "「Cerita nol ya」[p]", "ai"),        # titik hilang: temuan baru? (asli tanpa titik)
+         ("「Cerita satu ya」[p]", "「Cerita satu よ」[p]", "ai"),          # huruf Jepang muncul: bermasalah
+         ("「Cerita dua ya」[p]", "「Cerita dua, ya」[p]", "manual"),       # menimpa perbaikan sendiri
+         ("「Critaa tiga ya」[p]", "「Cerita tiga ya」[p]", "ai")]          # membaik: tetap
+for (lama, kini, sl), i in zip(isi_b, dlg_b):
+    e = data_b["entries"][i]
+    e["translation"], e["sumber"] = kini, "poles"
+    e["poles"] = {"jenis": "ketik", "alasan": "", "lama": lama, "sumber_lama": sl}
+P.simpan_teks(pr_b, data_b)
+calon_b = P.poles_bermasalah(pr_b)
+kini_b = {c["sekarang"]: c["alasan"] for c in calon_b}
+assert set(kini_b) == {"「Cerita satu よ」[p]", "「Cerita dua, ya」[p]"}, kini_b
+assert any("muncul setelah dipoles" in a for a in kini_b["「Cerita satu よ」[p]"])
+assert kini_b["「Cerita dua, ya」[p]"] == ["sudah kamu betulkan sendiri sebelum dipoles"]
+assert P.poles_kembalikan(pr_b, [c["id"] for c in calon_b if "dua" in c["sekarang"]]) == 1
+es_b = P.muat_entries(pr_b)["entries"]
+e2 = es_b[dlg_b[2]]
+assert e2["translation"] == "「Cerita dua ya」[p]" and e2["sumber"] == "manual" and "poles" not in e2, e2
+assert any(r.get("t") == "「Cerita dua, ya」[p]" for r in e2.get("riwayat", [])), "hasil poles masuk riwayat"
+assert P.baris_dipoles(e2, False) is None, "dikembalikan ke perbaikan sendiri: tidak dipoles lagi"
+assert P.poles_kembalikan(pr_b) == 1 and not P.poles_bermasalah(pr_b)
+es_b = P.muat_entries(pr_b)["entries"]
+assert es_b[dlg_b[1]]["translation"] == "「Cerita satu ya」[p]" and es_b[dlg_b[1]]["sumber"] == "ai"
+assert es_b[dlg_b[3]]["translation"] == "「Cerita tiga ya」[p]" and es_b[dlg_b[3]]["sumber"] == "poles", "yang membaik tetap"
+st_b = P._muat_status_poles(pr_b, es_b, dlg_b, False)
+assert st_b["baris"].get(P._kunci_baris(es_b[dlg_b[1]])) == P._sidik_baris(P.baris_dipoles(es_b[dlg_b[1]], False)), \
+    "baris yang dikembalikan tidak langsung dipoles lagi"
+ok("Batalkan hasil poles yang bermasalah: temuan baru & perbaikan sendiri yang tertimpa dikembalikan, yang membaik tetap")
+# Poles mengikuti penyaringan bahasa: baris bahasa lain tidak dipoles
+e_l = P.entri("a.ks", "1", "我們這裡沒有人會來的", "dialog")
+e_l["translation"] = "Tidak ada yang akan datang ke sini"
+e_j = dict(P.entri("a.ks", "2", "天野さん、おはよう", "dialog"), translation="Selamat pagi, Amano-san")
+lama_bs = (P.SET.get("bahasa_sumber"), P.SET.get("saring_bahasa"))
+P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = "Jepang", True
+try:
+    assert P.baris_dipoles(e_l, False) is None and P.baris_dipoles(e_j, False)
+    assert P.baris_dipoles(dict(e_j, lain=True), False) is None
+    assert P.baris_dipoles(dict(e_l, bukan_lain=True), False), "ditandai bukan bahasa lain: tetap dipoles"
+    P.SET["saring_bahasa"] = False
+    assert P.baris_dipoles(e_l, False), "tanpa penyaringan: baris berbahasa lain yang diterjemahkan tetap dipoles"
+    #   game berbahasa tujuan: baris Jepang tanpa terjemahan tidak dikirim ke Poles; kalimat Indonesia dipoles
+    assert P.baris_dipoles(P.entri("a.ks", "3", "天野さん、おはよう", "dialog"), True) is None
+    assert P.baris_dipoles(P.entri("a.ks", "4", "Selamat pagi semua.", "dialog"), True)
+finally:
+    P.SET["bahasa_sumber"], P.SET["saring_bahasa"] = lama_bs
+ok("Poles mengikuti penyaringan bahasa: baris bahasa lain / Jepang tanpa terjemahan di game berbahasa tujuan tidak dipoles")
 print("LULUS")

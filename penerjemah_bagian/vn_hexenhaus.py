@@ -20,14 +20,14 @@ def hx_pindai(d):
     def simpan():
         if len(s) > 2:
             try:
-                out.append((mulai, len(s), bytes(s).decode("cp932")))
+                out.append((mulai, len(s), bytes(s).decode(enc_vn())))
             except UnicodeDecodeError:
                 pass
 
     def buang_ekor():
         if len(s) > 2:
             try:
-                c = bytes(s[-2:]).decode("cp932")
+                c = bytes(s[-2:]).decode(enc_vn())
             except UnicodeDecodeError:
                 c = ""
             if c not in ("」", "。", "』"):
@@ -39,7 +39,7 @@ def hx_pindai(d):
             buang_ekor()
             simpan()
             mulai, s = pos, bytearray()
-        elif p1 == 0x53:
+        elif p1 == 0x53 and not (0x81 <= p0 <= 0x9F or 0xE0 <= p0 <= 0xFC):      # "４" dan beberapa kanji memang berakhiran 0x53
             simpan()
             mulai, s = pos, bytearray()
         else:
@@ -135,8 +135,7 @@ def hx_sumber(pr):
 
 
 def _hx_pisah(t):
-    i = t.find("「")
-    return (t[:i], t[i:]) if 0 < i <= 24 else (None, t)
+    return pisah_nama_ucapan(t)
 
 
 def hx_ekstrak(pr):
@@ -149,7 +148,7 @@ def hx_ekstrak(pr):
             if nm and nm not in nama_ada:
                 nama_ada[nm] = entri("nama tokoh", f"nama:{nm}", nm, "nama")
             e = entri(rel, f"S{pos:x}", isi, "dialog")
-            e["maks_byte"] = ln - (len(nm.encode("cp932", "replace")) if nm else 0)
+            e["maks_byte"] = ln - (len(nm.encode(enc_vn(), "replace")) if nm else 0)
             if nm:
                 e["pembicara"] = nm
             e["grup"] = rel
@@ -158,19 +157,19 @@ def hx_ekstrak(pr):
 
 
 def _hx_muat(teks, n):
-    b = teks_sjis_aman(teks).encode("cp932", "replace")
+    b = teks_sjis_aman(teks).encode(enc_vn(), "replace")
     if len(b) > n:
         b = b[:n]
         while b:
             try:
-                b.decode("cp932")
+                b.decode(enc_vn())
                 break
             except UnicodeDecodeError:
                 b = b[:-1]
         sp = b.rfind(b" ")
         if sp > n * 0.6:
             b = b[:sp]
-    return b + b" " * (n - len(b)), len(teks_sjis_aman(teks).encode("cp932", "replace")) > n
+    return b + b" " * (n - len(b)), len(teks_sjis_aman(teks).encode(enc_vn(), "replace")) > n
 
 
 def hx_inject(pr, entries, lap):

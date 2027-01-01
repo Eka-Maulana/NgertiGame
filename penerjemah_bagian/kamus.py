@@ -12,6 +12,7 @@
 #    ? ! tetap dibedakan) dan MIRIP (>= batas_mirip, hanya referensi AI).
 #  - Penilaian per baris (kolom "kamus"): benar | netral | khusus | setara.
 # ==========================================================
+import array
 KAMUS_GLOBAL = os.path.join(KERJA, "kamus_global.json")          # tujuan Indonesia (nama lama dipertahankan)
 
 
@@ -48,9 +49,14 @@ def _pola_semua():
     return _KODE_SEMUA
 
 
+_RE_AWAL_KODE = re.compile(r"[\\%#<\[{&.]")          # semua pola kode memuat salah satu huruf ini
+
+
 def _potong_kode(s):
     """-> [(adalah_kode, teks)]"""
     out, i = [], 0
+    if not _RE_AWAL_KODE.search(s):
+        return [(False, s)] if s else []
     for m in _pola_semua().finditer(s):
         if m.start() > i:
             out.append((False, s[i:m.start()]))
@@ -64,14 +70,23 @@ def _potong_kode(s):
 
 def _seragam(t):
     """Teks (tanpa kode) -> bentuk seragam: lebar huruf, kapital, spasi, gaya titik-titik, kutip disamakan."""
-    t = unicodedata.normalize("NFKC", t)
-    t = t.replace("’", "'").replace("‘", "'").replace("。", ".").replace("、", ",").replace("〜", "~")
-    t = re.sub(r"・{2,}|\.{2,}|‥+", "…", t)
-    t = re.sub(r"…+", "…", t)
-    t = re.sub(r"[「」『』“”\"〈〉《》【】()]", "", t)
-    t = re.sub(r"[!?]{2,}", lambda m: "".join(sorted(set(m.group(0)))), t)
-    t = re.sub(r"~+", "~", t)
-    return re.sub(r"\s+", "", t).lower()
+    if t.isalnum() and t.isascii():
+        return t.lower()
+    t = unicodedata.normalize("NFKC", t).translate(_TR_SERAGAM)
+    if ".." in t or "・" in t or "‥" in t or "…" in t:
+        t = _RE_SG_TITIK.sub("…", t)
+        t = _RE_SG_ELIPSIS.sub("…", t)
+    t = _RE_SG_KURUNG.sub("", t)
+    if "!" in t or "?" in t:
+        t = _RE_SG_SERU.sub(lambda m: "".join(sorted(set(m.group(0)))), t)
+    if "~~" in t:
+        t = _RE_SG_TILDE.sub("~", t)
+    return "".join(t.split()).lower()
+
+
+_TR_SERAGAM = str.maketrans({"’": "'", "‘": "'", "。": ".", "、": ",", "〜": "~"})
+_RE_SG_TITIK, _RE_SG_ELIPSIS, _RE_SG_TILDE = re.compile(r"・{2,}|\.{2,}|‥+"), re.compile(r"…+"), re.compile(r"~+")
+_RE_SG_KURUNG, _RE_SG_SERU = re.compile(r"[「」『』“”\"〈〉《》【】()]"), re.compile(r"[!?]{2,}")
 
 
 def _nada(tanda):
@@ -81,6 +96,19 @@ def _nada(tanda):
 
 def kunci_setara(s):
     """Kunci tingkat 1 (setara). Angka & kode game tetap harus sama; nada akhir (? !) ikut kunci."""
+    s = s or ""
+    k = _KUNCI_SETARA.get(s)
+    if k is None:
+        if len(_KUNCI_SETARA) >= 6000:            # satu batch/adegan menanyakan kalimat yang sama berkali-kali; cukup yang terbaru
+            _KUNCI_SETARA.clear()
+        k = _KUNCI_SETARA[s] = _kunci_setara(s)
+    return k
+
+
+_KUNCI_SETARA = {}
+
+
+def _kunci_setara(s):
     bagian = _potong_kode((s or "").strip())
     ekor_kode = []
     while bagian and bagian[-1][0]:
@@ -435,7 +463,7 @@ class Indeks2:
     """Indeks pecahan 2 huruf untuk mencari kalimat MIRIP dengan cepat."""
 
     def __init__(self):
-        self.peta = {}
+        self.peta = {}                 # 2 huruf -> array nomor kalimat (4 byte per isi; daftar Python 8 kali lebih boros)
         self.data = []
 
     def tambah(self, badan, nilai):
@@ -443,8 +471,13 @@ class Indeks2:
             return
         n = len(self.data)
         self.data.append((badan, nilai))
+        peta = self.peta
         for bg in {badan[i:i + 2] for i in range(len(badan) - 1)}:
-            self.peta.setdefault(bg, []).append(n)
+            a = peta.get(bg)
+            if a is None:
+                a = peta[bg] = array.array("I")
+            if len(a) <= 5000:         # lebih dari itu tidak pernah dipakai mencari (terlalu umum)
+                a.append(n)
 
     def cari(self, badan, batas, maks=3, kecuali=None):
         if len(badan) < 2 or not self.data:
@@ -458,9 +491,12 @@ class Indeks2:
         L = len(badan)
         hasil = []
         import difflib
-        for n, c in hit.most_common(40):
+        perlu = 0.4 * len(bgs)
+        cukup = [x for x in hit.items() if x[1] >= perlu]            # disaring dulu: mengurutkan puluhan ribu calon itu mahal
+        cukup.sort(key=lambda x: -x[1])
+        for n, c in cukup[:40]:
             b, nilai = self.data[n]
-            if nilai[0] == kecuali or not (0.7 * L <= len(b) <= 1.3 * L) or c < 0.4 * len(bgs):
+            if nilai[0] == kecuali or not (0.7 * L <= len(b) <= 1.3 * L):
                 continue
             r = difflib.SequenceMatcher(None, badan, b).ratio()
             if r >= batas:
@@ -480,6 +516,7 @@ class Kamus:
         self.lokal = _sumbangan(entries, pola)
         self.glob = _muat_global() if SET.get("kamus_global", True) else {"versi": 2, "isi": {}}
         self._mirip = None
+        self._kunci_mirip = threading.Lock()
 
     def _entri_utama(self):
         pr = self.pr
@@ -554,6 +591,12 @@ class Kamus:
     # ---- kalimat mirip (tingkat 2) ----
     def _indeks(self):
         if self._mirip is None:
+            with self._kunci_mirip:                   # pekerja paralel menanyakan bersamaan: dulu masing-masing membangun indeksnya sendiri
+                self._bangun_indeks()
+        return self._mirip
+
+    def _bangun_indeks(self):
+        if self._mirip is None:
             ix = Indeks2()
             for k, s in self.lokal.items():
                 a = self._arti_lokal(k)
@@ -566,7 +609,6 @@ class Kamus:
                 if a:
                     ix.tambah(_badan_mirip(k), (k, s["contoh"], a[0]["t"], "game lain", frozenset()))
             self._mirip = ix
-        return self._mirip
 
     def mirip(self, e, maks=2):
         try:

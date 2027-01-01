@@ -6,9 +6,11 @@
 # ==========================================================
 PUNK_AKHIR = "。！？!?.」』）)…♪"
 LABEL_MUTU = {
+    "geser": "terjemahan bergeser ke kotak sebelah (isi kotak tertukar / diulang)",
     "jepang": "masih ada aksara Jepang di terjemahan",
     "pendek": "terjemahan terlalu pendek dibanding asli (mungkin terpotong / ada yang hilang)",
     "panjang": "terjemahan terlalu panjang dibanding asli (mungkin kotak dialog tak muat)",
+    "tolak": "isinya penolakan/komentar batasan AI, bukan terjemahan",
     "terpotong": "akhir kalimat mungkin terpotong",
     "sama": "masih sama dengan asli (belum diterjemahkan; menu 2 akan mengulanginya)",
     "inggris": "terjemahan bukan dalam bahasa tujuan (mis. masih Inggris padahal tujuannya Indonesia)",
@@ -16,6 +18,10 @@ LABEL_MUTU = {
     "kode_rusak": "kode kontrol rusak (mis. '\\ C[2]', 'C[2]' tanpa \\, atau ￥/＼ lebar): game bisa menampilkannya mentah",
     "tag_timpang": "tag pembuka/penutup tidak seimbang (mis. <b> tanpa </b>, {i} tanpa {/i}) padahal di asli seimbang",
     "sjis": "ada huruf yang tidak ada di Shift-JIS (mis. emoji, ✓, —): di game ini akan tampil sebagai '?'",
+    "pesan_tempel": "pesan pertempuran ditempel langsung setelah nama (mis. 'Ria' + pesan): tulis sebagai lanjutan "
+                    "kalimat berhuruf kecil, mis. 'menyerang!' atau 'dikalahkan!', bukan 'Serang!'",
+    "istilah_label": "kalimat dialog diisi Google/DeepL dan memuat istilah berkunci label tanpa padanan: periksa kata itu "
+                     "sesuai konteks, atau isi padanannya di Istilah (mis. 'Escape = = | kabur')",
 }
 ISTILAH = []
 
@@ -49,7 +55,67 @@ def istilah_daftar(pr):
         a, t = s.split("=", 1)
         if a.strip():
             out.append({"asli": a.strip(), "tl": t.strip(), "auto": auto})
+    baca_istilah(pr)                   # jenis kunci (penuh/label) & nama tokoh terbaru
+    for x in out:
+        tetap = urai_istilah_tetap(x["tl"])
+        if tetap is not None:
+            x["kunci"] = jenis_istilah(x["asli"])
+            x["kunci_pilih"] = tetap[0] or ""
+            x["padanan"] = tetap[1]
+        else:
+            x["tl"], jenis = pisah_kunci(x["tl"])
+            if jenis:
+                x["kunci_tl"] = jenis          # istilah yang diterjemahkan dan dikunci (label/penuh)
     return out
+
+
+def istilah_kunci(pr, item, jenis, pakai_asli=False):
+    """Kunci beberapa istilah/nama tokoh sekaligus. item: [{"asli", "tl"}]; yang belum ada di daftar ditambahkan.
+    jenis: 'label' (menu/nama item wajib, dialog menurut konteks) | 'penuh' (ditulis sama di mana pun) | '' (lepas kunci).
+    Istilah yang punya terjemahan dikunci pada terjemahannya; pakai_asli=True: ditulis persis seperti aslinya. Yang
+    belum punya terjemahan dan bukan huruf Latin dilewati, supaya huruf Jepang/Han tidak terkunci tampil di game.
+    -> {"dikunci": n, "baru": n, "kosong": [asli, ...]}"""
+    if jenis not in ("label", "penuh", ""):
+        raise ValueError("Jenis kunci tidak dikenal.")
+    daftar = istilah_daftar(pr)
+    per = {x["asli"].lower(): x for x in daftar}
+    h = {"dikunci": 0, "baru": 0, "kosong": []}
+    for y in item or []:
+        a = re.sub(r"\s+", " ", str(y.get("asli") or "")).strip()
+        if not a or "=" in a:
+            continue
+        x = per.get(a.lower())
+        baru = x is None
+        if baru:
+            t = str(y.get("tl") or "").strip()
+            x = {"asli": a, "tl": "=" if t in ("=", a) else t, "auto": False}
+        tetap = urai_istilah_tetap(x["tl"])
+        padanan = list(tetap[1]) if tetap else []
+        dasar = "" if tetap else x["tl"]
+        if not jenis:                                   # lepas: kembali ke terjemahan biasa (atau tetap tanpa jenis)
+            if tetap and padanan:
+                x["tl"] = padanan[0]
+            elif tetap:
+                x["tl"] = "="
+            x.pop("kunci_tl", None)
+        elif dasar and not pakai_asli:
+            x["kunci_tl"] = jenis
+        elif tetap or pakai_asli or re.search(r"[A-Za-z\u00c0-\u024f]", a) and not JP.search(a) and not HANGUL.search(a):
+            x.pop("kunci_tl", None)
+            pad = padanan or ([dasar] if dasar and dasar != a else [])
+            x["tl"] = f"= [{jenis}]" + (" | " + "/".join(pad) if jenis == "label" and pad else "")
+        else:
+            h["kosong"].append(a)
+            continue
+        x["auto"] = False                               # pilihanmu: tidak ditulis ulang oleh ringkasan otomatis
+        if baru:
+            daftar.append(x)
+            per[a.lower()] = x
+            h["baru"] += 1
+        h["dikunci"] += 1
+    if h["dikunci"]:
+        istilah_tulis(pr, daftar)
+    return h
 
 
 def istilah_tulis(pr, items):
@@ -65,6 +131,8 @@ def istilah_tulis(pr, items):
         if not a or "=" in a or a.lower() in ada:
             continue
         ada.add(a.lower())
+        if it.get("kunci_tl") in ("label", "penuh") and t and not t.startswith("="):
+            t = f"{t} [{it['kunci_tl']}]"
         (auto if it.get("auto") else manual).append(f"{a} = {t}")
     teks = "\n".join(kepala) + "\n\n" + "".join(x + "\n" for x in manual)
     if auto:
@@ -114,7 +182,7 @@ def istilah_ambil(pr, nama_lain):
         raise ValueError("Daftar istilah game itu tidak ditemukan.")
     sekarang = istilah_daftar(pr)
     ada = {x["asli"].lower() for x in sekarang}
-    baru = [{"asli": x["asli"], "tl": x["tl"], "auto": False} for x in istilah_daftar(q)
+    baru = [{"asli": x["asli"], "tl": x["tl"], "auto": False, "kunci_tl": x.get("kunci_tl")} for x in istilah_daftar(q)
             if x["tl"] and x["asli"].lower() not in ada]
     # baris yang di game ini masih kosong ikut diisi dari game lain
     isi = {x["asli"].lower(): x["tl"] for x in istilah_daftar(q) if x["tl"]}
@@ -129,6 +197,8 @@ def istilah_ambil(pr, nama_lain):
 
 
 JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu di aplikasi)
+    "geser": ("Terjemahan bergeser", "Isi kotak ini milik kotak sebelahnya: dialog tampak acak, diulang, salah tokoh, "
+              "atau ada bagian yang hilang. Biasanya di narasi yang dipecah per baris. Pilih semua lalu Terjemahkan ulang."),
     "kode": ("Kode game berbeda", "Baris ini DILEWATI saat dimasukkan ke game (teks asli tetap dipakai). "
              "Samakan kode seperti \\C[2], \\N[1], [r] atau {nama} dengan teks asli."),
     "istilah": ("Istilah wajib tidak dipakai", "Terjemahan memakai kata lain untuk nama/istilah yang sudah kamu tetapkan."),
@@ -137,7 +207,12 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
     "inggris": ("Salah bahasa", "AI menjawab bukan dalam bahasa tujuan (Pengaturan › Bahasa tujuan)."),
     "pendek": ("Terlalu pendek", "Mungkin ada bagian kalimat yang hilang."),
     "terpotong": ("Akhir kalimat terpotong", "Kalimat asli selesai dengan tanda baca, terjemahannya berhenti di tengah."),
+    "tolak": ("Berisi penolakan AI", "AI menolak menerjemahkan dan menulis alasannya di kotak ini (sering di adegan "
+              "dewasa). Jalankan QC terjemahan: baris ini diterjemahkan ulang, dialihkan ke model lain bila perlu."),
     "sisa_ai": ("Sisa format AI", "Ada tulisan tambahan dari AI seperti <br>, nomor 'ID|' atau 'Berikut terjemahan'."),
+    "kotak": ("Tidak muat di kotak dialog", "Engine ini tidak bisa memindah kelebihan teks ke halaman berikutnya, "
+              "jadi baris bawahnya bisa keluar kotak dan tidak terbaca. Persingkat, atau jalankan QC terjemahan: "
+              "dialog ini dipersingkat AI otomatis."),
     "panjang": ("Terlalu panjang", "Bisa tidak muat di kotak dialog. Sering tidak apa-apa; cek sekilas saja."),
     "kode_rusak": ("Kode kontrol rusak", "Kode seperti \\C[2] berubah (spasi setelah \\, \\ hilang, atau ￥/＼ lebar). "
                    "Game bisa menampilkannya mentah. Samakan dengan teks asli."),
@@ -146,34 +221,58 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
     "sjis": ("Huruf tak didukung game", "Game ini hanya bisa menampilkan huruf Shift-JIS. Emoji, ✓ atau — akan tampil "
              "sebagai '?'. Ganti dengan huruf biasa."),
     "ui": ("Teks menu terlalu lebar", "Kata di menu/tombol lebih lebar dari kotaknya. Isi versi yang lebih pendek."),
+    "pesan_tempel": ("Pesan pertempuran", "Game menempelkan pesan ini langsung setelah nama tokoh/musuh. Tulis lanjutan "
+                     "kalimatnya dengan huruf kecil, mis. 'menyerang!' atau 'dikalahkan!', agar tampil 'Ria menyerang!'."),
+    "istilah_label": ("Istilah label di dialog", "Kalimat ini diisi Google/DeepL dan memuat istilah berkunci label. Pastikan "
+                      "kata itu diterjemahkan sesuai konteks, atau isi padanannya di Istilah (mis. kabur/lari)."),
 }
 
 
-_MEMO_MUTU = {}          # folder kerja -> (tanda istilah/pola, {kunci entri: (kode_beda, [peringatan])})
+def baris_bergeser(es):
+    """{indeks: alasan} untuk baris yang terjemahannya bergeser ke kotak sebelah (deteksi_geser), dihitung per file
+    menurut urutan naskah. Baris kosong, bahasa lain, dikunci, dan nama/database tidak ikut dihitung."""
+    if not SET.get("cek_geser", True):
+        return {}
+    per = {}
+    for i, e in enumerate(es):
+        t = (e.get("translation") or "").strip()
+        if (not t or t == (e.get("original") or "").strip() or baris_bukan_sumber(e) or e.get("tanda") == "kunci"
+                or e.get("dilewati") or e.get("kind") in ("nama", "database", "lolos")):
+            continue
+        per.setdefault(e.get("file", ""), []).append((i, e["original"], e["translation"]))
+    out = {}
+    for urut in per.values():
+        out.update(deteksi_geser(urut))
+    return {i: a for i, a in out.items() if es[i].get("tanda") != "ok"}
 
 
-def _kunci_mutu(e):
-    return (e["original"], e["translation"], e.get("kind"), e.get("lain"), e.get("kamus"), e.get("ui_kembali"),
-            e.get("file", "")[-3:].lower(), e.get("maks_byte"))
+_MEMO_MUTU = {}          # folder kerja -> (tanda istilah/pola/pengaturan, {kunci entri: (kode_beda, [peringatan])})
 
 
 def hasil_mutu_entri(pr, es, pola, ist):
-    """[(kode_beda, [peringatan])] per entri. Hasil per kalimat diingat, jadi membuka Cek mutu lagi setelah
-    membetulkan satu kalimat hanya memeriksa ulang kalimat yang berubah (game besar: puluhan ribu kalimat)."""
+    """[(kode_beda, [peringatan])] per entri. Hasil per kalimat diingat, juga setelah aplikasi ditutup (_layar/kalimat.cache),
+    jadi membuka Cek mutu lagi hanya memeriksa kalimat yang berubah (game besar: puluhan ribu kalimat)."""
     sjis = getattr(pr, "engine", "") in MESIN_SJIS
-    tanda = (tuple(ist), pola.pattern, bahasa_efektif(es), sjis)
+    ingat_lain(es, pola)
+    tanda = tanda_mutu(pr, pola, ist, bahasa_efektif(es))
     lama = _MEMO_MUTU.get(pr.kerja)
-    memo = lama[1] if lama and lama[0] == tanda else {}
-    baru, out = {}, []
+    memo = lama[1] if lama and lama[0] == tanda else memo_mutu_baca(pr, tanda)
+    baru, out, hitung = {}, [], 0
     for e in es:
-        k = _kunci_mutu(e)
+        k = kunci_mutu(e)
         h = memo.get(k) or baru.get(k)
         if h is None:
+            hitung += 1
             o, t = e["original"], e["translation"]
-            h = (bool(o.strip() and t.strip() and t != o and not tag_sama(o, t, pola)), cek_mutu(e, ist, pola, sjis))
+            # terjemahan lama dari baris yang bukan bahasa asal: hanya beda kode yang dilaporkan (mutunya tidak dinilai)
+            h = (bool(o.strip() and t.strip() and t != o and not tag_sama(o, t, pola)),
+                 [] if baris_bukan_sumber(e, pola) else cek_mutu(e, ist, pola, sjis))
         baru[k] = h
         out.append(h)
+    _MEMO_MUTU.clear()                       # cukup game yang sedang dibuka: yang lain ada di disk
     _MEMO_MUTU[pr.kerja] = (tanda, baru)
+    if hitung or len(baru) != len(memo):
+        memo_mutu_tulis(pr, tanda, baru)
     return out
 
 
@@ -204,6 +303,127 @@ def _periksa_latar(pr, es, pola, hasil, ist):
     threading.Thread(target=kerja, daemon=True, name="periksa").start()
 
 
+RAPI_VERSI = 2          # naikkan bila ada perbaikan otomatis baru untuk terjemahan buatan versi lama
+
+
+def _file_rapi(pr):
+    return os.path.join(pr.kerja, "rapi_lama.json")
+
+
+def rapikan_kurung_semua(es):
+    """Kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI. Terjemahan buatanmu sendiri tidak disentuh."""
+    n = 0
+    for e in es:
+        t = e.get("translation") or ""
+        if t.strip() and t != e.get("original") and e.get("sumber") != "manual":
+            b = jaga_kurung_jp(e.get("original") or "", t)
+            if b != t:
+                e["translation"] = b
+                n += 1
+    return n
+
+
+_RE_SUDUT_GANDA = re.compile(r"<<(?![a-z_/][^<>\n]*[\"$=])[A-Za-z][^<>\n]{0,62}>>")
+_RE_SALAH_TAG = re.compile(r"<<[A-Za-z/]|[\[{]\s*[IiBbUuSs]\s+[^\]}=]*[\]}]")
+
+
+def _kalimat_terkunci(o, t, pola):
+    """Kalimat <<...>> yang dulu dikunci sebagai tag, sehingga terbawa utuh ke terjemahan. <<Rem>> (satu kata) bukan."""
+    for m in _RE_SUDUT_GANDA.finditer(o):
+        x = m.group(0)
+        if x in t and re.search(r"[A-Za-z]\W*\s+\W*[A-Za-z]|[.!?~…]>>$", x) and not pola.search(x):
+            return True
+    return False
+
+
+def buka_kurung_sudut(es, pola):
+    """Akibat <<...>> yang dulu disangka tag: kalimat yang isinya terkunci dikosongkan supaya ikut Terjemahkan, dan kalimat
+    yang dikembalikan ke bahasa asli oleh jaga otomatis dibuka (terjemahan lamanya dipakai lagi bila tercatat di riwayat).
+    -> (jumlah yang perlu diterjemahkan, jumlah yang pulih tanpa AI)"""
+    ulang = pulih = 0
+    for e in es:
+        o, t = e.get("original") or "", e.get("translation") or ""
+        if e.get("aman_asli") in ("kode", "tag_timpang") and e.get("tanda") == "kunci" and _RE_SALAH_TAG.search(o):
+            e.pop("aman_asli")
+            e.pop("tanda")
+            for r in e.get("riwayat") or []:
+                x = r.get("t") if isinstance(r, dict) else ""
+                if x and x != o and tag_sama(o, x, pola) and not cek_ketat(o, x) and not _kalimat_terkunci(o, x, pola) \
+                        and not penolakan_ai(x, o):
+                    e["translation"] = x
+                    if r.get("s"):
+                        e["sumber"] = r["s"]
+                    pulih += 1
+                    break
+            else:
+                e["translation"] = ""
+                _lepas_meta(e)
+                ulang += 1
+            e.pop("salin_ai", None)
+        elif "<<" in t and e.get("sumber") != "manual" and not e.get("tanda") and not e.get("lain") \
+                and not e.get("dilewati") and _kalimat_terkunci(o, t, pola):
+            e["translation"] = ""
+            catat_riwayat(e, t, e.get("sumber") or "")
+            _lepas_meta(e)
+            e.pop("salin_ai", None)
+            ulang += 1
+    return ulang, pulih
+
+
+def _tutup_rapi(d, tolak):
+    """Kartu yang sudah ditutup tetap tertutup bila perapian versi baru tidak menemukan hal baru."""
+    return bool(d.get("tutup")) and tolak <= (d.get("tolak") or 0)
+
+
+def hitung_penolakan(es):
+    return sum(1 for e in es if penolakan_ai(e.get("translation") or "", e.get("original"))
+               and e.get("sumber") not in ("manual", "mesin"))
+
+
+def catat_rapi_lama(pr, **isi):
+    f = _file_rapi(pr)
+    d = baca_json(f) if os.path.exists(f) else {}
+    d.update(isi)
+    simpan_json(f, d)
+    return d
+
+
+def rapikan_terjemahan_lama(pr, paksa=False):
+    """Game yang diterjemahkan dengan versi lama: sekali per RAPI_VERSI, tanpa AI dan tanpa kuota:
+    kurung/kutip tepi dipulihkan, ringkasan cerita berisi penolakan dibersihkan, dan kalimat yang isinya penolakan AI
+    dihitung (diperbaiki lewat QC terjemahan; saat Inject teks aslinya yang dipakai). -> {kurung, tolak, ...} atau None."""
+    f = _file_rapi(pr)
+    d = baca_json(f) if os.path.exists(f) else {}
+    if not paksa and d.get("versi") == RAPI_VERSI:
+        return d
+    if not ada_teks(pr):
+        return None
+    data = muat_entries(pr)
+    if not data:
+        return None
+    es = data["entries"]
+    n_k = rapikan_kurung_semua(es)
+    n_s, n_p = buka_kurung_sudut(es, pola_engine(pr)) if pr.engine != "TWINE" else (0, 0)
+    if n_k or n_s or n_p:
+        simpan_teks(pr, data)
+    try:
+        ring = bersihkan_ringkasan_tolak(pr)
+    except Exception:
+        ring = False
+    n_t = hitung_penolakan(es)
+    d = {"versi": RAPI_VERSI, "kurung": n_k, "tolak": n_t, "ringkasan": bool(ring), "tutup": _tutup_rapi(d, n_t),
+         "sudut": n_s, "sudut_pulih": n_p,
+         "waktu": time.strftime("%Y-%m-%d %H:%M")}
+    simpan_json(f, d)
+    if n_s or n_p:
+        print(f"[Rapikan] Kalimat <<...>> yang dulu disangka tag: {n_s} perlu diterjemahkan, {n_p} terjemahannya dipulihkan.")
+    if n_k or n_t or ring:
+        print(f"[Rapikan] Terjemahan lama: {n_k} kurung/kutip dipulihkan"
+              + (", ringkasan cerita berisi penolakan AI dibersihkan" if ring else "")
+              + (f"; {n_t} kalimat berisi penolakan AI (jalankan QC terjemahan untuk menerjemahkannya ulang)." if n_t else "."))
+    return d
+
+
 def mutu_kelompok(pr, maks=300):
     """Hasil cek mutu per kategori untuk ditampilkan (ruang Cek mutu di aplikasi). periksa.txt diperbarui di latar."""
     data = muat_entries(pr)
@@ -211,10 +431,13 @@ def mutu_kelompok(pr, maks=300):
         return None
     es = data["entries"]
     pola, ist = pola_engine(pr), baca_istilah(pr)
+    if rapikan_kurung_semua(es):                   # kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI
+        simpan_teks(pr, data)
+        pr._tanda_mutu = _tanda_halaman(pr)
     tandai_lain(es, pola)
     hasil = hasil_mutu_entri(pr, es, pola, ist)
     asal = getattr(pr, "_asal", {}) or {}
-    kel = {}
+    kel, ukur = {}, None
 
     def tambah(k, i, e, cat=""):
         jd = JUDUL_MUTU.get(k) or (k, LABEL_MUTU.get(k, k))   # kode baru tanpa judul tidak boleh membuat Cek mutu gagal
@@ -226,8 +449,12 @@ def mutu_kelompok(pr, maks=300):
                               "tl": e["translation"][:2000], "cat": cat, "pembicara": e.get("pembicara") or ""})
 
     bermasalah = set()
+    geser = baris_bergeser(es)
     for i, e in enumerate(es):
         o, t = e["original"], e["translation"]
+        if i in geser:
+            tambah("geser", i, e, geser[i])
+            bermasalah.add(i)
         beda, ks = hasil[i]
         if beda:
             tambah("kode", i, e)
@@ -240,12 +467,21 @@ def mutu_kelompok(pr, maks=300):
                 tambah(k, i, e)
             bermasalah.add(i)
         b = e.get("batas_ui")
-        if b and t.strip() and t != o and panjang_terlihat(t) > b:
+        if b and e.get("tanda") != "ok" and t.strip() and t != o and panjang_terlihat(t) > b:
             tambah("ui", i, e, f"lebar {panjang_terlihat(t)}, muat {b}")
+    try:
+        engine = data.get("engine") or pr.engine
+        ukur = ukur_kotak(es, _pola_kotak(engine)) if kotak_cara(engine) == "cek" else None
+        for i, (n, muat, satuan) in sorted(daftar_meluber(engine, es, ukur).items()):
+            if es[i].get("tanda") != "ok":
+                tambah("kotak", i, es[i], f"{n} {satuan}, kotak muat ±{muat}")
+                bermasalah.add(i)
+    except Exception:
+        catat_galat_diam()
     _periksa_latar(pr, es, pola, hasil, ist)
     urut = list(JUDUL_MUTU)
     return {"kelompok": sorted(kel.values(), key=lambda g: urut.index(g["kode"]) if g["kode"] in urut else len(urut)),
             "bermasalah": len(bermasalah),
-            "jumlah": len(es), "istilah": len(ist)}
+            "jumlah": len(es), "istilah": len(ist), "ukur": ukur or None}
 
 

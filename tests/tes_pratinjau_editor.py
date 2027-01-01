@@ -34,10 +34,72 @@ for k, tl in enumerate(TL):
 vn = [{"file": "0.txt", "path": f"L{i}", "kind": "dialog",
        "original": "春香「おはよう、先輩！今日はいい天気ですね。\nどこへ行きますか」"} for i in range(25)]
 info_vn = P.info_pratinjau(types.SimpleNamespace(engine="NSCRIPTER"), {"engine": "NSCRIPTER", "entries": vn})
-assert info_vn == {"gaya": "vn", "lebar": P.lebar_vn(vn, P.KODE_NSCRIPTER)}, info_vn
-harap_vn = [P.bungkus_vn_teks(tl, info_vn["lebar"], P.KODE_NSCRIPTER).split("\n") for tl in TL[:3]]
+# NScripter punya kode pindah halaman (\): kelebihan baris dipecah ke halaman berikutnya, pratinjau ikut
+assert info_vn == {"gaya": "vn", "lebar": P.lebar_vn(vn, P.KODE_NSCRIPTER), "baris": 2, "pisah": "\\"}, info_vn
+def _hal_vn(tl):
+    b = P.bungkus_vn_teks(tl, info_vn["lebar"], P.KODE_NSCRIPTER).split("\n")
+    return [b[i:i + info_vn["baris"]] for i in range(0, len(b), info_vn["baris"])]
+harap_vn = [_hal_vn(tl) for tl in TL[:3]]
+# Inject memakai pemecah yang sama: kode \ di ujung baris terakhir tiap halaman (kecuali halaman terakhir)
+_pecah = P.vn_pecah_halaman(P.bungkus_vn_teks(TL[0], info_vn["lebar"], P.KODE_NSCRIPTER), info_vn["baris"], "\\")
+assert [len(h) for h in harap_vn[0]] == [2, 2] and _pecah.split("\n")[1].endswith("\\") and not _pecah.endswith("\\"), _pecah
+# engine yang membungkus sendiri: hanya ukuran isi kotak (untuk peringatan "tidak muat"), contoh < 30 -> None
 assert P.info_pratinjau(types.SimpleNamespace(engine="TWINE"), {"engine": "TWINE", "entries": vn}) is None
-print("  ok: info pratinjau RPG Maker dan VN dihitung dengan rumus Inject")
+info_tw = P.info_pratinjau(types.SimpleNamespace(engine="TWINE"), {"engine": "TWINE", "entries": vn * 2})
+assert info_tw["gaya"] == "umum" and info_tw["kap"] >= 40, info_tw
+kag = [{"file": "data/scenario/bab1.ks", "path": f"L{i}", "kind": "dialog",
+        "original": "【春香】Good morning, senpai! The weather is really nice today.[r]\nWhere shall we go after school, "
+                    "together?[r]\nLet us decide it" + " soon" * (i % 4) + ".[p][cm]"} for i in range(30)]
+info_kag = P.info_pratinjau(types.SimpleNamespace(engine="KIRIKIRI", kerja=R), {"engine": "KIRIKIRI", "entries": kag})
+uk = P.kag_ukuran_kotak(kag)
+assert info_kag == {"gaya": "kag", "lebar_em": round(uk[0] * 0.9, 2), "baris": uk[1], "pisah": "[p][cm]", "longgar": 1.1}, info_kag
+TL_KAG = ["【春香】Selamat pagi senpai! Cuaca hari ini benar-benar cerah sekali, bagaimana kalau sepulang sekolah kita "
+          "pergi jalan-jalan ke taman kota bersama teman-teman dan makan es krim di kedai dekat stasiun?[p][cm]",
+          "【春香】Pagi, senpai![p][cm]",
+          "Baris pertama yang cukup pendek.[r]\nBaris kedua juga pendek.[p][cm]",
+          # tag halaman di tengah kalimat, sisa satu kata, patah janggal dari AI, tag berspasi, dan *aksi*
+          "Sudah cukup.[r]\nBukan hanya satu[p][cm] kali dua atau tiga kali saja, aku bahkan terus begitu sampai sore hari tiba.[p][cm]",
+          "satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas tiga belas empat belas lima belas "
+          "enam belas tujuh belas delapan belas.[p][cm]",
+          "kali[r]\ndua atau tiga kali.[p][cm]",
+          "Teh[r]\n@se storage=tuang\nitu dituangkan ke cangkir kecil yang kami beli bersama di pasar pagi tadi sekali.[p][cm]",
+          "Ini kalimat dengan tanda [hati tx=merah kecil] di tengah dan [hati tx=biru besar sekali] lagi di sini *menghela napas* lalu pergi jauh.[p][cm]"]
+
+
+def hal_kag(t):
+    isi = "".join(b for b in t.split("\n") if not P._RE_BARIS_TETAP_KAG.match(P._RE_TAG_KAG.sub("", b))).strip()
+    isi = P._RE_NAMA_KAG.sub("", isi)
+    hal = [[P._RE_TAG_KAG.sub("", x) for x in P.re.split(r"\[r\]", h, flags=P.re.I)]
+           for h in P.re.split(r"\[p\]\s*\[(?:cm|er)\]", isi, flags=P.re.I)]
+    while len(hal) > 1 and not any(b.strip() for b in hal[-1]):
+        hal.pop()
+    return hal
+
+
+harap_kag = [hal_kag(P.kag_bungkus_teks(tl, info_kag["lebar_em"], info_kag["baris"], info_kag["pisah"], None, info_kag["longgar"])) for tl in TL_KAG]
+assert len(harap_kag[0]) == 2 and max(map(len, harap_kag[0])) <= info_kag["baris"] and harap_kag[1] == [["Pagi, senpai!"]] and harap_kag[2] == [["Baris pertama yang cukup pendek.", "Baris kedua juga pendek."]], harap_kag
+# KiriKiri dengan font sendiri: lebar huruf diukur dari font (di .xp3), Inject & editor memakai tabel yang sama
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+info_kagf = None
+if os.path.exists(FONT):
+    gk = os.path.join(R, "GameKag")
+    os.makedirs(gk)
+    P.xp3_tulis(os.path.join(gk, "data.xp3"), {"fonts/mono.ttf": open(FONT, "rb").read()})
+    prk = types.SimpleNamespace(engine="KIRIKIRI", root=gk, kerja=os.path.join(R, "_kerja_kag"))
+    os.makedirs(prk.kerja)
+    fnt = P.kag_tabel_font(prk)
+    assert fnt and fnt["nama"] == "mono.ttf" and abs(fnt["tabel"]["i"] - fnt["tabel"]["M"]) < 0.01, fnt   # huruf rata
+    assert os.path.exists(os.path.join(prk.kerja, "kag_font.json")) and P.kag_tabel_font(prk) == fnt
+    info_kagf = P.info_pratinjau(prk, {"engine": "KIRIKIRI", "entries": kag})
+    assert info_kagf["font"] == "mono.ttf" and info_kagf["tabel"] == fnt["tabel"], info_kagf
+    uk_f = P.kag_ukuran_kotak(kag, fnt["tabel"])
+    assert info_kagf["lebar_em"] == round(uk_f[0] * 0.95, 2), (info_kagf, uk_f)
+    harap_kagf = [hal_kag(P.kag_bungkus_teks(tl, info_kagf["lebar_em"], info_kagf["baris"], info_kagf["pisah"],
+                                             info_kagf["tabel"], info_kagf["longgar"])) for tl in TL_KAG]
+    assert harap_kagf[0] != harap_kag[0], "font rata harus membungkus berbeda dari perkiraan proporsional"
+    ek, ik = P.kag_bungkus([dict(kag[0], translation=TL_KAG[0])] + kag[1:], {}, prk)
+    assert ik["font"] == "mono.ttf" and ek[0]["_kag_bungkus"][3] == fnt["tabel"], ik
+print("  ok: info pratinjau RPG Maker, VN dan KiriKiri dihitung dengan rumus Inject (KiriKiri: lebar huruf dari font game)")
 
 # ---------- simpan_teks menulis "pratinjau" ke file bagian ----------
 g = os.path.join(R, "GameNs")
@@ -80,7 +142,10 @@ info_ww = dict(info, bungkus_game="YEP_MessageCore")
 masuk = {"rpgm": {"engine": "MV", "info": info, "entries": rpgm, "tl": TL},
          "vn": {"engine": "NSCRIPTER", "info": info_vn, "entries": vn, "tl": TL[:3]},
          "ww": {"engine": "MV", "info": info_ww, "entries": rpgm, "tl": TL[:1]},
-         "rpgm_lama": {"engine": "MV", "info": None, "entries": rpgm, "tl": TL[:1]}}
+         "rpgm_lama": {"engine": "MV", "info": None, "entries": rpgm, "tl": TL[:1]},
+         "kag": {"engine": "KIRIKIRI", "info": info_kag, "entries": kag, "tl": TL_KAG}}
+if info_kagf:
+    masuk["kagf"] = {"engine": "KIRIKIRI", "info": info_kagf, "entries": kag, "tl": TL_KAG}
 f_masuk = os.path.join(R, "masuk.json")
 json.dump(masuk, open(f_masuk, "w", encoding="utf-8"), ensure_ascii=False)
 r = subprocess.run([node, uji, f_masuk], capture_output=True, text=True)
@@ -89,10 +154,15 @@ hasil = json.loads(r.stdout)
 for k, (h, j) in enumerate(zip(harap_rpgm, hasil["rpgm"])):
     assert h["lebar"] == j["lebar"] and h["kotak"] == j["kotak"], (k, h, j)
 for k, (h, j) in enumerate(zip(harap_vn, hasil["vn"])):
-    assert [h] == j["kotak"], (k, h, j)
+    assert h == j["kotak"], (k, h, j)
 assert hasil["ww"][0]["kotak"] == [[TL[0]]], hasil["ww"]
+for k, (h, j) in enumerate(zip(harap_kag, hasil["kag"])):
+    assert h == j["kotak"], (k, h, j)
+if info_kagf:
+    for k, (h, j) in enumerate(zip(harap_kagf, hasil["kagf"])):
+        assert h == j["kotak"], ("font", k, h, j)
 assert hasil["rpgm_lama"][0]["kotak"], hasil["rpgm_lama"]
-print("  ok: pratinjau editor = hasil Inject (RPG Maker, VN, plugin word wrap); file lama tetap jalan")
+print("  ok: pratinjau editor = hasil Inject (RPG Maker, VN, KiriKiri, plugin word wrap); file lama tetap jalan")
 # ---------- daftar bagian: judul rapi + tanda selesai tanpa memuat ulang daftar ----------
 js2 = "function esc(s){return String(s)}\n" + potong("/** judul bagian -> nama berkas", "function daftarFile(){")
 blok_daftar = potong("function daftarFile(){", '(function(){var t=$("tl");')

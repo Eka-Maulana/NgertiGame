@@ -127,7 +127,9 @@ def bgi_pindai(d):
                 calon[p] = a
     if not calon:
         return co, []
-    kolam = min(a for p, a in calon.items() if co + a > p)
+    kolam = min((a for p, a in calon.items() if co + a > p), default=None)
+    if kolam is None:
+        return co, []
     push = {p: a for p, a in calon.items() if p < co + kolam and a >= kolam}
 
     def op(q):
@@ -183,7 +185,7 @@ def bgi_sumber(pr):
                     if data.startswith(BGI_SKRIP):
                         out.append((f, src, nama, data))
         except Exception as e:
-            print(f"[SKIP] {f}: {e.__class__.__name__}: {str(e)[:80]}")
+            lewati_berkas(pr, f, e, "skrip di arsip itu")
     return out
 
 
@@ -195,7 +197,7 @@ def bgi_ekstrak(pr):
         nm_aktif = None
         for p, a, j in ptr:
             t = co + a
-            teks = d[t:d.index(b"\0", t)].decode("cp932", "replace")
+            teks = d[t:d.index(b"\0", t)].decode(enc_vn(), "replace")
             if j == "N":
                 nm_aktif = teks
                 if teks not in nama_ada:
@@ -262,7 +264,7 @@ def bgi_inject(pr, entries, lap):
         out, ekor, sudah = bytearray(d), bytearray(), {}
         for p, a, j in ptr:
             t = co + a
-            asli = d[t:d.index(b"\0", t)].decode("cp932", "replace")
+            asli = d[t:d.index(b"\0", t)].decode(enc_vn(), "replace")
             if j == "N":
                 baru = tl_nama.get(asli)
             else:
@@ -272,7 +274,7 @@ def bgi_inject(pr, entries, lap):
                     lap.dipakai += 1
             if baru is None or baru == asli:
                 continue
-            raw = teks_sjis_aman(baru).encode("cp932", "replace")
+            raw = teks_sjis_aman(baru).encode(enc_vn(), "replace")
             if raw not in sudah:
                 sudah[raw] = len(d) + len(ekor) - co
                 ekor += raw + b"\0"

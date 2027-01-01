@@ -83,8 +83,54 @@ def cek_ruang(path, ukuran_input, faktor, aksi):
 _SEMENTARA_EKOR = (".tmp", ".sementara", "_unsigned.apk", "_aligned.apk", ".idsig")
 
 
+def _bak(nama):
+    return nama.endswith(".bak") or nama == "teks.bak"
+
+
+def cadangan_bak_proyek(k):
+    """Cadangan .bak satu folder kerja game -> (daftar [(path, ukuran, mtime)], hari sejak game terakhir dipakai).
+    Cadangan: folder teks.bak (teks sebelum Ambil teks ulang) dan berkas *.bak (ringkasan.txt.bak, tinjau .bak, ...).
+    'Terakhir dipakai' dihitung dari berkas lain (bukan cadangan), jadi cadangan yang baru dibuat tidak membuat game
+    tampak baru dipakai."""
+    out, terakhir = [], 0.0
+    if not os.path.isdir(k):
+        return out, 0
+    for r, ds, fs in os.walk(k):
+        for d in [d for d in ds if _bak(d)]:
+            p = os.path.join(r, d)
+            try:
+                out.append((p, ukuran_folder(p), os.path.getmtime(p)))
+            except OSError:
+                pass
+        ds[:] = [d for d in ds if not _bak(d)]
+        for f in fs:
+            p = os.path.join(r, f)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if _bak(f):
+                out.append((p, st.st_size, st.st_mtime))
+            elif not f.endswith(_SEMENTARA_EKOR):
+                terakhir = max(terakhir, st.st_mtime)
+    hari = int((time.time() - terakhir) / 86400) if terakhir else 0
+    return out, hari
+
+
+def bak_lama(k, hari=None):
+    """Cadangan .bak game yang sudah `hari` (bawaan: pengaturan bak_lama_hari) tidak dipakai, dan cadangannya pun
+    setua itu. -> [(path, ukuran)]"""
+    hari = int(hari if hari is not None else SET.get("bak_lama_hari", 14) or 14)
+    daftar, umur = cadangan_bak_proyek(k)
+    if umur < hari:
+        return []
+    batas = time.time() - hari * 86400
+    return [(p, b) for p, b, mt in daftar if mt <= batas]
+
+
 def bersihkan_cache(mode="aman", nama=None):
     """mode 'aman': file sementara (*.tmp, APK belum bertanda, folder _kemas) + riwayat Inject lebih dari riwayat_maks.
+    Kedua mode juga menghapus cadangan .bak (teks.bak, *.bak) dari game yang sudah bak_lama_hari tidak dipakai.
     mode 'menyeluruh': + cache yang bisa dibuat ulang (hasil kompres media, skrip XP3/RPA yang dibongkar, cache
     pratinjau). Teks terjemahan (teks/), kamus, istilah, ringkasan & cadangan _asli TIDAK pernah dihapus.
     -> {"dibebaskan": byte, "berkas": n}"""
@@ -131,13 +177,16 @@ def bersihkan_cache(mode="aman", nama=None):
             for f in fs:
                 if f.endswith(_SEMENTARA_EKOR):
                     buang(os.path.join(r, f))
+        if SET.get("hapus_bak_lama", True):
+            for p, _b in bak_lama(k):                  # cadangan .bak game yang lama tidak dipakai
+                buang(p)
         rw = os.path.join(k, "riwayat")
         if os.path.isdir(rw):
             titik = sorted((os.path.join(rw, d) for d in os.listdir(rw)), key=lambda p: os.path.getmtime(p), reverse=True)
             for p in titik[maks:]:
                 buang(p)
         if mode == "menyeluruh":
-            for sub in ("kompres", "xp3", "rpa", "_pratinjau", "_uji_main", "_cache"):
+            for sub in ("kompres", "xp3", "rpa", "_pratinjau", "_uji_main", "_cache", "_cache_unity"):
                 if os.path.isdir(os.path.join(k, sub)):
                     buang(os.path.join(k, sub))
     print(f"Pembersihan {mode}: {n} berkas/folder dihapus, {fmt_ukuran(dibebaskan)} dibebaskan.")

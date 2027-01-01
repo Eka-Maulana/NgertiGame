@@ -95,7 +95,7 @@ _MJ_PILIH = {0x0A7A489C: "s1", 0x57F252DB: "s2", 0x4B22CC66: "menu", (-0x18D260A
 
 def _mj_str(m, info):
     a, n = info["s"]
-    return m["kode"][a:a + n].rstrip(b"\0").decode("cp932", "replace")
+    return m["kode"][a:a + n].rstrip(b"\0").decode(enc_vn(), "replace")
 
 
 def mj_teks(m):
@@ -150,7 +150,7 @@ def mj_teks(m):
             else:
                 pil = ldstr[-1:]
             for o, t in pil:
-                if JP.search(t):
+                if HURUF.search(t) and not aset_jp(t):          # argumen perintah pilihan: selalu tampil ke pemain
                     out.append((o, [o], "P", t))
             ldstr = []
         elif op != 0x800:
@@ -167,7 +167,7 @@ def _mj_ins(op, *args):
     b = struct.pack("<H", op)
     for a in args:
         if isinstance(a, str):
-            s = teks_sjis_aman(a).encode("cp932", "replace") + b"\0"
+            s = teks_sjis_aman(a).encode(enc_vn(), "replace") + b"\0"
             b += struct.pack("<H", len(s)) + s
         else:
             b += a
@@ -345,13 +345,13 @@ def mj_sumber(pr):
                             h.seek(off)
                             out.append((f"{f}/{nm.decode('cp932', 'replace')}", p, src, nm, h.read(uk)))
         except Exception as ex:
-            print(f"[SKIP] {f}: {ex.__class__.__name__}: {str(ex)[:120]}")
+            lewati_berkas(pr, f, ex, "skrip di arsip itu")
     return out
 
 
 def _mj_pisah_nama(t):
-    m = re.match(r"【([^【】\n]{1,30})】(.*)$", t, re.S) or re.match(r"([^「」『』\n【】]{1,24})([「『].*)$", t, re.S)
-    return (m.group(1), m.group(2)) if m else (None, t)
+    m = re.match(r"【([^【】\n]{1,30})】(.*)$", t, re.S)
+    return (m.group(1), m.group(2)) if m else pisah_nama_ucapan(t)
 
 
 def mj_ekstrak(pr):
@@ -359,8 +359,8 @@ def mj_ekstrak(pr):
     for rel, _p, _s, _n, d in mj_sumber(pr):
         try:
             m = mj_baca(d)
-        except ValueError as ex:
-            print(f"[SKIP] {rel}: {ex}")
+        except (ValueError, struct.error, IndexError) as ex:
+            lewati_berkas(pr, rel, ex, data=d)
             continue
         if not m:
             continue
@@ -395,7 +395,7 @@ def mj_inject(pr, entries, lap):
             continue
         try:
             m = mj_baca(d)
-        except ValueError:
+        except (ValueError, struct.error, IndexError):
             continue
         if not m:
             continue
@@ -421,7 +421,7 @@ def mj_inject(pr, entries, lap):
             continue
         try:
             data = mj_tulis(m, ganti)
-        except ValueError as ex:
+        except (ValueError, struct.error, IndexError) as ex:
             print(f"[SKIP] {rel}: {ex}")
             continue
         if nm_e is None:

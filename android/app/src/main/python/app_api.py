@@ -67,11 +67,42 @@ def _catat_waktu(nama, dt):
     w["maks"] = round(max(w["maks"], dt), 3)
 
 
+_FAULT = [None]
+
+
+def dir_crash():
+    """Folder catatan crash aplikasi Android (filesDir/crash, ditulis CatatanCrash.kt) atau None di luar Android."""
+    try:
+        from java import jclass
+        d = os.path.join(str(jclass("com.chaquo.python.Python").getPlatform().getApplication().getFilesDir().getAbsolutePath()), "crash")
+        os.makedirs(d, exist_ok=True)
+        return d
+    except Exception:
+        return None
+
+
+def _pasang_faulthandler():
+    """Crash di modul native Python (segfault, abort) ditulis ke crash/python_fault.log; saat aplikasi dibuka lagi
+    CatatanCrash.kt memindahkannya jadi catatan crash dan pengguna ditawari mengirimnya."""
+    if _FAULT[0] is not None:
+        return
+    d = dir_crash()
+    if not d:
+        return
+    try:
+        import faulthandler
+        _FAULT[0] = open(os.path.join(d, "python_fault.log"), "a", buffering=1)
+        faulthandler.enable(file=_FAULT[0], all_threads=True)
+    except Exception:
+        _FAULT[0] = False
+
+
 def siapkan(root, dir_bin="", penanda=None):
     """Dipanggil sekali saat aplikasi dibuka (dan saat folder kerja diganti)."""
     global P, _ROOT, _ROOT_LAMA
     _ROOT_LAMA, _ROOT = _ROOT, os.path.abspath(root)
     os.makedirs(_ROOT, exist_ok=True)
+    _DAFTAR["hasil"] = None
     os.environ["PENERJEMAH_ROOT"] = _ROOT
     os.environ.setdefault("COLUMNS", "46")
     os.environ["PENERJEMAH_APLIKASI"] = "1"
@@ -87,6 +118,7 @@ def siapkan(root, dir_bin="", penanda=None):
         os.makedirs(tempfile.tempdir, exist_ok=True)
     except Exception:
         pass
+    _pasang_faulthandler()
     t0 = time.time()
     if P is not None and _proses_jalan() and _ROOT_LAMA == _ROOT:
         # Tampilan aplikasi dibuat ulang (mis. Android menutupnya saat di latar) sementara terjemahan masih berjalan:
@@ -228,6 +260,17 @@ def atur_bahasa_sumber(v):
     return {"bahasa_sumber": P.SET["bahasa_sumber"]}
 
 
+_SLOT_UNITY = ("", "en", "ja", "zh", "ko", "fr", "de", "es", "ru", "pt", "it")
+
+
+def atur_slot_unity(v):
+    """Game Unity berbahasa banyak: slot bahasa yang ditulisi terjemahan ("" = slot bahasa sumber, seperti dulu)."""
+    v = str(v or "").strip().lower()
+    P.SET["unity_slot_bahasa"] = v if v in _SLOT_UNITY else ""
+    P.simpan_pengaturan()
+    return {"unity_slot": P.SET["unity_slot_bahasa"]}
+
+
 def atur_bahasa_tujuan(v):
     P.SET["bahasa_tujuan"] = "Inggris" if str(v).lower() in ("inggris", "english", "en") else "Indonesia"
     P.simpan_pengaturan()
@@ -257,9 +300,11 @@ def pengaturan_ai():
             "or_gratis": bool(S.get("openrouter_gratis", True)),
             "hemat_daya": bool(S.get("hemat_daya", True)),
             "sapaan": bool(S.get("pertahankan_sapaan", True)), "bahasa_tujuan": P.bahasa_tujuan(), "bahasa_sumber": S.get("bahasa_sumber", "otomatis"),
+            "unity_slot": S.get("unity_slot_bahasa", ""),
             "lanjut_otomatis": bool(S.get("lanjut_otomatis", True)),
             "utama": S.get("penyedia_utama", "gemini"),
-            "lain": len(S.get("penyedia_lain", []))}
+            "lain": len(S.get("penyedia_lain", [])),
+            "reset_kuota": P.waktu_reset_kuota()}
 
 
 def tambah_key(jenis, key):
@@ -368,7 +413,8 @@ def _info_game(folder, d, catatan=""):
          "mesin": P.NAMA_MESIN.get(d["engine"], d["engine"] if d["engine"] != "?" else "dalam kemasan"),
          "apk": os.path.isfile(os.path.join(folder, P.APK_INFO)), "persen": None, "diekstrak": False,
          "web": d["engine"] in P.MESIN_WEB + ("RM2K",) and not os.path.isfile(os.path.join(folder, P.APK_INFO)),
-         "catatan": catatan, "tambahan": False, "perlu_cek": d["engine"] in P.SINTAKS_DIJAGA}
+         "catatan": catatan, "tambahan": False, "perlu_cek": d["engine"] in P.SINTAKS_DIJAGA,
+         "eksperimental": d["engine"] in P.MESIN_EKSPERIMENTAL}
     try:
         pr = P.Proyek(folder)
         pr.engine, pr.varian, pr.root = d["engine"], d.get("varian"), d.get("root")
@@ -380,8 +426,40 @@ def _info_game(folder, d, catatan=""):
     return g
 
 
-def daftar():
-    games, lain, sudah = [], [], set()
+# Hasil daftar() disimpan: di HP memindai folder game (penyimpanan bersama lewat FUSE) bisa makan 1-2 detik, padahal
+# daftar dipanggil setiap pindah ke tab Game / aplikasi dibuka lagi. Dibuang saat ada perubahan (panggilan yang
+# mengubah sesuatu, proses selesai) atau sudah lama; muat=segar memindai ulang (tombol Segarkan, aplikasi dibuka lagi).
+_DAFTAR = {"hasil": None, "t": 0.0}
+# panggilan yang hanya membaca: tidak membuang daftar tersimpan
+_TANPA_UBAH = {"daftar", "info", "sampul", "sampul_banyak", "status", "latar_ambil", "latar_mulai", "ringkas_proses", "ambil",
+               "pengaturan_ai", "opsi_lanjut", "lanjut_kuota_info", "mesin_info", "penyedia_lain_daftar", "daftar_teks",
+               "baca", "atur_lebar", "jelajah", "aktivitas_data", "ruang_data", "crash_daftar", "plugin_daftar",
+               "kamus_global_data", "istilah_data", "mutu_data", "tokoh_data", "ringkasan_game", "ed_info", "ed_statistik", "mutu_terakhir", "banyak", "terhenti", "antre_daftar",
+               "ed_cakupan", "ed_cari", "gbr_daftar", "gbr_kecil", "gbr_pratinjau", "gbr_folder", "pj_daftar", "pj_buka",
+               "porting_daftar", "kunci_daftar", "core_pratinjau", "asisten_daftar", "kompres_kira", "kompres_cukup"}
+
+
+def _hanya_baca(nama):
+    # mengganti pengaturan tidak mengubah daftar game (kecuali opsi_lanjut: area kerja), jadi foldernya tidak dipindai ulang
+    return nama in _TANPA_UBAH or (nama.startswith("atur_") and nama != "atur_opsi_lanjut") or nama in ("tambah_key", "hapus_key")
+
+
+def daftar_basi():
+    _DAFTAR["hasil"] = None
+
+
+def daftar(segar=True):
+    """Daftar game. Aplikasi memanggil daftar(false): hasil tersimpan dipakai bila masih berlaku."""
+    h, umur = _DAFTAR["hasil"], time.time() - _DAFTAR["t"]
+    if h is not None and not segar and umur < (20 if _proses_jalan() else 300):
+        return {**h, "info": info()}
+    h = _DAFTAR["hasil"] = _daftar()
+    _DAFTAR["t"] = time.time()
+    return {**h, "info": info()}           # satu panggilan untuk satu layar: ada_key dibaca segar
+
+
+def _daftar():
+    games, lain, sudah, lepas = [], [], set(), []
 
     def kunci(p):
         return os.path.normcase(os.path.realpath(p))
@@ -391,12 +469,16 @@ def daftar():
         if d:
             games.append(_info_game(p, d))
             sudah.add(kunci(p))
+            if os.path.dirname(p) != P.DIR_GAME:
+                lepas.append(nama)
             continue
         dalam = _cari_game_dalam(p)
         if dalam:
             for q in dalam:
                 games.append(_info_game(q, P.deteksi_game(q), "ditemukan di " + os.path.relpath(q, _ROOT)))
                 sudah.add(kunci(q))
+            if os.path.dirname(p) != P.DIR_GAME:
+                lepas.append(nama)
             continue
         try:
             isi = [x for x in os.listdir(p) if not x.startswith(".")]
@@ -416,11 +498,21 @@ def daftar():
     apks = [{"nama": os.path.basename(a), "path": a, "ukuran": P.fmt_ukuran(os.path.getsize(a))}
             for a in P.daftar_apk() if kunci(P.folder_untuk_apk(a)) not in sudah]
     hasil = {"games": games, "lain": lain, "apks": apks, "root": _ROOT, "dir_game": P.DIR_GAME,
-             "pindah": P.peta_pindah_game()}
+             "pindah": P.peta_pindah_game(), "lepas": lepas}
     if _PINDAH_GAME and _PINDAH_GAME.get("pindah"):
         hasil["info_pindah"] = {"jumlah": len(_PINDAH_GAME["pindah"]), "dibiarkan": len(_PINDAH_GAME["dibiarkan"]),
                                 "log": os.path.relpath(P.LOG_PINDAH_GAME, _ROOT)}
     return hasil
+
+
+def rapikan_folder_game():
+    """Game yang masih lepas di folder kerja (disalin sesudah pemindahan pertama) dipindah ke _game/ atas permintaan pengguna.
+    -> {"jumlah", "dibiarkan": [[nama, alasan]], "log"}"""
+    if _proses_jalan():
+        raise RuntimeError("Masih ada proses yang berjalan. Tunggu selesai, lalu coba lagi.")
+    h = P.pindahkan_game_lama(paksa=True, nama_saja=set(_daftar()["lepas"]))
+    daftar_basi()
+    return {"jumlah": len(h["pindah"]), "dibiarkan": [list(x) for x in h["dibiarkan"]], "log": os.path.relpath(P.LOG_PINDAH_GAME, _ROOT)}
 
 
 def jelajah(path=""):
@@ -510,6 +602,7 @@ def status(folder):
                               "waktu": time.strftime("%d-%m %H:%M", time.localtime(os.path.getmtime(p)))})
     return {"nama": pr.nama, "folder": folder, "engine": pr.engine, "varian": pr.varian or "",
             "mesin": P.NAMA_MESIN.get(pr.engine, pr.engine), "apk": P.dari_apk(pr), "baris": baris,
+            "eksperimental": pr.engine in P.MESIN_EKSPERIMENTAL,
             "perlu_cek": pr.engine in P.SINTAKS_DIJAGA,     # teks bercampur kode: hasil otomatis perlu diperiksa
             "bisa_web": pr.engine in P.MESIN_WEB and not P.dari_apk(pr), "uji_main": pr.engine in P.MESIN_WEB, "templat_web": bool(P.templat_pembungkus()),
             "bisa_easyrpg": pr.engine == "RM2K" and not P.dari_apk(pr),
@@ -520,7 +613,171 @@ def status(folder):
             "diinject": P.sudah_terpasang(pr), "ada_asli": os.path.isdir(pr.asli), "ada_ringkasan": os.path.exists(P.file_ringkas(pr)),
             "ada_pengganti": _ada_berkas(P.folder_gambar(pr)), "rgss": pr.engine == "RGSS" or bool(re.search(r"xp|vx", pr.varian or "", re.I)),
             "folder_info": _folder_info(pr), "hasil_kompres": _hasil_kompres(pr), "gbr": _gbr_ringkas(pr),
-            "terhenti": _terhenti_aman(folder)}
+            "terhenti": _terhenti_aman(folder), "cek_bahasa": _cek_bahasa(pr), "rapi_lama": _rapi_lama(pr), "rapi_jalan": pr.kerja in _RAPI_JALAN,
+            "alur": _alur_aman(pr, folder, persen)}
+
+
+def _tahap_kini():
+    """'Tahap 4/6 · Cek kualitas' selama Jalankan semua (None di proses lain)."""
+    tk = dict(getattr(P, "TAHAP_KINI", None) or {})
+    if K.selesai or not tk.get("nama") or not tk.get("no"):
+        return None
+    return f"Tahap {tk['no']}/{tk['total']} · {tk['nama']}"
+
+
+def _alur_aman(pr, folder, persen):
+    try:
+        return _alur(pr, folder, persen)
+    except Exception:
+        return None
+
+
+_ST_TERHENTI = {"pilihan:A", "pilihan:2"}
+
+
+def _alur(pr, folder, persen):
+    """Tahap 'Jalankan semua' untuk layar game: tiap tahap selesai/sedang/terhenti/dilewati/belum, tahap tempat tombol
+    Lanjutkan mulai, dan sebab berhentinya. Poles opsional (tidak ikut Jalankan semua) ditampilkan terpisah."""
+    rec = P.baca_alur(pr)
+    e = getattr(K, "rekam", None)
+    jalan_kini = bool(e) and e.get("folder") == folder and not K.selesai
+    diekstrak, diinject = bool(P.ada_teks(pr)), bool(P.sudah_terpasang(pr))
+    mode = P.SET.get("mode_terjemahan") if P.SET.get("mode_terjemahan") in P.MODE_TL else "seimbang"
+    cek_mati = str(P.SET.get("cek_kualitas", "otomatis")).lower() in ("mati", "false", "0", "off")
+    h = _tl_hitung(folder) if diekstrak else None
+    sisa = (h[1] - h[0]) if h else 0
+    aktif = rec.get("_aktif")
+    out = []
+    for k, nama in P.ALUR:
+        if k == "apk" and not P.dari_apk(pr):
+            continue
+        r = rec.get(k) or {}
+        st, ket = "belum", ""
+        if k == "ekstrak":
+            st = "ok" if diekstrak else st
+        elif k == "istilah":
+            st = "ok" if os.path.exists(P.file_ringkas(pr)) or r.get("st") == "ok" else st
+        elif k == "terjemah":
+            if persen == 100 or (h and h[0] >= h[1]):
+                st = "ok"
+            elif persen:
+                st, ket = "sebagian", f"{persen}%" + (f" · {_angka(sisa)} baris belum" if sisa else "")
+        elif k == "cek":
+            if cek_mati:
+                st, ket = "lewat", f"dilewati (mode {P.NAMA_MODE_TL.get(mode, mode)})"
+            elif r.get("st") in ("ok", "gagal", "lewat"):
+                st = r["st"]
+            elif r.get("st") == "tunda":          # sebagian baris belum dicek (kuota pengecek habis)
+                st, ket = "terhenti", r.get("ket") or "belum semua baris dicek"
+            elif sisa:
+                ket = "menunggu semua baris terisi"
+        elif k == "inject":
+            st = "ok" if diinject else ("gagal" if r.get("st") == "gagal" else st)
+        elif k == "apk":
+            st = r.get("st") if r.get("st") in ("ok", "gagal") else st
+        if st == "gagal" and not ket:
+            ket = r.get("ket") or "ada masalah"
+        if aktif == k and r.get("st") == "jalan" and st not in ("lewat", "terhenti"):
+            st = "jalan" if jalan_kini else "terhenti"
+        out.append({"kunci": k, "nama": nama, "st": st, "ket": ket})
+    # sebab & posisi berhenti dari catatan proses terhenti (Jalankan semua / Terjemahkan)
+    th = None
+    for kunci in ("pilihan:A",):
+        x = (_baca_terhenti().get(folder) or {}).get(kunci)
+        if x and _masih_relevan(x) and not (x.get("status") == "berjalan" and x.get("sesi") == _SESI and not K.selesai):
+            th = x if not th or (x.get("waktu") or 0) > (th.get("waktu") or 0) else th
+    berhenti = None
+    if th and not jalan_kini:
+        kt = _ket_terhenti(th)
+        pg = th.get("progres") or {}
+        posisi = ""
+        if pg.get("judul") and pg.get("total"):
+            posisi = f"{pg['judul']} {_angka(pg.get('teks') or 0)}/{_angka(pg['total'])}"
+        berhenti = {"sebab": kt.get("sebab") or "", "waktu": time.strftime("%d-%m %H.%M", time.localtime(th.get("waktu") or 0)),
+                    "posisi": posisi, "kunci": th.get("kunci")}
+        for x in out:
+            if x["st"] == "terhenti" and posisi and (rec.get(x["kunci"]) or {}).get("st") != "tunda":
+                x["ket"] = posisi
+    if not any(x["st"] == "terhenti" for x in out) and berhenti:
+        # catatan lama tanpa alur.json: tahap pertama yang belum selesai dianggap tempat berhenti
+        y = next((x for x in out if x["st"] in ("belum", "sebagian")), None)
+        if y:
+            y["st"], y["ket"] = "terhenti", berhenti["posisi"] or y["ket"]
+    mulai = next((x for x in out if x["st"] not in ("ok", "lewat")), None)
+    lanjut = None
+    if diekstrak and mulai and any(x["st"] in ("ok", "sebagian", "terhenti", "gagal") for x in out):
+        sesudah = [x["nama"] for x in out[out.index(mulai) + 1:] if x["st"] != "lewat"]
+        if mulai["kunci"] == "terjemah" and sisa:
+            tombol, awal = f"Lanjutkan terjemahan ({_angka(sisa)} baris)", f"{_angka(sisa)} baris yang belum diterjemahkan dikerjakan dulu"
+        else:
+            tombol, awal = f"Lanjutkan dari {mulai['nama']}", mulai["nama"]
+            if sisa and mulai["kunci"] != "ekstrak":
+                awal = f"{_angka(sisa)} baris yang belum diterjemahkan dicoba lagi dulu, lalu " + mulai["nama"]
+        lanjut = {"tombol": tombol, "dari": mulai["kunci"],
+                  "ket": "Terjemahan dan hasil cek yang sudah ada tidak diulang (teks game hanya dibaca ulang bila file gamenya berubah). "
+                         + awal + (" → " + " → ".join(sesudah) if sesudah else "") + "."}
+    pol = None
+    try:
+        ph = _poles_hitung(folder) if diekstrak else None
+        if ph and ph[1]:
+            pol = {"selesai": ph[0], "total": ph[1]}
+    except Exception:
+        pass
+    return {"tahap": out, "lanjut": lanjut, "berhenti": berhenti, "poles": pol, "berjalan": jalan_kini}
+
+
+_RAPI_JALAN = set()
+
+
+def _rapi_latar(pr):
+    if pr.kerja in _RAPI_JALAN or _proses_jalan() or not P.ada_teks(pr):
+        return
+    _RAPI_JALAN.add(pr.kerja)
+
+    def kerja():
+        try:
+            P.rapikan_lama_latar(pr, boleh=lambda: not _proses_jalan())
+        except Exception:
+            P.catat_galat_diam()
+        finally:
+            _RAPI_JALAN.discard(pr.kerja)
+    threading.Thread(target=kerja, daemon=True, name="rapi-lama").start()
+
+
+def _rapi_lama(pr):
+    """Terjemahan dari versi lama: dirapikan sekali tanpa AI (kurung/kutip, ringkasan berisi penolakan); kalimat yang
+    isinya penolakan AI ditampilkan sebagai kartu di layar game -> {kurung, tolak} atau None."""
+    try:
+        f = P._file_rapi(pr)
+        d = P.baca_json(f) if os.path.exists(f) else {}
+        if d.get("versi") != P.RAPI_VERSI:
+            _rapi_latar(pr)              # game besar: puluhan detik di HP, jadi tidak boleh menahan layar game
+            return None
+    except Exception:
+        P.catat_galat_diam()
+        return None
+    if d and d.get("tutup"):
+        d = {**d, "tolak": 0}
+    if not d or not ((d.get("tolak") or 0) > 0 or (d.get("sudut") or 0) > 0):
+        return None
+    return {"sudut": int(d.get("sudut") or 0), "sudut_pulih": int(d.get("sudut_pulih") or 0), "tolak": int(d.get("tolak") or 0), "kurung": int(d.get("kurung") or 0), "ringkasan": bool(d.get("ringkasan"))}
+
+
+def rapi_lama_tutup(folder, sudut=False):
+    P.catat_rapi_lama(_pr_data(folder), **({"sudut": 0} if sudut else {"tutup": True}))
+    return True
+
+
+def _cek_bahasa(pr):
+    """Peringatan 'Bahasa sumber keliru' terakhir (kerja/cek_bahasa.json), hanya bila pengaturannya belum diubah."""
+    f = os.path.join(pr.kerja, "cek_bahasa.json")
+    if not os.path.exists(f):
+        return None
+    try:
+        h = P.baca_json(f)
+    except Exception:
+        return None
+    return h if h.get("pilih") == P.SET.get("bahasa_sumber") else None
 
 
 def _gbr_ringkas(pr):
@@ -615,6 +872,17 @@ def _buka_gambar(path, pr):
     im = Image.open(io.BytesIO(data))
     im.load()
     return im
+
+
+def sampul_banyak(folders):
+    """Sampul beberapa game sekaligus (satu panggilan latar) -> {folder: data URL atau ""}."""
+    out = {}
+    for f in folders or []:
+        try:
+            out[f] = sampul(f)
+        except Exception:
+            out[f] = ""
+    return out
 
 
 def sampul(folder):
@@ -1009,6 +1277,7 @@ def _jalankan(fn, *args):
         print(f"\n[ERROR] {e.__class__.__name__}: {e}")
         print("".join(traceback.format_exc().splitlines(True)[-6:]))
     finally:
+        daftar_basi()
         _akhiri(lama_out, lama_err, lama_in, t_mulai)
 
 
@@ -1130,6 +1399,10 @@ def _pr(folder):
 def _tugas(jenis, arg):
     if jenis == "lanjut":                 # tombol Lanjutkan / Ulangi untuk proses yang terhenti: [folder, kunci]
         return _tugas_lanjut(str(arg[0] or ""), str(arg[1]))
+    if jenis == "asisten_resep":          # panel Asisten perbaikan: coba satu resep aman lewat Ambil teks
+        folder, kode = arg[0], str(arg[1])
+        P.asisten_coba_resep(_pr(folder), kode)
+        return {"folder": folder}
     if jenis == "pilihan":
         folder, p = arg
         pr = _pr(folder)
@@ -1148,12 +1421,18 @@ def _tugas(jenis, arg):
     if jenis == "uji_mutu_ai":
         P.uji_mutu_ai()
         return {}
+    if jenis == "uji_pengecek":           # tabel Peringkat AI pengecek: [folder, [pid, ...]]
+        return _uji_pengecek(arg[0], arg[1])
     if jenis == "istilah":                # satu aksi di ruang Istilah / Cek mutu, lalu kembali ke ruangnya
         folder, p = arg[0], str(arg[1])
         pilih = arg[2] if len(arg) > 2 else None
         pr = _pr(folder)
         P.istilah_opsi(pr, p, pilih=pilih)
         return {}
+    if jenis == "ulang_pilihan":          # Cek mutu: baris yang dipilih (pilih banyak / pilih semua)
+        folder, ids = arg
+        P.ulang_pilihan(_pr(folder), ids or [])
+        return {"folder": folder}
     if jenis == "ulang_tanda":            # baris bertanda kuning di editor
         P.ulang_bertanda(_pr(arg))
         return {"folder": arg}
@@ -1189,6 +1468,14 @@ def _tugas(jenis, arg):
             opsi["templat"] = _dalam_root(opsi["templat"])
         opsi = {k: v for k, v in opsi.items() if k in ("templat", "nama", "orientasi", "pad", "unduh", "tata_letak")}
         P.aksi_porting(folder, jalur, opsi)
+        return {"folder": folder}
+    if jenis == "batal_aman":             # [folder]: buka lagi baris yang dikembalikan pemulih
+        P.batalkan_langkah_aman(_pr(arg[0]))
+        return {"folder": arg[0]}
+    if jenis == "pulih_macet":            # [folder, path log atau ""]: baca log game, perbaiki, Inject & kemas ulang
+        folder = arg[0]
+        path = _dalam_root(arg[1]) if len(arg) > 1 and arg[1] else None
+        P.pulihkan_dari_log(_pr(folder), path)
         return {"folder": folder}
     if jenis == "porting_log":            # [path log yang dipilih, folder game atau ""]: diagnosis + penjelasan AI
         folder = arg[1] if len(arg) > 1 and arg[1] else None
@@ -1229,6 +1516,10 @@ def mulai(jenis, arg=None, judul="", _antre=False):
         K.t_mulai = time.time()
         K.jawab_log, K.putar, K.rekam, K.terhenti_akhir = [], [], None, None
         try:
+            P.TAHAP_KINI.clear()
+        except AttributeError:
+            pass
+        try:
             P.AKHIR_TL.clear()
         except AttributeError:
             pass
@@ -1254,9 +1545,12 @@ def ambil():
         if K.selesai:
             K.diambil.set()
         return {"teks": teks, "tanya": K.tanya, "selesai": K.selesai, "progres": K.progres, "status": K.status,
+                "reset_kuota": P.waktu_reset_kuota(), "tahap": _tahap_kini(),
+                "cukup": not K.selesai and not K.batal and P.KOMPRES_KINI["henti"] is not None and not P.KOMPRES_KINI["cukup"],
                 "id": K.nomor, "judul": K.judul, "antre": [x["judul"] for x in K.antre],
                 "lanjut": K.selesai and bool(K.antre) and not K.batal,
                 "hasil": K.hasil if K.selesai else None,
+                "asisten": _asisten_hitung_aman() if K.selesai else ({"jalan": True} if P.ASISTEN_JALAN[0] else None),
                 "galat": K.galat if K.selesai else None}
 
 
@@ -1304,10 +1598,17 @@ def pesan_akhir():
     henti = ("Buka aplikasi lalu tekan Lanjutkan; bagian yang sudah selesai tidak diulang." if th and th["mode"] == "lanjut"
              else "Buka aplikasi lalu tekan Ulangi; prosesnya dimulai dari awal." if th
              else "Jalankan lagi untuk melanjutkan dari posisi terakhir.")
+    ak = P.ASISTEN_AKHIR[0]
+    if ak and ak.get("t", 0) < (K.t_mulai or 0) - 1:
+        ak = None                               # catatan asisten dari proses lain
     if g == "dibatalkan":
         return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": henti}
     if g:
-        return {"jenis": "gagal", "atas": f"Ada masalah: {judul}", "bawah": _galat_ramah(g)}
+        return {"jenis": "gagal", "atas": f"Ada masalah: {judul}", "bawah": _galat_ramah(g)
+                + (" Asisten mencatat letak masalahnya: ketuk ikon asisten." if ak else "")}
+    if ak and ak.get("status") == "perlu":
+        return {"jenis": "catatan", "atas": f"Selesai dengan catatan: {judul}",
+                "bawah": f"Asisten: {ak.get('judul', '')}. Ketuk ikon asisten untuk rinciannya."}
     a = dict(getattr(P, "AKHIR_TL", None) or {})
     if a.get("dihentikan"):
         return {"jenis": "henti", "atas": f"Dihentikan: {judul}", "bawah": henti}
@@ -1326,7 +1627,51 @@ def pesan_akhir():
     if a.get("kosong"):
         return {"jenis": "catatan", "atas": f"Selesai dengan catatan: {judul}",
                 "bawah": f"{a['kosong']} teks belum diterjemahkan. Jalankan lagi untuk melanjutkan."}
+    if ak and ak.get("status") == "diperbaiki":
+        return {"jenis": "ok", "atas": f"Selesai ✓ {judul}", "bawah": f"{ak.get('judul', '')}: {ak.get('ringkas', '')}"[:220]}
     return {"jenis": "ok", "atas": f"Selesai ✓ {judul}", "bawah": "Ketuk untuk melihat hasilnya."}
+
+
+# ---------------------------------------------------------------- Asisten perbaikan (ikon mengambang)
+def _asisten_hitung_aman():
+    try:
+        return P.asisten_hitung()
+    except Exception:
+        return None
+
+
+def asisten_daftar():
+    """Kartu catatan Asisten perbaikan untuk ikon mengambang & panelnya (baca saja, murah)."""
+    kartu = []
+    for k in P.asisten_kartu_daftar():
+        k = dict(k)
+        k.pop("sidik", None)
+        k["saran"] = [{x: s.get(x, "") for x in ("kode", "judul", "ket")} for s in k.get("saran") or ()]
+        kartu.append(k)
+    return {"mode": P.set_asli("asisten_mode", "otomatis"), "ikon": P.set_asli("asisten_ikon", "catatan"),
+            "jalan": bool(P.ASISTEN_JALAN[0]), "baru": P.asisten_hitung(), "kartu": kartu}
+
+
+def asisten_baca(ids):
+    P.asisten_tandai_baca(list(ids or []))
+    return asisten_daftar()
+
+
+def asisten_hapus(kid):
+    P.asisten_hapus_kartu(str(kid))
+    return asisten_daftar()
+
+
+def asisten_resep_batal(folder):
+    """Resep game ini dihapus: Ambil teks/Inject berikutnya memakai cara bawaan lagi."""
+    pr = _pr(folder)
+    P.hapus_resep_game(pr)
+    daf = P.asisten_kartu_daftar()
+    for k in daf:
+        if k.get("folder") == pr.folder:
+            k["resep_aktif"] = []
+    P._kartu_simpan(daf)
+    return asisten_daftar()
 
 
 def ringkas_proses():
@@ -1346,6 +1691,7 @@ def ringkas_proses():
             if pg.get("sisa") is not None:
                 t += f" · sisa ±{_mnt(pg['sisa'])}"
             r["teks"] = (pg.get("judul") or "") + (": " if pg.get("judul") else "") + t + (f" · {pg['ket']}" if pg.get("ket") else "")
+        r["tahap"] = _tahap_kini()
         if st:
             r["teks"] = (r["teks"] + " · " if r["teks"] else "") + st
         if not r["teks"]:
@@ -1365,9 +1711,9 @@ def ringkas_proses():
 # ---------------------------------------------------------------- proses yang terhenti: tombol Lanjutkan / Ulangi
 # Proses yang bisa dilanjutkan dari posisi terakhir (bagian yang sudah selesai tidak diulang) dan proses yang memang
 # dimulai dari awal bila dijalankan lagi. Proses lain (menu, pengaturan, panduan, alat kecil) tidak diberi tombol.
-_PILIHAN_LANJUT = {"2", "A", "P", "15"}
-_PILIHAN_ULANG = {"1", "3", "3G", "K", "W", "4", "11", "13a", "18"}
-_JENIS_LANJUT = {"gambar_pindai", "isi_mesin"}
+_PILIHAN_LANJUT = {"2", "A", "P", "15", "Q", "QU"}
+_PILIHAN_ULANG = {"1", "3", "3G", "K", "KU", "W", "4", "11", "13a", "18"}
+_JENIS_LANJUT = {"gambar_pindai", "isi_mesin", "uji_pengecek"}
 _JENIS_ULANG = {"apk", "porting", "cek_ai", "uji_mutu_ai", "pindah_versi", "patch_buat", "patch_pasang", "gambar_buat",
                 "ulang_terbaik", "ulang_tanda"}
 _TERHENTI_BERLAKU = 14 * 86400
@@ -1400,6 +1746,8 @@ def _jenis_terhenti(jenis, arg):
     """-> (kunci, folder, mode 'lanjut'/'ulang') atau None bila proses ini tidak diberi tombol."""
     if jenis == "pilihan" and isinstance(arg, (list, tuple)) and len(arg) >= 2:
         p = str(arg[1]).strip().upper() if str(arg[1]).strip().upper() != "13A" else "13a"
+        if p == "QU":                       # QC dari awal yang terhenti: dilanjutkan, tidak diulang dari awal lagi
+            return "pilihan:Q", str(arg[0]), "lanjut"
         if p in _PILIHAN_LANJUT:
             return f"pilihan:{p}", str(arg[0]), "lanjut"
         if p in _PILIHAN_ULANG:
@@ -1667,6 +2015,123 @@ def antre_hapus(i, judul=None):
 
 
 # ---------------------------------------------------------------- lanjut otomatis setelah kuota pulih
+def peringkat_pengecek(folder, susun=False):
+    """Tabel peringkat AI pengecek (QC) dari SEMUA penyedia: mutu (skor bab uji / tabel mutu) x jatah harian yang
+    masih tersisa. Tanpa 'susun' dibaca dari pilihan terakhir (pengecek_peringkat.json); dengan 'susun' (atau belum
+    ada) disusun sekarang dari key yang terpasang tanpa memakai kuota (skor bab uji lama dipakai bila masih berlaku)."""
+    pr = _pr(folder)
+    f = os.path.join(pr.kerja, "pengecek_peringkat.json")
+    if not susun and os.path.exists(f):
+        try:
+            d = P.baca_json(f)
+            d["sumber"] = "terakhir"
+            return d
+        except Exception:
+            pass
+    if P.KOLAM is None or not P.KOLAM.kombinasi:
+        k = P.Kolam()
+        k.bangun()
+    else:
+        k = P.KOLAM
+    lama, P.KOLAM = P.KOLAM, k
+    try:
+        try:
+            es = P.muat_entries(pr)["entries"]
+            butuh = P.perkiraan_permintaan_cek(es)
+        except Exception:
+            butuh = 0
+        uji = {}
+        try:
+            d_uji = P.baca_json(P._file_uji(pr)) if os.path.exists(P._file_uji(pr)) else {}
+            for pid, v in (d_uji or {}).items():
+                if isinstance(v, dict) and time.time() - float(v.get("waktu", 0)) < P.UJI_BERLAKU and v.get("skor") is not None:
+                    uji[pid] = v["skor"]
+        except Exception:
+            pass
+        semua = sorted({f"{c['prov']}:{c['model']}" for c in k.kombinasi})
+        hidup = set(P.calon_pengecek())
+        for pid in semua:                       # kombinasi yang ditandai habis hari ini: jatah 0 di tabel
+            if pid not in hidup:
+                uji.pop(pid, None)
+        # utama ditentukan dengan aturan yang sama dengan cek kualitas (dulu daftar lama dari awal terjemahan)
+        lama_p, P.KOLAM = P.KOLAM, k
+        pilih = P._ambil_utama(P._lolos(uji), butuh)[0] if uji else []
+        P.KOLAM = lama_p
+        model = P.susun_peringkat(semua, uji, pilih, P.uji_baru_gagal(pr))
+        for b in model:
+            if b["pid"] in P.pengecek_kecuali():
+                b["peran"] = "dikecualikan"
+            elif b["pid"] not in hidup:
+                b["jatah"], b["peran"] = 0, "habis"
+        return {"butuh": butuh, "waktu": time.strftime("%Y-%m-%d %H:%M"), "model": model, "sumber": "sekarang",
+                "utama": P.penyedia_utama(), "ambang": P.ambang_cadangan(uji)}
+    finally:
+        P.KOLAM = lama
+
+
+def _uji_pengecek(folder, daftar):
+    """Tombol Uji / Uji semua di tabel peringkat, sebagai proses biasa: tetap jalan saat layarnya ditutup atau aplikasi
+    ditinggal, kemajuannya di notifikasi, bisa dihentikan dan dilanjutkan. Tiap model 1 permintaan, hasilnya langsung
+    disimpan; model yang sudah punya skor dilewati."""
+    pr = _pr(folder)
+    P.ambil_kolam()
+    daftar = list(dict.fromkeys(str(p) for p in daftar or []))
+    ada = P.uji_tersimpan(pr)
+    prog = P.Progres("Uji AI pengecek", len(daftar), len(daftar))
+    prog.satuan, prog.satuan_batch = "model diuji", "model"
+    kini, tutup = {"nama": "", "t": time.time()}, threading.Event()
+
+    def segarkan():                                       # lama menunggu jawaban terus terlihat di layar & notifikasi
+        while not tutup.wait(2):
+            dt = int(time.time() - kini["t"])
+            prog.ket = f"Menguji {kini['nama']}" + (f" · menunggu jawaban {dt} dtk" if dt >= 4 else "")
+            prog.gambar()
+    prog.mulai()
+    threading.Thread(target=segarkan, daemon=True, name="uji-pengecek").start()
+    n_skor = 0
+    try:
+        for pid in daftar:
+            nama = pid.split(":", 1)[-1]
+            kini.update(nama=nama, t=time.time())
+            prog.ket = f"Menguji {nama}"
+            prog.gambar(paksa=True)
+            if pid in ada:
+                r = {"skor": ada[pid], "sebab": ""}
+            else:
+                r = P.uji_satu_pengecek(pr, pid)
+            ok = r["skor"] is not None
+            n_skor += ok
+            prog.tambah(ok=1 if ok else 0, miss=0 if ok else 1)
+            P.UI.info(f"  {nama}: " + (f"skor {r['skor']}" + (f" ({r['tangkap']} dari {r['tanam']} kesalahan ditemukan, "
+                                                              f"{r['palsu']} tanda palsu)" if r.get("tanam") else " (sudah diuji)")
+                                       if ok else f"tidak bisa diuji: {r['sebab']}"))
+    finally:
+        tutup.set()
+        prog.selesai()
+    print(f"\n{len(daftar)} model dicoba, {n_skor} dapat skor" + (f", {len(daftar) - n_skor} tidak tersedia" if n_skor < len(daftar) else "")
+          + ". Skor berlaku 3 hari dan dipakai cek kualitas berikutnya.")
+    return {"folder": folder, "peringkat": True}
+
+
+def atur_pengecek(pid, aksi):
+    """Tabel peringkat pengecek: 'tambah' (masuk daftar QC, urutannya menurut skor), 'kecualikan' (tidak pernah dipakai) atau 'biasa'."""
+    pid = str(pid or "")
+    if ":" not in pid:
+        raise ValueError("model tidak dikenal")
+    tb = [p for p in P.pengecek_tambah() if p != pid]
+    kc = [p for p in (P.SET.get("pengecek_kecuali") or []) if p != pid]
+    if aksi == "tambah":
+        tb.append(pid)
+    elif aksi == "kecualikan":
+        kc.append(pid)
+    elif aksi != "biasa":
+        raise ValueError("aksi tidak dikenal")
+    P.SET["pengecek_tambah"], P.SET["pengecek_kecuali"] = tb, kc
+    P.SET.pop("pengecek_sematkan", None)          # versi lama
+    P.simpan_pengaturan()
+    return {"tambah": tb, "kecuali": kc}
+
+
 def lanjut_kuota_info():
     if not P.SET.get("lanjut_otomatis", True):
         return None
@@ -1684,9 +2149,9 @@ def lanjut_kuota_mulai():
     if not d or d["sisa"] > 0 or not K.selesai or K.pindah:
         return None
     d["waktu"] = P.waktu_reset_kuota()          # bila gagal lagi, dicoba besok (tidak berulang terus hari ini)
-    P.tulis_atomik(P.file_lanjut_kuota(), json.dumps({k: d[k] for k in ("folder", "nama", "pilihan", "waktu")},
+    P.tulis_atomik(P.file_lanjut_kuota(), json.dumps({k: d[k] for k in ("folder", "nama", "pilihan", "waktu", "jaringan") if k in d},
                                                      ensure_ascii=False).encode("utf-8"))
-    judul = "Lanjutkan terjemahan (kuota pulih) · " + d.get("nama", "")
+    judul = f"Lanjutkan terjemahan ({'coba lagi' if d.get('jaringan') else 'kuota pulih'}) · " + d.get("nama", "")
     mulai("pilihan", [d["folder"], d.get("pilihan") or "2"], judul)
     return judul
 
@@ -1751,6 +2216,14 @@ def kirim_log(info_hp=None):
             pass
         for _, g, e in sorted(logs, reverse=True)[:5]:
             z.writestr(f"game/{g}/error.log", sensor(P._baca(e, encoding="utf-8", errors="replace")[-100000:]))
+        d = dir_crash()                                    # catatan crash dari CatatanCrash.kt (terbaru dulu)
+        if d:
+            try:
+                cr = sorted((os.path.join(d, f) for f in os.listdir(d) if f.endswith(".txt")), key=os.path.getmtime, reverse=True)
+                for f in cr[:8]:
+                    z.writestr("crash/" + os.path.basename(f), sensor(P._baca(f, encoding="utf-8", errors="replace")[-200000:]))
+            except OSError:
+                pass
         try:
             _laporan_game_terakhir(z, sensor)
         except Exception:
@@ -1789,6 +2262,14 @@ def _laporan_game_terakhir(z, sensor):
             baris.append("... (dipotong)")
             break
     z.writestr(f"{akar}/daftar_file.txt", "\n".join(baris))
+    kerja = os.path.join(P.KERJA, P.aman_nama(nama))
+    for f, maks in (("ai_pilah_kelompok.txt", 200000), ("jangan_terjemah.txt", 50000), ("inject_dilewati.txt", 200000),
+                    ("status_inject.json", 50000), ("aturan_unity.txt", 50000), ("unity_isi_aset.txt", 300000),
+                    ("integritas.txt", 50000), ("uji_kemas_ulang.json", 20000), ("cakupan_teks.txt", 200000),
+                    ("asisten/jejak_ekstrak.json", 60000), ("asisten/jejak_inject.json", 60000), ("asisten/resep.json", 20000)):
+        p = os.path.join(kerja, f)               # diagnosis ekstrak/inject (isi teks game sendiri, tanpa key)
+        if os.path.isfile(p):
+            z.writestr(f"{akar}/{f}", sensor(P._baca(p, encoding="utf-8", errors="replace")[:maks]))
     ta = os.path.join(P.KERJA, P.aman_nama(nama), "_uji_main", "tidak_ada.txt")
     if os.path.isfile(ta):
         z.writestr(f"{akar}/uji_main_tidak_ada.txt", P._baca(ta, encoding="utf-8", errors="replace")[-100000:])
@@ -1961,6 +2442,22 @@ def _pr_data(folder, bongkar=False):
     return pr
 
 
+def kompres_kira(folder):
+    """Ruang Kecilkan ukuran: perkiraan hemat & lama tiap mode sebelum mulai (tingkat bawaan)."""
+    pr = _pr_data(folder)
+    if not pr.folder or not os.path.isdir(pr.folder):
+        return None
+    tk = P.SET.get("tingkat_kompres")
+    k = P.kira_kompres(pr, tk if tk in P.TINGKAT_KOMPRES else "sedang")
+    return {"total": P.fmt_ukuran(k["total"]), "ada": k["total"] > 0, "cepat": P.teks_kira_kompres(k["cepat"]), "lengkap": P.teks_kira_kompres(k["lengkap"]),
+            "baru": k["cepat"]["detik"] is None or k["lengkap"]["detik"] is None}
+
+
+def kompres_cukup():
+    """Tombol 'Cukup sampai sini': kompres diselesaikan dengan file yang sudah jadi."""
+    return P.cukupkan_kompres()
+
+
 def istilah_data(folder):
     pr = _pr_data(folder)
     f_r = P.file_ringkas(pr)
@@ -1992,16 +2489,70 @@ def istilah_simpan(folder, item):
     return {"jumlah": P.istilah_tulis(pr, item or [])}
 
 
+def istilah_kunci(folder, item, jenis="", pakai_asli=False):
+    """Istilah / nama tokoh terpilih dikunci sekaligus (label | penuh | "" = lepas)."""
+    return P.istilah_kunci(_pr_data(folder), item or [], str(jenis or ""), bool(pakai_asli))
+
+
 def mutu_data(folder):
     pr = _pr_data(folder)
     if not P.ada_teks(pr):
         raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+
+    def tambahan(h):
+        try:
+            h["poles_masalah"] = len(P.poles_bermasalah(pr))
+        except Exception:
+            P.catat_galat_diam()
+            h["poles_masalah"] = 0
     with contextlib.redirect_stdout(io.StringIO()):
-        h = P.mutu_kelompok(pr, maks=80)          # daftar dibatasi: ribuan kalimat sekaligus membuat tampilan kehabisan memori
+        h = P.mutu_kelompok_simpanan(pr, 80, tambahan)          # daftar dibatasi: ribuan kalimat sekaligus membuat tampilan kehabisan memori
     if not h:
         raise ValueError("Teks belum diambil. Jalankan Ambil teks dulu.")
+    return _mutu_lengkapi(pr, h)
+
+
+def _mutu_lengkapi(pr, h):
     h["teks"] = pr.dir_teks
+    u = P.baca_hasil_ulang(pr)
+    h["ulang"] = u if u and not u.get("dilihat") else None
     return h
+
+
+def mutu_terakhir(folder):
+    """Hasil Cek mutu terakhir untuk langsung ditampilkan (basi=True: tampilan menyusul dengan mutu_data), atau None."""
+    pr = _pr_data(folder)
+    h = P.mutu_terakhir(pr) if P.ada_teks(pr) else None
+    return _mutu_lengkapi(pr, h) if h else None
+
+
+def poles_masalah(folder):
+    """Cek mutu: baris hasil Poles yang menambah temuan Cek mutu atau menimpa perbaikanmu sendiri."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return P.poles_bermasalah(_pr_data(folder))
+
+
+def poles_kembalikan(folder, ids):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return {"jumlah": P.poles_kembalikan(_pr_data(folder), ids or [])}
+
+
+def mutu_ulang_tutup(folder):
+    """Cek mutu: kartu hasil terjemahan ulang terakhir sudah dilihat (tidak ditampilkan lagi)."""
+    P.baca_hasil_ulang(_pr_data(folder), tandai_dilihat=True)
+    return True
+
+
+def mutu_ulang_lama(folder, eid):
+    """Cek mutu: kalimat dari hasil terjemahan ulang dikembalikan ke terjemahan sebelumnya."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return P.hasil_ulang_kembalikan(_pr_data(folder), eid)
+
+
+def mutu_biarkan(folder, ids):
+    """Cek mutu: baris terpilih dibiarkan asli + masuk kamus jangan diterjemahkan."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return P.biarkan_asli_pilihan(_pr_data(folder), ids or [])
 
 
 def cek_inject(folder):
@@ -2046,6 +2597,23 @@ def ubah_entri(folder, rel, eid, tl):
     return P.ubah_terjemahan(_pr_data(folder), rel, eid, tl)
 
 
+def mutu_simpan(folder, rel, eid, tl, setuju=False):
+    """Cek mutu: simpan satu kalimat (setuju=True: 'Sudah benar'). Daftar yang sudah ditambal ikut dikembalikan."""
+    pr = _pr_data(folder)
+    with contextlib.redirect_stdout(io.StringIO()):
+        r = P.betulkan_kalimat(pr, rel, eid, str(tl), bool(setuju))
+        P.hasil_ulang_dibetulkan(pr, eid, str(tl), [x["judul"] for x in r["sisa"]])
+    if r["mutu"]:
+        r["mutu"] = _mutu_lengkapi(pr, r["mutu"])
+    return r
+
+
+def mutu_benar(folder, ids):
+    """Cek mutu: kalimat terpilih memang sudah benar (tanda 'Sudah oke'), tidak dilaporkan lagi."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return {"jumlah": P.tandai_benar(_pr_data(folder), ids or [])}
+
+
 # ---------------------------------------------------------------- editor lanjut (tanda, cari & ganti, bantu terjemah)
 def _pr_editor(folder):
     pr = _pr_data(folder)
@@ -2063,7 +2631,7 @@ def ed_info(folder):
     except Exception:
         n_uji = 0
     try:
-        n_lain = P.rapikan_tanda_lain(pr)     # baris berbahasa sumber yang dulu ditandai 'bahasa lain'
+        n_lain = P.rapikan_tanda_lain_sekali(pr)     # baris berbahasa sumber yang dulu ditandai 'bahasa lain'
     except Exception:
         n_lain = 0
     return {"engine": pr.engine, "ubah_uji": n_uji, "lain_dilepas": n_lain, "tombol_mesin": bool(P.SET.get("tombol_mesin", True)), "mesin": P.MESIN_NAMA[P.mesin_dipilih()].split(" (")[0],
@@ -2147,9 +2715,31 @@ def ed_cek_baris(folder, file, path, teks, tl="", kind=""):
             "uji": pr.engine in P.MESIN_WEB, "sintaks_py": P.cek_sintaks_py(teks, tl) if pr.engine == "RENPY" else ""}
 
 
+def _kamus_jt(pr):
+    """Kamus jangan diterjemahkan (per game + bersama) dan, untuk Unity, keputusan AI per jalur field."""
+    def baca(f):
+        try:
+            with open(f, encoding="utf-8-sig") as fh:
+                return fh.read()
+        except OSError:
+            return ""
+    d = {"jt": baca(P.file_jangan_terjemah(pr)) or P.KEPALA_JT, "jt_bersama": baca(P.file_jangan_terjemah_bersama()) or P.KEPALA_JT}
+    if pr.engine in ("UNITY", "GODOT"):
+        d["ai"] = P.ai_pilah_ringkas(pr)
+        d["ai_aktif"] = bool(P.SET.get("ai_pilah", True))
+    return d
+
+
 def ekstrak_opsi(folder):
-    """Opsi & aturan ambil teks per game (MV/MZ: opsi + aturan_ekstrak.txt; Unity: aturan_unity.txt)."""
+    """Opsi & aturan ambil teks per game (MV/MZ: opsi + aturan_ekstrak.txt; Unity: aturan_unity.txt) + kamus jangan
+    diterjemahkan (semua engine)."""
     pr = _pr_data(folder)
+    d = _ekstrak_opsi(pr)
+    d.update(_kamus_jt(pr))
+    return d
+
+
+def _ekstrak_opsi(pr):
     if pr.engine == "UNITY":
         try:
             with open(P.file_aturan_unity(pr), encoding="utf-8-sig") as f:
@@ -2168,12 +2758,19 @@ def ekstrak_opsi(folder):
             "aturan": aturan, "ada_teks": P.ada_teks(pr), "laporan_versi": lap if os.path.exists(lap) else ""}
 
 
-def ekstrak_opsi_simpan(folder, opsi=None, aturan=None):
+def ekstrak_opsi_simpan(folder, opsi=None, aturan=None, jt=None, jt_bersama=None, ai_aktif=None):
     pr = _pr_data(folder)
     hasil = {}
+    if jt is not None:
+        hasil["jt"] = P.simpan_jangan_terjemah(P.file_jangan_terjemah(pr), jt)
+    if jt_bersama is not None:
+        hasil["jt_bersama"] = P.simpan_jangan_terjemah(P.file_jangan_terjemah_bersama(), jt_bersama)
+    if ai_aktif is not None:
+        P.SET["ai_pilah"] = bool(ai_aktif)
+        P.simpan_pengaturan()
     if opsi is not None:
         hasil["opsi"] = P.simpan_opsi_ekstrak(pr, opsi)
-    if aturan is not None:
+    if aturan is not None and pr.engine in ("UNITY", "MV", "MZ"):
         unity = pr.engine == "UNITY"
         n, salah = (P.periksa_aturan_unity if unity else P.periksa_aturan_ekstrak)(aturan)
         if salah:
@@ -2187,6 +2784,11 @@ def ekstrak_opsi_simpan(folder, opsi=None, aturan=None):
         os.replace(f + ".tmp", f)
         hasil["aturan"] = n
     return hasil
+
+
+def ai_pilah_lupakan(folder):
+    """Keputusan AI per jalur field game ini dihapus: dinilai ulang saat Ambil teks berikutnya (kamus tidak disentuh)."""
+    return {"ok": P.ai_pilah_lupakan(_pr_data(folder))}
 
 
 def ed_pola_simpan(folder, teks):
@@ -2280,20 +2882,22 @@ _OPSI_LANJUT = {
     "qa_sebelum_inject": bool, "atlas_otomatis": bool, "video_hardware": bool,
     "kompres_webp": bool, "area_kerja_internal": bool, "openrouter_tanpa_log": bool,
     "gerbang_batch": ("longgar", "ketat", "mati"),
-    "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int,
+    "batas_ruang_kosong_gb": float, "auto_arsip_proyek_hari": int, "hapus_bak_lama": bool, "bak_lama_hari": int,
     "mode_render_apk": ("tajam", "halus"), "apk_mode_layar": ("normal", "stretch"),
     "apk_mode_kontrol": ("gamepad", "touchscreen", "mati"), "apk_tipe_pad": ("dpad", "dpad8", "analog"), "apk_preset_pad": ("xbox", "ps", "switch", "retro", "klasik"),
     "apk_opasitas_pad": (30, 45, 60, 80), "uji_pad": ("tampil", "sembunyi", "mati"),
     "teks_font": ("asli", "sans", "piksel"), "teks_ukuran": (100, 110, 125, 150), "teks_garis": ("asli", "tebal"),
     "apk_teks_jelas": bool,
-    "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
+    "apk_menu_ringan": bool, "apk_tanda_v1": bool, "kompres_hemat": bool, "kompres_mode": ("cepat", "lengkap"), "kompres_saat_cas": bool, "apk_menu_fps_tampil": bool, "apk_menu_fps_batas": (0, 60, 30),
+    "asisten_mode": ("otomatis", "beritahu", "mati"), "asisten_ikon": ("selalu", "catatan", "mati"),
+    "asisten_ai": bool,
 }
 
 
 def opsi_lanjut():
     """Nilai pengaturan lanjutan + status inti Rust (untuk lencana di Pengaturan)."""
     S = P.SET
-    return {"nilai": {k: S.get(k, P.DEFAULT.get(k)) for k in _OPSI_LANJUT}, "inti": P.status_inti(),
+    return {"nilai": {k: P.set_asli(k, P.DEFAULT.get(k)) for k in _OPSI_LANJUT}, "inti": P.status_inti(),
             "bebas": P.fmt_ukuran(P.ruang_bebas(P.KERJA) or 0)}
 
 
@@ -2504,6 +3108,15 @@ def ruang_data():
                    "Folder sementara saat membuat APK. Aman dihapus.", True)
             tambah("Cadangan teks", f"{g}: teks sebelum impor", os.path.join(d, "teks_sebelum_impor"),
                    "Teks lama sebelum memasang berkas pekerjaan.", False)
+            hari_b = int(P.SET.get("bak_lama_hari", 14) or 14)
+            daftar_b, umur_g = P.cadangan_bak_proyek(d)
+            for p_b, _ub, mt in sorted(daftar_b):
+                umur_b = int((time.time() - mt) / 86400)
+                lama_b = umur_g >= hari_b and umur_b >= hari_b
+                tambah("Cadangan .bak", f"{g}: {os.path.relpath(p_b, d)} ({umur_b} hari)", p_b,
+                       f"Cadangan sementara (teks sebelum Ambil teks ulang, ringkasan lama, dll.). Yang dicentang berasal dari "
+                       f"game yang sudah {hari_b} hari atau lebih tidak dipakai. Terjemahanmu sekarang tidak ikut terhapus.",
+                       lama_b)
     for akar in (P.KERJA, getattr(P, "DIR_ANDROID", ""), getattr(P, "DIR_APK_HASIL", "")):
         if akar and os.path.isdir(akar):
             for r, ds, fs in os.walk(akar):
@@ -2819,11 +3432,146 @@ def core_pratinjau(path, kandidat=False):
     return preview_project(_dalam_root(path), include_candidates=bool(kandidat))
 
 
-_BOLEH_LATAR = ("core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
+# ---------- lima alat berkas (Semua alat > Alat berkas) ----------
+def alat_jelajah(path=""):
+    """Isi folder untuk pemilih berkas/folder alat: subfolder dan berkas beserta ukurannya."""
+    awal = "/storage/emulated/0"
+    path = os.path.realpath(path) if path and os.path.exists(path) else _ROOT
+    if os.path.isfile(path):
+        path = os.path.dirname(path)
+    try:
+        isi = sorted(os.listdir(path), key=str.lower)
+    except OSError as e:
+        raise ValueError(f"Folder tidak bisa dibuka: {e}")
+    folder, berkas = [], []
+    for x in isi[:1500]:
+        if x.startswith("."):
+            continue
+        p = os.path.join(path, x)
+        if os.path.isdir(p):
+            folder.append({"nama": x, "path": p})
+        else:
+            try:
+                berkas.append({"nama": x, "path": p, "ukuran": P.fmt_ukuran(os.path.getsize(p))})
+            except OSError:
+                pass
+    induk = os.path.dirname(path)
+    if not path.startswith(awal) or path == awal:
+        induk = awal if path != awal and os.path.isdir(awal) else ""
+    return {"path": path, "induk": induk, "root": _ROOT, "folder": folder, "berkas": berkas}
+
+
+def _hasil_alat(nama, baris, **lain):
+    return dict(lain, teks="\n".join(baris), laporan=P.simpan_laporan_alat(nama, baris))
+
+
+def alat_periksa(path):
+    path = os.path.realpath(path)
+    if os.path.isdir(path):
+        r, detail = P.periksa_folder(path)
+        return _hasil_alat("periksa_folder", P.laporan_periksa_folder(r, detail), ujiable=[])
+    if not os.path.isfile(path):
+        raise ValueError("Berkas atau folder tidak ditemukan")
+    h = P.periksa_berkas(path)
+    return _hasil_alat("periksa_berkas", P.laporan_periksa_berkas(h), ujiable=[path] if h["format"] in P.FORMAT_UJI else [])
+
+
+def alat_uji_format(path, mode="satu", n=5, nama="", batas_kb=4096, seed=""):
+    path = os.path.realpath(path)
+    daftar = []
+    if os.path.isdir(path):                       # folder: uji setiap arsip yang formatnya didukung
+        for r_, ds, fs in os.walk(path):
+            ds[:] = [d for d in ds if not d.startswith(".")]
+            for f in fs:
+                p = os.path.join(r_, f)
+                try:
+                    if P.kenali_format(p)[0] in P.FORMAT_UJI:
+                        daftar.append(p)
+                except OSError:
+                    pass
+        if not daftar:
+            raise ValueError("Tidak ada arsip XP3, PCK, PAK, UnityFS, atau Wolf di folder ini")
+    else:
+        daftar = [path]
+    baris, total = [], {"cocok": 0, "beda": 0, "gagal": 0}
+    for p in daftar[:200]:
+        try:
+            r, isi = P.uji_format(p, mode, n, nama or None, batas_kb, seed)
+            total["cocok"] += r["cocok"]
+            total["beda"] += r["beda"]
+            baris += P.laporan_uji_format(p, r, isi) + [""]
+        except Exception as e:
+            total["gagal"] += 1
+            baris += [f"Uji format: {p}", f"Tidak bisa diuji: {e}", ""]
+    kepala = [f"{len(daftar)} arsip · {total['cocok']} berkas cocok · {total['beda']} beda · {total['gagal']} arsip tidak bisa diuji", ""]
+    return _hasil_alat("uji_format", kepala + baris, **total)
+
+
+def alat_pindai(folder, batas=40):
+    pr = _pr(folder)
+    h = P.pindai_terjemahan(pr, int(batas or 0))
+    if int(batas or 0) != int(P.SET.get("pindai_batas_baris", 0) or 0):   # Cek mutu ikut memakai batas ini
+        P.SET["pindai_batas_baris"] = int(batas or 0)
+        P.simpan_pengaturan()
+    P.simpan_json(os.path.join(pr.kerja, "pindai_terjemahan.json"),
+                  {k: [x[0] for x in v] for k, v in h["kategori"].items()})
+    return _hasil_alat("pindai_terjemahan", P.laporan_pindai_terjemahan(pr, h),
+                       jumlah={k: len(v) for k, v in h["kategori"].items()})
+
+
+def alat_bandingkan(asli, ubah, abaikan="", salin_ke=""):
+    asli, ubah = os.path.realpath(asli), os.path.realpath(ubah)
+    if not (os.path.isdir(asli) and os.path.isdir(ubah)):
+        raise ValueError("Pilih dua folder untuk dibandingkan")
+    if salin_ke:
+        salin_ke = os.path.realpath(salin_ke)
+    h = P.bandingkan_folder(asli, ubah, abaikan, salin_ke or None)
+    return _hasil_alat("bandingkan_folder", P.laporan_bandingkan(asli, ubah, h, salin_ke or None),
+                       jumlah={k: len(h[k]) for k in ("berubah", "baru", "hilang")}, disalin=h["disalin"])
+
+
+def alat_hex(path, offset=0, panjang=512):
+    return P.hex_lihat(os.path.realpath(path), offset, panjang)
+
+
+def alat_hex_cari(path, kueri, mode="utf8", mulai=0, mundur=False):
+    return P.hex_cari(os.path.realpath(path), kueri, mode, mulai, bool(mundur))
+
+
+def alat_laporan_salin(path):
+    """Isi laporan alat untuk disalin ke papan klip."""
+    path = os.path.realpath(path)
+    if not path.startswith(os.path.realpath(P.dir_alat())):
+        raise ValueError("Laporan tidak dikenal")
+    return P._baca(path, encoding="utf-8")
+
+
+_BOLEH_LATAR = ("status", "rapikan_folder_game", "banyak", "mutu_terakhir", "rilis_terbaru", "peringkat_pengecek", "asisten_daftar", "asisten_baca", "asisten_hapus", "asisten_resep_batal", "core_pratinjau", "porting_daftar", "porting_periksa", "kunci_cari", "kunci_daftar", "plugin_daftar", "daftar_kalimat", "qa_gaya_ai", "qa_terapkan", "qa_audit", "qa_perbaiki", "proyek_kelola", "bersihkan_cepat", "ekspor_tabel", "impor_tabel", "ekspor_tmx", "ed_cek_baris", "mutu_data", "mutu_simpan", "mutu_benar", "cek_inject", "istilah_data", "ruang_data", "status", "kirim_log", "uji_main_siap", "uji_selesai", "ganti_huruf",
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
-                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa")
+                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa",
+                "alat_periksa", "alat_uji_format", "alat_pindai", "alat_bandingkan", "alat_hex_cari", "kompres_kira", "daftar", "sampul", "sampul_banyak")
+
+
+_BOLEH_BANYAK = {"pengaturan_ai", "penyedia_lain_daftar", "mesin_info", "opsi_lanjut", "lanjut_kuota_info", "ringkas_proses", "antre_daftar",
+                 "terhenti", "aktivitas_data", "info"}
+
+
+def banyak(daftar):
+    """Beberapa panggilan baca sekaligus untuk satu layar: {nama: hasil}; yang gagal -> {"_galat": pesan}."""
+    out = {}
+    for nama, args in daftar:
+        if nama not in _BOLEH_BANYAK:
+            raise ValueError(f"Tidak bisa digabung: {nama}")
+        try:
+            out[nama] = _BOLEH[nama](*(args or []))
+        except Exception as e:
+            out[nama] = {"_galat": f"{e}"}
+    return out
+
+
+_LATAR_UBAH = set()
 
 
 def latar_mulai(nama, args=None):
@@ -2840,7 +3588,12 @@ def latar_mulai(nama, args=None):
         except Exception as e:
             tugas["galat"] = f"{e}"
         _catat_waktu("latar:" + nama, time.time() - t0)
+        if t in _LATAR_UBAH:
+            _LATAR_UBAH.discard(t)
+            daftar_basi()                     # hasil impor/pasang/hapus baru terlihat di daftar game
         tugas["selesai"] = True
+    if nama not in _TANPA_UBAH:
+        _LATAR_UBAH.add(t)
     threading.Thread(target=jalan, daemon=True, name="latar-" + nama).start()
     for k in [k for k, v in _LATAR.items() if v["selesai"] and time.time() - v["mulai"] > 600]:
         _LATAR.pop(k, None)                           # hasil lama yang tidak pernah diambil
@@ -3060,6 +3813,16 @@ def porting_periksa(folder):
     return lap
 
 
+def kunci_daftar():
+    """Folder game untuk Pencari Kunci: SEMUA game yang dikenali, termasuk hasil ekstrak APK (daftar Porting
+    sengaja membuangnya), folder lain yang belum dikenali, lalu APK yang belum diekstrak (hanya keterangan)."""
+    d = daftar()
+    out = [{"nama": g["nama"], "path": g["folder"], "mesin": g["mesin"] + (" · dari APK" if g["apk"] else "")} for g in d["games"]]
+    out += [{"nama": x["nama"], "path": x["path"], "mesin": ""} for x in d["lain"]]
+    out += [{"nama": a["nama"], "path": "", "mesin": "APK belum diekstrak", "mentah": True} for a in d["apks"]]
+    return out
+
+
 def kunci_cari(folder, mendalam=False):
     """Pencari Kunci (hanya membaca): kunci enkripsi game, diuji pada datanya."""
     lap = P.cari_kunci(folder, bool(mendalam), lambda t: print(t, flush=True))
@@ -3071,27 +3834,33 @@ def plugin_hapus(pid):
     return P.fmt_ukuran(P.hapus_plugin(pid))
 
 
-_BOLEH = {"core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "porting_periksa": porting_periksa, "kunci_cari": kunci_cari, "plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
-          "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
+_BOLEH = {"banyak": banyak, "mutu_terakhir": mutu_terakhir, "asisten_daftar": asisten_daftar, "asisten_baca": asisten_baca, "asisten_hapus": asisten_hapus,
+          "asisten_resep_batal": asisten_resep_batal, "core_pratinjau": core_pratinjau, "porting_daftar": porting_daftar, "porting_periksa": porting_periksa, "kunci_cari": kunci_cari, "kunci_daftar": kunci_daftar, "plugin_daftar": plugin_daftar, "plugin_hapus": plugin_hapus, "qa_gaya_ai": qa_gaya_ai, "qa_terapkan": qa_terapkan, "qa_audit": qa_audit, "qa_perbaiki": qa_perbaiki, "opsi_lanjut": opsi_lanjut, "atur_opsi_lanjut": atur_opsi_lanjut, "proyek_kelola": proyek_kelola,
+          "proyek_hapus": proyek_hapus, "bersihkan_cepat": bersihkan_cepat, "ekspor_tabel": ekspor_tabel, "impor_tabel": impor_tabel, "ekspor_tmx": ekspor_tmx, "ed_cek_baris": ed_cek_baris, "ekstrak_opsi": ekstrak_opsi, "ekstrak_opsi_simpan": ekstrak_opsi_simpan, "ai_pilah_lupakan": ai_pilah_lupakan, "ed_info": ed_info, "ed_statistik": ed_statistik, "ed_cakupan": ed_cakupan, "ringkasan_game": ringkasan_game, "tokoh_data": tokoh_data, "tokoh_simpan": tokoh_simpan, "pc_mulai": pc_mulai, "pc_status": pc_status, "pc_berhenti": pc_berhenti, "ed_cari": ed_cari, "ed_ganti": ed_ganti, "ed_tanda": ed_tanda,
           "ed_saran": ed_saran, "ed_bantu_mesin": ed_bantu_mesin, "ed_bantu_ai": ed_bantu_ai, "ed_pola_simpan": ed_pola_simpan,
           "mesin_info": mesin_info, "atur_mesin": atur_mesin, "deepl_periksa": deepl_periksa, "penyedia_lain_daftar": penyedia_lain_daftar,
-          "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "atur_bahasa_sumber": atur_bahasa_sumber, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
+          "penyedia_lain_tambah": penyedia_lain_tambah, "penyedia_lain_hapus": penyedia_lain_hapus, "atur_bahasa_tujuan": atur_bahasa_tujuan, "atur_bahasa_sumber": atur_bahasa_sumber, "atur_slot_unity": atur_slot_unity, "gbr_folder": gbr_folder, "gbr_kecil": gbr_kecil, "gbr_pilih": gbr_pilih,
           "gbr_daftar": gbr_daftar, "gbr_pratinjau": gbr_pratinjau, "gbr_ubah": gbr_ubah, "gbr_reset": gbr_reset, "gbr_hapus": gbr_hapus,
           "aktivitas_data": aktivitas_data, "aktivitas_hapus_riwayat": aktivitas_hapus_riwayat, "pj_daftar": pj_daftar, "pj_buka": pj_buka, "pj_ekspor": pj_ekspor,
           "pj_ekspor_folder": pj_ekspor_folder, "pj_ganti": pj_ganti, "pj_batal": pj_batal, "antre_tambah": antre_tambah, "antre_daftar": antre_daftar, "antre_hapus": antre_hapus,
-          "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,
+          "peringkat_pengecek": peringkat_pengecek, "atur_pengecek": atur_pengecek, "lanjut_kuota_info": lanjut_kuota_info, "lanjut_kuota_mulai": lanjut_kuota_mulai, "lanjut_kuota_batal": lanjut_kuota_batal,
           "atur_lanjut_otomatis": atur_lanjut_otomatis, "kirim_log": kirim_log, "uji_main_siap": uji_main_siap, "uji_selesai": uji_selesai, "ganti_huruf": ganti_huruf,
           "info": info, "daftar": daftar, "status": status, "daftar_teks": daftar_teks, "baca": baca, "tulis": tulis,
           "impor": impor, "atur_lebar": atur_lebar, "pengaturan_ai": pengaturan_ai, "tambah_key": tambah_key,
           "hapus_key": hapus_key, "atur_penyedia": atur_penyedia, "atur_or_gratis": atur_or_gratis,
           "jelajah": jelajah, "pakai_folder": pakai_folder, "lupakan_folder": lupakan_folder,
-          "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "istilah_data": istilah_data,
-          "istilah_simpan": istilah_simpan, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "ubah_entri": ubah_entri, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
+          "pakai_folder_induk": pakai_folder_induk, "sampul": sampul, "sampul_banyak": sampul_banyak, "istilah_data": istilah_data,
+          "istilah_simpan": istilah_simpan, "istilah_kunci": istilah_kunci, "istilah_ambil": istilah_ambil, "mutu_model": mutu_model, "mutu_data": mutu_data, "mutu_biarkan": mutu_biarkan, "mutu_ulang_tutup": mutu_ulang_tutup, "mutu_ulang_lama": mutu_ulang_lama, "poles_masalah": poles_masalah, "poles_kembalikan": poles_kembalikan, "ubah_entri": ubah_entri, "mutu_simpan": mutu_simpan, "mutu_benar": mutu_benar, "daftar_kalimat": daftar_kalimat, "cek_inject": cek_inject,
           "ekspor_pekerjaan": ekspor_pekerjaan, "pasang_pekerjaan": pasang_pekerjaan, "mulai": mulai, "ringkas_proses": ringkas_proses,
           "kamus_global_data": kamus_global_data, "rilis_terbaru": rilis_terbaru, "kamus_global_simpan": kamus_global_simpan, "kamus_global_aktif": kamus_global_aktif, "ruang_data": ruang_data, "latar_mulai": latar_mulai, "latar_ambil": latar_ambil, "ruang_hapus": ruang_hapus, "atur_hemat_daya": atur_hemat_daya, "atur_sapaan": atur_sapaan, "ambil": ambil, "jawab": jawab, "batal": batal}
 
 
+_BOLEH.update(alat_jelajah=alat_jelajah, alat_periksa=alat_periksa, alat_uji_format=alat_uji_format, alat_pindai=alat_pindai,
+              alat_bandingkan=alat_bandingkan, alat_hex=alat_hex, alat_hex_cari=alat_hex_cari, alat_laporan_salin=alat_laporan_salin)
 _BOLEH.update(terhenti=terhenti, terhenti_akhir=terhenti_akhir, terhenti_lupakan=terhenti_lupakan)  # kartu Lanjutkan/Ulangi
+_BOLEH.update(kompres_kira=kompres_kira, kompres_cukup=kompres_cukup)
+_BOLEH.update(rapikan_folder_game=rapikan_folder_game)  # Pengaturan > Folder
+_BOLEH.update(rapi_lama_tutup=rapi_lama_tutup)  # kartu "kalimat berisi penolakan AI" (terjemahan versi lama)
 
 
 def panggil(nama, args_json="[]"):
@@ -3100,6 +3869,8 @@ def panggil(nama, args_json="[]"):
         if fn is None:
             raise ValueError(f"Fungsi tidak dikenal: {nama}")
         args = json.loads(args_json or "[]")
+        if not _hanya_baca(nama) or (nama == "latar_mulai" and args and not _hanya_baca(args[0])):
+            daftar_basi()
         t0 = time.time()
         hasil = fn(*args)
         if nama not in ("latar_ambil", "ringkas_proses", "ambil"):

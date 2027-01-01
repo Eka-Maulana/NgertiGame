@@ -13,6 +13,8 @@ WOLF_MAGIC_PETA = b"WOLFM"
 WOLF_MAGIC_CE = bytes([0x00, 0x57, 0x00, 0x00, 0x4F, 0x4C, 0x00, 0x46, 0x43, 0x00, 0x8F])
 WOLF_MAGIC_DB = bytes([0x57, 0x00, 0x00, 0x4F, 0x4C, 0x00, 0x46, 0x4D, 0x00, 0xC1])
 WOLF_PESAN, WOLF_PILIH, WOLF_GAMBAR = 101, 102, 150
+# perintah lain yang membawa teks: isi variabel teks, syarat teks, panggil common event (langsung/dengan nama), tulis database
+WOLF_LAIN = {122: "set", 112: "syarat", 210: "panggil", 300: "panggil", 250: "db"}
 
 
 class _WolfBaca:
@@ -68,6 +70,8 @@ def wolf_perintah(r, kumpul):
             jenis = "pilihan"
         elif cid == WOLF_GAMBAR and k == 0 and args and ((args[0] >> 4) & 7) == 2:
             jenis = "sistem"                 # gambar berupa teks
+        elif cid in WOLF_LAIN:
+            jenis = (WOLF_LAIN[cid], k, cid, tuple(args[:4]))
         r.s(kumpul(cid, jenis, k) if jenis else None)
     akhir = r.u8()
     if akhir == 1:                           # perintah gerak: rute
@@ -86,7 +90,7 @@ def wolf_daftar_perintah(r, label):
     if not 0 <= n < 1_000_000:
         raise ValueError("jumlah perintah tidak wajar")
     for i in range(n):
-        wolf_perintah(r, lambda cid, jenis, k, i=i: (f"{label}.C{i}" + (f".{k}" if cid == WOLF_PILIH else ""), jenis))
+        wolf_perintah(r, lambda cid, jenis, k, i=i: (f"{label}.C{i}" + (f".{k}" if cid == WOLF_PILIH else f".s{k}" if cid in WOLF_LAIN else ""), jenis))
 
 
 def wolf_urai_peta(b, enc):
@@ -234,6 +238,47 @@ def wolf_arsip(root):
     return out
 
 
+def wolf_jalur_lepas(arsip_rel, nama):
+    """Jalur berkas lepas yang setara dengan isi arsip .wolf: Data.wolf::Picture/a.png -> Data/Picture/a.png,
+    Data/Picture.wolf::a.png -> Data/Picture/a.png (dipakai sebagai letak gambar pengganti)."""
+    dasar = arsip_rel.strip("/")
+    dasar = dasar[:-5] if dasar.lower().endswith(".wolf") else dasar
+    n = nama.strip("/")
+    stem = dasar.rsplit("/", 1)[-1]
+    if n.lower().startswith(stem.lower() + "/") and "/" in dasar:
+        n = n[len(stem) + 1:]
+    return dasar + "/" + n
+
+
+def wolf_gambar_pengganti(pr):
+    """Gambar pengganti (Terjemahkan gambar / Penjelajah › Ganti) yang aslinya ada di dalam arsip .wolf.
+    -> {arsip_rel: {nama_bytes: isi}}; ditulis bersama teks saat arsip dibangun ulang."""
+    src = folder_gambar(pr)
+    if not os.path.isdir(src):
+        return {}
+    berkas = {}
+    for r, _ds, fs in os.walk(src):
+        for f in fs:
+            p = os.path.join(r, f)
+            berkas[os.path.relpath(p, src).replace("\\", "/").lower()] = p
+    out = {}
+    for p in wolf_arsip(pr.root):
+        a = os.path.relpath(p, pr.root).replace("\\", "/")
+        dasar = (a[:-5] if a.lower().endswith(".wolf") else a).lower() + "/"
+        if not any(k.startswith(dasar) for k in berkas):
+            continue                                   # arsip ini tidak punya gambar pengganti: tidak dibuka
+        try:
+            isi = _wolf_isi_arsip(pr, a)
+        except (ValueError, OSError) as ex:
+            print(f"  [!] {a}: gambar pengganti tidak bisa dipasang ({ex}).")
+            continue
+        for nama, (nb, _lama) in isi.items():
+            k = wolf_jalur_lepas(a, nama).lower()
+            if k in berkas:
+                out.setdefault(a, {})[nb] = _baca(berkas[k], "rb")
+    return out
+
+
 def _wolf_nama(b):
     try:
         return b.decode("utf-8")
@@ -291,7 +336,9 @@ def wolf_file(pr):
             try:
                 isi = _wolf_isi_arsip(pr, rel_a)
             except ValueError as ex:
-                print(f"  [!] {rel_a} tidak bisa dibuka: {ex}")
+                j = catat_gagal(pr, rel_a, a, "isi arsip itu", ex)
+                if j == "baru" and "Rust" not in str(ex):         # arsip DXA berkunci sendiri (Wolf Pro)
+                    catat_tak_terbaca(pr, rel_a, "terkunci", "arsip .wolf memakai kunci buatan pembuat game", "isi arsip itu")
                 continue
             for nama in sorted(isi):
                 j = _wolf_jenis(nama)
@@ -358,6 +405,79 @@ def _wolf_urai(pr, rel, jenis, enc):
         return d, (kepala, isi_buf, False), {"raw": raw, "enc": enc2, "potong": len(tambah)}
 
 
+def _wolf_kolom(pr, rel):
+    """Nama kolom database dari file .project di sebelahnya -> {tipe: [nama kolom teks]} (kosong bila tidak terbaca)."""
+    try:
+        raw = _wolf_raw(pr, re.sub(r"(?i)\.dat$", ".project", rel))
+    except (KeyError, OSError, ValueError):
+        return {}
+    for enc in ("cp932", "utf-8"):
+        try:
+            r, out = _WolfBaca(raw, enc), {}
+            for t in range(r.i32()):
+                r.s()
+                kol = [r.s() for _ in range(r.i32())]
+                for _ in range(r.i32()):
+                    r.s()
+                r.s()
+                n = r.i32()
+                r.lewat(n)                          # jenis tiap kolom
+                for _ in range(r.i32()):
+                    r.s()
+                for _ in range(r.i32()):
+                    for _ in range(r.i32()):
+                        r.s()
+                for _ in range(r.i32()):
+                    r.lewat(4 * r.i32())
+                for _ in range(r.i32()):
+                    r.i32()
+                out[t] = kol
+            if out and not any("\ufffd" in x for k in out.values() for x in k):
+                return out
+        except (ValueError, IndexError, struct.error):
+            continue
+    return {}
+
+
+def _wolf_pilih(semua):
+    """Pilih teks dari perintah selain pesan. semua: [(rel, jenis, daftar)]. -> {(rel, path)} yang tampil ke pemain."""
+    banding, tampil = set(), set()
+    for rel, _j, daftar in semua:
+        for _a, _u, t, (path, kind) in daftar:
+            if isinstance(kind, tuple):
+                if kind[0] == "syarat" and t:
+                    banding.add(t)
+                if kind[0] == "panggil":
+                    pass
+            if not isinstance(kind, tuple) or kind[0] == "set":
+                ce = path.split(".")[0] if path.startswith("CE") else ""
+                if kind == "database":
+                    continue
+                if isinstance(kind, tuple):
+                    continue
+                for nm, n in re.findall(r"\\(s|cself|self)\[(\d+)\]", t):
+                    tampil.add((ce if nm == "cself" else "", {"s": 3000000, "cself": 1600000, "self": 1100000}[nm] + int(n)))
+    ya = set()
+    for rel, _j, daftar in semua:
+        for _a, _u, t, (path, kind) in daftar:
+            if not isinstance(kind, tuple) or not _wolf_ada_teks(t) or t in banding:
+                continue
+            jenis, k, cid, arg = kind
+            kt = kuat_teks(KODE_WOLF.sub("", t))
+            ce = path.split(".")[0] if path.startswith("CE") else ""
+            if jenis == "set" and k == 0:
+                v = arg[0] if arg else 0
+                if (ce if 1600000 <= v < 1700000 else "", v) in tampil and kt or kt == 2:
+                    ya.add((rel, path))
+            elif jenis == "panggil" and k >= 1:
+                tuju = f"CE{arg[0] - 500000}" if cid == 210 and arg and 500000 <= arg[0] < 600000 else None
+                if tuju and (tuju, 1600005 + k - 1) in tampil and kt or kt == 2:
+                    ya.add((rel, path))
+            elif jenis == "db" and k == 0 and kt == 2:
+                ya.add((rel, path))
+    return ya, banding
+
+
 def _wolf_teks(t):
     return t.replace("\r\n", "\n")
 
@@ -367,28 +487,44 @@ def _wolf_ada_teks(t):
 
 
 def wolf_ekstrak(pr):
-    enc = "cp932"
-    entries, gagal = [], []
+    enc = enc_vn()
+    entries, semua = [], []
     for rel, jenis in wolf_file(pr):
         try:
-            daftar, _, _ = _wolf_urai(pr, rel, jenis, enc)
+            semua.append((rel, jenis, _wolf_urai(pr, rel, jenis, enc)[0]))
         except (ValueError, IndexError, struct.error) as ex:
-            gagal.append(f"{rel} ({ex})")
-            continue
+            try:
+                isi = _wolf_raw(pr, rel)
+            except (OSError, ValueError, KeyError):
+                isi = b""
+            catat_gagal(pr, rel, isi, {"peta": "dialog di peta itu", "ce": "teks common event", "db": "teks database itu"}[jenis], ex)
+    ya, banding = _wolf_pilih(semua)
+    for rel, jenis, daftar in semua:
+        kolom = _wolf_kolom(pr, rel) if jenis == "db" else {}
         for awal, uk, t, (path, kind) in daftar:
+            if isinstance(kind, tuple):
+                if (rel, path) not in ya:
+                    continue
+                kind = "sistem"
+            elif jenis == "db":
+                m = re.match(r"DB\.T(\d+)\.D\d+\.S(\d+)$", path)
+                nk = (kolom.get(int(m.group(1))) or []) if m else []
+                if t in banding or re.fullmatch(r"[^\s。、！？]+(/[^\s。、！？]+)+/?", t.strip()):
+                    continue                                   # nilai pembanding atau jalur gambar/suara
+                if nk and len(nk) > int(m.group(2)) and re.search(r"(?i)ファイル|画像|BGM|SE名|効果音|アニメ|グラフィック|変数|番号|file|graphic|image|sound|path", nk[int(m.group(2))]) \
+                        and kuat_teks(t) < 2:
+                    continue
             t = _wolf_teks(t)
             if _wolf_ada_teks(t):
                 e = entri(rel, path, t, kind)
                 if jenis != "db":
                     e["grup"] = f"{os.path.basename(rel)} {path.split('.')[0]}"
                 entries.append(e)
-    if gagal:
-        print(f"  [!] {len(gagal)} file Wolf tidak dikenali formatnya (versi editor lain?), dilewati: " + "; ".join(gagal[:4]))
     return entries
 
 
 def wolf_inject(pr, entries, lap):
-    enc = "cp932"
+    enc = enc_vn()
     per_file = {}
     for e in entries:
         tl = terjemahan_valid(e, KODE_WOLF, lap)
@@ -431,6 +567,12 @@ def wolf_inject(pr, entries, lap):
             continue
         tulis_atomik(os.path.join(pr.root, rel), data)
         n += 1
+    n_gbr = 0
+    for a, g in wolf_gambar_pengganti(pr).items():
+        arsip_ganti.setdefault(a, {}).update(g)
+        n_gbr += len(g)
+    if n_gbr:
+        print(f"  {n_gbr} gambar pengganti ikut ditulis ke arsip .wolf.")
     for a, ganti in arsip_ganti.items():
         path = os.path.join(pr.root, a)
         try:

@@ -630,7 +630,7 @@ def _ukuran_folder_byte(d):
 
 
 def _wadah_obb(wn):
-    return wn.lower().endswith(".obb")
+    return wn.lower().endswith(".obb") or "!/" in wn
 
 
 def _lokasi_baru(rel, peta, awalan_x=False):

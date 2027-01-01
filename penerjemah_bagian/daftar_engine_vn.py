@@ -53,8 +53,7 @@ VN_TANPA_BUNGKUS = {"TWINE", "UNREAL", "GAMEMAKER"}      # tampilan HTML/mesin m
 
 
 def _lebar_vn(s, pola):
-    t = pola.sub("", s) if pola is not None else s
-    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in t)
+    return kolom_teks(pola.sub("", s) if pola is not None else s)
 
 
 def lebar_vn(entries, pola):
@@ -111,18 +110,29 @@ def bungkus_vn_teks(teks, lebar, pola):
 
 def bungkus_vn(entries, engine):
     """-> (entries, lebar). Salinan entri dialog yang terjemahannya dibungkus; data terjemahan asli tidak diubah."""
+    BUNGKUS_VN_INFO.clear()
     if engine in VN_TANPA_BUNGKUS or engine not in VN_ENGINE:
         return entries, 0
     pola = VN_ENGINE[engine].get("pola")
     lebar = lebar_vn(entries, pola)
     if not lebar:
         return entries, 0
-    out = []
+    pisah = VN_PISAH.get(engine) if SET.get("kag_pisah_bawaan", "[p][er]") else None
+    maks = lebar_baris_vn(entries, pola)[1] if pisah else 0
+    out, n_hal = [], 0
     for e in entries:
         tl = e.get("translation") or ""
         if e.get("kind") == "dialog" and tl.strip() and tl != e["original"]:
             baru = bungkus_vn_teks(tl, lebar, pola)
             if baru != tl:
                 e = dict(e, translation=baru)
+            if maks and len(baru.split("\n")) > maks:
+                # kode pindah halaman ditambah SESUDAH diperiksa (terjemahan_valid): tidak ada di teks asli
+                e = dict(e, _vn_pecah=(maks, pisah))
+                n_hal += 1
         out.append(e)
+    BUNGKUS_VN_INFO.update({"lebar": lebar, "baris": maks, "pisah": pisah, "dipecah": n_hal})
     return out, lebar
+
+
+BUNGKUS_VN_INFO = {}

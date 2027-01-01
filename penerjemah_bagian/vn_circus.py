@@ -43,7 +43,7 @@ def mes_urai(d):
 
 
 def _mes_dek(b):
-    s = bytes((c + 0x20) & 0xFF for c in b).decode("cp932", "replace")
+    s = bytes((c + 0x20) & 0xFF for c in b).decode(enc_vn(), "replace")
     return "".join(" " if c == "　" else chr(ord(c) - 0xFEE0) if "！" <= c <= "～" else c for c in s)
 
 
@@ -52,12 +52,12 @@ def _mes_enk(t):
     for c in t.replace("\r", ""):
         m = c if c == "\n" else "　" if c == " " else chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c
         try:
-            m.encode("cp932")
+            m.encode(enc_vn())
         except UnicodeEncodeError:
             m = teks_sjis_aman(m) or "？"
             m = "".join(chr(ord(x) + 0xFEE0) if "!" <= x <= "~" else x for x in m)
         out.append(m)
-    b = "".join(out).encode("cp932", "replace")
+    b = "".join(out).encode(enc_vn(), "replace")
     return bytes((c - 0x20) & 0xFF for c in b)
 
 
@@ -159,7 +159,7 @@ def circus_sumber(pr):
             except ValueError:
                 pass
             except Exception as e:
-                print(f"[SKIP] {rel}: {e.__class__.__name__}: {str(e)[:100]}")
+                lewati_berkas(pr, rel, e, "skrip di arsip itu")
     return out
 
 

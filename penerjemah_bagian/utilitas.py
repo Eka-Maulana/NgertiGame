@@ -10,6 +10,17 @@ def _baca(*a, **k):
         return f.read()
 
 
+def _baca_peta(path):
+    """Isi file untuk dibaca acak tanpa memuat semuanya ke memori (mmap: hanya bagian yang disentuh yang dibaca).
+    Potongannya tetap bytes. File kosong atau yang tidak bisa dipetakan dibaca seperti biasa."""
+    import mmap
+    try:
+        with open(path, "rb") as f:
+            return mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    except (OSError, ValueError):
+        return _baca(path, "rb")
+
+
 _GALAT_DIAM = {"kunci": threading.Lock(), "sudah": set(), "jumlah": 0}
 
 
@@ -57,13 +68,256 @@ def baca_json_berkas(*a, **k):
         return json.load(f)
 
 
+# ---------- pola besar yang jarang cocok: disaring dulu dengan kata wajibnya ----------
+# Huruf yang disamakan re.I tetapi tidak oleh lower() (tabel khusus modul re), dan İ yang lower()-nya dua huruf.
+# (?-i:...) di depan: karena re.I, kelas ini juga mengenai s, k, i biasa (sama dengan \u017f, \u212a, \u0130), jadi dulu setiap kalimat yang
+# memuat satu saja tanda bukan ASCII (\u2026, \u300c\u300d) dianggap aneh dan semua pola dijalankan utuh.
+_RE_HURUF_ANEH = re.compile(r"(?=(?-i:[^\x00-\x7f]))" "[\u0130\xb5\u0131\u017f\u0345\u0390\u03b0\u03b2\u03b5\u03b8\u03b9\u03ba\u03bc\u03c0\u03c1\u03c2\u03c3\u03c6\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u212a"
+                            "\u0432\u0434\u043e\u0441\u0442\u044a\u0463\u1c80-\u1c88\u1e61\u1e9b\u1e9e\u1fbe\u1fd3\u1fe3\ua64b\ufb05\ufb06]", re.I)
+_TEKS_KECIL = [(None, None)]         # (teks terakhir, huruf kecilnya atau None bila memuat huruf aneh): teks yang sama ditanya puluhan kali
+
+
+def teks_kecil(t):
+    """t.lower(), atau None bila perbandingan huruf kecil tidak pasti sama dengan re.I."""
+    a = _TEKS_KECIL[0]
+    if a[0] is t:
+        return a[1]
+    k = None if not t.isascii() and _RE_HURUF_ANEH.search(t) else t.lower()
+    _TEKS_KECIL[0] = (t, k)
+    return k
+
+
+def _awal_pola(isi):
+    """Potongan huruf pembuka pohon pola: himpunan 'pasti diawali salah satu dari ini' ('' = tidak diketahui)."""
+    run = ""
+    for op, arg in isi:
+        nm = str(op)
+        if nm == "LITERAL":
+            run += chr(arg)
+        elif nm == "SUBPATTERN" and not arg[1] and not arg[2]:
+            return {run + x for x in _awal_pola(arg[3])}
+        elif nm == "BRANCH":
+            return {run + x for b in arg[1] for x in _awal_pola(b)}
+        else:
+            break
+    return {run}
+
+
+def _kata_wajib(isi, kecil):
+    """Potongan huruf yang pasti ada di setiap teks yang cocok dengan pohon pola ini: himpunan 'salah satu dari ini', atau None."""
+    calon, run, isi = [], "", list(isi)
+    for k, (op, arg) in enumerate(isi + [(None, None)]):
+        nm = str(op)
+        if nm == "LITERAL":
+            run += chr(arg)
+            continue
+        if run:
+            calon.append({run + x for x in _awal_pola(isi[k:k + 1])})        # "t(?:ranslat|l)" -> translat, tl
+            run = ""
+        if nm == "SUBPATTERN":
+            x = _kata_wajib(arg[3], kecil) if not arg[1] and not arg[2] else None
+        elif nm == "BRANCH":
+            bag = [_kata_wajib(b, kecil) for b in arg[1]]
+            x = None if any(b is None for b in bag) else set().union(*bag)
+        elif nm in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+            x = _kata_wajib(arg[2], kecil) if arg[0] >= 1 else None
+        elif nm == "ATOMIC_GROUP":
+            x = _kata_wajib(arg, kecil)
+        else:
+            x = None
+        if x:
+            calon.append(x)
+    if not calon:
+        return None
+    k = max(calon, key=lambda c: (min(min(map(len, c)), 4), -len(c)))        # potongan terpanjang, lalu yang pilihannya paling sedikit
+    return {x.lower() for x in k} if kecil else k
+
+
+def _cabang_pola(p):
+    """'a|b(c|d)|[|]' -> ['a', 'b(c|d)', '[|]']: pilihan di tingkat paling luar."""
+    out, dalam, awal, i, kelas = [], 0, 0, 0, False
+    while i < len(p):
+        c = p[i]
+        if c == "\\":
+            i += 2
+            continue
+        if kelas:
+            kelas = c != "]" or i == kelas_awal
+        elif c == "[":
+            kelas, kelas_awal = True, i + 1 + (p[i + 1:i + 2] == "^")
+        elif c == "(":
+            dalam += 1
+        elif c == ")":
+            dalam -= 1
+        elif c == "|" and not dalam:
+            out.append(p[awal:i])
+            awal = i + 1
+        i += 1
+    return out + [p[awal:]]
+
+
+class _KataSerentak:
+    """Kata wajib semua PolaTersaring dicari sekaligus dalam satu lintasan Rust (Aho-Corasick), lalu hasilnya dipakai semua pola untuk teks
+    yang sama. Satu terjemahan ditanya belasan pola dengan ratusan kata; satu per satu di Python makan separuh waktu Cek mutu.
+    Tanpa pustaka Rust: tidak dipakai, tiap pola mencari katanya sendiri."""
+
+    def __init__(self):
+        self.kata, self.nomor, self.cari, self.mati, self.kunci = [], {}, None, False, threading.Lock()
+        self.ingat = ((None, None), (None, None))              # dua teks terakhir (terjemahan & aslinya)
+
+    def daftar(self, kata):
+        """Daftarkan kata sebuah pola. -> False bila ada kata yang tidak bisa dicari lewat Rust."""
+        if any(not k or "\0" in k for k in kata):
+            return False
+        with self.kunci:
+            for k in kata:
+                if k not in self.nomor:
+                    self.nomor[k] = len(self.kata)
+                    self.kata.append(k)
+                    self.cari = None
+            self.ingat = ((None, None), (None, None))
+        return True
+
+    def di(self, kecil):
+        """Himpunan kata terdaftar yang ada di teks (huruf kecil), atau None bila Rust tidak tersedia."""
+        a, b = self.ingat
+        if a[0] is kecil:
+            return a[1]
+        if b[0] is kecil:
+            return b[1]
+        if self.mati or not SET.get("gunakan_rust_core", True):
+            return None
+        try:
+            cari, kata = self.cari or self._siapkan()
+            h = [kata[i] for i in cari(kecil.encode("utf-8"))]
+        except UnicodeEncodeError:
+            return None
+        except Exception:
+            self.mati = True
+            return None
+        if kata is self.kata and self.cari is not None:
+            self.ingat = ((kecil, h), a)
+        return h
+
+    def _siapkan(self):
+        inti = inti_rust()
+        if inti is None or not inti.ada("ac_cari_ke"):
+            raise ValueError("inti Rust tidak ada")
+        with self.kunci:
+            self.cari = (inti.pencocok_cepat(self.kata), self.kata)
+            return self.cari
+
+
+_KATA_SERENTAK = _KataSerentak()
+
+
+class PolaTersaring:
+    """Pembungkus re.Pattern untuk pola panjang (puluhan pilihan kata) yang dijalankan di tiap baris. Tiap pilihan punya kata wajib;
+    yang katanya tidak ada di teks pasti tidak cocok, jadi hanya pilihan yang mungkin yang dijalankan (biasanya tidak satu pun).
+    Hasilnya sama persis dengan pola aslinya. Hanya untuk pola tanpa grup penangkap."""
+    __slots__ = ("pola", "pattern", "flags", "groups", "_kecil", "_kata", "_cabang", "_jadi", "_satu", "_peta")
+    MAKS_JADI = 60
+
+    def __init__(self, pola):
+        self.pola = pola
+        self.pattern, self.flags, self.groups = pola.pattern, pola.flags, pola.groups
+        self._kecil, self._kata, self._peta = bool(pola.flags & re.I), None, None
+
+    def _siap(self):
+        try:
+            if self.groups:
+                raise ValueError
+            try:
+                from re import _parser as pr
+            except ImportError:
+                import sre_parse as pr
+            cb = _cabang_pola(self.pattern)
+            kata, selalu = {}, set()
+            for i, c in enumerate(cb):
+                k = _kata_wajib(pr.parse(c, self.flags), bool(self.flags & re.I))
+                if not k:
+                    selalu.add(i)
+                for x in k or ():
+                    kata.setdefault(x, set()).add(i)
+            self._cabang, self._jadi, self._satu = cb, {}, {}
+            if self._kecil and len(kata) >= 8 and _KATA_SERENTAK.daftar(list(kata)):
+                self._peta = {x: frozenset(v) for x, v in kata.items()}
+            self._kata = (tuple((x, frozenset(v)) for x, v in kata.items()), frozenset(selalu))
+        except Exception:                        # versi Python lain: jalankan pola seperti biasa
+            self._kata = ()
+        return self._kata
+
+    def untuk(self, t):
+        """Pola yang cukup dijalankan pada teks ini, atau None bila pasti tidak cocok."""
+        kata = self._kata if self._kata is not None else self._siap()
+        if not kata:
+            return self.pola
+        kecil = t
+        if self._kecil:
+            kecil = teks_kecil(t)
+            if kecil is None:
+                return self.pola
+        kena = kata[1]
+        ada = _KATA_SERENTAK.di(kecil) if self._peta else None
+        if ada is not None:
+            peta = self._peta
+            for k in ada:
+                if k in peta:
+                    kena = kena | peta[k]
+        else:
+            for k, i in kata[0]:
+                if k in kecil:
+                    kena = kena | i
+        if not kena:
+            return None
+        r = self._jadi.get(kena)
+        if r is None:
+            if len(kena) == len(self._cabang):
+                return self.pola
+            if len(self._jadi) >= self.MAKS_JADI:      # terlalu banyak gabungan: tiap pilihan dicoba sendiri; tidak ada = pasti tidak cocok
+                for i in kena:
+                    p = self._satu.get(i)
+                    if p is None:
+                        p = self._satu[i] = re.compile(self._cabang[i], self.flags)
+                    if p.search(t):
+                        return self.pola
+                return None
+            r = self._jadi[kena] = re.compile("|".join(self._cabang[i] for i in sorted(kena)), self.flags)
+        return r
+
+    def search(self, t):
+        r = self.untuk(t)
+        return r and r.search(t)
+
+    def match(self, t):
+        r = self.untuk(t)
+        return r and r.match(t)
+
+    def fullmatch(self, t):
+        r = self.untuk(t)
+        return r and r.fullmatch(t)
+
+    def finditer(self, t):
+        r = self.untuk(t)
+        return r.finditer(t) if r else iter(())
+
+    def findall(self, t):
+        r = self.untuk(t)
+        return r.findall(t) if r else []
+
+    def sub(self, ganti, t):
+        r = self.untuk(t)
+        return r.sub(ganti, t) if r else t
+
+
 # ---------- inti native Rust (ngerti_core) lewat ctypes; tanpa pustaka -> jalur Python, hasil sama ----------
 class _IntiRust:
     FUNGSI = ("ng_xor", "ng_rgss_dekripsi", "ng_rgss_ekstrak", "ng_unity_pindai", "ng_zstd_buka", "ng_fastlz_buka",
               "ng_ac_baru", "ng_ac_cari", "ng_ac_hapus", "ng_sig_lzss_buka", "ng_sig_lzss_kemas", "ng_age_lzss",
               "ng_esc_lzw_buka", "ng_dsc_buka", "ng_tlg5_buka", "ng_tlg6_buka", "ng_wolf_arsip_buka",
               "ng_wolf_arsip_ganti", "ng_wolf_arsip_buat", "ng_wolf_data_buka", "ng_wolf_data_tutup",
-              "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari")
+              "ng_brotli_dekompres", "ng_brotli_kompres", "ng_kunci_aes_cari", "ng_lz4_kompres", "ng_lz4_buka_ke",
+              "ng_oodle_buka", "ng_pindai_kalimat", "ng_ac_cari_ke")
 
     def __init__(self, lib, path):
         import ctypes as C
@@ -74,10 +328,14 @@ class _IntiRust:
                             ("ng_rgss_dekripsi", [P, S, C.c_uint32], C.c_int),
                             ("ng_rgss_ekstrak", [C.c_char_p, C.c_char_p, C.POINTER(C.c_uint32)], C.c_int),
                             ("ng_unity_pindai", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_pindai_kalimat", [C.c_char_p, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_zstd_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_oodle_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_fastlz_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_brotli_dekompres", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_brotli_kompres", [P, S, C.c_uint32, C.c_uint32, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_lz4_kompres", [P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
+                            ("ng_lz4_buka_ke", [C.c_char_p, S, P, S], C.c_int64),
                             ("ng_ac_baru", [P, S], P), ("ng_ac_cari", [P, P, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
                             ("ng_ac_hapus", [P], None),
                             ("ng_sig_lzss_buka", [P, S, S, C.POINTER(U8), C.POINTER(S)], C.c_int),
@@ -155,8 +413,21 @@ class _IntiRust:
             p += 12 + ln
         return hasil
 
+    def pindai_kalimat(self, raw):
+        """-> [(jenis, bytes)] deretan yang mungkin kalimat (0 UTF-8, 1 UTF-16LE, 2 Shift-JIS). raw tidak disalin."""
+        raw = raw if isinstance(raw, bytes) else bytes(raw)
+        data, hasil, p = self._hasil(self.lib.ng_pindai_kalimat, raw, len(raw)), [], 0
+        while p + 5 <= len(data):
+            ln = int.from_bytes(data[p + 1:p + 5], "little")
+            hasil.append((data[p], data[p + 5:p + 5 + ln]))
+            p += 5 + ln
+        return hasil
+
     def zstd_buka(self, data, batas):
         return self._hasil(self.lib.ng_zstd_buka, self._buf(data), len(data), batas)
+
+    def oodle_buka(self, data, ukuran):
+        return self._hasil(self.lib.ng_oodle_buka, self._buf(data), len(data), ukuran)
 
     def brotli_dekompres(self, data, batas=1 << 31):
         return self._hasil(self.lib.ng_brotli_dekompres, self._buf(data), len(data), batas)
@@ -164,6 +435,32 @@ class _IntiRust:
     def brotli_kompres(self, data, kualitas=5, lgwin=0, metadata=b""):
         return self._hasil(self.lib.ng_brotli_kompres, self._buf(data), len(data), kualitas, lgwin,
                            self._buf(metadata), len(metadata))
+
+    def lz4_kompres(self, data):
+        try:
+            return self._hasil(self.lib.ng_lz4_kompres, self._buf(data), len(data))
+        except (ValueError, AttributeError):
+            return None
+
+    def lz4_buka_ke(self, src, dst, mulai=0, ukuran=None):
+        """Buka blok LZ4 langsung ke dst[mulai:mulai+ukuran] (bytearray) tanpa salinan. -> jumlah byte hasil.
+        ValueError = data rusak / fungsi tidak ada (pakai jalur Python)."""
+        if "ng_lz4_buka_ke" not in self._ada:
+            raise ValueError("ng_lz4_buka_ke tidak ada")
+        C = self.C
+        if not isinstance(src, bytes):
+            src = bytes(src)
+        ukuran = len(dst) - mulai if ukuran is None else ukuran
+        if ukuran <= 0:
+            return 0
+        tujuan = (C.c_ubyte * ukuran).from_buffer(dst, mulai)
+        try:
+            r = self.lib.ng_lz4_buka_ke(src, len(src), C.addressof(tujuan), ukuran)
+        finally:
+            del tujuan
+        if r < 0:
+            raise ValueError(f"inti Rust gagal membuka LZ4 (kode {r})")
+        return r
 
     def fastlz_buka(self, data, ukuran):
         return self._hasil(self.lib.ng_fastlz_buka, self._buf(data), len(data), ukuran)
@@ -260,6 +557,31 @@ class _IntiRust:
                 except Exception:       # sengaja tidak dicatat: __del__ bisa jalan saat Python sedang ditutup
                     pass
         return _P()
+
+    def pencocok_cepat(self, kata):
+        """-> fungsi(bytes UTF-8) -> [indeks kata yang muncul], untuk teks pendek yang ditanya puluhan ribu kali. Dipanggil
+        tanpa melepas GIL (PyDLL): melepasnya per kalimat membuat thread lain menyela dan kita menunggu giliran 5 ms tiap kali."""
+        C = self.C
+        raw = b"\0".join(k.encode("utf-8") for k in kata)
+        h = self.lib.ng_ac_baru(self._buf(raw), len(raw))
+        if not h:
+            raise ValueError("pencocok kata gagal dibuat")
+        f = C.PyDLL(self.path).ng_ac_cari_ke
+        f.argtypes, f.restype = [C.c_void_p, C.c_char_p, C.c_size_t, C.c_void_p, C.c_size_t], C.c_int64
+        wadah = C.c_uint32 * 48
+
+        def cari(b):
+            out = wadah()
+            n = f(h, b, len(b), out, 48)
+            if n <= 0:
+                if n < 0:
+                    raise ValueError("inti Rust gagal")
+                return ()
+            if n > 48:
+                out = (C.c_uint32 * n)()
+                f(h, b, len(b), out, n)
+            return out[:n]
+        return cari
 
 
 _INTI = {"cek": False, "obj": None, "info": "belum dicek"}
@@ -387,18 +709,49 @@ AKSARA_LAIN = re.compile(r"[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff
 HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 KANA = re.compile(r"[\u3040-\u30ff\uff66-\uff9f]")
 # huruf Han bentuk sederhana yang tidak dipakai dalam tulisan Jepang: penanda kuat teks Mandarin
-ZH_SEDERHANA = re.compile("[们这说吗么对还让给门问间时个过动开关见觉样现话谁听东车长鸟马]")
+ZH_SEDERHANA = re.compile("[们这说吗么对还让给门问间时个过动开关见觉样现话谁听东车长鸟马获经验击级战发应务选择设请输读认识记录"
+                          "进运远难欢乐书买卖钱银铁闭页题颜风飞线红绿蓝结统续终节杀伤场敌无爱变总报华业产头实师从岁]")
+# kanji bentuk Jepang (shinjitai) yang tidak dipakai di Mandarin sederhana maupun tradisional
+JP_KHAS = re.compile("[戦闘図駅広気経験売読単変楽様薬鉄発県圧辺歳帰応窓択訳続観桜沢浜児労効価両悪処拠検険権総稲弾頼撃値剣雑隣黒亜亀竜姫嬢関]")
+# Huruf Cina tradisional (繁體) yang di Jepang ditulis lain (們/这 -> -, 說 -> 説, 會 -> 会, 對 -> 対, 氣 -> 気) dan partikel
+# khas Mandarin (嗎 呢 啊 喔 嘛 妳 咱). Dulu kalimat Cina tradisional tanpa kana dianggap Jepang dan ikut diterjemahkan
+# di game Jepang (nama tokoh pun dieja pinyin: 天野 -> Tianye).
+ZH_TRADISIONAL = re.compile("[們這說嗎麼對讓覺樣聽關妳你她將戲訊呢啊喔嘛咱沒會來點裡學國實體歡寫從經錢戰氣誰給還個過]")
 HURUF = re.compile(r"[A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f"
                    r"\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
-BAHASA_SUMBER = ("Jepang", "Inggris", "Spanyol", "Korea", "Mandarin", "Indonesia")      # pilihan 'Bahasa sumber' di Pengaturan
-KODE_SUMBER = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh"}
+BAHASA_SUMBER = ("Jepang", "Inggris", "Spanyol", "Korea", "Mandarin", "Rusia", "Indonesia")      # pilihan 'Bahasa sumber' di Pengaturan
+KODE_SUMBER = {"Jepang": "ja", "Inggris": "en", "Spanyol": "es", "Korea": "ko", "Mandarin": "zh", "Rusia": "ru"}
+SIRILIK = re.compile(r"[\u0400-\u04ff]")
+
+
+def tag_sudut(isi):
+    """Pola tag <...>. Isi kurung sudut ganda (<<Where are you going?>>) adalah dialog, bukan tag: dulu kalimatnya dikunci
+    sehingga AI tidak bisa menerjemahkannya. Tag asli di dalamnya (<<b>Hi</b>>) tetap dikenali."""
+    return rf"(?:(?<!<)<{isi}>|(?<=<)<{isi}>(?!>))"
+
+
+# tag dibuang sebelum menilai isi/bahasa kalimat; makro <<link "Pergi">> / <<set $x = 1>> (Twine, Yarn) tetap dianggap kode
+TAG_BUANG = r"<<[a-z/][\w-]*(?:\s[^<>\n]*[\"$=][^<>\n]*)?>>|" + tag_sudut(r"[A-Za-z/!][^<>]*")
+TAG_BUANG_SEMUA = r"<<[a-z/][\w-]*(?:\s[^<>\n]*[\"$=][^<>\n]*)?>>|" + tag_sudut(r"[^<>]*")
+
 # kode kontrol RPG Maker, placeholder %1, tag <...>
 # <tag> sesudah \n / \nc / \nr adalah kotak nama (Yanfly/VisuStella: \n<Nama>): isinya teks tampilan, bukan kode,
 # jadi tidak dihitung kode (\n<アリス> -> \n<Alice> bukan "kode berbeda").
-KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|\\[nN][cCrR](?=<)|%\d+|(?<!\\[nN])(?<!\\[nN][cCrR])<[A-Za-z/][^<>\n]{0,40}>")
-KODE_TYRANO = re.compile(r"\[(?:[^\[\]\n\"']|\"[^\"\n]*\"|'[^'\n]*'|\[[^\[\]\n]*\])*\]|"
+KODE_RPGM = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.|!^$<>{}\\]|\\[A-Za-z](?![A-Za-z])|\\[nN][cCrR](?=<)|%\d+|%[sd]|#\{[^{}\n]*\}|(?<!\\[nN])(?<!\\[nN][cCrR])" + tag_sudut(r"[A-Za-z/][^<>\n]{0,40}"))
+# ["] / ['] / [“] = tag makro tanda kutip (KiriKiri versi Inggris; seperti [「] di versi Jepang). Kutip berpasangan hanya
+# sebagai nilai atribut (sesudah '='): dulu '[\"]kalimat utuh[\"]' atau '[ kalimat ]' buatan AI terbaca SATU tag, sehingga
+# ["] yang hilang/rusak lolos pemeriksaan kode dan ratusan baris tertandai "Terlalu pendek".
+KODE_TYRANO = re.compile(r"\[[\"'“”‘’「」『』]\]|"
+                         r"\[(?=[^\s\[\]])(?:[^\[\]\n\"']|=\s*\"[^\"\n]*\"|=\s*'[^'\n]*'|\[[^\[\]\n]*\])*\]|"
                          r"\[\w+(?:[^\[\]\n]|\[[^\[\]\n]*\])*\]|"   # tag berkutip ganjil (KiriKiri): kutip = huruf biasa
+                         # tag KiriKiri berspasi sesudah '[' ([ p], [ wait time=100]); '[ kalimat utuh ]' (tanpa '=') bukan tag
+                         r"\[[ \t]+\w+(?:\]|[ \t]+[^\[\]\n=]*=[^\[\]\n]*\])|"
                          r"%[^%\s]+%|(?<![\w])&?(?:f|sf|tf|mp)\.[A-Za-z_][\w.]*")
+
+
+# placeholder format yang tertulis apa adanya di teks game ("Dapat {0} emas", "%s bergabung!"): dulu tidak dilindungi,
+# jadi {0} di hasil AI bentrok dengan token buatan sendiri dan baris itu selalu ditolak sebagai "kode berubah"
+_RE_PH_LITERAL = re.compile(r"\{\d+\}|%(?:\d+\$)?[-+ #]?\d*(?:\.\d+)?[sdif](?![A-Za-z])")
 
 
 def lindungi(teks, pola):
@@ -408,7 +761,27 @@ def lindungi(teks, pola):
     def r(m):
         daftar.append(m.group(0))
         return "{%d}" % len(daftar)
-    return pola.sub(r, teks), daftar
+    if not _RE_PH_LITERAL.search(teks):
+        return pola.sub(r, teks), daftar
+    lit = []
+
+    def s1(m):
+        lit.append(m.group(0))
+        return "\ue000%d\ue001" % (len(lit) - 1)
+    out = pola.sub(r, _RE_PH_LITERAL.sub(s1, teks))
+
+    def s2(m):
+        daftar.append(lit[int(m.group(1))])
+        return "{%d}" % len(daftar)
+    out = re.sub("\ue000(\\d+)\ue001", s2, out)
+    # sentinel yang ikut tertangkap pola engine (jarang) dikembalikan ke bentuk aslinya
+    daftar[:] = [re.sub("\ue000(\\d+)\ue001", lambda m: lit[int(m.group(1))], x) for x in daftar]
+    urut = [int(x) for x in re.findall(r"\{(\d+)\}", out)]          # nomori ulang sesuai urutan muncul
+    if urut != list(range(1, len(urut) + 1)) and sorted(urut) == list(range(1, len(daftar) + 1)):
+        baru = {k: n + 1 for n, k in enumerate(urut)}
+        out = re.sub(r"\{(\d+)\}", lambda m: "{%d}" % baru[int(m.group(1))], out)
+        daftar[:] = [daftar[k - 1] for k in urut]
+    return out, daftar
 
 
 RE_BR = re.compile(r"[ \t]*<\s*/?\s*br\s*/?\s*>[ \t]*", re.I)
@@ -465,9 +838,24 @@ def pulihkan(teks, daftar):
     return out, ok
 
 
+class _LebarHuruf(dict):
+    def __missing__(self, c):
+        n = self[c] = 2 if unicodedata.east_asian_width(c) in "WF" else 1
+        return n
+
+
+_LEBAR_HURUF = _LebarHuruf()
+_RE_ADA_KODE_RPGM = re.compile(r"[\\%#<]")          # semua kode KODE_RPGM berawalan salah satu huruf ini
+
+
+def kolom_teks(t):
+    """Lebar teks dalam kolom: huruf lebar (kanji/kana) = 2, lainnya = 1."""
+    return len(t) if t.isascii() else sum(map(_LEBAR_HURUF.__getitem__, t))
+
+
 def panjang_terlihat(s):
     """Lebar tampilan dalam kolom: huruf lebar (kanji/kana) = 2, huruf Latin = 1, kode kontrol = 0."""
-    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in KODE_RPGM.sub("", s))
+    return kolom_teks(KODE_RPGM.sub("", s) if _RE_ADA_KODE_RPGM.search(s) else s)
 
 
 # ---------- batas lebar teks UI (RPG Maker): menu, perintah, parameter, nama item/skill/aktor ----------
@@ -653,10 +1041,26 @@ def bungkus(teks, lebar, satukan=None):
         teks = " ".join(b.strip() for b in teks.split("\n") if b.strip())      # satukan jadi satu paragraf, lalu isi tiap baris sampai batas
     else:
         teks = "\n".join(b.rstrip() for b in teks.split("\n") if b.strip())   # tanpa baris kosong / spasi di ujung (memicu baris ganda)
+    polos = ukur is panjang_terlihat and not _RE_ADA_KODE_RPGM.search(teks)      # tanpa kode: lebar baris = jumlah lebar katanya
     for baris in teks.split("\n"):
         if ukur(baris) <= lebar:
             hasil.append(baris)
             continue
+        if polos:
+            kata = [(k, kolom_teks(k)) for k in baris.split(" ")]
+            if all(n <= lebar for _k, n in kata):
+                cur, n_cur, isi = [], 0, False
+                for k, n in kata:
+                    if isi and n_cur + 1 + n > lebar:
+                        hasil.append(" ".join(cur))
+                        cur, n_cur, isi = [k], n, bool(k)
+                    elif isi:
+                        cur.append(k)
+                        n_cur += 1 + n
+                    else:
+                        cur, n_cur, isi = [k], n, bool(k)
+                hasil.append(" ".join(cur))
+                continue
         cur = ""
         for kata in baris.split(" "):
             while ukur(kata) > lebar and len(kata) > 1:          # satu kata lebih panjang dari satu baris penuh: potong per huruf

@@ -79,6 +79,51 @@ def rgss_indeks(buf):
     return daftar
 
 
+def tulis_rgss_arsip(src, dst, ganti):
+    """Arsip RGSS yang sama dengan isi beberapa file diganti {nama di arsip: path file baru}: urutan, nama, dan sandi
+    bawaannya tetap, file lain disalin apa adanya. Ditulis bertahap (aman untuk arsip besar di HP)."""
+    import mmap
+    with open(src, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as buf, open(dst, "wb") as o:
+        daftar = rgss_indeks(buf)
+        ukuran = [os.path.getsize(ganti[n]) if n in ganti else uk for n, _o, uk, _k in daftar]
+
+        def isi(i):
+            nama, off, uk, k = daftar[i]
+            if nama not in ganti:
+                for a in range(off, off + uk, 1 << 20):
+                    o.write(buf[a:min(a + (1 << 20), off + uk)])
+                return
+            with open(ganti[nama], "rb") as h:
+                while True:
+                    b = h.read(65536)
+                    if not b:
+                        break
+                    b, k = _rgss_dekripsi_k(b, k)
+                    o.write(b)
+        if buf[7] == 3:
+            kunci = (struct.unpack_from("<I", buf, 8)[0] * 9 + 3) & M32
+            awal = min((x[1] for x in daftar), default=len(buf))
+            kepala, pos, p = bytearray(buf[:awal]), awal, 12
+            for uk in ukuran:
+                nl = struct.unpack_from("<I", buf, p + 12)[0] ^ kunci
+                struct.pack_into("<II", kepala, p, pos ^ kunci, uk ^ kunci)
+                p += 16 + nl
+                pos += uk
+            o.write(kepala)
+            for i in range(len(daftar)):
+                isi(i)
+        else:
+            o.write(buf[:8])
+            akhir = 8
+            for i, (_n, off, uk, k) in enumerate(daftar):
+                o.write(buf[akhir:off - 4])                    # panjang nama + nama
+                lama = struct.unpack_from("<I", buf, off - 4)[0]
+                o.write(struct.pack("<I", lama ^ uk ^ ukuran[i]))
+                isi(i)
+                akhir = off + uk
+            o.write(buf[akhir:])
+
+
 def buka_rgss_arsip(path, tujuan):
     """Ekstrak Game.rgss3a (VX Ace) atau Game.rgssad/.rgss2a (XP/VX) ke folder tujuan.
     Arsip dibaca lewat mmap (tidak dimuat utuh ke RAM) dan isi ditulis bertahap: aman untuk arsip besar di HP."""
@@ -172,13 +217,17 @@ def perbaiki_nama_paket(zip_path, isi):
     return n
 
 
+_ZIP_MEDIA = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".ogg", ".m4a", ".mp3", ".opus", ".mp4", ".webm", ".zip", ".woff", ".woff2")
+
+
 def buat_zip(sumber, path):
     tmp = path + ".tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for r, _, fs in os.walk(sumber):
             for f in fs:
                 full = os.path.join(r, f)
-                z.write(full, os.path.relpath(full, sumber).replace("\\", "/"))
+                z.write(full, os.path.relpath(full, sumber).replace("\\", "/"),      # media sudah terkompresi: disalin apa adanya
+                        zipfile.ZIP_STORED if f.lower().endswith(_ZIP_MEDIA) else zipfile.ZIP_DEFLATED)
     os.replace(tmp, path)
 
 
@@ -221,6 +270,10 @@ def nama_isi_kemasan(path, tipe):
     return sorted(daftar_asar(path))
 
 
+def _asar_aman(p):
+    return not os.path.isabs(p) and ".." not in p.replace("\\", "/").split("/")
+
+
 def buka_asar(path, tujuan):
     with open(path, "rb") as f:
         head = f.read(16)
@@ -233,12 +286,18 @@ def buka_asar(path, tujuan):
                 p = os.path.join(rel, nama)
                 if "files" in v:
                     walk(v, p)
-                elif not v.get("unpacked"):
+                elif not v.get("unpacked") and "link" not in v and _asar_aman(p):
                     f.seek(base + int(v["offset"]))
                     dst = os.path.join(tujuan, p)
                     os.makedirs(os.path.dirname(dst), exist_ok=True)
                     with open(dst, "wb") as o:
-                        o.write(f.read(int(v["size"])))
+                        sisa = int(v["size"])
+                        while sisa > 0:
+                            b = f.read(min(sisa, 1 << 20))
+                            if not b:
+                                raise ValueError(f"app.asar terpotong di {p}")
+                            o.write(b)
+                            sisa -= len(b)
         walk(header, "")
     return True
 
@@ -256,7 +315,7 @@ def daftar_asar(path):
             p = rel + "/" + nama if rel else nama
             if "files" in v:
                 walk(v, p)
-            else:
+            elif not v.get("unpacked") and "link" not in v:
                 hasil.add(p)
     walk(header, "")
     return hasil
@@ -277,7 +336,7 @@ def lengkapi_dari_asar(path, tujuan):
                 p = os.path.join(rel, nama)
                 if "files" in v:
                     walk(v, p)
-                elif not v.get("unpacked"):
+                elif not v.get("unpacked") and "link" not in v and _asar_aman(p):
                     dst = os.path.join(tujuan, p)
                     if os.path.exists(dst):
                         continue
@@ -296,23 +355,56 @@ def lengkapi_dari_asar(path, tujuan):
     return n
 
 
-def buat_asar(sumber, path):
-    isi, offset = [], 0
+def _asar_kepala(path):
+    """Kepala .asar -> dict pohon berkas ({} bila bukan asar yang utuh)."""
+    try:
+        with open(path, "rb") as f:
+            jlen = struct.unpack("<I", f.read(16)[12:16])[0]
+            return json.loads(f.read(jlen).decode("utf-8"))
+    except (OSError, ValueError, struct.error, MemoryError):
+        return {}
 
-    def scan(d):
+
+def _asar_integritas(path, blok=4 << 20):
+    """Catatan SHA-256 per berkas seperti yang ditulis alat asar resmi."""
+    semua, per = hashlib.sha256(), []
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(blok), b""):
+            semua.update(b)
+            per.append(hashlib.sha256(b).hexdigest())
+    return {"algorithm": "SHA256", "hash": semua.hexdigest(), "blockSize": blok, "blocks": per or [hashlib.sha256(b"").hexdigest()]}
+
+
+def buat_asar(sumber, path):
+    """Tulis app.asar dari folder. Bila di `path` sudah ada asar lama, catatannya dipertahankan: berkas di luar arsip
+    ("unpacked", mis. modul .node), tautan, tanda bisa dijalankan, dan catatan integritas per berkas (dihitung ulang)."""
+    isi, offset = [], 0
+    lama = _asar_kepala(path) if os.path.isfile(path) else {}
+
+    def scan(d, dulu):
         nonlocal offset
         node = {"files": {}}
-        for nama in sorted(os.listdir(d)):
-            full = os.path.join(d, nama)
-            if os.path.isdir(full):
-                node["files"][nama] = scan(full)
+        dulu = dulu.get("files", {}) if isinstance(dulu, dict) else {}
+        nama_semua = set(os.listdir(d)) if os.path.isdir(d) else set()
+        for nama in sorted(nama_semua | {n for n, v in dulu.items() if "link" in v or v.get("unpacked") or "files" in v}):
+            full, v = os.path.join(d, nama), dulu.get(nama, {})
+            if nama not in nama_semua and ("link" in v or v.get("unpacked")):
+                node["files"][nama] = v
+            elif os.path.isdir(full) or nama not in nama_semua:
+                node["files"][nama] = scan(full, v)
+                if v.get("unpacked"):
+                    node["files"][nama]["unpacked"] = True
             else:
                 size = os.path.getsize(full)
-                node["files"][nama] = {"size": size, "offset": str(offset)}
+                e = node["files"][nama] = {"size": size, "offset": str(offset)}
+                if v.get("executable"):
+                    e["executable"] = True
+                if "integrity" in v:
+                    e["integrity"] = _asar_integritas(full)
                 isi.append(full)
                 offset += size
         return node
-    hdr = json.dumps(scan(sumber), separators=(",", ":")).encode("utf-8")
+    hdr = json.dumps(scan(sumber, lama), separators=(",", ":")).encode("utf-8")
     pad = (-len(hdr)) % 4
     tmp = path + ".tmp"
     with open(tmp, "wb") as o:
@@ -320,7 +412,28 @@ def buat_asar(sumber, path):
         o.write(hdr + b"\0" * pad)
         for full in isi:
             with open(full, "rb") as f:
-                shutil.copyfileobj(f, o)
+                shutil.copyfileobj(f, o, 1 << 20)
     os.replace(tmp, path)
+    if "integrity" in json.dumps(lama)[:200000]:
+        akar = os.path.dirname(os.path.dirname(os.path.abspath(path)))
+        for f in sorted(os.listdir(akar)) if os.path.isdir(akar) else []:
+            if f.lower().endswith(".exe") and _berisi(os.path.join(akar, f), "ELECTRONASAR".encode("utf-16-le")):
+                print(f"  [!] {f} mencatat sidik app.asar miliknya. Kalau pemeriksaan itu diaktifkan pembuat game, game menolak "
+                      "app.asar yang diubah; NgertiGame tidak melewati pemeriksaan itu.")
+                break
+
+
+def _berisi(path, cari):
+    """Apakah berkas besar memuat potongan byte (dibaca bertahap)."""
+    try:
+        with open(path, "rb") as f:
+            ekor = b""
+            for b in iter(lambda: f.read(4 << 20), b""):
+                if cari in ekor + b:
+                    return True
+                ekor = b[-len(cari):]
+    except OSError:
+        pass
+    return False
 
 

@@ -39,8 +39,10 @@ es = [e("S1", "「ねえ、", "Ai"), e("S2", "聞いてる？」"), e("S3", "そ
       e("S5", "Well, if you want"), e("S6", "we can go later."), e("S7", "Wait,", "Ai"), e("S8", "no.", "Bo"),
       e("S9", "まず、", f="b"), e("S10", "次に"), e("S11", "ボタン、", kind="ui"), e("S12", "決定")]
 assert P.peta_lanjut(es, "CATSYSTEM2") == {1, 5}, P.peta_lanjut(es, "CATSYSTEM2")
-# engine yang sudah per kotak pesan tidak disentuh
-assert P.peta_lanjut(es, "MV") == set() and P.peta_lanjut(es, "TYRANO") == set() and P.peta_lanjut(es, "KIRIKIRI") == set()
+# engine per kotak pesan: hanya kalimat yang jelas diteruskan ke kotak berikut (pembicara sama; kotak tanpa kana yang
+# tidak ditutup tanda kalimat, atau berakhir koma/partikel sambung). Kurung 「 yang dibuka tokoh lain, ucapan Jepang
+# santai tanpa 。 (そうだね / 行こう) tidak.
+assert P.peta_lanjut(es, "MV") == {5} and P.peta_lanjut(es, "TYRANO") == {5} and P.peta_lanjut(es, "KIRIKIRI") == {5}
 assert P.rantai_lanjut([3, 4, 5, 7, 8, 10], {4, 5, 8, 9}) == [[3, 4, 5], [7, 8]]
 print("  ok: deteksi baris bersambung (Unity daftar/baris/biner, engine lain, engine per pesan)")
 
@@ -77,4 +79,32 @@ tl = [x["translation"] for x in data["entries"]]
 assert tl[0] == "potongan 0" and tl[3] == "potongan 3", tl           # potongan sama di kalimat lain: diterjemahkan sendiri
 assert tl[5] == tl[2], tl                                           # kalimat utuh yang sama tetap dipakai ulang
 print("  ok: prompt AI menandai baris bersambung; potongan kembar tidak digabung")
+# adegan sensitif: satu ID dijawab [LEWATI] -> batch berikutnya di adegan itu dikirim kecil, kalimatnya ke Google/DeepL
+ukuran, mesin_isi = [], []
+def tiruan_tolak(p, sistem=None, **kw):
+    if "TERJEMAHKAN:\n" not in p:
+        return "-", "tiruan", "OK"
+    baris = [b for b in p.split("TERJEMAHKAN:\n", 1)[1].splitlines() if "|" in b]
+    ukuran.append(len(baris))
+    return "\n".join(b.split("|", 1)[0] + ("|[LEWATI]" if "禁" in b else "|kalimat " + b.split("|", 1)[0]) for b in baris), "tiruan", "OK"
+P.panggil_ai = tiruan_tolak
+asli_isi, asli_siap = P.isi_dengan_mesin, P._tujuan_siap
+P.isi_dengan_mesin = lambda pr, kind_pendek=False, hanya_asli=None: mesin_isi.append(hanya_asli) or 0
+P._tujuan_siap = lambda pr: True
+lama_set = {k: P.SET.get(k) for k in ("maks_baris_batch", "batch_sensitif", "mode_mesin", "mesin_saat_tolak")}
+P.SET.update({"maks_baris_batch": 12, "batch_sensitif": 3, "mode_mesin": "ai", "mesin_saat_tolak": True})
+data = P.muat_entries(pr)
+data["entries"] = [e(f"S{k}", ("禁じられた夜だった。" if k == 1 else f"静かな日{k}番目だった。"), f=f) for k in range(30)]
+P.simpan_teks(pr, data)
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        P.terjemah(pr)
+finally:
+    P.isi_dengan_mesin, P._tujuan_siap = asli_isi, asli_siap
+    P.SET.update(lama_set)
+assert ukuran[0] > 3 and any(n <= 3 for n in ukuran[1:]), ukuran
+assert mesin_isi and "禁じられた夜だった。" in mesin_isi[0], mesin_isi
+tl = [x["translation"] for x in P.muat_entries(pr)["entries"]]
+assert "[LEWATI]" not in " ".join(tl) and tl[2] == "kalimat 2", tl[:4]
+print("  ok: adegan sensitif: [LEWATI] tidak tersimpan, batch berikutnya dikecilkan, kalimatnya ke Google/DeepL")
 print("LULUS tes_paragraf")

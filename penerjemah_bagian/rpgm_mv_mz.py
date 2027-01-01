@@ -9,6 +9,34 @@ FILE_DB = ["Actors", "Classes", "Skills", "Items", "Weapons", "Armors", "Enemies
 ABAIKAN_JSON = {"animations.json", "mapinfos.json", "tilesets.json"}
 
 
+RE_PESAN_TEMPEL = re.compile(r"^\d+/message[1-4]$")
+
+
+def pesan_tempur_mv(e):
+    """Pesan pertempuran RPG Maker MV/MZ:
+    'tempel' = message1/2 skill & item, message1-4 status TANPA %1: game menempelkannya langsung di belakang nama
+               (Ria + 'の攻撃！'), jadi terjemahan harus lanjutan kalimat berawalan spasi (' menyerang!');
+    'pola'   = pesan berformat %1/%2 (System.json terms/messages, atau skill/status MZ): kalimat utuh dengan %n.
+    None untuk teks lain."""
+    f = (e.get("file") or "").rsplit("/", 1)[-1].lower()
+    p = str(e.get("path") or "")
+    o = e.get("original") or ""
+    if f in ("skills.json", "items.json", "states.json") and RE_PESAN_TEMPEL.match(p) \
+            and (f == "states.json" or p.endswith(("message1", "message2"))):
+        return "pola" if re.search(r"%\d", o) else "tempel"
+    if f == "system.json" and p.startswith("terms/messages/") and re.search(r"%\d", o):
+        return "pola"
+    return None
+
+
+def rapikan_pesan_tempel(e, tl):
+    """Pesan 'tempel' ditaruh langsung setelah nama: pastikan ada spasi pemisah ('Ria menyerang!', bukan 'RiaSerang!')."""
+    if isinstance(tl, str) and tl and pesan_tempur_mv(e) == "tempel" and not tl[0].isspace() \
+            and tl[0] not in ",.!?'’:;、。…-—~" and not (e.get("original") or "")[:1].isspace():
+        return " " + tl
+    return tl
+
+
 def layak_teks(s):
     t = s.strip()
     return bool(t) and not t.isdigit() and bool(HURUF.search(t))
@@ -29,6 +57,52 @@ def mv_urutan_file(data_dir):
         if n in low:
             urut.append(low[n])
     return urut
+
+
+def mv_arg_kunci(par, k):
+    return f"{par[0]}|{par[1]}|{k}"
+
+
+def mv_arg_plugin(nama, path, par, hasil):
+    """Argumen perintah plugin MZ (kode 357) yang dikenali Asisten sebagai teks (asisten_arg_plugin) -> entri langsung.
+    True bila semua teks Jepang perintah ini sudah terambil (tidak perlu ke Tinjau lagi)."""
+    mau = set(SET.get("asisten_arg_plugin") or ())
+    if not mau:
+        return False
+    sisa = False
+    for jalur, k, v in mv_arg_daun(par[3]):
+        if mv_arg_kunci(par, k) in mau and v.strip():
+            hasil.append(entri(nama, f"{path}/parameters/3/{jalur}", v, "sistem"))
+        elif _string_ber_jp(v):
+            sisa = True
+    return not sisa
+
+
+def mv_arg_daun(arg):
+    """String di argumen perintah plugin, termasuk struct (JSON di dalam string). -> [(jalur, kunci_tanpa_nomor, nilai)];
+    jalur memakai tanda ~ seperti parameter plugin (lihat plugins_js_terapkan)."""
+    out = []
+
+    def jalan(v, jalur, kunci, dalam):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                jalan(x, jalur + [str(k).translate(_JALUR_MASUK)], kunci + [str(k)], dalam)
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                jalan(x, jalur + [str(i)], kunci, dalam)
+        elif isinstance(v, str):
+            t = v.strip()
+            if t[:1] in "{[" and t[-1:] in "}]" and dalam < 5 and jalur:
+                try:
+                    isi = json.loads(t)
+                except ValueError:
+                    isi = None
+                if isinstance(isi, (dict, list)):
+                    jalan(isi, jalur[:-1] + [jalur[-1] + "~"], kunci, dalam + 1)
+                    return
+            out.append(("/".join(jalur), "/".join(kunci), v))
+    jalan(arg, [], [], 0)
+    return out
 
 
 def mv_daftar_list(obj, path, hasil, nama, tinjau=None):
@@ -78,9 +152,9 @@ def mv_daftar_list(obj, path, hasil, nama, tinjau=None):
                 j += 1
             gabung = "\n".join(baris)
             if kode == 108:
-                if (_string_ber_jp(gabung) and not re.match(r"^\s*<[A-Za-z]", gabung) and not re.match(r"^\s*@[A-Za-z_]", gabung)
-                        and not re.match(r"^\s*[\-=*#\\/]{3,}\s*$", gabung)):
-                    tinjau.append(_entri_tinjau(nama, f"{path}/{i}/comment", gabung, "komentar"))
+                e = komentar_entri(nama, f"{path}/{i}/comment", gabung)      # penanda plugin dikunci, hanya teksnya yang diambil
+                if e:
+                    tinjau.append(e)
             elif _string_ber_jp(gabung):
                 for m in SCRIPT_TEKS_AMAN_JS.finditer(gabung):
                     isi = js_buka(m.group(2))
@@ -90,6 +164,9 @@ def mv_daftar_list(obj, path, hasil, nama, tinjau=None):
                     tinjau.append(_entri_tinjau(nama, f"{path}/{i}/script", gabung, "script_manual", alasan="script:355"))
             i = j
             continue
+        elif kode == 357 and len(par) > 3 and isinstance(par[3], dict) and \
+                mv_arg_plugin(nama, f"{path}/{i}", par, hasil):
+            pass
         elif tinjau is not None and kode in (356, 357) and par:
             teks = par[0] if kode == 356 else json.dumps(par[3] if len(par) > 3 else par, ensure_ascii=False)
             if isinstance(teks, str) and _string_ber_jp(teks):
@@ -213,11 +290,22 @@ def mv_dibungkus_game(tl):
 def mv_terapkan(data, daftar, lap):
     """Terapkan terjemahan ke objek JSON (salinan asli). daftar = entri yang sudah valid."""
     ubah_list = {}   # id(list) -> (list, [(i, jenis, tl)])
+    for e, tl in daftar:                                    # tag di komentar lebih dulu: indeks daftar belum bergeser
+        if NOTE_SEP in e["path"] and e["path"].split(NOTE_SEP)[0].endswith("/comment"):
+            try:
+                ok = mv_terapkan_note(data, e, tl)
+            except (KeyError, IndexError, TypeError, ValueError):
+                ok = False
+            if ok:
+                lap.dipakai += 1
+            else:
+                lap.lewati(e, "tag di komentar event tidak ditemukan lagi (game berubah?)")
+    daftar = [x for x in daftar if not (NOTE_SEP in x[0]["path"] and x[0]["path"].split(NOTE_SEP)[0].endswith("/comment"))]
     for e, tl in daftar:
         tok = e["path"].split("/")
         kind = e.get("kind", "")
         try:
-            if NOTE_SEP in e["path"]:
+            if NOTE_SEP in e["path"] and not e["path"].split(NOTE_SEP)[0].endswith("/comment"):
                 if mv_terapkan_note(data, e, tl):
                     lap.dipakai += 1
                 else:
@@ -232,21 +320,30 @@ def mv_terapkan(data, daftar, lap):
                 lst[int(tok[-2])]["parameters"][idx_par] = tl.replace("\n", " ")
             elif kind in ("komentar", "script_manual"):
                 lst = resolve(data, tok[:-2])
-                ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-2]), "comment" if kind == "komentar" else "script", tl, None))
+                if kind == "komentar":
+                    ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-2]), "comment", komentar_utuh(e, tl), e))
+                else:
+                    ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-2]), "script", tl, None))
             elif kind == "script_aman":
                 lst = resolve(data, tok[:-3])
                 ubah_list.setdefault(id(lst), (lst, []))[1].append((int(tok[-3]), "script_aman", (e["original"], tl), None))
             elif kind == "pilihan":
                 lst = resolve(data, tok[:-3])
                 lst[int(tok[-3])]["parameters"][0][int(tok[-1])] = tl.replace("\n", " ")
+            elif "~" in e["path"] and "parameters" in tok:
+                i = tok.index("parameters")
+                plugins_js_terapkan(resolve(data, tok[:i + 2]), tok[i + 2:], tl if "\n" in e["original"] else tl.replace("\n", " "))
             else:
                 induk = resolve(data, tok[:-1])
                 kunci = int(tok[-1]) if isinstance(induk, list) else tok[-1]
-                induk[kunci] = bungkus_deskripsi(tl) if tok[-1] in ("description", "profile") else tl.replace("\n", " ")
+                if "parameters" in tok[:-1] and "\n" in e["original"]:
+                    induk[kunci] = tl                       # argumen plugin beberapa baris
+                else:
+                    induk[kunci] = bungkus_deskripsi(tl) if tok[-1] in ("description", "profile") else tl.replace("\n", " ")
             lap.dipakai += 1
         except (KeyError, IndexError, TypeError, ValueError):
             lap.lewati(e, "lokasi tidak ditemukan di file (game berubah?)")
-    maks = SET["maks_baris_kotak"]
+    maks, n_pulih = SET["maks_baris_kotak"], 0
     for lst, mods in ubah_list.values():
         for i, jenis, tl, lebar in sorted(mods, key=lambda x: -x[0]):
             if not (0 <= i < len(lst)) or not isinstance(lst[i], dict):
@@ -266,6 +363,14 @@ def mv_terapkan(data, daftar, lap):
                     if kode_baru == kode_lama:
                         continue
                     baris = kode_baru.split("\n")
+                elif jenis == "comment":                     # penanda yang dibaca plugin harus sama persis dengan aslinya
+                    tl, keadaan = penanda_pastikan("\n".join(str((x.get("parameters") or [""])[0]) for x in lst[i:j]), tl, PENANDA_GAME["kenal"])
+                    if keadaan == "batal":
+                        lap.dipakai -= 1
+                        lap.lewati(lebar, "penanda plugin di komentar ini tidak bisa dipastikan: komentar asli dipakai")
+                        continue
+                    n_pulih += keadaan == "pulih"
+                    baris = tl.split("\n")
                 else:
                     baris = tl.split("\n")
                 kepala.setdefault("parameters", [""])[0] = baris[0]
@@ -288,11 +393,14 @@ def mv_terapkan(data, daftar, lap):
                 for b in ck:
                     baru.append({"code": kode_isi, "indent": indent, "parameters": [b]})
             lst[i:j] = baru
+    if n_pulih:
+        print(f"  {n_pulih} komentar event: penanda plugin dikembalikan persis seperti aslinya.")
 
 
 # ---------- JavaScript (plugins.js & js/plugins/*.js) ----------
-def js_literals(src):
-    """Daftar (awal, akhir, kutip) isi literal string '...' dan "..." (komentar & regex dilewati)."""
+def js_literals(src, regex=None):
+    """Daftar (awal, akhir, kutip) isi literal string '...' dan "..." (komentar & regex dilewati). Isi regex /.../ dicatat ke
+    daftar `regex` [(awal, akhir)] bila diberikan."""
     out, i, n, prev = [], 0, len(src), ""
     while i < n:
         c = src[i]
@@ -334,6 +442,8 @@ def js_literals(src):
                     elif ch == "/" and not kelas:
                         break
                     j += 1
+                if regex is not None and src[j:j + 1] == "/":
+                    regex.append((i + 1, j))
                 i, prev = j + 1, "x"
                 continue
         if not c.isspace():
@@ -477,7 +587,7 @@ def plugins_js_baca(path):
 def plugins_js_daun(obj, path, hasil, nama, bahasa):
     if isinstance(obj, dict):
         for k, v in obj.items():
-            plugins_js_daun(v, f"{path}/{k}", hasil, nama, bahasa)
+            plugins_js_daun(v, f"{path}/{str(k).translate(_JALUR_MASUK)}", hasil, nama, bahasa)
     elif isinstance(obj, list):
         for i, v in enumerate(obj):
             plugins_js_daun(v, f"{path}/{i}", hasil, nama, bahasa)
@@ -549,14 +659,18 @@ def plugins_js_terapkan(obj, tokens, tl):
     for idx, t in enumerate(tokens):
         akhir = idx == len(tokens) - 1
         if t.endswith("~"):
-            t = t[:-1]
-            if isinstance(cur, dict):
-                cur[t] = json.dumps(plugins_js_terapkan(json.loads(cur[t]), tokens[idx + 1:], tl), ensure_ascii=False, separators=(",", ":"))
-            else:
-                k = int(t)
-                cur[k] = json.dumps(plugins_js_terapkan(json.loads(cur[k]), tokens[idx + 1:], tl), ensure_ascii=False, separators=(",", ":"))
+            n = len(t) - len(t.rstrip("~"))                 # "~~": string JSON di dalam string JSON
+            t = t[:-n].translate(_JALUR_KELUAR)
+            k = t if isinstance(cur, dict) else int(t)
+            lapis = [cur[k]]
+            for _ in range(n):
+                lapis.append(json.loads(lapis[-1]))
+            isi = plugins_js_terapkan(lapis[-1], tokens[idx + 1:], tl) if not akhir else tl
+            for _ in range(n):
+                isi = json.dumps(isi, ensure_ascii=False, separators=(",", ":"))
+            cur[k] = isi
             return obj
-        key = int(t) if isinstance(cur, list) else t
+        key = int(t) if isinstance(cur, list) else t.translate(_JALUR_KELUAR)
         if akhir:
             cur[key] = tl
         else:
@@ -564,8 +678,24 @@ def plugins_js_terapkan(obj, tokens, tl):
     return obj
 
 
-def mv_js_inject(pr, daftar, lap):
+def _ambil_param(obj, tokens):
+    """Nilai di jalur parameter (lihat plugins_js_terapkan)."""
+    for t in tokens:
+        n = len(t) - len(t.rstrip("~"))
+        k = t[:len(t) - n]
+        obj = obj[int(k) if isinstance(obj, list) else k.translate(_JALUR_KELUAR)]
+        for _ in range(n):
+            obj = json.loads(obj)
+    return obj
+
+
+def mv_js_inject(pr, daftar, lap, ikut=None, selaras=None):
     per_file = {}
+    if (ikut or selaras) and ci(pr.root, "js") and ci(ci(pr.root, "js"), "plugins.js"):
+        per_file["js/plugins.js"] = []
+    for s in selaras or ():                                 # nama yang dicocokkan di kode plugin ikut terjemahannya
+        for f in kunci_kode_mv(pr)["semua"].get(s, ()):
+            per_file.setdefault(f, [])
     for e, tl in daftar:
         per_file.setdefault(e["file"], []).append((e, tl))
     for nama, lst in per_file.items():
@@ -580,6 +710,20 @@ def mv_js_inject(pr, daftar, lap):
                     lap.dipakai += 1
                 except Exception:
                     lap.lewati(e, "gagal menaruh di plugins.js")
+            for jalur in sorted(pr.__dict__.get("_selaras_par") or ()) if selaras else ():
+                tok = jalur.split("/")
+                try:
+                    lama = _ambil_param(arr, [tok[0], "parameters"] + tok[1:])
+                    if str(lama).strip() in selaras:
+                        plugins_js_terapkan(arr, [tok[0], "parameters"] + tok[1:], selaras[str(lama).strip()])
+                except Exception:
+                    catat_galat_diam()
+            if ikut:                                        # nilai parameter yang persis nama barang ikut nama barunya
+                for p in arr:
+                    if p.get("status"):
+                        bungkus_p = {"code": 357, "parameters": [0, 0, 0, p.get("parameters") or {}]}
+                        mv_terapkan_ikut(bungkus_p, ikut)
+                        p["parameters"] = bungkus_p["parameters"][3]
             isi = ",\n".join(json.dumps(p, ensure_ascii=False, separators=(",", ":")) for p in arr)
             with open(tujuan, "w", encoding="utf-8") as f:
                 f.write(awal + "[\n" + isi + "\n]" + akhir)
@@ -601,6 +745,13 @@ def mv_js_inject(pr, daftar, lap):
                         ganti.append((a, b, js_tutup_tpl(tl), e))
                     else:
                         lap.lewati(e, "isi file .js berubah")
+            if selaras:
+                sudah = {a for a, *_ in ganti}
+                aset, kunci = pr.__dict__.get("_selaras_aset") or (), kunci_kode_mv(pr)["file"].get(nama) or {}
+                for k, (a, b, q) in enumerate(js_literals(src)):
+                    t = js_nilai(src[a:b]) if a not in sudah and b - a <= 200 else None
+                    if t in selaras and (t not in aset or k in kunci):
+                        ganti.append((a, b, js_tutup(selaras[t], q), None))
             potong, pos = [], 0
             for a, b, t, _ in sorted(ganti, key=lambda x: x[0]):
                 potong += [src[pos:a], t]
@@ -614,12 +765,12 @@ def mv_js_inject(pr, daftar, lap):
             elif ganti and js_cek_node(baru) is False and js_cek_node(src) is not False:
                 salah = "sintaks JavaScript jadi tidak sah"
             if salah:
-                for _, _, _, e in ganti:
+                for e in [x[3] for x in ganti if x[3]]:
                     lap.lewati(e, f"{nama}: {salah}; file dikembalikan ke asli")
                 baru = src
                 print(f"  [Peringatan] {nama}: {salah} setelah terjemahan dipasang; file dibiarkan asli.")
             else:
-                lap.dipakai += len(ganti)
+                lap.dipakai += sum(1 for x in ganti if x[3])
             with open(tujuan, "w", encoding="utf-8") as f:
                 f.write(baru)
 
@@ -774,6 +925,7 @@ KET_OPSI_EKSTRAK = {"komentar": "Komentar event (Comment)", "script": "Script ca
                     "js": "Teks di file js/plugins/*.js", "notetag_umum": "Notetag berisi teks Jepang (<Tag:teks>) di database & event"}
 _KIND_OPSI = {"komentar": "komentar", "script_manual": "script", "script_aman": "script", "plugin_param": "plugin", "js_literal": "js"}
 NOTE_SEP = "@@"
+RE_JALUR_ISI_MV = re.compile(r"/(script_lit|var_lit|cmd)/\d+")
 RE_NOTE_UMUM = re.compile(r"<([^<>:\n/]{1,40}):\s*([^<>\n]+)>")
 RE_NOTE_KODE = re.compile(r"^[\w\s,.:+\-*/%=()\[\]'\"!?]*$", re.A)
 
@@ -917,9 +1069,34 @@ def mv_note_semua(nama, data, tags, umum):
         for ei, ev in enumerate(data.get("events") or []):
             if isinstance(ev, dict):
                 out += note_ekstrak(nama, f"events/{ei}", ev.get("note"), tags, umum)
+    for nm, path, lst, judul in _mv_semua_daftar({nama: data}):
+        for i, teks, _ in _mv_komentar(lst):
+            es = note_ekstrak(nama, f"{path}/{i}", teks, tags, umum)
+            for e in es:
+                e["path"] = e["path"].replace("/note" + NOTE_SEP, "/comment" + NOTE_SEP)
+            _beri_grup(es, judul)
+            out += es
     for e in out:
         e["path"] = e["path"].lstrip("/")
         e["dari_aturan"] = True
+    return out
+
+
+def _mv_komentar(lst):
+    """Komentar event yang memuat tag. -> [(indeks 108, teks gabungan, jumlah baris)]"""
+    out, i = [], 0
+    while i < len(lst or ()):
+        c = lst[i]
+        if isinstance(c, dict) and c.get("code") == 108:
+            j, baris = i + 1, [str((c.get("parameters") or [""])[0])]
+            while j < len(lst) and isinstance(lst[j], dict) and lst[j].get("code") == 408:
+                baris.append(str((lst[j].get("parameters") or [""])[0]))
+                j += 1
+            if "<" in "".join(baris):
+                out.append((i, "\n".join(baris), j - i))
+            i = j
+        else:
+            i += 1
     return out
 
 
@@ -927,6 +1104,17 @@ def mv_terapkan_note(data, e, tl):
     """Inject entri notetag. -> True bila berhasil."""
     path, tag, k = e["path"].split(NOTE_SEP)
     tok = [t for t in path.split("/")[:-1] if t != ""]
+    if path.endswith("/comment"):                           # tag di komentar event: jumlah barisnya dipertahankan
+        lst, i = resolve(data, tok[:-1]), int(tok[-1])
+        isi = next((x for x in _mv_komentar(lst) if x[0] == i), None)
+        baru = note_ganti(isi[1], tag, int(k), e["original"], tl) if isi else None
+        if baru is None:
+            return False
+        br = baru.split("\n")
+        br = br[:isi[2] - 1] + [" ".join(br[isi[2] - 1:])] if len(br) > isi[2] else br + [""] * (isi[2] - len(br))
+        for x, y in zip(lst[i:i + isi[2]], br):
+            x.setdefault("parameters", [""])[0] = y
+        return True
     induk = resolve(data, tok) if tok else data
     baru = note_ganti(induk.get("note") or "", tag, int(k), e["original"], tl)
     if baru is None:
@@ -943,25 +1131,48 @@ def _cocok_plugin(aturan, nama_plugin, path):
 
 
 
+def mv_catat_gagal(pr, p, nama, ex):
+    """File data yang tidak bisa dibaca: terkunci, hanya terkompres, atau rusak/terpotong. File lain tetap diproses."""
+    bagian = "dialog dan pilihan di peta itu" if re.match(r"(?i)map\d", nama) else "teks di " + nama
+    try:
+        b = contoh_berkas(p)
+        jenis, ket = nilai_tak_dikenal(b[:64], b)
+    except OSError:
+        jenis, ket = "lain", ""
+    awal = b.lstrip(b"\xef\xbb\xbf \r\n\t")[:1] if jenis != "lain" or ket else b""
+    if jenis == "teks" and awal not in (b"{", b"[") and re.fullmatch(rb"[A-Za-z0-9+/=\r\n_-]{200,}", b[:4000].strip()):
+        catat_tak_terbaca(pr, nama, "terkunci", "isinya deretan huruf acak (data disandikan pembuat game), bukan JSON biasa", bagian)
+    elif jenis == "terkunci":
+        catat_tak_terbaca(pr, nama, "terkunci", ket, bagian)
+    elif jenis == "kompres":
+        catat_tak_terbaca(pr, nama, "kompres", ket, bagian)
+    else:
+        catat_tak_terbaca(pr, nama, "rusak", "isi JSON-nya terpotong atau tidak sah" if awal in (b"{", b"[") else f"bukan JSON yang sah ({ex.__class__.__name__})", bagian)
+
+
 def mv_ekstrak(pr):
     data_dir = ci(pr.root, "data")
     entries = []
     tinjau = [] if SET.get("ekstrak_tinjau", True) else None
     aturan, opsi = baca_aturan_ekstrak(pr), baca_opsi_ekstrak(pr)
+    aturan["note"] = list(dict.fromkeys(aturan["note"] + list(SET.get("asisten_note_tag") or [])))
+    PENANDA_GAME["kenal"] = penanda_kenal(pr)
     lewati = rgss_lewati()
     if lewati:
         print("  File sensitif dilewati: " + ", ".join(sorted(lewati)) + "  (ubah di Pengaturan no. 14)")
+    semua = {}
     for nama in mv_urutan_file(data_dir):
         if file_dilewati(nama):
             continue
         p = os.path.join(data_dir, nama)
         try:
-            data = baca_json(pr.cadangkan(p))
+            data = semua[nama] = baca_json(pr.cadangkan(p))
             entries += mv_ekstrak_obj(nama, data, nama_saja(nama), tinjau)
             if aturan["note"] or opsi["notetag_umum"]:
                 entries += mv_note_semua(nama, data, aturan["note"], opsi["notetag_umum"])
         except Exception as e:
-            print(f"[SKIP] {nama}: {e}")
+            semua.pop(nama, None)
+            mv_catat_gagal(pr, p, nama, e)
     info_csv = info_lang_csv(pr)
     if info_csv:
         n0 = len(entries)
@@ -971,6 +1182,35 @@ def mv_ekstrak(pr):
         entries += mv_lang_csv_ekstrak(pr, info_csv)
     if SET["sertakan_js"]:
         entries += mv_js_ekstrak(pr, deteksi_bahasa(entries), tinjau, aturan["plugin"])
+    if SET.get("mv_pilah_lokal", True):                     # skrip event, perintah plugin, parameter plugin, kode plugin yang jelas tampil
+        ada = {(e["file"], e["path"]) for e in entries}
+        lokal = mv_isi_event(semua, ada, pr)
+        if SET["sertakan_js"]:
+            lokal += [e for e in mv_isi_plugin(pr) if (e["file"], e["path"]) not in ada]
+        if lokal:
+            print(f"  {len(lokal)} teks tampil dari plugin dan skrip event.")
+            entries += lokal
+            if tinjau is not None:
+                ambil = {(e["file"], e["path"]) for e in lokal}
+                isi_lokal = {(e["file"], e["path"].split("/script_lit")[0].split("/cmd/")[0].split("/var_lit")[0]): set() for e in lokal}
+                for e in lokal:
+                    isi_lokal[(e["file"], e["path"].split("/script_lit")[0].split("/cmd/")[0].split("/var_lit")[0])].add(e["original"])
+
+                def sisa(e):
+                    if (e["file"], e["path"]) in ambil:
+                        return False
+                    d = isi_lokal.get((e["file"], re.sub(r"/(script|script_aman/\d+|plugin_cmd)$", "", e["path"])))
+                    if not d:
+                        return True
+                    if e["kind"] == "script_aman":
+                        return e["original"] not in d
+                    t = e["original"]
+                    for x in sorted(d, key=len, reverse=True):
+                        t = t.replace(x, "").replace(js_tutup(x, '"'), "").replace(js_tutup(x, "'"), "")
+                    return _string_ber_jp(t)
+                tinjau[:] = [e for e in tinjau if sisa(e)]
+    entries = penanda_saring(entries, tinjau, PENANDA_GAME["kenal"])
+    entries = kunci_saring_mv(pr, entries, tinjau, semua)
     if tinjau is not None:
         n0 = len(tinjau)
         tinjau[:] = [e for e in tinjau if opsi.get(_KIND_OPSI.get(e.get("kind"), ""), True)]
@@ -999,25 +1239,50 @@ def mv_inject(pr, entries, lap):
             asli = pr._dest(tujuan)
             if os.path.exists(asli):
                 shutil.copy2(asli, tujuan)
-    for e in list(entries) + tinjau_siap_inject(pr, KODE_RPGM, lap):
+    for e in penanda_siapkan(pr, list(entries) + tinjau_siap_inject(pr, KODE_RPGM, lap), lap):
         if not e["file"].startswith("js") and file_dilewati(e["file"]):
             continue
         tl = terjemahan_valid(e, KODE_RPGM, lap)
         if tl is None:
             continue
+        tl = rapikan_pesan_tempel(e, tl)
         if e["file"].startswith("js"):
             js_daftar.append((e, tl))
         elif e["file"].lower().startswith("csv/"):
             csv_daftar.append((e, tl))
         else:
             per_file.setdefault(e["file"], []).append((e, tl))
+    per_file, js_daftar, selaras = kunci_selaras(pr, per_file, js_daftar, lap)
+    ikut, batal = peta_ikut([x for lst in per_file.values() for x in lst if x[0].get("ikut")], lap)
+    per_file = {k: [x for x in v if id(x[0]) not in batal] for k, v in per_file.items()}
+    ket_selaras = {"semua": kunci_kode_mv(pr)["semua"], "arg": set()}
+    if ikut or selaras:                                     # rujukan ke nama barang bisa ada di file mana pun
+        if selaras:
+            orang = {e["original"].strip() for lst in per_file.values() for e, _ in lst if e.get("kind") == "nama"}
+            ket_selaras["arg"] = arg_kunci_berkas(pr, orang)
+        for nama in [n for n, _ in _isi_mentah(pr)]:
+            if not file_dilewati(nama):
+                per_file.setdefault(nama, [])
     for nama, lst in per_file.items():
         tujuan = os.path.join(data_dir, nama)
-        data = baca_json(pr.cadangkan(tujuan))
+        try:
+            data = baca_json(pr.cadangkan(tujuan))
+        except ValueError:
+            continue                                        # terkunci/rusak: dibiarkan
+        isi = [x for x in lst if RE_JALUR_ISI_MV.search(x[0]["path"])]
+        if isi:                                             # jumlah perintah tidak berubah, jadi dikerjakan sebelum kotak dialog dipecah
+            mv_terapkan_isi(data, isi, lap)
+            lst = [x for x in lst if not RE_JALUR_ISI_MV.search(x[0]["path"])]
         mv_terapkan(data, lst, lap)
+        n_ikut = mv_terapkan_ikut(data, ikut) if ikut else 0
+        n_ikut += selaras_data(data, nama, selaras, ket_selaras) if selaras else 0
+        if (ikut or selaras) and not n_ikut and not lst and not isi:
+            if os.path.exists(pr._dest(tujuan)):
+                shutil.copy2(pr._dest(tujuan), tujuan)
+            continue
         simpan_json(tujuan, data, rapat=True)
-    if js_daftar:
-        mv_js_inject(pr, js_daftar, lap)
+    if js_daftar or ikut or selaras:
+        mv_js_inject(pr, js_daftar, lap, ikut, selaras)
     if csv_daftar:
         mv_lang_csv_inject(pr, csv_daftar, lap)
     return len(per_file) + len({e["file"] for e, _ in js_daftar}) + len({e["file"] for e, _ in csv_daftar})

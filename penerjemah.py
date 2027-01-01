@@ -24,7 +24,7 @@ import importlib.util as _ilu
 if _ilu.find_spec("requests") is None:          # requests baru dimuat saat AI pertama dipanggil (lebih cepat terbuka)
     sys.exit("Pasang dulu: pip install requests")
 
-VERSI = "2026.12.25-h"
+VERSI = "2027.01.01-c"
 ROOT = os.environ.get("PENERJEMAH_ROOT") or os.path.dirname(os.path.abspath(__file__))   # aplikasi Android: folder kerja di HP
 KERJA = os.path.join(ROOT, "_kerja")      # teks/ (hasil ekstrak per bagian), glosarium, laporan tiap game
 ASLI = os.path.join(ROOT, "_asli")        # salinan file asli sebelum diubah
@@ -44,14 +44,22 @@ BAGIAN = (
     "deteksi_engine",
     "folder_game",
     "pengaman_inject",
+    "berkas_terkunci",
     "tyrano",
     "rpgm_mv_mz",
+    "rpgm_isi",
     "rpgm_xp_vx_ace",
     "rgss_python",
+    "rgss_isi",
+    "penanda_plugin",
+    "kunci_selaras",
     "ai",
     "penerjemahan",
+    "bahasa_pola_huruf",
+    "bahasa_baris",
     "renpy",
     "kirikiri",
+    "kag_isi",
     "vn_umum",
     "vn_nscripter",
     "vn_artemis",
@@ -74,15 +82,28 @@ BAGIAN = (
     "vn_nexas",
     "vn_hexenhaus",
     "vn_twine",
+    "twine_isi",
     "rpgm_2000_2003",
     "wolf_rpg",
+    "unreal_aset",
+    "unreal_lama",
     "unreal",
     "gamemaker",
+    "gamemaker_kode",
     "daftar_engine_vn",
     "teks_terstruktur",
     "godot",
+    "godot_skrip",
+    "godot_isi",
     "unity",
     "unity_dotnet",
+    "unity_tata_letak",
+    "unity_il",
+    "ai_pilah",
+    "baca_menyeluruh",
+    "alat_berkas",
+    "pemulih_macet",
+    "jaga_otomatis",
     "apk",
     "menu_ringan_apk",
     "teks_jelas",
@@ -110,8 +131,13 @@ BAGIAN = (
     "poles",
     "save_helper",
     "pencari_kunci",
+    "kotak_umum",
+    "asisten_engine",
+    "asisten",
     "menu",
     "penjelajah",
+    "simpanan_layar",
+    "percepat",
 )
 
 
@@ -132,10 +158,25 @@ def _muat_bagian():
                 sys.exit(f"Berkas penerjemah_bagian/{nama}.py tidak ditemukan. "
                          "Taruh folder penerjemah_bagian/ di samping penerjemah.py.")
             kode = spec.loader.get_code(spec.name)
+        try:
+            _SIDIK.update(marshal.dumps(kode))
+        except Exception:
+            pass
         exec(kode, globals())
 
 
+import marshal
+_SIDIK = hashlib.sha1(VERSI.encode())       # hanya sidiknya yang disimpan, objek kode bagian tidak ditahan di memori
+
+
+def sidik_kode():
+    """Sidik isi program (semua bagian): berubah bila kode berubah walau VERSI sama. Untuk cache hasil baca."""
+    return _SIDIK_KODE
+
+
 _muat_bagian()
+_SIDIK_KODE = _SIDIK.hexdigest()[:16]
+del _SIDIK
 del _muat_bagian
 
 

@@ -128,12 +128,39 @@ pub unsafe extern "C" fn ng_unity_pindai(p: *const u8, n: usize, out: *mut *mut 
     })
 }
 
+/// Deretan yang mungkin kalimat di data mentah (peta cakupan teks): rangkaian (u8 jenis, u32 panjang, byte).
+#[no_mangle]
+pub unsafe extern "C" fn ng_pindai_kalimat(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| {
+        let mut v = Vec::new();
+        for (jenis, t) in biner::pindai_kalimat(irisan(p, n)) {
+            v.push(jenis);
+            v.extend_from_slice(&(t.len() as u32).to_le_bytes());
+            v.extend_from_slice(t);
+        }
+        serahkan(v, out, out_n);
+        0
+    })
+}
+
 // ---------------------------------------------------------------- Dekompresi
 
 /// Zstd (resource Godot RSCC mode 2, dsb.). `batas` = ukuran hasil maksimum yang diizinkan.
 #[no_mangle]
 pub unsafe extern "C" fn ng_zstd_buka(p: *const u8, n: usize, batas: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
     aman(|| match kompresi::zstd_buka(irisan(p, n), batas) {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(_) => -2,
+    })
+}
+
+/// Oodle (blok .pak/.ucas Unreal): buka. `ukuran` = ukuran hasil yang pasti.
+#[no_mangle]
+pub unsafe extern "C" fn ng_oodle_buka(p: *const u8, n: usize, ukuran: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| match kompresi::oodle_buka(irisan(p, n), ukuran) {
         Ok(v) => {
             serahkan(v, out, out_n);
             0
@@ -166,6 +193,29 @@ pub unsafe extern "C" fn ng_brotli_kompres(p: *const u8, n: usize, kualitas: u32
         }
         Err(_) => -2,
     })
+}
+
+/// LZ4 blok (bundle UnityFS) tanpa kepala ukuran.
+#[no_mangle]
+pub unsafe extern "C" fn ng_lz4_kompres(p: *const u8, n: usize, out: *mut *mut u8, out_n: *mut usize) -> c_int {
+    aman(|| match kompresi::lz4_kemas(irisan(p, n)) {
+        Ok(v) => {
+            serahkan(v, out, out_n);
+            0
+        }
+        Err(_) => -2,
+    })
+}
+
+/// Buka LZ4 blok (bundle UnityFS) langsung ke penampung `dst` milik pemanggil: tanpa alokasi di Rust, jadi memori
+/// tidak berlipat. -> jumlah byte hasil, atau negatif bila data rusak / penampung kurang.
+#[no_mangle]
+pub unsafe extern "C" fn ng_lz4_buka_ke(p: *const u8, n: usize, dst: *mut u8, dst_n: usize) -> i64 {
+    match catch_unwind(AssertUnwindSafe(|| kompresi::lz4_buka_ke(irisan(p, n), irisan_mut(dst, dst_n)))) {
+        Ok(Ok(k)) => k as i64,
+        Ok(Err(_)) => -2,
+        Err(_) => -99,
+    }
 }
 
 /// FastLZ level 1/2 (resource Godot RSCC mode 0). `ukuran` = ukuran hasil yang diharapkan.
@@ -270,6 +320,23 @@ pub unsafe extern "C" fn ng_ac_cari(
         serahkan(v, out, out_n);
         0
     })
+}
+
+/// Seperti ng_ac_cari, tetapi hasilnya ditulis ke tempat yang sudah disediakan pemanggil (`muat` indeks u32), tanpa
+/// alokasi yang harus dibebaskan: untuk teks pendek yang ditanya puluhan ribu kali. -> jumlah indeks (bisa > muat), atau -1.
+#[no_mangle]
+pub unsafe extern "C" fn ng_ac_cari_ke(h: *const glosarium::Pencocok, p: *const u8, n: usize, out: *mut u32, muat: usize) -> i64 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if h.is_null() || out.is_null() {
+            return -1;
+        }
+        let idx = (*h).cari(irisan(p, n));
+        for (k, i) in idx.iter().take(muat).enumerate() {
+            *out.add(k) = *i as u32;
+        }
+        idx.len() as i64
+    }))
+    .unwrap_or(-1)
 }
 
 #[no_mangle]
