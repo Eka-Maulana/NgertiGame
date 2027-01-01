@@ -413,7 +413,8 @@ def _info_game(folder, d, catatan=""):
          "mesin": P.NAMA_MESIN.get(d["engine"], d["engine"] if d["engine"] != "?" else "dalam kemasan"),
          "apk": os.path.isfile(os.path.join(folder, P.APK_INFO)), "persen": None, "diekstrak": False,
          "web": d["engine"] in P.MESIN_WEB + ("RM2K",) and not os.path.isfile(os.path.join(folder, P.APK_INFO)),
-         "catatan": catatan, "tambahan": False, "perlu_cek": d["engine"] in P.SINTAKS_DIJAGA}
+         "catatan": catatan, "tambahan": False, "perlu_cek": d["engine"] in P.SINTAKS_DIJAGA,
+         "eksperimental": d["engine"] in P.MESIN_EKSPERIMENTAL}
     try:
         pr = P.Proyek(folder)
         pr.engine, pr.varian, pr.root = d["engine"], d.get("varian"), d.get("root")
@@ -601,6 +602,7 @@ def status(folder):
                               "waktu": time.strftime("%d-%m %H:%M", time.localtime(os.path.getmtime(p)))})
     return {"nama": pr.nama, "folder": folder, "engine": pr.engine, "varian": pr.varian or "",
             "mesin": P.NAMA_MESIN.get(pr.engine, pr.engine), "apk": P.dari_apk(pr), "baris": baris,
+            "eksperimental": pr.engine in P.MESIN_EKSPERIMENTAL,
             "perlu_cek": pr.engine in P.SINTAKS_DIJAGA,     # teks bercampur kode: hasil otomatis perlu diperiksa
             "bisa_web": pr.engine in P.MESIN_WEB and not P.dari_apk(pr), "uji_main": pr.engine in P.MESIN_WEB, "templat_web": bool(P.templat_pembungkus()),
             "bisa_easyrpg": pr.engine == "RM2K" and not P.dari_apk(pr),

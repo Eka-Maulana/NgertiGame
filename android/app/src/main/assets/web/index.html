@@ -132,6 +132,7 @@ nav#nav button.on .bg{background:var(--ac2)}
 .cvL{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.18);background:radial-gradient(120% 90% at 15% 0%,hsla(0,0%,100%,.28),transparent 60%),linear-gradient(145deg,hsl(var(--h) 58% 56%),hsl(calc(var(--h) + 38) 56% 40%))}
 :root[data-gelap] .cvL{filter:saturate(.9) brightness(.88)}
 .gk .nm{font-size:13px;font-weight:600;text-align:center;padding:6px 6px 4px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:38px}
+.gk .cv{position:relative}.gk .cv .eksG{position:absolute;left:0;right:0;bottom:0;background:var(--am2);color:var(--am);font-size:11px;font-weight:700;letter-spacing:0;text-align:center;padding:3px 2px;line-height:1.3}
 .gk .pb{height:4px;border-radius:0;margin-top:auto}
 .lencana{position:absolute;top:6px;right:6px;background:rgba(10,16,41,.75);color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px}
 .lencana.kiri{left:6px;right:auto;background:var(--ac);color:var(--actx)}
@@ -1304,14 +1305,14 @@ function tampilOnb(){
   $("onbLewat").onclick=tutupOnb;
 }
 // ---- "Apa yang baru": muncul sekali setelah memperbarui ke rilis resmi (bukan versi uji), bisa dibuka lagi di Pengaturan ----
-const BARU_ID="rilis-1.4.4";      // ganti bila isi panduan diganti untuk rilis berikutnya
+const BARU_ID="rilis-1.4.5";      // ganti bila isi panduan diganti untuk rilis berikutnya
 const BARU=[
-  {j:"File bahasa CSV",t:"Game RPG Maker MZ/MV yang dialognya hanya kunci seperti <b>\\T[w1_con_1083]</b>:",l:["Kalimatnya kini diambil dari file <b>csv</b> game itu (plugin Chimaki_Lang) saat Ambil teks.","Baris event yang hanya berisi kunci dilewati.","Setelah Inject, terjemahan tampil apa pun bahasa yang dipilih di game.","Ulangi dari Ambil teks untuk game seperti ini."]},
-  {j:"Perbaikan porting",t:"Di Uji main dan APK porting:",l:["Peta satu gambar yang sangat besar tidak lagi gelap: gambar yang melebihi batas GPU HP diperkecil saat dimuat.","Plugin yang mencari daftar suara tokoh di folder <b>audio/voice</b> kini menemukan isinya.","Buat ulang APK game-nya agar perbaikan ini ikut."]},
-  {j:"Menu dalam game muat di layar",t:"Sejak 1.4.3, di game hasil porting:",l:["Menu NgertiGame tidak lagi lebih tinggi dari layar, misalnya saat HP dalam posisi landscape.","Isi menu bisa digulir, dan tombol <b>Tutup</b> selalu terlihat di atas.","Panel <b>Atur kontroler</b> juga dibetulkan.","Buat ulang APK game-nya agar perbaikan ini ikut."]},
-  {j:"Porting langsung dari file asli",t:"Sejak 1.4.2b, game PC bisa dijadikan APK tanpa Ambil teks atau terjemahan dulu:",l:["Game yang dikunci pembuatnya (Ambil teks gagal) tetap bisa diporting; game itu sendiri yang membuka filenya saat dimainkan.","Game terkemas (<b>package.nw</b>, <b>app.nw</b>, <b>app.asar</b>) yang belum pernah dibongkar langsung bisa dibuat APK.","Game NW.js yang dikemas jadi satu <b>.exe</b> kini dikenali.","Game yang dibungkus Enigma Virtual Box tidak dibuka; Porting menjelaskan alasannya."]},
-  {j:"Perbaikan lain",t:"Dari versi 1.4.2b:",l:["Sisa nama tokoh di depan kalimat, seperti <b>Enomoto | 「…」</b>, dibersihkan saat terjemah, Poles dan Inject. Jalankan Inject lagi untuk terjemahan lama.","Panduan pemula (juga PDF) dan README diperbarui: mode terjemahan, Poles, mesin Google/DeepL, dan catatan masalah dari dalam game."]},
-  {j:"Sebelumnya di 1.4.2",t:"Bila kamu memperbarui dari versi lebih lama:",l:["Terjemahkan otomatis mencatat istilah, membuat ringkasan cerita, lalu mengunci istilah sebelum menerjemahkan.","Istilah <b>tetap seperti aslinya</b> dijaga, juga oleh Google/DeepL dan Poles.","Poles lebih andal dan menjaga sapaan -san/-chan/Mr./Ms.","Game HTML5 terkemas dikenali; APK TyranoScript bisa menyimpan, menampilkan video latar dan membuka galeri TyranoBuilder."]}
+  {j:"Terjemahan lebih rapi dan lengkap",t:"Yang berubah di hasil terjemahan:",l:["Bila bahasa asal dipilih, kalimat berbahasa lain tidak ikut tercampur di penerjemah, editor, QC, dan Poles.","Dialog berkurung <b>&lt;&lt;…&gt;&gt;</b> kini diterjemahkan, tidak lagi disangka kode game.","Kalimat yang ditolak satu model AI dicoba model lain, lalu Google/DeepL bila siap.","Kalimat yang kepanjangan dibungkus atau dipecah mengikuti lebar kotak dialog di lebih banyak engine."]},
+  {j:"QC dan Cek mutu",t:"Memeriksa hasil jadi lebih mudah:",l:["<b>QC terjemahan</b> bisa dijalankan ulang tanpa menerjemahkan dari awal.","Kalimat yang sudah dibetulkan langsung hilang dari daftar Cek mutu.","Hasil <b>Terjemahkan ulang</b> ditampilkan dulu dan bisa dikembalikan.","Model pengecek bisa diuji dan dipilih sendiri."]},
+  {j:"Asisten perbaikan",t:"Ikon tongkat ajaib yang mengambang:",l:["Memberi tahu bila ada tahap yang hasilnya mencurigakan, lengkap dengan sebabnya.","Bila game macet atau crash sesudah diterjemahkan, tombol <b>Game macet / crash</b> membaca catatannya dan mencoba memperbaiki."]},
+  {j:"Lebih ringan dan hemat kuota",t:"Untuk HP dan kuota AI:",l:["<b>Lanjutkan</b> tidak mengulang dari Ambil teks bila file game tidak berubah.","Permintaan AI yang sia-sia dikurangi, dan hitung mundur pulihnya kuota tampil di aplikasi.","Kecilkan ukuran punya mode <b>Cepat</b>, tombol <b>Cukup sampai sini</b>, dan pilihan menunggu HP dicas.","Pindah tab tidak lagi menunggu daftar game dimuat."]},
+  {j:"Tampilan dan folder",t:"Lebih rapi dipakai:",l:["Layar proses ringkas dengan cincin progres dan daftar langkah; Pengaturan dilipat per kelompok.","Menu bawah terlihat lagi di HP dengan WebView lama.","Game yang masih berserakan di folder kerja bisa dipindah ke <b>_game</b> lewat Pengaturan › Folder."]},
+  {j:"Unity, Unreal Engine, dan Godot: eksperimental",t:"Tiga engine ini kini diberi label Eksperimental:",l:["Pembacaan teksnya sudah jauh bertambah, tetapi kekurangannya masih banyak.","Sebagian kalimat bisa terlewat, dan sebagian game bisa gagal dijalankan.","Periksa hasilnya di editor dan coba mainkan dulu. File asli selalu dicadangkan, jadi bisa dipulihkan.","Kalau ada kendala, kirim lewat <b>Laporkan kendala</b> di Pengaturan."]}
 ];
 function bukaBaru(){
   let i=0;
@@ -1588,7 +1589,7 @@ function rBeranda(){
   const g=S.games,ada=S.info&&S.info.ada_key;
   const terakhir=ls("terakhir",""),gt=g.find(x=>x.folder===terakhir);
   const ket=x=>x.persen==null?(x.diekstrak?"Teks sudah diambil · lanjut terjemahkan":"Belum dimulai · mulai terjemahkan"):x.persen>=100?"Terjemahan selesai · periksa atau masukkan ke game":"Terjemahan "+x.persen+"% · lanjutkan";
-  $("bLanjut").innerHTML=gt?'<div class="judulb"><span>Lanjutkan</span></div><div class="kartu" style="padding:12px"><div class="hero"><span class="cv" style="width:72px;height:72px;font-size:28px;border-radius:14px" data-cv="'+esc(gt.folder)+'">'+cvHtml(gt)+'</span><span class="t"><b style="display:block;font-size:16px;overflow-wrap:anywhere">'+esc(gt.nama)+'</b><span class="mut kecil">'+esc(gt.mesin)+'</span>'+
+  $("bLanjut").innerHTML=gt?'<div class="judulb"><span>Lanjutkan</span></div><div class="kartu" style="padding:12px"><div class="hero"><span class="cv" style="width:72px;height:72px;font-size:28px;border-radius:14px" data-cv="'+esc(gt.folder)+'">'+cvHtml(gt)+'</span><span class="t"><b style="display:block;font-size:16px;overflow-wrap:anywhere">'+esc(gt.nama)+'</b><span class="mut kecil">'+esc(gt.mesin)+'</span>'+eksCip(gt)+
     (gt.persen!=null?'<div class="pb" style="margin:8px 0 2px"><i style="width:'+gt.persen+'%"></i></div>':'')+'<div class="mut kecil">'+esc(ket(gt))+'</div></span></div>'+
     '<button class="btn p lebar" id="lanjutG" style="margin-top:12px">'+ik("kilat",18)+'Lanjutkan</button></div>':"";
   if(gt){$("lanjutG").onclick=()=>bukaGame(gt.folder);muatSampul([gt])}
@@ -1647,7 +1648,7 @@ function rGame(){
   $("gApk").innerHTML=S.apks.length?'<div class="judulb"><span>APK belum dibuka</span></div>'+S.apks.map((a,i)=>'<button class="li" data-a="'+i+'"><span class="ikon hj">'+ik("android")+'</span><span class="t"><b>'+esc(a.nama)+'</b><span>'+esc(a.ukuran)+' · ketuk untuk membuka isinya</span></span>'+ik("kanan")+'</button>').join("")+'<div class="judulb"><span>Perpustakaan</span></div>':"";
   $("gApk").querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const a=S.apks[+b.getAttribute("data-a")];jalankan("apk",a.path,"Membuka "+a.nama)});
   $("gRak").classList.remove("stg");if(S.stgRak){void $("gRak").offsetWidth;$("gRak").classList.add("stg");S.stgRak=false}
-  $("gRak").innerHTML=g.map(x=>'<div class="gk" data-g="'+esc(x.folder)+'"><div class="cv'+(SAMPUL[x.folder]===undefined?' sk':'')+'" data-cv="'+esc(x.folder)+'">'+cvHtml(x)+'</div>'+
+  $("gRak").innerHTML=g.map(x=>'<div class="gk" data-g="'+esc(x.folder)+'"><div class="cv'+(SAMPUL[x.folder]===undefined?' sk':'')+'" data-cv="'+esc(x.folder)+'">'+cvHtml(x)+(x.eksperimental?'<span class="eksG">Eksperimental</span>':'')+'</div>'+
     (x.apk?'<span class="lencana kiri">APK</span>':'')+(x.persen!=null?'<span class="lencana">'+x.persen+'%</span>':'')+
     '<div class="nm">'+esc(x.nama)+'</div>'+(x.persen!=null?'<div class="pb"><i style="width:'+x.persen+'%"></i></div>':'')+'</div>').join("");
   if(!S.games.length) $("gRak").innerHTML=kosongHtml("lib","Belum ada game","Tambahkan game dari APK, ZIP, atau folder di HP. Bisa juga menyalin folder game ke:<br><code>"+esc(S.root)+"</code>",
@@ -1854,11 +1855,13 @@ const gfBoleh=(f,s)=>f&&(!f.tampil||f.tampil(s));
 function gfLi(f,s,utama){return '<button class="li'+(utama?' utamaL':'')+'" data-gf="'+f.id+'"><span class="ikon '+f.w+'">'+ik(f.ik)+'</span><span class="t"><b>'+esc(gfTeks(f,"n",s))+'</b><span>'+esc(gfTeks(f,"k",s))+'</span></span>'+ik("kanan")+'</button>'}
 function pasangGf(root,s){root.querySelectorAll("[data-gf]").forEach(b=>b.onclick=()=>{const f=gf(b.getAttribute("data-gf"));if(f) f.aksi(s,b)})}
 /** Menjalankan menu penerjemah untuk game ini (dengan pemeriksaan sebelum Inject / hapus). */
+/** Unity, Unreal Engine, dan Godot: dukungannya masih eksperimental (P.MESIN_EKSPERIMENTAL). */
+function eksCip(x){return x&&x.eksperimental?' <span class="chip am eks">Eksperimental</span>':""}
 /** Engine yang teksnya bercampur kode (Unity, Godot, GameMaker, Unreal, VN biner): sebelum Ambil teks / Terjemahkan /
  *  otomatis, beri tahu sekali per game bahwa hasilnya belum bisa sepenuhnya otomatis. -> true bila boleh lanjut. */
 async function peringatanSulit(s,p){
   if(!s||!s.perlu_cek||!["1","2","A"].includes(p)||ls("sulitOk:"+s.folder,false)) return true;
-  const ok=await tanya("Game "+(s.mesin||"ini")+" belum bisa diterjemahkan sepenuhnya otomatis.\n\n"+
+  const ok=await tanya((s.eksperimental?"Dukungan "+s.mesin+" masih EKSPERIMENTAL: kekurangannya masih banyak, dan sebagian game bisa gagal.\n\n":"Game "+(s.mesin||"ini")+" belum bisa diterjemahkan sepenuhnya otomatis.\n\n")+
     "Di engine ini kalimat tersimpan bercampur dengan kode game, jadi penyaringannya belum sempurna:\n"+
     "• sebagian kalimat bisa terlewat, atau kode game ikut terambil\n"+
     "• periksa hasilnya di editor teks (baris bertanda dan bagian Dilewati) sebelum memasukkan ke game\n"+
@@ -1984,10 +1987,11 @@ function rRuangGame(s){
     if(f.length) h+='</div>';
   }else if(tab==="kerja"){
     h+='<div class="kartu"><div class="hero"><div class="cv" data-cv="'+esc(s.folder)+'">'+cvHtml(g)+'</div><div class="t">'+
-      '<div class="mut kecil">Engine terdeteksi</div><b style="font-size:17px;color:var(--ac)">'+esc(s.mesin)+'</b><div>'+(s.apk?'<span class="chip ok">dari APK</span>':'')+(s.diinject?'<span class="chip ok">sudah dimasukkan</span>':s.diekstrak?'<span class="chip">teks sudah diambil</span>':'<span class="chip am">belum dimulai</span>')+(s.ada_pengganti?'<span class="chip">ada gambar pengganti</span>':'')+'</div>'+
+      '<div class="mut kecil">Engine terdeteksi</div><b style="font-size:17px;color:var(--ac)">'+esc(s.mesin)+'</b><div>'+eksCip(s)+(s.apk?'<span class="chip ok">dari APK</span>':'')+(s.diinject?'<span class="chip ok">sudah dimasukkan</span>':s.diekstrak?'<span class="chip">teks sudah diambil</span>':'<span class="chip am">belum dimulai</span>')+(s.ada_pengganti?'<span class="chip">ada gambar pengganti</span>':'')+'</div>'+
       '</div></div>'+alurHtml(s)+
       (s.persen!=null&&s.persen<100?'<div class="pb" style="height:6px;margin-top:10px"><i style="width:'+s.persen+'%"></i></div>':'')+
       alurTombolHtml(s)+
+      (s.eksperimental?'<div class="pesan am" style="margin:12px 0 0"><b>Dukungan '+esc(s.mesin)+' masih eksperimental</b><br>Sebagian kalimat bisa terlewat dan sebagian game bisa gagal dijalankan sesudah diterjemahkan. Periksa hasilnya di editor dan coba mainkan dulu.</div>':'')+
       (s.periksa?'<div class="pesan am" style="margin:12px 0 0">AI meninggalkan catatan mutu. Buka editor, pilih tampilan <b>👀 Perlu dicek</b>.</div>':'')+'</div>';
     h+=perhatian;
     const saran=saranGame(s).map(gf).filter(f=>gfBoleh(f,s)).slice(0,3);

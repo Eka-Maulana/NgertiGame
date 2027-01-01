@@ -511,6 +511,8 @@ NAMA_MESIN = {"TYRANO": "TyranoScript", "MV": "RPG Maker MV", "MZ": "RPG Maker M
               "ITUFURU": "Itufuru", "ENTIS": "EntisGLS/Cotopha", "NEXAS": "NeXAS", "HEXENHAUS": "HexenHaus",
               "TWINE": "Twine (SugarCube/Harlowe)", "RM2K": "RPG Maker 2000/2003", "WOLF": "Wolf RPG Editor",
               "UNREAL": "Unreal Engine", "GAMEMAKER": "GameMaker", "LOVE": "LÖVE (Love2D)"}
+# dukungan masih banyak kurangnya: aplikasi memberi label "Eksperimental" di daftar game, layar game, dan sebelum mulai
+MESIN_EKSPERIMENTAL = {"UNITY", "UNREAL", "GODOT"}
 
 
 def tampil_panduan(pr=None):
