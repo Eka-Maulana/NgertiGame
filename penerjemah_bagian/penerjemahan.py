@@ -2124,13 +2124,7 @@ def terjemah(pr, paksa=None, alasan=None):
         try:
             r_cek = cek_kualitas(pr)  # proses 2: cek berbukti per bab, hanya baris yang salah diterjemahkan ulang
             if not BERHENTI.is_set():
-                belum = (r_cek or {}).get("belum") or 0
-                if belum:                 # kuota pengecek habis / tidak ada pengecek: belum selesai, jangan tampil 'selesai'
-                    alur_tandai(pr, "cek", "tunda", f"{belum} baris belum dicek" + (
-                        " · menunggu kuota pulih" if (r_cek or {}).get("habis") or not (r_cek or {}).get("pesan")
-                        else f" · {(r_cek or {}).get('pesan')}"))
-                else:
-                    alur_tandai(pr, "cek", "ok")
+                alur_hasil_cek(pr, r_cek)
         except KeyboardInterrupt:
             raise
         except Exception as ex:

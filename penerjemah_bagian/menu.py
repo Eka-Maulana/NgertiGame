@@ -392,6 +392,16 @@ def alur_tandai(pr, kunci, st, ket=""):
         catat_galat_diam()
 
 
+def alur_hasil_cek(pr, r):
+    """Catat hasil QC / Cek kualitas ke kartu tahap (r = kembalian cek_kualitas). Dipakai Jalankan semua dan menu QC."""
+    belum = (r or {}).get("belum") or 0
+    if belum:                                   # kuota pengecek habis / tidak ada pengecek: belum selesai, jangan tampil 'selesai'
+        alur_tandai(pr, "cek", "tunda", f"{belum} baris belum dicek" + (
+            " · menunggu kuota pulih" if r.get("habis") or not r.get("pesan") else f" · {r.get('pesan')}"))
+    else:
+        alur_tandai(pr, "cek", "ok")
+
+
 def jalankan_semua(pr, tanya_kemas=True):
     t0 = time.time()
     apk = dari_apk(pr)

@@ -1721,7 +1721,14 @@ def jalankan_qc(pr, ulang=False):
     except Exception as ex:
         n_t = 0
         print(f"  [QC] penolakan AI dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
-    hasil = cek_kualitas(pr, paksa_ulang=ulang)
+    alur_tandai(pr, "cek", "jalan")               # kartu tahap di layar game ikut bergerak saat QC dijalankan sendiri
+    try:
+        hasil = cek_kualitas(pr, paksa_ulang=ulang)
+    except Exception as ex:
+        alur_tandai(pr, "cek", "gagal", ex.__class__.__name__)
+        raise
+    if not BERHENTI.is_set():                     # dihentikan: tetap tercatat 'jalan', tampil sebagai terhenti
+        alur_hasil_cek(pr, hasil)
     if n_t and isinstance(hasil, dict):
         hasil = dict(hasil, penolakan=n_t)
     if SET.get("qc_persingkat", True) and not BERHENTI.is_set():

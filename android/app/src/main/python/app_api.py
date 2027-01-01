@@ -636,6 +636,11 @@ def _alur_aman(pr, folder, persen):
 _ST_TERHENTI = {"pilihan:A", "pilihan:2"}
 
 
+# proses yang dijalankan sendiri (bukan Jalankan semua) -> tahap yang ditandai 'sedang berjalan' di layar game
+_TAHAP_PILIHAN = {"pilihan:1": "ekstrak", "pilihan:2": "terjemah", "pilihan:3": "inject", "pilihan:K": "apk",
+                  "pilihan:Q": "cek", "pilihan:P": "poles"}
+
+
 def _alur(pr, folder, persen):
     """Tahap 'Jalankan semua' untuk layar game: tiap tahap selesai/sedang/terhenti/dilewati/belum, tahap tempat tombol
     Lanjutkan mulai, dan sebab berhentinya. Poles opsional (tidak ikut Jalankan semua) ditampilkan terpisah."""
@@ -648,6 +653,14 @@ def _alur(pr, folder, persen):
     h = _tl_hitung(folder) if diekstrak else None
     sisa = (h[1] - h[0]) if h else 0
     aktif = rec.get("_aktif")
+    kini, ket_kini = None, ""                     # tahap yang sedang berjalan sekarang + kemajuannya
+    if jalan_kini:
+        kini = _TAHAP_PILIHAN.get(e.get("kunci"))
+        if kini in (None, "terjemah") and (rec.get(aktif) or {}).get("st") == "jalan":
+            kini = aktif                          # Jalankan semua / Terjemahkan: tahapnya dicatat prosesnya sendiri
+        pg = K.progres or {}
+        if pg.get("total"):
+            ket_kini = f"{pg.get('judul') or ''} {_angka(pg.get('teks') or 0)}/{_angka(pg['total'])}".strip()
     out = []
     for k, nama in P.ALUR:
         if k == "apk" and not P.dari_apk(pr):
@@ -664,7 +677,7 @@ def _alur(pr, folder, persen):
             elif persen:
                 st, ket = "sebagian", f"{persen}%" + (f" · {_angka(sisa)} baris belum" if sisa else "")
         elif k == "cek":
-            if cek_mati:
+            if cek_mati and r.get("st") not in ("ok", "gagal", "tunda"):      # QC yang dijalankan sendiri tetap tercatat
                 st, ket = "lewat", f"dilewati (mode {P.NAMA_MODE_TL.get(mode, mode)})"
             elif r.get("st") in ("ok", "gagal", "lewat"):
                 st = r["st"]
@@ -678,7 +691,9 @@ def _alur(pr, folder, persen):
             st = r.get("st") if r.get("st") in ("ok", "gagal") else st
         if st == "gagal" and not ket:
             ket = r.get("ket") or "ada masalah"
-        if aktif == k and r.get("st") == "jalan" and st not in ("lewat", "terhenti"):
+        if kini == k:
+            st, ket = "jalan", "sedang berjalan" + (f" · {ket_kini}" if ket_kini else "")
+        elif aktif == k and r.get("st") == "jalan" and st not in ("lewat", "terhenti"):
             st = "jalan" if jalan_kini else "terhenti"
         out.append({"kunci": k, "nama": nama, "st": st, "ket": ket})
     # sebab & posisi berhenti dari catatan proses terhenti (Jalankan semua / Terjemahkan)
@@ -722,6 +737,8 @@ def _alur(pr, folder, persen):
         ph = _poles_hitung(folder) if diekstrak else None
         if ph and ph[1]:
             pol = {"selesai": ph[0], "total": ph[1]}
+        if kini == "poles":
+            pol = dict(pol or {"selesai": 0, "total": 0}, jalan=True, ket="sedang berjalan" + (f" · {ket_kini}" if ket_kini else ""))
     except Exception:
         pass
     return {"tahap": out, "lanjut": lanjut, "berhenti": berhenti, "poles": pol, "berjalan": jalan_kini}
@@ -1629,6 +1646,11 @@ def pesan_akhir():
     if a.get("kosong"):
         return {"jenis": "catatan", "atas": f"Selesai dengan catatan: {judul}",
                 "bawah": f"{a['kosong']} teks belum diterjemahkan. Jalankan lagi untuk melanjutkan."}
+    if th and th.get("kunci") == "pilihan:P":                     # dulu tertulis 'Selesai' walau baru sebagian dipoles
+        h = _poles_hitung(th["folder"]) or (0, 0)
+        return {"jenis": "kuota" if "kuota" in th["sebab"] else "catatan", "atas": f"Belum selesai: {judul}",
+                "bawah": f"{_angka(h[0])} dari {_angka(h[1])} baris sudah dipoles ({th['sebab']}). Buka aplikasi lalu tekan "
+                         "Lanjutkan; yang sudah dipoles tidak diulang."}
     if ak and ak.get("status") == "diperbaiki":
         return {"jenis": "ok", "atas": f"Selesai ✓ {judul}", "bawah": f"{ak.get('judul', '')}: {ak.get('ringkas', '')}"[:220]}
     return {"jenis": "ok", "atas": f"Selesai ✓ {judul}", "bawah": "Ketuk untuk melihat hasilnya."}
@@ -1810,6 +1832,14 @@ def _poles_hitung(folder):
     return None
 
 
+def _poles_sebab(folder):
+    """Kenapa Poles terakhir belum tuntas (dicatat poles.py), atau ''."""
+    try:
+        return str((P.baca_json(P._file_poles(P.Proyek(folder))) or {}).get("henti") or "")
+    except Exception:
+        return ""
+
+
 def _tl_hitung(folder):
     try:
         d = P.deteksi_game(folder)
@@ -1855,7 +1885,7 @@ def _rekam_akhir():
         elif e["kunci"] == "pilihan:P":
             h = _poles_hitung(e["folder"])
             if h and h[0] < h[1]:
-                sebab = "belum semua baris dipoles"
+                sebab = _poles_sebab(e["folder"]) or "belum semua baris dipoles"
     d = _baca_terhenti()
     per = d.setdefault(e["folder"], {})
     if not sebab:

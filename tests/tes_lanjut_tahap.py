@@ -136,4 +136,105 @@ with contextlib.redirect_stdout(io.StringIO()):
     P.terjemahkan_istilah_kosong(pr, P.pola_engine(pr))
 assert P.istilah_belum_dicoba(pr) == ["盾"], P.istilah_belum_dicoba(pr)      # kuota habis bukan 'sudah dicoba'
 ok("istilah: yang sudah dijawab AI tidak dikirim lagi tiap Lanjutkan; yang gagal karena kuota tetap dicoba")
+# 6) Poles dan QC yang dijalankan sendiri (tab Periksa) terlihat di kartu tahap layar game: sedang berjalan, lalu selesai
+import re, threading
+gp = os.path.join(R, "KagPoles")
+os.makedirs(gp, exist_ok=True)
+open(os.path.join(gp, "krkr.exe"), "wb").write(b"MZ")
+P.xp3_tulis(os.path.join(gp, "data.xp3"), {"scenario/first.ks": b"\xff\xfe" + "\r\n".join(
+    f"これは{i}番目の台詞です。[p]" for i in range(130)).encode("utf-16-le")})
+prp = A._pr(gp)
+with contextlib.redirect_stdout(io.StringIO()):
+    P.aksi_ekstrak(prp)
+dp = P.muat_entries(prp)
+for e_ in dp["entries"]:
+    e_["translation"] = "Ini kalimat ke-" + re.search(r"(\d+)", e_["original"]).group(1) + " ya.[p]"
+P.simpan_teks(prp, dp)
+buka, asli_p = threading.Event(), (P.panggil_ai, P.cek_kualitas, P.jumlah_pekerja, P.Kolam, P.SET.get("cek_kualitas"))
+n_ai = []
+
+
+class _KolamTiruan:
+    kombinasi, mati, key_mati = [{"id": "T:x", "prov": "gemini", "key": "k", "model": "gemini-2.5-flash", "prio": 0}], set(), set()
+
+    def bangun(self, *a, **k):
+        pass
+
+
+def ai_lambat(prompt, *a, **k):
+    n_ai.append(1)
+    if len(n_ai) > 1:
+        buka.wait(20)
+    return json.dumps({"perbaikan": []}), "TES", "OK"
+
+
+def tunggu(syarat, d=15):
+    t = time.time()
+    while not syarat() and time.time() - t < d:
+        time.sleep(.02)
+    assert syarat(), "".join(map(str, A.K.keluaran))[-600:]
+
+
+def kartu():
+    al = A.status(gp)["alur"]
+    return al, {x["kunci"]: x for x in al["tahap"]}
+
+
+P.panggil_ai, P.jumlah_pekerja, P.Kolam = ai_lambat, lambda *a, **k: 1, _KolamTiruan
+try:
+    al, _ = kartu()
+    assert al["poles"] is None and not al["berjalan"], al
+    A.mulai("pilihan", [gp, "P"], "Poles terjemahan")
+    tunggu(lambda: (A.K.progres or {}).get("teks"))
+    al, st = kartu()
+    assert al["berjalan"] and al["poles"].get("jalan") and "/130" in al["poles"]["ket"] and al["poles"]["total"] == 130, al["poles"]
+    assert all(x["st"] != "jalan" for x in al["tahap"]), al["tahap"]           # hanya Poles yang berjalan
+    buka.set()
+    tunggu(lambda: A.K.selesai)
+    A.K.diambil.set()
+    al, _ = kartu()
+    assert al["poles"] == {"selesai": 130, "total": 130}, al["poles"]
+    # model yang layak tidak ada lagi: Poles berhenti dengan sebabnya (bukan 'Selesai'), bisa dilanjutkan
+    dp = P.muat_entries(prp)
+    for e_ in dp["entries"][:40]:
+        e_["translation"] = e_["translation"].replace("Ini kalimat", "Itu kalimat")
+    P.simpan_teks(prp, dp)
+    n_ai.clear()
+    P.SET["pengecek_kecuali"] = ["gemini:gemini-2.5-flash"]
+    A.mulai("pilihan", [gp, "P"], "Poles terjemahan")
+    t_ = time.time()
+    while not A.K.selesai and time.time() - t_ < 15:
+        if A.K.tanya:
+            A.jawab("1")
+        time.sleep(.05)
+    o = "".join(map(str, A.K.keluaran))
+    assert A.K.selesai and not n_ai and "tidak ada model AI yang layak" in o and "gemini-2.5-flash (dikecualikan)" in o, o[-900:]
+    ak = A.pesan_akhir()
+    assert ak["atas"].startswith("Belum selesai") and "90 dari 130" in ak["bawah"], ak
+    assert A.terhenti(gp)[0]["sebab"] == "tidak ada model AI yang layak", A.terhenti(gp)
+    A.K.diambil.set()
+    P.SET["pengecek_kecuali"] = []
+    A.mulai("lanjut", [gp, "pilihan:P"], "Poles terjemahan")
+    tunggu(lambda: A.K.selesai)
+    A.K.diambil.set()
+    assert n_ai and A._poles_hitung(gp) == (130, 130) and not A.terhenti(gp) and A._poles_sebab(gp) == "", A.terhenti(gp)
+    for mode_cek, hasil_qc, harap in (("otomatis", {"belum": 0}, "ok"), ("mati", {"belum": 0}, "ok"), ("otomatis", {"belum": 7, "habis": True}, "terhenti")):
+        buka.clear()
+        P.SET["cek_kualitas"] = mode_cek
+        P.cek_kualitas = lambda pr, paksa_ulang=False, h=hasil_qc: (buka.wait(20), h)[1]
+        A.mulai("pilihan", [gp, "Q"], "QC terjemahan")
+        tunggu(lambda: (P.baca_alur(prp).get("cek") or {}).get("st") == "jalan")
+        al, st = kartu()
+        assert st["cek"]["st"] == "jalan" and "sedang berjalan" in st["cek"]["ket"] and not al["poles"].get("jalan"), st["cek"]
+        buka.set()
+        tunggu(lambda: A.K.selesai)
+        A.K.diambil.set()
+        _, st = kartu()
+        assert st["cek"]["st"] == harap, (mode_cek, hasil_qc, st["cek"], "".join(map(str, A.K.keluaran))[-600:])
+finally:
+    buka.set()
+    P.panggil_ai, P.cek_kualitas, P.jumlah_pekerja, P.Kolam, P.SET["cek_kualitas"] = asli_p
+W_ = open(os.path.join(AKAR, "android", "app", "src", "main", "assets", "web", "index.html"), encoding="utf-8").read()
+assert "function alurLangsung" in W_ and "alurLangsung(r);" in W_ and "p.jalan" in W_
+ok("Poles & QC yang dijalankan sendiri terlihat di kartu tahap: sedang berjalan dengan angkanya, lalu selesai / terhenti")
 print("LULUS tes_lanjut_tahap")

@@ -280,14 +280,8 @@ def _muat_status_poles(pr, es, ids, sumber_tujuan):
 MODE_LANJUT = [False]     # True saat dijalankan dari tombol Lanjutkan di aplikasi: menu lanjut/ulang tidak ditanyakan
 
 
-def urut_model_poles(pr, kolam):
-    """Urutan model untuk Poles, terbaik dulu. -> [(pid, skor, asal)]
-    1. Model yang punya skor bab uji game ini (masih berlaku, lolos minimal): skor tertinggi dulu. Bab uji menanam
-       kesalahan di baris game ini lalu menghitung berapa yang tertangkap, jadi paling cocok untuk Poles.
-    2. Model lain menurut tabel mutu (lintas penyedia, bukan penyedia utama dulu).
-    3. Model yang skor bab ujinya rendah paling belakang. Semua model tetap jadi cadangan bila yang di depan habis."""
-    if kolam is None or not kolam.kombinasi:
-        return []
+def _skor_uji_berlaku(pr):
+    """{pid: skor} bab uji game ini yang masih berlaku (UJI_BERLAKU)."""
     uji, kini = {}, time.time()
     try:
         if os.path.exists(_file_uji(pr)):
@@ -295,18 +289,40 @@ def urut_model_poles(pr, kolam):
                 if isinstance(v, dict) and kini - float(v.get("waktu", 0) or 0) < UJI_BERLAKU and v.get("skor") is not None:
                     uji[pid] = int(v["skor"])
     except (OSError, ValueError, TypeError):
-        uji = {}
+        return {}
+    return uji
+
+
+def larangan_poles(pr):
+    """Model yang tidak pernah dipakai Poles -> {pid: sebab}: dikecualikan pengguna di tabel peringkat, atau skor bab
+    ujinya di game ini di bawah CEK_SKOR_MIN. Poles lebih baik menunggu kuota daripada memakai model lemah: baris yang
+    sudah diterjemahkan dengan baik bisa menjadi lebih buruk."""
+    out = {pid: f"skor uji {n}" for pid, n in _skor_uji_berlaku(pr).items() if n < CEK_SKOR_MIN}
+    out.update((pid, "dikecualikan") for pid in pengecek_kecuali())
+    return out
+
+
+def urut_model_poles(pr, kolam):
+    """Urutan model untuk Poles, terbaik dulu. -> [(pid, skor, asal)]
+    1. Model yang punya skor bab uji game ini (masih berlaku, lolos minimal): skor tertinggi dulu. Bab uji menanam
+       kesalahan di baris game ini lalu menghitung berapa yang tertangkap, jadi paling cocok untuk Poles.
+    2. Model lain menurut tabel mutu (lintas penyedia, bukan penyedia utama dulu).
+    Model di larangan_poles (dikecualikan / skor bab uji rendah) tidak ikut, juga tidak sebagai cadangan."""
+    if kolam is None or not kolam.kombinasi:
+        return []
+    uji, larang = _skor_uji_berlaku(pr), larangan_poles(pr)
     awal = {}
     for c in kolam.kombinasi:
         if c["id"] in kolam.mati or c["key"] in kolam.key_mati:
             continue
         pid = f"{c['prov']}:{c['model']}"
+        if pid in larang:
+            continue
         awal[pid] = min(awal.get(pid, c.get("prio", 0)), c.get("prio", 0))
 
     def kunci(pid):
         if pid in uji:
-            lolos = uji[pid] >= CEK_SKOR_MIN
-            return (0 if lolos else 2, -uji[pid], awal[pid])
+            return (0, -uji[pid], awal[pid])
         return (1, -skor_tabel(pid.split(":", 1)[1]), awal[pid])
     return [(pid, uji.get(pid, skor_tabel(pid.split(":", 1)[1])), "bab uji" if pid in uji else "tabel")
             for pid in sorted(awal, key=kunci)]
@@ -349,6 +365,17 @@ def poles_terjemahan(pr, paksa_ulang=False):
     st = _muat_status_poles(pr, es, ids, sumber_tujuan)
     sudah = lambda i: st["baris"].get(_kunci_baris(es[i])) == _sidik_baris(baris_dipoles(es[i], sumber_tujuan))
     n_sudah = sum(1 for i in ids if sudah(i))
+
+    def catat_total():
+        """Jumlah baris untuk layar game, dicatat sebelum hasil pertama datang supaya kemajuannya langsung terlihat."""
+        if (st.get("total"), st.get("sudah")) != (len(ids), n_sudah):
+            st["total"], st["sudah"] = len(ids), n_sudah
+            try:
+                simpan_json(_file_poles(pr), st)
+            except OSError:
+                pass
+    if n_sudah:
+        catat_total()
     if paksa_ulang:
         st["baris"], n_sudah = {}, 0
     elif n_sudah:
@@ -407,11 +434,27 @@ def poles_terjemahan(pr, paksa_ulang=False):
             KOLAM.bangun()
     kol = KOLAM
     urutan = urut_model_poles(pr, kol)
+    larang = larangan_poles(pr)
+    lewat = sorted({pid for c in (kol.kombinasi if kol else ()) for pid in (f"{c['prov']}:{c['model']}",) if pid in larang})
+    if lewat:
+        print("Tidak dipakai untuk Poles: " + ", ".join(f"{pid.split(':', 1)[1]} ({larang[pid]})" for pid in lewat[:6])
+              + (f", dan {len(lewat) - 6} model lain" if len(lewat) > 6 else "") + ".")
+    st.pop("henti", None)
+    if lewat and not urutan:
+        st["henti"] = "tidak ada model AI yang layak"
+        st["total"], st["sudah"] = len(ids), n_sudah
+        simpan_json(_file_poles(pr), st)
+        print("[!] Poles belum dijalankan: tidak ada model AI yang layak saat ini. Model lain habis kuota, dikecualikan, atau "
+              f"skor ujinya di bawah {CEK_SKOR_MIN}. Lanjutkan setelah kuota pulih, tambah key di Pengaturan, atau buka "
+              "Periksa > Peringkat AI pengecek untuk memakai lagi model yang dikecualikan.")
+        return {"potongan": len(todo), "dipoles": 0, "gagal": len(todo), "sudah": n_sudah, "total": len(ids)}
     prio_lama = pasang_urutan_poles(kol, urutan) if urutan else None
     if urutan:
         print("Model Poles, terbaik dulu: " + ", ".join(
             f"{pid.split(':', 1)[1]} ({'skor bab uji' if a == 'bab uji' else 'tabel mutu'} {sk})"
             for pid, sk, a in urutan[:4]) + (f", lalu {len(urutan) - 4} model cadangan" if len(urutan) > 4 else ""))
+    if not st.get("total"):
+        catat_total()
     try:
         return _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujuan, ada_asli)
     finally:
@@ -476,6 +519,8 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
             st["baris"][_kunci_baris(es[i])] = _sidik_baris(baris_dipoles(es[i], sumber_tujuan))
         simpan_t[1] = True
 
+    lemah = set(larangan_poles(pr))
+
     def kerja(pot):
         lama = {i: baris_dipoles(es[i], sumber_tujuan) for i in pot}
         baris = [(i, (es[i].get("pembicara") or "").strip(), _bersih(es[i]["original"], pola) if ada_asli else "",
@@ -483,7 +528,7 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         saran = {i: str(es[i]["cek_saran"])[:140] for i in pot if es[i].get("cek_saran") and ada_asli
                  and not str(es[i]["cek_saran"]).startswith("terjemahan ulang membuang")}
         teks, _label, s = panggil_ai(prompt_poles(baris, ada_asli, ist, cerita, saran, nama_p), sistem_poles(ada_asli), suhu=0.2,
-                                     baris=len(pot), skema=SKEMA_POLES)
+                                     baris=len(pot), skema=SKEMA_POLES, hindari=lemah | pengecek_kecuali())
         if s != "OK":
             return pot, None, s
         return pot, saring_poles(urai_temuan(teks), lama, pola, {i: es[i].get("original", "") for i in pot},
@@ -536,11 +581,15 @@ def _poles_jalan(pr, data, es, ids, st, sudah, n_sudah, todo, pola, sumber_tujua
         simpan_t[1] = True
         simpan(paksa=True)
     total_sudah = sum(1 for i in ids if sudah(i))
+    if gagal and not BERHENTI.is_set():
+        st["henti"] = "kuota AI yang layak habis atau dibatasi"
+        simpan_t[1] = True
+        simpan(paksa=True)
     if n_tolak:
         print(f"[Info] {n_tolak} baris dilewati karena AI menolak memoles isinya; terjemahannya tetap dipakai.")
     if gagal:
-        print(f"[!] {gagal} dari {len(todo)} permintaan Poles tidak mendapat balasan: semua model AI sedang habis kuota "
-              "atau dibatasi. Jalankan Cek AI untuk melihat model yang siap, lalu coba lagi nanti; bagian yang sudah "
+        print(f"[!] {gagal} dari {len(todo)} permintaan Poles tidak mendapat balasan: semua model AI yang layak sedang "
+              "habis kuota atau dibatasi. Tekan Lanjutkan setelah kuota pulih (model siap: Cek AI); bagian yang sudah "
               "selesai tidak diulang.")
     print(f"Selesai: {n_dipoles} baris dipoles" + (" (" + ", ".join(f"{n} {JENIS_POLES[j]}" for j, n in per_jenis.most_common())
                                                  + ")" if n_dipoles else "") + ".")

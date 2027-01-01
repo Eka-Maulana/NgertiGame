@@ -469,10 +469,11 @@ class Kolam:
                 if x["prov"] == c["prov"]:
                     self.cooldown[x["id"]] = max(self.cooldown.get(x["id"], 0), t)
 
-    def semua_macet(self, hanya=None):
-        """True bila setiap penyedia yang masih hidup sedang macet (gagal beruntun): menunggu lama tidak ada gunanya."""
+    def semua_macet(self, hanya=None, kecuali=()):
+        """True bila setiap penyedia yang masih hidup sedang macet (gagal beruntun): menunggu lama tidak ada gunanya.
+        kecuali = model ("prov:model") yang memang tidak boleh dipakai pemanggil."""
         prov = {c["prov"] for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati
-                and (hanya is None or f"{c['prov']}:{c['model']}" in hanya)}
+                and (hanya is None or f"{c['prov']}:{c['model']}" in hanya) and f"{c['prov']}:{c['model']}" not in kecuali}
         return bool(prov) and all(self.prov_macet(p) for p in prov)
 
     @staticmethod
@@ -1489,7 +1490,8 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         if tandai_potong and os.environ.get("PENERJEMAH_TES_POTONG") and t.count("\n") >= 2:
             t = t[:t.rfind("\n") + 6] + POTONG       # uji: baris terakhir setengah jadi
         return t, "TES", "OK"
-    hindari = set(hindari or ())
+    larang = frozenset(hindari or ())
+    hindari = set(larang)
     blok, percobaan, mulai_tunggu = False, 0, None
     gagal_beruntun, mulai_panggil, putus = 0, time.time(), 0
     henti = BERHENTI
@@ -1524,12 +1526,12 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         dulu.clear()
         dulu.update(suka)
         return baris > 1 and len(ditolak) >= MAKS_TOLAK_BATCH
-    macet_awal = hasattr(kolam, "semua_macet") and kolam.semua_macet()
+    macet_awal = hasattr(kolam, "semua_macet") and kolam.semua_macet(None, larang)
 
     def percuma():
         """Semua penyedia gagal beruntun tanpa satu pun berhasil: berhenti, jangan sampai 40 permintaan."""
         return (hanya is None and gagal_server >= (5 if macet_awal else 12) and hasattr(kolam, "semua_macet")
-                and kolam.semua_macet())
+                and kolam.semua_macet(None, larang))
     tok_masuk = taksir_token_kirim(prompt, sistem)
     tok_taksir = tok_masuk + max(150, int(tok_masuk * 0.4))
     while percobaan < 40:
@@ -1552,7 +1554,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
             maks = SET.get("maks_tunggu", 1200)
             if hanya is not None and gagal_server and tunggu > 30:
                 return None, None, ("BLOK" if blok else "HABIS")   # model itu sedang diistirahatkan lama: pakai pengecek lain
-            if hasattr(kolam, "semua_macet") and kolam.semua_macet(hanya):
+            if hasattr(kolam, "semua_macet") and kolam.semua_macet(hanya, larang):
                 maks = min(maks, SET.get("maks_tunggu_macet", 180))   # semua penyedia terus gagal: jangan menunggu 20 menit
             if time.time() - mulai_tunggu > maks:
                 return None, None, ("BLOK" if blok else "HABIS")

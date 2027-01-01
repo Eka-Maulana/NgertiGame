@@ -1910,9 +1910,9 @@ function alurHtml(s){
   a.tahap.forEach(x=>{no++;
     const ket=x.st==="terhenti"?"terhenti di sini"+(x.ket?" · "+x.ket:""):(x.ket||ALUR_KET[x.st]||"");
     h+='<button class="ar '+x.st+'" data-gf="'+(ALUR_GF[x.kunci]||"A")+'"><span class="bul">'+(ALUR_IK[x.st]||no)+'</span><span class="t"><b>'+esc(x.nama)+'</b><span>'+esc(ket)+'</span></span></button>';
-    if(x.kunci==="cek"){const p=a.poles;
-      h+='<button class="ar ops'+(p&&p.selesai>=p.total?" ok":"")+'" data-gf="P"><span class="bul">'+(p&&p.selesai>=p.total?"✓":"＋")+'</span><span class="t"><b>Poles (opsional)</b><span>'+
-        (p?(p.selesai>=p.total?"selesai":esc(p.selesai.toLocaleString("id")+" dari "+p.total.toLocaleString("id")+" baris dipoles")):"tidak ikut otomatis · ketuk untuk menjalankan")+'</span></span></button>'}
+    if(x.kunci==="cek"){const p=a.poles,pj=p&&p.jalan,pk=p&&!pj&&p.selesai>=p.total;
+      h+='<button class="ar ops'+(pj?" jalan":pk?" ok":"")+'" data-gf="P"><span class="bul">'+(pj?ALUR_IK.jalan:pk?"✓":"＋")+'</span><span class="t"><b>Poles (opsional)</b><span>'+
+        (pj?esc(p.ket):p?(pk?"selesai":esc(p.selesai.toLocaleString("id")+" dari "+p.total.toLocaleString("id")+" baris dipoles")):"tidak ikut otomatis · ketuk untuk menjalankan")+'</span></span></button>'}
   });
   h+='</div>';
   if(a.berhenti) h+='<div class="bhn">⚠ Terhenti '+esc(a.berhenti.waktu)+(a.berhenti.sebab?' · '+esc(a.berhenti.sebab):'')+'</div>';
@@ -1938,7 +1938,7 @@ function peringkatHtml(d){
       '<div class="pgA"><span>Skor uji <b>'+(b.uji==null?'–':b.uji)+'</b></span><span>Perkiraan <b>'+b.mutu+'</b></span><span>Sisa hari ini <b>'+(b.peran==="habis"?'0':'±'+Number(b.jatah).toLocaleString("id"))+'</b></span></div>'+
       '<div class="pgK">'+(bisaUji(b)?'<button class="btn kecil" data-uji="'+esc(b.pid)+'">'+(b.peran==="tidak tersedia"?'Uji lagi':'Uji')+'</button>':'')+
       (b.tambah?tb('Keluarkan dari QC','biasa'):bisaTambah(b)?tb('Tambahkan ke QC','tambah'):'')+tb(kc?'Pakai lagi':'Kecualikan',kc?'biasa':'kecualikan')+'</div></div></div>'});
-  return h+'</div><div class="mut kecil" style="margin-top:8px">Tambahkan ke QC: model ikut daftar walau skornya di bawah ambang (minimal 40); urutannya diatur aplikasi menurut skor, jadi model yang skornya rendah hanya dipakai bila yang lebih bagus tidak bisa atau kuotanya kurang. Kalau belum diuji, diuji saat cek dimulai. Kecualikan: model tidak pernah dipakai untuk cek kualitas. Uji: skor sungguhan dari dialog game ini (1 permintaan, berlaku 3 hari); model yang belum diuji tidak dipakai.</div>'+
+  return h+'</div><div class="mut kecil" style="margin-top:8px">Tambahkan ke QC: model ikut daftar walau skornya di bawah ambang (minimal 40); urutannya diatur aplikasi menurut skor, jadi model yang skornya rendah hanya dipakai bila yang lebih bagus tidak bisa atau kuotanya kurang. Kalau belum diuji, diuji saat cek dimulai. Kecualikan: model tidak pernah dipakai untuk cek kualitas dan Poles. Uji: skor sungguhan dari dialog game ini (1 permintaan, berlaku 3 hari); model yang belum diuji tidak dipakai.</div>'+
     (n?'<button class="btn lebar" data-ujis="1" style="margin-top:12px">Uji semua yang belum ('+n+' model, ±'+n+' permintaan)</button>':'')+'<button class="btn lebar" data-pks="1" style="margin-top:12px">Susun ulang sekarang</button>';
 }
 /** Uji model pengecek (1 permintaan per model) sebagai proses biasa: tetap jalan di latar, ada di notifikasi, bisa diantre. */
@@ -3192,11 +3192,20 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden) tarikSege
 let tSentuh=Date.now();
 ["pointerdown","touchstart","keydown"].forEach(t=>document.addEventListener(t,()=>{tSentuh=Date.now();if(document.body) document.body.classList.remove("hening")},{passive:true,capture:true}));
 function aturHening(){document.body.classList.toggle("hening",jalan&&Date.now()-tSentuh>20000)}
+/** Kartu tahap di layar game ikut bergerak: angkanya tiap tanya status, kartunya digambar ulang saat tahapnya berganti. */
+function alurLangsung(r){
+  const s=S.st,p=r.progres,k=[r.id,r.tahap||"",p?p.judul:""].join("|");
+  if(r.selesai||layarAktif()!=="sGame"||!s||s.folder!==S.game||!s.alur||!s.alur.berjalan){S.alurK=k;return}
+  if(k!==S.alurK&&Date.now()-(S.alurT||0)>4000){S.alurK=k;S.alurT=Date.now();gambarTetap("gfCari",()=>rRuangGame());return}
+  const el=p&&p.total&&document.querySelector("#wgIsi .ar.jalan .t span");if(!el) return;
+  const t="sedang berjalan · "+p.judul+" "+Number(p.teks||0).toLocaleString("id")+"/"+Number(p.total).toLocaleString("id");
+  if(el.textContent!==t) el.textContent=t;
+}
 function tarik(){
   let r;aturHening();
   try{r=oct("ambil")}catch(e){tambahTeks("\n[galat] "+e.message+"\n");r={selesai:true,teks:""}}
   if(r.teks) tambahTeks(r.teks);
-  if(layarAktif()==="sProses"||!r.progres) kartuProgres(r);S.miniR=r;miniAtur();
+  if(layarAktif()==="sProses"||!r.progres) kartuProgres(r);S.miniR=r;miniAtur();alurLangsung(r);
   if(r.asisten&&r.asisten.jalan&&AS.d&&!AS.d.jalan){AS.d.jalan=true;asLukis()}
   if(r.tanya&&r.tanya.id!==tanyaId){tanyaId=r.tanya.id;tanyaNow=r.tanya;if(layarAktif()==="sProses") bukaTanya(r.tanya);else{getar("tik");pesan("Proses menunggu jawabanmu")}}
   if(!r.tanya&&tanyaNow){tanyaNow=null;tutupTanya();$("pJawab").style.display="none"}
