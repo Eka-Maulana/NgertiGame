@@ -4,10 +4,10 @@
 # kerangkanya (tag, perintah, indentasi, struktur data) dibandingkan dengan aslinya; baris yang merusak kerangka
 # dikembalikan ke asli lalu Inject diulang. Ringkasannya ditulis ke kerja/laporan_otomatis.json.
 
-KAT_ULANG = ("kode", "kode_rusak", "tag_timpang", "sisa_ai", "inggris", "pendek", "terpotong", "jepang", "geser")
+KAT_ULANG = ("kode", "kode_rusak", "tag_timpang", "letak_kode", "sisa_ai", "inggris", "pendek", "terpotong", "jepang", "geser")
 KAT_ASLI = ("kode", "kode_rusak", "tag_timpang", "sisa_ai", "inggris")     # masih ada setelah diulang -> asli
 LABEL_PENDEK = 40            # "Terlalu pendek" pada teks sependek ini biasanya label menu (Q.SAVE -> CEPAT): asli
-NAMA_KAT = {"kode": "kode game berbeda", "kode_rusak": "kode kontrol rusak", "tag_timpang": "tag tidak berpasangan",
+NAMA_KAT = {"kode": "kode game berbeda", "kode_rusak": "kode kontrol rusak", "tag_timpang": "tag tidak berpasangan", "letak_kode": "kode salah tempat",
             "sisa_ai": "sisa format AI", "inggris": "salah bahasa", "pendek": "label terlalu pendek"}
 
 

@@ -916,6 +916,7 @@ def sistem_inggris(mesin, bahasa, saring):
         "- Input is one line per item: 'ID|text'. Reply ONLY with 'ID|translation', one line per ID, no explanations/markdown.\n"
         "- <BR> = a line break inside one ID; you may move it, but keep it inside the same ID.\n"
         "- {1} {2} etc. are game codes. Copy them EXACTLY, same count, never translate them; their order may follow English grammar.\n"
+        "- <1>word</1> = highlighted word: wrap the translation of the SAME word, e.g. '<1>鍵</1>がない' -> 'There is no <1>key</1>'.\n"
         "- Translate whole sentences in context; natural English that fits each character's personality.\n"
         "- Convey meaning & nuance, not word for word. Sentence-final particles (よ/ね/な/ぞ/わ) become tone, not extra words.\n"
         "- Keep the tone, emotion, and politeness/rudeness of the original: do not censor, soften, summarize or add. "
@@ -2314,7 +2315,7 @@ def _terjemah(pr, paksa, alasan, lama):
             e["translation"] = ""
             _lepas_meta(e)
             diulang += 1
-            topeng[i] = lindungi_tl(e["original"], pola_l)
+            topeng[i] = topeng_ai(e["original"], pola_l)
             continue
         if e["translation"].strip() and e["translation"] != e["original"]:
             b = jaga_kurung_jp(e["original"], e["translation"])
@@ -2341,7 +2342,7 @@ def _terjemah(pr, paksa, alasan, lama):
             biner += 1
             continue
         m, daftar = lindungi_tl(e["original"], pola_l)
-        topeng[i] = (m, daftar)
+        topeng[i] = topeng_ai(e["original"], pola_l, (m, daftar))
         if not HURUF.search(re.sub(r"\{\d+\}", "", m)):
             e["translation"] = e["original"]
             auto += 1
@@ -2356,7 +2357,7 @@ def _terjemah(pr, paksa, alasan, lama):
             dibiarkan += 1
         elif kamus and (kp := kamus.cari(e)):
             if kp[0] == "langsung":
-                e["translation"], e["sumber"] = kp[1], kp[2]
+                e["translation"], e["sumber"] = betulkan_letak(e["original"], kp[1], pola)[0] or kp[1], kp[2]
                 if kp[3]:
                     e["disesuaikan"] = True
                 dari_kamus += 1
@@ -2434,6 +2435,7 @@ def _terjemah(pr, paksa, alasan, lama):
         "- Input 'ID|teks'. Balas HANYA 'ID|terjemahan', satu baris per ID: tanpa penjelasan, markdown, teks asli, atau tanda panah.\n"
         "- <BR> = ganti baris di dalam satu ID (posisinya boleh disesuaikan, tetap di ID itu); jangan pakai <br>, \\n atau tag HTML lain.\n"
         "- {1} {2} dst = kode game: salin PERSIS dengan jumlah sama (urutan boleh menyesuaikan tata bahasa); teks di sekitarnya tetap diterjemahkan.\n"
+        "- <1>kata</1> = kata berwarna/tebal: bungkus terjemahan kata yang SAMA. 'the <1>key</1> is {2}' -> '<1>kunci</1> itu {2}'.\n"
         "- Terjemahkan per kalimat utuh sesuai konteks; bahasa Indonesia natural, luwes, sesuai watak tokoh.\n"
         "- Alihkan makna & nuansa, bukan kata per kata: susunan kalimat Indonesia yang wajar (hindari pasif berlebihan dan "
         "'adalah'/'dari'/'yang' bertumpuk). Partikel akhir (よ/ね/な/ぞ/わ, dsb.) cukup jadi nuansa (kok, sih, ya, dong, lho, deh) secukupnya.\n"
@@ -2497,7 +2499,7 @@ def _terjemah(pr, paksa, alasan, lama):
 
     def topeng_dari(i):
         if i not in topeng:
-            topeng[i] = lindungi_tl(entries[i]["original"], pola_l)
+            topeng[i] = topeng_ai(entries[i]["original"], pola_l)
         return topeng[i]
 
     def baris_konteks(j, dengan_tl=True):
@@ -2639,6 +2641,10 @@ def _terjemah(pr, paksa, alasan, lama):
                   "ditambah atau dikurangi.\n\n")
         if any(i in gagal_token for i in ids):
             t += "PERHATIAN: token seperti {1} {2} adalah kode game. Salin persis, jumlah dan urutannya sama, jangan diubah, dihapus atau ditambah.\n\n"
+        sl = [i for i in ids if i in letak_lalu]
+        if sl:
+            t += ("PERHATIAN: letak tanda di ID " + ", ".join(map(str, sl)) + " tadi salah. <1>kata</1> harus membungkus terjemahan dari kata "
+                  "yang sama (bukan kata lain, bukan seluruh kalimat), dan {1} (nama/angka) ditaruh di tempat artinya; jangan ditumpuk di akhir.\n\n")
         po = [i for i in ids if i in opsi]
         if po:
             t += ("PILIHAN ARTI TERSIMPAN (terjemahan kalimat yang sama dari kamus; arti bisa berbeda per konteks). Pilih yang cocok dengan "
@@ -2680,7 +2686,7 @@ def _terjemah(pr, paksa, alasan, lama):
         if bu:
             t += ("BATAS PANJANG (teks menu/nama di kotak sempit; huruf Latin = 1, pakai kata pendek yang tetap jelas; "
                   "terjemahan yang lebih panjang tidak dipakai):\n" + ", ".join(bu) + "\n\n")
-        return t + "TERJEMAHKAN:\n" + "\n".join(f"{i}|{topeng_dari(i)[0].replace(chr(10), '<BR>')}" for i in ids)
+        return t + "TERJEMAHKAN:\n" + "\n".join(f"{i}|{ke_tanda(*topeng_dari(i)).replace(chr(10), '<BR>')}" for i in ids)
 
     gagal_jp = set()
     mirip_cache = {}
@@ -2692,6 +2698,16 @@ def _terjemah(pr, paksa, alasan, lama):
     kandidat_model = {}     # model yang memberi kandidat itu
     gagal_sama = set()      # baris yang dibalas AI persis sama dengan teks asli (dicoba ulang)
     gagal_token = set()     # baris yang kode/token-nya rusak di balasan AI (dicoba ulang, lalu per baris)
+    gagal_letak = set()     # kodenya lengkap tetapi letaknya janggal (letak_kode.py): ditanya sekali-dua kali lagi
+    letak_lalu = {}         # {baris: (teks terbaik sejauh ini, nilai janggal, percobaan ke-, model)}
+    kandidat_kode = {}      # balasan terakhir yang kodenya kurang/lebih
+    _arti = []
+
+    def arti_warna(s):      # kata berwarna -> terjemahannya di baris lain game ini; disusun hanya bila diperlukan
+        if not _arti:
+            _arti.append(arti_sorotan(entries, pola))
+        return _arti[0](s)
+
     gagal_selaras = set()   # terjemahan tidak cocok dengan kalimatnya (panjang jauh beda, tanya hilang, istilah wajib hilang)
     alasan_selaras = {}
     kandidat_sel = {}       # hasil AI terakhir baris itu (dipakai setelah semua percobaan, ditandai untuk dicek)
@@ -2721,7 +2737,8 @@ def _terjemah(pr, paksa, alasan, lama):
         model = nama_model(label) if label else ""
         diterima, diubah = set(), []
         for i, tl in list(hasil.items()):      # baris nama yang dibuang AI dan huruf liar di ujung: dibetulkan di sini, bukan diulang
-            teks = topeng_dari(i)[0]
+            teks, daftar = topeng_dari(i)
+            tl = dari_tanda(tl, daftar)
             tl = buang_ekor_liar(teks, rapikan_br(teks, tl))
             nm = kepala_dialog(entries[i]["original"], kepala) if entries[i].get("kind") == "dialog" else ""
             hasil[i] = pulihkan_kepala(teks, tl, nm, kepala) if nm else tl
@@ -2756,6 +2773,7 @@ def _terjemah(pr, paksa, alasan, lama):
                 jadi, ok = pulihkan(bersih, daftar)
                 if not ok:
                     gagal_token.add(i)
+                    kandidat_kode[i] = (bersih, model)
                     continue
                 lain = False
                 if jadi.strip() == entries[i]["original"].strip() and entries[i].get("kind") in KIND_ULANG \
@@ -2778,6 +2796,17 @@ def _terjemah(pr, paksa, alasan, lama):
                     if model:
                         kandidat_model[i] = model
                     continue
+                if daftar and not lain:            # semua kodenya ada: letaknya juga harus wajar (dibetulkan sendiri bila bisa)
+                    jadi, nilai, lagi = terima_letak(entries[i]["original"], jadi, pola, letak_lalu.get(i), arti_warna)
+                    if lagi:
+                        letak_lalu[i] = (jadi, nilai, letak_lalu[i][2] + 1 if i in letak_lalu else 1, model)
+                        gagal_letak.add(i)
+                        pakai_teks(i, jadi, model)     # tersimpan dulu: kuota habis di tengah jalan pun hasilnya tidak hilang
+                        diubah.extend(kelompok[kk(i)])
+                        continue
+                gagal_letak.discard(i)
+                letak_lalu.pop(i, None)
+                kandidat_kode.pop(i, None)
                 gagal_token.discard(i)
                 gagal_sama.discard(i)
                 gagal_jp.discard(i)
@@ -2815,6 +2844,17 @@ def _terjemah(pr, paksa, alasan, lama):
             simpan_ringan(diubah)
         return diterima
 
+    def pakai_teks(i, teks, model):
+        """Di dalam kunci_data: terjemahan dipakai untuk baris i dan kembarannya."""
+        for k in kelompok[kk(i)]:
+            x = entries[k]
+            x["translation"] = teks if k == i else sesuaikan_akhir(teks, x["original"], entries[i]["original"])[0]
+            x["sumber"] = "ai" if k == i else "kembar"
+            if model:
+                x["model"] = model
+            if lama.get(k):
+                catat_riwayat(x, lama[k], lama_s.get(k))
+
     def salin_asli(i, alasan):
         with kunci_data:
             for k in kelompok[kk(i)]:
@@ -2825,7 +2865,7 @@ def _terjemah(pr, paksa, alasan, lama):
         UI.info(f"  [Dilewati] #{i} {alasan}; " + ("terjemahan lama dipertahankan." if lama.get(i) else "teks asli dipakai."))
 
     def bermasalah(i):
-        return i in gagal_token or i in gagal_sama or i in gagal_jp or i in gagal_ing or i in gagal_selaras
+        return i in gagal_token or i in gagal_letak or i in gagal_sama or i in gagal_jp or i in gagal_ing or i in gagal_selaras
 
     def akhiri(i, label):
         """Baris yang tetap gagal setelah semua percobaan kelompok: TIDAK diulang per baris (boros kuota)."""
@@ -2855,6 +2895,23 @@ def _terjemah(pr, paksa, alasan, lama):
                     if mdl:
                         entries[k]["model"] = mdl
                 simpan_ringan(kelompok[kk(i)])
+            return True
+        cad = None
+        if i in letak_lalu:                                    # letak kodenya masih janggal: dipakai yang terbaik dari semua percobaan
+            cad = (letak_lalu[i][0], letak_lalu[i][3])
+        elif i in gagal_token and i in kandidat_kode:          # kode warna/jeda yang hilang dilengkapi sendiri (nama & angkanya utuh)
+            t, daftar = lengkapi_kode(kandidat_kode[i][0], topeng_dari(i)[1]), topeng_dari(i)[1]
+            jadi, ok = pulihkan(t, daftar) if t else ("", False)
+            if ok and not salah_bahasa(jadi) and not sisa_jp(entries[i]["original"], jadi, pola) \
+                    and jadi.strip() != entries[i]["original"].strip():
+                cad = (terima_letak(entries[i]["original"], jadi, pola, None, arti_warna)[0], kandidat_kode[i][1])
+        if cad and cad[0]:
+            with kunci_data:
+                pakai_teks(i, *cad)
+                simpan_ringan(kelompok[kk(i)])
+            letak_lalu.pop(i, None)
+            gagal_letak.discard(i)
+            gagal_token.discard(i)
             return True
         salin_asli(i, "kode game rusak di balasan AI" if i in gagal_token else
                    "AI hanya menyalin teks asli (belum diterjemahkan, akan diulang di menu 2 berikutnya)" if i in gagal_sama
@@ -2902,7 +2959,7 @@ def _terjemah(pr, paksa, alasan, lama):
         sisa, label, st = list(ids), "-", "OK"
         for _ in range(2):
             hd = hindari
-            if any(i in gagal_token for i in sisa) and ada_model_besar():
+            if any(i in gagal_token or i in gagal_letak for i in sisa) and ada_model_besar():
                 hd = set(hindari or ()) | {"kecil"}          # kode rusak di model kecil: ulang di model besar
             inf = {}
             teks, label, st = panggil_ai(prompt_untuk(sisa), sistem_kini(sisa), suhu=suhu_tl(), baris=len(sisa),

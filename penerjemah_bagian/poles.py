@@ -213,6 +213,14 @@ def saring_poles(perbaikan, lama, pola, a_asli=None, pem=None, istilah=None, nam
             continue                                  # baris kotak dialog harus tetap sama jumlahnya
         if not tag_sama(a, baru, pola):
             continue
+        asli_i = a_asli.get(i) if a_asli else None
+        if asli_i and tag_sama(asli_i, baru, pola):   # jumlah kodenya sama belum cukup: warnanya harus tetap di kata yang benar
+            x_b, st = betulkan_letak(asli_i, baru, pola)
+            if st == "salah" or (curiga_letak(asli_i, x_b, pola) > curiga_letak(asli_i, a, pola)):
+                continue
+            baru = x_b
+            if baru.strip() == a.strip():
+                continue
         if sapaan_hilang(a, baru) and not (a_asli and saran and saran.get(i) and not hitung_sapaan(a_asli.get(i, ""))
                                             and not _RE_SAPAAN_SUMBER.search(a_asli.get(i, ""))):
             continue                                  # -san/-chan/Mr./Ms. dibuang atau diganti: bukan memoles

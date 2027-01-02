@@ -1688,6 +1688,28 @@ def ulang_penolakan(pr):
     return beres
 
 
+def ulang_letak(pr):
+    """Kode yang salah tempat: dibetulkan tanpa AI bila polanya jelas; sisanya diterjemahkan ulang sekali (baris yang sudah pernah
+    diulang karena ini tidak diulang lagi; tetap terlihat di Cek mutu). -> (dibetulkan tanpa AI, diterjemahkan ulang)"""
+    data = muat_entries(pr)
+    if not data or not SET.get("rapikan_letak_kode", True):
+        return 0, 0
+    es, pola = data["entries"], pola_engine(pr)
+    n = sum(rapikan_letak_semua(es, pola))
+    ids = [i for i, e in enumerate(es) if baris_dicek(e) and e.get("sumber") != "manual" and not e.get("letak_ulang")
+           and pola.search(e["original"]) and nilai_letak(e["original"], e["translation"], pola)]
+    for i in ids:
+        es[i]["letak_ulang"] = 1
+    if n or ids:
+        simpan_teks(pr, data)
+    if n:
+        print(f"  [QC] {n} kalimat yang kodenya salah tempat dibetulkan tanpa AI.")
+    if ids:
+        print(f"  [QC] {len(ids)} kalimat yang warna/jedanya belum pasti diterjemahkan ulang.")
+        terjemah(pr, paksa=set(ids), alasan={i: ["kode warna/jeda di terjemahan sebelumnya salah tempat"] for i in ids})
+    return n, len(ids)
+
+
 def jalankan_qc(pr, ulang=False):
     """Menu QC terjemahan: sesi cek kualitas (proses 2) dijalankan sendiri, tanpa menerjemahkan ulang. Hanya baris
     yang dinilai salah oleh pengecek yang diterjemahkan ulang. ulang=False: bagian yang sudah dicek dan tidak berubah
@@ -1721,6 +1743,12 @@ def jalankan_qc(pr, ulang=False):
     except Exception as ex:
         n_t = 0
         print(f"  [QC] penolakan AI dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
+    try:
+        ulang_letak(pr)
+    except KeyboardInterrupt:
+        raise
+    except Exception as ex:
+        print(f"  [QC] letak kode dilewati: {ex.__class__.__name__}: {str(ex)[:120]}")
     alur_tandai(pr, "cek", "jalan")               # kartu tahap di layar game ikut bergerak saat QC dijalankan sendiri
     try:
         hasil = cek_kualitas(pr, paksa_ulang=ulang)

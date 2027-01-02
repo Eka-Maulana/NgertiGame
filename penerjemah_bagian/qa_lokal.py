@@ -192,6 +192,8 @@ def qa_perbaiki_tag(pr):
         o, t = e.get("original", ""), e.get("translation", "") or ""
         if t.strip() and t != o and not tag_sama(o, t, pola):
             baik = perbaiki_kode_rpgm(o, t)
+            if baik == t or not tag_sama(o, baik, pola):       # "\\tharta" (kode menempel ke kata): dipisah dan ditaruh di tempatnya
+                baik = betulkan_letak(o, t, pola)[0] or t
             if baik != t and tag_sama(o, baik, pola):
                 e["translation"] = baik
                 n += 1

@@ -201,6 +201,10 @@ if jalan("tes_mutu_langsung.py", os.path.join(kerja, "_mutu_langsung"))[0]:
     sys.exit("GAGAL: tes_mutu_langsung")
 if jalan("tes_kunci_banyak.py", os.path.join(kerja, "_kunci_banyak"))[0]:
     sys.exit("GAGAL: tes_kunci_banyak")
+if jalan("tes_letak_kode.py", os.path.join(kerja, "_letak_kode"))[0]:
+    sys.exit("GAGAL: tes_letak_kode")
+if jalan("tes_koneksi_model.py", os.path.join(kerja, "_koneksi_model"))[0]:
+    sys.exit("GAGAL: tes_koneksi_model")
 if jalan("tes_lancar.py", os.path.join(kerja, "_lancar"))[0]:
     sys.exit("GAGAL: tes_lancar")
 # modul core/ (pipeline teks polos, arsip polos, integrasi, text_clean): unittest dengan fixture dummy

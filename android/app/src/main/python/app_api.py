@@ -776,13 +776,15 @@ def _rapi_lama(pr):
         return None
     if d and d.get("tutup"):
         d = {**d, "tolak": 0}
-    if not d or not ((d.get("tolak") or 0) > 0 or (d.get("sudut") or 0) > 0):
+    letak = 0 if not d or d.get("letak_tutup") else (d.get("letak") or 0) + (d.get("letak_sisa") or 0)
+    if not d or not ((d.get("tolak") or 0) > 0 or (d.get("sudut") or 0) > 0 or letak):
         return None
-    return {"sudut": int(d.get("sudut") or 0), "sudut_pulih": int(d.get("sudut_pulih") or 0), "tolak": int(d.get("tolak") or 0), "kurung": int(d.get("kurung") or 0), "ringkasan": bool(d.get("ringkasan"))}
+    return {"sudut": int(d.get("sudut") or 0), "sudut_pulih": int(d.get("sudut_pulih") or 0), "tolak": int(d.get("tolak") or 0), "kurung": int(d.get("kurung") or 0), "ringkasan": bool(d.get("ringkasan")),
+            "letak": int(d.get("letak") or 0) if letak else 0, "letak_sisa": int(d.get("letak_sisa") or 0) if letak else 0}
 
 
 def rapi_lama_tutup(folder, sudut=False):
-    P.catat_rapi_lama(_pr_data(folder), **({"sudut": 0} if sudut else {"tutup": True}))
+    P.catat_rapi_lama(_pr_data(folder), **({"letak_tutup": True} if sudut == "letak" else {"sudut": 0} if sudut else {"tutup": True}))
     return True
 
 
@@ -2497,6 +2499,10 @@ def kompres_cukup():
 
 def istilah_data(folder):
     pr = _pr_data(folder)
+    try:
+        P.rapikan_istilah_tokoh(pr)          # "Istilah khusus: Covenant" yang tersimpan sebagai tokoh -> istilah biasa
+    except Exception:
+        P.catat_galat_diam()
     f_r = P.file_ringkas(pr)
     cerita, tokoh = P.baca_ringkasan(pr)
     return {"item": P.istilah_daftar(pr), "file": P.file_istilah(pr), "ringkasan": f_r,

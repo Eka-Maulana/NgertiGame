@@ -17,6 +17,7 @@ LABEL_MUTU = {
     "sisa_ai": "ada sisa format/komentar AI (<br>/<BR>, nomor 'ID|', 'Berikut terjemahan', {n})",
     "kode_rusak": "kode kontrol rusak (mis. '\\ C[2]', 'C[2]' tanpa \\, atau ￥/＼ lebar): game bisa menampilkannya mentah",
     "tag_timpang": "tag pembuka/penutup tidak seimbang (mis. <b> tanpa </b>, {i} tanpa {/i}) padahal di asli seimbang",
+    "letak_kode": "semua kode ada tetapi letaknya salah (mis. \\C[14]\\C[0] menumpuk di akhir, \\. di tengah kata)",
     "sjis": "ada huruf yang tidak ada di Shift-JIS (mis. emoji, ✓, —): di game ini akan tampil sebagai '?'",
     "pesan_tempel": "pesan pertempuran ditempel langsung setelah nama (mis. 'Ria' + pesan): tulis sebagai lanjutan "
                     "kalimat berhuruf kecil, mis. 'menyerang!' atau 'dikalahkan!', bukan 'Serang!'",
@@ -218,6 +219,8 @@ JUDUL_MUTU = {   # judul singkat & penjelasan untuk orang awam (ruang Cek mutu d
                    "Game bisa menampilkannya mentah. Samakan dengan teks asli."),
     "tag_timpang": ("Tag tidak berpasangan", "Tag pembuka/penutup seperti <b>…</b>, {i}…{/i} atau [color]…[/color] "
                     "tidak lengkap padahal di asli lengkap. Tambahkan penutup yang hilang atau hapus yang berlebih."),
+    "letak_kode": ("Kode salah tempat", "Kodenya lengkap, tetapi warna/jedanya tidak lagi di kata yang benar. Yang polanya jelas sudah "
+                   "dibetulkan otomatis tanpa AI; sisanya pilih semua lalu Terjemahkan ulang."),
     "sjis": ("Huruf tak didukung game", "Game ini hanya bisa menampilkan huruf Shift-JIS. Emoji, ✓ atau — akan tampil "
              "sebagai '?'. Ganti dengan huruf biasa."),
     "ui": ("Teks menu terlalu lebar", "Kata di menu/tombol lebih lebar dari kotaknya. Isi versi yang lebih pendek."),
@@ -303,7 +306,7 @@ def _periksa_latar(pr, es, pola, hasil, ist):
     threading.Thread(target=kerja, daemon=True, name="periksa").start()
 
 
-RAPI_VERSI = 2          # naikkan bila ada perbaikan otomatis baru untuk terjemahan buatan versi lama
+RAPI_VERSI = 3          # naikkan bila ada perbaikan otomatis baru untuk terjemahan buatan versi lama
 
 
 def _file_rapi(pr):
@@ -405,7 +408,12 @@ def rapikan_terjemahan_lama(pr, paksa=False):
     n_k = rapikan_kurung_semua(es)
     n_nm = rapikan_nama_game(pr, es)
     n_s, n_p = buka_kurung_sudut(es, pola_engine(pr)) if pr.engine != "TWINE" else (0, 0)
-    if n_k or n_s or n_p or n_nm:
+    n_l, n_lb = rapikan_letak_semua(es, pola_engine(pr))
+    try:
+        rapikan_istilah_tokoh(pr)
+    except Exception:
+        catat_galat_diam()
+    if n_k or n_s or n_p or n_nm or n_l or n_lb:
         simpan_teks(pr, data)
     try:
         ring = bersihkan_ringkasan_tolak(pr)
@@ -413,11 +421,13 @@ def rapikan_terjemahan_lama(pr, paksa=False):
         ring = False
     n_t = hitung_penolakan(es)
     d = {"versi": RAPI_VERSI, "kurung": n_k, "tolak": n_t, "ringkasan": bool(ring), "tutup": _tutup_rapi(d, n_t),
-         "sudut": n_s, "sudut_pulih": n_p,
+         "sudut": n_s, "sudut_pulih": n_p, "letak": n_l + n_lb, "letak_sisa": hitung_letak(es, pola_engine(pr)),
          "waktu": time.strftime("%Y-%m-%d %H:%M")}
     simpan_json(f, d)
     if n_s or n_p:
         print(f"[Rapikan] Kalimat <<...>> yang dulu disangka tag: {n_s} perlu diterjemahkan, {n_p} terjemahannya dipulihkan.")
+    if n_l or n_lb:
+        print(f"[Rapikan] Kode salah tempat: {n_l} kalimat dibetulkan" + (f", {n_lb} dibersihkan (warnanya belum menempel ke kata)" if n_lb else "") + ".")
     if n_k or n_t or ring:
         print(f"[Rapikan] Terjemahan lama: {n_k} kurung/kutip dipulihkan"
               + (", ringkasan cerita berisi penolakan AI dibersihkan" if ring else "")
@@ -432,7 +442,7 @@ def mutu_kelompok(pr, maks=300):
         return None
     es = data["entries"]
     pola, ist = pola_engine(pr), baca_istilah(pr)
-    if rapikan_kurung_semua(es) + rapikan_nama_game(pr, es):                   # kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI
+    if rapikan_kurung_semua(es) + rapikan_nama_game(pr, es) + sum(rapikan_letak_semua(es, pola)):                   # kurung/kutip tepi yang dirusak AI (「」, ["]) dipulihkan tanpa AI
         simpan_teks(pr, data)
         pr._tanda_mutu = _tanda_halaman(pr)
     tandai_lain(es, pola)

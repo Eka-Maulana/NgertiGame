@@ -91,6 +91,8 @@ def terjemahan_valid(e, pola, lap):
         tl = kag_bungkus_teks(tl, *bks)
     elif not tag_sama(e["original"], tl, pola):
         baik = perbaiki_kode_rpgm(e["original"], tl)
+        if baik == tl or not tag_sama(e["original"], baik, pola):
+            baik = betulkan_letak(e["original"], tl, pola)[0] or tl
         if baik != tl and tag_sama(e["original"], baik, pola):
             tl = baik                                  # \N[1] yang jadi [1]/\[1] dipulihkan otomatis
         else:

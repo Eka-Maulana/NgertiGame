@@ -25,4 +25,30 @@ assert "(春香)" not in P._sampel_naskah(es, "Jepang", pembicara=False)
 assert P._sampel_naskah([], "Jepang") == ""
 kecil = [{"original": f"台詞{i}です。", "kind": "dialog"} for i in range(30)]
 assert len(P._sampel_naskah(kecil, "Jepang").splitlines()) == 30, "game kecil: semua baris dipakai"
+# AI menulis istilah di dalam daftar tokoh: dipecah jadi istilah biasa, bukan satu nama tokoh yang panjang
+BARIS = "Istilah khusus: Covenant -> Perjanjian, Souls -> Jiwa, Bonfire -> Api Unggun, Madness Spirits -> Roh Kegilaan."
+HARAP = [("Covenant", "Perjanjian"), ("Souls", "Jiwa"), ("Bonfire", "Api Unggun"), ("Madness Spirits", "Roh Kegilaan")]
+c, tk = P._urai_balasan_analisis("CERITA: x.\nHUBUNGAN: y.\nTOKOH:\n" + BARIS + "\nGrimm -> Grimm | laki-laki | formal\n1. Alice -> =\nIstilah:\n- Node -> Simpul\nCatatan: Alice memanggil Grimm -> Tuan")
+tk, ist, cat = P.pisah_istilah_tokoh(tk)
+assert tk == [("Grimm", "Grimm", "laki-laki | formal"), ("Alice", "=", "")] and ist == HARAP + [("Node", "Simpul")] and len(cat) == 1, (tk, ist, cat)
+assert P.pisah_istilah_tokoh([("Alice", "Alice, Bob -> Bob", "?")])[0] == [("Alice", "Alice", ""), ("Bob", "Bob", "?")]
+for x in (("Term", "Term", ""), ("Mother Alice", "Mother Alice", "perempuan | lembut -> tegas"), ("Re: Zero", "Re: Zero", "")):
+    assert P.pisah_istilah_tokoh([x]) == ([x], [], []), x
+
+
+class Pr:
+    kerja, file_indeks = os.path.join(R, "k"), os.path.join(R, "k", "x")
+
+
+os.makedirs(Pr.kerja)
+open(P.file_ringkas(Pr), "w", encoding="utf-8").write("CERITA: x.\n\nTOKOH:\n" + BARIS + "\nGrimm -> Grimm | laki-laki\n")
+open(P.file_istilah(Pr), "w", encoding="utf-8").write("# catatan saya\nSouls = Arwah\nEscape = =\n\n" + P._AWAL + "\nIstilah khusus: Covenant = Perjanjian, Souls -> Jiwa, Bonfire -> Api Unggun, "
+                                                     "Madness Spirits -> Roh Kegilaan.\nGrimm = Grimm\n" + P._AKHIR + "\n")
+assert P.baca_ringkasan(Pr) == ("CERITA: x.", [("Grimm", "Grimm", "laki-laki")]), P.baca_ringkasan(Pr)
+assert P.rapikan_istilah_tokoh(Pr) == 2 and P.rapikan_istilah_tokoh(Pr) == 0
+d = {x["asli"]: (x["tl"], x["auto"]) for x in P.istilah_daftar(Pr)}
+assert d == {"Souls": ("Arwah", False), "Escape": ("=", False), "Covenant": ("Perjanjian", False), "Bonfire": ("Api Unggun", False),
+             "Madness Spirits": ("Roh Kegilaan", False), "Grimm": ("Grimm", True)}, d          # pilihan pengguna (Souls = Arwah) menang
+assert "Istilah khusus" not in open(P.file_ringkas(Pr), encoding="utf-8").read() and "# catatan saya" in open(P.file_istilah(Pr), encoding="utf-8").read()
+print("  ok: istilah yang tercampur di daftar tokoh dipecah jadi istilah biasa, pilihan pengguna tidak ditimpa")
 print("LULUS tes_ringkasan")

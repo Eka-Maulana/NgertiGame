@@ -2059,8 +2059,10 @@ function menuGame(s){
 function rapiLamaHtml(r){
   const sd=r.sudut>0?'<div class="kartu terhentiK" id="rlS"><div class="hero"><span class="ikon" style="width:44px;height:44px">'+ik("terjemah")+'</span><div class="t"><b>'+r.sudut+' kalimat &lt;&lt;…&gt;&gt; siap diterjemahkan</b><div class="mut kecil">Dulu disangka kode game sehingga tetap berbahasa asli.'+(r.sudut_pulih?' '+r.sudut_pulih+' kalimat lain sudah dipulihkan tanpa AI.':'')+'</div></div></div>'+
     '<div class="baris" style="margin-top:10px"><button class="btn p" id="rlSGo">Terjemahkan</button><button class="btn" id="rlSTutup">Nanti</button></div></div>':'';
-  if(!(r.tolak>0)) return sd;
-  return sd+'<div class="kartu terhentiK" id="rlK"><div class="hero"><span class="ikon am" style="width:44px;height:44px">'+ik("cekmutu")+'</span><div class="t"><b>'+r.tolak+' kalimat berisi penolakan AI</b><div class="mut kecil">AI menulis alasan menolak, bukan terjemahan. Sementara ini game memakai teks aslinya.'+(r.kurung?' '+r.kurung+' kurung/tanda kutip yang rusak sudah dipulihkan otomatis.':'')+'</div></div></div>'+
+  const lt=r.letak>0||r.letak_sisa>0?'<div class="kartu terhentiK" id="rlL"><div class="hero"><span class="ikon" style="width:44px;height:44px">'+ik("cekmutu")+'</span><div class="t"><b>'+(r.letak>0?r.letak+' kalimat dengan kode salah tempat sudah dibetulkan':r.letak_sisa+' kalimat kodenya masih salah tempat')+'</b><div class="mut kecil">'+(r.letak>0?'Tanpa AI dan tanpa kuota. Tekan Inject lagi supaya masuk ke game.':'Warna atau jedanya tidak lagi di kata yang benar.')+(r.letak_sisa>0?' '+(r.letak>0?r.letak_sisa+' kalimat lain belum bisa dipastikan. ':'')+'Buka Cek mutu, pilih "Kode salah tempat", lalu Terjemahkan ulang.':'')+'</div></div></div>'+
+    '<div class="baris" style="margin-top:10px">'+(r.letak_sisa>0?'<button class="btn p" id="rlLGo">Buka Cek mutu</button>':'')+'<button class="btn" id="rlLTutup">Tutup</button></div></div>':'';
+  if(!(r.tolak>0)) return lt+sd;
+  return lt+sd+'<div class="kartu terhentiK" id="rlK"><div class="hero"><span class="ikon am" style="width:44px;height:44px">'+ik("cekmutu")+'</span><div class="t"><b>'+r.tolak+' kalimat berisi penolakan AI</b><div class="mut kecil">AI menulis alasan menolak, bukan terjemahan. Sementara ini game memakai teks aslinya.'+(r.kurung?' '+r.kurung+' kurung/tanda kutip yang rusak sudah dipulihkan otomatis.':'')+'</div></div></div>'+
     '<div class="baris" style="margin-top:10px"><button class="btn p" id="rlQC">Perbaiki sekarang</button><button class="btn" id="rlTutup">Nanti</button></div>'+
     '<div class="mut kecil" style="margin-top:6px">Lewat QC terjemahan: hanya kalimat itu yang diulang, dengan model lain bila perlu.</div></div>'}
 function pasangRapiLama(s){
@@ -2068,6 +2070,9 @@ function pasangRapiLama(s){
   const tutupS=()=>{try{oct("rapi_lama_tutup",[s.folder,true]);const k=$("rlS");if(k)k.remove()}catch(e){pesan(e.message)}};
   if(g) g.onclick=()=>{tutupS();jalankanP(s,"2")};
   if(n) n.onclick=tutupS;
+  const l=$("rlLGo"),m=$("rlLTutup");
+  if(l) l.onclick=()=>bukaRuang("mutu");
+  if(m) m.onclick=()=>{try{oct("rapi_lama_tutup",[s.folder,"letak"]);const k=$("rlL");if(k)k.remove()}catch(e){pesan(e.message)}};
   if(q) q.onclick=()=>jalankanP(s,"Q");
   if(t) t.onclick=()=>{try{oct("rapi_lama_tutup",[s.folder]);const k=$("rlK");if(k)k.remove()}catch(e){pesan(e.message)}};
 }
@@ -2964,7 +2969,13 @@ const KELILING=326.7;
 /** Path panjang diringkas jadi nama file saja di tampilan ringkas (log lengkap tetap utuh di detail proses). */
 const pendek=t=>String(t==null?"":t).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/]+){2,}[\\/]([^\s\\/]+)/g,"…/$1");
 let pantauN=0,langkah=[],catatan=[],aktifTeks="",heroKotor=false,adaProgres=false,hasilAkhir="",kuotaHabis=false;
-const CAT_WR=/^\s*\[(ERROR|galat|Batch gagal|Key ditolak)\]|GAGAL|habis di semua/i,CAT_AM=/^\s*\[(!|Peringatan|SKIP|VERIFIKASI[^\]]*)\]/i;
+/** Merah hanya untuk kegagalan sungguhan: keterangan ([Info], [Cek], "Kalau gagal, …", "0 gagal") tidak ikut. */
+function catMerah(x){
+  if(/^\s*\[(ERROR|galat|Batch gagal|Key ditolak)\]|habis di semua/i.test(x)||/GAGAL/.test(x)) return true;
+  if(/^\s*\[(Info|Cek|AI pilah)\]/i.test(x)) return false;
+  return /\bgagal\b/i.test(x.replace(/\b(?:kalau|bila|jika|apabila)\b[^.,;]*?\bgagal\b/gi,"").replace(/\b0 [^.,;()]{0,20}?gagal\b/gi,""));
+}
+const CAT_AM=/^\s*\[(!|Peringatan|SKIP|VERIFIKASI[^\]]*)\]/i;
 function tambahCat(j,x){const t=pendek(x).replace(/^\s*\[[^\]]{1,24}\]\s*/,"").trim().slice(0,220);
   if(!t||catatan.some(c=>c[1]===t)) return;catatan.push([j,t]);if(catatan.length>40) catatan.shift()}
 /** Baca baris baru keluaran proses (sekali per baris): judul langkah (■), catatan penting, dan kegiatan terakhir. */
@@ -2973,7 +2984,7 @@ function pantau(){
   for(let i=pantauN;i<tetap;i++){const x=garis[i];if(!x||x==="\u0000"||SEMBUNYI.test(x)) continue;
     if(/^■ /.test(x)){langkah.push(pendek(x.slice(2).trim()));continue}
     if(/\[Kuota habis\]|kuota harian habis|kuota HARIAN habis/i.test(x)) kuotaHabis=true;
-    if(CAT_WR.test(x)) tambahCat("wr",x);else if(CAT_AM.test(x)) tambahCat("am",x);
+    if(catMerah(x)) tambahCat("wr",x);else if(CAT_AM.test(x)) tambahCat("am",x);
     if(!/^==/.test(x)&&x.trim()) aktifTeks=x.trim()}
   pantauN=tetap;
   const a=garis[tetap];if(a&&a!=="\u0000"&&a.trim()&&!SEMBUNYI.test(a)&&!/^==|^■ /.test(a)) aktifTeks=a.trim();

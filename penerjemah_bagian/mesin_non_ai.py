@@ -395,7 +395,7 @@ def deepl_cek_key(key=None):
 
 
 def _topeng_mesin(teks, pola, m, ist=None, kind=None):
-    m_teks, daftar = lindungi_tl(teks, pola)
+    m_teks, daftar = topeng_ai(teks, pola)
     m_teks = kunci_istilah(m_teks, daftar, ist, kind)
     if m == "deepl":
         m_teks = re.sub(r"\{(\d+)\}", r'<x id="\1"/>', m_teks)
@@ -515,6 +515,8 @@ def _mesin_teks(teks_list, pola, mesin=None, ist=None, sumber=None, jenis=None, 
     hasil = []
     for k, ((daftar, n_br), h, asli) in enumerate(zip(info, out, teks_list)):
         t, ok = _buka_topeng_mesin(h or "", daftar, m)
+        if ok:
+            t = betulkan_letak(asli, t, pola)[0] or t
         t = t.strip("\n") if not asli.endswith("\n") else t
         if n_br > 1:
             t = bungkus_ulang(asli, t)
@@ -662,7 +664,8 @@ def bantu_ai(pr, teks, konteks=None):
     konteks = konteks or {}
     pola = pola_engine(pr)
     pola_l = pola_plus(pr, pola)
-    mt, daftar = lindungi_tl(teks, pola_l)
+    mt, daftar = topeng_ai(teks, pola_l)
+    mt = ke_tanda(mt, daftar)
     bhs = nama_tujuan()
     ist = [f"{a} = {t}" for a, t in istilah_relevan(teks, baca_istilah(pr), 20)]
     cerita, tokoh = baca_ringkasan(pr) if pr is not None else ("", [])
@@ -683,7 +686,7 @@ def bantu_ai(pr, teks, konteks=None):
     sistem = (f"Kamu penerjemah game profesional ke {bhs}. Beri 2 atau 3 pilihan terjemahan alami untuk teks yang diminta, "
               "lalu jelaskan singkat (1-2 kalimat) arti teks aslinya dalam bahasa Indonesia, termasuk nuansa, ungkapan, "
               "atau permainan kata bila ada. " + (f"Token {{1}}..{{{jumlah_kode}}} adalah kode game: tulis persis, jangan diterjemahkan "
-              "atau dihapus. " if jumlah_kode else "") + aturan_nama_kini() +
+              "atau dihapus. " + ("<1>kata</1> = kata berwarna: bungkus terjemahan kata yang sama. " if "</" in mt else "") if jumlah_kode else "") + aturan_nama_kini() +
               ' Balas HANYA JSON: {"pilihan": ["...", "..."], "arti": "..."}')
     prompt = ("\n\n".join(bag) + "\n\n" if bag else "") + "Teks yang diterjemahkan:\n" + mt
     if os.environ.get("PENERJEMAH_TES"):
@@ -707,8 +710,10 @@ def bantu_ai(pr, teks, konteks=None):
         j = {"pilihan": [x for x in balas.splitlines() if x.strip()][:3], "arti": ""}
     out = []
     for p in (j.get("pilihan") or [])[:3]:
-        t, ok = pulihkan(perbaiki_token(str(p)), daftar)
+        t, ok = pulihkan(perbaiki_token(dari_tanda(str(p), daftar)), daftar)
         t = rapikan_br(teks, t)
+        if ok:
+            t = betulkan_letak(teks, t, pola)[0] or t
         out.append({"t": t, "kode_ok": ok and tag_sama(teks, t, pola)})
     if not out:
         raise RuntimeError("Balasan AI tidak bisa dibaca. Coba lagi.")
@@ -1791,6 +1796,8 @@ def _cek_mutu_isi(e, istilah, pola, sjis=False):
     if penolakan_ai(t, o) and e.get("sumber") not in ("manual", "mesin"):
         f.append("tolak")                                      # AI menolak & menulis alasannya sebagai terjemahan
     f += cek_ketat(o, t, sjis or bool(e.get("maks_byte")))
+    if e.get("sumber") != "manual" and "tag_timpang" not in f and pola.search(o) and nilai_letak(o, t, pola):
+        f.append("letak_kode")
     so, st = pola.sub(" ", o), pola.sub(" ", t)                 # _terlihat membuang spasi: deteksi bahasa perlu spasi
     if tujuan_en():
         if terlihat_indonesia(st) and not terlihat_indonesia(so):

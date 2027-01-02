@@ -137,6 +137,34 @@ class _SesiMalas:
 _http = _SesiMalas()
 
 
+def _ambil_daftar(url, **kw):
+    """GET ringan (daftar model). Koneksi simpanan yang sudah ditutup server/jaringan ("Remote end closed connection") diganti
+    koneksi baru lalu diulang sekali. Batas waktu habis tidak diulang, supaya mulai terjemahan tidak tertahan lama."""
+    try:
+        return _http.get(url, **kw)
+    except Exception as e:
+        n = e.__class__.__name__.lower()
+        if "connection" not in n and "protocol" not in n and "chunked" not in n:
+            raise
+        tutup = getattr(_http, "close", None)
+        if tutup:
+            tutup()                            # buang semua koneksi menganggur; permintaan lain yang sedang jalan tidak terganggu
+        time.sleep(1)
+        return _http.get(url, **kw)
+
+
+def sebab_koneksi(e):
+    """Penyebab gagal terhubung dalam kalimat yang mudah dimengerti."""
+    n, t = e.__class__.__name__.lower(), str(e).lower()
+    if "timeout" in n or "timed out" in t:
+        return "tidak menjawab"
+    if "ssl" in n or "certificate" in t:
+        return "sambungan aman ditolak; periksa tanggal HP atau VPN"
+    if re.search(r"name resolution|resolve|getaddrinfo|no address|unreachable", t):
+        return "internet tidak tersambung"
+    return "koneksi terputus" if "connection" in n or "protocol" in n else "balasannya tidak terbaca"
+
+
 # jarak aman awal untuk penyedia lain yang dikenal (batas gratis umum); selebihnya dipelajari dari balasan 429
 _JEDA_HOST = {"api.z.ai": 3.0, "open.bigmodel.cn": 3.0, "api.cloudflare.com": 1.5, "api.cerebras.ai": 2.1,
               "api.mistral.ai": 1.2, "integrate.api.nvidia.com": 1.6, "api.sambanova.ai": 3.2}
@@ -227,6 +255,7 @@ class Kolam:
         self.model_sibuk, self.model_istirahat = {}, {}     # (prov, model) -> gagal server beruntun; istirahat sampai
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
         self._simpan_laju_t = 0.0
+        self._sebab_model = {}                     # penyedia -> kenapa daftar modelnya tidak bisa dicek
         self._lok = threading.local()
 
     def _simpan_laju(self, paksa=False):
@@ -239,7 +268,8 @@ class Kolam:
 
     def _daftar_model(self):
         """Cek daftar model semua key sekaligus (paralel, bukan satu per satu) dan simpan 30 menit di memori,
-        jadi memulai terjemahan/ringkasan berikutnya tidak menunggu belasan request /models lagi."""
+        jadi memulai terjemahan/ringkasan berikutnya tidak menunggu belasan request /models lagi. Penyedia yang tidak bisa
+        dihubungi memakai daftar terakhir yang berhasil (FILE_MODEL_TERAKHIR), baru kemudian daftar bawaan."""
         kerja = [("gemini", k, self._model_gemini, (k,), tuple(SET["model_gemini"])) for k in SET["gemini_keys"]]
         kerja += [("groq", k, self._model_groq, (k,), tuple(SET["model_groq"])) for k in SET["groq_keys"]]
         if SET.get("openrouter_keys"):
@@ -256,11 +286,24 @@ class Kolam:
         if perlu:
             with ThreadPoolExecutor(max_workers=min(8, len(perlu))) as ex:
                 futs = {ex.submit(fn, *arg): (prov, k, kunci) for prov, k, fn, arg, kunci in perlu}
+                ingat, baru, putus = _model_terakhir(), {}, {}
                 for f, (prov, k, kunci) in futs.items():
                     ms, berhasil = f.result()
-                    hasil[(prov, k)] = ms
+                    sidik = f"{prov}:" + hashlib.sha1(repr(kunci).encode()).hexdigest()[:16]
                     if berhasil:
                         _CACHE_MODEL[kunci] = (kini, list(ms))
+                        baru[sidik] = [int(kini), list(ms)]
+                    elif berhasil is None:             # tidak bisa dihubungi / server sibuk (bukan key ditolak)
+                        lama = ingat.get(sidik)
+                        putus[prov] = putus.get(prov, True) and bool(lama)
+                        ms = list(lama[1]) if lama else ms
+                    hasil[(prov, k)] = ms
+            if baru:
+                _simpan_model_terakhir(dict(ingat, **baru))
+            for prov, ada in putus.items():
+                print(f"  [Info] Daftar model {PENYEDIA.get(prov, (0, 0, prov))[2]} belum bisa dicek "
+                      f"({self._sebab_model.get(prov, 'koneksi terputus')}). Dipakai daftar "
+                      f"{'terakhir yang berhasil' if ada else 'bawaan'}; proses tetap jalan.")
         return hasil
 
     def bangun(self):
@@ -342,7 +385,7 @@ class Kolam:
     def _model_gemini(self, key):
         pilihan = list(SET["model_gemini"])
         try:
-            r = _http.get(f"{BASE_GEMINI}/models", params={"pageSize": 1000}, headers={"x-goog-api-key": key}, timeout=20)
+            r = _ambil_daftar(f"{BASE_GEMINI}/models", params={"pageSize": 1000}, headers={"x-goog-api-key": key}, timeout=20)
             if r.status_code == 200:
                 aktif = {m["name"].replace("models/", "") for m in r.json().get("models", [])
                          if "generateContent" in m.get("supportedGenerationMethods", [])}
@@ -354,13 +397,17 @@ class Kolam:
             elif r.status_code in (400, 403):
                 print(f"  [Peringatan] Key Gemini ditolak (HTTP {r.status_code}): {r.text[:80]}")
         except Exception as e:
-            print(f"  [Info] Gagal cek model Gemini ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
+            self._sebab_model["gemini"] = sebab_koneksi(e)
+            return pilihan, None
+        if r.status_code == 429 or r.status_code >= 500:
+            self._sebab_model["gemini"] = "server sibuk"
+            return pilihan, None
         return pilihan, False
 
     def _model_groq(self, key):
         pilihan = list(SET["model_groq"])
         try:
-            r = _http.get(f"{BASE_GROQ}/models", headers={"Authorization": f"Bearer {key}"}, timeout=20)
+            r = _ambil_daftar(f"{BASE_GROQ}/models", headers={"Authorization": f"Bearer {key}"}, timeout=20)
             if r.status_code == 200:
                 aktif = {}
                 for m in r.json().get("data", []):
@@ -374,7 +421,11 @@ class Kolam:
                 if urut:
                     return urut[:max(MAKS_MODEL_OTOMATIS, len(pilihan))], True
         except Exception as e:
-            print(f"  [Info] Gagal cek model Groq ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
+            self._sebab_model["groq"] = sebab_koneksi(e)
+            return pilihan, None
+        if r.status_code == 429 or r.status_code >= 500:
+            self._sebab_model["groq"] = "server sibuk"
+            return pilihan, None
         return pilihan, False
 
     def _model_openrouter(self):
@@ -382,7 +433,7 @@ class Kolam:
         pilihan = list(SET.get("model_openrouter") or [])
         gratis = SET.get("openrouter_gratis", True)
         try:
-            r = _http.get(f"{BASE_OPENROUTER}/models", timeout=20)
+            r = _ambil_daftar(f"{BASE_OPENROUTER}/models", timeout=20)
             if r.status_code == 200:
                 data = r.json().get("data", [])
                 aktif = {}
@@ -399,7 +450,11 @@ class Kolam:
                 if urut:
                     return urut[:MAKS_MODEL_OTOMATIS], True
         except Exception as e:
-            print(f"  [Info] Gagal cek model OpenRouter ({e.__class__.__name__}: {str(e)[:70]}), memakai daftar bawaan.")
+            self._sebab_model["openrouter"] = sebab_koneksi(e)
+            return pilihan, None
+        if r.status_code == 429 or r.status_code >= 500:
+            self._sebab_model["openrouter"] = "server sibuk"
+            return pilihan, None
         return pilihan, False
 
     def model_utama(self):
@@ -942,6 +997,26 @@ def ringkas_pakai():
 
 
 FILE_LAJU = os.path.join(KERJA, "laju_ai.json")
+FILE_MODEL_TERAKHIR = os.path.join(KERJA, "model_terakhir.json")      # penyedia:sidik -> [waktu, model]; key tidak ikut disimpan
+MODEL_TERAKHIR_HARI = 14
+
+
+def _model_terakhir():
+    """Daftar model yang terakhir berhasil dicek, paling lama MODEL_TERAKHIR_HARI hari."""
+    try:
+        d = baca_json(FILE_MODEL_TERAKHIR) if os.path.exists(FILE_MODEL_TERAKHIR) else {}
+    except (OSError, ValueError):
+        return {}
+    batas = time.time() - MODEL_TERAKHIR_HARI * 86400
+    return {k: v for k, v in d.items() if isinstance(v, list) and len(v) == 2 and isinstance(v[0], (int, float)) and v[0] > batas
+            and isinstance(v[1], list) and v[1] and all(isinstance(m, str) for m in v[1])} if isinstance(d, dict) else {}
+
+
+def _simpan_model_terakhir(d):
+    try:
+        simpan_json(FILE_MODEL_TERAKHIR, d, ringan=True)
+    except OSError:
+        pass
 BERHENTI = threading.Event()      # diset saat pengguna menekan Hentikan: semua pekerja AI berhenti menunggu
 
 

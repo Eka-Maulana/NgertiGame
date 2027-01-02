@@ -9,6 +9,115 @@ def file_ringkas(pr):
 
 
 _RE_TOKOH = re.compile(r"^\s*[-*•]?\s*(.+?)\s*(?:->|=>|→|=)\s*(.+?)\s*$")
+# AI kadang menulis istilah/catatan di dalam daftar tokoh: "Istilah khusus: Covenant -> Perjanjian, Souls -> Jiwa, ..."
+_RE_JUDUL_ISTILAH = re.compile(r"^\s*[-*•]?\s*(?:daftar\s+)?(?:istilah|glosarium|glossary|(?:special\s+|key\s+)?terms?|terminology|kosakata|padanan)\b"
+                               r"[^:：=>→|]{0,40}[:：]\s*", re.I)
+_RE_JUDUL_CATATAN = re.compile(r"^\s*[-*•]?\s*(?:catatan|notes?|hubungan|sebutan|panggilan|relationships?)\b[^:：=>→|]{0,40}[:：]\s*", re.I)
+_RE_PANAH = re.compile(r"\s*(?:->|=>|→)\s*")
+
+
+def _pasangan_sebaris(t):
+    """'Covenant -> Perjanjian, Souls -> Jiwa.' -> [("Covenant", "Perjanjian"), ("Souls", "Jiwa")]"""
+    out = []
+    for x in re.split(r"\s*[,;、|]\s*(?=[^,;、|]*?(?:->|=>|→))", t):
+        p = _RE_PANAH.split(x.strip(), maxsplit=1)
+        if len(p) == 2 and p[0].strip() and p[1].strip(" ."):
+            out.append((p[0].strip(" \"'“”"), p[1].strip().rstrip(".").strip(" \"'“”")))
+    return out
+
+
+def _baris_tokoh(baris):
+    """Baris daftar tokoh -> [(asli, latin, sisa)]. Baris di bawah judul 'Istilah khusus:' diberi judulnya, lihat pisah_istilah_tokoh."""
+    out, judul = [], ""
+    for b in baris:
+        if b.strip().startswith("#"):
+            continue
+        m = _RE_TOKOH.match(b)
+        if not m:
+            if _RE_KEPALA_TOKOH.match(b):
+                judul = ""
+            elif (_RE_JUDUL_ISTILAH.match(b) or _RE_JUDUL_CATATAN.match(b)) and b.strip()[-1] in ":：":
+                judul = b.strip().lstrip("-*• ") + " "
+            continue
+        asli, (latin, _, sisa) = re.sub(r"^\d+[.)][ \t]*", "", m.group(1)).strip(), m.group(2).partition("|")
+        if asli and latin.strip():
+            if _RE_JUDUL_ISTILAH.match(asli) or _RE_JUDUL_CATATAN.match(asli):
+                judul = ""
+            out.append((judul + asli, latin.strip(), sisa.strip()))
+    return out
+
+
+def pisah_istilah_tokoh(daftar):
+    """Baris istilah/catatan yang tercampur di daftar tokoh dipisahkan; beberapa tokoh dalam satu baris dipecah.
+    -> (tokoh, [(istilah, terjemahan)], [catatan])"""
+    tokoh, ist, cat = [], [], []
+    for a, l, s in daftar:
+        utuh = f"{a} -> {l}" + (f" | {s}" if s else "")
+        m = _RE_JUDUL_ISTILAH.match(a)
+        if m:
+            ist += [(x, t) for x, t in _pasangan_sebaris(utuh[m.end():]) if len(x) <= 40 and len(t) <= 60 and "=" not in x]
+            continue
+        if _RE_JUDUL_CATATAN.match(a):
+            cat.append(utuh)
+            continue
+        if _RE_PANAH.search(l):
+            p = _pasangan_sebaris(f"{a} -> {l}")
+            if len(p) > 1 and all(len(x) <= 30 and len(t) <= 40 and not re.search(r"[()（）]", x + t) for x, t in p):
+                tokoh += [(x, t, "") for x, t in p[:-1]] + [(*p[-1], s)]
+                continue
+        tokoh.append((a, l, s))
+    return tokoh, ist, cat
+
+
+def tambah_istilah(pr, pasangan):
+    """Istilah baru ditaruh di istilah.txt sebagai istilah biasa; yang sudah ada tidak diubah. -> jumlah yang ditambah"""
+    item = istilah_daftar(pr)
+    ada = {x["asli"].lower() for x in item}
+    n = 0
+    for a, t in pasangan:
+        if a.lower() not in ada and not baris_penolakan(t, a):
+            ada.add(a.lower())
+            item.append({"asli": a, "tl": t, "auto": False})
+            n += 1
+    if n:
+        istilah_tulis(pr, item)
+    return n
+
+
+def rapikan_istilah_tokoh(pr):
+    """Hasil analisis versi lama: 'Istilah khusus: Covenant' yang tersimpan sebagai nama tokoh dipecah jadi istilah biasa.
+    -> jumlah baris keliru yang dirapikan"""
+    n, baru = 0, []
+    f = file_ringkas(pr)
+    if os.path.exists(f):
+        bagian = re.split(r"(?im)^\s*TOKOH\s*:?\s*$", _baca(f, encoding="utf-8-sig"), maxsplit=1)
+        semua = _baris_tokoh(bagian[1].splitlines()) if len(bagian) > 1 else []
+        tokoh, ist, cat = pisah_istilah_tokoh(semua)
+        if tokoh != semua:
+            shutil.copy2(f, f + ".bak")
+            tulis_ringkasan(pr, "\n".join([bagian[0].strip()] + cat), tokoh)
+            baru += ist
+            n += 1
+    item = istilah_daftar(pr)
+    sisa = []
+    for x in item:
+        # hanya baris yang jelas salah baca: berjudul "Istilah ...:" atau terjemahannya masih memuat pasangan lain
+        if x["tl"] and (_RE_JUDUL_ISTILAH.match(x["asli"]) or _RE_JUDUL_CATATAN.match(x["asli"])
+                        or (x.get("auto") and _RE_PANAH.search(x["tl"]))):
+            tokoh, ist, _c = pisah_istilah_tokoh([(x["asli"], x["tl"], "")])
+            if tokoh != [(x["asli"], x["tl"], "")]:
+                baru += ist
+                sisa += [{"asli": a, "tl": t, "auto": True} for a, t, _s in tokoh]
+                n += 1
+                continue
+        sisa.append(x)
+    if sisa != item:
+        istilah_tulis(pr, sisa)
+    if baru:
+        tambah_istilah(pr, baru)
+    return n
+
+
 _RE_TOLAK_RING = re.compile(
     r"batas(?:an)? keamanan|pedoman (?:keamanan|konten|penggunaan)|kebijakan (?:keamanan|konten|penggunaan)|"
     r"safety (?:guidelines|policy|restrictions)|content policy|"
@@ -34,7 +143,7 @@ def baca_ringkasan(pr):
     f = file_ringkas(pr)
     if not os.path.exists(f):
         return "", []
-    cerita, tokoh, di_tokoh = [], [], False
+    cerita, baris_t, di_tokoh = [], [], False
     for b in _baca(f, encoding="utf-8-sig").splitlines():
         if re.match(r"^\s*TOKOH\s*:?\s*$", b, re.I):
             di_tokoh = True
@@ -43,15 +152,9 @@ def baca_ringkasan(pr):
             if b.strip():
                 cerita.append(b.strip())
             continue
-        m = _RE_TOKOH.match(b)
-        if not m or b.strip().startswith("#"):
-            continue
-        asli, sisa = m.group(1).strip(), m.group(2).strip()
-        latin, _, rest = sisa.partition("|")
-        latin = latin.strip()
-        if asli and latin:
-            tokoh.append((asli, latin, rest.strip()))
-    cerita = "\n".join(cerita)
+        baris_t.append(b)
+    tokoh, _ist, catatan = pisah_istilah_tokoh(_baris_tokoh(baris_t))
+    cerita = "\n".join(cerita + catatan)
     if teks_penolakan(cerita):
         cerita = ""                    # penolakan AI yang terlanjur tersimpan: jangan dipakai sebagai konteks
     # ejaan yang meleburkan sebutan ke nama ("stik drum Genji") tidak disalin AI dari ringkasan: ditulis aslinya
@@ -439,16 +542,7 @@ def _urai_balasan_analisis(teks):
             return (cerita, []) if cerita else (None, None)
         return None, None
     awal, sisa = teks[:m.start()], teks[m.end():]
-    tokoh = []
-    for b in sisa.splitlines():
-        m = _RE_TOKOH.match(b)
-        if not m:
-            continue
-        asli, rest = m.group(1).strip(), m.group(2).strip()
-        latin, _, ket = rest.partition("|")
-        asli = re.sub(r"^\d+[.)][ \t]*", "", asli).strip()            # daftar bernomor: '1. 桜 -> Sakura'
-        if asli and latin.strip():
-            tokoh.append((asli, latin.strip(), ket.strip()))
+    tokoh = _baris_tokoh(sisa.splitlines())
     cerita = "\n".join(x.strip() for x in awal.splitlines() if x.strip())
     return (cerita, tokoh) if (cerita or tokoh) else (None, None)
 
@@ -491,7 +585,7 @@ def analisis_awal(pr, entries, bahasa, mode="tanya", istilah_bahan=None):
                  "小雪 -> Koyuki, bukan Tianye/Xiaoxue.)\n" if "Jepang" in str(bahasa) else "") +
               "(Gender & hubungan ditebak dari cara tokoh dipanggil di dialog (じい/おばあちゃん/언니/오빠/姐姐/大哥, "
               "kata ganti, sebutan); bila tidak yakin tulis '?', jangan ditebak.)\n" +
-              "(satu baris per tokoh bernama, maks 25. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
+              "(satu baris per tokoh bernama, maks 25; istilah khusus tidak ditulis di sini. Bila nama sebaiknya dipertahankan persis, tulis '=' sebagai penulisan Latin.)\n"
               + _NETRAL +
               "Tanpa basa-basi, tanpa markdown.\n\n"
               + (("DAFTAR ISTILAH GAME (nama/item/skill asli, bahan untuk mengenali tokoh & istilah; belum diterjemahkan):\n"
@@ -520,6 +614,8 @@ def analisis_awal(pr, entries, bahasa, mode="tanya", istilah_bahan=None):
         return False
     if os.path.exists(file_ringkas(pr)):
         shutil.copy2(file_ringkas(pr), file_ringkas(pr) + ".bak")
+    tokoh, ist_ai, catatan = pisah_istilah_tokoh(tokoh)
+    cerita = "\n".join([cerita] + catatan).strip()
     tulis_ringkasan(pr, cerita, tokoh)
     print(f"Analisis disimpan ({label}): {len(tokoh)} tokoh. Berkas: {file_ringkas(pr)}")
     if mode == "tanya" and sys.stdin.isatty() and not os.environ.get("PENERJEMAH_TES"):
@@ -539,6 +635,7 @@ def analisis_awal(pr, entries, bahasa, mode="tanya", istilah_bahan=None):
             tanya("Tekan Enter bila sudah selesai")
             cerita, tokoh = baca_ringkasan(pr)
     tulis_istilah_tokoh(pr, tokoh)
+    tambah_istilah(pr, ist_ai)
     return True
 
 
@@ -578,6 +675,8 @@ def revisi_analisis(pr, entries, ids, bahasa):
     cerita1, tokoh1 = _urai_balasan_analisis(teks)
     if cerita1 is None:
         return None
+    tokoh1, ist_ai, catatan = pisah_istilah_tokoh(tokoh1)
+    cerita1 = "\n".join([cerita1] + catatan).strip()
     lama = {a: (l, k) for a, l, k in tokoh0}
     gabung, terlihat = [], set()
     for a, l, k in tokoh1:
@@ -590,6 +689,7 @@ def revisi_analisis(pr, entries, ids, bahasa):
     shutil.copy2(file_ringkas(pr), file_ringkas(pr) + ".bak")
     tulis_ringkasan(pr, cerita1 or cerita0, gabung)
     tulis_istilah_tokoh(pr, gabung)
+    tambah_istilah(pr, ist_ai)
     return (cerita1 or cerita0), gabung
 
 
