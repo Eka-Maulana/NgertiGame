@@ -71,6 +71,28 @@ public class Utama extends Activity {
             if (s != null && s.length() < 4000) Utama.this.catat("[js] " + s);
         }
 
+        /** Kemampuan HP untuk mode lancar (js/ocg_lancar.js): RAM (MB), Android Go, jumlah inti, kecepatan layar. */
+        @JavascriptInterface
+        public String infoHp() {
+            JSONObject o = new JSONObject();
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
+                am.getMemoryInfo(m);
+                o.put("ram", m.totalMem / 1048576L);
+                o.put("rendah", am.isLowRamDevice());
+                o.put("inti", Runtime.getRuntime().availableProcessors());
+                o.put("hz", hzLayar > 0 ? hzLayar : Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));
+            } catch (Exception ignored) { }
+            return o.toString();
+        }
+
+        /** 60 = layar 90/120 Hz diminta berjalan di 60 Hz selama game dibuka; 0 = ikut setelan HP. */
+        @JavascriptInterface
+        public void aturHz(int hz) {
+            runOnUiThread(() -> aturLayarHz(hz));
+        }
+
         /** Getar halus saat tombol layar ditekan: umpan balik sentuh bawaan (tanpa izin VIBRATE, ikut setelan HP). */
         @JavascriptInterface
         public void getar(int ms) {
@@ -112,6 +134,69 @@ public class Utama extends Activity {
         }
     }
 
+    /** Kecepatan layar yang sedang diminta (Hz); 0 = belum diatur / ikut setelan HP. */
+    private volatile int hzLayar;
+    private Object pendengarPanas;
+
+    /** Pilih mode layar dengan ukuran sama yang paling dekat ke hz. RPG Maker menghitung 60 langkah per detik: di layar
+     *  90 Hz gambar jadi tidak rata, di 120 Hz GPU bekerja dua kali lipat tanpa gerakan yang lebih halus. */
+    @SuppressWarnings("deprecation")
+    private void aturLayarHz(int hz) {
+        try {
+            Window w = getWindow();
+            WindowManager.LayoutParams lp = w.getAttributes();
+            int pilih = 0;
+            float dapat = 0;
+            if (hz > 0 && Build.VERSION.SDK_INT >= 23) {
+                android.view.Display d = getWindowManager().getDefaultDisplay();
+                android.view.Display.Mode kini = d.getMode();
+                for (android.view.Display.Mode m : d.getSupportedModes()) {
+                    if (m.getPhysicalWidth() != kini.getPhysicalWidth() || m.getPhysicalHeight() != kini.getPhysicalHeight()) continue;
+                    if (Math.abs(m.getRefreshRate() - hz) < 2.5f && (pilih == 0 || Math.abs(m.getRefreshRate() - hz) < Math.abs(dapat - hz))) {
+                        pilih = m.getModeId();
+                        dapat = m.getRefreshRate();
+                    }
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 23) lp.preferredDisplayModeId = pilih;
+            lp.preferredRefreshRate = pilih != 0 ? dapat : 0f;
+            w.setAttributes(lp);
+            hzLayar = Math.round(dapat);
+        } catch (Exception ignored) { }
+    }
+
+    /** Kirim kabar ke mode lancar di dalam game (bila terpasang). */
+    private void kabarLancar(String js) {
+        if (web != null && !dijeda) web.evaluateJavascript("try{window.__OCG_LANCAR__&&__OCG_LANCAR__." + js + "}catch(e){}", null);
+    }
+
+    /** HP mulai panas (Android 10+): game dikunci 30 FPS sampai dingin, sebelum Android sendiri memperlambat HP. */
+    private void pantauPanas() {
+        if (Build.VERSION.SDK_INT < 29 || pendengarPanas != null) return;
+        try {
+            android.os.PowerManager.OnThermalStatusChangedListener l = s -> kabarLancar("panas(" + s + ")");
+            ((android.os.PowerManager) getSystemService(POWER_SERVICE)).addThermalStatusListener(getMainExecutor(), l);
+            pendengarPanas = l;
+        } catch (Exception ignored) { }
+    }
+
+    private void lepasPanas() {
+        if (Build.VERSION.SDK_INT < 29 || pendengarPanas == null) return;
+        try {
+            ((android.os.PowerManager) getSystemService(POWER_SERVICE))
+                    .removeThermalStatusListener((android.os.PowerManager.OnThermalStatusChangedListener) pendengarPanas);
+        } catch (Exception ignored) { }
+        pendengarPanas = null;
+    }
+
+    /** RAM HP hampir habis saat bermain: simpanan gambar game dikurangi dulu, daripada game ditutup Android. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL) kabarLancar("memoriTipis()");
+    }
+
     @Override
     protected void onCreate(Bundle simpanan) {
         super.onCreate(simpanan);
@@ -132,6 +217,11 @@ public class Utama extends Activity {
         }
         // Android 11+: isi memakai layar penuh (tanpa sisa area poni/bilah navigasi yang jadi pita hitam).
         if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+
+        // Semua engine kecuali "Kualitas penuh" / mode lancar mati: 60 Hz sejak awal (game bisa mengubahnya lewat aturHz)
+        String lancar = atur.optString("lancar", "mati");
+        if (!"mati".equals(lancar) && !"penuh".equals(lancar)) aturLayarHz(60);
+        pantauPanas();
 
         buatWeb();
         layarPenuh();
@@ -289,7 +379,8 @@ public class Utama extends Activity {
         }
         Map<String, String> kepala = new HashMap<>();
         kepala.put("Access-Control-Allow-Origin", "*");
-        kepala.put("Cache-Control", "no-cache");
+        // Gambar boleh dipakai ulang dari memori WebView selama game terbuka (isi aset tidak berubah); data & skrip tidak.
+        kepala.put("Cache-Control", jenis(path).startsWith("image/") ? "max-age=3600" : "no-cache");
         String range = null;
         if (minta != null) {
             for (Map.Entry<String, String> e : minta.entrySet()) {
@@ -350,6 +441,7 @@ public class Utama extends Activity {
             boolean baru;
             synchronized (takAda) { baru = takAda.size() < 300 && takAda.add(path); }
             if (baru && !path.endsWith("favicon.ico")) catat("[404] " + path);
+            kepala.put("Cache-Control", "no-cache");
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", kepala,
                     new ByteArrayInputStream(new byte[0]));
         }
@@ -505,6 +597,7 @@ public class Utama extends Activity {
 
     @Override
     protected void onDestroy() {
+        lepasPanas();
         if (web != null) {
             web.destroy();
             web = null;

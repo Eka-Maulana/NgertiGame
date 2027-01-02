@@ -44,7 +44,7 @@ else:
             raise AssertionError(f"beda di bagian {i}, nomor {j}: python {x[i][j] if j is not None else len(x[i])!r} rust {y[i][j] if j is not None else len(y[i])!r}\n{x[0][j] if i == 4 else ''} {src[max(0, (x[0][j][0] if i == 4 else 0) - 80):][:160]!r}")
         n += 1
     print(f"  ok: {n} kode acak dibaca sama persis")
-    for nm in ("JS_OCG_GAMEPAD", "JS_OCG_MENU", "JS_SENTUH_RPGM"):
+    for nm in ("JS_OCG_GAMEPAD", "JS_OCG_MENU", "JS_OCG_LANCAR", "JS_SENTUH_RPGM"):
         s = getattr(P, nm)
         assert python(s) == rust(s), nm
         assert inti.js_periksa(s) == (), (nm, inti.js_periksa(s))

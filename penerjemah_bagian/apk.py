@@ -793,7 +793,8 @@ def lapisan_apk_web(pr, ubah, opsi=None):
     pad_cfg = konfigurasi_pad(dict(opsi, kontrol=kontrol, layar=layar)) if rpgm and kontrol != "mati" else None
     menu_cfg = konfigurasi_menu_ringan(dict({"menu_ringan": True}, **opsi), pr.engine, pr.root)
     asal = ubah.get(rel_html) or os.path.join(pr.folder, *rel_html.split("/"))
-    html = sisip_ocg_web(_baca_byte(asal), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg)
+    lancar_cfg = konfigurasi_lancar(opsi, pr.engine)
+    html = sisip_ocg_web(_baca_byte(asal), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg, lancar_cfg)
     d = os.path.join(pr.kerja, "_lapisan_apk")
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
@@ -810,9 +811,11 @@ def lapisan_apk_web(pr, ubah, opsi=None):
         simpan(rel_root + "js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"))
     if menu_cfg is not None:
         simpan(rel_root + "js/ocg_menu.js", JS_OCG_MENU.encode("utf-8"))
+    if lancar_cfg is not None:
+        simpan(rel_root + "js/ocg_lancar.js", JS_OCG_LANCAR.encode("utf-8"))
     print("  Lapisan NgertiGame dipasang: " + ", ".join(
         x for x in ((f"gamepad ({pad_cfg['controlMode']}) + tombol Atur" if pad_cfg else ""),
-                    ringkas_menu_ringan(menu_cfg), (f"render {render}" if fix_tile else ""), f"layar {layar}") if x))
+                    ringkas_menu_ringan(menu_cfg), (f"mode lancar {lancar_cfg['mode']}" if lancar_cfg else ""), (f"render {render}" if fix_tile else ""), f"layar {layar}") if x))
     return out
 
 
@@ -2745,6 +2748,7 @@ def pasang_teks_lolos(pr, entries, lap):
 # ---------- APK web: perbaikan garis hitam tileset, layar penuh/stretch, gamepad virtual yang bisa diatur pemain ----------
 OCG_PENANDA = re.compile(rb"(?is)<!-- OCG_TILE_FIX -->.*?<!-- /OCG_TILE_FIX -->\s*|<!-- OCG_LAYAR -->.*?<!-- /OCG_LAYAR -->\s*|"
                          rb"<!-- OCG_PAD -->.*?<!-- /OCG_PAD -->\s*|<!-- OCG_MENU -->.*?<!-- /OCG_MENU -->\s*|"
+                         rb"<!-- OCG_LANCAR -->.*?<!-- /OCG_LANCAR -->\s*|"
                          rb"<style id=\"ocg-(?:base-touch|stretch)-style\">.*?</style>\s*|<script id=\"ocg-(?:stretch-script|pad-cfg)\">.*?</script>\s*|"
                          rb"<script[^>]*src=\"js/ocg_gamepad\.js\"[^>]*></script>\s*")
 
@@ -2922,7 +2926,7 @@ def konfigurasi_pad(opsi):
     return cfg
 
 
-def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fix_tile=True, menu_cfg=None):
+def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fix_tile=True, menu_cfg=None, lancar_cfg=None):
     """Sisipkan perbaikan WebView ke index.html (idempoten: sisipan lama dibersihkan dulu)."""
     html = OCG_PENANDA.sub(b"", html)
     m_head = re.search(rb"</head\s*>", html, re.I)
@@ -2947,8 +2951,9 @@ def sisip_ocg_web(html, engine, render="tajam", layar="normal", pad_cfg=None, fi
         for m in re.finditer(rb"</body\s*>", html, re.I):
             pass
         html = (html[:m.start()] + tag + html[m.start():]) if m else html + tag
-    if menu_cfg is not None:                         # menu ringan (bagian menu_ringan_apk): sesudah gamepad
-        tag = blok_menu_ringan(menu_cfg)
+    # mode lancar (bagian lancar_apk) lalu menu game (bagian menu_ringan_apk): sesudah gamepad
+    tag = (blok_lancar(lancar_cfg) if lancar_cfg is not None else b"") + (blok_menu_ringan(menu_cfg) if menu_cfg is not None else b"")
+    if tag:
         m = None
         for m in re.finditer(rb"</body\s*>", html, re.I):
             pass
@@ -3962,6 +3967,7 @@ def aksi_apk_web(pr, opsi=None):
             menu_cfg = konfigurasi_menu_ringan(dict(opsi, galeri_switch=manual), pr.engine, root)
     render = opsi.get("render") or SET.get("mode_render_apk", "tajam")
     fix_tile = SET.get("fix_garis_hitam_webview", True)
+    lancar_cfg = konfigurasi_lancar(opsi, pr.engine)               # bagian lancar_apk: beban gambar menyesuaikan HP
     font_cfg = konfigurasi_teks_jelas(pr.engine, untuk_apk=True)   # bagian teks_jelas: font/ukuran/garis tepi
     paket = nama_paket_game(pr.nama)
 
@@ -4030,12 +4036,12 @@ def aksi_apk_web(pr, opsi=None):
         nama = "assets/www/" + rel
         wkt = _dos_waktu(zipfile.ZipInfo(date_time=time.localtime(os.path.getmtime(p))[:6]))
         if rel.lower() == "index.html":
-            html = _sisip_skrip(sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg),
+            html = _sisip_skrip(sisip_ocg_web(_baca_byte(p), pr.engine, render, layar, pad_cfg, fix_tile, menu_cfg, lancar_cfg),
                                 "oct_android.js")
             if font_cfg:
                 html = _sisip_skrip(html, "oct_font.js")
             isi.append(_entri_baru(nama, html, 8, wkt))
-        elif rel.lower() in ("js/ocg_gamepad.js", "js/ocg_menu.js", "oct_font.js"):
+        elif rel.lower() in ("js/ocg_gamepad.js", "js/ocg_menu.js", "js/ocg_lancar.js", "oct_font.js"):
             continue
         elif rel.lower() == "js/plugins.js" and rpgm and kontrol != "gamepad":
             data_pl, mati = matikan_plugin_mouse(_baca_byte(p))
@@ -4066,11 +4072,13 @@ def aksi_apk_web(pr, opsi=None):
         isi.append(_entri_baru("assets/www/js/ocg_gamepad.js", JS_OCG_GAMEPAD.encode("utf-8"), 8, (33, 0)))
     if menu_cfg is not None:
         isi.append(_entri_baru("assets/www/js/ocg_menu.js", JS_OCG_MENU.encode("utf-8"), 8, (33, 0)))
+    if lancar_cfg is not None:
+        isi.append(_entri_baru("assets/www/js/ocg_lancar.js", JS_OCG_LANCAR.encode("utf-8"), 8, (33, 0)))
     if font_cfg:
         isi.append(_entri_baru("assets/www/oct_font.js", js_teks_jelas(pr.engine, font_cfg).encode("utf-8"), 8, (33, 0)))
     atur = {"engine": pr.engine, "orientasi": o, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI,
             "layar": layar, "render": render, "gamepad": (pad_cfg or {}).get("controlMode", "mati"),
-            "cheat": bool((menu_cfg or {}).get("cheat")), "menu_ringan": menu_cfg is not None,
+            "cheat": bool((menu_cfg or {}).get("cheat")), "menu_ringan": menu_cfg is not None, "lancar": (lancar_cfg or {}).get("mode", "mati"),
             "teks": ringkas_teks_jelas(font_cfg)}
     isi.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode("utf-8"), 8, (33, 0)))
     print(f"  {n_file} file game ({fmt_ukuran(total)}) · paket {paket} · layar {o} ({layar})"
@@ -4078,6 +4086,8 @@ def aksi_apk_web(pr, opsi=None):
           + (f" · kontrol {pad_cfg['controlMode']}" if pad_cfg else ""))
     if menu_cfg is not None:
         print("  " + ringkas_menu_ringan(menu_cfg))
+    if lancar_cfg is not None:
+        print(f"  Mode lancar: {lancar_cfg['mode']} (beban gambar menyesuaikan HP; ubah di Pengaturan atau menu game)")
     if font_cfg:
         print("  Teks: " + ringkas_teks_jelas(font_cfg))
     if buang_audio:

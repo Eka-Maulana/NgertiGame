@@ -1001,6 +1001,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
   var akhirMV = 0;
   function pasangCap() {
     if (!cfg.fpsCap) return true;
+    if (G.__OCG_LANCAR__) { G.__OCG_LANCAR__.aturCap(st.cap); return true; }     // mode lancar mengatur jeda gambar
     if (mz()) {
       var app = G.Graphics && G.Graphics._app;
       if (!app || !app.ticker) return false;
@@ -1030,13 +1031,14 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     st.cap = Number(n) > 0 ? Number(n) : 0;
     tulis();
     pasangCap();
-    return { ok: true, pesan: st.cap ? 'Batas FPS ' + st.cap + '.' : 'FPS mengikuti layar.' };
+    return { ok: true, pesan: st.cap ? 'Batas FPS ' + st.cap + '.' : G.__OCG_LANCAR__ ? G.__OCG_LANCAR__.status() : 'FPS mengikuti layar.' };
   }
 
   // ---------- hitung FPS ----------
   var hitung = 0, hitungDipasang = false;
   function pasangHitung() {
     if (hitungDipasang) return true;
+    if (RPGM && G.__OCG_LANCAR__) return G.__OCG_LANCAR__.siap ? (hitungDipasang = true) : false;
     if (RPGM && mz()) {
       var app = G.Graphics && G.Graphics._app;
       if (!app || !app.ticker) return false;
@@ -1052,6 +1054,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     }
     return false;
   }
+  function banyakGambar() { var L = RPGM && hitungDipasang && G.__OCG_LANCAR__; return L ? L.gambar() : hitung; }
   var lupJalan = false;
   function lupCadangan() {                 // Tyrano / hook belum siap: hitung frame layar
     if (hitungDipasang || !st.fps) { lupJalan = false; return; }
@@ -1070,7 +1073,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
   }
 
   G.__OCG_MENU__ = { tambahGold: tambahGold, bukaGaleri: bukaGaleri, aturCap: aturCap, pasangCap: pasangCap,
-                     pasangHitung: pasangHitung, keadaan: st, hitung: function () { return hitung; },
+                     pasangHitung: pasangHitung, keadaan: st, hitung: banyakGambar,
                      aturDewa: aturDewa, tembus: tembus, pulihkan: pulihkan, naikLevel: naikLevel, jagaDewa: jagaDewa,
                      dewa: function () { return dewa; } };
   pantau();
@@ -1126,8 +1129,11 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       '<button type="button" class="ocg-m-b" id="ocg-m-dewa">God mode</button><button type="button" class="ocg-m-b" id="ocg-m-tembus">Tembus tembok</button></div>' +
       '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-pulih">Pulihkan party</button><button type="button" class="ocg-m-b" id="ocg-m-level">+10 level party</button></div>';
     h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-fps">Tampilkan FPS</button></div>';
+    if (RPGM && G.__OCG_LANCAR__) h += '<div class="ocg-m-kecil">Mode lancar</div><div class="ocg-m-baris ocg-m-lebar">' +
+      '<button type="button" class="ocg-m-b" data-lancar="otomatis">Otomatis</button><button type="button" class="ocg-m-b" data-lancar="hemat">Hemat</button>' +
+      '<button type="button" class="ocg-m-b" data-lancar="penuh">Kualitas penuh</button></div>';
     if (cfg.fpsCap) h += '<div class="ocg-m-kecil">Batas FPS (hemat baterai & HP tidak panas)</div><div class="ocg-m-baris ocg-m-lebar">' +
-      '<button type="button" class="ocg-m-b" data-cap="0">Ikut layar</button><button type="button" class="ocg-m-b" data-cap="60">60</button>' +
+      '<button type="button" class="ocg-m-b" data-cap="0">' + (G.__OCG_LANCAR__ ? 'Ikut mode' : 'Ikut layar') + '</button><button type="button" class="ocg-m-b" data-cap="60">60</button>' +
       '<button type="button" class="ocg-m-b" data-cap="30">30</button></div>';
     if (G.__OCG_SENTUH__) h += '<div class="ocg-m-baris"><button type="button" class="ocg-m-b" id="ocg-m-sentuh">Bantu sentuhan</button></div>';
     h += '<div class="ocg-m-baris" id="ocg-m-pad-baris" style="display:none"><button type="button" class="ocg-m-b" id="ocg-m-pad">Atur kontroler</button></div>';
@@ -1153,6 +1159,7 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       f.classList.toggle('on', st.fps);
       f.textContent = st.fps ? 'FPS tampil' : 'Tampilkan FPS';
       panel.querySelectorAll('[data-cap]').forEach(function (b) { b.classList.toggle('on', Number(b.getAttribute('data-cap')) === st.cap); });
+      panel.querySelectorAll('[data-lancar]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-lancar') === G.__OCG_LANCAR__.mode()); });
       btn.classList.toggle('sembunyi', !st.tombol);
       btn.classList.toggle('hilang', !st.tombol && !!G.__OCG_PAD__);
       var bs = D.getElementById('ocg-m-sentuh');
@@ -1201,6 +1208,9 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
     });
     panel.querySelectorAll('[data-cap]').forEach(function (b) {
       b.addEventListener('click', function () { pesan(aturCap(Number(b.getAttribute('data-cap')))); segarkan(); });
+    });
+    panel.querySelectorAll('[data-lancar]').forEach(function (b) {
+      b.addEventListener('click', function () { G.__OCG_LANCAR__.aturMode(b.getAttribute('data-lancar')); segarkan(); pesan({ ok: true, pesan: G.__OCG_LANCAR__.status() }); });
     });
     D.getElementById('ocg-m-sembunyi').addEventListener('click', function () {
       st.tombol = !st.tombol; tulis(); segarkan();
@@ -1282,13 +1292,13 @@ JS_OCG_MENU = r"""/* js/ocg_menu.js (NgertiGame) - menu game: buka galeri, tamba
       fpsEl.classList.add('on');
       if (!hitungDipasang && !lupJalan && G.requestAnimationFrame) { lupJalan = true; G.requestAnimationFrame(lupCadangan); }
       if (jam) return;
-      awalHitung = hitung; awalWaktu = Date.now();
+      awalHitung = banyakGambar(); awalWaktu = Date.now();
       fpsEl.textContent = '-- FPS';
       jam = G.setInterval(function () {
         var t = Date.now(), dt = t - awalWaktu;
         if (dt <= 0) return;
-        var f = Math.round((hitung - awalHitung) * 1000 / dt);
-        awalHitung = hitung; awalWaktu = t;
+        var b = banyakGambar(), f = Math.max(0, Math.round((b - awalHitung) * 1000 / dt));
+        awalHitung = b; awalWaktu = t;
         fpsEl.textContent = f + ' FPS';
         fpsEl.style.color = f >= 50 ? '#7dff9a' : (f >= 28 ? '#ffe27a' : '#ff8a8a');
       }, 500);

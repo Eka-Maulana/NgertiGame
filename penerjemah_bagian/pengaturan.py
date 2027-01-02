@@ -127,6 +127,7 @@ DEFAULT = {
     "apk_cheat": False,           # APK RPG Maker: isi cheat di menu game (ikut menyalakan menu game)
     "apk_menu_ringan": False,     # APK MV/MZ/Tyrano: menu game (buka galeri, +gold, FPS) di balik tombol kecil
     "apk_menu_fps_tampil": False, # menu ringan: angka FPS tampil sejak awal
+    "apk_lancar": "otomatis",     # APK hasil porting: mode lancar "otomatis" | "hemat" | "penuh" | "mati" (bagian lancar_apk)
     "apk_menu_fps_batas": 0,      # menu ringan MV/MZ: batas FPS awal (0 = ikut layar | 60 | 30)
     "apk_menu_galeri_switch": "", # menu ringan MV/MZ: nomor switch galeri manual (mis. "21-40,55"); kosong = deteksi nama switch
     "teks_font": "asli",          # Uji main (dan APK bila apk_teks_jelas): asli | sans (font sistem) | piksel (Pixelify Sans)

@@ -201,6 +201,8 @@ if jalan("tes_mutu_langsung.py", os.path.join(kerja, "_mutu_langsung"))[0]:
     sys.exit("GAGAL: tes_mutu_langsung")
 if jalan("tes_kunci_banyak.py", os.path.join(kerja, "_kunci_banyak"))[0]:
     sys.exit("GAGAL: tes_kunci_banyak")
+if jalan("tes_lancar.py", os.path.join(kerja, "_lancar"))[0]:
+    sys.exit("GAGAL: tes_lancar")
 # modul core/ (pipeline teks polos, arsip polos, integrasi, text_clean): unittest dengan fixture dummy
 r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", os.path.join("tests", "core"), "-t", "."],
                    cwd=os.path.dirname(D), capture_output=True, text=True)

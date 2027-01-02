@@ -205,7 +205,7 @@ with zipfile.ZipFile(os.path.join(P.DIR_APK_HASIL, "GameMvAndroid_id.apk")) as z
     assert z.read("assets/www/js/main.js") == b""
 assert open(os.path.join(f_mv, "www", "index.html"), "rb").read().count(b"OCG_") == 0      # folder game tidak diubah
 assert P.lapisan_apk_web(pr, {}, {"lapisan": False}) == {}
-assert set(P.lapisan_apk_web(pr, {}, {"lapisan": True, "kontrol": "mati"})) == {"www/index.html", "www/js/ocg_menu.js"}
+assert set(P.lapisan_apk_web(pr, {}, {"lapisan": True, "kontrol": "mati"})) == {"www/index.html", "www/js/ocg_menu.js", "www/js/ocg_lancar.js"}
 P.SET.update(apk_cheat=False)
 print("  ok: Buat APK hasil terjemahan (MV dari APK) memasang gamepad, tombol Atur dan menu game")
 # Tes APK tanpa terjemahan: isi APK asli saja (tanpa Pulihkan/Inject, tanpa lapisan), nama file terpisah

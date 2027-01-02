@@ -567,7 +567,7 @@ def jalankan(i):
 
             def boleh(t):
                 d = t.rsplit("/", 1)[-1].lower()
-                return t in boleh_nm or d in ("ocg_gamepad.js", "ocg_menu.js", "ngerti_pad.gd", "oct_font.js") or re.search(r"(^|/)(x-)?(tl_indonesia_loader|ngerti_menu)\.rpyc?$", t) is not None \
+                return t in boleh_nm or d in ("ocg_gamepad.js", "ocg_menu.js", "ocg_lancar.js", "ngerti_pad.gd", "oct_font.js") or re.search(r"(^|/)(x-)?(tl_indonesia_loader|ngerti_menu)\.rpyc?$", t) is not None \
                     or d in ("game.rgss3a", "game.rgss2a", "game.rgssad") or t in ("AndroidManifest.xml", "assets/main.obb.png") or bool(re.fullmatch(r"classes\d+\.dex", t)) or d in ("index.html", "project.binary", "settings.xml", "assets.sparsepck") \
                     or "_OCT_P." in t or t.startswith("assets/") and re.sub(r"(^|/)x-", r"\1", t[7:]) in ubah or t in ubah
             h["masalah"] += B.periksa_wadah(p, q, boleh, j == "apk", os.path.basename(n) or "apk")

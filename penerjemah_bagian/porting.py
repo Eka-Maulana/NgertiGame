@@ -1069,7 +1069,8 @@ def aksi_apk_godot(folder, opsi=None):
         man = axml_atur_nilai(man, "com.godot.game.GodotApp", AXML_ATTR_ORIENTASI, ORIENTASI_ANDROID.get(orient, 0))
     except ValueError:
         pass
-    pad = _godot_pad_entri(pk, gi["versi"], opsi.get("tata_letak")) if opsi.get("pad", True) else []
+    lancar = mode_lancar(opsi)
+    pad = _godot_pad_entri(pk, gi["versi"], opsi.get("tata_letak"), pad=opsi.get("pad", True), lancar=lancar)
     diganti = {e[0] for e in pad}
     # isi PCK utama lalu PCK tambahan (paket suara/DLC); file dari PCK tambahan menimpa yang sama namanya
     sumber = {}
@@ -1100,7 +1101,7 @@ def aksi_apk_godot(folder, opsi=None):
               (f" Suara game ada di luar .pck ({len(gi['suara_luar'])} file, mis. {gi['suara_luar'][0]}),"
                " dimuat dari folder samping .exe: di APK suara bisa tidak terdengar." if gi.get("suara_luar") else ""))
     tambah.append(_entri_baru("assets/_cl_", _cl_godot(["--xr_mode_regular", "--use_immersive"]), 0, (33, 0)))
-    atur = {"engine": "GODOT", "versi_godot": vt, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI}
+    atur = {"engine": "GODOT", "versi_godot": vt, "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI, "lancar": lancar}
     tambah.append(_entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode(), 8, (33, 0)))
     tambah += pad
     ikon_src = _ikon_dari_folder(root)
@@ -1121,21 +1122,30 @@ def aksi_apk_godot(folder, opsi=None):
 
 
 # ---------- tombol layar untuk Godot (autoload tambahan, tanpa mengubah skrip game) ----------
-def _godot_pad_entri(pk, versi, tata=None):
+def _godot_pad_entri(pk, versi, tata=None, pad=True, lancar="mati"):
     """Sisipkan autoload NgertiPad: project.binary ditambah satu entri autoload/NgertiPad -> res://ngerti_pad.gd.
-    Tombol memicu aksi bawaan ui_* (dan aksi gerak umum) lewat Input.action_press, jadi tidak perlu tahu kode game."""
+    Tombol memicu aksi bawaan ui_* (dan aksi gerak umum) lewat Input.action_press, jadi tidak perlu tahu kode game.
+    lancar: mode lancar (bagian lancar_apk) ikut dipasang sebagai autoload/NgertiLancar -> res://ngerti_lancar.gd."""
     d = pk.daftar()
-    if "project.binary" not in d:
+    pasang = []                                          # [(nama autoload, nama file, isi)]
+    if pad:
+        pasang.append(("NgertiPad", "ngerti_pad.gd", (GD_PAD_4 if versi[0] >= 4 else GD_PAD_3).replace("__TATA__", json.dumps(rapikan_tata(tata)))))
+    skrip = gd_skrip_lancar(versi[0], lancar)
+    if skrip:
+        pasang.append(("NgertiLancar", "ngerti_lancar.gd", skrip))
+    if "project.binary" not in d or not pasang:
         return []
     try:
         pb = pk.baca(d["project.binary"])
-        baru = godot_ecfg_tambah(pb, "autoload/NgertiPad", "*res://ngerti_pad.gd", versi[0])
+        for nama, berkas, _isi in pasang:
+            pb = godot_ecfg_tambah(pb, "autoload/" + nama, "*res://" + berkas, versi[0])
     except (ValueError, struct.error) as e:
-        print(f"  [i] Tombol layar Godot dilewati: {e}")
+        print(f"  [i] Tombol layar & mode lancar Godot dilewati: {e}")
         return []
-    skrip = (GD_PAD_4 if versi[0] >= 4 else GD_PAD_3).replace("__TATA__", json.dumps(rapikan_tata(tata)))
-    return [_entri_baru("assets/project.binary", baru, 8, (33, 0)),
-            _entri_baru("assets/ngerti_pad.gd", skrip.encode("utf-8"), 8, (33, 0))]
+    if skrip:
+        print(f"  Mode lancar: {lancar} (beban gambar menyesuaikan HP)")
+    return [_entri_baru("assets/project.binary", pb, 8, (33, 0))] + \
+        [_entri_baru("assets/" + berkas, isi.encode("utf-8"), 8, (33, 0)) for _n, berkas, isi in pasang]
 
 
 def godot_ecfg_tambah(data, kunci, nilai_teks, mayor):
@@ -2172,21 +2182,25 @@ def _lua_tabel(x):
 
 LUA_MAIN_PEMBUNGKUS = '''-- NgertiGame: muat tombol layar lalu jalankan main.lua asli game
 if love.system.getOS() == "Android" or love.system.getOS() == "iOS" then require("ngerti_pad") end
+if love.filesystem.getInfo("ngerti_lancar.lua") then require("ngerti_lancar").pasang() end
 local f = assert(love.filesystem.load("ngerti_main_asli.lua"))
 return f(...)
 '''
 
 
-def buat_game_love(src, tujuan, pad=True, tata=None):
-    """Kemas game LÖVE (folder / .love / exe fused) jadi game.love siap Android (+ tombol layar)."""
+def buat_game_love(src, tujuan, pad=True, tata=None, lancar="mati"):
+    """Kemas game LÖVE (folder / .love / exe fused) jadi game.love siap Android (+ tombol layar, mode lancar)."""
     jenis, p = src
     lua_pad = LUA_PAD.replace("__TATA__", _lua_tabel(rapikan_tata(tata)))
+    lancar = lancar in ("otomatis", "hemat") and lancar          # bagian lancar_apk
     n = 0
     with zipfile.ZipFile(tujuan, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zo:
         def tulis(rel, data):
             nonlocal n
-            if pad and rel == "main.lua":
+            if (pad or lancar) and rel == "main.lua":
                 rel = "ngerti_main_asli.lua"
+            elif lancar and rel == "conf.lua":
+                rel = "ngerti_conf_asli.lua"
             zo.writestr(rel, data)
             n += 1
         if jenis == "folder":
@@ -2207,7 +2221,12 @@ def buat_game_love(src, tujuan, pad=True, tata=None):
                     tulis(i.filename[len(akar):], zi.read(i))
         if pad:
             zo.writestr("ngerti_pad.lua", lua_pad)
-            zo.writestr("main.lua", LUA_MAIN_PEMBUNGKUS)
+        if lancar:
+            zo.writestr("ngerti_lancar.lua", LUA_LANCAR.replace("__MODE__", lancar))
+            zo.writestr("conf.lua", LUA_CONF_LANCAR)
+        if pad or lancar:
+            zo.writestr("main.lua", LUA_MAIN_PEMBUNGKUS if pad else
+                        "\n".join(b for b in LUA_MAIN_PEMBUNGKUS.split("\n") if "ngerti_pad" not in b))
     return n
 
 
@@ -2235,7 +2254,7 @@ def aksi_apk_love(folder, opsi=None):
     os.makedirs(sementara, exist_ok=True)
     gl = os.path.join(sementara, aman_nama(lap["nama"]) + "_game.love")
     try:
-        n = buat_game_love(src, gl, pad=opsi.get("pad", True), tata=opsi.get("tata_letak"))
+        n = buat_game_love(src, gl, pad=opsi.get("pad", True), tata=opsi.get("tata_letak"), lancar=mode_lancar(opsi))
         with zipfile.ZipFile(tpl) as z:
             man = z.read("AndroidManifest.xml")
         kelas_game, kelas_menu = "org.love2d.android.GameActivity", "org.love2d.android.MainActivity"
@@ -2252,7 +2271,7 @@ def aksi_apk_love(folder, opsi=None):
             man = axml_atur_nilai(man, kelas_game, AXML_ATTR_ORIENTASI, ORIENTASI_ANDROID.get(orient, 0))
         man = axml_ganti_string(man, peta_ganti_paket(axml_string(man), info.get("paket_asli", "org.love2d.android"), paket))
         man = axml_atur_label(man, nama_app)
-        atur = {"engine": "LOVE", "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI, "plugin": "love"}
+        atur = {"engine": "LOVE", "nama": nama_app, "paket": paket, "versi_penerjemah": VERSI, "plugin": "love", "lancar": mode_lancar(opsi)}
         tambah = [_entri_berkas("assets/game.love", gl),
                   _entri_baru("assets/oct_pembungkus.json", json.dumps(atur, ensure_ascii=False).encode(), 8, (33, 0))]
         root = src[1] if src[0] == "folder" else os.path.dirname(src[1])
@@ -2813,7 +2832,17 @@ def aksi_apk_renpy(folder, opsi=None):
             dipakai.add(nm)
             n += 1
             total += os.path.getsize(p)
-    menu_info = ""
+    menu_info, lancar = "", mode_lancar(opsi)
+    if lancar in ("otomatis", "hemat"):                 # bagian lancar_apk: simpanan gambar menurut RAM, maks 60 gambar/detik
+        isi_lancar = renpy_lancar_rpyc([(f, os.path.join(a, f)) for a, _d, fs in os.walk(game) for f in sorted(fs)
+                                        if f.lower().endswith(".rpyc")][:40], lancar)
+        if isi_lancar is None:
+            print("  [!] Mode lancar tidak bisa dikompilasi untuk versi Ren'Py ini; APK dibuat tanpa mode lancar.")
+        else:
+            nm_lancar = _nama_aset_renpy(RPY_LANCAR + "c")
+            tambah.append(_entri_baru(nm_lancar, isi_lancar, 8, (33, 0)))
+            dipakai.add(nm_lancar)
+            menu_info = f" · mode lancar {lancar}"
     if opsi.get("menu_renpy", True if opsi else tanya("Pasang menu NgertiGame (Buka galeri)? (y/n)", "y").lower().startswith("y")):
         contoh = []
         for akar, ds, fs in os.walk(game):
@@ -2828,7 +2857,7 @@ def aksi_apk_renpy(folder, opsi=None):
             nm_menu = _nama_aset_renpy(RPY_MENU + "c")
             tambah.append(_entri_baru(nm_menu, isi_menu, 8, (33, 0)))
             dipakai.add(nm_menu)
-            menu_info = " · menu NgertiGame (Buka galeri)"
+            menu_info += " · menu NgertiGame (Buka galeri)"
     loader_tpl = _nama_aset_renpy(RPY_LOADER + "c")
 
     def buang(nm):
