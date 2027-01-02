@@ -774,6 +774,7 @@ def isi_dengan_mesin(pr, kind_pendek=False, hanya_asli=None):
         else:
             unit.extend([i] for i in g)
     sambung = "" if sumber in ("Jepang", "Mandarin") else " "
+    UI.langkah("Mengisi menu pendek dengan mesin" if kind_pendek else "Mengisi sisa baris dengan mesin")
     print(f"{len(pilih)} baris {'pendek (menu/item/skill) ' if kind_pendek else 'yang belum diterjemahkan AI '}"
           f"diterjemahkan dengan {MESIN_NAMA[m].split(' (')[0]}...")
     n = tolak = 0

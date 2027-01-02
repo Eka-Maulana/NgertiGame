@@ -358,6 +358,7 @@ def pilih_letak(s, jawaban):
 
 SISTEM_LETAK = "Kamu mencocokkan kata berwarna dan nama/angka di kalimat game dengan terjemahannya. Jawab hanya dengan format yang diminta."
 LETAK_PUTARAN, LETAK_PER_KIRIM, LETAK_HURUF = 4, 30, 9000
+LETAK_TUNGGU = 120        # detik menunggu AI per kiriman: tahap tambahan ini tidak boleh menahan terjemahan yang sudah jadi
 
 
 def _sidik_letak(e):
@@ -420,6 +421,7 @@ def cocokkan_letak(pr, ids=None, riwayat=True, minimal=None):
     soal = [(n, s, k) for n, (k, s) in enumerate(((k, perlu_dicocokkan(*k, pola, minimal)) for k in kelompok), 1) if s]
     if not soal or not _ai_siap():
         return 0, 0
+    UI.langkah("Mencocokkan letak warna & nama")
     print(f"  [Letak kode] {len(soal)} kalimat berkode dicocokkan letak warna & namanya (kata-katanya tidak diubah)...")
     jawaban = {n: [] for n, _, _ in soal}
     belum = {n: list(range(len(s.butir))) for n, s, _ in soal}
@@ -428,7 +430,8 @@ def cocokkan_letak(pr, ids=None, riwayat=True, minimal=None):
 
     def kirim(bag):
         """-> ([(bagian, hasil | None)], habis?)"""
-        teks, label, st = panggil_ai(prompt_letak(bag), SISTEM_LETAK, suhu=0.1, baris=sum(len(x[2]) for x in bag), hindari=tetap | lain)
+        teks, label, st = panggil_ai(prompt_letak(bag), SISTEM_LETAK, suhu=0.1, baris=sum(len(x[2]) for x in bag), hindari=tetap | lain,
+                                     maks_detik=LETAK_TUNGGU, tegas=True)
         if st == "OK":
             pernah.add(next((f"{c['prov']}:{c['model']}" for c in getattr(KOLAM, "kombinasi", ()) if c["id"] == label), label))
             return [(bag, urai_jawaban_letak(teks, bag))], False
@@ -469,7 +472,7 @@ def cocokkan_letak(pr, ids=None, riwayat=True, minimal=None):
     if cek:
         simpan_teks(pr, data)
     print(f"  [Letak kode] {cek} kalimat dicocokkan, {betul} letaknya dibetulkan"
-          + (f"; {len(soal) - cek} dilanjutkan lain kali (kuota habis atau dihentikan)." if cek < len(soal) else "."))
+          + (f"; {len(soal) - cek} dilanjutkan saat Terjemahkan berikutnya ({'dihentikan' if BERHENTI.is_set() else 'AI sedang tidak menjawab atau kuota habis'})." if cek < len(soal) else "."))
     return betul, cek
 
 

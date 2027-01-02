@@ -165,6 +165,47 @@ def sebab_koneksi(e):
     return "koneksi terputus" if "connection" in n or "protocol" in n else "balasannya tidak terbaca"
 
 
+def sebab_putus(e):
+    """Kenapa permintaan ke server AI gagal sebelum ada jawaban, singkat, untuk pesan di layar proses."""
+    n, t = e.__class__.__name__, str(e).lower()
+    if re.search(r"name resolution|resolve|getaddrinfo|no address", t):
+        k = "alamat server tidak ditemukan"
+    elif "unreachable" in t:
+        k = "jaringan tidak terjangkau"
+    elif "ssl" in n.lower() or "certificate" in t:
+        k = "sambungan aman ditolak"
+    elif re.search(r"reset|aborted|closed|disconnected|broken pipe|eof|chunked|incomplete", n.lower() + " " + t):
+        k = "server menutup sambungan"
+    elif "timeout" in n.lower() or "timed out" in t:
+        k = "server tidak bisa dihubungi"
+    else:
+        k = "tidak tersambung"
+    return f"{k}, {n}"
+
+
+_INTERNET = [0.0, False, 0.0]      # [terakhir diperiksa, hasilnya, terakhir ada jawaban dari server mana pun]
+
+
+def internet_hidup():
+    """Apakah HP benar-benar tersambung ke internet: ada server yang baru saja menjawab, atau salah satu alamat umum bisa
+    dihubungi. Sambungan ke satu penyedia AI yang gagal belum berarti internetnya mati."""
+    import socket
+    kini = time.time()
+    if kini - _INTERNET[2] < 30:
+        return True
+    if kini - _INTERNET[0] > 15:
+        hidup = False
+        for host in ("www.google.com", "api.groq.com", "1.1.1.1"):
+            try:
+                socket.create_connection((host, 443), timeout=3).close()
+                hidup = True
+                break
+            except OSError:
+                continue
+        _INTERNET[:2] = [time.time(), hidup]
+    return _INTERNET[1]
+
+
 # jarak aman awal untuk penyedia lain yang dikenal (batas gratis umum); selebihnya dipelajari dari balasan 429
 _JEDA_HOST = {"api.z.ai": 3.0, "open.bigmodel.cn": 3.0, "api.cloudflare.com": 1.5, "api.cerebras.ai": 2.1,
               "api.mistral.ai": 1.2, "integrate.api.nvidia.com": 1.6, "api.sambanova.ai": 3.2}
@@ -251,6 +292,7 @@ class Kolam:
         self.cadangan_cek = set()   # "prov:model" yang disisihkan untuk cek kualitas (proses 2), tidak dipakai menerjemahkan
         self.sisa_cek = {}          # "prov:model" -> permintaan yang disisakan untuk cek kualitas (model tetap menerjemahkan)
         self.prov_gagal = {}        # penyedia -> [gagal beruntun, waktu gagal terakhir]: penyedia macet tidak ditunggu
+        self.prov_putus = {}        # penyedia -> [sambungan putus beruntun, dilewati sampai]: lihat _lewati_putus
         self.uji_macet = {}         # penyedia macet -> kapan terakhir dicoba lagi (lihat _lewati_macet)
         self.model_sibuk, self.model_istirahat = {}, {}     # (prov, model) -> gagal server beruntun; istirahat sampai
         self.laju = baca_json(FILE_LAJU) if os.path.exists(FILE_LAJU) else {}   # jeda hasil belajar per penyedia:model
@@ -515,6 +557,28 @@ class Kolam:
                 return uji
         return lain
 
+    def sambungan_putus(self, c):
+        """Sambungan ke penyedia ini putus. Dua kali beruntun: dilewati dulu selama penyedia lain siap."""
+        with _kunci:
+            g = self.prov_putus.setdefault(c["prov"], [0, 0.0])
+            g[0] += 1
+            g[1] = time.time() + min(180, 45 * max(1, g[0] - 1))
+
+    def _lewati_putus(self, ada, sekarang, siap_t):
+        """Penyedia yang sambungannya putus tidak ditunggu selama penyedia lain siap (dulu aplikasi terus menunggu penyedia utama
+        dan tidak pernah pindah). Sesudah waktunya lewat, satu permintaan mencobanya lagi; berhasil = langsung dipakai kembali."""
+        putus = {p for p, g in self.prov_putus.items() if g[0] >= 2}
+        lain = [c for c in ada if c["prov"] not in putus and siap_t(c) <= sekarang + 30] if putus else []
+        if not lain or len(lain) == len(ada):
+            return ada
+        for p in putus:
+            if sekarang >= self.prov_putus[p][1]:
+                uji = [c for c in ada if c["prov"] == p and siap_t(c) <= sekarang and not c["busy"]]
+                if uji:
+                    self.prov_putus[p][1] = sekarang + 45
+                    return uji
+        return lain
+
     def dingin_jaringan(self, c, detik):
         """Sambungan ke server penyedia ini gagal (internet HP putus): semua key & model penyedia itu menunggu, supaya
         puluhan percobaan tidak habis dalam beberapa detik."""
@@ -580,6 +644,8 @@ class Kolam:
                     ada = [c for c in ada if f"{c['prov']}:{c['model']}" not in tahan] or ada
             if hanya is None and self.prov_gagal and SET.get("kuota_habis", "pindah") != "tunggu":
                 ada = self._lewati_macet(ada, sekarang, lambda c: max(self.cooldown.get(c["id"], 0), nx(c)))
+            if self.prov_putus:
+                ada = self._lewati_putus(ada, sekarang, lambda c: max(self.cooldown.get(c["id"], 0), nx(c)))
             if dulu:
                 ada = [c for c in ada if f"{c['prov']}:{c['model']}" in dulu
                        and max(self.cooldown.get(c["id"], 0), nx(c)) <= sekarang + 15] or ada
@@ -647,6 +713,7 @@ class Kolam:
         """Lancar: fase turun cepat; lama tanpa limit: jeda dasar ikut dipersingkat sedikit demi sedikit."""
         with _kunci:
             self.prov_gagal.pop(c["prov"], None)
+            self.prov_putus.pop(c["prov"], None)
             self.model_sibuk.pop((c["prov"], c["model"]), None)
             self.model_istirahat.pop((c["prov"], c["model"]), None)
             c["lim_n"] = 0
@@ -1206,9 +1273,13 @@ def _batas_kirim(js):
 
 
 def _galat_kirim(c, e):
-    n = e.__class__.__name__.lower()
+    nama = e.__class__.__name__
+    if "connect" in nama.lower() and "read timed out" in str(e).lower():
+        nama = "ReadTimeout"                             # jawaban lama yang dibungkus ConnectionError: bukan sambungan putus
+    n = nama.lower()
     catat_pakai(c, ok=False, potong_kuota="timeout" in n and "connect" not in n)
-    return None, f"ERR:{e.__class__.__name__}" + (f": {str(e)[:70]}" if str(e) else "")
+    c["sebab_putus"] = sebab_putus(e)
+    return None, f"ERR:{nama}" + (f": {str(e)[:70]}" if str(e) else "")
 
 
 def _payload_gemini(c, prompt, sistem, suhu, js):
@@ -1497,9 +1568,9 @@ def _lapor_kuota_habis(kolam, c):
         UI.info(f"  [Kuota habis] {c['id']}; model ini dicoba di {len(hidup)} key lain.")
 
 
-def _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti):
+def _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti, batas=None):
     """_kirim di thread pembantu: tombol Hentikan tidak perlu menunggu jawaban server (bisa sampai 2 menit).
-    Saat dihentikan, permintaan itu dibiarkan selesai sendiri di latar dan hasilnya dibuang."""
+    Saat dihentikan, permintaan itu dibiarkan selesai sendiri di latar dan hasilnya dibuang. batas = waktu berhenti menunggu."""
     if henti.is_set():
         raise KeyboardInterrupt
     hasil = {}
@@ -1515,6 +1586,8 @@ def _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti):
         t.join(0.3)
         if henti.is_set() and t.is_alive():
             raise KeyboardInterrupt
+        if batas and time.time() > batas and t.is_alive():
+            return None, "ERR:ReadTimeout"
     if "e" in hasil:
         raise hasil["e"]
     return hasil["v"]
@@ -1541,12 +1614,42 @@ def model_sensitif(baris):
 PROV_MACET = 4        # gagal beruntun sebelum penyedia utama tidak lagi ditunggu (lihat Kolam.prov_macet)
 
 
-JARINGAN_PUTUS = [0.0, 0.0]       # [gangguan jaringan terakhir, pesan terakhir]
+JARINGAN_PUTUS = [0.0, 0.0, False, False]   # [gangguan jaringan terakhir, pesan terakhir, internetnya memang mati, pesan belum ditutup]
 
 
 def jaringan_putus():
-    """True bila proses berhenti karena internet HP terputus (bukan kuota)."""
+    """True bila proses berhenti karena sambungan (internet HP atau server AI), bukan kuota."""
     return time.time() - JARINGAN_PUTUS[0] < 240 and galat_utama() == "gangguan jaringan"
+
+
+def _nama_penyedia(c):
+    p = str(c.get("prov") or "")
+    return PENYEDIA[p][2] if p in PENYEDIA else p.replace("oa:", "", 1) or "AI"
+
+
+def _lapor_putus(kolam, c):
+    """Pesan sekali per menit saat sambungan ke penyedia AI putus beruntun: internet HP yang mati dibedakan dari server yang
+    memutus sambungan."""
+    if time.time() - JARINGAN_PUTUS[1] <= 60:
+        return
+    JARINGAN_PUTUS[1] = time.time()
+    JARINGAN_PUTUS[2] = not internet_hidup()
+    JARINGAN_PUTUS[3] = True
+    sebab, nama = c.get("sebab_putus") or "tidak tersambung", _nama_penyedia(c)
+    if JARINGAN_PUTUS[2]:
+        UI.info(f"[Internet terputus] menunggu tersambung lagi; progres aman. ({sebab})")
+        return
+    putus = {p for p, g in getattr(kolam, "prov_putus", {}).items() if g[0] >= 2}
+    lain = any(x["prov"] not in putus and x["id"] not in kolam.mati and x["key"] not in kolam.key_mati for x in kolam.kombinasi)
+    UI.info(f"[Sambungan AI] {nama} memutus sambungan ({sebab}), internet HP tetap tersambung. "
+            + ("Dilanjutkan dengan AI lain; dicoba lagi sebentar lagi." if lain else "Dicoba lagi otomatis; progres aman."))
+
+
+def _tersambung_lagi(c):
+    """Ada jawaban sesudah pesan putus: pesan lama di layar proses diganti."""
+    if JARINGAN_PUTUS[3]:
+        JARINGAN_PUTUS[1:] = [0.0, False, False]
+        UI.info(f"[Tersambung lagi] proses dilanjutkan dengan {_nama_penyedia(c)}.")
 
 
 def _server_gagal(kolam, c, detik):
@@ -1557,8 +1660,9 @@ def _server_gagal(kolam, c, detik):
 
 
 def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False, hanya=None, skema=None,
-               maks_detik=None, maks_server=2, info=None):
+               maks_detik=None, maks_server=2, info=None, tegas=False):
     """-> (teks, label, status) ; status OK | BLOK | HABIS. Ganti key/model/penyedia otomatis.
+    tegas=True: maks_detik juga memutus permintaan yang sedang ditunggu (pekerjaan tambahan yang boleh ditunda).
     tandai_potong=True: balasan terpotong tetap dikembalikan dengan akhiran POTONG (untuk parse_balasan)."""
     if os.environ.get("PENERJEMAH_TES"):
         t = _tes_palsu(prompt, sistem)
@@ -1639,9 +1743,12 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         percobaan += 1
         JEDA.tunggu()
         try:
-            teks, st = _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti)
+            teks, st = _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti,
+                                         **({"batas": mulai_panggil + maks_detik} if tegas and maks_detik else {}))
         finally:
             kolam.lepas(c)
+        if not st.startswith("ERR:"):
+            _INTERNET[2] = time.time()                  # ada jawaban (walau limit/sibuk): internet hidup
         putus_kini = st.startswith("ERR:") and not ("timeout" in st.lower() and "connect" not in st.lower())
         if not putus_kini and (st != "OK" or _tolak(teks, baris, skema is not None)):
             gagal_beruntun += 1
@@ -1655,6 +1762,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                     return None, None, "BLOK"
                 continue
             kolam.sukses(c)
+            _tersambung_lagi(c)
             catat_tolak_model(c, False)
             if ditolak:
                 catat_sensitif(f"{c['prov']}:{c['model']}", True)
@@ -1690,10 +1798,14 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
                 percobaan -= 1
                 if hanya is not None and putus >= 5:
                     return None, None, ("BLOK" if blok else "HABIS")
-                if putus == 2 and time.time() - JARINGAN_PUTUS[1] > 60:
-                    JARINGAN_PUTUS[1] = time.time()
-                    UI.info("  [Internet terputus] menunggu tersambung lagi; progres aman.")
+                if hasattr(kolam, "sambungan_putus"):
+                    kolam.sambungan_putus(c)
+                if putus >= 2:
+                    _lapor_putus(kolam, c)
                 if putus == 1:                          # sekali gagal bisa kebetulan: key lain boleh langsung mencoba
+                    tutup = getattr(_http, "close", None)
+                    if tutup:
+                        tutup()                         # koneksi simpanan yang sudah mati tidak dipakai lagi
                     kolam.dingin(c, 5)
                 else:
                     kolam.dingin_jaringan(c, min(30, 5 * putus))

@@ -40,6 +40,10 @@ class _Tampilan:
         g = "━" if self.unicode else "="
         print("\n" + self.c("1;36", f"{g * 3} Tahap {no}/{total}: {nama} " + g * max(3, self.lebar() - len(nama) - 18)))
 
+    def langkah(self, nama):
+        """Judul langkah lanjutan (di aplikasi: satu baris di daftar langkah layar proses)."""
+        print(f"\n■ {nama}")
+
     def kotak(self, judul, baris):
         u = self.unicode
         tl, tr, bl, br, h, v = ("╭", "╮", "╰", "╯", "─", "│") if u else ("+", "+", "+", "+", "-", "|")

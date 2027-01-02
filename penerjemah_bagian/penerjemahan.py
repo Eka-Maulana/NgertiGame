@@ -3425,7 +3425,8 @@ def _terjemah(pr, paksa, alasan, lama):
                      + (f" | {sum(RUTE['turun'].values())}x model di luar daftar" if RUTE["turun"] else ""))
     if stat["habis"]:
         putus = jaringan_putus()
-        akhir.append("Internet terputus terlalu lama: progres aman. Periksa sambungan, lalu tekan Lanjutkan." if putus else
+        akhir.append("Internet terputus terlalu lama: progres aman. Periksa sambungan, lalu tekan Lanjutkan." if putus and JARINGAN_PUTUS[2] else
+                     "Server AI terus memutus sambungan: progres aman. Tekan Lanjutkan beberapa menit lagi." if putus else
                      "AI habis/tak bisa dipakai: progres aman. Tunggu reset kuota atau tambah key, lalu jalankan lagi.")
         if kosong and SET.get("lanjut_otomatis", True):
             w = catat_lanjut_kuota(pr)
@@ -3447,7 +3448,7 @@ def _terjemah(pr, paksa, alasan, lama):
         sebab = galat_utama()
         akhir.insert(0, "Tidak ada baris yang berhasil diterjemahkan" + (f": sebagian besar permintaan {sebab}." if sebab else ".")
                      + " Jalankan Cek AI untuk melihat model yang siap, tambah key penyedia lain, atau coba lagi nanti.")
-    UI.kotak("Dihentikan" if dihentikan else ("Selesai tanpa hasil" if tanpa_hasil else "Selesai"), akhir)
+    UI.kotak("Dihentikan" if dihentikan else ("Selesai tanpa hasil" if tanpa_hasil else "Terjemahan tersimpan"), akhir)
     AKHIR_TL.clear()
     AKHIR_TL.update({"ok": tot["ok"], "kosong": kosong, "tanpa_hasil": tanpa_hasil, "habis": bool(stat["habis"]),
                      "dihentikan": bool(dihentikan), "sebab": galat_utama() if tanpa_hasil else ""})

@@ -1079,7 +1079,8 @@ def gbr_pindai(pr, folder=None, file=None, ulang=False):
                     continue
                 if blok is None:
                     n_sisa = len(calon) - i + 1
-                    print(("  [!] Internet terputus. " if status == "PUTUS" else
+                    print(("  [!] Internet terputus. " if status == "PUTUS" and not internet_hidup() else
+                           "  [!] Server Gemini terus memutus sambungan. " if status == "PUTUS" else
                            f"  [!] AI gambar tidak tersedia ({status}): kuota Gemini habis atau semua model sedang dibatasi. ") +
                           f"{n_sisa} gambar belum dipindai; jalankan lagi nanti (tombol Lanjutkan) untuk melanjutkan, "
                           f"yang sudah dipindai tersimpan.")

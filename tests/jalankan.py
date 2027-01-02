@@ -193,6 +193,8 @@ if jalan("tes_external_tool_runner.py", os.path.join(kerja, "_external_tool_runn
     sys.exit("GAGAL: tes_external_tool_runner")
 if jalan("tes_hemat_kuota.py", os.path.join(kerja, "_hemat_kuota"))[0]:
     sys.exit("GAGAL: tes_hemat_kuota")
+if jalan("tes_sambungan.py", os.path.join(kerja, "_sambungan"))[0]:
+    sys.exit("GAGAL: tes_sambungan")
 if jalan("tes_lanjut_tahap.py", os.path.join(kerja, "_lanjut_tahap"))[0]:
     sys.exit("GAGAL: tes_lanjut_tahap")
 if jalan("tes_simpanan_layar.py", os.path.join(kerja, "_simpanan_layar"))[0]:
