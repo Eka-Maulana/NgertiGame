@@ -485,8 +485,11 @@ def _gabung(bagian):
 
 
 def _csv_sel(teks, pemisah):
-    """CSV/TSV -> [[(mulai, akhir, nilai, berkutip)]] per baris (posisi dipertahankan)."""
+    """CSV/TSV -> [[(mulai, akhir, nilai, berkutip)]] per baris (posisi dipertahankan).
+    Kutip di awal sel hanya pembungkus bila penutupnya tepat di ujung sel. '"Halo." ...katanya' = kutip kalimat biasa:
+    seluruh selnya satu teks (dulu hanya isi kutipnya yang terbaca dan sisanya hilang)."""
     baris, sel, i, n = [], [], 0, len(teks)
+    polos = '"' in teks and len(_RE_KOMA_TIRU.findall(teks)) >= 3      # pembaca tabel game ini tidak mengenal sel berkutip
     while i <= n:
         if i < n and teks[i] == '"':
             j, buf = i + 1, []
@@ -499,8 +502,17 @@ def _csv_sel(teks, pemisah):
                     break
                 buf.append(teks[j])
                 j += 1
-            sel.append((i, j + 1, "".join(buf), True))
-            i = j + 1
+            nilai = "".join(buf)
+            pecah = pemisah in nilai or "\n" in nilai
+            if j < n and (j + 1 >= n or teks[j + 1] in (pemisah, "\n", "\r")) and not (polos and pecah):
+                sel.append((i, j + 1, nilai, True))
+                i = j + 1
+            else:
+                k = j + 1 if j < n and "\n" not in nilai and not polos else i
+                while k < n and teks[k] not in (pemisah, "\n", "\r"):
+                    k += 1
+                sel.append((i, k, teks[i:k], False))
+                i = k
         else:
             j = i
             while j < n and teks[j] not in (pemisah, "\n", "\r"):
@@ -522,6 +534,20 @@ def _csv_sel(teks, pemisah):
     return [b for b in baris if any(s[2].strip() for s in b)]
 
 
+def kolom_bahasa(br):
+    """Kolom per bahasa menurut baris judulnya -> {nomor kolom: kode bahasa}. Isinya ikut diperiksa: "id" hampir selalu nomor
+    baris (bukan Indonesia), "no" nomor, "it"/"de" bisa singkatan lain. Kolom kosong di samping bahasa lain = slot bahasa."""
+    calon = {i: KODE_BAHASA.get(s[2].strip().lower()) for i, s in enumerate(br[0])}
+    calon = {i: k for i, k in calon.items() if k}
+    out = {}
+    for i, k in calon.items():
+        isi = [b[i][2] for b in br[1:400] if i < len(b) and b[i][2].strip()]
+        teks = sum(1 for x in isi if layak_teks_umum(x, True) and (kuat_teks(x) or JP.search(x)))
+        if teks >= 0.3 * len(isi) and isi or not isi and i > 0 and len(calon) > 1:
+            out[i] = k
+    return out
+
+
 def tabel_teks_ambil(teks):
     """TextAsset CSV/TSV berbahasa banyak -> (kolom_sumber, [(mulai, akhir, nilai, berkutip, kunci)]) atau None."""
     garis1 = teks.split("\n", 1)[0]
@@ -531,8 +557,7 @@ def tabel_teks_ambil(teks):
     br = _csv_sel(teks, pemisah)
     if len(br) < 2:
         return None
-    kepala = [KODE_BAHASA.get(s[2].strip().lower()) for s in br[0]]
-    kolom = {k: i for i, k in enumerate(kepala) if k}
+    kolom = {k: i for i, k in kolom_bahasa(br).items()}
     if not kolom:
         return None
     sumber = KODE_SUMBER.get(SET.get("bahasa_sumber"), "")
@@ -1360,6 +1385,7 @@ def tabel_angka(teks, pm):
 def ta_ambil(teks, nama=""):
     """Isi teks (TextAsset/StreamingAssets) -> (label_statistik, [(path, nilai, jenis, pembicara)]). Satu sumber
     untuk Ekstrak dan ta_ganti saat Inject."""
+    CSV_CATATAN.update(ragu=[], pilihan={}, baris={})
     t0 = teks.lstrip()
     low = nama.lower()
     hasil = []
@@ -1395,7 +1421,9 @@ def ta_ambil(teks, nama=""):
     if _RE_YARN.search(teks):
         return "Yarn Spinner", [(f"l/{no}/{a}", v, jenis, pem) for no, a, b, v, jenis, pem in yarn_ambil(teks)]
     pm = _pemisah_csv(teks)
-    if pm and len({len(b) for b in _csv_sel(teks, pm)[:40]}) == 1:       # tabel dengan jumlah kolom tetap
+    sel = _csv_sel(teks, pm) if pm else []
+    if sel and (len({len(b) for b in sel[:40]}) == 1                     # tabel dengan jumlah kolom tetap
+                or csv_skrip_longgar(sel)):   # tabel skrip: kolom kosong di ujung baris dibuang
         r = _lepas_csv(teks, pm)
         if r or tabel_angka(teks, pm):
             return "TextAsset tabel", [(LEPAS + q, v, jenis, pem) for q, v, jenis, pem in r]
@@ -3229,7 +3257,7 @@ def unity_ekstrak(pr):
         if nama:
             e["nama_aset"] = nama
         if not aturan_unity_tolak(at, e):
-            (calon_ai if nilai_calon_layak(e["original"]) else calon_kecil).append(e)
+            (calon_ai if k.startswith(AWAL_TABEL) or nilai_calon_layak(e["original"]) else calon_kecil).append(e)
 
     def tambah(e, obj, nama=""):
         sfn = nama_sf(obj)
@@ -3391,8 +3419,11 @@ def unity_ekstrak(pr):
                     except Exception as ex:
                         gagal[f"TextAsset {nama}: {str(ex)[:40]}"] += 1
                         continue
+                    for e in entri_ragu(berkas, {x[0] for x in hasil}):           # sel tabel yang belum pasti pilihan: dicocokkan antar tabel / dinilai AI
+                        e["grup"] = f"{nama} ({os.path.basename(rel)})"
+                        tambah_calon(e, obj, nama)
                     for path, v, jenis, pem in hasil:
-                        e = entri(berkas, path, v, jenis)
+                        e = tandai_perintah(entri(berkas, path, v, jenis), path[len(LEPAS):])
                         e["grup"] = f"{nama} ({os.path.basename(rel)})"
                         if pem:
                             e["pembicara"] = pem
@@ -3613,8 +3644,15 @@ def unity_ekstrak(pr):
     if n_letak:
         print(f"  [Info] {n_letak} string tanpa nama field dilewati: isinya selalu sama di setiap elemen (kode, bukan teks).")
     calon_ai, calon_kecil = ([e for e in x if not _RE_KELAS_MESIN.fullmatch(e.get("kelas") or "")] for x in (calon_ai, calon_kecil))
-    entries, calon_ai, dinilai = pilah_wadah_lokal(entries, calon_ai, calon_kecil)
+    ragu_tabel = [e for e in calon_ai if str(e.get("ai_kunci", "")).startswith(AWAL_TABEL)]
+    entries, calon_ai, dinilai = pilah_wadah_lokal(entries, [e for e in calon_ai if not str(e.get("ai_kunci", "")).startswith(AWAL_TABEL)], calon_kecil)
     calon_kecil = None
+    if ragu_tabel:
+        n_lama = len(entries)
+        entries, ragu_tabel = pilihan_antar_tabel(entries, ragu_tabel)
+        if len(entries) > n_lama:
+            print(f"  Pilihan di tabel skrip: {len(entries) - n_lama} teks pendek dikenali dari perintah yang sama di tabel lain.")
+        calon_ai += ragu_tabel
     if dinilai:
         print(f"  Field dinilai dari isinya: {sum(dinilai.values())} teks dari {len(dinilai)} field yang namanya tidak dikenal ("
               + ", ".join(f"{k.split(':', 1)[-1]} {n}" for k, n in sorted(dinilai.items(), key=lambda x: -x[1])[:4]) + (" ..." if len(dinilai) > 4 else "") + ")")
@@ -3622,7 +3660,7 @@ def unity_ekstrak(pr):
             field_lain.pop(daun_field(k), None)
     if ai_pilah_on:
         try:
-            entries = unity_ai_pilah(pr, entries, calon_ai)
+            entries = urut_tabel(unity_ai_pilah(pr, entries, calon_ai))
         except KeyboardInterrupt:
             raise
         except Exception as ex:

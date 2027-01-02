@@ -8,6 +8,7 @@ import random
 import shutil
 import struct
 import sys
+import tempfile
 R = os.path.abspath(sys.argv[1]); shutil.rmtree(R, ignore_errors=True); os.makedirs(R)
 os.environ["PENERJEMAH_ROOT"] = R
 os.environ["PENERJEMAH_TES"] = "1"
@@ -221,4 +222,130 @@ assert open(f).read() == '{"glyph": 5061, "besar": 73400320}'
 diam(P.unity_sesuaikan_ukuran, pk, None, {}, [("a.bundle", 5061, 5190), ("b.bundle", 73400320, 73400999)])
 assert open(f).read() == '{"glyph": 5061, "besar": 73400999}'
 print("  ok: sidik jari semua bundle yang diubah dimatikan di katalog, angka kecil di tabel font tidak tersentuh")
+# 7. tabel skrip: pilihan di kolom argumen dan kalimat yang diawali tanda kutip ikut terambil utuh
+def skrip(k, kepala=True):
+    """k = koma di dalam kalimat ("\u201a" bila pembaca tabelnya tidak mengenal sel berkutip)."""
+    br = ["cmd,name,text,bg,se,jump"] if kepala else []
+    br += ["talk,Mia,Hey%s good morning!,,," % k, "talk,,I looked out of the window%s half asleep.,,," % k, "bg,,,room_day,,",
+           "talk,Mia,What should we do today?,,,", "talk,,And what is your reason for coming here?,,,",
+           "select,To see new places,I want to meet people,I want to eat good food,,", "talk,Ken,Let me think about it%s okay?,,," % k,
+           "select,Yes,No,,,", "talk,,\"Of course%s to eat.\" ...There. Honestly%s that may work better.,,," % (k, k),
+           "jump,,,,,After the trip", "label,,,,,After the trip", "talk,Mia,\"See you later.\",,,", "se,,,,door_open,",
+           "talk,Ken,Alright%s let's go home now.,,," % k, "bg,,,room_night,,", "talk,,The day was over before I knew it.,,,"]
+    return "\n".join(br) + "\n"
+
+
+for kepala in (True, False):
+    t7 = skrip(P.KOMA_TIRU, kepala)
+    a7 = {v: (p, j) for p, v, j, _ in P._lepas_csv(t7, ",")}
+    for v in ("To see new places", "I want to meet people", "I want to eat good food", "Yes", "No"):
+        assert a7.get(v, ("", ""))[1] == "pilihan", (kepala, v, a7)
+    q7 = f'"Of course{P.KOMA_TIRU} to eat." ...There. Honestly{P.KOMA_TIRU} that may work better.'
+    assert a7[q7][1] == "dialog" and "See you later." in a7
+    assert not set(a7) & {"After the trip", "Mia", "Ken", "room_day", "door_open", "talk", "select"}, a7
+    isi7 = [({"path": P.LEPAS + p, "original": v}, tl) for v, (p, _) in a7.items() for tl in [
+        {"To see new places": "Melihat tempat baru, jauh", "I want to eat good food": "Aku ingin makan enak", "Yes": "Ya", "No": "Tidak",
+         q7: '"Tentu, untuk makan." ...Nah. Jujur, itu lebih baik.'}.get(v)] if tl]
+    lap7 = P.Laporan(); baru7, n7 = P.lepas_ganti(t7, isi7, lap7)
+    assert n7 == 5 and not lap7.dilewati, lap7.dilewati
+    assert [b.count(",") for b in baru7.split("\n")] == [b.count(",") for b in t7.split("\n")], baru7
+    assert f'talk,,"Tentu{P.KOMA_TIRU} untuk makan." ...Nah. Jujur{P.KOMA_TIRU} itu lebih baik.,,,' in baru7, baru7
+    assert f"select,Melihat tempat baru{P.KOMA_TIRU} jauh,I want to meet people,Aku ingin makan enak,,\n" in baru7 and "select,Ya,Tidak,,,\n" in baru7
+    for cmd in ("sel", "3", "選択肢", "", "EventBranch"):                 # nama perintah apa pun: kalimat pilihan tetap terambil
+        ada7 = {v for _, v, _, _ in P._lepas_csv(t7.replace("select,", cmd + ","), ",")}
+        assert {"To see new places", "I want to meet people", "I want to eat good food"} <= ada7, (cmd, kepala, ada7)
+        assert not ada7 & {"Mia", "Ken", "room_day", "After the trip"}, (cmd, ada7)
+t7b = skrip(P.KOMA_TIRU) + "".join(f"pick,Go to the old harbor {c},Stay here and wait for {c},,,\npick,Yes,No,,,\ntalk,Mia,Then we should leave before {c}.,,,\n" for c in "ABCD")
+ada7 = [v for _, v, j, _ in P._lepas_csv(t7b, ",") if j == "pilihan"]
+assert ada7.count("Yes") == 5 and ada7.count("No") == 5 and "Mia" not in ada7, ada7
+# sel berkutip yang sah (koma, baris baru, kutip ganda) tetap dibaca seperti biasa
+b7 = P._csv_sel('a,"x, ""y""",c\n1,"baris\nbaru",3\n', ",")
+assert [[s_[2] for s_ in b] for b in b7] == [["a", 'x, "y"', "c"], ["1", "baris\nbaru", "3"]] and b7[0][1][3]
+assert [s_[2] for s_ in P._csv_sel('1,"Ya, tentu" katanya,2', ",")[0]] == ["1", '"Ya, tentu" katanya', "2"]
+# tabel data biasa: nama pembicara, kode, dan kolom memo tidak ikut
+db7 = "id,name,desc,icon,memo\n" + "".join(f"{i},Item {c},A very useful thing for the long trip number {c}.,ic_{i},Ask the team about this one later.\n" for i, c in enumerate("ABCDEF"))
+assert all("Ask the team" not in v and not v.startswith("ic_") for _, v, _, _ in P._lepas_csv(db7, ","))
+print("  ok: pilihan di kolom argumen dan kalimat berawalan kutip terambil utuh dan terpasang tanpa menggeser kolom")
+# 8. tabel skrip & tabel data acak: pilihan, nomor baris, kolom kosong di ujung dibuang, perintah panggung, kolom "id"
+r8 = random.Random(8)
+KAL = [f"{a} {b} {c}." for a in ("I saw", "They need", "We lost") for b in ("the old harbor", "a strange letter", "my red umbrella") for c in ("last night", "before dinner", "near the station")]
+for no8 in range(60):
+    cmd, cp = r8.choice(["talk", "msg", ""]), r8.choice(["select", "ChoiceStart", "sel", "pick", "選択"])
+    buang, nomor, kep = r8.random() < .5, r8.random() < .5, r8.random() < .5
+    br8, harus, larang8 = ["cmd,name,text,a1,a2"] if kep else [], [], {"Mia", "Ken", "Left", "Right", "Smile", "Town", "Forest", "Fade"}
+    for _ in range(50):
+        z, k = r8.random(), r8.sample(KAL, 3)
+        if z < .6:
+            x = [cmd, r8.choice(["Mia", "Ken"]), k[0], "", ""]; harus.append(k[0])
+        elif z < .75:
+            x = [cp] + k + [""]; harus += k
+        elif z < .87:
+            x = ["show", r8.choice(["Mia", "Ken"]), r8.choice(["Left", "Right"]), "Smile", ""]
+        else:
+            x = ["bg", r8.choice(["Town", "Forest"]), "Fade", "", ""]
+        br8.append(",".join(x))
+    br8 = [b.rstrip(",") if buang else b for b in br8]
+    if nomor:
+        br8 = [("id" if kep and i == 0 else f"L{i:03d}") + "," + b for i, b in enumerate(br8)]
+    ada8 = [x[1] for x in P.ta_ambil("\n".join(br8), "talk.csv")[1]]
+    assert sorted(ada8) == sorted(harus), (no8, cmd, cp, buang, nomor, kep, set(ada8) ^ set(harus), larang8 & set(ada8))
+db8 = "\n".join(["id,type,name,explain,icon"] + [f"{i},{'key' if i % 3 == 0 else 'weapon'},Blue Lamp {i},{'' if i % 3 == 0 else KAL[i % 27]},ic_{i}" for i in range(30)])
+ada8 = [x[1] for x in P.ta_ambil(db8, "db.csv")[1]]
+assert sum(v.startswith("Blue Lamp") for v in ada8) == 30 and len(ada8) == 50, ada8     # "id" = nomor, bukan kolom bahasa Indonesia
+assert P.ta_ambil("key,ja,en,id\na,こんにちは,Hello there,\nb,さようなら,See you later,\n", "l.csv")[0].startswith("TextAsset tabel [")
+print("  ok: 60 tabel skrip acak terambil utuh tanpa nama/perintah panggung, tabel berkolom id tidak hilang")
+# 9. pilihan satu kata: dikenali dari kosakata, pasangan ya/tidak, tabel lain di game yang sama, atau penilai AI
+def tabel9(*baris, nama="Mia"):
+    b9 = []
+    for i, k in enumerate(KAL[:12]):
+        b9.append(f"msg,{nama},{k},,")
+        b9.append(baris[i % len(baris)])
+    return "\n".join(b9) + "\n"
+
+
+def pil9(t):
+    return {v for _, v, j, _ in P.ta_ambil(t, "a.csv")[1] if j == "pilihan"}
+
+
+assert pil9(tabel9("q,Leave,Wait,,", "q,Yes,No,,")) == {"Leave", "Wait", "Yes", "No"}
+assert pil9(tabel9("3,話す,逃げる,,", "3,周りを見る,帰る,,")) == {"話す", "逃げる", "周りを見る", "帰る"}
+assert pil9(tabel9("12,是,不是,,", "12,离开,等待,,")) == {"是", "不是", "离开", "等待"}
+assert pil9(tabel9("q,Who knows,Go home,,", "q,I will tell you everything about it.,Leave,,")) >= {"Who knows", "Go home", "Leave"}   # jawaban pendek di samping yang panjang
+for jebak in (("mv,Left,Fast,,", "mv,Right,Slow,,"), ("pose,Ken,Sleep,,", "pose,Mia,Run,,"), ("swap,Mia,Old Man,,", "swap,Old Man,Mia,,"),
+              ("tr,フェード,黒,,", "tr,ワイプ,白,,"), ("fx,Rain,Start,,", "fx,Snow,Stop,,")):
+    assert {v for _, v, _, _ in P.ta_ambil(tabel9(*jebak), "a.csv")[1]} == set(KAL[:12]), jebak
+ragu9 = tabel9("q,Snooze,Tea,,", "q,Coffee,Rooftop,,")
+assert not pil9(ragu9) and {c for _, _, c in P.CSV_CATATAN["ragu"]} == {"q"}
+calon9 = [dict(e, grup="g") for e in P.entri_ragu("a::1")]
+assert {e["ai_contoh"] for e in calon9} == {"Snooze | Tea", "Coffee | Rooftop"} and all(P.kunci_ai(e) == "TabelSkrip:q" for e in calon9)
+assert not P.entri_ragu("a::1", [e["path"] for e in calon9])                         # sel yang sudah terambil tidak masuk dua kali
+dasar9 = [P.entri("a::1", p, v, j) for p, v, j, _ in P.ta_ambil(ragu9, "a.csv")[1]]
+P.ta_ambil(tabel9("q,Leave,Wait,,", "q,Yes,No,,"), "b.csv")
+p9 = [x for x in P.ta_ambil(tabel9("q,Leave,Wait,,", "q,Yes,No,,"), "b.csv")[1]]
+lain9 = [P.tandai_perintah(P.entri("b::1", p, v, j), p[len(P.LEPAS):]) for p, v, j, _ in p9]
+semua9, sisa9 = P.pilihan_antar_tabel(dasar9 + lain9, [dict(e) for e in calon9])
+a9 = [e for e in semua9 if e["file"] == "a::1"]
+assert not sisa9 and {"Snooze", "Tea", "Coffee", "Rooftop"} <= {e["original"] for e in a9} and not any("ai_contoh" in e for e in a9)
+assert [int(e["path"].split("/")[-1]) for e in a9] == sorted(int(e["path"].split("/")[-1]) for e in a9), "urutan baris harus tetap"
+assert P.pilihan_antar_tabel(dasar9, [dict(e) for e in calon9])[1]                 # tanpa bukti: tidak diambil diam-diam
+lap9 = P.Laporan(); baru9, n9 = P.lepas_ganti(ragu9, [(e, "Kopi") for e in a9 if e["original"] == "Coffee"], lap9)
+assert n9 == 6 and baru9.count("q,Kopi,Rooftop,,") == 6 and not lap9.dilewati
+# penilai AI (ditiru): jawaban pemain diambil, argumen perintah tidak
+class Pr9:
+    nama, folder, kerja = "tes9", "tes9", tempfile.mkdtemp()
+P.ta_ambil(tabel9("fx,Rain,Crowd,,", "fx,Snow,Thunder,,"), "c.csv")
+fx9 = P.entri_ragu("c::1")
+asli9, lihat9 = P.nilai_kelompok_ai, []
+P.nilai_kelompok_ai = lambda kel, *a, **k: (lihat9.extend(kel), ({x[0]: ("kalimat" if x[0].endswith(":q") else "teknis", 95, "m") for x in kel}, {"m"}))[1]
+try:
+    h9 = P.ai_pilah(Pr9, list(dasar9), [dict(e) for e in calon9] + fx9)
+finally:
+    P.nilai_kelompok_ai = asli9
+assert fx9 and {"Snooze", "Tea"} <= {e["original"] for e in h9} and not {"Rain", "Crowd", "Snow"} & {e["original"] for e in h9}
+assert any("Snooze | Tea" in x[2] for x in lihat9) and not any("ai_pilah" in e or "ai_contoh" in e for e in h9)
+# skrip tanpa kolom perintah, ujung baris dipotong
+t9 = "\n".join(f",,{k}" if i % 3 else f",,{k},{KAL[(i + 7) % 27]}" for i, k in enumerate(KAL)) + "\n"
+ada9 = {v for _, v, _, _ in P.ta_ambil(t9, "a.csv")[1]}
+assert set(KAL) <= ada9, set(KAL) - ada9
+print("  ok: pilihan satu kata dikenali tanpa mengambil argumen panggung; yang tidak pasti dicocokkan antar tabel atau dinilai AI")
 print("LULUS tes_kata_kode")

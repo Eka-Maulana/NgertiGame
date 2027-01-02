@@ -230,7 +230,7 @@ def _pembicara_json(akar, jalur):
 
 
 _KATA_URAIAN = {"desc", "description", "info", "detail", "details", "effect", "tooltip", "flavor", "flavour", "lore", "summary", "about", "keterangan", "deskripsi",
-                "explanation", "help", "note", "hint"}
+                "explanation", "explain", "help", "note", "hint", "comment", "text", "setumei", "setsumei", "説明", "説明文", "解説", "効果", "描述", "说明"}
 
 
 def nama_benda(kunci, saudara, nilai):
@@ -276,21 +276,280 @@ def _pemisah_csv(teks):
         c = [b.count(p) for b in g]
         if min(c) >= 1 and sum(1 for x in c if x >= c[0]) >= 0.7 * len(c):
             return p
+    for p in ("\t", ",", ";"):                            # koma di dalam sel berkutip / kolom kosong di ujung baris dibuang
+        n = [len(b) for b in _csv_sel("\n".join(g), p)]
+        if n and sum(1 for x in n if x >= 2) >= 0.9 * len(n) and (sum(1 for x in n if x == max(set(n), key=n.count)) >= 0.7 * len(n)
+                                                                 or csv_skrip_longgar(_csv_sel("\n".join(g), p))):
+            return p
     return None
+
+
+_RE_PERINTAH_PILIHAN = re.compile(r"(?i)(?:^|[^a-z])(?:select(?:ion|ions|s)?|sel|sentaku\w*|choices?|choose|options?|answers?|branch|question|ask|pick|menu|prompt|decisions?|decide)(?:$|[^a-z])|"
+                                  r"選択|分岐|选择|選擇|선택")
+
+
+_KEPALA_CATATAN = {"memo", "comment", "comments", "todo", "debug", "dev", "備考", "メモ", "コメント", "备注", "注释"}
+_KEPALA_ISI = ("value", "expression", "switch", "effect", "mode")       # kolom argumen serbaguna, bukan pasti kode
+
+
+# Kata yang lazim jadi pilihan pemain / lazim jadi argumen perintah panggung. Hanya bukti tambahan untuk baris yang semua
+# isinya pendek; baris berkalimat dinilai dari kalimatnya.
+_KATA_PILIHAN = frozenset(("yes no maybe ok okay cancel back leave stay wait go stop talk buy sell fight run attack defend escape flee help ignore listen "
+    "look search open close take keep give accept refuse agree decline continue retry quit exit eat drink sleep rest return enter hide follow apologize "
+    "nothing both neither sure never always yeah nope fine yup hug kiss smile laugh cry lie confess guard skip apologize surrender pray sing dance push pull climb jump scream shout whisper think remember forget trust believe join promise investigate inspect examine read write listen call knock kick punch throw dodge block steal pay cook drive play swim watch chase grab persuade threaten bribe tease comfort encourage praise thank greet approach pass proceed retreat resist obey save load begin return hesitate "
+    "はい いいえ うん ううん いや 戦う 逃げる 帰る 話す 待つ 買う 売る やめる 行く 助ける 見る 調べる 続ける 戻る 入る 出る 寝る 食べる 断る 受け取る 無視 無視する "
+    "もちろん 何もしない 了解 賛成 反対 是 否 好 不 不是 不要 不行 当然 离开 離開 回家 等待 等等 逃跑 战斗 戰鬥 买 卖 買 賣 帮助 幫助 忽略 拒绝 拒絕 同意 接受 "
+    "继续 繼續 放弃 放棄 休息 进去 出去 算了 可以 没有 沒有 네 예 아니요 아니오 좋아 싫어").split())
+_PASANGAN_YA = ({"yes", "yeah", "yup", "ok", "はい", "うん", "是", "好", "네", "예", "좋아"}, {"no", "nope", "never", "いいえ", "ううん", "いや", "否", "不", "不是", "不要", "아니요", "아니오", "싫어"})
+_KATA_PANGGUNG = frozenset(("left right center centre middle top bottom up down in out on off true false none null default normal fast slow fade fadein fadeout "
+    "slide shake flash black white red blue green yellow show hide loop once front back near far small large big angry happy sad surprised blush "
+    "smile cry laugh idle walk jump play stop pause start end linear ease easein easeout auto instant crossfade dissolve wipe zoom noon night morning evening day "
+    "左 右 中央 中 上 下 前 後 奥 手前 フェード フェードイン フェードアウト 暗転 明転 白 黒 赤 青 昼 夜 朝 夕方 速い 遅い 通常 笑顔 怒り 悲しみ 驚き 照れ "
+    "左边 右边 中间 淡入 淡出 黑屏 白屏 快 慢 开 关 白天 夜晚 早晨 傍晚 微笑 生气 悲伤 惊讶").split())
+CSV_CATATAN = {"ragu": [], "pilihan": {}, "baris": {}}                 # hasil sampingan pembacaan tabel terakhir, lihat _csv_skrip
+AWAL_TABEL = "TabelSkrip:"                                # kunci kelompok penilai AI untuk sel tabel yang meragukan
+
+
+def _nilai_pilihan(baris):
+    """baris: [[nilai sel berisi]] satu perintah tanpa kalimat satu pun. -> 'ya' | 'ragu' | 'bukan' pilihan jawaban."""
+    n = [v for b in baris for v in b]
+    kecil = [re.sub(r"[\s.!?…。！？~～]+$", "", v).lower() for v in n]
+    if not n or sum(len(b) for b in baris) < 2 * len(baris) or any(not (kuat_teks(v) or k in _KATA_PILIHAN) for v, k in zip(n, kecil)):
+        return "bukan"
+    if any(set(x) & _PASANGAN_YA[0] and set(x) & _PASANGAN_YA[1] for x in
+           ([re.sub(r"[\s.!?…。！？~～]+$", "", v).lower() for v in b] for b in baris)):
+        return "ya"
+    frasa = sum(1 for v in n if re.search(r"[.!?…。！？]$", v) or _kata_jawaban(v) and v.lower() not in _KATA_PILIHAN)
+    kosa = sum(1 for k in kecil if k in _KATA_PILIHAN and k not in _KATA_PANGGUNG)
+    panggung = sum(1 for k in kecil if k in _KATA_PANGGUNG)
+    if panggung >= 0.2 * len(n) and panggung >= kosa:
+        return "bukan"
+    letak = {}
+    for b in baris:
+        for i, v in enumerate(b):
+            letak.setdefault(i, []).append(v)
+    for i, k in letak.items():                            # kolom yang isinya selalu jenis lain (nama tokoh, tempat): argumen, bukan jawaban
+        if len(k) >= 3 and len(letak) >= 2 and not any(_kata_jawaban(v) for v in k) and not set(k) & {v for j, x in letak.items() if j != i for v in x}:
+            return "ragu"
+    if frasa + kosa >= 0.4 * len(n):
+        return "ya"
+    kolom = {}                                            # jawaban yang sama pernah di kolom lain: daftar jawaban, bukan argumen bertipe
+    for b in baris:
+        for i, v in enumerate(b):
+            kolom.setdefault(v, set()).add(i)
+    pindah = sum(1 for v in n if len(kolom[v]) >= 2)
+    return "ya" if frasa + kosa >= 1 and pindah >= 0.3 * len(n) else "ragu"
+
+
+def _kata_jawaban(v):
+    """Kata/frasa pendek yang berbentuk jawaban, bukan nama: Go home, 歌う (Old Man dan 美咲 bukan)."""
+    k = re.sub(r"[\s.!?…。！？~～]+$", "", v)
+    if k.lower() in _KATA_PILIHAN or " " in k and k.split()[0].lower() in _KATA_PILIHAN:
+        return True
+    if re.search(r"[^\W\d_] [^\W\d_]", k):
+        return any(w[:1].islower() for w in k.split()[1:])
+    return bool(re.search(r"[うくぐすつぬぶむるいだたよねかな]$", k) and _RE_CJK_AS.search(k) and len(k) >= 2)
+
+
+def _mirip_label(v):
+    """Nama tujuan lompat / berkas / mode di tabel skrip: ep01_a, *label, GoodEnd, 分岐3, shop, 12."""
+    v = v.strip()
+    return not kuat_teks(v) and not (len(v) <= 12 and _RE_CJK_AS.search(v) and not re.search(r"[\w]\d|[_/.]", v)) or \
+        bool(re.fullmatch(r"[a-z][\w.\-]*|[*#@]\S+|[^\W_]\S*\d", v)) and " " not in v
+
+
+def _perintah_pilihan(c):
+    return bool(_RE_PERINTAH_PILIHAN.search(re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", c)))
+
+
+def _csv_perintah(isi, kunci, kepala=()):
+    """Kolom nama perintah di tabel skrip (talk, bg, select ...): sedikit jenis, tanpa spasi, dan jenisnya menentukan apakah
+    barisnya berisi kalimat. -> nomor kolom, None bila tidak ada, atau -1 untuk tabel data (tiap baris punya namanya sendiri)."""
+    ada = [any(kuat_teks(s[2]) == 2 for s in b) for b in isi]
+    terbaik, pilih = 0, None
+    lebar = max(map(len, isi), default=0)
+    for i in range(lebar):                                # tiap baris punya namanya sendiri (barang, jurus, tugas): tabel data
+        v = [b[i][2].strip() for b in isi if i < len(b) and b[i][2].strip() and b[i][0] not in kunci]
+        if len(v) >= 0.95 * len(isi) and len(set(v)) >= 0.7 * len(v) and sum(1 for x in v if kuat_teks(x) == 1 and not _mirip_label(x)) >= 0.8 * len(v):
+            return -1
+    for i in range(lebar):
+        h = kepala[i] if i < len(kepala) else ""
+        nama_cmd = bool(set(token_kunci(h)) & {"cmd", "command", "commands", "コマンド", "命令", "指令"})
+        if jenis_kunci(h) == "orang":
+            continue
+        v = [b[i][2].strip() if i < len(b) and b[i][0] not in kunci else "" for b in isi]
+        terisi = [x for x in v if x]
+        jenis = set(terisi)
+        if len(terisi) < 2 or len(jenis) > max(2, (0.8 if nama_cmd else 0.5) * len(terisi)) or any(len(x) > 24 or re.search(r"\s", x) for x in jenis):
+            continue
+        kata = {x for x in jenis if kuat_teks(x)}
+        if not nama_cmd and len(kata) >= 2 and sum(1 for x in kata if any(x == s[2].strip() for b in isi for j, s in enumerate(b) if j != i)) >= 0.5 * len(kata):
+            continue                                      # nama tokoh yang juga muncul di kolom lain
+        per = {}
+        for x, k in zip(v, ada):
+            per.setdefault(x, []).append(k)
+        murni = sum(max(sum(k), len(k) - sum(k)) for k in per.values()) / len(v)
+        tanpa = sum(len(k) for x, k in per.items() if x and not any(k)) >= 2
+        jawab = {}                                        # hanya ada ucapan dan pilihan: baris berisi dua jawaban pendek atau lebih
+        for b, x, k in zip(isi, v, ada):
+            n = [s[2].strip() for j, s in enumerate(b) if j != i and s[2].strip()] if not k else []
+            if len(n) >= 2 and all(_kata_jawaban(y) for y in n):
+                jawab[x] = jawab.get(x, 0) + 1
+        tanpa = tanpa or any(n >= 2 for n in jawab.values()) and len(jawab) < len(per)
+        pil = any(_perintah_pilihan(x) for x in jenis)
+        beda = sum(ada) / len(ada)
+        if not (tanpa or pil or nama_cmd) or not any(sum(k) >= 0.5 * len(k) for k in per.values()):
+            continue                                      # semua jenis barisnya berkalimat: kolom kategori / nama pembicara
+        skor = len(terisi) / len(v) * (1 - len(jenis) / (len(terisi) + 1)) * (0.2 + murni - max(beda, 1 - beda)) + (1 if pil else 0) + (1 if nama_cmd else 0) \
+            + 0.3 * (v[0] != "" and i == 0)
+        if skor > terbaik:
+            terbaik, pilih = skor, i
+    return pilih
+
+
+def _csv_skrip(isi, kepala, kunci):
+    """Tabel skrip: tiap kolom dinilai per perintah, karena kolom yang sama bisa berisi ucapan, nama tokoh, pilihan, atau nama
+    berkas tergantung perintahnya. -> {mulai sel: (jenis, pembicara)} atau None bila bukan tabel skrip."""
+    isi = [b for b in isi if not re.match(r"\s*(?://|[#;])", next((s[2] for s in b if s[2].strip()), ""))]
+    kp = _csv_perintah(isi, kunci, kepala)
+    if kp == -1:
+        return None
+    catatan = {i for i, h in enumerate(kepala) if set(token_kunci(h)) & _KEPALA_CATATAN}
+    dua = [sum(1 for i, s in enumerate(b) if i not in catatan and kuat_teks(s[2]) == 2) >= 2 for b in isi]
+    if kp is None:                                        # tanpa nama perintah: hanya bila bentuknya jelas skrip (banyak kolom kosong)
+        if not (0 < sum(dua) < 0.5 * len(isi) and sum(1 for b in isi if any(not s[2].strip() for s in b[:-1])) >= 0.3 * len(isi)):
+            return None
+        kp = -2
+    larang = {i for i, h in enumerate(kepala) if jenis_kunci(h) == "kode" and token_kunci(h)[-1] not in _KEPALA_ISI}
+    orang = {i for i, h in enumerate(kepala) if jenis_kunci(h) == "orang"}
+    per, campur, perintah = {}, set(), {}
+    for no, b in enumerate(isi):
+        per.setdefault(b[kp][2].strip() if 0 <= kp < len(b) else "", []).append((dua[no], any(kuat_teks(s[2]) == 2 for s in b)))
+    for c, v in per.items():
+        if not _perintah_pilihan(c) and 0 < sum(x for x, _ in v) < 0.5 * len(v) and sum(y and not x for x, y in v) >= 0.3 * len(v):
+            campur.add(c)
+    grup = {}                                             # (perintah, kolom) -> [(baris, nilai, kuat)]
+    for no, b in enumerate(isi):
+        c = b[kp][2].strip() if 0 <= kp < len(b) else ""
+        nilai = [s[2].strip() for i, s in enumerate(b) if i != kp and i not in catatan and s[2].strip()] if c in campur else []
+        if nilai and (dua[no] or all(_kata_jawaban(v) for v in nilai) and _nilai_pilihan([nilai]) == "ya"):
+            c += "\0pilihan"                              # perintah yang sama (atau kosong) untuk ucapan dan pilihan
+        perintah[no] = c
+        for i, s in enumerate(b):
+            if i != kp and i not in catatan and s[2].strip() and s[0] not in kunci:
+                grup.setdefault(c, {}).setdefault(i, []).append((no, s[2].strip(), kuat_teks(s[2])))
+    letak = {}                                            # nilai -> {perintah}: dipakai di tempat lain = nama/tujuan lompat
+    for c, kol in grup.items():
+        for i, g in kol.items():
+            for _, v, _ in g:
+                letak.setdefault(v, set()).add((c, i))
+    out, tokoh = {}, {}
+    for c, kol in grup.items():                           # nilai yang berulang di samping kalimat: nama tokoh
+        kal = [x[0] for g in kol.values() for x in g if x[2] == 2]
+        if kal and len(set(kal)) >= 0.9 * len(kal) and not c.endswith("\0pilihan") and not (c and _perintah_pilihan(c)):
+            for i, g in kol.items():
+                if not any(x[2] == 2 for x in g):
+                    for x in g:
+                        tokoh.setdefault(x[1], set()).add(c)
+    for c, kol in grup.items():
+        s2 = {i: sum(1 for x in g if x[2] == 2) for i, g in kol.items()}
+        label = {i for i, g in kol.items() if not s2[i] and sum(1 for x in g if _mirip_label(x[1])) >= 0.4 * len(g)}
+        nama = {i for i, g in kol.items() if c and not s2[i] and len(g) >= 4 and len({x[1] for x in g}) <= 0.5 * len(g) and len(kol) > 1}
+        berisi = {i for i, g in kol.items() if s2[i] and i not in label}
+        jelas = bool(c and (_perintah_pilihan(c) or c.endswith("\0pilihan")))
+        sebaris = {}
+        for i in berisi:
+            for no, _, k in kol[i]:
+                sebaris[no] = sebaris.get(no, 0) + (k == 2)
+        pilihan = jelas or len(berisi) >= 2 and sum(1 for n in sebaris.values() if n >= 2) >= 1
+        if not pilihan and not any(s2.values()) and len(kol) >= 2:        # semua pilihannya pendek: Go home / Not now, はい / 帰る
+            w = {}
+            for i, g in kol.items():
+                for no, v, _ in g if i not in label else ():
+                    w.setdefault(no, []).append(v)
+            if w and not {v for b in w.values() for v in b} & set(tokoh):
+                putusan = _nilai_pilihan(list(w.values()))
+                pilihan = jelas = putusan == "ya"
+                if putusan == "ragu":
+                    CSV_CATATAN["ragu"] += [(f"k/{isi[no][i][0]}", v, c) for i, g in kol.items() if i not in label for no, v, _ in g]
+        if not pilihan and len(kol) >= 2 and any(s2.values()):
+            bagian2 = len({x[0] for g in kol.values() for x in g if x[2] == 2}) / len({x[0] for g in kol.values() for x in g})
+            lain = {i: [x[1] for x in g] for i, g in kol.items() if i not in label and not s2[i]}
+            penuh = {x[1] for i in berisi for x in kol[i]}       # jawaban pendek di samping jawaban berbentuk kalimat
+            if lain and not any(tokoh.get(v, {c}) - {c} for g in lain.values() for v in g):
+                ucapan = bagian2 > 0.6 and any(len(x[1]) > 30 for g in kol.values() for x in g)       # "talk,kalimat,Smile"
+                if not ucapan and all(sum(1 for v in g if _kata_jawaban(v) and v.lower() not in _KATA_PANGGUNG or v in penuh) >= 0.5 * len(g) for g in lain.values()):
+                    pilihan = jelas = True
+                elif bagian2 < 0.5 and not set(lain) & orang and all(len(x[1]) <= 24 for i in lain for x in kol[i]):
+                    CSV_CATATAN["ragu"] += [(f"k/{isi[no][i][0]}", v, c) for i in lain for no, v, k in kol[i] if k]
+        bukan = {v for v, a in tokoh.items() if a - {c} or not jelas}
+        if not pilihan:
+            kol = {i: g for i, g in kol.items() if i not in larang}
+            label, berisi = label - larang, berisi - larang
+        if pilihan:
+            ambil = {i for i in kol if i not in label and (i in berisi or not {x[1] for x in kol[i]} & bukan and
+                                                           (jelas or not any(x[1].lower() in _KATA_PANGGUNG - _KATA_PILIHAN for x in kol[i])))}
+        else:
+            ambil = {i for i in berisi if s2[i] >= 0.25 * len(kol[i]) or sum(1 for x in kol[i] if not _mirip_label(x[1])) >= 0.8 * len(kol[i])}
+            if len(berisi) == 0:                          # judul bab, nama tempat: label wajar yang tidak dipakai di baris lain
+                ambil = {i for i, g in kol.items() if i not in label and i not in orang and i not in nama
+                         and all(" " in x[1] or len(_RE_CJK_AS.findall(x[1])) >= 3 for x in g) and all(len(letak[x[1]]) == 1 for x in g)}
+                samping = {x[1] for i, g in kol.items() if i not in ambil and i not in label for x in g if x[2] or x[1].lower() in _KATA_PANGGUNG}
+                if ambil and samping:                     # "pose,Old Man,Sleep": argumen berpasangan, belum tentu teks tampil
+                    CSV_CATATAN["ragu"] += [(f"k/{isi[no][i][0]}", v, c) for i in ambil for no, v, _ in kol[i]]
+                    ambil = set()
+        bicara = next((i for i in sorted(kol) if i not in ambil and i not in label and (i in orang or not pilihan and not s2[i] and len(kol[i]) >= 3
+                       and len({x[1] for x in kol[i]}) <= 0.5 * len(kol[i]) and sum(1 for x in kol[i] if x[2]) >= 0.8 * len(kol[i]))), None)
+        siapa = {no: v for no, v, _ in kol[bicara]} if bicara is not None else {}
+        for i in kol:
+            for no, v, k in kol[i]:
+                if i in ambil and (k or v.lower() in _KATA_PILIHAN or layak_teks_umum(v, True) and not _mirip_label(v)) or k == 2 and len(letak[v]) == 1 and i not in orang:
+                    out[isi[no][i][0]] = ("pilihan", "") if pilihan else ("dialog", siapa.get(no, ""))
+                    if pilihan and c and "\0" not in c:
+                        CSV_CATATAN["pilihan"][f"k/{isi[no][i][0]}"] = c
+    letak_sel = {f"k/{s[0]}": b for b in isi for s in b} if CSV_CATATAN["ragu"] else {}
+    CSV_CATATAN["ragu"] = [x for x in CSV_CATATAN["ragu"] if int(x[0][2:]) not in out]
+    for path, _, c in CSV_CATATAN["ragu"]:                # penilai AI melihat satu baris utuh: "Mia | Sleep" atau "Tea | Coffee"
+        CSV_CATATAN["baris"][path] = " | ".join(s[2].strip() for i, s in enumerate(letak_sel.get(path, ())) if i != kp and i not in catatan and s[2].strip())
+    return out
+
+
+def _csv_kepala(br):
+    """Nama kolom di baris pertama, atau [] bila baris pertama sudah berisi data."""
+    kepala = [s[2].strip() for s in br[0]]
+    ada_kepala = sum(1 for h in kepala if re.fullmatch(r"[\w .\-#]{1,30}", h) and kuat_teks(h) < 2) >= 0.8 * len(kepala)
+    if ada_kepala and any(h and sum(1 for b in br[1:] if i < len(b) and b[i][2].strip() == h) >= (1 if _perintah_pilihan(h) else 2) for i, h in enumerate(kepala[:2])):
+        ada_kepala = False                                # "choice,Yes,No": baris isi, perintahnya muncul lagi di bawah
+    return kepala if ada_kepala else []
+
+
+def csv_skrip_longgar(br):
+    """Tabel yang kolom kosong di ujung barisnya dibuang (jumlah selnya tidak sama): tetap tabel bila ada kolom perintah,
+    atau ada baris nama kolom dan tidak ada baris yang lebih panjang darinya."""
+    if len(br) < 3:
+        return False
+    kepala = _csv_kepala(br)
+    if len([h for h in kepala if h]) >= 3 and max(map(len, br)) <= len(kepala) and len(set(kepala)) >= 0.8 * len(kepala):
+        return True
+    if sum(1 for b in br if len(b) >= 3 and any(not s[2].strip() for s in b[:-1])) >= 0.4 * len(br) and len(br) >= 5:
+        return True                                       # ",,,": kolom kosong di tengah baris tidak pernah ada di prosa
+    return (_csv_perintah(br[1:] if kepala else br, csv_baris_kunci(br), kepala) or 0) >= 0 and \
+        _csv_perintah(br[1:] if kepala else br, csv_baris_kunci(br), kepala) is not None
 
 
 def _lepas_csv(teks, pemisah):
     br = _csv_sel(teks, pemisah)
+    CSV_CATATAN.update(ragu=[], pilihan={}, baris={})
     if len(br) < 2:
         return []
-    kepala = [s[2].strip() for s in br[0]]
-    ada_kepala = sum(1 for h in kepala if re.fullmatch(r"[\w .\-#]{1,30}", h) and kuat_teks(h) < 2) >= 0.8 * len(kepala)
+    kepala = _csv_kepala(br)
+    ada_kepala = bool(kepala)
     isi = br[1:] if ada_kepala else br
     kolom = {}
     for b in isi:
         for i, s in enumerate(b):
             kolom.setdefault(i, []).append(s)
-    bahasa = {i: KODE_BAHASA.get(h.lower()) for i, h in enumerate(kepala) if ada_kepala and KODE_BAHASA.get(h.lower())}
+    bahasa = kolom_bahasa(br) if ada_kepala else {}
     pilih = []
     if len(bahasa) >= 1:                                  # satu kolom per bahasa: hanya bahasa sumber
         mau = KODE_SUMBER.get(SET.get("bahasa_sumber"), "")
@@ -312,6 +571,9 @@ def _lepas_csv(teks, pemisah):
                 pilih.append(i)
         pilih.sort()
     out, kunci = [], csv_baris_kunci(br)
+    skrip = _csv_skrip(isi, kepala if ada_kepala else [], kunci) if not bahasa else None
+    if skrip:
+        return [(f"k/{s[0]}", s[2]) + skrip[s[0]] for b in isi for s in b if s[0] in skrip]
     for b in isi:
         pem = next((b[i][2].strip() for i in orang if i < len(b) and b[i][2].strip()), "")
         for i in pilih:
@@ -373,6 +635,7 @@ def _lepas_baris(teks):
 
 def lepas_ambil(teks, nama=""):
     """Isi satu file teks -> [(path, nilai, jenis, pembicara)] hanya bila isinya jelas teks yang tampil."""
+    CSV_CATATAN.update(ragu=[], pilihan={}, baris={})
     t0 = teks.lstrip("\ufeff \r\n\t")
     low = nama.lower()
     if t0[:1] in "{[" and not low.endswith((".ini", ".cfg", ".lang", ".yarn", ".ink")):
@@ -455,7 +718,7 @@ def lepas_ganti(teks, daftar, lap, enc=None):
             if "\n" not in s[2]:
                 tl = tl.replace("\n", " ")
             if tiru and not s[3]:                         # pembaca tabelnya tidak mengenal sel berkutip
-                if tl[:1] == '"':
+                if tl[:1] == '"' and s[2][:1] != '"':
                     tl = tl.replace('"', "'")
                 if not any(c in tl for c in (pemisah, "\n", "\r")):
                     bagian += [teks[i:a], tl]
@@ -463,6 +726,8 @@ def lepas_ganti(teks, daftar, lap, enc=None):
                     gg[a] = tl
                     continue
             perlu = s[3] or any(c in tl for c in (pemisah, '"', "\n", "\r"))
+            if not s[3] and s[2][:1] == '"' and tl.count('"') >= 2 and not any(c in tl for c in (pemisah, "\n", "\r")):
+                perlu = False                             # kutip kalimat ditulis polos, sama seperti aslinya
             bagian += [teks[i:a], '"' + tl.replace('"', '""') + '"' if perlu else tl]
             i = s[1]
             gg[a] = tl
@@ -686,14 +951,69 @@ def _lepas_baca(pr, p):
         return dekode_teks(fh.read())
 
 
-def lepas_entri(rel, teks, nama_grup="File teks"):
+def tandai_perintah(e, path):
+    """Catat nama perintah tabel pada entri pilihan, untuk mengenali perintah yang sama di tabel lain game ini."""
+    c = CSV_CATATAN["pilihan"].get(path)
+    if c:
+        e["perintah"] = c
+    return e
+
+
+def entri_ragu(berkas, ada=(), awal=LEPAS):
+    """Sel tabel terakhir yang belum pasti pilihan jawaban -> entri calon. ada: path yang sudah terambil."""
+    out, ada = [], set(ada)
+    for path, v, c in CSV_CATATAN["ragu"]:
+        if awal + path in ada:
+            continue
+        ada.add(awal + path)
+        e = entri(berkas, awal + path, v, "pilihan")
+        e["ai_kunci"] = AWAL_TABEL + (c or "(tanpa nama)")
+        e["ai_contoh"] = CSV_CATATAN["baris"].get(path) or v
+        if c:
+            e["perintah"] = c
+        out.append(e)
+    return out
+
+
+def urut_tabel(entries):
+    """Entri tabel yang menyusul belakangan dikembalikan ke urutan barisnya (konteks AI dan editor)."""
+    per = {}
+    for e in entries:
+        if str(e.get("path", "")).startswith(LEPAS + "k/"):
+            per.setdefault(e["file"], []).append(e)
+    for v in per.values():
+        v.sort(key=lambda e: int(e["path"][len(LEPAS) + 2:]))
+    out = []
+    for e in entries:
+        if str(e.get("path", "")).startswith(LEPAS + "k/"):
+            out += per.pop(e["file"], ())
+        else:
+            out.append(e)
+    return out
+
+
+def pilihan_antar_tabel(entries, calon):
+    """Perintah yang terbukti berisi pilihan di satu tabel berlaku untuk semua tabel game itu. -> (entries, calon tersisa)"""
+    kenal = {e["perintah"] for e in entries if e.get("perintah")}
+    pasti = [e for e in calon if e.get("perintah") in kenal]
+    for e in pasti:
+        e.pop("ai_kunci", None)
+        e.pop("ai_contoh", None)
+    return (urut_tabel(entries + pasti) if pasti else entries), [e for e in calon if e.get("perintah") not in kenal]
+
+
+def lepas_entri(rel, teks, nama_grup="File teks", ragu=None):
     out = []
     for path, v, jenis, pem in lepas_ambil(teks, rel):
-        e = entri(rel, LEPAS + path, v, jenis)
+        e = tandai_perintah(entri(rel, LEPAS + path, v, jenis), path)
         e["grup"] = f"{nama_grup} {os.path.basename(rel)}"
         if pem:
             e["pembicara"] = pem
         out.append(e)
+    if ragu is not None:
+        for e in entri_ragu(rel, {e["path"] for e in out}):
+            e["grup"] = f"{nama_grup} {os.path.basename(rel)}"
+            ragu.append(e)
     return out
 
 
@@ -702,7 +1022,7 @@ def lepas_ekstrak(pr, sudah=()):
     mau = list(SET.get("asisten_berkas_teks") or [])
     if not mau or pr.engine == "GODOT":                   # Godot punya kait sendiri di pembacanya
         return []
-    out, dalam = [], None
+    out, dalam, ragu = [], None, []
     for rel in mau:
         if rel in sudah:
             continue
@@ -713,18 +1033,18 @@ def lepas_ekstrak(pr, sudah=()):
             lp = os.path.join(pr.root, *nama.split("/"))  # file lepas menang atas isi arsip (Ren'Py, KiriKiri)
             if os.path.isfile(lp) and os.path.abspath(lp) not in {os.path.abspath(x) for x in pr.daftar_dibuat()}:
                 teks, _enc = _lepas_baca(pr, lp)
-                out += lepas_entri(rel, teks) if teks else []
+                out += lepas_entri(rel, teks, ragu=ragu) if teks else []
             elif nama in dalam:
                 teks, _enc = dekode_teks(dalam[nama])
                 if teks:
-                    out += lepas_entri(rel, teks)
+                    out += lepas_entri(rel, teks, ragu=ragu)
             continue
         p = os.path.join(pr.root, *rel.split("/"))
         if os.path.isfile(p):
             teks, _enc = _lepas_baca(pr, p)
             if teks:
-                out += lepas_entri(rel, teks)
-    return out
+                out += lepas_entri(rel, teks, ragu=ragu)
+    return pilihan_antar_tabel(out, ragu)[0]
 
 
 def _lepas_bangun(data, daftar, lap):

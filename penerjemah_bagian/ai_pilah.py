@@ -323,7 +323,7 @@ def kelompokkan_field(entries):
 
 def contoh_kelompok(es, n=AI_PILAH_CONTOH):
     """Contoh nilai yang mewakili kelompok: berbeda-beda, tersebar dari awal sampai akhir, dan yang terpanjang."""
-    unik = list(dict.fromkeys((e.get("original") or "").strip() for e in es if (e.get("original") or "").strip()))
+    unik = list(dict.fromkeys((e.get("ai_contoh") or e.get("original") or "").strip() for e in es if (e.get("original") or "").strip()))
     if len(unik) <= n:
         return unik
     pilih = [unik[round(i * (len(unik) - 1) / (n - 2))] for i in range(n - 1)]
@@ -375,7 +375,9 @@ def skema_engine(engine, kunci):
 SKEMA_PETUNJUK = {
     "Unity": "Petunjuk engine: pada skrip Naninovel, PrintText.Text adalah dialog dan AddChoice adalah pilihan; "
              "CommentScriptLine, LabelScriptLine, Goto, Path, AuthorId dan Id adalah teknis. Nama di field yang "
-             "dibandingkan kode (pembicara, kunci warna, nama file) adalah teknis.",
+             "dibandingkan kode (pembicara, kunci warna, nama file) adalah teknis. Kelompok TabelSkrip:perintah berisi baris "
+             "tabel skrip, sel dipisah ' | ': kalimat bila selnya jawaban yang dipilih pemain (Tea | Coffee); teknis bila "
+             "argumen perintah (Mia | Smile, Rain | Start).",
     "Godot": "Petunjuk engine: text/tooltip_text pada kontrol UI adalah teks tampilan; name, animation, script, "
              "dan properti *_path adalah teknis. Item menu (item_N/text) dan judul tab tampil di layar.",
 }
@@ -492,7 +494,7 @@ def _ap_baca_json(path, bawaan):
 
 def _kunci_bersama(k):
     """Kunci yang aman dipakai game lain: kelas skrip / tipe diketahui (bukan MonoBehaviour umum atau '?')."""
-    return bool(k) and not k.startswith(("MonoBehaviour:", "Godot:?:"))
+    return bool(k) and not k.startswith(("MonoBehaviour:", "Godot:?:", AWAL_TABEL))
 
 
 def _nama_game(pr):
@@ -607,9 +609,11 @@ def ai_pilah(pr, entries, calon, engine="Unity"):
         if keputusan.get(k) != "ambil" or k in per_lama:
             continue
         for e in es:
-            if not nilai_calon_layak(e.get("original")):     # pencilan di kelompok kalimat (jalur, GUID, kode)
+            if not k.startswith(AWAL_TABEL) and not nilai_calon_layak(e.get("original")):     # pencilan di kelompok kalimat (jalur, GUID, kode)
                 continue
-            e["ai_pilah"] = k
+            if not k.startswith(AWAL_TABEL):                 # sel tabel bukan field typetree: tidak ikut uji muat per field
+                e["ai_pilah"] = k
+            e.pop("ai_contoh", None)
             hasil.append(e)
             n_tambah += 1
     hit = Counter(keputusan.values())
