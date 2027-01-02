@@ -615,6 +615,8 @@ ATURAN_MACET = (
     ("unity_mulai", r"NullReferenceException[\s\S]{0,400}?at Naninovel\.\w+\.(?:LoadServiceState|InitializeService|"
      r"PerformPostEngineInitialization)\w*",
      "Naninovel gagal mulai (error saat engine memuat layanannya, layar 'Preparing the game' tidak selesai)"),
+    ("unity_kunci", _RE_UNITY_MULAI.pattern,
+     "Kode game tidak menemukan nama atau kolom yang dicarinya saat mulai (ikut diterjemahkan)"),
 )
 
 
@@ -778,7 +780,7 @@ def batalkan_langkah_aman(pr):
             n += 1
     if n:
         simpan_teks(pr, data)
-    aturan_aman_ubah(pr, langkah_aman=None)
+    aturan_aman_ubah(pr, langkah_aman=None, unity_mulai=None, koma_tabel=None)
     print(f"{n} baris yang dikembalikan pemulih dibuka lagi (terjemahan lama dipulihkan bila tersimpan; "
           "yang kosong ikut diterjemahkan saat Terjemahkan). Jalankan Inject lagi.")
     return n
@@ -869,6 +871,7 @@ def _daftar_diubah(pr, maks=40):
 
 
 def _tanya_ai_macet(pr, teks, riwayat):
+    teks = buang_derau_log(teks)
     inti = ringkas_log(teks, 9000) if "ringkas_log" in globals() else teks[-9000:]
     if not inti.strip():
         return {}
@@ -942,7 +945,7 @@ def _diagnosa_belajar(pr, es, teks, hasil):
         print("  [Info] AI tidak memberi jawaban yang bisa dipakai; lanjut ke langkah aman.")
         aturan_aman_ubah(pr, riwayat_ai=riwayat[-30:])
         return None
-    pola = _pola_layak(j.get("POLA"), teks)
+    pola = _pola_layak(j.get("POLA"), buang_derau_log(teks))
     hasil["ai"] = {"penyebab": j.get("PENYEBAB", ""), "tindakan": kode, "argumen": arg, "penjelasan": j.get("PENJELASAN", "")}
     hasil["temuan"].append("AI: " + (j.get("PENYEBAB") or kode))
     print(f"  [AI] Penyebab: {j.get('PENYEBAB') or '-'}\n       Tindakan: {kode}{' ' + arg if arg else ''}")
@@ -979,6 +982,27 @@ def _diagnosa_belajar(pr, es, teks, hasil):
     return None
 
 
+_RE_CRC_UNITY = re.compile(r"CRC Mismatch\. Provided ([0-9a-f]{1,8}), calculated [0-9a-f]{1,8} from data\. Will not load "
+                           r"AssetBundle '([^'\n]+)'", re.I)
+
+
+def _pulih_crc_unity(pr, teks, hasil):
+    """Pesan CRC bawaan Unity menyebut bundle dan angka di katalog dengan persis. Pertama kali: angka itu dimatikan di
+    katalog saat Inject (terjemahan tetap dipakai). Bila bundle yang sama masih ditolak: bundle itu memakai file asli."""
+    temu = {os.path.basename(nm): int(a, 16) for a, nm in _RE_CRC_UNITY.findall(teks)}
+    at = aturan_aman(pr)
+    lama = dict(at.get("crc_katalog") or {})
+    ulang = [rel for rel in (_rel_berubah(pr, nm) for nm in temu if nm in lama) if rel]
+    baru = {nm: a for nm, a in temu.items() if nm not in lama}
+    if baru:
+        aturan_aman_ubah(pr, crc_katalog={**lama, **baru})
+        hasil["tindakan"].append("sidik jari (CRC) " + ", ".join(list(baru)[:3]) + " dimatikan di katalog game")
+    if ulang:
+        aturan_aman_ubah(pr, file_asli=list(dict.fromkeys((at.get("file_asli") or []) + ulang)))
+        hasil["tindakan"].append(", ".join(ulang[:4]) + " memakai file asli")
+    return bool(temu)
+
+
 def pulihkan_dari_log(pr, path=None, kemas=True):
     """Tombol 'Game macet / crash': baca log game, kenali penyebabnya, perbaiki tanpa ditanya, lalu Inject ulang
     (dan kemas APK bila game dari APK). -> {"log", "temuan", "tindakan", "langkah_aman"}."""
@@ -1006,6 +1030,8 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
     for kid, judul, m in temuan:
         hasil["temuan"].append(judul)
         print(f"  [!] {judul}\n      Baris log: {teks[max(0, m.start() - 0):m.end() + 60].splitlines()[0][:160]}")
+        if kid == "crc" and _pulih_crc_unity(pr, teks, hasil):
+            continue
         if kid in ("ukuran", "crc"):
             if not aturan_aman(pr).get("ukuran_ketat"):
                 aturan_aman_ubah(pr, ukuran_ketat=True)
@@ -1071,6 +1097,8 @@ def pulihkan_dari_log(pr, path=None, kemas=True):
                 jalur = es[i].get("path") or ""
                 if re.search(r"[A-Za-z_]\w+\.[A-Za-z_]\w+", jalur) and not jalur.startswith(("m_", "b/")):
                     pustaka_macet_tambah("field_kunci", jalur)      # field kelas yang jelas: berlaku juga di game lain
+    if not hasil["tindakan"] and pr.engine == "UNITY" and es and any(t[0] == "unity_kunci" for t in temuan):
+        pulih_unity_mulai(pr, es, hasil)
     if not hasil["tindakan"] and hasil.get("luar"):   # jelas bukan karena terjemahan: teks tidak perlu dikembalikan
         hasil["saran"] = "TIDAK_BISA"
         print(f"  {hasil['luar']}\n  Terjemahan tidak diubah.")

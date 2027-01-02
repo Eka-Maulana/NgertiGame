@@ -1466,6 +1466,8 @@ def ta_ganti(teks, daftar, lap, enc=None):
     if not daftar:
         return teks, 0
     p0 = daftar[0][0]["path"]
+    if not p0.startswith(LEPAS) and koma_ditiru(teks):
+        daftar = [(e, jaga_koma(e["original"], tl)) for e, tl in daftar]
     if p0.startswith(LEPAS):
         return lepas_ganti(teks, daftar, lap, enc)
     if p0.startswith(("x/", "y/")):
@@ -1782,6 +1784,8 @@ TEMPLAT_ATURAN_UNITY = """# Aturan ambil teks Unity untuk game ini. Satu aturan 
 #                          'ambil: label_ui' untuk menerjemahkan label menu juga.
 #   [x] pesan_engine       teks kode (IL2CPP/Mono): pesan galat, istilah teknis, format & potongan pesan dari pustaka
 #                          Unity/.NET ("' not found", "Invalid index!", "{0} must be..."). Dialog game tetap diambil.
+#   [x] kata_kode          game yang sudah ditambal bahasa lain: string kode asli yang tidak disentuh pembuat patch
+#                          (Map, Open, Character, pesan pustaka). Dipakai kode sebagai nama; diterjemahkan = game macet.
 #   [x] nilai_ui           contoh angka di prefab UI yang diisi kode saat main ("Affection Lv 3", "2 days left"),
 #                          bila teks bervariabelnya ada di kode ("Affection Lv[!v*0]").
 #   [ ] seruan             seruan/desahan saja (Hmm..., Ahh~, Grrr..., *SLURP*). Aktifkan dengan 'skip: seruan'.
@@ -2006,6 +2010,7 @@ KATEGORI_UNITY = {
     "label_ui": (True, "game Naninovel: label menu pendek di luar skrip cerita"),
     "pesan_engine": (True, "teks kode (IL2CPP/Mono): pesan galat, istilah teknis & potongan pesan pustaka"),
     "nilai_ui": (True, "contoh angka di prefab UI yang diisi kode saat main (Affection Lv 3, 2 days left)"),
+    "kata_kode": (True, "string kode asli di game yang sudah ditambal bahasa lain"),
     "seruan": (False, "seruan/desahan saja"),
     "kredit": (True, "kredit dan hak cipta"),
     "nama_scene": (True, "teks kode yang sama dengan nama scene / alamat Addressables (dipakai sebagai kunci)"),
@@ -2021,6 +2026,10 @@ KELAS_NAMA_TAMPIL = {"CharactersConfiguration"}
 # kelas skrip yang isinya teks tampilan biasa (diambil seperti biasa)
 KELAS_TEKS_UI = {"TextMeshProUGUI", "TextMeshPro", "TMP_Text", "Text", "TextMesh"}
 _RE_KELAS_PENGATURAN = re.compile(r"(?:Configuration|Config|Settings?|Preferences|Bindings?|Input\w*|Mixer\w*)$")
+# aset mesin yang isinya selalu nama/perintah, juga bila field-nya bernama (typetree): "Press"/"Hold" di InputActionAsset
+# adalah nama interaksi, nama emoji di TMP_SpriteAsset dicari lewat <sprite name=...>
+_RE_KELAS_MESIN = re.compile(r"InputAction\w*|PlayerInput|InputSystemUIInputModule|(?:TMP_)?SpriteAsset|(?:TMP_)?StyleSheet|"
+                             r"(?:TMP_)?FontAsset")
 _RE_NAMA_DEV = re.compile(r"^(?:debug|test|tests|dev|sandbox|playground|prototype)(?:[\s_\-.].*)?$"
                           r"|[\s_\-.](?:debug|test|prototype)$", re.I)
 _RE_ID_GABUNG = re.compile(r"(?-i:[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+[A-Z]{2,}[a-z0-9]*)")
@@ -2151,7 +2160,7 @@ def mb_letak_engine(kat, kelas, ns, nama, skrip_vn=False):
     skrip_vn: aset skrip cerita (Naninovel) -> hanya dicek namanya (skrip debug/uji)."""
     kat = KATEGORI_AKTIF_BAWAAN if kat is None else kat
     if kelas and not skrip_vn and kelas not in KELAS_TEKS_UI | KELAS_NAMA_TAMPIL and "pengaturan_engine" in kat:
-        if _RE_KELAS_PENGATURAN.search(kelas):
+        if _RE_KELAS_PENGATURAN.search(kelas) or _RE_KELAS_MESIN.fullmatch(kelas):
             return f"pengaturan_engine: aset {kelas}"
         if ns.startswith(("Naninovel", "Elringus")) and not kelas.endswith("Text"):
             return f"pengaturan_engine: komponen {kelas}"
@@ -2357,6 +2366,8 @@ def aturan_unity_tolak(at, e):
     if not at:
         return None
     kat_e = at.get("kategori", KATEGORI_AKTIF_BAWAAN)
+    if "pengaturan_engine" in kat_e and _RE_KELAS_MESIN.fullmatch(e.get("kelas") or ""):
+        return f"pengaturan_engine: aset {e['kelas']}"
     tampil = e.get("pemakai") == "tampil"                # alur kode menunjukkan string ini dipasang ke label/teks UI
     r = None if tampil else kategori_teks_unity(kat_e, e.get("original") or "")
     if r:
@@ -3601,6 +3612,7 @@ def unity_ekstrak(pr):
     entries, n_letak = saring_letak_biner(entries)
     if n_letak:
         print(f"  [Info] {n_letak} string tanpa nama field dilewati: isinya selalu sama di setiap elemen (kode, bukan teks).")
+    calon_ai, calon_kecil = ([e for e in x if not _RE_KELAS_MESIN.fullmatch(e.get("kelas") or "")] for x in (calon_ai, calon_kecil))
     entries, calon_ai, dinilai = pilah_wadah_lokal(entries, calon_ai, calon_kecil)
     calon_kecil = None
     if dinilai:
@@ -4020,12 +4032,19 @@ def il2cpp_ekstrak(pr):
         print(f"  [Info] Teks di kode IL2CPP tidak diambil: {ex}.")
         return []
     rel = os.path.relpath(meta, pr.root).replace(os.sep, "/")
-    out = []
+    out, n_kode = [], 0
+    asli_kode = literal_kode_asli(lits) if "kata_kode" in baca_aturan_unity(pr)["kategori"] else ()
     for i, t in lits:
+        if i in asli_kode:
+            n_kode += 1 if il2cpp_teks_layak(t) and not il2cpp_literal_pustaka(t) else 0
+            continue
         if il2cpp_teks_layak(t) and not il2cpp_nama_objek(t) and not il2cpp_literal_pustaka(t):
             e = entri(f"{rel}::lit", f"s/{i}", t, "dialog")
             e["grup"] = IL2CPP_GRUP
             out.append(e)
+    if n_kode:
+        print(f"  Game ini sudah ditambal bahasa lain: {n_kode} kata asli di kode (mis. nama menu internal) tidak diambil "
+              "karena dipakai kode game.")
     print(f"  Teks di kode (IL2CPP, metadata v{versi}): {len(out)} kalimat dari {len(lits)} string literal. "
           f"String yang dipakai game sebagai kunci bisa ikut terambil; bila game berubah perilaku, "
           f"lepas bagian '{IL2CPP_GRUP}' dari Inject.")
@@ -4057,12 +4076,16 @@ def il2cpp_inject(pr, entries, lap):
             lap.lewati(e, f"global-metadata.dat: {ex}")
         return 0
     lit = dict(lits)
+    asli_kode = literal_kode_asli(lits) if "kata_kode" in baca_aturan_unity(pr)["kategori"] else ()
     for e, tl in daftar:
         i = int(e["path"][2:])
+        if i in asli_kode and e.get("pemakai") != "tampil" and lit.get(i) == e["original"]:
+            lap.lewati(e, "kata_kode: string asli di kode game yang sudah ditambal, dipakai sebagai nama -> asli dipakai")
+            continue
         if lit.get(i) != e["original"]:
             lap.lewati(e, "isi global-metadata.dat berubah (ekstrak ulang)")
             continue
-        ganti[i] = tl
+        ganti[i] = tepi_asli(e["original"], tl)
     if not ganti:
         return 0
     baru = il2cpp_literal_tulis(data, ganti)
@@ -4113,23 +4136,46 @@ def _bundle_katalog(pr, folder):
     return out
 
 
-def crc_katalog_bin_nol(data, bundle):
+def crc_katalog_bin_nol(data, bundle, kena=None):
     """Katalog biner Addressables 2.x (catalog.bin): data AssetBundleRequestOptions disimpan sebagai rangkaian u32
     [hash][nama_bundle][crc][ukuran][umum]. Sebuah crc hanya dinolkan bila u32 sesudahnya sama dengan ukuran asli
-    sebuah bundle dan u32 sebelumnya menunjuk ke nama bundle itu di dalam katalog. -> (data_baru, jumlah)."""
+    sebuah bundle dan u32 sebelumnya menunjuk ke nama bundle itu di dalam katalog. Rekaman tidak selalu rata 4 byte
+    (string di depannya bisa berapa pun panjangnya). kena: set yang diisi nomor bundle yang rekamannya ditemukan.
+    -> (data_baru, jumlah)."""
     d = bytearray(data)
     n_d, n = len(d), 0
-    for calon, uk in bundle:
+    for no, (calon, uk) in enumerate(bundle):
         kunci = struct.pack("<I", uk)
         i = d.find(kunci, 8)
         while i != -1:
-            if i % 4 == 0:
-                ptr = struct.unpack_from("<I", d, i - 8)[0]
-                crc = struct.unpack_from("<I", d, i - 4)[0]
-                if crc and 0 < ptr < n_d and any(bytes(d[ptr + g:ptr + g + len(c)]) == c for c in calon for g in (0, 4)):
+            ptr = struct.unpack_from("<I", d, i - 8)[0] & 0x3FFFFFFF          # 2 bit teratas = tanda jenis string
+            if 0 < ptr < n_d and any(bytes(d[ptr + g:ptr + g + len(c)]) == c for c in calon for g in (0, 4)):
+                if kena is not None:
+                    kena.add(no)
+                if struct.unpack_from("<I", d, i - 4)[0]:
                     struct.pack_into("<I", d, i - 4, 0)
                     n += 1
             i = d.find(kunci, i + 1)
+    return bytes(d), n
+
+
+def crc_katalog_bin_nilai(data, crc):
+    """Cara kedua, untuk bundle yang ukuran atau namanya di katalog berbeda dari berkasnya (mis. sudah diganti pembuat patch,
+    atau nama di katalog berupa hash lain): cari ANGKA crc isi aslinya. Hanya dinolkan bila u32 sebelumnya menunjuk ke
+    dalam katalog dan u32 sesudahnya masuk akal sebagai ukuran. -> (data_baru, jumlah)."""
+    d, n, n_d = bytearray(data), 0, len(data)
+    if not crc:
+        return data, 0
+    kunci = struct.pack("<I", crc)
+    i = d.find(kunci, 4)
+    while i != -1 and i + 8 <= n_d:
+        ptr = struct.unpack_from("<I", d, i - 4)[0] & 0x3FFFFFFF
+        if 0 < ptr < n_d and 200 <= struct.unpack_from("<I", d, i + 4)[0] < 2 ** 31:
+            struct.pack_into("<I", d, i, 0)
+            n += 1
+        i = d.find(kunci, i + 4)
+    if not n and crc > 0xFFFF and data.count(kunci) == 1:          # susunan katalog lain, tetapi angkanya khas dan hanya satu
+        return data.replace(kunci, b"\0" * 4), 1
     return bytes(d), n
 
 
@@ -4279,6 +4325,9 @@ def _hitung_movz_movk(path_zip, nama, nilai):
     return n
 
 
+UKURAN_KHAS = 2 ** 20
+
+
 def unity_sesuaikan_ukuran(pr, src, peta, ukuran, dilewati=()):
     """Bundle yang ukurannya berubah: sebagian game menyalin bundle dari APK lalu membandingkan hasil salinannya dengan
     ukuran aslinya (mis. 'Content unpack was incomplete') dan macet di layar memuat. Angka ukuran asli dicari di
@@ -4286,9 +4335,13 @@ def unity_sesuaikan_ukuran(pr, src, peta, ukuran, dilewati=()):
     (global-metadata.dat, libil2cpp.so) hanya diperiksa untuk laporan. -> jumlah angka yang diganti."""
     if not ukuran or not SET.get("unity_sesuaikan_ukuran", True):
         return 0
-    pasangan = [(lama, baru) for _, lama, baru in ukuran]
+    # angka kecil (mis. 5061) juga kebetulan ada di tabel huruf font, koordinat, dan data lain: menggantinya merusak
+    # aset yang tidak ada hubungannya. Hanya ukuran yang cukup khas yang dicari.
+    pasangan = [(lama, baru) for _, lama, baru in ukuran if lama >= UKURAN_KHAS]
     for nama, lama, baru in ukuran:
         print(f"  {nama}: ukuran berubah {lama:,} -> {baru:,} byte.".replace(",", "."))
+    if not pasangan:
+        return 0
     n_data, n_teks = 0, 0
     U = unitypy() if peta else None
     for rel, bagian in peta.items():
@@ -4387,7 +4440,8 @@ def unity_matikan_crc(pr, bundle_diubah):
     if not bundle_diubah or not SET.get("unity_addressables_crc", True):
         return
     import base64
-    n, n_bin, gagal_bin = 0, 0, []
+    n, n_bin, gagal_bin, crc_asli = 0, 0, [], {}
+    berubah = {os.path.basename(p): a for p, a in berkas_diubah(pr, (".bundle",))}
     for r, _, fs in os.walk(pr.root):
         for f in sorted(fs):
             low = f.lower()
@@ -4425,7 +4479,23 @@ def unity_matikan_crc(pr, bundle_diubah):
                 _perbarui_hash(pr, p, lama, baru)
                 n += 1
             else:
-                baru, k = crc_katalog_bin_nol(lama, _bundle_katalog(pr, r))
+                daftar, kena = _bundle_katalog(pr, r), set()
+                baru, k = crc_katalog_bin_nol(lama, daftar, kena)
+                sudah = {c for no in kena for c in daftar[no][0]}
+                for nm, asli in berubah.items():
+                    if nm.encode("utf-8") in sudah:
+                        continue
+                    if nm not in crc_asli:
+                        try:
+                            crc_asli[nm] = ufs_crc_aliran(asli)
+                        except Exception:                          # bundle terkunci / kompresi tak dikenal
+                            catat_galat_diam()
+                            crc_asli[nm] = 0
+                    baru, k2 = crc_katalog_bin_nilai(baru, crc_asli[nm])
+                    k += k2
+                for c in (aturan_aman(pr).get("crc_katalog") or {}).values():      # angka yang disebut log game
+                    baru, k2 = crc_katalog_bin_nilai(baru, c)
+                    k += k2
                 if not k:
                     gagal_bin.append(f)
                     continue
@@ -5000,6 +5070,7 @@ def _kembalikan_objek(objek, kunci, asli_raw, sf_tetap=None):
 
 def unity_inject(pr, entries, lap, _uji_muat=True):
     siapkan_unitypy(pr)
+    siapkan_koma(pr, entries)
     src = UnitySumber(pr)
     pola = KODE_UNITY
     at = baca_aturan_unity(pr)
@@ -5176,7 +5247,8 @@ def unity_inject(pr, entries, lap, _uji_muat=True):
             asli = pr.cadangkan(p)
             if asli != p and os.path.getsize(asli) != os.path.getsize(p):
                 ukuran.append((os.path.basename(p), os.path.getsize(asli), os.path.getsize(p)))
-        unity_sesuaikan_ukuran(pr, src, peta, ukuran, set(bundle_tulis))
+        if unity_sesuaikan_ukuran(pr, src, peta, ukuran, set(bundle_tulis)):
+            unity_matikan_crc(pr, True)                    # bundle lain ikut berubah: CRC-nya juga
     except Exception as ex:
         catat_galat_diam()
         print(f"  [Info] Pemeriksaan ukuran bundle dilewati ({ex.__class__.__name__}).")

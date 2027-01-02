@@ -407,7 +407,7 @@ def mono_inject(pr, entries, lap):
             if ada.get(off) != e["original"]:
                 lap.lewati(e, "isi DLL berubah (ekstrak ulang)")
                 continue
-            mapping[off], per_off[off] = tl, e
+            mapping[off], per_off[off] = tepi_asli(e["original"], tl), e
         if not mapping:
             continue
         pindah = {}

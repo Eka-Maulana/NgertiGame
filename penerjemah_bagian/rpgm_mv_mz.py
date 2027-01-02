@@ -975,6 +975,8 @@ def mv_lang_csv_inject(pr, daftar, lap):
                 lap.lewati(e, f"{nama} gagal dibaca: {x}")
             continue
         src, kol = _kolom_lang(baris[0], info) if baris else (None, [])
+        if src is not None and koma_ditiru("\n".join(r[src] for r in baris if len(r) > src)):
+            lst = [(e, jaga_koma(e["original"], tl)) for e, tl in lst]
         for e, tl in lst:
             try:
                 i = int(e["path"][1:])

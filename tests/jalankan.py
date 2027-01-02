@@ -153,6 +153,8 @@ if jalan("tes_pencari_kunci.py", os.path.join(kerja, "_pencari_kunci"))[0]:
 for _t in ("tes_ukuran_sama", "tes_jaga_otomatis", "tes_pemulih_macet", "tes_bahasa_ketat", "tes_kiri_xor_per_file"):
     if jalan(_t + ".py", os.path.join(kerja, "_" + _t))[0]:
         sys.exit("GAGAL: " + _t)
+if jalan("tes_kata_kode.py", os.path.join(kerja, "_kata_kode"))[0]:
+    sys.exit("GAGAL: tes_kata_kode")
 if jalan("tes_unity_kumpulan.py", os.path.join(kerja, "_unity_kumpulan"))[0]:
     sys.exit("GAGAL: tes_unity_kumpulan")
 if jalan("tes_unity_jenis.py", os.path.join(kerja, "_unity_jenis"))[0]:

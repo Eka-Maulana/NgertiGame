@@ -84,6 +84,11 @@ def terjemahan_valid(e, pola, lap):
         lap.lewati(e, "script: kurung/kutip tidak seimbang")
         return None
     tl = jaga_kurung_jp(e["original"], tl)            # 「」 hilang / diganti huruf sampah oleh AI
+    daftar = jaga_daftar(e["original"], tl)           # "Sword,Shield,Potion": jumlah isi daftar harus tetap
+    if daftar is None:
+        lap.lewati(e, "daftar berpemisah (dipecah kode game): jumlah isinya berubah -> asli dipakai")
+        return None
+    tl = daftar
     if pola is globals().get("KODE_UNITY"):
         tl = rapikan_tipe_net(e["original"], tl)      # "UnityEngine. UI.Text" -> "UnityEngine.UI.Text"
     bks = e.get("_kag_bungkus")          # dialog KAG yang dibungkus ulang: letak/jumlah [r] boleh beda dari asli

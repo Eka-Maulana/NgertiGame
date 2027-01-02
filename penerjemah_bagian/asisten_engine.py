@@ -311,11 +311,11 @@ def _lepas_csv(teks, pemisah):
                     and sum(1 for x in v if " " in x or _RE_CJK_AS.search(x)) >= 0.4 * len(v):
                 pilih.append(i)
         pilih.sort()
-    out = []
+    out, kunci = [], csv_baris_kunci(br)
     for b in isi:
         pem = next((b[i][2].strip() for i in orang if i < len(b) and b[i][2].strip()), "")
         for i in pilih:
-            if i < len(b) and (kuat_teks(b[i][2]) or layak_teks_umum(b[i][2], True)):
+            if i < len(b) and b[i][0] not in kunci and (kuat_teks(b[i][2]) or layak_teks_umum(b[i][2], True)):
                 out.append((f"k/{b[i][0]}", b[i][2], "dialog", pem))
     return out
 
@@ -406,6 +406,9 @@ def lepas_ambil(teks, nama=""):
 def lepas_ganti(teks, daftar, lap, enc=None):
     """daftar: [(entri, terjemahan)] dengan path 'al/<jenis>/...' -> (teks_baru, jumlah). Isi yang tidak cocok lagi
     dilewati, dan susunan file diperiksa ulang: kalau berubah, file aslinya dipakai."""
+    tiru = koma_ditiru(teks)
+    if tiru:
+        daftar = [(e, jaga_koma(e["original"], tl)) for e, tl in daftar]
     gg, jenis = {}, None
     pos = {}
     for e, tl in daftar:
@@ -438,6 +441,7 @@ def lepas_ganti(teks, daftar, lap, enc=None):
         pemisah = _pemisah_csv(teks)
         br = _csv_sel(teks, pemisah)
         ada = {s[0]: s for b in br for s in b}
+        kunci = csv_baris_kunci(br)
         bagian, i = [], 0
         for a in sorted(int(p[2:]) for p in pos):
             e, tl = pos[f"k/{a}"]
@@ -445,8 +449,19 @@ def lepas_ganti(teks, daftar, lap, enc=None):
             if not s or s[2] != e["original"]:
                 lap.lewati(e, "isi file berubah (ambil teks ulang)")
                 continue
+            if a in kunci:
+                lap.lewati(e, "nama kolom tabel, dipakai kode game -> asli dipakai")
+                continue
             if "\n" not in s[2]:
                 tl = tl.replace("\n", " ")
+            if tiru and not s[3]:                         # pembaca tabelnya tidak mengenal sel berkutip
+                if tl[:1] == '"':
+                    tl = tl.replace('"', "'")
+                if not any(c in tl for c in (pemisah, "\n", "\r")):
+                    bagian += [teks[i:a], tl]
+                    i = s[1]
+                    gg[a] = tl
+                    continue
             perlu = s[3] or any(c in tl for c in (pemisah, '"', "\n", "\r"))
             bagian += [teks[i:a], '"' + tl.replace('"', '""') + '"' if perlu else tl]
             i = s[1]
@@ -1886,6 +1901,7 @@ def ekstrak_lengkap(pr, fungsi):
 
 def inject_lengkap(pr, entries, lap, fungsi):
     """Inject engine + file teks tambahan (path 'al/...'); tetap jalan walau Asisten dimatikan."""
+    siapkan_koma(pr, entries)
     # entri "al/" di dalam objek Unity (TextAsset) ditulis unity_inject sendiri
     lepas = [e for e in entries if str(e.get("path", "")).startswith(LEPAS) and not re.search(r"::-?\d+$", str(e.get("file", "")))] if pr.engine != "GODOT" else []
     if not lepas:
