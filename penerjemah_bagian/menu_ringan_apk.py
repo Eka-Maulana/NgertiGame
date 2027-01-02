@@ -606,6 +606,23 @@ def galeri_builder_tyrano(root):
     return hasil
 
 
+def minta_switch_galeri(root):
+    """Galeri tidak ketemu otomatis: tanya nomor switch-nya. Jawaban yang bukan nomor switch game ini ditanyakan lagi. -> teks atau ''"""
+    nama = _baca_json_longgar(_cari_jalur(root, "data", "System.json"))
+    nama = nama.get("switches") if isinstance(nama, dict) else None
+    maks = len(nama) - 1 if isinstance(nama, list) and len(nama) > 1 else 9999
+    awal = "Galeri tidak ditemukan di game ini. Lewati saja bila game ini tidak punya galeri atau kamu tidak tahu nomornya."
+    while True:
+        j = tanya(awal + " Nomor switch galeri (mis. 21-40,55) | Enter = lewati", "").strip()
+        if not j:
+            print("  Galeri dilewati: menu game dibuat tanpa tombol Buka galeri.")
+            return ""
+        nomor = [i for i in urai_nomor_switch(j) if i <= maks]
+        if nomor:
+            return ",".join(map(str, nomor))
+        awal = f"\"{j[:20]}\" bukan nomor switch game ini" + (f" (hanya ada 1 sampai {maks})." if maks < 9999 else ".")
+
+
 def galeri_web(root, engine, manual=""):
     """Data galeri untuk menu ringan. MV/MZ: {"switch": [..], "sumber": "nama"|"ruang"|"manual"} atau daftar plugin
     galerinya (lihat plugin_galeri_mv); Tyrano: cg_tyrano(); None bila tidak ada."""

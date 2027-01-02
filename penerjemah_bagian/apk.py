@@ -3961,8 +3961,7 @@ def aksi_apk_web(pr, opsi=None):
                                       "n").lower().startswith("y"))
     menu_cfg = konfigurasi_menu_ringan(opsi, pr.engine, root)
     if menu_cfg and rpgm and not menu_cfg.get("galeri") and "galeri_switch" not in opsi:
-        manual = tanya("Switch galeri tidak terdeteksi dari nama switch. Nomor switch galeri (mis. 21-40,55), Enter = lewati",
-                       "").strip()
+        manual = minta_switch_galeri(root)
         if manual:
             menu_cfg = konfigurasi_menu_ringan(dict(opsi, galeri_switch=manual), pr.engine, root)
     render = opsi.get("render") or SET.get("mode_render_apk", "tajam")

@@ -40,6 +40,33 @@ assert g == {"switch": [40, 41], "sumber": "manual"}, g
 assert P.galeri_web(www, "MZ")["sumber"] == "nama" and P.galeri_web(os.path.join(R, "kosong"), "MV") is None
 print("  ok: nomor switch manual")
 
+# galeri tidak ketemu: nomor ditanya, jawaban ngawur ditanya lagi, kosong = lewati
+def _jawab(*jawaban):
+    sisa, tampil, asli = list(jawaban), [], P.tanya
+    P.tanya = lambda t, d="": (tampil.append(t), sisa.pop(0))[1]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return P.minta_switch_galeri(www), tampil
+    finally:
+        P.tanya = asli
+h, t = _jawab("")
+assert h == "" and len(t) == 1 and "Galeri tidak ditemukan" in t[0] and t[0].endswith("| Enter = lewati"), (h, t)
+h, t = _jawab("tidak tahu", "500", "3-5,99")
+assert h == "3,4,5" and len(t) == 3 and "tidak tahu" in t[1] and "1 sampai 14" in t[2], (h, t)
+print("  ok: pertanyaan nomor switch galeri (lewati, jawaban salah ditanya lagi)")
+if shutil.which("node"):
+    import re
+    html = open(os.path.join(os.path.dirname(D), "android", "app", "src", "main", "assets", "web", "index.html"), encoding="utf-8").read()
+    fn = re.search(r"function pisahEnter\(t\)\{[\s\S]*?\n\}\n", html).group(0)
+    kasus = [["Galeri (mis. 21-40,55) | Enter = lewati: ", "Galeri (mis. 21-40,55)", "Lewati"], ["Tulis path (Enter = batal):", "Tulis path", "Batal"],
+             ["Baru (- = biarkan tulisan asli, Enter = tetap): ", "Baru (- = biarkan tulisan asli)", "Tetap"],
+             ["Arah: 1 mendatar | 2 diputar | Enter = tetap", "Arah: 1 mendatar | 2 diputar", "Tetap"],
+             ["Tekan Enter untuk kembali: ", "Tekan Enter untuk kembali: ", ""], ["Kontrol: 1 a | 2 b [1]: ", "Kontrol: 1 a | 2 b [1]: ", ""]]
+    r = subprocess.run(["node", "-e", fn + "const k=" + json.dumps(kasus) + ";for(const [a,b,c] of k){const r=pisahEnter(a);if(r.teks!==b||r.enter!==c){console.log(JSON.stringify([a,r]));process.exit(1)}}"],
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stdout + r.stderr
+    print("  ok: tulisan 'Enter = ...' jadi tombol di aplikasi")
+
 # switch dari plugin galeri MV/MZ (parameter & berkas plugin), bukan dari plugin lain / plugin mati / switch sembunyi
 MV2 = os.path.join(R, "MenuMV2")
 tulis(os.path.join(MV2, "data", "System.json"), json.dumps({"switches": ["", "Pintu", "回想01"]}, ensure_ascii=False))

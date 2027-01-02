@@ -3289,6 +3289,12 @@ $("pBatal").onclick=async()=>{let ant=[];try{ant=oct("antre_daftar")}catch(e){}
   $("pJudul").textContent="Menghentikan…";$("pSub").textContent="Menyimpan hasil dengan aman, tunggu sebentar.";$("pBatal").disabled=true};
 $("pJawab").onclick=()=>{if(tanyaNow) bukaTanya(tanyaNow)};
 
+/** "… | Enter = lewati" -> {teks:"…", enter:"Lewati"}: di HP tidak ada tombol Enter, jadi dijadikan tombol sendiri. */
+function pisahEnter(t){
+  const m=/(?:\s*\|\s*|,\s*|\s*(\())Enter\s*=\s*([^|()\[\]]+?)\s*(\)?)\s*:?\s*$/.exec(t);
+  if(!m) return {teks:t,enter:""};
+  return {teks:t.slice(0,m.index)+(m[3]&&!m[1]?")":""),enter:m[2].charAt(0).toUpperCase()+m[2].slice(1)};
+}
 function pilihanInline(prompt){
   const def=(/\[([^\]]*)\]\s*:?\s*$/.exec(prompt)||[])[1];
   if(/\(y\/n\)/i.test(prompt)) return {ops:[["y","Ya"],["n","Tidak"]],def:def};
@@ -3317,7 +3323,7 @@ function menuSetelan(m){
   return h;
 }
 function bukaTanya(tq){
-  const baris=tq.teks.replace(/\s+$/,"").split("\n"),t=baris[baris.length-1]||"Jawab:";
+  const baris=tq.teks.replace(/\s+$/,"").split("\n"),pe=pisahEnter(baris[baris.length-1]||"Jawab:"),t=pe.teks;
   const def=(/\[([^\]]*)\]\s*:?\s*$/.exec(t)||[])[1];
   let html="",judul="Pertanyaan",stat="",kaki="",ketik=true,besar=false;
   if(tq.menu){
@@ -3330,6 +3336,7 @@ function bukaTanya(tq){
     p.ops.forEach(o=>{html+=tombolOp(o[0],o[1],"",(def!==undefined&&o[0].toUpperCase()===String(def).toUpperCase())?"sorot":"",def!==undefined&&o[0].toUpperCase()===String(def).toUpperCase())});
     if(p.ops.length) ketik=false;
     if(def!==undefined&&def!==""&&!p.ops.length) html+='<button class="btn sorot" data-j=""><span class="k">↵</span><span>Pakai bawaan: '+esc(def)+'</span></button>';
+    if(pe.enter) html+='<button class="btn sorot" data-j="" style="justify-content:center;text-align:center"><span>'+esc(pe.enter)+'</span></button>';
   }
   $("sJudul").textContent=judul;
   $("sStat").textContent=stat;$("sStat").style.display=stat?"":"none";
