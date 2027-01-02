@@ -156,6 +156,68 @@ finally:
 assert h7 == (0, 0) and e7["translation"] == tl and e7.get("letak_tunggu") and JAM.time() - t0 < 200, (h7, b.getvalue())
 assert "■ Mencocokkan letak warna & nama" in b.getvalue() and "1 dilanjutkan saat Terjemahkan berikutnya" in b.getvalue(), b.getvalue()
 ok("letak kode ditunda bila AI tidak menjawab; judul langkahnya tampil sendiri")
+
+# 8. letak kode: jawaban '1.1=Mia' tidak berisi '|'. Dulu dianggap penolakan, sehingga semua model dicoba sampai kuotanya habis
+import json
+import re
+
+
+class Http8(Http):
+    """Hanya satu model yang menjawab; model lain habis kuota atau menggantung (keadaan di HP pengguna)."""
+    def post(self, u, **k):
+        js = k.get("json") or {}
+        self.kirim.append(u)
+        if not ("flash-lite" in u and "3.5" in u):
+            if len(self.kirim) % 2:
+                JAM.sleep(180)
+                raise type("ReadTimeout", (Exception,), {})("Read timed out")
+            JAM.sleep(2)
+            return Balasan(429, {"error": "quota exceeded per day"})
+        JAM.sleep(8)
+        p, out = json.dumps(js, ensure_ascii=False).replace("\\n", "\n"), []
+        for no in re.findall(r"^(\d+) ASLI: .*Mia", p, re.M):
+            out += [f"{no}.1=Mia", f"{no}.2=kunci", f"{no}.3=ke {{3}} dan", f"{no}.4=Ken"]
+        return Balasan(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "\n".join(out)}]}}]})
+
+
+es8 = []
+for n in range(30):
+    e8 = P.entri("a.json", f"c/{n}", asli.replace("gave", f"gave {n}"), "dialog")
+    e8.update(translation=tl.replace("memberi", f"memberi {n}"), letak_tunggu=1)
+    es8.append(e8)
+P.SET.update(gemini_keys=["AIzaTiruan1", "AIzaTiruan2"])
+P.KOLAM, P._http = None, Http8(None)
+P.muat_entries, P.simpan_teks = (lambda pr: {"entries": es8}), (lambda pr, d: None)
+P.pola_engine = lambda pr: re.compile(r"\\[CN]\[\d+\]")
+b = io.StringIO()
+try:
+    with contextlib.redirect_stdout(b):
+        for c8 in P.ambil_kolam().kombinasi:
+            if c8["prov"] == "gemini" and "3.5-flash-lite" in c8["model"]:
+                P.KOLAM.lancar_t[f"gemini:{c8['model']}"] = JAM.time()      # baru saja menerjemahkan dengan lancar
+        t0 = JAM.time()
+        h8 = P.cocokkan_letak(Pr7)
+finally:
+    P.muat_entries, P.simpan_teks, P.pola_engine = simpan_asli
+assert h8 == (30, 30) and JAM.time() - t0 < 185, (h8, JAM.time() - t0, b.getvalue()[-500:])
+assert es8[3]["translation"] == "\\C[2]Mia\\C[0] memberi 3 \\C[3]kunci\\C[0] ke \\N[1] dan \\C[4]Ken\\C[0].", es8[3]["translation"]
+assert not any(e.get("letak_tunggu") for e in es8) and not any(v[0] for v in P.TOLAK_MODEL.values()), P.TOLAK_MODEL
+ok(f"letak kode: satu model lancar cukup, {len(P._http.kirim)} permintaan, {JAM.time() - t0:.0f} detik untuk 30 kalimat")
+
+# 9. catatan tolak per game: hitungan tolak palsu versi lama dibuang, yang baru dipertahankan; model yang biasa berhasil dikenali
+os.makedirs(Pr7.kerja, exist_ok=True)
+lancar9 = next(f"gemini:{c['model']}" for c in P.KOLAM.kombinasi if "3.5-flash-lite" in c["model"])
+json.dump({lancar9: [9, 20]}, open(os.path.join(Pr7.kerja, "tolak_model.json"), "w"))
+P.muat_tolak_model(Pr7)
+assert P.TOLAK_MODEL == {lancar9: [0, 20]}, P.TOLAK_MODEL
+P.KOLAM = None
+with contextlib.redirect_stdout(io.StringIO()):
+    k9 = P.ambil_kolam()
+assert k9.model_lancar() == {lancar9} and not k9.model_lancar({lancar9})
+P.TOLAK_MODEL[lancar9] = [4, 20]
+P.simpan_tolak_model(Pr7); P.muat_tolak_model(Pr7)
+assert P.TOLAK_MODEL == {lancar9: [4, 20]}, P.TOLAK_MODEL
+ok("catatan penolakan palsu dari versi lama dibersihkan; model yang biasa berhasil ditanya dulu")
 src = open(os.path.join(os.path.dirname(os.path.abspath(P.__file__)), "penerjemah_bagian", "penerjemahan.py"), encoding="utf-8").read()
 assert '"Selesai tanpa hasil" if tanpa_hasil else "Terjemahan tersimpan"' in src
 print("LULUS tes_sambungan")

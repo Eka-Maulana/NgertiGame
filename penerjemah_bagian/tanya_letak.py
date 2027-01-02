@@ -6,6 +6,7 @@
 # terjemahan?", puluhan kalimat dalam satu permintaan. Jawabannya dicocokkan dengan letak yang sekarang: dua yang sama dipakai, yang
 # berbeda ditanya sekali-dua kali lagi.
 # ==========================================================
+_RE_ADA_JAWABAN = re.compile(r"^\W*\d+\s*[.:]\s*\d+\s*[=:|]\s*\S", re.M)
 _RE_SOAL = re.compile(r"^\W*(\d+)\s*[.:]\s*(\d+)\s*[=:|]\s*(.+?)\s*$")
 _RE_TANDA_SOAL = re.compile(r"</?\s*\d+\s*>|\{\s*\d+\s*\}")
 LETAK_RUMIT = 2              # mulai sekian warna/nama/angka dalam satu teks, letaknya selalu dicocokkan
@@ -358,7 +359,8 @@ def pilih_letak(s, jawaban):
 
 SISTEM_LETAK = "Kamu mencocokkan kata berwarna dan nama/angka di kalimat game dengan terjemahannya. Jawab hanya dengan format yang diminta."
 LETAK_PUTARAN, LETAK_PER_KIRIM, LETAK_HURUF = 4, 30, 9000
-LETAK_TUNGGU = 120        # detik menunggu AI per kiriman: tahap tambahan ini tidak boleh menahan terjemahan yang sudah jadi
+LETAK_TUNGGU, LETAK_TUNGGU_LAIN, LETAK_TOTAL = 120, 40, 180   # detik per kiriman, mencari model pembanding, dan seluruh tahap:
+#                           pekerjaan tambahan ini tidak boleh menahan terjemahan yang sudah jadi
 
 
 def _sidik_letak(e):
@@ -429,9 +431,18 @@ def cocokkan_letak(pr, ids=None, riwayat=True, minimal=None):
     tetap = pengecek_kecuali()
 
     def kirim(bag):
-        """-> ([(bagian, hasil | None)], habis?)"""
-        teks, label, st = panggil_ai(prompt_letak(bag), SISTEM_LETAK, suhu=0.1, baris=sum(len(x[2]) for x in bag), hindari=tetap | lain,
-                                     maks_detik=LETAK_TUNGGU, tegas=True)
+        """-> ([(bagian, hasil | None)], habis?). Model pembanding dicari sebentar saja; tidak ada yang siap = model yang sudah
+        terbukti menjawab ditanya sekali lagi (dulu berburu semua model yang kuotanya habis, bisa lebih dari 30 menit)."""
+        teks = label = st = None
+        for jauhi, detik in ([(tetap | lain, LETAK_TUNGGU_LAIN)] if lain else []) + [(tetap, LETAK_TUNGGU)]:
+            detik = min(detik, selesai - time.time())
+            if detik < 5:
+                break
+            lancar = KOLAM.model_lancar(jauhi) if hasattr(KOLAM, "model_lancar") else ()
+            teks, label, st = panggil_ai(prompt_letak(bag), SISTEM_LETAK, suhu=0.1, baris=sum(len(x[2]) for x in bag), hindari=jauhi,
+                                         maks_detik=detik, tegas=True, bentuk=_RE_ADA_JAWABAN, **({"dahulukan": lancar} if lancar else {}))
+            if st == "OK" or BERHENTI.is_set():
+                break
         if st == "OK":
             pernah.add(next((f"{c['prov']}:{c['model']}" for c in getattr(KOLAM, "kombinasi", ()) if c["id"] == label), label))
             return [(bag, urai_jawaban_letak(teks, bag))], False
@@ -439,9 +450,10 @@ def cocokkan_letak(pr, ids=None, riwayat=True, minimal=None):
             a, x = kirim(bag[:len(bag) // 2])
             b, y = kirim(bag[len(bag) // 2:])
             return a + b, x or y
-        return [(bag, {} if st == "BLOK" else None)], st != "BLOK"
+        # waktunya habis tetapi masih ada model yang belum dicoba: putaran berikutnya mencoba lagi sampai LETAK_TOTAL
+        return [(bag, {} if st == "BLOK" else None)], st != "BLOK" and (selesai - time.time() < 20 or not _ada_model_lain(tetap))
 
-    habis = False
+    habis, selesai = False, time.time() + LETAK_TOTAL
     for ke in range(LETAK_PUTARAN):
         bagian = _bagi_soal([(n, s, belum[n]) for n, s, _ in soal if belum[n]])
         if not bagian or habis or BERHENTI.is_set():
@@ -456,8 +468,8 @@ def cocokkan_letak(pr, ids=None, riwayat=True, minimal=None):
                         belum[n] = putuskan_letak(s, jawaban[n])[1]
     betul = cek = 0
     for n, s, k in soal:
-        if not jawaban[n] or (belum[n] and (habis or BERHENTI.is_set())):
-            continue                                           # kuota habis di tengah jalan: dilanjutkan lain kali
+        if not jawaban[n] or (belum[n] and len(jawaban[n]) < 2 and (habis or BERHENTI.is_set())):
+            continue                                           # terhenti sebelum ada jawaban pembanding: dilanjutkan lain kali
         teks, _ = pilih_letak(s, jawaban[n])
         cek += 1
         for i in kelompok[k]:

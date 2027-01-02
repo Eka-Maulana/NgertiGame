@@ -292,6 +292,7 @@ class Kolam:
         self.cadangan_cek = set()   # "prov:model" yang disisihkan untuk cek kualitas (proses 2), tidak dipakai menerjemahkan
         self.sisa_cek = {}          # "prov:model" -> permintaan yang disisakan untuk cek kualitas (model tetap menerjemahkan)
         self.prov_gagal = {}        # penyedia -> [gagal beruntun, waktu gagal terakhir]: penyedia macet tidak ditunggu
+        self.lancar_t = {}          # "prov:model" -> kapan terakhir menjawab dengan baik (lihat model_lancar)
         self.prov_putus = {}        # penyedia -> [sambungan putus beruntun, dilewati sampai]: lihat _lewati_putus
         self.uji_macet = {}         # penyedia macet -> kapan terakhir dicoba lagi (lihat _lewati_macet)
         self.model_sibuk, self.model_istirahat = {}, {}     # (prov, model) -> gagal server beruntun; istirahat sampai
@@ -557,6 +558,17 @@ class Kolam:
                 return uji
         return lain
 
+    def model_lancar(self, kecuali=(), detik=1800):
+        """Model yang belum lama ini menjawab dengan baik dan masih punya kuota: {"prov:model"}. Aplikasi baru dibuka (belum ada
+        catatan): model yang paling sering berhasil di game ini."""
+        t = time.time() - detik
+        hidup = {f"{c['prov']}:{c['model']}" for c in self.kombinasi if c["id"] not in self.mati and c["key"] not in self.key_mati}
+        baru = {p for p, w in list(self.lancar_t.items()) if w > t and p in hidup and p not in kecuali}
+        if baru or self.lancar_t:
+            return baru
+        biasa = {p: v[1] for p, v in list(TOLAK_MODEL.items()) if v[1] >= 3 and v[0] < v[1] and p in hidup and p not in kecuali}
+        return {p for p, n in biasa.items() if n * 3 >= max(biasa.values())}
+
     def sambungan_putus(self, c):
         """Sambungan ke penyedia ini putus. Dua kali beruntun: dilewati dulu selama penyedia lain siap."""
         with _kunci:
@@ -714,6 +726,7 @@ class Kolam:
         with _kunci:
             self.prov_gagal.pop(c["prov"], None)
             self.prov_putus.pop(c["prov"], None)
+            self.lancar_t[f"{c['prov']}:{c['model']}"] = time.time()
             self.model_sibuk.pop((c["prov"], c["model"]), None)
             self.model_istirahat.pop((c["prov"], c["model"]), None)
             c["lim_n"] = 0
@@ -1152,10 +1165,12 @@ def _ra(r):
     return f"retry-after={ra} " if ra else ""
 
 
-def _tolak(teks, jumlah_baris, berskema=False):
+def _tolak(teks, jumlah_baris, berskema=False, bentuk=None):
     """Balasan berupa penolakan AI. berskema=True: permintaan berskema JSON sendiri (Poles, cek kualitas): balasannya memang
     tidak memakai format 'id|teks', jadi hanya kalimat penolakan di luar JSON yang dihitung. Dulu balasan JSON yang
     benar ({"perbaikan": []}) dianggap menolak, sehingga sebagian besar permintaan Poles/cek gagal dan harus diulang."""
+    if bentuk is not None and bentuk.search(teks or ""):
+        return False                # ada baris jawaban berformat sendiri (mis. '3.1=kata', tanpa '|'): bukan penolakan
     if berskema:
         t = (teks or "").strip()
         if t.startswith(("{", "[", "```")):
@@ -1263,6 +1278,7 @@ RUTE = {"model": Counter(), "provider": Counter(), "turun": Counter()}     # Ope
 _kunci_rute = threading.Lock()
 
 
+TUNGGU_TEGAS = 45     # detik menunggu satu jawaban untuk pekerjaan tambahan (panggil_ai tegas=True)
 BACA_LAMA = 240       # detik menunggu jawaban permintaan berskema (cek kualitas, Poles: 100 baris sekaligus)
 
 
@@ -1660,9 +1676,11 @@ def _server_gagal(kolam, c, detik):
 
 
 def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_potong=False, hanya=None, skema=None,
-               maks_detik=None, maks_server=2, info=None, tegas=False):
+               maks_detik=None, maks_server=2, info=None, tegas=False, dahulukan=(), bentuk=None):
     """-> (teks, label, status) ; status OK | BLOK | HABIS. Ganti key/model/penyedia otomatis.
-    tegas=True: maks_detik juga memutus permintaan yang sedang ditunggu (pekerjaan tambahan yang boleh ditunda).
+    tegas=True: maks_detik juga memutus permintaan yang sedang ditunggu, dan satu permintaan ditunggu paling lama TUNGGU_TEGAS
+    lalu model lain dicoba (pekerjaan tambahan yang boleh ditunda). dahulukan: {"prov:model"} yang ditanya lebih dulu.
+    bentuk: pola baris jawaban bila formatnya bukan 'id|teks'; tanpa ini jawaban banyak baris tanpa '|' dianggap penolakan.
     tandai_potong=True: balasan terpotong tetap dikembalikan dengan akhiran POTONG (untuk parse_balasan)."""
     if os.environ.get("PENERJEMAH_TES"):
         t = _tes_palsu(prompt, sistem)
@@ -1686,7 +1704,7 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         batas_gagal = max(batas_gagal, min(8, len({
             c["key"] for c in getattr(kolam, "kombinasi", ()) if f"{c['prov']}:{c['model']}" in hanya
             and c["id"] not in kolam.mati and c["key"] not in kolam.key_mati})))
-    ditolak, dulu, salah_bentuk = info.setdefault("ditolak", []), set(), set()      # model yang menolak ISI permintaan ini; yang didahulukan
+    ditolak, dulu, salah_bentuk = info.setdefault("ditolak", []), set(dahulukan), set()      # model yang menolak ISI permintaan ini; yang didahulukan
 
     def tolak_isi(c, bentuk=False):
         """Model ini menolak isinya: menanyakan hal yang sama ke model yang sama hampir selalu ditolak lagi (dulu sampai
@@ -1744,18 +1762,18 @@ def panggil_ai(prompt, sistem=None, suhu=0.3, baris=1, hindari=None, tandai_poto
         JEDA.tunggu()
         try:
             teks, st = _kirim_bisa_putus(c, prompt, sistem, suhu, tandai_potong, skema, henti,
-                                         **({"batas": mulai_panggil + maks_detik} if tegas and maks_detik else {}))
+                                         **({"batas": min(mulai_panggil + maks_detik, time.time() + TUNGGU_TEGAS)} if tegas and maks_detik else {}))
         finally:
             kolam.lepas(c)
         if not st.startswith("ERR:"):
             _INTERNET[2] = time.time()                  # ada jawaban (walau limit/sibuk): internet hidup
         putus_kini = st.startswith("ERR:") and not ("timeout" in st.lower() and "connect" not in st.lower())
-        if not putus_kini and (st != "OK" or _tolak(teks, baris, skema is not None)):
+        if not putus_kini and (st != "OK" or _tolak(teks, baris, skema is not None, bentuk)):
             gagal_beruntun += 1
             if hasattr(kolam, "gagal_prov"):
                 kolam.gagal_prov(c)
         if st == "OK":
-            if _tolak(teks, baris, skema is not None):
+            if _tolak(teks, baris, skema is not None, bentuk):
                 catat_galat(c, "menolak menerjemahkan")
                 blok = True
                 if tolak_isi(c, bentuk=not (any(p in teks.lower() for p in POLA_TOLAK) or baris_penolakan(teks))):
@@ -2070,7 +2088,8 @@ def muat_tolak_model(pr):
         d = baca_json(os.path.join(pr.kerja, "tolak_model.json"))
         for k, v in (d or {}).items():
             if isinstance(v, list) and len(v) == 2:
-                t, ok = int(v[0]), int(v[1])
+                # catatan sebelum versi 2: jawaban letak kode yang benar ikut tercatat sebagai penolakan; hitungan tolaknya dibuang
+                t, ok = int(v[0]) if d.get("_v") == 2 else 0, int(v[1])
                 if t + ok > 40:                     # catatan lama dipadatkan: rasio tetap, tapi cepat berubah lagi
                     t, ok = round(t * 40 / (t + ok)), round(ok * 40 / (t + ok))
                 TOLAK_MODEL[str(k)] = [t, ok]
@@ -2082,7 +2101,7 @@ def simpan_tolak_model(pr):
     if not TOLAK_MODEL:
         return
     try:
-        simpan_json(os.path.join(pr.kerja, "tolak_model.json"), TOLAK_MODEL)
+        simpan_json(os.path.join(pr.kerja, "tolak_model.json"), dict(TOLAK_MODEL, _v=2))
     except Exception:
         pass
 
