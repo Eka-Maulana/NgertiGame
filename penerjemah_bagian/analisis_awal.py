@@ -259,7 +259,7 @@ def profil_tokoh_data(pr):
         if p and len(p) <= 40:
             hitung[p] += 1
     ada = {t["asli"] for t in daf}
-    pem = [{"nama": n, "n": c, "ada": n in ada} for n, c in hitung.most_common(60)]
+    pem = [{"nama": n, "n": c, "ada": n in ada, **({"umum": True} if pembicara_umum(n) else {})} for n, c in hitung.most_common(300)]
     try:                                           # catatan gaya dari koreksimu (hanya dibaca, dibangun ulang tiap Terjemahkan)
         pel = pelajaran_game(pr, (data or {}).get("entries", []), simpan=False)["tokoh"]
     except Exception:
@@ -270,6 +270,131 @@ def profil_tokoh_data(pr):
         t["pelajaran_contoh"] = list(x.get("contoh") or [])
         t["pelajaran_dari"] = x.get("dari") or ""
     return {"cerita": cerita, "tokoh": daf, "pembicara": pem}
+
+
+_RE_PEMBICARA_UMUM = re.compile(
+    r"(?i)^(?:[\W_]+|(?:every(?:one|body)|all|both|crowd|people|villagers|narrat(?:or|ion)|system|voices?|unknown|someone|nobody|semua(?: orang)?|narator|"
+    r"全員|みんな|皆|一同|ナレーション|システム|謎の声|旁白|众人|大家|系统|모두|내레이션|시스템)[\W_]*)$")
+
+
+def pembicara_umum(nama):
+    """'Everyone', '???', narator: bukan satu tokoh, jadi gaya bicaranya tidak bisa disamakan."""
+    return bool(_RE_PEMBICARA_UMUM.match((nama or "").strip()))
+
+
+PROFIL_PER_KIRIM, PROFIL_CONTOH = 30, 6
+
+
+def _contoh_ucapan(daftar, n=PROFIL_CONTOH):
+    """Beberapa ucapan yang mewakili: tersebar di seluruh naskah, bukan yang terlalu pendek, tidak berulang."""
+    unik = list(dict.fromkeys(t for t in daftar if len(t) >= 2))
+    bagus = [t for t in unik if 12 <= len(t) <= 160] or unik
+    if len(bagus) > n:
+        bagus = [bagus[round(k * (len(bagus) - 1) / (n - 1))] for k in range(n)]
+    return [t[:140] for t in bagus]
+
+
+def _prompt_profil(pot, cerita, istilah):
+    """pot: [(nomor, nama, [ucapan])]"""
+    id_ = not tujuan_en()
+    return ((f"Ringkasan cerita:\n{cerita[:700]}\n\n" if cerita and cerita.strip() != "CERITA: -" else "")
+            + ("Ejaan yang sudah dipakai: " + "; ".join(istilah) + "\n\n" if istilah else "")
+            + "Tebak profil tiap tokoh game di bawah dari cuplikan ucapannya. Satu baris per tokoh, format PERSIS:\n"
+            "nomor | penulisan nama | gender | gaya bicara\n"
+            f"- penulisan nama: nama orang ditulis dengan huruf Latin dan JANGAN diartikan; sebutan umum (Old Man, Vendor, 店員) diterjemahkan ke {nama_tujuan()}; "
+            "tulis = bila dipertahankan persis.\n"
+            "- gender: perempuan, laki-laki, atau ? bila tidak yakin (jangan asal menebak).\n"
+            + ("- gaya bicara: pasangan kata ganti (aku-kamu / gue-lo / saya-Anda), lalu 1-4 kata sifat bicaranya. Contoh: aku-kamu, ceria, blak-blakan\n" if id_ else
+               "- gaya bicara: 2-5 words in English. Example: casual, cheerful, blunt\n")
+            + _NETRAL + "Tanpa kalimat pembuka, tanpa markdown.\n\n"
+            + "\n".join(f"{n}. {nama}\n" + "\n".join("   - " + u for u in ucapan) for n, nama, ucapan in pot) + "\n")
+
+
+def _urai_isi_profil(teks, pot):
+    """-> {nama: {latin, tetap, gender, gaya}}"""
+    nama_ke, out = {str(n): nama for n, nama, _ in pot}, {}
+    for b in (teks or "").splitlines():
+        m = re.match(r"^[\s*`|-]*(\d+)[\s*`.)]*\|\s*(.+)$", b.strip())
+        nama = nama_ke.get(m.group(1)) if m else None
+        if not nama or nama in out:
+            continue
+        x = [y.strip(" *`").strip() for y in m.group(2).strip(" |").split("|")]
+        if len(x) < 2:
+            continue
+        if len(x) > 3 and x[0] == nama:                        # AI mengulang nama aslinya di kolom pertama
+            x = x[1:]
+        latin, gender = re.split(r"\s*->\s*", x[0])[-1].strip()[:60], _GENDER.get(x[1].lower().strip(" ."), "")
+        gaya = ", ".join(y for y in x[2:] if y and y not in "?-")
+        tetap = latin == "=" or latin == nama
+        if teks_penolakan(gaya) or "\n" in gaya:
+            gaya = ""
+        if not tetap and (not latin or latin in "?-" or (not ejaan_nama_wajar(nama, latin))):
+            latin = ""
+        out[nama] = {"latin": "" if tetap else latin, "tetap": tetap, "gender": gender, "gaya": gaya[:120].strip(" ,")}
+    return out
+
+
+def isi_profil_ai(pr, nama):
+    """Profil beberapa pembicara sekaligus ditebak AI dari ucapannya (30 tokoh per permintaan). Tidak menyimpan apa-apa: hasilnya
+    diperiksa pengguna dulu. -> {"hasil": [{asli, latin, tetap, gender, gaya, contoh, n, umum}], "gagal": [nama], "sebab": str}"""
+    pilih = [n for n in dict.fromkeys((x or "").strip() for x in nama or []) if n]
+    if not pilih:
+        raise ValueError("Pilih dulu tokohnya.")
+    if not ada_teks(pr):
+        raise ValueError("Teks game belum diambil. Jalankan Ambil teks dulu.")
+    pola, ucapan, jumlah, mau = pola_engine(pr), defaultdict(list), Counter(), set(pilih)
+    for e in muat_teks(pr)["entries"]:
+        p = (e.get("pembicara") or "").strip()
+        if p in mau:
+            jumlah[p] += 1
+            t = re.sub(r"\s+", " ", _bersih(e.get("original") or "", pola)).strip()
+            if t.startswith(p):                                # nama yang ikut di baris pertama dialog
+                t = t[len(p):].lstrip(" :：「")
+            if t:
+                ucapan[p].append(t)
+    ist = {a: t for a, t in baca_istilah(pr)}
+    cerita = baca_ringkasan(pr)[0]
+    pot = [(k, n, _contoh_ucapan(ucapan[n])) for k, n in enumerate(pilih, 1) if ucapan.get(n)]
+    gagal, hasil, sebab = [n for n in pilih if not ucapan.get(n)], {}, ""
+
+    def kirim(bag, ulang=True):
+        nonlocal sebab
+        if BERHENTI.is_set():
+            return
+        pakai = [f"{n} = {ist[n]}" for _, n, _ in bag if ist.get(n)]
+        for hindar in ({"kecil"} | pengecek_kecuali(), pengecek_kecuali()):           # model kecil hanya bila tidak ada yang lain
+            teks, _label, st = panggil_ai(_prompt_profil(bag, cerita, pakai), "Kamu editor naskah game. Jawab hanya dengan format yang diminta.",
+                                          suhu=0.2, baris=len(bag), hindari=hindar)
+            if st != "HABIS":
+                break
+        if st == "OK":
+            h = _urai_isi_profil(teks, bag)
+            hasil.update(h)
+            kurang = [x for x in bag if x[1] not in h]
+            if kurang and ulang:
+                kirim(kurang, False)
+        elif st == "BLOK" and len(bag) > 1:                    # satu tokoh ditolak AI tidak menggagalkan yang lain
+            kirim(bag[:len(bag) // 2], ulang)
+            kirim(bag[len(bag) // 2:], ulang)
+        else:
+            sebab = "ditolak AI" if st == "BLOK" else "kuota AI habis atau server sibuk"
+
+    for k in range(0, len(pot), PROFIL_PER_KIRIM):
+        kirim(pot[k:k + PROFIL_PER_KIRIM])
+        if sebab.startswith("kuota"):
+            break
+    if pot and not hasil:
+        raise RuntimeError("AI sedang tidak bisa dipakai (" + (sebab or "jawabannya tidak terbaca") + "). Coba lagi nanti.")
+    out = []
+    for n in pilih:
+        if n in hasil:
+            p = dict(asli=n, contoh="", n=jumlah[n], umum=pembicara_umum(n), **hasil[n])
+            if ist.get(n):                                     # ejaan yang sudah dikunci pengguna tetap dipakai
+                p["latin"], p["tetap"] = ("", True) if ist[n] in ("=", n) else (ist[n], False)
+            out.append(p)
+        elif n not in gagal:
+            gagal.append(n)
+    return {"hasil": out, "gagal": gagal, "sebab": sebab}
 
 
 def profil_tokoh_simpan(pr, cerita, daftar):

@@ -66,12 +66,17 @@ def jenis_kode(k, pola=None, semua=()):
     if nama == "resetfont":
         return ("gaya", "font", "tutup")
     tutup = {(m2.group(3) or "").lower() for m2 in map(_RE_TAG.match, semua) if m2 and m2.group(2)}
-    if nama and (nama in tutup or ("" in tutup and c == "<" and not sisa.strip())):
+    gm = c == "[" and pola in (globals().get("KODE_GM"), globals().get("KODE_GM_LONGGAR"))
+    if gm and nama not in tutup and nama.startswith("c_") and "c" in tutup:
+        nama = "c"                                             # GameMaker: [c_red]..[/c]
+    if nama and (nama in tutup or ("" in tutup and (gm or c == "<") and not sisa.strip())):
         return ("gaya", nama, "buka")
     if nama in _TAG_DIAM and not (nama == "p" and sisa.strip()):
         return diam
     if nama in _TAG_GAYA and (c == "<" or renpy or (nama == "font" and c == "[")):
         return ("gaya", nama, "buka")
+    if c == "[" and pola is globals().get("KODE_GODOT") and re.match(r"=|\s+\w+=", sisa):
+        return diam                                            # [speed=2], [wait t=1]: perintah, bukan nama/angka
     return isi
 
 
@@ -368,8 +373,8 @@ def dari_tanda(teks, daftar):
 
 
 def _belah_baris(b, n):
-    """Kalimat dibelah jadi n baris di spasi terdekat (token/kode tidak berspasi, jadi aman)."""
-    kata = b.split(" ")
+    """Kalimat dibelah jadi n baris di spasi terdekat, tidak di dalam tag ([font color=..])."""
+    kata = re.findall(r"(?:\[[^\]\n]*\]|<[^<>\n]*>|\{[^{}\n]*\}|[^ ])+", b)
     if n < 2 or len(kata) < n:
         return [b]
     tuju, out, kini = len(b) / n, [], ""
@@ -580,8 +585,17 @@ def curiga_letak(asli, tl, pola):
         la, lb = ([Counter(d[x - 1] for x in isi if not isinstance(x, str) and j[x][0] == "isi") for isi in bb]
                   for bb, d, j in ((a.baris, a.daftar, a.jenis), (b.baris, b.daftar, b.jenis)))
         n += 2 * (la != lb)                                    # nama/angka pindah baris: mengubah arti, bukan cuma warna
-    n += 2 * max(0, _lowong(b) - _lowong(a))
+    n += 2 * max(0, _lowong(b) - _lowong(a)) + 2 * max(0, _tercecer(b) - _tercecer(a))
     return n
+
+
+_RE_TERCECER = re.compile(r"[\w)\]\"'”’][.!?。！？]+[\"'”’)]*[ \t]*\ue000+[ \t]*$", re.M)
+
+
+def _tercecer(x):
+    """Nama/angka yang ditumpuk sesudah tanda baca akhir baris: 'Bawakan apel ya.\\N[1]'"""
+    return len(_RE_TERCECER.findall("\n".join(
+        "".join(s if isinstance(s, str) else "\ue000" if x.jenis[s][0] == "isi" else "" for s in isi) for isi in x.baris)))
 
 
 _KATA_SAMBUNG = frozenset("di ke dari dan atau yang dengan untuk pada sampai kalau jika tapi tetapi hanya itu ini juga akan sedang tidak "

@@ -1689,13 +1689,23 @@ def ulang_penolakan(pr):
 
 
 def ulang_letak(pr):
-    """Kode yang salah tempat: dibetulkan tanpa AI bila polanya jelas; sisanya diterjemahkan ulang sekali (baris yang sudah pernah
-    diulang karena ini tidak diulang lagi; tetap terlihat di Cek mutu). -> (dibetulkan tanpa AI, diterjemahkan ulang)"""
+    """Kode yang salah tempat: dibetulkan tanpa AI bila polanya jelas; lalu AI mencocokkan letaknya tanpa mengubah kata-katanya; yang
+    masih salah diterjemahkan ulang sekali (baris yang sudah pernah diulang karena ini tidak diulang lagi; tetap terlihat di
+    Cek mutu). -> (dibetulkan, diterjemahkan ulang)"""
     data = muat_entries(pr)
     if not data or not SET.get("rapikan_letak_kode", True):
         return 0, 0
     es, pola = data["entries"], pola_engine(pr)
     n = sum(rapikan_letak_semua(es, pola))
+    if n:
+        simpan_teks(pr, data)
+    n_cocok = 0
+    try:
+        n_cocok = cocokkan_letak(pr, [i for i, e in enumerate(es) if baris_dicek(e)], minimal=99)[0]      # kata-katanya tetap, hanya letak kodenya
+    except Exception:
+        catat_galat_diam()
+    data = muat_entries(pr)
+    es = data["entries"]
     ids = [i for i, e in enumerate(es) if baris_dicek(e) and e.get("sumber") != "manual" and not e.get("letak_ulang")
            and pola.search(e["original"]) and nilai_letak(e["original"], e["translation"], pola)]
     for i in ids:
@@ -1707,7 +1717,7 @@ def ulang_letak(pr):
     if ids:
         print(f"  [QC] {len(ids)} kalimat yang warna/jedanya belum pasti diterjemahkan ulang.")
         terjemah(pr, paksa=set(ids), alasan={i: ["kode warna/jeda di terjemahan sebelumnya salah tempat"] for i in ids})
-    return n, len(ids)
+    return n + n_cocok, len(ids)
 
 
 def jalankan_qc(pr, ulang=False):

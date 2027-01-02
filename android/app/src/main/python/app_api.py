@@ -434,7 +434,7 @@ _DAFTAR = {"hasil": None, "t": 0.0}
 _TANPA_UBAH = {"daftar", "info", "sampul", "sampul_banyak", "status", "latar_ambil", "latar_mulai", "ringkas_proses", "ambil",
                "pengaturan_ai", "opsi_lanjut", "lanjut_kuota_info", "mesin_info", "penyedia_lain_daftar", "daftar_teks",
                "baca", "atur_lebar", "jelajah", "aktivitas_data", "ruang_data", "crash_daftar", "plugin_daftar",
-               "kamus_global_data", "istilah_data", "mutu_data", "tokoh_data", "ringkasan_game", "ed_info", "ed_statistik", "mutu_terakhir", "banyak", "terhenti", "antre_daftar",
+               "kamus_global_data", "istilah_data", "mutu_data", "tokoh_data", "tokoh_isi_ai", "ringkasan_game", "ed_info", "ed_statistik", "mutu_terakhir", "banyak", "terhenti", "antre_daftar",
                "ed_cakupan", "ed_cari", "gbr_daftar", "gbr_kecil", "gbr_pratinjau", "gbr_folder", "pj_daftar", "pj_buka",
                "porting_daftar", "kunci_daftar", "core_pratinjau", "asisten_daftar", "kompres_kira", "kompres_cukup",
                "asisten_lewati_uji"}
@@ -2514,6 +2514,14 @@ def tokoh_data(folder):
     return P.profil_tokoh_data(_pr_data(folder))
 
 
+def tokoh_isi_ai(folder, nama):
+    """Profil beberapa pembicara ditebak AI sekaligus; belum disimpan, diperiksa dulu di layar."""
+    if P.BERHENTI.is_set() and K.selesai:
+        P.BERHENTI = threading.Event()
+    with (contextlib.redirect_stdout(io.StringIO()) if K.selesai else contextlib.nullcontext()):
+        return P.isi_profil_ai(_pr_data(folder), nama)
+
+
 def tokoh_simpan(folder, daftar, cerita=None):
     return {"jumlah": P.profil_tokoh_simpan(_pr_data(folder), cerita, daftar)}
 
@@ -3594,7 +3602,7 @@ _BOLEH_LATAR = ("status", "rapikan_folder_game", "banyak", "mutu_terakhir", "ril
                 "ekspor_pekerjaan", "pasang_pekerjaan", "impor", "kamus_global_data",
                 "pj_daftar", "pj_buka", "pj_ekspor", "pj_ekspor_folder", "pj_ganti", "pj_batal",
                 "gbr_folder", "gbr_kecil", "gbr_daftar", "gbr_pratinjau", "gbr_ubah", "gbr_reset", "aktivitas_data",
-                "ed_statistik", "tokoh_data", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa",
+                "ed_statistik", "tokoh_data", "tokoh_isi_ai", "ringkasan_game", "ed_cari", "ed_ganti", "ed_saran", "ed_bantu_mesin", "ed_bantu_ai", "ed_tanda", "deepl_periksa",
                 "alat_periksa", "alat_uji_format", "alat_pindai", "alat_bandingkan", "alat_hex_cari", "kompres_kira", "daftar", "sampul", "sampul_banyak")
 
 
@@ -3903,6 +3911,7 @@ _BOLEH.update(alat_jelajah=alat_jelajah, alat_periksa=alat_periksa, alat_uji_for
               alat_bandingkan=alat_bandingkan, alat_hex=alat_hex, alat_hex_cari=alat_hex_cari, alat_laporan_salin=alat_laporan_salin)
 _BOLEH.update(terhenti=terhenti, terhenti_akhir=terhenti_akhir, terhenti_lupakan=terhenti_lupakan)  # kartu Lanjutkan/Ulangi
 _BOLEH.update(kompres_kira=kompres_kira, kompres_cukup=kompres_cukup, asisten_lewati_uji=asisten_lewati_uji)
+_BOLEH.update(tokoh_isi_ai=tokoh_isi_ai)  # Profil tokoh: isi beberapa sekaligus dengan AI
 _BOLEH.update(rapikan_folder_game=rapikan_folder_game)  # Pengaturan > Folder
 _BOLEH.update(rapi_lama_tutup=rapi_lama_tutup)  # kartu "kalimat berisi penolakan AI" (terjemahan versi lama)
 

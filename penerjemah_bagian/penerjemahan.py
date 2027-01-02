@@ -2082,6 +2082,11 @@ def terjemah(pr, paksa=None, alasan=None):
             isi_dengan_mesin(pr, kind_pendek=True)
         except Exception as ex:
             print(f"[Mesin] dilewati: {ex}")
+    if paksa is None and not getattr(pr, "_proxy", False):
+        try:
+            tandai_tunggu_letak(pr)
+        except Exception:
+            catat_galat_diam()
     try:
         _terjemah(pr, paksa, alasan, lama)
     finally:
@@ -2115,6 +2120,12 @@ def terjemah(pr, paksa=None, alasan=None):
             isi_dengan_mesin(pr)              # sisa yang gagal / kuota AI habis -> Google/DeepL (ditandai 'dari mesin')
         except Exception as ex:
             print(f"[Mesin] dilewati: {ex}")
+    if not getattr(pr, "_proxy", False) and ada_teks(pr) and not BERHENTI.is_set():
+        try:
+            cocokkan_letak(pr, None if paksa is None else set(paksa))      # kalimat berkode banyak: letak warna & nama dicocokkan
+        except Exception as ex:
+            catat_galat_diam()
+            print(f"[Letak kode] dilewati: {ex.__class__.__name__}")
     # proses 2 sesudah mesin mengisi sisa baris: hasil Google/DeepL ikut dicek, dan dialog tidak lagi kosong
     if paksa is None and not getattr(pr, "_proxy", False) and not BERHENTI.is_set():
         alur_tandai(pr, "terjemah", "ok")

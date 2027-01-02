@@ -302,7 +302,92 @@ def ai_salah_tanda(t, r, q):
     return s[:p] + x + s[p:]
 
 
+def ai_jawab_letak(soal, kunci_s, ks, r, q):
+    """AI ditanya letak tiap tanda di terjemahan yang sudah jadi. Tiap jawaban bisa salah sendiri-sendiri dengan peluang q: kata sebelahnya,
+    kelebihan/kekurangan kata, tertukar dengan tanda lain, tidak dijawab, atau ditulis dengan kata yang tidak ada di kalimat."""
+    sisa = {j: {k: list(v) for k, v in kunci_s.kini[j].items()} for j in kunci_s.kini}
+    benar = [sisa[j][kunci_s.a.daftar[(x[0] if j == "gaya" else x) - 1]].pop(0) for j, x, _ in kunci_s.butir]
+    batas, c = [0], 0                                         # letak awal/akhir kata (dihitung tanpa spasi) -> letak di teks
+    peta = []
+    for i, h in enumerate(kunci_s.polos):
+        if h in " \t":
+            batas.append(c)
+        else:
+            if h == "\n":
+                batas += [c, c + 1]
+            peta.append(i)
+            c += 1
+    batas = sorted({*batas, c})
+    teks = lambda p, z: kunci_s.polos[peta[p]:peta[z - 1] + 1] if z > p else ""
+    sebelah = lambda p, d: batas[max(0, min(len(batas) - 1, min(range(len(batas)), key=lambda i: abs(batas[i] - p)) + d))]
+    out = []
+    for k in ks:
+        jenis = kunci_s.butir[k][0]
+        v = benar[k]
+        if BANDEL and r.random() < BANDEL:                    # AI keras kepala: kalimat & tanda yang sama dijawab (salah) sama terus
+            r = random.Random(f"{kunci_s.asli}|{k}")
+        salah = r.choice(["geser", "geser", "lebih", "kurang", "tukar", "kosong", "karang"]) if r.random() < q else ""
+        if salah == "tukar":
+            lain = [benar[i] for i in range(len(benar)) if i != k and kunci_s.butir[i][0] == jenis]
+            v = r.choice(lain) if lain else v
+        if salah == "kosong":
+            continue
+        if salah == "karang":
+            out.append(f"{k + 1}=kata yang tidak ada")
+            continue
+        if jenis == "gaya":
+            p, z = v
+            d = r.choice([-1, 1])
+            if salah == "geser":
+                p, z = sebelah(p, d), sebelah(z, d)
+            elif salah == "lebih":
+                p, z = (sebelah(p, -1), z) if d < 0 else (p, sebelah(z, 1))
+            elif salah == "kurang":
+                p, z = (sebelah(p, 1), z) if d < 0 else (p, sebelah(z, -1))
+            if z > p:
+                out.append(f"{k + 1}={teks(p, z)}")
+            continue
+        p, kiri, kanan = v
+        if salah in ("geser", "lebih", "kurang"):
+            p, kiri, kanan = sebelah(p, r.choice([-2, -1, 1, 2])), True, True
+        a, b = [x for x in batas if x < p], [x for x in batas if x > p]
+        a, b = teks(a[-1], p).strip("\n") if a else "", teks(p, b[0]).strip("\n") if b else ""
+        out.append(f"{k + 1}={a}{' ' if kiri and a else ''}{{{k + 1}}}{' ' if kanan and b else ''}{b}")
+    return out
+
+
+ULANG_TL = int(opsi("--ulang-tl", "2"))
+BANDEL = float(opsi("--bandel", "0"))
+PUTARAN_LETAK = int(opsi("--putaran", "4"))
+
+
+def cocokkan(asli, kunci, hasil, pola, r, q):
+    """Langkah sesudah terjemahan jadi: letak kode di kalimat rumit/janggal dicocokkan. -> (teks, permintaan)"""
+    s = hasattr(P, "perlu_dicocokkan") and PUTARAN_LETAK and P.perlu_dicocokkan(asli, hasil, pola)
+    if not s:
+        return hasil, 0
+    ks = P.soal_letak(asli, kunci, pola)
+    if not ks or ks.padat != s.padat:
+        return hasil, 0
+    jawaban, belum = [], list(range(len(s.butir)))
+    for ke in range(PUTARAN_LETAK):
+        jwb = "\n".join("1." + x for x in ai_jawab_letak(s, ks, belum, r, q))
+        jawaban.append(P.urai_jawaban_letak(jwb, [(1, s, belum)]).get(1, {}))
+        belum = P.putuskan_letak(s, jawaban)[1]
+        if not belum:
+            break
+    return P.pilih_letak(s, jawaban)[0], len(jawaban)
+
+
 def satu(asli, kunci, pola, r, q):
+    h, n = satu_terjemah(asli, kunci, pola, r, q)
+    if h is None:
+        return h, n
+    h, m = cocokkan(asli, kunci, h, pola, r, q)
+    return h, n + m
+
+
+def satu_terjemah(asli, kunci, pola, r, q):
     """-> (hasil, permintaan ke AI)"""
     topeng, daftar = P.topeng_ai(asli, pola) if hasattr(P, "topeng_ai") else P.lindungi_tl(asli, pola)
     benar = jadi_token(kunci, daftar)
@@ -328,7 +413,7 @@ def satu(asli, kunci, pola, r, q):
         if not baru:
             return t, ke + 1
         t, n, lagi = P.terima_letak(asli, t, pola, sebelum)
-        if not lagi:
+        if not lagi or ke + 1 >= ULANG_TL:
             return t, ke + 1
         sebelum = (t, n, ke + 1)
     return sebelum and sebelum[0], ke + 1

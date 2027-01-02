@@ -104,19 +104,33 @@ function lembarKunci(folder,xs,selesai){
     });
 }
 // ---------------- profil tokoh (blok TOKOH di ringkasan.txt, dibaca AI) ----------------
+const tungguProfil={},hasilProfil={};          // folder -> jawaban AI yang belum diperiksa (lembarnya sempat ditutup)
 function profilTokoh(folder){
   octLatar("tokoh_data",[folder]).then(d=>{
-    let T=d.tokoh.slice(),mode=false;const pil=new Set();
+    let T=d.tokoh.slice(),mode=false,semuaTampil=false,isiJalan=0;const pil=new Set(),pilAI=new Set();
+    // yang bisa diisi AI: pembicara tanpa profil, dan tokoh berprofil yang belum punya gaya bicara
+    const perluIsi=()=>d.pembicara.filter(p=>{const t=T.find(t=>t.asli===p.nama);return !t||!t.gaya});
+    const tampilIsi=()=>{const b=perluIsi();return semuaTampil?b:b.slice(0,30)};
+    const isiH=()=>{
+      const b=perluIsi();if(!b.length) return "";const x=tampilIsi(),bisa=x.filter(p=>!p.umum),semua=bisa.length&&bisa.every(p=>pilAI.has(p.nama));
+      return '<div class="judulb"><span>Belum punya gaya bicara ('+b.length+')</span></div>'+
+        '<div class="mut kecil" style="margin:0 2px 8px">Centang beberapa tokoh, lalu AI menebak nama, gender, dan gaya bicaranya dari dialog mereka. Hasilnya kamu periksa dulu sebelum disimpan.</div>'+
+        '<div class="istBar"><span class="jml">'+pilAI.size+' dipilih</span><button class="btn tks" id="pfSemua">'+(semua?'Batal pilih semua':'Pilih semua ('+bisa.length+')')+'</button><div class="aks"><button class="btn p" id="pfIsi"'+(pilAI.size&&!tungguProfil[folder]?'':' disabled')+'>'+ik("kilat",18)+(tungguProfil[folder]?'AI sedang membaca dialog…':'Isi profil dengan AI')+(pilAI.size?' ('+pilAI.size+')':'')+'</button></div></div>'+
+        '<div class="kartu">'+x.map(p=>{const ada=T.some(t=>t.asli===p.nama);
+          return '<div class="fol brsIsi"><label class="t"><input type="checkbox" class="pil" data-ai="'+esc(p.nama)+'"'+(pilAI.has(p.nama)?' checked':'')+'><span class="t">'+esc(p.nama)+'<span class="mut kecil"> · '+p.n+' baris'+(ada?' · sudah ada, gaya bicara kosong':'')+'</span>'+
+            (p.umum?'<div class="mut kecil">Bukan satu tokoh, sebaiknya dilewati</div>':'')+'</span></label><button class="btn" data-tp="'+esc(p.nama)+'">Isi sendiri</button></div>'}).join("")+'</div>'+
+        (b.length>x.length?'<button class="btn lebar" id="pfLagi">Tampilkan semua ('+b.length+')</button>':'');
+    };
     const daftarH=()=>{
-      const belum=d.pembicara.filter(p=>!T.some(t=>t.asli===p.nama));
       return '<div class="mut kecil" style="margin:0 2px 8px">AI membaca profil ini saat menerjemahkan dialog tokoh tersebut: nama terkunci, kata ganti (aku-kamu / gue-lo / saya-Anda), dan nada bicara ikut diatur.</div>'+
         (T.length?mode?'<div class="istBar"><span class="jml">'+pil.size+' dipilih</span><button class="btn tks" id="tSemua">'+(T.every(t=>pil.has(t.asli))?'Batal pilih semua':'Pilih semua ('+T.length+')')+'</button><button class="btn tks" id="tSelesai">Selesai</button><div class="aks"><button class="btn p" id="tKunci"'+(pil.size?'':' disabled')+'>'+ik("gembok",18)+'Kunci…</button></div></div>'
           :'<div class="baris" style="margin-bottom:8px"><button class="btn" id="tPilih">Pilih beberapa untuk dikunci</button></div>':'')+
         '<div class="kartu">'+(T.length?T.map((t,i)=>'<button class="fol" data-ti="'+i+'" style="width:100%;text-align:left">'+(mode?'<input type="checkbox" class="pil"'+(pil.has(t.asli)?' checked':'')+' tabindex="-1">':'')+'<span class="t"><b>'+esc(t.asli)+'</b> → '+esc(t.tetap?t.asli:(t.latin||"?"))+
           '<div class="mut kecil">'+esc([t.gender,t.gaya].filter(Boolean).join(" · ")||"belum ada gaya bicara")+(t.contoh?' · “'+esc(t.contoh.slice(0,40))+'”':'')+'</div>'+
           (t.pelajaran&&t.pelajaran.length?'<div class="mut kecil">Dari koreksimu: '+esc(t.pelajaran.slice(0,3).join("; "))+'</div>':'')+'</span></button>').join("")
-          :'<div class="mut">Belum ada tokoh. Tambahkan dari daftar pembicara di bawah, atau buat ringkasan dengan AI.</div>')+'</div>'+
-        (belum.length?'<div class="judulb"><span>Pembicara di naskah yang belum punya profil</span></div><div class="kartu">'+belum.slice(0,30).map(p=>'<button class="fol" data-tp="'+esc(p.nama)+'" style="width:100%;text-align:left"><span class="t">+ '+esc(p.nama)+'<span class="mut kecil"> · '+p.n+' baris</span></span></button>').join("")+'</div>':'')+
+          :'<div class="mut">Belum ada tokoh. Pilih dari daftar di bawah.</div>')+'</div>'+
+        (hasilProfil[folder]?'<button class="btn p lebar" id="pfHasil">Cek '+hasilProfil[folder].hasil.length+' profil dari AI</button>':'')+
+        (mode?'':isiH())+
         '<button class="btn lebar" id="tTambah">+ Tambah tokoh</button>';
     };
     const simpan=psn=>{try{oct("tokoh_simpan",[folder,T]);pesan(psn);if(S.ruang==="istilah") try{rRuang()}catch(e){}}catch(e){kabar(e.message);return false}return true};
@@ -148,14 +162,45 @@ function profilTokoh(folder){
           if($("tHapus")) $("tHapus").onclick=async()=>{if(!await tanya("Hapus profil '"+t.asli+"'?",{ok:"Hapus",bahaya:true})) return;const lama=T.slice();T.splice(i,1);if(simpan("Profil dihapus")) buka(); else T=lama};
         });
     };
+    /** Jawaban AI diperiksa dulu: yang dicentang disimpan, isian yang sudah ada tidak pernah ditimpa. */
+    const periksa=()=>{const r=hasilProfil[folder];if(!r) return buka();
+      const asing=p=>!p.latin&&!p.tetap&&/[^\u0000-\u024f]/.test(p.asli);
+      const pakai=new Set(r.hasil.filter(p=>!p.umum&&!asing(p)).map(p=>p.asli));
+      const gbr=()=>lembar("Cek profil dari AI",
+        '<div class="mut kecil" style="margin:0 2px 8px">Ini tebakan AI dari dialog. Hilangkan centang yang keliru. Setelah disimpan, tiap profil tetap bisa diubah.</div>'+
+        '<div class="istBar"><span class="jml">'+pakai.size+' dari '+r.hasil.length+' dipakai</span><div class="aks"><button class="btn p" id="pfSimpan"'+(pakai.size?'':' disabled')+'>Simpan '+pakai.size+' profil</button><button class="btn" id="pfBuang">Buang hasil</button></div></div>'+
+        '<div class="kartu">'+r.hasil.map(p=>{const t=T.find(t=>t.asli===p.asli),nm=t?(t.tetap?t.asli:t.latin||"?"):(p.tetap?p.asli:p.latin||"?");
+          return '<label class="fol"><input type="checkbox" class="pil" data-hp="'+esc(p.asli)+'"'+(pakai.has(p.asli)?' checked':'')+'><span class="t"><b>'+esc(p.asli)+'</b> → '+esc(nm)+'<div class="mut kecil">'+esc([(t&&t.gender)||p.gender||"gender belum tahu",p.gaya||"gaya bicara tidak tertebak"].join(" · "))+'</div>'+
+            (p.umum?'<div class="mut kecil">Bukan satu tokoh</div>':asing(p)?'<div class="mut kecil">Penulisan namanya belum ada, isi sendiri</div>':'')+'</span></label>'}).join("")+'</div>'+
+        (r.gagal.length?'<div class="pesan am">'+r.gagal.length+' belum terisi'+(r.sebab?' ('+esc(r.sebab)+')':'')+': '+esc(r.gagal.slice(0,10).join(", "))+(r.gagal.length>10?"…":"")+'. Pilih lagi nanti untuk mencobanya.</div>':''),el=>{
+          el.querySelectorAll("[data-hp]").forEach(c=>c.onchange=()=>{const a=c.getAttribute("data-hp");if(c.checked) pakai.add(a);else pakai.delete(a);const y=$("lIsi").scrollTop;gbr();$("lIsi").scrollTop=y});
+          $("pfBuang").onclick=()=>{delete hasilProfil[folder];buka()};
+          $("pfSimpan").onclick=()=>{const lama=T;T=T.slice();
+            r.hasil.filter(p=>pakai.has(p.asli)).forEach(p=>{const i=T.findIndex(t=>t.asli===p.asli);
+              if(i<0) T.push({asli:p.asli,latin:p.latin,tetap:p.tetap,gender:p.gender,gaya:p.gaya,contoh:""});
+              else T[i]=Object.assign({},T[i],{gender:T[i].gender||p.gender,gaya:T[i].gaya||p.gaya})});
+            if(simpan(pakai.size+" profil disimpan. Dipakai mulai terjemahan berikutnya.")){delete hasilProfil[folder];pilAI.clear();buka()}else T=lama};
+        });
+      gbr()};
+    const isiAI=()=>{const nama=[...pilAI],no=++isiJalan,tampak=id=>$(id)&&$("lembar").classList.contains("on");tungguProfil[folder]=true;
+      lembar("Mengisi "+nama.length+" profil",'<div class="pesan" id="pfTunggu">AI membaca dialog '+nama.length+' tokoh…</div><div class="mut kecil" style="margin:10px 2px">Boleh ditutup. Hasilnya menunggu di Profil tokoh.</div><button class="btn lebar" id="pfKembali">Kembali ke daftar</button>',()=>{$("pfKembali").onclick=()=>buka()});
+      octLatar("tokoh_isi_ai",[folder,nama],dt=>{const w=$("pfTunggu");if(w&&no===isiJalan) w.textContent="AI membaca dialog "+nama.length+" tokoh… "+dt+" detik"}).then(r=>{
+        delete tungguProfil[folder];hasilProfil[folder]=r;if(tampak("pfTunggu")) periksa();else{if(tampak("pfSemua")) buka();pesan("Profil dari AI siap dicek di Profil tokoh")}})
+        .catch(e=>{delete tungguProfil[folder];if(tampak("pfTunggu")||tampak("pfSemua")) buka();kabar(e.message)})};
     const buka=()=>lembar("Profil tokoh ("+T.length+")",daftarH(),el=>{
+      const ulang=()=>{const y=$("lIsi").scrollTop;buka();$("lIsi").scrollTop=y};
+      el.querySelectorAll("[data-ai]").forEach(c=>c.onchange=()=>{const a=c.getAttribute("data-ai");if(c.checked) pilAI.add(a);else pilAI.delete(a);ulang()});
+      if($("pfSemua")) $("pfSemua").onclick=()=>{const b=tampilIsi().filter(p=>!p.umum),s=b.every(p=>pilAI.has(p.nama));b.forEach(p=>s?pilAI.delete(p.nama):pilAI.add(p.nama));ulang()};
+      if($("pfLagi")) $("pfLagi").onclick=()=>{semuaTampil=true;ulang()};
+      if($("pfIsi")) $("pfIsi").onclick=isiAI;
+      if($("pfHasil")) $("pfHasil").onclick=periksa;
       el.querySelectorAll("[data-ti]").forEach(b=>b.onclick=()=>{const i=+b.getAttribute("data-ti");if(!mode){ubah(i);return}
         const a=T[i].asli;if(pil.has(a)) pil.delete(a);else pil.add(a);const y=$("lIsi").scrollTop;buka();$("lIsi").scrollTop=y});
       const pg=(id,f)=>{if($(id)) $(id).onclick=f};
       pg("tPilih",()=>{mode=true;pil.clear();buka()});pg("tSelesai",()=>{mode=false;buka()});
       pg("tSemua",()=>{const s=T.every(t=>pil.has(t.asli));T.forEach(t=>s?pil.delete(t.asli):pil.add(t.asli));buka()});
       pg("tKunci",()=>lembarKunci(folder,T.filter(t=>pil.has(t.asli)).map(t=>({asli:t.asli,tl:t.tetap?"=":t.latin||""})),()=>{if(S.ruang==="istilah") try{rRuang()}catch(e){}}));
-      el.querySelectorAll("[data-tp]").forEach(b=>b.onclick=()=>ubah(null,b.getAttribute("data-tp")));
+      el.querySelectorAll("[data-tp]").forEach(b=>b.onclick=()=>{const n=b.getAttribute("data-tp"),i=T.findIndex(t=>t.asli===n);if(i<0) ubah(null,n);else ubah(i)});
       $("tTambah").onclick=()=>ubah(null);
     });
     buka();

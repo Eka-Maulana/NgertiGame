@@ -59,7 +59,7 @@ for t_ in K.TINGKAT:
                 a, b = K.hias(o, e, kn, K.TINGKAT[t_][2]), K.hias(tl, e, kn, K.TINGKAT[t_][2])
                 assert not P.nilai_letak(a, b, pola), (e, P.nilai_letak(a, b, pola), a, b)
                 assert P.betulkan_letak(a, b, pola) == (b, ""), (e, a, b, P.betulkan_letak(a, b, pola))
-BATAS = {1: (95, 1), 2: (95, 1), 3: (92, 3), 4: (86, 7), 5: (58, 27), 6: (33, 43)}       # (TEPAT minimal %, SALAH maksimal %); dulu T4 54/37
+BATAS = {1: (95, 1), 2: (96, 1), 3: (97, 1), 4: (97, 2), 5: (92, 3), 6: (82, 9)}       # (TEPAT minimal %, SALAH maksimal %); dulu T4 54/37, T6 40/37
 for t_, (min_t, maks_s) in BATAS.items():
     c = {"TEPAT": 0, "SALAH": 0, "GAGAL": 0, "n": 0}
     for e in K.E:
@@ -176,4 +176,67 @@ saring = lambda t: P.saring_poles([{"id": 0, "teks": t, "jenis": "janggal"}], la
 assert not saring("Bawa peta tua itu ke menara.\\C[2]\\C[0]"), "Poles tidak boleh melepas warna dari katanya"
 assert saring("Bawa \\C[2]peta tua\\C[0] itu ke menara.")[0][0] == "Bawa \\C[2]peta tua\\C[0] itu ke menara."
 print("  ok: Cek mutu menandai kode salah tempat, Poles tidak bisa merusaknya")
+# 7. kalimat berkode banyak: terjemahannya dipertahankan, hanya letak tandanya yang ditanyakan ke AI, puluhan kalimat per permintaan
+g = g + "2"; shutil.copytree(os.path.join(R, "game"), g)
+N = 40
+tulis("Map001.json", peta([[f"Bring \\C[2]apples\\C[0] to \\N[1] at \\C[3]night\\C[0], no. {k}."] for k in range(N)]))
+tanya, habis = [], [False]
+
+
+def ai2(prompt, sistem=None, **kw):
+    """Terjemahannya selalu salah menaruh tanda; pertanyaan letak dijawab benar."""
+    if "TANDA:" in prompt:
+        if habis[0]:
+            return None, "semua kuota habis", "HABIS"
+        ks = re.findall(r"^(\d+) TANDA: (.+)$", prompt.split("7.3=")[-1], re.M)
+        tanya.append(len(ks))
+        kunci = {"1": "apel", "2": "untuk {2} malam", "3": "malam hari"}
+        return "\n".join(f"{n}.{x}={kunci[x]}" for n, xs in ks for x in xs.split(", ")), "Uji:tiruan", "OK"
+    out = []
+    for b in prompt.split("TERJEMAHKAN:\n")[-1].splitlines() if "TERJEMAHKAN:\n" in prompt else ():
+        n, _, t = b.partition("|")
+        if n.strip().isdigit():
+            dikirim.append(t)
+            out.append(f"{n}|Bawakan <3>apel untuk</3> malam hari ya, <1>nomor</1> {{2}}{re.findall(r'[0-9]+', t)[-1]}.")
+    return "\n".join(out) or "-", "Uji:tiruan", "OK"
+
+
+P.panggil_ai = ai2
+pr = P.siapkan_game(g)
+benar = lambda k: f"Bawakan \\C[2]apel\\C[0] untuk \\N[1] \\C[3]malam hari\\C[0] ya, nomor {k}."
+baris = lambda: [e for e in P.muat_entries(pr)["entries"] if "apples" in e["original"]]
+habis[0] = True
+with contextlib.redirect_stdout(buf):
+    P.aksi_ekstrak(pr)
+    P.terjemah(pr)
+assert len(baris()) == N and all(e["translation"] and e.get("letak_tunggu") for e in baris()), (baris()[0], buf.getvalue()[-800:])
+habis[0] = False
+n_ai = len(dikirim)
+with contextlib.redirect_stdout(buf):
+    P.terjemah(pr)
+assert len(dikirim) == n_ai, "kuota habis di tengah jalan: dilanjutkan tanpa menerjemahkan ulang"
+for e in baris():
+    k = re.findall(r"\d+", e["original"])[-1]
+    assert e["translation"] == benar(k), (e["translation"], benar(k))
+assert len(tanya) <= 6 and max(tanya) == P.LETAK_PER_KIRIM and baris()[0]["riwayat"], tanya
+n_t = len(tanya)
+with contextlib.redirect_stdout(buf):
+    P.terjemah(pr)
+    P.ulang_letak(pr)
+assert len(tanya) == n_t and len(dikirim) == n_ai, "yang sudah dicocokkan tidak ditanyakan lagi"
+print(f"  ok: {N} kalimat berkode banyak: {n_t} permintaan, kata-katanya tetap; kuota habis dilanjutkan; tidak ditanyakan dua kali")
+# QC untuk terjemahan lama: hanya yang letaknya janggal yang ditanyakan, teksnya tidak diterjemahkan ulang
+data = P.muat_entries(pr)
+for e in data["entries"]:
+    for x in ("letak_cek", "letak_tunggu", "letak_ulang"):
+        e.pop(x, None)
+x = next(e for e in data["entries"] if "no. 7." in e["original"])
+x["translation"] = "Bawakan apel untuk malam hari ya, nomor 7.\\N[1]\\C[2]\\C[0]\\C[3]\\C[0]"
+P.simpan_teks(pr, data)
+tanya.clear()
+with contextlib.redirect_stdout(buf):
+    P.ulang_letak(pr)
+assert next(e for e in baris() if "no. 7." in e["original"])["translation"] == benar(7) and set(tanya) == {1} and len(dikirim) == n_ai, (tanya, len(dikirim) - n_ai)
+print("  ok: QC: letak kode terjemahan lama dibetulkan tanpa menerjemahkan ulang; yang sudah rapi tidak ditanyakan")
+assert P.urai_jawaban_letak("ngawur", []) == {} and P._belah_baris("a [font color=0x1 size=2]b c[reset] d", 3)
 print("LULUS")

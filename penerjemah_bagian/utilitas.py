@@ -895,14 +895,16 @@ def ganti_aman(pola, pengganti, teks, **kw):
 def pulihkan(teks, daftar):
     ada = sorted(int(x) for x in re.findall(r"\{(\d+)\}", teks))
     ok = ada == list(range(1, len(daftar) + 1))
+    if getattr(daftar, "jeda", None) or getattr(daftar, "tepi", None):
+        teks = rapikan_br("", teks)                            # selagi kodenya masih token: <br> milik game tidak ikut berubah
     if getattr(daftar, "jeda", None):                          # jeda yang tidak dikirim ke AI (letak_kode.py)
-        teks = pasang_jeda(rapikan_br("", teks), daftar.jeda)
+        teks = pasang_jeda(teks, daftar.jeda)
     out = re.sub(r"\{(\d+)\}",
                  lambda m: daftar[int(m.group(1)) - 1] if 0 < int(m.group(1)) <= len(daftar) else m.group(0), teks)
     if getattr(daftar, "jeda", None):
         out = out.replace("\ue011", "").replace("\ue012", "")
     if getattr(daftar, "tepi", None):                          # kode tepi baris yang tidak dikirim ke AI (letak_kode.py)
-        out = pasang_tepi(rapikan_br("", out), daftar.tepi, daftar.garis)
+        out = pasang_tepi(out, daftar.tepi, daftar.garis)
     return out, ok
 
 
